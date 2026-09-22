@@ -1,0 +1,167 @@
+/* 基础控件。规范：不用浏览器原生控件形态（<select> / window.prompt 禁用，见 README）。 */
+button {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 14px;
+  border-radius: 4px;
+  border: 1px solid var(--ty-accent);
+  background: var(--ty-accent);
+  color: #fff;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.minor {
+  background: transparent;
+  color: #8a6a33;
+  border-color: var(--ty-accent-soft);
+  padding: 3px 8px;
+  font-size: 12px;
+}
+
+.dim {
+  color: var(--ty-dim-2);
+}
+
+/* ---- TextInput ---- */
+.ty-input {
+  font: inherit;
+  font-size: 13px;
+  padding: 5px 8px;
+  border: 1px solid var(--ty-accent-soft);
+  border-radius: 4px;
+  background: var(--ty-paper);
+  color: var(--ty-ink);
+  outline: none;
+}
+
+.ty-input:focus {
+  border-color: var(--ty-accent);
+  box-shadow: 0 0 0 2px var(--ty-draft-glow);
+}
+
+/* ---- Select（自绘下拉）---- */
+.ty-select {
+  position: relative;
+  display: inline-block;
+}
+
+.ty-select-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  padding: 5px 10px;
+  border: 1px solid var(--ty-accent-soft);
+  border-radius: 4px;
+  background: var(--ty-paper);
+  color: var(--ty-ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ty-select.open .ty-select-trigger,
+.ty-select-trigger:hover {
+  border-color: var(--ty-accent);
+}
+
+.ty-select-caret {
+  color: var(--ty-accent);
+  font-size: 11px;
+}
+
+.ty-select-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 50;
+  min-width: 100%;
+  max-height: 280px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--ty-paper);
+  border: 1px solid var(--ty-border);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgb(43 38 32 / 0.14);
+}
+
+.ty-select-option {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ty-ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ty-select-option:hover:not(:disabled) {
+  background: var(--ty-draft-glow);
+}
+
+.ty-select-option.selected {
+  color: var(--ty-accent-deep);
+  font-weight: 700;
+}
+
+.ty-select-option:disabled {
+  color: var(--ty-dim-2);
+  cursor: default;
+}
+
+.ty-select-hint {
+  font-size: 11px;
+  color: var(--ty-dim-2);
+}
+
+/* ---- PromptDialog（自绘对话框）---- */
+.ty-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgb(43 38 32 / 0.35);
+  display: grid;
+  place-items: center;
+}
+
+.ty-dialog {
+  width: 360px;
+  background: var(--ty-paper);
+  border: 1px solid var(--ty-border);
+  border-radius: 8px;
+  padding: 18px;
+  box-shadow: 0 12px 36px rgb(43 38 32 / 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ty-dialog h3 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--ty-ink);
+}
+
+.ty-dialog .ty-input {
+  width: 100%;
+}
+
+.ty-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

@@ -1,0 +1,166 @@
+/* ---- ActBlock：一幕 ---- */
+.act {
+  background: var(--ty-paper);
+  border: 1px solid var(--ty-border);
+  border-radius: 6px;
+  padding: 12px 16px;
+}
+
+.act.draft {
+  border-color: var(--ty-draft);
+  box-shadow: 0 0 0 3px var(--ty-draft-glow);
+}
+
+.act > header {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  border-bottom: 1px solid var(--ty-border-soft);
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+}
+
+.act-no {
+  font-weight: 700;
+  color: var(--ty-accent-deep);
+  white-space: nowrap;
+}
+
+.act .tag {
+  font-size: 12px;
+  background: var(--ty-draft);
+  color: #fff;
+  border-radius: 3px;
+  padding: 1px 6px;
+}
+
+.act .direction {
+  color: var(--ty-dim);
+  font-size: 13px;
+}
+
+.act .line {
+  margin: 6px 0;
+  line-height: 1.8;
+  font-family: var(--ty-font-narrative);
+}
+
+.act .line strong {
+  margin-right: 8px;
+  color: var(--ty-ink-brown);
+}
+
+.act > footer {
+  margin-top: 10px;
+  display: flex;
+  gap: 8px;
+}
+
+/* ---- BranchList：平行线 ---- */
+.branches {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+}
+
+.branches li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+}
+
+.branches li.active .branch-name {
+  font-weight: 700;
+  color: var(--ty-accent-deep);
+}
+
+.branch-name {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 4px 0;
+  color: var(--ty-ink);
+}
+
+.branch-name em {
+  font-style: normal;
+  color: var(--ty-accent);
+  font-size: 12px;
+}
+
+/* ---- FactList：设定 ---- */
+.facts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+}
+
+.facts li {
+  padding: 5px 0;
+  border-bottom: 1px dashed var(--ty-border-soft);
+  line-height: 1.6;
+}
+
+/* ---- SummaryPanel：幕总结三栏 ---- */
+.summary-panel h3 {
+  font-size: 13px;
+  margin: 12px 0 4px;
+}
+
+.summary-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+}
+
+.summary-panel li {
+  padding: 5px 0;
+  border-bottom: 1px dashed var(--ty-border-soft);
+  line-height: 1.6;
+}
+
+/* ---- DirectionInput：驱动席输入 ---- */
+.direction-box {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+  background: var(--ty-paper);
+  border: 1px solid var(--ty-border);
+  border-radius: 6px;
+  padding: 12px;
+}
+
+.direction-box textarea {
+  flex: 1;
+  min-height: 64px;
+  border: none;
+  resize: vertical;
+  font: inherit;
+  background: transparent;
+  outline: none;
+}
+
+/* ---- ModelPicker ---- */
+.model-picker {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.model-picker label {
+  font-size: 13px;
+  color: #6f6250;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.model-picker .custom-model {
+  width: 200px;
+}

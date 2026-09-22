@@ -1,0 +1,26 @@
+[project]
+name = "fireside-server"
+version = "0.1.0"
+description = "FastAPI 入口 + WebSocket。"
+requires-python = ">=3.12"
+dependencies = [
+    "fireside-world",
+    "fireside-channel",
+    "fireside-rehearsal",
+    "fireside-timeline",
+    "fireside-export",
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "websockets>=13.0",
+]
+
+[tool.uv.sources]
+fireside-world = { workspace = true }
+fireside-channel = { workspace = true }
+fireside-rehearsal = { workspace = true }
+fireside-timeline = { workspace = true }
+fireside-export = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"

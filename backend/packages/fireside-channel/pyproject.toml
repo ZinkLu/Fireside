@@ -1,0 +1,15 @@
+[project]
+name = "fireside-channel"
+version = "0.1.0"
+description = "Channel：战役 / 剧集的运行时实体。公屏 / 席位 / 子 channel / 权限矩阵 / Event / hydration。"
+requires-python = ">=3.12"
+dependencies = [
+    "fireside-world",
+]
+
+[tool.uv.sources]
+fireside-world = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"

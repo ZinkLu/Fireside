@@ -1,0 +1,45 @@
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.24.0",
+    "httpx>=0.27.0",
+    "ruff>=0.8.0",
+]
+
+# ---- ruff ----
+[tool.ruff]
+exclude = [
+    ".git",
+    ".venv",
+    "__pycache__",
+    "build",
+    "dist",
+    "node_modules",
+]
+line-length = 120
+indent-width = 4
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "auto"
+docstring-code-format = true
+
+[tool.ruff.lint]
+select = ["A", "B", "C", "E", "F", "N", "S", "T", "W", "I"]
+# 领域模型与 API 载荷统一用 `id` / `type` 作为字段名，与数据库列和前端 payload 对齐；
+# A001/A002/A003 的 builtin-shadowing 告警在这里只会促使改出更晦涩的名字。
+ignore = ["A001", "A002", "A003"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["ALL"]
+"**/scripts/**" = ["ALL"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["packages"]
+python_files = ["test_*.py"]
+addopts = "--import-mode=importlib"
