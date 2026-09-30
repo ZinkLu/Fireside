@@ -6,8 +6,8 @@
 
 from typing import Protocol
 
-from pydantic import BaseModel, Field
 from fireside_world import new_id
+from pydantic import BaseModel, Field
 
 
 class Event(BaseModel):
@@ -15,12 +15,15 @@ class Event(BaseModel):
     description: str
     channel_id: str
     act_id: str  # 归属的幕
+    seq: int = 0  # 与产生它的消息同号，用于幕内排序与回滚
     character_id: str | None = None  # 主要行动者，可为空（如旁白事件）
 
 
 class EventLog(Protocol):
     def append(self, event: Event) -> None: ...
 
-    def list_by_act(self, channel_id: str, act_id: str) -> list[Event]:
-        """一幕内的事件。整条线的事件序列 = lineage 上每幕的拼接。"""
+    def list_by_act(self, act_id: str) -> list[Event]:
+        """一幕内的事件（含子 channel 里发生的），按 seq 排序。整条线的事件序列 = lineage 上每幕的拼接。"""
         ...
+
+    def delete_by_act(self, act_id: str, from_seq: int = 0) -> None: ...

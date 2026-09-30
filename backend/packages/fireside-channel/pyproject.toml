@@ -4,10 +4,12 @@ version = "0.1.0"
 description = "Channel：战役 / 剧集的运行时实体。公屏 / 席位 / 子 channel / 权限矩阵 / Event / hydration。"
 requires-python = ">=3.12"
 dependencies = [
+    "fireside-store",
     "fireside-world",
 ]
 
 [tool.uv.sources]
+fireside-store = { workspace = true }
 fireside-world = { workspace = true }
 
 [build-system]

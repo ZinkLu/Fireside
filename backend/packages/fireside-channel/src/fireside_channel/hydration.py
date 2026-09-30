@@ -10,23 +10,27 @@
 
 from typing import Protocol
 
-from fireside_world import CharacterProfile
-
 from fireside_channel.channel import Channel
 from fireside_channel.screen import Message
 
 
 class Hydrator(Protocol):
+    def visible_channel_ids(self, character_id: str, channel: Channel) -> set[str]:
+        """该角色能看见的 channel：主公屏 + 其具有成员资格的子 channel。
+        裁定子 channel 没有角色成员，任何角色都看不见它的过程（结果另行公开）。"""
+        ...
+
     def hydrate(
         self,
-        character: CharacterProfile,
+        character_id: str,
         channel: Channel,
-        at_act_id: str,
+        at_act_id: str | None,
+        draft_act_id: str | None = None,
     ) -> list[Message]:
         """返回该角色在某个分支位置上"应知"的消息投影。
 
-        投影 = lineage(at_act_id) 上每幕的消息，过滤到该角色具有成员资格的
-        channel（主公屏 + 其所在子 channel），按（幕深度, seq）拼接。
+        投影 = lineage(at_act_id)（再加上正在进行的草稿幕）上每幕的消息，
+        过滤到 visible_channel_ids，按（幕深度, seq）拼接。
         压缩 / 蒸馏是正交问题，发生在这条已过滤的流内部，不在此接口。
         """
         ...

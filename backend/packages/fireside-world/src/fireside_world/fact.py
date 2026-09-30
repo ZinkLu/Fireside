@@ -46,6 +46,9 @@ class Fact(BaseModel):
     layer: Layer | None = None  # 留空则由出处推导
     channel_id: str | None = None  # channel 层 fact 的归属 channel
     born_act_id: str | None = None  # 出生的幕；None = 幕外写入（世界导入 / 世界层直接编辑）
+    # 仅作者可见：不进任何角色实例的 context（P2）。角色自己知道的秘密写在档案里，
+    # 这里只标"不是众所周知"。模组导出时落在 GM notes 而不是正文（§7.4.4）。
+    secret: bool = False
 
     @model_validator(mode="after")
     def _derive_layer(self) -> "Fact":

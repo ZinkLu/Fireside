@@ -6,7 +6,13 @@ export type Mode = "screenwriter" | "trpg";
 
 export type SubChannelKind = "private" | "director" | "adjudication" | "ooc";
 
-export type MessageKind = "narration" | "action" | "direction" | "downgraded_summary";
+export type MessageKind =
+  | "narration"
+  | "action"
+  | "direction"
+  | "downgraded_summary"
+  | "adjudication" // 裁定：过程在裁定子 channel，结果公开
+  | "ooc"; // 桌外：角色层不可见
 
 export type Occupant = "human" | "agent";
 
@@ -28,6 +34,9 @@ export interface Channel {
   kind: SubChannelKind | null;
   attached_act_id: string | null;
   member_character_ids: string[];
+  /** 子 channel 发生的地点；降级摘要只用它和成员名 */
+  location: string;
+  closed: boolean;
 }
 
 export interface Message {
@@ -46,6 +55,8 @@ export interface Seat {
   character_id: string;
   occupant: Occupant;
   is_driver: boolean;
+  /** TRPG 模式下的玩家人格（受控取值的键） */
+  player_persona: string | null;
 }
 
 export interface Event {
@@ -53,5 +64,6 @@ export interface Event {
   description: string;
   channel_id: string;
   act_id: string;
+  seq: number;
   character_id: string | null;
 }

@@ -54,6 +54,13 @@
   margin-top: 10px;
   display: flex;
   gap: 8px;
+  align-items: center;
+}
+
+.act-meta {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--ty-dim);
 }
 
 /* ---- BranchList：平行线 ---- */
@@ -163,4 +170,303 @@
 
 .model-picker .custom-model {
   width: 200px;
+}
+
+/* ---- ActBlock：场景 ---- */
+.act .line.narration {
+  color: var(--ty-ink-brown);
+  border-left: 3px solid var(--ty-accent-soft);
+  padding-left: 10px;
+}
+
+.act .line.downgraded {
+  color: var(--ty-dim);
+  font-style: italic;
+}
+
+.act .line.adjudication {
+  font-family: var(--ty-font-ui);
+  font-size: 13px;
+  color: var(--ty-accent-deep);
+}
+
+.scene {
+  margin: 10px 0;
+  padding: 8px 12px;
+  border-radius: 5px;
+  border: 1px dashed var(--ty-border);
+}
+
+.scene-private {
+  background: var(--ty-private);
+  border-color: var(--ty-private-border);
+}
+
+.scene-director,
+.scene-adjudication {
+  background: var(--ty-gm);
+  border-color: var(--ty-accent-soft);
+}
+
+.scene-ooc {
+  background: var(--ty-ooc);
+  font-family: var(--ty-font-ui);
+}
+
+.scene-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ty-private-ink);
+  margin-bottom: 4px;
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.scene-note {
+  font-weight: 400;
+  color: var(--ty-dim);
+}
+
+.scene .line {
+  margin: 4px 0;
+}
+
+.scene-director .line,
+.scene-ooc .line {
+  font-family: var(--ty-font-ui);
+  font-size: 13px;
+}
+
+/* ---- FactList 扩展：操作收在条目下方，悬停时出现，不挤正文 ---- */
+.facts li {
+  position: relative;
+}
+
+.facts li.muted .fact-text {
+  color: var(--ty-dim-2);
+  text-decoration: line-through;
+}
+
+.fact-tag {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--ty-accent-deep);
+  border: 1px solid var(--ty-accent-soft);
+  border-radius: 3px;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+.fact-actions {
+  position: absolute;
+  right: 0;
+  bottom: 3px;
+  display: flex;
+  gap: 4px;
+  padding-left: 12px;
+  background: linear-gradient(to right, transparent, var(--ty-panel) 12px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+}
+
+.facts li:hover .fact-actions,
+.facts li:focus-within .fact-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* ---- SummaryPanel 扩展 ---- */
+.summary-panel .deviations li {
+  font-weight: 600;
+  color: var(--ty-ink-brown);
+}
+
+.summary-panel li.muted > div:first-child {
+  color: var(--ty-dim-2);
+}
+
+.conflict {
+  color: var(--ty-danger-ink);
+  font-size: 12px;
+  margin: 2px 0;
+}
+
+.candidate-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 3px;
+  align-items: center;
+}
+
+/* ---- Diagnosis / Comparison ---- */
+.diagnosis-panel h3,
+.comparison-panel h3 {
+  font-size: 13px;
+  margin: 14px 0 4px;
+}
+
+.diagnosis-panel ul,
+.comparison-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+}
+
+.diagnosis-panel li {
+  padding: 5px 0;
+  border-bottom: 1px dashed var(--ty-border-soft);
+  line-height: 1.6;
+}
+
+.compare-controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.comparison-panel .depth {
+  font-size: 13px;
+  padding: 5px 0;
+  border-bottom: 1px dashed var(--ty-border-soft);
+}
+
+.comparison-panel summary {
+  cursor: pointer;
+}
+
+.depth-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 6px 0;
+  font-size: 12px;
+}
+
+.depth-body ul li {
+  padding: 2px 0;
+}
+
+.fate {
+  margin: 6px 0;
+  font-size: 13px;
+}
+
+/* ---- SeatList ---- */
+.seats {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+}
+
+.seats li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border-bottom: 1px dashed var(--ty-border-soft);
+}
+
+.seat-name {
+  flex: 1;
+}
+
+.seat-occupant.human {
+  background: var(--ty-accent-deep);
+  border-color: var(--ty-accent-deep);
+  color: #fff;
+}
+
+.seat-persona .ty-select-trigger {
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
+/* ---- DirectionInput 扩展 ---- */
+.direction-box {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.direction-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+}
+
+.direction-row .direction-text {
+  flex: 1;
+  min-height: 64px;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+}
+
+.direction-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px dashed var(--ty-border-soft);
+  padding-top: 8px;
+  font-size: 12px;
+}
+
+/* ---- TurnInput ---- */
+.turn-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--ty-paper);
+  border: 2px solid var(--ty-accent-deep);
+  border-radius: 6px;
+  padding: 12px;
+}
+
+.turn-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+}
+
+.turn-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* ---- ReminderList ---- */
+.reminders {
+  background: var(--ty-gm);
+  border: 1px solid var(--ty-accent-soft);
+  border-radius: 5px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.reminders-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ty-accent-deep);
+}
+
+.reminders ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+/* ---- ViewBanner ---- */
+.view-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  background: var(--ty-private);
+  border-bottom: 1px solid var(--ty-private-border);
+  color: var(--ty-private-ink);
+  padding: 8px 16px;
+  font-size: 13px;
 }

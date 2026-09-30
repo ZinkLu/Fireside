@@ -1,0 +1,12 @@
+[project]
+name = "fireside-store"
+version = "0.1.0"
+description = "存储底座：按 id 存取 pydantic 模型的集合。内存与 SQLite 两种实现，域仓储建在它上面。"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.9.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"

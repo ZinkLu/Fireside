@@ -165,3 +165,136 @@ button.minor {
   justify-content: flex-end;
   gap: 8px;
 }
+
+/* ---- TextArea ---- */
+.ty-textarea {
+  width: 100%;
+  resize: vertical;
+  line-height: 1.6;
+}
+
+/* ---- Tabs ---- */
+.ty-tabs {
+  display: inline-flex;
+  border: 1px solid var(--ty-accent-soft);
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.ty-tab {
+  background: transparent;
+  color: var(--ty-ink-brown);
+  border: none;
+  border-radius: 0;
+  padding: 4px 12px;
+}
+
+.ty-tab + .ty-tab {
+  border-left: 1px solid var(--ty-accent-soft);
+}
+
+.ty-tab.active {
+  background: var(--ty-accent);
+  color: #fff;
+}
+
+/* ---- Toggle ---- */
+.ty-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: none;
+  color: var(--ty-ink-brown);
+  padding: 2px 0;
+  font-size: 12px;
+}
+
+.ty-toggle-track {
+  width: 26px;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--ty-border);
+  position: relative;
+  transition: background 0.15s;
+}
+
+.ty-toggle-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #fff;
+  transition: left 0.15s;
+}
+
+.ty-toggle.on .ty-toggle-track {
+  background: var(--ty-accent);
+}
+
+.ty-toggle.on .ty-toggle-thumb {
+  left: 14px;
+}
+
+/* ---- CheckList ---- */
+.ty-checklist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ty-chip {
+  background: var(--ty-paper);
+  color: var(--ty-ink-brown);
+  border: 1px solid var(--ty-accent-soft);
+  border-radius: 12px;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
+.ty-chip.on {
+  background: var(--ty-accent);
+  border-color: var(--ty-accent);
+  color: #fff;
+}
+
+/* ---- Dialog（通用）---- */
+.ty-dialog.wide {
+  width: min(760px, 92vw);
+  max-height: 86vh;
+}
+
+.ty-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+/* ---- MenuButton ---- */
+.ty-menu {
+  position: relative;
+}
+
+.ty-menu-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 50;
+  min-width: 220px;
+  padding: 4px;
+  background: var(--ty-paper);
+  border: 1px solid var(--ty-border);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgb(43 38 32 / 0.14);
+}
+
+.ty-menu-title {
+  font-size: 11px;
+  color: var(--ty-dim);
+  padding: 6px 10px 2px;
+  letter-spacing: 1px;
+}

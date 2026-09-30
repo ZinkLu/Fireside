@@ -11,9 +11,10 @@ from fireside_channel.event import Event, EventLog
 from fireside_channel.hydration import Hydrator
 from fireside_channel.repository import ChannelRepository
 from fireside_channel.screen import Message, MessageKind, PublicScreen
-from fireside_channel.seat import Occupant, Seat
+from fireside_channel.seat import PLAYER_PERSONAS, Occupant, Seat
 
 __all__ = [
+    "PLAYER_PERSONAS",
     "Channel",
     "ChannelRepository",
     "Event",

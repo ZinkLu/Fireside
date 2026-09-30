@@ -15,8 +15,8 @@ Agent 会话不需要版本化：实例 context 是 (lineage × 成员资格 × 
 
 from typing import Protocol
 
-from pydantic import BaseModel, Field
 from fireside_world import Fact, new_id
+from pydantic import BaseModel, Field
 
 
 class Branch(BaseModel):
@@ -26,6 +26,13 @@ class Branch(BaseModel):
     channel_id: str
     name: str  # 用户可见名：正传 / 番外·李四活着……
     tip_act_id: str | None = None  # None = 空分支（尚无定稿的幕）
+
+
+class CanonPointer(BaseModel):
+    """正传指针：一个 channel 一个。id 即 channel_id。"""
+
+    id: str
+    branch_id: str
 
 
 class Timeline(Protocol):
@@ -43,6 +50,8 @@ class Timeline(Protocol):
 
     def set_canon(self, branch_id: str) -> None: ...
 
+    def rename_branch(self, branch_id: str, name: str) -> Branch: ...
+
     def commit(self, branch_id: str, act_id: str) -> None:
         """这一幕定稿：幕封为不可变节点，分支 tip 前移。
 
@@ -53,6 +62,10 @@ class Timeline(Protocol):
     def lineage(self, act_id: str) -> list[str]:
         """从首幕到该幕的 act id 链。hydration、公屏阅读顺序、
         fact 生效区间解析、语义 diff 的轨迹对比都建立在它上面。"""
+        ...
+
+    def fork_point(self, act_a: str | None, act_b: str | None) -> str | None:
+        """两个位置的最近公共祖先幕（None = 从头就分开了）。对照视图从这里往后比。"""
         ...
 
     def cherry_pick_fact(self, fact_id: str, to_branch_id: str) -> Fact:

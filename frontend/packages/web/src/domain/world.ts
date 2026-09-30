@@ -29,6 +29,8 @@ export interface Fact {
   layer: Layer | null;
   channel_id: string | null;
   born_act_id: string | null;
+  /** 仅作者可见：不进任何角色的 context；模组导出时落在 GM notes */
+  secret: boolean;
 }
 
 /** 区间终止记录：只在祖先链包含 act_id 的平行线上成立 */

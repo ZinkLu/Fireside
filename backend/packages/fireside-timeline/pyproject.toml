@@ -4,10 +4,12 @@ version = "0.1.0"
 description = "版本线：幕 = commit、分支 = ref。git 的对象模型，不是 git 的存储（ADR-0001）。"
 requires-python = ">=3.12"
 dependencies = [
+    "fireside-store",
     "fireside-world",
 ]
 
 [tool.uv.sources]
+fireside-store = { workspace = true }
 fireside-world = { workspace = true }
 
 [build-system]

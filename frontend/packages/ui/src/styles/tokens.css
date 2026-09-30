@@ -17,5 +17,11 @@
   --ty-danger-bg: #fbe9e4;
   --ty-danger-ink: #8c3b25;
   --ty-danger-border: #eac9bd;
+  --ty-private: #eef1f6; /* 私下场景底色：冷一点，和公开的纸面区分 */
+  --ty-private-border: #cfd6e2;
+  --ty-private-ink: #4a5568;
+  --ty-gm: #f7f1e3; /* 导演提示 / 裁定过程：作者才看得见的东西 */
+  --ty-ooc: #f1efe9;
+  --ty-font-ui: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
   --ty-font-narrative: "Songti SC", "SimSun", serif; /* 公屏正文用衬线，像剧本 */
 }

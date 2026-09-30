@@ -4,8 +4,12 @@ version = "0.1.0"
 description = "世界：可 fork 的长期资产。World / 角色档案 / Fact / Wikipedia（设定库）。"
 requires-python = ">=3.12"
 dependencies = [
+    "fireside-store",
     "pydantic>=2.9.0",
 ]
+
+[tool.uv.sources]
+fireside-store = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.8.17,<0.13.0"]

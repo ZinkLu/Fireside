@@ -1,3 +1,7 @@
+import type { ReactNode } from "react";
+
+import { TextArea } from "./TextArea";
+
 export interface DirectionInputProps {
   value: string;
   onChange: (value: string) => void;
@@ -5,6 +9,8 @@ export interface DirectionInputProps {
   busy: boolean; // 推演中
   blocked: boolean; // 有未处理的草稿
   placeholder?: string;
+  submitLabel?: string;
+  children?: ReactNode; // 选项区（旁白开关、导演提示……）
 }
 
 const DEFAULT_PLACEHOLDER =
@@ -18,19 +24,26 @@ export function DirectionInput({
   busy,
   blocked,
   placeholder = DEFAULT_PLACEHOLDER,
+  submitLabel = "推这一幕",
+  children,
 }: DirectionInputProps) {
   const disabled = busy || blocked;
   return (
     <div className="direction-box">
-      <textarea
-        placeholder={placeholder}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        disabled={disabled}
-      />
-      <button onClick={onSubmit} disabled={disabled || !value.trim()}>
-        {busy ? "推演中……" : blocked ? "先处理上面的草稿" : "推这一幕"}
-      </button>
+      <div className="direction-row">
+        <TextArea
+          className="direction-text"
+          placeholder={placeholder}
+          value={value}
+          onChange={onChange}
+          disabled={disabled}
+          onSubmit={() => !disabled && value.trim() && onSubmit()}
+        />
+        <button onClick={onSubmit} disabled={disabled || !value.trim()}>
+          {busy ? "推演中……" : blocked ? "先处理上面的草稿" : submitLabel}
+        </button>
+      </div>
+      {children && !disabled && <div className="direction-options">{children}</div>}
     </div>
   );
 }

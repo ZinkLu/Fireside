@@ -7,12 +7,14 @@ dependencies = [
     "fireside-world",
     "fireside-channel",
     "fireside-timeline",
+    "fireside-rehearsal",
 ]
 
 [tool.uv.sources]
 fireside-world = { workspace = true }
 fireside-channel = { workspace = true }
 fireside-timeline = { workspace = true }
+fireside-rehearsal = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.8.17,<0.13.0"]

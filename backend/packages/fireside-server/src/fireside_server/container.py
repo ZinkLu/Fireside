@@ -1,24 +1,30 @@
-"""依赖组装。MVP 全内存，进程重启即失（示例世界会在启动时重建）。"""
+"""依赖组装。存储由注入的 Store 决定：默认 SQLite（重启不丢），测试用内存。"""
 
-from fireside_channel.memory import InMemoryChannelRepository, InMemoryEventLog, InMemoryPublicScreen, LineageHydrator
+from fireside_channel.stored import MembershipHydrator, StoredChannelRepository, StoredEventLog, StoredPublicScreen
+from fireside_diagnosis import Diagnostician
 from fireside_export.service import QueryExporter
-from fireside_rehearsal.memory import InMemoryActRepository
 from fireside_rehearsal.service import RehearsalService
-from fireside_timeline.memory import InMemoryTimeline
-from fireside_world.memory import InMemoryWikipedia, InMemoryWorldRepository
+from fireside_rehearsal.stored import StoredActRepository
+from fireside_store import MemoryStore, Store
+from fireside_timeline.stored import StoredTimeline
+from fireside_world.stored import StoredWikipedia, StoredWorldRepository
 
 
 class Container:
-    def __init__(self) -> None:
-        self.worlds = InMemoryWorldRepository()
-        self.channels = InMemoryChannelRepository()
-        self.screen = InMemoryPublicScreen()
-        self.events = InMemoryEventLog()
-        self.acts = InMemoryActRepository()
-        self.timeline = InMemoryTimeline(get_parent=lambda act_id: (a := self.acts.get_act(act_id)) and a.parent_act_id)
-        self.wikipedia = InMemoryWikipedia(lineage=self.timeline.lineage)
+    def __init__(self, store: Store | None = None) -> None:
+        store = store or MemoryStore()
+        self.store = store
+        self.worlds = StoredWorldRepository(store)
+        self.channels = StoredChannelRepository(store)
+        self.screen = StoredPublicScreen(store)
+        self.events = StoredEventLog(store)
+        self.acts = StoredActRepository(store)
+        self.timeline = StoredTimeline(
+            store, get_parent=lambda act_id: (a := self.acts.get_act(act_id)) and a.parent_act_id
+        )
+        self.wikipedia = StoredWikipedia(store, lineage=self.timeline.lineage)
         self.timeline.attach_wikipedia(self.wikipedia)
-        self.hydrator = LineageHydrator(self.screen, self.timeline.lineage)
+        self.hydrator = MembershipHydrator(self.screen, self.channels, self.timeline.lineage)
         self.rehearsal = RehearsalService(
             worlds=self.worlds,
             channels=self.channels,
@@ -30,8 +36,22 @@ class Container:
             hydrator=self.hydrator,
         )
         self.exporter = QueryExporter(
+            worlds=self.worlds,
             wikipedia=self.wikipedia,
             events=self.events,
             channels=self.channels,
+            screen=self.screen,
+            acts=self.acts,
             timeline=self.timeline,
         )
+        self.diagnosis = Diagnostician(
+            store=store,
+            worlds=self.worlds,
+            wikipedia=self.wikipedia,
+            channels=self.channels,
+            screen=self.screen,
+            events=self.events,
+            acts=self.acts,
+            timeline=self.timeline,
+        )
+        self.rehearsal.recover_interrupted()

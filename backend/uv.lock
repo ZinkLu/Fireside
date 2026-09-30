@@ -5,9 +5,11 @@ requires-python = ">=3.12"
 [manifest]
 members = [
     "fireside-channel",
+    "fireside-diagnosis",
     "fireside-export",
     "fireside-rehearsal",
     "fireside-server",
+    "fireside-store",
     "fireside-timeline",
     "fireside-world",
 ]
@@ -260,11 +262,38 @@ name = "fireside-channel"
 version = "0.1.0"
 source = { editable = "packages/fireside-channel" }
 dependencies = [
+    { name = "fireside-store" },
     { name = "fireside-world" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "fireside-world", editable = "packages/fireside-world" }]
+requires-dist = [
+    { name = "fireside-store", editable = "packages/fireside-store" },
+    { name = "fireside-world", editable = "packages/fireside-world" },
+]
+
+[[package]]
+name = "fireside-diagnosis"
+version = "0.1.0"
+source = { editable = "packages/fireside-diagnosis" }
+dependencies = [
+    { name = "fireside-channel" },
+    { name = "fireside-rehearsal" },
+    { name = "fireside-store" },
+    { name = "fireside-timeline" },
+    { name = "fireside-world" },
+    { name = "pydantic-ai-slim", extra = ["anthropic", "openai"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fireside-channel", editable = "packages/fireside-channel" },
+    { name = "fireside-rehearsal", editable = "packages/fireside-rehearsal" },
+    { name = "fireside-store", editable = "packages/fireside-store" },
+    { name = "fireside-timeline", editable = "packages/fireside-timeline" },
+    { name = "fireside-world", editable = "packages/fireside-world" },
+    { name = "pydantic-ai-slim", extras = ["anthropic", "openai"], specifier = ">=1.0.0" },
+]
 
 [[package]]
 name = "fireside-export"
@@ -272,6 +301,7 @@ version = "0.1.0"
 source = { editable = "packages/fireside-export" }
 dependencies = [
     { name = "fireside-channel" },
+    { name = "fireside-rehearsal" },
     { name = "fireside-timeline" },
     { name = "fireside-world" },
 ]
@@ -279,6 +309,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "fireside-channel", editable = "packages/fireside-channel" },
+    { name = "fireside-rehearsal", editable = "packages/fireside-rehearsal" },
     { name = "fireside-timeline", editable = "packages/fireside-timeline" },
     { name = "fireside-world", editable = "packages/fireside-world" },
 ]
@@ -289,6 +320,7 @@ version = "0.1.0"
 source = { editable = "packages/fireside-rehearsal" }
 dependencies = [
     { name = "fireside-channel" },
+    { name = "fireside-store" },
     { name = "fireside-timeline" },
     { name = "fireside-world" },
     { name = "pydantic-ai-slim", extra = ["anthropic", "openai"] },
@@ -297,6 +329,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "fireside-channel", editable = "packages/fireside-channel" },
+    { name = "fireside-store", editable = "packages/fireside-store" },
     { name = "fireside-timeline", editable = "packages/fireside-timeline" },
     { name = "fireside-world", editable = "packages/fireside-world" },
     { name = "pydantic-ai-slim", extras = ["anthropic", "openai"], specifier = ">=1.0.0" },
@@ -309,8 +342,10 @@ source = { editable = "packages/fireside-server" }
 dependencies = [
     { name = "fastapi" },
     { name = "fireside-channel" },
+    { name = "fireside-diagnosis" },
     { name = "fireside-export" },
     { name = "fireside-rehearsal" },
+    { name = "fireside-store" },
     { name = "fireside-timeline" },
     { name = "fireside-world" },
     { name = "uvicorn", extra = ["standard"] },
@@ -321,8 +356,10 @@ dependencies = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "fireside-channel", editable = "packages/fireside-channel" },
+    { name = "fireside-diagnosis", editable = "packages/fireside-diagnosis" },
     { name = "fireside-export", editable = "packages/fireside-export" },
     { name = "fireside-rehearsal", editable = "packages/fireside-rehearsal" },
+    { name = "fireside-store", editable = "packages/fireside-store" },
     { name = "fireside-timeline", editable = "packages/fireside-timeline" },
     { name = "fireside-world", editable = "packages/fireside-world" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32.0" },
@@ -330,26 +367,45 @@ requires-dist = [
 ]
 
 [[package]]
-name = "fireside-timeline"
+name = "fireside-store"
 version = "0.1.0"
-source = { editable = "packages/fireside-timeline" }
-dependencies = [
-    { name = "fireside-world" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "fireside-world", editable = "packages/fireside-world" }]
-
-[[package]]
-name = "fireside-world"
-version = "0.1.0"
-source = { editable = "packages/fireside-world" }
+source = { editable = "packages/fireside-store" }
 dependencies = [
     { name = "pydantic" },
 ]
 
 [package.metadata]
 requires-dist = [{ name = "pydantic", specifier = ">=2.9.0" }]
+
+[[package]]
+name = "fireside-timeline"
+version = "0.1.0"
+source = { editable = "packages/fireside-timeline" }
+dependencies = [
+    { name = "fireside-store" },
+    { name = "fireside-world" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fireside-store", editable = "packages/fireside-store" },
+    { name = "fireside-world", editable = "packages/fireside-world" },
+]
+
+[[package]]
+name = "fireside-world"
+version = "0.1.0"
+source = { editable = "packages/fireside-world" }
+dependencies = [
+    { name = "fireside-store" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fireside-store", editable = "packages/fireside-store" },
+    { name = "pydantic", specifier = ">=2.9.0" },
+]
 
 [[package]]
 name = "genai-prices"

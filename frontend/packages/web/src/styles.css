@@ -64,7 +64,7 @@ header h1 {
 
 .layout {
   display: grid;
-  grid-template-columns: 240px 1fr 300px;
+  grid-template-columns: 280px 1fr 320px;
   flex: 1;
   min-height: 0;
 }
@@ -110,4 +110,130 @@ header h1 {
   place-items: center;
   height: 100vh;
   color: var(--ty-dim);
+}
+
+.fact-add {
+  display: flex;
+  gap: 6px;
+  margin: 6px 0 4px;
+}
+
+.fact-add .ty-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.error {
+  cursor: pointer;
+}
+
+.hint {
+  font-size: 12px;
+  margin: 6px 0 0;
+}
+
+.option-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.notes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.notes-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--ty-dim);
+}
+
+.inline-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ty-dim);
+}
+
+.summary .ty-tabs {
+  margin-bottom: 8px;
+}
+
+/* ---- 世界与剧本对话框 ---- */
+.world-toolbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.world-toolbar .ty-input {
+  flex: 1;
+}
+
+.world-section h4 {
+  margin: 8px 0 6px;
+  font-size: 13px;
+  color: var(--ty-accent-deep);
+}
+
+.world-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--ty-border-soft);
+  padding-top: 6px;
+}
+
+.character-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--ty-border-soft);
+}
+
+.character-editor.new {
+  border: 1px dashed var(--ty-accent-soft);
+  border-radius: 5px;
+  padding: 8px;
+}
+
+.character-editor .row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.character-editor .row .ty-input {
+  flex: 1;
+}
+
+.row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.channel-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+}
+
+.channel-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 0;
 }

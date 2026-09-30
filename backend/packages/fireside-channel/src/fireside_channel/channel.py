@@ -5,8 +5,8 @@
 
 from enum import StrEnum
 
-from pydantic import BaseModel, Field
 from fireside_world import new_id
+from pydantic import BaseModel, Field
 
 
 class Mode(StrEnum):
@@ -56,6 +56,12 @@ class Channel(BaseModel):
     kind: SubChannelKind | None = None  # None = 主 channel
     attached_act_id: str | None = None  # 子 channel 挂在某一幕上（§6.4：幕内开辟，幕结束关闭），随幕参与版本
     member_character_ids: list[str] = Field(default_factory=list)
+    location: str = ""  # 子 channel 发生的地点；降级摘要只用它和成员名（§6.4 受限生成）
+    closed: bool = False  # 子 channel 已关闭（降级摘要已投递）
+
+    @property
+    def is_sub(self) -> bool:
+        return self.kind is not None
 
     def effective_permissions(self) -> PermissionMatrix:
         return self.permissions or PermissionMatrix.preset(self.mode)
