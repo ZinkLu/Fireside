@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 580" fill="none">
+  <title>诺娃·里德 · 记忆信使</title>
+  <desc>原创角色立绘。深肤色信使留浅色短卷发，穿铜橙色机能夹克，胸前固定着青光记忆匣。</desc>
+  <defs>
+    <linearGradient id="skin" x1="163" y1="132" x2="254" y2="270" gradientUnits="userSpaceOnUse"><stop stop-color="#a46f52"/><stop offset="1" stop-color="#694d43"/></linearGradient>
+    <linearGradient id="hair" x1="152" y1="97" x2="258" y2="154" gradientUnits="userSpaceOnUse"><stop stop-color="#e0d5bb"/><stop offset="1" stop-color="#aab8b0"/></linearGradient>
+    <linearGradient id="jacket" x1="113" y1="287" x2="313" y2="483" gradientUnits="userSpaceOnUse"><stop stop-color="#aa7854"/><stop offset="1" stop-color="#694e3e"/></linearGradient>
+    <linearGradient id="pants" x1="149" y1="444" x2="279" y2="580" gradientUnits="userSpaceOnUse"><stop stop-color="#2f484c"/><stop offset="1" stop-color="#142e37"/></linearGradient>
+    <radialGradient id="halo"><stop stop-color="#6ec7b2" stop-opacity=".17"/><stop offset="1" stop-color="#6ec7b2" stop-opacity="0"/></radialGradient>
+  </defs>
+  <ellipse cx="210" cy="293" rx="184" ry="258" fill="url(#halo)"/>
+  <path d="M185 226L178 273L211 305L247 272L237 222Z" fill="url(#skin)"/>
+  <path d="M164 144Q166 103 211 105Q255 108 260 147L252 207Q241 238 214 249Q185 245 173 220Z" fill="url(#skin)"/>
+  <path d="M168 179Q155 169 155 188Q157 206 173 210M255 177Q270 169 266 190L253 211" fill="#91654e"/>
+  <path d="M152 175L147 144Q148 106 176 91Q215 73 249 104Q271 123 263 165L253 190L246 155L167 149L164 191Z" fill="#394649"/>
+  <path d="M152 139Q137 130 146 116Q138 99 157 93Q156 78 174 78Q186 65 201 75Q216 60 229 74Q249 71 254 89Q272 91 269 108Q281 121 265 133Q265 148 249 150Q236 159 222 149Q207 164 195 151Q180 161 171 149Q158 156 152 139Z" fill="url(#hair)"/>
+  <g stroke="#8faaa6" stroke-opacity=".5" stroke-width="2"><path d="M157 109Q150 96 164 93M181 93Q172 80 187 79M204 94Q194 80 209 79M234 91Q226 80 236 79M251 113Q264 99 251 96M188 126Q175 118 182 108M215 128Q226 116 212 110M159 130Q171 125 169 115M239 142Q250 130 239 125"/></g>
+  <path d="M176 175L194 171M225 172L241 177" stroke="#493d36" stroke-width="3" stroke-linecap="round"/>
+  <path d="M176 182Q185 177 195 183M224 183Q233 178 243 182" stroke="#263f43" stroke-width="2.5" stroke-linecap="round"/>
+  <ellipse cx="185" cy="185" rx="3" ry="4" fill="#bfa77e"/><ellipse cx="234" cy="185" rx="3" ry="4" fill="#bfa77e"/><circle cx="186" cy="184" r="1" fill="#dcebc9"/><circle cx="235" cy="184" r="1" fill="#dcebc9"/>
+  <path d="M211 183L206 204L215 208" stroke="#5d4337" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M198 225Q210 230 226 223" stroke="#593e38" stroke-width="2.5" stroke-linecap="round"/><path d="M202 225L220 225" stroke="#c49479" stroke-width="1"/>
+  <path d="M244 193L238 207L245 215" stroke="#8bd3c0" stroke-width="1.5"/><circle cx="246" cy="193" r="2" fill="#a4ead0"/>
+  <path d="M259 191L263 217" stroke="#b1c7b9" stroke-width="2"/><rect x="258" y="210" width="8" height="11" rx="2" fill="#6fafa5"/>
+  <path d="M174 266L209 287L248 263L265 289L263 455H157L157 287Z" fill="#203f47"/>
+  <path d="M177 270L198 292L184 327L151 284ZM246 265L220 292L235 327L271 282Z" fill="#3e6465"/>
+  <path d="M202 287H218V455H202Z" fill="#648d83"/><path d="M210 292V453" stroke="#b6c5a9" stroke-width="2"/>
+  <path d="M159 268L126 280L92 310L74 378L105 465L166 473L169 356Z" fill="url(#jacket)"/>
+  <path d="M263 264L298 281L330 313L348 380L318 463L259 470L244 355Z" fill="url(#jacket)"/>
+  <path d="M161 267L148 328L167 361L149 459M264 267L276 326L250 359L266 459" stroke="#d2a077" stroke-opacity=".7" stroke-width="3"/>
+  <path d="M96 312L129 292L148 307L131 339L90 346ZM296 291L329 314L337 348L294 337L278 309Z" fill="#4b655f"/>
+  <path d="M99 315L126 300M302 301L327 320" stroke="#87c2ac" stroke-width="3"/>
+  <path d="M119 355L154 348L160 390L127 396Z" fill="#7c5d46" stroke="#ba8e68"/><path d="M128 361L149 356L153 372L132 377Z" fill="#456d68"/>
+  <path d="M282 354L311 359L304 397L276 393Z" fill="#3d5856"/><path d="M284 365L304 369" stroke="#b3c6a9" stroke-width="2"/>
+  <path d="M151 456H270L292 580H217L209 516L201 580H124Z" fill="url(#pants)"/>
+  <path d="M148 455H272V477H148Z" fill="#152e36"/><rect x="196" y="454" width="32" height="25" rx="3" fill="#7a9187"/><rect x="202" y="460" width="20" height="13" rx="1" fill="#2c5054"/>
+  <path d="M149 495L175 500L167 549L137 544Z" fill="#466262" stroke="#699080"/><path d="M148 503L173 508M143 531L168 536" stroke="#82a090" stroke-width="2"/>
+  <path d="M240 501L272 495L281 542L250 548Z" fill="#355757"/><path d="M242 510L271 504" stroke="#7aa796" stroke-width="2"/>
+  <path d="M183 307H197V434H183Z" fill="#17373d"/><path d="M225 307H239V434H225Z" fill="#17373d"/><path d="M183 365H239V377H183Z" fill="#65867a"/>
+  <path d="M191 330H232V403H191Z" fill="#325a5d" stroke="#a0c0af" stroke-width="2"/><path d="M202 341H222V388H202Z" fill="#65baa5"/><path d="M205 346H219V381H205Z" fill="#b8ebc8"/><path d="M194 334H229M194 399H229" stroke="#ced1ac" stroke-width="2"/>
+  <path d="M82 379L107 370L148 409L130 444L105 435Z" fill="url(#jacket)"/>
+  <path d="M128 427L142 409L179 410L193 421L181 442L150 443Z" fill="#3a5554"/>
+  <path d="M167 413L182 405L204 410Q213 415 207 420L192 416L206 424Q209 429 202 430L186 423L197 432Q198 436 192 437L173 431Z" fill="url(#skin)"/>
+  <path d="M313 388L335 399L314 440L282 447L269 416Z" fill="url(#jacket)"/>
+  <path d="M273 417L256 406L239 383L252 372L275 394L289 419Z" fill="#3a5554"/>
+  <path d="M247 385L236 379L226 353Q225 344 232 347L239 363L238 348Q240 340 245 349L248 365L251 353Q256 348 258 358L257 381Z" fill="url(#skin)"/>
+  <path d="M287 400L311 412M100 400L118 413" stroke="#92b5a2" stroke-width="3"/>
+  <circle cx="155" cy="319" r="4" fill="#bcd2ae"/><path d="M154 316V322M151 319H157" stroke="#41695d"/>
+</svg>

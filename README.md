@@ -4,7 +4,7 @@
 
 > 我们卖的不是"生成选项"，是替创作者承担分支的下游代价。
 
-产品需求见 [docs/fireside_prd.md](docs/fireside_prd.md)，界面原型见 [docs/fireside-prototype-v3.html](docs/fireside-prototype-v3.html)。
+产品需求见 [docs/fireside_prd.md](docs/fireside_prd.md)，最新模块化产品原型见 [docs/prototypes/index.html](docs/prototypes/index.html)，页面与流程说明见 [docs/prototypes/README.md](docs/prototypes/README.md)。原型 v3 保留在 [docs/fireside-prototype-v3.html](docs/fireside-prototype-v3.html)。
 
 ## 仓库结构
 

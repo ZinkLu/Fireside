@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 580" fill="none">
+  <title>小野澪 · 天文部记录员</title>
+  <desc>原创角色立绘。短发女孩穿白衬衫与青色薄开衫，双手捧着星图记录本。</desc>
+  <defs>
+    <linearGradient id="skin" x1="170" y1="135" x2="248" y2="300" gradientUnits="userSpaceOnUse"><stop stop-color="#eed2bc"/><stop offset="1" stop-color="#c69e8b"/></linearGradient>
+    <linearGradient id="hair" x1="133" y1="104" x2="265" y2="250" gradientUnits="userSpaceOnUse"><stop stop-color="#485466"/><stop offset="1" stop-color="#202e42"/></linearGradient>
+    <linearGradient id="knit" x1="99" y1="310" x2="310" y2="500" gradientUnits="userSpaceOnUse"><stop stop-color="#779b9b"/><stop offset="1" stop-color="#49777c"/></linearGradient>
+    <linearGradient id="skirt" x1="147" y1="465" x2="294" y2="580" gradientUnits="userSpaceOnUse"><stop stop-color="#465369"/><stop offset="1" stop-color="#293c52"/></linearGradient>
+    <radialGradient id="halo"><stop stop-color="#f4d6bc" stop-opacity=".19"/><stop offset="1" stop-color="#d8d7e9" stop-opacity="0"/></radialGradient>
+  </defs>
+  <ellipse cx="210" cy="290" rx="175" ry="245" fill="url(#halo)"/>
+  <path d="M147 145Q141 90 197 85Q256 69 275 127L277 219Q260 263 216 264Q170 267 141 234Z" fill="url(#hair)"/>
+  <path d="M189 231L184 278L207 300L235 275L232 230Z" fill="url(#skin)"/>
+  <path d="M183 243Q207 261 236 243L234 254Q210 269 187 257Z" fill="#aa7c75" opacity=".32"/>
+  <path d="M163 147Q166 111 207 111Q246 110 255 147L249 207Q240 237 211 250Q183 244 170 218Z" fill="url(#skin)"/>
+  <path d="M167 186Q153 176 154 194Q159 208 169 210M252 181Q267 173 261 195L250 207" fill="#d7b199"/>
+  <path d="M151 177Q140 125 171 103Q193 82 226 98Q253 97 268 133L258 199L250 176L245 141Q218 148 204 123Q185 146 161 149L165 212L150 228Z" fill="url(#hair)"/>
+  <path d="M159 116Q176 100 193 100M218 100Q242 112 251 135M153 160L156 213M263 151L266 213" stroke="#74808c" stroke-opacity=".28" stroke-width="2"/>
+  <path d="M204 123L193 158M223 132L223 153" stroke="#2e3d53" stroke-width="7" stroke-linecap="round"/>
+  <path d="M176 180L191 176M222 176L237 180" stroke="#776358" stroke-width="2" stroke-linecap="round"/>
+  <path d="M175 186Q182 180 192 185M221 185Q230 180 239 186" stroke="#394453" stroke-width="2.5" stroke-linecap="round"/>
+  <ellipse cx="184" cy="187" rx="3" ry="4" fill="#567478"/><ellipse cx="230" cy="187" rx="3" ry="4" fill="#567478"/><circle cx="185" cy="186" r="1" fill="#f6eddf"/><circle cx="231" cy="186" r="1" fill="#f6eddf"/>
+  <path d="M208 188L204 206L211 208" stroke="#bb9281" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M197 225Q208 229 219 224" stroke="#ab7775" stroke-width="1.7" stroke-linecap="round"/>
+  <path d="M174 272L194 267L210 286L232 268L253 277L261 455H166Z" fill="#ede9dc"/>
+  <path d="M191 264L210 285L194 312L174 279ZM233 264L210 285L225 311L254 281Z" fill="#fff6e6" stroke="#c7cbbf" stroke-width="1"/>
+  <path d="M208 287L194 302L202 312L212 301L223 311L228 301L213 287Z" fill="#9c6f66"/><path d="M207 301L200 340L211 333L220 342L214 301Z" fill="#b57a70"/>
+  <path d="M176 272L141 279L112 303L97 362L115 461L166 473L180 340Z" fill="url(#knit)"/>
+  <path d="M252 273L278 282L307 307L321 370L298 460L248 476L235 344Z" fill="url(#knit)"/>
+  <path d="M176 274L162 342L173 460M252 277L265 348L249 462" stroke="#9ab7ae" stroke-width="9"/>
+  <path d="M130 311L121 362L143 416M293 316L301 371L281 418" stroke="#3d7076" stroke-opacity=".6" stroke-width="2"/>
+  <path d="M159 460H259L292 580H128Z" fill="url(#skirt)"/>
+  <path d="M164 474L151 580M185 474L176 580M208 474V580M233 474L243 580M253 474L271 580" stroke="#83909b" stroke-opacity=".37" stroke-width="2"/>
+  <path d="M145 502H273M138 530H281M131 558H287" stroke="#9b9cad" stroke-opacity=".18" stroke-width="5"/>
+  <path d="M155 458H261V472H155Z" fill="#657e88"/>
+  <path d="M135 346L239 337L266 446L159 458Z" fill="#3d586e" stroke="#29495d" stroke-width="3"/>
+  <path d="M145 349L238 341L260 440L169 451Z" fill="#5b7285"/><path d="M142 348L161 452" stroke="#d2c9ad" stroke-width="2"/>
+  <circle cx="201" cy="389" r="25" stroke="#d3c9a3" stroke-opacity=".65"/><ellipse cx="201" cy="389" rx="31" ry="10" transform="rotate(-24 201 389)" stroke="#d3c9a3" stroke-opacity=".7"/>
+  <path d="M193 378L208 386L202 400L218 407M188 401L202 400" stroke="#e2d6aa" stroke-width=".8"/><g fill="#eee3bb"><circle cx="193" cy="378" r="2"/><circle cx="208" cy="386" r="2"/><circle cx="202" cy="400" r="2"/><circle cx="218" cy="407" r="1.4"/><circle cx="188" cy="401" r="1.5"/></g>
+  <path d="M180 429L235 424M182 434L221 431" stroke="#c5d1c7" stroke-opacity=".5" stroke-width="2"/>
+  <path d="M119 396L151 421L174 438L164 454L137 444L109 421Z" fill="url(#knit)"/>
+  <path d="M164 436L172 430L195 438Q207 443 202 448L184 444Q197 451 191 455L175 450Q187 457 181 460L165 453Z" fill="url(#skin)"/>
+  <path d="M282 390L249 414L236 430L247 448L268 435L298 416Z" fill="url(#knit)"/>
+  <path d="M245 420L233 415L217 419Q209 423 216 427L232 425L221 431Q216 436 223 437L236 432L226 439Q223 444 229 445L248 436Z" fill="url(#skin)"/>
+  <path d="M118 394L133 405M123 388L138 399M277 389L293 400M281 383L297 394" stroke="#a2bbb0" stroke-width="2"/>
+  <path d="M248 150L259 151M248 155L259 156" stroke="#d0b088" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

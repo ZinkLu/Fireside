@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Fireside · 产品结构原型</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="modular.css">
+  <script src="modular.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳到页面内容</a>
+  <div id="app"></div>
+  <dialog id="explanation" aria-labelledby="dialog-title">
+    <div class="dialog-head"><span class="eyebrow">交互说明</span><button type="button" data-close aria-label="关闭说明">×</button></div>
+    <h2 id="dialog-title"></h2><div id="dialog-content"></div>
+    <form method="dialog"><button class="button primary">知道了</button></form>
+  </dialog>
+  <noscript>请启用 JavaScript 查看产品原型。此原型仅使用本地示例数据。</noscript>
+</body>
+</html>
