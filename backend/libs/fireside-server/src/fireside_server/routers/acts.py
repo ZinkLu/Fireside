@@ -157,7 +157,7 @@ async def _detail(c: Any, act_id: str, view: View, *, with_quote: bool = False) 
         q = None
         if with_quote and view.is_author and detail.act.status == "draft":
             try:
-                q = await quote_act(u, act_id, gateway=c.gateway, hydration=c.hydration)
+                q = await quote_act(u, act_id, gateway=c.gateway, hydration=c.hydration, agents=c.agent_host)
             except Exception:  # noqa: BLE001 - 报价失败不影响详情
                 logger.debug("quote for detail failed", exc_info=True)
     return act_detail_dto(detail, is_author=view.is_author, quote=q)
@@ -236,7 +236,9 @@ async def quote(
     act_id: str, body: PlanIn | None = None, c: Container = Depends(get_container), _: View = Depends(author_view)
 ) -> Any:
     async with read(c) as u:
-        return j(await quote_act(u, act_id, gateway=c.gateway, hydration=c.hydration, plan=_plan(body)))
+        return j(
+            await quote_act(u, act_id, gateway=c.gateway, hydration=c.hydration, plan=_plan(body), agents=c.agent_host)
+        )
 
 
 @router.post("/acts/{act_id}/runs", status_code=202, operation_id="acts_run")

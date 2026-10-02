@@ -73,6 +73,10 @@ def apply_override(base: ModelSpec | None, model_id: str, ov: ModelOverride) -> 
     )
 
 
+#: 目录外的模型 id 可以直接用的提供方（OpenAI 兼容端点的模型由发现机制登记）。
+AD_HOC_PROVIDERS: frozenset[str] = frozenset({"anthropic", "openai"})
+
+
 class ModelCatalog:
     def __init__(
         self,
@@ -103,10 +107,25 @@ class ModelCatalog:
             return self._specs.get(model_id) or self._discovered.get(model_id)
 
     def require(self, model_id: str) -> ModelSpec:
-        spec = self.get(model_id)
+        """目录里的规格；目录里没有、但提供方认识的模型按"价格未知"临时登记（用户可以选任意模型，D-057）。"""
+        spec = self.get(model_id) or self._ad_hoc(model_id)
         if spec is None:
             logger.warning("unknown model id requested: %s", model_id)
-            raise ValidationError(f"模型目录里没有这个模型：{model_id}", {"reason": "unknown_model", "model": model_id})
+            raise ValidationError(f"认不出这个模型：{model_id}", {"reason": "unknown_model", "model": model_id})
+        return spec
+
+    def _ad_hoc(self, model_id: str) -> ModelSpec | None:
+        provider, sep, name = model_id.partition(":")
+        if not sep or not name or provider not in AD_HOC_PROVIDERS or self._adapter_for(provider) is None:
+            return None
+        spec = ModelSpec(
+            id=model_id,
+            provider=provider,
+            tier=Tier.standard,
+            capabilities=frozenset({"tools", "json_schema", "streaming"}),
+        )
+        logger.info("model %s is not in the catalog; using it with unknown price and default limits", model_id)
+        self.register(spec)
         return spec
 
     def specs(self) -> list[ModelSpec]:

@@ -197,7 +197,6 @@ export interface PermissionMatrix {
   driver_label: string;
 }
 export interface ChannelSettings {
-  tier_overrides: Record<string, string>;
   /** null = 继承安装策略 */
   parallel_limit: number | null;
   rounds_default: number;
@@ -231,7 +230,7 @@ export interface ChannelSummary extends Omit<Channel, "settings"> {
 }
 
 export type Occupant =
-  | { kind: "agent"; model_tier_override?: string | null; persona_kind?: string; player_persona?: unknown }
+  | { kind: "agent"; persona_kind?: string; player_persona?: unknown }
   | { kind: "human"; principal_id?: PrincipalId }
   | { kind: "vacant" };
 export interface Seat {
@@ -586,6 +585,14 @@ export interface AgentProfile {
   effective_tools: string[];
   monologue: MonologuePolicy;
   max_tool_calls: number;
+  /** 本剧本覆盖的模型；null = 跟角色模板 */
+  model?: string | null;
+  /** 本剧本覆盖的命门幕模型；null = 跟角色模板 */
+  key_act_model?: string | null;
+  /** 平常实际用的模型；null = 设置页的缺省模型 */
+  effective_model?: string | null;
+  /** 最终系统提示词（基础指令 → 角色模板 → 本档案） */
+  effective_system_prompt: string;
   version: number;
   /** false = 缺省档案，尚未写库 */
   persisted: boolean;
@@ -601,6 +608,74 @@ export interface AgentProfileIn {
   monologue?: MonologuePolicy | null;
   /** 0..16 */
   max_tool_calls?: number | null;
+  /** 覆盖模板的模型；空串 = 回到跟模板 */
+  model?: string | null;
+  /** 覆盖模板的命门幕模型；空串 = 回到跟模板 */
+  key_act_model?: string | null;
+}
+/** pydantic-ai-harness 的能力开关（缺省全开）。 */
+export interface HarnessSettings {
+  /** 按需加载的技能（SKILL.md） */
+  skills: boolean;
+  /** 只开放这些技能；null = 角色能用的全部 */
+  skill_names?: string[] | null;
+  /** 超长的工具结果外溢 */
+  spill: boolean;
+  /** 500..200000，缺省 8000 */
+  spill_over_chars: number;
+  /** 100..20000，缺省 1000 */
+  spill_preview_chars: number;
+  /** 上下文逼近窗口时自动压缩 */
+  compact: boolean;
+  /** (0.1, 1)，缺省 0.75 */
+  compact_target_fraction: number;
+  /** 0..50，缺省 3 */
+  compact_keep_tool_pairs: number;
+  /** 2..100，缺省 8 */
+  compact_keep_messages: number;
+}
+/** 部分更新：只改传了的项。 */
+export interface HarnessSettingsIn {
+  skills?: boolean | null;
+  skill_names?: string[] | null;
+  spill?: boolean | null;
+  spill_over_chars?: number | null;
+  spill_preview_chars?: number | null;
+  compact?: boolean | null;
+  compact_target_fraction?: number | null;
+  compact_keep_tool_pairs?: number | null;
+  compact_keep_messages?: number | null;
+}
+export interface SkillDto {
+  name: string;
+  description: string;
+  /** builtin = 随 Fireside 发布；否则是技能根目录的路径 */
+  source: string;
+}
+/** GET /agent-templates：每个角色一份全局模板 */
+export interface AgentTemplateDto {
+  role: AgentRole;
+  model: string | null;
+  key_act_model: string | null;
+  system_prompt: string;
+  /** 缺省工具；空 = 内置缺省 */
+  tools: string[];
+  /** 没有档案覆盖时实际提供的工具 */
+  effective_tools: string[];
+  harness: HarnessSettings;
+  /** 这个角色能用的技能（内置 + $FIRESIDE_HOME/skills） */
+  skills_available: SkillDto[];
+  version: number;
+  updated_at?: string | null;
+}
+/** PUT /agent-templates/{role}：部分更新；model / key_act_model 传空串 = 回到缺省 */
+export interface AgentTemplateIn {
+  model?: string | null;
+  key_act_model?: string | null;
+  /** 最多 8000 字 */
+  system_prompt?: string | null;
+  tools?: string[] | null;
+  harness?: HarnessSettingsIn | null;
 }
 export interface ToolCall {
   name: string;
@@ -751,10 +826,23 @@ export interface ProviderTestResult {
   detail?: string;
   kinds_tested?: string[];
 }
-export interface RoutingPolicy {
-  purpose_tier?: Record<string, string>;
-  tier_model?: Record<string, string>;
-  [k: string]: unknown;
+/** 设置页的缺省模型（D-057）。空串 = 自动：从有钥匙的提供方里挑一个。 */
+export interface ModelDefaults {
+  /** 没有 Agent 指定模型时的缺省模型 */
+  default: string;
+  /** 分类、提炼等轻活用的模型 */
+  cheap: string;
+  /** 向量检索用的嵌入模型 */
+  embed: string;
+}
+/** GET / PUT /settings/model-defaults */
+export interface ModelDefaultsOut {
+  /** 设置页里存的（空 = 自动） */
+  configured: ModelDefaults;
+  /** 此刻实际会用的（空 = 没有可用的） */
+  effective: ModelDefaults;
+  /** 开发 / CI 强制的模型；设了就压过一切 */
+  forced?: string | null;
 }
 export interface Preferences {
   theme?: string;

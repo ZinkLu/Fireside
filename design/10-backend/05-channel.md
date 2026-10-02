@@ -55,7 +55,6 @@ def validate(m) -> None:
 
 | 字段 | 缺省 | 说明 |
 |---|---|---|
-| `tier_overrides` | `{}` | purpose → tier，覆盖全局路由（`llm` 读） |
 | `parallel_limit` | null（用 `policy.parallel_limit`） | timeline 的 `ParallelLimitPolicy` 读 |
 | `rounds_default` | 2 | rehearsal 的 ActPlan 缺省轮数 |
 | `quote_before_run` | null（用 policy） | |

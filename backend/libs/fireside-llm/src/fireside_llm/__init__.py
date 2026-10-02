@@ -3,13 +3,13 @@
 全部同步。公开 API 见 ``__all__``；``_providers`` 是包内私有，只由 ``gateway`` 构造。
 """
 
-from fireside_llm.config import LlmConfig
+from fireside_llm.config import LlmConfig, ModelDefaults
 from fireside_llm.counters import llm_call_count
 from fireside_llm.gateway import Gateway, build_gateway
 from fireside_llm.ledger import UsageLedger
 from fireside_llm.models.catalog import ModelCatalog
 from fireside_llm.models.spec import Availability, ModelSpec
-from fireside_llm.purposes import Purpose, Tier
+from fireside_llm.purposes import ModelSlot, Purpose, Tier
 from fireside_llm.quote import QuoteEstimator
 from fireside_llm.routing import RoutingPolicy
 from fireside_llm.secrets import InMemorySecretsStore, SecretsStore, mask
@@ -50,6 +50,8 @@ __all__ = [
     "QuoteItem",
     "QuoteLine",
     "QuotePlan",
+    "ModelDefaults",
+    "ModelSlot",
     "RoutingPolicy",
     "SecretsStore",
     "Tier",

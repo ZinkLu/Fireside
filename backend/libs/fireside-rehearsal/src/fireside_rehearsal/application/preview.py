@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from fireside_agents import AgentHost, AgentTrace
@@ -66,9 +66,10 @@ async def preview_turn(
         channel_id=channel.id,
         act_id=act_id,
         seat_id=seat_id,
-        tier_overrides=dict(channel.settings.tier_overrides or {}) or None,
     )
-    spec = gateway.resolve_model("actor_turn", ctx)
+    # 上下文预算按这个席位的 Agent 实际会用的模型算（D-057）
+    model = (await host.effective(channel.id, "actor", seat_id)).model_for(key_act=False)
+    spec = gateway.resolve_model("actor_turn", replace(ctx, model_override=model) if model else ctx)
     from fireside_memory import Budget
 
     budget = Budget(

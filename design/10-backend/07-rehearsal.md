@@ -134,7 +134,7 @@ planned_calls(plan, matrix, cast, act):
   if matrix.director_channel: + director_instruct × |agent_seats| × (options.director_every_round ? rounds : 1)
   if open_with_narration:      + narrate × 1
   + summary × 1
-  hints: is_key_act → actor_turn 提升为 strong；seat.model_tier_override 覆盖
+  model: 每项带 Agent 的有效模型（AgentHost.effective(...).model_for(is_key_act)）；actor_turn 按席位分行（各席可能用不同模型）
   parallel_factor = 活动分支数（1 或 2；仅用于展示"每往前一幕 ×2"）
 → llm.QuoteEstimator.estimate(planned_calls) → Quote（basis=history 当同 purpose 历史 ≥ 5 条）
 ```
@@ -403,13 +403,18 @@ SkipTurn(run, seat, mode):
 
 `RunAwaitingHuman` 的 SSE 只推给该席位的订阅者（`as_seat == seat`）与作者视图订阅者（`02-sse-events.md`）。
 
-### 4.5 模型分层（读矩阵与命门，不读模式）
+### 4.5 用哪个模型（D-057）
+
+模型由 Agent 决定：角色模板选模型（可另选命门幕模型，`record.is_key_act` 时用它），剧本里的 Agent 档案可覆盖；
+都没选 → llm 的缺省槽位（02-llm.md §4.3）。rehearsal 不再读档位表、剧本 `tier_overrides` 或席位 `model_tier_override`（均已取消）。
+
+（旧表，已被取代：）
 
 | purpose | 缺省 tier | 覆盖 |
 |---|---|---|
-| `actor_turn` | `standard`；`record.is_key_act` → `strong` | `seat.occupant.model_tier_override` |
-| `director_instruct` / `narrate` / `driver_propose` / `direction_suggest` | `standard` | channel settings |
-| `summary` | `strong` | channel settings |
+| `actor_turn` | `standard`；`record.is_key_act` → `strong` | ~~`seat.occupant.model_tier_override`~~ |
+| `director_instruct` / `narrate` / `driver_propose` / `direction_suggest` | `standard` | ~~channel settings~~ |
+| `summary` | `strong` | ~~channel settings~~ |
 | `distill` / `monologue` / `compact`（memory 发起，attribution 带本 run） | `cheap` | channel settings（Q-008） |
 | `ooc`（桌外席位回合，scope 为 ooc 子 channel） | `cheap` | — |
 

@@ -9,7 +9,17 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 from fireside_agents.application import profiles as agp
-from fireside_agents.model import AgentProfile, AgentTrace
+from fireside_agents.application import templates as agt
+from fireside_agents.harness import SkillInfo, available_skills
+from fireside_agents.model import (
+    DEFAULT_TOOLS,
+    AgentProfile,
+    AgentTemplate,
+    AgentTrace,
+    EffectiveAgent,
+    HarnessSettings,
+    default_template,
+)
 from fireside_kernel.errors import ValidationError
 from fireside_rehearsal.application.preview import preview_turn
 from fireside_timeline.application import service as tl
@@ -32,6 +42,9 @@ class MonologuePolicyDto(BaseModel):
     max_chars: int = Field(240, ge=40, le=2000)
 
 
+BASE_PROMPT_PLACEHOLDER = "〔角色基础指令：由 Fireside 按场次与席位现场组装〕"
+
+
 class AgentProfileDto(BaseModel):
     id: str
     channel_id: str
@@ -41,15 +54,20 @@ class AgentProfileDto(BaseModel):
     style: str = ""
     instructions: str = ""
     tools: list[str] = Field(default_factory=list, description="档案里写的工具；空 = 角色缺省")
-    effective_tools: list[str] = Field(default_factory=list, description="实际会提供给实例的工具")
+    effective_tools: list[str] = Field(default_factory=list, description="实际会提供给实例的工具（模板 ⊕ 档案）")
     monologue: MonologuePolicyDto
     max_tool_calls: int
+    model: str | None = Field(None, description="本剧本覆盖的模型；null = 跟角色模板")
+    key_act_model: str | None = Field(None, description="本剧本覆盖的命门幕模型；null = 跟角色模板")
+    effective_model: str | None = Field(None, description="平常实际用的模型；null = 设置页的缺省模型")
+    effective_system_prompt: str = Field("", description="最终系统提示词（基础指令 → 角色模板 → 本档案）")
     version: int
     persisted: bool
     updated_at: datetime | None = None
 
     @staticmethod
-    def of(p: AgentProfile) -> AgentProfileDto:
+    def of(p: AgentProfile, template: AgentTemplate | None = None) -> AgentProfileDto:
+        eff = EffectiveAgent(template or default_template(p.role), p)
         return AgentProfileDto(
             id=p.id,
             channel_id=p.channel_id,
@@ -59,9 +77,13 @@ class AgentProfileDto(BaseModel):
             style=p.style,
             instructions=p.instructions,
             tools=list(p.tools),
-            effective_tools=list(p.effective_tools),
+            effective_tools=list(eff.tools),
             monologue=MonologuePolicyDto(mode=p.monologue.mode, max_chars=p.monologue.max_chars),
             max_tool_calls=p.max_tool_calls,
+            model=p.model,
+            key_act_model=p.key_act_model,
+            effective_model=eff.model_for(key_act=False),
+            effective_system_prompt=eff.system_prompt(BASE_PROMPT_PLACEHOLDER),
             version=p.version,
             persisted=p.persisted,
             updated_at=p.updated_at,
@@ -78,6 +100,68 @@ class AgentProfileIn(BaseModel):
     tools: list[str] | None = None
     monologue: MonologuePolicyDto | None = None
     max_tool_calls: int | None = Field(default=None, ge=0, le=16)
+    model: str | None = Field(None, description="覆盖模板的模型；空串 = 回到跟模板")
+    key_act_model: str | None = Field(None, description="覆盖模板的命门幕模型；空串 = 回到跟模板")
+
+
+class HarnessSettingsIn(BaseModel):
+    """部分更新：只改传了的项；null 也当作不改（``skill_names: null`` 例外，表示开放全部技能）。"""
+
+    model_config = ConfigDict(extra="forbid")
+    skills: bool | None = None
+    skill_names: list[str] | None = None
+    spill: bool | None = None
+    spill_over_chars: int | None = Field(None, ge=500, le=200_000)
+    spill_preview_chars: int | None = Field(None, ge=100, le=20_000)
+    compact: bool | None = None
+    compact_target_fraction: float | None = Field(None, gt=0.1, lt=1.0)
+    compact_keep_tool_pairs: int | None = Field(None, ge=0, le=50)
+    compact_keep_messages: int | None = Field(None, ge=2, le=100)
+
+
+class AgentTemplateIn(BaseModel):
+    """角色模板的部分更新。``model`` / ``key_act_model`` 传空串 = 回到缺省。"""
+
+    model_config = ConfigDict(extra="forbid")
+    model: str | None = None
+    key_act_model: str | None = None
+    system_prompt: str | None = Field(None, max_length=8000)
+    tools: list[str] | None = None
+    harness: HarnessSettingsIn | None = None
+
+
+class SkillDto(BaseModel):
+    name: str
+    description: str
+    source: str = Field(description="builtin = 随 Fireside 发布；否则是技能根目录的路径")
+
+
+class AgentTemplateDto(BaseModel):
+    role: Role
+    model: str | None
+    key_act_model: str | None
+    system_prompt: str
+    tools: list[str] = Field(description="缺省工具；空 = 内置缺省")
+    effective_tools: list[str] = Field(description="没有档案覆盖时实际提供的工具")
+    harness: HarnessSettings
+    skills_available: list[SkillDto] = Field(description="这个角色能用的技能（内置 + $FIRESIDE_HOME/skills）")
+    version: int
+    updated_at: datetime | None = None
+
+    @staticmethod
+    def of(t: AgentTemplate, skills: list[SkillInfo]) -> AgentTemplateDto:
+        return AgentTemplateDto(
+            role=t.role,
+            model=t.model,
+            key_act_model=t.key_act_model,
+            system_prompt=t.system_prompt,
+            tools=list(t.tools),
+            effective_tools=list(t.tools or DEFAULT_TOOLS.get(t.role, ())),
+            harness=t.harness,
+            skills_available=[SkillDto(name=s.name, description=s.description, source=s.source) for s in skills],
+            version=t.version,
+            updated_at=t.updated_at,
+        )
 
 
 class ToolCallDto(BaseModel):
@@ -166,7 +250,8 @@ async def list_agents(
     channel_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)
 ) -> list[AgentProfileDto]:
     async with read(c) as u:
-        return [AgentProfileDto.of(p) for p in await agp.effective_profiles(u, channel_id)]
+        profiles = await agp.effective_profiles(u, channel_id)
+    return [AgentProfileDto.of(p, await c.agent_host.template(p.role)) for p in profiles]
 
 
 @router.put("/channels/{channel_id}/agents", operation_id="agents_upsert", response_model=AgentProfileDto)
@@ -174,11 +259,14 @@ async def upsert_agent(
     channel_id: str, body: AgentProfileIn, c: Container = Depends(get_container), _: View = Depends(author_view)
 ) -> AgentProfileDto:
     fields: dict[str, Any] = body.model_dump(exclude_none=True, exclude={"role", "seat_id"})
+    for key in ("model", "key_act_model"):
+        if fields.get(key):
+            c.gateway.catalog.require(fields[key])  # 认不出的模型 id → E_VALIDATION
     if "monologue" in fields:
         fields["monologue"] = body.monologue.model_dump() if body.monologue else None
     async with write(c) as u:
         saved = await agp.upsert_profile(u, channel_id, role=body.role, seat_id=body.seat_id, **fields)
-    return AgentProfileDto.of(saved)
+    return AgentProfileDto.of(saved, await c.agent_host.template(saved.role))
 
 
 @router.delete(
@@ -188,7 +276,50 @@ async def reset_agent(
     channel_id: str, profile_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)
 ) -> AgentProfileDto:
     async with write(c) as u:
-        return AgentProfileDto.of(await agp.reset_profile(u, channel_id, profile_id))
+        p = await agp.reset_profile(u, channel_id, profile_id)
+    return AgentProfileDto.of(p, await c.agent_host.template(p.role))
+
+
+# ---------------------------------------------------------------- 角色模板（全局，D-057）
+def _template_dto(c: Container, t: AgentTemplate) -> AgentTemplateDto:
+    return AgentTemplateDto.of(t, available_skills(c.agent_host.skill_roots, t.role))
+
+
+@router.get("/agent-templates", operation_id="agent_templates_list", response_model=list[AgentTemplateDto])
+async def list_templates(
+    c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> list[AgentTemplateDto]:
+    """每个角色一份全局模板：模型、系统提示词、缺省工具、harness 能力。剧本里的档案在它之上覆盖。"""
+    async with read(c) as u:
+        templates = await agt.list_templates(u)
+    return [_template_dto(c, t) for t in templates]
+
+
+@router.put("/agent-templates/{role}", operation_id="agent_templates_update", response_model=AgentTemplateDto)
+async def update_template(
+    role: Role, body: AgentTemplateIn, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> AgentTemplateDto:
+    fields: dict[str, Any] = body.model_dump(exclude_unset=True, exclude={"harness"})
+    if body.harness is not None:
+        # null = 不改这一项；只有 skill_names 的 null 有含义（= 开放全部技能）
+        sent = body.harness.model_dump(exclude_unset=True)
+        fields["harness"] = {k: v for k, v in sent.items() if v is not None or k == "skill_names"}
+    for key in ("model", "key_act_model"):
+        model_id = fields.get(key)
+        if model_id:
+            c.gateway.catalog.require(model_id)  # 认不出的模型 id → E_VALIDATION
+    async with write(c) as u:
+        t = await agt.update_template(u, role, **fields)
+    return _template_dto(c, t)
+
+
+@router.delete("/agent-templates/{role}", operation_id="agent_templates_reset", response_model=AgentTemplateDto)
+async def reset_template(
+    role: Role, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> AgentTemplateDto:
+    async with write(c) as u:
+        t = await agt.reset_template(u, role)
+    return _template_dto(c, t)
 
 
 @router.post("/channels/{channel_id}/agents/invoke", operation_id="agents_invoke", response_model=InvokeOut)

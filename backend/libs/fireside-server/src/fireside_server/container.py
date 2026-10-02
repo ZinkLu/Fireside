@@ -21,6 +21,8 @@ import fireside_insight as ins
 import fireside_media as med
 from fireside_agents import AgentHost
 from fireside_agents.application.profiles import RepoProfileSource, RepoTraceSink
+from fireside_agents.application.templates import RepoTemplateSource
+from fireside_agents.harness import BUILTIN_SKILLS
 from fireside_kernel.clock import Clock, SystemClock
 from fireside_kernel.errors import DomainError, ErrorCode
 from fireside_kernel.events import ActCommitted, ActOpened, DomainEvent, InProcessEventBus
@@ -147,8 +149,10 @@ class Container:
         self.agent_host = ov.get("agent_host") or AgentHost(
             self.gateway,
             profiles=RepoProfileSource(self.repos),
+            templates=RepoTemplateSource(self.repos),
             traces=RepoTraceSink(self.repos, transaction_scope),
             config=config.agents,
+            skill_roots=(BUILTIN_SKILLS, self.home / "skills"),  # 用户技能覆盖同名的内置技能
         )
         self.agents = ov.get("agents") or Agents(
             actor=HostedActorAgent(self.agent_host, self.repos),
@@ -181,6 +185,7 @@ class Container:
             run_executor=self.run_executor,
             coordinator=self.coordinator,
             on_act_opened=self._pre_act_reminders,
+            agent_models=self.agent_host,
         )
 
         # ---- 导出 / 导入

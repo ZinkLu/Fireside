@@ -8,7 +8,7 @@ from typing import Protocol
 
 from fireside_kernel.repositories import Repositories
 
-from fireside_agents.model import AgentProfile, AgentTrace
+from fireside_agents.model import AgentProfile, AgentTemplate, AgentTrace
 
 
 class SeatLens(Protocol):
@@ -51,6 +51,12 @@ class ProfileSource(Protocol):
     """宿主每次构造实例都读一次档案（改了立刻生效）。只读，不开事务。"""
 
     async def get(self, channel_id: str, role: str, seat_id: str | None = None) -> AgentProfile | None: ...
+
+
+class TemplateSource(Protocol):
+    """宿主每次构造实例都读一次角色模板（设置页改了立刻生效）。没存过 → None（用内置缺省）。"""
+
+    async def get(self, role: str) -> AgentTemplate | None: ...
 
 
 class TraceSink(Protocol):
@@ -119,6 +125,14 @@ class SeatRef(Protocol):
     def role(self) -> str: ...
 
 
+class TemplateSettings(Protocol):
+    """settings 键值表里角色模板的读写（``fireside_store`` 的 settings 仓储结构化满足）。"""
+
+    async def get_model(self, key: str, model: type[AgentTemplate]) -> AgentTemplate | None: ...
+    async def put_model(self, key: str, value: AgentTemplate) -> None: ...
+    async def delete(self, key: str) -> bool: ...
+
+
 class AgentsRepos(Repositories, Protocol):
     """档案用例需要的仓储（``fireside_store.SqlRepositories`` 结构化满足）。"""
 
@@ -133,6 +147,8 @@ class AgentsRepos(Repositories, Protocol):
 
     @property
     def seats(self) -> SeatLookup: ...
+    @property
+    def settings(self) -> TemplateSettings: ...
 
 
 __all__ = [
@@ -146,5 +162,7 @@ __all__ = [
     "AuthorLens",
     "ProfileSource",
     "SeatLens",
+    "TemplateSettings",
+    "TemplateSource",
     "TraceSink",
 ]

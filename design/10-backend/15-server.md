@@ -224,7 +224,8 @@ TaskRunner(settings, bus)
 | `GET /settings/providers` | 合并 `llm.ProviderSettingsService.get_masked()` 与 `mediagen.MediaProviderSettingsService.get_masked()`：同名提供方（如 `openai`）合并为一条，`kinds: ["text","media"]`；`key_masked`、`has_key`、`availability` |
 | `PUT /settings/providers` | 按 `kinds` 分发给两个服务；端点写 `config.toml`、密钥写 `secrets.toml`（0600）；响应再走 `get_masked()`；请求体不进日志 |
 | `POST /settings/providers/{name}/test` | 先 llm 后 mediagen，各自 `test(name)`；返回 `{ok, latency_ms, detail, kinds_tested}`；都不可达 → `503 E_PROVIDER_UNAVAILABLE` |
-| `GET / PUT /settings/routing` | `RoutingPolicy` 读写（llm 校验 tier→model 存在） |
+| `GET / PUT /settings/model-defaults` | 缺省模型三槽位（llm 校验模型 id 认得出）；启动时从 settings 表恢复 |
+| `GET /agent-templates`、`PUT / DELETE /agent-templates/{role}` | 全局角色模板（agents 用例；20-agents.md §6） |
 | `GET / PUT /settings/media-routing` | `MediaRoutingPolicy` 读写（mediagen 校验 purpose→model 存在且模态匹配）|
 | `GET /media/models` | `MediaModelCatalog.list()` + 可用性 |
 | `GET / PUT /settings/preferences` | `preferences` 表（theme、avatar_ref、currency、fx_rate、language、display_name）；Q-016 汇率手工 |

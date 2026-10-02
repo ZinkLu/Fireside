@@ -7,8 +7,9 @@ from typing import Literal
 import pytest
 from fireside_kernel.errors import DomainError, ErrorCode
 from fireside_kernel.events import UsageRecorded
-from fireside_llm import UsageQuery, CallContext, LlmConfig, Message, Purpose, QuoteItem, QuotePlan, Tier
-from fireside_llm.config import ModelOverride, RoutingConfig
+from fireside_llm import CallContext, LlmConfig, Message, ModelDefaults, Purpose, QuoteItem, QuotePlan, UsageQuery
+from fireside_llm.config import ModelOverride
+from fireside_llm.secrets import InMemorySecretsStore
 from fireside_llm.counters import llm_call_count
 from fireside_llm.testing import TestProviderControl
 from pydantic import BaseModel, Field
@@ -81,11 +82,9 @@ async def test_deterministic_and_ledger(env, make_gateway, usage_rows):  # AC-LL
 async def test_routing_hits_model_and_ledger_has_ctx(env, make_gateway, usage_rows):  # AC-LLM-02
     cfg = LlmConfig(
         models={"test:strong": ModelOverride(provider="test", tier="strong", price_in=1_000_000, price_out=2_000_000)},
-        routing=RoutingConfig(
-            tier_model={"strong": "test:strong", "standard": "test:default", "cheap": "test:default"}
-        ),
     )
     gw = make_gateway(cfg)
+    gw.router.set_defaults(ModelDefaults(default="test:strong", cheap="test:default"))
     _, usage = await gw.call(Purpose.summary, MSGS, ctx=ctx())
     assert usage.model == "test:strong"
     assert usage.cost_usd_micros > 0
@@ -194,35 +193,38 @@ async def test_embedding_cache(env, make_gateway, usage_rows):  # T-LLM-12
     assert len(rows) == 1 and rows[0].modality == "embedding"
 
 
-async def test_routing_rules(make_gateway):  # T-LLM-10
+async def test_routing_rules(make_gateway):  # T-LLM-10（D-057：Agent 选的模型 > 强制模型 > 缺省槽位）
     cfg = LlmConfig(
         models={
-            "test:strong": ModelOverride(provider="test", tier="strong"),
             "test:cheap": ModelOverride(provider="test", tier="cheap"),
-            "test:local": ModelOverride(provider="test", tier="local", local=True),
             "test:seat": ModelOverride(provider="test", tier="standard"),
         },
-        routing=RoutingConfig(tier_model={"strong": "test:strong", "standard": "test:default", "cheap": "test:cheap"}),
     )
     gw = make_gateway(cfg)
+    gw.router.set_defaults(ModelDefaults(default="test:default", cheap="test:cheap"))
     assert gw.resolve_model(Purpose.actor_turn, ctx()).id == "test:default"
-    assert gw.resolve_model(Purpose.actor_turn, ctx(is_key_act=True)).id == "test:strong"
-    assert gw.resolve_model(Purpose.distill, ctx(is_key_act=True)).id == "test:cheap"  # 非提升用途
-    # channel 覆盖优先于全局；model_override 最优先
-    assert gw.resolve_model(Purpose.actor_turn, ctx(tier_overrides={"actor_turn": "cheap"})).id == "test:cheap"
-    assert (
-        gw.resolve_model(Purpose.actor_turn, ctx(tier_overrides={"actor_turn": "cheap"}, model_override="test:seat")).id
-        == "test:seat"
-    )
-    # prefer_local 只影响 cheap / standard
-    cfg2 = cfg.model_copy(deep=True)
-    cfg2.routing.prefer_local = True
-    gw2 = make_gateway(cfg2)
-    assert gw2.resolve_model(Purpose.distill, ctx()).id == "test:local"
-    assert gw2.resolve_model(Purpose.actor_turn, ctx()).id == "test:local"
-    assert gw2.resolve_model(Purpose.summary, ctx()).id == "test:strong"
-    assert gw2.resolve_model(Purpose.actor_turn, ctx(is_key_act=True)).id == "test:strong"
-    assert gw.router.tier_for(Purpose.summary, ctx()) == Tier.strong
+    assert gw.resolve_model(Purpose.distill, ctx()).id == "test:cheap"  # 轻活走便宜槽位
+    assert gw.resolve_model(Purpose.actor_turn, ctx(is_key_act=True)).id == "test:default"  # 不再自动提升
+    assert gw.resolve_model(Purpose.distill, ctx(model_override="test:seat")).id == "test:seat"  # Agent 选的最优先
+    # 只配了缺省模型：轻活也用它
+    gw.router.set_defaults(ModelDefaults(default="test:default"))
+    assert gw.resolve_model(Purpose.classify_ooc, ctx()).id == "test:default"
+    # 什么都没配、也没有任何钥匙 → 明确的 E_PROVIDER_UNAVAILABLE
+    gw.router.set_defaults(ModelDefaults())
+    with pytest.raises(DomainError) as ei:
+        gw.resolve_model(Purpose.actor_turn, ctx())
+    assert ei.value.code.value == "E_PROVIDER_UNAVAILABLE"
+
+
+async def test_any_model_of_a_known_provider(make_gateway):
+    """目录里没有的模型 id：提供方认识就能用（价格未知）；有钥匙时自动挑选会从目录里挑。"""
+    gw = make_gateway(LlmConfig(), secrets=InMemorySecretsStore({"anthropic": "sk-ant-abcdefgh"}))
+    spec = gw.resolve_model(Purpose.actor_turn, ctx(model_override="anthropic:claude-made-up-9"))
+    assert spec.id == "anthropic:claude-made-up-9" and not spec.price_known and "tools" in spec.capabilities
+    auto = gw.router.effective_defaults()
+    assert auto.default.startswith("anthropic:") and auto.cheap.startswith("anthropic:")
+    with pytest.raises(DomainError):
+        gw.resolve_model(Purpose.actor_turn, ctx(model_override="nobody:model-x"))
 
 
 async def test_media_purpose_rejected(make_gateway):

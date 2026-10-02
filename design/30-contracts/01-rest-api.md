@@ -160,7 +160,9 @@
 | GET | `/media/models` | 生成模型目录（图像 / 音频）+ 可用性；`?modality=` | `MediaModelSpec[] + availability` |
 | GET / PUT | `/settings/providers` | 提供方端点与密钥（PUT 明文，GET 掩码）；文本与媒体提供方合并列出，每条带 `kinds: (text\|media)[]` | |
 | POST | `/settings/providers/{name}/test` | 实测可用（文本与媒体各测一次）| `{ok, latency_ms, detail, kinds_tested}` |
-| GET / PUT | `/settings/routing` | purpose → tier，tier → model | `RoutingPolicy` |
+| GET / PUT | `/settings/model-defaults` | 缺省模型三槽位（default / cheap / embed；空 = 自动），返回 `configured / effective / forced`（D-057；取代旧的 `/settings/routing`） | `ModelDefaultsOut` |
+| GET | `/agent-templates` | 每个角色的全局模板（模型 / 命门幕模型 / 系统提示词 / 缺省工具 / harness / 可用技能） | `AgentTemplateDto[]` |
+| PUT / DELETE | `/agent-templates/{role}` | 部分更新 / 回到缺省 | `AgentTemplateDto` |
 | GET / PUT | `/settings/media-routing` | 用途（画像 / 场景图 / 封面 / 配乐 / 环境音 / 音效 / 配音）→ 模型；`prefer_local` | `MediaRoutingPolicy` |
 | GET / PUT | `/settings/preferences` | 主题、头像、货币、汇率、语言、显示名 | `Preferences` |
 | GET | `/settings/policy` | 只读策略开关（含 `media.generation_enabled`）| |

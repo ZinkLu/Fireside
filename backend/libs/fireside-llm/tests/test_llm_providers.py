@@ -8,7 +8,7 @@ import httpx
 import pytest
 from fireside_kernel.errors import DomainError, ErrorCode
 from fireside_llm import CallContext, InMemorySecretsStore, LlmConfig, Message, Purpose
-from fireside_llm.config import CompatibleEndpoint, ProvidersConfig, RetryConfig, RoutingConfig
+from fireside_llm.config import CompatibleEndpoint, ModelDefaults, ProvidersConfig, RetryConfig
 from pydantic import BaseModel
 
 MSGS = [Message("system", "你是旁白。"), Message("user", "描述酒馆。")]
@@ -108,6 +108,12 @@ async def test_anthropic_ping_and_call(env, make_gateway, usage_rows):  # AC-LLM
 
 async def test_missing_key_unavailable(make_gateway):  # AC-LLM-01
     gw = make_gateway(LlmConfig(), secrets=InMemorySecretsStore(), transport=anthropic_server([]))
+    # 没选模型、也没有任何钥匙：自动挑不出来
+    with pytest.raises(DomainError) as ei:
+        await gw.call(Purpose.narrator, MSGS, ctx=CTX)
+    assert ei.value.code == ErrorCode.E_PROVIDER_UNAVAILABLE and ei.value.details["reason"] == "no_default_model"
+    # 选了模型，但它的提供方没有钥匙
+    gw.router.set_defaults(ModelDefaults(default="anthropic:claude-sonnet-4-5"))
     with pytest.raises(DomainError) as ei:
         await gw.call(Purpose.narrator, MSGS, ctx=CTX)
     assert ei.value.code == ErrorCode.E_PROVIDER_UNAVAILABLE and ei.value.details["reason"] == "missing_key"
@@ -123,10 +129,12 @@ async def test_openai_json_schema(make_gateway):
         seen.append(body)
         return httpx.Response(200, json=openai_completion(body["model"], '{"speech": "好"}', 10, 3))
 
-    cfg = LlmConfig(routing=RoutingConfig(tier_model={"standard": "openai:gpt-4.1-mini"}))
     gw = make_gateway(
-        cfg, secrets=InMemorySecretsStore({"openai": "sk-openai-abcdefgh"}), transport=httpx.MockTransport(handler)
+        LlmConfig(),
+        secrets=InMemorySecretsStore({"openai": "sk-openai-abcdefgh"}),
+        transport=httpx.MockTransport(handler),
     )
+    gw.router.set_defaults(ModelDefaults(default="openai:gpt-4.1-mini"))
     out, usage = await gw.call(Purpose.actor_turn, MSGS, ctx=CTX, output_schema=Out)
     assert out.speech == "好" and usage.tokens_in == 10
     assert seen[0]["response_format"]["type"] == "json_schema"
@@ -149,11 +157,11 @@ async def test_openai_compatible_discovery_and_offline(env, make_gateway, usage_
     state: dict = {}
     cfg = LlmConfig(
         providers=ProvidersConfig(compatible=[CompatibleEndpoint(name="ollama", base_url="http://local/v1")]),
-        routing=RoutingConfig(prefer_local=True),
         retry=RetryConfig(jitter=0),
     )
     gw = make_gateway(cfg, transport=compat_server(state))
     await gw.catalog.refresh_availability()
+    gw.router.set_defaults(ModelDefaults(default="ollama:qwen2.5:7b"))
     local = {s.id: s for s in gw.catalog.local_specs()}
     assert set(local) == {"ollama:qwen2.5:7b", "ollama:llama3:8b"}
     assert all(s.tier == "local" and s.price_in == 0 and s.local for s in local.values())

@@ -1,8 +1,7 @@
-"""用途与档位（02-llm.md §2 / §4.3）。"""
+"""用途与缺省模型槽位（02-llm.md §2 / §4.3，D-057）。"""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from enum import StrEnum
 from typing import Final
 
@@ -33,6 +32,8 @@ class Purpose(StrEnum):
 
 
 class Tier(StrEnum):
+    """模型目录里对模型的分档（只用于"缺省槽位没配时自动挑一个"，不再参与路由）。"""
+
     strong = "strong"
     standard = "standard"
     cheap = "cheap"
@@ -41,32 +42,33 @@ class Tier(StrEnum):
 
 MEDIA_PURPOSES: Final[frozenset[Purpose]] = frozenset({Purpose.image_generate, Purpose.audio_generate})
 
-DEFAULT_PURPOSE_TIER: Final[Mapping[Purpose, Tier]] = {
-    Purpose.actor_turn: Tier.standard,
-    Purpose.director_instruct: Tier.standard,
-    Purpose.narrator: Tier.standard,
-    Purpose.summary: Tier.strong,
-    Purpose.distill: Tier.cheap,
-    Purpose.monologue: Tier.cheap,
-    Purpose.inner_monologue: Tier.cheap,
-    Purpose.classify_action: Tier.cheap,
-    Purpose.classify_ooc: Tier.cheap,
-    Purpose.conflict_semantic: Tier.standard,
-    Purpose.direction_suggest: Tier.strong,
-    Purpose.driver_autopilot: Tier.standard,
-    Purpose.render_prose: Tier.standard,
-    Purpose.fold_rewrite: Tier.standard,
-    Purpose.embed: Tier.cheap,
-    Purpose.rulebook_extract: Tier.standard,
-    Purpose.script_import: Tier.standard,
-    Purpose.script_split: Tier.cheap,
-    Purpose.script_extract: Tier.standard,
-    Purpose.media_prompt: Tier.cheap,
-}
 
-DEFAULT_KEY_ACT_UPGRADE: Final[frozenset[Purpose]] = frozenset(
-    {Purpose.actor_turn, Purpose.director_instruct, Purpose.narrator, Purpose.summary}
+class ModelSlot(StrEnum):
+    """没有 Agent 指定模型时，一次调用落到哪个缺省模型（设置页的三个槽位）。"""
+
+    default = "default"
+    cheap = "cheap"
+    embed = "embed"
+
+
+#: 轻活走便宜模型；其余走缺省模型。Agent 档案里选了模型的调用不看这张表（D-057）。
+CHEAP_PURPOSES: Final[frozenset[Purpose]] = frozenset(
+    {
+        Purpose.distill,
+        Purpose.monologue,
+        Purpose.inner_monologue,
+        Purpose.classify_action,
+        Purpose.classify_ooc,
+        Purpose.script_split,
+        Purpose.media_prompt,
+    }
 )
+
+
+def slot_for(purpose: Purpose) -> ModelSlot:
+    if purpose == Purpose.embed:
+        return ModelSlot.embed
+    return ModelSlot.cheap if purpose in CHEAP_PURPOSES else ModelSlot.default
 
 
 def as_purpose(value: Purpose | str) -> Purpose:

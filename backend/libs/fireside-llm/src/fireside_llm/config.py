@@ -1,4 +1,8 @@
-"""``llm:`` 配置段（02-llm.md；CONVENTIONS §1.2）。所有字段有缺省值。"""
+"""``llm:`` 配置段（02-llm.md；CONVENTIONS §1.2）。所有字段有缺省值。
+
+这一层只管"连得上"：提供方、端点、密钥、限流与重试。用哪个模型由 Agent 档案（20-agents.md）与
+设置页的缺省模型（``ModelDefaults``，存在 settings 表里）决定，不在 YAML 里（D-057）。
+"""
 
 from __future__ import annotations
 
@@ -38,22 +42,6 @@ class ProvidersConfig(BaseModel):
     compatible: list[CompatibleEndpoint] = Field(default_factory=list)
 
 
-class RoutingConfig(BaseModel):
-    purpose_tier: dict[str, str] = Field(default_factory=dict)  # 覆盖缺省表（purposes.DEFAULT_PURPOSE_TIER）
-    tier_model: dict[str, str] = Field(
-        default_factory=lambda: {
-            "strong": "anthropic:claude-opus-4-5",
-            "standard": "anthropic:claude-sonnet-4-5",
-            "cheap": "anthropic:claude-haiku-4-5",
-            "local": "",
-        }
-    )
-    key_act_upgrade: list[str] | None = None  # None → 缺省 {actor_turn, director_instruct, narrator, summary}
-    prefer_local: bool = False
-    fallbacks: dict[str, list[str]] = Field(default_factory=dict)
-    embed_model: str = "openai:text-embedding-3-small"
-
-
 class LimitsConfig(BaseModel):
     per_provider_concurrency: int = 4
     default_timeout_s: float = 120.0
@@ -89,9 +77,8 @@ class TestModelConfig(BaseModel):
 
 
 class LlmConfig(BaseModel):
-    model: str | None = None  # "test" → 每个档位都走 test:default；其它模型 id → 每个档位都走它
+    model: str | None = None  # 强制模型（开发 / CI）："test" → 一律 test:default；其它模型 id → 一律走它
     providers: ProvidersConfig = Field(default_factory=ProvidersConfig)
-    routing: RoutingConfig = Field(default_factory=RoutingConfig)
     limits: LimitsConfig = Field(default_factory=LimitsConfig)
     retry: RetryConfig = Field(default_factory=RetryConfig)
     models: dict[str, ModelOverride] = Field(default_factory=dict)
@@ -102,3 +89,11 @@ class LlmConfig(BaseModel):
     @property
     def test_mode(self) -> bool:
         return (self.model or "").strip().lower() in ("test", TEST_MODEL_ID)
+
+
+class ModelDefaults(BaseModel):
+    """设置页的缺省模型（settings 表 ``model_defaults``）。空串 = 自动：从有密钥的提供方里按目录分档挑一个。"""
+
+    default: str = Field("", description="没有 Agent 指定模型时的缺省模型")
+    cheap: str = Field("", description="分类、提炼等轻活用的模型")
+    embed: str = Field("", description="向量检索用的嵌入模型")

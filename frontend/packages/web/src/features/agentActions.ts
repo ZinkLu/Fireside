@@ -1,5 +1,5 @@
 // Agent 实例档案的写操作与试调用（作者专用）。保存 / 重置后失效档案键；试调用只写 trace，失效调用记录。
-import type { AgentProfile, AgentProfileIn, InvokeIn, InvokeOut } from "@fireside/api-client";
+import type { AgentProfile, AgentProfileIn, AgentRole, AgentTemplateDto, AgentTemplateIn, InvokeIn, InvokeOut } from "@fireside/api-client";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
@@ -25,4 +25,20 @@ export function useInvokeAgent(channelId: string) {
   return useAction((body: InvokeIn) => c.POST<InvokeOut>(`/channels/${channelId}/agents/invoke`, { body }), {
     invalidate: [["agentTraces", channelId]],
   });
+}
+
+/** 全局角色模板的保存 / 重置。模板变了，各剧本档案的有效模型与提示词也跟着变，一并失效。 */
+export function useAgentTemplateMutations(role: AgentRole) {
+  const c = useClient();
+  const invalidate = [qk.agentTemplates(), ["agents"]];
+  return {
+    save: useAction((body: AgentTemplateIn) => c.PUT<AgentTemplateDto>(`/agent-templates/${role}`, { body }), {
+      invalidate,
+      successText: "模板已保存",
+    }),
+    reset: useAction(() => c.DELETE<AgentTemplateDto>(`/agent-templates/${role}`), {
+      invalidate,
+      successText: "模板已回到缺省",
+    }),
+  };
 }

@@ -187,3 +187,51 @@ def test_every_turn_monologue_without_tool_support(client, sample, run_waiter): 
         c.gateway.catalog._specs["test:default"] = spec
     assert len(r["inner_monologues"]) == 1 and len(r["inner_monologues"][0]) <= 60
     assert r["trace"]["tool_calls"] == []
+
+
+def test_templates_and_model_defaults(client, sample):  # D-057：llm 只管提供方与密钥，模型在 Agent 上选
+    cid = sample["channel_id"]
+    seat = _seats(client, cid)[0]
+    # 缺省模型：test 模式下强制 test:default，设置页仍能存
+    d = client.get(f"{API}/settings/model-defaults").json()
+    assert d["forced"] == "test:default" and d["configured"] == {"default": "", "cheap": "", "embed": ""}
+    assert client.put(f"{API}/settings/model-defaults", json={"default": "nobody:x"}).status_code == 400
+    saved = client.put(f"{API}/settings/model-defaults", json={"default": "test:default", "cheap": "", "embed": ""})
+    assert saved.status_code == 200 and saved.json()["configured"]["default"] == "test:default"
+    # 角色模板：每个角色一份，带可选技能清单
+    templates = {t["role"]: t for t in client.get(f"{API}/agent-templates").json()}
+    assert set(templates) == {"actor", "director", "narrator", "summarizer", "direction_assistant", "driver"}
+    assert templates["actor"]["harness"]["spill"] and templates["actor"]["harness"]["compact"]
+    t = client.put(
+        f"{API}/agent-templates/actor",
+        json={"model": "test:default", "system_prompt": "所有角色都说短句。", "harness": {"spill_over_chars": 4000}},
+    )
+    assert t.status_code == 200, t.text
+    assert t.json()["harness"]["spill_over_chars"] == 4000 and t.json()["harness"]["skills"]
+    t2 = client.put(  # 前端的空数字框发 null：不改这一项
+        f"{API}/agent-templates/actor",
+        json={"harness": {"spill_over_chars": None, "skill_names": ["subtext"], "compact": False}},
+    )
+    assert t2.status_code == 200, t2.text
+    h = t2.json()["harness"]
+    assert h["spill_over_chars"] == 4000 and h["skill_names"] == ["subtext"] and not h["compact"]
+    t3 = client.put(f"{API}/agent-templates/actor", json={"harness": {"skill_names": None}})
+    assert t3.json()["harness"]["skill_names"] is None  # null = 开放全部技能
+    assert client.put(f"{API}/agent-templates/actor", json={"tools": ["search_facts"]}).status_code == 400
+    # 剧本档案：继承模板的模型与提示词，也能覆盖
+    agents = {(a["role"], a["seat_id"]): a for a in client.get(f"{API}/channels/{cid}/agents").json()}
+    a = agents[("actor", seat["id"])]
+    assert a["effective_model"] == "test:default" and a["model"] is None
+    assert "所有角色都说短句。" in a["effective_system_prompt"]
+    bad = client.put(f"{API}/channels/{cid}/agents", json={"role": "actor", "seat_id": seat["id"], "model": "nobody:x"})
+    assert bad.status_code == 400
+    p = client.put(  # 目录外、但提供方认识的模型：可以选（价格未知）
+        f"{API}/channels/{cid}/agents", json={"role": "actor", "seat_id": seat["id"], "model": "anthropic:claude-zzz"}
+    ).json()
+    assert p["model"] == "anthropic:claude-zzz" and p["effective_model"] == "anthropic:claude-zzz"
+    back = client.put(f"{API}/channels/{cid}/agents", json={"role": "actor", "seat_id": seat["id"], "model": ""})
+    assert back.json()["model"] is None and back.json()["effective_model"] == "test:default"  # 空串 = 回到跟模板
+    # 带模板配置照样能试调用
+    r = client.post(f"{API}/channels/{cid}/agents/invoke", json={"seat_id": seat["id"]})
+    assert r.status_code == 200, r.text
+    assert client.delete(f"{API}/agent-templates/actor").json()["system_prompt"] == ""

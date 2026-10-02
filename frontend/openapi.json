@@ -5981,6 +5981,200 @@
         }
       }
     },
+    "/api/v1/agent-templates": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "List Templates",
+        "description": "每个角色一份全局模板：模型、系统提示词、缺省工具、harness 能力。剧本里的档案在它之上覆盖。",
+        "operationId": "agent_templates_list",
+        "parameters": [
+          {
+            "name": "as_seat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Seat"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AgentTemplateDto"
+                  },
+                  "title": "Response Agent Templates List"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agent-templates/{role}": {
+      "put": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Update Template",
+        "operationId": "agent_templates_update",
+        "parameters": [
+          {
+            "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "actor",
+                "director",
+                "narrator",
+                "summarizer",
+                "direction_assistant",
+                "driver"
+              ],
+              "type": "string",
+              "title": "Role"
+            }
+          },
+          {
+            "name": "as_seat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Seat"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentTemplateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTemplateDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Reset Template",
+        "operationId": "agent_templates_reset",
+        "parameters": [
+          {
+            "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "actor",
+                "director",
+                "narrator",
+                "summarizer",
+                "direction_assistant",
+                "driver"
+              ],
+              "type": "string",
+              "title": "Role"
+            }
+          },
+          {
+            "name": "as_seat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Seat"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTemplateDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/channels/{channel_id}/agents/invoke": {
       "post": {
         "tags": [
@@ -8990,13 +9184,14 @@
         }
       }
     },
-    "/api/v1/settings/routing": {
+    "/api/v1/settings/model-defaults": {
       "get": {
         "tags": [
           "settings"
         ],
-        "summary": "Get Routing",
-        "operationId": "settings_routing",
+        "summary": "Get Model Defaults",
+        "description": "没有 Agent 指定模型时用的缺省模型（D-057：llm 层只管提供方与密钥，模型在这里与 Agent 页面上选）。",
+        "operationId": "settings_model_defaults",
         "parameters": [
           {
             "name": "as_seat",
@@ -9021,9 +9216,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Settings Routing"
+                  "$ref": "#/components/schemas/ModelDefaultsOut"
                 }
               }
             }
@@ -9044,8 +9237,8 @@
         "tags": [
           "settings"
         ],
-        "summary": "Put Routing",
-        "operationId": "settings_routing_update",
+        "summary": "Put Model Defaults",
+        "operationId": "settings_model_defaults_update",
         "parameters": [
           {
             "name": "as_seat",
@@ -9069,9 +9262,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "additionalProperties": true,
-                "title": "Body"
+                "$ref": "#/components/schemas/ModelDefaults"
               }
             }
           }
@@ -9082,9 +9273,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Settings Routing Update"
+                  "$ref": "#/components/schemas/ModelDefaultsOut"
                 }
               }
             }
@@ -10086,7 +10275,7 @@
             },
             "type": "array",
             "title": "Effective Tools",
-            "description": "实际会提供给实例的工具"
+            "description": "实际会提供给实例的工具（模板 ⊕ 档案）"
           },
           "monologue": {
             "$ref": "#/components/schemas/MonologuePolicyDto"
@@ -10094,6 +10283,48 @@
           "max_tool_calls": {
             "type": "integer",
             "title": "Max Tool Calls"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model",
+            "description": "本剧本覆盖的模型；null = 跟角色模板"
+          },
+          "key_act_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Act Model",
+            "description": "本剧本覆盖的命门幕模型；null = 跟角色模板"
+          },
+          "effective_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Model",
+            "description": "平常实际用的模型；null = 设置页的缺省模型"
+          },
+          "effective_system_prompt": {
+            "type": "string",
+            "title": "Effective System Prompt",
+            "description": "最终系统提示词（基础指令 → 角色模板 → 本档案）",
+            "default": ""
           },
           "version": {
             "type": "integer",
@@ -10222,6 +10453,30 @@
               }
             ],
             "title": "Max Tool Calls"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model",
+            "description": "覆盖模板的模型；空串 = 回到跟模板"
+          },
+          "key_act_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Act Model",
+            "description": "覆盖模板的命门幕模型；空串 = 回到跟模板"
           }
         },
         "additionalProperties": false,
@@ -10230,6 +10485,170 @@
           "role"
         ],
         "title": "AgentProfileIn"
+      },
+      "AgentTemplateDto": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "actor",
+              "director",
+              "narrator",
+              "summarizer",
+              "direction_assistant",
+              "driver"
+            ],
+            "title": "Role"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "key_act_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Act Model"
+          },
+          "system_prompt": {
+            "type": "string",
+            "title": "System Prompt"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tools",
+            "description": "缺省工具；空 = 内置缺省"
+          },
+          "effective_tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Effective Tools",
+            "description": "没有档案覆盖时实际提供的工具"
+          },
+          "harness": {
+            "$ref": "#/components/schemas/HarnessSettings"
+          },
+          "skills_available": {
+            "items": {
+              "$ref": "#/components/schemas/SkillDto"
+            },
+            "type": "array",
+            "title": "Skills Available",
+            "description": "这个角色能用的技能（内置 + $FIRESIDE_HOME/skills）"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "model",
+          "key_act_model",
+          "system_prompt",
+          "tools",
+          "effective_tools",
+          "harness",
+          "skills_available",
+          "version"
+        ],
+        "title": "AgentTemplateDto"
+      },
+      "AgentTemplateIn": {
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "key_act_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Act Model"
+          },
+          "system_prompt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "System Prompt"
+          },
+          "tools": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tools"
+          },
+          "harness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HarnessSettingsIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "AgentTemplateIn",
+        "description": "角色模板的部分更新。``model`` / ``key_act_model`` 传空串 = 回到缺省。"
       },
       "AgentTraceDto": {
         "properties": {
@@ -11695,6 +12114,206 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "HarnessSettings": {
+        "properties": {
+          "skills": {
+            "type": "boolean",
+            "title": "Skills",
+            "description": "按需加载的技能（SKILL.md）：模型先只看名字与描述，需要时再加载正文",
+            "default": true
+          },
+          "skill_names": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skill Names",
+            "description": "只开放这些技能；None = 角色能用的全部"
+          },
+          "spill": {
+            "type": "boolean",
+            "title": "Spill",
+            "description": "超长的工具结果外溢：只留预览与句柄，模型按需回读",
+            "default": true
+          },
+          "spill_over_chars": {
+            "type": "integer",
+            "maximum": 200000.0,
+            "minimum": 500.0,
+            "title": "Spill Over Chars",
+            "description": "工具结果超过这么多字符就外溢",
+            "default": 8000
+          },
+          "spill_preview_chars": {
+            "type": "integer",
+            "maximum": 20000.0,
+            "minimum": 100.0,
+            "title": "Spill Preview Chars",
+            "description": "外溢时留在上下文里的预览长度",
+            "default": 1000
+          },
+          "compact": {
+            "type": "boolean",
+            "title": "Compact",
+            "description": "一回合内上下文逼近窗口时自动压缩（先清旧工具结果，仍超再摘要）",
+            "default": true
+          },
+          "compact_target_fraction": {
+            "type": "number",
+            "exclusiveMaximum": 1.0,
+            "exclusiveMinimum": 0.1,
+            "title": "Compact Target Fraction",
+            "description": "压缩目标：占模型上下文窗口的比例",
+            "default": 0.75
+          },
+          "compact_keep_tool_pairs": {
+            "type": "integer",
+            "maximum": 50.0,
+            "minimum": 0.0,
+            "title": "Compact Keep Tool Pairs",
+            "description": "清理旧工具结果时保留最近几组调用",
+            "default": 3
+          },
+          "compact_keep_messages": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 2.0,
+            "title": "Compact Keep Messages",
+            "description": "摘要时保留最近几条消息原样不动",
+            "default": 8
+          }
+        },
+        "type": "object",
+        "title": "HarnessSettings",
+        "description": "pydantic-ai-harness 的能力开关（20-agents.md §4.8）。缺省全开。"
+      },
+      "HarnessSettingsIn": {
+        "properties": {
+          "skills": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skills"
+          },
+          "skill_names": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skill Names"
+          },
+          "spill": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spill"
+          },
+          "spill_over_chars": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 200000.0,
+                "minimum": 500.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spill Over Chars"
+          },
+          "spill_preview_chars": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 20000.0,
+                "minimum": 100.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spill Preview Chars"
+          },
+          "compact": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compact"
+          },
+          "compact_target_fraction": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 1.0,
+                "exclusiveMinimum": 0.1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compact Target Fraction"
+          },
+          "compact_keep_tool_pairs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 50.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compact Keep Tool Pairs"
+          },
+          "compact_keep_messages": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 2.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compact Keep Messages"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "HarnessSettingsIn",
+        "description": "部分更新：只改传了的项；null 也当作不改（``skill_names: null`` 例外，表示开放全部技能）。"
+      },
       "HumanTurnIn": {
         "properties": {
           "seat_id": {
@@ -11987,6 +12606,61 @@
         ],
         "title": "Modality"
       },
+      "ModelDefaults": {
+        "properties": {
+          "default": {
+            "type": "string",
+            "title": "Default",
+            "description": "没有 Agent 指定模型时的缺省模型",
+            "default": ""
+          },
+          "cheap": {
+            "type": "string",
+            "title": "Cheap",
+            "description": "分类、提炼等轻活用的模型",
+            "default": ""
+          },
+          "embed": {
+            "type": "string",
+            "title": "Embed",
+            "description": "向量检索用的嵌入模型",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "ModelDefaults",
+        "description": "设置页的缺省模型（settings 表 ``model_defaults``）。空串 = 自动：从有密钥的提供方里按目录分档挑一个。"
+      },
+      "ModelDefaultsOut": {
+        "properties": {
+          "configured": {
+            "$ref": "#/components/schemas/ModelDefaults",
+            "description": "设置页里存的缺省模型（空 = 自动）"
+          },
+          "effective": {
+            "$ref": "#/components/schemas/ModelDefaults",
+            "description": "各槽位此刻实际会用的模型（空 = 没有可用的）"
+          },
+          "forced": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forced",
+            "description": "开发 / CI 强制的模型（FIRESIDE_MODEL / llm.model）；设了就压过一切"
+          }
+        },
+        "type": "object",
+        "required": [
+          "configured",
+          "effective"
+        ],
+        "title": "ModelDefaultsOut"
+      },
       "MonologuePolicyDto": {
         "properties": {
           "mode": {
@@ -12033,17 +12707,6 @@
               }
             ],
             "title": "Principal Id"
-          },
-          "model_tier_override": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Model Tier Override"
           },
           "persona_kind": {
             "anyOf": [
@@ -12490,6 +13153,30 @@
           "entity_id"
         ],
         "title": "SeatIn"
+      },
+      "SkillDto": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "description": "builtin = 随 Fireside 发布；否则是技能根目录的路径"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "source"
+        ],
+        "title": "SkillDto"
       },
       "SkipIn": {
         "properties": {

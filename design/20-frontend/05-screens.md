@@ -541,7 +541,7 @@
 | 页签 | 内容 | 数据 / 端点 |
 |---|---|---|
 | 钥匙与服务 | 每个提供方一行：掩码、`kinds` 标记（文字 / 画与音）、`[实测]`（延迟）、`[换一把]`（内联输入，提交后只回显掩码）；本地端点列表 `[接一个…]`（名称 + 地址；类型：对话模型 / ComfyUI） | `qk.providers()`；`PUT /settings/providers`；`POST /settings/providers/{name}/test` |
-| 用哪些模型 | 表一（文字）：用途（演出 / 命门幕演出 / 总结 / 整理设定 / 蒸馏记忆 / 提醒分类 / 润色 / 润色描述）→ 档位（强 / 标准 / 省 / 本地）→ 具体模型下拉（按可用性标注）；表二（画与音）：用途（画像 / 场景图 / 封面 / 配乐 / 环境音 / 音效）→ 模型下拉（按模态与可用性过滤）+ "本地可用时优先本地" 开关 | `qk.routing()` `qk.models()` `qk.mediaRouting()` `qk.mediaModels()`；`PUT /settings/routing`、`PUT /settings/media-routing` |
+| 用哪些模型 | 一、缺省模型（D-057）：三个槽位（缺省 / 便宜 / 嵌入）的模型选择（目录下拉 + 可手填任意 `provider:model`），空 = 自动并显示此刻实际会用的模型，强制模型（FIRESIDE_MODEL）时提示；二、Agent 角色模板：每个角色一张卡（演员 / 导演 / 旁白 / 总结 / 方向助手 / 驱动席）——模型、命门幕模型、系统提示词、缺省工具、技能（从可用技能里勾选）、工具结果外溢与自动压缩的开关和阈值，`[保存]` `[恢复缺省]`；三、画与音：用途（画像 / 场景图 / 封面 / 配乐 / 环境音 / 音效）→ 模型下拉（按模态与可用性过滤）+ "本地可用时优先本地" 开关 | `qk.modelDefaults()` `qk.agentTemplates()` `qk.models()` `qk.mediaRouting()` `qk.mediaModels()`；`PUT /settings/model-defaults`、`PUT / DELETE /agent-templates/{role}`、`PUT /settings/media-routing` |
 | 外观 | 明暗（跟随系统 / 亮 / 暗）、视觉方向（书房 / 世界手札 / 雾中剧场）——切换即时生效（`ThemeRoot` 改根属性，不重挂载） | `qk.preferences()`；`PUT /settings/preferences` |
 | 我 | 显示名、头像（`POST /media` 全局上传 → `PUT /settings/preferences {avatar_ref}`；或从内置的几枚里选，内置头像随包分发为 `provenance.kind=sample` 的全局素材）| `qk.preferences()`；`POST /media`；`PUT /settings/preferences` |
 | 货币与语言 | 显示货币、汇率（手工，Q-016）、语言（zh-CN；en 后续） | 同上 |

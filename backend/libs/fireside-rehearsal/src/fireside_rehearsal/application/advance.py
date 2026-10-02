@@ -16,7 +16,7 @@ from fireside_llm import CallContext, Quote
 from fireside_rehearsal.application import acts as acts_uc
 from fireside_rehearsal.application import runs as runs_uc
 from fireside_rehearsal.application.digest import build_digest
-from fireside_rehearsal.application.quote import quote_act
+from fireside_rehearsal.application.quote import AgentModels, quote_act
 from fireside_rehearsal.domain.model import AdvanceTask, RunError
 
 logger = logging.getLogger(__name__)
@@ -96,6 +96,7 @@ class AdvanceExecutor:
         run_executor: runs_uc.RunExecutor,
         coordinator: runs_uc.RunCoordinator,
         on_act_opened: Callable[[str], Awaitable[None]] | None = None,
+        agent_models: AgentModels | None = None,
     ) -> None:
         self.repos = repos
         self.transaction = transaction
@@ -105,6 +106,7 @@ class AdvanceExecutor:
         self.runs = run_executor
         self.coordinator = coordinator
         self.on_act_opened = on_act_opened
+        self.agent_models = agent_models
 
     @asynccontextmanager
     async def _tx(self) -> AsyncGenerator[Any, None]:
@@ -160,7 +162,7 @@ class AdvanceExecutor:
 
     async def _quote_total(self, act_id: str) -> int:
         async with self._ro() as u:
-            q = await quote_act(u, act_id, gateway=self.gateway, hydration=self.hydration)
+            q = await quote_act(u, act_id, gateway=self.gateway, hydration=self.hydration, agents=self.agent_models)
         return int(getattr(q, "total_usd_micros", 0) or 0)
 
     async def _run_act(self, act_id: str) -> Any:

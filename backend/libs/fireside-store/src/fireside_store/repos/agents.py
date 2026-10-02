@@ -49,6 +49,8 @@ class SqlAgentProfileRepository(BaseEntityRepository[AgentProfileEntity]):
             tools=e.tools,
             monologue=e.monologue,
             max_tool_calls=e.max_tool_calls,
+            model=e.model,
+            key_act_model=e.key_act_model,
             version=e.version,
             created_at=e.created_at,
             updated_at=e.updated_at,
@@ -61,6 +63,8 @@ class SqlAgentProfileRepository(BaseEntityRepository[AgentProfileEntity]):
             "tools_json",
             "monologue_json",
             "max_tool_calls",
+            "model",
+            "key_act_model",
             "version",
             "updated_at",
         )

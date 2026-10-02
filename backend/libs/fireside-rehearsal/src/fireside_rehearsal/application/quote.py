@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
-from typing import Any
+from dataclasses import replace
+from typing import Any, Protocol
 
+from fireside_agents.model import AgentRole, EffectiveAgent
 from fireside_kernel.errors import NotFound
 from fireside_llm import CallContext, QuoteItem, QuotePlan
 
@@ -16,21 +17,40 @@ from fireside_rehearsal.domain.rules import default_plan, open_with_narration
 logger = logging.getLogger(__name__)
 
 
+class AgentModels(Protocol):
+    """报价时按 Agent 的有效配置取模型（``fireside_agents.AgentHost`` 结构化满足）。"""
+
+    async def effective(self, channel_id: str, role: AgentRole, seat_id: str | None = None) -> EffectiveAgent: ...
+
+
+async def _model(
+    agents: AgentModels | None, channel_id: str, role: AgentRole, seat_id: str | None, key_act: bool
+) -> str | None:
+    if agents is None:
+        return None
+    try:
+        return (await agents.effective(channel_id, role, seat_id)).model_for(key_act=key_act)
+    except Exception:  # noqa: BLE001 - 报价不得因读不到档案而失败：退回缺省槽位
+        logger.debug("quote: could not resolve agent model role=%s seat=%s", role, seat_id, exc_info=True)
+        return None
+
+
 async def _hydration_estimates(
-    repos: Any, act_id: str, agent_seats: Sequence[str], *, hydration: Any, gateway: Any, ctx: CallContext
+    repos: Any, act_id: str, seat_models: dict[str, str | None], *, hydration: Any, gateway: Any, ctx: CallContext
 ) -> tuple[dict[str, int | None], int, int]:
-    """逐 Agent 席估算上下文 token 与待补的蒸馏 / 独白数；估算失败的席位跳过。"""
+    """逐 Agent 席估算上下文 token 与待补的蒸馏 / 独白数（按各席自己的模型窗口）；估算失败的席位跳过。"""
     est_in_by_seat: dict[str, int | None] = {}
     pending_distill = pending_mono = 0
-    if hydration is None or not agent_seats:
+    if hydration is None or not seat_models:
         return est_in_by_seat, pending_distill, pending_mono
     from fireside_memory import Budget
 
-    spec = gateway.resolve_model("actor_turn", ctx)
-    budget = Budget(model_id=spec.id, context_window=spec.context_window)
-    for sid in agent_seats:
+    for sid, model in seat_models.items():
         try:
-            est = await hydration.estimate(repos, sid, act_id, budget)
+            spec = gateway.resolve_model("actor_turn", replace(ctx, model_override=model))
+            est = await hydration.estimate(
+                repos, sid, act_id, Budget(model_id=spec.id, context_window=spec.context_window)
+            )
         except Exception:  # noqa: BLE001 - 报价不得因估算失败而失败
             logger.debug("hydration estimate failed seat=%s", sid, exc_info=True)
             continue
@@ -52,7 +72,7 @@ def _narration_count(plan: ActPlan, m: Any, d: Any) -> int:
 
 
 async def planned_items(
-    repos: Any, act_id: str, plan: ActPlan | None, hydration: Any, gateway: Any
+    repos: Any, act_id: str, plan: ActPlan | None, hydration: Any, gateway: Any, agents: AgentModels | None = None
 ) -> tuple[list[QuoteItem], CallContext]:
     act = await repos.acts.get(act_id)
     if act is None:
@@ -69,26 +89,28 @@ async def planned_items(
         branch_id=act.branch_id,
         act_id=act_id,
         is_key_act=rec.is_key_act,
-        tier_overrides=dict(channel.settings.tier_overrides or {}) or None,
     )
+    key = rec.is_key_act
+    seat_models = {sid: await _model(agents, channel.id, "actor", sid, key) for sid in agent_seats}
     items: list[QuoteItem] = []
     est_in_by_seat, pending_distill, pending_mono = await _hydration_estimates(
-        repos, act_id, agent_seats, hydration=hydration, gateway=gateway, ctx=ctx
+        repos, act_id, seat_models, hydration=hydration, gateway=gateway, ctx=ctx
     )
-    turns = 0
+    turns: dict[str, int] = dict.fromkeys(agent_seats, 0)
     for ph in plan.phases:
-        order = [s for s in ph.seat_order if s in agent_seats] if ph.seat_order else agent_seats
-        turns += ph.rounds * len(order)
-    if turns:
-        ests = [v for v in est_in_by_seat.values() if v]
-        items.append(
-            QuoteItem(
-                purpose="actor_turn",
-                count=turns,
-                est_tokens_in=(sum(ests) // len(ests)) if ests else None,
-                is_key_act=rec.is_key_act,
-            )
+        for sid in [s for s in ph.seat_order if s in agent_seats] if ph.seat_order else agent_seats:
+            turns[sid] += ph.rounds
+    items.extend(  # 每个席位一行：各席可能用不同的模型
+        QuoteItem(
+            purpose="actor_turn",
+            count=n,
+            est_tokens_in=est_in_by_seat.get(sid),
+            is_key_act=key,
+            model=seat_models[sid],
         )
+        for sid, n in turns.items()
+        if n
+    )
     if pending_distill:
         items.append(QuoteItem(purpose="distill", count=pending_distill))
     if pending_mono:
@@ -99,20 +121,29 @@ async def planned_items(
             QuoteItem(
                 purpose="director_instruct",
                 count=len(agent_seats) * (rounds if plan.options.director_every_round else 1),
-                is_key_act=rec.is_key_act,
+                is_key_act=key,
+                model=await _model(agents, channel.id, "director", None, key),
             )
         )
     narrations = _narration_count(plan, m, rec.direction)
     if narrations:
-        items.append(QuoteItem(purpose="narrator", count=narrations, is_key_act=rec.is_key_act))
-    items.append(QuoteItem(purpose="summary", count=1, is_key_act=rec.is_key_act))
+        narrator = await _model(agents, channel.id, "narrator", None, key)
+        items.append(QuoteItem(purpose="narrator", count=narrations, is_key_act=key, model=narrator))
+    summarizer = await _model(agents, channel.id, "summarizer", None, key)
+    items.append(QuoteItem(purpose="summary", count=1, is_key_act=key, model=summarizer))
     return items, ctx
 
 
 async def quote_act(
-    repos: Any, act_id: str, *, gateway: Any, hydration: Any = None, plan: ActPlan | None = None
+    repos: Any,
+    act_id: str,
+    *,
+    gateway: Any,
+    hydration: Any = None,
+    plan: ActPlan | None = None,
+    agents: AgentModels | None = None,
 ) -> Any:
-    items, ctx = await planned_items(repos, act_id, plan, hydration, gateway)
+    items, ctx = await planned_items(repos, act_id, plan, hydration, gateway, agents)
     act = await repos.acts.get(act_id)
     parallel = max(1, min(2, await repos.branches.count_active(act.channel_id)))
     q = await gateway.quote(QuotePlan(items=tuple(items), parallel_factor=parallel), ctx)

@@ -174,10 +174,11 @@ preferences:
   fx_rate: 7.2
   language: zh-CN
 llm:
-  # model: test        # 离线测试模型；也可用环境变量 FIRESIDE_MODEL=test
-  # routing:
-  #   purpose_tier: {summary: strong, distill: cheap}
-  #   tier_model: {strong: "anthropic:claude-opus-4-5", cheap: "openai:gpt-4o-mini"}
+  # 这里只管"连得上"：提供方、端点、限流。用哪个模型在界面上选：
+  #   设置 · 缺省模型（缺省 / 便宜 / 嵌入）与 设置 · Agent 角色模板；每部剧本的 Agent 页面还能再覆盖。
+  # model: test        # 开发 / CI：强制所有调用走离线测试模型；也可用环境变量 FIRESIDE_MODEL=test
+  # providers:
+  #   compatible: [{name: ollama, base_url: "http://127.0.0.1:11434/v1"}]
 debug:
   keep_prompts: false
 # 密钥不写在这里：放在 $FIRESIDE_HOME/secrets.yaml（0600）或环境变量 ANTHROPIC_API_KEY / OPENAI_API_KEY

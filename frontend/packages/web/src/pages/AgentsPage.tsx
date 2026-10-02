@@ -1,3 +1,4 @@
+// glossary-exception: 档案里可覆盖"模型"（D-057），与全局设置页同一例外。
 import type { AgentProfile, AgentTraceSummary, MonologueMode, ToolCall } from "@fireside/api-client";
 import { AGENT_TOOLS_BY_ROLE, terms } from "@fireside/domain";
 import { Button, Field, List, MultiCheck, Select, TextArea, TextInput } from "@fireside/ui";
@@ -5,6 +6,7 @@ import { useState } from "react";
 import { useAgentProfiles, useAgentTrace, useAgentTraces } from "../entities/agents";
 import { useSeatNames } from "../entities/stage";
 import { useAgentMutations, useInvokeAgent } from "../features/agentActions";
+import { ModelInput } from "../shared/ui/ModelInput";
 import { QueryState } from "../shared/ui/QueryState";
 import { useChannelScope } from "../shared/view/channelScope";
 
@@ -71,6 +73,8 @@ function ProfileForm({ channelId, profile, title }: { channelId: string; profile
   const [mode, setMode] = useState<MonologueMode>(profile.monologue.mode);
   const [maxChars, setMaxChars] = useState(String(profile.monologue.max_chars));
   const [maxToolCalls, setMaxToolCalls] = useState(String(profile.max_tool_calls));
+  const [model, setModel] = useState(profile.model ?? "");
+  const [keyActModel, setKeyActModel] = useState(profile.key_act_model ?? "");
   const isActor = profile.role === "actor";
   const allowed = TOOLS_BY_ROLE[profile.role] ?? [];
   const submit = () => { save.mutate({
@@ -82,12 +86,20 @@ function ProfileForm({ channelId, profile, title }: { channelId: string; profile
       tools,
       monologue: isActor ? { mode, max_chars: Number(maxChars) || 240 } : undefined,
       max_tool_calls: Number(maxToolCalls),
+      model: model.trim(),
+      key_act_model: keyActModel.trim(),
     }); };
   return (
     <section>
       <h3>
         {title}{"\u3000"}<small>{profile.persisted ? `已保存 · 第 ${String(profile.version)} 版` : "缺省档案"}</small>
       </h3>
+      <Field label={terms.agentModel} hint={`留空 = ${terms.followTemplate}；现在实际用：${profile.effective_model ?? terms.modelDefaults}`}>
+        <ModelInput value={model} onChange={setModel} placeholder={terms.followTemplate} />
+      </Field>
+      <Field label={terms.keyActModel} hint={`留空 = ${terms.followTemplate}`}>
+        <ModelInput value={keyActModel} onChange={setKeyActModel} placeholder={terms.followTemplate} />
+      </Field>
       <Field label="世界观" hint="这个实例看世界的方式，如「人都是为利而来」">
         <TextArea value={worldview} onChange={setWorldview} />
       </Field>
@@ -115,6 +127,10 @@ function ProfileForm({ channelId, profile, title }: { channelId: string; profile
       <Field label="每回合工具调用上限" hint="0–16">
         <TextInput type="number" min={0} max={16} value={maxToolCalls} onChange={setMaxToolCalls} />
       </Field>
+      <details>
+        <summary>{terms.effectiveSystemPrompt}（只读 · 基础指令 → 角色模板 → 本档案；按已保存的内容）</summary>
+        <pre>{profile.effective_system_prompt || "（空）"}</pre>
+      </details>
       <p>
         <Button loading={save.isPending} onClick={submit}>保存</Button>{" "}
         <Button

@@ -28,7 +28,7 @@ from fireside_agents.ports import AgentsRepos
 
 logger = logging.getLogger(__name__)
 
-_EDITABLE = ("worldview", "style", "instructions", "tools", "monologue", "max_tool_calls")
+_EDITABLE = ("worldview", "style", "instructions", "tools", "monologue", "max_tool_calls", "model", "key_act_model")
 
 
 def _role(role: str) -> AgentRole:
@@ -83,16 +83,7 @@ async def upsert_profile(
         version=0,
         created_at=now,
     )
-    changes: dict[str, Any] = {}
-    for k, v in fields.items():
-        if k == "tools":
-            changes[k] = tuple(v or ())
-        elif k == "monologue":
-            changes[k] = v if isinstance(v, MonologuePolicy) else _monologue(v)
-        elif k == "max_tool_calls":
-            changes[k] = int(v)
-        else:
-            changes[k] = str(v or "")
+    changes = {k: _normalize(k, v) for k, v in fields.items()}
     profile = validate_profile(
         replace(
             base, **changes, version=base.version + 1, updated_at=now, created_at=base.created_at or now, persisted=True
@@ -152,6 +143,19 @@ async def prune_traces(repos: AgentsRepos, days: int) -> int:
     n = await repos.agent_traces.prune(cutoff)
     logger.info("pruned %d agent trace(s) older than %d day(s)", n, days)
     return n
+
+
+def _normalize(field: str, v: Any) -> Any:
+    """API 部分更新体里的一个值 → 档案字段的类型。"""
+    if field == "tools":
+        return tuple(v or ())
+    if field == "monologue":
+        return v if isinstance(v, MonologuePolicy) else _monologue(v)
+    if field == "max_tool_calls":
+        return int(v)
+    if field in ("model", "key_act_model"):
+        return (str(v).strip() or None) if v is not None else None  # 空 = 跟角色模板
+    return str(v or "")
 
 
 def _monologue(v: object) -> MonologuePolicy:

@@ -29,7 +29,6 @@ router = APIRouter(tags=["channels"])
 class OccupantIn(BaseModel):
     kind: Literal["agent", "human", "vacant"] = "agent"
     principal_id: str | None = None
-    model_tier_override: str | None = None
     persona_kind: Literal["character", "player"] | None = None
     player_persona: dict[str, Any] | None = None
 
@@ -37,7 +36,6 @@ class OccupantIn(BaseModel):
         return Occupant(
             kind=self.kind,
             principal_id=self.principal_id or (default_principal if self.kind == "human" else None),
-            model_tier_override=self.model_tier_override,
             persona_kind=self.persona_kind,
             player_persona=PlayerPersona(**self.player_persona) if self.player_persona else None,
         )

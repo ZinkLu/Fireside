@@ -42,8 +42,24 @@ class AgentProfile:                        # 持久化：agent_profiles 表（�
     tools: tuple[str, ...] = ()            # 启用的工具名，见 §4；空 = 按角色缺省
     monologue: MonologuePolicy = MonologuePolicy()
     max_tool_calls: int = 4                # 每回合工具调用上限（防循环）
+    model: str | None = None               # 覆盖角色模板的模型（D-057）；None = 跟模板
+    key_act_model: str | None = None       # 覆盖角色模板的命门幕模型；None = 跟模板
     version: int = 1                       # 每次修改 +1；写进 trace，便于对照
     created_at: datetime; updated_at: datetime
+
+class AgentTemplate(BaseModel):           # 全局、每个角色一份（D-057）：settings 表 agent_template:<role>，设置页编辑
+    role: AgentRole
+    model: str | None = None               # 这个角色用的模型；None = 设置页的缺省模型（02-llm.md §4.3）
+    key_act_model: str | None = None       # 命门幕改用的模型；None = 与平常相同
+    system_prompt: str = ""                # 作者为这个角色写的系统提示词
+    tools: tuple[str, ...] = ()            # 缺省工具；空 = 内置缺省（§3.1）；档案写了工具则以档案为准
+    harness: HarnessSettings = HarnessSettings()   # §4.8；缺省全开
+    version: int = 1; updated_at: datetime | None
+
+class EffectiveAgent:                      # 模板 ⊕ 档案 = 一次调用实际用的配置
+    model_for(key_act) → 档案.key_act_model ∨ 模板.key_act_model（命门幕）→ 档案.model ∨ 模板.model → None（缺省槽位）
+    tools               → 档案.tools ∨ 模板.tools ∨ 内置缺省，再按独白策略增减 inner_monologue
+    system_prompt(base) → base（角色基础指令，代码现场组装）→ 模板.system_prompt → 档案的世界观 / 口吻 / 额外要求
 
 @dataclass(frozen=True, kw_only=True)
 class AgentTrace:                          # 持久化：agent_traces 表（缓存与支撑类，可清空）
@@ -59,23 +75,29 @@ class AgentTrace:                          # 持久化：agent_traces 表（缓�
     error: str | None; started_at; ended_at
 ```
 
-**档案缺省**：没有持久化档案的席位 / 角色用 `default_profile(role, seat)`（`persisted=false`），行为与持久化的缺省档案完全相同。作者第一次修改时才写库。
+**档案缺省**：没有持久化档案的席位 / 角色用 `default_profile(role, seat)`（`persisted=false`），行为与持久化的缺省档案完全相同。作者第一次修改时才写库。没存过的角色模板同理用 `default_template(role)`。
+
+**两层配置**（D-057）：全局角色模板管"这一类角色用什么模型、统一的系统提示词、缺省工具、harness 能力"；剧本里的档案管"这一个实例的世界观、口吻、额外要求、独白策略"，并可覆盖模型。llm 层只管提供方与密钥，不选模型。
 
 **档案与分支**：档案是**剧本级**配置，不随分支变化（与权限矩阵同级）。"这个角色在这条线上经历了什么、想过什么"不在档案里——在事件日志里（§5），因此分支、回滚天然正确。
 
 ## 3. 运行时：实例 = 档案 + 现场组装的 pydantic-ai Agent
 
 ```
-AgentHost(gateway, profiles: ProfileSource, traces: TraceSink, config)
+AgentHost(gateway, profiles: ProfileSource, templates: TemplateSource, traces: TraceSink, config,
+          skill_roots=(内置技能, $FIRESIDE_HOME/skills))
+  .effective(channel_id, role, seat_id) → EffectiveAgent       # 报价、试调用、界面展示也用它
   .actor(seat_id, channel_id)       → ActorInstance
   .director(channel_id)             → DirectorInstance
   .narrator(channel_id) / .summarizer(...) / .direction_assistant(...) / .driver(...)
 
-AgentInstance                         # 一次性对象：每次调用前由 host 按档案构造，调用后丢弃（INV-2）
-  profile: AgentProfile
+AgentInstance                         # 一次性对象：每次调用前由 host 按模板 + 档案构造，调用后丢弃（INV-2）
+  agent: EffectiveAgent
   run(purpose, prompt, *, output_type, deps, ctx) → (output, AgentTrace)
-      1. model = gateway.model(purpose, ctx, output_model=output_type)    # 计量、限流、重试、记账都在这里
-      2. agent = pydantic_ai.Agent(model, output_type=…, instructions=…, tools=按档案选出的工具,
+      0. ctx.model_override = agent.model_for(key_act=ctx.is_key_act)  # 没配 → llm 的缺省槽位
+      1. model = gateway.metered(purpose, ctx, output_model=output_type)  # 计量、限流、重试、记账都在这里
+      2. agent = pydantic_ai.Agent(model, output_type=…, instructions=agent.system_prompt(基础指令),
+                                   tools=agent.tools, capabilities=harness 能力（§4.8）,
                                    model_settings={"thinking": False, ...}, retries=…)
       3. agent.run_sync(prompt, deps=deps, usage_limits=UsageLimits(tool_calls_limit=profile.max_tool_calls))
       4. 收集 tool 调用 / 独白 / 用量 → AgentTrace → traces.record(trace)（独立短写事务，失败只记日志）
@@ -118,7 +140,7 @@ class SeatLens(Protocol):
 
 ```
 InnerVoice.speak(profile, seat_context_text, about, moment) → str
-  purpose = "inner_monologue"（缺省 cheap 档，可被 channel tier_overrides 覆盖）
+  purpose = "inner_monologue"（落到缺省模型的 cheap 槽位，02-llm.md §4.3）
   输入：角色档案 + 档案世界观 / 口吻 + hydrate 出的角色上下文（与本回合相同）+ about + 此刻局面
   不输入：实例本回合的消息历史、模型的 thinking、导演指令原文（导演指令已经在角色可见事件里，按可见性来）
   输出：InnerMonologueOut(text)，截到 max_chars
@@ -140,6 +162,18 @@ InnerVoice.speak(profile, seat_context_text, about, moment) → str
 
 工具全部只读；写入只发生在 `rehearsal` 的写事务里（CONVENTIONS §3：模型调用不在写事务内）。
 
+### 4.8 harness 能力（pydantic-ai-harness，缺省全开）
+
+每回合由 `harness.build_capabilities(模板.harness, …)` 构建，挂到这一回合的 `Agent(capabilities=…)`：
+
+| 能力 | harness 组件 | 行为 | 设置（`HarnessSettings`） |
+|---|---|---|---|
+| 技能 | `Skills` | `<根>/common/` 与 `<根>/<角色>/` 下的 `SKILL.md`；模型先只看到名字与描述，需要时用 `load_capability` 加载正文。根目录：内置 → `$FIRESIDE_HOME/skills`，同名后者覆盖前者 | `skills`、`skill_names`（只开放其中几个） |
+| 工具结果外溢 | `ToolOutputLimits` + `Spill` | 超长工具结果只留预览与句柄，模型用 `read_tool_result` 按需回读。外溢存储**只活在这一回合的内存里**（`TurnSpillStore`）：不落盘、不跨回合、不跨席位（INV-1） | `spill`、`spill_over_chars`、`spill_preview_chars` |
+| 自动压缩 | `TieredCompaction`（`ClearToolResults` → `SummarizingCompaction`） | 上下文逼近窗口时先清旧工具结果（`inner_monologue` 除外），仍超再摘要；窗口取模型目录的值（不用 genai-prices 的登记）；摘要调用走本回合的计量模型，记在同一条账本里 | `compact`、`compact_target_fraction`、`compact_keep_tool_pairs`、`compact_keep_messages` |
+
+模型不支持工具调用时只剩自动压缩（技能与回读都靠工具）。跨回合的上下文管理仍归 memory 的 hydration（每回合从头组装提示词），harness 只兜住一回合之内的工具循环。
+
 ## 5. 内心独白在事件日志里
 
 - 新事件 kind：`inner_monologue`；允许的 `(kind, scope, author)`：`(inner_monologue, main|private, seat)`。
@@ -154,7 +188,9 @@ InnerVoice.speak(profile, seat_context_text, about, moment) → str
 - 表：`agent_profiles`（结构与元数据类）、`agent_traces`（缓存与支撑类，`llm.keep_traces` 控制是否保存 `messages_json`，缺省保存；`fireside db prune-traces --days N` 清理）。
 - REST（作者权限）：
   - `GET  /channels/{cid}/agents` → 每个角色 / 席位的有效档案（`persisted` 标明是否已写库）
-  - `PUT  /channels/{cid}/agents` → upsert 一份档案（`{role, seat_id?, worldview, style, instructions, tools, monologue, max_tool_calls}`）
+  - `PUT  /channels/{cid}/agents` → upsert 一份档案（`{role, seat_id?, worldview, style, instructions, tools, monologue, max_tool_calls, model?, key_act_model?}`；模型传空串 = 回到跟模板）。返回体带 `effective_model` 与 `effective_system_prompt`（最终提示词，基础指令处为占位）
+  - `GET /agent-templates`、`PUT /agent-templates/{role}`（部分更新，`harness` 也是部分更新）、`DELETE /agent-templates/{role}`（回到缺省）；返回体带 `skills_available`
+  - 缺省模型：`GET / PUT /settings/model-defaults`（02-llm.md §4.3）
   - `DELETE /channels/{cid}/agents/{profile_id}` → 回到缺省
   - `POST /channels/{cid}/agents/invoke` → **试调用**：`{seat_id, act_id?}` 在当前草稿（或指定幕）上让该席位的 actor 实例跑一回合，**不落事件**，只写 trace，返回输出、独白与 trace
   - `GET  /channels/{cid}/agent-traces?run_id=&act_id=&seat_id=&limit=` / `GET /agent-traces/{id}`
@@ -172,3 +208,6 @@ InnerVoice.speak(profile, seat_context_text, about, moment) → str
 | AC-AGT-06 | 档案设置 `tools=["search_facts"]` 于 actor | `E_VALIDATION`（角色视角与作者视角工具不相交） |
 | AC-AGT-07 | 试调用 | 不新增事件；新增一条 trace，含工具调用与独白 |
 | AC-AGT-08 | 档案 `monologue=every_turn` 且模型不支持工具 | 仍然产生独白（系统先想），实例照常出手 |
+| AC-AGT-09 | 模板选模型、档案覆盖、命门幕 | 档案模型 > 模板模型 > 缺省槽位；命门幕先看命门幕模型；最终提示词按"基础 → 模板 → 档案"组合 |
+| AC-AGT-10 | 工具返回超过 `spill_over_chars` 的结果 | 模型看到的是预览 + 句柄，`read_tool_result` 可回读；另一回合读不到该句柄 |
+| AC-AGT-11 | `$FIRESIDE_HOME/skills/common/x/SKILL.md` 与内置同名 | 只出现一次，以用户的为准；指令里只有名字与描述，正文要 `load_capability` |

@@ -7,12 +7,11 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends
 from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
-from fireside_llm import UsageQuery
-from fireside_llm.config import RoutingConfig
-from fireside_llm.routing import RoutingPolicy
+from fireside_llm import ModelDefaults, UsageQuery
 from fireside_mediagen.config import MediaRoutingConfig
 from fireside_mediagen.purposes import Modality
 from fireside_mediagen.routing import MediaRoutingPolicy
+from pydantic import BaseModel, Field
 from pydantic import ValidationError as PydanticValidationError
 
 from fireside_server.config import PreferencesConfig
@@ -107,50 +106,50 @@ async def test_provider(
     return {"ok": True, "latency_ms": first.get("latency_ms"), "detail": first.get("detail"), "kinds_tested": tested}
 
 
-def apply_routing(c: Any, data: dict[str, Any]) -> None:
-    merged = {**c.config.llm.routing.model_dump(), **data}
-    c.config.llm.routing = RoutingConfig.model_validate(merged)
-    c.gateway.router.policy = RoutingPolicy.from_config(c.config.llm)
-
-
 def apply_media_routing(c: Any, data: dict[str, Any]) -> None:
     merged = {**c.config.mediagen.routing.model_dump(), **data}
     c.config.mediagen.routing = MediaRoutingConfig.model_validate(merged)
     c.media_gateway.router.policy = MediaRoutingPolicy.from_config(c.config.mediagen)
 
 
-@router.get("/settings/routing", operation_id="settings_routing")
-async def get_routing(c: Container = Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
-    p = c.gateway.router.policy
-    return {
-        "purpose_tier": {
-            str(k.value if hasattr(k, "value") else k): str(v.value if hasattr(v, "value") else v)
-            for k, v in p.purpose_tier.items()
-        },
-        "tier_model": {str(k.value if hasattr(k, "value") else k): v for k, v in p.tier_model.items()},
-        "key_act_upgrade": sorted(str(x.value if hasattr(x, "value") else x) for x in p.key_act_upgrade),
-        "prefer_local": p.prefer_local,
-        "fallbacks": {k: list(v) for k, v in p.fallbacks.items()},
-        "embed_model": p.embed_model,
-        "force_model": p.force_model,
-    }
+class ModelDefaultsOut(BaseModel):
+    configured: ModelDefaults = Field(description="设置页里存的缺省模型（空 = 自动）")
+    effective: ModelDefaults = Field(description="各槽位此刻实际会用的模型（空 = 没有可用的）")
+    forced: str | None = Field(None, description="开发 / CI 强制的模型（FIRESIDE_MODEL / llm.model）；设了就压过一切")
 
 
-@router.put("/settings/routing", operation_id="settings_routing_update")
-async def put_routing(
-    body: dict[str, Any], c: Container = Depends(get_container), view: View = Depends(author_view)
-) -> dict[str, Any]:
-    body = {k: v for k, v in body.items() if k in RoutingConfig.model_fields}
-    try:
-        apply_routing(c, body)
-    except (PydanticValidationError, ValueError) as exc:
-        raise ValidationError("路由表不合法", {"reason": str(exc)}) from exc
-    for model_id in c.config.llm.routing.tier_model.values():
-        if model_id and c.gateway.catalog.get(model_id) is None:
-            raise ValidationError("档位指向的模型不在目录里", {"model": model_id})
+MODEL_DEFAULTS_KEY = "model_defaults"
+
+
+async def apply_model_defaults(c: Container) -> None:
+    """启动时把存过的缺省模型交给网关。"""
+    stored = await c.repos.settings.get_model(MODEL_DEFAULTS_KEY, ModelDefaults)
+    if stored is not None:
+        c.gateway.router.set_defaults(stored)
+
+
+def _model_defaults(c: Container) -> ModelDefaultsOut:
+    r = c.gateway.router
+    return ModelDefaultsOut(configured=r.policy.defaults, effective=r.effective_defaults(), forced=r.policy.force_model)
+
+
+@router.get("/settings/model-defaults", operation_id="settings_model_defaults")
+async def get_model_defaults(c: Container = Depends(get_container), _: View = Depends(author_view)) -> ModelDefaultsOut:
+    """没有 Agent 指定模型时用的缺省模型（D-057：llm 层只管提供方与密钥，模型在这里与 Agent 页面上选）。"""
+    return _model_defaults(c)
+
+
+@router.put("/settings/model-defaults", operation_id="settings_model_defaults_update")
+async def put_model_defaults(
+    body: ModelDefaults, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> ModelDefaultsOut:
+    for model_id in (body.default, body.cheap, body.embed):
+        if model_id:
+            c.gateway.catalog.require(model_id)  # 认不出的模型 id → E_VALIDATION
     async with write(c) as u:
-        await u.settings.put("routing", c.config.llm.routing.model_dump())
-    return await get_routing(c, view)
+        await u.settings.put_model(MODEL_DEFAULTS_KEY, body)
+    c.gateway.router.set_defaults(body)
+    return _model_defaults(c)
 
 
 @router.get("/settings/media-routing", operation_id="settings_media_routing")

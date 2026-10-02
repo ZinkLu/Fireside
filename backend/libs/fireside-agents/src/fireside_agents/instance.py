@@ -9,8 +9,10 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Generic, TypeVar
 
 from fireside_kernel.errors import DomainError, ErrorCode
@@ -22,7 +24,8 @@ from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter, ModelRe
 from pydantic_ai.usage import UsageLimits
 
 from fireside_agents.config import AgentsConfig
-from fireside_agents.model import AgentProfile, AgentTrace
+from fireside_agents.harness import build_capabilities
+from fireside_agents.model import AgentProfile, AgentTemplate, AgentTrace, EffectiveAgent, default_template
 from fireside_agents.ports import TraceSink
 from fireside_agents.tools import TurnDeps, build_tools
 
@@ -59,32 +62,33 @@ class AgentInstance:
         profile: AgentProfile,
         *,
         gateway: Any,
+        template: AgentTemplate | None = None,
+        skill_roots: Sequence[Path] = (),
         traces: TraceSink | None = None,
         config: AgentsConfig | None = None,
     ) -> None:
         self.profile = profile
+        self.agent = EffectiveAgent(template or default_template(profile.role), profile)
+        self.skill_roots = tuple(skill_roots)
         self.gateway = gateway
         self.traces = traces
         self.config = config or AgentsConfig()
 
     # ------------------------------------------------------------ 指令
     def instructions(self, base: str) -> str:
-        """角色基础指令 + 档案（世界观 / 口吻 / 作者要求）。档案是作者写给这个实例的，不进别的实例。"""
-        p = self.profile
-        parts = [base.strip()]
-        if p.worldview:
-            parts.append(f"你看世界的方式：{p.worldview.strip()}")
-        if p.style:
-            parts.append(f"你的口吻与文风：{p.style.strip()}")
-        if p.instructions:
-            parts.append(f"作者对你的额外要求：{p.instructions.strip()}")
-        return "\n\n".join(parts)
+        """最终系统提示词：角色基础指令 → 模板的系统提示词 → 档案（世界观 / 口吻 / 额外要求）。"""
+        return self.agent.system_prompt(base)
+
+    def call_context(self, ctx: CallContext) -> CallContext:
+        """这次调用的模型由 Agent 的有效配置决定（命门幕先看命门幕模型）；没配 → 交给 llm 的缺省槽位。"""
+        model = self.agent.model_for(key_act=ctx.is_key_act)
+        return replace(ctx, model_override=model) if model else ctx
 
     # ------------------------------------------------------------ 运行
     async def run(
         self, *, prompt: str, base_instructions: str, output_type: type[OutT], deps: TurnDeps
     ) -> InstanceResult[OutT]:
-        ctx: CallContext = deps.ctx
+        ctx: CallContext = self.call_context(deps.ctx)
         started = self._now()
         output: OutT | None = None
         messages: list[ModelMessage] = []
@@ -95,13 +99,21 @@ class AgentInstance:
         try:
             with capture_run_messages() as captured:
                 async with self.gateway.metered(self.purpose, ctx, output_model=output_type) as m:
-                    names = self.profile.effective_tools if m.supports_tools else ()
+                    names = self.agent.tools if m.supports_tools else ()
+                    capabilities = build_capabilities(
+                        self.agent.harness,
+                        role=self.profile.role,
+                        skill_roots=self.skill_roots,
+                        context_window=m.spec.context_window,
+                        supports_tools=m.supports_tools,
+                    )
                     agent: Agent[TurnDeps, Any] = Agent(
                         m.model,
                         output_type=m.output_spec(output_type),
                         instructions=self.instructions(base_instructions),
                         deps_type=TurnDeps,
                         tools=build_tools(names),
+                        capabilities=capabilities,
                         retries={"tools": 1, "output": 1},
                         end_strategy="early",
                         name=f"{self.profile.role}.{self.profile.seat_id or self.profile.channel_id}",

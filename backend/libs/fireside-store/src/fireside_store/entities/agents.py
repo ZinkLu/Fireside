@@ -41,6 +41,8 @@ class AgentProfileEntity(Base):
     )
     max_tool_calls: Mapped[int] = mapped_column(default=4, server_default=text("4"))
     version: Mapped[int] = mapped_column(default=1, server_default=text("1"))
+    model: Mapped[str | None] = mapped_column(default=None)  # 0002：覆盖角色模板的模型
+    key_act_model: Mapped[str | None] = mapped_column(default=None)
 
     def to_domain(self) -> AgentProfile:
         return AgentProfile(
@@ -54,6 +56,8 @@ class AgentProfileEntity(Base):
             tools=tuple(self.tools),
             monologue=self.monologue,
             max_tool_calls=self.max_tool_calls,
+            model=self.model,
+            key_act_model=self.key_act_model,
             version=self.version,
             created_at=self.created_at,
             updated_at=self.updated_at,
@@ -78,6 +82,8 @@ class AgentProfileEntity(Base):
             tools=tuple(p.tools),
             max_tool_calls=p.max_tool_calls,
             version=p.version,
+            model=p.model,
+            key_act_model=p.key_act_model,
         )
 
 

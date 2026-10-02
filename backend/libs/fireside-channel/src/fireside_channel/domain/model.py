@@ -44,7 +44,6 @@ class InsightSettings:
 
 @dataclass(frozen=True, kw_only=True)
 class ChannelSettings:
-    tier_overrides: dict[str, str] = field(default_factory=dict)  # purpose → tier
     parallel_limit: int | None = None
     rounds_default: int = 2
     quote_before_run: bool | None = None
@@ -79,7 +78,6 @@ class Occupant:
 
     kind: OccupantKind = "agent"
     principal_id: str | None = None  # human
-    model_tier_override: str | None = None  # agent：档位（strong/standard/cheap/local）或模型 id
     persona_kind: Literal["character", "player"] | None = None  # agent：缺省继承矩阵
     player_persona: PlayerPersona | None = None
 

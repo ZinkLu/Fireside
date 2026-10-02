@@ -195,7 +195,7 @@ fact 不可变；"不再生效"用独立记录表达（ADR-0001）。
 | `created_at` | | |
 
 - 判别字段为 `occupant.kind ∈ {agent, human, vacant}`（与交换格式的 `occupant_kind` 一致）。
-- `AgentOccupant { kind: agent, model_tier_override?, persona_kind (继承矩阵), player_persona?: {archetype: fighter \| socializer \| explorer \| breaker \| rules_lawyer, notes} }`
+- `AgentOccupant { kind: agent, persona_kind (继承矩阵), player_persona?: {archetype: fighter \| socializer \| explorer \| breaker \| rules_lawyer, notes} }`
 - `HumanOccupant { kind: human, principal_id }`；`Vacant { kind: vacant }`
 - **驱动席也是一个 Seat**：`role = driver`、`entity_id = null`，占据者为拥有者（人）或 `AgentOccupant`（自动推进）。它是否显示为席位由前端决定；后端统一建模，使 P3"席位等价"在驱动席上同样成立。
 

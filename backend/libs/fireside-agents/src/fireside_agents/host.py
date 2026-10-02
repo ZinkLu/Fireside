@@ -6,15 +6,25 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 from fireside_llm import CallContext
 
 from fireside_agents.config import AgentsConfig
+from fireside_agents.harness import BUILTIN_SKILLS
 from fireside_agents.instance import AgentInstance
-from fireside_agents.model import AgentProfile, AgentRole, default_profile
+from fireside_agents.model import (
+    AgentProfile,
+    AgentRole,
+    AgentTemplate,
+    EffectiveAgent,
+    default_profile,
+    default_template,
+)
 from fireside_agents.monologue import InnerVoice
-from fireside_agents.ports import AuthorLens, ProfileSource, SeatLens, TraceSink
+from fireside_agents.ports import AuthorLens, ProfileSource, SeatLens, TemplateSource, TraceSink
 from fireside_agents.roles import (
     ActorInstance,
     DirectionAssistantInstance,
@@ -34,11 +44,15 @@ class AgentHost:
         gateway: Any,
         *,
         profiles: ProfileSource | None = None,
+        templates: TemplateSource | None = None,
         traces: TraceSink | None = None,
         config: AgentsConfig | None = None,
+        skill_roots: Sequence[Path] = (BUILTIN_SKILLS,),
     ) -> None:
         self.gateway = gateway
         self.profiles = profiles
+        self.templates = templates
+        self.skill_roots = tuple(skill_roots)
         self.traces = traces
         self.config = config or AgentsConfig()
         self.inner_voice = InnerVoice(gateway, self.config)
@@ -58,29 +72,51 @@ class AgentHost:
             return default_profile(channel_id, role, seat_id)
         return found
 
-    def _kw(self) -> dict[str, Any]:
-        return {"gateway": self.gateway, "traces": self.traces, "config": self.config}
+    async def template(self, role: AgentRole) -> AgentTemplate:
+        """角色模板（设置页编辑）；读不到或没存过 → 内置缺省。"""
+        if self.templates is not None:
+            try:
+                found = await self.templates.get(role)
+            except Exception:  # noqa: BLE001 - 读不到模板时用缺省，推演不中断
+                logger.warning("could not load agent template %s; using default", role, exc_info=True)
+                found = None
+            if found is not None:
+                return found
+        return default_template(role)
+
+    async def effective(self, channel_id: str, role: AgentRole, seat_id: str | None = None) -> EffectiveAgent:
+        """模板 ⊕ 档案（报价、试调用与界面展示也用它）。"""
+        return EffectiveAgent(await self.template(role), await self.profile(channel_id, role, seat_id))
+
+    async def _kw(self, channel_id: str, role: AgentRole, seat_id: str | None = None) -> dict[str, Any]:
+        eff = await self.effective(channel_id, role, seat_id)
+        return {
+            "profile": eff.profile,
+            "template": eff.template,
+            "skill_roots": self.skill_roots,
+            "gateway": self.gateway,
+            "traces": self.traces,
+            "config": self.config,
+        }
 
     # ------------------------------------------------------------ 实例
     async def actor(self, channel_id: str, seat_id: str) -> ActorInstance:
-        return ActorInstance(
-            await self.profile(channel_id, "actor", seat_id), inner_voice=self.inner_voice, **self._kw()
-        )
+        return ActorInstance(inner_voice=self.inner_voice, **await self._kw(channel_id, "actor", seat_id))
 
     async def director(self, channel_id: str) -> DirectorInstance:
-        return DirectorInstance(await self.profile(channel_id, "director"), **self._kw())
+        return DirectorInstance(**await self._kw(channel_id, "director"))
 
     async def narrator(self, channel_id: str) -> NarratorInstance:
-        return NarratorInstance(await self.profile(channel_id, "narrator"), **self._kw())
+        return NarratorInstance(**await self._kw(channel_id, "narrator"))
 
     async def summarizer(self, channel_id: str) -> SummarizerInstance:
-        return SummarizerInstance(await self.profile(channel_id, "summarizer"), **self._kw())
+        return SummarizerInstance(**await self._kw(channel_id, "summarizer"))
 
     async def direction_assistant(self, channel_id: str) -> DirectionAssistantInstance:
-        return DirectionAssistantInstance(await self.profile(channel_id, "direction_assistant"), **self._kw())
+        return DirectionAssistantInstance(**await self._kw(channel_id, "direction_assistant"))
 
     async def driver(self, channel_id: str) -> DriverInstance:
-        return DriverInstance(await self.profile(channel_id, "driver"), **self._kw())
+        return DriverInstance(**await self._kw(channel_id, "driver"))
 
     # ------------------------------------------------------------ 依赖
     def deps(

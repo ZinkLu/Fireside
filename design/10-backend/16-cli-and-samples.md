@@ -90,9 +90,7 @@ fireside
 
 ```toml
 [server]      bind = "127.0.0.1"   port = 8000   max_upload_mb = 20
-[llm]         default_tier = "standard"           # 路由表见 [llm.routing]
-[llm.routing] actor_turn = "standard"  summary = "strong"  distill = "cheap"  monologue = "cheap"  classify_action = "cheap"
-[llm.tier_model]   strong = ""  standard = ""  cheap = ""  local = ""      # 空 = 由 doctor 提示补齐；FIRESIDE_MODEL=test 覆盖
+[llm]         providers / limits / retry           # 只管提供方与密钥；模型在界面上选（缺省模型 + Agent 角色模板，D-057）；FIRESIDE_MODEL=test 强制离线模型
 [policy]      import_allow_pdf = false  parallel_limit = 2  quote_before_run = true  trpg_enabled = false
 [preferences] theme = "study"  currency = "CNY"  fx_rate = 7.2  language = "zh-CN"
 [debug]       keep_prompts = false
@@ -107,7 +105,7 @@ fireside
 
 ### 4.3 `FIRESIDE_MODEL=test` 的作用范围
 
-- 仅影响 `fireside_llm` 路由：全部 `tier_model → test:default`（`02-llm.md §4.8`）；数据库、任务、SSE、导出全部真实。
+- 仅影响 `fireside_llm` 选模型：强制所有调用走 `test:default`（`02-llm.md §4.3 / §4.8`）；数据库、任务、SSE、导出全部真实。
 - 输出来自 `scripts/<purpose>.json` 的哈希选择（同输入同输出）；**demo 的可读性**靠 §4.5 的回放脚本，非必需。
 - `bench` 拒绝 `test` 模型（观测无意义），除 `--allow-test` 用于流水线自检。
 

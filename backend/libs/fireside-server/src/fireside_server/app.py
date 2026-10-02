@@ -46,14 +46,12 @@ _UNAUTH_PATHS = ("/api/v1/health", "/api/v1/invites/")
 
 
 async def _apply_persisted_settings(c: Container) -> None:
-    """settings 表里用户改过的路由覆盖 YAML（界面改动刷新后仍在）。"""
-    from fireside_server.routers.settings import apply_media_routing, apply_routing
+    """settings 表里用户在界面上改过的设置（缺省模型、素材路由）；刷新、重启后仍在。"""
+    from fireside_server.routers.settings import apply_media_routing, apply_model_defaults
 
-    routing = await c.repos.settings.get("routing")
+    await apply_model_defaults(c)
     media_routing = await c.repos.settings.get("media_routing")
     try:
-        if routing:
-            apply_routing(c, routing)
         if media_routing:
             apply_media_routing(c, media_routing)
     except Exception:  # noqa: BLE001

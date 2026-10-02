@@ -551,18 +551,8 @@ class RunExecutor:
             lineage=await u.acts.lineage_ids(run.act_id),
         )
 
-    def _ctx(
-        self, ld: _Loaded, run: Run, *, seat_id: str | None = None, purpose_override: str | None = None
-    ) -> CallContext:
-        tier_overrides = dict(ld.channel.settings.tier_overrides or {})
-        model_override = None
-        if seat_id and seat_id in ld.seats:
-            occ = ld.seats[seat_id].occupant
-            if occ.model_tier_override:
-                if occ.model_tier_override in ("strong", "standard", "cheap", "local"):
-                    tier_overrides[purpose_override or "actor_turn"] = occ.model_tier_override
-                else:
-                    model_override = occ.model_tier_override
+    def _ctx(self, ld: _Loaded, run: Run, *, seat_id: str | None = None) -> CallContext:
+        # 用哪个模型由 Agent 实例按自己的有效配置决定（D-057），这里只给归因
         return CallContext(
             world_id=ld.channel.world_id,
             channel_id=run.channel_id,
@@ -571,8 +561,6 @@ class RunExecutor:
             run_id=run.id,
             seat_id=seat_id,
             is_key_act=ld.record.is_key_act,
-            model_override=model_override,
-            tier_overrides=tier_overrides or None,
             cancel_check=lambda: self.coordinator.check(run.id),  # 工具循环里每步都能被取消
         )
 

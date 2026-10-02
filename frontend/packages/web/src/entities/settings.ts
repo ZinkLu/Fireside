@@ -1,4 +1,4 @@
-import type { DoctorReport, ModelSpec, Policy, Preferences, ProviderView, RoutingPolicy, UsageAggregate } from "@fireside/api-client";
+import type { DoctorReport, ModelDefaultsOut, ModelSpec, Policy, Preferences, ProviderView, UsageAggregate } from "@fireside/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
@@ -21,9 +21,10 @@ export function useProviders() {
     },
   });
 }
-export function useRouting() {
+/** 设置页的缺省模型（D-057）：configured 为存的值（空 = 自动），effective 为此刻实际会用的。 */
+export function useModelDefaults() {
   const c = useClient();
-  return useQuery({ queryKey: qk.settings("routing"), queryFn: () => c.GET<RoutingPolicy>("/settings/routing") });
+  return useQuery({ queryKey: qk.settings("model-defaults"), queryFn: () => c.GET<ModelDefaultsOut>("/settings/model-defaults") });
 }
 export function useModels() {
   const c = useClient();

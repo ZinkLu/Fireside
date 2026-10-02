@@ -6,7 +6,7 @@ import logging
 from typing import Any, TypeVar
 
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from fireside_store.entities.settings import SampleInstall, SampleInstallEntity, SettingEntity
@@ -52,6 +52,12 @@ class SqlSettingsRepository(BaseEntityRepository[SettingEntity]):
 
     async def put_model(self, key: str, value: BaseModel) -> None:
         await self.put(key, value.model_dump(mode="json"))
+
+    async def delete(self, key: str) -> bool:
+        res = await self._execute(delete(SettingEntity).where(SettingEntity.key == key))
+        removed = bool(getattr(res, "rowcount", 0))
+        logger.info("setting %s deleted (%s)", key, "removed" if removed else "absent")
+        return removed
 
     async def all_keys(self) -> list[str]:
         rows = await self._execute(select(SettingEntity.key).order_by(SettingEntity.key))

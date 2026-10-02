@@ -332,10 +332,9 @@ def build_gateway(
         rng=rng,
     )
     logger.info(
-        "llm gateway built: model=%s test_mode=%s prefer_local=%s compatible_endpoints=%d",
+        "llm gateway built: model=%s test_mode=%s compatible_endpoints=%d",
         config.model,
         config.test_mode,
-        config.routing.prefer_local,
         len(config.providers.compatible),
     )
     return gw

@@ -71,7 +71,10 @@ class QuoteEstimator:
         lines: list[QuoteLine] = []
         for item in plan.items:
             purpose = as_purpose(item.purpose)
-            spec = self.router.resolve(purpose, replace(ctx, is_key_act=item.is_key_act or ctx.is_key_act))
+            item_ctx = replace(
+                ctx, is_key_act=item.is_key_act or ctx.is_key_act, model_override=item.model or ctx.model_override
+            )
+            spec = self.router.resolve(purpose, item_ctx)
             hist = await self._history(purpose, ctx.channel_id)
             if len(hist) >= HISTORY_MIN:
                 avg_in, avg_out = _avg(hist)

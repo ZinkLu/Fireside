@@ -54,7 +54,7 @@ class CallContext:
     channel_id: ChannelId | None = None; branch_id: BranchId | None = None
     act_id: ActId | None = None;        run_id: RunId | None = None;  seat_id: SeatId | None = None
     is_key_act: bool = False
-    model_override: str | None = None  # 席位级 model_tier_override 解析后的模型 id（可选）
+    model_override: str | None = None  # Agent 选的模型（模板 ⊕ 档案，D-057）；None = 按用途落到缺省槽位
 
 @dataclass(frozen=True)
 class Message: role: Literal["system", "user", "assistant"]; content: str
@@ -74,19 +74,20 @@ class UsageRecord(Usage):        # 03-domain-model.md §9；文本、嵌入、�
     run_id: RunId | None; seat_id: SeatId | None; job_id: str | None; trace_id: str | None
     # job_id 归因导入 / 导出 / 自动推进 / 素材生成作业（exp_ / imp_ / gen_）
 
+class ModelDefaults(BaseModel):  # 设置页的缺省模型（settings 表 model_defaults）；空串 = 自动
+    default: str = ""; cheap: str = ""; embed: str = ""
+
 @dataclass(frozen=True)
-class RoutingPolicy:
-    purpose_tier: Mapping[Purpose, Tier]            # 缺省表见 §4.3
-    tier_model: Mapping[Tier, str]                   # tier → model id
-    key_act_upgrade: frozenset[Purpose]              # 命门幕提升到 strong 的用途
-    prefer_local: bool                               # 本地可用时 cheap/standard 走本地
-    fallbacks: Mapping[str, tuple[str, ...]]         # model id → 备选链（显式配置才生效）
+class RoutingPolicy:             # §4.3（D-057）：不再有档位表
+    defaults: ModelDefaults
+    force_model: str | None      # llm.model / FIRESIDE_MODEL（test 模式 = test:default）
 
 @dataclass(frozen=True)
 class QuotePlan:                 # 调用方（rehearsal）描述"打算调几次什么"
     items: tuple[QuoteItem, ...]; parallel_factor: int = 1
 @dataclass(frozen=True)
 class QuoteItem: purpose: Purpose; count: int; est_tokens_in: int | None = None; is_key_act: bool = False
+                 model: str | None = None   # Agent 选的模型；None = 缺省槽位
 
 @dataclass(frozen=True)
 class QuoteLine:                 # 字段名与 01-rest-api.md §13 一致
@@ -223,34 +224,37 @@ Gateway.call(purpose, messages, ctx, output_schema?)   # 签名不变，供无�
 - 本地发现：启动与 `refresh_availability()` 时对每个已配置的 `openai_compatible` 端点 `list_models`，合并进目录。
 - 可用性：`Availability{ok, latency_ms, detail, checked_at}`；无 key → `ok=False, detail="missing_key"`；端点离线 → `detail="unreachable"`。缓存 60 秒；`/models` 与 `/doctor` 读取。
 
-### 4.3 路由
+### 4.3 选模型（D-057）
 
-缺省 `purpose_tier`（Q-008：蒸馏 / 独白缺省 cheap）：
+llm 层只管"连得上"：提供方、端点、密钥、限流与重试。**用哪个模型不在 YAML 里配**，由两处决定：
 
-| Purpose | Tier | Purpose | Tier |
-|---|---|---|---|
-| actor_turn | standard | classify_action / classify_ooc | cheap |
-| director_instruct | standard | conflict_semantic | standard |
-| narrator | standard | direction_suggest | strong |
-| summary | strong | driver_autopilot | standard |
-| distill / monologue | cheap | render_prose / fold_rewrite | standard |
-| embed | cheap（嵌入模型单独配置）| rulebook_extract / script_import | standard |
-| media_prompt | cheap | image_generate / audio_generate | 不在此表：路由归 `mediagen` |
+- **Agent**（20-agents.md §4.8）：全局角色模板选模型（可另选命门幕模型），每部剧本的 Agent 档案可再覆盖。
+  实例调用时把有效模型放进 `ctx.model_override`。
+- **缺省模型**（设置页，settings 表 `model_defaults`）：三个槽位 `default` / `cheap` / `embed`，
+  给没有 Agent 指定模型的调用（系统任务：提炼、分类、冲突判定、导入抽取、导出润色……）。
+  空槽位 = 自动：从有密钥的提供方里按目录分档挑一个（`cheap` 空而 `default` 有值时，轻活也用 `default`）。
 
-`key_act_upgrade` 缺省 `{actor_turn, director_instruct, narrator, summary}`。
+用途 → 槽位是固定表（`purposes.slot_for`）：`distill / monologue / inner_monologue / classify_action /
+classify_ooc / script_split / media_prompt` 走 `cheap`，`embed` 走 `embed`，其余走 `default`。
 
 ```
 resolve(purpose, ctx):
-  1. 若 ctx.model_override            → spec(override)                       # 席位级 model_tier_override 已由 rehearsal 解析
-  2. policy = channel_override(ctx.channel_id) ⊕ global_policy               # channel settings 可覆盖 purpose_tier / tier_model
-  3. tier = policy.purpose_tier[purpose]
-     若 ctx.is_key_act ∧ purpose ∈ key_act_upgrade → tier = strong
-  4. 若 policy.prefer_local ∧ tier ∈ {cheap, standard} ∧ ∃ 可用 local 模型 → tier = local
-  5. model = policy.tier_model[tier]；若不可用且 fallbacks[model] 非空 → 依次尝试链上首个可用
-  6. 无可用 → raise E_PROVIDER_UNAVAILABLE(details={provider, model, reason})
+  1. 若 ctx.model_override（Agent 选的模型）        → spec(override)
+  2. 若 强制模型（llm.model / FIRESIDE_MODEL；test 模式） → spec(forced)
+  3. slot = slot_for(purpose)；若设置页配了该槽位      → spec(slot model)
+  4. 自动：目录里有密钥的提供方，按分档挑第一个可用的
+  5. 无可用 → raise E_PROVIDER_UNAVAILABLE(details={provider, model, reason})
 ```
 
-单元测试 `T-LLM-10`：非预设 `is_key_act=True` 的 actor_turn 落到 strong；`prefer_local` 只影响 cheap / standard。
+目录（§4.2）外的模型 id：提供方是 `anthropic` / `openai` 时直接可用（临时登记，价格未知、按缺省窗口与能力），
+所以用户可以选任意新模型；OpenAI 兼容端点的模型仍由发现机制登记。
+
+已取消（D-057 之前的设计）：按用途的档位表 `purpose_tier`、档位到模型的 `tier_model`、命门幕自动提升
+`key_act_upgrade`、`prefer_local`、回退链 `fallbacks`、剧本级 `tier_overrides` 与席位级 `model_tier_override`。
+命门幕换模型改为角色模板 / 档案上的 `key_act_model`。
+
+单元测试 `T-LLM-10`：Agent 选的模型 > 强制模型 > 缺省槽位；轻活落到 `cheap`；只配 `default` 时轻活也用它；
+什么都没配且没有钥匙 → `E_PROVIDER_UNAVAILABLE(no_default_model)`。
 
 ### 4.4 调用管线（`Gateway.call`）
 
@@ -329,7 +333,7 @@ quote(plan, ctx):
 - 故障注入（通过 `CallContext` 无法传入，用 `TestProviderControl` 全局句柄，仅测试进程使用）：`fail_on_call(n)`、`fail_always()`、`latency_ms(x)`、`invalid_output_on_call(n)`（用于 AC-LLM-04）。
 - **断言零调用模式** `forbid_all_calls()`：任何调用立即抛 `AssertionError("LLM call forbidden in this test")`——V-5b、AC-CUR-01、AC-INS-03、AC-EXP-05 用它。
 - 用量：token 用字符估算，`cost = 0`；账本照常记录（AC-LLM-03）。
-- 通过 `FIRESIDE_MODEL=test` 或界面模型选择 `test` 启用；`tier_model` 全部指向 `test:default`。
+- 通过 `FIRESIDE_MODEL=test`（或 `llm.model: test`）启用：强制所有调用走 `test:default`（Agent 选的非 test 模型也让位）。
 - **回放模式**（仅 demo 进程，`16-cli-and-samples.md §4.5`）：`TestProviderControl.load_replay(path)` / 配置 `llm.test.replay_path` 加载 `PrerecordedRun`；输出按 `(purpose, ctx.seat_id, 该 run 内序号)` 查表，找不到键时回退到哈希脚本。回放模式不参与任何 INV 测试。
 
 ### 4.9 密钥管理

@@ -18,7 +18,7 @@ from fireside_llm import (
     UsageRecord,
     mask,
 )
-from fireside_llm.config import ModelOverride, RoutingConfig
+from fireside_llm.config import ModelDefaults, ModelOverride
 from fireside_llm.testing import TestProviderControl
 
 
@@ -27,9 +27,9 @@ async def test_quote_default_then_history(env, make_gateway):  # AC-LLM-06
         models={
             "test:priced": ModelOverride(provider="test", tier="standard", price_in=1_000_000, price_out=4_000_000)
         },
-        routing=RoutingConfig(tier_model={"standard": "test:priced", "strong": "test:priced", "cheap": "test:priced"}),
     )
     gw = make_gateway(cfg)
+    gw.router.set_defaults(ModelDefaults(default="test:priced", cheap="test:priced"))
     ctx = CallContext(channel_id="chn_q")
     plan = QuotePlan(items=(QuoteItem(purpose=Purpose.actor_turn, count=3),))
     TestProviderControl.forbid_all_calls()  # 报价零模型调用

@@ -45,7 +45,6 @@ SEAT_DROP_FIELDS: Final[dict[str, tuple[str, ...]]] = {
     ),
     "Seat": (
         "occupant.principal_id",
-        "occupant.model_tier_override",
         "occupant.persona_kind",
         "occupant.player_persona",
     ),

@@ -1,4 +1,14 @@
-"""Agent 实例的领域模型（20-agents.md §2）：档案、独白策略、调用记录、工具目录。"""
+"""Agent 实例的领域模型（20-agents.md §2）：角色模板、档案、独白策略、调用记录、工具目录。
+
+配置分两层（D-057）：
+
+- **角色模板**（``AgentTemplate``，全局、每个角色一份，设置页编辑）：模型、系统提示词、缺省工具、harness 能力；
+- **档案**（``AgentProfile``，每部剧本每个角色 / 席位一份）：世界观、口吻、额外要求、工具、独白策略，
+  以及可选的模型覆盖。
+
+``EffectiveAgent`` 把两层合成一次调用实际用的配置；最终系统提示词 = 角色基础指令（代码）→ 模板的系统提示词
+→ 档案的世界观 / 口吻 / 额外要求。
+"""
 
 from __future__ import annotations
 
@@ -9,6 +19,7 @@ from datetime import datetime
 from typing import Any, Final, Literal, get_args
 
 from fireside_kernel.errors import ValidationError
+from pydantic import BaseModel, ConfigDict, Field
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +92,8 @@ class AgentProfile:
     tools: tuple[str, ...] = ()
     monologue: MonologuePolicy = field(default_factory=MonologuePolicy)
     max_tool_calls: int = 4
+    model: str | None = None  # 覆盖模板的模型；None = 跟模板
+    key_act_model: str | None = None  # 覆盖模板的命门幕模型；None = 跟模板
     version: int = 1
     created_at: datetime | None = None
     updated_at: datetime | None = None
@@ -88,18 +101,116 @@ class AgentProfile:
 
     @property
     def effective_tools(self) -> tuple[str, ...]:
-        """档案里的工具（空 = 角色缺省），再按独白策略增减。"""
-        tools = self.tools or DEFAULT_TOOLS.get(self.role, ())
-        if self.role == "actor":
-            if self.monologue.mode == "on_demand" and "inner_monologue" not in tools:
-                tools = ("inner_monologue", *tools)
-            if self.monologue.mode != "on_demand":
-                tools = tuple(t for t in tools if t != "inner_monologue")
-        return tools
+        """不看模板时的工具（空 = 角色缺省）。调用时以 ``EffectiveAgent.tools`` 为准。"""
+        return _with_monologue(self.role, self.monologue, self.tools or DEFAULT_TOOLS.get(self.role, ()))
 
     @property
     def key(self) -> tuple[str, str, str | None]:
         return (self.channel_id, self.role, self.seat_id)
+
+
+def _with_monologue(role: str, monologue: MonologuePolicy, tools: tuple[str, ...]) -> tuple[str, ...]:
+    """按独白策略增减 ``inner_monologue``（只对 actor）。"""
+    if role != "actor":
+        return tools
+    if monologue.mode == "on_demand" and "inner_monologue" not in tools:
+        return ("inner_monologue", *tools)
+    if monologue.mode != "on_demand":
+        return tuple(t for t in tools if t != "inner_monologue")
+    return tools
+
+
+# ---------------------------------------------------------------- 角色模板（全局）
+class HarnessSettings(BaseModel):
+    """pydantic-ai-harness 的能力开关（20-agents.md §4.8）。缺省全开。"""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    skills: bool = Field(True, description="按需加载的技能（SKILL.md）：模型先只看名字与描述，需要时再加载正文")
+    skill_names: tuple[str, ...] | None = Field(None, description="只开放这些技能；None = 角色能用的全部")
+    spill: bool = Field(True, description="超长的工具结果外溢：只留预览与句柄，模型按需回读")
+    spill_over_chars: int = Field(8_000, ge=500, le=200_000, description="工具结果超过这么多字符就外溢")
+    spill_preview_chars: int = Field(1_000, ge=100, le=20_000, description="外溢时留在上下文里的预览长度")
+    compact: bool = Field(True, description="一回合内上下文逼近窗口时自动压缩（先清旧工具结果，仍超再摘要）")
+    compact_target_fraction: float = Field(0.75, gt=0.1, lt=1.0, description="压缩目标：占模型上下文窗口的比例")
+    compact_keep_tool_pairs: int = Field(3, ge=0, le=50, description="清理旧工具结果时保留最近几组调用")
+    compact_keep_messages: int = Field(8, ge=2, le=100, description="摘要时保留最近几条消息原样不动")
+
+
+class AgentTemplate(BaseModel):
+    """一个角色的全局模板（settings 表 ``agent_template:<role>``）。没存过的角色用 ``default_template``。"""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    role: AgentRole
+    model: str | None = Field(None, description="这个角色用的模型；None = 设置页的缺省模型")
+    key_act_model: str | None = Field(None, description="命门幕改用的模型；None = 与平常相同")
+    system_prompt: str = Field("", max_length=8000, description="作者为这个角色写的系统提示词（接在基础指令之后）")
+    tools: tuple[str, ...] = Field((), description="缺省工具；空 = 内置缺省。档案里写了工具则以档案为准")
+    harness: HarnessSettings = Field(default_factory=HarnessSettings)
+    version: int = 1
+    updated_at: datetime | None = None
+
+    @property
+    def settings_key(self) -> str:
+        return template_key(self.role)
+
+
+def template_key(role: str) -> str:
+    return f"agent_template:{role}"
+
+
+def default_template(role: AgentRole) -> AgentTemplate:
+    return AgentTemplate(role=role)
+
+
+def validate_template(t: AgentTemplate) -> AgentTemplate:
+    """模板校验：工具名已知且视角与角色一致（与档案同一套规则，AC-AGT-06）。"""
+    _check_tools(t.role, t.tools)
+    return t.model_copy(update={"tools": tuple(dict.fromkeys(t.tools))})
+
+
+@dataclass(frozen=True)
+class EffectiveAgent:
+    """模板 ⊕ 档案：一次调用实际用的配置。"""
+
+    template: AgentTemplate
+    profile: AgentProfile
+
+    @property
+    def role(self) -> AgentRole:
+        return self.profile.role
+
+    def model_for(self, *, key_act: bool) -> str | None:
+        """这次调用的模型；None = 交给 llm 的缺省槽位。命门幕先看命门幕模型。"""
+        p, t = self.profile, self.template
+        if key_act and (p.key_act_model or t.key_act_model):
+            return p.key_act_model or t.key_act_model
+        return p.model or t.model
+
+    @property
+    def tools(self) -> tuple[str, ...]:
+        p = self.profile
+        base = p.tools or self.template.tools or DEFAULT_TOOLS.get(p.role, ())
+        return _with_monologue(p.role, p.monologue, base)
+
+    @property
+    def harness(self) -> HarnessSettings:
+        return self.template.harness
+
+    def system_prompt(self, base: str) -> str:
+        """最终系统提示词：基础指令 → 模板的系统提示词 → 档案的世界观 / 口吻 / 额外要求。"""
+        p = self.profile
+        parts = [base.strip()]
+        if self.template.system_prompt.strip():
+            parts.append(self.template.system_prompt.strip())
+        if p.worldview:
+            parts.append(f"你看世界的方式：{p.worldview.strip()}")
+        if p.style:
+            parts.append(f"你的口吻与文风：{p.style.strip()}")
+        if p.instructions:
+            parts.append(f"作者对你的额外要求：{p.instructions.strip()}")
+        return "\n\n".join(parts)
 
 
 def default_profile(channel_id: str, role: AgentRole, seat_id: str | None = None) -> AgentProfile:
@@ -114,16 +225,7 @@ def validate_profile(p: AgentProfile) -> AgentProfile:
         raise ValidationError("未知的 Agent 角色", {"role": p.role, "allowed": list(ROLES)})
     if (p.role == "actor") != (p.seat_id is not None):
         raise ValidationError("只有角色席位（actor）的档案绑定席位", {"role": p.role, "seat_id": p.seat_id})
-    unknown = [t for t in p.tools if t not in TOOL_PERSPECTIVE]
-    if unknown:
-        raise ValidationError("未知的工具", {"tools": unknown, "allowed": sorted(TOOL_PERSPECTIVE)})
-    want = ROLE_PERSPECTIVE[p.role]
-    wrong = [t for t in p.tools if TOOL_PERSPECTIVE[t] != want]
-    if wrong:
-        raise ValidationError(
-            "这个角色不能用这些工具（角色视角与作者视角的工具不能混用）",
-            {"role": p.role, "tools": wrong, "perspective": want},
-        )
+    _check_tools(p.role, p.tools)
     if p.monologue.mode not in get_args(MonologueMode):
         raise ValidationError("未知的独白模式", {"mode": p.monologue.mode})
     if not 40 <= p.monologue.max_chars <= 2000:
@@ -138,6 +240,19 @@ def validate_profile(p: AgentProfile) -> AgentProfile:
         if len(value) > limit:
             raise ValidationError(f"{name} 太长了", {"field": name, "max": limit, "length": len(value)})
     return replace(p, tools=tuple(dict.fromkeys(p.tools)))
+
+
+def _check_tools(role: str, tools: tuple[str, ...]) -> None:
+    unknown = [t for t in tools if t not in TOOL_PERSPECTIVE]
+    if unknown:
+        raise ValidationError("未知的工具", {"tools": unknown, "allowed": sorted(TOOL_PERSPECTIVE)})
+    want = ROLE_PERSPECTIVE[role]
+    wrong = [t for t in tools if TOOL_PERSPECTIVE[t] != want]
+    if wrong:
+        raise ValidationError(
+            "这个角色不能用这些工具（角色视角与作者视角的工具不能混用）",
+            {"role": role, "tools": wrong, "perspective": want},
+        )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -203,11 +318,17 @@ __all__ = [
     "TOOL_PERSPECTIVE",
     "AgentProfile",
     "AgentRole",
+    "AgentTemplate",
+    "EffectiveAgent",
+    "HarnessSettings",
     "AgentTrace",
     "MonologueMode",
     "MonologuePolicy",
     "ToolCallRecord",
     "TraceOutcome",
     "default_profile",
+    "default_template",
+    "template_key",
     "validate_profile",
+    "validate_template",
 ]

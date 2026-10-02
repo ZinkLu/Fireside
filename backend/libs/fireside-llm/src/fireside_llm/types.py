@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Literal
@@ -23,7 +23,7 @@ class Message:
 
 @dataclass(frozen=True, kw_only=True)
 class CallContext:
-    """账本归因与路由提示。所有字段可缺省。"""
+    """账本归因与选模型的提示。所有字段可缺省。"""
 
     world_id: str | None = None
     channel_id: str | None = None
@@ -34,8 +34,7 @@ class CallContext:
     job_id: str | None = None
     trace_id: str | None = None
     is_key_act: bool = False
-    model_override: str | None = None  # 席位级 model_tier_override 解析后的模型 id
-    tier_overrides: Mapping[str, str] | None = None  # channel 级 purpose → tier 覆盖（也接受 "tier:<t>" → model）
+    model_override: str | None = None  # Agent 档案选的模型 id（D-057）；None = 按用途落到缺省槽位
     # 每次模型请求 / 工具执行前调用；抛出即取消（rehearsal 的 RunCoordinator.check）。不参与比较与哈希
     cancel_check: Callable[[], None] | None = field(default=None, compare=False, repr=False)
 
@@ -138,6 +137,7 @@ class QuoteItem:
     count: int = 1
     est_tokens_in: int | None = None
     is_key_act: bool = False
+    model: str | None = None  # Agent 选的模型（D-057）；None = 按用途的缺省槽位
 
 
 @dataclass(frozen=True, kw_only=True)
