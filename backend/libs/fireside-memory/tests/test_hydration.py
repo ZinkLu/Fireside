@@ -1,0 +1,192 @@
+"""AC-MEM-01/03/06/07、T-MEM-08/09：hydrate 集成测试（只读 UoW 内调用，缓存走 SqliteCacheStore 短事务）。"""
+
+from __future__ import annotations
+
+import pytest
+from fireside_store.testing import make_env, seed
+from fireside_world.application import entities
+
+from fireside_memory import HydratedContext
+
+
+def _hydrate(story, svc, helpers, who, act_id, upto=None) -> HydratedContext:
+    with story.env.uow(readonly=True) as u:
+        return svc.hydrate(u, story.seats[who], act_id, upto, helpers.BIG, helpers.ATTR)
+
+
+def _two_act_story(story_factory):
+    s = story_factory(["张三", "李四", "王五"])
+    a1 = s.open_act()
+    s.say(a1, "张三", "张三说：雨停了。")
+    s.say(a1, "李四", "李四说：我去码头。")
+    p = s.private(a1, ["张三", "李四"])
+    s.say(a1, "张三", "张三低声：钥匙在我这。", sub=p)
+    s.commit(a1)
+    a2 = s.open_act()
+    s.say(a2, "王五", "王五说：谁见过那把钥匙？")
+    return s, a1, a2
+
+
+def test_same_input_same_text(story_factory, helpers):
+    """AC-MEM-01：同输入两次 hydrate，as_text 字面相同；第二次全部命中缓存。"""
+    s, _a1, a2 = _two_act_story(story_factory)
+    svc, d = helpers.make_service(s.env)
+    first = _hydrate(s, svc, helpers, "张三", a2)
+    second = _hydrate(s, svc, helpers, "张三", a2)
+    assert first.as_text() == second.as_text()
+    assert first.meta.llm_calls > 0
+    assert second.meta.llm_calls == 0
+    assert second.meta.cache_misses == 0
+    assert "钥匙在我这" in first.as_text()
+    # 王五不在私聊里：看不到私聊原文
+    other = _hydrate(s, svc, helpers, "王五", a2)
+    assert "钥匙在我这" not in other.as_text()
+    assert "雨停了" in other.as_text()
+
+
+def test_recent_raw_events_shape(story_factory, helpers):
+    s, _a1, a2 = _two_act_story(story_factory)
+    svc, _ = helpers.make_service(s.env)
+    ctx = _hydrate(s, svc, helpers, "李四", a2)
+    assert [e.seq for e in ctx.recent_raw_events] == [1]
+    e = ctx.recent_raw_events[0]
+    assert e.speaker == "王五" and e.kind == "speech" and e.sub_channel_id is None
+    assert ctx.profile_block.name == "李四" and ctx.profile_block.motivation
+    assert all(b.form == "monologue" and b.text.startswith("【我·李四】") for b in ctx.memory_segments)
+    # upto_seq 截断当前幕
+    ctx0 = _hydrate(s, svc, helpers, "李四", a2, upto=0)
+    assert ctx0.recent_raw_events == ()
+
+
+def test_branch_shares_cache(story_factory, helpers):
+    """AC-MEM-03：分岔前的段在新分支上 0 次蒸馏 / 独白调用。"""
+    s = story_factory(["张三", "李四", "王五"])
+    acts = []
+    for i in range(3):
+        a = s.open_act()
+        s.say(a, "张三", f"第{i}幕张三开口。")
+        p = s.private(a, ["李四", "王五"])
+        s.say(a, "李四", f"第{i}幕李四私语。", sub=p)
+        s.commit(a)
+        acts.append(a)
+    draft_a = s.open_act()
+    svc, d = helpers.make_service(s.env)
+    for who in ("张三", "李四", "王五"):
+        _hydrate(s, svc, helpers, who, draft_a)
+    assert d.distiller.calls == 6  # 3 幕 × (主公屏 + 私聊)
+    b = s.branch_from(acts[-1])
+    draft_b = s.open_act(branch_id=b)
+    before = (d.distiller.calls, d.monologuer.calls)
+    for who in ("张三", "李四", "王五"):
+        ctx = _hydrate(s, svc, helpers, who, draft_b)
+        assert ctx.meta.llm_calls == 0
+    assert (d.distiller.calls, d.monologuer.calls) == before
+
+
+def test_distill_once_per_segment(story_factory, helpers):
+    """AC-MEM-06：4 角色 6 段 → 蒸馏 6 次、独白 ≤ 24 次；第二次全量 hydrate 0 次。"""
+    names = ["甲一", "乙二", "丙三", "丁四"]
+    s = story_factory(names)
+    for _ in range(2):
+        a = s.open_act()
+        s.say(a, "甲一", "甲一说话。")
+        p1 = s.private(a, ["甲一", "乙二"])
+        s.say(a, "乙二", "乙二私语。", sub=p1)
+        p2 = s.private(a, ["丙三", "丁四"])
+        s.say(a, "丁四", "丁四私语。", sub=p2)
+        s.commit(a)
+    cur = s.open_act()
+    svc, d = helpers.make_service(s.env)
+    for n in names:
+        _hydrate(s, svc, helpers, n, cur)
+    assert d.distiller.calls == 6
+    assert d.monologuer.calls <= 24
+    calls = (d.distiller.calls, d.monologuer.calls)
+    for n in names:
+        assert _hydrate(s, svc, helpers, n, cur).meta.llm_calls == 0
+    assert (d.distiller.calls, d.monologuer.calls) == calls
+
+
+def test_beliefs_and_secret_facts(helpers):
+    """AC-MEM-07：initial_beliefs 进 beliefs；secret(known_by=[周衡]) 不进张三的 known_facts。"""
+    env = make_env()
+    sd = seed(env)
+    with env.uow() as u:
+        entities.update_entity(u, sd.entity_ids["张三"], profile={"initial_beliefs": ["兄长死于矿难"]})
+        u.commit()
+    svc, _ = helpers.make_service(env)
+    with env.uow(readonly=True) as u:
+        zs = svc.hydrate(u, sd.seat_ids["张三"], sd.act_id, None, helpers.BIG, helpers.ATTR)
+        zh = svc.hydrate(u, sd.seat_ids["周衡"], sd.act_id, None, helpers.BIG, helpers.ATTR)
+    assert "兄长死于矿难" in zs.beliefs
+    zs_facts = {f.statement for f in zs.known_facts}
+    assert "周衡是签字人之一" not in zs_facts
+    assert "周衡是签字人之一" not in zs.as_text()
+    assert "周衡是签字人之一" in {f.statement for f in zh.known_facts}
+    # 自身设定排在最前
+    assert zs.known_facts[0].statement == "张三有一把黄铜钥匙"
+
+
+def test_driver_seat_rejected(helpers):
+    env = make_env()
+    sd = seed(env)
+    svc, _ = helpers.make_service(env)
+    with env.uow(readonly=True) as u, pytest.raises(ValueError):
+        svc.hydrate(u, sd.driver_seat_id, sd.act_id, None, helpers.BIG, helpers.ATTR)
+
+
+def test_estimate_makes_no_model_calls(story_factory, helpers):
+    """T-MEM-08：estimate 用"调用即失败"替身也能完成。"""
+    s, _a1, a2 = _two_act_story(story_factory)
+    boom = helpers.Exploding()
+    from fireside_memory import HydrationService
+    from fireside_store.repos.caches import SqliteCacheStore
+
+    est_svc = HydrationService(
+        None,
+        SqliteCacheStore(s.env.uow),
+        distiller=boom,
+        monologuer=boom,
+        compactor=boom,
+        token_counter=helpers.CharCounter(),
+    )
+    with s.env.uow(readonly=True) as u:
+        est = est_svc.estimate(u, s.seats["张三"], a2, helpers.BIG)
+    assert est.pending_distills == 2 and est.pending_monologues == 2
+    assert est.est_tokens > 0
+    # 用同一缓存 hydrate 后，estimate 显示全部命中（替身 model id 需一致，故用相同 model_for）
+    svc, _ = helpers.make_service(s.env)
+    _hydrate(s, svc, helpers, "张三", a2)
+    with s.env.uow(readonly=True) as u:
+        est2 = svc.estimate(u, s.seats["张三"], a2, helpers.BIG)
+    assert est2.pending_distills == 0 and est2.pending_monologues == 0
+
+
+def test_prewarm_then_hydrate_hits_cache(story_factory, helpers):
+    """T-MEM-09：prewarm 后首个 hydrate 蒸馏调用 0 次。"""
+    s = story_factory(["张三", "李四"])
+    a1 = s.open_act()
+    s.say(a1, "张三", "开场。")
+    p = s.private(a1, ["张三", "李四"])
+    s.say(a1, "李四", "私语。", sub=p)
+    s.commit(a1)
+    svc, d = helpers.make_service(s.env)
+    with s.env.uow(readonly=True) as u:
+        n = svc.prewarm(u, a1, helpers.ATTR)
+    assert n == d.distiller.calls + d.monologuer.calls and d.distiller.calls == 2
+    a2 = s.open_act()
+    before = d.distiller.calls + d.monologuer.calls
+    for who in ("张三", "李四"):
+        assert _hydrate(s, svc, helpers, who, a2).meta.llm_calls == 0
+    assert d.distiller.calls + d.monologuer.calls == before
+
+
+def test_cache_tables_are_rebuildable(story_factory, helpers):
+    """V-7a：清空缓存表后重算 == 原值（确定性替身）。"""
+    s, _a1, a2 = _two_act_story(story_factory)
+    svc, _ = helpers.make_service(s.env)
+    before = _hydrate(s, svc, helpers, "李四", a2).as_text()
+    s.env.db.clear_caches()
+    after = _hydrate(s, svc, helpers, "李四", a2)
+    assert after.meta.llm_calls > 0
+    assert after.as_text() == before

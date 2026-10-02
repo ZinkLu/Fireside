@@ -1,0 +1,28 @@
+"""语义冲突的缺省端口实现（Q-007 缺省关闭语义检测）。"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Sequence
+
+from fireside_world.domain.model import Fact
+
+from fireside_curation.domain.candidate import FactCandidate
+from fireside_curation.domain.ports import SemanticVerdict
+
+logger = logging.getLogger(__name__)
+
+
+class NullSemanticConflictJudge:
+    """永不产生冲突。"""
+
+    def judge(self, candidate: FactCandidate, existing: Sequence[Fact]) -> Sequence[SemanticVerdict]:
+        logger.debug("null semantic judge candidate=%s existing=%d", candidate.id, len(existing))
+        return []
+
+
+class NullRetrieval:
+    """不做相似度排序：按给定顺序取前 k 条。"""
+
+    def similar_facts(self, world_id: str, text: str, k: int, candidate_fact_ids: Sequence[str]) -> Sequence[str]:
+        return list(candidate_fact_ids)[:k]

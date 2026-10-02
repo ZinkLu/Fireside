@@ -1,0 +1,25 @@
+[project]
+name = "fireside-export"
+version = "0.2.0"
+description = "投影（模组 / 剧本）、交换 schema、渲染器"
+requires-python = ">=3.12"
+dependencies = [
+    "fireside-kernel",
+    "fireside-world",
+    "fireside-channel",
+    "fireside-timeline",
+    "fireside-llm",
+    "pydantic>=2.9.0",
+    "jsonschema>=4.23.0",
+]
+
+[tool.uv.sources]
+fireside-kernel = { workspace = true }
+fireside-world = { workspace = true }
+fireside-channel = { workspace = true }
+fireside-timeline = { workspace = true }
+fireside-llm = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"

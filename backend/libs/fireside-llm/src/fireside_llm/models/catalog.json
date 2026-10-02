@@ -1,0 +1,24 @@
+{
+  "version": "2026.10",
+  "note": "价格为近似值（USD 微单位 / 每 1M token），以提供方公开定价为准；用户可在配置 llm.models 中覆盖。",
+  "models": [
+    {"id": "anthropic:claude-opus-4-5", "provider": "anthropic", "tier": "strong", "context_window": 200000,
+     "price_in": 5000000, "price_out": 25000000, "capabilities": ["tools", "json_schema", "streaming", "vision"], "max_output_tokens": 32000},
+    {"id": "anthropic:claude-sonnet-4-5", "provider": "anthropic", "tier": "standard", "context_window": 200000,
+     "price_in": 3000000, "price_out": 15000000, "capabilities": ["tools", "json_schema", "streaming", "vision"], "max_output_tokens": 64000},
+    {"id": "anthropic:claude-haiku-4-5", "provider": "anthropic", "tier": "cheap", "context_window": 200000,
+     "price_in": 1000000, "price_out": 5000000, "capabilities": ["tools", "json_schema", "streaming", "vision"], "max_output_tokens": 64000},
+    {"id": "openai:gpt-4.1", "provider": "openai", "tier": "strong", "context_window": 1000000,
+     "price_in": 2000000, "price_out": 8000000, "capabilities": ["json_schema", "tools", "streaming", "vision"], "max_output_tokens": 32768},
+    {"id": "openai:gpt-4.1-mini", "provider": "openai", "tier": "standard", "context_window": 1000000,
+     "price_in": 400000, "price_out": 1600000, "capabilities": ["json_schema", "tools", "streaming", "vision"], "max_output_tokens": 32768},
+    {"id": "openai:gpt-4.1-nano", "provider": "openai", "tier": "cheap", "context_window": 1000000,
+     "price_in": 100000, "price_out": 400000, "capabilities": ["json_schema", "tools", "streaming"], "max_output_tokens": 32768},
+    {"id": "openai:text-embedding-3-small", "provider": "openai", "tier": "cheap", "context_window": 8191,
+     "price_in": 20000, "price_out": 0, "capabilities": ["embeddings"], "max_output_tokens": 0},
+    {"id": "test:default", "provider": "test", "tier": "standard", "context_window": 200000,
+     "price_in": 0, "price_out": 0, "capabilities": ["json_schema", "tools", "embeddings"], "max_output_tokens": 8192},
+    {"id": "test:embed", "provider": "test", "tier": "cheap", "context_window": 8192,
+     "price_in": 0, "price_out": 0, "capabilities": ["embeddings"], "max_output_tokens": 0}
+  ]
+}

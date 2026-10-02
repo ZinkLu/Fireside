@@ -1,0 +1,25 @@
+{
+  "channel": {
+    "title": "长夜的信",
+    "preset": "screenwriter",
+    "seats": [
+      { "entity_ref": "ent_zhangsan", "occupant": "agent" },
+      { "entity_ref": "ent_lisi", "occupant": "agent" },
+      { "entity_ref": "ent_zhouheng", "occupant": "agent" },
+      { "entity_ref": "ent_wangwu", "occupant": "agent" }
+    ],
+    "settings": { "rounds_default": 2 }
+  },
+  "act": {
+    "title": "雾夜酒馆",
+    "scene": { "time": "夜", "setting": "int", "place": "城南酒馆" },
+    "direction": {
+      "text": "周衡想试探张三对封港的事知道多少；李四在一旁看热闹，伺机给周衡难堪。这一幕结束时，{打断者}让谈话不得不中止。",
+      "granularity": "intent",
+      "placeholders": [ { "function": "打断者", "target": null } ],
+      "axis": null
+    },
+    "present": ["ent_zhangsan", "ent_lisi", "ent_zhouheng"],
+    "is_key_act": false
+  }
+}

@@ -1,0 +1,18 @@
+[project]
+name = "fireside-llm"
+version = "0.2.0"
+description = "模型网关：提供方适配、路由、受限输出、重试、账本、报价、密钥、嵌入"
+requires-python = ">=3.12"
+dependencies = [
+    "fireside-kernel",
+    "httpx>=0.27.0",
+    "pydantic>=2.9.0",
+    "pyyaml>=6.0",
+]
+
+[tool.uv.sources]
+fireside-kernel = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"

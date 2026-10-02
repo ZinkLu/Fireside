@@ -1,0 +1,15 @@
+[project]
+name = "fireside-samples"
+version = "0.2.0"
+description = "示例世界（交换文档）、首幕脚本、离线回放脚本"
+requires-python = ">=3.12"
+dependencies = [
+    "fireside-kernel",
+]
+
+[tool.uv.sources]
+fireside-kernel = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"

@@ -1,0 +1,192 @@
+"""折叠（09-insight.md §4.10，P2）：对齐 → 分歧条件 → 降级模态。前两步是纯函数；第三步经 ``ModalRewriter``。
+
+输出只有频次、幕引用、条件原文与计数（INV-8）。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+from fireside_kernel.text import act_no_zh
+
+from fireside_insight.domain.state import StateKey, jaccard
+
+
+@dataclass(frozen=True, kw_only=True)
+class FoldAct:
+    branch_id: str
+    act_id: str
+    depth: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class Conditional:
+    text: str
+    rewritten: bool
+    fact_ids: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, kw_only=True)
+class FoldNode:
+    id: str
+    label: str
+    frequency: int
+    acts: tuple[FoldAct, ...]
+    conditionals: tuple[Conditional, ...] = ()
+
+
+@dataclass(frozen=True, kw_only=True)
+class FoldEdge:
+    from_node: str
+    to_node: str
+    frequency: int
+    condition: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class IncomingCount:
+    node_id: str
+    count: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class FoldResult:
+    channel_id: str
+    branch_ids: tuple[str, ...]
+    nodes: tuple[FoldNode, ...] = ()
+    edges: tuple[FoldEdge, ...] = ()
+    single_path_nodes: tuple[str, ...] = ()
+    incoming_edge_counts: tuple[IncomingCount, ...] = ()
+    note: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class PathStep:
+    act_id: str
+    depth: int
+    state: frozenset[StateKey]
+    title: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class PendingAssertion:
+    node_id: str
+    fact_id: str
+    statement: str
+    condition: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class Alignment:
+    nodes: tuple[FoldNode, ...]
+    edges: tuple[FoldEdge, ...]
+    paths: Mapping[str, tuple[str, ...]]  # branch → 节点序列
+    entry_act: Mapping[tuple[str, str], str]  # (branch, node) → 该分支进入该节点的最早幕
+
+
+def align(
+    paths: Mapping[str, Sequence[PathStep]], *, threshold: float, condition_of: Mapping[str, str | None]
+) -> Alignment:
+    """单链聚类：同一幕必同簇；Jaccard ≥ 阈值的幕连边。簇 = 共同节点；同一分支同一簇取最早幕。"""
+    items: list[tuple[str, PathStep]] = [(b, s) for b in sorted(paths) for s in paths[b]]
+    parent = list(range(len(items)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(i: int, j: int) -> None:
+        ri, rj = find(i), find(j)
+        if ri != rj:
+            parent[max(ri, rj)] = min(ri, rj)
+
+    for i in range(len(items)):
+        for j in range(i + 1, len(items)):
+            si, sj = items[i][1], items[j][1]
+            if si.act_id == sj.act_id or jaccard(si.state, sj.state) >= threshold:
+                union(i, j)
+
+    clusters: dict[int, list[int]] = {}
+    for i in range(len(items)):
+        clusters.setdefault(find(i), []).append(i)
+    ordered = sorted(
+        clusters.values(), key=lambda idx: (min(items[i][1].depth for i in idx), min(items[i][1].act_id for i in idx))
+    )
+    node_of: dict[int, str] = {}
+    nodes: list[FoldNode] = []
+    for n, idx in enumerate(ordered):
+        nid = f"node_{n + 1}"
+        for i in idx:
+            node_of[i] = nid
+        members: dict[tuple[str, str], FoldAct] = {}
+        for i in idx:
+            b, s = items[i]
+            members.setdefault((b, s.act_id), FoldAct(branch_id=b, act_id=s.act_id, depth=s.depth))
+        first = min((items[i][1] for i in idx), key=lambda s: (s.depth, s.act_id))
+        label = first.title or act_no_zh(first.depth)
+        branches = {items[i][0] for i in idx}
+        nodes.append(
+            FoldNode(
+                id=nid,
+                label=label,
+                frequency=len(branches),
+                acts=tuple(sorted(members.values(), key=lambda a: (a.depth, a.branch_id, a.act_id))),
+            )
+        )
+
+    seqs: dict[str, tuple[str, ...]] = {}
+    entry: dict[tuple[str, str], str] = {}
+    i = 0
+    for b in sorted(paths):
+        seq: list[str] = []
+        for s in paths[b]:
+            nid = node_of[i]
+            i += 1
+            if not seq or seq[-1] != nid:
+                seq.append(nid)
+                entry.setdefault((b, nid), s.act_id)
+        seqs[b] = tuple(seq)
+
+    edge_branches: dict[tuple[str, str], set[str]] = {}
+    edge_conditions: dict[tuple[str, str], list[str]] = {}
+    for b, seq in seqs.items():
+        for x, y in zip(seq, seq[1:], strict=False):
+            edge_branches.setdefault((x, y), set()).add(b)
+            cond = condition_of.get(entry[(b, y)])
+            if cond:
+                lst = edge_conditions.setdefault((x, y), [])
+                if cond not in lst:
+                    lst.append(cond)
+    edges = tuple(
+        FoldEdge(
+            from_node=x, to_node=y, frequency=len(bs), condition=" / ".join(edge_conditions.get((x, y), [])) or None
+        )
+        for (x, y), bs in sorted(edge_branches.items())
+    )
+    return Alignment(nodes=tuple(nodes), edges=edges, paths=seqs, entry_act=entry)
+
+
+def partial_assertions(
+    alignment: Alignment, statements_of: Mapping[str, Mapping[str, str]], condition_of: Mapping[str, str | None]
+) -> list[PendingAssertion]:
+    """节点内只在部分分支成立的设定断言（statements_of: act_id → {fact_id: statement}）。"""
+    out: list[PendingAssertion] = []
+    for node in alignment.nodes:
+        if node.frequency < 2:
+            continue
+        per_branch: dict[str, dict[str, str]] = {}
+        for a in node.acts:
+            per_branch.setdefault(a.branch_id, {}).update(statements_of.get(a.act_id, {}))
+        all_ids = set().union(*(set(v) for v in per_branch.values()))
+        for fid in sorted(all_ids):
+            holders = sorted(b for b, v in per_branch.items() if fid in v)
+            if len(holders) == len(per_branch):
+                continue
+            stmt = per_branch[holders[0]][fid]
+            conds = [condition_of.get(alignment.entry_act.get((b, node.id), "")) for b in holders]
+            cond = " / ".join(dict.fromkeys(c for c in conds if c)) or "在部分走向里"
+            out.append(PendingAssertion(node_id=node.id, fact_id=fid, statement=stmt, condition=cond))
+    return out

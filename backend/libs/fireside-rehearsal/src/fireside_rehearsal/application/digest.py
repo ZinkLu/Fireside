@@ -1,0 +1,108 @@
+"""StateDigest：驱动席侧的全知摘要（07-rehearsal.md §2.6）。作者视图，零模型调用。"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from fireside_channel.application.queries import author_view_events
+from fireside_kernel.text import act_no_zh
+from fireside_world.application.queries import effective_on_lineage
+
+from fireside_rehearsal.domain.ports import SeatInfo, StateDigest
+
+logger = logging.getLogger(__name__)
+
+
+def seat_infos(uow: Any, channel_id: str, seat_ids: list[str] | tuple[str, ...] | None = None) -> list[SeatInfo]:
+    seats = uow.seats.by_channel(channel_id)
+    ents = {e.id: e for e in uow.entities.by_ids([s.entity_id for s in seats if s.entity_id])}
+    out = []
+    for s in seats:
+        if s.role != "character" or (seat_ids is not None and s.id not in seat_ids):
+            continue
+        e = ents.get(s.entity_id)
+        out.append(
+            SeatInfo(
+                seat_id=s.id,
+                entity_id=s.entity_id,
+                name=e.name if e else "某人",
+                persona=(e.profile.persona if e and e.profile else ""),
+                occupant_kind=s.occupant.kind,
+            )
+        )
+    if seat_ids is not None:
+        order = {sid: i for i, sid in enumerate(seat_ids)}
+        out.sort(key=lambda x: order.get(x.seat_id, 999))
+    return out
+
+
+def speaker_names(uow: Any, channel_id: str) -> dict[str, str]:
+    seats = uow.seats.by_channel(channel_id)
+    ents = {e.id: e for e in uow.entities.by_ids([s.entity_id for s in seats if s.entity_id])}
+    out = {}
+    for s in seats:
+        if s.role == "driver":
+            out[s.id] = "驱动席"
+        else:
+            e = ents.get(s.entity_id)
+            out[s.id] = e.name if e else "某人"
+    return out
+
+
+def event_line(e: Any, names: dict[str, str]) -> str:
+    who = (
+        names.get(e.author.seat_id or "", "")
+        if e.author.kind == "seat"
+        else ("旁白" if e.author.kind == "driver" else "")
+    )
+    scope = f"（私下·{e.sub_channel_kind}）" if e.sub_channel_id else ""
+    if e.kind == "speech":
+        return f"{scope}{who}：「{e.content.text}」"
+    if e.kind == "action":
+        return f"{scope}{who}{e.content.text}"
+    if e.kind == "narration":
+        return f"{scope}（旁白）{e.content.text}"
+    return f"{scope}[{e.kind}] {e.content.text}"
+
+
+def entity_index(uow: Any, world_id: str) -> list[str]:
+    return [f"{e.name}({e.id})" for e in uow.entities.list(world_id)]
+
+
+def build_digest(uow: Any, act_id: str, *, fact_limit: int = 40, recent: int = 3) -> StateDigest:
+    act = uow.acts.get(act_id)
+    channel = uow.channels.get(act.channel_id)
+    lineage = uow.acts.lineage_ids(act_id)
+    depth = uow.acts.depth_of(lineage)
+    facts = effective_on_lineage(uow, channel.world_id, channel.id, lineage)
+    facts.sort(key=lambda f: (-(depth.get(f.born_act_id or "", 0)), f.id))
+    records = uow.act_records.by_ids([a for a in lineage if a != act_id])
+    summaries = []
+    for a in reversed([x for x in lineage if x != act_id]):
+        rec = records.get(a)
+        if rec and rec.summary:
+            summaries.append(
+                {
+                    "depth": depth.get(a),
+                    "achievement": [{"goal": x.goal, "status": x.status} for x in rec.summary.achievement],
+                    "deviations": [{"kind": x.kind, "text": x.text} for x in rec.summary.deviations],
+                }
+            )
+        if len(summaries) >= recent:
+            break
+    names = speaker_names(uow, channel.id)
+    events = author_view_events(uow, [act_id])
+    rec = uow.act_records.get(act_id)
+    scene = ""
+    if act.scene:
+        scene = " · ".join(x for x in (act.scene.time, act.scene.setting, act.scene.place) if x)
+    title = f"{act_no_zh(act.depth)}{'·' + act.title if act.title else ''}"
+    return StateDigest(
+        effective_facts=[f.statement for f in facts[:fact_limit]],
+        recent_summaries=summaries,
+        current_act_events=[event_line(e, names) for e in events],
+        cast=seat_infos(uow, channel.id, list(rec.present_seat_ids) if rec else None),
+        scene=f"{title} {scene}".strip(),
+        entity_index=entity_index(uow, channel.world_id),
+    )

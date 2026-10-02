@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "directions": [
+    { "depth": 1, "axis": "information", "axis_value": "说了一半", "granularity": "intent", "text": "周衡试探张三对封港知道多少；张三只说出一部分。" },
+    { "depth": 2, "axis": "agency", "axis_value": "乙主导", "granularity": "intent", "text": "李四主动找王五打听封港前夜的事。" },
+    { "depth": 3, "axis": "outcome", "axis_value": "惨胜", "granularity": "intent", "text": "张三设法进入港务署档案房，但被人看见。" },
+    { "depth": 4, "axis": "information", "axis_value": "说了假的", "granularity": "intent", "text": "周衡向李四透露一个半真半假的签字人名字。" },
+    { "depth": 5, "axis": "life", "axis_value": "不杀", "granularity": "intent", "text": "王五与港务署的人在码头起了冲突。" },
+    { "depth": 6, "axis": "outcome", "axis_value": "达成", "granularity": "intent", "text": "封港令的真相在众人面前摊开。" }
+  ]
+}

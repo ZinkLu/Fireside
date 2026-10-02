@@ -1,0 +1,28 @@
+# 提醒模板（09-insight.md §4.7 / §4.8）。只陈述事实：幕号、名字、引文、计数；不做任何评判。
+# 受 06-glossary.md §7 禁用词约束（T-INS-18）。占位符：{a} {b} {qualifier} {where} {owner} {item} {n} {text} {name} {statement}
+
+[co_presence]
+hostile_to = "{a}与{b}有旧怨——宿敌，{where}定。"
+allied_with = "{a}与{b}暗中结盟，{where}定。"
+related_to = "{a}与{b}是{qualifier}，{where}定。"
+related_to_plain = "{a}与{b}有一层亲缘，{where}定。"
+owes = "{a}欠{b}{qualifier}，{where}定。"
+owes_plain = "{a}欠{b}一份人情，{where}定。"
+knows = "{a}认识{b}，{where}定。"
+wants = "{a}想要{b}，{where}定。"
+holds = "{a}手里握着与{b}有关的东西，{where}定。"
+default = "{a}与{b}之间有一层关系，{where}定。"
+
+[suspended_item]
+text = "{owner}的{item}——{where}出现，此后{n}幕未被提及。"
+
+[open_thread]
+text = "{where}留下的线头还没收：{text}"
+
+[related_history]
+text = "本幕出现的{name}——{where}：{statement}，此后{n}幕未被提及。"
+no_fact = "本幕出现的{name}——{where}出现过，此后{n}幕未被提及。"
+
+[where]
+world = "世界设定"
+other_line = "{act}（{line}）"

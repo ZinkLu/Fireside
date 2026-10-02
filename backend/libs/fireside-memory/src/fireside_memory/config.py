@@ -1,0 +1,19 @@
+"""memory 配置段（YAML: ``memory:``）。"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class MemoryConfig(BaseModel):
+    prewarm: bool = Field(True, description="幕定稿后预蒸馏该幕各段")
+    prompt_version: str = Field("v1", description="蒸馏 / 独白 / 压缩提示词版本；升级即令旧缓存自然失效")
+    retrieval: Literal["lexical", "embedding"] = Field("lexical", description="已知设定排序：嵌入或词法回退")
+    query_recent_events: int = Field(8, ge=0, description="检索查询取当前幕最近几条事件")
+    draft_estimate_ratio: float = Field(0.3, ge=0.0, le=1.0, description="estimate：未蒸馏段按原文 token × 该比例估")
+    distill_max_tokens: int = Field(600, ge=16)
+    monologue_max_tokens: int = Field(600, ge=16)
+    compact_max_tokens: int = Field(800, ge=16)
+    temperature: float = Field(0.2, ge=0.0, le=2.0)

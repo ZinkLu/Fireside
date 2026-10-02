@@ -1,0 +1,192 @@
+"""T-ADJ-04/05/06/07/11/12/14：用例集成。"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pytest
+
+import fireside_adjudication as adj
+from fireside_channel.application import channels as ch
+from fireside_kernel.errors import DomainError, ErrorCode
+from fireside_rehearsal.domain.model import ActRecord
+from fireside_store.testing import UowCastProvider, UowEntityProbe, make_env, seed
+from fireside_timeline.application import service as tl
+from fireside_world.application import entities
+
+
+@pytest.fixture
+def trpg():
+    e = make_env()
+    s = seed(e, preset="trpg")
+    with e.uow() as u:
+        entities.update_entity(u, s.entity_ids["张三"], profile={"sheet": {"skills": {"说服": 3}}})
+        u.commit()
+    return e, s
+
+
+def run(e, s, request, *, act_id=None, **kw):
+    with e.uow() as u:
+        out = adj.adjudicate(
+            u,
+            UowCastProvider(u),
+            UowEntityProbe(u),
+            channel_id=s.channel_id,
+            act_id=act_id or s.act_id,
+            request=request,
+            rng=kw.pop("rng", adj.SeededRng(1)),
+            **kw,
+        )
+        u.commit()
+    return out
+
+
+def req(s, **kw):
+    return adj.CheckRequest(actor_seat_id=s.seat_ids["张三"], skill="说服", intent="说服守卫放行", **kw)
+
+
+def test_adjudicate_writes_process_and_result_with_channel_audience(trpg):
+    e, s = trpg
+    a = run(e, s, req(s, difficulty=12))
+    with e.uow() as u:
+        p, r = u.events.get(a.process_event_id), u.events.get(a.result_event_id)
+        sub = u.sub_channels.get(p.sub_channel_id)
+        assert sub.kind == "adjudication" and sub.member_seat_ids == (s.driver_seat_id,)
+        assert p.audience_seat_ids == (s.driver_seat_id,)
+        assert set(r.audience_seat_ids) == {*s.seat_ids.values(), s.driver_seat_id}
+        assert r.sub_channel_id is None and p.seq < r.seq
+        assert p.kind == "adjudication_process" and r.kind == "adjudication_result"
+        assert p.author.kind == r.author.kind == "system"
+        assert "+3" in p.content.text and "张三" in r.content.text
+        # 角色视角看不到过程
+        seen = {x.id for x in u.events.visible(s.seat_ids["张三"], [s.act_id], None)}
+        assert a.result_event_id in seen and a.process_event_id not in seen
+    assert a.result.breakdown.skill_modifier == 3
+
+
+def test_same_act_reuses_sub_channel_new_act_gets_new(trpg):
+    e, s = trpg
+    a1 = run(e, s, req(s))
+    a2 = run(e, s, req(s), rng=adj.SeededRng(2))
+    with e.uow() as u:
+        assert u.events.get(a1.process_event_id).sub_channel_id == u.events.get(a2.process_event_id).sub_channel_id
+        tl.commit_apply(u, s.act_id)
+        nxt = tl.open_draft(u, s.branch_id)
+        u.act_records.save(ActRecord(act_id=nxt.id, present_seat_ids=tuple(s.seat_ids.values())))
+        u.commit()
+    a3 = run(e, s, req(s), act_id=nxt.id)
+    with e.uow() as u:
+        assert u.events.get(a3.process_event_id).sub_channel_id != u.events.get(a1.process_event_id).sub_channel_id
+
+
+def test_screenwriter_matrix_refuses():
+    e = make_env()
+    s = seed(e)
+    with pytest.raises(adj.PermissionMatrixViolation) as ei:
+        run(e, s, req(s))
+    assert ei.value.code == ErrorCode.E_PERMISSION_MATRIX
+
+
+def test_custom_matrix_with_adjudication_on_works():
+    e = make_env()
+    s = seed(e)
+    with e.uow() as u:
+        c = u.channels.get(s.channel_id)
+        ch.update_permissions(u, s.channel_id, replace(c.permissions, preset="custom", adjudication=True))
+        u.commit()
+    a = run(e, s, req(s))
+    assert a.result_event_id
+
+
+def test_manual_adjudicate(trpg):
+    e, s = trpg
+    with e.uow() as u:
+        a = adj.manual_adjudicate(
+            u,
+            UowCastProvider(u),
+            UowEntityProbe(u),
+            channel_id=s.channel_id,
+            act_id=s.act_id,
+            actor_seat_id=s.seat_ids["李四"],
+            intent="翻过围墙",
+            success=False,
+            note="墙太滑",
+        )
+        u.commit()
+    assert a.result.breakdown.engine == "manual" and a.result.roll is None and not a.result.success
+    with e.uow() as u:
+        p, r = u.events.get(a.process_event_id), u.events.get(a.result_event_id)
+        assert p.content.text == "墙太滑" and p.audience_seat_ids == (s.driver_seat_id,)
+        assert "李四翻过围墙" in r.content.text and "失败" in r.content.text
+
+
+def test_engine_failure_writes_nothing(trpg):
+    e, s = trpg
+
+    class Boom:
+        name = "boom"
+
+        def resolve(self, request, sheet, rng):
+            raise RuntimeError("kaput")
+
+        def skills(self, sheet):
+            return []
+
+    registry = adj.EngineRegistry([Boom()], load_entry_points=False)
+    with e.uow() as u:
+        with pytest.raises(adj.AdjudicationFailed):
+            adj.adjudicate(
+                u,
+                UowCastProvider(u),
+                UowEntityProbe(u),
+                channel_id=s.channel_id,
+                act_id=s.act_id,
+                request=req(s),
+                rng=adj.SeededRng(1),
+                engine_name="boom",
+                registry=registry,
+            )
+        assert u.events.by_acts([s.act_id]) == []
+        assert u.sub_channels.by_act(s.act_id) == []
+
+
+def test_validation_errors(trpg):
+    e, s = trpg
+    with pytest.raises(DomainError) as ei:
+        run(e, s, req(s), engine_name="nope")
+    assert ei.value.code == ErrorCode.E_VALIDATION
+    with pytest.raises(DomainError) as ei:
+        run(e, s, adj.CheckRequest(actor_seat_id=s.driver_seat_id, skill="x", intent="y"))
+    assert ei.value.code == ErrorCode.E_VALIDATION
+    with pytest.raises(DomainError):
+        run(e, s, req(s, difficulty=500))
+
+
+def test_registered_custom_engine_participates(trpg):
+    e, s = trpg
+
+    class Coin:
+        name = "coin"
+
+        def resolve(self, request, sheet, rng):
+            roll = rng.roll(2)
+            return adj.CheckResult(
+                roll=roll,
+                total=roll,
+                success=roll == 2,
+                margin=roll - 2,
+                breakdown=adj.Breakdown(engine="coin", dice="1d2", difficulty=2),
+            )
+
+        def skills(self, sheet):
+            return []
+
+    a = run(
+        e,
+        s,
+        req(s),
+        engine_name="coin",
+        registry=adj.EngineRegistry([Coin()], load_entry_points=False),
+        reveal="numbers",
+    )
+    assert a.result.breakdown.engine == "coin"

@@ -1,0 +1,114 @@
+"""孤儿清理与完整性检查（19-media.md §4.8，14-store.md §4.13 doctor 项）。
+
+建议在写 UoW 内调用 ``gc_blobs``（持写锁，避免与并发上传竞争）；本用例不写库。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import random
+from dataclasses import dataclass, field
+from typing import Literal
+
+from fireside_kernel.blobs import BlobRef, BlobStore
+
+from fireside_media.domain.ports import MediaUow
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, kw_only=True)
+class GcReport:
+    scanned: int
+    orphans: int
+    freed_bytes: int
+    dry_run: bool
+    orphan_refs: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, int]:
+        return {"scanned": self.scanned, "orphans": self.orphans, "freed_bytes": self.freed_bytes}
+
+
+@dataclass(frozen=True, kw_only=True)
+class IntegrityCheck:
+    name: str  # blobs_missing | blobs_orphans | blobs_integrity
+    status: Literal["ok", "warn", "fail"]
+    count: int = 0
+    detail: str = ""
+    refs: tuple[str, ...] = field(default_factory=tuple)
+
+
+def gc_blobs(uow: MediaUow, blobs: BlobStore, *, dry_run: bool = True) -> GcReport:
+    """live = 全部资产（active ∪ archived）的 blob_ref；不在其中的 blob 是孤儿。"""
+    live = set(uow.media_assets.blob_refs())
+    scanned = 0
+    orphans: list[str] = []
+    freed = 0
+    for ref in blobs.iter_refs():
+        scanned += 1
+        if ref in live:
+            continue
+        try:
+            size = blobs.stat(ref).size_bytes
+        except Exception:  # noqa: BLE001
+            size = 0
+        orphans.append(ref)
+        freed += size
+        if not dry_run:
+            blobs.delete(ref)
+            logger.info("gc deleted orphan blob %s (%d bytes)", ref, size)
+    report = GcReport(
+        scanned=scanned, orphans=len(orphans), freed_bytes=freed, dry_run=dry_run, orphan_refs=tuple(orphans)
+    )
+    logger.info("gc_blobs dry_run=%s scanned=%d orphans=%d freed=%d", dry_run, scanned, len(orphans), freed)
+    return report
+
+
+def integrity_check(
+    uow: MediaUow, blobs: BlobStore, *, sample: int = 20, rng: random.Random | None = None
+) -> list[IntegrityCheck]:
+    """只报数不删：缺失文件、孤儿文件、抽样重算 sha256。"""
+    live = uow.media_assets.blob_refs()
+    missing = sorted(ref for ref in live if not blobs.exists(BlobRef(ref)))
+    present = set(blobs.iter_refs())
+    orphans = sorted(present - set(live))
+    pool = sorted(set(live) - set(missing))
+    picked = (rng or random.Random()).sample(pool, min(sample, len(pool))) if pool else []
+    corrupt: list[str] = []
+    for ref in picked:
+        try:
+            if hashlib.sha256(blobs.read(BlobRef(ref))).hexdigest() != ref:
+                corrupt.append(ref)
+        except Exception:  # noqa: BLE001
+            corrupt.append(ref)
+    out = [
+        IntegrityCheck(
+            name="blobs_missing",
+            status="fail" if missing else "ok",
+            count=len(missing),
+            detail=f"{len(missing)} 个素材文件缺失",
+            refs=tuple(missing),
+        ),
+        IntegrityCheck(
+            name="blobs_orphans",
+            status="warn" if orphans else "ok",
+            count=len(orphans),
+            detail=f"{len(orphans)} 个文件没有素材引用（可清理）",
+            refs=tuple(orphans),
+        ),
+        IntegrityCheck(
+            name="blobs_integrity",
+            status="fail" if corrupt else "ok",
+            count=len(corrupt),
+            detail=f"抽查 {len(picked)} 个文件，{len(corrupt)} 个内容与摘要不符",
+            refs=tuple(corrupt),
+        ),
+    ]
+    logger.info(
+        "media integrity: missing=%d orphans=%d corrupt=%d/%d", len(missing), len(orphans), len(corrupt), len(picked)
+    )
+    return out
+
+
+__all__ = ["GcReport", "IntegrityCheck", "gc_blobs", "integrity_check"]

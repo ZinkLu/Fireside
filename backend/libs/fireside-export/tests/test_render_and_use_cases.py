@@ -1,0 +1,281 @@
+"""T-EXP-06/07/08/09/10/11/12/13/14/15/16/17/20：渲染、锚点、零模型调用、润色、预览、后台任务。"""
+
+from __future__ import annotations
+
+import io
+import json
+import re
+import zipfile
+
+import pytest
+from fireside_export import (
+    ExportOptions,
+    LlmProseGateway,
+    RendererRegistry,
+    compose_tree,
+    create_export,
+    gather_module,
+    get_export,
+    interrupt_unfinished,
+    open_download,
+    preview_export,
+    render_export,
+)
+from fireside_export.domain.tree import unanchored_blocks
+from fireside_export.glossary import find_forbidden
+from fireside_export.renderers import BundleRenderer, FoundryRenderer
+from fireside_kernel.events import ExportReady
+from fireside_kernel.text import act_no_zh
+
+ANCHOR_MD = re.compile(r"<!-- (fact|event|entity|world|act|annotation):([A-Za-z0-9_]+) -->")
+ANCHOR_HTML = re.compile(r'data-(fact|event|entity|world|act|annotation)-id="([^"]+)"')
+
+
+def _export(p, store, fmt, kind="module", **opt):
+    target = {"world_id": p.sd.world_id} if kind == "module" else {"branch_id": p.sd.branch_id}
+    with p.env.uow() as u:
+        job = create_export(u, store, kind=kind, target=target, format=fmt, options=ExportOptions(**opt))
+        u.commit()
+    return job
+
+
+def _text(store, job):
+    return store.read(job.artifact_ref).decode("utf-8")
+
+
+def _exists(u, kind, id_):
+    repo = {"fact": u.facts, "event": u.events, "entity": u.entities, "world": u.worlds, "act": u.acts}[kind]
+    return repo.get(id_) is not None
+
+
+@pytest.mark.parametrize("kind", ["module", "script"])
+def test_anchors_resolve_to_records(played, store, kind):
+    p = played
+    md = _text(store, _export(p, store, "markdown", kind))
+    html = _text(store, _export(p, store, "html", kind))
+    found = ANCHOR_MD.findall(md) + [(k, i) for k, ids in ANCHOR_HTML.findall(html) for i in ids.split()]
+    assert found
+    with p.env.uow(readonly=True) as u:
+        for k, i in found:
+            assert _exists(u, k, i), (k, i)
+
+
+def test_every_block_has_anchor(played):
+    p = played
+    with p.env.uow(readonly=True) as u:
+        from fireside_export import build_module_document, build_script_document, gather_script
+
+        m = build_module_document(
+            gather_module(u, p.sd.world_id), export_id="exp_a", options=ExportOptions(), generated_at=u.clock.now()
+        )
+        s = build_script_document(
+            gather_script(u, p.sd.branch_id), export_id="exp_b", options=ExportOptions(), generated_at=u.clock.now()
+        )
+    assert unanchored_blocks(compose_tree(m, ExportOptions())) == []
+    assert unanchored_blocks(compose_tree(s, ExportOptions(include_ooc=True))) == []
+
+
+def test_markdown_module_layers(played, store):
+    p = played
+    md = _text(store, _export(p, store, "markdown"))
+    assert md.startswith("# 灰港 · 模组")
+    assert "> 周衡与李四是宿敌" in md
+    assert "<details><summary>" in md and "周衡是签字人之一" in md
+    assert "<!-- fact:" in md
+    player = _text(store, _export(p, store, "markdown", gm_notes=False))
+    assert "<details>" not in player and "周衡是签字人之一" not in player
+
+
+def test_markdown_script_formatting(played, store):
+    p = played
+    md = _text(store, _export(p, store, "markdown", "script"))
+    assert "# 长夜的信（正传）" in md
+    assert "## 第一幕 · 档案房的邻居" in md
+    assert "**夜 · 内 · 城南酒馆**" in md
+    assert "*雾从海上漫进来，酒馆里只剩三个人。*" in md
+    assert "**张三**：「今晚的茶有点苦。」" in md
+    assert "李四 把杯子推到一边。" in md
+    assert "〔" in md and "〕" in md
+    assert "### 私下 · 李四与周衡" in md
+    assert "> ▸ " in md
+    assert "自第二幕不再作数" in md
+    assert "<!-- event:" in md
+
+
+def test_html_print_css_and_anchors(played, store):
+    p = played
+    html = _text(store, _export(p, store, "html", "script"))
+    for needle in ("@page", ".gm-notes", "break-before: page", "data-event-id=", "data-entity-id=", "data-fact-id="):
+        assert needle in html
+    assert html.count('class="body act"') == 2
+
+
+@pytest.mark.parametrize("kind", ["module", "script"])
+def test_readable_layers_have_no_forbidden_words(played, store, kind):
+    p = played
+    for fmt in ("markdown", "html"):
+        out = _text(store, _export(p, store, fmt, kind))
+        assert find_forbidden(out) == [], (fmt, find_forbidden(out))
+
+
+def test_zero_model_calls_when_polish_off(played, store, gateway_cls):
+    p = played
+    gw = gateway_cls(fail=True)
+    prose = LlmProseGateway(gw)
+    for fmt in ("json", "markdown", "html", "bundle"):
+        for kind in ("module", "script"):
+            job = _export(p, store, fmt, kind)
+            assert job.status == "ready" and job.snapshot.llm_calls == 0
+    job = _export(p, store, "foundry")
+    assert job.status == "queued"
+    done = render_export(p.env.uow, store, job.id, prose=prose)
+    assert done.status == "ready" and done.snapshot.llm_calls == 0
+    assert gw.calls == []
+
+
+def test_polish_on_uses_render_prose_and_keeps_anchors(played, store, gateway_cls):
+    p = played
+
+    def mutate(i, b):
+        if i == 0:
+            b["anchor_ids"] = ["fct_wrong"]  # 锚点不一致 → 丢弃，保留原文
+        return "润色·" + b["text"]
+
+    gw = gateway_cls(mutate=mutate)
+    job = _export(p, store, "markdown", "script", prose_polish=True)
+    assert job.status == "queued"
+    doc = json.loads(store.read(job.document_ref))
+    assert "prose_polish=true" in doc["provenance_note"]
+    done = render_export(p.env.uow, store, job.id, prose=LlmProseGateway(gw))
+    assert done.status == "ready" and done.snapshot.llm_calls == len(gw.calls) >= 1
+    assert {purpose for purpose, _ in gw.calls} == {"render_prose"}
+    md = _text(store, done)
+    assert "润色·" in md
+    assert "**张三**：「今晚的茶有点苦。」" in md  # 台词不动
+    assert any(isinstance(e, ExportReady) and e.export_id == job.id for e in p.env.events)
+
+
+def test_polish_gateway_failure_degrades(played, store, gateway_cls):
+    p = played
+    job = _export(p, store, "html", prose_polish=True)
+    done = render_export(p.env.uow, store, job.id, prose=LlmProseGateway(gateway_cls(fail=True)))
+    assert done.status == "ready" and done.snapshot.polish_note and done.snapshot.llm_calls >= 1
+
+
+def test_pdf_missing_dependency(played, store):
+    pytest.importorskip("fireside_export")
+    try:
+        import weasyprint  # noqa: F401
+
+        pytest.skip("weasyprint installed")
+    except Exception:  # noqa: BLE001
+        pass
+    p = played
+    job = _export(p, store, "pdf")
+    done = render_export(p.env.uow, store, job.id)
+    assert done.status == "failed" and done.error.code == "E_EXPORT_FAILED"
+    assert "fireside[pdf]" in done.error.message and done.error.renderer == "pdf"
+    # 文档仍可预览
+    assert "<html" in preview_export_helper(p, store, done.id)
+
+
+def preview_export_helper(p, store, job_id):
+    with p.env.uow(readonly=True) as u:
+        return preview_export(u, store, job_id)
+
+
+def test_preview_cached(played, store):
+    p = played
+    job = _export(p, store, "json")
+    first = preview_export_helper(p, store, job.id)
+    path = store.path(f"{job.id}/preview.html")
+    mtime = path.stat().st_mtime_ns
+    assert preview_export_helper(p, store, job.id) == first
+    assert path.stat().st_mtime_ns == mtime
+
+
+def test_download_and_unknown_format(played, store):
+    p = played
+    job = _export(p, store, "json")
+    with p.env.uow(readonly=True) as u:
+        d = open_download(u, store, job.id)
+        assert d.mime == "application/json" and json.loads(d.stream.read())["kind"] == "module"
+        d.stream.close()
+        assert get_export(u, job.id).status == "ready"
+    from fireside_kernel.errors import ValidationError
+
+    with p.env.uow() as u, pytest.raises(ValidationError):
+        create_export(u, store, kind="module", target={"world_id": p.sd.world_id}, format="epub")
+
+
+def test_interrupted_rendering_marked_failed(played, store):
+    p = played
+    job = _export(p, store, "foundry")
+    with p.env.uow() as u:
+        u.exports.update(job.rendering(u.clock.now()))
+        u.commit()
+    with p.env.uow() as u:
+        assert interrupt_unfinished(u) == [job.id]
+        u.commit()
+    with p.env.uow(readonly=True) as u:
+        j = get_export(u, job.id)
+        assert j.status == "failed" and j.error.code == "E_INTERRUPTED"
+    assert "<html" in preview_export_helper(p, store, job.id)
+
+
+def test_foundry_zip(played, store):
+    p = played
+    job = _export(p, store, "foundry")
+    done = render_export(p.env.uow, store, job.id)
+    zf = zipfile.ZipFile(io.BytesIO(store.read(done.artifact_ref)))
+    names = zf.namelist()
+    assert "module.json" in names and "README-INSTALL.md" in names
+    manifest = json.loads(zf.read("module.json"))
+    assert manifest["compatibility"]["minimum"] == 11 and {pk["type"] for pk in manifest["packs"]} == {
+        "JournalEntry",
+        "Actor",
+    }
+    journals = [json.loads(zf.read(n)) for n in names if n.startswith("packs-src/journal/")]
+    gm_pages = [pg for j in journals for pg in j["pages"] if pg["ownership"]["default"] == 0]
+    assert gm_pages and any("周衡是签字人之一" in pg["text"]["content"] for pg in gm_pages)
+    player_pages = [pg for j in journals for pg in j["pages"] if pg["ownership"]["default"] != 0]
+    assert all("周衡是签字人之一" not in pg["text"]["content"] for pg in player_pages)
+    actors = [json.loads(zf.read(n)) for n in names if n.startswith("packs-src/actors/")]
+    assert len(actors) == 3 and all("attributes" not in a["system"] for a in actors)
+    assert "AI" not in manifest["description"]
+
+
+def test_bundle_packs_dedup_assets():
+    sha = "a" * 64
+
+    class Blobs:
+        def read(self, ref):
+            return b"IMG" + ref.encode()
+
+    doc = {
+        "id": "exp_1",
+        "kind": "module",
+        "world": {"name": "灰港"},
+        "assets": [
+            {"id": "med_1", "sha256": sha, "mime": "image/webp", "filename": f"assets/{sha}.webp"},
+            {"id": "med_2", "sha256": sha, "mime": "image/webp", "filename": f"assets/{sha}.webp"},
+        ],
+    }
+    art = BundleRenderer(Blobs()).render(doc, None, ExportOptions())
+    zf = zipfile.ZipFile(io.BytesIO(art.data))
+    assert sorted(zf.namelist()) == ["assets/" + sha + ".webp", "document.json"]
+    gen = dict(doc, assets=[dict(doc["assets"][0], provenance={"kind": "generated"})])
+    from fireside_export.domain.tree import RenderTree, TreeMeta
+
+    tree = RenderTree(title="灰港 · 模组", meta=TreeMeta(kind="module", world="灰港", generated_at=""))
+    fz = zipfile.ZipFile(io.BytesIO(FoundryRenderer().render(gen, tree, ExportOptions()).data))
+    assert "AI 生成" in json.loads(fz.read("module.json"))["description"]
+
+
+def test_registry_formats():
+    reg = RendererRegistry.default(load_entry_points=False)
+    assert reg.formats() == ["bundle", "foundry", "html", "json", "markdown", "pdf"]
+
+
+def test_cn_ordinal():
+    assert [act_no_zh(n) for n in (1, 10, 12, 21)] == ["第一幕", "第十幕", "第十二幕", "第二十一幕"]

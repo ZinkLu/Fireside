@@ -1,0 +1,144 @@
+"""网关的值对象（02-llm.md §2）：消息、调用上下文、用量、账本记录、聚合、报价。"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from datetime import datetime
+from typing import Literal
+
+from fireside_llm.purposes import Purpose
+
+Role = Literal["system", "user", "assistant"]
+Outcome = Literal["ok", "repaired", "failed", "cancelled"]
+Modality = Literal["text", "embedding", "image", "audio"]
+UnitKind = Literal["tokens", "image", "second", "character", "request"]
+
+
+@dataclass(frozen=True)
+class Message:
+    role: Role
+    content: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class CallContext:
+    """账本归因与路由提示。所有字段可缺省。"""
+
+    world_id: str | None = None
+    channel_id: str | None = None
+    branch_id: str | None = None
+    act_id: str | None = None
+    run_id: str | None = None
+    seat_id: str | None = None
+    job_id: str | None = None
+    trace_id: str | None = None
+    is_key_act: bool = False
+    model_override: str | None = None  # 席位级 model_tier_override 解析后的模型 id
+    tier_overrides: Mapping[str, str] | None = None  # channel 级 purpose → tier 覆盖（也接受 "tier:<t>" → model）
+
+    def with_key_act(self, value: bool) -> CallContext:
+        return replace(self, is_key_act=value)
+
+
+@dataclass(frozen=True)
+class Usage:
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cost_usd_micros: int = 0
+    model: str = ""
+    latency_ms: int = 0
+    cost_unknown: bool = False
+
+    def __add__(self, other: Usage) -> Usage:
+        return Usage(
+            tokens_in=self.tokens_in + other.tokens_in,
+            tokens_out=self.tokens_out + other.tokens_out,
+            cost_usd_micros=self.cost_usd_micros + other.cost_usd_micros,
+            model=other.model or self.model,
+            latency_ms=self.latency_ms + other.latency_ms,
+            cost_unknown=self.cost_unknown or other.cost_unknown,
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class UsageRecord(Usage):
+    """账本一行（文本、嵌入、图像、音频共用；03-domain-model.md §9）。"""
+
+    id: str
+    ts: datetime
+    purpose: Purpose | str
+    provider: str
+    outcome: Outcome = "ok"
+    modality: Modality = "text"
+    units: int = 0
+    unit_kind: UnitKind = "tokens"
+    world_id: str | None = None
+    channel_id: str | None = None
+    branch_id: str | None = None
+    act_id: str | None = None
+    run_id: str | None = None
+    seat_id: str | None = None
+    job_id: str | None = None
+    trace_id: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class PurposeAggregate:
+    purpose: str
+    calls: int = 0
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cost_usd_micros: int = 0
+
+
+@dataclass(frozen=True, kw_only=True)
+class ModalityAggregate:
+    modality: str
+    calls: int = 0
+    units: int = 0
+    cost_usd_micros: int = 0
+
+
+@dataclass(frozen=True, kw_only=True)
+class UsageAggregate:
+    calls: int = 0
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cost_usd_micros: int = 0
+    cost_unknown: bool = False
+    by_purpose: tuple[PurposeAggregate, ...] = ()
+    by_modality: tuple[ModalityAggregate, ...] = ()
+
+
+# ---------------------------------------------------------------- 报价
+@dataclass(frozen=True, kw_only=True)
+class QuoteItem:
+    purpose: Purpose | str
+    count: int = 1
+    est_tokens_in: int | None = None
+    is_key_act: bool = False
+
+
+@dataclass(frozen=True, kw_only=True)
+class QuotePlan:
+    items: tuple[QuoteItem, ...] = ()
+    parallel_factor: int = 1
+
+
+@dataclass(frozen=True, kw_only=True)
+class QuoteLine:
+    purpose: Purpose
+    model: str
+    count: int
+    est_tokens_in: int
+    est_tokens_out: int
+    est_usd_micros: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class Quote:
+    calls: tuple[QuoteLine, ...] = ()
+    total_usd_micros: int = 0
+    basis: Literal["history", "default"] = "default"
+    parallel_factor: int = 1
