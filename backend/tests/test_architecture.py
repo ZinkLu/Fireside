@@ -12,8 +12,8 @@ LAYERS = [
     {"fireside_server"},
     {"fireside_store"},
     {"fireside_rehearsal", "fireside_export", "fireside_import", "fireside_media"},
-    {"fireside_memory", "fireside_curation", "fireside_insight", "fireside_adjudication", "fireside_access",
-     "fireside_mediagen"},
+    {"fireside_memory", "fireside_agents", "fireside_curation", "fireside_insight", "fireside_adjudication",
+     "fireside_access", "fireside_mediagen"},
     {"fireside_world", "fireside_timeline", "fireside_channel", "fireside_llm", "fireside_samples"},
     {"fireside_kernel"},
 ]
@@ -24,8 +24,9 @@ ALLOWED_EXTRA = {
     ("fireside_media", "fireside_mediagen"), ("fireside_mediagen", "fireside_llm"),
     ("fireside_memory", "fireside_llm"), ("fireside_import", "fireside_llm"), ("fireside_export", "fireside_llm"),
     ("fireside_media", "fireside_llm"), ("fireside_rehearsal", "fireside_llm"),
+    ("fireside_rehearsal", "fireside_agents"), ("fireside_agents", "fireside_llm"),
 }
-DOMAIN = ["fireside_world", "fireside_timeline", "fireside_channel", "fireside_memory", "fireside_rehearsal",
+DOMAIN = ["fireside_world", "fireside_timeline", "fireside_channel", "fireside_memory", "fireside_agents", "fireside_rehearsal",
           "fireside_curation", "fireside_insight", "fireside_export", "fireside_import", "fireside_media",
           "fireside_adjudication", "fireside_access"]
 IO_FORBIDDEN = {"sqlite3", "sqlalchemy", "httpx", "aiohttp", "requests", "anthropic", "openai", "fastapi", "PIL",
@@ -89,6 +90,25 @@ def test_only_gateways_talk_to_providers():
     assert not bad, "\n".join(bad)
 
 
+def test_pydantic_ai_provider_modules_only_in_llm():
+    """D-053：pydantic-ai 的提供方模型 / provider 只在 fireside_llm 里构造；agents 只用核心（Agent / Tool / 消息）。"""
+    forbidden = ("pydantic_ai.models.anthropic", "pydantic_ai.models.openai", "pydantic_ai.providers")
+    bad = []
+    for pkg in _all_packages():
+        if pkg == "fireside_llm":
+            continue
+        root = next(LIBS.glob(f"*/src/{pkg}"))
+        for f in root.rglob("*.py"):
+            for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+                names = []
+                if isinstance(node, ast.Import):
+                    names = [a.name for a in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    names = [node.module]
+                bad.extend(f"{f.relative_to(LIBS)}: {n}" for n in names if n.startswith(forbidden))
+    assert not bad, "\n".join(bad)
+
+
 def test_mode_literals_only_in_presets():
     """INV-3：编剧 / 跑团的差别只出现在预设表（以及 server DTO 与示例数据）。"""
     allowed = ("permissions/presets.py", "fireside_server/", "fireside_samples/", "/tests/", "fireside_import/application/script.py",
@@ -117,8 +137,8 @@ def test_tables_are_classified():
     assets = {"facts", "fact_knowledge", "fact_terminations", "events", "event_audience"}
     structure = {"worlds", "entities", "character_profiles", "channels", "seats", "sub_channels", "sub_channel_members",
                  "timelines", "acts", "branches", "act_records", "runs", "advance_tasks"}
-    metadata = {"fact_candidates", "conflicts", "reminders", "annotations", "fact_references"}
-    ledger_cache = {"llm_usage", "distill_cache", "monologue_cache", "embedding_cache", "derived_cache"}
+    metadata = {"fact_candidates", "conflicts", "reminders", "annotations", "fact_references", "agent_profiles"}
+    ledger_cache = {"llm_usage", "distill_cache", "monologue_cache", "embedding_cache", "derived_cache", "agent_traces"}
     jobs_access = {"exports", "imports", "import_items", "import_chunks", "principals", "sessions", "invites",
                    "settings", "sample_installs", "schema_migrations", "_purge_worlds"}
     media = {"media_assets", "media_bindings", "media_binding_knowledge", "media_style_presets", "media_generations"}

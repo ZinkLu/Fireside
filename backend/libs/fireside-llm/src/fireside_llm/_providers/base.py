@@ -48,9 +48,9 @@ class EmbeddingResult:
 
 
 class ProviderAdapter(Protocol):
-    name: str
+    """可用性探测、模型发现与嵌入。文本补全走 pydantic-ai（``fireside_llm._pai``，D-053）。"""
 
-    def complete(self, req: CompletionRequest) -> CompletionResult: ...
+    name: str
 
     def embed(self, spec: ModelSpec, texts: Sequence[str], *, timeout_s: float) -> EmbeddingResult: ...
 

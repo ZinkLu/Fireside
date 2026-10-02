@@ -98,6 +98,7 @@ Seat { id, channel_id, role: character | driver, entity_id: EntityId | None, occ
 | `ooc` | ooc | character 席位 ∈ 成员 | 需 `matrix.ooc_channel` |
 | `system` | 任意 | system | |
 | `request` | main（受众覆盖） | character 席位 ∈ 在场 | 见 §2.6 |
+| `inner_monologue` | main / private（受众覆盖） | character 席位（自己） | 角色的内心独白（`20-agents.md §5`）；受众只有作者席位 |
 
 `author` 是标签联合：`SeatAuthor(seat_id)`（character 席位）/ `DriverAuthor`（内部解析为驱动席 id，对外仍序列化为 `{role: driver}`）/ `SystemAuthor`。`content.structured` 只校验形状（subject / object 为 `ent_` id 或 literal，predicate 非空）；谓词是否在词表由 `rehearsal` / `curation` 用 world 的注册表校验（channel 不依赖 world）。
 
@@ -105,7 +106,8 @@ Seat { id, channel_id, role: character | driver, entity_id: EntityId | None, occ
 
 ```
 audience(act, sub_channel, kind, cast) =
-    {driver_seat}                              若 kind = request          # 唯一例外：申请只有驱动席看得见
+    {author_seat}                              若 kind = inner_monologue  # 念头只有自己听得见（驱动席也不在内；作者视图另算）
+    {driver_seat}                              若 kind = request          # 申请只有驱动席看得见
     set(sub_channel.member_seat_ids)           若 sub_channel ≠ null
     set(cast.present_seat_ids) ∪ {driver_seat} 否则（主公屏）
 ```

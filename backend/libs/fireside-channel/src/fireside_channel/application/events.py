@@ -82,7 +82,7 @@ def append_event(
     if not content.text.strip():
         raise ValidationError("内容不能为空")
     seq = uow.events.next_seq(act_id)
-    aud = audience(kind, sub, cast, driver.id)
+    aud = audience(kind, sub, cast, driver.id, author.seat_id)
     e = Event(
         id=new_event_id(),
         channel_id=channel_id,

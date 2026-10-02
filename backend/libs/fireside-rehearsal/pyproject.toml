@@ -13,6 +13,7 @@ dependencies = [
     "fireside-insight",
     "fireside-adjudication",
     "fireside-llm",
+    "fireside-agents",
     "pydantic>=2.9.0",
 ]
 
@@ -26,6 +27,7 @@ fireside-curation = { workspace = true }
 fireside-insight = { workspace = true }
 fireside-adjudication = { workspace = true }
 fireside-llm = { workspace = true }
+fireside-agents = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.8.17,<0.13.0"]

@@ -1,0 +1,16 @@
+"""agents 配置段（YAML: ``agents:``）。"""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+
+class AgentsConfig(BaseModel):
+    keep_messages: bool = Field(
+        True, description="调用记录里保存完整的 pydantic-ai 消息（调试用；关掉只留工具调用与输出）"
+    )
+    trace_retention_days: int = Field(30, ge=1, description="调用记录保留天数（fireside agents prune / db prune）")
+    recall_limit: int = Field(6, ge=1, le=30, description="recall 工具每次最多返回几条")
+    known_limit: int = Field(8, ge=1, le=30, description="what_i_know_about / search_facts 每次最多返回几条")
+    monologue_temperature: float = Field(0.9, ge=0.0, le=2.0, description="内心独白调用的温度（独白要有个性，不求稳）")
+    tool_result_preview_chars: int = Field(200, ge=20, description="调用记录里工具结果的摘要长度")

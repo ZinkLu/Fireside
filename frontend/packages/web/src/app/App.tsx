@@ -1,6 +1,7 @@
 import { isApiError } from "@fireside/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createBrowserRouter, Link, Outlet, RouterProvider } from "react-router";
+import { AgentsPage } from "../pages/AgentsPage";
 import { ChannelSettingsPage } from "../pages/ChannelSettingsPage";
 import { ChannelWorldPage } from "../pages/ChannelWorldPage";
 import { ComparePage } from "../pages/ComparePage";
@@ -55,6 +56,7 @@ const router = createBrowserRouter([
           { path: "compare", element: <RoleGuard feature="compare"><ComparePage /></RoleGuard> },
           { path: "world", element: <ChannelWorldPage /> },
           { path: "insights", element: <RoleGuard feature="insights"><InsightsPage /></RoleGuard> },
+          { path: "agents", element: <RoleGuard feature="agents"><AgentsPage /></RoleGuard> },
           { path: "export", element: <RoleGuard feature="export"><ChannelExportPage /></RoleGuard> },
           { path: "settings", element: <RoleGuard feature="channelSettings"><ChannelSettingsPage /></RoleGuard> },
         ],

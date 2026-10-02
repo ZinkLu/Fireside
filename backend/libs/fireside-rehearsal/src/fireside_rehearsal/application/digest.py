@@ -13,6 +13,9 @@ from fireside_rehearsal.domain.ports import SeatInfo, StateDigest
 
 logger = logging.getLogger(__name__)
 
+#: 只属于某个角色心里的事件种类；作者侧的摘要、总结输入都不含它们。
+INNER_KINDS: frozenset[str] = frozenset({"inner_monologue"})
+
 
 def seat_infos(uow: Any, channel_id: str, seat_ids: list[str] | tuple[str, ...] | None = None) -> list[SeatInfo]:
     seats = uow.seats.by_channel(channel_id)
@@ -101,7 +104,8 @@ def build_digest(uow: Any, act_id: str, *, fact_limit: int = 40, recent: int = 3
     return StateDigest(
         effective_facts=[f.statement for f in facts[:fact_limit]],
         recent_summaries=summaries,
-        current_act_events=[event_line(e, names) for e in events],
+        # 内心独白不是台上发生的事：导演 / 旁白 / 驱动席的摘要里不放（20-agents.md §5）
+        current_act_events=[event_line(e, names) for e in events if e.kind not in INNER_KINDS],
         cast=seat_infos(uow, channel.id, list(rec.present_seat_ids) if rec else None),
         scene=f"{title} {scene}".strip(),
         entity_index=entity_index(uow, channel.world_id),

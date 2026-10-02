@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Literal
 
@@ -36,6 +36,8 @@ class CallContext:
     is_key_act: bool = False
     model_override: str | None = None  # 席位级 model_tier_override 解析后的模型 id
     tier_overrides: Mapping[str, str] | None = None  # channel 级 purpose → tier 覆盖（也接受 "tier:<t>" → model）
+    # 每次模型请求 / 工具执行前调用；抛出即取消（rehearsal 的 RunCoordinator.check）。不参与比较与哈希
+    cancel_check: Callable[[], None] | None = field(default=None, compare=False, repr=False)
 
     def with_key_act(self, value: bool) -> CallContext:
         return replace(self, is_key_act=value)

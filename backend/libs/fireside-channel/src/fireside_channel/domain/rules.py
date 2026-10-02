@@ -26,12 +26,24 @@ ALLOWED: frozenset[tuple[str, str, str]] = frozenset(
         ("adjudication_result", "main", "system"),
         ("ooc", "ooc", "seat"),
         ("request", "main", "seat"),
+        ("inner_monologue", "main", "seat"),
+        ("inner_monologue", "private", "seat"),
         *(("system", s, "system") for s in ("main", "private", "director", "adjudication", "ooc")),
     }
 )
 
 
-def audience(kind: str, sub: SubChannel | None, cast: ActCast, driver_seat_id: str) -> tuple[str, ...]:
+#: 只有作者本人能看见的事件（受众 = 作者席位；驱动席也不在内，作者视图另算）。
+PRIVATE_TO_AUTHOR: frozenset[str] = frozenset({"inner_monologue"})
+
+
+def audience(
+    kind: str, sub: SubChannel | None, cast: ActCast, driver_seat_id: str, author_seat_id: str | None = None
+) -> tuple[str, ...]:
+    if kind in PRIVATE_TO_AUTHOR:
+        if not author_seat_id:
+            raise ValueError(f"{kind} needs a seat author")
+        return (author_seat_id,)
     if kind == "request":
         return (driver_seat_id,)
     if sub is not None:

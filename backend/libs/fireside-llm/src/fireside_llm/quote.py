@@ -27,6 +27,7 @@ DEFAULTS: Final[Mapping[Purpose, tuple[int, int]]] = {
     Purpose.summary: (8000, 800),
     Purpose.distill: (3000, 300),
     Purpose.monologue: (3000, 300),
+    Purpose.inner_monologue: (3000, 200),
     Purpose.classify_action: (1500, 50),
     Purpose.classify_ooc: (1500, 50),
     Purpose.conflict_semantic: (1500, 100),

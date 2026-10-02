@@ -7,41 +7,37 @@ import logging
 import os
 import random
 import threading
-import time
 from collections.abc import Callable, Sequence
-from dataclasses import replace
+from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 from typing import Any, TypeVar
 
 import httpx
 from fireside_kernel.clock import Clock, iso
-from fireside_kernel.context import trace_id as trace_id_var
-from fireside_kernel.errors import DomainError, ErrorCode, ProviderError, ValidationError
-from fireside_kernel.ids import new_usage_id
-from fireside_kernel.money import cost_from_tokens
+from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
 from pydantic import BaseModel
+from pydantic_ai import Agent
 
-from fireside_llm import counters
+from fireside_llm._pai import Metering, run_sync, split_messages
+from fireside_llm._pai import metered as _metered
 from fireside_llm._providers.anthropic import AnthropicAdapter
-from fireside_llm._providers.base import CompletionRequest
 from fireside_llm._providers.openai import OpenAIAdapter
 from fireside_llm._providers.openai_compatible import OpenAICompatibleAdapter, compatible_provider_name
 from fireside_llm._providers.test import TestAdapter
 from fireside_llm.config import LlmConfig
 from fireside_llm.embedding import EmbeddingService
-from fireside_llm.errors import ProviderFailure, ProviderTransient, to_domain_error
+from fireside_llm.errors import ProviderTransient
 from fireside_llm.ledger import UsageLedger
 from fireside_llm.limiter import ProviderLimiter
 from fireside_llm.models.catalog import ModelCatalog
 from fireside_llm.models.spec import ModelSpec
-from fireside_llm.models.tokens import estimate_messages_tokens, estimate_tokens
+from fireside_llm.models.tokens import estimate_tokens
 from fireside_llm.purposes import MEDIA_PURPOSES, Purpose, as_purpose
 from fireside_llm.quote import QuoteEstimator
 from fireside_llm.retry import RetryPolicy, Sleep, default_sleep, delay_for, retry_schedule
 from fireside_llm.routing import Router, RoutingPolicy
 from fireside_llm.secrets import SecretsStore
 from fireside_llm.settings import ProviderSettingsService
-from fireside_llm.structured import json_schema_of, repair_message, schema_instruction, schema_name_of, validate_output
 from fireside_llm.testing import TestProviderControl
 from fireside_llm.types import CallContext, Message, Quote, QuotePlan, Usage, UsageRecord
 
@@ -187,163 +183,75 @@ class Gateway:
         temperature: float | None = None,
         timeout_s: float | None = None,
     ) -> tuple[Any, Usage]:
-        n = counters.bump()  # a. 无论成败都计数
+        """同步入口（后台线程、同步路由里用）。见 ``acall``。"""
+        return run_sync(
+            self.acall(
+                purpose,
+                messages,
+                ctx=ctx,
+                output_schema=output_schema,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                timeout_s=timeout_s,
+            )
+        )
+
+    async def acall(
+        self,
+        purpose: Purpose | str,
+        messages: Sequence[Message],
+        *,
+        ctx: CallContext,
+        output_schema: type[BaseModel] | None = None,
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        timeout_s: float | None = None,
+    ) -> tuple[Any, Usage]:
+        """一次无工具的模型调用（§4.1b）：一次性 pydantic-ai ``Agent``，输出校验失败修复一次。"""
+        p = self._check_purpose(purpose)
+        async with self.metered(
+            p, ctx, output_model=output_schema, max_tokens=max_tokens, temperature=temperature, timeout_s=timeout_s
+        ) as m:
+            instructions, prompt, history = split_messages(messages)
+            agent: Agent[None, Any] = Agent(
+                m.model,
+                output_type=m.output_spec(output_schema),
+                instructions=instructions,
+                retries={"tools": 0, "output": 1},
+                name=f"gateway.{p.value}",
+            )
+            result = await agent.run(prompt, message_history=history or None, model_settings=m.settings)
+            output = result.output
+        assert m.usage is not None
+        return output, m.usage
+
+    def metered(
+        self,
+        purpose: Purpose | str,
+        ctx: CallContext,
+        *,
+        output_model: type[BaseModel] | None = None,
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        timeout_s: float | None = None,
+    ) -> AbstractAsyncContextManager[Metering]:
+        """给 agents 包用的计量会话：``async with gw.metered(...) as m: Agent(m.model, ...)``。
+
+        一个会话 = 一次逻辑调用 = 账本一条（含其中的工具循环与修复）。
+        """
+        p = self._check_purpose(purpose)
+        return _metered(
+            self, p, ctx, output_model=output_model, max_tokens=max_tokens, temperature=temperature, timeout_s=timeout_s
+        )
+
+    def _check_purpose(self, purpose: Purpose | str) -> Purpose:
         p = as_purpose(purpose)
         if p in MEDIA_PURPOSES or p == Purpose.embed:
             raise ValidationError(
                 f"用途 {p.value} 不经文本网关", {"reason": "purpose_not_supported", "purpose": p.value}
             )
         TestProviderControl.check_allowed()
-        spec = self.router.resolve(p, ctx)  # b.
-        msgs = tuple(messages)
-        out_tokens = max_tokens or min(
-            spec.max_output_tokens or self.config.limits.default_max_output_tokens,
-            self.config.limits.default_max_output_tokens,
-        )
-        js = json_schema_of(output_schema) if output_schema is not None else None
-        native = js is not None and bool({"json_schema", "tools"} & spec.capabilities)
-        if js is not None and not native:
-            msgs = (*msgs, Message("system", schema_instruction(js)))
-        # c. 上下文超窗兜底
-        est_in = estimate_messages_tokens(msgs, spec.id) + (estimate_tokens(json.dumps(js)) if native and js else 0)
-        if est_in + out_tokens > spec.context_window:
-            logger.warning(
-                "context overflow purpose=%s model=%s est_in=%d out=%d window=%d",
-                p,
-                spec.id,
-                est_in,
-                out_tokens,
-                spec.context_window,
-            )
-            raise ValidationError(
-                "上下文超出模型窗口",
-                {"reason": "context_overflow", "est_in": est_in, "window": spec.context_window, "model": spec.id},
-            )
-        req = CompletionRequest(
-            spec=spec,
-            messages=msgs,
-            purpose=p,
-            ctx=ctx,
-            max_tokens=out_tokens,
-            temperature=temperature,
-            timeout_s=timeout_s or self.config.limits.default_timeout_s,
-            json_schema=js,
-            schema_name=schema_name_of(output_schema) if output_schema is not None else None,
-            output_model=output_schema,
-            native_schema=native,
-        )
-        adapter = self._adapter(spec.provider)
-        logger.info(
-            "llm call #%d purpose=%s model=%s schema=%s run=%s act=%s seat=%s",
-            n,
-            p,
-            spec.id,
-            req.schema_name,
-            ctx.run_id,
-            ctx.act_id,
-            ctx.seat_id,
-        )
-        tokens_in = tokens_out = 0
-        outcome = "failed"
-        texts: list[str] = []
-        t0 = time.monotonic()
-        result: Any = None
-        try:
-            with self.limiter.slot(spec.provider):  # e.
-                res = self._run_with_retry(lambda: adapter.complete(req))
-                tokens_in, tokens_out = tokens_in + res.tokens_in, tokens_out + res.tokens_out
-                texts.append(res.text)
-                if output_schema is None:
-                    result, outcome = res.text, "ok"
-                else:  # f. 受限输出 + 一次修复
-                    parsed, errors = validate_output(res.text, output_schema)
-                    if parsed is None:
-                        logger.warning(
-                            "output of %s failed schema %s (%d error(s)); attempting one repair",
-                            p,
-                            req.schema_name,
-                            len(errors),
-                        )
-                        repair_req = replace(
-                            req,
-                            repair=True,
-                            messages=(
-                                *msgs,
-                                Message("assistant", res.text),
-                                Message("user", repair_message(errors, js or {})),
-                            ),
-                        )
-                        res2 = self._run_with_retry(lambda: adapter.complete(repair_req))
-                        tokens_in, tokens_out = tokens_in + res2.tokens_in, tokens_out + res2.tokens_out
-                        texts.append(res2.text)
-                        parsed, errors = validate_output(res2.text, output_schema)
-                        if parsed is None:
-                            logger.error("repair failed for %s (schema %s)", p, req.schema_name)
-                            raise ProviderError(
-                                ErrorCode.E_MODEL_OUTPUT_INVALID,
-                                "模型输出不符合要求的结构",
-                                provider=spec.provider,
-                                model=spec.id,
-                                purpose=p.value,
-                                errors=errors[:10],
-                            )
-                        outcome = "repaired"
-                        logger.info("repair succeeded for %s", p)
-                    else:
-                        outcome = "ok"
-                    result = parsed
-        except ProviderFailure as exc:
-            logger.warning("llm call #%d failed: %s", n, exc)
-            raise to_domain_error(exc, model=spec.id, purpose=p.value) from exc
-        except DomainError as exc:
-            if exc.code in (ErrorCode.E_CANCELLED, ErrorCode.E_INTERRUPTED):
-                outcome = "cancelled"
-                logger.info("llm call #%d cancelled", n)
-            raise
-        except BaseException as exc:
-            if not isinstance(exc, Exception):
-                outcome = "cancelled"
-                logger.info("llm call #%d cancelled (%s)", n, type(exc).__name__)
-            raise
-        finally:
-            latency_ms = int((time.monotonic() - t0) * 1000)
-            cost = cost_from_tokens(tokens_in, spec.price_in) + cost_from_tokens(tokens_out, spec.price_out)
-            usage = Usage(
-                tokens_in=tokens_in,
-                tokens_out=tokens_out,
-                cost_usd_micros=cost,
-                model=spec.id,
-                latency_ms=latency_ms,
-                cost_unknown=not spec.price_known,
-            )
-            rec = UsageRecord(
-                id=new_usage_id(),
-                ts=self.clock.now(),
-                purpose=p,
-                provider=spec.provider,
-                model=spec.id,
-                outcome=outcome,
-                modality="text",
-                tokens_in=tokens_in,
-                tokens_out=tokens_out,
-                units=tokens_in + tokens_out,
-                unit_kind="tokens",
-                cost_usd_micros=cost,
-                cost_unknown=usage.cost_unknown,
-                latency_ms=latency_ms,
-                world_id=ctx.world_id,
-                channel_id=ctx.channel_id,
-                branch_id=ctx.branch_id,
-                act_id=ctx.act_id,
-                run_id=ctx.run_id,
-                seat_id=ctx.seat_id,
-                job_id=ctx.job_id,
-                trace_id=ctx.trace_id or trace_id_var.get(),
-            )
-            self.ledger.safe_record(rec)  # g. 成败都记；独立短事务
-            if self.config.keep_prompts:
-                self._keep_prompt(rec, msgs, texts)
-        return result, usage
+        return p
 
     # ------------------------------------------------------------ 内部
     def _adapter(self, provider: str) -> Any:

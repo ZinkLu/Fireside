@@ -13,6 +13,7 @@ from fireside_kernel.triple import Triple
 logger = logging.getLogger(__name__)
 
 SegmentKind = Literal["main", "private", "director", "adjudication", "ooc"]
+INNER_MONOLOGUE = "inner_monologue"
 _SUB_KINDS: tuple[str, ...] = ("private", "director", "adjudication", "ooc")
 
 
@@ -103,3 +104,10 @@ def segmentize(events: Sequence[EventView], lineage: Sequence[str]) -> list[Segm
     segs.sort(key=lambda s: (pos.get(s.act_id, len(pos)), s.first_seq))
     logger.debug("segmentize events=%d → segments=%d", len(events), len(segs))
     return segs
+
+
+def inner_tail(events: Sequence[EventView], n: int) -> list[EventView]:
+    """本角色的内心独白按 (血统位置, seq) 已有序；取最近 n 条（旧 → 新）。"""
+    if n <= 0:
+        return []
+    return list(events)[-n:]

@@ -22,4 +22,4 @@ export { Banner } from "./components/Banner";
 export { Badge } from "./components/Badge";
 export { Table, List } from "./components/Table";
 export type { Column, TableProps } from "./components/Table";
-export { Narration, Speech, Action, StageCue, PrivateInset } from "./components/Script";
+export { Narration, Speech, Action, InnerThought, StageCue, PrivateInset } from "./components/Script";

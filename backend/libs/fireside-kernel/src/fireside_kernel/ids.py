@@ -41,6 +41,8 @@ BindingId = NewType("BindingId", str)
 StylePresetId = NewType("StylePresetId", str)
 GenerationId = NewType("GenerationId", str)
 TaskId = NewType("TaskId", str)
+AgentProfileId = NewType("AgentProfileId", str)
+AgentTraceId = NewType("AgentTraceId", str)
 
 # 前缀登记表：prefix → 实体说明。``dev`` / ``sse`` 只在进程内使用，不进对外的前缀表。
 PREFIXES: Final[dict[str, str]] = {
@@ -70,6 +72,8 @@ PREFIXES: Final[dict[str, str]] = {
     "sty": "StylePreset",
     "gen": "GenerationJob",
     "tsk": "Task",
+    "agp": "AgentProfile",
+    "agt": "AgentTrace",
     "dev": "DomainEvent",
     "sse": "SseFrame",
 }
@@ -233,3 +237,11 @@ def new_generation_id() -> GenerationId:
 
 def new_task_id() -> TaskId:
     return TaskId(new_id("tsk"))
+
+
+def new_agent_profile_id() -> AgentProfileId:
+    return AgentProfileId(new_id("agp"))
+
+
+def new_agent_trace_id() -> AgentTraceId:
+    return AgentTraceId(new_id("agt"))

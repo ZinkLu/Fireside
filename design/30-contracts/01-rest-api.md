@@ -246,3 +246,18 @@
   progress: { stage, done, total }, output_asset_ids: string[], usage?: { units, unit, cost_usd_micros, cost_unknown, model, latency_ms },
   quote: MediaQuote, error?: { code, reason?, message }, created_at, started_at?, ended_at? }
 ```
+
+## 15. Agent 实例（agents，`10-backend/20-agents.md §6`）
+
+全部作者权限。档案是剧本级配置；调用记录是缓存与支撑类，可清空。
+
+| 方法 | 路径 | 说明 | 请求 → 响应 |
+|---|---|---|---|
+| GET | `/channels/{id}/agents` | 每个非 actor 角色一份 + 每个角色席位一份；未持久化的是缺省档案（`persisted: false`）| → `AgentProfile[]` |
+| PUT | `/channels/{id}/agents` | upsert：`{role, seat_id?, worldview?, style?, instructions?, tools?, monologue?: {mode: off\|on_demand\|every_turn, max_chars}, max_tool_calls?}`；角色视角与作者视角的工具混用 / 未知工具 → `400 E_VALIDATION`；每次写入 `version+1` | → `AgentProfile` |
+| DELETE | `/channels/{id}/agents/{profile_id}` | 回到缺省 | → `AgentProfile`（`persisted: false`）|
+| POST | `/channels/{id}/agents/invoke` | 试调用：`{seat_id, act_id?}`（缺省正传草稿幕，否则正传最新一幕）；不落事件，只写一条 `dry_run` 调用记录 | → `{output: {speech, action}, inner_monologues[], context_tokens, trace: AgentTraceSummary}` |
+| GET | `/channels/{id}/agent-traces` | `?run_id=&act_id=&seat_id=&limit=`，新 → 旧 | → `AgentTraceSummary[]` |
+| GET | `/agent-traces/{id}` | 含 `output` 与 `messages`（pydantic-ai 消息，thinking 已剔除）| → `AgentTrace` |
+
+事件新增 kind `inner_monologue`（角色的内心独白）：作者视图可见；`as_seat` 视图只见自己的；SSE `event.appended` 按同一受众规则投递。

@@ -26,6 +26,7 @@ media_app = typer.Typer(help="素材：清理与检查")
 openapi_app = typer.Typer(help="OpenAPI 文档")
 config_app = typer.Typer(help="配置")
 bench_app = typer.Typer(help="地基验证台（只给观测值）")
+agents_app = typer.Typer(help="Agent 实例：档案、试调用、调用记录（20-agents.md）")
 for sub, name in (
     (db_app, "db"),
     (export_app, "export"),
@@ -34,6 +35,7 @@ for sub, name in (
     (openapi_app, "openapi"),
     (config_app, "config"),
     (bench_app, "bench"),
+    (agents_app, "agents"),
 ):
     app.add_typer(sub, name=name)
 
@@ -389,6 +391,125 @@ def media_check() -> None:
         checks = med.integrity_check(u, c.blobs)
     c.shutdown()
     _out([asdict(x) for x in checks])
+
+
+@agents_app.command("list")
+def agents_list(channel_id: str) -> None:
+    """列出一部剧本里每个 Agent 实例的有效档案。"""
+    from fireside_agents.application import profiles as agp
+
+    c = _container()
+    try:
+        with c.uow(readonly=True) as u:
+            profiles = agp.effective_profiles(u, channel_id)
+    except Exception as exc:  # noqa: BLE001
+        _fail(exc)
+    finally:
+        c.shutdown()
+    _out(
+        [
+            {
+                "role": p.role,
+                "seat_id": p.seat_id,
+                "persisted": p.persisted,
+                "version": p.version,
+                "tools": list(p.effective_tools),
+                "monologue": p.monologue.mode,
+                "worldview": p.worldview,
+            }
+            for p in profiles
+        ]
+    )
+
+
+@agents_app.command("invoke")
+def agents_invoke(
+    channel_id: str,
+    seat: str = typer.Option(..., "--seat", help="角色席位 id"),
+    act: str | None = typer.Option(None, "--act", help="缺省 = 正传草稿幕（没有则最新一幕）"),
+) -> None:
+    """试调用：让该席位的实例在一幕上跑一回合，不落事件，只写调用记录。"""
+    from fireside_rehearsal.application.preview import preview_turn
+    from fireside_server.routers.agents import _default_act
+
+    c = _container()
+    try:
+        with c.uow(readonly=True) as u:
+            act_id = act or _default_act(u, channel_id)
+        p = preview_turn(
+            uow_factory=c.uow,
+            hydration=c.hydration,
+            gateway=c.gateway,
+            host=c.agent_host,
+            seat_id=seat,
+            act_id=act_id,
+            config=c.config.rehearsal,
+        )
+    except Exception as exc:  # noqa: BLE001
+        _fail(exc)
+    finally:
+        c.shutdown()
+    _out(
+        {
+            "act_id": p.act_id,
+            "inner_monologues": list(p.inner_monologues),
+            "speech": p.output.speech,
+            "action": p.output.action,
+            "tools": [t.to_dict() for t in p.trace.tool_calls],
+            "trace_id": p.trace.id,
+            "tokens": [p.trace.tokens_in, p.trace.tokens_out],
+        }
+    )
+
+
+@agents_app.command("traces")
+def agents_traces(
+    channel_id: str,
+    run: str | None = typer.Option(None, "--run"),
+    act: str | None = typer.Option(None, "--act"),
+    seat: str | None = typer.Option(None, "--seat"),
+    limit: int = typer.Option(20, "--limit"),
+) -> None:
+    """最近的调用记录（工具调用、内心独白、用量）。"""
+    from fireside_agents.application import profiles as agp
+
+    c = _container()
+    try:
+        with c.uow(readonly=True) as u:
+            traces = agp.list_traces(u, channel_id, run_id=run, act_id=act, seat_id=seat, limit=limit)
+    finally:
+        c.shutdown()
+    _out(
+        [
+            {
+                "id": t.id,
+                "role": t.role,
+                "seat_id": t.seat_id,
+                "outcome": t.outcome,
+                "dry_run": t.dry_run,
+                "tools": [x.name for x in t.tool_calls],
+                "inner_monologues": list(t.inner_monologues),
+                "tokens": [t.tokens_in, t.tokens_out],
+                "started_at": t.started_at,
+            }
+            for t in traces
+        ]
+    )
+
+
+@agents_app.command("prune")
+def agents_prune(days: int | None = typer.Option(None, "--days", help="缺省 = agents.trace_retention_days")) -> None:
+    """清掉旧的调用记录（缓存与支撑类，可清空）。"""
+    from fireside_agents.application import profiles as agp
+
+    c = _container()
+    try:
+        with c.uow() as u:
+            n = agp.prune_traces(u, days or c.config.agents.trace_retention_days)
+            u.commit()
+    finally:
+        c.shutdown()
+    _out({"pruned": n})
 
 
 @openapi_app.command("export")

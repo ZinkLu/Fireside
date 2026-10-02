@@ -1,0 +1,175 @@
+"""AC-AGT-01..08（design/10-backend/20-agents.md §7）：Agent 实例、内心独白、档案、试调用、调用记录。"""
+
+import pytest
+from fireside_llm.testing import TestProviderControl
+
+API = "/api/v1"
+
+
+@pytest.fixture()
+def sample(client):
+    return client.post(f"{API}/samples/gray-harbor/install").json()
+
+
+@pytest.fixture(autouse=True)
+def _reset_faults():
+    TestProviderControl.reset()
+    yield
+    TestProviderControl.reset()
+
+
+def _seats(client, channel_id):
+    return [s for s in client.get(f"{API}/channels/{channel_id}/seats").json() if s["role"] == "character"]
+
+
+def _events(client, channel_id, branch_id, **params):
+    screen = client.get(f"{API}/channels/{channel_id}/screen", params={"branch": branch_id, **params}).json()
+    return [e for a in screen["acts"] for e in a["events"]]
+
+
+def _author_seat(e):
+    a = e.get("author") or {}
+    return a.get("seat_id") if isinstance(a, dict) else e.get("author_seat_id")
+
+
+def test_inner_monologue_events_private_to_seat(client, sample, run_waiter):  # AC-AGT-01 / 02
+    run = client.post(f"{API}/acts/{sample['act_id']}/runs").json()
+    assert run_waiter(run["id"])["status"] == "succeeded"
+    events = _events(client, sample["channel_id"], sample["branch_id"])
+    inner = [e for e in events if e["kind"] == "inner_monologue"]
+    assert inner, "离线模型的 on_demand 档案应当每个 agent 回合想一次"
+    # 每条独白都紧挨在同一席位的言行之前，受众只有它自己
+    for e in inner:
+        assert e["audience_seat_ids"] == [_author_seat(e)]
+    seats = _seats(client, sample["channel_id"])
+    for s in seats:
+        mine = _events(client, sample["channel_id"], sample["branch_id"], as_seat=s["id"])
+        others = [e for e in mine if e["kind"] == "inner_monologue" and _author_seat(e) != s["id"]]
+        assert others == [], "角色视图里不该出现别人的念头（INV-1）"
+    # 另一席位的 hydrate 文本不含他人独白
+    a, b = seats[0], seats[1]
+    a_thoughts = {e["text"] for e in inner if _author_seat(e) == a["id"]}
+    c = client.container
+    from fireside_memory import Budget
+
+    with c.uow(readonly=True) as u:
+        ctx = c.hydration.hydrate(u, b["id"], sample["act_id"], None, Budget(model_id="test:default", context_window=200000), None)
+    # 离线脚本池里念头文本会重复，所以按出处断言：B 的上下文里的念头只来自 B 自己的事件
+    b_thoughts = [e["text"] for e in inner if _author_seat(e) == b["id"]]
+    assert all(t in b_thoughts for t in ctx.inner_thoughts)
+    assert not [e for e in ctx.recent_raw_events if e.kind == "inner_monologue"]
+    assert a_thoughts  # A 确实想过
+
+
+def test_inner_thoughts_carry_over_and_rollback(client, sample, run_waiter):  # AC-AGT-03 / 04
+    run = client.post(f"{API}/acts/{sample['act_id']}/runs").json()
+    assert run_waiter(run["id"])["status"] == "succeeded"
+    seat = _seats(client, sample["channel_id"])[0]
+    events = _events(client, sample["channel_id"], sample["branch_id"])
+    mine = [e["text"] for e in events if e["kind"] == "inner_monologue" and _author_seat(e) == seat["id"]]
+    assert mine
+    c = client.container
+    from fireside_memory import Budget
+
+    with c.uow(readonly=True) as u:
+        ctx = c.hydration.hydrate(u, seat["id"], sample["act_id"], None, Budget(model_id="test:default", context_window=200000), None)
+    assert ctx.inner_thoughts and ctx.inner_thoughts[-1] == mine[-1]
+    assert "【我心里想过】" in ctx.as_text()
+    # 推演失败回滚：独白随本 run 一起消失，调用记录保留
+    traces_before = client.get(f"{API}/channels/{sample['channel_id']}/agent-traces", params={"limit": 500}).json()
+    TestProviderControl.fail_on_call(TestProviderControl.call_count() + 6)  # 第二次 run 的第 6 次调用
+    run2 = client.post(f"{API}/acts/{sample['act_id']}/runs").json()
+    done = run_waiter(run2["id"])
+    assert done["status"] == "failed"
+    after = _events(client, sample["channel_id"], sample["branch_id"])
+    assert not [e for e in after if e.get("run_id") == run2["id"]]
+    traces = client.get(
+        f"{API}/channels/{sample['channel_id']}/agent-traces", params={"run_id": run2["id"]}
+    ).json()
+    assert traces, "失败的 run 也留下调用记录"
+    assert len(client.get(f"{API}/channels/{sample['channel_id']}/agent-traces", params={"limit": 500}).json()) > len(
+        traces_before
+    )
+
+
+def test_thinking_disabled_on_every_request(client, sample, run_waiter, monkeypatch):  # AC-AGT-05
+    from fireside_llm import _pai
+
+    seen = []
+    original = _pai.MeteredModel.request
+
+    async def spy(self, messages, model_settings, params):
+        resp = await original(self, messages, model_settings, params)
+        seen.append(self.metering.settings.get("thinking"))
+        return resp
+
+    monkeypatch.setattr(_pai.MeteredModel, "request", spy)
+    run = client.post(f"{API}/acts/{sample['act_id']}/runs").json()
+    assert run_waiter(run["id"])["status"] == "succeeded"
+    assert seen and all(v is False for v in seen)
+
+
+def test_profile_validation_and_upsert(client, sample):  # AC-AGT-06
+    cid = sample["channel_id"]
+    seat = _seats(client, cid)[0]
+    profiles = client.get(f"{API}/channels/{cid}/agents").json()
+    roles = {p["role"] for p in profiles}
+    assert roles == {"actor", "director", "narrator", "summarizer", "direction_assistant", "driver"}
+    assert all(not p["persisted"] for p in profiles)
+    bad = client.put(f"{API}/channels/{cid}/agents", json={"role": "actor", "seat_id": seat["id"], "tools": ["search_facts"]})
+    assert bad.status_code == 400 and bad.json()["code"] == "E_VALIDATION"
+    unknown = client.put(f"{API}/channels/{cid}/agents", json={"role": "director", "tools": ["nope"]})
+    assert unknown.status_code == 400
+    ok = client.put(
+        f"{API}/channels/{cid}/agents",
+        json={
+            "role": "actor",
+            "seat_id": seat["id"],
+            "worldview": "人都是为利而来",
+            "style": "冷，短句",
+            "monologue": {"mode": "every_turn", "max_chars": 80},
+        },
+    )
+    assert ok.status_code == 200, ok.text
+    p = ok.json()
+    assert p["persisted"] and p["version"] == 1 and "inner_monologue" not in p["effective_tools"]
+    again = client.put(f"{API}/channels/{cid}/agents", json={"role": "actor", "seat_id": seat["id"], "style": "更冷"})
+    assert again.json()["version"] == 2 and again.json()["worldview"] == "人都是为利而来"
+    reset = client.delete(f"{API}/channels/{cid}/agents/{p['id']}")
+    assert reset.status_code == 200 and not reset.json()["persisted"]
+
+
+def test_invoke_dry_run_writes_trace_not_events(client, sample):  # AC-AGT-07
+    cid = sample["channel_id"]
+    seat = _seats(client, cid)[0]
+    before = _events(client, cid, sample["branch_id"])
+    r = client.post(f"{API}/channels/{cid}/agents/invoke", json={"seat_id": seat["id"]})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["inner_monologues"] and (body["output"]["speech"] or body["output"]["action"])
+    assert body["trace"]["dry_run"] and [t["name"] for t in body["trace"]["tool_calls"]] == ["inner_monologue"]
+    assert _events(client, cid, sample["branch_id"]) == before
+    full = client.get(f"{API}/agent-traces/{body['trace']['id']}").json()
+    assert full["messages"] and full["output"]
+    assert not any(p.get("part_kind") == "thinking" for m in full["messages"] for p in m.get("parts", []))
+
+
+def test_every_turn_monologue_without_tool_support(client, sample, run_waiter):  # AC-AGT-08
+    cid = sample["channel_id"]
+    seat = _seats(client, cid)[0]
+    client.put(
+        f"{API}/channels/{cid}/agents",
+        json={"role": "actor", "seat_id": seat["id"], "monologue": {"mode": "every_turn", "max_chars": 60}},
+    )
+    # 去掉 test 模型的 tools 能力：实例不会拿到任何工具，独白只能由系统先想
+    c = client.container
+    spec = c.gateway.catalog.get("test:default")
+    from dataclasses import replace
+
+    c.gateway.catalog._specs["test:default"] = replace(spec, capabilities=frozenset({"json_schema"}))
+    try:
+        r = client.post(f"{API}/channels/{cid}/agents/invoke", json={"seat_id": seat["id"]}).json()
+    finally:
+        c.gateway.catalog._specs["test:default"] = spec
+    assert len(r["inner_monologues"]) == 1 and len(r["inner_monologues"][0]) <= 60
+    assert r["trace"]["tool_calls"] == []

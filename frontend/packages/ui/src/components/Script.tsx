@@ -1,4 +1,4 @@
-// 稿纸排版组件（无样式）：旁白 / 台词 / 动作 / 舞台提示 / 私下内嵌。
+// 稿纸排版组件（无样式）：旁白 / 台词 / 动作 / 内心独白 / 舞台提示 / 私下内嵌。
 import type { ReactNode } from "react";
 
 export function Narration({ children, who }: { children?: ReactNode; who?: ReactNode }) {
@@ -23,6 +23,15 @@ export function Action({ actor, children }: { actor: ReactNode; children?: React
   return (
     <p>
       <b>{actor}</b>　（{children}）
+    </p>
+  );
+}
+
+/** 内心独白：只是纯文字前缀区分，如「（心里）」。 */
+export function InnerThought({ who, label = "心里", children }: { who: ReactNode; label?: ReactNode; children?: ReactNode }) {
+  return (
+    <p>
+      <b>{who}</b>　（{label}）{children}
     </p>
   );
 }

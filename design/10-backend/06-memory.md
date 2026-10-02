@@ -74,6 +74,10 @@ HydratedContext {
 
 `as_text()`：确定性拼接（块间以固定分隔符），仅供测试与 bench 做字面比对；生产提示词由 `rehearsal` 组装。
 
+### 2.3b 内心独白（`20-agents.md §5`）
+
+`inner_monologue` 事件（受众只有作者席位）**不进段**：段是按 `(act, sub_channel)` 共享蒸馏的（D-017），混进只属于某一席位的念头会让每个角色的主段签名都不同、共享失效。`_load` 把它们分出来，`HydratedContext.inner_thoughts` 带上本角色在血统上最近 `memory.inner_thoughts_limit` 条（原文，旧 → 新），`as_text()` 渲染为"【我心里想过】"块；它们也不进"本幕"块（否则会像说出口的话）。
+
 ### 2.4 HydrationEstimate
 
 `{ est_tokens: int, pending_distills: int, pending_monologues: int, pending_compacts: int }`——由段的缓存状态与 `TokenCounter` 估算，不调用模型。

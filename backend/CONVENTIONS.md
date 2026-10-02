@@ -30,7 +30,7 @@
 - `uow` 提供：`uow.clock`、`uow.collect(event)`、以及按属性名懒加载的仓储（完整清单见 `fireside_store/uow.py::REPOSITORIES`）。各包在 `domain/ports.py` 用 `Protocol` 声明自己需要的 uow 属性（结构化子类型）。
 - **写事务必须短**：持进程内写锁。**任何模型调用（LLM / 图像 / 音频）都不得发生在写 UoW 内**。需要"读 → 调模型 → 写"的流程：只读 UoW（`uow_factory(readonly=True)`）读数据并关闭 → 调模型 → 新开写 UoW 写结果。账本与缓存由各自的独立短事务写入（见 §5）。
 - 仓储实现在 `fireside_store/repos/<ctx>.py`，类名见 `REPOSITORIES`，构造签名 `Cls(conn: sqlite3.Connection, uow)`，继承 `fireside_store.repos.base.SqliteRepo`；不 commit。sqlite 错误会被 UoW 代理翻译成 `DomainError`。
-- schema 已全部写在 `fireside_store/migrations/0001_init.sql`（核心表完整列；作业 / 元数据表 = 索引列 + `data_json`）。**需要新表 / 新列时新增 `0002_<name>.sql` 等文件**（多个 agent 并行时用各自唯一的编号段：llm/mediagen 用 0010–0019，curation/adjudication/access 0020–0029，memory/insight 0030–0039，export/import/samples 0040–0049，media 0050–0059，rehearsal/server 0060–0069），不要修改 0001。
+- schema 已全部写在 `fireside_store/migrations/0001_init.sql`（核心表完整列；作业 / 元数据表 = 索引列 + `data_json`）。**需要新表 / 新列时新增 `0002_<name>.sql` 等文件**（多个 agent 并行时用各自唯一的编号段：llm/mediagen 用 0010–0019，curation/adjudication/access 0020–0029，memory/insight 0030–0039，export/import/samples 0040–0049，media 0050–0059，rehearsal/server 0060–0069，agents 0070–0079），不要修改 0001。
 
 ## 4. 已实现的基础（可直接使用）
 
@@ -122,3 +122,11 @@ SeededRng(seed)
 
 - 用 `fireside_store.testing.make_env()` / `seed(env, preset=...)`（内存库 + 灰港小世界 + 剧本 + 首幕草稿与 ActRecord），或 `Database(":memory:")` + `migrate()` + `UnitOfWorkFactory(db, clock=FrozenClock())`；模型一律用 `fireside_llm` 的 `test` 提供方（离线、确定性）。在 llm 包完成前，可在测试里用最小的假 Gateway（实现 §5.1 的 `call` 签名）。
 - 每个包至少覆盖其设计文档 §7 中的核心验收项（AC-xxx），以集成测试为主。
+
+## 6. Agent 层（design/10-backend/20-agents.md）
+
+- 文本补全一律经 pydantic-ai（`fireside_llm._pai`）；`pydantic_ai.models.*` / `pydantic_ai.providers` 只在 `fireside_llm` 里 import（架构测试）。
+- 需要工具 / 多步的调用用 `async with gateway.metered(purpose, ctx, output_model=...) as m:` + `pydantic_ai.Agent(m.model, ...)`；一个会话 = 账本一条。无工具的单次调用继续用 `gateway.call()`（同步）/ `acall()`（异步）。
+- 工具一律 `async def`（pydantic-ai 禁止在同步工具里再起同步运行）；只读，数据只经 `SeatLens` / `AuthorLens`。
+- 不开模型 thinking（`MeteredModel` 强制 `thinking=False`）；角色的念头走 `inner_monologue` 工具与同名事件。
+- 实例一次性：`AgentHost.actor(channel_id, seat_id)` 等每次按档案现场构造，不要缓存实例对象。

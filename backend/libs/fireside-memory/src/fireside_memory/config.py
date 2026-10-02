@@ -17,3 +17,4 @@ class MemoryConfig(BaseModel):
     monologue_max_tokens: int = Field(600, ge=16)
     compact_max_tokens: int = Field(800, ge=16)
     temperature: float = Field(0.2, ge=0.0, le=2.0)
+    inner_thoughts_limit: int = Field(5, ge=0, le=50, description="hydrate 带上本角色最近几条内心独白（0 = 不带）")

@@ -15,6 +15,41 @@ MSGS = [Message("system", "你是旁白。"), Message("user", "描述酒馆。")
 CTX = CallContext(channel_id="chn_1", run_id="run_1")
 
 
+def anthropic_message(model: str, content: list, usage: dict, stop: str = "end_turn") -> dict:
+    return {
+        "id": "msg_1",
+        "type": "message",
+        "role": "assistant",
+        "model": model,
+        "content": content,
+        "stop_reason": stop,
+        "stop_sequence": None,
+        "usage": usage,
+    }
+
+
+def openai_completion(model: str, content: str, prompt_tokens: int, completion_tokens: int) -> dict:
+    return {
+        "id": "chatcmpl-1",
+        "object": "chat.completion",
+        "created": 1700000000,
+        "model": model,
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
+        "usage": {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": prompt_tokens + completion_tokens,
+        },
+    }
+
+
+def system_text(body: dict) -> str:
+    sysv = body.get("system")
+    if isinstance(sysv, list):
+        return "".join(b.get("text", "") for b in sysv)
+    return sysv or ""
+
+
 class Out(BaseModel):
     speech: str
 
@@ -30,20 +65,25 @@ def anthropic_server(calls: list):
         if "tools" in body:
             return httpx.Response(
                 200,
-                json={
-                    "model": body["model"],
-                    "stop_reason": "tool_use",
-                    "content": [{"type": "tool_use", "name": body["tools"][0]["name"], "input": {"speech": "你好"}}],
-                    "usage": {"input_tokens": 100, "output_tokens": 20},
-                },
+                json=anthropic_message(
+                    body["model"],
+                    [
+                        {
+                            "type": "tool_use",
+                            "id": "toolu_1",
+                            "name": body["tools"][0]["name"],
+                            "input": {"speech": "你好"},
+                        }
+                    ],
+                    {"input_tokens": 100, "output_tokens": 20},
+                    stop="tool_use",
+                ),
             )
         return httpx.Response(
             200,
-            json={
-                "model": body["model"],
-                "content": [{"type": "text", "text": "雾很大。"}],
-                "usage": {"input_tokens": 50, "output_tokens": 10},
-            },
+            json=anthropic_message(
+                body["model"], [{"type": "text", "text": "雾很大。"}], {"input_tokens": 50, "output_tokens": 10}
+            ),
         )
 
     return httpx.MockTransport(handler)
@@ -59,7 +99,8 @@ def test_anthropic_ping_and_call(env, make_gateway, usage_rows):  # AC-LLM-01
     assert text == "雾很大。" and usage.model == "anthropic:claude-sonnet-4-5"
     assert usage.cost_usd_micros == 50 * 3 + 10 * 15  # 3$/15$ per 1M
     body = json.loads(calls[-1].content)
-    assert body["system"] == "你是旁白。" and body["model"] == "claude-sonnet-4-5"
+    assert system_text(body) == "你是旁白。" and body["model"] == "claude-sonnet-4-5"
+    assert "thinking" not in body  # thinking 一律关闭（D-055）
     out, _ = gw.call(Purpose.actor_turn, MSGS, ctx=CTX, output_schema=Out)
     assert out == Out(speech="你好")
     assert usage_rows(env)[0].provider == "anthropic"
@@ -80,14 +121,7 @@ def test_openai_json_schema(make_gateway):
     def handler(req: httpx.Request) -> httpx.Response:
         body = json.loads(req.content)
         seen.append(body)
-        return httpx.Response(
-            200,
-            json={
-                "model": body["model"],
-                "choices": [{"message": {"content": '{"speech": "好"}'}, "finish_reason": "stop"}],
-                "usage": {"prompt_tokens": 10, "completion_tokens": 3},
-            },
-        )
+        return httpx.Response(200, json=openai_completion(body["model"], '{"speech": "好"}', 10, 3))
 
     cfg = LlmConfig(routing=RoutingConfig(tier_model={"standard": "openai:gpt-4.1-mini"}))
     gw = make_gateway(
@@ -106,14 +140,7 @@ def compat_server(state: dict):
             return httpx.Response(200, json={"data": [{"id": "qwen2.5:7b"}, {"id": "llama3:8b"}]})
         body = json.loads(req.content)
         state.setdefault("bodies", []).append(body)
-        return httpx.Response(
-            200,
-            json={
-                "model": body["model"],
-                "choices": [{"message": {"content": '{"speech": "本地回答"}'}, "finish_reason": "stop"}],
-                "usage": {"prompt_tokens": 7, "completion_tokens": 2},
-            },
-        )
+        return httpx.Response(200, json=openai_completion(body["model"], '{"speech": "本地回答"}', 7, 2))
 
     return httpx.MockTransport(handler)
 
@@ -132,9 +159,11 @@ def test_openai_compatible_discovery_and_offline(env, make_gateway, usage_rows):
     assert all(s.tier == "local" and s.price_in == 0 and s.local for s in local.values())
     out, usage = gw.call(Purpose.distill, MSGS, ctx=CTX, output_schema=Out)
     assert out.speech == "本地回答" and usage.cost_usd_micros == 0 and usage.model == "ollama:qwen2.5:7b"
-    # 无 json_schema 能力 → schema 附在 system 消息里
-    assert "JSON schema" in state["bodies"][0]["messages"][-1]["content"]
-    assert "response_format" not in state["bodies"][0]
+    # 无 json_schema / tools 能力 → schema 写进提示词，后校验（PromptedOutput）
+    sent = json.dumps(state["bodies"][0]["messages"], ensure_ascii=False)
+    assert "speech" in sent and "schema" in sent.lower()
+    assert state["bodies"][0].get("response_format", {}).get("type") != "json_schema"
+    assert "tools" not in state["bodies"][0]
     # 服务器关闭 → 重试后 E_PROVIDER_UNAVAILABLE(unreachable)
     state["down"] = True
     with pytest.raises(DomainError) as ei:
@@ -182,12 +211,7 @@ def test_retry_after_honored_and_capped(make_gateway):
         if n["i"] == 2:
             return httpx.Response(503, headers={"retry-after": "999"}, json={})
         return httpx.Response(
-            200,
-            json={
-                "model": "m",
-                "content": [{"type": "text", "text": "ok"}],
-                "usage": {"input_tokens": 1, "output_tokens": 1},
-            },
+            200, json=anthropic_message("m", [{"type": "text", "text": "ok"}], {"input_tokens": 1, "output_tokens": 1})
         )
 
     sleeps: list[float] = []

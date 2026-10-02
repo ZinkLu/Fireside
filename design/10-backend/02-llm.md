@@ -191,6 +191,31 @@ fireside_llm/
 
 适配器构造只在 `gateway.py` 的工厂中发生（`_providers` 前缀 + 架构测试保证无绕过路径）。
 
+#### 4.1b 补全走 pydantic-ai（D-053）
+
+文本补全（`Gateway.call` 与 `Gateway.model`）一律经 `pydantic-ai-slim` 的模型类发出；上表的 httpx 适配器只保留 `ping` / `list_models` / `embed`。
+
+```
+pai.build_model(spec, endpoint, key)        # 本包内唯一构造点（_pai_models.py）
+  anthropic         → AnthropicModel(spec.api_model, provider=AnthropicProvider(api_key, base_url))
+  openai            → OpenAIChatModel(spec.api_model, provider=OpenAIProvider(api_key, base_url))
+  openai_compatible → OpenAIChatModel(spec.api_model, provider=OpenAIProvider(base_url, api_key or "local"))
+  test              → FunctionModel(离线脚本生成器)（§4.8；同一个 TestAdapter 产出，确定性不变）
+
+MeteredModel(WrapperModel)                  # Gateway.model(purpose, ctx, output_model?) 的返回值
+  request(): llm_call_count+1 → TestProviderControl 闸 → ctx.cancel_check() → 上下文超窗兜底
+             → limiter.slot(provider) → 重试（ModelHTTPError 429/5xx、连接错误为 Transient）
+             → 每次请求一条 UsageRecord（finally，成败都记；上一条请求含 RetryPromptPart 则 outcome=repaired）
+  model_settings 强制 thinking=False（20-agents.md §3）
+
+Gateway.call(purpose, messages, ctx, output_schema?)   # 签名不变，供无工具的单次调用使用
+  = pydantic_ai.Agent(model=self.model(...), output_type=ToolOutput|PromptedOutput(schema), output_retries=1)
+      .run_sync(最后一条 user 消息, message_history=其余, instructions=system 消息)
+  有 tools 能力 → ToolOutput；否则 → PromptedOutput（提示词 + 后校验）；输出校验失败重试一次后 → E_MODEL_OUTPUT_INVALID
+```
+
+`pydantic_ai.models.anthropic/openai` 与 `pydantic_ai.providers` 只允许在 `fireside_llm` 内 import（`only-gateways-talk-to-providers` 合同扩展）；`pydantic_ai` 的核心（`Agent`、`RunContext`、`Tool`、消息类型）允许 `fireside_agents` 使用。
+
 ### 4.2 模型目录
 
 - 内置 `catalog.json`：`{id, provider, tier, context_window, price_in, price_out, capabilities}` 列表。**价格与模型 id 随发行版更新；文档不写具体数字**，实施时以提供方公开定价为准，并在 `fireside doctor` 中提示"目录版本"。

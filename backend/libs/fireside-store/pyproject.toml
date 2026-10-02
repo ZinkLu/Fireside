@@ -12,6 +12,7 @@ dependencies = [
     "fireside-channel",
     "fireside-memory",
     "fireside-rehearsal",
+    "fireside-agents",
     "fireside-curation",
     "fireside-insight",
     "fireside-export",
@@ -32,6 +33,7 @@ fireside-timeline = { workspace = true }
 fireside-channel = { workspace = true }
 fireside-memory = { workspace = true }
 fireside-rehearsal = { workspace = true }
+fireside-agents = { workspace = true }
 fireside-curation = { workspace = true }
 fireside-insight = { workspace = true }
 fireside-export = { workspace = true }

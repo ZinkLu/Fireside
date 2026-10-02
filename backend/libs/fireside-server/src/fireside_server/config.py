@@ -13,6 +13,7 @@ from typing import Any, Literal
 
 from fireside_access.config import AccessConfig
 from fireside_adjudication.config import AdjudicationConfig
+from fireside_agents.config import AgentsConfig
 from fireside_channel.config import ChannelConfig
 from fireside_export.config import ExportConfig
 from fireside_import.config import ImportConfig
@@ -101,6 +102,7 @@ class FiresideConfig(BaseModel):
     mediagen: MediagenConfig = Field(default_factory=MediagenConfig)
     media: MediaConfig = Field(default_factory=MediaConfig)
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
+    agents: AgentsConfig = Field(default_factory=AgentsConfig)
     insight: InsightConfig = Field(default_factory=InsightConfig)
     rehearsal: RehearsalConfig = Field(default_factory=RehearsalConfig)
     channel: ChannelConfig = Field(default_factory=ChannelConfig)

@@ -23,6 +23,8 @@ export type BindingId = string;
 export type StylePresetId = string;
 export type GenerationId = string;
 export type PrincipalId = string;
+export type AgentProfileId = string;
+export type AgentTraceId = string;
 
 export interface Page<T> {
   items: T[];
@@ -260,7 +262,9 @@ export interface SubChannel {
 
 export type EventKind =
   | "narration" | "speech" | "action" | "direction_note" | "degraded_summary"
-  | "adjudication_process" | "adjudication_result" | "ooc" | "system" | "request";
+  | "adjudication_process" | "adjudication_result" | "ooc" | "system" | "request"
+  /** 角色的内心独白：受众只有本席位（作者视图看全部） */
+  | "inner_monologue";
 export interface Event {
   id: EventId;
   channel_id: ChannelId;
@@ -558,6 +562,98 @@ export interface Diagnostics {
   ooc_unclassified?: number;
   thresholds?: { suspension: number; dead_fact: number };
   note?: string | null;
+}
+
+// ───────── agents（Agent 实例档案 / 试调用 / trace，作者专用）─────────
+export type AgentRole = "actor" | "director" | "narrator" | "summarizer" | "direction_assistant" | "driver";
+export type MonologueMode = "off" | "on_demand" | "every_turn";
+export interface MonologuePolicy {
+  mode: MonologueMode;
+  /** 40..2000，缺省 240 */
+  max_chars: number;
+}
+export interface AgentProfile {
+  id: AgentProfileId;
+  channel_id: ChannelId;
+  role: AgentRole;
+  seat_id?: SeatId | null;
+  worldview: string;
+  style: string;
+  instructions: string;
+  /** 档案里写的工具；空 = 角色缺省 */
+  tools: string[];
+  /** 实际会提供给实例的工具 */
+  effective_tools: string[];
+  monologue: MonologuePolicy;
+  max_tool_calls: number;
+  version: number;
+  /** false = 缺省档案，尚未写库 */
+  persisted: boolean;
+  updated_at?: string | null;
+}
+export interface AgentProfileIn {
+  role: AgentRole;
+  seat_id?: SeatId | null;
+  worldview?: string | null;
+  style?: string | null;
+  instructions?: string | null;
+  tools?: string[] | null;
+  monologue?: MonologuePolicy | null;
+  /** 0..16 */
+  max_tool_calls?: number | null;
+}
+export interface ToolCall {
+  name: string;
+  args?: Record<string, unknown>;
+  result_preview?: string;
+  ms?: number;
+  error?: string | null;
+}
+export interface AgentTraceSummary {
+  id: AgentTraceId;
+  role: AgentRole;
+  purpose: string;
+  outcome: "ok" | "failed" | "cancelled";
+  seat_id?: SeatId | null;
+  run_id?: RunId | null;
+  act_id?: ActId | null;
+  profile_id?: AgentProfileId | null;
+  profile_version?: number | null;
+  dry_run?: boolean;
+  tool_calls: ToolCall[];
+  inner_monologues: string[];
+  requests?: number;
+  tokens_in?: number;
+  tokens_out?: number;
+  cost_usd_micros?: number;
+  error?: string | null;
+  started_at: string;
+  ended_at: string;
+}
+export interface AgentTrace extends AgentTraceSummary {
+  output?: Record<string, unknown> | null;
+  /** pydantic-ai 消息（thinking 已剔除）；未保存时为 null */
+  messages?: Array<Record<string, unknown>> | null;
+}
+export interface AgentTraceQuery {
+  run_id?: RunId;
+  act_id?: ActId;
+  seat_id?: SeatId;
+  /** 1..500，缺省 50 */
+  limit?: number;
+}
+export interface InvokeIn {
+  seat_id: SeatId;
+  /** 缺省 = 正传上的草稿幕（没有草稿则用正传最新一幕） */
+  act_id?: ActId | null;
+}
+export interface InvokeOut {
+  seat_id: SeatId;
+  act_id: ActId;
+  output: { speech?: string | null; action?: string | null };
+  inner_monologues: string[];
+  context_tokens: number;
+  trace: AgentTraceSummary;
 }
 
 // ───────── export / import ─────────

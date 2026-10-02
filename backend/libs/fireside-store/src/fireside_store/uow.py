@@ -69,6 +69,9 @@ REPOSITORIES: dict[str, str] = {
     "principals": "repos.access:SqlitePrincipalRepository",
     "sessions": "repos.access:SqliteSessionRepository",
     "invites": "repos.access:SqliteInviteRepository",
+    # agents（20-agents.md §6）
+    "agent_profiles": "repos.agents:SqliteAgentProfileRepository",
+    "agent_traces": "repos.agents:SqliteAgentTraceRepository",
     # 设置与示例安装记录
     "settings": "repos.settings:SqliteSettingsRepository",
     "sample_installs": "repos.settings:SqliteSampleInstallRepository",

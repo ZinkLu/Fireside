@@ -14,6 +14,7 @@ class Purpose(StrEnum):
     summary = "summary"
     distill = "distill"
     monologue = "monologue"
+    inner_monologue = "inner_monologue"  # 角色实例回合中的内心独白（20-agents.md §4.2），不是 memory 的段独白
     classify_action = "classify_action"
     classify_ooc = "classify_ooc"
     conflict_semantic = "conflict_semantic"
@@ -47,6 +48,7 @@ DEFAULT_PURPOSE_TIER: Final[Mapping[Purpose, Tier]] = {
     Purpose.summary: Tier.strong,
     Purpose.distill: Tier.cheap,
     Purpose.monologue: Tier.cheap,
+    Purpose.inner_monologue: Tier.cheap,
     Purpose.classify_action: Tier.cheap,
     Purpose.classify_ooc: Tier.cheap,
     Purpose.conflict_semantic: Tier.standard,

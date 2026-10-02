@@ -10,6 +10,7 @@ const NAV: Array<{ to: string; label: string; feature?: Feature }> = [
   { to: "lines", label: terms.branch, feature: "lines" },
   { to: "compare", label: terms.compare, feature: "compare" },
   { to: "insights", label: "诊断", feature: "insights" },
+  { to: "agents", label: terms.agents, feature: "agents" },
   { to: "world", label: terms.world },
   { to: "export", label: "导出", feature: "export" },
   { to: "settings", label: "设置", feature: "channelSettings" },

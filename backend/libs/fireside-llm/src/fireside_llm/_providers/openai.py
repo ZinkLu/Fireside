@@ -1,4 +1,4 @@
-"""OpenAI Chat Completions 适配器（``response_format: json_schema``）。OpenAI 兼容端点继承它。"""
+"""OpenAI 适配器（httpx；补全走 pydantic-ai，这里只做 ping / list_models / embed）。OpenAI 兼容端点继承它。"""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx
 
-from fireside_llm._providers.base import CompletionRequest, CompletionResult, EmbeddingResult, KeyFn
+from fireside_llm._providers.base import EmbeddingResult, KeyFn
 from fireside_llm.config import ProviderEndpoint
 from fireside_llm.errors import ProviderFailure, ProviderRejected, ProviderUnavailable
 from fireside_llm.http import guarded, make_client, raise_for_status
@@ -49,44 +49,6 @@ class OpenAIAdapter:
 
     def _url(self, path: str) -> str:
         return path.lstrip("/")  # 相对 base_url（base_url 已含 /v1）
-
-    def complete(self, req: CompletionRequest) -> CompletionResult:
-        headers = self._headers()
-        body: dict[str, Any] = {
-            "model": req.spec.api_model,
-            "messages": [{"role": m.role, "content": m.content} for m in req.messages],
-            "max_tokens": req.max_tokens,
-        }
-        if req.temperature is not None:
-            body["temperature"] = req.temperature
-        if req.json_schema is not None and req.native_schema:
-            body["response_format"] = {
-                "type": "json_schema",
-                "json_schema": {"name": req.schema_name or "output", "schema": req.json_schema, "strict": False},
-            }
-        logger.debug(
-            "%s complete model=%s msgs=%d schema=%s", self.name, req.spec.api_model, len(req.messages), req.schema_name
-        )
-        resp = guarded(
-            self.name,
-            lambda: self.client.post(self._url("/chat/completions"), json=body, headers=headers, timeout=req.timeout_s),
-        )
-        raise_for_status(resp, self.name)
-        data = resp.json()
-        choices = data.get("choices") or []
-        if not choices:
-            raise ProviderRejected(self.name, "no choices in response", status=resp.status_code)
-        msg = choices[0].get("message") or {}
-        if msg.get("refusal"):
-            raise ProviderRejected(self.name, str(msg.get("refusal")), status=resp.status_code, reason="content_policy")
-        usage = data.get("usage") or {}
-        return CompletionResult(
-            text=msg.get("content") or "",
-            tokens_in=int(usage.get("prompt_tokens", 0)),
-            tokens_out=int(usage.get("completion_tokens", 0)),
-            model=data.get("model"),
-            finish_reason=choices[0].get("finish_reason"),
-        )
 
     def embed(self, spec: ModelSpec, texts: Sequence[str], *, timeout_s: float) -> EmbeddingResult:
         headers = self._headers()

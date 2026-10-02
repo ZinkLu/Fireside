@@ -39,7 +39,7 @@ from fireside_memory.domain.context import (
 from fireside_memory.domain.keys import CompactKey, DistillKey, EmbedKey, MonologueKey
 from fireside_memory.domain.ports import CacheStore, Compactor, Distiller, Embedder, Monologuer, TokenCounter
 from fireside_memory.domain.retrieval import cosine, is_own, lexical_scores, rank_known_facts
-from fireside_memory.domain.segment import EventView, Segment, segmentize
+from fireside_memory.domain.segment import INNER_MONOLOGUE, EventView, Segment, inner_tail, segmentize
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +72,7 @@ class _Inputs:
     events: tuple[EventView, ...]
     current: tuple[EventView, ...]
     segments: tuple[Segment, ...]
+    inner: tuple[EventView, ...] = ()
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -200,7 +201,10 @@ class HydrationService:
                 structured=e.content.structured,
             )
 
-        events = tuple(view(e) for e in raw_events)
+        all_events = tuple(view(e) for e in raw_events)
+        # 内心独白（20-agents.md §5）：只属于本角色，不进段（不破坏 D-017 的按段共享），单独成块
+        inner = tuple(e for e in all_events if e.kind == INNER_MONOLOGUE and e.author_seat_id == seat_id)
+        events = tuple(e for e in all_events if e.kind != INNER_MONOLOGUE)
         current = tuple(e for e in events if e.act_id == act_id)
         past = [e for e in events if e.act_id != act_id]
         segments = tuple(segmentize(past, lineage))
@@ -229,6 +233,7 @@ class HydrationService:
             events=events,
             current=current,
             segments=segments,
+            inner=inner,
             extra={"entity_names": ents},
         )
 
@@ -442,8 +447,11 @@ class HydrationService:
             compact=lambda bs: self._compact_blocks(bs, inp, attribution, stats),
             compact_current=lambda es: self._compact_current(es, inp, attribution, stats),
         )
+        n_inner = self._config.inner_thoughts_limit
+        inner_thoughts = tuple(e.text for e in inner_tail(inp.inner, n_inner))
+        inner_tokens = sum(count(t) for t in inner_thoughts)
         meta = HydrationMeta(
-            tokens_total=result.tokens_total,
+            tokens_total=result.tokens_total + inner_tokens,
             tokens_by_block=dict(result.tokens_by_block),
             cache_hits=stats.hits,
             cache_misses=stats.misses,
@@ -462,6 +470,7 @@ class HydrationService:
             beliefs=result.beliefs,
             memory_segments=result.blocks,
             recent_raw_events=result.recent,
+            inner_thoughts=inner_thoughts,
             meta=meta,
         )
         logger.info(

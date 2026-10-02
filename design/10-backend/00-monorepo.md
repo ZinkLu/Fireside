@@ -14,6 +14,7 @@ backend/
 │   ├── fireside-timeline/    # 幕树、分支、正传
 │   ├── fireside-channel/     # channel、权限矩阵、席位、子 channel、事件、受众、降级摘要
 │   ├── fireside-memory/      # hydration、分段蒸馏、独白、预算装填
+│   ├── fireside-agents/      # Agent 实例：档案、pydantic-ai 组装、工具、内心独白、调用记录
 │   ├── fireside-rehearsal/   # 方向、计划、run、Agent 端口、总结、候选、报价、自动推进
 │   ├── fireside-curation/    # 候选决策、冲突、pick / promote / revise / retract、批注
 │   ├── fireside-insight/     # 提醒、对照、衰减、悬置、死设定、桌外信号、折叠
@@ -62,7 +63,7 @@ layers =
     fireside_server
     fireside_store
     fireside_rehearsal | fireside_export | fireside_import | fireside_media
-    fireside_memory | fireside_curation | fireside_insight | fireside_adjudication | fireside_access | fireside_mediagen
+    fireside_memory | fireside_agents | fireside_curation | fireside_insight | fireside_adjudication | fireside_access | fireside_mediagen
     fireside_world | fireside_timeline | fireside_channel | fireside_llm | fireside_samples
     fireside_kernel
 
@@ -79,7 +80,8 @@ type = forbidden
 source_modules = fireside_kernel, fireside_world, fireside_timeline, fireside_channel, fireside_memory, fireside_rehearsal,
                  fireside_curation, fireside_insight, fireside_export, fireside_import, fireside_media, fireside_adjudication, fireside_access,
                  fireside_store, fireside_server, fireside_cli
-forbidden_modules = anthropic, openai, replicate, elevenlabs, stability_sdk
+forbidden_modules = anthropic, openai, replicate, elevenlabs, stability_sdk, pydantic_ai.models.anthropic,
+                    pydantic_ai.models.openai, pydantic_ai.providers
 ```
 
 层内 `|` 表示同层互不依赖。细化的允许边（如 `rehearsal → curation`、`mediagen → llm`、`media → mediagen`）以 `04-architecture.md §3` 为准，layers 合同保证不出现反向边。`mediagen` 在 `llm` 之上一层，因为它复用 `llm` 的账本、密钥与重试原语；`media` 与 `export` 同层互不 import，导出取素材走 `AssetQuery` 端口（`store` 实现）。

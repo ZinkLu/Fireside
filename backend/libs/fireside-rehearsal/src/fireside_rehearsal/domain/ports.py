@@ -1,66 +1,18 @@
-"""rehearsal 端口（07-rehearsal.md §3）。Agent 端口是无状态服务：输入全部来自本回合（INV-2）。"""
+"""rehearsal 端口（07-rehearsal.md §3）。Agent 端口是无状态服务：输入全部来自本回合（INV-2）。
+
+``SeatInfo`` / ``StateDigest`` / ``TurnHints`` 定义在 ``fireside_agents.contracts``（实例层也要用），这里再导出。
+"""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Protocol
 
+from fireside_agents.contracts import SeatInfo, StateDigest, TurnHints
 from fireside_kernel.uow import UnitOfWork
 
 from fireside_rehearsal.domain.model import Direction, Summary
-
-
-@dataclass(frozen=True, kw_only=True)
-class SeatInfo:
-    seat_id: str
-    entity_id: str | None
-    name: str
-    persona: str = ""
-    occupant_kind: str = "agent"
-
-
-@dataclass(frozen=True, kw_only=True)
-class StateDigest:
-    """驱动席侧的全知摘要（作者视图，不受 INV-1 约束；零模型调用）。"""
-
-    effective_facts: list[str] = field(default_factory=list)
-    recent_summaries: list[dict[str, Any]] = field(default_factory=list)
-    current_act_events: list[str] = field(default_factory=list)
-    cast: list[SeatInfo] = field(default_factory=list)
-    scene: str = ""
-    entity_index: list[str] = field(default_factory=list)  # "名字(ent_id)"
-
-    def as_text(self) -> str:
-        parts = []
-        if self.scene:
-            parts.append("场次：" + self.scene)
-        if self.cast:
-            parts.append("在场：" + "、".join(f"{c.name}（{c.persona}）" if c.persona else c.name for c in self.cast))
-        if self.effective_facts:
-            parts.append("此刻作数的设定：\n" + "\n".join(f"- {f}" for f in self.effective_facts))
-        if self.recent_summaries:
-            lines = []
-            for s in self.recent_summaries:
-                ach = "；".join(a.get("goal", "") + "：" + a.get("status", "") for a in s.get("achievement", []))
-                lines.append(f"- 第{s.get('depth')}幕：{ach}")
-            parts.append("前几幕：\n" + "\n".join(lines))
-        if self.current_act_events:
-            parts.append("本幕到目前为止：\n" + "\n".join(self.current_act_events))
-        return "\n\n".join(parts)
-
-
-@dataclass(frozen=True, kw_only=True)
-class TurnHints:
-    is_key_act: bool = False
-    persona_kind: str = "character"
-    player_persona: dict[str, Any] | None = None
-    after_check_result: bool = False
-    scope_label: str = "公开场合"
-    allow_check: bool = False
-    allow_private_request: bool = False
-    present: list[SeatInfo] = field(default_factory=list)
-    entity_index: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -70,6 +22,7 @@ class TurnResult:
     structured: dict[str, Any] | None = None
     request_sub_channel: dict[str, Any] | None = None
     check_request: dict[str, Any] | None = None
+    inner_monologues: tuple[str, ...] = ()  # 本回合的内心独白（落成受众仅本席位的事件，20-agents.md §5）
 
 
 class ActorAgent(Protocol):
@@ -116,3 +69,18 @@ class RehearsalUow(UnitOfWork, Protocol):
     seats: Any
     events: Any
     entities: Any
+
+
+__all__ = [
+    "ActorAgent",
+    "DirectionAssistant",
+    "DirectorAgent",
+    "DriverAgent",
+    "NarratorAgent",
+    "RehearsalUow",
+    "SeatInfo",
+    "StateDigest",
+    "SummaryAgent",
+    "TurnHints",
+    "TurnResult",
+]

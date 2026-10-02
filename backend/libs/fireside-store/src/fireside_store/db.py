@@ -103,12 +103,21 @@ class Database:
                     return report
                 if applied and not self.is_memory:
                     report.backup = str(self.backup())
+                # 表重建类迁移（SQLite 改不了 CHECK）需要外键关闭：DROP TABLE 的隐式删除不能级联。
+                # 外键开关在事务内无效，所以在事务外关；每个迁移提交前跑 foreign_key_check 兜底。
+                conn.execute("PRAGMA foreign_keys = OFF")
                 for version, name, sql in pending:
                     logger.info("applying migration %s", name)
                     try:
                         conn.execute("BEGIN IMMEDIATE")
                         for stmt in _split_sql(sql):
                             conn.execute(stmt)
+                        violations = conn.execute("PRAGMA foreign_key_check").fetchall()
+                        if violations:
+                            raise sqlite3.IntegrityError(
+                                f"migration {name} left {len(violations)} foreign key violation(s): "
+                                f"{[tuple(v) for v in violations[:5]]}"
+                            )
                         conn.execute(
                             "INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)",
                             (version, name, _now()),

@@ -10,12 +10,12 @@ export const asSeatOf = (v: ViewMode): AsSeat => (v.kind === "seat" ? v.seatId :
 export type Feature =
   | "direction" | "summary" | "candidates" | "conflicts" | "reminders" | "annotations"
   | "lines" | "compare" | "insights" | "export" | "channelSettings" | "secretFacts" | "usage"
-  | "runControls" | "seatSwitch" | "privateInsetOthers" | "directorNotes" | "globalSettings" | "study";
+  | "runControls" | "seatSwitch" | "privateInsetOthers" | "directorNotes" | "globalSettings" | "study" | "agents";
 
 const seatHidden: ReadonlySet<Feature> = new Set<Feature>([
   "direction", "summary", "candidates", "conflicts", "reminders", "annotations",
   "lines", "compare", "insights", "export", "channelSettings", "secretFacts", "usage",
-  "runControls", "seatSwitch", "privateInsetOthers", "directorNotes",
+  "runControls", "seatSwitch", "privateInsetOthers", "directorNotes", "agents",
 ]);
 
 /** 只决定"显示什么"；"给什么"由服务端 as_seat 决定。 */

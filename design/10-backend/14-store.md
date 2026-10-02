@@ -268,6 +268,8 @@ CREATE VIRTUAL TABLE events_fts USING fts5(text,             content='events', c
 - `migrations/NNNN_<name>.sql`，每文件一个事务；`schema_migrations` 记录已应用版本；`migrate()` 只应用缺失版本，重复执行无变化。
 - 迁移前：若存在未应用版本 → `VACUUM INTO '<db>.bak-<ts>'`；保留最近 5 个备份。
 - `0001_init.sql` = §4.3–4.6 全部；`sqlite-vec` 相关 DDL 在 `db.py` 按扩展可用性动态执行（不进迁移文件，避免环境差异导致迁移失败）。
+- **表重建类迁移**（SQLite 改不了 CHECK，如 `0070_agents.sql` 给 `events.kind` 加 `inner_monologue`）：迁移器在事务外 `PRAGMA foreign_keys=OFF`，每个迁移提交前跑 `PRAGMA foreign_key_check`，有违例即回滚；重建保留 `rowid`（`events_fts` 按 rowid 对齐），并重建该表的索引与触发器；改名步骤用 `legacy_alter_table=ON`（其他表的触发器按名字引用它）。
+- 编号段：`0070–0079` 归 agents（`20-agents.md §6`：`agent_profiles` 元数据类、`agent_traces` 缓存与支撑类）。
 - `backup(to)`：在线 `VACUUM INTO`（WAL 安全）。
 - `integrity_check()`：`PRAGMA integrity_check` + `PRAGMA foreign_key_check`，`fireside doctor` 调用。
 

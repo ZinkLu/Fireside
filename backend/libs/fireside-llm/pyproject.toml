@@ -7,6 +7,7 @@ dependencies = [
     "fireside-kernel",
     "httpx>=0.27.0",
     "pydantic>=2.9.0",
+    "pydantic-ai-slim[anthropic,openai]>=1.0.0",
     "pyyaml>=6.0",
 ]
 

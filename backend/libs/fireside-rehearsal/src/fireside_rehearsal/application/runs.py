@@ -40,7 +40,8 @@ from fireside_world.domain.predicates import DEFAULT_REGISTRY, PredicateRegistry
 from fireside_rehearsal.application import preconditions
 from fireside_rehearsal.application.acts import ensure_record
 from fireside_rehearsal.application.cast import UowCastProvider, UowEntityProbe
-from fireside_rehearsal.application.digest import build_digest, entity_index, seat_infos
+from fireside_rehearsal.application.digest import INNER_KINDS, build_digest, entity_index, seat_infos
+from fireside_rehearsal.application.lenses import UowSeatLens
 from fireside_rehearsal.config import RehearsalConfig
 from fireside_rehearsal.domain.model import (
     ActPlan,
@@ -515,6 +516,7 @@ class RunExecutor:
             is_key_act=ld.record.is_key_act,
             model_override=model_override,
             tier_overrides=tier_overrides or None,
+            cancel_check=lambda: self.coordinator.check(run.id),  # 工具循环里每步都能被取消
         )
 
     # -------------------------------------------------------------- 演出
@@ -710,6 +712,18 @@ class RunExecutor:
         if phase.scope != "main":
             others = [ld.infos[s].name for s in phase.seat_order if s != seat_id and s in ld.infos]
             scope_label = f"与{'、'.join(others)}的私下谈话中"
+        info = ld.infos[seat_id]
+        lens = UowSeatLens(
+            self.uow_factory,
+            seat_id=seat_id,
+            entity_id=info.entity_id or "",
+            name=info.name,
+            channel_id=run.channel_id,
+            world_id=ld.channel.world_id,
+            act_id=run.act_id,
+            upto_seq=upto,
+            surroundings=f"{scope_label}；在场：{'、'.join(p.name for p in present) or '只有你'}",
+        )
         occ = ld.seats[seat_id].occupant
         hints = TurnHints(
             is_key_act=ld.record.is_key_act,
@@ -721,6 +735,7 @@ class RunExecutor:
             allow_private_request=ld.matrix.private_channel and phase.scope == "main",
             present=present,
             entity_index=ents,
+            lens=lens,
         )
         self.coordinator.check(run.id)
         out: TurnResult = self.agents.actor.take_turn(hctx, ld.infos[seat_id], hints, ctx)
@@ -730,6 +745,20 @@ class RunExecutor:
         with self.uow_factory() as u:
             cast = UowCastProvider(u)
             sub_id = None if phase.scope == "main" else phase.scope
+            # 先写念头、再写言行（20-agents.md §4.2）；念头的受众只有本席位
+            for thought in out.inner_monologues:
+                if thought.strip():
+                    ch_events.append_event(
+                        u,
+                        cast,
+                        channel_id=run.channel_id,
+                        act_id=run.act_id,
+                        kind="inner_monologue",
+                        author=Author.seat(seat_id),
+                        content=Content(text=thought.strip()),
+                        sub_channel_id=sub_id,
+                        run_id=run.id,
+                    )
             for kind, text in (("speech", out.speech), ("action", out.action)):
                 if text:
                     ch_events.append_event(
@@ -766,9 +795,10 @@ class RunExecutor:
                 check_result = self._adjudicate(u, run, ld, seat_id, out.check_request)
             u.commit()
         logger.info(
-            "agent turn done run=%s seat=%s speech=%s action=%s check=%s",
+            "agent turn done run=%s seat=%s inner=%d speech=%s action=%s check=%s",
             run.id,
             seat_id,
+            len(out.inner_monologues),
             bool(out.speech),
             bool(out.action),
             bool(out.check_request),
@@ -854,7 +884,8 @@ class RunExecutor:
         with self.uow_factory(readonly=True) as u:
             run = get_run(u, run_id)
             ld = self._load(u, run)
-            events = author_view_events(u, [run.act_id])
+            # 念头不是世界里发生的事，不产生设定候选（20-agents.md §5）
+            events = [e for e in author_view_events(u, [run.act_id]) if e.kind not in INNER_KINDS]
             facts = effective_on_lineage(u, ld.channel.world_id, ld.channel.id, ld.lineage)
             digest = build_digest(u, run.act_id)
         raw: Summary = self.agents.summary.summarize(ld.record.direction, events, facts, digest, self._ctx(ld, run))

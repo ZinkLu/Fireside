@@ -23,6 +23,7 @@ from fireside_server.problems import problem
 from fireside_server.routers import (
     access,
     acts,
+    agents,
     channels,
     curation,
     health,
@@ -138,6 +139,7 @@ def create_app(
         acts.sub_router,
         curation.router,
         insight.router,
+        agents.router,
         transfer.router,
         media.router,
         settings.router,

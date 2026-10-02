@@ -1,6 +1,6 @@
 import type { Event, ScreenView } from "@fireside/api-client";
 import { actDepthLabel, canSee, terms } from "@fireside/domain";
-import { Action, Collapsible, Narration, PrivateInset, Speech, StageCue } from "@fireside/ui";
+import { Action, Collapsible, InnerThought, Narration, PrivateInset, Speech, StageCue } from "@fireside/ui";
 import type { ReactNode } from "react";
 import { useChannelScope } from "../../shared/view/channelScope";
 
@@ -32,6 +32,8 @@ export function EventLine({ e, seatName }: { e: Event; seatName: (id: string) =>
       return <Speech speaker={who}>{e.content.text.replace(/^[“"「]|[”"」]$/g, "")}</Speech>;
     case "action":
       return <Action actor={who}>{e.content.text}</Action>;
+    case "inner_monologue":
+      return <InnerThought who={who} label={terms.innerThought}>{e.content.text}</InnerThought>;
     case "narration":
       return <Narration who={terms.narrator}>{e.content.text}</Narration>;
     case "degraded_summary":

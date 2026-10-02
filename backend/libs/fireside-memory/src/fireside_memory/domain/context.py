@@ -94,6 +94,7 @@ class HydratedContext:
     beliefs: tuple[str, ...] = ()
     memory_segments: tuple[MemoryBlock, ...] = ()
     recent_raw_events: tuple[EventView, ...] = ()
+    inner_thoughts: tuple[str, ...] = ()  # 本角色在这条线上最近的内心独白（20-agents.md §5）
     meta: HydrationMeta = field(default_factory=HydrationMeta)
 
     def as_text(self) -> str:
@@ -102,6 +103,8 @@ class HydratedContext:
         parts.append("【我知道的】\n" + "\n".join(f"- {f.statement}" for f in self.known_facts))
         parts.append("【我以为】\n" + "\n".join(f"- {b}" for b in self.beliefs))
         parts.append("【记忆】\n" + "\n".join(b.as_text() for b in self.memory_segments))
+        if self.inner_thoughts:
+            parts.append("【我心里想过】\n" + "\n".join(f"- {t}" for t in self.inner_thoughts))
         parts.append("【本幕】\n" + "\n".join(e.line() for e in self.recent_raw_events))
         return BLOCK_SEPARATOR.join(parts)
 

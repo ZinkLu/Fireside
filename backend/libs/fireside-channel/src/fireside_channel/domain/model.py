@@ -25,6 +25,7 @@ EventKind = Literal[
     "ooc",
     "system",
     "request",
+    "inner_monologue",  # 角色的内心独白：受众只有本席位（20-agents.md §5，D-055）
 ]
 AuthorKind = Literal["seat", "driver", "system"]
 

@@ -10,19 +10,21 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from fireside_agents import AgentHost
+from fireside_agents.application.profiles import UowProfileSource, UowTraceSink
 from fireside_kernel.clock import Clock, SystemClock
 from fireside_kernel.errors import DomainError, ErrorCode
 from fireside_kernel.events import ActCommitted, ActOpened, DomainEvent, InProcessEventBus
 from fireside_llm import SecretsStore, build_gateway
 from fireside_mediagen import build_media_gateway
 from fireside_memory import HydrationService
-from fireside_rehearsal.agents.llm_agents import (
-    LlmActorAgent,
-    LlmDirectionAssistant,
-    LlmDirectorAgent,
-    LlmDriverAgent,
-    LlmNarratorAgent,
-    LlmSummaryAgent,
+from fireside_rehearsal.agents.hosted import (
+    HostedActorAgent,
+    HostedDirectionAssistant,
+    HostedDirectorAgent,
+    HostedDriverAgent,
+    HostedNarratorAgent,
+    HostedSummaryAgent,
 )
 from fireside_rehearsal.application.advance import AdvanceExecutor
 from fireside_rehearsal.application.cast import UowCastProvider, UowEntityProbe
@@ -128,13 +130,20 @@ class Container:
 
         # ---- 记忆与推演
         self.hydration = ov.get("hydration") or HydrationService(self.gateway, self.cache_store, config=config.memory)
+        # Agent 实例（20-agents.md）：档案每次调用现场读取，调用记录写 agent_traces
+        self.agent_host = ov.get("agent_host") or AgentHost(
+            self.gateway,
+            profiles=UowProfileSource(self.uow),
+            traces=UowTraceSink(self.uow),
+            config=config.agents,
+        )
         self.agents = ov.get("agents") or Agents(
-            actor=LlmActorAgent(self.gateway),
-            director=LlmDirectorAgent(self.gateway),
-            narrator=LlmNarratorAgent(self.gateway),
-            summary=LlmSummaryAgent(self.gateway),
-            assistant=LlmDirectionAssistant(self.gateway),
-            driver=LlmDriverAgent(self.gateway),
+            actor=HostedActorAgent(self.agent_host, self.uow),
+            director=HostedDirectorAgent(self.agent_host, self.uow),
+            narrator=HostedNarratorAgent(self.agent_host, self.uow),
+            summary=HostedSummaryAgent(self.agent_host, self.uow),
+            assistant=HostedDirectionAssistant(self.agent_host, self.uow),
+            driver=HostedDriverAgent(self.agent_host, self.uow),
         )
         self.coordinator = RunCoordinator()
         self.run_executor = RunExecutor(

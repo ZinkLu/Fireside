@@ -19,10 +19,13 @@ dev = [
     "pytest>=8.0.0",
     "httpx>=0.27.0",
     "ruff>=0.8.0",
+    "pyrefly>=1.0.0",
 ]
 
 # ---- ruff ----
 [tool.ruff]
+# 工作区跑 Python 3.12+；不写的话 ruff 按 3.9 推断，会误报 3.11+ 的内置。
+target-version = "py312"
 exclude = [
     ".git",
     ".venv",
@@ -42,14 +45,53 @@ line-ending = "auto"
 docstring-code-format = true
 
 [tool.ruff.lint]
-select = ["A", "B", "C4", "E", "F", "N", "W", "I", "UP"]
+select = ["A", "B", "C", "E", "F", "N", "S", "T", "W", "I", "UP"]
 # 领域模型与 API 载荷统一用 `id` / `type` 作为字段名，与数据库列和前端 payload 对齐。
 ignore = ["A001", "A002", "A003", "A005", "B008", "N818", "UP040", "UP046", "UP047"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["ALL"]
+"**/migrations/**" = ["ALL"]
+"**/scripts/**" = ["ALL"]
+# CLI 入口：print / echo 就是界面
+"**/fireside_cli/**" = ["T201"]
 
 [tool.pytest.ini_options]
 testpaths = ["libs", "tests"]
 python_files = ["test_*.py"]
 addopts = "--import-mode=importlib -p no:cacheprovider"
+
+# pyrefly — 与 puzle-script-agent 同一套最严配置：拦住"偷懒"的写法。
+# warn 级别一律致命（min-severity = "warn"），缺省关闭的检查在 [tool.pyrefly.errors] 里显式打开。
+[tool.pyrefly]
+python-version = "3.12"
+# uv workspace 的 editable 安装会在 venv 里留 .pth 指回 libs/*/src；关掉启发式，否则源码被当成 site-packages 排除。
+project-includes = ["./libs"]
+disable-project-excludes-heuristics = true
+python-interpreter-path = ".venv/bin/python3"
+project-excludes = [
+    "**/.venv",
+    "**/__pycache__",
+    "**/tests",
+    "**/migrations",
+    "**/build",
+    "**/dist",
+]
+min-severity = "warn"
+
+[tool.pyrefly.errors]
+# 缺注解（缺省关闭）
+unannotated-parameter = true
+unannotated-return = true
+unannotated-attribute = true
+# 禁止隐式 Any
+implicit-any = true
+# 覆盖 / 类卫生
+missing-override-decorator = true
+implicitly-defined-attribute = true
+implicit-abstract-class = true
+not-required-key-access = true
+open-unpacking = true
+# 过期的忽略注释 / 存根
+unused-ignore = true
+missing-source = true

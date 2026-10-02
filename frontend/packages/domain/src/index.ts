@@ -4,6 +4,7 @@ export { actDepthLabel, chineseNumeral, looksLikeDialogue } from "./text";
 export { formatMoney, formatQuote, formatChars } from "./money";
 export type { MoneyPrefs } from "./money";
 export { canSee, asSeatOf } from "./capabilities";
+export { AGENT_TOOLS_BY_ROLE, SEAT_TOOLS, AUTHOR_TOOLS } from "./agents";
 export type { ViewMode, AsSeat, Feature } from "./capabilities";
 export { lineagePath, lineageIndex } from "./lineage";
 export { insertEventIntoScreen, removeRunEvents } from "./screen";
