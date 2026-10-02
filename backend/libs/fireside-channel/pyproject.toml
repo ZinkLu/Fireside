@@ -1,0 +1,16 @@
+[project]
+name = "fireside-channel"
+version = "0.2.0"
+description = "剧本 / 牌局、权限矩阵、席位、子 channel、事件、受众快照、降级摘要"
+requires-python = ">=3.12"
+dependencies = [
+    "fireside-kernel",
+    "pydantic>=2.9.0",
+]
+
+[tool.uv.sources]
+fireside-kernel = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"

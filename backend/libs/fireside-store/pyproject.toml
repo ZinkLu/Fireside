@@ -1,0 +1,45 @@
+[project]
+name = "fireside-store"
+version = "0.2.0"
+description = "SQLite schema、迁移、触发器、仓储实现、UoW、缓存表、恢复、本机文件适配器"
+requires-python = ">=3.12"
+dependencies = [
+    "fireside-kernel",
+    "fireside-llm",
+    "fireside-mediagen",
+    "fireside-world",
+    "fireside-timeline",
+    "fireside-channel",
+    "fireside-memory",
+    "fireside-rehearsal",
+    "fireside-curation",
+    "fireside-insight",
+    "fireside-export",
+    "fireside-import",
+    "fireside-media",
+    "fireside-adjudication",
+    "fireside-access",
+    "pydantic>=2.9.0",
+    "pillow>=11.0.0",
+]
+
+[tool.uv.sources]
+fireside-kernel = { workspace = true }
+fireside-llm = { workspace = true }
+fireside-mediagen = { workspace = true }
+fireside-world = { workspace = true }
+fireside-timeline = { workspace = true }
+fireside-channel = { workspace = true }
+fireside-memory = { workspace = true }
+fireside-rehearsal = { workspace = true }
+fireside-curation = { workspace = true }
+fireside-insight = { workspace = true }
+fireside-export = { workspace = true }
+fireside-import = { workspace = true }
+fireside-media = { workspace = true }
+fireside-adjudication = { workspace = true }
+fireside-access = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"

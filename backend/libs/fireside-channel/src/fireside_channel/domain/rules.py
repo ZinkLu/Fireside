@@ -1,0 +1,78 @@
+"""受众快照（§2.6，INV-1 核心）、合法组合表（§2.5）、降级摘要（§2.7，D-013）。全部纯函数。"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from fireside_channel.domain.model import ActCast, Author, SubChannel
+
+# (kind, scope, author.kind) 合法组合；scope = main | private | director | adjudication | ooc
+ALLOWED: frozenset[tuple[str, str, str]] = frozenset(
+    {
+        ("narration", "main", "driver"),
+        ("narration", "main", "system"),
+        ("narration", "private", "driver"),
+        ("narration", "private", "system"),
+        ("narration", "adjudication", "driver"),
+        ("narration", "adjudication", "system"),
+        ("speech", "main", "seat"),
+        ("action", "main", "seat"),
+        ("speech", "private", "seat"),
+        ("action", "private", "seat"),
+        ("direction_note", "director", "driver"),
+        ("degraded_summary", "main", "system"),
+        ("adjudication_process", "adjudication", "system"),
+        ("adjudication_process", "adjudication", "driver"),
+        ("adjudication_result", "main", "system"),
+        ("ooc", "ooc", "seat"),
+        ("request", "main", "seat"),
+        *(("system", s, "system") for s in ("main", "private", "director", "adjudication", "ooc")),
+    }
+)
+
+
+def audience(kind: str, sub: SubChannel | None, cast: ActCast, driver_seat_id: str) -> tuple[str, ...]:
+    if kind == "request":
+        return (driver_seat_id,)
+    if sub is not None:
+        return tuple(sorted(sub.member_seat_ids))
+    return tuple(sorted(set(cast.present_seat_ids) | {driver_seat_id}))
+
+
+ACTION_PHRASES: tuple[str, ...] = (
+    "低声交谈了片刻",
+    "短暂交谈了几句",
+    "交换了什么东西",
+    "起了一阵争执",
+    "一同离开了片刻",
+    "默默对视",
+    "递了张纸条",
+    "低声笑了几声",
+)
+CUE_WORDS: tuple[str, ...] = ("神色紧张", "面带笑意", "面色凝重", "若无其事")
+
+
+def safe_index(idx: object, n: int) -> int:
+    """分类失败 / 越界 / 不是整数 → 0。绝不阻塞。"""
+    return idx if isinstance(idx, int) and not isinstance(idx, bool) and 0 <= idx < n else 0
+
+
+def render_degraded_summary(
+    names: Sequence[str],
+    place: str,
+    phrase_idx: int,
+    cue_idx: int | None,
+    phrases: Sequence[str] = ACTION_PHRASES,
+    cues: Sequence[str] = CUE_WORDS,
+) -> str:
+    """``〔{names}在{place}{phrase}{cue}〕``：每个槽位都来自封闭集合。"""
+    cue = f"，{cues[cue_idx]}" if cue_idx is not None else ""
+    return f"〔{'与'.join(names)}在{place}{phrases[phrase_idx]}{cue}〕"
+
+
+def resolve_author_seat(author: Author, driver_seat_id: str) -> str | None:
+    if author.kind == "seat":
+        return author.seat_id
+    if author.kind == "driver":
+        return driver_seat_id
+    return None

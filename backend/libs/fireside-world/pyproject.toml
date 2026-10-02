@@ -1,0 +1,16 @@
+[project]
+name = "fireside-world"
+version = "0.2.0"
+description = "世界、实体、角色档案、设定（fact）、终止记录、图派生、谓词注册表"
+requires-python = ">=3.12"
+dependencies = [
+    "fireside-kernel",
+    "pydantic>=2.9.0",
+]
+
+[tool.uv.sources]
+fireside-kernel = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"

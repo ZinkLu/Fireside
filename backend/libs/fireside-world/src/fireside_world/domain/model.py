@@ -1,0 +1,133 @@
+"""world 上下文实体（00-foundation/03-domain-model.md §3，10-backend/03-world.md §2）。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Literal
+
+from fireside_kernel.triple import Triple
+
+EntityKind = Literal["character", "place", "item", "faction", "concept"]
+EntityStatus = Literal["active", "archived"]
+OriginKind = Literal["blank", "sample", "imported", "forked"]
+Layer = Literal["world", "channel"]
+Scope = Literal["common", "secret"]
+Presentation = Literal["boxed", "gm_notes"]
+ProvenanceKind = Literal["import", "handwritten", "driver", "adopted", "picked", "promoted", "revision"]
+AuthorRole = Literal["driver", "seat", "system", "importer"]
+TerminationCause = Literal["event", "resolution", "revision", "retract"]
+
+
+@dataclass(frozen=True, kw_only=True)
+class Origin:
+    kind: OriginKind = "blank"
+    source_ref: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class World:
+    id: str
+    name: str
+    description: str = ""
+    origin: Origin = field(default_factory=Origin)
+    license_note: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True, kw_only=True)
+class CharacterProfile:
+    entity_id: str
+    persona: str = ""
+    voice: str = ""
+    motivation: str = ""
+    initial_beliefs: tuple[str, ...] = ()
+    play_notes: str = ""
+    sheet: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class Entity:
+    id: str
+    world_id: str
+    kind: EntityKind
+    name: str
+    aliases: tuple[str, ...] = ()
+    summary: str = ""
+    attributes: dict[str, Any] = field(default_factory=dict)
+    avatar_ref: str | None = None
+    status: EntityStatus = "active"
+    profile: CharacterProfile | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True, kw_only=True)
+class Knowledge:
+    scope: Scope = "common"
+    known_by: tuple[str, ...] = ()
+
+    def knows(self, entity_id: str | None) -> bool:
+        """``known(k, entity)``：fact、素材、关系图共用的同一个谓词（D-051）。"""
+        return self.scope == "common" or (entity_id is not None and entity_id in self.known_by)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Provenance:
+    kind: ProvenanceKind
+    author_role: AuthorRole
+    source_event_ids: tuple[str, ...] = ()
+    source_fact_id: str | None = None
+    source_candidate_id: str | None = None
+    import_job_id: str | None = None
+    import_source_id: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class Fact:
+    id: str
+    world_id: str
+    layer: Layer
+    channel_id: str | None = None
+    born_act_id: str | None = None
+    statement: str
+    structured: Triple | None = None
+    knowledge: Knowledge = field(default_factory=Knowledge)
+    presentation: Presentation = "boxed"
+    provenance: Provenance
+    revision_of: str | None = None
+    tags: tuple[str, ...] = ()
+    created_at: datetime
+
+
+@dataclass(frozen=True, kw_only=True)
+class FactTermination:
+    id: str
+    fact_id: str
+    act_id: str | None
+    cause: TerminationCause
+    cause_ref: str | None = None
+    note: str | None = None
+    created_at: datetime
+
+
+@dataclass(frozen=True, kw_only=True)
+class FactDraft:
+    """``CreateFact`` 的输入；构造约束见 ``validate_fact_draft``。"""
+
+    world_id: str
+    layer: Layer
+    statement: str
+    provenance: Provenance
+    channel_id: str | None = None
+    born_act_id: str | None = None
+    structured: Triple | None = None
+    knowledge: Knowledge = field(default_factory=Knowledge)
+    presentation: Presentation | None = None
+    revision_of: str | None = None
+    tags: tuple[str, ...] = ()
+
+
+def default_presentation(knowledge: Knowledge) -> Presentation:
+    return "boxed" if knowledge.scope == "common" else "gm_notes"
