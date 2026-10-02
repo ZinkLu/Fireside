@@ -1,4 +1,5 @@
-"""fireside-channel：剧本 / 牌局、权限矩阵、席位、子 channel、事件、受众快照、降级摘要（design/10-backend/05-channel.md）。
+"""fireside-channel：剧本 / 牌局、权限矩阵、席位、子 channel、事件、受众快照、降级摘要
+（design/10-backend/05-channel.md）。
 
 依赖：fireside-kernel。守护：INV-1 / INV-3 / INV-6 / INV-10。
 """

@@ -4,6 +4,8 @@ import { Action, Collapsible, InnerThought, Narration, PrivateInset, Speech, Sta
 import type { ReactNode } from "react";
 import { useChannelScope } from "../../shared/view/channelScope";
 
+const SUB_CHANNEL_LABELS: Partial<Record<string, string>> = terms.subChannel;
+
 type Item = { kind: "event"; event: Event } | { kind: "inset"; subId: string; subKind: string; events: Event[] };
 
 function groupEvents(events: Event[]): Item[] {
@@ -58,7 +60,7 @@ export function ScriptPaper({ screen, seatName, footer }: { screen: ScreenView; 
     <article aria-label={terms.paper}>
       {screen.acts.map((b, i) => {
         const last = i === screen.acts.length - 1;
-        const head = `${actDepthLabel(b.act.depth)}${b.act.title ? `　${b.act.title}` : ""}${b.act.status === "draft" ? "　进行中" : ""}`;
+        const head = `${actDepthLabel(b.act.depth)}${b.act.title ? `\u3000${b.act.title}` : ""}${b.act.status === "draft" ? "　进行中" : ""}`;
         const body = (
           <div aria-live={last ? "polite" : undefined}>
             {groupEvents(b.events).map((it) =>
@@ -67,7 +69,7 @@ export function ScriptPaper({ screen, seatName, footer }: { screen: ScreenView; 
               ) : it.subKind === "director" && !canSee(viewMode, "directorNotes") ? null : (
                 <PrivateInset
                   key={it.subId}
-                  label={`${terms.subChannel[it.subKind as keyof typeof terms.subChannel] ?? terms.subChannel.private}（${it.events.length} 条）`}
+                  label={`${SUB_CHANNEL_LABELS[it.subKind] ?? terms.subChannel.private}（${String(it.events.length)} 条）`}
                   note={isAuthor ? "只有你看得见" : undefined}
                 >
                   {it.events.map((e) => (

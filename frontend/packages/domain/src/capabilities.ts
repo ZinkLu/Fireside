@@ -4,7 +4,7 @@ export type ViewMode =
   | { kind: "author" }
   | { kind: "seat"; seatId: SeatId; entityId: EntityId; displayName: string; locked?: boolean };
 
-export type AsSeat = SeatId | "author";
+export type AsSeat = (SeatId & {}) | "author";
 export const asSeatOf = (v: ViewMode): AsSeat => (v.kind === "seat" ? v.seatId : "author");
 
 export type Feature =

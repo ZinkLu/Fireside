@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import logging
 from typing import ClassVar
@@ -25,8 +26,13 @@ class PdfRenderer:
     is_async: ClassVar[bool] = True
     needs_tree: ClassVar[bool] = True
 
-    def render(self, doc: ExchangeDocument, tree: RenderTree | None, options: ExportOptions) -> Artifact:
-        assert tree is not None
+    async def render(self, doc: ExchangeDocument, tree: RenderTree | None, options: ExportOptions) -> Artifact:
+        """序列化 / 压缩是 CPU 与阻塞操作：放进线程，不占事件循环。"""
+        return await asyncio.to_thread(self.render_sync, doc, tree, options)
+
+    def render_sync(self, doc: ExchangeDocument, tree: RenderTree | None, options: ExportOptions) -> Artifact:
+        if tree is None:
+            raise ValueError(f"{self.format} renderer needs a render tree")
         try:
             weasyprint = importlib.import_module("weasyprint")
         except Exception as exc:  # noqa: BLE001 - ImportError 或其本机库缺失（OSError）

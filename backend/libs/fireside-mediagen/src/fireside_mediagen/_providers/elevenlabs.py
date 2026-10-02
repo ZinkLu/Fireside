@@ -11,10 +11,11 @@ from typing import Any
 import httpx
 from fireside_llm.config import ProviderEndpoint
 from fireside_llm.errors import ProviderFailure, ProviderUnavailable
-from fireside_llm.http import guarded, make_client, raise_for_status
+from fireside_llm.http import raise_for_status
 from fireside_llm.models.spec import Availability
 
 from fireside_mediagen._providers.base import AdapterOutput, KeyFn, ProgressFn, emit, sniff_mime
+from fireside_mediagen._providers.http import aguarded, make_async_client
 from fireside_mediagen.models.spec import MediaModelSpec
 from fireside_mediagen.types import GeneratedBlob, GenerationRequest, Progress
 
@@ -24,9 +25,11 @@ logger = logging.getLogger(__name__)
 class ElevenLabsAdapter:
     name = "elevenlabs"
 
-    def __init__(self, endpoint: ProviderEndpoint, key_fn: KeyFn, *, transport: httpx.BaseTransport | None = None):
+    def __init__(
+        self, endpoint: ProviderEndpoint, key_fn: KeyFn, *, transport: httpx.AsyncBaseTransport | None = None
+    ) -> None:
         self.key_fn = key_fn
-        self.client = make_client(
+        self.client = make_async_client(
             endpoint.base_url or "https://api.elevenlabs.io", timeout_s=endpoint.timeout_s, transport=transport
         )
 
@@ -36,7 +39,7 @@ class ElevenLabsAdapter:
             raise ProviderUnavailable(self.name, "missing api key", reason="missing_key")
         return {"xi-api-key": key, "accept": "audio/mpeg"}
 
-    def generate(
+    async def generate(
         self,
         spec: MediaModelSpec,
         req: GenerationRequest,
@@ -60,7 +63,7 @@ class ElevenLabsAdapter:
                 if dur is not None:
                     body["duration_seconds"] = dur
                 path = "/v1/sound-generation"
-            resp = guarded(
+            resp = await aguarded(
                 self.name, lambda p=path, b=body: self.client.post(p, json=b, headers=headers, timeout=timeout_s)
             )
             raise_for_status(resp, self.name)
@@ -76,12 +79,12 @@ class ElevenLabsAdapter:
             emit(on_progress, Progress(stage="downloading", done=i + 1, total=count))
         return AdapterOutput(blobs=blobs)
 
-    def ping(self) -> Availability:
+    async def ping(self) -> Availability:
         now = datetime.now(UTC)
         try:
             headers = self._auth()
             t0 = time.monotonic()
-            resp = guarded(self.name, lambda: self.client.get("/v1/user", headers=headers))
+            resp = await aguarded(self.name, lambda: self.client.get("/v1/user", headers=headers))
             raise_for_status(resp, self.name)
             return Availability(ok=True, latency_ms=int((time.monotonic() - t0) * 1000), detail="ok", checked_at=now)
         except ProviderUnavailable as exc:
@@ -92,5 +95,5 @@ class ElevenLabsAdapter:
     def list_models(self) -> list[MediaModelSpec]:
         return []
 
-    def close(self) -> None:
-        self.client.close()
+    async def aclose(self) -> None:
+        await self.client.aclose()

@@ -135,7 +135,7 @@ class Importer(Protocol):                               # 扩展点 entry point 
     def step(self, job: ImportJob) -> bool: ...        # 处理一块，返回是否还有下一块（可续跑）
 ```
 
-另需 `kernel` 的 `Clock` `EventBus`（`ImportProgressed`）`UnitOfWork`，以及 `Gateway` 的用量归因（`UsageRecord.import_job_id` 由 llm 适配器从 `ctx` 取）。
+另需 `kernel` 的 `Clock` `EventBus`（`ImportProgressed`）`Repositories`（用例首参 `repos`）`TransactionScope`（后台导入作业逐块开短写事务，D-056），以及 `Gateway` 的用量归因（`UsageRecord.import_job_id` 由 llm 适配器从 `ctx` 取）。
 
 ### 3.2 提供（application）
 

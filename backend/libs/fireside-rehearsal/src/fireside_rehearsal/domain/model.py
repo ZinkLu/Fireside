@@ -11,6 +11,8 @@ from fireside_kernel.triple import Triple
 Granularity = Literal["intent", "scene"]
 Axis = Literal["information", "agency", "life", "outcome", "cost", "none"]
 RunStatus = Literal["queued", "running", "awaiting_human", "succeeded", "failed", "cancelled"]
+ActRecordKind = Literal["rehearsal", "tidy"]
+AdvanceStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 ACTIVE_RUN_STATUSES: frozenset[str] = frozenset({"queued", "running", "awaiting_human"})
 TERMINAL_RUN_STATUSES: frozenset[str] = frozenset({"succeeded", "failed", "cancelled"})
 
@@ -119,7 +121,7 @@ class Summary:
 @dataclass(frozen=True, kw_only=True)
 class ActRecord:
     act_id: str
-    kind: Literal["rehearsal", "tidy"] = "rehearsal"
+    kind: ActRecordKind = "rehearsal"
     direction: Direction | None = None
     present_seat_ids: tuple[str, ...] = ()
     plan: ActPlan | None = None
@@ -174,7 +176,7 @@ class AdvanceTask:
     id: str
     branch_id: str
     channel_id: str
-    status: Literal["queued", "running", "succeeded", "failed", "cancelled"] = "queued"
+    status: AdvanceStatus = "queued"
     acts_requested: int = 1
     acts_done: int = 0
     done_act_ids: tuple[str, ...] = ()
@@ -191,3 +193,11 @@ def to_plain(obj: Any) -> Any:  # pragma: no cover - 调试辅助
     from dataclasses import asdict
 
     return asdict(obj)
+
+
+@dataclass(frozen=True, kw_only=True)
+class DirectionSuggestion:
+    """方向建议（D-026）：沿某个分歧轴的一个取值写一条方向。"""
+
+    axis_value: str
+    text: str

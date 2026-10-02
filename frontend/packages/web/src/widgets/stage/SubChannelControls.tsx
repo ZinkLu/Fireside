@@ -16,7 +16,7 @@ export function SubChannelItem({ id, actId, seatName }: { id: string; actId: str
   const q = useQuery({ queryKey: ["subChannel", id], queryFn: () => c.GET<SubChannel>(`/sub-channels/${id}`) });
   const [text, setText] = useState("");
   const [phrase, setPhrase] = useState("");
-  const send = useAction(() => c.POST(`/sub-channels/${id}/messages`, { body: { text } }), { invalidate: [...keys, ["subChannel", id]], onSuccess: () => setText("") });
+  const send = useAction(() => c.POST(`/sub-channels/${id}/messages`, { body: { text } }), { invalidate: [...keys, ["subChannel", id]], onSuccess: () => { setText(""); } });
   const run = useAction(() => c.POST(`/sub-channels/${id}/run`, { body: { rounds: 1 } }), { invalidate: keys });
   const close = useAction(() => c.POST(`/sub-channels/${id}/close`, { body: { action_phrase: phrase || undefined } }), { invalidate: [...keys, ["subChannel", id]] });
   const sc = q.data;
@@ -25,14 +25,14 @@ export function SubChannelItem({ id, actId, seatName }: { id: string; actId: str
   if (sc.status === "closed") return <div>{label}（已结束）</div>;
   return (
     <div>
-      {label}　
+      {label}{"\u3000"}
       <TextInput value={text} onChange={setText} placeholder={sc.kind === "director" ? "递一句话" : "说一句"} />{" "}
-      <Button disabled={!text.trim()} loading={send.isPending} onClick={() => send.mutate()}>发出</Button>{" "}
-      {sc.kind === "private" ? <Button loading={run.isPending} onClick={() => run.mutate()}>让他们说一轮</Button> : null}{" "}
+      <Button disabled={!text.trim()} loading={send.isPending} onClick={() => { send.mutate(); }}>发出</Button>{" "}
+      {sc.kind === "private" ? <Button loading={run.isPending} onClick={() => { run.mutate(); }}>让他们说一轮</Button> : null}{" "}
       {sc.kind === "private" ? (
         <Select aria-label="同场的人看见" value={phrase} placeholder="（自动选）" options={PHRASES.map((p) => ({ value: p, label: p }))} onChange={setPhrase} />
       ) : null}{" "}
-      <Button loading={close.isPending} onClick={() => close.mutate()}>结束</Button>
+      <Button loading={close.isPending} onClick={() => { close.mutate(); }}>结束</Button>
     </div>
   );
 }
@@ -69,7 +69,7 @@ export function OpenSubChannelForm({ actId, seats, nameOf, driverSeatId, onOpene
         <MultiCheck options={seats.filter((s) => s.role === "character").map((s) => ({ value: s.id, label: nameOf(s) }))} value={members} onChange={setMembers} />
       </Field>
       {kind === "private" ? <Field label="在哪"><TextInput value={place} onChange={setPlace} placeholder="一旁" /></Field> : null}
-      <Button disabled={members.length === 0} loading={open.isPending} onClick={() => open.mutate()}>开</Button>
+      <Button disabled={members.length === 0} loading={open.isPending} onClick={() => { open.mutate(); }}>开</Button>
     </fieldset>
   );
 }

@@ -1,4 +1,4 @@
-"""预算装填与降级（06-memory.md §4.4，AC-MEM-05）。纯函数：计数与压缩通过参数注入。
+"""预算装填与降级（06-memory.md §4.4，AC-MEM-05）。计数（同步、纯计算）与压缩（async，可能调模型）通过参数注入。
 
 放入顺序：档案 → 已知设定（≤ facts_share）→ 信念 → 当前幕原文（不截断）→ 近段独白 → 远段。
 超出时依次：
@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 
 from fireside_memory.domain.context import FactView, MemoryBlock
@@ -51,7 +51,7 @@ def belief_line(b: str) -> str:
     return f"- {b}"
 
 
-def fill_budget(
+async def fill_budget(  # noqa: C901 - 逐步降级的算法，拆开反而难以对照设计 §4.4
     *,
     profile_text: str,
     facts: Sequence[FactView],
@@ -61,8 +61,8 @@ def fill_budget(
     blocks: Sequence[MemoryBlock],
     budget: Budget,
     count: Callable[[str], int],
-    compact: Callable[[Sequence[MemoryBlock]], MemoryBlock],
-    compact_current: Callable[[Sequence[EventView]], MemoryBlock] | None = None,
+    compact: Callable[[Sequence[MemoryBlock]], Awaitable[MemoryBlock]],
+    compact_current: Callable[[Sequence[EventView]], Awaitable[MemoryBlock]] | None = None,
 ) -> FillResult:
     truncated: list[str] = []
 
@@ -107,7 +107,7 @@ def fill_budget(
     cur = list(recent)
 
     n = max(budget.near_segments, 0)
-    near = list(blocks[-n:]) if n else []
+    near: list[MemoryBlock] = list(blocks[-n:]) if n else []
     far = list(blocks[: len(blocks) - len(near)])
     cur_block: list[MemoryBlock] = []
 
@@ -121,7 +121,7 @@ def fill_budget(
         placed = False
         while far:
             dropped.append(far.pop(0))
-            c = compact(dropped)
+            c = await compact(list(dropped))
             far.insert(0, c)
             if fits():
                 placed = True
@@ -139,7 +139,7 @@ def fill_budget(
         ]
         if not fits():
             truncated.append("near_compacted")
-            near = [compact(near)]
+            near = [await compact(near)]
         logger.debug("budget step b: near=%d fits=%s", len(near), fits())
 
     # c. 截已知设定（保留自身设定）
@@ -165,7 +165,7 @@ def fill_budget(
         truncated.append("current_act_compacted")
         whole = list(cur)
         for k in range(1, len(whole)):
-            cur_block = [compact_current(whole[:k])]
+            cur_block = [await compact_current(whole[:k])]
             cur = whole[k:]
             if fits():
                 break

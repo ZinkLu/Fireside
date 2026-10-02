@@ -8,7 +8,7 @@
 - **不含任何业务规则**。没有 fact、event、act 的概念；`ActId` 只是一个类型别名，kernel 不知道幕是什么。
 - **不依赖任何 fireside 包**；第三方依赖仅标准库 + `tomllib`（标准库）+ 可选 `python-ulid`（也可自实现，见 §4.1）。
 - 允许极少量 IO：读取配置文件与环境变量（§4.8），因为配置加载本身就是所有包的公共前置。`import-linter` 的"领域包不做 IO"合同不作用于 kernel，但 kernel **不得** import 数据库驱动、HTTP 客户端、模型 SDK（V-9a 合同对 kernel 同样生效）。
-- 领域事件的**定义**在 kernel（因为 `store`、`server`、`insight` 都要认识同一组事件类型），领域事件的**发布时机**由 `store` 的 UoW 控制（§4.4）。
+- 领域事件的**定义**在 kernel（因为 `store`、`server`、`insight` 都要认识同一组事件类型），领域事件的**发布时机**由 `store` 的事务边界（`@transaction` / `transaction_scope()`，D-056）控制（§4.4）。仓储容器端口 `Repositories`（`fireside_kernel.repositories`，§3）也在 kernel。
 
 包名 `fireside_kernel`，模块清单见 §4。
 
@@ -41,7 +41,7 @@ class FrozenClock:                            # 测试用；tick(seconds) 可前
     def tick(self, seconds: float) -> None: ...
 
 # fireside_kernel/events.py
-class EventCollector(Protocol):               # 由 UoW 实现；用例内调用
+class EventCollector(Protocol):               # 用例内经 repos.collect(e) 调用；store 的 collect_event 实现（事务内暂存）
     def collect(self, event: DomainEvent) -> None: ...
 
 class EventBus(Protocol):                     # 进程内；由 kernel 提供缺省实现 InProcessEventBus
@@ -55,7 +55,19 @@ class ConfigSource(Protocol):
 
 class SecretsSource(Protocol):                # 实现由 fireside_llm 提供（secrets.toml / keyring）
     def get_secret(self, name: str) -> str | None: ...
+
+# fireside_kernel/repositories.py（D-056：取代旧的 UnitOfWork / UnitOfWorkFactory）
+class Repositories(Protocol):                 # 进程级单例，作为用例第一个参数 repos；store 的 SqlRepositories 实现
+    @property
+    def clock(self) -> Clock: ...
+    def collect(self, event: DomainEvent) -> None: ...   # 当前事务内收集；最外层提交后派发
+TransactionScope = Callable[[], AbstractAsyncContextManager[None]]   # 即 fireside_store.transaction_scope；低层包 / 执行器开短写事务用
+
+# fireside_kernel/context.py
+write_transaction: ContextVar[bool]           # @transaction 期间为真：引擎据此发 BEGIN IMMEDIATE，网关据此拒绝模型调用
 ```
+
+各领域包在自己的 `domain/ports.py` 里以 `Protocol` 声明需要的仓储属性（`XxxRepos`，`@property` 仓储），`SqlRepositories` 结构化地同时满足全部。
 
 **提供给其他包的函数与类**：`new_id`、各 `new_<x>_id()`、`parse_id`、`ErrorCode`、`DomainError` 及子类、`HTTP_STATUS_BY_CODE`、`DomainEvent` 及全部子类、`InProcessEventBus`、`encode_cursor` / `decode_cursor` / `Page`、`normalize_statement`、`statement_hash`、`find_mentions`、`UsdMicros` 与 `cost_from_tokens`、`load_config`、`context`（trace / request contextvars）、`get_logger` 与 `Redactor`。
 
@@ -145,7 +157,7 @@ class DomainEvent:
 `InProcessEventBus`：
 - `subscribe` 按精确类型登记；返回取消函数。
 - `publish` 同步逐个调用；**订阅者异常被捕获并记日志，不向发布者传播**（事务已提交，不能因广播失败回滚）。
-- 派发时机由 UoW 决定：用例内 `collector.collect(e)` → 事务 `COMMIT` 成功 → `bus.publish(collected)`；事务回滚则丢弃（AC-KER-02）。kernel 提供 `BufferedCollector`（list）给 store 组合。
+- 派发时机由 store 的事务边界决定（D-056）：用例内 `repos.collect(e)` → 最外层 `@transaction` / `transaction_scope()` `COMMIT` 成功 → `bus.publish(collected)` → 再跑 post-commit 钩子；事务回滚则丢弃（AC-KER-02）。待派发事件暂存在 store 的 contextvar 里；kernel 仍保留 `BufferedCollector`（list），store 已不用它。
 
 ### 4.5 分页
 
@@ -193,19 +205,21 @@ class DomainEvent:
 ```mermaid
 sequenceDiagram
   participant UC as 用例(application)
-  participant UoW as store.UnitOfWork
-  participant Col as BufferedCollector
+  participant TX as store @transaction / transaction_scope()
+  participant Col as 待派发事件(contextvar)
   participant Bus as InProcessEventBus
   participant Sub as 订阅者(SSE 广播器 / insight)
-  UC->>UoW: __aenter__ (BEGIN IMMEDIATE)
+  TX->>TX: BEGIN IMMEDIATE（最外层）
+  TX->>UC: await use_case(repos, ...)
   UC->>UC: 领域操作
-  UC->>Col: collect(ActCommitted)
-  UC->>UoW: commit()
-  UoW->>UoW: COMMIT
-  UoW->>Bus: publish(Col.drain())
+  UC->>Col: repos.collect(ActCommitted)
+  UC-->>TX: 返回
+  TX->>TX: COMMIT
+  TX->>Bus: publish(待派发事件)
   Bus->>Sub: handler(ActCommitted)
+  TX->>TX: post-commit 钩子
   Note over Bus,Sub: 订阅者异常只记日志
-  Note over UoW: 若 COMMIT 失败 / 回滚 → Col.drain() 被丢弃
+  Note over TX: 若 COMMIT 失败 / 回滚 → 待派发事件被丢弃
 ```
 
 ### 5.2 配置解析
@@ -239,7 +253,7 @@ flowchart LR
 | 验收 | 测试 |
 |---|---|
 | AC-KER-01 | `T-KER-01` 生成 10⁵ 个 id：前缀正确、长度 30、严格递增；`T-KER-02` mypy 夹具：把 `SeatId` 传给 `ActId` 参数的文件必须产生错误（用 `mypy --strict` 的 `# type: ignore` 期望注释校验）|
-| AC-KER-02 | `T-KER-04` 用假 UoW：collect 后回滚 → 订阅者未调用；commit → 调用一次且顺序保持 |
+| AC-KER-02 | `T-KER-04` 用临时库（`make_env`）开 `transaction_scope()`：collect 后抛异常回滚 → 订阅者未调用；正常提交 → 调用一次且顺序保持 |
 | AC-KER-03 | `T-KER-03` 枚举 ↔ 文档表 ↔ 状态映射三方一致 |
 | — | `T-KER-05` `normalize_statement` 幂等、全半角等价、句末标点无关 |
 | — | `T-KER-06` `find_mentions` 最长匹配、CJK 无边界、拉丁需边界、重叠处理（属性测试：随机插入词表项到随机文本，命中集合正确）|

@@ -7,9 +7,9 @@ import { useMoney } from "../entities/money";
 import { usePolicy } from "../entities/settings";
 import { useClient } from "../shared/api/client";
 import { useAction } from "../shared/api/useAction";
-import { useStylePresets } from "./StylePresetsPanel";
+import { useStylePresets } from "../entities/stylePresets";
 
-const PURPOSES: Array<{ value: MediaPurpose; label: string }> = [
+const PURPOSES: { value: MediaPurpose; label: string }[] = [
   { value: "portrait", label: "画像" }, { value: "scene", label: "场景图" }, { value: "cover", label: "封面" },
   { value: "bgm", label: "配乐" }, { value: "ambience", label: "环境音" }, { value: "sfx", label: "音效" },
 ];
@@ -36,8 +36,8 @@ function Generations({ worldId }: { worldId: string }) {
       columns={[
         { key: "p", header: "用途", render: (j) => PURPOSES.find((p) => p.value === j.purpose)?.label ?? j.purpose },
         { key: "t", header: "描述", render: (j) => j.prompt.text.slice(0, 40) },
-        { key: "s", header: "状态", render: (j) => `${STATUS[j.status] ?? j.status} ${j.progress.done}/${j.progress.total}${j.error?.reason === "content_policy" ? " · 对方拒绝画这个描述，换个说法试试" : ""}` },
-        { key: "a", header: "", render: (j) => (j.status === "queued" || j.status === "running" ? <Button onClick={() => cancel.mutate(j.id)}>停下</Button> : null) },
+        { key: "s", header: "状态", render: (j) => `${STATUS[j.status] ?? j.status} ${String(j.progress.done)}/${String(j.progress.total)}${j.error?.reason === "content_policy" ? " · 对方拒绝画这个描述，换个说法试试" : ""}` },
+        { key: "a", header: "", render: (j) => (j.status === "queued" || j.status === "running" ? <Button onClick={() => { cancel.mutate(j.id); }}>停下</Button> : null) },
       ]}
     />
   );
@@ -85,14 +85,14 @@ export function GeneratePanel({ worldId, entities }: { worldId: string; entities
       </Field>
       <Field label="画风"><Select value={style} placeholder="缺省" options={presets.map((p) => ({ value: p.id, label: p.name }))} onChange={setStyle} /></Field>
       <p>
-        <Button loading={draft.isPending} onClick={() => draft.mutate(false)}>从设定生成描述</Button> <small>不花钱</small>{" "}
-        <Button loading={draft.isPending} onClick={() => draft.mutate(true)}>帮我润色描述</Button>
+        <Button loading={draft.isPending} onClick={() => { draft.mutate(false); }}>从设定生成描述</Button> <small>不花钱</small>{" "}
+        <Button loading={draft.isPending} onClick={() => { draft.mutate(true); }}>帮我润色描述</Button>
       </p>
       <Field label="描述"><TextArea value={text} onChange={setText} /></Field>
       <Field label="不要出现的东西"><TextInput value={negative} onChange={setNegative} /></Field>
       <Field label="张数"><TextInput type="number" value={count} onChange={setCount} /></Field>
-      <Button disabled={!text.trim()} loading={dry.isPending} onClick={() => dry.mutate()}>先报价</Button>{" "}
-      <Button disabled={!text.trim()} loading={gen.isPending} cost={cost} onClick={() => gen.mutate()}>生成</Button>
+      <Button disabled={!text.trim()} loading={dry.isPending} onClick={() => { dry.mutate(); }}>先报价</Button>{" "}
+      <Button disabled={!text.trim()} loading={gen.isPending} cost={cost} onClick={() => { gen.mutate(); }}>生成</Button>
       {gen.isError ? <Banner tone="muted">还没有能画画的钥匙，可以接一个本地服务（零花费）或在设置里放一把</Banner> : null}
       <h4>生成记录</h4>
       <Generations worldId={worldId} />

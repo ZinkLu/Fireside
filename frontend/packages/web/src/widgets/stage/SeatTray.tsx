@@ -23,7 +23,7 @@ export function SeatTray({ presentSeatIds }: { presentSeatIds?: string[] }) {
         itemKey={(s) => s.id}
         render={(s) => (
           <>
-            {nameOf(s)}　{occupantLabel(s)}
+            {nameOf(s)}{"\u3000"}{occupantLabel(s)}
             {presentSeatIds && !presentSeatIds.includes(s.id) ? "　不在场" : ""}
             {viewMode.kind === "seat" && viewMode.seatId === s.id ? "　你在演" : ""}
             {canSwitch ? (
@@ -31,7 +31,7 @@ export function SeatTray({ presentSeatIds }: { presentSeatIds?: string[] }) {
                 {" "}
                 <Button loading={busy} onClick={() => void enter(s, nameOf(s))}>{terms.takeSeat}</Button>{" "}
                 {s.occupant.kind !== "agent" ? (
-                  <Button onClick={() => setOcc.mutate({ seatId: s.id, occupant: { kind: "agent" } })}>{terms.handToAgent}</Button>
+                  <Button onClick={() => { setOcc.mutate({ seatId: s.id, occupant: { kind: "agent" } }); }}>{terms.handToAgent}</Button>
                 ) : null}
               </>
             ) : null}

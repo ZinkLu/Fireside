@@ -26,12 +26,13 @@ function NewEntityForm({ worldId }: { worldId: string }) {
       <legend>＋ 人物 / 地点 / 物件 / 势力</legend>
       <Select value={kind} options={KINDS} onChange={setKind} aria-label="种类" /> <TextInput value={name} onChange={setName} placeholder="名字" />{" "}
       <TextInput value={summary} onChange={setSummary} placeholder="一行简介" />{" "}
-      <Button disabled={!name.trim()} loading={add.isPending} onClick={() => add.mutate()}>添上</Button>
+      <Button disabled={!name.trim()} loading={add.isPending} onClick={() => { add.mutate(); }}>添上</Button>
     </fieldset>
   );
 }
 
-const PROFILE_FIELDS: Array<[keyof CharacterProfile, string]> = [
+type TextProfileField = "persona" | "voice" | "motivation" | "play_notes";
+const PROFILE_FIELDS: [TextProfileField, string][] = [
   ["persona", "性格"], ["voice", "说话方式"], ["motivation", "想要什么"], ["play_notes", "演法备注（只有驱动席看得见）"],
 ];
 
@@ -61,14 +62,14 @@ function EntityDrawer({ entity, onClose }: { entity: Entity; onClose: () => void
         <>
           {PROFILE_FIELDS.map(([k, label]) => (
             <Field key={k} label={label}>
-              <TextArea value={String(profile[k] ?? "")} onChange={(v) => setProfile({ ...profile, [k]: v })} />
+              <TextArea value={profile[k] ?? ""} onChange={(v) => { setProfile({ ...profile, [k]: v }); }} />
             </Field>
           ))}
           <Field label="开局时以为的事（每行一条，可以是假的）"><TextArea value={beliefs} onChange={setBeliefs} /></Field>
         </>
       ) : null}
-      <Button loading={save.isPending} onClick={() => save.mutate()}>保存</Button>{" "}
-      <Button loading={archive.isPending} onClick={() => archive.mutate()}>收起不用</Button>
+      <Button loading={save.isPending} onClick={() => { save.mutate(); }}>保存</Button>{" "}
+      <Button loading={archive.isPending} onClick={() => { archive.mutate(); }}>收起不用</Button>
     </Drawer>
   );
 }
@@ -88,13 +89,13 @@ export function EntitiesPanel({ worldId, editable }: { worldId: string; editable
             render={(e) => (
               <>
                 [{terms.entityKind[e.kind]}] {e.name} {e.summary ? `· ${e.summary}` : ""}{" "}
-                {editable ? <Button onClick={() => setOpen(e)}>查看 / 编辑</Button> : null}
+                {editable ? <Button onClick={() => { setOpen(e); }}>查看 / 编辑</Button> : null}
               </>
             )}
           />
         )}
       </QueryState>
-      {open ? <EntityDrawer key={open.id} entity={open} onClose={() => setOpen(null)} /> : null}
+      {open ? <EntityDrawer key={open.id} entity={open} onClose={() => { setOpen(null); }} /> : null}
     </section>
   );
 }

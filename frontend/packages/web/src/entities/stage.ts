@@ -34,7 +34,7 @@ export function useSeatNames(channelId: string) {
   const entities = useEntities(channel?.world_id).data ?? [];
   const byEnt = new Map(entities.map((e) => [e.id, e.name]));
   const nameOf = (s: Seat | undefined) =>
-    !s ? "某人" : s.role === "driver" ? channel?.permissions.driver_label || "驱动席" : s.entity?.name ?? byEnt.get(s.entity_id ?? "") ?? "某人";
+    !s ? "某人" : s.role === "driver" ? (channel?.permissions.driver_label ?? "") || "驱动席" : s.entity?.name ?? byEnt.get(s.entity_id ?? "") ?? "某人";
   const map = new Map(seats.map((s) => [s.id, nameOf(s)]));
   return { seats, nameOf, seatName: (id: string) => map.get(id) ?? "某人" };
 }

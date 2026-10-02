@@ -7,6 +7,7 @@ import logging
 from fastapi import APIRouter, Depends, Header
 from fastapi.responses import StreamingResponse
 
+from fireside_server.container import Container
 from fireside_server.deps import View, ensure_view_channel, get_container, view_dep
 from fireside_server.sse import Viewer
 
@@ -19,7 +20,7 @@ _HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection"
 @router.get("/channels/{channel_id}/stream", operation_id="channels_stream")
 async def channel_stream(
     channel_id: str,
-    c=Depends(get_container),
+    c: Container = Depends(get_container),
     view: View = Depends(view_dep),
     last_event_id: str | None = Header(default=None),
 ) -> StreamingResponse:
@@ -32,7 +33,7 @@ async def channel_stream(
 @router.get("/worlds/{world_id}/stream", operation_id="worlds_stream")
 async def world_stream(
     world_id: str,
-    c=Depends(get_container),
+    c: Container = Depends(get_container),
     view: View = Depends(view_dep),
     last_event_id: str | None = Header(default=None),
 ) -> StreamingResponse:

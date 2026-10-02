@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import threading
@@ -13,6 +14,7 @@ from typing import Any
 from fireside_kernel.clock import Clock, SystemClock
 from fireside_kernel.errors import ValidationError
 from fireside_llm.errors import ProviderFailure
+from fireside_llm.models.catalog import ProviderLister
 from fireside_llm.models.spec import Availability
 
 from fireside_mediagen.config import MediaModelOverride
@@ -177,10 +179,13 @@ class MediaModelCatalog:
         elif provider == "test":
             av = Availability(ok=True, latency_ms=0, detail="ok", checked_at=now)
         elif provider.startswith("comfyui:"):
+            # 热路径不打网络（同步路由在事件循环里跑）：没探测过就按"未验证、可用"处理；
+            # 真正的探测在 ``refresh_availability()`` / ``settings.test()``（异步）。
+            if cached is not None:
+                return cached
             if not probe:
-                return cached or Availability(ok=False, detail="unverified")
-            p = adapter.ping()
-            av = Availability(ok=p.ok, latency_ms=p.latency_ms, detail=p.detail, checked_at=now)
+                return Availability(ok=False, detail="unverified")
+            av = Availability(ok=True, detail="unverified", checked_at=None)
         else:
             av = (
                 Availability(ok=True, detail="unverified", checked_at=now)
@@ -196,30 +201,42 @@ class MediaModelCatalog:
     def availability(self, spec: MediaModelSpec) -> Availability:
         return self.provider_availability(spec.provider)
 
-    def list(self, modality: Modality | None = None) -> list[tuple[MediaModelSpec, Availability]]:
-        return [(s, self.availability(s)) for s in self.specs(modality)]
-
     def discover(self, provider: str) -> list[MediaModelSpec]:
         adapter = self._adapter_for(provider)
         if adapter is None:
-            return []
+            return list[MediaModelSpec]()
         try:
             specs = adapter.list_models()
         except ProviderFailure as exc:
             logger.warning("media model discovery failed for %s: %s", provider, exc)
             self.set_availability(provider, Availability(ok=False, detail="unreachable"))
-            return []
+            return list[MediaModelSpec]()
         with self._lock:
             for s in specs:
                 self._discovered[s.id] = s
         logger.info("discovered %d media model(s) on %s", len(specs), provider)
         return specs
 
-    def refresh_availability(self, providers: list[str] | None = None) -> None:
+    async def refresh_availability(self, providers: list[str] | None = None) -> None:
+        """清缓存；对 ComfyUI 端点重新发现模板（文件 IO 在线程里）并异步探测。
+
+        启动时与 ``/settings/models/refresh`` 调用。
+        """
         self.invalidate()
-        lister = getattr(self._adapter_for, "providers", None)
-        names = providers or sorted({s.provider for s in self.specs()} | set(lister() if callable(lister) else []))
+        listed = self._adapter_for.providers() if isinstance(self._adapter_for, ProviderLister) else list[str]()
+        names: list[str] = providers or sorted({s.provider for s in self.specs()} | set(listed))
+        logger.info("refreshing media provider availability for %d provider(s)", len(names))
         for p in names:
             if p.startswith("comfyui:"):
-                self.discover(p)
+                await asyncio.to_thread(self.discover, p)
+                adapter = self._adapter_for(p)
+                if adapter is not None:
+                    av = await adapter.ping()
+                    self.set_availability(p, av)
+                    logger.info("media provider %s probed: ok=%s detail=%s", p, av.ok, av.detail)
+                    continue
             self.provider_availability(p)
+
+    # 放在类末尾：方法名 ``list`` 会遮住类体里后续注解中的内置 ``list``
+    def list(self, modality: Modality | None = None) -> list[tuple[MediaModelSpec, Availability]]:
+        return [(s, self.availability(s)) for s in self.specs(modality)]

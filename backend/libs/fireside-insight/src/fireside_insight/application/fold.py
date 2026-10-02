@@ -1,18 +1,22 @@
 """折叠（09-insight.md §4.10，P2）：只有第三步（降级模态）经 ``ModalRewriter``，一批一次。
 
-长任务：server 在只读 UoW 中调用（模型调用不得在写事务内），结果写入观测缓存。
+长任务：server 在只读路径上调用（不加 ``@transaction``：模型调用不得在写事务内），结果经独立缓存写回。
 """
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from typing import Any
+from dataclasses import dataclass
 
+from fireside_channel.domain.model import Event
+from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import NotFound, ValidationError
+from fireside_timeline.domain.model import Act
 
 from fireside_insight.application.cache_keys import fold_key
 from fireside_insight.application.common import (
+    WorldFacts,
     cache_get,
     cache_put,
     dump,
@@ -30,25 +34,98 @@ from fireside_insight.domain.fold import (
     FoldResult,
     IncomingCount,
     PathStep,
+    PendingAssertion,
     align,
     partial_assertions,
 )
-from fireside_insight.domain.ports import DerivedCache, ModalRewriter
-from fireside_insight.domain.state import state_of
+from fireside_insight.domain.ports import DerivedCache, InsightRepos, ModalRewriter
+from fireside_insight.domain.state import EquivalenceClass, state_of
 
 logger = logging.getLogger(__name__)
 
 
-def _condition(uow: Any, act_id: str, events: Sequence[Any]) -> str | None:
+async def _condition(repos: InsightRepos, act_id: str, events: Sequence[Event]) -> str | None:
     """分歧条件：TRPG 读裁定结果事件；编剧写法读方向文本。两边都是显式的，不猜。"""
     results = [e.content.text for e in events if e.kind == "adjudication_result"]
     if results:
         return "；".join(results)
-    return uow.act_records.direction_text(act_id)
+    return await repos.act_records.direction_text(act_id)
 
 
-def fold(
-    uow: Any,
+async def _tips(repos: InsightRepos, channel_id: str, branch_ids: Sequence[str]) -> list[str]:
+    """校验每条线属于该剧本且已有定稿幕，返回各自的 tip（与 ``branch_ids`` 同序）。"""
+    tips: list[str] = []
+    for bid in branch_ids:
+        b = await repos.branches.get(bid)
+        if b is None or b.channel_id != channel_id:
+            raise NotFound("branch", bid)
+        if not b.tip_act_id:
+            raise ValidationError("这条线还没有定稿的幕", {"branch_id": bid})
+        tips.append(b.tip_act_id)
+    return tips
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Paths:
+    paths: dict[str, list[PathStep]]
+    statements: dict[str, dict[str, str]]  # act_id → {fact_id: statement}
+    condition_of: dict[str, str | None]
+
+
+async def _paths(
+    repos: InsightRepos,
+    channel_id: str,
+    branch_ids: Sequence[str],
+    tips: Sequence[str],
+    wf: WorldFacts,
+    eq: EquivalenceClass,
+) -> _Paths:
+    lineages: dict[str, list[Act]] = {}
+    for bid, tip in zip(branch_ids, tips, strict=True):
+        lineages[bid] = list(await repos.acts.lineage(tip))
+    all_ids = list(dict.fromkeys(a.id for lin in lineages.values() for a in lin))
+    events = await events_by_act(repos, all_ids)
+    out = _Paths(paths={}, statements={}, condition_of={})
+    for bid, lin in lineages.items():
+        steps: list[PathStep] = []
+        for d in range(1, len(lin) + 1):
+            prefix = [a.id for a in lin[:d]]
+            eff = wf.effective(channel_id, prefix)
+            evs = [e for a in prefix for e in events.get(a, ())]
+            act = lin[d - 1]
+            steps.append(PathStep(act_id=act.id, depth=act.depth, state=state_of(eff, evs, eq), title=act.title))
+            out.statements[act.id] = {f.id: f.statement for f in eff}
+            if act.id not in out.condition_of:
+                out.condition_of[act.id] = await _condition(repos, act.id, events.get(act.id, []))
+        out.paths[bid] = steps
+    logger.debug("fold paths built branches=%d acts=%d", len(lineages), len(all_ids))
+    return out
+
+
+async def _rewrite(rw: ModalRewriter, pending: Sequence[PendingAssertion]) -> tuple[list[str], bool]:
+    """第三步：降级模态，一批一次。失败 / 条数不符 / 身处写事务时原样输出（``rewritten=False``）。"""
+    originals = [p.statement for p in pending]
+    if not pending:
+        return originals, False
+    if write_transaction.get():
+        # 模型调用不得在写事务内（网关也会拒绝）
+        logger.warning("fold rewrite skipped inside a write transaction; %d assertion(s) kept unchanged", len(pending))
+        return originals, False
+    cond = " / ".join(dict.fromkeys(p.condition for p in pending))
+    try:
+        out = list(await rw.to_conditionals(originals, cond))
+    except Exception:  # noqa: BLE001 - 改写失败时原样输出
+        logger.warning("modal rewriter failed; keeping assertions unchanged", exc_info=True)
+        return originals, False
+    if len(out) != len(pending):
+        logger.warning("modal rewriter returned %d item(s) for %d; keeping originals", len(out), len(pending))
+        return originals, False
+    logger.debug("fold rewrite: %d assertion(s) rewritten=%s", len(out), rw.rewritten)
+    return out, rw.rewritten
+
+
+async def fold(
+    repos: InsightRepos,
     channel_id: str,
     branch_ids: Sequence[str],
     *,
@@ -60,61 +137,24 @@ def fold(
     ids = list(dict.fromkeys(branch_ids))
     if len(ids) < 2:
         raise ValidationError("折叠至少需要两条线", {"branch_ids": list(branch_ids)})
-    ch = get_channel(uow, channel_id)
-    branches = []
-    for bid in ids:
-        b = uow.branches.get(bid)
-        if b is None or b.channel_id != ch.id:
-            raise NotFound("branch", bid)
-        if not b.tip_act_id:
-            raise ValidationError("这条线还没有定稿的幕", {"branch_id": bid})
-        branches.append(b)
+    ch = await get_channel(repos, channel_id)
+    tips = await _tips(repos, ch.id, ids)
     logger.info("fold channel=%s branches=%s", ch.id, ids)
-    wf = load_world_facts(uow, ch.world_id, ch.id)
-    key = fold_key(ch.id, [b.tip_act_id for b in branches], wf.revision, cfg)
-    raw = cache_get(uow, cache, key)
+    wf = await load_world_facts(repos, ch.world_id, ch.id)
+    key = fold_key(ch.id, tips, wf.revision, cfg)
+    raw = await cache_get(repos, cache, key)
     if raw is not None:
         hit = load(FoldResult, raw)
         if hit is not None:
             logger.info("fold cache hit key=%s", key)
             return hit
 
-    eq = equivalence_for(uow, wf, cfg)
-    lineages = {b.id: list(uow.acts.lineage(b.tip_act_id)) for b in branches}
-    all_ids = list(dict.fromkeys(a.id for lin in lineages.values() for a in lin))
-    events = events_by_act(uow, all_ids)
-    paths: dict[str, list[PathStep]] = {}
-    statements: dict[str, dict[str, str]] = {}
-    condition_of: dict[str, str | None] = {}
-    for bid, lin in lineages.items():
-        steps = []
-        for d in range(1, len(lin) + 1):
-            prefix = [a.id for a in lin[:d]]
-            eff = wf.effective(ch.id, prefix)
-            evs = [e for a in prefix for e in events.get(a, ())]
-            act = lin[d - 1]
-            steps.append(PathStep(act_id=act.id, depth=act.depth, state=state_of(eff, evs, eq), title=act.title))
-            statements[act.id] = {f.id: f.statement for f in eff}
-            if act.id not in condition_of:
-                condition_of[act.id] = _condition(uow, act.id, events.get(act.id, ()))
-        paths[bid] = steps
-    alignment = align(paths, threshold=cfg.fold_align_threshold, condition_of=condition_of)
-    pending = partial_assertions(alignment, statements, condition_of)
-
-    rw: ModalRewriter = rewriter or NullModalRewriter()
-    rewritten: list[str] = [p.statement for p in pending]
-    did_rewrite = False
-    if pending:
-        cond = " / ".join(dict.fromkeys(p.condition for p in pending))
-        try:
-            out = list(rw.to_conditionals([p.statement for p in pending], cond))  # 一批一次
-            if len(out) == len(pending):
-                rewritten = [str(x) for x in out]
-                did_rewrite = bool(getattr(rw, "rewritten", True))
-            else:
-                logger.warning("modal rewriter returned %d item(s) for %d; keeping originals", len(out), len(pending))
-        except Exception:  # noqa: BLE001 - 改写失败时原样输出
-            logger.warning("modal rewriter failed; keeping assertions unchanged", exc_info=True)
+    logger.debug("fold cache miss key=%s", key)
+    eq = await equivalence_for(repos, wf, cfg)
+    built = await _paths(repos, ch.id, ids, tips, wf, eq)
+    alignment = align(built.paths, threshold=cfg.fold_align_threshold, condition_of=built.condition_of)
+    pending = partial_assertions(alignment, built.statements, built.condition_of)
+    rewritten, did_rewrite = await _rewrite(rewriter or NullModalRewriter(), pending)
     by_node: dict[str, list[Conditional]] = {}
     for p, text in zip(pending, rewritten, strict=True):
         by_node.setdefault(p.node_id, []).append(Conditional(text=text, rewritten=did_rewrite, fact_ids=(p.fact_id,)))
@@ -133,7 +173,7 @@ def fold(
         single_path_nodes=tuple(n.id for n in nodes if n.frequency == 1),
         incoming_edge_counts=tuple(IncomingCount(node_id=k, count=v) for k, v in incoming.items()),
     )
-    cache_put(uow, cache, key, dump(FoldResult, result), None)
+    await cache_put(repos, cache, key, dump(FoldResult, result), None)
     logger.info(
         "fold done channel=%s nodes=%d edges=%d single_path=%d conditionals=%d",
         ch.id,

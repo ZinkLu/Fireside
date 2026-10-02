@@ -11,10 +11,11 @@ from typing import Any
 import httpx
 from fireside_llm.config import ProviderEndpoint
 from fireside_llm.errors import ProviderFailure, ProviderRejected, ProviderUnavailable
-from fireside_llm.http import guarded, make_client, raise_for_status
+from fireside_llm.http import raise_for_status
 from fireside_llm.models.spec import Availability
 
-from fireside_mediagen._providers.base import AdapterOutput, KeyFn, ProgressFn, emit, image_dims, sniff_mime
+from fireside_mediagen._providers.base import AdapterOutput, KeyFn, ProgressFn, emit, probe_image_dims, sniff_mime
+from fireside_mediagen._providers.http import aguarded, make_async_client
 from fireside_mediagen.models.spec import MediaModelSpec
 from fireside_mediagen.types import GeneratedBlob, GenerationRequest, Progress
 
@@ -29,9 +30,11 @@ _ENDPOINTS = {
 class StabilityAdapter:
     name = "stability"
 
-    def __init__(self, endpoint: ProviderEndpoint, key_fn: KeyFn, *, transport: httpx.BaseTransport | None = None):
+    def __init__(
+        self, endpoint: ProviderEndpoint, key_fn: KeyFn, *, transport: httpx.AsyncBaseTransport | None = None
+    ) -> None:
         self.key_fn = key_fn
-        self.client = make_client(
+        self.client = make_async_client(
             endpoint.base_url or "https://api.stability.ai", timeout_s=endpoint.timeout_s, transport=transport
         )
 
@@ -41,7 +44,7 @@ class StabilityAdapter:
             raise ProviderUnavailable(self.name, "missing api key", reason="missing_key")
         return {"authorization": f"Bearer {key}", "accept": "image/*"}
 
-    def generate(
+    async def generate(
         self,
         spec: MediaModelSpec,
         req: GenerationRequest,
@@ -72,7 +75,7 @@ class StabilityAdapter:
                 files = {"image": ("init", ref.data, ref.mime)}
                 form["mode"] = "image-to-image"
                 form["strength"] = str(options.get("strength", 0.6))
-            resp = guarded(
+            resp = await aguarded(
                 self.name,
                 lambda f=form, fl=files: self.client.post(path, data=f, files=fl, headers=headers, timeout=timeout_s),
             )
@@ -85,7 +88,7 @@ class StabilityAdapter:
                 continue
             raise_for_status(resp, self.name)
             data = resp.content
-            w, h = image_dims(data)
+            w, h = await probe_image_dims(data)
             blobs.append(
                 GeneratedBlob(
                     data=data,
@@ -101,13 +104,13 @@ class StabilityAdapter:
             raise ProviderRejected(self.name, "all outputs filtered", reason="content_policy")
         return AdapterOutput(blobs=blobs, filtered=filtered)
 
-    def ping(self) -> Availability:
+    async def ping(self) -> Availability:
         now = datetime.now(UTC)
         try:
             headers = self._auth()
             t0 = time.monotonic()
             hdrs = {**headers, "accept": "application/json"}
-            resp = guarded(self.name, lambda: self.client.get("/v1/user/account", headers=hdrs))
+            resp = await aguarded(self.name, lambda: self.client.get("/v1/user/account", headers=hdrs))
             raise_for_status(resp, self.name)
             return Availability(ok=True, latency_ms=int((time.monotonic() - t0) * 1000), detail="ok", checked_at=now)
         except ProviderUnavailable as exc:
@@ -118,5 +121,5 @@ class StabilityAdapter:
     def list_models(self) -> list[MediaModelSpec]:
         return []
 
-    def close(self) -> None:
-        self.client.close()
+    async def aclose(self) -> None:
+        await self.client.aclose()

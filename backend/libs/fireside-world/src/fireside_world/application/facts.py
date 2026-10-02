@@ -21,49 +21,46 @@ from fireside_world.domain.model import (
     TerminationCause,
     default_presentation,
 )
-from fireside_world.domain.ports import WorldUow
+from fireside_world.domain.ports import WorldRepos
 from fireside_world.domain.predicates import DEFAULT_REGISTRY, PredicateRegistry
 
 logger = logging.getLogger(__name__)
 
 
-def get_fact(uow: WorldUow, fact_id: str) -> Fact:
-    f = uow.facts.get(fact_id)
+async def get_fact(repos: WorldRepos, fact_id: str) -> Fact:
+    f = await repos.facts.get(fact_id)
     if f is None:
         raise NotFound("fact", fact_id)
     return f
 
 
-def _validate_knowledge(uow: WorldUow, world_id: str, k: Knowledge) -> Knowledge:
+async def _validate_knowledge(repos: WorldRepos, world_id: str, k: Knowledge) -> Knowledge:
     if k.scope == "common":
         if k.known_by:
             raise ValidationError("公共知识不需要列出知晓者", {"known_by": list(k.known_by)})
         return k
     known = tuple(dict.fromkeys(k.known_by))
     for eid in known:
-        e = uow.entities.get(eid)
+        e = await repos.entities.get(eid)
         if e is None or e.world_id != world_id or e.kind != "character":
             raise ValidationError("知晓者必须是本世界的人物", {"entity_id": eid})
     return replace(k, known_by=known)
 
 
-def validate_fact_draft(uow: WorldUow, d: FactDraft, registry: PredicateRegistry = DEFAULT_REGISTRY) -> FactDraft:
-    """§2.2 六条构造约束。"""
-    if not d.statement.strip():
-        raise ValidationError("设定语句不能为空")
-    if d.layer == "channel" and (not d.channel_id or not d.born_act_id):
-        raise ValidationError("只属于这次的设定必须有剧本与出生幕", {"layer": d.layer})
-    if d.layer == "world" and d.channel_id:
-        raise ValidationError("世界层设定不能挂在剧本上", {"channel_id": d.channel_id})
-    if d.structured is not None:
-        validate_triple_shape(d.structured)
-        registry.validate(d.structured)
-        for eid in (d.structured.subject, d.structured.object_entity):
-            if eid:
-                e = uow.entities.get(eid)
-                if e is None or e.world_id != d.world_id:
-                    raise ValidationError("三元组引用的实体不在本世界", {"entity_id": eid})
-    knowledge = _validate_knowledge(uow, d.world_id, d.knowledge)
+async def _validate_structured(repos: WorldRepos, d: FactDraft, registry: PredicateRegistry) -> None:
+    """三元组形状、谓词注册表、引用实体须在本世界。"""
+    if d.structured is None:
+        return
+    validate_triple_shape(d.structured)
+    registry.validate(d.structured)
+    for eid in (d.structured.subject, d.structured.object_entity):
+        if eid:
+            e = await repos.entities.get(eid)
+            if e is None or e.world_id != d.world_id:
+                raise ValidationError("三元组引用的实体不在本世界", {"entity_id": eid})
+
+
+def _check_provenance(d: FactDraft) -> None:
     p = d.provenance
     if p.kind == "revision" and not d.revision_of:
         raise ValidationError("修订必须指向旧版本")
@@ -71,12 +68,27 @@ def validate_fact_draft(uow: WorldUow, d: FactDraft, registry: PredicateRegistry
         raise ValidationError("捡回 / 收进世界必须记录来源设定")
     if p.kind == "adopted" and not p.source_candidate_id:
         raise ValidationError("采纳必须记录来源候选")
+
+
+async def validate_fact_draft(
+    repos: WorldRepos, d: FactDraft, registry: PredicateRegistry = DEFAULT_REGISTRY
+) -> FactDraft:
+    """§2.2 六条构造约束。"""
+    if not d.statement.strip():
+        raise ValidationError("设定语句不能为空")
+    if d.layer == "channel" and (not d.channel_id or not d.born_act_id):
+        raise ValidationError("只属于这次的设定必须有剧本与出生幕", {"layer": d.layer})
+    if d.layer == "world" and d.channel_id:
+        raise ValidationError("世界层设定不能挂在剧本上", {"channel_id": d.channel_id})
+    await _validate_structured(repos, d, registry)
+    knowledge = await _validate_knowledge(repos, d.world_id, d.knowledge)
+    _check_provenance(d)
     return replace(d, knowledge=knowledge, statement=d.statement.strip())
 
 
-def create_fact(uow: WorldUow, draft: FactDraft, registry: PredicateRegistry = DEFAULT_REGISTRY) -> Fact:
+async def create_fact(repos: WorldRepos, draft: FactDraft, registry: PredicateRegistry = DEFAULT_REGISTRY) -> Fact:
     """写入原语（供 curation / import）。"""
-    d = validate_fact_draft(uow, draft, registry)
+    d = await validate_fact_draft(repos, draft, registry)
     f = Fact(
         id=new_fact_id(),
         world_id=d.world_id,
@@ -90,10 +102,10 @@ def create_fact(uow: WorldUow, draft: FactDraft, registry: PredicateRegistry = D
         provenance=d.provenance,
         revision_of=d.revision_of,
         tags=tuple(d.tags),
-        created_at=uow.clock.now(),
+        created_at=repos.clock.now(),
     )
-    uow.facts.add(f)
-    uow.collect(
+    await repos.facts.add(f)
+    repos.collect(
         FactCreated(
             world_id=f.world_id,
             fact_id=f.id,
@@ -114,8 +126,8 @@ def create_fact(uow: WorldUow, draft: FactDraft, registry: PredicateRegistry = D
     return f
 
 
-def create_handwritten_fact(
-    uow: WorldUow,
+async def create_handwritten_fact(
+    repos: WorldRepos,
     world_id: str,
     *,
     statement: str,
@@ -125,10 +137,10 @@ def create_handwritten_fact(
     tags: Sequence[str] = (),
     registry: PredicateRegistry = DEFAULT_REGISTRY,
 ) -> Fact:
-    if uow.worlds.get(world_id) is None:
+    if await repos.worlds.get(world_id) is None:
         raise NotFound("world", world_id)
-    return create_fact(
-        uow,
+    return await create_fact(
+        repos,
         FactDraft(
             world_id=world_id,
             layer="world",
@@ -143,8 +155,8 @@ def create_handwritten_fact(
     )
 
 
-def terminate_fact(
-    uow: WorldUow,
+async def terminate_fact(
+    repos: WorldRepos,
     fact_id: str,
     *,
     act_id: str | None,
@@ -152,7 +164,7 @@ def terminate_fact(
     cause_ref: str | None = None,
     note: str | None = None,
 ) -> FactTermination:
-    f = get_fact(uow, fact_id)
+    f = await get_fact(repos, fact_id)
     if cause in ("event", "resolution") and act_id is None:
         raise ValidationError("演出导致或裁决导致的终止必须落在某一幕")
     t = FactTermination(
@@ -162,10 +174,10 @@ def terminate_fact(
         cause=cause,
         cause_ref=cause_ref,
         note=note,
-        created_at=uow.clock.now(),
+        created_at=repos.clock.now(),
     )
-    uow.terminations.add(t)
-    uow.collect(
+    await repos.terminations.add(t)
+    repos.collect(
         FactTerminated(
             world_id=f.world_id,
             fact_id=f.id,
@@ -179,8 +191,8 @@ def terminate_fact(
     return t
 
 
-def revise_fact(
-    uow: WorldUow,
+async def revise_fact(
+    repos: WorldRepos,
     fact_id: str,
     *,
     statement: str,
@@ -188,13 +200,13 @@ def revise_fact(
     at_draft_act: str | None = None,
     registry: PredicateRegistry = DEFAULT_REGISTRY,
 ) -> Fact:
-    old = get_fact(uow, fact_id)
-    if any(t.cause == "revision" for t in uow.terminations.for_facts([old.id])):
-        chain = uow.facts.revision_chain(old.id)
+    old = await get_fact(repos, fact_id)
+    if any(t.cause == "revision" for t in await repos.terminations.for_facts([old.id])):
+        chain = await repos.facts.revision_chain(old.id)
         raise ValidationError("这条设定已经修订过，请修订最新版本", {"latest_fact_id": chain[-1].id if chain else None})
     term_act = None if old.layer == "world" else at_draft_act
-    new = create_fact(
-        uow,
+    new = await create_fact(
+        repos,
         FactDraft(
             world_id=old.world_id,
             layer=old.layer,
@@ -210,32 +222,32 @@ def revise_fact(
         ),
         registry,
     )
-    terminate_fact(uow, old.id, act_id=term_act, cause="revision", cause_ref=new.id)
+    await terminate_fact(repos, old.id, act_id=term_act, cause="revision", cause_ref=new.id)
     logger.info("fact revised old=%s new=%s", old.id, new.id)
     return new
 
 
-def retract_fact(uow: WorldUow, fact_id: str, *, note: str | None = None) -> FactTermination:
-    get_fact(uow, fact_id)
-    for t in uow.terminations.for_facts([fact_id]):
+async def retract_fact(repos: WorldRepos, fact_id: str, *, note: str | None = None) -> FactTermination:
+    await get_fact(repos, fact_id)
+    for t in await repos.terminations.for_facts([fact_id]):
         if t.act_id is None:
             logger.info("retract is idempotent fact=%s existing=%s", fact_id, t.id)
             return t
-    return terminate_fact(uow, fact_id, act_id=None, cause="retract", note=note)
+    return await terminate_fact(repos, fact_id, act_id=None, cause="retract", note=note)
 
 
-def patch_knowledge(
-    uow: WorldUow,
+async def patch_knowledge(
+    repos: WorldRepos,
     fact_id: str,
     *,
     knowledge: Knowledge | None = None,
     presentation: Presentation | None = None,
     tags: Sequence[str] | None = None,
 ) -> Fact:
-    f = get_fact(uow, fact_id)
-    k = _validate_knowledge(uow, f.world_id, knowledge) if knowledge is not None else None
+    f = await get_fact(repos, fact_id)
+    k = await _validate_knowledge(repos, f.world_id, knowledge) if knowledge is not None else None
     if k is not None and presentation is None and k.scope != f.knowledge.scope:
         presentation = default_presentation(k)
-    out = uow.facts.patch_metadata(fact_id, knowledge=k, presentation=presentation, tags=tags)
+    out = await repos.facts.patch_metadata(fact_id, knowledge=k, presentation=presentation, tags=tags)
     logger.info("fact metadata patched id=%s scope=%s presentation=%s", fact_id, out.knowledge.scope, out.presentation)
     return out

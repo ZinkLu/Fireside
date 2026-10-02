@@ -22,7 +22,7 @@ from fireside_llm.config import ModelOverride, RoutingConfig
 from fireside_llm.testing import TestProviderControl
 
 
-def test_quote_default_then_history(env, make_gateway):  # AC-LLM-06
+async def test_quote_default_then_history(env, make_gateway):  # AC-LLM-06
     cfg = LlmConfig(
         models={
             "test:priced": ModelOverride(provider="test", tier="standard", price_in=1_000_000, price_out=4_000_000)
@@ -33,14 +33,14 @@ def test_quote_default_then_history(env, make_gateway):  # AC-LLM-06
     ctx = CallContext(channel_id="chn_q")
     plan = QuotePlan(items=(QuoteItem(purpose=Purpose.actor_turn, count=3),))
     TestProviderControl.forbid_all_calls()  # 报价零模型调用
-    q = gw.quote(plan, ctx)
+    q = await gw.quote(plan, ctx)
     assert q.basis == "default"
     assert q.calls[0].est_tokens_in == 4000 and q.calls[0].est_tokens_out == 300
     assert q.total_usd_micros == 3 * (4000 + 300 * 4)
     TestProviderControl.allow_all()
-    with env.uow() as u:
+    async with env.write() as u:
         for i in range(5):
-            u.usage.add(
+            await u.usage.add(
                 UsageRecord(
                     id=new_usage_id(),
                     ts=env.clock.now() + timedelta(seconds=i),
@@ -52,7 +52,7 @@ def test_quote_default_then_history(env, make_gateway):  # AC-LLM-06
                     channel_id="chn_q",
                 )
             )
-        u.usage.add(
+        await u.usage.add(
             UsageRecord(
                 id=new_usage_id(),
                 ts=env.clock.now(),
@@ -65,17 +65,16 @@ def test_quote_default_then_history(env, make_gateway):  # AC-LLM-06
                 channel_id="chn_q",
             )
         )
-        u.commit()
-    q2 = gw.quote(plan, ctx)
+    q2 = await gw.quote(plan, ctx)
     assert q2.basis == "history"
     assert q2.calls[0].est_tokens_in == 1200 and q2.calls[0].est_tokens_out == 100
-    q3 = gw.quote(QuotePlan(items=plan.items, parallel_factor=2), ctx)
+    q3 = await gw.quote(QuotePlan(items=plan.items, parallel_factor=2), ctx)
     assert q3.total_usd_micros == 2 * q2.total_usd_micros
-    q4 = gw.quote(QuotePlan(items=(QuoteItem(purpose="actor_turn", count=1, est_tokens_in=5000),)), ctx)
+    q4 = await gw.quote(QuotePlan(items=(QuoteItem(purpose="actor_turn", count=1, est_tokens_in=5000),)), ctx)
     assert q4.calls[0].est_tokens_in == 5000
 
 
-def test_secrets_file_mask_and_redaction(tmp_path, caplog, make_gateway):  # AC-LLM-07
+async def test_secrets_file_mask_and_redaction(tmp_path, caplog, make_gateway):  # AC-LLM-07
     caplog.set_level(logging.DEBUG)
     store = SecretsStore(tmp_path, env={})
     key = "sk-ant-api03-verysecretvalue-XYZ9"
@@ -95,7 +94,7 @@ def test_secrets_file_mask_and_redaction(tmp_path, caplog, make_gateway):  # AC-
     assert mask("short") == "····" and mask("") == ""
 
 
-def test_secrets_env_priority(tmp_path):
+async def test_secrets_env_priority(tmp_path):
     store = SecretsStore(
         tmp_path, env={"ANTHROPIC_API_KEY": "sk-from-env-1234", "FIRESIDE_PROVIDER_OLLAMA_KEY": "olk-12345678"}
     )

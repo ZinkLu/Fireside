@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 export function Narration({ children, who }: { children?: ReactNode; who?: ReactNode }) {
   return (
     <p>
-      {who ? <span>{who}　</span> : null}
+      {who ? <span>{who}{"\u3000"}</span> : null}
       <i>{children}</i>
     </p>
   );
@@ -14,7 +14,7 @@ export function Speech({ speaker, children, note }: { speaker: ReactNode; childr
   return (
     <p>
       <b>{speaker}</b>
-      {note ? <small> · {note}</small> : null}　「{children}」
+      {note ? <small> · {note}</small> : null}{"\u3000"}「{children}」
     </p>
   );
 }
@@ -22,7 +22,7 @@ export function Speech({ speaker, children, note }: { speaker: ReactNode; childr
 export function Action({ actor, children }: { actor: ReactNode; children?: ReactNode }) {
   return (
     <p>
-      <b>{actor}</b>　（{children}）
+      <b>{actor}</b>{"\u3000"}（{children}）
     </p>
   );
 }
@@ -31,7 +31,7 @@ export function Action({ actor, children }: { actor: ReactNode; children?: React
 export function InnerThought({ who, label = "心里", children }: { who: ReactNode; label?: ReactNode; children?: ReactNode }) {
   return (
     <p>
-      <b>{who}</b>　（{label}）{children}
+      <b>{who}</b>{"\u3000"}（{label}）{children}
     </p>
   );
 }

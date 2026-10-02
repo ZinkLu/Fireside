@@ -10,9 +10,9 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from fireside_agents.contracts import SeatInfo, StateDigest, TurnHints
-from fireside_kernel.uow import UnitOfWork
+from fireside_kernel.repositories import Repositories
 
-from fireside_rehearsal.domain.model import Direction, Summary
+from fireside_rehearsal.domain.model import Direction, DirectionSuggestion, Summary
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -26,20 +26,20 @@ class TurnResult:
 
 
 class ActorAgent(Protocol):
-    def take_turn(self, ctx: Any, seat: SeatInfo, hints: TurnHints, attribution: Any) -> TurnResult: ...
+    async def take_turn(self, ctx: Any, seat: SeatInfo, hints: TurnHints, attribution: Any) -> TurnResult: ...
 
 
 class DirectorAgent(Protocol):
-    def instruct(self, direction: Direction, digest: StateDigest, seat: SeatInfo, attribution: Any) -> str: ...
-    def pick_next(self, digest: StateDigest, candidates: Sequence[SeatInfo], attribution: Any) -> str: ...
+    async def instruct(self, direction: Direction, digest: StateDigest, seat: SeatInfo, attribution: Any) -> str: ...
+    async def pick_next(self, digest: StateDigest, candidates: Sequence[SeatInfo], attribution: Any) -> str: ...
 
 
 class NarratorAgent(Protocol):
-    def narrate(self, kind: str, source_text: str, digest: StateDigest, attribution: Any) -> str: ...
+    async def narrate(self, kind: str, source_text: str, digest: StateDigest, attribution: Any) -> str: ...
 
 
 class SummaryAgent(Protocol):
-    def summarize(
+    async def summarize(
         self,
         direction: Direction | None,
         events: Sequence[Any],
@@ -50,25 +50,34 @@ class SummaryAgent(Protocol):
 
 
 class DirectionAssistant(Protocol):
-    def suggest(
+    async def suggest(
         self, axis: str, values: Sequence[str], digest: StateDigest, attribution: Any
-    ) -> list[dict[str, str]]: ...
+    ) -> list[DirectionSuggestion]: ...
 
 
 class DriverAgent(Protocol):
-    def propose_direction(self, kind: str, digest: StateDigest, attribution: Any) -> Direction: ...
+    async def propose_direction(self, kind: str, digest: StateDigest, attribution: Any) -> Direction: ...
 
 
-class RehearsalUow(UnitOfWork, Protocol):
-    act_records: Any
-    runs: Any
-    advance_tasks: Any
-    acts: Any
-    branches: Any
-    channels: Any
-    seats: Any
-    events: Any
-    entities: Any
+class RehearsalRepos(Repositories, Protocol):
+    @property
+    def act_records(self) -> Any: ...
+    @property
+    def runs(self) -> Any: ...
+    @property
+    def advance_tasks(self) -> Any: ...
+    @property
+    def acts(self) -> Any: ...
+    @property
+    def branches(self) -> Any: ...
+    @property
+    def channels(self) -> Any: ...
+    @property
+    def seats(self) -> Any: ...
+    @property
+    def events(self) -> Any: ...
+    @property
+    def entities(self) -> Any: ...
 
 
 __all__ = [
@@ -77,7 +86,7 @@ __all__ = [
     "DirectorAgent",
     "DriverAgent",
     "NarratorAgent",
-    "RehearsalUow",
+    "RehearsalRepos",
     "SeatInfo",
     "StateDigest",
     "SummaryAgent",

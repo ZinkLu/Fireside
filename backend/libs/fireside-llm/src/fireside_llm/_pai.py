@@ -16,14 +16,15 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import AsyncIterator, Callable, Coroutine, Sequence
+from collections.abc import AsyncGenerator, Callable, Coroutine, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar, override
 
 import httpx
 import httpx2
 import pydantic_ai
+from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import DomainError, ErrorCode, ProviderError, ValidationError
 from fireside_kernel.ids import new_usage_id
 from fireside_kernel.money import cost_from_tokens
@@ -67,8 +68,8 @@ from fireside_llm.errors import (
 from fireside_llm.models.spec import ModelSpec
 from fireside_llm.models.tokens import estimate_messages_tokens, estimate_tokens
 from fireside_llm.purposes import Purpose
-from fireside_llm.retry import delay_for, retry_schedule
-from fireside_llm.types import CallContext, Message, Usage, UsageRecord
+from fireside_llm.retry import delay_for, pause, retry_schedule
+from fireside_llm.types import CallContext, Message, Outcome, Usage, UsageRecord
 
 if TYPE_CHECKING:
     from fireside_llm.gateway import Gateway
@@ -76,7 +77,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # 服务进程自己管 stderr；不要 pydantic-ai 的首次运行横幅
-pydantic_ai.BANNER_ENABLED = False
+pydantic_ai.BANNER_ENABLED = False  # pyrefly: ignore[bad-assignment]  上游把开关声明成 `= True`，推断为 Literal[True]
 
 T = TypeVar("T")
 
@@ -95,23 +96,31 @@ def flatten(messages: Sequence[ModelMessage], instructions: str | None = None) -
         if isinstance(msg, ModelRequest):
             if msg.instructions and not instructions:
                 out.append(Message("system", msg.instructions))
-            for part in msg.parts:
-                if isinstance(part, SystemPromptPart):
-                    out.append(Message("system", part.content))
-                elif isinstance(part, UserPromptPart):
-                    content = part.content if isinstance(part.content, str) else str(part.content)
-                    out.append(Message("user", content))
-                elif isinstance(part, ToolReturnPart):
-                    out.append(Message("user", f"[{part.tool_name}] {part.model_response_str()}"))
-                elif isinstance(part, RetryPromptPart):
-                    out.append(Message("user", f"[retry] {part.model_response()}"))
-        elif isinstance(msg, ModelResponse):
-            for p in msg.parts:
-                if isinstance(p, TextPart):
-                    out.append(Message("assistant", p.content))
-                elif isinstance(p, ToolCallPart):
-                    out.append(Message("assistant", f"[call {p.tool_name}] {p.args_as_json_str()}"))
+            out.extend(m for part in msg.parts if (m := _flatten_request_part(part)) is not None)
+        else:
+            out.extend(m for part in msg.parts if (m := _flatten_response_part(part)) is not None)
     return out
+
+
+def _flatten_request_part(part: object) -> Message | None:
+    if isinstance(part, SystemPromptPart):
+        return Message("system", part.content)
+    if isinstance(part, UserPromptPart):
+        content = part.content if isinstance(part.content, str) else str(part.content)
+        return Message("user", content)
+    if isinstance(part, ToolReturnPart):
+        return Message("user", f"[{part.tool_name}] {part.model_response_str()}")
+    if isinstance(part, RetryPromptPart):
+        return Message("user", f"[retry] {part.model_response()}")
+    return None
+
+
+def _flatten_response_part(part: object) -> Message | None:
+    if isinstance(part, TextPart):
+        return Message("assistant", part.content)
+    if isinstance(part, ToolCallPart):
+        return Message("assistant", f"[call {part.tool_name}] {part.args_as_json_str()}")
+    return None
 
 
 def split_messages(messages: Sequence[Message]) -> tuple[str | None, str | None, list[ModelMessage]]:
@@ -188,13 +197,7 @@ def classify(exc: BaseException, provider: str) -> ProviderFailure | None:
 
 
 def _retry_after(exc: ModelHTTPError) -> float | None:
-    value = getattr(exc, "retry_after", None)
-    if value is None:
-        return None
-    if isinstance(value, int | float):
-        return float(value)
-    seconds = getattr(value, "total_seconds", None)
-    return float(seconds()) if callable(seconds) else None
+    return exc.retry_after
 
 
 # ---------------------------------------------------------------- 计量会话
@@ -310,14 +313,14 @@ class Metering:
                             gw.retry_policy.max_retries,
                             delay,
                         )
-                        gw.sleep(delay)
+                        await pause(gw.sleep, delay)
                         continue
                     logger.warning("giving up after %d retries: %s", attempt, failure)
                 logger.warning("llm call #%d failed: %s", self.n, failure)
                 raise to_domain_error(failure, model=self.spec.id, purpose=self.purpose.value) from exc
 
     # -- 收尾
-    def finish(self, outcome: str) -> Usage:
+    async def finish(self, outcome: Outcome) -> Usage:
         latency_ms = int((time.monotonic() - self.started) * 1000)
         spec = self.spec
         cost = cost_from_tokens(self.tokens_in, spec.price_in) + cost_from_tokens(self.tokens_out, spec.price_out)
@@ -356,9 +359,9 @@ class Metering:
             job_id=ctx.job_id,
             trace_id=ctx.trace_id or trace_id_var.get(),
         )
-        self.gateway.ledger.safe_record(rec)
+        await self.gateway.ledger.safe_record(rec)
         if self.gateway.config.keep_prompts:
-            self.gateway._keep_prompt(rec, self.last_messages, self.outputs)
+            await asyncio.to_thread(self.gateway._keep_prompt, rec, self.last_messages, self.outputs)
         self.usage = usage
         logger.info(
             "llm call #%d done purpose=%s model=%s outcome=%s requests=%d tokens=%d/%d",
@@ -390,6 +393,7 @@ class MeteredModel(WrapperModel):
         super().__init__(wrapped)
         self.metering = metering
 
+    @override
     async def request(
         self,
         messages: list[ModelMessage],
@@ -399,11 +403,12 @@ class MeteredModel(WrapperModel):
         m = self.metering
         m.before_request(messages, model_request_parameters)
         settings: ModelSettings = {**(model_settings or {}), "thinking": False}
-        with m.gateway.limiter.slot(m.spec.provider):
+        async with m.gateway.limiter.slot(m.spec.provider):
             resp = await m.with_retry(lambda: self.wrapped.request(messages, settings, model_request_parameters))
         m.after_response(resp)
         return resp
 
+    @override
     def request_stream(self, *args: Any, **kwargs: Any) -> Any:  # pragma: no cover - 不支持
         raise NotImplementedError("网关不提供流式补全")
 
@@ -491,6 +496,7 @@ class SyncTransportBridge(httpx2.AsyncBaseTransport):
     def __init__(self, transport: httpx.BaseTransport) -> None:
         self.transport = transport
 
+    @override
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         body = await request.aread()
         req = httpx.Request(request.method, str(request.url), headers=list(request.headers.raw), content=body)
@@ -570,8 +576,9 @@ async def metered(
     max_tokens: int | None = None,
     temperature: float | None = None,
     timeout_s: float | None = None,
-) -> AsyncIterator[Metering]:
+) -> AsyncGenerator[Metering]:
     """一次逻辑调用的计量会话（见模块文档）。会话内抛出的异常被翻译成 ``DomainError``；账本一定写一条。"""
+    ensure_outside_write_transaction(purpose.value)
     n = counters.bump()  # 无论成败都计数
     spec = gateway.router.resolve(purpose, ctx)
     out_tokens = max_tokens or min(
@@ -599,7 +606,7 @@ async def metered(
         ctx.act_id,
         ctx.seat_id,
     )
-    outcome = "failed"
+    outcome: Outcome = "failed"
     try:
         try:
             m.model = MeteredModel(build_raw_model(gateway, m), m)
@@ -639,18 +646,14 @@ async def metered(
             logger.info("llm call #%d cancelled (%s)", n, type(exc).__name__)
         raise
     finally:
-        m.finish(outcome)
+        await m.finish(outcome)
         await m.aclose()
 
 
-def run_sync(coro: Coroutine[Any, Any, T]) -> T:
-    """同步入口：在本线程开一个新事件循环跑完（调用方不得身处运行中的事件循环）。"""
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(coro)
-    coro.close()
-    raise RuntimeError("Gateway 的同步入口不能在运行中的事件循环里调用；请用 acall()")
+def ensure_outside_write_transaction(what: str) -> None:
+    """模型调用不得发生在写事务里（CONVENTIONS §3）：写事务持有 SQLite 写锁，模型一跑就是几十秒。"""
+    if write_transaction.get():
+        raise RuntimeError(f"model call ({what}) inside a write transaction; precompute it before @transaction")
 
 
 __all__ = [
@@ -659,7 +662,6 @@ __all__ = [
     "flatten",
     "metered",
     "output_spec",
-    "run_sync",
     "split_messages",
     "supports_tools",
 ]

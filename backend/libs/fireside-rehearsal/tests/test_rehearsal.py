@@ -1,8 +1,5 @@
 """rehearsal：D-010（方向不进角色上下文）、INV-2（每回合重新 hydrate）、回滚与总结失败语义、守恒、规则。"""
 
-import tempfile
-from pathlib import Path
-
 import pytest
 from fireside_kernel.errors import DomainError, ErrorCode
 from fireside_llm import InMemorySecretsStore, LlmConfig, build_gateway
@@ -12,11 +9,9 @@ from fireside_rehearsal.application import runs as runs_uc
 from fireside_rehearsal.domain.model import Achievement, CandidateSketch, Summary
 from fireside_rehearsal.domain.ports import TurnResult
 from fireside_rehearsal.domain.rules import axis_values, looks_like_dialogue, validate_summary
-from fireside_store.db import Database
-from fireside_store.repos.caches import SqliteCacheStore
-from fireside_store.testing import Env, seed
-from fireside_store.uow import UnitOfWorkFactory
-from fireside_kernel.clock import FrozenClock
+from fireside_store import transaction_scope
+from fireside_store.repos.caches import SqlCacheStore
+from fireside_store.testing import make_env, seed
 
 DIRECTION_SENTINEL = "让张三察觉周衡在说谎"
 
@@ -25,7 +20,7 @@ class Distill:
     def model_for(self, attribution):
         return "test:distill"
 
-    def distill(self, segment, attribution):
+    async def distill(self, segment, attribution):
         return " / ".join(e.text for e in segment.events)
 
 
@@ -33,7 +28,7 @@ class Mono:
     def model_for(self, attribution):
         return "test:mono"
 
-    def rewrite(self, distilled, profile, attribution):
+    async def rewrite(self, distilled, profile, attribution):
         return f"【我·{profile.name}】" + distilled
 
 
@@ -41,7 +36,7 @@ class Compact:
     def model_for(self, attribution):
         return "test:compact"
 
-    def compact(self, blocks, profile, attribution):
+    async def compact(self, blocks, profile, attribution):
         return " ".join(b[:10] for b in blocks)
 
 
@@ -50,22 +45,22 @@ class Actor:
         self.contexts = {}
         self.calls = 0
 
-    def take_turn(self, ctx, seat, hints, attribution):
+    async def take_turn(self, ctx, seat, hints, attribution):
         self.calls += 1
         self.contexts.setdefault(seat.seat_id, []).append(ctx.as_text())
         return TurnResult(speech=f"LINE-{seat.name}-{self.calls}")
 
 
 class Director:
-    def instruct(self, direction, digest, seat, attribution):
+    async def instruct(self, direction, digest, seat, attribution):
         return f"DIR-{seat.seat_id}"
 
-    def pick_next(self, digest, candidates, attribution):
+    async def pick_next(self, digest, candidates, attribution):
         return candidates[0].seat_id
 
 
 class Narrator:
-    def narrate(self, kind, source_text, digest, attribution):
+    async def narrate(self, kind, source_text, digest, attribution):
         return f"NARR-{kind}"
 
 
@@ -73,7 +68,7 @@ class SummaryAgent:
     def __init__(self, fail=False):
         self.fail = fail
 
-    def summarize(self, direction, events, facts, digest, attribution):
+    async def summarize(self, direction, events, facts, digest, attribution):
         if self.fail:
             raise DomainError(ErrorCode.E_PROVIDER_UNAVAILABLE, "down")
         ev = [e.id for e in events if e.kind == "speech"]
@@ -87,34 +82,37 @@ class SummaryAgent:
         )
 
 
-def _env():
-    d = tempfile.mkdtemp()
-    db = Database(Path(d) / "t.db")
-    db.migrate()
-    clock = FrozenClock()
-    f = UnitOfWorkFactory(db, clock=clock)
-    return Env(db=db, uow=f, clock=clock)
-
-
 def _executor(env, summary_fail=False):
-    gw = build_gateway(LlmConfig(model="test"), uow_factory=env.uow, clock=env.clock, secrets=InMemorySecretsStore())
-    hyd = HydrationService(gw, SqliteCacheStore(env.uow), distiller=Distill(), monologuer=Mono(), compactor=Compact())
+    gw = build_gateway(
+        LlmConfig(model="test"),
+        repos=env.repos,
+        transaction=transaction_scope,
+        clock=env.clock,
+        secrets=InMemorySecretsStore(),
+    )
+    hyd = HydrationService(
+        gw, SqlCacheStore(transaction_scope), distiller=Distill(), monologuer=Mono(), compactor=Compact()
+    )
     actor = Actor()
     agents = runs_uc.Agents(actor=actor, director=Director(), narrator=Narrator(), summary=SummaryAgent(summary_fail))
     ex = runs_uc.RunExecutor(
-        uow_factory=env.uow, gateway=gw, hydration=hyd, agents=agents, coordinator=runs_uc.RunCoordinator()
+        repos=env.repos,
+        transaction=transaction_scope,
+        gateway=gw,
+        hydration=hyd,
+        agents=agents,
+        coordinator=runs_uc.RunCoordinator(),
     )
     return ex, actor
 
 
-def test_direction_never_reaches_actors_and_hydrate_every_turn():
-    env = _env()
-    s = seed(env)
+async def test_direction_never_reaches_actors_and_hydrate_every_turn(tmp_path):
+    env = await make_env(tmp_path)
+    s = await seed(env)
     ex, actor = _executor(env)
-    with env.uow() as u:
-        run = runs_uc.start_run(u, s.act_id)
-        u.commit()
-    done = ex.execute(run.id)
+    async with env.write() as u:
+        run = await runs_uc.start_run(u, s.act_id)
+    done = await ex.execute(run.id)
     assert done.status == "succeeded", done.error
     assert actor.calls == 6  # 3 席位 × 2 轮，每回合一次 hydrate + take_turn
     for seat_id, texts in actor.contexts.items():
@@ -124,69 +122,63 @@ def test_direction_never_reaches_actors_and_hydrate_every_turn():
             for other in actor.contexts:
                 if other != seat_id:
                     assert f"DIR-{other}" not in t  # 别人的指令不可见
-    with env.uow(readonly=True) as u:
-        rec = u.act_records.get(s.act_id)
+    async with env.read() as u:
+        rec = await u.act_records.get(s.act_id)
         assert rec.summary is not None
         assert len(rec.summary.candidates) == 1  # 无证据候选被剔除
         assert "fct_bogus" not in rec.summary.facts_invoked
-        events = u.events.by_acts([s.act_id])
+        events = await u.events.by_acts([s.act_id])
         assert all(e.run_id == run.id for e in events)
         assert {e.kind for e in events} >= {"direction_note", "speech"}
 
 
-def test_summary_failure_keeps_events_then_summary_only_run():
-    env = _env()
-    s = seed(env)
+async def test_summary_failure_keeps_events_then_summary_only_run(tmp_path):
+    env = await make_env(tmp_path)
+    s = await seed(env)
     ex, _ = _executor(env, summary_fail=True)
-    with env.uow() as u:
-        run = runs_uc.start_run(u, s.act_id)
-        u.commit()
-    done = ex.execute(run.id)
+    async with env.write() as u:
+        run = await runs_uc.start_run(u, s.act_id)
+    done = await ex.execute(run.id)
     assert done.status == "failed" and done.error.stage == "summary"
-    with env.uow(readonly=True) as u:
-        n = len(u.events.by_acts([s.act_id]))
+    async with env.read() as u:
+        n = len(await u.events.by_acts([s.act_id]))
     assert n > 0  # D-033：演出事件保留
     ex.agents.summary = SummaryAgent()
-    with env.uow() as u:
-        r2 = runs_uc.start_run(u, s.act_id, summary_only=True)
-        u.commit()
-    assert ex.execute(r2.id).status == "succeeded"
-    with env.uow() as u:
-        acts_uc.commit_act(u, s.act_id)
-        u.commit()
-    with env.uow(readonly=True) as u:
-        assert u.acts.get(s.act_id).status == "committed"
+    async with env.write() as u:
+        r2 = await runs_uc.start_run(u, s.act_id, summary_only=True)
+    assert (await ex.execute(r2.id)).status == "succeeded"
+    async with env.write() as u:
+        await acts_uc.commit_act(u, s.act_id)
+    async with env.read() as u:
+        assert (await u.acts.get(s.act_id)).status == "committed"
 
 
-def test_commit_preconditions_and_redo():
-    env = _env()
-    s = seed(env)
-    with env.uow() as u:
+async def test_commit_preconditions_and_redo(tmp_path):
+    env = await make_env(tmp_path)
+    s = await seed(env)
+    async with env.write() as u:
         with pytest.raises(DomainError) as ei:
-            acts_uc.commit_act(u, s.act_id)
+            await acts_uc.commit_act(u, s.act_id)
         assert ei.value.code == ErrorCode.E_SUMMARY_REQUIRED
-        run = runs_uc.start_run(u, s.act_id)
+        run = await runs_uc.start_run(u, s.act_id)
         with pytest.raises(DomainError) as ei:
-            runs_uc.start_run(u, s.act_id)
+            await runs_uc.start_run(u, s.act_id)
         assert ei.value.code == ErrorCode.E_RUN_ACTIVE
-        cancelled = runs_uc.request_cancel(u, run.id, runs_uc.RunCoordinator())
+        cancelled = await runs_uc.request_cancel(u, run.id, runs_uc.RunCoordinator())
         assert cancelled.status == "cancelled"
-        u.commit()
     ex, _ = _executor(env)
-    with env.uow() as u:
-        run = runs_uc.start_run(u, s.act_id)
-        u.commit()
-    ex.execute(run.id)
-    with env.uow() as u:
-        acts_uc.redo(u, s.act_id)
-        u.commit()
-    with env.uow(readonly=True) as u:
-        assert u.events.by_acts([s.act_id]) == []
-        rec = u.act_records.get(s.act_id)
+    async with env.write() as u:
+        run = await runs_uc.start_run(u, s.act_id)
+    await ex.execute(run.id)
+    async with env.write() as u:
+        await acts_uc.redo(u, s.act_id)
+    async with env.read() as u:
+        assert await u.events.by_acts([s.act_id]) == []
+        rec = await u.act_records.get(s.act_id)
         assert rec.summary is None and rec.direction.text == DIRECTION_SENTINEL
 
 
-def test_rules():
+async def test_rules():
     assert looks_like_dialogue("张三说：「你来了。」") is True
     assert looks_like_dialogue("张三：你来了\n李四：嗯") is True
     assert looks_like_dialogue("「钥匙」在桌上") is False

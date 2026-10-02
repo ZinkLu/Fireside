@@ -37,7 +37,7 @@ export interface Health {
   version: string;
 }
 export interface DoctorReport {
-  checks: Array<{ name: string; ok: boolean; detail?: string }>;
+  checks: { name: string; ok: boolean; detail?: string }[];
 }
 export interface TaskResource {
   id: TaskId;
@@ -81,7 +81,7 @@ export interface WorldStats {
 }
 /** GET /worlds 与 GET /worlds/{id} 都附 stats */
 export interface WorldSummary extends World {
-  stats: WorldStats;
+  stats?: WorldStats;
 }
 
 export type EntityKind = "character" | "place" | "item" | "faction" | "concept";
@@ -112,7 +112,7 @@ export type Predicate =
   | "hostile_to" | "allied_with" | "member_of" | "has_trait" | "owes" | "holds";
 export interface Triple {
   subject: EntityId;
-  predicate: Predicate | string;
+  predicate: Predicate | (string & {});
   object: EntityId | { literal: string };
   qualifier?: string;
 }
@@ -164,8 +164,8 @@ export interface FactDetail extends Fact {
 }
 
 export interface GraphView {
-  nodes: Array<{ id: EntityId; name: string; kind: EntityKind; archived?: boolean; avatar_ref?: MediaId | null }>;
-  state_edges: Array<{
+  nodes: { id: EntityId; name: string; kind: EntityKind; archived?: boolean; avatar_ref?: MediaId | null }[];
+  state_edges: {
     fact_id: FactId;
     subject: EntityId;
     predicate: string;
@@ -177,9 +177,9 @@ export interface GraphView {
     knowledge_scope?: string;
     modality?: "asserted" | "believed";
     own?: boolean | null;
-  }>;
-  event_edges: Array<{ event_id: EventId; subject: EntityId; predicate: string; object: EntityId | { literal: string }; depth?: number }>;
-  conflicts: Array<Record<string, unknown>>;
+  }[];
+  event_edges: { event_id: EventId; subject: EntityId; predicate: string; object: EntityId | { literal: string }; depth?: number }[];
+  conflicts: Record<string, unknown>[];
   as_entity?: EntityId | null;
 }
 
@@ -348,17 +348,17 @@ export interface Direction {
   text: string;
   granularity: "intent" | "scene";
   kind?: "destination" | "obstacle";
-  placeholders?: Array<{ function: string; target?: EntityId }>;
+  placeholders?: { function: string; target?: EntityId }[];
   axis?: "information" | "agency" | "life" | "outcome" | "cost" | "none" | null;
   looks_like_dialogue?: boolean;
   hints?: string[];
 }
 export interface DirectionSuggestions {
   axis: string;
-  suggestions: Array<{ axis_value: string; text: string }>;
+  suggestions: { axis_value: string; text: string }[];
 }
 export interface ActPlan {
-  phases: Array<{ scope: "main" | SubChannelId; rounds: number; seat_order: SeatId[] }>;
+  phases: { scope: "main" | (SubChannelId & {}); rounds: number; seat_order: SeatId[] }[];
   turn_policy: "round_robin" | "director_picks";
   pause_each_round: boolean;
   rounds_default: number;
@@ -371,13 +371,13 @@ export interface Usage {
   cost_usd_micros: number;
 }
 export interface Summary {
-  achievement: Array<{ goal: string; status: "achieved" | "partial" | "missed"; evidence_event_ids: EventId[] }>;
-  deviations: Array<{
+  achievement: { goal: string; status: "achieved" | "partial" | "missed"; evidence_event_ids: EventId[] }[];
+  deviations: {
     kind: "within_direction" | "outside_direction";
     text: string;
     evidence_event_ids: EventId[];
     disposition?: "keep_as_thread" | "redo" | null;
-  }>;
+  }[];
   candidates?: unknown[];
   facts_invoked?: FactId[];
   model?: string;
@@ -402,7 +402,7 @@ export interface Run {
   status: RunStatus;
   plan?: ActPlan;
   cursor?: { phase_index: number; round: number; seat_id: SeatId } | null;
-  awaiting?: { seat_id: SeatId; since: string; options: Array<"skip" | "let_agent"> } | null;
+  awaiting?: { seat_id: SeatId; since: string; options: ("skip" | "let_agent")[] } | null;
   first_seq?: number | null;
   last_seq?: number | null;
   usage?: Usage | null;
@@ -473,7 +473,7 @@ export interface Annotation {
   resolved_act_id?: ActId | null;
 }
 export interface Quote {
-  calls: Array<{ purpose: string; model: string; count?: number; est_tokens_in: number; est_tokens_out: number; est_usd_micros: number }>;
+  calls: { purpose: string; model: string; count?: number; est_tokens_in: number; est_tokens_out: number; est_usd_micros: number }[];
   total_usd_micros: number;
   basis: "history" | "default";
   parallel_factor: 1 | 2;
@@ -527,10 +527,10 @@ export interface Comparison {
   fork_depth: number;
   a: BranchHead;
   b: BranchHead;
-  per_depth_diff: Array<{ depth: number; count: number }>;
-  terminal_diffs: Array<{ entity_id: EntityId | null; a_facts: FactBrief[]; b_facts: FactBrief[] }>;
-  exclusive_events: Array<{ branch_id: BranchId; act_id: ActId; act_depth: number; event_id: EventId; fact_ids: FactId[] }>;
-  fates: Array<{ entity_id: EntityId; a_status: string | null; b_status: string | null }>;
+  per_depth_diff: { depth: number; count: number }[];
+  terminal_diffs: { entity_id: EntityId | null; a_facts: FactBrief[]; b_facts: FactBrief[] }[];
+  exclusive_events: { branch_id: BranchId; act_id: ActId; act_depth: number; event_id: EventId; fact_ids: FactId[] }[];
+  fates: { entity_id: EntityId; a_status: string | null; b_status: string | null }[];
   note?: string | null;
 }
 export interface Suspension {
@@ -553,7 +553,7 @@ export interface Diagnostics {
   branch_id: BranchId;
   tip_act_id: ActId | null;
   computed_at: string;
-  decay: Array<{ fork_act_id: ActId | null; fork_depth: number; branch_id: BranchId; other_branch_id: BranchId; per_depth_diff: Array<{ depth: number; count: number }> }>;
+  decay: { fork_act_id: ActId | null; fork_depth: number; branch_id: BranchId; other_branch_id: BranchId; per_depth_diff: { depth: number; count: number }[] }[];
   suspensions: Suspension[];
   dead_facts: Suspension[];
   dead_facts_excluded?: number;
@@ -633,7 +633,7 @@ export interface AgentTraceSummary {
 export interface AgentTrace extends AgentTraceSummary {
   output?: Record<string, unknown> | null;
   /** pydantic-ai 消息（thinking 已剔除）；未保存时为 null */
-  messages?: Array<Record<string, unknown>> | null;
+  messages?: Record<string, unknown>[] | null;
 }
 export interface AgentTraceQuery {
   run_id?: RunId;
@@ -722,9 +722,9 @@ export interface UsageAggregate {
   tokens_out: number;
   cost_usd_micros: number;
   cost_unknown?: boolean;
-  by_purpose?: Array<{ purpose: string; calls: number; tokens_in?: number; tokens_out?: number; cost_usd_micros: number }>;
-  by_modality?: Array<{ modality: string; calls?: number; cost_usd_micros: number }>;
-  records?: Array<Record<string, unknown>>;
+  by_purpose?: { purpose: string; calls: number; tokens_in?: number; tokens_out?: number; cost_usd_micros: number }[];
+  by_modality?: { modality: string; calls?: number; cost_usd_micros: number }[];
+  records?: Record<string, unknown>[];
 }
 export interface ProviderView {
   name: string;
@@ -733,7 +733,7 @@ export interface ProviderView {
   base_url?: string | null;
   key_masked?: string | null;
   has_key: boolean;
-  kinds?: Array<"text" | "media">;
+  kinds?: ("text" | "media")[];
   availability?: Availability | null;
 }
 export interface ProvidersView {
@@ -743,7 +743,7 @@ export interface ProviderInput {
   name: string;
   base_url?: string;
   api_key?: string;
-  kinds?: Array<"text" | "media">;
+  kinds?: ("text" | "media")[];
 }
 export interface ProviderTestResult {
   ok: boolean;
@@ -752,8 +752,8 @@ export interface ProviderTestResult {
   kinds_tested?: string[];
 }
 export interface RoutingPolicy {
-  purpose_tier: Record<string, string>;
-  tier_model: Record<string, string>;
+  purpose_tier?: Record<string, string>;
+  tier_model?: Record<string, string>;
   [k: string]: unknown;
 }
 export interface Preferences {
@@ -869,7 +869,7 @@ export interface PromptDraft {
   llm_calls: number;
 }
 export interface MediaQuote {
-  lines: Array<{ purpose: string; model: string; count: number; unit: string; units: number; est_usd_micros: number; cost_unknown: boolean }>;
+  lines: { purpose: string; model: string; count: number; unit: string; units: number; est_usd_micros: number; cost_unknown: boolean }[];
   total_usd_micros: number;
   cost_unknown: boolean;
 }
@@ -906,7 +906,7 @@ export type StreamEvent =
   | { type: "act.opened" | "act.committed" | "act.discarded"; data: Envelope<Record<string, unknown>> }
   | { type: "run.started" | "run.succeeded" | "run.failed" | "run.cancelled"; data: Envelope<Run> }
   | { type: "run.progress"; data: Envelope<{ cursor: unknown; phase_scope: string; round: number; seat_id: SeatId | null }> }
-  | { type: "run.awaiting_human"; data: Envelope<{ seat_id: SeatId; options: Array<"skip" | "let_agent"> }> }
+  | { type: "run.awaiting_human"; data: Envelope<{ seat_id: SeatId; options: ("skip" | "let_agent")[] }> }
   | { type: "event.appended"; data: Envelope<Event> }
   | { type: "subchannel.opened"; data: Envelope<SubChannel> }
   | { type: "subchannel.closed"; data: Envelope<{ sub_channel?: SubChannel; summary_event?: Event | null }> }

@@ -86,6 +86,24 @@ class UsageRecord(Usage):
 
 
 @dataclass(frozen=True, kw_only=True)
+class UsageQuery:
+    """账本查询条件（全部可选，``None`` = 不限）。``since`` 含、``until`` 不含。"""
+
+    world_id: str | None = None
+    channel_id: str | None = None
+    branch_id: str | None = None
+    act_id: str | None = None
+    run_id: str | None = None
+    seat_id: str | None = None
+    job_id: str | None = None
+    modality: Modality | None = None
+    purpose: str | None = None
+    outcome: Outcome | None = None
+    since: datetime | None = None
+    until: datetime | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
 class PurposeAggregate:
     purpose: str
     calls: int = 0

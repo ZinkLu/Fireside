@@ -7,7 +7,7 @@ import logging
 import os
 import random
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 from typing import Any, TypeVar
@@ -15,10 +15,11 @@ from typing import Any, TypeVar
 import httpx
 from fireside_kernel.clock import Clock, iso
 from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
+from fireside_kernel.repositories import TransactionScope
 from pydantic import BaseModel
 from pydantic_ai import Agent
 
-from fireside_llm._pai import Metering, run_sync, split_messages
+from fireside_llm._pai import Metering, split_messages
 from fireside_llm._pai import metered as _metered
 from fireside_llm._providers.anthropic import AnthropicAdapter
 from fireside_llm._providers.openai import OpenAIAdapter
@@ -32,9 +33,10 @@ from fireside_llm.limiter import ProviderLimiter
 from fireside_llm.models.catalog import ModelCatalog
 from fireside_llm.models.spec import ModelSpec
 from fireside_llm.models.tokens import estimate_tokens
+from fireside_llm.ports import LlmRepos
 from fireside_llm.purposes import MEDIA_PURPOSES, Purpose, as_purpose
 from fireside_llm.quote import QuoteEstimator
-from fireside_llm.retry import RetryPolicy, Sleep, default_sleep, delay_for, retry_schedule
+from fireside_llm.retry import RetryPolicy, Sleep, default_sleep, delay_for, pause, retry_schedule
 from fireside_llm.routing import Router, RoutingPolicy
 from fireside_llm.secrets import SecretsStore
 from fireside_llm.settings import ProviderSettingsService
@@ -50,7 +52,9 @@ T = TypeVar("T")
 class AdapterRegistry:
     """provider name → adapter（懒构造、可失效重建）。"""
 
-    def __init__(self, config: LlmConfig, secrets: SecretsStore, *, transport: httpx.BaseTransport | None = None):
+    def __init__(
+        self, config: LlmConfig, secrets: SecretsStore, *, transport: httpx.BaseTransport | None = None
+    ) -> None:
         self.config = config
         self.secrets = secrets
         self.transport = transport
@@ -110,13 +114,14 @@ class AdapterRegistry:
 
 # ---------------------------------------------------------------- 网关
 class Gateway:
-    """唯一一条通往语言模型的路。同步；线程安全（每提供方并发受 ``ProviderLimiter`` 约束）。"""
+    """唯一一条通往语言模型的路。全异步；每提供方并发受 ``ProviderLimiter``（异步信号量）约束。"""
 
     def __init__(
         self,
         config: LlmConfig,
         *,
-        uow_factory: Callable[..., Any],
+        repos: LlmRepos,
+        transaction: TransactionScope,
         clock: Clock,
         secrets: SecretsStore,
         adapters: AdapterRegistry,
@@ -127,7 +132,8 @@ class Gateway:
         rng: random.Random | None = None,
     ) -> None:
         self.config = config
-        self.uow_factory = uow_factory
+        self.repos = repos
+        self.transaction = transaction
         self.clock = clock
         self.secrets = secrets
         self.adapters = adapters
@@ -135,7 +141,7 @@ class Gateway:
         self.router = router
         self.ledger = ledger
         self.sleep = sleep
-        self.rng = rng or random.Random()
+        self.rng = rng or random.Random()  # noqa: S311  重试抖动，非安全用途
         self.retry_policy = RetryPolicy(**config.retry.model_dump())
         per_provider = {
             "anthropic": config.providers.anthropic.max_concurrency,
@@ -152,7 +158,7 @@ class Gateway:
             limiter=self.limiter,
             run_with_retry=self._run_with_retry,
             ledger=ledger,
-            uow_factory=uow_factory,
+            repos=repos,
             clock=clock,
             batch_size=config.limits.embed_batch_size,
             timeout_s=config.limits.default_timeout_s,
@@ -166,37 +172,13 @@ class Gateway:
     def estimate_tokens(self, text: str, model_id: str | None = None) -> int:
         return estimate_tokens(text, model_id)
 
-    def quote(self, plan: QuotePlan, ctx: CallContext) -> Quote:
-        return self.quoter.quote(plan, ctx)
+    async def quote(self, plan: QuotePlan, ctx: CallContext) -> Quote:
+        return await self.quoter.quote(plan, ctx)
 
-    def embed(self, texts: Sequence[str], *, ctx: CallContext) -> list[list[float]]:
-        return self.embeddings.embed(texts, ctx=ctx)
+    async def embed(self, texts: Sequence[str], *, ctx: CallContext) -> list[list[float]]:
+        return await self.embeddings.embed(texts, ctx=ctx)
 
-    def call(
-        self,
-        purpose: Purpose | str,
-        messages: Sequence[Message],
-        *,
-        ctx: CallContext,
-        output_schema: type[BaseModel] | None = None,
-        max_tokens: int | None = None,
-        temperature: float | None = None,
-        timeout_s: float | None = None,
-    ) -> tuple[Any, Usage]:
-        """同步入口（后台线程、同步路由里用）。见 ``acall``。"""
-        return run_sync(
-            self.acall(
-                purpose,
-                messages,
-                ctx=ctx,
-                output_schema=output_schema,
-                max_tokens=max_tokens,
-                temperature=temperature,
-                timeout_s=timeout_s,
-            )
-        )
-
-    async def acall(
+    async def call(
         self,
         purpose: Purpose | str,
         messages: Sequence[Message],
@@ -222,7 +204,8 @@ class Gateway:
             )
             result = await agent.run(prompt, message_history=history or None, model_settings=m.settings)
             output = result.output
-        assert m.usage is not None
+        if m.usage is None:  # finish() 在会话退出时必然写入
+            raise RuntimeError("metering session closed without usage")
         return output, m.usage
 
     def metered(
@@ -265,13 +248,13 @@ class Gateway:
             )
         return adapter
 
-    def _run_with_retry(self, fn: Callable[[], T]) -> T:
+    async def _run_with_retry(self, fn: Callable[[], Awaitable[T]]) -> T:
         """Transient 错误按指数退避重试（≤ max_retries 次）；429 遵守 retry-after（有上限）。"""
         schedule = retry_schedule(self.retry_policy, self.rng)
         attempt = 0
         while True:
             try:
-                return fn()
+                return await fn()
             except ProviderTransient as exc:
                 scheduled = next(schedule, None)
                 if scheduled is None:
@@ -287,7 +270,7 @@ class Gateway:
                     self.retry_policy.max_retries,
                     delay,
                 )
-                self.sleep(delay)
+                await pause(self.sleep, delay)
 
     def _keep_prompt(self, rec: UsageRecord, msgs: Sequence[Message], outputs: list[str]) -> None:
         try:
@@ -314,7 +297,8 @@ class Gateway:
 def build_gateway(
     config: LlmConfig,
     *,
-    uow_factory: Callable[..., Any],
+    repos: LlmRepos,
+    transaction: TransactionScope,
     clock: Clock,
     secrets: SecretsStore,
     transport: httpx.BaseTransport | None = None,
@@ -331,12 +315,13 @@ def build_gateway(
         config.models, adapter_for=adapters, has_key=secrets.has, clock=clock, ttl_s=config.limits.availability_ttl_s
     )
     router = Router(RoutingPolicy.from_config(config), catalog)
-    ledger = UsageLedger(uow_factory)
+    ledger = UsageLedger(repos, transaction)
     if config.test.replay_path:
         TestProviderControl.load_replay(config.test.replay_path)
     gw = Gateway(
         config,
-        uow_factory=uow_factory,
+        repos=repos,
+        transaction=transaction,
         clock=clock,
         secrets=secrets,
         adapters=adapters,

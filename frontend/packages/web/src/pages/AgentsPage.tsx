@@ -8,7 +8,9 @@ import { useAgentMutations, useInvokeAgent } from "../features/agentActions";
 import { QueryState } from "../shared/ui/QueryState";
 import { useChannelScope } from "../shared/view/channelScope";
 
-const toolLabel = (t: string) => terms.agentTool[t as keyof typeof terms.agentTool] ?? t;
+const AGENT_TOOL_LABELS: Partial<Record<string, string>> = terms.agentTool;
+const TOOLS_BY_ROLE: Partial<Record<string, readonly string[]>> = AGENT_TOOLS_BY_ROLE;
+const toolLabel = (t: string) => AGENT_TOOL_LABELS[t] ?? t;
 const MONOLOGUE_OPTIONS = (Object.keys(terms.monologueMode) as MonologueMode[]).map((m) => ({ value: m, label: terms.monologueMode[m] }));
 const json = (v: unknown) => JSON.stringify(v, null, 2);
 
@@ -20,7 +22,7 @@ function ToolCallList({ calls }: { calls: ToolCall[] }) {
       empty="没有调用工具"
       render={(t) => (
         <>
-          {toolLabel(t.name)}（{t.name}）{t.ms ? ` · ${t.ms}ms` : ""}
+          {toolLabel(t.name)}（{t.name}）{t.ms ? ` · ${String(t.ms)}ms` : ""}
           {t.error ? ` · 出错：${t.error}` : ""}
           <pre>{json(t.args ?? {})}</pre>
           {t.result_preview ? <pre>{t.result_preview}</pre> : null}
@@ -39,7 +41,7 @@ function InvokeBox({ channelId, seatId }: { channelId: string; seatId: string })
   const r = invoke.data;
   return (
     <div>
-      <Button loading={invoke.isPending} onClick={() => invoke.mutate({ seat_id: seatId })}>
+      <Button loading={invoke.isPending} onClick={() => { invoke.mutate({ seat_id: seatId }); }}>
         {terms.tryInvoke}
       </Button>{" "}
       <small>只跑一回合看看，不写进稿纸</small>
@@ -49,9 +51,9 @@ function InvokeBox({ channelId, seatId }: { channelId: string; seatId: string })
           <h4>{terms.eventKind.inner_monologue}</h4>
           <Monologues items={r.inner_monologues} />
           <h4>{terms.eventKind.speech}</h4>
-          <p>{r.output.speech || "（无）"}</p>
+          <p>{(r.output.speech ?? "") || "（无）"}</p>
           <h4>{terms.eventKind.action}</h4>
-          <p>{r.output.action || "（无）"}</p>
+          <p>{(r.output.action ?? "") || "（无）"}</p>
           <h4>工具调用</h4>
           <ToolCallList calls={r.trace.tool_calls} />
         </div>
@@ -70,9 +72,8 @@ function ProfileForm({ channelId, profile, title }: { channelId: string; profile
   const [maxChars, setMaxChars] = useState(String(profile.monologue.max_chars));
   const [maxToolCalls, setMaxToolCalls] = useState(String(profile.max_tool_calls));
   const isActor = profile.role === "actor";
-  const allowed = AGENT_TOOLS_BY_ROLE[profile.role] ?? [];
-  const submit = () =>
-    save.mutate({
+  const allowed = TOOLS_BY_ROLE[profile.role] ?? [];
+  const submit = () => { save.mutate({
       role: profile.role,
       seat_id: profile.seat_id ?? null,
       worldview,
@@ -81,11 +82,11 @@ function ProfileForm({ channelId, profile, title }: { channelId: string; profile
       tools,
       monologue: isActor ? { mode, max_chars: Number(maxChars) || 240 } : undefined,
       max_tool_calls: Number(maxToolCalls),
-    });
+    }); };
   return (
     <section>
       <h3>
-        {title}　<small>{profile.persisted ? `已保存 · 第 ${profile.version} 版` : "缺省档案"}</small>
+        {title}{"\u3000"}<small>{profile.persisted ? `已保存 · 第 ${String(profile.version)} 版` : "缺省档案"}</small>
       </h3>
       <Field label="世界观" hint="这个实例看世界的方式，如「人都是为利而来」">
         <TextArea value={worldview} onChange={setWorldview} />
@@ -119,7 +120,7 @@ function ProfileForm({ channelId, profile, title }: { channelId: string; profile
         <Button
           loading={reset.isPending}
           disabledReason={profile.persisted ? undefined : "已经是缺省档案"}
-          onClick={() => reset.mutate(profile.id)}
+          onClick={() => { reset.mutate(profile.id); }}
         >
           回到缺省
         </Button>
@@ -138,7 +139,7 @@ function TraceDetail({ id }: { id: string }) {
           {t.error ? <p role="alert">出错：{t.error}</p> : null}
           <p>
             请求 {t.requests ?? 0} 次 · 输入 {t.tokens_in ?? 0} / 输出 {t.tokens_out ?? 0} token
-            {t.profile_version != null ? ` · 档案第 ${t.profile_version} 版` : ""}
+            {t.profile_version !== null && t.profile_version !== undefined ? ` · 档案第 ${String(t.profile_version)} 版` : ""}
             {t.run_id ? ` · run ${t.run_id}` : ""}
             {t.act_id ? ` · 幕 ${t.act_id}` : ""}
           </p>
@@ -166,7 +167,7 @@ function TraceList({ channelId, seatName }: { channelId: string; seatName: (id: 
   const label = (t: AgentTraceSummary) =>
     `${t.started_at.replace("T", " ").slice(0, 19)} · ${terms.agentRole[t.role]}${t.seat_id ? `（${seatName(t.seat_id)}）` : ""} · ${t.purpose} · ${
       t.outcome === "ok" ? "成功" : t.outcome === "failed" ? "失败" : "已取消"
-    }${t.dry_run ? ` · ${terms.tryInvoke}` : ""} · 工具 ${t.tool_calls.length} · 独白 ${t.inner_monologues.length}`;
+    }${t.dry_run ? ` · ${terms.tryInvoke}` : ""} · 工具 ${String(t.tool_calls.length)} · 独白 ${String(t.inner_monologues.length)}`;
   return (
     <QueryState q={q}>
       {(items) => (
@@ -176,7 +177,7 @@ function TraceList({ channelId, seatName }: { channelId: string; seatName: (id: 
           empty="还没有调用记录"
           render={(t) => (
             <>
-              <Button aria-expanded={open === t.id} onClick={() => setOpen(open === t.id ? null : t.id)}>
+              <Button aria-expanded={open === t.id} onClick={() => { setOpen(open === t.id ? null : t.id); }}>
                 {open === t.id ? "收起" : "展开"}
               </Button>{" "}
               {label(t)}
@@ -198,8 +199,8 @@ export function AgentsPage() {
     <main>
       <h1>{terms.agents}</h1>
       <p>
-        <Button disabled={tab === "profiles"} onClick={() => setTab("profiles")}>档案</Button>{" "}
-        <Button disabled={tab === "traces"} onClick={() => setTab("traces")}>{terms.agentTrace}</Button>
+        <Button disabled={tab === "profiles"} onClick={() => { setTab("profiles"); }}>档案</Button>{" "}
+        <Button disabled={tab === "traces"} onClick={() => { setTab("traces"); }}>{terms.agentTrace}</Button>
       </p>
       {tab === "profiles" ? (
         <QueryState q={profiles}>
@@ -209,10 +210,10 @@ export function AgentsPage() {
             ) : (
               items.map((p) => (
                 <ProfileForm
-                  key={`${p.id}:${p.version}:${p.persisted}`}
+                  key={`${p.id}:${String(p.version)}:${String(p.persisted)}`}
                   channelId={channelId}
                   profile={p}
-                  title={`${terms.agentRole[p.role]}${p.seat_id ? `　${seatName(p.seat_id)}` : ""}`}
+                  title={`${terms.agentRole[p.role]}${p.seat_id ? `\u3000${seatName(p.seat_id)}` : ""}`}
                 />
               ))
             )

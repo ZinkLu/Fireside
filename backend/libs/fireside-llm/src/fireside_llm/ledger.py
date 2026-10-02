@@ -1,45 +1,28 @@
-"""账本（02-llm.md §4.6）：每次调用一条 ``UsageRecord``，各自一条独立短事务；聚合透传仓储。"""
+"""账本（02-llm.md §4.6）：每次逻辑调用一条 ``UsageRecord``，各自一条独立短事务；聚合透传仓储。"""
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
-from typing import Any
 
 from fireside_kernel.events import UsageRecorded
+from fireside_kernel.repositories import TransactionScope
 
-from fireside_llm.types import UsageAggregate, UsageRecord
+from fireside_llm.ports import LlmRepos
+from fireside_llm.types import UsageAggregate, UsageQuery, UsageRecord
 
 logger = logging.getLogger(__name__)
 
-UowFactory = Callable[..., Any]
-
-_FILTER_KEYS = frozenset(
-    {
-        "channel_id",
-        "branch_id",
-        "act_id",
-        "run_id",
-        "world_id",
-        "job_id",
-        "modality",
-        "purpose",
-        "since",
-        "until",
-        "outcome",
-    }
-)
-
 
 class UsageLedger:
-    def __init__(self, uow_factory: UowFactory) -> None:
-        self.uow_factory = uow_factory
+    def __init__(self, repos: LlmRepos, transaction: TransactionScope) -> None:
+        self.repos = repos
+        self.transaction = transaction
 
-    def record(self, rec: UsageRecord) -> None:
-        """写一条账本记录并发布 ``UsageRecorded``。自己开写事务；绝不在调用方的写 UoW 内执行。"""
-        with self.uow_factory() as u:
-            u.usage.add(rec)
-            u.collect(
+    async def record(self, rec: UsageRecord) -> None:
+        """写一条账本记录并发布 ``UsageRecorded``。自己开写事务（模型调用已经结束，不会把调用包进写事务）。"""
+        async with self.transaction():
+            await self.repos.usage.add(rec)
+            self.repos.collect(
                 UsageRecorded(
                     cost_usd_micros=rec.cost_usd_micros,
                     modality=rec.modality,
@@ -51,7 +34,6 @@ class UsageLedger:
                     job_id=rec.job_id,
                 )
             )
-            u.commit()
         logger.info(
             "usage recorded id=%s purpose=%s model=%s outcome=%s in=%d out=%d units=%d cost=%d run=%s act=%s job=%s",
             rec.id,
@@ -67,34 +49,26 @@ class UsageLedger:
             rec.job_id,
         )
 
-    def safe_record(self, rec: UsageRecord) -> None:
+    async def safe_record(self, rec: UsageRecord) -> None:
         """在 finally 中使用：账本写失败只记日志，不掩盖原始异常。"""
         try:
-            self.record(rec)
+            await self.record(rec)
         except Exception:  # noqa: BLE001
             logger.exception(
                 "failed to write usage record %s (purpose=%s outcome=%s)", rec.id, rec.purpose, rec.outcome
             )
 
-    @staticmethod
-    def _filters(filters: dict[str, Any]) -> dict[str, Any]:
-        unknown = set(filters) - _FILTER_KEYS
-        if unknown:
-            raise ValueError(f"unknown usage filter(s): {sorted(unknown)}")
-        return {k: v for k, v in filters.items() if v is not None}
+    async def aggregate(self, query: UsageQuery | None = None) -> UsageAggregate:
+        return await self.repos.usage.aggregate(query or UsageQuery())
 
-    def aggregate(self, **filters: Any) -> UsageAggregate:
-        with self.uow_factory(readonly=True) as u:
-            return u.usage.aggregate(**self._filters(filters))
+    async def sum_by_run(self, run_id: str) -> UsageAggregate:
+        return await self.repos.usage.aggregate(UsageQuery(run_id=run_id))
 
-    def sum_by_run(self, run_id: str) -> UsageAggregate:
-        with self.uow_factory(readonly=True) as u:
-            return u.usage.sum_by_run(run_id)
+    async def recent_by_purpose(self, purpose: str, channel_id: str | None, limit: int = 20) -> list[UsageRecord]:
+        return await self.repos.usage.recent_by_purpose(purpose, channel_id, limit)
 
-    def recent_by_purpose(self, purpose: str, channel_id: str | None, limit: int = 20) -> list[UsageRecord]:
-        with self.uow_factory(readonly=True) as u:
-            return u.usage.recent_by_purpose(str(purpose), channel_id, limit)
+    async def list(self, query: UsageQuery | None = None, *, limit: int = 100) -> list[UsageRecord]:
+        return await self.repos.usage.list(query or UsageQuery(), limit=limit)
 
-    def list(self, *, limit: int = 100, **filters: Any) -> list[UsageRecord]:
-        with self.uow_factory(readonly=True) as u:
-            return u.usage.list(limit=limit, **self._filters(filters))
+
+__all__ = ["UsageLedger"]

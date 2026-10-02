@@ -20,7 +20,7 @@ export function DirectionSuggest({ actId, onPick }: { actId: string; onPick: (te
   return (
     <div>
       <Select aria-label="分歧轴" value={axis} options={AXES} onChange={setAxis} />{" "}
-      <Button loading={suggest.isPending} onClick={() => suggest.mutate()}>给几个方向</Button>
+      <Button loading={suggest.isPending} onClick={() => { suggest.mutate(); }}>给几个方向</Button>
       {suggest.data ? (
         <List
           items={suggest.data.suggestions}
@@ -28,7 +28,7 @@ export function DirectionSuggest({ actId, onPick }: { actId: string; onPick: (te
           empty="这次没想出来"
           render={(s) => (
             <>
-              {s.text} <Button onClick={() => onPick(s.text)}>用这个</Button>
+              {s.text} <Button onClick={() => { onPick(s.text); }}>用这个</Button>
             </>
           )}
         />

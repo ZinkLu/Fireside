@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Any
+from typing import Protocol, TypeVar
 
+from fireside_llm import CallContext, Message
 from pydantic import BaseModel
 
 from fireside_import.domain.extraction import (
@@ -27,55 +27,54 @@ logger = logging.getLogger(__name__)
 PURPOSE_RULEBOOK = "rulebook_extract"
 PURPOSE_SCRIPT = "script_import"
 
-
-@dataclass(frozen=True)
-class _Msg:  # fireside_llm 尚不可用时的最小替身
-    role: str
-    content: str
+M = TypeVar("M", bound=BaseModel)
 
 
-def _llm_types() -> tuple[Any, Any]:
-    try:
-        from fireside_llm import CallContext, Message  # type: ignore[attr-defined]
+class ExtractCaller(Protocol):
+    """``fireside_llm.Gateway.call`` 的子集（受限输出，一次无工具调用）。"""
 
-        return Message, CallContext
-    except ImportError:  # pragma: no cover - 并行开发期
-        return _Msg, None
+    async def call(
+        self,
+        purpose: str,
+        messages: Sequence[Message],
+        *,
+        ctx: CallContext,
+        output_schema: type[BaseModel] | None = None,
+    ) -> tuple[object, object]: ...
 
 
 class LlmExtractor:
-    def __init__(self, gateway: Any) -> None:
+    def __init__(self, gateway: ExtractCaller) -> None:
         self.gateway = gateway
 
-    def _call(self, purpose: str, system: str, user: str, schema: type[BaseModel], ctx: ExtractionContext) -> Any:
-        msg, ctx_cls = _llm_types()
-        call_ctx: Any = (
-            ctx_cls(world_id=ctx.world_id, job_id=ctx.job_id)
-            if ctx_cls is not None
-            else {"world_id": ctx.world_id, "job_id": ctx.job_id}
-        )
+    async def _call(self, purpose: str, system: str, user: str, schema: type[M], ctx: ExtractionContext) -> M:
+        call_ctx = CallContext(world_id=ctx.world_id, job_id=ctx.job_id)
         logger.info("extract call purpose=%s job=%s chars=%d", purpose, ctx.job_id, len(user))
-        out, _usage = self.gateway.call(
+        out, _usage = await self.gateway.call(
             purpose,
-            [msg(role="system", content=system), msg(role="user", content=user)],
+            [Message(role="system", content=system), Message(role="user", content=user)],
             ctx=call_ctx,
             output_schema=schema,
         )
-        return out if isinstance(out, schema) else schema.model_validate(out)
+        result = out if isinstance(out, schema) else schema.model_validate(out)
+        logger.debug("extract call done purpose=%s job=%s", purpose, ctx.job_id)
+        return result
 
-    def extract_rulebook(self, chunk_text: str, ctx: ExtractionContext) -> RulebookExtraction:
+    async def extract_rulebook(self, chunk_text: str, ctx: ExtractionContext) -> RulebookExtraction:
         system = load_prompt("rulebook").format(
             predicates="、".join(ctx.predicates),
             known_entities="、".join(ctx.known_entities) or "（无）",
             section_path=" / ".join(ctx.section_path) or "（无）",
             world_name=ctx.world_name or "（未命名）",
         )
-        return self._call(PURPOSE_RULEBOOK, system, chunk_text, RulebookExtraction, ctx)
+        return await self._call(PURPOSE_RULEBOOK, system, chunk_text, RulebookExtraction, ctx)
 
-    def split_scenes(self, text: str, ctx: ExtractionContext | None = None) -> Sequence[SceneSpan]:
-        out = self._call(PURPOSE_SCRIPT, load_prompt("script_split"), text, SceneSplit, ctx or ExtractionContext())
+    async def split_scenes(self, text: str, ctx: ExtractionContext | None = None) -> Sequence[SceneSpan]:
+        out = await self._call(
+            PURPOSE_SCRIPT, load_prompt("script_split"), text, SceneSplit, ctx or ExtractionContext()
+        )
         return list(out.scenes)
 
-    def extract_scene(self, scene_text: str, ctx: ExtractionContext) -> SceneExtraction:
+    async def extract_scene(self, scene_text: str, ctx: ExtractionContext) -> SceneExtraction:
         system = load_prompt("script_extract").format(known_entities="、".join(ctx.known_entities) or "（无）")
-        return self._call(PURPOSE_SCRIPT, system, scene_text, SceneExtraction, ctx)
+        return await self._call(PURPOSE_SCRIPT, system, scene_text, SceneExtraction, ctx)

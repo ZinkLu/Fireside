@@ -1,72 +1,117 @@
 """memory 端口（06-memory.md §3.1）。
 
 ``attribution`` 是调用方（rehearsal）给的 ``fireside_llm.CallContext``：随每次蒸馏 / 独白 / 嵌入调用进入账本。
-memory 对它只做透传，因此这里标注为 ``Any``（避免领域层依赖 llm 的具体类型）。
+memory 对它只做透传；``None`` = 无归因（适配器补一个空的 ``CallContext``）。
 
 与设计稿的差异：模型 id 用方法 ``model_for(attribution)`` 取得而不是属性——网关按 purpose 与剧本档位覆盖
 解析模型，同一实现在不同剧本下可能落到不同模型，缓存键必须用实际模型。
+
+会调模型的端口（蒸馏 / 独白 / 压缩 / 嵌入）与读写数据库的端口（缓存）都是 ``async``；``model_for`` 与
+``TokenCounter.count`` 是纯计算，保持同步。
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import Any, Protocol
+from collections.abc import Iterable, Sequence
+from typing import TYPE_CHECKING, Protocol
 
-from fireside_kernel.uow import UnitOfWork
+from fireside_kernel.repositories import Repositories
 
 from fireside_memory.domain.context import ProfileBlock
 from fireside_memory.domain.segment import Segment
+
+if TYPE_CHECKING:
+    from fireside_channel.domain.model import Channel, Seat
+    from fireside_llm import CallContext
+    from fireside_timeline.domain.model import Act
+    from fireside_world.domain.model import Entity, EntityKind
 
 
 class Distiller(Protocol):
     prompt_version: str
 
-    def model_for(self, attribution: Any) -> str: ...
+    def model_for(self, attribution: CallContext | None) -> str: ...
 
-    def distill(self, segment: Segment, attribution: Any) -> str: ...
+    async def distill(self, segment: Segment, attribution: CallContext | None) -> str: ...
 
 
 class Monologuer(Protocol):
     prompt_version: str
 
-    def model_for(self, attribution: Any) -> str: ...
+    def model_for(self, attribution: CallContext | None) -> str: ...
 
-    def rewrite(self, distilled: str, profile: ProfileBlock, attribution: Any) -> str: ...
+    async def rewrite(self, distilled: str, profile: ProfileBlock, attribution: CallContext | None) -> str: ...
 
 
 class Compactor(Protocol):
     prompt_version: str
 
-    def model_for(self, attribution: Any) -> str: ...
+    def model_for(self, attribution: CallContext | None) -> str: ...
 
-    def compact(self, blocks: Sequence[str], profile: ProfileBlock, attribution: Any) -> str: ...
+    async def compact(self, blocks: Sequence[str], profile: ProfileBlock, attribution: CallContext | None) -> str: ...
 
 
 class Embedder(Protocol):
-    def model_for(self, attribution: Any) -> str: ...
+    def model_for(self, attribution: CallContext | None) -> str: ...
 
-    def embed(self, texts: Sequence[str], attribution: Any) -> Sequence[Sequence[float]]: ...
+    async def embed(self, texts: Sequence[str], attribution: CallContext | None) -> Sequence[Sequence[float]]: ...
 
 
 class CacheStore(Protocol):
-    """派生物缓存。实现必须自己管理短事务（hydrate 可在只读 UoW 中调用）。"""
+    """派生物缓存。读不开事务；写由实现自己开短事务（hydrate 在只读路径上调用，不占调用方事务）。"""
 
-    def get(self, key: str) -> str | None: ...
+    async def get(self, key: str) -> str | None: ...
 
-    def put(self, key: str, value: str, act_id: str | None = None) -> None: ...
+    async def put(self, key: str, value: str, act_id: str | None = None) -> None: ...
 
 
 class TokenCounter(Protocol):
     def count(self, text: str, model_id: str) -> int: ...
 
 
-class MemoryUow(UnitOfWork, Protocol):
-    """hydrate 读取的仓储（全部只读）。事件只经 ``fireside_channel.application.queries.visible_events``。"""
+# ---------------------------------------------------------------- 只读仓储（hydrate 用到的那几个方法）
+class SeatReader(Protocol):
+    async def get(self, seat_id: str) -> Seat | None: ...
 
-    seats: Any
-    channels: Any
-    acts: Any
-    entities: Any
-    facts: Any
-    terminations: Any
-    events: Any
+    async def by_channel(self, channel_id: str) -> Sequence[Seat]: ...
+
+
+class ChannelReader(Protocol):
+    async def get(self, channel_id: str) -> Channel | None: ...
+
+
+class ActReader(Protocol):
+    async def get(self, act_id: str) -> Act | None: ...
+
+    async def lineage(self, act_id: str) -> Sequence[Act]: ...
+
+    async def depth_of(self, act_ids: Iterable[str]) -> dict[str, int]: ...
+
+
+class EntityReader(Protocol):
+    async def get(self, entity_id: str) -> Entity | None: ...
+
+    async def list(
+        self, world_id: str, *, kind: EntityKind | None = None, include_archived: bool = False
+    ) -> Sequence[Entity]: ...
+
+
+class MemoryRepos(Repositories, Protocol):
+    """hydrate 读取的仓储（全部只读）。
+
+    事件只经 ``fireside_channel.application.queries.visible_events``、设定只经
+    ``fireside_world.application.queries.facts_known_on_lineage``——这两个查询还需要它们各自的仓储
+    （``ChannelRepos`` / ``WorldRepos``），``fireside_store.SqlRepositories`` 同时满足。
+    """
+
+    @property
+    def seats(self) -> SeatReader: ...
+
+    @property
+    def channels(self) -> ChannelReader: ...
+
+    @property
+    def acts(self) -> ActReader: ...
+
+    @property
+    def entities(self) -> EntityReader: ...

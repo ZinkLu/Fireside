@@ -78,8 +78,8 @@ def _profile_blocks(e: Mapping[str, Any], s: Mapping[str, str]) -> list[Block]:
 
 
 # ====================================================================== 模组
-def _compose_module(doc: ExchangeDocument, options: ExportOptions, s: Mapping[str, str]) -> RenderTree:
-    sid = _Ids("m")
+def _module_front(doc: ExchangeDocument, s: Mapping[str, str], sid: _Ids) -> list[Section]:
+    """授权说明 + 概览。"""
     world = doc["world"]
     w_anchor = (_a("world", world["id"]),)
     sections: list[Section] = []
@@ -102,9 +102,13 @@ def _compose_module(doc: ExchangeDocument, options: ExportOptions, s: Mapping[st
         sections.append(
             Section(id=sid("overview"), level=2, heading=s["overview"], layer="body", blocks=tuple(overview))
         )
+    return sections
 
-    entities = list(doc.get("entities") or ())
-    ent_ids = {e["id"] for e in entities}
+
+def _split_facts(
+    doc: ExchangeDocument, ent_ids: set[str]
+) -> tuple[dict[str, list[Mapping[str, Any]]], list[Mapping[str, Any]]]:
+    """按结构化主语把 fact 挂到实体下；其余归入「其他设定」。"""
     facts_by_subject: dict[str, list[Mapping[str, Any]]] = {}
     other: list[Mapping[str, Any]] = []
     for f in doc.get("facts") or ():
@@ -113,69 +117,94 @@ def _compose_module(doc: ExchangeDocument, options: ExportOptions, s: Mapping[st
             facts_by_subject.setdefault(st["subject"], []).append(f)
         else:
             other.append(f)
+    return facts_by_subject, other
 
+
+def _boxed_gm_sections(
+    boxed: Sequence[Block], gm: Sequence[Block], options: ExportOptions, s: Mapping[str, str], sid: _Ids
+) -> list[Section]:
+    sub: list[Section] = []
+    if boxed:
+        sub.append(Section(id=sid("boxed"), level=4, heading=None, layer="boxed", blocks=tuple(boxed)))
+    if gm and options.gm_notes:
+        sub.append(Section(id=sid("gm"), level=4, heading=s["gm_notes"], layer="gm_notes", blocks=tuple(gm)))
+    return sub
+
+
+def _entity_section(
+    e: Mapping[str, Any],
+    facts: Sequence[Mapping[str, Any]],
+    options: ExportOptions,
+    s: Mapping[str, str],
+    sid: _Ids,
+) -> Section:
+    ea = (_a("entity", e["id"]),)
+    heading = e["name"] + (s["archived"] if e.get("status") == "archived" else "")
+    boxed: list[Block] = []
+    lines = [e.get("summary") or ""]
+    if e.get("aliases"):
+        lines.append(f"{s['aliases']}：{s['list_sep'].join(e['aliases'])}")
+    text = "\n".join(x for x in lines if x)
+    if text:
+        boxed.append(Quote(text=text, anchors=ea))
+    gm: list[Block] = list(_profile_blocks(e, s))
+    for f in facts:
+        fa = (_a("fact", f["id"]),)
+        if f.get("presentation") == "gm_notes":
+            gm.append(Paragraph(text=f["statement"], anchors=fa))
+        else:
+            boxed.append(Quote(text=f["statement"], anchors=fa))
+    sub = _boxed_gm_sections(boxed, gm, options, s, sid)
+    return Section(id=sid(e["id"]), level=3, heading=heading, layer="body", children=tuple(sub), anchors=ea)
+
+
+def _other_section(
+    other: Sequence[Mapping[str, Any]], options: ExportOptions, s: Mapping[str, str], sid: _Ids
+) -> Section | None:
+    groups: dict[str, list[Mapping[str, Any]]] = {}
+    for f in other:
+        tags = f.get("tags") or []
+        groups.setdefault(tags[0] if tags else s["untagged"], []).append(f)
+    children: list[Section] = []
+    for tag, fs in groups.items():
+        boxed: list[Block] = [
+            Quote(text=f["statement"], anchors=(_a("fact", f["id"]),))
+            for f in fs
+            if f.get("presentation") != "gm_notes"
+        ]
+        gm: list[Block] = [
+            Paragraph(text=f["statement"], anchors=(_a("fact", f["id"]),))
+            for f in fs
+            if f.get("presentation") == "gm_notes"
+        ]
+        sub = _boxed_gm_sections(boxed, gm, options, s, sid)
+        if sub:
+            children.append(Section(id=sid("tag"), level=3, heading=tag, layer="body", children=tuple(sub)))
+    if not children:
+        return None
+    return Section(id=sid("other"), level=2, heading=s["other_settings"], layer="body", children=tuple(children))
+
+
+def _compose_module(doc: ExchangeDocument, options: ExportOptions, s: Mapping[str, str]) -> RenderTree:
+    sid = _Ids("m")
+    world = doc["world"]
+    sections = _module_front(doc, s, sid)
+
+    entities = list(doc.get("entities") or ())
+    facts_by_subject, other = _split_facts(doc, {e["id"] for e in entities})
     for kind in KIND_ORDER:
         group = [e for e in entities if e["kind"] == kind]
         if not group:
             continue
-        children: list[Section] = []
-        for e in group:
-            ea = (_a("entity", e["id"]),)
-            heading = e["name"] + (s["archived"] if e.get("status") == "archived" else "")
-            boxed: list[Block] = []
-            lines = [e.get("summary") or ""]
-            if e.get("aliases"):
-                lines.append(f"{s['aliases']}：{s['list_sep'].join(e['aliases'])}")
-            text = "\n".join(x for x in lines if x)
-            if text:
-                boxed.append(Quote(text=text, anchors=ea))
-            gm: list[Block] = list(_profile_blocks(e, s))
-            for f in facts_by_subject.get(e["id"], []):
-                fa = (_a("fact", f["id"]),)
-                if f.get("presentation") == "gm_notes":
-                    gm.append(Paragraph(text=f["statement"], anchors=fa))
-                else:
-                    boxed.append(Quote(text=f["statement"], anchors=fa))
-            sub: list[Section] = []
-            if boxed:
-                sub.append(Section(id=sid("boxed"), level=4, heading=None, layer="boxed", blocks=tuple(boxed)))
-            if gm and options.gm_notes:
-                sub.append(Section(id=sid("gm"), level=4, heading=s["gm_notes"], layer="gm_notes", blocks=tuple(gm)))
-            children.append(
-                Section(id=sid(e["id"]), level=3, heading=heading, layer="body", children=tuple(sub), anchors=ea)
-            )
+        children = [_entity_section(e, facts_by_subject.get(e["id"], []), options, s, sid) for e in group]
         sections.append(
             Section(id=sid(kind), level=2, heading=s[f"kind.{kind}"], layer="body", children=tuple(children))
         )
 
     if other:
-        groups: dict[str, list[Mapping[str, Any]]] = {}
-        for f in other:
-            tags = f.get("tags") or []
-            groups.setdefault(tags[0] if tags else s["untagged"], []).append(f)
-        children = []
-        for tag, fs in groups.items():
-            boxed = [
-                Quote(text=f["statement"], anchors=(_a("fact", f["id"]),))
-                for f in fs
-                if f.get("presentation") != "gm_notes"
-            ]
-            gm = [
-                Paragraph(text=f["statement"], anchors=(_a("fact", f["id"]),))
-                for f in fs
-                if f.get("presentation") == "gm_notes"
-            ]
-            sub = []
-            if boxed:
-                sub.append(Section(id=sid("boxed"), level=4, heading=None, layer="boxed", blocks=tuple(boxed)))
-            if gm and options.gm_notes:
-                sub.append(Section(id=sid("gm"), level=4, heading=s["gm_notes"], layer="gm_notes", blocks=tuple(gm)))
-            if sub:
-                children.append(Section(id=sid("tag"), level=3, heading=tag, layer="body", children=tuple(sub)))
-        if children:
-            sections.append(
-                Section(id=sid("other"), level=2, heading=s["other_settings"], layer="body", children=tuple(children))
-            )
+        other_sec = _other_section(other, options, s, sid)
+        if other_sec is not None:
+            sections.append(other_sec)
 
     index_items = [
         ListItem(text=f["statement"], anchors=(_a("fact", f["id"]),))
@@ -235,6 +264,76 @@ _SCOPE_LAYER: dict[str, Layer] = {
 }
 
 
+def _scene_heading(
+    scope: str, run: Sequence[Mapping[str, Any]], emitted: bool, names: Mapping[str, str], s: Mapping[str, str]
+) -> str | None:
+    if scope == "private":
+        members: list[str] = []
+        for e in run:
+            for ent in e.get("audience") or ():
+                if ent not in members:
+                    members.append(ent)
+        return s["private_scene"].format(names=_join_names([names.get(m, "") for m in members], s))
+    if scope == "main":
+        return s["back_on_stage"] if emitted else None
+    return s[{"director": "director", "adjudication": "adjudication", "ooc": "designer_notes"}[scope]]
+
+
+def _event_group_sections(
+    events: Sequence[Mapping[str, Any]], names: Mapping[str, str], s: Mapping[str, str], sid: _Ids
+) -> list[Section]:
+    """连续同一场次（scope + 子场）的事件合成一节，保持幕内顺序。"""
+    runs: list[tuple[str, list[Mapping[str, Any]]]] = []
+    run_key: tuple[str, str | None] | None = None
+    for e in events:
+        key = (e["scope"], e.get("sub_channel_id"))
+        if key != run_key:
+            runs.append((e["scope"], []))
+            run_key = key
+        runs[-1][1].append(e)
+    out: list[Section] = []
+    for i, (scope, run) in enumerate(runs):
+        layer = _SCOPE_LAYER.get(scope, "body")
+        blocks = tuple(_event_block(e, names, s) for e in run)
+        heading = _scene_heading(scope, run, i > 0, names, s)
+        out.append(Section(id=sid(scope), level=3, heading=heading, layer=layer, blocks=blocks))
+    return out
+
+
+def _summary_section(
+    summ: Mapping[str, Any], doc: ExchangeDocument, s: Mapping[str, str], aa: tuple[Anchor, ...], sid: _Ids
+) -> Section | None:
+    items: list[ListItem] = []
+    for x in summ.get("achievement") or ():
+        st = s.get(f"status.{x.get('status')}", "")
+        items.append(ListItem(text=f"{s['achievement']}：{x.get('goal', '')}（{st}）", anchors=aa))
+    for x in summ.get("deviations") or ():
+        k = s.get(f"deviation.{x.get('kind')}", s["deviation"])
+        items.append(ListItem(text=f"{k}：{x.get('text', '')}", anchors=aa))
+    stmt = {f["id"]: f["statement"] for f in doc.get("facts") or ()}
+    for fid in summ.get("candidates_adopted") or ():
+        if fid in stmt:
+            items.append(ListItem(text=f"{s['adopted']}：{stmt[fid]}", anchors=(_a("fact", fid),)))
+    if not items:
+        return None
+    return Section(
+        id=sid("summary"),
+        level=3,
+        heading=s["summary"],
+        layer="author_notes",
+        blocks=(ListBlock(items=tuple(items)),),
+    )
+
+
+def _threads_section(annotations: Sequence[Mapping[str, Any]], s: Mapping[str, str], sid: _Ids) -> Section | None:
+    blocks = tuple(
+        Paragraph(text=a.get("text") or "", anchors=(_a("annotation", a["id"]),)) for a in annotations if a.get("text")
+    )
+    if not blocks:
+        return None
+    return Section(id=sid("threads"), level=3, heading=s["threads"], layer="author_notes", blocks=blocks)
+
+
 def _act_section(
     act: Mapping[str, Any],
     doc: ExchangeDocument,
@@ -256,9 +355,10 @@ def _act_section(
         setting=scene.get("setting"),
         anchors=aa,
     )
+    notes = options.include_author_notes
     children: list[Section] = []
     d = act.get("direction")
-    if d and d.get("text") and options.include_author_notes:
+    if d and d.get("text") and notes:
         children.append(
             Section(
                 id=sid("direction"),
@@ -268,73 +368,13 @@ def _act_section(
                 blocks=(Paragraph(text=d["text"], anchors=aa),),
             )
         )
-    # 连续同一场次（scope + 子场）的事件合成一节，保持幕内顺序
-    run: list[Mapping[str, Any]] = []
-    run_key: tuple[str, str | None] | None = None
-
-    def flush() -> None:
-        if not run or run_key is None:
-            return
-        scope, _sub = run_key
-        layer = _SCOPE_LAYER.get(scope, "body")
-        blocks = tuple(_event_block(e, names, s) for e in run)
-        if scope == "private":
-            members: list[str] = []
-            for e in run:
-                for ent in e.get("audience") or ():
-                    if ent not in members:
-                        members.append(ent)
-            heading_ = s["private_scene"].format(names=_join_names([names.get(m, "") for m in members], s))
-        elif scope == "main":
-            heading_ = s["back_on_stage"] if groups_emitted else None
-        else:
-            heading_ = s[{"director": "director", "adjudication": "adjudication", "ooc": "designer_notes"}[scope]]
-        children.append(Section(id=sid(scope), level=3, heading=heading_, layer=layer, blocks=blocks))
-        groups_emitted.append(scope)
-
-    groups_emitted: list[str] = []
-    for e in act.get("events") or ():
-        key = (e["scope"], e.get("sub_channel_id"))
-        if key != run_key:
-            flush()
-            run = []
-            run_key = key
-        run.append(e)
-    flush()
-
+    children += _event_group_sections(act.get("events") or (), names, s, sid)
     summ = act.get("summary")
-    if summ and options.include_author_notes:
-        items: list[ListItem] = []
-        for x in summ.get("achievement") or ():
-            st = s.get(f"status.{x.get('status')}", "")
-            items.append(ListItem(text=f"{s['achievement']}：{x.get('goal', '')}（{st}）", anchors=aa))
-        for x in summ.get("deviations") or ():
-            k = s.get(f"deviation.{x.get('kind')}", s["deviation"])
-            items.append(ListItem(text=f"{k}：{x.get('text', '')}", anchors=aa))
-        stmt = {f["id"]: f["statement"] for f in doc.get("facts") or ()}
-        for fid in summ.get("candidates_adopted") or ():
-            if fid in stmt:
-                items.append(ListItem(text=f"{s['adopted']}：{stmt[fid]}", anchors=(_a("fact", fid),)))
-        if items:
-            children.append(
-                Section(
-                    id=sid("summary"),
-                    level=3,
-                    heading=s["summary"],
-                    layer="author_notes",
-                    blocks=(ListBlock(items=tuple(items)),),
-                )
-            )
-    if annotations and options.include_author_notes:
-        blocks2 = tuple(
-            Paragraph(text=a.get("text") or "", anchors=(_a("annotation", a["id"]),))
-            for a in annotations
-            if a.get("text")
-        )
-        if blocks2:
-            children.append(
-                Section(id=sid("threads"), level=3, heading=s["threads"], layer="author_notes", blocks=blocks2)
-            )
+    extras = (
+        _summary_section(summ, doc, s, aa, sid) if summ and notes else None,
+        _threads_section(annotations, s, sid) if annotations and notes else None,
+    )
+    children += [x for x in extras if x is not None]
     return Section(
         id=sid(act["id"]),
         level=2,
@@ -346,18 +386,9 @@ def _act_section(
     )
 
 
-def _compose_script(doc: ExchangeDocument, options: ExportOptions, s: Mapping[str, str]) -> RenderTree:
-    sid = _Ids("s")
-    names = _entity_names(doc)
-    world = doc["world"]
-    ch = doc.get("channel") or {}
-    br = doc.get("branch") or {}
-    tpl = s["script_title_canon"] if br.get("is_canon") and br.get("name") != s["canon"] else s["script_title"]
-    title = tpl.format(title=ch.get("title", ""), branch=br.get("name", ""))
+def _cast_and_bios(doc: ExchangeDocument, s: Mapping[str, str], sid: _Ids) -> tuple[Section | None, list[Section]]:
     ents = {e["id"]: e for e in doc.get("entities") or ()}
-    sections: list[Section] = []
-
-    cast_items = []
+    cast_items: list[ListItem] = []
     bios: list[Section] = []
     for seat in doc.get("seats") or ():
         e = ents.get(seat.get("entity_id") or "")
@@ -371,13 +402,15 @@ def _compose_script(doc: ExchangeDocument, options: ExportOptions, s: Mapping[st
             bios.append(
                 Section(id=sid("bio"), level=3, heading=e["name"], layer="author_notes", blocks=tuple(pb), anchors=ea)
             )
-    if cast_items:
-        sections.append(
-            Section(
-                id=sid("cast"), level=2, heading=s["cast"], layer="body", blocks=(ListBlock(items=tuple(cast_items)),)
-            )
-        )
+    if not cast_items:
+        return None, bios
+    cast = Section(
+        id=sid("cast"), level=2, heading=s["cast"], layer="body", blocks=(ListBlock(items=tuple(cast_items)),)
+    )
+    return cast, bios
 
+
+def _script_facts_section(doc: ExchangeDocument, s: Mapping[str, str], sid: _Ids) -> Section | None:
     body_facts: list[Block] = []
     author_facts: list[Block] = []
     for f in doc.get("facts") or ():
@@ -386,28 +419,45 @@ def _compose_script(doc: ExchangeDocument, options: ExportOptions, s: Mapping[st
             text += s["no_longer_holds"].format(act=act_no_zh(int(f["terminated_at_depth"])))
         b = Paragraph(text=text, anchors=(_a("fact", f["id"]),))
         (author_facts if f.get("presentation") == "gm_notes" else body_facts).append(b)
-    if body_facts or author_facts:
-        sub = []
-        if author_facts:
-            sub.append(
-                Section(
-                    id=sid("facts-author"),
-                    level=3,
-                    heading=s["settings_author"],
-                    layer="author_notes",
-                    blocks=tuple(author_facts),
-                )
-            )
-        sections.append(
+    if not body_facts and not author_facts:
+        return None
+    sub: list[Section] = []
+    if author_facts:
+        sub.append(
             Section(
-                id=sid("facts"),
-                level=2,
-                heading=s["settings"],
-                layer="body",
-                blocks=tuple(body_facts),
-                children=tuple(sub),
+                id=sid("facts-author"),
+                level=3,
+                heading=s["settings_author"],
+                layer="author_notes",
+                blocks=tuple(author_facts),
             )
         )
+    return Section(
+        id=sid("facts"),
+        level=2,
+        heading=s["settings"],
+        layer="body",
+        blocks=tuple(body_facts),
+        children=tuple(sub),
+    )
+
+
+def _compose_script(doc: ExchangeDocument, options: ExportOptions, s: Mapping[str, str]) -> RenderTree:
+    sid = _Ids("s")
+    names = _entity_names(doc)
+    world = doc["world"]
+    ch = doc.get("channel") or {}
+    br = doc.get("branch") or {}
+    tpl = s["script_title_canon"] if br.get("is_canon") and br.get("name") != s["canon"] else s["script_title"]
+    title = tpl.format(title=ch.get("title", ""), branch=br.get("name", ""))
+    sections: list[Section] = []
+
+    cast, bios = _cast_and_bios(doc, s, sid)
+    if cast is not None:
+        sections.append(cast)
+    facts = _script_facts_section(doc, s, sid)
+    if facts is not None:
+        sections.append(facts)
     if bios and options.include_author_notes:
         sections.append(Section(id=sid("bios"), level=2, heading=s["bios"], layer="author_notes", children=tuple(bios)))
 

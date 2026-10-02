@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 import json
@@ -83,8 +84,13 @@ class FoundryRenderer:
     is_async: ClassVar[bool] = True
     needs_tree: ClassVar[bool] = True
 
-    def render(self, doc: ExchangeDocument, tree: RenderTree | None, options: ExportOptions) -> Artifact:
-        assert tree is not None
+    async def render(self, doc: ExchangeDocument, tree: RenderTree | None, options: ExportOptions) -> Artifact:
+        """序列化 / 压缩是 CPU 与阻塞操作：放进线程，不占事件循环。"""
+        return await asyncio.to_thread(self.render_sync, doc, tree, options)
+
+    def render_sync(self, doc: ExchangeDocument, tree: RenderTree | None, options: ExportOptions) -> Artifact:
+        if tree is None:
+            raise ValueError(f"{self.format} renderer needs a render tree")
         s = strings(options.locale)
         world = doc.get("world") or {}
         assets = {a["id"]: a for a in doc.get("assets") or ()}

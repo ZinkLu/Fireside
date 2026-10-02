@@ -1,76 +1,87 @@
-"""0070：events 表重建后数据、受众、全文检索与不可变触发器都还在；独白受众 CHECK 生效。"""
+"""旧库升级与 0070 的约束：旧迁移器建的库（只到 0040）→ Database.migrate 补齐 0070 并 stamp Alembic 基线；
+events 表重建后行号、全文检索、受众、不可变触发器都在；独白受众 CHECK 生效。"""
 
 import sqlite3
 
 import pytest
 from fireside_channel.application import events as ch_events
 from fireside_channel.domain.model import Author, Content
-from fireside_rehearsal.application.cast import UowCastProvider
-from fireside_store.db import Database
+from fireside_rehearsal.application.cast import RepoCastProvider
+from fireside_store import legacy_migrations
+from fireside_store.database import BASELINE, Database
 from fireside_store.testing import make_env, seed
 
 
-def test_upgrade_preserves_events(tmp_path, monkeypatch):
-    """旧库（只到 0040）里有事件 → 升级到 0070 后事件、受众、全文检索、行号都还在。"""
-    from fireside_kernel.clock import FrozenClock
-    from fireside_store.testing import Env
-    from fireside_store.uow import UnitOfWorkFactory
-
-    all_migrations = Database.available_migrations()
-    monkeypatch.setattr(Database, "available_migrations", staticmethod(lambda: [m for m in all_migrations if m[0] < 70]))
-    db = Database(tmp_path / "old.db")
-    db.migrate()
-    clock = FrozenClock()
-    env = Env(db=db, uow=UnitOfWorkFactory(db, clock=clock), clock=clock)
-    s = seed(env)
-    with env.uow() as u:
-        e = ch_events.append_event(
-            u, UowCastProvider(u), channel_id=s.channel_id, act_id=s.act_id, kind="speech",
-            author=Author.seat(s.seat_ids["张三"]), content=Content(text="旧库里的一句话"),
+async def test_legacy_database_upgrades_and_stamps(tmp_path, monkeypatch):
+    # 1) 用"新库"造数据（灰港 + 一句台词），导出成"只到 0040 的旧库"：删掉 0070 新增的表并重建旧 events
+    env = await make_env(tmp_path, name="seed.db")
+    s = await seed(env)
+    async with env.write() as u:
+        e = await ch_events.append_event(
+            u,
+            RepoCastProvider(u),
+            channel_id=s.channel_id,
+            act_id=s.act_id,
+            kind="speech",
+            author=Author.seat(s.seat_ids["张三"]),
+            content=Content(text="旧库里的一句话"),
         )
-        u.commit()
-    conn = db.connect()
+    await env.db.dispose()
+
+    old = tmp_path / "old.db"
+    src = sqlite3.connect(tmp_path / "seed.db")
+    src.execute("VACUUM INTO ?", (str(old),))
+    src.close()
+    conn = sqlite3.connect(old, isolation_level=None)
+    conn.execute("DROP TABLE alembic_version")
+    conn.execute("DROP TABLE agent_profiles")
+    conn.execute("DROP TABLE agent_traces")
+    conn.execute(
+        "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)"
+    )
+    conn.executemany(
+        "INSERT INTO schema_migrations VALUES (?, ?, '2026-01-01T00:00:00Z')",
+        [(1, "0001_init.sql"), (40, "0040_import_export_indexes.sql")],
+    )
     before = conn.execute("SELECT rowid, id, text FROM events ORDER BY rowid").fetchall()
     conn.close()
 
-    monkeypatch.setattr(Database, "available_migrations", staticmethod(lambda: all_migrations))
-    report = db.migrate()
-    assert report.applied == ["0070_agents.sql"] and report.backup  # 旧库升级前自动备份
-    conn = db.connect()
+    # 2) 升级：旧迁移器补 0070，然后 stamp 基线
+    db = Database(old)
+    report = await db.migrate()
+    assert report.stamped_legacy and report.backup
+    conn = sqlite3.connect(old)
+    assert conn.execute("SELECT version_num FROM alembic_version").fetchone()[0] == BASELINE
     assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
-    after = conn.execute("SELECT rowid, id, text FROM events ORDER BY rowid").fetchall()
-    assert [tuple(r) for r in after] == [tuple(r) for r in before]
+    assert conn.execute("SELECT rowid, id, text FROM events ORDER BY rowid").fetchall() == before
     assert conn.execute("SELECT count(*) FROM events_fts WHERE events_fts MATCH '旧库里'").fetchone()[0] == 1
     assert conn.execute("SELECT count(*) FROM event_audience WHERE event_id=?", (e.id,)).fetchone()[0] > 0
-    with pytest.raises(sqlite3.IntegrityError):  # 不可变触发器重建了
+    with pytest.raises(sqlite3.IntegrityError):  # 不可变 / 草稿触发器仍在（直接改事件内容被拒）
         conn.execute("UPDATE events SET text='改' WHERE id=?", (e.id,))
+    conn.close()
+    await db.dispose()
+    assert {name for _, name, _ in legacy_migrations.available()} >= {"0070_agents.sql"}
 
 
-def test_events_survive_rebuild_and_monologue_audience_check():
-    env = make_env()
-    s = seed(env)
+async def test_inner_monologue_audience_check(tmp_path):
+    env = await make_env(tmp_path)
+    s = await seed(env)
     zhang = s.seat_ids["张三"]
-    with env.uow() as u:
-        e = ch_events.append_event(
-            u, UowCastProvider(u), channel_id=s.channel_id, act_id=s.act_id, kind="speech",
-            author=Author.seat(zhang), content=Content(text="雾里有灯"),
+    async with env.write() as u:
+        t = await ch_events.append_event(
+            u,
+            RepoCastProvider(u),
+            channel_id=s.channel_id,
+            act_id=s.act_id,
+            kind="inner_monologue",
+            author=Author.seat(zhang),
+            content=Content(text="他在说谎"),
         )
-        t = ch_events.append_event(
-            u, UowCastProvider(u), channel_id=s.channel_id, act_id=s.act_id, kind="inner_monologue",
-            author=Author.seat(zhang), content=Content(text="他在说谎"),
-        )
-        u.commit()
     assert t.audience_seat_ids == (zhang,)
-    conn = env.db.connect()
-    assert conn.execute("SELECT count(*) FROM events_fts WHERE events_fts MATCH '雾里有'").fetchone()[0] == 1
-    aud = {r[0] for r in conn.execute("SELECT seat_id FROM event_audience WHERE event_id=?", (t.id,))}
-    assert aud == {zhang}
-    # 绕过领域代码直接写一条受众不对的独白 → 数据库 CHECK 拒绝
-    with pytest.raises(sqlite3.IntegrityError):
-        conn.execute(
-            "INSERT INTO events(id, channel_id, act_id, seq, kind, author_kind, author_seat_id, text, audience_json,"
-            " created_at) VALUES ('evt_x', ?, ?, 99, 'inner_monologue', 'seat', ?, 'x', ?, '2026-01-01T00:00:00Z')",
-            (s.channel_id, s.act_id, zhang, f'["{zhang}", "{s.driver_seat_id}"]'),
-        )
-    assert e.id
+    with pytest.raises(Exception, match="数据不合法|CHECK"):  # 绕过领域层写一条受众不对的独白 → 数据库 CHECK 拒绝
+        async with env.write():
+            await env.sql(
+                "INSERT INTO events(id, channel_id, act_id, seq, kind, author_kind, author_seat_id, text, audience_json,"
+                " created_at) VALUES ('evt_x', ?, ?, 99, 'inner_monologue', 'seat', ?, 'x', ?, '2026-01-01T00:00:00Z')",
+                (s.channel_id, s.act_id, zhang, f'["{zhang}", "{s.driver_seat_id}"]'),
+            )

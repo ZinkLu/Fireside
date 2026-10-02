@@ -15,6 +15,7 @@ from fireside_rehearsal.application.preview import preview_turn
 from fireside_timeline.application import service as tl
 from pydantic import BaseModel, ConfigDict, Field
 
+from fireside_server.container import Container
 from fireside_server.deps import View, author_view, get_container, read, write
 
 logger = logging.getLogger(__name__)
@@ -161,42 +162,45 @@ class InvokeOut(BaseModel):
 
 # ---------------------------------------------------------------- 路由
 @router.get("/channels/{channel_id}/agents", operation_id="agents_list", response_model=list[AgentProfileDto])
-def list_agents(channel_id: str, c=Depends(get_container), _: View = Depends(author_view)) -> list[AgentProfileDto]:
-    with read(c) as u:
-        return [AgentProfileDto.of(p) for p in agp.effective_profiles(u, channel_id)]
+async def list_agents(
+    channel_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> list[AgentProfileDto]:
+    async with read(c) as u:
+        return [AgentProfileDto.of(p) for p in await agp.effective_profiles(u, channel_id)]
 
 
 @router.put("/channels/{channel_id}/agents", operation_id="agents_upsert", response_model=AgentProfileDto)
-def upsert_agent(
-    channel_id: str, body: AgentProfileIn, c=Depends(get_container), _: View = Depends(author_view)
+async def upsert_agent(
+    channel_id: str, body: AgentProfileIn, c: Container = Depends(get_container), _: View = Depends(author_view)
 ) -> AgentProfileDto:
     fields: dict[str, Any] = body.model_dump(exclude_none=True, exclude={"role", "seat_id"})
     if "monologue" in fields:
         fields["monologue"] = body.monologue.model_dump() if body.monologue else None
-    with write(c) as u:
-        saved = agp.upsert_profile(u, channel_id, role=body.role, seat_id=body.seat_id, **fields)
+    async with write(c) as u:
+        saved = await agp.upsert_profile(u, channel_id, role=body.role, seat_id=body.seat_id, **fields)
     return AgentProfileDto.of(saved)
 
 
 @router.delete(
     "/channels/{channel_id}/agents/{profile_id}", operation_id="agents_reset", response_model=AgentProfileDto
 )
-def reset_agent(
-    channel_id: str, profile_id: str, c=Depends(get_container), _: View = Depends(author_view)
+async def reset_agent(
+    channel_id: str, profile_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)
 ) -> AgentProfileDto:
-    with write(c) as u:
-        return AgentProfileDto.of(agp.reset_profile(u, channel_id, profile_id))
+    async with write(c) as u:
+        return AgentProfileDto.of(await agp.reset_profile(u, channel_id, profile_id))
 
 
 @router.post("/channels/{channel_id}/agents/invoke", operation_id="agents_invoke", response_model=InvokeOut)
-def invoke_agent(
-    channel_id: str, body: InvokeIn, c=Depends(get_container), _: View = Depends(author_view)
+async def invoke_agent(
+    channel_id: str, body: InvokeIn, c: Container = Depends(get_container), _: View = Depends(author_view)
 ) -> InvokeOut:
     """试调用：不落事件，只写一条 dry_run 的调用记录。"""
-    with read(c) as u:
-        act_id = body.act_id or _default_act(u, channel_id)
-    p = preview_turn(
-        uow_factory=c.uow,
+    async with read(c) as u:
+        act_id = body.act_id or await _default_act(u, channel_id)
+    p = await preview_turn(
+        repos=c.repos,
+        transaction=c.transaction,
         hydration=c.hydration,
         gateway=c.gateway,
         host=c.agent_host,
@@ -219,31 +223,33 @@ def invoke_agent(
     operation_id="agents_traces",
     response_model=list[AgentTraceSummaryDto],
 )
-def list_traces(
+async def list_traces(
     channel_id: str,
     run_id: str | None = None,
     act_id: str | None = None,
     seat_id: str | None = None,
     limit: int = Query(50, ge=1, le=500),
-    c=Depends(get_container),
+    c: Container = Depends(get_container),
     _: View = Depends(author_view),
 ) -> list[AgentTraceSummaryDto]:
-    with read(c) as u:
-        traces = agp.list_traces(u, channel_id, run_id=run_id, act_id=act_id, seat_id=seat_id, limit=limit)
+    async with read(c) as u:
+        traces = await agp.list_traces(u, channel_id, run_id=run_id, act_id=act_id, seat_id=seat_id, limit=limit)
     return [AgentTraceSummaryDto.of(t) for t in traces]
 
 
 @router.get("/agent-traces/{trace_id}", operation_id="agents_trace", response_model=AgentTraceDto)
-def get_trace(trace_id: str, c=Depends(get_container), _: View = Depends(author_view)) -> AgentTraceDto:
-    with read(c) as u:
-        t = agp.get_trace(u, trace_id)
+async def get_trace(
+    trace_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> AgentTraceDto:
+    async with read(c) as u:
+        t = await agp.get_trace(u, trace_id)
     messages = json.loads(t.messages_json) if t.messages_json else None
     return AgentTraceDto.of(t, output=t.output, messages=messages)
 
 
-def _default_act(u: Any, channel_id: str) -> str:
-    t = tl.get_timeline(u, channel_id)
-    b = u.branches.get(t.canon_branch_id)
+async def _default_act(u: Any, channel_id: str) -> str:
+    t = await tl.get_timeline(u, channel_id)
+    b = await u.branches.get(t.canon_branch_id)
     act_id = b.draft_act_id or b.tip_act_id
     if not act_id:
         raise ValidationError("这部剧本还没有任何一幕", {"channel_id": channel_id})

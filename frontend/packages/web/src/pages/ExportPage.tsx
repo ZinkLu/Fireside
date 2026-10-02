@@ -10,7 +10,7 @@ import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
 import { useChannelScope } from "../shared/view/channelScope";
 
-const FORMATS: Array<{ value: ExportFormat; label: string }> = [
+const FORMATS: { value: ExportFormat; label: string }[] = [
   { value: "json", label: "JSON" },
   { value: "markdown", label: "Markdown" },
   { value: "html", label: "网页" },
@@ -28,7 +28,7 @@ function ExportForm({ worldId, branches, defaultBranch, allowScript }: { worldId
   const [polish, setPolish] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  const job = useQuery({ queryKey: qk.exportJob(jobId ?? ""), queryFn: () => c.GET<ExportJob>(`/exports/${jobId}`), enabled: Boolean(jobId) });
+  const job = useQuery({ queryKey: qk.exportJob(jobId ?? ""), queryFn: () => c.GET<ExportJob>(`/exports/${String(jobId)}`), enabled: Boolean(jobId) });
   const start = useAction(
     () =>
       c.POST<ExportJob>("/exports", {
@@ -66,7 +66,7 @@ function ExportForm({ worldId, branches, defaultBranch, allowScript }: { worldId
       <Field label="格式"><Select value={format} options={FORMATS} onChange={setFormat} /></Field>
       <Toggle checked={polish} onChange={setPolish} label="润色成散文（可选，会产生花费）" />
       <p>
-        <Button disabled={kind === "script" && !branch} loading={start.isPending} onClick={() => start.mutate()}>导出</Button>
+        <Button disabled={kind === "script" && !branch} loading={start.isPending} onClick={() => { start.mutate(); }}>导出</Button>
       </p>
       {j ? (
         <div>

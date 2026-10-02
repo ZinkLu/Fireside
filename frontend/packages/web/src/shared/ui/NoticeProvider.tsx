@@ -1,12 +1,6 @@
 import { Banner } from "@fireside/ui";
-import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
-
-interface Notice {
-  id: number;
-  text: string;
-  tone: "info" | "danger";
-}
-const NoticeContext = createContext<(text: string, tone?: Notice["tone"]) => void>(() => {});
+import { useCallback, useState, type ReactNode } from "react";
+import { NoticeContext, type Notice } from "./notice";
 
 let seq = 0;
 
@@ -17,7 +11,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
     seq += 1;
     const id = seq;
     setList((l) => (l.some((n) => n.text === text) ? l : [...l.slice(-2), { id, text, tone }]));
-    setTimeout(() => setList((l) => l.filter((n) => n.id !== id)), 8000);
+    setTimeout(() => { setList((l) => l.filter((n) => n.id !== id)); }, 8000);
   }, []);
   return (
     <NoticeContext.Provider value={notify}>
@@ -26,7 +20,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
           key={n.id}
           tone={n.tone}
           action={
-            <button type="button" onClick={() => setList((l) => l.filter((x) => x.id !== n.id))}>
+            <button type="button" onClick={() => { setList((l) => l.filter((x) => x.id !== n.id)); }}>
               知道了
             </button>
           }
@@ -38,5 +32,3 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
     </NoticeContext.Provider>
   );
 }
-
-export const useNotify = () => useContext(NoticeContext);

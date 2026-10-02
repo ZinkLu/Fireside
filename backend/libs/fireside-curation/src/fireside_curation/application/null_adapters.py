@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 class NullSemanticConflictJudge:
     """永不产生冲突。"""
 
-    def judge(self, candidate: FactCandidate, existing: Sequence[Fact]) -> Sequence[SemanticVerdict]:
+    async def judge(self, candidate: FactCandidate, existing: Sequence[Fact]) -> Sequence[SemanticVerdict]:
         logger.debug("null semantic judge candidate=%s existing=%d", candidate.id, len(existing))
         return []
 
@@ -24,5 +24,6 @@ class NullSemanticConflictJudge:
 class NullRetrieval:
     """不做相似度排序：按给定顺序取前 k 条。"""
 
-    def similar_facts(self, world_id: str, text: str, k: int, candidate_fact_ids: Sequence[str]) -> Sequence[str]:
+    async def similar_facts(self, world_id: str, text: str, k: int, candidate_fact_ids: Sequence[str]) -> Sequence[str]:
+        logger.debug("null retrieval world=%s k=%d pool=%d", world_id, k, len(candidate_fact_ids))
         return list(candidate_fact_ids)[:k]

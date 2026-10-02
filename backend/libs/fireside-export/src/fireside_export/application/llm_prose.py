@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Any
+from typing import Literal, Protocol
 
+from fireside_llm import CallContext, Message
 from pydantic import BaseModel, Field
 
 from fireside_export.domain.ports import ProseBlock
@@ -31,42 +31,39 @@ class PolishOutput(BaseModel):
     blocks: list[PolishedBlock] = Field(default_factory=list)
 
 
-@dataclass(frozen=True)
-class _Msg:  # fireside_llm 尚不可用时的最小替身（形状同 fireside_llm.Message）
-    role: str
-    content: str
+class PolishCaller(Protocol):
+    """``fireside_llm.Gateway.call`` 的子集（受限输出，一次无工具调用）。"""
 
-
-def _llm_types() -> tuple[Any, Any]:
-    try:
-        from fireside_llm import CallContext, Message  # type: ignore[attr-defined]
-
-        return Message, CallContext
-    except ImportError:  # pragma: no cover - 并行开发期
-        logger.debug("fireside_llm Message/CallContext unavailable; using local stand-ins")
-        return _Msg, None
+    async def call(
+        self,
+        purpose: str,
+        messages: Sequence[Message],
+        *,
+        ctx: CallContext,
+        output_schema: type[BaseModel] | None = None,
+    ) -> tuple[object, object]: ...
 
 
 class LlmProseGateway:
-    def __init__(self, gateway: Any, *, world_id: str | None = None, channel_id: str | None = None) -> None:
+    def __init__(self, gateway: PolishCaller, *, world_id: str | None = None, channel_id: str | None = None) -> None:
         self.gateway = gateway
         self.world_id = world_id
         self.channel_id = channel_id
 
-    def polish(self, blocks: Sequence[ProseBlock], *, job_id: str) -> Sequence[ProseBlock]:
-        message_cls, ctx_cls = _llm_types()
+    async def polish(self, blocks: Sequence[ProseBlock], *, job_id: str) -> Sequence[ProseBlock]:
         payload = PolishOutput(blocks=[PolishedBlock(anchor_ids=list(b.anchor_ids), text=b.text) for b in blocks])
         messages = [
-            message_cls(role="system", content=SYSTEM_PROMPT),
-            message_cls(role="user", content=payload.model_dump_json()),
+            Message(role="system", content=SYSTEM_PROMPT),
+            Message(role="user", content=payload.model_dump_json()),
         ]
-        ctx: Any
-        if ctx_cls is not None:
-            ctx = ctx_cls(world_id=self.world_id, channel_id=self.channel_id, job_id=job_id)
-        else:  # pragma: no cover
-            ctx = {"job_id": job_id, "world_id": self.world_id, "channel_id": self.channel_id}
+        ctx = CallContext(world_id=self.world_id, channel_id=self.channel_id, job_id=job_id)
         logger.info("render_prose call job=%s blocks=%d", job_id, len(blocks))
-        out, _usage = self.gateway.call(PURPOSE, messages, ctx=ctx, output_schema=PolishOutput)
-        if not isinstance(out, PolishOutput):
-            out = PolishOutput.model_validate(out)
-        return [ProseBlock(anchor_ids=tuple(b.anchor_ids), text=b.text) for b in out.blocks]
+        out, _usage = await self.gateway.call(PURPOSE, messages, ctx=ctx, output_schema=PolishOutput)
+        result = out if isinstance(out, PolishOutput) else PolishOutput.model_validate(out)
+        kinds: dict[tuple[str, ...], Literal["paragraph", "narration"]] = {b.anchor_ids: b.kind for b in blocks}
+        polished = [
+            ProseBlock(anchor_ids=tuple(b.anchor_ids), text=b.text, kind=kinds.get(tuple(b.anchor_ids), "paragraph"))
+            for b in result.blocks
+        ]
+        logger.debug("render_prose result job=%s blocks=%d", job_id, len(polished))
+        return polished

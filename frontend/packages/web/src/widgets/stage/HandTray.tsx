@@ -8,7 +8,7 @@ import { useAction } from "../../shared/api/useAction";
 import { useChannelScope } from "../../shared/view/channelScope";
 
 /** 角色视图的出手托盘。 */
-export function HandTray({ detail, seats, nameOf }: { detail: AnyActDetail | undefined; seats: Seat[]; nameOf: (s: Seat) => string }) {
+export function HandTray({ detail, seats, nameOf }: { detail: AnyActDetail | undefined; seats: Seat[]; nameOf: (s: Seat | undefined) => string }) {
   const c = useClient();
   const { viewMode } = useChannelScope();
   const awaiting = useAwaiting().data;
@@ -20,20 +20,20 @@ export function HandTray({ detail, seats, nameOf }: { detail: AnyActDetail | und
   const r = useRunMutations(actId);
   const request = useAction(() => c.POST(`/acts/${actId}/requests`, { body: { kind: "private", with_seat_ids: withSeats } }), {
     successText: "已向驱动席申请",
-    onSuccess: () => setWithSeats([]),
+    onSuccess: () => { setWithSeats([]); },
   });
   if (viewMode.kind !== "seat") return null;
   const mySeat = viewMode.seatId;
   const activeRun = detail?.runs.find((x) => ["queued", "running", "awaiting_human"].includes(x.status));
   const restrictedAwaiting = detail && "awaiting" in detail ? detail.awaiting?.seat_id : undefined;
   const myTurn = awaiting?.seatId === mySeat || restrictedAwaiting === mySeat || activeRun?.awaiting?.seat_id === mySeat;
-  const runId = awaiting?.runId || activeRun?.id;
+  const runId = (awaiting?.runId ?? "") || activeRun?.id;
   const name = viewMode.displayName;
-  const progressName = progress ? nameOf(seats.find((s) => s.id === progress.seatId)!) : undefined;
+  const progressName = progress ? nameOf(seats.find((s) => s.id === progress.seatId)) : undefined;
   return (
     <section aria-label="出手">
       <h3>{name} · 你在演</h3>
-      {!detail || detail.act.status !== "draft" || (!activeRun && !myTurn) ? <p>这一幕还没开演——等驱动席开演。</p> : null}
+      {detail?.act.status !== "draft" || (!activeRun && !myTurn) ? <p>这一幕还没开演——等驱动席开演。</p> : null}
       {activeRun && !myTurn ? <p>{progressName ? `${progressName}在出手…` : "还没轮到你"}</p> : null}
       {myTurn && runId ? (
         <div>
@@ -44,18 +44,17 @@ export function HandTray({ detail, seats, nameOf }: { detail: AnyActDetail | und
           <Button
             disabled={!speech.trim() && !action.trim()}
             loading={r.humanTurn.isPending}
-            onClick={() =>
-              r.humanTurn.mutate(
+            onClick={() => { r.humanTurn.mutate(
                 { runId, seatId: mySeat, speech, action },
                 { onSuccess: () => { setSpeech(""); setAction(""); } },
-              )
+              ); }
             }
           >
             出手
           </Button>
         </div>
       ) : null}
-      {detail && detail.act.status === "draft" ? (
+      {detail?.act.status === "draft" ? (
         <fieldset>
           <legend>向主持人申请私下说</legend>
           <MultiCheck
@@ -63,7 +62,7 @@ export function HandTray({ detail, seats, nameOf }: { detail: AnyActDetail | und
             value={withSeats}
             onChange={setWithSeats}
           />
-          <Button disabled={withSeats.length === 0} loading={request.isPending} onClick={() => request.mutate()}>申请</Button>
+          <Button disabled={withSeats.length === 0} loading={request.isPending} onClick={() => { request.mutate(); }}>申请</Button>
         </fieldset>
       ) : null}
     </section>

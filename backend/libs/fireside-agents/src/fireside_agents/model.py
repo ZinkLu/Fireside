@@ -207,6 +207,7 @@ __all__ = [
     "MonologueMode",
     "MonologuePolicy",
     "ToolCallRecord",
+    "TraceOutcome",
     "default_profile",
     "validate_profile",
 ]

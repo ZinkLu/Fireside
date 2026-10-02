@@ -55,24 +55,24 @@ class QuoteEstimator:
         self.router = router
         self.ledger = ledger
 
-    def _history(self, purpose: Purpose, channel_id: str | None) -> list[UsageRecord]:
+    async def _history(self, purpose: Purpose, channel_id: str | None) -> list[UsageRecord]:
         def usable(recs: list[UsageRecord]) -> list[UsageRecord]:
             return [r for r in recs if r.outcome != "failed"][:HISTORY_LIMIT]
 
         hist: list[UsageRecord] = []
         if channel_id is not None:
-            hist = usable(self.ledger.recent_by_purpose(purpose.value, channel_id, HISTORY_LIMIT))
+            hist = usable(await self.ledger.recent_by_purpose(purpose.value, channel_id, HISTORY_LIMIT))
         if len(hist) < HISTORY_MIN:
-            hist = usable(self.ledger.recent_by_purpose(purpose.value, None, HISTORY_LIMIT))
+            hist = usable(await self.ledger.recent_by_purpose(purpose.value, None, HISTORY_LIMIT))
         return hist
 
-    def quote(self, plan: QuotePlan, ctx: CallContext) -> Quote:
+    async def quote(self, plan: QuotePlan, ctx: CallContext) -> Quote:
         basis = "history"
         lines: list[QuoteLine] = []
         for item in plan.items:
             purpose = as_purpose(item.purpose)
             spec = self.router.resolve(purpose, replace(ctx, is_key_act=item.is_key_act or ctx.is_key_act))
-            hist = self._history(purpose, ctx.channel_id)
+            hist = await self._history(purpose, ctx.channel_id)
             if len(hist) >= HISTORY_MIN:
                 avg_in, avg_out = _avg(hist)
             else:

@@ -34,7 +34,7 @@ export function GraphPanel({ worldId, branch, asSeat }: { worldId: string; branc
               {g.event_edges.length ? (
                 <>
                   <h4>发生过的</h4>
-                  <List items={g.event_edges} itemKey={(e) => e.event_id} render={(e) => `${name(e.subject)} ${PRED[e.predicate] ?? e.predicate} ${name(e.object)}${e.depth ? `（第 ${e.depth} 幕）` : ""}`} />
+                  <List items={g.event_edges} itemKey={(e) => e.event_id} render={(e) => `${name(e.subject)} ${PRED[e.predicate] ?? e.predicate} ${name(e.object)}${e.depth ? `（第 ${String(e.depth)} 幕）` : ""}`} />
                 </>
               ) : null}
               {asSeat === "author" && g.conflicts.length ? <p>有 {g.conflicts.length} 处相抵</p> : null}

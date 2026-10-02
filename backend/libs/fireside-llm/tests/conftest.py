@@ -1,23 +1,11 @@
 from __future__ import annotations
 
 import pytest
-from fireside_llm import InMemorySecretsStore, LlmConfig, build_gateway
+from fireside_llm import InMemorySecretsStore, LlmConfig, UsageQuery, build_gateway
 from fireside_llm.counters import llm_call_count
 from fireside_llm.testing import TestProviderControl
-from fireside_store.db import Database
-from fireside_store.uow import UnitOfWorkFactory
-from fireside_kernel.clock import FrozenClock
-from fireside_kernel.events import DomainEvent
-
-
-class Env:
-    def __init__(self) -> None:
-        self.db = Database(":memory:")
-        self.db.migrate()
-        self.clock = FrozenClock()
-        self.uow = UnitOfWorkFactory(self.db, clock=self.clock)
-        self.events: list[DomainEvent] = []
-        self.uow.bus.subscribe(DomainEvent, self.events.append)
+from fireside_store.orm.transaction import transaction_scope
+from fireside_store.testing import Env, make_env
 
 
 @pytest.fixture(autouse=True)
@@ -31,8 +19,10 @@ def _reset_control(monkeypatch):
 
 
 @pytest.fixture
-def env() -> Env:
-    return Env()
+async def env(tmp_path) -> Env:
+    e = await make_env(tmp_path)
+    yield e
+    await e.db.dispose()
 
 
 @pytest.fixture
@@ -43,7 +33,8 @@ def make_gateway(env):
         cfg = config or LlmConfig(model="test")
         gw = build_gateway(
             cfg,
-            uow_factory=env.uow,
+            repos=env.repos,
+            transaction=transaction_scope,
             clock=env.clock,
             secrets=secrets or InMemorySecretsStore(),
             transport=transport,
@@ -58,8 +49,7 @@ def make_gateway(env):
 
 @pytest.fixture
 def usage_rows():
-    def _rows(env: Env, **filters):
-        with env.uow(readonly=True) as u:
-            return u.usage.list(limit=1000, **filters)
+    async def _rows(env: Env, **filters):
+        return await env.repos.usage.list(UsageQuery(**filters), limit=1000)
 
     return _rows

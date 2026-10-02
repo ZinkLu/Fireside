@@ -12,13 +12,13 @@ export function insertEventIntoScreen(
   if (index && index.size > 0 && !index.has(event.act_id)) return null;
   const bi = screen.acts.findIndex((b) => b.act.id === event.act_id);
   if (bi < 0) return null;
-  const block = screen.acts[bi]!;
+  const block = screen.acts[bi];
   if (block.events.some((e) => e.id === event.id)) return screen;
   let lo = 0;
   let hi = block.events.length;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (block.events[mid]!.seq < event.seq) lo = mid + 1;
+    if (block.events[mid].seq < event.seq) lo = mid + 1;
     else hi = mid;
   }
   if (block.events[lo]?.seq === event.seq) {

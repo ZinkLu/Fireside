@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from fastapi import Depends, Query, Request
 from fireside_kernel.errors import DomainError, ErrorCode, NotFound, VisibilityDenied
+from fireside_store.orm.transaction import transaction_scope
+from fireside_store.repositories import SqlRepositories
 
 if TYPE_CHECKING:
     from fireside_server.container import Container
@@ -37,22 +39,23 @@ class View:
             raise VisibilityDenied("先回到作者视图")
 
 
-def resolve_view(request: Request, c: Container, as_seat: str | None, channel_id: str | None) -> View:
+async def resolve_view(request: Request, c: Container, as_seat: str | None, channel_id: str | None) -> View:
     """委托 ``fireside_access.resolve_view``：拥有者可切视角；客人强制绑定席位（D-015）。"""
     import fireside_access as acc
 
     principal = getattr(request.state, "principal", None)
     session = getattr(request.state, "session", None)
     if principal is None:  # 未经认证中间件（如测试直连）：视为本机拥有者
-        with c.uow() as u:
-            principal = acc.ensure_owner(u)
-            u.commit()
-    with c.uow(readonly=True) as u:
-        vc = acc.resolve_view(u, principal=principal, as_seat=as_seat or None, channel_id=channel_id, session=session)
-        channel = vc.channel_id
-        if not vc.is_author and channel is None and vc.effective_seat_id:
-            seat = u.seats.get(vc.effective_seat_id)
-            channel = seat.channel_id if seat else None
+        async with transaction_scope():
+            principal = await acc.ensure_owner(c.repos)
+    repos = c.repos
+    vc = await acc.resolve_view(
+        repos, principal=principal, as_seat=as_seat or None, channel_id=channel_id, session=session
+    )
+    channel = vc.channel_id
+    if not vc.is_author and channel is None and vc.effective_seat_id:
+        seat = await repos.seats.get(vc.effective_seat_id)
+        channel = seat.channel_id if seat else None
     return View(
         principal_id=principal.id,
         is_guest=vc.is_guest,
@@ -63,10 +66,10 @@ def resolve_view(request: Request, c: Container, as_seat: str | None, channel_id
     )
 
 
-def view_dep(request: Request, as_seat: str | None = Query(default=None)) -> View:
+async def view_dep(request: Request, as_seat: str | None = Query(default=None)) -> View:
     c = get_container(request)
     channel_id = request.path_params.get("channel_id")
-    return resolve_view(request, c, as_seat, channel_id)
+    return await resolve_view(request, c, as_seat, channel_id)
 
 
 def author_view(view: View = Depends(view_dep)) -> View:
@@ -74,21 +77,21 @@ def author_view(view: View = Depends(view_dep)) -> View:
     return view
 
 
-@contextmanager
-def write(c: Container) -> Iterator[Any]:
-    with c.uow() as u:
-        yield u
-        u.commit()
+@asynccontextmanager
+async def write(c: Container) -> AsyncGenerator[SqlRepositories, None]:
+    """路由里的写事务：``async async with write(c) as repos: …``（块结束提交，异常回滚，领域事件提交后派发）。"""
+    async with transaction_scope():
+        yield c.repos
 
 
-@contextmanager
-def read(c: Container) -> Iterator[Any]:
-    with c.uow(readonly=True) as u:
-        yield u
+@asynccontextmanager
+async def read(c: Container) -> AsyncGenerator[SqlRepositories, None]:
+    """只读：不开事务（逐语句自动提交，看到最新已提交的数据；会话随请求任务结束而关闭）。"""
+    yield c.repos
 
 
-def channel_of_act(u: Any, act_id: str) -> str:
-    act = u.acts.get(act_id)
+async def channel_of_act(u: SqlRepositories, act_id: str) -> str:
+    act = await u.acts.get(act_id)
     if act is None:
         raise NotFound("act", act_id)
     return act.channel_id

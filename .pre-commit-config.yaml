@@ -1,0 +1,61 @@
+# 钩子管理器：https://github.com/j178/prek（pre-commit 的直接替代，Rust 写的，快得多）
+# 安装：`uv tool install prek`
+# 启用：`prek install`
+# 手动：`prek run --all-files`  |  `prek run <hook-id>`
+#
+# 按来源分：
+#   - Ruff（astral-sh/ruff-pre-commit）   → backend 的 format + check
+#   - Pyrefly（facebook/pyrefly-pre-commit）→ backend 的类型检查（最严配置，见 backend/pyproject.toml）
+#   - ESLint → `local` 系统钩子（依赖 frontend/node_modules 里的插件；最严配置，见 frontend/eslint.config.js）
+#   - tsc -b → `local` 系统钩子（ESLint 不跑编译器，类型错误只有 tsc 抓得到）
+#
+# 格式化先于检查，一次提交既能改格式又能过检查。会改文件的钩子（ruff-format、eslint --fix）第一次会让提交失败：
+# 把自动修好的文件重新 add，再提交一次。
+
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.15.11
+    hooks:
+      - id: ruff-format
+        alias: ruff-format-backend
+        args: [--config, backend/pyproject.toml]
+        files: ^backend/.*\.py$
+        exclude: ^backend/packages/
+
+      - id: ruff-check
+        alias: ruff-backend
+        args: [--config, backend/pyproject.toml, --fix]
+        files: ^backend/.*\.py$
+        exclude: ^backend/packages/
+
+  - repo: https://github.com/facebook/pyrefly-pre-commit
+    rev: 1.0.0
+    hooks:
+      # pass_filenames: true → 单文件模式：把改动的 .py 直接交给 pyrefly，配置（严格级别、错误码）仍从 pyproject 读。
+      # 项目模式（pass_filenames: false）在 uv workspace 下不可用：pyrefly 会把 editable 安装的 .pth 源路径
+      # 当作 site-packages 自动排除，最后什么都不查。
+      # `exclude` 照抄 [tool.pyrefly].project-excludes——单文件模式下 project-excludes 被绕过，这里要再声明一次。
+      - id: pyrefly-check
+        alias: pyrefly-backend
+        pass_filenames: true
+        args: [--config, backend/pyproject.toml]
+        files: ^backend/libs/.*\.py$
+        exclude: ^backend/.*/(tests|migrations|schema/versions|scripts)/.*\.py$
+
+  - repo: local
+    hooks:
+      - id: frontend-eslint
+        name: frontend · eslint --fix
+        # 进 frontend 目录、去掉仓库根前缀，让 eslint 从自己的 cwd 解析路径（node_modules 与 eslint.config.js 在那里）。
+        # --fix 兼做格式化；修完仍有问题就让提交失败，重新 add 后再提交。
+        entry: bash -c 'cd frontend && exec pnpm exec eslint --fix "${@/#frontend\//}"' --
+        language: system
+        files: ^frontend/packages/.*\.(ts|tsx|js|jsx)$
+
+      # 类型检查是全程序的：任何一个包的 ts 变了就整体跑一次（tsc -b 增量，很快）。没有 --fix，失败即挡住提交。
+      - id: frontend-tsc
+        name: frontend · tsc -b（全部包）
+        entry: bash -c 'cd frontend && exec pnpm --silent -r typecheck'
+        language: system
+        pass_filenames: false
+        files: ^frontend/packages/.*\.(ts|tsx)$

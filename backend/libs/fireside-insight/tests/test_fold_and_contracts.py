@@ -6,8 +6,10 @@ import ast
 import dataclasses
 import random
 import typing
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from fireside_kernel.triple import Triple
 from fireside_world.domain.model import Fact, Provenance
@@ -27,6 +29,9 @@ from fireside_insight import (
 from fireside_insight.domain.state import merge_equivalence, state_of, statement_class
 from fireside_insight.domain.templates import all_sentences, load_templates
 
+if TYPE_CHECKING:
+    from conftest import PlayFactory
+
 
 class FakeRewriter:
     rewritten = True
@@ -34,38 +39,41 @@ class FakeRewriter:
     def __init__(self) -> None:
         self.calls = 0
 
-    def to_conditionals(self, assertions, condition):
+    async def to_conditionals(self, assertions: Sequence[str], condition: str) -> Sequence[str]:
         self.calls += 1
         return [f"若{condition}，则{a}" for a in assertions]
 
 
-def test_fold_four_branches(play_factory):
+async def test_fold_four_branches(play_factory: PlayFactory) -> None:
     """T-INS-14：频次、单路径节点、边条件来自方向文本；改写器只调用一次。"""
-    p = play_factory()
+    p = await play_factory()
     E = p.ents
     t3 = Triple(subject=E["张三"], predicate="located_in", object=E["酒馆"])
 
-    def act(stmt, *, branch=None, direction="继续", structured=None):
-        a = p.open_act(branch_id=branch, direction=direction)
-        p.narrate(a, "雾很大。")
-        p.act_fact(a, stmt, structured)
-        p.commit(a)
+    async def act(
+        stmt: str, *, branch: str | None = None, direction: str = "继续", structured: Triple | None = None
+    ) -> str:
+        a = await p.open_act(branch_id=branch, direction=direction)
+        await p.narrate(a, "雾很大。")
+        await p.act_fact(a, stmt, structured)
+        await p.commit(a)
         return a
 
-    a1 = act("码头起了雾")
-    a2 = act("灯塔熄了")
-    b = p.branch_from(a2)
-    c = p.branch_from(a2)
-    a3 = act("张三在酒馆", direction="让张三去酒馆", structured=t3)
-    d = p.branch_from(a3)
-    act("钟敲了十二下")
-    act("张三出了城", branch=b, direction="让张三离开")
-    act("张三坐在城南酒馆里", branch=c, direction="让张三躲进酒馆", structured=t3)
-    act("酒馆起了火", branch=c)
-    act("渡船靠岸", branch=d)
+    a1 = await act("码头起了雾")
+    a2 = await act("灯塔熄了")
+    b = await p.branch_from(a2)
+    c = await p.branch_from(a2)
+    a3 = await act("张三在酒馆", direction="让张三去酒馆", structured=t3)
+    d = await p.branch_from(a3)
+    await act("钟敲了十二下")
+    await act("张三出了城", branch=b, direction="让张三离开")
+    await act("张三坐在城南酒馆里", branch=c, direction="让张三躲进酒馆", structured=t3)
+    await act("酒馆起了火", branch=c)
+    await act("渡船靠岸", branch=d)
     rw = FakeRewriter()
-    with p.env.uow(readonly=True) as u:
-        r = fold(u, p.channel_id, [p.branch_id, b, c, d], rewriter=rw)
+    cache = p.cache()
+    async with p.env.read() as u:
+        r = await fold(u, p.channel_id, [p.branch_id, b, c, d], rewriter=rw, cache=cache)
     assert rw.calls == 1
     freq = {n.id: n.frequency for n in r.nodes}
     acts_of = {n.id: {x.act_id for x in n.acts} for n in r.nodes}
@@ -76,14 +84,18 @@ def test_fold_four_branches(play_factory):
     assert len(r.single_path_nodes) == 4
     into3 = [e for e in r.edges if e.to_node == n3]
     assert len(into3) == 1 and into3[0].frequency == 3
-    assert "让张三去酒馆" in into3[0].condition and "让张三躲进酒馆" in into3[0].condition
+    assert into3[0].condition and "让张三去酒馆" in into3[0].condition and "让张三躲进酒馆" in into3[0].condition
     node3 = next(n for n in r.nodes if n.id == n3)
     assert node3.conditionals and all(c.rewritten and c.text.startswith("若") for c in node3.conditionals)
     counts = {x.node_id: x.count for x in r.incoming_edge_counts}
     assert counts[n1] == 0 and counts[n3] == 1
+    # 第二次命中观测缓存：不再改写
+    async with p.env.read() as u:
+        again = await fold(u, p.channel_id, [p.branch_id, b, c, d], rewriter=rw, cache=cache)
+    assert rw.calls == 1 and again == r
     # Null 改写器：原样输出并标注未改写
-    with p.env.uow(readonly=True) as u:
-        r0 = fold(
+    async with p.env.read() as u:
+        r0 = await fold(
             u,
             p.channel_id,
             [p.branch_id, b, c, d],
@@ -222,9 +234,9 @@ def test_embedding_merge_uses_only_given_vectors():
     assert classes[s3] == statement_class(s3)
 
 
-def test_null_adapters():
-    assert NullOocClassifier().classify([]) == []
-    assert list(NullModalRewriter().to_conditionals(["甲"], "若")) == ["甲"]
+async def test_null_adapters() -> None:
+    assert await NullOocClassifier().classify([]) == []
+    assert list(await NullModalRewriter().to_conditionals(["甲"], "若")) == ["甲"]
 
 
 PKG = Path(fireside_insight.__file__).parent

@@ -3,153 +3,95 @@
 from __future__ import annotations
 
 import logging
-import sqlite3
+from datetime import datetime
 
-from fireside_agents.model import AgentProfile, AgentTrace, MonologuePolicy, ToolCallRecord
-from fireside_kernel.clock import iso, parse_iso
+from fireside_agents.model import AgentProfile, AgentTrace
+from sqlalchemy import ColumnElement, and_, delete, select, true
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from fireside_store.repos.base import SqliteRepo, jdump, jload
+from fireside_store.entities.agents import AgentProfileEntity, AgentTraceEntity
+from fireside_store.orm.repository import BaseEntityRepository
 
 logger = logging.getLogger(__name__)
 
-
-def _profile(r: sqlite3.Row) -> AgentProfile:
-    return AgentProfile(
-        id=r["id"],
-        channel_id=r["channel_id"],
-        role=r["role"],
-        seat_id=r["seat_id"],
-        worldview=r["worldview"],
-        style=r["style"],
-        instructions=r["instructions"],
-        tools=tuple(jload(r["tools_json"]) or ()),
-        monologue=MonologuePolicy.from_dict(jload(r["monologue_json"])),
-        max_tool_calls=r["max_tool_calls"],
-        version=r["version"],
-        created_at=parse_iso(r["created_at"]),
-        updated_at=parse_iso(r["updated_at"]),
-        persisted=True,
-    )
+TRACE_LIST_MAX = 500
 
 
-class SqliteAgentProfileRepository(SqliteRepo):
-    def get(self, profile_id: str) -> AgentProfile | None:
-        r = self.one("SELECT * FROM agent_profiles WHERE id = ?", (profile_id,))
-        return _profile(r) if r else None
+class SqlAgentProfileRepository(BaseEntityRepository[AgentProfileEntity]):
+    async def get(self, profile_id: str) -> AgentProfile | None:
+        e = await self._get_entity(profile_id)
+        return e.to_domain() if e else None
 
-    def find(self, channel_id: str, role: str, seat_id: str | None = None) -> AgentProfile | None:
-        if seat_id is None:
-            r = self.one(
-                "SELECT * FROM agent_profiles WHERE channel_id = ? AND role = ? AND seat_id IS NULL", (channel_id, role)
-            )
-        else:
-            r = self.one(
-                "SELECT * FROM agent_profiles WHERE channel_id = ? AND role = ? AND seat_id = ?",
-                (channel_id, role, seat_id),
-            )
-        return _profile(r) if r else None
+    async def find(self, channel_id: str, role: str, seat_id: str | None = None) -> AgentProfile | None:
+        p = AgentProfileEntity
+        seat_cond = p.seat_id.is_(None) if seat_id is None else p.seat_id == seat_id
+        row = (
+            await self._execute(select(p).where(p.channel_id == channel_id, p.role == role, seat_cond))
+        ).scalar_one_or_none()
+        return row.to_domain() if row else None
 
-    def by_channel(self, channel_id: str) -> list[AgentProfile]:
-        rows = self.all("SELECT * FROM agent_profiles WHERE channel_id = ? ORDER BY role, seat_id", (channel_id,))
-        return [_profile(r) for r in rows]
+    async def by_channel(self, channel_id: str) -> list[AgentProfile]:
+        p = AgentProfileEntity
+        rows = await self._execute(select(p).where(p.channel_id == channel_id).order_by(p.role, p.seat_id))
+        return [r.to_domain() for r in rows.scalars()]
 
-    def upsert(self, p: AgentProfile) -> AgentProfile:
-        self.exec(
-            "INSERT INTO agent_profiles(id, channel_id, role, seat_id, worldview, style, instructions, tools_json,"
-            " monologue_json, max_tool_calls, version, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"
-            " ON CONFLICT(id) DO UPDATE SET worldview=excluded.worldview, style=excluded.style,"
-            " instructions=excluded.instructions, tools_json=excluded.tools_json,"
-            " monologue_json=excluded.monologue_json, max_tool_calls=excluded.max_tool_calls,"
-            " version=excluded.version, updated_at=excluded.updated_at",
-            (
-                p.id,
-                p.channel_id,
-                p.role,
-                p.seat_id,
-                p.worldview,
-                p.style,
-                p.instructions,
-                jdump(list(p.tools)),
-                jdump(p.monologue.to_dict()),
-                p.max_tool_calls,
-                p.version,
-                iso(p.created_at),
-                iso(p.updated_at),
-            ),
+    async def upsert(self, profile: AgentProfile) -> AgentProfile:
+        e = AgentProfileEntity.from_domain(profile)
+        values = self._columns(
+            AgentProfileEntity,
+            id=e.id,
+            channel_id=e.channel_id,
+            role=e.role,
+            seat_id=e.seat_id,
+            worldview=e.worldview,
+            style=e.style,
+            instructions=e.instructions,
+            tools=e.tools,
+            monologue=e.monologue,
+            max_tool_calls=e.max_tool_calls,
+            version=e.version,
+            created_at=e.created_at,
+            updated_at=e.updated_at,
         )
-        saved = self.get(p.id)
-        assert saved is not None
+        stmt = sqlite_insert(AgentProfileEntity).values(values)
+        updated = (
+            "worldview",
+            "style",
+            "instructions",
+            "tools_json",
+            "monologue_json",
+            "max_tool_calls",
+            "version",
+            "updated_at",
+        )
+        await self._execute(
+            stmt.on_conflict_do_update(index_elements=["id"], set_={c: stmt.excluded[c] for c in updated})
+        )
+        # populate_existing：同一会话里先前读过这一行时，身份映射里是旧值
+        p = AgentProfileEntity
+        row = (
+            await self._execute(select(p).where(p.id == profile.id).execution_options(populate_existing=True))
+        ).scalar_one_or_none()
+        if row is None:  # pragma: no cover - 刚写入的行必然存在
+            raise RuntimeError(f"agent profile {profile.id} vanished after upsert")
+        saved = row.to_domain()
+        logger.debug("agent profile %s upserted (version=%d)", saved.id, saved.version)
         return saved
 
-    def delete(self, profile_id: str) -> bool:
-        return self.exec("DELETE FROM agent_profiles WHERE id = ?", (profile_id,)).rowcount == 1
+    async def delete(self, profile_id: str) -> bool:
+        return await self._delete_by_id(profile_id) == 1
 
 
-def _trace(r: sqlite3.Row) -> AgentTrace:
-    return AgentTrace(
-        id=r["id"],
-        profile_id=r["profile_id"],
-        profile_version=r["profile_version"],
-        channel_id=r["channel_id"],
-        role=r["role"],
-        seat_id=r["seat_id"],
-        run_id=r["run_id"],
-        act_id=r["act_id"],
-        purpose=r["purpose"],
-        outcome=r["outcome"],
-        dry_run=bool(r["dry_run"]),
-        tool_calls=tuple(ToolCallRecord.from_dict(d) for d in jload(r["tool_calls_json"]) or ()),
-        inner_monologues=tuple(jload(r["inner_monologues_json"]) or ()),
-        output=jload(r["output_json"]),
-        messages_json=r["messages_json"],
-        requests=r["requests"],
-        tokens_in=r["tokens_in"],
-        tokens_out=r["tokens_out"],
-        cost_usd_micros=r["cost_usd_micros"],
-        error=r["error"],
-        started_at=parse_iso(r["started_at"]),  # type: ignore[arg-type]
-        ended_at=parse_iso(r["ended_at"]),  # type: ignore[arg-type]
-    )
+class SqlAgentTraceRepository(BaseEntityRepository[AgentTraceEntity]):
+    async def add(self, trace: AgentTrace) -> None:
+        await self._add_entity(AgentTraceEntity.from_domain(trace))
+        logger.debug("agent trace %s inserted (role=%s outcome=%s)", trace.id, trace.role, trace.outcome)
 
+    async def get(self, trace_id: str) -> AgentTrace | None:
+        e = await self._get_entity(trace_id)
+        return e.to_domain() if e else None
 
-class SqliteAgentTraceRepository(SqliteRepo):
-    def add(self, t: AgentTrace) -> None:
-        self.exec(
-            "INSERT INTO agent_traces(id, profile_id, profile_version, channel_id, role, seat_id, run_id, act_id,"
-            " purpose, outcome, dry_run, tool_calls_json, inner_monologues_json, output_json, messages_json, requests,"
-            " tokens_in, tokens_out, cost_usd_micros, error, started_at, ended_at)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (
-                t.id,
-                t.profile_id,
-                t.profile_version,
-                t.channel_id,
-                t.role,
-                t.seat_id,
-                t.run_id,
-                t.act_id,
-                t.purpose,
-                t.outcome,
-                1 if t.dry_run else 0,
-                jdump([c.to_dict() for c in t.tool_calls]),
-                jdump(list(t.inner_monologues)),
-                jdump(t.output) if t.output is not None else None,
-                t.messages_json,
-                t.requests,
-                t.tokens_in,
-                t.tokens_out,
-                t.cost_usd_micros,
-                t.error,
-                iso(t.started_at),
-                iso(t.ended_at),
-            ),
-        )
-
-    def get(self, trace_id: str) -> AgentTrace | None:
-        r = self.one("SELECT * FROM agent_traces WHERE id = ?", (trace_id,))
-        return _trace(r) if r else None
-
-    def list(
+    async def list(
         self,
         *,
         channel_id: str | None = None,
@@ -158,18 +100,25 @@ class SqliteAgentTraceRepository(SqliteRepo):
         seat_id: str | None = None,
         limit: int = 50,
     ) -> list[AgentTrace]:
-        where: list[str] = []
-        params: list[object] = []
-        for col, value in (("channel_id", channel_id), ("run_id", run_id), ("act_id", act_id), ("seat_id", seat_id)):
-            if value:
-                where.append(f"{col} = ?")
-                params.append(value)
-        sql = "SELECT * FROM agent_traces"
-        if where:
-            sql += " WHERE " + " AND ".join(where)
-        sql += " ORDER BY started_at DESC, id DESC LIMIT ?"
-        params.append(max(1, min(limit, 500)))
-        return [_trace(r) for r in self.all(sql, params)]
+        t = AgentTraceEntity
+        conds: list[ColumnElement[bool]] = [
+            col == value
+            for col, value in ((t.channel_id, channel_id), (t.run_id, run_id), (t.act_id, act_id), (t.seat_id, seat_id))
+            if value
+        ]
+        stmt = (
+            select(t)
+            .where(and_(true(), *conds))
+            .order_by(t.started_at.desc(), t.id.desc())
+            .limit(max(1, min(limit, TRACE_LIST_MAX)))
+        )
+        return [r.to_domain() for r in (await self._execute(stmt)).scalars()]
 
-    def prune(self, before_iso: str) -> int:
-        return self.exec("DELETE FROM agent_traces WHERE started_at < ?", (before_iso,)).rowcount
+    async def prune(self, before: datetime) -> int:
+        result = await self._execute(delete(AgentTraceEntity).where(AgentTraceEntity.started_at < before))
+        n = int(getattr(result, "rowcount", 0) or 0)
+        logger.debug("agent traces pruned before=%s count=%d", before.isoformat(), n)
+        return n
+
+
+__all__ = ["SqlAgentProfileRepository", "SqlAgentTraceRepository"]

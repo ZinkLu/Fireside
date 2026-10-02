@@ -112,14 +112,14 @@ def exclusive_events(
     facts_b: Sequence[Fact],
 ) -> tuple[ExclusiveEvent, ...]:
     """分岔后仅一侧出现的带三元组的事件；同一三元组两侧都发生则不算独占（语义 diff 而非文本 diff）。"""
-    sa = [e for e in events_a if e.content.structured is not None]
-    sb = [e for e in events_b if e.content.structured is not None]
-    ka = {triple_key(e.content.structured) for e in sa}  # type: ignore[arg-type]
-    kb = {triple_key(e.content.structured) for e in sb}  # type: ignore[arg-type]
+    sa = [(e, t) for e in events_a if (t := e.content.structured) is not None]
+    sb = [(e, t) for e in events_b if (t := e.content.structured) is not None]
+    ka = {triple_key(t) for _, t in sa}
+    kb = {triple_key(t) for _, t in sb}
     out: list[ExclusiveEvent] = []
     for branch, evs, other, facts in ((branch_a, sa, kb, facts_a), (branch_b, sb, ka, facts_b)):
-        for e in evs:
-            if triple_key(e.content.structured) not in other:  # type: ignore[arg-type]
+        for e, t in evs:
+            if triple_key(t) not in other:
                 out.append(
                     ExclusiveEvent(
                         branch_id=branch,

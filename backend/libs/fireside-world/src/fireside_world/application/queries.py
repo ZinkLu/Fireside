@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from fireside_world.domain.effective import effective_facts, facts_known, module_facts, terminated_on_lineage
 from fireside_world.domain.graph import GraphView, build_graph
 from fireside_world.domain.model import Fact, FactTermination
-from fireside_world.domain.ports import WorldUow
+from fireside_world.domain.ports import WorldRepos
 from fireside_world.domain.predicates import DEFAULT_REGISTRY, PredicateRegistry
 
 logger = logging.getLogger(__name__)
@@ -30,34 +30,38 @@ class FactDetail:
     revision_chain: list[Fact] = field(default_factory=list)
 
 
-def lineage_of(uow: WorldUow, act_id: str | None) -> list[str]:
-    return uow.acts.lineage_ids(act_id) if act_id else []
+async def lineage_of(repos: WorldRepos, act_id: str | None) -> list[str]:
+    return await repos.acts.lineage_ids(act_id) if act_id else []
 
 
-def _load(uow: WorldUow, world_id: str, channel_id: str | None) -> tuple[list[Fact], list[FactTermination]]:
-    facts = list(uow.facts.by_world(world_id, layer="world"))
+async def _load(repos: WorldRepos, world_id: str, channel_id: str | None) -> tuple[list[Fact], list[FactTermination]]:
+    facts = list(await repos.facts.by_world(world_id, layer="world"))
     if channel_id:
-        facts += list(uow.facts.by_world(world_id, layer="channel", channel_id=channel_id))
-    terms = list(uow.terminations.for_facts([f.id for f in facts]))
+        facts += list(await repos.facts.by_world(world_id, layer="channel", channel_id=channel_id))
+    terms = list(await repos.terminations.for_facts([f.id for f in facts]))
     return facts, terms
 
 
-def effective_facts_query(uow: WorldUow, world_id: str, channel_id: str | None, act_id: str | None) -> list[Fact]:
+async def effective_facts_query(
+    repos: WorldRepos, world_id: str, channel_id: str | None, act_id: str | None
+) -> list[Fact]:
     """§11.2；``act_id`` 为空 → 血统为空集，只剩世界层且无全局终止的 fact。"""
-    lin = lineage_of(uow, act_id)
-    facts, terms = _load(uow, world_id, channel_id)
+    lin = await lineage_of(repos, act_id)
+    facts, terms = await _load(repos, world_id, channel_id)
     out = effective_facts(facts, terms, channel_id, lin)
     logger.debug("effective facts world=%s channel=%s act=%s → %d", world_id, channel_id, act_id, len(out))
     return out
 
 
-def effective_on_lineage(uow: WorldUow, world_id: str, channel_id: str | None, lineage: Sequence[str]) -> list[Fact]:
-    facts, terms = _load(uow, world_id, channel_id)
+async def effective_on_lineage(
+    repos: WorldRepos, world_id: str, channel_id: str | None, lineage: Sequence[str]
+) -> list[Fact]:
+    facts, terms = await _load(repos, world_id, channel_id)
     return effective_facts(facts, terms, channel_id, lineage)
 
 
-def facts_query(
-    uow: WorldUow,
+async def facts_query(
+    repos: WorldRepos,
     world_id: str,
     *,
     channel_id: str | None = None,
@@ -67,14 +71,14 @@ def facts_query(
     q: str | None = None,
 ) -> list[FactWithStatus]:
     """``GET /worlds/{id}/facts``：给出 ``effective`` 与 ``terminated_at_act``。"""
-    lin = lineage_of(uow, act_id)
-    facts, terms = _load(uow, world_id, channel_id)
+    lin = await lineage_of(repos, act_id)
+    facts, terms = await _load(repos, world_id, channel_id)
     if q:
-        hit = {f.id for f in uow.facts.search(world_id, q, limit=500)}
+        hit = {f.id for f in await repos.facts.search(world_id, q, limit=500)}
         facts = [f for f in facts if f.id in hit]
     eff = {f.id for f in effective_facts(facts, terms, channel_id, lin)}
     on_lin = terminated_on_lineage(terms, lin)
-    depth = uow.acts.depth_of([f.born_act_id for f in facts if f.born_act_id])
+    depth = await repos.acts.depth_of([f.born_act_id for f in facts if f.born_act_id])
     out: list[FactWithStatus] = []
     for f in facts:
         if layer and f.layer != layer:
@@ -99,37 +103,37 @@ def facts_query(
     return out
 
 
-def facts_known_query(
-    uow: WorldUow, world_id: str, channel_id: str | None, act_id: str | None, entity_id: str
+async def facts_known_query(
+    repos: WorldRepos, world_id: str, channel_id: str | None, act_id: str | None, entity_id: str
 ) -> list[Fact]:
-    return facts_known(effective_facts_query(uow, world_id, channel_id, act_id), entity_id)
+    return facts_known(await effective_facts_query(repos, world_id, channel_id, act_id), entity_id)
 
 
-def facts_known_on_lineage(
-    uow: WorldUow, world_id: str, channel_id: str | None, lineage: Sequence[str], entity_id: str
+async def facts_known_on_lineage(
+    repos: WorldRepos, world_id: str, channel_id: str | None, lineage: Sequence[str], entity_id: str
 ) -> list[Fact]:
-    return facts_known(effective_on_lineage(uow, world_id, channel_id, lineage), entity_id)
+    return facts_known(await effective_on_lineage(repos, world_id, channel_id, lineage), entity_id)
 
 
-def module_facts_query(uow: WorldUow, world_id: str) -> list[Fact]:
-    facts = list(uow.facts.by_world(world_id, layer="world"))
-    terms = uow.terminations.for_facts([f.id for f in facts])
+async def module_facts_query(repos: WorldRepos, world_id: str) -> list[Fact]:
+    facts = list(await repos.facts.by_world(world_id, layer="world"))
+    terms = await repos.terminations.for_facts([f.id for f in facts])
     return module_facts(facts, terms)
 
 
-def fact_detail(uow: WorldUow, fact_id: str) -> FactDetail:
+async def fact_detail(repos: WorldRepos, fact_id: str) -> FactDetail:
     from fireside_world.application.facts import get_fact
 
-    f = get_fact(uow, fact_id)
+    f = await get_fact(repos, fact_id)
     return FactDetail(
         fact=f,
-        terminations=list(uow.terminations.for_facts([fact_id])),
-        revision_chain=list(uow.facts.revision_chain(fact_id)),
+        terminations=list(await repos.terminations.for_facts([fact_id])),
+        revision_chain=list(await repos.facts.revision_chain(fact_id)),
     )
 
 
-def graph_query(
-    uow: WorldUow,
+async def graph_query(
+    repos: WorldRepos,
     world_id: str,
     *,
     channel_id: str | None = None,
@@ -139,15 +143,15 @@ def graph_query(
     registry: PredicateRegistry = DEFAULT_REGISTRY,
 ) -> GraphView:
     """全知图（as_entity 为空）或个人图（以 facts_known(entity) 为输入重构，D-052）。"""
-    lin = lineage_of(uow, act_id)
-    facts, terms = _load(uow, world_id, channel_id)
+    lin = await lineage_of(repos, act_id)
+    facts, terms = await _load(repos, world_id, channel_id)
     lin_set = set(lin)
     # 血统上生效过的全部：世界层 + 出生于血统的 channel 层
     candidates = [f for f in facts if f.layer == "world" or f.born_act_id in lin_set]
-    depth = uow.acts.depth_of(lin) if lin else {}
-    events = uow.events.structured_events(lin, as_seat=as_seat) if lin else []
+    depth = await repos.acts.depth_of(lin) if lin else {}
+    events = await repos.events.structured_events(lin, as_seat=as_seat) if lin else []
     view = build_graph(
-        entities=list(uow.entities.list(world_id, include_archived=True)),
+        entities=list(await repos.entities.list(world_id, include_archived=True)),
         facts=candidates,
         terminations=terms,
         lineage=lin,

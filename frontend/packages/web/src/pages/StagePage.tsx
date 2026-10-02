@@ -33,7 +33,7 @@ export function StagePage() {
           <Select
             value={model.branchId ?? ""}
             options={tl.branches.map((b) => ({ value: b.id, label: `${b.name}${b.id === tl.canon_branch_id ? "（正传）" : ""}` }))}
-            onChange={(b) => setParams({ branch: b })}
+            onChange={(b) => { setParams({ branch: b }); }}
           />
         </p>
       ) : null}

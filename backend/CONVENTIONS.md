@@ -1,132 +1,119 @@
-# 后端实现约定（实施期）
+# 后端实现约定（v2：全异步 + ORM）
 
-本文件把 `design/` 的设计落成**代码层面的统一约定**，并钉死跨包接口，让各包可以并行实现。
-设计依据始终是 `design/`；这里只补充"怎么写代码"。
+本文件把 `design/` 的设计落成**代码层面的统一约定**，并钉死跨包接口。设计依据始终是 `design/`；这里只补充"怎么写代码"。
+v2 起持久化与应用层照 `puzle-apps` 的写法：**SQLAlchemy 2 异步 ORM + 上下文会话 + `@transaction` 装饰器 + Alembic**，全部代码 `async`。
 
 ## 0. 布局
 
-- 新设计的 19 个包在 `backend/libs/fireside-<ctx>/src/fireside_<ctx>/`（`backend/packages/` 是旧 MVP 代码，**不是** workspace 成员，不要 import、不要修改）。
-- 每个领域包：`domain/`（实体、值对象、纯函数、`ports.py`）、`application/`（用例）、`config.py`（本包配置段的 Pydantic 模型，可选）、`__init__.py`（公开 API）。
-- 测试：`backend/libs/fireside-<ctx>/tests/test_*.py`；跨包集成测试在 `backend/tests/`。
-- 运行：`cd backend && uv sync && uv run pytest -q`。
+- 后端包在 `backend/libs/fireside-<ctx>/src/fireside_<ctx>/`（`backend/packages/` 是旧 MVP 代码，不是 workspace 成员，不要碰）。
+- 领域包：`domain/`（领域模型、值对象、纯函数、`ports.py`）、`application/`（用例）、`config.py`（本包配置段）、`__init__.py`（公开 API）。
+- 持久化全部在 `fireside_store`：`orm/`（基类、列类型、会话、事务、仓储基类、异常翻译）、`entities/`（ORM 实体，一个限界上下文一个模块）、`repos/`（仓储实现）、`schema/`（Alembic：`env.py`、`versions/`、`baseline/schema.sql`）、`database.py`（引擎 + 迁移 + 维护）、`repositories.py`（`SqlRepositories` 容器）。
+- 测试：`backend/libs/fireside-<ctx>/tests/test_*.py`；跨包集成测试在 `backend/tests/`。运行：`cd backend && uv sync && uv run pytest -q`。
 
 ## 1. 硬性要求（用户指定）
 
-1. **日志**：每个模块 `logger = logging.getLogger(__name__)`；**不得**配置 handler / level / basicConfig（入口自行配置）。多打日志：用例入口与结果（info，带 id）、降级 / 回退（warning）、细节（debug）、异常（exception）。
-2. **配置**：Dynaconf + 多个 YAML 文件 + Pydantic。加载器在 `fireside_kernel.config`（`load_config(model, paths)`）。各包在 `config.py` 定义本包配置段 `XxxConfig(BaseModel)`，**所有字段有缺省值**；根模型 `FiresideConfig` 在 `fireside_server.config` 汇总（键名 = 段名，如 `llm:` `mediagen:` `media:` `memory:` `insight:` `export:` `import_:` → YAML 键 `import`）。领域代码只接收已构造好的配置对象，不自己读文件 / 环境变量。
+1. **日志**：每个模块 `logger = logging.getLogger(__name__)`；**不得**配置 handler / level / basicConfig。多打日志：用例入口与结果（info，带 id）、降级 / 回退（warning）、细节（debug）、异常（exception）。
+2. **配置**：Dynaconf + 多个 YAML + Pydantic（`fireside_kernel.config.load_config`）。各包 `config.py` 定义 `XxxConfig(BaseModel)`，所有字段有缺省值；根模型 `FiresideConfig` 在 `fireside_server.config`。
+3. **ORM**：表结构用 ORM 实体描述（`fireside_store/entities`），仓储用 SQLAlchemy 语句写查询；不要再写裸 SQL 字符串（触发器 / 视图 / FTS 除外，它们在 `schema/baseline/schema.sql` 与 Alembic 修订里）。
+4. **有类型的数据**：结构化数据一律用 frozen dataclass / Pydantic 模型 / NamedTuple 表示，**尽量不用 `dict`**。JSON 列在实体上就是有类型的（`JsonOf(T)`）；DTO 是 Pydantic 模型；跨函数传的"一包东西"写成 dataclass。只有真正开放的形状（例如第三方原样透传的载荷）才允许 `dict[str, Any]`，并注释原因。
+5. **类型检查与钩子**：pyrefly 最严配置（见 `pyproject.toml [tool.pyrefly]`）+ ruff；提交前由 prek 跑（`.pre-commit-config.yaml`，见 §8）。新代码必须全量标注、不留隐式 `Any`。
 
 ## 2. 代码约定
 
-- Python ≥ 3.12，`from __future__ import annotations`，类型标注齐全。
-- **领域实体 = `@dataclass(frozen=True, kw_only=True)`**；列表字段用 `tuple[...]`；修改用 `dataclasses.replace`。时间是 aware UTC `datetime`（`uow.clock.now()`）。
-- pydantic 只用于：配置模型、LLM 受限输出 schema、server DTO。store 用 `fireside_store.codec`（pydantic `TypeAdapter`）做 dataclass ↔ JSON。
-- id：`fireside_kernel.ids.new_<x>_id()`；错误：抛 `fireside_kernel.errors` 的 `DomainError` 及子类（`NotFound`、`ValidationError`、`PreconditionFailed(ErrorCode.X, msg, details)`、`VisibilityDenied`、`ProviderError`、`Immutable`）。用户可见文案用中文且避开 `design/00-foundation/06-glossary.md §7` 禁用词。
-- 领域事件：`fireside_kernel.events` 中已定义全部事件类；用例内 `uow.collect(Evt(...))`，提交后由 UoW 派发。
-- **同步**：整个应用层是同步代码；后台任务由 server 在线程中执行。不要写 async。
+- Python ≥ 3.12，类型标注齐全；覆写父类方法加 `@override`。
+- **领域模型 = `@dataclass(frozen=True, kw_only=True)`**（列表字段用 `tuple[...]`，修改用 `dataclasses.replace`）；对外 / 受限输出 / 配置用 Pydantic。时间是 aware UTC `datetime`（`repos.clock.now()`）。
+- id：`fireside_kernel.ids.new_<x>_id()`（带前缀的 ULID 文本）。错误：`fireside_kernel.errors` 的 `DomainError` 族。用户可见文案中文，避开 `design/00-foundation/06-glossary.md §7` 禁用词。
+- 领域事件：`repos.collect(Evt(...))`；最外层事务提交成功后才派发到总线，回滚即丢弃。
+- **全异步**：仓储方法、用例、网关调用、路由、后台任务一律 `async def`。阻塞操作（Pillow、文件 IO、`zipfile`、同步库）用 `await asyncio.to_thread(...)`。不得在事件循环里 `time.sleep`。
 
-## 3. 事务（UoW）约定 —— 最重要
+## 3. 事务与会话 —— 最重要
 
-- **用例从不自己开事务**：签名是 `def use_case(uow, ..., *, kw...)`，第一个参数是 UoW；组合根负责 `with uow_factory() as uow: ...; uow.commit()`。这样跨包编排天然在同一事务内。
-- `uow` 提供：`uow.clock`、`uow.collect(event)`、以及按属性名懒加载的仓储（完整清单见 `fireside_store/uow.py::REPOSITORIES`）。各包在 `domain/ports.py` 用 `Protocol` 声明自己需要的 uow 属性（结构化子类型）。
-- **写事务必须短**：持进程内写锁。**任何模型调用（LLM / 图像 / 音频）都不得发生在写 UoW 内**。需要"读 → 调模型 → 写"的流程：只读 UoW（`uow_factory(readonly=True)`）读数据并关闭 → 调模型 → 新开写 UoW 写结果。账本与缓存由各自的独立短事务写入（见 §5）。
-- 仓储实现在 `fireside_store/repos/<ctx>.py`，类名见 `REPOSITORIES`，构造签名 `Cls(conn: sqlite3.Connection, uow)`，继承 `fireside_store.repos.base.SqliteRepo`；不 commit。sqlite 错误会被 UoW 代理翻译成 `DomainError`。
-- schema 已全部写在 `fireside_store/migrations/0001_init.sql`（核心表完整列；作业 / 元数据表 = 索引列 + `data_json`）。**需要新表 / 新列时新增 `0002_<name>.sql` 等文件**（多个 agent 并行时用各自唯一的编号段：llm/mediagen 用 0010–0019，curation/adjudication/access 0020–0029，memory/insight 0030–0039，export/import/samples 0040–0049，media 0050–0059，rehearsal/server 0060–0069，agents 0070–0079），不要修改 0001。
+照 `puzle-apps`（`puzle_repository.contexts` / `decorator.transaction`）：
 
-## 4. 已实现的基础（可直接使用）
+- **会话在上下文变量里**（`fireside_store.orm.session.get_current_session()`），每个 asyncio 任务一个；仓储无状态，从上下文取会话。
+- **事务边界只在组合层**：server 路由、后台任务步骤、CLI 命令用 `@transaction`（或 `async with transaction_scope():`）。嵌套调用并入外层事务（虚拟嵌套），只有最外层提交。**用例从不开 / 提交事务**。
+- **用例签名**：`async def use_case(repos: XxxRepos, ..., *, kw...) -> T`。`repos` 是进程级单例 `SqlRepositories`（属性名 = 仓储名，例如 `repos.worlds`、`repos.facts`、`repos.acts`），各包在 `domain/ports.py` 用 `Protocol` 声明自己需要的属性（结构化子类型，继承 `fireside_kernel.repositories.Repositories`）。
+- **只读路径不加装饰器**：首次查询自动开启延迟事务（WAL 下不挡写），HTTP 请求结束时由中间件关闭会话。
+- **写事务必须短**：`BEGIN IMMEDIATE` 持 SQLite 写锁。**任何模型调用（LLM / 图像 / 音频）都不得发生在写事务内**——网关检查 `fireside_kernel.context.write_transaction`，在写事务里调用模型会直接抛 `RuntimeError`。需要"读 → 调模型 → 写"的流程：先读（不加事务）→ 调模型 → `async with transaction_scope():` 写结果（"预计算 + 回放"模式不变）。
+- 比 store 低层又要自己写一笔的包（llm 账本、memory 缓存、agents 调用记录、rehearsal 执行器）接收 `fireside_kernel.repositories.TransactionScope` 端口（组合根注入 `fireside_store.transaction_scope`）。
+- 数据库异常：仓储写操作经 `BaseRepository._flush()` / `_execute()`，当场翻译成 `DomainError`（触发器 `ERR:<CODE>`、UNIQUE、FK、CHECK）；`@transaction` 提交时同样翻译。
 
-- `fireside_kernel`：ids / clock / errors / events / text（`normalize_statement` `statement_hash` `normalize_name` `find_mentions` `act_no_zh` `cn_number`）/ money / paging / triple（`Triple`）/ blobs（`BlobStore` 端口）/ config / redaction / uow 端口。
-- `fireside_world`：`domain.model`（World / Entity / CharacterProfile / Fact / FactTermination / Knowledge / Provenance / FactDraft）、`domain.predicates`、`domain.effective`、`domain.graph`；`application.worlds|entities|facts|queries`（如 `facts.create_fact(uow, FactDraft)`、`facts.terminate_fact(uow, fact_id, act_id=, cause=, cause_ref=)`、`facts.revise_fact`、`facts.retract_fact`、`queries.effective_facts_query(uow, world_id, channel_id, act_id)`、`queries.effective_on_lineage(uow, world_id, channel_id, lineage)`、`queries.facts_known_on_lineage(...)`、`queries.module_facts_query(uow, world_id)`、`entities.mention_index(uow, world_id) -> NameTable(.find(text) / .lexicon)`、`entities.is_active_character`）。
-- `fireside_timeline`：`application.service`（`ensure_timeline` `open_draft(uow, branch_id, reason=)` `commit_check` `commit_apply` `discard` `branch_from` `redraft` `set_canon` `update_branch` `lineage` `branch_lineage` `fork_point` `act_at_depth` `timeline_structure` `get_act` `get_branch` `head_act_id`）。`uow.acts.lineage_ids(act_id)`、`uow.acts.depth_of(ids)`、`uow.acts.status_of(act_id)`。
-- `fireside_channel`：`domain.model`（Channel / ChannelSettings / Seat / Occupant / SubChannel / Event / Author / Content / ActCast）、`domain.permissions`、`domain.rules`；`application.channels|events|queries`（`append_event(uow, cast_provider, channel_id=, act_id=, kind=, author=, content=, sub_channel_id=, run_id=)`、`open_sub_channel`、`ensure_sub_channel`、`close_sub_channel`、`close_all_open_sub_channels`、`delete_run_events`、`purge_draft`、`queries.visible_events(uow, seat_id, act_ids, upto)`、`queries.author_view_events(uow, act_ids)`）。`cast_provider` 实现 `cast(act_id) -> ActCast`（由 rehearsal 提供 `fireside_rehearsal.application.cast.UowCastProvider(uow)`）；`probe` 实现 `EntityProbe`（`fireside_world` 侧：`fireside_rehearsal.application.cast.UowEntityProbe(uow)`）。
-- `fireside_store`：`Database`、`UnitOfWorkFactory`、`codec`、`repos/world|timeline|channel`。
+## 4. 持久化（`fireside_store`）
 
-## 5. 钉死的跨包接口（各负责人必须按此签名实现）
+- **实体**：`fireside_store/entities/<ctx>.py`，`class XxxEntity(Base)`（`Base = MappedAsDataclass + DeclarativeBase`），与 `schema/baseline/schema.sql` 一一对应（`tests/test_entities_match_schema.py` 守护）。时间列 `Mapped[datetime]`（`UtcDateTime`，存 ISO 文本），JSON 列 `mapped_column("xxx_json", JsonOf(T))`，属性名去掉 `_json` 后缀。
+- **实体 ↔ 领域对象**：实体上写 `def to_domain(self) -> Domain` 与 `@classmethod def from_domain(cls, d: Domain) -> Self`。仓储**只返回领域对象**，不把实体泄露给领域包（领域包不能 import SQLAlchemy）；转换后实体不再被访问（避免异步下的懒加载）。
+- **仓储**：`fireside_store/repos/<ctx>.py`，`class SqlXxxRepository(BaseEntityRepository[XxxEntity])`，查询用 `select / update / delete`，方法 `async`，返回领域对象 / NamedTuple / dataclass。
+- **`SqlRepositories`**：`fireside_store/repositories.py`，一个 dataclass，字段 = 全部仓储实例 + `clock`；`collect(event)` 转给当前事务。新增仓储时在这里加字段。
+- **迁移**：Alembic（`fireside_store/schema`）。基线 `0001_baseline` 执行 `baseline/schema.sql`；以后的 schema 变化写新修订：`uv run alembic -c alembic.ini revision --autogenerate -m "..."`，检查生成的内容（SQLite 用 batch 模式），触发器 / 视图写 `op.execute` 的原样 SQL（经 `op.get_bind().exec_driver_sql`）。旧库（带 `schema_migrations`）首次启动时由 `legacy_migrations` 补齐后 stamp 基线。
+- `Database(path)`：`await db.migrate()`、`db.bind(bus=, clock=)`（设为进程当前库）、`backup / restore / integrity_check / clear_caches / checkpoint / writable`（同步 sqlite3 在线程里跑）。
 
-### 5.1 `fireside_llm`（负责：llm agent）
+## 5. 钉死的跨包接口（异步版）
+
+### 5.1 `fireside_llm`
 ```python
-from fireside_llm import Gateway, Message, CallContext, Purpose, Tier, Usage, ModelSpec, Quote, QuotePlan, QuoteItem
-Message(role: Literal["system","user","assistant"], content: str)
-CallContext(world_id=None, channel_id=None, branch_id=None, act_id=None, run_id=None, seat_id=None, job_id=None,
-            is_key_act=False, model_override: str | None = None, tier_overrides: Mapping[str, str] | None = None)
-class Gateway:   # 同步
-    def call(self, purpose: Purpose | str, messages: Sequence[Message], *, ctx: CallContext,
-             output_schema: type[BaseModel] | None = None, max_tokens: int | None = None,
-             temperature: float | None = None, timeout_s: float | None = None) -> tuple[Any, Usage]
-             # output_schema 给出 → 返回 schema 实例；否则 str
-    def embed(self, texts: Sequence[str], *, ctx: CallContext) -> list[list[float]]
-    def resolve_model(self, purpose, ctx) -> ModelSpec
-    def estimate_tokens(self, text: str, model_id: str | None = None) -> int
-    def quote(self, plan: QuotePlan, ctx: CallContext) -> Quote          # 零模型调用
-fireside_llm.counters.llm_call_count: ContextVar[int]
-fireside_llm.testing.TestProviderControl  # forbid_all_calls() / allow_all() / fail_on_call(n) / invalid_output_on_call(n) / reset()
-fireside_llm.build_gateway(config: LlmConfig, *, uow_factory, clock, secrets: SecretsStore) -> Gateway
+class Gateway:
+    async def acall(self, purpose, messages, *, ctx, output_schema=None, max_tokens=None, temperature=None, timeout_s=None) -> tuple[Any, Usage]
+    def metered(self, purpose, ctx, *, output_model=None, ...) -> AbstractAsyncContextManager[Metering]   # 给 agents：一个会话 = 账本一条
+    async def embed(self, texts, *, ctx) -> list[list[float]]
+    def resolve_model(self, purpose, ctx) -> ModelSpec            # 纯计算，同步
+    def estimate_tokens(self, text, model_id=None) -> int        # 同步
+    async def quote(self, plan, ctx) -> Quote                     # 零模型调用（读账本历史）
+build_gateway(config, *, transaction: TransactionScope, repos, clock, secrets, ...) -> Gateway
 ```
-账本：网关每次调用（成败都记）用 `uow_factory()` 开一个**独立短事务**写 `uow.usage.add(UsageRecord)` 并 `collect(UsageRecorded)`。`uow.usage` 还提供 `aggregate(**filters) -> UsageAggregate`、`sum_by_run(run_id)`、`recent_by_purpose(purpose, channel_id, limit)`。
+账本：每次逻辑调用（成败都记）在 `transaction()` 作用域里写 `repos.usage.add(UsageRecord)` 并 `collect(UsageRecorded)`。
 
-### 5.2 `fireside_memory`（负责：memory/insight agent）
-```python
-HydrationService(gateway: Gateway, cache: CacheStore, *, config: MemoryConfig)   # 或注入 Distiller/Monologuer/Compactor 替身
-  .hydrate(uow, seat_id, act_id, upto_seq: int | None, budget: Budget, attribution: CallContext) -> HydratedContext
-  .estimate(uow, seat_id, act_id, budget: Budget) -> HydrationEstimate        # 零模型调用
-  .prewarm(uow, act_id, attribution: CallContext) -> int
-HydratedContext.as_text() -> str；字段：profile_block, known_facts, beliefs, memory_segments, recent_raw_events, meta
-Budget(model_id: str, context_window: int, reserve_for_output: int = 1024, facts_share: float = 0.25, near_segments: int = 3)
-CacheStore: get(key: str) -> str | None; put(key: str, value: str, act_id: str | None = None) -> None
-  —— store 实现 fireside_store.repos.caches.SqliteCacheStore(uow_factory, table="distill_cache"|"monologue_cache")，自己开短事务
-```
-hydrate 可以在**只读** UoW 中调用（缓存写入走 CacheStore 自己的短事务）。
+### 5.2 `fireside_memory`
+`HydrationService.hydrate(repos, seat_id, act_id, upto_seq, budget, attribution) -> HydratedContext`（async；只读，不得在写事务内调用）、`estimate`（async，零模型调用）、`prewarm`（async）。`CacheStore`：`async get(key)`、`async put(key, value, act_id)`（自己开短事务）。
 
-### 5.3 `fireside_curation`（负责：curation agent）
-```python
-CandidateDraft(statement: str, structured: Triple | None, gate1_reason: str, source_event_ids: tuple[str, ...])
-register_candidates(uow, act_id, drafts, *, semantic_enabled=False, judge=None, retrieval=None) -> list[FactCandidate]
-materialize_adopted(uow, act_id) -> Materialized(facts=[...], terminations=[...])
-clear_act_decisions(uow, act_id, *, keep_picked: bool) -> None
-default_layer(author_role) / author_role_of(events) / default_known_by(events, seat_entity_map)   # 纯函数
-adopt / discard / resolve / pick / promote / revise / retract / annotations CRUD / list_candidates / list_conflicts
-```
-供他包读取的仓储方法：`uow.candidates.list_for_act(act_id)`、`uow.annotations.open_threads(channel_id)`、`uow.annotations.for_acts(channel_id, act_ids)`、`uow.conflicts.open_for_lineage(channel_id, act_ids) -> list[str]`、`uow.conflicts.list_for_act(act_id)`。
-
-### 5.4 `fireside_insight`（负责：memory/insight agent）
-`pre_act_reminders(uow, act_id)`、`post_act_reminders(uow, act_id)`、`dismiss_reminder` / `use_reminder`、`list_reminders(uow, act_id)`、`compare(uow, channel_id, a, b)`、`diagnostics(uow, channel_id, branch_id, *, ooc_classifier=None)`、`dead_facts(uow, world_id, branch_id)`、`fold(uow, channel_id, branch_ids, *, rewriter=None)`。
-读 rehearsal 数据：`uow.act_records.present_seat_ids(act_id) -> list[str]`、`uow.act_records.direction_text(act_id) -> str | None`、`uow.fact_refs.invoked_in(act_ids)`。
-
-### 5.5 `fireside_adjudication`（负责：curation agent）
-```python
-CheckRequest(actor_seat_id, skill, intent, difficulty: int | str | None = None, modifiers: tuple[Modifier,...] = (), target_entity_id=None)
-adjudicate(uow, cast_provider, probe, *, channel_id, act_id, request: CheckRequest, rng: Rng, engine_name=None,
-           registry=DEFAULT_ENGINES, reveal="margin_band", run_id=None) -> Adjudication(result, process_event_id, result_event_id)
-manual_adjudicate(uow, cast_provider, probe, *, channel_id, act_id, actor_seat_id, intent, success, note, reveal=...) -> Adjudication
-SeededRng(seed)
-```
-矩阵 `adjudication=off` → 抛 `PreconditionFailed(E_PERMISSION_MATRIX)`。
-
-### 5.6 `fireside_access`（负责：curation agent）
-`resolve_view(uow, *, principal, as_seat, channel_id) -> ViewContext`、`capabilities(view)`、`require(view, cap)`、`redaction(view)`、`should_deliver(view, rule)`、`ensure_owner(uow) -> Principal`、`InviteService`（create / claim / revoke）、`startup_guard(bind, token)`。
-
-### 5.7 `fireside_export` / `fireside_import` / `fireside_samples`（负责：transfer agent）
-- export 读 rehearsal 数据：`uow.act_records.export_view(act_ids) -> dict[act_id, {"direction": dict|None, "present_seat_ids": list, "summary": dict|None, "usage": dict, "is_key_act": bool, "kind": str}]`。
-- export 读素材：`uow.media_assets.assets_for_export(world_id: str, *, act_ids: Sequence[str] = (), channel_id: str | None = None, include: "none"|"uploaded_only"|"all") -> list[dict]`（每项 = `30-contracts/03 §7` 的 asset 条目 + `"blob_ref"`）。
-- import 还原素材：端口 `AssetRestorer.restore(uow, world_id, asset: dict, data: bytes | None, *, import_job_id: str, id_remap: Mapping[str,str]) -> str | None`，由 `fireside_media.application.restore.restore_imported_asset` 实现（签名同上，外加首个参数 `blobs: BlobStore`，server 用 functools.partial 绑定）。
-- `fireside_export.schema.validate_exchange(doc) -> list[SchemaError]` 是 schema 的唯一发布点；import 通过端口使用（server 注入）。
-- `fireside_samples.list_samples() / load(name) -> SampleBundle`。
-
-### 5.8 `fireside_media` / `fireside_mediagen`（负责：media agent / llm agent）
-- `fireside_store.files.blobs.LocalFsBlobStore(root)` 实现 `kernel.BlobStore`（media agent）。
-- `fireside_mediagen.build_media_gateway(config, *, uow_factory, clock, secrets) -> MediaGateway`（同步 `generate(req, on_progress=None)`、`quote(...)`、`catalog`）。
-
-### 5.9 `fireside_rehearsal` 的仓储（负责：主线）
-`uow.act_records`：`get(act_id) -> ActRecord | None`、`save(record)`、`present_seat_ids(act_id)`、`direction_text(act_id)`、`export_view(act_ids)`；`uow.runs`；`uow.advance_tasks`。
+### 5.3 其余
+§5.3–5.9 的函数名、参数与返回值不变（见 git 历史 v1），只是：第一个参数从 `uow` 改名为 `repos`，全部变成 `async def`，`uow.<repo>.<method>` 变成 `await repos.<repo>.<method>`；返回 `dict` 的读方法（如 `act_records.export_view`、`media_assets.assets_for_export`）改为返回 dataclass / NamedTuple。
 
 ## 6. 测试
 
-- 用 `fireside_store.testing.make_env()` / `seed(env, preset=...)`（内存库 + 灰港小世界 + 剧本 + 首幕草稿与 ActRecord），或 `Database(":memory:")` + `migrate()` + `UnitOfWorkFactory(db, clock=FrozenClock())`；模型一律用 `fireside_llm` 的 `test` 提供方（离线、确定性）。在 llm 包完成前，可在测试里用最小的假 Gateway（实现 §5.1 的 `call` 签名）。
-- 每个包至少覆盖其设计文档 §7 中的核心验收项（AC-xxx），以集成测试为主。
+- `pytest-asyncio`，`asyncio_mode = "auto"`：测试函数直接写 `async def test_...`。
+- 夹具：`fireside_store.testing`：`await make_env(tmp_path)`（临时文件库 + Alembic 迁移 + `bind`，返回 `Env(db, repos, clock, events)`）、`await seed(env, preset=...)`（灰港小世界 + 剧本 + 首幕草稿与 ActRecord）。写操作在测试里用 `async with transaction_scope():`。
+- 模型一律用 `fireside_llm` 的 `test` 提供方（离线、确定性）。
+- 每个包至少覆盖其设计文档 §7 的核心验收项（AC-xxx），以集成测试为主。
 
-## 6. Agent 层（design/10-backend/20-agents.md）
+## 7. Agent 层（design/10-backend/20-agents.md）
 
 - 文本补全一律经 pydantic-ai（`fireside_llm._pai`）；`pydantic_ai.models.*` / `pydantic_ai.providers` 只在 `fireside_llm` 里 import（架构测试）。
-- 需要工具 / 多步的调用用 `async with gateway.metered(purpose, ctx, output_model=...) as m:` + `pydantic_ai.Agent(m.model, ...)`；一个会话 = 账本一条。无工具的单次调用继续用 `gateway.call()`（同步）/ `acall()`（异步）。
-- 工具一律 `async def`（pydantic-ai 禁止在同步工具里再起同步运行）；只读，数据只经 `SeatLens` / `AuthorLens`。
-- 不开模型 thinking（`MeteredModel` 强制 `thinking=False`）；角色的念头走 `inner_monologue` 工具与同名事件。
+- 需要工具 / 多步的调用用 `async with gateway.metered(purpose, ctx, output_model=...) as m:` + `pydantic_ai.Agent(m.model, ...)`；无工具的单次调用用 `await gateway.acall(...)`。
+- 工具一律 `async def`；只读，数据只经 `SeatLens` / `AuthorLens`。
+- 不开模型 thinking；角色的念头走 `inner_monologue` 工具与同名事件。
 - 实例一次性：`AgentHost.actor(channel_id, seat_id)` 等每次按档案现场构造，不要缓存实例对象。
+
+## 8. 提交钩子（prek）
+
+- 仓库根 `.pre-commit-config.yaml`，用 [prek](https://github.com/j178/prek) 运行（`uv tool install prek && prek install`；手动 `prek run --all-files`）。
+- 钩子：ruff-format / ruff-check（backend）、pyrefly（backend，最严）、eslint --fix 与 `tsc -b`（frontend：web / ui / domain / api-client）。
+- 钩子改了文件会让本次提交失败：重新 `git add` 后再提交。
+
+## 9. 迁移指南（把一个包从"同步 UoW + 裸 SQL"改成"异步 + ORM"）
+
+参考实现：`fireside-world` / `fireside-timeline` / `fireside-channel`（领域 + 应用层 + 测试）与 `fireside_store/entities/{world,timeline,channel,rehearsal,llm}.py`、`fireside_store/repos/{world,timeline,channel,rehearsal,llm}.py`。
+
+**步骤**
+1. 应用层：`uv run python scripts/async_codemod.py libs/fireside-<x>/src/fireside_<x>/application`（`def f(uow` → `async def f(repos`、补 `await`、`XxxUow` → `XxxRepos`）。然后人工检查：注入的端口（cast_provider / probe / classifier / gateway / hydration …）的调用要手动补 `await`；`lambda` / 推导式里不能 `await`（改写成循环）。
+2. `domain/ports.py`：仓储 Protocol 方法全部 `async def`；`XxxUow(UnitOfWork, Protocol)` → `XxxRepos(Repositories, Protocol)`（`from fireside_kernel.repositories import Repositories`）。会访问数据库或模型的注入端口也改成 `async`。
+3. 实体：在 `fireside_store/entities/<ctx>.py` 给本包的实体加 `to_domain()` / `from_domain()`；把状态类列标成领域里的 `Literal` 别名并显式 `mapped_column(Text, ...)`（DDL 不变）。`# TODO(typed)` 的 JSON 列尽量换成有类型的结构（dataclass / NamedTuple / Pydantic）。
+4. 仓储：重写 `fireside_store/repos/<ctx>.py`，类名 `SqlXxxRepository(BaseEntityRepository[XxxEntity])`（名字见 `fireside_store/repositories.py`，那个文件已经列全，不要改）。只返回领域对象 / dataclass / NamedTuple，不返回 `dict` 结构体。
+5. 测试：`uv run python scripts/async_test_codemod.py libs/fireside-<x>/tests`，再 `uv run python scripts/await_paren_fix.py libs/fireside-<x>`，然后人工修。测试里写操作用 `async with env.write() as u:`，只读用 `async with env.read() as u:`，需要绕过领域层直接执行 SQL（测触发器）用 `await env.sql("…", params)`；需要"写完主动回滚"就在块内抛一个自定义异常并在外面 `pytest.raises` 接住。
+
+**仓储写法要点**
+- 插入用 `await self._add_entity(XxxEntity.from_domain(d))`：它发的是 ORM 版 `INSERT` 语句（不经工作单元 flush），触发器 / 约束报错只让这一条语句失败并翻译成 `DomainError`，事务仍可继续（与旧 SQLite 语义一致）。**不要** `session.add()` + `flush()`。
+- 更新 / 删除用 `update(Entity).where(...).values(属性名=值)` / `delete(Entity)` 经 `await self._execute(...)`。
+- 方言级 `sqlite_insert(...).values(...).on_conflict_do_*()` 的参数**只认列名**：用 `self._columns(Entity, 属性名=值, ...)` 把属性名（JSON 列去掉了 `_json`）换成列名。ORM 版批量 `await self._execute(insert(Entity), [{...}, ...])` 反过来**只认属性名**（列名会绕过 `JsonOf` 的类型处理）。
+- `Result.tuples()` 在 SQLAlchemy 2.1 已废弃：直接 `for a, b in rows:` 解包。
+- 递归血统 / 子树用 `select(...).cte(recursive=True)`（见 `repos/timeline.py`）；按血统排序用 `case({act_id: i, ...}, value=Entity.act_id)`（见 `repos/channel.py`）；FTS 用 `table("xxx_fts")` + `text("xxx_fts MATCH :q")`（见 `repos/world.py` 的 `search`）。
+- 实体转换后不要再碰实体属性（异步下懒加载会报 `MissingGreenlet`）；`expire_on_commit=False`，但回滚会过期对象。
+
+**接口变化（调用方要跟着改）**
+- `Gateway.call(...)`、`Gateway.embed(...)`、`Gateway.quote(...)` 都是 `async`；`build_gateway(config, *, repos, transaction, clock, secrets, ...)`；账本查询用 `UsageQuery`（`gw.ledger.aggregate(UsageQuery(channel_id=...))`）。`gw.catalog.refresh_availability()`、`gw.settings.test()` 是 `async`。
+- `fireside_rehearsal.application.cast`：`RepoCastProvider(repos)` / `RepoEntityProbe(repos)`，方法 `async`。
+- world：`create_entity(..., profile=ProfilePatch(...))`（不再接受 dict）；`repos.worlds.stats()` → `WorldStats`。
+- `act_records.export_view()` 删除：用 `await repos.act_records.by_ids(act_ids)`（返回 `dict[str, ActRecord]`）。
+- `fireside_agents`：实例方法全是 `async`（`await host.actor(...).take_turn(...)` 等），没有同步包装了。
+- 优先级陷阱：`await f(x).attr` 是先取属性再 await——写成 `(await f(x)).attr`；`await f(x)[0]` 同理。
+
+**阻塞操作**：Pillow / zipfile / 大文件读写 / 同步 httpx（适配器的 ping / list_models / embed）一律 `await asyncio.to_thread(...)`；不得在事件循环里 `time.sleep`。

@@ -51,8 +51,7 @@ def structural_conflicts(
             continue
         if t.predicate in sv:
             for f in index.get((t.subject, t.predicate), []):
-                assert f.structured is not None
-                if f.structured.object_key() != t.object_key():
+                if f.structured is not None and f.structured.object_key() != t.object_key():
                     hits.append(StructuralHit(candidate_id=cid, existing_fact_id=f.id))
     return hits, duplicates
 

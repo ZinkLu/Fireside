@@ -60,9 +60,10 @@ def test_no_module_level_mutable_state():
 
 
 def test_events_only_via_visible_events():
-    """memory 不直接调用事件仓储（uow.events.*）或作者视图。"""
+    """memory 不直接调用事件仓储（repos.events.*）或作者视图。"""
     for p in _files():
         src = p.read_text("utf-8")
         assert "uow.events" not in src, p
+        assert "repos.events" not in src, p
         assert "author_view_events" not in src, p
         assert ".by_acts(" not in src, p

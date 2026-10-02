@@ -12,20 +12,20 @@ from fireside_kernel.triple import Triple
 
 from fireside_world.domain.effective import module_facts
 from fireside_world.domain.model import Origin, Provenance, World
-from fireside_world.domain.ports import WorldUow
+from fireside_world.domain.ports import WorldRepos
 
 logger = logging.getLogger(__name__)
 
 
-def get_world(uow: WorldUow, world_id: str) -> World:
-    w = uow.worlds.get(world_id)
+async def get_world(repos: WorldRepos, world_id: str) -> World:
+    w = await repos.worlds.get(world_id)
     if w is None:
         raise NotFound("world", world_id)
     return w
 
 
-def create_world(
-    uow: WorldUow,
+async def create_world(
+    repos: WorldRepos,
     *,
     name: str,
     description: str = "",
@@ -34,7 +34,7 @@ def create_world(
 ) -> World:
     if not name.strip():
         raise ValidationError("世界需要一个名字")
-    now = uow.clock.now()
+    now = repos.clock.now()
     w = World(
         id=new_world_id(),
         name=name.strip(),
@@ -44,20 +44,20 @@ def create_world(
         created_at=now,
         updated_at=now,
     )
-    uow.worlds.add(w)
+    await repos.worlds.add(w)
     logger.info("world created id=%s name=%r origin=%s", w.id, w.name, w.origin.kind)
     return w
 
 
-def update_world(
-    uow: WorldUow,
+async def update_world(
+    repos: WorldRepos,
     world_id: str,
     *,
     name: str | None = None,
     description: str | None = None,
     license_note: str | None = None,
 ) -> World:
-    w = get_world(uow, world_id)
+    w = await get_world(repos, world_id)
     if name is not None and not name.strip():
         raise ValidationError("世界需要一个名字")
     w = replace(
@@ -65,42 +65,42 @@ def update_world(
         name=name.strip() if name is not None else w.name,
         description=description if description is not None else w.description,
         license_note=license_note if license_note is not None else w.license_note,
-        updated_at=uow.clock.now(),
+        updated_at=repos.clock.now(),
     )
-    uow.worlds.save(w)
+    await repos.worlds.save(w)
     logger.info("world updated id=%s", world_id)
     return w
 
 
-def delete_world(uow: WorldUow, world_id: str) -> None:
-    get_world(uow, world_id)
-    if uow.channels.has_channels(world_id):
+async def delete_world(repos: WorldRepos, world_id: str) -> None:
+    await get_world(repos, world_id)
+    if await repos.channels.has_channels(world_id):
         raise PreconditionFailed(ErrorCode.E_WORLD_IN_USE, "这个世界还有剧本，先把剧本归档", {"world_id": world_id})
-    uow.worlds.delete(world_id)
+    await repos.worlds.delete(world_id)
     logger.info("world deleted id=%s", world_id)
 
 
-def fork_world(uow: WorldUow, world_id: str, *, name: str) -> World:
+async def fork_world(repos: WorldRepos, world_id: str, *, name: str) -> World:
     """复制实体（含档案）与模组出生值；不复制 channel、event、channel 层 fact 与终止（Q-019：上游更新不同步）。"""
-    src = get_world(uow, world_id)
-    new = create_world(
-        uow,
+    src = await get_world(repos, world_id)
+    new = await create_world(
+        repos,
         name=name or f"{src.name}（分支）",
         description=src.description,
         origin=Origin(kind="forked", source_ref=src.id),
         license_note=src.license_note,
     )
     remap: dict[str, str] = {}
-    now = uow.clock.now()
-    for e in uow.entities.list(world_id, include_archived=True):
+    now = repos.clock.now()
+    for e in await repos.entities.list(world_id, include_archived=True):
         nid = new_entity_id()
         remap[e.id] = nid
         profile = replace(e.profile, entity_id=nid) if e.profile else None
-        uow.entities.add(
+        await repos.entities.add(
             replace(e, id=nid, world_id=new.id, profile=profile, avatar_ref=None, created_at=now, updated_at=now)
         )
-    facts = uow.facts.by_world(world_id, layer="world")
-    terms = uow.terminations.for_facts([f.id for f in facts])
+    facts = await repos.facts.by_world(world_id, layer="world")
+    terms = await repos.terminations.for_facts([f.id for f in facts])
     for f in module_facts(facts, terms):
         structured = _remap_triple(f.structured, remap)
         known = tuple(remap[x] for x in f.knowledge.known_by if x in remap)
@@ -115,8 +115,8 @@ def fork_world(uow: WorldUow, world_id: str, *, name: str) -> World:
             created_at=now,
             provenance=Provenance(kind="import", author_role="importer", source_fact_id=f.id, import_source_id=f.id),
         )
-        uow.facts.add(g)
-        uow.collect(
+        await repos.facts.add(g)
+        repos.collect(
             FactCreated(
                 world_id=new.id,
                 fact_id=g.id,

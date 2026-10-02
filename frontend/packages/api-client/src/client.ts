@@ -62,12 +62,13 @@ export function createClient(opts: ClientOptions = {}): FiresideClient {
 
   async function send(method: string, p: string, init: RequestInit_ & { rawBody?: BodyInit } = {}): Promise<Response> {
     const ctrl = new AbortController();
-    let timedOut = false;
+    // 用对象承载标记：catch 分支在 await 之后读取，避免控制流分析把它收窄成恒为 false。
+    const timeout = { hit: false };
     const timer = setTimeout(() => {
-      timedOut = true;
+      timeout.hit = true;
       ctrl.abort();
     }, options.timeoutMs);
-    const onAbort = () => ctrl.abort();
+    const onAbort = () => { ctrl.abort(); };
     init.signal?.addEventListener("abort", onAbort);
     const headers: Record<string, string> = {
       Accept: "application/json, application/problem+json",
@@ -82,7 +83,7 @@ export function createClient(opts: ClientOptions = {}): FiresideClient {
     try {
       return await doFetch(url(p, init.query), { method, headers, body, signal: ctrl.signal });
     } catch (e) {
-      if (timedOut) throw new ApiError({ code: "C_TIMEOUT", status: 0 });
+      if (timeout.hit) throw new ApiError({ code: "C_TIMEOUT", status: 0 });
       if (init.signal?.aborted) throw e;
       throw new ApiError({ code: "C_NETWORK", status: 0, detail: e instanceof Error ? e.message : undefined });
     } finally {

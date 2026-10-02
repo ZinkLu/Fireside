@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -74,7 +74,7 @@ class TestProviderControl:
 
     @classmethod
     @contextmanager
-    def forbidden(cls) -> Iterator[None]:
+    def forbidden(cls) -> Generator[None]:
         prev = cls._state.forbid
         cls.forbid_all_calls()
         try:
@@ -88,7 +88,7 @@ class TestProviderControl:
     def fail_on_call(cls, *ns: int, code: str = "unavailable") -> None:
         with cls._lock:
             for n in ns:
-                cls._state.fail_on[int(n)] = code
+                cls._state.fail_on[n] = code
         logger.info("test provider: fail on call(s) %s with %s", ns, code)
 
     @classmethod
@@ -100,18 +100,18 @@ class TestProviderControl:
     @classmethod
     def invalid_output_on_call(cls, *ns: int) -> None:
         with cls._lock:
-            cls._state.invalid_on.update(int(n) for n in ns)
+            cls._state.invalid_on.update(ns)
         logger.info("test provider: invalid output on call(s) %s", ns)
 
     @classmethod
     def cancel_on_call(cls, *ns: int) -> None:
         with cls._lock:
-            cls._state.cancel_on.update(int(n) for n in ns)
+            cls._state.cancel_on.update(ns)
 
     @classmethod
     def latency(cls, ms: int) -> None:
         with cls._lock:
-            cls._state.latency_ms = max(0, int(ms))
+            cls._state.latency_ms = max(0, ms)
 
     latency_ms = latency
 

@@ -1,29 +1,24 @@
 from __future__ import annotations
 
 import pytest
-from fireside_kernel.clock import FrozenClock
-from fireside_kernel.events import DomainEvent
-from fireside_llm import InMemorySecretsStore
+from fireside_llm import InMemorySecretsStore, UsageQuery
 from fireside_llm.counters import llm_call_count
 from fireside_llm.testing import TestProviderControl
 from fireside_mediagen import MediagenConfig, build_media_gateway
 from fireside_mediagen.testing import MediaTestControl
-from fireside_store.db import Database
-from fireside_store.uow import UnitOfWorkFactory
+from fireside_store.orm.transaction import transaction_scope
+from fireside_store.testing import Env, make_env
 
 
 class MEnv:
-    def __init__(self) -> None:
-        self.db = Database(":memory:")
-        self.db.migrate()
-        self.clock = FrozenClock()
-        self.uow = UnitOfWorkFactory(self.db, clock=self.clock)
-        self.events: list[DomainEvent] = []
-        self.uow.bus.subscribe(DomainEvent, self.events.append)
+    def __init__(self, env: Env) -> None:
+        self.env = env
+        self.repos = env.repos
+        self.clock = env.clock
+        self.events = env.events
 
-    def rows(self, **filters):
-        with self.uow(readonly=True) as u:
-            return u.usage.list(limit=1000, **filters)
+    async def rows(self, **filters):
+        return await self.repos.usage.list(UsageQuery(**filters), limit=1000)
 
 
 @pytest.fixture(autouse=True)
@@ -39,8 +34,10 @@ def _reset(monkeypatch):
 
 
 @pytest.fixture
-def menv() -> MEnv:
-    return MEnv()
+async def menv(tmp_path) -> MEnv:
+    env = await make_env(tmp_path)
+    yield MEnv(env)
+    await env.db.dispose()
 
 
 @pytest.fixture
@@ -48,7 +45,8 @@ def make_media(menv):
     def _make(config: MediagenConfig | None = None, *, secrets=None, transport=None, sleep=None):
         return build_media_gateway(
             config or MediagenConfig(model="test"),
-            uow_factory=menv.uow,
+            repos=menv.repos,
+            transaction=transaction_scope,
             clock=menv.clock,
             secrets=secrets or InMemorySecretsStore(),
             transport=transport,

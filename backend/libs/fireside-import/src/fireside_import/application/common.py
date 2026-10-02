@@ -6,7 +6,8 @@ import hashlib
 import logging
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
-from typing import Any
+from datetime import datetime
+from typing import Any, cast
 
 from fireside_kernel.errors import NotFound, ValidationError
 from fireside_kernel.events import ImportProgressed
@@ -17,6 +18,7 @@ from fireside_world.application import entities as ent_app
 from fireside_world.application import facts as fact_app
 from fireside_world.application.queries import effective_facts_query
 from fireside_world.domain.model import Entity, Fact, FactDraft, Knowledge, Provenance
+from fireside_world.domain.ports import WorldRepos
 from fireside_world.domain.predicates import DEFAULT_REGISTRY
 
 from fireside_import.domain.job import (
@@ -26,19 +28,25 @@ from fireside_import.domain.job import (
     ImportMode,
     ImportSource,
     ItemConflict,
+    ItemReason,
+    ItemStatus,
     PolicySnapshot,
     ProposedEntity,
     ProposedFact,
 )
 from fireside_import.domain.normalize import entity_dedupe_key, fact_dedupe_key
+from fireside_import.domain.ports import ImportRepos
 
 logger = logging.getLogger(__name__)
 
-PROFILE_KEYS = ("persona", "voice", "motivation", "initial_beliefs", "play_notes", "sheet")
+
+def world_view(repos: ImportRepos) -> WorldRepos:
+    """同一个仓储容器，以 world 用例的端口类型交出去（``acts`` 等的声明不同，静态上需显式转换）。"""
+    return cast("WorldRepos", repos)
 
 
 def new_job(
-    uow: Any,
+    repos: ImportRepos,
     *,
     kind: ImportKind,
     mode: ImportMode,
@@ -49,7 +57,7 @@ def new_job(
     allow_pdf: bool = False,
     title: str | None = None,
 ) -> ImportJob:
-    now = uow.clock.now()
+    now = repos.clock.now()
     job = ImportJob(
         id=new_import_id(),
         kind=kind,
@@ -67,8 +75,8 @@ def new_job(
     return job
 
 
-def get_job(uow: Any, job_id: str) -> ImportJob:
-    job = uow.imports.get_job(job_id)
+async def get_job(repos: ImportRepos, job_id: str) -> ImportJob:
+    job = await repos.imports.get_job(job_id)
     if job is None:
         raise NotFound("import", job_id)
     return job
@@ -76,12 +84,12 @@ def get_job(uow: Any, job_id: str) -> ImportJob:
 
 def make_item(
     job: ImportJob,
-    now: Any,
+    now: datetime,
     *,
     entity: ProposedEntity | None = None,
     fact: ProposedFact | None = None,
-    status: str = "proposed",
-    reason: str | None = None,
+    status: ItemStatus = "proposed",
+    reason: ItemReason | None = None,
     conflict: ItemConflict | None = None,
     created_ref: str | None = None,
     chunk_index: int | None = None,
@@ -89,30 +97,47 @@ def make_item(
 ) -> ImportItem:
     if entity is not None:
         key = entity_dedupe_key(entity.kind, entity.name)
-        kind = "entity"
-    else:
-        assert fact is not None
-        key = fact_dedupe_key(fact.statement)
-        kind = "fact"
+        return ImportItem(
+            id=new_import_item_id(),
+            job_id=job.id,
+            kind="entity",
+            entity=entity,
+            chunk_index=chunk_index,
+            source_excerpt=source_excerpt,
+            dedupe_key=key,
+            status=status,
+            reason=reason,
+            conflict=conflict,
+            created_ref=created_ref,
+            created_at=now,
+        )
+    if fact is None:
+        raise ValueError("make_item needs an entity or a fact")
     return ImportItem(
         id=new_import_item_id(),
         job_id=job.id,
-        kind=kind,
-        entity=entity,
-        fact=fact,  # type: ignore[arg-type]
+        kind="fact",
+        fact=fact,
         chunk_index=chunk_index,
         source_excerpt=source_excerpt,
-        dedupe_key=key,
-        status=status,  # type: ignore[arg-type]
+        dedupe_key=fact_dedupe_key(fact.statement),
+        status=status,
         reason=reason,
         conflict=conflict,
         created_ref=created_ref,
-        created_at=now,  # type: ignore[arg-type]
+        created_at=now,
     )
 
 
-def progress(uow: Any, job: ImportJob, stage: str) -> None:
-    uow.collect(
+def progress(repos: ImportRepos, job: ImportJob, stage: str) -> None:
+    logger.debug(
+        "import progress job=%s stage=%s done=%d/%d",
+        job.id,
+        stage,
+        job.stats.chunks_done + job.stats.chunks_failed,
+        job.stats.chunks_total,
+    )
+    repos.collect(
         ImportProgressed(
             import_id=job.id,
             world_id=job.world_id,
@@ -153,19 +178,19 @@ class NameIndex:
         return self.by_name.get(normalize_name(name)) if name else None
 
 
-def create_entity_from(uow: Any, world_id: str, p: ProposedEntity) -> Entity:
-    profile = {k: v for k, v in (p.profile or {}).items() if k in PROFILE_KEYS} if p.kind == "character" else None
-    if profile is not None and "initial_beliefs" in profile:
-        profile["initial_beliefs"] = list(profile["initial_beliefs"] or [])
+async def create_entity_from(repos: ImportRepos, world_id: str, p: ProposedEntity) -> Entity:
+    profile = p.profile if p.kind == "character" else None
     name = p.name
+    wv = world_view(repos)
+    e: Entity | None = None
     for attempt in range(5):
         try:
-            e = ent_app.create_entity(
-                uow,
+            e = await ent_app.create_entity(
+                wv,
                 world_id,
                 kind=p.kind,
                 name=name,
-                aliases=list(p.aliases),  # type: ignore[arg-type]
+                aliases=list(p.aliases),
                 summary=p.summary,
                 attributes=dict(p.attributes),
                 profile=profile,
@@ -176,8 +201,11 @@ def create_entity_from(uow: Any, world_id: str, p: ProposedEntity) -> Entity:
                 raise
             logger.warning("entity name %r already used in world %s; renaming", name, world_id)
             name = f"{p.name}（{attempt + 2}）"
+    if e is None:  # pragma: no cover - 循环要么 break 要么抛出
+        raise ValidationError("实体名字冲突", {"name": p.name})
     if p.status == "archived":
-        e = ent_app.archive_entity(uow, e.id)
+        e = await ent_app.archive_entity(wv, e.id)
+    logger.debug("import entity created id=%s world=%s kind=%s name=%r", e.id, world_id, e.kind, e.name)
     return e
 
 
@@ -194,14 +222,17 @@ def resolve_by_name(p: ProposedFact, names: NameIndex) -> Triple | None:
     if subj is None:
         logger.info("structured subject %r unresolved; fact kept without triple", sb.subject_name)
         return None
+    obj: str | dict[str, str]
     if sb.object_name:
-        obj: Any = names.resolve(sb.object_name)
-        if obj is None:
+        resolved = names.resolve(sb.object_name)
+        if resolved is None:
             spec = DEFAULT_REGISTRY.get(sb.predicate)
             if spec is not None and spec.object_kind == "entity":
                 logger.info("structured object %r unresolved; fact kept without triple", sb.object_name)
                 return None
             obj = {"literal": sb.object_name}
+        else:
+            obj = resolved
     elif sb.literal is not None:
         obj = {"literal": sb.literal}
     else:
@@ -209,8 +240,8 @@ def resolve_by_name(p: ProposedFact, names: NameIndex) -> Triple | None:
     return Triple(subject=subj, predicate=sb.predicate, object=obj, qualifier=sb.qualifier)
 
 
-def write_fact(
-    uow: Any,
+async def write_fact(
+    repos: ImportRepos,
     job: ImportJob,
     world_id: str,
     p: ProposedFact,
@@ -219,31 +250,32 @@ def write_fact(
     known_by: Sequence[str] = (),
 ) -> Fact:
     """layer 由提案给出（规则书 / 模组固定 world）；provenance 固定 import + importer（INV-5，零判断）。"""
-    scope = p.scope if p.scope in ("common", "secret") else "common"
+    scope = p.scope
     known = tuple(dict.fromkeys(k for k in known_by if k)) if scope == "secret" else ()
     draft = FactDraft(
         world_id=world_id,
         layer=p.layer,
-        channel_id=p.channel_id if p.layer == "channel" else None,  # type: ignore[arg-type]
+        channel_id=p.channel_id if p.layer == "channel" else None,
         born_act_id=p.born_act_id if p.layer == "channel" else None,
         statement=p.statement,
         structured=structured,
         knowledge=Knowledge(scope=scope, known_by=known),
-        presentation=p.presentation,  # type: ignore[arg-type]
+        presentation=p.presentation,
         tags=tuple(p.tags),
         provenance=import_provenance(job, p.source_id),
     )
+    wv = world_view(repos)
     try:
-        return fact_app.create_fact(uow, draft)
+        return await fact_app.create_fact(wv, draft)
     except ValidationError as exc:
         if structured is None and not known:
             raise
         logger.warning(
             "fact %r failed validation (%s); retrying without triple / unknown knowers", p.statement, exc.message
         )
-        valid_known = tuple(k for k in known if ent_app.is_active_character(uow, world_id, k))
-        return fact_app.create_fact(
-            uow, replace(draft, structured=None, knowledge=Knowledge(scope=scope, known_by=valid_known))
+        valid_known = tuple([k for k in known if await ent_app.is_active_character(wv, world_id, k)])
+        return await fact_app.create_fact(
+            wv, replace(draft, structured=None, knowledge=Knowledge(scope=scope, known_by=valid_known))
         )
 
 
@@ -258,16 +290,16 @@ def structural_conflict(world_facts: Sequence[Fact], t: Triple | None) -> Fact |
     return None
 
 
-def effective_world_facts(uow: Any, world_id: str) -> list[Fact]:
-    return [f for f in effective_facts_query(uow, world_id, None, None) if f.layer == "world"]
+async def effective_world_facts(repos: ImportRepos, world_id: str) -> list[Fact]:
+    return [f for f in await effective_facts_query(world_view(repos), world_id, None, None) if f.layer == "world"]
 
 
-def duplicate_of(uow: Any, world_id: str, p: ProposedFact) -> Fact | None:
+async def duplicate_of(repos: ImportRepos, world_id: str, p: ProposedFact) -> Fact | None:
     if p.source_id:
-        f = uow.facts.by_import_source_id(world_id, p.source_id)
+        f = await repos.facts.by_import_source_id(world_id, p.source_id)
         if f is not None:
             return f
-    return uow.facts.by_statement_hash(world_id, fact_dedupe_key(p.statement))
+    return await repos.facts.by_statement_hash(world_id, fact_dedupe_key(p.statement))
 
 
 def remap_triple(d: Mapping[str, Any] | None, remap: Mapping[str, str]) -> Triple | None:
@@ -277,12 +309,21 @@ def remap_triple(d: Mapping[str, Any] | None, remap: Mapping[str, str]) -> Tripl
     if subj is None:
         logger.warning("triple subject %s not in document entities; triple dropped", d.get("subject"))
         return None
-    obj = d.get("object")
-    if isinstance(obj, str):
-        if obj not in remap:
-            logger.warning("triple object %s not in document entities; triple dropped", obj)
+    raw = d.get("object")
+    obj: str | dict[str, str]
+    if isinstance(raw, str):
+        if raw not in remap:
+            logger.warning("triple object %s not in document entities; triple dropped", raw)
             return None
-        obj = remap[obj]
-    elif not (isinstance(obj, dict) and isinstance(obj.get("literal"), str)):
+        obj = remap[raw]
+    elif isinstance(raw, Mapping):
+        lit = cast("Mapping[str, object]", raw).get("literal")
+        if not isinstance(lit, str):
+            return None
+        obj = {"literal": lit}
+    else:
         return None
-    return Triple(subject=subj, predicate=str(d.get("predicate")), object=obj, qualifier=d.get("qualifier"))
+    q = d.get("qualifier")
+    return Triple(
+        subject=subj, predicate=str(d.get("predicate")), object=obj, qualifier=q if isinstance(q, str) else None
+    )

@@ -2,7 +2,8 @@
 
 设计：design/10-backend/18-mediagen.md。
 
-全部同步。``_providers`` 是包内私有，只由 ``gateway`` 构造。
+全异步（``generate`` / ``quote`` / ``settings.test`` / ``catalog.refresh_availability``）；路由是同步纯计算。
+``_providers`` 是包内私有，只由 ``gateway`` 构造。
 """
 
 from fireside_mediagen.config import MediagenConfig

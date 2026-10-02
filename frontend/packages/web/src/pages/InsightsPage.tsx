@@ -15,7 +15,7 @@ function SuspensionList({ items, empty, verb }: { items: Suspension[]; empty: st
       items={items}
       itemKey={(s) => s.subject_id}
       empty={empty}
-      render={(s) => `「${s.label}」${actDepthLabel(s.introduced_depth)}写入，此后 ${s.suspended_for} 幕${verb}`}
+      render={(s) => `「${s.label}」${actDepthLabel(s.introduced_depth)}写入，此后 ${String(s.suspended_for)} 幕${verb}`}
     />
   );
 }
@@ -35,9 +35,9 @@ export function InsightsPage() {
               <h2>分歧衰减</h2>
               <List
                 items={d.decay}
-                itemKey={(x) => `${x.fork_act_id}-${x.other_branch_id}`}
+                itemKey={(x) => `${String(x.fork_act_id)}-${x.other_branch_id}`}
                 empty={`还没有${terms.keyAct}——只有一条路的时候，谈不上分歧活不活`}
-                render={(x) => x.per_depth_diff.map((p) => `${actDepthLabel(p.depth)} ${p.count}`).join(" · ")}
+                render={(x) => x.per_depth_diff.map((p) => `${actDepthLabel(p.depth)} ${String(p.count)}`).join(" · ")}
               />
             </section>
             <section>

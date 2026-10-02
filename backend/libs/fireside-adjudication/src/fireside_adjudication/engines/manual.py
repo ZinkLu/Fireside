@@ -21,7 +21,7 @@ class ManualEngine:
         return CheckResult(
             roll=None,
             total=None,
-            success=bool(success),
+            success=success,
             margin=None,
             breakdown=Breakdown(engine="manual", dice=None, note=note or None),
         )

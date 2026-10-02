@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from typing import ClassVar
@@ -25,7 +26,11 @@ class JsonRenderer:
     is_async: ClassVar[bool] = False
     needs_tree: ClassVar[bool] = False
 
-    def render(self, doc: ExchangeDocument, tree: RenderTree | None, options: ExportOptions) -> Artifact:
+    async def render(self, doc: ExchangeDocument, tree: RenderTree | None, options: ExportOptions) -> Artifact:
+        """序列化 / 压缩是 CPU 与阻塞操作：放进线程，不占事件循环。"""
+        return await asyncio.to_thread(self.render_sync, doc, tree, options)
+
+    def render_sync(self, doc: ExchangeDocument, tree: RenderTree | None, options: ExportOptions) -> Artifact:
         data = dump_document(doc)
         name = (
             (doc.get("world") or {}).get("name")

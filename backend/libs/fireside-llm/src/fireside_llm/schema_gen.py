@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import dataclasses
 import enum
+import functools
 import logging
+import operator
 import types
 import typing
 from collections.abc import Callable, Mapping, Sequence
@@ -46,7 +48,7 @@ def _constraints(metadata: Sequence[Any]) -> dict[str, Any]:
             if v is not None:
                 out[attr] = v
         inner = getattr(m, "metadata", None)  # pydantic FieldInfo 嵌套
-        if isinstance(inner, list | tuple):
+        if isinstance(inner, (list, tuple)):
             out.update(_constraints(inner))
     return out
 
@@ -72,7 +74,7 @@ def _split_optional(tp: Any) -> tuple[Any, bool]:
         allows_none = len(non_none) != len(args)
         if len(non_none) == 1:
             return non_none[0], allows_none
-        return Union[tuple(non_none)] if non_none else type(None), allows_none  # noqa: UP007
+        return functools.reduce(operator.or_, non_none) if non_none else type(None), allows_none
     return tp, tp is type(None) or tp is Any
 
 
@@ -117,50 +119,62 @@ class _Gen:
         if depth > MAX_DEPTH:
             return None if allows_none else self._minimal(base, field, cons)
         if _is_union(base):
-            for arg in typing.get_args(base):
-                try:
-                    return self.value(arg, field, depth, cons)
-                except TypeError:
-                    continue
-            return None
+            return self._union_value(base, field, depth, cons)
         origin = typing.get_origin(base)
         if origin is Literal:
             return typing.get_args(base)[0]
         if base is Any or base is object:
             return self.text(field, cons)
+        return self._structured_value(base, origin, field, depth, cons)
+
+    def _union_value(self, tp: Any, field: str, depth: int, cons: Mapping[str, Any]) -> Any:
+        """多选一的联合：取第一个生成得出来的分支。"""
+        for arg in typing.get_args(tp):
+            try:
+                return self.value(arg, field, depth, cons)
+            except TypeError:
+                continue
+        return None
+
+    def _structured_value(self, base: Any, origin: Any, field: str, depth: int, cons: Mapping[str, Any]) -> Any:
+        """具体类与容器；认不出的具体类抛 ``TypeError``（联合分支据此跳过）。"""
         if isinstance(base, type):
-            if issubclass(base, BaseModel):
-                return self.model_data(base, depth + 1)
-            if issubclass(base, enum.Enum):
-                return next(iter(base)).value
-            if base is bool:
-                return False
-            if base is int:
-                return _num(int, cons)
-            if base is float:
-                return _num(float, cons)
-            if base is str:
-                return self.text(field, cons)
-            if base is bytes:
-                return ""
-            if base is datetime:
-                return datetime(2026, 1, 1, tzinfo=UTC).isoformat()
-            if base is date:
-                return "2026-01-01"
-            if base is time:
-                return "00:00:00"
-            if dataclasses.is_dataclass(base):
-                return self.dataclass_data(base, depth + 1)
-            if typing.is_typeddict(base):
-                hints = typing.get_type_hints(base, include_extras=True)
-                return {k: self.value(v, k, depth + 1) for k, v in hints.items()}
+            found, val = self._class_value(base, field, depth, cons)
+            if found:
+                return val
         if origin in (list, set, frozenset, Sequence, typing.Sequence, tuple) or base in (list, set, frozenset, tuple):
             return self.sequence(base, field, depth, cons)
         if origin in (dict, Mapping, typing.Mapping) or base is dict:
-            return {}
+            return dict[str, Any]()
         if isinstance(base, type):
             raise TypeError(f"cannot generate value for {base!r}")
         return None
+
+    def _class_value(self, base: type, field: str, depth: int, cons: Mapping[str, Any]) -> tuple[bool, Any]:
+        """具体类（模型 / 枚举 / 标量 / 数据类 / TypedDict）→ (是否认得, 值)。"""
+        scalars: dict[type, Any] = {
+            bool: False,
+            bytes: "",
+            datetime: datetime(2026, 1, 1, tzinfo=UTC).isoformat(),
+            date: "2026-01-01",
+            time: "00:00:00",
+        }
+        if issubclass(base, BaseModel):
+            return True, self.model_data(base, depth + 1)
+        if issubclass(base, enum.Enum):
+            return True, next(iter(base)).value
+        if base in scalars:
+            return True, scalars[base]
+        if base is int or base is float:
+            return True, _num(base, cons)
+        if base is str:
+            return True, self.text(field, cons)
+        if dataclasses.is_dataclass(base):
+            return True, self.dataclass_data(base, depth + 1)
+        if typing.is_typeddict(base):
+            hints = typing.get_type_hints(base, include_extras=True)
+            return True, {k: self.value(v, k, depth + 1) for k, v in hints.items()}
+        return False, None
 
     def _minimal(self, tp: Any, field: str, cons: Mapping[str, Any]) -> Any:
         if tp is str:
@@ -171,9 +185,9 @@ class _Gen:
             return False
         origin = typing.get_origin(tp)
         if origin in (list, set, frozenset, tuple):
-            return []
-        if origin in (dict,):
-            return {}
+            return list[Any]()
+        if origin is dict:
+            return dict[str, Any]()
         return None
 
     def sequence(self, tp: Any, field: str, depth: int, cons: Mapping[str, Any]) -> list[Any]:

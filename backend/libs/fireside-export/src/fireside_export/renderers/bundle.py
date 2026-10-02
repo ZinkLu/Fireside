@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import logging
 import zipfile
-from typing import Any, ClassVar
+from typing import ClassVar
+
+from fireside_kernel.blobs import BlobRef
 
 from fireside_export.domain.job import ExportOptions
-from fireside_export.domain.ports import Artifact, ExchangeDocument
+from fireside_export.domain.ports import Artifact, BlobReader, ExchangeDocument
 from fireside_export.domain.tree import RenderTree
 from fireside_export.renderers.common import slug
 from fireside_export.renderers.json_ import dump_document
@@ -23,10 +26,14 @@ class BundleRenderer:
     is_async: ClassVar[bool] = False
     needs_tree: ClassVar[bool] = False
 
-    def __init__(self, blobs: Any | None = None) -> None:
-        self.blobs = blobs  # kernel.BlobStore：read(ref) -> bytes；ref = sha256
+    def __init__(self, blobs: BlobReader | None = None) -> None:
+        self.blobs = blobs  # kernel.BlobStore：read(ref) -> bytes；ref = sha256（在渲染线程里同步读取）
 
-    def render(self, doc: ExchangeDocument, tree: RenderTree | None, options: ExportOptions) -> Artifact:
+    async def render(self, doc: ExchangeDocument, tree: RenderTree | None, options: ExportOptions) -> Artifact:
+        """序列化 / 压缩是 CPU 与阻塞操作：放进线程，不占事件循环。"""
+        return await asyncio.to_thread(self.render_sync, doc, tree, options)
+
+    def render_sync(self, doc: ExchangeDocument, tree: RenderTree | None, options: ExportOptions) -> Artifact:
         buf = io.BytesIO()
         written: set[str] = set()
         missing = 0
@@ -40,7 +47,7 @@ class BundleRenderer:
                     missing += 1
                     continue
                 try:
-                    data = self.blobs.read(a["sha256"])
+                    data = self.blobs.read(BlobRef(str(a["sha256"])))
                 except Exception:  # noqa: BLE001 - 缺字节不阻塞导出；读取端记为缺字节
                     logger.warning("bundle: blob missing for asset=%s sha=%s", a.get("id"), a.get("sha256"))
                     missing += 1

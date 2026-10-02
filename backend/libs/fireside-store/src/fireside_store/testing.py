@@ -1,42 +1,83 @@
-"""测试夹具：内存库 + 一个"灰港"小世界 + 一部剧本 + 首幕草稿。各包测试共享，避免各写一套种子。"""
+"""测试夹具（CONVENTIONS v2 §6）：临时文件库 + Alembic 迁移 + 灰港小世界 + 一部剧本 + 首幕草稿。
+
+各包测试共享，避免各写一套种子::
+
+    async def test_x(tmp_path):
+        env = await make_env(tmp_path)
+        s = await seed(env)
+        async with transaction_scope():
+            await some_use_case(env.repos, ...)
+"""
 
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from fireside_channel.application import channels as ch
 from fireside_kernel.clock import FrozenClock
-from fireside_kernel.events import DomainEvent
+from fireside_kernel.events import DomainEvent, InProcessEventBus
 from fireside_kernel.triple import Triple
-from fireside_rehearsal.application.cast import UowCastProvider, UowEntityProbe
+from fireside_rehearsal.application.cast import RepoCastProvider, RepoEntityProbe
 from fireside_rehearsal.domain.model import ActRecord, Direction
 from fireside_timeline.application import service as tl
 from fireside_world.application import entities, facts, worlds
-from fireside_world.domain.model import Knowledge
+from fireside_world.domain.model import Knowledge, ProfilePatch
+from sqlalchemy.exc import SQLAlchemyError
 
-from fireside_store.db import Database
-from fireside_store.uow import UnitOfWorkFactory
+from fireside_store.database import Database
+from fireside_store.orm.errors import translate_db_error
+from fireside_store.orm.session import close_current_session, get_current_session
+from fireside_store.orm.transaction import transaction_scope
+from fireside_store.repositories import SqlRepositories
 
 
 @dataclass
 class Env:
     db: Database
-    uow: UnitOfWorkFactory
+    repos: SqlRepositories
     clock: FrozenClock
+    bus: InProcessEventBus
     events: list[DomainEvent] = field(default_factory=list)
 
+    @asynccontextmanager
+    async def write(self) -> AsyncGenerator[SqlRepositories]:
+        """``async with env.write() as repos:`` —— 一个写事务（块结束即提交，异常即回滚）。"""
+        async with transaction_scope():
+            yield self.repos
 
-def make_env() -> Env:
-    db = Database(":memory:")
-    db.migrate()
+    async def sql(self, statement: str, params: tuple[object, ...] = ()) -> None:
+        """绕过领域层直接执行一条 SQL（只给"触发器挡得住吗"这类测试用）；异常与仓储一样翻译成 ``DomainError``。"""
+        session = get_current_session()
+        try:
+            conn = await session.connection()
+            await conn.exec_driver_sql(statement, params)
+        except SQLAlchemyError as exc:
+            raise translate_db_error(exc) from exc
+
+    @asynccontextmanager
+    async def read(self) -> AsyncGenerator[SqlRepositories]:
+        """``async with env.read() as repos:`` —— 只读（不开事务）；退出时关闭会话，下一次读看到最新数据。"""
+        try:
+            yield self.repos
+        finally:
+            await close_current_session()
+
+
+async def make_env(tmp_path: Path, *, name: str = "fireside.db") -> Env:
+    db = Database(tmp_path / name)
+    await db.migrate()
     clock = FrozenClock()
-    f = UnitOfWorkFactory(db, clock=clock)
-    env = Env(db=db, uow=f, clock=clock)
-    f.bus.subscribe(DomainEvent, env.events.append)
+    bus = InProcessEventBus()
+    db.bind(bus=bus, clock=clock)
+    env = Env(db=db, repos=SqlRepositories(clock), clock=clock, bus=bus)
+    bus.subscribe(DomainEvent, env.events.append)
     return env
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class Seeded:
     world_id: str
     channel_id: str
@@ -48,61 +89,77 @@ class Seeded:
     fact_ids: dict[str, str]
 
 
-def seed(env: Env, *, preset: str = "screenwriter", open_act: bool = True) -> Seeded:
+async def seed(env: Env, *, preset: str = "screenwriter", open_act: bool = True) -> Seeded:
     """世界：张三 / 李四 / 周衡 + 酒馆 + 钥匙；宿敌关系、秘密、钥匙归属；剧本三席位，首幕草稿（全员在场）。"""
-    with env.uow() as u:
-        w = worlds.create_world(u, name="灰港", description="雾中的港口小城")
+    repos = env.repos
+    async with transaction_scope():
+        w = await worlds.create_world(repos, name="灰港", description="雾中的港口小城")
         ids: dict[str, str] = {}
         for name, persona in (("张三", "寡言，认死理"), ("李四", "圆滑"), ("周衡", "城府深")):
-            ids[name] = entities.create_entity(
-                u, w.id, kind="character", name=name, profile={"persona": persona, "motivation": "找到真相"}
-            ).id
-        ids["酒馆"] = entities.create_entity(u, w.id, kind="place", name="城南酒馆").id
-        ids["钥匙"] = entities.create_entity(u, w.id, kind="item", name="黄铜钥匙").id
+            e = await entities.create_entity(
+                repos,
+                w.id,
+                kind="character",
+                name=name,
+                profile=ProfilePatch(persona=persona, motivation="找到真相"),
+            )
+            ids[name] = e.id
+        ids["酒馆"] = (await entities.create_entity(repos, w.id, kind="place", name="城南酒馆")).id
+        ids["钥匙"] = (await entities.create_entity(repos, w.id, kind="item", name="黄铜钥匙")).id
         fids = {
-            "宿敌": facts.create_handwritten_fact(
-                u,
-                w.id,
-                statement="周衡与李四是宿敌",
-                structured=Triple(subject=ids["周衡"], predicate="hostile_to", object=ids["李四"]),
+            "宿敌": (
+                await facts.create_handwritten_fact(
+                    repos,
+                    w.id,
+                    statement="周衡与李四是宿敌",
+                    structured=Triple(subject=ids["周衡"], predicate="hostile_to", object=ids["李四"]),
+                )
             ).id,
-            "名单": facts.create_handwritten_fact(
-                u,
-                w.id,
-                statement="周衡是签字人之一",
-                knowledge=Knowledge(scope="secret", known_by=(ids["周衡"],)),
+            "名单": (
+                await facts.create_handwritten_fact(
+                    repos,
+                    w.id,
+                    statement="周衡是签字人之一",
+                    knowledge=Knowledge(scope="secret", known_by=(ids["周衡"],)),
+                )
             ).id,
-            "钥匙": facts.create_handwritten_fact(
-                u,
-                w.id,
-                statement="张三有一把黄铜钥匙",
-                structured=Triple(subject=ids["张三"], predicate="owns", object=ids["钥匙"]),
+            "钥匙": (
+                await facts.create_handwritten_fact(
+                    repos,
+                    w.id,
+                    statement="张三有一把黄铜钥匙",
+                    structured=Triple(subject=ids["张三"], predicate="owns", object=ids["钥匙"]),
+                )
             ).id,
-            "位置": facts.create_handwritten_fact(
-                u,
-                w.id,
-                statement="李四在城南酒馆",
-                structured=Triple(subject=ids["李四"], predicate="located_in", object=ids["酒馆"]),
+            "位置": (
+                await facts.create_handwritten_fact(
+                    repos,
+                    w.id,
+                    statement="李四在城南酒馆",
+                    structured=Triple(subject=ids["李四"], predicate="located_in", object=ids["酒馆"]),
+                )
             ).id,
         }
-        c = ch.create_channel(
-            u,
-            UowEntityProbe(u),
+        c = await ch.create_channel(
+            repos,
+            RepoEntityProbe(repos),
             world_id=w.id,
             title="长夜的信",
             preset=preset,
             seats=[ch.SeatSpec(entity_id=ids[n]) for n in ("张三", "李四", "周衡")],
         )
-        t = tl.ensure_timeline(u, c.id)
-        u.commit()
-    with env.uow() as u:
-        seats = {s.entity_id: s.id for s in u.seats.by_channel(c.id) if s.entity_id}
+        t = await tl.ensure_timeline(repos, c.id)
+    branch_id = t.canon_branch_id
+    if branch_id is None:
+        raise RuntimeError("seed: timeline has no canon branch")
+    async with transaction_scope():
+        seats = {s.entity_id: s.id for s in await repos.seats.by_channel(c.id) if s.entity_id}
         seat_ids = {n: seats[ids[n]] for n in ("张三", "李四", "周衡")}
-        driver = u.seats.driver_seat(c.id).id
+        driver = (await repos.seats.driver_seat(c.id)).id
         act_id = ""
         if open_act:
-            act = tl.open_draft(u, t.canon_branch_id)
-            u.act_records.save(
+            act = await tl.open_draft(repos, branch_id)
+            await repos.act_records.save(
                 ActRecord(
                     act_id=act.id,
                     direction=Direction(text="让张三察觉周衡在说谎"),
@@ -110,12 +167,11 @@ def seed(env: Env, *, preset: str = "screenwriter", open_act: bool = True) -> Se
                 )
             )
             act_id = act.id
-        u.commit()
     return Seeded(
         world_id=w.id,
         channel_id=c.id,
-        branch_id=t.canon_branch_id,
-        act_id=act_id,  # type: ignore[arg-type]
+        branch_id=branch_id,
+        act_id=act_id,
         driver_seat_id=driver,
         entity_ids=ids,
         seat_ids=seat_ids,
@@ -123,4 +179,4 @@ def seed(env: Env, *, preset: str = "screenwriter", open_act: bool = True) -> Se
     )
 
 
-__all__ = ["Env", "Seeded", "UowCastProvider", "UowEntityProbe", "make_env", "seed"]
+__all__ = ["Env", "RepoCastProvider", "RepoEntityProbe", "Seeded", "make_env", "seed"]

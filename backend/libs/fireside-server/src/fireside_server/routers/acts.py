@@ -15,7 +15,7 @@ from fireside_rehearsal.application import acts as acts_uc
 from fireside_rehearsal.application import advance as adv_uc
 from fireside_rehearsal.application import runs as runs_uc
 from fireside_rehearsal.application import suggest as sug_uc
-from fireside_rehearsal.application.cast import UowCastProvider, UowEntityProbe
+from fireside_rehearsal.application.cast import RepoCastProvider, RepoEntityProbe
 from fireside_rehearsal.application.quote import quote_act
 from fireside_rehearsal.domain.model import ActPlan, Placeholder
 from fireside_store.codec import from_jsonable
@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 
 from fireside_server.adapters import precompute_degraded_summaries
 from fireside_server.composition import open_act_with_reminders
+from fireside_server.container import Container
 from fireside_server.deps import View, author_view, channel_of_act, get_container, read, view_dep, write
 from fireside_server.dto import act_detail_dto, event_dto, j, run_dto
 
@@ -147,16 +148,16 @@ def _plan(body: PlanIn | None) -> ActPlan | None:
     return from_jsonable(ActPlan, body.plan) if body and body.plan else None
 
 
-def _detail(c: Any, act_id: str, view: View, *, with_quote: bool = False) -> dict[str, Any]:
-    with read(c) as u:
-        ch_id = channel_of_act(u, act_id)
+async def _detail(c: Any, act_id: str, view: View, *, with_quote: bool = False) -> dict[str, Any]:
+    async with read(c) as u:
+        ch_id = await channel_of_act(u, act_id)
         if not view.is_author and view.channel_id != ch_id:
             raise VisibilityDenied("这部剧本不在你的视角里")
-        detail = acts_uc.act_detail(u, act_id)
+        detail = await acts_uc.act_detail(u, act_id)
         q = None
         if with_quote and view.is_author and detail.act.status == "draft":
             try:
-                q = quote_act(u, act_id, gateway=c.gateway, hydration=c.hydration)
+                q = await quote_act(u, act_id, gateway=c.gateway, hydration=c.hydration)
             except Exception:  # noqa: BLE001 - 报价失败不影响详情
                 logger.debug("quote for detail failed", exc_info=True)
     return act_detail_dto(detail, is_author=view.is_author, quote=q)
@@ -175,11 +176,15 @@ def _submit_run(c: Any, run: Any) -> None:
 
 # ------------------------------------------------------------------ 幕
 @router.post("/branches/{branch_id}/acts", status_code=201, operation_id="acts_create")
-def open_act(
-    branch_id: str, body: OpenActIn, force: bool = False, c=Depends(get_container), _: View = Depends(author_view)
+async def open_act(
+    branch_id: str,
+    body: OpenActIn,
+    force: bool = False,
+    c: Container = Depends(get_container),
+    _: View = Depends(author_view),
 ) -> dict[str, Any]:
-    with write(c) as u:
-        act, _rec, _rem = open_act_with_reminders(
+    async with write(c) as u:
+        act, _rec, _rem = await open_act_with_reminders(
             u,
             branch_id=branch_id,
             direction=body.direction.to_input(),
@@ -190,18 +195,20 @@ def open_act(
             force=force,
             parallel_default=c.config.policy.parallel_limit,
         )
-    return _detail(c, act.id, View(principal_id=None, is_guest=False, is_author=True), with_quote=True)
+    return await _detail(c, act.id, View(principal_id=None, is_guest=False, is_author=True), with_quote=True)
 
 
 @router.get("/acts/{act_id}", operation_id="acts_get")
-def get_act(act_id: str, c=Depends(get_container), view: View = Depends(view_dep)) -> dict[str, Any]:
-    return _detail(c, act_id, view)
+async def get_act(act_id: str, c: Container = Depends(get_container), view: View = Depends(view_dep)) -> dict[str, Any]:
+    return await _detail(c, act_id, view)
 
 
 @router.patch("/acts/{act_id}", operation_id="acts_update")
-def patch_act(act_id: str, body: ActPatch, c=Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
-    with write(c) as u:
-        acts_uc.update_draft(
+async def patch_act(
+    act_id: str, body: ActPatch, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> dict[str, Any]:
+    async with write(c) as u:
+        await acts_uc.update_draft(
             u,
             act_id,
             direction=body.direction.to_input() if body.direction else None,
@@ -213,37 +220,41 @@ def patch_act(act_id: str, body: ActPatch, c=Depends(get_container), _: View = D
         if body.direction is not None or body.present_seat_ids is not None:
             from fireside_server.composition import pre_act_reminders_safe
 
-            pre_act_reminders_safe(u, act_id)
-    return _detail(c, act_id, View(principal_id=None, is_guest=False, is_author=True), with_quote=True)
+            await pre_act_reminders_safe(u, act_id)
+    return await _detail(c, act_id, View(principal_id=None, is_guest=False, is_author=True), with_quote=True)
 
 
 @router.delete("/acts/{act_id}", status_code=204, operation_id="acts_delete")
-def discard_act(act_id: str, c=Depends(get_container), _: View = Depends(author_view)) -> Response:
-    with write(c) as u:
-        acts_uc.discard_draft(u, act_id)
+async def discard_act(act_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)) -> Response:
+    async with write(c) as u:
+        await acts_uc.discard_draft(u, act_id)
     return Response(status_code=204)
 
 
 @router.post("/acts/{act_id}/quote", operation_id="acts_quote")
-def quote(act_id: str, body: PlanIn | None = None, c=Depends(get_container), _: View = Depends(author_view)) -> Any:
-    with read(c) as u:
-        return j(quote_act(u, act_id, gateway=c.gateway, hydration=c.hydration, plan=_plan(body)))
+async def quote(
+    act_id: str, body: PlanIn | None = None, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> Any:
+    async with read(c) as u:
+        return j(await quote_act(u, act_id, gateway=c.gateway, hydration=c.hydration, plan=_plan(body)))
 
 
 @router.post("/acts/{act_id}/runs", status_code=202, operation_id="acts_run")
-def start_run(
-    act_id: str, body: PlanIn | None = None, c=Depends(get_container), _: View = Depends(author_view)
+async def start_run(
+    act_id: str, body: PlanIn | None = None, c: Container = Depends(get_container), _: View = Depends(author_view)
 ) -> dict[str, Any]:
-    with write(c) as u:
-        run = runs_uc.start_run(u, act_id, plan=_plan(body), max_rounds=c.config.rehearsal.max_rounds)
+    async with write(c) as u:
+        run = await runs_uc.start_run(u, act_id, plan=_plan(body), max_rounds=c.config.rehearsal.max_rounds)
     _submit_run(c, run)
     return run_dto(run)
 
 
 @router.post("/acts/{act_id}/summary", status_code=202, operation_id="acts_summarize")
-def regenerate_summary(act_id: str, c=Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
-    with write(c) as u:
-        run = runs_uc.start_run(u, act_id, summary_only=True)
+async def regenerate_summary(
+    act_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> dict[str, Any]:
+    async with write(c) as u:
+        run = await runs_uc.start_run(u, act_id, summary_only=True)
     h = c.runner.submit(
         "summary",
         lambda: c.run_executor.execute(run.id),
@@ -256,34 +267,40 @@ def regenerate_summary(act_id: str, c=Depends(get_container), _: View = Depends(
 
 
 @router.post("/acts/{act_id}/narration", status_code=201, operation_id="acts_narrate")
-def narrate(act_id: str, body: TextIn, c=Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
-    with write(c) as u:
-        e = acts_uc.narrate(u, act_id, body.text)
+async def narrate(
+    act_id: str, body: TextIn, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> dict[str, Any]:
+    async with write(c) as u:
+        e = await acts_uc.narrate(u, act_id, body.text)
     return event_dto(e)
 
 
 @router.post("/acts/{act_id}/redo", operation_id="acts_redo")
-def redo(act_id: str, c=Depends(get_container), view: View = Depends(author_view)) -> dict[str, Any]:
-    with write(c) as u:
-        acts_uc.redo(u, act_id)
-    return _detail(c, act_id, view)
+async def redo(act_id: str, c: Container = Depends(get_container), view: View = Depends(author_view)) -> dict[str, Any]:
+    async with write(c) as u:
+        await acts_uc.redo(u, act_id)
+    return await _detail(c, act_id, view)
 
 
 @router.post("/acts/{act_id}/commit", operation_id="acts_commit")
-def commit(act_id: str, c=Depends(get_container), view: View = Depends(author_view)) -> dict[str, Any]:
+async def commit(
+    act_id: str, c: Container = Depends(get_container), view: View = Depends(author_view)
+) -> dict[str, Any]:
     phrases, cues = c.config.channel.action_phrases, c.config.channel.cue_words
-    with read(c) as u:
-        pre = precompute_degraded_summaries(u, c.action_classifier, act_id, phrases=phrases, cues=cues)
-    with write(c) as u:
-        acts_uc.commit_act(u, act_id, classifier=pre, phrases=phrases, cues=cues)
+    async with read(c) as u:
+        pre = await precompute_degraded_summaries(u, c.action_classifier, act_id, phrases=phrases, cues=cues)
+    async with write(c) as u:
+        await acts_uc.commit_act(u, act_id, classifier=pre, phrases=phrases, cues=cues)
     c.after_commit(act_id)
-    return _detail(c, act_id, view)
+    return await _detail(c, act_id, view)
 
 
 @router.post("/acts/{act_id}/directions/suggest", operation_id="acts_suggest")
-def suggest(act_id: str, body: SuggestIn, c=Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
-    with read(c) as u:
-        values, digest, ctx = sug_uc.gather(u, act_id, body.axis)
+async def suggest(
+    act_id: str, body: SuggestIn, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> dict[str, Any]:
+    async with read(c) as u:
+        values, digest, ctx = await sug_uc.gather(u, act_id, body.axis)
     return {
         "axis": body.axis,
         "suggestions": sug_uc.suggest_directions(c.agents.assistant, body.axis, values, digest, ctx),
@@ -291,12 +308,14 @@ def suggest(act_id: str, body: SuggestIn, c=Depends(get_container), _: View = De
 
 
 @router.post("/branches/{branch_id}/advance", operation_id="acts_advance")
-def advance(branch_id: str, body: AdvanceIn, c=Depends(get_container), _: View = Depends(author_view)) -> Any:
+async def advance(
+    branch_id: str, body: AdvanceIn, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> Any:
     if body.dry_run:
-        with read(c) as u:
-            return j(adv_uc.quote_advance(u, branch_id, body.acts, gateway=c.gateway))
-    with write(c) as u:
-        task = adv_uc.create_advance(
+        async with read(c) as u:
+            return j(await adv_uc.quote_advance(u, branch_id, body.acts, gateway=c.gateway))
+    async with write(c) as u:
+        task = await adv_uc.create_advance(
             u, branch_id, acts=body.acts, budget_usd_micros=body.budget_usd_micros, auto_commit=body.auto_commit
         )
     c.runner.submit(
@@ -313,91 +332,98 @@ def advance(branch_id: str, body: AdvanceIn, c=Depends(get_container), _: View =
 
 # ------------------------------------------------------------------ run
 @router.get("/runs/{run_id}", operation_id="acts_run_get")
-def get_run(run_id: str, c=Depends(get_container), view: View = Depends(view_dep)) -> dict[str, Any]:
-    with read(c) as u:
-        r = runs_uc.get_run(u, run_id)
+async def get_run(run_id: str, c: Container = Depends(get_container), view: View = Depends(view_dep)) -> dict[str, Any]:
+    async with read(c) as u:
+        r = await runs_uc.get_run(u, run_id)
     return run_dto(r, is_author=view.is_author)
 
 
 @router.post("/runs/{run_id}/cancel", operation_id="acts_cancel")
-def cancel_run(run_id: str, c=Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
-    with write(c) as u:
-        r = runs_uc.request_cancel(u, run_id, c.coordinator)
+async def cancel_run(
+    run_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> dict[str, Any]:
+    async with write(c) as u:
+        r = await runs_uc.request_cancel(u, run_id, c.coordinator)
     return run_dto(r)
 
 
 @router.post("/runs/{run_id}/human-turn", operation_id="acts_human_turn")
-def human_turn(
-    run_id: str, body: HumanTurnIn, c=Depends(get_container), view: View = Depends(view_dep)
+async def human_turn(
+    run_id: str, body: HumanTurnIn, c: Container = Depends(get_container), view: View = Depends(view_dep)
 ) -> dict[str, Any]:
     if not view.is_author and view.seat_id != body.seat_id:
         raise VisibilityDenied("只能替自己的席位出手")
-    with write(c) as u:
-        r = runs_uc.human_turn(u, run_id, body.seat_id, speech=body.speech, action=body.action)
+    async with write(c) as u:
+        r = await runs_uc.human_turn(u, run_id, body.seat_id, speech=body.speech, action=body.action)
     c.coordinator.signal(run_id, "human_done", body.seat_id)
     return run_dto(r, is_author=view.is_author)
 
 
 @router.post("/runs/{run_id}/skip-turn", operation_id="acts_skip_turn")
-def skip_turn(run_id: str, body: SkipIn, c=Depends(get_container), view: View = Depends(view_dep)) -> dict[str, Any]:
+async def skip_turn(
+    run_id: str, body: SkipIn, c: Container = Depends(get_container), view: View = Depends(view_dep)
+) -> dict[str, Any]:
     if not view.is_author and view.seat_id != body.seat_id:
         raise VisibilityDenied("只能替自己的席位跳过")
-    with write(c) as u:
-        r = runs_uc.skip_turn(u, run_id, body.seat_id, body.mode)
+    async with write(c) as u:
+        r = await runs_uc.skip_turn(u, run_id, body.seat_id, body.mode)
     c.coordinator.signal(run_id, body.mode, body.seat_id)
     return run_dto(r, is_author=view.is_author)
 
 
 # ------------------------------------------------------------------ 子 channel
 @router.post("/acts/{act_id}/sub-channels", status_code=201, operation_id="subchannels_create")
-def open_sub(
-    act_id: str, body: SubChannelIn, c=Depends(get_container), _: View = Depends(author_view)
+async def open_sub(
+    act_id: str, body: SubChannelIn, c: Container = Depends(get_container), _: View = Depends(author_view)
 ) -> dict[str, Any]:
-    with write(c) as u:
-        ch_id = channel_of_act(u, act_id)
-        s = ch_events.open_sub_channel(
+    async with write(c) as u:
+        ch_id = await channel_of_act(u, act_id)
+        s = await ch_events.open_sub_channel(
             u,
-            UowCastProvider(u),
+            RepoCastProvider(u),
             channel_id=ch_id,
             act_id=act_id,
             kind=body.kind,
             member_seat_ids=body.member_seat_ids,
             cue_level=body.cue_level,
             place_hint=body.place_hint,
-            opened_by="agent_request" if body.kind == "private" and _has_request(u, act_id) else "driver",
+            opened_by="agent_request" if body.kind == "private" and await _has_request(u, act_id) else "driver",
         )
     return j(s)
 
 
-def _has_request(u: Any, act_id: str) -> bool:
-    return bool(cq.requests(u, act_id))
+async def _has_request(u: Any, act_id: str) -> bool:
+    return bool(await cq.requests(u, act_id))
 
 
 @sub_router.get("/sub-channels/{sub_id}", operation_id="subchannels_get")
-def get_sub(sub_id: str, c=Depends(get_container), view: View = Depends(view_dep)) -> dict[str, Any]:
-    with read(c) as u:
-        d = cq.sub_channel_detail(u, sub_id, as_seat=None if view.is_author else view.seat_id)
+async def get_sub(sub_id: str, c: Container = Depends(get_container), view: View = Depends(view_dep)) -> dict[str, Any]:
+    async with read(c) as u:
+        d = await cq.sub_channel_detail(u, sub_id, as_seat=None if view.is_author else view.seat_id)
     return {**j(d.sub_channel), "events": [event_dto(e) for e in d.events]}
 
 
 @sub_router.post("/sub-channels/{sub_id}/messages", status_code=201, operation_id="subchannels_message")
-def post_message(
-    sub_id: str, body: MessageIn, c=Depends(get_container), view: View = Depends(view_dep)
+async def post_message(
+    sub_id: str, body: MessageIn, c: Container = Depends(get_container), view: View = Depends(view_dep)
 ) -> dict[str, Any]:
-    with write(c) as u:
-        s = u.sub_channels.get(sub_id)
+    async with write(c) as u:
+        s = await u.sub_channels.get(sub_id)
         if s is None:
             raise NotFound("sub_channel", sub_id)
-        cast = UowCastProvider(u)
+        cast = RepoCastProvider(u)
         if view.is_author and body.seat_id is None:
             if body.result is not None:
                 import fireside_adjudication as adj
 
-                settings = u.channels.get(s.channel_id).settings
-                res = adj.manual_adjudicate(
+                channel = await u.channels.get(s.channel_id)
+                if channel is None:
+                    raise NotFound("channel", s.channel_id)
+                settings = channel.settings
+                res = await adj.manual_adjudicate(
                     u,
                     cast,
-                    UowEntityProbe(u),
+                    RepoEntityProbe(u),
                     channel_id=s.channel_id,
                     act_id=s.act_id,
                     actor_seat_id=body.result.actor_seat_id,
@@ -407,13 +433,13 @@ def post_message(
                     reveal=settings.adjudication.reveal,
                 )
                 return {
-                    "process_event": event_dto(u.events.get(res.process_event_id)),
-                    "result_event": event_dto(u.events.get(res.result_event_id)),
+                    "process_event": event_dto(await u.events.get(res.process_event_id)),
+                    "result_event": event_dto(await u.events.get(res.result_event_id)),
                 }
             kind = body.kind or {"director": "direction_note", "adjudication": "adjudication_process"}.get(
                 s.kind, "narration"
             )
-            e = ch_events.append_event(
+            e = await ch_events.append_event(
                 u,
                 cast,
                 channel_id=s.channel_id,
@@ -425,13 +451,13 @@ def post_message(
             )
             return event_dto(e)
         seat_id = view.seat_id if not view.is_author else body.seat_id
-        if seat_id not in s.member_seat_ids:
+        if seat_id is None or seat_id not in s.member_seat_ids:
             raise VisibilityDenied("你不在这段私下场次里")
-        seat = u.seats.get(seat_id)
+        seat = await u.seats.get(seat_id)
         if seat is None or seat.occupant.kind != "human":
             raise ValidationError("只有真人占据的席位可以在这里发言")
         kind = "ooc" if s.kind == "ooc" else (body.kind if body.kind in ("speech", "action") else "speech")
-        e = ch_events.append_event(
+        e = await ch_events.append_event(
             u,
             cast,
             channel_id=s.channel_id,
@@ -445,17 +471,19 @@ def post_message(
 
 
 @sub_router.post("/sub-channels/{sub_id}/close", operation_id="subchannels_close")
-def close_sub(sub_id: str, body: CloseIn, c=Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
+async def close_sub(
+    sub_id: str, body: CloseIn, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> dict[str, Any]:
     phrases, cues = c.config.channel.action_phrases, c.config.channel.cue_words
     pre = None
     if body.action_phrase not in phrases:
-        with read(c) as u:
-            pre = precompute_degraded_summaries(u, c.action_classifier, sub_id=sub_id, phrases=phrases, cues=cues)
-    with write(c) as u:
-        s, summ = ch_events.close_sub_channel(
+        async with read(c) as u:
+            pre = await precompute_degraded_summaries(u, c.action_classifier, sub_id=sub_id, phrases=phrases, cues=cues)
+    async with write(c) as u:
+        s, summ = await ch_events.close_sub_channel(
             u,
-            UowCastProvider(u),
-            UowEntityProbe(u),
+            RepoCastProvider(u),
+            RepoEntityProbe(u),
             sub_id,
             action_phrase=body.action_phrase,
             cue=body.cue,
@@ -467,35 +495,39 @@ def close_sub(sub_id: str, body: CloseIn, c=Depends(get_container), _: View = De
 
 
 @sub_router.post("/sub-channels/{sub_id}/run", status_code=202, operation_id="subchannels_run")
-def run_sub(sub_id: str, body: RunRoundsIn, c=Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
-    with write(c) as u:
-        s = u.sub_channels.get(sub_id)
+async def run_sub(
+    sub_id: str, body: RunRoundsIn, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> dict[str, Any]:
+    async with write(c) as u:
+        s = await u.sub_channels.get(sub_id)
         if s is None:
             raise NotFound("sub_channel", sub_id)
-        run = runs_uc.start_run(u, s.act_id, sub_channel_id=sub_id, rounds=body.rounds)
+        run = await runs_uc.start_run(u, s.act_id, sub_channel_id=sub_id, rounds=body.rounds)
     _submit_run(c, run)
     return run_dto(run)
 
 
 @router.get("/acts/{act_id}/requests", operation_id="subchannels_requests")
-def list_requests(act_id: str, c=Depends(get_container), _: View = Depends(author_view)) -> list[dict[str, Any]]:
-    with read(c) as u:
-        return [event_dto(e) for e in cq.requests(u, act_id)]
+async def list_requests(
+    act_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> list[dict[str, Any]]:
+    async with read(c) as u:
+        return [event_dto(e) for e in await cq.requests(u, act_id)]
 
 
 @router.post("/acts/{act_id}/requests", status_code=201, operation_id="subchannels_request_create")
-def create_request(
-    act_id: str, body: RequestIn, c=Depends(get_container), view: View = Depends(view_dep)
+async def create_request(
+    act_id: str, body: RequestIn, c: Container = Depends(get_container), view: View = Depends(view_dep)
 ) -> dict[str, Any]:
     seat_id = view.seat_id if not view.is_author else body.seat_id
     if not seat_id:
         raise ValidationError("需要以某个席位的身份申请")
-    with write(c) as u:
-        ch_id = channel_of_act(u, act_id)
-        e = ch_events.request_sub_channel(
+    async with write(c) as u:
+        ch_id = await channel_of_act(u, act_id)
+        e = await ch_events.request_sub_channel(
             u,
-            UowCastProvider(u),
-            UowEntityProbe(u),
+            RepoCastProvider(u),
+            RepoEntityProbe(u),
             channel_id=ch_id,
             act_id=act_id,
             requester_seat_id=seat_id,

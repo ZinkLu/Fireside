@@ -9,7 +9,7 @@
 | **不变式先于功能** | INV-1–INV-10 的测试（V-1a…V-10b）从 M1 起在 CI，功能测试后补也不能让它们变红（`01-milestones.md` 硬规则 2） |
 | **CI 里没有真模型** | 门禁 1–4 只用 `test` 提供方与确定性替身；真模型只出现在 `bench`（非门禁） |
 | **替身放在端口上** | 只替换 `Protocol`（Gateway、Distiller、Clock、Rng、仓储），不 monkeypatch 内部函数 |
-| **领域用内存仓储，集成用真 SQLite** | 领域包单测秒级；集成测试用 `:memory:` 库跑完整迁移与触发器 |
+| **仓储测试用真 SQLite 临时库** | 全部代码异步（D-056），pytest `asyncio_mode = "auto"`；领域纯函数直接测，涉及仓储的用例一律 `await make_env(tmp_path)` 建临时**文件**库（异步多连接下内存库不可靠），跑完整 Alembic 迁移与触发器 |
 | **确定性** | 时间用 `FrozenClock`，随机用 `SeededRng`，模型输出用哈希选择脚本；任何 `sleep` / 墙钟 / 网络都是缺陷 |
 | **测试读设计文档** | 错误码表、SSE 事件表、禁用词表等"文档即规范"的地方，测试直接解析 `design/` 中的表格比对（防漂移） |
 | **金字塔** | 数量级：U/P ≫ I ≫ C ≫ E；E2E 只覆盖金路径与 INV-1 的 DOM 断言 |
@@ -18,11 +18,11 @@
 
 | 类 | 目录 | 命令 | 门禁 | 备注 |
 |---|---|---|---|---|
-| U 单元 | `packages/*/tests/unit/` | `uv run pytest -m unit` | 2 | 领域纯函数；内存仓储 |
+| U 单元 | `packages/*/tests/unit/` | `uv run pytest -m unit` | 2 | 领域纯函数；涉及仓储的用临时库（`make_env`） |
 | P 属性 | `packages/*/tests/property/` | `uv run pytest -m property --hypothesis-profile=ci` | 2 | `ci` profile：`max_examples=300`、`deadline=None`、`derandomize=True` |
 | A 架构 | `backend/tests/arch/` | `uv run lint-imports && uv run pytest tests/arch` | 1 | import-linter + AST 扫描 |
 | D 数据库 | `packages/fireside-store/tests/` | `uv run pytest packages/fireside-store` | 2 | 触发器、约束、迁移、恢复 |
-| I 集成 | `backend/tests/integration/` + `packages/fireside-server/tests/integration/` | `uv run pytest -m integration` | 3 | 容器 + `:memory:` + `TestProvider` |
+| I 集成 | `backend/tests/integration/` + `packages/fireside-server/tests/integration/` | `uv run pytest -m integration` | 3 | 容器 + `tmp_path` 临时库 + `TestProvider` |
 | C 契约 | `packages/fireside-server/tests/contract/` | `uv run pytest -m contract`（内部起 app 跑 schemathesis） | 3 | 另有前端 codegen diff job |
 | G Golden | `packages/fireside-export/tests/golden/` | `uv run pytest -m golden` | 2 | 更新需 `--update-golden` + 评审 |
 | E 端到端 | `frontend/packages/e2e/` | `pnpm e2e`（后端由 Playwright `webServer` 拉起） | 4 | 后端只提供接口（§8） |
@@ -40,7 +40,7 @@ pytest markers 在根 `pyproject.toml` 注册：`unit property integration contr
 | `DeterministicMonologuer` | `fireside_memory.Monologuer` | 输出 = `f"{entity_name}: " + 蒸馏文本`；不删不增 | 同上 |
 | `FrozenClock` | `kernel.Clock` | `now()` 固定；`tick(s)` 前进 | 一切含时间戳 / 过期 / TTL 的用例（邀请过期、环形缓冲 TTL、账本按月聚合） |
 | `SeededRng` | `adjudication.Rng`、降级摘要分类兜底 | `random.Random(seed)` | AC-ADJ-01 |
-| `InMemory*Repository` | 各包仓储 `Protocol` | dict 实现；`UnitOfWork` 替身在 `commit()` 时派发事件、`rollback()` 丢弃 | 领域单测 |
+| `InMemory*Repository` | 各包仓储 `Protocol` | （D-056 后不再使用：仓储测试改用 `fireside_store.testing.make_env` 的临时库，见 §4.1；事件"提交后派发、回滚丢弃"由真 `transaction_scope()` 保证） | — |
 | `RecordingEventBus` | `kernel.EventBus` | 记录发布顺序；可断言"提交前未发布"（AC-KER-02） | 用例事务边界测试 |
 | `ImmediateTaskRunner` | `server.TaskRunner` | `submit` 时同步 `await` 执行，便于集成测试不等待 | server 集成测试 |
 | `SseSink` | `Broadcaster` 的订阅者 | 收集帧到列表，带 `ViewContext` | T-SRV-05/07/09 |
@@ -81,7 +81,7 @@ class DeterministicMonologuer:                   # 实现 memory.Monologuer
 | 夹具 | 提供 |
 |---|---|
 | `clock` | `FrozenClock(2026-01-01T00:00:00Z)` |
-| `db` | `Database(":memory:")` + 全部迁移；每测试新建 |
+| `db` | `Database(tmp_path / "fireside.db")` + `await db.migrate()`（Alembic）；每测试新建 |
 | `container(db, clock)` | `Container(settings, config, overrides={clock, provider: TestProvider, db})`，`ImmediateTaskRunner` |
 | `world_with_cast(container)` | 世界 + 4 角色（含 1 条 `initial_beliefs` 为假）+ 6 条世界 fact（含 1 secret、1 `hostile_to`、1 `owns` 物件、2 单值谓词） |
 | `channel_screenwriter(world_with_cast)` | 编剧预设、3 个 Agent 席位 + 1 空席、驱动席 = owner；返回 `channel, branch, seats` |
@@ -90,6 +90,18 @@ class DeterministicMonologuer:                   # 实现 memory.Monologuer
 | `forked_pair(committed_lineage)` | 在第 `k` 幕 `branch_from`，两条各推 2 幕 |
 | `api(container)` | `httpx.AsyncClient(app=create_app(...))`；`api.as_seat(seat_id)` 返回带查询参数的副本 |
 | `sse(container)` | `SseSink` 工厂 |
+
+各包共享的仓储级夹具在 `fireside_store.testing`（D-056）：
+
+```python
+async def test_x(tmp_path):
+    env = await make_env(tmp_path)            # Env(db, repos, clock: FrozenClock, bus, events: 已派发事件列表)
+    s = await seed(env)                       # 灰港小世界 + 一部剧本 + 首幕草稿 → Seeded(world_id, channel_id, branch_id, act_id, …)
+    async with env.write() as repos:          # 一个写事务：块结束提交、异常回滚；提交后事件进 env.events
+        await some_use_case(repos, s.act_id, ...)
+    async with env.read() as repos:           # 只读，不开事务；退出时关闭会话，下一次读看到最新数据
+        assert await repos.acts.get(s.act_id) is not None
+```
 
 ### 4.2 hypothesis 策略（`backend/tests/strategies.py`）
 
@@ -173,7 +185,7 @@ fireside_memory.domain.vocab:ACTION_PHRASES   # Final[tuple[str, ...]]，误报�
 
 | 扫描 | 方法 | 对应 |
 |---|---|---|
-| 表白名单 | 对 `:memory:` 库跑全部迁移后读 `sqlite_master`，与 `tests/arch/allow/tables.toml` 比对：每张表必须登记且带类别 `asset \| attribute \| structure \| meta \| cache \| system`；`asset` 类别必须**恰等于** `{facts, fact_terminations, events}`；`annotation*` 必须为 `meta` | V-4a |
+| 表白名单 | 对临时库（`tmp_path`）跑全部迁移后读 `sqlite_master`，与 `tests/arch/allow/tables.toml` 比对：每张表必须登记且带类别 `asset \| attribute \| structure \| meta \| cache \| system`；`asset` 类别必须**恰等于** `{facts, fact_terminations, events}`；`annotation*` 必须为 `meta` | V-4a |
 | OpenAPI 字段名 | `openapi_document(create_app(...))` 递归 `components.schemas.*.properties` 与 inline schema 的键名，正则 `/score\|rating\|grade\|rank\|quality/i` | V-8b、AC-SRV-06、AC-INS-08 |
 | 错误码对照 | 解析 `design/30-contracts/04-errors.md` 表格 → 与 `ErrorCode` 与 `HTTP_STATUS_BY_CODE` 三方一致 | AC-KER-03 |
 | SSE 事件名对照 | 解析 `02-sse-events.md` 事件列 → 与 `server.sse.mapping` 的输出名集合一致 | T-SRV 侧 |
@@ -316,5 +328,5 @@ jobs:
 | flaky | 禁用 `pytest-rerunfailures`；出现偶发失败：先修确定性（时钟 / 随机 / 竟态），修不掉的加 `@pytest.mark.quarantine` + issue 链接，最长 7 天，隔离期间从门禁排除但每日报告 |
 | 模型非确定性 | 只允许出现在 `bench`；任何门禁测试若依赖真模型即为缺陷 |
 | 测试数据 | 一律夹具生成，不落 fixture JSON（示例世界与 golden 除外） |
-| 速度 | 单个单测 > 200 ms 需说明；集成测试用 `:memory:`；E2E 用示例世界最小路径 |
+| 速度 | 单个单测 > 200 ms 需说明；集成测试用 `tmp_path` 临时文件库；E2E 用示例世界最小路径 |
 | 命名 | `test_<行为>_<条件>_<期望>`；每个测试 docstring 首行写 `AC-…` 或 `V-…` 或 `T-…` 编号，便于用 `pytest --collect-only` 生成覆盖矩阵（`tests/tools/coverage_matrix.py` 输出 AC → 测试清单，评审时对照 `02-acceptance-criteria.md`） |

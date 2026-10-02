@@ -1,24 +1,25 @@
 """RulebookImporter（11-import.md §4.4）+ Chunker（Q-013）。
 
-``start_rulebook_import(uow, …)``：类型与策略校验 → 建 job 与（新）世界 → 切块入库（parsing）。不调模型。
-``RulebookImporter.step(uow_factory, job_id)``：只读 uow 取块与上下文 → **事务外**调用抽取（模型）→ 新开短写 uow
-落审阅项、标块、发进度。单块输出不合法 → 该块 failed 并继续；提供方不可用 → job failed、cursor 保留，可 resume。
+``start_rulebook_import(repos, …)``：类型与策略校验 → 建 job 与（新）世界 → 切块入库（parsing）。不调模型、不开事务。
+``RulebookImporter.step(repos, transaction, job_id)``：只读取块与上下文（不开事务）→ **事务外**调用抽取（模型）→
+``async with transaction():`` 短写事务落审阅项、标块、发进度。单块输出不合法 → 该块 failed 并继续；
+提供方不可用 → job failed、cursor 保留，可 resume。
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
 import re
-from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import PurePath
-from typing import Any
 
 from fireside_kernel.errors import DomainError, ErrorCode, ProviderError
+from fireside_kernel.repositories import TransactionScope
 from fireside_world.application import worlds as world_app
-from fireside_world.domain.model import Origin
+from fireside_world.domain.model import Origin, ProfilePatch
 
 from fireside_import.application.common import (
     NameIndex,
@@ -30,21 +31,23 @@ from fireside_import.application.common import (
     progress,
     resolve_by_name,
     structural_conflict,
+    world_view,
 )
 from fireside_import.config import ImportConfig
 from fireside_import.domain.errors import invalid, policy, too_large
-from fireside_import.domain.extraction import ExtractionContext, RulebookExtraction
+from fireside_import.domain.extraction import ExtractionContext, RulebookExtraction, SourceSpan
 from fireside_import.domain.job import (
     Chunk,
     ImportItem,
     ImportJob,
+    ImportMode,
     ItemConflict,
     ProposedEntity,
     ProposedFact,
     StructuredByName,
 )
 from fireside_import.domain.normalize import decode_text, entity_dedupe_key, fact_dedupe_key
-from fireside_import.domain.ports import Extractor, FileStore, PdfTextExtractor
+from fireside_import.domain.ports import Extractor, FileStore, ImportRepos, PdfTextExtractor
 
 logger = logging.getLogger(__name__)
 
@@ -90,9 +93,8 @@ def _split_long(paragraph: str, limit: int) -> list[str]:
     return out
 
 
-def split_chunks(text: str, *, limit: int = 2000) -> list[ChunkSpec]:
-    """1) 按 #..#### 标题切节并记 section_path；2) 节 > limit → 按空行段落累加，单段 > limit → 按句切；
-    3) 块前缀 section_path（不计入 limit）。"""
+def _split_sections(text: str) -> list[tuple[tuple[str, ...], list[str]]]:
+    """按 #..#### 标题切节，记 section_path；空节丢弃。"""
     sections: list[tuple[tuple[str, ...], list[str]]] = []
     path: list[tuple[int, str]] = []
     cur: list[str] = []
@@ -110,23 +112,35 @@ def split_chunks(text: str, *, limit: int = 2000) -> list[ChunkSpec]:
             cur.append(line)
     if any(x.strip() for x in cur):
         sections.append((cur_path, cur))
+    return sections
+
+
+def _pack_body(body: str, limit: int) -> list[str]:
+    """节正文 > limit → 按空行段落累加，单段 > limit → 按句切。"""
+    if len(body) <= limit:
+        return [body]
+    paras = [p.strip() for p in re.split(r"\n\s*\n", body) if p.strip()]
+    out: list[str] = []
+    buf = ""
+    for p in paras:
+        pieces = [p] if len(p) <= limit else _split_long(p, limit)
+        for piece in pieces:
+            if buf and len(buf) + 2 + len(piece) > limit:
+                out.append(buf)
+                buf = ""
+            buf = f"{buf}\n\n{piece}" if buf else piece
+    if buf:
+        out.append(buf)
+    return out
+
+
+def split_chunks(text: str, *, limit: int = 2000) -> list[ChunkSpec]:
+    """1) 按 #..#### 标题切节并记 section_path；2) 节 > limit → 按空行段落累加，单段 > limit → 按句切；
+    3) 块前缀 section_path（不计入 limit）。"""
     out: list[ChunkSpec] = []
-    for sec_path, lines in sections:
-        body = "\n".join(lines).strip()
-        if len(body) <= limit:
+    for sec_path, lines in _split_sections(text):
+        for body in _pack_body("\n".join(lines).strip(), limit):
             out.append(ChunkSpec(index=len(out), section_path=sec_path, body=body))
-            continue
-        paras = [p.strip() for p in re.split(r"\n\s*\n", body) if p.strip()]
-        buf = ""
-        for p in paras:
-            pieces = [p] if len(p) <= limit else _split_long(p, limit)
-            for piece in pieces:
-                if buf and len(buf) + 2 + len(piece) > limit:
-                    out.append(ChunkSpec(index=len(out), section_path=sec_path, body=buf))
-                    buf = ""
-                buf = f"{buf}\n\n{piece}" if buf else piece
-        if buf:
-            out.append(ChunkSpec(index=len(out), section_path=sec_path, body=buf))
     return out
 
 
@@ -154,8 +168,8 @@ def check_upload(filename: str, data: bytes, config: ImportConfig, *, allow_pdf:
     return ext
 
 
-def start_rulebook_import(
-    uow: Any,
+async def start_rulebook_import(
+    repos: ImportRepos,
     data: bytes,
     *,
     filename: str,
@@ -172,9 +186,9 @@ def start_rulebook_import(
     if ext == "pdf":
         if pdf is None:
             raise invalid("PDF 导入需要安装 fireside[pdf-import]", {"filename": filename})
-        text = pdf.extract(data)
+        text = await asyncio.to_thread(pdf.extract, data)
     else:
-        text = decode_text(data, filename=filename)
+        text = await asyncio.to_thread(decode_text, data, filename=filename)
     if ext == "json":
         try:
             obj = json.loads(text)
@@ -182,51 +196,65 @@ def start_rulebook_import(
             obj = None
         if isinstance(obj, dict) and "fireside_exchange" in obj:
             raise invalid("这是 Fireside 交换文档，请用模组加载入口", {"filename": filename})
-    specs = split_chunks(text, limit=config.chunk_max_chars)
+    specs = await asyncio.to_thread(split_chunks, text, limit=config.chunk_max_chars)
     if not specs:
         raise invalid("文件里没有可以读取的文字", {"filename": filename})
-    mode = "merge" if into_world_id else "new_world"
+    mode: ImportMode = "merge" if into_world_id else "new_world"
     mime = {"pdf": "application/pdf", "json": "application/json"}.get(
         ext, "text/markdown" if ext in ("md", "markdown") else "text/plain"
     )
     job = new_job(
-        uow,
+        repos,
         kind="rulebook",
         mode=mode,
         filename=filename,
         data=data,
-        mime=mime,  # type: ignore[arg-type]
+        mime=mime,
         allow_pdf=pdf_allowed,
         title=name,
     )
+    wv = world_view(repos)
     if into_world_id:
-        world_app.get_world(uow, into_world_id)
+        await world_app.get_world(wv, into_world_id)
         world_id = into_world_id
     else:
-        w = world_app.create_world(
-            uow, name=name or PurePath(filename).stem or "导入的世界", origin=Origin(kind="imported", source_ref=job.id)
+        w = await world_app.create_world(
+            wv, name=name or PurePath(filename).stem or "导入的世界", origin=Origin(kind="imported", source_ref=job.id)
         )
         world_id = w.id
     if files is not None:
-        ref = files.put(job.id, f"source.{ext}", data, mime)
+        ref = await asyncio.to_thread(files.put, job.id, f"source.{ext}", data, mime)
         job = replace(job, source=replace(job.source, stored_ref=ref))
     job = replace(job, world_id=world_id, stats=replace(job.stats, chunks_total=len(specs))).to(
-        "parsing", uow.clock.now()
+        "parsing", repos.clock.now()
     )
-    uow.imports.add_job(job)
-    uow.imports.upsert_chunks(
-        [Chunk(job_id=job.id, index=s.index, section_path=s.section_path, text=s.text, sha256=s.sha256) for s in specs]
+    await repos.imports.add_job(job)
+    await repos.imports.upsert_chunks(
+        [Chunk(job_id=job.id, index=c.index, section_path=c.section_path, text=c.text, sha256=c.sha256) for c in specs]
     )
-    progress(uow, job, "parsing")
+    progress(repos, job, "parsing")
     logger.info("rulebook import started job=%s world=%s chunks=%d", job.id, world_id, len(specs))
     return job
 
 
 # ====================================================================== step
-def _excerpt(chunk: Chunk, span: Any) -> str:
+def _target_world(job: ImportJob) -> str:
+    if job.world_id is None:
+        raise invalid("这次导入没有目标世界", {"job_id": job.id})
+    return job.world_id
+
+
+def _excerpt(chunk: Chunk, span: SourceSpan | None) -> str:
     if span is not None and 0 <= span.start < span.end <= len(chunk.text):
         return chunk.text[span.start : span.end]
     return chunk.text[:200]
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Prepared:
+    job: ImportJob
+    chunk: Chunk | None = None
+    ctx: ExtractionContext | None = None
 
 
 class RulebookImporter:
@@ -237,47 +265,45 @@ class RulebookImporter:
         self.extractor = extractor
 
     # ---------------------------------------------------------------- 读
-    def _prepare(
-        self, uow_factory: Callable[..., Any], job_id: str
-    ) -> tuple[ImportJob, Chunk | None, ExtractionContext | None]:
-        with uow_factory(readonly=True) as u:
-            job = get_job(u, job_id)
-            if job.status != "parsing":
-                return job, None, None
-            chunk = u.imports.next_pending_chunk(job_id)
-            if chunk is None:
-                return job, None, None
-            w = u.worlds.get(job.world_id) if job.world_id else None
-            if w is None:
-                return job, chunk, None
-            known = [e.name for e in u.entities.list(job.world_id)]
-            known += [
-                it.entity.name
-                for it in u.imports.list_items(job_id, kind="entity", limit=10_000)
-                if it.entity and it.status in ("proposed", "accepted")
-            ]
-            ctx = ExtractionContext(
-                world_name=w.name,
-                known_entities=tuple(dict.fromkeys(known)),
-                section_path=chunk.section_path,
-                job_id=job_id,
-                world_id=job.world_id,
-            )
-            return job, chunk, ctx
+    async def _prepare(self, repos: ImportRepos, job_id: str) -> _Prepared:
+        """只读（不开事务）：取下一块与抽取上下文。"""
+        job = await get_job(repos, job_id)
+        if job.status != "parsing":
+            return _Prepared(job=job)
+        chunk = await repos.imports.next_pending_chunk(job_id)
+        if chunk is None:
+            return _Prepared(job=job)
+        w = await repos.worlds.get(job.world_id) if job.world_id else None
+        if w is None or job.world_id is None:
+            return _Prepared(job=job, chunk=chunk)
+        known = [e.name for e in await repos.entities.list(job.world_id)]
+        known += [
+            it.entity.name
+            for it in await repos.imports.list_items(job_id, kind="entity", limit=10_000)
+            if it.entity and it.status in ("proposed", "accepted")
+        ]
+        ctx = ExtractionContext(
+            world_name=w.name,
+            known_entities=tuple(dict.fromkeys(known)),
+            section_path=chunk.section_path,
+            job_id=job_id,
+            world_id=job.world_id,
+        )
+        return _Prepared(job=job, chunk=chunk, ctx=ctx)
 
-    def step(self, uow_factory: Callable[..., Any], job_id: str) -> bool:
-        """处理一块；返回是否还有下一块。"""
-        job, chunk, ctx = self._prepare(uow_factory, job_id)
+    async def step(self, repos: ImportRepos, transaction: TransactionScope, job_id: str) -> bool:
+        """处理一块；返回是否还有下一块。模型调用在任何写事务之外。"""
+        prep = await self._prepare(repos, job_id)
+        job, chunk, ctx = prep.job, prep.chunk, prep.ctx
         if job.status != "parsing":
             logger.info("rulebook step skipped job=%s status=%s", job_id, job.status)
             return False
         if chunk is None:
-            with uow_factory() as u:
-                cur = get_job(u, job_id)
-                cur = cur.to("proposed", u.clock.now())
-                u.imports.update_job(cur)
-                progress(u, cur, "proposed")
-                u.commit()
+            async with transaction():
+                cur = await get_job(repos, job_id)
+                cur = cur.to("proposed", repos.clock.now())
+                await repos.imports.update_job(cur)
+                progress(repos, cur, "proposed")
             logger.info(
                 "rulebook parsing finished job=%s done=%d failed=%d",
                 job_id,
@@ -286,56 +312,55 @@ class RulebookImporter:
             )
             return False
         if ctx is None:
-            with uow_factory() as u:
-                u.imports.update_job(
-                    get_job(u, job_id).failed(
-                        u.clock.now(), ErrorCode.E_NOT_FOUND.value, "目标世界已不存在", chunk.index
+            async with transaction():
+                await repos.imports.update_job(
+                    (await get_job(repos, job_id)).failed(
+                        repos.clock.now(), ErrorCode.E_NOT_FOUND.value, "目标世界已不存在", chunk.index
                     )
                 )
-                u.commit()
             logger.warning("rulebook job=%s target world gone; job failed", job_id)
             return False
+        logger.debug("rulebook extract job=%s chunk=%d chars=%d", job_id, chunk.index, len(chunk.text))
         try:
-            out = self.extractor.extract_rulebook(chunk.text, ctx)  # 模型调用：不在任何写事务内
+            out = await self.extractor.extract_rulebook(chunk.text, ctx)  # 模型调用：不在任何写事务内
         except ProviderError as exc:
             if exc.code == ErrorCode.E_MODEL_OUTPUT_INVALID:
-                return self._chunk_failed(uow_factory, job_id, chunk, exc.message)
-            with uow_factory() as u:
-                cur = get_job(u, job_id).with_stats(u.clock.now(), extract_calls=1)
-                u.imports.update_job(cur.failed(u.clock.now(), exc.code.value, exc.message, chunk.index))
-                u.commit()
+                return await self._chunk_failed(repos, transaction, job_id, chunk, exc.message)
+            async with transaction():
+                cur = (await get_job(repos, job_id)).with_stats(repos.clock.now(), extract_calls=1)
+                await repos.imports.update_job(cur.failed(repos.clock.now(), exc.code.value, exc.message, chunk.index))
             logger.warning(
                 "rulebook job=%s provider failure at chunk=%d (%s); cursor kept", job_id, chunk.index, exc.code
             )
             return False
         except (DomainError, ValueError) as exc:
-            return self._chunk_failed(uow_factory, job_id, chunk, str(exc))
-        with uow_factory() as u:
-            self._write(u, job_id, chunk, out)
-            u.commit()
+            return await self._chunk_failed(repos, transaction, job_id, chunk, str(exc))
+        async with transaction():
+            await self._write(repos, job_id, chunk, out)
         return True
 
-    def _chunk_failed(self, uow_factory: Callable[..., Any], job_id: str, chunk: Chunk, error: str) -> bool:
-        with uow_factory() as u:
-            u.imports.mark_chunk(job_id, chunk.index, "failed", error[:500])
-            cur = get_job(u, job_id).with_stats(u.clock.now(), chunks_failed=1, extract_calls=1)
+    async def _chunk_failed(
+        self, repos: ImportRepos, transaction: TransactionScope, job_id: str, chunk: Chunk, error: str
+    ) -> bool:
+        async with transaction():
+            await repos.imports.mark_chunk(job_id, chunk.index, "failed", error[:500])
+            cur = (await get_job(repos, job_id)).with_stats(repos.clock.now(), chunks_failed=1, extract_calls=1)
             cur = replace(cur, cursor=replace(cur.cursor, next_chunk_index=chunk.index + 1))
-            u.imports.update_job(cur)
-            progress(u, cur, "parsing")
-            u.commit()
+            await repos.imports.update_job(cur)
+            progress(repos, cur, "parsing")
         logger.warning("rulebook chunk failed job=%s chunk=%d: %s", job_id, chunk.index, error[:200])
         return True
 
     # ---------------------------------------------------------------- 写
-    def _write(self, u: Any, job_id: str, chunk: Chunk, out: RulebookExtraction) -> None:
-        job = get_job(u, job_id)
-        now = u.clock.now()
-        world_id = job.world_id
-        names = NameIndex(u.entities.list(world_id))
-        for it in u.imports.list_items(job_id, kind="entity", limit=10_000):
+    async def _write(self, repos: ImportRepos, job_id: str, chunk: Chunk, out: RulebookExtraction) -> None:
+        job = await get_job(repos, job_id)
+        now = repos.clock.now()
+        world_id = _target_world(job)
+        names = NameIndex(await repos.entities.list(world_id))
+        for it in await repos.imports.list_items(job_id, kind="entity", limit=10_000):
             if it.entity and it.status in ("proposed", "accepted"):
                 names.add(it.id, it.entity.kind, it.entity.name, it.entity.aliases)
-        world_facts = effective_world_facts(u, world_id)
+        world_facts = await effective_world_facts(repos, world_id)
         items: list[ImportItem] = []
         seen_keys: set[str] = set()
         for e in out.entities:
@@ -350,10 +375,18 @@ class RulebookImporter:
                 aliases=tuple(e.aliases),
                 summary=e.summary,
                 attributes=dict(e.attributes),
-                profile=e.profile.model_dump() if e.profile else None,
+                profile=ProfilePatch(
+                    persona=e.profile.persona,
+                    voice=e.profile.voice,
+                    motivation=e.profile.motivation,
+                    initial_beliefs=tuple(e.profile.initial_beliefs),
+                    play_notes=e.profile.play_notes,
+                )
+                if e.profile
+                else None,
             )
             items.append(make_item(job, now, entity=p, chunk_index=chunk.index))
-        new_names = NameIndex(u.entities.list(world_id))  # 仅已落库实体用于冲突判断
+        new_names = NameIndex(await repos.entities.list(world_id))  # 仅已落库实体用于冲突判断
         for f in out.facts:
             sb = None
             if f.structured is not None:
@@ -374,7 +407,11 @@ class RulebookImporter:
             )
             key = fact_dedupe_key(f.statement)
             excerpt = _excerpt(chunk, f.source_span)
-            if key in seen_keys or duplicate_of(u, world_id, p) is not None or u.imports.items_by_dedupe(job_id, key):
+            if (
+                key in seen_keys
+                or await duplicate_of(repos, world_id, p) is not None
+                or await repos.imports.items_by_dedupe(job_id, key)
+            ):
                 items.append(
                     make_item(
                         job,
@@ -404,8 +441,8 @@ class RulebookImporter:
                 )
                 continue
             items.append(make_item(job, now, fact=p, chunk_index=chunk.index, source_excerpt=excerpt))
-        u.imports.add_items(items)
-        u.imports.mark_chunk(job_id, chunk.index, "done")
+        await repos.imports.add_items(items)
+        await repos.imports.mark_chunk(job_id, chunk.index, "done")
         st = {"proposed": 0, "rejected": 0, "conflicted": 0}
         for it in items:
             st[it.status] = st.get(it.status, 0) + 1
@@ -418,8 +455,8 @@ class RulebookImporter:
             items_conflicted=st["conflicted"],
         )
         cur = replace(cur, cursor=replace(cur.cursor, next_chunk_index=chunk.index + 1))
-        u.imports.update_job(cur)
-        progress(u, cur, "parsing")
+        await repos.imports.update_job(cur)
+        progress(repos, cur, "parsing")
         logger.info(
             "rulebook chunk done job=%s chunk=%d entities=%d facts=%d items=%s",
             job_id,

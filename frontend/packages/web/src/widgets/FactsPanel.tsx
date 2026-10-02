@@ -1,4 +1,4 @@
-import type { Entity, Fact } from "@fireside/api-client";
+import type { Entity, Fact, Knowledge } from "@fireside/api-client";
 import { terms, type AsSeat } from "@fireside/domain";
 import { Badge, Button, Drawer, List, Select, TextInput } from "@fireside/ui";
 import { useState } from "react";
@@ -7,8 +7,10 @@ import { FactActions } from "../features/factActions";
 import { QueryState } from "../shared/ui/QueryState";
 
 function knowsText(f: Fact, names: Map<string, string>) {
-  if (f.knowledge.scope === "common") return "所有人知道";
-  return `只有${(f.knowledge.known_by ?? []).map((id) => names.get(id) ?? "某人").join("、") || "驱动席"}知道`;
+  // 线上的 knowledge 可能缺 known_by，按空处理。
+  const knowledge: Partial<Knowledge> = f.knowledge;
+  if (knowledge.scope === "common") return "所有人知道";
+  return `只有${(knowledge.known_by ?? []).map((id) => names.get(id) ?? "某人").join("、") || "驱动席"}知道`;
 }
 
 function FactDetailDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
@@ -19,7 +21,7 @@ function FactDetailDrawer({ id, onClose }: { id: string | null; onClose: () => v
         {(d) => (
           <div>
             <p>{d.statement}</p>
-            {d.references ? <p>被提到 {d.references.count} 次{d.references.last_depth ? `，最近在第 ${d.references.last_depth} 幕` : ""}</p> : null}
+            {d.references ? <p>被提到 {d.references.count} 次{d.references.last_depth ? `，最近在第 ${String(d.references.last_depth)} 幕` : ""}</p> : null}
             <h4>修订记录</h4>
             <List items={d.revision_chain ?? []} itemKey={(f) => f.id} empty="没有修订" render={(f) => f.statement} />
             <h4>不再作数的记录</h4>
@@ -64,15 +66,15 @@ export function FactsPanel({
             empty="这里还没有设定——推一幕，或手写一条"
             render={(f) => (
               <div>
-                {showLayer ? <Badge>{f.layer === "world" ? "世" : "此"}</Badge> : null} {f.statement}　<small>{knowsText(f, names)}</small>
-                {f.effective === false || f.terminated_at_act ? <small>　不再作数</small> : null}{" "}
-                <Button onClick={() => setDetail(f.id)}>详情</Button> {editable ? <FactActions fact={f} characters={characters} /> : null}
+                {showLayer ? <Badge>{f.layer === "world" ? "世" : "此"}</Badge> : null} {f.statement}{"\u3000"}<small>{knowsText(f, names)}</small>
+                {f.effective === false || f.terminated_at_act ? <small>{"\u3000"}不再作数</small> : null}{" "}
+                <Button onClick={() => { setDetail(f.id); }}>详情</Button> {editable ? <FactActions fact={f} characters={characters} /> : null}
               </div>
             )}
           />
         )}
       </QueryState>
-      {detail ? <FactDetailDrawer id={detail} onClose={() => setDetail(null)} /> : null}
+      {detail ? <FactDetailDrawer id={detail} onClose={() => { setDetail(null); }} /> : null}
     </section>
   );
 }

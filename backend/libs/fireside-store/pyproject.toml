@@ -22,6 +22,10 @@ dependencies = [
     "fireside-access",
     "pydantic>=2.9.0",
     "pillow>=11.0.0",
+    "sqlalchemy[asyncio]>=2.0.43",
+    "aiosqlite>=0.21.0",
+    "alembic>=1.16.5",
+    "greenlet>=3.2.4",
 ]
 
 [tool.uv.sources]

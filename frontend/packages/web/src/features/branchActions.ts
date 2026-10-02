@@ -5,7 +5,7 @@ import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
 import { useChannelScope } from "../shared/view/channelScope";
 
-export function useBranchActions(onNavigate: (branchId: string) => void) {
+export function useBranchActions(onNavigate?: (branchId: string) => void) {
   const c = useClient();
   const { channelId } = useChannelScope();
   const keys = [qk.timeline(channelId), ["channels"], ["screen", channelId]];
@@ -22,11 +22,11 @@ export function useBranchActions(onNavigate: (branchId: string) => void) {
           throw e;
         }
       },
-      { invalidate: keys, onSuccess: (b) => onNavigate(b.id) },
+      { invalidate: keys, onSuccess: (b) => { onNavigate?.(b.id); } },
     ),
     redraft: useAction((actId: string) => c.POST<RedraftResult>(`/acts/${actId}/redraft`, { body: {} }), {
       invalidate: keys,
-      onSuccess: (r) => onNavigate(r.branch.id),
+      onSuccess: (r) => { onNavigate?.(r.branch.id); },
     }),
     rename: useAction((v: { id: string; name: string }) => c.PATCH(`/branches/${v.id}`, { body: { name: v.name } }), { invalidate: keys }),
     abandon: useAction((id: string) => c.PATCH(`/branches/${id}`, { body: { status: "abandoned" } }), { invalidate: keys }),

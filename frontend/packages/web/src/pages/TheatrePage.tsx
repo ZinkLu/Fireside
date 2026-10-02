@@ -43,13 +43,13 @@ export function TheatrePage() {
   return (
     <main>
       <header>
-        你是 {viewMode.displayName} <Button onClick={() => setKnowOpen(!knowOpen)}>我所知</Button>{" "}
+        你是 {viewMode.displayName} <Button onClick={() => { setKnowOpen(!knowOpen); }}>我所知</Button>{" "}
         {!viewMode.locked ? <Button onClick={() => void exit()}>退出</Button> : null}
       </header>
       <QueryState q={model.screen}>{(s) => <ScriptPaper screen={s} seatName={seatName} />}</QueryState>
       <HandTray detail={detail} seats={seats} nameOf={nameOf} />
       {knowOpen && channel && branchId ? (
-        <Drawer open onClose={() => setKnowOpen(false)} title="我所知">
+        <Drawer open onClose={() => { setKnowOpen(false); }} title="我所知">
           <FactsPanel worldId={channel.world_id} query={{ effective: "true", branch: branchId, channel: channelId }} asSeat={asSeat} editable={false} showLayer={false} />
         </Drawer>
       ) : null}

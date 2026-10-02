@@ -1,4 +1,4 @@
-"""insight 仓储：reminders（09-insight.md §3.1 ReminderRepository）。
+"""insight 仓储（ORM）：reminders（09-insight.md §3.1 ReminderRepository）。
 
 ``upsert_by_key``：同幕同 ``dedup_key`` 只保留一条；已存在者**保留原状态与 id**（dismissed / used 不被重算覆盖），
 只刷新文本与引用。
@@ -7,116 +7,97 @@
 from __future__ import annotations
 
 import logging
-import sqlite3
 from collections.abc import Sequence
+from dataclasses import replace
 
-from fireside_insight.domain.reminder import Reminder
+from fireside_insight.domain.reminder import Reminder, ReminderTiming
+from sqlalchemy import delete, select, update
 
-from fireside_store.repos.base import SqliteRepo, iso, jdump, jload, parse_iso, placeholders
+from fireside_store.entities.insight import ReminderData, ReminderEntity
+from fireside_store.orm.repository import BaseEntityRepository
 
 logger = logging.getLogger(__name__)
 
 
-def _row(r: sqlite3.Row) -> Reminder:
-    d = jload(r["data_json"], {})
-    return Reminder(
-        id=r["id"],
-        channel_id=r["channel_id"],
-        act_id=r["act_id"],
-        timing=r["timing"],
-        kind=r["kind"],
-        text=d.get("text", ""),
-        fact_ids=tuple(d.get("fact_ids", ())),
-        entity_ids=tuple(d.get("entity_ids", ())),
-        annotation_id=d.get("annotation_id"),
-        status=r["status"],
-        created_at=parse_iso(r["created_at"]),  # type: ignore[arg-type]
-    )
+class SqlReminderRepository(BaseEntityRepository[ReminderEntity]):
+    async def get(self, reminder_id: str) -> Reminder | None:
+        e = await self._get_entity(reminder_id)
+        return e.to_domain() if e else None
 
-
-def _data(r: Reminder) -> str:
-    return jdump(
-        {
-            "text": r.text,
-            "fact_ids": list(r.fact_ids),
-            "entity_ids": list(r.entity_ids),
-            "annotation_id": r.annotation_id,
-        }
-    )
-
-
-class SqliteReminderRepository(SqliteRepo):
-    def get(self, reminder_id: str) -> Reminder | None:
-        r = self.one("SELECT * FROM reminders WHERE id=?", (reminder_id,))
-        return _row(r) if r else None
-
-    def list_for_act(self, act_id: str, timing: str | None = None) -> list[Reminder]:
+    async def list_for_act(self, act_id: str, timing: ReminderTiming | None = None) -> list[Reminder]:
+        r = ReminderEntity
+        stmt = select(r).where(r.act_id == act_id)
         if timing:
-            rows = self.all(
-                "SELECT * FROM reminders WHERE act_id=? AND timing=? ORDER BY created_at, id", (act_id, timing)
-            )
+            stmt = stmt.where(r.timing == timing).order_by(r.created_at, r.id)
         else:
-            rows = self.all("SELECT * FROM reminders WHERE act_id=? ORDER BY timing DESC, created_at, id", (act_id,))
-        return [_row(r) for r in rows]
+            stmt = stmt.order_by(r.timing.desc(), r.created_at, r.id)  # pre 在 post 之前（文本降序）
+        rows = await self._execute(stmt)
+        return [e.to_domain() for e in rows.scalars()]
 
-    def upsert_by_key(self, items: Sequence[Reminder]) -> list[Reminder]:
-        out: list[Reminder] = []
+    async def _existing(self, act_id: str, keys: Sequence[str]) -> dict[str, Reminder]:
+        r = ReminderEntity
+        rows = await self._execute(select(r).where(r.act_id == act_id, r.dedup_key.in_(list(keys))))
+        return {e.dedup_key: e.to_domain() for e in rows.scalars()}
+
+    async def upsert_by_key(self, items: Sequence[Reminder]) -> list[Reminder]:
+        if not items:
+            return []
+        by_act: dict[str, list[Reminder]] = {}
         for it in items:
-            key = it.dedup_key
-            r = self.one("SELECT * FROM reminders WHERE act_id=? AND dedup_key=?", (it.act_id, key))
-            if r is None:
-                self.exec(
-                    "INSERT INTO reminders(id, channel_id, act_id, timing, kind, dedup_key, status, data_json,"
-                    " created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                    (
-                        it.id,
-                        it.channel_id,
-                        it.act_id,
-                        it.timing,
-                        it.kind,
-                        key,
-                        it.status,
-                        _data(it),
-                        iso(it.created_at),
-                    ),
-                )
+            by_act.setdefault(it.act_id, []).append(it)
+        existing: dict[tuple[str, str], Reminder] = {}
+        for act_id, group in by_act.items():
+            found = await self._existing(act_id, [it.dedup_key for it in group])
+            existing.update({(act_id, k): v for k, v in found.items()})
+        out: list[Reminder] = []
+        inserted = 0
+        for it in items:
+            old = existing.get((it.act_id, it.dedup_key))
+            if old is None:
+                await self._add_entity(ReminderEntity.from_domain(it))
+                existing[(it.act_id, it.dedup_key)] = it
+                inserted += 1
                 out.append(it)
-            else:
-                existing = _row(r)
-                self.exec("UPDATE reminders SET data_json=? WHERE id=?", (_data(it), existing.id))
-                out.append(
-                    Reminder(
-                        id=existing.id,
-                        channel_id=existing.channel_id,
-                        act_id=existing.act_id,
-                        timing=existing.timing,
-                        kind=existing.kind,
-                        text=it.text,
-                        fact_ids=it.fact_ids,
-                        entity_ids=it.entity_ids,
-                        annotation_id=it.annotation_id,
-                        status=existing.status,
-                        created_at=existing.created_at,
-                    )
+                continue
+            await self._execute(
+                update(ReminderEntity).where(ReminderEntity.id == old.id).values(data=ReminderData.of(it))
+            )
+            out.append(
+                replace(
+                    old,
+                    text=it.text,
+                    fact_ids=it.fact_ids,
+                    entity_ids=it.entity_ids,
+                    annotation_id=it.annotation_id,
                 )
-        logger.debug("reminders upserted: %d", len(out))
+            )
+        logger.debug("reminders upserted: %d (inserted=%d refreshed=%d)", len(out), inserted, len(out) - inserted)
         return out
 
-    def save(self, item: Reminder) -> None:
-        self.exec(
-            "UPDATE reminders SET status=?, data_json=? WHERE id=?",
-            (item.status, _data(item), item.id),
+    async def save(self, item: Reminder) -> None:
+        await self._execute(
+            update(ReminderEntity)
+            .where(ReminderEntity.id == item.id)
+            .values(status=item.status, data=ReminderData.of(item))
         )
 
-    def delete_unshown_not_in(self, act_id: str, timing: str, keys: Sequence[str]) -> None:
-        sql = "DELETE FROM reminders WHERE act_id=? AND timing=? AND status='shown'"
-        params: list[object] = [act_id, timing]
+    async def delete_unshown_not_in(self, act_id: str, timing: ReminderTiming, keys: Sequence[str]) -> None:
+        r = ReminderEntity
+        stmt = delete(r).where(r.act_id == act_id, r.timing == timing, r.status == "shown")
         if keys:
-            sql += f" AND dedup_key NOT IN ({placeholders(len(keys))})"
-            params += list(keys)
-        n = self.exec(sql, params).rowcount
+            stmt = stmt.where(r.dedup_key.not_in(list(keys)))
+        result = await self._execute(stmt)
+        n = int(getattr(result, "rowcount", 0) or 0)
         if n:
             logger.debug("reminders pruned act=%s timing=%s removed=%d", act_id, timing, n)
 
-    def delete_for_act(self, act_id: str) -> None:
-        self.exec("DELETE FROM reminders WHERE act_id=?", (act_id,))
+    async def delete_for_act(self, act_id: str, timing: ReminderTiming | None = None) -> None:
+        """删本幕的提醒；给了 ``timing`` 只删这一类（redo 只删事后提醒）。"""
+        stmt = delete(ReminderEntity).where(ReminderEntity.act_id == act_id)
+        if timing is not None:
+            stmt = stmt.where(ReminderEntity.timing == timing)
+        result = await self._execute(stmt)
+        logger.debug("reminders deleted act=%s removed=%s", act_id, getattr(result, "rowcount", None))
+
+
+__all__ = ["SqlReminderRepository"]

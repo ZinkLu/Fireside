@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fireside_kernel.errors import ValidationError
 from fireside_llm.models.spec import Availability
@@ -12,13 +13,24 @@ from fireside_llm.settings import ProviderSettingsUpdate, ProvidersView, Provide
 
 from fireside_mediagen.config import ComfyUIEndpoint, MediagenConfig
 
+if TYPE_CHECKING:
+    from fireside_mediagen.gateway import MediaAdapterRegistry
+    from fireside_mediagen.models.catalog import MediaModelCatalog
+
 logger = logging.getLogger(__name__)
 
 CLOUD = ("openai", "stability", "replicate", "elevenlabs")
 
 
 class MediaProviderSettingsService:
-    def __init__(self, config: MediagenConfig, *, secrets: SecretsStore, catalog: Any, adapters: Any) -> None:
+    def __init__(
+        self,
+        config: MediagenConfig,
+        *,
+        secrets: SecretsStore,
+        catalog: MediaModelCatalog,
+        adapters: MediaAdapterRegistry,
+    ) -> None:
         self.config = config
         self.secrets = secrets
         self.catalog = catalog
@@ -72,15 +84,16 @@ class MediaProviderSettingsService:
             self.catalog.invalidate(provider)
             logger.info("media provider settings updated: %s", provider)
 
-    def test(self, provider: str) -> Availability:
+    async def test(self, provider: str) -> Availability:
+        """真正探测一次（网络在异步客户端上；ComfyUI 模板发现读本地文件，放线程里）。"""
         if provider not in CLOUD and provider != "test" and not provider.startswith("comfyui:"):
             provider = f"comfyui:{provider}"
         adapter = self.adapters(provider)
         if adapter is None:
             raise ValidationError(f"未配置的生成提供方：{provider}", {"provider": provider})
-        av = adapter.ping()
+        av = await adapter.ping()
         if av.ok and provider.startswith("comfyui:"):
-            self.catalog.discover(provider)
+            await asyncio.to_thread(self.catalog.discover, provider)
         self.catalog.set_availability(provider, av)
         logger.info("media provider %s tested: ok=%s detail=%s", provider, av.ok, av.detail)
         return self.catalog.provider_availability(provider, probe=False)

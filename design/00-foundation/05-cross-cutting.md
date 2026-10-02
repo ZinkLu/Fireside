@@ -43,7 +43,7 @@
 
 ## 6. 并发与事务
 
-- 一个用例 = 一个事务（`store.UnitOfWork`），`BEGIN IMMEDIATE` 避免 SQLite 写锁升级死锁。
+- 事务边界在组合层（`@transaction` / `transaction_scope()`，会话在 contextvar 里，D-056）；用例不开 / 不提交事务。写事务 `BEGIN IMMEDIATE` 避免 SQLite 写锁升级死锁；模型调用不得发生在写事务内。
 - 后台任务在自己的事务边界内分步提交（每回合一事务），失败回滚按 run 的 seq 区间删除（草稿幕事件可删；定稿幕触发器禁止）。
 - 每 branch 一个活动 run（`04-architecture.md §5.2`）。
 

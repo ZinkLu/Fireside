@@ -47,7 +47,7 @@ export function NewStoryWizard({ open, onClose, presetWorldId }: { open: boolean
       invalidate: [["channels"], qk.worlds()],
       onSuccess: (ch) => {
         onClose();
-        nav(`/channels/${ch.id}`);
+        void nav(`/channels/${ch.id}`);
       },
     },
   );
@@ -60,11 +60,11 @@ export function NewStoryWizard({ open, onClose, presetWorldId }: { open: boolean
       title={`新故事 · 第${["一", "二", "三"][step - 1]}步`}
       footer={
         <>
-          <Button disabled={step === 1} onClick={() => setStep(step - 1)}>上一步</Button>{" "}
+          <Button disabled={step === 1} onClick={() => { setStep(step - 1); }}>上一步</Button>{" "}
           {step < 3 ? (
-            <Button disabledReason={canNext ? undefined : "先选一个世界"} onClick={() => setStep(step + 1)}>下一步</Button>
+            <Button disabledReason={canNext ? undefined : "先选一个世界"} onClick={() => { setStep(step + 1); }}>下一步</Button>
           ) : (
-            <Button loading={create.isPending} onClick={() => create.mutate()}>开局</Button>
+            <Button loading={create.isPending} onClick={() => { create.mutate(); }}>开局</Button>
           )}
           <p><small>世界是长期的家当，剧本只是一次演出。</small></p>
         </>
@@ -76,13 +76,13 @@ export function NewStoryWizard({ open, onClose, presetWorldId }: { open: boolean
           {worlds.map((w) => (
             <div key={w.id}>
               <label>
-                <input type="radio" name="world" checked={worldId === w.id} onChange={() => setWorldId(w.id)} /> {w.name}
+                <input type="radio" name="world" checked={worldId === w.id} onChange={() => { setWorldId(w.id); }} /> {w.name}
               </label>
             </div>
           ))}
           <div>
             <label>
-              <input type="radio" name="world" checked={worldId === "new"} onChange={() => setWorldId("new")} /> 新建空白世界
+              <input type="radio" name="world" checked={worldId === "new"} onChange={() => { setWorldId("new"); }} /> 新建空白世界
             </label>{" "}
             {worldId === "new" ? <TextInput value={newWorldName} onChange={setNewWorldName} placeholder="世界的名字" /> : null}
           </div>
@@ -92,11 +92,11 @@ export function NewStoryWizard({ open, onClose, presetWorldId }: { open: boolean
         <fieldset>
           <legend>二 · 选{terms.mode}</legend>
           <label>
-            <input type="radio" name="preset" checked={preset === "screenwriter"} onChange={() => setPreset("screenwriter")} /> 编剧：你给目的地，偏离是意外收获
+            <input type="radio" name="preset" checked={preset === "screenwriter"} onChange={() => { setPreset("screenwriter"); }} /> 编剧：你给目的地，偏离是意外收获
           </label>
           <br />
           <label>
-            <input type="radio" name="preset" disabled={!trpgEnabled} checked={preset === "trpg"} onChange={() => setPreset("trpg")} /> 跑团：你给障碍，角色不听话才测得出模组{trpgEnabled ? "" : "（后续）"}
+            <input type="radio" name="preset" disabled={!trpgEnabled} checked={preset === "trpg"} onChange={() => { setPreset("trpg"); }} /> 跑团：你给障碍，角色不听话才测得出模组{trpgEnabled ? "" : "（后续）"}
           </label>
         </fieldset>
       ) : null}

@@ -101,7 +101,7 @@ AgentInstance                         # 一次性对象：每次调用前由 hos
 
 ## 4. 工具
 
-### 4.1 `SeatLens`（角色视角的读端口；`rehearsal` 用只读 UoW 实现）
+### 4.1 `SeatLens`（角色视角的读端口；`rehearsal` 用 `repos` 的只读查询实现（不开事务））
 
 ```python
 class SeatLens(Protocol):

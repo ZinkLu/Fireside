@@ -8,7 +8,7 @@
 |---|---|
 | 应用工厂 `create_app(settings)` 与 DI 容器（组合根） | 任何领域规则：前置条件、可见性、归属层判定都在领域包 |
 | 12 组 router（对应 `01-rest-api.md` 的 12 节）+ 静态托管 + 世界 / 剧本两类 SSE 流 | 前端过滤可见性（A9 / D-015）：server 只把 `ViewContext.effective_seat` 传给用例 |
-| DTO 层：领域实体 ↔ 契约形状；`capabilities.blockers` 与 409 同源 | 直接访问数据库：一律通过 `fireside_store` 的 UoW 与仓储 |
+| DTO 层：领域实体 ↔ 契约形状；`capabilities.blockers` 与 409 同源 | 直接访问数据库：一律通过 `fireside_store` 的仓储与 `@transaction` |
 | problem+json 异常处理器（`HTTP_STATUS_BY_CODE` 来自 kernel） | 调用提供方 SDK（V-9a）：一律经 `fireside_llm.Gateway` |
 | `TaskRunner`：asyncio 任务注册、每分支锁、取消、崩溃恢复入口 | 消息队列 / 多进程 worker（D-001 否决） |
 | `Broadcaster`：领域事件 → SSE 线格式，按订阅者视角过滤，环形缓冲补发 | — |
@@ -38,7 +38,7 @@
 | 来源包 | 使用的应用服务 / 端口 |
 |---|---|
 | `fireside_kernel` | `InProcessEventBus`、`SystemClock`、`load_config`、`HTTP_STATUS_BY_CODE`、`context`（trace / request）、`get_logger`、`Redactor` |
-| `fireside_store` | `Database(path)`、`UnitOfWorkFactory`、全部仓储实现、`migrate()`、`recover_interrupted(now) -> RecoveryReport`（AC-STO-06） |
+| `fireside_store` | `Database(path)`（`await migrate()`、`bind()`）、`SqlRepositories`、`transaction` / `transaction_scope`、全部仓储实现 |
 | `fireside_llm` | `Gateway`、`UsageLedger`、`QuoteEstimator`、`ModelCatalog`、`ProviderSettingsService`、`llm_call_count`（ContextVar） |
 | `fireside_mediagen` | `MediaGateway`、`MediaQuoteEstimator`、`MediaModelCatalog`、`MediaProviderSettingsService` |
 | `fireside_media` | `UploadAsset` `GetAsset` `ListAssets` `OpenContent` `UpdateAssetMeta` `ArchiveAsset` `PurgeAsset` `Bind` `Unbind` `BindingsFor` `ResolveSlots` `StylePresetService` `ComposePrompt` `QuoteGeneration` `CreateGeneration` `RunGeneration` `CancelGeneration` `GcBlobs` `IntegrityCheck` |
@@ -88,29 +88,29 @@ fireside_server/
 ```
 Container(settings, config, *, overrides={})
   clock = SystemClock()                      bus = InProcessEventBus()
-  db = Database(home / "fireside.db")        uow = UnitOfWorkFactory(db, bus)     # UoW 提交后 publish 收集的事件
-  repos = store.build_repositories(db)
-  gateway = llm.build_gateway(config, repos.usage, repos.embedding_cache, secrets)
-  media_gateway = mediagen.build_gateway(config, repos.usage, secrets)          # 同一 UsageRepository（INV-9）
+  db = Database(home / "fireside.db"); await db.migrate(); db.bind(bus=bus, clock=clock)   # 事务提交后 publish 收集的事件
+  repos = SqlRepositories(clock)           transaction = store.transaction_scope   # D-056：进程级仓储单例 + contextvar 会话
+  gateway = llm.build_gateway(config.llm, repos=repos, transaction=transaction, clock=clock, secrets=secrets)   # 账本 / 缓存各开短写事务；写事务内调模型直接抛错
+  media_gateway = mediagen.build_media_gateway(config.mediagen, repos=repos, transaction=transaction, ...)   # 同一 UsageRepository（INV-9）
   blobs = store.LocalFsBlobStore(home / "blobs")   probes = store.build_probes()
-  services = { world: WorldService(repos.world, uow), ..., rehearsal: RehearsalServices(repos, uow, gateway, clock), ... }
-  composition = Composition(services, uow)
+  # 不再构造服务对象：路由直接 `async with write(c) as repos: await use_case(repos, ...)`（只读用 read(c)，不开事务）
+  run_executor = RunExecutor(repos, transaction, agents, ...)   advance_executor = AdvanceExecutor(repos, transaction, ...)   # 分步开短写事务；模型调用在事务外
   runner = TaskRunner(settings.tasks, bus)   broadcaster = Broadcaster(settings.sse, bus, services.channel.screen_query)
 ```
 
-- `overrides` 允许测试注入 `FrozenClock`、`TestProvider`、内存库路径（`":memory:"`）。
+- `overrides` 允许测试注入 `FrozenClock`、`TestProvider`、临时文件库（`db=Database(tmp_path / ...)`；异步多连接下不用内存库）。
 - 容器挂在 `app.state.container`；路由用 `Depends(get_container)`。不引入 DI 框架（A11）。
-- 领域包之间的依赖由容器显式传参完成（如 `RehearsalServices` 需要 `curation.DetectConflicts`、`memory.Hydrate`、`adjudication.RulesEngine`），server 不替它们做中转逻辑。
+- 领域包之间的依赖由容器显式传参完成（如 `RunExecutor` 需要 `curation.DetectConflicts`、`memory.Hydrate`、`adjudication.RulesEngine`），server 不替它们做中转逻辑。
 
 ### 4.2 组合用例（`composition/`）
 
 | 用例 | 编排 | 为什么不在领域包 |
 |---|---|---|
-| `CreateChannelWithTimeline(cmd)` | 一个 UoW：`channel.create`（含驱动席 `Seat(role=driver)`、席位、矩阵预设）→ `timeline.ensure_timeline(channel_id)`（含首条分支 tip=null）→ 返回 Channel | `channel` 与 `timeline` 同层互不依赖（`00-monorepo.md §2`）；"一部剧本必须有版本线"是产品级约束而非任一上下文的内部规则 |
+| `CreateChannelWithTimeline(cmd)` | 一个写事务（路由的 `write(c)` / `transaction_scope()`）：`channel.create`（含驱动席 `Seat(role=driver)`、席位、矩阵预设）→ `timeline.ensure_timeline(channel_id)`（含首条分支 tip=null）→ 返回 Channel | `channel` 与 `timeline` 同层互不依赖（`00-monorepo.md §2`）；"一部剧本必须有版本线"是产品级约束而非任一上下文的内部规则 |
 | `InstallSample(name, fresh=False)` | `import.load_module(bundle.exchange)` → `CreateChannelWithTimeline(bundle.first_act.channel)` → `OpenActWithReminders(bundle.first_act.act)` → 记录 `sample_installs`；已安装且世界仍在 → 直接返回既有 id | 横跨 import / channel / timeline / rehearsal / insight |
-| `OpenActWithReminders(cmd)` | 一个 UoW：`rehearsal.OpenAct`（`timeline.open_draft` + `ActRecord`）→ `insight.PreActReminders(act)` → `ActDetail` | `rehearsal` 不依赖 `insight`（`04-architecture.md §3`），而契约要求 `POST /branches/{id}/acts` 一次返回提醒 |
+| `OpenActWithReminders(cmd)` | 一个写事务：`rehearsal.OpenAct`（`timeline.open_draft` + `ActRecord`）→ `insight.PreActReminders(act)` → `ActDetail` | `rehearsal` 不依赖 `insight`（`04-architecture.md §3`），而契约要求 `POST /branches/{id}/acts` 一次返回提醒 |
 
-组合用例**只调用**各包应用服务，不碰仓储、不含条件分支以外的业务逻辑；单元测试用服务替身验证调用顺序与事务边界。
+组合用例是 `async def f(repos, ...)`，**只调用**各包应用用例（把同一个 `repos` 传下去），不直接操作仓储、不含条件分支以外的业务逻辑；自己不开事务，事务边界在路由的 `write(c)`（D-056）。测试用临时库验证调用顺序与事务边界（任一步失败整体回滚）。
 
 ### 4.3 请求管线与 `ViewContext`
 
@@ -276,7 +276,7 @@ sequenceDiagram
   B->>S: GET /channels/c1/stream?as_seat=seat_z  (Last-Event-ID: sse_01H…)
   S->>BR: subscribe(("channel",c1), view, last_id)
   BR-->>B: 补发 ring.after(last_id) 中 allows(view) 的帧
-  UC->>Bus: publish([EventAppended(audience={seat_z,seat_w,driver})])  ← UoW 提交后
+  UC->>Bus: publish([EventAppended(audience={seat_z,seat_w,driver})])  ← 最外层事务提交后
   Bus->>BR: on_domain_event
   BR->>BR: to_frames → Audience(...) ; allows(view)=true
   BR-->>B: event: event.appended  id: sse_… data: {...}
@@ -305,15 +305,15 @@ sequenceDiagram
   autonumber
   participant R as routers.channels
   participant C as composition.CreateChannelWithTimeline
-  participant U as UnitOfWork
-  participant CH as channel.ChannelService
-  participant TL as timeline.TimelineService
-  R->>C: execute(cmd)
-  C->>U: begin (BEGIN IMMEDIATE)
+  participant U as transaction_scope()
+  participant CH as channel 用例
+  participant TL as timeline 用例
+  R->>U: async with write(c) as repos（BEGIN IMMEDIATE）
+  R->>C: await create_channel_with_timeline(repos, cmd)
   C->>CH: create(world_id, title, preset, seats)  → Channel + 驱动席 + 席位 + 矩阵
   C->>TL: ensure_timeline(channel_id)            → Timeline(canon=首条分支) + Branch(tip=null)
-  C->>U: commit → publish([ChannelCreated?, BranchCreated])
   C-->>R: Channel
+  R->>U: 块结束 → COMMIT → publish([ChannelCreated?, BranchCreated])
 ```
 
 （`ChannelCreated` 不在 `05-cross-cutting.md §4` 清单中，见 §6 缺漏；当前设计只发布 `BranchCreated`。）
@@ -353,7 +353,7 @@ sequenceDiagram
 | T-SRV-09 | I | `usage.updated` 1 秒内 10 次账本写入合并为 ≤ 1 帧 |
 | T-SRV-10 | I | 长任务：`POST runs` 202；`cancel` 后 run `cancelled` 且事件已回滚；`GET /tasks/{id}` 对 summary 任务返回状态（AC-SRV-05） |
 | T-SRV-11 | I | 启动恢复：库中预置 `running` run → `create_app` 后为 `failed(E_INTERRUPTED)`（AC-STO-06 的入口部分） |
-| T-SRV-12 | I | 组合用例：`CreateChannelWithTimeline` 在 timeline 步骤注入异常 → channel 也未落库（同一 UoW） |
+| T-SRV-12 | I | 组合用例：`CreateChannelWithTimeline` 在 timeline 步骤注入异常 → channel 也未落库（同一写事务） |
 | T-SRV-13 | I | `InstallSample` 两次 → 第二次 200 且 id 相同；`fresh=true` → 新 id |
 | T-SRV-14 | E | `/` 返回 index；`/some/deep/route` 返回 index；`/api/v1/nope` 返回 404 problem（AC-SRV-04） |
 | T-SRV-15 | I | 非回环 bind 无 token → `create_app` 抛错；有 token 时无 Bearer → 401（AC-ACC-01） |

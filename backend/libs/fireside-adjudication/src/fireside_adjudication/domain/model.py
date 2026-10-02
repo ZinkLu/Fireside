@@ -26,6 +26,19 @@ class Modifier:
     value: int
 
 
+def _validate_difficulty(d: object) -> None:
+    if isinstance(d, bool):
+        raise ValidationError("难度不合法", {"difficulty": d})
+    if isinstance(d, int):
+        if d < DIFFICULTY_MIN or d > DIFFICULTY_MAX:
+            raise ValidationError("难度应在 0–100 之间", {"difficulty": d})
+    elif isinstance(d, str):
+        if d not in DIFFICULTY_TABLE:
+            raise ValidationError("难度只能是 easy / medium / hard 或数字", {"difficulty": d})
+    elif d is not None:
+        raise ValidationError("难度不合法", {"difficulty": repr(d)})
+
+
 @dataclass(frozen=True, kw_only=True)
 class CheckRequest:
     actor_seat_id: str
@@ -40,17 +53,7 @@ class CheckRequest:
             raise ValidationError("检定需要指明是谁")
         if not self.intent.strip():
             raise ValidationError("检定需要一句话说明要做什么")
-        d = self.difficulty
-        if isinstance(d, bool):
-            raise ValidationError("难度不合法", {"difficulty": d})
-        if isinstance(d, int):
-            if d < DIFFICULTY_MIN or d > DIFFICULTY_MAX:
-                raise ValidationError("难度应在 0–100 之间", {"difficulty": d})
-        elif isinstance(d, str):
-            if d not in DIFFICULTY_TABLE:
-                raise ValidationError("难度只能是 easy / medium / hard 或数字", {"difficulty": d})
-        elif d is not None:
-            raise ValidationError("难度不合法", {"difficulty": repr(d)})
+        _validate_difficulty(self.difficulty)
         for m in self.modifiers:
             if isinstance(m.value, bool) or not isinstance(m.value, int):
                 raise ValidationError("修正值必须是整数", {"label": m.label})

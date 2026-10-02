@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import ClassVar
 
@@ -38,7 +39,7 @@ def _speech_text(text: str) -> str:
     return t if t.startswith(("「", "“", '"')) else f"「{t}」"
 
 
-def _block_lines(b: Block, locale: str) -> list[str]:
+def _block_lines(b: Block, locale: str) -> list[str]:  # noqa: C901  (one branch per block type)
     if isinstance(b, SceneHeader):
         line = scene_line(b, strings(locale))
         return [f"**{line}**", anchor_comment(b.anchors)] if line else []
@@ -69,19 +70,26 @@ def _block_lines(b: Block, locale: str) -> list[str]:
     return []  # pragma: no cover
 
 
+_LAYER_PREFIX: dict[str, str] = {"boxed": "> ", "author_notes": "> ▸ ", "designer_notes": "> "}
+
+
+def _gm_section_md(sec: Section, locale: str, out: list[str], gm_title: str) -> None:
+    out.append(f"<details><summary>{sec.heading or gm_title}</summary>")
+    out.append("")
+    for b in sec.blocks:
+        out.extend(_block_lines(b, locale))
+        out.append("")
+    for c in sec.children:
+        _section_md(c, locale, out, gm_title)
+    out.append("</details>")
+    out.append("")
+
+
 def _section_md(sec: Section, locale: str, out: list[str], gm_title: str) -> None:
-    lvl = min(max(sec.level, 1), 6)
     if sec.layer == "gm_notes":
-        out.append(f"<details><summary>{sec.heading or gm_title}</summary>")
-        out.append("")
-        for b in sec.blocks:
-            out.extend(_block_lines(b, locale))
-            out.append("")
-        for c in sec.children:
-            _section_md(c, locale, out, gm_title)
-        out.append("</details>")
-        out.append("")
+        _gm_section_md(sec, locale, out, gm_title)
         return
+    lvl = min(max(sec.level, 1), 6)
     if sec.heading:
         out.append(f"{'#' * lvl} {sec.heading}")
         if sec.anchors:
@@ -89,18 +97,12 @@ def _section_md(sec: Section, locale: str, out: list[str], gm_title: str) -> Non
         out.append("")
     elif sec.anchors:
         out.append(anchor_comment(sec.anchors))
+    prefix = _LAYER_PREFIX.get(sec.layer, "")
     for b in sec.blocks:
         lines = _block_lines(b, locale)
         if not lines:
             continue
-        if sec.layer == "boxed":
-            out.extend(f"> {ln}" if not ln.startswith("<!--") else ln for ln in lines)
-        elif sec.layer == "author_notes":
-            out.extend(f"> ▸ {ln}" if not ln.startswith("<!--") else ln for ln in lines)
-        elif sec.layer == "designer_notes":
-            out.extend(f"> {ln}" if not ln.startswith("<!--") else ln for ln in lines)
-        else:
-            out.extend(lines)
+        out.extend(f"{prefix}{ln}" if not ln.startswith("<!--") else ln for ln in lines)
         out.append("")
     for c in sec.children:
         _section_md(c, locale, out, gm_title)
@@ -124,8 +126,13 @@ class MarkdownRenderer:
     is_async: ClassVar[bool] = False
     needs_tree: ClassVar[bool] = True
 
-    def render(self, doc: ExchangeDocument, tree: RenderTree | None, options: ExportOptions) -> Artifact:
-        assert tree is not None
+    async def render(self, doc: ExchangeDocument, tree: RenderTree | None, options: ExportOptions) -> Artifact:
+        """序列化 / 压缩是 CPU 与阻塞操作：放进线程，不占事件循环。"""
+        return await asyncio.to_thread(self.render_sync, doc, tree, options)
+
+    def render_sync(self, doc: ExchangeDocument, tree: RenderTree | None, options: ExportOptions) -> Artifact:
+        if tree is None:
+            raise ValueError(f"{self.format} renderer needs a render tree")
         data = render_markdown(tree, options.locale).encode("utf-8")
         logger.info("markdown rendered export=%s bytes=%d", doc.get("id"), len(data))
         return Artifact(mime=self.mime, filename=f"{slug(tree.title)}{self.extension}", data=data)

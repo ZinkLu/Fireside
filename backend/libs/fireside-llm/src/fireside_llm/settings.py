@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from typing import Any
@@ -136,7 +137,7 @@ class ProviderSettingsService:
                 "cleared" if pu.clear_key else ("set" if pu.api_key else "unchanged"),
             )
 
-    def test(self, provider: str) -> Availability:
+    async def test(self, provider: str) -> Availability:
         if provider not in ("anthropic", "openai", "test") and not provider.startswith("openai_compatible:"):
             provider = f"openai_compatible:{provider}"
         adapter = self.adapters(provider)
@@ -144,9 +145,9 @@ class ProviderSettingsService:
             raise ValidationError(
                 f"未配置的模型提供方：{provider}", {"provider": provider, "reason": "unknown_provider"}
             )
-        av = adapter.ping()
+        av = await asyncio.to_thread(adapter.ping)
         if av.ok and provider.startswith("openai_compatible:"):
-            self.catalog.discover(provider)
+            await asyncio.to_thread(self.catalog.discover, provider)
         self.catalog.set_availability(
             provider, Availability(ok=av.ok, latency_ms=av.latency_ms, detail=av.detail, extra=av.extra)
         )

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
 
+from fireside_channel.domain.model import SubChannel
+from fireside_channel.domain.ports import ChannelRepos
 from fireside_kernel.errors import NotFound, VisibilityDenied
 
 from fireside_access.domain.model import Capability, RedactionPlan, ViewContext
@@ -38,9 +39,9 @@ def require_own_seat(view: ViewContext, seat_id: str) -> None:
         raise VisibilityDenied("只能替自己的席位说话", {"seat_id": seat_id})
 
 
-def require_sub_channel(uow: Any, view: ViewContext, sub_channel_id: str) -> Any:
+async def require_sub_channel(repos: ChannelRepos, view: ViewContext, sub_channel_id: str) -> SubChannel:
     """作者视图：全部；角色视图：仅成员，否则 E_VISIBILITY_DENIED。返回子场次。"""
-    sub = uow.sub_channels.get(sub_channel_id)
+    sub = await repos.sub_channels.get(sub_channel_id)
     if sub is None:
         raise NotFound("sub_channel", sub_channel_id)
     if view.is_author:

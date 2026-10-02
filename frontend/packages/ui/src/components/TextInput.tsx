@@ -6,5 +6,5 @@ export interface TextInputProps extends Omit<InputHTMLAttributes<HTMLInputElemen
 }
 
 export function TextInput({ value, onChange, type = "text", ...rest }: TextInputProps) {
-  return <input type={type} value={value} onChange={(e) => onChange(e.target.value)} {...rest} />;
+  return <input type={type} value={value} onChange={(e) => { onChange(e.target.value); }} {...rest} />;
 }

@@ -44,7 +44,7 @@ export interface AwaitingState {
   runId: string;
   actId?: string;
   seatId: string;
-  options: Array<"skip" | "let_agent">;
+  options: ("skip" | "let_agent")[];
 }
 export interface RunProgressState {
   round: number;

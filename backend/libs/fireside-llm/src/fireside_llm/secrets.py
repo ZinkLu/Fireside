@@ -9,6 +9,7 @@ import stat
 import threading
 from collections.abc import Mapping
 from pathlib import Path
+from typing import override
 
 import yaml
 from fireside_kernel.redaction import Redactor
@@ -169,8 +170,10 @@ class InMemorySecretsStore(SecretsStore):
         for v in self._values.values():
             Redactor.register(v)
 
+    @override
     def _read_file(self) -> dict[str, str]:
         return dict(self._values)
 
+    @override
     def _write_file(self, providers: Mapping[str, str]) -> None:
         self._values = dict(providers)

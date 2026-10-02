@@ -1,22 +1,26 @@
 """export 的端口（10-export.md §3.1）。
 
-实施取舍：world / channel / timeline 的查询直接通过 ``uow`` 上的仓储（结构化子类型，见 ``ExportUow``）完成；
-rehearsal 的 ``ActRecord``（``uow.act_records.export_view``）、curation 的批注（``uow.annotations.for_acts``）、
-media 的素材清单（``uow.media_assets.assets_for_export``）都只按 CONVENTIONS §5.7 钉死的方法名读取，
-本包不 import rehearsal / media。
+world / channel / timeline 的查询直接通过 ``repos`` 上的仓储（结构化子类型，见 ``ExportRepos``）完成；
+rehearsal 的 ``ActRecord``（``repos.act_records.by_ids``）、curation 的批注（``repos.annotations.for_acts``）、
+media 的素材清单（``repos.media_assets.assets_for_export``）只按 CONVENTIONS §5 钉死的方法名读取，
+本包不 import rehearsal / curation / media——读到的对象按下面的只读 ``Protocol``（``*View``）结构化地使用。
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, BinaryIO, ClassVar, Protocol
+from typing import Any, BinaryIO, ClassVar, Literal, Protocol
 
-from fireside_kernel.uow import UnitOfWork
+from fireside_channel.domain.ports import ChannelRepos
+from fireside_kernel.blobs import BlobRef
+from fireside_timeline.domain.ports import TimelineRepos
+from fireside_world.domain.ports import EntityRepository, FactRepository, TerminationRepository, WorldRepository
 
-from fireside_export.domain.job import ExportJob, ExportOptions
+from fireside_export.domain.job import ExportJob, ExportOptions, ExportStatus, IncludeMedia
 from fireside_export.domain.tree import RenderTree
 
+#: 交换文档（30-contracts/03-exchange-schema）：线上格式，只在序列化边界以 JSON 对象（dict）出现。
 ExchangeDocument = dict[str, Any]
 
 
@@ -28,7 +32,10 @@ class Artifact:
 
 
 class ArtifactStore(Protocol):
-    """``$FIRESIDE_HOME/exports/<job_id>/``；实现 ``fireside_store.files.artifacts.LocalArtifactStore``。"""
+    """``$FIRESIDE_HOME/exports/<job_id>/``；实现 ``fireside_store.files.artifacts.LocalArtifactStore``。
+
+    方法是同步的文件 IO：用例一律经 ``asyncio.to_thread`` 调用，不在事件循环里直接读写。
+    """
 
     def put(self, job_id: str, filename: str, data: bytes, mime: str) -> str: ...
     def open(self, ref: str) -> BinaryIO: ...
@@ -37,53 +44,234 @@ class ArtifactStore(Protocol):
     def read(self, ref: str) -> bytes: ...
 
 
+class BlobReader(Protocol):
+    """bundle 打包素材字节用（``kernel.BlobStore`` 的只读子集；同步，由渲染线程调用）。"""
+
+    def read(self, ref: BlobRef) -> bytes: ...
+
+
 @dataclass(frozen=True, kw_only=True)
 class ProseBlock:
     anchor_ids: tuple[str, ...]
     text: str
-    kind: str = "paragraph"  # paragraph | narration
+    kind: Literal["paragraph", "narration"] = "paragraph"
 
 
 class ProseGateway(Protocol):
-    """仅 ``prose_polish=true`` 时被调用；实现固定 purpose=render_prose，并把 job_id 带入账本归因（INV-9）。"""
+    """仅 ``prose_polish=true`` 时被调用；实现固定 purpose=render_prose，并把 job_id 带入账本归因（INV-9）。
 
-    def polish(self, blocks: Sequence[ProseBlock], *, job_id: str) -> Sequence[ProseBlock]: ...
+    会调用模型：调用方保证不在写事务内。
+    """
+
+    async def polish(self, blocks: Sequence[ProseBlock], *, job_id: str) -> Sequence[ProseBlock]: ...
 
 
 class Renderer(Protocol):
+    """渲染器：``render`` 是 async——实现应把 CPU / 阻塞部分（zip、PDF、模板）放进 ``asyncio.to_thread``。"""
+
     format: ClassVar[str]
     mime: ClassVar[str]
     extension: ClassVar[str]
     is_async: ClassVar[bool]
     needs_tree: ClassVar[bool]
 
-    def render(self, doc: ExchangeDocument, tree: RenderTree | None, options: ExportOptions) -> Artifact: ...
+    async def render(self, doc: ExchangeDocument, tree: RenderTree | None, options: ExportOptions) -> Artifact: ...
 
 
 class ExportJobRepository(Protocol):
-    def add(self, job: ExportJob) -> None: ...
-    def get(self, job_id: str) -> ExportJob | None: ...
-    def update(self, job: ExportJob) -> None: ...
-    def list(self, *, status: str | None = None, limit: int = 100) -> Sequence[ExportJob]: ...
+    async def add(self, job: ExportJob) -> None: ...
+    async def get(self, job_id: str) -> ExportJob | None: ...
+    async def update(self, job: ExportJob) -> None: ...
+    async def list(self, *, status: ExportStatus | None = None, limit: int = 100) -> Sequence[ExportJob]: ...
 
 
-class ActRecordExportView(Protocol):
-    def export_view(self, act_ids: Sequence[str]) -> Mapping[str, Mapping[str, Any]]: ...
+# ====================================================================== 只读视图（别的上下文的领域对象）
+class DirectionView(Protocol):
+    @property
+    def text(self) -> str: ...
+    @property
+    def granularity(self) -> str: ...
 
 
-class ExportUow(UnitOfWork, Protocol):
-    """export 读取的 uow 属性（store 的 UoW 结构化满足）。"""
+class AchievementView(Protocol):
+    @property
+    def goal(self) -> str: ...
+    @property
+    def status(self) -> str: ...
+    @property
+    def evidence_event_ids(self) -> Sequence[str]: ...
 
-    worlds: Any
-    entities: Any
-    facts: Any
-    terminations: Any
-    acts: Any
-    branches: Any
-    timelines: Any
-    channels: Any
-    seats: Any
-    sub_channels: Any
-    events: Any
-    act_records: ActRecordExportView
-    exports: ExportJobRepository
+
+class DeviationView(Protocol):
+    @property
+    def kind(self) -> str: ...
+    @property
+    def text(self) -> str: ...
+    @property
+    def evidence_event_ids(self) -> Sequence[str]: ...
+    @property
+    def disposition(self) -> str | None: ...
+
+
+class SummaryView(Protocol):
+    @property
+    def achievement(self) -> Sequence[AchievementView]: ...
+    @property
+    def deviations(self) -> Sequence[DeviationView]: ...
+
+
+class UsageView(Protocol):
+    @property
+    def tokens_in(self) -> int: ...
+    @property
+    def tokens_out(self) -> int: ...
+    @property
+    def cost_usd_micros(self) -> int: ...
+
+
+class ActRecordView(Protocol):
+    """``fireside_rehearsal.domain.model.ActRecord`` 的只读子集。"""
+
+    @property
+    def act_id(self) -> str: ...
+    @property
+    def direction(self) -> DirectionView | None: ...
+    @property
+    def present_seat_ids(self) -> Sequence[str]: ...
+    @property
+    def summary(self) -> SummaryView | None: ...
+    @property
+    def usage(self) -> UsageView: ...
+
+
+class ActRecordReader(Protocol):
+    async def by_ids(self, act_ids: Sequence[str]) -> Mapping[str, ActRecordView]: ...
+
+
+class AnnotationRefsView(Protocol):
+    @property
+    def event_ids(self) -> Sequence[str]: ...
+    @property
+    def fact_ids(self) -> Sequence[str]: ...
+
+
+class AnnotationView(Protocol):
+    """``fireside_curation.domain.annotation.Annotation`` 的只读子集。"""
+
+    @property
+    def id(self) -> str: ...
+    @property
+    def act_id(self) -> str: ...
+    @property
+    def kind(self) -> str: ...
+    @property
+    def text(self) -> str: ...
+    @property
+    def status(self) -> str: ...
+    @property
+    def refs(self) -> AnnotationRefsView: ...
+    @property
+    def resolved_act_id(self) -> str | None: ...
+
+
+class AnnotationReader(Protocol):
+    async def for_acts(self, channel_id: str, act_ids: Sequence[str]) -> Sequence[AnnotationView]: ...
+
+
+class KnowledgeView(Protocol):
+    @property
+    def scope(self) -> str: ...
+    @property
+    def known_by(self) -> Sequence[str]: ...
+
+
+class ExportBindingView(Protocol):
+    """素材绑定（30-contracts/03 §7 ``assets[].bindings[]``）。"""
+
+    @property
+    def target_kind(self) -> str: ...
+    @property
+    def target_id(self) -> str: ...
+    @property
+    def slot(self) -> str: ...
+    @property
+    def sort_order(self) -> int: ...
+    @property
+    def knowledge(self) -> KnowledgeView | None: ...
+
+
+class ExportAssetView(Protocol):
+    """``fireside_media`` 的 ``ExportAsset``：30-contracts/03 §7 的素材条目 + 内部 ``blob_ref``。
+
+    ``provenance`` 已是导出形态（本地 id 已去掉）：一个 JSON 对象（``Mapping``），或一个 JSON 形态与之相同的
+    dataclass / Pydantic 模型——本包按 JSON 原样写进交换文档。
+    """
+
+    @property
+    def id(self) -> str: ...
+    @property
+    def kind(self) -> str: ...
+    @property
+    def role(self) -> str: ...
+    @property
+    def mime(self) -> str: ...
+    @property
+    def sha256(self) -> str: ...
+    @property
+    def size_bytes(self) -> int: ...
+    @property
+    def width(self) -> int | None: ...
+    @property
+    def height(self) -> int | None: ...
+    @property
+    def duration_ms(self) -> int | None: ...
+    @property
+    def filename(self) -> str: ...
+    @property
+    def title(self) -> str: ...
+    @property
+    def caption(self) -> str | None: ...
+    @property
+    def tags(self) -> Sequence[str]: ...
+    @property
+    def provenance(self) -> object: ...
+    @property
+    def bindings(self) -> Sequence[ExportBindingView]: ...
+    @property
+    def blob_ref(self) -> str: ...
+
+
+class MediaExportReader(Protocol):
+    async def assets_for_export(
+        self,
+        world_id: str,
+        *,
+        act_ids: Sequence[str] = (),
+        channel_id: str | None = None,
+        include: IncludeMedia = "all",
+    ) -> Sequence[ExportAssetView]: ...
+
+
+class ExportRepos(TimelineRepos, ChannelRepos, Protocol):
+    """export 读取的仓储（``fireside_store.SqlRepositories`` 结构化满足）。
+
+    world 的查询用例（``WorldRepos``）对 ``acts`` / ``events`` / ``channels`` 的声明与 timeline / channel 不同（读写属性
+    不变型），调用它们时经 ``application.projections.world_view(repos)`` 转一下——运行时是同一个容器。
+    """
+
+    @property
+    def worlds(self) -> WorldRepository: ...
+    @property
+    def entities(self) -> EntityRepository: ...
+    @property
+    def facts(self) -> FactRepository: ...
+    @property
+    def terminations(self) -> TerminationRepository: ...
+    @property
+    def act_records(self) -> ActRecordReader: ...
+    @property
+    def annotations(self) -> AnnotationReader: ...
+    @property
+    def media_assets(self) -> MediaExportReader: ...
+    @property
+    def exports(self) -> ExportJobRepository: ...

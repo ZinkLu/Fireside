@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from enum import StrEnum
-from typing import Any, Final
+from typing import Any, Final, override
 
 
 class ErrorCode(StrEnum):
@@ -84,7 +84,8 @@ HTTP_STATUS_BY_CODE: Final[Mapping[ErrorCode, int]] = {
     ErrorCode.E_INTERNAL: 500,
 }
 
-assert set(HTTP_STATUS_BY_CODE) == set(ErrorCode), "HTTP_STATUS_BY_CODE must cover every ErrorCode"
+if set(HTTP_STATUS_BY_CODE) != set(ErrorCode):
+    raise RuntimeError("HTTP_STATUS_BY_CODE must cover every ErrorCode")
 
 
 class DomainError(Exception):
@@ -100,6 +101,7 @@ class DomainError(Exception):
     def http_status(self) -> int:
         return HTTP_STATUS_BY_CODE[self.code]
 
+    @override
     def __repr__(self) -> str:  # pragma: no cover - 调试用
         return f"{type(self).__name__}({self.code.value}, {self.message!r}, {self.details!r})"
 

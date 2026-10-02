@@ -1,4 +1,4 @@
-"""裁定端口（12-adjudication.md §3.1）。本包没有仓储：结果都是 channel 的事件。"""
+"""裁定端口（12-adjudication.md §3.1）。本包没有自己的仓储：结果都是 channel 的事件（``AdjudicationRepos``）。"""
 
 from __future__ import annotations
 
@@ -8,6 +8,8 @@ import random
 import secrets
 from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar, Protocol
+
+from fireside_channel.domain.ports import ChannelRepos
 
 from fireside_adjudication.domain.model import CheckRequest, CheckResult
 
@@ -23,7 +25,7 @@ class SeededRng:
 
     def __init__(self, seed: int | str | None) -> None:
         self.seed = seed
-        self._r = random.Random(seed)
+        self._r = random.Random(seed)  # noqa: S311 - 确定性骰子，不是密码学用途
 
     def roll(self, sides: int) -> int:
         if sides < 1:
@@ -53,3 +55,16 @@ class RulesEngine(Protocol):
 
     def resolve(self, request: CheckRequest, sheet: Mapping[str, Any], rng: Rng) -> CheckResult: ...
     def skills(self, sheet: Mapping[str, Any]) -> Sequence[str]: ...
+
+
+class CharacterProbe(Protocol):
+    """world 侧满足（``fireside_rehearsal.application.cast.RepoEntityProbe``）：显示名与规则书角色卡。"""
+
+    async def display_name(self, entity_id: str | None) -> str: ...
+
+    # 角色卡是开放结构（形状由规则引擎决定），所以是 Mapping[str, Any]
+    async def sheet(self, entity_id: str) -> Mapping[str, Any]: ...
+
+
+class AdjudicationRepos(ChannelRepos, Protocol):
+    """裁定只写 channel 的事件 / 子场次。"""

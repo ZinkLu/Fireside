@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import io
 import math
 import struct
@@ -15,6 +16,8 @@ from PIL import Image
 from fireside_kernel.errors import DomainError
 from fireside_store.files.blobs import LocalFsBlobStore
 from fireside_store.files.probes import PillowImageProbe, SimpleAudioProbe
+from fireside_store.orm.session import get_current_session
+from fireside_store.orm.transaction import transaction_scope
 from fireside_store.testing import make_env, seed
 
 
@@ -56,11 +59,22 @@ class World:
     blobs: LocalFsBlobStore
     probe: PillowImageProbe = field(default_factory=PillowImageProbe)
     audio: SimpleAudioProbe = field(default_factory=SimpleAudioProbe)
+    transaction: Any = transaction_scope
+
+    @property
+    def repos(self):
+        return self.env.repos
 
 
-def make_world(tmp_path, *, open_act: bool = True) -> World:
-    env = make_env()
-    s = seed(env, open_act=open_act)
+#: 本测试里建过的库（conftest 的自动夹具在测试结束时 dispose，避免事件循环关闭后连接线程还在回调）
+CREATED_ENVS: list[Any] = []
+
+
+async def make_world(tmp_path, *, open_act: bool = True) -> World:
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    env = await make_env(tmp_path)
+    CREATED_ENVS.append(env)
+    s = await seed(env, open_act=open_act)
     return World(env=env, s=s, blobs=LocalFsBlobStore(tmp_path / "blobs"))
 
 
@@ -79,13 +93,15 @@ class FakeMediaGateway:
     def resolve_model(self, purpose, ctx):
         return SimpleNamespace(id="test:image", capabilities=self.capabilities)
 
-    def generate(self, req, *, on_progress=None, timeout_s=None):
+    async def generate(self, req, on_progress=None, *, timeout_s=None):
         self.calls.append(req)
         if on_progress:
             for i in range(3):
                 on_progress(SimpleNamespace(stage="rendering", done=i, total=req.count, eta_s=None))
         if self.on_generate:
-            self.on_generate(req)
+            r = self.on_generate(req)
+            if inspect.isawaitable(r):
+                await r
         if self.fail:
             raise self.fail
         n = req.count if self.outputs is None else self.outputs
@@ -112,7 +128,7 @@ class FakeQuoter:
     def __init__(self) -> None:
         self.calls: list[tuple] = []
 
-    def quote(self, purpose, options, count, ctx):
+    async def quote(self, purpose, options, count, ctx):
         self.calls.append((purpose, dict(options), count, ctx))
         line = {
             "purpose": str(purpose),
@@ -131,9 +147,17 @@ class FakeTextGateway:
         self.calls: list[tuple] = []
         self.forbid = forbid
 
-    def call(self, purpose, messages, *, ctx, output_schema=None, max_tokens=None, temperature=None, timeout_s=None):
+    async def call(
+        self, purpose, messages, *, ctx, output_schema=None, max_tokens=None, temperature=None, timeout_s=None
+    ):
         if self.forbid:
             raise AssertionError("model call forbidden")
         self.calls.append((purpose, messages, ctx))
         text = "润色后：" + messages[-1].content.split("原描述：", 1)[-1]
         return (output_schema(text=text) if output_schema else text), SimpleNamespace(tokens_in=1, tokens_out=1)
+
+
+async def fetch_all(sql: str) -> list[tuple]:
+    """直接读表（只给"领域层没碰这些行"这类断言用）。"""
+    conn = await get_current_session().connection()
+    return [tuple(r) for r in (await conn.exec_driver_sql(sql)).fetchall()]

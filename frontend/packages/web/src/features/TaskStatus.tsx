@@ -22,8 +22,8 @@ export function TaskStatus({ taskId, label }: { taskId: string; label: string })
   return (
     <span>
       {label}：{LABEL[t.status] ?? t.status}
-      {p?.acts_requested ? `（${p.acts_done ?? 0} / ${p.acts_requested} 幕）` : ""}{" "}
-      {!DONE.includes(t.status) ? <Button loading={cancel.isPending} onClick={() => cancel.mutate()}>停下</Button> : null}
+      {p?.acts_requested ? `（${String(p.acts_done ?? 0)} / ${String(p.acts_requested)} 幕）` : ""}{" "}
+      {!DONE.includes(t.status) ? <Button loading={cancel.isPending} onClick={() => { cancel.mutate(); }}>停下</Button> : null}
     </span>
   );
 }

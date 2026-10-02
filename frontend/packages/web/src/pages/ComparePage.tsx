@@ -19,7 +19,7 @@ export function ComparePage() {
   const cmp = useCompare(channelId, a, b);
   const entities = useEntities(channel?.world_id).data ?? [];
   const ename = (id: string | null) => entities.find((e) => e.id === id)?.name ?? "其他";
-  const actions = useBranchActions(() => {});
+  const actions = useBranchActions();
   const branchOpts = (tl?.branches ?? []).map((x) => ({ value: x.id, label: x.name }));
   const canon = tl?.canon_branch_id ?? a;
 
@@ -28,19 +28,19 @@ export function ComparePage() {
       <h1>{terms.compare}</h1>
       <p>这里只陈列查得到的差异，不替你判断哪条更好。</p>
       <p>
-        <Select value={a} options={branchOpts} onChange={(v) => setParams({ a: v, b })} aria-label="甲" />{" "}
-        <Select value={b} options={branchOpts} onChange={(v) => setParams({ a, b: v })} aria-label="乙" />
+        <Select value={a} options={branchOpts} onChange={(v) => { setParams({ a: v, b }); }} aria-label="甲" />{" "}
+        <Select value={b} options={branchOpts} onChange={(v) => { setParams({ a, b: v }); }} aria-label="乙" />
       </p>
       {a && b && a !== b ? (
         <QueryState q={cmp}>
           {(c) => (
             <>
               <p>
-                {c.a.name}　已推到{actDepthLabel(c.a.depth)}　｜　{c.b.name}　已推到{actDepthLabel(c.b.depth)}
+                {c.a.name}{"\u3000"}已推到{actDepthLabel(c.a.depth)}{"\u3000"}｜{"\u3000"}{c.b.name}{"\u3000"}已推到{actDepthLabel(c.b.depth)}
               </p>
               <h2>差异项逐幕清点</h2>
               {c.note ? <p>{c.note}</p> : null}
-              <p>{c.per_depth_diff.map((d) => `${actDepthLabel(d.depth)} ${d.count} 条`).join("　") || "两条线还没都推过分岔的那一幕"}</p>
+              <p>{c.per_depth_diff.map((d) => `${actDepthLabel(d.depth)} ${String(d.count)} 条`).join("　") || "两条线还没都推过分岔的那一幕"}</p>
               <h2>此刻的差别</h2>
               <Table
                 rows={c.terminal_diffs}
@@ -78,16 +78,15 @@ export function ComparePage() {
                 )}
               />
               <h2>谁的命运岔开了</h2>
-              <List items={c.fates} itemKey={(x) => x.entity_id} empty="没有" render={(x) => `${ename(x.entity_id)}：${x.a_status} ｜ ${x.b_status}`} />
+              <List items={c.fates} itemKey={(x) => x.entity_id} empty="没有" render={(x) => `${ename(x.entity_id)}：${String(x.a_status)} ｜ ${String(x.b_status)}`} />
               <p>定谁为正传，另一条自动留作番外。番外不删——随时回得去，设定也捡得回来。</p>
-              <Button onClick={() => nav(`/channels/${channelId}/lines`)}>先不定，继续并行</Button>{" "}
+              <Button onClick={() => { void nav(`/channels/${channelId}/lines`); }}>先不定，继续并行</Button>{" "}
               {[c.a, c.b].map((h) => {
                 const other = h === c.a ? c.b : c.a;
                 return (
                   <Button
                     key={h.branch_id}
-                    onClick={() =>
-                      actions.setCanon.mutate(h.branch_id, { onSuccess: () => actions.abandon.mutate(other.branch_id) })
+                    onClick={() => { actions.setCanon.mutate(h.branch_id, { onSuccess: () => { actions.abandon.mutate(other.branch_id); } }); }
                     }
                   >
                     以「{h.name}」为{terms.canon}

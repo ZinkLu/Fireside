@@ -23,7 +23,7 @@ function DeadFacts({ worldId, branchId }: { worldId: string; branchId: string })
   return (
     <section>
       <h3>从未产生后果的设定</h3>
-      <List items={q.data} itemKey={(s) => s.subject_id} render={(s) => `「${s.label}」${actDepthLabel(s.introduced_depth)}写入，此后 ${s.suspended_for} 幕从未产生后果`} />
+      <List items={q.data} itemKey={(s) => s.subject_id} render={(s) => `「${s.label}」${actDepthLabel(s.introduced_depth)}写入，此后 ${String(s.suspended_for)} 幕从未产生后果`} />
     </section>
   );
 }

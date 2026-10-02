@@ -23,7 +23,7 @@ backend/
 │   ├── fireside-media/       # 素材库：图片 / 音频资产、绑定槽位、画风、生成作业、描述组装
 │   ├── fireside-adjudication/# 规则引擎端口与缺省 d20
 │   ├── fireside-access/      # 主体、邀请、视角裁决
-│   ├── fireside-store/       # SQLite schema、迁移、仓储实现、UoW、缓存表、恢复
+│   ├── fireside-store/       # SQLite schema、迁移、仓储实现（异步 ORM）、会话与事务（`@transaction`）、缓存表、恢复
 │   ├── fireside-server/      # FastAPI、DTO、SSE、任务执行器、静态托管、设置
 │   ├── fireside-cli/         # serve / doctor / demo / export / import / db / bench
 │   └── fireside-samples/     # 示例世界交换文档与首幕脚本（数据包）

@@ -2,7 +2,7 @@
 
 ``polish_tree`` 只对 ``layer ∈ {boxed, body}`` 且类型为 Paragraph / Narration 的块调用 ``ProseGateway``；
 台词、舞台提示、GM 备注不动。锚点不一致或文本为空的结果被丢弃（保留原文）；网关失败 → 退化保留原文。
-必须在任何写事务之外调用（CONVENTIONS §3）。
+会调用模型：必须在任何写事务之外调用（CONVENTIONS §3）。
 """
 
 from __future__ import annotations
@@ -29,12 +29,15 @@ class PolishResult:
     note: str | None = None
 
 
-def _key(b: Block) -> tuple[str, ...]:
+ProseCandidate = Narration | Paragraph
+
+
+def _key(b: ProseCandidate) -> tuple[str, ...]:
     return tuple(a.id for a in b.anchors)
 
 
-def _candidates(sections: Sequence[Section]) -> list[Block]:
-    out: list[Block] = []
+def _candidates(sections: Sequence[Section]) -> list[ProseCandidate]:
+    out: list[ProseCandidate] = []
     for s in sections:
         if s.layer in POLISHED_LAYERS:
             out.extend(b for b in s.blocks if isinstance(b, Narration | Paragraph) and b.anchors)
@@ -42,15 +45,21 @@ def _candidates(sections: Sequence[Section]) -> list[Block]:
     return out
 
 
+def _with_text(b: Block, new_text: dict[int, str]) -> Block:
+    if isinstance(b, Narration | Paragraph) and id(b) in new_text:
+        return replace(b, text=new_text[id(b)])
+    return b
+
+
 def _apply(sections: Sequence[Section], new_text: dict[int, str]) -> tuple[Section, ...]:
-    out = []
+    out: list[Section] = []
     for s in sections:
-        blocks = tuple(replace(b, text=new_text[id(b)]) if id(b) in new_text else b for b in s.blocks)  # type: ignore[call-arg]
+        blocks = tuple(_with_text(b, new_text) for b in s.blocks)
         out.append(replace(s, blocks=blocks, children=_apply(s.children, new_text)))
     return tuple(out)
 
 
-def polish_tree(tree: RenderTree, gateway: ProseGateway, *, job_id: str, batch_size: int = BATCH) -> PolishResult:
+async def polish_tree(tree: RenderTree, gateway: ProseGateway, *, job_id: str, batch_size: int = BATCH) -> PolishResult:
     cands = _candidates(tree.sections)
     logger.info("prose polish start job=%s candidates=%d", job_id, len(cands))
     new_text: dict[int, str] = {}
@@ -61,14 +70,14 @@ def polish_tree(tree: RenderTree, gateway: ProseGateway, *, job_id: str, batch_s
         req = [
             ProseBlock(
                 anchor_ids=_key(b),
-                text=b.text,  # type: ignore[union-attr]
+                text=b.text,
                 kind="narration" if isinstance(b, Narration) else "paragraph",
             )
             for b in batch
         ]
         calls += 1
         try:
-            res = list(gateway.polish(req, job_id=job_id))
+            res = list(await gateway.polish(req, job_id=job_id))
         except Exception:  # noqa: BLE001 - 模型不可用：保留原文，不让整个导出失败
             logger.warning(
                 "prose polish batch failed job=%s batch=%d; keeping original text",

@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -14,11 +13,12 @@ from fireside_agents import AgentHost, AgentTrace
 from fireside_agents.contracts import TurnHints
 from fireside_agents.outputs import TurnOutput
 from fireside_kernel.errors import NotFound, ValidationError
+from fireside_kernel.repositories import TransactionScope
 from fireside_llm import CallContext
 
 from fireside_rehearsal.application.acts import ensure_record
 from fireside_rehearsal.application.digest import entity_index, seat_infos
-from fireside_rehearsal.application.lenses import UowSeatLens
+from fireside_rehearsal.application.lenses import RepoSeatLens
 from fireside_rehearsal.config import RehearsalConfig
 
 logger = logging.getLogger(__name__)
@@ -34,9 +34,10 @@ class TurnPreview:
     context_tokens: int
 
 
-def preview_turn(
+async def preview_turn(
     *,
-    uow_factory: Callable[..., Any],
+    repos: Any,
+    transaction: TransactionScope,
     hydration: Any,
     gateway: Any,
     host: AgentHost,
@@ -45,23 +46,21 @@ def preview_turn(
     config: RehearsalConfig | None = None,
 ) -> TurnPreview:
     cfg = config or RehearsalConfig()
-    with uow_factory(readonly=True) as u:
-        seat = u.seats.get(seat_id)
-        if seat is None:
-            raise NotFound("seat", seat_id)
-        if seat.role != "character":
-            raise ValidationError("驱动席没有角色实例", {"seat_id": seat_id})
-        act = u.acts.get(act_id)
-        if act is None or act.channel_id != seat.channel_id:
-            raise NotFound("act", act_id)
-        channel = u.channels.get(seat.channel_id)
-        infos = {i.seat_id: i for i in seat_infos(u, channel.id)}
-        rec = u.act_records.get(act_id) if act.status == "committed" else None
-        present_ids = list(rec.present_seat_ids) if rec else None
+    seat = await repos.seats.get(seat_id)
+    if seat is None:
+        raise NotFound("seat", seat_id)
+    if seat.role != "character":
+        raise ValidationError("驱动席没有角色实例", {"seat_id": seat_id})
+    act = await repos.acts.get(act_id)
+    if act is None or act.channel_id != seat.channel_id:
+        raise NotFound("act", act_id)
+    channel = await repos.channels.get(seat.channel_id)
+    infos = {i.seat_id: i for i in await seat_infos(repos, channel.id)}
+    rec = await repos.act_records.get(act_id) if act.status == "committed" else None
+    present_ids = list(rec.present_seat_ids) if rec else None
     if present_ids is None:
-        with uow_factory() as u:  # 草稿幕可能还没有 ActRecord：补一个缺省的（与开推演时相同）
-            present_ids = list(ensure_record(u, act_id).present_seat_ids)
-            u.commit()
+        async with transaction():  # 草稿幕可能还没有 ActRecord：补一个缺省的（与开推演时相同）
+            present_ids = list((await ensure_record(repos, act_id)).present_seat_ids)
     ctx = CallContext(
         world_id=channel.world_id,
         channel_id=channel.id,
@@ -77,14 +76,13 @@ def preview_turn(
         context_window=spec.context_window,
         reserve_for_output=min(cfg.reserve_for_output, max(256, spec.context_window // 4)),
     )
-    with uow_factory(readonly=True) as u:
-        upto = u.events.max_seq(act_id)
-        hctx = hydration.hydrate(u, seat_id, act_id, upto, budget, ctx)
-        ents = entity_index(u, channel.world_id)
+    upto = await repos.events.max_seq(act_id)
+    hctx = await hydration.hydrate(repos, seat_id, act_id, upto, budget, ctx)
+    ents = await entity_index(repos, channel.world_id)
     present = [infos[s] for s in present_ids if s in infos]
     info = infos[seat_id]
-    lens = UowSeatLens(
-        uow_factory,
+    lens = RepoSeatLens(
+        repos,
         seat_id=seat_id,
         entity_id=info.entity_id or "",
         name=info.name,
@@ -105,7 +103,7 @@ def preview_turn(
         lens=lens,
         dry_run=True,
     )
-    res = host.actor(channel.id, seat_id).take_turn(hctx.as_text(), info, hints, ctx)
+    res = await (await host.actor(channel.id, seat_id)).take_turn(hctx.as_text(), info, hints, ctx)
     logger.info(
         "preview turn seat=%s act=%s monologues=%d tools=%s",
         seat_id,

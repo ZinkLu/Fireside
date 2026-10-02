@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from fireside_agents.ports import SeatLens
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -56,7 +59,7 @@ class TurnHints:
     allow_private_request: bool = False
     present: list[SeatInfo] = field(default_factory=list)
     entity_index: list[str] = field(default_factory=list)
-    lens: Any = None  # SeatLens：本席位的只读镜头（工具用）；None = 不提供需要读数据的工具
+    lens: SeatLens | None = None  # 本席位的只读镜头（工具用）；None = 不提供需要读数据的工具
     dry_run: bool = False  # 试调用（20-agents.md §6）：只写 trace，不落事件
 
 

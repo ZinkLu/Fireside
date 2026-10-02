@@ -154,7 +154,7 @@ class Renderer(Protocol):                               # 扩展点，entry poin
     def render(self, doc: ExchangeDocument, tree: RenderTree | None, options: ExportOptions) -> Artifact: ...
 ```
 
-另需 `kernel` 的 `Clock`、`EventBus`（发布 `ExportReady`）、`UnitOfWork`。
+另需 `kernel` 的 `Clock`、`EventBus`（发布 `ExportReady`）、`Repositories`（用例首参 `repos`）与 `TransactionScope`（后台渲染作业分步开短写事务，D-056）。
 
 ### 3.2 提供（application）
 

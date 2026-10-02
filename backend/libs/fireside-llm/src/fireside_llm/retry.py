@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import logging
 import random
-import time
-from collections.abc import Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
 
-Sleep = Callable[[float], None]
+#: 等待函数：异步（缺省 ``asyncio.sleep``）；测试可以传同步函数记录等待秒数（``sleeps.append``）。
+Sleep = Callable[[float], Awaitable[None] | None]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -23,7 +25,7 @@ class RetryPolicy:
 
 def retry_schedule(policy: RetryPolicy, rng: random.Random | None = None) -> Iterator[float]:
     """依次给出第 1..max_retries 次重试前的等待秒数：base·2^k ± jitter。"""
-    r = rng or random.Random()
+    r = rng or random.Random()  # noqa: S311  退避抖动，非安全用途
     for k in range(policy.max_retries):
         base = policy.base_delay_s * (2**k)
         if policy.jitter:
@@ -38,6 +40,13 @@ def delay_for(policy: RetryPolicy, scheduled: float, retry_after_s: float | None
     return scheduled
 
 
-def default_sleep(seconds: float) -> None:
+async def default_sleep(seconds: float) -> None:
     if seconds > 0:
-        time.sleep(seconds)
+        await asyncio.sleep(seconds)
+
+
+async def pause(sleep: Sleep, seconds: float) -> None:
+    """调用 ``sleep``：异步的就等它，同步的直接调用（测试替身）。"""
+    result = sleep(seconds)
+    if inspect.isawaitable(result):
+        await result

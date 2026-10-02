@@ -35,11 +35,11 @@ export function BindMediaForm({ worldId, asset, entities }: { worldId: string; a
     <span>
       挂到 <Select aria-label="挂到" value={target} options={targets} onChange={setTarget} />{" "}
       <Select aria-label="槽位" value={slot} options={SLOTS} onChange={setSlot} />{" "}
-      <Button loading={bind.isPending} onClick={() => bind.mutate()}>挂上</Button>
+      <Button loading={bind.isPending} onClick={() => { bind.mutate(); }}>挂上</Button>
       {asset.kind === "image" ? (
         <>
           {" "}· <Select aria-label="谁的画像" value={who} placeholder="设为谁的画像" options={characters.map((e) => ({ value: e.id, label: e.name }))} onChange={setWho} />{" "}
-          <Button disabled={!who} loading={portrait.isPending} onClick={() => portrait.mutate(who)}>设为画像</Button>
+          <Button disabled={!who} loading={portrait.isPending} onClick={() => { portrait.mutate(who); }}>设为画像</Button>
         </>
       ) : null}
     </span>
@@ -65,7 +65,7 @@ export function BindingsList({ worldId, target, label }: { worldId: string; targ
           <>
             {SLOTS.find((s) => s.value === b.slot)?.label ?? b.slot}：
             <a href={c.url(`/media/${b.asset_id}/content`)} target="_blank" rel="noreferrer">看一眼</a>{" "}
-            <Button onClick={() => unbind.mutate(b.id)}>取下</Button>
+            <Button onClick={() => { unbind.mutate(b.id); }}>取下</Button>
           </>
         )}
       />

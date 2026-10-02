@@ -1,20 +1,28 @@
 """``fireside`` 命令行（16-cli-and-samples.md §4.1）。
 
 CLI 子命令 = 用例的另一个入口（AC-CLI-04）：在同一进程内复用 ``fireside_server.Container``，不经 HTTP。
+每个子命令是同步的 typer 命令，命令体是一个 ``asyncio.run`` 跑完的协程（全异步栈，D-056）。
 本模块不配置 logging（由入口 / 使用者自行配置）。
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import sys
 import time
 import webbrowser
+from collections.abc import AsyncGenerator, Coroutine
+from contextlib import asynccontextmanager
+from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import typer
+
+if TYPE_CHECKING:
+    from fireside_export import ExportKind
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +70,9 @@ def main(
     state.json_output = json_output
 
 
+T = TypeVar("T")
+
+
 def _settings(**overrides: Any) -> Any:
     from fireside_server import load_settings
 
@@ -74,16 +85,34 @@ def _container(**overrides: Any) -> Any:
     return Container(_settings(**overrides))
 
 
+@asynccontextmanager
+async def _started(**overrides: Any) -> AsyncGenerator[Any, None]:
+    """构造容器 → 迁移 / 绑定数据库 / 启动恢复 → 命令体 → 关停。"""
+    c = _container(**overrides)
+    await c.start()
+    try:
+        yield c
+    finally:
+        await c.shutdown()
+
+
+def _run(coro: Coroutine[Any, Any, T]) -> T:
+    """跑一个命令体；领域错误按退出码约定退出。"""
+    try:
+        return asyncio.run(coro)
+    except Exception as exc:  # noqa: BLE001
+        _fail(exc)
+        raise
+
+
 def _out(data: Any) -> None:
-    if state.json_output:
-        typer.echo(json.dumps(data, ensure_ascii=False, indent=2, default=str))
-    elif isinstance(data, (dict, list)):
+    if state.json_output or isinstance(data, (dict, list)):
         typer.echo(json.dumps(data, ensure_ascii=False, indent=2, default=str))
     else:
         typer.echo(str(data))
 
 
-def _fail(exc: Exception) -> None:
+def _fail(exc: BaseException) -> None:
     from fireside_kernel.errors import DomainError, ErrorCode
 
     if isinstance(exc, DomainError):
@@ -94,7 +123,6 @@ def _fail(exc: Exception) -> None:
         }.get(exc.code, EXIT_FAILURE)
         typer.echo(f"{exc.code.value}: {exc.message}", err=True)
         raise typer.Exit(code)
-    raise exc
 
 
 # ------------------------------------------------------------------ serve / demo / doctor
@@ -127,7 +155,7 @@ def serve(
         application = create_app(cfg)
     except Exception as exc:  # noqa: BLE001
         _fail(exc)
-        return
+        raise
     url = f"http://{cfg.server.bind}:{cfg.server.port}{open_url or '/'}"
     if open_browser or open_url:
         try:
@@ -145,21 +173,23 @@ def demo(
     fresh: bool = typer.Option(False, "--fresh"),
 ) -> None:
     """安装示例世界并启动；没有任何可用提供方时自动改用离线测试模型（AC-CLI-03）。"""
+    from fireside_llm import CallContext
     from fireside_server.composition import install_sample
 
-    overrides: dict[str, Any] = {}
-    c = _container()
+    use_test = False
     try:
-        c.gateway.resolve_model("actor_turn", __import__("fireside_llm").CallContext())
+        _container().gateway.resolve_model("actor_turn", CallContext())
     except Exception:  # noqa: BLE001
         typer.echo("没有可用的模型钥匙：使用离线测试模型（占位演出）。加一把钥匙或接本地模型即可真演。")
-        overrides["model"] = "test"
-        c.shutdown()
-        c = _container(**overrides)
-    ids, created = install_sample(c, name, fresh=fresh)
-    c.shutdown()
-    typer.echo(f"示例{'已安装' if created else '已存在'}：{ids}")
-    if overrides.get("model"):
+        use_test = True
+
+    async def body() -> Any:
+        async with _started(**({"model": "test"} if use_test else {})) as c:
+            return await install_sample(c, name, fresh=fresh)
+
+    ids, created = _run(body())
+    typer.echo(f"示例{'已安装' if created else '已存在'}：{asdict(ids)}")
+    if use_test:
         import os
 
         os.environ["FIRESIDE_MODEL"] = "test"
@@ -167,7 +197,7 @@ def demo(
         host=None,
         port=None,
         open_browser=not no_open,
-        open_url=f"/channels/{ids['channel_id']}",
+        open_url=f"/channels/{ids.channel_id}",
         dev=False,
         no_migrate=False,
     )
@@ -176,21 +206,19 @@ def demo(
 @app.command()
 def doctor() -> None:
     """检查数据库、迁移、密钥、提供方、磁盘、素材文件、静态资源。任一失败退出码 3。"""
-    from dataclasses import asdict
-
+    import fireside_server
     from fireside_server.doctor import run_checks
 
-    c = _container()
-    import fireside_server
+    async def body() -> Any:
+        async with _started() as c:
+            c.static_dir = (
+                Path(c.config.server.static_dir)
+                if c.config.server.static_dir
+                else Path(fireside_server.__file__).parent / "static"
+            )
+            return await run_checks(c)
 
-    static = (
-        Path(c.config.server.static_dir)
-        if c.config.server.static_dir
-        else Path(fireside_server.__file__).parent / "static"
-    )
-    c.static_dir = static  # type: ignore[attr-defined]
-    checks = run_checks(c)
-    c.shutdown()
+    checks = _run(body())
     if state.json_output:
         _out({"checks": [asdict(x) for x in checks]})
     else:
@@ -223,40 +251,60 @@ def config_init() -> None:
 
 
 # ------------------------------------------------------------------ db
-@db_app.command("migrate")
-def db_migrate() -> None:
-    from fireside_store.db import Database
+def _database() -> Any:
+    from fireside_store import Database
 
     cfg = _settings()
-    db = Database(cfg.storage.db_path or cfg.home_path / "fireside.db")
+    return cfg, Database(cfg.storage.db_path or cfg.home_path / "fireside.db")
+
+
+@db_app.command("migrate")
+def db_migrate() -> None:
+    _cfg, db = _database()
+
+    async def body() -> Any:
+        try:
+            return await db.migrate()
+        finally:
+            await db.dispose()
+
     try:
-        rep = db.migrate()
+        rep = asyncio.run(body())
     except Exception as exc:  # noqa: BLE001
         typer.echo(f"迁移失败：{exc}", err=True)
         raise typer.Exit(EXIT_MIGRATION) from exc
-    _out({"applied": rep.applied, "backup": rep.backup})
+    _out({"applied": rep.applied, "backup": rep.backup, "stamped_legacy": rep.stamped_legacy})
 
 
 @db_app.command("backup")
 def db_backup(out: Path | None = typer.Option(None, "--out")) -> None:
-    from fireside_store.db import Database
-
-    cfg = _settings()
-    db = Database(cfg.storage.db_path or cfg.home_path / "fireside.db")
+    cfg, db = _database()
     target = out or cfg.home_path / "backups" / f"fireside-{time.strftime('%Y%m%d-%H%M%S')}.db"
     target.parent.mkdir(parents=True, exist_ok=True)
-    _out({"backup": str(db.backup(target)), "note": "素材在 blobs/ 目录，请一并复制"})
+
+    async def body() -> Path:
+        try:
+            return await db.backup(target)
+        finally:
+            await db.dispose()
+
+    _out({"backup": str(_run(body())), "note": "素材在 blobs/ 目录，请一并复制"})
 
 
 @db_app.command("restore")
 def db_restore(file: Path, yes: bool = typer.Option(False, "--yes")) -> None:
-    from fireside_store.db import Database
-
     if not yes:
         typer.echo("恢复会替换当前数据库（会先自动备份）。确认请加 --yes", err=True)
         raise typer.Exit(EXIT_USAGE)
-    cfg = _settings()
-    Database(cfg.storage.db_path or cfg.home_path / "fireside.db").restore(file)
+    _cfg, db = _database()
+
+    async def body() -> None:
+        try:
+            await db.restore(file)
+        finally:
+            await db.dispose()
+
+    _run(body())
     typer.echo("已恢复")
 
 
@@ -275,26 +323,34 @@ def export_script(
     _export("script", {"branch_id": branch_id}, format, out)
 
 
-def _export(kind: str, target: dict[str, str], fmt: str, out: Path | None) -> None:
+def _export(kind: ExportKind, target: dict[str, str], fmt: str, out: Path | None) -> None:
     import fireside_export as exp
+    from fireside_store import transaction_scope
 
-    c = _container()
-    try:
-        with c.uow() as u:
-            job = exp.create_export(u, c.artifacts, kind=kind, target=target, format=fmt, registry=c.renderers)
-            u.commit()
-        if job.status != "ready":
-            job = exp.render_export(
-                c.uow, c.artifacts, job.id, registry=c.renderers, prose=exp.LlmProseGateway(c.gateway)
-            )
-        with c.uow(readonly=True) as u:
-            d = exp.open_download(u, c.artifacts, job.id)
-            data = d.stream.read()
-    except Exception as exc:  # noqa: BLE001
-        _fail(exc)
-        return
-    finally:
-        c.shutdown()
+    async def body() -> bytes:
+        async with _started() as c:
+            async with transaction_scope():
+                job = await exp.create_export(
+                    c.repos,
+                    c.artifacts,
+                    kind=kind,
+                    target=target,
+                    format=fmt,
+                    registry=c.renderers,  # type: ignore[arg-type]
+                )
+            if job.status != "ready":
+                job = await exp.render_export(
+                    c.repos,
+                    transaction_scope,
+                    c.artifacts,
+                    job.id,
+                    registry=c.renderers,
+                    prose=exp.LlmProseGateway(c.gateway),
+                )
+            d = await exp.open_download(c.repos, c.artifacts, job.id)
+            return await asyncio.to_thread(d.stream.read)
+
+    data = _run(body())
     if out:
         out.write_bytes(data)
         typer.echo(str(out))
@@ -306,25 +362,23 @@ def _export(kind: str, target: dict[str, str], fmt: str, out: Path | None) -> No
 def import_module(file: Path, into: str | None = typer.Option(None, "--into")) -> None:
     import fireside_import as imp
     from fireside_export.schema import ExchangeSchemaValidator
+    from fireside_store import transaction_scope
 
-    c = _container()
-    try:
-        with c.uow() as u:
-            res = imp.load_module(
-                u,
-                file.read_bytes(),
-                schema=ExchangeSchemaValidator(),
-                filename=file.name,
-                into_world_id=into,
-                restorer=c.restorer,
-                files=c.import_files,
-            )
-            u.commit()
-    except Exception as exc:  # noqa: BLE001
-        _fail(exc)
-        return
-    finally:
-        c.shutdown()
+    async def body() -> Any:
+        async with _started() as c:
+            data = await asyncio.to_thread(file.read_bytes)
+            async with transaction_scope():
+                return await imp.load_module(
+                    c.repos,
+                    data,
+                    schema=ExchangeSchemaValidator(),
+                    filename=file.name,
+                    into_world_id=into,
+                    restorer=c.restorer,
+                    files=c.import_files,
+                )
+
+    res = _run(body())
     _out({"world_id": res.world_id, "job_id": res.job.id, "status": res.job.status, "hint": res.hint})
 
 
@@ -336,34 +390,31 @@ def import_rulebook(
     allow_pdf: bool = typer.Option(False, "--allow-pdf"),
 ) -> None:
     import fireside_import as imp
+    from fireside_store import transaction_scope
 
     if allow_pdf:
         typer.echo("提示：仅本次进程允许 PDF 导入。请只导入你有权使用的材料（PRD §12.4）。")
-    c = _container(**({"policy": {"import_allow_pdf": True}} if allow_pdf else {}))
-    try:
-        with c.uow() as u:
-            job = imp.start_rulebook_import(
-                u,
-                file.read_bytes(),
-                filename=file.name,
-                config=c.config.import_,
-                into_world_id=world,
-                pdf=c.pdf_extractor,
-                files=c.import_files,
-            )
-            u.commit()
-        job = imp.continue_import(c.uow, job.id, c.importers.get("rulebook"))
-        if accept_all:
-            with c.uow() as u:
-                imp.accept_items(u, job.id, None)
-                u.commit()
-            with c.uow(readonly=True) as u:
-                job = imp.get_import(u, job.id).job
-    except Exception as exc:  # noqa: BLE001
-        _fail(exc)
-        return
-    finally:
-        c.shutdown()
+
+    async def body() -> Any:
+        async with _started(**({"policy": {"import_allow_pdf": True}} if allow_pdf else {})) as c:
+            data = await asyncio.to_thread(file.read_bytes)
+            async with transaction_scope():
+                job = await imp.start_rulebook_import(
+                    c.repos,
+                    data,
+                    filename=file.name,
+                    config=c.config.import_,
+                    into_world_id=world,
+                    pdf=c.pdf_extractor,
+                    files=c.import_files,
+                )
+            await imp.continue_import(c.repos, transaction_scope, job.id, c.importers.get("rulebook"))
+            if accept_all:
+                async with transaction_scope():
+                    await imp.accept_items(c.repos, job.id, None)
+            return (await imp.get_import(c.repos, job.id)).job
+
+    job = _run(body())
     _out({"job_id": job.id, "status": job.status, "world_id": job.world_id})
 
 
@@ -371,41 +422,46 @@ def import_rulebook(
 @media_app.command("gc")
 def media_gc(dry_run: bool = typer.Option(True, "--dry-run/--no-dry-run")) -> None:
     import fireside_media as med
+    from fireside_store import transaction_scope
 
-    c = _container()
-    with c.uow() as u:
-        r = med.gc_blobs(u, c.blobs, dry_run=dry_run)
-        u.commit()
-    c.shutdown()
+    async def body() -> Any:
+        async with _started() as c, transaction_scope():
+            return await med.gc_blobs(c.repos, c.blobs, dry_run=dry_run)
+
+    r = _run(body())
     _out({"scanned": r.scanned, "orphans": r.orphans, "freed_bytes": r.freed_bytes, "dry_run": r.dry_run})
 
 
 @media_app.command("check")
 def media_check() -> None:
-    from dataclasses import asdict
-
     import fireside_media as med
 
-    c = _container()
-    with c.uow() as u:
-        checks = med.integrity_check(u, c.blobs)
-    c.shutdown()
-    _out([asdict(x) for x in checks])
+    async def body() -> Any:
+        async with _started() as c:
+            return await med.integrity_check(c.repos, c.blobs)
+
+    _out([asdict(x) for x in _run(body())])
 
 
+@openapi_app.command("export")
+def openapi_export(out: Path = typer.Option(Path("openapi.json"), "--out")) -> None:
+    from fireside_server import create_app, openapi_document
+
+    application = create_app(_settings(model="test"))
+    out.write_text(json.dumps(openapi_document(application), ensure_ascii=False, indent=2), encoding="utf-8")
+    typer.echo(str(out))
+
+
+# ------------------------------------------------------------------ agents
 @agents_app.command("list")
 def agents_list(channel_id: str) -> None:
     """列出一部剧本里每个 Agent 实例的有效档案。"""
     from fireside_agents.application import profiles as agp
 
-    c = _container()
-    try:
-        with c.uow(readonly=True) as u:
-            profiles = agp.effective_profiles(u, channel_id)
-    except Exception as exc:  # noqa: BLE001
-        _fail(exc)
-    finally:
-        c.shutdown()
+    async def body() -> Any:
+        async with _started() as c:
+            return await agp.effective_profiles(c.repos, channel_id)
+
     _out(
         [
             {
@@ -417,7 +473,7 @@ def agents_list(channel_id: str) -> None:
                 "monologue": p.monologue.mode,
                 "worldview": p.worldview,
             }
-            for p in profiles
+            for p in _run(body())
         ]
     )
 
@@ -432,23 +488,21 @@ def agents_invoke(
     from fireside_rehearsal.application.preview import preview_turn
     from fireside_server.routers.agents import _default_act
 
-    c = _container()
-    try:
-        with c.uow(readonly=True) as u:
-            act_id = act or _default_act(u, channel_id)
-        p = preview_turn(
-            uow_factory=c.uow,
-            hydration=c.hydration,
-            gateway=c.gateway,
-            host=c.agent_host,
-            seat_id=seat,
-            act_id=act_id,
-            config=c.config.rehearsal,
-        )
-    except Exception as exc:  # noqa: BLE001
-        _fail(exc)
-    finally:
-        c.shutdown()
+    async def body() -> Any:
+        async with _started() as c:
+            act_id = act or await _default_act(c.repos, channel_id)
+            return await preview_turn(
+                repos=c.repos,
+                transaction=c.transaction,
+                hydration=c.hydration,
+                gateway=c.gateway,
+                host=c.agent_host,
+                seat_id=seat,
+                act_id=act_id,
+                config=c.config.rehearsal,
+            )
+
+    p = _run(body())
     _out(
         {
             "act_id": p.act_id,
@@ -473,12 +527,10 @@ def agents_traces(
     """最近的调用记录（工具调用、内心独白、用量）。"""
     from fireside_agents.application import profiles as agp
 
-    c = _container()
-    try:
-        with c.uow(readonly=True) as u:
-            traces = agp.list_traces(u, channel_id, run_id=run, act_id=act, seat_id=seat, limit=limit)
-    finally:
-        c.shutdown()
+    async def body() -> Any:
+        async with _started() as c:
+            return await agp.list_traces(c.repos, channel_id, run_id=run, act_id=act, seat_id=seat, limit=limit)
+
     _out(
         [
             {
@@ -492,7 +544,7 @@ def agents_traces(
                 "tokens": [t.tokens_in, t.tokens_out],
                 "started_at": t.started_at,
             }
-            for t in traces
+            for t in _run(body())
         ]
     )
 
@@ -501,26 +553,13 @@ def agents_traces(
 def agents_prune(days: int | None = typer.Option(None, "--days", help="缺省 = agents.trace_retention_days")) -> None:
     """清掉旧的调用记录（缓存与支撑类，可清空）。"""
     from fireside_agents.application import profiles as agp
+    from fireside_store import transaction_scope
 
-    c = _container()
-    try:
-        with c.uow() as u:
-            n = agp.prune_traces(u, days or c.config.agents.trace_retention_days)
-            u.commit()
-    finally:
-        c.shutdown()
-    _out({"pruned": n})
+    async def body() -> int:
+        async with _started() as c, transaction_scope():
+            return await agp.prune_traces(c.repos, days or c.config.agents.trace_retention_days)
 
-
-@openapi_app.command("export")
-def openapi_export(out: Path = typer.Option(Path("openapi.json"), "--out")) -> None:
-    from fireside_server import create_app, openapi_document
-
-    cfg = _settings(model="test")
-    application = create_app(cfg)
-    out.write_text(json.dumps(openapi_document(application), ensure_ascii=False, indent=2), encoding="utf-8")
-    application.state.container.shutdown()
-    typer.echo(str(out))
+    _out({"pruned": _run(body())})
 
 
 # ------------------------------------------------------------------ bench
@@ -537,27 +576,20 @@ def bench_foundation(
     """两线各推若干幕并对照：输出逐幕差异条数、早期设定被引用数等观测值（不给结论）。"""
     from fireside_cli.bench import run_foundation
 
-    c = _container()
-    if (c.config.llm.model or "") == "test" and not allow_test:
+    if (_settings().llm.model or "") == "test" and not allow_test:
         typer.echo("bench 需要真实模型；流水线自检请加 --allow-test", err=True)
         raise typer.Exit(EXIT_USAGE)
-    try:
-        report = run_foundation(
-            c,
-            sample=sample,
-            acts=acts,
-            fork_at=fork_at,
-            budget_usd_micros=int(budget_usd * 1_000_000),
-            out_dir=out,
-            confirm=yes,
-        )
-    except Exception as exc:  # noqa: BLE001
-        _fail(exc)
-        return
-    finally:
-        c.shutdown()
-    _out(report)
 
+    async def body() -> Any:
+        async with _started() as c:
+            return await run_foundation(
+                c,
+                sample=sample,
+                acts=acts,
+                fork_at=fork_at,
+                budget_usd_micros=int(budget_usd * 1_000_000),
+                out_dir=out,
+                confirm=yes,
+            )
 
-if __name__ == "__main__":  # pragma: no cover
-    app()
+    _out(_run(body()))

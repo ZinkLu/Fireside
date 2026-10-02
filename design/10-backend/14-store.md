@@ -2,7 +2,7 @@
 
 ## 1. 职责与边界
 
-**职责**：全部领域包仓储端口的 SQLite 实现、单一 schema 与迁移、事务边界（UnitOfWork）、跨上下文查询（血统 × 设定 × 可见事件）、全文与向量检索、派生缓存表、启动恢复、备份；以及**本机文件适配器**：`kernel.BlobStore` 的内容寻址实现（素材）与 `export.ArtifactStore`（导出产物）。它是 D-002 "持久化集中一处"、D-021 "不变式下沉到数据库" 与 D-043 "二进制内容寻址落文件、元数据落库" 的落点。
+**职责**：全部领域包仓储端口的 SQLite 实现、单一 schema 与迁移（Alembic）、会话与事务边界（contextvar 会话 + `@transaction` / `transaction_scope()`，D-056；取代旧的 UnitOfWork）、跨上下文查询（血统 × 设定 × 可见事件）、全文与向量检索、派生缓存表、启动恢复、备份；以及**本机文件适配器**：`kernel.BlobStore` 的内容寻址实现（素材）与 `export.ArtifactStore`（导出产物）。它是 D-002 "持久化集中一处"、D-021 "不变式下沉到数据库" 与 D-043 "二进制内容寻址落文件、元数据落库" 的落点。
 
 **边界**：
 - 依赖所有领域包的 `domain`（实现其 `Protocol`），**不被任何领域包依赖**；`server` / `cli` 通过依赖注入拿到实现。
@@ -52,49 +52,45 @@ erDiagram
 
 ### 3.1 依赖
 
-`fireside_kernel`（`Clock`、`DomainEvent`、`EventBus`、`BufferedCollector`、`ErrorCode`）；标准库 `sqlite3`；可选扩展 `sqlite-vec`。
+`fireside_kernel`（`Clock`、`DomainEvent`、`EventBus`、`Repositories`、`ErrorCode`、`context.write_transaction`）；SQLAlchemy 2 异步 ORM + `aiosqlite`（运行期）；Alembic（迁移）；标准库 `sqlite3`（迁移 / 备份 / 体检等维护操作，在线程里跑）；可选扩展 `sqlite-vec`。
 
-### 3.2 提供
+### 3.2 提供（D-056：SQLAlchemy 2 异步 ORM，照 puzle-apps）
 
 ```python
-class UnitOfWork(Protocol):
-    async def __aenter__(self) -> "UnitOfWork": ...     # BEGIN IMMEDIATE
-    async def __aexit__(self, *exc) -> None: ...        # 异常 → ROLLBACK；否则需显式 commit()
-    async def commit(self) -> None: ...                 # COMMIT → bus.publish(collected)
-    collector: EventCollector
-    # 仓储句柄（同一连接、同一事务）
-    worlds: WorldRepository; entities: EntityRepository; facts: FactRepository
-    terminations: TerminationRepository; fact_refs: FactReferenceRepository
-    channels: ChannelRepository; seats: SeatRepository; sub_channels: SubChannelRepository; events: EventRepository
-    timeline: TimelineRepository; act_records: ActRecordRepository; runs: RunRepository
-    candidates: CandidateRepository; conflicts: ConflictRepository; reminders: ReminderRepository; annotations: AnnotationRepository
-    usage: UsageRepository; distill_cache: DistillCacheRepository; monologue_cache: MonologueCacheRepository
-    embedding_cache: EmbeddingCacheRepository; derived_cache: DerivedCacheRepository
-    exports: ExportJobRepository; imports: ImportJobRepository
-    media_assets: MediaAssetRepository; media_bindings: MediaBindingRepository
-    style_presets: StylePresetRepository; generations: GenerationJobRepository
-    principals: PrincipalRepository; sessions: SessionRepository; invites: InviteRepository; settings: SettingsRepository
-    # 跨上下文只读查询
-    lineage: LineageQuery; effective_facts: EffectiveFactsQuery; visible_events: VisibleEventsQuery
-    search: SearchQuery; vectors: VectorSearch
-    media_refs: MediaReferenceQuery; media_visibility: MediaVisibilityQuery; assets_for_export: AssetQuery
+# 会话与事务（fireside_store.orm）
+setup_db(engine, *, bus, clock)                 # 进程启动时一次（Database.bind 调用）
+get_current_session() -> AsyncSession           # 当前 asyncio 任务的会话（contextvar）；没有就新建，任务结束自动关闭
+@transaction / transaction_scope()             # 写事务边界：BEGIN IMMEDIATE；嵌套并入外层；最外层提交后派发领域事件、执行 post-commit 钩子
+collect_event(event)                            # 事务内收集领域事件（经 SqlRepositories.collect 调用）
 
-class BlobStore(Protocol): ...            # kernel 定义（19-media.md §2.6）；本包 LocalFsBlobStore 实现，不在 UoW 内（文件无事务）
-class ImageProbe(Protocol): ...           # Pillow 实现：探测尺寸、缩略图、去 EXIF
+# 仓储容器（进程级单例，作为用例的第一个参数 repos）
+class SqlRepositories:
+    clock: Clock
+    def collect(self, event: DomainEvent) -> None: ...
+    worlds: SqlWorldRepository; entities: SqlEntityRepository; facts: SqlFactRepository
+    terminations: SqlTerminationRepository; fact_refs: SqlFactReferenceRepository
+    channels / seats / sub_channels / events; timelines / acts / branches; act_records / runs / advance_tasks
+    candidates / conflicts / annotations; reminders; usage / embedding_cache; distill_cache / monologue_cache / derived_cache
+    exports / imports; media_assets / media_bindings / style_presets / generations; principals / sessions / invites
+    agent_profiles / agent_traces; settings / sample_installs
+
+# 实体（fireside_store.entities）：MappedAsDataclass + DeclarativeBase；时间列 UtcDateTime，JSON 列 JsonOf(T)（有类型）
+# 仓储基类（fireside_store.orm.repository）：BaseEntityRepository[XxxEntity]，只返回领域对象
+
+class Database:
+    async def migrate(self) -> MigrationReport: ...        # Alembic（fireside_store/schema）；旧库先补齐再 stamp 基线
+    def bind(self, *, bus, clock) -> Database: ...         # 设为进程当前库
+    async def backup(self, to=None) -> Path: ...           # 维护操作：同步 sqlite3 在线程里跑
+    async def restore(self, source) -> None: ...
+    async def integrity_check(self) -> list[str]: ...
+    async def clear_caches(self) -> None: ...
+
+class BlobStore(Protocol): ...            # kernel 定义（19-media.md §2.6）；本包 LocalFsBlobStore 实现，不在事务内（文件无事务）
+class ImageProbe(Protocol): ...           # Pillow 实现：探测尺寸、缩略图、去 EXIF（在线程里跑）
 class AudioProbe(Protocol): ...           # 标准库 wave / mutagen：探测时长与 mime
-
-class UnitOfWorkFactory(Protocol):
-    def __call__(self, *, readonly: bool = False) -> UnitOfWork: ...
-
-class Database(Protocol):
-    def migrate(self) -> MigrationReport: ...
-    def backup(self, to: Path | None = None) -> Path: ...
-    def clear_caches(self) -> None: ...
-    def recover_on_startup(self, clock: Clock) -> RecoveryReport: ...
-    def integrity_check(self) -> list[str]: ...
 ```
 
-仓储 `Protocol` 的**定义**在各领域包（名字以各模块文档为准）；store 的实现类命名 `Sqlite<Name>Repository`。若模块文档的端口名与上表不同，以模块文档为准、此处实现类跟随改名（协调点）。
+仓储 `Protocol` 的**定义**在各领域包（名字以各模块文档为准）；store 的实现类命名 `Sql<Name>Repository`。若模块文档的端口名与上表不同，以模块文档为准、此处实现类跟随改名（协调点）。
 
 **跨上下文只读查询端口**（数据属于某个上下文、由另一个上下文声明为端口、在此实现，是 A5"跨上下文用 id 与表"的落点）：`LineageProvider` / `LineageQuery`（timeline → 众包）、`EffectiveFactsQuery` `FactsKnownQuery` `ModuleFactsQuery` `EntityQuery` `WorldRevisionQuery`（world 数据）、`VisibleEventsQuery` `AuthorViewEventsQuery` `PermissionQuery` `SeatQuery`（channel 数据）、`ActRecordQuery` `ActDirectionQuery` `ActCastProvider` 的持久化读侧（rehearsal 数据；`ActCastProvider` 本身由 rehearsal 实现）、`FactReferencesQuery` `OpenConflictsQuery` `AnnotationQuery`（rehearsal / curation 数据）、`ArtifactStore`（export 产物落盘）、`AssetQuery`（export 读素材清单与绑定）、`AssetRestorer`（import 还原素材：写 `media_assets` + `BlobStore`）、`ActSceneQuery`（media 组装场景描述：act.scene + 在场 + 方向一句话）、`MediaReferenceQuery`（media 引用扫描：`entities.avatar_ref` / `principals.avatar_ref` / `media_bindings` / `media_style_presets.reference_asset_ids_json`）、`MediaVisibilityQuery`（media 角色视图可见集合，`19-media.md §4.6` 的 SQL 形态）、`CacheStore` `EmbeddingCacheReader`（缓存表）。
 
@@ -102,27 +98,28 @@ class Database(Protocol):
 
 ```
 fireside_store/
-├── db.py              连接工厂、PRAGMA、扩展加载（sqlite-vec 可选）
-├── migrations/        0001_init.sql … NNNN_*.sql（只追加，不修改已发布文件）
-├── migrate.py         迁移运行器、备份
-├── uow.py             UnitOfWork / Factory
+├── orm/               engine.py（异步引擎、PRAGMA、BEGIN IMMEDIATE）· session.py（contextvar 会话、事件暂存、post-commit 钩子）· transaction.py（@transaction / transaction_scope）· repository.py（BaseEntityRepository）· errors.py（DB 异常 → DomainError）· types.py（UtcDateTime / JsonOf）· base.py
+├── entities/          每上下文一个模块：MappedAsDataclass 实体（表结构写在 Python 里）
+├── schema/            Alembic：env.py · versions/0001_baseline.py（执行 baseline/schema.sql）· 之后的修订只追加
+├── database.py        Database：migrate / bind / backup / restore / integrity_check / clear_caches
+├── repositories.py    SqlRepositories（进程级仓储容器，用例首参 repos）
+├── legacy_migrations.py + migrations/   旧 .sql 迁移器（0001 / 0040 / 0070），只用于把旧库补齐后 stamp 基线；不再新增
+├── testing.py         make_env / seed（各包测试共享）
 ├── repos/             每上下文一个模块：world.py channel.py timeline.py rehearsal.py curation.py insight.py llm.py export.py import_.py media.py access.py settings.py caches.py
-├── queries/           lineage.py effective_facts.py visible_events.py search.py vectors.py media_refs.py media_visibility.py assets.py
 ├── files/             blobs.py（LocalFsBlobStore）· artifacts.py（ArtifactStore）· probes.py（ImageProbe / AudioProbe）
-├── recovery.py        启动恢复
-└── json_codec.py      dataclass ↔ JSON（frozen dataclass 序列化约定）
+└── codec.py           dataclass ↔ JSON（frozen dataclass 序列化约定）
 ```
 
 ### 4.1 连接与 PRAGMA
 
-每个 UoW 一条连接（进程内小连接池：1 写 + N 读；写连接串行）。`sqlite3` 是同步驱动：所有 DB 操作在专用线程池执行（`anyio.to_thread`），一个 UoW 生命周期内固定在同一线程。
+运行期用 SQLAlchemy 异步引擎（`aiosqlite`，连接池由 SQLAlchemy 管理）；每个 asyncio 任务一个会话（contextvar，§4.9），写事务在 SQLite 层天然串行（单写者 + `busy_timeout`）。驱动的隐式事务关掉（`isolation_level=None`），事务由引擎的 `begin` 事件显式发起。迁移、备份、体检等维护操作用同步 `sqlite3` 在线程里跑（`asyncio.to_thread`）。（D-056 之前是同步 `sqlite3` + 每个 UoW 一条连接、固定在线程池的一个线程，已被取代。）
 
 ```sql
 PRAGMA journal_mode = WAL;  PRAGMA synchronous = NORMAL;  PRAGMA foreign_keys = ON;
 PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY;   PRAGMA recursive_triggers = ON;
 ```
 
-写事务一律 `BEGIN IMMEDIATE`（AC-STO-05：避免读→写锁升级导致 `SQLITE_BUSY` 死锁）；只读 UoW 用 `BEGIN DEFERRED`。
+写事务一律 `BEGIN IMMEDIATE`（AC-STO-05：避免读→写锁升级导致 `SQLITE_BUSY` 死锁）；只读路径不开事务（逐语句自动提交，语义同 Postgres 的 READ COMMITTED）。理由：WAL 下 `BEGIN DEFERRED` 在首条 SELECT 时钉住快照，长寿命任务（SSE 广播器、推演、连推）在会话结束前看不到其他任务的提交。
 
 ### 4.2 通用约定
 
@@ -131,7 +128,7 @@ PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY;   PRAGMA recursive_trigg
 - JSON 列：`TEXT` + `CHECK (json_valid(col))`；结构化三元组用 **生成列** 拆出可索引字段。
 - 枚举：`TEXT` + `CHECK (col IN (...))`。
 - 外键：`ON DELETE RESTRICT` 缺省；显式标注的从表用 `CASCADE`。
-- 触发器名：`trg_<table>_<event>_<rule>`；RAISE 消息统一 `ERR:E_IMMUTABLE:<table>`，由 uow 转成 `DomainError(E_ACT_NOT_DRAFT)`（对定稿内容的写尝试在领域语义上就是"不是草稿"）。
+- 触发器名：`trg_<table>_<event>_<rule>`；RAISE 消息统一 `ERR:E_IMMUTABLE:<table>`，由 `orm/errors.py` 的 `translate_db_error` 转成 `DomainError(E_ACT_NOT_DRAFT)`（对定稿内容的写尝试在领域语义上就是"不是草稿"）。
 
 ### 4.3 表清单（schema v1）
 
@@ -141,7 +138,7 @@ PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY;   PRAGMA recursive_trigg
 
 | 表 | 列 |
 |---|---|
-| `schema_migrations` | `version* INTEGER`，`name TEXT`，`applied_at TEXT` |
+| `alembic_version` | `version_num* TEXT`（Alembic 维护；D-056 之前是 `schema_migrations(version* INTEGER, name TEXT, applied_at TEXT)`，旧库升级后保留不再写入）|
 | `settings` | `key* TEXT`，`value_json TEXT CHECK json_valid`，`updated_at TEXT`。键：`preferences`、`routing`、`media_routing`、`providers`（非密钥部分，含媒体提供方端点）、`policy_overrides`、`catalog_overrides`、`media_catalog_overrides` |
 
 **world**
@@ -265,27 +262,36 @@ CREATE VIRTUAL TABLE events_fts USING fts5(text,             content='events', c
 
 ### 4.8 迁移与备份（AC-STO-01）
 
-- `migrations/NNNN_<name>.sql`，每文件一个事务；`schema_migrations` 记录已应用版本；`migrate()` 只应用缺失版本，重复执行无变化。
+- Alembic（`fireside_store/schema/`），`alembic_version` 记录当前修订；基线 `0001_baseline` 执行 `schema/baseline/schema.sql`；`migrate()` 只应用缺失修订，重复执行无变化。迁移用同步引擎在线程里跑，不占事件循环。
+- 旧库（D-056 之前由 `.sql` 迁移器建、带 `schema_migrations` 表、无 `alembic_version`）：先备份，再用 `legacy_migrations` 补齐到 0070，然后 `stamp 0001_baseline`。新的 schema 变化一律写 Alembic 修订，不再往 `migrations/` 加 `.sql`。
 - 迁移前：若存在未应用版本 → `VACUUM INTO '<db>.bak-<ts>'`；保留最近 5 个备份。
-- `0001_init.sql` = §4.3–4.6 全部；`sqlite-vec` 相关 DDL 在 `db.py` 按扩展可用性动态执行（不进迁移文件，避免环境差异导致迁移失败）。
-- **表重建类迁移**（SQLite 改不了 CHECK，如 `0070_agents.sql` 给 `events.kind` 加 `inner_monologue`）：迁移器在事务外 `PRAGMA foreign_keys=OFF`，每个迁移提交前跑 `PRAGMA foreign_key_check`，有违例即回滚；重建保留 `rowid`（`events_fts` 按 rowid 对齐），并重建该表的索引与触发器；改名步骤用 `legacy_alter_table=ON`（其他表的触发器按名字引用它）。
+- 基线 `schema.sql` = §4.3–4.6 全部（等于旧 `0001_init.sql` + `0040` + `0070` 的结果）；`sqlite-vec` 相关 DDL 按扩展可用性动态执行（不进迁移文件，避免环境差异导致迁移失败）。
+- **表重建类迁移**（SQLite 改不了 CHECK，如旧迁移 `0070_agents.sql` 给 `events.kind` 加 `inner_monologue`）：迁移器在事务外 `PRAGMA foreign_keys=OFF`，每个迁移提交前跑 `PRAGMA foreign_key_check`，有违例即回滚；重建保留 `rowid`（`events_fts` 按 rowid 对齐），并重建该表的索引与触发器；改名步骤用 `legacy_alter_table=ON`（其他表的触发器按名字引用它）。
 - 编号段：`0070–0079` 归 agents（`20-agents.md §6`：`agent_profiles` 元数据类、`agent_traces` 缓存与支撑类）。
 - `backup(to)`：在线 `VACUUM INTO`（WAL 安全）。
 - `integrity_check()`：`PRAGMA integrity_check` + `PRAGMA foreign_key_check`，`fireside doctor` 调用。
 
-### 4.9 UnitOfWork
+### 4.9 会话与事务（D-056）
 
-```
-async with uow_factory() as uow:          # 线程内 BEGIN IMMEDIATE
-    ... 仓储操作 ...
-    uow.collector.collect(SomeEvent(...))
-    await uow.commit()                    # COMMIT；成功后 bus.publish(collector.drain())
-# __aexit__ 遇异常：ROLLBACK；collector 丢弃
+```python
+@transaction                                  # 组合层：路由 / 后台任务步骤 / CLI 命令
+async def adopt(body: AdoptIn) -> Candidate:
+    return await curation.adopt(repos, body.candidate_id)   # 用例：repos 第一个参数，不开 / 不提交事务
+
+async with transaction_scope():               # 不便加装饰器的组合代码（执行器的分步写入）
+    await repos.events.add(e)
+    repos.collect(EventAppended(...))         # 最外层提交成功后才派发；回滚即丢弃
 ```
 
-- `sqlite3.OperationalError('database is locked')` 在 `busy_timeout` 后仍出现 → 重试整个 UoW 一次（幂等用例），再失败 → `E_INTERNAL(details.reason=locked)`。
-- 触发器 RAISE → `sqlite3.IntegrityError('ERR:E_IMMUTABLE:…')` → `DomainError(E_ACT_NOT_DRAFT, details={table})`。
-- 部分唯一索引冲突 → 映射：`acts(branch draft)` → `E_DRAFT_EXISTS`；`runs(active)` → `E_RUN_ACTIVE`；`seats(driver)` → `E_INTERNAL`（应用层 bug）。
+- 会话在 contextvar 里（每个 asyncio 任务一个；子任务不共享父任务的会话），仓储无状态；只读路径不加装饰器、**不开事务**（逐语句自动提交，见 §4.1；HTTP 请求结束时中间件关闭会话）。
+- 嵌套的 `@transaction` / `transaction_scope()` 并入最外层（虚拟嵌套，不用保存点）；只有最外层提交，之后先派发领域事件、再跑 `add_post_commit_hook` 登记的钩子（钩子失败只记日志）。
+- 后台执行器（`RunExecutor`、`AdvanceExecutor`、导出 / 导入 / 生成作业）构造时拿 `(repos, transaction, ...)`，按"只读取数 → 事务外调模型 → 短写事务落库"分步推进（"先算后放"不变）。
+- 写事务以 `BEGIN IMMEDIATE` 开始（引擎的 `begin` 事件读 `kernel.context.write_transaction`）；**模型调用不得发生在写事务内**，网关检测到直接抛错。
+- 仓储写入用 ORM 版 `INSERT` / `UPDATE` / `DELETE` 语句（不经工作单元 flush），触发器 / 约束报错只让这一条语句失败，事务仍可继续；异常当场翻译成 `DomainError`：
+  - 触发器 RAISE `ERR:E_…:table` → 对应错误码（`E_ACT_NOT_DRAFT` / `E_IMMUTABLE` / `E_TIP_MOVED`）；
+  - 部分唯一索引冲突 → `acts(branch draft)` / `branches.draft_act_id` → `E_DRAFT_EXISTS`；`runs(active)` → `E_RUN_ACTIVE`；`seats(driver)` → `E_INTERNAL`（应用层 bug）；
+  - `database is locked`（`busy_timeout` 之后）→ `E_INTERNAL(details.reason=locked)`。
+- 测试：`fireside_store.testing.make_env(tmp_path)` 建临时文件库（异步多连接下内存库不可靠）。
 
 ### 4.10 跨上下文查询（SQL 形态）
 
@@ -377,19 +383,18 @@ $FIRESIDE_HOME/blobs/
 ```mermaid
 sequenceDiagram
   participant TL as timeline.commit()
-  participant UoW as store.UnitOfWork
+  participant TX as store.transaction_scope()
   participant DB as SQLite
-  TL->>UoW: __aenter__ (BEGIN IMMEDIATE)
-  TL->>UoW: 读 branch.tip / act.status / 活动 run 数
-  TL->>UoW: sub_channels close + 插入降级摘要 events
-  TL->>UoW: 插入 facts(born=act) / fact_knowledge / fact_terminations
-  TL->>UoW: UPDATE acts SET status='committed'
-  TL->>UoW: UPDATE branches SET tip_act_id=act, draft_act_id=NULL
-  DB-->>UoW: trg_branches_bu_tip_backward 校验 parent==old tip
-  TL->>UoW: collect(ActCommitted, FactCreated…)
-  TL->>UoW: commit()
-  UoW->>DB: COMMIT
-  UoW-->>TL: publish 事件
+  TX->>DB: BEGIN IMMEDIATE（组合层的 @transaction）
+  TL->>DB: 读 branch.tip / act.status / 活动 run 数（repos.*）
+  TL->>DB: sub_channels close + 插入降级摘要 events
+  TL->>DB: 插入 facts(born=act) / fact_knowledge / fact_terminations
+  TL->>DB: UPDATE acts SET status='committed'
+  TL->>DB: UPDATE branches SET tip_act_id=act, draft_act_id=NULL
+  DB-->>TL: trg_branches_bu_tip_backward 校验 parent==old tip
+  TL->>TX: repos.collect(ActCommitted, FactCreated…)
+  TX->>DB: COMMIT（最外层块结束）
+  TX-->>TX: publish 事件 → post-commit 钩子
 ```
 
 ### 5.2 启动
@@ -397,7 +402,7 @@ sequenceDiagram
 ```mermaid
 flowchart LR
   A[打开 db · PRAGMA] --> B{有未应用迁移?}
-  B -- 是 --> C[VACUUM INTO 备份] --> D[逐版本应用]
+  B -- 是 --> C[VACUUM INTO 备份] --> D[Alembic upgrade head（旧库先补齐再 stamp）]
   B -- 否 --> E
   D --> E[加载 sqlite-vec?]
   E --> F[recover_on_startup]
@@ -412,7 +417,7 @@ flowchart LR
 | 迁移中途失败 | 该版本事务回滚；进程拒绝启动并指向备份文件 |
 | 磁盘满 | `SQLITE_FULL` → `E_INTERNAL(disk_full)`；`doctor` 检查可用空间 |
 | `sqlite-vec` 版本不兼容 | 加载失败记 warning，走回退路径 |
-| 两个 UoW 同时写 | 第二个在 `busy_timeout` 内等待；超时重试一次 |
+| 两个写事务同时写 | `BEGIN IMMEDIATE` 一开始就拿写锁，第二个在 `busy_timeout` 内等待；超时 → `E_INTERNAL(details.reason=locked)` |
 | 触发器被绕过的尝试（直接 SQL）| RAISE；`T-STO-02` 覆盖 |
 | 删除草稿幕时 `llm_usage` 引用 | 无外键，保留（账本是审计记录）|
 | `audience_json` 含不存在的 seat | 触发器插入 `event_audience` 时外键失败 → 整个插入回滚 |
@@ -430,7 +435,7 @@ flowchart LR
 | AC-STO-02 | `T-STO-02` 对定稿幕的 events / event_audience / act_records / sub_channels / acts 执行 UPDATE 与 DELETE 各一次 → 全部 `IntegrityError`；facts 更新 statement → 拒绝；更新 knowledge_scope → 允许 |
 | AC-STO-03 | `T-STO-03` 插入 `audience_json='[]'` → CHECK 失败；正常插入后 `event_audience` 行数一致 |
 | AC-STO-04 | `T-STO-04` 1000 条 fact：FTS 子串命中；有 / 无 sqlite-vec 两路径 Top-k 一致 |
-| AC-STO-05 | `T-STO-05` 两个线程并发 100 次写 UoW → 无未处理 `OperationalError`；全部提交 |
+| AC-STO-05 | `T-STO-05` 两个 asyncio 任务并发 100 次 `transaction_scope()` 写 → 无未处理 `OperationalError`；全部提交 |
 | AC-STO-06 | `T-STO-06` 造 running run（first_seq=3,last_seq=7）→ `recover_on_startup` → 事件 3–7 删除、run failed(E_INTERRUPTED)、export rendering → failed |
 | AC-STO-07 | `T-STO-07` 清缓存重算一致（见 §4.12）|
 | — | `T-STO-08` 部分唯一索引：第二个草稿 / 第二个活动 run / 第二个驱动席 → 对应错误码 |

@@ -16,7 +16,7 @@ timeline 是 ADR-0001 "git 对象模型、不是 git 文件存储"的落地：**
 |---|---|
 | Act 的结构字段（父指针、深度、所属分支、状态、场次页头）与状态机 `draft → committed \| discarded` | 不存幕的内容：方向、在场、总结、用量在 `rehearsal.ActRecord`（D-003） |
 | Branch 的创建、tip 前移、草稿占位、正传指针 | 不存事件：事件在 `channel`，以 `act_id` 归属 |
-| `commit` 的**结构部分**：前置校验、条件更新、状态翻转、发布 `ActCommitted` | 不编排定稿的副作用（关子 channel、物化候选）——那是 `rehearsal.CommitAct` 在同一 UoW 内先做的事（§4.3 分工） |
+| `commit` 的**结构部分**：前置校验、条件更新、状态翻转、发布 `ActCommitted` | 不编排定稿的副作用（关子 channel、物化候选）——那是 `rehearsal.CommitAct` 在同一写事务内先做的事（§4.3 分工） |
 | 并行上限检查（通过策略端口取上限） | 不知道并行推进的成本；报价在 `rehearsal` / `llm` |
 | `lineage` / `fork_point` / `subtree` / `act_at_depth` 查询，并以 `LineageProvider` 的形状被 `world` `channel` `memory` `insight` `export` 消费 | 不 import 任何其他领域包 |
 
@@ -98,7 +98,7 @@ class ParallelLimitPolicy(Protocol):    # server 组装：channel.settings.paral
 
 | 用例 | 签名（简） | 发布 | 端点 |
 |---|---|---|---|
-| `EnsureTimeline` | `(channel_id) → Timeline`：建 `Branch(name="正传", tip=null, forked_from=null)` 并设为 canon；幂等 | — | 由 `POST /channels` 的组合层在同一 UoW 调用 |
+| `EnsureTimeline` | `(channel_id) → Timeline`：建 `Branch(name="正传", tip=null, forked_from=null)` 并设为 canon；幂等 | — | 由 `POST /channels` 的组合层在同一写事务内调用 |
 | `OpenDraft` | `(branch_id, title?, scene?, force=False, reason: rehearsal \| tidy = rehearsal) → Act(draft)`；`reason` 原样带入 `ActOpened`，供 rehearsal 为整理草稿建 `ActRecord(kind=tidy)`（D-014） | `ActOpened(reason)` | `POST /branches/{id}/acts`（rehearsal 用例内部调用）；`curation` 的 Pick / 迟采纳以 `reason=tidy` 调用 |
 | `UpdateDraftMeta` | `(act_id, title?, scene?)`；非草稿 `E_ACT_NOT_DRAFT` | — | `PATCH /acts/{id}` 的 title / scene 部分 |
 | `Commit.check` / `Commit.apply` | 见 §4.3 | `ActCommitted` | `POST /acts/{id}/commit`（rehearsal.CommitAct 编排） |
@@ -174,7 +174,7 @@ OpenDraft(branch_id, title?, scene?, force, reason="rehearsal"):
 
 ### 4.3 定稿：`Commit.check` / `Commit.apply` 与 rehearsal 的分工
 
-定稿是跨上下文的编排，**编排者是 `rehearsal.CommitAct`**，timeline 只提供两步原语，全部在同一 UoW（`BEGIN IMMEDIATE`）内：
+定稿是跨上下文的编排，**编排者是 `rehearsal.CommitAct`**，timeline 只提供两步原语，全部在同一写事务（`transaction_scope()`，`BEGIN IMMEDIATE`）内：
 
 ```
 rehearsal.CommitAct(act_id):                      # 一个事务

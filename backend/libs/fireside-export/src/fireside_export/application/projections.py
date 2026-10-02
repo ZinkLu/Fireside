@@ -1,28 +1,41 @@
 """两种投影：模组（世界层出生值）与剧本（一条平行线的已定稿血统）（10-export.md §4.2 / §4.3）。
 
 ``build_module_document`` / ``build_script_document`` 是纯函数：输入是查询结果（``ModuleInputs`` /
-``ScriptInputs``），输出交换文档 dict。``gather_module`` / ``gather_script`` 在给定 uow 内取齐输入
-（组合根应使用只读 uow，WAL 快照保证一致）。结构决策零模型调用。
+``ScriptInputs``，全是有类型的领域对象 / 只读视图），输出交换文档（线上格式，JSON 对象）。
+``gather_module`` / ``gather_script`` 经 ``repos`` 取齐输入（只读路径：不开写事务，WAL 快照保证一致）。
+结构决策零模型调用。
 """
 
 from __future__ import annotations
 
 import logging
 import mimetypes
-from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, field, is_dataclass
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
 from fireside_channel.domain.model import Channel, Event, Seat, SubChannel
 from fireside_kernel.clock import iso
 from fireside_kernel.errors import NotFound
+from fireside_timeline.application.service import branch_lineage, get_branch
 from fireside_timeline.domain.model import Act, Branch
 from fireside_world.application.queries import module_facts_query
 from fireside_world.domain.model import Entity, Fact, FactTermination, World
+from fireside_world.domain.ports import WorldRepos
+from pydantic import BaseModel
 
 from fireside_export.domain.job import ExportOptions, IncludeMedia
-from fireside_export.domain.ports import ExchangeDocument
+from fireside_export.domain.ports import (
+    ActRecordView,
+    AnnotationView,
+    DirectionView,
+    ExchangeDocument,
+    ExportAssetView,
+    ExportRepos,
+    SummaryView,
+    UsageView,
+)
 from fireside_export.schema import EXCHANGE_VERSION
 
 logger = logging.getLogger(__name__)
@@ -66,7 +79,7 @@ class ModuleInputs:
     entities: Sequence[Entity]
     facts: Sequence[Fact]  # 已是出生值（module_facts_query）
     born: Mapping[str, BornInfo] = field(default_factory=dict)
-    assets: Sequence[Mapping[str, Any]] = ()
+    assets: Sequence[ExportAssetView] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -78,13 +91,13 @@ class ScriptInputs:
     canon_branch_id: str | None
     seats: Sequence[Seat]
     lineage: Sequence[Act]  # 只含 committed，按深度升序
-    records: Mapping[str, Mapping[str, Any]]  # act_records.export_view
+    records: Mapping[str, ActRecordView]  # act_records.by_ids（ActRecord）
     events: Sequence[Event]
     sub_channels: Sequence[SubChannel]
     facts: Sequence[FactOnLineage]
     born: Mapping[str, BornInfo] = field(default_factory=dict)
-    annotations: Sequence[Mapping[str, Any]] = ()
-    assets: Sequence[Mapping[str, Any]] = ()
+    annotations: Sequence[AnnotationView] = ()
+    assets: Sequence[ExportAssetView] = ()
 
 
 # ====================================================================== 纯函数：设定在血统上的状态
@@ -103,9 +116,9 @@ def facts_on_lineage(
     out: list[FactOnLineage] = []
     for f in facts:
         if f.layer == "channel":
-            if f.channel_id != channel_id or f.born_act_id not in depth:
+            if f.channel_id != channel_id or f.born_act_id is None or f.born_act_id not in depth:
                 continue
-            born = depth[f.born_act_id]  # type: ignore[index]
+            born: int | None = depth[f.born_act_id]
         elif f.layer == "world":
             born = depth.get(f.born_act_id) if f.born_act_id else None
         else:  # pragma: no cover - 防御
@@ -113,7 +126,7 @@ def facts_on_lineage(
         ts = by_fact.get(f.id, [])
         if any(t.act_id is None for t in ts):
             continue  # 全局终止：在任何幕都不生效
-        term_depths = [depth[t.act_id] for t in ts if t.act_id in depth]  # type: ignore[index]
+        term_depths = [depth[t.act_id] for t in ts if t.act_id is not None and t.act_id in depth]
         term = min(term_depths) if term_depths else None
         start = born if (f.layer == "channel" and born is not None) else 1
         if term is not None and term <= start and tip_depth > 0:
@@ -186,23 +199,64 @@ def _ext_for(mime: str) -> str:
     return _EXT_BY_MIME.get(mime) or mimetypes.guess_extension(mime or "") or ".bin"
 
 
-def to_exchange_asset(a: Mapping[str, Any]) -> dict[str, Any]:
-    """素材条目 = 30-contracts/03 §7；去掉内部 ``blob_ref``，补全 ``filename``。"""
-    out = {k: v for k, v in a.items() if k != "blob_ref"}
-    sha = str(out.get("sha256") or a.get("blob_ref") or "")
-    out["sha256"] = sha
-    out.setdefault("filename", f"assets/{sha}{_ext_for(str(out.get('mime', '')))}")
-    out.setdefault("bindings", [])
-    out.setdefault("tags", [])
-    return out
+def to_jsonable(value: object) -> Any:  # noqa: ANN401 - 线上格式：JSON 值
+    """dataclass / Pydantic / 映射 / 序列 → JSON 值（交换文档里透传的开放结构用，例如素材出处）。"""
+    if value is None or isinstance(value, str | int | float | bool):
+        return value
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json")
+    if is_dataclass(value) and not isinstance(value, type):
+        return {f.name: to_jsonable(getattr(value, f.name)) for f in fields(value)}
+    if isinstance(value, Mapping):
+        m = cast("Mapping[object, object]", value)
+        return {str(k): to_jsonable(v) for k, v in m.items()}
+    if isinstance(value, (list, tuple, set, frozenset)):  # noqa: UP038 - 联合类型写法会被 pyrefly 当成隐式 Any
+        seq = cast("Iterable[object]", value)
+        return [to_jsonable(v) for v in seq]
+    if isinstance(value, datetime):
+        return iso(value)
+    return str(value)
 
 
-def _world_block(w: World, assets: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+def to_exchange_asset(a: ExportAssetView) -> dict[str, Any]:
+    """素材条目 = 30-contracts/03 §7；不带内部 ``blob_ref``，缺 ``filename`` 时补全。"""
+    sha = a.sha256 or a.blob_ref
+    bindings: list[dict[str, Any]] = []
+    for b in a.bindings:
+        entry: dict[str, Any] = {
+            "target_kind": b.target_kind,
+            "target_id": b.target_id,
+            "slot": b.slot,
+            "sort_order": b.sort_order,
+        }
+        if b.knowledge is not None:
+            entry["knowledge"] = {"scope": b.knowledge.scope, "known_by": list(b.knowledge.known_by)}
+        bindings.append(entry)
+    return {
+        "id": a.id,
+        "kind": a.kind,
+        "role": a.role,
+        "mime": a.mime,
+        "sha256": sha,
+        "size_bytes": a.size_bytes,
+        "width": a.width,
+        "height": a.height,
+        "duration_ms": a.duration_ms,
+        "filename": a.filename or f"assets/{sha}{_ext_for(a.mime)}",
+        "title": a.title,
+        "caption": a.caption,
+        "tags": list(a.tags),
+        "provenance": to_jsonable(a.provenance),
+        "bindings": bindings,
+    }
+
+
+def _world_block(w: World, assets: Sequence[ExportAssetView]) -> dict[str, Any]:
     out: dict[str, Any] = {"id": w.id, "name": w.name, "description": w.description, "license_note": w.license_note}
     for a in assets:
-        for b in a.get("bindings") or ():
-            if b.get("target_kind") == "world" and b.get("target_id") == w.id and b.get("slot") in ("cover", None):
-                out["cover"] = a["id"]
+        for b in a.bindings:
+            if b.target_kind == "world" and b.target_id == w.id and (b.slot == "cover" or not b.slot):
+                out["cover"] = a.id
                 return out
     return out
 
@@ -233,9 +287,10 @@ def build_module_document(
     version: str = DEFAULT_VERSION,
 ) -> ExchangeDocument:
     bad = [f.id for f in inputs.facts if f.layer != "world"]
-    assert not bad, f"module facts must all be world layer: {bad}"
+    if bad:
+        raise ValueError(f"module facts must all be world layer: {bad}")
     assets = [to_exchange_asset(a) for a in inputs.assets]
-    asset_ids = frozenset(a["id"] for a in assets)
+    asset_ids = frozenset(a.id for a in inputs.assets)
     referenced: set[str] = set()
     for f in inputs.facts:
         if f.structured:
@@ -249,7 +304,7 @@ def build_module_document(
         if e.status == "active" or e.id in referenced
     ]
     doc: ExchangeDocument = _header("module", export_id, generated_at, version)
-    doc["world"] = _world_block(inputs.world, assets)
+    doc["world"] = _world_block(inputs.world, inputs.assets)
     doc["entities"] = entities
     if assets:
         doc["assets"] = assets
@@ -276,32 +331,51 @@ def _author(e: Event, seat_entity: Mapping[str, str | None]) -> dict[str, Any]:
     return {"kind": e.author.kind}
 
 
-def _summary_block(summary: Mapping[str, Any] | None, adopted: list[str]) -> dict[str, Any]:
-    s = summary or {}
-    return {
-        "achievement": list(s.get("achievement") or []),
-        "deviations": list(s.get("deviations") or []),
-        "candidates_adopted": adopted,
-    }
+def _summary_block(summary: SummaryView | None, adopted: list[str]) -> dict[str, Any]:
+    achievement: list[dict[str, Any]] = []
+    deviations: list[dict[str, Any]] = []
+    if summary is not None:
+        achievement = [
+            {"goal": a.goal, "status": a.status, "evidence_event_ids": list(a.evidence_event_ids)}
+            for a in summary.achievement
+        ]
+        deviations = [
+            {
+                "kind": d.kind,
+                "text": d.text,
+                "evidence_event_ids": list(d.evidence_event_ids),
+                "disposition": d.disposition,
+            }
+            for d in summary.deviations
+        ]
+    return {"achievement": achievement, "deviations": deviations, "candidates_adopted": adopted}
 
 
-def _usage_block(usage: Mapping[str, Any] | None) -> dict[str, Any]:
-    u = usage or {}
-    return {
-        "tokens_in": int(u.get("tokens_in") or 0),
-        "tokens_out": int(u.get("tokens_out") or 0),
-        "cost_usd_micros": int(u.get("cost_usd_micros") or 0),
-    }
+def _usage_block(usage: UsageView | None) -> dict[str, Any]:
+    if usage is None:
+        return {"tokens_in": 0, "tokens_out": 0, "cost_usd_micros": 0}
+    return {"tokens_in": usage.tokens_in, "tokens_out": usage.tokens_out, "cost_usd_micros": usage.cost_usd_micros}
 
 
-def _direction_block(d: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    if not d or not d.get("text"):
+def _direction_block(d: DirectionView | None) -> dict[str, Any] | None:
+    if d is None or not d.text:
         return None
-    out: dict[str, Any] = {"text": d["text"], "granularity": d.get("granularity") or "intent"}
-    return out
+    return {"text": d.text, "granularity": d.granularity or "intent"}
 
 
-def _scene_block(act: Act, assets: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+def _annotation_block(a: AnnotationView) -> dict[str, Any]:
+    return {
+        "id": a.id,
+        "act_id": a.act_id,
+        "kind": a.kind,
+        "text": a.text,
+        "status": a.status,
+        "refs": {"event_ids": list(a.refs.event_ids), "fact_ids": list(a.refs.fact_ids)},
+        "resolved_act_id": a.resolved_act_id,
+    }
+
+
+def _scene_block(act: Act, assets: Sequence[ExportAssetView]) -> dict[str, Any] | None:
     sc = act.scene
     out: dict[str, Any] = {
         "time": sc.time if sc else None,
@@ -309,16 +383,35 @@ def _scene_block(act: Act, assets: Sequence[Mapping[str, Any]]) -> dict[str, Any
         "place": sc.place if sc else None,
     }
     for a in assets:
-        for b in a.get("bindings") or ():
-            if b.get("target_kind") == "act" and b.get("target_id") == act.id:
-                slot = b.get("slot")
-                if slot in ("scene", "image") and "image" not in out:
-                    out["image"] = a["id"]
-                elif slot in ("bgm", "ambience") and "bgm" not in out:
-                    out["bgm"] = a["id"]
+        for b in a.bindings:
+            if b.target_kind == "act" and b.target_id == act.id:
+                if b.slot in ("scene", "image") and "image" not in out:
+                    out["image"] = a.id
+                elif b.slot in ("bgm", "ambience") and "bgm" not in out:
+                    out["bgm"] = a.id
     if sc is None and len(out) == 3:
         return None
     return out
+
+
+def _event_scope(e: Event, subs: Mapping[str, SubChannel]) -> str:
+    if e.sub_channel_id is None:
+        return "main"
+    sub = subs.get(e.sub_channel_id)
+    return sub.kind if sub else (e.sub_channel_kind or "private")
+
+
+def _event_excluded(e: Event, scope: str, options: ExportOptions) -> bool:
+    """按导出选项决定事件是否不进剧本。"""
+    if e.kind == "request":
+        return True  # Agent 的开辟申请：只给驱动席的流程信息，不进剧本
+    if scope == "ooc":
+        return not options.include_ooc
+    if scope == "private":
+        return not options.reveal_private_scenes and e.kind != "degraded_summary"
+    if scope == "director":
+        return not options.include_author_notes
+    return False
 
 
 def build_script_document(
@@ -332,12 +425,12 @@ def build_script_document(
     ch = inputs.channel
     lin_ids = [a.id for a in inputs.lineage]
     assets = [to_exchange_asset(a) for a in inputs.assets]
-    asset_ids = frozenset(a["id"] for a in assets)
+    asset_ids = frozenset(a.id for a in inputs.assets)
     seat_entity: dict[str, str | None] = {s.id: s.entity_id for s in inputs.seats}
     subs = {s.id: s for s in inputs.sub_channels}
 
     doc: ExchangeDocument = _header("script", export_id, generated_at, version)
-    doc["world"] = _world_block(inputs.world, assets)
+    doc["world"] = _world_block(inputs.world, inputs.assets)
     doc["entities"] = [
         to_exchange_entity(e, asset_ids=asset_ids)
         for e in inputs.entities
@@ -370,9 +463,11 @@ def build_script_document(
         for s in inputs.seats
     ]
     adopted_by_act: dict[str, list[str]] = {}
+    lin_set = set(lin_ids)
     for x in inputs.facts:
-        if x.fact.born_act_id in set(lin_ids):
-            adopted_by_act.setdefault(x.fact.born_act_id, []).append(x.fact.id)  # type: ignore[arg-type]
+        born_act = x.fact.born_act_id
+        if born_act is not None and born_act in lin_set:
+            adopted_by_act.setdefault(born_act, []).append(x.fact.id)
     events_by_act: dict[str, list[Event]] = {}
     for e in inputs.events:
         events_by_act.setdefault(e.act_id, []).append(e)
@@ -380,24 +475,11 @@ def build_script_document(
     acts_out: list[dict[str, Any]] = []
     skipped = 0
     for act in inputs.lineage:
-        rec = inputs.records.get(act.id) or {}
+        rec = inputs.records.get(act.id)
         out_events: list[dict[str, Any]] = []
         for e in sorted(events_by_act.get(act.id, []), key=lambda x: x.seq):
-            if e.sub_channel_id is None:
-                scope = "main"
-            else:
-                sub = subs.get(e.sub_channel_id)
-                scope = sub.kind if sub else (e.sub_channel_kind or "private")
-            if e.kind == "request":
-                skipped += 1
-                continue  # Agent 的开辟申请：只给驱动席的流程信息，不进剧本
-            if scope == "ooc" and not options.include_ooc:
-                skipped += 1
-                continue
-            if scope == "private" and not options.reveal_private_scenes and e.kind != "degraded_summary":
-                skipped += 1
-                continue
-            if scope == "director" and not options.include_author_notes:
+            scope = _event_scope(e, subs)
+            if _event_excluded(e, scope, options):
                 skipped += 1
                 continue
             out_events.append(
@@ -418,18 +500,21 @@ def build_script_document(
                 "id": act.id,
                 "depth": act.depth,
                 "title": act.title,
-                "scene": _scene_block(act, assets),
-                "cast": list(rec.get("present_seat_ids") or []),
-                "direction": _direction_block(rec.get("direction")) if options.include_author_notes else None,
+                "scene": _scene_block(act, inputs.assets),
+                "cast": list(rec.present_seat_ids) if rec else [],
+                "direction": _direction_block(rec.direction if rec else None) if options.include_author_notes else None,
                 "events": out_events,
-                "summary": _summary_block(rec.get("summary"), adopted_by_act.get(act.id, []))
+                "summary": _summary_block(rec.summary if rec else None, adopted_by_act.get(act.id, []))
                 if options.include_author_notes
                 else None,
-                "usage": _usage_block(rec.get("usage")) if options.include_usage else None,
+                "usage": _usage_block(rec.usage if rec else None) if options.include_usage else None,
             }
         )
     doc["acts"] = acts_out
-    doc["annotations"] = [dict(a) for a in inputs.annotations] if options.include_author_notes else []
+    annotations: list[dict[str, Any]] = (
+        [_annotation_block(a) for a in inputs.annotations] if options.include_author_notes else []
+    )
+    doc["annotations"] = annotations
     doc["provenance_note"] = provenance_note(options.prose_polish)
     logger.info(
         "script document built export=%s branch=%s acts=%d facts=%d events=%d skipped=%d",
@@ -443,106 +528,102 @@ def build_script_document(
     return doc
 
 
-# ====================================================================== 取数（uow 内）
-def optional_repo(uow: Any, name: str) -> Any | None:
-    """取一个可能尚未实现的仓储（并行开发期：curation / media 的仓储模块可能还不存在）。"""
-    try:
-        return getattr(uow, name)
-    except (AttributeError, ImportError) as exc:
-        logger.warning("repository uow.%s unavailable (%s); treating as empty", name, exc)
-        return None
+# ====================================================================== 取数（只读，经 repos）
+def world_view(repos: ExportRepos) -> WorldRepos:
+    """同一个仓储容器，以 world 用例的端口类型交出去（``acts`` 等的声明与 timeline / channel 不同，需显式转换）。"""
+    return cast("WorldRepos", repos)
 
 
-def _born_map(uow: Any, act_ids: Sequence[str]) -> dict[str, BornInfo]:
+async def _born_map(repos: ExportRepos, act_ids: Sequence[str]) -> dict[str, BornInfo]:
     ids = [a for a in dict.fromkeys(act_ids) if a]
     if not ids:
         return {}
-    acts = list(uow.acts.by_ids(ids))
+    acts = list(await repos.acts.by_ids(ids))
     names: dict[str, str] = {}
     for bid in {a.branch_id for a in acts}:
-        b = uow.branches.get(bid)
+        b = await repos.branches.get(bid)
         if b is not None:
             names[bid] = b.name
     return {a.id: BornInfo(act_depth=a.depth, branch_name=names.get(a.branch_id)) for a in acts}
 
 
-def _annotation_dict(a: Any) -> dict[str, Any]:
-    d = asdict(a) if is_dataclass(a) and not isinstance(a, type) else dict(a)
-    refs = d.get("refs") or {}
-    if is_dataclass(refs) and not isinstance(refs, type):
-        refs = asdict(refs)
-    out = {
-        "id": d.get("id"),
-        "act_id": d.get("act_id"),
-        "kind": d.get("kind", "note"),
-        "text": d.get("text", ""),
-        "status": d.get("status", "open"),
-        "refs": {"event_ids": list(refs.get("event_ids") or []), "fact_ids": list(refs.get("fact_ids") or [])},
-        "resolved_act_id": d.get("resolved_act_id"),
-    }
-    return out
-
-
-def load_assets(
-    uow: Any, world_id: str, include: IncludeMedia, *, act_ids: Sequence[str] = (), channel_id: str | None = None
-) -> list[dict[str, Any]]:
+async def load_assets(
+    repos: ExportRepos,
+    world_id: str,
+    include: IncludeMedia,
+    *,
+    act_ids: Sequence[str] = (),
+    channel_id: str | None = None,
+) -> list[ExportAssetView]:
     if include == "none":
         return []
-    repo = optional_repo(uow, "media_assets")
-    if repo is None or not hasattr(repo, "assets_for_export"):
-        return []
-    items = list(repo.assets_for_export(world_id, act_ids=list(act_ids), channel_id=channel_id, include=include))
+    items = list(
+        await repos.media_assets.assets_for_export(
+            world_id, act_ids=list(act_ids), channel_id=channel_id, include=include
+        )
+    )
     logger.debug("assets for export world=%s include=%s → %d", world_id, include, len(items))
-    return [dict(a) for a in items]
+    return items
 
 
-def gather_module(uow: Any, world_id: str, *, include_media: IncludeMedia = "all") -> ModuleInputs:
-    w = uow.worlds.get(world_id)
+async def gather_module(repos: ExportRepos, world_id: str, *, include_media: IncludeMedia = "all") -> ModuleInputs:
+    w = await repos.worlds.get(world_id)
     if w is None:
         raise NotFound("world", world_id)
-    facts = module_facts_query(uow, world_id)
-    entities = list(uow.entities.list(world_id, include_archived=True))
-    born = _born_map(uow, [f.born_act_id for f in facts if f.born_act_id])
-    assets = load_assets(uow, world_id, include_media)
+    facts = await module_facts_query(world_view(repos), world_id)
+    entities = list(await repos.entities.list(world_id, include_archived=True))
+    born = await _born_map(repos, [f.born_act_id for f in facts if f.born_act_id])
+    assets = await load_assets(repos, world_id, include_media)
+    logger.debug(
+        "module inputs gathered world=%s entities=%d facts=%d assets=%d",
+        world_id,
+        len(entities),
+        len(facts),
+        len(assets),
+    )
     return ModuleInputs(world=w, entities=entities, facts=facts, born=born, assets=assets)
 
 
-def gather_script(uow: Any, branch_id: str, *, include_media: IncludeMedia = "all") -> ScriptInputs:
-    from fireside_timeline.application.service import branch_lineage, get_branch
-
-    branch = get_branch(uow, branch_id)
-    ch = uow.channels.get(branch.channel_id)
+async def gather_script(repos: ExportRepos, branch_id: str, *, include_media: IncludeMedia = "all") -> ScriptInputs:
+    branch = await get_branch(repos, branch_id)
+    ch = await repos.channels.get(branch.channel_id)
     if ch is None:
         raise NotFound("channel", branch.channel_id)
-    w = uow.worlds.get(ch.world_id)
+    w = await repos.worlds.get(ch.world_id)
     if w is None:
         raise NotFound("world", ch.world_id)
-    lineage = [a for a in branch_lineage(uow, branch_id, committed_only=True) if a.status == "committed"]
+    lineage = [a for a in await branch_lineage(repos, branch_id, committed_only=True) if a.status == "committed"]
     lin_ids = [a.id for a in lineage]
-    timeline = uow.timelines.get(ch.id)
-    facts = list(uow.facts.by_world(w.id, layer="world")) + list(
-        uow.facts.by_world(w.id, layer="channel", channel_id=ch.id)
+    timeline = await repos.timelines.get(ch.id)
+    facts = list(await repos.facts.by_world(w.id, layer="world")) + list(
+        await repos.facts.by_world(w.id, layer="channel", channel_id=ch.id)
     )
-    terms = list(uow.terminations.for_facts([f.id for f in facts]))
+    terms = list(await repos.terminations.for_facts([f.id for f in facts]))
     fol = facts_on_lineage(facts, terms, ch.id, lineage)
-    records = dict(uow.act_records.export_view(lin_ids)) if lin_ids else {}
-    ann_repo = optional_repo(uow, "annotations")
-    annotations: list[dict[str, Any]] = []
-    if ann_repo is not None and hasattr(ann_repo, "for_acts") and lin_ids:
-        annotations = [_annotation_dict(a) for a in ann_repo.for_acts(ch.id, lin_ids)]
-    return ScriptInputs(
+    records: dict[str, ActRecordView] = dict(await repos.act_records.by_ids(lin_ids)) if lin_ids else {}
+    annotations = list(await repos.annotations.for_acts(ch.id, lin_ids)) if lin_ids else []
+    inputs = ScriptInputs(
         world=w,
-        entities=list(uow.entities.list(w.id, include_archived=True)),
+        entities=list(await repos.entities.list(w.id, include_archived=True)),
         channel=ch,
         branch=branch,
         canon_branch_id=timeline.canon_branch_id if timeline else None,
-        seats=list(uow.seats.by_channel(ch.id)),
+        seats=list(await repos.seats.by_channel(ch.id)),
         lineage=lineage,
         records=records,
-        events=list(uow.events.by_acts(lin_ids)) if lin_ids else [],
-        sub_channels=list(uow.sub_channels.by_acts(lin_ids)) if lin_ids else [],
+        events=list(await repos.events.by_acts(lin_ids)) if lin_ids else [],
+        sub_channels=list(await repos.sub_channels.by_acts(lin_ids)) if lin_ids else [],
         facts=fol,
-        born=_born_map(uow, [x.fact.born_act_id for x in fol if x.fact.born_act_id]),
+        born=await _born_map(repos, [x.fact.born_act_id for x in fol if x.fact.born_act_id]),
         annotations=annotations,
-        assets=load_assets(uow, w.id, include_media, act_ids=lin_ids, channel_id=ch.id),
+        assets=await load_assets(repos, w.id, include_media, act_ids=lin_ids, channel_id=ch.id),
     )
+    logger.debug(
+        "script inputs gathered branch=%s acts=%d facts=%d events=%d annotations=%d",
+        branch_id,
+        len(lineage),
+        len(fol),
+        len(inputs.events),
+        len(annotations),
+    )
+    return inputs

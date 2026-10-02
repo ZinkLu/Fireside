@@ -7,7 +7,7 @@ from fireside_kernel.errors import ValidationError
 from fireside_store.files.artifacts import LocalArtifactStore
 
 
-def test_put_open_size(tmp_path):
+async def test_put_open_size(tmp_path):
     st = LocalArtifactStore(tmp_path)
     ref = st.put("exp_1", "a.json", b"{}", "application/json")
     assert ref == "exp_1/a.json" and st.exists(ref) and st.size(ref) == 2 and st.read(ref) == b"{}"
@@ -21,14 +21,14 @@ def test_put_open_size(tmp_path):
 @pytest.mark.parametrize(
     "job,name", [("..", "x"), ("exp_1", ".."), ("exp_1", "../x"), ("/etc", "passwd"), ("exp_1", "/abs"), ("a/b", "c")]
 )
-def test_rejects_escape(tmp_path, job, name):
+async def test_rejects_escape(tmp_path, job, name):
     st = LocalArtifactStore(tmp_path)
     with pytest.raises(ValidationError):
         st.put(job, name, b"x")
 
 
 @pytest.mark.parametrize("ref", ["../x/y", "/etc/passwd", "exp_1/../../x", "a/b/c", ""])
-def test_rejects_bad_refs(tmp_path, ref):
+async def test_rejects_bad_refs(tmp_path, ref):
     st = LocalArtifactStore(tmp_path)
     with pytest.raises(ValidationError):
         st.path(ref)

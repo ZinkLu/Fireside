@@ -22,8 +22,11 @@ class MentionMatcher(Protocol):
 
 
 class ActRef(Protocol):
-    id: str
-    depth: int
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def depth(self) -> int: ...
 
 
 @dataclass(frozen=True, kw_only=True)

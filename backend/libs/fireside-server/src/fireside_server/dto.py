@@ -108,3 +108,18 @@ def act_detail_dto(detail: Any, *, is_author: bool = True, quote: Any = None) ->
         "quote": j(quote),
         "capabilities": detail.capabilities,
     }
+
+
+def task_resource(h: Any) -> dict[str, Any]:
+    """``TaskHandle`` → 契约里的 TaskResource（30-contracts/01-rest-api.md §13）。"""
+    return {
+        "id": h.task_id,
+        "task_id": h.task_id,
+        "kind": h.kind,
+        "status": h.status,
+        "ref": {"type": h.ref.type, "id": h.ref.id} if h.ref else None,
+        "progress": dict(h.progress),
+        "result_ref": h.result_ref,
+        "result": j(h.result) if h.result is not None else None,
+        "error": {"code": h.error.code, "message": h.error.message} if h.error else None,
+    }

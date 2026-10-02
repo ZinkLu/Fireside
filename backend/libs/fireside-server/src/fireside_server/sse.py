@@ -13,10 +13,10 @@ import logging
 import threading
 import time
 from collections import deque
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, NamedTuple
 
 from fireside_kernel.events import DomainEvent
 from fireside_kernel.ids import new_id
@@ -42,6 +42,21 @@ class Viewer:
     is_author: bool = True
     seat_id: str | None = None
     entity_id: str | None = None
+
+
+Topic = tuple[str, str]  # ("channel", id) | ("world", id)
+#: 按观看者裁剪帧内容（例如席位看不到推演计划）；None = 原样下发。
+Reducer = Callable[[dict[str, Any], Viewer], dict[str, Any]]
+
+
+class FrameSpec(NamedTuple):
+    """一条待发的 SSE 帧：发到哪个话题、事件名、data、谁看得见、按观看者裁剪。"""
+
+    topic: Topic
+    name: str
+    data: dict[str, Any]
+    vis: Visibility
+    reducer: Reducer | None = None
 
 
 def allows(rule: Visibility, view: Viewer) -> bool:
@@ -124,30 +139,62 @@ class Broadcaster:
         self._rings: dict[tuple[str, str], _Ring] = {}
         self._subs: dict[tuple[str, str], set[_Sub]] = {}
         self._last_emit: dict[tuple[tuple[str, str], str], float] = {}
-        self.mapper: (
-            Callable[[DomainEvent], list[tuple[tuple[str, str], str, dict[str, Any], Visibility, Any]]] | None
-        ) = None
+        self.mapper: Callable[[DomainEvent], Awaitable[list[FrameSpec]]] | None = None
+        self._inbox: asyncio.Queue[DomainEvent | None] | None = None
+        self._worker: asyncio.Task[None] | None = None
         self.boot_id = new_id("sse")
 
     # -------------------------------------------------------------- 发布
     def on_domain_event(self, evt: DomainEvent) -> None:
-        if self.mapper is None:
+        """总线回调（同步，事务提交后调用）：只入队；映射要查库，由单个工作任务按序处理，保证帧的顺序。"""
+        if self.mapper is None or self._inbox is None:
             return
-        try:
-            specs = self.mapper(evt)
-        except Exception:  # noqa: BLE001 - 广播失败不得影响已提交事务
-            logger.exception("sse mapping failed for event %s", evt.name)
+        self._inbox.put_nowait(evt)
+
+    async def start(self) -> None:
+        """在事件循环里启动映射工作任务（应用启动时调用）。"""
+        if self._worker is not None:
             return
-        for topic, name, data, vis, reducer in specs:
-            self.emit(topic, name, data, vis, reducer)
+        self._inbox = asyncio.Queue()
+        self._worker = asyncio.get_running_loop().create_task(self._run(), name="fireside-sse-mapper")
+
+    async def stop(self) -> None:
+        if self._inbox is not None and self._worker is not None:
+            self._inbox.put_nowait(None)
+            await self._worker
+        self._worker = None
+        self._inbox = None
+
+    async def drain(self) -> None:
+        """等已入队的领域事件都映射并发出（测试用）。"""
+        if self._inbox is not None:
+            await self._inbox.join()
+
+    async def _run(self) -> None:
+        inbox = self._inbox
+        if inbox is None:
+            raise RuntimeError("broadcaster worker started without an inbox")
+        while True:
+            evt = await inbox.get()
+            try:
+                if evt is None:
+                    return
+                if self.mapper is None:
+                    continue
+                for f in await self.mapper(evt):
+                    self.emit(f.topic, f.name, f.data, f.vis, f.reducer)
+            except Exception:  # noqa: BLE001 - 广播失败不得影响已提交事务
+                logger.exception("sse mapping failed for event %s", getattr(evt, "name", evt))
+            finally:
+                inbox.task_done()
 
     def emit(
         self,
-        topic: tuple[str, str],
+        topic: Topic,
         name: str,
         data: dict[str, Any],
         vis: Visibility,
-        reducer: Any = None,
+        reducer: Reducer | None = None,
         *,
         coalesce: bool = False,
     ) -> None:

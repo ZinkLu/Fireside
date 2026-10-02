@@ -1,180 +1,112 @@
-"""llm 账本与嵌入缓存仓储：llm_usage / embedding_cache（02-llm.md §3.1，18-mediagen.md §4.6）。"""
+"""llm 账本与嵌入缓存仓储（ORM）：llm_usage / embedding_cache（02-llm.md §3.1，18-mediagen.md §4.6）。"""
 
 from __future__ import annotations
 
 import logging
-import sqlite3
 import struct
 from collections.abc import Sequence
-from datetime import datetime
-from typing import Any
 
-from fireside_kernel.clock import iso, parse_iso
-from fireside_llm.types import ModalityAggregate, PurposeAggregate, UsageAggregate, UsageRecord
+from fireside_llm.types import ModalityAggregate, PurposeAggregate, UsageAggregate, UsageQuery, UsageRecord
+from sqlalchemy import ColumnElement, and_, func, select, true
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from fireside_store.repos.base import SqliteRepo
+from fireside_store.entities.llm import EmbeddingCacheEntity, LlmUsageEntity
+from fireside_store.orm.repository import BaseEntityRepository
+from fireside_store.orm.session import get_clock
 
 logger = logging.getLogger(__name__)
 
-_EQ_FILTERS = (
-    "channel_id",
-    "branch_id",
-    "act_id",
-    "run_id",
-    "world_id",
-    "job_id",
-    "modality",
-    "purpose",
-    "outcome",
-    "seat_id",
-)
+
+def _where(q: UsageQuery) -> ColumnElement[bool]:
+    u = LlmUsageEntity
+    conds: list[ColumnElement[bool]] = []
+    for value, col in (
+        (q.world_id, u.world_id),
+        (q.channel_id, u.channel_id),
+        (q.branch_id, u.branch_id),
+        (q.act_id, u.act_id),
+        (q.run_id, u.run_id),
+        (q.seat_id, u.seat_id),
+        (q.job_id, u.job_id),
+        (q.modality, u.modality),
+        (q.purpose, u.purpose),
+        (q.outcome, u.outcome),
+    ):
+        if value is not None:
+            conds.append(col == value)
+    if q.since is not None:
+        conds.append(u.ts >= q.since)
+    if q.until is not None:
+        conds.append(u.ts < q.until)
+    return and_(true(), *conds)
 
 
-def _where(filters: dict[str, Any]) -> tuple[str, list[Any]]:
-    clauses: list[str] = []
-    params: list[Any] = []
-    for key, value in filters.items():
-        if value is None:
-            continue
-        if key in _EQ_FILTERS:
-            clauses.append(f"{key} = ?")
-            params.append(str(value))
-        elif key == "since":
-            clauses.append("ts >= ?")
-            params.append(iso(value) if isinstance(value, datetime) else str(value))
-        elif key == "until":
-            clauses.append("ts < ?")
-            params.append(iso(value) if isinstance(value, datetime) else str(value))
-        else:
-            raise ValueError(f"unknown usage filter: {key}")
-    return (" WHERE " + " AND ".join(clauses)) if clauses else "", params
-
-
-def _record(r: sqlite3.Row) -> UsageRecord:
-    return UsageRecord(
-        id=r["id"],
-        ts=parse_iso(r["ts"]),
-        purpose=r["purpose"],
-        provider=r["provider"],  # type: ignore[arg-type]
-        model=r["model"],
-        modality=r["modality"],
-        tokens_in=r["tokens_in"],
-        tokens_out=r["tokens_out"],
-        units=r["units"],
-        unit_kind=r["unit_kind"],
-        cost_usd_micros=r["cost_usd_micros"],
-        cost_unknown=bool(r["cost_unknown"]),
-        outcome=r["outcome"],
-        latency_ms=r["latency_ms"],
-        world_id=r["world_id"],
-        channel_id=r["channel_id"],
-        branch_id=r["branch_id"],
-        act_id=r["act_id"],
-        run_id=r["run_id"],
-        seat_id=r["seat_id"],
-        job_id=r["job_id"],
-        trace_id=r["trace_id"],
-    )
-
-
-class SqliteUsageRepository(SqliteRepo):
-    def add(self, rec: UsageRecord) -> None:
-        self.exec(
-            "INSERT INTO llm_usage(id, ts, purpose, provider, model, modality, tokens_in, tokens_out, units, unit_kind,"
-            " cost_usd_micros, cost_unknown, outcome, latency_ms, world_id, channel_id, branch_id, act_id, run_id,"
-            " seat_id, job_id, trace_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (
-                rec.id,
-                iso(rec.ts),
-                str(rec.purpose),
-                rec.provider,
-                rec.model,
-                rec.modality,
-                rec.tokens_in,
-                rec.tokens_out,
-                rec.units,
-                rec.unit_kind,
-                rec.cost_usd_micros,
-                int(rec.cost_unknown),
-                rec.outcome,
-                rec.latency_ms,
-                rec.world_id,
-                rec.channel_id,
-                rec.branch_id,
-                rec.act_id,
-                rec.run_id,
-                rec.seat_id,
-                rec.job_id,
-                rec.trace_id,
-            ),
-        )
+class SqlUsageRepository(BaseEntityRepository[LlmUsageEntity]):
+    async def add(self, rec: UsageRecord) -> None:
+        await self._add_entity(LlmUsageEntity.from_domain(rec))
         logger.debug("usage %s inserted (purpose=%s outcome=%s)", rec.id, rec.purpose, rec.outcome)
 
-    def aggregate(self, **filters: Any) -> UsageAggregate:
-        where, params = _where(filters)
-        tot = self.one(
-            "SELECT COUNT(*) AS calls, COALESCE(SUM(tokens_in),0) AS tin, COALESCE(SUM(tokens_out),0) AS tout,"
-            f" COALESCE(SUM(cost_usd_micros),0) AS cost, COALESCE(MAX(cost_unknown),0) AS unk FROM llm_usage{where}",  # noqa: S608
-            params,
+    async def aggregate(self, query: UsageQuery) -> UsageAggregate:
+        u = LlmUsageEntity
+        where = _where(query)
+        tot = (
+            await self._execute(
+                select(
+                    func.count(),
+                    func.coalesce(func.sum(u.tokens_in), 0),
+                    func.coalesce(func.sum(u.tokens_out), 0),
+                    func.coalesce(func.sum(u.cost_usd_micros), 0),
+                    func.coalesce(func.max(u.cost_unknown), 0),
+                ).where(where)
+            )
+        ).one()
+        by_purpose_rows = await self._execute(
+            select(u.purpose, func.count(), func.sum(u.tokens_in), func.sum(u.tokens_out), func.sum(u.cost_usd_micros))
+            .where(where)
+            .group_by(u.purpose)
+            .order_by(u.purpose)
         )
-        by_purpose = tuple(
-            PurposeAggregate(
-                purpose=r["purpose"],
-                calls=r["calls"],
-                tokens_in=r["tin"],
-                tokens_out=r["tout"],
-                cost_usd_micros=r["cost"],
-            )
-            for r in self.all(
-                "SELECT purpose, COUNT(*) AS calls, SUM(tokens_in) AS tin, SUM(tokens_out) AS tout,"
-                f" SUM(cost_usd_micros) AS cost FROM llm_usage{where} GROUP BY purpose ORDER BY purpose",  # noqa: S608
-                params,
-            )
-        )
-        by_modality = tuple(
-            ModalityAggregate(modality=r["modality"], calls=r["calls"], units=r["units"], cost_usd_micros=r["cost"])
-            for r in self.all(
-                "SELECT modality, COUNT(*) AS calls, SUM(units) AS units, SUM(cost_usd_micros) AS cost"
-                f" FROM llm_usage{where} GROUP BY modality ORDER BY modality",  # noqa: S608
-                params,
-            )
+        by_modality_rows = await self._execute(
+            select(u.modality, func.count(), func.sum(u.units), func.sum(u.cost_usd_micros))
+            .where(where)
+            .group_by(u.modality)
+            .order_by(u.modality)
         )
         return UsageAggregate(
-            calls=tot["calls"],
-            tokens_in=tot["tin"],
-            tokens_out=tot["tout"],
-            cost_usd_micros=tot["cost"],
-            cost_unknown=bool(tot["unk"]),
-            by_purpose=by_purpose,
-            by_modality=by_modality,
+            calls=tot[0],
+            tokens_in=tot[1],
+            tokens_out=tot[2],
+            cost_usd_micros=tot[3],
+            cost_unknown=tot[4],
+            by_purpose=tuple(
+                PurposeAggregate(purpose=p, calls=c, tokens_in=ti or 0, tokens_out=to or 0, cost_usd_micros=cost or 0)
+                for p, c, ti, to, cost in by_purpose_rows
+            ),
+            by_modality=tuple(
+                ModalityAggregate(modality=m, calls=c, units=units or 0, cost_usd_micros=cost or 0)
+                for m, c, units, cost in by_modality_rows
+            ),
         )
 
-    def sum_by_run(self, run_id: str) -> UsageAggregate:
-        return self.aggregate(run_id=run_id)
+    async def sum_by_run(self, run_id: str) -> UsageAggregate:
+        return await self.aggregate(UsageQuery(run_id=run_id))
 
-    def recent_by_purpose(self, purpose: str, channel_id: str | None, limit: int) -> list[UsageRecord]:
-        if channel_id is None:
-            rows = self.all(
-                "SELECT * FROM llm_usage WHERE purpose=? ORDER BY ts DESC, id DESC LIMIT ?", (str(purpose), limit)
-            )
-        else:
-            rows = self.all(
-                "SELECT * FROM llm_usage WHERE purpose=? AND channel_id=? ORDER BY ts DESC, id DESC LIMIT ?",
-                (str(purpose), channel_id, limit),
-            )
-        return [_record(r) for r in rows]
+    async def recent_by_purpose(self, purpose: str, channel_id: str | None, limit: int) -> list[UsageRecord]:
+        u = LlmUsageEntity
+        stmt = select(u).where(u.purpose == purpose)
+        if channel_id is not None:
+            stmt = stmt.where(u.channel_id == channel_id)
+        rows = await self._execute(stmt.order_by(u.ts.desc(), u.id.desc()).limit(limit))
+        return [r.to_domain() for r in rows.scalars()]
 
-    def list(self, *, limit: int = 100, **filters: Any) -> list[UsageRecord]:
-        where, params = _where(filters)
-        rows = self.all(
-            f"SELECT * FROM llm_usage{where} ORDER BY ts DESC, id DESC LIMIT ?",  # noqa: S608
-            [*params, limit],
-        )
-        return [_record(r) for r in rows]
+    async def list(self, query: UsageQuery, *, limit: int = 100) -> list[UsageRecord]:
+        u = LlmUsageEntity
+        rows = await self._execute(select(u).where(_where(query)).order_by(u.ts.desc(), u.id.desc()).limit(limit))
+        return [r.to_domain() for r in rows.scalars()]
 
-    def get(self, usage_id: str) -> UsageRecord | None:
-        r = self.one("SELECT * FROM llm_usage WHERE id=?", (usage_id,))
-        return _record(r) if r else None
+    async def get(self, usage_id: str) -> UsageRecord | None:
+        e = await self._get_entity(usage_id)
+        return e.to_domain() if e else None
 
 
 def pack_vector(vec: Sequence[float]) -> bytes:
@@ -185,20 +117,36 @@ def unpack_vector(blob: bytes, dim: int) -> list[float]:
     return list(struct.unpack(f"<{dim}f", blob))
 
 
-class SqliteEmbeddingCacheRepository(SqliteRepo):
-    def get_many(self, keys: Sequence[tuple[str, str]]) -> dict[tuple[str, str], list[float]]:
+class SqlEmbeddingCacheRepository(BaseEntityRepository[EmbeddingCacheEntity]):
+    async def get_many(self, keys: Sequence[tuple[str, str]]) -> dict[tuple[str, str], list[float]]:
         out: dict[tuple[str, str], list[float]] = {}
+        e = EmbeddingCacheEntity
         for text_hash, model in keys:
-            r = self.one("SELECT dim, vector FROM embedding_cache WHERE text_hash=? AND model=?", (text_hash, model))
-            if r is not None:
-                out[(text_hash, model)] = unpack_vector(r["vector"], r["dim"])
+            row = (
+                await self._execute(select(e.dim, e.vector).where(e.text_hash == text_hash, e.model == model))
+            ).first()
+            if row is not None:
+                out[(text_hash, model)] = unpack_vector(row[1], row[0])
         logger.debug("embedding cache lookup: %d/%d hit(s)", len(out), len(keys))
         return out
 
-    def put_many(self, items: Sequence[tuple[str, str, list[float]]]) -> None:
-        now = self.now()
-        self.conn.executemany(
-            "INSERT OR REPLACE INTO embedding_cache(text_hash, model, dim, vector, created_at) VALUES (?,?,?,?,?)",
-            [(h, m, len(v), pack_vector(v), now) for h, m, v in items],
+    async def put_many(self, items: Sequence[tuple[str, str, list[float]]]) -> None:
+        if not items:
+            return
+        now = get_clock().now()
+        rows = [
+            self._columns(EmbeddingCacheEntity, text_hash=h, model=m, dim=len(v), vector=pack_vector(v), created_at=now)
+            for h, m, v in items
+        ]
+        stmt = sqlite_insert(EmbeddingCacheEntity)
+        await self._execute(
+            stmt.on_conflict_do_update(
+                index_elements=["text_hash", "model"],
+                set_={"dim": stmt.excluded.dim, "vector": stmt.excluded.vector, "created_at": stmt.excluded.created_at},
+            ),
+            rows,
         )
         logger.debug("embedding cache stored %d vector(s)", len(items))
+
+
+__all__ = ["SqlEmbeddingCacheRepository", "SqlUsageRepository", "pack_vector", "unpack_vector"]

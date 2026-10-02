@@ -9,7 +9,7 @@ export function ScenePlate({ actId }: { actId: string | null }) {
   const c = useClient();
   const slots = useSlots(actId).data;
   if (!slots) return null;
-  const entries = (Object.keys(LABEL) as Array<keyof typeof LABEL>)
+  const entries = (Object.keys(LABEL) as (keyof typeof LABEL)[])
     .map((k) => [k, slots[k]] as const)
     .filter((x): x is readonly [keyof typeof LABEL, ResolvedSlot] => Boolean(x[1]));
   if (entries.length === 0) return null;

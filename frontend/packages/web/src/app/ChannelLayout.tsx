@@ -4,7 +4,7 @@ import { Outlet, useParams } from "react-router";
 import { ChannelTopBar } from "../widgets/ChannelTopBar";
 import { ViewBanner } from "../widgets/ViewBanner";
 import { useSwitchView } from "../features/switchView";
-import { ClientProvider } from "../shared/api/client";
+import { ClientProvider } from "../shared/api/ClientProvider";
 import { useChannelStream } from "../shared/api/realtime";
 import { useNotify } from "../shared/ui/notice";
 import { ChannelScopeContext, scopeOf, useChannelScope } from "../shared/view/channelScope";
@@ -34,7 +34,7 @@ function StreamBinder() {
       void exit();
       notify("这个席位已经不由你来演了，你回到了作者视图");
     },
-    onRunFailed: () => notify("这一幕没跑成，已回到开跑前", "danger"),
+    onRunFailed: () => { notify("这一幕没跑成，已回到开跑前", "danger"); },
   });
   if (state === "reconnecting") return <Banner tone="muted">连接中断，正在重连…</Banner>;
   return null;

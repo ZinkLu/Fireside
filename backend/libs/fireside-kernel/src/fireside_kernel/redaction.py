@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Any
+from typing import Any, override
 
 MASK = "••••"
 
@@ -48,6 +48,7 @@ class Redactor:
 class RedactingFilter(logging.Filter):
     """把格式化后的消息中已登记的密钥替换掉。挂在 handler 上使用。"""
 
+    @override
     def filter(self, record: logging.LogRecord) -> bool:
         try:
             msg = record.getMessage()

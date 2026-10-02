@@ -3,18 +3,20 @@
 - 事件**只**经 ``fireside_channel.application.queries.visible_events`` 读取（INV-1）；
 - 设定只经 ``fireside_world.application.queries.facts_known_on_lineage``（knowledge 过滤，AC-MEM-07）；
 - 服务对象构造后不可变，只持有注入的端口；派生物全部经 ``CacheStore``（INV-2 / INV-7）；
-- 可在**只读** UoW 中调用：缓存写入由 ``CacheStore`` 自己的短事务完成。
+- 全部 ``async``，在只读路径上调用（不加 ``@transaction``）：缓存写入由 ``CacheStore`` 自己的短事务完成；
+  模型调用不得发生在写事务内（CONVENTIONS §3），在写事务里调用会记 warning（网关随后会拒绝模型调用）。
 """
 
 from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, cast
 
 from fireside_channel.application.queries import visible_events
+from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import NotFound, ValidationError
 from fireside_world.application.queries import facts_known_on_lineage
 
@@ -25,6 +27,7 @@ from fireside_memory.application.llm_adapters import (
     GatewayEmbedder,
     GatewayMonologuer,
     GatewayTokenCounter,
+    MemoryGateway,
 )
 from fireside_memory.config import MemoryConfig
 from fireside_memory.domain.budget import Budget, fill_budget
@@ -35,11 +38,27 @@ from fireside_memory.domain.context import (
     HydrationMeta,
     MemoryBlock,
     ProfileBlock,
+    Retrieval,
 )
 from fireside_memory.domain.keys import CompactKey, DistillKey, EmbedKey, MonologueKey
-from fireside_memory.domain.ports import CacheStore, Compactor, Distiller, Embedder, Monologuer, TokenCounter
+from fireside_memory.domain.ports import (
+    CacheStore,
+    Compactor,
+    Distiller,
+    Embedder,
+    MemoryRepos,
+    Monologuer,
+    TokenCounter,
+)
 from fireside_memory.domain.retrieval import cosine, is_own, lexical_scores, rank_known_facts
 from fireside_memory.domain.segment import INNER_MONOLOGUE, EventView, Segment, inner_tail, segmentize
+
+if TYPE_CHECKING:
+    from fireside_channel.domain.model import Channel, Event
+    from fireside_channel.domain.ports import ChannelRepos
+    from fireside_llm import CallContext
+    from fireside_world.domain.model import Entity, Fact
+    from fireside_world.domain.ports import WorldRepos
 
 logger = logging.getLogger(__name__)
 
@@ -73,19 +92,79 @@ class _Inputs:
     current: tuple[EventView, ...]
     segments: tuple[Segment, ...]
     inner: tuple[EventView, ...] = ()
-    extra: dict[str, Any] = field(default_factory=dict)
+    entity_names: Mapping[str, str] = field(default_factory=dict)
 
 
-def _warn_if_write_uow(uow: Any, what: str) -> None:
-    """模型调用不得发生在写 UoW 内（CONVENTIONS §3）；缓存写入也会与调用方的写事务争锁。"""
-    if getattr(uow, "readonly", None) is False:
-        logger.warning("%s called inside a write unit of work; use uow_factory(readonly=True)", what)
+def _warn_if_write_transaction(what: str) -> None:
+    """模型调用不得发生在写事务内（CONVENTIONS §3）；缓存写入也会并入调用方的写事务。"""
+    if write_transaction.get():
+        logger.warning("%s called inside a write transaction; call it on the read path (no @transaction)", what)
+
+
+async def _visible_events(
+    repos: MemoryRepos, seat_id: str, lineage: Sequence[str], upto: tuple[str, int] | None
+) -> list[Event]:
+    """INV-1：事件的唯一入口。``ChannelRepos`` 声明的是可写属性，``SqlRepositories`` 的是只读属性，
+    结构上同一个对象满足两者——这里显式转换一次。"""
+    return await visible_events(cast("ChannelRepos", repos), seat_id, lineage, upto)
+
+
+async def _known_facts(
+    repos: MemoryRepos, world_id: str, channel_id: str, lineage: Sequence[str], entity_id: str
+) -> list[Fact]:
+    """AC-MEM-07：设定只经 knowledge 过滤后的查询（转换理由同上）。"""
+    return await facts_known_on_lineage(cast("WorldRepos", repos), world_id, channel_id, lineage, entity_id)
+
+
+def _profile_block(entity: Entity) -> ProfileBlock:
+    """角色视图的档案（不含 play_notes / sheet）。"""
+    prof = entity.profile
+    return ProfileBlock(
+        entity_id=entity.id,
+        name=entity.name,
+        aliases=tuple(entity.aliases),
+        persona=prof.persona if prof else "",
+        voice=prof.voice if prof else "",
+        motivation=prof.motivation if prof else "",
+    )
+
+
+def _fact_view(f: Fact, born_depth: Mapping[str, int]) -> FactView:
+    return FactView(
+        id=f.id,
+        statement=f.statement,
+        structured=f.structured,
+        born_act_id=f.born_act_id,
+        born_depth=born_depth.get(f.born_act_id) if f.born_act_id else None,
+    )
+
+
+def _event_view(e: Event, names: Mapping[str, str], driver_label: str) -> EventView:
+    if e.author.kind == "seat":
+        speaker: str | None = names.get(e.author.seat_id or "", "某人")
+    elif e.author.kind == "driver":
+        speaker = driver_label
+    else:
+        speaker = None
+    return EventView(
+        id=e.id,
+        act_id=e.act_id,
+        seq=e.seq,
+        kind=e.kind,
+        text=e.content.text,
+        sub_channel_id=e.sub_channel_id,
+        sub_channel_kind=e.sub_channel_kind,
+        author_kind=e.author.kind,
+        author_seat_id=e.author.seat_id,
+        speaker=speaker,
+        structured=e.content.structured,
+    )
 
 
 class HydrationService:
     def __init__(
         self,
-        gateway: Any = None,
+        gateway: MemoryGateway | None = None,
         cache: CacheStore | None = None,
         *,
         config: MemoryConfig | None = None,
@@ -98,13 +177,19 @@ class HydrationService:
         if cache is None:
             raise ValueError("HydrationService needs a CacheStore")
         cfg = config or MemoryConfig()
-        if gateway is None and (distiller is None or monologuer is None or compactor is None):
-            raise ValueError("HydrationService needs a gateway or explicit distiller/monologuer/compactor")
         self._config = cfg
         self._cache = cache
-        self._distiller: Distiller = distiller or GatewayDistiller(gateway, cfg)
-        self._monologuer: Monologuer = monologuer or GatewayMonologuer(gateway, cfg)
-        self._compactor: Compactor = compactor or GatewayCompactor(gateway, cfg)
+        self._distiller: Distiller
+        self._monologuer: Monologuer
+        self._compactor: Compactor
+        if distiller is not None and monologuer is not None and compactor is not None:
+            self._distiller, self._monologuer, self._compactor = distiller, monologuer, compactor
+        elif gateway is not None:
+            self._distiller = distiller or GatewayDistiller(gateway, cfg)
+            self._monologuer = monologuer or GatewayMonologuer(gateway, cfg)
+            self._compactor = compactor or GatewayCompactor(gateway, cfg)
+        else:
+            raise ValueError("HydrationService needs a gateway or explicit distiller/monologuer/compactor")
         if embedder is not None:
             self._embedder: Embedder | None = embedder
         elif gateway is not None and cfg.retrieval == "embedding":
@@ -123,85 +208,48 @@ class HydrationService:
         return self._config
 
     # ------------------------------------------------------------------ 读取
-    def _load(self, uow: Any, seat_id: str, act_id: str, upto_seq: int | None) -> _Inputs:
-        seat = uow.seats.get(seat_id)
+    @staticmethod
+    async def _resolve(repos: MemoryRepos, seat_id: str, act_id: str) -> tuple[Channel, Entity]:
+        """校验席位 / 幕 / 剧本 / 人物的对应关系，返回剧本与人物。"""
+        seat = await repos.seats.get(seat_id)
         if seat is None:
             raise NotFound("seat", seat_id)
         if seat.role == "driver" or not seat.entity_id:
             raise ValueError(f"seat {seat_id} is the driver seat; use the author-view digest instead of hydrate")
-        act = uow.acts.get(act_id)
+        act = await repos.acts.get(act_id)
         if act is None:
             raise NotFound("act", act_id)
         if act.channel_id != seat.channel_id:
             raise ValidationError("这个席位不属于这一幕所在的剧本", {"seat_id": seat_id, "act_id": act_id})
-        channel = uow.channels.get(seat.channel_id)
+        channel = await repos.channels.get(seat.channel_id)
         if channel is None:
             raise NotFound("channel", seat.channel_id)
-        entity = uow.entities.get(seat.entity_id)
+        entity = await repos.entities.get(seat.entity_id)
         if entity is None:
             raise NotFound("entity", seat.entity_id)
+        return channel, entity
+
+    async def _load(self, repos: MemoryRepos, seat_id: str, act_id: str, upto_seq: int | None) -> _Inputs:
+        channel, entity = await self._resolve(repos, seat_id, act_id)
         prof = entity.profile
-        profile = ProfileBlock(
-            entity_id=entity.id,
-            name=entity.name,
-            aliases=tuple(entity.aliases),
-            persona=prof.persona if prof else "",
-            voice=prof.voice if prof else "",
-            motivation=prof.motivation if prof else "",
-        )
-        acts = list(uow.acts.lineage(act_id))
+        acts = list(await repos.acts.lineage(act_id))
         lineage = tuple(a.id for a in acts)
         depth = {a.id: a.depth for a in acts}
         drafts = frozenset(a.id for a in acts if a.status != "committed")
 
-        raw_facts = facts_known_on_lineage(uow, channel.world_id, channel.id, lineage, entity.id)
+        raw_facts = await _known_facts(repos, channel.world_id, channel.id, lineage, entity.id)
         born_ids = [f.born_act_id for f in raw_facts if f.born_act_id and f.born_act_id not in depth]
         born_depth = dict(depth)
         if born_ids:
-            born_depth.update(uow.acts.depth_of(born_ids))
-        facts = tuple(
-            FactView(
-                id=f.id,
-                statement=f.statement,
-                structured=f.structured,
-                born_act_id=f.born_act_id,
-                born_depth=born_depth.get(f.born_act_id) if f.born_act_id else None,
-            )
-            for f in sorted(raw_facts, key=lambda x: x.id)
-        )
+            born_depth.update(await repos.acts.depth_of(born_ids))
+        facts = tuple(_fact_view(f, born_depth) for f in sorted(raw_facts, key=lambda x: x.id))
 
         upto = (act_id, upto_seq) if upto_seq is not None else None
-        raw_events = visible_events(uow, seat_id, lineage, upto)  # INV-1：唯一事件入口
-        names: dict[str, str] = {}
-        seats = list(uow.seats.by_channel(channel.id))
-        ents = {e.id: e.name for e in uow.entities.list(channel.world_id, include_archived=True)}
-        for s in seats:
-            if s.entity_id:
-                names[s.id] = ents.get(s.entity_id, "某人")
+        raw_events = await _visible_events(repos, seat_id, lineage, upto)  # INV-1：唯一事件入口
+        ents = {e.id: e.name for e in await repos.entities.list(channel.world_id, include_archived=True)}
+        names = {s.id: ents.get(s.entity_id, "某人") for s in await repos.seats.by_channel(channel.id) if s.entity_id}
         driver_label = channel.permissions.driver_label
-
-        def view(e: Any) -> EventView:
-            if e.author.kind == "seat":
-                speaker = names.get(e.author.seat_id or "", "某人")
-            elif e.author.kind == "driver":
-                speaker = driver_label
-            else:
-                speaker = None
-            return EventView(
-                id=e.id,
-                act_id=e.act_id,
-                seq=e.seq,
-                kind=e.kind,
-                text=e.content.text,
-                sub_channel_id=e.sub_channel_id,
-                sub_channel_kind=e.sub_channel_kind,
-                author_kind=e.author.kind,
-                author_seat_id=e.author.seat_id,
-                speaker=speaker,
-                structured=e.content.structured,
-            )
-
-        all_events = tuple(view(e) for e in raw_events)
+        all_events = tuple(_event_view(e, names, driver_label) for e in raw_events)
         # 内心独白（20-agents.md §5）：只属于本角色，不进段（不破坏 D-017 的按段共享），单独成块
         inner = tuple(e for e in all_events if e.kind == INNER_MONOLOGUE and e.author_seat_id == seat_id)
         events = tuple(e for e in all_events if e.kind != INNER_MONOLOGUE)
@@ -224,7 +272,7 @@ class HydrationService:
             world_id=channel.world_id,
             entity_id=entity.id,
             act_id=act_id,
-            profile=profile,
+            profile=_profile_block(entity),
             initial_beliefs=tuple(prof.initial_beliefs) if prof else (),
             lineage=lineage,
             depth=depth,
@@ -234,24 +282,24 @@ class HydrationService:
             current=current,
             segments=segments,
             inner=inner,
-            extra={"entity_names": ents},
+            entity_names=ents,
         )
 
     # ------------------------------------------------------------------ 缓存辅助
-    def _cache_get(self, key: str) -> str | None:
+    async def _cache_get(self, key: str) -> str | None:
         try:
-            return self._cache.get(key)
+            return await self._cache.get(key)
         except Exception:  # noqa: BLE001 - 缓存不可用时退化为重算
             logger.warning("cache get failed key=%s; recomputing", key, exc_info=True)
             return None
 
-    def _cache_put(self, key: str, value: str, act_id: str | None) -> None:
+    async def _cache_put(self, key: str, value: str, act_id: str | None) -> None:
         try:
-            self._cache.put(key, value, act_id)
+            await self._cache.put(key, value, act_id)
         except Exception:  # noqa: BLE001 - 缓存写入是尽力而为
             logger.warning("cache put failed key=%s; continuing without caching", key, exc_info=True)
 
-    def _distill_key(self, seg: Segment, inp: _Inputs, attribution: Any) -> DistillKey:
+    def _distill_key(self, seg: Segment, inp: _Inputs, attribution: CallContext | None) -> DistillKey:
         return DistillKey.for_segment(
             seg,
             model_id=self._distiller.model_for(attribution),
@@ -259,7 +307,7 @@ class HydrationService:
             act_is_draft=seg.act_id in inp.draft_acts,
         )
 
-    def _monologue_key(self, dkey: DistillKey, entity_id: str, attribution: Any) -> MonologueKey:
+    def _monologue_key(self, dkey: DistillKey, entity_id: str, attribution: CallContext | None) -> MonologueKey:
         return MonologueKey(
             distill=dkey,
             entity_id=entity_id,
@@ -267,25 +315,27 @@ class HydrationService:
             prompt_version=self._monologuer.prompt_version,
         )
 
-    def _segment_block(self, seg: Segment, inp: _Inputs, attribution: Any, stats: _Stats) -> MemoryBlock:
+    async def _segment_block(
+        self, seg: Segment, inp: _Inputs, attribution: CallContext | None, stats: _Stats
+    ) -> MemoryBlock:
         dkey = self._distill_key(seg, inp, attribution)
         dk = dkey.to_str()
-        distilled = self._cache_get(dk)
+        distilled = await self._cache_get(dk)
         if distilled is None:
             stats.misses += 1
             stats.calls += 1
-            distilled = self._distiller.distill(seg, attribution)
-            self._cache_put(dk, distilled, seg.act_id)
+            distilled = await self._distiller.distill(seg, attribution)
+            await self._cache_put(dk, distilled, seg.act_id)
             logger.debug("distilled segment act=%s sub=%s", seg.act_id, seg.sub_channel_id)
         else:
             stats.hits += 1
         mk = self._monologue_key(dkey, inp.entity_id, attribution).to_str()
-        mono = self._cache_get(mk)
+        mono = await self._cache_get(mk)
         if mono is None:
             stats.misses += 1
             stats.calls += 1
-            mono = self._monologuer.rewrite(distilled, inp.profile, attribution)
-            self._cache_put(mk, mono, seg.act_id)
+            mono = await self._monologuer.rewrite(distilled, inp.profile, attribution)
+            await self._cache_put(mk, mono, seg.act_id)
         else:
             stats.hits += 1
         return MemoryBlock(
@@ -298,8 +348,8 @@ class HydrationService:
             distilled=distilled,
         )
 
-    def _compact_blocks(
-        self, blocks: Sequence[MemoryBlock], inp: _Inputs, attribution: Any, stats: _Stats
+    async def _compact_blocks(
+        self, blocks: Sequence[MemoryBlock], inp: _Inputs, attribution: CallContext | None, stats: _Stats
     ) -> MemoryBlock:
         texts = [b.as_text() for b in blocks]
         first, last = blocks[0], blocks[-1]
@@ -313,12 +363,12 @@ class HydrationService:
             model_id=self._compactor.model_for(attribution),
             prompt_version=self._compactor.prompt_version,
         ).to_str()
-        text = self._cache_get(key)
+        text = await self._cache_get(key)
         if text is None:
             stats.misses += 1
             stats.calls += 1
-            text = self._compactor.compact(texts, inp.profile, attribution)
-            self._cache_put(key, text, first.act_id)
+            text = await self._compactor.compact(texts, inp.profile, attribution)
+            await self._cache_put(key, text, first.act_id)
         else:
             stats.hits += 1
         return MemoryBlock(
@@ -331,8 +381,8 @@ class HydrationService:
             last_act_depth=last_depth,
         )
 
-    def _compact_current(
-        self, events: Sequence[EventView], inp: _Inputs, attribution: Any, stats: _Stats
+    async def _compact_current(
+        self, events: Sequence[EventView], inp: _Inputs, attribution: CallContext | None, stats: _Stats
     ) -> MemoryBlock:
         texts = [e.line() for e in events]
         key = CompactKey.for_texts(
@@ -343,12 +393,12 @@ class HydrationService:
             model_id=self._compactor.model_for(attribution),
             prompt_version=self._compactor.prompt_version,
         ).to_str()
-        text = self._cache_get(key)
+        text = await self._cache_get(key)
         if text is None:
             stats.misses += 1
             stats.calls += 1
-            text = self._compactor.compact(texts, inp.profile, attribution)
-            self._cache_put(key, text, inp.act_id)
+            text = await self._compactor.compact(texts, inp.profile, attribution)
+            await self._cache_put(key, text, inp.act_id)
         else:
             stats.hits += 1
         return MemoryBlock(
@@ -363,7 +413,7 @@ class HydrationService:
     @staticmethod
     def _beliefs(inp: _Inputs) -> tuple[tuple[str, ...], frozenset[str]]:
         out: list[str] = list(inp.initial_beliefs)
-        names = inp.extra.get("entity_names", {})
+        names = inp.entity_names
         for e in inp.events:
             t = e.structured
             if t and t.predicate == BELIEF_PREDICATE and t.subject == inp.entity_id:
@@ -382,8 +432,8 @@ class HydrationService:
         tail = "\n".join(e.text for e in recent) if recent else (blocks[-1].text if blocks else "")
         return f"{inp.profile.motivation}\n{tail}".strip()
 
-    def _embed_scores(
-        self, query: str, facts: Sequence[FactView], attribution: Any, stats: _Stats
+    async def _embed_scores(
+        self, query: str, facts: Sequence[FactView], attribution: CallContext | None, stats: _Stats
     ) -> dict[str, float] | None:
         emb = self._embedder
         if emb is None or not facts:
@@ -394,7 +444,7 @@ class HydrationService:
             vecs: dict[str, list[float]] = {}
             missing: list[str] = []
             for t in dict.fromkeys(texts):
-                raw = self._cache_get(EmbedKey.for_text(t, model).to_str())
+                raw = await self._cache_get(EmbedKey.for_text(t, model).to_str())
                 if raw is None:
                     missing.append(t)
                 else:
@@ -403,10 +453,10 @@ class HydrationService:
             if missing:
                 stats.misses += len(missing)
                 stats.calls += 1
-                got = emb.embed(missing, attribution)
+                got = await emb.embed(missing, attribution)
                 for t, v in zip(missing, got, strict=True):
-                    vecs[t] = [float(x) for x in v]
-                    self._cache_put(EmbedKey.for_text(t, model).to_str(), json.dumps(vecs[t]), None)
+                    vecs[t] = list(v)
+                    await self._cache_put(EmbedKey.for_text(t, model).to_str(), json.dumps(vecs[t]), None)
             q = vecs[query]
             return {f.id: cosine(q, vecs[f.statement]) for f in facts}
         except Exception:  # noqa: BLE001 - 嵌入不可用 → 词法回退（§6）
@@ -414,19 +464,27 @@ class HydrationService:
             return None
 
     # ------------------------------------------------------------------ 公开 API
-    def hydrate(
-        self, uow: Any, seat_id: str, act_id: str, upto_seq: int | None, budget: Budget, attribution: Any
+    async def hydrate(
+        self,
+        repos: MemoryRepos,
+        seat_id: str,
+        act_id: str,
+        upto_seq: int | None,
+        budget: Budget,
+        attribution: CallContext | None,
     ) -> HydratedContext:
         logger.info("hydrate seat=%s act=%s upto=%s window=%d", seat_id, act_id, upto_seq, budget.context_window)
-        _warn_if_write_uow(uow, "hydrate")
-        inp = self._load(uow, seat_id, act_id, upto_seq)
+        _warn_if_write_transaction("hydrate")
+        inp = await self._load(repos, seat_id, act_id, upto_seq)
         stats = _Stats()
-        blocks = [self._segment_block(seg, inp, attribution, stats) for seg in inp.segments]
+        blocks: list[MemoryBlock] = []
+        for seg in inp.segments:  # 顺序执行：键与统计确定，同段不会并发重复蒸馏
+            blocks.append(await self._segment_block(seg, inp, attribution, stats))
         beliefs, belief_ids = self._beliefs(inp)
         facts = [f for f in inp.facts if f.id not in belief_ids]
         query = self._query_text(inp, blocks)
-        scores = self._embed_scores(query, [f for f in facts if not is_own(f, inp.entity_id)], attribution, stats)
-        retrieval = "embedding" if scores is not None else "lexical"
+        scores = await self._embed_scores(query, [f for f in facts if not is_own(f, inp.entity_id)], attribution, stats)
+        retrieval: Retrieval = "embedding" if scores is not None else "lexical"
         if scores is None:
             scores = lexical_scores(query, facts)
         ranked = rank_known_facts(facts, inp.entity_id, scores)
@@ -435,7 +493,13 @@ class HydrationService:
         def count(text: str) -> int:
             return self._counter.count(text, budget.model_id)
 
-        result = fill_budget(
+        async def compact(bs: Sequence[MemoryBlock]) -> MemoryBlock:
+            return await self._compact_blocks(bs, inp, attribution, stats)
+
+        async def compact_current(es: Sequence[EventView]) -> MemoryBlock:
+            return await self._compact_current(es, inp, attribution, stats)
+
+        result = await fill_budget(
             profile_text=inp.profile.as_text(),
             facts=ranked,
             own_fact_ids=own_ids,
@@ -444,8 +508,8 @@ class HydrationService:
             blocks=blocks,
             budget=budget,
             count=count,
-            compact=lambda bs: self._compact_blocks(bs, inp, attribution, stats),
-            compact_current=lambda es: self._compact_current(es, inp, attribution, stats),
+            compact=compact,
+            compact_current=compact_current,
         )
         n_inner = self._config.inner_thoughts_limit
         inner_thoughts = tuple(e.text for e in inner_tail(inp.inner, n_inner))
@@ -458,7 +522,7 @@ class HydrationService:
             llm_calls=stats.calls,
             truncated=result.truncated,
             model_id=budget.model_id,
-            retrieval=retrieval,  # type: ignore[arg-type]
+            retrieval=retrieval,
         )
         ctx = HydratedContext(
             seat_id=seat_id,
@@ -487,11 +551,12 @@ class HydrationService:
         )
         return ctx
 
-    def estimate(
-        self, uow: Any, seat_id: str, act_id: str, budget: Budget, attribution: Any = None
+    async def estimate(
+        self, repos: MemoryRepos, seat_id: str, act_id: str, budget: Budget, attribution: CallContext | None = None
     ) -> HydrationEstimate:
         """零模型调用：只查缓存命中与 token 估算（§4.5）。"""
-        inp = self._load(uow, seat_id, act_id, None)
+        logger.info("estimate seat=%s act=%s window=%d", seat_id, act_id, budget.context_window)
+        inp = await self._load(repos, seat_id, act_id, None)
 
         def count(text: str) -> int:
             return self._counter.count(text, budget.model_id)
@@ -503,8 +568,8 @@ class HydrationService:
         pd = pm = 0
         for seg in inp.segments:
             dkey = self._distill_key(seg, inp, attribution)
-            distilled = self._cache_get(dkey.to_str())
-            mono = self._cache_get(self._monologue_key(dkey, inp.entity_id, attribution).to_str())
+            distilled = await self._cache_get(dkey.to_str())
+            mono = await self._cache_get(self._monologue_key(dkey, inp.entity_id, attribution).to_str())
             if distilled is None:
                 pd += 1
             if mono is None:
@@ -518,21 +583,21 @@ class HydrationService:
         logger.info("estimate seat=%s act=%s → %s", seat_id, act_id, out)
         return out
 
-    def prewarm(self, uow: Any, act_id: str, attribution: Any) -> int:
+    async def prewarm(self, repos: MemoryRepos, act_id: str, attribution: CallContext | None) -> int:
         """幕定稿后预蒸馏该幕各段并为每个成员做独白；返回本次新增的模型调用数。"""
         if not self._config.prewarm:
             logger.info("prewarm disabled; act=%s skipped", act_id)
             return 0
-        _warn_if_write_uow(uow, "prewarm")
-        act = uow.acts.get(act_id)
+        _warn_if_write_transaction("prewarm")
+        act = await repos.acts.get(act_id)
         if act is None:
             raise NotFound("act", act_id)
         calls = 0
-        for seat in uow.seats.by_channel(act.channel_id):
+        for seat in await repos.seats.by_channel(act.channel_id):
             if seat.role != "character" or not seat.entity_id:
                 continue
             try:
-                inp = self._load(uow, seat.id, act_id, None)
+                inp = await self._load(repos, seat.id, act_id, None)
             except Exception:  # noqa: BLE001 - 预热失败只记日志，不影响定稿
                 logger.warning("prewarm load failed seat=%s act=%s", seat.id, act_id, exc_info=True)
                 continue
@@ -541,7 +606,7 @@ class HydrationService:
             stats = _Stats()
             for seg in segmentize(inp.current, inp.lineage):
                 try:
-                    self._segment_block(seg, inp, attribution, stats)
+                    await self._segment_block(seg, inp, attribution, stats)
                 except Exception:  # noqa: BLE001
                     logger.warning("prewarm segment failed act=%s sub=%s", act_id, seg.sub_channel_id, exc_info=True)
             calls += stats.calls

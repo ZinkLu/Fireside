@@ -67,7 +67,7 @@ def install(app: FastAPI) -> None:
             413: ErrorCode.E_PAYLOAD_TOO_LARGE,
             405: ErrorCode.E_VALIDATION,
         }.get(exc.status_code, ErrorCode.E_INTERNAL)
-        return problem(code, str(exc.detail), status=exc.status_code)
+        return problem(code, exc.detail, status=exc.status_code)
 
     @app.exception_handler(Exception)
     async def _unhandled(_: Request, exc: Exception) -> JSONResponse:

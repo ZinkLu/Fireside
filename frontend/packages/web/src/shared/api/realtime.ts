@@ -1,7 +1,7 @@
 // SSE → 查询缓存绑定（30-contracts/02-sse-events.md 对应表）。
 import { subscribe, subscribeWorld, type AnyActDetail, type Event, type Run, type ScreenView, type StreamEvent, type SubscriptionState } from "@fireside/api-client";
 import { insertEventIntoScreen, removeRunEvents, type AsSeat } from "@fireside/domain";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useClient } from "./client";
 import { qk, type AwaitingState } from "./qk";
@@ -11,9 +11,9 @@ const RANK: Record<Run["status"], number> = { queued: 0, running: 1, awaiting_hu
 function mergeRun(detail: AnyActDetail | undefined, run: Run): AnyActDetail | undefined {
   if (!detail) return detail;
   const i = detail.runs.findIndex((r) => r.id === run.id);
-  if (i >= 0 && RANK[detail.runs[i]!.status] > RANK[run.status]) return detail; // 单调
+  if (i >= 0 && RANK[detail.runs[i].status] > RANK[run.status]) return detail; // 单调
   const runs = i >= 0 ? detail.runs.map((r, j) => (j === i ? { ...r, ...run } : r)) : [...detail.runs, run];
-  return { ...detail, runs } as AnyActDetail;
+  return { ...detail, runs };
 }
 
 /** 最近事件缓冲：screen 查询在飞时到达的事件，会被随后返回的旧快照覆盖；成功后回放（幂等插入）。 */
@@ -66,9 +66,13 @@ export function applyStreamEvent(qc: QueryClient, channelId: string, asSeat: AsS
     case "run.failed":
     case "run.cancelled": {
       const run = e.data.payload;
-      const actId = run.act_id ?? env.act_id;
-      if (run.id && run.status) qc.setQueryData<AnyActDetail>(qk.act(actId, asSeat), (d) => mergeRun(d, run));
-      else inv(["act", actId]);
+      // 线上的 run.* 载荷可能只带部分字段：缺 act_id 时退回信封上的，缺 id/status 时只做失效。
+      const wire: Partial<Run> = run;
+      const actId = wire.act_id ?? env.act_id;
+      if (actId !== undefined) {
+        if (wire.id && wire.status) qc.setQueryData<AnyActDetail>(qk.act(actId, asSeat), (d) => mergeRun(d, run));
+        else inv(["act", actId]);
+      }
       if (e.type !== "run.started") {
         qc.setQueryData(qk.awaiting(channelId, asSeat), null);
         qc.setQueryData(qk.runProgress(channelId, asSeat), null);
@@ -176,7 +180,9 @@ export function useChannelStream(channelId: string, asSeat: AsSeat, cb: BinderCa
   const qc = useQueryClient();
   const [state, setState] = useState<SubscriptionState>("connecting");
   const cbRef = useRef(cb);
-  cbRef.current = cb;
+  useEffect(() => {
+    cbRef.current = cb;
+  });
   useEffect(() => {
     const stableCb: BinderCallbacks = {
       onSeatLost: (s) => cbRef.current.onSeatLost?.(s),
@@ -185,17 +191,20 @@ export function useChannelStream(channelId: string, asSeat: AsSeat, cb: BinderCa
     const seen = new Set<string>();
     const order: string[] = [];
     const sub = subscribe(client, channelId, {}, (e) => {
-      const id = e.data?.id;
+      const id = e.data.id;
       if (id) {
         if (seen.has(id)) return;
         seen.add(id);
         order.push(id);
-        if (order.length > 2000) seen.delete(order.shift()!);
+        if (order.length > 2000) {
+          const oldest = order.shift();
+          if (oldest !== undefined) seen.delete(oldest);
+        }
       }
       applyStreamEvent(qc, channelId, asSeat, e, stableCb);
     });
     const offCache = qc.getQueryCache().subscribe((ce) => {
-      const key = ce.query.queryKey;
+      const key = ce.query.queryKey as QueryKey;
       if (ce.type === "updated" && ce.action.type === "success" && key[0] === "screen" && key[1] === channelId && key[3] === asSeat) {
         replayRecent(qc, key);
       }
@@ -235,6 +244,6 @@ export function useWorldStream(worldId: string | undefined) {
       } else if (e.type === "import.progress") inv(["import", e.data.payload.job_id]);
       else if (e.type === "stream.resync") void qc.invalidateQueries();
     });
-    return () => sub.close();
+    return () => { sub.close(); };
   }, [client, qc, worldId]);
 }

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
-from fireside_timeline.domain.model import Act
+from fireside_timeline.domain.model import Act, Branch
 
 
 def lineage(acts: Mapping[str, Act], act_id: str) -> list[Act]:
@@ -43,8 +43,7 @@ def subtree(acts: Mapping[str, Act], act_id: str) -> list[Act]:
     return sorted(out, key=lambda x: (x.depth, x.id))
 
 
-def check_invariants(acts: Mapping[str, Act], branches: list, canon_branch_id: str | None) -> list[str]:  # type: ignore[type-arg]
-    """§2.1 七条结构不变量；返回违反项说明（空 = 全部成立）。测试与 debug 断言用。"""
+def _act_problems(acts: Mapping[str, Act]) -> list[str]:
     problems: list[str] = []
     for a in acts.values():
         parent = acts.get(a.parent_act_id) if a.parent_act_id else None
@@ -55,6 +54,11 @@ def check_invariants(acts: Mapping[str, Act], branches: list, canon_branch_id: s
             problems.append(f"act {a.id} depth {a.depth} != {expected}")
         if a.status == "discarded" and any(x.parent_act_id == a.id for x in acts.values()):
             problems.append(f"discarded act {a.id} has children")
+    return problems
+
+
+def _branch_problems(acts: Mapping[str, Act], branches: Sequence[Branch]) -> list[str]:
+    problems: list[str] = []
     drafts_seen: set[str] = set()
     for b in branches:
         if b.draft_act_id:
@@ -68,6 +72,12 @@ def check_invariants(acts: Mapping[str, Act], branches: list, canon_branch_id: s
             t = acts.get(b.tip_act_id)
             if t is None or t.status != "committed":
                 problems.append(f"branch {b.id} tip not committed")
+    return problems
+
+
+def check_invariants(acts: Mapping[str, Act], branches: Sequence[Branch], canon_branch_id: str | None) -> list[str]:
+    """§2.1 七条结构不变量；返回违反项说明（空 = 全部成立）。测试与 debug 断言用。"""
+    problems = _act_problems(acts) + _branch_problems(acts, branches)
     if canon_branch_id and canon_branch_id not in {b.id for b in branches}:
         problems.append("canon branch not in channel")
     return problems

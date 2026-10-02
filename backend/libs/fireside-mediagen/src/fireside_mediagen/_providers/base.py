@@ -1,7 +1,12 @@
-"""生成适配器协议与公共工具（魔数判 mime、进度回调、轮询）。"""
+"""生成适配器协议与公共工具（魔数判 mime、进度回调、图像尺寸）。
+
+适配器全异步：``generate`` / ``ping`` / ``aclose`` 是协程；``list_models`` 只读本地文件（ComfyUI 模板），
+由目录在线程里调用。
+"""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -16,20 +21,19 @@ logger = logging.getLogger(__name__)
 
 ProgressFn = Callable[[Progress], None]
 KeyFn = Callable[[], str | None]
-Sleep = Callable[[float], None]
 
 
 @dataclass(frozen=True, kw_only=True)
 class AdapterOutput:
     blobs: list[GeneratedBlob]
     filtered: int = 0
-    meta: Mapping[str, Any] = field(default_factory=dict)
+    meta: Mapping[str, Any] = field(default_factory=dict)  # 提供方原样透传的元数据（开放形状）
 
 
 class MediaAdapter(Protocol):
     name: str
 
-    def generate(
+    async def generate(
         self,
         spec: MediaModelSpec,
         req: GenerationRequest,
@@ -39,11 +43,11 @@ class MediaAdapter(Protocol):
         timeout_s: float,
     ) -> AdapterOutput: ...
 
-    def ping(self) -> Availability: ...
+    async def ping(self) -> Availability: ...
 
     def list_models(self) -> list[MediaModelSpec]: ...
 
-    def close(self) -> None: ...
+    async def aclose(self) -> None: ...
 
 
 def sniff_mime(data: bytes) -> str | None:
@@ -77,6 +81,7 @@ def emit(on_progress: ProgressFn | None, progress: Progress) -> None:
 
 
 def image_dims(data: bytes) -> tuple[int | None, int | None]:
+    """同步版（Pillow 解码头部）；事件循环里用 ``probe_image_dims``。"""
     try:
         import io
 
@@ -86,3 +91,8 @@ def image_dims(data: bytes) -> tuple[int | None, int | None]:
             return im.width, im.height
     except Exception:  # noqa: BLE001
         return None, None
+
+
+async def probe_image_dims(data: bytes) -> tuple[int | None, int | None]:
+    """Pillow 是阻塞调用：放到线程里。"""
+    return await asyncio.to_thread(image_dims, data)

@@ -171,10 +171,12 @@ def test_sse_filters_by_seat(client, sample):
             if any("SSE-PUBLIC" in g for g in got):
                 break
 
-    loop = asyncio.new_event_loop()
-    t = threading.Thread(target=lambda: loop.run_until_complete(asyncio.wait_for(consume(), 10)))
-    t.start()
-    time.sleep(0.2)
+    # 订阅者跑在应用自己的事件循环上（广播器的队列属于那个循环）
+    done = client.portal.start_task_soon(lambda: asyncio.wait_for(consume(), 10))
+    topic = ("channel", sample["channel_id"])
+    deadline = time.time() + 5
+    while b_conn.subscriber_count(topic) == 0 and time.time() < deadline:  # 等订阅真正登记，而不是猜一个时长
+        time.sleep(0.01)
     sub = client.post(
         f"{API}/acts/{sample['act_id']}/sub-channels",
         json={"kind": "private", "member_seat_ids": [b["id"], seats[2]["id"]]},
@@ -182,7 +184,7 @@ def test_sse_filters_by_seat(client, sample):
     client.patch(f"{API}/seats/{b['id']}", json={"occupant": {"kind": "human"}})
     client.post(f"{API}/sub-channels/{sub['id']}/messages", json={"text": "SSE-SECRET", "seat_id": b["id"]})
     client.post(f"{API}/acts/{sample['act_id']}/narration", json={"text": "SSE-PUBLIC"})
-    t.join(10)
+    done.result(10)
     blob = "".join(got)
     assert "SSE-PUBLIC" in blob and "SSE-SECRET" not in blob and "act.opened" not in blob
 

@@ -6,7 +6,7 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal, get_args
+from typing import Any, Literal, get_args, override
 
 from fireside_kernel.errors import ValidationError
 from fireside_world.domain.model import Knowledge
@@ -25,6 +25,7 @@ class Target:
     kind: TargetKind
     id: str
 
+    @override
     def __str__(self) -> str:
         return f"{self.kind}:{self.id}"
 
@@ -36,7 +37,7 @@ class Target:
         if isinstance(value, Mapping):
             kind, id_ = value.get("kind"), value.get("id")
         else:
-            kind, _, id_ = str(value).partition(":")
+            kind, _, id_ = value.partition(":")
         if kind not in TARGET_KINDS or not id_:
             raise ValidationError("绑定目标格式不正确", {"target": str(value), "allowed": sorted(TARGET_KINDS)})
         return Target(kind=kind, id=str(id_))  # type: ignore[arg-type]

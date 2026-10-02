@@ -5,87 +5,105 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import replace
-from typing import Any
+from typing import Final, TypeGuard
 
 from fireside_kernel.errors import ValidationError
 from fireside_kernel.ids import new_annotation_id
 from fireside_timeline.application import service as tl
 
 from fireside_curation.application._common import get_annotation
-from fireside_curation.domain.annotation import Annotation, AnnotationRefs
+from fireside_curation.domain.annotation import Annotation, AnnotationKind, AnnotationRefs, AnnotationStatus
+from fireside_curation.domain.ports import CurationRepos
 
 logger = logging.getLogger(__name__)
 
-_KINDS = ("thread", "note")
-_STATUSES = ("open", "resolved")
+_KINDS: Final[tuple[AnnotationKind, ...]] = ("thread", "note")
+_STATUSES: Final[tuple[AnnotationStatus, ...]] = ("open", "resolved")
 
 
-def create_annotation(uow: Any, act_id: str, *, kind: str, text: str, refs: AnnotationRefs | None = None) -> Annotation:
-    act = tl.get_act(uow, act_id)
-    if kind not in _KINDS:
+def _is_kind(v: str) -> TypeGuard[AnnotationKind]:
+    return v in _KINDS
+
+
+def _is_status(v: str) -> TypeGuard[AnnotationStatus]:
+    return v in _STATUSES
+
+
+async def create_annotation(
+    repos: CurationRepos, act_id: str, *, kind: str, text: str, refs: AnnotationRefs | None = None
+) -> Annotation:
+    act = await tl.get_act(repos, act_id)
+    if not _is_kind(kind):
         raise ValidationError("未知的批注类型", {"kind": kind})
     if not text.strip():
         raise ValidationError("批注内容不能为空")
-    now = uow.clock.now()
+    now = repos.clock.now()
     r = refs or AnnotationRefs()
     a = Annotation(
         id=new_annotation_id(),
         channel_id=act.channel_id,
         act_id=act.id,
-        kind=kind,  # type: ignore[arg-type]
+        kind=kind,
         text=text.strip(),
         refs=AnnotationRefs(event_ids=tuple(dict.fromkeys(r.event_ids)), fact_ids=tuple(dict.fromkeys(r.fact_ids))),
         created_at=now,
         updated_at=now,
     )
-    uow.annotations.add(a)
+    await repos.annotations.add(a)
     logger.info("annotation created id=%s act=%s kind=%s", a.id, act.id, kind)
     return a
 
 
-def update_annotation(
-    uow: Any,
+async def update_annotation(
+    repos: CurationRepos,
     annotation_id: str,
     *,
     text: str | None = None,
     status: str | None = None,
     resolved_act_id: str | None = None,
 ) -> Annotation:
-    a = get_annotation(uow, annotation_id)
+    a = await get_annotation(repos, annotation_id)
+    logger.info("update annotation id=%s status=%s resolved_act=%s", annotation_id, status, resolved_act_id)
     if text is not None:
         if not text.strip():
             raise ValidationError("批注内容不能为空")
         a = replace(a, text=text.strip())
     if status is not None:
-        if status not in _STATUSES:
+        if not _is_status(status):
             raise ValidationError("未知的批注状态", {"status": status})
-        a = replace(a, status=status, resolved_act_id=None if status == "open" else a.resolved_act_id)  # type: ignore[arg-type]
+        a = replace(a, status=status, resolved_act_id=None if status == "open" else a.resolved_act_id)
     if resolved_act_id is not None:
-        r = tl.get_act(uow, resolved_act_id)
+        r = await tl.get_act(repos, resolved_act_id)
         if r.channel_id != a.channel_id:
             raise ValidationError("收线的那一幕不在这部剧本里", {"act_id": resolved_act_id})
         a = replace(a, resolved_act_id=r.id, status="resolved")
-    a = replace(a, updated_at=uow.clock.now())
-    uow.annotations.save(a)
+    a = replace(a, updated_at=repos.clock.now())
+    await repos.annotations.save(a)
     logger.info("annotation updated id=%s status=%s resolved_act=%s", a.id, a.status, a.resolved_act_id)
     return a
 
 
-def list_annotations(
-    uow: Any,
+async def list_annotations(
+    repos: CurationRepos,
     channel_id: str,
     *,
     status: str | None = None,
     kind: str | None = None,
     act_ids: Sequence[str] | None = None,
 ) -> list[Annotation]:
-    items = list(
-        uow.annotations.for_acts(channel_id, act_ids)
-        if act_ids is not None
-        else uow.annotations.list_for_channel(channel_id, status)
-    )
-    if act_ids is not None and status is not None:
-        items = [a for a in items if a.status == status]
+    st: AnnotationStatus | None = None
+    if status is not None:
+        if not _is_status(status):
+            logger.debug("list annotations: unknown status %r → empty", status)
+            return []
+        st = status
+    if act_ids is not None:
+        items = list(await repos.annotations.for_acts(channel_id, act_ids))
+        if st is not None:
+            items = [a for a in items if a.status == st]
+    else:
+        items = list(await repos.annotations.list_for_channel(channel_id, st))
     if kind is not None:
         items = [a for a in items if a.kind == kind]
+    logger.debug("list annotations channel=%s status=%s kind=%s → %d", channel_id, status, kind, len(items))
     return items

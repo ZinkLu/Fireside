@@ -41,13 +41,12 @@ export function OpenActForm({ branchId, seats, nameOf }: { branchId: string; sea
         <Button
           disabled={!text.trim()}
           loading={open.isPending}
-          onClick={() =>
-            open.mutate({
+          onClick={() => { open.mutate({
               direction: { text, granularity },
               present_seat_ids: present,
               title: title || undefined,
               is_key_act: keyAct,
-            })
+            }); }
           }
         >
           开幕

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from typing import Any
 
 from fireside_kernel.errors import NotFound
 from fireside_timeline.domain.model import Act
+from fireside_world.domain.model import Fact
 
 from fireside_insight.application.common import (
+    EventsByAct,
     WorldFacts,
     events_by_act,
     get_channel,
@@ -18,14 +19,15 @@ from fireside_insight.application.common import (
     thresholds,
 )
 from fireside_insight.config import InsightConfig
+from fireside_insight.domain.ports import InsightRepos
 from fireside_insight.domain.references import Suspension, mentions_by_act, suspensions
 from fireside_insight.domain.references import dead_facts as _dead
 
 logger = logging.getLogger(__name__)
 
 
-def suspensions_on(
-    uow: Any,
+async def suspensions_on(
+    repos: InsightRepos,
     world_id: str,
     channel_id: str,
     lineage: Sequence[Act],
@@ -33,37 +35,37 @@ def suspensions_on(
     *,
     threshold: int,
     tip_depth: int | None = None,
-    events: dict[str, list[Any]] | None = None,
+    events: EventsByAct | None = None,
 ) -> list[Suspension]:
     """血统 ``lineage`` 上实体的悬置；``tip_depth`` 缺省为血统末端深度。"""
     if not lineage:
         return []
     ids = [a.id for a in lineage]
-    evs = events if events is not None else events_by_act(uow, ids)
+    evs = events if events is not None else await events_by_act(repos, ids)
     eff = wf.effective(channel_id, ids)
     lin = set(ids)
-    facts_by: dict[str, list[Any]] = {}
+    facts_by: dict[str, list[Fact]] = {}
     for f in eff:
-        if f.born_act_id in lin:
+        if f.born_act_id is not None and f.born_act_id in lin:
             facts_by.setdefault(f.born_act_id, []).append(f)
-    table = name_table(uow, world_id)
+    table = await name_table(repos, world_id)
     mentions = mentions_by_act(lineage, evs, facts_by, table)
-    labels = {e.id: e.name for e in uow.entities.list(world_id, include_archived=True)}
+    labels = {e.id: e.name for e in await repos.entities.list(world_id, include_archived=True)}
     tip = tip_depth if tip_depth is not None else lineage[-1].depth
     out = suspensions(lineage, mentions, labels, tip_depth=tip, threshold=threshold)
     logger.debug("suspensions world=%s tip_depth=%d threshold=%d → %d", world_id, tip, threshold, len(out))
     return out
 
 
-def dead_facts_on(
-    uow: Any,
+async def dead_facts_on(
+    repos: InsightRepos,
     world_id: str,
     channel_id: str,
     lineage: Sequence[Act],
     wf: WorldFacts,
     *,
     threshold: int,
-    events: dict[str, list[Any]] | None = None,
+    events: EventsByAct | None = None,
 ) -> tuple[list[Suspension], int]:
     """返回 (死设定, 因出生于其他线而排除的条数)。"""
     if not lineage:
@@ -73,32 +75,36 @@ def dead_facts_on(
     eff = wf.effective(channel_id, ids)
     candidates = [f for f in eff if f.born_act_id is None or f.born_act_id in lin]
     excluded = sum(1 for f in eff if f.born_act_id is not None and f.born_act_id not in lin)
-    refs = uow.fact_refs.invoked_in(ids)
-    evs = events if events is not None else events_by_act(uow, ids)
-    out = _dead(
-        lineage, candidates, refs, evs, name_table(uow, world_id), tip_depth=lineage[-1].depth, threshold=threshold
-    )
+    refs = await repos.fact_refs.invoked_in(ids)
+    evs = events if events is not None else await events_by_act(repos, ids)
+    table = await name_table(repos, world_id)
+    out = _dead(lineage, candidates, refs, evs, table, tip_depth=lineage[-1].depth, threshold=threshold)
     logger.debug("dead facts world=%s candidates=%d excluded=%d → %d", world_id, len(candidates), excluded, len(out))
     return out, excluded
 
 
-def dead_facts(
-    uow: Any, world_id: str, branch_id: str, *, config: InsightConfig | None = None, threshold: int | None = None
+async def dead_facts(
+    repos: InsightRepos,
+    world_id: str,
+    branch_id: str,
+    *,
+    config: InsightConfig | None = None,
+    threshold: int | None = None,
 ) -> list[Suspension]:
     """``GET /worlds/{id}/diagnostics/dead-facts?branch=``：自出生起从未产生后果的设定（只看定稿幕）。"""
     cfg = config or InsightConfig()
-    b = uow.branches.get(branch_id)
+    b = await repos.branches.get(branch_id)
     if b is None:
         raise NotFound("branch", branch_id)
-    ch = get_channel(uow, b.channel_id)
+    ch = await get_channel(repos, b.channel_id)
     if ch.world_id != world_id:
         raise NotFound("branch", branch_id, "这条线不属于这个世界")
     if not b.tip_act_id:
         logger.info("dead facts: branch %s has no committed act", branch_id)
         return []
-    th = threshold if threshold is not None else thresholds(ch, cfg)[1]
-    lineage = list(uow.acts.lineage(b.tip_act_id))
-    wf = load_world_facts(uow, world_id, ch.id)
-    out, _ = dead_facts_on(uow, world_id, ch.id, lineage, wf, threshold=th)
+    th = threshold if threshold is not None else thresholds(ch, cfg).dead_fact
+    lineage = list(await repos.acts.lineage(b.tip_act_id))
+    wf = await load_world_facts(repos, world_id, ch.id)
+    out, _ = await dead_facts_on(repos, world_id, ch.id, lineage, wf, threshold=th)
     logger.info("dead facts world=%s branch=%s threshold=%d → %d", world_id, branch_id, th, len(out))
     return out

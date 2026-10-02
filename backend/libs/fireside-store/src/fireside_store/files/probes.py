@@ -59,6 +59,16 @@ class PillowImageProbe:
         logger.debug("thumbnail %dpx → %d bytes", max_px, len(out))
         return out, "image/webp"
 
+    def _save_options(self, fmt: str) -> dict[str, object]:
+        """静态图重新编码的参数：JPEG 有损重压，WEBP / PNG 保持无损。"""
+        if fmt == "JPEG":
+            return {"quality": self.jpeg_quality, "optimize": True}
+        if fmt == "WEBP":
+            return {"lossless": True}
+        if fmt == "PNG":
+            return {"optimize": False}
+        return {}
+
     def strip_metadata(self, data: bytes) -> bytes:
         """重新编码去掉 EXIF / XMP / 文本块（含 GPS）；JPEG 先按 EXIF 方向转正。动图保留全部帧。"""
         from PIL import Image, ImageOps  # noqa: PLC0415
@@ -68,9 +78,8 @@ class PillowImageProbe:
         if fmt not in _FORMAT_MIME:
             raise DomainError(ErrorCode.E_MEDIA_UNSUPPORTED, "不支持这种图片格式", {"format": fmt})
         buf = io.BytesIO()
-        animated = bool(getattr(im, "is_animated", False))
-        if animated:
-            frames = []
+        if getattr(im, "is_animated", False):
+            frames: list[Image.Image] = []
             for i in range(getattr(im, "n_frames", 1)):
                 im.seek(i)
                 frames.append(im.copy())
@@ -83,18 +92,12 @@ class PillowImageProbe:
                 im = ImageOps.exif_transpose(im) or im
             clean = Image.new(im.mode, im.size)
             clean.paste(im)
-            if im.mode == "P" and im.getpalette():
-                clean.putpalette(im.getpalette())
+            palette = im.getpalette() if im.mode == "P" else None
+            if palette:
+                clean.putpalette(palette)
                 if "transparency" in im.info:
                     clean.info["transparency"] = im.info["transparency"]
-            kw: dict[str, object] = {}
-            if fmt == "JPEG":
-                kw = {"quality": self.jpeg_quality, "optimize": True}
-            elif fmt == "WEBP":
-                kw = {"lossless": True}
-            elif fmt == "PNG":
-                kw = {"optimize": False}
-            clean.save(buf, format=fmt, **kw)
+            clean.save(buf, format=fmt, **self._save_options(fmt))
         out = buf.getvalue()
         logger.debug("strip_metadata %s %d → %d bytes", fmt, len(data), len(out))
         return out

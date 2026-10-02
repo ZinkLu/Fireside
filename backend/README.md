@@ -47,7 +47,7 @@ uvicorn 以 `log_config=None` 启动）。请在入口自行配置，例如：
 
 ```python
 import logging
-from fireside_kernel.redaction import RedactingFilter   # 可选：把已登记的密钥字面值替换成 ••••
+from fireside_kernel.redaction import RedactingFilter  # 可选：把已登记的密钥字面值替换成 ••••
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 for h in logging.getLogger().handlers:

@@ -107,6 +107,22 @@ def _obj_key(o: str | dict[str, str]) -> str:
     return o if isinstance(o, str) else "lit:" + o.get("literal", "").strip().lower()
 
 
+def _terminations_on_lineage(
+    terminations: Iterable[FactTermination], lin: set[str], depth_of: Mapping[str, int]
+) -> tuple[dict[str, FactTermination], set[str]]:
+    """血统上每条 fact 最早的终止；``act_id is None`` 的终止全局生效。"""
+    term_on_lin: dict[str, FactTermination] = {}
+    globally_killed: set[str] = set()
+    for t in terminations:
+        if t.act_id is None:
+            globally_killed.add(t.fact_id)
+        elif t.act_id in lin:
+            prev = term_on_lin.get(t.fact_id)
+            if prev is None or depth_of.get(t.act_id, 0) < depth_of.get(prev.act_id or "", 0):
+                term_on_lin[t.fact_id] = t
+    return term_on_lin, globally_killed
+
+
 def build_graph(
     *,
     entities: Sequence[Entity],
@@ -119,15 +135,7 @@ def build_graph(
     as_entity: str | None = None,
 ) -> GraphView:
     lin = set(lineage)
-    term_on_lin: dict[str, FactTermination] = {}
-    globally_killed: set[str] = set()
-    for t in terminations:
-        if t.act_id is None:
-            globally_killed.add(t.fact_id)
-        elif t.act_id in lin:
-            prev = term_on_lin.get(t.fact_id)
-            if prev is None or depth_of.get(t.act_id, 0) < depth_of.get(prev.act_id or "", 0):
-                term_on_lin[t.fact_id] = t
+    term_on_lin, globally_killed = _terminations_on_lineage(terminations, lin, depth_of)
     edges: list[StateEdge] = []
     referenced: set[str] = set()
     for f in facts:
@@ -135,7 +143,8 @@ def build_graph(
             continue
         if as_entity is not None and not f.knowledge.knows(as_entity):
             continue
-        start = depth_of.get(f.born_act_id, 0) if f.born_act_id in lin else 0
+        born = f.born_act_id
+        start = depth_of.get(born, 0) if born is not None and born in lin else 0
         t = term_on_lin.get(f.id)
         end = depth_of.get(t.act_id) if t and t.act_id else None
         believed = f.structured.predicate == "believes"

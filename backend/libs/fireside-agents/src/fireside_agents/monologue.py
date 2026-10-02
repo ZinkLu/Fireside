@@ -65,7 +65,7 @@ class InnerVoice:
         return [Message("system", system), Message("user", user)]
 
     async def aspeak(self, profile: AgentProfile, ic: InnerContext, about: str, ctx: CallContext) -> str:
-        out, _ = await self.gateway.acall(
+        out, _ = await self.gateway.call(
             PURPOSE,
             self._messages(profile, ic, about),
             ctx=ctx,

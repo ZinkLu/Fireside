@@ -1,137 +1,205 @@
 """派生物缓存（14-store.md；INV-7）：distill_cache / monologue_cache / derived_cache。
 
 两种用法：
-- UoW 仓储（``uow.distill_cache`` / ``uow.monologue_cache`` / ``uow.derived_cache``）：随所在事务读写；
-- ``SqliteCacheStore(uow_factory, table=...)``：实现 ``fireside_memory.CacheStore``，每次读写自己开**短事务**，
-  因此 hydrate 可在只读 UoW 中调用（缓存写入不占用调用方事务）。
+- 仓储（``repos.distill_cache`` / ``repos.monologue_cache`` / ``repos.derived_cache``）：随当前会话 / 事务读写；
+- ``SqlCacheStore(transaction, table=...)``：实现 ``fireside_memory.CacheStore``（以及 insight 的观测缓存），
+  读不开事务（只读路径），写自己开**短事务**（注入的 ``TransactionScope``），因此 hydrate 不占调用方事务。
 
-值统一是字符串。derived_cache 的 ``payload_json`` 列要求合法 JSON，故值以 JSON 字符串字面量存放、读出时解码，
-两种用法看到的语义一致。
+值统一是字符串。derived_cache 的 ``payload_json`` 列要求合法 JSON，故值以 JSON 字符串字面量存放
+（实体列 ``JsonOf(str)``），读出即原字符串，两种用法看到的语义一致。
 """
 
 from __future__ import annotations
 
-import json
 import logging
-from typing import Any
+from typing import Literal
 
-from fireside_store.repos.base import SqliteRepo
+from fireside_kernel.repositories import TransactionScope
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+from fireside_store.entities.caches import DerivedCacheEntity, DistillCacheEntity, MonologueCacheEntity
+from fireside_store.orm.repository import BaseEntityRepository
+from fireside_store.orm.session import get_clock
 
 logger = logging.getLogger(__name__)
 
-_TEXT_TABLES = ("distill_cache", "monologue_cache")
-TABLES = (*_TEXT_TABLES, "derived_cache")
+CacheTable = Literal["distill_cache", "monologue_cache", "derived_cache"]
+TABLES: tuple[CacheTable, ...] = ("distill_cache", "monologue_cache", "derived_cache")
 
 
-def _derived_kind(key: str) -> str:
+def derived_kind(key: str) -> str:
+    """derived_cache 的 ``kind`` 列：``insight:<kind>:…`` → ``<kind>``；否则取键的第一段。"""
     parts = key.split(":")
     if len(parts) >= 2 and parts[0] == "insight":
         return parts[1]
     return parts[0].split("|")[0] or "other"
 
 
-class _TextCacheRepo(SqliteRepo):
-    table = "distill_cache"
+def _rowcount(result: object) -> int:
+    return int(getattr(result, "rowcount", 0) or 0)
 
-    def get(self, key: str) -> str | None:
-        r = self.one(f"SELECT text FROM {self.table} WHERE cache_key=?", (key,))  # noqa: S608 - 表名为类常量
-        return r[0] if r else None
 
-    def put(self, key: str, value: str, act_id: str | None = None) -> None:
-        self.exec(
-            f"INSERT OR REPLACE INTO {self.table}(cache_key, act_id, text, created_at) VALUES (?,?,?,?)",  # noqa: S608
-            (key, act_id, value, self.now()),
+class SqlDistillCacheRepository(BaseEntityRepository[DistillCacheEntity]):
+    async def get(self, key: str) -> str | None:
+        e = DistillCacheEntity
+        return (await self._execute(select(e.text).where(e.cache_key == key))).scalar_one_or_none()
+
+    async def put(self, key: str, value: str, act_id: str | None = None) -> None:
+        stmt = sqlite_insert(DistillCacheEntity).values(
+            self._columns(DistillCacheEntity, cache_key=key, act_id=act_id, text=value, created_at=get_clock().now())
+        )
+        await self._execute(
+            stmt.on_conflict_do_update(
+                index_elements=["cache_key"],
+                set_={
+                    "act_id": stmt.excluded.act_id,
+                    "text": stmt.excluded.text,
+                    "created_at": stmt.excluded.created_at,
+                },
+            )
         )
 
-    def delete_for_act(self, act_id: str) -> int:
-        return self.exec(f"DELETE FROM {self.table} WHERE act_id=?", (act_id,)).rowcount  # noqa: S608
+    async def delete_for_act(self, act_id: str) -> int:
+        return _rowcount(await self._execute(delete(DistillCacheEntity).where(DistillCacheEntity.act_id == act_id)))
 
-    def count(self) -> int:
-        r = self.one(f"SELECT COUNT(*) FROM {self.table}")  # noqa: S608
-        return int(r[0]) if r else 0
-
-
-class SqliteDistillCacheRepository(_TextCacheRepo):
-    table = "distill_cache"
+    async def count(self) -> int:
+        return (await self._execute(select(func.count()).select_from(DistillCacheEntity))).scalar_one()
 
 
-class SqliteMonologueCacheRepository(_TextCacheRepo):
-    table = "monologue_cache"
+class SqlMonologueCacheRepository(BaseEntityRepository[MonologueCacheEntity]):
+    async def get(self, key: str) -> str | None:
+        e = MonologueCacheEntity
+        return (await self._execute(select(e.text).where(e.cache_key == key))).scalar_one_or_none()
+
+    async def put(self, key: str, value: str, act_id: str | None = None) -> None:
+        stmt = sqlite_insert(MonologueCacheEntity).values(
+            self._columns(MonologueCacheEntity, cache_key=key, act_id=act_id, text=value, created_at=get_clock().now())
+        )
+        await self._execute(
+            stmt.on_conflict_do_update(
+                index_elements=["cache_key"],
+                set_={
+                    "act_id": stmt.excluded.act_id,
+                    "text": stmt.excluded.text,
+                    "created_at": stmt.excluded.created_at,
+                },
+            )
+        )
+
+    async def delete_for_act(self, act_id: str) -> int:
+        e = MonologueCacheEntity
+        return _rowcount(await self._execute(delete(e).where(e.act_id == act_id)))
+
+    async def count(self) -> int:
+        return (await self._execute(select(func.count()).select_from(MonologueCacheEntity))).scalar_one()
 
 
-class SqliteDerivedCacheRepository(SqliteRepo):
-    def get(self, key: str) -> str | None:
-        r = self.one("SELECT payload_json FROM derived_cache WHERE cache_key=?", (key,))
-        if not r:
-            return None
+class SqlDerivedCacheRepository(BaseEntityRepository[DerivedCacheEntity]):
+    async def get(self, key: str) -> str | None:
+        e = DerivedCacheEntity
         try:
-            v = json.loads(r[0])
-        except ValueError:
+            return (await self._execute(select(e.payload).where(e.cache_key == key))).scalar_one_or_none()
+        except ValueError:  # 载荷不是 JSON 字符串字面量（外部写入）：当作未命中
+            logger.warning("derived cache payload is not a JSON string key=%s; treating as miss", key)
             return None
-        return v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
 
-    def put(self, key: str, value: str, act_id: str | None = None, *, kind: str | None = None) -> None:
-        self.exec(
-            "INSERT OR REPLACE INTO derived_cache(cache_key, kind, tip_act_id, payload_json, created_at)"
-            " VALUES (?,?,?,?,?)",
-            (key, kind or _derived_kind(key), act_id, json.dumps(value, ensure_ascii=False), self.now()),
+    async def put(self, key: str, value: str, act_id: str | None = None, *, kind: str | None = None) -> None:
+        stmt = sqlite_insert(DerivedCacheEntity).values(
+            self._columns(
+                DerivedCacheEntity,
+                cache_key=key,
+                kind=kind or derived_kind(key),
+                tip_act_id=act_id,
+                payload=value,
+                created_at=get_clock().now(),
+            )
+        )
+        await self._execute(
+            stmt.on_conflict_do_update(
+                index_elements=["cache_key"],
+                set_={
+                    "kind": stmt.excluded.kind,
+                    "tip_act_id": stmt.excluded.tip_act_id,
+                    "payload_json": stmt.excluded.payload_json,
+                    "created_at": stmt.excluded.created_at,
+                },
+            )
         )
 
-    def delete_kind(self, kind: str) -> int:
-        return self.exec("DELETE FROM derived_cache WHERE kind=?", (kind,)).rowcount
+    async def delete_kind(self, kind: str) -> int:
+        return _rowcount(await self._execute(delete(DerivedCacheEntity).where(DerivedCacheEntity.kind == kind)))
 
-    def count(self, kind: str | None = None) -> int:
+    async def count(self, kind: str | None = None) -> int:
+        stmt = select(func.count()).select_from(DerivedCacheEntity)
         if kind:
-            r = self.one("SELECT COUNT(*) FROM derived_cache WHERE kind=?", (kind,))
-        else:
-            r = self.one("SELECT COUNT(*) FROM derived_cache")
-        return int(r[0]) if r else 0
+            stmt = stmt.where(DerivedCacheEntity.kind == kind)
+        return (await self._execute(stmt)).scalar_one()
 
 
-_REPO_ATTR = {"distill_cache": "distill_cache", "monologue_cache": "monologue_cache", "derived_cache": "derived_cache"}
+_CacheRepo = SqlDistillCacheRepository | SqlMonologueCacheRepository | SqlDerivedCacheRepository
 
 
-class SqliteCacheStore:
-    """``CacheStore`` 的独立短事务实现。
+class SqlCacheStore:
+    """``CacheStore`` 的实现：读走当前会话（不开事务），写在注入的 ``TransactionScope`` 里开短事务。
 
     ``table="auto"``（缺省）：``monologue|…`` 键进 monologue_cache，``insight:…`` 键进 derived_cache，
-    其余进 distill_cache。
-    读失败返回 ``None``；写失败只记日志（缓存是可重算的派生物）。
+    其余进 distill_cache。读失败返回 ``None``；写失败只记日志（缓存是可重算的派生物）。
+    仓储无状态，这里各持一个实例即可（不缓存任何值，INV-2）。
     """
 
-    def __init__(self, uow_factory: Any, table: str = "auto") -> None:
+    def __init__(self, transaction: TransactionScope, *, table: CacheTable | Literal["auto"] = "auto") -> None:
         if table != "auto" and table not in TABLES:
             raise ValueError(f"unknown cache table {table!r}")
-        self._factory = uow_factory
-        self._table = table
+        self._transaction = transaction
+        self._table: CacheTable | Literal["auto"] = table
+        self._distill = SqlDistillCacheRepository()
+        self._monologue = SqlMonologueCacheRepository()
+        self._derived = SqlDerivedCacheRepository()
 
-    def _attr(self, key: str) -> str:
+    def _table_for(self, key: str) -> CacheTable:
         if self._table != "auto":
-            return _REPO_ATTR[self._table]
+            return self._table
         if key.startswith("monologue|"):
             return "monologue_cache"
         if key.startswith("insight:"):
             return "derived_cache"
         return "distill_cache"
 
-    def get(self, key: str) -> str | None:
-        attr = self._attr(key)
+    def _repo(self, table: CacheTable) -> _CacheRepo:
+        if table == "monologue_cache":
+            return self._monologue
+        if table == "derived_cache":
+            return self._derived
+        return self._distill
+
+    async def get(self, key: str) -> str | None:
+        table = self._table_for(key)
         try:
-            with self._factory(readonly=True) as u:
-                value = getattr(u, attr).get(key)
-        except Exception:  # noqa: BLE001
-            logger.warning("cache read failed table=%s key=%s", attr, key, exc_info=True)
+            value = await self._repo(table).get(key)
+        except Exception:  # noqa: BLE001 - 缓存不可用时退化为重算
+            logger.warning("cache read failed table=%s key=%s", table, key, exc_info=True)
             return None
-        logger.debug("cache %s table=%s key=%s", "hit" if value is not None else "miss", attr, key)
+        logger.debug("cache %s table=%s key=%s", "hit" if value is not None else "miss", table, key)
         return value
 
-    def put(self, key: str, value: str, act_id: str | None = None) -> None:
-        attr = self._attr(key)
+    async def put(self, key: str, value: str, act_id: str | None = None) -> None:
+        table = self._table_for(key)
         try:
-            with self._factory() as u:
-                getattr(u, attr).put(key, value, act_id)
-                u.commit()
-        except Exception:  # noqa: BLE001
-            logger.warning("cache write failed table=%s key=%s", attr, key, exc_info=True)
+            async with self._transaction():
+                await self._repo(table).put(key, value, act_id)
+        except Exception:  # noqa: BLE001 - 缓存写入是尽力而为
+            logger.warning("cache write failed table=%s key=%s", table, key, exc_info=True)
             return
-        logger.debug("cache stored table=%s key=%s act=%s", attr, key, act_id)
+        logger.debug("cache stored table=%s key=%s act=%s", table, key, act_id)
+
+
+__all__ = [
+    "TABLES",
+    "CacheTable",
+    "SqlCacheStore",
+    "SqlDerivedCacheRepository",
+    "SqlDistillCacheRepository",
+    "SqlMonologueCacheRepository",
+    "derived_kind",
+]

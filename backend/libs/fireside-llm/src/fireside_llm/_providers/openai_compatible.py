@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import logging
+from typing import override
 
 import httpx
 
@@ -32,7 +33,9 @@ def compatible_model_id(endpoint_name: str, model: str) -> str:
 class OpenAICompatibleAdapter(OpenAIAdapter):
     key_required = False
 
-    def __init__(self, endpoint: CompatibleEndpoint, key_fn: KeyFn, *, transport: httpx.BaseTransport | None = None):
+    def __init__(
+        self, endpoint: CompatibleEndpoint, key_fn: KeyFn, *, transport: httpx.BaseTransport | None = None
+    ) -> None:
         super().__init__(
             ProviderEndpoint(base_url=endpoint.base_url, timeout_s=endpoint.timeout_s),
             key_fn,
@@ -60,6 +63,7 @@ class OpenAICompatibleAdapter(OpenAIAdapter):
             local=True,
         )
 
+    @override
     def list_models(self) -> list[ModelSpec]:
         names: list[str] = list(self.compat.models)
         if self.compat.discover:

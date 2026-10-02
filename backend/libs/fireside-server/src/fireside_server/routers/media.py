@@ -13,6 +13,7 @@ from fireside_kernel.errors import ErrorCode, PreconditionFailed
 from fireside_world.domain.model import Knowledge
 from pydantic import BaseModel, Field
 
+from fireside_server.container import Container
 from fireside_server.deps import View, author_view, get_container, read, view_dep, write
 from fireside_server.dto import j
 from fireside_server.routers.worlds import KnowledgeIn
@@ -21,14 +22,14 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["media"])
 
 
-def media_view(u: Any, view: View) -> Any:
+async def media_view(u: Any, view: View) -> Any:
     if view.is_author:
         return med.AUTHOR_VIEW
     act_id = None
     if view.channel_id:
-        t = u.timelines.get(view.channel_id)
+        t = await u.timelines.get(view.channel_id)
         if t and t.canon_branch_id:
-            b = u.branches.get(t.canon_branch_id)
+            b = await u.branches.get(t.canon_branch_id)
             act_id = b.draft_act_id or b.tip_act_id if b else None
     return med.MediaView.role(view.entity_id, channel_id=view.channel_id, act_id=act_id)
 
@@ -105,7 +106,7 @@ def _k(k: KnowledgeIn | None) -> Knowledge | None:
 
 # ------------------------------------------------------------------ 资产
 @router.get("/worlds/{world_id}/media", operation_id="media_list")
-def list_media(
+async def list_media(
     world_id: str,
     kind: str | None = None,
     role: str | None = None,
@@ -114,11 +115,11 @@ def list_media(
     q: str | None = None,
     limit: int = 50,
     cursor: str | None = None,
-    c=Depends(get_container),
+    c: Container = Depends(get_container),
     view: View = Depends(view_dep),
 ) -> dict[str, Any]:
-    with read(c) as u:
-        page = med.list_assets(
+    async with read(c) as u:
+        page = await med.list_assets(
             u,
             world_id,
             kind=kind,
@@ -128,7 +129,7 @@ def list_media(
             q=q,
             cursor=cursor,
             limit=limit,
-            view=media_view(u, view),
+            view=await media_view(u, view),
         )
     return {"items": [asset_out(a) for a in page.items], "next_cursor": page.next_cursor}
 
@@ -146,8 +147,8 @@ async def _upload(
     data = await file.read()
     if len(data) > c.config.media.max_upload_mb * 1024 * 1024:
         raise PreconditionFailed(ErrorCode.E_PAYLOAD_TOO_LARGE, "文件太大了")
-    with write(c) as u:
-        res = med.upload_asset(
+    async with write(c) as u:
+        res = await med.upload_asset(
             u,
             c.blobs,
             c.image_probe,
@@ -175,7 +176,7 @@ async def upload_world_media(
     caption: str | None = Form(None),
     tags: str | None = Form(None),
     license_note: str | None = Form(None),
-    c=Depends(get_container),
+    c: Container = Depends(get_container),
     _: View = Depends(author_view),
 ) -> JSONResponse:
     return await _upload(c, world_id, file, role, title, caption, tags, license_note)
@@ -185,48 +186,50 @@ async def upload_world_media(
 async def upload_global_media(
     file: UploadFile = File(...),
     title: str | None = Form(None),
-    c=Depends(get_container),
+    c: Container = Depends(get_container),
     _: View = Depends(author_view),
 ) -> JSONResponse:
     return await _upload(c, None, file, "portrait", title, None, None, None)
 
 
 @router.get("/media/{asset_id}", operation_id="media_get")
-def get_media(asset_id: str, c=Depends(get_container), view: View = Depends(view_dep)) -> dict[str, Any]:
-    with read(c) as u:
-        return asset_out(med.get_asset(u, asset_id, view=media_view(u, view)))
+async def get_media(
+    asset_id: str, c: Container = Depends(get_container), view: View = Depends(view_dep)
+) -> dict[str, Any]:
+    async with read(c) as u:
+        return asset_out(await med.get_asset(u, asset_id, view=await media_view(u, view)))
 
 
 @router.patch("/media/{asset_id}", operation_id="media_update")
-def patch_media(
-    asset_id: str, body: AssetPatch, c=Depends(get_container), _: View = Depends(author_view)
+async def patch_media(
+    asset_id: str, body: AssetPatch, c: Container = Depends(get_container), _: View = Depends(author_view)
 ) -> dict[str, Any]:
-    with write(c) as u:
-        return asset_out(med.update_asset_meta(u, asset_id, body.model_dump(exclude_unset=True)))
+    async with write(c) as u:
+        return asset_out(await med.update_asset_meta(u, asset_id, body.model_dump(exclude_unset=True)))
 
 
 @router.delete("/media/{asset_id}", status_code=204, operation_id="media_delete")
-def delete_media(
-    asset_id: str, purge: bool = False, c=Depends(get_container), _: View = Depends(author_view)
+async def delete_media(
+    asset_id: str, purge: bool = False, c: Container = Depends(get_container), _: View = Depends(author_view)
 ) -> Response:
-    with write(c) as u:
+    async with write(c) as u:
         if purge:
-            med.purge_asset(u, asset_id)
+            await med.purge_asset(u, asset_id)
         else:
-            med.archive_asset(u, asset_id)
+            await med.archive_asset(u, asset_id)
     return Response(status_code=204)
 
 
 @router.get("/media/{asset_id}/content", operation_id="media_content")
-def media_content(
+async def media_content(
     asset_id: str,
     variant: Literal["thumb", "medium"] | None = None,
-    c=Depends(get_container),
+    c: Container = Depends(get_container),
     view: View = Depends(view_dep),
 ) -> Response:
-    with read(c) as u:
-        h = med.open_content(
-            u, c.blobs, c.image_probe, asset_id, variant=variant, view=media_view(u, view), config=c.config.media
+    async with read(c) as u:
+        h = await med.open_content(
+            u, c.blobs, c.image_probe, asset_id, variant=variant, view=await media_view(u, view), config=c.config.media
         )
     headers = {
         "ETag": f'"{h.etag}"',
@@ -239,22 +242,28 @@ def media_content(
 
 
 @router.get("/media/{asset_id}/references", operation_id="media_references")
-def media_references(asset_id: str, c=Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
-    with read(c) as u:
-        return med.references(u, asset_id).to_dict()
+async def media_references(
+    asset_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> dict[str, Any]:
+    async with read(c) as u:
+        return (await med.references(u, asset_id)).to_dict()
 
 
 # ------------------------------------------------------------------ 绑定与槽位
 @router.get("/worlds/{world_id}/media/bindings", operation_id="media_bindings")
-def list_bindings(world_id: str, target: str, c=Depends(get_container), view: View = Depends(view_dep)) -> list[Any]:
-    with read(c) as u:
-        return j(med.bindings_for(u, med.Target.parse(target), view=media_view(u, view)))
+async def list_bindings(
+    world_id: str, target: str, c: Container = Depends(get_container), view: View = Depends(view_dep)
+) -> list[Any]:
+    async with read(c) as u:
+        return j(await med.bindings_for(u, med.Target.parse(target), view=await media_view(u, view)))
 
 
 @router.post("/worlds/{world_id}/media/bindings", status_code=201, operation_id="media_bind")
-def bind(world_id: str, body: BindIn, c=Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
-    with write(c) as u:
-        r = med.bind(
+async def bind(
+    world_id: str, body: BindIn, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> dict[str, Any]:
+    async with write(c) as u:
+        r = await med.bind(
             u,
             asset_id=body.asset_id,
             target=med.Target.parse(body.target),
@@ -266,75 +275,91 @@ def bind(world_id: str, body: BindIn, c=Depends(get_container), _: View = Depend
 
 
 @router.patch("/media/bindings/{binding_id}/knowledge", operation_id="media_binding_knowledge")
-def binding_knowledge(
-    binding_id: str, body: BindingKnowledgeIn, c=Depends(get_container), _: View = Depends(author_view)
+async def binding_knowledge(
+    binding_id: str, body: BindingKnowledgeIn, c: Container = Depends(get_container), _: View = Depends(author_view)
 ) -> Any:
-    with write(c) as u:
-        return j(med.patch_binding_knowledge(u, binding_id, body.knowledge.to_knowledge()))
+    async with write(c) as u:
+        return j(await med.patch_binding_knowledge(u, binding_id, body.knowledge.to_knowledge()))
 
 
 @router.delete("/media/bindings/{binding_id}", status_code=204, operation_id="media_unbind")
-def unbind(binding_id: str, c=Depends(get_container), _: View = Depends(author_view)) -> Response:
-    with write(c) as u:
-        med.unbind(u, binding_id)
+async def unbind(binding_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)) -> Response:
+    async with write(c) as u:
+        await med.unbind(u, binding_id)
     return Response(status_code=204)
 
 
 @router.get("/channels/{channel_id}/slots", operation_id="media_slots")
-def slots(channel_id: str, act: str | None = None, c=Depends(get_container), view: View = Depends(view_dep)) -> Any:
-    with read(c) as u:
-        mv = media_view(u, view)
+async def slots(
+    channel_id: str, act: str | None = None, c: Container = Depends(get_container), view: View = Depends(view_dep)
+) -> Any:
+    async with read(c) as u:
+        mv = await media_view(u, view)
         return j(
-            med.resolve_slots(
+            await med.resolve_slots(
                 u, channel_id=channel_id, act_id=act, as_entity=None if view.is_author else view.entity_id, view=mv
             )
         )
 
 
 @router.get("/facts/{fact_id}/illustrations", operation_id="media_illustrations")
-def illustrations(fact_id: str, c=Depends(get_container), view: View = Depends(view_dep)) -> list[dict[str, Any]]:
-    with read(c) as u:
-        return [asset_out(a) for a in med.illustrations(u, fact_id, view=media_view(u, view))]
+async def illustrations(
+    fact_id: str, c: Container = Depends(get_container), view: View = Depends(view_dep)
+) -> list[dict[str, Any]]:
+    async with read(c) as u:
+        return [asset_out(a) for a in await med.illustrations(u, fact_id, view=await media_view(u, view))]
 
 
 # ------------------------------------------------------------------ 画风
 @router.get("/worlds/{world_id}/style-presets", operation_id="media_styles")
-def list_styles(world_id: str, c=Depends(get_container), _: View = Depends(author_view)) -> list[Any]:
-    with read(c) as u:
-        return j(med.list_style_presets(u, world_id))
+async def list_styles(
+    world_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> list[Any]:
+    async with read(c) as u:
+        return j(await med.list_style_presets(u, world_id))
 
 
 @router.post("/worlds/{world_id}/style-presets", status_code=201, operation_id="media_styles_create")
-def create_style(world_id: str, body: StyleIn, c=Depends(get_container), _: View = Depends(author_view)) -> Any:
-    with write(c) as u:
-        return j(med.create_style_preset(u, world_id, **body.model_dump()))
+async def create_style(
+    world_id: str, body: StyleIn, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> Any:
+    async with write(c) as u:
+        return j(await med.create_style_preset(u, world_id, **body.model_dump()))
 
 
 @router.patch("/style-presets/{preset_id}", operation_id="media_styles_update")
-def update_style(preset_id: str, body: dict[str, Any], c=Depends(get_container), _: View = Depends(author_view)) -> Any:
-    with write(c) as u:
-        return j(med.update_style_preset(u, preset_id, body))
+async def update_style(
+    preset_id: str, body: dict[str, Any], c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> Any:
+    async with write(c) as u:
+        return j(await med.update_style_preset(u, preset_id, body))
 
 
 @router.delete("/style-presets/{preset_id}", status_code=204, operation_id="media_styles_delete")
-def delete_style(preset_id: str, c=Depends(get_container), _: View = Depends(author_view)) -> Response:
-    with write(c) as u:
-        med.delete_style_preset(u, preset_id)
+async def delete_style(
+    preset_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> Response:
+    async with write(c) as u:
+        await med.delete_style_preset(u, preset_id)
     return Response(status_code=204)
 
 
 @router.put("/worlds/{world_id}/style-presets/default", operation_id="media_styles_default")
-def default_style(world_id: str, body: DefaultStyleIn, c=Depends(get_container), _: View = Depends(author_view)) -> Any:
-    with write(c) as u:
-        med.set_default_style(u, world_id, body.style_preset_id)
-        return j(med.default_style(u, world_id))
+async def default_style(
+    world_id: str, body: DefaultStyleIn, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> Any:
+    async with write(c) as u:
+        await med.set_default_style(u, world_id, body.style_preset_id)
+        return j(await med.default_style(u, world_id))
 
 
 # ------------------------------------------------------------------ 描述与生成
 @router.post("/worlds/{world_id}/media/prompt-draft", operation_id="media_draft")
-def prompt_draft(world_id: str, body: DraftIn, c=Depends(get_container), _: View = Depends(author_view)) -> Any:
-    with read(c) as u:
-        d = med.compose_prompt(
+async def prompt_draft(
+    world_id: str, body: DraftIn, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> Any:
+    async with read(c) as u:
+        d = await med.compose_prompt(
             u,
             world_id=world_id,
             purpose=body.purpose,
@@ -351,11 +376,13 @@ def prompt_draft(world_id: str, body: DraftIn, c=Depends(get_container), _: View
 
 
 @router.post("/worlds/{world_id}/media/generations", operation_id="media_generate")
-def generate(world_id: str, body: GenerationIn, c=Depends(get_container), _: View = Depends(author_view)) -> Any:
+async def generate(
+    world_id: str, body: GenerationIn, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> Any:
     if body.dry_run:
-        with read(c) as u:
+        async with read(c) as u:
             return j(
-                med.quote_generation(
+                await med.quote_generation(
                     u,
                     c.media_gateway,
                     world_id=world_id,
@@ -366,8 +393,8 @@ def generate(world_id: str, body: GenerationIn, c=Depends(get_container), _: Vie
                     model=body.model,
                 )
             )
-    with write(c) as u:
-        job = med.create_generation(
+    async with write(c) as u:
+        job = await med.create_generation(
             u,
             c.media_gateway,
             world_id=world_id,
@@ -388,33 +415,33 @@ def generate(world_id: str, body: GenerationIn, c=Depends(get_container), _: Vie
 
 
 @router.get("/worlds/{world_id}/media/generations", operation_id="media_generations")
-def list_generations(
+async def list_generations(
     world_id: str,
     status: str | None = None,
     cursor: str | None = None,
     limit: int = 50,
-    c=Depends(get_container),
+    c: Container = Depends(get_container),
     _: View = Depends(author_view),
 ) -> dict[str, Any]:
-    with read(c) as u:
-        page = med.list_generations(u, world_id, status=status, cursor=cursor, limit=limit)
+    async with read(c) as u:
+        page = await med.list_generations(u, world_id, status=status, cursor=cursor, limit=limit)
     return {"items": j(page.items), "next_cursor": page.next_cursor}
 
 
 @router.get("/media/generations/{job_id}", operation_id="media_generation_get")
-def get_generation(job_id: str, c=Depends(get_container), _: View = Depends(author_view)) -> Any:
-    with read(c) as u:
-        return j(med.get_generation(u, job_id))
+async def get_generation(job_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)) -> Any:
+    async with read(c) as u:
+        return j(await med.get_generation(u, job_id))
 
 
 @router.post("/media/generations/{job_id}/cancel", operation_id="media_generation_cancel")
-def cancel_generation(job_id: str, c=Depends(get_container), _: View = Depends(author_view)) -> Any:
-    with write(c) as u:
-        return j(med.cancel_generation(u, job_id))
+async def cancel_generation(job_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)) -> Any:
+    async with write(c) as u:
+        return j(await med.cancel_generation(u, job_id))
 
 
 @router.post("/media/gc", operation_id="media_gc")
-def gc(body: GcIn, c=Depends(get_container), _: View = Depends(author_view)) -> Any:
-    with write(c) as u:
-        r = med.gc_blobs(u, c.blobs, dry_run=body.dry_run)
+async def gc(body: GcIn, c: Container = Depends(get_container), _: View = Depends(author_view)) -> Any:
+    async with write(c) as u:
+        r = await med.gc_blobs(u, c.blobs, dry_run=body.dry_run)
     return {"scanned": r.scanned, "orphans": r.orphans, "freed_bytes": r.freed_bytes, "dry_run": r.dry_run}

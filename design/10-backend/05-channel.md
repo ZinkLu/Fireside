@@ -237,7 +237,7 @@ CreateChannel(world_id, title, matrix_or_preset, seats, settings, owner):
       add(Seat(role=character, entity_id, occupant or Agent(persona_kind=matrix.agent_persona_kind), order=i))
 ```
 
-`EnsureTimeline` 不在这里调用——组合层（server 的 `CreateChannelFlow`）在同一 UoW 内接着调它，保持 channel 对 timeline 零依赖。
+`EnsureTimeline` 不在这里调用——组合层（server 的 `CreateChannelFlow`）在同一写事务（`transaction_scope()`）内接着调它，保持 channel 对 timeline 零依赖。
 
 ### 4.2 改矩阵
 

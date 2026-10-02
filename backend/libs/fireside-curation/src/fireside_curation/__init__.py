@@ -13,7 +13,7 @@ from fireside_curation.application.register import detect_conflicts, register_ca
 from fireside_curation.domain.annotation import Annotation, AnnotationRefs
 from fireside_curation.domain.candidate import CandidateDraft, Decision, FactCandidate
 from fireside_curation.domain.conflict import SINGLE_VALUED, Conflict, Resolution
-from fireside_curation.domain.ports import Retrieval, SemanticConflictJudge, SemanticVerdict
+from fireside_curation.domain.ports import CurationRepos, Retrieval, SemanticConflictJudge, SemanticVerdict
 from fireside_curation.domain.provenance_rules import (
     CandidateRejected,
     author_role_of,
@@ -32,6 +32,7 @@ __all__ = [
     "CandidateDraft",
     "CandidateRejected",
     "Conflict",
+    "CurationRepos",
     "Decision",
     "FactCandidate",
     "Materialized",

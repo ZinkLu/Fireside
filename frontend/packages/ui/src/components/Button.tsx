@@ -10,9 +10,9 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 export function Button({ cost, loading, disabledReason, disabled, children, type = "button", title, ...rest }: ButtonProps) {
-  const isDisabled = disabled || loading || Boolean(disabledReason);
+  const isDisabled = disabled === true || loading === true || Boolean(disabledReason);
   return (
-    <button type={type} disabled={isDisabled} title={disabledReason ?? title} aria-busy={loading || undefined} {...rest}>
+    <button type={type} disabled={isDisabled} title={disabledReason ?? title} aria-busy={loading ? true : undefined} {...rest}>
       {children}
       {cost ? ` · ${cost}` : null}
       {loading ? "…" : null}

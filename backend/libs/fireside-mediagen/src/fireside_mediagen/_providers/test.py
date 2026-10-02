@@ -8,13 +8,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import colorsys
 import hashlib
 import io
 import logging
 import math
 import struct
-import time
 import wave
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -81,7 +81,7 @@ class MediaTestAdapter:
     __test__ = False
     name = "test"
 
-    def generate(
+    async def generate(
         self,
         spec: MediaModelSpec,
         req: GenerationRequest,
@@ -92,52 +92,51 @@ class MediaTestAdapter:
     ) -> AdapterOutput:
         MediaTestControl.check_allowed()
         purpose = as_media_purpose(req.purpose)
-        inj = MediaTestControl._next_call(
-            {"purpose": purpose.value, "model": spec.id, "count": count, "job_id": req.ctx.job_id}
-        )
-        n = inj["n"]
+        inj = MediaTestControl._next_call(purpose=purpose.value, model=spec.id, count=count, job_id=req.ctx.job_id)
+        n = inj.n
         logger.debug("media test provider call #%d purpose=%s count=%d", n, purpose, count)
         emit(on_progress, Progress(stage="submitted", done=0, total=count))
-        if inj["latency_ms"]:
-            time.sleep(inj["latency_ms"] / 1000)
-        if inj["cancel"]:
+        if inj.latency_ms:
+            await asyncio.sleep(inj.latency_ms / 1000)
+        if inj.cancel:
             raise DomainError(ErrorCode.E_CANCELLED, "生成已取消（测试注入）", {"call": n})
-        if inj["reject"]:
+        if inj.reject:
             raise ProviderRejected(self.name, "injected content_policy rejection", status=400, reason="content_policy")
-        if inj["fail"]:
-            code = inj["fail"]
+        if inj.fail:
+            code = inj.fail
             if code == "transient":
                 raise ProviderTransient(self.name, "injected transient failure", status=503)
             if code == "rejected":
                 raise ProviderRejected(self.name, "injected rejection", status=400)
             raise ProviderUnavailable(self.name, "injected unavailability", reason="unreachable")
-        keep = count if inj["keep"] is None else max(0, min(count, inj["keep"]))
+        keep = count if inj.keep is None else max(0, min(count, inj.keep))
         emit(on_progress, Progress(stage="rendering", done=0, total=count))
         blobs: list[GeneratedBlob] = []
         seed = req.prompt.seed
         for i in range(keep):
             if MODALITY_OF[purpose] == Modality.image:
                 w, h = parse_size(options.get("size"), (512, 512))
-                data = render_png(purpose.value, req.prompt.text, (w, h), i, seed)
+                data = await asyncio.to_thread(render_png, purpose.value, req.prompt.text, (w, h), i, seed)
                 blobs.append(
                     GeneratedBlob(data=data, mime="image/png", width=w, height=h, seed=seed, provider_meta={"index": i})
                 )
             else:
                 dur = float(options.get("duration_s") or 5)
-                data = render_wav(req.prompt.text, dur, i, seed)
+                data = await asyncio.to_thread(render_wav, req.prompt.text, dur, i, seed)
                 blobs.append(
                     GeneratedBlob(
                         data=data, mime="audio/wav", duration_ms=int(dur * 1000), seed=seed, provider_meta={"index": i}
                     )
                 )
             emit(on_progress, Progress(stage="downloading", done=i + 1, total=count))
+        logger.debug("media test provider call #%d produced %d of %d output(s)", n, keep, count)
         return AdapterOutput(blobs=blobs, filtered=count - keep)
 
-    def ping(self) -> Availability:
+    async def ping(self) -> Availability:
         return Availability(ok=True, latency_ms=0, detail="ok", checked_at=datetime.now(UTC))
 
     def list_models(self) -> list[MediaModelSpec]:
         return []
 
-    def close(self) -> None:
+    async def aclose(self) -> None:
         return None

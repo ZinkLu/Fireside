@@ -1,5 +1,5 @@
 export interface MultiCheckProps {
-  options: Array<{ value: string; label: string }>;
+  options: { value: string; label: string }[];
   value: string[];
   onChange: (value: string[]) => void;
 }
@@ -13,7 +13,7 @@ export function MultiCheck({ options, value, onChange }: MultiCheckProps) {
           <input
             type="checkbox"
             checked={value.includes(o.value)}
-            onChange={(e) => onChange(e.target.checked ? [...value, o.value] : value.filter((v) => v !== o.value))}
+            onChange={(e) => { onChange(e.target.checked ? [...value, o.value] : value.filter((v) => v !== o.value)); }}
           />
           {o.label}{" "}
         </label>

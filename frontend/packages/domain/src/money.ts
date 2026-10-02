@@ -1,7 +1,7 @@
 import type { Preferences, Quote } from "@fireside/api-client";
 import { terms } from "./terms";
 
-const SYMBOLS: Record<string, string> = { CNY: "¥", USD: "$", EUR: "€", JPY: "¥", GBP: "£" };
+const SYMBOLS: Partial<Record<string, string>> = { CNY: "¥", USD: "$", EUR: "€", JPY: "¥", GBP: "£" };
 
 export type MoneyPrefs = Partial<Pick<Preferences, "currency" | "fx_rate">>;
 

@@ -51,9 +51,9 @@ def _clean(s: str | None) -> str:
 def appearance_attributes(attributes: Mapping[str, object]) -> list[str]:
     out: list[str] = []
     for key, value in attributes.items():
-        label = tpl.APPEARANCE_KEYS.get(str(key).lower()) or tpl.APPEARANCE_KEYS.get(str(key))
+        label = tpl.APPEARANCE_KEYS.get(key.lower()) or tpl.APPEARANCE_KEYS.get(key)
         if label and value not in (None, "", [], {}):
-            v = "、".join(map(str, value)) if isinstance(value, list | tuple) else str(value)
+            v = "、".join(map(str, value)) if isinstance(value, (list, tuple)) else str(value)
             out.append(f"{label}：{v}")
     return out
 
@@ -96,78 +96,115 @@ def _join(style: StylePreset | None, parts: Sequence[str]) -> str:
     return text + tpl.END if text else ""
 
 
+@dataclass(kw_only=True)
+class _Pieces:
+    """各用途组装的中间结果：描述片段、涉及实体、引用的 fact、所属幕。"""
+
+    parts: list[str]
+    entity_ids: list[str]
+    used: list[Fact]
+    act_id: str | None = None
+
+
+def _portrait(source: ComposeSource) -> _Pieces:
+    e = source.entity
+    if e is None:
+        raise ValidationError("画像需要指定一个人物", {"purpose": "portrait"})
+    parts = [e.name, tpl.KIND_WORD.get(e.kind, ""), e.summary, *appearance_attributes(e.attributes)]
+    used = select_facts(
+        source.facts, include_fact_ids=source.include_fact_ids, entity_id=e.id, predicates=tpl.PORTRAIT_PREDICATES
+    )
+    return _Pieces(parts=parts, entity_ids=[e.id], used=used)
+
+
+def _scene_parts(purpose: str, sc: SceneContext) -> tuple[list[str], list[str]]:
+    place = sc.place
+    entity_ids: list[str]
+    if purpose == "scene":
+        parts = [
+            f"{tpl.SCENE_LABELS['place']}：{place}" if place else "",
+            f"{tpl.SCENE_LABELS['time']}：{sc.time}" if sc.time else "",
+            f"{tpl.SCENE_LABELS['setting']}：{sc.setting}" if sc.setting else "",
+            f"{tpl.SCENE_LABELS['present']}：{'、'.join(sc.present_names)}" if sc.present_names else "",
+            f"{tpl.SCENE_LABELS['direction']}：{sc.direction_gist}" if sc.direction_gist else "",
+        ]
+        entity_ids = list(sc.present_entity_ids)
+    else:
+        parts = [
+            place or "",
+            sc.time or "",
+            f"情绪：{mood_words(place, sc.time, sc.setting)}",
+            tpl.AUDIO_HINT[purpose],
+        ]
+        entity_ids = []
+    if sc.place_entity_id:
+        entity_ids.append(sc.place_entity_id)
+    return parts, entity_ids
+
+
+def _place_parts(purpose: str, e: Entity) -> list[str]:
+    if purpose == "scene":
+        return [e.name, e.summary, *appearance_attributes(e.attributes)]
+    return [e.name, f"情绪：{mood_words(e.name, e.summary)}", tpl.AUDIO_HINT[purpose]]
+
+
+def _scene_or_audio(purpose: str, source: ComposeSource) -> _Pieces:
+    used = select_facts(source.facts, include_fact_ids=source.include_fact_ids)
+    sc = source.scene
+    if sc is not None:
+        parts, entity_ids = _scene_parts(purpose, sc)
+        return _Pieces(parts=parts, entity_ids=entity_ids, used=used, act_id=sc.act_id)
+    e = source.entity
+    if e is None:
+        raise ValidationError("需要指定一幕或一个地点", {"purpose": purpose})
+    return _Pieces(parts=_place_parts(purpose, e), entity_ids=[e.id], used=used)
+
+
+def _cover(source: ComposeSource) -> _Pieces:
+    w = source.world
+    parts = [w.name, w.description] if w is not None else []
+    return _Pieces(
+        parts=parts, entity_ids=[], used=select_facts(source.facts, include_fact_ids=source.include_fact_ids)
+    )
+
+
+def _free_text(purpose: str, source: ComposeSource) -> _Pieces:
+    if not (source.text or "").strip():
+        raise ValidationError("请直接写下想要的声音", {"purpose": purpose})
+    return _Pieces(
+        parts=[source.text or ""],
+        entity_ids=[],
+        used=select_facts(source.facts, include_fact_ids=source.include_fact_ids),
+    )
+
+
+def _pieces_for(purpose: str, source: ComposeSource) -> _Pieces:
+    if purpose == "portrait":
+        return _portrait(source)
+    if purpose in ("scene", "bgm", "ambience"):
+        return _scene_or_audio(purpose, source)
+    if purpose == "cover":
+        return _cover(source)
+    return _free_text(purpose, source)  # sfx / voice
+
+
 class PromptComposer:
     """纯函数组装器；无状态，可共享。"""
 
     def compose(self, purpose: str, source: ComposeSource, style: StylePreset | None = None) -> PromptDraft:
         if purpose not in PURPOSES:
             raise ValidationError("生成用途不正确", {"purpose": purpose, "allowed": sorted(PURPOSES)})
-        parts: list[str] = [tpl.HEAD[purpose]]
-        entity_ids: list[str] = []
-        used: list[Fact] = []
-        act_id: str | None = None
-        include = source.include_fact_ids
-        if purpose == "portrait":
-            e = source.entity
-            if e is None:
-                raise ValidationError("画像需要指定一个人物", {"purpose": purpose})
-            entity_ids.append(e.id)
-            parts += [e.name, tpl.KIND_WORD.get(e.kind, ""), e.summary]
-            parts += appearance_attributes(e.attributes)
-            used = select_facts(
-                source.facts, include_fact_ids=include, entity_id=e.id, predicates=tpl.PORTRAIT_PREDICATES
-            )
-        elif purpose in ("scene", "bgm", "ambience"):
-            sc = source.scene
-            if sc is None and source.entity is None:
-                raise ValidationError("需要指定一幕或一个地点", {"purpose": purpose})
-            if sc is not None:
-                act_id = sc.act_id
-                place = sc.place
-                if purpose == "scene":
-                    parts += [
-                        f"{tpl.SCENE_LABELS['place']}：{place}" if place else "",
-                        f"{tpl.SCENE_LABELS['time']}：{sc.time}" if sc.time else "",
-                        f"{tpl.SCENE_LABELS['setting']}：{sc.setting}" if sc.setting else "",
-                        f"{tpl.SCENE_LABELS['present']}：{'、'.join(sc.present_names)}" if sc.present_names else "",
-                        f"{tpl.SCENE_LABELS['direction']}：{sc.direction_gist}" if sc.direction_gist else "",
-                    ]
-                    entity_ids += list(sc.present_entity_ids)
-                else:
-                    parts += [
-                        place or "",
-                        sc.time or "",
-                        f"情绪：{mood_words(place, sc.time, sc.setting)}",
-                        tpl.AUDIO_HINT[purpose],
-                    ]
-                if sc.place_entity_id:
-                    entity_ids.append(sc.place_entity_id)
-            else:
-                e = source.entity
-                assert e is not None
-                entity_ids.append(e.id)
-                if purpose == "scene":
-                    parts += [e.name, e.summary] + appearance_attributes(e.attributes)
-                else:
-                    parts += [e.name, f"情绪：{mood_words(e.name, e.summary)}", tpl.AUDIO_HINT[purpose]]
-            used = select_facts(source.facts, include_fact_ids=include)
-        elif purpose == "cover":
-            w = source.world
-            if w is not None:
-                parts += [w.name, w.description]
-            used = select_facts(source.facts, include_fact_ids=include)
-        else:  # sfx / voice
-            if not (source.text or "").strip():
-                raise ValidationError("请直接写下想要的声音", {"purpose": purpose})
-            parts.append(source.text or "")
-            used = select_facts(source.facts, include_fact_ids=include)
-        parts += [f.statement for f in used]
+        pieces = _pieces_for(purpose, source)
+        used = pieces.used
+        parts = [tpl.HEAD[purpose], *pieces.parts, *(f.statement for f in used)]
         text = _join(style, parts)
         draft = PromptDraft(
             text=text,
             negative=(style.negative if style else None) or None,
             sources=PromptSources(
-                entity_ids=tuple(dict.fromkeys(entity_ids)), fact_ids=tuple(f.id for f in used), act_id=act_id
+                entity_ids=tuple(dict.fromkeys(pieces.entity_ids)),
+                fact_ids=tuple(f.id for f in used),
+                act_id=pieces.act_id,
             ),
             style_preset_id=style.id if style else None,
             polished=False,

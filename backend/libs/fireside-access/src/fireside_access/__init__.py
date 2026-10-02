@@ -39,11 +39,13 @@ from fireside_access.domain.policy import (
     rule_for,
     should_deliver,
 )
+from fireside_access.domain.ports import AccessRepos
 
 KnowledgeRule = Knowledge
 
 __all__ = [
     "ALL_CAPABILITIES",
+    "AccessRepos",
     "AccessConfig",
     "Audience",
     "AuthRequired",

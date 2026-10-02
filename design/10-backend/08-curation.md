@@ -133,24 +133,27 @@ class Retrieval(Protocol):
 class SemanticConflictJudge(Protocol):
     def judge(self, candidate: FactCandidate, existing: Sequence[Fact]) -> Sequence[SemanticVerdict]: ...  # SemanticVerdict{existing_fact_id, reason}
 
-class UnitOfWork(Protocol):    # kernel
-    def __enter__(self) -> "UnitOfWork": ...
-    def publish(self, event: DomainEvent) -> None: ...   # 提交后派发（05-cross-cutting §4）
+class CurationRepos(TimelineRepos, ChannelRepos, Protocol):   # 仓储容器（D-056；取代旧 UnitOfWork）；store 的 SqlRepositories 实现
+    @property
+    def candidates(self) -> CandidateRepository: ...       # 另有 conflicts / annotations / entities / facts / terminations
+    def collect(self, event: DomainEvent) -> None: ...      # 继承自 kernel.Repositories：当前事务内收集，提交后派发（05-cross-cutting §4）
 ```
 
 > **依赖图约束**：`curation` 不 import `fireside_llm`。`SemanticConflictJudge` 的 LLM 实现（purpose `conflict_semantic`，受限输出 `{conflicts: [{existing_fact_id, reason}]}`）与 `Retrieval` 的嵌入实现放在组装层（`fireside_server` 的容器 / adapters 模块），`curation` 自带 `NullSemanticConflictJudge`（永不产生冲突）作为缺省。Q-007 缺省关闭语义检测。
 
 ### 3.2 提供的用例（`fireside_curation/application/`）
 
+所有用例都是 `async def f(repos: CurationRepos, ...)`（下表省略首参 `repos`）；用例不开 / 不提交事务，事务边界在调用方（D-056）。"独立"= 路由在自己的 `@transaction` / `transaction_scope()` 里调用；"参与式"= 在调用方已开的事务内调用（嵌套 scope 并入外层）。
+
 | 用例 | 签名 | 调用方 | 事务 |
 |---|---|---|---|
-| `RegisterCandidates` | `(act_id, drafts: Sequence[CandidateDraft], uow) -> Sequence[FactCandidate]` | `rehearsal.Summarize` | **参与式**：加入调用方 UoW（总结与候选原子落库）|
-| `DetectConflicts` | `(act_id, candidates, uow) -> Sequence[Conflict]` | `RegisterCandidates` 内部；也可单独重跑 | 参与式 |
+| `RegisterCandidates` | `(act_id, drafts: Sequence[CandidateDraft]) -> Sequence[FactCandidate]` | `rehearsal.Summarize` | **参与式**：在调用方事务内（总结与候选原子落库）|
+| `DetectConflicts` | `(act_id, candidates, effective) -> Sequence[Conflict]` | `RegisterCandidates` 内部；也可单独重跑 | 参与式 |
 | `Adopt` | `(candidate_id, layer, knowledge=None, presentation=None) -> AdoptResult{candidate, draft_act: ActRef \| None, draft_opened: bool}` | `POST /candidates/{id}/adopt` | 独立 |
 | `Discard` | `(candidate_id) -> FactCandidate` | `POST /candidates/{id}/discard` | 独立 |
 | `Resolve` | `(conflict_id, choice) -> ResolveResult{conflict, candidate}` | `POST /conflicts/{id}/resolve` | 独立 |
-| `MaterializeAdopted` | `(act_id, uow) -> Materialized{facts, terminations}` | `rehearsal.CommitAct` 的定稿事务 | **参与式、幂等** |
-| `ClearActDecisions` | `(act_id, keep_picked: bool, uow) -> None` | `rehearsal.Redo`（`keep_picked=True`）/ 弃稿（`False`）| 参与式 |
+| `MaterializeAdopted` | `(act_id) -> Materialized{facts, terminations}` | `rehearsal.CommitAct` 的定稿事务 | **参与式、幂等** |
+| `ClearActDecisions` | `(act_id, *, keep_picked: bool) -> None` | `rehearsal.Redo`（`keep_picked=True`）/ 弃稿（`False`）| 参与式 |
 | `Pick` | `(fact_id, target_branch_id) -> PickResult{fact, draft_act, draft_opened}` | `POST /facts/{id}/pick` | 独立 |
 | `Promote` | `(fact_id, knowledge=None, presentation=None) -> Fact` | `POST /facts/{id}/promote` | 独立 |
 | `Revise` / `Retract` | 薄封装，转交 `world.FactMutations` | `POST /facts/{id}/revise` · `/retract` | 独立 |
@@ -257,7 +260,7 @@ Adopt(candidate, layer, knowledge?, presentation?):
       branch = BranchQuery.get(act.branch_id)          # 目标分支 = 候选所在幕的创建分支（其血统必含该幕）
       target, opened = ensure_draft(branch)            # 已有草稿 → 用之；否则 OpenDraft(branch, reason="tidy")
   c.decision = Decision(layer, knowledge or default_knowledge(...), presentation or derive(scope), materialize_in_act_id=target.id)
-  c.status = adopted; repo.save(c); uow.publish(CandidateDecided(c))
+  c.status = adopted; repo.save(c); repos.collect(CandidateDecided(c))
   return AdoptResult(c, draft_act=target if 迟采纳 else None, draft_opened=opened)
 ```
 
@@ -267,7 +270,7 @@ Adopt(candidate, layer, knowledge?, presentation?):
 ### 4.6 MaterializeAdopted（定稿事务内，幂等）
 
 ```
-MaterializeAdopted(act X, uow):
+MaterializeAdopted(repos, act X):                    # 在定稿事务内
   cs = CandidateRepository.list_to_materialize(X)
   # 前置：待物化集合内部无单值谓词矛盾
   pairs = single_valued_contradictions(cs)            → 非空则 raise E_VALIDATION(details=pairs)，阻止定稿
@@ -279,10 +282,10 @@ MaterializeAdopted(act X, uow):
                provenance = Provenance(kind = "driver" if c.author_role == "driver" else "adopted",
                                        author_role=c.author_role, source_event_ids=c.source_event_ids,
                                        source_candidate_id=c.id))
-      FactRepository.add(f); c.materialized_fact_id = f.id; save(c); uow.publish(FactCreated(f))
+      FactRepository.add(f); c.materialized_fact_id = f.id; save(c); repos.collect(FactCreated(f))
   for k in ConflictRepository.list_to_materialize(X):     # take_new 且未物化
       t = FactTermination(id=new_id("trm"), fact_id=k.existing_fact_id, act_id=X, cause="resolution", cause_ref=k.id)
-      TerminationRepository.add(t); k.materialized_termination_id = t.id; save(k); uow.publish(FactTerminated(t))
+      TerminationRepository.add(t); k.materialized_termination_id = t.id; save(k); repos.collect(FactTerminated(t))
 ```
 
 - 幂等：以 `materialized_fact_id` / `materialized_termination_id` 为键，重复调用无副作用（定稿事务重试安全）。
@@ -341,7 +344,7 @@ sequenceDiagram
   participant CH as channel.EventLookup
   participant W as world.EffectiveFactsQuery
   participant J as SemanticConflictJudge(可选)
-  RH->>CU: RegisterCandidates(act, drafts, uow)
+  RH->>CU: RegisterCandidates(repos, act, drafts)
   CU->>CH: get_many(source_event_ids) → 作者与受众
   CU->>CU: author_role / default_layer / default_known_by（纯函数）
   CU->>W: effective(world, channel, 草稿幕)
@@ -351,7 +354,7 @@ sequenceDiagram
     J-->>CU: verdicts → Conflict(semantic)
   end
   CU-->>RH: candidates（status: pending | conflicted）
-  Note over RH,CU: 同一 UoW 提交后派发 SummaryReady（rehearsal）
+  Note over RH,CU: 同一写事务提交后派发 SummaryReady（rehearsal）
 ```
 
 ### 5.2 决策 → 定稿物化
@@ -371,7 +374,7 @@ sequenceDiagram
   UI->>API: POST /acts/{a}/commit
   API->>RH: CommitAct(a)
   RH->>TL: 前置校验（tip、run、summary）
-  RH->>CU: MaterializeAdopted(a, uow)
+  RH->>CU: MaterializeAdopted(repos, a)
   CU-->>RH: facts[], terminations[]（或 E_VALIDATION：待物化集合内部矛盾）
   RH->>TL: status=committed, tip 前移
   Note over API: 提交后派发 ActCommitted / FactCreated / FactTerminated → SSE
@@ -430,7 +433,7 @@ sequenceDiagram
 | AC-CUR-07 | Promote | T-CUR-15：新世界层 fact；原 fact `retract` 终止（`act_id = null`）；分支 B 的 `effective_facts` 含新 fact 且不含旧 fact；对世界层 fact 调用 → `E_FACT_NOT_CHANNEL_LAYER` |
 | AC-CUR-08 | Annotation 隔离 | T-CUR-16：创建线头后，任一席位 hydrate 文本与模组交换文档均不含其 `text`（与 memory / export 的集成测试共享夹具）|
 | （前置）| 物化前置 | T-CUR-17：两条互相矛盾的单值候选都 adopted → commit `E_VALIDATION`，`blockers` 含之 |
-| （幂等）| MaterializeAdopted | T-CUR-18：同一 UoW 内调用两次 → fact / termination 各一条 |
+| （幂等）| MaterializeAdopted | T-CUR-18：同一 `transaction_scope()` 内调用两次 → fact / termination 各一条 |
 | （清理）| ClearActDecisions | T-CUR-19：redo 保留 picked fact、删候选冲突、迟采纳回 pending；T-CUR-20：弃稿删除出生于草稿的 fact 与终止 |
 | （事件）| 领域事件 | T-CUR-21：Adopt / Resolve / Pick / Promote 各自派发的事件类型与顺序；事务回滚时不派发（AC-KER-02）|
 

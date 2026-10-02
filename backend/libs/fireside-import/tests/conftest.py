@@ -9,7 +9,7 @@ from fireside_channel.application.events import append_event
 from fireside_channel.domain.model import Author, Content
 from fireside_export import ExchangeSchemaValidator, ExportOptions, ExportTarget, build_document
 from fireside_kernel.errors import ErrorCode, ProviderError
-from fireside_rehearsal.application.cast import UowCastProvider
+from fireside_rehearsal.application.cast import RepoCastProvider
 from fireside_store.testing import make_env, seed
 from fireside_timeline.application import service as tl
 from fireside_world.application import facts
@@ -17,32 +17,32 @@ from fireside_world.application import facts
 from fireside_import import RulebookExtraction
 
 
-def exported_module(env: Any = None) -> tuple[Any, Any, dict]:
+async def exported_module(env: Any) -> tuple[Any, Any, dict]:
     """灰港：首幕定稿且"李四在城南酒馆"被演出终止；返回 (env, seeded, module 交换文档)。"""
-    env = env or make_env()
-    sd = seed(env)
-    with env.uow() as u:
-        e = append_event(
+    sd = await seed(env)
+    async with env.write() as u:
+        e = await append_event(
             u,
-            UowCastProvider(u),
+            RepoCastProvider(u),
             channel_id=sd.channel_id,
             act_id=sd.act_id,
             kind="action",
             author=Author.seat(sd.seat_ids["周衡"]),
             content=Content(text="把李四推出了酒馆。"),
         )
-        facts.terminate_fact(u, sd.fact_ids["位置"], act_id=sd.act_id, cause="event", cause_ref=e.id)
-        tl.commit_apply(u, sd.act_id)
-        u.commit()
-    with env.uow(readonly=True) as u:
-        doc, *_ = build_document(
-            u,
-            kind="module",
-            target=ExportTarget(world_id=sd.world_id),
-            fmt="json",
-            options=ExportOptions(),
-            export_id="exp_roundtrip",
-        )
+        await facts.terminate_fact(u, sd.fact_ids["位置"], act_id=sd.act_id, cause="event", cause_ref=e.id)
+        await tl.commit_apply(u, sd.act_id)
+    async with env.read() as u:
+        doc = (
+            await build_document(
+                u,
+                kind="module",
+                target=ExportTarget(world_id=sd.world_id),
+                fmt="json",
+                options=ExportOptions(),
+                export_id="exp_roundtrip",
+            )
+        ).doc
     return env, sd, doc
 
 
@@ -54,7 +54,7 @@ class FakeExtractor:
         self.fail_on = set(fail_on)
         self.unavailable_on = set(unavailable_on)
 
-    def extract_rulebook(self, chunk_text: str, ctx: Any) -> RulebookExtraction:
+    async def extract_rulebook(self, chunk_text: str, ctx: Any) -> RulebookExtraction:
         n = len(self.calls)
         self.calls.append(chunk_text)
         if n in self.unavailable_on:
@@ -79,10 +79,10 @@ class FakeExtractor:
             }
         )
 
-    def split_scenes(self, text):  # noqa: ANN001
+    async def split_scenes(self, text):  # noqa: ANN001
         return []
 
-    def extract_scene(self, scene_text, ctx):  # noqa: ANN001
+    async def extract_scene(self, scene_text, ctx):  # noqa: ANN001
         raise NotImplementedError
 
 
@@ -92,8 +92,15 @@ def schema() -> ExchangeSchemaValidator:
 
 
 @pytest.fixture
-def module_doc() -> tuple[Any, Any, dict]:
-    return exported_module()
+async def env(tmp_path: Any) -> Any:
+    e = await make_env(tmp_path)
+    yield e
+    await e.db.dispose()
+
+
+@pytest.fixture
+async def module_doc(env: Any) -> tuple[Any, Any, dict]:
+    return await exported_module(env)
 
 
 @pytest.fixture

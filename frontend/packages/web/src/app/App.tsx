@@ -15,7 +15,7 @@ import { StagePage } from "../pages/StagePage";
 import { StudyPage } from "../pages/StudyPage";
 import { TheatrePage } from "../pages/TheatrePage";
 import { WorldPage } from "../pages/WorldPage";
-import { NoticeProvider } from "../shared/ui/notice";
+import { NoticeProvider } from "../shared/ui/NoticeProvider";
 import { ChannelLayout, ChannelScopeProvider } from "./ChannelLayout";
 import { RoleGuard } from "./RoleGuard";
 

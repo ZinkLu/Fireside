@@ -12,10 +12,11 @@ from typing import Any
 import httpx
 from fireside_llm.config import ProviderEndpoint
 from fireside_llm.errors import ProviderFailure, ProviderRejected, ProviderUnavailable
-from fireside_llm.http import guarded, make_client, raise_for_status
+from fireside_llm.http import raise_for_status
 from fireside_llm.models.spec import Availability
 
 from fireside_mediagen._providers.base import AdapterOutput, KeyFn, ProgressFn, emit
+from fireside_mediagen._providers.http import aguarded, make_async_client
 from fireside_mediagen.models.spec import MediaModelSpec
 from fireside_mediagen.options import parse_size
 from fireside_mediagen.types import GeneratedBlob, GenerationRequest, Progress
@@ -26,9 +27,11 @@ logger = logging.getLogger(__name__)
 class OpenAIImagesAdapter:
     name = "openai"
 
-    def __init__(self, endpoint: ProviderEndpoint, key_fn: KeyFn, *, transport: httpx.BaseTransport | None = None):
+    def __init__(
+        self, endpoint: ProviderEndpoint, key_fn: KeyFn, *, transport: httpx.AsyncBaseTransport | None = None
+    ) -> None:
         self.key_fn = key_fn
-        self.client = make_client(
+        self.client = make_async_client(
             endpoint.base_url or "https://api.openai.com/v1", timeout_s=endpoint.timeout_s, transport=transport
         )
 
@@ -38,7 +41,7 @@ class OpenAIImagesAdapter:
             raise ProviderUnavailable(self.name, "missing api key", reason="missing_key")
         return {"authorization": f"Bearer {key}"}
 
-    def generate(
+    async def generate(
         self,
         spec: MediaModelSpec,
         req: GenerationRequest,
@@ -57,12 +60,12 @@ class OpenAIImagesAdapter:
             ref = req.references[0]
             files = {"image": ("reference", ref.data, ref.mime)}
             data = {k: str(v) for k, v in payload.items()}
-            resp = guarded(
+            resp = await aguarded(
                 self.name,
                 lambda: self.client.post("images/edits", data=data, files=files, headers=headers, timeout=timeout_s),
             )
         else:
-            resp = guarded(
+            resp = await aguarded(
                 self.name,
                 lambda: self.client.post("images/generations", json=payload, headers=headers, timeout=timeout_s),
             )
@@ -76,7 +79,7 @@ class OpenAIImagesAdapter:
                 raw = base64.b64decode(item["b64_json"])
             elif item.get("url"):
                 url = item["url"]
-                dl = guarded(self.name, lambda u=url: self.client.get(u, timeout=timeout_s))
+                dl = await aguarded(self.name, lambda u=url: self.client.get(u, timeout=timeout_s))
                 raise_for_status(dl, self.name)
                 raw = dl.content
             else:
@@ -88,12 +91,12 @@ class OpenAIImagesAdapter:
             )
         return AdapterOutput(blobs=blobs, filtered=max(0, count - len(blobs)))
 
-    def ping(self) -> Availability:
+    async def ping(self) -> Availability:
         now = datetime.now(UTC)
         try:
             headers = self._auth()
             t0 = time.monotonic()
-            resp = guarded(self.name, lambda: self.client.get("models", headers=headers))
+            resp = await aguarded(self.name, lambda: self.client.get("models", headers=headers))
             raise_for_status(resp, self.name)
             return Availability(ok=True, latency_ms=int((time.monotonic() - t0) * 1000), detail="ok", checked_at=now)
         except ProviderUnavailable as exc:
@@ -104,5 +107,5 @@ class OpenAIImagesAdapter:
     def list_models(self) -> list[MediaModelSpec]:
         return []
 
-    def close(self) -> None:
-        self.client.close()
+    async def aclose(self) -> None:
+        await self.client.aclose()

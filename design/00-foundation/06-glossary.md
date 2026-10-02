@@ -110,7 +110,7 @@ prompt, token（"字符"可用于用量展示）, context, LLM, 模型（允许�
 | OOC | Out of Character（桌外） |
 | SSE | Server-Sent Events |
 | SRD | System Reference Document（开放授权规则书） |
-| UoW | Unit of Work（事务边界） |
+| 写事务 | `@transaction` / `transaction_scope()` 划出的写事务边界（BEGIN IMMEDIATE；取代旧的 UoW，D-056） |
 
 ## 9. 素材与画风（`19-media.md`、`18-mediagen.md`）
 

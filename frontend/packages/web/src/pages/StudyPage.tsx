@@ -14,10 +14,10 @@ function ChannelLine({ ch }: { ch: ChannelSummary }) {
   return (
     <span>
       <Link to={`/channels/${ch.id}`}>{ch.title}</Link>
-      {ch.canon_depth ? `　${terms.canon}推到${actDepthLabel(ch.canon_depth)}` : ""}
-      {ch.branch_count && ch.branch_count > 1 ? `　${ch.branch_count} 条${terms.branch}` : ""}
-      {ch.key_act_count ? `　${terms.keyAct} ${ch.key_act_count} 处` : ""}
-      {`　${terms.usageTotal} ${money(ch.usage?.cost_usd_micros)}`}
+      {ch.canon_depth ? `\u3000${terms.canon}推到${actDepthLabel(ch.canon_depth)}` : ""}
+      {ch.branch_count && ch.branch_count > 1 ? `\u3000${String(ch.branch_count)} 条${terms.branch}` : ""}
+      {ch.key_act_count ? `\u3000${terms.keyAct} ${String(ch.key_act_count)} 处` : ""}
+      {`\u3000${terms.usageTotal} ${money(ch.usage?.cost_usd_micros)}`}
     </span>
   );
 }
@@ -29,14 +29,14 @@ export function StudyPage() {
   const samples = useSamples();
   const wizardOpen = params.get("new") === "1";
   const presetWorld = params.get("world") ?? undefined;
-  const openWizard = (worldId?: string) => setParams(worldId ? { new: "1", world: worldId } : { new: "1" });
+  const openWizard = (worldId?: string) => { setParams(worldId ? { new: "1", world: worldId } : { new: "1" }); };
 
   return (
     <main>
       <h1>书房</h1>
       <p>你的世界与剧本，都在这张桌上。这一切都存在你自己的机器上——没有账号，也不需要。</p>
       <p>
-        <Button onClick={() => openWizard()}>＋ 新故事</Button> <Link to="/import">导入…</Link>
+        <Button onClick={() => { openWizard(); }}>＋ 新故事</Button> <Link to="/import">导入…</Link>
       </p>
       <QueryState q={worlds}>
         {(ws) =>
@@ -54,7 +54,7 @@ export function StudyPage() {
                     <p>人物 {w.stats?.characters ?? 0} · 设定 {w.stats?.facts ?? 0} 条 · {w.stats?.channels ?? 0} 部剧本</p>
                     {w.description ? <p>{w.description}</p> : null}
                     <List items={list} itemKey={(c) => c.id} render={(c) => <ChannelLine ch={c} />} />
-                    <Button onClick={() => openWizard(w.id)}>＋ 在{w.name}开一部新剧本</Button>
+                    <Button onClick={() => { openWizard(w.id); }}>＋ 在{w.name}开一部新剧本</Button>
                   </section>
                 );
               })}
@@ -80,7 +80,7 @@ export function StudyPage() {
           )}
         </QueryState>
       </section>
-      {wizardOpen ? <NewStoryWizard open onClose={() => setParams({})} presetWorldId={presetWorld} /> : null}
+      {wizardOpen ? <NewStoryWizard open onClose={() => { setParams({}); }} presetWorldId={presetWorld} /> : null}
     </main>
   );
 }

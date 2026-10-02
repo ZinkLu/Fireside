@@ -37,6 +37,16 @@ class World:
 
 
 @dataclass(frozen=True, kw_only=True)
+class WorldStats:
+    """世界卡片上的计数（活跃人物 / 活跃实体 / 世界层设定 / 未归档剧本）。"""
+
+    characters: int = 0
+    entities: int = 0
+    facts: int = 0
+    channels: int = 0
+
+
+@dataclass(frozen=True, kw_only=True)
 class CharacterProfile:
     entity_id: str
     persona: str = ""
@@ -45,6 +55,21 @@ class CharacterProfile:
     initial_beliefs: tuple[str, ...] = ()
     play_notes: str = ""
     sheet: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class ProfilePatch:
+    """角色档案的部分更新：``None`` = 不改这一项。"""
+
+    persona: str | None = None
+    voice: str | None = None
+    motivation: str | None = None
+    initial_beliefs: tuple[str, ...] | None = None
+    play_notes: str | None = None
+    sheet: dict[str, Any] | None = None  # 规则书角色卡：形状由规则引擎决定（开放结构）
+
+    def is_empty(self) -> bool:
+        return all(getattr(self, f) is None for f in self.__dataclass_fields__)
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -77,19 +77,12 @@ class ActorInstance(AgentInstance):
             if line
         )
 
-    def take_turn(
-        self, context_text: str, seat: SeatInfo, hints: TurnHints, ctx: CallContext
-    ) -> InstanceResult[TurnOutput]:
-        from fireside_llm._pai import run_sync
-
-        return run_sync(self.atake_turn(context_text, seat, hints, ctx))
-
-    async def atake_turn(
+    async def take_turn(
         self, context_text: str, seat: SeatInfo, hints: TurnHints, ctx: CallContext
     ) -> InstanceResult[TurnOutput]:
         present = "、".join(f"{p.name}（席位 {p.seat_id}）" for p in hints.present)
         lens = hints.lens
-        recent_inner = tuple(lens.recent_inner(3)) if lens is not None else ()
+        recent_inner = tuple(await lens.recent_inner(3)) if lens is not None else ()
         moment = f"{hints.scope_label}；在场：{present or '只有你'}"
         inner_ctx = InnerContext(
             name=seat.name,
@@ -123,7 +116,7 @@ class ActorInstance(AgentInstance):
             )
             if part
         )
-        return await self.arun(
+        return await self.run(
             prompt=prompt, base_instructions=self._base(seat, hints), output_type=TurnOutput, deps=deps
         )
 
@@ -136,17 +129,19 @@ class DirectorInstance(AgentInstance):
         "绝不写台词；不要透露给其他演员的指令；占位符（如'必须有人背叛'）缺省不指派给具体的人。"
     )
 
-    def instruct(self, direction_text: str, placeholders: str, digest_text: str, seat: SeatInfo, deps: TurnDeps) -> str:
+    async def instruct(
+        self, direction_text: str, placeholders: str, digest_text: str, seat: SeatInfo, deps: TurnDeps
+    ) -> str:
         prompt = (
             f"本幕方向：{direction_text}\n占位：{placeholders or '无'}\n\n{digest_text}\n\n"
             f"这段指令给：{seat.name}（{seat.persona}）"
         )
-        res = self.run(prompt=prompt, base_instructions=self.BASE, output_type=InstructionOut, deps=deps)
+        res = await self.run(prompt=prompt, base_instructions=self.BASE, output_type=InstructionOut, deps=deps)
         return res.output.instruction.strip() or f"这一幕里，{seat.name}按自己的想法行动。"
 
-    def pick_next(self, digest_text: str, candidates: Sequence[SeatInfo], deps: TurnDeps) -> str:
+    async def pick_next(self, digest_text: str, candidates: Sequence[SeatInfo], deps: TurnDeps) -> str:
         prompt = digest_text + "\n\n下一个由谁行动？候选：" + "、".join(f"{c.name}={c.seat_id}" for c in candidates)
-        res = self.run(
+        res = await self.run(
             prompt=prompt,
             base_instructions="你是导演，决定下一个由谁行动。只回答候选里的一个席位 id。",
             output_type=PickOut,
@@ -164,8 +159,8 @@ class NarratorInstance(AgentInstance):
         "interlude": "你是旁白。用一两句话承接刚才发生的事。",
     }
 
-    def narrate(self, kind: str, source_text: str, digest_text: str, deps: TurnDeps) -> str:
-        res = self.run(
+    async def narrate(self, kind: str, source_text: str, digest_text: str, deps: TurnDeps) -> str:
+        res = await self.run(
             prompt=f"{source_text}\n\n{digest_text}",
             base_instructions=self.BASES.get(kind, "你是旁白。"),
             output_type=NarrationOut,
@@ -190,7 +185,7 @@ class SummarizerInstance(AgentInstance):
         ]
     )
 
-    def summarize(
+    async def summarize(
         self,
         direction_text: str,
         event_lines: Sequence[str],
@@ -206,7 +201,7 @@ class SummarizerInstance(AgentInstance):
                 "实体：" + "；".join(entity_index),
             ]
         )
-        return self.run(prompt=prompt, base_instructions=self.BASE, output_type=SummaryOut, deps=deps)
+        return await self.run(prompt=prompt, base_instructions=self.BASE, output_type=SummaryOut, deps=deps)
 
 
 class DirectionAssistantInstance(AgentInstance):
@@ -217,21 +212,23 @@ class DirectionAssistantInstance(AgentInstance):
         "给意图不给台词；每条一两句。axis_value 必须原样取自允许的取值。"
     )
 
-    def suggest(self, axis: str, values: Sequence[str], digest_text: str, deps: TurnDeps) -> SuggestionsOut:
+    async def suggest(self, axis: str, values: Sequence[str], digest_text: str, deps: TurnDeps) -> SuggestionsOut:
         prompt = f"分歧方向：{axis}\n允许的取值：{'、'.join(values)}\n\n{digest_text}"
-        return self.run(prompt=prompt, base_instructions=self.BASE, output_type=SuggestionsOut, deps=deps).output
+        return (
+            await self.run(prompt=prompt, base_instructions=self.BASE, output_type=SuggestionsOut, deps=deps)
+        ).output
 
 
 class DriverInstance(AgentInstance):
     purpose = "driver_autopilot"
 
-    def propose(self, kind: str, digest_text: str, deps: TurnDeps) -> DirectionOut:
+    async def propose(self, kind: str, digest_text: str, deps: TurnDeps) -> DirectionOut:
         base = "你坐在驱动席上，为下一幕写方向。" + (
             "写成目的地：这一幕要走到哪里，给意图不给台词。"
             if kind == "destination"
             else "写成障碍：这一幕角色们要面对什么局面，不规定他们怎么应对。"
         )
-        return self.run(prompt=digest_text, base_instructions=base, output_type=DirectionOut, deps=deps).output
+        return (await self.run(prompt=digest_text, base_instructions=base, output_type=DirectionOut, deps=deps)).output
 
 
 __all__ = [

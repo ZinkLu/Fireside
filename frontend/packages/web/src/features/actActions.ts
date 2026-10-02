@@ -44,6 +44,6 @@ export function useRunMutations(actId: string) {
     skip: useAction((v: { runId: string; seatId: string; mode: "skip" | "let_agent" }) =>
       c.POST<Run>(`/runs/${v.runId}/skip-turn`, { body: { seat_id: v.seatId, mode: v.mode } }), { invalidate: keys }),
     humanTurn: useAction((v: { runId: string; seatId: string; speech?: string; action?: string }) =>
-      c.POST<Run>(`/runs/${v.runId}/human-turn`, { body: { seat_id: v.seatId, speech: v.speech || undefined, action: v.action || undefined } }), { invalidate: keys }),
+      c.POST<Run>(`/runs/${v.runId}/human-turn`, { body: { seat_id: v.seatId, speech: v.speech === "" ? undefined : v.speech, action: v.action === "" ? undefined : v.action } }), { invalidate: keys }),
   };
 }

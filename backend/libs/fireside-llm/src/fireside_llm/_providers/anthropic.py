@@ -21,7 +21,9 @@ logger = logging.getLogger(__name__)
 class AnthropicAdapter:
     name = "anthropic"
 
-    def __init__(self, endpoint: ProviderEndpoint, key_fn: KeyFn, *, transport: httpx.BaseTransport | None = None):
+    def __init__(
+        self, endpoint: ProviderEndpoint, key_fn: KeyFn, *, transport: httpx.BaseTransport | None = None
+    ) -> None:
         self.endpoint = endpoint
         self.key_fn = key_fn
         self.client = make_client(

@@ -9,6 +9,7 @@ import fireside_access as acc
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 
+from fireside_server.container import Container
 from fireside_server.deps import View, author_view, get_container, view_dep, write
 from fireside_server.dto import j
 
@@ -26,11 +27,11 @@ class ClaimIn(BaseModel):
 
 
 @router.get("/me", operation_id="access_me")
-def me(request: Request, c=Depends(get_container), view: View = Depends(view_dep)) -> dict[str, Any]:
+async def me(request: Request, c: Container = Depends(get_container), view: View = Depends(view_dep)) -> dict[str, Any]:
     principal = getattr(request.state, "principal", None)
-    with write(c) as u:
-        principal = principal or acc.ensure_owner(u)
-        vc = acc.resolve_view(
+    async with write(c) as u:
+        principal = principal or await acc.ensure_owner(u)
+        vc = await acc.resolve_view(
             u,
             principal=principal,
             as_seat=view.seat_id if not view.is_author else None,
@@ -48,29 +49,29 @@ def me(request: Request, c=Depends(get_container), view: View = Depends(view_dep
 
 
 @router.post("/channels/{channel_id}/invites", status_code=201, operation_id="access_invite")
-def create_invite(
-    channel_id: str, body: InviteIn, c=Depends(get_container), _: View = Depends(author_view)
+async def create_invite(
+    channel_id: str, body: InviteIn, c: Container = Depends(get_container), _: View = Depends(author_view)
 ) -> dict[str, Any]:
     from datetime import timedelta
 
     svc = acc.InviteService(c.config.access)
-    with write(c) as u:
-        inv, url = svc.create(
+    async with write(c) as u:
+        inv, url = await svc.create(
             u, channel_id, body.seat_id, timedelta(days=body.expires_in_days) if body.expires_in_days else None
         )
     return {"invite": j(inv), "url": url}
 
 
 @router.post("/invites/{token}/claim", operation_id="access_claim")
-def claim(token: str, body: ClaimIn, request: Request, c=Depends(get_container)) -> dict[str, Any]:
+async def claim(token: str, body: ClaimIn, request: Request, c: Container = Depends(get_container)) -> dict[str, Any]:
     c.claim_limiter.check(request.client.host if request.client else "unknown")
-    with write(c) as u:
-        res = acc.InviteService(c.config.access).claim(u, token, body.display_name)
+    async with write(c) as u:
+        res = await acc.InviteService(c.config.access).claim(u, token, body.display_name)
     return {"token": res.token, "principal": j(res.principal), "session": j(res.session)}
 
 
 @router.delete("/invites/{invite_id}", status_code=204, operation_id="access_invite_delete")
-def revoke(invite_id: str, c=Depends(get_container), _: View = Depends(author_view)) -> Response:
-    with write(c) as u:
-        acc.InviteService(c.config.access).revoke(u, invite_id)
+async def revoke(invite_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)) -> Response:
+    async with write(c) as u:
+        await acc.InviteService(c.config.access).revoke(u, invite_id)
     return Response(status_code=204)

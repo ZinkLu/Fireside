@@ -3,51 +3,53 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 from fireside_kernel.errors import NotFound, ValidationError, VisibilityDenied
 from fireside_kernel.ids import new_principal_id
 
 from fireside_access.application.tokens import constant_time_eq, hash_token, parse_bearer
 from fireside_access.domain.model import Authenticated, AuthRequired, Principal, Session, ViewContext, ViewKind
+from fireside_access.domain.ports import AccessRepos
 
 logger = logging.getLogger(__name__)
 
 
-def ensure_owner(uow: Any) -> Principal:
+async def ensure_owner(repos: AccessRepos) -> Principal:
     """单机缺省的隐含拥有者；首次调用时创建。"""
-    p = uow.principals.get_owner()
+    p = await repos.principals.get_owner()
     if p is not None:
         return p
-    p = Principal(id=new_principal_id(), kind="owner", display_name="拥有者", created_at=uow.clock.now())
-    uow.principals.add(p)
+    p = Principal(id=new_principal_id(), kind="owner", display_name="拥有者", created_at=repos.clock.now())
+    await repos.principals.add(p)
     logger.info("owner principal created id=%s", p.id)
     return p
 
 
-def authenticate(uow: Any, *, authorization: str | None, remote_is_loopback: bool, token: str | None) -> Authenticated:
+async def authenticate(
+    repos: AccessRepos, *, authorization: str | None, remote_is_loopback: bool, token: str | None
+) -> Authenticated:
     """回环且未配置口令 → owner；Bearer == 口令（常量时间）→ owner；否则按会话哈希找客人；都不是 → E_AUTH_REQUIRED。"""
     bearer = parse_bearer(authorization)
     if bearer is None:
         if remote_is_loopback and not token:
-            return Authenticated(principal=ensure_owner(uow))
+            return Authenticated(principal=await ensure_owner(repos))
         logger.info("auth required: no bearer (loopback=%s, token configured=%s)", remote_is_loopback, bool(token))
         raise AuthRequired()
     if token and constant_time_eq(bearer, token):
-        return Authenticated(principal=ensure_owner(uow))
-    session = uow.sessions.get_by_token_hash(hash_token(bearer))
-    if session is None or session.expires_at <= uow.clock.now():
+        return Authenticated(principal=await ensure_owner(repos))
+    session = await repos.sessions.get_by_token_hash(hash_token(bearer))
+    if session is None or session.expires_at <= repos.clock.now():
         logger.info("auth required: unknown or expired session")
         raise AuthRequired()
-    p = uow.principals.get(session.principal_id)
+    p = await repos.principals.get(session.principal_id)
     if p is None:
         logger.warning("session %s… points to missing principal %s", session.token_hash[:8], session.principal_id)
         raise AuthRequired()
     return Authenticated(principal=p, session=session)
 
 
-def resolve_view(
-    uow: Any,
+async def resolve_view(
+    repos: AccessRepos,
     *,
     principal: Principal,
     as_seat: str | None,
@@ -59,13 +61,13 @@ def resolve_view(
     guest：忽略 as_seat，强制绑定席位；剧本不匹配 / 席位已不归此人 → E_VISIBILITY_DENIED。
     """
     if principal.kind == "guest":
-        sess = session or uow.sessions.latest_for_principal(principal.id)
+        sess = session or await repos.sessions.latest_for_principal(principal.id)
         bound = sess.bound_seat_id if sess else None
         if as_seat and as_seat != bound:
             logger.debug("guest %s requested as_seat=%s; ignored (bound=%s)", principal.id, as_seat, bound)
         if not bound:
             raise VisibilityDenied("这个身份没有可用的席位")
-        seat = uow.seats.get(bound)
+        seat = await repos.seats.get(bound)
         if seat is None:
             raise NotFound("seat", bound)
         if channel_id and seat.channel_id != channel_id:
@@ -83,7 +85,7 @@ def resolve_view(
         )
     if not as_seat:
         return ViewContext(principal=principal, channel_id=channel_id, view=ViewKind.author)
-    seat = uow.seats.get(as_seat)
+    seat = await repos.seats.get(as_seat)
     if seat is None or (channel_id is not None and seat.channel_id != channel_id):
         raise NotFound("seat", as_seat)
     if seat.role == "driver":

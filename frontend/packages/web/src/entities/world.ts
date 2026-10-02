@@ -14,13 +14,13 @@ export function useWorlds() {
 }
 export function useWorld(id: string | undefined) {
   const c = useClient();
-  return useQuery({ queryKey: qk.world(id ?? ""), queryFn: () => c.GET<World>(`/worlds/${id}`), enabled: Boolean(id) });
+  return useQuery({ queryKey: qk.world(id ?? ""), queryFn: () => c.GET<World>(`/worlds/${String(id)}`), enabled: Boolean(id) });
 }
 export function useEntities(worldId: string | undefined, kind?: string) {
   const c = useClient();
   return useQuery({
     queryKey: qk.entities(worldId ?? "", kind),
-    queryFn: () => c.GET<Entity[]>(`/worlds/${worldId}/entities`, { query: { kind } }),
+    queryFn: () => c.GET<Entity[]>(`/worlds/${String(worldId)}/entities`, { query: { kind } }),
     enabled: Boolean(worldId),
   });
 }
@@ -28,19 +28,19 @@ export function useFacts(worldId: string | undefined, params: Record<string, str
   const c = useClient();
   return useQuery({
     queryKey: qk.facts(worldId ?? "", params, asSeat),
-    queryFn: () => c.GET<Fact[]>(`/worlds/${worldId}/facts`, { query: params }),
+    queryFn: () => c.GET<Fact[]>(`/worlds/${String(worldId)}/facts`, { query: params }),
     enabled: Boolean(worldId) && enabled,
   });
 }
 export function useFactDetail(id: string | null) {
   const c = useClient();
-  return useQuery({ queryKey: qk.fact(id ?? ""), queryFn: () => c.GET<FactDetail>(`/facts/${id}`), enabled: Boolean(id) });
+  return useQuery({ queryKey: qk.fact(id ?? ""), queryFn: () => c.GET<FactDetail>(`/facts/${String(id)}`), enabled: Boolean(id) });
 }
 export function useGraph(worldId: string | undefined, branch: string | null, asSeat: AsSeat) {
   const c = useClient();
   return useQuery({
     queryKey: qk.graph(worldId ?? "", branch, asSeat),
-    queryFn: () => c.GET<GraphView>(`/worlds/${worldId}/graph`, { query: { branch: branch ?? undefined } }),
+    queryFn: () => c.GET<GraphView>(`/worlds/${String(worldId)}/graph`, { query: { branch: branch ?? undefined } }),
     enabled: Boolean(worldId),
   });
 }

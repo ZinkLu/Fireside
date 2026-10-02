@@ -8,21 +8,24 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import httpx
 from fireside_llm.errors import ProviderFailure, ProviderRejected
-from fireside_llm.http import guarded, make_client, raise_for_status
+from fireside_llm.http import raise_for_status
 from fireside_llm.models.spec import Availability
+from fireside_llm.retry import Sleep, default_sleep
 
-from fireside_mediagen._providers.base import AdapterOutput, ProgressFn, emit, image_dims, sniff_mime
+from fireside_mediagen._providers.base import AdapterOutput, ProgressFn, emit, probe_image_dims, sniff_mime
+from fireside_mediagen._providers.http import aguarded, make_async_client
 from fireside_mediagen.config import ComfyUIEndpoint
 from fireside_mediagen.models.catalog import option_from_dict
 from fireside_mediagen.models.spec import MediaModelSpec, OptionSpec, PriceRule
@@ -69,16 +72,16 @@ class ComfyUIAdapter:
         endpoint: ComfyUIEndpoint,
         workflows_dir: Path,
         *,
-        transport: httpx.BaseTransport | None = None,
-        sleep: Callable[[float], None] = time.sleep,
+        transport: httpx.AsyncBaseTransport | None = None,
+        sleep: Sleep = default_sleep,
         poll_interval_s: float = 2.0,
-    ):
+    ) -> None:
         self.endpoint = endpoint
         self.name = comfy_provider_name(endpoint.name)
         self.workflows_dir = workflows_dir
         self.sleep = sleep
         self.poll_interval_s = poll_interval_s
-        self.client = make_client(endpoint.base_url, timeout_s=endpoint.timeout_s, transport=transport)
+        self.client = make_async_client(endpoint.base_url, timeout_s=endpoint.timeout_s, transport=transport)
 
     # ------------------------------------------------------------ 模板
     def _load(self, path: Path) -> tuple[dict[str, Any], dict[str, Any]] | None:
@@ -140,7 +143,7 @@ class ComfyUIAdapter:
         return specs
 
     # ------------------------------------------------------------ 生成
-    def generate(
+    async def generate(
         self,
         spec: MediaModelSpec,
         req: GenerationRequest,
@@ -149,13 +152,14 @@ class ComfyUIAdapter:
         on_progress: ProgressFn,
         timeout_s: float,
     ) -> AdapterOutput:
-        loaded = self._load(Path(spec.meta.get("template") or self.workflows_dir / f"{spec.api_model}.json"))
+        template = Path(spec.meta.get("template") or self.workflows_dir / f"{spec.api_model}.json")
+        loaded = await asyncio.to_thread(self._load, template)  # 本地文件读取，不占事件循环
         if loaded is None:
             raise ProviderRejected(self.name, f"workflow template {spec.api_model} unusable", status=None)
         _, workflow = loaded
         w, h = parse_size(options.get("size"), (1024, 1024))
         blobs: list[GeneratedBlob] = []
-        base_seed = req.prompt.seed if req.prompt.seed is not None else int(uuid.uuid4().int % 2**31)
+        base_seed = req.prompt.seed if req.prompt.seed is not None else uuid.uuid4().int % 2**31
         for i in range(count):
             values = {
                 "prompt": req.prompt.text,
@@ -166,14 +170,14 @@ class ComfyUIAdapter:
                 "duration_s": options.get("duration_s", 10),
             }
             body = {"prompt": substitute(workflow, values), "client_id": "fireside"}
-            resp = guarded(self.name, lambda b=body: self.client.post("/prompt", json=b, timeout=timeout_s))
+            resp = await aguarded(self.name, lambda b=body: self.client.post("/prompt", json=b, timeout=timeout_s))
             raise_for_status(resp, self.name)
             prompt_id = resp.json().get("prompt_id")
             emit(on_progress, Progress(stage="submitted", done=i, total=count))
             logger.info("comfyui prompt %s queued on %s", prompt_id, self.endpoint.name)
 
-            def check(pid: str = prompt_id) -> dict[str, Any] | None:
-                r = guarded(self.name, lambda: self.client.get(f"/history/{pid}"))
+            async def check(pid: str = prompt_id) -> dict[str, Any] | None:
+                r = await aguarded(self.name, lambda: self.client.get(f"/history/{pid}"))
                 raise_for_status(r, self.name)
                 data = r.json().get(pid)
                 if not data:
@@ -183,7 +187,7 @@ class ComfyUIAdapter:
                     raise ProviderRejected(self.name, "workflow execution failed", reason="request")
                 return data if data.get("outputs") else None
 
-            hist = poll_until(
+            hist = await poll_until(
                 check,
                 provider=self.name,
                 interval_s=self.poll_interval_s,
@@ -200,12 +204,14 @@ class ComfyUIAdapter:
                             "subfolder": f.get("subfolder", ""),
                             "type": f.get("type", "output"),
                         }
-                        dl = guarded(self.name, lambda p=params: self.client.get("/view", params=p, timeout=timeout_s))
+                        dl = await aguarded(
+                            self.name, lambda p=params: self.client.get("/view", params=p, timeout=timeout_s)
+                        )
                         raise_for_status(dl, self.name)
                         data = dl.content
                         mime = sniff_mime(data) or dl.headers.get("content-type", "application/octet-stream")
                         if spec.modality == Modality.image:
-                            iw, ih = image_dims(data)
+                            iw, ih = await probe_image_dims(data)
                             blobs.append(
                                 GeneratedBlob(
                                     data=data,
@@ -229,15 +235,15 @@ class ComfyUIAdapter:
                             )
         return AdapterOutput(blobs=blobs)
 
-    def ping(self) -> Availability:
+    async def ping(self) -> Availability:
         now = datetime.now(UTC)
         t0 = time.monotonic()
         try:
-            resp = guarded(self.name, lambda: self.client.get("/system_stats"))
+            resp = await aguarded(self.name, lambda: self.client.get("/system_stats"))
             raise_for_status(resp, self.name)
         except ProviderFailure:
             return Availability(ok=False, detail="unreachable", checked_at=now)
         return Availability(ok=True, latency_ms=int((time.monotonic() - t0) * 1000), detail="ok", checked_at=now)
 
-    def close(self) -> None:
-        self.client.close()
+    async def aclose(self) -> None:
+        await self.client.aclose()

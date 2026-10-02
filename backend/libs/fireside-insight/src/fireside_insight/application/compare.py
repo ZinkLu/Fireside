@@ -8,7 +8,6 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import replace
-from typing import Any
 
 from fireside_kernel.errors import NotFound, ValidationError
 from fireside_kernel.text import act_no_zh, sha256_hex
@@ -17,6 +16,7 @@ from fireside_world.domain.model import Fact
 
 from fireside_insight.application.cache_keys import compare_key
 from fireside_insight.application.common import (
+    EventsByAct,
     WorldFacts,
     cache_get,
     cache_put,
@@ -36,7 +36,7 @@ from fireside_insight.domain.compare import (
     fates,
     terminal_diffs,
 )
-from fireside_insight.domain.ports import DerivedCache
+from fireside_insight.domain.ports import DerivedCache, InsightRepos
 from fireside_insight.domain.state import (
     EquivalenceClass,
     StateKey,
@@ -49,8 +49,8 @@ from fireside_insight.domain.state import (
 logger = logging.getLogger(__name__)
 
 
-def _branch(uow: Any, branch_id: str, channel_id: str) -> Branch:
-    b = uow.branches.get(branch_id)
+async def _branch(repos: InsightRepos, branch_id: str, channel_id: str) -> Branch:
+    b = await repos.branches.get(branch_id)
     if b is None:
         raise NotFound("branch", branch_id)
     if b.channel_id != channel_id:
@@ -64,9 +64,10 @@ def _head(b: Branch, lineage: Sequence[Act]) -> BranchHead:
     return BranchHead(branch_id=b.id, name=b.name, tip_act_id=b.tip_act_id or "", depth=len(lineage))
 
 
-def equivalence_for(uow: Any, wf: WorldFacts, config: InsightConfig) -> EquivalenceClass:
+async def equivalence_for(repos: InsightRepos, wf: WorldFacts, config: InsightConfig) -> EquivalenceClass:
     """缺省按规范化语句哈希；开启嵌入合并时只读**已缓存**的嵌入，缺失即回退哈希（绝不发起嵌入计算）。"""
-    if not (config.embedding_merge and config.embedding_model):
+    model = config.embedding_model
+    if not (config.embedding_merge and model):
         return default_equivalence
     stmts = sorted({f.statement for f in wf.facts if f.structured is None})
     if not stmts:
@@ -74,11 +75,11 @@ def equivalence_for(uow: Any, wf: WorldFacts, config: InsightConfig) -> Equivale
     hashes = {sha256_hex(s): s for s in stmts}
     try:
         # llm 的嵌入缓存：键 (sha256(text), model)；只读，缺失即缺失
-        got = uow.embedding_cache.get_many([(h, config.embedding_model) for h in hashes])
+        got = await repos.embedding_cache.get_many([(h, model) for h in hashes])
     except Exception:  # noqa: BLE001 - 缓存读取不可用时回退哈希
         logger.warning("embedding cache unavailable; statement equivalence falls back to hashes", exc_info=True)
         return default_equivalence
-    vectors = {hashes[k[0]]: list(v) for k, v in dict(got or {}).items() if k[0] in hashes}
+    vectors = {hashes[h]: list(v) for (h, _m), v in got.items() if h in hashes}
     classes = merge_equivalence(stmts, vectors, config.embedding_merge_threshold)
     logger.debug("embedding merge: statements=%d cached_vectors=%d", len(stmts), len(vectors))
 
@@ -93,7 +94,7 @@ def _states(
     lin: Sequence[Act],
     depths: Sequence[int],
     wf: WorldFacts,
-    events: dict[str, list[Any]],
+    events: EventsByAct,
     eq: EquivalenceClass,
 ) -> dict[int, frozenset[StateKey]]:
     ids = [a.id for a in lin]
@@ -105,12 +106,12 @@ def _states(
     return out
 
 
-def compute_comparison(
-    uow: Any, channel_id: str, a: Branch, b: Branch, wf: WorldFacts, config: InsightConfig
+async def compute_comparison(
+    repos: InsightRepos, channel_id: str, a: Branch, b: Branch, wf: WorldFacts, config: InsightConfig
 ) -> Comparison:
-    ch = get_channel(uow, channel_id)
-    la = list(uow.acts.lineage(a.tip_act_id))
-    lb = list(uow.acts.lineage(b.tip_act_id))
+    ch = await get_channel(repos, channel_id)
+    la = list(await repos.acts.lineage(a.tip_act_id or ""))
+    lb = list(await repos.acts.lineage(b.tip_act_id or ""))
     fork_depth = 0
     for x, y in zip(la, lb, strict=False):
         if x.id != y.id:
@@ -130,15 +131,15 @@ def compute_comparison(
         notes.append(f"另一条推到{act_no_zh(max(len(la), len(lb)))}后可继续逐幕对照")
 
     ids = [x.id for x in la] + [y.id for y in lb if y.id not in {x.id for x in la}]
-    events = events_by_act(uow, ids)
-    eq = equivalence_for(uow, wf, config)
+    events = await events_by_act(repos, ids)
+    eq = await equivalence_for(repos, wf, config)
     sa = _states(ch.id, la, [*depths, len(la)], wf, events, eq)
     sb = _states(ch.id, lb, [*depths, len(lb)], wf, events, eq)
     per_depth = decay_series(sa, sb, depths)
 
     fa = wf.effective(ch.id, [x.id for x in la])
     fb = wf.effective(ch.id, [y.id for y in lb])
-    table = name_table(uow, ch.world_id)
+    table = await name_table(repos, ch.world_id)
 
     def entity_of(f: Fact) -> str | None:
         if f.structured is not None:
@@ -163,7 +164,7 @@ def compute_comparison(
         facts_a=fa,
         facts_b=fb,
     )
-    chars = [e.id for e in uow.entities.list(ch.world_id, kind="character", include_archived=True)]
+    chars = [e.id for e in await repos.entities.list(ch.world_id, kind="character", include_archived=True)]
     fate = fates(sa[len(la)], sb[len(lb)], chars)
     result = Comparison(
         channel_id=ch.id,
@@ -191,24 +192,32 @@ def compute_comparison(
     return result
 
 
-def compare(
-    uow: Any, channel_id: str, a: str, b: str, *, config: InsightConfig | None = None, cache: DerivedCache | None = None
+async def compare(
+    repos: InsightRepos,
+    channel_id: str,
+    a: str,
+    b: str,
+    *,
+    config: InsightConfig | None = None,
+    cache: DerivedCache | None = None,
 ) -> Comparison:
     """``GET /channels/{id}/compare?a=&b=``。0 次模型调用；按 (tips, 世界修订号) 缓存。"""
     cfg = config or InsightConfig()
     logger.info("compare channel=%s a=%s b=%s", channel_id, a, b)
     if a == b:
         raise ValidationError("请选两条不同的线来对照", {"a": a, "b": b})
-    ch = get_channel(uow, channel_id)
-    ba, bb = _branch(uow, a, channel_id), _branch(uow, b, channel_id)
-    wf = load_world_facts(uow, ch.world_id, ch.id)
+    ch = await get_channel(repos, channel_id)
+    ba = await _branch(repos, a, channel_id)
+    bb = await _branch(repos, b, channel_id)
+    wf = await load_world_facts(repos, ch.world_id, ch.id)
     key = compare_key(ch.id, ba.tip_act_id or "", bb.tip_act_id or "", wf.revision, cfg)
-    raw = cache_get(uow, cache, key)
+    raw = await cache_get(repos, cache, key)
     if raw is not None:
         hit = load(Comparison, raw)
         if hit is not None:
             logger.info("compare cache hit key=%s", key)
             return replace(hit, a=replace(hit.a, name=ba.name), b=replace(hit.b, name=bb.name))
-    result = compute_comparison(uow, ch.id, ba, bb, wf, cfg)
-    cache_put(uow, cache, key, dump(Comparison, result), ba.tip_act_id)
+    logger.debug("compare cache miss key=%s", key)
+    result = await compute_comparison(repos, ch.id, ba, bb, wf, cfg)
+    await cache_put(repos, cache, key, dump(Comparison, result), ba.tip_act_id)
     return result

@@ -5,7 +5,7 @@ import { useMoney } from "../entities/money";
 import { useWorld } from "../entities/world";
 import { useChannelScope } from "../shared/view/channelScope";
 
-const NAV: Array<{ to: string; label: string; feature?: Feature }> = [
+const NAV: { to: string; label: string; feature?: Feature }[] = [
   { to: "", label: "舞台" },
   { to: "lines", label: terms.branch, feature: "lines" },
   { to: "compare", label: terms.compare, feature: "compare" },
@@ -40,7 +40,7 @@ export function ChannelTopBar() {
         ))}
       </nav>
       <div>
-        {showUsage ? <span>{terms.usageTotal} {money(usage?.cost_usd_micros)}　</span> : null}
+        {showUsage ? <span>{terms.usageTotal} {money(usage?.cost_usd_micros)}{"\u3000"}</span> : null}
         <span>{viewMode.kind === "author" ? terms.authorView : `${viewMode.displayName} · 你在演`}</span>
       </div>
     </header>

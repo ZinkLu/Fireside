@@ -30,7 +30,7 @@ export function useAgentTrace(traceId: string | null | undefined) {
   const c = useClient();
   return useQuery({
     queryKey: qk.agentTrace(traceId ?? ""),
-    queryFn: () => c.GET<AgentTrace>(`/agent-traces/${traceId}`),
+    queryFn: () => c.GET<AgentTrace>(`/agent-traces/${String(traceId)}`),
     enabled: Boolean(traceId),
     staleTime: Infinity,
   });

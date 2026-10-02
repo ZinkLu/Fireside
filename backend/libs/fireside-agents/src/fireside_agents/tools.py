@@ -17,6 +17,7 @@ from pydantic_ai import RunContext, Tool
 from fireside_agents.config import AgentsConfig
 from fireside_agents.model import TOOL_PERSPECTIVE, AgentProfile, ToolCallRecord
 from fireside_agents.monologue import InnerContext, InnerVoice
+from fireside_agents.ports import AuthorLens, SeatLens
 
 logger = logging.getLogger(__name__)
 
@@ -30,8 +31,8 @@ class TurnDeps:
     profile: AgentProfile
     ctx: CallContext
     config: AgentsConfig
-    seat_lens: Any = None  # SeatLens
-    author_lens: Any = None  # AuthorLens
+    seat_lens: SeatLens | None = None
+    author_lens: AuthorLens | None = None
     inner_voice: InnerVoice | None = None
     inner_context: InnerContext | None = None
     tool_calls: list[ToolCallRecord] = field(default_factory=list)
@@ -94,7 +95,7 @@ async def recall(ctx: RunContext[TurnDeps], query: str) -> list[str]:
     async def run() -> list[str]:
         if deps.seat_lens is None:
             return []
-        return deps.seat_lens.recall(query, deps.config.recall_limit)
+        return await deps.seat_lens.recall(query, deps.config.recall_limit)
 
     return await _traced(deps, "recall", {"query": query}, run)
 
@@ -106,7 +107,7 @@ async def what_i_know_about(ctx: RunContext[TurnDeps], name: str) -> list[str]:
     async def run() -> list[str]:
         if deps.seat_lens is None:
             return []
-        return deps.seat_lens.known_about(name, deps.config.known_limit)
+        return await deps.seat_lens.known_about(name, deps.config.known_limit)
 
     return await _traced(deps, "what_i_know_about", {"name": name}, run)
 
@@ -116,7 +117,7 @@ async def look_around(ctx: RunContext[TurnDeps]) -> str:
     deps = ctx.deps
 
     async def run() -> str:
-        return deps.seat_lens.surroundings() if deps.seat_lens is not None else ""
+        return await deps.seat_lens.surroundings() if deps.seat_lens is not None else ""
 
     return await _traced(deps, "look_around", {}, run)
 
@@ -127,7 +128,7 @@ async def seat_profile(ctx: RunContext[TurnDeps], name: str) -> str:
     deps = ctx.deps
 
     async def run() -> str:
-        return deps.author_lens.seat_profile(name) if deps.author_lens is not None else ""
+        return await deps.author_lens.seat_profile(name) if deps.author_lens is not None else ""
 
     return await _traced(deps, "seat_profile", {"name": name}, run)
 
@@ -139,7 +140,7 @@ async def search_facts(ctx: RunContext[TurnDeps], query: str) -> list[str]:
     async def run() -> list[str]:
         if deps.author_lens is None:
             return []
-        return deps.author_lens.search_facts(query, deps.config.known_limit)
+        return await deps.author_lens.search_facts(query, deps.config.known_limit)
 
     return await _traced(deps, "search_facts", {"query": query}, run)
 
@@ -152,7 +153,8 @@ REGISTRY: dict[str, Callable[..., Awaitable[Any]]] = {
     "seat_profile": seat_profile,
     "search_facts": search_facts,
 }
-assert set(REGISTRY) == set(TOOL_PERSPECTIVE), "工具目录与视角表不一致"
+if set(REGISTRY) != set(TOOL_PERSPECTIVE):  # pragma: no cover - 导入期自检
+    raise RuntimeError("工具目录与视角表不一致")
 
 
 def build_tools(names: tuple[str, ...]) -> list[Tool[TurnDeps]]:

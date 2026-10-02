@@ -1,6 +1,6 @@
 // SSE：fetch + ReadableStream 解析（不用 EventSource，以便携带 Authorization）；
 // 退避重连（1s,2s,4s…≤30s，±20% 抖动）、Last-Event-ID 续传、心跳看门狗（20-frontend/02 §4.3）。
-import { ApiError, errorFromResponse } from "./errors";
+import { type ApiError, errorFromResponse } from "./errors";
 import type { FiresideClient } from "./client";
 import type { BranchId, ChannelId, SeatId, StreamEvent, WorldId, WorldStreamEvent } from "./types";
 
@@ -67,27 +67,34 @@ export interface Subscription {
   close(): void;
 }
 
-function openStream<E extends { type: string; data: unknown }>(
+/** 线上收到的原始事件：type 取自 SSE event 名，data 为解析后的 JSON 信封。 */
+interface RawStreamEvent {
+  type: string;
+  data: Record<string, unknown>;
+}
+
+function openStream(
   client: FiresideClient,
   path: string,
   query: Record<string, string | undefined>,
   opts: { lastEventId?: string; signal?: AbortSignal; heartbeatTimeoutMs?: number },
-  handler: (e: E) => void,
+  handler: (e: RawStreamEvent) => void,
 ): Subscription {
   let state: SubscriptionState = "connecting";
   let lastEventId = opts.lastEventId;
   let closed = false;
+  // connect() 跨 await 读取 closed；用函数读取，避免控制流分析把它当成恒为 false。
+  const isClosed = () => closed;
   let attempt = 0;
   let lastDataAt = Date.now();
   let ctrl: AbortController | undefined;
-  let watchdog: ReturnType<typeof setInterval> | undefined;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<(s: SubscriptionState, info?: { attempt: number; gapMs?: number; error?: ApiError }) => void>();
   const hbTimeout = opts.heartbeatTimeoutMs ?? 45_000;
 
   const setState = (s: SubscriptionState, info?: { attempt: number; gapMs?: number; error?: ApiError }) => {
     state = s;
-    listeners.forEach((cb) => cb(s, info));
+    listeners.forEach((cb) => { cb(s, info); });
   };
 
   const scheduleReconnect = () => {
@@ -140,18 +147,18 @@ function openStream<E extends { type: string; data: unknown }>(
           }
           const env = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
           if (msg.id && !env.id) env.id = msg.id;
-          if (closed) return;
-          handler({ type: msg.event, data: env } as unknown as E);
+          if (isClosed()) return;
+          handler({ type: msg.event, data: env });
         }
       }
-      if (!closed) scheduleReconnect();
+      if (!isClosed()) scheduleReconnect();
     } catch {
-      if (closed || myCtrl.signal.aborted && closed) return;
+      if (isClosed()) return;
       scheduleReconnect();
     }
   }
 
-  watchdog = setInterval(() => {
+  const watchdog = setInterval(() => {
     if (state === "open" && Date.now() - lastDataAt > hbTimeout) {
       ctrl?.abort();
     }
@@ -191,7 +198,9 @@ export function subscribe(
   handler: (e: StreamEvent) => void,
 ): Subscription {
   const c = opts.asSeat !== undefined ? client.withAsSeat(opts.asSeat) : client;
-  return openStream<StreamEvent>(c, `/channels/${encodeURIComponent(channelId)}/stream`, { branch: opts.branch }, opts, handler);
+  return openStream(c, `/channels/${encodeURIComponent(channelId)}/stream`, { branch: opts.branch }, opts, (e) => {
+    handler(e as unknown as StreamEvent);
+  });
 }
 
 /** 世界流：GET /worlds/{id}/stream（导入进度、设定与素材变更）。 */
@@ -201,5 +210,7 @@ export function subscribeWorld(
   opts: Omit<SubscribeOptions, "asSeat" | "branch">,
   handler: (e: WorldStreamEvent) => void,
 ): Subscription {
-  return openStream<WorldStreamEvent>(client, `/worlds/${encodeURIComponent(worldId)}/stream`, {}, opts, handler);
+  return openStream(client, `/worlds/${encodeURIComponent(worldId)}/stream`, {}, opts, (e) => {
+    handler(e as unknown as WorldStreamEvent);
+  });
 }

@@ -364,7 +364,8 @@ class BufferedCollector:
         self._items.append(event)
 
     def drain(self) -> list[DomainEvent]:
-        items, self._items = self._items, []
+        items = self._items
+        self._items = []
         return items
 
     def clear(self) -> None:

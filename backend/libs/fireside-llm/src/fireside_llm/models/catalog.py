@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import threading
@@ -9,7 +10,7 @@ from collections.abc import Callable, Mapping
 from datetime import datetime
 from functools import lru_cache
 from importlib import resources
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 from fireside_kernel.clock import Clock, SystemClock
 from fireside_kernel.errors import ValidationError
@@ -23,6 +24,13 @@ logger = logging.getLogger(__name__)
 
 AdapterLookup = Callable[[str], Any]  # provider name → adapter | None
 KeyCheck = Callable[[str], bool]  # provider name → has key
+
+
+@runtime_checkable
+class ProviderLister(Protocol):
+    """``adapter_for`` 若同时能列出已配置的提供方（如 ``AdapterRegistry``），刷新时用它补全本地端点。"""
+
+    def providers(self) -> list[str]: ...
 
 
 @lru_cache(maxsize=1)
@@ -145,10 +153,10 @@ class ModelCatalog:
         elif provider == "test":
             av = Availability(ok=True, latency_ms=0, detail="ok", checked_at=now)
         elif provider.startswith("openai_compatible:"):
-            if not probe:
-                return cached or Availability(ok=False, detail="unverified", checked_at=None)
-            av = adapter.ping()
-            av = Availability(ok=av.ok, latency_ms=av.latency_ms, detail=av.detail, checked_at=now, extra=av.extra)
+            # 热路径不打网络（会卡住事件循环）：没探测过就按"未验证、可用"处理，真正的探测在 refresh_availability()
+            if cached is not None:
+                return cached
+            av = Availability(ok=True, detail="unverified", checked_at=None)
         else:
             # 云端提供方：热路径不打网络，只看 key；ProviderSettingsService.test() 才真正 ping
             av = (
@@ -169,21 +177,27 @@ class ModelCatalog:
         spec = self.get(model_id)
         return spec is not None and self.availability(spec).ok
 
-    def list(self) -> list[tuple[ModelSpec, Availability]]:
-        return [(s, self.availability(s)) for s in self.specs()]
-
-    def refresh_availability(self, providers: list[str] | None = None) -> None:
-        """清缓存、对本地端点做模型发现、重新探测。"""
+    async def refresh_availability(self, providers: list[str] | None = None) -> None:
+        """清缓存、对本地端点做模型发现并探测（网络操作在线程里跑）。启动时与 ``/settings/models/refresh`` 调用。"""
         self.invalidate()
         names = providers or sorted({s.provider for s in self.specs()} | set(self._known_compatible()))
         for p in names:
             if p.startswith("openai_compatible:"):
-                self.discover(p)
+                await asyncio.to_thread(self.discover, p)
+                adapter = self._adapter_for(p)
+                if adapter is not None:
+                    av = await asyncio.to_thread(adapter.ping)
+                    self.set_availability(
+                        p, Availability(ok=av.ok, latency_ms=av.latency_ms, detail=av.detail, extra=av.extra)
+                    )
+                    logger.info("provider %s probed: ok=%s detail=%s", p, av.ok, av.detail)
+                    continue
             self.provider_availability(p)
 
     def _known_compatible(self) -> list[str]:
-        lister = getattr(self._adapter_for, "providers", None)
-        return [p for p in (lister() if callable(lister) else []) if p.startswith("openai_compatible:")]
+        if not isinstance(self._adapter_for, ProviderLister):
+            return []
+        return [p for p in self._adapter_for.providers() if p.startswith("openai_compatible:")]
 
     def discover(self, provider: str) -> list[ModelSpec]:
         adapter = self._adapter_for(provider)
@@ -201,3 +215,7 @@ class ModelCatalog:
         self.set_availability(provider, Availability(ok=True, detail="ok"))
         logger.info("discovered %d model(s) on %s", len(specs), provider)
         return specs
+
+    # 放在类末尾：方法名 ``list`` 会遮住类体里后续注解中的内置 ``list``
+    def list(self) -> list[tuple[ModelSpec, Availability]]:
+        return [(s, self.availability(s)) for s in self.specs()]

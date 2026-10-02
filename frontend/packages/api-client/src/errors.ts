@@ -21,13 +21,13 @@ export interface FieldError {
 }
 
 export class ApiError extends Error {
-  readonly code: ErrorCode | string;
+  readonly code: ErrorCode | (string & {});
   readonly status: number;
   readonly detail?: string;
   readonly errors?: FieldError[];
   readonly problem?: unknown;
 
-  constructor(init: { code: ErrorCode | string; status: number; detail?: string; errors?: FieldError[]; problem?: unknown }) {
+  constructor(init: { code: ErrorCode | (string & {}); status: number; detail?: string; errors?: FieldError[]; problem?: unknown }) {
     super(init.detail ?? init.code);
     this.name = "ApiError";
     this.code = init.code;

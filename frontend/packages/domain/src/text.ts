@@ -3,7 +3,7 @@ const DIGITS = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "
 /** 1–99 的中文数字；其他回退阿拉伯数字。 */
 export function chineseNumeral(n: number): string {
   if (!Number.isInteger(n) || n <= 0 || n >= 100) return String(n);
-  if (n < 10) return DIGITS[n]!;
+  if (n < 10) return DIGITS[n];
   const tens = Math.floor(n / 10);
   const ones = n % 10;
   return `${tens === 1 ? "" : DIGITS[tens]}十${ones ? DIGITS[ones] : ""}`;
@@ -11,7 +11,7 @@ export function chineseNumeral(n: number): string {
 
 /** "第十二幕"；≥100 回退 "第 100 幕"。 */
 export function actDepthLabel(depth: number): string {
-  if (depth >= 100 || depth <= 0) return `第 ${depth} 幕`;
+  if (depth >= 100 || depth <= 0) return `第 ${String(depth)} 幕`;
   return `第${chineseNumeral(depth)}幕`;
 }
 

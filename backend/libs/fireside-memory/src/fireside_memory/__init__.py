@@ -11,6 +11,7 @@ from fireside_memory.application.llm_adapters import (
     GatewayEmbedder,
     GatewayMonologuer,
     GatewayTokenCounter,
+    MemoryGateway,
 )
 from fireside_memory.config import MemoryConfig
 from fireside_memory.domain.budget import Budget, FillResult, fill_budget
@@ -23,7 +24,15 @@ from fireside_memory.domain.context import (
     ProfileBlock,
 )
 from fireside_memory.domain.keys import CompactKey, DistillKey, EmbedKey, MonologueKey
-from fireside_memory.domain.ports import CacheStore, Compactor, Distiller, Embedder, Monologuer, TokenCounter
+from fireside_memory.domain.ports import (
+    CacheStore,
+    Compactor,
+    Distiller,
+    Embedder,
+    MemoryRepos,
+    Monologuer,
+    TokenCounter,
+)
 from fireside_memory.domain.retrieval import cosine, lexical_scores, rank_known_facts
 from fireside_memory.domain.segment import EventView, MixedSegmentError, Segment, segmentize
 
@@ -51,6 +60,8 @@ __all__ = [
     "HydrationService",
     "MemoryBlock",
     "MemoryConfig",
+    "MemoryGateway",
+    "MemoryRepos",
     "MixedSegmentError",
     "MonologueKey",
     "Monologuer",

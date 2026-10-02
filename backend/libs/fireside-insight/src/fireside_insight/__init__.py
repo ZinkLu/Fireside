@@ -1,6 +1,7 @@
 """fireside-insight：提醒、对照、衰减、悬置、死设定、桌外信号、折叠（design/10-backend/09-insight.md）。
+全部用例 ``async``，第一个参数 ``repos``（``InsightRepos``）。
 
-依赖：kernel、world、channel、timeline（不依赖 llm / rehearsal / curation）。守护：INV-8（观测不评判）、INV-7。
+依赖：kernel、world、channel、timeline（不依赖 llm / rehearsal / curation / store）。守护：INV-8（观测不评判）、INV-7。
 """
 
 from fireside_insight.application.compare import compare
@@ -27,7 +28,14 @@ from fireside_insight.domain.compare import (
 )
 from fireside_insight.domain.fold import Conditional, FoldAct, FoldEdge, FoldNode, FoldResult, IncomingCount
 from fireside_insight.domain.ooc import OOC_TAGS, OocSignal
-from fireside_insight.domain.ports import DerivedCache, ModalRewriter, OocClassifier, ReminderRepository
+from fireside_insight.domain.ports import (
+    DerivedCache,
+    InsightRepos,
+    ModalRewriter,
+    OocClassifier,
+    OocLabel,
+    ReminderRepository,
+)
 from fireside_insight.domain.references import Suspension
 from fireside_insight.domain.reminder import REMINDER_KINDS, Reminder, dedup_key
 from fireside_insight.domain.state import fact_key, state_of
@@ -50,11 +58,13 @@ __all__ = [
     "FoldNode",
     "FoldResult",
     "IncomingCount",
+    "InsightRepos",
     "InsightConfig",
     "ModalRewriter",
     "NullModalRewriter",
     "NullOocClassifier",
     "OocClassifier",
+    "OocLabel",
     "OocSignal",
     "OpenConflicts",
     "Reminder",

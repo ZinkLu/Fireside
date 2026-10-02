@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from fireside_rehearsal.application.cast import UowCastProvider, UowEntityProbe
+from fireside_store.orm.transaction import transaction_scope
+
+from fireside_rehearsal.application.cast import RepoCastProvider, RepoEntityProbe
 from fireside_rehearsal.domain.model import ActRecord, Direction
 from fireside_store.testing import make_env
 
@@ -28,8 +30,11 @@ SCRIPT = """第一场 酒馆
 
 
 class Writer:
-    def write(self, uow, act_id, *, direction_text, present_seat_ids):
-        uow.act_records.save(
+    def __init__(self, repos):
+        self.repos = repos
+
+    async def write(self, act_id, *, direction_text, present_seat_ids):
+        await self.repos.act_records.save(
             ActRecord(
                 act_id=act_id,
                 kind="rehearsal",
@@ -43,10 +48,10 @@ class SceneFake:
     def __init__(self, leak: bool = False):
         self.leak = leak
 
-    def split_scenes(self, text):
+    async def split_scenes(self, text):
         return []
 
-    def extract_scene(self, scene_text, ctx):
+    async def extract_scene(self, scene_text, ctx):
         if "酒馆" in ctx.section_path[0]:
             return SceneExtraction.model_validate(
                 {
@@ -86,53 +91,54 @@ class SceneFake:
         )
 
 
-def _run(leak=False):
-    env = make_env()
+async def _run(env, leak=False):
     imp = ScriptImporter(
-        SceneFake(leak), record_writer=Writer(), cast_provider_factory=UowCastProvider, probe_factory=UowEntityProbe
+        SceneFake(leak),
+        record_writer=Writer(env.repos),
+        cast_provider=RepoCastProvider(env.repos),
+        probe=RepoEntityProbe(env.repos),
     )
-    job = imp.prepare(env.uow, SCRIPT.encode(), filename="长夜.txt", title="长夜")
-    return env, continue_import(env.uow, job.id, imp)
+    job = await imp.prepare(env.repos, transaction_scope, SCRIPT.encode(), filename="长夜.txt", title="长夜")
+    return env, await continue_import(env.repos, transaction_scope, job.id, imp)
 
 
-def test_rule_split():
+async def test_rule_split():
     scenes = split_scenes_by_rules(SCRIPT)
     assert [s.title for s in scenes] == ["第一场 酒馆", "第二场 后巷（密谈）", "第三场 码头"]
 
 
-def test_script_import_builds_channel():
-    env, job = _run()
+async def test_script_import_builds_channel(env):
+    env, job = await _run(env)
     assert job.status == "proposed" and job.stats.chunks_done == 3
-    with env.uow(readonly=True) as u:
-        b = u.branches.get(job.branch_id)
-        acts = list(u.acts.lineage(b.tip_act_id))
+    async with env.read() as u:
+        b = await u.branches.get(job.branch_id)
+        acts = list(await u.acts.lineage(b.tip_act_id))
         assert len(acts) == 3 and all(a.status == "committed" for a in acts)
-        subs = u.sub_channels.by_acts([a.id for a in acts])
+        subs = await u.sub_channels.by_acts([a.id for a in acts])
         assert len(subs) == 1 and subs[0].kind == "private" and subs[0].act_id == acts[1].id
-        seats = {s.id: s.entity_id for s in u.seats.by_channel(job.channel_id)}
-        names = {e.id: e.name for e in u.entities.list(job.world_id)}
+        seats = {s.id: s.entity_id for s in await u.seats.by_channel(job.channel_id)}
+        names = {e.id: e.name for e in await u.entities.list(job.world_id)}
         member_names = {names[seats[s]] for s in subs[0].member_seat_ids}
         assert member_names == {"周衡", "李四"}
-        evs = u.events.by_acts([acts[1].id])
+        evs = await u.events.by_acts([acts[1].id])
         priv = [e for e in evs if e.sub_channel_id == subs[0].id]
         assert priv and all(set(e.audience_seat_ids) == set(subs[0].member_seat_ids) for e in priv)
         assert any(e.kind == "degraded_summary" for e in evs)
         assert job.self_check.unexplained == ()
-        items = get_import(u, job.id, kind="fact").items
+        items = (await get_import(u, job.id, kind="fact")).items
         assert {i.fact.layer for i in items} == {"channel"}
         claim = next(
             i for i in items if i.fact.structured_by_name and i.fact.structured_by_name.predicate == "believes"
         )
         assert claim.fact.scope == "secret"
-    with env.uow() as u:
-        accept_items(u, job.id)
-        u.commit()
-    with env.uow(readonly=True) as u:
-        fs = u.facts.by_world(job.world_id, layer="channel", channel_id=job.channel_id)
+    async with env.write() as u:
+        await accept_items(u, job.id)
+    async with env.read() as u:
+        fs = await u.facts.by_world(job.world_id, layer="channel", channel_id=job.channel_id)
         bel = next(f for f in fs if f.structured and f.structured.predicate == "believes")
         assert bel.knowledge.scope == "secret" and len(bel.knowledge.known_by) == 1
 
 
-def test_self_check_flags_leak():
-    _, job = _run(leak=True)
+async def test_self_check_flags_leak(env):
+    _, job = await _run(env, leak=True)
     assert job.self_check.unexplained

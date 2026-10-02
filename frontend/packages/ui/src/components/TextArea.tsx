@@ -6,5 +6,5 @@ export interface TextAreaProps extends Omit<TextareaHTMLAttributes<HTMLTextAreaE
 }
 
 export function TextArea({ value, onChange, rows = 3, ...rest }: TextAreaProps) {
-  return <textarea rows={rows} value={value} onChange={(e) => onChange(e.target.value)} {...rest} />;
+  return <textarea rows={rows} value={value} onChange={(e) => { onChange(e.target.value); }} {...rest} />;
 }

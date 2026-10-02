@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from fireside_kernel.triple import Triple
+from fireside_world.domain.model import EntityKind, EntityStatus, Layer, Presentation, ProfilePatch, Scope
 
 ImportKind = Literal["module", "rulebook", "script"]
 ImportMode = Literal["new_world", "merge", "new_channel"]
@@ -109,13 +110,13 @@ class ImportJob:
 @dataclass(frozen=True, kw_only=True)
 class ProposedEntity:
     source_id: str | None = None
-    kind: str
+    kind: EntityKind
     name: str
     aliases: tuple[str, ...] = ()
     summary: str = ""
-    attributes: dict[str, Any] = field(default_factory=dict)
-    profile: dict[str, Any] | None = None
-    status: str = "active"
+    attributes: dict[str, Any] = field(default_factory=dict)  # 实体属性：开放结构（world.Entity.attributes 同形）
+    profile: ProfilePatch | None = None  # 仅人物；落库时作为新档案的初值
+    status: EntityStatus = "active"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -133,12 +134,12 @@ class ProposedFact:
     statement: str
     structured: Triple | None = None  # 已解析为实体 id（模组合并）
     structured_by_name: StructuredByName | None = None  # 接受时按名字解析（规则书 / 剧本）
-    scope: str = "common"
+    scope: Scope = "common"
     known_by: tuple[str, ...] = ()  # 实体 id
     known_by_names: tuple[str, ...] = ()
-    presentation: str | None = None
+    presentation: Presentation | None = None
     tags: tuple[str, ...] = ()
-    layer: str = "world"
+    layer: Layer = "world"
     channel_id: str | None = None
     born_act_id: str | None = None
 
@@ -169,6 +170,21 @@ class ImportItem:
     def source_id(self) -> str | None:
         p = self.entity or self.fact
         return p.source_id if p else None
+
+
+@dataclass(frozen=True, kw_only=True)
+class ItemCounts:
+    """一次导入里各状态的审阅项数。"""
+
+    proposed: int = 0
+    accepted: int = 0
+    rejected: int = 0
+    conflicted: int = 0
+
+    @property
+    def open(self) -> int:
+        """还等人裁决的条数（proposed + conflicted）。"""
+        return self.proposed + self.conflicted
 
 
 @dataclass(frozen=True, kw_only=True)

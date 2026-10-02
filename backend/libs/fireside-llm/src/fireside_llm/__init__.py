@@ -25,6 +25,7 @@ from fireside_llm.types import (
     QuotePlan,
     Usage,
     UsageAggregate,
+    UsageQuery,
     UsageRecord,
 )
 
@@ -54,6 +55,7 @@ __all__ = [
     "Tier",
     "Usage",
     "UsageAggregate",
+    "UsageQuery",
     "UsageLedger",
     "UsageRecord",
     "build_gateway",

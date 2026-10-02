@@ -13,9 +13,10 @@ from fireside_world.application import entities as ent_uc
 from fireside_world.application import facts as fact_uc
 from fireside_world.application import queries as wq
 from fireside_world.application import worlds as world_uc
-from fireside_world.domain.model import Knowledge
-from pydantic import BaseModel, Field
+from fireside_world.domain.model import Knowledge, ProfilePatch
+from pydantic import BaseModel, ConfigDict, Field
 
+from fireside_server.container import Container
 from fireside_server.deps import View, author_view, get_container, read, view_dep, write
 from fireside_server.dto import entity_dto, fact_dto, j
 
@@ -39,13 +40,35 @@ class ForkIn(BaseModel):
     name: str = ""
 
 
+class ProfileIn(BaseModel):
+    """角色档案的部分更新（缺省的字段不改；entity_id 等服务端字段忽略）。"""
+
+    model_config = ConfigDict(extra="ignore")
+    persona: str | None = None
+    voice: str | None = None
+    motivation: str | None = None
+    initial_beliefs: list[str] | None = None
+    play_notes: str | None = None
+    sheet: dict[str, Any] | None = None  # 规则书角色卡：形状由规则引擎决定
+
+    def to_patch(self) -> ProfilePatch:
+        return ProfilePatch(
+            persona=self.persona,
+            voice=self.voice,
+            motivation=self.motivation,
+            initial_beliefs=tuple(self.initial_beliefs) if self.initial_beliefs is not None else None,
+            play_notes=self.play_notes,
+            sheet=self.sheet,
+        )
+
+
 class EntityIn(BaseModel):
     kind: Literal["character", "place", "item", "faction", "concept"]
     name: str
     aliases: list[str] = Field(default_factory=list)
     summary: str = ""
     attributes: dict[str, Any] = Field(default_factory=dict)
-    profile: dict[str, Any] | None = None
+    profile: ProfileIn | None = None
 
 
 class EntityPatch(BaseModel):
@@ -53,7 +76,7 @@ class EntityPatch(BaseModel):
     aliases: list[str] | None = None
     summary: str | None = None
     attributes: dict[str, Any] | None = None
-    profile: dict[str, Any] | None = None
+    profile: ProfileIn | None = None
     avatar_ref: str | None = None
     clear_avatar: bool = False
 
@@ -101,67 +124,73 @@ class KnowledgePatch(BaseModel):
 
 # ------------------------------------------------------------------ 世界
 @router.get("/worlds", operation_id="worlds_list")
-def list_worlds(c=Depends(get_container)) -> list[dict[str, Any]]:
-    with read(c) as u:
-        return [{**j(w), "stats": u.worlds.stats(w.id)} for w in u.worlds.list()]
+async def list_worlds(c: Container = Depends(get_container)) -> list[dict[str, Any]]:
+    async with read(c) as u:
+        return [{**j(w), "stats": await u.worlds.stats(w.id)} for w in await u.worlds.list()]
 
 
 @router.post("/worlds", status_code=201, operation_id="worlds_create")
-def create_world(body: WorldIn, c=Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
-    with write(c) as u:
-        w = world_uc.create_world(u, name=body.name, description=body.description)
+async def create_world(
+    body: WorldIn, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> dict[str, Any]:
+    async with write(c) as u:
+        w = await world_uc.create_world(u, name=body.name, description=body.description)
     return j(w)
 
 
 @router.get("/worlds/{world_id}", operation_id="worlds_get")
-def get_world(world_id: str, c=Depends(get_container)) -> dict[str, Any]:
-    with read(c) as u:
-        w = world_uc.get_world(u, world_id)
-        return {**j(w), "stats": u.worlds.stats(w.id)}
+async def get_world(world_id: str, c: Container = Depends(get_container)) -> dict[str, Any]:
+    async with read(c) as u:
+        w = await world_uc.get_world(u, world_id)
+        return {**j(w), "stats": await u.worlds.stats(w.id)}
 
 
 @router.patch("/worlds/{world_id}", operation_id="worlds_update")
-def update_world(
-    world_id: str, body: WorldPatch, c=Depends(get_container), _: View = Depends(author_view)
+async def update_world(
+    world_id: str, body: WorldPatch, c: Container = Depends(get_container), _: View = Depends(author_view)
 ) -> dict[str, Any]:
-    with write(c) as u:
-        return j(world_uc.update_world(u, world_id, **body.model_dump(exclude_none=True)))
+    async with write(c) as u:
+        return j(await world_uc.update_world(u, world_id, **body.model_dump(exclude_none=True)))
 
 
 @router.delete("/worlds/{world_id}", status_code=204, operation_id="worlds_delete")
-def delete_world(world_id: str, c=Depends(get_container), _: View = Depends(author_view)) -> Response:
-    with write(c) as u:
-        world_uc.delete_world(u, world_id)
+async def delete_world(
+    world_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> Response:
+    async with write(c) as u:
+        await world_uc.delete_world(u, world_id)
     return Response(status_code=204)
 
 
 @router.post("/worlds/{world_id}/fork", status_code=201, operation_id="worlds_fork")
-def fork_world(world_id: str, body: ForkIn, c=Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
-    with write(c) as u:
-        return j(world_uc.fork_world(u, world_id, name=body.name))
+async def fork_world(
+    world_id: str, body: ForkIn, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> dict[str, Any]:
+    async with write(c) as u:
+        return j(await world_uc.fork_world(u, world_id, name=body.name))
 
 
 # ------------------------------------------------------------------ 实体
 @router.get("/worlds/{world_id}/entities", operation_id="worlds_entities")
-def list_entities(
+async def list_entities(
     world_id: str,
     kind: str | None = None,
     q: str | None = None,
     include_archived: bool = False,
-    c=Depends(get_container),
+    c: Container = Depends(get_container),
     view: View = Depends(view_dep),
 ) -> list[dict[str, Any]]:
-    with read(c) as u:
-        items = ent_uc.list_entities(u, world_id, kind=kind, q=q, include_archived=include_archived)  # type: ignore[arg-type]
+    async with read(c) as u:
+        items = await ent_uc.list_entities(u, world_id, kind=kind, q=q, include_archived=include_archived)  # type: ignore[arg-type]
     return [entity_dto(e, view_entity=view.entity_id, is_author=view.is_author) for e in items]
 
 
 @router.post("/worlds/{world_id}/entities", status_code=201, operation_id="worlds_entities_create")
-def create_entity(
-    world_id: str, body: EntityIn, c=Depends(get_container), _: View = Depends(author_view)
+async def create_entity(
+    world_id: str, body: EntityIn, c: Container = Depends(get_container), _: View = Depends(author_view)
 ) -> dict[str, Any]:
-    with write(c) as u:
-        e = ent_uc.create_entity(
+    async with write(c) as u:
+        e = await ent_uc.create_entity(
             u,
             world_id,
             kind=body.kind,
@@ -169,50 +198,57 @@ def create_entity(
             aliases=body.aliases,
             summary=body.summary,
             attributes=body.attributes,
-            profile=body.profile,
+            profile=body.profile.to_patch() if body.profile is not None else None,
         )
     return entity_dto(e)
 
 
 @router.get("/entities/{entity_id}", operation_id="entities_get")
-def get_entity(entity_id: str, c=Depends(get_container), view: View = Depends(view_dep)) -> dict[str, Any]:
-    with read(c) as u:
-        e = ent_uc.get_entity(u, entity_id)
+async def get_entity(
+    entity_id: str, c: Container = Depends(get_container), view: View = Depends(view_dep)
+) -> dict[str, Any]:
+    async with read(c) as u:
+        e = await ent_uc.get_entity(u, entity_id)
     return entity_dto(e, view_entity=view.entity_id, is_author=view.is_author)
 
 
 @router.patch("/entities/{entity_id}", operation_id="entities_update")
-def update_entity(
-    entity_id: str, body: EntityPatch, c=Depends(get_container), _: View = Depends(author_view)
+async def update_entity(
+    entity_id: str, body: EntityPatch, c: Container = Depends(get_container), _: View = Depends(author_view)
 ) -> dict[str, Any]:
-    with write(c) as u:
-        e = ent_uc.update_entity(u, entity_id, **body.model_dump(exclude_unset=True))
+    async with write(c) as u:
+        changes = body.model_dump(exclude_unset=True, exclude={"profile"})
+        if body.profile is not None:
+            changes["profile"] = body.profile.to_patch()
+        e = await ent_uc.update_entity(u, entity_id, **changes)
     return entity_dto(e)
 
 
 @router.delete("/entities/{entity_id}", operation_id="entities_delete")
-def archive_entity(entity_id: str, c=Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
-    with write(c) as u:
-        return entity_dto(ent_uc.archive_entity(u, entity_id))
+async def archive_entity(
+    entity_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> dict[str, Any]:
+    async with write(c) as u:
+        return entity_dto(await ent_uc.archive_entity(u, entity_id))
 
 
 # ------------------------------------------------------------------ 分支解析
-def _resolve_act(u: Any, branch: str | None, as_of_act: str | None) -> tuple[str | None, str | None]:
+async def _resolve_act(u: Any, branch: str | None, as_of_act: str | None) -> tuple[str | None, str | None]:
     """返回 (channel_id, act_id)。``branch`` → 草稿 ?? tip。"""
     if as_of_act:
-        a = u.acts.get(as_of_act)
+        a = await u.acts.get(as_of_act)
         if a is None:
             raise NotFound("act", as_of_act)
         return a.channel_id, a.id
     if branch:
-        b = tl.get_branch(u, branch)
+        b = await tl.get_branch(u, branch)
         return b.channel_id, b.draft_act_id or b.tip_act_id
     return None, None
 
 
 # ------------------------------------------------------------------ 设定
 @router.get("/worlds/{world_id}/facts", operation_id="facts_list")
-def list_facts(
+async def list_facts(
     world_id: str,
     layer: str | None = None,
     channel: str | None = None,
@@ -220,13 +256,15 @@ def list_facts(
     as_of_act: str | None = None,
     effective: bool | None = None,
     q: str | None = None,
-    c=Depends(get_container),
+    c: Container = Depends(get_container),
     view: View = Depends(view_dep),
 ) -> list[dict[str, Any]]:
-    with read(c) as u:
-        ch_id, act_id = _resolve_act(u, branch, as_of_act)
+    async with read(c) as u:
+        ch_id, act_id = await _resolve_act(u, branch, as_of_act)
         ch_id = ch_id or channel
-        items = wq.facts_query(u, world_id, channel_id=ch_id, act_id=act_id, layer=layer, effective=effective, q=q)
+        items = await wq.facts_query(
+            u, world_id, channel_id=ch_id, act_id=act_id, layer=layer, effective=effective, q=q
+        )
     if not view.is_author:
         items = [x for x in items if x.effective and x.fact.knowledge.knows(view.entity_id)]
     return [
@@ -242,11 +280,11 @@ def list_facts(
 
 
 @router.post("/worlds/{world_id}/facts", status_code=201, operation_id="facts_create")
-def create_fact(
-    world_id: str, body: FactIn, c=Depends(get_container), _: View = Depends(author_view)
+async def create_fact(
+    world_id: str, body: FactIn, c: Container = Depends(get_container), _: View = Depends(author_view)
 ) -> dict[str, Any]:
-    with write(c) as u:
-        f = fact_uc.create_handwritten_fact(
+    async with write(c) as u:
+        f = await fact_uc.create_handwritten_fact(
             u,
             world_id,
             statement=body.statement,
@@ -260,31 +298,33 @@ def create_fact(
 
 
 @facts_router.get("/facts/{fact_id}", operation_id="facts_get")
-def get_fact(fact_id: str, c=Depends(get_container), view: View = Depends(view_dep)) -> dict[str, Any]:
-    with read(c) as u:
-        d = wq.fact_detail(u, fact_id)
-        rows = u.execute("SELECT act_id FROM fact_references WHERE fact_id=?", (fact_id,)).fetchall()
-        depths = u.acts.depth_of([r[0] for r in rows])
+async def get_fact(
+    fact_id: str, c: Container = Depends(get_container), view: View = Depends(view_dep)
+) -> dict[str, Any]:
+    async with read(c) as u:
+        d = await wq.fact_detail(u, fact_id)
+        ref_acts = await u.fact_refs.act_ids_for_fact(fact_id)
+        depths = await u.acts.depth_of(ref_acts)
     if not view.is_author and not d.fact.knowledge.knows(view.entity_id):
         raise NotFound("fact", fact_id)
     out = fact_dto(d.fact, is_author=view.is_author)
     if view.is_author:
         out["terminations"] = j(d.terminations)
         out["revision_chain"] = j(d.revision_chain)
-        out["references"] = {"count": len(rows), "last_depth": max(depths.values(), default=None)}
+        out["references"] = {"count": len(ref_acts), "last_depth": max(depths.values(), default=None)}
     return out
 
 
 @facts_router.post("/facts/{fact_id}/revise", status_code=201, operation_id="facts_revise")
-def revise_fact(
+async def revise_fact(
     fact_id: str,
     body: ReviseIn,
     at_draft_act: str | None = None,
-    c=Depends(get_container),
+    c: Container = Depends(get_container),
     _: View = Depends(author_view),
 ) -> dict[str, Any]:
-    with write(c) as u:
-        f = fact_uc.revise_fact(
+    async with write(c) as u:
+        f = await fact_uc.revise_fact(
             u,
             fact_id,
             statement=body.statement,
@@ -296,20 +336,20 @@ def revise_fact(
 
 
 @facts_router.post("/facts/{fact_id}/retract", operation_id="facts_retract")
-def retract_fact(
-    fact_id: str, body: RetractIn, c=Depends(get_container), _: View = Depends(author_view)
+async def retract_fact(
+    fact_id: str, body: RetractIn, c: Container = Depends(get_container), _: View = Depends(author_view)
 ) -> dict[str, Any]:
-    with write(c) as u:
-        fact_uc.retract_fact(u, fact_id, note=body.note)
-        return fact_dto(fact_uc.get_fact(u, fact_id))
+    async with write(c) as u:
+        await fact_uc.retract_fact(u, fact_id, note=body.note)
+        return fact_dto(await fact_uc.get_fact(u, fact_id))
 
 
 @facts_router.patch("/facts/{fact_id}/knowledge", operation_id="facts_knowledge")
-def patch_knowledge(
-    fact_id: str, body: KnowledgePatch, c=Depends(get_container), _: View = Depends(author_view)
+async def patch_knowledge(
+    fact_id: str, body: KnowledgePatch, c: Container = Depends(get_container), _: View = Depends(author_view)
 ) -> dict[str, Any]:
-    with write(c) as u:
-        f = fact_uc.patch_knowledge(
+    async with write(c) as u:
+        f = await fact_uc.patch_knowledge(
             u,
             fact_id,
             knowledge=body.knowledge.to_knowledge() if body.knowledge else None,
@@ -321,18 +361,18 @@ def patch_knowledge(
 
 # ------------------------------------------------------------------ 关系图
 @router.get("/worlds/{world_id}/graph", operation_id="worlds_graph")
-def graph(
+async def graph(
     world_id: str,
     branch: str | None = None,
     as_of_act: str | None = None,
-    c=Depends(get_container),
+    c: Container = Depends(get_container),
     view: View = Depends(view_dep),
 ) -> dict[str, Any]:
-    with read(c) as u:
-        ch_id, act_id = _resolve_act(u, branch, as_of_act)
+    async with read(c) as u:
+        ch_id, act_id = await _resolve_act(u, branch, as_of_act)
         if not view.is_author and ch_id and view.channel_id and ch_id != view.channel_id:
             raise VisibilityDenied("这部剧本不在你的视角里")
-        g = wq.graph_query(
+        g = await wq.graph_query(
             u,
             world_id,
             channel_id=ch_id,

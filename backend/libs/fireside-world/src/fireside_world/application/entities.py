@@ -10,41 +10,39 @@ from fireside_kernel.errors import NotFound, ValidationError
 from fireside_kernel.ids import new_entity_id
 from fireside_kernel.text import find_mentions, normalize_name
 
-from fireside_world.domain.model import CharacterProfile, Entity, EntityKind
-from fireside_world.domain.ports import WorldUow
+from fireside_world.domain.model import CharacterProfile, Entity, EntityKind, ProfilePatch
+from fireside_world.domain.ports import WorldRepos
 
 logger = logging.getLogger(__name__)
 
-_PROFILE_FIELDS = ("persona", "voice", "motivation", "initial_beliefs", "play_notes", "sheet")
 
-
-def get_entity(uow: WorldUow, entity_id: str) -> Entity:
-    e = uow.entities.get(entity_id)
+async def get_entity(repos: WorldRepos, entity_id: str) -> Entity:
+    e = await repos.entities.get(entity_id)
     if e is None:
         raise NotFound("entity", entity_id)
     return e
 
 
-def list_entities(
-    uow: WorldUow,
+async def list_entities(
+    repos: WorldRepos,
     world_id: str,
     *,
     kind: EntityKind | None = None,
     q: str | None = None,
     include_archived: bool = False,
 ) -> list[Entity]:
-    items = list(uow.entities.list(world_id, kind=kind, include_archived=include_archived))
+    items = list(await repos.entities.list(world_id, kind=kind, include_archived=include_archived))
     if q:
         nq = normalize_name(q)
         items = [e for e in items if nq in normalize_name(e.name) or any(nq in normalize_name(a) for a in e.aliases)]
     return items
 
 
-def _check_names(uow: WorldUow, world_id: str, names: list[str], exclude: str | None) -> None:
+async def _check_names(repos: WorldRepos, world_id: str, names: list[str], exclude: str | None) -> None:
     wanted = {normalize_name(n): n for n in names if n.strip()}
     if len(wanted) != len([n for n in names if n.strip()]):
         raise ValidationError("名字与别名不能重复", {"names": names})
-    for other in uow.entities.list(world_id):
+    for other in await repos.entities.list(world_id):
         if other.id == exclude or other.status != "active":
             continue
         for surface in (other.name, *other.aliases):
@@ -54,8 +52,8 @@ def _check_names(uow: WorldUow, world_id: str, names: list[str], exclude: str | 
                 )
 
 
-def create_entity(
-    uow: WorldUow,
+async def create_entity(
+    repos: WorldRepos,
     world_id: str,
     *,
     kind: EntityKind,
@@ -63,21 +61,21 @@ def create_entity(
     aliases: list[str] | tuple[str, ...] = (),
     summary: str = "",
     attributes: dict[str, Any] | None = None,
-    profile: dict[str, Any] | None = None,
+    profile: ProfilePatch | None = None,
 ) -> Entity:
-    if uow.worlds.get(world_id) is None:
+    if await repos.worlds.get(world_id) is None:
         raise NotFound("world", world_id)
     if not name.strip():
         raise ValidationError("实体需要一个名字")
     aliases = tuple(a.strip() for a in aliases if a and a.strip())
-    _check_names(uow, world_id, [name.strip(), *aliases], exclude=None)
+    await _check_names(repos, world_id, [name.strip(), *aliases], exclude=None)
     eid = new_entity_id()
     prof = None
     if kind == "character":
-        prof = _build_profile(eid, profile or {})
-    elif profile:
+        prof = _build_profile(eid, profile or ProfilePatch())
+    elif profile is not None and not profile.is_empty():
         raise ValidationError("只有人物可以有档案", {"kind": kind})
-    now = uow.clock.now()
+    now = repos.clock.now()
     e = Entity(
         id=eid,
         world_id=world_id,
@@ -90,39 +88,34 @@ def create_entity(
         created_at=now,
         updated_at=now,
     )
-    uow.entities.add(e)
+    await repos.entities.add(e)
     logger.info("entity created id=%s world=%s kind=%s name=%r", e.id, world_id, kind, e.name)
     return e
 
 
-def _build_profile(entity_id: str, data: dict[str, Any], base: CharacterProfile | None = None) -> CharacterProfile:
-    unknown = set(data) - set(_PROFILE_FIELDS)
-    if unknown:
-        raise ValidationError("档案字段不认识", {"fields": sorted(unknown)})
+def _build_profile(entity_id: str, patch: ProfilePatch, base: CharacterProfile | None = None) -> CharacterProfile:
     cur = base or CharacterProfile(entity_id=entity_id)
-    patch = dict(data)
-    if "initial_beliefs" in patch:
-        patch["initial_beliefs"] = tuple(patch["initial_beliefs"] or ())
-    return replace(cur, **patch)
+    changes = {k: v for k, v in vars(patch).items() if v is not None}
+    return replace(cur, **changes)
 
 
-def update_entity(
-    uow: WorldUow,
+async def update_entity(
+    repos: WorldRepos,
     entity_id: str,
     *,
     name: str | None = None,
     aliases: list[str] | None = None,
     summary: str | None = None,
     attributes: dict[str, Any] | None = None,
-    profile: dict[str, Any] | None = None,
+    profile: ProfilePatch | None = None,
     avatar_ref: str | None = None,
     clear_avatar: bool = False,
 ) -> Entity:
-    e = get_entity(uow, entity_id)
+    e = await get_entity(repos, entity_id)
     new_name = name.strip() if name is not None else e.name
     new_aliases = tuple(a.strip() for a in aliases if a.strip()) if aliases is not None else e.aliases
     if name is not None or aliases is not None:
-        _check_names(uow, e.world_id, [new_name, *new_aliases], exclude=e.id)
+        await _check_names(repos, e.world_id, [new_name, *new_aliases], exclude=e.id)
     prof = e.profile
     if profile is not None:
         if e.kind != "character":
@@ -136,25 +129,25 @@ def update_entity(
         attributes=dict(attributes) if attributes is not None else e.attributes,
         profile=prof,
         avatar_ref=None if clear_avatar else (avatar_ref if avatar_ref is not None else e.avatar_ref),
-        updated_at=uow.clock.now(),
+        updated_at=repos.clock.now(),
     )
-    uow.entities.save(e)
+    await repos.entities.save(e)
     logger.info("entity updated id=%s", entity_id)
     return e
 
 
-def archive_entity(uow: WorldUow, entity_id: str) -> Entity:
-    e = get_entity(uow, entity_id)
+async def archive_entity(repos: WorldRepos, entity_id: str) -> Entity:
+    e = await get_entity(repos, entity_id)
     if e.status == "archived":
         return e
-    e = replace(e, status="archived", updated_at=uow.clock.now())
-    uow.entities.save(e)
+    e = replace(e, status="archived", updated_at=repos.clock.now())
+    await repos.entities.save(e)
     logger.info("entity archived id=%s", entity_id)
     return e
 
 
-def is_active_character(uow: WorldUow, world_id: str, entity_id: str) -> bool:
-    e = uow.entities.get(entity_id)
+async def is_active_character(repos: WorldRepos, world_id: str, entity_id: str) -> bool:
+    e = await repos.entities.get(entity_id)
     return bool(e and e.world_id == world_id and e.kind == "character" and e.status == "active")
 
 
@@ -173,5 +166,5 @@ class NameTable:
         return {m.entity_id for m in find_mentions(text, self.lexicon, min_len=self.min_len)}
 
 
-def mention_index(uow: WorldUow, world_id: str, *, min_len: int = 2) -> NameTable:
-    return NameTable(list(uow.entities.list(world_id, include_archived=True)), min_len=min_len)
+async def mention_index(repos: WorldRepos, world_id: str, *, min_len: int = 2) -> NameTable:
+    return NameTable(list(await repos.entities.list(world_id, include_archived=True)), min_len=min_len)

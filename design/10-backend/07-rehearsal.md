@@ -16,7 +16,7 @@
 - `Run` 状态机与 `RunExecutor`：后台执行一次推演（阶段 → 轮 → 席位），每回合 `hydrate → take_turn → append_event`，一回合一事务，进度事件，失败 / 取消回滚（原则 A12）。
 - 三职能的执行：导演（`DirectorAgent` → 幕前指令子 channel）、旁白（`NarratorAgent` → 主公屏）、裁定（转交 `adjudication`）。哪些职能开着**只读 `PermissionMatrix` 字段**（INV-3）。
 - 总结：`SummaryAgent` 产出三项 + `facts_invoked`（D-025）；候选的出处 / 归属 / 知晓者由 `curation` 的纯函数补全（INV-5）；冲突检测委托 `curation`。
-- 定稿编排 `CommitAct`：前置校验 → 关子 channel → 物化候选 → `timeline.commit` → 发布事件，一个 UoW。
+- 定稿编排 `CommitAct`：前置校验 → 关子 channel → 物化候选 → `timeline.commit` → 发布事件，一个写事务（组合层的 `@transaction` / `transaction_scope()`，D-056）。
 - 报价 `Quote`、方向建议 `DirectionAssistant`（沿轴取值，D-026）、Agent 驱动席自动推进 `AdvanceBranch`。
 - 实现 `channel` 的 `ActCastProvider` 端口（本幕在场席位来自 `ActRecord.present_seat_ids`），供受众快照计算。
 
@@ -209,7 +209,8 @@ class Ledger(Protocol):
     def sum_by_run(self, run_id) -> Usage: ...
 
 # kernel / store
-class UnitOfWork(Protocol): ...          # 事务边界
+class RehearsalRepos(Repositories, Protocol): ...   # 仓储容器（D-056，取代旧 UnitOfWork）：用例 async def f(repos, ...)
+TransactionScope = Callable[[], AbstractAsyncContextManager[None]]   # 执行器（RunExecutor / AdvanceExecutor）开短写事务用
 class EventBus(Protocol): publish(event)
 class Clock(Protocol): now()
 class ActRecordRepo / RunRepo / CandidateRepo / AdvanceTaskRepo(Protocol): ...   # store 实现
@@ -435,7 +436,7 @@ summary_stage(run):
 
 Summary-only run（`phases=[]`）只执行本阶段；重生成会**替换**旧总结，并把旧的 `pending` 候选标记为 `discarded`（已 `adopted` / 已裁决的保留）。
 
-### 4.7 CommitAct（一个 UoW）
+### 4.7 CommitAct（一个写事务）
 
 ```
 CommitAct(act):

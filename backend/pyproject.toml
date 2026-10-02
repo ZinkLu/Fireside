@@ -20,6 +20,9 @@ dev = [
     "httpx>=0.27.0",
     "ruff>=0.8.0",
     "pyrefly>=1.0.0",
+    "pytest-asyncio>=1.0.0",
+    "types-pyyaml>=6.0.12.20260906",
+    "types-jsonschema>=4.26.0.20260518",
 ]
 
 # ---- ruff ----
@@ -60,6 +63,8 @@ ignore = ["A001", "A002", "A003", "A005", "B008", "N818", "UP040", "UP046", "UP0
 testpaths = ["libs", "tests"]
 python_files = ["test_*.py"]
 addopts = "--import-mode=importlib -p no:cacheprovider"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 
 # pyrefly — 与 puzle-script-agent 同一套最严配置：拦住"偷懒"的写法。
 # warn 级别一律致命（min-severity = "warn"），缺省关闭的检查在 [tool.pyrefly.errors] 里显式打开。

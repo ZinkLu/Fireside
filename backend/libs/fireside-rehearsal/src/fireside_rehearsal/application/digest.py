@@ -17,9 +17,11 @@ logger = logging.getLogger(__name__)
 INNER_KINDS: frozenset[str] = frozenset({"inner_monologue"})
 
 
-def seat_infos(uow: Any, channel_id: str, seat_ids: list[str] | tuple[str, ...] | None = None) -> list[SeatInfo]:
-    seats = uow.seats.by_channel(channel_id)
-    ents = {e.id: e for e in uow.entities.by_ids([s.entity_id for s in seats if s.entity_id])}
+async def seat_infos(
+    repos: Any, channel_id: str, seat_ids: list[str] | tuple[str, ...] | None = None
+) -> list[SeatInfo]:
+    seats = await repos.seats.by_channel(channel_id)
+    ents = {e.id: e for e in await repos.entities.by_ids([s.entity_id for s in seats if s.entity_id])}
     out = []
     for s in seats:
         if s.role != "character" or (seat_ids is not None and s.id not in seat_ids):
@@ -40,9 +42,9 @@ def seat_infos(uow: Any, channel_id: str, seat_ids: list[str] | tuple[str, ...] 
     return out
 
 
-def speaker_names(uow: Any, channel_id: str) -> dict[str, str]:
-    seats = uow.seats.by_channel(channel_id)
-    ents = {e.id: e for e in uow.entities.by_ids([s.entity_id for s in seats if s.entity_id])}
+async def speaker_names(repos: Any, channel_id: str) -> dict[str, str]:
+    seats = await repos.seats.by_channel(channel_id)
+    ents = {e.id: e for e in await repos.entities.by_ids([s.entity_id for s in seats if s.entity_id])}
     out = {}
     for s in seats:
         if s.role == "driver":
@@ -69,18 +71,18 @@ def event_line(e: Any, names: dict[str, str]) -> str:
     return f"{scope}[{e.kind}] {e.content.text}"
 
 
-def entity_index(uow: Any, world_id: str) -> list[str]:
-    return [f"{e.name}({e.id})" for e in uow.entities.list(world_id)]
+async def entity_index(repos: Any, world_id: str) -> list[str]:
+    return [f"{e.name}({e.id})" for e in await repos.entities.list(world_id)]
 
 
-def build_digest(uow: Any, act_id: str, *, fact_limit: int = 40, recent: int = 3) -> StateDigest:
-    act = uow.acts.get(act_id)
-    channel = uow.channels.get(act.channel_id)
-    lineage = uow.acts.lineage_ids(act_id)
-    depth = uow.acts.depth_of(lineage)
-    facts = effective_on_lineage(uow, channel.world_id, channel.id, lineage)
+async def build_digest(repos: Any, act_id: str, *, fact_limit: int = 40, recent: int = 3) -> StateDigest:
+    act = await repos.acts.get(act_id)
+    channel = await repos.channels.get(act.channel_id)
+    lineage = await repos.acts.lineage_ids(act_id)
+    depth = await repos.acts.depth_of(lineage)
+    facts = await effective_on_lineage(repos, channel.world_id, channel.id, lineage)
     facts.sort(key=lambda f: (-(depth.get(f.born_act_id or "", 0)), f.id))
-    records = uow.act_records.by_ids([a for a in lineage if a != act_id])
+    records = await repos.act_records.by_ids([a for a in lineage if a != act_id])
     summaries = []
     for a in reversed([x for x in lineage if x != act_id]):
         rec = records.get(a)
@@ -94,9 +96,9 @@ def build_digest(uow: Any, act_id: str, *, fact_limit: int = 40, recent: int = 3
             )
         if len(summaries) >= recent:
             break
-    names = speaker_names(uow, channel.id)
-    events = author_view_events(uow, [act_id])
-    rec = uow.act_records.get(act_id)
+    names = await speaker_names(repos, channel.id)
+    events = await author_view_events(repos, [act_id])
+    rec = await repos.act_records.get(act_id)
     scene = ""
     if act.scene:
         scene = " · ".join(x for x in (act.scene.time, act.scene.setting, act.scene.place) if x)
@@ -106,7 +108,7 @@ def build_digest(uow: Any, act_id: str, *, fact_limit: int = 40, recent: int = 3
         recent_summaries=summaries,
         # 内心独白不是台上发生的事：导演 / 旁白 / 驱动席的摘要里不放（20-agents.md §5）
         current_act_events=[event_line(e, names) for e in events if e.kind not in INNER_KINDS],
-        cast=seat_infos(uow, channel.id, list(rec.present_seat_ids) if rec else None),
+        cast=await seat_infos(repos, channel.id, list(rec.present_seat_ids) if rec else None),
         scene=f"{title} {scene}".strip(),
-        entity_index=entity_index(uow, channel.world_id),
+        entity_index=await entity_index(repos, channel.world_id),
     )

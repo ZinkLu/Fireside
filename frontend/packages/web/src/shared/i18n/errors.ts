@@ -43,11 +43,11 @@ export const errorTexts: Record<string, string> = {
 
 export function errorText(e: unknown): string {
   if (isApiError(e)) {
-    const base = errorTexts[e.code] ?? errorTexts.E_INTERNAL!;
+    const base = errorTexts[e.code] ?? errorTexts.E_INTERNAL;
     const fields = e.errors?.map((f) => `${f.path}: ${f.message}`).join("；");
     return fields ? `${base}（${fields}）` : base;
   }
-  return errorTexts.E_INTERNAL!;
+  return errorTexts.E_INTERNAL;
 }
 
 export const blockerText = (code: string) => errorTexts[code] ?? code;

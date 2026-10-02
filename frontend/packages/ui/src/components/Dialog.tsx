@@ -15,7 +15,7 @@ export function Dialog({ open, title, onClose, children, footer, closeLabel = "å
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    if (open && !el.open) el.showModal?.();
+    if (open && !el.open) el.showModal();
     if (!open && el.open) el.close();
   }, [open]);
   return (

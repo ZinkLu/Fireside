@@ -8,12 +8,12 @@ from fireside_channel.domain.model import Author, Content, Occupant
 from fireside_channel.domain.permissions import PRESETS, PermissionMatrix, derive_preset, validate
 from fireside_channel.domain.rules import ACTION_PHRASES, CUE_WORDS, safe_index
 from fireside_kernel.errors import DomainError, ErrorCode
-from fireside_rehearsal.application.cast import UowCastProvider, UowEntityProbe
+from fireside_rehearsal.application.cast import RepoCastProvider, RepoEntityProbe
 from fireside_store.testing import make_env, seed
 from fireside_timeline.application import service as tl
 
 
-def test_matrix_validation():
+async def test_matrix_validation():
     with pytest.raises(DomainError):
         validate(
             PermissionMatrix(
@@ -33,22 +33,22 @@ def test_matrix_validation():
         validate(PermissionMatrix(preset="custom", direction_kind="obstacle", director_channel=True))
 
 
-def test_safe_index():
+async def test_safe_index():
     assert [safe_index(x, 8) for x in (None, -1, 99, True, 3)] == [0, 0, 0, 0, 3]
 
 
-def _setup():
-    env = make_env()
-    s = seed(env)
+async def _setup(tmp_path):
+    env = await make_env(tmp_path)
+    s = await seed(env)
     return env, s
 
 
-def test_audience_and_visibility_private_and_request():
-    env, s = _setup()
+async def test_audience_and_visibility_private_and_request(tmp_path):
+    env, s = await _setup(tmp_path)
     z, l, zh = s.seat_ids["张三"], s.seat_ids["李四"], s.seat_ids["周衡"]
-    with env.uow() as u:
-        cast = UowCastProvider(u)
-        e1 = ev.append_event(
+    async with env.write() as u:
+        cast = RepoCastProvider(u)
+        e1 = await ev.append_event(
             u,
             cast,
             channel_id=s.channel_id,
@@ -58,7 +58,7 @@ def test_audience_and_visibility_private_and_request():
             content=Content(text="公开"),
         )
         assert set(e1.audience_seat_ids) == {z, l, zh, s.driver_seat_id}
-        sub = ev.open_sub_channel(
+        sub = await ev.open_sub_channel(
             u,
             cast,
             channel_id=s.channel_id,
@@ -67,7 +67,7 @@ def test_audience_and_visibility_private_and_request():
             member_seat_ids=[l, zh],
             place_hint="柜台后",
         )
-        ev.append_event(
+        await ev.append_event(
             u,
             cast,
             channel_id=s.channel_id,
@@ -78,7 +78,7 @@ def test_audience_and_visibility_private_and_request():
             content=Content(text="SECRET-一二三四五六"),
         )
         with pytest.raises(DomainError):
-            ev.append_event(
+            await ev.append_event(
                 u,
                 cast,
                 channel_id=s.channel_id,
@@ -88,10 +88,10 @@ def test_audience_and_visibility_private_and_request():
                 author=Author.seat(z),
                 content=Content(text="非成员"),
             )
-        req = ev.request_sub_channel(
+        req = await ev.request_sub_channel(
             u,
             cast,
-            UowEntityProbe(u),
+            RepoEntityProbe(u),
             channel_id=s.channel_id,
             act_id=s.act_id,
             requester_seat_id=z,
@@ -99,25 +99,24 @@ def test_audience_and_visibility_private_and_request():
             with_seat_ids=[l],
         )
         assert req.audience_seat_ids == (s.driver_seat_id,)
-        sub2, summ = ev.close_sub_channel(u, cast, UowEntityProbe(u), sub.id, action_phrase="递了张纸条")
+        sub2, summ = await ev.close_sub_channel(u, cast, RepoEntityProbe(u), sub.id, action_phrase="递了张纸条")
         assert summ.content.text == "〔李四与周衡在柜台后递了张纸条〕"
-        u.commit()
-    with env.uow(readonly=True) as u:
-        texts = [e.content.text for e in q.visible_events(u, z, [s.act_id])]
+    async with env.read() as u:
+        texts = [e.content.text for e in await q.visible_events(u, z, [s.act_id])]
         assert "SECRET-一二三四五六" not in texts and "〔李四与周衡在柜台后递了张纸条〕" in texts
         assert not any("私下说几句" in t for t in texts)
-        assert "SECRET-一二三四五六" in [e.content.text for e in q.visible_events(u, l, [s.act_id])]
-        seqs = [e.seq for e in q.author_view_events(u, [s.act_id])]
+        assert "SECRET-一二三四五六" in [e.content.text for e in await q.visible_events(u, l, [s.act_id])]
+        seqs = [e.seq for e in await q.author_view_events(u, [s.act_id])]
         assert seqs == list(range(1, len(seqs) + 1))
         with pytest.raises(DomainError) as ei:
-            q.sub_channel_detail(u, sub.id, as_seat=z)
+            await q.sub_channel_detail(u, sub.id, as_seat=z)
         assert ei.value.code == ErrorCode.E_VISIBILITY_DENIED
 
 
-def test_degraded_summary_never_leaks_text():
+async def test_degraded_summary_never_leaks_text(tmp_path):
     rng = random.Random(3)
     for _ in range(5):
-        env, s = _setup()
+        env, s = await _setup(tmp_path)
         l, zh = s.seat_ids["李四"], s.seat_ids["周衡"]
         secret = "".join(rng.choice("甲乙丙丁戊己庚辛壬癸") for _ in range(8))
 
@@ -125,9 +124,9 @@ def test_degraded_summary_never_leaks_text():
             def classify(self, transcript, choices):
                 return rng.choice([None, -1, 99, 2])
 
-        with env.uow() as u:
-            cast = UowCastProvider(u)
-            sub = ev.open_sub_channel(
+        async with env.write() as u:
+            cast = RepoCastProvider(u)
+            sub = await ev.open_sub_channel(
                 u,
                 cast,
                 channel_id=s.channel_id,
@@ -136,7 +135,7 @@ def test_degraded_summary_never_leaks_text():
                 member_seat_ids=[l, zh],
                 cue_level="observable_cue",
             )
-            ev.append_event(
+            await ev.append_event(
                 u,
                 cast,
                 channel_id=s.channel_id,
@@ -146,19 +145,18 @@ def test_degraded_summary_never_leaks_text():
                 author=Author.seat(l),
                 content=Content(text=secret),
             )
-            _, summ = ev.close_sub_channel(u, cast, UowEntityProbe(u), sub.id, classifier=Bad())
+            _, summ = await ev.close_sub_channel(u, cast, RepoEntityProbe(u), sub.id, classifier=Bad())
             assert secret not in summ.content.text
             assert any(p in summ.content.text for p in ACTION_PHRASES) and any(
                 c in summ.content.text for c in CUE_WORDS
             )
-            u.commit()
 
 
-def test_empty_private_leaves_no_trace_and_director_rules():
-    env, s = _setup()
-    with env.uow() as u:
-        cast = UowCastProvider(u)
-        sub = ev.open_sub_channel(
+async def test_empty_private_leaves_no_trace_and_director_rules(tmp_path):
+    env, s = await _setup(tmp_path)
+    async with env.write() as u:
+        cast = RepoCastProvider(u)
+        sub = await ev.open_sub_channel(
             u,
             cast,
             channel_id=s.channel_id,
@@ -166,23 +164,22 @@ def test_empty_private_leaves_no_trace_and_director_rules():
             kind="private",
             member_seat_ids=[s.seat_ids["李四"], s.seat_ids["周衡"]],
         )
-        _, summ = ev.close_sub_channel(u, cast, UowEntityProbe(u), sub.id)
+        _, summ = await ev.close_sub_channel(u, cast, RepoEntityProbe(u), sub.id)
         assert summ is None
-        d = ev.open_sub_channel(
+        d = await ev.open_sub_channel(
             u, cast, channel_id=s.channel_id, act_id=s.act_id, kind="director", member_seat_ids=[s.seat_ids["张三"]]
         )
         assert d.member_seat_ids == (s.driver_seat_id, s.seat_ids["张三"])
         with pytest.raises(DomainError) as ei:
-            ev.open_sub_channel(u, cast, channel_id=s.channel_id, act_id=s.act_id, kind="adjudication")
+            await ev.open_sub_channel(u, cast, channel_id=s.channel_id, act_id=s.act_id, kind="adjudication")
         assert ei.value.code == ErrorCode.E_PERMISSION_MATRIX
-        u.commit()
 
 
-def test_run_rollback_reopens_subchannel_and_committed_is_immutable():
-    env, s = _setup()
-    with env.uow() as u:
-        cast = UowCastProvider(u)
-        sub = ev.open_sub_channel(
+async def test_run_rollback_reopens_subchannel_and_committed_is_immutable(tmp_path):
+    env, s = await _setup(tmp_path)
+    async with env.write() as u:
+        cast = RepoCastProvider(u)
+        sub = await ev.open_sub_channel(
             u,
             cast,
             channel_id=s.channel_id,
@@ -190,7 +187,7 @@ def test_run_rollback_reopens_subchannel_and_committed_is_immutable():
             kind="private",
             member_seat_ids=[s.seat_ids["李四"], s.seat_ids["周衡"]],
         )
-        ev.append_event(
+        await ev.append_event(
             u,
             cast,
             channel_id=s.channel_id,
@@ -200,24 +197,22 @@ def test_run_rollback_reopens_subchannel_and_committed_is_immutable():
             author=Author.seat(s.seat_ids["李四"]),
             content=Content(text="x"),
         )
-        u.commit()
-    with env.uow() as u:
-        cast = UowCastProvider(u)
-        _, summ = ev.close_sub_channel(u, cast, UowEntityProbe(u), sub.id)
-        ev.truncate_draft_events(u, cast, s.act_id, summ.seq)
-        assert u.sub_channels.get(sub.id).status == "open"
-        ev.close_all_open_sub_channels(u, cast, UowEntityProbe(u), s.act_id)
-        tl.commit_apply(u, s.act_id)
-        u.commit()
-    with env.uow() as u:
+    async with env.write() as u:
+        cast = RepoCastProvider(u)
+        _, summ = await ev.close_sub_channel(u, cast, RepoEntityProbe(u), sub.id)
+        await ev.truncate_draft_events(u, cast, s.act_id, summ.seq)
+        assert (await u.sub_channels.get(sub.id)).status == "open"
+        await ev.close_all_open_sub_channels(u, cast, RepoEntityProbe(u), s.act_id)
+        await tl.commit_apply(u, s.act_id)
+    async with env.write() as u:
         with pytest.raises(DomainError) as ei:
-            u.execute("DELETE FROM events WHERE act_id=?", (s.act_id,))
+            await env.sql("DELETE FROM events WHERE act_id=?", (s.act_id,))
         assert ei.value.code == ErrorCode.E_ACT_NOT_DRAFT
-    with env.uow() as u:
+    async with env.write() as u:
         with pytest.raises(DomainError):
-            ev.append_event(
+            await ev.append_event(
                 u,
-                UowCastProvider(u),
+                RepoCastProvider(u),
                 channel_id=s.channel_id,
                 act_id=s.act_id,
                 kind="narration",
@@ -226,16 +221,16 @@ def test_run_rollback_reopens_subchannel_and_committed_is_immutable():
             )
 
 
-def test_seats_occupant_and_delete_in_use():
-    env, s = _setup()
-    with env.uow() as u:
+async def test_seats_occupant_and_delete_in_use(tmp_path):
+    env, s = await _setup(tmp_path)
+    async with env.write() as u:
         with pytest.raises(DomainError):
-            ch.change_occupant(u, s.driver_seat_id, Occupant(kind="vacant"))
-        seat = ch.change_occupant(u, s.seat_ids["张三"], Occupant(kind="human", principal_id="prn_x"))
+            await ch.change_occupant(u, s.driver_seat_id, Occupant(kind="vacant"))
+        seat = await ch.change_occupant(u, s.seat_ids["张三"], Occupant(kind="human", principal_id="prn_x"))
         assert seat.occupant.kind == "human"
-        ev.append_event(
+        await ev.append_event(
             u,
-            UowCastProvider(u),
+            RepoCastProvider(u),
             channel_id=s.channel_id,
             act_id=s.act_id,
             kind="speech",
@@ -243,25 +238,23 @@ def test_seats_occupant_and_delete_in_use():
             content=Content(text="我在"),
         )
         with pytest.raises(DomainError) as ei:
-            ch.delete_seat(u, s.seat_ids["张三"])
+            await ch.delete_seat(u, s.seat_ids["张三"])
         assert ei.value.code == ErrorCode.E_SEAT_IN_USE
         with pytest.raises(DomainError):
-            ch.add_seat(u, UowEntityProbe(u), s.channel_id, ch.SeatSpec(entity_id=s.entity_ids["张三"]))
-        u.commit()
+            await ch.add_seat(u, RepoEntityProbe(u), s.channel_id, ch.SeatSpec(entity_id=s.entity_ids["张三"]))
 
 
-def test_update_permissions_blocked_by_open_director():
-    env, s = _setup()
-    with env.uow() as u:
-        ev.open_sub_channel(
+async def test_update_permissions_blocked_by_open_director(tmp_path):
+    env, s = await _setup(tmp_path)
+    async with env.write() as u:
+        await ev.open_sub_channel(
             u,
-            UowCastProvider(u),
+            RepoCastProvider(u),
             channel_id=s.channel_id,
             act_id=s.act_id,
             kind="director",
             member_seat_ids=[s.seat_ids["张三"]],
         )
         with pytest.raises(DomainError) as ei:
-            ch.update_permissions(u, s.channel_id, PRESETS["trpg"], draft_act_ids=[s.act_id])
+            await ch.update_permissions(u, s.channel_id, PRESETS["trpg"], draft_act_ids=[s.act_id])
         assert ei.value.code == ErrorCode.E_PERMISSION_MATRIX
-        u.commit()

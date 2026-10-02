@@ -12,6 +12,7 @@ import { useAction } from "../shared/api/useAction";
 import { QueryState } from "../shared/ui/QueryState";
 
 const RUNNING = ["uploaded", "parsing", "accepting"];
+const ENTITY_KIND_LABELS: Partial<Record<string, string>> = terms.entityKind;
 
 function ImportReview({ jobId, worldId }: { jobId: string; worldId?: string | null }) {
   const c = useClient();
@@ -26,7 +27,7 @@ function ImportReview({ jobId, worldId }: { jobId: string; worldId?: string | nu
     const sub = subscribeWorld(c, worldId, {}, (e) => {
       if (e.type === "import.progress" && e.data.payload.job_id === jobId) void qc.invalidateQueries({ queryKey: qk.importJob(jobId) });
     });
-    return () => sub.close();
+    return () => { sub.close(); };
   }, [c, qc, worldId, jobId]);
   const [picked, setPicked] = useState<string[]>([]);
   const keys = [qk.importJob(jobId), qk.worlds(), ["facts"], ["entities"]];
@@ -43,7 +44,7 @@ function ImportReview({ jobId, worldId }: { jobId: string; worldId?: string | nu
           {RUNNING.includes(job.status) ? <p>正在读…</p> : null}
           {job.status === "failed" ? (
             <p>
-              没读完。<Button loading={resume.isPending} onClick={() => resume.mutate()}>接着读</Button>
+              没读完。<Button loading={resume.isPending} onClick={() => { resume.mutate(); }}>接着读</Button>
             </p>
           ) : null}
           {job.status === "done" ? (
@@ -67,18 +68,18 @@ function ImportReview({ jobId, worldId }: { jobId: string; worldId?: string | nu
                         type="checkbox"
                         disabled={i.status !== "proposed" && i.status !== "conflicted"}
                         checked={picked.includes(i.id)}
-                        onChange={(e) => setPicked(e.target.checked ? [...picked, i.id] : picked.filter((x) => x !== i.id))}
+                        onChange={(e) => { setPicked(e.target.checked ? [...picked, i.id] : picked.filter((x) => x !== i.id)); }}
                       />
                     ),
                   },
-                  { key: "kind", header: "类", render: (i) => <Badge>{i.kind === "fact" ? "世" : terms.entityKind[(i.payload.kind as keyof typeof terms.entityKind) ?? "character"] ?? "人物"}</Badge> },
+                  { key: "kind", header: "类", render: (i) => <Badge>{i.kind === "fact" ? "世" : ENTITY_KIND_LABELS[i.payload.kind ?? "character"] ?? "人物"}</Badge> },
                   { key: "text", header: "内容", render: (i) => i.payload.statement ?? i.payload.name ?? "" },
                   { key: "status", header: "状态", render: (i) => ({ proposed: "提议", accepted: "已收", rejected: "不收", conflicted: "相抵" })[i.status] },
                 ]}
               />
-              <Button loading={acceptAll.isPending} onClick={() => acceptAll.mutate()}>全部接受</Button>{" "}
-              <Button disabled={picked.length === 0} loading={acceptSome.isPending} onClick={() => acceptSome.mutate()}>只接受勾选</Button>{" "}
-              <Button loading={reject.isPending} onClick={() => reject.mutate()}>放弃这次导入</Button>
+              <Button loading={acceptAll.isPending} onClick={() => { acceptAll.mutate(); }}>全部接受</Button>{" "}
+              <Button disabled={picked.length === 0} loading={acceptSome.isPending} onClick={() => { acceptSome.mutate(); }}>只接受勾选</Button>{" "}
+              <Button loading={reject.isPending} onClick={() => { reject.mutate(); }}>放弃这次导入</Button>
             </>
           ) : null}
         </section>
@@ -99,12 +100,15 @@ export function ImportPage() {
   const [bookFile, setBookFile] = useState<File | null>(null);
   const [job, setJob] = useState<ImportJob | null>(null);
   const fields = into ? { into_world_id: into } : undefined;
-  const loadModule = useAction(() => c.upload<ImportJob>("/imports/module", moduleFile!, fields), {
+  const loadModule = useAction((file: File) => c.upload<ImportJob>("/imports/module", file, fields), {
     invalidate: [qk.worlds()],
-    onSuccess: (j) => (j.status === "proposed" ? setJob(j) : nav(`/worlds/${j.world_id}`)),
+    onSuccess: (j) => {
+      if (j.status === "proposed") setJob(j);
+      else void nav(`/worlds/${String(j.world_id)}`);
+    },
     successText: "已加载为世界",
   });
-  const importBook = useAction(() => c.upload<ImportJob>("/imports/rulebook", bookFile!, fields), { invalidate: [qk.worlds()], onSuccess: setJob });
+  const importBook = useAction((file: File) => c.upload<ImportJob>("/imports/rulebook", file, fields), { invalidate: [qk.worlds()], onSuccess: setJob });
   const worldOpts = worlds.map((w) => ({ value: w.id, label: w.name }));
   return (
     <main>
@@ -115,15 +119,15 @@ export function ImportPage() {
       <section>
         <h2>{terms.loadModule}</h2>
         <p>别人分享的、或你自己导出的模组文件（.json / .zip）会变成一个世界；这次演出里发生的事不会跟着来。</p>
-        <input type="file" accept=".json,.zip" onChange={(e) => setModuleFile(e.target.files?.[0] ?? null)} />{" "}
-        <Button disabled={!moduleFile} loading={loadModule.isPending} onClick={() => loadModule.mutate()}>加载</Button>
+        <input type="file" accept=".json,.zip" onChange={(e) => { setModuleFile(e.target.files?.[0] ?? null); }} />{" "}
+        <Button disabled={!moduleFile} loading={loadModule.isPending} onClick={() => { if (moduleFile) loadModule.mutate(moduleFile); }}>加载</Button>
       </section>
       <section>
         <h2>{terms.importRulebook} / 设定集</h2>
         <p>开放授权的规则书、你自己的设定笔记（.md / .txt / .json），拆成属于世界的设定，导入前逐条给你看。</p>
         {!allowPdf ? <p><small>关于 PDF：官方版本不提供任意 PDF 的导入入口——这个项目不为洗稿而建。你自己的材料请先转成文字。</small></p> : null}
-        <input type="file" accept={allowPdf ? ".md,.txt,.json,.pdf" : ".md,.txt,.json"} onChange={(e) => setBookFile(e.target.files?.[0] ?? null)} />{" "}
-        <Button disabled={!bookFile} loading={importBook.isPending} onClick={() => importBook.mutate()}>开始读</Button>
+        <input type="file" accept={allowPdf ? ".md,.txt,.json,.pdf" : ".md,.txt,.json"} onChange={(e) => { setBookFile(e.target.files?.[0] ?? null); }} />{" "}
+        <Button disabled={!bookFile} loading={importBook.isPending} onClick={() => { if (bookFile) importBook.mutate(bookFile); }}>开始读</Button>
       </section>
       {job ? <ImportReview jobId={job.id} worldId={job.world_id} /> : null}
     </main>

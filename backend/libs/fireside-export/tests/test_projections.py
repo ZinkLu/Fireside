@@ -20,23 +20,23 @@ from fireside_world.application import facts, worlds
 T0 = None
 
 
-def _module(env, world_id, **opt):
-    with env.uow(readonly=True) as u:
-        mi = gather_module(u, world_id)
+async def _module(env, world_id, **opt):
+    async with env.read() as u:
+        mi = await gather_module(u, world_id)
         return build_module_document(mi, export_id="exp_test", options=ExportOptions(**opt), generated_at=u.clock.now())
 
 
-def _script(env, branch_id, **opt):
-    with env.uow(readonly=True) as u:
-        si = gather_script(u, branch_id)
+async def _script(env, branch_id, **opt):
+    async with env.read() as u:
+        si = await gather_script(u, branch_id)
         return si, build_script_document(
             si, export_id="exp_test", options=ExportOptions(**opt), generated_at=u.clock.now()
         )
 
 
-def test_module_birth_values_ignore_event_and_resolution_terminations(played):
+async def test_module_birth_values_ignore_event_and_resolution_terminations(played):
     p = played
-    doc = _module(p.env, p.sd.world_id)
+    doc = await _module(p.env, p.sd.world_id)
     assert validate_exchange(doc) == []
     ids = {f["id"] for f in doc["facts"]}
     # 李四在城南酒馆：被 event 终止 → 模组里仍在；宿敌：被 resolution 终止 → 仍在
@@ -50,19 +50,18 @@ def test_module_birth_values_ignore_event_and_resolution_terminations(played):
     assert secret["presentation"] == "gm_notes" and secret["knowledge"]["scope"] == "secret"
 
 
-def test_module_respects_revision_and_retract(played):
+async def test_module_respects_revision_and_retract(played):
     p = played
-    with p.env.uow() as u:
-        new = facts.revise_fact(u, p.sd.fact_ids["钥匙"], statement="张三有两把黄铜钥匙")
-        facts.retract_fact(u, p.sd.fact_ids["名单"])
-        u.commit()
-    ids = {f["id"] for f in _module(p.env, p.sd.world_id)["facts"]}
+    async with p.env.write() as u:
+        new = await facts.revise_fact(u, p.sd.fact_ids["钥匙"], statement="张三有两把黄铜钥匙")
+        await facts.retract_fact(u, p.sd.fact_ids["名单"])
+    ids = {f["id"] for f in (await _module(p.env, p.sd.world_id))["facts"]}
     assert new.id in ids and p.sd.fact_ids["钥匙"] not in ids and p.sd.fact_ids["名单"] not in ids
 
 
-def test_script_projection_layers_order_and_termination_depth(played):
+async def test_script_projection_layers_order_and_termination_depth(played):
     p = played
-    si, doc = _script(p.env, p.sd.branch_id)
+    si, doc = await _script(p.env, p.sd.branch_id)
     assert validate_exchange(doc) == []
     assert [a["depth"] for a in doc["acts"]] == [1, 2]
     a1 = doc["acts"][0]
@@ -92,9 +91,9 @@ def test_script_projection_layers_order_and_termination_depth(played):
     assert a1["scene"]["place"] == "城南酒馆"
 
 
-def test_script_options_hide_private_director_usage(played):
+async def test_script_options_hide_private_director_usage(played):
     p = played
-    _, doc = _script(
+    _, doc = await _script(
         p.env, p.sd.branch_id, reveal_private_scenes=False, include_author_notes=False, include_usage=False
     )
     a1 = doc["acts"][0]
@@ -105,9 +104,9 @@ def test_script_options_hide_private_director_usage(played):
     assert validate_exchange(doc) == []
 
 
-def test_ooc_only_with_option(played):
+async def test_ooc_only_with_option(played):
     p = played
-    si, _ = _script(p.env, p.sd.branch_id)
+    si, _ = await _script(p.env, p.sd.branch_id)
     sub = SubChannel(
         id="sub_ooc",
         channel_id=p.sd.channel_id,
@@ -136,9 +135,9 @@ def test_ooc_only_with_option(played):
     assert "evt_ooc" in {e["id"] for e in on["acts"][0]["events"]}
 
 
-def test_schema_rejects_broken_documents(played):
+async def test_schema_rejects_broken_documents(played):
     p = played
-    doc = _module(p.env, p.sd.world_id)
+    doc = await _module(p.env, p.sd.world_id)
     bad = copy.deepcopy(doc)
     bad["facts"][0]["layer"] = "galaxy"
     errs = validate_exchange(bad)
@@ -155,32 +154,29 @@ def test_schema_rejects_broken_documents(played):
     assert validate_exchange([1, 2])
 
 
-def test_sample_world_passes_schema():
+async def test_sample_world_passes_schema():
     from fireside_samples import load
 
-    bundle = load("gray-harbor")
+    bundle = await load("gray-harbor")
     assert validate_exchange(bundle.exchange) == []
 
 
-def test_empty_world_and_branch_are_valid():
-    env = make_env()
-    with env.uow() as u:
-        w = worlds.create_world(u, name="空")
-        u.commit()
-    doc = _module(env, w.id)
+async def test_empty_world_and_branch_are_valid(env):
+    async with env.write() as u:
+        w = await worlds.create_world(u, name="空")
+    doc = await _module(env, w.id)
     assert validate_exchange(doc) == [] and doc["facts"] == [] and doc["entities"] == []
-    sd = seed(env)  # 首幕只是草稿 → 剧本 acts 为空
-    _, sdoc = _script(env, sd.branch_id)
+    sd = await seed(env)  # 首幕只是草稿 → 剧本 acts 为空
+    _, sdoc = await _script(env, sd.branch_id)
     assert sdoc["acts"] == [] and validate_exchange(sdoc) == []
     assert all(f["layer"] == "world" for f in sdoc["facts"])
 
 
-def test_draft_not_exported(played):
+async def test_draft_not_exported(played):
     p = played
     from fireside_timeline.application import service as tl
 
-    with p.env.uow() as u:
-        tl.open_draft(u, p.sd.branch_id)
-        u.commit()
-    _, doc = _script(p.env, p.sd.branch_id)
+    async with p.env.write() as u:
+        await tl.open_draft(u, p.sd.branch_id)
+    _, doc = await _script(p.env, p.sd.branch_id)
     assert len(doc["acts"]) == 2

@@ -5,22 +5,24 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, TypeVar
+from typing import TypeVar
 
-from fireside_channel.application.queries import author_view_events
 from fireside_channel.domain.model import Channel, Event
+from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import NotFound
-from fireside_world.application.entities import NameTable, mention_index
+from fireside_world.application.entities import NameTable
 from fireside_world.domain.effective import effective_facts
 from fireside_world.domain.model import Fact, FactTermination
 from pydantic import TypeAdapter
 
 from fireside_insight.config import InsightConfig
-from fireside_insight.domain.ports import DerivedCache
+from fireside_insight.domain.ports import DerivedCache, InsightRepos
 
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
+
+EventsByAct = dict[str, list[Event]]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -39,61 +41,81 @@ class WorldFacts:
         return sorted(effective_facts(self.facts, self.terminations, channel_id, lineage), key=lambda f: f.id)
 
 
-def get_channel(uow: Any, channel_id: str) -> Channel:
-    c = uow.channels.get(channel_id)
+@dataclass(frozen=True, kw_only=True)
+class Thresholds:
+    """悬置 / 死设定的幕数阈值（剧本设置优先，回退配置缺省）。"""
+
+    suspension: int
+    dead_fact: int
+
+
+async def get_channel(repos: InsightRepos, channel_id: str) -> Channel:
+    c = await repos.channels.get(channel_id)
     if c is None:
         raise NotFound("channel", channel_id)
     return c
 
 
-def load_world_facts(uow: Any, world_id: str, channel_id: str | None) -> WorldFacts:
-    facts = list(uow.facts.by_world(world_id, layer="world"))
+async def load_world_facts(repos: InsightRepos, world_id: str, channel_id: str | None) -> WorldFacts:
+    facts = list(await repos.facts.by_world(world_id, layer="world"))
     if channel_id:
-        facts += list(uow.facts.by_world(world_id, layer="channel", channel_id=channel_id))
-    terms = list(uow.terminations.for_facts([f.id for f in facts]))
+        facts += list(await repos.facts.by_world(world_id, layer="channel", channel_id=channel_id))
+    terms = list(await repos.terminations.for_facts([f.id for f in facts]))
+    logger.debug(
+        "world facts loaded world=%s channel=%s facts=%d terminations=%d", world_id, channel_id, len(facts), len(terms)
+    )
     return WorldFacts(facts=tuple(facts), terminations=tuple(terms))
 
 
-def name_table(uow: Any, world_id: str) -> NameTable:
-    return mention_index(uow, world_id, min_len=2)
+async def name_table(repos: InsightRepos, world_id: str) -> NameTable:
+    """全部实体（含归档）的名与别名，长度 ≥ 2（与 ``fireside_world.mention_index`` 相同）。"""
+    return NameTable(list(await repos.entities.list(world_id, include_archived=True)), min_len=2)
 
 
-def events_by_act(uow: Any, act_ids: Sequence[str]) -> dict[str, list[Event]]:
+async def events_by_act(repos: InsightRepos, act_ids: Sequence[str]) -> EventsByAct:
     """作者视图（insight 永不以某席位视角读取）。"""
-    out: dict[str, list[Event]] = {a: [] for a in act_ids}
-    for e in author_view_events(uow, list(act_ids)):
+    out: EventsByAct = {a: [] for a in act_ids}
+    if not act_ids:
+        return out
+    for e in await repos.events.by_acts(list(act_ids)):
         out.setdefault(e.act_id, []).append(e)
+    logger.debug("events loaded acts=%d events=%d", len(act_ids), sum(len(v) for v in out.values()))
     return out
 
 
-def thresholds(channel: Channel, config: InsightConfig) -> tuple[int, int]:
-    s = getattr(channel.settings, "insight", None)
-    susp = getattr(s, "suspension_threshold", None) or config.suspension_threshold
-    dead = getattr(s, "dead_fact_threshold", None) or config.dead_fact_threshold
-    return int(susp), int(dead)
+def thresholds(channel: Channel, config: InsightConfig) -> Thresholds:
+    s = channel.settings.insight
+    return Thresholds(
+        suspension=s.suspension_threshold or config.suspension_threshold,
+        dead_fact=s.dead_fact_threshold or config.dead_fact_threshold,
+    )
 
 
 # ------------------------------------------------------------------ 观测缓存
-def cache_get(uow: Any, cache: DerivedCache | None, key: str) -> str | None:
+async def cache_get(repos: InsightRepos, cache: DerivedCache | None, key: str) -> str | None:
     try:
-        if cache is not None:
-            return cache.get(key)
-        return uow.derived_cache.get(key)
+        value = await cache.get(key) if cache is not None else await repos.derived_cache.get(key)
     except Exception:  # noqa: BLE001 - 观测缓存可重算
         logger.warning("derived cache read failed key=%s", key, exc_info=True)
         return None
+    logger.debug("derived cache %s key=%s", "hit" if value is not None else "miss", key)
+    return value
 
 
-def cache_put(uow: Any, cache: DerivedCache | None, key: str, value: str, act_id: str | None) -> None:
+async def cache_put(repos: InsightRepos, cache: DerivedCache | None, key: str, value: str, act_id: str | None) -> None:
+    """有独立缓存就用它（自己开短事务）；否则只在调用方的写事务里经 ``repos.derived_cache`` 写，只读路径不写。"""
     try:
         if cache is not None:
-            cache.put(key, value, act_id)
-        elif getattr(uow, "readonly", False):
-            logger.debug("readonly uow and no standalone cache; observation not cached key=%s", key)
+            await cache.put(key, value, act_id)
+        elif not write_transaction.get():
+            logger.debug("read-only path and no standalone cache; observation not cached key=%s", key)
+            return
         else:
-            uow.derived_cache.put(key, value, act_id)
-    except Exception:  # noqa: BLE001
+            await repos.derived_cache.put(key, value, act_id)
+    except Exception:  # noqa: BLE001 - 观测缓存可重算
         logger.warning("derived cache write failed key=%s", key, exc_info=True)
+        return
+    logger.debug("derived cache stored key=%s act=%s", key, act_id)
 
 
 def dump(tp: type[T], value: T) -> str:

@@ -1,7 +1,8 @@
 """诊断聚合（09-insight.md §4.3 / §4.6）：衰减、悬置、死设定、开放冲突计数、桌外信号。
 
 只有计数、幕号、引用与引文（INV-8）。桌外分类是唯一可能的模型调用：一批一次、按事件 id 缓存；
-分类器不可用时保持可读（``ooc_unclassified`` 给计数）。请在只读 UoW 中调用（模型调用不得在写事务内）。
+分类器不可用时保持可读（``ooc_unclassified`` 给计数）。只读路径调用（不加 ``@transaction``：模型调用不得在写事务内）；
+分类结果经独立缓存（``cache``）自己的短事务写回。
 """
 
 from __future__ import annotations
@@ -10,13 +11,14 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
 
 from fireside_channel.domain.model import Channel, Event
+from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import NotFound
 
 from fireside_insight.application.cache_keys import ooc_key
 from fireside_insight.application.common import (
+    Thresholds,
     cache_get,
     cache_put,
     events_by_act,
@@ -28,8 +30,8 @@ from fireside_insight.application.compare import compare
 from fireside_insight.application.dead_facts import dead_facts_on, suspensions_on
 from fireside_insight.config import InsightConfig
 from fireside_insight.domain.compare import DepthCount
-from fireside_insight.domain.ooc import OOC_TAGS, OocSignal
-from fireside_insight.domain.ports import DerivedCache, OocClassifier
+from fireside_insight.domain.ooc import OocSignal, OocTag
+from fireside_insight.domain.ports import DerivedCache, InsightRepos, OocClassifier, OocLabel
 from fireside_insight.domain.references import Suspension
 
 logger = logging.getLogger(__name__)
@@ -51,12 +53,6 @@ class OpenConflicts:
 
 
 @dataclass(frozen=True, kw_only=True)
-class Thresholds:
-    suspension: int
-    dead_fact: int
-
-
-@dataclass(frozen=True, kw_only=True)
 class Diagnostics:
     channel_id: str
     branch_id: str
@@ -73,8 +69,14 @@ class Diagnostics:
     note: str | None = None
 
 
-def ooc_signals(
-    uow: Any,
+def _as_tag(value: str | None) -> OocTag | None:
+    if value == "stuck" or value == "bored" or value == "confused" or value == "meta":
+        return value
+    return None
+
+
+async def ooc_signals(
+    repos: InsightRepos,
     channel: Channel,
     events: Sequence[Event],
     *,
@@ -88,41 +90,43 @@ def ooc_signals(
     ooc = [e for e in events if e.sub_channel_kind == "ooc" and e.kind == "ooc"]
     if not ooc:
         return (), 0
-    version = (
-        getattr(classifier, "version", None) if classifier is not None else None
-    ) or config.ooc_classifier_version
-    tags: dict[str, str] = {}
+    version = (classifier.version if classifier is not None else None) or config.ooc_classifier_version
+    tags: dict[str, OocTag] = {}
     todo: list[Event] = []
     for e in ooc:
-        cached = cache_get(uow, cache, ooc_key(e.id, version))
-        if cached in OOC_TAGS:
-            tags[e.id] = cached  # type: ignore[assignment]
+        cached = _as_tag(await cache_get(repos, cache, ooc_key(e.id, version)))
+        if cached is not None:
+            tags[e.id] = cached
         else:
             todo.append(e)
+    logger.debug("ooc events=%d cached=%d to_classify=%d", len(ooc), len(tags), len(todo))
     if todo and classifier is not None:
-        wanted = {e.id for e in todo}
-        try:
-            results = list(classifier.classify(todo))
-        except Exception:  # noqa: BLE001 - 分类器不可用时保持 GET 可用
-            logger.warning("ooc classifier unavailable; %d event(s) left unclassified", len(todo), exc_info=True)
-            results = []
-        for eid, tag in results:
-            if eid in wanted and tag in OOC_TAGS:
-                tags[eid] = tag
-                cache_put(uow, cache, ooc_key(eid, version), tag, None)
-            else:
-                logger.warning("ooc classifier returned unusable label event=%s tag=%r; dropped", eid, tag)
-        logger.info("ooc classified batch=%d accepted=%d", len(todo), sum(1 for e in todo if e.id in tags))
-    signals = tuple(
-        OocSignal(event_id=e.id, tag=tags[e.id], quote=e.content.text)  # type: ignore[arg-type]
-        for e in ooc
-        if e.id in tags
-    )
+        if write_transaction.get():
+            # 模型调用不得在写事务内（网关也会拒绝）：保持可读，不分类
+            logger.warning("ooc classification skipped inside a write transaction; %d event(s) unclassified", len(todo))
+        else:
+            wanted = {e.id for e in todo}
+            results: list[OocLabel] = []
+            try:
+                results = [OocLabel(*r) for r in await classifier.classify(todo)]
+            except Exception:  # noqa: BLE001 - 分类器不可用时保持 GET 可用
+                logger.warning("ooc classifier unavailable; %d event(s) left unclassified", len(todo), exc_info=True)
+            for label in results:
+                tag = _as_tag(label.tag)
+                if label.event_id in wanted and tag is not None:
+                    tags[label.event_id] = tag
+                    await cache_put(repos, cache, ooc_key(label.event_id, version), tag, None)
+                else:
+                    logger.warning(
+                        "ooc classifier returned unusable label event=%s tag=%r; dropped", label.event_id, label.tag
+                    )
+            logger.info("ooc classified batch=%d accepted=%d", len(todo), sum(1 for e in todo if e.id in tags))
+    signals = tuple(OocSignal(event_id=e.id, tag=tags[e.id], quote=e.content.text) for e in ooc if e.id in tags)
     return signals, len(ooc) - len(signals)
 
 
-def diagnostics(
-    uow: Any,
+async def diagnostics(
+    repos: InsightRepos,
     channel_id: str,
     branch_id: str,
     *,
@@ -131,13 +135,12 @@ def diagnostics(
     cache: DerivedCache | None = None,
 ) -> Diagnostics:
     cfg = config or InsightConfig()
-    ch = get_channel(uow, channel_id)
-    b = uow.branches.get(branch_id)
+    ch = await get_channel(repos, channel_id)
+    b = await repos.branches.get(branch_id)
     if b is None or b.channel_id != channel_id:
         raise NotFound("branch", branch_id)
-    susp_th, dead_th = thresholds(ch, cfg)
-    th = Thresholds(suspension=susp_th, dead_fact=dead_th)
-    now = uow.clock.now()
+    th = thresholds(ch, cfg)
+    now = repos.clock.now()
     logger.info("diagnostics channel=%s branch=%s", channel_id, branch_id)
     if not b.tip_act_id:
         return Diagnostics(
@@ -148,14 +151,14 @@ def diagnostics(
             thresholds=th,
             note="这条线还没有定稿的幕",
         )
-    lineage = list(uow.acts.lineage(b.tip_act_id))
+    lineage = list(await repos.acts.lineage(b.tip_act_id))
     ids = [a.id for a in lineage]
 
     decay: list[DecayEntry] = []
-    for other in sorted(uow.branches.by_channel(ch.id), key=lambda x: x.id):
+    for other in sorted(await repos.branches.by_channel(ch.id), key=lambda x: x.id):
         if other.id == b.id or not other.tip_act_id:
             continue
-        other_ids = uow.acts.lineage_ids(other.tip_act_id)
+        other_ids = await repos.acts.lineage_ids(other.tip_act_id)
         fork_depth = 0
         for x, y in zip(ids, other_ids, strict=False):
             if x != y:
@@ -163,8 +166,9 @@ def diagnostics(
             fork_depth += 1
         fork_id = ids[fork_depth - 1] if fork_depth else None
         if fork_id in (b.tip_act_id, other.tip_act_id):
+            logger.debug("diagnostics: branch %s is an ancestor/descendant of %s; no decay", other.id, b.id)
             continue  # 祖先关系不是分岔
-        comp = compare(uow, ch.id, b.id, other.id, config=cfg, cache=cache)
+        comp = await compare(repos, ch.id, b.id, other.id, config=cfg, cache=cache)
         decay.append(
             DecayEntry(
                 fork_act_id=comp.fork_act_id,
@@ -175,14 +179,14 @@ def diagnostics(
             )
         )
 
-    wf = load_world_facts(uow, ch.world_id, ch.id)
-    events = events_by_act(uow, ids)
-    susp = suspensions_on(uow, ch.world_id, ch.id, lineage, wf, threshold=susp_th, events=events)
-    dead, excluded = dead_facts_on(uow, ch.world_id, ch.id, lineage, wf, threshold=dead_th, events=events)
-    conflict_ids = tuple(uow.conflicts.open_for_lineage(ch.id, ids))
+    wf = await load_world_facts(repos, ch.world_id, ch.id)
+    events = await events_by_act(repos, ids)
+    susp = await suspensions_on(repos, ch.world_id, ch.id, lineage, wf, threshold=th.suspension, events=events)
+    dead, excluded = await dead_facts_on(repos, ch.world_id, ch.id, lineage, wf, threshold=th.dead_fact, events=events)
+    conflict_ids = tuple(await repos.conflicts.open_for_lineage(ch.id, ids))
     flat = [e for a in ids for e in events.get(a, ())]
-    signals, unclassified = ooc_signals(uow, ch, flat, classifier=ooc_classifier, config=cfg, cache=cache)
-    notes = []
+    signals, unclassified = await ooc_signals(repos, ch, flat, classifier=ooc_classifier, config=cfg, cache=cache)
+    notes: list[str] = []
     if excluded:
         notes.append(f"{excluded}条出生于其他线的设定不计入死设定")
     out = Diagnostics(

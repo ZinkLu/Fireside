@@ -24,7 +24,7 @@ export function pollTask<T extends { id: string; status: string }>(
         if (!opts.signal?.aborted) timer = setTimeout(tick, interval);
       } catch (e) {
         opts.signal?.removeEventListener("abort", onAbort);
-        reject(e);
+        reject(e instanceof Error ? e : new Error(String(e)));
       }
     };
     void tick();

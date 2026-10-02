@@ -1,14 +1,8 @@
-import type { StylePreset } from "@fireside/api-client";
 import { Button, Field, List, TextInput } from "@fireside/ui";
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { useStylePresets } from "../entities/stylePresets";
 import { useClient } from "../shared/api/client";
 import { useAction } from "../shared/api/useAction";
-
-export function useStylePresets(worldId: string) {
-  const c = useClient();
-  return useQuery({ queryKey: ["stylePresets", worldId], queryFn: () => c.GET<StylePreset[]>(`/worlds/${worldId}/style-presets`) });
-}
 
 /** 画风：列表、新建、设为缺省、删除。 */
 export function StylePresetsPanel({ worldId }: { worldId: string }) {
@@ -36,7 +30,7 @@ export function StylePresetsPanel({ worldId }: { worldId: string }) {
           <>
             {p.name}
             {p.is_default ? "（缺省）" : ""} <small>{[p.prompt_prefix, p.prompt_suffix].filter(Boolean).join(" … ")}</small>{" "}
-            {!p.is_default ? <Button onClick={() => setDefault.mutate(p.id)}>设为缺省</Button> : null} <Button onClick={() => remove.mutate(p.id)}>删掉</Button>
+            {!p.is_default ? <Button onClick={() => { setDefault.mutate(p.id); }}>设为缺省</Button> : null} <Button onClick={() => { remove.mutate(p.id); }}>删掉</Button>
           </>
         )}
       />
@@ -46,7 +40,7 @@ export function StylePresetsPanel({ worldId }: { worldId: string }) {
         <Field label="描述前缀"><TextInput value={prefix} onChange={setPrefix} /></Field>
         <Field label="描述后缀"><TextInput value={suffix} onChange={setSuffix} /></Field>
         <Field label="不要出现的东西"><TextInput value={negative} onChange={setNegative} /></Field>
-        <Button disabled={!name.trim()} loading={create.isPending} onClick={() => create.mutate()}>新建</Button>
+        <Button disabled={!name.trim()} loading={create.isPending} onClick={() => { create.mutate(); }}>新建</Button>
       </fieldset>
     </section>
   );

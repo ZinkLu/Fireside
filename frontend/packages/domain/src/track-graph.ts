@@ -18,8 +18,8 @@ export interface TrackActNode {
 }
 export interface TrackGraphLayout {
   nodes: TrackActNode[];
-  edges: Array<{ from: ActId; to: ActId; isForkEdge: boolean }>;
-  columns: Array<{ col: number; branchId: BranchId; name: string; lineStyle: LineStyle; isCanon: boolean }>;
+  edges: { from: ActId; to: ActId; isForkEdge: boolean }[];
+  columns: { col: number; branchId: BranchId; name: string; lineStyle: LineStyle; isCanon: boolean }[];
   columnCount: number;
   rowCount: number;
   warnings: string[];
@@ -61,9 +61,11 @@ export function layoutTrackGraph(timeline: TimelineView): TrackGraphLayout {
   const canon = branches.get(timeline.canon_branch_id);
   const canonSet = new Set<ActId>();
   let cur = canon?.draft_act_id ?? canon?.tip_act_id ?? null;
-  while (cur && byId.has(cur) && !canonSet.has(cur)) {
+  while (cur && !canonSet.has(cur)) {
+    const curAct = byId.get(cur);
+    if (!curAct) break;
     canonSet.add(cur);
-    cur = byId.get(cur)!.parent_act_id ?? null;
+    cur = curAct.parent_act_id ?? null;
   }
 
   const colOf = new Map<ActId, number>();
@@ -80,8 +82,8 @@ export function layoutTrackGraph(timeline: TimelineView): TrackGraphLayout {
     groups.set(a.branch_id, list);
   }
   const ranges = [...groups.entries()].map(([bid, list]) => {
-    const minD = Math.min(...list.map((a) => depth.get(a.id)!));
-    const maxD = Math.max(...list.map((a) => depth.get(a.id)!));
+    const minD = Math.min(...list.map((a) => depthOf(a.id)));
+    const maxD = Math.max(...list.map((a) => depthOf(a.id)));
     return { bid, list, start: minD, end: maxD };
   });
   ranges.sort((x, y) => x.start - y.start || x.bid.localeCompare(y.bid));
@@ -115,8 +117,8 @@ export function layoutTrackGraph(timeline: TimelineView): TrackGraphLayout {
       id: a.id,
       act: a,
       col,
-      row: depth.get(a.id)!,
-      depthLabel: actDepthLabel(depth.get(a.id)!),
+      row: depthOf(a.id),
+      depthLabel: actDepthLabel(depthOf(a.id)),
       isCanon: canonSet.has(a.id),
       isDraft: a.status === "draft",
       isTip: tips.has(a.id),
@@ -126,13 +128,15 @@ export function layoutTrackGraph(timeline: TimelineView): TrackGraphLayout {
     };
   });
   nodes.sort((x, y) => x.row - y.row || x.col - y.col);
-  const edges = acts
-    .filter((a) => a.parent_act_id && byId.has(a.parent_act_id))
-    .map((a) => ({
-      from: a.parent_act_id!,
+  const edges = acts.flatMap((a) => {
+    const parent = a.parent_act_id;
+    if (!parent || !byId.has(parent)) return [];
+    return [{
+      from: parent,
       to: a.id,
-      isForkEdge: (colOf.get(a.parent_act_id!) ?? 0) !== (colOf.get(a.id) ?? 0),
-    }));
+      isForkEdge: (colOf.get(parent) ?? 0) !== (colOf.get(a.id) ?? 0),
+    }];
+  });
   return {
     nodes,
     edges,

@@ -1,21 +1,22 @@
 """推演运行（07-rehearsal.md §2.3 / §4.2–4.6）。
 
-- ``start_run`` / ``human_turn`` / ``skip_turn`` / ``request_cancel`` 是短事务用例（uow 第一参数）。
-- ``RunExecutor.execute(run_id)`` 在后台线程里执行：每回合"只读 UoW 取数 + hydrate → 模型 → 写 UoW 落事件"，
+- ``start_run`` / ``human_turn`` / ``skip_turn`` / ``request_cancel`` 是短事务用例（repos 第一参数）。
+- ``RunExecutor.execute(run_id)`` 是后台 asyncio 任务：每回合"只读取数 + hydrate → 模型 → 短写事务落事件"，
   模型调用绝不发生在写事务内；失败 / 取消按 run_id 回滚本 run 的事件与空子 channel。
-- ``RunCoordinator`` 是进程内的唤醒 / 取消信号（每个 run 一个 threading.Event），由组合根持有并注入，
+- ``RunCoordinator`` 是进程内的唤醒 / 取消信号（每个 run 一个 asyncio.Event），由组合根持有并注入，
   不是模块级可变状态（V-2c）。
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import secrets
-import threading
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, Literal
 
 import fireside_curation as cur
 from fireside_channel.application import events as ch_events
@@ -32,6 +33,7 @@ from fireside_kernel.events import (
     SummaryReady,
 )
 from fireside_kernel.ids import new_run_id
+from fireside_kernel.repositories import TransactionScope
 from fireside_kernel.triple import Triple
 from fireside_llm import CallContext
 from fireside_world.application.queries import effective_on_lineage
@@ -39,9 +41,9 @@ from fireside_world.domain.predicates import DEFAULT_REGISTRY, PredicateRegistry
 
 from fireside_rehearsal.application import preconditions
 from fireside_rehearsal.application.acts import ensure_record
-from fireside_rehearsal.application.cast import UowCastProvider, UowEntityProbe
+from fireside_rehearsal.application.cast import RepoCastProvider, RepoEntityProbe
 from fireside_rehearsal.application.digest import INNER_KINDS, build_digest, entity_index, seat_infos
-from fireside_rehearsal.application.lenses import UowSeatLens
+from fireside_rehearsal.application.lenses import RepoSeatLens
 from fireside_rehearsal.config import RehearsalConfig
 from fireside_rehearsal.domain.model import (
     ActPlan,
@@ -67,38 +69,32 @@ class RunCancelledError(Exception):
 # ------------------------------------------------------------------ 协调器
 @dataclass
 class _RunSignal:
-    wake: threading.Event = field(default_factory=threading.Event)
+    wake: asyncio.Event = field(default_factory=asyncio.Event)
     cancelled: bool = False
     action: str | None = None  # human_done | skip | let_agent
     action_seat: str | None = None
 
 
 class RunCoordinator:
-    """进程内：每个活动 run 一个信号。人类回合 / 跳过 / 取消唤醒执行器。"""
+    """进程内：每个活动 run 一个信号。人类回合 / 跳过 / 取消唤醒执行器（同一个事件循环里，无需加锁）。"""
 
     def __init__(self) -> None:
-        self._lock = threading.Lock()
         self._signals: dict[str, _RunSignal] = {}
 
     def register(self, run_id: str) -> None:
-        with self._lock:
-            self._signals.setdefault(run_id, _RunSignal())
+        self._signals.setdefault(run_id, _RunSignal())
 
     def unregister(self, run_id: str) -> None:
-        with self._lock:
-            self._signals.pop(run_id, None)
+        self._signals.pop(run_id, None)
 
     def is_registered(self, run_id: str) -> bool:
-        with self._lock:
-            return run_id in self._signals
+        return run_id in self._signals
 
     def _sig(self, run_id: str) -> _RunSignal:
-        with self._lock:
-            return self._signals.setdefault(run_id, _RunSignal())
+        return self._signals.setdefault(run_id, _RunSignal())
 
     def cancel(self, run_id: str) -> bool:
-        with self._lock:
-            sig = self._signals.get(run_id)
+        sig = self._signals.get(run_id)
         if sig is None:
             return False
         sig.cancelled = True
@@ -107,8 +103,7 @@ class RunCoordinator:
         return True
 
     def is_cancelled(self, run_id: str) -> bool:
-        with self._lock:
-            sig = self._signals.get(run_id)
+        sig = self._signals.get(run_id)
         return bool(sig and sig.cancelled)
 
     def signal(self, run_id: str, action: str, seat_id: str | None = None) -> None:
@@ -117,9 +112,12 @@ class RunCoordinator:
         sig.wake.set()
         logger.debug("run %s signalled action=%s seat=%s", run_id, action, seat_id)
 
-    def wait(self, run_id: str, timeout: float | None = None) -> tuple[str | None, str | None]:
+    async def wait(self, run_id: str, timeout: float | None = None) -> tuple[str | None, str | None]:
         sig = self._sig(run_id)
-        sig.wake.wait(timeout)
+        try:
+            await asyncio.wait_for(sig.wake.wait(), timeout)
+        except TimeoutError:
+            pass
         sig.wake.clear()
         if sig.cancelled:
             raise RunCancelledError(run_id)
@@ -133,15 +131,53 @@ class RunCoordinator:
 
 
 # ------------------------------------------------------------------ 短事务用例
-def get_run(uow: Any, run_id: str) -> Run:
-    r = uow.runs.get(run_id)
+async def get_run(repos: Any, run_id: str) -> Run:
+    r = await repos.runs.get(run_id)
     if r is None:
         raise NotFound("run", run_id)
     return r
 
 
-def start_run(
-    uow: Any,
+async def _resolve_plan(
+    repos: Any,
+    act: Any,
+    rec: Any,
+    channel: Any,
+    plan: ActPlan | None,
+    *,
+    summary_only: bool,
+    sub_channel_id: str | None,
+    rounds: int | None,
+) -> ActPlan:
+    """只总结 → 空计划；子场推演 → 子场成员的单阶段计划；否则 → 给定 / 已存 / 默认计划。"""
+    if summary_only:
+        return ActPlan(phases=())
+    if sub_channel_id:
+        sub = await repos.sub_channels.get(sub_channel_id)
+        if sub is None or sub.act_id != act.id or sub.status != "open":
+            raise ValidationError("只能在本幕进行中的私下场次里推演")
+        driver = await repos.seats.driver_seat(act.channel_id)
+        members = tuple(m for m in sub.member_seat_ids if m != driver.id)
+        return ActPlan(phases=(Phase(scope=sub_channel_id, rounds=rounds or 1, seat_order=members),))
+    await preconditions.require(repos, act.id, "run")
+    plan = plan or rec.plan or default_plan(rec.present_seat_ids, rounds=channel.settings.rounds_default)
+    if not plan.phases:
+        plan = replace(plan, phases=default_plan(rec.present_seat_ids, rounds=plan.rounds_default).phases)
+    return plan
+
+
+async def _validate_phases(repos: Any, plan: ActPlan, act_id: str, max_rounds: int) -> None:
+    for ph in plan.phases:
+        if ph.rounds < 1 or ph.rounds > max_rounds:
+            raise ValidationError(f"轮数应在 1–{max_rounds} 之间")
+        if ph.scope != "main":
+            sub = await repos.sub_channels.get(ph.scope)
+            if sub is None or sub.act_id != act_id or sub.status != "open":
+                raise ValidationError("计划里的私下场次不属于本幕或已结束", {"scope": ph.scope})
+
+
+async def start_run(
+    repos: Any,
     act_id: str,
     *,
     plan: ActPlan | None = None,
@@ -150,37 +186,20 @@ def start_run(
     rounds: int | None = None,
     max_rounds: int = 20,
 ) -> Run:
-    act = uow.acts.get(act_id)
+    act = await repos.acts.get(act_id)
     if act is None:
         raise NotFound("act", act_id)
     if act.status != "draft":
         raise PreconditionFailed(ErrorCode.E_ACT_NOT_DRAFT, "这一幕已经定稿")
-    active = uow.runs.active_for_branch(act.branch_id)
+    active = await repos.runs.active_for_branch(act.branch_id)
     if active is not None:
         raise PreconditionFailed(ErrorCode.E_RUN_ACTIVE, "这条线正在推演", {"run_id": active.id})
-    rec = ensure_record(uow, act_id)
-    channel = uow.channels.get(act.channel_id)
-    if summary_only:
-        plan = ActPlan(phases=())
-    elif sub_channel_id:
-        sub = uow.sub_channels.get(sub_channel_id)
-        if sub is None or sub.act_id != act_id or sub.status != "open":
-            raise ValidationError("只能在本幕进行中的私下场次里推演")
-        driver = uow.seats.driver_seat(act.channel_id)
-        members = tuple(m for m in sub.member_seat_ids if m != driver.id)
-        plan = ActPlan(phases=(Phase(scope=sub_channel_id, rounds=rounds or 1, seat_order=members),))
-    else:
-        preconditions.require(uow, act_id, "run")
-        plan = plan or rec.plan or default_plan(rec.present_seat_ids, rounds=channel.settings.rounds_default)
-        if not plan.phases:
-            plan = replace(plan, phases=default_plan(rec.present_seat_ids, rounds=plan.rounds_default).phases)
-    for ph in plan.phases:
-        if ph.rounds < 1 or ph.rounds > max_rounds:
-            raise ValidationError(f"轮数应在 1–{max_rounds} 之间")
-        if ph.scope != "main":
-            sub = uow.sub_channels.get(ph.scope)
-            if sub is None or sub.act_id != act_id or sub.status != "open":
-                raise ValidationError("计划里的私下场次不属于本幕或已结束", {"scope": ph.scope})
+    rec = await ensure_record(repos, act_id)
+    channel = await repos.channels.get(act.channel_id)
+    plan = await _resolve_plan(
+        repos, act, rec, channel, plan, summary_only=summary_only, sub_channel_id=sub_channel_id, rounds=rounds
+    )
+    await _validate_phases(repos, plan, act_id, max_rounds)
     run = Run(
         id=new_run_id(),
         act_id=act_id,
@@ -188,28 +207,30 @@ def start_run(
         branch_id=act.branch_id,
         status="queued",
         plan=plan,
-        created_at=uow.clock.now(),
+        created_at=repos.clock.now(),
     )
-    uow.runs.add(run)
+    await repos.runs.add(run)
     if not summary_only and not sub_channel_id:
-        uow.act_records.save(replace(rec, plan=plan))
+        await repos.act_records.save(replace(rec, plan=plan))
     logger.info("run queued run=%s act=%s phases=%d summary_only=%s", run.id, act_id, len(plan.phases), summary_only)
     return run
 
 
-def human_turn(uow: Any, run_id: str, seat_id: str, *, speech: str | None = None, action: str | None = None) -> Run:
-    run = get_run(uow, run_id)
+async def human_turn(
+    repos: Any, run_id: str, seat_id: str, *, speech: str | None = None, action: str | None = None
+) -> Run:
+    run = await get_run(repos, run_id)
     if run.status != "awaiting_human" or run.awaiting is None or run.awaiting.seat_id != seat_id:
         raise PreconditionFailed(ErrorCode.E_RUN_NOT_AWAITING, "现在还没轮到这个席位")
     if not (speech or "").strip() and not (action or "").strip():
         raise ValidationError("说点什么或做点什么")
-    act = uow.acts.get(run.act_id)
+    act = await repos.acts.get(run.act_id)
     scope = _phase_scope(run)
-    cast = UowCastProvider(uow)
+    cast = RepoCastProvider(repos)
     for kind, text in (("speech", speech), ("action", action)):
         if text and text.strip():
-            ch_events.append_event(
-                uow,
+            await ch_events.append_event(
+                repos,
                 cast,
                 channel_id=act.channel_id,
                 act_id=act.id,
@@ -220,13 +241,13 @@ def human_turn(uow: Any, run_id: str, seat_id: str, *, speech: str | None = None
                 run_id=run.id,
             )
     run = replace(run, status="running", awaiting=None)
-    uow.runs.save(run)
+    await repos.runs.save(run)
     logger.info("human turn run=%s seat=%s", run_id, seat_id)
     return run
 
 
-def skip_turn(uow: Any, run_id: str, seat_id: str, mode: str) -> Run:
-    run = get_run(uow, run_id)
+async def skip_turn(repos: Any, run_id: str, seat_id: str, mode: str) -> Run:
+    run = await get_run(repos, run_id)
     if run.status != "awaiting_human" or run.awaiting is None or run.awaiting.seat_id != seat_id:
         raise PreconditionFailed(ErrorCode.E_RUN_NOT_AWAITING, "现在还没轮到这个席位")
     if mode not in ("skip", "let_agent"):
@@ -234,7 +255,7 @@ def skip_turn(uow: Any, run_id: str, seat_id: str, mode: str) -> Run:
     if mode == "let_agent" and run.awaiting.round_boundary:
         raise ValidationError("轮间暂停只能继续")
     run = replace(run, status="running", awaiting=None)
-    uow.runs.save(run)
+    await repos.runs.save(run)
     logger.info("skip turn run=%s seat=%s mode=%s", run_id, seat_id, mode)
     return run
 
@@ -245,77 +266,94 @@ def _phase_scope(run: Run) -> str:
     return "main"
 
 
-def rollback_run(
-    uow: Any, run: Run, code: str, *, stage: str = "perform", message: str = "", status: str = "failed"
+async def rollback_run(
+    repos: Any,
+    run: Run,
+    code: str,
+    *,
+    stage: Literal["perform", "summary"] = "perform",
+    message: str = "",
+    status: Literal["failed", "cancelled"] = "failed",
 ) -> Run:
     """删除本 run 的事件与空子 channel；账本保留（AC-REH-04）。"""
-    act = uow.acts.get(run.act_id)
+    act = await repos.acts.get(run.act_id)
     if act is not None and act.status == "draft":
-        ch_events.delete_run_events(uow, UowCastProvider(uow), run.act_id, run.id)
-    usage = _ledger_usage(uow, run.id)
+        await ch_events.delete_run_events(repos, RepoCastProvider(repos), run.act_id, run.id)
+    usage = await _ledger_usage(repos, run.id)
     run = replace(
         run,
         status=status,
         awaiting=None,
         usage=usage,  # type: ignore[arg-type]
         error=RunError(code=code, message=message, stage=stage),  # type: ignore[arg-type]
-        ended_at=uow.clock.now(),
+        ended_at=repos.clock.now(),
     )
-    uow.runs.save(run)
-    _add_usage_to_record(uow, run.act_id, usage)
-    ev_kwargs = {"channel_id": run.channel_id, "branch_id": run.branch_id, "act_id": run.act_id, "run_id": run.id}
+    await repos.runs.save(run)
+    await _add_usage_to_record(repos, run.act_id, usage)
     if status == "cancelled":
-        uow.collect(RunCancelled(**ev_kwargs))
+        repos.collect(
+            RunCancelled(channel_id=run.channel_id, branch_id=run.branch_id, act_id=run.act_id, run_id=run.id)
+        )
     else:
-        uow.collect(RunFailed(**ev_kwargs, error_code=code, stage=stage))
+        repos.collect(
+            RunFailed(
+                channel_id=run.channel_id,
+                branch_id=run.branch_id,
+                act_id=run.act_id,
+                run_id=run.id,
+                error_code=code,
+                stage=stage,
+            )
+        )
     logger.info("run rolled back run=%s status=%s code=%s stage=%s", run.id, status, code, stage)
     return run
 
 
-def _ledger_usage(uow: Any, run_id: str) -> Usage:
+async def _ledger_usage(repos: Any, run_id: str) -> Usage:
     """守恒（AC-REH-08）：run.usage 从账本重算，而不是自己累加。"""
     try:
-        agg = uow.usage.sum_by_run(run_id)
+        agg = await repos.usage.sum_by_run(run_id)
     except Exception:  # noqa: BLE001
         logger.debug("ledger not available for run %s", run_id, exc_info=True)
         return Usage()
     if agg is None:
         return Usage()
-    g = (lambda k: agg.get(k, 0)) if isinstance(agg, dict) else (lambda k: getattr(agg, k, 0))
     return Usage(
-        calls=int(g("calls") or 0),
-        tokens_in=int(g("tokens_in") or 0),
-        tokens_out=int(g("tokens_out") or 0),
-        cost_usd_micros=int(g("cost_usd_micros") or 0),
+        calls=agg.calls,
+        tokens_in=agg.tokens_in,
+        tokens_out=agg.tokens_out,
+        cost_usd_micros=agg.cost_usd_micros,
     )
 
 
-def _add_usage_to_record(uow: Any, act_id: str, usage: Usage) -> None:
-    rec = uow.act_records.get(act_id)
-    act = uow.acts.get(act_id)
+async def _add_usage_to_record(repos: Any, act_id: str, usage: Usage) -> None:
+    rec = await repos.act_records.get(act_id)
+    act = await repos.acts.get(act_id)
     if rec is not None and act is not None and act.status == "draft":
-        uow.act_records.save(replace(rec, usage=rec.usage + usage))
+        await repos.act_records.save(replace(rec, usage=rec.usage + usage))
 
 
-def request_cancel(uow: Any, run_id: str, coordinator: RunCoordinator) -> Run:
+async def request_cancel(repos: Any, run_id: str, coordinator: RunCoordinator) -> Run:
     """取消：有执行器则发信号（执行器回滚）；无执行器（重启后残留）直接回滚。终态幂等。"""
-    run = get_run(uow, run_id)
+    run = await get_run(repos, run_id)
     if run.status in ("succeeded", "failed", "cancelled"):
         return run
     if coordinator.cancel(run_id):
         return run
-    return rollback_run(uow, run, ErrorCode.E_CANCELLED.value, status="cancelled")
+    return await rollback_run(repos, run, ErrorCode.E_CANCELLED.value, status="cancelled")
 
 
-def recover_interrupted(uow: Any) -> list[str]:
+async def recover_interrupted(repos: Any) -> list[str]:
     """进程重启：running / awaiting_human / queued → 回滚 + failed(E_INTERRUPTED)（AC-STO-06）。"""
-    out = []
-    for run in uow.runs.all_active():
-        rollback_run(uow, run, ErrorCode.E_INTERRUPTED.value, message="进程重启时中断")
+    out: list[str] = []
+    for run in await repos.runs.all_active():
+        await rollback_run(repos, run, ErrorCode.E_INTERRUPTED.value, message="进程重启时中断")
         out.append(run.id)
-    for t in uow.advance_tasks.active():
-        uow.advance_tasks.save(
-            replace(t, status="failed", error=RunError(code=ErrorCode.E_INTERRUPTED.value), updated_at=uow.clock.now())
+    for t in await repos.advance_tasks.active():
+        await repos.advance_tasks.save(
+            replace(
+                t, status="failed", error=RunError(code=ErrorCode.E_INTERRUPTED.value), updated_at=repos.clock.now()
+            )
         )
         out.append(t.id)
     if out:
@@ -350,7 +388,8 @@ class RunExecutor:
     def __init__(
         self,
         *,
-        uow_factory: Callable[..., Any],
+        repos: Any,
+        transaction: TransactionScope,
         gateway: Any,
         hydration: Any,
         agents: Agents,
@@ -359,9 +398,10 @@ class RunExecutor:
         registry: PredicateRegistry = DEFAULT_REGISTRY,
         semantic_judge: Any = None,
         retrieval: Any = None,
-        on_summary: Callable[[str], None] | None = None,
+        on_summary: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
-        self.uow_factory = uow_factory
+        self.repos = repos
+        self.transaction = transaction
         self.gateway = gateway
         self.hydration = hydration
         self.agents = agents
@@ -372,96 +412,114 @@ class RunExecutor:
         self.retrieval = retrieval
         self.on_summary = on_summary
 
+    @asynccontextmanager
+    async def _tx(self) -> AsyncGenerator[Any, None]:
+        """一个短写事务（BEGIN IMMEDIATE）；块内不得调用模型。"""
+        async with self.transaction():
+            yield self.repos
+
+    @asynccontextmanager
+    async def _ro(self) -> AsyncGenerator[Any, None]:
+        """只读：不开事务。"""
+        yield self.repos
+
     # -------------------------------------------------------------- 入口
-    def execute(self, run_id: str) -> Run:
+    async def execute(self, run_id: str) -> Run:
         self.coordinator.register(run_id)
         try:
-            return self._execute(run_id)
+            return await self._execute(run_id)
         finally:
             self.coordinator.unregister(run_id)
 
-    def _execute(self, run_id: str) -> Run:
-        with self.uow_factory() as u:
-            run = get_run(u, run_id)
+    async def _execute(self, run_id: str) -> Run:
+        async with self._tx() as u:
+            run = await get_run(u, run_id)
             if run.status != "queued":
                 logger.info("run %s is %s; executor exits", run_id, run.status)
                 return run
-            first = u.events.max_seq(run.act_id) + 1
+            first = await u.events.max_seq(run.act_id) + 1
             run = replace(run, status="running", started_at=u.clock.now(), first_seq=first)
-            u.runs.save(run)
+            await u.runs.save(run)
             u.collect(RunStarted(channel_id=run.channel_id, branch_id=run.branch_id, act_id=run.act_id, run_id=run.id))
-            u.commit()
         logger.info("run started run=%s act=%s", run.id, run.act_id)
         try:
             if run.plan.phases:
-                self._perform(run)
+                await self._perform(run)
         except RunCancelledError:
-            return self._finish_rollback(run_id, ErrorCode.E_CANCELLED.value, "cancelled")
+            return await self._finish_rollback(run_id, ErrorCode.E_CANCELLED.value, "cancelled")
         except DomainError as exc:
             logger.warning("run %s failed in perform stage: %s %s", run_id, exc.code, exc.message)
-            return self._finish_rollback(run_id, exc.code.value, "failed", exc.message)
+            return await self._finish_rollback(run_id, exc.code.value, "failed", exc.message)
         except Exception as exc:  # noqa: BLE001
             logger.exception("run %s crashed in perform stage", run_id)
-            return self._finish_rollback(run_id, ErrorCode.E_INTERNAL.value, "failed", str(exc))
+            return await self._finish_rollback(run_id, ErrorCode.E_INTERNAL.value, "failed", str(exc))
         try:
             self.coordinator.check(run_id)
-            self._summary_stage(run_id)
+            await self._summary_stage(run_id)
         except RunCancelledError:
-            return self._finish_rollback(run_id, ErrorCode.E_CANCELLED.value, "cancelled")
+            return await self._finish_rollback(run_id, ErrorCode.E_CANCELLED.value, "cancelled")
         except DomainError as exc:
             logger.warning("run %s failed in summary stage: %s", run_id, exc.code)
-            return self._fail_summary(run_id, exc.code.value, exc.message)
+            return await self._fail_summary(run_id, exc.code.value, exc.message)
         except Exception as exc:  # noqa: BLE001
             logger.exception("run %s crashed in summary stage", run_id)
-            return self._fail_summary(run_id, ErrorCode.E_INTERNAL.value, str(exc))
-        with self.uow_factory() as u:
-            run = get_run(u, run_id)
-            usage = _ledger_usage(u, run_id)
+            return await self._fail_summary(run_id, ErrorCode.E_INTERNAL.value, str(exc))
+        run = await self._mark_succeeded(run_id)
+        await self._notify_summary(run.act_id)
+        return run
+
+    async def _mark_succeeded(self, run_id: str) -> Run:
+        async with self._tx() as u:
+            run = await get_run(u, run_id)
+            usage = await _ledger_usage(u, run_id)
             run = replace(
                 run,
                 status="succeeded",
-                last_seq=u.events.max_seq(run.act_id),
+                last_seq=await u.events.max_seq(run.act_id),
                 usage=usage,
                 ended_at=u.clock.now(),
                 awaiting=None,
             )
-            u.runs.save(run)
-            _add_usage_to_record(u, run.act_id, usage)
+            await u.runs.save(run)
+            await _add_usage_to_record(u, run.act_id, usage)
             u.collect(
                 RunSucceeded(channel_id=run.channel_id, branch_id=run.branch_id, act_id=run.act_id, run_id=run.id)
             )
-            u.commit()
         logger.info("run succeeded run=%s usage=%s", run_id, usage)
-        if self.on_summary:
-            try:
-                self.on_summary(run.act_id)
-            except Exception:  # noqa: BLE001 - 事后提醒失败只记日志
-                logger.warning("post-summary hook failed for act %s", run.act_id, exc_info=True)
         return run
 
-    def _finish_rollback(self, run_id: str, code: str, status: str, message: str = "") -> Run:
-        with self.uow_factory() as u:
-            run = get_run(u, run_id)
-            run = rollback_run(u, run, code, status=status, message=message)
-            u.commit()
+    async def _notify_summary(self, act_id: str) -> None:
+        if not self.on_summary:
+            return
+        try:
+            await self.on_summary(act_id)
+        except Exception:  # noqa: BLE001 - 事后提醒失败只记日志
+            logger.warning("post-summary hook failed for act %s", act_id, exc_info=True)
+
+    async def _finish_rollback(
+        self, run_id: str, code: str, status: Literal["failed", "cancelled"], message: str = ""
+    ) -> Run:
+        async with self._tx() as u:
+            run = await get_run(u, run_id)
+            run = await rollback_run(u, run, code, status=status, message=message)
         return run
 
-    def _fail_summary(self, run_id: str, code: str, message: str) -> Run:
+    async def _fail_summary(self, run_id: str, code: str, message: str) -> Run:
         """总结阶段失败不回滚演出事件（D-033）。"""
-        with self.uow_factory() as u:
-            run = get_run(u, run_id)
-            usage = _ledger_usage(u, run_id)
+        async with self._tx() as u:
+            run = await get_run(u, run_id)
+            usage = await _ledger_usage(u, run_id)
             run = replace(
                 run,
                 status="failed",
                 awaiting=None,
                 usage=usage,
-                last_seq=u.events.max_seq(run.act_id),
+                last_seq=await u.events.max_seq(run.act_id),
                 error=RunError(code=code, message=message, stage="summary"),
                 ended_at=u.clock.now(),
             )
-            u.runs.save(run)
-            _add_usage_to_record(u, run.act_id, usage)
+            await u.runs.save(run)
+            await _add_usage_to_record(u, run.act_id, usage)
             u.collect(
                 RunFailed(
                     channel_id=run.channel_id,
@@ -472,17 +530,16 @@ class RunExecutor:
                     stage="summary",
                 )
             )
-            u.commit()
         return run
 
     # -------------------------------------------------------------- 读取与归因
-    def _load(self, u: Any, run: Run) -> _Loaded:
-        act = u.acts.get(run.act_id)
-        rec = ensure_record(u, run.act_id)
-        channel = u.channels.get(run.channel_id)
-        seats = {s.id: s for s in u.seats.by_channel(run.channel_id)}
+    async def _load(self, u: Any, run: Run) -> _Loaded:
+        act = await u.acts.get(run.act_id)
+        rec = await ensure_record(u, run.act_id)
+        channel = await u.channels.get(run.channel_id)
+        seats = {s.id: s for s in await u.seats.by_channel(run.channel_id)}
         driver = next(s for s in seats.values() if s.role == "driver")
-        infos = {i.seat_id: i for i in seat_infos(u, run.channel_id)}
+        infos = {i.seat_id: i for i in await seat_infos(u, run.channel_id)}
         return _Loaded(
             act=act,
             record=rec,
@@ -491,7 +548,7 @@ class RunExecutor:
             driver_seat=driver,
             seats=seats,
             infos=infos,
-            lineage=u.acts.lineage_ids(run.act_id),
+            lineage=await u.acts.lineage_ids(run.act_id),
         )
 
     def _ctx(
@@ -520,10 +577,10 @@ class RunExecutor:
         )
 
     # -------------------------------------------------------------- 演出
-    def _perform(self, run: Run) -> None:
-        with self.uow_factory(readonly=True) as u:
-            ld = self._load(u, run)
-            digest = build_digest(
+    async def _perform(self, run: Run) -> None:
+        async with self._ro() as u:
+            ld = await self._load(u, run)
+            digest = await build_digest(
                 u, run.act_id, fact_limit=self.config.digest_fact_limit, recent=self.config.digest_recent_summaries
             )
         m = ld.matrix
@@ -533,25 +590,7 @@ class RunExecutor:
         present_agents = [sid for sid in ld.record.present_seat_ids if sid in ld.seats]
         # ── 阶段 0：幕前（D-010）
         if perform_main and d is not None:
-            if m.director_channel:
-                self._direct(run, ld, digest, present_agents)
-            elif m.direction_kind == "obstacle" and m.narrator:
-                self.coordinator.check(run.id)
-                text = self.agents.narrator.narrate("obstacle", d.text, digest, self._ctx(ld, run))
-                self._write(run, ld, "narration", Author.driver(), text, scope="main")
-            if (
-                open_with_narration(
-                    plan, narrator=m.narrator, direction_kind=m.direction_kind, granularity=d.granularity
-                )
-                and m.direction_kind == "destination"
-            ):
-                self.coordinator.check(run.id)
-                scene = digest.scene
-                hint = "；".join(d.hints) if d.hints else ""
-                text = self.agents.narrator.narrate(
-                    "scene_opening", f"{scene}\n{hint}".strip(), digest, self._ctx(ld, run)
-                )
-                self._write(run, ld, "narration", Author.driver(), text, scope="main")
+            await self._before_act(run, ld, digest, present_agents)
         # ── 阶段 1…n
         for pi, phase in enumerate(plan.phases):
             for rnd in range(1, phase.rounds + 1):
@@ -562,20 +601,46 @@ class RunExecutor:
                     and phase.scope == "main"
                     and d is not None
                 ):
-                    with self.uow_factory(readonly=True) as u:
-                        digest = build_digest(u, run.act_id)
-                    self._direct(run, ld, digest, present_agents)
+                    async with self._ro() as u:
+                        digest = await build_digest(u, run.act_id)
+                    await self._direct(run, ld, digest, present_agents)
                 spoken: list[str] = []
                 while True:
-                    seat_id = self._next_seat(run, ld, phase, spoken)
+                    seat_id = await self._next_seat(run, ld, phase, spoken)
                     if seat_id is None:
                         break
                     spoken.append(seat_id)
-                    self._turn(run, ld, pi, phase, rnd, seat_id)
+                    await self._turn(run, ld, pi, phase, rnd, seat_id)
                 if plan.pause_each_round and (rnd < phase.rounds or pi < len(plan.phases) - 1):
-                    self._await(run, ld, pi, phase, rnd, ld.driver_seat.id, round_boundary=True)
+                    await self._await(run, ld, pi, phase, rnd, ld.driver_seat.id, round_boundary=True)
 
-    def _direct(self, run: Run, ld: _Loaded, digest: Any, present: Sequence[str]) -> None:
+    async def _before_act(self, run: Run, ld: _Loaded, digest: Any, present_agents: Sequence[str]) -> None:
+        """幕前：幕前指令或障碍旁白；目的地式方向按需开场旁白。"""
+        m = ld.matrix
+        d = ld.record.direction
+        if d is None:
+            return
+        if m.director_channel:
+            await self._direct(run, ld, digest, present_agents)
+        elif m.direction_kind == "obstacle" and m.narrator:
+            self.coordinator.check(run.id)
+            text = await self.agents.narrator.narrate("obstacle", d.text, digest, self._ctx(ld, run))
+            await self._write(run, ld, "narration", Author.driver(), text, scope="main")
+        if (
+            open_with_narration(
+                run.plan, narrator=m.narrator, direction_kind=m.direction_kind, granularity=d.granularity
+            )
+            and m.direction_kind == "destination"
+        ):
+            self.coordinator.check(run.id)
+            scene = digest.scene
+            hint = "；".join(d.hints) if d.hints else ""
+            text = await self.agents.narrator.narrate(
+                "scene_opening", f"{scene}\n{hint}".strip(), digest, self._ctx(ld, run)
+            )
+            await self._write(run, ld, "narration", Author.driver(), text, scope="main")
+
+    async def _direct(self, run: Run, ld: _Loaded, digest: Any, present: Sequence[str]) -> None:
         d = ld.record.direction
         for sid in present:
             seat = ld.seats[sid]
@@ -584,11 +649,11 @@ class RunExecutor:
             if seat.occupant.kind == "human" and not run.plan.options.direct_human_seats:
                 continue
             self.coordinator.check(run.id)
-            note = self.agents.director.instruct(d, digest, ld.infos[sid], self._ctx(ld, run))
-            with self.uow_factory() as u:
-                sub = ch_events.ensure_sub_channel(
+            note = await self.agents.director.instruct(d, digest, ld.infos[sid], self._ctx(ld, run))
+            async with self._tx() as u:
+                sub = await ch_events.ensure_sub_channel(
                     u,
-                    UowCastProvider(u),
+                    RepoCastProvider(u),
                     channel_id=run.channel_id,
                     act_id=run.act_id,
                     kind="director",
@@ -596,9 +661,9 @@ class RunExecutor:
                     opened_by="driver",
                     run_id=run.id,
                 )
-                ch_events.append_event(
+                await ch_events.append_event(
                     u,
-                    UowCastProvider(u),
+                    RepoCastProvider(u),
                     channel_id=run.channel_id,
                     act_id=run.act_id,
                     kind="direction_note",
@@ -607,25 +672,24 @@ class RunExecutor:
                     sub_channel_id=sub.id,
                     run_id=run.id,
                 )
-                u.commit()
             logger.info("director instruction sent run=%s seat=%s", run.id, sid)
 
-    def _next_seat(self, run: Run, ld: _Loaded, phase: Phase, spoken: list[str]) -> str | None:
+    async def _next_seat(self, run: Run, ld: _Loaded, phase: Phase, spoken: list[str]) -> str | None:
         order = [s for s in phase.seat_order if s in ld.seats and s not in spoken]
         order = [s for s in order if ld.seats[s].occupant.kind != "vacant"]
         if not order:
             return None
         if run.plan.turn_policy == "director_picks" and len(order) > 1:
-            with self.uow_factory(readonly=True) as u:
-                digest = build_digest(u, run.act_id)
-            return self.agents.director.pick_next(digest, [ld.infos[s] for s in order], self._ctx(ld, run))
+            async with self._ro() as u:
+                digest = await build_digest(u, run.act_id)
+            return await self.agents.director.pick_next(digest, [ld.infos[s] for s in order], self._ctx(ld, run))
         return order[0]
 
-    def _progress(self, run: Run, pi: int, phase: Phase, rnd: int, seat_id: str | None) -> Run:
-        with self.uow_factory() as u:
-            cur_run = get_run(u, run.id)
+    async def _progress(self, run: Run, pi: int, phase: Phase, rnd: int, seat_id: str | None) -> Run:
+        async with self._tx() as u:
+            cur_run = await get_run(u, run.id)
             cur_run = replace(cur_run, cursor=RunCursor(phase_index=pi, round=rnd, seat_id=seat_id))
-            u.runs.save(cur_run)
+            await u.runs.save(cur_run)
             u.collect(
                 RunProgressed(
                     channel_id=run.channel_id,
@@ -638,14 +702,13 @@ class RunExecutor:
                     seat_id=seat_id,
                 )
             )
-            u.commit()
         return cur_run
 
-    def _await(
+    async def _await(
         self, run: Run, ld: _Loaded, pi: int, phase: Phase, rnd: int, seat_id: str, *, round_boundary: bool = False
     ) -> tuple[str | None, str | None]:
-        with self.uow_factory() as u:
-            cur_run = get_run(u, run.id)
+        async with self._tx() as u:
+            cur_run = await get_run(u, run.id)
             cur_run = replace(
                 cur_run,
                 status="awaiting_human",
@@ -657,7 +720,7 @@ class RunExecutor:
                     round_boundary=round_boundary,
                 ),
             )
-            u.runs.save(cur_run)
+            await u.runs.save(cur_run)
             u.collect(
                 RunAwaitingHuman(
                     channel_id=run.channel_id,
@@ -667,30 +730,29 @@ class RunExecutor:
                     seat_id=seat_id,
                 )
             )
-            u.commit()
         logger.info("run %s awaiting human seat=%s round_boundary=%s", run.id, seat_id, round_boundary)
         while True:
-            action, seat = self.coordinator.wait(run.id, timeout=1.0)
+            action, seat = await self.coordinator.wait(run.id, timeout=1.0)
             if action is not None:
                 return action, seat
-            with self.uow_factory(readonly=True) as u:
-                r = get_run(u, run.id)
+            async with self._ro() as u:
+                r = await get_run(u, run.id)
             if r.status in ("succeeded", "failed", "cancelled"):
                 raise RunCancelledError(run.id)
 
-    def _turn(
+    async def _turn(
         self, run: Run, ld: _Loaded, pi: int, phase: Phase, rnd: int, seat_id: str, *, after_check: bool = False
     ) -> None:
         self.coordinator.check(run.id)
-        self._progress(run, pi, phase, rnd, seat_id)
+        await self._progress(run, pi, phase, rnd, seat_id)
         seat = ld.seats[seat_id]
         if seat.occupant.kind == "human":
-            action, _ = self._await(run, ld, pi, phase, rnd, seat_id)
+            action, _ = await self._await(run, ld, pi, phase, rnd, seat_id)
             if action != "let_agent":
                 return
-        self._agent_turn(run, ld, phase, seat_id, after_check=after_check, pi=pi, rnd=rnd)
+        await self._agent_turn(run, ld, phase, seat_id, after_check=after_check, pi=pi, rnd=rnd)
 
-    def _agent_turn(
+    async def _agent_turn(
         self, run: Run, ld: _Loaded, phase: Phase, seat_id: str, *, after_check: bool, pi: int, rnd: int
     ) -> None:
         """每回合重新 hydrate（INV-2）；只读取数 → 模型 → 短写事务落事件。"""
@@ -703,18 +765,18 @@ class RunExecutor:
             context_window=spec.context_window,
             reserve_for_output=min(self.config.reserve_for_output, max(256, spec.context_window // 4)),
         )
-        with self.uow_factory(readonly=True) as u:
-            upto = u.events.max_seq(run.act_id)
-            hctx = self.hydration.hydrate(u, seat_id, run.act_id, upto, budget, ctx)
+        async with self._ro() as u:
+            upto = await u.events.max_seq(run.act_id)
+            hctx = await self.hydration.hydrate(u, seat_id, run.act_id, upto, budget, ctx)
             present = [ld.infos[s] for s in ld.record.present_seat_ids if s in ld.infos]
-            ents = entity_index(u, ld.channel.world_id)
+            ents = await entity_index(u, ld.channel.world_id)
         scope_label = "公开场合"
         if phase.scope != "main":
             others = [ld.infos[s].name for s in phase.seat_order if s != seat_id and s in ld.infos]
             scope_label = f"与{'、'.join(others)}的私下谈话中"
         info = ld.infos[seat_id]
-        lens = UowSeatLens(
-            self.uow_factory,
+        lens = RepoSeatLens(
+            self.repos,
             seat_id=seat_id,
             entity_id=info.entity_id or "",
             name=info.name,
@@ -738,17 +800,17 @@ class RunExecutor:
             lens=lens,
         )
         self.coordinator.check(run.id)
-        out: TurnResult = self.agents.actor.take_turn(hctx, ld.infos[seat_id], hints, ctx)
+        out: TurnResult = await self.agents.actor.take_turn(hctx, ld.infos[seat_id], hints, ctx)
         self.coordinator.check(run.id)
-        structured = self._valid_triple(out.structured, ld.channel.world_id)
+        structured = await self._valid_triple(out.structured, ld.channel.world_id)
         check_result = False
-        with self.uow_factory() as u:
-            cast = UowCastProvider(u)
+        async with self._tx() as u:
+            cast = RepoCastProvider(u)
             sub_id = None if phase.scope == "main" else phase.scope
             # 先写念头、再写言行（20-agents.md §4.2）；念头的受众只有本席位
             for thought in out.inner_monologues:
                 if thought.strip():
-                    ch_events.append_event(
+                    await ch_events.append_event(
                         u,
                         cast,
                         channel_id=run.channel_id,
@@ -761,7 +823,7 @@ class RunExecutor:
                     )
             for kind, text in (("speech", out.speech), ("action", out.action)):
                 if text:
-                    ch_events.append_event(
+                    await ch_events.append_event(
                         u,
                         cast,
                         channel_id=run.channel_id,
@@ -778,10 +840,10 @@ class RunExecutor:
                 req = out.request_sub_channel
                 with_ids = [s for s in req.get("with_seat_ids", []) if s in ld.record.present_seat_ids]
                 try:
-                    ch_events.request_sub_channel(
+                    await ch_events.request_sub_channel(
                         u,
                         cast,
-                        UowEntityProbe(u),
+                        RepoEntityProbe(u),
                         channel_id=run.channel_id,
                         act_id=run.act_id,
                         requester_seat_id=seat_id,
@@ -792,8 +854,7 @@ class RunExecutor:
                 except DomainError as exc:
                     logger.info("sub channel request from %s dropped: %s", seat_id, exc.code)
             if out.check_request:
-                check_result = self._adjudicate(u, run, ld, seat_id, out.check_request)
-            u.commit()
+                check_result = await self._adjudicate(u, run, ld, seat_id, out.check_request)
         logger.info(
             "agent turn done run=%s seat=%s inner=%d speech=%s action=%s check=%s",
             run.id,
@@ -804,9 +865,9 @@ class RunExecutor:
             bool(out.check_request),
         )
         if check_result and run.plan.options.resolve_after_check and not after_check:
-            self._agent_turn(run, ld, phase, seat_id, after_check=True, pi=pi, rnd=rnd)
+            await self._agent_turn(run, ld, phase, seat_id, after_check=True, pi=pi, rnd=rnd)
 
-    def _valid_triple(self, t: dict[str, Any] | None, world_id: str) -> Triple | None:
+    async def _valid_triple(self, t: dict[str, Any] | None, world_id: str) -> Triple | None:
         if not t:
             return None
         try:
@@ -814,10 +875,10 @@ class RunExecutor:
             if triple is None:
                 return None
             self.registry.validate(triple)
-            with self.uow_factory(readonly=True) as u:
+            async with self._ro() as u:
                 for eid in (triple.subject, triple.object_entity):
                     if eid:
-                        e = u.entities.get(eid)
+                        e = await u.entities.get(eid)
                         if e is None or e.world_id != world_id:
                             return None
             return triple
@@ -825,14 +886,14 @@ class RunExecutor:
             logger.debug("agent triple dropped: %s", exc.message)
             return None
 
-    def _adjudicate(self, u: Any, run: Run, ld: _Loaded, seat_id: str, req: dict[str, Any]) -> bool:
+    async def _adjudicate(self, u: Any, run: Run, ld: _Loaded, seat_id: str, req: dict[str, Any]) -> bool:
         """TRPG：check_request 走裁定；矩阵关闭则只记日志、回合继续（AC-ADJ-03）。"""
         if not ld.matrix.adjudication:
             logger.info("check request from seat %s ignored: adjudication off (E_PERMISSION_MATRIX)", seat_id)
             return False
         import fireside_adjudication as adj
 
-        seed_src = f"{run.id}:{u.events.max_seq(run.act_id)}"
+        seed_src = f"{run.id}:{await u.events.max_seq(run.act_id)}"
         seed = int(hashlib.sha256(seed_src.encode()).hexdigest()[:12], 16)
         rng = adj.SeededRng(seed if self.config.deterministic_dice else secrets.randbits(48))
         mods = tuple(
@@ -847,10 +908,10 @@ class RunExecutor:
         )
         settings = ld.channel.settings.adjudication
         try:
-            adj.adjudicate(
+            await adj.adjudicate(
                 u,
-                UowCastProvider(u),
-                UowEntityProbe(u),
+                RepoCastProvider(u),
+                RepoEntityProbe(u),
                 channel_id=run.channel_id,
                 act_id=run.act_id,
                 request=request,
@@ -864,11 +925,11 @@ class RunExecutor:
             return False
         return True
 
-    def _write(self, run: Run, ld: _Loaded, kind: str, author: Author, text: str, *, scope: str) -> None:
-        with self.uow_factory() as u:
-            ch_events.append_event(
+    async def _write(self, run: Run, ld: _Loaded, kind: str, author: Author, text: str, *, scope: str) -> None:
+        async with self._tx() as u:
+            await ch_events.append_event(
                 u,
-                UowCastProvider(u),
+                RepoCastProvider(u),
                 channel_id=run.channel_id,
                 act_id=run.act_id,
                 kind=kind,
@@ -877,22 +938,23 @@ class RunExecutor:
                 sub_channel_id=None if scope == "main" else scope,
                 run_id=run.id,
             )
-            u.commit()
 
     # -------------------------------------------------------------- 总结
-    def _summary_stage(self, run_id: str) -> None:
-        with self.uow_factory(readonly=True) as u:
-            run = get_run(u, run_id)
-            ld = self._load(u, run)
+    async def _summary_stage(self, run_id: str) -> None:
+        async with self._ro() as u:
+            run = await get_run(u, run_id)
+            ld = await self._load(u, run)
             # 念头不是世界里发生的事，不产生设定候选（20-agents.md §5）
-            events = [e for e in author_view_events(u, [run.act_id]) if e.kind not in INNER_KINDS]
-            facts = effective_on_lineage(u, ld.channel.world_id, ld.channel.id, ld.lineage)
-            digest = build_digest(u, run.act_id)
-        raw: Summary = self.agents.summary.summarize(ld.record.direction, events, facts, digest, self._ctx(ld, run))
+            events = [e for e in await author_view_events(u, [run.act_id]) if e.kind not in INNER_KINDS]
+            facts = await effective_on_lineage(u, ld.channel.world_id, ld.channel.id, ld.lineage)
+            digest = await build_digest(u, run.act_id)
+        raw: Summary = await self.agents.summary.summarize(
+            ld.record.direction, events, facts, digest, self._ctx(ld, run)
+        )
         summary = validate_summary(raw, [e.id for e in events], [f.id for f in facts])
         drafts = []
         for c in summary.candidates:
-            structured = self._valid_triple(c.structured.to_dict() if c.structured else None, ld.channel.world_id)
+            structured = await self._valid_triple(c.structured.to_dict() if c.structured else None, ld.channel.world_id)
             drafts.append(
                 cur.CandidateDraft(
                     statement=c.statement,
@@ -904,16 +966,16 @@ class RunExecutor:
         semantic = bool(ld.channel.settings.semantic_conflicts and self.semantic_judge is not None)
         judge, retrieval = None, None
         if semantic:
-            judge, retrieval = self._precompute_semantic(ld, drafts, facts)
-        with self.uow_factory() as u:
+            judge, retrieval = await self._precompute_semantic(ld, drafts, facts)
+        async with self._tx() as u:
             # 重生成：替换旧总结，旧 pending 候选标记为 discarded（已采纳 / 已裁决的保留）
-            for old in u.candidates.list_for_act(run.act_id):
+            for old in await u.candidates.list_for_act(run.act_id):
                 if old.status in ("pending", "conflicted"):
                     try:
-                        cur.discard(u, old.id)
+                        await cur.discard(u, old.id)
                     except DomainError:
                         logger.debug("old candidate %s not discardable", old.id)
-            registered = cur.register_candidates(
+            registered = await cur.register_candidates(
                 u,
                 run.act_id,
                 drafts,
@@ -931,15 +993,14 @@ class RunExecutor:
                 )
                 for c in registered
             )
-            rec = ensure_record(u, run.act_id)
-            u.act_records.save(replace(rec, summary=replace(summary, candidates=sketches)))
+            rec = await ensure_record(u, run.act_id)
+            await u.act_records.save(replace(rec, summary=replace(summary, candidates=sketches)))
             u.collect(SummaryReady(channel_id=run.channel_id, act_id=run.act_id))
-            u.commit()
         logger.info(
             "summary ready act=%s candidates=%d facts_invoked=%d", run.act_id, len(sketches), len(summary.facts_invoked)
         )
 
-    def _precompute_semantic(self, ld: _Loaded, drafts: Sequence[Any], facts: Sequence[Any]) -> tuple[Any, Any]:
+    async def _precompute_semantic(self, ld: _Loaded, drafts: Sequence[Any], facts: Sequence[Any]) -> tuple[Any, Any]:
         """语义冲突的模型调用在写事务之外完成，写事务里只回放（CONVENTIONS §3）。"""
         by_id = {f.id: f for f in facts}
         ids = list(by_id)
@@ -948,12 +1009,12 @@ class RunExecutor:
         for d in drafts:
             try:
                 hit = (
-                    list(self.retrieval.similar_facts(ld.channel.world_id, d.statement, 8, ids))
+                    list(await self.retrieval.similar_facts(ld.channel.world_id, d.statement, 8, ids))
                     if self.retrieval
                     else ids[:8]
                 )
                 similar[d.statement] = hit
-                verdicts[d.statement] = list(self.semantic_judge.judge(d, [by_id[i] for i in hit if i in by_id]))
+                verdicts[d.statement] = list(await self.semantic_judge.judge(d, [by_id[i] for i in hit if i in by_id]))
             except Exception:  # noqa: BLE001 - 语义检测失败只记日志，不阻塞总结
                 logger.warning("semantic conflict pre-check failed for %r", d.statement, exc_info=True)
         return _ReplayJudge(verdicts), _ReplayRetrieval(similar)
@@ -963,7 +1024,7 @@ class _ReplayJudge:
     def __init__(self, verdicts: dict[str, list[Any]]) -> None:
         self.verdicts = verdicts
 
-    def judge(self, candidate: Any, existing: Sequence[Any]) -> list[Any]:
+    async def judge(self, candidate: Any, existing: Sequence[Any]) -> list[Any]:
         allowed = {f.id for f in existing}
         return [v for v in self.verdicts.get(candidate.statement, []) if v.existing_fact_id in allowed]
 
@@ -972,6 +1033,6 @@ class _ReplayRetrieval:
     def __init__(self, results: dict[str, list[str]]) -> None:
         self.results = results
 
-    def similar_facts(self, world_id: str, text: str, k: int, candidate_fact_ids: Sequence[str]) -> list[str]:
+    async def similar_facts(self, world_id: str, text: str, k: int, candidate_fact_ids: Sequence[str]) -> list[str]:
         allowed = set(candidate_fact_ids)
         return [i for i in self.results.get(text, []) if i in allowed][:k]

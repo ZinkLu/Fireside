@@ -18,10 +18,10 @@ export function KnowledgePicker({ value, onChange, characters }: { value: Knowle
           { value: "common", label: terms.knowledge.common },
           { value: "secret", label: terms.knowledge.secret },
         ]}
-        onChange={(scope) => onChange({ ...value, scope })}
+        onChange={(scope) => { onChange({ ...value, scope }); }}
       />
       {value.scope === "secret" ? (
-        <MultiCheck options={characters.map((c) => ({ value: c.id, label: c.name }))} value={value.known_by} onChange={(known_by) => onChange({ ...value, known_by })} />
+        <MultiCheck options={characters.map((c) => ({ value: c.id, label: c.name }))} value={value.known_by} onChange={(known_by) => { onChange({ ...value, known_by }); }} />
       ) : null}
     </span>
   );
@@ -34,7 +34,7 @@ export function HandwriteFactForm({ worldId, characters }: { worldId: string; ch
   const [presentation, setPresentation] = useState<Presentation>("boxed");
   const add = useAction(() => c.POST<Fact>(`/worlds/${worldId}/facts`, { body: { statement, knowledge, presentation } }), {
     invalidate: FACT_KEYS,
-    onSuccess: () => setStatement(""),
+    onSuccess: () => { setStatement(""); },
   });
   return (
     <fieldset>
@@ -48,7 +48,7 @@ export function HandwriteFactForm({ worldId, characters }: { worldId: string; ch
           onChange={setPresentation}
         />
       </Field>
-      <Button disabled={!statement.trim()} loading={add.isPending} onClick={() => add.mutate()}>写下</Button>
+      <Button disabled={!statement.trim()} loading={add.isPending} onClick={() => { add.mutate(); }}>写下</Button>
     </fieldset>
   );
 }
@@ -58,16 +58,16 @@ export function FactActions({ fact, characters }: { fact: Fact; characters: Enti
   const [mode, setMode] = useState<"none" | "revise" | "knowledge">("none");
   const [text, setText] = useState(fact.statement);
   const [knowledge, setKnowledge] = useState<Knowledge>(fact.knowledge);
-  const done = () => setMode("none");
+  const done = () => { setMode("none"); };
   const revise = useAction(() => c.POST(`/facts/${fact.id}/revise`, { body: { statement: text } }), { invalidate: FACT_KEYS, onSuccess: done, successText: "已修订，旧说法自此不再作数" });
   const retract = useAction(() => c.POST(`/facts/${fact.id}/retract`, { body: {} }), { invalidate: FACT_KEYS });
   const promote = useAction(() => c.POST(`/facts/${fact.id}/promote`, { body: {} }), { invalidate: FACT_KEYS, successText: "已收进世界——所有平行线都作数了" });
   const setKn = useAction(() => c.PATCH(`/facts/${fact.id}/knowledge`, { body: { knowledge } }), { invalidate: FACT_KEYS, onSuccess: done });
   return (
     <span>
-      {fact.layer === "channel" ? <Button loading={promote.isPending} onClick={() => promote.mutate()}>{terms.promote}</Button> : null}{" "}
-      <Button onClick={() => setMode(mode === "revise" ? "none" : "revise")}>修订</Button>{" "}
-      <Button onClick={() => setMode(mode === "knowledge" ? "none" : "knowledge")}>谁知道</Button>{" "}
+      {fact.layer === "channel" ? <Button loading={promote.isPending} onClick={() => { promote.mutate(); }}>{terms.promote}</Button> : null}{" "}
+      <Button onClick={() => { setMode(mode === "revise" ? "none" : "revise"); }}>修订</Button>{" "}
+      <Button onClick={() => { setMode(mode === "knowledge" ? "none" : "knowledge"); }}>谁知道</Button>{" "}
       <Button
         loading={retract.isPending}
         onClick={() => {
@@ -78,13 +78,13 @@ export function FactActions({ fact, characters }: { fact: Fact; characters: Enti
       </Button>
       {mode === "revise" ? (
         <div>
-          <TextArea value={text} onChange={setText} /> <Button loading={revise.isPending} onClick={() => revise.mutate()}>保存修订</Button>
+          <TextArea value={text} onChange={setText} /> <Button loading={revise.isPending} onClick={() => { revise.mutate(); }}>保存修订</Button>
         </div>
       ) : null}
       {mode === "knowledge" ? (
         <div>
           <KnowledgePicker value={knowledge} onChange={setKnowledge} characters={characters} />{" "}
-          <Button loading={setKn.isPending} onClick={() => setKn.mutate()}>保存</Button>
+          <Button loading={setKn.isPending} onClick={() => { setKn.mutate(); }}>保存</Button>
         </div>
       ) : null}
     </span>
@@ -97,5 +97,5 @@ export function PickFactButton({ factId, targetBranchId, label = terms.pick }: {
     invalidate: [["facts"], ["compare"], ["timeline"]],
     successText: (r) => `已捡回正传——它现在两条线里都成立${r.draft_opened ? "。已开一幕整理草稿，回舞台定稿即生效" : ""}`,
   });
-  return <Button loading={pick.isPending} disabled={pick.isSuccess} onClick={() => pick.mutate()}>{pick.isSuccess ? "✓ 已捡回" : label}</Button>;
+  return <Button loading={pick.isPending} disabled={pick.isSuccess} onClick={() => { pick.mutate(); }}>{pick.isSuccess ? "✓ 已捡回" : label}</Button>;
 }

@@ -6,6 +6,9 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Final
 
+from fireside_llm.types import Modality as LedgerModality
+from fireside_llm.types import UnitKind
+
 
 class Modality(StrEnum):
     image = "image"
@@ -51,6 +54,14 @@ CAPABILITY_OF: Final[Mapping[MediaPurpose, tuple[str, ...]]] = {
 }
 
 LEDGER_PURPOSE: Final[Mapping[Modality, str]] = {Modality.image: "image_generate", Modality.audio: "audio_generate"}
+# 账本（fireside_llm.UsageRecord）用的是 Literal 词表；显式映射，新增成员时类型检查会提醒补全
+LEDGER_MODALITY: Final[Mapping[Modality, LedgerModality]] = {Modality.image: "image", Modality.audio: "audio"}
+LEDGER_UNIT: Final[Mapping[Unit, UnitKind]] = {
+    Unit.image: "image",
+    Unit.second: "second",
+    Unit.character: "character",
+    Unit.request: "request",
+}
 
 
 def as_media_purpose(value: MediaPurpose | str) -> MediaPurpose:

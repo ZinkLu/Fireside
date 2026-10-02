@@ -1,6 +1,6 @@
 """事前 / 事后提醒与提醒状态（09-insight.md §4.7 / §4.8）。零模型调用；本模块不持有任何模型端口。
 
-读 rehearsal / curation 的数据只经 UoW 仓储方法：``act_records.present_seat_ids`` / ``act_records.direction_text`` /
+读 rehearsal / curation 的数据只经仓储方法：``act_records.present_seat_ids`` / ``act_records.direction_text`` /
 ``candidates.list_for_act`` / ``annotations.open_threads``。
 """
 
@@ -9,7 +9,6 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import replace
-from typing import Any
 
 from fireside_kernel.errors import NotFound, ValidationError
 from fireside_kernel.events import ReminderRaised
@@ -21,16 +20,17 @@ from fireside_world.domain.model import Entity, Fact
 from fireside_insight.application.common import events_by_act, get_channel, load_world_facts, name_table, thresholds
 from fireside_insight.application.dead_facts import suspensions_on
 from fireside_insight.config import InsightConfig
+from fireside_insight.domain.ports import InsightRepos
 from fireside_insight.domain.predicates import POSSESSION, RELATION
 from fireside_insight.domain.references import event_mentions, text_mentions
-from fireside_insight.domain.reminder import Reminder, ReminderStatus, dedup_key
+from fireside_insight.domain.reminder import Reminder, ReminderKind, ReminderStatus, ReminderTiming, dedup_key
 from fireside_insight.domain.templates import co_presence_text, render, where_text
 
 logger = logging.getLogger(__name__)
 
 
-def _act(uow: Any, act_id: str) -> Act:
-    a = uow.acts.get(act_id)
+async def _act(repos: InsightRepos, act_id: str) -> Act:
+    a = await repos.acts.get(act_id)
     if a is None:
         raise NotFound("act", act_id)
     return a
@@ -39,36 +39,44 @@ def _act(uow: Any, act_id: str) -> Act:
 class _Where:
     """出生处文案（"第七幕" / "第七幕（另一条线）" / "世界设定"），请求内复用。"""
 
-    def __init__(self, uow: Any, lineage: Sequence[Act]) -> None:
-        self._uow = uow
+    def __init__(self, repos: InsightRepos, lineage: Sequence[Act]) -> None:
+        self._repos = repos
         self._depth = {a.id: a.depth for a in lineage}
+        self._other: dict[str, str] = {}
 
-    def of_fact(self, f: Fact) -> str:
+    async def of_fact(self, f: Fact) -> str:
         if not f.born_act_id:
             return where_text(None)
         if f.born_act_id in self._depth:
             return where_text(self._depth[f.born_act_id])
-        other = self._uow.acts.get(f.born_act_id)
+        if f.born_act_id in self._other:
+            return self._other[f.born_act_id]
+        other = await self._repos.acts.get(f.born_act_id)
         if other is None:
-            return where_text(None)
-        b = self._uow.branches.get(other.branch_id)
-        return where_text(other.depth, line_name=b.name if b else None)
+            text = where_text(None)
+        else:
+            b = await self._repos.branches.get(other.branch_id)
+            text = where_text(other.depth, line_name=b.name if b else None)
+        self._other[f.born_act_id] = text
+        return text
 
     def born_depth(self, f: Fact) -> int:
         return self._depth.get(f.born_act_id or "", 0)
 
 
-def _store(uow: Any, act: Act, channel_id: str, timing: str, items: list[Reminder]) -> list[Reminder]:
+async def _store(
+    repos: InsightRepos, act: Act, channel_id: str, timing: ReminderTiming, items: list[Reminder]
+) -> list[Reminder]:
     unique: dict[str, Reminder] = {}
     for r in items:
         unique.setdefault(r.dedup_key, r)
     items = list(unique.values())
-    stored = list(uow.reminders.upsert_by_key(items)) if items else []
-    uow.reminders.delete_unshown_not_in(act.id, timing, [r.dedup_key for r in items])
+    stored = list(await repos.reminders.upsert_by_key(items)) if items else []
+    await repos.reminders.delete_unshown_not_in(act.id, timing, [r.dedup_key for r in items])
     fresh = {r.id for r in items}
     for r in stored:
         if r.id in fresh:
-            uow.collect(ReminderRaised(channel_id=channel_id, act_id=act.id, reminder_id=r.id))
+            repos.collect(ReminderRaised(channel_id=channel_id, act_id=act.id, reminder_id=r.id))
     logger.info(
         "reminders %s act=%s total=%d new=%d", timing, act.id, len(stored), sum(1 for r in stored if r.id in fresh)
     )
@@ -76,12 +84,12 @@ def _store(uow: Any, act: Act, channel_id: str, timing: str, items: list[Reminde
 
 
 def _new(
-    uow: Any,
+    repos: InsightRepos,
     *,
     channel_id: str,
     act_id: str,
-    timing: str,
-    kind: str,
+    timing: ReminderTiming,
+    kind: ReminderKind,
     text: str,
     fact_ids: Sequence[str] = (),
     entity_ids: Sequence[str] = (),
@@ -91,41 +99,48 @@ def _new(
         id=new_reminder_id(),
         channel_id=channel_id,
         act_id=act_id,
-        timing=timing,  # type: ignore[arg-type]
+        timing=timing,
         kind=kind,
         text=text,
         fact_ids=tuple(fact_ids),
-        entity_ids=tuple(entity_ids),  # type: ignore[arg-type]
+        entity_ids=tuple(entity_ids),
         annotation_id=annotation_id,
-        created_at=uow.clock.now(),
+        created_at=repos.clock.now(),
     )
 
 
-def pre_act_reminders(uow: Any, act_id: str, *, config: InsightConfig | None = None) -> list[Reminder]:
+async def pre_act_reminders(repos: InsightRepos, act_id: str, *, config: InsightConfig | None = None) -> list[Reminder]:
     """开草稿后（或改在场 / 方向后重算）：同场关系、悬置物件、未收线头。保留已忽略 / 已用的状态。"""
     cfg = config or InsightConfig()
-    act = _act(uow, act_id)
-    ch = get_channel(uow, act.channel_id)
+    act = await _act(repos, act_id)
+    ch = await get_channel(repos, act.channel_id)
     logger.info("pre-act reminders act=%s channel=%s", act_id, ch.id)
-    lineage = list(uow.acts.lineage(act_id))
+    lineage = list(await repos.acts.lineage(act_id))
     ids = [a.id for a in lineage]
     depth = {a.id: a.depth for a in lineage}
-    where = _Where(uow, lineage)
-    ents: dict[str, Entity] = {e.id: e for e in uow.entities.list(ch.world_id, include_archived=True)}
+    where = _Where(repos, lineage)
+    ents: dict[str, Entity] = {e.id: e for e in await repos.entities.list(ch.world_id, include_archived=True)}
 
     def active(eid: str | None) -> bool:
         e = ents.get(eid or "")
         return bool(e and e.status == "active")
 
-    present_ids = uow.act_records.present_seat_ids(act_id) or []
-    present = {s.entity_id for s in uow.seats.by_ids(present_ids) if s.role == "character" and s.entity_id}
-    table = name_table(uow, ch.world_id)
-    direction = uow.act_records.direction_text(act_id) or ""
+    present_ids = list(await repos.act_records.present_seat_ids(act_id) or [])
+    present = {s.entity_id for s in await repos.seats.by_ids(present_ids) if s.role == "character" and s.entity_id}
+    table = await name_table(repos, ch.world_id)
+    direction = await repos.act_records.direction_text(act_id) or ""
     in_direction = table.find(direction)
     pool = present | in_direction
-    wf = load_world_facts(uow, ch.world_id, ch.id)
+    wf = await load_world_facts(repos, ch.world_id, ch.id)
     facts = wf.effective(ch.id, ids)
-    susp_th, _ = thresholds(ch, cfg)
+    susp_th = thresholds(ch, cfg).suspension
+    logger.debug(
+        "pre-act inputs act=%s present=%d named_in_direction=%d facts=%d",
+        act_id,
+        len(present),
+        len(in_direction),
+        len(facts),
+    )
     items: list[Reminder] = []
 
     # (a) 同场关系：两端都是实体、谓词 ∈ RELATION、{主, 宾} ⊆ 在场 ∪ 方向提及，且至少一端在场
@@ -136,10 +151,10 @@ def pre_act_reminders(uow: Any, act_id: str, *, config: InsightConfig | None = N
         s, o = t.subject, t.object_entity
         if s == o or not ({s, o} <= pool) or not ({s, o} & present) or not (active(s) and active(o)):
             continue
-        text = co_presence_text(t.predicate, ents[s].name, ents[o].name, t.qualifier, where.of_fact(f))
+        text = co_presence_text(t.predicate, ents[s].name, ents[o].name, t.qualifier, await where.of_fact(f))
         items.append(
             _new(
-                uow,
+                repos,
                 channel_id=ch.id,
                 act_id=act_id,
                 timing="pre",
@@ -153,7 +168,7 @@ def pre_act_reminders(uow: Any, act_id: str, *, config: InsightConfig | None = N
     # (b) 悬置物件：在场者 owns/holds 的物件实体，悬置幕数 ≥ 阈值
     susp = {
         s.subject_id: s
-        for s in suspensions_on(uow, ch.world_id, ch.id, lineage, wf, threshold=susp_th, tip_depth=act.depth)
+        for s in await suspensions_on(repos, ch.world_id, ch.id, lineage, wf, threshold=susp_th, tip_depth=act.depth)
     }
     for f in facts:
         t = f.structured
@@ -173,7 +188,7 @@ def pre_act_reminders(uow: Any, act_id: str, *, config: InsightConfig | None = N
         )
         items.append(
             _new(
-                uow,
+                repos,
                 channel_id=ch.id,
                 act_id=act_id,
                 timing="pre",
@@ -185,39 +200,47 @@ def pre_act_reminders(uow: Any, act_id: str, *, config: InsightConfig | None = N
         )
 
     # (c) 未收线头：本血统上的开放线头批注
-    for a in uow.annotations.open_threads(ch.id):
+    for a in await repos.annotations.open_threads(ch.id):
         if a.act_id not in depth:
             continue
         text = render("open_thread", "text", where=where_text(depth[a.act_id]), text=a.text)
         items.append(
-            _new(uow, channel_id=ch.id, act_id=act_id, timing="pre", kind="open_thread", text=text, annotation_id=a.id)
+            _new(
+                repos, channel_id=ch.id, act_id=act_id, timing="pre", kind="open_thread", text=text, annotation_id=a.id
+            )
         )
 
-    return _store(uow, act, ch.id, "pre", items)
+    return await _store(repos, act, ch.id, "pre", items)
 
 
-def post_act_reminders(uow: Any, act_id: str, *, config: InsightConfig | None = None) -> list[Reminder]:
+async def post_act_reminders(
+    repos: InsightRepos, act_id: str, *, config: InsightConfig | None = None
+) -> list[Reminder]:
     """总结之后：本幕提及（事件 + 候选）的实体若到上一幕为止已悬置 ≥ 阈值，提示与它相关的最早设定。"""
     cfg = config or InsightConfig()
-    act = _act(uow, act_id)
-    ch = get_channel(uow, act.channel_id)
+    act = await _act(repos, act_id)
+    ch = await get_channel(repos, act.channel_id)
     logger.info("post-act reminders act=%s channel=%s", act_id, ch.id)
-    lineage = list(uow.acts.lineage(act_id))
+    lineage = list(await repos.acts.lineage(act_id))
     parent_lineage = lineage[:-1]
     if not parent_lineage:
-        return _store(uow, act, ch.id, "post", [])
-    table = name_table(uow, ch.world_id)
+        logger.debug("post-act reminders: act %s is a root; nothing to recall", act_id)
+        return await _store(repos, act, ch.id, "post", [])
+    table = await name_table(repos, ch.world_id)
     mentioned: set[str] = set()
-    for e in events_by_act(uow, [act_id]).get(act_id, []):
+    for e in (await events_by_act(repos, [act_id])).get(act_id, []):
         mentioned |= event_mentions(e, table)
-    for c in uow.candidates.list_for_act(act_id):
+    for c in await repos.candidates.list_for_act(act_id):
         mentioned |= text_mentions(c.statement, c.structured, table)
-    ents: dict[str, Entity] = {e.id: e for e in uow.entities.list(ch.world_id, include_archived=True)}
-    wf = load_world_facts(uow, ch.world_id, ch.id)
-    susp_th, _ = thresholds(ch, cfg)
-    susp = {s.subject_id: s for s in suspensions_on(uow, ch.world_id, ch.id, parent_lineage, wf, threshold=susp_th)}
+    ents: dict[str, Entity] = {e.id: e for e in await repos.entities.list(ch.world_id, include_archived=True)}
+    wf = await load_world_facts(repos, ch.world_id, ch.id)
+    susp_th = thresholds(ch, cfg).suspension
+    susp = {
+        s.subject_id: s for s in await suspensions_on(repos, ch.world_id, ch.id, parent_lineage, wf, threshold=susp_th)
+    }
     facts = wf.effective(ch.id, [a.id for a in lineage])
-    where = _Where(uow, lineage)
+    where = _Where(repos, lineage)
+    logger.debug("post-act inputs act=%s mentioned=%d suspended=%d", act_id, len(mentioned), len(susp))
     items: list[Reminder] = []
     for eid in sorted(mentioned):
         sp = susp.get(eid)
@@ -228,10 +251,12 @@ def post_act_reminders(uow: Any, act_id: str, *, config: InsightConfig | None = 
         n = cn_number(sp.suspended_for)
         if related:
             f = min(related, key=lambda x: (where.born_depth(x), x.id))
-            text = render("related_history", "text", name=ent.name, where=where.of_fact(f), statement=f.statement, n=n)
+            text = render(
+                "related_history", "text", name=ent.name, where=await where.of_fact(f), statement=f.statement, n=n
+            )
             items.append(
                 _new(
-                    uow,
+                    repos,
                     channel_id=ch.id,
                     act_id=act_id,
                     timing="post",
@@ -245,7 +270,7 @@ def post_act_reminders(uow: Any, act_id: str, *, config: InsightConfig | None = 
             text = render("related_history", "no_fact", name=ent.name, where=where_text(sp.last_referenced_depth), n=n)
             items.append(
                 _new(
-                    uow,
+                    repos,
                     channel_id=ch.id,
                     act_id=act_id,
                     timing="post",
@@ -254,34 +279,38 @@ def post_act_reminders(uow: Any, act_id: str, *, config: InsightConfig | None = 
                     entity_ids=[eid],
                 )
             )
-    return _store(uow, act, ch.id, "post", items)
+    return await _store(repos, act, ch.id, "post", items)
 
 
-def _transition(uow: Any, reminder_id: str, target: ReminderStatus) -> Reminder:
-    r = uow.reminders.get(reminder_id)
+async def _transition(repos: InsightRepos, reminder_id: str, target: ReminderStatus) -> Reminder:
+    r = await repos.reminders.get(reminder_id)
     if r is None:
         raise NotFound("reminder", reminder_id)
     if r.status == target:
+        logger.debug("reminder %s already %s", reminder_id, target)
         return r
     if r.status != "shown":
+        logger.info("reminder %s transition %s → %s refused", reminder_id, r.status, target)
         raise ValidationError("这条提醒已经处理过了", {"status": r.status})
     r = replace(r, status=target)
-    uow.reminders.save(r)
+    await repos.reminders.save(r)
     logger.info("reminder %s → %s", reminder_id, target)
     return r
 
 
-def dismiss_reminder(uow: Any, reminder_id: str) -> Reminder:
-    return _transition(uow, reminder_id, "dismissed")
+async def dismiss_reminder(repos: InsightRepos, reminder_id: str) -> Reminder:
+    return await _transition(repos, reminder_id, "dismissed")
 
 
-def use_reminder(uow: Any, reminder_id: str) -> Reminder:
+async def use_reminder(repos: InsightRepos, reminder_id: str) -> Reminder:
     """状态改为已用；把文本附到方向上由 server 编排 rehearsal 完成。"""
-    return _transition(uow, reminder_id, "used")
+    return await _transition(repos, reminder_id, "used")
 
 
-def list_reminders(uow: Any, act_id: str, timing: str | None = None) -> list[Reminder]:
-    return list(uow.reminders.list_for_act(act_id, timing))
+async def list_reminders(repos: InsightRepos, act_id: str, timing: ReminderTiming | None = None) -> list[Reminder]:
+    out = list(await repos.reminders.list_for_act(act_id, timing))
+    logger.debug("reminders listed act=%s timing=%s → %d", act_id, timing, len(out))
+    return out
 
 
 __all__ = ["dedup_key", "dismiss_reminder", "list_reminders", "post_act_reminders", "pre_act_reminders", "use_reminder"]

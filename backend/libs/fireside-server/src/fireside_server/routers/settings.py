@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends
 from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
+from fireside_llm import UsageQuery
 from fireside_llm.config import RoutingConfig
 from fireside_llm.routing import RoutingPolicy
 from fireside_mediagen.config import MediaRoutingConfig
+from fireside_mediagen.purposes import Modality
 from fireside_mediagen.routing import MediaRoutingPolicy
 from pydantic import ValidationError as PydanticValidationError
 
 from fireside_server.config import PreferencesConfig
+from fireside_server.container import Container
 from fireside_server.deps import View, author_view, get_container, read, write
 from fireside_server.dto import j
 
@@ -34,19 +37,21 @@ def _model_rows(pairs: list[tuple[Any, Any]]) -> list[dict[str, Any]]:
 
 
 @router.get("/models", operation_id="settings_models")
-def models(c=Depends(get_container), _: View = Depends(author_view)) -> list[dict[str, Any]]:
+async def models(c: Container = Depends(get_container), _: View = Depends(author_view)) -> list[dict[str, Any]]:
     return _model_rows(c.gateway.catalog.list())
 
 
 @router.get("/media/models", operation_id="media_models")
-def media_models(
-    modality: str | None = None, c=Depends(get_container), _: View = Depends(author_view)
+async def media_models(
+    modality: Modality | None = None,
+    c: Container = Depends(get_container),
+    _: View = Depends(author_view),
 ) -> list[dict[str, Any]]:
     return _model_rows(c.media_gateway.catalog.list(modality))
 
 
 @router.get("/settings/providers", operation_id="settings_providers")
-def get_providers(c=Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
+async def get_providers(c: Container = Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
     """文本与媒体提供方合并列出；同名合并，``kinds`` 标注（GET 只回掩码）。"""
     text = _dump(c.gateway.settings.get_masked())
     media = _dump(c.media_gateway.settings.get_masked())
@@ -61,7 +66,9 @@ def get_providers(c=Depends(get_container), _: View = Depends(author_view)) -> d
 
 
 @router.put("/settings/providers", operation_id="settings_providers_update")
-def put_providers(body: dict[str, Any], c=Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
+async def put_providers(
+    body: dict[str, Any], c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> dict[str, Any]:
     """请求体不进日志（含明文密钥）。按 kinds 分发给两个网关的设置服务。"""
     providers = body.get("providers", [body] if "name" in body else [])
     for p in providers:
@@ -78,11 +85,13 @@ def put_providers(body: dict[str, Any], c=Depends(get_container), _: View = Depe
             except (ValidationError, KeyError, ValueError):
                 logger.debug("media provider settings rejected for %s", p.get("name"))
     logger.info("provider settings updated for %s", [p.get("name") for p in providers])
-    return get_providers(c, View(principal_id=None, is_guest=False, is_author=True))
+    return await get_providers(c, View(principal_id=None, is_guest=False, is_author=True))
 
 
 @router.post("/settings/providers/{name}/test", operation_id="settings_providers_test")
-def test_provider(name: str, c=Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
+async def test_provider(
+    name: str, c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> dict[str, Any]:
     results: dict[str, Any] = {}
     for kind, svc in (("text", c.gateway.settings), ("media", c.media_gateway.settings)):
         try:
@@ -111,7 +120,7 @@ def apply_media_routing(c: Any, data: dict[str, Any]) -> None:
 
 
 @router.get("/settings/routing", operation_id="settings_routing")
-def get_routing(c=Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
+async def get_routing(c: Container = Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
     p = c.gateway.router.policy
     return {
         "purpose_tier": {
@@ -128,7 +137,9 @@ def get_routing(c=Depends(get_container), _: View = Depends(author_view)) -> dic
 
 
 @router.put("/settings/routing", operation_id="settings_routing_update")
-def put_routing(body: dict[str, Any], c=Depends(get_container), view: View = Depends(author_view)) -> dict[str, Any]:
+async def put_routing(
+    body: dict[str, Any], c: Container = Depends(get_container), view: View = Depends(author_view)
+) -> dict[str, Any]:
     body = {k: v for k, v in body.items() if k in RoutingConfig.model_fields}
     try:
         apply_routing(c, body)
@@ -137,18 +148,20 @@ def put_routing(body: dict[str, Any], c=Depends(get_container), view: View = Dep
     for model_id in c.config.llm.routing.tier_model.values():
         if model_id and c.gateway.catalog.get(model_id) is None:
             raise ValidationError("档位指向的模型不在目录里", {"model": model_id})
-    with write(c) as u:
-        u.settings.put("routing", c.config.llm.routing.model_dump())
-    return get_routing(c, view)
+    async with write(c) as u:
+        await u.settings.put("routing", c.config.llm.routing.model_dump())
+    return await get_routing(c, view)
 
 
 @router.get("/settings/media-routing", operation_id="settings_media_routing")
-def get_media_routing(c=Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
+async def get_media_routing(c: Container = Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
     return c.config.mediagen.routing.model_dump()
 
 
 @router.put("/settings/media-routing", operation_id="settings_media_routing_update")
-def put_media_routing(body: dict[str, Any], c=Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
+async def put_media_routing(
+    body: dict[str, Any], c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> dict[str, Any]:
     body = {k: v for k, v in body.items() if k in MediaRoutingConfig.model_fields}
     try:
         apply_media_routing(c, body)
@@ -157,35 +170,37 @@ def put_media_routing(body: dict[str, Any], c=Depends(get_container), _: View = 
     for model_id in c.config.mediagen.routing.purpose_model.values():
         if model_id and c.media_gateway.catalog.get(model_id) is None:
             raise ValidationError("用途指向的模型不在目录里", {"model": model_id})
-    with write(c) as u:
-        u.settings.put("media_routing", c.config.mediagen.routing.model_dump())
+    async with write(c) as u:
+        await u.settings.put("media_routing", c.config.mediagen.routing.model_dump())
     return c.config.mediagen.routing.model_dump()
 
 
 @router.get("/settings/preferences", operation_id="settings_preferences")
-def get_preferences(c=Depends(get_container)) -> dict[str, Any]:
-    with read(c) as u:
-        stored = u.settings.get("preferences", {}) or {}
+async def get_preferences(c: Container = Depends(get_container)) -> dict[str, Any]:
+    async with read(c) as u:
+        stored = await u.settings.get("preferences", {}) or {}
     return {**c.config.preferences.model_dump(), **stored}
 
 
 @router.put("/settings/preferences", operation_id="settings_preferences_update")
-def put_preferences(body: dict[str, Any], c=Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
-    with write(c) as u:
-        cur = {**c.config.preferences.model_dump(), **(u.settings.get("preferences", {}) or {})}
+async def put_preferences(
+    body: dict[str, Any], c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> dict[str, Any]:
+    async with write(c) as u:
+        cur = {**c.config.preferences.model_dump(), **(await u.settings.get("preferences", {}) or {})}
         merged = {**cur, **{k: v for k, v in body.items() if k in PreferencesConfig.model_fields}}
         try:
             PreferencesConfig.model_validate(merged)
         except PydanticValidationError as exc:
             raise ValidationError("偏好不合法", {"reason": str(exc)}) from exc
-        u.settings.put("preferences", merged)
+        await u.settings.put("preferences", merged)
         if body.get("display_name") or "avatar_ref" in body:
             import fireside_access as acc
 
-            owner = acc.ensure_owner(u)
+            owner = await acc.ensure_owner(u)
             from dataclasses import replace
 
-            u.principals.save(
+            await u.principals.save(
                 replace(
                     owner,
                     display_name=merged.get("display_name") or owner.display_name,
@@ -196,7 +211,7 @@ def put_preferences(body: dict[str, Any], c=Depends(get_container), _: View = De
 
 
 @router.get("/settings/policy", operation_id="settings_policy")
-def policy(c=Depends(get_container)) -> dict[str, Any]:
+async def policy(c: Container = Depends(get_container)) -> dict[str, Any]:
     p = c.config.policy
     return {
         "import": {"allow_pdf": c.config.import_.allow_pdf},
@@ -208,43 +223,40 @@ def policy(c=Depends(get_container)) -> dict[str, Any]:
             "max_upload_mb": c.config.media.max_upload_mb,
             "max_active_generations": c.config.media.max_active_generations,
         },
-        "test_model": bool(c.config.llm.model == "test"),
+        "test_model": c.config.llm.model == "test",
     }
 
 
 @router.get("/usage", operation_id="settings_usage")
-def usage(
+async def usage(
     channel: str | None = None,
     branch: str | None = None,
     act: str | None = None,
     world: str | None = None,
     job: str | None = None,
-    modality: str | None = None,
+    modality: Literal["text", "image", "audio", "embedding"] | None = None,
     period: str | None = None,
     limit: int = 50,
-    c=Depends(get_container),
+    c: Container = Depends(get_container),
     _: View = Depends(author_view),
 ) -> dict[str, Any]:
     from datetime import timedelta
 
-    filters: dict[str, Any] = {
-        k: v
-        for k, v in {
-            "channel_id": channel,
-            "branch_id": branch,
-            "act_id": act,
-            "world_id": world,
-            "job_id": job,
-            "modality": modality,
-        }.items()
-        if v
-    }
+    since = None
     if period == "month":
-        now = c.clock.now()
-        filters["since"] = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        since = c.clock.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     elif period == "week":
-        filters["since"] = c.clock.now() - timedelta(days=7)
-    with read(c) as u:
-        agg = u.usage.aggregate(**filters)
-        records = u.usage.list(limit=limit, **filters)
+        since = c.clock.now() - timedelta(days=7)
+    query = UsageQuery(
+        channel_id=channel or None,
+        branch_id=branch or None,
+        act_id=act or None,
+        world_id=world or None,
+        job_id=job or None,
+        modality=modality or None,
+        since=since,
+    )
+    async with read(c) as u:
+        agg = await u.usage.aggregate(query)
+        records = await u.usage.list(query, limit=limit)
     return {**_dump(agg), "records": j(records)}

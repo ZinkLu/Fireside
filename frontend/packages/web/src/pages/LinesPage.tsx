@@ -24,15 +24,15 @@ function BranchRow({ b, isCanon, actions }: { b: Branch; isCanon: boolean; actio
       <b>{b.name}</b> {isCanon ? `（${terms.canon}）` : b.status === "abandoned" ? `（${terms.extra}）` : `（${terms.branch}）`}{" "}
       <Link to={`/channels/${channelId}?branch=${b.id}`}>回到舞台</Link>{" "}
       <TextInput value={name} onChange={setName} aria-label="改名" />{" "}
-      <Button disabled={name === b.name || !name.trim()} onClick={() => actions.rename.mutate({ id: b.id, name })}>改名</Button>{" "}
-      {!isCanon ? <Button onClick={() => actions.setCanon.mutate(b.id)}>定为{terms.canon}</Button> : null}{" "}
-      {!isCanon && b.status !== "abandoned" ? <Button onClick={() => actions.abandon.mutate(b.id)}>标为{terms.discarded}</Button> : null}{" "}
+      <Button disabled={name === b.name || !name.trim()} onClick={() => { actions.rename.mutate({ id: b.id, name }); }}>改名</Button>{" "}
+      {!isCanon ? <Button onClick={() => { actions.setCanon.mutate(b.id); }}>定为{terms.canon}</Button> : null}{" "}
+      {!isCanon && b.status !== "abandoned" ? <Button onClick={() => { actions.abandon.mutate(b.id); }}>标为{terms.discarded}</Button> : null}{" "}
       <span>
-        往前推 <input type="number" min={1} max={20} value={n} onChange={(e) => setN(Number(e.target.value) || 1)} /> 幕{" "}
-        <Button onClick={() => actions.advanceQuote.mutate({ id: b.id, acts: n }, { onSuccess: setQ })}>先报价</Button>{" "}
+        往前推 <input type="number" min={1} max={20} value={n} onChange={(e) => { setN(Number(e.target.value) || 1); }} /> 幕{" "}
+        <Button onClick={() => { actions.advanceQuote.mutate({ id: b.id, acts: n }, { onSuccess: setQ }); }}>先报价</Button>{" "}
         <Button
           cost={quote(q)}
-          onClick={() => actions.advance.mutate({ id: b.id, acts: n, budget: q?.total_usd_micros || undefined }, { onSuccess: (r) => setTaskId(r.task_id) })}
+          onClick={() => { actions.advance.mutate({ id: b.id, acts: n, budget: (q?.total_usd_micros ?? 0) || undefined }, { onSuccess: (r) => { setTaskId(r.task_id); } }); }}
         >
           推进
         </Button>{" "}
@@ -46,7 +46,7 @@ export function LinesPage() {
   const { channelId } = useChannelScope();
   const nav = useNavigate();
   const timeline = useTimeline();
-  const actions = useBranchActions((bid) => nav(`/channels/${channelId}?branch=${bid}`));
+  const actions = useBranchActions((bid) => { void nav(`/channels/${channelId}?branch=${bid}`); });
   const [a, setA] = useState("");
   const [b, setB] = useState("");
   return (
@@ -59,7 +59,7 @@ export function LinesPage() {
           return (
             <>
               <h2>图例</h2>
-              <List items={layout.columns} itemKey={(c) => c.branchId} render={(c) => `第 ${c.col + 1} 列：${c.name} · ${STYLE[c.lineStyle]}`} />
+              <List items={layout.columns} itemKey={(c) => c.branchId} render={(c) => `第 ${String(c.col + 1)} 列：${c.name} · ${STYLE[c.lineStyle]}`} />
               <h2>走过的幕</h2>
               <List
                 items={layout.nodes}
@@ -71,14 +71,14 @@ export function LinesPage() {
                     {n.isKeyAct ? `【${terms.keyAct}】` : ""}
                     {n.isDraft ? "（草稿）" : ""}
                     {n.isTip ? "（推到此处）" : ""}
-                    {n.act.direction ? <small>　{n.act.direction.slice(0, 40)}</small> : null}{" "}
+                    {n.act.direction ? <small>{"\u3000"}{n.act.direction.slice(0, 40)}</small> : null}{" "}
                     <Link to={`/channels/${channelId}?branch=${n.act.branch_id}&act=${n.id}`}>回看</Link>{" "}
                     {n.act.status === "committed" ? (
                       <>
-                        <Button onClick={() => window.confirm("之后的幕原样留作番外，一步可回；回去换路不删任何东西。") && actions.redraft.mutate(n.id)}>
+                        <Button onClick={() => { if (window.confirm("之后的幕原样留作番外，一步可回；回去换路不删任何东西。")) actions.redraft.mutate(n.id); }}>
                           {terms.redraft}
                         </Button>{" "}
-                        <Button onClick={() => actions.create.mutate({ fromActId: n.id })}>{terms.branchFrom}</Button>
+                        <Button onClick={() => { actions.create.mutate({ fromActId: n.id }); }}>{terms.branchFrom}</Button>
                       </>
                     ) : null}
                   </div>
@@ -88,15 +88,15 @@ export function LinesPage() {
               <List items={tl.branches} itemKey={(x) => x.id} render={(x) => <BranchRow b={x} isCanon={x.id === tl.canon_branch_id} actions={actions} />} />
               <h2>{terms.compare}两条线</h2>
               <p>
-                <select value={a} onChange={(e) => setA(e.target.value)} aria-label="甲">
+                <select value={a} onChange={(e) => { setA(e.target.value); }} aria-label="甲">
                   <option value="">选一条</option>
                   {tl.branches.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                 </select>{" "}
-                <select value={b} onChange={(e) => setB(e.target.value)} aria-label="乙">
+                <select value={b} onChange={(e) => { setB(e.target.value); }} aria-label="乙">
                   <option value="">选另一条</option>
                   {tl.branches.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                 </select>{" "}
-                <Button disabled={!a || !b || a === b} onClick={() => nav(`/channels/${channelId}/compare?a=${a}&b=${b}`)}>
+                <Button disabled={!a || !b || a === b} onClick={() => { void nav(`/channels/${channelId}/compare?a=${a}&b=${b}`); }}>
                   {terms.compare}两条线
                 </Button>{" "}
                 <small>纯查询 · 不新增花费</small>

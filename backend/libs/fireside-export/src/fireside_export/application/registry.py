@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import logging
 from importlib.metadata import entry_points
-from typing import Any
 
 from fireside_export.domain.errors import UnknownFormat
-from fireside_export.domain.ports import Renderer
+from fireside_export.domain.ports import BlobReader, Renderer
 from fireside_export.renderers import (
     BundleRenderer,
     FoundryRenderer,
@@ -47,8 +46,9 @@ class RendererRegistry:
         n = 0
         for ep in entry_points(group=ENTRY_POINT_GROUP):
             try:
-                obj = ep.load()
-                self.register(obj() if isinstance(obj, type) else obj)
+                obj: object = ep.load()
+                renderer: Renderer = obj() if isinstance(obj, type) else obj  # pyrefly: ignore[bad-assignment]
+                self.register(renderer)
                 n += 1
             except Exception:  # noqa: BLE001 - 第三方渲染器坏了不能拖垮启动
                 logger.exception("failed to load renderer entry point %s", ep.name)
@@ -57,7 +57,7 @@ class RendererRegistry:
         return n
 
     @classmethod
-    def default(cls, *, blobs: Any | None = None, load_entry_points: bool = True) -> RendererRegistry:
+    def default(cls, *, blobs: BlobReader | None = None, load_entry_points: bool = True) -> RendererRegistry:
         reg = cls(
             [
                 JsonRenderer(),

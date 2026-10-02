@@ -16,7 +16,7 @@ export function useProviders() {
   return useQuery({
     queryKey: qk.settings("providers"),
     queryFn: async () => {
-      const r = await c.GET<ProviderView[] | { providers: ProviderView[] }>("/settings/providers");
+      const r = await c.GET<ProviderView[] | { providers?: ProviderView[] }>("/settings/providers");
       return Array.isArray(r) ? r : r.providers ?? [];
     },
   });
@@ -30,7 +30,7 @@ export function useModels() {
   return useQuery({
     queryKey: qk.models(),
     queryFn: async () => {
-      const r = await c.GET<ModelSpec[] | { models: ModelSpec[] }>("/models");
+      const r = await c.GET<ModelSpec[] | { models?: ModelSpec[] }>("/models");
       return Array.isArray(r) ? r : r.models ?? [];
     },
   });

@@ -9,11 +9,33 @@ from __future__ import annotations
 import logging
 import threading
 from dataclasses import dataclass, field
-from typing import Any
 
 logger = logging.getLogger(__name__)
 
 FORBIDDEN_MESSAGE = "media generation call forbidden in this test"
+
+
+@dataclass(frozen=True, kw_only=True)
+class MediaTestCall:
+    """test 适配器收到的一次调用（``history()`` 的条目）。"""
+
+    n: int
+    purpose: str
+    model: str
+    count: int
+    job_id: str | None
+
+
+@dataclass(frozen=True, kw_only=True)
+class Injection:
+    """这次调用要注入的故障 / 行为。"""
+
+    n: int
+    fail: str | None
+    reject: bool
+    keep: int | None
+    cancel: bool
+    latency_ms: int
 
 
 @dataclass
@@ -25,7 +47,7 @@ class _State:
     partial_on: dict[int, int] = field(default_factory=dict)
     cancel_on: set[int] = field(default_factory=set)
     latency_ms: int = 0
-    history: list[dict[str, Any]] = field(default_factory=list)
+    history: list[MediaTestCall] = field(default_factory=list)
 
 
 class MediaTestControl:
@@ -55,27 +77,27 @@ class MediaTestControl:
     def fail_on_call(cls, *ns: int, code: str = "unavailable") -> None:
         with cls._lock:
             for n in ns:
-                cls._state.fail_on[int(n)] = code
+                cls._state.fail_on[n] = code
 
     @classmethod
     def reject_content_on_call(cls, *ns: int) -> None:
         with cls._lock:
-            cls._state.reject_on.update(int(n) for n in ns)
+            cls._state.reject_on.update(ns)
 
     @classmethod
     def partial_on_call(cls, n: int, keep: int) -> None:
         with cls._lock:
-            cls._state.partial_on[int(n)] = int(keep)
+            cls._state.partial_on[n] = keep
 
     @classmethod
     def cancel_on_call(cls, *ns: int) -> None:
         with cls._lock:
-            cls._state.cancel_on.update(int(n) for n in ns)
+            cls._state.cancel_on.update(ns)
 
     @classmethod
     def latency_ms(cls, ms: int) -> None:
         with cls._lock:
-            cls._state.latency_ms = max(0, int(ms))
+            cls._state.latency_ms = max(0, ms)
 
     latency = latency_ms
 
@@ -89,22 +111,22 @@ class MediaTestControl:
         return cls._state.calls
 
     @classmethod
-    def history(cls) -> list[dict[str, Any]]:
+    def history(cls) -> list[MediaTestCall]:
         with cls._lock:
             return list(cls._state.history)
 
     @classmethod
-    def _next_call(cls, info: dict[str, Any]) -> dict[str, Any]:
+    def _next_call(cls, *, purpose: str, model: str, count: int, job_id: str | None) -> Injection:
         with cls._lock:
             st = cls._state
             st.calls += 1
             n = st.calls
-            st.history.append({"n": n, **info})
-            return {
-                "n": n,
-                "fail": st.fail_on.get(n),
-                "reject": n in st.reject_on,
-                "keep": st.partial_on.get(n),
-                "cancel": n in st.cancel_on,
-                "latency_ms": st.latency_ms,
-            }
+            st.history.append(MediaTestCall(n=n, purpose=purpose, model=model, count=count, job_id=job_id))
+            return Injection(
+                n=n,
+                fail=st.fail_on.get(n),
+                reject=n in st.reject_on,
+                keep=st.partial_on.get(n),
+                cancel=n in st.cancel_on,
+                latency_ms=st.latency_ms,
+            )

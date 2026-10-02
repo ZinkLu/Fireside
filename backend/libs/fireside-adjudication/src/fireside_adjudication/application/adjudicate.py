@@ -8,24 +8,25 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 from fireside_channel.application import events as ch_events
-from fireside_channel.domain.model import Author, Content
+from fireside_channel.domain.model import Author, Channel, Content, Seat
+from fireside_channel.domain.ports import ActCastProvider
 from fireside_kernel.errors import DomainError, NotFound, ValidationError
 
 from fireside_adjudication.application.registry import DEFAULT_ENGINES, EngineRegistry
 from fireside_adjudication.domain.errors import AdjudicationFailed, PermissionMatrixViolation
-from fireside_adjudication.domain.model import REVEALS, Adjudication, CheckRequest, CheckResult
+from fireside_adjudication.domain.model import REVEALS, Adjudication, CheckRequest, CheckResult, Reveal
 from fireside_adjudication.domain.phrasing import phrase_result, render_process
-from fireside_adjudication.domain.ports import Rng
+from fireside_adjudication.domain.ports import AdjudicationRepos, CharacterProbe, Rng
 from fireside_adjudication.engines.manual import ManualEngine
 
 logger = logging.getLogger(__name__)
 
 
-def _channel_checked(uow: Any, channel_id: str) -> Any:
-    c = uow.channels.get(channel_id)
+async def _channel_checked(repos: AdjudicationRepos, channel_id: str) -> Channel:
+    c = await repos.channels.get(channel_id)
     if c is None:
         raise NotFound("channel", channel_id)
     if not c.permissions.adjudication:
@@ -34,38 +35,37 @@ def _channel_checked(uow: Any, channel_id: str) -> Any:
     return c
 
 
-def _actor(uow: Any, cast_provider: Any, *, channel_id: str, act_id: str, seat_id: str) -> Any:
-    seat = uow.seats.get(seat_id)
+async def _actor(
+    repos: AdjudicationRepos, cast_provider: ActCastProvider, *, channel_id: str, act_id: str, seat_id: str
+) -> Seat:
+    seat = await repos.seats.get(seat_id)
     if seat is None or seat.channel_id != channel_id:
         raise NotFound("seat", seat_id)
     if seat.role != "character":
         raise ValidationError("驱动席不做检定", {"seat_id": seat_id})
-    cast = cast_provider.cast(act_id)
+    cast = await cast_provider.cast(act_id)
     if seat_id not in cast.present_seat_ids:
         raise ValidationError("这个席位不在本幕场上", {"seat_id": seat_id})
     return seat
 
 
-def _sheet(uow: Any, probe: Any, entity_id: str | None) -> Mapping[str, Any]:
+async def _sheet(probe: CharacterProbe, entity_id: str | None) -> Mapping[str, Any]:
+    """角色卡（开放结构，形状由规则引擎决定）。没有角色 → 空卡。"""
     if not entity_id:
         return {}
-    fn = getattr(probe, "sheet", None)
-    if callable(fn):
-        return dict(fn(entity_id) or {})
-    e = uow.entities.get(entity_id)
-    return dict(e.profile.sheet or {}) if e is not None and e.profile is not None else {}
+    return dict(await probe.sheet(entity_id) or {})
 
 
-def _reveal(channel: Any, reveal: str | None) -> str:
+def _reveal(channel: Channel, reveal: str | None) -> Reveal:
     r = reveal or channel.settings.adjudication.reveal
     if r not in REVEALS:
         raise ValidationError("未知的结果公开方式", {"reveal": r})
-    return r
+    return cast("Reveal", r)
 
 
-def _write(
-    uow: Any,
-    cast_provider: Any,
+async def _write(
+    repos: AdjudicationRepos,
+    cast_provider: ActCastProvider,
     *,
     channel_id: str,
     act_id: str,
@@ -74,9 +74,9 @@ def _write(
     result_text: str,
     run_id: str | None,
 ) -> tuple[str, str]:
-    driver = uow.seats.driver_seat(channel_id)
-    sub = ch_events.ensure_sub_channel(
-        uow,
+    driver = await repos.seats.driver_seat(channel_id)
+    sub = await ch_events.ensure_sub_channel(
+        repos,
         cast_provider,
         channel_id=channel_id,
         act_id=act_id,
@@ -85,8 +85,8 @@ def _write(
         opened_by="driver",
         run_id=run_id,
     )
-    e1 = ch_events.append_event(
-        uow,
+    e1 = await ch_events.append_event(
+        repos,
         cast_provider,
         channel_id=channel_id,
         act_id=act_id,
@@ -96,8 +96,8 @@ def _write(
         sub_channel_id=sub.id,
         run_id=run_id,
     )
-    e2 = ch_events.append_event(
-        uow,
+    e2 = await ch_events.append_event(
+        repos,
         cast_provider,
         channel_id=channel_id,
         act_id=act_id,
@@ -109,10 +109,10 @@ def _write(
     return e1.id, e2.id
 
 
-def adjudicate(
-    uow: Any,
-    cast_provider: Any,
-    probe: Any,
+async def adjudicate(
+    repos: AdjudicationRepos,
+    cast_provider: ActCastProvider,
+    probe: CharacterProbe,
     *,
     channel_id: str,
     act_id: str,
@@ -136,13 +136,13 @@ def adjudicate(
         request.skill,
         run_id,
     )
-    channel = _channel_checked(uow, channel_id)
+    channel = await _channel_checked(repos, channel_id)
     request.validate()
-    seat = _actor(uow, cast_provider, channel_id=channel_id, act_id=act_id, seat_id=request.actor_seat_id)
-    name = probe.display_name(seat.entity_id)
+    seat = await _actor(repos, cast_provider, channel_id=channel_id, act_id=act_id, seat_id=request.actor_seat_id)
+    name = await probe.display_name(seat.entity_id)
     how = _reveal(channel, reveal)
     engine = registry.get(engine_name or channel.settings.adjudication.rules_engine)
-    sheet = _sheet(uow, probe, seat.entity_id)
+    sheet = await _sheet(probe, seat.entity_id)
     try:
         result: CheckResult = engine.resolve(request, sheet, rng)
     except DomainError:
@@ -150,8 +150,8 @@ def adjudicate(
     except Exception as exc:
         logger.exception("rules engine %s failed seat=%s skill=%s", engine.name, seat.id, request.skill)
         raise AdjudicationFailed(details={"engine": engine.name, "error": type(exc).__name__}) from exc
-    e1, e2 = _write(
-        uow,
+    e1, e2 = await _write(
+        repos,
         cast_provider,
         channel_id=channel_id,
         act_id=act_id,
@@ -173,10 +173,10 @@ def adjudicate(
     return Adjudication(result=result, process_event_id=e1, result_event_id=e2)
 
 
-def manual_adjudicate(
-    uow: Any,
-    cast_provider: Any,
-    probe: Any,
+async def manual_adjudicate(
+    repos: AdjudicationRepos,
+    cast_provider: ActCastProvider,
+    probe: CharacterProbe,
     *,
     channel_id: str,
     act_id: str,
@@ -189,15 +189,15 @@ def manual_adjudicate(
 ) -> Adjudication:
     """驱动席不掷骰直接裁定：同样写两条事件，``breakdown.engine = "manual"``，无 roll。"""
     logger.info("manual adjudicate channel=%s act=%s seat=%s success=%s", channel_id, act_id, actor_seat_id, success)
-    channel = _channel_checked(uow, channel_id)
+    channel = await _channel_checked(repos, channel_id)
     request = CheckRequest(actor_seat_id=actor_seat_id, skill="", intent=intent)
     request.validate()
-    seat = _actor(uow, cast_provider, channel_id=channel_id, act_id=act_id, seat_id=actor_seat_id)
-    name = probe.display_name(seat.entity_id)
+    seat = await _actor(repos, cast_provider, channel_id=channel_id, act_id=act_id, seat_id=actor_seat_id)
+    name = await probe.display_name(seat.entity_id)
     how = _reveal(channel, reveal)
     result = ManualEngine.result(success, note)
-    e1, e2 = _write(
-        uow,
+    e1, e2 = await _write(
+        repos,
         cast_provider,
         channel_id=channel_id,
         act_id=act_id,

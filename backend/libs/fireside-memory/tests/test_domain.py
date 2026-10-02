@@ -32,6 +32,13 @@ def ev(i, act="act_1", sub=None, text=None, seq=None):
     )
 
 
+def _async(fn):
+    async def run(arg):
+        return fn(arg)
+
+    return run
+
+
 def test_mixed_sub_channels_rejected():
     """AC-MEM-04。"""
     with pytest.raises(MixedSegmentError):
@@ -108,7 +115,7 @@ def _blocks():
     return out
 
 
-def test_budget_degradation_order():
+async def test_budget_degradation_order():
     """AC-MEM-05：窗口逐步缩小，降级按 a→b→c；当前幕原文始终完整。"""
     me = "ent_me"
     facts = [
@@ -119,7 +126,7 @@ def test_budget_degradation_order():
     recent = [ev(i, act="act_cur", text="现" * 30) for i in range(1, 4)]
     compacts = []
 
-    def compact(bs):
+    async def compact(bs):
         compacts.append(len(bs))
         return MemoryBlock(
             act_id=bs[0].act_id,
@@ -134,7 +141,7 @@ def test_budget_degradation_order():
     seen_max = -1
     seen_steps: set[str] = set()
     for window in range(2000, 150, -10):
-        r = fill_budget(
+        r = await fill_budget(
             profile_text="档案",
             facts=facts,
             own_fact_ids=frozenset({"fct_own0", "fct_own1"}),
@@ -160,11 +167,11 @@ def test_budget_degradation_order():
     assert compacts  # 远段确实被压缩过
 
 
-def test_budget_far_first_before_near():
+async def test_budget_far_first_before_near():
     """刚好超出一点时只动远段，近段独白保持原样。"""
     blocks = _blocks()
     full = sum(len(b.as_text()) for b in blocks)
-    r = fill_budget(
+    r = await fill_budget(
         profile_text="",
         facts=[],
         own_fact_ids=frozenset(),
@@ -173,8 +180,10 @@ def test_budget_far_first_before_near():
         blocks=blocks,
         budget=Budget(model_id="m", context_window=full - 50, reserve_for_output=0),
         count=len,
-        compact=lambda bs: MemoryBlock(
-            act_id=bs[0].act_id, act_depth=bs[0].act_depth, scope_label="回忆", text="压", form="compacted"
+        compact=_async(
+            lambda bs: MemoryBlock(
+                act_id=bs[0].act_id, act_depth=bs[0].act_depth, scope_label="回忆", text="压", form="compacted"
+            )
         ),
     )
     assert r.truncated == ("far_compacted",)
@@ -182,9 +191,9 @@ def test_budget_far_first_before_near():
     assert r.blocks[0].form == "compacted"
 
 
-def test_current_act_compacted_when_alone_too_big():
+async def test_current_act_compacted_when_alone_too_big():
     recent = [ev(i, act="act_cur", text="现" * 50) for i in range(1, 6)]
-    r = fill_budget(
+    r = await fill_budget(
         profile_text="",
         facts=[],
         own_fact_ids=frozenset(),
@@ -193,9 +202,9 @@ def test_current_act_compacted_when_alone_too_big():
         blocks=[],
         budget=Budget(model_id="m", context_window=200, reserve_for_output=0),
         count=len,
-        compact=lambda bs: bs[0],
-        compact_current=lambda es: MemoryBlock(
-            act_id="act_cur", act_depth=1, scope_label="本幕稍早", text="早", form="compacted"
+        compact=_async(lambda bs: bs[0]),
+        compact_current=_async(
+            lambda es: MemoryBlock(act_id="act_cur", act_depth=1, scope_label="本幕稍早", text="早", form="compacted")
         ),
     )
     assert "current_act_compacted" in r.truncated

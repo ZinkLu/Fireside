@@ -19,7 +19,7 @@ export function Tabs<K extends string>({ items, value, onChange, children }: Tab
         {items
           .filter((i) => !i.hidden)
           .map((i) => (
-            <button key={i.key} type="button" role="tab" aria-selected={i.key === value} disabled={i.key === value} onClick={() => onChange(i.key)}>
+            <button key={i.key} type="button" role="tab" aria-selected={i.key === value} disabled={i.key === value} onClick={() => { onChange(i.key); }}>
               {i.label}
             </button>
           ))}

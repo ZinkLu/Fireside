@@ -50,7 +50,7 @@ def _sniff(head: bytes) -> str:
 
 def _check_ref(ref: str) -> str:
     if not isinstance(ref, str) or not _HEX64.match(ref):
-        raise ValidationError("内容标识不正确", {"ref": str(ref)[:80]})
+        raise ValidationError("内容标识不正确", {"ref": f"{ref}"[:80]})
     return ref
 
 

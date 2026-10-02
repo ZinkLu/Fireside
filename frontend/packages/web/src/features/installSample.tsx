@@ -12,11 +12,13 @@ export function InstallSampleButton({ sample }: { sample: Sample }) {
     () => c.POST<SampleInstallResult>(`/samples/${encodeURIComponent(sample.name)}/install`),
     {
       invalidate: [qk.worlds(), ["channels"], qk.samples()],
-      onSuccess: (r) => nav(`/channels/${r.channel_id}?branch=${r.branch_id}&act=${r.act_id}`),
+      onSuccess: (r) => {
+        void nav(`/channels/${r.channel_id}?branch=${r.branch_id}&act=${r.act_id}`);
+      },
     },
   );
   return (
-    <Button loading={install.isPending} onClick={() => install.mutate()}>
+    <Button loading={install.isPending} onClick={() => { install.mutate(); }}>
       开局 · {sample.title}
     </Button>
   );

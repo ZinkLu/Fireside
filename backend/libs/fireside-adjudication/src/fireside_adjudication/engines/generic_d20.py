@@ -48,7 +48,7 @@ def difficulty_of(req: CheckRequest) -> tuple[int, str | None, bool]:
         return DIFFICULTY_TABLE[DEFAULT_DIFFICULTY_LABEL], DEFAULT_DIFFICULTY_LABEL, True
     if isinstance(d, str):
         return DIFFICULTY_TABLE[d], d, False
-    return int(d), None, False
+    return d, None, False
 
 
 class GenericD20Engine:

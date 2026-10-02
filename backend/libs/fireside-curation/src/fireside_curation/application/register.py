@@ -1,24 +1,26 @@
-"""总结 → 登记候选 → 冲突检测（08-curation.md §4.1 / §4.3 / §4.4 / §5.1）。参与式：加入调用方 UoW。"""
+"""总结 → 登记候选 → 冲突检测（08-curation.md §4.1 / §4.3 / §4.4 / §5.1）。参与式：在调用方事务里执行。"""
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
-from typing import Any
+from datetime import datetime
 
+from fireside_channel.domain.model import Event
 from fireside_kernel.errors import DomainError, ErrorCode, NotFound, PreconditionFailed
 from fireside_kernel.ids import new_candidate_id, new_conflict_id
-from fireside_kernel.triple import validate_triple_shape
+from fireside_kernel.triple import Triple, validate_triple_shape
 from fireside_timeline.application import service as tl
 from fireside_world.application.queries import effective_facts_query
 from fireside_world.domain.model import Fact
 from fireside_world.domain.predicates import DEFAULT_REGISTRY, PredicateRegistry
 
+from fireside_curation.application._common import world_view
 from fireside_curation.application.null_adapters import NullRetrieval, NullSemanticConflictJudge
 from fireside_curation.domain.candidate import CandidateDraft, FactCandidate
 from fireside_curation.domain.conflict import Conflict
-from fireside_curation.domain.ports import Retrieval, SemanticConflictJudge
+from fireside_curation.domain.ports import CurationRepos, Retrieval, SemanticConflictJudge
 from fireside_curation.domain.provenance_rules import (
     CandidateRejected,
     author_role_of,
@@ -32,12 +34,12 @@ logger = logging.getLogger(__name__)
 SEMANTIC_TOP_K = 8
 
 
-def seat_entity_map(uow: Any, channel_id: str) -> dict[str, str | None]:
+async def seat_entity_map(repos: CurationRepos, channel_id: str) -> dict[str, str | None]:
     """席位 → 角色；驱动席映射为 None。"""
-    return {s.id: (s.entity_id if s.role == "character" else None) for s in uow.seats.by_channel(channel_id)}
+    return {s.id: (s.entity_id if s.role == "character" else None) for s in await repos.seats.by_channel(channel_id)}
 
 
-def _clean_structured(draft: CandidateDraft, registry: PredicateRegistry) -> Any:
+def _clean_structured(draft: CandidateDraft, registry: PredicateRegistry) -> Triple | None:
     if draft.structured is None:
         return None
     try:
@@ -49,8 +51,8 @@ def _clean_structured(draft: CandidateDraft, registry: PredicateRegistry) -> Any
     return draft.structured
 
 
-def register_candidates(
-    uow: Any,
+async def register_candidates(
+    repos: CurationRepos,
     act_id: str,
     drafts: Sequence[CandidateDraft],
     *,
@@ -63,16 +65,18 @@ def register_candidates(
 
     无证据、证据都不在本幕、证据全为系统事件的草稿被拒（记 warning，不入库，不影响同批其他条）。
     语义检测关闭时，``judge`` / ``retrieval`` 一次都不会被调用（AC-CUR-01）。
+    本用例通常运行在写事务里：开语义检测时，注入的 ``judge`` / ``retrieval`` 必须是"预计算 + 回放"的实现
+    （CONVENTIONS §3：写事务内不得调用模型）。
     """
-    act = tl.get_act(uow, act_id)
+    act = await tl.get_act(repos, act_id)
     if act.status != "draft":
         raise PreconditionFailed(ErrorCode.E_ACT_NOT_DRAFT, "这一幕已经定稿", {"act_id": act_id})
-    channel = uow.channels.get(act.channel_id)
+    channel = await repos.channels.get(act.channel_id)
     if channel is None:
         raise NotFound("channel", act.channel_id)
     logger.info("register candidates act=%s drafts=%d semantic=%s", act_id, len(drafts), semantic_enabled)
-    seat_map = seat_entity_map(uow, channel.id)
-    now = uow.clock.now()
+    seat_map = await seat_entity_map(repos, channel.id)
+    now = repos.clock.now()
     out: list[FactCandidate] = []
     for i, d in enumerate(drafts):
         statement = (d.statement or "").strip()
@@ -80,7 +84,7 @@ def register_candidates(
             logger.warning("candidate draft #%d rejected: empty statement act=%s", i, act_id)
             continue
         ids = tuple(dict.fromkeys(d.source_event_ids))
-        events = [e for e in uow.events.get_many(ids) if e.act_id == act_id] if ids else []
+        events: list[Event] = [e for e in await repos.events.get_many(ids) if e.act_id == act_id] if ids else []
         if len(events) < len(ids):
             logger.warning(
                 "candidate draft #%d: %d evidence id(s) dropped (missing or not in act %s)",
@@ -116,9 +120,9 @@ def register_candidates(
     if not out:
         logger.info("register candidates act=%s → none accepted", act_id)
         return []
-    effective = effective_facts_query(uow, channel.world_id, channel.id, act_id)
-    out, conflicts = detect_conflicts(
-        uow,
+    effective = await effective_facts_query(world_view(repos), channel.world_id, channel.id, act_id)
+    out, conflicts = await detect_conflicts(
+        repos,
         act_id,
         out,
         effective,
@@ -127,9 +131,9 @@ def register_candidates(
         retrieval=retrieval,
         single_valued=registry.single_valued,
     )
-    uow.candidates.add_many(out)
+    await repos.candidates.add_many(out)
     if conflicts:
-        uow.conflicts.add_many(conflicts)
+        await repos.conflicts.add_many(conflicts)
     logger.info(
         "register candidates act=%s → %d candidate(s), %d conflict(s), %d duplicate(s)",
         act_id,
@@ -140,8 +144,8 @@ def register_candidates(
     return out
 
 
-def detect_conflicts(
-    uow: Any,
+async def detect_conflicts(
+    repos: CurationRepos,
     act_id: str,
     candidates: Sequence[FactCandidate],
     effective: Sequence[Fact],
@@ -149,12 +153,15 @@ def detect_conflicts(
     semantic_enabled: bool = False,
     judge: SemanticConflictJudge | None = None,
     retrieval: Retrieval | None = None,
-    single_valued: Any = None,
+    single_valued: Iterable[str] | None = None,
 ) -> tuple[list[FactCandidate], list[Conflict]]:
     """结构冲突（零 LLM）+ 可选语义冲突。返回 (带 status / conflict_ids / duplicate 的候选, 新冲突)。不落库。"""
-    now = uow.clock.now()
-    kw = {"single_valued": single_valued} if single_valued is not None else {}
-    hits, duplicates = structural_conflicts(candidates, effective, **kw)
+    now = repos.clock.now()
+    hits, duplicates = (
+        structural_conflicts(candidates, effective, single_valued)
+        if single_valued is not None
+        else structural_conflicts(candidates, effective)
+    )
     conflicts: list[Conflict] = []
     by_cand: dict[str, list[str]] = {}
     for h in hits:
@@ -172,49 +179,19 @@ def detect_conflicts(
         by_cand.setdefault(c.id, []).append(k.id)
         logger.info("structural conflict %s candidate=%s existing=%s", k.id, c.id, h.existing_fact_id)
     if semantic_enabled:
-        judge = judge or NullSemanticConflictJudge()
-        retrieval = retrieval or NullRetrieval()
-        facts_by_id = {f.id: f for f in effective}
-        for c in candidates:
-            if c.id in by_cand or c.id in duplicates:
-                continue
-            try:
-                ids = list(retrieval.similar_facts(c.world_id, c.statement, SEMANTIC_TOP_K, list(facts_by_id)))
-                allowed = [i for i in dict.fromkeys(ids) if i in facts_by_id]
-                if not allowed:
-                    continue
-                verdicts = judge.judge(c, [facts_by_id[i] for i in allowed])
-            except Exception:  # noqa: BLE001 - 语义检测是可选的，失败不阻塞登记
-                logger.exception("semantic conflict detection failed candidate=%s; skipped", c.id)
-                continue
-            seen: set[str] = set()
-            for v in verdicts:
-                if v.existing_fact_id not in allowed:
-                    logger.warning(
-                        "semantic verdict dropped: fact %s not in retrieval set (candidate=%s)",
-                        v.existing_fact_id,
-                        c.id,
-                    )
-                    continue
-                if v.existing_fact_id in seen:
-                    continue
-                seen.add(v.existing_fact_id)
-                k = Conflict(
-                    id=new_conflict_id(),
-                    channel_id=c.channel_id,
-                    act_id=act_id,
-                    candidate_id=c.id,
-                    existing_fact_id=v.existing_fact_id,
-                    kind="semantic",
-                    note=v.reason or None,
-                    created_at=now,
-                )
-                conflicts.append(k)
-                by_cand.setdefault(c.id, []).append(k.id)
-                logger.info("semantic conflict %s candidate=%s existing=%s", k.id, c.id, v.existing_fact_id)
+        for k in await _semantic_conflicts(
+            act_id,
+            [c for c in candidates if c.id not in by_cand and c.id not in duplicates],
+            effective,
+            judge=judge or NullSemanticConflictJudge(),
+            retrieval=retrieval or NullRetrieval(),
+            now=now,
+        ):
+            conflicts.append(k)
+            by_cand.setdefault(k.candidate_id, []).append(k.id)
     else:
         logger.debug("semantic conflict detection disabled act=%s", act_id)
-    out = []
+    out: list[FactCandidate] = []
     for c in candidates:
         ks = by_cand.get(c.id)
         out.append(
@@ -226,3 +203,53 @@ def detect_conflicts(
             )
         )
     return out, conflicts
+
+
+async def _semantic_conflicts(
+    act_id: str,
+    candidates: Sequence[FactCandidate],
+    effective: Sequence[Fact],
+    *,
+    judge: SemanticConflictJudge,
+    retrieval: Retrieval,
+    now: datetime,
+) -> list[Conflict]:
+    """检索 → 判定；判定结果只能落在检索集合内（防幻觉）。单条失败只跳过该条。"""
+    facts_by_id = {f.id: f for f in effective}
+    out: list[Conflict] = []
+    for c in candidates:
+        try:
+            ids = list(await retrieval.similar_facts(c.world_id, c.statement, SEMANTIC_TOP_K, list(facts_by_id)))
+            allowed = [i for i in dict.fromkeys(ids) if i in facts_by_id]
+            if not allowed:
+                logger.debug("semantic: no comparable facts for candidate=%s", c.id)
+                continue
+            verdicts = await judge.judge(c, [facts_by_id[i] for i in allowed])
+        except Exception:  # noqa: BLE001 - 语义检测是可选的，失败不阻塞登记
+            logger.exception("semantic conflict detection failed candidate=%s; skipped", c.id)
+            continue
+        seen: set[str] = set()
+        for v in verdicts:
+            if v.existing_fact_id not in allowed:
+                logger.warning(
+                    "semantic verdict dropped: fact %s not in retrieval set (candidate=%s)",
+                    v.existing_fact_id,
+                    c.id,
+                )
+                continue
+            if v.existing_fact_id in seen:
+                continue
+            seen.add(v.existing_fact_id)
+            k = Conflict(
+                id=new_conflict_id(),
+                channel_id=c.channel_id,
+                act_id=act_id,
+                candidate_id=c.id,
+                existing_fact_id=v.existing_fact_id,
+                kind="semantic",
+                note=v.reason or None,
+                created_at=now,
+            )
+            out.append(k)
+            logger.info("semantic conflict %s candidate=%s existing=%s", k.id, c.id, v.existing_fact_id)
+    return out

@@ -5,21 +5,23 @@ import { useSyncExternalStore } from "react";
 const KEY = "fireside.view.v1";
 const AUTHOR: ViewMode = { kind: "author" };
 
-function load(): Record<string, ViewMode> {
+type ViewState = Partial<Record<string, ViewMode>>;
+
+function load(): ViewState {
   try {
-    return JSON.parse(sessionStorage.getItem(KEY) ?? "{}") as Record<string, ViewMode>;
+    return JSON.parse(sessionStorage.getItem(KEY) ?? "{}") as ViewState;
   } catch {
     return {};
   }
 }
 
-let state: Record<string, ViewMode> = load();
+let state: ViewState = load();
 const listeners = new Set<() => void>();
 
-function set(next: Record<string, ViewMode>) {
+function set(next: ViewState) {
   state = next;
   sessionStorage.setItem(KEY, JSON.stringify(state));
-  listeners.forEach((l) => l());
+  listeners.forEach((l) => { l(); });
 }
 
 export const viewStore = {
@@ -30,13 +32,13 @@ export const viewStore = {
   exitSeat(channelId: string) {
     const cur = state[channelId];
     if (cur?.kind === "seat" && cur.locked) return;
-    const next = { ...state };
-    delete next[channelId];
-    set(next);
+    set(Object.fromEntries(Object.entries(state).filter(([id]) => id !== channelId)));
   },
-  subscribe(cb: () => void) {
+  subscribe: (cb: () => void) => {
     listeners.add(cb);
-    return () => listeners.delete(cb);
+    return () => {
+      listeners.delete(cb);
+    };
   },
 };
 

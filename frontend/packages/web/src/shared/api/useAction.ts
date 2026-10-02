@@ -5,7 +5,7 @@ import { useNotify } from "../ui/notice";
 export interface ActionOptions<V, R> {
   invalidate?: QueryKey[] | ((res: R, vars: V) => QueryKey[]);
   onSuccess?: (res: R, vars: V) => void;
-  onError?: (e: unknown, vars: V) => boolean | void; // 返回 true 表示已处理，不再提示
+  onError?: (e: unknown, vars: V) => boolean | undefined; // 返回 true 表示已处理，不再提示
   successText?: string | ((res: R) => string);
 }
 

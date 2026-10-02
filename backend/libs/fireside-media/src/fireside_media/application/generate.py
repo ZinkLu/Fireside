@@ -1,19 +1,21 @@
 """生成作业（19-media.md §4.5）：报价 → 建作业 → 后台运行 → 产物落 BlobStore → 建资产 → 可选自动绑定。
 
-``run_generation`` 自己管理事务：只读 UoW 读数据 → **事务外**调 ``gateway.generate`` → 一次写 UoW
-写入全部资产与作业终态。进度事件节流后各用一个短写事务写入。
+``run_generation`` 是后台任务的一步，自己管理短事务（注入的 ``TransactionScope``，CONVENTIONS §3）：
+短写事务（queued → running + 读画风）→ **事务外** ``await gateway.generate`` → 一次写事务写入全部资产与作业终态。
+进度事件节流后各用一个短写事务写入（独立的子任务，各自的会话）。其余用例照常：``repos`` 首参、不开事务。
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
-import threading
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import replace
-from typing import Any
+from dataclasses import dataclass, replace
+from typing import Any, cast
 
-from fireside_kernel.blobs import BlobRef, BlobStore
+from fireside_kernel.blobs import BlobInfo, BlobRef, BlobStore
+from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import DomainError, ErrorCode, NotFound, PreconditionFailed, ValidationError
 from fireside_kernel.events import (
     GenerationCancelled,
@@ -24,23 +26,30 @@ from fireside_kernel.events import (
 )
 from fireside_kernel.ids import new_generation_id, new_media_asset_id
 from fireside_kernel.paging import Page
+from fireside_mediagen.types import GeneratedBlob, MediaCallContext, MediaQuote, Progress, ReferenceInput
 
 from fireside_media.application.bindings import bind, check_binding
 from fireside_media.application.compose import resolve_style
 from fireside_media.config import MediaConfig
 from fireside_media.domain import gen_types
 from fireside_media.domain.asset import MediaAsset, MediaProvenance, PromptSnapshot
-from fireside_media.domain.binding import Target
 from fireside_media.domain.generation import (
     PURPOSES,
     BindTo,
     GenerationJob,
     GenPrompt,
+    MediaPurposeName,
     PromptDraft,
     modality_of,
 )
 from fireside_media.domain.policy import IMAGE_MIMES, sniff_mime
-from fireside_media.domain.ports import ImageProbe, MediaGateway, MediaQuoteEstimator, MediaUow, UowFactory
+from fireside_media.domain.ports import (
+    ImageProbe,
+    MediaGateway,
+    MediaQuoteEstimator,
+    MediaRepos,
+    TransactionScope,
+)
 from fireside_media.domain.style import StylePreset, merge_options
 
 logger = logging.getLogger(__name__)
@@ -48,26 +57,27 @@ logger = logging.getLogger(__name__)
 _DEFAULT_CONFIG = MediaConfig()
 
 
-def _job_or_404(uow: MediaUow, job_id: str) -> GenerationJob:
-    j = uow.generations.get(job_id)
+async def _job_or_404(repos: MediaRepos, job_id: str) -> GenerationJob:
+    j = await repos.generations.get(job_id)
     if j is None:
         raise NotFound("generation", job_id, "生成作业不存在")
     return j
 
 
-def get_generation(uow: MediaUow, job_id: str) -> GenerationJob:
-    return _job_or_404(uow, job_id)
+async def get_generation(repos: MediaRepos, job_id: str) -> GenerationJob:
+    return await _job_or_404(repos, job_id)
 
 
-def list_generations(
-    uow: MediaUow, world_id: str, *, status: str | None = None, cursor: str | None = None, limit: int = 50
+async def list_generations(
+    repos: MediaRepos, world_id: str, *, status: str | None = None, cursor: str | None = None, limit: int = 50
 ) -> Page[GenerationJob]:
-    return uow.generations.list(world_id, status=status, cursor=cursor, limit=max(1, min(int(limit), 200)))
+    return await repos.generations.list(world_id, status=status, cursor=cursor, limit=max(1, min(limit, 200)))
 
 
-def _check_purpose(purpose: str) -> None:
+def _check_purpose(purpose: str) -> MediaPurposeName:
     if purpose not in PURPOSES:
         raise ValidationError("生成用途不正确", {"purpose": purpose, "allowed": sorted(PURPOSES)})
+    return cast(MediaPurposeName, purpose)  # 已按 PURPOSES 校验
 
 
 def _quote_ctx(
@@ -77,7 +87,7 @@ def _quote_ctx(
     style: StylePreset | None,
     draft: PromptDraft | None = None,
     bind_to: BindTo | None = None,
-) -> Any:
+) -> MediaCallContext:
     entity_id = bind_to.entity_id if bind_to else None
     if entity_id is None and bind_to and bind_to.target and bind_to.target.kind == "entity":
         entity_id = bind_to.target.id
@@ -95,8 +105,8 @@ def _quote_ctx(
     )
 
 
-def quote_generation(
-    uow: MediaUow,
+async def quote_generation(
+    repos: MediaRepos,
     quoter: MediaQuoteEstimator,
     *,
     world_id: str,
@@ -105,12 +115,12 @@ def quote_generation(
     count: int = 1,
     style_preset_id: str | None = None,
     model: str | None = None,
-) -> Any:
+) -> MediaQuote:
     """透传 ``mediagen.quote``（零模型调用），解析画风的钉定模型与缺省参数。"""
     _check_purpose(purpose)
-    style = resolve_style(uow, world_id, style_preset_id)
+    style = await resolve_style(repos, world_id, style_preset_id)
     opts = merge_options(style, options)
-    q = quoter.quote(gen_types.purpose_value(purpose), opts, int(count), _quote_ctx(world_id, None, model, style))
+    q = await quoter.quote(gen_types.purpose_value(purpose), opts, count, _quote_ctx(world_id, None, model, style))
     logger.info(
         "quote_generation world=%s purpose=%s count=%d model=%s",
         world_id,
@@ -121,8 +131,29 @@ def quote_generation(
     return q
 
 
-def create_generation(
-    uow: MediaUow,
+async def _check_active_limit(repos: MediaRepos, world_id: str, config: MediaConfig) -> None:
+    active = await repos.generations.active_count(world_id)
+    if active >= config.max_active_generations:
+        logger.warning("generation limit reached world=%s active=%d", world_id, active)
+        raise PreconditionFailed(
+            ErrorCode.E_RUN_ACTIVE,
+            "这个世界已有生成作业在进行，请稍候",
+            {"active": active, "limit": config.max_active_generations},
+        )
+
+
+async def _check_bind_to(repos: MediaRepos, bt: BindTo | None, purpose: str, world_id: str) -> None:
+    """生成后自动绑定的目标须在本世界；画像不自动绑定。"""
+    if bt is None or bt.target is None or not bt.slot:
+        return
+    if purpose == "portrait":
+        raise ValidationError("画像不自动绑定：在结果里点选设为画像", {"bind_to": bt.to_dict()})
+    if await check_binding(repos, None, bt.target, bt.slot) != world_id:
+        raise ValidationError("绑定目标不在这个世界", {"bind_to": bt.to_dict()})
+
+
+async def create_generation(
+    repos: MediaRepos,
     quoter: MediaQuoteEstimator | None,
     *,
     world_id: str,
@@ -144,47 +175,34 @@ def create_generation(
     if not enabled:
         logger.warning("generation disabled by policy world=%s", world_id)
         raise PreconditionFailed(ErrorCode.E_MEDIA_POLICY, "生成功能已在设置中关闭", {"world_id": world_id})
-    _check_purpose(purpose)
-    if uow.worlds.get(world_id) is None:
+    checked_purpose = _check_purpose(purpose)
+    if await repos.worlds.get(world_id) is None:
         raise NotFound("world", world_id, "世界不存在")
     p = GenPrompt.from_dict(prompt)
     if not p.text.strip():
         raise ValidationError("描述不能为空")
-    count = int(count)
     if count < 1 or count > config.max_count:
         raise ValidationError("张数超出范围", {"count": count, "max": config.max_count})
-    active = uow.generations.active_count(world_id)
-    if active >= config.max_active_generations:
-        logger.warning("generation limit reached world=%s active=%d", world_id, active)
-        raise PreconditionFailed(
-            ErrorCode.E_RUN_ACTIVE,
-            "这个世界已有生成作业在进行，请稍候",
-            {"active": active, "limit": config.max_active_generations},
-        )
-    style = resolve_style(uow, world_id, style_preset_id)
+    await _check_active_limit(repos, world_id, config)
+    style = await resolve_style(repos, world_id, style_preset_id)
     d = PromptDraft.from_dict(draft) if isinstance(draft, Mapping) else draft
     if d is not None and d.text.strip() != p.text.strip():
         d = replace(d, user_edited=True)
     bt = BindTo.from_dict(bind_to)
-    if bt is not None and bt.target is not None and bt.slot:
-        if purpose == "portrait":
-            raise ValidationError("画像不自动绑定：在结果里点选设为画像", {"bind_to": bt.to_dict()})
-        if check_binding(uow, None, bt.target, bt.slot) != world_id:
-            raise ValidationError("绑定目标不在这个世界", {"bind_to": bt.to_dict()})
+    await _check_bind_to(repos, bt, purpose, world_id)
     opts = merge_options(style, options)
     job_id = new_generation_id()
     quote = None
     if quoter is not None:
-        quote = gen_types.as_plain(
-            quoter.quote(
-                gen_types.purpose_value(purpose), opts, count, _quote_ctx(world_id, job_id, model, style, d, bt)
-            )
+        quoted = await quoter.quote(
+            gen_types.purpose_value(purpose), opts, count, _quote_ctx(world_id, job_id, model, style, d, bt)
         )
-    now = uow.clock.now()
+        quote = gen_types.as_plain_dict(quoted)
+    now = repos.clock.now()
     job = GenerationJob(
         id=job_id,
         world_id=world_id,
-        purpose=purpose,
+        purpose=checked_purpose,
         prompt=p,
         draft=d,  # type: ignore[arg-type]
         style_preset_id=style.id if style else None,
@@ -198,32 +216,32 @@ def create_generation(
         created_at=now,
         updated_at=now,
     )
-    uow.generations.add(job)
-    uow.collect(
+    await repos.generations.add(job)
+    repos.collect(
         GenerationProgressed(world_id=world_id, job_id=job.id, status="queued", stage="queued", done=0, total=count)
     )
     logger.info("generation queued job=%s world=%s purpose=%s count=%d", job.id, world_id, purpose, count)
     return job
 
 
-def cancel_generation(uow: MediaUow, job_id: str) -> GenerationJob:
-    j = _job_or_404(uow, job_id)
+async def cancel_generation(repos: MediaRepos, job_id: str) -> GenerationJob:
+    j = await _job_or_404(repos, job_id)
     if j.status == "cancelled":
         return j
-    out = j.cancel(uow.clock.now())
-    uow.generations.update(out)
-    uow.collect(GenerationCancelled(world_id=j.world_id, job_id=j.id))
+    out = j.cancel(repos.clock.now())
+    await repos.generations.update(out)
+    repos.collect(GenerationCancelled(world_id=j.world_id, job_id=j.id))
     logger.info("generation cancelled job=%s (was %s)", job_id, j.status)
     return out
 
 
-def recover_interrupted(uow: MediaUow) -> list[str]:
+async def recover_interrupted(repos: MediaRepos) -> list[str]:
     """进程启动时：``queued / running`` → ``failed(E_INTERRUPTED)``（§2.4）。"""
     out: list[str] = []
-    now = uow.clock.now()
-    for j in uow.generations.active():
-        uow.generations.update(j.fail(now, code=ErrorCode.E_INTERRUPTED.value, message="进程重启，作业已中断"))
-        uow.collect(GenerationFailed(world_id=j.world_id, job_id=j.id, error_code=ErrorCode.E_INTERRUPTED.value))
+    now = repos.clock.now()
+    for j in await repos.generations.active():
+        await repos.generations.update(j.fail(now, code=ErrorCode.E_INTERRUPTED.value, message="进程重启，作业已中断"))
+        repos.collect(GenerationFailed(world_id=j.world_id, job_id=j.id, error_code=ErrorCode.E_INTERRUPTED.value))
         out.append(j.id)
     if out:
         logger.warning("recovered %d interrupted generation job(s): %s", len(out), out)
@@ -232,125 +250,212 @@ def recover_interrupted(uow: MediaUow) -> list[str]:
 
 # ------------------------------------------------------------------ 运行
 class _ProgressSink:
-    """把网关的进度回调节流（缺省 1s）写成 ``GenerationProgressed``；每次一个短写事务。"""
+    """把网关的进度回调节流（缺省 1s）写成 ``GenerationProgressed``。
+
+    网关的回调是同步的（在事件循环里被调用）：每次放行的进度排成一个子任务，子任务自己开一个短写事务
+    （子任务有自己的会话）。``drain()`` 在写终态之前等它们落定。
+    """
 
     def __init__(
-        self, uow_factory: UowFactory, job: GenerationJob, interval_s: float, monotonic: Callable[[], float]
+        self,
+        repos: MediaRepos,
+        transaction: TransactionScope,
+        job: GenerationJob,
+        interval_s: float,
+        monotonic: Callable[[], float],
     ) -> None:
-        self.uow_factory = uow_factory
+        self.repos = repos
+        self.transaction = transaction
         self.job = job
         self.interval_s = interval_s
         self.monotonic = monotonic
         self._last = float("-inf")
-        self._lock = threading.Lock()
+        self._pending: set[asyncio.Task[None]] = set()
 
-    def __call__(self, p: Any) -> None:
+    def __call__(self, p: Progress) -> None:
         now = self.monotonic()
-        with self._lock:
-            if now - self._last < self.interval_s:
-                return
-            self._last = now
-        stage = str(getattr(getattr(p, "stage", None), "value", getattr(p, "stage", "rendering")))
-        done = int(getattr(p, "done", 0) or 0)
-        total = int(getattr(p, "total", 0) or self.job.count)
+        if now - self._last < self.interval_s:
+            return
+        self._last = now
+        stage = str(p.stage)
+        done = p.done or 0
+        total = p.total or self.job.count
+        task = asyncio.get_running_loop().create_task(self._write(stage, done, total))
+        self._pending.add(task)
+        task.add_done_callback(self._pending.discard)
+
+    async def _write(self, stage: str, done: int, total: int) -> None:
         try:
-            with self.uow_factory() as u:
-                j = u.generations.get(self.job.id)
+            async with self.transaction():
+                j = await self.repos.generations.get(self.job.id)
                 if j is None or j.status != "running":
                     return
-                u.generations.update(j.progressed(u.clock.now(), stage=stage, done=done, total=total))
-                u.collect(
+                await self.repos.generations.update(
+                    j.progressed(self.repos.clock.now(), stage=stage, done=done, total=total)
+                )
+                self.repos.collect(
                     GenerationProgressed(
                         world_id=j.world_id, job_id=j.id, status="running", stage=stage, done=done, total=total
                     )
                 )
-                u.commit()
             logger.debug("generation progress job=%s stage=%s %d/%d", self.job.id, stage, done, total)
         except Exception:  # noqa: BLE001 - 进度写入失败不影响生成
             logger.exception("failed to record generation progress job=%s", self.job.id)
 
+    async def drain(self) -> None:
+        if self._pending:
+            await asyncio.gather(*list(self._pending), return_exceptions=True)
 
-def _finish_failed(
-    uow_factory: UowFactory, job_id: str, *, code: str, message: str, reason: str | None, cancelled: bool = False
+
+async def _finish_failed(
+    repos: MediaRepos,
+    transaction: TransactionScope,
+    job_id: str,
+    *,
+    code: str,
+    message: str,
+    reason: str | None,
+    cancelled: bool = False,
 ) -> GenerationJob | None:
-    with uow_factory() as u:
-        j = u.generations.get(job_id)
+    async with transaction():
+        j = await repos.generations.get(job_id)
         if j is None:
+            logger.warning("generation job=%s vanished before it could be finished", job_id)
             return None
         if not j.active:
             logger.info("generation job=%s already %s; not overwriting", job_id, j.status)
             return j
-        now = u.clock.now()
+        now = repos.clock.now()
         if cancelled:
             out = j.cancel(now)
-            u.collect(GenerationCancelled(world_id=j.world_id, job_id=j.id))
+            repos.collect(GenerationCancelled(world_id=j.world_id, job_id=j.id))
         else:
             out = j.fail(now, code=code, message=message, reason=reason)
-            u.collect(GenerationFailed(world_id=j.world_id, job_id=j.id, error_code=code))
-        u.generations.update(out)
-        u.commit()
+            repos.collect(GenerationFailed(world_id=j.world_id, job_id=j.id, error_code=code))
+        await repos.generations.update(out)
     logger.info("generation job=%s → %s (%s)", job_id, out.status, code)
     return out
 
 
-def run_generation(
-    uow_factory: UowFactory,
-    gateway: MediaGateway,
-    blobs: BlobStore,
-    image_probe: ImageProbe | None,
-    *,
-    job_id: str,
-    config: MediaConfig = _DEFAULT_CONFIG,
-    timeout_s: float | None = None,
-    monotonic: Callable[[], float] = time.monotonic,
-) -> GenerationJob | None:
-    """后台运行一个作业。对 ``status ≠ queued`` 的作业直接返回（幂等）。"""
-    # 事务 1：queued → running
-    with uow_factory() as u:
-        job = u.generations.get(job_id)
+@dataclass(frozen=True, kw_only=True)
+class _Started:
+    """事务 1 的结果：已转 running 的作业 + 画风 + 画风参考图资产。"""
+
+    job: GenerationJob
+    style: StylePreset | None
+    ref_assets: tuple[MediaAsset, ...]
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Stored:
+    """落盘后的一个产物。"""
+
+    out: GeneratedBlob
+    info: BlobInfo
+    mime: str
+
+
+async def _start(repos: MediaRepos, transaction: TransactionScope, job_id: str) -> _Started | GenerationJob:
+    """短写事务：queued → running，顺便读画风与参考图。作业不是 queued 时原样返回（幂等）。"""
+    async with transaction():
+        job = await repos.generations.get(job_id)
         if job is None:
             raise NotFound("generation", job_id, "生成作业不存在")
         if job.status != "queued":
             logger.info("run_generation skip job=%s status=%s", job_id, job.status)
             return job
-        job = job.start(u.clock.now())
-        u.generations.update(job)
-        u.collect(
+        job = job.start(repos.clock.now())
+        await repos.generations.update(job)
+        repos.collect(
             GenerationProgressed(
                 world_id=job.world_id, job_id=job.id, status="running", stage="submitted", done=0, total=job.count
             )
         )
-        u.commit()
-    logger.info("generation started job=%s world=%s purpose=%s", job.id, job.world_id, job.purpose)
-
-    # 只读：画风、参考图
-    with uow_factory(readonly=True) as u:
-        style: StylePreset | None = u.style_presets.get(job.style_preset_id) if job.style_preset_id else None
+        style = await repos.style_presets.get(job.style_preset_id) if job.style_preset_id else None
         if style is None and job.style_preset_id is None:
-            style = u.style_presets.default_for(job.world_id)
-        ref_assets = list(u.media_assets.by_ids(style.reference_asset_ids)) if style else []
+            style = await repos.style_presets.default_for(job.world_id)
+        refs = tuple(await repos.media_assets.by_ids(style.reference_asset_ids)) if style else ()
+    logger.info("generation started job=%s world=%s purpose=%s", job.id, job.world_id, job.purpose)
+    return _Started(job=job, style=style, ref_assets=refs)
+
+
+async def _references(
+    gateway: MediaGateway, blobs: BlobStore, started: _Started, ctx: MediaCallContext
+) -> tuple[ReferenceInput, ...]:
+    """画风参考图：只在模型支持 image_to_image 时读字节发送。"""
+    job, ref_assets = started.job, started.ref_assets
+    if not ref_assets or modality_of(job.purpose) != "image":
+        return ()
+    try:
+        spec = gateway.resolve_model(gen_types.purpose_value(job.purpose), ctx)
+        supports = "image_to_image" in set(spec.capabilities or ())
+    except Exception as exc:  # noqa: BLE001 - 解析失败交给 generate 报错
+        logger.warning("resolve_model failed for job=%s: %s", job.id, exc)
+        supports = False
+    if not supports:
+        logger.info("model lacks image_to_image; %d style reference(s) not sent job=%s", len(ref_assets), job.id)
+        return ()
+    refs: list[ReferenceInput] = []
+    for a in ref_assets:
+        try:
+            data = await asyncio.to_thread(blobs.read, BlobRef(a.blob_ref))
+        except DomainError:
+            logger.warning("style reference asset=%s content missing; skipped", a.id)
+            continue
+        refs.append(gen_types.make_reference(data=data, mime=a.mime, role="style"))
+    logger.debug("job=%s sends %d style reference(s)", job.id, len(refs))
+    return tuple(refs)
+
+
+def _persist_output(blobs: BlobStore, image_probe: ImageProbe | None, data: bytes, mime: str, job_id: str) -> BlobInfo:
+    """去元数据（Pillow）+ 落盘（文件 IO）：阻塞，在线程里跑。"""
+    if mime in IMAGE_MIMES and image_probe is not None:
+        try:
+            data = image_probe.strip_metadata(data)
+        except Exception:  # noqa: BLE001
+            logger.warning("strip_metadata failed for job=%s; storing as-is", job_id)
+    return blobs.put(data, mime=mime)
+
+
+async def _store_outputs(
+    blobs: BlobStore, image_probe: ImageProbe | None, job: GenerationJob, outputs: tuple[GeneratedBlob, ...]
+) -> list[_Stored]:
+    """blob 先于写事务落盘；事务失败则成为孤儿由 gc 回收。"""
+    stored: list[_Stored] = []
+    for i, out in enumerate(outputs):
+        mime = sniff_mime(out.data)
+        if mime is None:
+            logger.warning(
+                "generation job=%s output %d has unsupported bytes (declared %s); skipped", job.id, i, out.mime
+            )
+            continue
+        info = await asyncio.to_thread(_persist_output, blobs, image_probe, out.data, mime, job.id)
+        stored.append(_Stored(out=out, info=info, mime=mime))
+    logger.debug("generation job=%s stored %d of %d output(s)", job.id, len(stored), len(outputs))
+    return stored
+
+
+async def run_generation(
+    repos: MediaRepos,
+    gateway: MediaGateway,
+    blobs: BlobStore,
+    image_probe: ImageProbe | None,
+    *,
+    job_id: str,
+    transaction: TransactionScope,
+    config: MediaConfig = _DEFAULT_CONFIG,
+    timeout_s: float | None = None,
+    monotonic: Callable[[], float] = time.monotonic,
+) -> GenerationJob | None:
+    """后台运行一个作业。对 ``status ≠ queued`` 的作业直接返回（幂等）。不得在写事务内调用。"""
+    if write_transaction.get():
+        raise RuntimeError("run_generation must not be called inside a write transaction (it calls the model)")
+    started = await _start(repos, transaction, job_id)
+    if isinstance(started, GenerationJob):
+        return started
+    job, style = started.job, started.style
     model_override = job.model or (style.model if style else None)
     ctx = _quote_ctx(job.world_id, job.id, job.model, style, job.draft, job.bind_to)
-    references: tuple[Any, ...] = ()
-    if ref_assets and modality_of(job.purpose) == "image":
-        supports = False
-        try:
-            spec = gateway.resolve_model(gen_types.purpose_value(job.purpose), ctx)
-            supports = "image_to_image" in set(getattr(spec, "capabilities", ()) or ())
-        except Exception as exc:  # noqa: BLE001 - 解析失败交给 generate 报错
-            logger.warning("resolve_model failed for job=%s: %s", job.id, exc)
-        if supports:
-            refs = []
-            for a in ref_assets:
-                try:
-                    refs.append(
-                        gen_types.make_reference(data=blobs.read(BlobRef(a.blob_ref)), mime=a.mime, role="style")
-                    )
-                except DomainError:
-                    logger.warning("style reference asset=%s content missing; skipped", a.id)
-            references = tuple(refs)
-        else:
-            logger.info("model lacks image_to_image; %d style reference(s) not sent job=%s", len(ref_assets), job.id)
     req = gen_types.make_request(
         purpose=job.purpose,
         prompt=gen_types.make_prompt(
@@ -360,70 +465,96 @@ def run_generation(
         ),
         options=merge_options(style, job.options),
         count=job.count,
-        references=references,
+        references=await _references(gateway, blobs, started, ctx),
         ctx=ctx,
     )
 
     # 事务外：调模型
-    sink = _ProgressSink(uow_factory, job, config.progress_interval_s, monotonic)
+    sink = _ProgressSink(repos, transaction, job, config.progress_interval_s, monotonic)
     try:
-        res = gateway.generate(req, on_progress=sink, timeout_s=timeout_s)
+        res = await gateway.generate(req, on_progress=sink, timeout_s=timeout_s)
     except DomainError as e:
-        cancelled = e.code == ErrorCode.E_CANCELLED
+        await sink.drain()
         logger.warning("generation job=%s failed: %s %s", job.id, e.code, e.message)
-        return _finish_failed(
-            uow_factory,
+        reason = e.details.get("reason")
+        return await _finish_failed(
+            repos,
+            transaction,
             job.id,
             code=e.code.value,
             message=e.message,
-            reason=e.details.get("reason"),
-            cancelled=cancelled,
+            reason=str(reason) if reason is not None else None,
+            cancelled=e.code == ErrorCode.E_CANCELLED,
         )
-    except Exception as e:  # noqa: BLE001
-        logger.exception("generation job=%s crashed", job.id)
-        return _finish_failed(
-            uow_factory, job.id, code=ErrorCode.E_INTERNAL.value, message=str(e) or "生成失败", reason=type(e).__name__
-        )
-
-    usage = gen_types.as_plain(getattr(res, "usage", None))
-    outputs = tuple(getattr(res, "outputs", ()) or ())
-    model_name = (usage or {}).get("model") if isinstance(usage, dict) else None
-    model_name = model_name or model_override
-    provider = model_name.split(":", 1)[0] if model_name and ":" in model_name else None
-
-    # blob 先于写事务落盘；事务失败则成为孤儿由 gc 回收
-    stored: list[tuple[Any, Any, str, bytes]] = []
-    for i, out in enumerate(outputs):
-        data: bytes = out.data
-        mime = sniff_mime(data)
-        if mime is None:
-            logger.warning(
-                "generation job=%s output %d has unsupported bytes (declared %s); skipped",
+    except asyncio.CancelledError:
+        logger.warning("generation job=%s task cancelled; marking job cancelled", job.id)
+        await asyncio.shield(
+            _finish_failed(
+                repos,
+                transaction,
                 job.id,
-                i,
-                getattr(out, "mime", None),
+                code=ErrorCode.E_CANCELLED.value,
+                message="已取消",
+                reason=None,
+                cancelled=True,
             )
-            continue
-        if mime in IMAGE_MIMES and image_probe is not None:
-            try:
-                data = image_probe.strip_metadata(data)
-            except Exception:  # noqa: BLE001
-                logger.warning("strip_metadata failed for job=%s output %d; storing as-is", job.id, i)
-        info = blobs.put(data, mime=mime)
-        stored.append((out, info, mime, data))
+        )
+        raise
+    except Exception as e:  # noqa: BLE001
+        await sink.drain()
+        logger.exception("generation job=%s crashed", job.id)
+        return await _finish_failed(
+            repos,
+            transaction,
+            job.id,
+            code=ErrorCode.E_INTERNAL.value,
+            message=str(e) or "生成失败",
+            reason=type(e).__name__,
+        )
+    await sink.drain()
+
+    usage = gen_types.as_plain_dict(res.usage)
+    outputs = tuple(res.outputs or ())
+    model_name = res.usage.model or model_override
+    provider = model_name.split(":", 1)[0] if model_name and ":" in model_name else None
+    stored = await _store_outputs(blobs, image_probe, job, outputs)
     if not stored:
-        return _finish_failed(
-            uow_factory,
+        return await _finish_failed(
+            repos,
+            transaction,
             job.id,
             code=ErrorCode.E_PROVIDER_REJECTED.value,
             message="对方没有返回可用的结果",
             reason="content_policy" if outputs == () else "format",
         )
     filtered = int(getattr(res, "filtered", 0) or 0) or max(0, job.count - len(stored))
+    snap = PromptSnapshot(
+        text=job.prompt.text,
+        negative=req.prompt.negative,
+        seed=job.prompt.seed,
+        style_preset_name=style.name if style else None,
+    )
+    if usage is not None and filtered:
+        usage = {**usage, "filtered": filtered}
+    return await _commit_outputs(
+        repos, transaction, job, stored, snap=snap, model_name=model_name, provider=provider, usage=usage
+    )
 
-    # 事务 3：全部产物 + 作业终态
-    with uow_factory() as u:
-        cur = u.generations.get(job.id)
+
+async def _commit_outputs(
+    repos: MediaRepos,
+    transaction: TransactionScope,
+    job: GenerationJob,
+    stored: list[_Stored],
+    *,
+    snap: PromptSnapshot,
+    model_name: str | None,
+    provider: str | None,
+    usage: dict[str, Any] | None,
+) -> GenerationJob | None:
+    """事务 3：全部产物 + 作业终态。作业已被取消 / 删除时丢弃产物（blob 留给 gc）。"""
+    async with transaction():
+        cur = await repos.generations.get(job.id)
         if cur is None or cur.status != "running":
             logger.info(
                 "generation job=%s is %s after model returned; discarding %d output(s)",
@@ -432,27 +563,21 @@ def run_generation(
                 len(stored),
             )
             return cur
-        now = u.clock.now()
-        snap = PromptSnapshot(
-            text=job.prompt.text,
-            negative=req.prompt.negative,
-            seed=job.prompt.seed,
-            style_preset_name=style.name if style else None,
-        )
+        now = repos.clock.now()
         asset_ids: list[str] = []
-        for i, (out, info, mime, _data) in enumerate(stored):
-            seed = getattr(out, "seed", None)
+        for i, st in enumerate(stored):
+            seed = st.out.seed
             a = MediaAsset(
                 id=new_media_asset_id(),
                 world_id=job.world_id,
                 kind=modality_of(job.purpose),
                 role=job.purpose,
-                blob_ref=info.ref,
-                mime=mime,
-                size_bytes=info.size_bytes,
-                width=getattr(out, "width", None),
-                height=getattr(out, "height", None),
-                duration_ms=getattr(out, "duration_ms", None),
+                blob_ref=st.info.ref,
+                mime=st.mime,
+                size_bytes=st.info.size_bytes,
+                width=st.out.width,
+                height=st.out.height,
+                duration_ms=st.out.duration_ms,
                 title=f"{job.title_hint} · {i + 1}" if len(stored) > 1 else job.title_hint,
                 provenance=MediaProvenance(
                     kind="generated",
@@ -464,24 +589,21 @@ def run_generation(
                 created_at=now,
                 updated_at=now,
             )
-            u.media_assets.add(a)
-            u.collect(MediaAssetCreated(world_id=job.world_id, asset_id=a.id))
+            await repos.media_assets.add(a)
+            repos.collect(MediaAssetCreated(world_id=job.world_id, asset_id=a.id))
             asset_ids.append(a.id)
         bt = cur.bind_to
         if bt and bt.target and bt.slot and len(asset_ids) == 1 and job.purpose != "portrait":
             try:
-                bind(u, asset_id=asset_ids[0], target=Target.parse(bt.target), slot=bt.slot)
+                await bind(repos, asset_id=asset_ids[0], target=bt.target, slot=bt.slot)
             except DomainError as e:
                 logger.warning("auto-bind failed job=%s target=%s slot=%s: %s", job.id, bt.target, bt.slot, e.code)
         elif bt and len(asset_ids) > 1:
             logger.info("job=%s produced %d outputs; auto-bind skipped (user picks)", job.id, len(asset_ids))
-        if isinstance(usage, dict) and filtered:
-            usage = {**usage, "filtered": filtered}
-        done = cur.succeed(now, output_asset_ids=tuple(asset_ids), usage=usage if isinstance(usage, dict) else None)
-        u.generations.update(done)
-        u.collect(GenerationSucceeded(world_id=job.world_id, job_id=job.id))
-        u.commit()
-    logger.info("generation succeeded job=%s assets=%s filtered=%d", job.id, asset_ids, filtered)
+        done = cur.succeed(now, output_asset_ids=tuple(asset_ids), usage=usage)
+        await repos.generations.update(done)
+        repos.collect(GenerationSucceeded(world_id=job.world_id, job_id=job.id))
+    logger.info("generation succeeded job=%s assets=%s", job.id, asset_ids)
     return done
 
 

@@ -1,10 +1,12 @@
 """孤儿清理与完整性检查（19-media.md §4.8，14-store.md §4.13 doctor 项）。
 
-建议在写 UoW 内调用 ``gc_blobs``（持写锁，避免与并发上传竞争）；本用例不写库。
+建议在写事务内调用 ``gc_blobs``（持写锁，避免与并发上传竞争）；本用例不写库。
+BlobStore 是同步的本地文件 IO：整段扫描 / 删除 / 抽样重算放到线程里跑，不占事件循环。
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import random
@@ -13,7 +15,7 @@ from typing import Literal
 
 from fireside_kernel.blobs import BlobRef, BlobStore
 
-from fireside_media.domain.ports import MediaUow
+from fireside_media.domain.ports import MediaRepos
 
 logger = logging.getLogger(__name__)
 
@@ -39,9 +41,14 @@ class IntegrityCheck:
     refs: tuple[str, ...] = field(default_factory=tuple)
 
 
-def gc_blobs(uow: MediaUow, blobs: BlobStore, *, dry_run: bool = True) -> GcReport:
+async def gc_blobs(repos: MediaRepos, blobs: BlobStore, *, dry_run: bool = True) -> GcReport:
     """live = 全部资产（active ∪ archived）的 blob_ref；不在其中的 blob 是孤儿。"""
-    live = set(uow.media_assets.blob_refs())
+    live = set(await repos.media_assets.blob_refs())
+    logger.info("gc_blobs start dry_run=%s live=%d", dry_run, len(live))
+    return await asyncio.to_thread(_sweep, blobs, live, dry_run)
+
+
+def _sweep(blobs: BlobStore, live: set[str], dry_run: bool) -> GcReport:
     scanned = 0
     orphans: list[str] = []
     freed = 0
@@ -52,6 +59,7 @@ def gc_blobs(uow: MediaUow, blobs: BlobStore, *, dry_run: bool = True) -> GcRepo
         try:
             size = blobs.stat(ref).size_bytes
         except Exception:  # noqa: BLE001
+            logger.debug("gc could not stat orphan %s", ref)
             size = 0
         orphans.append(ref)
         freed += size
@@ -65,16 +73,20 @@ def gc_blobs(uow: MediaUow, blobs: BlobStore, *, dry_run: bool = True) -> GcRepo
     return report
 
 
-def integrity_check(
-    uow: MediaUow, blobs: BlobStore, *, sample: int = 20, rng: random.Random | None = None
+async def integrity_check(
+    repos: MediaRepos, blobs: BlobStore, *, sample: int = 20, rng: random.Random | None = None
 ) -> list[IntegrityCheck]:
     """只报数不删：缺失文件、孤儿文件、抽样重算 sha256。"""
-    live = uow.media_assets.blob_refs()
+    live = await repos.media_assets.blob_refs()
+    return await asyncio.to_thread(_check, blobs, list(live), sample, rng or random.Random())  # noqa: S311 - 抽样，不涉密码学
+
+
+def _check(blobs: BlobStore, live: list[str], sample: int, rng: random.Random) -> list[IntegrityCheck]:
     missing = sorted(ref for ref in live if not blobs.exists(BlobRef(ref)))
     present = set(blobs.iter_refs())
     orphans = sorted(present - set(live))
     pool = sorted(set(live) - set(missing))
-    picked = (rng or random.Random()).sample(pool, min(sample, len(pool))) if pool else []
+    picked = rng.sample(pool, min(sample, len(pool))) if pool else []
     corrupt: list[str] = []
     for ref in picked:
         try:

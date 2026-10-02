@@ -5312,6 +5312,10 @@
             "schema": {
               "anyOf": [
                 {
+                  "enum": [
+                    "pre",
+                    "post"
+                  ],
                   "type": "string"
                 },
                 {
@@ -6662,6 +6666,12 @@
             "schema": {
               "anyOf": [
                 {
+                  "enum": [
+                    "proposed",
+                    "accepted",
+                    "rejected",
+                    "conflicted"
+                  ],
                   "type": "string"
                 },
                 {
@@ -6678,6 +6688,10 @@
             "schema": {
               "anyOf": [
                 {
+                  "enum": [
+                    "entity",
+                    "fact"
+                  ],
                   "type": "string"
                 },
                 {
@@ -8747,7 +8761,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "$ref": "#/components/schemas/Modality"
                 },
                 {
                   "type": "null"
@@ -9402,6 +9416,12 @@
             "schema": {
               "anyOf": [
                 {
+                  "enum": [
+                    "text",
+                    "image",
+                    "audio",
+                    "embedding"
+                  ],
                   "type": "string"
                 },
                 {
@@ -11326,14 +11346,12 @@
           "profile": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/ProfileIn"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Profile"
+            ]
           }
         },
         "type": "object",
@@ -11396,14 +11414,12 @@
           "profile": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/ProfileIn"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Profile"
+            ]
           },
           "avatar_ref": {
             "anyOf": [
@@ -11963,6 +11979,14 @@
         ],
         "title": "MessageIn"
       },
+      "Modality": {
+        "type": "string",
+        "enum": [
+          "image",
+          "audio"
+        ],
+        "title": "Modality"
+      },
       "MonologuePolicyDto": {
         "properties": {
           "mode": {
@@ -12164,6 +12188,83 @@
         },
         "type": "object",
         "title": "PlanIn"
+      },
+      "ProfileIn": {
+        "properties": {
+          "persona": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Persona"
+          },
+          "voice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voice"
+          },
+          "motivation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivation"
+          },
+          "initial_beliefs": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Beliefs"
+          },
+          "play_notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Play Notes"
+          },
+          "sheet": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sheet"
+          }
+        },
+        "type": "object",
+        "title": "ProfileIn",
+        "description": "角色档案的部分更新（缺省的字段不改；entity_id 等服务端字段忽略）。"
       },
       "PromoteIn": {
         "properties": {

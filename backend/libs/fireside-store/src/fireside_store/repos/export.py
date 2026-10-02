@@ -1,43 +1,41 @@
-"""export 仓储：exports 表（索引列 + data_json）。"""
+"""export 仓储（ORM）：exports 表（索引列 + data_json）。"""
 
 from __future__ import annotations
 
 import logging
 
-from fireside_export.domain.job import ExportJob
-from fireside_kernel.clock import iso
+from fireside_export.domain.job import ExportJob, ExportStatus
+from sqlalchemy import select, update
 
-from fireside_store.codec import from_jsonable, to_jsonable
-from fireside_store.repos.base import SqliteRepo, jdump, jload
+from fireside_store.entities.transfer import ExportEntity
+from fireside_store.orm.repository import BaseEntityRepository
 
 logger = logging.getLogger(__name__)
 
 
-class SqliteExportJobRepository(SqliteRepo):
-    def add(self, job: ExportJob) -> None:
-        self.exec(
-            "INSERT INTO exports(id, kind, status, data_json, created_at, updated_at) VALUES (?,?,?,?,?,?)",
-            (job.id, job.kind, job.status, jdump(to_jsonable(job)), iso(job.created_at), iso(job.updated_at)),
-        )
+class SqlExportJobRepository(BaseEntityRepository[ExportEntity]):
+    async def add(self, job: ExportJob) -> None:
+        await self._add_entity(ExportEntity.from_domain(job))
         logger.debug("export job added id=%s status=%s", job.id, job.status)
 
-    def get(self, job_id: str) -> ExportJob | None:
-        r = self.one("SELECT data_json FROM exports WHERE id=?", (job_id,))
-        return from_jsonable(ExportJob, jload(r[0])) if r else None
+    async def get(self, job_id: str) -> ExportJob | None:
+        row = (await self._execute(select(ExportEntity.data).where(ExportEntity.id == job_id))).scalar_one_or_none()
+        return row
 
-    def update(self, job: ExportJob) -> None:
-        self.exec(
-            "UPDATE exports SET status=?, data_json=?, updated_at=? WHERE id=?",
-            (job.status, jdump(to_jsonable(job)), iso(job.updated_at), job.id),
+    async def update(self, job: ExportJob) -> None:
+        await self._execute(
+            update(ExportEntity)
+            .where(ExportEntity.id == job.id)
+            .values(status=job.status, data=job, updated_at=job.updated_at)
         )
         logger.debug("export job updated id=%s status=%s", job.id, job.status)
 
-    def list(self, *, status: str | None = None, limit: int = 100) -> list[ExportJob]:
+    async def list(self, *, status: ExportStatus | None = None, limit: int = 100) -> list[ExportJob]:
+        stmt = select(ExportEntity.data)
         if status:
-            rows = self.all(
-                "SELECT data_json FROM exports WHERE status=? ORDER BY created_at DESC, id DESC LIMIT ?",
-                (status, limit),
-            )
-        else:
-            rows = self.all("SELECT data_json FROM exports ORDER BY created_at DESC, id DESC LIMIT ?", (limit,))
-        return [from_jsonable(ExportJob, jload(r[0])) for r in rows]
+            stmt = stmt.where(ExportEntity.status == status)
+        rows = await self._execute(stmt.order_by(ExportEntity.created_at.desc(), ExportEntity.id.desc()).limit(limit))
+        return list(rows.scalars())
+
+
+__all__ = ["SqlExportJobRepository"]

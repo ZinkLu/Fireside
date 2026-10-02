@@ -52,8 +52,15 @@ def test_inner_monologue_events_private_to_seat(client, sample, run_waiter):  # 
     c = client.container
     from fireside_memory import Budget
 
-    with c.uow(readonly=True) as u:
-        ctx = c.hydration.hydrate(u, b["id"], sample["act_id"], None, Budget(model_id="test:default", context_window=200000), None)
+    ctx = client.portal.call(
+        c.hydration.hydrate,
+        c.repos,
+        b["id"],
+        sample["act_id"],
+        None,
+        Budget(model_id="test:default", context_window=200000),
+        None,
+    )
     # 离线脚本池里念头文本会重复，所以按出处断言：B 的上下文里的念头只来自 B 自己的事件
     b_thoughts = [e["text"] for e in inner if _author_seat(e) == b["id"]]
     assert all(t in b_thoughts for t in ctx.inner_thoughts)
@@ -71,8 +78,15 @@ def test_inner_thoughts_carry_over_and_rollback(client, sample, run_waiter):  # 
     c = client.container
     from fireside_memory import Budget
 
-    with c.uow(readonly=True) as u:
-        ctx = c.hydration.hydrate(u, seat["id"], sample["act_id"], None, Budget(model_id="test:default", context_window=200000), None)
+    ctx = client.portal.call(
+        c.hydration.hydrate,
+        c.repos,
+        seat["id"],
+        sample["act_id"],
+        None,
+        Budget(model_id="test:default", context_window=200000),
+        None,
+    )
     assert ctx.inner_thoughts and ctx.inner_thoughts[-1] == mine[-1]
     assert "【我心里想过】" in ctx.as_text()
     # 推演失败回滚：独白随本 run 一起消失，调用记录保留
@@ -83,9 +97,7 @@ def test_inner_thoughts_carry_over_and_rollback(client, sample, run_waiter):  # 
     assert done["status"] == "failed"
     after = _events(client, sample["channel_id"], sample["branch_id"])
     assert not [e for e in after if e.get("run_id") == run2["id"]]
-    traces = client.get(
-        f"{API}/channels/{sample['channel_id']}/agent-traces", params={"run_id": run2["id"]}
-    ).json()
+    traces = client.get(f"{API}/channels/{sample['channel_id']}/agent-traces", params={"run_id": run2["id"]}).json()
     assert traces, "失败的 run 也留下调用记录"
     assert len(client.get(f"{API}/channels/{sample['channel_id']}/agent-traces", params={"limit": 500}).json()) > len(
         traces_before
@@ -116,7 +128,9 @@ def test_profile_validation_and_upsert(client, sample):  # AC-AGT-06
     roles = {p["role"] for p in profiles}
     assert roles == {"actor", "director", "narrator", "summarizer", "direction_assistant", "driver"}
     assert all(not p["persisted"] for p in profiles)
-    bad = client.put(f"{API}/channels/{cid}/agents", json={"role": "actor", "seat_id": seat["id"], "tools": ["search_facts"]})
+    bad = client.put(
+        f"{API}/channels/{cid}/agents", json={"role": "actor", "seat_id": seat["id"], "tools": ["search_facts"]}
+    )
     assert bad.status_code == 400 and bad.json()["code"] == "E_VALIDATION"
     unknown = client.put(f"{API}/channels/{cid}/agents", json={"role": "director", "tools": ["nope"]})
     assert unknown.status_code == 400

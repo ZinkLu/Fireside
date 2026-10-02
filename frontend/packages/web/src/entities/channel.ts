@@ -57,7 +57,7 @@ export function useActDetail(actId: string | null | undefined) {
   const { asSeat } = useChannelScope();
   return useQuery({
     queryKey: qk.act(actId ?? "", asSeat),
-    queryFn: () => c.GET<AnyActDetail>(`/acts/${actId}`),
+    queryFn: () => c.GET<AnyActDetail>(`/acts/${String(actId)}`),
     enabled: Boolean(actId),
   });
 }
@@ -67,7 +67,7 @@ export function useRequests(actId: string | undefined) {
   const { viewMode } = useChannelScope();
   return useQuery({
     queryKey: qk.requests(actId ?? ""),
-    queryFn: () => c.GET<Event[]>(`/acts/${actId}/requests`),
+    queryFn: () => c.GET<Event[]>(`/acts/${String(actId)}/requests`),
     enabled: Boolean(actId) && viewMode.kind === "author",
   });
 }

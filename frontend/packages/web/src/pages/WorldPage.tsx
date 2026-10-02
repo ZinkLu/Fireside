@@ -24,9 +24,9 @@ function WorldHeader({ worldId }: { worldId: string }) {
   const [desc, setDesc] = useState("");
   const save = useAction(() => c.PATCH(`/worlds/${worldId}`, { body: { name, description: desc } }), {
     invalidate: [qk.world(worldId), qk.worlds()],
-    onSuccess: () => setEditing(false),
+    onSuccess: () => { setEditing(false); },
   });
-  const del = useAction(() => c.DELETE(`/worlds/${worldId}`), { invalidate: [qk.worlds()], onSuccess: () => nav("/") });
+  const del = useAction(() => c.DELETE(`/worlds/${worldId}`), { invalidate: [qk.worlds()], onSuccess: () => { void nav("/"); } });
   return (
     <QueryState q={q}>
       {(w) => (
@@ -45,13 +45,13 @@ function WorldHeader({ worldId }: { worldId: string }) {
             </Button>{" "}
             <Link to={`/?new=1&world=${w.id}`}>在此世界开一部新剧本</Link> <Link to={`/worlds/${w.id}/export`}>导出模组</Link>{" "}
             <Link to={`/import?into=${w.id}`}>导入到这个世界</Link>{" "}
-            <Button onClick={() => window.confirm("删掉这个世界？") && del.mutate()}>删除世界</Button>
+            <Button onClick={() => { if (window.confirm("删掉这个世界？")) del.mutate(); }}>删除世界</Button>
           </p>
           {editing ? (
             <div>
               <Field label="名字"><TextInput value={name} onChange={setName} /></Field>
               <Field label="描述"><TextArea value={desc} onChange={setDesc} /></Field>
-              <Button loading={save.isPending} onClick={() => save.mutate()}>保存</Button>
+              <Button loading={save.isPending} onClick={() => { save.mutate(); }}>保存</Button>
             </div>
           ) : null}
         </header>
@@ -63,7 +63,8 @@ function WorldHeader({ worldId }: { worldId: string }) {
 export function WorldPage() {
   const { worldId = "" } = useParams();
   const [params, setParams] = useSearchParams();
-  const tab = (params.get("tab") as Tab) || "entities";
+  const rawTab = params.get("tab");
+  const tab: Tab = rawTab ? (rawTab as Tab) : "entities";
   const characters = (useEntities(worldId).data ?? []).filter((e) => e.kind === "character");
   useWorldStream(worldId);
   return (
@@ -71,7 +72,7 @@ export function WorldPage() {
       <WorldHeader worldId={worldId} />
       <Tabs<Tab>
         value={tab}
-        onChange={(t) => setParams({ tab: t })}
+        onChange={(t) => { setParams({ tab: t }); }}
         items={[
           { key: "entities", label: "人物与地点" },
           { key: "facts", label: "设定" },

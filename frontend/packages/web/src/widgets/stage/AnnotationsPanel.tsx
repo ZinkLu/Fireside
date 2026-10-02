@@ -18,13 +18,13 @@ export function AnnotationsPanel({ currentActId }: { currentActId: string | null
   const items = q.data ?? [];
   if (items.length === 0) return null;
   return (
-    <Collapsible summary={`未收的${terms.thread}（${items.length}）`}>
+    <Collapsible summary={`未收的${terms.thread}（${String(items.length)}）`}>
       <List
         items={items}
         itemKey={(a) => a.id}
         render={(a) => (
           <>
-            {a.text} <Button loading={resolve.isPending} onClick={() => resolve.mutate(a.id)}>收线</Button>
+            {a.text} <Button loading={resolve.isPending} onClick={() => { resolve.mutate(a.id); }}>收线</Button>
           </>
         )}
       />

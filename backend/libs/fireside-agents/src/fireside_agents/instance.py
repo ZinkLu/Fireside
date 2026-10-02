@@ -16,7 +16,6 @@ from typing import Any, Generic, TypeVar
 from fireside_kernel.errors import DomainError, ErrorCode
 from fireside_kernel.ids import new_agent_trace_id
 from fireside_llm import CallContext
-from fireside_llm._pai import run_sync
 from pydantic import BaseModel
 from pydantic_ai import Agent, capture_run_messages
 from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter, ModelResponse, ThinkingPart
@@ -82,12 +81,7 @@ class AgentInstance:
         return "\n\n".join(parts)
 
     # ------------------------------------------------------------ 运行
-    def run(self, *, prompt: str, base_instructions: str, output_type: type[OutT], deps: TurnDeps) -> InstanceResult[OutT]:
-        return run_sync(
-            self.arun(prompt=prompt, base_instructions=base_instructions, output_type=output_type, deps=deps)
-        )
-
-    async def arun(
+    async def run(
         self, *, prompt: str, base_instructions: str, output_type: type[OutT], deps: TurnDeps
     ) -> InstanceResult[OutT]:
         ctx: CallContext = deps.ctx
@@ -97,6 +91,7 @@ class AgentInstance:
         outcome = "failed"
         error: str | None = None
         usage = None
+        captured: list[ModelMessage] = []
         try:
             with capture_run_messages() as captured:
                 async with self.gateway.metered(self.purpose, ctx, output_model=output_type) as m:
@@ -132,8 +127,9 @@ class AgentInstance:
             trace = self._trace(
                 deps, started=started, outcome=outcome, output=output, messages=messages, usage=usage, error=error
             )
-            self._record(trace)
-        assert output is not None
+            await self._record(trace)
+        if output is None:  # pragma: no cover - 成功路径必有输出；失败路径上面已经抛出
+            raise RuntimeError(f"agent {self.profile.role} finished without output")
         return InstanceResult(output=output, trace=trace, inner_monologues=tuple(deps.inner_monologues))
 
     # ------------------------------------------------------------ trace
@@ -184,7 +180,7 @@ class AgentInstance:
             error=error,
         )
 
-    def _record(self, trace: AgentTrace) -> None:
+    async def _record(self, trace: AgentTrace) -> None:
         logger.info(
             "agent %s %s outcome=%s tools=%s monologues=%d tokens=%d/%d run=%s",
             trace.role,
@@ -199,7 +195,7 @@ class AgentInstance:
         if self.traces is None:
             return
         try:
-            self.traces.record(trace)
+            await self.traces.record(trace)
         except Exception:  # noqa: BLE001 - 记录失败绝不影响推演
             logger.warning("could not record agent trace %s", trace.id, exc_info=True)
 

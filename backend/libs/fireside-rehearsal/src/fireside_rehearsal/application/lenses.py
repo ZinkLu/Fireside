@@ -4,13 +4,13 @@
   ——与 hydration 同一个入口，所以"工具查出来的"⊆"hydration 能看见的"（INV-1）。
 - ``UowAuthorLens``（作者视角）：导演 / 总结 / 方向助手 / 驱动席用，读此刻作数的全部设定与角色档案。
 
-镜头每次查询开一个只读 UoW（工具在模型调用期间执行，绝不能在写事务里）。
+镜头只读、不开事务（工具在模型调用期间执行，绝不能在写事务里）。
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from typing import Any
 
 from fireside_channel.application.queries import visible_events
@@ -40,10 +40,10 @@ def _rank(query: str, items: Sequence[tuple[str, Any]], limit: int) -> list[Any]
     return [x for _, _, x in sorted(hits[:limit], key=lambda s: s[1])]
 
 
-class UowSeatLens:
+class RepoSeatLens:
     def __init__(
         self,
-        uow_factory: Callable[..., Any],
+        repos: Any,
         *,
         seat_id: str,
         entity_id: str,
@@ -54,7 +54,7 @@ class UowSeatLens:
         upto_seq: int | None,
         surroundings: str = "",
     ) -> None:
-        self.uow_factory = uow_factory
+        self.repos = repos
         self.seat_id = seat_id
         self.entity_id = entity_id
         self.name = name
@@ -64,16 +64,16 @@ class UowSeatLens:
         self.upto_seq = upto_seq
         self._surroundings = surroundings
 
-    def _events(self, u: Any) -> tuple[list[Any], dict[str, int]]:
-        lineage = u.acts.lineage_ids(self.act_id)
-        depth = u.acts.depth_of(lineage)
+    async def _events(self) -> tuple[list[Any], dict[str, int]]:
+        repos = self.repos
+        lineage = await repos.acts.lineage_ids(self.act_id)
+        depth = await repos.acts.depth_of(lineage)
         upto = (self.act_id, self.upto_seq) if self.upto_seq is not None else None
-        return visible_events(u, self.seat_id, lineage, upto), depth
+        return await visible_events(repos, self.seat_id, lineage, upto), depth
 
-    def recall(self, query: str, limit: int = 6) -> list[str]:
-        with self.uow_factory(readonly=True) as u:
-            events, depth = self._events(u)
-            names = speaker_names(u, self.channel_id)
+    async def recall(self, query: str, limit: int = 6) -> list[str]:
+        events, depth = await self._events()
+        names = await speaker_names(self.repos, self.channel_id)
         items = [
             (e.content.text, f"[{act_no_zh(depth.get(e.act_id, 0))}] {event_line(e, names)}")
             for e in events
@@ -83,11 +83,11 @@ class UowSeatLens:
         logger.debug("seat lens recall seat=%s query=%r → %d/%d", self.seat_id, query[:30], len(out), len(items))
         return out
 
-    def known_about(self, name: str, limit: int = 8) -> list[str]:
-        with self.uow_factory(readonly=True) as u:
-            lineage = u.acts.lineage_ids(self.act_id)
-            facts = facts_known_on_lineage(u, self.world_id, self.channel_id, lineage, self.entity_id)
-            ents = {e.id: e for e in u.entities.list(self.world_id, include_archived=True)}
+    async def known_about(self, name: str, limit: int = 8) -> list[str]:
+        repos = self.repos
+        lineage = await repos.acts.lineage_ids(self.act_id)
+        facts = await facts_known_on_lineage(repos, self.world_id, self.channel_id, lineage, self.entity_id)
+        ents = {e.id: e for e in await repos.entities.list(self.world_id, include_archived=True)}
         target = name.strip()
         ids = {eid for eid, e in ents.items() if target and (target in e.name or target in tuple(e.aliases))}
         out = []
@@ -101,26 +101,28 @@ class UowSeatLens:
         logger.debug("seat lens known_about seat=%s name=%r → %d", self.seat_id, name, len(out))
         return out[:limit]
 
-    def surroundings(self) -> str:
+    async def surroundings(self) -> str:
         return self._surroundings
 
-    def recent_inner(self, limit: int = 3) -> list[str]:
-        with self.uow_factory(readonly=True) as u:
-            events, _ = self._events(u)
+    async def recent_inner(self, limit: int = 3) -> list[str]:
+        events, _ = await self._events()
         own = [e.content.text for e in events if e.kind in INNER_KINDS and e.author.seat_id == self.seat_id]
         return own[-limit:] if limit > 0 else []
 
 
-class UowAuthorLens:
-    def __init__(self, uow_factory: Callable[..., Any], *, channel_id: str, act_id: str) -> None:
-        self.uow_factory = uow_factory
+class RepoAuthorLens:
+    def __init__(self, repos: Any, *, channel_id: str, act_id: str) -> None:
+        self.repos = repos
         self.channel_id = channel_id
         self.act_id = act_id
 
-    def seat_profile(self, name: str) -> str:
-        with self.uow_factory(readonly=True) as u:
-            channel = u.channels.get(self.channel_id)
-            ents = [e for e in u.entities.list(channel.world_id) if name and (name in e.name or name in e.aliases)]
+    async def seat_profile(self, name: str) -> str:
+        channel = await self.repos.channels.get(self.channel_id)
+        ents = [
+            e
+            for e in await self.repos.entities.list(channel.world_id)
+            if name and (name in e.name or name in e.aliases)
+        ]
         if not ents:
             return f"没有叫{name}的角色。"
         e = ents[0]
@@ -137,13 +139,12 @@ class UowAuthorLens:
                     lines.append(f"{label}：{value}")
         return "\n".join(lines)
 
-    def search_facts(self, query: str, limit: int = 8) -> list[str]:
-        with self.uow_factory(readonly=True) as u:
-            channel = u.channels.get(self.channel_id)
-            lineage = u.acts.lineage_ids(self.act_id)
-            facts = effective_on_lineage(u, channel.world_id, channel.id, lineage)
+    async def search_facts(self, query: str, limit: int = 8) -> list[str]:
+        channel = await self.repos.channels.get(self.channel_id)
+        lineage = await self.repos.acts.lineage_ids(self.act_id)
+        facts = await effective_on_lineage(self.repos, channel.world_id, channel.id, lineage)
         items = [(f.statement, f"[{f.id}] {f.statement}") for f in facts]
         return _rank(query, items, limit)
 
 
-__all__ = ["UowAuthorLens", "UowSeatLens"]
+__all__ = ["RepoAuthorLens", "RepoSeatLens"]
