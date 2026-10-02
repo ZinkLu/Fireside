@@ -1,0 +1,52 @@
+[project]
+name = "fireside-server"
+version = "0.2.0"
+description = "FastAPI、DTO、SSE、任务执行器、组合用例、静态托管、设置"
+requires-python = ">=3.12"
+dependencies = [
+    "fireside-kernel",
+    "fireside-llm",
+    "fireside-mediagen",
+    "fireside-world",
+    "fireside-timeline",
+    "fireside-channel",
+    "fireside-memory",
+    "fireside-rehearsal",
+    "fireside-curation",
+    "fireside-insight",
+    "fireside-export",
+    "fireside-import",
+    "fireside-media",
+    "fireside-adjudication",
+    "fireside-access",
+    "fireside-store",
+    "fireside-samples",
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "python-multipart>=0.0.12",
+    "pydantic>=2.9.0",
+    "pyyaml>=6.0",
+]
+
+[tool.uv.sources]
+fireside-kernel = { workspace = true }
+fireside-llm = { workspace = true }
+fireside-mediagen = { workspace = true }
+fireside-world = { workspace = true }
+fireside-timeline = { workspace = true }
+fireside-channel = { workspace = true }
+fireside-memory = { workspace = true }
+fireside-rehearsal = { workspace = true }
+fireside-curation = { workspace = true }
+fireside-insight = { workspace = true }
+fireside-export = { workspace = true }
+fireside-import = { workspace = true }
+fireside-media = { workspace = true }
+fireside-adjudication = { workspace = true }
+fireside-access = { workspace = true }
+fireside-store = { workspace = true }
+fireside-samples = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"

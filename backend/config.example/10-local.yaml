@@ -1,0 +1,14 @@
+# 本机覆盖：只写与基础配置不同的键。
+server:
+  port: 8010
+llm:
+  model: test          # 离线测试模型（无需任何钥匙）
+  routing:
+    prefer_local: true
+    # 接本地模型（Ollama / LM Studio / vLLM）：
+  providers:
+    compatible:
+      - name: ollama
+        base_url: http://127.0.0.1:11434/v1
+debug:
+  keep_prompts: false

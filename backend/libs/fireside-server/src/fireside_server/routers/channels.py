@@ -1,0 +1,290 @@
+"""剧本 / 牌局、权限矩阵、设置、席位、稿纸（30-contracts/01-rest-api.md §4）。"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, Response
+from fireside_channel.application import channels as ch
+from fireside_channel.application import queries as cq
+from fireside_channel.domain.model import ChannelSettings, Occupant, PlayerPersona
+from fireside_channel.domain.permissions.matrix import PermissionMatrix
+from fireside_kernel.errors import NotFound, VisibilityDenied
+from fireside_rehearsal.application.cast import UowEntityProbe
+from fireside_store.codec import from_jsonable
+from fireside_timeline.application import service as tl
+from pydantic import BaseModel, Field
+
+from fireside_server.composition import create_channel_with_timeline
+from fireside_server.deps import View, author_view, ensure_view_channel, get_container, read, view_dep, write
+from fireside_server.dto import event_dto, j, seat_dto
+
+logger = logging.getLogger(__name__)
+router = APIRouter(tags=["channels"])
+
+
+class OccupantIn(BaseModel):
+    kind: Literal["agent", "human", "vacant"] = "agent"
+    principal_id: str | None = None
+    model_tier_override: str | None = None
+    persona_kind: Literal["character", "player"] | None = None
+    player_persona: dict[str, Any] | None = None
+
+    def to_occupant(self, default_principal: str | None) -> Occupant:
+        return Occupant(
+            kind=self.kind,
+            principal_id=self.principal_id or (default_principal if self.kind == "human" else None),
+            model_tier_override=self.model_tier_override,
+            persona_kind=self.persona_kind,
+            player_persona=PlayerPersona(**self.player_persona) if self.player_persona else None,
+        )
+
+
+class SeatIn(BaseModel):
+    entity_id: str
+    occupant: OccupantIn | Literal["agent", "human", "vacant"] | None = None
+
+
+class ChannelIn(BaseModel):
+    world_id: str
+    title: str
+    preset: Literal["screenwriter", "trpg", "custom"] | None = "screenwriter"
+    permissions: dict[str, Any] | None = None
+    seats: list[SeatIn] = Field(default_factory=list)
+    settings: dict[str, Any] | None = None
+
+
+class ChannelPatch(BaseModel):
+    title: str | None = None
+    status: Literal["active", "completed", "archived"] | None = None
+
+
+class OccupantPatch(BaseModel):
+    occupant: OccupantIn
+
+
+def _occ(spec: SeatIn, principal: str | None) -> Occupant | None:
+    if spec.occupant is None:
+        return None
+    if isinstance(spec.occupant, str):
+        return OccupantIn(kind=spec.occupant).to_occupant(principal)
+    return spec.occupant.to_occupant(principal)
+
+
+def _summary(u: Any, c: Any) -> dict[str, Any]:
+    t = u.timelines.get(c.id)
+    branches = list(u.branches.by_channel(c.id))
+    canon = next((b for b in branches if t and b.id == t.canon_branch_id), None)
+    depth = u.acts.depth_of([canon.tip_act_id]).get(canon.tip_act_id, 0) if canon and canon.tip_act_id else 0
+    try:
+        usage = j(u.usage.aggregate(channel_id=c.id))
+    except Exception:  # noqa: BLE001
+        usage = None
+    key_acts = u.execute(
+        "SELECT COUNT(*) FROM act_records r JOIN acts a ON a.id = r.act_id WHERE a.channel_id=? AND r.is_key_act=1",
+        (c.id,),
+    ).fetchone()[0]
+    return {
+        **j(c),
+        "canon_branch_id": t.canon_branch_id if t else None,
+        "canon_depth": depth,
+        "branch_count": len(branches),
+        "active_branch_count": len([b for b in branches if b.status == "active"]),
+        "key_act_count": key_acts,
+        "usage": usage,
+    }
+
+
+@router.get("/channels", operation_id="channels_list")
+def list_channels(
+    world: str | None = None, include_archived: bool = False, c=Depends(get_container)
+) -> list[dict[str, Any]]:
+    with read(c) as u:
+        return [_summary(u, x) for x in u.channels.list(world_id=world, include_archived=include_archived)]
+
+
+@router.post("/channels", status_code=201, operation_id="channels_create")
+def create_channel(body: ChannelIn, c=Depends(get_container), view: View = Depends(author_view)) -> dict[str, Any]:
+    matrix = from_jsonable(PermissionMatrix, body.permissions) if body.permissions else None
+    settings = from_jsonable(ChannelSettings, body.settings) if body.settings else None
+    with write(c) as u:
+        ch_ = create_channel_with_timeline(
+            u,
+            world_id=body.world_id,
+            title=body.title,
+            preset=None if matrix else body.preset,
+            matrix=matrix,
+            seats=[ch.SeatSpec(entity_id=s.entity_id, occupant=_occ(s, view.principal_id)) for s in body.seats],
+            settings=settings,
+            owner_principal_id=view.principal_id,
+            trpg_enabled=c.config.policy.trpg_enabled,
+        )
+        out = _summary(u, ch_)
+    return out
+
+
+@router.get("/channels/{channel_id}", operation_id="channels_get")
+def get_channel(channel_id: str, c=Depends(get_container), view: View = Depends(view_dep)) -> dict[str, Any]:
+    ensure_view_channel(view, channel_id)
+    with read(c) as u:
+        ch_ = ch.get_channel(u, channel_id)
+        out = _summary(u, ch_)
+    if not view.is_author:
+        out.pop("usage", None)
+        out.pop("settings", None)
+    return out
+
+
+@router.patch("/channels/{channel_id}", operation_id="channels_update")
+def update_channel(
+    channel_id: str, body: ChannelPatch, c=Depends(get_container), _: View = Depends(author_view)
+) -> dict[str, Any]:
+    with write(c) as u:
+        return _summary(u, ch.update_channel(u, channel_id, title=body.title, status=body.status))
+
+
+@router.delete("/channels/{channel_id}", operation_id="channels_delete")
+def archive_channel(channel_id: str, c=Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
+    with write(c) as u:
+        return _summary(u, ch.archive_channel(u, channel_id))
+
+
+@router.get("/channels/{channel_id}/permissions", operation_id="channels_permissions")
+def get_permissions(channel_id: str, c=Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
+    with read(c) as u:
+        return j(ch.get_channel(u, channel_id).permissions)
+
+
+@router.put("/channels/{channel_id}/permissions", operation_id="channels_permissions_update")
+def put_permissions(
+    channel_id: str, body: dict[str, Any], c=Depends(get_container), _: View = Depends(author_view)
+) -> dict[str, Any]:
+    from fireside_kernel.errors import ErrorCode, PreconditionFailed
+
+    matrix = from_jsonable(PermissionMatrix, body)
+    if not c.config.policy.trpg_enabled and matrix.adjudication:
+        raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, "跑团写法尚未在本安装开放")
+    with write(c) as u:
+        drafts = [b.draft_act_id for b in u.branches.by_channel(channel_id) if b.draft_act_id]
+        for d in drafts:
+            if u.runs.active_for_act(d):
+                raise PreconditionFailed(ErrorCode.E_RUN_ACTIVE, "有一条线正在推演，结束后再改写法")
+        return j(ch.update_permissions(u, channel_id, matrix, draft_act_ids=drafts).permissions)
+
+
+@router.get("/channels/{channel_id}/settings", operation_id="channels_settings")
+def get_settings(channel_id: str, c=Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
+    with read(c) as u:
+        return j(ch.get_channel(u, channel_id).settings)
+
+
+@router.put("/channels/{channel_id}/settings", operation_id="channels_settings_update")
+def put_settings(
+    channel_id: str, body: dict[str, Any], c=Depends(get_container), _: View = Depends(author_view)
+) -> dict[str, Any]:
+    with write(c) as u:
+        return j(ch.update_settings(u, channel_id, from_jsonable(ChannelSettings, body)).settings)
+
+
+@router.get("/channels/{channel_id}/seats", operation_id="channels_seats")
+def list_seats(channel_id: str, c=Depends(get_container), view: View = Depends(view_dep)) -> list[dict[str, Any]]:
+    ensure_view_channel(view, channel_id)
+    with read(c) as u:
+        seats = ch.seats(u, channel_id)
+        ents = {e.id: e for e in u.entities.by_ids([s.entity_id for s in seats if s.entity_id])}
+    return [seat_dto(s, ents.get(s.entity_id), restricted=not view.is_author) for s in seats]
+
+
+@router.post("/channels/{channel_id}/seats", status_code=201, operation_id="channels_seats_create")
+def add_seat(
+    channel_id: str, body: SeatIn, c=Depends(get_container), view: View = Depends(author_view)
+) -> dict[str, Any]:
+    with write(c) as u:
+        s = ch.add_seat(
+            u,
+            UowEntityProbe(u),
+            channel_id,
+            ch.SeatSpec(entity_id=body.entity_id, occupant=_occ(body, view.principal_id)),
+        )
+        e = u.entities.get(s.entity_id)
+    return seat_dto(s, e)
+
+
+@router.patch("/seats/{seat_id}", operation_id="channels_seats_update")
+def change_occupant(
+    seat_id: str, body: OccupantPatch, c=Depends(get_container), view: View = Depends(view_dep)
+) -> dict[str, Any]:
+    with write(c) as u:
+        seat = u.seats.get(seat_id)
+        if seat is None:
+            raise NotFound("seat", seat_id)
+        if not view.is_author:
+            # 角色视图下只允许把自己的席位换回 Agent（15-server.md §4.3 写白名单）
+            if view.seat_id != seat_id or body.occupant.kind != "agent":
+                raise VisibilityDenied("先回到作者视图")
+        s = ch.change_occupant(u, seat_id, body.occupant.to_occupant(view.principal_id))
+        e = u.entities.get(s.entity_id) if s.entity_id else None
+    return seat_dto(s, e)
+
+
+@router.delete("/seats/{seat_id}", status_code=204, operation_id="channels_seats_delete")
+def delete_seat(seat_id: str, c=Depends(get_container), _: View = Depends(author_view)) -> Response:
+    with write(c) as u:
+        ch.delete_seat(u, seat_id)
+    return Response(status_code=204)
+
+
+@router.get("/channels/{channel_id}/screen", operation_id="channels_screen")
+def screen(
+    channel_id: str,
+    branch: str | None = None,
+    from_act: str | None = None,
+    to_act: str | None = None,
+    c=Depends(get_container),
+    view: View = Depends(view_dep),
+) -> dict[str, Any]:
+    """事件流（稿纸）。角色视图走 ``visible_events``——服务端裁决（INV-1、A9）。"""
+    ensure_view_channel(view, channel_id)
+    with read(c) as u:
+        t = tl.get_timeline(u, channel_id)
+        branch_id = branch or t.canon_branch_id
+        b = tl.get_branch(u, branch_id)
+        if b.channel_id != channel_id:
+            raise NotFound("branch", branch_id)
+        lineage = tl.branch_lineage(u, branch_id)
+        ids = [a.id for a in lineage]
+        if from_act and from_act in ids:
+            ids = ids[ids.index(from_act) :]
+        if to_act and to_act in ids:
+            ids = ids[: ids.index(to_act) + 1]
+        acts = {a.id: a for a in lineage}
+        groups = cq.screen(u, ids, as_seat=None if view.is_author else view.seat_id)
+        records = u.act_records.by_ids(ids)
+    out = []
+    for g in groups:
+        a = acts[g.act_id]
+        rec = records.get(g.act_id)
+        item: dict[str, Any] = {"act": j(a), "events": [event_dto(e) for e in g.events]}
+        if view.is_author and rec is not None:
+            item["is_key_act"] = rec.is_key_act
+            item["present_seat_ids"] = list(rec.present_seat_ids)
+        out.append(item)
+    return {"branch_id": branch_id, "acts": out}
+
+
+@router.get("/channels/{channel_id}/usage", operation_id="channels_usage")
+def channel_usage(
+    channel_id: str,
+    branch: str | None = None,
+    act: str | None = None,
+    c=Depends(get_container),
+    _: View = Depends(author_view),
+) -> Any:
+    with read(c) as u:
+        kw: dict[str, Any] = {"channel_id": channel_id}
+        if branch:
+            kw["branch_id"] = branch
+        if act:
+            kw["act_id"] = act
+        return j(u.usage.aggregate(**kw))

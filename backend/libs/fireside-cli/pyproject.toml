@@ -1,0 +1,19 @@
+[project]
+name = "fireside-cli"
+version = "0.2.0"
+description = "命令行：serve / doctor / demo / export / import / db / media / openapi / bench"
+requires-python = ">=3.12"
+dependencies = [
+    "fireside-server",
+    "typer>=0.12.0",
+]
+
+[project.scripts]
+fireside = "fireside_cli.main:app"
+
+[tool.uv.sources]
+fireside-server = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"
