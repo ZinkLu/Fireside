@@ -6,7 +6,13 @@
 
 产品需求见 [docs/fireside_prd.md](docs/fireside_prd.md)，最新模块化产品原型见 [docs/prototypes/index.html](docs/prototypes/index.html)，页面与流程说明见 [docs/prototypes/README.md](docs/prototypes/README.md)。原型 v3 保留在 [docs/fireside-prototype-v3.html](docs/fireside-prototype-v3.html)。
 
-## 仓库结构
+## 按设计文档的完整实现
+
+`design/`（v1.0 设计文档集）的完整实现：后端 19 个包在 [`backend/libs/`](backend/README.md)
+（运行方式、日志与配置约定见 [backend/README.md](backend/README.md)，实现约定见 [backend/CONVENTIONS.md](backend/CONVENTIONS.md)）；
+前端 `frontend/packages/{api-client,domain,ui,web}`（无样式的基础功能模块）。下文"仓库结构"描述的是旧 MVP（`backend/packages/`，已不在 workspace 中）。
+
+## 仓库结构（旧 MVP）
 
 Monorepo，前后端各自是一个独立 workspace：
 
