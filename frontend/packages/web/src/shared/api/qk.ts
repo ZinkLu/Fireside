@@ -1,0 +1,49 @@
+// 查询键工厂：随 as_seat 变化的查询键里带 asSeat（D-032）。
+import type { AsSeat } from "@fireside/domain";
+
+export const qk = {
+  me: () => ["me"] as const,
+  samples: () => ["samples"] as const,
+  worlds: () => ["worlds"] as const,
+  world: (id: string) => ["world", id] as const,
+  entities: (worldId: string, kind?: string) => ["entities", worldId, kind ?? "all"] as const,
+  facts: (worldId: string, params: Record<string, string | undefined>, asSeat: AsSeat) => ["facts", worldId, params, asSeat] as const,
+  fact: (id: string) => ["fact", id] as const,
+  graph: (worldId: string, branch: string | null, asSeat: AsSeat) => ["graph", worldId, branch ?? "none", asSeat] as const,
+  deadFacts: (worldId: string, branch: string) => ["deadFacts", worldId, branch] as const,
+  media: (worldId: string) => ["media", worldId] as const,
+  channels: (worldId?: string) => ["channels", worldId ?? "all"] as const,
+  channel: (id: string) => ["channel", id] as const,
+  seats: (channelId: string, asSeat: AsSeat) => ["seats", channelId, asSeat] as const,
+  permissions: (channelId: string) => ["permissions", channelId] as const,
+  channelSettings: (channelId: string) => ["channelSettings", channelId] as const,
+  timeline: (channelId: string) => ["timeline", channelId] as const,
+  screen: (channelId: string, branch: string, asSeat: AsSeat) => ["screen", channelId, branch, asSeat] as const,
+  act: (actId: string, asSeat: AsSeat) => ["act", actId, asSeat] as const,
+  requests: (actId: string) => ["requests", actId] as const,
+  conflicts: (channelId: string) => ["conflicts", channelId] as const,
+  annotations: (channelId: string) => ["annotations", channelId] as const,
+  compare: (channelId: string, a: string, b: string) => ["compare", channelId, a, b] as const,
+  diagnostics: (channelId: string, branch: string) => ["diagnostics", channelId, branch] as const,
+  usage: (channelId: string) => ["usage", channelId] as const,
+  usageGlobal: (period: string) => ["usageGlobal", period] as const,
+  models: () => ["models"] as const,
+  settings: (section: "providers" | "routing" | "preferences" | "policy") => ["settings", section] as const,
+  doctor: () => ["doctor"] as const,
+  exportJob: (id: string) => ["export", id] as const,
+  importJob: (id: string) => ["import", id] as const,
+  /** 本地派生：run.awaiting_human / run.progress */
+  awaiting: (channelId: string, asSeat: AsSeat) => ["awaiting", channelId, asSeat] as const,
+  runProgress: (channelId: string, asSeat: AsSeat) => ["runProgress", channelId, asSeat] as const,
+};
+
+export interface AwaitingState {
+  runId: string;
+  actId?: string;
+  seatId: string;
+  options: Array<"skip" | "let_agent">;
+}
+export interface RunProgressState {
+  round: number;
+  seatId: string;
+}

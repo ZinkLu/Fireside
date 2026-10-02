@@ -1,0 +1,41 @@
+import type { Branch, Quote, RedraftResult } from "@fireside/api-client";
+import { isApiError } from "@fireside/api-client";
+import { useClient } from "../shared/api/client";
+import { qk } from "../shared/api/qk";
+import { useAction } from "../shared/api/useAction";
+import { useChannelScope } from "../shared/view/channelScope";
+
+export function useBranchActions(onNavigate: (branchId: string) => void) {
+  const c = useClient();
+  const { channelId } = useChannelScope();
+  const keys = [qk.timeline(channelId), ["channels"], ["screen", channelId]];
+  return {
+    /** 从某幕开平行线；超并行上限时询问后 force */
+    create: useAction(
+      async (v: { fromActId: string; name?: string }) => {
+        const make = (force: boolean) =>
+          c.POST<Branch>(`/channels/${channelId}/branches`, { body: { from_act_id: v.fromActId, name: v.name }, query: { force: force || undefined } });
+        try {
+          return await make(false);
+        } catch (e) {
+          if (isApiError(e) && e.code === "E_PARALLEL_LIMIT" && window.confirm("同时推进的线已到上限。再开一条，每幕花费会更高；仍要开？")) return make(true);
+          throw e;
+        }
+      },
+      { invalidate: keys, onSuccess: (b) => onNavigate(b.id) },
+    ),
+    redraft: useAction((actId: string) => c.POST<RedraftResult>(`/acts/${actId}/redraft`, { body: {} }), {
+      invalidate: keys,
+      onSuccess: (r) => onNavigate(r.branch.id),
+    }),
+    rename: useAction((v: { id: string; name: string }) => c.PATCH(`/branches/${v.id}`, { body: { name: v.name } }), { invalidate: keys }),
+    abandon: useAction((id: string) => c.PATCH(`/branches/${id}`, { body: { status: "abandoned" } }), { invalidate: keys }),
+    setCanon: useAction((id: string) => c.PUT(`/channels/${channelId}/canon`, { body: { branch_id: id } }), { invalidate: keys }),
+    advanceQuote: useAction((v: { id: string; acts: number }) => c.POST<Quote>(`/branches/${v.id}/advance`, { body: { acts: v.acts, auto_commit: false, dry_run: true } })),
+    advance: useAction(
+      (v: { id: string; acts: number; budget?: number }) =>
+        c.POST<{ task_id: string }>(`/branches/${v.id}/advance`, { body: { acts: v.acts, auto_commit: false, budget_usd_micros: v.budget } }),
+      { invalidate: keys, successText: "已开始自动推进" },
+    ),
+  };
+}

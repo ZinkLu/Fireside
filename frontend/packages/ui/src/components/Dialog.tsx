@@ -1,34 +1,37 @@
-import type { ReactNode } from "react";
-import { useEffect } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 export interface DialogProps {
   open: boolean;
-  title: string;
+  title?: ReactNode;
   onClose: () => void;
-  children: ReactNode;
+  children?: ReactNode;
   footer?: ReactNode;
-  wide?: boolean;
+  closeLabel?: string;
 }
 
-/** 通用对话框。规范：禁用 window.confirm / window.alert（见本包 README）。 */
-export function Dialog({ open, title, onClose, children, footer, wide = false }: DialogProps) {
+/** 原生 <dialog> 模态：Esc 关闭、焦点陷阱由浏览器提供。 */
+export function Dialog({ open, title, onClose, children, footer, closeLabel = "关闭" }: DialogProps) {
+  const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
-
-  if (!open) return null;
+    const el = ref.current;
+    if (!el) return;
+    if (open && !el.open) el.showModal?.();
+    if (!open && el.open) el.close();
+  }, [open]);
   return (
-    <div className="ty-dialog-backdrop" onMouseDown={onClose}>
-      <div className={`ty-dialog ${wide ? "wide" : ""}`} onMouseDown={(e) => e.stopPropagation()} role="dialog">
-        <h3>{title}</h3>
-        <div className="ty-dialog-body">{children}</div>
-        {footer && <footer>{footer}</footer>}
-      </div>
-    </div>
+    <dialog ref={ref} onClose={onClose} onCancel={onClose}>
+      {open ? (
+        <>
+          <header>
+            {title ? <h2>{title}</h2> : null}
+            <button type="button" onClick={onClose}>
+              {closeLabel}
+            </button>
+          </header>
+          <div>{children}</div>
+          {footer ? <footer>{footer}</footer> : null}
+        </>
+      ) : null}
+    </dialog>
   );
 }

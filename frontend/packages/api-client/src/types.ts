@@ -1,0 +1,836 @@
+// 契约资源的 TypeScript 形态（手写，镜像 design/30-contracts 与 00-foundation/03-domain-model.md）。
+// 字段名 snake_case，与后端一致。将来由 OpenAPI 生成物替换（gen:api），短名保持不变。
+
+export type WorldId = string;
+export type EntityId = string;
+export type FactId = string;
+export type ChannelId = string;
+export type SeatId = string;
+export type SubChannelId = string;
+export type EventId = string;
+export type ActId = string;
+export type BranchId = string;
+export type RunId = string;
+export type CandidateId = string;
+export type ConflictId = string;
+export type ReminderId = string;
+export type AnnotationId = string;
+export type ExportJobId = string;
+export type ImportJobId = string;
+export type TaskId = string;
+export type MediaId = string;
+export type BindingId = string;
+export type StylePresetId = string;
+export type GenerationId = string;
+export type PrincipalId = string;
+
+export interface Page<T> {
+  items: T[];
+  next_cursor?: string | null;
+}
+
+// ───────── 健康 / 任务 / 示例 ─────────
+export interface Health {
+  status: string;
+  version: string;
+}
+export interface DoctorReport {
+  checks: Array<{ name: string; ok: boolean; detail?: string }>;
+}
+export interface TaskResource {
+  id: TaskId;
+  task_id: TaskId;
+  kind: string;
+  status: string;
+  ref?: { type: string; id: string } | null;
+  progress?: Record<string, unknown> | null;
+  result_ref?: string | null;
+  error?: { code: string; message?: string } | null;
+}
+export interface Sample {
+  name: string;
+  title: string;
+  description: string;
+  installed: boolean;
+  detail?: string;
+}
+export interface SampleInstallResult {
+  world_id: WorldId;
+  channel_id: ChannelId;
+  branch_id: BranchId;
+  act_id: ActId;
+}
+
+// ───────── world ─────────
+export interface World {
+  id: WorldId;
+  name: string;
+  description?: string | null;
+  origin: { kind: "blank" | "sample" | "imported" | "forked"; source_ref?: string | null };
+  license_note?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+export interface WorldStats {
+  characters: number;
+  entities: number;
+  facts: number;
+  channels: number;
+}
+/** GET /worlds 与 GET /worlds/{id} 都附 stats */
+export interface WorldSummary extends World {
+  stats: WorldStats;
+}
+
+export type EntityKind = "character" | "place" | "item" | "faction" | "concept";
+export interface CharacterProfile {
+  entity_id?: EntityId;
+  persona?: string;
+  voice?: string;
+  motivation?: string;
+  initial_beliefs?: string[];
+  play_notes?: string;
+  sheet?: Record<string, unknown> | null;
+}
+export interface Entity {
+  id: EntityId;
+  world_id: WorldId;
+  kind: EntityKind;
+  name: string;
+  aliases: string[];
+  summary?: string;
+  attributes?: Record<string, unknown>;
+  avatar_ref?: MediaId | null;
+  status: "active" | "archived";
+  profile?: CharacterProfile | null;
+}
+
+export type Predicate =
+  | "located_in" | "status_is" | "owns" | "related_to" | "knows" | "believes" | "wants"
+  | "hostile_to" | "allied_with" | "member_of" | "has_trait" | "owes" | "holds";
+export interface Triple {
+  subject: EntityId;
+  predicate: Predicate | string;
+  object: EntityId | { literal: string };
+  qualifier?: string;
+}
+export interface Knowledge {
+  scope: "common" | "secret";
+  known_by: EntityId[];
+}
+export type Presentation = "boxed" | "gm_notes";
+export interface Provenance {
+  kind: "import" | "handwritten" | "driver" | "adopted" | "picked" | "promoted" | "revision";
+  author_role: "driver" | "seat" | "system" | "importer";
+  source_event_ids?: EventId[];
+  source_fact_id?: FactId | null;
+  source_candidate_id?: CandidateId | null;
+  import_job_id?: ImportJobId | null;
+}
+export interface FactTermination {
+  id: string;
+  fact_id: FactId;
+  act_id?: ActId | null;
+  cause: "event" | "resolution" | "revision" | "retract";
+  cause_ref?: string | null;
+  note?: string | null;
+}
+export interface Fact {
+  /** 角色视图下 presentation / provenance 不出现，knowledge 只有 scope */
+  id: FactId;
+  world_id: WorldId;
+  layer: "world" | "channel";
+  channel_id?: ChannelId | null;
+  born_act_id?: ActId | null;
+  statement: string;
+  structured?: Triple | null;
+  knowledge: Knowledge;
+  presentation: Presentation;
+  provenance: Provenance;
+  revision_of?: FactId | null;
+  tags: string[];
+  created_at: string;
+  effective?: boolean;
+  terminated_at_act?: ActId | null;
+  born_depth?: number | null;
+}
+export interface FactDetail extends Fact {
+  /** 仅作者视图 */
+  terminations?: FactTermination[];
+  revision_chain?: Fact[];
+  references?: { last_depth?: number | null; count: number };
+}
+
+export interface GraphView {
+  nodes: Array<{ id: EntityId; name: string; kind: EntityKind; archived?: boolean; avatar_ref?: MediaId | null }>;
+  state_edges: Array<{
+    fact_id: FactId;
+    subject: EntityId;
+    predicate: string;
+    object: EntityId | { literal: string };
+    qualifier?: string | null;
+    start?: number | null;
+    end?: number | null;
+    layer?: "world" | "channel";
+    knowledge_scope?: string;
+    modality?: "asserted" | "believed";
+    own?: boolean | null;
+  }>;
+  event_edges: Array<{ event_id: EventId; subject: EntityId; predicate: string; object: EntityId | { literal: string }; depth?: number }>;
+  conflicts: Array<Record<string, unknown>>;
+  as_entity?: EntityId | null;
+}
+
+// ───────── channel ─────────
+export type Preset = "screenwriter" | "trpg" | "custom";
+export interface PermissionMatrix {
+  preset: Preset;
+  director_channel: boolean;
+  narrator: boolean;
+  adjudication: boolean;
+  ooc_channel: boolean;
+  private_channel: boolean;
+  direction_kind: "destination" | "obstacle";
+  agent_persona_kind: "character" | "player";
+  driver_label: string;
+}
+export interface ChannelSettings {
+  tier_overrides: Record<string, string>;
+  /** null = 继承安装策略 */
+  parallel_limit: number | null;
+  rounds_default: number;
+  quote_before_run: boolean | null;
+  cue_level_default?: "none" | "observable_cue";
+  semantic_conflicts: boolean;
+  cue_on_failure?: string;
+  adjudication?: { reveal: string; rules_engine: string };
+  insight?: { suspension_threshold: number; dead_fact_threshold: number };
+  [k: string]: unknown;
+}
+export interface Channel {
+  id: ChannelId;
+  world_id: WorldId;
+  title: string;
+  permissions: PermissionMatrix;
+  status: "active" | "completed" | "archived";
+  settings: ChannelSettings;
+  created_at: string;
+  updated_at: string;
+}
+/** GET /channels、GET/POST/PATCH /channels/{id} 的形状（角色视图下无 usage / settings） */
+export interface ChannelSummary extends Omit<Channel, "settings"> {
+  settings?: ChannelSettings;
+  canon_branch_id: BranchId | null;
+  canon_depth: number;
+  branch_count: number;
+  active_branch_count: number;
+  key_act_count: number;
+  usage?: UsageAggregate | null;
+}
+
+export type Occupant =
+  | { kind: "agent"; model_tier_override?: string | null; persona_kind?: string; player_persona?: unknown }
+  | { kind: "human"; principal_id?: PrincipalId }
+  | { kind: "vacant" };
+export interface Seat {
+  /** 角色视图下 occupant 只有 kind */
+  id: SeatId;
+  channel_id: ChannelId;
+  role: "character" | "driver";
+  entity_id?: EntityId | null;
+  entity?: { id: EntityId; name: string; summary?: string; avatar_ref?: MediaId | null } | null;
+  occupant: Occupant;
+  sort_order: number;
+  created_at?: string;
+}
+
+export interface SubChannel {
+  id: SubChannelId;
+  channel_id: ChannelId;
+  act_id: ActId;
+  kind: "private" | "director" | "adjudication" | "ooc";
+  member_seat_ids: SeatId[];
+  status: "open" | "closed";
+  opened_by: "driver" | "agent_request";
+  cue_level: "none" | "observable_cue";
+  place_hint?: string | null;
+  summary_event_id?: EventId | null;
+  events?: Event[];
+}
+
+export type EventKind =
+  | "narration" | "speech" | "action" | "direction_note" | "degraded_summary"
+  | "adjudication_process" | "adjudication_result" | "ooc" | "system" | "request";
+export interface Event {
+  id: EventId;
+  channel_id: ChannelId;
+  sub_channel_id?: SubChannelId | null;
+  sub_channel?: { id: SubChannelId; kind: SubChannel["kind"] } | null;
+  act_id: ActId;
+  seq: number;
+  kind: EventKind;
+  author: { seat_id: SeatId } | { role: "driver" } | { role: "system" };
+  content: { text: string; structured?: Triple | null };
+  audience_seat_ids: SeatId[];
+  run_id?: RunId | null;
+  created_at: string;
+  /** dto 附带：= content.text */
+  text?: string;
+  structured?: Triple | null;
+  sub_channel_kind?: SubChannel["kind"] | null;
+}
+export interface ScreenBlock {
+  act: Act;
+  events: Event[];
+  /** 仅作者视图 */
+  is_key_act?: boolean;
+  present_seat_ids?: SeatId[];
+}
+export interface ScreenView {
+  branch_id?: BranchId;
+  acts: ScreenBlock[];
+}
+
+// ───────── timeline ─────────
+export interface Act {
+  id: ActId;
+  channel_id: ChannelId;
+  parent_act_id?: ActId | null;
+  depth: number;
+  branch_id: BranchId;
+  status: "draft" | "committed" | "discarded";
+  title?: string | null;
+  scene?: { time?: string; place?: string; setting?: string } | null;
+  committed_at?: string | null;
+  created_at?: string;
+}
+export interface Branch {
+  id: BranchId;
+  channel_id: ChannelId;
+  name: string;
+  tip_act_id?: ActId | null;
+  forked_from_act_id?: ActId | null;
+  draft_act_id?: ActId | null;
+  status: "active" | "abandoned";
+  created_at?: string;
+  updated_at?: string;
+}
+export interface TimelineBranch extends Branch {
+  line_kind: "canon" | "parallel" | "aside";
+}
+export interface TimelineAct extends Act {
+  is_key_act: boolean;
+  usage?: Usage | null;
+  has_draft?: boolean;
+  /** 方向文本摘要 */
+  direction?: string | null;
+}
+export interface TimelineView {
+  channel_id: ChannelId;
+  canon_branch_id: BranchId;
+  root_act_id?: ActId | null;
+  roots: ActId[];
+  branches: TimelineBranch[];
+  acts: TimelineAct[];
+}
+export interface RedraftResult {
+  branch: Branch;
+  draft_act: Act;
+  record: ActRecord;
+}
+
+// ───────── rehearsal ─────────
+export interface Direction {
+  text: string;
+  granularity: "intent" | "scene";
+  kind?: "destination" | "obstacle";
+  placeholders?: Array<{ function: string; target?: EntityId }>;
+  axis?: "information" | "agency" | "life" | "outcome" | "cost" | "none" | null;
+  looks_like_dialogue?: boolean;
+  hints?: string[];
+}
+export interface DirectionSuggestions {
+  axis: string;
+  suggestions: Array<{ axis_value: string; text: string }>;
+}
+export interface ActPlan {
+  phases: Array<{ scope: "main" | SubChannelId; rounds: number; seat_order: SeatId[] }>;
+  turn_policy: "round_robin" | "director_picks";
+  pause_each_round: boolean;
+  rounds_default: number;
+  options?: Record<string, boolean>;
+}
+export interface Usage {
+  calls?: number;
+  tokens_in?: number;
+  tokens_out?: number;
+  cost_usd_micros: number;
+}
+export interface Summary {
+  achievement: Array<{ goal: string; status: "achieved" | "partial" | "missed"; evidence_event_ids: EventId[] }>;
+  deviations: Array<{
+    kind: "within_direction" | "outside_direction";
+    text: string;
+    evidence_event_ids: EventId[];
+    disposition?: "keep_as_thread" | "redo" | null;
+  }>;
+  candidates?: unknown[];
+  facts_invoked?: FactId[];
+  model?: string;
+  usage?: Usage | null;
+}
+export interface ActRecord {
+  act_id: ActId;
+  direction: Direction;
+  present_seat_ids: SeatId[];
+  kind: "rehearsal" | "tidy";
+  plan?: ActPlan | null;
+  summary?: Summary | null;
+  usage?: Usage | null;
+  is_key_act: boolean;
+}
+export type RunStatus = "queued" | "running" | "awaiting_human" | "succeeded" | "failed" | "cancelled";
+export interface Run {
+  id: RunId;
+  act_id: ActId;
+  channel_id: ChannelId;
+  branch_id: BranchId;
+  status: RunStatus;
+  plan?: ActPlan;
+  cursor?: { phase_index: number; round: number; seat_id: SeatId } | null;
+  awaiting?: { seat_id: SeatId; since: string; options: Array<"skip" | "let_agent"> } | null;
+  first_seq?: number | null;
+  last_seq?: number | null;
+  usage?: Usage | null;
+  error?: { code: string; message?: string; stage?: "perform" | "summary" } | null;
+  started_at?: string | null;
+  ended_at?: string | null;
+}
+export interface FactCandidate {
+  id: CandidateId;
+  act_id: ActId;
+  statement: string;
+  structured?: Triple | null;
+  gate1_reason?: string;
+  source_event_ids: EventId[];
+  author_role: "driver" | "seat" | "importer";
+  default_layer: "world" | "channel";
+  default_known_by: EntityId[];
+  status: "pending" | "adopted" | "discarded" | "conflicted";
+  conflict_ids: ConflictId[];
+  duplicate_of_fact_id?: FactId | null;
+}
+export interface Conflict {
+  id: ConflictId;
+  channel_id: ChannelId;
+  act_id: ActId;
+  candidate_id: CandidateId;
+  existing_fact_id: FactId;
+  kind: "structural" | "semantic";
+  status: "open" | "resolved";
+  resolution?: { choice: ConflictChoice; resolved_at: string } | null;
+  note?: string | null;
+  /** GET /channels/{id}/conflicts 附带 */
+  existing_fact?: Fact | null;
+  candidate?: FactCandidate | null;
+  existing_born_depth?: number | null;
+}
+export interface DecisionResult {
+  draft_act_id?: ActId | null;
+  draft_opened?: boolean;
+}
+export type AdoptResult = FactCandidate & DecisionResult;
+export interface ResolveResult extends DecisionResult {
+  conflict: Conflict;
+  candidate: FactCandidate;
+}
+export type PickResult = Fact & DecisionResult;
+export type ConflictChoice = "keep_existing" | "take_new" | "both_as_claim" | "both_hold";
+export interface Reminder {
+  id: ReminderId;
+  channel_id: ChannelId;
+  act_id: ActId;
+  timing: "pre" | "post";
+  kind: "co_presence_relation" | "suspended_item" | "open_thread" | "related_history";
+  text: string;
+  fact_ids: FactId[];
+  entity_ids: EntityId[];
+  annotation_id?: AnnotationId | null;
+  status: "shown" | "dismissed" | "used";
+}
+export interface Annotation {
+  id: AnnotationId;
+  channel_id: ChannelId;
+  act_id: ActId;
+  kind: "thread" | "note";
+  text: string;
+  refs: { event_ids: EventId[]; fact_ids: FactId[] };
+  status: "open" | "resolved";
+  resolved_act_id?: ActId | null;
+}
+export interface Quote {
+  calls: Array<{ purpose: string; model: string; count?: number; est_tokens_in: number; est_tokens_out: number; est_usd_micros: number }>;
+  total_usd_micros: number;
+  basis: "history" | "default";
+  parallel_factor: 1 | 2;
+}
+export interface ActDetail {
+  act: Act;
+  record: ActRecord;
+  runs: Run[];
+  candidates: FactCandidate[];
+  conflicts: Conflict[];
+  reminders: Reminder[];
+  quote?: Quote | null;
+  capabilities: { can_run: boolean; can_commit: boolean; can_redo: boolean; blockers: string[] };
+}
+export interface SummaryTask {
+  task_id: TaskId;
+  run_id: RunId;
+}
+/** as_seat 下的 GET /acts/{id}（01-rest-api §12）。 */
+export interface ActDetailRestricted {
+  act: Act;
+  record: { present_seat_ids: SeatId[]; kind: ActRecord["kind"] };
+  runs: Run[];
+  awaiting?: { seat_id: SeatId } | null;
+}
+export type AnyActDetail = ActDetail | ActDetailRestricted;
+export const isFullActDetail = (d: AnyActDetail): d is ActDetail => "capabilities" in d;
+
+export interface NewActBody {
+  direction: Pick<Direction, "text" | "granularity" | "placeholders" | "axis">;
+  present_seat_ids: SeatId[];
+  title?: string;
+  scene?: Act["scene"];
+  is_key_act?: boolean;
+}
+
+// ───────── insight ─────────
+export interface BranchHead {
+  branch_id: BranchId;
+  name: string;
+  tip_act_id?: ActId | null;
+  depth: number;
+}
+export interface FactBrief {
+  fact_id: FactId;
+  statement: string;
+}
+export interface Comparison {
+  channel_id: ChannelId;
+  fork_act_id: ActId | null;
+  fork_depth: number;
+  a: BranchHead;
+  b: BranchHead;
+  per_depth_diff: Array<{ depth: number; count: number }>;
+  terminal_diffs: Array<{ entity_id: EntityId | null; a_facts: FactBrief[]; b_facts: FactBrief[] }>;
+  exclusive_events: Array<{ branch_id: BranchId; act_id: ActId; act_depth: number; event_id: EventId; fact_ids: FactId[] }>;
+  fates: Array<{ entity_id: EntityId; a_status: string | null; b_status: string | null }>;
+  note?: string | null;
+}
+export interface Suspension {
+  subject_kind: "entity" | "fact";
+  subject_id: string;
+  label: string;
+  introduced_act_id: ActId | null;
+  introduced_depth: number;
+  last_referenced_act_id?: ActId | null;
+  last_referenced_depth: number;
+  suspended_for: number;
+}
+export interface OocSignal {
+  event_id: EventId;
+  tag: "stuck" | "bored" | "confused" | "meta";
+  quote: string;
+}
+export interface Diagnostics {
+  channel_id: ChannelId;
+  branch_id: BranchId;
+  tip_act_id: ActId | null;
+  computed_at: string;
+  decay: Array<{ fork_act_id: ActId | null; fork_depth: number; branch_id: BranchId; other_branch_id: BranchId; per_depth_diff: Array<{ depth: number; count: number }> }>;
+  suspensions: Suspension[];
+  dead_facts: Suspension[];
+  dead_facts_excluded?: number;
+  open_conflicts: { count: number; conflict_ids: ConflictId[] };
+  ooc_signals: OocSignal[];
+  ooc_unclassified?: number;
+  thresholds?: { suspension: number; dead_fact: number };
+  note?: string | null;
+}
+
+// ───────── export / import ─────────
+export type ExportFormat = "json" | "bundle" | "markdown" | "html" | "pdf" | "foundry";
+export interface ExportJob {
+  id: ExportJobId;
+  kind: "module" | "script";
+  target: { world_id?: WorldId; branch_id?: BranchId };
+  format: ExportFormat;
+  options?: Record<string, unknown>;
+  status: "queued" | "rendering" | "ready" | "failed";
+  artifact_ref?: string | null;
+  error?: { code: string; message?: string } | null;
+}
+export interface ImportItem {
+  id: string;
+  job_id: ImportJobId;
+  kind: "entity" | "fact";
+  payload: { name?: string; kind?: string; statement?: string; summary?: string; [k: string]: unknown };
+  chunk_index?: number | null;
+  source_excerpt?: string | null;
+  status: "proposed" | "accepted" | "rejected" | "conflicted";
+  reason?: string | null;
+  conflict?: { existing_fact_id: FactId; kind: string } | null;
+}
+export interface ImportJob {
+  id: ImportJobId;
+  kind: "module" | "rulebook" | "script";
+  mode?: "new_world" | "merge";
+  status: "uploaded" | "parsing" | "proposed" | "accepting" | "done" | "failed";
+  world_id?: WorldId | null;
+  stats?: Partial<Record<
+    | "chunks_total" | "chunks_done" | "chunks_failed" | "items_proposed" | "items_accepted"
+    | "items_rejected" | "items_conflicted" | "entities_created" | "facts_created",
+    number
+  >>;
+  items?: ImportItem[];
+  next_cursor?: string | null;
+  counts?: Record<string, number>;
+  /** POST /imports/module 附带 */
+  hint?: string | null;
+  error?: { code: string; message?: string } | null;
+}
+
+// ───────── models / usage / settings ─────────
+export interface ModelSpec {
+  id: string;
+  provider: string;
+  tier: "strong" | "standard" | "cheap" | "local";
+  context_window?: number;
+  price_in?: number;
+  price_out?: number;
+  capabilities?: string[];
+  local?: boolean;
+  availability?: Availability | null;
+}
+export interface Availability {
+  ok: boolean;
+  latency_ms?: number | null;
+  detail?: string | null;
+  checked_at?: string;
+}
+export interface UsageAggregate {
+  calls: number;
+  tokens_in: number;
+  tokens_out: number;
+  cost_usd_micros: number;
+  cost_unknown?: boolean;
+  by_purpose?: Array<{ purpose: string; calls: number; tokens_in?: number; tokens_out?: number; cost_usd_micros: number }>;
+  by_modality?: Array<{ modality: string; calls?: number; cost_usd_micros: number }>;
+  records?: Array<Record<string, unknown>>;
+}
+export interface ProviderView {
+  name: string;
+  kind?: string;
+  key_source?: string | null;
+  base_url?: string | null;
+  key_masked?: string | null;
+  has_key: boolean;
+  kinds?: Array<"text" | "media">;
+  availability?: Availability | null;
+}
+export interface ProvidersView {
+  providers: ProviderView[];
+}
+export interface ProviderInput {
+  name: string;
+  base_url?: string;
+  api_key?: string;
+  kinds?: Array<"text" | "media">;
+}
+export interface ProviderTestResult {
+  ok: boolean;
+  latency_ms?: number;
+  detail?: string;
+  kinds_tested?: string[];
+}
+export interface RoutingPolicy {
+  purpose_tier: Record<string, string>;
+  tier_model: Record<string, string>;
+  [k: string]: unknown;
+}
+export interface Preferences {
+  theme?: string;
+  avatar_ref?: MediaId | null;
+  currency: string;
+  fx_rate?: number | null;
+  language?: string;
+  display_name?: string;
+}
+export type Policy = Record<string, unknown>;
+export interface Principal {
+  id: PrincipalId;
+  kind: "owner" | "guest";
+  display_name: string;
+  avatar_ref?: MediaId | null;
+  created_at?: string;
+}
+/** GET /me */
+export interface Me {
+  principal: Principal;
+  view: "author" | "seat";
+  seat_id: SeatId | null;
+  entity_id: EntityId | null;
+  is_guest: boolean;
+  capabilities: string[];
+}
+export interface Invite {
+  id: string;
+  channel_id: ChannelId;
+  seat_id: SeatId;
+  expires_at?: string | null;
+  claimed_by?: PrincipalId | null;
+}
+export interface InviteCreated {
+  invite: Invite;
+  url: string;
+}
+
+// ───────── media ─────────
+export type MediaRole = "portrait" | "scene" | "cover" | "bgm" | "ambience" | "sfx" | "voice" | "reference" | "other";
+export interface MediaAsset {
+  id: MediaId;
+  world_id: WorldId | null;
+  kind: "image" | "audio";
+  role: MediaRole;
+  mime: string;
+  size_bytes: number;
+  width?: number;
+  height?: number;
+  duration_ms?: number;
+  title: string;
+  caption?: string;
+  tags: string[];
+  provenance: {
+    kind: "uploaded" | "generated" | "imported" | "sample";
+    generation_id?: GenerationId;
+    model?: string;
+    provider?: string;
+    prompt_snapshot?: { text: string; negative?: string; seed?: number; style_preset_name?: string };
+    import_job_id?: ImportJobId;
+    license_note?: string;
+  };
+  status: "active" | "archived";
+  created_at: string;
+  updated_at: string;
+  content_url: string;
+  thumb_url?: string;
+  created?: boolean;
+}
+export interface MediaBinding {
+  id: BindingId;
+  world_id?: WorldId;
+  asset_id: MediaId;
+  target: { kind: "world" | "entity" | "channel" | "act" | "fact"; id: string };
+  slot: "cover" | "scene" | "bgm" | "ambience" | "gallery" | "illustration";
+  knowledge?: Knowledge | null;
+  sort_order?: number;
+}
+export interface ResolvedSlot {
+  slot?: string;
+  asset_id: MediaId;
+  binding_id: BindingId;
+  source_kind: "act" | "entity" | "channel" | "world";
+  source_id: string;
+}
+export interface SlotView {
+  cover?: ResolvedSlot | null;
+  scene?: ResolvedSlot | null;
+  bgm?: ResolvedSlot | null;
+  ambience?: ResolvedSlot | null;
+}
+export type MediaPurpose = "portrait" | "scene" | "cover" | "bgm" | "ambience" | "sfx" | "voice";
+export interface StylePreset {
+  id: StylePresetId;
+  world_id: WorldId;
+  name: string;
+  prompt_prefix: string;
+  prompt_suffix: string;
+  negative?: string | null;
+  model?: string | null;
+  options: Record<string, unknown>;
+  reference_asset_ids: MediaId[];
+  is_default: boolean;
+}
+export interface PromptDraft {
+  text: string;
+  negative?: string | null;
+  sources: { entity_ids: EntityId[]; fact_ids: FactId[]; act_id?: ActId | null };
+  style_preset_id?: StylePresetId | null;
+  polished: boolean;
+  user_edited?: boolean;
+  llm_calls: number;
+}
+export interface MediaQuote {
+  lines: Array<{ purpose: string; model: string; count: number; unit: string; units: number; est_usd_micros: number; cost_unknown: boolean }>;
+  total_usd_micros: number;
+  cost_unknown: boolean;
+}
+export interface GenerationJob {
+  id: GenerationId;
+  world_id: WorldId;
+  purpose: MediaPurpose;
+  prompt: { text: string; negative?: string | null; seed?: number | null };
+  style_preset_id?: StylePresetId | null;
+  model?: string | null;
+  count: number;
+  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+  progress: { stage: string; done: number; total: number };
+  output_asset_ids: MediaId[];
+  usage?: Record<string, unknown> | null;
+  quote?: MediaQuote | null;
+  error?: { code: string; reason?: string; message?: string } | null;
+  title_hint?: string;
+  created_at: string;
+}
+
+// ───────── SSE ─────────
+export interface Envelope<T> {
+  id: string;
+  ts: string;
+  channel_id?: ChannelId;
+  world_id?: WorldId;
+  branch_id?: BranchId;
+  act_id?: ActId;
+  run_id?: RunId;
+  payload: T;
+}
+export type StreamEvent =
+  | { type: "act.opened" | "act.committed" | "act.discarded"; data: Envelope<Record<string, unknown>> }
+  | { type: "run.started" | "run.succeeded" | "run.failed" | "run.cancelled"; data: Envelope<Run> }
+  | { type: "run.progress"; data: Envelope<{ cursor: unknown; phase_scope: string; round: number; seat_id: SeatId | null }> }
+  | { type: "run.awaiting_human"; data: Envelope<{ seat_id: SeatId; options: Array<"skip" | "let_agent"> }> }
+  | { type: "event.appended"; data: Envelope<Event> }
+  | { type: "subchannel.opened"; data: Envelope<SubChannel> }
+  | { type: "subchannel.closed"; data: Envelope<{ sub_channel?: SubChannel; summary_event?: Event | null }> }
+  | { type: "summary.ready"; data: Envelope<Summary> }
+  | { type: "candidate.decided" | "conflict.resolved" | "reminder.raised"; data: Envelope<Record<string, unknown>> }
+  | { type: "fact.created" | "fact.terminated"; data: Envelope<Record<string, unknown>> }
+  | { type: "branch.created" | "branch.updated" | "canon.changed"; data: Envelope<Record<string, unknown>> }
+  | { type: "usage.updated"; data: Envelope<{ act_id?: ActId | null; branch_id?: BranchId | null; cost_usd_micros?: number }> }
+  | { type: "seat.changed"; data: Envelope<Partial<Seat> & { seat_id?: SeatId }> }
+  | { type: "export.ready"; data: Envelope<Record<string, unknown>> }
+  | { type: "media.created" | "media.updated" | "media.archived" | "binding.changed"; data: Envelope<Record<string, unknown>> }
+  | { type: "generation.progress" | "generation.succeeded" | "generation.failed" | "generation.cancelled"; data: Envelope<Record<string, unknown>> }
+  | { type: "heartbeat"; data: Envelope<Record<string, never>> }
+  | { type: "stream.resync"; data: Envelope<{ reason: "evicted" | "restarted" }> };
+
+export type WorldStreamEvent =
+  | { type: "import.progress"; data: Envelope<{ job_id: ImportJobId; done: number; total: number; stage: string }> }
+  | { type: "fact.created"; data: Envelope<Fact> }
+  | { type: "fact.terminated"; data: Envelope<FactTermination> }
+  | { type: "media.created" | "media.updated" | "media.archived" | "binding.changed"; data: Envelope<Record<string, unknown>> }
+  | { type: "generation.progress" | "generation.succeeded" | "generation.failed" | "generation.cancelled"; data: Envelope<Record<string, unknown>> }
+  | { type: "heartbeat"; data: Envelope<Record<string, never>> }
+  | { type: "stream.resync"; data: Envelope<{ reason: "evicted" | "restarted" }> };

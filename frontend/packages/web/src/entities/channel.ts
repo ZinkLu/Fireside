@@ -1,0 +1,130 @@
+import type {
+  ActDetailRestricted, AnyActDetail, Annotation, ChannelSettings, ChannelSummary, Comparison, Conflict, Diagnostics,
+  Event, Me, PermissionMatrix, ScreenView, Seat, SlotView, TimelineView, UsageAggregate,
+} from "@fireside/api-client";
+import { useQuery } from "@tanstack/react-query";
+import { useClient } from "../shared/api/client";
+import { qk, type AwaitingState, type RunProgressState } from "../shared/api/qk";
+import { useChannelScope } from "../shared/view/channelScope";
+
+export function useMe() {
+  const c = useClient();
+  return useQuery({ queryKey: qk.me(), queryFn: () => c.GET<Me>("/me"), staleTime: 60_000 });
+}
+export function useChannels(worldId?: string) {
+  const c = useClient();
+  return useQuery({ queryKey: qk.channels(worldId), queryFn: () => c.GET<ChannelSummary[]>("/channels", { query: { world: worldId } }) });
+}
+export function useChannel(id: string) {
+  const c = useClient();
+  return useQuery({ queryKey: qk.channel(id), queryFn: () => c.GET<ChannelSummary>(`/channels/${id}`) });
+}
+export function useSeats() {
+  const c = useClient();
+  const { channelId, asSeat } = useChannelScope();
+  return useQuery({ queryKey: qk.seats(channelId, asSeat), queryFn: () => c.GET<Seat[]>(`/channels/${channelId}/seats`) });
+}
+export function usePermissions(channelId: string) {
+  const c = useClient();
+  return useQuery({ queryKey: qk.permissions(channelId), queryFn: () => c.GET<PermissionMatrix>(`/channels/${channelId}/permissions`) });
+}
+export function useChannelSettings(channelId: string) {
+  const c = useClient();
+  return useQuery({ queryKey: qk.channelSettings(channelId), queryFn: () => c.GET<ChannelSettings>(`/channels/${channelId}/settings`) });
+}
+/** 作者专用 */
+export function useTimeline(enabled = true) {
+  const c = useClient();
+  const { channelId, viewMode } = useChannelScope();
+  return useQuery({
+    queryKey: qk.timeline(channelId),
+    queryFn: () => c.GET<TimelineView>(`/channels/${channelId}/timeline`),
+    enabled: enabled && viewMode.kind === "author",
+  });
+}
+/** branch 为空时由服务端取正传。 */
+export function useScreen(branch: string | undefined, enabled = true) {
+  const c = useClient();
+  const { channelId, asSeat } = useChannelScope();
+  return useQuery({
+    queryKey: qk.screen(channelId, branch ?? "canon", asSeat),
+    queryFn: () => c.GET<ScreenView>(`/channels/${channelId}/screen`, { query: { branch } }),
+    enabled,
+  });
+}
+export function useActDetail(actId: string | null | undefined) {
+  const c = useClient();
+  const { asSeat } = useChannelScope();
+  return useQuery({
+    queryKey: qk.act(actId ?? "", asSeat),
+    queryFn: () => c.GET<AnyActDetail>(`/acts/${actId}`),
+    enabled: Boolean(actId),
+  });
+}
+export type { ActDetailRestricted };
+export function useRequests(actId: string | undefined) {
+  const c = useClient();
+  const { viewMode } = useChannelScope();
+  return useQuery({
+    queryKey: qk.requests(actId ?? ""),
+    queryFn: () => c.GET<Event[]>(`/acts/${actId}/requests`),
+    enabled: Boolean(actId) && viewMode.kind === "author",
+  });
+}
+export function useConflicts(channelId: string) {
+  const c = useClient();
+  return useQuery({
+    queryKey: qk.conflicts(channelId),
+    queryFn: () => c.GET<Conflict[]>(`/channels/${channelId}/conflicts`, { query: { status: "open" } }),
+  });
+}
+export function useCompare(channelId: string, a: string, b: string) {
+  const c = useClient();
+  return useQuery({
+    queryKey: qk.compare(channelId, a, b),
+    queryFn: () => c.GET<Comparison>(`/channels/${channelId}/compare`, { query: { a, b } }),
+    enabled: Boolean(a && b && a !== b),
+  });
+}
+export function useDiagnostics(channelId: string, branch: string | undefined) {
+  const c = useClient();
+  return useQuery({
+    queryKey: qk.diagnostics(channelId, branch ?? ""),
+    queryFn: () => c.GET<Diagnostics>(`/channels/${channelId}/diagnostics`, { query: { branch } }),
+    enabled: Boolean(branch),
+  });
+}
+export function useChannelUsage(channelId: string, enabled: boolean) {
+  const c = useClient();
+  return useQuery({
+    queryKey: qk.usage(channelId),
+    queryFn: () => c.GET<UsageAggregate>(`/channels/${channelId}/usage`),
+    enabled,
+  });
+}
+/** 由 SSE 写入的本地状态 */
+export function useAwaiting() {
+  const { channelId, asSeat } = useChannelScope();
+  return useQuery<AwaitingState | null>({ queryKey: qk.awaiting(channelId, asSeat), queryFn: () => null, staleTime: Infinity, gcTime: Infinity });
+}
+export function useRunProgress() {
+  const { channelId, asSeat } = useChannelScope();
+  return useQuery<RunProgressState | null>({ queryKey: qk.runProgress(channelId, asSeat), queryFn: () => null, staleTime: Infinity, gcTime: Infinity });
+}
+
+export function useAnnotations(channelId: string, enabled: boolean) {
+  const c = useClient();
+  return useQuery({
+    queryKey: qk.annotations(channelId),
+    queryFn: () => c.GET<Annotation[]>(`/channels/${channelId}/annotations`, { query: { status: "open" } }),
+    enabled,
+  });
+}
+export function useSlots(actId: string | null | undefined) {
+  const c = useClient();
+  const { channelId, asSeat } = useChannelScope();
+  return useQuery({
+    queryKey: ["slots", channelId, actId ?? "", asSeat],
+    queryFn: () => c.GET<SlotView>(`/channels/${channelId}/slots`, { query: { act: actId ?? undefined } }),
+  });
+}

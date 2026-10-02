@@ -1,6 +1,2 @@
-export * from "./channel";
-export * from "./diagnosis";
-export * from "./export";
-export * from "./rehearsal";
-export * from "./timeline";
-export * from "./world";
+// 已废弃：旧原型代码，保留为空模块。
+export {};

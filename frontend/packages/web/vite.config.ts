@@ -5,9 +5,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      // 后端 uvicorn 默认 :8000
-      "/api": "http://localhost:8000",
-      "/health": "http://localhost:8000",
+      // 后端 uvicorn 默认 :8000；前缀 /api/v1
+      "/api": "http://127.0.0.1:8000",
     },
   },
 });
