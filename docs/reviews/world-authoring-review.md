@@ -10,7 +10,7 @@
 - 产品设计：[世界观构建与创作助手](../../design/20-frontend/10-world-authoring.md)
 - 后端设计：[Authoring 架构与接口](../../design/10-backend/21-authoring.md)
 
-创建 worktree 时已将原工作区未提交内容复制为基线提交 `1e0be1c`。只审阅本次功能可运行 `git diff 1e0be1c..HEAD`。原分支与原工作区未修改；合并前需用户确认，并重新核对原工作区期间产生的改动。
+创建 worktree 时已将原工作区未提交内容复制为基线提交 `1e0be1c`，首个功能提交为 `b7139c7`。随后仅在此 worktree 同步原分支的 `fe02bd1`，解决与事件图谱及共享界面的冲突；补上助手修改实体后事件图谱的缓存刷新。审阅当前功能增量可运行 `git diff fe02bd1..HEAD`；历史首版可用 `git diff 1e0be1c..b7139c7`。原分支与原工作区未被本任务修改；合并回原分支前仍需用户确认。
 
 预览使用单独的 `/private/tmp/fireside-authoring-review` 数据目录和 `test` 模型，未读取或修改正式世界库。示例世界保留两个通过界面采纳的词条、一段可恢复的助手会话，以及一个待审阅的五项世界框架提案。测试模型返回固定示例，只能验证流程；实际创作质量需要接入正式文字模型后评估。
 
@@ -36,17 +36,17 @@
 
 | 验证 | 结果 |
 | --- | --- |
-| 后端完整 pytest | 443 passed |
+| 后端完整 pytest | 467 passed |
 | 创作助手集成测试 | 32 passed，已计入上项 |
 | 搜索适配器测试 | 10 passed，已计入上项 |
 | 导入包测试 | 23 passed，已计入上项 |
-| 前端 Node 单元测试 | 34 passed，其中创作提案 7 项 |
+| 前端 Node 单元测试 | 40 passed，其中创作提案 7 项、事件图谱 6 项 |
 | 前端 TypeScript / ESLint / production build | 通过 |
 | OpenAPI 导出 | 已刷新 `frontend/openapi.json` |
 | 真实联网冒烟 | Wikipedia 英文检索 The Lord of the Rings，返回 5 条真实来源 |
 | 浏览器操作 | 新世界、词条编辑与采纳、选词建条、只读查询、刷新恢复、五项框架提案、桌面及 390px 移动布局通过；浏览器无 error 日志 |
 
-全量后端测试有 11 条非失败 warning：10 条来自现有 Anthropic provider 测试所用模型的废弃提示，1 条来自 adjudication 测试关闭事件循环时的 aiosqlite 后台线程。无测试失败。
+集成后的全量后端测试有 10 条非失败 warning，均来自现有 Anthropic provider 测试所用模型的废弃提示。无测试失败。
 
 ## 当前边界
 

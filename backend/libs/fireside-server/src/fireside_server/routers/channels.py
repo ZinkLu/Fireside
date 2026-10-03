@@ -5,11 +5,20 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any, Literal
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 from fireside_channel.application.channels import SeatSpec
-from fireside_channel.domain.model import Channel, ChannelSettings, Occupant, PlayerPersona
+from fireside_channel.domain.event_graph import (
+    EDGE_KINDS,
+    EventGraphDirection,
+    EventGraphEdgeKind,
+    EventGraphEntity,
+    EventGraphOptions,
+    EventGraphSearchContext,
+    EventGraphView,
+)
+from fireside_channel.domain.model import Channel, ChannelSettings, EventKind, Occupant, PlayerPersona
 from fireside_channel.domain.permissions.matrix import PermissionMatrix
-from fireside_kernel.errors import NotFound, VisibilityDenied
+from fireside_kernel.errors import NotFound, ValidationError, VisibilityDenied
 from fireside_llm import UsageQuery
 from fireside_store import SqlRepositories
 from fireside_store.codec import from_jsonable
@@ -348,6 +357,89 @@ async def screen(
             item["present_seat_ids"] = list(rec.present_seat_ids)
         out.append(item)
     return {"branch_id": branch_id, "acts": out}
+
+
+@router.get("/channels/{channel_id}/event-graph", operation_id="channels_event_graph", response_model=EventGraphView)
+async def event_graph(
+    channel_id: str,
+    branch: str | None = None,
+    focus: str | None = None,
+    hops: int = Query(default=1, ge=0, le=3),
+    direction: EventGraphDirection = "both",
+    edge_kinds: list[EventGraphEdgeKind] | None = Query(default=None),
+    from_depth: int | None = Query(default=None, ge=0),
+    to_depth: int | None = Query(default=None, ge=0),
+    limit: int = Query(default=160, ge=1, le=300),
+    q: str | None = Query(default=None, max_length=500),
+    kind: EventKind | None = None,
+    author: str | None = None,
+    c: Container = Depends(get_container),
+    channels: ChannelService = Depends(channel_service),
+    timeline: TimelineService = Depends(timeline_service),
+    queries: ChannelQueryService = Depends(channel_query_service),
+    view: View = Depends(view_dep),
+) -> EventGraphView:
+    """当前线（包含草稿）的可见事件图；先后 / 参与 / 明确关系分别表达，不推断因果。"""
+    ensure_view_channel(view, channel_id)
+    if from_depth is not None and to_depth is not None and from_depth > to_depth:
+        raise ValidationError("起始幕不能晚于结束幕")
+    async with read(c) as u:
+        channel = await channels.get_channel(channel_id)
+        timeline_state = await timeline.get_timeline(channel_id)
+        branch_id = branch or timeline_state.canon_branch_id
+        if branch_id is None:
+            raise NotFound("branch", channel_id)
+        selected_branch = await timeline.get_branch(branch_id)
+        if selected_branch.channel_id != channel_id:
+            raise NotFound("branch", branch_id)
+        lineage = await timeline.branch_lineage(branch_id)
+        entities = await u.entities.list(channel.world_id, include_archived=True)
+        seats = await u.seats.by_channel(channel_id)
+        entity_names = {entity.id: entity.name for entity in entities}
+        driver_label = channel.permissions.driver_label or "驱动席"
+        author_names = {
+            seat.id: driver_label if seat.role == "driver" else entity_names.get(seat.entity_id or "", "未命名席位")
+            for seat in seats
+        }
+        author_names.update({"role:driver": driver_label, "role:system": "系统"})
+        return await queries.event_graph(
+            branch_id=branch_id,
+            act_ids=[act.id for act in lineage],
+            depth_of={act.id: act.depth for act in lineage},
+            entities=[
+                EventGraphEntity(id=entity.id, name=entity.name, kind=entity.kind, avatar_ref=entity.avatar_ref)
+                for entity in entities
+            ],
+            entity_of_seat={seat.id: seat.entity_id for seat in seats if seat.entity_id is not None},
+            as_seat=None if view.is_author else view.seat_id,
+            options=EventGraphOptions(
+                focus=focus,
+                hops=hops,
+                direction=direction,
+                edge_kinds=tuple(edge_kinds) if edge_kinds is not None else EDGE_KINDS,
+                from_depth=from_depth,
+                to_depth=to_depth,
+                limit=limit,
+                q=q,
+                kind=kind,
+                author=author,
+            ),
+            search_context=EventGraphSearchContext(
+                act_text={
+                    act.id: tuple(
+                        value
+                        for value in (
+                            act.title,
+                            act.scene.time if act.scene else None,
+                            act.scene.place if act.scene else None,
+                        )
+                        if value is not None
+                    )
+                    for act in lineage
+                },
+                author_names=author_names,
+            ),
+        )
 
 
 @router.get("/channels/{channel_id}/usage", operation_id="channels_usage")

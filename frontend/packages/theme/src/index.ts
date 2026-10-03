@@ -311,6 +311,14 @@ export function themeVariables(input: unknown = DEFAULT_THEME, mode: ThemeMode =
     "--fs-color-accent-border": mixColors(palette.surface, accent, 0.32),
     "--fs-color-focus": accent,
     "--fs-color-focus-ring": `${accent}40`,
+    // Graph roles inherit contrast-adjusted semantic colors in every story scope.
+    "--fs-color-graph-event": "var(--fs-color-accent)",
+    "--fs-color-graph-entity": "var(--fs-color-info)",
+    "--fs-color-graph-relation": "var(--fs-color-accent)",
+    "--fs-color-graph-participation": "var(--fs-color-info)",
+    "--fs-color-graph-temporal": "var(--fs-color-muted)",
+    "--fs-color-graph-edge": "var(--fs-color-muted)",
+    "--fs-color-graph-focus": "var(--fs-color-focus)",
     "--fs-color-selection": accent,
     "--fs-color-selection-text": accentText,
     "--fs-color-private": privateColor,
@@ -352,6 +360,8 @@ export function themeVariables(input: unknown = DEFAULT_THEME, mode: ThemeMode =
     "--fs-control-height": spec.density === "compact" ? "34px" : "40px",
     "--fs-duration-fast": "150ms",
     "--fs-duration-normal": "220ms",
+    "--fs-ease-standard": "cubic-bezier(0.2, 0, 0, 1)",
+    "--fs-ease-enter": "cubic-bezier(0.16, 1, 0.3, 1)",
     ...backgroundVariables(spec, mode),
   };
   for (const key of ["danger", "success", "warning", "info"] as const) {

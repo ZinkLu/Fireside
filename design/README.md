@@ -51,7 +51,10 @@ design/
 │   ├── 05-screens.md                  全部界面对象的模块设计（书房 / 舞台 / 平行线 / 对照 / 世界 / 诊断 / 导出 / 设置 / 导入 / 剧场）
 │   ├── 06-view-mode.md                作者视图 / 角色视图：前端如何配合服务端保证可见性
 │   ├── 07-testing.md                  前端测试策略（含禁用词校验）
-│   └── 08-story-themes.md             独立主题系统、故事配色生成、数据库模板与微调流程
+│   ├── 08-story-themes.md             独立主题系统、故事配色生成、数据库模板与微调流程
+│   ├── 09-ui-audit.md                 界面组件与文案审查
+│   ├── 10-event-graph.md              事件图谱 Schema、探索算法、主题颜色与动效
+│   └── 10-world-authoring.md          世界构建、小说导入、提案审阅与创作助手
 ├── 30-contracts/                      ← 前后端契约（契约先行）
 │   ├── 01-rest-api.md                 REST 资源与端点全表
 │   ├── 02-sse-events.md               实时事件流契约

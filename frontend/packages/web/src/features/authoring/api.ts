@@ -25,4 +25,4 @@ export function useAuthoringProposals(worldId: string) {
   const client = useAuthoringClient();
   return useQuery({ queryKey: authoringKeys.proposals(worldId), queryFn: () => client.GET<AuthoringProposal[]>(`/worlds/${worldId}/authoring/proposals`), enabled: Boolean(worldId) });
 }
-export const worldChangeKeys = (worldId: string) => [["worlds"], ["world", worldId], ["entities", worldId], ["facts", worldId], ["graph", worldId], ["authoring-session"], authoringKeys.proposals(worldId)];
+export const worldChangeKeys = (worldId: string) => [["worlds"], ["world", worldId], ["entities", worldId], ["facts", worldId], ["graph", worldId], ["eventGraph"], ["authoring-session"], authoringKeys.proposals(worldId)];
