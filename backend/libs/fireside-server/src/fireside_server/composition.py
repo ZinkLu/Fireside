@@ -6,108 +6,47 @@ import json
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import TYPE_CHECKING
 
-from fireside_channel.application import channels as ch
-from fireside_channel.domain.model import ChannelSettings, Occupant
+from fireside_channel.application import SeatSpec
+from fireside_channel.domain.model import Channel, ChannelSettings, Occupant
 from fireside_channel.domain.permissions.matrix import PermissionMatrix
-from fireside_rehearsal.application import acts as acts_uc
-from fireside_rehearsal.application.cast import RepoEntityProbe
-from fireside_rehearsal.domain.model import Placeholder
-from fireside_store import transaction_scope
-from fireside_timeline.application import service as tl
-from fireside_timeline.domain.model import Scene
+from fireside_channel.domain.ports import ChannelRepository
+from fireside_insight.domain.reminder import Reminder
+from fireside_ioc import BaseService
+from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed
+from fireside_rehearsal.application.acts import DirectionInput
+from fireside_rehearsal.domain.model import ActRecord, Placeholder
+from fireside_store import SqlRepositories, transaction_scope
+from fireside_timeline.domain.model import Act, Scene
 from fireside_world.domain.model import Origin
 from pydantic import TypeAdapter
+
+from fireside_server.config import FiresideConfig
+
+if TYPE_CHECKING:
+    from fireside_access.application import ViewResolverService
+    from fireside_channel.application import ChannelService
+    from fireside_import.application import ModuleLoaderService
+    from fireside_insight.application import ReminderService
+    from fireside_media.application import MediaRestoreService
+    from fireside_rehearsal.application import ActService, RepoEntityProbe
+    from fireside_timeline.application import TimelineService
 
 logger = logging.getLogger(__name__)
 
 
 class RepoParallelLimit:
-    """``channel.settings.parallel_limit ?? policy.parallel_limit``。"""
+    """``channel.settings.parallel_limit ?? policy.parallel_limit``（每次开幕带着当次的缺省值构造）。"""
 
-    def __init__(self, repos: Any, default: int) -> None:
-        self.repos, self.default = repos, default
+    def __init__(self, channels: ChannelRepository, default: int) -> None:
+        self.channels, self.default = channels, default
 
     async def limit_for(self, channel_id: str) -> int:
-        c = await self.repos.channels.get(channel_id)
+        c = await self.channels.get(channel_id)
         if c is not None and c.settings.parallel_limit:
             return c.settings.parallel_limit
         return self.default
-
-
-async def create_channel_with_timeline(
-    repos: Any,
-    *,
-    world_id: str,
-    title: str,
-    preset: str | None,
-    matrix: PermissionMatrix | None,
-    seats: Sequence[ch.SeatSpec],
-    settings: ChannelSettings | None,
-    owner_principal_id: str | None,
-    trpg_enabled: bool = True,
-) -> Any:
-    """一个 UoW：建剧本（驱动席 + 席位 + 矩阵）→ 建版本线（首条分支 = 正传）。"""
-    from fireside_kernel.errors import ErrorCode, PreconditionFailed
-
-    if not trpg_enabled and (preset == "trpg" or (matrix is not None and matrix.adjudication)):
-        raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, "跑团写法尚未在本安装开放")
-    if await repos.worlds.get(world_id) is None:
-        from fireside_kernel.errors import NotFound
-
-        raise NotFound("world", world_id)
-    c = await ch.create_channel(
-        repos,
-        RepoEntityProbe(repos),
-        world_id=world_id,
-        title=title,
-        preset=preset,
-        matrix=matrix,
-        seats=seats,
-        settings=settings,
-        owner_principal_id=owner_principal_id,
-    )
-    await tl.ensure_timeline(repos, c.id)
-    logger.info("channel with timeline created channel=%s", c.id)
-    return c
-
-
-async def open_act_with_reminders(
-    repos: Any,
-    *,
-    branch_id: str,
-    direction: acts_uc.DirectionInput,
-    present_seat_ids: Sequence[str],
-    title: str | None,
-    scene: Scene | None,
-    is_key_act: bool,
-    force: bool,
-    parallel_default: int,
-) -> tuple[Any, Any, list[Any]]:
-    act, rec = await acts_uc.open_act(
-        repos,
-        branch_id=branch_id,
-        direction=direction,
-        present_seat_ids=present_seat_ids,
-        title=title,
-        scene=scene,
-        is_key_act=is_key_act,
-        force=force,
-        policy=RepoParallelLimit(repos, parallel_default),
-    )
-    reminders = await pre_act_reminders_safe(repos, act.id)
-    return act, rec, reminders
-
-
-async def pre_act_reminders_safe(repos: Any, act_id: str) -> list[Any]:
-    try:
-        import fireside_insight as ins
-
-        return list(await ins.pre_act_reminders(repos, act_id))
-    except Exception:  # noqa: BLE001 - 提醒失败只记日志，不阻塞开幕
-        logger.warning("pre-act reminders failed for act %s", act_id, exc_info=True)
-        return []
 
 
 def default_occupant(kind: str, principal_id: str | None) -> Occupant:
@@ -127,110 +66,182 @@ class InstalledSample:
     act_id: str
 
 
-async def install_sample(c: Any, name: str, *, fresh: bool = False) -> tuple[InstalledSample, bool]:
-    """幂等：已安装且世界仍在 → 返回既有 id（created=False）；``fresh`` → 另装一份。
+class CompositionService(BaseService):
+    """跨同层领域包、无天然归属者的编排（建剧本 + 版本线、开幕 + 提醒、装示例世界）。"""
 
-    整个安装是一个写事务（导入模组 → 建剧本与版本线 → 开首幕 → 记安装）。
-    """
-    import fireside_samples as samples
-    from fireside_export.schema import ExchangeSchemaValidator
-    from fireside_import import load_module
+    repos: SqlRepositories
+    config: FiresideConfig
+    channel_service: ChannelService
+    timeline_service: TimelineService
+    act_service: ActService
+    reminder_service: ReminderService
+    view_resolver_service: ViewResolverService
+    module_loader_service: ModuleLoaderService
+    media_restore_service: MediaRestoreService
+    entity_probe: RepoEntityProbe
 
-    repos = c.repos
-    existing = await repos.sample_installs.find(name)
-    if existing is not None and not fresh:
-        logger.info("sample %s already installed world=%s", name, existing.world_id)
-        return (
-            InstalledSample(
-                world_id=existing.world_id,
-                channel_id=existing.channel_id,
-                branch_id=existing.branch_id,
-                act_id=existing.act_id,
-            ),
-            False,
-        )
-    bundle = await samples.load(name)
-    data = json.dumps(bundle.exchange, ensure_ascii=False).encode("utf-8")
-    async with transaction_scope():
-        res = await load_module(
-            repos, data, schema=ExchangeSchemaValidator(), filename=f"{name}.json", restorer=c.restorer
-        )
-        world_id = res.world_id
-        world = await repos.worlds.get(world_id)
-        if world is not None:
-            new_name = world.name
-            if fresh and existing is not None:
-                new_name = f"{world.name}（{await repos.sample_installs.count(name) + 1}）"
-            await repos.worlds.save(replace(world, origin=Origin(kind="sample"), name=new_name))
-        names = {str(e["id"]): str(e["name"]) for e in bundle.exchange.get("entities", [])}
-        by_name = {e.name: e.id for e in await repos.entities.list(world_id)}
-
-        def ref(r: str) -> str:
-            return by_name[names[r]]
-
-        fa = bundle.first_act
-        seats = [
-            ch.SeatSpec(entity_id=ref(s.entity_ref), occupant=default_occupant(s.occupant, None))
-            for s in fa.channel.seats
-        ]
-        settings = TypeAdapter(ChannelSettings).validate_python(fa.channel.settings) if fa.channel.settings else None
-        channel = await create_channel_with_timeline(
-            repos,
+    async def create_channel_with_timeline(
+        self,
+        *,
+        world_id: str,
+        title: str,
+        preset: str | None,
+        matrix: PermissionMatrix | None,
+        seats: Sequence[SeatSpec],
+        settings: ChannelSettings | None,
+        owner_principal_id: str | None,
+        trpg_enabled: bool = True,
+    ) -> Channel:
+        """一个 UoW：建剧本（驱动席 + 席位 + 矩阵）→ 建版本线（首条分支 = 正传）。"""
+        if not trpg_enabled and (preset == "trpg" or (matrix is not None and matrix.adjudication)):
+            raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, "跑团写法尚未在本安装开放")
+        if await self.repos.worlds.get(world_id) is None:
+            raise NotFound("world", world_id)
+        c = await self.channel_service.create_channel(
+            self.entity_probe,
             world_id=world_id,
-            title=fa.channel.title,
-            preset=fa.channel.preset,
-            matrix=None,
+            title=title,
+            preset=preset,
+            matrix=matrix,
             seats=seats,
             settings=settings,
-            owner_principal_id=await _owner_id(repos),
+            owner_principal_id=owner_principal_id,
         )
-        t = await tl.get_timeline(repos, channel.id)
-        if t.canon_branch_id is None:
-            raise RuntimeError("new channel has no canon branch")
-        seat_by_entity = {s.entity_id: s.id for s in await repos.seats.by_channel(channel.id) if s.entity_id}
-        d = fa.act.direction
-        direction = acts_uc.DirectionInput(
-            text=d.text,
-            granularity=d.granularity,  # type: ignore[arg-type]
-            axis=d.axis,
-            placeholders=tuple(
-                Placeholder(function=p.function, target=ref(p.target) if p.target else None) for p in d.placeholders
-            ),
-        )
-        scene = (
-            Scene(time=fa.act.scene.time, place=fa.act.scene.place, setting=fa.act.scene.setting)
-            if fa.act.scene
-            else None
-        )
-        act, _rec, _rem = await open_act_with_reminders(
-            repos,
-            branch_id=t.canon_branch_id,
+        await self.timeline_service.ensure_timeline(c.id)
+        logger.info("channel with timeline created channel=%s", c.id)
+        return c
+
+    async def open_act_with_reminders(
+        self,
+        *,
+        branch_id: str,
+        direction: DirectionInput,
+        present_seat_ids: Sequence[str],
+        title: str | None,
+        scene: Scene | None,
+        is_key_act: bool,
+        force: bool,
+        parallel_default: int,
+    ) -> tuple[Act, ActRecord, list[Reminder]]:
+        act, rec = await self.act_service.open_act(
+            branch_id=branch_id,
             direction=direction,
-            present_seat_ids=[seat_by_entity[ref(r)] for r in fa.act.present],
-            title=fa.act.title,
+            present_seat_ids=present_seat_ids,
+            title=title,
             scene=scene,
-            is_key_act=fa.act.is_key_act,
-            force=True,
-            parallel_default=c.config.policy.parallel_limit,
+            is_key_act=is_key_act,
+            force=force,
+            policy=RepoParallelLimit(self.repos.channels, parallel_default),
         )
-        await repos.sample_installs.add(
-            name=name,
-            version=bundle.manifest.version,
-            world_id=world_id,
-            channel_id=channel.id,
-            branch_id=t.canon_branch_id,
-            act_id=act.id,
-        )
-    out = InstalledSample(world_id=world_id, channel_id=channel.id, branch_id=t.canon_branch_id, act_id=act.id)
-    logger.info("sample %s installed %s", name, out)
-    return out, True
+        reminders = await self.pre_act_reminders_safe(act.id)
+        return act, rec, reminders
 
+    async def pre_act_reminders_safe(self, act_id: str) -> list[Reminder]:
+        try:
+            return list(await self.reminder_service.pre_act_reminders(act_id, config=self.config.insight))
+        except Exception:  # noqa: BLE001 - 提醒失败只记日志，不阻塞开幕
+            logger.warning("pre-act reminders failed for act %s", act_id, exc_info=True)
+            return []
 
-async def _owner_id(repos: Any) -> str | None:
-    try:
-        import fireside_access as acc
+    async def install_sample(self, name: str, *, fresh: bool = False) -> tuple[InstalledSample, bool]:
+        """幂等：已安装且世界仍在 → 返回既有 id（created=False）；``fresh`` → 另装一份。
 
-        return (await acc.ensure_owner(repos)).id
-    except Exception:  # noqa: BLE001
-        logger.debug("owner principal unavailable", exc_info=True)
-        return None
+        整个安装是一个写事务（导入模组 → 建剧本与版本线 → 开首幕 → 记安装）。
+        """
+        import fireside_samples as samples
+
+        repos = self.repos
+        existing = await repos.sample_installs.find(name)
+        if existing is not None and not fresh:
+            channel_id, branch_id, act_id = existing.channel_id, existing.branch_id, existing.act_id
+            if channel_id is not None and branch_id is not None and act_id is not None:
+                logger.info("sample %s already installed world=%s", name, existing.world_id)
+                return (
+                    InstalledSample(
+                        world_id=existing.world_id, channel_id=channel_id, branch_id=branch_id, act_id=act_id
+                    ),
+                    False,
+                )
+            logger.warning("sample %s install record is incomplete; reinstalling", name)
+        bundle = await samples.load(name)
+        data = json.dumps(bundle.exchange, ensure_ascii=False).encode("utf-8")
+        async with transaction_scope():
+            res = await self.module_loader_service.load_module(
+                data, filename=f"{name}.json", restorer=self.media_restore_service.restore_imported_asset
+            )
+            world_id = res.world_id
+            world = await repos.worlds.get(world_id)
+            if world is not None:
+                new_name = world.name
+                if fresh and existing is not None:
+                    new_name = f"{world.name}（{await repos.sample_installs.count(name) + 1}）"
+                await repos.worlds.save(replace(world, origin=Origin(kind="sample"), name=new_name))
+            names = {str(e["id"]): str(e["name"]) for e in bundle.exchange.get("entities", [])}
+            by_name = {e.name: e.id for e in await repos.entities.list(world_id)}
+
+            def ref(r: str) -> str:
+                return by_name[names[r]]
+
+            fa = bundle.first_act
+            seats = [
+                SeatSpec(entity_id=ref(s.entity_ref), occupant=default_occupant(s.occupant, None))
+                for s in fa.channel.seats
+            ]
+            settings = (
+                TypeAdapter(ChannelSettings).validate_python(fa.channel.settings) if fa.channel.settings else None
+            )
+            channel = await self.create_channel_with_timeline(
+                world_id=world_id,
+                title=fa.channel.title,
+                preset=fa.channel.preset,
+                matrix=None,
+                seats=seats,
+                settings=settings,
+                owner_principal_id=await self._owner_id(),
+            )
+            t = await self.timeline_service.get_timeline(channel.id)
+            if t.canon_branch_id is None:
+                raise RuntimeError("new channel has no canon branch")
+            seat_by_entity = {s.entity_id: s.id for s in await repos.seats.by_channel(channel.id) if s.entity_id}
+            d = fa.act.direction
+            direction = DirectionInput(
+                text=d.text,
+                granularity=d.granularity,  # type: ignore[arg-type]
+                axis=d.axis,
+                placeholders=tuple(
+                    Placeholder(function=p.function, target=ref(p.target) if p.target else None) for p in d.placeholders
+                ),
+            )
+            scene = (
+                Scene(time=fa.act.scene.time, place=fa.act.scene.place, setting=fa.act.scene.setting)
+                if fa.act.scene
+                else None
+            )
+            act, _rec, _rem = await self.open_act_with_reminders(
+                branch_id=t.canon_branch_id,
+                direction=direction,
+                present_seat_ids=[seat_by_entity[ref(r)] for r in fa.act.present],
+                title=fa.act.title,
+                scene=scene,
+                is_key_act=fa.act.is_key_act,
+                force=True,
+                parallel_default=self.config.policy.parallel_limit,
+            )
+            await repos.sample_installs.add(
+                name=name,
+                version=bundle.manifest.version,
+                world_id=world_id,
+                channel_id=channel.id,
+                branch_id=t.canon_branch_id,
+                act_id=act.id,
+            )
+        out = InstalledSample(world_id=world_id, channel_id=channel.id, branch_id=t.canon_branch_id, act_id=act.id)
+        logger.info("sample %s installed %s", name, out)
+        return out, True
+
+    async def _owner_id(self) -> str | None:
+        try:
+            return (await self.view_resolver_service.ensure_owner()).id
+        except Exception:  # noqa: BLE001
+            logger.debug("owner principal unavailable", exc_info=True)
+            return None

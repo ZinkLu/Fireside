@@ -99,9 +99,8 @@ class EntityReader(Protocol):
 class MemoryRepos(Repositories, Protocol):
     """hydrate 读取的仓储（全部只读）。
 
-    事件只经 ``fireside_channel.application.queries.visible_events``、设定只经
-    ``fireside_world.application.queries.facts_known_on_lineage``——这两个查询还需要它们各自的仓储
-    （``ChannelRepos`` / ``WorldRepos``），``fireside_store.SqlRepositories`` 同时满足。
+    事件只经 ``ChannelQueryService.visible_events``、设定只经 ``WorldQueryService.facts_known_on_lineage``——
+    这两个查询服务由容器注入 ``HydrationService``（它们各自的仓储由组合根绑定）。
     """
 
     @property

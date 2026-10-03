@@ -62,11 +62,7 @@ class AnnotationRepository(Protocol):
 
 
 class CurationRepos(TimelineRepos, ChannelRepos, Protocol):
-    """curation 自己的仓储 + 它直接读写的 world 仓储；timeline / channel 的用例直接收同一个 ``repos``。
-
-    world 的用例（``WorldRepos``）与 timeline 对 ``acts`` 的声明不同（读写属性不变型），调用 world 用例时经
-    ``application._common.world_view(repos)`` 转一下——运行时是同一个 ``SqlRepositories``。
-    """
+    """curation 自己的仓储 + 它直接读写的 world 仓储（IoC 按各属性的仓储 Protocol 绑定到 ``SqlRepositories``）。"""
 
     @property
     def candidates(self) -> CandidateRepository: ...

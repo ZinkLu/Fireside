@@ -8,7 +8,10 @@ import shutil
 import stat
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from fireside_server.container import Container
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +24,7 @@ class DoctorCheck:
     fix_hint: str | None = None
 
 
-async def run_checks(c: Any) -> list[DoctorCheck]:
+async def run_checks(c: Container) -> list[DoctorCheck]:
     out: list[DoctorCheck] = []
     out.append(DoctorCheck("db_writable", await c.db.writable(), str(c.db.path)))
     pending = c.db.pending()
@@ -52,7 +55,7 @@ async def run_checks(c: Any) -> list[DoctorCheck]:
         out.append(
             DoctorCheck(
                 f"provider:{p.name}",
-                bool(has_key) or test_mode,
+                has_key or test_mode,
                 "test model" if test_mode else ("key present" if has_key else "no key"),
                 None if has_key else "在 设置·花费与模型 里放一把钥匙，或用 FIRESIDE_MODEL=test",
             )
@@ -60,9 +63,10 @@ async def run_checks(c: Any) -> list[DoctorCheck]:
     free = shutil.disk_usage(c.home).free
     out.append(DoctorCheck("disk_free", free >= 500 * 1024 * 1024, f"{free // (1024 * 1024)} MB"))
     try:
-        import fireside_media as med
+        from fireside_media.application import MediaGcService
 
-        for ic in await med.integrity_check(c.repos, c.blobs, sample=c.config.media.integrity_sample):
+        gc = await c.load(MediaGcService)
+        for ic in await gc.integrity_check(sample=c.config.media.integrity_sample):
             out.append(DoctorCheck(ic.name, ic.status != "fail", ic.detail or f"{ic.count}"))
     except Exception as exc:  # noqa: BLE001
         out.append(DoctorCheck("blobs", False, str(exc)))

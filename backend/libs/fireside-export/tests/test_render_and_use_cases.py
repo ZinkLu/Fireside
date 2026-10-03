@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from fireside_store.orm.transaction import transaction_scope
-
 import io
 import json
 import re
@@ -12,16 +10,11 @@ import zipfile
 import pytest
 from fireside_export import (
     ExportOptions,
+    ExportProjectionService,
+    ExportService,
     LlmProseGateway,
     RendererRegistry,
     compose_tree,
-    create_export,
-    gather_module,
-    get_export,
-    interrupt_unfinished,
-    open_download,
-    preview_export,
-    render_export,
 )
 from fireside_export.domain.tree import unanchored_blocks
 from fireside_export.glossary import find_forbidden
@@ -35,8 +28,9 @@ ANCHOR_HTML = re.compile(r'data-(fact|event|entity|world|act|annotation)-id="([^
 
 async def _export(p, store, fmt, kind="module", **opt):
     target = {"world_id": p.sd.world_id} if kind == "module" else {"branch_id": p.sd.branch_id}
-    async with p.env.write() as u:
-        job = await create_export(u, store, kind=kind, target=target, format=fmt, options=ExportOptions(**opt))
+    svc = await p.env.load(ExportService)
+    async with p.env.write():
+        job = await svc.create_export(kind=kind, target=target, format=fmt, options=ExportOptions(**opt))
     return job
 
 
@@ -63,17 +57,18 @@ async def test_anchors_resolve_to_records(played, store, kind):
 
 async def test_every_block_has_anchor(played):
     p = played
+    proj = await p.env.load(ExportProjectionService)
     async with p.env.read() as u:
-        from fireside_export import build_module_document, build_script_document, gather_script
+        from fireside_export import build_module_document, build_script_document
 
         m = build_module_document(
-            await gather_module(u, p.sd.world_id),
+            await proj.gather_module(p.sd.world_id),
             export_id="exp_a",
             options=ExportOptions(),
             generated_at=u.clock.now(),
         )
         s = build_script_document(
-            await gather_script(u, p.sd.branch_id),
+            await proj.gather_script(p.sd.branch_id),
             export_id="exp_b",
             options=ExportOptions(),
             generated_at=u.clock.now(),
@@ -135,7 +130,7 @@ async def test_zero_model_calls_when_polish_off(played, store, gateway_cls):
             assert job.status == "ready" and job.snapshot.llm_calls == 0
     job = await _export(p, store, "foundry")
     assert job.status == "queued"
-    done = await render_export(p.env.repos, transaction_scope, store, job.id, prose=prose)
+    done = await (await p.env.load(ExportService)).render_export(job.id, prose=prose)
     assert done.status == "ready" and done.snapshot.llm_calls == 0
     assert gw.calls == []
 
@@ -153,7 +148,7 @@ async def test_polish_on_uses_render_prose_and_keeps_anchors(played, store, gate
     assert job.status == "queued"
     doc = json.loads(store.read(job.document_ref))
     assert "prose_polish=true" in doc["provenance_note"]
-    done = await render_export(p.env.repos, transaction_scope, store, job.id, prose=LlmProseGateway(gw))
+    done = await (await p.env.load(ExportService)).render_export(job.id, prose=LlmProseGateway(gw))
     assert done.status == "ready" and done.snapshot.llm_calls == len(gw.calls) >= 1
     assert {purpose for purpose, _ in gw.calls} == {"render_prose"}
     md = _text(store, done)
@@ -165,9 +160,7 @@ async def test_polish_on_uses_render_prose_and_keeps_anchors(played, store, gate
 async def test_polish_gateway_failure_degrades(played, store, gateway_cls):
     p = played
     job = await _export(p, store, "html", prose_polish=True)
-    done = await render_export(
-        p.env.repos, transaction_scope, store, job.id, prose=LlmProseGateway(gateway_cls(fail=True))
-    )
+    done = await (await p.env.load(ExportService)).render_export(job.id, prose=LlmProseGateway(gateway_cls(fail=True)))
     assert done.status == "ready" and done.snapshot.polish_note and done.snapshot.llm_calls >= 1
 
 
@@ -181,7 +174,7 @@ async def test_pdf_missing_dependency(played, store):
         pass
     p = played
     job = await _export(p, store, "pdf")
-    done = await render_export(p.env.repos, transaction_scope, store, job.id)
+    done = await (await p.env.load(ExportService)).render_export(job.id)
     assert done.status == "failed" and done.error.code == "E_EXPORT_FAILED"
     assert "fireside[pdf]" in done.error.message and done.error.renderer == "pdf"
     # 文档仍可预览
@@ -189,8 +182,9 @@ async def test_pdf_missing_dependency(played, store):
 
 
 async def preview_export_helper(p, store, job_id):
-    async with p.env.read() as u:
-        return await preview_export(u, store, job_id)
+    svc = await p.env.load(ExportService)
+    async with p.env.read():
+        return await svc.preview_export(job_id)
 
 
 async def test_preview_cached(played, store):
@@ -206,16 +200,17 @@ async def test_preview_cached(played, store):
 async def test_download_and_unknown_format(played, store):
     p = played
     job = await _export(p, store, "json")
-    async with p.env.read() as u:
-        d = await open_download(u, store, job.id)
+    svc = await p.env.load(ExportService)
+    async with p.env.read():
+        d = await svc.open_download(job.id)
         assert d.mime == "application/json" and json.loads(d.stream.read())["kind"] == "module"
         d.stream.close()
-        assert (await get_export(u, job.id)).status == "ready"
+        assert (await svc.get_export(job.id)).status == "ready"
     from fireside_kernel.errors import ValidationError
 
     with pytest.raises(ValidationError):
-        async with p.env.write() as u:
-            await create_export(u, store, kind="module", target={"world_id": p.sd.world_id}, format="epub")
+        async with p.env.write():
+            await svc.create_export(kind="module", target={"world_id": p.sd.world_id}, format="epub")
 
 
 async def test_interrupted_rendering_marked_failed(played, store):
@@ -223,10 +218,11 @@ async def test_interrupted_rendering_marked_failed(played, store):
     job = await _export(p, store, "foundry")
     async with p.env.write() as u:
         await u.exports.update(job.rendering(u.clock.now()))
-    async with p.env.write() as u:
-        assert await interrupt_unfinished(u) == [job.id]
-    async with p.env.read() as u:
-        j = await get_export(u, job.id)
+    svc = await p.env.load(ExportService)
+    async with p.env.write():
+        assert await svc.interrupt_unfinished() == [job.id]
+    async with p.env.read():
+        j = await svc.get_export(job.id)
         assert j.status == "failed" and j.error.code == "E_INTERRUPTED"
     assert "<html" in await preview_export_helper(p, store, job.id)
 
@@ -234,7 +230,7 @@ async def test_interrupted_rendering_marked_failed(played, store):
 async def test_foundry_zip(played, store):
     p = played
     job = await _export(p, store, "foundry")
-    done = await render_export(p.env.repos, transaction_scope, store, job.id)
+    done = await (await p.env.load(ExportService)).render_export(job.id)
     zf = zipfile.ZipFile(io.BytesIO(store.read(done.artifact_ref)))
     names = zf.namelist()
     assert "module.json" in names and "README-INSTALL.md" in names

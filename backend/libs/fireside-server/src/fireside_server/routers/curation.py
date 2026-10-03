@@ -3,17 +3,35 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
-import fireside_curation as cur
 from fastapi import APIRouter, Depends
+from fireside_curation.domain.annotation import AnnotationRefs
 from fireside_world.domain.model import Knowledge
 from pydantic import BaseModel, Field
 
 from fireside_server.container import Container
-from fireside_server.deps import View, author_view, get_container, read, write
+from fireside_server.deps import (
+    View,
+    annotation_service,
+    author_view,
+    curation_fact_service,
+    curation_query_service,
+    decision_service,
+    get_container,
+    read,
+    write,
+)
 from fireside_server.dto import fact_dto, j
 from fireside_server.routers.worlds import KnowledgeIn
+
+if TYPE_CHECKING:
+    from fireside_curation.application import (
+        AnnotationService,
+        CurationFactService,
+        CurationQueryService,
+        DecisionService,
+    )
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["curation"])
@@ -57,27 +75,40 @@ def _k(k: KnowledgeIn | None) -> Knowledge | None:
 
 @router.get("/acts/{act_id}/candidates", operation_id="curation_candidates")
 async def list_candidates(
-    act_id: str, status: str | None = None, c: Container = Depends(get_container), _: View = Depends(author_view)
+    act_id: str,
+    status: str | None = None,
+    c: Container = Depends(get_container),
+    queries: CurationQueryService = Depends(curation_query_service),
+    _: View = Depends(author_view),
 ) -> list[Any]:
-    async with read(c) as u:
-        return j(await cur.list_candidates(u, act_id, status=status))
+    async with read(c):
+        return j(await queries.list_candidates(act_id, status=status))
 
 
 @router.post("/candidates/{candidate_id}/adopt", operation_id="curation_adopt")
 async def adopt(
-    candidate_id: str, body: AdoptIn, c: Container = Depends(get_container), _: View = Depends(author_view)
+    candidate_id: str,
+    body: AdoptIn,
+    c: Container = Depends(get_container),
+    decisions: DecisionService = Depends(decision_service),
+    _: View = Depends(author_view),
 ) -> dict[str, Any]:
-    async with write(c) as u:
-        r = await cur.adopt(
-            u, candidate_id, layer=body.layer, knowledge=_k(body.knowledge), presentation=body.presentation
+    async with write(c):
+        r = await decisions.adopt(
+            candidate_id, layer=body.layer, knowledge=_k(body.knowledge), presentation=body.presentation
         )
     return {**j(r.candidate), "draft_act_id": r.draft_act_id, "draft_opened": r.draft_opened}
 
 
 @router.post("/candidates/{candidate_id}/discard", operation_id="curation_discard")
-async def discard(candidate_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)) -> Any:
-    async with write(c) as u:
-        return j(await cur.discard(u, candidate_id))
+async def discard(
+    candidate_id: str,
+    c: Container = Depends(get_container),
+    decisions: DecisionService = Depends(decision_service),
+    _: View = Depends(author_view),
+) -> dict[str, Any]:
+    async with write(c):
+        return j(await decisions.discard(candidate_id))
 
 
 @router.get("/channels/{channel_id}/conflicts", operation_id="curation_conflicts")
@@ -86,10 +117,11 @@ async def list_conflicts(
     status: str | None = "open",
     act: str | None = None,
     c: Container = Depends(get_container),
+    queries: CurationQueryService = Depends(curation_query_service),
     _: View = Depends(author_view),
 ) -> list[dict[str, Any]]:
     async with read(c) as u:
-        items = await cur.list_conflicts(u, channel_id, status=status, act_id=act)
+        items = await queries.list_conflicts(channel_id, status=status, act_id=act)
         out = []
         for k in items:
             d = j(k)
@@ -108,10 +140,14 @@ async def list_conflicts(
 
 @router.post("/conflicts/{conflict_id}/resolve", operation_id="curation_resolve")
 async def resolve(
-    conflict_id: str, body: ResolveIn, c: Container = Depends(get_container), _: View = Depends(author_view)
+    conflict_id: str,
+    body: ResolveIn,
+    c: Container = Depends(get_container),
+    decisions: DecisionService = Depends(decision_service),
+    _: View = Depends(author_view),
 ) -> dict[str, Any]:
-    async with write(c) as u:
-        r = await cur.resolve(u, conflict_id, body.choice)
+    async with write(c):
+        r = await decisions.resolve(conflict_id, body.choice)
     return {
         "conflict": j(r.conflict),
         "candidate": j(r.candidate),
@@ -122,19 +158,27 @@ async def resolve(
 
 @router.post("/facts/{fact_id}/pick", status_code=201, operation_id="facts_pick")
 async def pick(
-    fact_id: str, body: PickIn, c: Container = Depends(get_container), _: View = Depends(author_view)
+    fact_id: str,
+    body: PickIn,
+    c: Container = Depends(get_container),
+    facts: CurationFactService = Depends(curation_fact_service),
+    _: View = Depends(author_view),
 ) -> dict[str, Any]:
-    async with write(c) as u:
-        r = await cur.pick(u, fact_id, body.target_branch_id)
+    async with write(c):
+        r = await facts.pick(fact_id, body.target_branch_id)
     return {**fact_dto(r.fact), "draft_act_id": r.draft_act_id, "draft_opened": r.draft_opened}
 
 
 @router.post("/facts/{fact_id}/promote", status_code=201, operation_id="facts_promote")
 async def promote(
-    fact_id: str, body: PromoteIn, c: Container = Depends(get_container), _: View = Depends(author_view)
+    fact_id: str,
+    body: PromoteIn,
+    c: Container = Depends(get_container),
+    facts: CurationFactService = Depends(curation_fact_service),
+    _: View = Depends(author_view),
 ) -> dict[str, Any]:
-    async with write(c) as u:
-        f = await cur.promote(u, fact_id, knowledge=_k(body.knowledge), presentation=body.presentation)
+    async with write(c):
+        f = await facts.promote(fact_id, knowledge=_k(body.knowledge), presentation=body.presentation)
     return fact_dto(f)
 
 
@@ -144,24 +188,28 @@ async def list_annotations(
     status: str | None = None,
     kind: str | None = None,
     c: Container = Depends(get_container),
+    annotations: AnnotationService = Depends(annotation_service),
     _: View = Depends(author_view),
 ) -> list[Any]:
-    async with read(c) as u:
-        return j(await cur.list_annotations(u, channel_id, status=status, kind=kind))
+    async with read(c):
+        return j(await annotations.list_annotations(channel_id, status=status, kind=kind))
 
 
 @router.post("/acts/{act_id}/annotations", status_code=201, operation_id="curation_annotations_create")
 async def create_annotation(
-    act_id: str, body: AnnotationIn, c: Container = Depends(get_container), _: View = Depends(author_view)
-) -> Any:
-    async with write(c) as u:
+    act_id: str,
+    body: AnnotationIn,
+    c: Container = Depends(get_container),
+    annotations: AnnotationService = Depends(annotation_service),
+    _: View = Depends(author_view),
+) -> dict[str, Any]:
+    async with write(c):
         return j(
-            await cur.create_annotation(
-                u,
+            await annotations.create_annotation(
                 act_id,
                 kind=body.kind,
                 text=body.text,
-                refs=cur.AnnotationRefs(
+                refs=AnnotationRefs(
                     event_ids=tuple(body.refs.get("event_ids", [])), fact_ids=tuple(body.refs.get("fact_ids", []))
                 ),
             )
@@ -170,11 +218,15 @@ async def create_annotation(
 
 @router.patch("/annotations/{annotation_id}", operation_id="curation_annotations_update")
 async def update_annotation(
-    annotation_id: str, body: AnnotationPatch, c: Container = Depends(get_container), _: View = Depends(author_view)
-) -> Any:
-    async with write(c) as u:
+    annotation_id: str,
+    body: AnnotationPatch,
+    c: Container = Depends(get_container),
+    annotations: AnnotationService = Depends(annotation_service),
+    _: View = Depends(author_view),
+) -> dict[str, Any]:
+    async with write(c):
         return j(
-            await cur.update_annotation(
-                u, annotation_id, text=body.text, status=body.status, resolved_act_id=body.resolved_act_id
+            await annotations.update_annotation(
+                annotation_id, text=body.text, status=body.status, resolved_act_id=body.resolved_act_id
             )
         )

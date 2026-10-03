@@ -7,18 +7,17 @@ import logging
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
-from typing import Any, cast
+from typing import TYPE_CHECKING, cast
 
+from fireside_ioc import BaseService
+from fireside_kernel.clock import Clock
 from fireside_kernel.errors import NotFound, ValidationError
-from fireside_kernel.events import ImportProgressed
+from fireside_kernel.events import EventCollector, ImportProgressed
 from fireside_kernel.ids import new_import_id, new_import_item_id
 from fireside_kernel.text import normalize_name
 from fireside_kernel.triple import Triple
-from fireside_world.application import entities as ent_app
-from fireside_world.application import facts as fact_app
-from fireside_world.application.queries import effective_facts_query
 from fireside_world.domain.model import Entity, Fact, FactDraft, Knowledge, Provenance
-from fireside_world.domain.ports import WorldRepos
+from fireside_world.domain.ports import FactRepository
 from fireside_world.domain.predicates import DEFAULT_REGISTRY
 
 from fireside_import.domain.job import (
@@ -35,51 +34,14 @@ from fireside_import.domain.job import (
     ProposedFact,
 )
 from fireside_import.domain.normalize import entity_dedupe_key, fact_dedupe_key
-from fireside_import.domain.ports import ImportRepos
+from fireside_import.domain.ports import ImportRepository
+
+if TYPE_CHECKING:
+    from fireside_world.application.entities import EntityService
+    from fireside_world.application.facts import FactService
+    from fireside_world.application.queries import WorldQueryService
 
 logger = logging.getLogger(__name__)
-
-
-def world_view(repos: ImportRepos) -> WorldRepos:
-    """同一个仓储容器，以 world 用例的端口类型交出去（``acts`` 等的声明不同，静态上需显式转换）。"""
-    return cast("WorldRepos", repos)
-
-
-def new_job(
-    repos: ImportRepos,
-    *,
-    kind: ImportKind,
-    mode: ImportMode,
-    filename: str,
-    data: bytes,
-    mime: str,
-    world_id: str | None = None,
-    allow_pdf: bool = False,
-    title: str | None = None,
-) -> ImportJob:
-    now = repos.clock.now()
-    job = ImportJob(
-        id=new_import_id(),
-        kind=kind,
-        mode=mode,
-        source=ImportSource(
-            filename=filename, mime=mime, size_bytes=len(data), sha256=hashlib.sha256(data).hexdigest()
-        ),
-        world_id=world_id,
-        title=title,
-        policy_snapshot=PolicySnapshot(allow_pdf=allow_pdf),
-        created_at=now,
-        updated_at=now,
-    )
-    logger.info("import job created id=%s kind=%s mode=%s file=%s bytes=%d", job.id, kind, mode, filename, len(data))
-    return job
-
-
-async def get_job(repos: ImportRepos, job_id: str) -> ImportJob:
-    job = await repos.imports.get_job(job_id)
-    if job is None:
-        raise NotFound("import", job_id)
-    return job
 
 
 def make_item(
@@ -129,26 +91,6 @@ def make_item(
     )
 
 
-def progress(repos: ImportRepos, job: ImportJob, stage: str) -> None:
-    logger.debug(
-        "import progress job=%s stage=%s done=%d/%d",
-        job.id,
-        stage,
-        job.stats.chunks_done + job.stats.chunks_failed,
-        job.stats.chunks_total,
-    )
-    repos.collect(
-        ImportProgressed(
-            import_id=job.id,
-            world_id=job.world_id,
-            done=job.stats.chunks_done + job.stats.chunks_failed,
-            total=job.stats.chunks_total,
-            stage=stage,
-        )
-    )
-
-
-# ====================================================================== 实体
 class NameIndex:
     """(kind, normalize_name) 与别名 → entity id；也提供不分 kind 的名字 → id（解析三元组用）。"""
 
@@ -178,38 +120,6 @@ class NameIndex:
         return self.by_name.get(normalize_name(name)) if name else None
 
 
-async def create_entity_from(repos: ImportRepos, world_id: str, p: ProposedEntity) -> Entity:
-    profile = p.profile if p.kind == "character" else None
-    name = p.name
-    wv = world_view(repos)
-    e: Entity | None = None
-    for attempt in range(5):
-        try:
-            e = await ent_app.create_entity(
-                wv,
-                world_id,
-                kind=p.kind,
-                name=name,
-                aliases=list(p.aliases),
-                summary=p.summary,
-                attributes=dict(p.attributes),
-                profile=profile,
-            )
-            break
-        except ValidationError as exc:
-            if "conflict_entity_id" not in exc.details or attempt == 4:
-                raise
-            logger.warning("entity name %r already used in world %s; renaming", name, world_id)
-            name = f"{p.name}（{attempt + 2}）"
-    if e is None:  # pragma: no cover - 循环要么 break 要么抛出
-        raise ValidationError("实体名字冲突", {"name": p.name})
-    if p.status == "archived":
-        e = await ent_app.archive_entity(wv, e.id)
-    logger.debug("import entity created id=%s world=%s kind=%s name=%r", e.id, world_id, e.kind, e.name)
-    return e
-
-
-# ====================================================================== 设定
 def import_provenance(job: ImportJob, source_id: str | None) -> Provenance:
     return Provenance(kind="import", author_role="importer", import_job_id=job.id, import_source_id=source_id)
 
@@ -240,45 +150,6 @@ def resolve_by_name(p: ProposedFact, names: NameIndex) -> Triple | None:
     return Triple(subject=subj, predicate=sb.predicate, object=obj, qualifier=sb.qualifier)
 
 
-async def write_fact(
-    repos: ImportRepos,
-    job: ImportJob,
-    world_id: str,
-    p: ProposedFact,
-    *,
-    structured: Triple | None,
-    known_by: Sequence[str] = (),
-) -> Fact:
-    """layer 由提案给出（规则书 / 模组固定 world）；provenance 固定 import + importer（INV-5，零判断）。"""
-    scope = p.scope
-    known = tuple(dict.fromkeys(k for k in known_by if k)) if scope == "secret" else ()
-    draft = FactDraft(
-        world_id=world_id,
-        layer=p.layer,
-        channel_id=p.channel_id if p.layer == "channel" else None,
-        born_act_id=p.born_act_id if p.layer == "channel" else None,
-        statement=p.statement,
-        structured=structured,
-        knowledge=Knowledge(scope=scope, known_by=known),
-        presentation=p.presentation,
-        tags=tuple(p.tags),
-        provenance=import_provenance(job, p.source_id),
-    )
-    wv = world_view(repos)
-    try:
-        return await fact_app.create_fact(wv, draft)
-    except ValidationError as exc:
-        if structured is None and not known:
-            raise
-        logger.warning(
-            "fact %r failed validation (%s); retrying without triple / unknown knowers", p.statement, exc.message
-        )
-        valid_known = tuple([k for k in known if await ent_app.is_active_character(wv, world_id, k)])
-        return await fact_app.create_fact(
-            wv, replace(draft, structured=None, knowledge=Knowledge(scope=scope, known_by=valid_known))
-        )
-
-
 def structural_conflict(world_facts: Sequence[Fact], t: Triple | None) -> Fact | None:
     """单值谓词：同 (subject, predicate) 的生效世界层 fact 且宾语不同 → 冲突（零模型，03 §10）。"""
     if t is None or not DEFAULT_REGISTRY.is_single_valued(t.predicate):
@@ -290,22 +161,10 @@ def structural_conflict(world_facts: Sequence[Fact], t: Triple | None) -> Fact |
     return None
 
 
-async def effective_world_facts(repos: ImportRepos, world_id: str) -> list[Fact]:
-    return [f for f in await effective_facts_query(world_view(repos), world_id, None, None) if f.layer == "world"]
-
-
-async def duplicate_of(repos: ImportRepos, world_id: str, p: ProposedFact) -> Fact | None:
-    if p.source_id:
-        f = await repos.facts.by_import_source_id(world_id, p.source_id)
-        if f is not None:
-            return f
-    return await repos.facts.by_statement_hash(world_id, fact_dedupe_key(p.statement))
-
-
-def remap_triple(d: Mapping[str, Any] | None, remap: Mapping[str, str]) -> Triple | None:
+def remap_triple(d: Mapping[str, object] | None, remap: Mapping[str, str]) -> Triple | None:
     if not d:
         return None
-    subj = remap.get(d.get("subject", ""))
+    subj = remap.get(str(d.get("subject") or ""))
     if subj is None:
         logger.warning("triple subject %s not in document entities; triple dropped", d.get("subject"))
         return None
@@ -327,3 +186,147 @@ def remap_triple(d: Mapping[str, Any] | None, remap: Mapping[str, str]) -> Tripl
     return Triple(
         subject=subj, predicate=str(d.get("predicate")), object=obj, qualifier=q if isinstance(q, str) else None
     )
+
+
+class ImportCommonService(BaseService):
+    """导入器共用的写入与判重：建 job、发进度、写实体与世界层设定。"""
+
+    clock: Clock
+    imports: ImportRepository
+    facts: FactRepository
+    collector: EventCollector
+    entity_service: EntityService
+    fact_service: FactService
+    world_query_service: WorldQueryService
+
+    def new_job(
+        self,
+        *,
+        kind: ImportKind,
+        mode: ImportMode,
+        filename: str,
+        data: bytes,
+        mime: str,
+        world_id: str | None = None,
+        allow_pdf: bool = False,
+        title: str | None = None,
+    ) -> ImportJob:
+        now = self.clock.now()
+        job = ImportJob(
+            id=new_import_id(),
+            kind=kind,
+            mode=mode,
+            source=ImportSource(
+                filename=filename, mime=mime, size_bytes=len(data), sha256=hashlib.sha256(data).hexdigest()
+            ),
+            world_id=world_id,
+            title=title,
+            policy_snapshot=PolicySnapshot(allow_pdf=allow_pdf),
+            created_at=now,
+            updated_at=now,
+        )
+        logger.info(
+            "import job created id=%s kind=%s mode=%s file=%s bytes=%d", job.id, kind, mode, filename, len(data)
+        )
+        return job
+
+    async def get_job(self, job_id: str) -> ImportJob:
+        job = await self.imports.get_job(job_id)
+        if job is None:
+            raise NotFound("import", job_id)
+        return job
+
+    def progress(self, job: ImportJob, stage: str) -> None:
+        logger.debug(
+            "import progress job=%s stage=%s done=%d/%d",
+            job.id,
+            stage,
+            job.stats.chunks_done + job.stats.chunks_failed,
+            job.stats.chunks_total,
+        )
+        self.collector.collect(
+            ImportProgressed(
+                import_id=job.id,
+                world_id=job.world_id,
+                done=job.stats.chunks_done + job.stats.chunks_failed,
+                total=job.stats.chunks_total,
+                stage=stage,
+            )
+        )
+
+    async def create_entity_from(self, world_id: str, p: ProposedEntity) -> Entity:
+        profile = p.profile if p.kind == "character" else None
+        name = p.name
+        e: Entity | None = None
+        for attempt in range(5):
+            try:
+                e = await self.entity_service.create_entity(
+                    world_id,
+                    kind=p.kind,
+                    name=name,
+                    aliases=list(p.aliases),
+                    summary=p.summary,
+                    attributes=dict(p.attributes),
+                    profile=profile,
+                )
+                break
+            except ValidationError as exc:
+                if "conflict_entity_id" not in exc.details or attempt == 4:
+                    raise
+                logger.warning("entity name %r already used in world %s; renaming", name, world_id)
+                name = f"{p.name}（{attempt + 2}）"
+        if e is None:  # pragma: no cover - 循环要么 break 要么抛出
+            raise ValidationError("实体名字冲突", {"name": p.name})
+        if p.status == "archived":
+            e = await self.entity_service.archive_entity(e.id)
+        logger.debug("import entity created id=%s world=%s kind=%s name=%r", e.id, world_id, e.kind, e.name)
+        return e
+
+    async def write_fact(
+        self,
+        job: ImportJob,
+        world_id: str,
+        p: ProposedFact,
+        *,
+        structured: Triple | None,
+        known_by: Sequence[str] = (),
+    ) -> Fact:
+        """layer 由提案给出（规则书 / 模组固定 world）；provenance 固定 import + importer（INV-5，零判断）。"""
+        scope = p.scope
+        known = tuple(dict.fromkeys(k for k in known_by if k)) if scope == "secret" else ()
+        draft = FactDraft(
+            world_id=world_id,
+            layer=p.layer,
+            channel_id=p.channel_id if p.layer == "channel" else None,
+            born_act_id=p.born_act_id if p.layer == "channel" else None,
+            statement=p.statement,
+            structured=structured,
+            knowledge=Knowledge(scope=scope, known_by=known),
+            presentation=p.presentation,
+            tags=tuple(p.tags),
+            provenance=import_provenance(job, p.source_id),
+        )
+        try:
+            return await self.fact_service.create_fact(draft)
+        except ValidationError as exc:
+            if structured is None and not known:
+                raise
+            logger.warning(
+                "fact %r failed validation (%s); retrying without triple / unknown knowers", p.statement, exc.message
+            )
+            valid_known = tuple([k for k in known if await self.entity_service.is_active_character(world_id, k)])
+            return await self.fact_service.create_fact(
+                replace(draft, structured=None, knowledge=Knowledge(scope=scope, known_by=valid_known))
+            )
+
+    async def effective_world_facts(self, world_id: str) -> list[Fact]:
+        return [
+            f for f in await self.world_query_service.effective_facts_query(world_id, None, None) if f.layer == "world"
+        ]
+
+    async def duplicate_of(self, world_id: str, p: ProposedFact) -> Fact | None:
+        if p.source_id:
+            f = await self.facts.by_import_source_id(world_id, p.source_id)
+            if f is not None:
+                return f
+        return await self.facts.by_statement_hash(world_id, fact_dedupe_key(p.statement))

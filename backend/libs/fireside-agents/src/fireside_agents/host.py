@@ -8,9 +8,8 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
 
-from fireside_llm import CallContext
+from fireside_llm import CallContext, Gateway
 
 from fireside_agents.config import AgentsConfig
 from fireside_agents.harness import BUILTIN_SKILLS
@@ -41,7 +40,7 @@ logger = logging.getLogger(__name__)
 class AgentHost:
     def __init__(
         self,
-        gateway: Any,
+        gateway: Gateway,
         *,
         profiles: ProfileSource | None = None,
         templates: TemplateSource | None = None,
@@ -88,35 +87,46 @@ class AgentHost:
         """模板 ⊕ 档案（报价、试调用与界面展示也用它）。"""
         return EffectiveAgent(await self.template(role), await self.profile(channel_id, role, seat_id))
 
-    async def _kw(self, channel_id: str, role: AgentRole, seat_id: str | None = None) -> dict[str, Any]:
+    async def _build[I: AgentInstance](
+        self, cls: type[I], channel_id: str, role: AgentRole, seat_id: str | None = None
+    ) -> I:
         eff = await self.effective(channel_id, role, seat_id)
-        return {
-            "profile": eff.profile,
-            "template": eff.template,
-            "skill_roots": self.skill_roots,
-            "gateway": self.gateway,
-            "traces": self.traces,
-            "config": self.config,
-        }
+        return cls(
+            eff.profile,
+            template=eff.template,
+            skill_roots=self.skill_roots,
+            gateway=self.gateway,
+            traces=self.traces,
+            config=self.config,
+        )
 
     # ------------------------------------------------------------ 实例
     async def actor(self, channel_id: str, seat_id: str) -> ActorInstance:
-        return ActorInstance(inner_voice=self.inner_voice, **await self._kw(channel_id, "actor", seat_id))
+        eff = await self.effective(channel_id, "actor", seat_id)
+        return ActorInstance(
+            eff.profile,
+            template=eff.template,
+            skill_roots=self.skill_roots,
+            gateway=self.gateway,
+            traces=self.traces,
+            config=self.config,
+            inner_voice=self.inner_voice,
+        )
 
     async def director(self, channel_id: str) -> DirectorInstance:
-        return DirectorInstance(**await self._kw(channel_id, "director"))
+        return await self._build(DirectorInstance, channel_id, "director")
 
     async def narrator(self, channel_id: str) -> NarratorInstance:
-        return NarratorInstance(**await self._kw(channel_id, "narrator"))
+        return await self._build(NarratorInstance, channel_id, "narrator")
 
     async def summarizer(self, channel_id: str) -> SummarizerInstance:
-        return SummarizerInstance(**await self._kw(channel_id, "summarizer"))
+        return await self._build(SummarizerInstance, channel_id, "summarizer")
 
     async def direction_assistant(self, channel_id: str) -> DirectionAssistantInstance:
-        return DirectionAssistantInstance(**await self._kw(channel_id, "direction_assistant"))
+        return await self._build(DirectionAssistantInstance, channel_id, "direction_assistant")
 
     async def driver(self, channel_id: str) -> DriverInstance:
-        return DriverInstance(**await self._kw(channel_id, "driver"))
+        return await self._build(DriverInstance, channel_id, "driver")
 
     # ------------------------------------------------------------ 依赖
     def deps(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Literal
+from typing import Literal
 
 from fireside_kernel.triple import Triple
 
@@ -167,5 +167,5 @@ class ScreenAct:
     events: list[Event]
 
 
-def seat_view(seat: Seat) -> dict[str, Any]:
+def seat_view(seat: Seat) -> dict[str, str | None]:
     return {"id": seat.id, "role": seat.role, "entity_id": seat.entity_id, "occupant_kind": seat.occupant.kind}

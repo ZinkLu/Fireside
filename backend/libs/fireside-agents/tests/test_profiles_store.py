@@ -6,10 +6,9 @@ from datetime import timedelta
 
 import pytest
 from fireside_agents import AgentHost, AgentTrace, MonologuePolicy, ToolCallRecord
-from fireside_agents.application import profiles as agp
+from fireside_agents.application import AgentProfileService, RepoProfileSource, RepoTraceSink
 from fireside_kernel.errors import DomainError, NotFound
 from fireside_kernel.ids import new_agent_trace_id
-from fireside_store.orm.transaction import transaction_scope
 from fireside_store.testing import make_env, seed
 
 
@@ -45,15 +44,14 @@ def _trace(env, sd, *, days_ago: int = 0, run_id: str = "run_1", outcome: str = 
 
 async def test_effective_profiles_defaults_then_upsert(env):
     sd = await seed(env)
-    eff = await agp.effective_profiles(env.repos, sd.channel_id)
+    eff = await (await env.load(AgentProfileService)).effective_profiles(sd.channel_id)
     roles = sorted(p.role for p in eff)
     assert roles.count("actor") == 3 and "director" in roles and "driver" in roles
     assert not any(p.persisted for p in eff)
 
     seat = sd.seat_ids["张三"]
     async with env.write() as r:
-        saved = await agp.upsert_profile(
-            r,
+        saved = await (await env.load(AgentProfileService)).upsert_profile(
             sd.channel_id,
             role="actor",
             seat_id=seat,
@@ -66,13 +64,15 @@ async def test_effective_profiles_defaults_then_upsert(env):
     assert saved.tools == ("recall",)
 
     async with env.write() as r:
-        again = await agp.upsert_profile(r, sd.channel_id, role="actor", seat_id=seat, style="短句")
+        again = await (await env.load(AgentProfileService)).upsert_profile(
+            sd.channel_id, role="actor", seat_id=seat, style="短句"
+        )
     assert again.id == saved.id and again.version == 2
     assert again.style == "短句" and again.worldview == "凡事讲证据"  # 未给的字段保持
 
     got = await env.repos.agent_profiles.find(sd.channel_id, "actor", seat)
     assert got == again
-    eff = await agp.effective_profiles(env.repos, sd.channel_id)
+    eff = await (await env.load(AgentProfileService)).effective_profiles(sd.channel_id)
     assert [p for p in eff if p.persisted] == [again]
 
 
@@ -80,40 +80,44 @@ async def test_upsert_rejects_bad_input(env):
     sd = await seed(env)
     with pytest.raises(DomainError):
         async with env.write() as r:
-            await agp.upsert_profile(r, sd.channel_id, role="director", bogus="x")
+            await (await env.load(AgentProfileService)).upsert_profile(sd.channel_id, role="director", bogus="x")
     with pytest.raises(DomainError):
         async with env.write() as r:
-            await agp.upsert_profile(r, sd.channel_id, role="actor", seat_id=sd.driver_seat_id)
+            await (await env.load(AgentProfileService)).upsert_profile(
+                sd.channel_id, role="actor", seat_id=sd.driver_seat_id
+            )
     with pytest.raises(DomainError):  # actor 不能用作者视角工具（AC-AGT-06）
         async with env.write() as r:
-            await agp.upsert_profile(
-                r, sd.channel_id, role="actor", seat_id=sd.seat_ids["李四"], tools=["search_facts"]
+            await (await env.load(AgentProfileService)).upsert_profile(
+                sd.channel_id, role="actor", seat_id=sd.seat_ids["李四"], tools=["search_facts"]
             )
     with pytest.raises(NotFound):
-        await agp.effective_profiles(env.repos, "chn_missing")
+        await (await env.load(AgentProfileService)).effective_profiles("chn_missing")
     assert await env.repos.agent_profiles.by_channel(sd.channel_id) == []
 
 
 async def test_reset_profile(env):
     sd = await seed(env)
     async with env.write() as r:
-        p = await agp.upsert_profile(r, sd.channel_id, role="narrator", style="冷峻")
+        p = await (await env.load(AgentProfileService)).upsert_profile(sd.channel_id, role="narrator", style="冷峻")
     async with env.write() as r:
-        back = await agp.reset_profile(r, sd.channel_id, p.id)
+        back = await (await env.load(AgentProfileService)).reset_profile(sd.channel_id, p.id)
     assert not back.persisted and back.role == "narrator"
     assert await env.repos.agent_profiles.get(p.id) is None
     with pytest.raises(NotFound):
         async with env.write() as r:
-            await agp.reset_profile(r, sd.channel_id, p.id)
+            await (await env.load(AgentProfileService)).reset_profile(sd.channel_id, p.id)
 
 
 async def test_profile_source_feeds_host(env):
     sd = await seed(env)
     seat = sd.seat_ids["李四"]
-    host = AgentHost(None, profiles=agp.RepoProfileSource(env.repos))
+    host = AgentHost(None, profiles=await env.load(RepoProfileSource))
     assert not (await host.profile(sd.channel_id, "actor", seat)).persisted
     async with env.write() as r:
-        await agp.upsert_profile(r, sd.channel_id, role="actor", seat_id=seat, worldview="谁都不信")
+        await (await env.load(AgentProfileService)).upsert_profile(
+            sd.channel_id, role="actor", seat_id=seat, worldview="谁都不信"
+        )
     actor = await host.actor(sd.channel_id, seat)  # 改了立刻生效：每次构造都读一次
     assert actor.profile.persisted and actor.profile.worldview == "谁都不信"
     director = await host.director(sd.channel_id)
@@ -122,21 +126,26 @@ async def test_profile_source_feeds_host(env):
 
 async def test_trace_sink_and_queries(env):
     sd = await seed(env)
-    sink = agp.RepoTraceSink(env.repos, transaction_scope)
+    sink = await env.load(RepoTraceSink)
     t1 = _trace(env, sd, run_id="run_a")
     t2 = _trace(env, sd, run_id="run_b", outcome="failed", days_ago=10)
     await sink.record(t1)
     await sink.record(t2)
 
-    got = await agp.get_trace(env.repos, t1.id)
+    got = await (await env.load(AgentProfileService)).get_trace(t1.id)
     assert got == t1
-    assert [t.id for t in await agp.list_traces(env.repos, sd.channel_id)] == [t1.id, t2.id]  # 新 → 旧
-    assert [t.id for t in await agp.list_traces(env.repos, sd.channel_id, run_id="run_b")] == [t2.id]
-    assert await agp.list_traces(env.repos, "chn_other") == []
+    assert [t.id for t in await (await env.load(AgentProfileService)).list_traces(sd.channel_id)] == [
+        t1.id,
+        t2.id,
+    ]  # 新 → 旧
+    assert [t.id for t in await (await env.load(AgentProfileService)).list_traces(sd.channel_id, run_id="run_b")] == [
+        t2.id
+    ]
+    assert await (await env.load(AgentProfileService)).list_traces("chn_other") == []
     with pytest.raises(NotFound):
-        await agp.get_trace(env.repos, "agt_missing")
+        await (await env.load(AgentProfileService)).get_trace("agt_missing")
 
     async with env.write() as r:
-        n = await agp.prune_traces(r, 7)
+        n = await (await env.load(AgentProfileService)).prune_traces(7)
     assert n == 1
-    assert [t.id for t in await agp.list_traces(env.repos, sd.channel_id)] == [t1.id]
+    assert [t.id for t in await (await env.load(AgentProfileService)).list_traces(sd.channel_id)] == [t1.id]

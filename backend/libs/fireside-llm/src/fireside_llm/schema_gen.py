@@ -53,7 +53,7 @@ def _constraints(metadata: Sequence[Any]) -> dict[str, Any]:
     return out
 
 
-def _strip_annotated(tp: Any) -> tuple[Any, dict[str, Any]]:
+def _strip_annotated(tp: object) -> tuple[object, dict[str, Any]]:
     cons: dict[str, Any] = {}
     while typing.get_origin(tp) is Annotated:
         args = typing.get_args(tp)
@@ -62,12 +62,12 @@ def _strip_annotated(tp: Any) -> tuple[Any, dict[str, Any]]:
     return tp, cons
 
 
-def _is_union(tp: Any) -> bool:
+def _is_union(tp: object) -> bool:
     origin = typing.get_origin(tp)
     return origin is Union or origin is types.UnionType
 
 
-def _split_optional(tp: Any) -> tuple[Any, bool]:
+def _split_optional(tp: object) -> tuple[object, bool]:
     if _is_union(tp):
         args = typing.get_args(tp)
         non_none = [a for a in args if a is not type(None)]
@@ -110,7 +110,7 @@ class _Gen:
         return s
 
     # ------------------------------------------------------------ 值
-    def value(self, tp: Any, field: str, depth: int, cons: Mapping[str, Any] | None = None) -> Any:
+    def value(self, tp: object, field: str, depth: int, cons: Mapping[str, Any] | None = None) -> object:
         tp, extra = _strip_annotated(tp)
         cons = {**(cons or {}), **extra}
         base, allows_none = _split_optional(tp)
@@ -127,7 +127,7 @@ class _Gen:
             return self.text(field, cons)
         return self._structured_value(base, origin, field, depth, cons)
 
-    def _union_value(self, tp: Any, field: str, depth: int, cons: Mapping[str, Any]) -> Any:
+    def _union_value(self, tp: object, field: str, depth: int, cons: Mapping[str, Any]) -> object:
         """多选一的联合：取第一个生成得出来的分支。"""
         for arg in typing.get_args(tp):
             try:
@@ -136,7 +136,9 @@ class _Gen:
                 continue
         return None
 
-    def _structured_value(self, base: Any, origin: Any, field: str, depth: int, cons: Mapping[str, Any]) -> Any:
+    def _structured_value(
+        self, base: object, origin: object, field: str, depth: int, cons: Mapping[str, Any]
+    ) -> object:
         """具体类与容器；认不出的具体类抛 ``TypeError``（联合分支据此跳过）。"""
         if isinstance(base, type):
             found, val = self._class_value(base, field, depth, cons)
@@ -150,7 +152,7 @@ class _Gen:
             raise TypeError(f"cannot generate value for {base!r}")
         return None
 
-    def _class_value(self, base: type, field: str, depth: int, cons: Mapping[str, Any]) -> tuple[bool, Any]:
+    def _class_value(self, base: type, field: str, depth: int, cons: Mapping[str, Any]) -> tuple[bool, object]:
         """具体类（模型 / 枚举 / 标量 / 数据类 / TypedDict）→ (是否认得, 值)。"""
         scalars: dict[type, Any] = {
             bool: False,
@@ -176,7 +178,7 @@ class _Gen:
             return True, {k: self.value(v, k, depth + 1) for k, v in hints.items()}
         return False, None
 
-    def _minimal(self, tp: Any, field: str, cons: Mapping[str, Any]) -> Any:
+    def _minimal(self, tp: object, field: str, cons: Mapping[str, Any]) -> object:
         if tp is str:
             return self.text(field, cons)
         if tp in (int, float):
@@ -190,7 +192,7 @@ class _Gen:
             return dict[str, Any]()
         return None
 
-    def sequence(self, tp: Any, field: str, depth: int, cons: Mapping[str, Any]) -> list[Any]:
+    def sequence(self, tp: object, field: str, depth: int, cons: Mapping[str, Any]) -> list[object]:
         args = typing.get_args(tp)
         origin = typing.get_origin(tp) or tp
         if origin is tuple and args and not (len(args) == 2 and args[1] is Ellipsis):
@@ -200,7 +202,9 @@ class _Gen:
         return [self.value(item, field, depth + 1) for _ in range(n)]
 
     # ------------------------------------------------------------ 结构
-    def field_value(self, name: str, ann: Any, metadata: Sequence[Any], required: bool, depth: int) -> tuple[bool, Any]:
+    def field_value(
+        self, name: str, ann: object, metadata: Sequence[Any], required: bool, depth: int
+    ) -> tuple[bool, object]:
         """返回 (是否显式给值, 值)。"""
         tp, cons = _strip_annotated(ann)
         cons.update(_constraints(metadata))

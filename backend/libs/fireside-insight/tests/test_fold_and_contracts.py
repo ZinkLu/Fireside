@@ -23,8 +23,8 @@ from fireside_insight import (
     NullModalRewriter,
     NullOocClassifier,
     Reminder,
+    FoldService,
     Suspension,
-    fold,
 )
 from fireside_insight.domain.state import merge_equivalence, state_of, statement_class
 from fireside_insight.domain.templates import all_sentences, load_templates
@@ -73,7 +73,7 @@ async def test_fold_four_branches(play_factory: PlayFactory) -> None:
     rw = FakeRewriter()
     cache = p.cache()
     async with p.env.read() as u:
-        r = await fold(u, p.channel_id, [p.branch_id, b, c, d], rewriter=rw, cache=cache)
+        r = await (await p.env.load(FoldService)).fold(p.channel_id, [p.branch_id, b, c, d], rewriter=rw, cache=cache)
     assert rw.calls == 1
     freq = {n.id: n.frequency for n in r.nodes}
     acts_of = {n.id: {x.act_id for x in n.acts} for n in r.nodes}
@@ -91,12 +91,13 @@ async def test_fold_four_branches(play_factory: PlayFactory) -> None:
     assert counts[n1] == 0 and counts[n3] == 1
     # 第二次命中观测缓存：不再改写
     async with p.env.read() as u:
-        again = await fold(u, p.channel_id, [p.branch_id, b, c, d], rewriter=rw, cache=cache)
+        again = await (await p.env.load(FoldService)).fold(
+            p.channel_id, [p.branch_id, b, c, d], rewriter=rw, cache=cache
+        )
     assert rw.calls == 1 and again == r
     # Null 改写器：原样输出并标注未改写
     async with p.env.read() as u:
-        r0 = await fold(
-            u,
+        r0 = await (await p.env.load(FoldService)).fold(
             p.channel_id,
             [p.branch_id, b, c, d],
             rewriter=NullModalRewriter(),

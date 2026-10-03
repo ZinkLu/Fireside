@@ -3,18 +3,16 @@
 from __future__ import annotations
 
 import copy
-import functools
 import hashlib
 import io
 import json
 import zipfile
 
 import pytest
-from fireside_export import ExportOptions, RendererRegistry, create_export, validate_exchange
+from fireside_export import ExportOptions, ExportService, RendererRegistry, validate_exchange
 
-assets_app = pytest.importorskip("fireside_media.application.assets")
-bindings_app = pytest.importorskip("fireside_media.application.bindings")
-restore_mod = pytest.importorskip("fireside_media.application.restore")
+media_app = pytest.importorskip("fireside_media.application")
+media_ports = pytest.importorskip("fireside_media.domain.ports")
 blobs_mod = pytest.importorskip("fireside_store.files.blobs")
 probes_mod = pytest.importorskip("fireside_store.files.probes")
 
@@ -42,36 +40,39 @@ def _strip_media(doc: dict) -> dict:
 
 
 async def test_media_does_not_change_content_and_bundle_round_trips(played, store, tmp_path):
-    from fireside_world.application import entities
+    from fireside_export import ExchangeSchemaValidator
+    from fireside_import import ExchangeSchema, ModuleLoaderService
+    from fireside_kernel.blobs import BlobStore
+    from fireside_media import MediaConfig
+    from fireside_world.application import EntityService
 
     p = played
     blobs = blobs_mod.LocalFsBlobStore(tmp_path / "blobs")
-    probe = probes_mod.PillowImageProbe()
-    async with p.env.write() as u:
+    c = p.env.container
+    c.bind_instance(BlobStore, blobs)
+    c.bind_instance(media_ports.ImageProbe, probes_mod.PillowImageProbe())
+    c.bind_instance(media_ports.AudioProbe, probes_mod.SimpleAudioProbe())
+    c.bind_instance(MediaConfig, MediaConfig())
+    c.bind_instance(RendererRegistry, RendererRegistry.default(blobs=blobs, load_entry_points=False))
+    c.bind_instance(ExchangeSchema, ExchangeSchemaValidator())
+    assets = await p.env.load(media_app.MediaAssetService)
+    bindings = await p.env.load(media_app.MediaBindingService)
+    svc = await p.env.load(ExportService)
+    async with p.env.write():
         portrait = (
-            await assets_app.upload_asset(
-                u, blobs, probe, None, world_id=p.sd.world_id, data=_png((200, 10, 10)), filename="张三.png"
-            )
+            await assets.upload_asset(world_id=p.sd.world_id, data=_png((200, 10, 10)), filename="张三.png")
         ).asset
-        scene = (
-            await assets_app.upload_asset(
-                u, blobs, probe, None, world_id=p.sd.world_id, data=_png((10, 10, 200)), filename="酒馆.png"
-            )
-        ).asset
-        await entities.update_entity(u, p.sd.entity_ids["张三"], avatar_ref=portrait.id)
-        await bindings_app.bind(u, asset_id=scene.id, target={"kind": "act", "id": p.act1}, slot="scene")
-    reg = RendererRegistry.default(blobs=blobs, load_entry_points=False)
+        scene = (await assets.upload_asset(world_id=p.sd.world_id, data=_png((10, 10, 200)), filename="酒馆.png")).asset
+        await (await p.env.load(EntityService)).update_entity(p.sd.entity_ids["张三"], avatar_ref=portrait.id)
+        await bindings.bind(asset_id=scene.id, target={"kind": "act", "id": p.act1}, slot="scene")
     docs = {}
     for kind, target in (("module", {"world_id": p.sd.world_id}), ("script", {"branch_id": p.sd.branch_id})):
         for media in ("none", "all"):
-            async with p.env.write() as u:
-                job = await create_export(
-                    u,
-                    store,
+            async with p.env.write():
+                job = await svc.create_export(
                     kind=kind,
                     target=target,
                     format="json",
-                    registry=reg,
                     options=ExportOptions(include_media=media),
                 )
             docs[(kind, media)] = json.loads(store.read(job.document_ref))
@@ -85,10 +86,8 @@ async def test_media_does_not_change_content_and_bundle_round_trips(played, stor
     s = docs[("script", "all")]
     assert s["acts"][0]["scene"]["image"] == scene.id
 
-    async with p.env.write() as u:
-        job = await create_export(
-            u, store, kind="module", target={"world_id": p.sd.world_id}, format="bundle", registry=reg
-        )
+    async with p.env.write():
+        job = await svc.create_export(kind="module", target={"world_id": p.sd.world_id}, format="bundle")
     data = store.read(job.artifact_ref)
     zf = zipfile.ZipFile(io.BytesIO(data))
     files = [n for n in zf.namelist() if n.startswith("assets/")]
@@ -96,12 +95,10 @@ async def test_media_does_not_change_content_and_bundle_round_trips(played, stor
     for n in files:
         assert hashlib.sha256(zf.read(n)).hexdigest() == n.split("/")[1].split(".")[0]
 
-    from fireside_export import ExchangeSchemaValidator
-    from fireside_import import load_module
-
-    restorer = functools.partial(restore_mod.restore_imported_asset, blobs, p.env.repos)
-    async with p.env.write() as u:
-        res = await load_module(u, data, schema=ExchangeSchemaValidator(), filename="m.zip", restorer=restorer)
+    restorer = (await p.env.load(media_app.MediaRestoreService)).restore_imported_asset
+    loader = await p.env.load(ModuleLoaderService)
+    async with p.env.write():
+        res = await loader.load_module(data, filename="m.zip", restorer=restorer)
     assert res.job.stats.assets_restored == 1 and res.job.stats.assets_missing == 0
     async with p.env.read() as u:
         z = next(e for e in await u.entities.list(res.world_id) if e.name == "张三")
@@ -111,16 +108,17 @@ async def test_media_does_not_change_content_and_bundle_round_trips(played, stor
 
 
 async def test_annotations_go_to_author_notes_only(played, store):
-    ann = pytest.importorskip("fireside_curation.application.annotations")
+    curation = pytest.importorskip("fireside_curation.application")
     p = played
-    async with p.env.write() as u:
-        a = await ann.create_annotation(u, p.act1, kind="thread", text="钥匙的事还没交代")
-    async with p.env.write() as u:
-        job = await create_export(u, store, kind="script", target={"branch_id": p.sd.branch_id}, format="markdown")
-        mod = await create_export(u, store, kind="module", target={"world_id": p.sd.world_id}, format="json")
-        hidden = await create_export(
-            u,
-            store,
+    svc = await p.env.load(ExportService)
+    async with p.env.write():
+        a = await (await p.env.load(curation.AnnotationService)).create_annotation(
+            p.act1, kind="thread", text="钥匙的事还没交代"
+        )
+    async with p.env.write():
+        job = await svc.create_export(kind="script", target={"branch_id": p.sd.branch_id}, format="markdown")
+        mod = await svc.create_export(kind="module", target={"world_id": p.sd.world_id}, format="json")
+        hidden = await svc.create_export(
             kind="script",
             target={"branch_id": p.sd.branch_id},
             format="json",

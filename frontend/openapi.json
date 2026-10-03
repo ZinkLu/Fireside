@@ -298,6 +298,24 @@
         ],
         "summary": "List Worlds",
         "operationId": "worlds_list",
+        "parameters": [
+          {
+            "name": "as_seat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Seat"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -310,6 +328,16 @@
                     "additionalProperties": true
                   },
                   "title": "Response Worlds List"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -1604,6 +1632,22 @@
               "default": false,
               "title": "Include Archived"
             }
+          },
+          {
+            "name": "as_seat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Seat"
+            }
           }
         ],
         "responses": {
@@ -2571,6 +2615,8 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Channels Usage"
                 }
               }
@@ -3336,6 +3382,8 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Acts Quote"
                 }
               }
@@ -4736,6 +4784,8 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Curation Discard"
                 }
               }
@@ -5202,6 +5252,8 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Curation Annotations Create"
                 }
               }
@@ -5270,6 +5322,8 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Curation Annotations Update"
                 }
               }
@@ -5408,6 +5462,8 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Insight Dismiss"
                 }
               }
@@ -5467,6 +5523,8 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Insight Use"
                 }
               }
@@ -5629,6 +5687,8 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Insight Diagnostics"
                 }
               }
@@ -6521,6 +6581,8 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Transfer Export Get"
                 }
               }
@@ -7014,6 +7076,8 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Transfer Accept"
                 }
               }
@@ -7082,6 +7146,8 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Transfer Reject"
                 }
               }
@@ -7140,6 +7206,8 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Transfer Resume"
                 }
               }
@@ -7956,6 +8024,8 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Media Binding Knowledge"
                 }
               }
@@ -8081,6 +8151,8 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Media Slots"
                 }
               }
@@ -8270,6 +8342,8 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Media Styles Create"
                 }
               }
@@ -8340,6 +8414,8 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Media Styles Update"
                 }
               }
@@ -8457,6 +8533,15 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
                   "title": "Response Media Styles Default"
                 }
               }
@@ -8525,6 +8610,8 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Media Draft"
                 }
               }
@@ -8751,6 +8838,8 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Media Generation Get"
                 }
               }
@@ -8809,6 +8898,8 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Media Generation Cancel"
                 }
               }
@@ -8868,6 +8959,8 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Media Gc"
                 }
               }

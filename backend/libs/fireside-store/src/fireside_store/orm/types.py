@@ -65,7 +65,8 @@ class IntBool(TypeDecorator[bool]):
 
 
 @lru_cache(maxsize=512)
-def _adapter(tp: Any) -> TypeAdapter[Any]:
+def _adapter(tp: object) -> TypeAdapter[Any]:
+    """``tp`` 是类型表达式（类、``X | None``、``tuple[str, ...]`` 等），Python 尚无 TypeForm，故用 ``object``。"""
     return TypeAdapter(tp)
 
 
@@ -75,7 +76,7 @@ class JsonOf(TypeDecorator[T], Generic[T]):
     impl = Text
     cache_ok = True
 
-    def __init__(self, tp: Any) -> None:
+    def __init__(self, tp: object) -> None:
         super().__init__()
         self.tp = tp
 

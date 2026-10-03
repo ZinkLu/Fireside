@@ -22,7 +22,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import yaml
 from pydantic_ai.capabilities import AbstractCapability
@@ -32,6 +32,9 @@ from pydantic_ai_harness.skills import Skills
 from pydantic_ai_harness.tool_output_limits import Band, Spill, ToolOutputLimits, Truncate
 
 from fireside_agents.model import HarnessSettings
+
+if TYPE_CHECKING:
+    from fireside_agents.tools import TurnDeps
 
 logger = logging.getLogger(__name__)
 
@@ -153,9 +156,9 @@ def build_capabilities(
     skill_roots: Sequence[Path],
     context_window: int,
     supports_tools: bool,
-) -> list[AbstractCapability[Any]]:
+) -> list[AbstractCapability[TurnDeps]]:
     """这一回合的 harness 能力。模型不支持工具调用时只剩压缩（技能与回读都要靠工具）。"""
-    caps: list[AbstractCapability[Any]] = []
+    caps: list[AbstractCapability[TurnDeps]] = []
     if supports_tools and config.skills:
         for lib in skill_libraries(skill_roots, role):
             skills = _skills(lib, config.skill_names)

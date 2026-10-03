@@ -1,17 +1,38 @@
 """rehearsal：D-010（方向不进角色上下文）、INV-2（每回合重新 hydrate）、回滚与总结失败语义、守恒、规则。"""
 
+from types import SimpleNamespace
+
 import pytest
+from fireside_curation import NullRetrieval, NullSemanticConflictJudge, Retrieval, SemanticConflictJudge
 from fireside_kernel.errors import DomainError, ErrorCode
-from fireside_llm import InMemorySecretsStore, LlmConfig, build_gateway
-from fireside_memory import HydrationService
-from fireside_rehearsal.application import acts as acts_uc
-from fireside_rehearsal.application import runs as runs_uc
+from fireside_llm import Gateway, InMemorySecretsStore, LlmConfig, build_gateway
+from fireside_memory import (
+    CacheStore,
+    Compactor,
+    Distiller,
+    Embedder,
+    GatewayTokenCounter,
+    MemoryConfig,
+    Monologuer,
+    TokenCounter,
+)
+from fireside_rehearsal.application.acts import ActService
+from fireside_rehearsal.application.runs import RunExecutor, RunService
+from fireside_rehearsal.config import RehearsalConfig
 from fireside_rehearsal.domain.model import Achievement, CandidateSketch, PlanOptions, Summary
-from fireside_rehearsal.domain.ports import TurnResult
+from fireside_rehearsal.domain.ports import (
+    ActorAgent,
+    DirectorAgent,
+    NarratorAgent,
+    PostSummaryHook,
+    SummaryAgent as SummaryAgentPort,
+    TurnResult,
+)
 from fireside_rehearsal.domain.rules import axis_values, default_plan, looks_like_dialogue, validate_summary
 from fireside_store import transaction_scope
 from fireside_store.repos.caches import SqlCacheStore
 from fireside_store.testing import make_env, seed
+from fireside_world.domain.predicates import DEFAULT_REGISTRY, PredicateRegistry
 
 DIRECTION_SENTINEL = "让张三察觉周衡在说谎"
 
@@ -38,6 +59,20 @@ class Compact:
 
     async def compact(self, blocks, profile, attribution):
         return " ".join(b[:10] for b in blocks)
+
+
+class NoEmbedder:
+    """缺省 ``retrieval = lexical`` 时不会被调用。"""
+
+    def model_for(self, attribution):
+        return "test:embed"
+
+    async def embed(self, texts, attribution):
+        raise AssertionError("embedding not configured")
+
+
+async def _no_hook(act_id):
+    return None
 
 
 class Actor:
@@ -90,7 +125,10 @@ class SummaryAgent:
         )
 
 
-def _executor(env, summary_fail=False):
+async def _env(tmp_path, summary_fail=False):
+    """建库、在容器上绑定推演需要的全部端口（替身），再种子数据。必须在第一次 load 之前绑定。"""
+    env = await make_env(tmp_path)
+    c = env.container
     gw = build_gateway(
         LlmConfig(model="test"),
         repos=env.repos,
@@ -98,28 +136,39 @@ def _executor(env, summary_fail=False):
         clock=env.clock,
         secrets=InMemorySecretsStore(),
     )
-    hyd = HydrationService(
-        gw, SqlCacheStore(transaction_scope), distiller=Distill(), monologuer=Mono(), compactor=Compact()
+    c.bind_instance(Gateway, gw)
+    c.bind_instance(RehearsalConfig, RehearsalConfig())
+    c.bind_instance(PredicateRegistry, DEFAULT_REGISTRY)
+    c.bind_instance(SemanticConflictJudge, NullSemanticConflictJudge())
+    c.bind_instance(Retrieval, NullRetrieval())
+    c.bind_instance(PostSummaryHook, _no_hook)
+    # 记忆：确定性的蒸馏 / 独白 / 压缩替身
+    c.bind_instance(MemoryConfig, MemoryConfig())
+    c.bind_instance(CacheStore, SqlCacheStore(transaction_scope))
+    c.bind_instance(Distiller, Distill())
+    c.bind_instance(Monologuer, Mono())
+    c.bind_instance(Compactor, Compact())
+    c.bind_instance(Embedder, NoEmbedder())
+    c.bind_instance(TokenCounter, GatewayTokenCounter(gw))
+    # Agent 端口
+    agents = SimpleNamespace(
+        actor=Actor(), director=Director(), narrator=Narrator(), summary=SummaryAgent(summary_fail)
     )
-    actor = Actor()
-    agents = runs_uc.Agents(actor=actor, director=Director(), narrator=Narrator(), summary=SummaryAgent(summary_fail))
-    ex = runs_uc.RunExecutor(
-        repos=env.repos,
-        transaction=transaction_scope,
-        gateway=gw,
-        hydration=hyd,
-        agents=agents,
-        coordinator=runs_uc.RunCoordinator(),
-    )
-    return ex, actor
+    c.bind_instance(ActorAgent, agents.actor)
+    c.bind_instance(DirectorAgent, agents.director)
+    c.bind_instance(NarratorAgent, agents.narrator)
+    c.bind_instance(SummaryAgentPort, agents.summary)
+    s = await seed(env)
+    return env, s, agents
 
 
 async def test_direction_never_reaches_actors_and_hydrate_every_turn(tmp_path):
-    env = await make_env(tmp_path)
-    s = await seed(env)
-    ex, actor = _executor(env)
-    async with env.write() as u:
-        run = await runs_uc.start_run(u, s.act_id)
+    env, s, agents = await _env(tmp_path)
+    actor = agents.actor
+    runs = await env.load(RunService)
+    ex = await env.load(RunExecutor)
+    async with env.write():
+        run = await runs.start_run(s.act_id)
     done = await ex.execute(run.id)
     assert done.status == "succeeded", done.error
     assert actor.calls == 6  # 3 席位 × 2 轮，每回合一次 hydrate + take_turn
@@ -142,13 +191,13 @@ async def test_direction_never_reaches_actors_and_hydrate_every_turn(tmp_path):
 
 async def test_director_note_digest_scoped_to_recipient(tmp_path):
     """INV-1：写给某席的幕前指令只拿这个角色知道的设定——别人的秘密不经由导演漏过去。"""
-    env = await make_env(tmp_path)
-    s = await seed(env)
-    ex, _ = _executor(env)
-    async with env.write() as u:
-        run = await runs_uc.start_run(u, s.act_id)
+    env, s, agents = await _env(tmp_path)
+    runs = await env.load(RunService)
+    ex = await env.load(RunExecutor)
+    async with env.write():
+        run = await runs.start_run(s.act_id)
     assert (await ex.execute(run.id)).status == "succeeded"
-    digests = ex.agents.director.digests
+    digests = agents.director.digests
     assert "周衡是签字人之一" in digests["周衡"]  # 自己的秘密照给
     others = [name for name in digests if name != "周衡"]
     assert others
@@ -159,61 +208,63 @@ async def test_director_note_digest_scoped_to_recipient(tmp_path):
 
 async def test_opening_narration_digest_has_only_common_facts(tmp_path):
     """INV-1：旁白写在公屏上，摘要里不带任何人的秘密，也不带私下场次与幕前指令。"""
-    env = await make_env(tmp_path)
-    s = await seed(env)
-    ex, _ = _executor(env)
+    env, s, agents = await _env(tmp_path)
+    runs = await env.load(RunService)
+    ex = await env.load(RunExecutor)
     async with env.read() as u:
         rec = await u.act_records.get(s.act_id)
     plan = default_plan(rec.present_seat_ids, options=PlanOptions(open_with_narration=True))
-    async with env.write() as u:
-        run = await runs_uc.start_run(u, s.act_id, plan=plan)
+    async with env.write():
+        run = await runs.start_run(s.act_id, plan=plan)
     assert (await ex.execute(run.id)).status == "succeeded"
-    [digest] = ex.agents.narrator.digests
+    [digest] = agents.narrator.digests
     assert "周衡与李四是宿敌" in digest
     assert "周衡是签字人之一" not in digest
     assert "DIR-" not in digest
 
 
 async def test_summary_failure_keeps_events_then_summary_only_run(tmp_path):
-    env = await make_env(tmp_path)
-    s = await seed(env)
-    ex, _ = _executor(env, summary_fail=True)
-    async with env.write() as u:
-        run = await runs_uc.start_run(u, s.act_id)
+    env, s, _ = await _env(tmp_path, summary_fail=True)
+    runs = await env.load(RunService)
+    acts = await env.load(ActService)
+    ex = await env.load(RunExecutor)
+    async with env.write():
+        run = await runs.start_run(s.act_id)
     done = await ex.execute(run.id)
     assert done.status == "failed" and done.error.stage == "summary"
     async with env.read() as u:
         n = len(await u.events.by_acts([s.act_id]))
     assert n > 0  # D-033：演出事件保留
-    ex.agents.summary = SummaryAgent()
-    async with env.write() as u:
-        r2 = await runs_uc.start_run(u, s.act_id, summary_only=True)
+    ex.summarizer = SummaryAgent()
+    async with env.write():
+        r2 = await runs.start_run(s.act_id, summary_only=True)
     assert (await ex.execute(r2.id)).status == "succeeded"
-    async with env.write() as u:
-        await acts_uc.commit_act(u, s.act_id)
+    async with env.write():
+        await acts.commit_act(s.act_id)
     async with env.read() as u:
         assert (await u.acts.get(s.act_id)).status == "committed"
 
 
 async def test_commit_preconditions_and_redo(tmp_path):
-    env = await make_env(tmp_path)
-    s = await seed(env)
-    async with env.write() as u:
+    env, s, _ = await _env(tmp_path)
+    runs = await env.load(RunService)
+    acts = await env.load(ActService)
+    async with env.write():
         with pytest.raises(DomainError) as ei:
-            await acts_uc.commit_act(u, s.act_id)
+            await acts.commit_act(s.act_id)
         assert ei.value.code == ErrorCode.E_SUMMARY_REQUIRED
-        run = await runs_uc.start_run(u, s.act_id)
+        run = await runs.start_run(s.act_id)
         with pytest.raises(DomainError) as ei:
-            await runs_uc.start_run(u, s.act_id)
+            await runs.start_run(s.act_id)
         assert ei.value.code == ErrorCode.E_RUN_ACTIVE
-        cancelled = await runs_uc.request_cancel(u, run.id, runs_uc.RunCoordinator())
+        cancelled = await runs.request_cancel(run.id)  # 没有执行器登记这个 run：直接回滚
         assert cancelled.status == "cancelled"
-    ex, _ = _executor(env)
-    async with env.write() as u:
-        run = await runs_uc.start_run(u, s.act_id)
+    ex = await env.load(RunExecutor)
+    async with env.write():
+        run = await runs.start_run(s.act_id)
     await ex.execute(run.id)
-    async with env.write() as u:
-        await acts_uc.redo(u, s.act_id)
+    async with env.write():
+        await acts.redo(s.act_id)
     async with env.read() as u:
         assert await u.events.by_acts([s.act_id]) == []
         rec = await u.act_records.get(s.act_id)

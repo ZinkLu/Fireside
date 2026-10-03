@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from typing import Any
+from pathlib import Path
 
-from fireside_llm import CallContext
+from fireside_llm import CallContext, Gateway
 
+from fireside_agents.config import AgentsConfig
 from fireside_agents.contracts import SeatInfo, TurnHints
 from fireside_agents.instance import AgentInstance, InstanceResult
+from fireside_agents.model import AgentProfile, AgentTemplate
 from fireside_agents.monologue import InnerContext, InnerVoice
 from fireside_agents.outputs import (
     PREDICATE_HINT,
@@ -27,6 +29,7 @@ from fireside_agents.outputs import (
     SummaryOut,
     TurnOutput,
 )
+from fireside_agents.ports import TraceSink
 from fireside_agents.tools import TurnDeps
 
 logger = logging.getLogger(__name__)
@@ -37,8 +40,20 @@ class ActorInstance(AgentInstance):
 
     purpose = "actor_turn"
 
-    def __init__(self, *args: Any, inner_voice: InnerVoice, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
+    def __init__(
+        self,
+        profile: AgentProfile,
+        *,
+        gateway: Gateway,
+        inner_voice: InnerVoice,
+        template: AgentTemplate | None = None,
+        skill_roots: Sequence[Path] = (),
+        traces: TraceSink | None = None,
+        config: AgentsConfig | None = None,
+    ) -> None:
+        super().__init__(
+            profile, gateway=gateway, template=template, skill_roots=skill_roots, traces=traces, config=config
+        )
         self.inner_voice = inner_voice
 
     def _base(self, seat: SeatInfo, hints: TurnHints) -> str:

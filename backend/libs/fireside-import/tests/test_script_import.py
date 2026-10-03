@@ -2,18 +2,11 @@
 
 from __future__ import annotations
 
-from fireside_store.orm.transaction import transaction_scope
-
-from fireside_rehearsal.application.cast import RepoCastProvider, RepoEntityProbe
-from fireside_rehearsal.domain.model import ActRecord, Direction
-from fireside_store.testing import make_env
-
 from fireside_import import (
+    ImportReviewService,
+    ImportRunnerService,
     SceneExtraction,
     ScriptImporter,
-    accept_items,
-    continue_import,
-    get_import,
     split_scenes_by_rules,
 )
 
@@ -27,21 +20,6 @@ SCRIPT = """第一场 酒馆
 第三场 码头
 张三：原来名单在周衡手里！
 """
-
-
-class Writer:
-    def __init__(self, repos):
-        self.repos = repos
-
-    async def write(self, act_id, *, direction_text, present_seat_ids):
-        await self.repos.act_records.save(
-            ActRecord(
-                act_id=act_id,
-                kind="rehearsal",
-                direction=Direction(text=direction_text, granularity="scene"),
-                present_seat_ids=tuple(present_seat_ids),
-            )
-        )
 
 
 class SceneFake:
@@ -92,14 +70,9 @@ class SceneFake:
 
 
 async def _run(env, leak=False):
-    imp = ScriptImporter(
-        SceneFake(leak),
-        record_writer=Writer(env.repos),
-        cast_provider=RepoCastProvider(env.repos),
-        probe=RepoEntityProbe(env.repos),
-    )
-    job = await imp.prepare(env.repos, transaction_scope, SCRIPT.encode(), filename="长夜.txt", title="长夜")
-    return env, await continue_import(env.repos, transaction_scope, job.id, imp)
+    imp = await ScriptImporter.construct(env.container, extractor=SceneFake(leak))  # 幕内容写入等替身见 conftest
+    job = await imp.prepare(SCRIPT.encode(), filename="长夜.txt", title="长夜")
+    return env, await (await env.load(ImportRunnerService)).continue_import(job.id, imp)
 
 
 async def test_rule_split():
@@ -110,6 +83,7 @@ async def test_rule_split():
 async def test_script_import_builds_channel(env):
     env, job = await _run(env)
     assert job.status == "proposed" and job.stats.chunks_done == 3
+    review = await env.load(ImportReviewService)
     async with env.read() as u:
         b = await u.branches.get(job.branch_id)
         acts = list(await u.acts.lineage(b.tip_act_id))
@@ -125,14 +99,14 @@ async def test_script_import_builds_channel(env):
         assert priv and all(set(e.audience_seat_ids) == set(subs[0].member_seat_ids) for e in priv)
         assert any(e.kind == "degraded_summary" for e in evs)
         assert job.self_check.unexplained == ()
-        items = (await get_import(u, job.id, kind="fact")).items
+        items = (await review.get_import(job.id, kind="fact")).items
         assert {i.fact.layer for i in items} == {"channel"}
         claim = next(
             i for i in items if i.fact.structured_by_name and i.fact.structured_by_name.predicate == "believes"
         )
         assert claim.fact.scope == "secret"
-    async with env.write() as u:
-        await accept_items(u, job.id)
+    async with env.write():
+        await review.accept_items(job.id)
     async with env.read() as u:
         fs = await u.facts.by_world(job.world_id, layer="channel", channel_id=job.channel_id)
         bel = next(f for f in fs if f.structured and f.structured.predicate == "believes")

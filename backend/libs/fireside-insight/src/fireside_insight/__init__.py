@@ -1,20 +1,22 @@
 """fireside-insight：提醒、对照、衰减、悬置、死设定、桌外信号、折叠（design/10-backend/09-insight.md）。
-全部用例 ``async``，第一个参数 ``repos``（``InsightRepos``）。
+用例是 IoC Service（``CompareService`` / ``DiagnosticsService`` / ``ReminderService`` 等，见 ``application``）。
 
 依赖：kernel、world、channel、timeline（不依赖 llm / rehearsal / curation / store）。守护：INV-8（观测不评判）、INV-7。
 """
 
-from fireside_insight.application.compare import compare
-from fireside_insight.application.dead_facts import dead_facts
-from fireside_insight.application.diagnostics import DecayEntry, Diagnostics, OpenConflicts, Thresholds, diagnostics
-from fireside_insight.application.fold import fold
-from fireside_insight.application.null_adapters import NullModalRewriter, NullOocClassifier
-from fireside_insight.application.reminders import (
-    dismiss_reminder,
-    list_reminders,
-    post_act_reminders,
-    pre_act_reminders,
-    use_reminder,
+from fireside_insight.application import (
+    CompareService,
+    DeadFactsService,
+    DecayEntry,
+    Diagnostics,
+    DiagnosticsService,
+    FoldService,
+    InsightCommonService,
+    NullModalRewriter,
+    NullOocClassifier,
+    OpenConflicts,
+    ReminderService,
+    Thresholds,
 )
 from fireside_insight.config import InsightConfig
 from fireside_insight.domain.compare import (
@@ -44,12 +46,15 @@ __all__ = [
     "OOC_TAGS",
     "REMINDER_KINDS",
     "BranchHead",
+    "CompareService",
     "Comparison",
     "Conditional",
+    "DeadFactsService",
     "DecayEntry",
     "DepthCount",
     "DerivedCache",
     "Diagnostics",
+    "DiagnosticsService",
     "ExclusiveEvent",
     "FactBrief",
     "Fate",
@@ -57,8 +62,10 @@ __all__ = [
     "FoldEdge",
     "FoldNode",
     "FoldResult",
+    "FoldService",
     "IncomingCount",
     "InsightRepos",
+    "InsightCommonService",
     "InsightConfig",
     "ModalRewriter",
     "NullModalRewriter",
@@ -69,19 +76,11 @@ __all__ = [
     "OpenConflicts",
     "Reminder",
     "ReminderRepository",
+    "ReminderService",
     "Suspension",
     "TerminalDiff",
     "Thresholds",
-    "compare",
-    "dead_facts",
     "dedup_key",
-    "diagnostics",
-    "dismiss_reminder",
     "fact_key",
-    "fold",
-    "list_reminders",
-    "post_act_reminders",
-    "pre_act_reminders",
     "state_of",
-    "use_reminder",
 ]

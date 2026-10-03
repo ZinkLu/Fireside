@@ -13,14 +13,7 @@ from fireside_kernel.errors import ValidationError
 from fireside_kernel.events import ReminderRaised
 from fireside_kernel.triple import Triple
 
-from fireside_insight import (
-    Reminder,
-    dismiss_reminder,
-    list_reminders,
-    post_act_reminders,
-    pre_act_reminders,
-    use_reminder,
-)
+from fireside_insight import Reminder, ReminderService
 
 if TYPE_CHECKING:
     from conftest import Play, PlayFactory
@@ -48,7 +41,7 @@ async def _setup(
 
 async def _pre(p: Play, act: str) -> list[Reminder]:
     async with p.env.write() as u:
-        return await pre_act_reminders(u, act)
+        return await (await p.env.load(ReminderService)).pre_act_reminders(act)
 
 
 async def test_pre_act_relation_and_suspended_item(play_factory: PlayFactory) -> None:
@@ -76,7 +69,11 @@ async def test_pre_act_absent_but_named_in_direction(play_factory: PlayFactory) 
     rs = await _pre(p, a12)
     assert not [r for r in rs if r.kind == "co_presence_relation"]
     async with p.env.read() as u:
-        assert not [r for r in await list_reminders(u, a12, "pre") if r.kind == "co_presence_relation"]
+        assert not [
+            r
+            for r in await (await p.env.load(ReminderService)).list_reminders(a12, "pre")
+            if r.kind == "co_presence_relation"
+        ]
 
 
 async def test_recompute_keeps_dismissed(play_factory: PlayFactory) -> None:
@@ -86,7 +83,7 @@ async def test_recompute_keeps_dismissed(play_factory: PlayFactory) -> None:
     rel = next(r for r in rs if r.kind == "co_presence_relation")
     item = next(r for r in rs if r.kind == "suspended_item")
     async with p.env.write() as u:
-        d = await dismiss_reminder(u, rel.id)
+        d = await (await p.env.load(ReminderService)).dismiss_reminder(rel.id)
     assert d.status == "dismissed"
     await p.set_act(a12, present=["周衡", "李四"])  # 张三离场 → 悬置物件提醒消失
     rs2 = await _pre(p, a12)
@@ -101,10 +98,10 @@ async def test_recompute_keeps_dismissed(play_factory: PlayFactory) -> None:
     assert again.status == "shown" and again.id != item.id
     # 状态单向
     async with p.env.write() as u:
-        used = await use_reminder(u, again.id)
+        used = await (await p.env.load(ReminderService)).use_reminder(again.id)
         assert used.status == "used"
         with pytest.raises(ValidationError):
-            await dismiss_reminder(u, again.id)
+            await (await p.env.load(ReminderService)).dismiss_reminder(again.id)
     async with p.env.read() as u:
         stored = await u.reminders.get(again.id)
         assert stored is not None and stored.status == "used"
@@ -139,7 +136,7 @@ async def test_post_act_related_history(play_factory: PlayFactory) -> None:
     p, a12, key_fact, _rel = await _setup(play_factory)
     await p.narrate(a12, "桌上多了一把黄铜钥匙。")
     async with p.env.write() as u:
-        rs = await post_act_reminders(u, a12)
+        rs = await (await p.env.load(ReminderService)).post_act_reminders(a12)
     hist = [r for r in rs if r.kind == "related_history"]
     key = [r for r in hist if p.ents["钥匙"] in r.entity_ids]
     assert len(key) == 1
@@ -168,7 +165,7 @@ async def test_post_act_from_candidates(play_factory: PlayFactory) -> None:
             ]
         )
     async with p.env.write() as u:
-        rs = await post_act_reminders(u, a12)
+        rs = await (await p.env.load(ReminderService)).post_act_reminders(a12)
     assert [r.fact_ids for r in rs if p.ents["钥匙"] in r.entity_ids] == [(key_fact,)]
 
 

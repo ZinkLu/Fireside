@@ -9,7 +9,7 @@ from fireside_kernel.errors import DomainError, ErrorCode, ValidationError
 
 
 class ExportFailed(DomainError):
-    """``E_EXPORT_FAILED``：构建 / 校验 / 渲染失败（schema 失败是缺陷信号）。"""
+    """``E_EXPORT_FAILED``：构建 / 校验 / 渲染失败（schema 失败是缺陷信号）（details 为开放 JSON）。"""
 
     def __init__(self, message: str, details: Mapping[str, Any] | None = None, *, renderer: str | None = None) -> None:
         d = dict(details or {})

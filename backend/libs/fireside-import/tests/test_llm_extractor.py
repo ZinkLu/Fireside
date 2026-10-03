@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from fireside_store.orm.transaction import transaction_scope
-
-from fireside_store.testing import make_env
-
-from fireside_import import ImporterRegistry, LlmExtractor, RulebookImporter, continue_import, start_rulebook_import
+from fireside_import import (
+    ImporterRegistry,
+    ImportRunnerService,
+    LlmExtractor,
+    RulebookImporter,
+    RulebookImportService,
+    ScriptImporter,
+)
 
 
 class Gw:
@@ -20,12 +23,16 @@ class Gw:
 
 
 async def test_llm_extractor_purpose_and_attribution(env):
-    async with env.write() as u:
-        job = await start_rulebook_import(u, "# 总则\n雾中会迷路。".encode(), filename="r.md")
+    async with env.write():
+        job = await (await env.load(RulebookImportService)).start_rulebook_import(
+            "# 总则\n雾中会迷路。".encode(), filename="r.md"
+        )
     gw = Gw()
-    reg = ImporterRegistry.default(extractor=LlmExtractor(gw), load_entry_points=False)
-    assert reg.kinds() == ["rulebook"] and reg.for_filename("x.md") == ["rulebook"]
-    assert isinstance(reg.get("rulebook"), RulebookImporter)
-    done = await continue_import(env.repos, transaction_scope, job.id, reg.get("rulebook"))
+    rulebook = await RulebookImporter.construct(env.container, extractor=LlmExtractor(gw))
+    reg = await ImporterRegistry.construct(env.container, rulebook=rulebook)
+    assert reg.kinds() == ["rulebook", "script"] and reg.for_filename("x.md") == ["rulebook", "script"]
+    assert reg.for_filename("x.pdf") == ["rulebook"]
+    assert reg.get("rulebook") is rulebook and isinstance(reg.get("script"), ScriptImporter)
+    done = await (await env.load(ImportRunnerService)).continue_import(job.id, reg.get("rulebook"))
     assert done.status == "proposed" and gw.calls == [("rulebook_extract", job.id)]
     assert done.stats.extract_calls == len(gw.calls)

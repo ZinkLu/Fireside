@@ -10,15 +10,12 @@ from pathlib import Path
 import pytest
 
 from fireside_kernel.errors import DomainError
-from fireside_media import bind, create_generation, run_generation, upload_asset
-from fireside_media.application.restore import restore_imported_asset
 from fireside_media.domain.transfer import ExportAsset
 from fireside_world.domain.model import Knowledge
 from pydantic import TypeAdapter
 from fireside_store.files.blobs import LocalFsBlobStore
-from fireside_world.application import entities
 
-from media_helpers import FakeMediaGateway, make_world, png_bytes, wav_bytes
+from media_helpers import make_world, png_bytes, wav_bytes
 
 
 async def test_export_manifest_and_restore_roundtrip(tmp_path):
@@ -26,36 +23,29 @@ async def test_export_manifest_and_restore_roundtrip(tmp_path):
     s = w.s
     async with w.env.write() as u:
         up = (
-            await upload_asset(
-                u,
-                w.blobs,
-                w.probe,
-                w.audio,
+            await w.assets.upload_asset(
                 world_id=s.world_id,
                 data=png_bytes(),
                 filename="酒馆.png",
                 license_note="自绘",
             )
         ).asset
-        au = (await upload_asset(u, w.blobs, w.probe, w.audio, world_id=s.world_id, data=wav_bytes(), role="bgm")).asset
-        lib = (await upload_asset(u, w.blobs, w.probe, w.audio, world_id=s.world_id, data=png_bytes((5, 5, 5)))).asset
-        await bind(
-            u,
+        au = (await w.assets.upload_asset(world_id=s.world_id, data=wav_bytes(), role="bgm")).asset
+        lib = (await w.assets.upload_asset(world_id=s.world_id, data=png_bytes((5, 5, 5)))).asset
+        await w.bindings.bind(
             asset_id=up.id,
             target=f"entity:{s.entity_ids['酒馆']}",
             slot="scene",
             knowledge={"scope": "secret", "known_by": [s.entity_ids["周衡"]]},
         )
-        await bind(u, asset_id=up.id, target=f"fact:{s.fact_ids['钥匙']}", slot="illustration")
-        await bind(u, asset_id=au.id, target=f"act:{s.act_id}", slot="bgm")
+        await w.bindings.bind(asset_id=up.id, target=f"fact:{s.fact_ids['钥匙']}", slot="illustration")
+        await w.bindings.bind(asset_id=au.id, target=f"act:{s.act_id}", slot="bgm")
     job_id = None
     async with w.env.write() as u:
-        job_id = (await create_generation(u, None, world_id=s.world_id, purpose="portrait", prompt={"text": "张三"})).id
-    gen = (
-        await run_generation(w.repos, FakeMediaGateway(), w.blobs, w.probe, job_id=job_id, transaction=w.transaction)
-    ).output_asset_ids[0]
+        job_id = (await w.gen.create_generation(world_id=s.world_id, purpose="portrait", prompt={"text": "张三"})).id
+    gen = (await w.gen.run_generation(job_id=job_id)).output_asset_ids[0]
     async with w.env.write() as u:
-        await entities.update_entity(u, s.entity_ids["张三"], avatar_ref=gen)
+        await w.entities.update_entity(s.entity_ids["张三"], avatar_ref=gen)
     async with w.env.read() as u:
         assert await u.media_assets.assets_for_export(s.world_id, include="none") == []
         world_only = await u.media_assets.assets_for_export(s.world_id)
@@ -94,16 +84,14 @@ async def test_export_manifest_and_restore_roundtrip(tmp_path):
         for a in full:
             # 一半走类型化记录，一半走交换文档里的原始 JSON 对象（导入端读到的形状）
             entry = a if a.id != gen else TypeAdapter(ExportAsset).dump_python(a, mode="json")
-            new_ids[a.id] = await restore_imported_asset(
-                w2.blobs,
-                u,
+            new_ids[a.id] = await w2.restore.restore_imported_asset(
                 s2.world_id,
                 entry,
                 blob_of[a.id],
                 import_job_id="imp_01J00000000000000000000000",
                 id_remap=remap,
             )
-        await entities.update_entity(u, s2.entity_ids["张三"], avatar_ref=new_ids[gen])  # import 负责改写 avatar 引用
+        await w2.entities.update_entity(s2.entity_ids["张三"], avatar_ref=new_ids[gen])  # import 负责改写 avatar 引用
     async with w2.env.read() as u:
         g = await u.media_assets.get(new_ids[gen])
         assert g.provenance.kind == "imported" and g.provenance.origin.kind == "generated"
@@ -124,9 +112,7 @@ async def test_export_manifest_and_restore_roundtrip(tmp_path):
         ) == [x for x in again if x.provenance.origin.kind == "uploaded"]
     # 重复还原：去重命中，不建第二条
     async with w2.env.write() as u:
-        again_id = await restore_imported_asset(
-            w2.blobs,
-            u,
+        again_id = await w2.restore.restore_imported_asset(
             s2.world_id,
             e_up,
             blob_of[up.id],
@@ -138,20 +124,18 @@ async def test_export_manifest_and_restore_roundtrip(tmp_path):
     async with w2.env.write() as u:
         missing = replace(e_up, sha256="0" * 64)
         assert (
-            await restore_imported_asset(w2.blobs, u, s2.world_id, missing, None, import_job_id="imp_x", id_remap=remap)
+            await w2.restore.restore_imported_asset(s2.world_id, missing, None, import_job_id="imp_x", id_remap=remap)
             is None
         )
         assert (
-            await restore_imported_asset(
-                w2.blobs, u, s2.world_id, e_up, b"tampered", import_job_id="imp_x", id_remap=remap
+            await w2.restore.restore_imported_asset(
+                s2.world_id, e_up, b"tampered", import_job_id="imp_x", id_remap=remap
             )
             is None
         )
         svg = b"<svg/>"
         assert (
-            await restore_imported_asset(
-                w2.blobs,
-                u,
+            await w2.restore.restore_imported_asset(
                 s2.world_id,
                 replace(e_up, sha256=hashlib.sha256(svg).hexdigest()),
                 svg,

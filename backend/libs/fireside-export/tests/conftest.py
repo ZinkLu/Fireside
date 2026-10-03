@@ -5,15 +5,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from fireside_channel.application.events import append_event, close_sub_channel, open_sub_channel
+from fireside_channel.application import ChannelEventService
 from fireside_channel.domain.model import Author, Content
+from fireside_export import ArtifactStore, RendererRegistry
 from fireside_rehearsal.application.cast import RepoCastProvider, RepoEntityProbe
 from fireside_rehearsal.domain.model import Achievement, ActRecord, Deviation, Direction, Summary, Usage
 from fireside_store.files.artifacts import LocalArtifactStore
 from fireside_store.testing import make_env, seed
-from fireside_timeline.application import service as tl
+from fireside_timeline.application import TimelineService
 from fireside_timeline.domain.model import Scene
-from fireside_world.application import facts
+from fireside_world.application import FactService
 from fireside_world.domain.model import FactDraft, Provenance
 
 
@@ -30,15 +31,17 @@ class Played:
 async def play(env: Any) -> Played:
     sd = await seed(env)
     ev: dict[str, str] = {}
+    events = await env.load(ChannelEventService)
+    facts = await env.load(FactService)
+    tl = await env.load(TimelineService)
+    cp, probe = await env.load(RepoCastProvider), await env.load(RepoEntityProbe)
     async with env.write() as u:
-        cp, probe = RepoCastProvider(u), RepoEntityProbe(u)
         await u.acts.update_draft_meta(
             sd.act_id, title="档案房的邻居", scene=Scene(time="夜", place="城南酒馆", setting="int")
         )
         kw = {"channel_id": sd.channel_id, "act_id": sd.act_id}
         ev["narr"] = (
-            await append_event(
-                u,
+            await events.append_event(
                 cp,
                 kind="narration",
                 author=Author.driver(),
@@ -47,8 +50,7 @@ async def play(env: Any) -> Played:
             )
         ).id
         ev["speech"] = (
-            await append_event(
-                u,
+            await events.append_event(
                 cp,
                 kind="speech",
                 author=Author.seat(sd.seat_ids["张三"]),
@@ -57,8 +59,7 @@ async def play(env: Any) -> Played:
             )
         ).id
         ev["action"] = (
-            await append_event(
-                u,
+            await events.append_event(
                 cp,
                 kind="action",
                 author=Author.seat(sd.seat_ids["李四"]),
@@ -66,12 +67,11 @@ async def play(env: Any) -> Played:
                 **kw,
             )
         ).id
-        sub = await open_sub_channel(
-            u, cp, kind="private", member_seat_ids=[sd.seat_ids["李四"], sd.seat_ids["周衡"]], **kw
+        sub = await events.open_sub_channel(
+            cp, kind="private", member_seat_ids=[sd.seat_ids["李四"], sd.seat_ids["周衡"]], **kw
         )
         ev["private"] = (
-            await append_event(
-                u,
+            await events.append_event(
                 cp,
                 kind="speech",
                 author=Author.seat(sd.seat_ids["李四"]),
@@ -80,12 +80,11 @@ async def play(env: Any) -> Played:
                 **kw,
             )
         ).id
-        _, summ = await close_sub_channel(u, cp, probe, sub.id, action_phrase="低声交谈了片刻")
+        _, summ = await events.close_sub_channel(cp, probe, sub.id, action_phrase="低声交谈了片刻")
         ev["degraded"] = summ.id  # type: ignore[union-attr]
-        d = await open_sub_channel(u, cp, kind="director", member_seat_ids=[sd.seat_ids["张三"]], **kw)
+        d = await events.open_sub_channel(cp, kind="director", member_seat_ids=[sd.seat_ids["张三"]], **kw)
         ev["director"] = (
-            await append_event(
-                u,
+            await events.append_event(
                 cp,
                 kind="direction_note",
                 author=Author.driver(),
@@ -94,9 +93,8 @@ async def play(env: Any) -> Played:
                 **kw,
             )
         ).id
-        await close_sub_channel(u, cp, probe, d.id)
+        await events.close_sub_channel(cp, probe, d.id)
         cf = await facts.create_fact(
-            u,
             FactDraft(
                 world_id=sd.world_id,
                 layer="channel",
@@ -106,7 +104,7 @@ async def play(env: Any) -> Played:
                 provenance=Provenance(kind="driver", author_role="driver"),
             ),
         )
-        await facts.terminate_fact(u, sd.fact_ids["位置"], act_id=sd.act_id, cause="event", cause_ref=ev["action"])
+        await facts.terminate_fact(sd.fact_ids["位置"], act_id=sd.act_id, cause="event", cause_ref=ev["action"])
         await u.act_records.save(
             ActRecord(
                 act_id=sd.act_id,
@@ -119,16 +117,14 @@ async def play(env: Any) -> Played:
                 usage=Usage(calls=3, tokens_in=100, tokens_out=50, cost_usd_micros=7),
             )
         )
-        await tl.commit_apply(u, sd.act_id)
+        await tl.commit_apply(sd.act_id)
     async with env.write() as u:
-        cp = RepoCastProvider(u)
-        a2 = await tl.open_draft(u, sd.branch_id, title="清晨")
+        a2 = await tl.open_draft(sd.branch_id, title="清晨")
         await u.act_records.save(
             ActRecord(act_id=a2.id, direction=Direction(text="周衡离开灰港"), present_seat_ids=(sd.seat_ids["周衡"],))
         )
         ev["act2"] = (
-            await append_event(
-                u,
+            await events.append_event(
                 cp,
                 channel_id=sd.channel_id,
                 act_id=a2.id,
@@ -137,8 +133,8 @@ async def play(env: Any) -> Played:
                 content=Content(text="收拾行李。"),
             )
         ).id
-        await facts.terminate_fact(u, sd.fact_ids["宿敌"], act_id=a2.id, cause="resolution")
-        await tl.commit_apply(u, a2.id)
+        await facts.terminate_fact(sd.fact_ids["宿敌"], act_id=a2.id, cause="resolution")
+        await tl.commit_apply(a2.id)
     return Played(env=env, sd=sd, act1=sd.act_id, act2=a2.id, channel_fact=cf.id, events=ev)
 
 
@@ -170,8 +166,10 @@ import pytest  # noqa: E402
 
 
 @pytest.fixture
-async def env(tmp_path: Any) -> Any:
+async def env(tmp_path: Any, store: LocalArtifactStore) -> Any:
     e = await make_env(tmp_path)
+    e.container.bind_instance(ArtifactStore, store)
+    e.container.bind_instance(RendererRegistry, RendererRegistry.default(load_entry_points=False))
     yield e
     await e.db.dispose()
 

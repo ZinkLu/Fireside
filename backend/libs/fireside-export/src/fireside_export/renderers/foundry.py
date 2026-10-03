@@ -99,7 +99,7 @@ class FoundryRenderer:
         description = str(world.get("description") or tree.title)
         if has_generated:
             description += GENERATED_NOTE
-        manifest: dict[str, Any] = {
+        manifest: dict[str, Any] = {  # Foundry module.json：开放 JSON 对象
             "id": module_id,
             "title": tree.title,
             "description": description,

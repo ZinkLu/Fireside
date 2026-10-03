@@ -6,7 +6,7 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Any, Literal, get_args
+from typing import Any, Literal, get_args  # Any：仅开放 JSON 载荷
 
 from fireside_kernel.errors import ErrorCode, PreconditionFailed
 
@@ -179,7 +179,7 @@ class GenerationJob:
         return self.status in ACTIVE_STATUSES
 
     # ------------------------------------------------------------ 状态机
-    def _to(self, status: JobStatus, now: datetime, **changes: Any) -> GenerationJob:
+    def _to(self, status: JobStatus, now: datetime, **changes: object) -> GenerationJob:
         if status not in TRANSITIONS[self.status]:
             logger.warning("illegal generation transition job=%s %s → %s", self.id, self.status, status)
             raise PreconditionFailed(

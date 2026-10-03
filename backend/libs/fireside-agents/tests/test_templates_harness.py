@@ -6,8 +6,7 @@ from pathlib import Path
 
 import pytest
 from fireside_agents import AgentHost
-from fireside_agents.application import templates as agt
-from fireside_agents.application.templates import RepoTemplateSource
+from fireside_agents.application import AgentTemplateService, RepoTemplateSource
 from fireside_agents.harness import TurnSpillStore, available_skills, build_capabilities, skill_libraries
 from fireside_agents.model import (
     AgentProfile,
@@ -74,32 +73,38 @@ def test_tools_profile_then_template_then_builtin():
 
 async def test_template_crud_and_validation(env):
     async with env.write() as u:
-        t = await agt.update_template(
-            u, "narrator", model="anthropic:claude-x", system_prompt="写得克制", harness={"compact": False}
+        t = await (await env.load(AgentTemplateService)).update_template(
+            "narrator", model="anthropic:claude-x", system_prompt="写得克制", harness={"compact": False}
         )
     assert t.version == 2 and t.model == "anthropic:claude-x" and not t.harness.compact and t.harness.spill
     async with env.write() as u:
-        t = await agt.update_template(u, "narrator", harness={"spill_over_chars": 2000}, model="")
+        t = await (await env.load(AgentTemplateService)).update_template(
+            "narrator", harness={"spill_over_chars": 2000}, model=""
+        )
     assert t.model is None and not t.harness.compact and t.harness.spill_over_chars == 2000  # 部分更新
     async with env.read() as u:
-        assert (await RepoTemplateSource(u).get("narrator")) == t
-        assert (await agt.get_template(u, "director")) == default_template("director")
+        assert (await (await env.load(RepoTemplateSource)).get("narrator")) == t
+        assert (await (await env.load(AgentTemplateService)).get_template("director")) == default_template("director")
     with pytest.raises(DomainError):  # 作者视角的角色不能用角色视角的工具
         async with env.write() as u:
-            await agt.update_template(u, "narrator", tools=["recall"])
+            await (await env.load(AgentTemplateService)).update_template("narrator", tools=["recall"])
     with pytest.raises(DomainError):
         async with env.write() as u:
-            await agt.update_template(u, "narrator", harness={"compact_target_fraction": 5})
+            await (await env.load(AgentTemplateService)).update_template(
+                "narrator", harness={"compact_target_fraction": 5}
+            )
     async with env.write() as u:
-        assert await agt.reset_template(u, "narrator") == default_template("narrator")
+        assert await (await env.load(AgentTemplateService)).reset_template("narrator") == default_template("narrator")
     async with env.read() as u:
-        assert await RepoTemplateSource(u).get("narrator") is None
+        assert await (await env.load(RepoTemplateSource)).get("narrator") is None
 
 
 async def test_host_builds_instances_from_template(env):
     async with env.write() as u:
-        await agt.update_template(u, "narrator", model="test:default", system_prompt="模板提示词")
-    host = AgentHost(gateway=None, templates=RepoTemplateSource(env.repos))
+        await (await env.load(AgentTemplateService)).update_template(
+            "narrator", model="test:default", system_prompt="模板提示词"
+        )
+    host = AgentHost(gateway=None, templates=await env.load(RepoTemplateSource))
     narrator = await host.narrator("chn_1")
     assert narrator.agent.template.system_prompt == "模板提示词"
     assert "模板提示词" in narrator.instructions("基础")

@@ -1,8 +1,12 @@
-"""组合根（15-server.md §4.1）：构造顺序固定，测试可经 ``overrides`` 替换任一层。不引入 DI 框架（A11）。
+"""组合根（15-server.md §4.1）：``Container`` 是 IoC 容器（``fireside_ioc.ApplicationContainer``）的应用层扩展。
 
-- 构造（``__init__``）是同步的、不碰数据库；``await start()`` 迁移并绑定数据库、启动推送工作任务、做启动恢复；
-- 仓储是进程级单例 ``SqlRepositories``，事务边界用 ``fireside_store.transaction_scope``（D-056）；
-- 后台任务一律交给 ``TaskRunner``（asyncio 任务）。
+照 puzle-script-agent 的做法：``fireside_ioc`` 只给机制，这里决定"哪个端口由哪个实现提供"。
+
+- 构造（``__init__``）是同步的、不碰数据库：建基础设施对象（数据库、网关、文件存储、任务、推送），
+  并把全部端口绑定到实现（仓储由 ``fireside_store.bindings`` 绑定）；实现一律在绑定工厂里局部 import。
+- Service 按需由容器构造并缓存（``await c.load(XService)``，路由经 ``fireside_server.deps`` 注入）。
+- ``await start()`` 迁移并绑定数据库、启动推送工作任务、做启动恢复。
+- ``overrides``：``{类型: 实例}``，在缺省绑定之后覆盖（测试替身）。
 """
 
 from __future__ import annotations
@@ -10,57 +14,38 @@ from __future__ import annotations
 import logging
 import time
 from collections import defaultdict, deque
-from collections.abc import Sequence
-from functools import partial
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, cast
 
-import fireside_export as exp
-import fireside_import as imp
-import fireside_insight as ins
-import fireside_media as med
-from fireside_agents import AgentHost
-from fireside_agents.application.profiles import RepoProfileSource, RepoTraceSink
-from fireside_agents.application.templates import RepoTemplateSource
-from fireside_agents.harness import BUILTIN_SKILLS
+from fireside_ioc import ApplicationContainer, BaseService
 from fireside_kernel.clock import Clock, SystemClock
 from fireside_kernel.errors import DomainError, ErrorCode
 from fireside_kernel.events import ActCommitted, ActOpened, DomainEvent, InProcessEventBus
-from fireside_llm import CallContext, SecretsStore, build_gateway
+from fireside_llm import CallContext, Gateway, SecretsStore, build_gateway
 from fireside_mediagen import build_media_gateway
-from fireside_memory import HydrationService
-from fireside_rehearsal.agents.hosted import (
-    HostedActorAgent,
-    HostedDirectionAssistant,
-    HostedDirectorAgent,
-    HostedDriverAgent,
-    HostedNarratorAgent,
-    HostedSummaryAgent,
-)
-from fireside_rehearsal.application.acts import ensure_record
-from fireside_rehearsal.application.advance import AdvanceExecutor
-from fireside_rehearsal.application.cast import RepoCastProvider, RepoEntityProbe
-from fireside_rehearsal.application.runs import Agents, RunCoordinator, RunExecutor, recover_interrupted
 from fireside_rehearsal.domain.model import ActRecord, Direction
+from fireside_rehearsal.domain.ports import ActRecordRepository
 from fireside_rehearsal.domain.rules import empty_summary
-from fireside_store import Database, SqlRepositories, transaction_scope
+from fireside_store import Database, SqlRepositories, bindings, transaction_scope
 from fireside_store.files.artifacts import LocalArtifactStore
 from fireside_store.files.blobs import LocalFsBlobStore
 from fireside_store.files.probes import PillowImageProbe, SimpleAudioProbe
 from fireside_store.repos.caches import SqlCacheStore
 from fireside_world.domain.predicates import PredicateRegistry, PredicateSpec
 
-from fireside_server.adapters import (
-    LexicalRetrieval,
-    LlmActionClassifier,
-    LlmModalRewriter,
-    LlmOocClassifier,
-    LlmSemanticJudge,
-)
+from fireside_server.adapters import LlmActionClassifier, LlmModalRewriter, LlmOocClassifier
 from fireside_server.config import FiresideConfig
 from fireside_server.sse import Broadcaster
 from fireside_server.sse_mapping import SseMapper
 from fireside_server.tasks import TaskRunner
+
+if TYPE_CHECKING:
+    from fireside_agents import AgentHost
+    from fireside_import.application import ImporterRegistry
+    from fireside_import.domain.ports import PdfTextExtractor
+    from fireside_memory.application import HydrationService
+    from fireside_rehearsal.application import AdvanceExecutor, RunCoordinator, RunExecutor
 
 logger = logging.getLogger(__name__)
 
@@ -82,14 +67,13 @@ class RateLimiter:
         q.append(now)
 
 
-class _ActRecordWriter:
-    """剧本导入写幕内容（ActRecord 属 rehearsal；import 包不 import rehearsal）。"""
+class ImportActRecordWriter(BaseService):
+    """剧本导入写幕内容（``ActRecordWriter`` 端口；ActRecord 属 rehearsal，import 包不 import rehearsal）。"""
 
-    def __init__(self, repos: SqlRepositories) -> None:
-        self.repos = repos
+    act_records: ActRecordRepository
 
     async def write(self, act_id: str, *, direction_text: str, present_seat_ids: Sequence[str]) -> None:
-        await self.repos.act_records.save(
+        await self.act_records.save(
             ActRecord(
                 act_id=act_id,
                 kind="rehearsal",
@@ -100,109 +84,46 @@ class _ActRecordWriter:
         )
 
 
-class Container:
-    def __init__(self, config: FiresideConfig, *, overrides: dict[str, Any] | None = None) -> None:
-        ov = overrides or {}
+class Container(ApplicationContainer):
+    def __init__(self, config: FiresideConfig, *, overrides: Mapping[type, object] | None = None) -> None:
+        super().__init__()
+        ov = dict(overrides or {})
         self.config = config
         self.home: Path = config.home_path
         self.home.mkdir(parents=True, exist_ok=True)
-        self.clock: Clock = ov.get("clock") or SystemClock()
+        self.clock = cast("Clock", ov.get(Clock) or SystemClock())
         self.bus = InProcessEventBus()
         self.db_path = config.storage.db_path or str(self.home / "fireside.db")
-        self.db: Database = ov.get("db") or Database(self.db_path)
+        self.db = cast("Database", ov.get(Database) or Database(self.db_path))
         self.repos = SqlRepositories(self.clock)
         self.transaction = transaction_scope
         self.static_dir: Path | None = None
         self._started = False
 
         # ---- 网关（INV-9：同一张账本）
-        self.secrets = ov.get("secrets") or SecretsStore(self.home)
-        self.gateway = ov.get("gateway") or build_gateway(
+        self.secrets = SecretsStore(self.home)
+        self.gateway = cast("Gateway", ov.get(Gateway)) or build_gateway(
             config.llm, repos=self.repos, transaction=transaction_scope, clock=self.clock, secrets=self.secrets
         )
-        self.media_gateway = ov.get("media_gateway") or build_media_gateway(
+        self.media_gateway = build_media_gateway(
             config.mediagen, repos=self.repos, transaction=transaction_scope, clock=self.clock, secrets=self.secrets
         )
 
-        # ---- 存储适配器
-        self.blobs = ov.get("blobs") or LocalFsBlobStore(Path(config.storage.blobs_dir or self.home / "blobs"))
+        # ---- 存储与基础适配器
+        self.blobs = LocalFsBlobStore(Path(config.storage.blobs_dir or self.home / "blobs"))
         self.image_probe = PillowImageProbe()
         self.audio_probe = SimpleAudioProbe()
         self.cache_store = SqlCacheStore(transaction_scope, table="auto")
         self.derived_cache = SqlCacheStore(transaction_scope, table="derived_cache")
+        self.artifacts = LocalArtifactStore(Path(config.export.exports_dir or self.home / "exports"))
+        self.import_files = LocalArtifactStore(Path(config.import_.imports_dir or self.home / "imports"))
         self.registry = PredicateRegistry(
             PredicateSpec(p.name, p.label_zh, p.single_valued, p.object_kind) for p in config.world.extra_predicates
         )
-        self.cast_provider = RepoCastProvider(self.repos)
-        self.probe = RepoEntityProbe(self.repos)
-
-        # ---- 模型相关端口（组合层实现）
-        self.action_classifier = ov.get("action_classifier", LlmActionClassifier(self.gateway))
-        self.ooc_classifier = ov.get("ooc_classifier", LlmOocClassifier(self.gateway))
-        self.modal_rewriter = ov.get("modal_rewriter", LlmModalRewriter(self.gateway))
-        self.semantic_judge = ov.get("semantic_judge", LlmSemanticJudge(self.gateway))
-        self.retrieval = LexicalRetrieval(self.repos)
-
-        # ---- 记忆与推演
-        self.hydration = ov.get("hydration") or HydrationService(self.gateway, self.cache_store, config=config.memory)
-        # Agent 实例（20-agents.md）：档案每次调用现场读取，调用记录写 agent_traces
-        self.agent_host = ov.get("agent_host") or AgentHost(
-            self.gateway,
-            profiles=RepoProfileSource(self.repos),
-            templates=RepoTemplateSource(self.repos),
-            traces=RepoTraceSink(self.repos, transaction_scope),
-            config=config.agents,
-            skill_roots=(BUILTIN_SKILLS, self.home / "skills"),  # 用户技能覆盖同名的内置技能
-        )
-        self.agents = ov.get("agents") or Agents(
-            actor=HostedActorAgent(self.agent_host, self.repos),
-            director=HostedDirectorAgent(self.agent_host, self.repos),
-            narrator=HostedNarratorAgent(self.agent_host, self.repos),
-            summary=HostedSummaryAgent(self.agent_host, self.repos),
-            assistant=HostedDirectionAssistant(self.agent_host, self.repos),
-            driver=HostedDriverAgent(self.agent_host, self.repos),
-        )
-        self.coordinator = RunCoordinator()
-        self.run_executor = RunExecutor(
-            repos=self.repos,
-            transaction=transaction_scope,
-            gateway=self.gateway,
-            hydration=self.hydration,
-            agents=self.agents,
-            coordinator=self.coordinator,
-            config=config.rehearsal,
-            registry=self.registry,
-            semantic_judge=self.semantic_judge,
-            retrieval=self.retrieval,
-            on_summary=self._post_act_reminders,
-        )
-        self.advance_executor = AdvanceExecutor(
-            repos=self.repos,
-            transaction=transaction_scope,
-            gateway=self.gateway,
-            hydration=self.hydration,
-            driver_agent=self.agents.driver,
-            run_executor=self.run_executor,
-            coordinator=self.coordinator,
-            on_act_opened=self._pre_act_reminders,
-            agent_models=self.agent_host,
-        )
-
-        # ---- 导出 / 导入
-        self.artifacts = LocalArtifactStore(Path(config.export.exports_dir or self.home / "exports"))
-        self.import_files = LocalArtifactStore(Path(config.import_.imports_dir or self.home / "imports"))
-        self.renderers = exp.RendererRegistry.default(
-            blobs=self.blobs, load_entry_points=config.export.load_entry_points
-        )
-        self.restorer = partial(med.restore_imported_asset, self.blobs, self.repos)
-        self.pdf_extractor = ov.get("pdf_extractor")
-        self.importers = imp.ImporterRegistry.default(
-            extractor=ov.get("extractor") or imp.LlmExtractor(self.gateway),
-            record_writer=_ActRecordWriter(self.repos),
-            cast_provider=self.cast_provider,
-            probe=self.probe,
-            load_entry_points=config.import_.load_entry_points,
-        )
+        self.action_classifier = LlmActionClassifier(self.gateway)
+        self.ooc_classifier = LlmOocClassifier(self.gateway)
+        self.modal_rewriter = LlmModalRewriter(self.gateway)
+        self.pdf_extractor: PdfTextExtractor | None = None
 
         # ---- 任务与推送
         self.runner = TaskRunner(max_concurrency=config.server.tasks.max_workers)
@@ -218,7 +139,164 @@ class Container:
         self.bus.subscribe(DomainEvent, self.broadcaster.on_domain_event)
         self.bus.subscribe(ActOpened, self._on_act_opened)
         self.claim_limiter = RateLimiter(config.server.claim_rate_per_minute)
+
+        self._install_bindings()
+        for proto, instance in ov.items():
+            self.bind_instance(proto, instance)
         logger.info("container constructed home=%s db=%s", self.home, self.db_path)
+
+    # -------------------------------------------------------------- 绑定
+    def _install_bindings(self) -> None:
+        """端口 → 实现。仓储与内核端口交给 store；其余在这里，实现一律局部 import。"""
+        bindings.install(self, self.repos)
+        self._bind_infrastructure()
+        self._bind_memory()
+        self._bind_rehearsal()
+        self._bind_transfer()
+
+    def _bind_infrastructure(self) -> None:
+        from fireside_access.config import AccessConfig
+        from fireside_kernel.blobs import BlobStore
+        from fireside_media.config import MediaConfig
+        from fireside_media.domain.ports import AudioProbe, ImageProbe, MediaGateway, MediaQuoteEstimator, TextGateway
+
+        self.bind_instance(FiresideConfig, self.config)
+        self.bind_instance(AccessConfig, self.config.access)
+        self.bind_instance(MediaConfig, self.config.media)
+        self.bind_instance(Gateway, self.gateway)
+        self.bind_instance(TextGateway, self.gateway)
+        self.bind_instance(MediaGateway, self.media_gateway)
+        self.bind_instance(MediaQuoteEstimator, self.media_gateway)
+        self.bind_instance(BlobStore, self.blobs)
+        self.bind_instance(ImageProbe, self.image_probe)
+        self.bind_instance(AudioProbe, self.audio_probe)
+        self.bind_instance(PredicateRegistry, self.registry)
+
+    def _bind_memory(self) -> None:
+        from fireside_memory.application.llm_adapters import (
+            GatewayCompactor,
+            GatewayDistiller,
+            GatewayEmbedder,
+            GatewayMonologuer,
+            GatewayTokenCounter,
+        )
+        from fireside_memory.config import MemoryConfig
+        from fireside_memory.domain.ports import CacheStore, Compactor, Distiller, Embedder, Monologuer, TokenCounter
+
+        cfg = self.config.memory
+        self.bind_instance(MemoryConfig, cfg)
+        self.bind_instance(CacheStore, self.cache_store)
+        self.bind(Distiller, lambda: GatewayDistiller(self.gateway, cfg))
+        self.bind(Monologuer, lambda: GatewayMonologuer(self.gateway, cfg))
+        self.bind(Compactor, lambda: GatewayCompactor(self.gateway, cfg))
+        self.bind(Embedder, lambda: GatewayEmbedder(self.gateway, cfg))
+        self.bind(TokenCounter, lambda: GatewayTokenCounter(self.gateway))
+
+    def _bind_rehearsal(self) -> None:
+        from fireside_agents import AgentHost
+        from fireside_agents.harness import BUILTIN_SKILLS
+        from fireside_curation.domain.ports import Retrieval, SemanticConflictJudge
+        from fireside_rehearsal.agents.hosted import (
+            HostedActorAgent,
+            HostedDirectionAssistant,
+            HostedDirectorAgent,
+            HostedDriverAgent,
+            HostedNarratorAgent,
+            HostedSummaryAgent,
+        )
+        from fireside_rehearsal.application.quote import AgentModels
+        from fireside_rehearsal.config import RehearsalConfig
+        from fireside_rehearsal.domain.ports import (
+            ActOpenedHook,
+            ActorAgent,
+            DirectionAssistant,
+            DirectorAgent,
+            DriverAgent,
+            NarratorAgent,
+            PostSummaryHook,
+            SummaryAgent,
+        )
+
+        from fireside_server.adapters import LexicalRetrieval, LlmSemanticJudge
+
+        async def agent_host() -> AgentHost:
+            from fireside_agents.application import RepoProfileSource, RepoTemplateSource, RepoTraceSink
+
+            return AgentHost(
+                self.gateway,
+                profiles=await self.load(RepoProfileSource),
+                templates=await self.load(RepoTemplateSource),
+                traces=await self.load(RepoTraceSink),
+                config=self.config.agents,
+                skill_roots=(BUILTIN_SKILLS, self.home / "skills"),  # 用户技能覆盖同名的内置技能
+            )
+
+        self.bind_instance(RehearsalConfig, self.config.rehearsal)
+        self.bind_async(AgentHost, agent_host)
+        self.bind_async(AgentModels, lambda: self.resolve(AgentHost))
+        self.bind(Retrieval, lambda: LexicalRetrieval(self.repos.facts))
+        self.bind(SemanticConflictJudge, lambda: LlmSemanticJudge(self.gateway))
+        self.bind_instance(PostSummaryHook, self._post_act_reminders)
+        self.bind_instance(ActOpenedHook, self._pre_act_reminders)
+        self.bind_async(ActorAgent, lambda: self.load(HostedActorAgent))
+        self.bind_async(DirectorAgent, lambda: self.load(HostedDirectorAgent))
+        self.bind_async(NarratorAgent, lambda: self.load(HostedNarratorAgent))
+        self.bind_async(SummaryAgent, lambda: self.load(HostedSummaryAgent))
+        self.bind_async(DirectionAssistant, lambda: self.load(HostedDirectionAssistant))
+        self.bind_async(DriverAgent, lambda: self.load(HostedDriverAgent))
+
+    def _bind_transfer(self) -> None:
+        from fireside_channel.domain.ports import ActCastProvider, EntityProbe
+        from fireside_export.application.registry import RendererRegistry
+        from fireside_export.domain.ports import ArtifactStore
+        from fireside_export.schema import ExchangeSchemaValidator
+        from fireside_import.application.llm_extractor import LlmExtractor
+        from fireside_import.config import ImportConfig
+        from fireside_import.domain.ports import ActRecordWriter, ExchangeSchema, Extractor
+        from fireside_rehearsal.application import RepoCastProvider, RepoEntityProbe
+
+        self.bind_instance(ArtifactStore, self.artifacts)
+        self.bind(
+            RendererRegistry,
+            lambda: RendererRegistry.default(blobs=self.blobs, load_entry_points=self.config.export.load_entry_points),
+        )
+        self.bind(ExchangeSchema, ExchangeSchemaValidator)
+        self.bind(Extractor, lambda: LlmExtractor(self.gateway))
+        self.bind_instance(ImportConfig, self.config.import_)
+        self.bind_async(ActRecordWriter, lambda: self.load(ImportActRecordWriter))
+        self.bind_async(ActCastProvider, lambda: self.load(RepoCastProvider))
+        self.bind_async(EntityProbe, lambda: self.load(RepoEntityProbe))
+
+    # -------------------------------------------------------------- 常用组件（启动后可用）
+    async def agent_host(self) -> AgentHost:
+        from fireside_agents import AgentHost
+
+        return await self.resolve(AgentHost)
+
+    async def hydration(self) -> HydrationService:
+        from fireside_memory.application import HydrationService
+
+        return await self.load(HydrationService)
+
+    async def run_executor(self) -> RunExecutor:
+        from fireside_rehearsal.application import RunExecutor
+
+        return await self.load(RunExecutor)
+
+    async def advance_executor(self) -> AdvanceExecutor:
+        from fireside_rehearsal.application import AdvanceExecutor
+
+        return await self.load(AdvanceExecutor)
+
+    async def coordinator(self) -> RunCoordinator:
+        from fireside_rehearsal.application import RunCoordinator
+
+        return await self.load(RunCoordinator)
+
+    async def importers(self) -> ImporterRegistry:
+        from fireside_import.application import ImporterRegistry
+
+        return await self.load(ImporterRegistry)
 
     # -------------------------------------------------------------- 启停
     async def start(self) -> None:
@@ -248,27 +326,33 @@ class Container:
             await self.media_gateway.aclose()
         except Exception:  # noqa: BLE001
             logger.debug("media gateway close failed", exc_info=True)
+        await self.dispose()
         await self.db.dispose()
         self._started = False
         logger.info("container shut down")
 
     async def recover(self) -> dict[str, list[str]]:
         """启动恢复（AC-STO-06）：run 回滚 + E_INTERRUPTED；导出 / 导入 / 素材作业标记失败或续跑。"""
+        from fireside_export.application import ExportService
+        from fireside_import.application import ImportRunnerService
+        from fireside_media.application import GenerationService
+        from fireside_rehearsal.application import RunService
+
         report: dict[str, list[str]] = {}
         async with transaction_scope():
-            report["runs"] = await recover_interrupted(self.repos)
+            report["runs"] = list(await (await self.load(RunService)).recover_interrupted())
         try:
             async with transaction_scope():
-                report["generations"] = list(await med.recover_interrupted(self.repos))
+                report["generations"] = list(await (await self.load(GenerationService)).recover_interrupted())
         except Exception:  # noqa: BLE001
             logger.warning("media recovery failed", exc_info=True)
         try:
             async with transaction_scope():
-                report["exports"] = list(await exp.interrupt_unfinished(self.repos))
+                report["exports"] = list(await (await self.load(ExportService)).interrupt_unfinished())
         except Exception:  # noqa: BLE001
             logger.warning("export recovery failed", exc_info=True)
         try:
-            resumable = list(await imp.jobs_to_resume(self.repos))
+            resumable = list(await (await self.load(ImportRunnerService)).jobs_to_resume())
             report["imports"] = resumable
             for job_id in resumable:
                 job = await self.repos.imports.get_job(job_id)
@@ -282,15 +366,17 @@ class Container:
 
     # -------------------------------------------------------------- 钩子
     async def _pre_act_reminders(self, act_id: str) -> None:
-        from fireside_server.composition import pre_act_reminders_safe
+        from fireside_server.composition import CompositionService
 
         async with transaction_scope():
-            await pre_act_reminders_safe(self.repos, act_id)
+            await (await self.load(CompositionService)).pre_act_reminders_safe(act_id)
 
     async def _post_act_reminders(self, act_id: str) -> None:
+        from fireside_insight.application import ReminderService
+
         try:
             async with transaction_scope():
-                await ins.post_act_reminders(self.repos, act_id, config=self.config.insight)
+                await (await self.load(ReminderService)).post_act_reminders(act_id, config=self.config.insight)
         except Exception:  # noqa: BLE001
             logger.warning("post-act reminders failed for %s", act_id, exc_info=True)
 
@@ -300,9 +386,11 @@ class Container:
             return
 
         async def job() -> None:
+            from fireside_rehearsal.application import ActService
+
             try:
                 async with transaction_scope():
-                    await ensure_record(self.repos, evt.act_id)
+                    await (await self.load(ActService)).ensure_record(evt.act_id)
             except Exception:  # noqa: BLE001
                 logger.debug("tidy record creation deferred for %s", evt.act_id, exc_info=True)
 
@@ -317,33 +405,27 @@ class Container:
             act = await self.repos.acts.get(act_id)
             if act is None:
                 return 0
-            return await self.hydration.prewarm(
-                self.repos, act_id, CallContext(channel_id=act.channel_id, act_id=act_id)
-            )
+            hydration = await self.hydration()
+            return await hydration.prewarm(act_id, CallContext(channel_id=act.channel_id, act_id=act_id))
 
         self.runner.submit("prewarm", job, ref_type="act", ref_id=f"prewarm:{act_id}")
 
     def submit_generation(self, job_id: str) -> None:
         async def job() -> object:
-            return await med.run_generation(
-                self.repos,
-                self.media_gateway,
-                self.blobs,
-                self.image_probe,
-                job_id=job_id,
-                transaction=transaction_scope,
-                config=self.config.media,
-            )
+            from fireside_media.application import GenerationService
+
+            return await (await self.load(GenerationService)).run_generation(job_id=job_id)
 
         self.runner.submit("generation", job, ref_type="generation", ref_id=job_id)
 
     def submit_import(self, job_id: str, kind: str) -> None:
-        importer = self.importers.get(kind)
-
         async def job() -> object:
-            return await imp.continue_import(self.repos, transaction_scope, job_id, importer)
+            from fireside_import.application import ImportRunnerService
+
+            importer = (await self.importers()).get(kind)
+            return await (await self.load(ImportRunnerService)).continue_import(job_id, importer)
 
         self.runner.submit("import", job, ref_type="import", ref_id=job_id)
 
 
-__all__ = ["ActCommitted", "Container"]
+__all__ = ["ActCommitted", "Container", "ImportActRecordWriter"]

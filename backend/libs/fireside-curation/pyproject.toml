@@ -4,6 +4,7 @@ version = "0.2.0"
 description = "候选决策、冲突、pick / promote / revise / retract、批注"
 requires-python = ">=3.12"
 dependencies = [
+    "fireside-ioc",
     "fireside-kernel",
     "fireside-world",
     "fireside-channel",
@@ -12,6 +13,7 @@ dependencies = [
 ]
 
 [tool.uv.sources]
+fireside-ioc = { workspace = true }
 fireside-kernel = { workspace = true }
 fireside-world = { workspace = true }
 fireside-channel = { workspace = true }

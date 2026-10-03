@@ -34,7 +34,7 @@ def schema_name_of(model: type[BaseModel]) -> str:
     return name or "output"
 
 
-def extract_json(text: str) -> Any:
+def extract_json(text: str) -> object:
     """容忍代码块与前后缀，取第一个完整 JSON 值。失败抛 ``ValueError``。"""
     if text is None:
         raise ValueError("empty output")

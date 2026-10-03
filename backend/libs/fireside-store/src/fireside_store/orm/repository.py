@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar, Generic, TypeVar, TypeVarTuple, cast, overload
 
 from fireside_store.orm.base import Base
@@ -25,6 +25,8 @@ from sqlalchemy.sql.selectable import TypedReturnsRows
 logger = logging.getLogger(__name__)
 
 E = TypeVar("E", bound=Base)
+# 与 ``AsyncSession.execute`` 的 params 形状一致：单组或多组绑定参数。
+type _Params = Mapping[str, object] | Sequence[Mapping[str, object]] | None
 Ts = TypeVarTuple("Ts")
 
 
@@ -36,10 +38,10 @@ class BaseRepository:
         return get_current_session()
 
     @overload
-    async def _execute(self, stmt: TypedReturnsRows[*Ts], params: Any = None) -> Result[*Ts]: ...
+    async def _execute(self, stmt: TypedReturnsRows[*Ts], params: _Params = None) -> Result[*Ts]: ...
     @overload
-    async def _execute(self, stmt: Executable, params: Any = None) -> Result[*tuple[Any, ...]]: ...
-    async def _execute(self, stmt: Executable, params: Any = None) -> Result[*tuple[Any, ...]]:
+    async def _execute(self, stmt: Executable, params: _Params = None) -> Result[*tuple[Any, ...]]: ...
+    async def _execute(self, stmt: Executable, params: _Params = None) -> Result[*tuple[Any, ...]]:
         try:
             return await self._session.execute(stmt, params)
         except SQLAlchemyError as exc:
@@ -52,10 +54,10 @@ class BaseRepository:
             raise translate_db_error(exc) from exc
 
     @staticmethod
-    def _columns(entity_cls: type[Base], **attrs: Any) -> dict[str, Any]:
+    def _columns(entity_cls: type[Base], **attrs: object) -> dict[str, object]:
         """实体属性名 → 列名（JSON 列的属性名去掉了 ``_json`` 后缀）。方言级 ``INSERT … ON CONFLICT`` 只认列名。"""
         mapper = sa_inspect(entity_cls)
-        out: dict[str, Any] = {}
+        out: dict[str, object] = {}
         for key, value in attrs.items():
             prop = mapper.column_attrs[key]
             out[prop.columns[0].name] = value

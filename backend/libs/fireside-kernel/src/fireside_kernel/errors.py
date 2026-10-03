@@ -135,7 +135,7 @@ class VisibilityDenied(DomainError):
 class ProviderError(DomainError):
     """提供方相关错误：``E_PROVIDER_UNAVAILABLE`` / ``E_PROVIDER_REJECTED`` / ``E_MODEL_OUTPUT_INVALID``。"""
 
-    def __init__(self, code: ErrorCode, message: str = "", provider: str | None = None, **details: Any) -> None:
+    def __init__(self, code: ErrorCode, message: str = "", provider: str | None = None, **details: object) -> None:
         super().__init__(code, message, {"provider": provider, **details})
         self.provider = provider
 

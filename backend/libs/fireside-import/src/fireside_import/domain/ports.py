@@ -1,7 +1,7 @@
 """import 的端口（11-import.md §3.1）。
 
-world / channel / timeline 的写入直接调用它们的 application 用例（同一个 ``repos``）；本文件声明需要注入的外部能力
-与 ``repos`` 上的 ``imports`` 仓储。``ExchangeSchema`` 由 server 注入 ``fireside_export.ExchangeSchemaValidator``
+world / channel / timeline 的写入调用它们的 Service；本文件声明需要注入的外部能力与 ``imports`` 仓储。
+``ExchangeSchema`` 由 server 注入 ``fireside_export.ExchangeSchemaValidator``
 （本包不 import fireside_export）。会调用模型或访问数据库的端口一律 ``async``。
 """
 
@@ -37,7 +37,7 @@ class SchemaErrorLike(Protocol):
 class ExchangeSchema(Protocol):
     """交换文档校验（纯 CPU，同步）。"""
 
-    def validate(self, doc: Mapping[str, Any]) -> Sequence[SchemaErrorLike]: ...
+    def validate(self, doc: Mapping[str, Any]) -> Sequence[SchemaErrorLike]: ...  # 交换文档：开放 JSON 对象
 
 
 class Extractor(Protocol):
@@ -55,8 +55,8 @@ class PdfTextExtractor(Protocol):
 
 
 class AssetRestorer(Protocol):
-    """还原一条导入素材（CONVENTIONS §5.7）：由 ``fireside_media.application.restore.restore_imported_asset`` 实现，
-    组合根绑定 blobs 与 ``repos``（进程级单例）：``partial(restore_imported_asset, blobs, repos)``。
+    """还原一条导入素材（CONVENTIONS §5.7）：由 ``fireside_media`` 的 ``MediaRestoreService.restore_imported_asset``
+    实现，组合根把那个方法交进来（进程级单例）。
     返回新（或去重命中的既有）资产 id；缺字节 / 不合规返回 None。
 
     ``asset`` 是交换文档里 ``assets[]`` 的一条（线上格式，已过 schema 校验）：素材条目的形状归 media 所有，
@@ -121,8 +121,7 @@ class ImportRepository(Protocol):
 class ImportRepos(TimelineRepos, ChannelRepos, Protocol):
     """import 读写的仓储（``fireside_store.SqlRepositories`` 结构化满足）。
 
-    world 的用例（``WorldRepos``）对 ``acts`` / ``events`` / ``channels`` 的声明与 timeline / channel 不同（读写属性
-    不变型），调用它们时经 ``application.common.world_view(repos)`` 转一下——运行时是同一个容器。
+    每个属性的返回类型由 ``fireside_store.bindings`` 绑定到同名仓储，Service 直接把它们写成字段。
     """
 
     @property

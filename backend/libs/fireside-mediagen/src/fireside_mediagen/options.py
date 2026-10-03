@@ -22,7 +22,7 @@ def _allowed(o: OptionSpec) -> dict[str, Any]:
     return {"kind": o.kind, "min": o.min, "max": o.max}
 
 
-def _coerce(name: str, o: OptionSpec, value: Any) -> Any:
+def _coerce(name: str, o: OptionSpec, value: Any) -> object:  # noqa: ANN401 - 用户提交的任意 JSON 选项值，int()/float() 转换失败由 TypeError 分支处理
     if o.kind == "enum":
         values = tuple(o.values or ())
         if value in values:
@@ -65,7 +65,7 @@ def validate_options(spec: MediaModelSpec, options: Mapping[str, Any]) -> dict[s
     return out
 
 
-def parse_size(value: Any, default: tuple[int, int] = (512, 512)) -> tuple[int, int]:
+def parse_size(value: object, default: tuple[int, int] = (512, 512)) -> tuple[int, int]:
     if isinstance(value, str) and "x" in value:
         w, _, h = value.partition("x")
         try:
@@ -75,7 +75,7 @@ def parse_size(value: Any, default: tuple[int, int] = (512, 512)) -> tuple[int, 
     return default
 
 
-def aspect_to_size(aspect: Any, base: int = 512) -> tuple[int, int]:
+def aspect_to_size(aspect: object, base: int = 512) -> tuple[int, int]:
     if isinstance(aspect, str) and ":" in aspect:
         a, _, b = aspect.partition(":")
         try:

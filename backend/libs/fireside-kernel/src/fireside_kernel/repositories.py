@@ -12,17 +12,20 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from typing import Protocol
 
 from fireside_kernel.clock import Clock
 from fireside_kernel.events import DomainEvent
 
-#: 开一个写事务的作用域（``fireside_store.transaction_scope``）。给比 store 低层、又需要自己写一笔的包用
-#: （账本、缓存、调用记录、后台执行器的分步写入）：``async with scope(): await repos.usage.add(...)``。
-#: 已经身处事务时是虚拟嵌套（并入外层，不单独提交）。
-TransactionScope = Callable[[], AbstractAsyncContextManager[None]]
+
+class TransactionScope(Protocol):
+    """开一个写事务的作用域（``fireside_store.transaction_scope``）。给比 store 低层、又需要自己写一笔的包用
+    （账本、缓存、调用记录、后台执行器的分步写入）：``async with scope(): await repos.usage.add(...)``。
+    已经身处事务时是虚拟嵌套（并入外层，不单独提交）。是 Protocol 而不是别名，才能作为 Service 字段类型注入。
+    """
+
+    def __call__(self) -> AbstractAsyncContextManager[None]: ...
 
 
 class Repositories(Protocol):

@@ -8,10 +8,16 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections.abc import Sequence
-from typing import Any, Literal
+from typing import Literal
 
+from fireside_channel.domain.model import Event
+from fireside_channel.domain.ports import ActionClassifier, EventRepository, SubChannelRepository
+from fireside_curation.domain.candidate import FactCandidate
+from fireside_curation.domain.ports import SemanticVerdict
 from fireside_insight import OocLabel
 from fireside_llm import CallContext, Gateway, Message
+from fireside_world.domain.model import Fact
+from fireside_world.domain.ports import FactRepository
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
@@ -60,8 +66,9 @@ class PrecomputedClassifier:
 
 
 async def precompute_degraded_summaries(
-    repos: Any,
-    classifier: Any,
+    sub_channels: SubChannelRepository,
+    events: EventRepository,
+    classifier: ActionClassifier | None,
     act_id: str | None = None,
     sub_id: str | None = None,
     *,
@@ -72,15 +79,11 @@ async def precompute_degraded_summaries(
     pre = PrecomputedClassifier()
     if classifier is None:
         return pre
-    subs = (
-        [await repos.sub_channels.get(sub_id)]
-        if sub_id
-        else list(await repos.sub_channels.by_act(act_id or "", status="open"))
-    )
+    subs = [await sub_channels.get(sub_id)] if sub_id else list(await sub_channels.by_act(act_id or "", status="open"))
     for s in subs:
         if s is None or s.kind != "private" or s.status != "open":
             continue
-        transcript = [e.content.text for e in await repos.events.by_sub_channel(s.id)]
+        transcript = [e.content.text for e in await events.by_sub_channel(s.id)]
         if not transcript:
             continue
         pre.remember(transcript, phrases, await classifier.classify(transcript, list(phrases)))
@@ -105,7 +108,7 @@ class LlmOocClassifier:
     def __init__(self, gateway: Gateway) -> None:
         self.gateway = gateway
 
-    async def classify(self, events: Sequence[Any]) -> Sequence[OocLabel]:
+    async def classify(self, events: Sequence[Event]) -> Sequence[OocLabel]:
         lines = "\n".join(f"[{e.id}] {getattr(e, 'text', None) or e.content.text}" for e in events)
         msgs = [
             Message(
@@ -163,7 +166,7 @@ class LlmSemanticJudge:
     def __init__(self, gateway: Gateway) -> None:
         self.gateway = gateway
 
-    async def judge(self, candidate: Any, existing: Sequence[Any]) -> Sequence[Any]:
+    async def judge(self, candidate: FactCandidate, existing: Sequence[Fact]) -> Sequence[SemanticVerdict]:
         from fireside_curation import SemanticVerdict
 
         if not existing:
@@ -183,11 +186,11 @@ class LlmSemanticJudge:
 class LexicalRetrieval:
     """零模型检索：按语句字符重合度排序（嵌入不可用时的回退）。"""
 
-    def __init__(self, repos: Any) -> None:
-        self.repos = repos
+    def __init__(self, facts: FactRepository) -> None:
+        self.facts = facts
 
     async def similar_facts(self, world_id: str, text: str, k: int, candidate_fact_ids: Sequence[str]) -> Sequence[str]:
-        facts = await self.repos.facts.by_ids(candidate_fact_ids)
+        facts = await self.facts.by_ids(candidate_fact_ids)
         chars = set(text)
         scored = sorted(facts, key=lambda f: (-len(chars & set(f.statement)), f.id))
         return [f.id for f in scored[:k]]
@@ -196,10 +199,10 @@ class LexicalRetrieval:
 class PrecomputedJudge:
     """写事务内回放语义判定（按候选语句索引）。"""
 
-    def __init__(self, verdicts: dict[str, list[Any]]) -> None:
+    def __init__(self, verdicts: dict[str, list[SemanticVerdict]]) -> None:
         self.verdicts = verdicts
 
-    async def judge(self, candidate: Any, existing: Sequence[Any]) -> Sequence[Any]:
+    async def judge(self, candidate: FactCandidate, existing: Sequence[Fact]) -> Sequence[SemanticVerdict]:
         allowed = {f.id for f in existing}
         return [v for v in self.verdicts.get(candidate.statement, []) if v.existing_fact_id in allowed]
 

@@ -9,7 +9,6 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any
 
 from fireside_llm import CallContext
 from pydantic_ai import RunContext, Tool
@@ -44,12 +43,15 @@ class TurnDeps:
             self.ctx.cancel_check()
 
 
-def _preview(value: Any, n: int) -> str:
-    text = "\n".join(value) if isinstance(value, list) else str(value)
+def _preview(value: str | list[str], n: int) -> str:
+    text = "\n".join(value) if isinstance(value, list) else value
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
-async def _traced(deps: TurnDeps, name: str, args: dict[str, Any], fn: Callable[[], Awaitable[Any]]) -> Any:
+async def _traced[R: (str, list[str])](
+    deps: TurnDeps, name: str, args: dict[str, str], fn: Callable[[], Awaitable[R]]
+) -> R | str:
+    """执行一个工具并记一条 ``ToolCallRecord``；超出每回合上限时不执行，返回 ``ENOUGH``。"""
     deps.check_cancel()
     if len(deps.tool_calls) >= deps.profile.max_tool_calls:
         logger.info("tool %s skipped: per-turn limit %d reached", name, deps.profile.max_tool_calls)
@@ -88,7 +90,7 @@ async def inner_monologue(ctx: RunContext[TurnDeps], about: str) -> str:
     return await _traced(deps, "inner_monologue", {"about": about}, run)
 
 
-async def recall(ctx: RunContext[TurnDeps], query: str) -> list[str]:
+async def recall(ctx: RunContext[TurnDeps], query: str) -> list[str] | str:
     """回想你亲历过、听到过的事里与 query 有关的片段（只有你在场时发生的事）。"""
     deps = ctx.deps
 
@@ -100,7 +102,7 @@ async def recall(ctx: RunContext[TurnDeps], query: str) -> list[str]:
     return await _traced(deps, "recall", {"query": query}, run)
 
 
-async def what_i_know_about(ctx: RunContext[TurnDeps], name: str) -> list[str]:
+async def what_i_know_about(ctx: RunContext[TurnDeps], name: str) -> list[str] | str:
     """你知道的、与某个人 / 地方 / 东西有关的事。name：名字。"""
     deps = ctx.deps
 
@@ -133,7 +135,7 @@ async def seat_profile(ctx: RunContext[TurnDeps], name: str) -> str:
     return await _traced(deps, "seat_profile", {"name": name}, run)
 
 
-async def search_facts(ctx: RunContext[TurnDeps], query: str) -> list[str]:
+async def search_facts(ctx: RunContext[TurnDeps], query: str) -> list[str] | str:
     """在此刻作数的设定里查找与 query 有关的条目（返回 [设定 id] 陈述）。"""
     deps = ctx.deps
 
@@ -145,7 +147,8 @@ async def search_facts(ctx: RunContext[TurnDeps], query: str) -> list[str]:
     return await _traced(deps, "search_facts", {"query": query}, run)
 
 
-REGISTRY: dict[str, Callable[..., Awaitable[Any]]] = {
+#: 工具名 → 工具函数（参数各不相同，故 ``Callable[..., ...]``；返回文本或若干行文本）。
+REGISTRY: dict[str, Callable[..., Awaitable[str | list[str]]]] = {
     "inner_monologue": inner_monologue,
     "recall": recall,
     "what_i_know_about": what_i_know_about,

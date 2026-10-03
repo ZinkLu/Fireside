@@ -258,7 +258,7 @@ def _check_tools(role: str, tools: tuple[str, ...]) -> None:
 @dataclass(frozen=True, kw_only=True)
 class ToolCallRecord:
     name: str
-    args: dict[str, Any] = field(default_factory=dict)
+    args: dict[str, Any] = field(default_factory=dict)  # 工具参数 JSON（开放）
     result_preview: str = ""
     ms: int = 0
     error: str | None = None
@@ -302,7 +302,7 @@ class AgentTrace:
     dry_run: bool = False
     tool_calls: tuple[ToolCallRecord, ...] = ()
     inner_monologues: tuple[str, ...] = ()
-    output: dict[str, Any] | None = None
+    output: dict[str, Any] | None = None  # 结构化输出的 JSON（开放）
     messages_json: str | None = None
     requests: int = 0
     tokens_in: int = 0

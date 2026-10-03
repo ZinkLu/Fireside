@@ -3,19 +3,41 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
-import fireside_insight as ins
 from fastapi import APIRouter, Depends, Response
 from fastapi.responses import JSONResponse
 from fireside_kernel.errors import NotFound, ValidationError
-from fireside_rehearsal.application import acts as acts_uc
-from fireside_timeline.application import service as tl
 from pydantic import BaseModel
 
 from fireside_server.container import Container
-from fireside_server.deps import View, author_view, get_container, read, write
+from fireside_server.deps import (
+    View,
+    act_quote_service,
+    act_service,
+    author_view,
+    compare_service,
+    dead_facts_service,
+    diagnostics_service,
+    fold_service,
+    get_container,
+    read,
+    reminder_service,
+    timeline_service,
+    write,
+)
 from fireside_server.dto import j
+
+if TYPE_CHECKING:
+    from fireside_insight.application import (
+        CompareService,
+        DeadFactsService,
+        DiagnosticsService,
+        FoldService,
+        ReminderService,
+    )
+    from fireside_rehearsal.application import ActQuoteService, ActService
+    from fireside_timeline.application import TimelineService
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["insight"])
@@ -30,27 +52,40 @@ async def reminders(
     act_id: str,
     timing: Literal["pre", "post"] | None = None,
     c: Container = Depends(get_container),
+    reminders: ReminderService = Depends(reminder_service),
     _: View = Depends(author_view),
 ) -> list[Any]:
-    async with read(c) as u:
-        return j(await ins.list_reminders(u, act_id, timing))
+    async with read(c):
+        return j(await reminders.list_reminders(act_id, timing))
 
 
 @router.post("/reminders/{reminder_id}/dismiss", operation_id="insight_dismiss")
-async def dismiss(reminder_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)) -> Any:
-    async with write(c) as u:
-        return j(await ins.dismiss_reminder(u, reminder_id))
+async def dismiss(
+    reminder_id: str,
+    c: Container = Depends(get_container),
+    reminders: ReminderService = Depends(reminder_service),
+    _: View = Depends(author_view),
+) -> dict[str, Any]:
+    async with write(c):
+        return j(await reminders.dismiss_reminder(reminder_id))
 
 
 @router.post("/reminders/{reminder_id}/use", operation_id="insight_use")
-async def use(reminder_id: str, c: Container = Depends(get_container), view: View = Depends(author_view)) -> Any:
+async def use(
+    reminder_id: str,
+    c: Container = Depends(get_container),
+    reminders: ReminderService = Depends(reminder_service),
+    acts: ActService = Depends(act_service),
+    quotes: ActQuoteService = Depends(act_quote_service),
+    view: View = Depends(author_view),
+) -> dict[str, Any]:
     """先 UseReminder，再把提醒文本附到方向（rehearsal.AppendDirectionHint）。"""
-    async with write(c) as u:
-        r = await ins.use_reminder(u, reminder_id)
-        await acts_uc.append_direction_hint(u, r.act_id, r.text)
+    async with write(c):
+        r = await reminders.use_reminder(reminder_id)
+        await acts.append_direction_hint(r.act_id, r.text)
     from fireside_server.routers.acts import _detail
 
-    return _detail(c, r.act_id, view)
+    return await _detail(c, acts, quotes, r.act_id, view)
 
 
 @router.get("/channels/{channel_id}/compare", operation_id="insight_compare")
@@ -59,49 +94,63 @@ async def compare(
     a: str | None = None,
     b: str | None = None,
     c: Container = Depends(get_container),
+    timeline: TimelineService = Depends(timeline_service),
+    comparer: CompareService = Depends(compare_service),
     _: View = Depends(author_view),
 ) -> JSONResponse:
     async with read(c) as u:
         if a is None or b is None:
-            t = await tl.get_timeline(u, channel_id)
+            t = await timeline.get_timeline(channel_id)
             branches = [x for x in await u.branches.by_channel(channel_id) if x.tip_act_id]
             a = a or t.canon_branch_id
             b = b or next((x.id for x in reversed(branches) if x.id != a), None)
         if a is None or b is None:
             raise ValidationError("需要两条平行线才能对照", {"channel_id": channel_id})
-        cmp = await ins.compare(u, channel_id, a, b, config=c.config.insight, cache=c.derived_cache)
+        cmp = await comparer.compare(channel_id, a, b, config=c.config.insight, cache=c.derived_cache)
     return JSONResponse(j(cmp))
 
 
 @router.get("/channels/{channel_id}/diagnostics", operation_id="insight_diagnostics")
 async def diagnostics(
-    channel_id: str, branch: str | None = None, c: Container = Depends(get_container), _: View = Depends(author_view)
-) -> Any:
-    async with read(c) as u:
-        branch = branch or (await tl.get_timeline(u, channel_id)).canon_branch_id
+    channel_id: str,
+    branch: str | None = None,
+    c: Container = Depends(get_container),
+    timeline: TimelineService = Depends(timeline_service),
+    diag: DiagnosticsService = Depends(diagnostics_service),
+    _: View = Depends(author_view),
+) -> dict[str, Any]:
+    async with read(c):
+        branch = branch or (await timeline.get_timeline(channel_id)).canon_branch_id
         if branch is None:
             raise NotFound("branch", channel_id)
-        d = await ins.diagnostics(
-            u, channel_id, branch, ooc_classifier=c.ooc_classifier, config=c.config.insight, cache=c.derived_cache
+        d = await diag.diagnostics(
+            channel_id, branch, ooc_classifier=c.ooc_classifier, config=c.config.insight, cache=c.derived_cache
         )
     return j(d)
 
 
 @router.get("/worlds/{world_id}/diagnostics/dead-facts", operation_id="insight_dead_facts")
 async def dead_facts(
-    world_id: str, branch: str, c: Container = Depends(get_container), _: View = Depends(author_view)
+    world_id: str,
+    branch: str,
+    c: Container = Depends(get_container),
+    dead: DeadFactsService = Depends(dead_facts_service),
+    _: View = Depends(author_view),
 ) -> list[Any]:
-    async with read(c) as u:
-        return j(await ins.dead_facts(u, world_id, branch, config=c.config.insight))
+    async with read(c):
+        return j(await dead.dead_facts(world_id, branch, config=c.config.insight))
 
 
 @router.post("/channels/{channel_id}/fold", status_code=202, operation_id="insight_fold")
 async def fold(
-    channel_id: str, body: FoldIn, c: Container = Depends(get_container), _: View = Depends(author_view)
+    channel_id: str,
+    body: FoldIn,
+    c: Container = Depends(get_container),
+    folder: FoldService = Depends(fold_service),
+    _: View = Depends(author_view),
 ) -> dict[str, Any]:
     async def job() -> object:
-        res = await ins.fold(
-            c.repos,
+        res = await folder.fold(
             channel_id,
             body.branch_ids,
             rewriter=c.modal_rewriter,

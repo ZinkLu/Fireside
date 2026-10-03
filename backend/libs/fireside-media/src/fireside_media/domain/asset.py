@@ -10,7 +10,7 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, Literal, get_args
+from typing import Any, Literal, get_args  # Any：仅开放 JSON 载荷
 
 logger = logging.getLogger(__name__)
 

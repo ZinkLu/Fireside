@@ -13,9 +13,10 @@ import random
 from dataclasses import dataclass, field
 from typing import Literal
 
+from fireside_ioc import BaseService
 from fireside_kernel.blobs import BlobRef, BlobStore
 
-from fireside_media.domain.ports import MediaRepos
+from fireside_media.domain.ports import MediaAssetRepository
 
 logger = logging.getLogger(__name__)
 
@@ -41,13 +42,6 @@ class IntegrityCheck:
     refs: tuple[str, ...] = field(default_factory=tuple)
 
 
-async def gc_blobs(repos: MediaRepos, blobs: BlobStore, *, dry_run: bool = True) -> GcReport:
-    """live = 全部资产（active ∪ archived）的 blob_ref；不在其中的 blob 是孤儿。"""
-    live = set(await repos.media_assets.blob_refs())
-    logger.info("gc_blobs start dry_run=%s live=%d", dry_run, len(live))
-    return await asyncio.to_thread(_sweep, blobs, live, dry_run)
-
-
 def _sweep(blobs: BlobStore, live: set[str], dry_run: bool) -> GcReport:
     scanned = 0
     orphans: list[str] = []
@@ -71,14 +65,6 @@ def _sweep(blobs: BlobStore, live: set[str], dry_run: bool) -> GcReport:
     )
     logger.info("gc_blobs dry_run=%s scanned=%d orphans=%d freed=%d", dry_run, scanned, len(orphans), freed)
     return report
-
-
-async def integrity_check(
-    repos: MediaRepos, blobs: BlobStore, *, sample: int = 20, rng: random.Random | None = None
-) -> list[IntegrityCheck]:
-    """只报数不删：缺失文件、孤儿文件、抽样重算 sha256。"""
-    live = await repos.media_assets.blob_refs()
-    return await asyncio.to_thread(_check, blobs, list(live), sample, rng or random.Random())  # noqa: S311 - 抽样，不涉密码学
 
 
 def _check(blobs: BlobStore, live: list[str], sample: int, rng: random.Random) -> list[IntegrityCheck]:
@@ -123,4 +109,22 @@ def _check(blobs: BlobStore, live: list[str], sample: int, rng: random.Random) -
     return out
 
 
-__all__ = ["GcReport", "IntegrityCheck", "gc_blobs", "integrity_check"]
+class MediaGcService(BaseService):
+    """孤儿 blob 清理与素材文件完整性检查。"""
+
+    media_assets: MediaAssetRepository
+    blobs: BlobStore
+
+    async def gc_blobs(self, *, dry_run: bool = True) -> GcReport:
+        """live = 全部资产（active ∪ archived）的 blob_ref；不在其中的 blob 是孤儿。"""
+        live = set(await self.media_assets.blob_refs())
+        logger.info("gc_blobs start dry_run=%s live=%d", dry_run, len(live))
+        return await asyncio.to_thread(_sweep, self.blobs, live, dry_run)
+
+    async def integrity_check(self, *, sample: int = 20, rng: random.Random | None = None) -> list[IntegrityCheck]:
+        """只报数不删：缺失文件、孤儿文件、抽样重算 sha256。"""
+        live = await self.media_assets.blob_refs()
+        return await asyncio.to_thread(_check, self.blobs, list(live), sample, rng or random.Random())  # noqa: S311 - 抽样，不涉密码学
+
+
+__all__ = ["GcReport", "IntegrityCheck", "MediaGcService"]

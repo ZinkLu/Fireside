@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import logging
 from dataclasses import asdict
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from fireside_kernel.errors import NotFound
 
-from fireside_server.composition import install_sample
 from fireside_server.container import Container
-from fireside_server.deps import View, author_view, get_container, read
+from fireside_server.deps import View, author_view, composition_service, get_container, read
 from fireside_server.dto import task_resource
+
+if TYPE_CHECKING:
+    from fireside_server.composition import CompositionService
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["health"])
@@ -60,13 +62,16 @@ async def list_samples(c: Container = Depends(get_container)) -> list[dict[str, 
 
 @router.post("/samples/{name}/install", operation_id="health_install")
 async def install(
-    name: str, fresh: bool = False, c: Container = Depends(get_container), _: View = Depends(author_view)
+    name: str,
+    fresh: bool = False,
+    composition: CompositionService = Depends(composition_service),
+    _: View = Depends(author_view),
 ) -> JSONResponse:
-    ids, created = await install_sample(c, name, fresh=fresh)
+    ids, created = await composition.install_sample(name, fresh=fresh)
     return JSONResponse(asdict(ids), status_code=201 if created else 200)
 
 
-async def _task_resource(c: Any, task_id: str) -> dict[str, Any]:
+async def _task_resource(c: Container, task_id: str) -> dict[str, Any]:
     h = c.runner.get(task_id)
     if h is not None:
         return task_resource(h)
@@ -106,5 +111,5 @@ async def cancel_task(
 ) -> dict[str, Any]:
     h = c.runner.cancel(task_id)
     if h is None:
-        c.coordinator.cancel(f"advance:{task_id}")
+        (await c.coordinator()).cancel(f"advance:{task_id}")
     return await _task_resource(c, task_id)

@@ -1,8 +1,8 @@
 """export 的端口（10-export.md §3.1）。
 
-world / channel / timeline 的查询直接通过 ``repos`` 上的仓储（结构化子类型，见 ``ExportRepos``）完成；
-rehearsal 的 ``ActRecord``（``repos.act_records.by_ids``）、curation 的批注（``repos.annotations.for_acts``）、
-media 的素材清单（``repos.media_assets.assets_for_export``）只按 CONVENTIONS §5 钉死的方法名读取，
+world / channel / timeline 的查询经注入的仓储与它们的 Service 完成（仓储声明见 ``ExportRepos``）；
+rehearsal 的 ``ActRecord``（``act_records.by_ids``）、curation 的批注（``annotations.for_acts``）、
+media 的素材清单（``media_assets.assets_for_export``）只按 CONVENTIONS §5 钉死的方法名读取，
 本包不 import rehearsal / curation / media——读到的对象按下面的只读 ``Protocol``（``*View``）结构化地使用。
 """
 
@@ -255,8 +255,7 @@ class MediaExportReader(Protocol):
 class ExportRepos(TimelineRepos, ChannelRepos, Protocol):
     """export 读取的仓储（``fireside_store.SqlRepositories`` 结构化满足）。
 
-    world 的查询用例（``WorldRepos``）对 ``acts`` / ``events`` / ``channels`` 的声明与 timeline / channel 不同（读写属性
-    不变型），调用它们时经 ``application.projections.world_view(repos)`` 转一下——运行时是同一个容器。
+    每个属性的返回类型由 ``fireside_store.bindings`` 绑定到同名仓储，Service 直接把它们写成字段。
     """
 
     @property

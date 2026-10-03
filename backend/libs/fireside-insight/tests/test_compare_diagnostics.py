@@ -11,8 +11,7 @@ from fireside_kernel.errors import ErrorCode, NotFound, ProviderError, Validatio
 from fireside_kernel.triple import Triple
 from fireside_store.orm.session import close_current_session
 
-import fireside_insight.application.compare as compare_mod
-from fireside_insight import OocLabel, compare, dead_facts, diagnostics
+from fireside_insight import CompareService, DeadFactsService, DiagnosticsService, InsightCommonService, OocLabel
 
 if TYPE_CHECKING:
     from conftest import Play, PlayFactory
@@ -56,7 +55,7 @@ async def test_compare_fork(play_factory: PlayFactory) -> None:
     """T-INS-04。"""
     p, acts, b, (e9, f9, eb9, fb9) = await _forked(play_factory)
     async with p.env.read() as u:
-        c = await compare(u, p.channel_id, p.branch_id, b)
+        c = await (await p.env.load(CompareService)).compare(p.channel_id, p.branch_id, b)
     assert c.fork_act_id == acts[-1] and c.fork_depth == 8
     assert [d.depth for d in c.per_depth_diff] == [9, 10, 11]
     assert all(d.count == 2 for d in c.per_depth_diff)
@@ -75,18 +74,18 @@ async def test_compare_validation(play_factory: PlayFactory) -> None:
     p, _acts, b, _ = await _forked(play_factory)
     async with p.env.read() as u:
         with pytest.raises(ValidationError):
-            await compare(u, p.channel_id, b, b)
+            await (await p.env.load(CompareService)).compare(p.channel_id, b, b)
         with pytest.raises(NotFound):
-            await compare(u, p.channel_id, p.branch_id, "brn_nope")
+            await (await p.env.load(CompareService)).compare(p.channel_id, p.branch_id, "brn_nope")
     q = await play_factory()
     await q.advance(1)
-    async with q.env.write() as u:
-        from fireside_timeline.application import service as tl
+    async with q.env.write():
+        from fireside_timeline.application.service import TimelineService
 
-        empty = await tl._new_branch(u, q.channel_id, tip=None, name="空线")
+        empty = await (await q.env.load(TimelineService))._new_branch(q.channel_id, tip=None, name="空线")
     async with q.env.read() as u:
         with pytest.raises(ValidationError) as ei:
-            await compare(u, q.channel_id, q.branch_id, empty.id)
+            await (await q.env.load(CompareService)).compare(q.channel_id, q.branch_id, empty.id)
     assert ei.value.message == "这条线还没有定稿的幕"
 
 
@@ -104,7 +103,7 @@ async def test_compare_same_triple_not_exclusive(play_factory: PlayFactory) -> N
     await p.narrate(b3, "张三推门进了城南酒馆。", t)
     await p.commit(b3)
     async with p.env.read() as u:
-        c = await compare(u, p.channel_id, p.branch_id, b)
+        c = await (await p.env.load(CompareService)).compare(p.channel_id, p.branch_id, b)
     assert c.exclusive_events == ()
     assert [d.count for d in c.per_depth_diff] == [0]
 
@@ -113,42 +112,42 @@ async def test_compare_cache_and_world_rev(play_factory: PlayFactory, monkeypatc
     """T-INS-17：tip 不变时第二次命中缓存；世界设定变化 → 重算。"""
     p, _acts, b, _ = await _forked(play_factory)
     calls: list[int] = []
-    real = compare_mod.compute_comparison
+    real = CompareService.compute_comparison
 
-    async def counting(*a: Any, **k: Any) -> Any:
+    async def counting(self: CompareService, *a: Any, **k: Any) -> Any:
         calls.append(1)
-        return await real(*a, **k)
+        return await real(self, *a, **k)
 
-    monkeypatch.setattr(compare_mod, "compute_comparison", counting)
+    monkeypatch.setattr(CompareService, "compute_comparison", counting)
     cache = p.cache()
     async with p.env.read() as u:
-        c1 = await compare(u, p.channel_id, p.branch_id, b, cache=cache)
+        c1 = await (await p.env.load(CompareService)).compare(p.channel_id, p.branch_id, b, cache=cache)
     async with p.env.read() as u:
-        c2 = await compare(u, p.channel_id, p.branch_id, b, cache=cache)
+        c2 = await (await p.env.load(CompareService)).compare(p.channel_id, p.branch_id, b, cache=cache)
     assert len(calls) == 1 and c1 == c2
     await p.world_fact("城里有宵禁")
     async with p.env.read() as u:
-        await compare(u, p.channel_id, p.branch_id, b, cache=cache)
+        await (await p.env.load(CompareService)).compare(p.channel_id, p.branch_id, b, cache=cache)
     assert len(calls) == 2
     # 写事务内无独立缓存时用 repos.derived_cache（与独立缓存同一张表，故直接命中）
     async with p.env.write() as u:
-        await compare(u, p.channel_id, p.branch_id, b)
+        await (await p.env.load(CompareService)).compare(p.channel_id, p.branch_id, b)
         assert await u.derived_cache.count("compare") >= 1
     assert len(calls) == 2
     # V-7a：清空缓存表后重算 == 原值
     await p.env.db.clear_caches()
     async with p.env.write() as u:
-        c3 = await compare(u, p.channel_id, p.branch_id, b)
+        c3 = await (await p.env.load(CompareService)).compare(p.channel_id, p.branch_id, b)
     assert len(calls) == 3
     async with p.env.read() as u:
-        assert await compare(u, p.channel_id, p.branch_id, b) == c3
+        assert await (await p.env.load(CompareService)).compare(p.channel_id, p.branch_id, b) == c3
     assert len(calls) == 3
     # 只读路径且无独立缓存：照常计算，不写缓存
     await close_current_session()  # 结束只读快照（server 里由请求中间件关闭），否则看不到下面的清空
     await p.env.db.clear_caches()
     async with p.env.read() as u:
-        assert await compare(u, p.channel_id, p.branch_id, b) == c3
-        assert await compare(u, p.channel_id, p.branch_id, b) == c3
+        assert await (await p.env.load(CompareService)).compare(p.channel_id, p.branch_id, b) == c3
+        assert await (await p.env.load(CompareService)).compare(p.channel_id, p.branch_id, b) == c3
     assert len(calls) == 5
 
 
@@ -157,8 +156,8 @@ async def test_diagnostics_decay_matches_compare(play_factory: PlayFactory) -> N
     p, acts, b, _ = await _forked(play_factory)
     await p.branch_from(acts[3])  # 祖先：tip 是正传第 4 幕
     async with p.env.read() as u:
-        d = await diagnostics(u, p.channel_id, p.branch_id)
-        c = await compare(u, p.channel_id, p.branch_id, b)
+        d = await (await p.env.load(DiagnosticsService)).diagnostics(p.channel_id, p.branch_id)
+        c = await (await p.env.load(CompareService)).compare(p.channel_id, p.branch_id, b)
     assert len(d.decay) == 1
     assert d.decay[0].other_branch_id == b and d.decay[0].per_depth_diff == c.per_depth_diff
     assert d.decay[0].fork_act_id == acts[-1]
@@ -181,19 +180,20 @@ async def test_suspension_alias_and_threshold(play_factory: PlayFactory) -> None
     await p.narrate(a16, "张 字写在墙上。")  # 单字别名不算提及
     await p.commit(a16)
     async with p.env.read() as u:
-        d = await diagnostics(u, p.channel_id, p.branch_id)
+        d = await (await p.env.load(DiagnosticsService)).diagnostics(p.channel_id, p.branch_id)
     s = {x.subject_id: x for x in d.suspensions}
     z = s[p.ents["张三"]]
     assert z.last_referenced_depth == 10 and z.introduced_depth == 1 and z.suspended_for == 6
     assert z.label == "张三" and z.subject_kind == "entity"
-    from fireside_insight.application.common import load_world_facts
-    from fireside_insight.application.dead_facts import suspensions_on
-
     tip = await p.tip(p.branch_id)
+    common = await p.env.load(InsightCommonService)
+    dead_svc = await p.env.load(DeadFactsService)
     async with p.env.read() as u:
         lin = list(await u.acts.lineage(tip))
-        wf = await load_world_facts(u, p.world_id, p.channel_id)
-        sizes = [len(await suspensions_on(u, p.world_id, p.channel_id, lin, wf, threshold=t)) for t in (7, 6, 5, 4, 3)]
+        wf = await common.load_world_facts(p.world_id, p.channel_id)
+        sizes = [
+            len(await dead_svc.suspensions_on(p.world_id, p.channel_id, lin, wf, threshold=t)) for t in (7, 6, 5, 4, 3)
+        ]
     assert sizes == sorted(sizes)
 
 
@@ -211,7 +211,7 @@ async def test_dead_facts(play_factory: PlayFactory) -> None:
     await p.commit(a5)
     await p.advance(7)  # tip = 12
     async with p.env.read() as u:
-        dead = {s.subject_id: s for s in await dead_facts(u, p.world_id, p.branch_id)}
+        dead = {s.subject_id: s for s in await (await p.env.load(DeadFactsService)).dead_facts(p.world_id, p.branch_id)}
     assert dead[trait].suspended_for == 7 and dead[trait].introduced_depth == 5 and dead[trait].subject_kind == "fact"
     assert debt in dead
     # 第 9 幕的总结引用 → 不再是死设定
@@ -225,7 +225,7 @@ async def test_dead_facts(play_factory: PlayFactory) -> None:
     await p.narrate(a13, "周衡把钱袋推给张三。")
     await p.commit(a13)
     async with p.env.read() as u:
-        dead2 = {s.subject_id for s in await dead_facts(u, p.world_id, p.branch_id)}
+        dead2 = {s.subject_id for s in await (await p.env.load(DeadFactsService)).dead_facts(p.world_id, p.branch_id)}
     assert trait not in dead2 and debt not in dead2
 
 
@@ -248,13 +248,15 @@ class FakeOoc:
 
 
 async def _ooc_play(play_factory: PlayFactory) -> tuple[Play, list[str]]:
-    from fireside_channel.application import events as ev
+    from fireside_channel.application.events import ChannelEventService
     from fireside_rehearsal.application.cast import RepoCastProvider
 
     p = await play_factory(preset="trpg")
     a1 = await p.open_act()
-    async with p.env.write() as u:
-        sub = await ev.open_sub_channel(u, RepoCastProvider(u), channel_id=p.channel_id, act_id=a1, kind="ooc")
+    async with p.env.write():
+        sub = await (await p.env.load(ChannelEventService)).open_sub_channel(
+            await p.env.load(RepoCastProvider), channel_id=p.channel_id, act_id=a1, kind="ooc"
+        )
     quotes = ["我有点卡住了", "这段有点拖", "规则我没看懂"]
     for who, q in zip(("张三", "李四", "周衡"), quotes, strict=True):
         await p.say(a1, who, q, kind="ooc", sub=sub.id)
@@ -268,13 +270,17 @@ async def test_ooc_signals_cached(play_factory: PlayFactory) -> None:
     clf = FakeOoc()
     cache = p.cache()
     async with p.env.read() as u:
-        d = await diagnostics(u, p.channel_id, p.branch_id, ooc_classifier=clf, cache=cache)
+        d = await (await p.env.load(DiagnosticsService)).diagnostics(
+            p.channel_id, p.branch_id, ooc_classifier=clf, cache=cache
+        )
     assert clf.calls == 1
     assert [s.quote for s in d.ooc_signals] == quotes
     assert {s.tag for s in d.ooc_signals} <= {"stuck", "bored", "confused", "meta"}
     assert d.ooc_unclassified == 0
     async with p.env.read() as u:
-        d2 = await diagnostics(u, p.channel_id, p.branch_id, ooc_classifier=clf, cache=cache)
+        d2 = await (await p.env.load(DiagnosticsService)).diagnostics(
+            p.channel_id, p.branch_id, ooc_classifier=clf, cache=cache
+        )
     assert clf.calls == 1 and d2.ooc_signals == d.ooc_signals
 
 
@@ -282,10 +288,12 @@ async def test_ooc_classifier_unavailable(play_factory: PlayFactory) -> None:
     """T-INS-12。"""
     p, _ = await _ooc_play(play_factory)
     async with p.env.read() as u:
-        d = await diagnostics(u, p.channel_id, p.branch_id, ooc_classifier=FakeOoc(fail=True))
+        d = await (await p.env.load(DiagnosticsService)).diagnostics(
+            p.channel_id, p.branch_id, ooc_classifier=FakeOoc(fail=True)
+        )
     assert d.ooc_signals == () and d.ooc_unclassified == 3
     async with p.env.read() as u:
-        d0 = await diagnostics(u, p.channel_id, p.branch_id)  # 未配置分类器
+        d0 = await (await p.env.load(DiagnosticsService)).diagnostics(p.channel_id, p.branch_id)  # 未配置分类器
     assert d0.ooc_unclassified == 3
 
 
@@ -294,7 +302,7 @@ async def test_ooc_not_classified_inside_write_transaction(play_factory: PlayFac
     p, _ = await _ooc_play(play_factory)
     clf = FakeOoc()
     async with p.env.write() as u:
-        d = await diagnostics(u, p.channel_id, p.branch_id, ooc_classifier=clf)
+        d = await (await p.env.load(DiagnosticsService)).diagnostics(p.channel_id, p.branch_id, ooc_classifier=clf)
     assert clf.calls == 0 and d.ooc_unclassified == 3
 
 
@@ -307,9 +315,9 @@ async def test_compare_zero_model_calls(play_factory: PlayFactory) -> None:
     testing.TestProviderControl.forbid_all_calls()
     try:
         async with p.env.read() as u:
-            await compare(u, p.channel_id, p.branch_id, b)
-            await diagnostics(u, p.channel_id, p.branch_id)
-            await dead_facts(u, p.world_id, p.branch_id)
+            await (await p.env.load(CompareService)).compare(p.channel_id, p.branch_id, b)
+            await (await p.env.load(DiagnosticsService)).diagnostics(p.channel_id, p.branch_id)
+            await (await p.env.load(DeadFactsService)).dead_facts(p.world_id, p.branch_id)
         assert counters.llm_call_count.get() == 0
     finally:
         testing.TestProviderControl.reset()

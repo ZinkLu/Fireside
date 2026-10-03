@@ -13,11 +13,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Generic, TypeVar
+from typing import Generic, TypeVar
 
 from fireside_kernel.errors import DomainError, ErrorCode
 from fireside_kernel.ids import new_agent_trace_id
-from fireside_llm import CallContext
+from fireside_llm import CallContext, Gateway, Usage
 from pydantic import BaseModel
 from pydantic_ai import Agent, capture_run_messages
 from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter, ModelResponse, ThinkingPart
@@ -61,7 +61,7 @@ class AgentInstance:
         self,
         profile: AgentProfile,
         *,
-        gateway: Any,
+        gateway: Gateway,
         template: AgentTemplate | None = None,
         skill_roots: Sequence[Path] = (),
         traces: TraceSink | None = None,
@@ -94,7 +94,7 @@ class AgentInstance:
         messages: list[ModelMessage] = []
         outcome = "failed"
         error: str | None = None
-        usage = None
+        usage: Usage | None = None
         captured: list[ModelMessage] = []
         try:
             with capture_run_messages() as captured:
@@ -107,7 +107,7 @@ class AgentInstance:
                         context_window=m.spec.context_window,
                         supports_tools=m.supports_tools,
                     )
-                    agent: Agent[TurnDeps, Any] = Agent(
+                    agent: Agent[TurnDeps, OutT] = Agent(
                         m.model,
                         output_type=m.output_spec(output_type),
                         instructions=self.instructions(base_instructions),
@@ -156,7 +156,7 @@ class AgentInstance:
         outcome: str,
         output: BaseModel | None,
         messages: list[ModelMessage],
-        usage: Any,
+        usage: Usage | None,
         error: str | None,
     ) -> AgentTrace:
         ctx = deps.ctx
@@ -186,9 +186,9 @@ class AgentInstance:
             output=output.model_dump(mode="json") if output is not None else None,
             messages_json=messages_json,
             requests=sum(1 for msg in messages if isinstance(msg, ModelResponse)),
-            tokens_in=getattr(usage, "tokens_in", 0) if usage else 0,
-            tokens_out=getattr(usage, "tokens_out", 0) if usage else 0,
-            cost_usd_micros=getattr(usage, "cost_usd_micros", 0) if usage else 0,
+            tokens_in=usage.tokens_in if usage else 0,
+            tokens_out=usage.tokens_out if usage else 0,
+            cost_usd_micros=usage.cost_usd_micros if usage else 0,
             error=error,
         )
 

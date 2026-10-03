@@ -4,14 +4,14 @@
 """
 
 from fireside_access.application.authorize import (
+    AuthorizeService,
     capabilities,
     redaction,
     require,
     require_own_seat,
-    require_sub_channel,
 )
-from fireside_access.application.invites import InviteService, purge_expired_sessions
-from fireside_access.application.resolve_view import authenticate, ensure_owner, resolve_view
+from fireside_access.application.invites import InviteService
+from fireside_access.application.resolve_view import ViewResolverService
 from fireside_access.application.startup_guard import is_loopback_bind, startup_guard
 from fireside_access.application.tokens import constant_time_eq, hash_token, parse_bearer
 from fireside_access.config import AccessConfig
@@ -49,6 +49,7 @@ __all__ = [
     "AccessConfig",
     "Audience",
     "AuthRequired",
+    "AuthorizeService",
     "Authenticated",
     "AuthorOnly",
     "Capability",
@@ -65,20 +66,16 @@ __all__ = [
     "Session",
     "ViewContext",
     "ViewKind",
+    "ViewResolverService",
     "VisibilityRule",
-    "authenticate",
     "capabilities",
     "constant_time_eq",
-    "ensure_owner",
     "hash_token",
     "is_loopback_bind",
     "parse_bearer",
-    "purge_expired_sessions",
     "redaction",
     "require",
     "require_own_seat",
-    "require_sub_channel",
-    "resolve_view",
     "rule_for",
     "should_deliver",
     "startup_guard",

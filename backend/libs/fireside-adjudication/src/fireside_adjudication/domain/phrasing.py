@@ -20,6 +20,7 @@ WIDE_MIN = 10
 
 @lru_cache(maxsize=4)
 def templates(locale: str = "zh-CN") -> dict[str, Any]:
+    # TOML 模板表是开放结构（按节 / 键取文案），所以值是 Any
     path = resources.files("fireside_adjudication") / "templates" / locale / "adjudication.toml"
     return tomllib.loads(path.read_text(encoding="utf-8"))
 

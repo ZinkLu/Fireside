@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from fireside_kernel.triple import Triple
+
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
 
 Granularity = Literal["intent", "scene"]
 Axis = Literal["information", "agency", "life", "outcome", "cost", "none"]
@@ -189,7 +192,7 @@ class AdvanceTask:
     updated_at: datetime
 
 
-def to_plain(obj: Any) -> Any:  # pragma: no cover - 调试辅助
+def to_plain(obj: DataclassInstance) -> dict[str, Any]:  # pragma: no cover - 调试辅助
     from dataclasses import asdict
 
     return asdict(obj)

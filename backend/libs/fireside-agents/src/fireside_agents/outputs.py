@@ -102,11 +102,13 @@ class DirectionOut(BaseModel):
     granularity: Literal["intent", "scene"] = "intent"
 
 
-def triple_dict(t: TripleOut | None) -> dict[str, Any] | None:
+def triple_dict(t: TripleOut | None) -> dict[str, Any] | None:  # Triple.from_dict 的 JSON 形状
     """``TripleOut`` → ``Triple.from_dict`` 接受的字典；宾语缺失时返回 None。"""
     if t is None:
         return None
-    obj: Any = t.object if t.object else ({"literal": t.object_literal} if t.object_literal else None)
+    obj: str | dict[str, str] | None = (
+        t.object if t.object else ({"literal": t.object_literal} if t.object_literal else None)
+    )
     if obj is None:
         return None
     return {"subject": t.subject, "predicate": t.predicate, "object": obj, "qualifier": t.qualifier}

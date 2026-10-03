@@ -4,11 +4,13 @@ version = "0.2.0"
 description = "剧本 / 牌局、权限矩阵、席位、子 channel、事件、受众快照、降级摘要"
 requires-python = ">=3.12"
 dependencies = [
+    "fireside-ioc",
     "fireside-kernel",
     "pydantic>=2.9.0",
 ]
 
 [tool.uv.sources]
+fireside-ioc = { workspace = true }
 fireside-kernel = { workspace = true }
 
 [build-system]

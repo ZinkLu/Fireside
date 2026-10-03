@@ -12,11 +12,11 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Protocol
 
 from fireside_kernel.context import write_transaction
 from sqlalchemy import event
-from sqlalchemy.engine import Connection
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 logger = logging.getLogger(__name__)
@@ -35,7 +35,20 @@ def sqlite_url(path: str | Path, *, driver: str = "aiosqlite") -> str:
     return f"sqlite+{driver}:///{Path(path).expanduser()}"
 
 
-def _on_connect(dbapi_connection: Any, _record: Any) -> None:
+class _DbapiCursor(Protocol):
+    def execute(self, operation: str, /) -> object: ...
+    def close(self) -> object: ...
+
+
+class _SqliteDbapiConnection(Protocol):
+    """``sqlite3.Connection`` / aiosqlite 的同步适配连接里本模块用到的部分。"""
+
+    isolation_level: str | None
+
+    def cursor(self) -> _DbapiCursor: ...
+
+
+def _on_connect(dbapi_connection: _SqliteDbapiConnection, _record: object) -> None:
     dbapi_connection.isolation_level = None  # 事务由 _on_begin 显式开启
     cursor = dbapi_connection.cursor()
     try:
@@ -50,7 +63,7 @@ def _on_begin(conn: Connection) -> None:
         conn.exec_driver_sql("BEGIN IMMEDIATE")
 
 
-def install_sqlite_events(sync_engine: Any) -> None:
+def install_sqlite_events(sync_engine: Engine) -> None:
     """同步与异步引擎共用（迁移用同步引擎）。"""
     event.listen(sync_engine, "connect", _on_connect)
     event.listen(sync_engine, "begin", _on_begin)

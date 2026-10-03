@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 _Handler = Callable[[Any], Awaitable[list[FrameSpec]]]
 
 
-def _env(topic: Topic, payload: Any, **ids: str | None) -> dict[str, Any]:
+def _env(topic: Topic, payload: object, **ids: str | None) -> dict[str, Any]:
     key = "channel_id" if topic[0] == "channel" else "world_id"
     out = {"ts": datetime.now(UTC).isoformat().replace("+00:00", "Z"), key: topic[1], "payload": payload}
     out.update({k: v for k, v in ids.items() if v is not None})

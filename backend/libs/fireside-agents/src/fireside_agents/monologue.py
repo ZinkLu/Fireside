@@ -8,9 +8,8 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any
 
-from fireside_llm import CallContext, Message
+from fireside_llm import CallContext, Gateway, Message
 
 from fireside_agents.config import AgentsConfig
 from fireside_agents.model import AgentProfile
@@ -33,7 +32,7 @@ class InnerContext:
 
 
 class InnerVoice:
-    def __init__(self, gateway: Any, config: AgentsConfig | None = None) -> None:
+    def __init__(self, gateway: Gateway, config: AgentsConfig | None = None) -> None:
         self.gateway = gateway
         self.config = config or AgentsConfig()
 

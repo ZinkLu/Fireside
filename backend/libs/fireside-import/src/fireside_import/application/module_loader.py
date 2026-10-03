@@ -18,28 +18,24 @@ import zipfile
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
-from fireside_world.application import entities as ent_app
-from fireside_world.application import worlds as world_app
+from fireside_ioc import BaseService
+from fireside_kernel.clock import Clock
 from fireside_world.domain.model import Origin, ProfilePatch
+from fireside_world.domain.ports import EntityRepository, WorldRepository
 
-from fireside_import.application.common import (
-    NameIndex,
-    create_entity_from,
-    duplicate_of,
-    effective_world_facts,
-    make_item,
-    new_job,
-    remap_triple,
-    structural_conflict,
-    world_view,
-    write_fact,
-)
+from fireside_import.application.common import NameIndex, make_item, remap_triple, structural_conflict
 from fireside_import.domain.errors import invalid, too_large
 from fireside_import.domain.job import ImportItem, ImportJob, ImportMode, ItemConflict, ProposedEntity, ProposedFact
 from fireside_import.domain.normalize import decode_text
-from fireside_import.domain.ports import AssetRestorer, ExchangeSchema, FileStore, ImportRepos
+from fireside_import.domain.ports import AssetRestorer, ExchangeSchema, FileStore, ImportRepository
+
+if TYPE_CHECKING:
+    from fireside_world.application.entities import EntityService
+    from fireside_world.application.worlds import WorldService
+
+    from fireside_import.application.common import ImportCommonService
 
 logger = logging.getLogger(__name__)
 
@@ -153,222 +149,230 @@ def _proposed_fact(f: Mapping[str, Any], remap: Mapping[str, str], char_ids: set
     )
 
 
-async def _target_world(
-    repos: ImportRepos, doc: Mapping[str, Any], into_world_id: str | None
-) -> tuple[str, NameIndex, str | None]:
-    """新世界：创建并提示同源重复导入；合并：校验目标世界存在并建名字索引。"""
-    wv = world_view(repos)
-    if into_world_id is not None:
-        await world_app.get_world(wv, into_world_id)
-        return into_world_id, NameIndex(await repos.entities.list(into_world_id)), None
-    hint = None
-    same = [
-        w for w in await repos.worlds.list() if w.origin.kind == "imported" and w.origin.source_ref == doc.get("id")
-    ]
-    if same:
-        hint = f"已存在来源相同的世界 {same[0].id}"
-        logger.info("module source already imported before as world=%s", same[0].id)
-    wd = doc["world"]
-    w = await world_app.create_world(
-        wv,
-        name=wd["name"],
-        description=wd.get("description") or "",
-        origin=Origin(kind="imported", source_ref=str(doc.get("id"))),
-        license_note=wd.get("license_note"),
-    )
-    return w.id, NameIndex(), hint
+class ModuleLoaderService(BaseService):
+    """加载模组交换文档（新世界或合并进既有世界）。"""
 
+    clock: Clock
+    entities: EntityRepository
+    imports: ImportRepository
+    worlds: WorldRepository
+    schema: ExchangeSchema
+    import_common_service: ImportCommonService
+    entity_service: EntityService
+    world_service: WorldService
 
-async def _import_entities(
-    repos: ImportRepos,
-    doc: Mapping[str, Any],
-    job: ImportJob,
-    now: datetime,
-    *,
-    world_id: str,
-    mode: ImportMode,
-    names: NameIndex,
-    remap: dict[str, str],
-    char_ids: set[str],
-    items: list[ImportItem],
-) -> int:
-    """合并模式下同名实体复用（rejected=duplicate），其余新建；填充 remap / char_ids / items，返回新建数。"""
-    created = 0
-    for e in doc.get("entities") or ():
-        p = _proposed_entity(e)
-        existing = names.match(p.kind, p.name, p.aliases) if mode == "merge" else None
-        if existing:
-            remap[e["id"]] = existing
-            items.append(make_item(job, now, entity=p, status="rejected", reason="duplicate", created_ref=existing))
-        else:
-            ne = await create_entity_from(repos, world_id, p)
-            names.add(ne.id, ne.kind, ne.name, ne.aliases)
-            remap[e["id"]] = ne.id
-            created += 1
-            items.append(make_item(job, now, entity=p, status="accepted", created_ref=ne.id))
-        if p.kind == "character":
-            char_ids.add(remap[e["id"]])
-    return created
-
-
-async def _import_facts(
-    repos: ImportRepos,
-    doc: Mapping[str, Any],
-    job: ImportJob,
-    now: datetime,
-    *,
-    world_id: str,
-    mode: ImportMode,
-    remap: dict[str, str],
-    char_ids: set[str],
-    items: list[ImportItem],
-) -> tuple[int, int, int]:
-    """返回 (新建, 冲突, 重复)；合并模式下判重与单值谓词冲突。"""
-    merge = mode == "merge"
-    world_facts = await effective_world_facts(repos, world_id) if merge else []
-    created = conflicted = rejected = 0
-    for f in doc.get("facts") or ():
-        p = _proposed_fact(f, remap, char_ids)
-        if merge:
-            dup = await duplicate_of(repos, world_id, p)
-            if dup is not None:
-                items.append(make_item(job, now, fact=p, status="rejected", reason="duplicate", created_ref=dup.id))
-                rejected += 1
-                continue
-            clash = structural_conflict(world_facts, p.structured)
-            if clash is not None:
-                items.append(
-                    make_item(job, now, fact=p, status="conflicted", conflict=ItemConflict(existing_fact_id=clash.id))
-                )
-                conflicted += 1
-                continue
-        nf = await write_fact(repos, job, world_id, p, structured=p.structured, known_by=p.known_by)
-        remap[str(f.get("id"))] = nf.id
-        created += 1
-        items.append(make_item(job, now, fact=p, status="accepted", created_ref=nf.id))
-        if merge:
-            world_facts.append(nf)
-    return created, conflicted, rejected
-
-
-async def load_module(
-    repos: ImportRepos,
-    data: bytes,
-    *,
-    schema: ExchangeSchema,
-    filename: str = "module.json",
-    into_world_id: str | None = None,
-    restorer: AssetRestorer | None = None,
-    files: FileStore | None = None,
-    max_upload_mb: int | None = None,
-) -> LoadResult:
-    if max_upload_mb is not None and len(data) > max_upload_mb * 1024 * 1024:
-        raise too_large(max_upload_mb, len(data))
-    parsed = await asyncio.to_thread(_parse, data, filename)
-    doc, blobs = parsed.doc, parsed.blobs
-    await asyncio.to_thread(check_document, doc, schema)
-    if doc.get("kind") != "module":
-        raise invalid("这是一份剧本，请从剧本导入入口加载", {"kind": doc.get("kind")})
-    mode: ImportMode = "merge" if into_world_id else "new_world"
-    mime = "application/zip" if blobs or filename.lower().endswith(".zip") else "application/json"
-    logger.info("load module file=%s mode=%s into=%s bytes=%d", filename, mode, into_world_id, len(data))
-    job = new_job(repos, kind="module", mode=mode, filename=filename, data=data, mime=mime)
-    if files is not None:
-        ref = await asyncio.to_thread(
-            files.put, job.id, "source" + (".zip" if mime == "application/zip" else ".json"), data, mime
+    async def _target_world(
+        self, doc: Mapping[str, Any], into_world_id: str | None
+    ) -> tuple[str, NameIndex, str | None]:
+        """新世界：创建并提示同源重复导入；合并：校验目标世界存在并建名字索引。"""
+        if into_world_id is not None:
+            await self.world_service.get_world(into_world_id)
+            return into_world_id, NameIndex(await self.entities.list(into_world_id)), None
+        hint = None
+        same = [
+            w for w in await self.worlds.list() if w.origin.kind == "imported" and w.origin.source_ref == doc.get("id")
+        ]
+        if same:
+            hint = f"已存在来源相同的世界 {same[0].id}"
+            logger.info("module source already imported before as world=%s", same[0].id)
+        wd = doc["world"]
+        w = await self.world_service.create_world(
+            name=wd["name"],
+            description=wd.get("description") or "",
+            origin=Origin(kind="imported", source_ref=str(doc.get("id"))),
+            license_note=wd.get("license_note"),
         )
-        job = replace(job, source=replace(job.source, stored_ref=ref))
-    now = repos.clock.now()
-    world_id, names, hint = await _target_world(repos, doc, into_world_id)
-    job = replace(job, world_id=world_id, hint=hint)
-    await repos.imports.add_job(job)
+        return w.id, NameIndex(), hint
 
-    items: list[ImportItem] = []
-    remap: dict[str, str] = {doc["world"]["id"]: world_id}
-    char_ids: set[str] = set()
-    created_entities = await _import_entities(
-        repos, doc, job, now, world_id=world_id, mode=mode, names=names, remap=remap, char_ids=char_ids, items=items
-    )
-    created_facts, conflicted, rejected = await _import_facts(
-        repos, doc, job, now, world_id=world_id, mode=mode, remap=remap, char_ids=char_ids, items=items
-    )
-    await repos.imports.add_items(items)
+    async def _import_entities(
+        self,
+        doc: Mapping[str, Any],
+        job: ImportJob,
+        now: datetime,
+        *,
+        world_id: str,
+        mode: ImportMode,
+        names: NameIndex,
+        remap: dict[str, str],
+        char_ids: set[str],
+        items: list[ImportItem],
+    ) -> int:
+        """合并模式下同名实体复用（rejected=duplicate），其余新建；填充 remap / char_ids / items，返回新建数。"""
+        created = 0
+        for e in doc.get("entities") or ():
+            p = _proposed_entity(e)
+            existing = names.match(p.kind, p.name, p.aliases) if mode == "merge" else None
+            if existing:
+                remap[e["id"]] = existing
+                items.append(make_item(job, now, entity=p, status="rejected", reason="duplicate", created_ref=existing))
+            else:
+                ne = await self.import_common_service.create_entity_from(world_id, p)
+                names.add(ne.id, ne.kind, ne.name, ne.aliases)
+                remap[e["id"]] = ne.id
+                created += 1
+                items.append(make_item(job, now, entity=p, status="accepted", created_ref=ne.id))
+            if p.kind == "character":
+                char_ids.add(remap[e["id"]])
+        return created
 
-    restored, missing = await _restore_assets(
-        repos, doc, blobs, world_id=world_id, job=job, remap=remap, restorer=restorer
-    )
-    job = job.with_stats(
-        repos.clock.now(),
-        entities_created=created_entities,
-        facts_created=created_facts,
-        items_accepted=sum(1 for i in items if i.status == "accepted"),
-        items_rejected=rejected + sum(1 for i in items if i.kind == "entity" and i.status == "rejected"),
-        items_conflicted=conflicted,
-        assets_restored=restored,
-        assets_missing=missing,
-    )
-    job = job.to("proposed" if conflicted else "done", repos.clock.now())
-    await repos.imports.update_job(job)
-    logger.info(
-        "module loaded job=%s world=%s mode=%s entities=%d facts=%d duplicates=%d conflicts=%d assets=%d missing=%d",
-        job.id,
-        world_id,
-        mode,
-        created_entities,
-        created_facts,
-        rejected,
-        conflicted,
-        restored,
-        missing,
-    )
-    return LoadResult(job=job, world_id=world_id, hint=hint)
+    async def _import_facts(
+        self,
+        doc: Mapping[str, Any],
+        job: ImportJob,
+        now: datetime,
+        *,
+        world_id: str,
+        mode: ImportMode,
+        remap: dict[str, str],
+        char_ids: set[str],
+        items: list[ImportItem],
+    ) -> tuple[int, int, int]:
+        """返回 (新建, 冲突, 重复)；合并模式下判重与单值谓词冲突。"""
+        merge = mode == "merge"
+        world_facts = await self.import_common_service.effective_world_facts(world_id) if merge else []
+        created = conflicted = rejected = 0
+        for f in doc.get("facts") or ():
+            p = _proposed_fact(f, remap, char_ids)
+            if merge:
+                dup = await self.import_common_service.duplicate_of(world_id, p)
+                if dup is not None:
+                    items.append(make_item(job, now, fact=p, status="rejected", reason="duplicate", created_ref=dup.id))
+                    rejected += 1
+                    continue
+                clash = structural_conflict(world_facts, p.structured)
+                if clash is not None:
+                    items.append(
+                        make_item(
+                            job, now, fact=p, status="conflicted", conflict=ItemConflict(existing_fact_id=clash.id)
+                        )
+                    )
+                    conflicted += 1
+                    continue
+            nf = await self.import_common_service.write_fact(
+                job, world_id, p, structured=p.structured, known_by=p.known_by
+            )
+            remap[str(f.get("id"))] = nf.id
+            created += 1
+            items.append(make_item(job, now, fact=p, status="accepted", created_ref=nf.id))
+            if merge:
+                world_facts.append(nf)
+        return created, conflicted, rejected
 
+    async def load_module(
+        self,
+        data: bytes,
+        *,
+        filename: str = "module.json",
+        into_world_id: str | None = None,
+        restorer: AssetRestorer | None = None,
+        files: FileStore | None = None,
+        max_upload_mb: int | None = None,
+    ) -> LoadResult:
+        if max_upload_mb is not None and len(data) > max_upload_mb * 1024 * 1024:
+            raise too_large(max_upload_mb, len(data))
+        parsed = await asyncio.to_thread(_parse, data, filename)
+        doc, blobs = parsed.doc, parsed.blobs
+        await asyncio.to_thread(check_document, doc, self.schema)
+        if doc.get("kind") != "module":
+            raise invalid("这是一份剧本，请从剧本导入入口加载", {"kind": doc.get("kind")})
+        mode: ImportMode = "merge" if into_world_id else "new_world"
+        mime = "application/zip" if blobs or filename.lower().endswith(".zip") else "application/json"
+        logger.info("load module file=%s mode=%s into=%s bytes=%d", filename, mode, into_world_id, len(data))
+        job = self.import_common_service.new_job(kind="module", mode=mode, filename=filename, data=data, mime=mime)
+        if files is not None:
+            ref = await asyncio.to_thread(
+                files.put, job.id, "source" + (".zip" if mime == "application/zip" else ".json"), data, mime
+            )
+            job = replace(job, source=replace(job.source, stored_ref=ref))
+        now = self.clock.now()
+        world_id, names, hint = await self._target_world(doc, into_world_id)
+        job = replace(job, world_id=world_id, hint=hint)
+        await self.imports.add_job(job)
 
-async def _restore_assets(
-    repos: ImportRepos,
-    doc: Mapping[str, Any],
-    blobs: Mapping[str, bytes],
-    *,
-    world_id: str,
-    job: ImportJob,
-    remap: dict[str, str],
-    restorer: AssetRestorer | None,
-) -> tuple[int, int]:
-    assets = [cast("Mapping[str, Any]", a) for a in doc.get("assets") or () if isinstance(a, Mapping)]
-    if not assets:
-        return 0, 0
-    restored = missing = 0
-    asset_remap: dict[str, str] = {}
-    for a in assets:
-        asset_id = str(a.get("id") or "")
-        data = blobs.get(str(a.get("filename") or ""))
-        if data is None:
-            missing += 1
-            logger.info("asset bytes missing job=%s asset=%s", job.id, asset_id)
+        items: list[ImportItem] = []
+        remap: dict[str, str] = {doc["world"]["id"]: world_id}
+        char_ids: set[str] = set()
+        created_entities = await self._import_entities(
+            doc, job, now, world_id=world_id, mode=mode, names=names, remap=remap, char_ids=char_ids, items=items
+        )
+        created_facts, conflicted, rejected = await self._import_facts(
+            doc, job, now, world_id=world_id, mode=mode, remap=remap, char_ids=char_ids, items=items
+        )
+        await self.imports.add_items(items)
+
+        restored, missing = await self._restore_assets(
+            doc, blobs, world_id=world_id, job=job, remap=remap, restorer=restorer
+        )
+        job = job.with_stats(
+            self.clock.now(),
+            entities_created=created_entities,
+            facts_created=created_facts,
+            items_accepted=sum(1 for i in items if i.status == "accepted"),
+            items_rejected=rejected + sum(1 for i in items if i.kind == "entity" and i.status == "rejected"),
+            items_conflicted=conflicted,
+            assets_restored=restored,
+            assets_missing=missing,
+        )
+        job = job.to("proposed" if conflicted else "done", self.clock.now())
+        await self.imports.update_job(job)
+        logger.info(
+            "module loaded job=%s world=%s mode=%s entities=%d facts=%d duplicates=%d conflicts=%d "
+            "assets=%d missing=%d",
+            job.id,
+            world_id,
+            mode,
+            created_entities,
+            created_facts,
+            rejected,
+            conflicted,
+            restored,
+            missing,
+        )
+        return LoadResult(job=job, world_id=world_id, hint=hint)
+
+    async def _restore_assets(
+        self,
+        doc: Mapping[str, Any],
+        blobs: Mapping[str, bytes],
+        *,
+        world_id: str,
+        job: ImportJob,
+        remap: dict[str, str],
+        restorer: AssetRestorer | None,
+    ) -> tuple[int, int]:
+        assets = [cast("Mapping[str, Any]", a) for a in doc.get("assets") or () if isinstance(a, Mapping)]
+        if not assets:
+            return 0, 0
+        restored = missing = 0
+        asset_remap: dict[str, str] = {}
+        for a in assets:
+            asset_id = str(a.get("id") or "")
+            data = blobs.get(str(a.get("filename") or ""))
+            if data is None:
+                missing += 1
+                logger.info("asset bytes missing job=%s asset=%s", job.id, asset_id)
+            if restorer is None:
+                continue
+            try:
+                new_id = await restorer(world_id, a, data, import_job_id=job.id, id_remap=dict(remap))
+            except Exception:  # noqa: BLE001 - 素材只是装饰，不阻塞世界与设定落库
+                logger.exception("asset restore failed job=%s asset=%s", job.id, asset_id)
+                continue
+            if new_id:
+                asset_remap[asset_id] = new_id
+                remap[asset_id] = new_id
+                if data is not None:
+                    restored += 1
+                logger.debug("asset restored job=%s asset=%s → %s", job.id, asset_id, new_id)
         if restorer is None:
-            continue
-        try:
-            new_id = await restorer(world_id, a, data, import_job_id=job.id, id_remap=dict(remap))
-        except Exception:  # noqa: BLE001 - 素材只是装饰，不阻塞世界与设定落库
-            logger.exception("asset restore failed job=%s asset=%s", job.id, asset_id)
-            continue
-        if new_id:
-            asset_remap[asset_id] = new_id
-            remap[asset_id] = new_id
-            if data is not None:
-                restored += 1
-            logger.debug("asset restored job=%s asset=%s → %s", job.id, asset_id, new_id)
-    if restorer is None:
-        logger.warning("no AssetRestorer configured; %d asset(s) in document ignored", len(assets))
-    await _relink_avatars(repos, doc, remap, asset_remap)
-    return restored, missing
+            logger.warning("no AssetRestorer configured; %d asset(s) in document ignored", len(assets))
+        await self._relink_avatars(doc, remap, asset_remap)
+        return restored, missing
 
-
-async def _relink_avatars(
-    repos: ImportRepos, doc: Mapping[str, Any], remap: Mapping[str, str], asset_remap: Mapping[str, str]
-) -> None:
-    wv = world_view(repos)
-    for e in doc.get("entities") or ():
-        av = e.get("avatar")
-        if av and av in asset_remap and e["id"] in remap:
-            await ent_app.update_entity(wv, remap[e["id"]], avatar_ref=asset_remap[av])
+    async def _relink_avatars(
+        self, doc: Mapping[str, Any], remap: Mapping[str, str], asset_remap: Mapping[str, str]
+    ) -> None:
+        for e in doc.get("entities") or ():
+            av = e.get("avatar")
+            if av and av in asset_remap and e["id"] in remap:
+                await self.entity_service.update_entity(remap[e["id"]], avatar_ref=asset_remap[av])

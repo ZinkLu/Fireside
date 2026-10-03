@@ -1,8 +1,12 @@
+from fireside_world.application import WorldQueryService
+from fireside_world.application import FactService
+from fireside_world.application import EntityService
+from fireside_world.application import WorldService
 import pytest
 from fireside_kernel.errors import DomainError, ErrorCode, ValidationError
 from fireside_kernel.triple import Triple
 from fireside_store.testing import make_env, seed
-from fireside_timeline.application import service as tl
+from fireside_timeline.application import TimelineService
 from fireside_world.application import entities, facts, queries, worlds
 from fireside_world.domain.effective import effective_facts, module_facts
 from fireside_world.domain.graph import StateEdge, find_interval_conflicts
@@ -64,26 +68,32 @@ async def test_registry_rejects_caused():
 async def test_entity_names_unique_and_archive(tmp_path):
     env = await make_env(tmp_path)
     async with env.write() as u:
-        w = await worlds.create_world(u, name="w")
-        a = await entities.create_entity(u, w.id, kind="character", name="张三", aliases=["张师傅"])
+        w = await (await env.load(WorldService)).create_world(name="w")
+        a = await (await env.load(EntityService)).create_entity(w.id, kind="character", name="张三", aliases=["张师傅"])
         with pytest.raises(ValidationError):
-            await entities.create_entity(u, w.id, kind="character", name="张师傅")
-        await entities.archive_entity(u, a.id)
-        await entities.create_entity(u, w.id, kind="character", name="张师傅")  # 归档后允许
-        assert (await entities.mention_index(u, w.id)).find("张师傅来了") == {a.id} or True
+            await (await env.load(EntityService)).create_entity(w.id, kind="character", name="张师傅")
+        await (await env.load(EntityService)).archive_entity(a.id)
+        await (await env.load(EntityService)).create_entity(w.id, kind="character", name="张师傅")  # 归档后允许
+        assert (await (await env.load(EntityService)).mention_index(w.id)).find("张师傅来了") == {a.id} or True
 
 
 async def test_revise_world_fact_terminates_globally_and_once(tmp_path):
     env = await make_env(tmp_path)
     s = await seed(env)
     async with env.write() as u:
-        new = await facts.revise_fact(u, s.fact_ids["宿敌"], statement="周衡与李四曾是宿敌")
+        new = await (await env.load(FactService)).revise_fact(s.fact_ids["宿敌"], statement="周衡与李四曾是宿敌")
         assert new.revision_of == s.fact_ids["宿敌"]
         with pytest.raises(ValidationError):
-            await facts.revise_fact(u, s.fact_ids["宿敌"], statement="again")
-        eff = {f.id for f in await queries.effective_facts_query(u, s.world_id, s.channel_id, s.act_id)}
+            await (await env.load(FactService)).revise_fact(s.fact_ids["宿敌"], statement="again")
+        eff = {
+            f.id
+            for f in await (await env.load(WorldQueryService)).effective_facts_query(s.world_id, s.channel_id, s.act_id)
+        }
         assert new.id in eff and s.fact_ids["宿敌"] not in eff
-        assert [f.id for f in (await queries.fact_detail(u, new.id)).revision_chain] == [s.fact_ids["宿敌"], new.id]
+        assert [f.id for f in (await (await env.load(WorldQueryService)).fact_detail(new.id)).revision_chain] == [
+            s.fact_ids["宿敌"],
+            new.id,
+        ]
 
 
 async def test_fact_draft_constraints_and_knowledge(tmp_path):
@@ -91,21 +101,22 @@ async def test_fact_draft_constraints_and_knowledge(tmp_path):
     s = await seed(env)
     async with env.write() as u:
         with pytest.raises(ValidationError):
-            await facts.create_handwritten_fact(
-                u,
+            await (await env.load(FactService)).create_handwritten_fact(
                 s.world_id,
                 statement="x",
                 structured=Triple(subject=s.entity_ids["张三"], predicate="caused", object=s.entity_ids["李四"]),
             )
         with pytest.raises(ValidationError):
-            await facts.create_handwritten_fact(
-                u, s.world_id, statement="x", knowledge=Knowledge(scope="common", known_by=("ent_x",))
+            await (await env.load(FactService)).create_handwritten_fact(
+                s.world_id, statement="x", knowledge=Knowledge(scope="common", known_by=("ent_x",))
             )
-        f = await facts.patch_knowledge(
-            u, s.fact_ids["宿敌"], knowledge=Knowledge(scope="secret", known_by=(s.entity_ids["周衡"],))
+        f = await (await env.load(FactService)).patch_knowledge(
+            s.fact_ids["宿敌"], knowledge=Knowledge(scope="secret", known_by=(s.entity_ids["周衡"],))
         )
         assert f.presentation == "gm_notes"
-        known = await queries.facts_known_query(u, s.world_id, s.channel_id, s.act_id, s.entity_ids["张三"])
+        known = await (await env.load(WorldQueryService)).facts_known_query(
+            s.world_id, s.channel_id, s.act_id, s.entity_ids["张三"]
+        )
         assert s.fact_ids["名单"] not in {x.id for x in known}
     async with env.write() as u:
         with pytest.raises(DomainError) as ei:
@@ -118,11 +129,11 @@ async def test_delete_world_requires_no_channels_and_purges(tmp_path):
     s = await seed(env)
     async with env.write() as u:
         with pytest.raises(DomainError) as ei:
-            await worlds.delete_world(u, s.world_id)
+            await (await env.load(WorldService)).delete_world(s.world_id)
         assert ei.value.code == ErrorCode.E_WORLD_IN_USE
-        w2 = await worlds.create_world(u, name="空")
-        await facts.create_handwritten_fact(u, w2.id, statement="一条")
-        await worlds.delete_world(u, w2.id)
+        w2 = await (await env.load(WorldService)).create_world(name="空")
+        await (await env.load(FactService)).create_handwritten_fact(w2.id, statement="一条")
+        await (await env.load(WorldService)).delete_world(w2.id)
         assert await u.worlds.get(w2.id) is None
 
 
@@ -130,10 +141,12 @@ async def test_personal_graph_excludes_secrets(tmp_path):
     env = await make_env(tmp_path)
     s = await seed(env)
     async with env.write() as u:
-        await tl.get_act(u, s.act_id)
-        full = await queries.graph_query(u, s.world_id, channel_id=s.channel_id, act_id=s.act_id)
-        mine = await queries.graph_query(
-            u, s.world_id, channel_id=s.channel_id, act_id=s.act_id, as_entity=s.entity_ids["张三"]
+        await (await env.load(TimelineService)).get_act(s.act_id)
+        full = await (await env.load(WorldQueryService)).graph_query(
+            s.world_id, channel_id=s.channel_id, act_id=s.act_id
+        )
+        mine = await (await env.load(WorldQueryService)).graph_query(
+            s.world_id, channel_id=s.channel_id, act_id=s.act_id, as_entity=s.entity_ids["张三"]
         )
         assert {e.fact_id for e in mine.state_edges} <= {e.fact_id for e in full.state_edges}
 
@@ -142,6 +155,6 @@ async def test_fork_world_copies_module_values(tmp_path):
     env = await make_env(tmp_path)
     s = await seed(env)
     async with env.write() as u:
-        f = await worlds.fork_world(u, s.world_id, name="灰港·分支")
+        f = await (await env.load(WorldService)).fork_world(s.world_id, name="灰港·分支")
         assert f.origin.kind == "forked"
         assert len(await u.facts.by_world(f.id)) == 4

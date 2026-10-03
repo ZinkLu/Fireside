@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 
 import pytest
-from fireside_channel.application import channels as ch
-from fireside_channel.application import events as ev
+from fireside_channel.application.channels import ChannelService, SeatSpec
+from fireside_channel.application.events import ChannelEventService
 from fireside_channel.domain.model import Author, Content
 from fireside_llm import CallContext
 from fireside_rehearsal.application.cast import RepoCastProvider, RepoEntityProbe
@@ -15,11 +15,21 @@ from fireside_rehearsal.domain.model import ActRecord, Direction
 from fireside_store.orm.transaction import transaction_scope
 from fireside_store.repos.caches import SqlCacheStore
 from fireside_store.testing import Env, make_env
-from fireside_timeline.application import service as tl
-from fireside_world.application import entities, worlds
+from fireside_timeline.application.service import TimelineService
+from fireside_world.application import EntityService, WorldService
 from fireside_world.domain.model import ProfilePatch
 
-from fireside_memory import Budget, HydrationService, MemoryConfig
+from fireside_memory import (
+    Budget,
+    CacheStore,
+    Compactor,
+    Distiller,
+    Embedder,
+    HydrationService,
+    MemoryConfig,
+    Monologuer,
+    TokenCounter,
+)
 
 
 class CountingDistiller:
@@ -82,6 +92,38 @@ class CharCounter:
         return len(text)
 
 
+class NoEmbedder:
+    """缺省 ``retrieval = lexical`` 时不会被调用。"""
+
+    def model_for(self, attribution):
+        return "test-embed"
+
+    async def embed(self, texts, attribution):
+        raise AssertionError("embedding not configured")
+
+
+async def build_service(
+    env,
+    *,
+    distiller,
+    monologuer,
+    compactor,
+    token_counter,
+    config: MemoryConfig | None = None,
+    embedder=None,
+) -> HydrationService:
+    """在 env 的容器上绑定端口，构造一个新的 ``HydrationService``（同一 env 可多次构造不同替身）。"""
+    c = env.container
+    c.bind_instance(MemoryConfig, config or MemoryConfig())
+    c.bind_instance(CacheStore, SqlCacheStore(transaction_scope))
+    c.bind_instance(Distiller, distiller)
+    c.bind_instance(Monologuer, monologuer)
+    c.bind_instance(Compactor, compactor)
+    c.bind_instance(Embedder, embedder or NoEmbedder())
+    c.bind_instance(TokenCounter, token_counter)
+    return await HydrationService.construct(c)
+
+
 ATTR = CallContext(run_id="run_test")
 BIG = Budget(model_id="test", context_window=1_000_000, reserve_for_output=0)
 
@@ -93,12 +135,11 @@ class Doubles:
     compactor: FirstSentenceCompactor = field(default_factory=FirstSentenceCompactor)
 
 
-def make_service(env, doubles: Doubles | None = None, config: MemoryConfig | None = None):
+async def make_service(env, doubles: Doubles | None = None, config: MemoryConfig | None = None):
     d = doubles or Doubles()
-    svc = HydrationService(
-        None,
-        SqlCacheStore(transaction_scope),
-        config=config or MemoryConfig(),
+    svc = await build_service(
+        env,
+        config=config,
         distiller=d.distiller,
         monologuer=d.monologuer,
         compactor=d.compactor,
@@ -123,7 +164,7 @@ class Story:
 
     async def open_act(self, present: list[str] | None = None, branch_id: str | None = None) -> str:
         async with self.env.write() as r:
-            a = await tl.open_draft(r, branch_id or self.branch_id)
+            a = await (await self.env.load(TimelineService)).open_draft(branch_id or self.branch_id)
             ids = [self.seats[n] for n in (present or list(self.seats))]
             await r.act_records.save(
                 ActRecord(act_id=a.id, direction=Direction(text="继续"), present_seat_ids=tuple(ids))
@@ -132,9 +173,8 @@ class Story:
 
     async def say(self, act_id: str, who: str, text: str, sub: str | None = None, kind: str = "speech") -> str:
         async with self.env.write() as r:
-            e = await ev.append_event(
-                r,
-                RepoCastProvider(r),
+            e = await (await self.env.load(ChannelEventService)).append_event(
+                await self.env.load(RepoCastProvider),
                 channel_id=self.channel_id,
                 act_id=act_id,
                 kind=kind,
@@ -146,9 +186,8 @@ class Story:
 
     async def private(self, act_id: str, members: list[str]) -> str:
         async with self.env.write() as r:
-            s = await ev.open_sub_channel(
-                r,
-                RepoCastProvider(r),
+            s = await (await self.env.load(ChannelEventService)).open_sub_channel(
+                await self.env.load(RepoCastProvider),
                 channel_id=self.channel_id,
                 act_id=act_id,
                 kind="private",
@@ -158,17 +197,15 @@ class Story:
 
     async def direct(self, act_id: str, who: str, text: str) -> str:
         async with self.env.write() as r:
-            s = await ev.ensure_sub_channel(
-                r,
-                RepoCastProvider(r),
+            s = await (await self.env.load(ChannelEventService)).ensure_sub_channel(
+                await self.env.load(RepoCastProvider),
                 channel_id=self.channel_id,
                 act_id=act_id,
                 kind="director",
                 member_seat_ids=[self.driver, self.seats[who]],
             )
-            await ev.append_event(
-                r,
-                RepoCastProvider(r),
+            await (await self.env.load(ChannelEventService)).append_event(
+                await self.env.load(RepoCastProvider),
                 channel_id=self.channel_id,
                 act_id=act_id,
                 kind="direction_note",
@@ -180,31 +217,34 @@ class Story:
 
     async def commit(self, act_id: str) -> None:
         async with self.env.write() as r:
-            await ev.close_all_open_sub_channels(r, RepoCastProvider(r), RepoEntityProbe(r), act_id)
-            await tl.commit_apply(r, act_id)
+            await (await self.env.load(ChannelEventService)).close_all_open_sub_channels(
+                await self.env.load(RepoCastProvider), await self.env.load(RepoEntityProbe), act_id
+            )
+            await (await self.env.load(TimelineService)).commit_apply(act_id)
 
     async def branch_from(self, act_id: str) -> str:
         async with self.env.write() as r:
-            b = await tl.branch_from(r, act_id, force=True)
+            b = await (await self.env.load(TimelineService)).branch_from(act_id, force=True)
         return b.id
 
 
 async def build_story(env: Env, names: list[str], profiles: dict[str, ProfilePatch] | None = None) -> Story:
     async with env.write() as r:
-        w = await worlds.create_world(r, name="雾港", description="测试")
+        w = await (await env.load(WorldService)).create_world(name="雾港", description="测试")
         ents = {}
         for n in names:
             prof = (profiles or {}).get(n) or ProfilePatch(persona="测试人物", motivation=f"{n}想弄清真相")
-            ents[n] = (await entities.create_entity(r, w.id, kind="character", name=n, profile=prof)).id
-        c = await ch.create_channel(
-            r,
-            RepoEntityProbe(r),
+            ents[n] = (
+                await (await env.load(EntityService)).create_entity(w.id, kind="character", name=n, profile=prof)
+            ).id
+        c = await (await env.load(ChannelService)).create_channel(
+            await env.load(RepoEntityProbe),
             world_id=w.id,
             title="测试剧本",
             preset="screenwriter",
-            seats=[ch.SeatSpec(entity_id=ents[n]) for n in names],
+            seats=[SeatSpec(entity_id=ents[n]) for n in names],
         )
-        t = await tl.ensure_timeline(r, c.id)
+        t = await (await env.load(TimelineService)).ensure_timeline(c.id)
     async with env.read() as r:
         by_ent = {s.entity_id: s.id for s in await r.seats.by_channel(c.id) if s.entity_id}
         driver = (await r.seats.driver_seat(c.id)).id
@@ -237,5 +277,11 @@ def story_factory(env):
 @pytest.fixture
 def helpers():
     return SimpleNamespace(
-        make_service=make_service, Doubles=Doubles, ATTR=ATTR, BIG=BIG, Exploding=Exploding, CharCounter=CharCounter
+        make_service=make_service,
+        build_service=build_service,
+        Doubles=Doubles,
+        ATTR=ATTR,
+        BIG=BIG,
+        Exploding=Exploding,
+        CharCounter=CharCounter,
     )

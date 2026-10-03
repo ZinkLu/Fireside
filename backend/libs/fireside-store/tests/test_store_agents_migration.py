@@ -4,9 +4,9 @@ events 表重建后行号、全文检索、受众、不可变触发器都在；�
 import sqlite3
 
 import pytest
-from fireside_channel.application import events as ch_events
+from fireside_channel.application import ChannelEventService
 from fireside_channel.domain.model import Author, Content
-from fireside_rehearsal.application.cast import RepoCastProvider
+from fireside_rehearsal.application import RepoCastProvider
 from fireside_store import legacy_migrations
 from fireside_store.database import Database
 from fireside_store.testing import make_env, seed
@@ -16,10 +16,10 @@ async def test_legacy_database_upgrades_and_stamps(tmp_path, monkeypatch):
     # 1) 用"新库"造数据（灰港 + 一句台词），导出成"只到 0040 的旧库"：删掉 0070 新增的表并重建旧 events
     env = await make_env(tmp_path, name="seed.db")
     s = await seed(env)
-    async with env.write() as u:
-        e = await ch_events.append_event(
-            u,
-            RepoCastProvider(u),
+    events, cast = await env.load(ChannelEventService), await env.load(RepoCastProvider)
+    async with env.write():
+        e = await events.append_event(
+            cast,
             channel_id=s.channel_id,
             act_id=s.act_id,
             kind="speech",
@@ -70,10 +70,10 @@ async def test_inner_monologue_audience_check(tmp_path):
     env = await make_env(tmp_path)
     s = await seed(env)
     zhang = s.seat_ids["张三"]
-    async with env.write() as u:
-        t = await ch_events.append_event(
-            u,
-            RepoCastProvider(u),
+    events, cast = await env.load(ChannelEventService), await env.load(RepoCastProvider)
+    async with env.write():
+        t = await events.append_event(
+            cast,
             channel_id=s.channel_id,
             act_id=s.act_id,
             kind="inner_monologue",

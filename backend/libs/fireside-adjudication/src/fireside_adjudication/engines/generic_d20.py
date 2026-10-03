@@ -19,11 +19,13 @@ from fireside_adjudication.domain.ports import Rng
 logger = logging.getLogger(__name__)
 
 
-def _as_int(v: Any) -> int | None:
+def _as_int(v: object) -> int | None:
     if isinstance(v, bool):
-        return int(v)
+        return 1 if v else 0
     if isinstance(v, int):
         return v
+    if not isinstance(v, (str, float)):
+        return None
     try:
         return int(v)
     except (TypeError, ValueError):

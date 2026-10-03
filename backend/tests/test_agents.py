@@ -32,6 +32,13 @@ def _author_seat(e):
     return a.get("seat_id") if isinstance(a, dict) else e.get("author_seat_id")
 
 
+async def _hydrate(c, seat_id, act_id):
+    from fireside_memory import Budget
+
+    hydration = await c.hydration()
+    return await hydration.hydrate(seat_id, act_id, None, Budget(model_id="test:default", context_window=200000), None)
+
+
 def test_inner_monologue_events_private_to_seat(client, sample, run_waiter):  # AC-AGT-01 / 02
     run = client.post(f"{API}/acts/{sample['act_id']}/runs").json()
     assert run_waiter(run["id"])["status"] == "succeeded"
@@ -50,17 +57,7 @@ def test_inner_monologue_events_private_to_seat(client, sample, run_waiter):  # 
     a, b = seats[0], seats[1]
     a_thoughts = {e["text"] for e in inner if _author_seat(e) == a["id"]}
     c = client.container
-    from fireside_memory import Budget
-
-    ctx = client.portal.call(
-        c.hydration.hydrate,
-        c.repos,
-        b["id"],
-        sample["act_id"],
-        None,
-        Budget(model_id="test:default", context_window=200000),
-        None,
-    )
+    ctx = client.portal.call(_hydrate, c, b["id"], sample["act_id"])
     # 离线脚本池里念头文本会重复，所以按出处断言：B 的上下文里的念头只来自 B 自己的事件
     b_thoughts = [e["text"] for e in inner if _author_seat(e) == b["id"]]
     assert all(t in b_thoughts for t in ctx.inner_thoughts)
@@ -76,17 +73,7 @@ def test_inner_thoughts_carry_over_and_rollback(client, sample, run_waiter):  # 
     mine = [e["text"] for e in events if e["kind"] == "inner_monologue" and _author_seat(e) == seat["id"]]
     assert mine
     c = client.container
-    from fireside_memory import Budget
-
-    ctx = client.portal.call(
-        c.hydration.hydrate,
-        c.repos,
-        seat["id"],
-        sample["act_id"],
-        None,
-        Budget(model_id="test:default", context_window=200000),
-        None,
-    )
+    ctx = client.portal.call(_hydrate, c, seat["id"], sample["act_id"])
     assert ctx.inner_thoughts and ctx.inner_thoughts[-1] == mine[-1]
     assert "【我心里想过】" in ctx.as_text()
     # 推演失败回滚：独白随本 run 一起消失，调用记录保留

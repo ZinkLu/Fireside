@@ -47,7 +47,7 @@ def comfy_model_id(endpoint: str, template: str) -> str:
     return f"comfyui:{template}" if endpoint == "local" else f"comfyui:{endpoint}/{template}"
 
 
-def substitute(node: Any, values: Mapping[str, Any]) -> Any:
+def substitute(node: object, values: Mapping[str, object]) -> object:
     """把模板中的 ``{{key}}`` 替换为值；整串占位保留数值类型。"""
     if isinstance(node, dict):
         return {k: substitute(v, values) for k, v in node.items()}

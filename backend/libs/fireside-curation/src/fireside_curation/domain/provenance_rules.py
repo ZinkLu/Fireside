@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Any
+from typing import Any, Protocol
 
 from fireside_kernel.errors import ValidationError
 from fireside_world.domain.model import AuthorRole, Knowledge, Layer, Presentation, default_presentation
@@ -12,15 +12,30 @@ from fireside_world.domain.model import AuthorRole, Knowledge, Layer, Presentati
 logger = logging.getLogger(__name__)
 
 
+class _EvidenceAuthor(Protocol):
+    @property
+    def kind(self) -> str: ...
+
+
+class Evidence(Protocol):
+    """证据条目的结构（channel ``Event`` 满足）：作者与受众快照。"""
+
+    @property
+    def author(self) -> _EvidenceAuthor: ...
+    @property
+    def audience_seat_ids(self) -> Sequence[str]: ...
+
+
 class CandidateRejected(ValidationError):
     """草稿没有可用证据（为空 / 全为系统事件 / 都不在本幕）——该条不入库。"""
 
+    # details 与 DomainError 一致：开放 JSON
     def __init__(self, reason: str, details: Mapping[str, Any] | None = None) -> None:
         super().__init__(f"这条候选没有可用的出处：{reason}", details)
         self.reason = reason
 
 
-def _role_of(item: Any) -> str:
+def _role_of(item: Evidence | str) -> str:
     """证据条目 → 作者角色。接受 channel ``Event``（看 ``author.kind``）或角色字符串（导入流水线复用）。"""
     if isinstance(item, str):
         return item
@@ -31,7 +46,7 @@ def _role_of(item: Any) -> str:
     return str(kind)
 
 
-def author_role_of(evidence: Sequence[Any]) -> AuthorRole:
+def author_role_of(evidence: Sequence[Evidence | str]) -> AuthorRole:
     """``{driver}`` → driver；只要有席位参与 → seat（保守方向）；``{importer}`` → importer；纯 system → 拒绝。"""
     roles = {_role_of(e) for e in evidence}
     if not roles:
@@ -52,11 +67,11 @@ def default_layer(author_role: str) -> Layer:
     return "world" if author_role in ("driver", "importer") else "channel"
 
 
-def default_known_by(evidence: Iterable[Any], seat_entity_map: Mapping[str, str | None]) -> tuple[str, ...]:
+def default_known_by(evidence: Iterable[Evidence], seat_entity_map: Mapping[str, str | None]) -> tuple[str, ...]:
     """∪ 证据事件受众对应的角色；驱动席（映射为 None）与未知席位剔除。结果排序去重。"""
     seats: set[str] = set()
     for e in evidence:
-        seats.update(getattr(e, "audience_seat_ids", ()) or ())
+        seats.update(e.audience_seat_ids or ())
     out = {v for s in seats if (v := seat_entity_map.get(s))}
     return tuple(sorted(out))
 

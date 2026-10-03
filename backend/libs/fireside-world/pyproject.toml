@@ -4,11 +4,13 @@ version = "0.2.0"
 description = "世界、实体、角色档案、设定（fact）、终止记录、图派生、谓词注册表"
 requires-python = ">=3.12"
 dependencies = [
+    "fireside-ioc",
     "fireside-kernel",
     "pydantic>=2.9.0",
 ]
 
 [tool.uv.sources]
+fireside-ioc = { workspace = true }
 fireside-kernel = { workspace = true }
 
 [build-system]

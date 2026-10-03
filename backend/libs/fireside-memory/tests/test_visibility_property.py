@@ -87,17 +87,17 @@ def _check(text: str, who: str, history: list[dict]) -> None:
 @pytest.mark.parametrize("seed", list(range(12)))
 async def test_random_topology_visibility(seed, story_factory, helpers):
     s, names, acts, side, fork_at = await _gen(seed, story_factory)
-    svc, _ = helpers.make_service(s.env)
+    svc, _ = await helpers.make_service(s.env)
     u = s.repos
     for k in sorted({1, len(acts) // 2 + 1, len(acts)}):
         history = acts[:k]
         for who in names:
-            ctx = await svc.hydrate(u, s.seats[who], history[-1]["act"], None, helpers.BIG, helpers.ATTR)
+            ctx = await svc.hydrate(s.seats[who], history[-1]["act"], None, helpers.BIG, helpers.ATTR)
             _check(ctx.as_text(), who, history)
     if side:
         history = acts[:fork_at] + side
         for who in names:
-            ctx = await svc.hydrate(u, s.seats[who], side[-1]["act"], None, helpers.BIG, helpers.ATTR)
+            ctx = await svc.hydrate(s.seats[who], side[-1]["act"], None, helpers.BIG, helpers.ATTR)
             text = ctx.as_text()
             _check(text, who, history)
             for info in acts[fork_at:]:  # 另一条线分岔后的内容不得出现

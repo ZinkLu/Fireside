@@ -22,6 +22,7 @@ from pydantic_ai import Agent
 from fireside_llm._pai import Metering, split_messages
 from fireside_llm._pai import metered as _metered
 from fireside_llm._providers.anthropic import AnthropicAdapter
+from fireside_llm._providers.base import ProviderAdapter
 from fireside_llm._providers.openai import OpenAIAdapter
 from fireside_llm._providers.openai_compatible import OpenAICompatibleAdapter, compatible_provider_name
 from fireside_llm._providers.test import TestAdapter
@@ -58,7 +59,7 @@ class AdapterRegistry:
         self.config = config
         self.secrets = secrets
         self.transport = transport
-        self._adapters: dict[str, Any] = {}
+        self._adapters: dict[str, ProviderAdapter] = {}
         self._lock = threading.Lock()
 
     def providers(self) -> list[str]:
@@ -69,7 +70,7 @@ class AdapterRegistry:
             *(compatible_provider_name(c.name) for c in self.config.providers.compatible),
         ]
 
-    def _build(self, provider: str) -> Any:
+    def _build(self, provider: str) -> ProviderAdapter | None:
         if provider == "test":
             return TestAdapter()
         if provider == "anthropic":
@@ -87,7 +88,7 @@ class AdapterRegistry:
                     return OpenAICompatibleAdapter(ep, lambda n=name: self.secrets.get(n), transport=self.transport)
         return None
 
-    def __call__(self, provider: str) -> Any:
+    def __call__(self, provider: str) -> ProviderAdapter | None:
         with self._lock:
             adapter = self._adapters.get(provider)
             if adapter is None:
@@ -237,7 +238,7 @@ class Gateway:
         return p
 
     # ------------------------------------------------------------ 内部
-    def _adapter(self, provider: str) -> Any:
+    def _adapter(self, provider: str) -> ProviderAdapter:
         adapter = self.adapters(provider)
         if adapter is None:
             raise ProviderError(

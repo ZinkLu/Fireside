@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, Depends
 from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
@@ -17,14 +17,17 @@ from pydantic import ValidationError as PydanticValidationError
 
 from fireside_server.config import PreferencesConfig
 from fireside_server.container import Container
-from fireside_server.deps import View, author_view, get_container, read, write
+from fireside_server.deps import View, author_view, get_container, read, view_resolver_service, write
 from fireside_server.dto import j
+
+if TYPE_CHECKING:
+    from fireside_access.application import ViewResolverService
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["settings"])
 
 
-def _dump(x: Any) -> Any:
+def _dump(x: object) -> dict[str, Any]:
     if hasattr(x, "to_dict"):
         return x.to_dict()
     if hasattr(x, "model_dump"):
@@ -65,7 +68,7 @@ async def get_providers(c: Container = Depends(get_container), _: View = Depends
     return {"providers": list(merged.values())}
 
 
-def _provider_update(provider: Any, existing_kinds: dict[str, list[str]]) -> tuple[str, list[str], dict[str, Any]]:
+def _provider_update(provider: object, existing_kinds: dict[str, list[str]]) -> tuple[str, list[str], dict[str, Any]]:
     if not isinstance(provider, dict):
         raise ValidationError("服务配置必须是对象")
     name = provider.get("name")
@@ -125,7 +128,7 @@ async def test_provider(
     return {"ok": True, "latency_ms": first.get("latency_ms"), "detail": first.get("detail"), "kinds_tested": tested}
 
 
-def apply_media_routing(c: Any, data: dict[str, Any]) -> None:
+def apply_media_routing(c: Container, data: dict[str, Any]) -> None:
     merged = {**c.config.mediagen.routing.model_dump(), **data}
     c.config.mediagen.routing = MediaRoutingConfig.model_validate(merged)
     c.media_gateway.router.policy = MediaRoutingPolicy.from_config(c.config.mediagen)
@@ -202,7 +205,10 @@ async def get_preferences(c: Container = Depends(get_container)) -> dict[str, An
 
 @router.put("/settings/preferences", operation_id="settings_preferences_update")
 async def put_preferences(
-    body: dict[str, Any], c: Container = Depends(get_container), _: View = Depends(author_view)
+    body: dict[str, Any],
+    c: Container = Depends(get_container),
+    views: ViewResolverService = Depends(view_resolver_service),
+    _: View = Depends(author_view),
 ) -> dict[str, Any]:
     async with write(c) as u:
         cur = {**c.config.preferences.model_dump(), **(await u.settings.get("preferences", {}) or {})}
@@ -213,9 +219,7 @@ async def put_preferences(
             raise ValidationError("偏好不合法", {"reason": str(exc)}) from exc
         await u.settings.put("preferences", merged)
         if body.get("display_name") or "avatar_ref" in body:
-            import fireside_access as acc
-
-            owner = await acc.ensure_owner(u)
+            owner = await views.ensure_owner()
             from dataclasses import replace
 
             await u.principals.save(

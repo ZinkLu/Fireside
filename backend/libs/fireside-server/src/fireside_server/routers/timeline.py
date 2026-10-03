@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, Depends
-from fireside_rehearsal.application import acts as acts_uc
-from fireside_timeline.application import service as tl
 from pydantic import BaseModel
 
 from fireside_server.composition import RepoParallelLimit
 from fireside_server.container import Container
-from fireside_server.deps import View, author_view, get_container, read, write
+from fireside_server.deps import View, act_service, author_view, get_container, read, timeline_service, write
 from fireside_server.dto import j
+
+if TYPE_CHECKING:
+    from fireside_rehearsal.application import ActService
+    from fireside_timeline.application import TimelineService
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["timeline"])
@@ -39,10 +41,13 @@ class RedraftIn(BaseModel):
 
 @router.get("/channels/{channel_id}/timeline", operation_id="timeline_get")
 async def timeline(
-    channel_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)
+    channel_id: str,
+    c: Container = Depends(get_container),
+    timelines: TimelineService = Depends(timeline_service),
+    _: View = Depends(author_view),
 ) -> dict[str, Any]:
     async with read(c) as u:
-        st = await tl.timeline_structure(u, channel_id)
+        st = await timelines.timeline_structure(channel_id)
         records = await u.act_records.by_ids([a.id for a in st.acts])
         drafts = {b.draft_act_id for b in st.branches if b.draft_act_id}
         acts = []
@@ -77,15 +82,15 @@ async def create_branch(
     body: BranchIn,
     force: bool = False,
     c: Container = Depends(get_container),
+    timelines: TimelineService = Depends(timeline_service),
     _: View = Depends(author_view),
 ) -> dict[str, Any]:
     async with write(c) as u:
-        b = await tl.branch_from(
-            u,
+        b = await timelines.branch_from(
             body.from_act_id,
             name=body.name,
             force=force,
-            policy=RepoParallelLimit(u, c.config.policy.parallel_limit),
+            policy=RepoParallelLimit(u.channels, c.config.policy.parallel_limit),
         )
     return j(b)
 
@@ -96,34 +101,41 @@ async def update_branch(
     body: BranchPatch,
     force: bool = False,
     c: Container = Depends(get_container),
+    timelines: TimelineService = Depends(timeline_service),
     _: View = Depends(author_view),
 ) -> dict[str, Any]:
     async with write(c) as u:
-        b = await tl.update_branch(
-            u,
+        b = await timelines.update_branch(
             branch_id,
             name=body.name,
             status=body.status,
             force=force,
-            policy=RepoParallelLimit(u, c.config.policy.parallel_limit),
+            policy=RepoParallelLimit(u.channels, c.config.policy.parallel_limit),
         )
     return j(b)
 
 
 @router.get("/branches/{branch_id}/lineage", operation_id="timeline_lineage")
 async def lineage(
-    branch_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)
+    branch_id: str,
+    c: Container = Depends(get_container),
+    timelines: TimelineService = Depends(timeline_service),
+    _: View = Depends(author_view),
 ) -> list[dict[str, Any]]:
-    async with read(c) as u:
-        return [j(a) for a in await tl.branch_lineage(u, branch_id)]
+    async with read(c):
+        return [j(a) for a in await timelines.branch_lineage(branch_id)]
 
 
 @router.put("/channels/{channel_id}/canon", operation_id="timeline_canon")
 async def set_canon(
-    channel_id: str, body: CanonIn, c: Container = Depends(get_container), _: View = Depends(author_view)
+    channel_id: str,
+    body: CanonIn,
+    c: Container = Depends(get_container),
+    timelines: TimelineService = Depends(timeline_service),
+    _: View = Depends(author_view),
 ) -> dict[str, Any]:
-    async with write(c) as u:
-        return j(await tl.set_canon(u, channel_id, body.branch_id))
+    async with write(c):
+        return j(await timelines.set_canon(channel_id, body.branch_id))
 
 
 @router.post("/acts/{act_id}/redraft", status_code=201, operation_id="timeline_redraft")
@@ -132,10 +144,11 @@ async def redraft(
     body: RedraftIn,
     force: bool = False,
     c: Container = Depends(get_container),
+    acts: ActService = Depends(act_service),
     _: View = Depends(author_view),
 ) -> dict[str, Any]:
     async with write(c) as u:
-        b, draft, rec = await acts_uc.redraft(
-            u, act_id, name=body.name, force=force, policy=RepoParallelLimit(u, c.config.policy.parallel_limit)
+        b, draft, rec = await acts.redraft(
+            act_id, name=body.name, force=force, policy=RepoParallelLimit(u.channels, c.config.policy.parallel_limit)
         )
     return {"branch": j(b), "draft_act": j(draft), "record": j(rec)}

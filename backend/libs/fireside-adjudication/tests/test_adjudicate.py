@@ -7,12 +7,13 @@ from dataclasses import replace
 import pytest
 
 import fireside_adjudication as adj
-from fireside_channel.application import channels as ch
+from fireside_channel.application import ChannelService
 from fireside_kernel.errors import DomainError, ErrorCode
 from fireside_rehearsal.domain.model import ActRecord
-from fireside_store.testing import RepoCastProvider, RepoEntityProbe, make_env, seed
-from fireside_timeline.application import service as tl
-from fireside_world.application import entities
+from fireside_rehearsal.application import RepoCastProvider, RepoEntityProbe
+from fireside_store.testing import make_env, seed
+from fireside_timeline.application import TimelineService
+from fireside_world.application import EntityService
 from fireside_world.domain.model import ProfilePatch
 
 
@@ -21,16 +22,17 @@ async def trpg(tmp_path):
     e = await make_env(tmp_path)
     s = await seed(e, preset="trpg")
     async with e.write() as u:
-        await entities.update_entity(u, s.entity_ids["张三"], profile=ProfilePatch(sheet={"skills": {"说服": 3}}))
+        await (await e.load(EntityService)).update_entity(
+            s.entity_ids["张三"], profile=ProfilePatch(sheet={"skills": {"说服": 3}})
+        )
     return e, s
 
 
 async def run(e, s, request, *, act_id=None, **kw):
     async with e.write() as u:
-        out = await adj.adjudicate(
-            u,
-            RepoCastProvider(u),
-            RepoEntityProbe(u),
+        out = await (await e.load(adj.AdjudicationService)).adjudicate(
+            await e.load(RepoCastProvider),
+            await e.load(RepoEntityProbe),
             channel_id=s.channel_id,
             act_id=act_id or s.act_id,
             request=request,
@@ -71,8 +73,8 @@ async def test_same_act_reuses_sub_channel_new_act_gets_new(trpg):
         assert (await u.events.get(a1.process_event_id)).sub_channel_id == (
             await u.events.get(a2.process_event_id)
         ).sub_channel_id
-        await tl.commit_apply(u, s.act_id)
-        nxt = await tl.open_draft(u, s.branch_id)
+        await (await e.load(TimelineService)).commit_apply(s.act_id)
+        nxt = await (await e.load(TimelineService)).open_draft(s.branch_id)
         await u.act_records.save(ActRecord(act_id=nxt.id, present_seat_ids=tuple(s.seat_ids.values())))
     a3 = await run(e, s, req(s), act_id=nxt.id)
     async with e.write() as u:
@@ -94,7 +96,9 @@ async def test_custom_matrix_with_adjudication_on_works(tmp_path):
     s = await seed(e)
     async with e.write() as u:
         c = await u.channels.get(s.channel_id)
-        await ch.update_permissions(u, s.channel_id, replace(c.permissions, preset="custom", adjudication=True))
+        await (await e.load(ChannelService)).update_permissions(
+            s.channel_id, replace(c.permissions, preset="custom", adjudication=True)
+        )
     a = await run(e, s, req(s))
     assert a.result_event_id
 
@@ -102,10 +106,9 @@ async def test_custom_matrix_with_adjudication_on_works(tmp_path):
 async def test_manual_adjudicate(trpg):
     e, s = trpg
     async with e.write() as u:
-        a = await adj.manual_adjudicate(
-            u,
-            RepoCastProvider(u),
-            RepoEntityProbe(u),
+        a = await (await e.load(adj.AdjudicationService)).manual_adjudicate(
+            await e.load(RepoCastProvider),
+            await e.load(RepoEntityProbe),
             channel_id=s.channel_id,
             act_id=s.act_id,
             actor_seat_id=s.seat_ids["李四"],
@@ -135,10 +138,9 @@ async def test_engine_failure_writes_nothing(trpg):
     registry = adj.EngineRegistry([Boom()], load_entry_points=False)
     async with e.write() as u:
         with pytest.raises(adj.AdjudicationFailed):
-            await adj.adjudicate(
-                u,
-                RepoCastProvider(u),
-                RepoEntityProbe(u),
+            await (await e.load(adj.AdjudicationService)).adjudicate(
+                await e.load(RepoCastProvider),
+                await e.load(RepoEntityProbe),
                 channel_id=s.channel_id,
                 act_id=s.act_id,
                 request=req(s),

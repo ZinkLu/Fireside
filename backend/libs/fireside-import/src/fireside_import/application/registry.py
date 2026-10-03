@@ -1,26 +1,42 @@
-"""ImporterRegistry：内建 + entry point ``fireside.importers``（11-import.md §3.1 Importer 扩展点）。"""
+"""ImporterRegistry：内建 + entry point ``fireside.importers``（11-import.md §3.1 Importer 扩展点）。
+
+进程级单例：内建的规则书 / 剧本导入器作为字段注入，构造后自动登记；``config.load_entry_points`` 决定是否加载扩展。
+"""
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Iterable
+from dataclasses import field
 from importlib.metadata import entry_points
-from typing import Any, cast
+from typing import TYPE_CHECKING, cast
 
-from fireside_channel.domain.ports import ActCastProvider, EntityProbe
+from fireside_ioc import BaseService
 from fireside_kernel.errors import ValidationError
 
 from fireside_import.application.runner import Steppable
-from fireside_import.domain.ports import ActRecordWriter, Extractor
+from fireside_import.config import ImportConfig
+
+if TYPE_CHECKING:
+    from fireside_import.application.rulebook import RulebookImporter
+    from fireside_import.application.script import ScriptImporter
 
 logger = logging.getLogger(__name__)
 
 ENTRY_POINT_GROUP = "fireside.importers"
 
 
-class ImporterRegistry:
-    def __init__(self) -> None:
-        self._by_kind: dict[str, Steppable] = {}
+class ImporterRegistry(BaseService):
+    config: ImportConfig
+    rulebook: RulebookImporter
+    script: ScriptImporter
+    _by_kind: dict[str, Steppable] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.register(self.rulebook, self.rulebook.kind)
+        self.register(self.script, self.script.kind)
+        if self.config.load_entry_points:
+            self.load_entry_points()
 
     def register(self, importer: Steppable, kind: str | None = None) -> None:
         k: object = kind or getattr(importer, "kind", None)
@@ -49,38 +65,15 @@ class ImporterRegistry:
                 out.append(k)
         return out
 
-    def load_entry_points(self, **factory_kwargs: Any) -> int:  # noqa: ANN401 - 透传给第三方导入器的构造参数
+    def load_entry_points(self, **factory_kwargs: object) -> int:
+        """第三方导入器：类（以 ``factory_kwargs`` 构造）或实例，形状由 ``Steppable`` 约定。"""
         n = 0
         for ep in entry_points(group=ENTRY_POINT_GROUP):
             try:
-                obj: Any = ep.load()  # 第三方导入器：类或实例，形状由 Steppable 约定
-                self.register(obj(**factory_kwargs) if isinstance(obj, type) else obj)
+                obj: object = ep.load()
+                importer = obj(**factory_kwargs) if isinstance(obj, type) else obj
+                self.register(cast("Steppable", importer))
                 n += 1
             except Exception:  # noqa: BLE001 - 第三方导入器坏了不影响内建
                 logger.exception("failed to load importer entry point %s", ep.name)
         return n
-
-    @classmethod
-    def default(
-        cls,
-        *,
-        extractor: Extractor,
-        record_writer: ActRecordWriter | None = None,
-        cast_provider: ActCastProvider | None = None,
-        probe: EntityProbe | None = None,
-        load_entry_points: bool = True,
-    ) -> ImporterRegistry:
-        from fireside_import.application.rulebook import RulebookImporter
-        from fireside_import.application.script import ScriptImporter
-
-        reg = cls()
-        reg.register(RulebookImporter(extractor))
-        if record_writer is not None and cast_provider is not None and probe is not None:
-            reg.register(
-                ScriptImporter(extractor, record_writer=record_writer, cast_provider=cast_provider, probe=probe)
-            )
-        else:
-            logger.info("script importer not registered (record_writer / cast_provider / probe not provided)")
-        if load_entry_points:
-            reg.load_entry_points()
-        return reg

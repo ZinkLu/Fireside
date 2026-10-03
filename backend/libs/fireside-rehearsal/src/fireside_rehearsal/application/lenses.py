@@ -1,23 +1,33 @@
 """Agent 工具的两种只读镜头（20-agents.md §4.1）。
 
-- ``UowSeatLens``（角色视角）：事件**只**经 ``channel.visible_events``、设定**只**经 ``world.facts_known_on_lineage``
+- ``RepoSeatLens``（角色视角）：事件**只**经 ``channel.visible_events``、设定**只**经 ``world.facts_known_on_lineage``
   ——与 hydration 同一个入口，所以"工具查出来的"⊆"hydration 能看见的"（INV-1）。
-- ``UowAuthorLens``（作者视角）：导演 / 总结 / 方向助手 / 驱动席用，读此刻作数的全部设定与角色档案。
+- ``RepoAuthorLens``（作者视角）：导演 / 总结 / 方向助手 / 驱动席用，读此刻作数的全部设定与角色档案。
 
 镜头只读、不开事务（工具在模型调用期间执行，绝不能在写事务里）。
+镜头带本回合的运行时参数，每回合由持有依赖的 Service 现场构造（不是容器单例）。
 """
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from typing import Any
+from typing import TYPE_CHECKING
 
-from fireside_channel.application.queries import visible_events
+from fireside_channel.domain.model import Event
+from fireside_channel.domain.ports import ChannelRepository
+from fireside_kernel.errors import NotFound
 from fireside_kernel.text import act_no_zh
-from fireside_world.application.queries import effective_on_lineage, facts_known_on_lineage
+from fireside_timeline.domain.ports import ActRepository
+from fireside_world.domain.ports import EntityRepository
 
-from fireside_rehearsal.application.digest import INNER_KINDS, event_line, speaker_names
+from fireside_rehearsal.application.digest import INNER_KINDS, event_line
+
+if TYPE_CHECKING:
+    from fireside_channel.application.queries import ChannelQueryService
+    from fireside_world.application.queries import WorldQueryService
+
+    from fireside_rehearsal.application.digest import DigestService
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +39,7 @@ def _grams(text: str) -> set[str]:
     return {t[i : i + 2] for i in range(len(t) - 1)}
 
 
-def _rank(query: str, items: Sequence[tuple[str, Any]], limit: int) -> list[Any]:
+def _rank(query: str, items: Sequence[tuple[str, str]], limit: int) -> list[str]:
     """二元组重叠的词法相关度；同分保持原序（更早的在前）。查询为空时取最后 limit 条。"""
     q = _grams(query)
     if not q:
@@ -43,8 +53,12 @@ def _rank(query: str, items: Sequence[tuple[str, Any]], limit: int) -> list[Any]
 class RepoSeatLens:
     def __init__(
         self,
-        repos: Any,
         *,
+        acts: ActRepository,
+        entities: EntityRepository,
+        channel_queries: ChannelQueryService,
+        world_queries: WorldQueryService,
+        digests: DigestService,
         seat_id: str,
         entity_id: str,
         name: str,
@@ -54,7 +68,11 @@ class RepoSeatLens:
         upto_seq: int | None,
         surroundings: str = "",
     ) -> None:
-        self.repos = repos
+        self.acts = acts
+        self.entities = entities
+        self.channel_queries = channel_queries
+        self.world_queries = world_queries
+        self.digests = digests
         self.seat_id = seat_id
         self.entity_id = entity_id
         self.name = name
@@ -64,16 +82,15 @@ class RepoSeatLens:
         self.upto_seq = upto_seq
         self._surroundings = surroundings
 
-    async def _events(self) -> tuple[list[Any], dict[str, int]]:
-        repos = self.repos
-        lineage = await repos.acts.lineage_ids(self.act_id)
-        depth = await repos.acts.depth_of(lineage)
+    async def _events(self) -> tuple[list[Event], dict[str, int]]:
+        lineage = await self.acts.lineage_ids(self.act_id)
+        depth = await self.acts.depth_of(lineage)
         upto = (self.act_id, self.upto_seq) if self.upto_seq is not None else None
-        return await visible_events(repos, self.seat_id, lineage, upto), depth
+        return await self.channel_queries.visible_events(self.seat_id, lineage, upto), depth
 
     async def recall(self, query: str, limit: int = 6) -> list[str]:
         events, depth = await self._events()
-        names = await speaker_names(self.repos, self.channel_id)
+        names = await self.digests.speaker_names(self.channel_id)
         items = [
             (e.content.text, f"[{act_no_zh(depth.get(e.act_id, 0))}] {event_line(e, names)}")
             for e in events
@@ -84,10 +101,9 @@ class RepoSeatLens:
         return out
 
     async def known_about(self, name: str, limit: int = 8) -> list[str]:
-        repos = self.repos
-        lineage = await repos.acts.lineage_ids(self.act_id)
-        facts = await facts_known_on_lineage(repos, self.world_id, self.channel_id, lineage, self.entity_id)
-        ents = {e.id: e for e in await repos.entities.list(self.world_id, include_archived=True)}
+        lineage = await self.acts.lineage_ids(self.act_id)
+        facts = await self.world_queries.facts_known_on_lineage(self.world_id, self.channel_id, lineage, self.entity_id)
+        ents = {e.id: e for e in await self.entities.list(self.world_id, include_archived=True)}
         target = name.strip()
         ids = {eid for eid, e in ents.items() if target and (target in e.name or target in tuple(e.aliases))}
         out = []
@@ -114,17 +130,35 @@ class RepoAuthorLens:
     """``recipient_entity_id`` 给定时（导演写某一席的幕前指令）：设定只查这个角色知道的，
     别人的档案只给性格与口吻——指令会进收令者的 context，不能借工具把别人的秘密带过去。"""
 
-    def __init__(self, repos: Any, *, channel_id: str, act_id: str, recipient_entity_id: str | None = None) -> None:
-        self.repos = repos
+    def __init__(
+        self,
+        *,
+        acts: ActRepository,
+        channels: ChannelRepository,
+        entities: EntityRepository,
+        world_queries: WorldQueryService,
+        channel_id: str,
+        act_id: str,
+        recipient_entity_id: str | None = None,
+    ) -> None:
+        self.acts = acts
+        self.channels = channels
+        self.entities = entities
+        self.world_queries = world_queries
         self.channel_id = channel_id
         self.act_id = act_id
         self.recipient_entity_id = recipient_entity_id
 
+    async def _world_id(self) -> str:
+        channel = await self.channels.get(self.channel_id)
+        if channel is None:
+            raise NotFound("channel", self.channel_id)
+        return channel.world_id
+
     async def seat_profile(self, name: str) -> str:
-        channel = await self.repos.channels.get(self.channel_id)
         ents = [
             e
-            for e in await self.repos.entities.list(channel.world_id)
+            for e in await self.entities.list(await self._world_id())
             if name and (name in e.name or name in e.aliases)
         ]
         if not ents:
@@ -143,14 +177,14 @@ class RepoAuthorLens:
         return "\n".join(lines)
 
     async def search_facts(self, query: str, limit: int = 8) -> list[str]:
-        channel = await self.repos.channels.get(self.channel_id)
-        lineage = await self.repos.acts.lineage_ids(self.act_id)
+        world_id = await self._world_id()
+        lineage = await self.acts.lineage_ids(self.act_id)
         if self.recipient_entity_id is not None:
-            facts = await facts_known_on_lineage(
-                self.repos, channel.world_id, channel.id, lineage, self.recipient_entity_id
+            facts = await self.world_queries.facts_known_on_lineage(
+                world_id, self.channel_id, lineage, self.recipient_entity_id
             )
         else:
-            facts = await effective_on_lineage(self.repos, channel.world_id, channel.id, lineage)
+            facts = await self.world_queries.effective_on_lineage(world_id, self.channel_id, lineage)
         items = [(f.statement, f"[{f.id}] {f.statement}") for f in facts]
         return _rank(query, items, limit)
 

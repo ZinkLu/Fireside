@@ -5,11 +5,9 @@ from __future__ import annotations
 import json
 import logging
 from datetime import datetime
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Self
 
 from fastapi import APIRouter, Depends, Query
-from fireside_agents.application import profiles as agp
-from fireside_agents.application import templates as agt
 from fireside_agents.harness import SkillInfo, available_skills
 from fireside_agents.model import (
     DEFAULT_TOOLS,
@@ -21,12 +19,26 @@ from fireside_agents.model import (
     default_template,
 )
 from fireside_kernel.errors import ValidationError
-from fireside_rehearsal.application.preview import preview_turn
-from fireside_timeline.application import service as tl
+from fireside_store import SqlRepositories
 from pydantic import BaseModel, ConfigDict, Field
 
 from fireside_server.container import Container
-from fireside_server.deps import View, author_view, get_container, read, write
+from fireside_server.deps import (
+    View,
+    agent_profile_service,
+    agent_template_service,
+    author_view,
+    get_container,
+    read,
+    rehearsal_preview_service,
+    timeline_service,
+    write,
+)
+
+if TYPE_CHECKING:
+    from fireside_agents.application import AgentProfileService, AgentTemplateService
+    from fireside_rehearsal.application import RehearsalPreviewService
+    from fireside_timeline.application import TimelineService
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["agents"])
@@ -194,7 +206,7 @@ class AgentTraceSummaryDto(BaseModel):
     ended_at: datetime
 
     @classmethod
-    def of(cls, t: AgentTrace, **extra: Any) -> Any:
+    def of(cls, t: AgentTrace, **extra: object) -> Self:
         return cls(
             id=t.id,
             role=t.role,
@@ -247,16 +259,24 @@ class InvokeOut(BaseModel):
 # ---------------------------------------------------------------- 路由
 @router.get("/channels/{channel_id}/agents", operation_id="agents_list", response_model=list[AgentProfileDto])
 async def list_agents(
-    channel_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)
+    channel_id: str,
+    c: Container = Depends(get_container),
+    profiles_svc: AgentProfileService = Depends(agent_profile_service),
+    _: View = Depends(author_view),
 ) -> list[AgentProfileDto]:
-    async with read(c) as u:
-        profiles = await agp.effective_profiles(u, channel_id)
-    return [AgentProfileDto.of(p, await c.agent_host.template(p.role)) for p in profiles]
+    async with read(c):
+        profiles = await profiles_svc.effective_profiles(channel_id)
+    host = await c.agent_host()
+    return [AgentProfileDto.of(p, await host.template(p.role)) for p in profiles]
 
 
 @router.put("/channels/{channel_id}/agents", operation_id="agents_upsert", response_model=AgentProfileDto)
 async def upsert_agent(
-    channel_id: str, body: AgentProfileIn, c: Container = Depends(get_container), _: View = Depends(author_view)
+    channel_id: str,
+    body: AgentProfileIn,
+    c: Container = Depends(get_container),
+    profiles_svc: AgentProfileService = Depends(agent_profile_service),
+    _: View = Depends(author_view),
 ) -> AgentProfileDto:
     fields: dict[str, Any] = body.model_dump(exclude_none=True, exclude={"role", "seat_id"})
     for key in ("model", "key_act_model"):
@@ -264,40 +284,51 @@ async def upsert_agent(
             c.gateway.catalog.require(fields[key])  # 认不出的模型 id → E_VALIDATION
     if "monologue" in fields:
         fields["monologue"] = body.monologue.model_dump() if body.monologue else None
-    async with write(c) as u:
-        saved = await agp.upsert_profile(u, channel_id, role=body.role, seat_id=body.seat_id, **fields)
-    return AgentProfileDto.of(saved, await c.agent_host.template(saved.role))
+    async with write(c):
+        saved = await profiles_svc.upsert_profile(channel_id, role=body.role, seat_id=body.seat_id, **fields)
+    return AgentProfileDto.of(saved, await (await c.agent_host()).template(saved.role))
 
 
 @router.delete(
     "/channels/{channel_id}/agents/{profile_id}", operation_id="agents_reset", response_model=AgentProfileDto
 )
 async def reset_agent(
-    channel_id: str, profile_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)
+    channel_id: str,
+    profile_id: str,
+    c: Container = Depends(get_container),
+    profiles_svc: AgentProfileService = Depends(agent_profile_service),
+    _: View = Depends(author_view),
 ) -> AgentProfileDto:
-    async with write(c) as u:
-        p = await agp.reset_profile(u, channel_id, profile_id)
-    return AgentProfileDto.of(p, await c.agent_host.template(p.role))
+    async with write(c):
+        p = await profiles_svc.reset_profile(channel_id, profile_id)
+    return AgentProfileDto.of(p, await (await c.agent_host()).template(p.role))
 
 
 # ---------------------------------------------------------------- 角色模板（全局，D-057）
-def _template_dto(c: Container, t: AgentTemplate) -> AgentTemplateDto:
-    return AgentTemplateDto.of(t, available_skills(c.agent_host.skill_roots, t.role))
+async def _template_dto(c: Container, t: AgentTemplate) -> AgentTemplateDto:
+    host = await c.agent_host()
+    return AgentTemplateDto.of(t, available_skills(host.skill_roots, t.role))
 
 
 @router.get("/agent-templates", operation_id="agent_templates_list", response_model=list[AgentTemplateDto])
 async def list_templates(
-    c: Container = Depends(get_container), _: View = Depends(author_view)
+    c: Container = Depends(get_container),
+    templates_svc: AgentTemplateService = Depends(agent_template_service),
+    _: View = Depends(author_view),
 ) -> list[AgentTemplateDto]:
     """每个角色一份全局模板：模型、系统提示词、缺省工具、harness 能力。剧本里的档案在它之上覆盖。"""
-    async with read(c) as u:
-        templates = await agt.list_templates(u)
-    return [_template_dto(c, t) for t in templates]
+    async with read(c):
+        templates = await templates_svc.list_templates()
+    return [await _template_dto(c, t) for t in templates]
 
 
 @router.put("/agent-templates/{role}", operation_id="agent_templates_update", response_model=AgentTemplateDto)
 async def update_template(
-    role: Role, body: AgentTemplateIn, c: Container = Depends(get_container), _: View = Depends(author_view)
+    role: Role,
+    body: AgentTemplateIn,
+    c: Container = Depends(get_container),
+    templates_svc: AgentTemplateService = Depends(agent_template_service),
+    _: View = Depends(author_view),
 ) -> AgentTemplateDto:
     fields: dict[str, Any] = body.model_dump(exclude_unset=True, exclude={"harness"})
     if body.harness is not None:
@@ -308,37 +339,36 @@ async def update_template(
         model_id = fields.get(key)
         if model_id:
             c.gateway.catalog.require(model_id)  # 认不出的模型 id → E_VALIDATION
-    async with write(c) as u:
-        t = await agt.update_template(u, role, **fields)
-    return _template_dto(c, t)
+    async with write(c):
+        t = await templates_svc.update_template(role, **fields)
+    return await _template_dto(c, t)
 
 
 @router.delete("/agent-templates/{role}", operation_id="agent_templates_reset", response_model=AgentTemplateDto)
 async def reset_template(
-    role: Role, c: Container = Depends(get_container), _: View = Depends(author_view)
+    role: Role,
+    c: Container = Depends(get_container),
+    templates_svc: AgentTemplateService = Depends(agent_template_service),
+    _: View = Depends(author_view),
 ) -> AgentTemplateDto:
-    async with write(c) as u:
-        t = await agt.reset_template(u, role)
-    return _template_dto(c, t)
+    async with write(c):
+        t = await templates_svc.reset_template(role)
+    return await _template_dto(c, t)
 
 
 @router.post("/channels/{channel_id}/agents/invoke", operation_id="agents_invoke", response_model=InvokeOut)
 async def invoke_agent(
-    channel_id: str, body: InvokeIn, c: Container = Depends(get_container), _: View = Depends(author_view)
+    channel_id: str,
+    body: InvokeIn,
+    c: Container = Depends(get_container),
+    timeline: TimelineService = Depends(timeline_service),
+    preview: RehearsalPreviewService = Depends(rehearsal_preview_service),
+    _: View = Depends(author_view),
 ) -> InvokeOut:
     """试调用：不落事件，只写一条 dry_run 的调用记录。"""
     async with read(c) as u:
-        act_id = body.act_id or await _default_act(u, channel_id)
-    p = await preview_turn(
-        repos=c.repos,
-        transaction=c.transaction,
-        hydration=c.hydration,
-        gateway=c.gateway,
-        host=c.agent_host,
-        seat_id=body.seat_id,
-        act_id=act_id,
-        config=c.config.rehearsal,
-    )
+        act_id = body.act_id or await _default_act(u, timeline, channel_id)
+    p = await preview.preview_turn(seat_id=body.seat_id, act_id=act_id)
     return InvokeOut(
         seat_id=p.seat_id,
         act_id=p.act_id,
@@ -361,26 +391,32 @@ async def list_traces(
     seat_id: str | None = None,
     limit: int = Query(50, ge=1, le=500),
     c: Container = Depends(get_container),
+    profiles_svc: AgentProfileService = Depends(agent_profile_service),
     _: View = Depends(author_view),
 ) -> list[AgentTraceSummaryDto]:
-    async with read(c) as u:
-        traces = await agp.list_traces(u, channel_id, run_id=run_id, act_id=act_id, seat_id=seat_id, limit=limit)
+    async with read(c):
+        traces = await profiles_svc.list_traces(channel_id, run_id=run_id, act_id=act_id, seat_id=seat_id, limit=limit)
     return [AgentTraceSummaryDto.of(t) for t in traces]
 
 
 @router.get("/agent-traces/{trace_id}", operation_id="agents_trace", response_model=AgentTraceDto)
 async def get_trace(
-    trace_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)
+    trace_id: str,
+    c: Container = Depends(get_container),
+    profiles_svc: AgentProfileService = Depends(agent_profile_service),
+    _: View = Depends(author_view),
 ) -> AgentTraceDto:
-    async with read(c) as u:
-        t = await agp.get_trace(u, trace_id)
+    async with read(c):
+        t = await profiles_svc.get_trace(trace_id)
     messages = json.loads(t.messages_json) if t.messages_json else None
     return AgentTraceDto.of(t, output=t.output, messages=messages)
 
 
-async def _default_act(u: Any, channel_id: str) -> str:
-    t = await tl.get_timeline(u, channel_id)
-    b = await u.branches.get(t.canon_branch_id)
+async def _default_act(u: SqlRepositories, timeline: TimelineService, channel_id: str) -> str:
+    t = await timeline.get_timeline(channel_id)
+    b = await u.branches.get(t.canon_branch_id) if t.canon_branch_id else None
+    if b is None:
+        raise ValidationError("这部剧本还没有任何一幕", {"channel_id": channel_id})
     act_id = b.draft_act_id or b.tip_act_id
     if not act_id:
         raise ValidationError("这部剧本还没有任何一幕", {"channel_id": channel_id})

@@ -1,9 +1,8 @@
 """本包依赖的端口（19-media.md §3.1）。实现在 store / mediagen / llm。
 
-- 仓储：``repos.media_assets`` ``repos.media_bindings`` ``repos.style_presets`` ``repos.generations``
-  （全部 ``async``），
+- 仓储：``media_assets`` ``media_bindings`` ``style_presets`` ``generations``（全部 ``async``），
   外加读取的 world / timeline / channel / rehearsal 仓储——以本包需要的最小 Protocol 声明（结构化子类型），
-  ``fireside_store.SqlRepositories`` 同时满足。
+  ``fireside_store.SqlRepositories`` 同时满足；``MediaRepos`` 的每个属性的返回类型由组合根绑定，Service 直接注入。
 - 探测器（Pillow / 标准库）与 ``BlobStore`` 是同步的本地 IO：应用层一律经 ``asyncio.to_thread`` 调用。
 - 生成网关 / 文本网关是异步的；模型调用不得发生在写事务里。
 """
@@ -11,7 +10,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import Any, Protocol
+from typing import Protocol
 
 from fireside_kernel.blobs import BlobStore
 from fireside_kernel.paging import Page
@@ -230,7 +229,7 @@ class MediaQuoteEstimator(Protocol):
     """``MediaGateway.quote``（零模型调用）。"""
 
     async def quote(
-        self, purpose: MediaPurpose | str, options: Mapping[str, Any], count: int, ctx: MediaCallContext
+        self, purpose: MediaPurpose | str, options: Mapping[str, object], count: int, ctx: MediaCallContext
     ) -> MediaQuote: ...
 
 
@@ -247,7 +246,7 @@ class TextGateway(Protocol):
         max_tokens: int | None = None,
         temperature: float | None = None,
         timeout_s: float | None = None,
-    ) -> tuple[Any, Usage]: ...  # 输出：output_schema 实例或文本
+    ) -> tuple[object, Usage]: ...  # 输出：output_schema 实例或文本
 
 
 __all__ = [

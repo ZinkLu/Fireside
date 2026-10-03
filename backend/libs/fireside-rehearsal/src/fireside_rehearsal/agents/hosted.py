@@ -9,13 +9,19 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from typing import Any
+from typing import TYPE_CHECKING
 
 from fireside_agents import AgentHost
 from fireside_agents.contracts import SeatInfo, StateDigest, TurnHints
 from fireside_agents.outputs import triple_dict
+from fireside_channel.domain.model import Event
+from fireside_channel.domain.ports import ChannelRepository
+from fireside_ioc import BaseService
 from fireside_kernel.triple import Triple
 from fireside_llm import CallContext
+from fireside_timeline.domain.ports import ActRepository
+from fireside_world.domain.model import Fact
+from fireside_world.domain.ports import EntityRepository
 
 from fireside_rehearsal.application.lenses import RepoAuthorLens
 from fireside_rehearsal.domain.model import (
@@ -29,23 +35,32 @@ from fireside_rehearsal.domain.model import (
 )
 from fireside_rehearsal.domain.ports import TurnResult
 
+if TYPE_CHECKING:
+    from fireside_memory import HydratedContext
+    from fireside_world.application.queries import WorldQueryService
+
 logger = logging.getLogger(__name__)
 
 
-def _ctx(attribution: Any) -> CallContext:
-    return attribution if isinstance(attribution, CallContext) else CallContext()
+class _Hosted(BaseService):
+    """按 ``CallContext`` 从 ``AgentHost`` 取实例；作者镜头的仓储由容器注入。"""
 
+    __abstract_service__ = True
 
-class _Hosted:
-    def __init__(self, host: AgentHost, repos: Any = None) -> None:
-        self.host = host
-        self.repos = repos
+    host: AgentHost
+    acts: ActRepository
+    channels: ChannelRepository
+    entities: EntityRepository
+    world_query_service: WorldQueryService
 
     def _author_lens(self, ctx: CallContext, *, recipient: SeatInfo | None = None) -> RepoAuthorLens | None:
-        if self.repos is None or not ctx.channel_id or not ctx.act_id:
+        if not ctx.channel_id or not ctx.act_id:
             return None
         return RepoAuthorLens(
-            self.repos,
+            acts=self.acts,
+            channels=self.channels,
+            entities=self.entities,
+            world_queries=self.world_query_service,
             channel_id=ctx.channel_id,
             act_id=ctx.act_id,
             recipient_entity_id=recipient.entity_id if recipient else None,
@@ -53,11 +68,11 @@ class _Hosted:
 
 
 class HostedActorAgent(_Hosted):
-    async def take_turn(self, ctx: Any, seat: SeatInfo, hints: TurnHints, attribution: Any) -> TurnResult:
-        call = _ctx(attribution)
-        instance = await self.host.actor(call.channel_id or "", seat.seat_id)
-        context_text = ctx.as_text() if hasattr(ctx, "as_text") else str(ctx)
-        res = await instance.take_turn(context_text, seat, hints, call)
+    async def take_turn(
+        self, ctx: HydratedContext, seat: SeatInfo, hints: TurnHints, attribution: CallContext
+    ) -> TurnResult:
+        instance = await self.host.actor(attribution.channel_id or "", seat.seat_id)
+        res = await instance.take_turn(ctx.as_text(), seat, hints, attribution)
         out = res.output
         speech = (out.speech or "").strip() or None
         action = (out.action or "").strip() or None
@@ -75,21 +90,21 @@ class HostedActorAgent(_Hosted):
 
 
 class HostedDirectorAgent(_Hosted):
-    async def instruct(self, direction: Direction, digest: StateDigest, seat: SeatInfo, attribution: Any) -> str:
-        call = _ctx(attribution)
-        inst = await self.host.director(call.channel_id or "")
+    async def instruct(
+        self, direction: Direction, digest: StateDigest, seat: SeatInfo, attribution: CallContext
+    ) -> str:
+        inst = await self.host.director(attribution.channel_id or "")
         placeholders = "；".join(p.function for p in direction.placeholders)
         # 指令会进收令者的 context：工具按收令者收窄（INV-1）
-        deps = self.host.deps(inst, call, author_lens=self._author_lens(call, recipient=seat))
+        deps = self.host.deps(inst, attribution, author_lens=self._author_lens(attribution, recipient=seat))
         return await inst.instruct(direction.text, placeholders, digest.as_text(), seat, deps)
 
-    async def pick_next(self, digest: StateDigest, candidates: Sequence[SeatInfo], attribution: Any) -> str:
+    async def pick_next(self, digest: StateDigest, candidates: Sequence[SeatInfo], attribution: CallContext) -> str:
         if len(candidates) == 1:
             return candidates[0].seat_id
-        call = _ctx(attribution)
-        inst = await self.host.director(call.channel_id or "")
+        inst = await self.host.director(attribution.channel_id or "")
         try:
-            picked = await inst.pick_next(digest.as_text(), candidates, self.host.deps(inst, call))
+            picked = await inst.pick_next(digest.as_text(), candidates, self.host.deps(inst, attribution))
             if picked in {c.seat_id for c in candidates}:
                 return picked
         except Exception:  # noqa: BLE001 - 选人失败退回轮流
@@ -98,26 +113,24 @@ class HostedDirectorAgent(_Hosted):
 
 
 class HostedNarratorAgent(_Hosted):
-    async def narrate(self, kind: str, source_text: str, digest: StateDigest, attribution: Any) -> str:
-        call = _ctx(attribution)
-        inst = await self.host.narrator(call.channel_id or "")
-        return await inst.narrate(kind, source_text, digest.as_text(), self.host.deps(inst, call))
+    async def narrate(self, kind: str, source_text: str, digest: StateDigest, attribution: CallContext) -> str:
+        inst = await self.host.narrator(attribution.channel_id or "")
+        return await inst.narrate(kind, source_text, digest.as_text(), self.host.deps(inst, attribution))
 
 
 class HostedSummaryAgent(_Hosted):
     async def summarize(
         self,
         direction: Direction | None,
-        events: Sequence[Any],
-        facts: Sequence[Any],
+        events: Sequence[Event],
+        facts: Sequence[Fact],
         digest: StateDigest,
-        attribution: Any,
+        attribution: CallContext,
     ) -> Summary:
-        call = _ctx(attribution)
-        inst = await self.host.summarizer(call.channel_id or "")
+        inst = await self.host.summarizer(attribution.channel_id or "")
         ev_lines = [f"[{e.id}] {getattr(e, 'speaker', '') or ''}{e.kind}: {e.content.text}" for e in events]
         fact_lines = [f"[{f.id}] {f.statement}" for f in facts]
-        deps = self.host.deps(inst, call, author_lens=self._author_lens(call))
+        deps = self.host.deps(inst, attribution, author_lens=self._author_lens(attribution))
         res = await inst.summarize(direction.text if direction else "", ev_lines, fact_lines, digest.entity_index, deps)
         out, trace = res.output, res.trace
         return Summary(
@@ -151,20 +164,18 @@ class HostedSummaryAgent(_Hosted):
 
 class HostedDirectionAssistant(_Hosted):
     async def suggest(
-        self, axis: str, values: Sequence[str], digest: StateDigest, attribution: Any
+        self, axis: str, values: Sequence[str], digest: StateDigest, attribution: CallContext
     ) -> list[DirectionSuggestion]:
-        call = _ctx(attribution)
-        inst = await self.host.direction_assistant(call.channel_id or "")
-        deps = self.host.deps(inst, call, author_lens=self._author_lens(call))
+        inst = await self.host.direction_assistant(attribution.channel_id or "")
+        deps = self.host.deps(inst, attribution, author_lens=self._author_lens(attribution))
         out = await inst.suggest(axis, values, digest.as_text(), deps)
         return [DirectionSuggestion(axis_value=s.axis_value, text=s.text) for s in out.suggestions]
 
 
 class HostedDriverAgent(_Hosted):
-    async def propose_direction(self, kind: str, digest: StateDigest, attribution: Any) -> Direction:
-        call = _ctx(attribution)
-        inst = await self.host.driver(call.channel_id or "")
-        deps = self.host.deps(inst, call, author_lens=self._author_lens(call))
+    async def propose_direction(self, kind: str, digest: StateDigest, attribution: CallContext) -> Direction:
+        inst = await self.host.driver(attribution.channel_id or "")
+        deps = self.host.deps(inst, attribution, author_lens=self._author_lens(attribution))
         out = await inst.propose(kind, digest.as_text(), deps)
         text = out.text.strip() or "让局面向前推进一步。"
         return Direction(text=text, granularity=out.granularity, kind=kind)  # type: ignore[arg-type]

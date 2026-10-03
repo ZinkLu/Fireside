@@ -53,6 +53,7 @@ class RulesEngine(Protocol):
 
     name: ClassVar[str]
 
+    # sheet 是角色卡（开放 JSON，形状由引擎决定），所以是 Mapping[str, Any]
     def resolve(self, request: CheckRequest, sheet: Mapping[str, Any], rng: Rng) -> CheckResult: ...
     def skills(self, sheet: Mapping[str, Any]) -> Sequence[str]: ...
 

@@ -23,7 +23,7 @@ class StateDigest:
     """驱动席侧的全知摘要（作者视图，不受 INV-1 约束；零模型调用）。"""
 
     effective_facts: list[str] = field(default_factory=list)
-    recent_summaries: list[dict[str, Any]] = field(default_factory=list)
+    recent_summaries: list[dict[str, Any]] = field(default_factory=list)  # 总结的 JSON 载荷（开放）
     current_act_events: list[str] = field(default_factory=list)
     cast: list[SeatInfo] = field(default_factory=list)
     scene: str = ""
@@ -52,7 +52,7 @@ class StateDigest:
 class TurnHints:
     is_key_act: bool = False
     persona_kind: str = "character"
-    player_persona: dict[str, Any] | None = None
+    player_persona: dict[str, Any] | None = None  # 玩家画像 JSON（开放）
     after_check_result: bool = False
     scope_label: str = "公开场合"
     allow_check: bool = False

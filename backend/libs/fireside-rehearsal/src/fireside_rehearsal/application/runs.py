@@ -1,9 +1,9 @@
 """推演运行（07-rehearsal.md §2.3 / §4.2–4.6）。
 
-- ``start_run`` / ``human_turn`` / ``skip_turn`` / ``request_cancel`` 是短事务用例（repos 第一参数）。
+- ``RunService``：``start_run`` / ``human_turn`` / ``skip_turn`` / ``request_cancel`` 是短事务用例（不自己开事务）。
 - ``RunExecutor.execute(run_id)`` 是后台 asyncio 任务：每回合"只读取数 + hydrate → 模型 → 短写事务落事件"，
   模型调用绝不发生在写事务内；失败 / 取消按 run_id 回滚本 run 的事件与空子 channel。
-- ``RunCoordinator`` 是进程内的唤醒 / 取消信号（每个 run 一个 asyncio.Event），由组合根持有并注入，
+- ``RunCoordinator`` 是进程内的唤醒 / 取消信号（每个 run 一个 asyncio.Event），是容器里的单例 Service，
   不是模块级可变状态（V-2c）。
 """
 
@@ -13,17 +13,20 @@ import asyncio
 import hashlib
 import logging
 import secrets
-from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
-import fireside_curation as cur
-from fireside_channel.application import events as ch_events
-from fireside_channel.application.queries import author_view_events
-from fireside_channel.domain.model import Author, Content
+from fireside_channel.domain.model import Author, Channel, Content, Seat
+from fireside_channel.domain.permissions import PermissionMatrix
+from fireside_channel.domain.ports import ChannelRepository, EventRepository, SeatRepository, SubChannelRepository
+from fireside_curation.domain.candidate import CandidateDraft, FactCandidate
+from fireside_curation.domain.ports import CandidateRepository, Retrieval, SemanticConflictJudge, SemanticVerdict
+from fireside_ioc import BaseService
+from fireside_kernel.clock import Clock
 from fireside_kernel.errors import DomainError, ErrorCode, NotFound, PreconditionFailed, ValidationError
 from fireside_kernel.events import (
+    EventCollector,
     RunAwaitingHuman,
     RunCancelled,
     RunFailed,
@@ -35,25 +38,19 @@ from fireside_kernel.events import (
 from fireside_kernel.ids import new_run_id
 from fireside_kernel.repositories import TransactionScope
 from fireside_kernel.triple import Triple
-from fireside_llm import CallContext
-from fireside_world.application.queries import effective_on_lineage
-from fireside_world.domain.predicates import DEFAULT_REGISTRY, PredicateRegistry
+from fireside_llm import CallContext, Gateway
+from fireside_timeline.domain.model import Act
+from fireside_timeline.domain.ports import ActRepository
+from fireside_world.domain.model import Fact
+from fireside_world.domain.ports import EntityRepository
+from fireside_world.domain.predicates import PredicateRegistry
 
-from fireside_rehearsal.application import preconditions
-from fireside_rehearsal.application.acts import ensure_record
-from fireside_rehearsal.application.cast import RepoCastProvider, RepoEntityProbe
-from fireside_rehearsal.application.digest import (
-    INNER_KINDS,
-    build_digest,
-    entity_index,
-    public_digest,
-    recipient_digest,
-    seat_infos,
-)
+from fireside_rehearsal.application.digest import INNER_KINDS
 from fireside_rehearsal.application.lenses import RepoSeatLens
 from fireside_rehearsal.config import RehearsalConfig
 from fireside_rehearsal.domain.model import (
     ActPlan,
+    ActRecord,
     Awaiting,
     CandidateSketch,
     Phase,
@@ -63,8 +60,36 @@ from fireside_rehearsal.domain.model import (
     Summary,
     Usage,
 )
-from fireside_rehearsal.domain.ports import SeatInfo, TurnHints, TurnResult
+from fireside_rehearsal.domain.ports import (
+    ActorAgent,
+    ActRecordRepository,
+    AdvanceTaskRepository,
+    DirectorAgent,
+    NarratorAgent,
+    PostSummaryHook,
+    RunRepository,
+    RunUsageLedger,
+    SeatInfo,
+    StateDigest,
+    SummaryAgent,
+    TurnHints,
+    TurnResult,
+)
 from fireside_rehearsal.domain.rules import default_plan, open_with_narration, validate_summary
+
+if TYPE_CHECKING:
+    from fireside_adjudication.application.adjudicate import AdjudicationService
+    from fireside_channel.application.events import ChannelEventService
+    from fireside_channel.application.queries import ChannelQueryService
+    from fireside_curation.application.decisions import DecisionService
+    from fireside_curation.application.register import CandidateRegisterService
+    from fireside_memory.application.hydration import HydrationService
+    from fireside_world.application.queries import WorldQueryService
+
+    from fireside_rehearsal.application.acts import ActService
+    from fireside_rehearsal.application.cast import RepoCastProvider, RepoEntityProbe
+    from fireside_rehearsal.application.digest import DigestService
+    from fireside_rehearsal.application.preconditions import PreconditionService
 
 logger = logging.getLogger(__name__)
 
@@ -82,11 +107,10 @@ class _RunSignal:
     action_seat: str | None = None
 
 
-class RunCoordinator:
+class RunCoordinator(BaseService):
     """进程内：每个活动 run 一个信号。人类回合 / 跳过 / 取消唤醒执行器（同一个事件循环里，无需加锁）。"""
 
-    def __init__(self) -> None:
-        self._signals: dict[str, _RunSignal] = {}
+    _signals: dict[str, _RunSignal] = field(default_factory=dict)
 
     def register(self, run_id: str) -> None:
         self._signals.setdefault(run_id, _RunSignal())
@@ -138,297 +162,302 @@ class RunCoordinator:
 
 
 # ------------------------------------------------------------------ 短事务用例
-async def get_run(repos: Any, run_id: str) -> Run:
-    r = await repos.runs.get(run_id)
-    if r is None:
-        raise NotFound("run", run_id)
-    return r
-
-
-async def _resolve_plan(
-    repos: Any,
-    act: Any,
-    rec: Any,
-    channel: Any,
-    plan: ActPlan | None,
-    *,
-    summary_only: bool,
-    sub_channel_id: str | None,
-    rounds: int | None,
-) -> ActPlan:
-    """只总结 → 空计划；子场推演 → 子场成员的单阶段计划；否则 → 给定 / 已存 / 默认计划。"""
-    if summary_only:
-        return ActPlan(phases=())
-    if sub_channel_id:
-        sub = await repos.sub_channels.get(sub_channel_id)
-        if sub is None or sub.act_id != act.id or sub.status != "open":
-            raise ValidationError("只能在本幕进行中的私下场次里推演")
-        driver = await repos.seats.driver_seat(act.channel_id)
-        members = tuple(m for m in sub.member_seat_ids if m != driver.id)
-        return ActPlan(phases=(Phase(scope=sub_channel_id, rounds=rounds or 1, seat_order=members),))
-    await preconditions.require(repos, act.id, "run")
-    plan = plan or rec.plan or default_plan(rec.present_seat_ids, rounds=channel.settings.rounds_default)
-    if not plan.phases:
-        plan = replace(plan, phases=default_plan(rec.present_seat_ids, rounds=plan.rounds_default).phases)
-    return plan
-
-
-async def _validate_phases(repos: Any, plan: ActPlan, act_id: str, max_rounds: int) -> None:
-    for ph in plan.phases:
-        if ph.rounds < 1 or ph.rounds > max_rounds:
-            raise ValidationError(f"轮数应在 1–{max_rounds} 之间")
-        if ph.scope != "main":
-            sub = await repos.sub_channels.get(ph.scope)
-            if sub is None or sub.act_id != act_id or sub.status != "open":
-                raise ValidationError("计划里的私下场次不属于本幕或已结束", {"scope": ph.scope})
-
-
-async def start_run(
-    repos: Any,
-    act_id: str,
-    *,
-    plan: ActPlan | None = None,
-    summary_only: bool = False,
-    sub_channel_id: str | None = None,
-    rounds: int | None = None,
-    max_rounds: int = 20,
-) -> Run:
-    act = await repos.acts.get(act_id)
-    if act is None:
-        raise NotFound("act", act_id)
-    if act.status != "draft":
-        raise PreconditionFailed(ErrorCode.E_ACT_NOT_DRAFT, "这一幕已经定稿")
-    active = await repos.runs.active_for_branch(act.branch_id)
-    if active is not None:
-        raise PreconditionFailed(ErrorCode.E_RUN_ACTIVE, "这条线正在推演", {"run_id": active.id})
-    rec = await ensure_record(repos, act_id)
-    channel = await repos.channels.get(act.channel_id)
-    plan = await _resolve_plan(
-        repos, act, rec, channel, plan, summary_only=summary_only, sub_channel_id=sub_channel_id, rounds=rounds
-    )
-    await _validate_phases(repos, plan, act_id, max_rounds)
-    run = Run(
-        id=new_run_id(),
-        act_id=act_id,
-        channel_id=act.channel_id,
-        branch_id=act.branch_id,
-        status="queued",
-        plan=plan,
-        created_at=repos.clock.now(),
-    )
-    await repos.runs.add(run)
-    if not summary_only and not sub_channel_id:
-        await repos.act_records.save(replace(rec, plan=plan))
-    logger.info("run queued run=%s act=%s phases=%d summary_only=%s", run.id, act_id, len(plan.phases), summary_only)
-    return run
-
-
-async def human_turn(
-    repos: Any, run_id: str, seat_id: str, *, speech: str | None = None, action: str | None = None
-) -> Run:
-    run = await get_run(repos, run_id)
-    if run.status != "awaiting_human" or run.awaiting is None or run.awaiting.seat_id != seat_id:
-        raise PreconditionFailed(ErrorCode.E_RUN_NOT_AWAITING, "现在还没轮到这个席位")
-    if not (speech or "").strip() and not (action or "").strip():
-        raise ValidationError("说点什么或做点什么")
-    act = await repos.acts.get(run.act_id)
-    scope = _phase_scope(run)
-    cast = RepoCastProvider(repos)
-    for kind, text in (("speech", speech), ("action", action)):
-        if text and text.strip():
-            await ch_events.append_event(
-                repos,
-                cast,
-                channel_id=act.channel_id,
-                act_id=act.id,
-                kind=kind,
-                author=Author.seat(seat_id),
-                content=Content(text=text.strip()),
-                sub_channel_id=None if scope == "main" else scope,
-                run_id=run.id,
-            )
-    run = replace(run, status="running", awaiting=None)
-    await repos.runs.save(run)
-    logger.info("human turn run=%s seat=%s", run_id, seat_id)
-    return run
-
-
-async def skip_turn(repos: Any, run_id: str, seat_id: str, mode: str) -> Run:
-    run = await get_run(repos, run_id)
-    if run.status != "awaiting_human" or run.awaiting is None or run.awaiting.seat_id != seat_id:
-        raise PreconditionFailed(ErrorCode.E_RUN_NOT_AWAITING, "现在还没轮到这个席位")
-    if mode not in ("skip", "let_agent"):
-        raise ValidationError("跳过方式只能是跳过或让 Agent 代演")
-    if mode == "let_agent" and run.awaiting.round_boundary:
-        raise ValidationError("轮间暂停只能继续")
-    run = replace(run, status="running", awaiting=None)
-    await repos.runs.save(run)
-    logger.info("skip turn run=%s seat=%s mode=%s", run_id, seat_id, mode)
-    return run
-
-
 def _phase_scope(run: Run) -> str:
     if run.cursor and run.plan.phases and run.cursor.phase_index < len(run.plan.phases):
         return run.plan.phases[run.cursor.phase_index].scope
     return "main"
 
 
-async def rollback_run(
-    repos: Any,
-    run: Run,
-    code: str,
-    *,
-    stage: Literal["perform", "summary"] = "perform",
-    message: str = "",
-    status: Literal["failed", "cancelled"] = "failed",
-) -> Run:
-    """删除本 run 的事件与空子 channel；账本保留（AC-REH-04）。"""
-    act = await repos.acts.get(run.act_id)
-    if act is not None and act.status == "draft":
-        await ch_events.delete_run_events(repos, RepoCastProvider(repos), run.act_id, run.id)
-    usage = await _ledger_usage(repos, run.id)
-    run = replace(
-        run,
-        status=status,
-        awaiting=None,
-        usage=usage,  # type: ignore[arg-type]
-        error=RunError(code=code, message=message, stage=stage),  # type: ignore[arg-type]
-        ended_at=repos.clock.now(),
-    )
-    await repos.runs.save(run)
-    await _add_usage_to_record(repos, run.act_id, usage)
-    if status == "cancelled":
-        repos.collect(
-            RunCancelled(channel_id=run.channel_id, branch_id=run.branch_id, act_id=run.act_id, run_id=run.id)
+class RunService(BaseService):
+    """推演运行的短事务用例（开 run、人类回合、跳过、取消、回滚、启动恢复）。"""
+
+    clock: Clock
+    collector: EventCollector
+    acts: ActRepository
+    channels: ChannelRepository
+    seats: SeatRepository
+    sub_channels: SubChannelRepository
+    runs: RunRepository
+    act_records: ActRecordRepository
+    advance_tasks: AdvanceTaskRepository
+    usage: RunUsageLedger
+    coordinator: RunCoordinator
+    act_service: ActService
+    precondition_service: PreconditionService
+    channel_event_service: ChannelEventService
+    cast_provider: RepoCastProvider
+
+    async def get_run(self, run_id: str) -> Run:
+        r = await self.runs.get(run_id)
+        if r is None:
+            raise NotFound("run", run_id)
+        return r
+
+    async def _resolve_plan(
+        self,
+        act: Act,
+        rec: ActRecord,
+        channel: Channel,
+        plan: ActPlan | None,
+        *,
+        summary_only: bool,
+        sub_channel_id: str | None,
+        rounds: int | None,
+    ) -> ActPlan:
+        """只总结 → 空计划；子场推演 → 子场成员的单阶段计划；否则 → 给定 / 已存 / 默认计划。"""
+        if summary_only:
+            return ActPlan(phases=())
+        if sub_channel_id:
+            sub = await self.sub_channels.get(sub_channel_id)
+            if sub is None or sub.act_id != act.id or sub.status != "open":
+                raise ValidationError("只能在本幕进行中的私下场次里推演")
+            driver = await self.seats.driver_seat(act.channel_id)
+            members = tuple(m for m in sub.member_seat_ids if m != driver.id)
+            return ActPlan(phases=(Phase(scope=sub_channel_id, rounds=rounds or 1, seat_order=members),))
+        await self.precondition_service.require(act.id, "run")
+        plan = plan or rec.plan or default_plan(rec.present_seat_ids, rounds=channel.settings.rounds_default)
+        if not plan.phases:
+            plan = replace(plan, phases=default_plan(rec.present_seat_ids, rounds=plan.rounds_default).phases)
+        return plan
+
+    async def _validate_phases(self, plan: ActPlan, act_id: str, max_rounds: int) -> None:
+        for ph in plan.phases:
+            if ph.rounds < 1 or ph.rounds > max_rounds:
+                raise ValidationError(f"轮数应在 1–{max_rounds} 之间")
+            if ph.scope != "main":
+                sub = await self.sub_channels.get(ph.scope)
+                if sub is None or sub.act_id != act_id or sub.status != "open":
+                    raise ValidationError("计划里的私下场次不属于本幕或已结束", {"scope": ph.scope})
+
+    async def start_run(
+        self,
+        act_id: str,
+        *,
+        plan: ActPlan | None = None,
+        summary_only: bool = False,
+        sub_channel_id: str | None = None,
+        rounds: int | None = None,
+        max_rounds: int = 20,
+    ) -> Run:
+        act = await self.acts.get(act_id)
+        if act is None:
+            raise NotFound("act", act_id)
+        if act.status != "draft":
+            raise PreconditionFailed(ErrorCode.E_ACT_NOT_DRAFT, "这一幕已经定稿")
+        active = await self.runs.active_for_branch(act.branch_id)
+        if active is not None:
+            raise PreconditionFailed(ErrorCode.E_RUN_ACTIVE, "这条线正在推演", {"run_id": active.id})
+        rec = await self.act_service.ensure_record(act_id)
+        channel = await self.channels.get(act.channel_id)
+        if channel is None:
+            raise NotFound("channel", act.channel_id)
+        plan = await self._resolve_plan(
+            act, rec, channel, plan, summary_only=summary_only, sub_channel_id=sub_channel_id, rounds=rounds
         )
-    else:
-        repos.collect(
-            RunFailed(
-                channel_id=run.channel_id,
-                branch_id=run.branch_id,
-                act_id=run.act_id,
-                run_id=run.id,
-                error_code=code,
-                stage=stage,
-            )
+        await self._validate_phases(plan, act_id, max_rounds)
+        run = Run(
+            id=new_run_id(),
+            act_id=act_id,
+            channel_id=act.channel_id,
+            branch_id=act.branch_id,
+            status="queued",
+            plan=plan,
+            created_at=self.clock.now(),
         )
-    logger.info("run rolled back run=%s status=%s code=%s stage=%s", run.id, status, code, stage)
-    return run
-
-
-async def _ledger_usage(repos: Any, run_id: str) -> Usage:
-    """守恒（AC-REH-08）：run.usage 从账本重算，而不是自己累加。"""
-    try:
-        agg = await repos.usage.sum_by_run(run_id)
-    except Exception:  # noqa: BLE001
-        logger.debug("ledger not available for run %s", run_id, exc_info=True)
-        return Usage()
-    if agg is None:
-        return Usage()
-    return Usage(
-        calls=agg.calls,
-        tokens_in=agg.tokens_in,
-        tokens_out=agg.tokens_out,
-        cost_usd_micros=agg.cost_usd_micros,
-    )
-
-
-async def _add_usage_to_record(repos: Any, act_id: str, usage: Usage) -> None:
-    rec = await repos.act_records.get(act_id)
-    act = await repos.acts.get(act_id)
-    if rec is not None and act is not None and act.status == "draft":
-        await repos.act_records.save(replace(rec, usage=rec.usage + usage))
-
-
-async def request_cancel(repos: Any, run_id: str, coordinator: RunCoordinator) -> Run:
-    """取消：有执行器则发信号（执行器回滚）；无执行器（重启后残留）直接回滚。终态幂等。"""
-    run = await get_run(repos, run_id)
-    if run.status in ("succeeded", "failed", "cancelled"):
+        await self.runs.add(run)
+        if not summary_only and not sub_channel_id:
+            await self.act_records.save(replace(rec, plan=plan))
+        logger.info(
+            "run queued run=%s act=%s phases=%d summary_only=%s", run.id, act_id, len(plan.phases), summary_only
+        )
         return run
-    if coordinator.cancel(run_id):
+
+    async def human_turn(
+        self, run_id: str, seat_id: str, *, speech: str | None = None, action: str | None = None
+    ) -> Run:
+        run = await self.get_run(run_id)
+        if run.status != "awaiting_human" or run.awaiting is None or run.awaiting.seat_id != seat_id:
+            raise PreconditionFailed(ErrorCode.E_RUN_NOT_AWAITING, "现在还没轮到这个席位")
+        if not (speech or "").strip() and not (action or "").strip():
+            raise ValidationError("说点什么或做点什么")
+        act = await self.acts.get(run.act_id)
+        if act is None:
+            raise NotFound("act", run.act_id)
+        scope = _phase_scope(run)
+        for kind, text in (("speech", speech), ("action", action)):
+            if text and text.strip():
+                await self.channel_event_service.append_event(
+                    self.cast_provider,
+                    channel_id=act.channel_id,
+                    act_id=act.id,
+                    kind=kind,
+                    author=Author.seat(seat_id),
+                    content=Content(text=text.strip()),
+                    sub_channel_id=None if scope == "main" else scope,
+                    run_id=run.id,
+                )
+        run = replace(run, status="running", awaiting=None)
+        await self.runs.save(run)
+        logger.info("human turn run=%s seat=%s", run_id, seat_id)
         return run
-    return await rollback_run(repos, run, ErrorCode.E_CANCELLED.value, status="cancelled")
 
+    async def skip_turn(self, run_id: str, seat_id: str, mode: str) -> Run:
+        run = await self.get_run(run_id)
+        if run.status != "awaiting_human" or run.awaiting is None or run.awaiting.seat_id != seat_id:
+            raise PreconditionFailed(ErrorCode.E_RUN_NOT_AWAITING, "现在还没轮到这个席位")
+        if mode not in ("skip", "let_agent"):
+            raise ValidationError("跳过方式只能是跳过或让 Agent 代演")
+        if mode == "let_agent" and run.awaiting.round_boundary:
+            raise ValidationError("轮间暂停只能继续")
+        run = replace(run, status="running", awaiting=None)
+        await self.runs.save(run)
+        logger.info("skip turn run=%s seat=%s mode=%s", run_id, seat_id, mode)
+        return run
 
-async def recover_interrupted(repos: Any) -> list[str]:
-    """进程重启：running / awaiting_human / queued → 回滚 + failed(E_INTERRUPTED)（AC-STO-06）。"""
-    out: list[str] = []
-    for run in await repos.runs.all_active():
-        await rollback_run(repos, run, ErrorCode.E_INTERRUPTED.value, message="进程重启时中断")
-        out.append(run.id)
-    for t in await repos.advance_tasks.active():
-        await repos.advance_tasks.save(
-            replace(
-                t, status="failed", error=RunError(code=ErrorCode.E_INTERRUPTED.value), updated_at=repos.clock.now()
-            )
+    async def rollback_run(
+        self,
+        run: Run,
+        code: str,
+        *,
+        stage: Literal["perform", "summary"] = "perform",
+        message: str = "",
+        status: Literal["failed", "cancelled"] = "failed",
+    ) -> Run:
+        """删除本 run 的事件与空子 channel；账本保留（AC-REH-04）。"""
+        act = await self.acts.get(run.act_id)
+        if act is not None and act.status == "draft":
+            await self.channel_event_service.delete_run_events(self.cast_provider, run.act_id, run.id)
+        usage = await self._ledger_usage(run.id)
+        run = replace(
+            run,
+            status=status,
+            awaiting=None,
+            usage=usage,
+            error=RunError(code=code, message=message, stage=stage),
+            ended_at=self.clock.now(),
         )
-        out.append(t.id)
-    if out:
-        logger.warning("recovered %d interrupted run(s)/task(s): %s", len(out), out)
-    return out
+        await self.runs.save(run)
+        await self._add_usage_to_record(run.act_id, usage)
+        if status == "cancelled":
+            self.collector.collect(
+                RunCancelled(channel_id=run.channel_id, branch_id=run.branch_id, act_id=run.act_id, run_id=run.id)
+            )
+        else:
+            self.collector.collect(
+                RunFailed(
+                    channel_id=run.channel_id,
+                    branch_id=run.branch_id,
+                    act_id=run.act_id,
+                    run_id=run.id,
+                    error_code=code,
+                    stage=stage,
+                )
+            )
+        logger.info("run rolled back run=%s status=%s code=%s stage=%s", run.id, status, code, stage)
+        return run
+
+    async def _ledger_usage(self, run_id: str) -> Usage:
+        """守恒（AC-REH-08）：run.usage 从账本重算，而不是自己累加。"""
+        try:
+            agg = await self.usage.sum_by_run(run_id)
+        except Exception:  # noqa: BLE001
+            logger.debug("ledger not available for run %s", run_id, exc_info=True)
+            return Usage()
+        if agg is None:
+            return Usage()
+        return Usage(
+            calls=agg.calls,
+            tokens_in=agg.tokens_in,
+            tokens_out=agg.tokens_out,
+            cost_usd_micros=agg.cost_usd_micros,
+        )
+
+    async def _add_usage_to_record(self, act_id: str, usage: Usage) -> None:
+        rec = await self.act_records.get(act_id)
+        act = await self.acts.get(act_id)
+        if rec is not None and act is not None and act.status == "draft":
+            await self.act_records.save(replace(rec, usage=rec.usage + usage))
+
+    async def request_cancel(self, run_id: str) -> Run:
+        """取消：有执行器则发信号（执行器回滚）；无执行器（重启后残留）直接回滚。终态幂等。"""
+        run = await self.get_run(run_id)
+        if run.status in ("succeeded", "failed", "cancelled"):
+            return run
+        if self.coordinator.cancel(run_id):
+            return run
+        return await self.rollback_run(run, ErrorCode.E_CANCELLED.value, status="cancelled")
+
+    async def recover_interrupted(self) -> list[str]:
+        """进程重启：running / awaiting_human / queued → 回滚 + failed(E_INTERRUPTED)（AC-STO-06）。"""
+        out: list[str] = []
+        for run in await self.runs.all_active():
+            await self.rollback_run(run, ErrorCode.E_INTERRUPTED.value, message="进程重启时中断")
+            out.append(run.id)
+        for t in await self.advance_tasks.active():
+            await self.advance_tasks.save(
+                replace(
+                    t,
+                    status="failed",
+                    error=RunError(code=ErrorCode.E_INTERRUPTED.value),
+                    updated_at=self.clock.now(),
+                )
+            )
+            out.append(t.id)
+        if out:
+            logger.warning("recovered %d interrupted run(s)/task(s): %s", len(out), out)
+        return out
 
 
 # ------------------------------------------------------------------ 执行器
 @dataclass
-class Agents:
-    actor: Any
-    director: Any
-    narrator: Any
-    summary: Any
-    assistant: Any = None
-    driver: Any = None
-
-
-@dataclass
 class _Loaded:
-    act: Any
-    record: Any
-    channel: Any
-    matrix: Any
-    driver_seat: Any
-    seats: dict[str, Any]
+    act: Act
+    record: ActRecord
+    channel: Channel
+    matrix: PermissionMatrix
+    driver_seat: Seat
+    seats: dict[str, Seat]
     infos: dict[str, SeatInfo]
     lineage: list[str]
 
 
-class RunExecutor:
-    def __init__(
-        self,
-        *,
-        repos: Any,
-        transaction: TransactionScope,
-        gateway: Any,
-        hydration: Any,
-        agents: Agents,
-        coordinator: RunCoordinator,
-        config: RehearsalConfig | None = None,
-        registry: PredicateRegistry = DEFAULT_REGISTRY,
-        semantic_judge: Any = None,
-        retrieval: Any = None,
-        on_summary: Callable[[str], Awaitable[None]] | None = None,
-    ) -> None:
-        self.repos = repos
-        self.transaction = transaction
-        self.gateway = gateway
-        self.hydration = hydration
-        self.agents = agents
-        self.coordinator = coordinator
-        self.config = config or RehearsalConfig()
-        self.registry = registry
-        self.semantic_judge = semantic_judge
-        self.retrieval = retrieval
-        self.on_summary = on_summary
+class RunExecutor(BaseService):
+    """后台执行一个 run：每回合"只读取数 + hydrate → 模型 → 短写事务落事件"；块内（写事务）不得调用模型。"""
 
-    @asynccontextmanager
-    async def _tx(self) -> AsyncGenerator[Any, None]:
-        """一个短写事务（BEGIN IMMEDIATE）；块内不得调用模型。"""
-        async with self.transaction():
-            yield self.repos
-
-    @asynccontextmanager
-    async def _ro(self) -> AsyncGenerator[Any, None]:
-        """只读：不开事务。"""
-        yield self.repos
+    transaction: TransactionScope
+    clock: Clock
+    collector: EventCollector
+    acts: ActRepository
+    channels: ChannelRepository
+    seats: SeatRepository
+    events: EventRepository
+    entities: EntityRepository
+    runs: RunRepository
+    act_records: ActRecordRepository
+    candidates: CandidateRepository
+    gateway: Gateway
+    config: RehearsalConfig
+    registry: PredicateRegistry
+    semantic_judge: SemanticConflictJudge
+    retrieval: Retrieval
+    on_summary: PostSummaryHook
+    actor: ActorAgent
+    director: DirectorAgent
+    narrator: NarratorAgent
+    summarizer: SummaryAgent
+    coordinator: RunCoordinator
+    hydration: HydrationService
+    run_service: RunService
+    act_service: ActService
+    digest_service: DigestService
+    channel_event_service: ChannelEventService
+    channel_query_service: ChannelQueryService
+    world_query_service: WorldQueryService
+    decision_service: DecisionService
+    candidate_register_service: CandidateRegisterService
+    adjudication_service: AdjudicationService
+    cast_provider: RepoCastProvider
+    entity_probe: RepoEntityProbe
 
     # -------------------------------------------------------------- 入口
     async def execute(self, run_id: str) -> Run:
@@ -439,15 +468,17 @@ class RunExecutor:
             self.coordinator.unregister(run_id)
 
     async def _execute(self, run_id: str) -> Run:
-        async with self._tx() as u:
-            run = await get_run(u, run_id)
+        async with self.transaction():
+            run = await self.run_service.get_run(run_id)
             if run.status != "queued":
                 logger.info("run %s is %s; executor exits", run_id, run.status)
                 return run
-            first = await u.events.max_seq(run.act_id) + 1
-            run = replace(run, status="running", started_at=u.clock.now(), first_seq=first)
-            await u.runs.save(run)
-            u.collect(RunStarted(channel_id=run.channel_id, branch_id=run.branch_id, act_id=run.act_id, run_id=run.id))
+            first = await self.events.max_seq(run.act_id) + 1
+            run = replace(run, status="running", started_at=self.clock.now(), first_seq=first)
+            await self.runs.save(run)
+            self.collector.collect(
+                RunStarted(channel_id=run.channel_id, branch_id=run.branch_id, act_id=run.act_id, run_id=run.id)
+            )
         logger.info("run started run=%s act=%s", run.id, run.act_id)
         try:
             if run.plan.phases:
@@ -476,28 +507,26 @@ class RunExecutor:
         return run
 
     async def _mark_succeeded(self, run_id: str) -> Run:
-        async with self._tx() as u:
-            run = await get_run(u, run_id)
-            usage = await _ledger_usage(u, run_id)
+        async with self.transaction():
+            run = await self.run_service.get_run(run_id)
+            usage = await self.run_service._ledger_usage(run_id)
             run = replace(
                 run,
                 status="succeeded",
-                last_seq=await u.events.max_seq(run.act_id),
+                last_seq=await self.events.max_seq(run.act_id),
                 usage=usage,
-                ended_at=u.clock.now(),
+                ended_at=self.clock.now(),
                 awaiting=None,
             )
-            await u.runs.save(run)
-            await _add_usage_to_record(u, run.act_id, usage)
-            u.collect(
+            await self.runs.save(run)
+            await self.run_service._add_usage_to_record(run.act_id, usage)
+            self.collector.collect(
                 RunSucceeded(channel_id=run.channel_id, branch_id=run.branch_id, act_id=run.act_id, run_id=run.id)
             )
         logger.info("run succeeded run=%s usage=%s", run_id, usage)
         return run
 
     async def _notify_summary(self, act_id: str) -> None:
-        if not self.on_summary:
-            return
         try:
             await self.on_summary(act_id)
         except Exception:  # noqa: BLE001 - 事后提醒失败只记日志
@@ -506,28 +535,28 @@ class RunExecutor:
     async def _finish_rollback(
         self, run_id: str, code: str, status: Literal["failed", "cancelled"], message: str = ""
     ) -> Run:
-        async with self._tx() as u:
-            run = await get_run(u, run_id)
-            run = await rollback_run(u, run, code, status=status, message=message)
+        async with self.transaction():
+            run = await self.run_service.get_run(run_id)
+            run = await self.run_service.rollback_run(run, code, status=status, message=message)
         return run
 
     async def _fail_summary(self, run_id: str, code: str, message: str) -> Run:
         """总结阶段失败不回滚演出事件（D-033）。"""
-        async with self._tx() as u:
-            run = await get_run(u, run_id)
-            usage = await _ledger_usage(u, run_id)
+        async with self.transaction():
+            run = await self.run_service.get_run(run_id)
+            usage = await self.run_service._ledger_usage(run_id)
             run = replace(
                 run,
                 status="failed",
                 awaiting=None,
                 usage=usage,
-                last_seq=await u.events.max_seq(run.act_id),
+                last_seq=await self.events.max_seq(run.act_id),
                 error=RunError(code=code, message=message, stage="summary"),
-                ended_at=u.clock.now(),
+                ended_at=self.clock.now(),
             )
-            await u.runs.save(run)
-            await _add_usage_to_record(u, run.act_id, usage)
-            u.collect(
+            await self.runs.save(run)
+            await self.run_service._add_usage_to_record(run.act_id, usage)
+            self.collector.collect(
                 RunFailed(
                     channel_id=run.channel_id,
                     branch_id=run.branch_id,
@@ -540,13 +569,17 @@ class RunExecutor:
         return run
 
     # -------------------------------------------------------------- 读取与归因
-    async def _load(self, u: Any, run: Run) -> _Loaded:
-        act = await u.acts.get(run.act_id)
-        rec = await ensure_record(u, run.act_id)
-        channel = await u.channels.get(run.channel_id)
-        seats = {s.id: s for s in await u.seats.by_channel(run.channel_id)}
+    async def _load(self, run: Run) -> _Loaded:
+        act = await self.acts.get(run.act_id)
+        if act is None:
+            raise NotFound("act", run.act_id)
+        rec = await self.act_service.ensure_record(run.act_id)
+        channel = await self.channels.get(run.channel_id)
+        if channel is None:
+            raise NotFound("channel", run.channel_id)
+        seats = {s.id: s for s in await self.seats.by_channel(run.channel_id)}
         driver = next(s for s in seats.values() if s.role == "driver")
-        infos = {i.seat_id: i for i in await seat_infos(u, run.channel_id)}
+        infos = {i.seat_id: i for i in await self.digest_service.seat_infos(run.channel_id)}
         return _Loaded(
             act=act,
             record=rec,
@@ -555,7 +588,7 @@ class RunExecutor:
             driver_seat=driver,
             seats=seats,
             infos=infos,
-            lineage=await u.acts.lineage_ids(run.act_id),
+            lineage=await self.acts.lineage_ids(run.act_id),
         )
 
     def _ctx(self, ld: _Loaded, run: Run, *, seat_id: str | None = None) -> CallContext:
@@ -573,11 +606,11 @@ class RunExecutor:
 
     # -------------------------------------------------------------- 演出
     async def _perform(self, run: Run) -> None:
-        async with self._ro() as u:
-            ld = await self._load(u, run)
-            digest = await build_digest(
-                u, run.act_id, fact_limit=self.config.digest_fact_limit, recent=self.config.digest_recent_summaries
-            )
+        # 只读：不开事务
+        ld = await self._load(run)
+        digest = await self.digest_service.build_digest(
+            run.act_id, fact_limit=self.config.digest_fact_limit, recent=self.config.digest_recent_summaries
+        )
         m = ld.matrix
         d = ld.record.direction
         plan = run.plan
@@ -596,8 +629,7 @@ class RunExecutor:
                     and phase.scope == "main"
                     and d is not None
                 ):
-                    async with self._ro() as u:
-                        digest = await build_digest(u, run.act_id)
+                    digest = await self.digest_service.build_digest(run.act_id)
                     await self._direct(run, ld, digest, present_agents)
                 spoken: list[str] = []
                 while True:
@@ -609,7 +641,7 @@ class RunExecutor:
                 if plan.pause_each_round and (rnd < phase.rounds or pi < len(plan.phases) - 1):
                     await self._await(run, ld, pi, phase, rnd, ld.driver_seat.id, round_boundary=True)
 
-    async def _before_act(self, run: Run, ld: _Loaded, digest: Any, present_agents: Sequence[str]) -> None:
+    async def _before_act(self, run: Run, ld: _Loaded, digest: StateDigest, present_agents: Sequence[str]) -> None:
         """幕前：幕前指令或障碍旁白；目的地式方向按需开场旁白。"""
         m = ld.matrix
         d = ld.record.direction
@@ -620,11 +652,10 @@ class RunExecutor:
         if not m.narrator:
             return
         # 旁白写在公屏上，人人听得见：只给众所周知的设定与公屏经过
-        async with self._ro() as u:
-            public = await public_digest(u, run.act_id, digest, fact_limit=self.config.digest_fact_limit)
+        public = await self.digest_service.public_digest(run.act_id, digest, fact_limit=self.config.digest_fact_limit)
         if not m.director_channel and m.direction_kind == "obstacle":
             self.coordinator.check(run.id)
-            text = await self.agents.narrator.narrate("obstacle", d.text, public, self._ctx(ld, run))
+            text = await self.narrator.narrate("obstacle", d.text, public, self._ctx(ld, run))
             await self._write(run, ld, "narration", Author.driver(), text, scope="main")
         if (
             open_with_narration(
@@ -635,13 +666,13 @@ class RunExecutor:
             self.coordinator.check(run.id)
             scene = digest.scene
             hint = "；".join(d.hints) if d.hints else ""
-            text = await self.agents.narrator.narrate(
-                "scene_opening", f"{scene}\n{hint}".strip(), public, self._ctx(ld, run)
-            )
+            text = await self.narrator.narrate("scene_opening", f"{scene}\n{hint}".strip(), public, self._ctx(ld, run))
             await self._write(run, ld, "narration", Author.driver(), text, scope="main")
 
-    async def _direct(self, run: Run, ld: _Loaded, digest: Any, present: Sequence[str]) -> None:
+    async def _direct(self, run: Run, ld: _Loaded, digest: StateDigest, present: Sequence[str]) -> None:
         d = ld.record.direction
+        if d is None:
+            return
         for sid in present:
             seat = ld.seats[sid]
             if seat.occupant.kind == "vacant":
@@ -650,13 +681,13 @@ class RunExecutor:
                 continue
             self.coordinator.check(run.id)
             info = ld.infos[sid]
-            async with self._ro() as u:
-                scoped = await recipient_digest(u, run.act_id, info, digest, fact_limit=self.config.digest_fact_limit)
-            note = await self.agents.director.instruct(d, scoped, info, self._ctx(ld, run))
-            async with self._tx() as u:
-                sub = await ch_events.ensure_sub_channel(
-                    u,
-                    RepoCastProvider(u),
+            scoped = await self.digest_service.recipient_digest(
+                run.act_id, info, digest, fact_limit=self.config.digest_fact_limit
+            )
+            note = await self.director.instruct(d, scoped, info, self._ctx(ld, run))
+            async with self.transaction():
+                sub = await self.channel_event_service.ensure_sub_channel(
+                    self.cast_provider,
                     channel_id=run.channel_id,
                     act_id=run.act_id,
                     kind="director",
@@ -664,9 +695,8 @@ class RunExecutor:
                     opened_by="driver",
                     run_id=run.id,
                 )
-                await ch_events.append_event(
-                    u,
-                    RepoCastProvider(u),
+                await self.channel_event_service.append_event(
+                    self.cast_provider,
                     channel_id=run.channel_id,
                     act_id=run.act_id,
                     kind="direction_note",
@@ -683,17 +713,16 @@ class RunExecutor:
         if not order:
             return None
         if run.plan.turn_policy == "director_picks" and len(order) > 1:
-            async with self._ro() as u:
-                digest = await build_digest(u, run.act_id)
-            return await self.agents.director.pick_next(digest, [ld.infos[s] for s in order], self._ctx(ld, run))
+            digest = await self.digest_service.build_digest(run.act_id)
+            return await self.director.pick_next(digest, [ld.infos[s] for s in order], self._ctx(ld, run))
         return order[0]
 
     async def _progress(self, run: Run, pi: int, phase: Phase, rnd: int, seat_id: str | None) -> Run:
-        async with self._tx() as u:
-            cur_run = await get_run(u, run.id)
+        async with self.transaction():
+            cur_run = await self.run_service.get_run(run.id)
             cur_run = replace(cur_run, cursor=RunCursor(phase_index=pi, round=rnd, seat_id=seat_id))
-            await u.runs.save(cur_run)
-            u.collect(
+            await self.runs.save(cur_run)
+            self.collector.collect(
                 RunProgressed(
                     channel_id=run.channel_id,
                     branch_id=run.branch_id,
@@ -710,21 +739,21 @@ class RunExecutor:
     async def _await(
         self, run: Run, ld: _Loaded, pi: int, phase: Phase, rnd: int, seat_id: str, *, round_boundary: bool = False
     ) -> tuple[str | None, str | None]:
-        async with self._tx() as u:
-            cur_run = await get_run(u, run.id)
+        async with self.transaction():
+            cur_run = await self.run_service.get_run(run.id)
             cur_run = replace(
                 cur_run,
                 status="awaiting_human",
                 cursor=RunCursor(phase_index=pi, round=rnd, seat_id=seat_id),
                 awaiting=Awaiting(
                     seat_id=seat_id,
-                    since=u.clock.now(),
+                    since=self.clock.now(),
                     options=("skip",) if round_boundary else ("skip", "let_agent"),
                     round_boundary=round_boundary,
                 ),
             )
-            await u.runs.save(cur_run)
-            u.collect(
+            await self.runs.save(cur_run)
+            self.collector.collect(
                 RunAwaitingHuman(
                     channel_id=run.channel_id,
                     branch_id=run.branch_id,
@@ -738,8 +767,7 @@ class RunExecutor:
             action, seat = await self.coordinator.wait(run.id, timeout=1.0)
             if action is not None:
                 return action, seat
-            async with self._ro() as u:
-                r = await get_run(u, run.id)
+            r = await self.run_service.get_run(run.id)
             if r.status in ("succeeded", "failed", "cancelled"):
                 raise RunCancelledError(run.id)
 
@@ -768,18 +796,22 @@ class RunExecutor:
             context_window=spec.context_window,
             reserve_for_output=min(self.config.reserve_for_output, max(256, spec.context_window // 4)),
         )
-        async with self._ro() as u:
-            upto = await u.events.max_seq(run.act_id)
-            hctx = await self.hydration.hydrate(u, seat_id, run.act_id, upto, budget, ctx)
-            present = [ld.infos[s] for s in ld.record.present_seat_ids if s in ld.infos]
-            ents = await entity_index(u, ld.channel.world_id)
+        # 只读：不开事务
+        upto = await self.events.max_seq(run.act_id)
+        hctx = await self.hydration.hydrate(seat_id, run.act_id, upto, budget, ctx)
+        present = [ld.infos[s] for s in ld.record.present_seat_ids if s in ld.infos]
+        ents = await self.digest_service.entity_index(ld.channel.world_id)
         scope_label = "公开场合"
         if phase.scope != "main":
             others = [ld.infos[s].name for s in phase.seat_order if s != seat_id and s in ld.infos]
             scope_label = f"与{'、'.join(others)}的私下谈话中"
         info = ld.infos[seat_id]
         lens = RepoSeatLens(
-            self.repos,
+            acts=self.acts,
+            entities=self.entities,
+            channel_queries=self.channel_query_service,
+            world_queries=self.world_query_service,
+            digests=self.digest_service,
             seat_id=seat_id,
             entity_id=info.entity_id or "",
             name=info.name,
@@ -803,19 +835,17 @@ class RunExecutor:
             lens=lens,
         )
         self.coordinator.check(run.id)
-        out: TurnResult = await self.agents.actor.take_turn(hctx, ld.infos[seat_id], hints, ctx)
+        out: TurnResult = await self.actor.take_turn(hctx, ld.infos[seat_id], hints, ctx)
         self.coordinator.check(run.id)
         structured = await self._valid_triple(out.structured, ld.channel.world_id)
         check_result = False
-        async with self._tx() as u:
-            cast = RepoCastProvider(u)
+        async with self.transaction():
             sub_id = None if phase.scope == "main" else phase.scope
             # 先写念头、再写言行（20-agents.md §4.2）；念头的受众只有本席位
             for thought in out.inner_monologues:
                 if thought.strip():
-                    await ch_events.append_event(
-                        u,
-                        cast,
+                    await self.channel_event_service.append_event(
+                        self.cast_provider,
                         channel_id=run.channel_id,
                         act_id=run.act_id,
                         kind="inner_monologue",
@@ -826,9 +856,8 @@ class RunExecutor:
                     )
             for kind, text in (("speech", out.speech), ("action", out.action)):
                 if text:
-                    await ch_events.append_event(
-                        u,
-                        cast,
+                    await self.channel_event_service.append_event(
+                        self.cast_provider,
                         channel_id=run.channel_id,
                         act_id=run.act_id,
                         kind=kind,
@@ -843,10 +872,9 @@ class RunExecutor:
                 req = out.request_sub_channel
                 with_ids = [s for s in req.get("with_seat_ids", []) if s in ld.record.present_seat_ids]
                 try:
-                    await ch_events.request_sub_channel(
-                        u,
-                        cast,
-                        RepoEntityProbe(u),
+                    await self.channel_event_service.request_sub_channel(
+                        self.cast_provider,
+                        self.entity_probe,
                         channel_id=run.channel_id,
                         act_id=run.act_id,
                         requester_seat_id=seat_id,
@@ -857,7 +885,7 @@ class RunExecutor:
                 except DomainError as exc:
                     logger.info("sub channel request from %s dropped: %s", seat_id, exc.code)
             if out.check_request:
-                check_result = await self._adjudicate(u, run, ld, seat_id, out.check_request)
+                check_result = await self._adjudicate(run, ld, seat_id, out.check_request)
         logger.info(
             "agent turn done run=%s seat=%s inner=%d speech=%s action=%s check=%s",
             run.id,
@@ -871,6 +899,7 @@ class RunExecutor:
             await self._agent_turn(run, ld, phase, seat_id, after_check=True, pi=pi, rnd=rnd)
 
     async def _valid_triple(self, t: dict[str, Any] | None, world_id: str) -> Triple | None:
+        """*t* 是模型受限输出里的三元组 JSON（开放结构）：形状 / 谓词 / 实体不合格一律丢弃。"""
         if not t:
             return None
         try:
@@ -878,25 +907,24 @@ class RunExecutor:
             if triple is None:
                 return None
             self.registry.validate(triple)
-            async with self._ro() as u:
-                for eid in (triple.subject, triple.object_entity):
-                    if eid:
-                        e = await u.entities.get(eid)
-                        if e is None or e.world_id != world_id:
-                            return None
+            for eid in (triple.subject, triple.object_entity):
+                if eid:
+                    e = await self.entities.get(eid)
+                    if e is None or e.world_id != world_id:
+                        return None
             return triple
         except DomainError as exc:
             logger.debug("agent triple dropped: %s", exc.message)
             return None
 
-    async def _adjudicate(self, u: Any, run: Run, ld: _Loaded, seat_id: str, req: dict[str, Any]) -> bool:
-        """TRPG：check_request 走裁定；矩阵关闭则只记日志、回合继续（AC-ADJ-03）。"""
+    async def _adjudicate(self, run: Run, ld: _Loaded, seat_id: str, req: dict[str, Any]) -> bool:
+        """TRPG：check_request（模型输出的 JSON）走裁定；矩阵关闭则只记日志、回合继续（AC-ADJ-03）。"""
         if not ld.matrix.adjudication:
             logger.info("check request from seat %s ignored: adjudication off (E_PERMISSION_MATRIX)", seat_id)
             return False
         import fireside_adjudication as adj
 
-        seed_src = f"{run.id}:{await u.events.max_seq(run.act_id)}"
+        seed_src = f"{run.id}:{await self.events.max_seq(run.act_id)}"
         seed = int(hashlib.sha256(seed_src.encode()).hexdigest()[:12], 16)
         rng = adj.SeededRng(seed if self.config.deterministic_dice else secrets.randbits(48))
         mods = tuple(
@@ -911,10 +939,9 @@ class RunExecutor:
         )
         settings = ld.channel.settings.adjudication
         try:
-            await adj.adjudicate(
-                u,
-                RepoCastProvider(u),
-                RepoEntityProbe(u),
+            await self.adjudication_service.adjudicate(
+                self.cast_provider,
+                self.entity_probe,
                 channel_id=run.channel_id,
                 act_id=run.act_id,
                 request=request,
@@ -929,10 +956,9 @@ class RunExecutor:
         return True
 
     async def _write(self, run: Run, ld: _Loaded, kind: str, author: Author, text: str, *, scope: str) -> None:
-        async with self._tx() as u:
-            await ch_events.append_event(
-                u,
-                RepoCastProvider(u),
+        async with self.transaction():
+            await self.channel_event_service.append_event(
+                self.cast_provider,
                 channel_id=run.channel_id,
                 act_id=run.act_id,
                 kind=kind,
@@ -944,42 +970,42 @@ class RunExecutor:
 
     # -------------------------------------------------------------- 总结
     async def _summary_stage(self, run_id: str) -> None:
-        async with self._ro() as u:
-            run = await get_run(u, run_id)
-            ld = await self._load(u, run)
-            # 念头不是世界里发生的事，不产生设定候选（20-agents.md §5）
-            events = [e for e in await author_view_events(u, [run.act_id]) if e.kind not in INNER_KINDS]
-            facts = await effective_on_lineage(u, ld.channel.world_id, ld.channel.id, ld.lineage)
-            digest = await build_digest(u, run.act_id)
-        raw: Summary = await self.agents.summary.summarize(
-            ld.record.direction, events, facts, digest, self._ctx(ld, run)
-        )
+        # 只读：不开事务
+        run = await self.run_service.get_run(run_id)
+        ld = await self._load(run)
+        # 念头不是世界里发生的事，不产生设定候选（20-agents.md §5）
+        events = [
+            e for e in await self.channel_query_service.author_view_events([run.act_id]) if e.kind not in INNER_KINDS
+        ]
+        facts = await self.world_query_service.effective_on_lineage(ld.channel.world_id, ld.channel.id, ld.lineage)
+        digest = await self.digest_service.build_digest(run.act_id)
+        raw: Summary = await self.summarizer.summarize(ld.record.direction, events, facts, digest, self._ctx(ld, run))
         summary = validate_summary(raw, [e.id for e in events], [f.id for f in facts])
         drafts = []
         for c in summary.candidates:
             structured = await self._valid_triple(c.structured.to_dict() if c.structured else None, ld.channel.world_id)
             drafts.append(
-                cur.CandidateDraft(
+                CandidateDraft(
                     statement=c.statement,
                     structured=structured,
                     gate1_reason=c.gate1_reason,
                     source_event_ids=tuple(c.source_event_ids),
                 )
             )
-        semantic = bool(ld.channel.settings.semantic_conflicts and self.semantic_judge is not None)
-        judge, retrieval = None, None
+        semantic = ld.channel.settings.semantic_conflicts
+        judge: SemanticConflictJudge | None = None
+        retrieval: Retrieval | None = None
         if semantic:
             judge, retrieval = await self._precompute_semantic(ld, drafts, facts)
-        async with self._tx() as u:
+        async with self.transaction():
             # 重生成：替换旧总结，旧 pending 候选标记为 discarded（已采纳 / 已裁决的保留）
-            for old in await u.candidates.list_for_act(run.act_id):
+            for old in await self.candidates.list_for_act(run.act_id):
                 if old.status in ("pending", "conflicted"):
                     try:
-                        await cur.discard(u, old.id)
+                        await self.decision_service.discard(old.id)
                     except DomainError:
                         logger.debug("old candidate %s not discardable", old.id)
-            registered = await cur.register_candidates(
-                u,
+            registered = await self.candidate_register_service.register_candidates(
                 run.act_id,
                 drafts,
                 semantic_enabled=semantic,
@@ -996,38 +1022,56 @@ class RunExecutor:
                 )
                 for c in registered
             )
-            rec = await ensure_record(u, run.act_id)
-            await u.act_records.save(replace(rec, summary=replace(summary, candidates=sketches)))
-            u.collect(SummaryReady(channel_id=run.channel_id, act_id=run.act_id))
+            rec = await self.act_service.ensure_record(run.act_id)
+            await self.act_records.save(replace(rec, summary=replace(summary, candidates=sketches)))
+            self.collector.collect(SummaryReady(channel_id=run.channel_id, act_id=run.act_id))
         logger.info(
             "summary ready act=%s candidates=%d facts_invoked=%d", run.act_id, len(sketches), len(summary.facts_invoked)
         )
 
-    async def _precompute_semantic(self, ld: _Loaded, drafts: Sequence[Any], facts: Sequence[Any]) -> tuple[Any, Any]:
+    async def _precompute_semantic(
+        self, ld: _Loaded, drafts: Sequence[CandidateDraft], facts: Sequence[Fact]
+    ) -> tuple[_ReplayJudge, _ReplayRetrieval]:
         """语义冲突的模型调用在写事务之外完成，写事务里只回放（CONVENTIONS §3）。"""
         by_id = {f.id: f for f in facts}
         ids = list(by_id)
-        verdicts: dict[str, list[Any]] = {}
+        verdicts: dict[str, list[SemanticVerdict]] = {}
         similar: dict[str, list[str]] = {}
         for d in drafts:
             try:
-                hit = (
-                    list(await self.retrieval.similar_facts(ld.channel.world_id, d.statement, 8, ids))
-                    if self.retrieval
-                    else ids[:8]
-                )
+                hit = list(await self.retrieval.similar_facts(ld.channel.world_id, d.statement, 8, ids))
                 similar[d.statement] = hit
-                verdicts[d.statement] = list(await self.semantic_judge.judge(d, [by_id[i] for i in hit if i in by_id]))
+                probe = _provisional_candidate(ld, d, self.clock)
+                verdicts[d.statement] = list(
+                    await self.semantic_judge.judge(probe, [by_id[i] for i in hit if i in by_id])
+                )
             except Exception:  # noqa: BLE001 - 语义检测失败只记日志，不阻塞总结
                 logger.warning("semantic conflict pre-check failed for %r", d.statement, exc_info=True)
         return _ReplayJudge(verdicts), _ReplayRetrieval(similar)
 
 
+def _provisional_candidate(ld: _Loaded, d: CandidateDraft, clock: Clock) -> FactCandidate:
+    """预计算时候选尚未落库：给判定器一个只带说法与三元组的临时候选（判定器只读这两项）。"""
+    return FactCandidate(
+        id="",
+        act_id=ld.act.id,
+        channel_id=ld.channel.id,
+        world_id=ld.channel.world_id,
+        statement=d.statement,
+        structured=d.structured,
+        gate1_reason=d.gate1_reason,
+        source_event_ids=d.source_event_ids,
+        author_role="system",
+        default_layer="channel",
+        created_at=clock.now(),
+    )
+
+
 class _ReplayJudge:
-    def __init__(self, verdicts: dict[str, list[Any]]) -> None:
+    def __init__(self, verdicts: dict[str, list[SemanticVerdict]]) -> None:
         self.verdicts = verdicts
 
-    async def judge(self, candidate: Any, existing: Sequence[Any]) -> list[Any]:
+    async def judge(self, candidate: FactCandidate, existing: Sequence[Fact]) -> list[SemanticVerdict]:
         allowed = {f.id for f in existing}
         return [v for v in self.verdicts.get(candidate.statement, []) if v.existing_fact_id in allowed]
 

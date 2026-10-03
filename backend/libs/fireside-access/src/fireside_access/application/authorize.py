@@ -5,7 +5,8 @@ from __future__ import annotations
 import logging
 
 from fireside_channel.domain.model import SubChannel
-from fireside_channel.domain.ports import ChannelRepos
+from fireside_channel.domain.ports import SubChannelRepository
+from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound, VisibilityDenied
 
 from fireside_access.domain.model import Capability, RedactionPlan, ViewContext
@@ -39,18 +40,23 @@ def require_own_seat(view: ViewContext, seat_id: str) -> None:
         raise VisibilityDenied("只能替自己的席位说话", {"seat_id": seat_id})
 
 
-async def require_sub_channel(repos: ChannelRepos, view: ViewContext, sub_channel_id: str) -> SubChannel:
-    """作者视图：全部；角色视图：仅成员，否则 E_VISIBILITY_DENIED。返回子场次。"""
-    sub = await repos.sub_channels.get(sub_channel_id)
-    if sub is None:
-        raise NotFound("sub_channel", sub_channel_id)
-    if view.is_author:
-        return sub
-    if view.effective_seat_id not in sub.member_seat_ids:
-        logger.info("sub channel denied sub=%s seat=%s", sub_channel_id, view.effective_seat_id)
-        raise VisibilityDenied("这段私下场次不在你的视角里", {"sub_channel_id": sub_channel_id})
-    return sub
-
-
 def redaction(view: ViewContext) -> RedactionPlan:
     return redaction_for(view)
+
+
+class AuthorizeService(BaseService):
+    """需要读仓储的能力判定（其余判定是纯函数，见模块级）。"""
+
+    sub_channels: SubChannelRepository
+
+    async def require_sub_channel(self, view: ViewContext, sub_channel_id: str) -> SubChannel:
+        """作者视图：全部；角色视图：仅成员，否则 E_VISIBILITY_DENIED。返回子场次。"""
+        sub = await self.sub_channels.get(sub_channel_id)
+        if sub is None:
+            raise NotFound("sub_channel", sub_channel_id)
+        if view.is_author:
+            return sub
+        if view.effective_seat_id not in sub.member_seat_ids:
+            logger.info("sub channel denied sub=%s seat=%s", sub_channel_id, view.effective_seat_id)
+            raise VisibilityDenied("这段私下场次不在你的视角里", {"sub_channel_id": sub_channel_id})
+        return sub

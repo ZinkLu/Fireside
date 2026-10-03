@@ -19,6 +19,7 @@ from fireside_llm._pai import ensure_outside_write_transaction
 from fireside_llm.errors import ProviderFailure, to_domain_error
 from fireside_llm.ledger import UsageLedger
 from fireside_llm.limiter import ProviderLimiter
+from fireside_llm.models.spec import ModelSpec
 from fireside_llm.ports import LlmRepos
 from fireside_llm.purposes import Purpose
 from fireside_llm.routing import Router
@@ -86,7 +87,7 @@ class EmbeddingService:
             logger.debug("embedding cache stored %d vector(s)", len(new_items))
         return [vectors[h] for h in hashes]
 
-    async def _compute(self, spec: Any, texts: list[str], ctx: CallContext) -> list[list[float]]:
+    async def _compute(self, spec: ModelSpec, texts: list[str], ctx: CallContext) -> list[list[float]]:
         ensure_outside_write_transaction(Purpose.embed.value)
         counters.bump()
         TestProviderControl.check_allowed()

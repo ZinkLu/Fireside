@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -59,7 +59,10 @@ async def _apply_persisted_settings(c: Container) -> None:
 
 
 def create_app(
-    config: FiresideConfig | None = None, *, container: Container | None = None, overrides: dict[str, Any] | None = None
+    config: FiresideConfig | None = None,
+    *,
+    container: Container | None = None,
+    overrides: Mapping[type, object] | None = None,
 ) -> FastAPI:
     config = config or (container.config if container else load_settings())
     acc.startup_guard(config.server.bind, config.server.token)  # 非回环绑定且无口令 → 拒绝启动（AC-ACC-01）
@@ -127,9 +130,11 @@ class _RequestPipeline:
     async def _authenticate(self, request: Request) -> Response | None:
         host = request.client.host if request.client else ""
         try:
+            from fireside_access.application import ViewResolverService
+
+            resolver = await self.c.load(ViewResolverService)
             async with transaction_scope():
-                auth = await acc.authenticate(
-                    self.c.repos,
+                auth = await resolver.authenticate(
                     authorization=request.headers.get("Authorization"),
                     remote_is_loopback=host in _LOOPBACK,
                     token=self.config.server.token,

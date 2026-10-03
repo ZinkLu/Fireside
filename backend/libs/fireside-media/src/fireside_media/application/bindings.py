@@ -8,19 +8,30 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import TYPE_CHECKING
 
+from fireside_ioc import BaseService
+from fireside_kernel.clock import Clock
 from fireside_kernel.errors import NotFound, ValidationError
-from fireside_kernel.events import MediaBindingChanged
+from fireside_kernel.events import EventCollector, MediaBindingChanged
 from fireside_kernel.ids import new_binding_id
 from fireside_kernel.text import normalize_name
 from fireside_world.domain.model import Knowledge
+from fireside_world.domain.ports import EntityRepository, FactRepository, WorldRepository
 
-from fireside_media.application.common import AUTHOR_VIEW, MediaView, get_asset_or_404, known_fact_ids, lineage_for
+from fireside_media.application.common import AUTHOR_VIEW, MediaView
 from fireside_media.domain.asset import MediaAsset
 from fireside_media.domain.binding import MediaBinding, Target, check_slot, default_knowledge, knowledge_from
-from fireside_media.domain.ports import MediaRepos
+from fireside_media.domain.ports import (
+    MediaActReader,
+    MediaAssetRepository,
+    MediaBindingRepository,
+    MediaChannelReader,
+)
 from fireside_media.domain.visibility import SlotView, resolve_slot, slot_chain
+
+if TYPE_CHECKING:
+    from fireside_media.application.common import MediaCommonService
 
 logger = logging.getLogger(__name__)
 
@@ -31,267 +42,261 @@ class BindResult:
     replaced: MediaBinding | None = None
 
 
-async def _act_world(repos: MediaRepos, act_id: str) -> tuple[str, object]:
-    a = await repos.acts.get(act_id)
-    if a is None:
-        raise NotFound("act", act_id, "这一幕不存在")
-    c = await repos.channels.get(a.channel_id)
-    if c is None:
-        raise NotFound("channel", a.channel_id, "剧本不存在")
-    return c.world_id, a
+class MediaBindingService(BaseService):
+    """绑定与槽位解析。"""
 
+    clock: Clock
+    collector: EventCollector
+    acts: MediaActReader
+    channels: MediaChannelReader
+    entities: EntityRepository
+    facts: FactRepository
+    worlds: WorldRepository
+    media_assets: MediaAssetRepository
+    media_bindings: MediaBindingRepository
+    media_common_service: MediaCommonService
 
-async def target_world(repos: MediaRepos, target: Target) -> tuple[str, object]:
-    """解析目标所属世界；目标不存在 → ``E_NOT_FOUND``。返回 (world_id, 目标对象)。"""
-    k, tid = target.kind, target.id
-    if k == "world":
-        w = await repos.worlds.get(tid)
-        if w is None:
-            raise NotFound("world", tid, "世界不存在")
-        return w.id, w
-    if k == "entity":
-        e = await repos.entities.get(tid)
-        if e is None:
-            raise NotFound("entity", tid, "实体不存在")
-        return e.world_id, e
-    if k == "channel":
-        c = await repos.channels.get(tid)
-        if c is None:
-            raise NotFound("channel", tid, "剧本不存在")
-        return c.world_id, c
-    if k == "act":
-        return await _act_world(repos, tid)
-    f = await repos.facts.get(tid)
-    if f is None:
-        raise NotFound("fact", tid, "设定不存在")
-    return f.world_id, f
-
-
-async def validate_knowledge(repos: MediaRepos, world_id: str, k: Knowledge) -> Knowledge:
-    """与 ``world.PatchKnowledge`` 同规则：common ⇒ known_by 空；secret ⇒ 皆为本世界人物。"""
-    if k.scope == "common":
-        if k.known_by:
-            raise ValidationError("公共知识不需要列出知晓者", {"known_by": list(k.known_by)})
-        return k
-    known = tuple(dict.fromkeys(k.known_by))
-    for eid in known:
-        e = await repos.entities.get(eid)
-        if e is None or e.world_id != world_id or e.kind != "character":
-            raise ValidationError("知晓者必须是本世界的人物", {"entity_id": eid})
-    return replace(k, known_by=known)
-
-
-async def check_binding(repos: MediaRepos, asset: MediaAsset | None, target: Target, slot: str) -> str:
-    """组合 + 归属校验；返回目标所属世界 id。"""
-    world_id, obj = await target_world(repos, target)
-    entity_kind = getattr(obj, "kind", None) if target.kind == "entity" else None
-    check_slot(target, slot, entity_kind=entity_kind, media_kind=asset.kind if asset else None)
-    if asset is not None and asset.world_id != world_id:
-        raise ValidationError(
-            "素材与绑定目标不在同一个世界", {"asset_world_id": asset.world_id, "target_world_id": world_id}
-        )
-    return world_id
-
-
-async def bind(
-    repos: MediaRepos,
-    *,
-    asset_id: str,
-    target: Target | str | Mapping[str, Any],
-    slot: str,
-    knowledge: Knowledge | Mapping[str, Any] | None = None,
-    sort_order: int = 0,
-) -> BindResult:
-    t = Target.parse(target)
-    asset = await get_asset_or_404(repos, asset_id)
-    world_id = await check_binding(repos, asset, t, slot)
-    k = knowledge_from(knowledge)
-    if t.kind == "fact":
-        if k is not None:
-            raise ValidationError("插图继承设定的知晓范围，不能单独设置", {"target": str(t)})
-    else:
-        k = await validate_knowledge(repos, world_id, k) if k is not None else default_knowledge(slot)
-    now = repos.clock.now()
-    b = MediaBinding(
-        id=new_binding_id(),
-        world_id=world_id,
-        asset_id=asset_id,
-        target=t,
-        slot=slot,  # type: ignore[arg-type]
-        knowledge=k,
-        sort_order=sort_order,
-        created_at=now,
-        updated_at=now,
-    )
-    replaced = await repos.media_bindings.add(b)
-    repos.collect(
-        MediaBindingChanged(
-            world_id=world_id,
-            target_kind=t.kind,
-            target_id=t.id,
-            slot=slot,
-            old_binding_id=replaced.id if replaced else None,
-            new_binding_id=b.id,
-        )
-    )
-    logger.info(
-        "media bound binding=%s asset=%s target=%s slot=%s scope=%s replaced=%s",
-        b.id,
-        asset_id,
-        t,
-        slot,
-        k.scope if k else "inherit",
-        replaced.id if replaced else None,
-    )
-    return BindResult(binding=b, replaced=replaced)
-
-
-async def _get_binding(repos: MediaRepos, binding_id: str) -> MediaBinding:
-    b = await repos.media_bindings.get(binding_id)
-    if b is None:
-        raise NotFound("binding", binding_id, "绑定不存在")
-    return b
-
-
-async def unbind(repos: MediaRepos, binding_id: str) -> MediaBinding:
-    b = await _get_binding(repos, binding_id)
-    await repos.media_bindings.remove(binding_id)
-    repos.collect(
-        MediaBindingChanged(
-            world_id=b.world_id,
-            target_kind=b.target.kind,
-            target_id=b.target.id,
-            slot=b.slot,
-            old_binding_id=b.id,
-            new_binding_id=None,
-        )
-    )
-    logger.info("media unbound binding=%s asset=%s target=%s", b.id, b.asset_id, b.target)
-    return b
-
-
-async def patch_binding_knowledge(
-    repos: MediaRepos, binding_id: str, knowledge: Knowledge | Mapping[str, Any]
-) -> MediaBinding:
-    b = await _get_binding(repos, binding_id)
-    if b.target.kind == "fact":
-        raise ValidationError("插图继承设定的知晓范围，不能单独设置", {"binding_id": binding_id})
-    k = knowledge_from(knowledge)
-    if k is None:
-        raise ValidationError("需要给出知晓范围")
-    k = await validate_knowledge(repos, b.world_id, k)
-    out = await repos.media_bindings.update_knowledge(binding_id, k)
-    repos.collect(
-        MediaBindingChanged(
-            world_id=b.world_id,
-            target_kind=b.target.kind,
-            target_id=b.target.id,
-            slot=b.slot,
-            old_binding_id=b.id,
-            new_binding_id=b.id,
-        )
-    )
-    logger.info("binding knowledge patched binding=%s scope=%s known_by=%d", binding_id, k.scope, len(k.known_by))
-    return out
-
-
-async def bindings_for(
-    repos: MediaRepos, target: Target | str | Mapping[str, Any], *, view: MediaView = AUTHOR_VIEW
-) -> list[MediaBinding]:
-    t = Target.parse(target)
-    items = list(await repos.media_bindings.for_target(t))
-    if view.restricted:
-        items = [b for b in items if b.target.kind == "fact" or b.visible_to(view.entity_id)]
-    return items
-
-
-async def illustrations(repos: MediaRepos, fact_id: str, *, view: MediaView = AUTHOR_VIEW) -> list[MediaAsset]:
-    """这条设定的插图；角色视图下该 fact 不在 facts_known → ``E_NOT_FOUND``。"""
-    f = await repos.facts.get(fact_id)
-    if f is None:
-        raise NotFound("fact", fact_id, "设定不存在")
-    if view.restricted:
-        lin = await lineage_for(repos, view.act_id)
-        known = await known_fact_ids(repos, f.world_id, view.channel_id, lin, view.entity_id)
-        if fact_id not in known:
-            raise NotFound("fact", fact_id, "设定不存在")
-    found = await repos.media_bindings.for_target(Target(kind="fact", id=fact_id))
-    bs = sorted(found, key=lambda b: (b.sort_order, b.id))
-    by_id = {a.id: a for a in await repos.media_assets.by_ids([b.asset_id for b in bs])}
-    out = [by_id[b.asset_id] for b in bs if b.asset_id in by_id]
-    return [a.redacted() for a in out] if view.restricted else out
-
-
-async def _place_entity_id(repos: MediaRepos, world_id: str, place: str | None) -> str | None:
-    if not place:
-        return None
-    if place.startswith("ent_"):
-        e = await repos.entities.get(place)
-        return e.id if e is not None and e.world_id == world_id and e.kind == "place" else None
-    want = normalize_name(place)
-    for e in await repos.entities.list(world_id, kind="place"):
-        if want in {normalize_name(n) for n in (e.name, *e.aliases)}:
-            return e.id
-    return None
-
-
-async def resolve_slots(
-    repos: MediaRepos,
-    *,
-    channel_id: str,
-    act_id: str | None = None,
-    as_entity: str | None = None,
-    view: MediaView | None = None,
-) -> SlotView:
-    """舞台一次取全：cover / scene / bgm / ambience（幕 > 地点 > 剧本 > 世界）。
-
-    ``as_entity`` 或角色视图给出时，链上每一级先过 ``known()``，不知道的跳过。
-    """
-    c = await repos.channels.get(channel_id)
-    if c is None:
-        raise NotFound("channel", channel_id, "剧本不存在")
-    restricted = view.restricted if view is not None else as_entity is not None
-    entity = as_entity if as_entity is not None else (view.entity_id if view is not None else None)
-    place_id = None
-    if act_id:
-        act = await repos.acts.get(act_id)
-        if act is None or act.channel_id != channel_id:
+    async def _act_world(self, act_id: str) -> tuple[str, object]:
+        a = await self.acts.get(act_id)
+        if a is None:
             raise NotFound("act", act_id, "这一幕不存在")
-        place_id = await _place_entity_id(repos, c.world_id, act.scene.place if act.scene else None)
-    links = {
-        link
-        for s in ("cover", "scene", "bgm", "ambience")
-        for link in slot_chain(s, world_id=c.world_id, channel_id=channel_id, act_id=act_id, place_entity_id=place_id)
-        if link
-    }
-    targets = [Target(kind=k, id=i) for k, i in links]  # type: ignore[arg-type]
-    by_target: dict[tuple[str, str], list[MediaBinding]] = {}
-    for b in await repos.media_bindings.for_targets(targets):
-        by_target.setdefault((b.target.kind, b.target.id), []).append(b)
-    resolved = {}
-    for s in ("cover", "scene", "bgm", "ambience"):
-        chain = slot_chain(s, world_id=c.world_id, channel_id=channel_id, act_id=act_id, place_entity_id=place_id)
-        resolved[s] = resolve_slot(s, chain, by_target, as_entity=entity, author_view=not restricted)
-    out = SlotView(**resolved)
-    logger.debug(
-        "resolve_slots channel=%s act=%s as=%s → %s",
-        channel_id,
-        act_id,
-        entity,
-        {k: (v.asset_id if v else None) for k, v in resolved.items()},
-    )
-    return out
+        c = await self.channels.get(a.channel_id)
+        if c is None:
+            raise NotFound("channel", a.channel_id, "剧本不存在")
+        return c.world_id, a
+
+    async def target_world(self, target: Target) -> tuple[str, object]:
+        """解析目标所属世界；目标不存在 → ``E_NOT_FOUND``。返回 (world_id, 目标对象)。"""
+        k, tid = target.kind, target.id
+        if k == "world":
+            w = await self.worlds.get(tid)
+            if w is None:
+                raise NotFound("world", tid, "世界不存在")
+            return w.id, w
+        if k == "entity":
+            e = await self.entities.get(tid)
+            if e is None:
+                raise NotFound("entity", tid, "实体不存在")
+            return e.world_id, e
+        if k == "channel":
+            c = await self.channels.get(tid)
+            if c is None:
+                raise NotFound("channel", tid, "剧本不存在")
+            return c.world_id, c
+        if k == "act":
+            return await self._act_world(tid)
+        f = await self.facts.get(tid)
+        if f is None:
+            raise NotFound("fact", tid, "设定不存在")
+        return f.world_id, f
+
+    async def validate_knowledge(self, world_id: str, k: Knowledge) -> Knowledge:
+        """与 ``world.PatchKnowledge`` 同规则：common ⇒ known_by 空；secret ⇒ 皆为本世界人物。"""
+        if k.scope == "common":
+            if k.known_by:
+                raise ValidationError("公共知识不需要列出知晓者", {"known_by": list(k.known_by)})
+            return k
+        known = tuple(dict.fromkeys(k.known_by))
+        for eid in known:
+            e = await self.entities.get(eid)
+            if e is None or e.world_id != world_id or e.kind != "character":
+                raise ValidationError("知晓者必须是本世界的人物", {"entity_id": eid})
+        return replace(k, known_by=known)
+
+    async def check_binding(self, asset: MediaAsset | None, target: Target, slot: str) -> str:
+        """组合 + 归属校验；返回目标所属世界 id。"""
+        world_id, obj = await self.target_world(target)
+        entity_kind = getattr(obj, "kind", None) if target.kind == "entity" else None
+        check_slot(target, slot, entity_kind=entity_kind, media_kind=asset.kind if asset else None)
+        if asset is not None and asset.world_id != world_id:
+            raise ValidationError(
+                "素材与绑定目标不在同一个世界", {"asset_world_id": asset.world_id, "target_world_id": world_id}
+            )
+        return world_id
+
+    async def bind(
+        self,
+        *,
+        asset_id: str,
+        target: Target | str | Mapping[str, object],
+        slot: str,
+        knowledge: Knowledge | Mapping[str, object] | None = None,
+        sort_order: int = 0,
+    ) -> BindResult:
+        t = Target.parse(target)
+        asset = await self.media_common_service.get_asset_or_404(asset_id)
+        world_id = await self.check_binding(asset, t, slot)
+        k = knowledge_from(knowledge)
+        if t.kind == "fact":
+            if k is not None:
+                raise ValidationError("插图继承设定的知晓范围，不能单独设置", {"target": str(t)})
+        else:
+            k = await self.validate_knowledge(world_id, k) if k is not None else default_knowledge(slot)
+        now = self.clock.now()
+        b = MediaBinding(
+            id=new_binding_id(),
+            world_id=world_id,
+            asset_id=asset_id,
+            target=t,
+            slot=slot,  # type: ignore[arg-type]
+            knowledge=k,
+            sort_order=sort_order,
+            created_at=now,
+            updated_at=now,
+        )
+        replaced = await self.media_bindings.add(b)
+        self.collector.collect(
+            MediaBindingChanged(
+                world_id=world_id,
+                target_kind=t.kind,
+                target_id=t.id,
+                slot=slot,
+                old_binding_id=replaced.id if replaced else None,
+                new_binding_id=b.id,
+            )
+        )
+        logger.info(
+            "media bound binding=%s asset=%s target=%s slot=%s scope=%s replaced=%s",
+            b.id,
+            asset_id,
+            t,
+            slot,
+            k.scope if k else "inherit",
+            replaced.id if replaced else None,
+        )
+        return BindResult(binding=b, replaced=replaced)
+
+    async def _get_binding(self, binding_id: str) -> MediaBinding:
+        b = await self.media_bindings.get(binding_id)
+        if b is None:
+            raise NotFound("binding", binding_id, "绑定不存在")
+        return b
+
+    async def unbind(self, binding_id: str) -> MediaBinding:
+        b = await self._get_binding(binding_id)
+        await self.media_bindings.remove(binding_id)
+        self.collector.collect(
+            MediaBindingChanged(
+                world_id=b.world_id,
+                target_kind=b.target.kind,
+                target_id=b.target.id,
+                slot=b.slot,
+                old_binding_id=b.id,
+                new_binding_id=None,
+            )
+        )
+        logger.info("media unbound binding=%s asset=%s target=%s", b.id, b.asset_id, b.target)
+        return b
+
+    async def patch_binding_knowledge(
+        self, binding_id: str, knowledge: Knowledge | Mapping[str, object]
+    ) -> MediaBinding:
+        b = await self._get_binding(binding_id)
+        if b.target.kind == "fact":
+            raise ValidationError("插图继承设定的知晓范围，不能单独设置", {"binding_id": binding_id})
+        k = knowledge_from(knowledge)
+        if k is None:
+            raise ValidationError("需要给出知晓范围")
+        k = await self.validate_knowledge(b.world_id, k)
+        out = await self.media_bindings.update_knowledge(binding_id, k)
+        self.collector.collect(
+            MediaBindingChanged(
+                world_id=b.world_id,
+                target_kind=b.target.kind,
+                target_id=b.target.id,
+                slot=b.slot,
+                old_binding_id=b.id,
+                new_binding_id=b.id,
+            )
+        )
+        logger.info("binding knowledge patched binding=%s scope=%s known_by=%d", binding_id, k.scope, len(k.known_by))
+        return out
+
+    async def bindings_for(
+        self, target: Target | str | Mapping[str, object], *, view: MediaView = AUTHOR_VIEW
+    ) -> list[MediaBinding]:
+        t = Target.parse(target)
+        items = list(await self.media_bindings.for_target(t))
+        if view.restricted:
+            items = [b for b in items if b.target.kind == "fact" or b.visible_to(view.entity_id)]
+        return items
+
+    async def illustrations(self, fact_id: str, *, view: MediaView = AUTHOR_VIEW) -> list[MediaAsset]:
+        """这条设定的插图；角色视图下该 fact 不在 facts_known → ``E_NOT_FOUND``。"""
+        f = await self.facts.get(fact_id)
+        if f is None:
+            raise NotFound("fact", fact_id, "设定不存在")
+        if view.restricted:
+            lin = await self.media_common_service.lineage_for(view.act_id)
+            known = await self.media_common_service.known_fact_ids(f.world_id, view.channel_id, lin, view.entity_id)
+            if fact_id not in known:
+                raise NotFound("fact", fact_id, "设定不存在")
+        found = await self.media_bindings.for_target(Target(kind="fact", id=fact_id))
+        bs = sorted(found, key=lambda b: (b.sort_order, b.id))
+        by_id = {a.id: a for a in await self.media_assets.by_ids([b.asset_id for b in bs])}
+        out = [by_id[b.asset_id] for b in bs if b.asset_id in by_id]
+        return [a.redacted() for a in out] if view.restricted else out
+
+    async def _place_entity_id(self, world_id: str, place: str | None) -> str | None:
+        if not place:
+            return None
+        if place.startswith("ent_"):
+            e = await self.entities.get(place)
+            return e.id if e is not None and e.world_id == world_id and e.kind == "place" else None
+        want = normalize_name(place)
+        for e in await self.entities.list(world_id, kind="place"):
+            if want in {normalize_name(n) for n in (e.name, *e.aliases)}:
+                return e.id
+        return None
+
+    async def resolve_slots(
+        self,
+        *,
+        channel_id: str,
+        act_id: str | None = None,
+        as_entity: str | None = None,
+        view: MediaView | None = None,
+    ) -> SlotView:
+        """舞台一次取全：cover / scene / bgm / ambience（幕 > 地点 > 剧本 > 世界）。
+
+        ``as_entity`` 或角色视图给出时，链上每一级先过 ``known()``，不知道的跳过。
+        """
+        c = await self.channels.get(channel_id)
+        if c is None:
+            raise NotFound("channel", channel_id, "剧本不存在")
+        restricted = view.restricted if view is not None else as_entity is not None
+        entity = as_entity if as_entity is not None else (view.entity_id if view is not None else None)
+        place_id = None
+        if act_id:
+            act = await self.acts.get(act_id)
+            if act is None or act.channel_id != channel_id:
+                raise NotFound("act", act_id, "这一幕不存在")
+            place_id = await self._place_entity_id(c.world_id, act.scene.place if act.scene else None)
+        links = {
+            link
+            for s in ("cover", "scene", "bgm", "ambience")
+            for link in slot_chain(
+                s, world_id=c.world_id, channel_id=channel_id, act_id=act_id, place_entity_id=place_id
+            )
+            if link
+        }
+        targets = [Target(kind=k, id=i) for k, i in links]  # type: ignore[arg-type]
+        by_target: dict[tuple[str, str], list[MediaBinding]] = {}
+        for b in await self.media_bindings.for_targets(targets):
+            by_target.setdefault((b.target.kind, b.target.id), []).append(b)
+        resolved = {}
+        for s in ("cover", "scene", "bgm", "ambience"):
+            chain = slot_chain(s, world_id=c.world_id, channel_id=channel_id, act_id=act_id, place_entity_id=place_id)
+            resolved[s] = resolve_slot(s, chain, by_target, as_entity=entity, author_view=not restricted)
+        out = SlotView(**resolved)
+        logger.debug(
+            "resolve_slots channel=%s act=%s as=%s → %s",
+            channel_id,
+            act_id,
+            entity,
+            {k: (v.asset_id if v else None) for k, v in resolved.items()},
+        )
+        return out
 
 
-__all__ = [
-    "BindResult",
-    "bind",
-    "bindings_for",
-    "check_binding",
-    "illustrations",
-    "patch_binding_knowledge",
-    "resolve_slots",
-    "target_world",
-    "unbind",
-    "validate_knowledge",
-]
+__all__ = ["BindResult", "MediaBindingService"]

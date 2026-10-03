@@ -3,14 +3,22 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fireside_store.codec import to_jsonable
+
+if TYPE_CHECKING:
+    from fireside_channel import Event, Seat
+    from fireside_rehearsal import Run
+    from fireside_rehearsal.application import ActDetail
+    from fireside_world import Entity, Fact
+
+    from fireside_server.tasks import TaskHandle
 
 logger = logging.getLogger(__name__)
 
 
-def j(obj: Any) -> Any:
+def j(obj: object) -> Any:  # noqa: ANN401 - JSON 值：dict / list / 标量随入参而定，调用方按所传实体就地取用或下标改写
     """领域 dataclass / 列表 → JSON 值。"""
     if obj is None:
         return None
@@ -23,7 +31,7 @@ def j(obj: Any) -> Any:
     return to_jsonable(obj)
 
 
-def event_dto(e: Any) -> dict[str, Any]:
+def event_dto(e: Event) -> dict[str, Any]:
     d = j(e)
     d["author"] = {"seat_id": e.author.seat_id} if e.author.kind == "seat" else {"role": e.author.kind}
     d["text"] = e.content.text
@@ -32,7 +40,7 @@ def event_dto(e: Any) -> dict[str, Any]:
     return d
 
 
-def seat_dto(seat: Any, entity: Any = None, *, restricted: bool = False) -> dict[str, Any]:
+def seat_dto(seat: Seat, entity: Entity | None = None, *, restricted: bool = False) -> dict[str, Any]:
     d: dict[str, Any] = {
         "id": seat.id,
         "channel_id": seat.channel_id,
@@ -46,7 +54,7 @@ def seat_dto(seat: Any, entity: Any = None, *, restricted: bool = False) -> dict
     return d
 
 
-def entity_dto(e: Any, *, view_entity: str | None = None, is_author: bool = True) -> dict[str, Any]:
+def entity_dto(e: Entity, *, view_entity: str | None = None, is_author: bool = True) -> dict[str, Any]:
     d = j(e)
     if not is_author:
         if e.id == view_entity and e.profile:
@@ -57,7 +65,7 @@ def entity_dto(e: Any, *, view_entity: str | None = None, is_author: bool = True
 
 
 def fact_dto(
-    f: Any,
+    f: Fact,
     *,
     effective: bool | None = None,
     terminated_at_act: str | None = None,
@@ -76,7 +84,7 @@ def fact_dto(
     return d
 
 
-def run_dto(r: Any, *, is_author: bool = True) -> dict[str, Any]:
+def run_dto(r: Run, *, is_author: bool = True) -> dict[str, Any]:
     d = j(r)
     if not is_author:
         d.pop("plan", None)
@@ -84,7 +92,7 @@ def run_dto(r: Any, *, is_author: bool = True) -> dict[str, Any]:
     return d
 
 
-def act_detail_dto(detail: Any, *, is_author: bool = True, quote: Any = None) -> dict[str, Any]:
+def act_detail_dto(detail: ActDetail, *, is_author: bool = True, quote: object = None) -> dict[str, Any]:
     act = j(detail.act)
     if not is_author:
         # ActDetailRestricted：其余字段不出现（30-contracts/01 §12）
@@ -110,7 +118,7 @@ def act_detail_dto(detail: Any, *, is_author: bool = True, quote: Any = None) ->
     }
 
 
-def task_resource(h: Any) -> dict[str, Any]:
+def task_resource(h: TaskHandle) -> dict[str, Any]:
     """``TaskHandle`` → 契约里的 TaskResource（30-contracts/01-rest-api.md §13）。"""
     return {
         "id": h.task_id,

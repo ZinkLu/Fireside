@@ -1,0 +1,12 @@
+[project]
+name = "fireside-ioc"
+version = "0.2.0"
+description = "IoC 机制（照 puzle-script-ioc）：ApplicationContainer、按需单例加载、BaseService 字段注入、按 Protocol 绑定实现"
+requires-python = ">=3.12"
+dependencies = [
+    "dependency-injector>=4.49.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"

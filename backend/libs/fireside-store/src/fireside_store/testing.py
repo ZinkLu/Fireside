@@ -5,8 +5,9 @@
     async def test_x(tmp_path):
         env = await make_env(tmp_path)
         s = await seed(env)
+        svc = await env.load(SomeService)
         async with transaction_scope():
-            await some_use_case(env.repos, ...)
+            await svc.some_use_case(...)
 """
 
 from __future__ import annotations
@@ -16,17 +17,15 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from fireside_channel.application import channels as ch
+from fireside_ioc import ApplicationContainer, BaseService
 from fireside_kernel.clock import FrozenClock
 from fireside_kernel.events import DomainEvent, InProcessEventBus
 from fireside_kernel.triple import Triple
-from fireside_rehearsal.application.cast import RepoCastProvider, RepoEntityProbe
 from fireside_rehearsal.domain.model import ActRecord, Direction
-from fireside_timeline.application import service as tl
-from fireside_world.application import entities, facts, worlds
 from fireside_world.domain.model import Knowledge, ProfilePatch
 from sqlalchemy.exc import SQLAlchemyError
 
+from fireside_store import bindings
 from fireside_store.database import Database
 from fireside_store.orm.errors import translate_db_error
 from fireside_store.orm.session import close_current_session, get_current_session
@@ -40,7 +39,12 @@ class Env:
     repos: SqlRepositories
     clock: FrozenClock
     bus: InProcessEventBus
+    container: ApplicationContainer
     events: list[DomainEvent] = field(default_factory=list)
+
+    async def load[S: BaseService](self, cls: type[S]) -> S:
+        """从本环境的 IoC 容器取 Service（仓储与内核端口已绑定）。"""
+        return await self.container.load(cls)
 
     @asynccontextmanager
     async def write(self) -> AsyncGenerator[SqlRepositories]:
@@ -72,7 +76,10 @@ async def make_env(tmp_path: Path, *, name: str = "fireside.db") -> Env:
     clock = FrozenClock()
     bus = InProcessEventBus()
     db.bind(bus=bus, clock=clock)
-    env = Env(db=db, repos=SqlRepositories(clock), clock=clock, bus=bus)
+    repos = SqlRepositories(clock)
+    container = ApplicationContainer()
+    bindings.install(container, repos)
+    env = Env(db=db, repos=repos, clock=clock, bus=bus, container=container)
     bus.subscribe(DomainEvent, env.events.append)
     return env
 
@@ -91,64 +98,67 @@ class Seeded:
 
 async def seed(env: Env, *, preset: str = "screenwriter", open_act: bool = True) -> Seeded:
     """世界：张三 / 李四 / 周衡 + 酒馆 + 钥匙；宿敌关系、秘密、钥匙归属；剧本三席位，首幕草稿（全员在场）。"""
+    from fireside_channel.application import ChannelService, SeatSpec
+    from fireside_rehearsal.application import RepoEntityProbe
+    from fireside_timeline.application import TimelineService
+    from fireside_world.application import EntityService, FactService, WorldService
+
     repos = env.repos
+    world_svc = await env.load(WorldService)
+    entity_svc = await env.load(EntityService)
+    fact_svc = await env.load(FactService)
+    timeline_svc = await env.load(TimelineService)
     async with transaction_scope():
-        w = await worlds.create_world(repos, name="灰港", description="雾中的港口小城")
+        w = await world_svc.create_world(name="灰港", description="雾中的港口小城")
         ids: dict[str, str] = {}
         for name, persona in (("张三", "寡言，认死理"), ("李四", "圆滑"), ("周衡", "城府深")):
-            e = await entities.create_entity(
-                repos,
+            e = await entity_svc.create_entity(
                 w.id,
                 kind="character",
                 name=name,
                 profile=ProfilePatch(persona=persona, motivation="找到真相"),
             )
             ids[name] = e.id
-        ids["酒馆"] = (await entities.create_entity(repos, w.id, kind="place", name="城南酒馆")).id
-        ids["钥匙"] = (await entities.create_entity(repos, w.id, kind="item", name="黄铜钥匙")).id
+        ids["酒馆"] = (await entity_svc.create_entity(w.id, kind="place", name="城南酒馆")).id
+        ids["钥匙"] = (await entity_svc.create_entity(w.id, kind="item", name="黄铜钥匙")).id
         fids = {
             "宿敌": (
-                await facts.create_handwritten_fact(
-                    repos,
+                await fact_svc.create_handwritten_fact(
                     w.id,
                     statement="周衡与李四是宿敌",
                     structured=Triple(subject=ids["周衡"], predicate="hostile_to", object=ids["李四"]),
                 )
             ).id,
             "名单": (
-                await facts.create_handwritten_fact(
-                    repos,
+                await fact_svc.create_handwritten_fact(
                     w.id,
                     statement="周衡是签字人之一",
                     knowledge=Knowledge(scope="secret", known_by=(ids["周衡"],)),
                 )
             ).id,
             "钥匙": (
-                await facts.create_handwritten_fact(
-                    repos,
+                await fact_svc.create_handwritten_fact(
                     w.id,
                     statement="张三有一把黄铜钥匙",
                     structured=Triple(subject=ids["张三"], predicate="owns", object=ids["钥匙"]),
                 )
             ).id,
             "位置": (
-                await facts.create_handwritten_fact(
-                    repos,
+                await fact_svc.create_handwritten_fact(
                     w.id,
                     statement="李四在城南酒馆",
                     structured=Triple(subject=ids["李四"], predicate="located_in", object=ids["酒馆"]),
                 )
             ).id,
         }
-        c = await ch.create_channel(
-            repos,
-            RepoEntityProbe(repos),
+        c = await (await env.load(ChannelService)).create_channel(
+            await env.load(RepoEntityProbe),
             world_id=w.id,
             title="长夜的信",
             preset=preset,
-            seats=[ch.SeatSpec(entity_id=ids[n]) for n in ("张三", "李四", "周衡")],
+            seats=[SeatSpec(entity_id=ids[n]) for n in ("张三", "李四", "周衡")],
         )
-        t = await tl.ensure_timeline(repos, c.id)
+        t = await timeline_svc.ensure_timeline(c.id)
     branch_id = t.canon_branch_id
     if branch_id is None:
         raise RuntimeError("seed: timeline has no canon branch")
@@ -158,7 +168,7 @@ async def seed(env: Env, *, preset: str = "screenwriter", open_act: bool = True)
         driver = (await repos.seats.driver_seat(c.id)).id
         act_id = ""
         if open_act:
-            act = await tl.open_draft(repos, branch_id)
+            act = await timeline_svc.open_draft(branch_id)
             await repos.act_records.save(
                 ActRecord(
                     act_id=act.id,
@@ -179,4 +189,4 @@ async def seed(env: Env, *, preset: str = "screenwriter", open_act: bool = True)
     )
 
 
-__all__ = ["Env", "RepoCastProvider", "RepoEntityProbe", "Seeded", "make_env", "seed"]
+__all__ = ["Env", "Seeded", "make_env", "seed"]

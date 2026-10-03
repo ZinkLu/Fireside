@@ -8,28 +8,30 @@ from dataclasses import replace
 from fireside_channel.domain.model import Author, Content, Event, SubChannel
 from fireside_export import (
     ExportOptions,
+    ExportProjectionService,
     compose_tree,
     build_module_document,
     build_script_document,
-    gather_module,
-    gather_script,
     validate_exchange,
 )
 from fireside_store.testing import make_env, seed
-from fireside_world.application import facts, worlds
+from fireside_timeline.application import TimelineService
+from fireside_world.application import FactService, WorldService
 
 T0 = None
 
 
 async def _module(env, world_id, **opt):
+    proj = await env.load(ExportProjectionService)
     async with env.read() as u:
-        mi = await gather_module(u, world_id)
+        mi = await proj.gather_module(world_id)
         return build_module_document(mi, export_id="exp_test", options=ExportOptions(**opt), generated_at=u.clock.now())
 
 
 async def _script(env, branch_id, **opt):
+    proj = await env.load(ExportProjectionService)
     async with env.read() as u:
-        si = await gather_script(u, branch_id)
+        si = await proj.gather_script(branch_id)
         return si, build_script_document(
             si, export_id="exp_test", options=ExportOptions(**opt), generated_at=u.clock.now()
         )
@@ -53,9 +55,10 @@ async def test_module_birth_values_ignore_event_and_resolution_terminations(play
 
 async def test_module_respects_revision_and_retract(played):
     p = played
-    async with p.env.write() as u:
-        new = await facts.revise_fact(u, p.sd.fact_ids["钥匙"], statement="张三有两把黄铜钥匙")
-        await facts.retract_fact(u, p.sd.fact_ids["名单"])
+    facts = await p.env.load(FactService)
+    async with p.env.write():
+        new = await facts.revise_fact(p.sd.fact_ids["钥匙"], statement="张三有两把黄铜钥匙")
+        await facts.retract_fact(p.sd.fact_ids["名单"])
     ids = {f["id"] for f in (await _module(p.env, p.sd.world_id))["facts"]}
     assert new.id in ids and p.sd.fact_ids["钥匙"] not in ids and p.sd.fact_ids["名单"] not in ids
 
@@ -163,8 +166,8 @@ async def test_sample_world_passes_schema():
 
 
 async def test_empty_world_and_branch_are_valid(env):
-    async with env.write() as u:
-        w = await worlds.create_world(u, name="空")
+    async with env.write():
+        w = await (await env.load(WorldService)).create_world(name="空")
     doc = await _module(env, w.id)
     assert validate_exchange(doc) == [] and doc["facts"] == [] and doc["entities"] == []
     sd = await seed(env)  # 首幕只是草稿 → 剧本 acts 为空
@@ -175,10 +178,9 @@ async def test_empty_world_and_branch_are_valid(env):
 
 async def test_draft_not_exported(played):
     p = played
-    from fireside_timeline.application import service as tl
-
-    async with p.env.write() as u:
-        await tl.open_draft(u, p.sd.branch_id)
+    tl = await p.env.load(TimelineService)
+    async with p.env.write():
+        await tl.open_draft(p.sd.branch_id)
     _, doc = await _script(p.env, p.sd.branch_id)
     assert len(doc["acts"]) == 2
 

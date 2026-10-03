@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Any, override
+from typing import override
 
 MASK = "••••"
 
@@ -35,7 +35,7 @@ class Redactor:
         return text
 
     @classmethod
-    def redact_obj(cls, value: Any) -> Any:
+    def redact_obj(cls, value: object) -> object:
         if isinstance(value, str):
             return cls.redact(value)
         if isinstance(value, dict):

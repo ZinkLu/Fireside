@@ -4,12 +4,14 @@ version = "0.2.0"
 description = "主体、邀请、会话、视角裁决与能力表"
 requires-python = ">=3.12"
 dependencies = [
+    "fireside-ioc",
     "fireside-kernel",
     "fireside-channel",
     "pydantic>=2.9.0",
 ]
 
 [tool.uv.sources]
+fireside-ioc = { workspace = true }
 fireside-kernel = { workspace = true }
 fireside-channel = { workspace = true }
 

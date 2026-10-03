@@ -8,16 +8,16 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
-from fireside_channel.application import channels as ch
-from fireside_channel.application import events as ev
+from fireside_channel.application.channels import ChannelService, SeatSpec
+from fireside_channel.application.events import ChannelEventService
 from fireside_channel.domain.model import Author, Content
 from fireside_kernel.triple import Triple
 from fireside_rehearsal.application.cast import RepoCastProvider, RepoEntityProbe
 from fireside_rehearsal.domain.model import ActRecord, Direction
 from fireside_store.orm.transaction import transaction_scope
 from fireside_store.testing import Env, make_env
-from fireside_timeline.application import service as tl
-from fireside_world.application import entities, facts, worlds
+from fireside_timeline.application.service import TimelineService
+from fireside_world.application import EntityService, FactService, WorldService
 from fireside_world.domain.model import FactDraft, ProfilePatch, Provenance
 
 logger = logging.getLogger(__name__)
@@ -57,7 +57,7 @@ class Play:
         self, present: list[str] | None = None, direction: str = "继续", branch_id: str | None = None
     ) -> str:
         async with self.env.write() as u:
-            a = await tl.open_draft(u, branch_id or self.branch_id)
+            a = await (await self.env.load(TimelineService)).open_draft(branch_id or self.branch_id)
             ids = [self.seats[n] for n in (present if present is not None else list(self.seats))]
             await u.act_records.save(
                 ActRecord(act_id=a.id, direction=Direction(text=direction), present_seat_ids=tuple(ids))
@@ -76,9 +76,8 @@ class Play:
 
     async def narrate(self, act_id: str, text: str, structured: Triple | None = None) -> str:
         async with self.env.write() as u:
-            e = await ev.append_event(
-                u,
-                RepoCastProvider(u),
+            e = await (await self.env.load(ChannelEventService)).append_event(
+                await self.env.load(RepoCastProvider),
                 channel_id=self.channel_id,
                 act_id=act_id,
                 kind="narration",
@@ -97,9 +96,8 @@ class Play:
         sub: str | None = None,
     ) -> str:
         async with self.env.write() as u:
-            e = await ev.append_event(
-                u,
-                RepoCastProvider(u),
+            e = await (await self.env.load(ChannelEventService)).append_event(
+                await self.env.load(RepoCastProvider),
                 channel_id=self.channel_id,
                 act_id=act_id,
                 kind=kind,
@@ -111,8 +109,10 @@ class Play:
 
     async def commit(self, act_id: str) -> None:
         async with self.env.write() as u:
-            await ev.close_all_open_sub_channels(u, RepoCastProvider(u), RepoEntityProbe(u), act_id)
-            await tl.commit_apply(u, act_id)
+            await (await self.env.load(ChannelEventService)).close_all_open_sub_channels(
+                await self.env.load(RepoCastProvider), await self.env.load(RepoEntityProbe), act_id
+            )
+            await (await self.env.load(TimelineService)).commit_apply(act_id)
 
     async def advance(self, n: int, *, branch_id: str | None = None, text: str = FILLER) -> list[str]:
         out = []
@@ -125,7 +125,7 @@ class Play:
 
     async def branch_from(self, act_id: str) -> str:
         async with self.env.write() as u:
-            b = await tl.branch_from(u, act_id, force=True)
+            b = await (await self.env.load(TimelineService)).branch_from(act_id, force=True)
         return b.id
 
     async def tip(self, branch_id: str) -> str:
@@ -136,15 +136,16 @@ class Play:
     # ---------------------------------------------------------------- 设定
     async def world_fact(self, statement: str, structured: Triple | None = None) -> str:
         async with self.env.write() as u:
-            f = await facts.create_handwritten_fact(u, self.world_id, statement=statement, structured=structured)
+            f = await (await self.env.load(FactService)).create_handwritten_fact(
+                self.world_id, statement=statement, structured=structured
+            )
         return f.id
 
     async def act_fact(
         self, act_id: str, statement: str, structured: Triple | None = None, source_event_ids: tuple[str, ...] = ()
     ) -> str:
         async with self.env.write() as u:
-            f = await facts.create_fact(
-                u,
+            f = await (await self.env.load(FactService)).create_fact(
                 FactDraft(
                     world_id=self.world_id,
                     layer="channel",
@@ -164,27 +165,28 @@ async def build_play(
     env = await make_env(tmp_path)
     al = aliases or {}
     async with env.write() as u:
-        w = await worlds.create_world(u, name="灰港", description="测试")
+        w = await (await env.load(WorldService)).create_world(name="灰港", description="测试")
         ents: dict[str, str] = {}
         for n in ("张三", "李四", "周衡"):
             ents[n] = (
-                await entities.create_entity(
-                    u, w.id, kind="character", name=n, aliases=al.get(n, []), profile=ProfilePatch(persona="测试")
+                await (await env.load(EntityService)).create_entity(
+                    w.id, kind="character", name=n, aliases=al.get(n, []), profile=ProfilePatch(persona="测试")
                 )
             ).id
         ents["钥匙"] = (
-            await entities.create_entity(u, w.id, kind="item", name="黄铜钥匙", aliases=al.get("钥匙", []))
+            await (await env.load(EntityService)).create_entity(
+                w.id, kind="item", name="黄铜钥匙", aliases=al.get("钥匙", [])
+            )
         ).id
-        ents["酒馆"] = (await entities.create_entity(u, w.id, kind="place", name="城南酒馆")).id
-        c = await ch.create_channel(
-            u,
-            RepoEntityProbe(u),
+        ents["酒馆"] = (await (await env.load(EntityService)).create_entity(w.id, kind="place", name="城南酒馆")).id
+        c = await (await env.load(ChannelService)).create_channel(
+            await env.load(RepoEntityProbe),
             world_id=w.id,
             title="长夜的信",
             preset=preset,
-            seats=[ch.SeatSpec(entity_id=ents[n]) for n in ("张三", "李四", "周衡")],
+            seats=[SeatSpec(entity_id=ents[n]) for n in ("张三", "李四", "周衡")],
         )
-        t = await tl.ensure_timeline(u, c.id)
+        t = await (await env.load(TimelineService)).ensure_timeline(c.id)
     async with env.read() as u:
         by_ent = {s.entity_id: s.id for s in await u.seats.by_channel(c.id) if s.entity_id}
         driver = (await u.seats.driver_seat(c.id)).id

@@ -6,7 +6,7 @@ import logging
 import threading
 from collections.abc import Iterable
 from importlib import metadata
-from typing import Any
+from typing import cast
 
 from fireside_kernel.errors import ValidationError
 
@@ -18,8 +18,9 @@ logger = logging.getLogger(__name__)
 ENTRY_POINT_GROUP = "fireside.rules_engines"
 
 
-def _instantiate(obj: Any) -> RulesEngine:
-    return obj() if isinstance(obj, type) else obj
+def _instantiate(obj: object) -> RulesEngine:
+    """entry point 可以给引擎类或实例；结构上是否满足 ``RulesEngine`` 由插件保证。"""
+    return cast("RulesEngine", obj() if isinstance(obj, type) else obj)
 
 
 class EngineRegistry:

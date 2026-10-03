@@ -19,7 +19,7 @@ import time
 from collections.abc import AsyncGenerator, Callable, Coroutine, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, TypeVar, override
+from typing import TYPE_CHECKING, Any, TypeVar, overload, override
 from urllib.parse import urlparse
 
 import httpx
@@ -52,7 +52,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.models import Model, ModelRequestParameters
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.wrapper import WrapperModel
-from pydantic_ai.output import NativeOutput, PromptedOutput, ToolOutput
+from pydantic_ai.output import NativeOutput, OutputSpec, PromptedOutput, ToolOutput
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RequestUsage
 
@@ -153,7 +153,13 @@ def response_text(resp: ModelResponse) -> str:
 
 
 # ---------------------------------------------------------------- 输出模式
-def output_spec(schema: type[BaseModel] | None, spec: ModelSpec) -> Any:
+@overload
+def output_spec[T: BaseModel](schema: type[T], spec: ModelSpec) -> OutputSpec[T]: ...
+@overload
+def output_spec(schema: None, spec: ModelSpec) -> OutputSpec[str]: ...
+@overload
+def output_spec[T: BaseModel](schema: type[T] | None, spec: ModelSpec) -> OutputSpec[T] | OutputSpec[str]: ...
+def output_spec[T: BaseModel](schema: type[T] | None, spec: ModelSpec) -> OutputSpec[T] | OutputSpec[str]:
     """按模型能力选输出模式：OpenAI 系 + json_schema → 原生；有 tools → 工具；否则 → 提示词 + 后校验。"""
     if schema is None:
         return str
@@ -235,7 +241,13 @@ class Metering:
             s["temperature"] = self.temperature
         return s
 
-    def output_spec(self, schema: type[BaseModel] | None) -> Any:
+    @overload
+    def output_spec[T: BaseModel](self, schema: type[T]) -> OutputSpec[T]: ...
+    @overload
+    def output_spec(self, schema: None) -> OutputSpec[str]: ...
+    @overload
+    def output_spec[T: BaseModel](self, schema: type[T] | None) -> OutputSpec[T] | OutputSpec[str]: ...
+    def output_spec[T: BaseModel](self, schema: type[T] | None) -> OutputSpec[T] | OutputSpec[str]:
         return output_spec(schema, self.spec)
 
     @property

@@ -1,6 +1,7 @@
 """Composer：ExchangeDocument → RenderTree（10-export.md §4.4 的层规则表）。纯函数，零模型调用。
 
 末尾断言：除场次页头外，每个块都带锚点（V-4b）。
+输入是线上格式的交换文档（开放 JSON），其中的条目以 ``Mapping[str, Any]`` 读取。
 """
 
 from __future__ import annotations

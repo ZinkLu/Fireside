@@ -16,7 +16,7 @@ RESOURCE = "templates.zh-CN.toml"
 
 
 @functools.cache
-def load_templates() -> dict[str, Any]:
+def load_templates() -> dict[str, Any]:  # TOML 文档：开放的键值树
     raw = (resources.files("fireside_insight") / "resources" / RESOURCE).read_text("utf-8")
     data = tomllib.loads(raw)
     logger.debug("insight templates loaded: %s", sorted(data))
@@ -30,7 +30,7 @@ def all_sentences() -> list[str]:
     return out
 
 
-def render(section: str, key: str, **values: Any) -> str:
+def render(section: str, key: str, **values: object) -> str:
     t = load_templates()[section][key]
     return t.format(**values)
 

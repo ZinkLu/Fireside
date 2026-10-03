@@ -3,7 +3,7 @@
 依赖：kernel / world / channel。过程进裁定子场次（受众仅驱动席），结果进公屏；受众由 channel 计算。
 """
 
-from fireside_adjudication.application.adjudicate import adjudicate, manual_adjudicate
+from fireside_adjudication.application.adjudicate import AdjudicationService
 from fireside_adjudication.application.registry import DEFAULT_ENGINES, ENTRY_POINT_GROUP, EngineRegistry
 from fireside_adjudication.config import AdjudicationConfig
 from fireside_adjudication.domain.errors import AdjudicationFailed, PermissionMatrixViolation
@@ -18,6 +18,7 @@ __all__ = [
     "ENTRY_POINT_GROUP",
     "AdjudicationConfig",
     "Adjudication",
+    "AdjudicationService",
     "AdjudicationFailed",
     "Breakdown",
     "CheckRequest",
@@ -31,8 +32,6 @@ __all__ = [
     "RulesEngine",
     "SeededRng",
     "SystemRng",
-    "adjudicate",
-    "manual_adjudicate",
     "margin_band",
     "phrase_result",
     "render_process",

@@ -93,14 +93,16 @@ Container(settings, config, *, overrides={})
   gateway = llm.build_gateway(config.llm, repos=repos, transaction=transaction, clock=clock, secrets=secrets)   # 账本 / 缓存各开短写事务；写事务内调模型直接抛错
   media_gateway = mediagen.build_media_gateway(config.mediagen, repos=repos, transaction=transaction, ...)   # 同一 UsageRepository（INV-9）
   blobs = store.LocalFsBlobStore(home / "blobs")   probes = store.build_probes()
-  # 不再构造服务对象：路由直接 `async with write(c) as repos: await use_case(repos, ...)`（只读用 read(c)，不开事务）
-  run_executor = RunExecutor(repos, transaction, agents, ...)   advance_executor = AdvanceExecutor(repos, transaction, ...)   # 分步开短写事务；模型调用在事务外
+  store.bindings.install(c, repos)   # 仓储 Protocol → SqlRepositories 同名属性；Clock / EventCollector / TransactionScope（ADR-0005）
+  c.bind(...)                        # 其余端口 → 实现（配置段、网关、探针、Agent、钩子），实现一律在绑定工厂里局部 import
+  # Service 按需由容器构造：路由 `svc: XService = Depends(x_service)`，`async with write(c): await svc.use_case(...)`（只读用 read(c)）
+  # RunExecutor / AdvanceExecutor 也是 Service（字段注入），分步开短写事务；模型调用在事务外
   runner = TaskRunner(settings.tasks, bus)   broadcaster = Broadcaster(settings.sse, bus, services.channel.screen_query)
 ```
 
-- `overrides` 允许测试注入 `FrozenClock`、`TestProvider`、临时文件库（`db=Database(tmp_path / ...)`；异步多连接下不用内存库）。
-- 容器挂在 `app.state.container`；路由用 `Depends(get_container)`。不引入 DI 框架（A11）。
-- 领域包之间的依赖由容器显式传参完成（如 `RunExecutor` 需要 `curation.DetectConflicts`、`memory.Hydrate`、`adjudication.RulesEngine`），server 不替它们做中转逻辑。
+- `overrides`（`{类型: 实例}`）允许测试注入 `FrozenClock`、`TestProvider`、临时文件库（`Database(tmp_path / ...)`；异步多连接下不用内存库），在缺省绑定之后覆盖。
+- 容器（`Container(fireside_ioc.ApplicationContainer)`，dependency-injector）挂在 `app.state.container`；路由用 `Depends(get_container)` 与 `fireside_server.deps` 里每个 Service 的依赖函数。引入 DI 框架的理由见 ADR-0005（与团队共享的 puzle IoC 形态一致；对 A11 的例外）。
+- 领域包之间的依赖写成 Service 字段（如 `RunExecutor` 依赖 `CandidateRegisterService`、`HydrationService`、`AdjudicationService`），由容器注入，server 不替它们做中转逻辑。
 
 ### 4.2 组合用例（`composition/`）
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fireside_kernel.errors import ValidationError
 from pydantic import BaseModel, Field
@@ -13,6 +13,10 @@ from pydantic import BaseModel, Field
 from fireside_llm.config import CompatibleEndpoint, LlmConfig
 from fireside_llm.models.spec import Availability
 from fireside_llm.secrets import SecretsStore, mask
+
+if TYPE_CHECKING:
+    from fireside_llm.gateway import AdapterRegistry
+    from fireside_llm.models.catalog import ModelCatalog
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +69,9 @@ class ProviderSettingsUpdate(BaseModel):
 
 
 class ProviderSettingsService:
-    def __init__(self, config: LlmConfig, *, secrets: SecretsStore, catalog: Any, adapters: Any) -> None:
+    def __init__(
+        self, config: LlmConfig, *, secrets: SecretsStore, catalog: ModelCatalog, adapters: AdapterRegistry
+    ) -> None:
         self.config = config
         self.secrets = secrets
         self.catalog = catalog

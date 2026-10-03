@@ -18,7 +18,7 @@ import logging
 import os
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, TypeVar, overload
 
 from dynaconf import Dynaconf
 from pydantic import BaseModel
@@ -123,16 +123,21 @@ def load_config(
     return cfg
 
 
-def _lower_env_keys(value: Any) -> Any:
+@overload
+def _lower_env_keys(value: dict[str, Any]) -> dict[str, Any]: ...
+@overload
+def _lower_env_keys(value: object) -> object: ...
+def _lower_env_keys(value: object) -> object:
     """环境变量引入的新嵌套键会是全大写（如 FIRESIDE_SERVER__DEBUG → DEBUG）；配置键约定小写。"""
     if isinstance(value, dict):
         out: dict[str, Any] = {}
         for k, v in value.items():
             key = k.lower() if isinstance(k, str) and k.isupper() else k
-            if key in out and isinstance(out[key], dict) and isinstance(v, dict):
-                out[key] = deep_merge(out[key], _lower_env_keys(v))
+            lowered = _lower_env_keys(v)
+            if key in out and isinstance(out[key], dict) and isinstance(lowered, dict):
+                out[key] = deep_merge(out[key], lowered)
             else:
-                out[key] = _lower_env_keys(v)
+                out[key] = lowered
         return out
     if isinstance(value, list):
         return [_lower_env_keys(v) for v in value]

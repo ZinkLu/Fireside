@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import cast
+from typing import TYPE_CHECKING
 
+from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound, VisibilityDenied
-from fireside_world.application.queries import facts_known_on_lineage
-from fireside_world.domain.ports import WorldRepos
+from fireside_world.domain.ports import EntityRepository
 
 from fireside_media.domain.asset import MediaAsset
-from fireside_media.domain.ports import MediaRepos
+from fireside_media.domain.ports import MediaActReader, MediaAssetRepository, MediaBindingRepository
 from fireside_media.domain.visibility import visible_asset_ids
+
+if TYPE_CHECKING:
+    from fireside_world.application.queries import WorldQueryService
 
 logger = logging.getLogger(__name__)
 
@@ -41,82 +44,70 @@ class MediaView:
 AUTHOR_VIEW = MediaView()
 
 
-def world_view(repos: MediaRepos) -> WorldRepos:
-    """调 world 的查询用例：运行时是同一个仓储容器，只是 Protocol 对 ``acts`` / ``channels`` 的声明不同
-    （可写属性不变型，结构化子类型对不上），在这里转一下。"""
-    return cast(WorldRepos, repos)
+class MediaCommonService(BaseService):
+    """用例共用：取素材、所在谱系、可见集合（与 fact 同一谓词，D-051）。"""
+
+    acts: MediaActReader
+    entities: EntityRepository
+    media_assets: MediaAssetRepository
+    media_bindings: MediaBindingRepository
+    world_query_service: WorldQueryService
+
+    async def get_asset_or_404(self, asset_id: str) -> MediaAsset:
+        a = await self.media_assets.get(asset_id)
+        if a is None:
+            logger.info("media asset not found id=%s", asset_id)
+            raise NotFound("media", asset_id, "素材不存在")
+        return a
+
+    async def lineage_for(self, act_id: str | None) -> list[str]:
+        return list(await self.acts.lineage_ids(act_id)) if act_id else []
+
+    async def known_fact_ids(
+        self, world_id: str, channel_id: str | None, lineage: list[str], entity_id: str | None
+    ) -> set[str]:
+        """``facts_known(effective_facts(world, channel, lineage), entity)`` 的 id 集合（与 fact 同一谓词，D-051）。"""
+        # 无主体的角色视图（entity_id=None）只知道公共设定：用一个不存在的 id 求值
+        facts = await self.world_query_service.facts_known_on_lineage(world_id, channel_id, lineage, entity_id or "")
+        return {f.id for f in facts}
+
+    async def visible_assets(self, world_id: str, view: MediaView) -> frozenset[str]:
+        """角色视图的可见素材集合 V（§4.6）；每次现算，不缓存。"""
+        lineage = await self.lineage_for(view.act_id)
+        avatars = [e.avatar_ref for e in await self.entities.list(world_id)]
+        bindings = list(await self.media_bindings.for_world(world_id))
+        known: set[str] = set()
+        if any(b.target.kind == "fact" for b in bindings):
+            known = await self.known_fact_ids(world_id, view.channel_id, lineage, view.entity_id)
+        v = visible_asset_ids(
+            avatar_refs=avatars,
+            bindings=bindings,
+            entity_id=view.entity_id,
+            channel_id=view.channel_id,
+            lineage=lineage,
+            known_fact_ids=known,
+        )
+        logger.debug(
+            "visible_assets world=%s entity=%s channel=%s act=%s → %d",
+            world_id,
+            view.entity_id,
+            view.channel_id,
+            view.act_id,
+            len(v),
+        )
+        return v
+
+    async def is_visible(self, asset: MediaAsset, view: MediaView) -> bool:
+        if not view.restricted:
+            return True
+        if asset.world_id is None:  # 全局素材只用于主体头像，恒可见
+            return True
+        return asset.id in await self.visible_assets(asset.world_id, view)
+
+    async def require_visible(self, asset: MediaAsset, view: MediaView) -> None:
+        if not await self.is_visible(asset, view):
+            logger.info("media visibility denied asset=%s entity=%s", asset.id, view.entity_id)
+            raise VisibilityDenied("这个视角看不到这份素材", {"asset_id": asset.id})
 
 
-async def get_asset_or_404(repos: MediaRepos, asset_id: str) -> MediaAsset:
-    a = await repos.media_assets.get(asset_id)
-    if a is None:
-        logger.info("media asset not found id=%s", asset_id)
-        raise NotFound("media", asset_id, "素材不存在")
-    return a
-
-
-async def lineage_for(repos: MediaRepos, act_id: str | None) -> list[str]:
-    return list(await repos.acts.lineage_ids(act_id)) if act_id else []
-
-
-async def known_fact_ids(
-    repos: MediaRepos, world_id: str, channel_id: str | None, lineage: list[str], entity_id: str | None
-) -> set[str]:
-    """``facts_known(effective_facts(world, channel, lineage), entity)`` 的 id 集合（与 fact 同一谓词，D-051）。"""
-    # 无主体的角色视图（entity_id=None）只知道公共设定：用一个不存在的 id 求值
-    facts = await facts_known_on_lineage(world_view(repos), world_id, channel_id, lineage, entity_id or "")
-    return {f.id for f in facts}
-
-
-async def visible_assets(repos: MediaRepos, world_id: str, view: MediaView) -> frozenset[str]:
-    """角色视图的可见素材集合 V（§4.6）；每次现算，不缓存。"""
-    lineage = await lineage_for(repos, view.act_id)
-    avatars = [e.avatar_ref for e in await repos.entities.list(world_id)]
-    bindings = list(await repos.media_bindings.for_world(world_id))
-    known: set[str] = set()
-    if any(b.target.kind == "fact" for b in bindings):
-        known = await known_fact_ids(repos, world_id, view.channel_id, lineage, view.entity_id)
-    v = visible_asset_ids(
-        avatar_refs=avatars,
-        bindings=bindings,
-        entity_id=view.entity_id,
-        channel_id=view.channel_id,
-        lineage=lineage,
-        known_fact_ids=known,
-    )
-    logger.debug(
-        "visible_assets world=%s entity=%s channel=%s act=%s → %d",
-        world_id,
-        view.entity_id,
-        view.channel_id,
-        view.act_id,
-        len(v),
-    )
-    return v
-
-
-async def is_visible(repos: MediaRepos, asset: MediaAsset, view: MediaView) -> bool:
-    if not view.restricted:
-        return True
-    if asset.world_id is None:  # 全局素材只用于主体头像，恒可见
-        return True
-    return asset.id in await visible_assets(repos, asset.world_id, view)
-
-
-async def require_visible(repos: MediaRepos, asset: MediaAsset, view: MediaView) -> None:
-    if not await is_visible(repos, asset, view):
-        logger.info("media visibility denied asset=%s entity=%s", asset.id, view.entity_id)
-        raise VisibilityDenied("这个视角看不到这份素材", {"asset_id": asset.id})
-
-
-__all__ = [
-    "AUTHOR_VIEW",
-    "MediaView",
-    "get_asset_or_404",
-    "is_visible",
-    "known_fact_ids",
-    "lineage_for",
-    "require_visible",
-    "visible_assets",
-    "world_view",
-]
+__all__ = ["AUTHOR_VIEW", "MediaCommonService", "MediaView"]

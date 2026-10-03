@@ -5,37 +5,55 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from fireside_channel.application.events import append_event
+from fireside_channel.application import ChannelEventService
 from fireside_channel.domain.model import Author, Content
-from fireside_export import ExchangeSchemaValidator, ExportOptions, ExportTarget, build_document
+from fireside_channel.domain.ports import ActCastProvider, EntityProbe
+from fireside_export import (
+    ArtifactStore,
+    ExchangeSchemaValidator,
+    ExportOptions,
+    ExportService,
+    ExportTarget,
+    RendererRegistry,
+)
 from fireside_kernel.errors import ErrorCode, ProviderError
-from fireside_rehearsal.application.cast import RepoCastProvider
+from fireside_rehearsal.application.cast import RepoCastProvider, RepoEntityProbe
+from fireside_rehearsal.domain.model import ActRecord, Direction
+from fireside_store.files.artifacts import LocalArtifactStore
 from fireside_store.testing import make_env, seed
-from fireside_timeline.application import service as tl
-from fireside_world.application import facts
+from fireside_timeline.application import TimelineService
+from fireside_world.application import FactService
 
-from fireside_import import RulebookExtraction
+from fireside_import import (
+    ActRecordWriter,
+    ExchangeSchema,
+    Extractor,
+    ImportConfig,
+    RulebookExtraction,
+)
 
 
 async def exported_module(env: Any) -> tuple[Any, Any, dict]:
     """灰港：首幕定稿且"李四在城南酒馆"被演出终止；返回 (env, seeded, module 交换文档)。"""
     sd = await seed(env)
-    async with env.write() as u:
-        e = await append_event(
-            u,
-            RepoCastProvider(u),
+    cp = await env.load(RepoCastProvider)
+    async with env.write():
+        e = await (await env.load(ChannelEventService)).append_event(
+            cp,
             channel_id=sd.channel_id,
             act_id=sd.act_id,
             kind="action",
             author=Author.seat(sd.seat_ids["周衡"]),
             content=Content(text="把李四推出了酒馆。"),
         )
-        await facts.terminate_fact(u, sd.fact_ids["位置"], act_id=sd.act_id, cause="event", cause_ref=e.id)
-        await tl.commit_apply(u, sd.act_id)
-    async with env.read() as u:
+        await (await env.load(FactService)).terminate_fact(
+            sd.fact_ids["位置"], act_id=sd.act_id, cause="event", cause_ref=e.id
+        )
+        await (await env.load(TimelineService)).commit_apply(sd.act_id)
+    exports = await env.load(ExportService)
+    async with env.read():
         doc = (
-            await build_document(
-                u,
+            await exports.build_document(
                 kind="module",
                 target=ExportTarget(world_id=sd.world_id),
                 fmt="json",
@@ -86,14 +104,40 @@ class FakeExtractor:
         raise NotImplementedError
 
 
-@pytest.fixture
-def schema() -> ExchangeSchemaValidator:
-    return ExchangeSchemaValidator()
+class RecordWriter:
+    """``ActRecordWriter`` 替身：直接写 ``act_records``（数据属 rehearsal）。"""
+
+    def __init__(self, repos: Any) -> None:
+        self.repos = repos
+
+    async def write(self, act_id, *, direction_text, present_seat_ids):  # noqa: ANN001
+        await self.repos.act_records.save(
+            ActRecord(
+                act_id=act_id,
+                kind="rehearsal",
+                direction=Direction(text=direction_text, granularity="scene"),
+                present_seat_ids=tuple(present_seat_ids),
+            )
+        )
+
+
+async def bind_import_deps(e: Any, tmp_path: Any) -> None:
+    """导入 Service 的非仓储依赖：缺省抽取替身、交换 schema、配置、剧本导入的幕内容 / 在场 / 实体探针，以及导出（往返用）。"""
+    c = e.container
+    c.bind_instance(Extractor, FakeExtractor())
+    c.bind_instance(ExchangeSchema, ExchangeSchemaValidator())
+    c.bind_instance(ImportConfig, ImportConfig(load_entry_points=False))
+    c.bind_instance(ActRecordWriter, RecordWriter(e.repos))
+    c.bind_instance(ActCastProvider, await e.load(RepoCastProvider))
+    c.bind_instance(EntityProbe, await e.load(RepoEntityProbe))
+    c.bind_instance(ArtifactStore, LocalArtifactStore(tmp_path / "exports"))
+    c.bind_instance(RendererRegistry, RendererRegistry.default(load_entry_points=False))
 
 
 @pytest.fixture
 async def env(tmp_path: Any) -> Any:
     e = await make_env(tmp_path)
+    await bind_import_deps(e, tmp_path)
     yield e
     await e.db.dispose()
 

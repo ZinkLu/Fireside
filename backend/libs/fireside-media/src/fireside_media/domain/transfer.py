@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any  # Any：仅开放 JSON 载荷
 
 from fireside_world.domain.model import Knowledge
 

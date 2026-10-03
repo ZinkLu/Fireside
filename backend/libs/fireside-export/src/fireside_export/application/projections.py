@@ -2,8 +2,10 @@
 
 ``build_module_document`` / ``build_script_document`` 是纯函数：输入是查询结果（``ModuleInputs`` /
 ``ScriptInputs``，全是有类型的领域对象 / 只读视图），输出交换文档（线上格式，JSON 对象）。
-``gather_module`` / ``gather_script`` 经 ``repos`` 取齐输入（只读路径：不开写事务，WAL 快照保证一致）。
+``ExportProjectionService.gather_module`` / ``gather_script`` 经仓储取齐输入（只读路径：不开写事务，WAL 快照保证一致）。
 结构决策零模型调用。
+
+交换条目是线上 JSON 对象（开放结构），这里统一写成 ``dict[str, Any]``（项目约定允许的开放 JSON 载荷）。
 """
 
 from __future__ import annotations
@@ -13,30 +15,37 @@ import mimetypes
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from datetime import datetime
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from fireside_channel.domain.model import Channel, Event, Seat, SubChannel
+from fireside_channel.domain.ports import ChannelRepository, EventRepository, SeatRepository, SubChannelRepository
+from fireside_ioc import BaseService
 from fireside_kernel.clock import iso
 from fireside_kernel.errors import NotFound
-from fireside_timeline.application.service import branch_lineage, get_branch
 from fireside_timeline.domain.model import Act, Branch
-from fireside_world.application.queries import module_facts_query
+from fireside_timeline.domain.ports import ActRepository, BranchRepository, TimelineRepository
 from fireside_world.domain.model import Entity, Fact, FactTermination, World
-from fireside_world.domain.ports import WorldRepos
+from fireside_world.domain.ports import EntityRepository, FactRepository, TerminationRepository, WorldRepository
 from pydantic import BaseModel
 
 from fireside_export.domain.job import ExportOptions, IncludeMedia
 from fireside_export.domain.ports import (
+    ActRecordReader,
     ActRecordView,
+    AnnotationReader,
     AnnotationView,
     DirectionView,
     ExchangeDocument,
     ExportAssetView,
-    ExportRepos,
+    MediaExportReader,
     SummaryView,
     UsageView,
 )
 from fireside_export.schema import EXCHANGE_VERSION
+
+if TYPE_CHECKING:
+    from fireside_timeline.application.service import TimelineService
+    from fireside_world.application.queries import WorldQueryService
 
 logger = logging.getLogger(__name__)
 
@@ -199,7 +208,7 @@ def _ext_for(mime: str) -> str:
     return _EXT_BY_MIME.get(mime) or mimetypes.guess_extension(mime or "") or ".bin"
 
 
-def to_jsonable(value: object) -> Any:  # noqa: ANN401 - 线上格式：JSON 值
+def to_jsonable(value: object) -> object:
     """dataclass / Pydantic / 映射 / 序列 → JSON 值（交换文档里透传的开放结构用，例如素材出处）。"""
     if value is None or isinstance(value, str | int | float | bool):
         return value
@@ -528,102 +537,118 @@ def build_script_document(
     return doc
 
 
-# ====================================================================== 取数（只读，经 repos）
-def world_view(repos: ExportRepos) -> WorldRepos:
-    """同一个仓储容器，以 world 用例的端口类型交出去（``acts`` 等的声明与 timeline / channel 不同，需显式转换）。"""
-    return cast("WorldRepos", repos)
+# ====================================================================== 取数（只读，经仓储）
+class ExportProjectionService(BaseService):
+    """经仓储与 world / timeline 的查询取齐投影输入（只读路径：不开写事务，WAL 快照保证一致）。"""
 
+    acts: ActRepository
+    act_records: ActRecordReader
+    annotations: AnnotationReader
+    branches: BranchRepository
+    channels: ChannelRepository
+    entities: EntityRepository
+    events: EventRepository
+    facts: FactRepository
+    media_assets: MediaExportReader
+    seats: SeatRepository
+    sub_channels: SubChannelRepository
+    terminations: TerminationRepository
+    timelines: TimelineRepository
+    worlds: WorldRepository
+    timeline_service: TimelineService
+    world_query_service: WorldQueryService
 
-async def _born_map(repos: ExportRepos, act_ids: Sequence[str]) -> dict[str, BornInfo]:
-    ids = [a for a in dict.fromkeys(act_ids) if a]
-    if not ids:
-        return {}
-    acts = list(await repos.acts.by_ids(ids))
-    names: dict[str, str] = {}
-    for bid in {a.branch_id for a in acts}:
-        b = await repos.branches.get(bid)
-        if b is not None:
-            names[bid] = b.name
-    return {a.id: BornInfo(act_depth=a.depth, branch_name=names.get(a.branch_id)) for a in acts}
+    async def _born_map(self, act_ids: Sequence[str]) -> dict[str, BornInfo]:
+        ids = [a for a in dict.fromkeys(act_ids) if a]
+        if not ids:
+            return {}
+        acts = list(await self.acts.by_ids(ids))
+        names: dict[str, str] = {}
+        for bid in {a.branch_id for a in acts}:
+            b = await self.branches.get(bid)
+            if b is not None:
+                names[bid] = b.name
+        return {a.id: BornInfo(act_depth=a.depth, branch_name=names.get(a.branch_id)) for a in acts}
 
-
-async def load_assets(
-    repos: ExportRepos,
-    world_id: str,
-    include: IncludeMedia,
-    *,
-    act_ids: Sequence[str] = (),
-    channel_id: str | None = None,
-) -> list[ExportAssetView]:
-    if include == "none":
-        return []
-    items = list(
-        await repos.media_assets.assets_for_export(
-            world_id, act_ids=list(act_ids), channel_id=channel_id, include=include
+    async def load_assets(
+        self,
+        world_id: str,
+        include: IncludeMedia,
+        *,
+        act_ids: Sequence[str] = (),
+        channel_id: str | None = None,
+    ) -> list[ExportAssetView]:
+        if include == "none":
+            return []
+        items = list(
+            await self.media_assets.assets_for_export(
+                world_id, act_ids=list(act_ids), channel_id=channel_id, include=include
+            )
         )
-    )
-    logger.debug("assets for export world=%s include=%s → %d", world_id, include, len(items))
-    return items
+        logger.debug("assets for export world=%s include=%s → %d", world_id, include, len(items))
+        return items
 
+    async def gather_module(self, world_id: str, *, include_media: IncludeMedia = "all") -> ModuleInputs:
+        w = await self.worlds.get(world_id)
+        if w is None:
+            raise NotFound("world", world_id)
+        facts = await self.world_query_service.module_facts_query(world_id)
+        entities = list(await self.entities.list(world_id, include_archived=True))
+        born = await self._born_map([f.born_act_id for f in facts if f.born_act_id])
+        assets = await self.load_assets(world_id, include_media)
+        logger.debug(
+            "module inputs gathered world=%s entities=%d facts=%d assets=%d",
+            world_id,
+            len(entities),
+            len(facts),
+            len(assets),
+        )
+        return ModuleInputs(world=w, entities=entities, facts=facts, born=born, assets=assets)
 
-async def gather_module(repos: ExportRepos, world_id: str, *, include_media: IncludeMedia = "all") -> ModuleInputs:
-    w = await repos.worlds.get(world_id)
-    if w is None:
-        raise NotFound("world", world_id)
-    facts = await module_facts_query(world_view(repos), world_id)
-    entities = list(await repos.entities.list(world_id, include_archived=True))
-    born = await _born_map(repos, [f.born_act_id for f in facts if f.born_act_id])
-    assets = await load_assets(repos, world_id, include_media)
-    logger.debug(
-        "module inputs gathered world=%s entities=%d facts=%d assets=%d",
-        world_id,
-        len(entities),
-        len(facts),
-        len(assets),
-    )
-    return ModuleInputs(world=w, entities=entities, facts=facts, born=born, assets=assets)
-
-
-async def gather_script(repos: ExportRepos, branch_id: str, *, include_media: IncludeMedia = "all") -> ScriptInputs:
-    branch = await get_branch(repos, branch_id)
-    ch = await repos.channels.get(branch.channel_id)
-    if ch is None:
-        raise NotFound("channel", branch.channel_id)
-    w = await repos.worlds.get(ch.world_id)
-    if w is None:
-        raise NotFound("world", ch.world_id)
-    lineage = [a for a in await branch_lineage(repos, branch_id, committed_only=True) if a.status == "committed"]
-    lin_ids = [a.id for a in lineage]
-    timeline = await repos.timelines.get(ch.id)
-    facts = list(await repos.facts.by_world(w.id, layer="world")) + list(
-        await repos.facts.by_world(w.id, layer="channel", channel_id=ch.id)
-    )
-    terms = list(await repos.terminations.for_facts([f.id for f in facts]))
-    fol = facts_on_lineage(facts, terms, ch.id, lineage)
-    records: dict[str, ActRecordView] = dict(await repos.act_records.by_ids(lin_ids)) if lin_ids else {}
-    annotations = list(await repos.annotations.for_acts(ch.id, lin_ids)) if lin_ids else []
-    inputs = ScriptInputs(
-        world=w,
-        entities=list(await repos.entities.list(w.id, include_archived=True)),
-        channel=ch,
-        branch=branch,
-        canon_branch_id=timeline.canon_branch_id if timeline else None,
-        seats=list(await repos.seats.by_channel(ch.id)),
-        lineage=lineage,
-        records=records,
-        events=list(await repos.events.by_acts(lin_ids)) if lin_ids else [],
-        sub_channels=list(await repos.sub_channels.by_acts(lin_ids)) if lin_ids else [],
-        facts=fol,
-        born=await _born_map(repos, [x.fact.born_act_id for x in fol if x.fact.born_act_id]),
-        annotations=annotations,
-        assets=await load_assets(repos, w.id, include_media, act_ids=lin_ids, channel_id=ch.id),
-    )
-    logger.debug(
-        "script inputs gathered branch=%s acts=%d facts=%d events=%d annotations=%d",
-        branch_id,
-        len(lineage),
-        len(fol),
-        len(inputs.events),
-        len(annotations),
-    )
-    return inputs
+    async def gather_script(self, branch_id: str, *, include_media: IncludeMedia = "all") -> ScriptInputs:
+        branch = await self.timeline_service.get_branch(branch_id)
+        ch = await self.channels.get(branch.channel_id)
+        if ch is None:
+            raise NotFound("channel", branch.channel_id)
+        w = await self.worlds.get(ch.world_id)
+        if w is None:
+            raise NotFound("world", ch.world_id)
+        lineage = [
+            a
+            for a in await self.timeline_service.branch_lineage(branch_id, committed_only=True)
+            if a.status == "committed"
+        ]
+        lin_ids = [a.id for a in lineage]
+        timeline = await self.timelines.get(ch.id)
+        facts = list(await self.facts.by_world(w.id, layer="world")) + list(
+            await self.facts.by_world(w.id, layer="channel", channel_id=ch.id)
+        )
+        terms = list(await self.terminations.for_facts([f.id for f in facts]))
+        fol = facts_on_lineage(facts, terms, ch.id, lineage)
+        records: dict[str, ActRecordView] = dict(await self.act_records.by_ids(lin_ids)) if lin_ids else {}
+        annotations = list(await self.annotations.for_acts(ch.id, lin_ids)) if lin_ids else []
+        inputs = ScriptInputs(
+            world=w,
+            entities=list(await self.entities.list(w.id, include_archived=True)),
+            channel=ch,
+            branch=branch,
+            canon_branch_id=timeline.canon_branch_id if timeline else None,
+            seats=list(await self.seats.by_channel(ch.id)),
+            lineage=lineage,
+            records=records,
+            events=list(await self.events.by_acts(lin_ids)) if lin_ids else [],
+            sub_channels=list(await self.sub_channels.by_acts(lin_ids)) if lin_ids else [],
+            facts=fol,
+            born=await self._born_map([x.fact.born_act_id for x in fol if x.fact.born_act_id]),
+            annotations=annotations,
+            assets=await self.load_assets(w.id, include_media, act_ids=lin_ids, channel_id=ch.id),
+        )
+        logger.debug(
+            "script inputs gathered branch=%s acts=%d facts=%d events=%d annotations=%d",
+            branch_id,
+            len(lineage),
+            len(fol),
+            len(inputs.events),
+            len(annotations),
+        )
+        return inputs

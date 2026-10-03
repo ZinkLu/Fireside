@@ -1,8 +1,8 @@
 """ScriptImporter（P2，11-import.md §4.6）：剧本 / 模组文本 → 新 channel 的幕、事件与受众 + 待审的设定 / 信念。
 
-- ``prepare(repos, transaction, data, …)``：按规则切场（标题 / 第 N 场 / INT. EXT. / 内景 外景），切不出来再用模型兜底
+- ``prepare(data, …)``：按规则切场（标题 / 第 N 场 / INT. EXT. / 内景 外景），切不出来再用模型兜底
   （事务外）；随后一个短写事务建世界（可选）、channel（编剧写法）、时间线与 job，场次存为块。
-- ``step(repos, transaction, job_id)``：只读取块 → **事务外**抽取一场 → 短写事务：补人物与席位、开草稿幕、写幕内容
+- ``step(job_id)``：只读取块 → **事务外**抽取一场 → 短写事务：补人物与席位、开草稿幕、写幕内容
   （``ActRecordWriter``）、写事件（密谈进私下场次并留降级摘要）、声称 → believes 待审项、叙述确立 → 待审项、定稿。
 - 全部场次完成后给出自检 ``self_check.unexplained``（信息流向无法解释处），不阻塞导入。
 """
@@ -15,28 +15,37 @@ import logging
 import re
 from dataclasses import dataclass, replace
 from pathlib import PurePath
+from typing import TYPE_CHECKING, ClassVar
 
-from fireside_channel.application import channels as ch_app
-from fireside_channel.application.events import append_event, close_sub_channel, open_sub_channel
+from fireside_channel.application.channels import SeatSpec
 from fireside_channel.domain.model import Author, Content
-from fireside_channel.domain.ports import ActCastProvider, EntityProbe
+from fireside_channel.domain.ports import ActCastProvider, EntityProbe, SeatRepository
 from fireside_channel.domain.rules import ACTION_PHRASES
+from fireside_ioc import BaseService
+from fireside_kernel.clock import Clock
 from fireside_kernel.errors import DomainError, ErrorCode, ProviderError
 from fireside_kernel.repositories import TransactionScope
 from fireside_kernel.text import normalize_statement
-from fireside_timeline.application import service as tl
 from fireside_timeline.domain.model import Scene
-from fireside_world.application import entities as ent_app
-from fireside_world.application import worlds as world_app
 from fireside_world.domain.model import Origin
+from fireside_world.domain.ports import EntityRepository
 
-from fireside_import.application.common import NameIndex, get_job, make_item, new_job, progress, world_view
+from fireside_import.application.common import NameIndex, make_item
 from fireside_import.config import ImportConfig
 from fireside_import.domain.errors import invalid, too_large
 from fireside_import.domain.extraction import ExtractionContext, SceneExtraction
 from fireside_import.domain.job import Chunk, ImportItem, ImportJob, ProposedFact, SelfCheck, StructuredByName
 from fireside_import.domain.normalize import decode_text
-from fireside_import.domain.ports import ActRecordWriter, Extractor, ImportRepos
+from fireside_import.domain.ports import ActRecordWriter, Extractor, ImportRepository
+
+if TYPE_CHECKING:
+    from fireside_channel.application.channels import ChannelService
+    from fireside_channel.application.events import ChannelEventService
+    from fireside_timeline.application.service import TimelineService
+    from fireside_world.application.entities import EntityService
+    from fireside_world.application.worlds import WorldService
+
+    from fireside_import.application.common import ImportCommonService
 
 logger = logging.getLogger(__name__)
 
@@ -73,28 +82,31 @@ def split_scenes_by_rules(text: str) -> list[ScenePiece]:
     return out
 
 
-class ScriptImporter:
-    kind = "script"
-    accepts = frozenset({"md", "markdown", "txt"})
+class ScriptImporter(BaseService):
+    """剧本导入器（进程级单例）：切场、逐场抽取并写幕、事件与待审项。"""
 
-    def __init__(
-        self,
-        extractor: Extractor,
-        *,
-        record_writer: ActRecordWriter,
-        cast_provider: ActCastProvider,
-        probe: EntityProbe,
-    ) -> None:
-        self.extractor = extractor
-        self.record_writer = record_writer
-        self.cast_provider = cast_provider
-        self.probe = probe
+    kind: ClassVar[str] = "script"
+    accepts: ClassVar[frozenset[str]] = frozenset({"md", "markdown", "txt"})
+
+    clock: Clock
+    entities: EntityRepository
+    imports: ImportRepository
+    seats: SeatRepository
+    transaction: TransactionScope
+    extractor: Extractor
+    record_writer: ActRecordWriter
+    cast_provider: ActCastProvider
+    probe: EntityProbe
+    import_common_service: ImportCommonService
+    world_service: WorldService
+    entity_service: EntityService
+    channel_service: ChannelService
+    channel_event_service: ChannelEventService
+    timeline_service: TimelineService
 
     # ---------------------------------------------------------------- prepare
     async def prepare(
         self,
-        repos: ImportRepos,
-        transaction: TransactionScope,
         data: bytes,
         *,
         filename: str,
@@ -126,29 +138,26 @@ class ScriptImporter:
                 logger.warning("model scene split failed; using rule-based split", exc_info=True)
         if not pieces:
             raise invalid("文件里没有可以读取的场次", {"filename": filename})
-        async with transaction():
-            job = new_job(
-                repos, kind="script", mode="new_channel", filename=filename, data=data, mime="text/plain", title=title
+        async with self.transaction():
+            job = self.import_common_service.new_job(
+                kind="script", mode="new_channel", filename=filename, data=data, mime="text/plain", title=title
             )
-            wv = world_view(repos)
             if world_id:
-                await world_app.get_world(wv, world_id)
+                await self.world_service.get_world(world_id)
             else:
                 world_id = (
-                    await world_app.create_world(
-                        wv,
+                    await self.world_service.create_world(
                         name=title or PurePath(filename).stem or "导入的剧本",
                         origin=Origin(kind="imported", source_ref=job.id),
                     )
                 ).id
-            c = await ch_app.create_channel(
-                repos,
+            c = await self.channel_service.create_channel(
                 self.probe,
                 world_id=world_id,
                 title=title or PurePath(filename).stem or "导入的剧本",
                 preset="screenwriter",
             )
-            t = await tl.ensure_timeline(repos, c.id)
+            t = await self.timeline_service.ensure_timeline(c.id)
             job = replace(
                 job,
                 world_id=world_id,
@@ -157,9 +166,9 @@ class ScriptImporter:
                 stats=replace(job.stats, chunks_total=len(pieces)),
                 self_check=SelfCheck(),
             )
-            job = job.to("parsing", repos.clock.now())
-            await repos.imports.add_job(job)
-            await repos.imports.upsert_chunks(
+            job = job.to("parsing", self.clock.now())
+            await self.imports.add_job(job)
+            await self.imports.upsert_chunks(
                 [
                     Chunk(
                         job_id=job.id,
@@ -171,24 +180,24 @@ class ScriptImporter:
                     for i, p in enumerate(pieces)
                 ]
             )
-            progress(repos, job, "parsing")
+            self.import_common_service.progress(job, "parsing")
         logger.info(
             "script import prepared job=%s world=%s channel=%s scenes=%d", job.id, world_id, job.channel_id, len(pieces)
         )
         return job
 
     # ---------------------------------------------------------------- step
-    async def step(self, repos: ImportRepos, transaction: TransactionScope, job_id: str) -> bool:
-        job = await get_job(repos, job_id)
+    async def step(self, job_id: str) -> bool:
+        job = await self.import_common_service.get_job(job_id)
         if job.status != "parsing":
             return False
-        chunk = await repos.imports.next_pending_chunk(job_id)
-        known = tuple(e.name for e in await repos.entities.list(job.world_id)) if chunk and job.world_id else ()
+        chunk = await self.imports.next_pending_chunk(job_id)
+        known = tuple(e.name for e in await self.entities.list(job.world_id)) if chunk and job.world_id else ()
         if chunk is None:
-            async with transaction():
-                cur = (await get_job(repos, job_id)).to("proposed", repos.clock.now())
-                await repos.imports.update_job(cur)
-                progress(repos, cur, "proposed")
+            async with self.transaction():
+                cur = (await self.import_common_service.get_job(job_id)).to("proposed", self.clock.now())
+                await self.imports.update_job(cur)
+                self.import_common_service.progress(cur, "proposed")
             logger.info(
                 "script import finished job=%s unexplained=%d",
                 job_id,
@@ -203,63 +212,61 @@ class ScriptImporter:
             x = await self.extractor.extract_scene(chunk.text, ctx)  # 模型调用：不在写事务内
         except ProviderError as exc:
             if exc.code != ErrorCode.E_MODEL_OUTPUT_INVALID:
-                async with transaction():
-                    await repos.imports.update_job(
-                        (await get_job(repos, job_id)).failed(
-                            repos.clock.now(), exc.code.value, exc.message, chunk.index
+                async with self.transaction():
+                    await self.imports.update_job(
+                        (await self.import_common_service.get_job(job_id)).failed(
+                            self.clock.now(), exc.code.value, exc.message, chunk.index
                         )
                     )
                 logger.warning("script job=%s provider failure at scene=%d (%s)", job_id, chunk.index, exc.code)
                 return False
-            return await self._chunk_failed(repos, transaction, job_id, chunk, exc.message)
+            return await self._chunk_failed(job_id, chunk, exc.message)
         except (DomainError, ValueError) as exc:
-            return await self._chunk_failed(repos, transaction, job_id, chunk, str(exc))
-        async with transaction():
-            await self._write(repos, job_id, chunk, x)
+            return await self._chunk_failed(job_id, chunk, str(exc))
+        async with self.transaction():
+            await self._write(job_id, chunk, x)
         return True
 
-    async def _chunk_failed(
-        self, repos: ImportRepos, transaction: TransactionScope, job_id: str, chunk: Chunk, error: str
-    ) -> bool:
-        async with transaction():
-            await repos.imports.mark_chunk(job_id, chunk.index, "failed", error[:500])
-            cur = (await get_job(repos, job_id)).with_stats(repos.clock.now(), chunks_failed=1, extract_calls=1)
-            await repos.imports.update_job(cur)
-            progress(repos, cur, "parsing")
+    async def _chunk_failed(self, job_id: str, chunk: Chunk, error: str) -> bool:
+        async with self.transaction():
+            await self.imports.mark_chunk(job_id, chunk.index, "failed", error[:500])
+            cur = (await self.import_common_service.get_job(job_id)).with_stats(
+                self.clock.now(), chunks_failed=1, extract_calls=1
+            )
+            await self.imports.update_job(cur)
+            self.import_common_service.progress(cur, "parsing")
         logger.warning("script scene failed job=%s scene=%d: %s", job_id, chunk.index, error[:200])
         return True
 
     # ---------------------------------------------------------------- write
-    async def _ensure_seat(
-        self, repos: ImportRepos, job: ImportJob, names: NameIndex, seats: dict[str, str], name: str
-    ) -> str:
+    async def _ensure_seat(self, job: ImportJob, names: NameIndex, seats: dict[str, str], name: str) -> str:
         world_id, channel_id = _job_targets(job)
         eid = names.resolve(name)
         if eid is None or names.kind_of.get(eid) != "character":
-            e = await ent_app.create_entity(world_view(repos), world_id, kind="character", name=name)
+            e = await self.entity_service.create_entity(world_id, kind="character", name=name)
             names.add(e.id, e.kind, e.name, e.aliases)
             eid = e.id
             logger.info("script import created character %r id=%s", name, eid)
         if eid not in seats:
-            s = await ch_app.add_seat(repos, self.probe, channel_id, ch_app.SeatSpec(entity_id=eid))
+            s = await self.channel_service.add_seat(self.probe, channel_id, SeatSpec(entity_id=eid))
             seats[eid] = s.id
         return seats[eid]
 
-    async def _write(self, repos: ImportRepos, job_id: str, chunk: Chunk, x: SceneExtraction) -> None:
-        job = await get_job(repos, job_id)
+    async def _write(self, job_id: str, chunk: Chunk, x: SceneExtraction) -> None:
+        job = await self.import_common_service.get_job(job_id)
         world_id, channel_id = _job_targets(job)
         if job.branch_id is None:
             raise invalid("这次导入没有目标线", {"job_id": job_id})
-        now = repos.clock.now()
-        names = NameIndex(await repos.entities.list(world_id))
-        seats = {s.entity_id: s.id for s in await repos.seats.by_channel(channel_id) if s.entity_id}
+        now = self.clock.now()
+        names = NameIndex(await self.entities.list(world_id))
+        seats = {s.entity_id: s.id for s in await self.seats.by_channel(channel_id) if s.entity_id}
         present_names = list(
             dict.fromkeys([*x.present, *(ln.speaker for ln in x.lines if ln.speaker and ln.kind != "narration")])
         )
-        present = [await self._ensure_seat(repos, job, names, seats, n) for n in present_names]
+        present = [await self._ensure_seat(job, names, seats, n) for n in present_names]
         title = x.title or (chunk.section_path[0] if chunk.section_path else f"第{chunk.index + 1}场")
-        act = await tl.open_draft(
-            repos, job.branch_id, title=title, scene=Scene(time=x.time, place=x.place), reason="rehearsal"
+        act = await self.timeline_service.open_draft(
+            job.branch_id, title=title, scene=Scene(time=x.time, place=x.place), reason="rehearsal"
         )
         await self.record_writer.write(act.id, direction_text=title, present_seat_ids=present)
         cp = self.cast_provider
@@ -267,8 +274,8 @@ class ScriptImporter:
         private = x.is_private and len(present) >= 2
         if private:
             sub_id = (
-                await open_sub_channel(
-                    repos, cp, channel_id=channel_id, act_id=act.id, kind="private", member_seat_ids=present
+                await self.channel_event_service.open_sub_channel(
+                    cp, channel_id=channel_id, act_id=act.id, kind="private", member_seat_ids=present
                 )
             ).id
         for ln in x.lines:
@@ -276,10 +283,9 @@ class ScriptImporter:
                 author = Author.driver()
                 kind = "narration"
             else:
-                author = Author.seat(await self._ensure_seat(repos, job, names, seats, ln.speaker))
+                author = Author.seat(await self._ensure_seat(job, names, seats, ln.speaker))
                 kind = ln.kind
-            await append_event(
-                repos,
+            await self.channel_event_service.append_event(
                 cp,
                 channel_id=channel_id,
                 act_id=act.id,
@@ -289,7 +295,7 @@ class ScriptImporter:
                 sub_channel_id=sub_id,
             )
         if sub_id:
-            await close_sub_channel(repos, cp, self.probe, sub_id, action_phrase=ACTION_PHRASES[0])
+            await self.channel_event_service.close_sub_channel(cp, self.probe, sub_id, action_phrase=ACTION_PHRASES[0])
         items: list[ImportItem] = []
         for c in x.claims:
             p = ProposedFact(
@@ -321,15 +327,15 @@ class ScriptImporter:
                 born_act_id=act.id,
             )
             items.append(make_item(job, now, fact=p, chunk_index=chunk.index, source_excerpt=n.statement))
-        await repos.imports.add_items(items)
-        await tl.commit_check(repos, act.id)
-        await tl.commit_apply(repos, act.id)
+        await self.imports.add_items(items)
+        await self.timeline_service.commit_check(act.id)
+        await self.timeline_service.commit_apply(act.id)
         sc = _self_check(job.self_check or SelfCheck(), x, audience=present_names, scene_no=chunk.index + 1)
-        await repos.imports.mark_chunk(job_id, chunk.index, "done")
+        await self.imports.mark_chunk(job_id, chunk.index, "done")
         cur = replace(job, self_check=sc).with_stats(now, chunks_done=1, extract_calls=1, items_proposed=len(items))
         cur = replace(cur, cursor=replace(cur.cursor, next_chunk_index=chunk.index + 1))
-        await repos.imports.update_job(cur)
-        progress(repos, cur, "parsing")
+        await self.imports.update_job(cur)
+        self.import_common_service.progress(cur, "parsing")
         logger.info(
             "script scene done job=%s scene=%d act=%s private=%s lines=%d items=%d",
             job_id,
