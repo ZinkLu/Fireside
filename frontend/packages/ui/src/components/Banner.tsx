@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 export interface BannerProps {
-  tone?: "muted" | "danger" | "info";
+  tone?: "muted" | "danger" | "success" | "warning" | "info";
   children?: ReactNode;
   action?: ReactNode;
 }

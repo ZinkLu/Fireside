@@ -1,0 +1,7 @@
+.fs-number-input { display: inline-flex; align-items: stretch; position: relative; min-width: 0; max-width: 100%; }
+.fs-number-input > input[type="number"] { appearance: textfield; width: 100%; min-width: 0; padding-right: 36px; }
+.fs-number-input > input::-webkit-inner-spin-button, .fs-number-input > input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.fs-number-actions { display: flex; flex-direction: column; position: absolute; right: 1px; top: 1px; bottom: 1px; width: 29px; border-left: 1px solid var(--fs-color-border); border-radius: 0 var(--fs-radius-md) var(--fs-radius-md) 0; overflow: hidden; }
+.fs-number-actions > button { border: 0; border-radius: 0; padding: 0; min-height: 0; flex: 1; line-height: 1; font-size: 12px; color: var(--fs-color-muted); background: transparent; }
+.fs-number-actions > button + button { border-top: 1px solid var(--fs-color-border); }
+.fs-field .fs-number-input, .form-grid .fs-number-input { width: 100%; }

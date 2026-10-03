@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { ModalSurface } from "./ModalSurface";
 
 export interface DialogProps {
   open: boolean;
@@ -9,30 +10,7 @@ export interface DialogProps {
   closeLabel?: string;
 }
 
-/** 原生 <dialog> 模态：Esc 关闭、焦点陷阱由浏览器提供。 */
+/** Themed modal surface with shared focus, Escape and background isolation. */
 export function Dialog({ open, title, onClose, children, footer, closeLabel = "关闭" }: DialogProps) {
-  const titleId = useId();
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    if (open && !el.open) el.showModal();
-    if (!open && el.open) el.close();
-  }, [open]);
-  return (
-    <dialog aria-labelledby={title ? titleId : undefined} ref={ref} onClose={onClose} onCancel={onClose}>
-      {open ? (
-        <>
-          <header>
-            {title ? <h2 id={titleId}>{title}</h2> : null}
-            <button type="button" onClick={onClose}>
-              {closeLabel}
-            </button>
-          </header>
-          <div>{children}</div>
-          {footer ? <footer>{footer}</footer> : null}
-        </>
-      ) : null}
-    </dialog>
-  );
+  return <ModalSurface open={open} title={title} onClose={onClose} footer={footer} closeLabel={closeLabel}>{children}</ModalSurface>;
 }

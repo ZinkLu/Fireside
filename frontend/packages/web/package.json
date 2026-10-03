@@ -16,7 +16,8 @@
     "@fireside/api-client": "workspace:*",
     "@fireside/domain": "workspace:*",
     "@tanstack/react-query": "^5.90.0",
-    "react-router": "^7.9.0"
+    "react-router": "^7.9.0",
+    "@fireside/theme": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

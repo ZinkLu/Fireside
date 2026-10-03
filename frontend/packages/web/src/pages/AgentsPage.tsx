@@ -1,7 +1,7 @@
 // glossary-exception: 档案里可覆盖"模型"（D-057），与全局设置页同一例外。
 import type { AgentProfile, AgentRole, MonologueMode, ToolCall } from "@fireside/api-client";
 import { AGENT_TOOLS_BY_ROLE, terms } from "@fireside/domain";
-import { Badge, Button, Field, List, MultiCheck, Select, Tabs, TextArea, TextInput } from "@fireside/ui";
+import { Badge, Button, Field, List, MultiCheck, Select, Tabs, TextArea, TextInput, Collapsible } from "@fireside/ui";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useAgentProfiles, useAgentTrace, useAgentTraces } from "../entities/agents";
@@ -28,7 +28,7 @@ function ToolCallList({ calls }: { calls: ToolCall[] }) {
         <>
           {toolLabel(t.name)}（{t.name}）{t.ms ? ` · ${String(t.ms)}ms` : ""}
           {t.error ? ` · 出错：${t.error}` : ""}
-          <details><summary>调用参数</summary><pre>{json(t.args ?? {})}</pre></details>
+          <Collapsible  summary={<>调用参数</>}><pre>{json(t.args ?? {})}</pre></Collapsible>
           {t.result_preview ? <pre>{t.result_preview}</pre> : null}
         </>
       )}
@@ -107,7 +107,7 @@ function ProfileForm({ channelId, profile, title }: { channelId: string; profile
       <Field label="额外要求">
         <TextArea value={instructions} onChange={setInstructions} rows={3} placeholder="写下需要始终遵循的行为边界或创作要求。" />
       </Field>
-      <details><summary>工具、模型与演出细节</summary><div className="stack">
+      <Collapsible  summary={<>工具、模型与演出细节</>}><div className="stack">
       <Field label={terms.agentModel} hint={`留空 = ${terms.followTemplate}；现在实际用：${profile.effective_model ?? terms.modelDefaults}`}>
         <ModelInput value={model} onChange={setModel} placeholder={terms.followTemplate} />
       </Field>
@@ -132,11 +132,11 @@ function ProfileForm({ channelId, profile, title }: { channelId: string; profile
       <Field label="每回合工具调用上限" hint="0–16">
         <TextInput type="number" min={0} max={16} value={maxToolCalls} onChange={setMaxToolCalls} />
       </Field>
-      </div></details>
-      <details>
-        <summary>{terms.effectiveSystemPrompt}（只读 · 基础指令 → 角色模板 → 本档案；按已保存的内容）</summary>
+      </div></Collapsible>
+      <Collapsible  summary={<>{terms.effectiveSystemPrompt}（只读 · 基础指令 → 角色模板 → 本档案；按已保存的内容）</>}>
+
         <pre>{profile.effective_system_prompt || "（空）"}</pre>
-      </details>
+      </Collapsible>
       <p>
         <Button className="button-primary" disabled={!valid} loading={save.isPending} onClick={submit}>保存角色档案</Button>{" "}
         <ConfirmButton
@@ -171,12 +171,12 @@ function TraceDetail({ id }: { id: string }) {
           <ToolCallList calls={t.tool_calls} />
           <h4>{terms.eventKind.inner_monologue}</h4>
           <Monologues items={t.inner_monologues} />
-          <details><summary>完整输出</summary><pre>{json(t.output ?? null)}</pre></details>
+          <Collapsible  summary={<>完整输出</>}><pre>{json(t.output ?? null)}</pre></Collapsible>
           {t.messages ? (
-            <details>
-              <summary>完整消息（{t.messages.length} 条）</summary>
+            <Collapsible  summary={<>完整消息（{t.messages.length} 条）</>}>
+
               <pre>{json(t.messages)}</pre>
-            </details>
+            </Collapsible>
           ) : null}
         </div>
       )}
@@ -200,6 +200,6 @@ export function AgentsPage() {
   const [selected, setSelected] = useState("");
   return <main className="page agents-page"><header className="page-header"><div><h1>角色配置</h1></div><Link to="/settings?section=agents">管理全局角色模板 →</Link></header><Tabs value={tab} onChange={setTab} items={[{ key: "profiles", label: "角色档案" }, { key: "traces", label: "演出记录" }]}>{tab === "profiles" ? <QueryState q={profiles}>{(items) => {
     const active = items.find((p) => p.id === selected) ?? items.at(0);
-    return active ? <div className="settings-layout"><aside className="settings-nav" aria-label="选择角色">{items.map((p) => <button key={p.id} type="button" aria-pressed={active.id === p.id} onClick={() => { setSelected(p.id); }}><strong>{p.seat_id ? seatName(p.seat_id) : terms.agentRole[p.role]}</strong><small>{terms.agentRole[p.role]} · {p.persisted ? "已自定义" : "默认档案"}</small></button>)}</aside><div className="settings-content"><ProfileForm key={`${active.id}:${String(active.version)}:${String(active.persisted)}`} channelId={channelId} profile={active} title={`${terms.agentRole[active.role]}${active.seat_id ? ` · ${seatName(active.seat_id)}` : ""}`} /></div></div> : <div className="empty-state"><h2>暂无角色档案</h2><Link to={`/channels/${channelId}/settings`}>角色席位 →</Link></div>;
+    return active ? <div className="settings-layout"><aside className="settings-nav" aria-label="选择角色">{items.map((p) => <Button key={p.id} type="button" aria-pressed={active.id === p.id} onClick={() => { setSelected(p.id); }}><strong>{p.seat_id ? seatName(p.seat_id) : terms.agentRole[p.role]}</strong><small>{terms.agentRole[p.role]} · {p.persisted ? "已自定义" : "默认档案"}</small></Button>)}</aside><div className="settings-content"><ProfileForm key={`${active.id}:${String(active.version)}:${String(active.persisted)}`} channelId={channelId} profile={active} title={`${terms.agentRole[active.role]}${active.seat_id ? ` · ${seatName(active.seat_id)}` : ""}`} /></div></div> : <div className="empty-state"><h2>暂无角色档案</h2><Link to={`/channels/${channelId}/settings`}>角色席位 →</Link></div>;
   }}</QueryState> : <TraceList channelId={channelId} seatName={seatName} />}</Tabs></main>;
 }

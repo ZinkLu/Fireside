@@ -1,4 +1,4 @@
-import { Banner } from "@fireside/ui";
+import { Banner, Button } from "@fireside/ui";
 import { useCallback, useState, type ReactNode } from "react";
 import { NoticeContext, type Notice } from "./notice";
 
@@ -20,9 +20,9 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
           key={n.id}
           tone={n.tone}
           action={
-            <button type="button" onClick={() => { setList((l) => l.filter((x) => x.id !== n.id)); }}>
+            <Button type="button" onClick={() => { setList((l) => l.filter((x) => x.id !== n.id)); }}>
               知道了
-            </button>
+            </Button>
           }
         >
           {n.text}

@@ -1,5 +1,5 @@
 import type { ModelSpec, StylePreset } from "@fireside/api-client";
-import { Button, Dialog, Field, MultiCheck, Select, TextArea, TextInput } from "@fireside/ui";
+import { Button, Dialog, Field, MultiCheck, Select, TextArea, TextInput, Collapsible } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useStylePresets } from "../entities/stylePresets";
@@ -24,7 +24,7 @@ function StyleEditor({ worldId, preset, onClose }: { worldId: string; preset: St
   }, { invalidate: [["stylePresets", worldId]], successText: preset ? "画风已更新" : "新画风已保存", onSuccess: onClose });
   return <Dialog open onClose={onClose} title={preset ? "编辑画风" : "新建画风"} footer={<Button className="button-primary" disabled={!name.trim()} loading={save.isPending} onClick={() => { save.mutate(); }}>保存画风</Button>}>
     <div className="world-form"><Field label="画风名称"><TextInput value={name} onChange={setName} placeholder="例如：水墨、胶片" /></Field><Field label="风格描述" hint="每次生成时，会放在具体描述之前。"><TextArea value={prefix} onChange={setPrefix} placeholder="低饱和水墨，柔和留白，中国水墨风格…" /></Field><Field label="补充描述" hint="放在具体描述之后，用来统一画面细节。"><TextArea value={suffix} onChange={setSuffix} placeholder="自然光线，纸张纹理，保持人物面部细节…" /></Field><Field label="避免出现的内容"><TextInput value={negative} onChange={setNegative} placeholder="例如：文字、水印、过于鲜艳的颜色" /></Field>
-      <details className="world-origin"><summary>生成偏好与参考图</summary><div className="world-form"><Field label="固定使用的模型" hint="留空时，沿用设置中的素材生成安排。"><Select value={model} placeholder="使用默认模型" options={(models.data ?? []).map((m) => ({ value: m.id, label: m.id }))} onChange={setModel} /></Field>{assets.length ? <Field label="作为风格参考的图片"><MultiCheck options={assets.map((a) => ({ value: a.id, label: a.title || "未命名素材" }))} value={references} onChange={setReferences} /></Field> : <p className="world-muted">上传图片后，可以把它们选作画风参考。</p>}</div></details>
+      <Collapsible className="world-origin" summary={<>生成偏好与参考图</>}><div className="world-form"><Field label="固定使用的模型" hint="留空时，沿用设置中的素材生成安排。"><Select value={model} placeholder="使用默认模型" options={(models.data ?? []).map((m) => ({ value: m.id, label: m.id }))} onChange={setModel} /></Field>{assets.length ? <Field label="作为风格参考的图片"><MultiCheck options={assets.map((a) => ({ value: a.id, label: a.title || "未命名素材" }))} value={references} onChange={setReferences} /></Field> : <p className="world-muted">上传图片后，可以把它们选作画风参考。</p>}</div></Collapsible>
     </div>
   </Dialog>;
 }

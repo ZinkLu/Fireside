@@ -11,11 +11,15 @@ export type { TabItem, TabsProps } from "./components/Tabs";
 export { Toggle } from "./components/Toggle";
 export type { ToggleProps } from "./components/Toggle";
 export { Field } from "./components/Field";
+export { ColorInput, type ColorInputProps } from "./components/ColorInput";
+export { RangeInput, type RangeInputProps } from "./components/RangeInput";
 export { TextInput } from "./components/TextInput";
 export type { TextInputProps } from "./components/TextInput";
 export { TextArea } from "./components/TextArea";
 export type { TextAreaProps } from "./components/TextArea";
 export { Select } from "./components/Select";
+export { Combobox } from "./components/Combobox";
+export type { ComboboxOption, ComboboxProps } from "./components/Combobox";
 export type { SelectOption, SelectProps } from "./components/Select";
 export { MultiCheck } from "./components/MultiCheck";
 export { Banner } from "./components/Banner";
@@ -23,3 +27,15 @@ export { Badge } from "./components/Badge";
 export { Table, List } from "./components/Table";
 export type { Column, TableProps } from "./components/Table";
 export { Narration, Speech, Action, InnerThought, StageCue, PrivateInset } from "./components/Script";
+
+export { Checkbox } from "./components/Checkbox";
+export type { CheckboxProps } from "./components/Checkbox";
+
+export { RadioGroup } from "./components/RadioGroup";
+export type { RadioGroupProps } from "./components/RadioGroup";
+
+export { FilePicker } from "./components/FilePicker";
+export type { FilePickerProps } from "./components/FilePicker";
+
+export { AudioPlayer } from "./components/AudioPlayer";
+export type { AudioPlayerProps } from "./components/AudioPlayer";

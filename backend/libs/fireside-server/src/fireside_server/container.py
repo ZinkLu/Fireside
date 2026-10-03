@@ -308,6 +308,11 @@ class Container(ApplicationContainer):
             if report.applied:
                 logger.info("database migrated: %s (backup=%s)", report.applied, report.backup)
         self.db.bind(bus=self.bus, clock=self.clock)
+        if self.config.theme.seed_builtin_templates:
+            from fireside_theme.application import ThemeService
+
+            async with transaction_scope():
+                await (await self.load(ThemeService)).seed_templates()
         await self.broadcaster.start()
         self._started = True
         await self.recover()

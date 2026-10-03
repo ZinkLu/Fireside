@@ -74,15 +74,14 @@ export function StagePage() {
             ) : <HandTray detail={undefined} seats={seats} nameOf={nameOf} />}
           </div>
         </div>
-        <aside className="stage-act-rail" aria-label="场次导航"><span className="creative-label">场次</span>{model.screen.data?.acts.map((block) => <button key={block.act.id} type="button" className={block.act.id === selectedActId ? "is-current" : ""} title={block.act.title ?? actDepthLabel(block.act.depth)} onClick={() => {
+        <aside className="stage-act-rail" aria-label="场次导航"><span className="creative-label">场次</span>{model.screen.data?.acts.map((block) => <Button key={block.act.id} type="button" className={block.act.id === selectedActId ? "is-current" : ""} title={block.act.title ?? actDepthLabel(block.act.depth)} onClick={() => {
           if (model.isAuthor) setParams({ ...(model.branchId ? { branch: model.branchId } : {}), act: block.act.id });
           else {
             const section = document.getElementById(`act-${block.act.id}`);
-            const disclosure = section?.querySelector<HTMLDetailsElement>(":scope > details");
-            if (disclosure) disclosure.open = true;
+            section?.querySelector<HTMLButtonElement>(':scope > .fs-collapsible > button[aria-expanded="false"]')?.click();
             section?.scrollIntoView({ block: "start" });
           }
-        }}>{String(block.act.depth).padStart(2, "0")}</button>)}</aside>
+        }}>{String(block.act.depth).padStart(2, "0")}</Button>)}</aside>
       </div>
     </main>
   );

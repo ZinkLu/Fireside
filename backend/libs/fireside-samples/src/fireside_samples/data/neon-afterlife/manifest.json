@@ -1,0 +1,10 @@
+{
+  "name": "neon-afterlife",
+  "title": "霓虹后事",
+  "description": "下城区第七层，死亡要授权，永生按月付。一具抵押的遗体、一份零点到期的云端试用、一个差一单就要被格式化的客服 AI。三幕黑色喜剧。",
+  "version": "1.0.0",
+  "min_app_version": "0.1.0",
+  "exchange_file": "world.exchange.json",
+  "first_act_file": "first_act.json",
+  "prerecorded_run_file": "prerecorded_run.json"
+}

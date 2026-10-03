@@ -70,6 +70,7 @@ PREFIXES: Final[dict[str, str]] = {
     "med": "MediaAsset",
     "bnd": "MediaBinding",
     "sty": "StylePreset",
+    "thm": "ThemeTemplate",
     "gen": "GenerationJob",
     "tsk": "Task",
     "agp": "AgentProfile",
@@ -245,3 +246,7 @@ def new_agent_profile_id() -> AgentProfileId:
 
 def new_agent_trace_id() -> AgentTraceId:
     return AgentTraceId(new_id("agt"))
+
+
+def new_theme_template_id() -> str:
+    return new_id("thm")

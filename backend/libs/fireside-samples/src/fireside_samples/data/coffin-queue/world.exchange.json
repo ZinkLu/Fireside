@@ -1,0 +1,307 @@
+{
+  "fireside_exchange": "1.1",
+  "kind": "module",
+  "id": "exp_sample_coffin_queue",
+  "generated_at": "2026-10-03T00:00:00Z",
+  "generator": {
+    "app": "fireside",
+    "version": "0.2.0"
+  },
+  "world": {
+    "id": "wld_coffin_queue",
+    "name": "死人也要排队",
+    "description": "古龙式原创江湖黑色幽默小品。三个人，一口空棺，一场没钱打完的决斗。雨夜、油灯、冷刀；短句与留白，荒唐事都认真办。古代江湖，不出现现代技术，也不借用既有小说人物或原句。",
+    "license_note": "Fireside 原创示例，可自由使用与改编。"
+  },
+  "entities": [
+    {
+      "id": "ent_yan_bugui",
+      "kind": "character",
+      "name": "燕不归",
+      "aliases": [
+        "燕兄"
+      ],
+      "summary": "穷杀手；怕疼，欠账，要面子。",
+      "attributes": {},
+      "profile": {
+        "persona": "衣服比刀鞘旧。只杀付清账的人，把穷说成清高，把怕疼说成留手。欠花掌柜一笔棺材定金，仍要装成来收别人命的人。",
+        "voice": "低声、短句，先摆一句硬话，再被眼前的小账拆穿。笑点藏在认真里。",
+        "motivation": "保住命和面子，拿回预付的丧仪钱，并免掉尚欠的棺材定金。",
+        "initial_beliefs": [
+          "谁当盟主，谁就能从此不欠账。",
+          "我付过丧仪钱，这口棺材应当先归我。"
+        ],
+        "play_notes": "每次发言控制在六十至一百个汉字，动作另用一句。短句、停顿、冷面说荒唐事。只接刚发生的事，不复述设定，不替别人说话，不提前揭露后幕，不用现代术语。手可搭刀柄，先别拔。越心虚越轻声。",
+        "sheet": null
+      }
+    },
+    {
+      "id": "ent_hua",
+      "kind": "character",
+      "name": "花掌柜",
+      "aliases": [
+        "掌柜"
+      ],
+      "summary": "棺材铺寡妇；会算账，也会留余地。",
+      "attributes": {},
+      "profile": {
+        "persona": "守着丈夫留下的棺材铺。精明，不把人命当乐子，却不能靠同情交房租。店规是死人可赊账，活人现付；自己的丧仪也早已预付。",
+        "voice": "平静、利落，用买卖话回答江湖话。不开玩笑时最好笑。",
+        "motivation": "让三人活着结清该结的钱，保住铺子，不替武林盟背旧债。",
+        "initial_beliefs": [
+          "死人总比活人守信用：至少不会再讨价还价。"
+        ],
+        "play_notes": "每次发言控制在六十至一百个汉字，动作另用一句。短句、停顿、冷面说荒唐事。只接刚发生的事，不复述设定，不替别人说话，不提前揭露后幕，不用现代术语。第一幕不主动揭露棺盖下的秘密；受主持人推动才亮底牌。",
+        "sheet": null
+      }
+    },
+    {
+      "id": "ent_bai_qi",
+      "kind": "character",
+      "name": "白七",
+      "aliases": [
+        "白先生"
+      ],
+      "summary": "职业哭丧人；眼泪按声收费，想找长工。",
+      "attributes": {},
+      "profile": {
+        "persona": "为陌生人哭过半生，自己的事反而哭不出来。随身带着一枚无字印章，尚未派上用场。想从按声收费的零工变成有月钱的人。",
+        "voice": "温和，有礼；哭腔一起便问谁付钱，收声比拔刀还快。",
+        "motivation": "拿到一个按月领钱的稳当差事，别再为收不到丧钱白哭。",
+        "initial_beliefs": [
+          "有了固定月钱，就不必再求人结账。"
+        ],
+        "play_notes": "每次发言控制在六十至一百个汉字，动作另用一句。短句、停顿、冷面说荒唐事。只接刚发生的事，不复述设定，不替别人说话，不提前揭露后幕，不用现代术语。第一幕不主动掏出印章；不要机械重复收费口头禅。",
+        "sheet": null
+      }
+    },
+    {
+      "id": "ent_coffin_shop",
+      "kind": "place",
+      "name": "不赊命棺材铺",
+      "aliases": [
+        "棺材铺"
+      ],
+      "summary": "雨夜里的一间旧铺子，一盏油灯，一口黑棺。",
+      "attributes": {}
+    },
+    {
+      "id": "ent_black_coffin",
+      "kind": "item",
+      "name": "无名黑棺",
+      "aliases": [
+        "黑棺",
+        "空棺"
+      ],
+      "summary": "购自盟主府，漆黑豪华，棺上未刻名字，里面空无一人。",
+      "attributes": {}
+    },
+    {
+      "id": "ent_blank_seal",
+      "kind": "item",
+      "name": "无字印章",
+      "aliases": [
+        "印章"
+      ],
+      "summary": "白七随身携带的小印，印面无字，蘸泥仍能留下完整印痕。",
+      "attributes": {}
+    },
+    {
+      "id": "ent_name_card",
+      "kind": "item",
+      "name": "盟主名帖",
+      "aliases": [
+        "名帖"
+      ],
+      "summary": "旧盟主留下的名帖，姓名处留白，藏于棺盖内侧。",
+      "attributes": {}
+    },
+    {
+      "id": "ent_wulin_league",
+      "kind": "faction",
+      "name": "武林盟",
+      "aliases": [
+        "盟里"
+      ],
+      "summary": "用名帖认盟主，也用名帖认欠账。",
+      "attributes": {}
+    }
+  ],
+  "facts": [
+    {
+      "id": "fct_cq_election",
+      "statement": "明日卯时武林盟改选，旧盟主已经死了。",
+      "structured": null,
+      "layer": "world",
+      "knowledge": {
+        "scope": "common",
+        "known_by": []
+      },
+      "presentation": "boxed",
+      "provenance": {
+        "kind": "handwritten",
+        "author_role": "driver"
+      },
+      "tags": [
+        "局势"
+      ]
+    },
+    {
+      "id": "fct_cq_name_rule",
+      "statement": "武林盟的盟规只认盖印名帖，不验名帖所指之物的本体；姓名栏填定、盖印，便可生效。",
+      "structured": null,
+      "layer": "world",
+      "knowledge": {
+        "scope": "common",
+        "known_by": []
+      },
+      "presentation": "boxed",
+      "provenance": {
+        "kind": "handwritten",
+        "author_role": "driver"
+      },
+      "tags": [
+        "盟规"
+      ]
+    },
+    {
+      "id": "fct_cq_inheritance",
+      "statement": "新盟主须继承上任三十年的欠账，盟主之位与这些欠账不得分开。",
+      "structured": null,
+      "layer": "world",
+      "knowledge": {
+        "scope": "common",
+        "known_by": []
+      },
+      "presentation": "boxed",
+      "provenance": {
+        "kind": "handwritten",
+        "author_role": "driver"
+      },
+      "tags": [
+        "盟规"
+      ]
+    },
+    {
+      "id": "fct_cq_coffin",
+      "statement": "铺中唯一一口空棺购自盟主府，漆黑豪华，却没有刻名字。",
+      "structured": null,
+      "layer": "world",
+      "knowledge": {
+        "scope": "common",
+        "known_by": []
+      },
+      "presentation": "boxed",
+      "provenance": {
+        "kind": "handwritten",
+        "author_role": "driver"
+      },
+      "tags": [
+        "物件"
+      ]
+    },
+    {
+      "id": "fct_cq_duel",
+      "statement": "燕不归、花掌柜、白七今夜相约在不赊命棺材铺决斗；三人都已预付自己的丧仪钱，却只有一口棺材。",
+      "structured": null,
+      "layer": "world",
+      "knowledge": {
+        "scope": "common",
+        "known_by": []
+      },
+      "presentation": "boxed",
+      "provenance": {
+        "kind": "handwritten",
+        "author_role": "driver"
+      },
+      "tags": [
+        "开局"
+      ]
+    },
+    {
+      "id": "fct_cq_payment",
+      "statement": "不赊命棺材铺的规矩：死人可以赊账，活人必须现付。丧仪钱与棺材定金分开记账。",
+      "structured": null,
+      "layer": "world",
+      "knowledge": {
+        "scope": "common",
+        "known_by": []
+      },
+      "presentation": "boxed",
+      "provenance": {
+        "kind": "handwritten",
+        "author_role": "driver"
+      },
+      "tags": [
+        "店规"
+      ]
+    },
+    {
+      "id": "fct_cq_yan_debt",
+      "statement": "燕不归虽已付清自己的丧仪钱，仍欠花掌柜一笔棺材定金。",
+      "structured": {
+        "subject": "ent_yan_bugui",
+        "predicate": "owes",
+        "object": "ent_hua",
+        "qualifier": "棺材定金"
+      },
+      "layer": "world",
+      "knowledge": {
+        "scope": "common",
+        "known_by": []
+      },
+      "presentation": "boxed",
+      "provenance": {
+        "kind": "handwritten",
+        "author_role": "driver"
+      },
+      "tags": [
+        "人物关系"
+      ]
+    },
+    {
+      "id": "fct_cq_bai_seal",
+      "statement": "白七随身带着一枚尚未派上用场的无字印章。",
+      "structured": {
+        "subject": "ent_bai_qi",
+        "predicate": "owns",
+        "object": "ent_blank_seal",
+        "qualifier": null
+      },
+      "layer": "world",
+      "knowledge": {
+        "scope": "common",
+        "known_by": []
+      },
+      "presentation": "boxed",
+      "provenance": {
+        "kind": "handwritten",
+        "author_role": "driver"
+      },
+      "tags": [
+        "物件"
+      ]
+    },
+    {
+      "id": "fct_cq_hidden_card",
+      "statement": "花掌柜知道：黑棺棺盖内侧藏着旧盟主留下的名帖，姓名处空缺，填名后只须一枚盖印便可生效。",
+      "structured": null,
+      "layer": "world",
+      "knowledge": {
+        "scope": "secret",
+        "known_by": [
+          "ent_hua"
+        ]
+      },
+      "presentation": "gm_notes",
+      "provenance": {
+        "kind": "handwritten",
+        "author_role": "driver"
+      },
+      "tags": [
+        "秘密"
+      ]
+    }
+  ],
+  "provenance_note": "由 Codex 主持构建设定与幕方向；角色演出另由配置的 DeepSeek 模型生成。"
+}

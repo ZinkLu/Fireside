@@ -43,6 +43,11 @@ if TYPE_CHECKING:
     )
     from fireside_store.repos.rehearsal import SqlActRecordRepository, SqlAdvanceTaskRepository, SqlRunRepository
     from fireside_store.repos.settings import SqlSampleInstallRepository, SqlSettingsRepository
+    from fireside_store.repos.theme import (
+        SqlStoryThemeRepository,
+        SqlThemeContextRepository,
+        SqlThemeTemplateRepository,
+    )
     from fireside_store.repos.timeline import SqlActRepository, SqlBranchRepository, SqlTimelineRepository
     from fireside_store.repos.world import (
         SqlEntityRepository,
@@ -98,6 +103,25 @@ class SqlRepositories:
         from fireside_store.repos.world import SqlFactReferenceRepository
 
         return SqlFactReferenceRepository()
+
+    # ---- theme
+    @cached_property
+    def theme_templates(self) -> SqlThemeTemplateRepository:
+        from fireside_store.repos.theme import SqlThemeTemplateRepository
+
+        return SqlThemeTemplateRepository()
+
+    @cached_property
+    def story_themes(self) -> SqlStoryThemeRepository:
+        from fireside_store.repos.theme import SqlStoryThemeRepository
+
+        return SqlStoryThemeRepository()
+
+    @cached_property
+    def theme_contexts(self) -> SqlThemeContextRepository:
+        from fireside_store.repos.theme import SqlThemeContextRepository
+
+        return SqlThemeContextRepository()
 
     # ---- timeline
     @cached_property

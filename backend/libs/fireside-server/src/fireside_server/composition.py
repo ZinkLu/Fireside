@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from fireside_insight.application import ReminderService
     from fireside_media.application import MediaRestoreService
     from fireside_rehearsal.application import ActService, RepoEntityProbe
+    from fireside_theme.application import ThemeService
     from fireside_timeline.application import TimelineService
 
 logger = logging.getLogger(__name__)
@@ -73,6 +74,7 @@ class CompositionService(BaseService):
     config: FiresideConfig
     channel_service: ChannelService
     timeline_service: TimelineService
+    theme_service: ThemeService
     act_service: ActService
     reminder_service: ReminderService
     view_resolver_service: ViewResolverService
@@ -91,6 +93,7 @@ class CompositionService(BaseService):
         settings: ChannelSettings | None,
         owner_principal_id: str | None,
         trpg_enabled: bool = True,
+        theme_template_id: str | None = None,
     ) -> Channel:
         """一个 UoW：建剧本（驱动席 + 席位 + 矩阵）→ 建版本线（首条分支 = 正传）。"""
         if not trpg_enabled and (preset == "trpg" or (matrix is not None and matrix.adjudication)):
@@ -108,6 +111,9 @@ class CompositionService(BaseService):
             owner_principal_id=owner_principal_id,
         )
         await self.timeline_service.ensure_timeline(c.id)
+        theme = await self.theme_service.ensure(c.id)
+        if theme_template_id is not None:
+            await self.theme_service.apply(c.id, template_id=theme_template_id, expected_revision=theme.revision)
         logger.info("channel with timeline created channel=%s", c.id)
         return c
 

@@ -2,9 +2,24 @@
 
 from unittest.mock import AsyncMock
 
+import pytest
 from fireside_llm.models.spec import Availability
 
 API = "/api/v1/settings/providers"
+
+
+@pytest.mark.parametrize("modality", [None, "image", "audio"])
+def test_media_model_catalog_is_not_interpreted_as_an_asset_id(client, modality):
+    params = {"modality": modality} if modality is not None else {}
+    response = client.get("/api/v1/media/models", params=params)
+
+    assert response.status_code == 200
+    models = response.json()
+    expected_ids = {spec.id for spec, _ in client.container.media_gateway.catalog.list(modality)}
+    assert expected_ids
+    assert {model["id"] for model in models} == expected_ids
+    if modality is not None:
+        assert all(model["modality"] == modality for model in models)
 
 
 def test_provider_update_persists_secret_and_returns_only_mask(client):

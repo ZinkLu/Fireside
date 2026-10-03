@@ -63,6 +63,7 @@ if TYPE_CHECKING:
         RunService,
         SuggestService,
     )
+    from fireside_theme.application import ThemeService
     from fireside_timeline.application import TimelineService
     from fireside_world.application import EntityService, FactService, WorldQueryService, WorldService
 
@@ -468,3 +469,9 @@ def ensure_view_channel(view: View, channel_id: str) -> None:
 
 
 __all__ = ["DomainError", "ErrorCode", "View", "author_view", "get_container", "read", "view_dep", "write"]
+
+
+async def theme_service(c: Container = Depends(get_container)) -> ThemeService:
+    from fireside_theme.application import ThemeService
+
+    return await c.load(ThemeService)

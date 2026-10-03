@@ -13,7 +13,10 @@ Fireside 的展示组件库。**这个包是 PRD §17.1 硬约束的落实点**�
 5. 组件清单跟着 PRD §17.2 的核心界面对象走，不为一次性需求加组件。
 6. **不用浏览器原生控件形态**：
    - `<select>` 禁用 → 用本包的 `Select`（自绘下拉）
-   - `window.prompt` / `window.confirm` / `window.alert` 禁用 → 用本包的 `PromptDialog`（后续按需加 ConfirmDialog）
+   - `window.prompt` / `window.confirm` / `window.alert` 禁用 → 用 `PromptDialog` / `Dialog`，业务确认用 `web` 的 `useConfirmation`
    - 裸 `<input>` / `<textarea>` 只允许出现在本包内部，且必须走 `.ty-input` 等封装样式；
      `web` 里一律用 `TextInput` 等组件
-   - `<button>` 可直接用（已被本包 base.css 全量接管样式）
+   - `web` 中的按钮、折叠区、弹窗、音频播放器一律使用 `Button`、`Collapsible`、`Dialog` / `Drawer`、`AudioPlayer`
+   - 选项用 `Select` / `Combobox`，复选与单选用 `Checkbox` / `MultiCheck` / `RadioGroup`，文件、颜色、范围分别用 `FilePicker`、`ColorInput`、`RangeInput`
+   - 底层 HTML 控件只在本包内部使用，统一绘制外观并保留键盘与辅助技术支持；页面的标题、段落、链接、表格等继续使用语义 HTML
+   - ESLint 检查 `web` 的裸交互标签与浏览器确认框，避免新增页面绕过组件规范

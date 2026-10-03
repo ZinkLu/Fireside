@@ -103,11 +103,11 @@ function EntityIndex({ worldId, editable, branchId, channelId, asSeat = "author"
       return selected ? <div className="entity-wiki-layout">
         <nav className="entity-wiki-index" aria-label="档案索引">
           <div className="entity-wiki-index-label"><span>档案索引</span><span>{visible.length}</span></div>
-          <ul>{visible.map((entity) => <li key={entity.id}><button type="button" aria-current={selected.id === entity.id ? "true" : undefined} onClick={() => { setSelectedId(entity.id); }}>
+          <ul>{visible.map((entity) => <li key={entity.id}><Button type="button" aria-current={selected.id === entity.id ? "true" : undefined} onClick={() => { setSelectedId(entity.id); }}>
             <EntityWikiAvatar entity={entity} />
             <span className="entity-wiki-index-copy"><span><strong>{entity.name}</strong><small>{terms.entityKind[entity.kind]}</small></span><span className="entity-wiki-index-summary">{(entity.summary?.trim() ?? "") || entity.aliases.join("、") || "暂无简介"}</span></span>
             <span className="entity-wiki-index-arrow" aria-hidden>›</span>
-          </button></li>)}</ul>
+          </Button></li>)}</ul>
         </nav>
         <EntityWiki key={selected.id} entity={selected} entities={activeEntities} branchId={branchId} channelId={channelId} asSeat={asSeat} layer={layer} onSelect={selectRelated} onEdit={editable ? () => { setEditing(selected); } : undefined} />
       </div> : <div className="entity-wiki-empty"><h3>{search || kind ? "没有找到相符的档案" : "暂无人物或事物"}</h3>{search || kind ? <><p>试试其他关键词或档案类型。</p><Button onClick={() => { setSearch(""); setKind(""); }}>清除筛选</Button></> : editable ? <Button onClick={() => { setCreating(true); }}>新建档案</Button> : null}</div>;
