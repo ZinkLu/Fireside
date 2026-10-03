@@ -59,6 +59,7 @@ export function applyStreamEvent(qc: QueryClient, channelId: string, asSeat: AsS
   switch (e.type) {
     case "event.appended":
       patchScreens(qc, channelId, asSeat, e.data.payload);
+      inv(["eventGraph", channelId]);
       if (e.data.payload.kind === "request") inv(qk.requests(e.data.payload.act_id));
       break;
     case "run.started":
@@ -83,7 +84,10 @@ export function applyStreamEvent(qc: QueryClient, channelId: string, asSeat: AsS
         }
         if (e.type === "run.failed") cb.onRunFailed?.(run);
       }
-      if (e.type !== "run.started") inv(["act", actId]);
+      if (e.type !== "run.started") {
+        inv(["act", actId]);
+        inv(["eventGraph", channelId]);
+      }
       break;
     }
     case "run.progress":
@@ -113,12 +117,14 @@ export function applyStreamEvent(qc: QueryClient, channelId: string, asSeat: AsS
       if (actId) inv(["act", actId]);
       inv(["subChannel"]);
       if (e.data.payload.summary_event) patchScreens(qc, channelId, asSeat, e.data.payload.summary_event);
+      inv(["eventGraph", channelId]);
       break;
     }
     case "act.committed":
     case "act.opened":
     case "act.discarded":
       inv(["screen", channelId]);
+      inv(["eventGraph", channelId]);
       inv(qk.timeline(channelId));
       inv(["channels"]);
       if (env.act_id) inv(["act", env.act_id]);
@@ -126,6 +132,7 @@ export function applyStreamEvent(qc: QueryClient, channelId: string, asSeat: AsS
     case "branch.created":
     case "branch.updated":
     case "canon.changed":
+      inv(["eventGraph", channelId]);
       inv(qk.timeline(channelId));
       inv(["channels"]);
       break;
@@ -142,6 +149,7 @@ export function applyStreamEvent(qc: QueryClient, channelId: string, asSeat: AsS
       break;
     case "seat.changed": {
       inv(["seats", channelId]);
+      inv(["eventGraph", channelId]);
       const seat = e.data.payload;
       const seatId = seat.id ?? seat.seat_id;
       if (asSeat !== "author" && seatId === asSeat && seat.occupant && seat.occupant.kind !== "human") cb.onSeatLost?.(seatId);
@@ -236,6 +244,7 @@ export function useWorldStream(worldId: string | undefined) {
       else if (e.type === "binding.changed") {
         inv(["bindings"]);
         inv(["entities", worldId]);
+        inv(["eventGraph"]);
       } else if (e.type.startsWith("generation.")) {
         inv(["generations", worldId]);
         if (e.type !== "generation.progress") inv(["media", worldId]);

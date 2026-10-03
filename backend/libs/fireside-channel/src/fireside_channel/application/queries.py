@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound, VisibilityDenied
 
+from fireside_channel.domain.event_graph import (
+    EventGraphEntity,
+    EventGraphOptions,
+    EventGraphSearchContext,
+    EventGraphView,
+    build_event_graph,
+)
 from fireside_channel.domain.model import Event, ScreenAct, SubChannel
 from fireside_channel.domain.ports import EventRepository, SubChannelRepository
 
@@ -44,6 +51,39 @@ class ChannelQueryService(BaseService):
         for e in src:
             grouped.setdefault(e.act_id, []).append(e)
         return [ScreenAct(act_id=a, events=grouped.get(a, [])) for a in act_ids]
+
+    async def event_graph(
+        self,
+        *,
+        branch_id: str,
+        act_ids: Sequence[str],
+        depth_of: Mapping[str, int],
+        entities: Sequence[EventGraphEntity],
+        entity_of_seat: Mapping[str, str],
+        as_seat: str | None = None,
+        options: EventGraphOptions = EventGraphOptions(),
+        search_context: EventGraphSearchContext | None = None,
+    ) -> EventGraphView:
+        # 可见性必须在派生节点、关系、统计与遍历之前裁决（INV-1）。
+        events = await self.visible_events(as_seat, act_ids) if as_seat else await self.author_view_events(act_ids)
+        result = build_event_graph(
+            branch_id=branch_id,
+            events=events,
+            depth_of=depth_of,
+            entities=entities,
+            entity_of_seat=entity_of_seat,
+            options=options,
+            search_context=search_context,
+        )
+        logger.info(
+            "event graph branch=%s seat=%s focus=%s nodes=%d truncated=%s",
+            branch_id,
+            as_seat,
+            options.focus,
+            result.meta.returned_nodes,
+            result.meta.truncated,
+        )
+        return result
 
     async def sub_channel_detail(self, sub_id: str, as_seat: str | None = None) -> SubChannelDetail:
         s = await self.sub_channels.get(sub_id)

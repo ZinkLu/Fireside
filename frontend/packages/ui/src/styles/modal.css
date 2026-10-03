@@ -1,5 +1,5 @@
-.fs-modal-backdrop { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--fs-color-scrim); backdrop-filter: blur(4px); }
-.fs-dialog { width: min(720px, 100%); max-height: calc(100dvh - 48px); display: flex; flex-direction: column; color: var(--fs-color-text); background: var(--fs-color-surface); border: 1px solid var(--fs-color-border); border-radius: var(--fs-radius-lg); box-shadow: var(--fs-shadow-lg); outline: none; min-width: 0; }
+.fs-modal-backdrop { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--fs-color-scrim); backdrop-filter: blur(4px); animation: fs-fade-in var(--fs-duration-fast) var(--fs-ease-standard); }
+.fs-dialog { width: min(720px, 100%); max-height: calc(100dvh - 48px); display: flex; flex-direction: column; color: var(--fs-color-text); background: var(--fs-color-surface); border: 1px solid var(--fs-color-border); border-radius: var(--fs-radius-lg); box-shadow: var(--fs-shadow-lg); outline: none; min-width: 0; animation: fs-enter var(--fs-duration-normal) var(--fs-ease-enter); }
 .fs-dialog > header { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 20px 24px; border-bottom: 1px solid var(--fs-color-border); flex-shrink: 0; }
 .fs-dialog > header h2 { margin: 0; font-size: var(--fs-font-size-xl); }
 .fs-dialog > header > button { background: transparent; border-color: transparent; padding: 5px 8px; flex-shrink: 0; }
@@ -7,5 +7,5 @@
 .fs-dialog-content { overflow: auto; padding: 24px; min-height: 0; overscroll-behavior: contain; }
 .fs-dialog > footer { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; padding: 16px 24px; border-top: 1px solid var(--fs-color-border); flex-shrink: 0; }
 .fs-modal-backdrop.is-drawer { padding: 0; justify-content: flex-end; }
-.fs-dialog.fs-drawer { height: 100dvh; max-height: 100dvh; width: min(560px, 100%); border-radius: var(--fs-radius-lg) 0 0 var(--fs-radius-lg); }
+.fs-dialog.fs-drawer { height: 100dvh; max-height: 100dvh; width: min(560px, 100%); border-radius: var(--fs-radius-lg) 0 0 var(--fs-radius-lg); animation-name: fs-drawer-enter; }
 @media (max-width: 600px) { .fs-modal-backdrop { padding: 12px; } .fs-dialog { max-height: calc(100dvh - 24px); } .fs-dialog > header, .fs-dialog > footer { padding: 16px; } .fs-dialog-content { padding: 18px 16px; } }

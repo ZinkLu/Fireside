@@ -178,9 +178,61 @@ export interface GraphView {
     modality?: "asserted" | "believed";
     own?: boolean | null;
   }[];
-  event_edges: { event_id: EventId; subject: EntityId; predicate: string; object: EntityId | { literal: string }; depth?: number }[];
+  event_edges: { event_id: EventId; subject: EntityId; predicate: string; object: EntityId | { literal: string }; at?: number }[];
   conflicts: Record<string, unknown>[];
   as_entity?: EntityId | null;
+}
+
+/** Permission-filtered temporal graph. Only explicit relationships are represented. */
+export type EventGraphEdgeKind = "chronological" | "participation" | "relation";
+export interface EventGraphNode {
+  id: string;
+  kind: "event" | "entity";
+  label: string;
+  event_id?: EventId | null;
+  act_id?: ActId | null;
+  depth?: number | null;
+  seq?: number | null;
+  event_kind?: EventKind | null;
+  text?: string | null;
+  entity_kind?: EntityKind | null;
+  avatar_ref?: MediaId | null;
+}
+export interface EventGraphEdge {
+  id: string;
+  source: string;
+  target: string;
+  kind: EventGraphEdgeKind;
+  label: string;
+  event_id?: EventId | null;
+  predicate?: string | null;
+}
+export interface EventGraphView {
+  schema_version: 1;
+  branch_id: BranchId;
+  nodes: EventGraphNode[];
+  edges: EventGraphEdge[];
+  meta: {
+    total_nodes: number;
+    total_edges: number;
+    returned_nodes: number;
+    returned_edges: number;
+    truncated: boolean;
+    focus: string | null;
+    hops: number;
+  };
+}
+export interface EventGraphParams {
+  q?: string;
+  kind?: string;
+  author?: string;
+  focus?: string;
+  hops?: number;
+  direction?: "both" | "incoming" | "outgoing";
+  edge_kinds?: EventGraphEdgeKind[];
+  from_depth?: number;
+  to_depth?: number;
+  limit?: number;
 }
 
 // ───────── channel ─────────

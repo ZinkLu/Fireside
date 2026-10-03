@@ -1,6 +1,6 @@
 import type {
   ActDetailRestricted, AnyActDetail, Annotation, ChannelSettings, ChannelSummary, Comparison, Conflict, Diagnostics,
-  Event, Me, PermissionMatrix, ScreenView, Seat, SlotView, TimelineView, UsageAggregate,
+  Event, EventGraphParams, EventGraphView, Me, PermissionMatrix, ScreenView, Seat, SlotView, TimelineView, UsageAggregate,
 } from "@fireside/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { useClient } from "../shared/api/client";
@@ -126,5 +126,15 @@ export function useSlots(actId: string | null | undefined) {
   return useQuery({
     queryKey: ["slots", channelId, actId ?? "", asSeat],
     queryFn: () => c.GET<SlotView>(`/channels/${channelId}/slots`, { query: { act: actId ?? undefined } }),
+  });
+}
+
+export function useEventGraph(branch: string, params: EventGraphParams, enabled = true) {
+  const c = useClient();
+  const { channelId, asSeat } = useChannelScope();
+  return useQuery({
+    queryKey: qk.eventGraph(channelId, branch, asSeat, params),
+    queryFn: ({ signal }) => c.GET<EventGraphView>(`/channels/${channelId}/event-graph`, { query: { branch, ...params }, signal }),
+    enabled,
   });
 }
