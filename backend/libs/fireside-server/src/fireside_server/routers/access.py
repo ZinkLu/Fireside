@@ -41,6 +41,7 @@ async def me(request: Request, c: Container = Depends(get_container), view: View
     return {
         "principal": j(principal),
         "view": "author" if view.is_author else "seat",
+        "channel_id": view.channel_id,
         "seat_id": view.seat_id,
         "entity_id": view.entity_id,
         "is_guest": view.is_guest,

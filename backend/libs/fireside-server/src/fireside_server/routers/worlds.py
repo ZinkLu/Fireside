@@ -124,7 +124,7 @@ class KnowledgePatch(BaseModel):
 
 # ------------------------------------------------------------------ 世界
 @router.get("/worlds", operation_id="worlds_list")
-async def list_worlds(c: Container = Depends(get_container)) -> list[dict[str, Any]]:
+async def list_worlds(c: Container = Depends(get_container), _: View = Depends(author_view)) -> list[dict[str, Any]]:
     async with read(c) as u:
         return [{**j(w), "stats": await u.worlds.stats(w.id)} for w in await u.worlds.list()]
 

@@ -8,6 +8,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends
 from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
 from fireside_llm import ModelDefaults, UsageQuery
+from fireside_llm.settings import ProviderUpdate
 from fireside_mediagen.config import MediaRoutingConfig
 from fireside_mediagen.purposes import Modality
 from fireside_mediagen.routing import MediaRoutingPolicy
@@ -64,26 +65,44 @@ async def get_providers(c: Container = Depends(get_container), _: View = Depends
     return {"providers": list(merged.values())}
 
 
+def _provider_update(provider: Any, existing_kinds: dict[str, list[str]]) -> tuple[str, list[str], dict[str, Any]]:
+    if not isinstance(provider, dict):
+        raise ValidationError("服务配置必须是对象")
+    name = provider.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise ValidationError("请填写服务名称")
+    name = name.strip()
+    kinds = provider.get("kinds") or existing_kinds.get(name)
+    if kinds is None:
+        kinds = ["media"] if name.startswith("comfyui:") else ["text"]
+    if not isinstance(kinds, list) or any(kind not in ("text", "media") for kind in kinds):
+        raise ValidationError("服务类型必须是文字或画与音")
+    try:
+        clean = ProviderUpdate.model_validate(provider).model_dump(exclude_unset=True)
+    except PydanticValidationError:
+        raise ValidationError("服务地址或钥匙的格式不正确") from None
+    return name, kinds, clean
+
+
 @router.put("/settings/providers", operation_id="settings_providers_update")
 async def put_providers(
     body: dict[str, Any], c: Container = Depends(get_container), _: View = Depends(author_view)
 ) -> dict[str, Any]:
     """请求体不进日志（含明文密钥）。按 kinds 分发给两个网关的设置服务。"""
     providers = body.get("providers", [body] if "name" in body else [])
-    for p in providers:
-        kinds = p.get("kinds") or ["text", "media"]
-        clean = {k: v for k, v in p.items() if k != "kinds"}
+    if not isinstance(providers, list) or not providers:
+        raise ValidationError("请提供至少一项服务配置")
+    current = await get_providers(c, _)
+    existing_kinds = {p["name"]: p["kinds"] for p in current["providers"]}
+    # 先校验整个请求，再写入；异常中不回显请求体，避免泄漏明文密钥。
+    updates = [_provider_update(provider, existing_kinds) for provider in providers]
+    for name, kinds, clean in updates:
+        update = {"providers": {name: clean}}
         if "text" in kinds:
-            try:
-                c.gateway.settings.put({"providers": [clean]})
-            except (ValidationError, KeyError, ValueError):
-                logger.debug("text provider settings rejected for %s", p.get("name"))
+            c.gateway.settings.put(update)
         if "media" in kinds:
-            try:
-                c.media_gateway.settings.put({"providers": [clean]})
-            except (ValidationError, KeyError, ValueError):
-                logger.debug("media provider settings rejected for %s", p.get("name"))
-    logger.info("provider settings updated for %s", [p.get("name") for p in providers])
+            c.media_gateway.settings.put(update)
+    logger.info("provider settings updated for %s", [name for name, _, _ in updates])
     return await get_providers(c, View(principal_id=None, is_guest=False, is_author=True))
 
 
@@ -94,7 +113,7 @@ async def test_provider(
     results: dict[str, Any] = {}
     for kind, svc in (("text", c.gateway.settings), ("media", c.media_gateway.settings)):
         try:
-            results[kind] = _dump(svc.test(name))
+            results[kind] = _dump(await svc.test(name))
         except Exception as exc:  # noqa: BLE001 - 未登记的提供方
             logger.debug("provider test %s/%s failed: %s", kind, name, exc)
     tested = [k for k, v in results.items() if v]

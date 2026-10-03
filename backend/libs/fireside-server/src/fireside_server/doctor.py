@@ -23,8 +23,8 @@ class DoctorCheck:
 
 async def run_checks(c: Any) -> list[DoctorCheck]:
     out: list[DoctorCheck] = []
-    out.append(DoctorCheck("db_writable", c.db.writable(), c.db.path))
-    pending = c.db.pending_migrations()
+    out.append(DoctorCheck("db_writable", await c.db.writable(), str(c.db.path)))
+    pending = c.db.pending()
     out.append(
         DoctorCheck(
             "migrations",
@@ -33,7 +33,7 @@ async def run_checks(c: Any) -> list[DoctorCheck]:
             "运行 fireside db migrate" if pending else None,
         )
     )
-    problems = c.db.integrity_check()
+    problems = await c.db.integrity_check()
     out.append(DoctorCheck("db_integrity", not problems, "; ".join(problems[:5]) or "ok"))
     secrets = Path(c.home) / "secrets.yaml"
     if secrets.exists():

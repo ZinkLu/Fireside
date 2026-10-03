@@ -95,7 +95,10 @@ async def _summary(u: Any, c: Any) -> dict[str, Any]:
 
 @router.get("/channels", operation_id="channels_list")
 async def list_channels(
-    world: str | None = None, include_archived: bool = False, c: Container = Depends(get_container)
+    world: str | None = None,
+    include_archived: bool = False,
+    c: Container = Depends(get_container),
+    _: View = Depends(author_view),
 ) -> list[dict[str, Any]]:
     async with read(c) as u:
         return [await _summary(u, x) for x in await u.channels.list(world_id=world, include_archived=include_archived)]
