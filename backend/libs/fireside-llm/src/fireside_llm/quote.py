@@ -81,7 +81,9 @@ class QuoteEstimator:
             else:
                 avg_in, avg_out = DEFAULTS.get(purpose, FALLBACK_DEFAULT)
                 basis = "default"
-            est_in = item.est_tokens_in or avg_in
+            # 调用方的估算（如 hydration 只算记忆部分）不含系统提示、工具循环与本幕已发生的事，
+            # 只能抬高、不能压低历史 / 缺省均值
+            est_in = max(item.est_tokens_in or 0, avg_in)
             per_call = cost_from_tokens(est_in, spec.price_in) + cost_from_tokens(avg_out, spec.price_out)
             lines.append(
                 QuoteLine(
@@ -91,12 +93,17 @@ class QuoteEstimator:
                     est_tokens_in=est_in,
                     est_tokens_out=avg_out,
                     est_usd_micros=item.count * per_call,
+                    cost_unknown=item.count > 0 and not spec.price_known,
                 )
             )
         factor = max(1, plan.parallel_factor)
         total = sum(line.est_usd_micros for line in lines) * factor
         quote = Quote(
-            calls=tuple(lines), total_usd_micros=total, basis=basis if lines else "default", parallel_factor=factor
+            calls=tuple(lines),
+            total_usd_micros=total,
+            basis=basis if lines else "default",
+            parallel_factor=factor,
+            cost_unknown=any(line.cost_unknown for line in lines),
         )
         logger.info(
             "quote: %d line(s) total=%d basis=%s parallel=%d channel=%s",

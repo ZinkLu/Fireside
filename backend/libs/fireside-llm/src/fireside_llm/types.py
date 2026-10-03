@@ -154,6 +154,7 @@ class QuoteLine:
     est_tokens_in: int
     est_tokens_out: int
     est_usd_micros: int
+    cost_unknown: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -162,3 +163,4 @@ class Quote:
     total_usd_micros: int = 0
     basis: Literal["history", "default"] = "default"
     parallel_factor: int = 1
+    cost_unknown: bool = False

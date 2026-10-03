@@ -20,6 +20,7 @@ from collections.abc import AsyncGenerator, Callable, Coroutine, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, TypeVar, override
+from urllib.parse import urlparse
 
 import httpx
 import httpx2
@@ -403,6 +404,13 @@ class MeteredModel(WrapperModel):
         m = self.metering
         m.before_request(messages, model_request_parameters)
         settings: ModelSettings = {**(model_settings or {}), "thinking": False}
+        if self.wrapped.system == "deepseek":
+            # DeepSeek uses this body field, not OpenAI's reasoning_effort, to disable thinking.
+            extra_body = settings.get("extra_body")
+            settings["extra_body"] = {
+                **(extra_body if isinstance(extra_body, dict) else {}),
+                "thinking": {"type": "disabled"},
+            }
         async with m.gateway.limiter.slot(m.spec.provider):
             resp = await m.with_retry(lambda: self.wrapped.request(messages, settings, model_request_parameters))
         m.after_response(resp)
@@ -557,6 +565,21 @@ def build_raw_model(gateway: Gateway, m: Metering) -> Model:
         http = _client(timeout_s, transport)
         m._closers.append(http.aclose)
         oa = AsyncOpenAI(api_key=key, base_url=base_url, http_client=http, max_retries=0)
+        if provider.startswith("openai_compatible:") and urlparse(base_url or "").hostname == "api.deepseek.com":
+            from pydantic_ai.profiles.openai import OpenAIModelProfile
+            from pydantic_ai.providers.deepseek import DeepSeekProvider
+
+            return OpenAIChatModel(
+                spec.api_model,
+                provider=DeepSeekProvider(openai_client=oa),
+                profile=OpenAIModelProfile(
+                    openai_chat_supports_max_completion_tokens=False,
+                    openai_supports_strict_tool_definition=False,
+                    # MeteredModel supplies DeepSeek's explicit thinking switch on every request.
+                    supports_thinking=False,
+                    thinking_enabled_by_default=False,
+                ),
+            )
         return OpenAIChatModel(spec.api_model, provider=OpenAIProvider(openai_client=oa))
     raise ProviderError(
         ErrorCode.E_PROVIDER_UNAVAILABLE,

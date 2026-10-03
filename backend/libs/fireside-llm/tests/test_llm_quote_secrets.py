@@ -72,6 +72,9 @@ async def test_quote_default_then_history(env, make_gateway):  # AC-LLM-06
     assert q3.total_usd_micros == 2 * q2.total_usd_micros
     q4 = await gw.quote(QuotePlan(items=(QuoteItem(purpose="actor_turn", count=1, est_tokens_in=5000),)), ctx)
     assert q4.calls[0].est_tokens_in == 5000
+    # 调用方只估了记忆部分（远低于历史均值）：不得把报价压低
+    q5 = await gw.quote(QuotePlan(items=(QuoteItem(purpose="actor_turn", count=1, est_tokens_in=140),)), ctx)
+    assert q5.calls[0].est_tokens_in == 1200
 
 
 async def test_secrets_file_mask_and_redaction(tmp_path, caplog, make_gateway):  # AC-LLM-07
