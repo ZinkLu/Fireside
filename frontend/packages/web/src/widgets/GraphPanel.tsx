@@ -2,6 +2,7 @@ import type { AsSeat } from "@fireside/domain";
 import { terms } from "@fireside/domain";
 import { Button, TextInput } from "@fireside/ui";
 import { useState } from "react";
+import { Link } from "react-router";
 import { useGraph } from "../entities/world";
 import { QueryState } from "../shared/ui/QueryState";
 
@@ -10,7 +11,7 @@ const PRED: Record<string, string> = {
   hostile_to: "敌对", allied_with: "结盟", member_of: "属于", has_trait: "特质", owes: "欠", holds: "持有",
 };
 
-export function GraphPanel({ worldId, branch, asSeat }: { worldId: string; branch: string | null; asSeat: AsSeat }) {
+export function GraphPanel({ worldId, branch, asSeat, channelId }: { worldId: string; branch: string | null; asSeat: AsSeat; channelId?: string }) {
   const q = useGraph(worldId, branch, asSeat);
   const [selected, setSelected] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -20,7 +21,10 @@ export function GraphPanel({ worldId, branch, asSeat }: { worldId: string; branc
       const name = (x: string | { literal: string }) => typeof x === "string" ? g.nodes.find((n) => n.id === x)?.name ?? "未命名的事物" : x.literal;
       const nodes = g.nodes.filter((n) => !n.archived && n.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
       const active = g.nodes.find((n) => n.id === selected);
-      const edges = g.state_edges.filter((e) => !active || e.subject === active.id || e.object === active.id);
+      const currentEdges = g.state_edges.filter((e) => e.end === null || e.end === undefined);
+      const edges = currentEdges.filter((e) => !active || e.subject === active.id || e.object === active.id);
+      const historicalEvents = g.event_edges.filter((e) => !active || e.subject === active.id || e.object === active.id);
+      const wikiHref = active ? channelId ? `/channels/${channelId}/world?${new URLSearchParams({ tab: "entities", entity: active.id, ...(branch ? { branch } : {}) })}` : `/worlds/${worldId}?${new URLSearchParams({ tab: "entities", entity: active.id })}` : null;
       const connected = new Set(edges.flatMap((e) => [e.subject, ...(typeof e.object === "string" ? [e.object] : [])]));
       const shown = (active ? [active, ...nodes.filter((n) => n.id !== active.id && connected.has(n.id))] : nodes).slice(0, 16);
       const points = new Map(shown.map((n, i) => {
@@ -31,7 +35,7 @@ export function GraphPanel({ worldId, branch, asSeat }: { worldId: string; branc
       }));
       return g.nodes.length ? <>
         <div className="world-graph-layout"><div className="world-graph-canvas">
-          <div className="world-graph-caption"><span>{g.nodes.length} 项人物与事物 · {g.state_edges.length} 条联系</span>{active ? <Button onClick={() => { setSelected(null); }}>查看全部</Button> : null}</div>
+          <div className="world-graph-caption"><span>{g.nodes.length} 项人物与事物 · {currentEdges.length} 条当前联系</span>{active ? <Button onClick={() => { setSelected(null); }}>查看全部</Button> : null}</div>
           {shown.length ? <svg viewBox="0 0 720 465" role="img" aria-label={active ? `${active.name}的关系图，可点选节点` : "世界关系图，可点选人物与事物"}>
             {edges.map((e) => { const a = points.get(e.subject); const b = typeof e.object === "string" ? points.get(e.object) : null; return a && b ? <g key={e.fact_id}><line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={e.modality === "believed" ? "world-edge believed" : "world-edge"} /><title>{name(e.subject)}{PRED[e.predicate] ?? e.predicate}{name(e.object)}</title></g> : null; })}
             {shown.map((n) => { const point = points.get(n.id); if (!point) return null; return <g className={`world-graph-node${selected === n.id ? " selected" : ""}`} key={n.id} transform={`translate(${String(point.x)},${String(point.y)})`} role="button" tabIndex={0} aria-label={`查看${n.name}的关系`} aria-pressed={selected === n.id} onClick={() => { setSelected(selected === n.id ? null : n.id); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelected(selected === n.id ? null : n.id); } }}>
@@ -39,9 +43,9 @@ export function GraphPanel({ worldId, branch, asSeat }: { worldId: string; branc
             </g>; })}
           </svg> : <div className="world-empty"><p>未找到匹配项。</p></div>}
           <div className="world-graph-legend"><span>— 已知的联系</span><span>┄ 人物的认知</span><span>{nodes.length > 16 && !active ? "图中展示前 16 项，可搜索查看其他事物" : "选择节点查看关系"}</span></div>
-        </div><aside className="world-graph-aside"><h3>{active?.name ?? "关系索引"}</h3><div className="world-relations">{edges.length ? edges.map((e) => <div className="world-relation" key={e.fact_id}><p><strong>{name(e.subject)}</strong><span>{PRED[e.predicate] ?? e.predicate}</span><strong>{name(e.object)}</strong></p>{e.modality === "believed" ? <small>这是人物的认知，未必是事实</small> : null}{e.qualifier ? <small>{e.qualifier}</small> : null}</div>) : <p className="world-muted">暂无关系记录。</p>}</div></aside></div>
+        </div><aside className="world-graph-aside"><h3>{active?.name ?? "关系索引"}</h3>{wikiHref ? <Link className="text-link" to={wikiHref}>查看 Wiki 档案 ↗</Link> : null}<div className="world-relations">{edges.length ? edges.map((e) => <div className="world-relation" key={e.fact_id}><p><strong>{name(e.subject)}</strong><span>{PRED[e.predicate] ?? e.predicate}</span><strong>{name(e.object)}</strong></p>{e.modality === "believed" ? <small>这是人物的认知，未必是事实</small> : null}{e.qualifier ? <small>{e.qualifier}</small> : null}</div>) : <p className="world-muted">暂无关系记录。</p>}</div></aside></div>
         {asSeat === "author" && g.conflicts.length ? <p className="world-inline-note">有 {g.conflicts.length} 处设定相抵，可以前往剧本诊断查看。</p> : null}
-        {g.event_edges.length ? <details className="panel world-event-history"><summary>历史关系 · {g.event_edges.length} 条</summary><div className="world-relations">{g.event_edges.filter((e) => !active || e.subject === active.id || e.object === active.id).map((e) => <p key={e.event_id}>{name(e.subject)} {PRED[e.predicate] ?? e.predicate} {name(e.object)}{e.depth ? <small> · 第 {e.depth} 幕</small> : null}</p>)}</div></details> : null}
+        {historicalEvents.length ? <details className="panel world-event-history"><summary>相关事件 · {historicalEvents.length} 条</summary><div className="world-relations">{historicalEvents.map((e) => <div className="world-relation" key={e.event_id}><p>{name(e.subject)} {PRED[e.predicate] ?? e.predicate} {name(e.object)}{typeof e.depth === "number" ? <small> · 第 {e.depth} 幕</small> : null}</p>{channelId ? <Link className="text-link" to={`/channels/${channelId}/world?${new URLSearchParams({ tab: "events", event: e.event_id, ...(branch ? { branch } : {}) })}`}>阅读事件 ↗</Link> : null}</div>)}</div></details> : null}
       </> : <div className="empty-state world-empty"><h3>暂无关系数据</h3></div>;
     }}</QueryState>
   </section>;

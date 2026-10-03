@@ -53,7 +53,7 @@ export function StagePage() {
           <ScenePlate actId={selectedActId} />
           <div className="manuscript-meta"><span>稿纸</span><span>{model.screen.data?.acts.length ?? 0} 幕 · {model.draftActId ? "正在书写" : "等待下一幕"}</span></div>
           <QueryState q={model.screen} loading="正在加载稿纸…">
-            {(screen) => <ScriptPaper screen={screen} seatName={seatName} selectedActId={selectedActId} focusActId={model.isAuthor ? params.get("act") : null} />}
+            {(screen) => <ScriptPaper screen={screen} seatName={seatName} selectedActId={selectedActId} focusActId={params.get("act")} />}
           </QueryState>
           <div className="stage-composer">
             {model.isAuthor ? (

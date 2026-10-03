@@ -2,7 +2,9 @@ import type { Event, ScreenView } from "@fireside/api-client";
 import { actDepthLabel, canSee, terms } from "@fireside/domain";
 import { Action, Collapsible, InnerThought, Narration, PrivateInset, Speech, StageCue } from "@fireside/ui";
 import { useEffect, useRef, type ReactNode } from "react";
+import { Link } from "react-router";
 import { useChannelScope } from "../../shared/view/channelScope";
+import "../events/events.css";
 
 const SUB_CHANNEL_LABELS: Partial<Record<string, string>> = terms.subChannel;
 
@@ -53,7 +55,7 @@ export function EventLine({ e, seatName }: { e: Event; seatName: (id: string) =>
 
 /** 稿纸：按幕分块，旧幕折叠，当前幕展开。 */
 export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActId }: { screen: ScreenView; seatName: (id: string) => string; footer?: ReactNode; selectedActId?: string | null; focusActId?: string | null }) {
-  const { viewMode } = useChannelScope();
+  const { channelId, viewMode } = useChannelScope();
   const isAuthor = viewMode.kind === "author";
   const focusedAct = useRef<string | null>(null);
   useEffect(() => {
@@ -66,6 +68,14 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
     element.scrollIntoView({ block: "start" });
     focusedAct.current = focusActId;
   }, [focusActId, screen.acts]);
+  const renderEvent = (event: Event) => {
+    const query = new URLSearchParams({ tab: "events", event: event.id, act: event.act_id });
+    if (screen.branch_id) query.set("branch", screen.branch_id);
+    return <div className={`script-event script-event-${event.kind}`} key={event.id}>
+      <EventLine e={event} seatName={seatName} />
+      <div className="script-event-detail"><Link className="script-event-detail-link" to={`/channels/${channelId}/world?${query.toString()}`} aria-label={`查看第 ${String(event.seq)} 条事件的详情`}>事件详情 <span aria-hidden="true">↗</span></Link></div>
+    </div>;
+  };
   if (screen.acts.length === 0) return <article className="script-paper script-paper-empty"><h2>暂无幕</h2><p>{isAuthor ? "在下方填写方向并开幕。" : "等待驱动席开幕。"}</p></article>;
   return (
     <article className="script-paper" aria-label={terms.paper}>
@@ -78,16 +88,13 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
             {b.events.length === 0 ? <p className="script-waiting">本幕暂无演出内容。</p> : null}
             {groupEvents(b.events).map((it) =>
               it.kind === "event" ? (
-                <div className={`script-event script-event-${it.event.kind}`} key={it.event.id}><EventLine e={it.event} seatName={seatName} /></div>
+                renderEvent(it.event)
               ) : it.subKind === "director" && !canSee(viewMode, "directorNotes") ? null : (
                 <PrivateInset
                   key={it.subId}
                   label={`${SUB_CHANNEL_LABELS[it.subKind] ?? terms.subChannel.private}（${String(it.events.length)} 条）`}
-                  note={isAuthor ? "只有你看得见" : undefined}
                 >
-                  {it.events.map((e) => (
-                    <EventLine key={e.id} e={e} seatName={seatName} />
-                  ))}
+                  {it.events.map(renderEvent)}
                 </PrivateInset>
               ),
             )}

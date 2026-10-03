@@ -133,6 +133,7 @@ export function applyStreamEvent(qc: QueryClient, channelId: string, asSeat: AsS
     case "fact.terminated":
       inv(["facts"]);
       inv(["graph"]);
+      inv(["fact"]);
       break;
     case "usage.updated":
       // 载荷只带本次增量；顶栏累计直接重取（服务端 ≤1 次/秒合并推送）
@@ -241,6 +242,7 @@ export function useWorldStream(worldId: string | undefined) {
       } else if (e.type.startsWith("fact.")) {
         inv(["facts", worldId]);
         inv(["graph", worldId]);
+        inv(["fact"]);
       } else if (e.type === "import.progress") inv(["import", e.data.payload.job_id]);
       else if (e.type === "stream.resync") void qc.invalidateQueries();
     });

@@ -1,15 +1,16 @@
 import type { CharacterProfile, Entity, EntityKind } from "@fireside/api-client";
-import { terms } from "@fireside/domain";
+import { terms, type AsSeat } from "@fireside/domain";
+import { useQuery } from "@tanstack/react-query";
 import { Button, Dialog, Field, Select, TextArea, TextInput } from "@fireside/ui";
-import { useState } from "react";
-import { useEntities } from "../entities/world";
-import { useClient } from "../shared/api/client";
-import { useMediaUrl } from "../shared/api/useMediaUrl";
+import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
+import { ClientContext, useClient, useGuestSession } from "../shared/api/client";
 import { useAction } from "../shared/api/useAction";
 import { QueryState } from "../shared/ui/QueryState";
+import { EntityWiki, EntityWikiAvatar } from "./wiki/EntityWiki";
+import "./wiki/entity-wiki.css";
 
 const KINDS = Object.entries(terms.entityKind).map(([value, label]) => ({ value: value as EntityKind, label }));
-const MARKS: Record<EntityKind, string> = { character: "人", place: "地", item: "物", faction: "群", concept: "念" };
 
 function NewEntityForm({ worldId, onClose }: { worldId: string; onClose: () => void }) {
   const c = useClient();
@@ -50,29 +51,68 @@ function EntityEditor({ entity, onClose }: { entity: Entity; onClose: () => void
   </Dialog>;
 }
 
-function EntityAvatar({ entity }: { entity: Entity }) {
-  const media = useMediaUrl(entity.avatar_ref ? `/media/${entity.avatar_ref}/content` : null, true, { variant: "thumb" });
-  return media.url ? <img src={media.url} alt="" loading="lazy" /> : <span>{entity.name.slice(0, 1) || MARKS[entity.kind]}</span>;
+export interface EntitiesPanelProps {
+  worldId: string;
+  editable: boolean;
+  branchId?: string | null;
+  channelId?: string;
+  asSeat?: AsSeat;
+  layer?: "world" | "channel";
 }
 
-export function EntitiesPanel({ worldId, editable }: { worldId: string; editable: boolean }) {
-  const q = useEntities(worldId);
-  const [open, setOpen] = useState<Entity | null>(null);
+/** Keep author and character data in separate caches, including read-only world views. */
+export function EntitiesPanel(props: EntitiesPanelProps) {
+  const client = useClient();
+  const guest = useGuestSession();
+  const asSeat = guest?.seatId ?? props.asSeat ?? client.options.asSeat ?? "author";
+  const scopedClient = useMemo(() => client.withAsSeat(guest?.seatId ?? (asSeat === "author" ? undefined : asSeat)), [client, asSeat, guest]);
+  return <ClientContext value={scopedClient}><EntityIndex {...props} asSeat={asSeat} editable={props.editable && asSeat === "author"} /></ClientContext>;
+}
+
+function EntityIndex({ worldId, editable, branchId, channelId, asSeat = "author", layer = "world" }: EntitiesPanelProps) {
+  const c = useClient();
+  const q = useQuery({
+    queryKey: ["entities", worldId, "wiki", asSeat],
+    queryFn: () => c.GET<Entity[]>(`/worlds/${worldId}/entities`),
+  });
+  const [editing, setEditing] = useState<Entity | null>(null);
   const [creating, setCreating] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const selectedId = params.get("entity");
+  const setSelectedId = (id: string) => {
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.set("entity", id);
+      return next;
+    }, { replace: true });
+  };
   const [kind, setKind] = useState<EntityKind | "">("");
   const [search, setSearch] = useState("");
-  return <section className="world-section">
-    <div className="section-heading"><div><h2>人物与事物</h2></div>{editable ? <Button className="button-primary" onClick={() => { setCreating(true); }}>＋ 添加人物或事物</Button> : null}</div>
-    <div className="toolbar world-filter"><div className="world-filter-chips"><Button aria-pressed={!kind} onClick={() => { setKind(""); }}>全部</Button>{KINDS.map((k) => <Button key={k.value} aria-pressed={kind === k.value} onClick={() => { setKind(k.value); }}>{k.label}</Button>)}</div><TextInput aria-label="搜索人物与事物" value={search} onChange={setSearch} placeholder="搜索名字、别名或简介…" /></div>
-    <QueryState q={q}>{(es) => {
-      const visible = es.filter((e) => e.status !== "archived" && (!kind || e.kind === kind) && `${e.name} ${e.aliases.join(" ")} ${e.summary ?? ""}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
-      return visible.length ? <div className="world-entity-grid">{visible.map((e) => <article className="world-entity-card" key={e.id}>
-        <div className="world-entity-top"><div className={`world-entity-avatar kind-${e.kind}`}><EntityAvatar entity={e} /></div><span className="world-kind">{terms.entityKind[e.kind]}</span></div>
-        <h3>{e.name}</h3><p>{e.summary?.trim() ? e.summary : "暂无简介"}</p>
-        <footer><span>{e.aliases.length ? `别名：${e.aliases.slice(0, 2).join("、")}` : e.kind === "character" ? "人物档案" : "世界档案"}</span>{editable ? <Button onClick={() => { setOpen(e); }} aria-label={`打开${e.name}的档案`}>查看档案 <span aria-hidden>↗</span></Button> : null}</footer>
-      </article>)}</div> : <div className="empty-state world-empty"><h3>{search || kind ? "没有找到相符的档案" : "暂无人物或事物"}</h3>{search || kind ? <p>请修改关键词或分类。</p> : null}{!search && !kind && editable ? <Button onClick={() => { setCreating(true); }}>添加档案</Button> : null}</div>;
+  const selectRelated = (id: string) => { setKind(""); setSearch(""); setSelectedId(id); };
+  const activeEntities = (q.data ?? []).filter((e) => e.status !== "archived");
+  return <section className="entity-wiki" aria-label="人物与事物 Wiki">
+    <div className="entity-wiki-heading"><div><h2>人物与事物</h2><span>{activeEntities.length} 份档案</span></div>{editable ? <Button className="button-primary" onClick={() => { setCreating(true); }}><span aria-hidden>＋</span> 新建档案</Button> : null}</div>
+    <div className="entity-wiki-filters">
+      <div className="entity-wiki-kinds" role="group" aria-label="按档案类型筛选"><Button aria-pressed={!kind} onClick={() => { setKind(""); }}>全部 <span>{activeEntities.length}</span></Button>{KINDS.map((k) => <Button key={k.value} aria-pressed={kind === k.value} onClick={() => { setKind(k.value); }}>{k.label}<span>{activeEntities.filter((e) => e.kind === k.value).length}</span></Button>)}</div>
+      <TextInput aria-label="搜索人物与事物" value={search} onChange={setSearch} placeholder="搜索名字、别名或简介" />
+    </div>
+    <QueryState q={q} loading="正在加载档案…">{() => {
+      const needle = search.trim().toLocaleLowerCase();
+      const visible = activeEntities.filter((e) => (!kind || e.kind === kind) && `${e.name} ${e.aliases.join(" ")} ${e.summary ?? ""}`.toLocaleLowerCase().includes(needle));
+      const selected = visible.find((e) => e.id === selectedId) ?? visible.at(0);
+      return selected ? <div className="entity-wiki-layout">
+        <nav className="entity-wiki-index" aria-label="档案索引">
+          <div className="entity-wiki-index-label"><span>档案索引</span><span>{visible.length}</span></div>
+          <ul>{visible.map((entity) => <li key={entity.id}><button type="button" aria-current={selected.id === entity.id ? "true" : undefined} onClick={() => { setSelectedId(entity.id); }}>
+            <EntityWikiAvatar entity={entity} />
+            <span className="entity-wiki-index-copy"><span><strong>{entity.name}</strong><small>{terms.entityKind[entity.kind]}</small></span><span className="entity-wiki-index-summary">{(entity.summary?.trim() ?? "") || entity.aliases.join("、") || "暂无简介"}</span></span>
+            <span className="entity-wiki-index-arrow" aria-hidden>›</span>
+          </button></li>)}</ul>
+        </nav>
+        <EntityWiki key={selected.id} entity={selected} entities={activeEntities} branchId={branchId} channelId={channelId} asSeat={asSeat} layer={layer} onSelect={selectRelated} onEdit={editable ? () => { setEditing(selected); } : undefined} />
+      </div> : <div className="entity-wiki-empty"><h3>{search || kind ? "没有找到相符的档案" : "暂无人物或事物"}</h3>{search || kind ? <><p>试试其他关键词或档案类型。</p><Button onClick={() => { setSearch(""); setKind(""); }}>清除筛选</Button></> : editable ? <Button onClick={() => { setCreating(true); }}>新建档案</Button> : null}</div>;
     }}</QueryState>
-    {creating ? <NewEntityForm worldId={worldId} onClose={() => { setCreating(false); }} /> : null}
-    {open ? <EntityEditor key={open.id} entity={open} onClose={() => { setOpen(null); }} /> : null}
+    {creating && editable ? <NewEntityForm worldId={worldId} onClose={() => { setCreating(false); }} /> : null}
+    {editing && editable ? <EntityEditor key={editing.id} entity={editing} onClose={() => { setEditing(null); }} /> : null}
   </section>;
 }
