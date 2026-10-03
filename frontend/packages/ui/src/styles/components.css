@@ -1,66 +1,66 @@
 /* ---- ActBlock：一幕 ---- */
 .act {
-  background: var(--ty-paper);
-  border: 1px solid var(--ty-border);
-  border-radius: 6px;
-  padding: 12px 16px;
+  background: var(--fs-color-surface);
+  border: 1px solid var(--fs-color-border);
+  border-radius: var(--fs-radius-md);
+  padding: var(--fs-space-3) var(--fs-space-4);
 }
 
 .act.draft {
-  border-color: var(--ty-draft);
-  box-shadow: 0 0 0 3px var(--ty-draft-glow);
+  border-color: var(--fs-color-accent);
+  box-shadow: 0 0 0 3px var(--fs-color-focus-ring);
 }
 
 .act > header {
   display: flex;
   gap: 10px;
   align-items: baseline;
-  border-bottom: 1px solid var(--ty-border-soft);
-  padding-bottom: 8px;
-  margin-bottom: 8px;
+  border-bottom: 1px solid var(--fs-color-border-soft);
+  padding-bottom: var(--fs-space-2);
+  margin-bottom: var(--fs-space-2);
 }
 
 .act-no {
-  font-weight: 700;
-  color: var(--ty-accent-deep);
+  font-weight: var(--fs-font-weight-bold);
+  color: var(--fs-color-accent-deep);
   white-space: nowrap;
 }
 
 .act .tag {
-  font-size: 12px;
-  background: var(--ty-draft);
-  color: #fff;
-  border-radius: 3px;
+  font-size: var(--fs-font-size-sm);
+  background: var(--fs-color-accent);
+  color: var(--fs-color-accent-text);
+  border-radius: var(--fs-radius-sm);
   padding: 1px 6px;
 }
 
 .act .direction {
-  color: var(--ty-dim);
-  font-size: 13px;
+  color: var(--fs-color-muted);
+  font-size: var(--fs-font-size-md);
 }
 
 .act .line {
   margin: 6px 0;
-  line-height: 1.8;
-  font-family: var(--ty-font-narrative);
+  line-height: var(--fs-line-height-relaxed);
+  font-family: var(--fs-font-narrative);
 }
 
 .act .line strong {
-  margin-right: 8px;
-  color: var(--ty-ink-brown);
+  margin-right: var(--fs-space-2);
+  color: var(--fs-color-text);
 }
 
 .act > footer {
   margin-top: 10px;
   display: flex;
-  gap: 8px;
+  gap: var(--fs-space-2);
   align-items: center;
 }
 
 .act-meta {
   margin-left: auto;
-  font-size: 12px;
-  color: var(--ty-dim);
+  font-size: var(--fs-font-size-sm);
+  color: var(--fs-color-muted);
 }
 
 /* ---- BranchList：平行线 ---- */
@@ -68,7 +68,7 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  font-size: 13px;
+  font-size: var(--fs-font-size-md);
 }
 
 .branches li {
@@ -80,23 +80,23 @@
 }
 
 .branches li.active .branch-name {
-  font-weight: 700;
-  color: var(--ty-accent-deep);
+  font-weight: var(--fs-font-weight-bold);
+  color: var(--fs-color-accent-deep);
 }
 
 .branch-name {
   background: none;
   border: none;
   cursor: pointer;
-  font-size: 14px;
-  padding: 4px 0;
-  color: var(--ty-ink);
+  font-size: var(--fs-font-size-lg);
+  padding: var(--fs-space-1) 0;
+  color: var(--fs-color-text);
 }
 
 .branch-name em {
   font-style: normal;
-  color: var(--ty-accent);
-  font-size: 12px;
+  color: var(--fs-color-accent);
+  font-size: var(--fs-font-size-sm);
 }
 
 /* ---- FactList：设定 ---- */
@@ -104,32 +104,32 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  font-size: 13px;
+  font-size: var(--fs-font-size-md);
 }
 
 .facts li {
   padding: 5px 0;
-  border-bottom: 1px dashed var(--ty-border-soft);
-  line-height: 1.6;
+  border-bottom: 1px dashed var(--fs-color-border-soft);
+  line-height: var(--fs-line-height-normal);
 }
 
 /* ---- SummaryPanel：幕总结三栏 ---- */
 .summary-panel h3 {
-  font-size: 13px;
-  margin: 12px 0 4px;
+  font-size: var(--fs-font-size-md);
+  margin: var(--fs-space-3) 0 var(--fs-space-1);
 }
 
 .summary-panel ul {
   list-style: none;
   margin: 0;
   padding: 0;
-  font-size: 13px;
+  font-size: var(--fs-font-size-md);
 }
 
 .summary-panel li {
   padding: 5px 0;
-  border-bottom: 1px dashed var(--ty-border-soft);
-  line-height: 1.6;
+  border-bottom: 1px dashed var(--fs-color-border-soft);
+  line-height: var(--fs-line-height-normal);
 }
 
 /* ---- DirectionInput：驱动席输入 ---- */
@@ -137,10 +137,10 @@
   display: flex;
   gap: 10px;
   align-items: flex-end;
-  background: var(--ty-paper);
-  border: 1px solid var(--ty-border);
-  border-radius: 6px;
-  padding: 12px;
+  background: var(--fs-color-surface);
+  border: 1px solid var(--fs-color-border);
+  border-radius: var(--fs-radius-md);
+  padding: var(--fs-space-3);
 }
 
 .direction-box textarea {
@@ -161,8 +161,8 @@
 }
 
 .model-picker label {
-  font-size: 13px;
-  color: #6f6250;
+  font-size: var(--fs-font-size-md);
+  color: var(--fs-color-muted);
   display: flex;
   gap: 6px;
   align-items: center;
@@ -174,68 +174,68 @@
 
 /* ---- ActBlock：场景 ---- */
 .act .line.narration {
-  color: var(--ty-ink-brown);
-  border-left: 3px solid var(--ty-accent-soft);
+  color: var(--fs-color-text);
+  border-left: 3px solid var(--fs-color-border);
   padding-left: 10px;
 }
 
 .act .line.downgraded {
-  color: var(--ty-dim);
+  color: var(--fs-color-muted);
   font-style: italic;
 }
 
 .act .line.adjudication {
-  font-family: var(--ty-font-ui);
-  font-size: 13px;
-  color: var(--ty-accent-deep);
+  font-family: var(--fs-font-ui);
+  font-size: var(--fs-font-size-md);
+  color: var(--fs-color-accent-deep);
 }
 
 .scene {
   margin: 10px 0;
-  padding: 8px 12px;
-  border-radius: 5px;
-  border: 1px dashed var(--ty-border);
+  padding: var(--fs-space-2) var(--fs-space-3);
+  border-radius: var(--fs-radius-sm);
+  border: 1px dashed var(--fs-color-border);
 }
 
 .scene-private {
-  background: var(--ty-private);
-  border-color: var(--ty-private-border);
+  background: var(--fs-color-private);
+  border-color: var(--fs-color-private-border);
 }
 
 .scene-director,
 .scene-adjudication {
-  background: var(--ty-gm);
-  border-color: var(--ty-accent-soft);
+  background: var(--fs-color-gm);
+  border-color: var(--fs-color-border);
 }
 
 .scene-ooc {
-  background: var(--ty-ooc);
-  font-family: var(--ty-font-ui);
+  background: var(--fs-color-ooc);
+  font-family: var(--fs-font-ui);
 }
 
 .scene-title {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--ty-private-ink);
-  margin-bottom: 4px;
+  font-size: var(--fs-font-size-sm);
+  font-weight: var(--fs-font-weight-bold);
+  color: var(--fs-color-private-text);
+  margin-bottom: var(--fs-space-1);
   display: flex;
-  gap: 8px;
+  gap: var(--fs-space-2);
   align-items: baseline;
 }
 
 .scene-note {
-  font-weight: 400;
-  color: var(--ty-dim);
+  font-weight: var(--fs-font-weight-regular);
+  color: var(--fs-color-muted);
 }
 
 .scene .line {
-  margin: 4px 0;
+  margin: var(--fs-space-1) 0;
 }
 
 .scene-director .line,
 .scene-ooc .line {
-  font-family: var(--ty-font-ui);
-  font-size: 13px;
+  font-family: var(--fs-font-ui);
+  font-size: var(--fs-font-size-md);
 }
 
 /* ---- FactList 扩展：操作收在条目下方，悬停时出现，不挤正文 ---- */
@@ -244,17 +244,17 @@
 }
 
 .facts li.muted .fact-text {
-  color: var(--ty-dim-2);
+  color: var(--fs-color-faint);
   text-decoration: line-through;
 }
 
 .fact-tag {
   margin-left: 6px;
-  font-size: 11px;
-  color: var(--ty-accent-deep);
-  border: 1px solid var(--ty-accent-soft);
-  border-radius: 3px;
-  padding: 0 4px;
+  font-size: var(--fs-font-size-xs);
+  color: var(--fs-color-accent-deep);
+  border: 1px solid var(--fs-color-border);
+  border-radius: var(--fs-radius-sm);
+  padding: 0 var(--fs-space-1);
   white-space: nowrap;
 }
 
@@ -263,12 +263,12 @@
   right: 0;
   bottom: 3px;
   display: flex;
-  gap: 4px;
-  padding-left: 12px;
-  background: linear-gradient(to right, transparent, var(--ty-panel) 12px);
+  gap: var(--fs-space-1);
+  padding-left: var(--fs-space-3);
+  background: linear-gradient(to right, transparent, var(--fs-color-panel) 12px);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.12s;
+  transition: opacity var(--fs-duration-fast);
 }
 
 .facts li:hover .fact-actions,
@@ -279,17 +279,17 @@
 
 /* ---- SummaryPanel 扩展 ---- */
 .summary-panel .deviations li {
-  font-weight: 600;
-  color: var(--ty-ink-brown);
+  font-weight: var(--fs-font-weight-semibold);
+  color: var(--fs-color-text);
 }
 
 .summary-panel li.muted > div:first-child {
-  color: var(--ty-dim-2);
+  color: var(--fs-color-faint);
 }
 
 .conflict {
-  color: var(--ty-danger-ink);
-  font-size: 12px;
+  color: var(--fs-color-danger);
+  font-size: var(--fs-font-size-sm);
   margin: 2px 0;
 }
 
@@ -303,8 +303,8 @@
 /* ---- Diagnosis / Comparison ---- */
 .diagnosis-panel h3,
 .comparison-panel h3 {
-  font-size: 13px;
-  margin: 14px 0 4px;
+  font-size: var(--fs-font-size-md);
+  margin: 14px 0 var(--fs-space-1);
 }
 
 .diagnosis-panel ul,
@@ -312,38 +312,38 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  font-size: 13px;
+  font-size: var(--fs-font-size-md);
 }
 
 .diagnosis-panel li {
   padding: 5px 0;
-  border-bottom: 1px dashed var(--ty-border-soft);
-  line-height: 1.6;
+  border-bottom: 1px dashed var(--fs-color-border-soft);
+  line-height: var(--fs-line-height-normal);
 }
 
 .compare-controls {
   display: flex;
-  gap: 8px;
+  gap: var(--fs-space-2);
   align-items: center;
-  font-size: 13px;
+  font-size: var(--fs-font-size-md);
 }
 
 .comparison-panel .depth {
-  font-size: 13px;
+  font-size: var(--fs-font-size-md);
   padding: 5px 0;
-  border-bottom: 1px dashed var(--ty-border-soft);
+  border-bottom: 1px dashed var(--fs-color-border-soft);
 }
 
-.comparison-panel summary {
+.comparison-panel .fs-collapsible-trigger {
   cursor: pointer;
 }
 
 .depth-body {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: var(--fs-space-2);
   margin: 6px 0;
-  font-size: 12px;
+  font-size: var(--fs-font-size-sm);
 }
 
 .depth-body ul li {
@@ -352,7 +352,7 @@
 
 .fate {
   margin: 6px 0;
-  font-size: 13px;
+  font-size: var(--fs-font-size-md);
 }
 
 /* ---- SeatList ---- */
@@ -360,15 +360,15 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  font-size: 13px;
+  font-size: var(--fs-font-size-md);
 }
 
 .seats li {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 0;
-  border-bottom: 1px dashed var(--ty-border-soft);
+  padding: var(--fs-space-1) 0;
+  border-bottom: 1px dashed var(--fs-color-border-soft);
 }
 
 .seat-name {
@@ -376,14 +376,14 @@
 }
 
 .seat-occupant.human {
-  background: var(--ty-accent-deep);
-  border-color: var(--ty-accent-deep);
-  color: #fff;
+  background: var(--fs-color-accent-deep);
+  border-color: var(--fs-color-accent-deep);
+  color: var(--fs-color-accent-text);
 }
 
 .seat-persona .ty-select-trigger {
   padding: 2px 6px;
-  font-size: 12px;
+  font-size: var(--fs-font-size-sm);
 }
 
 /* ---- DirectionInput 扩展 ---- */
@@ -409,28 +409,28 @@
 .direction-options {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  border-top: 1px dashed var(--ty-border-soft);
-  padding-top: 8px;
-  font-size: 12px;
+  gap: var(--fs-space-2);
+  border-top: 1px dashed var(--fs-color-border-soft);
+  padding-top: var(--fs-space-2);
+  font-size: var(--fs-font-size-sm);
 }
 
 /* ---- TurnInput ---- */
 .turn-box {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  background: var(--ty-paper);
-  border: 2px solid var(--ty-accent-deep);
-  border-radius: 6px;
-  padding: 12px;
+  gap: var(--fs-space-2);
+  background: var(--fs-color-surface);
+  border: 2px solid var(--fs-color-accent-deep);
+  border-radius: var(--fs-radius-md);
+  padding: var(--fs-space-3);
 }
 
 .turn-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 13px;
+  font-size: var(--fs-font-size-md);
 }
 
 .turn-actions {
@@ -440,21 +440,21 @@
 
 /* ---- ReminderList ---- */
 .reminders {
-  background: var(--ty-gm);
-  border: 1px solid var(--ty-accent-soft);
-  border-radius: 5px;
-  padding: 8px 12px;
-  font-size: 13px;
+  background: var(--fs-color-gm);
+  border: 1px solid var(--fs-color-border);
+  border-radius: var(--fs-radius-sm);
+  padding: var(--fs-space-2) var(--fs-space-3);
+  font-size: var(--fs-font-size-md);
 }
 
 .reminders-title {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--ty-accent-deep);
+  font-size: var(--fs-font-size-sm);
+  font-weight: var(--fs-font-weight-bold);
+  color: var(--fs-color-accent-deep);
 }
 
 .reminders ul {
-  margin: 4px 0 0;
+  margin: var(--fs-space-1) 0 0;
   padding-left: 18px;
 }
 
@@ -463,10 +463,10 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
-  background: var(--ty-private);
-  border-bottom: 1px solid var(--ty-private-border);
-  color: var(--ty-private-ink);
-  padding: 8px 16px;
-  font-size: 13px;
+  gap: var(--fs-space-3);
+  background: var(--fs-color-private);
+  border-bottom: 1px solid var(--fs-color-private-border);
+  color: var(--fs-color-private-text);
+  padding: var(--fs-space-2) var(--fs-space-4);
+  font-size: var(--fs-font-size-md);
 }

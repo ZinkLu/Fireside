@@ -33,6 +33,7 @@ from fireside_server.routers import (
     media,
     settings,
     stream,
+    themes,
     timeline,
     transfer,
     worlds,
@@ -169,6 +170,7 @@ def _install_routers(app: FastAPI) -> None:
         worlds.router,
         worlds.facts_router,
         channels.router,
+        themes.router,
         timeline.router,
         acts.router,
         acts.sub_router,
@@ -176,8 +178,9 @@ def _install_routers(app: FastAPI) -> None:
         insight.router,
         agents.router,
         transfer.router,
-        media.router,
+        # Register /media/models before the media router's /media/{asset_id} route.
         settings.router,
+        media.router,
         access.router,
         stream.router,
     ):

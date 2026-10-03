@@ -1,6 +1,6 @@
 import type { AsSeat } from "@fireside/domain";
 import { terms } from "@fireside/domain";
-import { Button, TextInput } from "@fireside/ui";
+import { Button, TextInput, Collapsible } from "@fireside/ui";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useGraph } from "../entities/world";
@@ -45,7 +45,7 @@ export function GraphPanel({ worldId, branch, asSeat, channelId }: { worldId: st
           <div className="world-graph-legend"><span>— 已知的联系</span><span>┄ 人物的认知</span><span>{nodes.length > 16 && !active ? "图中展示前 16 项，可搜索查看其他事物" : "选择节点查看关系"}</span></div>
         </div><aside className="world-graph-aside"><h3>{active?.name ?? "关系索引"}</h3>{wikiHref ? <Link className="text-link" to={wikiHref}>查看 Wiki 档案 ↗</Link> : null}<div className="world-relations">{edges.length ? edges.map((e) => <div className="world-relation" key={e.fact_id}><p><strong>{name(e.subject)}</strong><span>{PRED[e.predicate] ?? e.predicate}</span><strong>{name(e.object)}</strong></p>{e.modality === "believed" ? <small>这是人物的认知，未必是事实</small> : null}{e.qualifier ? <small>{e.qualifier}</small> : null}</div>) : <p className="world-muted">暂无关系记录。</p>}</div></aside></div>
         {asSeat === "author" && g.conflicts.length ? <p className="world-inline-note">有 {g.conflicts.length} 处设定相抵，可以前往剧本诊断查看。</p> : null}
-        {historicalEvents.length ? <details className="panel world-event-history"><summary>相关事件 · {historicalEvents.length} 条</summary><div className="world-relations">{historicalEvents.map((e) => <div className="world-relation" key={e.event_id}><p>{name(e.subject)} {PRED[e.predicate] ?? e.predicate} {name(e.object)}{typeof e.depth === "number" ? <small> · 第 {e.depth} 幕</small> : null}</p>{channelId ? <Link className="text-link" to={`/channels/${channelId}/world?${new URLSearchParams({ tab: "events", event: e.event_id, ...(branch ? { branch } : {}) })}`}>阅读事件 ↗</Link> : null}</div>)}</div></details> : null}
+        {historicalEvents.length ? <Collapsible className="panel world-event-history" summary={<>相关事件 · {historicalEvents.length} 条</>}><div className="world-relations">{historicalEvents.map((e) => <div className="world-relation" key={e.event_id}><p>{name(e.subject)} {PRED[e.predicate] ?? e.predicate} {name(e.object)}{typeof e.depth === "number" ? <small> · 第 {e.depth} 幕</small> : null}</p>{channelId ? <Link className="text-link" to={`/channels/${channelId}/world?${new URLSearchParams({ tab: "events", event: e.event_id, ...(branch ? { branch } : {}) })}`}>阅读事件 ↗</Link> : null}</div>)}</div></Collapsible> : null}
       </> : <div className="empty-state world-empty"><h3>暂无关系数据</h3></div>;
     }}</QueryState>
   </section>;

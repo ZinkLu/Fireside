@@ -24,6 +24,7 @@ from fireside_store.entities.media import (
 )
 from fireside_store.entities.rehearsal import ActRecordEntity, AdvanceTaskEntity, RunEntity
 from fireside_store.entities.settings import SampleInstallEntity, SettingEntity
+from fireside_store.entities.theme import StoryThemeEntity, ThemeTemplateEntity
 from fireside_store.entities.timeline import ActEntity, BranchEntity, TimelineEntity
 from fireside_store.entities.transfer import ExportEntity, ImportChunkEntity, ImportEntity, ImportItemEntity
 from fireside_store.entities.world import (
@@ -85,6 +86,8 @@ __all__ = [
     "SettingEntity",
     "SubChannelEntity",
     "SubChannelMemberEntity",
+    "StoryThemeEntity",
+    "ThemeTemplateEntity",
     "TimelineEntity",
     "WorldEntity",
 ]

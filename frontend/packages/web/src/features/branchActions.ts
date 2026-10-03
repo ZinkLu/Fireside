@@ -4,9 +4,11 @@ import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
 import { useChannelScope } from "../shared/view/channelScope";
+import { useConfirmation } from "../shared/ui/confirmation";
 
 export function useBranchActions(onNavigate?: (branchId: string) => void) {
   const c = useClient();
+  const confirm = useConfirmation();
   const { channelId } = useChannelScope();
   const keys = [qk.timeline(channelId), ["channels"], ["screen", channelId]];
   return {
@@ -18,7 +20,7 @@ export function useBranchActions(onNavigate?: (branchId: string) => void) {
         try {
           return await make(false);
         } catch (e) {
-          if (isApiError(e) && e.code === "E_PARALLEL_LIMIT" && window.confirm("同时推进的线已到上限。再开一条，每幕花费会更高；仍要开？")) return make(true);
+          if (isApiError(e) && e.code === "E_PARALLEL_LIMIT" && await confirm({ title: "超过平行线上限", message: "同时推进的线已到上限。再开一条，每幕花费会更高；仍要开？", confirmLabel: "继续开线" })) return make(true);
           throw e;
         }
       },

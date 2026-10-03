@@ -1,6 +1,6 @@
 import type { Branch, Quote } from "@fireside/api-client";
 import { layoutTrackGraph, terms } from "@fireside/domain";
-import { Button, Dialog, Select, TextInput } from "@fireside/ui";
+import { Button, Dialog, Select, TextInput, Collapsible } from "@fireside/ui";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useTimeline } from "../entities/channel";
@@ -23,11 +23,11 @@ function BranchRow({ b, isCanon, actions }: { b: Branch; isCanon: boolean; actio
       <div className="section-heading"><h3>{b.name}</h3><span className={`creative-badge${isCanon ? " is-active" : ""}`}>{isCanon ? "正传" : b.status === "abandoned" ? "番外" : "平行线"}</span></div>
       <p className="creative-muted">{b.draft_act_id ? "有未定稿的幕" : b.tip_act_id ? "已定稿，可继续推进" : "尚未开幕"}</p>
       <Link className="creative-text-link" to={`/channels/${channelId}?branch=${b.id}`}>回到舞台 <span aria-hidden="true">→</span></Link>
-      <details className="branch-management"><summary>管理与自动推进</summary>
+      <Collapsible className="branch-management" summary={<>管理与自动推进</>}>
         <div className="toolbar"><TextInput value={name} onChange={setName} aria-label={`${b.name}的新名称`} /><Button loading={actions.rename.isPending} disabled={name === b.name || !name.trim()} onClick={() => { actions.rename.mutate({ id: b.id, name: name.trim() }); }}>保存名称</Button></div>
         <div className="toolbar">{!isCanon ? <Button loading={actions.setCanon.isPending} onClick={() => { actions.setCanon.mutate(b.id); }}>定为正传</Button> : null}{!isCanon && b.status !== "abandoned" ? <Button loading={actions.abandon.isPending} onClick={() => { actions.abandon.mutate(b.id); }}>收为番外</Button> : null}</div>
-        <div className="branch-advance"><label>推进 <input type="number" min={1} max={20} value={n} onChange={(e) => { setN(Math.min(20, Math.max(1, Number(e.target.value) || 1))); setQ(null); }} /> 幕</label><p className="creative-muted">先查看预计花费，再开始自动推进。</p><div className="toolbar"><Button loading={actions.advanceQuote.isPending} onClick={() => { actions.advanceQuote.mutate({ id: b.id, acts: n }, { onSuccess: setQ }); }}>估算花费</Button><Button className="button-primary" disabled={!q} loading={actions.advance.isPending} cost={quote(q)} onClick={() => { actions.advance.mutate({ id: b.id, acts: n, budget: q && q.total_usd_micros > 0 ? q.total_usd_micros : undefined }, { onSuccess: (r) => { setTaskId(r.task_id); } }); }}>开始推进</Button></div>{taskId ? <TaskStatus taskId={taskId} label="自动推进" /> : null}</div>
-      </details>
+        <div className="branch-advance"><label>推进 <TextInput type="number" min={1} max={20} value={String(n)} onChange={(value) => { setN(Math.min(20, Math.max(1, Number(value) || 1))); setQ(null); }} /> 幕</label><p className="creative-muted">先查看预计花费，再开始自动推进。</p><div className="toolbar"><Button loading={actions.advanceQuote.isPending} onClick={() => { actions.advanceQuote.mutate({ id: b.id, acts: n }, { onSuccess: setQ }); }}>估算花费</Button><Button className="button-primary" disabled={!q} loading={actions.advance.isPending} cost={quote(q)} onClick={() => { actions.advance.mutate({ id: b.id, acts: n, budget: q && q.total_usd_micros > 0 ? q.total_usd_micros : undefined }, { onSuccess: (r) => { setTaskId(r.task_id); } }); }}>开始推进</Button></div>{taskId ? <TaskStatus taskId={taskId} label="自动推进" /> : null}</div>
+      </Collapsible>
     </article>
   );
 }

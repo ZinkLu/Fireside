@@ -63,8 +63,7 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
     if (focusedAct.current === focusActId) return;
     const element = document.getElementById(`act-${focusActId}`);
     if (!element) return;
-    const disclosure = element.querySelector<HTMLDetailsElement>(":scope > details");
-    if (disclosure) disclosure.open = true;
+    element.querySelector<HTMLButtonElement>(':scope > .fs-collapsible > button[aria-expanded="false"]')?.click();
     element.scrollIntoView({ block: "start" });
     focusedAct.current = focusActId;
   }, [focusActId, screen.acts]);
@@ -92,6 +91,7 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
               ) : it.subKind === "director" && !canSee(viewMode, "directorNotes") ? null : (
                 <PrivateInset
                   key={it.subId}
+                  tone={it.subKind === "ooc" ? "ooc" : it.subKind === "director" || it.subKind === "adjudication" ? "gm" : "private"}
                   label={`${SUB_CHANNEL_LABELS[it.subKind] ?? terms.subChannel.private}（${String(it.events.length)} 条）`}
                 >
                   {it.events.map(renderEvent)}

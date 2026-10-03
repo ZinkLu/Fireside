@@ -1,27 +1,2 @@
-/* 设计 tokens：纸面 / 跑团记录质感（PRD §17.1：像跑团记录，不像 coverage report）。 */
-:root {
-  --ty-bg: #f6f2ea; /* 页面底 */
-  --ty-paper: #fffdf8; /* 纸面卡片 */
-  --ty-panel: #fbf8f1; /* 侧栏 */
-  --ty-border: #e5dcc9;
-  --ty-border-soft: #efe7d6;
-  --ty-ink: #2b2620;
-  --ty-ink-brown: #5a4327;
-  --ty-dim: #8a7d68;
-  --ty-dim-2: #a99b84;
-  --ty-accent: #b08d4f;
-  --ty-accent-deep: #7c4a12;
-  --ty-accent-soft: #d8c49b;
-  --ty-draft: #c9a35e;
-  --ty-draft-glow: #f0e3c8;
-  --ty-danger-bg: #fbe9e4;
-  --ty-danger-ink: #8c3b25;
-  --ty-danger-border: #eac9bd;
-  --ty-private: #eef1f6; /* 私下场景底色：冷一点，和公开的纸面区分 */
-  --ty-private-border: #cfd6e2;
-  --ty-private-ink: #4a5568;
-  --ty-gm: #f7f1e3; /* 导演提示 / 裁定过程：作者才看得见的东西 */
-  --ty-ooc: #f1efe9;
-  --ty-font-ui: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
-  --ty-font-narrative: "Songti SC", "SimSun", serif; /* 公屏正文用衬线，像剧本 */
-}
+/* Theme values and compatibility aliases are owned by the independent theme package. */
+@import "@fireside/theme/tokens.css";

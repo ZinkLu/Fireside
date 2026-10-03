@@ -24,6 +24,7 @@ members = [
     "fireside-samples",
     "fireside-server",
     "fireside-store",
+    "fireside-theme",
     "fireside-timeline",
     "fireside-world",
 ]
@@ -737,6 +738,7 @@ dependencies = [
     { name = "fireside-rehearsal" },
     { name = "fireside-samples" },
     { name = "fireside-store" },
+    { name = "fireside-theme" },
     { name = "fireside-timeline" },
     { name = "fireside-world" },
     { name = "pydantic" },
@@ -765,6 +767,7 @@ requires-dist = [
     { name = "fireside-rehearsal", editable = "libs/fireside-rehearsal" },
     { name = "fireside-samples", editable = "libs/fireside-samples" },
     { name = "fireside-store", editable = "libs/fireside-store" },
+    { name = "fireside-theme", editable = "libs/fireside-theme" },
     { name = "fireside-timeline", editable = "libs/fireside-timeline" },
     { name = "fireside-world", editable = "libs/fireside-world" },
     { name = "pydantic", specifier = ">=2.9.0" },
@@ -795,6 +798,7 @@ dependencies = [
     { name = "fireside-mediagen" },
     { name = "fireside-memory" },
     { name = "fireside-rehearsal" },
+    { name = "fireside-theme" },
     { name = "fireside-timeline" },
     { name = "fireside-world" },
     { name = "greenlet" },
@@ -822,12 +826,30 @@ requires-dist = [
     { name = "fireside-mediagen", editable = "libs/fireside-mediagen" },
     { name = "fireside-memory", editable = "libs/fireside-memory" },
     { name = "fireside-rehearsal", editable = "libs/fireside-rehearsal" },
+    { name = "fireside-theme", editable = "libs/fireside-theme" },
     { name = "fireside-timeline", editable = "libs/fireside-timeline" },
     { name = "fireside-world", editable = "libs/fireside-world" },
     { name = "greenlet", specifier = ">=3.2.4" },
     { name = "pillow", specifier = ">=11.0.0" },
     { name = "pydantic", specifier = ">=2.9.0" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.43" },
+]
+
+[[package]]
+name = "fireside-theme"
+version = "0.2.0"
+source = { editable = "libs/fireside-theme" }
+dependencies = [
+    { name = "fireside-ioc" },
+    { name = "fireside-kernel" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fireside-ioc", editable = "libs/fireside-ioc" },
+    { name = "fireside-kernel", editable = "libs/fireside-kernel" },
+    { name = "pydantic", specifier = ">=2.9.0" },
 ]
 
 [[package]]

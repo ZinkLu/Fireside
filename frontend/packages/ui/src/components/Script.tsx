@@ -1,5 +1,6 @@
 // 稿纸排版组件（无样式）：旁白 / 台词 / 动作 / 内心独白 / 舞台提示 / 私下内嵌。
 import type { ReactNode } from "react";
+import { Collapsible } from "./Collapsible";
 
 export function Narration({ children, who }: { children?: ReactNode; who?: ReactNode }) {
   return (
@@ -40,14 +41,13 @@ export function StageCue({ children }: { children?: ReactNode }) {
   return <p>〔{children}〕</p>;
 }
 
-export function PrivateInset({ label, children, note }: { label: ReactNode; children?: ReactNode; note?: ReactNode }) {
+export function PrivateInset({ label, children, note, tone = "private" }: { label: ReactNode; children?: ReactNode; note?: ReactNode; tone?: "private" | "gm" | "ooc" }) {
   return (
-    <details>
-      <summary>
+    <Collapsible className={`script-inset script-inset-${tone}`} summary={<>
         {label}
         {note ? <small> {note}</small> : null}
-      </summary>
+      </>}>
       <blockquote>{children}</blockquote>
-    </details>
+    </Collapsible>
   );
 }

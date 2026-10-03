@@ -9,11 +9,13 @@
 .event-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
 .event-search { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 190px; color: var(--muted); }
 .event-search input { flex: 1; min-width: 0; width: 100%; border: 0; background: transparent; padding: 8px 2px; box-shadow: none; }
-.event-filters select { max-width: 230px; font-size: 12px; padding: 9px 12px; background: var(--bg); }
+.event-filters .fs-select { max-width: 230px; }
+.event-filters .fs-select-trigger { font-size: var(--fs-font-size-sm); padding: var(--fs-space-2) var(--fs-space-3); background: var(--fs-color-bg); }
 .event-filters .event-order { font-size: 12px; background: transparent; border-color: transparent; color: var(--accent); }
 .event-result-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 0 20px; color: var(--muted); font-size: 11px; }
 .event-result-bar > div { display: flex; align-items: center; gap: 16px; min-width: 0; }
-.event-result-bar select { max-width: 300px; background: transparent; font-size: 12px; padding: 7px 12px; }
+.event-result-bar .fs-select { max-width: 300px; }
+.event-result-bar .fs-select-trigger { background: transparent; font-size: var(--fs-font-size-sm); padding: var(--fs-space-2) var(--fs-space-3); }
 .event-result-bar button { font-size: 11px; padding: 5px 9px; }
 .event-result-bar span { white-space: nowrap; }
 .event-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 28px; align-items: start; }
@@ -99,9 +101,10 @@
   .event-chronicle-count i { display: none; }
   .event-search { flex-basis: 100%; }
   .event-filters { gap: 8px; padding: 12px; }
-  .event-filters select { flex: 1; min-width: 0; max-width: none; padding: 8px; }
+  .event-filters .fs-select { flex: 1; min-width: 0; max-width: none; }
+  .event-filters .fs-select-trigger { padding: var(--fs-space-2); }
   .event-filters .event-order { margin-left: auto; }
-  .event-result-bar select { max-width: 190px; }
+  .event-result-bar .fs-select { max-width: 190px; }
   .event-result-bar > div { gap: 8px; }
   .event-records { padding-left: 8px; }
   .event-records li { padding-left: 12px; }

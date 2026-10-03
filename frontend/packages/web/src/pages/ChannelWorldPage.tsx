@@ -1,5 +1,5 @@
 import { actDepthLabel, canSee } from "@fireside/domain";
-import { Button, Select, Tabs } from "@fireside/ui";
+import { Button, Select, Tabs, Collapsible } from "@fireside/ui";
 import { Link, useSearchParams } from "react-router";
 import type { Suspension } from "@fireside/api-client";
 import { useQuery } from "@tanstack/react-query";
@@ -30,7 +30,7 @@ function DeadFacts({ worldId, branchId }: { worldId: string; branchId: string })
   const c = useClient();
   const q = useQuery({ queryKey: ["deadFacts", worldId, branchId], queryFn: () => c.GET<Suspension[]>(`/worlds/${worldId}/diagnostics/dead-facts`, { query: { branch: branchId } }) });
   if (!q.data?.length) return null;
-  return <details className="world-observation"><summary><span>尚未产生后果的设定</span><span>{q.data.length} 条</span></summary><ul>{q.data.map((s) => <li key={s.subject_id}><strong>{s.label}</strong><span>{actDepthLabel(s.introduced_depth)}写入，此后 {s.suspended_for} 幕没有产生后果</span></li>)}</ul></details>;
+  return <Collapsible className="world-observation" summary={<><span>尚未产生后果的设定</span><span>{q.data.length} 条</span></>}><ul>{q.data.map((s) => <li key={s.subject_id}><strong>{s.label}</strong><span>{actDepthLabel(s.introduced_depth)}写入，此后 {s.suspended_for} 幕没有产生后果</span></li>)}</ul></Collapsible>;
 }
 
 export function ChannelWorldPage() {
@@ -57,7 +57,7 @@ export function ChannelWorldPage() {
     <Tabs<Tab> value={tab} onChange={(t) => { updateParam("tab", t); }} items={TABS.map((t) => !isAuthor && t.key === "facts" ? { ...t, label: "已知设定" } : t)}>
       {tab === "entities" ? <EntitiesPanel key={scopeKey} worldId={channel.world_id} editable={false} branchId={branchId} channelId={channelId} asSeat={asSeat} layer="channel" /> : null}
       {tab === "facts" ? <>
-        {isAuthor ? <div className="wiki-layer-switch" role="group" aria-label="Wiki 设定层级">{LAYERS.map((l) => <button type="button" key={l.key} aria-pressed={layer === l.key} onClick={() => { updateParam("layer", l.key); }}><strong>{l.label}</strong><span>{l.description}</span></button>)}</div> : null}
+        {isAuthor ? <div className="wiki-layer-switch" role="group" aria-label="Wiki 设定层级">{LAYERS.map((l) => <Button type="button" key={l.key} aria-pressed={layer === l.key} onClick={() => { updateParam("layer", l.key); }}><strong>{l.label}</strong><span>{l.description}</span></Button>)}</div> : null}
         <FactsPanel key={`${scopeKey}:${layer}`} worldId={channel.world_id} query={factQuery} navigationBranchId={branchId} asSeat={asSeat} editable={isAuthor} showLayer={false} />
         {isAuthor && layer === "effective" ? <DeadFacts worldId={channel.world_id} branchId={branchId} /> : null}
       </> : null}

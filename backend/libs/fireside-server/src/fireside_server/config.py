@@ -24,6 +24,7 @@ from fireside_media.config import MediaConfig
 from fireside_mediagen.config import MediagenConfig
 from fireside_memory.config import MemoryConfig
 from fireside_rehearsal.config import RehearsalConfig
+from fireside_theme.config import ThemeConfig
 from fireside_world.config import WorldConfig
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -97,6 +98,7 @@ class FiresideConfig(BaseModel):
     storage: StorageConfig = Field(default_factory=StorageConfig)
     policy: PolicyConfig = Field(default_factory=PolicyConfig)
     preferences: PreferencesConfig = Field(default_factory=PreferencesConfig)
+    theme: ThemeConfig = Field(default_factory=ThemeConfig)
     debug: DebugConfig = Field(default_factory=DebugConfig)
     llm: LlmConfig = Field(default_factory=LlmConfig)
     mediagen: MediagenConfig = Field(default_factory=MediagenConfig)

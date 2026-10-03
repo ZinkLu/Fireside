@@ -21,7 +21,7 @@ LAYERS = [
         "fireside_access",
         "fireside_mediagen",
     },
-    {"fireside_world", "fireside_timeline", "fireside_channel", "fireside_llm", "fireside_samples"},
+    {"fireside_world", "fireside_timeline", "fireside_channel", "fireside_llm", "fireside_samples", "fireside_theme"},
     {"fireside_kernel"},
 ]
 # 设计图中允许的同层 / 跨层特例（04-architecture.md §3）
@@ -42,6 +42,7 @@ ALLOWED_EXTRA = {
 }
 DOMAIN = [
     "fireside_world",
+    "fireside_theme",
     "fireside_timeline",
     "fireside_channel",
     "fireside_memory",
@@ -214,7 +215,8 @@ async def test_tables_are_classified(tmp_path):
         "_purge_worlds",
     }
     media = {"media_assets", "media_bindings", "media_binding_knowledge", "media_style_presets", "media_generations"}
-    classified = assets | structure | metadata | ledger_cache | jobs_access | media
+    themes = {"theme_templates", "story_themes"}
+    classified = assets | structure | metadata | ledger_cache | jobs_access | media | themes
     assert tables - classified == set(), f"unclassified tables: {tables - classified}"
 
 

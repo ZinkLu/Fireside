@@ -1,0 +1,10 @@
+{
+  "name": "coffin-queue",
+  "title": "死人也要排队",
+  "description": "原创江湖黑色幽默，三幕：死也得取号、名帖里的死人、空心大侠。燕不归、花掌柜、白七争一口空棺。",
+  "version": "1.0.0",
+  "min_app_version": "0.1.0",
+  "exchange_file": "world.exchange.json",
+  "first_act_file": "first_act.json",
+  "prerecorded_run_file": "prerecorded_run.json"
+}
