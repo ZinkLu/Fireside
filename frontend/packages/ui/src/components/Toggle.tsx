@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import "../styles/controls.css";
 
 export interface ToggleProps {
   checked: boolean;
@@ -12,10 +13,9 @@ export interface ToggleProps {
 
 export function Toggle({ checked, onChange, label, description, disabled, locked }: ToggleProps) {
   return (
-    <label className="fs-toggle">
-      <input type="checkbox" role="switch" checked={checked} disabled={disabled === true || locked === true} onChange={(e) => { onChange(e.target.checked); }} />
-      {label}
-      {description ? <small> {description}</small> : null}
-    </label>
+    <button type="button" className="fs-toggle" role="switch" aria-checked={checked} disabled={disabled === true || locked === true} onClick={() => { onChange(!checked); }}>
+      <span className="fs-switch-track" aria-hidden="true"><span /></span>
+      <span className="fs-switch-copy">{label}{description ? <small>{description}</small> : null}</span>
+    </button>
   );
 }

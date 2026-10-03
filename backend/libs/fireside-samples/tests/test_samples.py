@@ -34,8 +34,9 @@ async def test_list_and_load():
         await load("nope")
 
 
-async def test_sample_is_valid():
-    b = await load("gray-harbor")
+@pytest.mark.parametrize("name", ["gray-harbor", "neon-afterlife"])
+async def test_sample_is_valid(name):
+    b = await load(name)
     assert validate(b, validate_exchange) == []
     assert validate_exchange(b.exchange) == []
 
@@ -66,8 +67,9 @@ async def test_structural_checks_detect_breakage():
     assert any("ent_ghost" in p for p in validate(bad))
 
 
-async def test_prerecorded_turn_outputs_shape():
-    pr = (await load("gray-harbor")).prerecorded_run
+@pytest.mark.parametrize("name", ["gray-harbor", "neon-afterlife"])
+async def test_prerecorded_turn_outputs_shape(name):
+    pr = (await load(name)).prerecorded_run
     assert pr is not None and pr.turns
     for t in pr.turns:
         assert t.output.speech or t.output.action  # 额外字段由 TurnOutput(extra="forbid") 拒绝

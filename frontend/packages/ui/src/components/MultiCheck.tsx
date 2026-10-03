@@ -9,15 +9,9 @@ export function MultiCheck({ options, value, onChange }: MultiCheckProps) {
   return (
     <span className="fs-multicheck">
       {options.map((o) => (
-        <label key={o.value}>
-          <input
-            type="checkbox"
-            checked={value.includes(o.value)}
-            onChange={(e) => { onChange(e.target.checked ? [...value, o.value] : value.filter((v) => v !== o.value)); }}
-          />
-          {o.label}{" "}
-        </label>
+        <Checkbox key={o.value} checked={value.includes(o.value)} label={o.label} onChange={(checked) => { onChange(checked ? [...value, o.value] : value.filter((v) => v !== o.value)); }} />
       ))}
     </span>
   );
 }
+import { Checkbox } from "./Checkbox";

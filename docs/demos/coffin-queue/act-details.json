@@ -1,0 +1,1446 @@
+[
+  {
+    "act": {
+      "id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+      "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+      "parent_act_id": null,
+      "depth": 1,
+      "branch_id": "brn_01M4028PRJ32JHD7DS7E97KHYN",
+      "status": "committed",
+      "title": "死也得取号",
+      "scene": {
+        "time": "子夜",
+        "place": "不赊命棺材铺",
+        "setting": "int"
+      },
+      "created_at": "2026-10-03T05:02:25.044245Z",
+      "committed_at": "2026-10-03T05:03:51.326096Z"
+    },
+    "record": {
+      "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+      "kind": "rehearsal",
+      "direction": {
+        "text": "这是原创古龙式黑色幽默小品第一幕，只演到三人暂时罢斗，绝不提前揭晓盟主名帖或棺材说话。短句、停顿、冷峻、荒谬，禁止旁征名著。燕不归、花掌柜、白七都声称为自己预订了同一口棺，三人以为今晚的决斗可以解决重订问题，却都不肯先死。燕怕疼而要面子；花不退款；白想给自己哭丧却发现死人没法收钱。两轮对话每次只说40至80字并做一个短动作；必须接上前人的话，争取推动而非复述。最后白七尝试数谁该先躺，才发现三个人都站在最远处。",
+        "granularity": "scene",
+        "kind": "destination",
+        "placeholders": [],
+        "axis": null,
+        "looks_like_dialogue": false,
+        "hints": []
+      },
+      "present_seat_ids": [
+        "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+        "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+        "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+      ],
+      "plan": {
+        "phases": [
+          {
+            "scope": "main",
+            "rounds": 2,
+            "seat_order": [
+              "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+              "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+              "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+            ]
+          }
+        ],
+        "turn_policy": "round_robin",
+        "pause_each_round": false,
+        "rounds_default": 2,
+        "options": {
+          "director_every_round": false,
+          "direct_human_seats": false,
+          "open_with_narration": false,
+          "resolve_after_check": true
+        }
+      },
+      "summary": {
+        "achievement": [
+          {
+            "goal": "三人各持收据、为同一口棺争执，谁也不肯先躺",
+            "status": "achieved",
+            "evidence_event_ids": [
+              "evt_01M4029DE4CSKD74J2NGG2FTDJ",
+              "evt_01M4029FQQ98AD09FQR630RD0P",
+              "evt_01M4029K1E1JSTSP3QT0B7TSTP",
+              "evt_01M4029PNTFEJSC67CW887HGZG"
+            ]
+          },
+          {
+            "goal": "两轮对话，短句短动作，接话头往下推",
+            "status": "achieved",
+            "evidence_event_ids": [
+              "evt_01M4029DE78E0N9KJR5PWVEE73",
+              "evt_01M4029FQTA55J1A5ND2G3PNJS",
+              "evt_01M4029K1G1T6KBY6VED4CA6RT",
+              "evt_01M4029M4CD1WJS98187ZY5QVQ",
+              "evt_01M4029PNXFY809YTBDCCCM3EZ",
+              "evt_01M4029RNQ97N85F7HTBFE0T5S"
+            ]
+          },
+          {
+            "goal": "收在白七数谁先躺、发现三人都在离棺最远处，暂时罢斗，不揭名帖",
+            "status": "partial",
+            "evidence_event_ids": [
+              "evt_01M402AQSG48NCSSD4WARA9WXY"
+            ]
+          }
+        ],
+        "deviations": [
+          {
+            "kind": "outside_direction",
+            "text": "收尾叙述里花掌柜翻动棺盖，漆底露出半张旧名帖——方向明令只演到罢斗，不揭名帖与棺盖内侧",
+            "evidence_event_ids": [
+              "evt_01M402AQSG48NCSSD4WARA9WXY"
+            ],
+            "disposition": null
+          },
+          {
+            "kind": "within_direction",
+            "text": "白七给当晚取了号，还自领第四个，理由是哭丧的站家属那边——意外，但未越界",
+            "evidence_event_ids": [
+              "evt_01M402AQSG48NCSSD4WARA9WXY"
+            ],
+            "disposition": null
+          }
+        ],
+        "candidates": [
+          {
+            "candidate_id": "cnd_01M402AYAGD06RW8DKZH7AXR6F",
+            "statement": "白七领了当晚第四个号，自居哭丧人，站家属那一侧——往后排号与站位他都另算一份",
+            "structured": {
+              "subject": "ent_01M4028PR1017SM2EJ0ZVD1ENC",
+              "predicate": "status_is",
+              "object": {
+                "literal": "领第四号，哭丧人，站家属侧"
+              },
+              "qualifier": "夜雨决斗当场"
+            },
+            "gate1_reason": "此号与站位会约束未来谁先躺的次序及他的立场归属",
+            "source_event_ids": [
+              "evt_01M402AQSG48NCSSD4WARA9WXY"
+            ]
+          },
+          {
+            "candidate_id": "cnd_01M402AYAHARFY3TQYXXD3NGFE",
+            "statement": "花掌柜的棺盖漆底露出半张旧名帖——棺已被他动手翻过，此事藏不住了",
+            "structured": {
+              "subject": "ent_01M4028PR5DW5E2A2BRPVBGZ72",
+              "predicate": "located_in",
+              "object": "ent_01M4028PR3E43GSRV2SG0X3KFG",
+              "qualifier": "漆底半露，已被人看见"
+            },
+            "gate1_reason": "棺被动过、名帖露头，直接约束后续是否有人去揭、去填名",
+            "source_event_ids": [
+              "evt_01M402AQSG48NCSSD4WARA9WXY"
+            ]
+          },
+          {
+            "candidate_id": "cnd_01M402AYAHARFY3TQYXXD3NGFF",
+            "statement": "三张收据被拢成一叠推到桌心，账目自此归总，不再各持一纸",
+            "structured": {
+              "subject": "ent_01M4028PR0EY897TH99SBVMXXM",
+              "predicate": "holds",
+              "object": {
+                "literal": "三张收据归总于桌心"
+              },
+              "qualifier": "夜，罢斗前"
+            },
+            "gate1_reason": "单据归并处会决定后面按谁的单据、谁的顺序结算",
+            "source_event_ids": [
+              "evt_01M4029PNXFY809YTBDCCCM3EZ"
+            ]
+          }
+        ],
+        "facts_invoked": [
+          "fct_01M4028PR829TVPTE9Q3NW2W2R",
+          "fct_01M4028PR829TVPTE9Q3NW2W2V",
+          "fct_01M4028PR9A2GEDKR46YTSH7HS",
+          "fct_01M4028PRAFB11NC57PBJF06YS",
+          "fct_01M4028PR75KFNA9897RCR97CD"
+        ],
+        "model": null,
+        "usage": {
+          "calls": 1,
+          "tokens_in": 11635,
+          "tokens_out": 1277,
+          "cost_usd_micros": 0
+        }
+      },
+      "usage": {
+        "calls": 11,
+        "tokens_in": 61153,
+        "tokens_out": 4322,
+        "cost_usd_micros": 0
+      },
+      "is_key_act": false
+    },
+    "runs": [
+      {
+        "id": "run_01M402933PC88R7TF9Y208CQQQ",
+        "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "branch_id": "brn_01M4028PRJ32JHD7DS7E97KHYN",
+        "status": "succeeded",
+        "plan": {
+          "phases": [
+            {
+              "scope": "main",
+              "rounds": 2,
+              "seat_order": [
+                "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+                "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+                "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+              ]
+            }
+          ],
+          "turn_policy": "round_robin",
+          "pause_each_round": false,
+          "rounds_default": 2,
+          "options": {
+            "director_every_round": false,
+            "direct_human_seats": false,
+            "open_with_narration": false,
+            "resolve_after_check": true
+          }
+        },
+        "cursor": {
+          "phase_index": 0,
+          "round": 2,
+          "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+        },
+        "awaiting": null,
+        "first_seq": 2,
+        "last_seq": 16,
+        "usage": {
+          "calls": 10,
+          "tokens_in": 49518,
+          "tokens_out": 3045,
+          "cost_usd_micros": 0
+        },
+        "error": null,
+        "started_at": "2026-10-03T05:02:37.689653Z",
+        "ended_at": "2026-10-03T05:03:05.627858Z",
+        "created_at": "2026-10-03T05:02:37.686639Z"
+      },
+      {
+        "id": "run_01M402AQSK78R2PNTC0R5W7B25",
+        "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "branch_id": "brn_01M4028PRJ32JHD7DS7E97KHYN",
+        "status": "succeeded",
+        "plan": {
+          "phases": [],
+          "turn_policy": "round_robin",
+          "pause_each_round": false,
+          "rounds_default": 2,
+          "options": {
+            "director_every_round": false,
+            "direct_human_seats": false,
+            "open_with_narration": null,
+            "resolve_after_check": true
+          }
+        },
+        "cursor": null,
+        "awaiting": null,
+        "first_seq": 18,
+        "last_seq": 17,
+        "usage": {
+          "calls": 1,
+          "tokens_in": 11635,
+          "tokens_out": 1277,
+          "cost_usd_micros": 0
+        },
+        "error": null,
+        "started_at": "2026-10-03T05:03:31.637269Z",
+        "ended_at": "2026-10-03T05:03:38.329803Z",
+        "created_at": "2026-10-03T05:03:31.635834Z"
+      }
+    ],
+    "candidates": [
+      {
+        "id": "cnd_01M4029YCD8TWEG40ZNYBWQT98",
+        "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "world_id": "wld_01M4028PQWEAMBDE4MXKZ6C483",
+        "statement": "三人相约罢斗，暂不决出谁先躺，账留到雨停天亮再算。",
+        "structured": {
+          "subject": "ent_01M4028PR0EY897TH99SBVMXXM",
+          "predicate": "status_is",
+          "object": {
+            "literal": "与燕不归、白七暂罢斗，账延至雨停再算"
+          },
+          "qualifier": null
+        },
+        "gate1_reason": "约束未来——谁先躺的悬案未结，下一幕必再开账。",
+        "source_event_ids": [
+          "evt_01M4029PNTFEJSC67CW887HGZG"
+        ],
+        "author_role": "seat",
+        "default_layer": "channel",
+        "default_known_by": [
+          "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "ent_01M4028PR0EY897TH99SBVMXXM",
+          "ent_01M4028PR1017SM2EJ0ZVD1ENC"
+        ],
+        "status": "discarded",
+        "conflict_ids": [],
+        "duplicate_of_fact_id": null,
+        "decision": null,
+        "materialized_fact_id": null,
+        "created_at": "2026-10-03T05:03:05.612210Z",
+        "decided_at": "2026-10-03T05:03:38.314371Z"
+      },
+      {
+        "id": "cnd_01M4029YCEFERSJE2TC60FG93Q",
+        "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "world_id": "wld_01M4028PQWEAMBDE4MXKZ6C483",
+        "statement": "花掌柜只肯按夜雇白七哭丧，月钱谈不拢，工钱待定。",
+        "structured": {
+          "subject": "ent_01M4028PR0EY897TH99SBVMXXM",
+          "predicate": "owes",
+          "object": "ent_01M4028PR1017SM2EJ0ZVD1ENC",
+          "qualifier": "按夜计、月钱未定"
+        },
+        "gate1_reason": "约束未来——白七的报酬悬而未决，成为他下次开口的筹码。",
+        "source_event_ids": [
+          "evt_01M4029PNTFEJSC67CW887HGZG",
+          "evt_01M4029RNMFFVS57T6C0ABWVWH"
+        ],
+        "author_role": "seat",
+        "default_layer": "channel",
+        "default_known_by": [
+          "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "ent_01M4028PR0EY897TH99SBVMXXM",
+          "ent_01M4028PR1017SM2EJ0ZVD1ENC"
+        ],
+        "status": "discarded",
+        "conflict_ids": [],
+        "duplicate_of_fact_id": null,
+        "decision": null,
+        "materialized_fact_id": null,
+        "created_at": "2026-10-03T05:03:05.612210Z",
+        "decided_at": "2026-10-03T05:03:38.316879Z"
+      },
+      {
+        "id": "cnd_01M4029YCEFERSJE2TC60FG93R",
+        "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "world_id": "wld_01M4028PQWEAMBDE4MXKZ6C483",
+        "statement": "燕不归提出要一口能盖上的东西，并放话问谁的账能买下铺子。",
+        "structured": {
+          "subject": "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "predicate": "wants",
+          "object": "ent_01M4028PR3E43GSRV2SG0X3KFG",
+          "qualifier": null
+        },
+        "gate1_reason": "约束未来——这句问价把棺材之争推向财力较量，后续必有应验。",
+        "source_event_ids": [
+          "evt_01M4029M49E847KVWDH9S52MC5"
+        ],
+        "author_role": "seat",
+        "default_layer": "channel",
+        "default_known_by": [
+          "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "ent_01M4028PR0EY897TH99SBVMXXM",
+          "ent_01M4028PR1017SM2EJ0ZVD1ENC"
+        ],
+        "status": "discarded",
+        "conflict_ids": [],
+        "duplicate_of_fact_id": null,
+        "decision": null,
+        "materialized_fact_id": null,
+        "created_at": "2026-10-03T05:03:05.612210Z",
+        "decided_at": "2026-10-03T05:03:38.318077Z"
+      },
+      {
+        "id": "cnd_01M402AYAGD06RW8DKZH7AXR6F",
+        "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "world_id": "wld_01M4028PQWEAMBDE4MXKZ6C483",
+        "statement": "白七领了当晚第四个号，自居哭丧人，站家属那一侧——往后排号与站位他都另算一份",
+        "structured": {
+          "subject": "ent_01M4028PR1017SM2EJ0ZVD1ENC",
+          "predicate": "status_is",
+          "object": {
+            "literal": "领第四号，哭丧人，站家属侧"
+          },
+          "qualifier": "夜雨决斗当场"
+        },
+        "gate1_reason": "此号与站位会约束未来谁先躺的次序及他的立场归属",
+        "source_event_ids": [
+          "evt_01M402AQSG48NCSSD4WARA9WXY"
+        ],
+        "author_role": "driver",
+        "default_layer": "world",
+        "default_known_by": [
+          "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "ent_01M4028PR0EY897TH99SBVMXXM",
+          "ent_01M4028PR1017SM2EJ0ZVD1ENC"
+        ],
+        "status": "pending",
+        "conflict_ids": [],
+        "duplicate_of_fact_id": null,
+        "decision": null,
+        "materialized_fact_id": null,
+        "created_at": "2026-10-03T05:03:38.320197Z",
+        "decided_at": null
+      },
+      {
+        "id": "cnd_01M402AYAHARFY3TQYXXD3NGFE",
+        "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "world_id": "wld_01M4028PQWEAMBDE4MXKZ6C483",
+        "statement": "花掌柜的棺盖漆底露出半张旧名帖——棺已被他动手翻过，此事藏不住了",
+        "structured": {
+          "subject": "ent_01M4028PR5DW5E2A2BRPVBGZ72",
+          "predicate": "located_in",
+          "object": "ent_01M4028PR3E43GSRV2SG0X3KFG",
+          "qualifier": "漆底半露，已被人看见"
+        },
+        "gate1_reason": "棺被动过、名帖露头，直接约束后续是否有人去揭、去填名",
+        "source_event_ids": [
+          "evt_01M402AQSG48NCSSD4WARA9WXY"
+        ],
+        "author_role": "driver",
+        "default_layer": "world",
+        "default_known_by": [
+          "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "ent_01M4028PR0EY897TH99SBVMXXM",
+          "ent_01M4028PR1017SM2EJ0ZVD1ENC"
+        ],
+        "status": "pending",
+        "conflict_ids": [],
+        "duplicate_of_fact_id": null,
+        "decision": null,
+        "materialized_fact_id": null,
+        "created_at": "2026-10-03T05:03:38.320197Z",
+        "decided_at": null
+      },
+      {
+        "id": "cnd_01M402AYAHARFY3TQYXXD3NGFF",
+        "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "world_id": "wld_01M4028PQWEAMBDE4MXKZ6C483",
+        "statement": "三张收据被拢成一叠推到桌心，账目自此归总，不再各持一纸",
+        "structured": {
+          "subject": "ent_01M4028PR0EY897TH99SBVMXXM",
+          "predicate": "holds",
+          "object": {
+            "literal": "三张收据归总于桌心"
+          },
+          "qualifier": "夜，罢斗前"
+        },
+        "gate1_reason": "单据归并处会决定后面按谁的单据、谁的顺序结算",
+        "source_event_ids": [
+          "evt_01M4029PNXFY809YTBDCCCM3EZ"
+        ],
+        "author_role": "seat",
+        "default_layer": "channel",
+        "default_known_by": [
+          "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "ent_01M4028PR0EY897TH99SBVMXXM",
+          "ent_01M4028PR1017SM2EJ0ZVD1ENC"
+        ],
+        "status": "pending",
+        "conflict_ids": [],
+        "duplicate_of_fact_id": null,
+        "decision": null,
+        "materialized_fact_id": null,
+        "created_at": "2026-10-03T05:03:38.320197Z",
+        "decided_at": null
+      }
+    ],
+    "conflicts": [],
+    "reminders": [
+      {
+        "id": "rem_01M4028PRS1S3SVRGGC1GGGSNW",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+        "timing": "pre",
+        "kind": "co_presence_relation",
+        "text": "燕不归欠花掌柜棺材定金，世界设定定。",
+        "fact_ids": [
+          "fct_01M4028PR9A2GEDKR46YTSH7HS"
+        ],
+        "entity_ids": [
+          "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "ent_01M4028PR0EY897TH99SBVMXXM"
+        ],
+        "annotation_id": null,
+        "status": "shown",
+        "created_at": "2026-10-03T05:02:25.049486Z"
+      }
+    ],
+    "quote": null,
+    "capabilities": {
+      "can_run": false,
+      "can_commit": false,
+      "can_redo": false,
+      "blockers": [
+        "E_ACT_NOT_DRAFT"
+      ]
+    }
+  },
+  {
+    "act": {
+      "id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+      "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+      "parent_act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+      "depth": 2,
+      "branch_id": "brn_01M4028PRJ32JHD7DS7E97KHYN",
+      "status": "committed",
+      "title": "名帖里的死人",
+      "scene": {
+        "time": "丑时",
+        "place": "不赊命棺材铺",
+        "setting": "int"
+      },
+      "created_at": "2026-10-03T05:03:51.382928Z",
+      "committed_at": "2026-10-03T05:05:25.836760Z"
+    },
+    "record": {
+      "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+      "kind": "rehearsal",
+      "direction": {
+        "text": "第二幕接续首幕，主持人已公开棺盖名帖与盟规，角色可以使用这些新信息。花掌柜坦白藏帖是怕被人追账；燕不归认为死人不用还债，打算假死，却读到盟主死后债归下任；白七拿出随身无字印章，讨论盖章就能继任但谁也不肯署自己的名。印章只作落款印记，不要发明额外魔法或修改盟规。两轮对话，每轮每人40至80字、一个短动作。第一轮相互诱劝，第二轮把视线落向空棺。不能现在盖印、不能替其他角色说话、不能提前让棺材说话。结尾停在「名帖上只说填名，没说非得是人」。",
+        "granularity": "scene",
+        "kind": "destination",
+        "placeholders": [],
+        "axis": null,
+        "looks_like_dialogue": true,
+        "hints": []
+      },
+      "present_seat_ids": [
+        "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+        "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+        "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+      ],
+      "plan": {
+        "phases": [
+          {
+            "scope": "main",
+            "rounds": 2,
+            "seat_order": [
+              "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+              "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+              "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+            ]
+          }
+        ],
+        "turn_policy": "round_robin",
+        "pause_each_round": false,
+        "rounds_default": 2,
+        "options": {
+          "director_every_round": false,
+          "direct_human_seats": false,
+          "open_with_narration": false,
+          "resolve_after_check": true
+        }
+      },
+      "summary": {
+        "achievement": [
+          {
+            "goal": "花掌柜坦白藏帖，并把它变成一笔生意（帖是契、棺是货，谁想要先谈价）",
+            "status": "achieved",
+            "evidence_event_ids": [
+              "evt_01M402BRVK4MNMH3FH4A4T18GX",
+              "evt_01M402C394ASF2B0V0S3DR2S7N"
+            ]
+          },
+          {
+            "goal": "燕不归诱人接空棺与名帖，把欠花掌柜的定金说成小钱、说成已被死人抵掉（不自己署名）",
+            "status": "achieved",
+            "evidence_event_ids": [
+              "evt_01M402BNSX86N2015Y41R4HYHT",
+              "evt_01M402C1NQ81STWAVHZR4DDW6R"
+            ]
+          },
+          {
+            "goal": "白七亮出无字印章，只谈印与月钱，诱人先伸手，把视线引向空棺，收尾递出「没说非得是人」的话头",
+            "status": "achieved",
+            "evidence_event_ids": [
+              "evt_01M402BZ9PCKHR1VVX5SXR7ZW4",
+              "evt_01M402C1NQ81STWAVHZR4DDW6R",
+              "evt_01M402C51GCTHET5RC3B2YNF6F"
+            ]
+          }
+        ],
+        "deviations": [
+          {
+            "kind": "within_direction",
+            "text": "「只说填名，没说非得是人」这句落到花掌柜口中，方向本把它许给白七收尾；白七随后接住并加码成「伸手的不必是活人」。",
+            "evidence_event_ids": [
+              "evt_01M402C394ASF2B0V0S3DR2S7N",
+              "evt_01M402C51GCTHET5RC3B2YNF6F"
+            ],
+            "disposition": null
+          },
+          {
+            "kind": "within_direction",
+            "text": "名帖从棺盖漆下被移到桌面正中，并两次被拨转朝向他人——帖子离开了原来的藏处。",
+            "evidence_event_ids": [
+              "evt_01M402C1NS2K06A7A10Q03XZFA",
+              "evt_01M402C397DJMZR3QAECBK42R9"
+            ],
+            "disposition": null
+          }
+        ],
+        "candidates": [
+          {
+            "candidate_id": "cnd_01M402DQRA30QQVJ558J4TNXH4",
+            "statement": "名帖已从黑棺棺盖内侧取出，现摆在铺中桌面正中，姓名栏仍空。",
+            "structured": null,
+            "gate1_reason": "帖子位置变更后，此后谁的手够得着、谁先落笔，全受它摆在哪限制。",
+            "source_event_ids": [
+              "evt_01M402C394ASF2B0V0S3DR2S7N",
+              "evt_01M402C397DJMZR3QAECBK42R9"
+            ]
+          },
+          {
+            "candidate_id": "cnd_01M402DQRA30QQVJ558J4TNXH5",
+            "statement": "无字印章被白七摆在灯下、推到三人之间，尚未盖用。",
+            "structured": null,
+            "gate1_reason": "印在谁手边、由谁盖下，将决定名帖是否生效，约束下一幕谁能动手。",
+            "source_event_ids": [
+              "evt_01M402BZ9S68HKME9PY5PKTMH0",
+              "evt_01M402C51K242MKVCT36MPVQ4H"
+            ]
+          },
+          {
+            "candidate_id": "cnd_01M402DQRA30QQVJ558J4TNXH6",
+            "statement": "盟规被当众念出：填名盖印即继任，继任者承前任三十年欠账，死人不还、下任接着还；盟规不验本体，只认盖印名帖。",
+            "structured": {
+              "subject": "ent_01M4028PR5DW5E2A2BRPVBGZ74",
+              "predicate": "status_is",
+              "object": {
+                "literal": "盟规只认盖印名帖、不验本体，继任者承三十年旧债"
+              },
+              "qualifier": null
+            },
+            "gate1_reason": "这条账随位的规矩已公开，此后任何人决定填名都要面对三十年债，是绕不开的约束。",
+            "source_event_ids": [
+              "evt_01M402BB3VFNX2M653KEWZAFFQ",
+              "evt_01M402C394ASF2B0V0S3DR2S7N"
+            ]
+          }
+        ],
+        "facts_invoked": [
+          "fct_01M4028PR672RWMV0WQ45FSQCM",
+          "fct_01M4028PR672RWMV0WQ45FSQCQ",
+          "fct_01M4028PR75KFNA9897RCR97CA",
+          "fct_01M4028PR75KFNA9897RCR97CD",
+          "fct_01M4028PR829TVPTE9Q3NW2W2R",
+          "fct_01M4028PR829TVPTE9Q3NW2W2V",
+          "fct_01M4028PR9A2GEDKR46YTSH7HS",
+          "fct_01M4028PR9A2GEDKR46YTSH7HW",
+          "fct_01M4028PRAFB11NC57PBJF06YS"
+        ],
+        "model": null,
+        "usage": {
+          "calls": 1,
+          "tokens_in": 11364,
+          "tokens_out": 1469,
+          "cost_usd_micros": 0
+        }
+      },
+      "usage": {
+        "calls": 14,
+        "tokens_in": 65020,
+        "tokens_out": 5203,
+        "cost_usd_micros": 0
+      },
+      "is_key_act": false
+    },
+    "runs": [
+      {
+        "id": "run_01M402BB3Z1E5N0XGYHD3QXQ2H",
+        "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "branch_id": "brn_01M4028PRJ32JHD7DS7E97KHYN",
+        "status": "succeeded",
+        "plan": {
+          "phases": [
+            {
+              "scope": "main",
+              "rounds": 2,
+              "seat_order": [
+                "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+                "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+                "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+              ]
+            }
+          ],
+          "turn_policy": "round_robin",
+          "pause_each_round": false,
+          "rounds_default": 2,
+          "options": {
+            "director_every_round": false,
+            "direct_human_seats": false,
+            "open_with_narration": false,
+            "resolve_after_check": true
+          }
+        },
+        "cursor": {
+          "phase_index": 0,
+          "round": 2,
+          "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+        },
+        "awaiting": null,
+        "first_seq": 2,
+        "last_seq": 16,
+        "usage": {
+          "calls": 13,
+          "tokens_in": 53656,
+          "tokens_out": 3734,
+          "cost_usd_micros": 0
+        },
+        "error": null,
+        "started_at": "2026-10-03T05:03:51.425395Z",
+        "ended_at": "2026-10-03T05:04:24.391007Z",
+        "created_at": "2026-10-03T05:03:51.423495Z"
+      },
+      {
+        "id": "run_01M402DFBC7WRP59NYR1KZBB7G",
+        "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "branch_id": "brn_01M4028PRJ32JHD7DS7E97KHYN",
+        "status": "succeeded",
+        "plan": {
+          "phases": [],
+          "turn_policy": "round_robin",
+          "pause_each_round": false,
+          "rounds_default": 2,
+          "options": {
+            "director_every_round": false,
+            "direct_human_seats": false,
+            "open_with_narration": null,
+            "resolve_after_check": true
+          }
+        },
+        "cursor": null,
+        "awaiting": null,
+        "first_seq": 18,
+        "last_seq": 17,
+        "usage": {
+          "calls": 1,
+          "tokens_in": 11364,
+          "tokens_out": 1469,
+          "cost_usd_micros": 0
+        },
+        "error": null,
+        "started_at": "2026-10-03T05:05:01.293696Z",
+        "ended_at": "2026-10-03T05:05:09.907015Z",
+        "created_at": "2026-10-03T05:05:01.292318Z"
+      }
+    ],
+    "candidates": [
+      {
+        "id": "cnd_01M402CB9XA6A53MQ04NWF14CJ",
+        "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "world_id": "wld_01M4028PQWEAMBDE4MXKZ6C483",
+        "statement": "那口无名黑棺仍空着，三人谁也没伸手去盖印，名帖留在桌面正中。",
+        "structured": {
+          "subject": "ent_01M4028PR3E43GSRV2SG0X3KFG",
+          "predicate": "status_is",
+          "object": {
+            "literal": "空置未用，名帖未盖印"
+          },
+          "qualifier": null
+        },
+        "gate1_reason": "「棺还空着、印未落」是对后续所有接位、验体、争棺戏码的硬约束，谁先动手谁先接账。",
+        "source_event_ids": [
+          "evt_01M402C397DJMZR3QAECBK42R9",
+          "evt_01M402C51K242MKVCT36MPVQ4H"
+        ],
+        "author_role": "seat",
+        "default_layer": "channel",
+        "default_known_by": [
+          "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "ent_01M4028PR0EY897TH99SBVMXXM",
+          "ent_01M4028PR1017SM2EJ0ZVD1ENC"
+        ],
+        "status": "discarded",
+        "conflict_ids": [],
+        "duplicate_of_fact_id": null,
+        "decision": null,
+        "materialized_fact_id": null,
+        "created_at": "2026-10-03T05:04:24.380849Z",
+        "decided_at": "2026-10-03T05:05:09.892759Z"
+      },
+      {
+        "id": "cnd_01M402CB9Y61RSY8D5BPFS7EPR",
+        "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "world_id": "wld_01M4028PQWEAMBDE4MXKZ6C483",
+        "statement": "三人已就月钱出了价口：白七提出按人头谈，一个月几两、谁出钱尚未定。",
+        "structured": {
+          "subject": "ent_01M4028PR1017SM2EJ0ZVD1ENC",
+          "predicate": "wants",
+          "object": {
+            "literal": "先谈定一个月几两、由谁出钱"
+          },
+          "qualifier": null
+        },
+        "gate1_reason": "一旦谈定月钱，就绑住未来谁掏钱养这口位子，是后续逼人接位的把柄。",
+        "source_event_ids": [
+          "evt_01M402C51GCTHET5RC3B2YNF6F"
+        ],
+        "author_role": "seat",
+        "default_layer": "channel",
+        "default_known_by": [
+          "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "ent_01M4028PR0EY897TH99SBVMXXM",
+          "ent_01M4028PR1017SM2EJ0ZVD1ENC"
+        ],
+        "status": "discarded",
+        "conflict_ids": [],
+        "duplicate_of_fact_id": null,
+        "decision": null,
+        "materialized_fact_id": null,
+        "created_at": "2026-10-03T05:04:24.380849Z",
+        "decided_at": "2026-10-03T05:05:09.894202Z"
+      },
+      {
+        "id": "cnd_01M402CB9Y61RSY8D5BPFS7EPS",
+        "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "world_id": "wld_01M4028PQWEAMBDE4MXKZ6C483",
+        "statement": "花掌柜公开承认自己藏了黑棺盖内的旧盟主名帖三十年，动机是怕追账的找上铺子。",
+        "structured": {
+          "subject": "ent_01M4028PR0EY897TH99SBVMXXM",
+          "predicate": "knows",
+          "object": {
+            "literal": "名帖藏了三十年，因怕人追账而不敢示人"
+          },
+          "qualifier": null
+        },
+        "gate1_reason": "「藏帖三十年」是既成事实，往后谁翻旧账、谁追责都绕不开这句话。",
+        "source_event_ids": [
+          "evt_01M402BRVK4MNMH3FH4A4T18GX",
+          "evt_01M402C394ASF2B0V0S3DR2S7N"
+        ],
+        "author_role": "seat",
+        "default_layer": "channel",
+        "default_known_by": [
+          "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "ent_01M4028PR0EY897TH99SBVMXXM",
+          "ent_01M4028PR1017SM2EJ0ZVD1ENC"
+        ],
+        "status": "discarded",
+        "conflict_ids": [],
+        "duplicate_of_fact_id": null,
+        "decision": null,
+        "materialized_fact_id": null,
+        "created_at": "2026-10-03T05:04:24.380849Z",
+        "decided_at": "2026-10-03T05:05:09.895393Z"
+      },
+      {
+        "id": "cnd_01M402DQRA30QQVJ558J4TNXH4",
+        "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "world_id": "wld_01M4028PQWEAMBDE4MXKZ6C483",
+        "statement": "名帖已从黑棺棺盖内侧取出，现摆在铺中桌面正中，姓名栏仍空。",
+        "structured": null,
+        "gate1_reason": "帖子位置变更后，此后谁的手够得着、谁先落笔，全受它摆在哪限制。",
+        "source_event_ids": [
+          "evt_01M402C394ASF2B0V0S3DR2S7N",
+          "evt_01M402C397DJMZR3QAECBK42R9"
+        ],
+        "author_role": "seat",
+        "default_layer": "channel",
+        "default_known_by": [
+          "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "ent_01M4028PR0EY897TH99SBVMXXM",
+          "ent_01M4028PR1017SM2EJ0ZVD1ENC"
+        ],
+        "status": "pending",
+        "conflict_ids": [],
+        "duplicate_of_fact_id": null,
+        "decision": null,
+        "materialized_fact_id": null,
+        "created_at": "2026-10-03T05:05:09.897489Z",
+        "decided_at": null
+      },
+      {
+        "id": "cnd_01M402DQRA30QQVJ558J4TNXH5",
+        "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "world_id": "wld_01M4028PQWEAMBDE4MXKZ6C483",
+        "statement": "无字印章被白七摆在灯下、推到三人之间，尚未盖用。",
+        "structured": null,
+        "gate1_reason": "印在谁手边、由谁盖下，将决定名帖是否生效，约束下一幕谁能动手。",
+        "source_event_ids": [
+          "evt_01M402BZ9S68HKME9PY5PKTMH0",
+          "evt_01M402C51K242MKVCT36MPVQ4H"
+        ],
+        "author_role": "seat",
+        "default_layer": "channel",
+        "default_known_by": [
+          "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "ent_01M4028PR0EY897TH99SBVMXXM",
+          "ent_01M4028PR1017SM2EJ0ZVD1ENC"
+        ],
+        "status": "pending",
+        "conflict_ids": [],
+        "duplicate_of_fact_id": null,
+        "decision": null,
+        "materialized_fact_id": null,
+        "created_at": "2026-10-03T05:05:09.897489Z",
+        "decided_at": null
+      },
+      {
+        "id": "cnd_01M402DQRA30QQVJ558J4TNXH6",
+        "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "world_id": "wld_01M4028PQWEAMBDE4MXKZ6C483",
+        "statement": "盟规被当众念出：填名盖印即继任，继任者承前任三十年欠账，死人不还、下任接着还；盟规不验本体，只认盖印名帖。",
+        "structured": {
+          "subject": "ent_01M4028PR5DW5E2A2BRPVBGZ74",
+          "predicate": "status_is",
+          "object": {
+            "literal": "盟规只认盖印名帖、不验本体，继任者承三十年旧债"
+          },
+          "qualifier": null
+        },
+        "gate1_reason": "这条账随位的规矩已公开，此后任何人决定填名都要面对三十年债，是绕不开的约束。",
+        "source_event_ids": [
+          "evt_01M402BB3VFNX2M653KEWZAFFQ",
+          "evt_01M402C394ASF2B0V0S3DR2S7N"
+        ],
+        "author_role": "seat",
+        "default_layer": "channel",
+        "default_known_by": [
+          "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "ent_01M4028PR0EY897TH99SBVMXXM",
+          "ent_01M4028PR1017SM2EJ0ZVD1ENC"
+        ],
+        "status": "pending",
+        "conflict_ids": [],
+        "duplicate_of_fact_id": null,
+        "decision": null,
+        "materialized_fact_id": null,
+        "created_at": "2026-10-03T05:05:09.897489Z",
+        "decided_at": null
+      }
+    ],
+    "conflicts": [],
+    "reminders": [
+      {
+        "id": "rem_01M402BB2V0Q52NEDR7EHX5Q8R",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+        "timing": "pre",
+        "kind": "co_presence_relation",
+        "text": "燕不归欠花掌柜棺材定金，世界设定定。",
+        "fact_ids": [
+          "fct_01M4028PR9A2GEDKR46YTSH7HS"
+        ],
+        "entity_ids": [
+          "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "ent_01M4028PR0EY897TH99SBVMXXM"
+        ],
+        "annotation_id": null,
+        "status": "shown",
+        "created_at": "2026-10-03T05:03:51.387295Z"
+      }
+    ],
+    "quote": null,
+    "capabilities": {
+      "can_run": false,
+      "can_commit": false,
+      "can_redo": false,
+      "blockers": [
+        "E_ACT_NOT_DRAFT"
+      ]
+    }
+  },
+  {
+    "act": {
+      "id": "act_01M402E7C535H2NKZ2R82K6BME",
+      "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+      "parent_act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+      "depth": 3,
+      "branch_id": "brn_01M4028PRJ32JHD7DS7E97KHYN",
+      "status": "committed",
+      "title": "空心大侠",
+      "scene": {
+        "time": "卯时将至",
+        "place": "不赊命棺材铺",
+        "setting": "int"
+      },
+      "created_at": "2026-10-03T05:05:25.893935Z",
+      "committed_at": "2026-10-03T05:07:05.534677Z"
+    },
+    "record": {
+      "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+      "kind": "rehearsal",
+      "direction": {
+        "text": "最后一幕：主持人已宣布三人共同把「空心大侠」写进名帖，盖上白七的印，以黑棺本体接任盟主，三十年债从此追棺。三人由争着假死转为争棺材手下稳定差事，最终当抬轿人：燕负责前杠，花负责后杠兼管账，白负责前导哭丧。每人两轮每轮40至80字，冷面演，不解释讽刺，不升华。第一轮拜棺并各争差事，第二轮才发现空棺比装人还沉，尝试询问工钱但没人答。不要提前揭晓棺材能说话；它的唯一一句话留给主持人收尾。全员活着；无额外新角色、无杀戮逆转、无第四幕。",
+        "granularity": "scene",
+        "kind": "destination",
+        "placeholders": [],
+        "axis": null,
+        "looks_like_dialogue": false,
+        "hints": []
+      },
+      "present_seat_ids": [
+        "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+        "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+        "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+      ],
+      "plan": {
+        "phases": [
+          {
+            "scope": "main",
+            "rounds": 2,
+            "seat_order": [
+              "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+              "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+              "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+            ]
+          }
+        ],
+        "turn_policy": "round_robin",
+        "pause_each_round": false,
+        "rounds_default": 2,
+        "options": {
+          "director_every_round": false,
+          "direct_human_seats": false,
+          "open_with_narration": false,
+          "resolve_after_check": true
+        }
+      },
+      "summary": {
+        "achievement": [
+          {
+            "goal": "三人共同把「空心大侠」写进名帖、盖白七的印，以黑棺本体接任盟主，三十年债从此追棺",
+            "status": "achieved",
+            "evidence_event_ids": [
+              "evt_01M402E7DCB9WSPV0V1ZY6EBCZ"
+            ]
+          },
+          {
+            "goal": "三人由争假死转为争差事：燕前杠、花后杠兼管账、白前导哭丧",
+            "status": "achieved",
+            "evidence_event_ids": [
+              "evt_01M402EJ462TAJXSSQ9VWMRBZA",
+              "evt_01M402EPGZEN1G61ZGX4DR9HWM",
+              "evt_01M402ET192HVH2XF5RG5YJ97J",
+              "evt_01M402EXV06XPCA8YPE38ZPEV1"
+            ]
+          },
+          {
+            "goal": "第二轮发现空棺比装人还沉，问工钱无人应",
+            "status": "achieved",
+            "evidence_event_ids": [
+              "evt_01M402ET192HVH2XF5RG5YJ97J",
+              "evt_01M402EXV06XPCA8YPE38ZPEV1",
+              "evt_01M402EYZZ70ZCSGYCVQJA8ET0",
+              "evt_01M402GFZP725N2HZYNAB5HF1N"
+            ]
+          }
+        ],
+        "deviations": [
+          {
+            "kind": "within_direction",
+            "text": "工钱问了三遍，第四遍没人答——棺盖却动了，一个声音从空棺里传出，应了一句欠账。白七当场落泪，这一场无人付钱。",
+            "evidence_event_ids": [
+              "evt_01M402GFZP725N2HZYNAB5HF1N"
+            ],
+            "disposition": null
+          }
+        ],
+        "candidates": [
+          {
+            "candidate_id": "cnd_01M402GPH8AW3311RT6KRM6ESA",
+            "statement": "空心大侠的盟主名帖已由白七的无字印章盖印生效，本体为无名黑棺，三人自此成为抬棺人（燕前杠、花后杠兼管账、白前导哭丧）。",
+            "structured": {
+              "subject": "ent_01M4028PR3E43GSRV2SG0X3KFG",
+              "predicate": "status_is",
+              "object": {
+                "literal": "已盖印接任盟主的空心大侠本体"
+              },
+              "qualifier": null
+            },
+            "gate1_reason": "名帖盖印已落，三人各占差事，盟主与债的归属自此固定，约束未来一切行动与账目。",
+            "source_event_ids": [
+              "evt_01M402E7DCB9WSPV0V1ZY6EBCZ",
+              "evt_01M402EJ462TAJXSSQ9VWMRBZA",
+              "evt_01M402EPGZEN1G61ZGX4DR9HWM"
+            ]
+          },
+          {
+            "candidate_id": "cnd_01M402GPH8AW3311RT6KRM6ESB",
+            "statement": "燕不归、花掌柜、白七三人共同抬无名黑棺，前杠归燕、后杠归花、前导哭丧归白，杠钱、月钱、工食走花的账。",
+            "structured": {
+              "subject": "ent_01M4028PR3E43GSRV2SG0X3KFG",
+              "predicate": "related_to",
+              "object": "ent_01M4028PR0EY897TH99SBVMXXM",
+              "qualifier": null
+            },
+            "gate1_reason": "差事与账目分工已定，约束三人此后的站位、出力与结算方式。",
+            "source_event_ids": [
+              "evt_01M402EPGZEN1G61ZGX4DR9HWM",
+              "evt_01M402EXV06XPCA8YPE38ZPEV1",
+              "evt_01M402EYZZ70ZCSGYCVQJA8ET0"
+            ]
+          },
+          {
+            "candidate_id": "cnd_01M402GPH97S45DVBFNP0Z4V2J",
+            "statement": "棺中有一声音，燕不归认得这声音，却不认得这口棺材；白七因此落泪。",
+            "structured": {
+              "subject": "ent_01M4028PR3E43GSRV2SG0X3KFG",
+              "predicate": "has_trait",
+              "object": {
+                "literal": "内藏一个燕不归认得的声音"
+              },
+              "qualifier": null
+            },
+            "gate1_reason": "声音出现且被认出，直接改变三人与棺的关系与后续交涉底线，会约束未来。",
+            "source_event_ids": [
+              "evt_01M402GFZP725N2HZYNAB5HF1N"
+            ]
+          }
+        ],
+        "facts_invoked": [
+          "fct_01M4028PR672RWMV0WQ45FSQCQ",
+          "fct_01M4028PR75KFNA9897RCR97CA",
+          "fct_01M4028PR75KFNA9897RCR97CD",
+          "fct_01M4028PR9A2GEDKR46YTSH7HW",
+          "fct_01M4028PR829TVPTE9Q3NW2W2V",
+          "fct_01M4028PRAFB11NC57PBJF06YS"
+        ],
+        "model": null,
+        "usage": {
+          "calls": 1,
+          "tokens_in": 7488,
+          "tokens_out": 1320,
+          "cost_usd_micros": 0
+        }
+      },
+      "usage": {
+        "calls": 14,
+        "tokens_in": 63372,
+        "tokens_out": 4719,
+        "cost_usd_micros": 0
+      },
+      "is_key_act": false
+    },
+    "runs": [
+      {
+        "id": "run_01M402E7DG8SJ9YKD7R8X99HSD",
+        "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "branch_id": "brn_01M4028PRJ32JHD7DS7E97KHYN",
+        "status": "succeeded",
+        "plan": {
+          "phases": [
+            {
+              "scope": "main",
+              "rounds": 2,
+              "seat_order": [
+                "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+                "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+                "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+              ]
+            }
+          ],
+          "turn_policy": "round_robin",
+          "pause_each_round": false,
+          "rounds_default": 2,
+          "options": {
+            "director_every_round": false,
+            "direct_human_seats": false,
+            "open_with_narration": false,
+            "resolve_after_check": true
+          }
+        },
+        "cursor": {
+          "phase_index": 0,
+          "round": 2,
+          "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+        },
+        "awaiting": null,
+        "first_seq": 2,
+        "last_seq": 16,
+        "usage": {
+          "calls": 13,
+          "tokens_in": 55884,
+          "tokens_out": 3399,
+          "cost_usd_micros": 0
+        },
+        "error": null,
+        "started_at": "2026-10-03T05:05:25.938471Z",
+        "ended_at": "2026-10-03T05:05:56.977819Z",
+        "created_at": "2026-10-03T05:05:25.936532Z"
+      },
+      {
+        "id": "run_01M402GFZTCX07JPGV8CCAM4FE",
+        "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "branch_id": "brn_01M4028PRJ32JHD7DS7E97KHYN",
+        "status": "succeeded",
+        "plan": {
+          "phases": [],
+          "turn_policy": "round_robin",
+          "pause_each_round": false,
+          "rounds_default": 2,
+          "options": {
+            "director_every_round": false,
+            "direct_human_seats": false,
+            "open_with_narration": null,
+            "resolve_after_check": true
+          }
+        },
+        "cursor": null,
+        "awaiting": null,
+        "first_seq": 18,
+        "last_seq": 17,
+        "usage": {
+          "calls": 1,
+          "tokens_in": 7488,
+          "tokens_out": 1320,
+          "cost_usd_micros": 0
+        },
+        "error": null,
+        "started_at": "2026-10-03T05:06:40.252437Z",
+        "ended_at": "2026-10-03T05:06:46.962064Z",
+        "created_at": "2026-10-03T05:06:40.251002Z"
+      }
+    ],
+    "candidates": [
+      {
+        "id": "cnd_01M402F5Q928EB1DEBMPVDE2D1",
+        "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "world_id": "wld_01M4028PQWEAMBDE4MXKZ6C483",
+        "statement": "抬棺一职已定分工：燕不归掌前杠，花掌柜掌后杠并统管三人的账，白七任前导哭丧。",
+        "structured": {
+          "subject": "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "predicate": "holds",
+          "object": {
+            "literal": "前杠差事"
+          },
+          "qualifier": null
+        },
+        "gate1_reason": "分工一旦定下，此后谁抬哪头、谁记账、谁哭丧都被约束，改动要点名。",
+        "source_event_ids": [
+          "evt_01M402EJ462TAJXSSQ9VWMRBZA",
+          "evt_01M402EPGZEN1G61ZGX4DR9HWM",
+          "evt_01M402ET192HVH2XF5RG5YJ97J"
+        ],
+        "author_role": "seat",
+        "default_layer": "channel",
+        "default_known_by": [
+          "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "ent_01M4028PR0EY897TH99SBVMXXM",
+          "ent_01M4028PR1017SM2EJ0ZVD1ENC"
+        ],
+        "status": "discarded",
+        "conflict_ids": [],
+        "duplicate_of_fact_id": null,
+        "decision": null,
+        "materialized_fact_id": null,
+        "created_at": "2026-10-03T05:05:56.967641Z",
+        "decided_at": "2026-10-03T05:06:46.945900Z"
+      },
+      {
+        "id": "cnd_01M402F5Q928EB1DEBMPVDE2D2",
+        "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "world_id": "wld_01M4028PQWEAMBDE4MXKZ6C483",
+        "statement": "三人的工钱至今无人应答；花掌柜单方面立了算法——哭丧按月、杠钱按里、工食走花家账、谁先撒手补三成。",
+        "structured": null,
+        "gate1_reason": "钱的算法与欠账归属会约束之后每一趟差事和每一次讨账。",
+        "source_event_ids": [
+          "evt_01M402EPGZEN1G61ZGX4DR9HWM",
+          "evt_01M402EXV06XPCA8YPE38ZPEV1",
+          "evt_01M402EYZZ70ZCSGYCVQJA8ET0"
+        ],
+        "author_role": "seat",
+        "default_layer": "channel",
+        "default_known_by": [
+          "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "ent_01M4028PR0EY897TH99SBVMXXM",
+          "ent_01M4028PR1017SM2EJ0ZVD1ENC"
+        ],
+        "status": "discarded",
+        "conflict_ids": [],
+        "duplicate_of_fact_id": null,
+        "decision": null,
+        "materialized_fact_id": null,
+        "created_at": "2026-10-03T05:05:56.967641Z",
+        "decided_at": "2026-10-03T05:06:46.947621Z"
+      },
+      {
+        "id": "cnd_01M402F5Q928EB1DEBMPVDE2D3",
+        "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "world_id": "wld_01M4028PQWEAMBDE4MXKZ6C483",
+        "statement": "黑棺由空棺抬起来，比装了人的还沉。",
+        "structured": {
+          "subject": "ent_01M4028PR3E43GSRV2SG0X3KFG",
+          "predicate": "has_trait",
+          "object": {
+            "literal": "空着却比装人更沉"
+          },
+          "qualifier": null
+        },
+        "gate1_reason": "重量本身成了此后每次起杠都要面对的硬约束。",
+        "source_event_ids": [
+          "evt_01M402ET192HVH2XF5RG5YJ97J",
+          "evt_01M402EXV06XPCA8YPE38ZPEV1"
+        ],
+        "author_role": "seat",
+        "default_layer": "channel",
+        "default_known_by": [
+          "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "ent_01M4028PR0EY897TH99SBVMXXM",
+          "ent_01M4028PR1017SM2EJ0ZVD1ENC"
+        ],
+        "status": "discarded",
+        "conflict_ids": [],
+        "duplicate_of_fact_id": null,
+        "decision": null,
+        "materialized_fact_id": null,
+        "created_at": "2026-10-03T05:05:56.967641Z",
+        "decided_at": "2026-10-03T05:06:46.949609Z"
+      },
+      {
+        "id": "cnd_01M402GPH8AW3311RT6KRM6ESA",
+        "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "world_id": "wld_01M4028PQWEAMBDE4MXKZ6C483",
+        "statement": "空心大侠的盟主名帖已由白七的无字印章盖印生效，本体为无名黑棺，三人自此成为抬棺人（燕前杠、花后杠兼管账、白前导哭丧）。",
+        "structured": {
+          "subject": "ent_01M4028PR3E43GSRV2SG0X3KFG",
+          "predicate": "status_is",
+          "object": {
+            "literal": "已盖印接任盟主的空心大侠本体"
+          },
+          "qualifier": null
+        },
+        "gate1_reason": "名帖盖印已落，三人各占差事，盟主与债的归属自此固定，约束未来一切行动与账目。",
+        "source_event_ids": [
+          "evt_01M402E7DCB9WSPV0V1ZY6EBCZ",
+          "evt_01M402EJ462TAJXSSQ9VWMRBZA",
+          "evt_01M402EPGZEN1G61ZGX4DR9HWM"
+        ],
+        "author_role": "seat",
+        "default_layer": "channel",
+        "default_known_by": [
+          "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "ent_01M4028PR0EY897TH99SBVMXXM",
+          "ent_01M4028PR1017SM2EJ0ZVD1ENC"
+        ],
+        "status": "pending",
+        "conflict_ids": [],
+        "duplicate_of_fact_id": null,
+        "decision": null,
+        "materialized_fact_id": null,
+        "created_at": "2026-10-03T05:06:46.951710Z",
+        "decided_at": null
+      },
+      {
+        "id": "cnd_01M402GPH8AW3311RT6KRM6ESB",
+        "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "world_id": "wld_01M4028PQWEAMBDE4MXKZ6C483",
+        "statement": "燕不归、花掌柜、白七三人共同抬无名黑棺，前杠归燕、后杠归花、前导哭丧归白，杠钱、月钱、工食走花的账。",
+        "structured": {
+          "subject": "ent_01M4028PR3E43GSRV2SG0X3KFG",
+          "predicate": "related_to",
+          "object": "ent_01M4028PR0EY897TH99SBVMXXM",
+          "qualifier": null
+        },
+        "gate1_reason": "差事与账目分工已定，约束三人此后的站位、出力与结算方式。",
+        "source_event_ids": [
+          "evt_01M402EPGZEN1G61ZGX4DR9HWM",
+          "evt_01M402EXV06XPCA8YPE38ZPEV1",
+          "evt_01M402EYZZ70ZCSGYCVQJA8ET0"
+        ],
+        "author_role": "seat",
+        "default_layer": "channel",
+        "default_known_by": [
+          "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "ent_01M4028PR0EY897TH99SBVMXXM",
+          "ent_01M4028PR1017SM2EJ0ZVD1ENC"
+        ],
+        "status": "pending",
+        "conflict_ids": [],
+        "duplicate_of_fact_id": null,
+        "decision": null,
+        "materialized_fact_id": null,
+        "created_at": "2026-10-03T05:06:46.951710Z",
+        "decided_at": null
+      },
+      {
+        "id": "cnd_01M402GPH97S45DVBFNP0Z4V2J",
+        "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "world_id": "wld_01M4028PQWEAMBDE4MXKZ6C483",
+        "statement": "棺中有一声音，燕不归认得这声音，却不认得这口棺材；白七因此落泪。",
+        "structured": {
+          "subject": "ent_01M4028PR3E43GSRV2SG0X3KFG",
+          "predicate": "has_trait",
+          "object": {
+            "literal": "内藏一个燕不归认得的声音"
+          },
+          "qualifier": null
+        },
+        "gate1_reason": "声音出现且被认出，直接改变三人与棺的关系与后续交涉底线，会约束未来。",
+        "source_event_ids": [
+          "evt_01M402GFZP725N2HZYNAB5HF1N"
+        ],
+        "author_role": "driver",
+        "default_layer": "world",
+        "default_known_by": [
+          "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "ent_01M4028PR0EY897TH99SBVMXXM",
+          "ent_01M4028PR1017SM2EJ0ZVD1ENC"
+        ],
+        "status": "pending",
+        "conflict_ids": [],
+        "duplicate_of_fact_id": null,
+        "decision": null,
+        "materialized_fact_id": null,
+        "created_at": "2026-10-03T05:06:46.951710Z",
+        "decided_at": null
+      }
+    ],
+    "conflicts": [],
+    "reminders": [
+      {
+        "id": "rem_01M402E7CAEES2AZT9DWQ64SBH",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+        "timing": "pre",
+        "kind": "co_presence_relation",
+        "text": "燕不归欠花掌柜棺材定金，世界设定定。",
+        "fact_ids": [
+          "fct_01M4028PR9A2GEDKR46YTSH7HS"
+        ],
+        "entity_ids": [
+          "ent_01M4028PQZ5035VB2KVMAWJYV4",
+          "ent_01M4028PR0EY897TH99SBVMXXM"
+        ],
+        "annotation_id": null,
+        "status": "shown",
+        "created_at": "2026-10-03T05:05:25.898202Z"
+      }
+    ],
+    "quote": null,
+    "capabilities": {
+      "can_run": false,
+      "can_commit": false,
+      "can_redo": false,
+      "blockers": [
+        "E_ACT_NOT_DRAFT"
+      ]
+    }
+  }
+]

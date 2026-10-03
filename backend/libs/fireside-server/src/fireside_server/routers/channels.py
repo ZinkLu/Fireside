@@ -70,6 +70,7 @@ class ChannelIn(BaseModel):
     permissions: dict[str, Any] | None = None
     seats: list[SeatIn] = Field(default_factory=list)
     settings: dict[str, Any] | None = None
+    theme_template_id: str | None = Field(default=None, max_length=100)
 
 
 class ChannelPatch(BaseModel):
@@ -140,6 +141,7 @@ async def create_channel(
             settings=settings,
             owner_principal_id=view.principal_id,
             trpg_enabled=c.config.policy.trpg_enabled,
+            theme_template_id=body.theme_template_id,
         )
         out = await _summary(u, ch_)
     return out

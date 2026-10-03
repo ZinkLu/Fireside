@@ -44,4 +44,20 @@ export default defineConfig([
       '@typescript-eslint/prefer-ts-expect-error': 'error',
     },
   },
+  {
+    files: ['packages/web/src/**/*.tsx'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'JSXOpeningElement[name.type="JSXIdentifier"][name.name=/^(button|input|textarea|select|option|datalist|details|summary|dialog|audio)$/]',
+          message: '页面交互控件必须使用 @fireside/ui 组件；底层 HTML 控件只在组件库内部实现。',
+        },
+        {
+          selector: 'CallExpression[callee.object.name="window"][callee.property.name=/^(alert|confirm|prompt)$/]',
+          message: '请使用共享 Dialog 或 useConfirmation，保持主题和键盘行为一致。',
+        },
+      ],
+    },
+  },
 ])

@@ -1,6 +1,6 @@
 import type { ActDetail, Run, Seat } from "@fireside/api-client";
 import { terms } from "@fireside/domain";
-import { Button, Dialog, Field, List, MultiCheck, Select, TextArea, TextInput, Toggle } from "@fireside/ui";
+import { Button, Dialog, Field, List, MultiCheck, Select, TextArea, TextInput, Toggle, Collapsible } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useAwaiting, useChannelUsage, useMe, useRequests, useRunProgress } from "../../entities/channel";
@@ -119,7 +119,7 @@ export function DriverTray({ detail, seats, nameOf, screenSubIds }: { detail: Ac
         </p>
       )}
 
-      <details className="composer-tools"><summary>介入这一幕 <small>旁白、私下对话与递话</small></summary>
+      <Collapsible className="composer-tools" summary={<>介入这一幕 <small>旁白、私下对话与递话</small></>}>
       <Field label={`${terms.narrator}…`}>
         <TextInput value={narration} onChange={setNarration} />{" "}
         <Button disabled={!narration.trim()} loading={m.narrate.isPending} onClick={() => { m.narrate.mutate(narration, { onSuccess: () => { setNarration(""); } }); }}>
@@ -128,7 +128,7 @@ export function DriverTray({ detail, seats, nameOf, screenSubIds }: { detail: Ac
       </Field>
 
       <OpenSubChannelForm actId={actId} seats={seats} nameOf={nameOf} driverSeatId={driverSeat?.id} onOpened={(id) => { setOpenedSubs((l) => [...l, id]); }} />
-      </details>
+      </Collapsible>
       {subIds.map((id) => (
         <SubChannelItem key={id} id={id} actId={actId} seatName={seatName} />
       ))}

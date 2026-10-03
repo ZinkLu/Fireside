@@ -5,6 +5,7 @@ import { createBrowserRouter, Outlet, RouterProvider, ScrollRestoration } from "
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { StudyPage } from "../pages/StudyPage";
 import { NoticeProvider } from "../shared/ui/NoticeProvider";
+import { ConfirmationProvider } from "../shared/ui/ConfirmationProvider";
 import { ChannelLayout, ChannelScopeProvider } from "./ChannelLayout";
 import { RoleGuard } from "./RoleGuard";
 import { AppShell } from "./AppShell";
@@ -71,9 +72,9 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <Theme />
-      <NoticeProvider>
+      <NoticeProvider><ConfirmationProvider>
         <Suspense fallback={<div className="app-loading" role="status">正在打开 Fireside…</div>}><RouterProvider router={router} /></Suspense>
-      </NoticeProvider>
+      </ConfirmationProvider></NoticeProvider>
     </QueryClientProvider>
   );
 }

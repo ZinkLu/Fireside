@@ -1,0 +1,9 @@
+.fs-collapsible > .fs-collapsible-trigger { display: flex; width: 100%; justify-content: space-between; gap: 12px; text-align: left; background: transparent; border: 0; border-radius: var(--fs-radius-sm); padding: 10px 0; color: var(--fs-color-text); }
+.fs-collapsible-label { flex: 1; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.fs-collapsible-label > span:last-child { margin-left: auto; }
+.fs-collapsible-trigger > svg { flex: 0 0 16px; transition: transform var(--fs-duration-fast); }
+.fs-collapsible[data-open="true"] > .fs-collapsible-trigger > svg { transform: rotate(90deg); }
+.fs-collapsible-content[hidden] { display: none; }
+.fs-collapsible-content { padding-top: 8px; }
+
+@media (prefers-reduced-motion: reduce) { .fs-collapsible-trigger > svg { transition: none; } }

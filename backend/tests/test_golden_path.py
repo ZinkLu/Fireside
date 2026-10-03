@@ -5,7 +5,7 @@ def test_golden_path(client, run_waiter):
     api = "/api/v1"
     assert client.get(f"{api}/health").json()["status"] == "ok"
     samples = client.get(f"{api}/samples").json()
-    assert samples and samples[0]["name"] == "gray-harbor"
+    assert any(sample["name"] == "gray-harbor" for sample in samples)
     r = client.post(f"{api}/samples/gray-harbor/install")
     assert r.status_code == 201, r.text
     ids = r.json()

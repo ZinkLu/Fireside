@@ -60,12 +60,14 @@ def _aggregates() -> list[type]:
     from fireside_media.domain.ports import MediaRepos
     from fireside_memory.domain.ports import MemoryRepos
     from fireside_rehearsal.domain.ports import RehearsalRepos
+    from fireside_theme.domain.ports import ThemeRepos
     from fireside_timeline.domain.ports import TimelineRepos
     from fireside_world.domain.ports import WorldRepos
 
     return [
         WorldRepos,
         TimelineRepos,
+        ThemeRepos,
         ChannelRepos,
         AccessRepos,
         AdjudicationRepos,
@@ -99,6 +101,7 @@ def repository_protocols(aggregate: type) -> dict[str, type]:
 SERVICE_PACKAGES = (
     "fireside_world.application",
     "fireside_timeline.application",
+    "fireside_theme.application",
     "fireside_channel.application",
     "fireside_access.application",
     "fireside_adjudication.application",

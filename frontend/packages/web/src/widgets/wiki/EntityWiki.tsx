@@ -57,7 +57,7 @@ export function EntityWiki({ entity, entities, branchId, channelId, asSeat, laye
   const entityLink = (id: string) => {
     const target = entities.find((item) => item.id === id);
     const name = names.get(id) ?? graph.data?.nodes.find((node) => node.id === id)?.name ?? "已收起的档案";
-    return target && target.id !== entity.id ? <button type="button" className="entity-wiki-text-link" onClick={() => { onSelect(id); }}>{name}<span aria-hidden>↗</span></button> : <strong>{name}</strong>;
+    return target && target.id !== entity.id ? <Button type="button" className="entity-wiki-text-link" onClick={() => { onSelect(id); }}>{name}<span aria-hidden>↗</span></Button> : <strong>{name}</strong>;
   };
   return <article className="entity-wiki-article" aria-labelledby={`${prefix}-title`}>
     <header className="entity-wiki-hero">

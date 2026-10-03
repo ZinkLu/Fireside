@@ -5,6 +5,7 @@ import { Button, Field, MultiCheck, Select, TextArea } from "@fireside/ui";
 import { useState } from "react";
 import { useClient } from "../shared/api/client";
 import { useAction } from "../shared/api/useAction";
+import { ConfirmButton } from "../shared/ui/ConfirmButton";
 
 const FACT_KEYS = [["facts"], ["graph"], ["fact"]];
 
@@ -68,14 +69,14 @@ export function FactActions({ fact, characters }: { fact: Fact; characters: Enti
       {fact.layer === "channel" ? <Button loading={promote.isPending} onClick={() => { promote.mutate(); }}>{terms.promote}</Button> : null}{" "}
       <Button onClick={() => { setMode(mode === "revise" ? "none" : "revise"); }}>修订</Button>{" "}
       <Button onClick={() => { setMode(mode === "knowledge" ? "none" : "knowledge"); }}>谁知道</Button>{" "}
-      <Button
+      <ConfirmButton
         loading={retract.isPending}
-        onClick={() => {
-          if (window.confirm("这条设定将不再作数（可在修订记录里看到）")) retract.mutate();
-        }}
+        confirmation="这条设定将不再作数，修订记录会保留原内容。"
+        confirmedLabel="撤回设定"
+        onConfirm={() => { retract.mutate(); }}
       >
         撤回
-      </Button>
+      </ConfirmButton>
       {mode === "revise" ? (
         <div>
           <TextArea value={text} onChange={setText} /> <Button loading={revise.isPending} onClick={() => { revise.mutate(); }}>保存修订</Button>

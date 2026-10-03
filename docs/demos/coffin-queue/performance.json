@@ -1,0 +1,1551 @@
+{
+  "branch_id": "brn_01M4028PRJ32JHD7DS7E97KHYN",
+  "acts": [
+    {
+      "act": {
+        "id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "parent_act_id": null,
+        "depth": 1,
+        "branch_id": "brn_01M4028PRJ32JHD7DS7E97KHYN",
+        "status": "committed",
+        "title": "死也得取号",
+        "scene": {
+          "time": "子夜",
+          "place": "不赊命棺材铺",
+          "setting": "int"
+        },
+        "created_at": "2026-10-03T05:02:25.044245Z",
+        "committed_at": "2026-10-03T05:03:51.326096Z"
+      },
+      "events": [
+        {
+          "id": "evt_01M402933GCS425R2TBC3TDP2M",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+          "seq": 1,
+          "kind": "narration",
+          "author": {
+            "role": "driver"
+          },
+          "content": {
+            "text": "夜。雨。\n一口棺材。三个人。\n燕不归按住剑。花掌柜按住账。白七按住眼角，怕泪掉在没有付钱的地方。\n桌上摆着三张定棺收据。收据不同，棺材相同。\n门上贴着一张新纸：死人可赊，活人现结。下面又添了四个小字——死也取号。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": null,
+          "created_at": "2026-10-03T05:02:37.680299Z",
+          "sub_channel_kind": null,
+          "text": "夜。雨。\n一口棺材。三个人。\n燕不归按住剑。花掌柜按住账。白七按住眼角，怕泪掉在没有付钱的地方。\n桌上摆着三张定棺收据。收据不同，棺材相同。\n门上贴着一张新纸：死人可赊，活人现结。下面又添了四个小字——死也取号。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M4029630CKHTDSKHHDK46H6T",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": "sub_01M402962X02H6H2E4PMJG9CST",
+          "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+          "seq": 2,
+          "kind": "direction_note",
+          "author": {
+            "role": "driver"
+          },
+          "content": {
+            "text": "燕不归，第一幕。\n\n你今晚来，表面是收别人的命，实为讨回那口黑棺——定金还欠着，收据却在手里。你怕疼，更怕在花掌柜面前露怯；面子比伤口贵，也比棺材贵。\n\n打法：先立规矩，再谈谁该先躺。说话要短，像刀出鞘半寸又推回去。可以把穷说成清高，把不肯先死说成留手。两轮各四到八十字一句，配一个短动作，比如弹收据、按剑不拔、把袖口的破处往里掖。必须接前人的话头往下推，别复述收据和店规。\n\n本幕不能说的：棺盖内侧有名帖；名帖可用印章生效；绝不去数三人与棺材的距离。只演到三人暂时罢斗为止，谁也不先躺。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG"
+          ],
+          "run_id": "run_01M402933PC88R7TF9Y208CQQQ",
+          "created_at": "2026-10-03T05:02:40.736166Z",
+          "sub_channel_kind": "director",
+          "text": "燕不归，第一幕。\n\n你今晚来，表面是收别人的命，实为讨回那口黑棺——定金还欠着，收据却在手里。你怕疼，更怕在花掌柜面前露怯；面子比伤口贵，也比棺材贵。\n\n打法：先立规矩，再谈谁该先躺。说话要短，像刀出鞘半寸又推回去。可以把穷说成清高，把不肯先死说成留手。两轮各四到八十字一句，配一个短动作，比如弹收据、按剑不拔、把袖口的破处往里掖。必须接前人的话头往下推，别复述收据和店规。\n\n本幕不能说的：棺盖内侧有名帖；名帖可用印章生效；绝不去数三人与棺材的距离。只演到三人暂时罢斗为止，谁也不先躺。",
+          "structured": null,
+          "sub_channel": {
+            "id": "sub_01M402962X02H6H2E4PMJG9CST",
+            "kind": "director"
+          }
+        },
+        {
+          "id": "evt_01M40299ASD10RY3YQBN8PF7JG",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": "sub_01M40299ANDKN7N0WG8ZCV0M1M",
+          "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+          "seq": 3,
+          "kind": "direction_note",
+          "author": {
+            "role": "driver"
+          },
+          "content": {
+            "text": "花掌柜。梗概：你是铺主，不是判官。三张收据摆桌上，货只有一口——这账你早算清楚：谁先躺，谁就先欠下余款。意图：先接燕不归的话头，把收据按顺序推到他面前，提醒定金未清；再回白七一句，点出你那份丧仪钱早已付过，别拿哭声顶账。动作只用指尖敲单据、挪算盘，别掀棺，别提名帖与盖印。本幕只能到三人互不退让、暂罢手为止。你的私底牌——黑棺盖内名帖空缺一事——今晚绝不露半个字。语气：冷、实、带一点无奈的荒谬，不说台词式对白，只写意图与可做之事。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH"
+          ],
+          "run_id": "run_01M402933PC88R7TF9Y208CQQQ",
+          "created_at": "2026-10-03T05:02:44.057388Z",
+          "sub_channel_kind": "director",
+          "text": "花掌柜。梗概：你是铺主，不是判官。三张收据摆桌上，货只有一口——这账你早算清楚：谁先躺，谁就先欠下余款。意图：先接燕不归的话头，把收据按顺序推到他面前，提醒定金未清；再回白七一句，点出你那份丧仪钱早已付过，别拿哭声顶账。动作只用指尖敲单据、挪算盘，别掀棺，别提名帖与盖印。本幕只能到三人互不退让、暂罢手为止。你的私底牌——黑棺盖内名帖空缺一事——今晚绝不露半个字。语气：冷、实、带一点无奈的荒谬，不说台词式对白，只写意图与可做之事。",
+          "structured": null,
+          "sub_channel": {
+            "id": "sub_01M40299ANDKN7N0WG8ZCV0M1M",
+            "kind": "director"
+          }
+        },
+        {
+          "id": "evt_01M4029BPB7YW1X14APJPJDN86",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": "sub_01M4029BP76H6T9NQVNPME3EH4",
+          "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+          "seq": 4,
+          "kind": "direction_note",
+          "author": {
+            "role": "driver"
+          },
+          "content": {
+            "text": "白七，你今夜的任务是把“谁先躺”变成一笔可算的账，好从按声收费的哭丧零工，变成有月钱的人。你怕的从不是死人，是没人给你结账。先接燕不归或花掌柜的最后一句话，再说你自己的钱、你的收据，别复述全盘设定。两轮各四十到八十字的台词，动作不超过二十五字，可用手指点收据、摸那枚无字印章、低头看自己的袖口。你不可提前说出黑棺里有什么，不可说出名帖、盖印能定盟主，只把它当成一件没刻名字的贵重东西。最后你数谁会先躺，数着数着，才发现三个人都站在离棺最远的地方——这个发现留给你的动作，不用台词揭穿。也要忍住，不能早早哭出来，哭要收费。你尚未派上用场的印章，本幕不许用。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402933PC88R7TF9Y208CQQQ",
+          "created_at": "2026-10-03T05:02:46.475942Z",
+          "sub_channel_kind": "director",
+          "text": "白七，你今夜的任务是把“谁先躺”变成一笔可算的账，好从按声收费的哭丧零工，变成有月钱的人。你怕的从不是死人，是没人给你结账。先接燕不归或花掌柜的最后一句话，再说你自己的钱、你的收据，别复述全盘设定。两轮各四十到八十字的台词，动作不超过二十五字，可用手指点收据、摸那枚无字印章、低头看自己的袖口。你不可提前说出黑棺里有什么，不可说出名帖、盖印能定盟主，只把它当成一件没刻名字的贵重东西。最后你数谁会先躺，数着数着，才发现三个人都站在离棺最远的地方——这个发现留给你的动作，不用台词揭穿。也要忍住，不能早早哭出来，哭要收费。你尚未派上用场的印章，本幕不许用。",
+          "structured": null,
+          "sub_channel": {
+            "id": "sub_01M4029BP76H6T9NQVNPME3EH4",
+            "kind": "director"
+          }
+        },
+        {
+          "id": "evt_01M4029DE4CSKD74J2NGG2FTDJ",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+          "seq": 5,
+          "kind": "speech",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JG"
+          },
+          "content": {
+            "text": "花掌柜，账你按着，我不抢。可这口棺材，我先付过丧仪钱——先付的，先躺。规矩不是我定的，是钱定的。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402933PC88R7TF9Y208CQQQ",
+          "created_at": "2026-10-03T05:02:48.260919Z",
+          "sub_channel_kind": null,
+          "text": "花掌柜，账你按着，我不抢。可这口棺材，我先付过丧仪钱——先付的，先躺。规矩不是我定的，是钱定的。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M4029DE78E0N9KJR5PWVEE73",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+          "seq": 6,
+          "kind": "action",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JG"
+          },
+          "content": {
+            "text": "两指夹起自己那张收据，弹了一下，又按回剑柄上，没拔。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402933PC88R7TF9Y208CQQQ",
+          "created_at": "2026-10-03T05:02:48.263650Z",
+          "sub_channel_kind": null,
+          "text": "两指夹起自己那张收据，弹了一下，又按回剑柄上，没拔。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M4029FQQ98AD09FQR630RD0P",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+          "seq": 7,
+          "kind": "speech",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JH"
+          },
+          "content": {
+            "text": "先付的是丧仪，不是棺材。定金还缺三成，收据上有数。白七，你那份我早收讫了，眼泪不收，也不算余款。今晚谁先躺，谁就再欠一笔——账不问英雄，只问现银。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402933PC88R7TF9Y208CQQQ",
+          "created_at": "2026-10-03T05:02:50.615783Z",
+          "sub_channel_kind": null,
+          "text": "先付的是丧仪，不是棺材。定金还缺三成，收据上有数。白七，你那份我早收讫了，眼泪不收，也不算余款。今晚谁先躺，谁就再欠一笔——账不问英雄，只问现银。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M4029FQTA55J1A5ND2G3PNJS",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+          "seq": 8,
+          "kind": "action",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JH"
+          },
+          "content": {
+            "text": "指尖敲了敲三张收据，抽出燕不归那张推到桌沿，又挪了挪算盘。",
+            "structured": {
+              "subject": "ent_01M4028PR0EY897TH99SBVMXXM",
+              "predicate": "owns",
+              "object": "ent_01M4028PR3E43GSRV2SG0X3KFE",
+              "qualifier": null
+            }
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402933PC88R7TF9Y208CQQQ",
+          "created_at": "2026-10-03T05:02:50.618609Z",
+          "sub_channel_kind": null,
+          "text": "指尖敲了敲三张收据，抽出燕不归那张推到桌沿，又挪了挪算盘。",
+          "structured": {
+            "subject": "ent_01M4028PR0EY897TH99SBVMXXM",
+            "predicate": "owns",
+            "object": "ent_01M4028PR3E43GSRV2SG0X3KFE",
+            "qualifier": null
+          },
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M4029K1E1JSTSP3QT0B7TSTP",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+          "seq": 9,
+          "kind": "speech",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          },
+          "content": {
+            "text": "花掌柜，我那份收据在袖里，纸还热。您说收讫，我信。可今夜我要问一句：谁先躺，谁来数？数的人算不算一份工钱——按月的那种。您给个数，我就替您哭，哭得比雨准。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402933PC88R7TF9Y208CQQQ",
+          "created_at": "2026-10-03T05:02:53.998201Z",
+          "sub_channel_kind": null,
+          "text": "花掌柜，我那份收据在袖里，纸还热。您说收讫，我信。可今夜我要问一句：谁先躺，谁来数？数的人算不算一份工钱——按月的那种。您给个数，我就替您哭，哭得比雨准。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M4029K1G1T6KBY6VED4CA6RT",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+          "seq": 10,
+          "kind": "action",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          },
+          "content": {
+            "text": "指腹按住袖口，眼角往上抬了抬。",
+            "structured": {
+              "subject": "ent_01M4028PR1017SM2EJ0ZVD1ENC",
+              "predicate": "wants",
+              "object": {
+                "literal": "按月领的稳当差事"
+              },
+              "qualifier": null
+            }
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402933PC88R7TF9Y208CQQQ",
+          "created_at": "2026-10-03T05:02:54.000828Z",
+          "sub_channel_kind": null,
+          "text": "指腹按住袖口，眼角往上抬了抬。",
+          "structured": {
+            "subject": "ent_01M4028PR1017SM2EJ0ZVD1ENC",
+            "predicate": "wants",
+            "object": {
+              "literal": "按月领的稳当差事"
+            },
+            "qualifier": null
+          },
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M4029M49E847KVWDH9S52MC5",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+          "seq": 11,
+          "kind": "speech",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JG"
+          },
+          "content": {
+            "text": "白七，你的眼泪按月，我的剑按次。花掌柜，他要工钱，我只要一口能盖上的东西。谁先躺，我先不问——先问问，谁的账能把这铺子买下来。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402933PC88R7TF9Y208CQQQ",
+          "created_at": "2026-10-03T05:02:55.113214Z",
+          "sub_channel_kind": null,
+          "text": "白七，你的眼泪按月，我的剑按次。花掌柜，他要工钱，我只要一口能盖上的东西。谁先躺，我先不问——先问问，谁的账能把这铺子买下来。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M4029M4CD1WJS98187ZY5QVQ",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+          "seq": 12,
+          "kind": "action",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JG"
+          },
+          "content": {
+            "text": "把袖口磨破的地方往腕里掖了掖，手仍按剑不动。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402933PC88R7TF9Y208CQQQ",
+          "created_at": "2026-10-03T05:02:55.116300Z",
+          "sub_channel_kind": null,
+          "text": "把袖口磨破的地方往腕里掖了掖，手仍按剑不动。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M4029PNTFEJSC67CW887HGZG",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+          "seq": 13,
+          "kind": "speech",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JH"
+          },
+          "content": {
+            "text": "买铺子？燕不归，你这句话值钱——可这铺子不卖，只赊死人。白七那份工钱，按月我出不起，按夜还能谈：谁先躺，谁的那笔余款里扣。你俩谁也别急着先，先急了，账就乱了。等雨停，等天亮，谁都还得站着算完这笔。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402933PC88R7TF9Y208CQQQ",
+          "created_at": "2026-10-03T05:02:57.722610Z",
+          "sub_channel_kind": null,
+          "text": "买铺子？燕不归，你这句话值钱——可这铺子不卖，只赊死人。白七那份工钱，按月我出不起，按夜还能谈：谁先躺，谁的那笔余款里扣。你俩谁也别急着先，先急了，账就乱了。等雨停，等天亮，谁都还得站着算完这笔。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M4029PNXFY809YTBDCCCM3EZ",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+          "seq": 14,
+          "kind": "action",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JH"
+          },
+          "content": {
+            "text": "指尖压住算盘，把三张收据拢成一叠，推到桌子正中。",
+            "structured": {
+              "subject": "ent_01M4028PR0EY897TH99SBVMXXM",
+              "predicate": "holds",
+              "object": "ent_01M4028PR3E43GSRV2SG0X3KFE",
+              "qualifier": null
+            }
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402933PC88R7TF9Y208CQQQ",
+          "created_at": "2026-10-03T05:02:57.725532Z",
+          "sub_channel_kind": null,
+          "text": "指尖压住算盘，把三张收据拢成一叠，推到桌子正中。",
+          "structured": {
+            "subject": "ent_01M4028PR0EY897TH99SBVMXXM",
+            "predicate": "holds",
+            "object": "ent_01M4028PR3E43GSRV2SG0X3KFE",
+            "qualifier": null
+          },
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M4029RNMFFVS57T6C0ABWVWH",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+          "seq": 15,
+          "kind": "speech",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          },
+          "content": {
+            "text": "花掌柜，按夜也行。可夜里只一位躺下，数的人得有月钱。您这铺子既然只赊死人——那活人的眼，谁来养？我先数。数完，谁先躺，谁记我这一笔。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402933PC88R7TF9Y208CQQQ",
+          "created_at": "2026-10-03T05:02:59.764363Z",
+          "sub_channel_kind": null,
+          "text": "花掌柜，按夜也行。可夜里只一位躺下，数的人得有月钱。您这铺子既然只赊死人——那活人的眼，谁来养？我先数。数完，谁先躺，谁记我这一笔。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M4029RNQ97N85F7HTBFE0T5S",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+          "seq": 16,
+          "kind": "action",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          },
+          "content": {
+            "text": "指尖点住桌面那叠收据，掌心按住。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402933PC88R7TF9Y208CQQQ",
+          "created_at": "2026-10-03T05:02:59.767035Z",
+          "sub_channel_kind": null,
+          "text": "指尖点住桌面那叠收据，掌心按住。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402AQSG48NCSSD4WARA9WXY",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+          "seq": 17,
+          "kind": "narration",
+          "author": {
+            "role": "driver"
+          },
+          "content": {
+            "text": "剑没有出鞘。算盘没有归零。\n白七发完三个号，自己拿了第四个。\n「你不是第三？」\n「哭丧的，站家属那边。」\n花掌柜翻动棺盖。漆底露出半张旧名帖。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": null,
+          "created_at": "2026-10-03T05:03:31.632134Z",
+          "sub_channel_kind": null,
+          "text": "剑没有出鞘。算盘没有归零。\n白七发完三个号，自己拿了第四个。\n「你不是第三？」\n「哭丧的，站家属那边。」\n花掌柜翻动棺盖。漆底露出半张旧名帖。",
+          "structured": null,
+          "sub_channel": null
+        }
+      ],
+      "is_key_act": false,
+      "present_seat_ids": [
+        "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+        "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+        "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+      ]
+    },
+    {
+      "act": {
+        "id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "parent_act_id": "act_01M4028PRM5XSH2173Y9DMYZN3",
+        "depth": 2,
+        "branch_id": "brn_01M4028PRJ32JHD7DS7E97KHYN",
+        "status": "committed",
+        "title": "名帖里的死人",
+        "scene": {
+          "time": "丑时",
+          "place": "不赊命棺材铺",
+          "setting": "int"
+        },
+        "created_at": "2026-10-03T05:03:51.382928Z",
+        "committed_at": "2026-10-03T05:05:25.836760Z"
+      },
+      "events": [
+        {
+          "id": "evt_01M402BB3VFNX2M653KEWZAFFQ",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+          "seq": 1,
+          "kind": "narration",
+          "author": {
+            "role": "driver"
+          },
+          "content": {
+            "text": "名帖背面，另有一行小字。\n新盟主承前任三十年之债。死人不还，下任接着还。\n正面很大。只空着姓名。\n旧盟主死了。明日卯时就得有人接位。盟规只认盖印名帖，从不验本体。\n燕不归第一次觉得，活着也不是全无好处。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": null,
+          "created_at": "2026-10-03T05:03:51.419450Z",
+          "sub_channel_kind": null,
+          "text": "名帖背面，另有一行小字。\n新盟主承前任三十年之债。死人不还，下任接着还。\n正面很大。只空着姓名。\n旧盟主死了。明日卯时就得有人接位。盟规只认盖印名帖，从不验本体。\n燕不归第一次觉得，活着也不是全无好处。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402BE3J55DA0QQ5YTBS3ADN",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": "sub_01M402BE3E9G5DZVA1M8Y49Q2G",
+          "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+          "seq": 2,
+          "kind": "direction_note",
+          "author": {
+            "role": "driver"
+          },
+          "content": {
+            "text": "第二幕两轮，你只做燕不归。任务：先诱花掌柜或白七接这口空棺与那张名帖——你不拆穿盟规，只把假死当活路来卖，顺带把自己欠花掌柜的棺材定金说成小钱、说成已被死人抵掉。可做：第一轮绕着名帖打转，诱人填名；别自己署名，别问印章怎么用。第二轮把视线引向空棺，暗示谁躺进去谁就不用还，你想让谁先动、自己好跟上，得藏住。不能做的：不许现在盖印，不许替别人说话，不许提前让棺材出声，不许说出「填名的人不必是活人」这句结论——那句归白七收尾。末句停在「名帖上只说填名，没说非得是人」之前，你只递到门口，不跨过去。台词每句四十到八十，动作一次不超二十五个字。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG"
+          ],
+          "run_id": "run_01M402BB3Z1E5N0XGYHD3QXQ2H",
+          "created_at": "2026-10-03T05:03:54.482624Z",
+          "sub_channel_kind": "director",
+          "text": "第二幕两轮，你只做燕不归。任务：先诱花掌柜或白七接这口空棺与那张名帖——你不拆穿盟规，只把假死当活路来卖，顺带把自己欠花掌柜的棺材定金说成小钱、说成已被死人抵掉。可做：第一轮绕着名帖打转，诱人填名；别自己署名，别问印章怎么用。第二轮把视线引向空棺，暗示谁躺进去谁就不用还，你想让谁先动、自己好跟上，得藏住。不能做的：不许现在盖印，不许替别人说话，不许提前让棺材出声，不许说出「填名的人不必是活人」这句结论——那句归白七收尾。末句停在「名帖上只说填名，没说非得是人」之前，你只递到门口，不跨过去。台词每句四十到八十，动作一次不超二十五个字。",
+          "structured": null,
+          "sub_channel": {
+            "id": "sub_01M402BE3E9G5DZVA1M8Y49Q2G",
+            "kind": "director"
+          }
+        },
+        {
+          "id": "evt_01M402BGWR47PGB7R1NPSE52NZ",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": "sub_01M402BGWNA5RBAXEN6V1GRPFC",
+          "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+          "seq": 3,
+          "kind": "direction_note",
+          "author": {
+            "role": "driver"
+          },
+          "content": {
+            "text": "花掌柜，你的任务：坦白藏帖，并把它变成一笔生意。第一轮：亮出你怕被追账的实话，把帖子说成烫手货，诱另两人掂量它的分量；不点破署名后果，不劝谁去盖印。第二轮：视线随众人落向空棺，你只算账——棺是货，帖是契，谁想要先谈价，别替任何人开口，别自己伸手盖印。收尾让名帖留在空处，停在「只说填名，没说非得是人」前，把话头递给别人。动作短，手不离柜台。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH"
+          ],
+          "run_id": "run_01M402BB3Z1E5N0XGYHD3QXQ2H",
+          "created_at": "2026-10-03T05:03:57.336724Z",
+          "sub_channel_kind": "director",
+          "text": "花掌柜，你的任务：坦白藏帖，并把它变成一笔生意。第一轮：亮出你怕被追账的实话，把帖子说成烫手货，诱另两人掂量它的分量；不点破署名后果，不劝谁去盖印。第二轮：视线随众人落向空棺，你只算账——棺是货，帖是契，谁想要先谈价，别替任何人开口，别自己伸手盖印。收尾让名帖留在空处，停在「只说填名，没说非得是人」前，把话头递给别人。动作短，手不离柜台。",
+          "structured": null,
+          "sub_channel": {
+            "id": "sub_01M402BGWNA5RBAXEN6V1GRPFC",
+            "kind": "director"
+          }
+        },
+        {
+          "id": "evt_01M402BKDKB404BB2C3MDPFM5V",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": "sub_01M402BKDG6DKAJ9BWWY619G4J",
+          "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+          "seq": 4,
+          "kind": "direction_note",
+          "author": {
+            "role": "driver"
+          },
+          "content": {
+            "text": "你摸出无字印章，摆在灯下，像摆一块没切过的肉。第一轮：把印推给另两人看，诱他们先动心——盖章就能继任，也能把三十年的账接过去，你要的是“有人先伸手”，好让这事显得不是你的主意。台词只谈印与月钱，别点破空棺里有什么。第二轮：话头转向那口空棺，你说棺里够冷够黑，盖在死人身上也不挑人。不署自己的名，不盖印，不替他人开口。收尾留半句，等别人把话落在名帖上。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402BB3Z1E5N0XGYHD3QXQ2H",
+          "created_at": "2026-10-03T05:03:59.923957Z",
+          "sub_channel_kind": "director",
+          "text": "你摸出无字印章，摆在灯下，像摆一块没切过的肉。第一轮：把印推给另两人看，诱他们先动心——盖章就能继任，也能把三十年的账接过去，你要的是“有人先伸手”，好让这事显得不是你的主意。台词只谈印与月钱，别点破空棺里有什么。第二轮：话头转向那口空棺，你说棺里够冷够黑，盖在死人身上也不挑人。不署自己的名，不盖印，不替他人开口。收尾留半句，等别人把话落在名帖上。",
+          "structured": null,
+          "sub_channel": {
+            "id": "sub_01M402BKDG6DKAJ9BWWY619G4J",
+            "kind": "director"
+          }
+        },
+        {
+          "id": "evt_01M402BNSX86N2015Y41R4HYHT",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+          "seq": 5,
+          "kind": "speech",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JG"
+          },
+          "content": {
+            "text": "名帖空着姓名，比我这袖口还干净。花掌柜，你账上最缺的不是三成定金，是一个肯躺的人。白七，你按月哭，不如按月躺。谁填上去，谁就清了旧账——我这话，只说给听得懂的人。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402BB3Z1E5N0XGYHD3QXQ2H",
+          "created_at": "2026-10-03T05:04:02.365422Z",
+          "sub_channel_kind": null,
+          "text": "名帖空着姓名，比我这袖口还干净。花掌柜，你账上最缺的不是三成定金，是一个肯躺的人。白七，你按月哭，不如按月躺。谁填上去，谁就清了旧账——我这话，只说给听得懂的人。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402BNSZEWBZFF37AZEPRC7K",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+          "seq": 6,
+          "kind": "action",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JG"
+          },
+          "content": {
+            "text": "指腹按在名帖空白处，又收回袖里。",
+            "structured": {
+              "subject": "ent_01M4028PQZ5035VB2KVMAWJYV4",
+              "predicate": "wants",
+              "object": "ent_01M4028PR5DW5E2A2BRPVBGZ72",
+              "qualifier": null
+            }
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402BB3Z1E5N0XGYHD3QXQ2H",
+          "created_at": "2026-10-03T05:04:02.367771Z",
+          "sub_channel_kind": null,
+          "text": "指腹按在名帖空白处，又收回袖里。",
+          "structured": {
+            "subject": "ent_01M4028PQZ5035VB2KVMAWJYV4",
+            "predicate": "wants",
+            "object": "ent_01M4028PR5DW5E2A2BRPVBGZ72",
+            "qualifier": null
+          },
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402BRVK4MNMH3FH4A4T18GX",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+          "seq": 7,
+          "kind": "speech",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JH"
+          },
+          "content": {
+            "text": "燕不归，你手干净。我手上有张帖子，烫手——旧盟主三十年欠账，全压这上头。谁沾谁背。我不劝谁，我只怕人追账追到我这铺子里来。棺是货，帖是契。想要，先谈价。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402BB3Z1E5N0XGYHD3QXQ2H",
+          "created_at": "2026-10-03T05:04:05.491544Z",
+          "sub_channel_kind": null,
+          "text": "燕不归，你手干净。我手上有张帖子，烫手——旧盟主三十年欠账，全压这上头。谁沾谁背。我不劝谁，我只怕人追账追到我这铺子里来。棺是货，帖是契。想要，先谈价。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402BRVP7VH527J4WZBSFNAD",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+          "seq": 8,
+          "kind": "action",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JH"
+          },
+          "content": {
+            "text": "指尖按在棺沿，没掀盖，另一手压住算盘。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402BB3Z1E5N0XGYHD3QXQ2H",
+          "created_at": "2026-10-03T05:04:05.494367Z",
+          "sub_channel_kind": null,
+          "text": "指尖按在棺沿，没掀盖，另一手压住算盘。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402BZ9PCKHR1VVX5SXR7ZW4",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+          "seq": 9,
+          "kind": "speech",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          },
+          "content": {
+            "text": "燕不归，你按剑的手，比我的印还干净——干净得不敢碰纸。花掌柜，你说帖烫手，那你把它推远点。这印我揣了半辈子，没盖过谁。谁先伸手，我等；月钱谈妥，我第一个哭。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402BB3Z1E5N0XGYHD3QXQ2H",
+          "created_at": "2026-10-03T05:04:12.086436Z",
+          "sub_channel_kind": null,
+          "text": "燕不归，你按剑的手，比我的印还干净——干净得不敢碰纸。花掌柜，你说帖烫手，那你把它推远点。这印我揣了半辈子，没盖过谁。谁先伸手，我等；月钱谈妥，我第一个哭。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402BZ9S68HKME9PY5PKTMH0",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+          "seq": 10,
+          "kind": "action",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          },
+          "content": {
+            "text": "把无字印章推在灯下，推到两人之间。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402BB3Z1E5N0XGYHD3QXQ2H",
+          "created_at": "2026-10-03T05:04:12.089441Z",
+          "sub_channel_kind": null,
+          "text": "把无字印章推在灯下，推到两人之间。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402C1NQ81STWAVHZR4DDW6R",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+          "seq": 11,
+          "kind": "speech",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JG"
+          },
+          "content": {
+            "text": "印章干净，是因为它不认人，只认名字。花掌柜，你那三成定金我记着——可我欠的，死人一笔就抵了。姓名一落，账就换主。棺材抬出来，总得有人先躺进去试试深浅。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402BB3Z1E5N0XGYHD3QXQ2H",
+          "created_at": "2026-10-03T05:04:14.519168Z",
+          "sub_channel_kind": null,
+          "text": "印章干净，是因为它不认人，只认名字。花掌柜，你那三成定金我记着——可我欠的，死人一笔就抵了。姓名一落，账就换主。棺材抬出来，总得有人先躺进去试试深浅。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402C1NS2K06A7A10Q03XZFA",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+          "seq": 12,
+          "kind": "action",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JG"
+          },
+          "content": {
+            "text": "用收据角挑了挑名帖，让它转向花掌柜。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402BB3Z1E5N0XGYHD3QXQ2H",
+          "created_at": "2026-10-03T05:04:14.521893Z",
+          "sub_channel_kind": null,
+          "text": "用收据角挑了挑名帖，让它转向花掌柜。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402C394ASF2B0V0S3DR2S7N",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+          "seq": 13,
+          "kind": "speech",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JH"
+          },
+          "content": {
+            "text": "帖子在漆底下压了三十年，我掀棺盖才看见。留着它，追账的找上我这铺子；撕了它，账还是账。棺是货，帖是契。想要，先谈价。我只说填名——没说非得是人。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402BB3Z1E5N0XGYHD3QXQ2H",
+          "created_at": "2026-10-03T05:04:16.164690Z",
+          "sub_channel_kind": null,
+          "text": "帖子在漆底下压了三十年，我掀棺盖才看见。留着它，追账的找上我这铺子；撕了它，账还是账。棺是货，帖是契。想要，先谈价。我只说填名——没说非得是人。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402C397DJMZR3QAECBK42R9",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+          "seq": 14,
+          "kind": "action",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JH"
+          },
+          "content": {
+            "text": "把名帖推回桌面正中，手背贴在算盘上。",
+            "structured": {
+              "subject": "ent_01M4028PR0EY897TH99SBVMXXM",
+              "predicate": "holds",
+              "object": "ent_01M4028PR5DW5E2A2BRPVBGZ72",
+              "qualifier": null
+            }
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402BB3Z1E5N0XGYHD3QXQ2H",
+          "created_at": "2026-10-03T05:04:16.167291Z",
+          "sub_channel_kind": null,
+          "text": "把名帖推回桌面正中，手背贴在算盘上。",
+          "structured": {
+            "subject": "ent_01M4028PR0EY897TH99SBVMXXM",
+            "predicate": "holds",
+            "object": "ent_01M4028PR5DW5E2A2BRPVBGZ72",
+            "qualifier": null
+          },
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402C51GCTHET5RC3B2YNF6F",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+          "seq": 15,
+          "kind": "speech",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          },
+          "content": {
+            "text": "花掌柜那句\"没说非得是人\"，我听见了。帖子往桌心一搁，谁伸手谁接账——伸手的不必是活人，落笔的不必是手。我这印空着半辈子，等的就是个敢先伸手的。月钱先谈：一个月几两，谁出，谈到天亮。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402BB3Z1E5N0XGYHD3QXQ2H",
+          "created_at": "2026-10-03T05:04:17.968997Z",
+          "sub_channel_kind": null,
+          "text": "花掌柜那句\"没说非得是人\"，我听见了。帖子往桌心一搁，谁伸手谁接账——伸手的不必是活人，落笔的不必是手。我这印空着半辈子，等的就是个敢先伸手的。月钱先谈：一个月几两，谁出，谈到天亮。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402C51K242MKVCT36MPVQ4H",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+          "seq": 16,
+          "kind": "action",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          },
+          "content": {
+            "text": "我把印章从灯下收回半分，又推回原处。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402BB3Z1E5N0XGYHD3QXQ2H",
+          "created_at": "2026-10-03T05:04:17.971855Z",
+          "sub_channel_kind": null,
+          "text": "我把印章从灯下收回半分，又推回原处。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402DFB861Z4FKG5VMFVT8C5",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+          "seq": 17,
+          "kind": "narration",
+          "author": {
+            "role": "driver"
+          },
+          "content": {
+            "text": "白七把印放在桌上。\n三个人看着空白的姓名，又看着空棺材。\n雨忽然小了。像有人屏住了呼吸。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": null,
+          "created_at": "2026-10-03T05:05:01.288434Z",
+          "sub_channel_kind": null,
+          "text": "白七把印放在桌上。\n三个人看着空白的姓名，又看着空棺材。\n雨忽然小了。像有人屏住了呼吸。",
+          "structured": null,
+          "sub_channel": null
+        }
+      ],
+      "is_key_act": false,
+      "present_seat_ids": [
+        "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+        "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+        "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+      ]
+    },
+    {
+      "act": {
+        "id": "act_01M402E7C535H2NKZ2R82K6BME",
+        "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+        "parent_act_id": "act_01M402BB2PDX0GHFQQFZ4XZKXR",
+        "depth": 3,
+        "branch_id": "brn_01M4028PRJ32JHD7DS7E97KHYN",
+        "status": "committed",
+        "title": "空心大侠",
+        "scene": {
+          "time": "卯时将至",
+          "place": "不赊命棺材铺",
+          "setting": "int"
+        },
+        "created_at": "2026-10-03T05:05:25.893935Z",
+        "committed_at": "2026-10-03T05:07:05.534677Z"
+      },
+      "events": [
+        {
+          "id": "evt_01M402E7DCB9WSPV0V1ZY6EBCZ",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+          "seq": 1,
+          "kind": "narration",
+          "author": {
+            "role": "driver"
+          },
+          "content": {
+            "text": "天亮前，他们终于选出了一个不怕死、不喊疼、从不反驳的人。\n也不一定是人。\n名帖：空心大侠。本体：黑漆棺一口。\n三人共同落了印。盟规没说不可以。\n三十年的债有了归处。江湖有了新主。\n棺材还没有。它忽然有了三个活人。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": null,
+          "created_at": "2026-10-03T05:05:25.932117Z",
+          "sub_channel_kind": null,
+          "text": "天亮前，他们终于选出了一个不怕死、不喊疼、从不反驳的人。\n也不一定是人。\n名帖：空心大侠。本体：黑漆棺一口。\n三人共同落了印。盟规没说不可以。\n三十年的债有了归处。江湖有了新主。\n棺材还没有。它忽然有了三个活人。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402EAJ87P2EH61Q6P1XRXRF",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": "sub_01M402EAJ54T6BDTFJJPXFWFTD",
+          "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+          "seq": 2,
+          "kind": "direction_note",
+          "author": {
+            "role": "driver"
+          },
+          "content": {
+            "text": "燕不归，第三幕。第一轮：拜棺。你要抢先，先落印已有你一份，可你袖里还是空的——怕穷，怕先低头，怕别人先开口。争「前杠」：抬最前头，让人从棺缝里先看见你，你才算收过命的人。欠花掌柜的那笔定金，本幕不再提，当它已被这桩买卖抵掉。不解释，不讽刺，短句冷面。第二轮：真抬起来，才发现空棺比装着人还沉。肩沉、手稳、嘴硬。你想问工钱，问月钱，问这差事怎么算账——但没人答。问不出口也别承认自己问了。全幕绝不能说出、也不能暗示棺材会说话；不与花、白复述设定；不揭名帖细节。你只争差事、只扛重量、只撑面子。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG"
+          ],
+          "run_id": "run_01M402E7DG8SJ9YKD7R8X99HSD",
+          "created_at": "2026-10-03T05:05:29.160924Z",
+          "sub_channel_kind": "director",
+          "text": "燕不归，第三幕。第一轮：拜棺。你要抢先，先落印已有你一份，可你袖里还是空的——怕穷，怕先低头，怕别人先开口。争「前杠」：抬最前头，让人从棺缝里先看见你，你才算收过命的人。欠花掌柜的那笔定金，本幕不再提，当它已被这桩买卖抵掉。不解释，不讽刺，短句冷面。第二轮：真抬起来，才发现空棺比装着人还沉。肩沉、手稳、嘴硬。你想问工钱，问月钱，问这差事怎么算账——但没人答。问不出口也别承认自己问了。全幕绝不能说出、也不能暗示棺材会说话；不与花、白复述设定；不揭名帖细节。你只争差事、只扛重量、只撑面子。",
+          "structured": null,
+          "sub_channel": {
+            "id": "sub_01M402EAJ54T6BDTFJJPXFWFTD",
+            "kind": "director"
+          }
+        },
+        {
+          "id": "evt_01M402ED8Q2P47NGZ7M5Z9NJTG",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": "sub_01M402ED8K8EQF9NQZABVF3S30",
+          "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+          "seq": 3,
+          "kind": "direction_note",
+          "author": {
+            "role": "driver"
+          },
+          "content": {
+            "text": "花掌柜·第三幕私下提示。梗概：印已落，名帖上是「空心大侠」，本体是你铺里那口黑棺。你要把争死转成争差事——后杠归你，账也归你。意图：守住店规与铺子，让月钱、杠钱、工食都走你的账；两轮各四十至八十，冷脸、短句、短动作，不解释为何好笑，不抬眼煽情。第一轮拜棺、抢后杠兼管账；第二轮觉出空棺比装人更沉，可与另两人一并问工钱，没人答便作罢。不能提前说出棺能言语，不能提前揭破帖上姓名与盖印的门道；不喊口号，不认亲，不哭，不吐台词以外的设定。动作不过二十五字。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH"
+          ],
+          "run_id": "run_01M402E7DG8SJ9YKD7R8X99HSD",
+          "created_at": "2026-10-03T05:05:31.927361Z",
+          "sub_channel_kind": "director",
+          "text": "花掌柜·第三幕私下提示。梗概：印已落，名帖上是「空心大侠」，本体是你铺里那口黑棺。你要把争死转成争差事——后杠归你，账也归你。意图：守住店规与铺子，让月钱、杠钱、工食都走你的账；两轮各四十至八十，冷脸、短句、短动作，不解释为何好笑，不抬眼煽情。第一轮拜棺、抢后杠兼管账；第二轮觉出空棺比装人更沉，可与另两人一并问工钱，没人答便作罢。不能提前说出棺能言语，不能提前揭破帖上姓名与盖印的门道；不喊口号，不认亲，不哭，不吐台词以外的设定。动作不过二十五字。",
+          "structured": null,
+          "sub_channel": {
+            "id": "sub_01M402ED8K8EQF9NQZABVF3S30",
+            "kind": "director"
+          }
+        },
+        {
+          "id": "evt_01M402EFS80C8VVKKBM8S1D529",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": "sub_01M402EFS51H98PD6GZ3CP1DV7",
+          "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+          "seq": 4,
+          "kind": "direction_note",
+          "author": {
+            "role": "driver"
+          },
+          "content": {
+            "text": "白七，第一轮：拜完棺，抢先认下前导哭丧这差事——不抢杠，抢嘴。半生替别人哭，今天要哭出月钱来。动作短，话不多，把印收好，只当它是一张领钱的凭据，别碰它的话头。第二轮：抬棺时觉出空棺比装了人还沉，肩沉腰紧，你只问一句工钱、问一句按什么算，没人答就当没问过，继续抬，不解释。全程不揭棺材会说话，那一句留给主持人。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402E7DG8SJ9YKD7R8X99HSD",
+          "created_at": "2026-10-03T05:05:34.504504Z",
+          "sub_channel_kind": "director",
+          "text": "白七，第一轮：拜完棺，抢先认下前导哭丧这差事——不抢杠，抢嘴。半生替别人哭，今天要哭出月钱来。动作短，话不多，把印收好，只当它是一张领钱的凭据，别碰它的话头。第二轮：抬棺时觉出空棺比装了人还沉，肩沉腰紧，你只问一句工钱、问一句按什么算，没人答就当没问过，继续抬，不解释。全程不揭棺材会说话，那一句留给主持人。",
+          "structured": null,
+          "sub_channel": {
+            "id": "sub_01M402EFS51H98PD6GZ3CP1DV7",
+            "kind": "director"
+          }
+        },
+        {
+          "id": "evt_01M402EJ462TAJXSSQ9VWMRBZA",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+          "seq": 5,
+          "kind": "speech",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JG"
+          },
+          "content": {
+            "text": "前杠我来。抬过的人，都欠我一句谢。袖子空，手不空。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402E7DG8SJ9YKD7R8X99HSD",
+          "created_at": "2026-10-03T05:05:36.902265Z",
+          "sub_channel_kind": null,
+          "text": "前杠我来。抬过的人，都欠我一句谢。袖子空，手不空。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402EJ49CMBMK20ASVA877MD",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+          "seq": 6,
+          "kind": "action",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JG"
+          },
+          "content": {
+            "text": "绕过棺头，一把扣住前杠，肩先沉下去半寸。",
+            "structured": {
+              "subject": "ent_01M4028PQZ5035VB2KVMAWJYV4",
+              "predicate": "wants",
+              "object": {
+                "literal": "抬前杠"
+              },
+              "qualifier": null
+            }
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402E7DG8SJ9YKD7R8X99HSD",
+          "created_at": "2026-10-03T05:05:36.905272Z",
+          "sub_channel_kind": null,
+          "text": "绕过棺头，一把扣住前杠，肩先沉下去半寸。",
+          "structured": {
+            "subject": "ent_01M4028PQZ5035VB2KVMAWJYV4",
+            "predicate": "wants",
+            "object": {
+              "literal": "抬前杠"
+            },
+            "qualifier": null
+          },
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402EPGZEN1G61ZGX4DR9HWM",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+          "seq": 7,
+          "kind": "speech",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JH"
+          },
+          "content": {
+            "text": "好。前杠归你，谢归你，账归我。后杠我抬——铺子里抬过三十年的人，从没让人赖过一回账。杠钱、月钱、工食，走我的账。一口棺三个人抬，谁先喘气，谁加钱。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402E7DG8SJ9YKD7R8X99HSD",
+          "created_at": "2026-10-03T05:05:41.407115Z",
+          "sub_channel_kind": null,
+          "text": "好。前杠归你，谢归你，账归我。后杠我抬——铺子里抬过三十年的人，从没让人赖过一回账。杠钱、月钱、工食，走我的账。一口棺三个人抬，谁先喘气，谁加钱。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402EPH1DANC38DBSCFFBTBT",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+          "seq": 8,
+          "kind": "action",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JH"
+          },
+          "content": {
+            "text": "走到棺尾，双手搭上后杠，未使力。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402E7DG8SJ9YKD7R8X99HSD",
+          "created_at": "2026-10-03T05:05:41.409809Z",
+          "sub_channel_kind": null,
+          "text": "走到棺尾，双手搭上后杠，未使力。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402ET192HVH2XF5RG5YJ97J",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+          "seq": 9,
+          "kind": "speech",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          },
+          "content": {
+            "text": "拜过了。新盟主，头七前的哭，我来——按声还是按月，先讲清楚。半生替人哭，今夜开张自报工钱：一月几两，谁出？\n后一句：这棺……比装了人的还沉。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402E7DG8SJ9YKD7R8X99HSD",
+          "created_at": "2026-10-03T05:05:45.001163Z",
+          "sub_channel_kind": null,
+          "text": "拜过了。新盟主，头七前的哭，我来——按声还是按月，先讲清楚。半生替人哭，今夜开张自报工钱：一月几两，谁出？\n后一句：这棺……比装了人的还沉。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402ET1CCT3EKES764VSDSDV",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+          "seq": 10,
+          "kind": "action",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          },
+          "content": {
+            "text": "把无字印章塞回怀里，搭上杠身一角，用肩试了试分量",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402E7DG8SJ9YKD7R8X99HSD",
+          "created_at": "2026-10-03T05:05:45.004255Z",
+          "sub_channel_kind": null,
+          "text": "把无字印章塞回怀里，搭上杠身一角，用肩试了试分量",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402EW657XM2KMXWS7EHJ94E",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+          "seq": 11,
+          "kind": "speech",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JG"
+          },
+          "content": {
+            "text": "前杠是我，先看见我。工钱？扛完再说——说早了，像讨饭。肩上有分量，嘴上就没账。喘气算钱，方才那口气我咽了。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402E7DG8SJ9YKD7R8X99HSD",
+          "created_at": "2026-10-03T05:05:47.205900Z",
+          "sub_channel_kind": null,
+          "text": "前杠是我，先看见我。工钱？扛完再说——说早了，像讨饭。肩上有分量，嘴上就没账。喘气算钱，方才那口气我咽了。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402EW68F8KWR5WF3XFQ2DFR",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+          "seq": 12,
+          "kind": "action",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JG"
+          },
+          "content": {
+            "text": "肩一沉，前杠压进锁骨，脚往前挪半步，袖口破处蹭在杠上。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402E7DG8SJ9YKD7R8X99HSD",
+          "created_at": "2026-10-03T05:05:47.208707Z",
+          "sub_channel_kind": null,
+          "text": "肩一沉，前杠压进锁骨，脚往前挪半步，袖口破处蹭在杠上。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402EXV06XPCA8YPE38ZPEV1",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+          "seq": 13,
+          "kind": "speech",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JH"
+          },
+          "content": {
+            "text": "棺比人沉，是因为它得活着走完这趟差事。白七，哭声按月结，杠钱按里算，各记各的。前杠他咽了气，后杠我认了账。谁先撒手，谁补三成。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402E7DG8SJ9YKD7R8X99HSD",
+          "created_at": "2026-10-03T05:05:48.896163Z",
+          "sub_channel_kind": null,
+          "text": "棺比人沉，是因为它得活着走完这趟差事。白七，哭声按月结，杠钱按里算，各记各的。前杠他咽了气，后杠我认了账。谁先撒手，谁补三成。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402EXV20FM3A1BJ6X53A03R",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+          "seq": 14,
+          "kind": "action",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JH"
+          },
+          "content": {
+            "text": "后杠抵住腰，算盘夹在臂弯里，抬眼见两人不许赖。",
+            "structured": {
+              "subject": "ent_01M4028PR0EY897TH99SBVMXXM",
+              "predicate": "wants",
+              "object": {
+                "literal": "让月钱、杠钱、工食都走自己的账"
+              },
+              "qualifier": null
+            }
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402E7DG8SJ9YKD7R8X99HSD",
+          "created_at": "2026-10-03T05:05:48.898697Z",
+          "sub_channel_kind": null,
+          "text": "后杠抵住腰，算盘夹在臂弯里，抬眼见两人不许赖。",
+          "structured": {
+            "subject": "ent_01M4028PR0EY897TH99SBVMXXM",
+            "predicate": "wants",
+            "object": {
+              "literal": "让月钱、杠钱、工食都走自己的账"
+            },
+            "qualifier": null
+          },
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402EYZZ70ZCSGYCVQJA8ET0",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+          "seq": 15,
+          "kind": "speech",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          },
+          "content": {
+            "text": "撒手？我哭丧的手，撒不撒由钱定。花掌柜，一月几两，你方才没答。抬完这趟，我按声的旧价，还是按你账上的新价？",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402E7DG8SJ9YKD7R8X99HSD",
+          "created_at": "2026-10-03T05:05:50.079400Z",
+          "sub_channel_kind": null,
+          "text": "撒手？我哭丧的手，撒不撒由钱定。花掌柜，一月几两，你方才没答。抬完这趟，我按声的旧价，还是按你账上的新价？",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402EZ028X5PTNV09JVS9QFP",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+          "seq": 16,
+          "kind": "action",
+          "author": {
+            "seat_id": "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          },
+          "content": {
+            "text": "肩抵杠角，另一手按了按怀里印章，脚步跟上半步。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": "run_01M402E7DG8SJ9YKD7R8X99HSD",
+          "created_at": "2026-10-03T05:05:50.082532Z",
+          "sub_channel_kind": null,
+          "text": "肩抵杠角，另一手按了按怀里印章，脚步跟上半步。",
+          "structured": null,
+          "sub_channel": null
+        },
+        {
+          "id": "evt_01M402GFZP725N2HZYNAB5HF1N",
+          "channel_id": "chn_01M4028PRG4PHKRS3PZH55DDSY",
+          "sub_channel_id": null,
+          "act_id": "act_01M402E7C535H2NKZ2R82K6BME",
+          "seq": 17,
+          "kind": "narration",
+          "author": {
+            "role": "driver"
+          },
+          "content": {
+            "text": "他们问了三遍工钱。\n第四遍，棺盖动了。\n那里面明明没有人。\n一个声音说：\n「先欠着。」\n燕不归缓缓松开剑柄，握紧了杠子。\n这声音他认识。\n他不认识这口棺材。\n白七忽然哭了。这一次，没人付钱。\n——幕落。",
+            "structured": null
+          },
+          "audience_seat_ids": [
+            "seat_01M4028PRG4PHKRS3PZH55DDSZ",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+            "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+          ],
+          "run_id": null,
+          "created_at": "2026-10-03T05:06:40.246862Z",
+          "sub_channel_kind": null,
+          "text": "他们问了三遍工钱。\n第四遍，棺盖动了。\n那里面明明没有人。\n一个声音说：\n「先欠着。」\n燕不归缓缓松开剑柄，握紧了杠子。\n这声音他认识。\n他不认识这口棺材。\n白七忽然哭了。这一次，没人付钱。\n——幕落。",
+          "structured": null,
+          "sub_channel": null
+        }
+      ],
+      "is_key_act": false,
+      "present_seat_ids": [
+        "seat_01M4028PRH5AAG9XB5CSSBY0JG",
+        "seat_01M4028PRH5AAG9XB5CSSBY0JH",
+        "seat_01M4028PRH5AAG9XB5CSSBY0JJ"
+      ]
+    }
+  ]
+}

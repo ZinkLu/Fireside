@@ -5,6 +5,7 @@ import { Navigate, Outlet, useParams } from "react-router";
 import { ChannelTopBar } from "../widgets/ChannelTopBar";
 import { ViewBanner } from "../widgets/ViewBanner";
 import { useSwitchView } from "../features/switchView";
+import { StoryThemeBinding } from "../features/themes/StoryThemeBinding";
 import { ClientProvider } from "../shared/api/ClientProvider";
 import { authorClient, useGuestSession, type GuestIdentity } from "../shared/api/client";
 import { useChannelStream } from "../shared/api/realtime";
@@ -40,6 +41,7 @@ export function ChannelScopeProvider({ children }: { children: ReactNode }) {
     <GuestAccessGuard channelId={channelId}>
       <ClientProvider asSeat={viewMode.kind === "seat" ? viewMode.seatId : undefined}>
         <ChannelScopeContext.Provider value={scope}>
+          <StoryThemeBinding />
           <StreamBinder />
           {children}
         </ChannelScopeContext.Provider>

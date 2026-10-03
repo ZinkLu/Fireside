@@ -1,0 +1,14 @@
+[project]
+name = "fireside-theme"
+version = "0.2.0"
+description = "独立故事主题、共享模板、确定性配色与背景生成"
+requires-python = ">=3.12"
+dependencies = ["fireside-ioc", "fireside-kernel", "pydantic>=2.9.0"]
+
+[tool.uv.sources]
+fireside-ioc = { workspace = true }
+fireside-kernel = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"
