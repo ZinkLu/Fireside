@@ -32,9 +32,9 @@ export function useFacts(worldId: string | undefined, params: Record<string, str
     enabled: Boolean(worldId) && enabled,
   });
 }
-export function useFactDetail(id: string | null) {
+export function useFactDetail(id: string | null, asSeat: AsSeat = "author") {
   const c = useClient();
-  return useQuery({ queryKey: qk.fact(id ?? ""), queryFn: () => c.GET<FactDetail>(`/facts/${String(id)}`), enabled: Boolean(id) });
+  return useQuery({ queryKey: [...qk.fact(id ?? ""), asSeat], queryFn: () => c.GET<FactDetail>(`/facts/${String(id)}`), enabled: Boolean(id) });
 }
 export function useGraph(worldId: string | undefined, branch: string | null, asSeat: AsSeat) {
   const c = useClient();
