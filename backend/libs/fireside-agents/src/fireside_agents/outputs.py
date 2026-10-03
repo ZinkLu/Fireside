@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 PREDICATE_HINT = (
     "可用的关系词：located_in(位于) status_is(状态是) owns(拥有) related_to(关系是) knows(知道) believes(以为) "
     "wants(想要) hostile_to(敌对于) allied_with(结盟) member_of(属于) has_trait(特质) owes(欠) holds(持有)。"
+    "status_is 只写会持续的状态，并在 qualifier 里写是哪方面的状态（如 账号、健康、债务）；一时的动作不要写成状态。"
 )
 
 

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from typing import Any
 
-from fireside_channel.application.queries import author_view_events
+from fireside_channel.application.queries import author_view_events, visible_events
 from fireside_kernel.text import act_no_zh
-from fireside_world.application.queries import effective_on_lineage
+from fireside_world.application.queries import effective_on_lineage, facts_known_on_lineage
 
 from fireside_rehearsal.domain.ports import SeatInfo, StateDigest
 
@@ -111,4 +112,60 @@ async def build_digest(repos: Any, act_id: str, *, fact_limit: int = 40, recent:
         cast=await seat_infos(repos, channel.id, list(rec.present_seat_ids) if rec else None),
         scene=f"{title} {scene}".strip(),
         entity_index=await entity_index(repos, channel.world_id),
+    )
+
+
+async def recipient_digest(
+    repos: Any, act_id: str, seat: SeatInfo, base: StateDigest, *, fact_limit: int = 40
+) -> StateDigest:
+    """写给某一席的幕前指令用的摘要：设定只取这个角色知道的，本幕事件只取他看得见的，不带前几幕总结。
+
+    导演本身是全知的（05-channel.md §2），但幕前指令会进收令者的 context——这里按收令者收窄，
+    否则只有别人知道的秘密会经由指令漏给他（INV-1）。
+    """
+    act = await repos.acts.get(act_id)
+    channel = await repos.channels.get(act.channel_id)
+    lineage = await repos.acts.lineage_ids(act_id)
+    depth = await repos.acts.depth_of(lineage)
+    facts = (
+        await facts_known_on_lineage(repos, channel.world_id, channel.id, lineage, seat.entity_id)
+        if seat.entity_id
+        else []
+    )
+    facts.sort(key=lambda f: (-(depth.get(f.born_act_id or "", 0)), f.id))
+    names = await speaker_names(repos, channel.id)
+    events = [
+        e
+        for e in await visible_events(repos, seat.seat_id, lineage, None)
+        if e.act_id == act_id and e.kind not in INNER_KINDS
+    ]
+    return replace(
+        base,
+        effective_facts=[f.statement for f in facts[:fact_limit]],
+        recent_summaries=[],
+        current_act_events=[event_line(e, names) for e in events],
+    )
+
+
+async def public_digest(repos: Any, act_id: str, base: StateDigest, *, fact_limit: int = 40) -> StateDigest:
+    """公屏旁白用的摘要：只有众所周知的设定与公屏上发生的事。旁白人人听得见，不能带出任何人的秘密（INV-1）。"""
+    act = await repos.acts.get(act_id)
+    channel = await repos.channels.get(act.channel_id)
+    lineage = await repos.acts.lineage_ids(act_id)
+    depth = await repos.acts.depth_of(lineage)
+    facts = [
+        f
+        for f in await effective_on_lineage(repos, channel.world_id, channel.id, lineage)
+        if f.knowledge.scope == "common"
+    ]
+    facts.sort(key=lambda f: (-(depth.get(f.born_act_id or "", 0)), f.id))
+    names = await speaker_names(repos, channel.id)
+    events = [
+        e for e in await author_view_events(repos, [act_id]) if e.sub_channel_id is None and e.kind not in INNER_KINDS
+    ]
+    return replace(
+        base,
+        effective_facts=[f.statement for f in facts[:fact_limit]],
+        recent_summaries=[],
+        current_act_events=[event_line(e, names) for e in events],
     )

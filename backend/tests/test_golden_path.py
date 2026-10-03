@@ -19,6 +19,7 @@ def test_golden_path(client, run_waiter):
 
     q = client.post(f"{api}/acts/{act_id}/quote")
     assert q.status_code == 200 and q.headers["X-LLM-Calls"] == "0", q.text
+    assert any(line["purpose"] == "inner_monologue" for line in q.json()["calls"])  # 独白是单独的调用
 
     run = client.post(f"{api}/acts/{act_id}/runs").json()
     done = run_waiter(run["id"])

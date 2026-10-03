@@ -41,10 +41,15 @@ class _Hosted:
         self.host = host
         self.repos = repos
 
-    def _author_lens(self, ctx: CallContext) -> RepoAuthorLens | None:
+    def _author_lens(self, ctx: CallContext, *, recipient: SeatInfo | None = None) -> RepoAuthorLens | None:
         if self.repos is None or not ctx.channel_id or not ctx.act_id:
             return None
-        return RepoAuthorLens(self.repos, channel_id=ctx.channel_id, act_id=ctx.act_id)
+        return RepoAuthorLens(
+            self.repos,
+            channel_id=ctx.channel_id,
+            act_id=ctx.act_id,
+            recipient_entity_id=recipient.entity_id if recipient else None,
+        )
 
 
 class HostedActorAgent(_Hosted):
@@ -74,7 +79,8 @@ class HostedDirectorAgent(_Hosted):
         call = _ctx(attribution)
         inst = await self.host.director(call.channel_id or "")
         placeholders = "；".join(p.function for p in direction.placeholders)
-        deps = self.host.deps(inst, call, author_lens=self._author_lens(call))
+        # 指令会进收令者的 context：工具按收令者收窄（INV-1）
+        deps = self.host.deps(inst, call, author_lens=self._author_lens(call, recipient=seat))
         return await inst.instruct(direction.text, placeholders, digest.as_text(), seat, deps)
 
     async def pick_next(self, digest: StateDigest, candidates: Sequence[SeatInfo], attribution: Any) -> str:

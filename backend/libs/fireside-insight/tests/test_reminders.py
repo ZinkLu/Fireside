@@ -170,3 +170,11 @@ async def test_post_act_from_candidates(play_factory: PlayFactory) -> None:
     async with p.env.write() as u:
         rs = await post_act_reminders(u, a12)
     assert [r.fact_ids for r in rs if p.ents["钥匙"] in r.entity_ids] == [(key_fact,)]
+
+
+def test_co_presence_world_birth_wording() -> None:
+    """世界层出生的关系不拼成"世界设定定"。"""
+    from fireside_insight.domain.templates import co_presence_text, where_text
+
+    assert co_presence_text("owes", "阿蛮", "老钱", "维修费", where_text(None)) == "阿蛮欠老钱维修费，开局定。"
+    assert co_presence_text("hostile_to", "周衡", "李四", None, where_text(7)).endswith("第七幕定。")

@@ -6,9 +6,9 @@ from fireside_llm import InMemorySecretsStore, LlmConfig, build_gateway
 from fireside_memory import HydrationService
 from fireside_rehearsal.application import acts as acts_uc
 from fireside_rehearsal.application import runs as runs_uc
-from fireside_rehearsal.domain.model import Achievement, CandidateSketch, Summary
+from fireside_rehearsal.domain.model import Achievement, CandidateSketch, PlanOptions, Summary
 from fireside_rehearsal.domain.ports import TurnResult
-from fireside_rehearsal.domain.rules import axis_values, looks_like_dialogue, validate_summary
+from fireside_rehearsal.domain.rules import axis_values, default_plan, looks_like_dialogue, validate_summary
 from fireside_store import transaction_scope
 from fireside_store.repos.caches import SqlCacheStore
 from fireside_store.testing import make_env, seed
@@ -52,7 +52,11 @@ class Actor:
 
 
 class Director:
+    def __init__(self):
+        self.digests = {}
+
     async def instruct(self, direction, digest, seat, attribution):
+        self.digests[seat.name] = digest.as_text()
         return f"DIR-{seat.seat_id}"
 
     async def pick_next(self, digest, candidates, attribution):
@@ -60,7 +64,11 @@ class Director:
 
 
 class Narrator:
+    def __init__(self):
+        self.digests = []
+
     async def narrate(self, kind, source_text, digest, attribution):
+        self.digests.append(digest.as_text())
         return f"NARR-{kind}"
 
 
@@ -130,6 +138,40 @@ async def test_direction_never_reaches_actors_and_hydrate_every_turn(tmp_path):
         events = await u.events.by_acts([s.act_id])
         assert all(e.run_id == run.id for e in events)
         assert {e.kind for e in events} >= {"direction_note", "speech"}
+
+
+async def test_director_note_digest_scoped_to_recipient(tmp_path):
+    """INV-1：写给某席的幕前指令只拿这个角色知道的设定——别人的秘密不经由导演漏过去。"""
+    env = await make_env(tmp_path)
+    s = await seed(env)
+    ex, _ = _executor(env)
+    async with env.write() as u:
+        run = await runs_uc.start_run(u, s.act_id)
+    assert (await ex.execute(run.id)).status == "succeeded"
+    digests = ex.agents.director.digests
+    assert "周衡是签字人之一" in digests["周衡"]  # 自己的秘密照给
+    others = [name for name in digests if name != "周衡"]
+    assert others
+    for name in others:
+        assert "周衡是签字人之一" not in digests[name]
+        assert "周衡与李四是宿敌" in digests[name]  # 众所周知的照给
+
+
+async def test_opening_narration_digest_has_only_common_facts(tmp_path):
+    """INV-1：旁白写在公屏上，摘要里不带任何人的秘密，也不带私下场次与幕前指令。"""
+    env = await make_env(tmp_path)
+    s = await seed(env)
+    ex, _ = _executor(env)
+    async with env.read() as u:
+        rec = await u.act_records.get(s.act_id)
+    plan = default_plan(rec.present_seat_ids, options=PlanOptions(open_with_narration=True))
+    async with env.write() as u:
+        run = await runs_uc.start_run(u, s.act_id, plan=plan)
+    assert (await ex.execute(run.id)).status == "succeeded"
+    [digest] = ex.agents.narrator.digests
+    assert "周衡与李四是宿敌" in digest
+    assert "周衡是签字人之一" not in digest
+    assert "DIR-" not in digest
 
 
 async def test_summary_failure_keeps_events_then_summary_only_run(tmp_path):

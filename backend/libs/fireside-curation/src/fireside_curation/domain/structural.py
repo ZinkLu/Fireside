@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from fireside_kernel.triple import Triple
 from fireside_world.domain.model import Fact
+from fireside_world.domain.predicates import single_value_slot
 
 from fireside_curation.domain.conflict import SINGLE_VALUED
 
@@ -21,23 +22,27 @@ def triple_key(t: Triple) -> tuple[str, str, str, str]:
     return t.key()
 
 
+def _slot(t: Triple) -> tuple[str, str, str]:
+    return single_value_slot(t.subject, t.predicate, t.qualifier)
+
+
 def structural_conflicts(
     candidates: Iterable[object], effective: Sequence[Fact], single_valued: Iterable[str] = SINGLE_VALUED
 ) -> tuple[list[StructuralHit], dict[str, str]]:
     """返回 (冲突命中, {candidate_id: duplicate_of_fact_id})。
 
     ``candidates`` 只需有 ``id`` 与 ``structured``。完全相同的三元组 → 重复（不是冲突）；
-    单值谓词上同 (subject, predicate) 而 object 不同 → 每条相抵的生效 fact 一条命中。
+    单值谓词上同一槽位（subject, predicate[, 维度]）而 object 不同 → 每条相抵的生效 fact 一条命中。
     """
     sv = frozenset(single_valued)
-    index: dict[tuple[str, str], list[Fact]] = {}
+    index: dict[tuple[str, str, str], list[Fact]] = {}
     exact: dict[tuple[str, str, str, str], str] = {}
     for f in effective:
         if f.structured is None:
             continue
         exact.setdefault(triple_key(f.structured), f.id)
         if f.structured.predicate in sv:
-            index.setdefault((f.structured.subject, f.structured.predicate), []).append(f)
+            index.setdefault(_slot(f.structured), []).append(f)
     hits: list[StructuralHit] = []
     duplicates: dict[str, str] = {}
     for c in candidates:
@@ -50,7 +55,7 @@ def structural_conflicts(
             duplicates[cid] = exact[k]
             continue
         if t.predicate in sv:
-            for f in index.get((t.subject, t.predicate), []):
+            for f in index.get(_slot(t), []):
                 if f.structured is not None and f.structured.object_key() != t.object_key():
                     hits.append(StructuralHit(candidate_id=cid, existing_fact_id=f.id))
     return hits, duplicates
@@ -61,14 +66,14 @@ def single_valued_contradictions(
 ) -> list[tuple[str, str]]:
     """同一批候选之间在单值谓词上互相矛盾的对（物化前置，§4.6）。"""
     sv = frozenset(single_valued)
-    seen: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    seen: dict[tuple[str, str, str], list[tuple[str, str]]] = {}
     pairs: list[tuple[str, str]] = []
     for c in candidates:
         t: Triple | None = getattr(c, "structured", None)
         if t is None or t.predicate not in sv:
             continue
         cid: str = c.id  # type: ignore[attr-defined]
-        key = (t.subject, t.predicate)
+        key = _slot(t)
         for other_id, other_obj in seen.get(key, []):
             if other_obj != t.object_key():
                 pairs.append((other_id, cid))

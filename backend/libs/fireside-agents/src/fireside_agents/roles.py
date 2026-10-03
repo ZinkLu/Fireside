@@ -53,6 +53,7 @@ class ActorInstance(AgentInstance):
             for line in (
                 persona_line,
                 "只根据下面'你知道的'和'你记得的'行动；你不知道的事，你就是不知道。不要替别人说话或行动。",
+                "【本幕】里署你名字的是你自己已经说过、做过的：从那之后接着演，不要把说过的话、做过的事再来一遍。",
                 f"你此刻身处：{hints.scope_label}。",
                 "输出你这一回合说的话（speech）和 / 或做的事（action）。",
                 "如果你的言行确立了一件会约束之后剧情的事，可以在 structured 里用实体 id 写成三元组。" + PREDICATE_HINT,
@@ -127,6 +128,7 @@ class DirectorInstance(AgentInstance):
     BASE = (
         "你是导演。根据本幕方向，给指定的一位演员写一段幕前指令：只写梗概与意图（他想要什么、可以怎么做），"
         "绝不写台词；不要透露给其他演员的指令；占位符（如'必须有人背叛'）缺省不指派给具体的人。"
+        "给你的设定与经过只是这位演员知道、看见的；不要替他补上他不知道的事实或别人心里的事。"
     )
 
     async def instruct(
@@ -154,7 +156,8 @@ class NarratorInstance(AgentInstance):
     purpose = "narrator"
 
     BASES = {
-        "scene_opening": "你是旁白。用两三句话交代场景：时间、地点、气氛、谁在场。不要替角色做决定，不要预告剧情走向。",
+        "scene_opening": "你是旁白。用两三句话交代场景：时间、地点、气氛、谁在场。不要替角色做决定，不要预告剧情走向，"
+        "不要暗示给你的设定以外的事。",
         "obstacle": "你是主持人。把下面这道障碍以公开的方式呈现给在场所有角色，描述局面，不要替角色做决定。",
         "interlude": "你是旁白。用一两句话承接刚才发生的事。",
     }
@@ -182,6 +185,8 @@ class SummarizerInstance(AgentInstance):
             "'他咳嗽了一声'不约束）。每条给出 gate1_reason 与证据事件 id，可选三元组。" + PREDICATE_HINT,
             "另外列出 facts_invoked：本幕里哪些既有设定实际起了作用（用设定 id）。",
             "不要输出归属层与知晓者——那由系统根据出处计算。",
+            "candidates 的陈述只写证据事件里当众说出、做出的事：知晓者按证据事件的受众计算，"
+            "把某人没说出口的秘密写进陈述，就等于让在场的人都知道了。",
         ]
     )
 

@@ -25,4 +25,6 @@ no_fact = "本幕出现的{name}——{where}出现过，此后{n}幕未被提�
 
 [where]
 world = "世界设定"
+# "{where}定" 句式里的世界层出生处（"第七幕定" / "开局定"；避免"世界设定定"）
+world_settled = "开局"
 other_line = "{act}（{line}）"

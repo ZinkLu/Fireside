@@ -29,6 +29,8 @@ STRINGS: dict[str, str] = {
     "bios": "人物小传",
     "settings": "设定",
     "settings_author": "只有作者知道的设定",
+    "settings_known_by": "只有部分角色知道的设定",
+    "known_by_suffix": "（{names}知道）",
     "no_longer_holds": "（自{act}不再作数）",
     "empty_script": "尚无定稿的幕",
     "empty_module": "这个世界还没有写下任何设定",

@@ -42,7 +42,14 @@ from fireside_world.domain.predicates import DEFAULT_REGISTRY, PredicateRegistry
 from fireside_rehearsal.application import preconditions
 from fireside_rehearsal.application.acts import ensure_record
 from fireside_rehearsal.application.cast import RepoCastProvider, RepoEntityProbe
-from fireside_rehearsal.application.digest import INNER_KINDS, build_digest, entity_index, seat_infos
+from fireside_rehearsal.application.digest import (
+    INNER_KINDS,
+    build_digest,
+    entity_index,
+    public_digest,
+    recipient_digest,
+    seat_infos,
+)
 from fireside_rehearsal.application.lenses import RepoSeatLens
 from fireside_rehearsal.config import RehearsalConfig
 from fireside_rehearsal.domain.model import (
@@ -610,9 +617,14 @@ class RunExecutor:
             return
         if m.director_channel:
             await self._direct(run, ld, digest, present_agents)
-        elif m.direction_kind == "obstacle" and m.narrator:
+        if not m.narrator:
+            return
+        # 旁白写在公屏上，人人听得见：只给众所周知的设定与公屏经过
+        async with self._ro() as u:
+            public = await public_digest(u, run.act_id, digest, fact_limit=self.config.digest_fact_limit)
+        if not m.director_channel and m.direction_kind == "obstacle":
             self.coordinator.check(run.id)
-            text = await self.agents.narrator.narrate("obstacle", d.text, digest, self._ctx(ld, run))
+            text = await self.agents.narrator.narrate("obstacle", d.text, public, self._ctx(ld, run))
             await self._write(run, ld, "narration", Author.driver(), text, scope="main")
         if (
             open_with_narration(
@@ -624,7 +636,7 @@ class RunExecutor:
             scene = digest.scene
             hint = "；".join(d.hints) if d.hints else ""
             text = await self.agents.narrator.narrate(
-                "scene_opening", f"{scene}\n{hint}".strip(), digest, self._ctx(ld, run)
+                "scene_opening", f"{scene}\n{hint}".strip(), public, self._ctx(ld, run)
             )
             await self._write(run, ld, "narration", Author.driver(), text, scope="main")
 
@@ -637,7 +649,10 @@ class RunExecutor:
             if seat.occupant.kind == "human" and not run.plan.options.direct_human_seats:
                 continue
             self.coordinator.check(run.id)
-            note = await self.agents.director.instruct(d, digest, ld.infos[sid], self._ctx(ld, run))
+            info = ld.infos[sid]
+            async with self._ro() as u:
+                scoped = await recipient_digest(u, run.act_id, info, digest, fact_limit=self.config.digest_fact_limit)
+            note = await self.agents.director.instruct(d, scoped, info, self._ctx(ld, run))
             async with self._tx() as u:
                 sub = await ch_events.ensure_sub_channel(
                     u,

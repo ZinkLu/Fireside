@@ -39,6 +39,16 @@ BUILTIN: tuple[PredicateSpec, ...] = (
 
 FORBIDDEN = frozenset({"caused"})
 
+#: 单值约束按 qualifier 细分维度的谓词：status_is 的 qualifier 写"哪方面的状态"（账号、健康……），
+#: 同一主语不同维度的状态可以同时成立；只有同维度、不同值才互斥。
+ASPECT_QUALIFIED = frozenset({"status_is"})
+
+
+def single_value_slot(subject: str, predicate: str, qualifier: str | None) -> tuple[str, str, str]:
+    """单值谓词的"槽位"：同一槽位上只能有一个值。"""
+    aspect = (qualifier or "").strip() if predicate in ASPECT_QUALIFIED else ""
+    return (subject, predicate, aspect)
+
 
 class PredicateRegistry:
     def __init__(self, extra: Iterable[PredicateSpec] = ()) -> None:

@@ -35,6 +35,27 @@ async def _model(
         return None
 
 
+async def _monologue_mode(agents: AgentModels | None, channel_id: str, seat_id: str) -> str:
+    if agents is None:
+        return "on_demand"
+    try:
+        return (await agents.effective(channel_id, "actor", seat_id)).profile.monologue.mode
+    except Exception:  # noqa: BLE001 - 同 _model：读不到档案就按缺省策略
+        logger.debug("quote: could not resolve monologue policy seat=%s", seat_id, exc_info=True)
+        return "on_demand"
+
+
+async def _monologue_item(
+    agents: AgentModels | None, channel_id: str, turns: dict[str, int], key: bool
+) -> QuoteItem | None:
+    """内心独白是另一次模型调用：every_turn 每回合一次；on_demand 由模型自己决定，按每回合一次估。"""
+    count = 0
+    for sid, n in turns.items():
+        if n and await _monologue_mode(agents, channel_id, sid) != "off":
+            count += n
+    return QuoteItem(purpose="inner_monologue", count=count, is_key_act=key) if count else None
+
+
 async def _hydration_estimates(
     repos: Any, act_id: str, seat_models: dict[str, str | None], *, hydration: Any, gateway: Any, ctx: CallContext
 ) -> tuple[dict[str, int | None], int, int]:
@@ -66,7 +87,10 @@ def _narration_count(plan: ActPlan, m: Any, d: Any) -> int:
     narrations = 0
     if not m.director_channel and m.direction_kind == "obstacle" and m.narrator:
         narrations += 1
-    if open_with_narration(plan, narrator=m.narrator, direction_kind=m.direction_kind, granularity=d.granularity):
+    # 与 runs._before_act 一致：开场旁白只在目的地式方向下出（障碍式已由上面的障碍旁白开场）
+    if m.direction_kind == "destination" and open_with_narration(
+        plan, narrator=m.narrator, direction_kind=m.direction_kind, granularity=d.granularity
+    ):
         narrations += 1
     return narrations
 
@@ -111,6 +135,9 @@ async def planned_items(
         for sid, n in turns.items()
         if n
     )
+    monologue = await _monologue_item(agents, channel.id, turns, key)
+    if monologue is not None:
+        items.append(monologue)
     if pending_distill:
         items.append(QuoteItem(purpose="distill", count=pending_distill))
     if pending_mono:

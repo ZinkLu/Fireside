@@ -41,6 +41,8 @@ def co_presence_text(predicate: str, a: str, b: str, qualifier: str | None, wher
         key = f"{predicate}_plain"
     else:
         key = predicate if predicate in sec else "default"
+    if where == render("where", "world"):
+        where = render("where", "world_settled")
     return sec[key].format(a=a, b=b, qualifier=qualifier or "", where=where)
 
 

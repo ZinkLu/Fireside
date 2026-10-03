@@ -10,6 +10,7 @@ from fireside_channel.domain.model import Event
 from fireside_kernel.text import normalize_statement
 from fireside_kernel.triple import Triple
 from fireside_world.domain.model import Fact
+from fireside_world.domain.predicates import single_value_slot
 
 from fireside_insight.domain.predicates import SINGLE_VALUED
 
@@ -42,13 +43,16 @@ def state_of(
 ) -> frozenset[StateKey]:
     """生效 fact 的键 ∪ 事件边推导的单值状态（fact 优先，事件边补位）。``events_upto`` 已按 (血统, seq) 排序。"""
     keys = {fact_key(f, eq) for f in effective}
-    covered = {(k[1], k[2]) for k in keys if k[0] == "fact" and k[2] in SINGLE_VALUED}
-    last: dict[tuple[str, str], str] = {}
+    covered = {single_value_slot(k[1], k[2], k[4]) for k in keys if k[0] == "fact" and k[2] in SINGLE_VALUED}
+    last: dict[tuple[str, str, str], str] = {}
     for e in events_upto:
         t = e.content.structured
-        if t is not None and t.predicate in SINGLE_VALUED and (t.subject, t.predicate) not in covered:
-            last[(t.subject, t.predicate)] = t.object_key()
-    keys |= {("evt_state", s, p, o, "") for (s, p), o in last.items()}
+        if t is None or t.predicate not in SINGLE_VALUED:
+            continue
+        slot = single_value_slot(t.subject, t.predicate, t.qualifier)
+        if slot not in covered:
+            last[slot] = t.object_key()
+    keys |= {("evt_state", s, p, o, a) for (s, p, a), o in last.items()}
     return frozenset(keys)
 
 

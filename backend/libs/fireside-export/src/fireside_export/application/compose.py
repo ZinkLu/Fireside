@@ -411,17 +411,37 @@ def _cast_and_bios(doc: ExchangeDocument, s: Mapping[str, str], sid: _Ids) -> tu
 
 
 def _script_facts_section(doc: ExchangeDocument, s: Mapping[str, str], sid: _Ids) -> Section | None:
+    """设定分三层：读者可见 / 只有部分角色知道（注明谁）/ 只有作者知道（谁都不知道的秘密）。"""
+    names = _entity_names(doc)
     body_facts: list[Block] = []
+    known_facts: list[Block] = []
     author_facts: list[Block] = []
     for f in doc.get("facts") or ():
         text = f["statement"]
         if f.get("terminated_at_depth"):
             text += s["no_longer_holds"].format(act=act_no_zh(int(f["terminated_at_depth"])))
-        b = Paragraph(text=text, anchors=(_a("fact", f["id"]),))
-        (author_facts if f.get("presentation") == "gm_notes" else body_facts).append(b)
-    if not body_facts and not author_facts:
+        if f.get("presentation") != "gm_notes":
+            body_facts.append(Paragraph(text=text, anchors=(_a("fact", f["id"]),)))
+            continue
+        knowers = [names[k] for k in (f.get("knowledge") or {}).get("known_by") or () if k in names]
+        if knowers:
+            text += s["known_by_suffix"].format(names=_join_names(knowers, s))
+            known_facts.append(Paragraph(text=text, anchors=(_a("fact", f["id"]),)))
+        else:
+            author_facts.append(Paragraph(text=text, anchors=(_a("fact", f["id"]),)))
+    if not body_facts and not known_facts and not author_facts:
         return None
     sub: list[Section] = []
+    if known_facts:
+        sub.append(
+            Section(
+                id=sid("facts-known"),
+                level=3,
+                heading=s["settings_known_by"],
+                layer="author_notes",
+                blocks=tuple(known_facts),
+            )
+        )
     if author_facts:
         sub.append(
             Section(

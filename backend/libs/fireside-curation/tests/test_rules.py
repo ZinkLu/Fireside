@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -129,3 +130,24 @@ def test_property_structural_conflicts_random():
                     and f.structured.object_key() != c.structured.object_key()
                 ):
                     assert any(h.candidate_id == c.id and h.existing_fact_id == f.id for h in hits)
+
+
+def test_status_is_conflicts_only_within_same_aspect():
+    """status_is 的 qualifier 是状态维度：不同维度可以并存，同维度不同值才冲突；located_in 不受 qualifier 影响。"""
+
+    def st(i, obj, aspect):
+        return SimpleNamespace(
+            id=f"cnd_{i}",
+            structured=Triple(subject="ent_a", predicate="status_is", object={"literal": obj}, qualifier=aspect),
+        )
+
+    existing = fact(1, "ent_a", "status_is", {"literal": "欠债"})
+    existing = replace(existing, structured=replace(existing.structured, qualifier="债务"))
+    hits, _ = structural_conflicts([st(1, "已注销", "账号"), st(2, "已清偿", "债务")], [existing])
+    assert [(h.candidate_id, h.existing_fact_id) for h in hits] == [("cnd_2", "fct_1")]
+    pairs = single_valued_contradictions([st(3, "已注销", "账号"), st(4, "在用", "账号"), st(5, "健康", "身体")])
+    assert pairs == [("cnd_3", "cnd_4")]
+    loc = fact(9, "ent_a", "located_in", "ent_x")
+    loc = replace(loc, structured=replace(loc.structured, qualifier="暂时"))
+    hits, _ = structural_conflicts([cand(9, "ent_a", "located_in", "ent_y")], [loc])
+    assert len(hits) == 1

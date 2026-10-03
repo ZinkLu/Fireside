@@ -111,10 +111,14 @@ class RepoSeatLens:
 
 
 class RepoAuthorLens:
-    def __init__(self, repos: Any, *, channel_id: str, act_id: str) -> None:
+    """``recipient_entity_id`` 给定时（导演写某一席的幕前指令）：设定只查这个角色知道的，
+    别人的档案只给性格与口吻——指令会进收令者的 context，不能借工具把别人的秘密带过去。"""
+
+    def __init__(self, repos: Any, *, channel_id: str, act_id: str, recipient_entity_id: str | None = None) -> None:
         self.repos = repos
         self.channel_id = channel_id
         self.act_id = act_id
+        self.recipient_entity_id = recipient_entity_id
 
     async def seat_profile(self, name: str) -> str:
         channel = await self.repos.channels.get(self.channel_id)
@@ -128,13 +132,12 @@ class RepoAuthorLens:
         e = ents[0]
         p = e.profile
         lines = [f"名字：{e.name}"]
+        private = self.recipient_entity_id is not None and e.id != self.recipient_entity_id
         if p:
-            for label, value in (
-                ("性格", p.persona),
-                ("口吻", p.voice),
-                ("动机", p.motivation),
-                ("扮演备注（只给驱动席）", p.play_notes),
-            ):
+            fields = [("性格", p.persona), ("口吻", p.voice)]
+            if not private:
+                fields += [("动机", p.motivation), ("扮演备注（只给驱动席）", p.play_notes)]
+            for label, value in fields:
                 if value:
                     lines.append(f"{label}：{value}")
         return "\n".join(lines)
@@ -142,7 +145,12 @@ class RepoAuthorLens:
     async def search_facts(self, query: str, limit: int = 8) -> list[str]:
         channel = await self.repos.channels.get(self.channel_id)
         lineage = await self.repos.acts.lineage_ids(self.act_id)
-        facts = await effective_on_lineage(self.repos, channel.world_id, channel.id, lineage)
+        if self.recipient_entity_id is not None:
+            facts = await facts_known_on_lineage(
+                self.repos, channel.world_id, channel.id, lineage, self.recipient_entity_id
+            )
+        else:
+            facts = await effective_on_lineage(self.repos, channel.world_id, channel.id, lineage)
         items = [(f.statement, f"[{f.id}] {f.statement}") for f in facts]
         return _rank(query, items, limit)
 

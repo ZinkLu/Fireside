@@ -8,6 +8,7 @@ from dataclasses import replace
 from fireside_channel.domain.model import Author, Content, Event, SubChannel
 from fireside_export import (
     ExportOptions,
+    compose_tree,
     build_module_document,
     build_script_document,
     gather_module,
@@ -180,3 +181,20 @@ async def test_draft_not_exported(played):
         await tl.open_draft(u, p.sd.branch_id)
     _, doc = await _script(p.env, p.sd.branch_id)
     assert len(doc["acts"]) == 2
+
+
+async def test_script_settings_split_known_by_from_author_only(played):
+    """部分角色知道的设定注明谁知道；只有谁都不知道的秘密才归"只有作者知道"。"""
+    p = played
+    _, doc = await _script(p.env, p.sd.branch_id)
+    doc = copy.deepcopy(doc)
+    f1, f2 = doc["facts"][0], doc["facts"][1]
+    f1.update(presentation="gm_notes", knowledge={"scope": "secret", "known_by": [p.sd.entity_ids["李四"]]})
+    f2.update(presentation="gm_notes", knowledge={"scope": "secret", "known_by": []})
+    tree = compose_tree(doc, ExportOptions())
+    facts = next(sec for sec in tree.sections if sec.heading == "设定")
+    by_heading = {c.heading: [b.text for b in c.blocks] for c in facts.children}
+    [known] = by_heading["只有部分角色知道的设定"]
+    assert known.startswith(f1["statement"]) and known.endswith("（李四知道）")
+    [author_only] = by_heading["只有作者知道的设定"]
+    assert author_only.startswith(f2["statement"]) and "知道）" not in author_only

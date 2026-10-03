@@ -6,6 +6,7 @@ import logging
 from typing import Any, Literal
 
 from fireside_kernel.errors import DomainError, ErrorCode, PreconditionFailed
+from fireside_world.domain.predicates import single_value_slot
 
 logger = logging.getLogger(__name__)
 
@@ -69,10 +70,11 @@ async def _adopted_contradictions(repos: Any, act_id: str) -> list[list[str]]:
         cands = [c for c in await repos.candidates.list_for_act(act_id) if c.status == "adopted" and c.structured]
     except Exception:  # noqa: BLE001 - curation 仓储不可用时不阻塞
         return []
-    groups: dict[tuple[str, str], list[Any]] = {}
+    groups: dict[tuple[str, str, str], list[Any]] = {}
     for c in cands:
-        if c.structured.predicate in ("located_in", "status_is"):
-            groups.setdefault((c.structured.subject, c.structured.predicate), []).append(c)
+        t = c.structured
+        if t.predicate in ("located_in", "status_is"):
+            groups.setdefault(single_value_slot(t.subject, t.predicate, t.qualifier), []).append(c)
     out = []
     for cs in groups.values():
         keys = {c.structured.object_key() for c in cs}

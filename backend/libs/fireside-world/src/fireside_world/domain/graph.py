@@ -10,6 +10,7 @@ from typing import Literal
 from fireside_kernel.triple import Triple
 
 from fireside_world.domain.model import Entity, Fact, FactTermination
+from fireside_world.domain.predicates import single_value_slot
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -73,13 +74,13 @@ class StructuredEventRef:
 
 
 def find_interval_conflicts(edges: Iterable[StateEdge], single_valued: frozenset[str]) -> list[IntervalConflict]:
-    groups: dict[tuple[str, str], list[StateEdge]] = defaultdict(list)
+    groups: dict[tuple[str, str, str], list[StateEdge]] = defaultdict(list)
     for e in edges:
         if e.predicate in single_valued and e.modality == "asserted":
-            groups[(e.subject, e.predicate)].append(e)
+            groups[single_value_slot(e.subject, e.predicate, e.qualifier)].append(e)
     out: list[IntervalConflict] = []
     inf = 10**9
-    for (subj, pred), es in groups.items():
+    for (subj, pred, _aspect), es in groups.items():
         es = sorted(es, key=lambda x: (x.start, x.fact_id))
         for i in range(len(es)):
             for j in range(i + 1, len(es)):
