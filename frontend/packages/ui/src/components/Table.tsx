@@ -15,7 +15,7 @@ export interface TableProps<T> {
 export function Table<T>({ columns, rows, rowKey, empty }: TableProps<T>) {
   if (rows.length === 0 && empty) return <p>{empty}</p>;
   return (
-    <table>
+    <div className="fs-table-wrap"><table>
       <thead>
         <tr>
           {columns.map((c) => (
@@ -32,14 +32,14 @@ export function Table<T>({ columns, rows, rowKey, empty }: TableProps<T>) {
           </tr>
         ))}
       </tbody>
-    </table>
+    </table></div>
   );
 }
 
 export function List<T>({ items, render, itemKey, empty }: { items: T[]; render: (item: T) => ReactNode; itemKey: (item: T) => string; empty?: ReactNode }) {
   if (items.length === 0) return empty ? <p>{empty}</p> : null;
   return (
-    <ul>
+    <ul className="fs-list">
       {items.map((i) => (
         <li key={itemKey(i)}>{render(i)}</li>
       ))}

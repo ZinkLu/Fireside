@@ -1,14 +1,13 @@
 import type { ActDetail, Run, Seat } from "@fireside/api-client";
 import { terms } from "@fireside/domain";
-import { Button, Field, List, MultiCheck, Select, TextArea, TextInput, Toggle } from "@fireside/ui";
+import { Button, Dialog, Field, List, MultiCheck, Select, TextArea, TextInput, Toggle } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useAwaiting, useMe, useRequests, useRunProgress } from "../../entities/channel";
+import { useAwaiting, useChannelUsage, useMe, useRequests, useRunProgress } from "../../entities/channel";
 import { useMoney } from "../../entities/money";
 import { useActMutations, useRunMutations } from "../../features/actActions";
 import { useSwitchView } from "../../features/switchView";
 import { useClient } from "../../shared/api/client";
-import { blockerText } from "../../shared/i18n/errors";
 import { useChannelScope } from "../../shared/view/channelScope";
 import { TaskStatus } from "../../features/TaskStatus";
 import { DialogueHint } from "./OpenActForm";
@@ -16,6 +15,7 @@ import { DirectionSuggest } from "./DirectionSuggest";
 import { ReminderList } from "./ReminderList";
 import { OpenSubChannelForm, SubChannelItem } from "./SubChannelControls";
 import { SummaryOverlay } from "./SummaryOverlay";
+import { actBlockerReason } from "./actBlockerReason";
 
 const ACTIVE: Run["status"][] = ["queued", "running", "awaiting_human"];
 
@@ -26,8 +26,8 @@ function DirectionEditor({ detail, seats, nameOf, locked }: { detail: ActDetail;
   const [present, setPresent] = useState(detail.record.present_seat_ids);
   const dirty = text !== detail.record.direction.text || granularity !== detail.record.direction.granularity || present.join() !== detail.record.present_seat_ids.join();
   return (
-    <fieldset disabled={locked}>
-      <legend>{terms.direction.label}</legend>
+    <fieldset className="direction-editor" disabled={locked}>
+      <legend>这一幕的{terms.direction.label}</legend>
       <Select
         aria-label="方向粒度"
         value={granularity}
@@ -35,7 +35,7 @@ function DirectionEditor({ detail, seats, nameOf, locked }: { detail: ActDetail;
         onChange={setGranularity}
       />
       <Field label="本幕方向" hint="席位上的角色看不见方向">
-        <TextArea value={text} onChange={setText} />
+        <TextArea value={text} onChange={setText} rows={3} />
       </Field>
       <DialogueHint text={text} />
       {detail.record.direction.hints?.length ? <p><small>{detail.record.direction.hints.join("；")}</small></p> : null}
@@ -60,7 +60,8 @@ export function DriverTray({ detail, seats, nameOf, screenSubIds }: { detail: Ac
   const actId = detail.act.id;
   const m = useActMutations(actId);
   const r = useRunMutations(actId);
-  const { money, quote } = useMoney();
+  const { usageCost, quote } = useMoney();
+  const usage = useChannelUsage(channelId, true, actId).data;
   const me = useMe().data;
   const { enter } = useSwitchView(channelId);
   const awaitingCache = useAwaiting().data;
@@ -68,29 +69,29 @@ export function DriverTray({ detail, seats, nameOf, screenSubIds }: { detail: Ac
   const requests = useRequests(actId).data ?? [];
   const [narration, setNarration] = useState("");
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
   const [openedSubs, setOpenedSubs] = useState<string[]>([]);
-  const quoteQ = useQuery({ queryKey: ["quote", actId], queryFn: () => c.POST<ActDetail["quote"]>(`/acts/${actId}/quote`, { body: {} }), staleTime: 60_000 });
+  const quoteQ = useQuery({ queryKey: ["quote", actId, detail.record.direction, detail.record.present_seat_ids, detail.record.plan], queryFn: () => c.POST<ActDetail["quote"]>(`/acts/${actId}/quote`, { body: {} }), staleTime: 60_000 });
   const seatName = (id: string) => nameOf(seats.find((s) => s.id === id));
 
   const activeRun = detail.runs.find((x) => ACTIVE.includes(x.status));
   const awaitingSeat = activeRun?.awaiting?.seat_id ?? (awaitingCache?.runId === activeRun?.id ? awaitingCache?.seatId : undefined);
   const lastRun = detail.runs.at(-1);
-  const blockers = detail.capabilities.blockers.map(blockerText).join("；");
   const driverSeat = seats.find((s) => s.role === "driver");
   const subIds = [...new Set([...screenSubIds, ...openedSubs])];
   const awaitingSeatObj = seats.find((s) => s.id === awaitingSeat);
 
   return (
-    <section aria-label="驱动席">
-      <h3>驱动席 · 你</h3>
+    <section className="driver-tray" aria-label="驱动席">
+      <div className="section-heading"><h2>驱动席</h2></div>
       <ReminderList actId={actId} reminders={detail.reminders} />
       <DirectionEditor key={actId} detail={detail} seats={seats} nameOf={nameOf} locked={Boolean(activeRun)} />
 
       {activeRun ? (
-        <div>
+        <div className="run-status" role="status">
           <p>
             推演中{progress ? `：第${String(progress.round)}轮 · ${seatName(progress.seatId)}在出手` : "…"}{" "}
-            <Button loading={r.cancel.isPending} onClick={() => { r.cancel.mutate(activeRun.id); }}>停下</Button>
+            <Button loading={r.cancel.isPending} onClick={() => { r.cancel.mutate(activeRun.id); }}>停止推演</Button>
           </p>
           {awaitingSeat ? (
             <p>
@@ -98,7 +99,7 @@ export function DriverTray({ detail, seats, nameOf, screenSubIds }: { detail: Ac
               <Button onClick={() => { r.skip.mutate({ runId: activeRun.id, seatId: awaitingSeat, mode: "skip" }); }}>跳过（这回合不说话）</Button>{" "}
               <Button onClick={() => { r.skip.mutate({ runId: activeRun.id, seatId: awaitingSeat, mode: "let_agent" }); }}>让 Agent 代演这一回合</Button>{" "}
               {awaitingSeatObj?.occupant.kind === "human" && awaitingSeatObj.occupant.principal_id === me?.principal.id ? (
-                <Button onClick={() => void enter(awaitingSeatObj, nameOf(awaitingSeatObj))}>坐进席位以出手</Button>
+                <Button onClick={() => void enter(awaitingSeatObj, nameOf(awaitingSeatObj))}>切换到该席位</Button>
               ) : null}
             </p>
           ) : null}
@@ -106,17 +107,19 @@ export function DriverTray({ detail, seats, nameOf, screenSubIds }: { detail: Ac
       ) : (
         <p>
           <Button
+            className="button-primary"
             loading={m.run.isPending}
-            disabledReason={detail.capabilities.can_run ? undefined : blockers || "现在还不能开跑"}
+            disabledReason={actBlockerReason(detail, "run")}
             cost={quote(quoteQ.data ?? detail.quote)}
             onClick={() => { m.run.mutate(); }}
           >
             继续推演
           </Button>{" "}
-          {lastRun?.status === "failed" ? <small>上一次没跑成，方向还在，可以再试。</small> : null}
+          {lastRun?.status === "failed" ? <small>上次推演失败，可以重试。</small> : null}
         </p>
       )}
 
+      <details className="composer-tools"><summary>介入这一幕 <small>旁白、私下对话与递话</small></summary>
       <Field label={`${terms.narrator}…`}>
         <TextInput value={narration} onChange={setNarration} />{" "}
         <Button disabled={!narration.trim()} loading={m.narrate.isPending} onClick={() => { m.narrate.mutate(narration, { onSuccess: () => { setNarration(""); } }); }}>
@@ -125,36 +128,40 @@ export function DriverTray({ detail, seats, nameOf, screenSubIds }: { detail: Ac
       </Field>
 
       <OpenSubChannelForm actId={actId} seats={seats} nameOf={nameOf} driverSeatId={driverSeat?.id} onOpened={(id) => { setOpenedSubs((l) => [...l, id]); }} />
+      </details>
       {subIds.map((id) => (
         <SubChannelItem key={id} id={id} actId={actId} seatName={seatName} />
       ))}
 
       {requests.length ? (
         <div>
-          <h4>想私下说几句的申请</h4>
+          <h4>私下对话申请</h4>
           <List items={requests} itemKey={(e) => e.id} render={(e) => e.content.text} />
         </div>
       ) : null}
 
-      <p>
+      <div className="composer-actions">
         {detail.record.summary ? (
-          <Button onClick={() => { setSummaryOpen(true); }}>本幕收笔 · 看总结</Button>
+          <Button className="button-primary" onClick={() => { setSummaryOpen(true); }}>查看总结</Button>
         ) : (
-          <Button loading={m.summary.isPending} disabled={Boolean(activeRun)} onClick={() => { m.summary.mutate(); }}>收笔 · 写总结</Button>
+          <Button className="button-primary" loading={m.summary.isPending} disabled={Boolean(activeRun)} onClick={() => { m.summary.mutate(); }}>生成总结</Button>
         )}{" "}
-        <Button loading={m.redo.isPending} disabledReason={detail.capabilities.can_redo ? undefined : blockers || "现在不能重推"} onClick={() => { m.redo.mutate(); }}>
+        <Button loading={m.redo.isPending} disabledReason={actBlockerReason(detail, "redo")} onClick={() => { m.redo.mutate(); }}>
           重推这一幕
         </Button>{" "}
-        <Button loading={m.commit.isPending} disabledReason={detail.capabilities.can_commit ? undefined : blockers || "现在还不能定稿"} onClick={() => { m.commit.mutate(); }}>
+        <Button loading={m.commit.isPending} disabledReason={actBlockerReason(detail, "commit")} onClick={() => { m.commit.mutate(); }}>
           {terms.commit}
         </Button>{" "}
-        <Button loading={m.discard.isPending} onClick={() => { if (window.confirm("弃掉这一幕草稿？已花的钱不会退回")) m.discard.mutate(); }}>
+        <Button loading={m.discard.isPending} onClick={() => { setDiscardOpen(true); }}>
           弃掉这一幕
         </Button>
-      </p>
+      </div>
       {m.summary.data ? <p><TaskStatus taskId={m.summary.data.task_id} label="总结" /></p> : null}
-      {detail.record.usage ? <p><small>本幕已花 {money(detail.record.usage.cost_usd_micros)}</small></p> : null}
+      <p><small>本幕花费 {usageCost(usage)}</small></p>
       {summaryOpen ? <SummaryOverlay detail={detail} open onClose={() => { setSummaryOpen(false); }} /> : null}
+      <Dialog open={discardOpen} onClose={() => { setDiscardOpen(false); }} title="弃掉这一幕草稿？" footer={<><Button onClick={() => { setDiscardOpen(false); }}>取消</Button><Button loading={m.discard.isPending} onClick={() => { m.discard.mutate(undefined, { onSuccess: () => { setDiscardOpen(false); } }); }}>弃掉草稿</Button></>}>
+        <p>这一幕不会写进故事线。之前定稿的幕会保留，已经产生的推演花费不会退回。</p>
+      </Dialog>
     </section>
   );
 }

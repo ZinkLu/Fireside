@@ -1,5 +1,5 @@
 import { actDepthLabel, terms } from "@fireside/domain";
-import { Button, List, Select, Table } from "@fireside/ui";
+import { Button, Select } from "@fireside/ui";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useChannel, useCompare, useTimeline } from "../entities/channel";
 import { useEntities } from "../entities/world";
@@ -7,6 +7,7 @@ import { useBranchActions } from "../features/branchActions";
 import { PickFactButton } from "../features/factActions";
 import { QueryState } from "../shared/ui/QueryState";
 import { useChannelScope } from "../shared/view/channelScope";
+import "../widgets/stage/creative.css";
 
 export function ComparePage() {
   const { channelId } = useChannelScope();
@@ -18,86 +19,34 @@ export function ComparePage() {
   const b = params.get("b") ?? tl?.branches.find((x) => x.id !== a)?.id ?? "";
   const cmp = useCompare(channelId, a, b);
   const entities = useEntities(channel?.world_id).data ?? [];
-  const ename = (id: string | null) => entities.find((e) => e.id === id)?.name ?? "其他";
+  const ename = (id: string | null) => entities.find((e) => e.id === id)?.name ?? "世界与其他设定";
   const actions = useBranchActions();
   const branchOpts = (tl?.branches ?? []).map((x) => ({ value: x.id, label: x.name }));
   const canon = tl?.canon_branch_id ?? a;
 
   return (
-    <main>
-      <h1>{terms.compare}</h1>
-      <p>这里只陈列查得到的差异，不替你判断哪条更好。</p>
-      <p>
-        <Select value={a} options={branchOpts} onChange={(v) => { setParams({ a: v, b }); }} aria-label="甲" />{" "}
-        <Select value={b} options={branchOpts} onChange={(v) => { setParams({ a, b: v }); }} aria-label="乙" />
-      </p>
+    <main className="creative-page compare-page">
+      <header className="page-header"><div><h1>对照</h1></div><Link to={`/channels/${channelId}/lines`}>查看平行线 ↗</Link></header>
+      <section className="compare-picker panel"><div><span className="creative-label">第一条故事线</span><Select value={a} options={branchOpts} placeholder="选择一条线" onChange={(v) => { setParams({ a: v, b }); }} aria-label="第一条故事线" /></div><span className="compare-divider" aria-hidden="true">⇄</span><div><span className="creative-label">第二条故事线</span><Select value={b} options={branchOpts} placeholder="选择另一条线" onChange={(v) => { setParams({ a, b: v }); }} aria-label="第二条故事线" /></div><small>对照不会新增花费</small></section>
       {a && b && a !== b ? (
-        <QueryState q={cmp}>
+        <QueryState q={cmp} loading="正在加载对照结果…">
           {(c) => (
             <>
-              <p>
-                {c.a.name}{"\u3000"}已推到{actDepthLabel(c.a.depth)}{"\u3000"}｜{"\u3000"}{c.b.name}{"\u3000"}已推到{actDepthLabel(c.b.depth)}
-              </p>
-              <h2>差异项逐幕清点</h2>
-              {c.note ? <p>{c.note}</p> : null}
-              <p>{c.per_depth_diff.map((d) => `${actDepthLabel(d.depth)} ${String(d.count)} 条`).join("　") || "两条线还没都推过分岔的那一幕"}</p>
-              <h2>此刻的差别</h2>
-              <Table
-                rows={c.terminal_diffs}
-                rowKey={(r) => r.entity_id ?? "none"}
-                empty="看不出差别"
-                columns={[
-                  { key: "e", header: "谁", render: (r) => ename(r.entity_id) },
-                  { key: "a", header: c.a.name, render: (r) => r.a_facts.map((f) => f.statement).join("；") },
-                  {
-                    key: "b",
-                    header: c.b.name,
-                    render: (r) => (
-                      <>
-                        {r.b_facts.map((f) => (
-                          <span key={f.fact_id}>
-                            {f.statement} {c.b.branch_id !== canon ? <PickFactButton factId={f.fact_id} targetBranchId={canon} /> : null}；
-                          </span>
-                        ))}
-                      </>
-                    ),
-                  },
-                ]}
-              />
-              <h2>只在一条线上发生的事</h2>
-              <List
-                items={c.exclusive_events}
-                itemKey={(x) => x.event_id}
-                empty="没有"
-                render={(x) => (
-                  <>
-                    {x.branch_id === c.a.branch_id ? c.a.name : c.b.name} · {actDepthLabel(x.act_depth)}{" "}
-                    <Link to={`/channels/${channelId}?branch=${x.branch_id}&act=${x.act_id}`}>回看</Link>{" "}
-                    {x.branch_id !== canon ? x.fact_ids.map((f) => <PickFactButton key={f} factId={f} targetBranchId={canon} />) : null}
-                  </>
-                )}
-              />
-              <h2>谁的命运岔开了</h2>
-              <List items={c.fates} itemKey={(x) => x.entity_id} empty="没有" render={(x) => `${ename(x.entity_id)}：${String(x.a_status)} ｜ ${String(x.b_status)}`} />
-              <p>定谁为正传，另一条自动留作番外。番外不删——随时回得去，设定也捡得回来。</p>
-              <Button onClick={() => { void nav(`/channels/${channelId}/lines`); }}>先不定，继续并行</Button>{" "}
-              {[c.a, c.b].map((h) => {
-                const other = h === c.a ? c.b : c.a;
-                return (
-                  <Button
-                    key={h.branch_id}
-                    onClick={() => { actions.setCanon.mutate(h.branch_id, { onSuccess: () => { actions.abandon.mutate(other.branch_id); } }); }
-                    }
-                  >
-                    以「{h.name}」为{terms.canon}
-                  </Button>
-                );
-              })}
+              <div className="compare-heads">{[c.a, c.b].map((head) => <article key={head.branch_id}><span className={`creative-badge${head.branch_id === canon ? " is-active" : ""}`}>{head.branch_id === canon ? "当前正传" : "对照线"}</span><h2>{head.name}</h2><p>已推到{actDepthLabel(head.depth)}</p><Link to={`/channels/${channelId}?branch=${head.branch_id}`}>回到舞台 ↗</Link></article>)}</div>
+              <section className="panel"><div className="section-heading"><div><h2>逐幕差异</h2><p className="creative-muted">{c.fork_act_id ? `分岔位置：${actDepthLabel(c.fork_depth)}` : "暂无共同分岔位置"}</p></div></div>{c.note ? <p className="creative-note">{c.note}</p> : null}
+                {c.per_depth_diff.length ? <div className="diff-chart" aria-label="每幕差异条数">{c.per_depth_diff.map((d) => <div className="diff-bar-column" key={d.depth}><strong>{d.count}</strong><div className="diff-bar" style={{ height: Math.max(3, d.count / Math.max(1, ...c.per_depth_diff.map((point) => point.count)) * 88) }} /><span>{actDepthLabel(d.depth)}</span></div>)}</div> : <p className="creative-muted">暂无分岔后的逐幕差异数据。</p>}
+              </section>
+              <section><div className="section-heading"><div><h2>当前设定差异</h2><p className="creative-muted">可将对照线的设定采纳到正传。</p></div><span className="creative-count">{c.terminal_diffs.length} 组</span></div>
+                {c.terminal_diffs.length ? <div className="fact-diff-list">{c.terminal_diffs.map((row, index) => <article className="fact-diff-card panel" key={row.entity_id ?? `other-${String(index)}`}><h3>{ename(row.entity_id)}</h3><div className="fact-diff-columns">{[{ head: c.a, facts: row.a_facts }, { head: c.b, facts: row.b_facts }].map(({ head, facts }) => <div key={head.branch_id}><span className="creative-label">{head.name}</span>{facts.length ? facts.map((fact) => <div className="fact-diff-statement" key={fact.fact_id}><p>{fact.statement}</p>{head.branch_id !== canon ? <PickFactButton factId={fact.fact_id} targetBranchId={canon} /> : null}</div>) : <p className="creative-muted">这一条线上没有对应设定</p>}</div>)}</div></article>)}</div> : <div className="empty-state panel"><h3>暂无设定差异</h3></div>}
+              </section>
+              <div className="creative-two-column"><section className="panel"><h2>单线事件</h2>{c.exclusive_events.length ? <ul className="creative-record-list">{c.exclusive_events.map((event) => <li key={event.event_id}><div><strong>{event.branch_id === c.a.branch_id ? c.a.name : c.b.name}</strong><span>{actDepthLabel(event.act_depth)} · {event.fact_ids.length} 条相关设定</span></div><Link to={`/channels/${channelId}?branch=${event.branch_id}&act=${event.act_id}`}>回看这一幕 ↗</Link>{event.branch_id !== canon ? <div className="toolbar">{event.fact_ids.map((fact) => <PickFactButton key={fact} factId={fact} targetBranchId={canon} />)}</div> : null}</li>)}</ul> : <p className="creative-muted">暂无单线事件。</p>}</section>
+                <section className="panel"><h2>人物状态差异</h2>{c.fates.length ? <ul className="creative-record-list">{c.fates.map((fate) => <li key={fate.entity_id}><strong>{ename(fate.entity_id)}</strong><div className="fate-comparison"><span><small>{c.a.name}</small>{fate.a_status ?? "暂无记录"}</span><span><small>{c.b.name}</small>{fate.b_status ?? "暂无记录"}</span></div></li>)}</ul> : <p className="creative-muted">暂无人物状态差异。</p>}</section></div>
+              <section className="canon-decision panel"><div><h2>选定正传</h2><p className="creative-muted">选定后，另一条线将保留为番外。</p></div><div className="toolbar"><Button onClick={() => { void nav(`/channels/${channelId}/lines`); }}>继续并行</Button>{[c.a, c.b].map((head) => { const other = head === c.a ? c.b : c.a; return <Button key={head.branch_id} loading={actions.setCanon.isPending || actions.abandon.isPending} onClick={() => { actions.setCanon.mutate(head.branch_id, { onSuccess: () => { actions.abandon.mutate(other.branch_id); } }); }}>以「{head.name}」为{terms.canon}</Button>; })}</div></section>
             </>
           )}
         </QueryState>
       ) : (
-        <p>选两条不同的线。</p>
+        <section className="empty-state panel"><h2>请选择两条线</h2><p>{(tl?.branches.length ?? 0) < 2 ? "对照需要至少两条线。可从定稿幕创建平行线。" : "在上方选择两条不同的故事线。"}</p><Link to={`/channels/${channelId}/lines`}>前往平行线 →</Link></section>
       )}
     </main>
   );

@@ -16,7 +16,7 @@ export const terms = {
   mechanism: "机关",
   narrator: "旁白",
   branch: "平行线",
-  branchAlt: "另一种可能",
+  branchAlt: "平行线",
   canon: "正传",
   extra: "番外",
   discarded: "弃稿",

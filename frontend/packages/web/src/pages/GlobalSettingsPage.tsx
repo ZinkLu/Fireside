@@ -1,17 +1,19 @@
 // glossary-exception: 本页允许出现"模型"（06-glossary §7 登记的例外）。
 import type { AgentTemplateDto, HarnessSettings, ModelDefaults, ModelDefaultsOut, Preferences, ProviderTestResult, ProviderView } from "@fireside/api-client";
 import { AGENT_TOOLS_BY_ROLE, terms } from "@fireside/domain";
-import { Banner, Button, Field, List, MultiCheck, Select, Table, Tabs, TextArea, TextInput, Toggle } from "@fireside/ui";
+import { Badge, Banner, Button, Field, List, MultiCheck, Select, Table, TextArea, TextInput, Toggle } from "@fireside/ui";
 import { useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useMoney } from "../entities/money";
 import { useAgentTemplates } from "../entities/agents";
-import { useDoctor, useGlobalUsage, useModelDefaults, useModels, usePreferences, useProviders } from "../entities/settings";
+import { useDoctor, useGlobalUsage, useMediaRouting, useModelDefaults, useModels, usePreferences, useProviders, useSettingsMediaModels, type MediaRoutingSettings } from "../entities/settings";
 import { useAgentTemplateMutations } from "../features/agentActions";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
+import { errorText } from "../shared/i18n/errors";
 import { ModelInput } from "../shared/ui/ModelInput";
+import { ConfirmButton } from "../shared/ui/ConfirmButton";
 import { QueryState } from "../shared/ui/QueryState";
 import { useDraft } from "../shared/ui/useDraft";
 
@@ -26,20 +28,11 @@ function ProviderRow({ p }: { p: ProviderView }) {
   const [key, setKey] = useState("");
   const [baseUrl, setBaseUrl] = useState(p.base_url ?? "");
   const [result, setResult] = useState<ProviderTestResult | null>(null);
-  const put = useAction(() => c.PUT("/settings/providers", { body: { providers: [{ name: p.name, base_url: baseUrl || undefined, api_key: key || undefined, kinds: p.kinds }] } }), {
-    invalidate: [qk.settings("providers"), qk.models()],
-    onSuccess: () => { setKey(""); },
-    successText: "已保存",
+  const put = useAction(() => c.PUT("/settings/providers", { body: { providers: [{ name: p.name, base_url: baseUrl.trim() || undefined, api_key: key || undefined, kinds: p.kinds }] } }), {
+    invalidate: [qk.settings("providers"), qk.models(), ["mediaModels"]], onSuccess: () => { setKey(""); setResult(null); }, successText: "服务配置已保存",
   });
-  const test = useAction(() => c.POST<ProviderTestResult>(`/settings/providers/${encodeURIComponent(p.name)}/test`), { onSuccess: setResult });
-  return (
-    <div>
-      <b>{p.name}</b> {p.has_key ? p.key_masked : "还没有钥匙"} {p.kinds?.map((k) => (k === "text" ? "[文字]" : "[画与音]")).join("")}{" "}
-      <TextInput value={baseUrl} onChange={setBaseUrl} placeholder="地址（可选）" /> <TextInput type="password" value={key} onChange={setKey} placeholder="换一把钥匙" />{" "}
-      <Button loading={put.isPending} onClick={() => { put.mutate(); }}>保存</Button> <Button loading={test.isPending} onClick={() => { test.mutate(); }}>实测</Button>
-      {result ? <span>{"\u3000"}{result.ok ? `可用 · ${String(result.latency_ms ?? "?")} 毫秒` : `不可用 ${result.detail ?? ""}`}</span> : null}
-    </div>
-  );
+  const test = useAction(() => c.POST<ProviderTestResult>(`/settings/providers/${encodeURIComponent(p.name)}/test`), { invalidate: [qk.models(), ["mediaModels"]], onSuccess: setResult });
+  return <article className="panel"><div className="section-heading"><div><h3>{p.name}</h3><small className="muted">{p.has_key ? p.key_masked : p.kind === "comfyui" || p.kind === "openai_compatible" ? "本地 / 兼容服务，可无需钥匙" : "尚未配置钥匙"}</small></div><div className="toolbar">{p.kinds?.map((kind) => <Badge key={kind}>{kind === "text" ? "文字" : "画与音"}</Badge>)}</div></div><details><summary>配置服务地址与钥匙</summary><div className="form-grid"><Field label="服务地址"><TextInput value={baseUrl} onChange={setBaseUrl} placeholder="https://…" /></Field><Field label="更新钥匙" hint="留空会保留当前钥匙；保存后只显示掩码。"><TextInput type="password" value={key} onChange={setKey} autoComplete="new-password" placeholder="粘贴 API Key" /></Field></div><Button className="button-primary" loading={put.isPending} onClick={() => { put.mutate(); }}>保存服务配置</Button></details><div className="toolbar"><Button loading={test.isPending} onClick={() => { test.mutate(); }}>测试连接</Button>{result ? <span className="muted">{result.ok ? `连接正常${result.latency_ms === undefined ? "" : ` · ${String(result.latency_ms)} 毫秒`}` : `暂不可用 · ${result.detail ?? "请检查服务地址与钥匙"}`}</span> : <small className="muted">测试已保存的配置</small>}</div>{test.isError ? <Banner tone="danger">{errorText(test.error)}</Banner> : null}</article>;
 }
 
 function KeysSection() {
@@ -48,30 +41,13 @@ function KeysSection() {
   const [name, setName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [key, setKey] = useState("");
-  const add = useAction(() => c.PUT("/settings/providers", { body: { providers: [{ name, base_url: baseUrl || undefined, api_key: key || undefined }] } }), {
-    invalidate: [qk.settings("providers"), qk.models()],
-    onSuccess: () => { setName(""); setBaseUrl(""); setKey(""); },
-  });
-  return (
-    <QueryState q={q}>
-      {(ps) => (
-        <>
-          {ps.every((p) => !p.has_key) ? <Banner tone="muted">还没有钥匙。可以先用离线占位内容体验，或接一个{terms.localModel}（零花费）。</Banner> : null}
-          <List items={ps} itemKey={(p) => p.name} render={(p) => <ProviderRow p={p} />} />
-          <fieldset>
-            <legend>接一个…</legend>
-            <TextInput value={name} onChange={setName} placeholder="名称" /> <TextInput value={baseUrl} onChange={setBaseUrl} placeholder="地址" />{" "}
-            <TextInput type="password" value={key} onChange={setKey} placeholder="钥匙（本地可留空）" />{" "}
-            <Button disabled={!name.trim()} loading={add.isPending} onClick={() => { add.mutate(); }}>添上</Button>
-          </fieldset>
-        </>
-      )}
-    </QueryState>
-  );
+  const [kind, setKind] = useState<"text" | "media">("text");
+  const add = useAction(() => c.PUT("/settings/providers", { body: { providers: [{ name: name.trim(), base_url: baseUrl.trim(), api_key: key || undefined, kinds: [kind] }] } }), { invalidate: [qk.settings("providers"), qk.models(), ["mediaModels"]], onSuccess: () => { setName(""); setBaseUrl(""); setKey(""); }, successText: "新的服务已连接" });
+  return <div className="stack"><div className="section-heading"><div><h2>服务配置</h2></div></div><QueryState q={q}>{(ps) => <>{ps.every((p) => !p.has_key && p.kind !== "comfyui" && p.kind !== "openai_compatible") ? <Banner tone="muted">尚未配置钥匙。可以先体验离线占位内容，或接一个本地服务。</Banner> : null}<div className="card-grid">{ps.map((provider) => <ProviderRow key={provider.name} p={provider} />)}</div></>}</QueryState><section className="panel"><h3>接入本地或兼容服务</h3><p className="muted">文字服务使用 OpenAI 兼容接口；图片与声音可以连接 ComfyUI。</p><div className="form-grid"><Field label="服务类型"><Select value={kind} options={[{ value: "text", label: "文字 · OpenAI 兼容服务" }, { value: "media", label: "画与音 · ComfyUI" }]} onChange={setKind} /></Field><Field label="服务名称"><TextInput value={name} onChange={setName} placeholder="例如 local-studio" /></Field><Field label="服务地址"><TextInput value={baseUrl} onChange={setBaseUrl} placeholder={kind === "text" ? "http://127.0.0.1:11434/v1" : "http://127.0.0.1:8188"} /></Field><Field label="钥匙（可选）"><TextInput type="password" value={key} onChange={setKey} autoComplete="new-password" placeholder="本地服务通常无需填写" /></Field></div><Button className="button-primary" disabled={!name.trim() || !/^https?:\/\//.test(baseUrl.trim())} loading={add.isPending} onClick={() => { add.mutate(); }}>添加服务</Button></section></div>;
 }
 
 const TIERS = [
-  { value: "strong", label: "强" }, { value: "standard", label: "标准" }, { value: "cheap", label: "省" }, { value: "local", label: "本地" },
+  { value: "strong", label: "高能力" }, { value: "standard", label: "标准" }, { value: "cheap", label: "经济" }, { value: "local", label: "本地" },
 ];
 const MODEL_SLOTS = ["default", "cheap", "embed"] as const;
 
@@ -85,7 +61,7 @@ function ModelDefaultsSection() {
   });
   return (
     <>
-      <h3>{terms.modelDefaults}</h3>
+      <h2>文字与推演</h2>
       <p><small>留空 = {terms.modelAuto}：从有钥匙的提供方里挑一个。可以从目录里挑，也可以直接填 anthropic:名字 / openai:名字。</small></p>
       <QueryState q={q}>
         {(out) => (
@@ -102,7 +78,7 @@ function ModelDefaultsSection() {
                     <ModelInput value={d[slot]} placeholder={`${terms.modelAuto}：${out.effective[slot] || "无"}`} onChange={(v) => { setD({ ...d, [slot]: v.trim() }); }} />
                   </Field>
                 ))}
-                <Button loading={save.isPending} onClick={() => { save.mutate(); }}>保存</Button>
+                <Button className="button-primary" loading={save.isPending} onClick={() => { save.mutate(); }}>保存设置</Button>
               </>
             ) : null}
           </>
@@ -112,28 +88,22 @@ function ModelDefaultsSection() {
   );
 }
 
+const MEDIA_PURPOSES = [
+  { key: "portrait", label: "人物画像", modality: "image" }, { key: "scene", label: "场景画面", modality: "image" }, { key: "cover", label: "世界封面", modality: "image" },
+  { key: "bgm", label: "背景配乐", modality: "audio" }, { key: "ambience", label: "环境声音", modality: "audio" }, { key: "sfx", label: "场景音效", modality: "audio" }, { key: "voice", label: "人物语音", modality: "audio" },
+] as const;
+function MediaRoutingSection() {
+  const c = useClient();
+  const q = useMediaRouting();
+  const models = useSettingsMediaModels();
+  const [draft, setDraft] = useDraft<MediaRoutingSettings | null>(q.data ?? null);
+  const save = useAction(() => c.PUT("/settings/media-routing", { body: draft ? { ...draft, fallbacks: Object.fromEntries(Object.entries(draft.fallbacks).map(([model, fallbacks]) => [model, fallbacks.filter(Boolean)])) } : null }), { invalidate: [["settings", "media-routing"]], successText: "画与音的模型选择已保存" });
+  return <section className="panel"><h2>画与音</h2><p className="muted">为不同用途选择合适的模型，留空时自动选择可用服务。</p><QueryState q={q}>{() => draft ? <QueryState q={models}>{(catalog) => <><div className="form-grid">{MEDIA_PURPOSES.map((purpose) => <Field key={purpose.key} label={purpose.label}><Select value={draft.purpose_model[purpose.key] ?? ""} placeholder="自动选择" options={catalog.filter((m) => m.modality === purpose.modality || m.id === draft.purpose_model[purpose.key]).map((m) => ({ value: m.id, label: `${m.id}${m.local ? " · 本地" : ""}${m.availability?.ok === false ? " · 暂不可用" : ""}`, disabled: m.availability?.ok === false && m.id !== draft.purpose_model[purpose.key] }))} onChange={(value) => { const next = Object.fromEntries(Object.entries({ ...draft.purpose_model, [purpose.key]: value }).filter(([, model]) => model)); setDraft({ ...draft, purpose_model: next }); }} /></Field>)}</div><Toggle checked={draft.prefer_local} onChange={(value) => { setDraft({ ...draft, prefer_local: value }); }} label="本地服务可用时优先使用" description="自动选择时优先考虑本地服务。" /><details><summary>备用模型</summary><p className="muted">主要服务不可用时，按填写顺序尝试备用模型。多个名称用逗号分隔。</p><div className="form-grid">{catalog.map((model) => <Field key={model.id} label={model.id}><TextInput value={(draft.fallbacks[model.id] ?? []).join(", ")} placeholder="provider:model, provider:model" onChange={(value) => { setDraft({ ...draft, fallbacks: { ...draft.fallbacks, [model.id]: value.split(",").map((v) => v.trim()) } }); }} /></Field>)}</div></details><p><Button className="button-primary" loading={save.isPending} onClick={() => { save.mutate(); }}>保存画与音设置</Button></p></>}</QueryState> : null}</QueryState></section>;
+}
+
 function ModelsSection() {
   const models = useModels();
-  return (
-    <>
-      <ModelDefaultsSection />
-      <h3>可用的模型</h3>
-      <QueryState q={models}>
-        {(ms) => (
-          <Table
-            rows={ms}
-            rowKey={(m) => m.id}
-            columns={[
-              { key: "id", header: "模型", render: (m) => m.id },
-              { key: "p", header: "提供方", render: (m) => m.provider },
-              { key: "t", header: "档位", render: (m) => TIERS.find((x) => x.value === m.tier)?.label ?? m.tier },
-              { key: "a", header: "可用", render: (m) => (m.availability?.ok ? "可用" : `不可用${m.availability?.detail === "missing_key" ? "（缺钥匙）" : ""}`) },
-            ]}
-          />
-        )}
-      </QueryState>
-    </>
-  );
+  return <div className="stack"><section className="panel"><ModelDefaultsSection /></section><MediaRoutingSection /><section className="panel"><h2>文字模型目录</h2><QueryState q={models}>{(ms) => <Table rows={ms} rowKey={(m) => m.id} empty="尚未发现可用模型，请先连接文字服务。" columns={[{ key: "id", header: "模型", render: (m) => m.id }, { key: "p", header: "提供方", render: (m) => m.provider }, { key: "t", header: "档位", render: (m) => TIERS.find((x) => x.value === m.tier)?.label ?? m.tier }, { key: "a", header: "连接状态", render: (m) => <Badge>{m.availability?.ok ? "可用" : m.availability?.detail === "missing_key" ? "等待钥匙" : "暂不可用"}</Badge> }]} />}</QueryState></section></div>;
 }
 
 type HarnessNumKey = "spill_over_chars" | "spill_preview_chars" | "compact_target_fraction" | "compact_keep_tool_pairs" | "compact_keep_messages";
@@ -151,7 +121,7 @@ function TemplateEditor({ t }: { t: AgentTemplateDto }) {
   const [model, setModel] = useState(t.model ?? "");
   const [keyActModel, setKeyActModel] = useState(t.key_act_model ?? "");
   const [systemPrompt, setSystemPrompt] = useState(t.system_prompt);
-  const [tools, setTools] = useState<string[]>(t.tools.length ? t.tools : t.effective_tools);
+  const [tools, setTools] = useState<string[]>(t.tools);
   const [skills, setSkills] = useState(t.harness.skills);
   const [skillNames, setSkillNames] = useState<string[] | null>(t.harness.skill_names ?? null);
   const [spill, setSpill] = useState(t.harness.spill);
@@ -159,8 +129,10 @@ function TemplateEditor({ t }: { t: AgentTemplateDto }) {
   const [nums, setNums] = useState(() => harnessNums(t.harness));
   const allowed = TOOLS_BY_ROLE[t.role] ?? [];
   const flags = { spill, compact };
+  const valid = HARNESS_NUMS.every(({ key }) => nums[key].trim() && (key === "compact_target_fraction" || Number.isInteger(Number(nums[key])))) && Number(nums.spill_over_chars) >= 500 && Number(nums.spill_over_chars) <= 200000 && Number(nums.spill_preview_chars) >= 100 && Number(nums.spill_preview_chars) <= 20000 && Number(nums.compact_target_fraction) > 0.1 && Number(nums.compact_target_fraction) < 1 && Number(nums.compact_keep_tool_pairs) >= 0 && Number(nums.compact_keep_tool_pairs) <= 50 && Number(nums.compact_keep_messages) >= 2 && Number(nums.compact_keep_messages) <= 100;
   const submit = () => {
     const n = (k: HarnessNumKey) => (nums[k].trim() ? Number(nums[k]) : null);
+    if (!valid) return;
     save.mutate({
       model: model.trim(),
       key_act_model: keyActModel.trim(),
@@ -180,7 +152,7 @@ function TemplateEditor({ t }: { t: AgentTemplateDto }) {
     });
   };
   return (
-    <section>
+    <section className="panel">
       <h4>
         {terms.agentRole[t.role]}{"\u3000"}<small>{t.updated_at ? `已保存 · 第 ${String(t.version)} 版` : "缺省模板"}</small>
       </h4>
@@ -191,15 +163,16 @@ function TemplateEditor({ t }: { t: AgentTemplateDto }) {
         <ModelInput value={keyActModel} onChange={setKeyActModel} placeholder="和平常一样" />
       </Field>
       <Field label={terms.systemPrompt} hint="最终提示词 = 角色基础指令（运行时生成）→ 这里 → 各剧本档案里的世界观 / 口吻 / 额外要求">
-        <TextArea value={systemPrompt} onChange={setSystemPrompt} rows={6} />
+        <TextArea value={systemPrompt} onChange={setSystemPrompt} rows={6} maxLength={8000} placeholder="为这个角色类型写下共同遵循的创作要求。" />
       </Field>
       {allowed.length ? (
         <Field label="缺省工具" hint={`全不勾 = 内置缺省；现在实际提供：${t.effective_tools.map(toolLabel).join("、") || "无"}`}>
           <MultiCheck options={allowed.map((x) => ({ value: x, label: toolLabel(x) }))} value={tools} onChange={setTools} />
         </Field>
       ) : null}
-      <fieldset>
-        <legend>运行时能力</legend>
+      <details>
+        <summary>技能与长篇上下文处理</summary>
+        <div className="stack">
         <Toggle checked={skills} onChange={setSkills} label={terms.harness.skills} description="先只给名字与描述，需要时再加载正文" />
         {skills && t.skills_available.length ? (
           <div>
@@ -224,65 +197,43 @@ function TemplateEditor({ t }: { t: AgentTemplateDto }) {
             <TextInput type="number" step={x.step} value={nums[x.key]} onChange={(v) => { setNums({ ...nums, [x.key]: v }); }} />
           </Field>
         ))}
-      </fieldset>
+        </div>
+      </details>
       <p>
-        <Button loading={save.isPending} onClick={submit}>保存</Button>{" "}
-        <Button loading={reset.isPending} disabledReason={t.updated_at ? undefined : "已经是缺省模板"} onClick={() => { reset.mutate(); }}>回到缺省</Button>
+        <Button className="button-primary" disabled={!valid} loading={save.isPending} onClick={submit}>保存角色模板</Button>{" "}
+        <ConfirmButton loading={reset.isPending} disabledReason={t.updated_at ? undefined : "已经是缺省模板"} confirmation="恢复默认模板？这会影响所有跟随该模板的剧本档案。" onConfirm={() => { reset.mutate(); }}>恢复默认</ConfirmButton>
       </p>
+      {!valid ? <p role="alert">请将上下文处理参数填写在各项标注的范围内。</p> : null}
     </section>
   );
 }
 
 function TemplatesSection() {
   const q = useAgentTemplates();
-  return (
-    <>
-      <p><small>每个角色一份全局模板；各剧本的 {terms.agents} 档案可以再覆盖模型与命门幕模型。</small></p>
-      <QueryState q={q}>
-        {(ts) => ts.map((t) => <TemplateEditor key={`${t.role}:${String(t.version)}:${t.updated_at ?? ""}`} t={t} />)}
-      </QueryState>
-    </>
-  );
+  const [role, setRole] = useState("");
+  return <div className="stack"><div><h2>角色模板</h2><p className="muted">这里的模板对所有剧本生效；每部剧本里的角色档案可以再覆盖个性、工具与模型。</p></div><QueryState q={q}>{(templates) => {
+    const active = templates.find((t) => t.role === role) ?? templates.at(0);
+    return active ? <><div className="toolbar">{templates.map((template) => <Button key={template.role} className={template.role === active.role ? "button-primary" : undefined} onClick={() => { setRole(template.role); }}>{terms.agentRole[template.role]}</Button>)}</div><TemplateEditor key={`${active.role}:${String(active.version)}:${active.updated_at ?? ""}`} t={active} /></> : <div className="empty-state">暂时没有可配置的角色模板。</div>;
+  }}</QueryState></div>;
 }
 
 function AppearanceSection() {
   const c = useClient();
   const q = usePreferences();
   const [p, setP] = useDraft<Preferences | null>(q.data ?? null);
-  const save = useAction(() => c.PUT("/settings/preferences", { body: p }), { invalidate: [qk.settings("preferences")], successText: "已保存" });
+  const save = useAction(() => c.PUT("/settings/preferences", { body: p }), { invalidate: [qk.settings("preferences"), qk.me()], successText: "个人偏好已保存" });
+  const upload = useAction((file: File) => c.upload<{ id: string }>("/media", file, { title: "个人头像" }), { onSuccess: (asset) => { if (p) setP({ ...p, avatar_ref: asset.id }); }, successText: "头像已上传，保存偏好后生效" });
   if (!p) return <QueryState q={q}>{() => null}</QueryState>;
-  return (
-    <>
-      <Field label="显示名"><TextInput value={p.display_name ?? ""} onChange={(v) => { setP({ ...p, display_name: v }); }} /></Field>
-      <Field label="明暗">
-        <Select value={p.theme ?? "system"} options={[{ value: "system", label: "跟随系统" }, { value: "light", label: "亮" }, { value: "dark", label: "暗" }]} onChange={(v) => { setP({ ...p, theme: v }); }} />
-      </Field>
-      <Field label="显示货币">
-        <Select value={p.currency} options={["CNY", "USD", "EUR", "JPY", "GBP"].map((x) => ({ value: x, label: x }))} onChange={(v) => { setP({ ...p, currency: v }); }} />
-      </Field>
-      <Field label="汇率（1 美元合多少）">
-        <input type="number" step="0.01" value={p.fx_rate ?? ""} onChange={(e) => { setP({ ...p, fx_rate: e.target.value ? Number(e.target.value) : null }); }} />
-      </Field>
-      <Field label="语言"><Select value={p.language ?? "zh-CN"} options={[{ value: "zh-CN", label: "简体中文" }]} onChange={(v) => { setP({ ...p, language: v }); }} /></Field>
-      <Button loading={save.isPending} onClick={() => { save.mutate(); }}>保存</Button>
-    </>
-  );
+  const validRate = typeof p.fx_rate === "number" && Number.isFinite(p.fx_rate) && p.fx_rate > 0;
+  return <section className="panel"><h2>个人偏好</h2><div className="form-grid"><Field label="显示名称"><TextInput value={p.display_name ?? ""} onChange={(v) => { setP({ ...p, display_name: v }); }} placeholder="显示名称" /></Field><Field label="个人头像" hint="上传后点击保存，应用新的头像。"><input type="file" accept="image/png,image/jpeg,image/webp" disabled={upload.isPending} onChange={(e) => { const file = e.target.files?.[0]; if (file) upload.mutate(file); }} />{p.avatar_ref ? <img src={c.url(`/media/${p.avatar_ref}/content`, { variant: "thumb" })} alt="当前选择的个人头像" width={56} height={56} style={{ borderRadius: "50%", objectFit: "cover" }} /> : null}{p.avatar_ref ? <Button onClick={() => { setP({ ...p, avatar_ref: null }); }}>移除头像</Button> : null}</Field></div><h3>主题</h3><div className="card-grid">{[{ value: "system", label: "跟随系统" }, { value: "light", label: "浅色" }, { value: "dark", label: "深色" }].map((theme) => <button key={theme.value} type="button" className="choice-card" aria-pressed={(p.theme ?? "system") === theme.value} onClick={() => { setP({ ...p, theme: theme.value }); }}><strong>{theme.label}</strong></button>)}</div><h3>货币与语言</h3><div className="form-grid"><Field label="显示货币"><Select value={p.currency} options={[{ value: "CNY", label: "人民币 · CNY" }, { value: "USD", label: "美元 · USD" }]} onChange={(v) => { setP({ ...p, currency: v }); }} /></Field><Field label="美元换算汇率" hint="手动设置：1 美元对应多少人民币。"><input type="number" min="0.0001" step="0.01" value={p.fx_rate ?? ""} onChange={(e) => { setP({ ...p, fx_rate: e.target.value ? Number(e.target.value) : null }); }} /></Field><Field label="界面语言"><Select value={p.language ?? "zh-CN"} options={[{ value: "zh-CN", label: "简体中文" }]} onChange={(v) => { setP({ ...p, language: v }); }} /></Field></div><div className="toolbar"><Button className="button-primary" disabled={!validRate || upload.isPending} loading={save.isPending} onClick={() => { save.mutate(); }}>保存个人偏好</Button>{!validRate ? <span role="alert">请填写大于 0 的换算汇率。</span> : null}</div></section>;
 }
 
 function UsageSection() {
-  const q = useGlobalUsage("month");
-  const { money } = useMoney();
-  return (
-    <QueryState q={q}>
-      {(u) => (
-        <>
-          <p>{terms.usageMonth} {money(u.cost_usd_micros)} · 共 {u.calls} 次</p>
-          <List items={u.by_purpose ?? []} itemKey={(x) => x.purpose} render={(x) => `${x.purpose}：${String(x.calls)} 次 · ${money(x.cost_usd_micros)}`} />
-          <List items={u.by_modality ?? []} itemKey={(x) => x.modality} render={(x) => `${x.modality}：${money(x.cost_usd_micros)}`} />
-        </>
-      )}
-    </QueryState>
-  );
+  const [period, setPeriod] = useState("month");
+  const q = useGlobalUsage(period);
+  const { money, usageCost } = useMoney();
+  const modalityLabels: Record<string, string> = { text: "文字与推演", image: "图片生成", audio: "声音生成", embedding: "语义检索" };
+  return <section className="panel"><div className="section-heading"><div><h2>用量与花费</h2></div><Select value={period} options={[{ value: "month", label: "本月" }, { value: "week", label: "最近七天" }, { value: "all", label: "全部时间" }]} onChange={setPeriod} /></div><QueryState q={q}>{(usage) => <><div className="stat-grid"><div className="stat-card"><span className="muted">累计花费</span><strong>{usageCost(usage)}</strong><small>{usage.cost_unknown ? "部分服务价格未知" : "按服务记录汇总"}</small></div><div className="stat-card"><span className="muted">服务调用</span><strong>{usage.calls.toLocaleString()}</strong><small>次</small></div><div className="stat-card"><span className="muted">文字用量</span><strong>{(usage.tokens_in + usage.tokens_out).toLocaleString()}</strong><small>输入与输出 token</small></div></div><h3>按用途</h3><Table rows={usage.by_purpose ?? []} rowKey={(row) => row.purpose} empty="暂无调用记录。" columns={[{ key: "purpose", header: "用途", render: (row) => row.purpose }, { key: "calls", header: "调用次数", render: (row) => row.calls }, { key: "cost", header: usage.cost_unknown ? "已知费用" : "花费", render: (row) => money(row.cost_usd_micros) }]} /><h3>按内容类型{usage.cost_unknown ? " · 已知费用" : ""}</h3><div className="card-grid">{(usage.by_modality ?? []).map((row) => <div key={row.modality} className="panel"><span className="muted">{modalityLabels[row.modality] ?? row.modality}</span><h3>{money(row.cost_usd_micros)}</h3></div>)}</div></>}</QueryState></section>;
 }
 
 function DataSection() {
@@ -294,8 +245,8 @@ function DataSection() {
   const run = useAction(() => c.POST("/media/gc", { body: { dry_run: false } }), { onSuccess: () => { setGc(null); }, successText: "已清理" });
   return (
     <>
-      <p>这一切都存在你自己的机器上。备份请连素材文件夹一起。</p>
-      <Button onClick={() => { if (check) void doctor.refetch(); else setCheck(true); }}>检查一下</Button>
+      <section className="panel"><h2>数据与维护</h2><p className="muted">内容保存在当前 Fireside 服务所在的机器上。备份时请同时保留数据库和素材文件夹。</p>
+      <Button loading={doctor.isFetching} onClick={() => { if (check) void doctor.refetch(); else setCheck(true); }}>检查一下</Button>
       {check ? (
         <QueryState q={doctor}>
           {(d) => <List items={d.checks} itemKey={(x) => x.name} render={(x) => `${x.ok ? "✓" : "✗"} ${x.name}${x.detail ? ` · ${x.detail}` : ""}`} />}
@@ -305,40 +256,20 @@ function DataSection() {
         <Button loading={dry.isPending} onClick={() => { dry.mutate(); }}>清理没人用的素材文件</Button>
         {gc ? (
           <>
-            {" "}可释放 {(gc.freed_bytes / 1e6).toFixed(1)} MB（{gc.orphans} 个） <Button loading={run.isPending} onClick={() => { run.mutate(); }}>确认清理</Button>
+            {" "}可释放 {(gc.freed_bytes / 1e6).toFixed(1)} MB（{gc.orphans} 个） <Button disabled={gc.orphans === 0} loading={run.isPending} onClick={() => { run.mutate(); }}>确认清理</Button>
           </>
         ) : null}
-      </p>
+      </p></section>
     </>
   );
 }
 
+const SETTINGS_SECTIONS: { key: Section; label: string }[] = [
+  { key: "keys", label: "服务配置" }, { key: "models", label: "模型选择" }, { key: "agents", label: "角色模板" }, { key: "appearance", label: "个人偏好" }, { key: "usage", label: "用量与花费" }, { key: "data", label: "数据与维护" },
+];
 export function GlobalSettingsPage() {
   const [params, setParams] = useSearchParams();
   const rawSection = params.get("section");
-  const section: Section = rawSection ? (rawSection as Section) : "keys";
-  return (
-    <main>
-      <h1>全局设置</h1>
-      <Tabs<Section>
-        value={section}
-        onChange={(s) => { setParams({ section: s }); }}
-        items={[
-          { key: "keys", label: "钥匙与服务" },
-          { key: "models", label: "用哪些模型" },
-          { key: "agents", label: terms.agentTemplates },
-          { key: "appearance", label: "外观 · 我 · 货币" },
-          { key: "usage", label: terms.usageMonth },
-          { key: "data", label: "数据在哪" },
-        ]}
-      >
-        {section === "keys" ? <KeysSection /> : null}
-        {section === "models" ? <ModelsSection /> : null}
-        {section === "agents" ? <TemplatesSection /> : null}
-        {section === "appearance" ? <AppearanceSection /> : null}
-        {section === "usage" ? <UsageSection /> : null}
-        {section === "data" ? <DataSection /> : null}
-      </Tabs>
-    </main>
-  );
+  const section = SETTINGS_SECTIONS.find((s) => s.key === rawSection)?.key ?? "keys";
+  return <main className="page global-settings-page"><header className="page-header"><div><h1>全局设置</h1></div><Link to="/">返回书房</Link></header><div className="settings-layout"><nav className="settings-nav" aria-label="全局设置分类">{SETTINGS_SECTIONS.map((item) => <button key={item.key} type="button" aria-current={section === item.key ? "page" : undefined} aria-pressed={section === item.key} onClick={() => { setParams({ section: item.key }); }}><strong>{item.label}</strong></button>)}</nav><div className="settings-content">{section === "keys" ? <KeysSection /> : section === "models" ? <ModelsSection /> : section === "agents" ? <TemplatesSection /> : section === "appearance" ? <AppearanceSection /> : section === "usage" ? <UsageSection /> : <DataSection />}</div></div></main>;
 }

@@ -1,4 +1,4 @@
-import type { Preferences, Quote } from "@fireside/api-client";
+import type { Preferences, Quote, UsageAggregate } from "@fireside/api-client";
 import { terms } from "./terms";
 
 const SYMBOLS: Partial<Record<string, string>> = { CNY: "¥", USD: "$", EUR: "€", JPY: "¥", GBP: "£" };
@@ -27,8 +27,18 @@ export function formatMoney(usdMicros: number, prefs: MoneyPrefs = {}): string {
 
 export function formatQuote(quote: Quote | null | undefined, prefs: MoneyPrefs = {}): string | undefined {
   if (!quote) return undefined;
+  if (quote.cost_unknown || quote.calls.some((line) => line.cost_unknown)) {
+    return quote.total_usd_micros > 0 ? `已知部分${terms.approx} ${formatMoney(quote.total_usd_micros, prefs)} · 总价未知` : "价格未知";
+  }
   const base = `${terms.approx} ${formatMoney(quote.total_usd_micros, prefs)}`;
   return quote.parallel_factor === 2 ? `${base} ×2` : base;
+}
+
+/** 金额是已知费用的小计；未知费率不能视作免费。 */
+export function formatUsageCost(usage: Pick<UsageAggregate, "cost_usd_micros" | "cost_unknown"> | null | undefined, prefs: MoneyPrefs = {}): string {
+  if (!usage) return "—";
+  if (usage.cost_unknown) return usage.cost_usd_micros > 0 ? `已知 ${formatMoney(usage.cost_usd_micros, prefs)} · 总额未知` : "总额未知";
+  return formatMoney(usage.cost_usd_micros, prefs);
 }
 
 export function formatChars(n: number): string {

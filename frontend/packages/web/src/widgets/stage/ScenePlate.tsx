@@ -1,27 +1,36 @@
 import type { ResolvedSlot } from "@fireside/api-client";
+import { Button } from "@fireside/ui";
+import { useState } from "react";
 import { useSlots } from "../../entities/channel";
 import { useClient } from "../../shared/api/client";
+import { useMediaUrl } from "../../shared/api/useMediaUrl";
 
 const LABEL = { cover: "封面", scene: "场景图", bgm: "配乐", ambience: "环境音" } as const;
 
-/** 这一幕的布景与声音（来自 GET /channels/{id}/slots）；无绑定不占位。 */
+function SceneMedia({ kind, assetId }: { kind: keyof typeof LABEL; assetId: string }) {
+  const client = useClient();
+  const image = kind === "scene" || kind === "cover";
+  const [requested, setRequested] = useState(false);
+  const media = useMediaUrl(`/media/${assetId}/content`, image || !client.options.token || requested);
+  const status = media.error ? <p className="creative-muted" role="alert">{LABEL[kind]}暂时无法载入：{media.error}</p> : media.isLoading ? <p className="creative-muted" role="status">正在载入{LABEL[kind]}…</p> : null;
+  if (image) return <details open={kind === "scene"}>
+    <summary>{LABEL[kind]}</summary>
+    {media.url ? <a href={media.url} target="_blank" rel="noreferrer"><img src={media.url} alt={kind === "scene" ? "当前故事场景" : "剧本封面"} /></a> : status}
+  </details>;
+  return <div className="scene-audio"><span>{LABEL[kind]}</span>
+    {media.url ? <audio controls preload="none" src={media.url} aria-label={LABEL[kind]} /> : status ?? <Button onClick={() => { setRequested(true); }}>载入{LABEL[kind]}</Button>}
+  </div>;
+}
+
+/** This act's scenery and user-initiated sound, scoped to the current viewer. */
 export function ScenePlate({ actId }: { actId: string | null }) {
-  const c = useClient();
   const slots = useSlots(actId).data;
   if (!slots) return null;
   const entries = (Object.keys(LABEL) as (keyof typeof LABEL)[])
-    .map((k) => [k, slots[k]] as const)
-    .filter((x): x is readonly [keyof typeof LABEL, ResolvedSlot] => Boolean(x[1]));
+    .map((kind) => [kind, slots[kind]] as const)
+    .filter((entry): entry is readonly [keyof typeof LABEL, ResolvedSlot] => Boolean(entry[1]));
   if (entries.length === 0) return null;
-  return (
-    <p>
-      {entries.map(([k, r]) => (
-        <span key={k}>
-          <a href={c.url(`/media/${r.asset_id}/content`)} target="_blank" rel="noreferrer">
-            {LABEL[k]}
-          </a>{" "}
-        </span>
-      ))}
-    </p>
-  );
+  return <section className="scene-plate" aria-label="本幕布景与声音">
+    {entries.map(([kind, slot]) => <SceneMedia key={`${kind}-${slot.asset_id}`} kind={kind} assetId={slot.asset_id} />)}
+  </section>;
 }

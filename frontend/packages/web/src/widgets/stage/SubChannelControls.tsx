@@ -24,7 +24,7 @@ export function SubChannelItem({ id, actId, seatName }: { id: string; actId: str
   const label = `${terms.subChannel[sc.kind]} · ${sc.member_seat_ids.map(seatName).join("与")}`;
   if (sc.status === "closed") return <div>{label}（已结束）</div>;
   return (
-    <div>
+    <div className="sub-channel-card">
       {label}{"\u3000"}
       <TextInput value={text} onChange={setText} placeholder={sc.kind === "director" ? "递一句话" : "说一句"} />{" "}
       <Button disabled={!text.trim()} loading={send.isPending} onClick={() => { send.mutate(); }}>发出</Button>{" "}
@@ -58,7 +58,7 @@ export function OpenSubChannelForm({ actId, seats, nameOf, driverSeatId, onOpene
     { invalidate: keys, onSuccess: (s) => { onOpened(s.id); setMembers([]); } },
   );
   return (
-    <fieldset>
+    <fieldset className="sub-channel-form">
       <legend>开一段私下 / 给某人递话</legend>
       <Select
         value={kind}
@@ -69,7 +69,7 @@ export function OpenSubChannelForm({ actId, seats, nameOf, driverSeatId, onOpene
         <MultiCheck options={seats.filter((s) => s.role === "character").map((s) => ({ value: s.id, label: nameOf(s) }))} value={members} onChange={setMembers} />
       </Field>
       {kind === "private" ? <Field label="在哪"><TextInput value={place} onChange={setPlace} placeholder="一旁" /></Field> : null}
-      <Button disabled={members.length === 0} loading={open.isPending} onClick={() => { open.mutate(); }}>开</Button>
+      <Button disabled={kind === "private" ? members.length < 2 : members.length !== 1 || !driverSeatId} disabledReason={kind === "private" && members.length < 2 ? "选择至少两位角色" : kind === "director" && members.length !== 1 ? "选择一位收话的角色" : undefined} loading={open.isPending} onClick={() => { open.mutate(); }}>开始对话</Button>
     </fieldset>
   );
 }

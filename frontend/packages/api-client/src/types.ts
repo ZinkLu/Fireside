@@ -472,10 +472,11 @@ export interface Annotation {
   resolved_act_id?: ActId | null;
 }
 export interface Quote {
-  calls: { purpose: string; model: string; count?: number; est_tokens_in: number; est_tokens_out: number; est_usd_micros: number }[];
+  calls: { purpose: string; model: string; count?: number; est_tokens_in: number; est_tokens_out: number; est_usd_micros: number; cost_unknown?: boolean }[];
   total_usd_micros: number;
   basis: "history" | "default";
   parallel_factor: 1 | 2;
+  cost_unknown?: boolean;
 }
 export interface ActDetail {
   act: Act;
@@ -863,6 +864,7 @@ export interface Principal {
 /** GET /me */
 export interface Me {
   principal: Principal;
+  channel_id: ChannelId | null;
   view: "author" | "seat";
   seat_id: SeatId | null;
   entity_id: EntityId | null;

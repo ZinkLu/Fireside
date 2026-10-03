@@ -1,11 +1,12 @@
 import type { DoctorReport, ModelDefaultsOut, ModelSpec, Policy, Preferences, ProviderView, UsageAggregate } from "@fireside/api-client";
 import { useQuery } from "@tanstack/react-query";
-import { useClient } from "../shared/api/client";
+import { useClient, useGuestSession } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
 
 export function usePreferences() {
   const c = useClient();
-  return useQuery({ queryKey: qk.settings("preferences"), queryFn: () => c.GET<Preferences>("/settings/preferences"), staleTime: 60_000 });
+  const guest = useGuestSession();
+  return useQuery({ queryKey: qk.settings("preferences"), queryFn: () => c.GET<Preferences>("/settings/preferences"), staleTime: 60_000, enabled: !guest });
 }
 export function usePolicy() {
   const c = useClient();
@@ -43,4 +44,25 @@ export function useGlobalUsage(period = "month") {
 export function useDoctor(enabled: boolean) {
   const c = useClient();
   return useQuery({ queryKey: qk.doctor(), queryFn: () => c.GET<DoctorReport>("/doctor"), enabled });
+}
+
+export interface MediaRoutingSettings {
+  purpose_model: Record<string, string>;
+  prefer_local: boolean;
+  fallbacks: Record<string, string[]>;
+}
+export interface SettingsMediaModel {
+  id: string;
+  provider: string;
+  modality: "image" | "audio";
+  local: boolean;
+  availability?: { ok: boolean; detail?: string | null } | null;
+}
+export function useMediaRouting() {
+  const c = useClient();
+  return useQuery({ queryKey: ["settings", "media-routing"], queryFn: () => c.GET<MediaRoutingSettings>("/settings/media-routing") });
+}
+export function useSettingsMediaModels() {
+  const c = useClient();
+  return useQuery({ queryKey: ["mediaModels"], queryFn: () => c.GET<SettingsMediaModel[]>("/media/models") });
 }

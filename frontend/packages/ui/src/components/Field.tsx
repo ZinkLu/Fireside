@@ -9,7 +9,7 @@ export interface FieldProps {
 
 export function Field({ label, hint, error, children }: FieldProps) {
   return (
-    <div>
+    <div className="fs-field">
       <label>
         <span>{label}</span> {children}
       </label>

@@ -4,6 +4,7 @@ import { Button, List, Select } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useClient } from "../shared/api/client";
+import { useMediaUrl } from "../shared/api/useMediaUrl";
 import { useAction } from "../shared/api/useAction";
 
 const SLOTS = [
@@ -46,6 +47,14 @@ export function BindMediaForm({ worldId, asset, entities }: { worldId: string; a
   );
 }
 
+function MediaContentLink({ assetId }: { assetId: string }) {
+  const [requested, setRequested] = useState(false);
+  const media = useMediaUrl(`/media/${assetId}/content`, requested);
+  if (media.url) return <a href={media.url} target="_blank" rel="noreferrer">打开素材 ↗</a>;
+  if (media.error) return <small role="alert">{media.error}，请刷新后重试。</small>;
+  return <Button loading={media.isLoading} onClick={() => { setRequested(true); }}>看一眼</Button>;
+}
+
 /** 某个目标上挂着的素材，可取下。 */
 export function BindingsList({ worldId, target, label }: { worldId: string; target: string; label: string }) {
   const c = useClient();
@@ -64,7 +73,7 @@ export function BindingsList({ worldId, target, label }: { worldId: string; targ
         render={(b) => (
           <>
             {SLOTS.find((s) => s.value === b.slot)?.label ?? b.slot}：
-            <a href={c.url(`/media/${b.asset_id}/content`)} target="_blank" rel="noreferrer">看一眼</a>{" "}
+            <MediaContentLink assetId={b.asset_id} />{" "}
             <Button onClick={() => { unbind.mutate(b.id); }}>取下</Button>
           </>
         )}

@@ -1,7 +1,7 @@
 import type { Event, ScreenView } from "@fireside/api-client";
 import { actDepthLabel, canSee, terms } from "@fireside/domain";
 import { Action, Collapsible, InnerThought, Narration, PrivateInset, Speech, StageCue } from "@fireside/ui";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { useChannelScope } from "../../shared/view/channelScope";
 
 const SUB_CHANNEL_LABELS: Partial<Record<string, string>> = terms.subChannel;
@@ -52,20 +52,33 @@ export function EventLine({ e, seatName }: { e: Event; seatName: (id: string) =>
 }
 
 /** 稿纸：按幕分块，旧幕折叠，当前幕展开。 */
-export function ScriptPaper({ screen, seatName, footer }: { screen: ScreenView; seatName: (id: string) => string; footer?: ReactNode }) {
+export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActId }: { screen: ScreenView; seatName: (id: string) => string; footer?: ReactNode; selectedActId?: string | null; focusActId?: string | null }) {
   const { viewMode } = useChannelScope();
   const isAuthor = viewMode.kind === "author";
-  if (screen.acts.length === 0) return <p>稿纸还是空的——给第一幕一个方向。</p>;
+  const focusedAct = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusActId) { focusedAct.current = null; return; }
+    if (focusedAct.current === focusActId) return;
+    const element = document.getElementById(`act-${focusActId}`);
+    if (!element) return;
+    const disclosure = element.querySelector<HTMLDetailsElement>(":scope > details");
+    if (disclosure) disclosure.open = true;
+    element.scrollIntoView({ block: "start" });
+    focusedAct.current = focusActId;
+  }, [focusActId, screen.acts]);
+  if (screen.acts.length === 0) return <article className="script-paper script-paper-empty"><h2>暂无幕</h2><p>{isAuthor ? "在下方填写方向并开幕。" : "等待驱动席开幕。"}</p></article>;
   return (
-    <article aria-label={terms.paper}>
+    <article className="script-paper" aria-label={terms.paper}>
       {screen.acts.map((b, i) => {
         const last = i === screen.acts.length - 1;
+        const selected = selectedActId ? b.act.id === selectedActId : last;
         const head = `${actDepthLabel(b.act.depth)}${b.act.title ? `\u3000${b.act.title}` : ""}${b.act.status === "draft" ? "　进行中" : ""}`;
         const body = (
-          <div aria-live={last ? "polite" : undefined}>
+          <div className="script-events" aria-live={last ? "polite" : undefined}>
+            {b.events.length === 0 ? <p className="script-waiting">本幕暂无演出内容。</p> : null}
             {groupEvents(b.events).map((it) =>
               it.kind === "event" ? (
-                <EventLine key={it.event.id} e={it.event} seatName={seatName} />
+                <div className={`script-event script-event-${it.event.kind}`} key={it.event.id}><EventLine e={it.event} seatName={seatName} /></div>
               ) : it.subKind === "director" && !canSee(viewMode, "directorNotes") ? null : (
                 <PrivateInset
                   key={it.subId}
@@ -81,19 +94,21 @@ export function ScriptPaper({ screen, seatName, footer }: { screen: ScreenView; 
           </div>
         );
         return (
-          <section key={b.act.id} id={`act-${b.act.id}`}>
-            {last ? (
+          <section className={`script-act${last ? " script-act-current" : ""}`} key={b.act.id} id={`act-${b.act.id}`}>
+            {selected ? (
               <>
-                <h3>{head}</h3>
+                <header className="script-act-header"><div><span className="creative-label">{actDepthLabel(b.act.depth)}</span><h2>{b.act.title ?? "未命名幕"}</h2></div><span className={`creative-badge${b.act.status === "draft" ? " is-active" : ""}`}>{b.act.status === "draft" ? "进行中" : "已定稿"}</span></header>
+                {b.act.scene ? <p className="scene-description">{[b.act.scene.time, b.act.scene.place, b.act.scene.setting === "int" ? "室内" : b.act.scene.setting === "ext" ? "室外" : b.act.scene.setting].filter(Boolean).join(" · ")}</p> : null}
                 {body}
               </>
             ) : (
-              <Collapsible summary={head}>{body}</Collapsible>
+              <Collapsible key={`${b.act.id}-${String(selectedActId === b.act.id)}`} summary={head} defaultOpen={selectedActId === b.act.id}>{body}</Collapsible>
             )}
           </section>
         );
       })}
       {footer}
+
     </article>
   );
 }

@@ -7,7 +7,7 @@ import { useAction } from "../../shared/api/useAction";
 import { useChannelScope } from "../../shared/view/channelScope";
 
 /** 未收的线头（作者批注）：收线 = PATCH status=resolved。 */
-export function AnnotationsPanel({ currentActId }: { currentActId: string | null }) {
+export function AnnotationsPanel({ currentActId, readOnly = false }: { currentActId: string | null; readOnly?: boolean }) {
   const c = useClient();
   const { channelId, viewMode } = useChannelScope();
   const q = useAnnotations(channelId, viewMode.kind === "author");
@@ -24,7 +24,7 @@ export function AnnotationsPanel({ currentActId }: { currentActId: string | null
         itemKey={(a) => a.id}
         render={(a) => (
           <>
-            {a.text} <Button loading={resolve.isPending} onClick={() => { resolve.mutate(a.id); }}>收线</Button>
+            {a.text} {!readOnly ? <Button loading={resolve.isPending} onClick={() => { resolve.mutate(a.id); }}>收线</Button> : null}
           </>
         )}
       />

@@ -6,15 +6,15 @@ import { useNavigate } from "react-router";
 import { useConflicts } from "../../entities/channel";
 import { useActKeys, useActMutations } from "../../features/actActions";
 import { useClient } from "../../shared/api/client";
-import { blockerText } from "../../shared/i18n/errors";
 import { useAction } from "../../shared/api/useAction";
 import { useChannelScope } from "../../shared/view/channelScope";
+import { actBlockerReason } from "./actBlockerReason";
 
-const STATUS = { achieved: "達", partial: "半", missed: "未" } as const;
+const STATUS = { achieved: "已达成", partial: "部分达成", missed: "未达成" } as const;
 const CHOICES: { value: ConflictChoice; label: string }[] = [
-  { value: "keep_existing", label: "留既有的" },
-  { value: "take_new", label: "用本幕的" },
-  { value: "both_as_claim", label: "两种说法都留着，只当他这么说过" },
+  { value: "keep_existing", label: "保留既有设定" },
+  { value: "take_new", label: "采用本幕设定" },
+  { value: "both_as_claim", label: "两种说法均保留为陈述" },
   { value: "both_hold", label: "两者都成立" },
 ];
 
@@ -25,16 +25,16 @@ function CandidateRow({ cand, actKeys }: { cand: FactCandidate; actKeys: QueryKe
     successText: (r) => (r.draft_opened ? "已采纳；已开一幕整理草稿，定稿即生效" : "已采纳"),
   });
   const discard = useAction(() => c.POST(`/candidates/${cand.id}/discard`), { invalidate: actKeys });
-  const status = { pending: "", adopted: "（已采纳）", discarded: "（只留这次的演出）", conflicted: "（相抵，待裁决）" }[cand.status];
+  const status = { pending: "", adopted: "（已采纳）", discarded: "（未采纳）", conflicted: "（相抵，待裁决）" }[cand.status];
   return (
-    <div>
+    <div className="summary-candidate">
       <Badge>{cand.status === "conflicted" ? "抵" : cand.default_layer === "world" ? "世" : "此"}</Badge> {cand.statement} {status}
-      {cand.gate1_reason ? <div><small>为什么它约束未来：{cand.gate1_reason}</small></div> : null}
+      {cand.gate1_reason ? <div><small>采纳理由：{cand.gate1_reason}</small></div> : null}
       {cand.status === "pending" || cand.status === "adopted" ? (
         <div>
           <Button loading={adopt.isPending} onClick={() => { adopt.mutate("world"); }}>{terms.promote}</Button>{" "}
           <Button loading={adopt.isPending} onClick={() => { adopt.mutate("channel"); }}>{terms.layer.channel}</Button>{" "}
-          <Button loading={discard.isPending} onClick={() => { discard.mutate(); }}>不要</Button>
+          <Button loading={discard.isPending} onClick={() => { discard.mutate(); }}>不采纳</Button>
         </div>
       ) : null}
     </div>
@@ -63,35 +63,35 @@ export function SummaryOverlay({ detail, open, onClose }: { detail: ActDetail; o
     },
     { invalidate: keys, onSuccess: (r) => { onClose(); void nav(`/channels/${channelId}?branch=${r.branch.id}`); } },
   );
-  const commitReason = detail.capabilities.can_commit ? undefined : detail.capabilities.blockers.map(blockerText).join("；") || "现在还不能定稿";
+  const commitReason = actBlockerReason(detail, "commit");
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      title={`${actDepthLabel(detail.act.depth)} · 总结\u3000报告偏离，不复述剧情`}
+      title={`${actDepthLabel(detail.act.depth)} · 总结`}
       footer={
         <>
-          <p><small>定稿之后，随时可以回到这一幕换一条路——和撤销一样便宜。</small></p>
+
           <Button loading={branchOff.isPending} disabledReason={commitReason} onClick={() => { branchOff.mutate(); }}>{terms.branchFrom}</Button>{" "}
-          <Button loading={m.commit.isPending} disabledReason={commitReason} onClick={() => { m.commit.mutate(undefined, { onSuccess: onClose }); }}>{terms.commit}</Button>
+          <Button className="button-primary" loading={m.commit.isPending} disabledReason={commitReason} onClick={() => { m.commit.mutate(undefined, { onSuccess: onClose }); }}>{terms.commit}</Button>
         </>
       }
     >
       {!summary ? (
-        <p>总结还没写好。</p>
+        <p>总结尚未生成。</p>
       ) : (
         <>
           <h3>{terms.summary.achievement}</h3>
           <List items={summary.achievement} itemKey={(a) => a.goal} render={(a) => <><Badge>{STATUS[a.status]}</Badge> {a.goal}</>} />
-          <h3>{terms.summary.deviations}{"\u3000"}值得看的都在这里</h3>
+          <h3>{terms.summary.deviations}</h3>
           <List
             items={summary.deviations}
             itemKey={(d) => d.text}
             empty="没有偏离"
             render={(d) => (
               <>
-                {d.text}{"\u3000"}<small>{d.kind === "within_direction" ? "方向内，换了走法" : "方向外，自己岔出来的"}</small>{" "}
-                <Button onClick={() => { keepThread.mutate({ text: d.text, event_ids: d.evidence_event_ids }); }}>留着，记成{terms.thread}</Button>{" "}
+                {d.text}{"\u3000"}<small>{d.kind === "within_direction" ? "方向内偏离" : "方向外偏离"}</small>{" "}
+                <Button onClick={() => { keepThread.mutate({ text: d.text, event_ids: d.evidence_event_ids }); }}>记为{terms.thread}</Button>{" "}
                 <Button onClick={() => { m.redo.mutate(undefined, { onSuccess: onClose }); }}>重推这一幕</Button>
               </>
             )}
@@ -99,8 +99,8 @@ export function SummaryOverlay({ detail, open, onClose }: { detail: ActDetail; o
         </>
       )}
       <h3>{terms.summary.candidates}</h3>
-      <List items={detail.candidates} itemKey={(x) => x.id} empty="没有新冒出的设定" render={(x) => <CandidateRow cand={x} actKeys={keys} />} />
-      <h3>{terms.conflict}{"\u3000"}{terms.conflictPrompt}？</h3>
+      <List items={detail.candidates} itemKey={(x) => x.id} empty="暂无候选设定" render={(x) => <CandidateRow cand={x} actKeys={keys} />} />
+      <h3>{terms.conflict}</h3>
       <List
         items={conflicts.filter((x) => x.status === "open")}
         itemKey={(x) => x.id}

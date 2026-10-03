@@ -94,11 +94,11 @@ export function useDiagnostics(channelId: string, branch: string | undefined) {
     enabled: Boolean(branch),
   });
 }
-export function useChannelUsage(channelId: string, enabled: boolean) {
+export function useChannelUsage(channelId: string, enabled: boolean, actId?: string) {
   const c = useClient();
   return useQuery({
-    queryKey: qk.usage(channelId),
-    queryFn: () => c.GET<UsageAggregate>(`/channels/${channelId}/usage`),
+    queryKey: actId ? [...qk.usage(channelId), actId] : qk.usage(channelId),
+    queryFn: () => c.GET<UsageAggregate>(`/channels/${channelId}/usage`, { query: { act: actId } }),
     enabled,
   });
 }

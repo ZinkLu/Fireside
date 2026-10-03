@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useOpenAct } from "../../features/actActions";
 
 export function DialogueHint({ text }: { text: string }) {
-  return looksLikeDialogue(text) ? <p><small>你写的像是台词。台词由席位上的角色自己说出来——试着只留下{terms.intent}。</small></p> : null;
+  return looksLikeDialogue(text) ? <p><small>方向中可能包含台词，建议改为{terms.intent}描述。</small></p> : null;
 }
 
 /** 无草稿时：给下一幕一个方向并开幕。 */
@@ -20,8 +20,9 @@ export function OpenActForm({ branchId, seats, nameOf }: { branchId: string; sea
   const [keyAct, setKeyAct] = useState(false);
   const open = useOpenAct(branchId);
   return (
-    <fieldset>
-      <legend>给下一幕一个{terms.direction.label}</legend>
+    <fieldset className="open-act-form">
+      <legend>驱动席 · 下一幕</legend>
+
       <Select
         aria-label="方向粒度"
         value={granularity}
@@ -29,16 +30,17 @@ export function OpenActForm({ branchId, seats, nameOf }: { branchId: string; sea
         onChange={setGranularity}
       />
       <Field label="本幕方向" hint="席位上的角色看不见方向">
-        <TextArea value={text} onChange={setText} />
+        <TextArea value={text} onChange={setText} rows={4} placeholder="输入本幕要达成的目标或场景要求" />
       </Field>
       <DialogueHint text={text} />
-      <Field label="标题"><TextInput value={title} onChange={setTitle} /></Field>
+      <Field label="本幕标题 · 选填"><TextInput value={title} onChange={setTitle} placeholder="输入标题" /></Field>
       <Field label="在场">
         <MultiCheck options={characterSeats.map((s) => ({ value: s.id, label: nameOf(s) }))} value={present} onChange={setPresent} />
       </Field>
       <Toggle checked={keyAct} onChange={setKeyAct} label={`标为${terms.keyAct}`} />
       <p>
         <Button
+          className="button-primary"
           disabled={!text.trim()}
           loading={open.isPending}
           onClick={() => { open.mutate({
@@ -49,7 +51,7 @@ export function OpenActForm({ branchId, seats, nameOf }: { branchId: string; sea
             }); }
           }
         >
-          开幕
+          开幕 <span aria-hidden="true">→</span>
         </Button>
       </p>
     </fieldset>

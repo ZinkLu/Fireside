@@ -12,7 +12,7 @@ export interface ToggleProps {
 
 export function Toggle({ checked, onChange, label, description, disabled, locked }: ToggleProps) {
   return (
-    <label>
+    <label className="fs-toggle">
       <input type="checkbox" role="switch" checked={checked} disabled={disabled === true || locked === true} onChange={(e) => { onChange(e.target.checked); }} />
       {label}
       {description ? <small> {description}</small> : null}

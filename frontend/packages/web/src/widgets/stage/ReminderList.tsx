@@ -13,7 +13,7 @@ export function ReminderList({ actId, reminders }: { actId: string; reminders: R
   const shown = reminders.filter((r) => r.status === "shown");
   if (shown.length === 0) return null;
   return (
-    <section aria-label={terms.reminder}>
+    <section className="reminder-panel" aria-label={terms.reminder}>
       <h4>{terms.reminder}</h4>
       <List
         items={shown}

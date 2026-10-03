@@ -1,23 +1,30 @@
 import { isApiError } from "@fireside/api-client";
+import { lazy, Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createBrowserRouter, Link, Outlet, RouterProvider } from "react-router";
-import { AgentsPage } from "../pages/AgentsPage";
-import { ChannelSettingsPage } from "../pages/ChannelSettingsPage";
-import { ChannelWorldPage } from "../pages/ChannelWorldPage";
-import { ComparePage } from "../pages/ComparePage";
-import { ChannelExportPage, WorldExportPage } from "../pages/ExportPage";
-import { GlobalSettingsPage } from "../pages/GlobalSettingsPage";
-import { ImportPage } from "../pages/ImportPage";
-import { InsightsPage } from "../pages/InsightsPage";
-import { LinesPage } from "../pages/LinesPage";
+import { createBrowserRouter, Outlet, RouterProvider, ScrollRestoration } from "react-router";
 import { NotFoundPage } from "../pages/NotFoundPage";
-import { StagePage } from "../pages/StagePage";
 import { StudyPage } from "../pages/StudyPage";
-import { TheatrePage } from "../pages/TheatrePage";
-import { WorldPage } from "../pages/WorldPage";
 import { NoticeProvider } from "../shared/ui/NoticeProvider";
 import { ChannelLayout, ChannelScopeProvider } from "./ChannelLayout";
 import { RoleGuard } from "./RoleGuard";
+import { AppShell } from "./AppShell";
+import { Theme } from "./Theme";
+import { RouteError } from "./RouteError";
+
+const AgentsPage = lazy(() => import("../pages/AgentsPage").then((m) => ({ default: m.AgentsPage })));
+const ChannelSettingsPage = lazy(() => import("../pages/ChannelSettingsPage").then((m) => ({ default: m.ChannelSettingsPage })));
+const ChannelWorldPage = lazy(() => import("../pages/ChannelWorldPage").then((m) => ({ default: m.ChannelWorldPage })));
+const ComparePage = lazy(() => import("../pages/ComparePage").then((m) => ({ default: m.ComparePage })));
+const GlobalSettingsPage = lazy(() => import("../pages/GlobalSettingsPage").then((m) => ({ default: m.GlobalSettingsPage })));
+const ImportPage = lazy(() => import("../pages/ImportPage").then((m) => ({ default: m.ImportPage })));
+const InsightsPage = lazy(() => import("../pages/InsightsPage").then((m) => ({ default: m.InsightsPage })));
+const JoinPage = lazy(() => import("../pages/JoinPage").then((m) => ({ default: m.JoinPage })));
+const LinesPage = lazy(() => import("../pages/LinesPage").then((m) => ({ default: m.LinesPage })));
+const StagePage = lazy(() => import("../pages/StagePage").then((m) => ({ default: m.StagePage })));
+const TheatrePage = lazy(() => import("../pages/TheatrePage").then((m) => ({ default: m.TheatrePage })));
+const WorldPage = lazy(() => import("../pages/WorldPage").then((m) => ({ default: m.WorldPage })));
+const ChannelExportPage = lazy(() => import("../pages/ExportPage").then((m) => ({ default: m.ChannelExportPage })));
+const WorldExportPage = lazy(() => import("../pages/ExportPage").then((m) => ({ default: m.WorldExportPage })));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -29,20 +36,10 @@ const queryClient = new QueryClient({
   },
 });
 
-function RootLayout() {
-  return (
-    <>
-      <nav aria-label="全局">
-        <Link to="/">书房</Link> · <Link to="/import">导入</Link> · <Link to="/settings">全局设置</Link>
-      </nav>
-      <Outlet />
-    </>
-  );
-}
-
-const router = createBrowserRouter([
+const router = createBrowserRouter([{ element: <><ScrollRestoration /><Outlet /></>, errorElement: <RouteError />, children: [
   {
-    element: <RootLayout />,
+    element: <AppShell />,
+    errorElement: <RouteError />,
     children: [
       { path: "/", element: <StudyPage /> },
       { path: "/worlds/:worldId", element: <WorldPage /> },
@@ -66,14 +63,16 @@ const router = createBrowserRouter([
       { path: "*", element: <NotFoundPage /> },
     ],
   },
-  { path: "/theatre/:channelId", element: <ChannelScopeProvider><TheatrePage /></ChannelScopeProvider> },
-]);
+  { path: "/theatre/:channelId", errorElement: <RouteError />, element: <ChannelScopeProvider><TheatrePage /></ChannelScopeProvider> },
+  { path: "/join/:token", errorElement: <RouteError />, element: <JoinPage /> },
+]}]);
 
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
+      <Theme />
       <NoticeProvider>
-        <RouterProvider router={router} />
+        <Suspense fallback={<div className="app-loading" role="status">正在打开 Fireside…</div>}><RouterProvider router={router} /></Suspense>
       </NoticeProvider>
     </QueryClientProvider>
   );

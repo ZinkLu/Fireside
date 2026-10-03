@@ -1,6 +1,9 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
+import "@fireside/ui/src/styles/system.css";
+import "./app/shell.css";
+
 import { App } from "./app/App";
 
 const rootEl = document.getElementById("root");

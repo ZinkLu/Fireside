@@ -1,8 +1,9 @@
 import { useMemo, type ReactNode } from "react";
-import { authorClient, ClientContext } from "./client";
+import { clientForView, ClientContext, useGuestSession } from "./client";
 
-/** 按 asSeat 派生客户端实例；视图与客户端在同一次渲染里变化。 */
+/** Guest credentials and their bound seat are carried by REST and fetch-based SSE alike. */
 export function ClientProvider({ asSeat, children }: { asSeat?: string; children: ReactNode }) {
-  const client = useMemo(() => (asSeat ? authorClient.withAsSeat(asSeat) : authorClient), [asSeat]);
+  const guest = useGuestSession();
+  const client = useMemo(() => clientForView(asSeat, guest), [asSeat, guest]);
   return <ClientContext.Provider value={client}>{children}</ClientContext.Provider>;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 
 export interface DialogProps {
   open: boolean;
@@ -11,6 +11,7 @@ export interface DialogProps {
 
 /** 原生 <dialog> 模态：Esc 关闭、焦点陷阱由浏览器提供。 */
 export function Dialog({ open, title, onClose, children, footer, closeLabel = "关闭" }: DialogProps) {
+  const titleId = useId();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -19,11 +20,11 @@ export function Dialog({ open, title, onClose, children, footer, closeLabel = "�
     if (!open && el.open) el.close();
   }, [open]);
   return (
-    <dialog ref={ref} onClose={onClose} onCancel={onClose}>
+    <dialog aria-labelledby={title ? titleId : undefined} ref={ref} onClose={onClose} onCancel={onClose}>
       {open ? (
         <>
           <header>
-            {title ? <h2>{title}</h2> : null}
+            {title ? <h2 id={titleId}>{title}</h2> : null}
             <button type="button" onClick={onClose}>
               {closeLabel}
             </button>

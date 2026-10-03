@@ -7,7 +7,7 @@ export interface MultiCheckProps {
 /** 多选勾选框组。 */
 export function MultiCheck({ options, value, onChange }: MultiCheckProps) {
   return (
-    <span>
+    <span className="fs-multicheck">
       {options.map((o) => (
         <label key={o.value}>
           <input

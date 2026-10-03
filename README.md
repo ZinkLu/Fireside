@@ -10,7 +10,18 @@
 
 `design/`（v1.0 设计文档集）的完整实现：后端 19 个包在 [`backend/libs/`](backend/README.md)
 （运行方式、日志与配置约定见 [backend/README.md](backend/README.md)，实现约定见 [backend/CONVENTIONS.md](backend/CONVENTIONS.md)）；
-前端 `frontend/packages/{api-client,domain,ui,web}`（无样式的基础功能模块）。下文"仓库结构"描述的是旧 MVP（`backend/packages/`，已不在 workspace 中）。
+前端 `frontend/packages/{api-client,domain,ui,web}` 已实现对应的中文创作工作空间：
+
+- **书房**：世界与剧本书架、搜索、最近创作、示例安装，以及选世界 → 选写法 → 邀请角色的新故事向导。
+- **创作**：席位与稿纸舞台、推演/总结/定稿、历史幕回看、可视平行线、故事对照、诊断与角色剧场。
+- **世界**：人物和事物档案、常识与秘密设定、关系图谱、素材预览和绑定、画风与图声生成。
+- **管理**：创作助手、剧本设置、服务与模型配置、用量、导入审阅、导出预览与下载。
+- **界面**：暖白纸面与苔绿强调；浅色/深色/跟随系统、响应式导航、键盘页签、模态焦点管理、加载与失败反馈。页面按路由加载。
+
+前端运行 `cd frontend && pnpm dev`，检查 `pnpm typecheck && pnpm lint && pnpm build`。
+舞台选择的回归测试：`node --test frontend/packages/web/src/widgets/stage/stageSelection.test.mjs`（仓库根目录运行）。
+
+下文"仓库结构"描述的是旧 MVP（`backend/packages/`，已不在 workspace 中）。
 
 ## 仓库结构（旧 MVP）
 
@@ -42,46 +53,34 @@ Fireside/
 （跨域引用一律用 id）；`export` 与 `diagnosis` 读 `world` / `channel` / `timeline` / `rehearsal`；`server` 依赖全部。
 架构决策记录在 [docs/adr/](docs/adr/)。
 
-## 快速开始
+## 快速开始（当前实现）
 
-需要至少一个模型的 API key（成本落在你自己的 key 上，PRD §13.3）：
-
-```bash
-export ANTHROPIC_API_KEY=sk-ant-...   # 或 OPENAI_API_KEY
-```
-
-### 后端
+分别启动后端与前端：
 
 ```bash
 cd backend
-uv sync                       # 安装全部 workspace 包（editable）
-uv run pytest                 # 跑测试（离线，走 pydantic-ai 的 test 模型）
-uv run ruff check             # lint
-uv run uvicorn fireside_server.app:create_app --factory --reload   # 启动 API（:8000）
+uv sync
+FIRESIDE_MODEL=test uv run fireside serve --port 8000
 ```
-
-启动时若库为空则植入示例世界「雾川镇」：三个人物、六条设定（其中一条仅作者可见），
-一部编剧模式的剧本和一部跑团模式的牌局，打开界面即可推第一幕。
-
-数据存在 `backend/.data/fireside.db`（SQLite，重启不丢）；`FIRESIDE_DB` 可改路径，
-设为 `:memory:` 则只在内存里。
-
-没有 key 也能把界面流程走一遍：`FIRESIDE_MODEL=test uv run uvicorn ...`，
-或在界面的模型选择里自填 `test`（pydantic-ai 的离线测试模型，输出是占位文本）。
-
-> 如果 `uv run pytest` 报 `Failed to spawn: pytest`，是 `.venv` 在目录改名前建的、
-> 脚本 shebang 指向旧路径：`rm -rf .venv && uv sync` 即可。
-
-### 前端
 
 ```bash
 cd frontend
 pnpm install
-pnpm dev                      # 启动 web（:5173，/api 代理到 :8000）
+pnpm dev                       # :5173，/api 代理到 :8000
 ```
 
-界面右上角可选剧本、视角（作者 / 某个角色）、模型（按已配置的 key 标注可用性，也可自填任意
-`provider:model` 标识）与每幕轮数；"世界与剧本"里可以新建世界、编辑人物、开新剧本。
+在书房点击示例世界「灰港」即可开始，或通过新故事向导建立自己的世界。离线 `test` 模型用于体验完整流程，输出为占位文本；连接真实服务后可生成正式内容。服务、模型和个人偏好可在界面中配置。
+
+数据与配置位置由 `FIRESIDE_HOME` 控制，完整约定见 [后端运行说明](backend/README.md)。邀请入口为 `/join/:token`，访客身份按标签页保存，并锁定受邀席位。
+
+检查：
+
+```bash
+cd frontend
+pnpm typecheck && pnpm lint && pnpm build
+```
+
+旧 MVP 的历史实现说明如下。
 
 ## MVP 已有的链路
 

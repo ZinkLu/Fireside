@@ -1,4 +1,4 @@
-import { Button, Field, Tabs, TextArea, TextInput } from "@fireside/ui";
+import { Button, Dialog, Field, Tabs, TextArea, TextInput } from "@fireside/ui";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useEntities, useWorld } from "../entities/world";
@@ -12,84 +12,65 @@ import { EntitiesPanel } from "../widgets/EntitiesPanel";
 import { FactsPanel } from "../widgets/FactsPanel";
 import { GraphPanel } from "../widgets/GraphPanel";
 import { MediaPanel } from "../widgets/MediaPanel";
+import "../widgets/world-experience.css";
 
 type Tab = "entities" | "facts" | "graph" | "media";
+const TABS: { key: Tab; label: string }[] = [
+  { key: "entities", label: "人物与事物" }, { key: "facts", label: "世界设定" },
+  { key: "graph", label: "关系图谱" }, { key: "media", label: "素材与画风" },
+];
 
 function WorldHeader({ worldId }: { worldId: string }) {
   const c = useClient();
   const nav = useNavigate();
   const q = useWorld(worldId);
+  const entities = useEntities(worldId).data?.filter((e) => e.status !== "archived") ?? [];
   const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
-  const save = useAction(() => c.PATCH(`/worlds/${worldId}`, { body: { name, description: desc } }), {
-    invalidate: [qk.world(worldId), qk.worlds()],
+  const save = useAction(() => c.PATCH(`/worlds/${worldId}`, { body: { name: name.trim(), description: desc } }), {
+    invalidate: [qk.world(worldId), qk.worlds()], successText: "世界介绍已更新",
     onSuccess: () => { setEditing(false); },
   });
   const del = useAction(() => c.DELETE(`/worlds/${worldId}`), { invalidate: [qk.worlds()], onSuccess: () => { void nav("/"); } });
-  return (
-    <QueryState q={q}>
-      {(w) => (
-        <header>
-          <h1>{w.name} · 世界</h1>
-          {w.description ? <p>{w.description}</p> : null}
-          <p>
-            <Button
-              onClick={() => {
-                setName(w.name);
-                setDesc(w.description ?? "");
-                setEditing(!editing);
-              }}
-            >
-              改名 / 描述
-            </Button>{" "}
-            <Link to={`/?new=1&world=${w.id}`}>在此世界开一部新剧本</Link> <Link to={`/worlds/${w.id}/export`}>导出模组</Link>{" "}
-            <Link to={`/import?into=${w.id}`}>导入到这个世界</Link>{" "}
-            <Button onClick={() => { if (window.confirm("删掉这个世界？")) del.mutate(); }}>删除世界</Button>
-          </p>
-          {editing ? (
-            <div>
-              <Field label="名字"><TextInput value={name} onChange={setName} /></Field>
-              <Field label="描述"><TextArea value={desc} onChange={setDesc} /></Field>
-              <Button loading={save.isPending} onClick={() => { save.mutate(); }}>保存</Button>
-            </div>
-          ) : null}
-        </header>
-      )}
-    </QueryState>
-  );
+  return <QueryState q={q}>{(w) => <>
+    <header className="page-header world-header">
+      <div>
+        <p className="page-eyebrow"><Link to="/">书房</Link><span> / </span>世界手册</p>
+        <h1>{w.name}</h1>
+        {w.description?.trim() ? <p className="page-description">{w.description}</p> : null}
+        <div className="world-meta"><span>{entities.filter((e) => e.kind === "character").length} 位人物</span><span>{entities.filter((e) => e.kind !== "character").length} 项事物</span><span>{{ blank: "原创世界", sample: "示例世界", imported: "导入的世界", forked: "延续的世界" }[w.origin.kind]}</span></div>
+      </div>
+      <div className="world-header-actions"><Link className="button-primary" to={`/?new=1&world=${w.id}`}>新建剧本 <span aria-hidden>↗</span></Link><Button onClick={() => { setName(w.name); setDesc(w.description ?? ""); setEditing(true); }}>编辑世界</Button></div>
+    </header>
+    <div className="world-context-bar"><span>世界设定由该世界下的剧本共用。</span><div><Link to={`/import?into=${w.id}`}>导入内容</Link><Link to={`/worlds/${w.id}/export`}>导出模组 ↗</Link></div></div>
+    <Dialog open={editing} onClose={() => { setEditing(false); }} title="编辑世界介绍" footer={<div className="toolbar"><Button className="button-danger" onClick={() => { setEditing(false); setDeleting(true); }}>删除世界</Button><Button className="button-primary" disabled={!name.trim()} loading={save.isPending} onClick={() => { save.mutate(); }}>保存修改</Button></div>}>
+      <div className="world-form"><Field label="世界名称"><TextInput value={name} onChange={setName} placeholder="输入世界名称" /></Field><Field label="世界简介"><TextArea value={desc} onChange={setDesc} rows={5} /></Field></div>
+    </Dialog>
+    <Dialog open={deleting} onClose={() => { setDeleting(false); }} title={`删除「${w.name}」？`} footer={<div className="toolbar"><Button onClick={() => { setDeleting(false); }}>保留世界</Button><Button className="button-danger" loading={del.isPending} onClick={() => { del.mutate(); }}>确认删除</Button></div>}><p>这个操作无法撤销。请先导出需要保留的世界内容。</p></Dialog>
+  </>}</QueryState>;
 }
 
 export function WorldPage() {
   const { worldId = "" } = useParams();
   const [params, setParams] = useSearchParams();
   const rawTab = params.get("tab");
-  const tab: Tab = rawTab ? (rawTab as Tab) : "entities";
-  const characters = (useEntities(worldId).data ?? []).filter((e) => e.kind === "character");
+  const tab = TABS.find((t) => t.key === rawTab)?.key ?? "entities";
+  const characters = (useEntities(worldId).data ?? []).filter((e) => e.kind === "character" && e.status !== "archived");
+  const [writing, setWriting] = useState(false);
   useWorldStream(worldId);
-  return (
-    <main>
-      <WorldHeader worldId={worldId} />
-      <Tabs<Tab>
-        value={tab}
-        onChange={(t) => { setParams({ tab: t }); }}
-        items={[
-          { key: "entities", label: "人物与地点" },
-          { key: "facts", label: "设定" },
-          { key: "graph", label: "关系图" },
-          { key: "media", label: "素材" },
-        ]}
-      >
-        {tab === "entities" ? <EntitiesPanel worldId={worldId} editable /> : null}
-        {tab === "facts" ? (
-          <>
-            <HandwriteFactForm worldId={worldId} characters={characters} />
-            <FactsPanel worldId={worldId} query={{}} asSeat="author" editable />
-          </>
-        ) : null}
-        {tab === "graph" ? <GraphPanel worldId={worldId} branch={null} asSeat="author" /> : null}
-        {tab === "media" ? <MediaPanel worldId={worldId} /> : null}
-      </Tabs>
-    </main>
-  );
+  return <main className="world-page">
+    <WorldHeader worldId={worldId} />
+    <Tabs<Tab> value={tab} onChange={(t) => { setParams({ tab: t }); }} items={TABS}>
+      {tab === "entities" ? <EntitiesPanel worldId={worldId} editable /> : null}
+      {tab === "facts" ? <>
+        <div className="section-heading"><div><h2>世界设定</h2></div><Button className="button-primary" onClick={() => { setWriting(true); }}>＋ 添加设定</Button></div>
+        <FactsPanel worldId={worldId} query={{}} asSeat="author" editable />
+        <Dialog open={writing} onClose={() => { setWriting(false); }} title="添加世界设定"><HandwriteFactForm worldId={worldId} characters={characters} /></Dialog>
+      </> : null}
+      {tab === "graph" ? <GraphPanel worldId={worldId} branch={null} asSeat="author" /> : null}
+      {tab === "media" ? <MediaPanel worldId={worldId} /> : null}
+    </Tabs>
+  </main>;
 }
