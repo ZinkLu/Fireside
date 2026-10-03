@@ -51,6 +51,7 @@ class ImportCursor:
 @dataclass(frozen=True, kw_only=True)
 class PolicySnapshot:
     allow_pdf: bool = False
+    source_kind: Literal["rulebook", "novel"] = "rulebook"
 
 
 @dataclass(frozen=True, kw_only=True)

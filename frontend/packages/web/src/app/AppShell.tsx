@@ -5,6 +5,7 @@ import { useChannels } from "../entities/channel";
 import { Icon } from "../shared/ui/Icon";
 import { useViewMode } from "../shared/view/viewStore";
 import { useGuestSession } from "../shared/api/client";
+import { AuthoringProvider } from "../features/authoring/AuthoringProvider";
 
 function LibraryNavigation() {
   const channels = useChannels();
@@ -46,7 +47,7 @@ export function AppShell() {
   const isAuthor = view.kind === "author";
   const title = match ? "剧本工作台" : location.pathname.includes("worlds") ? "世界手札" : location.pathname === "/settings" ? "偏好与设置" : location.pathname === "/import" ? "导入作品" : "我的创作空间";
   if (guest) return <Navigate replace to={guest.channelId ? `/theatre/${guest.channelId}` : "/join/resume"} />;
-  return <div className={`app-shell${mobileOpen ? " nav-open" : ""}`}>
+  return <AuthoringProvider key={isAuthor ? "author" : "role"} enabled={isAuthor}><div className={`app-shell${mobileOpen ? " nav-open" : ""}`}>
     <a className="skip-link" href="#workspace">跳到内容</a>
     {mobileOpen ? <Button className="sidebar-scrim" aria-label="关闭导航" onClick={() => { setMobileOpen(false); }} /> : null}
     <aside id="app-navigation" inert={compact && !mobileOpen} className="app-sidebar" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setMobileOpen(false); }}>
@@ -59,5 +60,5 @@ export function AppShell() {
       <div id="workspace" className="workspace-content" tabIndex={-1}><Suspense fallback={<div className="query-loading" role="status"><div className="loading-line" /><div className="loading-line" /><small>正在加载…</small></div>}><Outlet /></Suspense></div>
       {location.pathname === "/" && !location.search ? <footer className="workspace-footer"><span>Fireside</span><span>Take your seat, let the story simmer.</span></footer> : null}
     </div>
-  </div>;
+  </div></AuthoringProvider>;
 }

@@ -26,6 +26,7 @@ from fireside_server.routers import (
     access,
     acts,
     agents,
+    authoring,
     channels,
     curation,
     health,
@@ -177,6 +178,7 @@ def _install_routers(app: FastAPI) -> None:
         curation.router,
         insight.router,
         agents.router,
+        authoring.router,
         transfer.router,
         # Register /media/models before the media router's /media/{asset_id} route.
         settings.router,

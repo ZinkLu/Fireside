@@ -145,6 +145,8 @@ class TestAdapter:
             logger.debug("test provider replay hit for %s", purpose)
             return text
         seed = digest(req.messages)
+        if purpose in ("authoring_chat", "authoring_generate"):
+            return _authoring_output(req, seed)
         if req.output_model is None:
             return scripted_text(purpose, seed)
         instance = generate_instance(req.output_model, lambda field, i: _field_text(purpose, seed, field, i))
@@ -181,3 +183,121 @@ def embed_vector(text: str, dim: int = EMBED_DIM) -> list[float]:
     vec = out[:dim]
     norm = math.sqrt(sum(v * v for v in vec)) or 1.0
     return [v / norm for v in vec]
+
+
+def _authoring_output(req: CompletionRequest, seed: int) -> str:
+    """离线创作模型读取真实世界上下文，返回可审阅且可应用的确定性输出。"""
+    # The test provider accepts the gateway's open JSON payload; never imports an application package.
+    payload = _authoring_payload(req)
+    sources = payload.get("sources", [])
+    citation_ids = [source["id"] for source in sources[:4]]
+    if req.purpose.value == "authoring_chat":
+        excerpts = [
+            str(source.get("label", "")) + "：" + str(source.get("excerpt", ""))[:500] for source in sources[:4]
+        ]
+        answer = "当前 Base Wiki 中的资料：\n" + "\n".join(excerpts)
+        if not sources or (len(sources) == 1 and not sources[0].get("excerpt", "")):
+            answer = "当前世界还没有词条或基础设定。可以先创建人物、地点或一条世界规则。"
+        return json.dumps({"answer": answer, "operations": [], "citation_ids": citation_ids}, ensure_ascii=False)
+    prompt = str(payload.get("prompt", ""))
+    selected = str(payload.get("selected_text", "")).strip()
+    entity_id = payload.get("entity_id")
+    kind = payload.get("kind") or "concept"
+    if not entity_id and not selected and "世界基础框架" in prompt:
+        return _authoring_framework(payload, sources, seed, citation_ids)
+    label = selected[:100] or (
+        str(payload.get("world_name", "世界"))
+        + "·"
+        + {
+            "character": "巡行者",
+            "place": "边境驿站",
+            "item": "星图碎片",
+            "faction": "档案议会",
+            "concept": "记忆契约",
+        }.get(kind, "设定")
+        + f" {seed % 10000:04}"
+    )
+    summary = f"{label}与现有世界的历史和规则相关。它为居民提供信息交换与合作的机会，也带来资源分配的分歧。"
+    if prompt:
+        summary += "\n创作要求：" + prompt[:600]
+    if entity_id:
+        operation = {"action": "update_entity", "entity_id": entity_id, "summary": summary}
+    else:
+        operation = {"action": "create_entity", "kind": kind, "name": label, "summary": summary}
+        if kind == "character":
+            operation["profile"] = {
+                "persona": "谨慎，重视承诺",
+                "voice": "说话简洁，先确认事实",
+                "motivation": "寻找失散同伴并保护自己的记录",
+                "initial_beliefs": [],
+                "play_notes": "遇到新的证据时愿意调整判断",
+            }
+    return json.dumps(
+        {
+            "answer": "已生成待审阅的词条草稿。离线测试模型的内容仅供功能验证。",
+            "operations": [operation],
+            "citation_ids": citation_ids,
+        },
+        ensure_ascii=False,
+    )
+
+
+def _authoring_framework(
+    payload: dict[str, Any], sources: list[dict[str, Any]], seed: int, citation_ids: list[str]
+) -> str:
+    """确定性 Base Wiki 框架；JSON 是测试提供方的开放线协议。"""
+    world_name = str(payload.get("world_name", "世界"))
+    place = f"边境档案站 {seed % 10000:04}"
+    faction = f"行路人议会 {seed % 10000:04}"
+    previous = next((str(source.get("excerpt", "")) for source in sources if source.get("kind") == "world"), "")
+    operations = [
+        {
+            "action": "update_world",
+            "description": previous
+            + "\n"
+            + world_name
+            + "的居民依靠跨地区传递的档案维持合作。旧记录与新证据发生冲突时，各地必须共同核验。",
+        },
+        {
+            "action": "create_entity",
+            "kind": "place",
+            "name": place,
+            "summary": "设在交通交汇处的公共档案站，保存各地通行记录，也为旅人提供短期庇护。",
+        },
+        {
+            "action": "create_entity",
+            "kind": "faction",
+            "name": faction,
+            "summary": "由各地代表组成，负责核对档案与调解边境通行争议；成员对公开记录的范围存在分歧。",
+        },
+        {
+            "action": "create_fact",
+            "statement": faction + "共同管理" + place + "。",
+            "subject": faction,
+            "predicate": "owns",
+            "object": place,
+        },
+        {"action": "create_fact", "statement": "公共档案的修改必须留下旧版本，并由来自两个不同地区的见证人签署。"},
+    ]
+    return json.dumps(
+        {
+            "answer": "已生成世界简介、地点、组织、关系和核心规则，等待审阅。离线测试模型仅供功能验证。",
+            "operations": operations,
+            "citation_ids": citation_ids,
+        },
+        ensure_ascii=False,
+    )
+
+
+def _authoring_payload(req: CompletionRequest) -> dict[str, Any]:
+    payload: dict[str, Any] = {}
+    for message in reversed(req.messages):
+        if message.role == "user":
+            try:
+                parsed = json.loads(message.content)
+            except ValueError:
+                continue
+            if isinstance(parsed, dict) and "world_id" in parsed:
+                payload = parsed
+                break
+    return payload

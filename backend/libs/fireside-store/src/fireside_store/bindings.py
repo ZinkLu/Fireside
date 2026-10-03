@@ -51,6 +51,7 @@ def _aggregates() -> list[type]:
     from fireside_access.domain.ports import AccessRepos
     from fireside_adjudication.domain.ports import AdjudicationRepos
     from fireside_agents.ports import AgentsRepos
+    from fireside_authoring.domain.ports import AuthoringRepos
     from fireside_channel.domain.ports import ChannelRepos
     from fireside_curation.domain.ports import CurationRepos
     from fireside_export.domain.ports import ExportRepos
@@ -65,6 +66,7 @@ def _aggregates() -> list[type]:
     from fireside_world.domain.ports import WorldRepos
 
     return [
+        AuthoringRepos,
         WorldRepos,
         TimelineRepos,
         ThemeRepos,
@@ -99,6 +101,7 @@ def repository_protocols(aggregate: type) -> dict[str, type]:
 
 #: 含 Service 的包：``register_services`` 逐个 import 它们的 ``application`` 包，让 Service 进 IoC 登记表。
 SERVICE_PACKAGES = (
+    "fireside_authoring.application",
     "fireside_world.application",
     "fireside_timeline.application",
     "fireside_theme.application",

@@ -19,6 +19,7 @@ from fireside_store.orm.session import collect_event, get_clock
 if TYPE_CHECKING:
     from fireside_store.repos.access import SqlInviteRepository, SqlPrincipalRepository, SqlSessionRepository
     from fireside_store.repos.agents import SqlAgentProfileRepository, SqlAgentTraceRepository
+    from fireside_store.repos.authoring import SqlAuthoringRepository
     from fireside_store.repos.caches import (
         SqlDerivedCacheRepository,
         SqlDistillCacheRepository,
@@ -72,6 +73,12 @@ class SqlRepositories:
 
     def collect(self, event: DomainEvent) -> None:
         collect_event(event)
+
+    @cached_property
+    def authoring(self) -> SqlAuthoringRepository:
+        from fireside_store.repos.authoring import SqlAuthoringRepository
+
+        return SqlAuthoringRepository()
 
     # ---- world
     @cached_property

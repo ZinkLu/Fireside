@@ -61,12 +61,19 @@ class ImportRunnerService(BaseService):
         return job
 
     async def resume_import(self, job_id: str) -> ImportJob:
-        """``POST /imports/{id}/resume``：failed（提供方不可用等）且仍有未处理块 → 回到 parsing；cursor 保留。"""
+        """``POST /imports/{id}/resume``：重试提供方中断或输出无效的块；已完成块与已采纳内容保留。"""
         job = await self.import_common_service.get_job(job_id)
         if job.status == "parsing":
             return job
-        if job.status != "failed" or job.kind not in ("rulebook", "script"):
+        retryable = job.status == "failed" or (job.status in ("proposed", "done") and job.stats.chunks_failed > 0)
+        if not retryable or job.kind not in ("rulebook", "script"):
             raise ValidationError("这次导入不需要继续", {"status": job.status})
+        failed_chunks = [chunk for chunk in await self.imports.chunks(job_id) if chunk.status == "failed"]
+        for chunk in failed_chunks:
+            await self.imports.mark_chunk(job_id, chunk.index, "pending")
+        if failed_chunks:
+            job = job.with_stats(self.clock.now(), chunks_failed=-len(failed_chunks))
+            job = replace(job, cursor=replace(job.cursor, next_chunk_index=min(chunk.index for chunk in failed_chunks)))
         if await self.imports.next_pending_chunk(job_id) is None:
             raise ValidationError("没有剩下要处理的内容", {"job_id": job_id})
         job = replace(job, error=None, finished_at=None).to("parsing", self.clock.now())

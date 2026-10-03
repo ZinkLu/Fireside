@@ -8,6 +8,7 @@ members = [
     "fireside-access",
     "fireside-adjudication",
     "fireside-agents",
+    "fireside-authoring",
     "fireside-channel",
     "fireside-cli",
     "fireside-curation",
@@ -422,6 +423,27 @@ requires-dist = [
 ]
 
 [[package]]
+name = "fireside-authoring"
+version = "0.2.0"
+source = { editable = "libs/fireside-authoring" }
+dependencies = [
+    { name = "fireside-ioc" },
+    { name = "fireside-kernel" },
+    { name = "fireside-llm" },
+    { name = "fireside-world" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fireside-ioc", editable = "libs/fireside-ioc" },
+    { name = "fireside-kernel", editable = "libs/fireside-kernel" },
+    { name = "fireside-llm", editable = "libs/fireside-llm" },
+    { name = "fireside-world", editable = "libs/fireside-world" },
+    { name = "pydantic", specifier = ">=2.9.0" },
+]
+
+[[package]]
 name = "fireside-channel"
 version = "0.2.0"
 source = { editable = "libs/fireside-channel" }
@@ -724,6 +746,7 @@ dependencies = [
     { name = "fireside-access" },
     { name = "fireside-adjudication" },
     { name = "fireside-agents" },
+    { name = "fireside-authoring" },
     { name = "fireside-channel" },
     { name = "fireside-curation" },
     { name = "fireside-export" },
@@ -753,6 +776,7 @@ requires-dist = [
     { name = "fireside-access", editable = "libs/fireside-access" },
     { name = "fireside-adjudication", editable = "libs/fireside-adjudication" },
     { name = "fireside-agents", editable = "libs/fireside-agents" },
+    { name = "fireside-authoring", editable = "libs/fireside-authoring" },
     { name = "fireside-channel", editable = "libs/fireside-channel" },
     { name = "fireside-curation", editable = "libs/fireside-curation" },
     { name = "fireside-export", editable = "libs/fireside-export" },
@@ -786,6 +810,7 @@ dependencies = [
     { name = "fireside-access" },
     { name = "fireside-adjudication" },
     { name = "fireside-agents" },
+    { name = "fireside-authoring" },
     { name = "fireside-channel" },
     { name = "fireside-curation" },
     { name = "fireside-export" },
@@ -814,6 +839,7 @@ requires-dist = [
     { name = "fireside-access", editable = "libs/fireside-access" },
     { name = "fireside-adjudication", editable = "libs/fireside-adjudication" },
     { name = "fireside-agents", editable = "libs/fireside-agents" },
+    { name = "fireside-authoring", editable = "libs/fireside-authoring" },
     { name = "fireside-channel", editable = "libs/fireside-channel" },
     { name = "fireside-curation", editable = "libs/fireside-curation" },
     { name = "fireside-export", editable = "libs/fireside-export" },

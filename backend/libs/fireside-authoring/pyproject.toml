@@ -1,0 +1,14 @@
+[project]
+name = "fireside-authoring"
+version = "0.2.0"
+description = "世界观构建与作者创作助手"
+requires-python = ">=3.12"
+dependencies = ["fireside-ioc", "fireside-kernel", "fireside-world", "fireside-llm", "pydantic>=2.9.0"]
+[tool.uv.sources]
+fireside-ioc = { workspace = true }
+fireside-kernel = { workspace = true }
+fireside-world = { workspace = true }
+fireside-llm = { workspace = true }
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"

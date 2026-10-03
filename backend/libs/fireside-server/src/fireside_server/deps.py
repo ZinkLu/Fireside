@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from fireside_access.application import AuthorizeService, InviteService, ViewResolverService
     from fireside_adjudication.application import AdjudicationService
     from fireside_agents.application import AgentProfileService, AgentTemplateService
+    from fireside_authoring.application import AuthoringService
     from fireside_channel.application import ChannelEventService, ChannelQueryService, ChannelService
     from fireside_curation.application import (
         AnnotationService,
@@ -475,3 +476,9 @@ async def theme_service(c: Container = Depends(get_container)) -> ThemeService:
     from fireside_theme.application import ThemeService
 
     return await c.load(ThemeService)
+
+
+async def authoring_service(c: Container = Depends(get_container)) -> AuthoringService:
+    from fireside_authoring.application import AuthoringService
+
+    return await c.load(AuthoringService)

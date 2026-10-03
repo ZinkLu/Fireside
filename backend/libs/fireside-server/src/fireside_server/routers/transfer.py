@@ -131,7 +131,7 @@ async def preview(
 
 
 async def _read_upload(file: UploadFile, limit_mb: int) -> bytes:
-    data = await file.read()
+    data = await file.read(limit_mb * 1024 * 1024 + 1)
     if len(data) > limit_mb * 1024 * 1024:
         raise PreconditionFailed(ErrorCode.E_PAYLOAD_TOO_LARGE, "文件太大了")
     return data
@@ -182,6 +182,32 @@ async def import_rulebook(
             name=name,
             pdf=c.pdf_extractor,
             files=c.import_files,
+        )
+    _submit_import(c, job.id, "rulebook")
+    return j(job)
+
+
+@router.post("/imports/novel", status_code=202, operation_id="transfer_import_novel")
+async def import_novel(
+    file: UploadFile = File(...),
+    into_world_id: str | None = Form(None),
+    name: str | None = Form(None),
+    c: Container = Depends(get_container),
+    rulebooks: RulebookImportService = Depends(rulebook_import_service),
+    _: View = Depends(author_view),
+) -> dict[str, Any]:
+    """小说/世界资料复用可恢复的分块导入，抽取提示与原始资料类型随 job 持久化。"""
+    data = await _read_upload(file, c.config.import_.max_upload_mb)
+    async with write(c):
+        job = await rulebooks.start_rulebook_import(
+            data,
+            filename=file.filename or "novel.txt",
+            config=c.config.import_,
+            into_world_id=into_world_id,
+            name=name,
+            pdf=c.pdf_extractor,
+            files=c.import_files,
+            source_kind="novel",
         )
     _submit_import(c, job.id, "rulebook")
     return j(job)

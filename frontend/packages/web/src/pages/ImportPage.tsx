@@ -10,6 +10,7 @@ import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
 import { ConfirmButton } from "../shared/ui/ConfirmButton";
+import { useAuthoring } from "../features/authoring/context";
 import { QueryState } from "../shared/ui/QueryState";
 
 const RUNNING = ["uploaded", "parsing", "accepting"];
@@ -27,6 +28,7 @@ function ExistingFact({ id }: { id: string }) {
 
 function ImportReview({ jobId }: { jobId: string }) {
   const c = useClient();
+  const openAssistant = useAuthoring();
   const qc = useQueryClient();
   const [cursor, setCursor] = useState<string | undefined>();
   const [pages, setPages] = useState<(string | undefined)[]>([]);
@@ -58,8 +60,10 @@ function ImportReview({ jobId }: { jobId: string }) {
       <div className="section-heading"><div><h2>审阅导入内容</h2></div><Badge>{STATUS_LABELS[job.status]}</Badge></div>
       <div className="stat-grid"><div className="stat-card"><span className="muted">阅读进度</span><strong>{job.stats?.chunks_done ?? 0} / {job.stats?.chunks_total ?? 0}</strong><small>段落</small></div><div className="stat-card"><span className="muted">已收录</span><strong>{job.counts?.accepted ?? job.stats?.items_accepted ?? 0}</strong><small>条内容</small></div><div className="stat-card"><span className="muted">待审阅</span><strong>{totalPending}</strong><small>条内容</small></div></div>
       {RUNNING.includes(job.status) ? <Banner tone="info">正在提取人物与设定。进度会自动更新，刷新页面后也可以继续查看。</Banner> : null}
+      {(job.stats?.chunks_failed ?? 0) > 0 ? <Banner tone="danger" action={<Button loading={resume.isPending} disabled={RUNNING.includes(job.status)} onClick={() => { resume.mutate(); }}>重试失败段落</Button>}>有 {job.stats?.chunks_failed} 段未完成提取，当前结果不包含这些内容。</Banner> : null}
       {job.status === "failed" ? <Banner tone="danger" action={<Button loading={resume.isPending} onClick={() => { resume.mutate(); }}>继续读取</Button>}>{job.error?.message ?? "读取暂时中断，已完成的进度会保留。"}</Banner> : null}
       {job.status === "done" ? <Banner tone="info" action={job.world_id ? <Link to={`/worlds/${job.world_id}`}>查看世界 →</Link> : undefined}>这次导入已完成。{job.hint ?? ""}</Banner> : null}
+      {job.world_id && (job.status === "done" || job.status === "proposed") ? <div className="toolbar"><Link to={`/worlds/${job.world_id}?tab=build`}>打开世界构建模式</Link><Button onClick={() => { openAssistant({ worldId: job.world_id ?? undefined, mode: "edit", prompt: "请检查已经导入基础 Wiki 的内容，并补充缺失的人物、背景或规则。我会在联网补充中填写要搜索的关键词。" }); }}>AI 补充世界资料</Button></div> : null}
       {job.status === "done" && job.channel_id ? <p><Link className="button-primary" to={`/channels/${job.channel_id}`}>打开导入的剧本</Link></p> : null}
       {job.self_check?.unexplained?.length ? <Collapsible  summary={<>有 {job.self_check.unexplained.length} 处信息流向需要你确认</>}><ul>{job.self_check.unexplained.map((note, index) => <li key={index}>{note}</li>)}</ul></Collapsible> : null}
       {job.status === "done" && job.world_id && !job.channel_id ? <p><Link className="button-primary" to={`/?new=1&world=${job.world_id}`}>新建剧本</Link></p> : null}
@@ -92,7 +96,7 @@ export function ImportPage() {
   const allowPdf = Boolean((policy.data?.import as { allow_pdf?: boolean } | undefined)?.allow_pdf);
   const [into, setInto] = useState(params.get("into") ?? "");
   const [name, setName] = useState("");
-  const [kind, setKind] = useState<"module" | "rulebook" | "script">("module");
+  const [kind, setKind] = useState<"module" | "rulebook" | "script" | "novel">(params.get("kind") === "novel" ? "novel" : "module");
   const [file, setFile] = useState<File | null>(null);
   const jobId = params.get("job");
   const upload = useAction((selected: File) => {
@@ -105,11 +109,11 @@ export function ImportPage() {
     <header className="page-header"><div><h1>导入</h1></div><Link to="/">返回书房</Link></header>
     <section className="panel">
       <div className="section-heading"><div><h2>导入类型</h2></div></div>
-      <div className="card-grid">{([{ value: "module", title: "世界模组", description: "导入世界、人物与设定。", hint: "JSON / ZIP" }, { value: "rulebook", title: "规则书与设定集", description: "提取人物与设定，审阅后收录。", hint: "Markdown / TXT / JSON" }, { value: "script", title: "剧本文本", description: "从文本提取人物、场次与事件。", hint: "Markdown / TXT / JSON" }] as const).map((item) => <Button key={item.value} type="button" className="choice-card" aria-pressed={kind === item.value} disabled={upload.isPending} onClick={() => { setKind(item.value); setFile(null); }}><strong>{item.title}</strong><p>{item.description}</p><small>{item.hint}</small></Button>)}</div>
+      <div className="card-grid">{([{ value: "novel", title: "小说与世界资料", description: "分段提取人物、关系与世界规则，核对原文后收录。", hint: "Markdown / TXT / JSON" }, { value: "module", title: "世界模组", description: "导入世界、人物与设定。", hint: "JSON / ZIP" }, { value: "rulebook", title: "规则书与设定集", description: "提取人物与设定，审阅后收录。", hint: "Markdown / TXT / JSON" }, { value: "script", title: "剧本文本", description: "从文本提取人物、场次与事件。", hint: "Markdown / TXT / JSON" }] as const).map((item) => <Button key={item.value} type="button" className="choice-card" aria-pressed={kind === item.value} disabled={upload.isPending} onClick={() => { setKind(item.value); setFile(null); }}><strong>{item.title}</strong><p>{item.description}</p><small>{item.hint}</small></Button>)}</div>
       <QueryState q={worlds}>{(items) => <div className="form-grid"><Field label="收录到" hint="选择已有世界时，设定冲突会在审阅中标出。"><Select value={into} placeholder="创建一个新世界" options={items.map((w) => ({ value: w.id, label: w.name }))} onChange={setInto} disabled={upload.isPending} /></Field>{kind !== "module" ? <Field label={kind === "script" ? "剧本名称（可选）" : "世界名称（可选）"}><TextInput value={name} onChange={setName} placeholder="留空时从文件生成" disabled={upload.isPending} /></Field> : null}</div>}</QueryState>
       <FilePicker key={kind} label="选择导入文件" value={file} hint={file ? `${(file.size / 1024).toFixed(0)} KB · 已选择` : `支持 ${accept.replaceAll(",", " / ")}`} accept={accept} disabled={upload.isPending} onChange={setFile} />
       {!validFile ? <Banner tone="danger">这个文件格式不适用于当前导入方式，请重新选择。</Banner> : null}
-      {kind === "rulebook" ? <p className="muted">请使用自己的材料或开放授权的规则书。{!allowPdf ? "当前安装支持文字文件，PDF 请先转换为文字。" : "当前安装已启用 PDF 读取。"} 内容提取会调用文字服务。</p> : null}
+      {kind === "rulebook" || kind === "novel" ? <p className="muted">文本会分段提交给已配置的 AI 服务，生成结果需审阅后收录。{!allowPdf ? "当前安装支持文字文件，PDF 请先转换为文字。" : "当前安装已启用 PDF 读取。"} 内容提取会调用文字服务。</p> : null}
       <div className="toolbar"><Button className="button-primary" disabled={!file || !validFile} loading={upload.isPending} onClick={() => { if (file) upload.mutate(file); }}>{kind === "module" ? "载入世界模组" : "开始导入"}</Button></div>
     </section>
     {jobId ? <ImportReview key={jobId} jobId={jobId} /> : null}

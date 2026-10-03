@@ -14,11 +14,14 @@ import { EntitiesPanel } from "../widgets/EntitiesPanel";
 import { FactsPanel } from "../widgets/FactsPanel";
 import { GraphPanel } from "../widgets/GraphPanel";
 import { MediaPanel } from "../widgets/MediaPanel";
+import { WorldBuilder } from "../features/authoring/WorldBuilder";
+import { useAuthoring } from "../features/authoring/context";
 import "../widgets/world-experience.css";
 import "../widgets/wiki/wiki.css";
 
-type Tab = "entities" | "facts" | "graph" | "media";
+type Tab = "build" | "entities" | "facts" | "graph" | "media";
 const TABS: { key: Tab; label: string }[] = [
+  { key: "build", label: "构建模式" },
   { key: "entities", label: "人物与事物" }, { key: "facts", label: "基础设定" },
   { key: "graph", label: "关系图谱" }, { key: "media", label: "素材与画风" },
 ];
@@ -60,16 +63,18 @@ export function WorldPage() {
   const { worldId = "" } = useParams();
   const [params, setParams] = useSearchParams();
   const rawTab = params.get("tab");
-  const tab = TABS.find((t) => t.key === rawTab)?.key ?? "entities";
+  const tab = TABS.find((t) => t.key === rawTab)?.key ?? "build";
+  const openAssistant = useAuthoring();
   const characters = (useEntities(worldId).data ?? []).filter((e) => e.kind === "character" && e.status !== "archived");
   const [writing, setWriting] = useState(false);
   useWorldStream(worldId);
   return <main className="world-page wiki-page">
     <WorldHeader worldId={worldId} />
     <Tabs<Tab> value={tab} onChange={(t) => { setParams((p) => { p.set("tab", t); return p; }); }} items={TABS}>
+      {tab === "build" ? <WorldBuilder key={worldId} worldId={worldId} /> : null}
       {tab === "entities" ? <EntitiesPanel key={worldId} worldId={worldId} editable layer="world" /> : null}
       {tab === "facts" ? <>
-        <div className="section-heading"><div><h2>基础设定</h2></div><Button className="button-primary" onClick={() => { setWriting(true); }}>＋ 添加设定</Button></div>
+        <div className="section-heading"><div><h2>基础设定</h2></div><div className="toolbar"><Button onClick={() => { openAssistant({ worldId, mode: "edit", prompt: "请根据已有世界资料补充基础设定，包括规则、背景与限制。" }); }}>AI 补充设定</Button><Button className="button-primary" onClick={() => { setWriting(true); }}>＋ 添加设定</Button></div></div>
         <FactsPanel key={worldId} worldId={worldId} query={{ layer: "world" }} asSeat="author" editable showLayer={false} />
         <Dialog open={writing} onClose={() => { setWriting(false); }} title="添加世界设定"><HandwriteFactForm worldId={worldId} characters={characters} /></Dialog>
       </> : null}

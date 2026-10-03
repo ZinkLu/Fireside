@@ -42,6 +42,7 @@ EntityKindLit = Literal["character", "place", "item", "faction", "concept"]
 
 @dataclass(frozen=True, kw_only=True)
 class ExtractionContext:
+    source_kind: Literal["rulebook", "novel"] = "rulebook"
     world_name: str = ""
     known_entities: tuple[str, ...] = ()
     predicates: tuple[str, ...] = PREDICATES
@@ -58,6 +59,11 @@ class ExtractedProfile(BaseModel):
     play_notes: str = ""
 
 
+class SourceSpan(BaseModel):
+    start: int = 0
+    end: int = 0
+
+
 class ExtractedEntity(BaseModel):
     kind: EntityKindLit
     name: str = Field(min_length=1)
@@ -65,6 +71,7 @@ class ExtractedEntity(BaseModel):
     summary: str = ""
     attributes: dict[str, str] = Field(default_factory=dict)
     profile: ExtractedProfile | None = None
+    source_span: SourceSpan | None = None
 
 
 class ExtractedTriple(BaseModel):
@@ -73,11 +80,6 @@ class ExtractedTriple(BaseModel):
     object_name: str | None = None
     literal: str | None = None
     qualifier: str | None = None
-
-
-class SourceSpan(BaseModel):
-    start: int = 0
-    end: int = 0
 
 
 class ExtractedFact(BaseModel):

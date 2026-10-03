@@ -36,6 +36,9 @@ async def test_legacy_database_upgrades_and_stamps(tmp_path, monkeypatch):
     conn.execute("DROP TABLE alembic_version")
     conn.execute("DROP TABLE agent_profiles")
     conn.execute("DROP TABLE agent_traces")
+    conn.execute("DROP TABLE authoring_messages")
+    conn.execute("DROP TABLE authoring_proposals")
+    conn.execute("DROP TABLE authoring_sessions")
     conn.execute("DROP TABLE story_themes")
     conn.execute("DROP TABLE theme_templates")
     conn.execute(
@@ -52,11 +55,13 @@ async def test_legacy_database_upgrades_and_stamps(tmp_path, monkeypatch):
     db = Database(old)
     report = await db.migrate()
     assert report.stamped_legacy and report.backup
-    assert report.applied and report.applied[-1] == "0003_story_themes"
+    assert report.applied and report.applied[-1] == "0004_world_authoring"
     conn = sqlite3.connect(old)
-    assert conn.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0003_story_themes"
+    assert conn.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0004_world_authoring"
     assert conn.execute("SELECT count(*) FROM theme_templates").fetchone()[0] == 0
     assert conn.execute("SELECT count(*) FROM story_themes").fetchone()[0] == 0
+    for table in ("authoring_sessions", "authoring_messages", "authoring_proposals"):
+        assert conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
     cols = {r[1] for r in conn.execute("PRAGMA table_info(agent_profiles)")}
     assert {"model", "key_act_model"} <= cols
     assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"

@@ -156,12 +156,14 @@ class Container(ApplicationContainer):
 
     def _bind_infrastructure(self) -> None:
         from fireside_access.config import AccessConfig
+        from fireside_authoring.config import AuthoringConfig
         from fireside_kernel.blobs import BlobStore
         from fireside_media.config import MediaConfig
         from fireside_media.domain.ports import AudioProbe, ImageProbe, MediaGateway, MediaQuoteEstimator, TextGateway
 
         self.bind_instance(FiresideConfig, self.config)
         self.bind_instance(AccessConfig, self.config.access)
+        self.bind_instance(AuthoringConfig, self.config.authoring)
         self.bind_instance(MediaConfig, self.config.media)
         self.bind_instance(Gateway, self.gateway)
         self.bind_instance(TextGateway, self.gateway)

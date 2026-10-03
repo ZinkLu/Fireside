@@ -22,6 +22,16 @@
 前端运行 `cd frontend && pnpm dev`，检查 `pnpm typecheck && pnpm lint && pnpm build`。
 舞台选择的回归测试：`node --test frontend/packages/web/src/widgets/stage/stageSelection.test.mjs`（仓库根目录运行）。
 
+## 世界观构建与创作助手
+
+书房可直接新建空白世界；世界页的「构建」支持 AI 起草、小说/世界资料导入、资料查询与关系补全。词条编辑器与基础 Wiki 支持选中文字生成关联词条。
+
+全局「创作助手」（`Cmd/Ctrl + Shift + K`）按世界保存会话。查询模式只读；修改先生成可审阅提案，支持修改内容、逐项采纳、拒绝、继续调整和刷新恢复。采纳时校验世界与提案版本。所有变更写入 Base Wiki。
+
+小说导入复用分块任务，保存章节/原文出处，可重试中断或失败段落。联网补充默认使用 Wikipedia 百科检索；`authoring.web_search.provider=brave` 与 `FIRESIDE_PROVIDER_BRAVE_KEY` 可启用全网检索。联网开关开启后只发送单独填写的搜索词。图像和声音继续使用现有素材生成服务。
+
+产品流程见 [世界观构建设计](design/20-frontend/10-world-authoring.md)，接口和配置见 [Authoring 后端](design/10-backend/21-authoring.md)。`FIRESIDE_MODEL=test` 可离线检查完整交互，但生成内容为测试示例；正式创作需在设置中配置文字模型。
+
 下文"仓库结构"描述的是旧 MVP（`backend/packages/`，已不在 workspace 中）。
 
 ## 仓库结构（旧 MVP）

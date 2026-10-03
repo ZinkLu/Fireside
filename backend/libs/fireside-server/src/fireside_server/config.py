@@ -14,6 +14,7 @@ from typing import Any, Literal
 from fireside_access.config import AccessConfig
 from fireside_adjudication.config import AdjudicationConfig
 from fireside_agents.config import AgentsConfig
+from fireside_authoring.config import AuthoringConfig
 from fireside_channel.config import ChannelConfig
 from fireside_export.config import ExportConfig
 from fireside_import.config import ImportConfig
@@ -105,6 +106,7 @@ class FiresideConfig(BaseModel):
     media: MediaConfig = Field(default_factory=MediaConfig)
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
     agents: AgentsConfig = Field(default_factory=AgentsConfig)
+    authoring: AuthoringConfig = Field(default_factory=AuthoringConfig)
     insight: InsightConfig = Field(default_factory=InsightConfig)
     rehearsal: RehearsalConfig = Field(default_factory=RehearsalConfig)
     channel: ChannelConfig = Field(default_factory=ChannelConfig)
@@ -175,7 +177,7 @@ preferences:
   currency: CNY
   fx_rate: 7.2
   language: zh-CN
-llm:
+llm: {}
   # 这里只管"连得上"：提供方、端点、限流。用哪个模型在界面上选：
   #   设置 · 缺省模型（缺省 / 便宜 / 嵌入）与 设置 · Agent 角色模板；每部剧本的 Agent 页面还能再覆盖。
   # model: test        # 开发 / CI：强制所有调用走离线测试模型；也可用环境变量 FIRESIDE_MODEL=test

@@ -11,6 +11,7 @@ export const errorTexts: Record<string, string> = {
   E_IMMUTABLE: "这项内容已经写定，不能改写",
   E_TIP_MOVED: "这一幕所在的平行线已经往前走了，请回到最新一幕",
   E_THEME_CONFLICT: "主题已在其他页面更新。请重新载入最新主题后再保存，当前微调仍保留在预览中。",
+  E_AUTHORING_CONFLICT: "世界资料或提案已更新，请重新载入最新提案后审阅，或基于最新资料重新生成。",
   E_DRAFT_EXISTS: "这条线上已经有一幕在写了",
   E_RUN_ACTIVE: "这条线正在推演，等它收笔再来",
   E_RUN_NOT_AWAITING: "这一回合已经过去了",

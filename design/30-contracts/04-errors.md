@@ -13,6 +13,7 @@ HTTP 响应体为 RFC 9457 problem+json，`code` 字段取下表；前端按 `co
 | `E_IMMUTABLE` | 409 | 试图改写不可变内容（fact 的语句 / 三元组、定稿幕的事件与记录、素材的出处与内容）| world / media / store |
 | `E_TIP_MOVED` | 409 | 定稿时分支 tip 已不是本幕父幕 | timeline |
 | `E_THEME_CONFLICT` | 409 | 主题已被更新，提交的版本号过期；保留预览草稿并提示载入最新主题 | theme |
+| `E_AUTHORING_CONFLICT` | 409 | 世界观或提案已变更，需重新审阅；已处理的提案不能重复修改 | authoring |
 | `E_DRAFT_EXISTS` | 409 | 分支已有草稿 | timeline |
 | `E_RUN_ACTIVE` | 409 | 该分支已有活动 run，或定稿时仍有 run；素材生成作业达到每世界活动上限 | rehearsal / media |
 | `E_RUN_NOT_AWAITING` | 409 | 人类出手但 run 不在等待该席位 | rehearsal |

@@ -16,7 +16,7 @@ import logging
 import re
 from dataclasses import dataclass, replace
 from pathlib import PurePath
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
@@ -35,6 +35,7 @@ from fireside_import.domain.job import (
     ImportJob,
     ImportMode,
     ItemConflict,
+    PolicySnapshot,
     ProposedEntity,
     ProposedFact,
     StructuredByName,
@@ -51,6 +52,11 @@ logger = logging.getLogger(__name__)
 
 TEXT_EXTS = frozenset({"md", "markdown", "txt", "json"})
 _HEADING = re.compile(r"^(#{1,4})\s+(.+?)\s*#*\s*$")
+_CHAPTER = re.compile(
+    r"^\s*(第[零一二三四五六七八九十百千万两0-9]+[章节卷部回]\s*.{0,80}"
+    r"|(?:Chapter|Part)\s+[0-9IVXLC]+(?:[ .:—-].{0,80})?)\s*$",
+    re.IGNORECASE,
+)
 _SENTENCE = re.compile(r"(?<=[。！？!?；;])|(?<=\.)\s")
 
 
@@ -99,7 +105,14 @@ def _split_sections(text: str) -> list[tuple[tuple[str, ...], list[str]]]:
     cur_path: tuple[str, ...] = ()
     for line in text.replace("\r\n", "\n").split("\n"):
         m = _HEADING.match(line)
-        if m:
+        chapter = _CHAPTER.match(line)
+        if chapter and not m:
+            if any(x.strip() for x in cur):
+                sections.append((cur_path, cur))
+            path = [(1, chapter.group(1))]
+            cur_path = (chapter.group(1),)
+            cur = []
+        elif m:
             if any(x.strip() for x in cur):
                 sections.append((cur_path, cur))
             level = len(m.group(1))
@@ -185,6 +198,7 @@ class RulebookImportService(BaseService):
         pdf: PdfTextExtractor | None = None,
         files: FileStore | None = None,
         allow_pdf: bool | None = None,
+        source_kind: Literal["rulebook", "novel"] = "rulebook",
     ) -> ImportJob:
         config = config or ImportConfig()
         ext = check_upload(filename, data, config, allow_pdf=allow_pdf)
@@ -218,6 +232,7 @@ class RulebookImportService(BaseService):
             allow_pdf=pdf_allowed,
             title=name,
         )
+        job = replace(job, policy_snapshot=PolicySnapshot(allow_pdf=pdf_allowed, source_kind=source_kind))
         if into_world_id:
             await self.world_service.get_world(into_world_id)
             world_id = into_world_id
@@ -297,6 +312,7 @@ class RulebookImporter(BaseService):
             if it.entity and it.status in ("proposed", "accepted")
         ]
         ctx = ExtractionContext(
+            source_kind=job.policy_snapshot.source_kind,
             world_name=w.name,
             known_entities=tuple(dict.fromkeys(known)),
             section_path=chunk.section_path,
@@ -399,7 +415,9 @@ class RulebookImporter(BaseService):
                 if e.profile
                 else None,
             )
-            items.append(make_item(job, now, entity=p, chunk_index=chunk.index))
+            items.append(
+                make_item(job, now, entity=p, chunk_index=chunk.index, source_excerpt=_excerpt(chunk, e.source_span))
+            )
         new_names = NameIndex(await self.entities.list(world_id))  # 仅已落库实体用于冲突判断
         for f in out.facts:
             sb = None

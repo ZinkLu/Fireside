@@ -61,7 +61,7 @@ class LlmExtractor:
         return result
 
     async def extract_rulebook(self, chunk_text: str, ctx: ExtractionContext) -> RulebookExtraction:
-        system = load_prompt("rulebook").format(
+        system = load_prompt(ctx.source_kind).format(
             predicates="、".join(ctx.predicates),
             known_entities="、".join(ctx.known_entities) or "（无）",
             section_path=" / ".join(ctx.section_path) or "（无）",

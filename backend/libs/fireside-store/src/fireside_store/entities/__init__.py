@@ -2,6 +2,7 @@
 
 from fireside_store.entities.access import InviteEntity, PrincipalEntity, SessionEntity
 from fireside_store.entities.agents import AgentProfileEntity, AgentTraceEntity
+from fireside_store.entities.authoring import AuthoringMessageEntity, AuthoringProposalEntity, AuthoringSessionEntity
 from fireside_store.entities.caches import DerivedCacheEntity, DistillCacheEntity, MonologueCacheEntity
 from fireside_store.entities.channel import (
     ChannelEntity,
@@ -40,6 +41,9 @@ from fireside_store.entities.world import (
 from fireside_store.orm.base import Base
 
 __all__ = [
+    "AuthoringMessageEntity",
+    "AuthoringProposalEntity",
+    "AuthoringSessionEntity",
     "ActEntity",
     "ActRecordEntity",
     "AdvanceTaskEntity",

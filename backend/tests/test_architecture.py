@@ -11,7 +11,7 @@ LAYERS = [
     {"fireside_cli"},
     {"fireside_server"},
     {"fireside_store"},
-    {"fireside_rehearsal", "fireside_export", "fireside_import", "fireside_media"},
+    {"fireside_rehearsal", "fireside_export", "fireside_import", "fireside_media", "fireside_authoring"},
     {
         "fireside_memory",
         "fireside_agents",
@@ -41,6 +41,7 @@ ALLOWED_EXTRA = {
     ("fireside_agents", "fireside_llm"),
 }
 DOMAIN = [
+    "fireside_authoring",
     "fireside_world",
     "fireside_theme",
     "fireside_timeline",
@@ -201,6 +202,9 @@ async def test_tables_are_classified(tmp_path):
     metadata = {"fact_candidates", "conflicts", "reminders", "annotations", "fact_references", "agent_profiles"}
     ledger_cache = {"llm_usage", "distill_cache", "monologue_cache", "embedding_cache", "derived_cache", "agent_traces"}
     jobs_access = {
+        "authoring_sessions",
+        "authoring_messages",
+        "authoring_proposals",
         "exports",
         "imports",
         "import_items",

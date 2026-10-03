@@ -7,6 +7,8 @@ from typing import Final
 
 
 class Purpose(StrEnum):
+    authoring_chat = "authoring_chat"
+    authoring_generate = "authoring_generate"
     actor_turn = "actor_turn"
     director_instruct = "director_instruct"
     narrator = "narrator"
