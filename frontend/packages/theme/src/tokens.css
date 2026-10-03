@@ -22,6 +22,13 @@
   --fs-color-accent-border: #c8cfc5;
   --fs-color-focus: #536b54;
   --fs-color-focus-ring: #536b5440;
+  --fs-color-graph-event: var(--fs-color-accent);
+  --fs-color-graph-entity: var(--fs-color-info);
+  --fs-color-graph-relation: var(--fs-color-accent);
+  --fs-color-graph-participation: var(--fs-color-info);
+  --fs-color-graph-temporal: var(--fs-color-muted);
+  --fs-color-graph-edge: var(--fs-color-muted);
+  --fs-color-graph-focus: var(--fs-color-focus);
   --fs-color-selection: #536b54;
   --fs-color-selection-text: #ffffff;
   --fs-color-private: #eeefef;
@@ -63,6 +70,8 @@
   --fs-control-height: 40px;
   --fs-duration-fast: 150ms;
   --fs-duration-normal: 220ms;
+  --fs-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --fs-ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
   --fs-background-color: #f8f7f4;
   --fs-background-image: none;
   --fs-background-size: cover;
@@ -184,6 +193,13 @@
   --fs-color-accent-border: #515b4b;
   --fs-color-focus: #a6bb96;
   --fs-color-focus-ring: #a6bb9640;
+  --fs-color-graph-event: var(--fs-color-accent);
+  --fs-color-graph-entity: var(--fs-color-info);
+  --fs-color-graph-relation: var(--fs-color-accent);
+  --fs-color-graph-participation: var(--fs-color-info);
+  --fs-color-graph-temporal: var(--fs-color-muted);
+  --fs-color-graph-edge: var(--fs-color-muted);
+  --fs-color-graph-focus: var(--fs-color-focus);
   --fs-color-selection: #a6bb96;
   --fs-color-selection-text: #20241f;
   --fs-color-private: #363c38;
@@ -225,6 +241,8 @@
   --fs-control-height: 40px;
   --fs-duration-fast: 150ms;
   --fs-duration-normal: 220ms;
+  --fs-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --fs-ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
   --fs-background-color: #262a25;
   --fs-background-image: none;
   --fs-background-size: cover;

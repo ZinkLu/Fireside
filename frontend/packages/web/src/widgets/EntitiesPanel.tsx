@@ -38,7 +38,7 @@ function EntityEditor({ entity, onClose }: { entity: Entity; onClose: () => void
   const [summary, setSummary] = useState(entity.summary ?? "");
   const [profile, setProfile] = useState<CharacterProfile>(entity.profile ?? {});
   const [beliefs, setBeliefs] = useState((entity.profile?.initial_beliefs ?? []).join("\n"));
-  const keys = [["entities", entity.world_id], ["worlds"], ["world", entity.world_id], ["graph", entity.world_id]];
+  const keys = [["entities", entity.world_id], ["worlds"], ["world", entity.world_id], ["graph", entity.world_id], ["eventGraph"]];
   const save = useAction(() => c.PATCH(`/entities/${entity.id}`, { body: {
     name: name.trim(), aliases: aliases.split(/[、,，\n]/).map((a) => a.trim()).filter(Boolean), summary,
     ...(entity.kind === "character" ? { profile: { ...profile, initial_beliefs: beliefs.split("\n").map((b) => b.trim()).filter(Boolean) } } : {}),

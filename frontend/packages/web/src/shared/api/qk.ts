@@ -1,4 +1,5 @@
 // 查询键工厂：随 as_seat 变化的查询键里带 asSeat（D-032）。
+import type { EventGraphParams } from "@fireside/api-client";
 import type { AsSeat } from "@fireside/domain";
 
 export const qk = {
@@ -19,6 +20,7 @@ export const qk = {
   channelSettings: (channelId: string) => ["channelSettings", channelId] as const,
   timeline: (channelId: string) => ["timeline", channelId] as const,
   screen: (channelId: string, branch: string, asSeat: AsSeat) => ["screen", channelId, branch, asSeat] as const,
+  eventGraph: (channelId: string, branch: string, asSeat: AsSeat, params: EventGraphParams) => ["eventGraph", channelId, branch, asSeat, params] as const,
   act: (actId: string, asSeat: AsSeat) => ["act", actId, asSeat] as const,
   requests: (actId: string) => ["requests", actId] as const,
   conflicts: (channelId: string) => ["conflicts", channelId] as const,

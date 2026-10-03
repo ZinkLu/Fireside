@@ -216,7 +216,7 @@ button.minor {
   border-radius: var(--fs-radius-md);
   background: var(--fs-color-border);
   position: relative;
-  transition: background var(--fs-duration-fast);
+  transition: background-color var(--fs-duration-fast) var(--fs-ease-standard);
 }
 
 .ty-toggle-thumb {
@@ -227,7 +227,7 @@ button.minor {
   height: 10px;
   border-radius: var(--fs-radius-pill);
   background: var(--fs-color-accent-text);
-  transition: left var(--fs-duration-fast);
+  transition: transform var(--fs-duration-fast) var(--fs-ease-standard);
 }
 
 .ty-toggle.on .ty-toggle-track {
@@ -235,7 +235,7 @@ button.minor {
 }
 
 .ty-toggle.on .ty-toggle-thumb {
-  left: 14px;
+  transform: translateX(12px);
 }
 
 /* ---- CheckList ---- */

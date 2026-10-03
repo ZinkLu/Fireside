@@ -1,6 +1,6 @@
 button.fs-checkbox { display: inline-flex; justify-content: flex-start; align-items: center; gap: var(--fs-space-2); min-height: 32px; padding: var(--fs-space-1) 0; border: 0; border-radius: var(--fs-radius-sm); background: transparent; font-weight: var(--fs-font-weight-regular); text-align: left; }
 button.fs-checkbox:hover:not(:disabled) { background: transparent; }
-.fs-checkbox-mark { display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid var(--fs-color-faint); border-radius: 5px; background: var(--fs-color-surface); color: var(--fs-color-accent-text); flex-shrink: 0; }
+.fs-checkbox-mark { display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid var(--fs-color-faint); border-radius: 5px; background: var(--fs-color-surface); color: var(--fs-color-accent-text); flex-shrink: 0; transition: background-color var(--fs-duration-fast) var(--fs-ease-standard), border-color var(--fs-duration-fast) var(--fs-ease-standard); }
 .fs-checkbox-mark svg { width: 16px; height: 16px; }
 .fs-checkbox[aria-checked="true"] .fs-checkbox-mark, .fs-checkbox[aria-checked="mixed"] .fs-checkbox-mark { background: var(--fs-color-accent); border-color: var(--fs-color-accent); }
 .fs-checkbox-label { line-height: var(--fs-line-height-normal); }
@@ -8,8 +8,8 @@ button.fs-checkbox:hover:not(:disabled) { background: transparent; }
 .fs-multicheck > button.fs-checkbox[aria-checked="true"] { border-color: var(--fs-color-accent); background: var(--fs-color-accent-soft); }
 button.fs-toggle { display: flex; align-items: flex-start; justify-content: flex-start; gap: var(--fs-space-3); width: 100%; padding: var(--fs-space-2) 0; border: 0; border-radius: var(--fs-radius-sm); background: transparent; font-weight: var(--fs-font-weight-regular); text-align: left; }
 button.fs-toggle:hover:not(:disabled) { background: transparent; }
-.fs-switch-track { width: 36px; height: 22px; display: inline-flex; align-items: center; padding: 3px; margin-top: 1px; flex-shrink: 0; border-radius: 20px; background: var(--fs-color-muted); transition: background var(--fs-duration-fast); }
-.fs-switch-track > span { width: 16px; height: 16px; border-radius: 50%; background: var(--fs-color-surface); box-shadow: var(--fs-shadow-sm); transition: transform var(--fs-duration-fast); }
+.fs-switch-track { width: 36px; height: 22px; display: inline-flex; align-items: center; padding: 3px; margin-top: 1px; flex-shrink: 0; border-radius: 20px; background: var(--fs-color-muted); transition: background-color var(--fs-duration-fast) var(--fs-ease-standard); }
+.fs-switch-track > span { width: 16px; height: 16px; border-radius: 50%; background: var(--fs-color-surface); box-shadow: var(--fs-shadow-sm); transition: transform var(--fs-duration-fast) var(--fs-ease-standard); }
 .fs-toggle[aria-checked="true"] .fs-switch-track { background: var(--fs-color-accent); }
 .fs-toggle[aria-checked="true"] .fs-switch-track > span { transform: translateX(14px); background: var(--fs-color-accent-text); }
 .fs-switch-copy { display: flex; flex-direction: column; gap: 3px; line-height: var(--fs-line-height-normal); }

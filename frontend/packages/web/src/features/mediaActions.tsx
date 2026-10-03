@@ -26,7 +26,7 @@ export function BindMediaForm({ worldId, asset, entities }: { worldId: string; a
     { invalidate: [["bindings"], ["slots"]], successText: (r) => (r.replaced ? "已挂上，换掉了原来那张" : "已挂上") },
   );
   const portrait = useAction((entityId: string) => c.PATCH(`/entities/${entityId}`, { body: { avatar_ref: asset.id } }), {
-    invalidate: [["entities", worldId]],
+    invalidate: [["entities", worldId], ["eventGraph"]],
     successText: "已设为画像",
   });
   const targets = [{ value: `world:${worldId}`, label: "整个世界" }, ...entities.map((e) => ({ value: `entity:${e.id}`, label: e.name }))];
