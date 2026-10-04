@@ -1,8 +1,10 @@
 # 01 · REST API 契约
 
-前缀 `/api/v1`。JSON 请求 / 响应；错误为 `application/problem+json`（`04-errors.md`）。字段名 `snake_case`，与 `00-foundation/03-domain-model.md` 一致。服务端产出 OpenAPI 3.1，前端客户端由其生成（原则 A8）。
+前缀 `/api/v1`。JSON 请求 / 响应；错误为 `application/problem+json`（`04-errors.md`）。字段名 `snake_case`，与 `00-foundation/03-domain-model.md` 一致。服务端产出 OpenAPI 3.1，可用 `cd backend && uv run fireside openapi export --out ../frontend/openapi.json` 导出当前快照。前端 `api-client/src/types.ts` 与各资源方法目前手写维护；由 OpenAPI 生成客户端（原则 A8）及生成差异 CI 门禁仍待接入。
 
-通用查询参数：`branch`（分支 id）、`as_of_act`、`as_seat`（角色视角，见 §12）、`limit` / `cursor`（`05-cross-cutting.md §12`）。
+常用查询参数：`branch`（分支 id）、`as_of_act`、`as_seat`（角色视角，见 §12）、`limit` / `cursor`（`05-cross-cutting.md §12`）；是否支持以各路由声明为准，不是每个端点都接受或应用这些参数。
+
+本文于 2026-10-04 对齐当前路由清单，补入世界构建、故事主题、事件图谱和小说导入。端点存在不表示全部业务验收目标已满足；具体行为缺口保留在[实现审计](../40-delivery/06-implementation-audit.md)，不以修改接口描述免除验收。
 
 长任务接口返回 `202 Accepted` + 任务资源；完成通过 SSE（`02-sse-events.md`）或轮询任务资源得知。
 
@@ -62,6 +64,7 @@
 | PATCH | `/seats/{id}` | 换人：`occupant` | `{occupant}` → `Seat` |
 | DELETE | `/seats/{id}` | 前置：该席位没有任何作者事件、且不被任何受众快照引用；否则 `E_SEAT_IN_USE`（改用"不在场"）| `204` |
 | GET | `/channels/{id}/screen` | 事件流。`?branch=&from_act=&to_act=&as_seat=`。作者视图含子 channel 事件（带 `sub_channel`）；`as_seat` 时只含受众包含该席位的事件 | → `{acts: [{act, events[]}]}` |
+| GET | `/channels/{id}/event-graph` | `?branch=&focus=&hops=1&direction=both&edge_kinds=&from_depth=&to_depth=&limit=160&q=&kind=&author=&as_seat=`；`hops` 0–3、`limit` 1–300，先过滤角色可见事件再派生 | → `EventGraphView`；详见[事件图谱](../20-frontend/10-event-graph.md) |
 | GET | `/channels/{id}/stream` | SSE（`02-sse-events.md`），`?as_seat=` | text/event-stream |
 | GET | `/channels/{id}/usage` | `?branch=&period=` | → `UsageAggregate` |
 
@@ -146,6 +149,7 @@
 | GET | `/exports/{id}/preview` | HTML 预览（用于打印为 PDF）| text/html |
 | POST | `/imports/module` | multipart 上传交换 JSON 或 `.zip` bundle（含素材）；`{into_world_id?}` 为空则新建世界 | → `201 ImportJob(done \| proposed) + world_id`；合并模式有冲突项时为 `proposed` 待审 |
 | POST | `/imports/rulebook` | multipart：`.md / .txt / .json`；`.pdf` 受 `policy.import.allow_pdf`；`{into_world_id?}` 为空则**立即**新建空世界并在响应中返回其 id（进度走 `GET /worlds/{id}/stream`）| → `202 ImportJob`（`world_id` 必有）|
+| POST | `/imports/novel` | 作者权限；multipart `{file, into_world_id?, name?}`，复用可恢复分块导入并记录 `source_kind=novel`、章节与出处 | → `202 ImportJob`；世界级 SSE 通知进度，采纳 / 拒绝 / 续跑复用下列接口 |
 | GET | `/imports/{id}` | 含 `items[]` 分页 | |
 | POST | `/imports/{id}/accept` | `{item_ids?: [], all?: true}` | |
 | POST | `/imports/{id}/reject` | | |
@@ -256,10 +260,48 @@
 | 方法 | 路径 | 说明 | 请求 → 响应 |
 |---|---|---|---|
 | GET | `/channels/{id}/agents` | 每个非 actor 角色一份 + 每个角色席位一份；未持久化的是缺省档案（`persisted: false`）| → `AgentProfile[]` |
-| PUT | `/channels/{id}/agents` | upsert：`{role, seat_id?, worldview?, style?, instructions?, tools?, monologue?: {mode: off\|on_demand\|every_turn, max_chars}, max_tool_calls?}`；角色视角与作者视角的工具混用 / 未知工具 → `400 E_VALIDATION`；每次写入 `version+1` | → `AgentProfile` |
+| PUT | `/channels/{id}/agents` | upsert：`{role, seat_id?, worldview?, style?, instructions?, tools?, model?, key_act_model?, monologue?: {mode: off\|on_demand\|every_turn, max_chars}, max_tool_calls?}`；角色视角与作者视角的工具混用 / 未知工具 → `400 E_VALIDATION`；每次写入 `version+1` | → `AgentProfile` |
 | DELETE | `/channels/{id}/agents/{profile_id}` | 回到缺省 | → `AgentProfile`（`persisted: false`）|
 | POST | `/channels/{id}/agents/invoke` | 试调用：`{seat_id, act_id?}`（缺省正传草稿幕，否则正传最新一幕）；不落事件，只写一条 `dry_run` 调用记录 | → `{output: {speech, action}, inner_monologues[], context_tokens, trace: AgentTraceSummary}` |
 | GET | `/channels/{id}/agent-traces` | `?run_id=&act_id=&seat_id=&limit=`，新 → 旧 | → `AgentTraceSummary[]` |
 | GET | `/agent-traces/{id}` | 含 `output` 与 `messages`（pydantic-ai 消息，thinking 已剔除）| → `AgentTrace` |
 
 事件新增 kind `inner_monologue`（角色的内心独白）：作者视图可见；`as_seat` 视图只见自己的；SSE `event.appended` 按同一受众规则投递。
+
+
+## 16. 世界构建与创作助手（authoring）
+
+以下端点全部要求作者权限。会话按世界保存，生成只写待审阅提案，采纳后才写入 Base Wiki；`ask` 模式不生成修改提案。联网仅在 `web_search=true` 时使用单独的 `search_query`，查询可用性由 capabilities 返回。完整操作模型见[Authoring 设计](../10-backend/21-authoring.md)。
+
+| 方法 | 路径 | 请求 / 查询 | 响应 |
+|---|---|---|---|
+| GET | `/authoring/capabilities` | — | `{web_search: {provider, available, label, reason?}}` |
+| GET | `/worlds/{id}/authoring/sessions` | — | `AuthoringSession[]` |
+| POST | `/worlds/{id}/authoring/sessions` | `{title?: string}`（最多 120 字符） | `201 AuthoringSession` |
+| GET | `/authoring/sessions/{id}` | — | `{session, messages[], proposals[]}` |
+| POST | `/authoring/sessions/{id}/messages` | `{content, mode?: ask\|edit, entity_id?, context_entity_id?, selected_text?, web_search?, search_query?}` | `200 {session, message, proposal?}` |
+| POST | `/worlds/{id}/authoring/generate` | `{prompt?, kind?, entity_id?, context_entity_id?, selected_text?, web_search?, search_query?}`；空提示可起草框架 | `201 Proposal` |
+| GET | `/worlds/{id}/authoring/proposals` | `?status=pending\|applied\|rejected` | `Proposal[]` |
+| GET | `/authoring/proposals/{id}` | — | `Proposal` |
+| PATCH | `/authoring/proposals/{id}` | `{expected_revision, operations[]}`，1–30 项 | `Proposal`，修订号增加 |
+| POST | `/authoring/proposals/{id}/apply` | 可选 `{expected_revision?, operation_indexes?}`；省略索引表示采纳全部操作 | `Proposal`；世界快照或提案修订冲突为 `409 E_AUTHORING_CONFLICT` |
+| POST | `/authoring/proposals/{id}/reject` | — | `Proposal(rejected)` |
+
+采纳接口对已 applied 提案幂等返回；pending 提案若已编辑过（`revision>0`），必须提供匹配的 `expected_revision`，不能依赖可选字段绕过版本校验。
+
+`content` 为 1–20000 字符，`prompt` 最多 20000、`selected_text` 最多 2000、`search_query` 最多 300。`entity_id` 表示明确修改目标，`context_entity_id` 仅提供上下文。`Proposal` 含 `world_id`、`session_id?`、`status`、`summary`、`operations[]`、`citations[]`、`base_revision`、`revision`、`applied_operation_indexes[]` 与 `result_ids[]`。
+
+## 17. 故事主题（theme）
+
+模板管理和主题变更要求作者权限；角色只能读取受邀 / 当前视角所属剧本的主题。模板规格、主题快照和修订号见[故事主题设计](../20-frontend/08-story-themes.md)。
+
+| 方法 | 路径 | 请求 | 响应 |
+|---|---|---|---|
+| GET | `/themes/templates` | — | `ThemeTemplate[]` |
+| POST | `/themes/templates` | `{name, description?, spec}` | `201 ThemeTemplate` |
+| GET | `/channels/{id}/theme` | — | `StoryTheme`；旧剧本按需初始化 |
+| PUT | `/channels/{id}/theme` | `{name, spec, expected_revision}` | `StoryTheme` |
+| POST | `/channels/{id}/theme/generate` | `{expected_revision?}` | `StoryTheme` |
+| POST | `/channels/{id}/theme/apply` | `{template_id, expected_revision}` | `StoryTheme` |
+
+`name` 去除首尾空白后为 1–80 字符，模板 `description` 最多 500 字符；主题 `expected_revision` 最小为 1。更新或应用模板时版本不匹配返回 `409 E_THEME_CONFLICT`。生成时省略版本号的兼容行为不替代客户端携带当前修订号的并发保护。

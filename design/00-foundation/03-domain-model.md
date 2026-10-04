@@ -14,10 +14,12 @@ flowchart LR
     T[timeline<br/>幕 act · 平行线 branch · 正传]
     R[rehearsal<br/>方向 · 推演运行 · 总结 · 设定候选]
     M[memory<br/>hydration · 蒸馏 · 独白]
+    AG[agents<br/>档案 · 角色模板 · 工具 · 调用记录]
   end
   subgraph 整理与洞察
     CU[curation<br/>候选决策 · 冲突 · cherry-pick · 上提]
     I[insight<br/>提醒 · 对照 · 五项诊断 · 折叠]
+    AU[authoring<br/>创作提案 · 问答 · 小说导入]
   end
   subgraph 出入口
     E[export 导出]
@@ -28,11 +30,14 @@ flowchart LR
     MG[mediagen 生成媒体网关]
     A[access 主体 · 邀请 · 视图]
     J[adjudication 裁定]
+    TH[theme 主题配置]
   end
   subgraph 素材
     MD[media 素材库<br/>图片 · 音频 · 绑定 · 画风 · 生成作业]
   end
-  R --> C & T & M & L & I & W
+  R --> C & T & M & L & I & W & AG
+  AG --> L
+  AU --> W & L & AG
   MD --> W & MG & L
   MG --> L
   M --> W & C & T & L
@@ -43,6 +48,8 @@ flowchart LR
   J --> W & C
   A --> C
 ```
+
+新增上下文的具体模型见 `10-backend/20-agents.md`、`21-authoring.md`；主题配置见 `backend/libs/fireside-theme`。`ioc` 只负责装配，不作为业务上下文入图。
 
 上下文之间的所有引用都是 **id 字符串**（原则 A5）。图中箭头表示"读取对方的应用服务或仓储端口"，不表示 import 对方实体类。
 

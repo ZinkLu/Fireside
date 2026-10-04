@@ -1,78 +1,73 @@
 # 00 · 前端 monorepo
 
-## 1. 布局
+## 1. 当前布局
 
-```
+```text
 frontend/
-├── package.json              # 根脚本：dev / build / test / lint / typecheck / gen:api / e2e
+├── package.json              # dev / build / typecheck / preview / lint / lint:fix
+├── eslint.config.js          # TypeScript、React、统一控件约束
+├── openapi.json              # 手动维护的契约快照，不是当前类型生成输入
 ├── pnpm-workspace.yaml       # packages/*
 ├── pnpm-lock.yaml
 └── packages/
-    ├── config/               # @fireside/config：tsconfig 基底、eslint（boundaries、禁用词插件）、prettier、vitest 预设
-    ├── api-client/           # @fireside/api-client：由 OpenAPI 生成的类型与 fetch 客户端 + SSE 订阅器 + 错误类型
-    ├── domain/               # @fireside/domain：视图模型类型、术语表（i18n 键）、纯函数（轨道图布局、lineage 工具、货币格式）
-    ├── ui/                   # @fireside/ui：设计令牌、基础组件、稿纸排版、主题；无业务
-    ├── web/                  # @fireside/web：Vite + React 应用（FSD 分层）
-    ├── e2e/                  # @fireside/e2e：Playwright 用例与夹具（启动后端 test 模型）
-    └── desktop/              # @fireside/desktop（P2）：Tauri 壳，加载 web 构建
+    ├── api-client/           # @fireside/api-client：手写契约类型、fetch、SSE、错误、任务轮询
+    ├── domain/               # @fireside/domain：术语、金额、血统、事件合并、轨道布局、能力表
+    ├── theme/                # @fireside/theme：ThemeSpec、主题渲染器、生成的 CSS 回退令牌
+    ├── ui/                   # @fireside/ui：展示组件、自绘控件与样式
+    └── web/                  # package 名为 web：Vite + React 应用
 ```
 
-## 2. 包职责与依赖
+当前没有 `config`、`e2e` 或 `desktop` 包。桌面壳仍是后续范围；共享配置和端到端测试包属于工程欠账，不能按原目录草图视为已经实现。
 
-| 包 | 职责 | 可依赖 | 禁止 |
-|---|---|---|---|
-| `config` | 共享工具配置 | — | — |
-| `api-client` | 契约的 TS 形态；`createClient({baseUrl, token?, asSeat?})`；`subscribe(channelId, {asSeat}, handlers)`；`upload(path, file, fields)`；`blob(path)`（带鉴权取二进制，供 object URL）；`ApiError` | `config` | 任何 React |
-| `domain` | 与后端字段一致的视图类型再导出；`terms` 术语键；`layoutTrackGraph(timeline)`；`formatMoney(usdMicros, prefs)`；`canSee(viewMode, capability)` | `api-client` | React、DOM |
-| `ui` | 令牌（颜色 / 字体 / 间距 / 纸与桌两层材质）、组件（Button、Toggle、Dialog、Drawer、Toast、Tabs、Field、Textarea、Badge、Popover、Banner、Table、Skeleton）、稿纸排版组件（Narration、Speech、StageCue、Annotation）、图标 | `config` | `api-client`、业务类型 |
-| `web` | 页面、特性、状态、路由、i18n 资源 | `domain` `ui` `api-client` | — |
-| `e2e` | 端到端 | `web`（仅启动） | — |
+## 2. 包职责与边界
 
-依赖方向用 `eslint-plugin-boundaries` 校验（包级 + `web` 内 FSD 层级）。
+| 包 | 当前职责 | 边界 |
+|---|---|---|
+| `api-client` | `createClient`、`subscribe`、`subscribeWorld`、`pollTask`、`ApiError`、手写 DTO | 无 React；HTTP 类型安全尚未由 OpenAPI 保证 |
+| `domain` | 类型再导出、`terms`、`canSee`、`layoutTrackGraph`、lineage、screen、money、text 纯函数 | 无 React、DOM、网络 IO |
+| `theme` | 校验主题规格、计算语义变量、应用/恢复局部主题、生成回退 CSS | 无 React、路由、Query 或 API-client 依赖；模板目录只在后端 |
+| `ui` | 基础交互控件、稿纸排版组件、主题样式 | 不请求业务 API，不依赖 web；主题变量来自 theme |
+| `web` | 路由、页面、交互、查询、写操作、身份与主题生命周期 | 使用上述包；服务端负责可见性裁决 |
 
-## 3. `web` 内部分层（FSD）
+这些职责目前主要由代码结构与评审维护。ESLint 尚未安装 `eslint-plugin-boundaries`，不能声称包间或层间依赖已由门禁强制校验。
 
-```
+## 3. `web` 的当前结构
+
+```text
 web/src/
-├── app/            # 入口、Providers（Query、Router、Theme、ViewMode）、全局布局外壳、i18n 初始化
-├── pages/          # 路由级组合：study, stage, lines, compare, world, insights, export, settings, import, theatre, global-settings
-├── widgets/        # 跨特性组合块：TopBar（累计花费 / 视图状态）、SeatTray、DriverTray、ScriptPaper、TrackGraph、SummaryOverlay、MediaLibrary、ScenePlate、SoundBar
-├── features/       # 单一用户意图：run-act, commit-act, take-seat, decide-candidate, resolve-conflict, pick-fact, promote-fact,
-│                   #   create-branch, redraft, set-canon, compare-branches, open-private, close-private, human-turn,
-│                   #   export-projection, load-module, import-rulebook, switch-view, manage-keys,
-│                   #   upload-media, generate-media, bind-media, set-portrait, manage-style-presets, ...
-├── entities/       # 领域实体的 UI 表示与查询钩子：act, branch, channel, seat, event, fact, candidate, conflict, reminder, usage, world, entity, media, generation, stylePreset
-└── shared/         # api（客户端实例、查询键工厂）、lib（hooks、formatters）、i18n（资源与禁用词例外注释）、config
+├── app/            # App、AppShell、ChannelLayout、RoleGuard、Theme、RouteError
+├── pages/          # 路由页面
+├── widgets/        # 稿纸、驱动席、Wiki、事件图、素材、主题等组合界面
+├── features/       # useAction 写操作、视角切换、主题编辑、创作助手等
+├── entities/       # 查询钩子与舞台等派生模型
+├── shared/         # api、view、ui、中文错误映射
+└── domain/         # 早期页面领域模块；公共纯函数以 @fireside/domain 为准
 ```
 
-规则：`app → pages → widgets → features → entities → shared`，只能向下 import；同层禁止互相 import（features 之间通过 entities 的查询或 URL 协作）。
+期望的依赖方向仍是 `app → pages → widgets → features → entities → shared`。当前页面中仍有直接 API 调用和业务状态，entities 存在同层组合；不是已经严格实施的 FSD。后续提取时以减少重复和稳定边界为目的，不为满足目录名称重做界面。
 
-## 4. 代码生成流水线
+## 4. 契约类型与生成欠账
 
-```
-backend: uv run fireside openapi export > openapi.json
-frontend: pnpm gen:api   →  openapi-typescript → packages/api-client/src/generated/schema.d.ts
-                         →  自写薄封装 client.ts（fetch + problem+json → ApiError）
-CI: 重新生成后 git diff --exit-code packages/api-client/src/generated  （漂移即失败）
-```
+当前 `packages/api-client/src/types.ts` 手写 DTO；`client.ts` 接受 `GET<T>(path: string)` 等调用，不校验路径与请求体是否匹配 OpenAPI。`frontend/openapi.json` 是快照，不能证明运行中的服务与 TS 类型一致。
 
-## 5. 工具链
+保留的工程目标（A8 / D-016）：从后端当前 OpenAPI 生成类型，保留 `types.ts` 的短名入口；加入重新生成后的漂移检查。当前没有 `pnpm gen:api`、`src/generated/schema.d.ts` 或对应 CI，执行命令前必须先落实生成脚本。契约路径存在与字段、枚举一致是两种检查，不能互相替代。
 
-| 工具 | 用途 |
+## 5. 当前工具链与命令
+
+| 当前使用 | 用途 |
 |---|---|
-| Vite | 开发服务器（`/api` 代理到 `:8000`）与构建 |
-| TypeScript strict | |
-| ESLint（boundaries、react-hooks、自写 `no-forbidden-terms`） | 门禁 1 |
-| Vitest + Testing Library | 单元 / 组件 |
-| fast-check | 属性测试（轨道图布局、lineage 工具）|
-| Playwright | 端到端 |
-| Storybook（可选） | `ui` 组件目录与视觉方向比对 |
-| i18next | 文案资源（zh-CN 首发）|
+| pnpm workspace、Vite、React、TypeScript strict | 开发、构建和类型检查 |
+| ESLint + typescript-eslint + React hooks/refresh | 类型感知检查；限制 web 裸交互控件和浏览器 alert/confirm/prompt |
+| React Router、TanStack Query | 路由与服务端状态 |
+| React state / context / useSyncExternalStore | 界面状态、身份、视图与主题 |
+| Node 内置 `node:test` | 现有纯函数回归，运行方法见 [07-testing.md](07-testing.md) |
+
+在 `frontend/` 执行 `pnpm dev`、`pnpm typecheck`、`pnpm lint`、`pnpm build`。主题默认值调整后执行 `pnpm --filter @fireside/theme tokens`。当前没有根级 `pnpm test`、`pnpm e2e`，也没有 Vitest、Testing Library、msw、fast-check、Storybook、i18next 或自动化浏览器门禁。
 
 ## 6. 构建与分发
 
-`pnpm build` 产出 `packages/web/dist/`；发布流水线复制进后端 `fireside-server` 静态目录。开发时前后端分开跑，`VITE_API_BASE` 指向本机后端。
+`pnpm build` 产出 `packages/web/dist/`。开发时 Vite 将 `/api` 代理到本机后端；`VITE_API_BASE` 可覆盖 API 基址。后端可托管构建产物，发布/打包接线以现有服务器与打包实现为准，不把计划中的发布 CI 当作已存在。
 
-## 7. 禁用词校验
+## 7. 尚需补齐的门禁
 
-`@fireside/config` 提供 eslint 规则 `no-forbidden-terms`：扫描 `web/src/shared/i18n/**/*.json` 与 JSX 字面量，词表来自 `design/00-foundation/06-glossary.md §7` 的同步副本 `packages/config/forbidden-terms.json`；例外以 `// glossary-exception: <理由>` 标注并在评审中确认（AC-FE-SHELL-03）。
+保留术语扫描、禁止作品评分组件、视角缓存隔离、API 漂移、SSE 与权限回归、长列表性能目标。当前无 `packages/config/forbidden-terms.json`、禁用词同步脚本或 `single-stamp-usage` 规则。实施优先级与现有测试清单见 [07-testing.md](07-testing.md)。新增产品文案只表达功能、操作、状态和必要说明，不添加宣传标题或装饰性语句。

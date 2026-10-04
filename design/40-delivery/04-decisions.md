@@ -5,7 +5,7 @@
 | # | 决策 | 理由 | 否决的备选 | 影响 |
 |---|---|---|---|---|
 | D-001 | **单进程本地架构**：一个 Python 进程承载 API、后台任务与 SQLite；无队列、无外部数据库 | 单机开源工具；复杂度与首次运行门槛成反比（PRD 待决 #14）| 独立 worker 进程 + Redis；Postgres | `04-architecture.md` |
-| D-002 | **按限界上下文拆 19 个后端包**（含 D-042 新增的 `media` `mediagen`），持久化实现集中于 `store` | 领域包保持纯净、易测；单一 schema 与迁移；跨上下文查询（血统 × 设定）在一处实现 | 每包自带 adapters（schema 分散、迁移排序难）；单一大包（边界靠自觉）| A1–A4 |
+| D-002 | **按限界上下文拆包**（当前 `backend/libs/` 有 23 包，含后续增加的 `ioc`、`agents`、`theme`、`authoring`；清单见后端 monorepo 文档），持久化实现集中于 `store` | 领域包保持纯净、易测；单一 schema 与迁移；跨上下文查询（血统 × 设定）在一处实现 | 每包自带 adapters（schema 分散、迁移排序难）；单一大包（边界靠自觉）| A1–A4 |
 | D-003 | **`timeline` 只存结构**（树、ref、正传）；方向 / 席位快照 / 总结 / 用量归 `rehearsal.ActRecord` | 保持 timeline 依赖为零（只依赖 kernel），符合 ADR-0001 "跨域引用一律用 id" | Act 大对象含一切（timeline 反向依赖 rehearsal 概念）| INV-6 |
 | D-004 | **世界层 fact 全局生效；channel 层按血统生效；终止按血统（`act_id=null` 全局）** | PRD §10 "上提后所有平行线生效"；世界 = 所有演出共享的真值 | 世界层也按出生幕血统生效（会让"收进世界"在其他线上不可见）| `03-domain-model.md §11.2` |
 | D-005 | **模组取出生值**：忽略 `event` / `resolution` 终止，尊重 `revision` / `retract` | PRD §7.4.2 与待决 #12 | 取最新生效值（守卫会死在模组里）| EXP |
@@ -19,11 +19,11 @@
 | D-013 | **降级摘要 = 模板 × 受控词表 × 枚举内分类** | PRD §6.4 ⚠️ 受限生成；待决 #7 缺省最小 | 便宜模型自由摘要 | INV-1 |
 | D-014 | **无草稿时 cherry-pick 自动开"整理草稿"** | 定稿幕不可变，新 fact 必须有出生幕；对用户表现为"一步可撤销" | 禁止无草稿 pick（对照页操作会失败）；直接挂到 tip（破坏不可变）| CUR, TLN |
 | D-015 | **角色视图由服务端裁决**（`as_seat`），前端只负责隐藏能力 | 同一个 `visible_events()` 服务 hydration 与 UI，可验证 | 前端过滤（不可验证、客人场景失效）| A9, INV-1 |
-| D-016 | **契约先行**：OpenAPI 生成前端客户端，CI 校验漂移 | 前后端并行实施；类型安全 | 手写客户端 | A8 |
+| D-016 | **契约先行**：OpenAPI 生成前端客户端，CI 校验漂移；这是尚待落实的决策，当前为手写客户端与 schema 快照 | 前后端并行实施；类型安全 | 手写客户端 | A8 |
 | D-017 | **蒸馏按段共享、独白按角色**；缓存键含 `act_id` | PRD §7.3 O(channel) 而非 O(角色 × 幕)；ADR 缓存跨分支共享 | 按角色蒸馏 | INV-7, INV-10 |
 | D-018 | **结构冲突零 LLM（单值谓词区间重叠）；语义冲突可选** | PRD §7.2 免费一致性检查；成本旋钮 | 一律模型判定 | CUR |
 | D-019 | **驱动席建模为 `Seat(role=driver)`**，可由 Agent 占据 | P3 席位等价对驱动席同样成立；"把这条也推到第 N 幕"需要 Agent 驱动席 | 驱动席为 channel 的隐含角色 | CHN, REH |
-| D-020 | **前端 FSD 分层 + TanStack Query（服务端状态）+ Zustand（界面状态）** | 单向依赖可用 eslint 校验；服务端状态与 SSE 补丁天然配合 | Redux 全局；无分层 | FE |
+| D-020 | **前端分层 + TanStack Query（服务端状态）**；原计划的 Zustand 当前由 React 状态与 useSyncExternalStore 外部 store 替代，sessionStorage 保存标签页身份/视角；完整 FSD lint 待补 | 单向依赖可用 eslint 校验；服务端状态与 SSE 补丁天然配合 | Redux 全局；无分层 | FE |
 | D-021 | **SQLite + FTS5 + sqlite-vec；触发器守护不可变** | 本地单文件；不变式下沉到数据库层可被直接测试 | 应用层检查（可绕过）| INV-6 |
 | D-022 | **成本以 USD 微单位整数记账，展示货币前端换算** | 避免浮点；提供方定价均为 USD | 直接存人民币浮点 | INV-9 |
 | D-023 | **PDF 缺省走浏览器打印，服务端 PDF 渲染可选** | 少一个重依赖；原型验收说明同此路径 | 强制 weasyprint | EXP |

@@ -10,7 +10,7 @@
 
 - `ExportJob` 的生命周期（`queued → rendering → ready | failed`）与产物存储、下载、HTML 预览
 - 两种投影：`ModuleProjection(world_id)`、`ScriptProjection(branch_id)` → `ExchangeDocument`
-- `exchange-1.0.schema.json` 的**唯一**发布点（JSON Schema 2020-12）；`import` 与 `samples` 都引用它
+- `exchange-1.1.schema.json` 的**唯一**发布点（JSON Schema 2020-12）；`import` 与 `samples` 都引用它
 - 渲染器注册表（entry point `fireside.renderers`）与五个内建渲染器
 - 可选 `prose_polish`：本包**唯一**的模型介入点，只改措辞，不改结构（PRD §7.4.3）
 
@@ -189,7 +189,7 @@ fireside_export/
 │   └── registry.py       RendererRegistry
 ├── renderers/            json.py markdown.py html.py pdf.py foundry.py（纯函数式序列化，无 IO）
 ├── templates/zh-CN/      文案资源（章节名、层标题、舞台提示括号、幕号数字）
-└── schemas/exchange-1.0.schema.json
+└── schemas/exchange-1.1.schema.json
 ```
 
 `renderers/` 属于领域包内的纯计算（把树变成字节串），不做文件 / 网络 IO，因此不违反 A3；写文件由 `ArtifactStore` 完成。
@@ -271,7 +271,7 @@ build_script_document(branch, channel, world, entities, seats, lineage_acts, rec
 | `JsonRenderer` | doc | `json.dumps(ensure_ascii=False, indent=2, sort_keys=False)`，字段顺序与 schema 一致；这也是 `document.json` 本身 |
 | `MarkdownRenderer` | tree | 模组模板：`# {world} · 模组` → 授权说明 → 世界概要 → 按实体种类分章（人物 / 地点 / 物件 / 势力 / 概念）→ 每实体：boxed 用 `>` 引用块，GM notes 用 `<details>` 折叠（Markdown 阅读器不支持时退化为缩排 `> **只有主持人看**`）→ 其他设定 → 附录：设定索引。剧本模板：`# {title}（{branch.name} · 正传?）` → 登场 → 设定（含"自第 N 幕不再作数"）→ 每幕：`## 第十二幕 · 标题` + 场次页头 `夜 · 内 · 城南酒馆` → 旁白用 `*斜体*` 标记（对应楷体）→ 台词 `**张三**：「…」` → 行动 `张三 …` → 舞台提示居中 `〔…〕` → 私下场次 `### 私下 · 王五与周衡` → 作者备注层 `> ▸ 方向 / 总结 / 线头`（缩排引用）。锚点以 HTML 注释写入：`<!-- fact:fct_… -->` / `<!-- event:evt_… -->`（Markdown 渲染不可见）|
 | `HtmlRenderer` | tree | 自含单文件 HTML，内嵌打印 CSS：`@page { size: A4; margin: 18mm }`、页眉页脚（标题 / 页码用 CSS counters）、`.boxed { border-left: 3px solid }`、`.gm-notes { background: #f2f2f2; break-inside: avoid }`、`.stage-cue { text-align: center }`、每幕 `break-before: page`、`.author-notes { color: #666; margin-left: 2em }`。锚点为 `data-fact-id` / `data-event-id` / `data-entity-id` 属性。供 `GET /exports/{id}/preview` 与浏览器"打印 → 存为 PDF"（D-023）|
-| `PdfRenderer` | tree（经 HtmlRenderer） | `is_async = true`；可选依赖 `fireside[pdf]`（weasyprint）。缺依赖 → `E_EXPORT_FAILED`，`error.message` 附建议"安装 fireside[pdf]，或打开预览用浏览器打印" |
+| `PdfRenderer` | tree（经 HtmlRenderer） | `is_async = true`；当前 renderer 使用 WeasyPrint；缺依赖 → `E_EXPORT_FAILED`。目标 extra `fireside[pdf]` 尚未在 pyproject 声明，现有错误提示中的安装建议不能作为有效安装命令；需补打包依赖。现可用 HTML 预览并由浏览器打印 PDF |
 | `FoundryRenderer` | doc + tree（P2）| `is_async = true`；产出 zip：`module.json`（`id` = slug(world)，`title`，`description`，`version`，`compatibility {minimum: 11}`，`packs: [{name: "journal", type: "JournalEntry"}, {name: "actors", type: "Actor"}]`）+ `packs-src/journal/*.json`（模组正文按 §4.4 分节成 JournalEntry pages；boxed 与 GM notes 分成两页，GM 页 `ownership` 仅 GM）+ `packs-src/actors/*.json`（角色：名字、描述，**无数值**，Q-011）+ `README-INSTALL.md`（说明用 Foundry CLI `fvtt package pack` 把 `packs-src` 编成 LevelDB）。不产出 Scene（推演无地图）|
 
 未来格式（EPUB 等）通过 entry point 注册，无需改本包。
@@ -391,7 +391,7 @@ sequenceDiagram
 | T-EXP-02 | U | `build_module_document` 输入含 channel 层 fact / 终止 / event 的混合夹具 → 断言输出只含 world 层 fact、无 acts 段 | AC-EXP-01, INV-4 |
 | T-EXP-03 | G | 含私聊、幕前指令、桌外、降级摘要的分支导出剧本：事件按 `(act, seq)`；私下子节存在；桌外缺省不含，`include_ooc=true` 时进设计者备注 | AC-EXP-02 |
 | T-EXP-04 | U | `terminated_at_depth`：在第 5 幕被 `resolution` 终止的世界层 fact 在剧本中带 5；模组中无此字段且 fact 仍在 | AC-EXP-02, D-005 |
-| T-EXP-05 | C/G | 全部 golden 文档与示例世界文件通过 `exchange-1.0.schema.json`；故意破坏一个字段 → 校验失败 | AC-EXP-03 |
+| T-EXP-05 | C/G | 全部 golden 文档与示例世界文件通过 `exchange-1.1.schema.json`；故意破坏一个字段 → 校验失败 | AC-EXP-03 |
 | T-EXP-06 | I | 渲染 Markdown / HTML 后提取全部锚点 → 每个 id 在库中存在；每个正文块至少一个锚点 | AC-EXP-03, V-4b |
 | T-EXP-07 | G | Markdown 模组：boxed 为引用块、GM notes 在 `<details>`；`gm_notes=false` 时无 GM 内容 | AC-EXP-04 |
 | T-EXP-08 | G | Markdown 剧本：场次页头、`*旁白*`、`**张三**：「…」`、`〔…〕`、`> ▸` 作者备注 | AC-EXP-04 |

@@ -1,41 +1,45 @@
 # 17 · 后端测试策略与地基验证台
 
-本文把 `40-delivery/03-verification-matrix.md` 的十类测试（U/P/A/D/I/C/G/E/S/B）落成后端的目录、命令、替身、生成器与 CI 配置。各模块文档第七节的 `T-<MOD>-nn` 用例都按这里的约定放置与运行。
+本文记录 `40-delivery/03-verification-matrix.md` 的十类测试目标（U/P/A/D/I/C/G/E/S/B）及当前落点。当前测试主要在 `backend/libs/*/tests/test_*.py` 与 `backend/tests/test_*.py`，使用 pytest-asyncio、临时数据库和固定种子随机测试。尚未配置 Hypothesis、schemathesis、覆盖率门禁或 CI 工作流；下文未落地的专项测试和编号保留为验收目标，不代表测试全绿即全部完成。
 
 ## 1. 策略
 
 | 原则 | 含义 |
 |---|---|
-| **不变式先于功能** | INV-1–INV-10 的测试（V-1a…V-10b）从 M1 起在 CI，功能测试后补也不能让它们变红（`01-milestones.md` 硬规则 2） |
+| **不变式先于功能** | 目标：INV-1–INV-10 的测试（V-1a…V-10b）应从 M1 起进入 CI（当前尚未接入），功能测试后补也不能让它们变红（`01-milestones.md` 硬规则 2） |
 | **CI 里没有真模型** | 门禁 1–4 只用 `test` 提供方与确定性替身；真模型只出现在 `bench`（非门禁） |
 | **替身放在端口上** | 只替换 `Protocol`（Gateway、Distiller、Clock、Rng、仓储），不 monkeypatch 内部函数 |
 | **仓储测试用真 SQLite 临时库** | 全部代码异步（D-056），pytest `asyncio_mode = "auto"`；领域纯函数直接测，涉及仓储的用例一律 `await make_env(tmp_path)` 建临时**文件**库（异步多连接下内存库不可靠），跑完整 Alembic 迁移与触发器 |
 | **确定性** | 时间用 `FrozenClock`，随机用 `SeededRng`，模型输出用哈希选择脚本；任何 `sleep` / 墙钟 / 网络都是缺陷 |
-| **测试读设计文档** | 错误码表、SSE 事件表、禁用词表等"文档即规范"的地方，测试直接解析 `design/` 中的表格比对（防漂移） |
+| **测试读设计文档** | 错误码表、SSE 事件表、禁用词表等"文档即规范"的地方，目标是由测试直接解析 `design/` 中的表格比对，当前尚未完整覆盖这些文档约束 |
 | **金字塔** | 数量级：U/P ≫ I ≫ C ≫ E；E2E 只覆盖金路径与 INV-1 的 DOM 断言 |
 
 ## 2. 十类测试一览
 
-| 类 | 目录 | 命令 | 门禁 | 备注 |
-|---|---|---|---|---|
-| U 单元 | `packages/*/tests/unit/` | `uv run pytest -m unit` | 2 | 领域纯函数；涉及仓储的用临时库（`make_env`） |
-| P 属性 | `packages/*/tests/property/` | `uv run pytest -m property --hypothesis-profile=ci` | 2 | `ci` profile：`max_examples=300`、`deadline=None`、`derandomize=True` |
-| A 架构 | `backend/tests/arch/` | `uv run lint-imports && uv run pytest tests/arch` | 1 | import-linter + AST 扫描 |
-| D 数据库 | `packages/fireside-store/tests/` | `uv run pytest packages/fireside-store` | 2 | 触发器、约束、迁移、恢复 |
-| I 集成 | `backend/tests/integration/` + `packages/fireside-server/tests/integration/` | `uv run pytest -m integration` | 3 | 容器 + `tmp_path` 临时库 + `TestProvider` |
-| C 契约 | `packages/fireside-server/tests/contract/` | `uv run pytest -m contract`（内部起 app 跑 schemathesis） | 3 | 另有前端 codegen diff job |
-| G Golden | `packages/fireside-export/tests/golden/` | `uv run pytest -m golden` | 2 | 更新需 `--update-golden` + 评审 |
-| E 端到端 | `frontend/packages/e2e/` | `pnpm e2e`（后端由 Playwright `webServer` 拉起） | 4 | 后端只提供接口（§8） |
-| S 扫描 | `backend/tests/arch/scans/` | `uv run pytest tests/arch/scans` | 1 | 表白名单、OpenAPI 字段、bench 措辞 |
-| B 验证台 | `fireside bench …` | 手动 / 夜间 | 无 | 报告归档 |
+以下现行命令均在 `backend/` 执行。
 
-pytest markers 在根 `pyproject.toml` 注册：`unit property integration contract golden arch quarantine slow`。
+| 类 | 当前落点 / 命令 | 状态与目标 |
+|---|---|---|
+| U 单元 | `libs/*/tests/`；`uv run pytest libs -q` | 领域纯函数及临时库测试 |
+| P 属性 | `libs/fireside-memory/tests/test_visibility_property.py` 等 | 已有固定种子随机不变量测试；Hypothesis 策略为待接入目标 |
+| A 架构 | `uv run pytest tests/test_architecture.py -q` | AST 分层、领域 IO、提供方 SDK、模式白名单 |
+| D 数据库 | `uv run pytest libs/fireside-store/tests -q` | 触发器、约束、迁移、恢复；sqlite-vec 矩阵待实现 |
+| I 集成 | `uv run pytest tests -q` | 容器、临时库、HTTP 金路径及领域流程 |
+| C 契约 | `tests/test_*routes.py` 等 HTTP 测试 | schemathesis 与客户端生成 diff 门禁待接入 |
+| G Golden | `uv run pytest libs/fireside-export/tests -q` | 已有投影与渲染断言；独立 golden 文件更新流程待接入 |
+| E 端到端 | 尚无 Playwright e2e workspace / `pnpm e2e` | §8 保留目标场景 |
+| S 扫描 | `tests/test_architecture.py` 与各包架构测试 | §5 另列未覆盖的专项扫描目标 |
+| B 验证台 | `uv run fireside bench foundation --help` | 当前仅 foundation；完整观测矩阵待实现 |
 
-## 3. 替身目录（`backend/tests/doubles/`，作为 `fireside-testing` 内部 dev 包安装，不发布）
+全量运行 `uv run pytest -q`。当前未注册 unit / property / integration / contract / golden 分类 marker，也没有 `--hypothesis-profile` / `--update-golden` 选项；不要用旧文档命令代替实际测试收集。
+
+## 3. 替身与夹具
+
+共享数据库夹具在 `fireside_store.testing`（`make_env`、`seed`），各包 `conftest.py` 提供所需端口替身；没有 `fireside-testing` dev 包。下表是需要覆盖的替身行为目录；后续伪码表达测试意图，不是可以直接 import 的接口清单。现行 Service / 仓储 / 网关均为异步，依赖通过 IoC 注入。
 
 | 替身 | 替换的端口 | 行为 | 用于 |
 |---|---|---|---|
-| `TestProvider` | `fireside_llm.ProviderAdapter`（经 `FIRESIDE_MODEL=test` 或容器 `overrides`） | 按 `purpose` 从 `scripts/<purpose>.json` 哈希选择输出；`output_schema` 校验；用量 token=字符估算、cost=0。控制句柄 `TestProviderControl`：`fail_on_call(n)`、`fail_always()`、`invalid_output_on_call(n)`、`latency_ms(x)`、`forbid_all_calls()`、`calls: list[CallRecord]`（断言调用次数与 purpose 序列） | AC-LLM-03/04、AC-REH-04、V-5b、AC-INS-03、AC-EXP-05 |
+| `TestProvider` | `fireside_llm.ProviderAdapter`（经 `FIRESIDE_MODEL=test` 或容器 `overrides`） | 按 `purpose` 从 `_providers/test_scripts.json` 与适配器的确定性逻辑生成输出；`output_schema` 校验；用量 token=字符估算、cost=0。控制句柄 `TestProviderControl`：`fail_on_call(n)`、`fail_always()`、`invalid_output_on_call(n)`、`latency_ms(x)`、`forbid_all_calls()`、`calls: list[CallRecord]`（断言调用次数与 purpose 序列） | AC-LLM-03/04、AC-REH-04、V-5b、AC-INS-03、AC-EXP-05 |
 | `DeterministicDistiller` | `fireside_memory.Distiller` | 输出 = 段内事件文本按 seq 用 `⏎` 拼接，前缀 `[段 act_id/sub]`；**零改写**，使泄漏检测可做字面子串比对 | V-1a、V-2a/b、AC-MEM-01/02/03 |
 | `DeterministicMonologuer` | `fireside_memory.Monologuer` | 输出 = `f"{entity_name}: " + 蒸馏文本`；不删不增 | 同上 |
 | `FrozenClock` | `kernel.Clock` | `now()` 固定；`tick(s)` 前进 | 一切含时间戳 / 过期 / TTL 的用例（邀请过期、环形缓冲 TTL、账本按月聚合） |
@@ -51,7 +55,7 @@ pytest markers 在根 `pyproject.toml` 注册：`unit property integration contr
 
 `TestProvider` 的脚本文件是**被测资产**：每个 `purpose` 至少 3 个候选输出，且形状合法（T-LLM 侧校验）；`actor_turn` 脚本输出的 `speech` 含固定前缀 `〔test〕`，让 E2E 能识别离线演出。
 
-替身的接口片段（与 `02-llm.md §4.8`、`06-memory.md` 的端口签名一致）：
+替身的设计示意（现行签名以各包端口为准；异步 IO 必须 await）：
 
 ```python
 class TestProviderControl:                       # 全局句柄，仅测试进程
@@ -76,7 +80,9 @@ class DeterministicMonologuer:                   # 实现 memory.Monologuer
 
 ## 4. 夹具与生成器
 
-### 4.1 pytest 夹具（`backend/tests/conftest.py`）
+### 4.1 pytest 夹具
+
+当前 `backend/tests/conftest.py` 提供隔离临时库的 `client`（FastAPI TestClient）和 `wait_run`，下表是领域测试希望复用的逻辑场景，不是这个文件的现有导出清单。
 
 | 夹具 | 提供 |
 |---|---|
@@ -88,7 +94,7 @@ class DeterministicMonologuer:                   # 实现 memory.Monologuer
 | `channel_trpg` | TRPG 预设（`policy.trpg_enabled=True` 覆盖） |
 | `committed_lineage(n)` | 用 `TestProvider` 跑 n 幕并定稿，返回 `acts[]`；每幕 2 轮；第 2 幕含一次私聊 |
 | `forked_pair(committed_lineage)` | 在第 `k` 幕 `branch_from`，两条各推 2 幕 |
-| `api(container)` | `httpx.AsyncClient(app=create_app(...))`；`api.as_seat(seat_id)` 返回带查询参数的副本 |
+| `api(container)` | 目标异步客户端使用 `httpx.AsyncClient(transport=httpx.ASGITransport(app=...))`；`api.as_seat(seat_id)` 返回带查询参数的副本 |
 | `sse(container)` | `SseSink` 工厂 |
 
 各包共享的仓储级夹具在 `fireside_store.testing`（D-056）：
@@ -103,7 +109,9 @@ async def test_x(tmp_path):
         assert await repos.acts.get(s.act_id) is not None
 ```
 
-### 4.2 hypothesis 策略（`backend/tests/strategies.py`）
+### 4.2 Hypothesis 策略（待实现目标）
+
+当前没有 `backend/tests/strategies.py` 或 Hypothesis 依赖；已存在的固定种子随机属性测试仍需保留。下面描述未来生成器与收缩要求。
 
 | 策略 | 生成 | 用于 |
 |---|---|---|
@@ -147,26 +155,28 @@ def test_V2b_fork_shares_prefix_and_hits_cache(container, forked_pair, provider_
     assert not [r for r in provider_control.calls if r.purpose == Purpose.distill and r.act_id in lineage(fork)]
 ```
 
-`materialize()` 与 `assert_no_leak()` 在 `tests/asserts.py` / `tests/builders.py`，供 memory、channel、access、server 四处复用同一份泄漏检测语义。
+`materialize()` / `assert_no_leak()` 是以上伪码的目标辅助函数；当前未提供统一的 `tests/asserts.py` / `tests/builders.py`，相应断言在各包测试中。后续可抽取共享语义，不能据此假称文件已存在。
 
 ## 5. 门禁 1：架构与扫描
 
-### 5.1 import-linter（`backend/.importlinter`）
+### 5.1 当前 AST 架构检查
 
-三份合同见 `00-monorepo.md §2`：`领域分层`、`领域包不做 IO`、`只有两个网关能碰提供方 SDK`（V-9a，`llm` 与 `mediagen`）。运行 `lint-imports`；任一违规输出违规链并失败。
+`backend/tests/test_architecture.py` 检查主要分层、领域 IO、两个网关的提供方 SDK 边界及 pydantic-ai 提供方构造边界。运行 `uv run pytest tests/test_architecture.py -q`，不需要 import-linter。具体层级和当前边界见 `00-monorepo.md §2`。
 
-### 5.2 AST 扫描（`backend/tests/arch/test_ast_rules.py`，基于 `ast` 模块，白名单文件 `tests/arch/allow/*.txt`）
+### 5.2 专项 AST 扫描目标
+
+模式字面量白名单当前内嵌在上述 Python 测试中；`no-module-mutable-state`、`no-cross-call-cache` 等更细专项规则和独立 `tests/arch/allow/` 文件体系尚未完整实现。下表保留待补的检查要求。
 
 | 规则 | 检查 | 白名单 | 对应 |
 |---|---|---|---|
 | `mode-enum-whitelist` | 任何对 `Preset` / `PermissionMatrix.preset` / 字面量 `"trpg"` `"screenwriter"` 的比较或分派出现在白名单以外的模块 → 失败 | `fireside_channel/domain/permissions/{matrix,presets}.py`、`fireside_server/dto/*.py`、`fireside_samples`、各 `tests/` | V-3a |
 | `no-module-mutable-state` | `fireside_memory` / `fireside_rehearsal` 内模块级 `Assign` 目标为 `dict/list/set` 字面量或调用、或类属性为可变容器 → 失败；`Final` + 不可变类型放行 | `ContinuousActorHarness`（`fireside_cli.bench`，T-CLI-11）——它不在这两个包内，只登记说明 | V-2c |
 | `no-cross-call-cache` | 上述两包内 `functools.lru_cache` / `cache` 装饰器、以 `self._cache` 命名的属性 → 失败（缓存必须经 `CacheStore` 端口且键含 `act_id`） | 无 | V-2c、INV-7 |
-| `provider-sdk-import` | `import anthropic` / `openai` / `replicate` / `elevenlabs` / `stability_sdk` 出现在 `fireside_llm` / `fireside_mediagen` 之外 → 失败（与 import-linter 互为冗余）；`_providers` 子包只被各自 `gateway.py` import | 无 | V-9a |
+| `provider-sdk-import` | `import anthropic` / `openai` / `replicate` / `elevenlabs` / `stability_sdk` 出现在 `fireside_llm` / `fireside_mediagen` 之外 → 失败（现行主要边界已有 AST 检查）；`_providers` 子包只被各自 `gateway.py` import | 无 | V-9a |
 | `no-media-in-hydration` | `fireside_memory` 内出现 `fireside_media` import 或 `MediaAsset` / `blob` 标识符 → 失败 | 无 | INV-2（素材不进上下文）|
 | `no-io-in-domain-ast` | 领域包中 `open(` / `Path.write_*` / `sqlite3` 调用 | 无 | A3 |
 
-白名单文件格式（`tests/arch/allow/*.txt`，每行一个模块路径或 `模块:符号`，`#` 注释）：
+目标白名单文件格式（尚未实现；拟放 `tests/arch/allow/*.txt`，每行一个模块路径或 `模块:符号`，`#` 注释）：
 
 ```
 # mode-enum-whitelist.txt
@@ -181,11 +191,13 @@ fireside_memory.domain.vocab:ACTION_PHRASES   # Final[tuple[str, ...]]，误报�
 
 扫描器输出违规的 `文件:行:规则:片段`，并要求白名单条目必须仍被引用（未使用的白名单行同样失败，防止豁免腐化）。
 
-### 5.3 扫描（`backend/tests/arch/scans/`）
+### 5.3 数据与契约扫描目标
+
+当前表分类与禁评分字段扫描在 `backend/tests/test_architecture.py`，没有 `tests/arch/scans/` 目录。其他逐项与设计对照的扫描仍需补齐。
 
 | 扫描 | 方法 | 对应 |
 |---|---|---|
-| 表白名单 | 对临时库（`tmp_path`）跑全部迁移后读 `sqlite_master`，与 `tests/arch/allow/tables.toml` 比对：每张表必须登记且带类别 `asset \| attribute \| structure \| meta \| cache \| system`；`asset` 类别必须**恰等于** `{facts, fact_terminations, events}`；`annotation*` 必须为 `meta` | V-4a |
+| 表白名单 | 对临时库（`tmp_path`）跑全部迁移后读 `sqlite_master`，与当前 `backend/tests/test_architecture.py::test_tables_are_classified` 内的分类集合比对：每张表必须分类；资产表集合遵循 INV-4（包括 facts / events 的 knowledge、termination、audience 支撑表）；批注为元数据 | V-4a |
 | OpenAPI 字段名 | `openapi_document(create_app(...))` 递归 `components.schemas.*.properties` 与 inline schema 的键名，正则 `/score\|rating\|grade\|rank\|quality/i` | V-8b、AC-SRV-06、AC-INS-08 |
 | 错误码对照 | 解析 `design/30-contracts/04-errors.md` 表格 → 与 `ErrorCode` 与 `HTTP_STATUS_BY_CODE` 三方一致 | AC-KER-03 |
 | SSE 事件名对照 | 解析 `02-sse-events.md` 事件列 → 与 `server.sse.mapping` 的输出名集合一致 | T-SRV 侧 |
@@ -214,20 +226,20 @@ fireside_memory.domain.vocab:ACTION_PHRASES   # Final[tuple[str, ...]]，误报�
 
 ### 6.2 单元与属性测试的组织
 
-- 每个领域包 `tests/unit/test_<aggregate>.py` 对应 `03-domain-model.md` 的一个实体或算法节（如 `test_effective_facts.py` 直接实现 §11.2 的四例 AC-WLD-02）。
-- 属性测试文件名以 `prop_` 开头，每个测试注明守护的 `V-` 编号。
-- 断言辅助（`tests/asserts.py`）：`assert_no_leak(text, markers)`、`assert_same_context(a, b)`、`assert_seq_total_order(events)`、`assert_problem(resp, code)`。
+- 每个领域包 `tests/test_<aggregate>.py` 对应 `03-domain-model.md` 的一个实体或算法节（如 `test_effective_facts.py` 直接实现 §11.2 的四例 AC-WLD-02）。
+- 属性测试沿用 `test_*.py` 收集约定，目标是在 docstring 中注明守护的 `V-` 编号。
+- 计划抽取的共享断言辅助（当前未建立 `tests/asserts.py`）：`assert_no_leak(text, markers)`、`assert_same_context(a, b)`、`assert_seq_total_order(events)`、`assert_problem(resp, code)`。
 
 ## 7. 门禁 3：集成与契约
 
 ### 7.1 集成测试
 
 - 入口统一走**应用服务**或 **HTTP**（`api` 夹具），不直接操作仓储；每个 AC 至少一个集成用例。
-- 金路径集成脚本 `tests/integration/test_golden_path.py` 与 `03-verification-matrix.md §5` 的步骤一一对应，作为 E2E 之前的"无浏览器版"。
+- 金路径集成脚本 `tests/test_golden_path.py` 与 `03-verification-matrix.md §5` 的步骤一一对应，作为 E2E 之前的"无浏览器版"。
 - 并发用例（AC-TLN-02、AC-REH-12、AC-STO-05）用 `asyncio.Barrier` / 线程栅栏制造竟态，不靠 sleep。
 - 事务边界用例：在组合用例第二步注入异常，断言第一步未落库（T-SRV-12）。
 
-跨包集成用例文件（`backend/tests/integration/`）与覆盖的 AC：
+以下是按验收责任划分的目标测试清单，文件名不是当前目录清单。现行跨包入口在 `backend/tests/`（如 `test_golden_path.py`、`test_flows.py`、`test_access_routes.py`），领域场景也分布在各 lib 的测试中：
 
 | 文件 | 覆盖 |
 |---|---|
@@ -242,30 +254,25 @@ fireside_memory.domain.vocab:ACTION_PHRASES   # Final[tuple[str, ...]]，误报�
 | `test_samples.py` | T-CLI-08/09 |
 | `test_usage_ledger.py` | AC-LLM-02、AC-REH-08、V-9b（账本合计 == run.usage） |
 
-每个文件顶部 docstring 列出所覆盖的 AC，`tests/tools/coverage_matrix.py` 据此生成"AC → 测试"矩阵，缺失项在门禁 3 的报告中列为警告（不阻断，但里程碑退出时必须为零）。
+目标：每个文件顶部 docstring 列出所覆盖的 AC；尚待实现的 `tests/tools/coverage_matrix.py` 据此生成"AC → 测试"矩阵，缺失项在门禁 3 的报告中列为警告（不阻断，但里程碑退出时必须为零）。
 
-### 7.2 契约测试（schemathesis）
+### 7.2 契约测试（schemathesis，待接入）
 
-```
-uv run fireside openapi export --out /tmp/openapi.json
-FIRESIDE_HOME=$(mktemp -d) FIRESIDE_MODEL=test fireside demo --no-open --port 8765 &   # 有数据的服务
-schemathesis run /tmp/openapi.json --base-url http://127.0.0.1:8765/api/v1 \
-  --checks all --stateful=links --hypothesis-max-examples=50 --request-timeout=5000 \
-  --exclude-checks response_time \
-  --exclude-operation-id 'acts_summarize|branches_advance|insight_fold|imports_rulebook' \   # 长任务与上传另测
-  --header 'X-Test-Run: 1'
+当前可导出运行时契约供核对：
+
+```bash
+uv run fireside openapi export --out /tmp/fireside-openapi.json
 ```
 
-- 回环访问无需 `Authorization`；非回环场景另有单测（T-SRV-15）。
-- `links` 由 `openapi.py` 定义（创建→读取链），使状态化测试能构造有效 id。
-- 断言：无 5xx；响应体符合 schema；`problem+json` 的 `code` ∈ `ErrorCode`。
-- 前端 job：`pnpm gen:api && git diff --exit-code packages/api-client/src/generated`（`20-frontend/00-monorepo.md §4`）。
+目标仍是用 schemathesis 构造状态化创建→读取链，断言无 5xx、响应符合 schema、problem code 属于 `ErrorCode`，并覆盖回环 / 非回环授权场景。当前尚无该依赖、有效 job 或自动生成客户端的 diff 门禁；应在接入工具版本与 schema 后固定运行命令，不沿用旧版 CLI 参数示例。
 
-## 8. 门禁 4：端到端（后端提供的接口）
+## 8. 门禁 4：端到端（待实现目标，后端提供接口）
+
+当前没有 e2e workspace、Playwright fixture 或 `pnpm e2e` 命令。下列场景和接口仍是验收要求；启动 UI 时须准备前端构建或另起 Vite，见 `backend/README.md`。
 
 | 项 | 约定 |
 |---|---|
-| 启动 | Playwright `webServer`: `FIRESIDE_HOME=<tmp> FIRESIDE_MODEL=test FIRESIDE_SERVER__PORT=8765 fireside serve --no-open`；健康检查 `/api/v1/health` |
+| 启动 | Playwright `webServer`: `FIRESIDE_HOME=<tmp> FIRESIDE_MODEL=test FIRESIDE_SERVER__PORT=8765 fireside serve`；健康检查 `/api/v1/health` |
 | 数据 | 用例通过界面点击"开局"安装示例（与用户路径一致）；需要预置多幕时调用 `POST /samples/{name}/install` 后经 API 用 `TestProvider` 推幕（`e2e/fixtures/seed.ts` 封装） |
 | 确定性 | `TestProvider` 脚本输出含 `〔test〕` 前缀；E2E 断言事件出现与顺序，不断言剧情文本 |
 | INV-1 DOM 断言 | 私聊事件文本含唯一标记（seed 时注入 `HumanTurn` 写入含 `<leak-marker>` 的私聊事件）→ 角色视图 DOM 不含该标记（V-1d） |
@@ -281,14 +288,14 @@ E2E 种子夹具与后端的契约（`e2e/fixtures/seed.ts` 只调用公开 API�
 | 两条可对照的分支 | `POST /channels/{id}/branches {from_act_id}` → 各推 1 幕 |
 | 一个 `awaiting_human` 的 run | 把一个席位换成 human 后开跑，轮询到 `awaiting_human` |
 
-以上全部在 `FIRESIDE_MODEL=test` 下秒级完成；若某步需要 > 10 s，说明 `TestProvider` 的 `latency_ms` 被误设或后端有真实等待。
+目标是在 `FIRESIDE_MODEL=test` 下快速完成这些场景；若某步需要 > 10 s，应排查 `TestProvider` 的 `latency_ms` 被误设或后端有真实等待。
 
-## 9. Golden 文件
+## 9. Golden 文件（待接入的独立文件流程）
 
 - 位置 `fireside-export/tests/golden/<sample>/{module.json, module.md, script.json, script.md}`，由示例世界 + `committed_lineage(3)`（含私聊、一次 event 终止）生成。
 - 比对前归一化：删除 `generated_at`、`id`、`exp_` 前缀 id → 稳定占位 `<id:n>`（按出现顺序编号）。
-- 更新流程：`uv run pytest -m golden --update-golden` 生成 diff → PR 中必须附 diff 说明 → 评审人核对 AC-EXP-01（守卫仍在门口）与 AC-EXP-02（私下场次、无桌外）。
-- 交换文档同时用 `exchange-1.0.schema.json` 校验（AC-EXP-03）；示例数据文件也用同一 schema（T-CLI-08）。
+- 目标更新流程：建立专用更新命令生成 diff（当前没有 `--update-golden` 选项） → PR 中必须附 diff 说明 → 评审人核对 AC-EXP-01（守卫仍在门口）与 AC-EXP-02（私下场次、无桌外）。
+- 交换文档同时用 `exchange-1.1.schema.json` 校验（AC-EXP-03）；示例数据文件也用同一 schema（T-CLI-08）。
 
 ## 10. 地基验证台（B）
 
@@ -300,26 +307,29 @@ E2E 种子夹具与后端的契约（`e2e/fixtures/seed.ts` 只调用公开 API�
 | 频率 | 每个里程碑结束前一次（`01-milestones.md` 硬规则 1 的补充）；`nightly-bench` 可选 |
 | 输入固定 | 示例世界 + `bench_directions.json`，保证跨版本可比 |
 | 输出 | `report.json`（机器可读，供后续画图）+ `report.md`（观测句），归档 `design/40-delivery/bench-reports/` |
-| 自检 | `--allow-test` 下用 `TestProvider` 跑通全部子命令（T-CLI-06），保证脚本本身不坏 |
+| 自检 | 当前可用 `--allow-test` 跑 foundation；目标是全部子命令都有此自检（T-CLI-06） |
 | 与 CI 测试的分工 | CI 断言"机制成立"（0 次调用、缓存命中、无泄漏）；bench 观测"效果如何"（衰减、趋同、膨胀、保真）。前者绿不代表后者好，后者的判读由人完成（PRD §13.1） |
 
-## 11. CI 配置
+## 11. CI 接入目标
 
-```yaml
-jobs:
-  gate1-arch:      { python: "3.12", run: lint-imports · pytest tests/arch · ruff · mypy --strict }
-  gate2-unit:      { matrix: python [3.12, 3.13],  run: pytest -m "unit or property or golden" · pytest packages/fireside-store }
-  gate2-store-vec: { matrix: sqlite_vec [present, absent], run: pytest packages/fireside-store -k vector }   # AC-STO-04
-  gate3-integ:     { python: "3.12", needs: gate2, run: pytest -m "integration or contract" }
-  gate4-e2e:       { needs: gate3, run: pnpm e2e --grep @golden-path }   # 主干全量
-  nightly-bench:   { schedule, manual, secrets: provider keys, run: fireside bench foundation --yes --budget-usd 5 → upload report }
-```
+当前仓库没有 CI 工作流。已存在本地 prek 钩子（Ruff、Pyrefly、前端 ESLint / 类型检查）及可手动运行的 pytest。待接入的矩阵如下，不能作为已执行门禁报告：
 
-- `uv` 缓存按 `uv.lock` 哈希；`.hypothesis/` 失败样本作为 artifact 上传。
-- 时间预算：门禁 1 < 2 min，门禁 2 < 5 min，门禁 3 < 8 min，门禁 4 < 10 min；超时视为失败并要求拆分或标 `slow`（`slow` 只在主干跑）。
-- `nightly-bench` 使用仓库 secrets 中的 key，`--budget-usd` 硬上限；报告以 artifact 形式保存，人工挑选后归档到 `design/40-delivery/bench-reports/`。
+| 门禁 | 可复用的当前命令 / 待补能力 |
+|---|---|
+| 架构与静态检查 | `uv run pytest tests/test_architecture.py -q`、`uv run ruff check .`；Pyrefly 在仓库根运行 `prek run pyrefly-backend --all-files`（显式文件列表，避开 editable 排除问题） |
+| 单元 / 属性 / 数据库 | `uv run pytest libs -q`；目标 Python 3.12 / 3.13 矩阵 |
+| sqlite-vec | 待实现 vec 与回退后，跑两环境一致性测试（AC-STO-04） |
+| 集成与契约 | `uv run pytest tests -q`；schemathesis 另行接入 |
+| E2E | 建立 Playwright 工程与金路径 / 可见性场景 |
+| nightly-bench | foundation 可手工运行；其他观测、真实模型报告与调度待补 |
+
+- `uv` 缓存按 `uv.lock` 哈希；未来引入 Hypothesis 后保存失败样本。
+- 目标时间预算：门禁 1 < 2 min，门禁 2 < 5 min，门禁 3 < 8 min，门禁 4 < 10 min；超时需拆分或明确慢测试策略。
+- 真模型验证使用专用提供方 key，报告归档前人工检查。当前预算有漏计（`07-rehearsal.md §4.10`），不能将 `--budget-usd` 宣称为严格实付上限。
 
 ## 12. 覆盖率与稳定性
+
+下表是保留的质量目标；覆盖率插件 / 按包门槛、quarantine / slow marker、AC 自动映射工具均未配置，不代表已经达标。
 
 | 项 | 目标 / 规则 |
 |---|---|

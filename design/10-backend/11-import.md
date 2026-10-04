@@ -18,8 +18,8 @@
 
 - `ImportJob` / `ImportItem` 的统一审阅模型与生命周期（`uploaded → parsing → proposed → accepting → done | failed`）
 - 三个导入器与 `Importer` 扩展点（entry point `fireside.importers`）
-- 交换文档校验（引用 `fireside-export` 发布的 `exchange-1.0.schema.json`，不复制）
-- 导入策略开关的执行：`policy.import.allow_pdf`（缺省 `false`，D-024）
+- 交换文档校验（引用 `fireside-export` 发布的 `exchange-1.1.schema.json`，不复制）
+- 导入策略开关的执行：`policy.import_allow_pdf`（缺省 `false`，D-024）
 
 **不负责**
 
@@ -110,7 +110,7 @@ class Extractor(Protocol):                              # llm 网关实现；受
     def split_scenes(self, text: str) -> Sequence[SceneSpan]: ...                                      # purpose="script_split"（P2）
     def extract_scene(self, scene_text: str, ctx: ExtractionContext) -> SceneExtraction: ...          # purpose="script_extract"（P2）
 
-class PdfTextExtractor(Protocol):                       # 可选适配器（fireside[pdf-import]）
+class PdfTextExtractor(Protocol):                       # 目标可选适配器；fireside[pdf-import] extra 尚未声明
     def extract(self, data: bytes) -> str: ...
 
 class FileStore(Protocol):
@@ -148,6 +148,8 @@ class Importer(Protocol):                               # 扩展点 entry point 
 | `RejectItems(job_id, item_ids? \| all)` | |
 | `GetImport(job_id, item_filter, page)` | |
 | `StartScriptImport(file, world_id?, title)` | P2 |
+
+**PDF 当前状态**：默认关闭符合产品策略；显式启用后的导入链仍未完成。容器 `pdf_extractor=None`，没有真实提取器装配，`fireside[pdf-import]` 也没有依赖声明。下面 PDF 接口与验收保留为目标，不能按现有报错中的安装命令启用。
 
 ## 4. 内部结构与算法
 

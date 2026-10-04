@@ -40,7 +40,7 @@ flowchart TB
 ```
 
 - 没有消息队列、没有第二个进程、没有外部数据库：后台任务是同进程的 asyncio 任务，状态落 SQLite，进程重启后 `running` 的 run 标记为 `failed` 并回滚（幂等）。
-- SPA 由同一进程静态托管（`fireside serve` 单命令），也可在开发时由 Vite 独立运行并代理 `/api`。
+- SPA 可由同一进程托管，但当前仓库未完成前端构建入 Python 包的发布步骤。开发使用 Vite 与后端双进程；构建后用 `server.static_dir` / `FIRESIDE_SERVER__STATIC_DIR` 指向 `frontend/packages/web/dist`。`fireside serve --open` 开箱提供完整 UI 仍是交付目标。
 - 桌面壳（P2）只是把这两者装进 Tauri 窗口，不改架构。
 
 ## 2. 分层（每个领域包内部）
@@ -48,7 +48,7 @@ flowchart TB
 ```
 fireside_<ctx>/
 ├── domain/        实体、值对象、领域服务、领域事件、端口（Protocol）—— 纯 Python，无 IO
-├── application/   用例（命令 / 查询处理器），编排领域对象与端口，声明事务边界
+├── application/   用例（命令 / 查询处理器），编排领域对象与端口；Service 不开启事务，事务在 server / CLI 组合层
 └── (无 adapters)  持久化与文件适配器在 fireside-store，模型适配器在 fireside-llm / fireside-mediagen，HTTP 在 fireside-server
 ```
 
@@ -66,6 +66,10 @@ fireside_<ctx>/
 ```mermaid
 flowchart BT
   K[kernel]
+  IOC[ioc 依赖装配机制]
+  TH[theme] --> K
+  AG[agents] --> K & L
+  AU[authoring] --> K & W & L & AG
   L[llm] --> K
   MG[mediagen] --> K & L
   W[world] --> K
@@ -76,18 +80,19 @@ flowchart BT
   M[memory] --> W & C & T & L
   CU[curation] --> W & C & T & L
   I[insight] --> W & C & T & L
-  R[rehearsal] --> W & M & CU & I & J & L
+  R[rehearsal] --> W & M & CU & I & J & L & AG
   E[export] --> W & C & T
   IM[import] --> W & C & T & L
   MD[media] --> W & L & MG
   S[store] --> W & T & C & M & R & CU & I & E & IM & MD & J & A & L
-  SV[server] --> S & R & I & E & IM & MD & A & L & MG
+  SV[server] --> S & R & I & E & IM & MD & A & L & MG & AG & AU & TH & IOC
   CLI[cli] --> SV
   SM[samples] --> K
   SV --> SM
 ```
 
 说明：
+- 当前共 23 个 workspace 包，位置为 `backend/libs`。`ioc` 是横切装配机制，不是领域上下文；容器、字段注入、异步 ORM 与事务约定见 `backend/CONVENTIONS.md`。`agents` 管档案 / 模板与一次性运行时，`authoring` 管创作提案，`theme` 管主题配置。
 - `rehearsal → curation`：总结产出候选后立即做冲突检测并挂到候选上；`rehearsal → adjudication`：TRPG 回合中的 `check_request`。
 - `rehearsal → insight`：开幕时取事前提醒；总结后取事后提醒。`rehearsal → world`：总结与报价需要生效设定。
 - `curation → llm` / `insight → llm`：仅用于可选能力（语义冲突判定、桌外分类、折叠改写）；两包内提供 Null 实现，关闭时 0 次调用。
@@ -99,9 +104,11 @@ flowchart BT
 - `media → world`：组装描述要读实体档案与公共知识 fact（`EntityQuery` / `FactsKnownQuery`）；`media → mediagen` 生成；`media → llm` 仅用于可选的描述润色（`purpose=media_prompt`，缺省关，0 次调用）。素材**不进** `memory.hydrate()` 的输入集合。
 - `media` 与 `export` / `import` 同层不互 import：导出取素材清单走 `AssetQuery` 端口（`store` 实现），导入还原素材走 `AssetRestorer` 端口（`store` 实现，写 `media_assets` 表与 `BlobStore`）。
 - 二进制内容走 `kernel.BlobStore` 端口（内容寻址），`store` 提供本地文件实现；`export` 的 `ArtifactStore` 由同一模块实现。领域包仍不做文件 IO（A3）。
-- 这张图写成 `import-linter` 合同，见 `10-backend/00-monorepo.md`。
+- 主要分层由 `backend/tests/test_architecture.py` 的 AST 检查守护，具体层级及检查范围见 `10-backend/00-monorepo.md`；图表达设计允许的依赖，不代表每条语义约束都已有机械检查。
 
 ## 4. 前端包依赖图
+
+下图保留完整目标层次；当前 workspace 为 api-client / domain / ui / web / theme 五包，没有独立 config、e2e 或 desktop 包，API 客户端尚未接入自动生成。
 
 ```mermaid
 flowchart BT
@@ -109,7 +116,8 @@ flowchart BT
   API[api-client<br/>OpenAPI 生成] --> CFG
   DOM[domain<br/>视图类型 · 术语 · 纯函数] --> API
   UI[ui<br/>设计系统] --> CFG
-  WEB[web<br/>应用] --> DOM & UI & API
+  TH[theme<br/>主题] --> API
+  WEB[web<br/>应用] --> DOM & UI & API & TH
   E2E[e2e] --> WEB
   DESK[desktop P2] --> WEB
 ```
@@ -226,8 +234,8 @@ UI 切换到 "以张三的身份"：
 
 | 变化点 | 机制 | 实施位置 |
 |---|---|---|
-| 新模型提供方 | 实现 `ProviderAdapter` 并在注册表登记（entry point `fireside.providers`） | `llm` |
-| 新图像 / 音频生成提供方 | 实现 `MediaProviderAdapter`（entry point `fireside.media_providers`）；本地 ComfyUI 只需放一个工作流模板 | `mediagen` |
+| 新模型提供方 | 目标：entry point `fireside.providers`；当前仅内建注册表与 OpenAI-compatible 配置，第三方自动发现待实现 | `llm` |
+| 新图像 / 音频生成提供方 | 目标：entry point `fireside.media_providers`（当前未实现发现）；现行内建提供方与 ComfyUI 工作流模板可用 | `mediagen` |
 | 二进制存储后端（S3 / WebDAV 等） | 实现 `kernel.BlobStore`（内容寻址：put / open / stat / iter_refs / derived）| `store` |
 | 新导出格式（Foundry、EPUB…） | 实现 `Renderer(ExchangeDocument) → Artifact`（entry point `fireside.renderers`） | `export` |
 | 新导入源 | 实现步进式 `Importer.start(source) → job` / `Importer.step(job) → ImportItem[]`（分块幂等、可续跑；entry point `fireside.importers`） | `import` |

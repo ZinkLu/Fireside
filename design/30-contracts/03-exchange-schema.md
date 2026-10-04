@@ -98,7 +98,11 @@ PRD §7.4.6 三层格式中的**可交换层**：模组与剧本共用一个文�
 
 ## 6. JSON Schema
 
-实施时在 `fireside-export` 内以 JSON Schema 2020-12 发布 `exchange-1.1.schema.json`（1.0 读取端按版本规则接受 1.1：未知字段忽略），CI 用它校验：(a) 导出 golden 文件；(b) 示例世界数据文件；(c) 导入端拒绝非法文档。
+当前已发布 JSON Schema 2020-12：[`fireside_export/schemas/exchange-1.1.schema.json`](../../backend/libs/fireside-export/src/fireside_export/schemas/exchange-1.1.schema.json)。唯一加载与校验入口是 [`fireside_export/schema.py`](../../backend/libs/fireside-export/src/fireside_export/schema.py)：`schema_text()` 读取包资源，`load_schema()` 加载并检查 Schema，`validate_exchange(doc)` 返回带 JSON Pointer 的 `SchemaError[]`（空列表表示通过）。导入端通过注入的 `ExchangeSchemaValidator` 使用同一份 Schema。
+
+版本兼容目标仍为同主版本内忽略未知字段、缺失可选段视为空；主版本检查与语义约束由导入流程承担，Schema 验证通过不表示跨实体引用、受众、素材字节或完整往返行为全部通过。
+
+**待接入的 CI 门禁**：用上述发布资源自动校验 (a) 导出 golden 文件；(b) 示例世界数据文件；(c) 导入端拒绝非法文档。当前已有导出投影 / Schema、导入往返和样例校验的 pytest，但尚未接上文档要求的完整 CI 流水线；不能把“存在 Schema 和测试”写成“CI 已覆盖”。
 
 ## 7. 素材（1.1 新增）
 

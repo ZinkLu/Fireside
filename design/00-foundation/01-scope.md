@@ -12,8 +12,8 @@
 
 | 领域 | 内容 |
 |---|---|
-| **后端** | 19 个 Python 包：共享内核、模型网关、生成媒体网关、世界、版本线、Channel、记忆与 hydration、推演、设定整理（curation）、洞察（提醒 / 诊断 / 对照）、导出、导入、素材库、裁定、访问控制、持久化、HTTP 服务、CLI 与示例数据 |
-| **前端** | 6 个 TypeScript 包：共享配置、生成式 API 客户端、前端领域层、设计系统、Web 应用、端到端测试；另预留桌面壳（P2） |
+| **后端** | 23 个 Python 包（`backend/libs/*`）：共享内核、IoC、主题、Agent 实例与模板、创作助手、模型网关、生成媒体网关、世界、版本线、Channel、记忆与 hydration、推演、设定整理（curation）、洞察（提醒 / 诊断 / 对照）、导出、导入、素材库、裁定、访问控制、持久化、HTTP 服务、CLI 与示例数据 |
+| **前端** | 当前 5 个 TypeScript 包：API 客户端、前端领域层、设计系统、Web 应用、主题；客户端生成与端到端工程待接入，桌面壳为 P2 目标 |
 | **契约** | REST API、SSE 事件流、可交换层 JSON schema、错误码 |
 | **交付** | 里程碑切片、验收标准、验证矩阵、决策记录、待决问题 |
 | **模式** | 编剧模式与 TRPG 模式**都在设计范围内**——PRD 附录 C 不变式 3 要求二者是同一套代码的不同配置，因此裁定、桌外、玩家人格等 TRPG 侧能力必须在模块边界与端口上一次设计到位，即便实施排在后面 |
@@ -37,11 +37,11 @@
 |---|---|---|
 | 后端语言与包管理 | Python ≥ 3.12，`uv` workspace | 全部 |
 | HTTP 框架 | FastAPI（OpenAPI 3.1 自动生成） | 仅 `fireside-server` |
-| 持久化 | SQLite（单文件、WAL）+ FTS5；向量检索用 `sqlite-vec`，不可用时退化为进程内暴力检索 | 仅 `fireside-store` |
+| 持久化 | SQLite（单文件、WAL）+ FTS5，SQLAlchemy 2 异步 ORM + Alembic；现行向量检索为缓存候选的内存余弦，sqlite-vec / BM25 接入仍是目标 | 仅 `fireside-store` |
 | 模型调用 | 自有网关抽象，适配 Anthropic / OpenAI / OpenAI 兼容端点（Ollama、LM Studio、vLLM、llama.cpp） | 仅 `fireside-llm` 的适配器 |
-| 前端 | TypeScript、React 18+、Vite、`pnpm` workspace、TanStack Query、Zustand、React Router | `web` 应用内部 |
-| 契约同步 | 服务端 OpenAPI → 前端类型与客户端代码生成（CI 校验漂移） | `api-client` |
-| 分发 | Python 包内嵌前端构建产物，`fireside serve` 单命令启动；桌面壳（Tauri）P2 | `server` / `cli` / `desktop` |
+| 前端 | TypeScript、React 18+、Vite、`pnpm` workspace、TanStack Query、React Router；视角状态用 `useSyncExternalStore`，页面状态用 React / sessionStorage | `web` 应用内部 |
+| 契约同步 | 目标：服务端 OpenAPI → 前端类型与客户端生成，并用 CI 校验漂移；当前尚未接入自动生成门禁 | `api-client` |
+| 分发 | 目标：Python 包内嵌前端、单命令启动；当前开发双进程，构建后可配置 `static_dir`；桌面壳（Tauri）P2 | `server` / `cli` / `desktop` |
 
 ## 4. 目标用户与运行形态（约束来源）
 
@@ -73,7 +73,7 @@
 | §8.2 | TRPG 模式方向反转为障碍（不开导演 channel） | `channel`（矩阵约束）`rehearsal` | 设置 | M7 |
 | §8.4 | 总结三项：达成度 / 偏离项 / 设定候选 | `rehearsal`（SummaryAgent） | 舞台·总结浮层 | M1 |
 | P3 | 人与 Agent 席位等价、换人便宜 | `channel`（Seat）`rehearsal`（人类回合） | 席位弹层 | M1（换人）/ M5（人类回合） |
-| 推演失败整幕回滚 | `rehearsal`（Run 回滚） | 舞台 | M1 |
+| D-033 | 演出失败回滚本 run；总结失败保留事件，可重试总结 | `rehearsal`（按阶段回滚） | 舞台 | M1 |
 
 ### 5.2 版本与分支
 

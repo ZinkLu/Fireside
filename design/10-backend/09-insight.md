@@ -445,4 +445,4 @@ flowchart LR
 | （缓存）| 观测缓存 | T-INS-17：promote 一条 fact 后 `world_rev` 变化 → 同参数 `Compare` 重算；tip 不变时第二次调用命中缓存（数据库读取计数为 0）|
 | （模板）| 资源 | T-INS-18：`templates.zh-CN.toml` 全部句子通过禁用词扫描；每个 `kind` 至少一个模板键 |
 
-架构测试：T-INS-A1 `import-linter` 断言 `fireside_insight` 不 import `fireside_llm` / `fireside_rehearsal` / `fireside_curation`；T-INS-A2 AST 扫描 `application/compare.py`、`dead_facts.py`、`reminders.py` 不引用 `OocClassifier` / `ModalRewriter` 类型。
+架构验收目标：T-INS-A1 禁止 `fireside_insight` 依赖 `fireside_rehearsal` / `fireside_curation`；允许图中明确的 `llm` 依赖（可选模型能力经端口）。现行分层测试见 `backend/tests/test_architecture.py`；T-INS-A2 专项扫描仍需补齐： `application/compare.py`、`dead_facts.py`、`reminders.py` 不引用 `OocClassifier` / `ModalRewriter` 类型。

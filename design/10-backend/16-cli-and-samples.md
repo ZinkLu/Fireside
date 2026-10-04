@@ -54,47 +54,68 @@
 
 ## 4. 内部结构与算法
 
-### 4.1 命令树（框架：`typer`，可替换）
+### 4.1 当前命令树（Typer）
 
-```
-fireside
-├── serve      [--host 127.0.0.1] [--port 8000] [--open] [--open-url PATH] [--dev] [--home DIR] [--no-migrate]
-├── doctor     [--json]
+```text
+fireside [--home DIR] [-c PATH] [--json]
+├── serve      [--host HOST] [--port PORT] [--open] [--open-url PATH] [--dev] [--no-migrate]
+├── doctor
 ├── demo       [--name gray-harbor] [--no-open] [--fresh]
-├── export     module <world_id> | script <branch_id>      [--format json|markdown|html] [--out PATH]
-├── import     module <file> [--into <world_id>] | rulebook <file> --world <world_id> [--accept-all] [--allow-pdf]
-├── db         migrate | backup [--out PATH] [--with-blobs] | restore <file> [--yes]
-├── media      gc [--dry-run] | check
+├── config     show | init
+├── export     module <world_id> | script <branch_id> [--format FORMAT] [--out PATH]
+├── import     module <file> [--into WORLD] | rulebook <file> --world WORLD [--accept-all] [--allow-pdf]
+├── db         migrate | backup [--out PATH] | restore <file> [--yes]
+├── media      gc [--dry-run/--no-dry-run] | check
+├── agents     list <channel_id> | invoke <channel_id> --seat SEAT | traces <channel_id> | prune [--days N]
 ├── openapi    export [--out openapi.json]
-└── bench      foundation | persona-drift | hydration-fidelity | context-growth
-               [--sample NAME] [--acts 12] [--branches 2] [--fork-at 3] [--model provider:model]
-               [--budget-usd 5] [--out design/40-delivery/bench-reports] [--yes]
+└── bench      foundation [--sample NAME] [--acts 4] [--fork-at 2]
+               [--budget-usd 5] [--out bench-reports] [--allow-test] [--yes]
 ```
 
-全局选项：`--home DIR`（等价 `FIRESIDE_HOME`）、`--json`（机器可读输出）、`-q`。
+全局选项须放在子命令前，例如 `fireside --json doctor`；`-c` / `--config` 可重复。当前没有 `-q`、`db backup --with-blobs`、`bench --model/--branches` 或其他 bench 子命令。备份素材需另复制 `blobs/`。
+
+以下行为表含交付目标，具体差异在相应条目和 §4.4 标明；不会因命令存在而视为全部验收已完成。
 
 | 命令 | 行为 |
 |---|---|
-| `serve` | `load_config(home)` → 首次运行写出 `config.toml` 模板 → 除 `--no-migrate` 外自动 `migrate()`（升级前备份，AC-STO-01）→ `create_app` → uvicorn；`--open` 打开 `http://host:port/`，`--open-url` 打开指定路径；`--dev` 不托管静态资源并在日志提示前端 `pnpm dev` 代理；非回环 host 且无 `FIRESIDE_TOKEN` → 退出码 1（AC-ACC-01） |
-| `doctor` | 检查项：`db_writable`（能 `BEGIN IMMEDIATE`）、`migrations`（无待执行）、`secrets_file`（存在且 0600；过宽则报 + 提示自动收紧）、`provider:<name>`（有 key → ping；无 key → `ok=false, detail="no key"`；文本与媒体提供方各一行，`kinds` 标注）、`local_endpoint:<name>`（在线与模型列表）、`comfyui:<name>`（在线与工作流模板列表）、`disk_free`（≥ 500 MB）、`blobs_dir` / `blobs_missing` / `blobs_orphans` / `blobs_integrity`（`14-store.md §4.13`）、`static_assets`（存在）、`config_valid`（`E_VALIDATION` 定位到键）。任一 `ok=false` → 退出码 3；`--json` 输出与 `GET /doctor` 相同 |
+| `serve` | `load_settings(home=..., paths=...)` → 首次运行写出 `config.yaml` 模板 → 除 `--no-migrate` 外自动 `migrate()`（升级前备份，AC-STO-01）→ `create_app` → uvicorn；`--open` 打开 `http://host:port/`，`--open-url` 打开指定路径；`--dev` 不托管静态资源，开发前端另起 `pnpm dev` 代理；非回环 host 且无 `FIRESIDE_SERVER__TOKEN` → 退出码 1（AC-ACC-01） |
+| `doctor` | 检查项：`db_writable`（能 `BEGIN IMMEDIATE`）、`migrations`（无待执行）、`secrets_file`（存在且 0600；过宽则报 + 提示自动收紧）、`provider:<name>`（有 key → ping；无 key → `ok=false, detail="no key"`；文本与媒体提供方各一行，`kinds` 标注）、`local_endpoint:<name>`（在线与模型列表）、`comfyui:<name>`（在线与工作流模板列表）、`disk_free`（≥ 500 MB）、`blobs_dir` / `blobs_missing` / `blobs_orphans` / `blobs_integrity`（`14-store.md §4.13`）、`static_assets`（存在）、`config_valid`（`E_VALIDATION` 定位到键）。任一 `ok=false` → 退出码 3；全局 `--json` 输出与 `GET /doctor` 相同 |
 | `demo` | `InstallSample(name, fresh)`（幂等）→ `serve --open-url /channels/<channel_id>`；无任何可用提供方时自动 `FIRESIDE_MODEL=test` 并在终端与界面横幅说明"离线模型：占位演出，加一把钥匙或接本地模型即可真演"（AC-CLI-03） |
 | `export` | 直接调用 `CreateExport` 用例（同步格式），产物写 `--out` 或 stdout（json）；与 API 同产物（AC-CLI-04） |
 | `import` | `module` → `LoadModule`（stdout 打印新 `world_id`）；`rulebook` → `ImportRulebook` 后阻塞等待任务完成并打印进度；`--accept-all` 等价 `POST /imports/{id}/accept {all:true}`；`.pdf` 且策略关闭 → `E_IMPORT_POLICY`，`--allow-pdf` 仅在本次进程内覆盖策略并打印 PRD §12.4 的提示 |
-| `db` | `migrate` 幂等；`backup` 复制 `fireside.db`（WAL checkpoint 后）到 `--out` 或 `home/backups/fireside-<ts>.db`；`restore` 需 `--yes`，先备份当前库 |
-| `openapi export` | `create_app(settings)` 不启动服务，`openapi_document(app)` 写文件；前端 `pnpm gen:api` 的输入 |
+| `db` | `migrate` 幂等；`backup` 用 SQLite 在线 `VACUUM INTO` 备份 `fireside.db`（不含 blobs）到 `--out` 或 `home/backups/fireside-<ts>.db`；`restore` 需 `--yes`，先备份当前库 |
+| `openapi export` | `create_app(settings)` 不启动服务，`openapi_document(app)` 写文件；可用于契约核对；前端自动生成命令 / diff 门禁尚未接入 |
 | `bench` | §4.4 |
 
-`serve` 的进程约束（D-001）：uvicorn `workers=1`（多 worker 会让 `TaskRunner` 注册表与分支锁失效，CLI 拒绝 `--workers`）；`--dev` 才开 `reload`（reload 进程无 TaskRunner 恢复语义，仅开发用）；`SIGTERM / SIGINT` → `TaskRunner.shutdown(grace)` → uvicorn 退出。
+`serve` 的进程约束（D-001）：uvicorn `workers=1`（多 worker 会让 `TaskRunner` 注册表与分支锁失效，CLI 拒绝 `--workers`）；当前 `--dev` 仅关闭静态托管，不启用 `reload`；`SIGTERM / SIGINT` → `TaskRunner.shutdown(grace)` → uvicorn 退出。
 
-首次运行写出的 `config.toml` 模板（只含缺省值与注释，密钥不在此）：
+首次运行写出的 `config.yaml` 来自 `fireside_server.config.TEMPLATE_YAML`。以下是可用配置片段（不是完整模板）：
 
-```toml
-[server]      bind = "127.0.0.1"   port = 8000   max_upload_mb = 20
-[llm]         providers / limits / retry           # 只管提供方与密钥；模型在界面上选（缺省模型 + Agent 角色模板，D-057）；FIRESIDE_MODEL=test 强制离线模型
-[policy]      import_allow_pdf = false  parallel_limit = 2  quote_before_run = true  trpg_enabled = false
-[preferences] theme = "study"  currency = "CNY"  fx_rate = 7.2  language = "zh-CN"
-[debug]       keep_prompts = false
+```yaml
+server:
+  bind: 127.0.0.1
+  port: 8000
+policy:
+  import_allow_pdf: false
+  parallel_limit: 2
+  quote_before_run: true
+  trpg_enabled: true
+  media_generation_enabled: true
+preferences:
+  theme: system
+  currency: CNY
+  fx_rate: 7.2
+  language: zh-CN
+agents:
+  keep_messages: true
+  trace_retention_days: 30
+debug:
+  keep_prompts: false
 ```
+
+llm YAML 配提供方、目录覆盖、限流与重试；模型选择用设置页的缺省模型和 Agent 角色模板。密钥存 `secrets.yaml` 或提供方环境变量。`FIRESIDE_MODEL=test` 强制离线；服务令牌是 `FIRESIDE_SERVER__TOKEN`。
+
+当前 checkout 没有包内前端构建；`serve --open` 单命令 UI 仍待发布链完成。开发采用 Vite + 后端双进程，或先构建前端，再将 `server.static_dir` / `FIRESIDE_SERVER__STATIC_DIR` 指向 `frontend/packages/web/dist`（具体命令见 `backend/README.md`）。
 
 `doctor` 的修复提示（`fix_hint`）固定文案，例如 `provider:anthropic` 无 key → "在 设置·花费与模型 里放一把钥匙，或 export ANTHROPIC_API_KEY"；`local_endpoint` 离线 → "启动 Ollama / LM Studio 后重试，或在设置里改端点"。
 
@@ -105,13 +126,15 @@ fireside
 
 ### 4.3 `FIRESIDE_MODEL=test` 的作用范围
 
-- 仅影响 `fireside_llm` 选模型：强制所有调用走 `test:default`（`02-llm.md §4.3 / §4.8`）；数据库、任务、SSE、导出全部真实。
-- 输出来自 `scripts/<purpose>.json` 的哈希选择（同输入同输出）；**demo 的可读性**靠 §4.5 的回放脚本，非必需。
+- 同时切换 `fireside_llm` 与 `fireside_mediagen` 的离线提供方；文本调用走 `test:default`（`02-llm.md §4.3 / §4.8`）；数据库、任务、SSE、导出全部真实。
+- 文本基础输出来自 `fireside_llm/_providers/test_scripts.json` 与测试适配器的确定性生成逻辑（同输入同输出）；**demo 的可读性**靠 §4.5 的回放脚本，非必需。
 - `bench` 拒绝 `test` 模型（观测无意义），除 `--allow-test` 用于流水线自检。
 
 ### 4.4 `bench`（PRD §13.1；指标定义 = `03-verification-matrix.md §6`，只给观测值）
 
-通用流程：安装示例（`fresh=true` 的隔离副本）→ 把驱动席换成 `AgentOccupant` → 报价（`QuoteEstimator`，按 `acts × 每幕典型调用`）→ 未 `--yes` 则交互确认 → 执行 → 每幕检查账本累计 ≤ `budget` 否则 `E_BUDGET_EXCEEDED`（已完成的幕保留，报告标注 `truncated: true`）→ 写报告。
+**当前状态**：只有 `bench foundation`，指标为 `decay_series`、`fork_act_id`、`terminal_diff_entities`。下表其余子命令、早期设定回忆、人格距离、连续上下文对照等仍是验收目标；未加 `--yes` 当前报提示后退出，不做交互确认。预算还受 `07-rehearsal.md §4.10` 所述漏计影响，不能宣称严格硬上限。
+
+目标通用流程：安装示例（`fresh=true` 的隔离副本）→ 把驱动席换成 `AgentOccupant` → 报价（`QuoteEstimator`，按 `acts × 每幕典型调用`）→ 未 `--yes` 则交互确认 → 执行 → 每幕检查账本累计 ≤ `budget` 否则 `E_BUDGET_EXCEEDED`（已完成的幕保留，报告标注 `truncated: true`）→ 写报告。
 
 | 子命令 | 步骤 | 指标（键名即 `metrics` 字段） |
 |---|---|---|
@@ -148,7 +171,7 @@ fireside_samples/
 ├── __init__.py          list_samples() · load(name) · validate(bundle, schema_path)
 └── data/<name>/
     ├── manifest.json
-    ├── world.exchange.json      fireside_exchange 1.0, kind=module（03-exchange-schema.md）
+    ├── world.exchange.json      fireside_exchange 1.1, kind=module（03-exchange-schema.md）
     ├── first_act.json           FirstAct
     └── prerecorded_run.json     PrerecordedRun（可选）
 ```
@@ -176,7 +199,7 @@ fireside_samples/
 | `first_act.direction.granularity=intent`，含一个 `placeholders[]`，`is_key_act=false` | 演示"给意图不给台词"与占位；命门留给用户 |
 | `channel.preset=screenwriter`，全部席位 `occupant=agent` | 与 M1 范围一致 |
 
-CI 校验（`backend/tests/integration/test_samples.py`）：(a) `world.exchange.json` 通过 `exchange-1.0.schema.json`；(b) `first_act` / `prerecorded_run` 的 `entity_ref` 全部可在交换文档中解析；(c) `prerecorded_run.turns[].output` 符合 `TurnOutput` schema，`summary` 符合 `Summary` schema；(d) 结构要求表逐条断言（T-CLI-08）。
+样例验收目标（当前测试在 `backend/libs/fireside-samples/tests/test_samples.py`，尚无 CI 流水线）：(a) `world.exchange.json` 通过 `exchange-1.1.schema.json`；(b) `first_act` / `prerecorded_run` 的 `entity_ref` 全部可在交换文档中解析；(c) `prerecorded_run.turns[].output` 符合 `TurnOutput` schema，`summary` 符合 `Summary` schema；(d) 结构要求表逐条断言（T-CLI-08）。
 
 安装幂等：`InstallSample` 查 `sample_installs`；已装且世界存在 → 返回既有 id（`200`）；`--fresh` / `?fresh=true` → 新副本（`201`）；世界已被删除 → 视为未安装。
 
@@ -223,9 +246,9 @@ flowchart LR
 |---|---|
 | 端口被占 | `serve` 退出码 1，提示 `--port`；`demo` 同 |
 | 迁移失败 / 需要更新版本的库 | 退出码 5；备份已在迁移前完成；提示 `db restore` |
-| `secrets.toml` 权限过宽 | `doctor` 报告并收紧（`02-llm.md §4.9`）；`serve` 启动时同样收紧并记日志 |
+| `secrets.yaml` 权限过宽 | `doctor` 报告并收紧（`02-llm.md §4.9`）；`serve` 启动时同样收紧并记日志 |
 | `media gc` 误删 | 只删无任何 `media_assets` 行引用的文件；`--dry-run` 缺省先列出；删除前再次查库 |
-| `db backup` 不含 `blobs/` | 缺省只备份数据库并在输出提示"素材在 blobs/，请一并复制"；`--with-blobs` 打成一个目录 |
+| `db backup` 不含 `blobs/` | 缺省只备份数据库并在输出提示"素材在 blobs/，请一并复制"；打包数据库与素材的 `--with-blobs` 仍是未实现目标 |
 | `demo` 时示例世界被用户改过 | 幂等返回既有 id，不覆盖；`--fresh` 才另装 |
 | `demo --fresh` 多次 | 每次新世界，标题追加序号；`GET /samples.installed` 仍为 true |
 | 浏览器无法打开（无桌面环境） | 打印 URL，不报错 |
@@ -242,8 +265,8 @@ flowchart LR
 
 | 测试 | 类型 | 内容 |
 |---|---|---|
-| T-CLI-01 | E | 空 `FIRESIDE_HOME`：`fireside serve --port 0 --no-open` 起服务，`/api/v1/health` 200，`config.toml` 模板已写出（AC-CLI-01） |
-| T-CLI-02 | I | `doctor --json` 输出与 `GET /doctor` 字节级一致；构造 0600 过宽 / 无 key / 无静态资源三种情况，各检查项 `ok` 正确，退出码 3（AC-CLI-02） |
+| T-CLI-01 | E | 空 `FIRESIDE_HOME`：`fireside serve --port 0` 起服务，`/api/v1/health` 200，`config.yaml` 模板已写出（AC-CLI-01） |
+| T-CLI-02 | I | `fireside --json doctor` 输出与 `GET /doctor` 字节级一致；构造 0600 过宽 / 无 key / 无静态资源三种情况，各检查项 `ok` 正确，退出码 3（AC-CLI-02） |
 | T-CLI-03 | E | 无 key：`fireside demo --no-open` → 示例已装、路由为 test；随后经 API 开跑 → 事件追加 → 总结 → 定稿成功；账本成本 0（AC-CLI-03） |
 | T-CLI-04 | I | `export module` 产物与 `POST /exports` 产物 JSON 相等（忽略 `generated_at / id`）；`import module` 后 `GET /worlds` 出现新世界（AC-CLI-04） |
 | T-CLI-05 | I | `db migrate` 两次幂等；第一次迁移前 `backups/` 出现文件（AC-STO-01） |

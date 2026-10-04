@@ -2,20 +2,40 @@
 
 把 `00-foundation/02-principles-and-invariants.md` 的不变式与 `02-acceptance-criteria.md` 的验收项映射到**具体的测试类型与位置**，并定义 CI 门禁。
 
-## 1. 测试类型
+## 1. 当前可运行的检查
 
-| 代号 | 类型 | 工具 | 位置 |
-|---|---|---|---|
-| U | 单元测试（领域纯函数） | pytest / vitest | 各包 `tests/unit/` |
-| P | 属性测试 | hypothesis / fast-check | 各包 `tests/property/` |
-| A | 架构测试 | import-linter、ruff 自定义规则、eslint-plugin-boundaries、自写 AST 扫描 | `backend/tests/arch/`、`frontend/packages/config/arch/` |
-| D | 数据库约束 / 触发器测试 | pytest + sqlite | `fireside-store/tests/` |
-| I | 集成测试（应用服务 + 真实 SQLite + 模型替身） | pytest | `backend/tests/integration/` |
-| C | 契约测试 | schemathesis；OpenAPI → 客户端生成 diff | `fireside-server/tests/contract/`、CI job |
-| G | Golden 文件 | pytest 快照 | `fireside-export/tests/golden/` |
-| E | 端到端 | Playwright，后端 `FIRESIDE_MODEL=test` | `frontend/packages/e2e/` |
-| S | schema / 文案扫描 | 自写脚本 | CI job |
-| B | 地基验证台（非门禁，报告） | `fireside bench` | 手动 / 夜间 |
+截至 2026-10-04，仓库已有下面的测试与静态检查。当前提交钩子运行格式、lint 和类型检查；仓库尚未提供 CI workflow，下面的现有检查还没有组成后文要求的持续门禁。
+
+| 检查 | 工具与位置 | 命令 |
+|---|---|---|
+| 后端单元、集成、数据库、迁移与固定种子随机性质测试 | pytest；`backend/libs/*/tests/`、`backend/tests/` | 在 `backend/` 执行 `uv run pytest -q` |
+| 后端架构边界 | pytest + AST；`backend/tests/test_architecture.py` | 已包含在上一项 |
+| 后端 lint / 类型 | Ruff、Pyrefly | 在 `backend/` 执行 `uv run ruff check libs`；根目录执行 `prek run pyrefly-backend --all-files` |
+| 前端纯函数与交互状态回归 | Node 内置 `node:test`；`frontend/packages` 下 9 个 `*.test.mjs` | 根目录执行 `node --test $(rg --files frontend/packages -g '*.test.mjs')` |
+| 前端类型、lint、构建 | TypeScript、ESLint、Vite | 在 `frontend/` 执行 `pnpm typecheck`、`pnpm lint`、`pnpm build` |
+| 历史原型引擎 | Node 内置 `node:test`；只验证原型，不代替应用测试 | 根目录执行 `node --test docs/prototypes/engine.test.mjs` |
+| 地基观测 | `fireside bench foundation` | 在 `backend/` 执行 `FIRESIDE_MODEL=test uv run fireside bench foundation --acts 12` |
+
+Pyrefly 使用提交钩子的逐文件模式；裸项目模式在 uv workspace 中可能将 editable 源码当作 site-packages 排除，不能据零诊断认定全部源文件已检查。
+
+2026-10-04 实现审查执行结果见[实现状态](06-implementation-audit.md)。测试通过只能证明已覆盖路径，不能代替整个验收矩阵的覆盖率。
+
+### 验证类型与尚待建设的能力
+
+下表代号供后续矩阵使用；它是目标分工，不声称每一种工具或目录已经存在。
+
+| 代号 | 类型 | 当前状态 / 待补 |
+|---|---|---|
+| U | 单元测试 | 已有 pytest 与 node:test；无需把更换为 Vitest 作为验收前提 |
+| P | 属性测试 | 已有固定种子随机性质测试；Hypothesis / fast-check、更多边界与规模覆盖待补 |
+| A | 架构测试 | 已有后端 AST 扫描及 Ruff；前端完整依赖边界门禁待补 |
+| D | 数据库约束 / 触发器 | 已有 pytest + SQLite / ORM 测试 |
+| I | 集成测试 | 已有真实临时 SQLite + 离线模型的应用与 HTTP 流程测试 |
+| C | 契约测试 | OpenAPI 可导出、交换 schema 有验证；自动客户端生成、生成 diff、全面 schema 驱动 HTTP 检查待补 |
+| G | Golden / 投影输出 | 已有导出投影与往返断言；后续按不变式补固定样本，不预设不存在的目录 |
+| E | 浏览器端到端 | 应用持续 Playwright 金路径、权限、SSE 和组件测试待建设；一次人工验收不算持续测试 |
+| S | schema / 文案扫描 | 已有部分 schema 和用语断言；完整自动扫描门禁待补 |
+| B | 地基验证台 | 已有 foundation；其余观测见 §6 |
 
 ## 2. 不变式 × 验证
 
@@ -75,24 +95,24 @@
 
 （表中数字为 AC 序号。）
 
-## 4. CI 门禁
+## 4. CI 门禁（待建设）
 
 ```mermaid
 flowchart LR
-  A[门禁 1 · 架构与扫描<br/>import-linter · boundaries · 禁用词 · schema 字段 · 表白名单] --> B[门禁 2 · 单元 + 属性 + 数据库<br/>pytest · hypothesis · vitest]
-  B --> C[门禁 3 · 集成 + 契约<br/>pytest integration · schemathesis · 客户端生成 diff]
+  A[门禁 1 · 架构与扫描<br/>AST · Ruff · 前端边界 · 禁用词 · schema 字段 · 表白名单] --> B[门禁 2 · 单元 + 属性 + 数据库<br/>pytest · 随机性质 · node:test]
+  B --> C[门禁 3 · 集成 + 契约<br/>pytest HTTP · schema 契约 · 客户端生成 diff]
   C --> D[门禁 4 · 端到端<br/>Playwright · FIRESIDE_MODEL=test · 金路径脚本]
 ```
 
-- 门禁 1–3 每个 PR 必跑；门禁 4 每个 PR 跑金路径子集，合并到主干跑全量。
+- 以下为接入 CI 后的要求；当前不能据此声称已有合并保护。门禁 1–3 每个 PR 必跑；门禁 4 每个 PR 跑金路径子集，合并到主干跑全量。
 - 任一门禁失败禁止合并。
-- `bench` 不设门禁，但每个里程碑结束前跑一次并把报告归档到 `design/40-delivery/bench-reports/`（本设计约定的目录，实施时创建）。
+- `bench` 不设门禁。里程碑验收前执行观测，把可重复的结论写入验收记录；截图、原始 JSON、DOM、临时日志放到被忽略的 `.artifacts/` 或仓库外目录，不再堆入 `docs/`。
 
-## 5. 金路径端到端脚本（M1 起维护，每里程碑追加）
+## 5. 金路径端到端脚本（待接入自动化）
 
 | 步骤 | 断言 |
 |---|---|
-| `fireside demo && fireside serve` | 书房显示示例世界 |
+| 按根 README 启动离线后端与 Vite，安装示例 | 书房显示示例世界；发行包的单命令启动另验 AC-CLI-01 |
 | 开局 → 舞台 | 首幕方向预填；席位 3 个 Agent |
 | 开跑（test 模型）| 事件按 seq 追加；顶栏花费出现（test 模型为 0 但字符数变化）|
 | 总结 → 采纳一条候选（世）→ 定稿 | 世界页出现该设定，层 = 属于世界 |
@@ -101,6 +121,8 @@ flowchart LR
 | （M5）坐进席位 | 横幅出现；方向与总结不可见；私聊只剩舞台提示 |
 
 ## 6. 地基验证台（bench）指标（PRD §13.1）
+
+当前 CLI 只注册 `bench foundation`，报告已有 `decay_series`、`fork_act_id`、`terminal_diff_entities`。下表是完整观测目标；其余指标及原设计的 persona-drift、hydration-fidelity、context-growth 子命令尚未全部实现，不能把一次 foundation 执行视为全量长时程验收。
 
 | 指标 | 计算 | 判读（观测，不评分）|
 |---|---|---|

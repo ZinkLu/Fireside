@@ -134,8 +134,8 @@ trace 中间件（生成 trace_id / request_id，设 contextvar，回写 X-Trace
 ### 4.4 鉴权
 
 - `client_host ∈ {127.0.0.1, ::1}` 且无 `Authorization` → owner，免登录。
-- 其他来源：`Authorization: Bearer <FIRESIDE_TOKEN>` → owner；`Authorization: Bearer <guest session token>` → guest（`SessionService.resolve`）；两者都不匹配 → `401 E_AUTH_REQUIRED`。
-- 启动期校验：`bind` 非回环且 `token is None` → 抛 `DomainError(E_VALIDATION, "FIRESIDE_TOKEN required for non-loopback bind")`，进程退出码 1（AC-ACC-01）。
+- 其他来源：`Authorization: Bearer <FIRESIDE_SERVER__TOKEN>` → owner；`Authorization: Bearer <guest session token>` → guest（`SessionService.resolve`）；两者都不匹配 → `401 E_AUTH_REQUIRED`。
+- 启动期校验：`bind` 非回环且 `token is None` → 抛 `DomainError(E_VALIDATION, "FIRESIDE_SERVER__TOKEN required for non-loopback bind")`，进程退出码 1（AC-ACC-01）。
 - CORS 中间件不加载；`Origin` 非同源的浏览器请求自然失败。
 
 ### 4.5 DTO 与 `capabilities`
@@ -217,14 +217,14 @@ TaskRunner(settings, bus)
 - `/assets/**` → `StaticFiles(static_dir/assets, max-age=1y, immutable)`；`/` 与所有**非** `/api/` 前缀且无扩展名的 GET → `index.html`（`Cache-Control: no-cache`）。
 - `/api/**` 未匹配 → `404 E_NOT_FOUND`（problem+json），永不回退到 index（AC-SRV-04）。
 - 素材内容**不**走 `/assets/**`（那是前端构建产物）：`GET /api/v1/media/{id}/content` 经用例做可见性裁决后，`local_path` 存在 → `FileResponse`（支持 `Range`，音频拖动需要）；否则流式转发。响应头：`Content-Type` 来自库、`ETag = "<sha256>"`、`Cache-Control: private, max-age=31536000, immutable`（内容寻址，id 不变则内容不变）、`Content-Disposition: inline`。`?variant=thumb|medium` 走派生。浏览器带 `Authorization` 的场景由前端以 `fetch` + object URL 取图（`20-frontend/02 §2.5`），服务端不发签名 URL。
-- `static_dir` 不存在（开发态）→ `/` 返回一页纯文本说明（"前端由 Vite 独立运行：pnpm dev"），`doctor` 报 `static_assets: false`。
+- `static_dir` 可通过 `server.static_dir` / `FIRESIDE_SERVER__STATIC_DIR` 指向 `frontend/packages/web/dist`；当前无构建复制进包的发布步骤。`static_dir` 不存在（默认 checkout 即如此）→ `/` 返回一页纯文本说明（"前端由 Vite 独立运行：pnpm dev"），`doctor` 报 `static_assets: false`。
 
 ### 4.10 设置端点
 
 | 端点 | 实现 |
 |---|---|
 | `GET /settings/providers` | 合并 `llm.ProviderSettingsService.get_masked()` 与 `mediagen.MediaProviderSettingsService.get_masked()`：同名提供方（如 `openai`）合并为一条，`kinds: ["text","media"]`；`key_masked`、`has_key`、`availability` |
-| `PUT /settings/providers` | 按 `kinds` 分发给两个服务；端点写 `config.toml`、密钥写 `secrets.toml`（0600）；响应再走 `get_masked()`；请求体不进日志 |
+| `PUT /settings/providers` | 按 `kinds` 分发给两个服务；密钥写 `secrets.yaml`（0600）；端点当前只更新进程内配置，重启持久化待实现，需持久配置时写 YAML；响应再走 `get_masked()`；请求体不进日志 |
 | `POST /settings/providers/{name}/test` | 先 llm 后 mediagen，各自 `test(name)`；返回 `{ok, latency_ms, detail, kinds_tested}`；都不可达 → `503 E_PROVIDER_UNAVAILABLE` |
 | `GET / PUT /settings/model-defaults` | 缺省模型三槽位（llm 校验模型 id 认得出）；启动时从 settings 表恢复 |
 | `GET /agent-templates`、`PUT / DELETE /agent-templates/{role}` | 全局角色模板（agents 用例；20-agents.md §6） |

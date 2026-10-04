@@ -126,7 +126,7 @@ class ProviderAdapter(Protocol):                       # 本包内四个实现�
     async def list_models(self) -> list[ModelSpec]: ... # 本地端点用它发现模型
 ```
 
-还依赖 kernel 的 `Clock`、`SecretsSource`（本包给出实现，见 §4.9）、`EventCollector`（发布 `UsageRecorded`）、`Redactor`。
+还依赖 kernel 的 `Clock`、`EventCollector`（发布 `UsageRecorded`）、`Redactor`。
 
 ### 3.2 提供（其他包使用）
 
@@ -175,7 +175,7 @@ fireside_llm/
 ├── limiter.py         每提供方 asyncio.Semaphore（缺省 4）
 ├── ledger.py          UsageLedger、记账（含失败）
 ├── quote.py           QuoteEstimator
-├── secrets.py         SecretsStore（toml 0600 / keyring / env）、mask()
+├── secrets.py         SecretsStore（YAML 0600 / env；keyring 待实现）、mask()
 ├── counters.py        llm_call_count contextvar
 ├── embedding.py       批量嵌入 + 缓存
 └── _providers/        anthropic.py  openai.py  openai_compatible.py  test.py  （下划线：包外不可 import）
@@ -190,37 +190,34 @@ fireside_llm/
 | `openai_compatible` | 任意 `base_url`（Ollama `/v1`、LM Studio、vLLM、llama.cpp server）；`list_models` 发现模型并登记为 `tier=local`、`price=0`；无 JSON schema 能力时用"提示词 + 后校验 + 修复"路径 |
 | `test` | 离线、确定性：见 §4.8 |
 
-适配器构造只在 `gateway.py` 的工厂中发生（`_providers` 前缀 + 架构测试保证无绕过路径）。
+适配器由 `gateway.py` 的内建 registry 构造。`fireside.providers` 第三方 entry point 发现尚未实现；OpenAI-compatible 端点可通过 YAML / 设置接入。
 
 #### 4.1b 补全走 pydantic-ai（D-053）
 
-文本补全（`Gateway.call` 与 `Gateway.model`）一律经 `pydantic-ai-slim` 的模型类发出；上表的 httpx 适配器只保留 `ping` / `list_models` / `embed`。
+文本补全统一经 `pydantic-ai-slim`；httpx 适配器保留 `ping` / `list_models` / `embed`。现行入口为异步 `Gateway.call` 与 `Gateway.metered`，没有 `Gateway.model()` 或同步 `run_sync` 接口。以下是调用关系示意：
 
+```text
+_pai_models.build_model(spec, endpoint, key)  # 本包内构造提供方模型
+  anthropic / openai / openai_compatible → 对应 pydantic-ai Model
+  test → FunctionModel（离线脚本生成器）
+
+async with gateway.metered(purpose, ctx, output_model=Schema) as m:
+  agent = Agent(m.model, output_type=m.output_spec(Schema), ...)
+  result = await agent.run(prompt, message_history=history, model_settings=m.settings)
+# Metering.finish 在会话退出时写一条 UsageRecord：聚合工具循环、修复及重试可获得的用量，成败都记。
+
+await gateway.call(purpose, messages, ctx=ctx, output_schema=Schema)
+  # 内部使用上述 metered + Agent.run，供无工具的一次逻辑调用。
 ```
-pai.build_model(spec, endpoint, key)        # 本包内唯一构造点（_pai_models.py）
-  anthropic         → AnthropicModel(spec.api_model, provider=AnthropicProvider(api_key, base_url))
-  openai            → OpenAIChatModel(spec.api_model, provider=OpenAIProvider(api_key, base_url))
-  openai_compatible → OpenAIChatModel(spec.api_model, provider=OpenAIProvider(base_url, api_key or "local"))
-  test              → FunctionModel(离线脚本生成器)（§4.8；同一个 TestAdapter 产出，确定性不变）
 
-MeteredModel(WrapperModel)                  # Gateway.model(purpose, ctx, output_model?) 的返回值
-  request(): llm_call_count+1 → TestProviderControl 闸 → ctx.cancel_check() → 上下文超窗兜底
-             → limiter.slot(provider) → 重试（ModelHTTPError 429/5xx、连接错误为 Transient）
-             → 每次请求一条 UsageRecord（finally，成败都记；上一条请求含 RetryPromptPart 则 outcome=repaired）
-  model_settings 强制 thinking=False（20-agents.md §3）
-
-Gateway.call(purpose, messages, ctx, output_schema?)   # 签名不变，供无工具的单次调用使用
-  = pydantic_ai.Agent(model=self.model(...), output_type=ToolOutput|PromptedOutput(schema), output_retries=1)
-      .run_sync(最后一条 user 消息, message_history=其余, instructions=system 消息)
-  有 tools 能力 → ToolOutput；否则 → PromptedOutput（提示词 + 后校验）；输出校验失败重试一次后 → E_MODEL_OUTPUT_INVALID
-```
+每次提供方请求仍执行限流、重试和取消检查，但账本粒度是逻辑调用，不是每个请求一行。`AgentTrace.requests` 记录模型响应数；内心独白另开逻辑调用、单独记账。工具能力存在时用 ToolOutput，否则用 PromptedOutput；校验失败修复一次后仍不合格则 `E_MODEL_OUTPUT_INVALID`。
 
 `pydantic_ai.models.anthropic/openai` 与 `pydantic_ai.providers` 只允许在 `fireside_llm` 内 import（`only-gateways-talk-to-providers` 合同扩展）；`pydantic_ai` 的核心（`Agent`、`RunContext`、`Tool`、消息类型）允许 `fireside_agents` 使用。
 
 ### 4.2 模型目录
 
 - 内置 `catalog.json`：`{id, provider, tier, context_window, price_in, price_out, capabilities}` 列表。**价格与模型 id 随发行版更新；文档不写具体数字**，实施时以提供方公开定价为准，并在 `fireside doctor` 中提示"目录版本"。
-- 用户覆盖：`config.toml [llm.models."<id>"]` 可改价格 / 档位 / 上下文窗口；可新增条目。
+- 用户覆盖：`config.yaml` 的 `llm.models` 映射（键为模型 id） 可改价格 / 档位 / 上下文窗口；可新增条目。
 - 本地发现：启动与 `refresh_availability()` 时对每个已配置的 `openai_compatible` 端点 `list_models`，合并进目录。
 - 可用性：`Availability{ok, latency_ms, detail, checked_at}`；无 key → `ok=False, detail="missing_key"`；端点离线 → `detail="unreachable"`。缓存 60 秒；`/models` 与 `/doctor` 读取。
 
@@ -338,12 +335,14 @@ quote(plan, ctx):
 
 ### 4.9 密钥管理
 
-- 存储：`$FIRESIDE_HOME/secrets.toml`，`[providers] anthropic = "sk-…"`；创建时 `chmod 0600`；读取时若权限过宽 → 警告并自动收紧。
-- 可选 keyring 后端（`secrets.backend = "keyring"`）：`keyring.get_password("fireside", name)`。
+- 存储：`$FIRESIDE_HOME/secrets.yaml`，YAML 形如 `providers: {anthropic: "sk-…"}`；创建时 `chmod 0600`；读取时若权限过宽 → 警告并自动收紧。
+- OS keyring 是可选后端目标，目前没有实现或有效的 `secrets.backend` 配置；当前使用 YAML 与环境变量。
 - 环境变量优先：`ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`FIRESIDE_PROVIDER_<NAME>_KEY`。
 - `mask(key) = key[:3] + "····" + key[-4:]`（长度 < 8 全掩）。`GET /settings/providers` 只回 `{name, base_url, key_masked, has_key, availability}`。
 - 每次加载密钥即 `Redactor.register(value)`，日志与错误 details 中不会出现明文（AC-LLM-07）。
 - `E_PROVIDER_REJECTED` 的 `provider_message` 经脱敏后再放入 details。
+
+**业务归因待补**：`fireside_server/adapters.py` 的行动分类、桌外分类、折叠改写、语义冲突调用仍使用空 `CallContext`。网关不会从内容自动补 world / channel / act / run；总额虽记录，逐幕 / 逐 run 聚合会遗漏这些费用。必须显式传递归因并补账本守恒测试，INV-9 不变。
 
 ### 4.10 嵌入
 
@@ -425,4 +424,4 @@ flowchart LR
 | — | `T-LLM-11` 取消：`asyncio.cancel` 后 record outcome=cancelled，异常传播 |
 | — | `T-LLM-12` 嵌入缓存：同文本第二次 0 次 adapter 调用 |
 | — | `T-LLM-13` 上下文超窗 → `E_VALIDATION(context_overflow)`，无 adapter 调用 |
-| 架构 | `import-linter` 合同 `only-llm-talks-to-providers`；`_providers` 仅被 `fireside_llm.gateway` import（AST 扫描）|
+| 架构 | AST 架构约束目标 `only-llm-talks-to-providers`；`_providers` 仅被 `fireside_llm.gateway` import（AST 扫描）|

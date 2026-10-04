@@ -351,4 +351,4 @@ flowchart TB
 | T-TLN-09 | U | `ActAtDepth` 沿 `draft ?? tip`；越界返回 None | INS 依赖 |
 | T-TLN-10 | I | `Commit.check` 失败不留副作用；`apply` 后 `TimelineStructure` 反映新 tip；`ActCommitted` 在事务提交后才派发 | AC-KER-02 |
 | T-TLN-11 | U | `Discard` 清 `draft_act_id`，幕行保留且不出现在 `TimelineQuery` | AC-TLN-01 |
-| T-TLN-12 | A | 包内无 import `fireside_channel` / `fireside_rehearsal`（import-linter 合同） | A2 / A5 |
+| T-TLN-12 | A | 包内无 import `fireside_channel` / `fireside_rehearsal`（AST 架构约束） | A2 / A5 |

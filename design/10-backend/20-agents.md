@@ -4,10 +4,10 @@
 |---|---|
 | **包名** | `fireside-agents` / `fireside_agents` |
 | **一句话** | 每个 Agent（角色席位、导演、旁白、总结、方向助手、驱动席自动驾驶）都是一个**实例**：持久化的档案（世界观、口吻、工具、内心独白策略）+ 每回合按档案现场组装的 pydantic-ai `Agent`；内心独白是一个工具，另起一次模型调用 |
-| **允许依赖** | `kernel`、`llm`（`Gateway.model()` 提供计量过的 pydantic-ai `Model`）、第三方 `pydantic-ai-slim` 的核心（`pydantic_ai`；**不含** `pydantic_ai.models.anthropic/openai` 与 `pydantic_ai.providers`，那是 `llm` 的事） |
+| **允许依赖** | `kernel`、`llm`（`Gateway.metered()` 会话提供计量过的 pydantic-ai `Model`）、第三方 `pydantic-ai-slim` 的核心（`pydantic_ai`；**不含** `pydantic_ai.models.anthropic/openai` 与 `pydantic_ai.providers`，那是 `llm` 的事） |
 | **被依赖** | `rehearsal`（把实例的输出改写成领域对象并落事件）、`server`（档案的 REST、调试调用） |
-| **守护的不变式** | INV-1（工具只能经 `SeatLens` 读席位可见的东西；独白事件的受众只有本席位）、INV-2（**运行时实例无状态**：状态只在档案表与事件日志里，每回合重建）、INV-9（每次模型请求带 `run_id` 记账） |
-| **验收** | AC-AGT-01 ～ AC-AGT-08（§7） |
+| **守护的不变式** | INV-1（工具只能经 `SeatLens` 读席位可见的东西；独白事件的受众只有本席位）、INV-2（**运行时实例无状态**：状态只在档案表与事件日志里，每回合重建）、INV-9（每次逻辑调用按业务上下文归因；工具循环聚合记账） |
+| **验收** | AC-AGT-01 ～ AC-AGT-11（§7） |
 
 ## 1. 为什么要有这一层
 
@@ -20,7 +20,8 @@
 ## 2. 领域模型
 
 ```python
-AgentRole = Literal["actor", "director", "narrator", "summarizer", "direction_assistant", "driver"]
+StoryRole = Literal["actor", "director", "narrator", "summarizer", "direction_assistant", "driver"]
+AgentRole = Literal[StoryRole, "authoring_assistant"]  # 全局模板另含创作助手
 
 @dataclass(frozen=True, kw_only=True)
 class MonologuePolicy:
@@ -34,7 +35,7 @@ class MonologuePolicy:
 class AgentProfile:                        # 持久化：agent_profiles 表（结构与元数据类，INV-4）
     id: AgentProfileId
     channel_id: ChannelId
-    role: AgentRole
+    role: StoryRole                       # 创作助手没有剧本档案
     seat_id: SeatId | None                 # role=actor 时必填；其余角色为 None（每剧本一个）
     worldview: str = ""                    # 这个实例看世界的方式（"人都是为利而来"）；进 system 指令
     style: str = ""                        # 口吻 / 文风
@@ -77,36 +78,40 @@ class AgentTrace:                          # 持久化：agent_traces 表（缓�
 
 **档案缺省**：没有持久化档案的席位 / 角色用 `default_profile(role, seat)`（`persisted=false`），行为与持久化的缺省档案完全相同。作者第一次修改时才写库。没存过的角色模板同理用 `default_template(role)`。
 
+**角色范围**：六种 `StoryRole` 有剧本档案与全局模板；`authoring_assistant` 只有全局模板，配置模型与系统提示词，不提供工具、harness 或命门幕模型，调用由 `fireside-authoring` 编排（`21-authoring.md`）。
+
 **两层配置**（D-057）：全局角色模板管"这一类角色用什么模型、统一的系统提示词、缺省工具、harness 能力"；剧本里的档案管"这一个实例的世界观、口吻、额外要求、独白策略"，并可覆盖模型。llm 层只管提供方与密钥，不选模型。
 
 **档案与分支**：档案是**剧本级**配置，不随分支变化（与权限矩阵同级）。"这个角色在这条线上经历了什么、想过什么"不在档案里——在事件日志里（§5），因此分支、回滚天然正确。
 
 ## 3. 运行时：实例 = 档案 + 现场组装的 pydantic-ai Agent
 
-```
+以下是异步调用关系示意，省略容器注入与实际参数类型；现行签名见 `host.py` / `instance.py`。
+
+```text
 AgentHost(gateway, profiles: ProfileSource, templates: TemplateSource, traces: TraceSink, config,
           skill_roots=(内置技能, $FIRESIDE_HOME/skills))
-  .effective(channel_id, role, seat_id) → EffectiveAgent       # 报价、试调用、界面展示也用它
-  .actor(seat_id, channel_id)       → ActorInstance
-  .director(channel_id)             → DirectorInstance
-  .narrator(channel_id) / .summarizer(...) / .direction_assistant(...) / .driver(...)
+  await host.effective(channel_id, role, seat_id) → EffectiveAgent       # 报价、试调用、界面展示也用它
+  await host.actor(channel_id, seat_id)       → ActorInstance
+  await host.director(channel_id)             → DirectorInstance
+  await host.narrator(channel_id) / host.summarizer(...) / host.direction_assistant(...) / host.driver(...)
 
 AgentInstance                         # 一次性对象：每次调用前由 host 按模板 + 档案构造，调用后丢弃（INV-2）
   agent: EffectiveAgent
   run(purpose, prompt, *, output_type, deps, ctx) → (output, AgentTrace)
       0. ctx.model_override = agent.model_for(key_act=ctx.is_key_act)  # 没配 → llm 的缺省槽位
-      1. model = gateway.metered(purpose, ctx, output_model=output_type)  # 计量、限流、重试、记账都在这里
-      2. agent = pydantic_ai.Agent(model, output_type=…, instructions=agent.system_prompt(基础指令),
+      1. async with gateway.metered(purpose, ctx, output_model=output_type) as m:  # 计量会话
+      2. agent = pydantic_ai.Agent(m.model, output_type=…, instructions=agent.system_prompt(基础指令),
                                    tools=agent.tools, capabilities=harness 能力（§4.8）,
                                    model_settings={"thinking": False, ...}, retries=…)
-      3. agent.run_sync(prompt, deps=deps, usage_limits=UsageLimits(tool_calls_limit=profile.max_tool_calls))
+      3. await agent.run(prompt, deps=deps, usage_limits=UsageLimits(tool_calls_limit=profile.max_tool_calls))
       4. 收集 tool 调用 / 独白 / 用量 → AgentTrace → traces.record(trace)（独立短写事务，失败只记日志）
 ```
 
 - **thinking 一律关闭**（`model_settings["thinking"] = False`）。模型若仍返回 `ThinkingPart`，trace 里丢弃，不写入任何事件或上下文。
 - **工具调用上限**：`UsageLimits(tool_calls_limit=max_tool_calls)`；超限时实例被要求直接给出结果（`end_strategy="early"`），不报错。
 - **取消**：`CallContext.cancel_check` 在每次模型请求前、每次工具执行前被调用（`RunCancelledError` 原样上抛）。
-- **一次回合 = 一次 `run_sync`**，可能包含多次模型请求（工具循环）；每次请求单独记账（`purpose` 不变，账本里 `requests` 可数）。
+- **一次实例调用 = 一次 `await Agent.run`**，可能包含多次模型请求（工具循环、修复与压缩）；整个 metered 会话聚合为一条 `UsageRecord`。`AgentTrace.requests` 记录模型响应数；独白另开调用并单独记账。
 
 ### 3.1 各角色的输出与缺省工具
 
@@ -179,13 +184,14 @@ InnerVoice.speak(profile, seat_context_text, about, moment) → str
 - 新事件 kind：`inner_monologue`；允许的 `(kind, scope, author)`：`(inner_monologue, main|private, seat)`。
 - 受众规则：`audience(inner_monologue) = (author_seat_id,)`——驱动席也不在受众里；作者视图看全部（作者不是席位）。
 - **memory**：`inner_monologue` 事件不进段（不参与按段共享的蒸馏，D-017 不受影响），单独成为 `HydratedContext.inner_thoughts`（本角色最近 N 条，按血统顺序，原文），渲染为"【我心里想过】"。于是"实例发展出自己的故事"：下一回合、下一幕，它记得自己想过什么；换一条分支，就只记得那条线上想过的。
+- **预算待修复**：现行 memory 在预算装填后才追加 `inner_thoughts`，估算与分块 token 统计未覆盖它；必须纳入统一预算与降级（`06-memory.md §4.4`），harness 的回合内压缩不能替代这一要求。
 - **总结**：总结阶段的事件输入排除 `inner_monologue`（念头不是世界里发生的事，不产生设定候选）。
 - **导出**：剧本导出的正文层不含独白；`include_author_notes=true` 时放进作者备注层。
 - **回滚 / 重做**：独白事件带 `run_id`，与其他事件一起被回滚删除（既有机制，不加代码）。
 
 ## 6. 持久化与接口
 
-- 表：`agent_profiles`（结构与元数据类）、`agent_traces`（缓存与支撑类，`llm.keep_traces` 控制是否保存 `messages_json`，缺省保存；`fireside db prune-traces --days N` 清理）。
+- 表：`agent_profiles`（结构与元数据类）、`agent_traces`（缓存与支撑类，`agents.keep_messages` 控制是否保存 `messages_json`，缺省 `true`；`fireside agents prune --days N` 清理，省略 `--days` 使用 `agents.trace_retention_days`（缺省 30））。
 - REST（作者权限）：
   - `GET  /channels/{cid}/agents` → 每个角色 / 席位的有效档案（`persisted` 标明是否已写库）
   - `PUT  /channels/{cid}/agents` → upsert 一份档案（`{role, seat_id?, worldview, style, instructions, tools, monologue, max_tool_calls, model?, key_act_model?}`；模型传空串 = 回到跟模板）。返回体带 `effective_model` 与 `effective_system_prompt`（最终提示词，基础指令处为占位）
@@ -194,6 +200,7 @@ InnerVoice.speak(profile, seat_context_text, about, moment) → str
   - `DELETE /channels/{cid}/agents/{profile_id}` → 回到缺省
   - `POST /channels/{cid}/agents/invoke` → **试调用**：`{seat_id, act_id?}` 在当前草稿（或指定幕）上让该席位的 actor 实例跑一回合，**不落事件**，只写 trace，返回输出、独白与 trace
   - `GET  /channels/{cid}/agent-traces?run_id=&act_id=&seat_id=&limit=` / `GET /agent-traces/{id}`
+- 调用记录、试调用与提示词存档是正式诊断能力；清理历史记录应走保留策略，不把功能代码当一次性调试产物删除。
 - CLI：`fireside agents list <channel_id>`、`fireside agents invoke <channel_id> --seat <seat_id>`、`fireside agents traces <channel_id> [--run …]`。
 
 ## 7. 验收

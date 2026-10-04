@@ -476,18 +476,24 @@ sugg = DirectionAssistant.suggest(axis, digest)          # 提示词：为每个
 
 ### 4.10 AdvanceBranch
 
+**当前待修复**：实现只累加成功 run 的费用，遗漏以 `job_id=task.id` 记账的 DriverAgent 方向生成和失败调用，而且方向调用发生在演出报价检查之前。原伪码也有同一遗漏；以下修正为目标流程，尚未在实现中落实。应按任务关联的完整账本聚合，避免 task / run 同一记录重复计数；调用前分别检查方向生成与演出预算。
+
 ```
 前置：驱动席 occupant.kind == 'agent'（E_VALIDATION，blocker 'driver_seat_not_agent'）；分支无草稿且无活动 run
 task = AdvanceTask(running)；TaskRunner.submit
 loop i in 1..acts:
   check_cancel(); if budget and task.spent >= budget: fail(E_BUDGET_EXCEEDED)
+  driver_quote = QuoteDriver(branch.tip)                         # 目标端口，尚未实现
+  if budget and task.spent + driver_quote.total > budget: fail(E_BUDGET_EXCEEDED)
   direction = DriverAgent.propose_direction(matrix.direction_kind, digest(branch.tip))
+  task.spent = 任务关联的完整账本合计（含 driver / 已完成与失败 run）
   present   = 上一幕在场席位（首幕：全部非驱动席）
   detail    = OpenAct(branch, direction, present)                    # act.opened
   quote     = QuoteAct(act)；随 `act.opened` 的 payload.quote 推送（`02-sse-events.md`）
   if budget and task.spent + quote.total > budget: fail(E_BUDGET_EXCEEDED)（草稿保留，供人接手）
-  run = StartRun(act)；await 终态；若 failed/cancelled → task.fail(run.error.code)
-  task.spent += run.usage.cost
+  run = StartRun(act)；await 终态
+  task.spent = 任务关联的完整账本合计（成功、失败、取消都计入）
+  若 failed/cancelled → task.fail(run.error.code)
   if auto_commit: CommitAct(act)  else: break（留草稿给人定稿）
   task.done_act_ids.append(act)
 task.status = succeeded

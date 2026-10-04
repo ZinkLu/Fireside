@@ -2,73 +2,51 @@
 
 *Take your seat, let the story simmer.*
 
-> 我们卖的不是"生成选项"，是替创作者承担分支的下游代价。
+本地运行的叙事推演工作台，支持世界设定、角色演出、平行线、TRPG 游玩、素材和导入导出。
 
-产品需求见 [docs/fireside_prd.md](docs/fireside_prd.md)，最新模块化产品原型见 [docs/prototypes/index.html](docs/prototypes/index.html)，页面与流程说明见 [docs/prototypes/README.md](docs/prototypes/README.md)。原型 v3 保留在 [docs/fireside-prototype-v3.html](docs/fireside-prototype-v3.html)。
+## 文档与实现状态
 
-## 按设计文档的完整实现
+- [产品需求](docs/fireside_prd.md)、[原型与流程](docs/prototypes/README.md)说明产品目标；原型中的发布作品、版本与取用流程尚未全部进入实现。
+- [模块设计](design/README.md)说明领域边界、契约与验收目标。
+- [实现状态与待办](design/40-delivery/06-implementation-audit.md)区分已落地能力、未完成项和已知问题。主要模块已存在，不等于全部设计验收完成。
+- [后端运行说明](backend/README.md)和[实现约定](backend/CONVENTIONS.md)说明当前配置、日志、存储与开发方式。
 
-`design/`（v1.0 设计文档集）的完整实现：后端 19 个包在 [`backend/libs/`](backend/README.md)
-（运行方式、日志与配置约定见 [backend/README.md](backend/README.md)，实现约定见 [backend/CONVENTIONS.md](backend/CONVENTIONS.md)）；
-前端 `frontend/packages/{api-client,domain,theme,ui,web}` 已实现对应的中文创作工作空间：
+## 当前功能
 
-- **书房**：世界与剧本书架、搜索、最近创作、示例安装，以及选世界 → 选写法 → 邀请角色的新故事向导。
-- **创作**：席位与稿纸舞台、推演/总结/定稿、历史幕回看、可视平行线、故事对照、诊断与角色剧场。
-- **世界**：人物和事物档案、常识与秘密设定、关系图谱、事件图谱与列表阅读、素材预览和绑定、画风与图声生成。
-- **管理**：创作助手、剧本设置、服务与模型配置、用量、导入审阅、导出预览与下载。
-- **界面**：暖白纸面与苔绿强调；浅色/深色/跟随系统、响应式导航、键盘页签、模态焦点管理、加载与失败反馈。页面按路由加载。
-- **故事主题**：新故事自动生成配色与背景；在剧本设置中预览和微调浅/深色主题、背景、字体、密度与圆角，并保存为工作空间共享模板。主题规格与快照保存在数据库，设计与接口见 [故事主题系统](design/20-frontend/08-story-themes.md)。
+- **书房与世界**：世界/剧本书架、搜索、示例安装、新故事向导；空白世界起草、人物和事物档案、设定、关系图、事件图和素材管理。
+- **创作与游玩**：席位与稿纸、推演/总结/定稿、历史幕、平行线、故事对照、诊断、角色视图、邀请与剧场。
+- **创作助手**：`/assistant` 独立对话页，`Cmd/Ctrl + Shift + K` 打开；按世界保存会话。查询模式只读，修改通过可编辑、逐项采纳的提案写入 Base Wiki；采纳时校验世界与提案版本。词条编辑保留就地辅助。
+- **导入与导出**：模组/规则书/小说资料导入与审阅；剧本与模组导出、素材 bundle、Markdown/HTML 和浏览器打印。服务端 PDF 解析/安装路径仍未完整接通，详见实现状态。
+- **模型与主题**：服务、模型、Agent 模板与角色配置、用量、图声生成；浅色/深色/跟随系统，数据库中的故事主题快照、模板与微调。
 
-前端运行 `cd frontend && pnpm dev`，检查 `pnpm typecheck && pnpm lint && pnpm build`。
-事件图谱设计与接口见 [事件图谱](design/20-frontend/10-event-graph.md)。图谱按故事线与角色权限派生，支持逐层探索、场次筛选和主题配色。
+世界页空白时默认进入「起草与提案」，已有实体时默认进入档案。小说导入保存章节与原文出处，支持失败块续跑。联网补充默认使用 Wikipedia；配置 `authoring.web_search.provider=brave` 和 `FIRESIDE_PROVIDER_BRAVE_KEY` 可启用 Brave，联网请求仅发送单独填写的搜索词。
 
-舞台选择的回归测试：`node --test frontend/packages/web/src/widgets/stage/stageSelection.test.mjs`（仓库根目录运行）。
+相关设计：[世界观构建](design/20-frontend/10-world-authoring.md)、[Authoring 后端](design/10-backend/21-authoring.md)、[故事主题](design/20-frontend/08-story-themes.md)、[事件图谱](design/20-frontend/10-event-graph.md)。
 
-## 世界观构建与创作助手
+## 仓库结构
 
-书房可直接新建空白世界；世界页的「构建」支持 AI 起草、小说/世界资料导入、资料查询与关系补全。词条编辑器与基础 Wiki 支持选中文字生成关联词条。
-
-全局「创作助手」（`/assistant`，`Cmd/Ctrl + Shift + K`）直接打开独立对话页，按世界保存会话；词条编辑中的就地辅助保留侧边对话。剧本内「角色配置」单独管理主持与玩家角色。查询模式只读；修改先生成可审阅提案，支持修改内容、逐项采纳、拒绝、继续调整和刷新恢复。采纳时校验世界与提案版本。所有变更写入 Base Wiki。
-
-小说导入复用分块任务，保存章节/原文出处，可重试中断或失败段落。联网补充默认使用 Wikipedia 百科检索；`authoring.web_search.provider=brave` 与 `FIRESIDE_PROVIDER_BRAVE_KEY` 可启用全网检索。联网开关开启后只发送单独填写的搜索词。图像和声音继续使用现有素材生成服务。
-
-产品流程见 [世界观构建设计](design/20-frontend/10-world-authoring.md)，接口和配置见 [Authoring 后端](design/10-backend/21-authoring.md)。`FIRESIDE_MODEL=test` 可离线检查完整交互，但生成内容为测试示例；正式创作需在设置中配置文字模型。
-
-下文"仓库结构"描述的是旧 MVP（`backend/packages/`，已不在 workspace 中）。
-
-## 仓库结构（旧 MVP）
-
-Monorepo，前后端各自是一个独立 workspace：
-
-按**业务域**拆包（对应 PRD 附录 C 的概念模型），每个域自己持有它的模型与 Protocol，
-MVP 实现（建在 `fireside-store` 上的仓储 + pydantic-ai agent）与协议放在同一个包里：
-
-```
-Fireside/
-├── backend/                  # Python (uv workspace)
-│   └── packages/
-│       ├── fireside-store      # 存储底座：按 id 存取模型的集合；内存 / SQLite（ADR-0003）
-│       ├── fireside-world      # 世界域：World / 角色档案 / Fact / Wikipedia（设定库）
-│       ├── fireside-channel    # Channel 域：公屏 / 席位 / 子 channel / 权限矩阵 / Event / hydration
-│       ├── fireside-rehearsal  # 推演域：幕内分段的推演循环 / 角色、导演、旁白、裁定、总结 agent（ADR-0002）
-│       ├── fireside-timeline   # 版本线域：幕 = commit、分支 = ref（ADR-0001）
-│       ├── fireside-export     # 导出域：模组与剧本；JSON / Markdown / 打印版 HTML
-│       ├── fireside-diagnosis  # 诊断域：死设定 / 伏笔悬置 / 事前提醒 / 桌外 / 两条线的对照
-│       └── fireside-server     # FastAPI 入口，路由按上述域划分；示例世界
-├── frontend/                 # TypeScript (pnpm workspace)
-│   └── packages/
-│       ├── ui                # 共享组件库
-│       └── web               # Vite + React 主应用；src/domain/ 与后端各域一一对应
-└── docs/                     # PRD 与原型
+```text
+backend/
+  libs/          当前 Python uv workspace，23 个包
+  tests/         跨包、HTTP、架构与流程测试
+  packages/      旧 MVP，不参与当前 workspace、检查或测试
+frontend/
+  packages/
+    api-client/  HTTP/SSE 客户端与手写契约类型
+    domain/      术语、领域纯函数与图布局
+    theme/       主题规格与令牌
+    ui/          共享组件
+    web/         React 应用
+  openapi.json   当前服务端契约快照
+design/         模块设计、契约、验收目标与实现状态
+docs/           产品需求、决策、原型与故事示例
 ```
 
-域间依赖是单向的：`store ← world ← channel ← rehearsal`；`timeline` 只依赖 `world`
-（跨域引用一律用 id）；`export` 与 `diagnosis` 读 `world` / `channel` / `timeline` / `rehearsal`；`server` 依赖全部。
-架构决策记录在 [docs/adr/](docs/adr/)。
+后端采用异步 SQLAlchemy、Alembic、IoC 服务注入；配置为 Dynaconf + YAML + Pydantic。前端采用 React Router、TanStack Query，视图与会话状态由 React 外部 store 和 sessionStorage 管理。OpenAPI 客户端生成、持续契约检查和浏览器端到端门禁仍待建设。
 
-## 快速开始（当前实现）
+## 快速开始
 
-分别启动后端与前端：
+在两个终端分别运行：
 
 ```bash
 cd backend
@@ -79,48 +57,44 @@ FIRESIDE_MODEL=test uv run fireside serve --port 8000
 ```bash
 cd frontend
 pnpm install
-pnpm dev                       # :5173，/api 代理到 :8000
+pnpm dev
 ```
 
-在书房点击示例世界「灰港」即可开始，或通过新故事向导建立自己的世界。离线 `test` 模型用于体验完整流程，输出为占位文本；连接真实服务后可生成正式内容。服务、模型和个人偏好可在界面中配置。
+打开 `http://localhost:5173`，从书房安装示例世界「灰港」，或新建世界和故事。`test` 模型返回确定性占位内容，用于体验和检查流程；正式创作在设置中配置文字模型。
 
-数据与配置位置由 `FIRESIDE_HOME` 控制，完整约定见 [后端运行说明](backend/README.md)。邀请入口为 `/join/:token`，访客身份按标签页保存，并锁定受邀席位。
+当前源码运行需要独立启动前端。后端可通过 `server.static_dir`（环境变量 `FIRESIDE_SERVER__STATIC_DIR`）托管 `pnpm build` 生成的 `frontend/packages/web/dist`；自动将前端嵌入 Python 发行包的步骤尚未提供，默认 `fireside serve --open` 不会自动构建界面。
 
-检查：
+数据和配置位置由 `FIRESIDE_HOME` 控制。邀请入口为 `/join/:token`，访客身份按标签页保存并锁定受邀席位。
+
+## 检查
+
+```bash
+cd backend
+uv run pytest -q
+uv run ruff check libs
+```
 
 ```bash
 cd frontend
-pnpm typecheck && pnpm lint && pnpm build
+pnpm typecheck
+pnpm lint
+pnpm build
 ```
 
-旧 MVP 的历史实现说明如下。
+后端类型检查在仓库根目录运行 `prek run pyrefly-backend --all-files`，由钩子向 Pyrefly 传入具体源文件；裸项目模式可能把 uv editable 源码排除，不能作为全量检查依据。
 
-## MVP 已有的链路
+前端已有回归测试在仓库根目录运行：
 
-- **推演（幕内分段，ADR-0002）**：给方向 → 导演助手给每个角色下私下提示（也可亲笔写）→ 旁白开场 →
-  角色轮流演出 → 总结。草稿里可以再推一段公屏、开一段私下场景（结束时公屏只留一句降级摘要）、
-  亲笔插一句旁白。一段中途失败只回滚这一段；每幕显示模型用量（§13.3）。
-- **可见性由构造保证**：每个角色的 context 只有档案、众所周知的世界设定和它亲历的经过；
-  私下场景只有成员看得见，导演提示只有收令者看得见。界面的角色视图用的是同一个投影。
-- **人与 Agent 席位等价**：席位可随时切成"人"，轮到时推演停下来等人写这一轮。
-- **总结的裁决**：设定候选（收 / 不收）、与既有设定的矛盾（新的作数 / 旧的作数）、
-  "不再成立"的设定（终止只在这条线上生效）。
-- **平行线**：从任意已定稿的幕开线、设为正传；每条线有自己的草稿；
-  把别的线上的设定带过来，或"收进世界"（上提后所有线生效）。
-- **诊断与对照**：从未产生后果的世界设定、埋下之后再没被用到的设定、同场提醒、桌外记录；
-  两条线分岔后每一幕的差异项、最新一幕的设定差异、人物的不同结局。
-- **跑团模式**：驱动席给障碍，经旁白交给玩家；玩家人格可选；尝试由系统掷骰判定（过程不公开、结果公开）；
-  桌外发言单独记录。
-- **导出**：剧本（这条线）与模组（这个世界），JSON / Markdown / 打印版（浏览器存成 PDF）；
-  仅作者可见的设定在模组里落在 GM notes。
+```bash
+node --test $(rg --files frontend/packages -g '*.test.mjs')
+```
 
-尚未实现：记忆蒸馏（长线的 context 压缩）、属性图（Graph）可视化与区间重叠校验、平行线树的可视化、
-并行推进两条线、导入器、折叠、Foundry VTT 导出、本地模型的一键接入。
+当前提交钩子运行格式与静态检查；仓库尚无完整 CI 工作流。验收目标及尚未接入的检查见[验证矩阵](design/40-delivery/03-verification-matrix.md)。
 
-## 架构不变式（来自 PRD 附录 C）
+## 架构原则
 
-1. **可见性由构造保证**，不由模型遵守指令保证 —— 不该知道的，不进 context
-2. **实例无状态**，记忆归角色、可见性归 channel —— 回滚天然正确
-3. **模式是配置，不是代码分叉** —— 一张 channel 拓扑 + 一张权限矩阵
-4. **只有 fact 和 event 两类** —— 模组是 fact，剧本是 fact + event
-5. **归属看出处，不看语义** —— 驱动席写下的是 fact，角色行动产生的是 event
+1. 不可见的信息不进入角色上下文。
+2. 角色记忆与事件持久化，运行时 Agent 每回合构造。
+3. 编剧与 TRPG 通过权限矩阵配置，不分成两套业务实现。
+4. 叙事资产为 fact 与 event，素材是附件。
+5. 设定归属按出处决定，费用由统一网关记账。

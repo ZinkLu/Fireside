@@ -8,7 +8,7 @@
 
 **负责**
 
-1. 提供方适配（OpenAI Images、Stability、Replicate、ComfyUI 本地、ElevenLabs、离线 `test`）与扩展点 `fireside.media_providers`；
+1. 提供方适配（OpenAI Images、Stability、Replicate、ComfyUI 本地、ElevenLabs、离线 `test`）与待实现的第三方发现扩展点 `fireside.media_providers`；
 2. 生成模型目录与可用性探测（`MediaModelSpec`）；
 3. 路由：用途（画像 / 场景图 / 封面 / 配乐 / 环境音 / 音效 / 配音）→ 模型，含世界级覆盖与本地优先；
 4. 参数校验与能力降级（尺寸、张数、时长、负面描述、种子、参考图）；
@@ -182,12 +182,12 @@ fireside_mediagen/
 | `elevenlabs` | audio | 音效（`text_to_sfx`）与配音（`text_to_speech`，`voice_id`）；`ELEVENLABS_API_KEY` | M9（sfx）/ P2（voice）|
 | `test` | image / audio | 离线、确定性：见 §4.8 | M4 |
 
-适配器构造只在 `gateway.py` 的工厂中发生；第三方提供方通过 entry point `fireside.media_providers` 登记（`04-architecture.md §7`）。**模型 id 与价格随发行版更新，文档不写具体数字**（与 `02-llm.md §4.2` 同）。
+适配器构造只在 `gateway.py` 的工厂中发生；第三方提供方 entry point `fireside.media_providers` 是待实现目标，当前 registry 只构造内建适配器；ComfyUI 工作流模板扩展已可用（`04-architecture.md §7`）。**模型 id 与价格随发行版更新，文档不写具体数字**（与 `02-llm.md §4.2` 同）。
 
 ### 4.2 模型目录
 
 - 内置 `media_catalog.json`：`{id, provider, modality, capabilities, options, price, max_count}`。
-- 用户覆盖：`config.toml [mediagen.models."<id>"]` 可改价格 / 选项域；可新增条目（例如 Replicate 上的新模型）。
+- 用户覆盖：`config.yaml` 的 `mediagen.models` 映射（键为模型 id） 可改价格 / 选项域；可新增条目（例如 Replicate 上的新模型）。
 - 本地发现：对每个已配置的 `comfyui` 端点 `list_models`，每个工作流模板登记为一条 `comfyui:<name>` 记录（`modality` 由模板元数据声明）。
 - 可用性：`Availability{ok, latency_ms, detail, checked_at}`，缓存 60 秒；`/media/models` 与 `/doctor` 读取。
 
@@ -269,7 +269,7 @@ quote(purpose, options, count, ctx):
 
 ### 4.9 密钥与脱敏
 
-复用 `02-llm.md §4.9`：密钥仍在 `secrets.toml [providers]`；识别的环境变量增加 `STABILITY_API_KEY`、`REPLICATE_API_TOKEN`、`ELEVENLABS_API_KEY`；`openai_images` 与 `llm` 的 `openai` 共用一把。`GET /settings/providers` 的每条记录带 `kinds: ["text", "media"]`（同名提供方合并显示）。
+复用 `02-llm.md §4.9`：密钥仍在 `secrets.yaml` 的 `providers` 映射；识别的环境变量增加 `STABILITY_API_KEY`、`REPLICATE_API_TOKEN`、`ELEVENLABS_API_KEY`；`openai_images` 与 `llm` 的 `openai` 共用一把。`GET /settings/providers` 的每条记录带 `kinds: ["text", "media"]`（同名提供方合并显示）。
 
 ## 5. 关键流程
 
@@ -337,4 +337,4 @@ flowchart LR
 | — | `T-MGN-07` 取消：`asyncio.cancel` 后 record `outcome=cancelled`，异常传播 |
 | — | `T-MGN-08` 部分产出：`partial_on_call(1, keep=1)` → 返回 1 张，`units=1`，`filtered=1` |
 | — | `T-MGN-09` `forbid_all_calls()` 下任何 `generate` 抛 AssertionError |
-| 架构 | `import-linter` 合同 `only-gateways-talk-to-providers`；`_providers` 仅被 `fireside_mediagen.gateway` import（AST 扫描）|
+| 架构 | AST 架构约束目标 `only-gateways-talk-to-providers`；`_providers` 仅被 `fireside_mediagen.gateway` import（AST 扫描）|

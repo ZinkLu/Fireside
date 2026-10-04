@@ -221,6 +221,8 @@ query_text = prof.motivation + "\n" + join(text of last 8 events in cur)      # 
 2. 其余按相关度：有 `Embedder` → 余弦（查询与 `statement` 的向量，`EmbedKey` 缓存）；否则 `LexicalSearch.rank()`（FTS5 BM25，查询词 = 最近事件中出现的实体名 / 别名 + 动机名词）。
 3. 平局按 `fact_id` 字典序（确定性）。
 
+**当前实现**：已知 fact 先做权限过滤；有 embedding 时对缓存候选在内存计算余弦，无 embedding 时采用词项重合的 `lexical_scores`。上述 FTS5 BM25 与 store sqlite-vec KNN 路径尚未接入，不应把当前向量缓存称为 sqlite-vec 实现。
+
 ### 4.4 预算装填与降级（AC-MEM-05）
 
 ```
@@ -238,6 +240,8 @@ avail = budget.context_window − budget.reserve_for_output − count(profile_bl
   c. 仍超出：截 known_facts（保留自身设定）
   d. 仍超出（当前幕原文本身已超预算）：把当前幕最早的若干回合压成一块（键带 content_hash），meta.truncated += 'current_act_compacted'
 ```
+
+**待修复**：当前 `hydration.py` 在 `fill_budget` 后追加本角色 `inner_thoughts`，未纳入预算降级、`tokens_by_block` 与 `estimate`。目标是将独白作为装填输入，统一统计和截断顺序；下列 AC-MEM-05 与估算要求仍有效。
 
 `meta.truncated` 记录每一步降级；AC-MEM-05 的测试场景保证当前幕原文能放下，验证 a–c 的顺序与"当前幕不截断"。
 

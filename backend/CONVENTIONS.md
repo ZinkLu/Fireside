@@ -68,7 +68,7 @@ v3 起依赖装配照 `puzle-script-agent` 的 IoC：**`dependency-injector` 容
 ### 5.1 `fireside_llm`
 ```python
 class Gateway:
-    async def acall(self, purpose, messages, *, ctx, output_schema=None, max_tokens=None, temperature=None, timeout_s=None) -> tuple[Any, Usage]
+    async def call(self, purpose, messages, *, ctx, output_schema=None, max_tokens=None, temperature=None, timeout_s=None) -> tuple[Any, Usage]
     def metered(self, purpose, ctx, *, output_model=None, ...) -> AbstractAsyncContextManager[Metering]   # 给 agents：一个会话 = 账本一条
     async def embed(self, texts, *, ctx) -> list[list[float]]
     def resolve_model(self, purpose, ctx) -> ModelSpec            # 纯计算，同步
@@ -82,7 +82,7 @@ build_gateway(config, *, transaction: TransactionScope, repos, clock, secrets, .
 `HydrationService.hydrate(seat_id, act_id, upto_seq, budget, attribution) -> HydratedContext`（Service）（async；只读，不得在写事务内调用）、`estimate`（async，零模型调用）、`prewarm`（async）。`CacheStore`：`async get(key)`、`async put(key, value, act_id)`（自己开短事务）。
 
 ### 5.3 其余
-§5.3–5.9 的用例名、参数与返回值不变（见 git 历史 v1），只是：v2 起全部 `async def`；v3 起每个 application 模块是一个 Service，用例是它的方法（去掉 `repos` 参数，注入改由字段完成）；返回 `dict` 的读方法（如 `act_records.export_view`、`media_assets.assets_for_export`）改为返回 dataclass / NamedTuple。
+各包当前 `application/__init__.py` 导出的 Service 与 `domain/ports.py`（agents 使用 `ports.py`）是可调用接口依据；设计里的简写流程是示意，不能直接照抄为同步调用。用例为 `async` Service 方法，依赖从字段注入；有固定结构的返回值使用 dataclass / NamedTuple / Pydantic。
 
 ## 6. 测试
 
@@ -94,27 +94,23 @@ build_gateway(config, *, transaction: TransactionScope, repos, clock, secrets, .
 ## 7. Agent 层（design/10-backend/20-agents.md）
 
 - 文本补全一律经 pydantic-ai（`fireside_llm._pai`）；`pydantic_ai.models.*` / `pydantic_ai.providers` 只在 `fireside_llm` 里 import（架构测试）。
-- 需要工具 / 多步的调用用 `async with gateway.metered(purpose, ctx, output_model=...) as m:` + `pydantic_ai.Agent(m.model, ...)`；无工具的单次调用用 `await gateway.acall(...)`。
+- 需要工具 / 多步的调用用 `async with gateway.metered(purpose, ctx, output_model=...) as m:` + `pydantic_ai.Agent(m.model, ...)`；无工具的单次调用用 `await gateway.call(...)`。
 - 工具一律 `async def`；只读，数据只经 `SeatLens` / `AuthorLens`。
 - 不开模型 thinking；角色的念头走 `inner_monologue` 工具与同名事件。
-- 实例一次性：`AgentHost.actor(channel_id, seat_id)` 等每次按档案现场构造，不要缓存实例对象。
+- 实例一次性：`await AgentHost.actor(channel_id, seat_id)` 等每次按档案现场构造，不要缓存实例对象。
 
 ## 8. 提交钩子（prek）
 
 - 仓库根 `.pre-commit-config.yaml`，用 [prek](https://github.com/j178/prek) 运行（`uv tool install prek && prek install`；手动 `prek run --all-files`）。
-- 钩子：ruff-format / ruff-check（backend）、pyrefly（backend，最严）、eslint --fix 与 `tsc -b`（frontend：web / ui / domain / api-client）。
+- 钩子：ruff-format / ruff-check（backend）、pyrefly（backend，最严）；前端 ESLint `--fix` 与 `pnpm --silent -r typecheck` 覆盖 web / ui / domain / api-client / theme 五包。
+- Pyrefly 钩子把具体源文件传给检查器；裸项目模式可能把 uv editable 的源路径当作 site-packages 排除。全量类型检查在仓库根运行 `prek run pyrefly-backend --all-files`。
 - 钩子改了文件会让本次提交失败：重新 `git add` 后再提交。
 
-## 9. 迁移指南（把一个包从"同步 UoW + 裸 SQL"改成"异步 + ORM"）
+## 9. 历史迁移工具与现行仓储注意事项
 
-参考实现：`fireside-world` / `fireside-timeline` / `fireside-channel`（领域 + 应用层 + 测试）与 `fireside_store/entities/{world,timeline,channel,rehearsal,llm}.py`、`fireside_store/repos/{world,timeline,channel,rehearsal,llm}.py`。
+同步 UoW 到异步 ORM 的迁移已完成；新代码直接遵守 §2–§4，不需要再次运行迁移脚本。`backend/scripts/async_codemod.py`、`async_test_codemod.py`、`await_paren_fix.py` 是这次历史迁移的辅助工具，保留用于追溯，不是常规开发步骤；自动改写不能替代接口检查。
 
-**步骤**
-1. 应用层：`uv run python scripts/async_codemod.py libs/fireside-<x>/src/fireside_<x>/application`（`def f(uow` → `async def f(repos`、补 `await`、`XxxUow` → `XxxRepos`）。然后人工检查：注入的端口（cast_provider / probe / classifier / gateway / hydration …）的调用要手动补 `await`；`lambda` / 推导式里不能 `await`（改写成循环）。
-2. `domain/ports.py`：仓储 Protocol 方法全部 `async def`；`XxxUow(UnitOfWork, Protocol)` → `XxxRepos(Repositories, Protocol)`（`from fireside_kernel.repositories import Repositories`）。会访问数据库或模型的注入端口也改成 `async`。
-3. 实体：在 `fireside_store/entities/<ctx>.py` 给本包的实体加 `to_domain()` / `from_domain()`；把状态类列标成领域里的 `Literal` 别名并显式 `mapped_column(Text, ...)`（DDL 不变）。`# TODO(typed)` 的 JSON 列尽量换成有类型的结构（dataclass / NamedTuple / Pydantic）。
-4. 仓储：重写 `fireside_store/repos/<ctx>.py`，类名 `SqlXxxRepository(BaseEntityRepository[XxxEntity])`（名字见 `fireside_store/repositories.py`，那个文件已经列全，不要改）。只返回领域对象 / dataclass / NamedTuple，不返回 `dict` 结构体。
-5. 测试：`uv run python scripts/async_test_codemod.py libs/fireside-<x>/tests`，再 `uv run python scripts/await_paren_fix.py libs/fireside-<x>`，然后人工修。测试里写操作用 `async with env.write() as u:`，只读用 `async with env.read() as u:`，需要绕过领域层直接执行 SQL（测触发器）用 `await env.sql("…", params)`；需要"写完主动回滚"就在块内抛一个自定义异常并在外面 `pytest.raises` 接住。
+参考现行实现：`fireside-world` / `fireside-timeline` / `fireside-channel` 及 `fireside_store/entities/`、`repos/`。测试夹具采用 §6 的 `make_env`、`seed`、`env.load` 与 `transaction_scope()`；不再按旧脚本示例手动迁移每个包。
 
 **仓储写法要点**
 - 插入用 `await self._add_entity(XxxEntity.from_domain(d))`：它发的是 ORM 版 `INSERT` 语句（不经工作单元 flush），触发器 / 约束报错只让这一条语句失败并翻译成 `DomainError`，事务仍可继续（与旧 SQLite 语义一致）。**不要** `session.add()` + `flush()`。
@@ -124,12 +120,12 @@ build_gateway(config, *, transaction: TransactionScope, repos, clock, secrets, .
 - 递归血统 / 子树用 `select(...).cte(recursive=True)`（见 `repos/timeline.py`）；按血统排序用 `case({act_id: i, ...}, value=Entity.act_id)`（见 `repos/channel.py`）；FTS 用 `table("xxx_fts")` + `text("xxx_fts MATCH :q")`（见 `repos/world.py` 的 `search`）。
 - 实体转换后不要再碰实体属性（异步下懒加载会报 `MissingGreenlet`）；`expire_on_commit=False`，但回滚会过期对象。
 
-**接口变化（调用方要跟着改）**
+**现行异步接口要点**
 - `Gateway.call(...)`、`Gateway.embed(...)`、`Gateway.quote(...)` 都是 `async`；`build_gateway(config, *, repos, transaction, clock, secrets, ...)`；账本查询用 `UsageQuery`（`gw.ledger.aggregate(UsageQuery(channel_id=...))`）。`gw.catalog.refresh_availability()`、`gw.settings.test()` 是 `async`。
 - `fireside_rehearsal.application`：`RepoCastProvider` / `RepoEntityProbe` 是 Service（`await c.load(...)`），方法 `async`。
 - world：`create_entity(..., profile=ProfilePatch(...))`（不再接受 dict）；`repos.worlds.stats()` → `WorldStats`。
 - `act_records.export_view()` 删除：用 `await repos.act_records.by_ids(act_ids)`（返回 `dict[str, ActRecord]`）。
-- `fireside_agents`：实例方法全是 `async`（`await host.actor(...).take_turn(...)` 等），没有同步包装了。
+- `fireside_agents`：实例方法全是 `async`（`await (await host.actor(...)).take_turn(...)` 等），没有同步包装了。
 - 优先级陷阱：`await f(x).attr` 是先取属性再 await——写成 `(await f(x)).attr`；`await f(x)[0]` 同理。
 
 **阻塞操作**：Pillow / zipfile / 大文件读写 / 同步 httpx（适配器的 ping / list_models / embed）一律 `await asyncio.to_thread(...)`；不得在事件循环里 `time.sleep`。

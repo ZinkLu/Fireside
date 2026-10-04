@@ -28,3 +28,7 @@ node_modules/
 # ---- Data ----
 .data/
 logs/
+
+# ---- Temporary agent/browser review artifacts ----
+/.artifacts/
+/docs/reviews/

@@ -69,7 +69,7 @@ class SeatOccupancy(Protocol):                             # channel 提供（�
     def occupy_by_human(self, seat_id: SeatId, principal_id: PrincipalId) -> None: ...
 ```
 
-以及 kernel 的 `Clock`、`ConfigSource`（`server.bind`、`FIRESIDE_TOKEN`）。
+以及 kernel 的 `Clock`；配置由 Pydantic `AccessConfig` 注入，组合根把 `server.bind` / `server.token`（`FIRESIDE_SERVER__TOKEN`）同步进去。以下端口与流程片段为设计示意，现行服务均为异步。
 
 ### 3.2 提供
 
@@ -90,7 +90,7 @@ class InviteService(Protocol):        # P2
     def revoke(self, invite_id) -> None: ...
 
 class StartupGuard(Protocol):
-    def check(self) -> None: ...      # 非回环绑定且无 FIRESIDE_TOKEN → 抛错阻止启动（AC-ACC-01）
+    def check(self) -> None: ...      # 非回环绑定且无 FIRESIDE_SERVER__TOKEN → 抛错阻止启动（AC-ACC-01）
 ```
 
 ## 4. 内部结构与算法
@@ -105,7 +105,7 @@ fireside_access/
 
 ```
 resolve(req):
-  token_cfg = config.get("server.token")            # FIRESIDE_TOKEN
+  token_cfg = config.token            # FIRESIDE_SERVER__TOKEN
   bearer = parse_bearer(req.authorization_header)
   1. 若 bearer 为空:
         若 req.remote_is_loopback ∧ token_cfg 为空 → principal = owner
@@ -164,7 +164,7 @@ resolve(req):
 
 ### 4.5 启动守卫（AC-ACC-01）
 
-`StartupGuard.check()`：`bind ∉ {127.0.0.1, ::1, localhost}` ∧ `token` 为空 → 抛 `DomainError(E_VALIDATION, "non-loopback bind requires FIRESIDE_TOKEN")`，`cli serve` 打印明确提示后退出码 2。
+`StartupGuard.check()`：`bind ∉ {127.0.0.1, ::1, localhost}` ∧ `token` 为空 → 抛 `DomainError(E_VALIDATION, "non-loopback bind requires FIRESIDE_SERVER__TOKEN")`，`cli serve` 打印明确提示后退出码 1。
 
 ### 4.6 邀请与客人会话（P2）
 
@@ -257,4 +257,4 @@ sequenceDiagram
 | — | `T-ACC-06` `capabilities()` 三种视图的集合与 §4.3 一致；`GET /me` 回显 |
 | — | `T-ACC-07` `as_seat` 指向驱动席 / 他 channel 席位的错误码 |
 | — | `T-ACC-08` 时序：token 比较使用常量时间函数（静态检查：禁止 `==` 比较 secret 字段）|
-| 架构 | `import-linter`：`fireside_access` 只依赖 `fireside_kernel`、`fireside_channel` |
+| 架构 | AST 架构测试：`fireside_access` 只依赖 `fireside_kernel`、`fireside_channel` |

@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **版本** | v1.0（草案，待评审）· 45 篇 · 骨架 19 篇由主设计撰写，模块 26 篇按骨架展开后已做一致性校对（引用的 AC / 错误码 / 事件名 / 端点全部可在契约与验收文档中找到） |
-| **日期** | 2026-09-30 |
-| **性质** | 系统设计文档集。覆盖 PRD v1.3 的**全部**功能（P0 / P1 / P2），MVP 只是其中的一个里程碑切片 |
+| **版本** | 持续维护的设计与实现说明；未完成的验收目标单独标识 |
+| **更新日期** | 2026-10-04 |
+| **性质** | 系统设计文档集。按 PRD v1.3 规划 P0 / P1 / P2；后续原型新增的作品发布、版本与取用流程尚待补齐模块契约。MVP 只是其中的一个里程碑切片 |
 | **输入** | `docs/fireside_prd.md`（PRD v1.3）、`docs/adr/0001-分支模型.md`、`docs/fireside-prototype-v3.html`（界面原型 v3）、`docs/prototypes/coverage.html`（原型验收说明） |
-| **明确不作为输入** | 仓库中任何现有代码。本设计从产品文档出发独立推导；现有 MVP 代码如何向本设计迁移不在本文档集范围内 |
+| **当前依据** | 初版从产品需求推导；现已结合当前 `backend/libs/`、`frontend/` 和后续设计决策同步。设计目标不等于实现完成，状态见 `40-delivery/06-implementation-audit.md` |
 
 > 本目录与 `docs/`（PRD、ADR、原型）以及 `backend/`、`frontend/`（代码）**互不混放**。
 > `docs/` 回答"要做什么、为什么"；`design/` 回答"拆成哪些模块、每个模块的边界与契约是什么、怎么验收"。
@@ -19,6 +19,10 @@
 2. **再读契约**：`30-contracts/`——前后端的接缝，任何一方实施前都要对齐
 3. **按需读模块**：`10-backend/` 与 `20-frontend/` 各模块文档相互独立，可按实施顺序挑读
 4. **实施与验收看**：`40-delivery/`——里程碑、验收标准、验证矩阵、决策记录
+
+## 当前状态与阅读约定
+
+当前后端以 `backend/CONVENTIONS.md` 的异步 ORM/IoC/YAML 约定为准；D-053、D-056、D-057 已取代相关早期技术方案。前端主题以 `08-story-themes.md` 为准。标为“目标”“待实现”“待建设”的条目保留验收要求，不表示已经提供；示意端口不应直接当作当前包 API 调用。可运行的检查见[验证矩阵](40-delivery/03-verification-matrix.md)，已知差距见[实现状态](40-delivery/06-implementation-audit.md)。
 
 ## 文档地图
 
@@ -33,7 +37,7 @@ design/
 │   ├── 05-cross-cutting.md            ID / 时间 / 金额 / 错误 / 领域事件 / 配置与密钥 / 并发 / 缓存 / 日志
 │   ├── 06-glossary.md                 术语三栏表：用户可见词 ↔ 内部术语 ↔ 代码标识符；界面禁用词
 │   └── 07-overview-diagrams.md        总览图：实体关系（资产与结构 / 支撑）、功能关系、全知与个人视角
-├── 10-backend/                        ← 后端（Python uv workspace，19 个包）
+├── 10-backend/                        ← 后端（Python uv workspace，23 个包）
 │   ├── 00-monorepo.md                 workspace 布局、包模板、依赖规则的机械校验、工具链
 │   ├── 01-kernel.md   02-llm.md   03-world.md   04-timeline.md   05-channel.md
 │   ├── 06-memory.md   07-rehearsal.md   08-curation.md   09-insight.md
@@ -41,18 +45,21 @@ design/
 │   ├── 14-store.md    15-server.md  16-cli-and-samples.md
 │   ├── 17-testing.md                  后端测试策略与地基验证台（bench）
 │   ├── 18-mediagen.md                 生成媒体网关：图像 / 音频提供方适配、路由、账本、报价
-│   └── 19-media.md                    素材库：图片 / 音频的存储（BlobStore）、绑定、画风、生成作业
+│   ├── 19-media.md                    素材库：存储、绑定、画风与生成作业
+│   ├── 20-agents.md                   Agent 模板、档案、工具与调用记录
+│   └── 21-authoring.md                世界创作会话、提案与联网检索
 ├── 20-frontend/                       ← 前端（TypeScript pnpm workspace）
 │   ├── 00-monorepo.md                 workspace 布局、包清单、分层与边界校验、代码生成流水线
 │   ├── 01-architecture.md             应用分层（FSD）、状态与数据流、路由
-│   ├── 02-api-client-and-realtime.md  生成式客户端、SSE 订阅、缓存失效策略
+│   ├── 02-api-client-and-realtime.md  当前客户端、SSE 与待补的契约生成
 │   ├── 03-domain-and-terminology.md   前端领域类型、术语包装、纯函数（轨道图布局等）
 │   ├── 04-ui-design-system.md         设计系统包：令牌、组件清单、主题、排版
 │   ├── 05-screens.md                  全部界面对象的模块设计（书房 / 舞台 / 平行线 / 对照 / 世界 / 诊断 / 导出 / 设置 / 导入 / 剧场）
 │   ├── 06-view-mode.md                作者视图 / 角色视图：前端如何配合服务端保证可见性
 │   ├── 07-testing.md                  前端测试策略（含禁用词校验）
 │   ├── 08-story-themes.md             独立主题系统、故事配色生成、数据库模板与微调流程
-│   ├── 09-ui-audit.md                 界面组件与文案审查
+│   ├── 08-wiki-and-events.md          Wiki 与事件阅读的数据边界
+│   ├── 09-ui-audit.md                 可重复执行的界面检查与验收边界
 │   ├── 10-event-graph.md              事件图谱 Schema、探索算法、主题颜色与动效
 │   └── 10-world-authoring.md          世界构建、小说导入、提案审阅与创作助手
 ├── 30-contracts/                      ← 前后端契约（契约先行）
@@ -61,11 +68,12 @@ design/
 │   ├── 03-exchange-schema.md          可交换层 JSON（模组 / 剧本）schema 与往返规则
 │   └── 04-errors.md                   错误码
 └── 40-delivery/                       ← 交付
-    ├── 01-milestones.md               M0–M8 里程碑：范围、退出判据、验证方式
+    ├── 01-milestones.md               M0–M9 里程碑：范围、退出判据、验证方式
     ├── 02-acceptance-criteria.md      按模块编号的验收标准（Given / When / Then）
     ├── 03-verification-matrix.md      不变式 × 验证手段；验收项 × 测试类型；CI 门禁
     ├── 04-decisions.md                本设计的决策记录（D-xxx），含被否决的备选
-    └── 05-open-questions.md           待决问题（Q-xxx）及其与 PRD §16 的对应
+    ├── 05-open-questions.md           待决问题、缺省假设与当前状态
+    └── 06-implementation-audit.md     当前实现差距与已知问题
 ```
 
 ## 约定
@@ -73,7 +81,7 @@ design/
 | 约定 | 说明 |
 |---|---|
 | **语言** | 文档正文中文；代码标识符、包名、端点、字段名用英文 |
-| **编号** | 不变式 `INV-n`；设计决策 `D-nnn`；验收标准 `AC-<模块>-nn`；待决 `Q-nnn`；里程碑 `M0`–`M8` |
+| **编号** | 不变式 `INV-n`；设计决策 `D-nnn`；验收标准 `AC-<模块>-nn`；待决 `Q-nnn`；里程碑 `M0`–`M9` |
 | **图** | Mermaid（GitHub 可直接渲染） |
 | **接口写法** | 后端端口用 Python `Protocol` 片段，前端用 TypeScript 类型片段。它们是**签名约定**，不是可直接粘贴的实现 |
 | **必须 / 应当 / 可以** | RFC 2119 语义。"必须"违反即不通过验收 |

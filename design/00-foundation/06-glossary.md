@@ -68,7 +68,7 @@
 
 | 用户可见 | 内部术语 | 代码 |
 |---|---|---|
-| 你的钥匙 | API key | `secrets.toml` |
+| 你的钥匙 | API key | `secrets.yaml` |
 | 缺省模型 | 没有 Agent 指定模型时用的三个槽位（平常 / 轻活 / 检索；D-057，取代旧的"分层用模型"） | `ModelDefaults` |
 | Agent 角色模板 | 每个角色的全局配置：模型、系统提示词、缺省工具、技能与上下文管理 | `AgentTemplate` |
 | 本地模型 | OpenAI 兼容本地端点 | `OpenAICompatibleAdapter` |

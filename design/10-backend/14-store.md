@@ -52,7 +52,7 @@ erDiagram
 
 ### 3.1 依赖
 
-`fireside_kernel`（`Clock`、`DomainEvent`、`EventBus`、`Repositories`、`ErrorCode`、`context.write_transaction`）；SQLAlchemy 2 异步 ORM + `aiosqlite`（运行期）；Alembic（迁移）；标准库 `sqlite3`（迁移 / 备份 / 体检等维护操作，在线程里跑）；可选扩展 `sqlite-vec`。
+`fireside_kernel`（`Clock`、`DomainEvent`、`EventBus`、`Repositories`、`ErrorCode`、`context.write_transaction`）；SQLAlchemy 2 异步 ORM + `aiosqlite`（运行期）；Alembic（迁移）；标准库 `sqlite3`（迁移 / 备份 / 体检等维护操作，在线程里跑）；可选扩展 `sqlite-vec` 为待接入目标。
 
 ### 3.2 提供（D-056：SQLAlchemy 2 异步 ORM，照 puzle-apps）
 
@@ -191,7 +191,7 @@ PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY;   PRAGMA recursive_trigg
 | `distill_cache` | `segment_key*`（`act_id|sub|model|prompt_version|content_hash?`），`act_id`，`sub_channel_id`，`model`，`prompt_version`，`content_hash`，`text`，`tokens INTEGER`，`created_at`。idx `(act_id)` |
 | `monologue_cache` | `segment_key`，`entity_id`，`text`，`tokens`，`created_at`，PK `(segment_key, entity_id)` |
 | `embedding_cache` | `text_hash`，`model`，`dim INTEGER`，`vector BLOB`（float32 LE），`created_at`，PK `(text_hash, model)` |
-| `vec_embeddings` | sqlite-vec 虚表 `(rowid, embedding float[dim])`，`rowid` = `embedding_cache.rowid`；扩展缺失时不创建 |
+| `vec_embeddings`（待实现） | 目标 sqlite-vec 虚表 `(rowid, embedding float[dim])`，`rowid` = `embedding_cache.rowid`；扩展缺失时不创建 |
 | `derived_cache` | `cache_key*`，`kind CHECK IN ('graph','compare','diagnostics','fold')`，`tip_act_id`，`payload_json`，`created_at`。idx `(kind, tip_act_id)` |
 
 **素材与附件**（V-4a 第四类；不含叙事真值，`19-media.md`）
@@ -253,7 +253,9 @@ CREATE VIRTUAL TABLE events_fts USING fts5(text,             content='events', c
 
 `trigram` 分词对中文无需分词器即可子串检索。同步触发器：`AFTER INSERT / AFTER DELETE`（facts 的 statement 不可更新，无需 UPDATE 触发器；events 亦然）。`SearchQuery.facts(world_id, q, limit)` / `.events(channel_id, branch_id, q)`——后者先取血统再 `rowid IN (…)` 过滤。
 
-### 4.7 向量检索与回退（AC-STO-04）
+### 4.7 向量检索与回退（AC-STO-04，待实现）
+
+当前 store 仅提供 embedding cache 读写，memory 对已过滤候选做内存余弦排序；没有加载 sqlite-vec、维护 `vec_embeddings` 或提供两后端 KNN。下面保留目标与一致性验收，不代表已落地。
 
 - 有 `sqlite-vec`：`INSERT INTO vec_embeddings(rowid, embedding)` 与 `embedding_cache` 同事务；`knn(query, k, candidate_rowids)` 用 `MATCH` + `k`，再按 `candidate_rowids` 过滤（先按世界 / channel 范围缩小候选）。
 - 无扩展：`VectorSearch.knn` 读取候选行的 `vector` BLOB，进程内 numpy 余弦相似度，Top-k，**平局按 `text_hash` 升序**。
@@ -265,7 +267,7 @@ CREATE VIRTUAL TABLE events_fts USING fts5(text,             content='events', c
 - Alembic（`fireside_store/schema/`），`alembic_version` 记录当前修订；基线 `0001_baseline` 执行 `schema/baseline/schema.sql`；`migrate()` 只应用缺失修订，重复执行无变化。迁移用同步引擎在线程里跑，不占事件循环。
 - 旧库（D-056 之前由 `.sql` 迁移器建、带 `schema_migrations` 表、无 `alembic_version`）：先备份，再用 `legacy_migrations` 补齐到 0070，然后 `stamp 0001_baseline`。新的 schema 变化一律写 Alembic 修订，不再往 `migrations/` 加 `.sql`。
 - 迁移前：若存在未应用版本 → `VACUUM INTO '<db>.bak-<ts>'`；保留最近 5 个备份。
-- 基线 `schema.sql` = §4.3–4.6 全部（等于旧 `0001_init.sql` + `0040` + `0070` 的结果）；`sqlite-vec` 相关 DDL 按扩展可用性动态执行（不进迁移文件，避免环境差异导致迁移失败）。
+- 基线 `schema.sql` = §4.3–4.6 全部（等于旧 `0001_init.sql` + `0040` + `0070` 的结果）；未来接入 `sqlite-vec` 时，相关 DDL 应按扩展可用性动态执行（不进迁移文件，避免环境差异导致迁移失败）。
 - **表重建类迁移**（SQLite 改不了 CHECK，如旧迁移 `0070_agents.sql` 给 `events.kind` 加 `inner_monologue`）：迁移器在事务外 `PRAGMA foreign_keys=OFF`，每个迁移提交前跑 `PRAGMA foreign_key_check`，有违例即回滚；重建保留 `rowid`（`events_fts` 按 rowid 对齐），并重建该表的索引与触发器；改名步骤用 `legacy_alter_table=ON`（其他表的触发器按名字引用它）。
 - 编号段：`0070–0079` 归 agents（`20-agents.md §6`：`agent_profiles` 元数据类、`agent_traces` 缓存与支撑类）。
 - `backup(to)`：在线 `VACUUM INTO`（WAL 安全）。
@@ -416,7 +418,7 @@ flowchart LR
 |---|---|
 | 迁移中途失败 | 该版本事务回滚；进程拒绝启动并指向备份文件 |
 | 磁盘满 | `SQLITE_FULL` → `E_INTERNAL(disk_full)`；`doctor` 检查可用空间 |
-| `sqlite-vec` 版本不兼容 | 加载失败记 warning，走回退路径 |
+| `sqlite-vec` 版本不兼容（接入后的目标行为） | 加载失败记 warning，走回退路径 |
 | 两个写事务同时写 | `BEGIN IMMEDIATE` 一开始就拿写锁，第二个在 `busy_timeout` 内等待；超时 → `E_INTERNAL(details.reason=locked)` |
 | 触发器被绕过的尝试（直接 SQL）| RAISE；`T-STO-02` 覆盖 |
 | 删除草稿幕时 `llm_usage` 引用 | 无外键，保留（账本是审计记录）|
@@ -445,4 +447,4 @@ flowchart LR
 | — | `T-STO-12` `LocalFsBlobStore`：同内容两次 `put` 一个文件；写到一半杀进程 → `tmp/` 残留、`sha256/` 无半个文件；`local_path` 存在；`clear_derived` 后 `open_derived` 为 None |
 | — | `T-STO-13` `trg_media_assets_bu_provenance`：改 `prov_kind` / `blob_ref` → RAISE；改 `title` → 允许；单槽位部分唯一索引：同目标同槽位第二次插入 → 冲突（应用层先删后插）|
 | — | `T-STO-14` `MediaVisibilityQuery` 与 `19-media.md §4.6` 伪码在随机绑定 × 随机 knowledge 数据上一致（属性测试，与 python 参考实现对拍）；插图分支复用 `facts_known` 的 SQL |
-| 架构 | `import-linter`：`fireside_store` 不 import `fireside_server`；领域包不 import `fireside_store` |
+| 架构 | AST 架构测试：`fireside_store` 不 import `fireside_server`；领域包不 import `fireside_store` |

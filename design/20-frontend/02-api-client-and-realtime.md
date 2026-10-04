@@ -1,290 +1,100 @@
 # 02 · API 客户端与实时流
 
-`@fireside/api-client` 是契约（`30-contracts/`）的 TypeScript 形态：生成类型、薄封装请求、SSE 订阅器、错误类型。本篇同时规定 `web` 端把流事件绑定到查询缓存的实现（`web/src/shared/api/realtime/`），因为二者必须按同一张表工作。
+`@fireside/api-client` 负责请求与流协议，`web/src/shared/api/realtime.ts` 负责查询缓存绑定。REST/SSE 的权威契约在 `design/30-contracts/`；本篇区分当前实现与需要补齐的行为。
 
-## 1. 职责与边界
+## 1. 类型与客户端
 
-| `@fireside/api-client` 负责 | 不负责 |
-|---|---|
-| 由 OpenAPI 生成 `paths` / `components` 类型（CI 校验漂移，原则 A8 / D-016）| 缓存（属于 `web` 的 TanStack Query）|
-| `createClient` 类型化请求；problem+json → `ApiError` | 任何 React、任何界面状态 |
-| `as_seat` 作为**实例维度**自动附加到每个请求与流 | 可见性判断（服务端裁决，A9 / D-015）|
-| `subscribe` / `subscribeWorld`：解析、续传、重连、心跳监测 | 决定事件如何影响界面（`web` 的 binder）|
-| `pollTask`：长任务的轮询回退 | 业务重试策略 |
+当前 `src/types.ts` 手写契约 DTO 和字符串 ID；`src/errors.ts` 手写错误码及 ApiError。没有 `generated/schema.d.ts` 或 `openapi-typescript` 生成链路。类型生成和漂移检查仍是 A8 / D-016 的工程目标，见 00 与 07。
 
-## 2. 模型
-
-### 2.1 生成类型
+当前主要接口：
 
 ```ts
-// packages/api-client/src/generated/schema.d.ts（openapi-typescript 产物，禁止手改）
-export interface paths { '/api/v1/channels/{id}/screen': { get: { parameters: { path: { id: string }, query?: { branch?: string; from_act?: string; to_act?: string; as_seat?: string } }, responses: { 200: { content: { 'application/json': components['schemas']['ScreenView'] } } } } }; /* … */ }
-export interface components { schemas: { Act: {...}; ActDetail: {...}; Run: {...}; Event: {...}; /* … */ } }
-```
-
-`src/types.ts` 以短名再导出：`export type Act = components['schemas']['Act']` 等，`@fireside/domain` 只从这里取类型。
-
-### 2.2 客户端
-
-```ts
-export interface ClientOptions {
-  baseUrl: string;                 // 缺省 '/api/v1'
-  token?: string;                  // 非本机绑定时的 Bearer（05-cross-cutting §11）
-  asSeat?: SeatId;                 // 角色视图；undefined = 作者视图
-  fetch?: typeof fetch;            // 测试注入
-  timeoutMs?: number;              // 缺省 30_000；长任务下单接口也走此值（只等 202）
+interface ClientOptions {
+  baseUrl?: string; token?: string; asSeat?: string;
+  fetch?: typeof fetch; timeoutMs?: number;
 }
-export interface FiresideClient {
-  readonly options: Readonly<ClientOptions>;
-  GET<P extends GetPath>(path: P, init?: Init<P, 'get'>): Promise<Data<P, 'get'>>;
-  POST<P extends PostPath>(path: P, init?: Init<P, 'post'>): Promise<Data<P, 'post'>>;
-  PUT / PATCH / DELETE 同形;
-  withAsSeat(asSeat: SeatId | undefined): FiresideClient;   // 派生新实例，其余选项不变
+interface RequestInit_ {
+  query?: Record<string, QueryValue | QueryValue[]>;
+  body?: unknown; signal?: AbortSignal; headers?: Record<string, string>;
 }
+// GET/POST/PUT/PATCH/DELETE 使用调用方指定的 T，而非从路径推导。
+GET<T = unknown>(path: string, init?: Omit<RequestInit_, 'body'>): Promise<T>;
+POST<T = unknown>(path: string, init?: RequestInit_): Promise<T>;
+withAsSeat(asSeat: string | undefined): FiresideClient;
 ```
 
-### 2.3 错误
+默认 baseUrl 为 `/api/v1`，超时为 30 秒；创作助手派生 180 秒超时客户端。URL 编码 query，支持重复参数；asSeat 是实例维度，存在时写入所有请求的 `as_seat`。`path(template, params)` 可替换并编码路径参数；多数 web 调用直接组装已知 ID 路径。
 
-```ts
-export class ApiError extends Error {
-  readonly code: ServerErrorCode | 'C_NETWORK' | 'C_TIMEOUT' | 'C_PARSE';   // C_* 为客户端本地码，不在 04-errors.md
-  readonly status: number;                 // 0 表示未收到响应
-  readonly detail?: string;
-  readonly errors?: Array<{ path: string; message: string }>;   // E_VALIDATION 字段级
-  readonly problem?: unknown;              // 原始 problem+json
-}
-export const isApiError = (e: unknown): e is ApiError => e instanceof ApiError;
-```
+## 2. 请求与错误
 
-### 2.4 流事件
+1. 请求设置 Accept；JSON body 设置 Content-Type；token 设置 Authorization: Bearer。
+2. AbortController 处理请求 signal 与等待响应头的超时；当前 timer 在 fetch 返回后清理，读取响应体不在该超时窗口内。
+3. 204/空响应返回 undefined；JSON 响应交给调用方指定的 T，不做运行时 DTO 验证。
+4. JSON 错误映射 ApiError，保留 code/status/detail/errors/problem；HTML 错误页或无法解析的 JSON 为 C_PARSE，网络为 C_NETWORK，超时为 C_TIMEOUT。
+5. 客户端不自动重试写请求；读请求由 Query 配置重试。SSE 4xx 结束连接，其他断流按退避重连。
 
-```ts
-export interface Envelope<T> { id: string; ts: string; channel_id: ChannelId; branch_id?: BranchId; act_id?: ActId; run_id?: RunId; payload: T }
-export type StreamEvent =
-  | { type: 'act.opened';          data: Envelope<{ act: Act; record: ActRecord }> }
-  | { type: 'act.committed';       data: Envelope<Act> }
-  | { type: 'act.discarded';       data: Envelope<{ act_id: ActId }> }
-  | { type: 'run.started' | 'run.succeeded' | 'run.failed' | 'run.cancelled'; data: Envelope<Run> }
-  | { type: 'run.progress';        data: Envelope<{ cursor: RunCursor; phase_scope: 'main' | SubChannelId; round: number; seat_id: SeatId }> }
-  | { type: 'run.awaiting_human';  data: Envelope<{ seat_id: SeatId; options: Array<'skip' | 'let_agent'> }> }
-  | { type: 'event.appended';      data: Envelope<Event> }
-  | { type: 'subchannel.opened';   data: Envelope<SubChannel> }
-  | { type: 'subchannel.closed';   data: Envelope<{ sub_channel: SubChannel; summary_event: Event }> }
-  | { type: 'summary.ready';       data: Envelope<Summary> }
-  | { type: 'candidate.decided';   data: Envelope<FactCandidate> }
-  | { type: 'conflict.resolved';   data: Envelope<Conflict> }
-  | { type: 'fact.created';        data: Envelope<Fact> }
-  | { type: 'fact.terminated';     data: Envelope<FactTermination> }
-  | { type: 'branch.created';      data: Envelope<Branch> }
-  | { type: 'canon.changed';       data: Envelope<{ branch_id: BranchId }> }
-  | { type: 'reminder.raised';     data: Envelope<Reminder> }
-  | { type: 'usage.updated';       data: Envelope<{ act_usage: Usage; branch_usage: Usage; channel_usage: Usage }> }
-  | { type: 'seat.changed';        data: Envelope<Seat> }
-  | { type: 'export.ready';        data: Envelope<ExportJob> }
-  | { type: 'heartbeat';           data: Envelope<Record<string, never>> };
-export type WorldStreamEvent = { type: 'import.progress'; data: Envelope<{ job_id: ImportJobId; done: number; total: number; stage: string }> } | { type: 'heartbeat'; data: Envelope<{}> };
+`ApiError.code` 允许服务器新码；现有错误码数组不等于后端全部码的生成枚举。中文映射位于 web 的 `shared/i18n/errors.ts`，覆盖率仍需契约检查。
 
-export interface SubscribeOptions { asSeat?: SeatId; branch?: BranchId; lastEventId?: string; signal?: AbortSignal; heartbeatTimeoutMs?: number /* 45_000 */ }
-export interface Subscription {
-  readonly state: 'connecting' | 'open' | 'reconnecting' | 'closed';
-  readonly lastEventId?: string;
-  onState(cb: (s: Subscription['state'], info?: { attempt: number; gapMs?: number }) => void): () => void;
-  close(): void;
-}
-```
+## 3. 上传与二进制
 
-### 2.5 二进制：上传与取图
+当前 `upload(path, file, fields, {signal, fileField})` 用 fetch + FormData；无 XHR 上传进度回调。`blob(path, {signal, query})` 携带当前身份与视角取二进制。媒体 URL 由 `shared/api/useMediaUrl.ts` 处理：有 token 时取 blob、创建 object URL，卸载或身份变化时撤销；无 token 时返回带当前 as_seat 的直接 URL。声音默认由用户操作触发播放。
 
-```ts
-upload<P extends UploadPath>(path: P, file: File | Blob, fields?: Record<string, string>,
-       opts?: { onProgress?: (sent: number, total: number) => void; signal?: AbortSignal }): Promise<Data<P, 'post'>>;
-blob(path: string, init?: { signal?: AbortSignal }): Promise<Blob>;   // 带 Authorization / as_seat；problem+json → ApiError
-```
+原设计的跨组件 LRU（最多 200 项）、相同资产复用 blob、多文件拖放及上传进度还未实现。现有生命周期撤销不能当作已经实现共享缓存。任何增加缓存的工作仍必须按身份/视角隔离，防止切换后复用受限字节。
 
-- `upload` 走 `multipart/form-data`，用 `XMLHttpRequest` 只为拿上传进度（`fetch` 无上传进度事件）；其余管线（错误、超时）与 §4.1 一致。
-- **取图不用 `<img src>` 直连**：与 §2.4 不用 `EventSource` 同一个理由——`<img>` 无法携带 `Authorization`，非本机绑定与客人场景会 401。`web/src/shared/lib/media.ts` 提供 `useMediaUrl(assetId, variant?)`：`blob()` → `URL.createObjectURL` → LRU 缓存（≤ 200 个，按最近使用淘汰并 `revokeObjectURL`）；同一 asset 内容不变（内容寻址），缓存键不含时间。音频同法，`<audio src={objectUrl}>` 支持拖动（服务端 `Range` 对 blob 无用，但 blob 已完整在内存；单文件 ≤ 50 MB 可接受）。
-- 服务端不发签名 URL（D-044 否决项）。
+## 4. SSE 协议与生命周期
 
-## 3. 端口
+实现集中在 `src/sse.ts`：
 
-### 3.1 依赖
+- fetch + ReadableStream，不用 EventSource；携带 Authorization、as_seat 与 Last-Event-ID。
+- 解析 id/event/data、多行 data、CRLF/分块和注释；缺 event 名按 message 处理。服务端业务类型当前由手写 union 表达。
+- 断流/网络失败按 1、2、4…秒退避，最多 30 秒并抖动 ±20%；4xx 置 closed。
+- 45 秒无数据由看门狗中断，随后重连；收到字节刷新活动时间。
+- `close()` 中止连接；切换 `(channelId, asSeat, client)` 关闭旧订阅并建立新订阅。
+- 世界流使用同一协议；世界页、当前线 Wiki 与导入审阅等消费者按生命周期订阅。
 
-- 构建期：`openapi-typescript`（输入 `backend` 导出的 `openapi.json`）。
-- 运行期：全局 `fetch`、`ReadableStream`、`TextDecoder`、`AbortController`；**不用 `EventSource`**（无法携带 `Authorization` 头，且不能在 `as_seat` 切换时附加自定义头）。
-- `@fireside/config`（tsconfig / eslint 预设）。
+当前 state 在响应成功并取得流时进入 open，不等待第一个业务事件。服务端 `stream.resync` 及超过 8 分钟的重连间隔触发查询失效。客户端尚未实现后台标签页积累、前台恢复后批处理。
 
-### 3.2 提供
+## 5. 当前事件 → 缓存绑定
 
-```ts
-export function createClient(opts: ClientOptions): FiresideClient;
-export function subscribe(client: FiresideClient, channelId: ChannelId, opts: SubscribeOptions, handler: (e: StreamEvent) => void): Subscription;
-export function subscribeWorld(client: FiresideClient, worldId: WorldId, opts: Omit<SubscribeOptions, 'asSeat' | 'branch'>, handler: (e: WorldStreamEvent) => void): Subscription;
-export function pollTask<T extends { id: string; status: string }>(fetchOnce: () => Promise<T>, opts: { isTerminal(t: T): boolean; intervalMs?: number; signal?: AbortSignal }): Promise<T>;
-export { ApiError, isApiError }; export * from './types';
-```
-
-`subscribe` 接收 `client` 是为了复用 `baseUrl` / `token` / `asSeat`（流的 `as_seat` 与请求的 `as_seat` 永远一致）。
-
-## 4. 内部结构与算法
-
-```
-packages/api-client/src/
-├── generated/schema.d.ts   生成
-├── types.ts                短名再导出
-├── client.ts               createClient：URL 组装、头、超时、problem 解析
-├── errors.ts               ApiError
-├── sse/parser.ts           行协议解析（id: / event: / data: / 多行 data / 注释行 / CRLF）
-├── sse/subscribe.ts        连接生命周期、重连、心跳、Last-Event-ID
-├── tasks.ts                pollTask
-└── index.ts
-```
-
-### 4.1 请求管线
-
-1. 组装 URL：`baseUrl + path`（路径参数编码）+ query；**若 `asSeat` 存在，总是追加 `as_seat=<seatId>`**（对写接口无害，服务端忽略；客人 session 的服务端会强制用绑定席位）。
-2. 头：`Accept: application/json, application/problem+json`；有 body 时 `Content-Type: application/json`；`token` → `Authorization: Bearer`。
-3. `AbortController` 超时（`timeoutMs`）。
-4. 响应：`204` → `undefined`；`2xx` JSON → 数据；`application/problem+json` → `ApiError(code, status, detail, errors)`；非 problem 的非 2xx → `ApiError('E_INTERNAL', status)`；网络异常 → `C_NETWORK`；超时 → `C_TIMEOUT`；JSON 解析失败 → `C_PARSE`。
-5. 不做重试——重试策略归 TanStack Query（读）与用户（写）。
-
-### 4.2 长任务约定
-
-| 端点 | 返回 | 主路径（SSE）| 回退轮询 |
-|---|---|---|---|
-| `POST /acts/{id}/runs` `POST /sub-channels/{id}/run` | `202 Run` | `run.*` | `GET /runs/{id}` |
-| `POST /exports`（pdf / foundry）| `202 ExportJob` | `export.ready` | `GET /exports/{id}` |
-| `POST /imports/rulebook` | `202 ImportJob` | `import.progress`（世界流）| `GET /imports/{id}` |
-| `POST /acts/{id}/summary` `POST /branches/{id}/advance` `POST /channels/{id}/fold` | `202 {task_id}` | `summary.ready` / `act.*` / `run.*` | 回退路径：`pollTask(taskId)` 轮询 `GET /tasks/{id}`；取消走 `POST /tasks/{id}/cancel` |
-
-`pollTask` 只在流状态为 `closed` 且重连连续失败 ≥ 3 次时启用，间隔 2 s，`isTerminal` 由调用方给（`status ∈ {succeeded, failed, cancelled, ready}`）。
-
-### 4.3 SSE 生命周期
-
-```mermaid
-stateDiagram-v2
-  [*] --> connecting: subscribe()
-  connecting --> open: 收到首个字节
-  open --> reconnecting: 读流结束 / 网络错误 / 45s 无 heartbeat
-  reconnecting --> connecting: 退避到期（1s,2s,4s…≤30s，±20% 抖动）
-  connecting --> reconnecting: 连接失败
-  open --> closed: close()
-  reconnecting --> closed: close() / signal.abort()
-  connecting --> closed: close()
-```
-
-- 请求：`GET {baseUrl}/channels/{id}/stream?as_seat=&branch=`，头 `Accept: text/event-stream`、`Last-Event-ID: <lastEventId>`（若有）、`Authorization`。
-- 解析：按 `\n` / `\r\n` 切行，`:` 开头为注释；`id:` 更新 `lastEventId`；`data:` 多行以 `\n` 拼接；空行派发。`event:` 缺省 `message`（服务端总会给 `event:`，缺省分支只记日志）。
-- 心跳：每次收到任何事件（含 `heartbeat`）重置看门狗；超过 `heartbeatTimeoutMs`（45 s，> 服务端 20 s × 2）无数据 → 主动中断并进入 `reconnecting`。
-- 续传：重连时带最近 `lastEventId`；服务端环形缓冲 500 条 / 10 分钟。若缓冲已淘汰该 id 或服务重启，服务端首先推送 `stream.resync {reason}`（`02-sse-events.md`），binder 据此**整体失效该剧本的全部查询键**并重拉；客户端另保留 `gapMs > 8 分钟` 的兜底判断以防信号丢失。
-- 标签页隐藏：连接保持；`web` 的 binder 在 `document.hidden` 时只累积不应用，`visibilitychange` 回到可见时一次性应用。
-- `asSeat` 变化：**不复用连接**——`close()` 旧订阅，新建带新 `as_seat` 的订阅（`web` 的 `useChannelStream` 以 `(channelId, asSeat)` 为 effect 依赖）。
-- `close()` 幂等；`signal.abort()` 等价于 `close()`。
-
-### 4.4 事件 → 缓存绑定（`web/src/shared/api/realtime/binder.ts`）
-
-严格实现 `30-contracts/02-sse-events.md` 的对应表：
-
-| 事件 | 动作 |
+| 事件 | 当前 binder 行为 |
 |---|---|
-| `event.appended` | `setQueryData(qk.screen(channelId, branchId, asSeat), s => insertEventIntoScreen(s, e, lineageIndex))`；返回 `null`（幕不在缓存中）→ `invalidateQueries(qk.screen(...))` |
-| `run.started` / `run.progress` / `run.awaiting_human` / `run.succeeded` / `run.failed` / `run.cancelled` | `setQueryData(qk.act(actId, asSeat), d => mergeRun(d, run))`，状态**单调合并**（见 4.5）；`awaiting_human` 额外写入 `UiStore.awaiting` 供出手托盘 |
-| `summary.ready` `candidate.decided` `conflict.resolved` `reminder.raised` | `invalidateQueries(qk.act(actId, asSeat))`；作者视图下同时失效 `candidates(actId)` / `conflicts(channelId)` / `reminders(actId)` |
-| `act.opened` `act.committed` `act.discarded` `branch.created` `canon.changed` | `invalidateQueries(qk.timeline(channelId))`、`qk.channels()`；`act.committed` 还失效 `qk.screen(*)`（幕头状态由"进行中"变定稿）|
-| `fact.created` `fact.terminated` | `invalidateQueries(['facts', worldId])`、`['graph', worldId]`（前缀匹配）|
-| `usage.updated` | `setQueryData(qk.usage({channelId}), …)`、`qk.usage({channelId, branchId})`、`qk.usage({actId})` 直接补丁 |
-| `seat.changed` | `invalidateQueries(qk.seats(channelId))`；若变化的席位是当前角色视图席位且占据者不再是本人 → 通知 `switch-view`（`06-view-mode.md §6`）|
-| `subchannel.opened` / `subchannel.closed` | 失效 `qk.act(actId, asSeat)`；`closed` 的 `summary_event` 按 `event.appended` 同样插入 screen |
-| `export.ready` | `setQueryData(qk.exportJob(id), job)` |
-| `heartbeat` | 只更新 `UiStore.stream.lastHeartbeatAt` |
+| event.appended | 按 act/seq/id 插入当前视角的所有 screen 缓存；幕不存在时失效 screen；失效事件图；request 另失效 requests |
+| run.started/succeeded/failed/cancelled | 合并 act.runs（这四类经 rank 检查）；终态清 awaiting/progress；失败/取消移除本 run 稿纸事件，summary 阶段失败保留正文 |
+| run.progress | 写 runProgress、清 awaiting；当前未做 run 终态或归属检查 |
+| run.awaiting_human | 写 awaiting；当前未做终态检查 |
+| summary.ready/candidate.decided/conflict.resolved/reminder.raised | 失效 act 与 conflicts |
+| subchannel.opened/closed | 失效 act/subChannel；closed 有 summary_event 时插入稿纸、失效事件图 |
+| act.opened/committed/discarded | 失效 screen、eventGraph、timeline、channels、相关 act |
+| branch.created/updated、canon.changed | 失效 eventGraph、timeline、channels |
+| fact.created/terminated | 失效 facts、graph、fact 详情 |
+| usage.updated | 当前载荷是增量通知；失效 usage 和相关 act，由服务端重新计算累计 |
+| seat.changed | 失效 seats/eventGraph；当前席位 occupant.kind 不再 human 时回调退出/重验访客 |
+| export.ready | 失效 export 查询 |
+| media/binding/generation | 失效素材、挂载、slots、entities、生成任务等相关键 |
+| stream.resync | 当前整体 invalidateQueries，范围比单剧本更广 |
+| heartbeat | 不修改业务缓存 |
 
-`branchId` 的来源：`Envelope.branch_id`；缺失时用事件的 `act_id` 在 `timeline` 缓存中反查其所属分支；仍未知 → 失效所有 `['screen', channelId]` 前缀。
+剧本订阅保留最近 2000 个信封 ID 做去重。screen 另有 channel 级最多 300 条 recent 事件；screen 查询成功后回放以弥补请求与事件同时到达的竞态。当前实现每事件立即应用，不是按帧合并同一查询键。
 
-**批处理**：binder 把一帧内到达的事件放入队列，`requestAnimationFrame` 一次性应用（同一查询键的多次 `setQueryData` 合并为一次）。
+## 6. 已知差距与必须保留的验收
 
-### 4.5 幂等与顺序
-
-- **至少一次**：以 `Envelope.id` 去重（最近 2000 个 id 的环形集合）。
-- `event.appended`：插入位置由 `(lineageIndex[act_id], seq)` 决定，同 `id` 忽略；`seq` 相同而 `id` 不同视为服务端错误，记日志保留先到者。
-- `run.*` 单调：`queued(0) < running(1) = awaiting_human(1) < succeeded | failed | cancelled(2)`；同级之间 `running ⇄ awaiting_human` 允许来回；收到级别更低的事件丢弃。
-- 事件早于首屏查询到达：binder 在 `screen` 查询处于 `pending` 时把 `event.appended` 暂存，查询 `success` 后按顺序回放再应用。
-
-### 4.6 世界级流
-
-`subscribeWorld(client, worldId, …)` 请求 `GET /worlds/{id}/stream`（与剧本流同线格式），只在导入页 / 书房导入进度可见时打开；`import.progress` → `setQueryData(qk.importJob(job_id))` 与进度条。
-
-## 5. 关键流程
-
-### 5.1 一次请求
-
-```mermaid
-sequenceDiagram
-  participant W as web (entities/*/api.ts)
-  participant C as client.ts
-  participant S as server
-  W->>C: client.GET('/channels/{id}/screen', {path, query})
-  C->>C: 拼 URL（+ as_seat）· 头 · 超时
-  C->>S: fetch
-  alt 2xx
-    S-->>C: JSON
-    C-->>W: 数据（类型来自 paths）
-  else problem+json
-    S-->>C: {code, status, detail, errors}
-    C-->>W: throw ApiError
-  else 网络 / 超时
-    C-->>W: throw ApiError(C_NETWORK | C_TIMEOUT)
-  end
-```
-
-### 5.2 断线续传
-
-```mermaid
-sequenceDiagram
-  participant B as binder
-  participant Sub as subscribe.ts
-  participant S as server
-  Sub->>S: GET /stream (Last-Event-ID: 01J…X)
-  S-->>Sub: 重放 01J…X 之后的事件
-  Sub-->>B: onState('open', {attempt: 2, gapMs: 30000})
-  B->>B: gapMs ≤ 8min → 正常应用重放事件
-  Note over B: gapMs > 8min 或 attempt ≥ 3 → invalidateQueries(['*', channelId]) 全量刷新
-```
-
-## 6. 失败与边界情况
-
-| 情况 | 处理 |
+| 目标/风险 | 当前差距与检查方法 |
 |---|---|
-| 服务端返回非 problem 的 HTML（代理错误页）| `C_PARSE`，`status` 保留 |
-| `401` | 抛 `E_AUTH_REQUIRED`；`web` 全局拦截 |
-| 流连接被服务端以 4xx 拒绝（`E_VISIBILITY_DENIED` / `E_NOT_FOUND`）| 不重连，`state = closed`，`onState` 附错误；`web` 退出角色视图或跳未找到 |
-| 服务端重启 | 流断 → 重连；进行中的 run 由服务端回滚并推 `run.failed(E_INTERRUPTED)`；若重启前推送已丢，重连后 `gapMs` 触发全量失效 |
-| 重复事件 | id 去重 |
-| 事件的 `act_id` 未知（例如别处开的新草稿）| `insertEventIntoScreen` 返回 `null` → 失效 screen 与 timeline |
-| 收到 `as_seat` 不该收到的事件 | 不应发生（服务端过滤）；binder 不做二次过滤（A9），但以 `console.assert` 记录 `audience_seat_ids` 不含当前席位的情形供测试捕获 |
-| 切换 `asSeat` 时旧连接的尾部事件 | 旧订阅 `close()` 后其 handler 被解绑，晚到事件丢弃 |
-| 超大 `screen` 首屏 | 由 `web` 用 `from_act` 窗口控制；client 不分页 |
-| 代码生成漂移 | CI `pnpm gen:api && git diff --exit-code`；运行期 `GET /health.version` 提示 |
+| AC-FE-STAGE-08：失败/取消/重推后的正文不得复活 | recent 缓冲未随 run 回滚清除。已确认最小序列：append → failed → 权威空 screen → replayRecent，旧事件重新出现。需要删除或墓碑化回滚事件，并覆盖再次查询/重连 |
+| run 状态单调（queued < running/awaiting < terminal） | rank 只覆盖四类 run 事件；迟到 progress/awaiting 仍能污染派生缓存。须按 run 归属和终态拒绝迟到状态 |
+| D-032：角色切换旧流及旧查询不污染新视角 | close/clear 已有；recent 当前按 channel 而非完整视角键保存，仍须验证快速切换、卸载清理与在飞请求 |
+| 缺失幕/血统事件触发正确重取 | 当前 screen 插入只校验幕是否存在；需要未知幕、分支切换及 lineage 边界回归 |
+| seat.changed 与刷新后的席位归属 | 当前未完整覆盖换给另一 human、删除和拥有者刷新恢复，见 06 |
+| SSE 与性能 | 保留 requestAnimationFrame 批处理、后台标签页缓冲、未知事件/契约违规检测；尚未落实 |
 
-## 7. 验收与测试
+这些是实现欠账，不因已有构建或样例推演通过而视为完成。
 
-守护：INV-1（`as_seat` 作为实例维度，流与请求一致；不做客户端过滤）、INV-9（`usage.updated` 补丁路径）、A8 / D-016（生成类型）、D-032（切换 `asSeat` 重建连接）。
+## 7. 长任务与费用状态
 
-| 验收 | 说明 |
-|---|---|
-| AC-FE-STAGE-01 | `event.appended` 幂等按 (act, seq) 插入 |
-| AC-FE-SHELL-02 | `usage.updated` 补丁顶栏 |
-| AC-FE-VIEW-01 | `asSeat` 存在时全部请求与流 URL 含 `as_seat` |
-| AC-SRV-03（客户端侧）| 重连携带 `Last-Event-ID` |
+`pollTask` 提供轮询工具；Web 当前任务状态组件直接用 Query 定时重取：通用任务约 2 秒、导出约 1.5 秒、导入/素材生成约 2 秒，进入终态后停轮询。导入审阅同时订阅世界流的 import.progress，SSE 会让进度更快失效更新。
 
-| 测试 | 类型 | 内容 |
-|---|---|---|
-| T-FE-API-01 | 单元 | SSE 解析器：多行 `data`、CRLF、注释行、无 `event:`、分片到达（一个事件跨两个 chunk）|
-| T-FE-API-02 | 单元 | `createClient({asSeat})` 下 GET / POST / 流 URL 均含 `as_seat`；`withAsSeat(undefined)` 后不含 |
-| T-FE-API-03 | 单元（msw）| problem+json → `ApiError` 字段完整；HTML 错误页 → `C_PARSE`；超时 → `C_TIMEOUT` |
-| T-FE-API-04 | 单元（手写流夹具）| 断流后重连带 `Last-Event-ID`；退避序列 1/2/4…≤30 s（假时钟）|
-| T-FE-API-05 | 单元 | 45 s 无 heartbeat 触发 `reconnecting`；期间收到任何事件重置看门狗 |
-| T-FE-API-06 | 单元 | binder：同 id 事件两次只插一次；乱序 seq 插入后有序；`run.progress` 晚于 `run.succeeded` 到达被丢弃 |
-| T-FE-API-07 | 单元 | binder：`screen` 查询 pending 期间的事件被暂存并在 success 后回放 |
-| T-FE-API-08 | 单元 | binder 对照表：每种事件类型至少一条断言其失效 / 补丁的键集合与契约表一致（快照）|
-| T-FE-API-09 | 单元 | `gapMs > 8 min` 触发该剧本全量失效 |
-| T-FE-API-10 | CI | 代码生成漂移检查 |
-| T-FE-API-11 | 单元 | `document.hidden` 期间事件累积，可见后一次性应用 |
+原目标“优先流，连续重连失败后才降级轮询”尚未实现；当前是 SSE 与轮询并用。后续若调整，必须保留断流时任务最终状态、取消与错误可达，不能只删轮询。预算失败需显示真实终态、保留方向和已确认内容，未知价格不得呈现为免费；预算细节仍以服务端执行结果为准，前端专项回归待补。
+
+## 8. 验证范围
+
+保留解析分片/多行、鉴权/as_seat、错误映射、心跳、退避续传、事件去重/乱序、pending 回放、回滚后不复活、run 单调、失效键映射、角色切换与代码生成漂移等用例（T-FE-API、T-FE-SSE、T-FE-CON）。当前没有这些领域的持续前端测试文件；现有纯函数测试和执行方法见 [07-testing.md](07-testing.md)。

@@ -1,5 +1,7 @@
 # 02 · 验收标准（Acceptance Criteria）
 
+> 本表是验收要求，不是已完成清单。当前可运行的检查见[验证矩阵](03-verification-matrix.md)，已确认尚未满足的项见[实现状态](06-implementation-audit.md)。工具替代只要验证同一性质即可；接口与类型示例应结合现行实现约定阅读。
+
 编号 `AC-<模块>-nn`。每条写成 Given / When / Then，可由测试或人工演示判定。模块文档第七节只**引用**这里的编号并补充更细的测试用例（`T-<模块>-nn`），不新增 AC。
 
 模块代码：KER kernel · LLM llm · MGN mediagen · WLD world · TLN timeline · CHN channel · MEM memory · REH rehearsal · CUR curation · INS insight · EXP export · IMP import · MED media · ADJ adjudication · ACC access · STO store · SRV server · CLI cli · FE-* 前端界面。
@@ -8,7 +10,7 @@
 
 | 编号 | Given | When | Then |
 |---|---|---|---|
-| AC-KER-01 | 任一前缀 | `new_id("act")` | 返回 `act_` + 26 位 ULID；把 `SeatId` 传给要 `ActId` 的函数在 mypy strict 下报错 |
+| AC-KER-01 | 任一前缀 | `new_id("act")` | 返回 `act_` + 26 位 ULID；把 `SeatId` 传给要 `ActId` 的函数在静态类型检查中报错（当前工具为 Pyrefly；强类型 ID 尚未贯通全部服务接口） |
 | AC-KER-02 | 用例内发布领域事件 | 事务回滚 | 订阅者未收到；事务提交后才收到 |
 | AC-KER-03 | 全部 `DomainError` 子类 | 映射到 HTTP | 每个错误码在 `04-errors.md` 有登记且映射表完整（测试枚举比对）|
 
@@ -22,7 +24,7 @@
 | AC-LLM-04 | 要求结构化输出 | 模型返回不合 schema | 一次修复重试；仍失败抛 `E_MODEL_OUTPUT_INVALID`，不返回部分结果 |
 | AC-LLM-05 | 注册本地 OpenAI 兼容端点 | ping / 调用 | 可用性正确；价格 0；离线时 `E_PROVIDER_UNAVAILABLE` 且附 provider 名 |
 | AC-LLM-06 | 一个 ActPlan 与上下文规模估计 | `quote()` | 返回按 purpose 分项估价与合计；有 ≥ 5 条历史时 `basis = history` |
-| AC-LLM-07 | PUT 了 key | GET providers / 查看日志 | GET 只见掩码；`secrets.toml` 权限 0600；日志全文不含 key |
+| AC-LLM-07 | PUT 了 key | GET providers / 查看日志 | GET 只见掩码；`secrets.yaml` 权限 0600；日志全文不含 key |
 | AC-LLM-08 | 提供方 429 | 调用 | 指数退避重试 ≤ 3 次；仍失败 `E_PROVIDER_REJECTED` |
 
 ## world（WLD）
@@ -128,7 +130,7 @@
 |---|---|---|---|
 | AC-EXP-01 | 世界层 `守卫 located_in 门口`；分支上 event 终止之 | 导出模组 | 守卫仍在门口；golden 文件比对 |
 | AC-EXP-02 | 分支含私聊与桌外事件 | 导出剧本 | 事件按 (act, seq)；私聊为"私下"场次；桌外缺省不含；`terminated_at_depth` 正确 |
-| AC-EXP-03 | 任一导出 | schema 校验 | 通过 `exchange-1.0.schema.json`；每条 fact `id` 可在库中找到 |
+| AC-EXP-03 | 任一导出 | schema 校验 | 通过 `exchange-1.1.schema.json`；每条 fact `id` 可在库中找到 |
 | AC-EXP-04 | 交换文档 | 渲染 markdown / html | 模组：boxed / GM notes 分层；剧本：场次页；HTML 带打印样式 |
 | AC-EXP-05 | `prose_polish=false` | 导出 | 0 次生成模型调用；开时仅 `render_prose` purpose，且文档 `provenance_note` 标注 |
 | AC-EXP-06 | P2 | 导出 foundry | `module.json` + `packs/`（JournalEntry / Actor）通过 Foundry 清单校验 |

@@ -223,7 +223,7 @@ class Clock / EventCollector                            # kernel
 | `StylePresetService` | CRUD + `set_default` |
 | `ComposePrompt(purpose, source, style_preset_id?, polish=false) -> PromptDraft` | §4.4；`polish=false` 时 0 次模型调用（AC-MED-06）|
 | `QuoteGeneration(purpose, options, count, style_preset_id?, model?) -> MediaQuote` | 透传 `mediagen.quote`，解析画风的模型钉定与缺省参数 |
-| `CreateGeneration(cmd) -> GenerationJob(queued)` | 校验 `policy.media.generation_enabled`（否则 `E_MEDIA_POLICY`）、同世界活动作业数 ≤ `media.max_active_generations`（缺省 2）→ 报价快照 → 建 job → 交给 server 的 `TaskRunner`（`kind=generation`）|
+| `CreateGeneration(cmd) -> GenerationJob(queued)` | 校验 `policy.media_generation_enabled`（否则 `E_MEDIA_POLICY`）、同世界活动作业数 ≤ `media.max_active_generations`（缺省 2）→ 报价快照 → 建 job → 交给 server 的 `TaskRunner`（`kind=generation`）|
 | `RunGeneration(job_id)`（后台）| §4.5 |
 | `CancelGeneration(job_id)` | 取消任务；`cancelled` |
 | `GcBlobs(dry_run) -> GcReport` | §4.8 |
@@ -444,4 +444,4 @@ POST /worlds/{w}/media/bindings {asset_id, target: {kind: act, id}, slot: scene}
 | — | `T-MED-10` `resolve_slot`：幕 > 地点 > 剧本 > 世界 的回退链 |
 | — | `T-MED-11` 缩略图：首次生成、二次命中、`clear_derived` 后重算字节一致 |
 | — | `T-MED-12` `generation_enabled=false` → `E_MEDIA_POLICY`；上传照常 |
-| 架构 | `fireside_media` 不 import `fireside_store` / `httpx` / `PIL`（探测经端口）；`import-linter` 分层 |
+| 架构 | `fireside_media` 不 import `fireside_store` / `httpx` / `PIL`（探测经端口）；AST 分层检查 |

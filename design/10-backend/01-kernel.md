@@ -6,8 +6,8 @@
 
 **边界**：
 - **不含任何业务规则**。没有 fact、event、act 的概念；`ActId` 只是一个类型别名，kernel 不知道幕是什么。
-- **不依赖任何 fireside 包**；第三方依赖仅标准库 + `tomllib`（标准库）+ 可选 `python-ulid`（也可自实现，见 §4.1）。
-- 允许极少量 IO：读取配置文件与环境变量（§4.8），因为配置加载本身就是所有包的公共前置。`import-linter` 的"领域包不做 IO"合同不作用于 kernel，但 kernel **不得** import 数据库驱动、HTTP 客户端、模型 SDK（V-9a 合同对 kernel 同样生效）。
+- **不依赖任何 fireside 包**；当前第三方依赖是 Dynaconf、PyYAML、Pydantic；ULID 由 `ids.py` 实现。
+- 允许极少量 IO：读取配置文件与环境变量（§4.8），因为配置加载本身就是所有包的公共前置。AST 架构测试的"领域包不做 IO"规则不作用于 kernel，但 kernel **不得** import 数据库驱动、HTTP 客户端、模型 SDK（V-9a 合同对 kernel 同样生效）。
 - 领域事件的**定义**在 kernel（因为 `store`、`server`、`insight` 都要认识同一组事件类型），领域事件的**发布时机**由 `store` 的事务边界（`@transaction` / `transaction_scope()`，D-056）控制（§4.4）。仓储容器端口 `Repositories`（`fireside_kernel.repositories`，§3）也在 kernel。
 
 包名 `fireside_kernel`，模块清单见 §4。
@@ -49,15 +49,12 @@ class EventBus(Protocol):                     # 进程内；由 kernel 提供缺
     def publish(self, events: Sequence[DomainEvent]) -> None: ...
 
 # fireside_kernel/config.py
-class ConfigSource(Protocol):
-    def get(self, path: str, default: T | None = None) -> T | None: ...   # "server.bind" 点路径
-    def section(self, name: str) -> Mapping[str, Any]: ...
-
-class SecretsSource(Protocol):                # 实现由 fireside_llm 提供（secrets.toml / keyring）
-    def get_secret(self, name: str) -> str | None: ...
+def load_config(model: type[M], paths=None, *, home=None, overrides=None) -> M: ...
+# M 为 Pydantic BaseModel；各配置段由根 FiresideConfig 汇总。
+# 密钥由 fireside_llm.secrets.SecretsStore 提供，使用 secrets.yaml / 环境变量；keyring 待实现。
 
 # fireside_kernel/repositories.py（D-056：取代旧的 UnitOfWork / UnitOfWorkFactory）
-class Repositories(Protocol):                 # 进程级单例，作为用例第一个参数 repos；store 的 SqlRepositories 实现
+class Repositories(Protocol):                 # 进程级单例，store 的 SqlRepositories 实现；Service 通过字段注入端口
     @property
     def clock(self) -> Clock: ...
     def collect(self, event: DomainEvent) -> None: ...   # 当前事务内收集；最外层提交后派发
@@ -69,7 +66,7 @@ write_transaction: ContextVar[bool]           # @transaction 期间为真：引�
 
 各领域包在自己的 `domain/ports.py` 里以 `Protocol` 声明需要的仓储属性（`XxxRepos`，`@property` 仓储），`SqlRepositories` 结构化地同时满足全部。
 
-**提供给其他包的函数与类**：`new_id`、各 `new_<x>_id()`、`parse_id`、`ErrorCode`、`DomainError` 及子类、`HTTP_STATUS_BY_CODE`、`DomainEvent` 及全部子类、`InProcessEventBus`、`encode_cursor` / `decode_cursor` / `Page`、`normalize_statement`、`statement_hash`、`find_mentions`、`UsdMicros` 与 `cost_from_tokens`、`load_config`、`context`（trace / request contextvars）、`get_logger` 与 `Redactor`。
+**提供给其他包的函数与类**：`new_id`、各 `new_<x>_id()`、`parse_id`、`ErrorCode`、`DomainError` 及子类、`HTTP_STATUS_BY_CODE`、`DomainEvent` 及全部子类、`InProcessEventBus`、`encode_cursor` / `decode_cursor` / `Page`、`normalize_statement`、`statement_hash`、`find_mentions`、`UsdMicros` 与 `cost_from_tokens`、`load_config`、`context`（trace / request contextvars）、`Redactor` 与 `RedactingFilter`。
 
 ## 4. 内部结构与算法
 
@@ -82,18 +79,18 @@ fireside_kernel/
 ├── paging.py      Cursor、Page
 ├── text.py        normalize_statement、statement_hash、find_mentions
 ├── money.py       UsdMicros、cost_from_tokens
-├── config.py      ConfigSource、load_config（缺省 < toml < env）
+├── config.py      load_config（Pydantic 缺省 < 多 YAML < env < 显式 overrides）
 ├── context.py     trace_id / request_id contextvars
-└── logging.py     结构化日志、Redactor（密钥脱敏）
+└── redaction.py   Redactor / RedactingFilter（密钥脱敏；日志 handler 由入口配置）
 ```
 
 ### 4.1 标识符
 
 - 格式：`<prefix>_<26 位 Crockford base32>`。ULID = 48 位毫秒时间戳 + 80 位随机；同一毫秒内多次生成时对随机部分做 **单调递增**（`ulid.monotonic`），保证字符串排序 = 生成顺序（`05-cross-cutting.md §1`、分页游标依赖此性质）。
 - 前缀表以 `Final` 字典登记；`new_id(prefix: str, clock: Clock | None = None) -> str` 校验前缀在表内。
-- 类型化工厂：`new_act_id() -> ActId` 等，共 20 个；领域包**只用类型化工厂**，不直接用 `new_id`。
+- 类型化工厂：`new_act_id() -> ActId` 等，完整清单以 `ids.py` 为准；领域包**只用类型化工厂**，不直接用 `new_id`。
 - `parse_id(value: str, expected: type[Id]) -> Id`：校验前缀与长度，失败抛 `DomainError(E_VALIDATION)`。前缀 ↔ NewType 的映射用于 API 层把路径参数转成类型化 id。
-- **类型安全的实现方式**：`ActId = NewType("ActId", str)`。`def commit(act_id: ActId)` 收到 `SeatId` 时 mypy strict 报 `Argument 1 has incompatible type`（AC-KER-01）。运行时无开销。
+- **类型安全的实现方式**：`ActId = NewType("ActId", str)`。`def commit(act_id: ActId)` 收到 `SeatId` 时应由 Pyrefly 拒绝（AC-KER-01 目标）。当前工厂返回 NewType，但不少 Service / port 仍接收 `str`，静态防误传尚未贯通，不能视为验收已完成。运行时仍做实体校验。
 
 ### 4.2 时钟
 
@@ -186,17 +183,17 @@ class DomainEvent:
 
 ### 4.8 配置
 
-分层：**内置缺省 < `$FIRESIDE_HOME/config.toml` < 环境变量 `FIRESIDE_<SECTION>__<KEY>`**（双下划线分层，如 `FIRESIDE_SERVER__BIND=0.0.0.0`）。
+分层：**Pydantic 字段缺省 < 多个 YAML 文件（按顺序合并）< `FIRESIDE_<SECTION>__<KEY>` 环境变量 < 显式 overrides**。
 
-- `load_config(home: Path | None) -> Config`：`home` 缺省 `$FIRESIDE_HOME` 或 `~/.fireside/`；文件不存在则只用缺省并在首次 `serve` 时写出模板。
-- `Config` 实现 `ConfigSource`；类型转换：环境变量按缺省值类型解析（bool 接受 `1/0/true/false`，int，逗号分隔 list）。解析失败抛 `DomainError(E_VALIDATION, details={"key": ...})`，让 `fireside doctor` 能定位。
-- 各包自带 `Settings` 冻结 dataclass，从 `config.section("<pkg>")` 构造；kernel 不知道字段含义。
-- 密钥**不在** `config.toml`；`SecretsSource` 端口在此定义，实现由 `fireside_llm` 提供（`02-llm.md §4.9`）。
+- `load_config(Model, paths=None, *, home=None, overrides=None) -> Model`：Dynaconf 加载后交给 Pydantic 校验；各包在 `config.py` 定义配置段，组合根 `FiresideConfig` 汇总。
+- 显式 `paths` 或 `FIRESIDE_CONFIG` 指定文件 / 目录；否则依次读取 `$FIRESIDE_HOME/config.yaml`、`$FIRESIDE_HOME/config.d/`、`./config/`。目录中的 `.yaml` / `.yml` 按文件名排序。CLI 用 `fireside -c a.yaml -c dir/ …`。
+- 嵌套环境变量例如 `FIRESIDE_SERVER__PORT=9000`、`FIRESIDE_SERVER__TOKEN=<token>`；加载 / 类型错误转为 `E_VALIDATION`，包含文件或字段信息。
+- `serve` 首次写出的模板来自 `fireside_server.config.write_template`；kernel 只负责读取。密钥存 `$FIRESIDE_HOME/secrets.yaml` 或提供方环境变量，由 `fireside_llm.SecretsStore` 管理（§4.9 见 `02-llm.md`）。
 
 ### 4.9 上下文与日志
 
 - `context.py`：`trace_id: ContextVar[str | None]`、`request_id: ContextVar[str | None]`；server 中间件设置，后台任务在启动时拷贝上下文。
-- `logging.py`：`get_logger(name)` 输出 JSON lines（`ts, level, logger, msg, trace_id, request_id, **fields`）；`Redactor.register(secret: str)` 登记需脱敏的字面值，日志过滤器把它们替换为 `••••`（AC-LLM-07 依赖此机制）。
+- 标准库 `logging.getLogger(__name__)` 不配置 handler / level；`redaction.py` 的 `Redactor.register` 与 `RedactingFilter` 可脱敏已登记密钥。JSON lines 与落盘需由入口配置，示例见 `backend/README.md`，不是 kernel 自动输出。
 
 ## 5. 关键流程
 
@@ -226,10 +223,10 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-  D[内置缺省] --> T[config.toml 覆盖] --> E[FIRESIDE_* 环境变量覆盖] --> C[Config]
-  C --> S1[server.Settings]
-  C --> S2[llm.Settings]
-  C --> S3[policy.Settings]
+  D[内置缺省] --> T[多个 YAML 按序覆盖] --> E[FIRESIDE_* 环境变量覆盖] --> C[Pydantic FiresideConfig]
+  C --> S1[ServerConfig]
+  C --> S2[LlmConfig]
+  C --> S3[PolicyConfig]
 ```
 
 ## 6. 失败与边界情况
@@ -252,12 +249,12 @@ flowchart LR
 
 | 验收 | 测试 |
 |---|---|
-| AC-KER-01 | `T-KER-01` 生成 10⁵ 个 id：前缀正确、长度 30、严格递增；`T-KER-02` mypy 夹具：把 `SeatId` 传给 `ActId` 参数的文件必须产生错误（用 `mypy --strict` 的 `# type: ignore` 期望注释校验）|
+| AC-KER-01 | `T-KER-01` 生成 10⁵ 个 id：前缀正确、长度 30、严格递增；`T-KER-02` 静态检查目标：Pyrefly 必须拒绝把 `SeatId` 传给 `ActId` 参数；专用负例夹具及 Service id 类型贯通待补|
 | AC-KER-02 | `T-KER-04` 用临时库（`make_env`）开 `transaction_scope()`：collect 后抛异常回滚 → 订阅者未调用；正常提交 → 调用一次且顺序保持 |
 | AC-KER-03 | `T-KER-03` 枚举 ↔ 文档表 ↔ 状态映射三方一致 |
 | — | `T-KER-05` `normalize_statement` 幂等、全半角等价、句末标点无关 |
 | — | `T-KER-06` `find_mentions` 最长匹配、CJK 无边界、拉丁需边界、重叠处理（属性测试：随机插入词表项到随机文本，命中集合正确）|
 | — | `T-KER-07` `cost_from_tokens` 四舍五入与大数不溢出 |
-| — | `T-KER-08` 配置分层：env 覆盖 toml 覆盖缺省；错误类型报 `E_VALIDATION` |
+| — | `T-KER-08` 配置分层：env 覆盖 YAML 覆盖缺省；错误类型报 `E_VALIDATION` |
 | — | `T-KER-09` `Redactor` 登记后日志全文不含明文 |
-| 架构 | `import-linter`：kernel 不 import 任何 `fireside_*`、`sqlite3`、`httpx`、`anthropic`、`openai` |
+| 架构 | AST 架构约束目标：kernel 不 import 任何 `fireside_*`、`sqlite3`、`httpx`、`anthropic`、`openai` |

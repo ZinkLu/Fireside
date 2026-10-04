@@ -1,6 +1,6 @@
 # Wiki 与事件阅读
 
-实现分支：`codex/wiki-events-design`。从 `feat/full-design` 的 `fb839bc` 创建独立 worktree；主题系统完成后再合并。
+世界与剧本 Wiki 由 `web/src/widgets/wiki/`、事件阅读由 `web/src/widgets/events/` 实现；页面入口分别是 WorldPage 与 ChannelWorldPage。本文记录阅读结构、数据边界和持续验证方式。
 
 ## 信息结构
 
@@ -23,17 +23,17 @@
 
 导航分支独立于世界基础查询保存，避免从基础条目跳人物档案时回到正传。人物关系仅展示没有结束位置的状态边；事件记录使用完整的可见分支链。
 
-档案查询、设定详情和事件查询均隔离角色视角缓存。界面遵从角色 DTO，不展示他人私有档案、作者演法备注或隐藏的事实来源。选中事件始终从当前可见记录中重新派生。
+Wiki 的专用档案查询、设定详情和事件查询把角色视角纳入缓存键。界面遵从角色 DTO，不展示他人私有档案、作者演法备注或隐藏的事实来源。选中事件从当前可见记录中重新派生。其他通用实体/剧本查询仍有视角键缺口，跨全局路由后的隔离需按 [06](06-view-mode.md) 验证，不能将局部查询隔离当成全站已通过。
 
 来源事件只有在确认属于当前可见分支时才提供链接；其他来源说明当前分支未包含该事件，不构造错误的剧本链接。现有 API 没有跨剧本事件定位端点。
 
 现有手写接口创建的是世界设定，所以不提供虚假的“添加 Overlay”按钮。修订、撤回和提升沿用既有 API，并说明影响范围；详情的生效状态从最新查询派生。世界流与剧本流同时刷新设定及详情。
 
-## 主题合并
+## 主题与样式
 
-新增样式限定在 `widgets/wiki/`、`widgets/events/` 的组件类名中。使用现有语义变量 `--bg`、`--surface`、`--panel`、`--ink`、`--muted`、`--line`、`--accent`、`--accent-soft`、`--radius`、`--font-ui`、`--font-serif`，以及基于这些变量的 `color-mix()`。
+Wiki 与事件组件样式使用 `@fireside/theme` 生成的 `--fs-color-*`、`--fs-font-*`、`--fs-space-*` 等语义变量，以及基于这些变量的 `color-mix()`。主题规格和生命周期以 [08-story-themes](08-story-themes.md) 为准；历史变量只通过 renderer 的兼容别名过渡，不在组件内另存主题默认值。
 
-本分支不修改 `Theme.tsx`、全局 token、`system.css` 或 `shell.css`。主题分支合并后，优先将这些语义变量映射到新主题体系，再复查页面，不把主题默认值写回组件。共同修改的入口集中在 WorldPage、ChannelWorldPage、StagePage 和 ScriptPaper。
+布局尺寸和响应式规则保留在组件样式中。修改 Wiki、事件或稿纸时，联合检查 WorldPage、ChannelWorldPage、StagePage 和 ScriptPaper 的深链、浅深色与窄屏行为。
 
 ## 验证入口
 
@@ -44,4 +44,4 @@ node --test frontend/packages/web/src/widgets/events/eventChronicleModel.test.mj
   frontend/packages/web/src/widgets/stage/stageSelection.test.mjs
 ```
 
-浏览器验收使用独立 `FIRESIDE_HOME` 的灰港样例，覆盖基础/Overlay/合并范围、两条分支、来源与档案深链接、搜索、角色权限、390px 窄屏和深色主题。临时样例与截图不进入产品或用户数据库。
+浏览器验收使用独立 `FIRESIDE_HOME` 的样例，覆盖基础/Overlay/合并范围、两条分支、来源与档案深链接、搜索、角色权限、390px 窄屏和深色主题。按 [09-ui-audit](09-ui-audit.md) 记录本次结果与未覆盖项；临时样例与截图不进入产品或用户数据库。
