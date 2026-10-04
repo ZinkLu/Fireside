@@ -59,7 +59,9 @@ export interface AuthoringDetail {
   proposals: AuthoringProposal[];
 }
 export interface AuthoringLaunch {
+  surface?: "page" | "drawer";
   worldId?: string;
+  sessionId?: string;
   prompt?: string;
   mode?: "ask" | "edit";
   entityId?: string;

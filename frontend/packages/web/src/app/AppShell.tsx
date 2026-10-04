@@ -19,6 +19,7 @@ function LibraryNavigation() {
       <Link className={home && !section ? "active" : ""} to="/"><Icon name="home" />书房<span className="nav-hint">⌂</span></Link>
       <Link className={home && section === "worlds" ? "active" : ""} to="/?view=worlds"><Icon name="world" />我的世界</Link>
       <Link className={home && section === "stories" ? "active" : ""} to="/?view=stories"><Icon name="book" />全部剧本{channels.data ? <span className="nav-count">{channels.data.filter((c) => c.status !== "archived").length}</span> : null}</Link>
+      <NavLink to="/assistant"><Icon name="spark" />创作助手</NavLink>
       <NavLink to="/import"><Icon name="upload" />导入作品</NavLink>
     </nav>
     {recent.length > 0 ? <div className="recent-nav"><p className="nav-caption">最近创作</p><nav aria-label="最近创作">{recent.map((ch) => <NavLink key={ch.id} to={`/channels/${ch.id}`}><span className="story-dot" /> <span>{ch.title}</span></NavLink>)}</nav></div> : null}
@@ -45,7 +46,7 @@ export function AppShell() {
   }, [mobileOpen]);
   const location = useLocation();
   const isAuthor = view.kind === "author";
-  const title = match ? "剧本工作台" : location.pathname.includes("worlds") ? "世界手札" : location.pathname === "/settings" ? "偏好与设置" : location.pathname === "/import" ? "导入作品" : "我的创作空间";
+  const title = match ? "剧本工作台" : location.pathname.includes("worlds") ? "世界手札" : location.pathname === "/assistant" ? "创作助手" : location.pathname === "/settings" ? "偏好与设置" : location.pathname === "/import" ? "导入作品" : "我的创作空间";
   if (guest) return <Navigate replace to={guest.channelId ? `/theatre/${guest.channelId}` : "/join/resume"} />;
   return <AuthoringProvider key={isAuthor ? "author" : "role"} enabled={isAuthor}><div className={`app-shell${mobileOpen ? " nav-open" : ""}`}>
     <a className="skip-link" href="#workspace">跳到内容</a>
@@ -57,7 +58,7 @@ export function AppShell() {
     </aside>
     <div className="app-body">
       <header className="workspace-bar"><div><Button className="mobile-menu icon-button" aria-controls="app-navigation" aria-expanded={mobileOpen} onClick={() => { setMobileOpen(!mobileOpen); }} aria-label="打开导航"><Icon name="menu" /></Button><span className="workspace-crumb">Fireside</span><span className="crumb-divider">/</span><span>{title}</span></div><div className="workspace-right"><span className="avatar-mark" title={isAuthor ? "作者视角" : "角色视角"}>{isAuthor ? "作" : "角"}</span></div></header>
-      <div id="workspace" className="workspace-content" tabIndex={-1}><Suspense fallback={<div className="query-loading" role="status"><div className="loading-line" /><div className="loading-line" /><small>正在加载…</small></div>}><Outlet /></Suspense></div>
+      <div id="workspace" className={`workspace-content${location.pathname === "/assistant" ? " is-assistant" : ""}`} tabIndex={-1}><Suspense fallback={<div className="query-loading" role="status"><div className="loading-line" /><div className="loading-line" /><small>正在加载…</small></div>}><Outlet /></Suspense></div>
       {location.pathname === "/" && !location.search ? <footer className="workspace-footer"><span>Fireside</span><span>Take your seat, let the story simmer.</span></footer> : null}
     </div>
   </div></AuthoringProvider>;

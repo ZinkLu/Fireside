@@ -12,6 +12,7 @@ import { AppShell } from "./AppShell";
 import { Theme } from "./Theme";
 import { RouteError } from "./RouteError";
 
+const AuthoringPage = lazy(() => import("../pages/AuthoringPage").then((m) => ({ default: m.AuthoringPage })));
 const AgentsPage = lazy(() => import("../pages/AgentsPage").then((m) => ({ default: m.AgentsPage })));
 const ChannelSettingsPage = lazy(() => import("../pages/ChannelSettingsPage").then((m) => ({ default: m.ChannelSettingsPage })));
 const ChannelWorldPage = lazy(() => import("../pages/ChannelWorldPage").then((m) => ({ default: m.ChannelWorldPage })));
@@ -43,6 +44,7 @@ const router = createBrowserRouter([{ element: <><ScrollRestoration /><Outlet />
     errorElement: <RouteError />,
     children: [
       { path: "/", element: <StudyPage /> },
+      { path: "/assistant", element: <AuthoringPage /> },
       { path: "/worlds/:worldId", element: <WorldPage /> },
       { path: "/worlds/:worldId/export", element: <WorldExportPage /> },
       {
