@@ -10,7 +10,7 @@ from fireside_kernel.ids import new_theme_template_id
 
 from fireside_theme.domain.generation import FAMILIES, family_spec, generate_spec
 from fireside_theme.domain.model import StoryTheme, ThemeSpec, ThemeTemplate
-from fireside_theme.domain.ports import StoryThemeRepository, ThemeContextRepository, ThemeTemplateRepository
+from fireside_theme.domain.ports import StoryThemeRepository, ThemeContextSource, ThemeTemplateRepository
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +31,7 @@ def _conflict(channel_id: str, revision: int) -> PreconditionFailed:
 class ThemeService(BaseService):
     theme_templates: ThemeTemplateRepository
     story_themes: StoryThemeRepository
-    theme_contexts: ThemeContextRepository
+    contexts: ThemeContextSource
     clock: Clock
 
     async def seed_templates(self) -> None:
@@ -77,7 +77,7 @@ class ThemeService(BaseService):
         current = await self.story_themes.get(channel_id)
         if current is not None:
             return current
-        context = await self.theme_contexts.get(channel_id)
+        context = await self.contexts.get(channel_id)
         if context is None:
             raise NotFound("channel", channel_id)
         name, spec = generate_spec(context)
@@ -121,7 +121,7 @@ class ThemeService(BaseService):
             return await self.ensure(channel_id)
         if expected_revision is None:
             raise ValidationError("重新生成主题需要当前版本号")
-        context = await self.theme_contexts.get(channel_id)
+        context = await self.contexts.get(channel_id)
         if context is None:
             raise NotFound("channel", channel_id)
         name, spec = generate_spec(context)

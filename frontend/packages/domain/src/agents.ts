@@ -11,5 +11,6 @@ export const AGENT_TOOLS_BY_ROLE: Record<AgentRole, readonly string[]> = {
   narrator: AUTHOR_TOOLS,
   summarizer: AUTHOR_TOOLS,
   direction_assistant: AUTHOR_TOOLS,
+  authoring_assistant: [],
   driver: AUTHOR_TOOLS,
 };

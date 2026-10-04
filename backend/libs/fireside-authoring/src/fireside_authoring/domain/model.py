@@ -7,6 +7,10 @@ from typing import Literal
 from fireside_world.domain.model import Entity, EntityKind, Fact, World
 from pydantic import BaseModel, ConfigDict, Field
 
+AuthoringMode = Literal["ask", "edit"]
+MessageRole = Literal["user", "assistant"]
+ProposalStatus = Literal["pending", "applied", "rejected"]
+
 
 class Citation(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -62,6 +66,32 @@ class Operation(BaseModel):
     knowledge: KnowledgeDraft | None = None
 
 
+class GenerationRequest(BaseModel):
+    """发给模型的创作请求：最后一条 user 消息就是它的 JSON。资料只来自服务端快照与可信检索。"""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    world_id: str
+    world_name: str
+    mode: AuthoringMode
+    prompt: str
+    entity_id: str | None = None
+    context_entity_id: str | None = None
+    kind: EntityKind | None = None
+    selected_text: str = ""
+    sources: tuple[Citation, ...] = ()
+    predicates: tuple[str, ...] = ()
+
+
+class SearchCapabilities(BaseModel):
+    """联网检索是否可用（设置页与创作面板据此显示开关）。"""
+
+    model_config = ConfigDict(frozen=True)
+    provider: str
+    available: bool
+    label: str
+    reason: str | None = None
+
+
 class AuthoringOutput(BaseModel):
     """仅候选内容；引用只能取自服务端给出的资料。"""
 
@@ -84,7 +114,7 @@ class AuthoringSession:
 class AuthoringMessage:
     id: str
     session_id: str
-    role: Literal["user", "assistant"]
+    role: MessageRole
     content: str
     proposal_id: str | None = None
     citations: tuple[Citation, ...] = ()
@@ -96,7 +126,7 @@ class Proposal:
     id: str
     world_id: str
     session_id: str | None
-    status: Literal["pending", "applied", "rejected"]
+    status: ProposalStatus
     summary: str
     operations: tuple[Operation, ...]
     citations: tuple[Citation, ...]

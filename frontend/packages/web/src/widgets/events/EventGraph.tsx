@@ -158,7 +158,7 @@ export function EventGraph({ branchId, entries, selectedId, actDepth, search, ki
   };
   return <div className="event-graph" ref={graphRegion} tabIndex={-1} aria-label="事件图谱浏览">
     <div className="event-graph-toolbar"><div className="event-graph-segment" role="group" aria-label="图谱范围"><Button aria-pressed={!overview} onClick={() => { setOverview(false); }}>关联探索</Button><Button aria-pressed={overview} onClick={() => { setOverview(true); setEntityFocus(null); }}>时间总览</Button></div><div className="event-graph-depth" role="group" aria-label="关联层级"><span>关联</span>{[1, 2].map((depth) => <Button key={depth} disabled={overview} aria-pressed={!overview && hops === depth} onClick={() => { setHops(depth); }}>{depth} 层</Button>)}</div></div>
-    {activeEntity ? <div className="event-graph-focus"><strong>{activeEntity.label}</strong><Link to={`/channels/${channelId}/world?${new URLSearchParams({ tab: "entities", entity: activeEntity.id, branch: branchId })}`}>查看档案 ↗</Link><Button onClick={() => { setEntityFocus(null); }}>返回事件</Button></div> : null}
+    {activeEntity ? <div className="event-graph-focus"><strong>{activeEntity.label}</strong><Link to={`/channels/${channelId}/world?${new URLSearchParams({ tab: "entities", entity: activeEntity.id, branch: branchId })}`}>查看档案</Link><Button onClick={() => { setEntityFocus(null); }}>返回事件</Button></div> : null}
     <QueryState q={q} loading="正在加载事件图谱…">{(graph) => <GraphCanvas key={`${focus ?? "overview"}:${String(hops)}:${String(actDepth)}`} graph={graph} focus={focus} hops={hops} entries={entries} selectedId={selectedId} onSelectNode={selectNode} />}</QueryState>
   </div>;
 }

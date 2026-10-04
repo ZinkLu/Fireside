@@ -32,6 +32,7 @@ from fireside_import.domain.job import (
     PolicySnapshot,
     ProposedEntity,
     ProposedFact,
+    SourceKind,
 )
 from fireside_import.domain.normalize import entity_dedupe_key, fact_dedupe_key
 from fireside_import.domain.ports import ImportRepository
@@ -210,6 +211,7 @@ class ImportCommonService(BaseService):
         world_id: str | None = None,
         allow_pdf: bool = False,
         title: str | None = None,
+        source_kind: SourceKind = "rulebook",
     ) -> ImportJob:
         now = self.clock.now()
         job = ImportJob(
@@ -221,7 +223,7 @@ class ImportCommonService(BaseService):
             ),
             world_id=world_id,
             title=title,
-            policy_snapshot=PolicySnapshot(allow_pdf=allow_pdf),
+            policy_snapshot=PolicySnapshot(allow_pdf=allow_pdf, source_kind=source_kind),
             created_at=now,
             updated_at=now,
         )

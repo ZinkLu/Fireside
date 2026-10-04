@@ -8,6 +8,7 @@ import { KnowledgePicker } from "../features/factActions";
 import { useClient } from "../shared/api/client";
 import { useAction } from "../shared/api/useAction";
 import { QueryState } from "../shared/ui/QueryState";
+import { Icon } from "../shared/ui/Icon";
 
 type TargetKind = MediaBinding["target"]["kind"];
 const TARGETS: { value: TargetKind; label: string }[] = [
@@ -22,7 +23,7 @@ function PlacementRow({ binding, characters, assetId }: { binding: MediaBinding;
   const [knowledge, setKnowledge] = useState<Knowledge>(binding.knowledge ?? { scope: "common", known_by: [] });
   const remove = useAction(() => c.DELETE(`/media/bindings/${binding.id}`), { invalidate: [["bindings"], ["slots"], ["mediaReferences"]], successText: "已从这个位置取下" });
   const save = useAction(() => c.PATCH(`/media/bindings/${binding.id}/knowledge`, { body: { knowledge } }), { invalidate: [["bindings"], ["slots"]], successText: "可见范围已更新", onSuccess: () => { setEditing(false); } });
-  return <div className="world-placement-row"><div className="toolbar"><span>{SLOT_LABELS[binding.slot]}{binding.asset_id === assetId ? " · 当前素材" : ""}</span><a href={c.url(`/media/${binding.asset_id}/content`)} target="_blank" rel="noreferrer">查看 ↗</a>{binding.target.kind !== "fact" ? <Button onClick={() => { setEditing(!editing); }}>谁看得见</Button> : null}<Button loading={remove.isPending} onClick={() => { remove.mutate(); }}>取下</Button></div>{editing ? <div className="world-form"><KnowledgePicker value={knowledge} onChange={setKnowledge} characters={characters} /><Button loading={save.isPending} onClick={() => { save.mutate(); }}>保存可见范围</Button></div> : null}</div>;
+  return <div className="world-placement-row"><div className="toolbar"><span>{SLOT_LABELS[binding.slot]}{binding.asset_id === assetId ? " · 当前素材" : ""}</span><a href={c.url(`/media/${binding.asset_id}/content`)} target="_blank" rel="noreferrer" aria-label="查看素材（在新标签页打开）" title="在新标签页打开">查看 <Icon name="arrow" size={14} style={{ transform: "rotate(-45deg)", verticalAlign: "middle" }} /></a>{binding.target.kind !== "fact" ? <Button onClick={() => { setEditing(!editing); }}>谁看得见</Button> : null}<Button loading={remove.isPending} onClick={() => { remove.mutate(); }}>取下</Button></div>{editing ? <div className="world-form"><KnowledgePicker value={knowledge} onChange={setKnowledge} characters={characters} /><Button loading={save.isPending} onClick={() => { save.mutate(); }}>保存可见范围</Button></div> : null}</div>;
 }
 
 /** Mirrors the backend's permitted target/slot combinations, with named targets. */

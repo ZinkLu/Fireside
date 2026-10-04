@@ -1,11 +1,22 @@
-"""创作历史与提案独立于演出 Agent 表。"""
+"""创作会话、消息与待审阅提案（21-authoring.md）。与演出 Agent 的表互不相干。
+
+状态、版本、时间与角色都是列（带 CHECK）；只有提案的操作数组与引文这类嵌套结构是有类型的 JSON 列。
+"""
 
 import logging
 from datetime import datetime
 from typing import Self
 
-from fireside_authoring.domain.model import AuthoringMessage, AuthoringSession, Proposal
-from sqlalchemy import CheckConstraint, ForeignKey
+from fireside_authoring.domain.model import (
+    AuthoringMessage,
+    AuthoringSession,
+    Citation,
+    MessageRole,
+    Operation,
+    Proposal,
+    ProposalStatus,
+)
+from sqlalchemy import CheckConstraint, ForeignKey, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fireside_store.orm.base import Base
@@ -16,46 +27,130 @@ logger = logging.getLogger(__name__)
 
 class AuthoringSessionEntity(Base):
     __tablename__ = "authoring_sessions"
-    __table_args__ = (CheckConstraint("json_valid(data_json)", name="data_json"),)
+
     id: Mapped[str] = mapped_column(primary_key=True)
     world_id: Mapped[str] = mapped_column(ForeignKey("worlds.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str]
+    created_at: Mapped[datetime]
     updated_at: Mapped[datetime]
-    data: Mapped[AuthoringSession] = mapped_column("data_json", JsonOf(AuthoringSession))
 
     def to_domain(self) -> AuthoringSession:
-        return self.data
+        return AuthoringSession(
+            id=self.id,
+            world_id=self.world_id,
+            title=self.title,
+            created_at=self.created_at,
+            updated_at=self.updated_at,
+        )
 
     @classmethod
     def from_domain(cls, value: AuthoringSession) -> Self:
-        return cls(id=value.id, world_id=value.world_id, updated_at=value.updated_at, data=value)
-
-
-class AuthoringMessageEntity(Base):
-    __tablename__ = "authoring_messages"
-    __table_args__ = (CheckConstraint("json_valid(data_json)", name="data_json"),)
-    id: Mapped[str] = mapped_column(primary_key=True)
-    session_id: Mapped[str] = mapped_column(ForeignKey("authoring_sessions.id", ondelete="CASCADE"), index=True)
-    data: Mapped[AuthoringMessage] = mapped_column("data_json", JsonOf(AuthoringMessage))
-
-    def to_domain(self) -> AuthoringMessage:
-        return self.data
-
-    @classmethod
-    def from_domain(cls, value: AuthoringMessage) -> Self:
-        return cls(id=value.id, session_id=value.session_id, data=value)
+        return cls(
+            id=value.id,
+            world_id=value.world_id,
+            title=value.title,
+            created_at=value.created_at,
+            updated_at=value.updated_at,
+        )
 
 
 class AuthoringProposalEntity(Base):
     __tablename__ = "authoring_proposals"
-    __table_args__ = (CheckConstraint("json_valid(data_json)", name="data_json"),)
+    __table_args__ = (
+        CheckConstraint("status IN ('pending','applied','rejected')", name="status"),
+        CheckConstraint("revision >= 0", name="revision"),
+        CheckConstraint("json_valid(operations_json)", name="operations_json"),
+        CheckConstraint("json_valid(citations_json)", name="citations_json"),
+        CheckConstraint("json_valid(applied_operation_indexes_json)", name="applied_operation_indexes_json"),
+        CheckConstraint("json_valid(result_ids_json)", name="result_ids_json"),
+    )
+
     id: Mapped[str] = mapped_column(primary_key=True)
     world_id: Mapped[str] = mapped_column(ForeignKey("worlds.id", ondelete="CASCADE"), index=True)
     session_id: Mapped[str | None] = mapped_column(ForeignKey("authoring_sessions.id", ondelete="CASCADE"), index=True)
-    data: Mapped[Proposal] = mapped_column("data_json", JsonOf(Proposal))
+    status: Mapped[ProposalStatus] = mapped_column(Text)
+    summary: Mapped[str]
+    operations: Mapped[tuple[Operation, ...]] = mapped_column("operations_json", JsonOf(tuple[Operation, ...]))
+    citations: Mapped[tuple[Citation, ...]] = mapped_column("citations_json", JsonOf(tuple[Citation, ...]))
+    base_revision: Mapped[str]
+    revision: Mapped[int]
+    applied_operation_indexes: Mapped[tuple[int, ...]] = mapped_column(
+        "applied_operation_indexes_json", JsonOf(tuple[int, ...])
+    )
+    result_ids: Mapped[tuple[str, ...]] = mapped_column("result_ids_json", JsonOf(tuple[str, ...]))
+    created_at: Mapped[datetime]
+    resolved_at: Mapped[datetime | None]
 
     def to_domain(self) -> Proposal:
-        return self.data
+        return Proposal(
+            id=self.id,
+            world_id=self.world_id,
+            session_id=self.session_id,
+            status=self.status,
+            summary=self.summary,
+            operations=self.operations,
+            citations=self.citations,
+            base_revision=self.base_revision,
+            created_at=self.created_at,
+            resolved_at=self.resolved_at,
+            applied_operation_indexes=self.applied_operation_indexes,
+            result_ids=self.result_ids,
+            revision=self.revision,
+        )
 
     @classmethod
     def from_domain(cls, value: Proposal) -> Self:
-        return cls(id=value.id, world_id=value.world_id, session_id=value.session_id, data=value)
+        return cls(
+            id=value.id,
+            world_id=value.world_id,
+            session_id=value.session_id,
+            status=value.status,
+            summary=value.summary,
+            operations=value.operations,
+            citations=value.citations,
+            base_revision=value.base_revision,
+            revision=value.revision,
+            applied_operation_indexes=value.applied_operation_indexes,
+            result_ids=value.result_ids,
+            created_at=value.created_at,
+            resolved_at=value.resolved_at,
+        )
+
+
+class AuthoringMessageEntity(Base):
+    __tablename__ = "authoring_messages"
+    __table_args__ = (
+        CheckConstraint("role IN ('user','assistant')", name="role"),
+        CheckConstraint("json_valid(citations_json)", name="citations_json"),
+    )
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    session_id: Mapped[str] = mapped_column(ForeignKey("authoring_sessions.id", ondelete="CASCADE"), index=True)
+    role: Mapped[MessageRole] = mapped_column(Text)
+    content: Mapped[str]
+    proposal_id: Mapped[str | None] = mapped_column(ForeignKey("authoring_proposals.id", ondelete="SET NULL"))
+    citations: Mapped[tuple[Citation, ...]] = mapped_column("citations_json", JsonOf(tuple[Citation, ...]))
+    created_at: Mapped[datetime]
+
+    def to_domain(self) -> AuthoringMessage:
+        return AuthoringMessage(
+            id=self.id,
+            session_id=self.session_id,
+            role=self.role,
+            content=self.content,
+            proposal_id=self.proposal_id,
+            citations=self.citations,
+            created_at=self.created_at,
+        )
+
+    @classmethod
+    def from_domain(cls, value: AuthoringMessage) -> Self:
+        return cls(
+            id=value.id,
+            session_id=value.session_id,
+            role=value.role,
+            content=value.content,
+            proposal_id=value.proposal_id,
+            citations=value.citations,
+            created_at=value.created_at,
+        )

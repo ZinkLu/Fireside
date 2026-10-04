@@ -19,11 +19,11 @@ import "../widgets/wiki/wiki.css";
 
 type Tab = "entities" | "facts" | "events" | "graph";
 type LayerView = "effective" | "world" | "channel";
-const TABS: { key: Tab; label: string }[] = [{ key: "entities", label: "人物与事物" }, { key: "facts", label: "设定与 Overlay" }, { key: "events", label: "事件记录" }, { key: "graph", label: "关系图谱" }];
+const TABS: { key: Tab; label: string }[] = [{ key: "entities", label: "人物与事物" }, { key: "facts", label: "剧本设定" }, { key: "events", label: "事件记录" }, { key: "graph", label: "关系图谱" }];
 const LAYERS: { key: LayerView; label: string; description: string }[] = [
   { key: "effective", label: "当前生效", description: "世界基础 + 当前平行线的变化" },
   { key: "world", label: "世界基础", description: "所有剧本共用的原始设定" },
-  { key: "channel", label: "剧本 Overlay", description: "在当前平行线上产生的设定" },
+  { key: "channel", label: "剧本设定", description: "在当前平行线上产生的设定" },
 ];
 
 function DeadFacts({ worldId, branchId }: { worldId: string; branchId: string }) {
@@ -52,8 +52,8 @@ export function ChannelWorldPage() {
     ? { layer: "world", channel: channelId }
     : { effective: "true", branch: branchId, channel: channelId, ...(layer === "channel" ? { layer: "channel" } : {}) };
   return <main className="world-page wiki-page">
-    <header className="page-header"><div><p className="page-eyebrow">{isAuthor ? "Story Wiki" : "角色 Wiki"}</p><h1>{isAuthor ? channel.title : "我所知"}</h1>{!isAuthor ? <p className="page-description">仅显示当前角色知道的档案、设定与亲历事件。</p> : null}</div><Link to={`/channels/${channelId}?${new URLSearchParams({ branch: branchId })}`}>回到舞台 <span aria-hidden>↗</span></Link></header>
-    <section className="wiki-context" aria-label="Wiki 来源与平行线"><div className="wiki-context-main"><span className="wiki-context-icon"><Icon name="branch" /></span><div><div className="wiki-context-path">{isAuthor ? <Link to={`/worlds/${channel.world_id}`}>{world.data?.name ?? "世界基础 Wiki"}</Link> : <strong>{world.data?.name ?? "世界基础 Wiki"}</strong>}<Icon name="chevron" size={13} /><strong>{isAuthor ? "剧本 Overlay" : "已知设定"}</strong></div><p>{isAuthor ? "继承世界基础；故事产生的设定与事件按平行线查看。" : "内容随当前角色的知情范围变化。"}</p></div></div>{isAuthor && timeline.data ? <label className="wiki-branch-control"><span>当前平行线</span><Select aria-label="Wiki 当前平行线" value={branchId} options={timeline.data.branches.map((b) => ({ value: b.id, label: `${b.name}${b.id === timeline.data.canon_branch_id ? " · 正传" : ""}` }))} onChange={(id) => { updateParam("branch", id); }} /></label> : null}</section>
+    <header className="page-header"><div><h1>{isAuthor ? channel.title : "我所知"}</h1></div><Link to={`/channels/${channelId}?${new URLSearchParams({ branch: branchId })}`}>回到舞台</Link></header>
+    <section className="wiki-context" aria-label="Wiki 来源与平行线"><div className="wiki-context-main"><div><div className="wiki-context-path">{isAuthor ? <Link to={`/worlds/${channel.world_id}`}>{world.data?.name ?? "世界基础 Wiki"}</Link> : <strong>{world.data?.name ?? "世界基础 Wiki"}</strong>}<Icon name="chevron" size={13} /><strong>{isAuthor ? "剧本设定" : "已知设定"}</strong></div><p>{isAuthor ? "继承世界基础；故事产生的设定与事件按平行线查看。" : "仅显示当前角色知道的档案、设定与亲历事件。"}</p></div></div>{isAuthor && timeline.data ? <label className="wiki-branch-control"><span>当前平行线</span><Select aria-label="Wiki 当前平行线" value={branchId} options={timeline.data.branches.map((b) => ({ value: b.id, label: `${b.name}${b.id === timeline.data.canon_branch_id && b.name !== "正传" ? " · 正传" : ""}` }))} onChange={(id) => { updateParam("branch", id); }} /></label> : null}</section>
     <Tabs<Tab> value={tab} onChange={(t) => { updateParam("tab", t); }} items={TABS.map((t) => !isAuthor && t.key === "facts" ? { ...t, label: "已知设定" } : t)}>
       {tab === "entities" ? <EntitiesPanel key={scopeKey} worldId={channel.world_id} editable={false} branchId={branchId} channelId={channelId} asSeat={asSeat} layer="channel" /> : null}
       {tab === "facts" ? <>

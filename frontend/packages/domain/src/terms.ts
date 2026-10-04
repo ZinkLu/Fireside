@@ -51,6 +51,7 @@ export const terms = {
     narrator: "旁白",
     summarizer: "总结",
     direction_assistant: "方向助手",
+    authoring_assistant: "创作助手",
     driver: "驱动席",
   },
   agentTool: {

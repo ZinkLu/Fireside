@@ -617,7 +617,7 @@ export interface Diagnostics {
 }
 
 // ───────── agents（Agent 实例档案 / 试调用 / trace，作者专用）─────────
-export type AgentRole = "actor" | "director" | "narrator" | "summarizer" | "direction_assistant" | "driver";
+export type AgentRole = "actor" | "director" | "narrator" | "summarizer" | "direction_assistant" | "driver" | "authoring_assistant";
 export type MonologueMode = "off" | "on_demand" | "every_turn";
 export interface MonologuePolicy {
   mode: MonologueMode;

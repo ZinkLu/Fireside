@@ -12,6 +12,8 @@ from fireside_world.domain.model import EntityKind, EntityStatus, Layer, Present
 ImportKind = Literal["module", "rulebook", "script"]
 ImportMode = Literal["new_world", "merge", "new_channel"]
 ImportStatus = Literal["uploaded", "parsing", "proposed", "accepting", "done", "failed"]
+#: 规则书导入的原始资料类型：决定抽取提示，以及切块时是否识别纯文本章节标题（只有小说识别）。
+SourceKind = Literal["rulebook", "novel"]
 ItemKind = Literal["entity", "fact"]
 ItemStatus = Literal["proposed", "accepted", "rejected", "conflicted"]
 ItemReason = Literal["duplicate", "user", "conflict_kept_existing", "schema"]
@@ -51,7 +53,7 @@ class ImportCursor:
 @dataclass(frozen=True, kw_only=True)
 class PolicySnapshot:
     allow_pdf: bool = False
-    source_kind: Literal["rulebook", "novel"] = "rulebook"
+    source_kind: SourceKind = "rulebook"
 
 
 @dataclass(frozen=True, kw_only=True)

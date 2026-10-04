@@ -28,12 +28,12 @@ function CandidateRow({ cand, actKeys }: { cand: FactCandidate; actKeys: QueryKe
   const status = { pending: "", adopted: "（已采纳）", discarded: "（未采纳）", conflicted: "（相抵，待裁决）" }[cand.status];
   return (
     <div className="summary-candidate">
-      <Badge>{cand.status === "conflicted" ? "抵" : cand.default_layer === "world" ? "世" : "此"}</Badge> {cand.statement} {status}
+      <Badge>{cand.default_layer === "world" ? "世界设定" : "剧本设定"}</Badge> {cand.statement} {status}
       {cand.gate1_reason ? <div><small>采纳理由：{cand.gate1_reason}</small></div> : null}
       {cand.status === "pending" || cand.status === "adopted" ? (
         <div>
           <Button loading={adopt.isPending} onClick={() => { adopt.mutate("world"); }}>{terms.promote}</Button>{" "}
-          <Button loading={adopt.isPending} onClick={() => { adopt.mutate("channel"); }}>{terms.layer.channel}</Button>{" "}
+          <Button loading={adopt.isPending} onClick={() => { adopt.mutate("channel"); }}>仅用于本剧本</Button>{" "}
           <Button loading={discard.isPending} onClick={() => { discard.mutate(); }}>不采纳</Button>
         </div>
       ) : null}
@@ -82,7 +82,7 @@ export function SummaryOverlay({ detail, open, onClose }: { detail: ActDetail; o
       ) : (
         <>
           <h3>{terms.summary.achievement}</h3>
-          <List items={summary.achievement} itemKey={(a) => a.goal} render={(a) => <><Badge>{STATUS[a.status]}</Badge> {a.goal}</>} />
+          <List items={summary.achievement} empty="暂无目标达成记录" itemKey={(a) => a.goal} render={(a) => <><Badge>{STATUS[a.status]}</Badge> {a.goal}</>} />
           <h3>{terms.summary.deviations}</h3>
           <List
             items={summary.deviations}
@@ -91,8 +91,8 @@ export function SummaryOverlay({ detail, open, onClose }: { detail: ActDetail; o
             render={(d) => (
               <>
                 {d.text}{"\u3000"}<small>{d.kind === "within_direction" ? "方向内偏离" : "方向外偏离"}</small>{" "}
-                <Button onClick={() => { keepThread.mutate({ text: d.text, event_ids: d.evidence_event_ids }); }}>记为{terms.thread}</Button>{" "}
-                <Button onClick={() => { m.redo.mutate(undefined, { onSuccess: onClose }); }}>重推这一幕</Button>
+                <Button loading={keepThread.isPending} onClick={() => { keepThread.mutate({ text: d.text, event_ids: d.evidence_event_ids }); }}>记为{terms.thread}</Button>{" "}
+                <Button loading={m.redo.isPending} disabledReason={actBlockerReason(detail, "redo")} onClick={() => { m.redo.mutate(undefined, { onSuccess: onClose }); }}>重推这一幕</Button>
               </>
             )}
           />

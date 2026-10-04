@@ -2,6 +2,7 @@ import type { Seat } from "@fireside/api-client";
 import { canSee, terms } from "@fireside/domain";
 import { Button, Collapsible } from "@fireside/ui";
 import { Link } from "react-router";
+import { useSeats } from "../../entities/channel";
 import { useSeatNames } from "../../entities/stage";
 import { useSwitchView } from "../../features/switchView";
 import { useSetOccupant } from "../../features/takeSeat";
@@ -11,30 +12,32 @@ const occupantLabel = (s: Seat) => (s.occupant.kind === "agent" ? "AI 演绎" : 
 
 export function SeatTray({ presentSeatIds }: { presentSeatIds?: string[] }) {
   const { channelId, viewMode } = useChannelScope();
+  const seatsQuery = useSeats();
   const { seats, nameOf } = useSeatNames(channelId);
   const { enter, busy } = useSwitchView(channelId);
   const setOcc = useSetOccupant(channelId);
   const canSwitch = canSee(viewMode, "seatSwitch");
+  if (seatsQuery.isError) return <p role="alert">角色席位加载失败。<Button onClick={() => { void seatsQuery.refetch(); }}>重试</Button></p>;
+  if (seatsQuery.isPending) return <p className="creative-muted" role="status">正在加载角色席位…</p>;
   return (
     <section className="seat-tray" aria-label="席位">
       <div className="section-heading"><h2>登场人物</h2><span className="creative-count">{seats.filter((s) => s.role === "character").length}</span></div>
       <div className="seat-stack">
-        {seats.filter((s) => s.role === "character").map((s, i) => (
-          <Collapsible className={`seat-card${presentSeatIds && !presentSeatIds.includes(s.id) ? " is-absent" : ""}`} key={s.id} summary={<><span className={`seat-monogram seat-tone-${String(i % 3)}`} aria-hidden="true">{nameOf(s).slice(0, 1)}</span><span className="seat-identity"><strong>{nameOf(s)}</strong><small>{viewMode.kind === "seat" && viewMode.seatId === s.id ? "你在演" : occupantLabel(s)}</small></span><span className={`seat-presence${presentSeatIds && !presentSeatIds.includes(s.id) ? " is-absent" : ""}`} title={presentSeatIds && !presentSeatIds.includes(s.id) ? "本幕不在场" : "在场"} /></>}>
-
-            {canSwitch ? (
+        {seats.filter((s) => s.role === "character").map((s) => {
+          const absent = presentSeatIds && !presentSeatIds.includes(s.id);
+          const identity = <><span className="seat-identity"><strong>{nameOf(s)}</strong><small>{viewMode.kind === "seat" && viewMode.seatId === s.id ? "当前席位" : occupantLabel(s)}</small></span>{presentSeatIds ? <span className={`seat-presence${absent ? " is-absent" : ""}`}>{absent ? "不在场" : "在场"}</span> : null}</>;
+          return canSwitch ? <Collapsible className={`seat-card${absent ? " is-absent" : ""}`} key={s.id} summary={identity}>
               <div className="seat-actions">
                 <Button loading={busy} onClick={() => void enter(s, nameOf(s))}>{terms.takeSeat}</Button>
                 {s.occupant.kind !== "agent" ? (
-                  <Button onClick={() => { setOcc.mutate({ seatId: s.id, occupant: { kind: "agent" } }); }}>{terms.handToAgent}</Button>
+                  <Button loading={setOcc.isPending} onClick={() => { setOcc.mutate({ seatId: s.id, occupant: { kind: "agent" } }); }}>交给 AI 演绎</Button>
                 ) : null}
               </div>
-            ) : <p className="creative-muted">{presentSeatIds && !presentSeatIds.includes(s.id) ? "本幕不在场" : "本幕在场"}</p>}
-          </Collapsible>
-        ))}
-        {seats.every((s) => s.role !== "character") ? <p className="creative-muted">暂无角色席位。可在剧本设置中添加。</p> : null}
+          </Collapsible> : <div className={`seat-card seat-readonly${absent ? " is-absent" : ""}`} key={s.id}>{identity}</div>;
+        })}
+        {seats.every((s) => s.role !== "character") ? <p className="creative-muted">暂无角色席位。{canSwitch ? <Link to={`/channels/${channelId}/settings`}>添加席位</Link> : null}</p> : null}
       </div>
-      {canSwitch ? <div className="seat-footnote"><Link to={`/theatre/${channelId}`}>进入{terms.theatre} <span aria-hidden="true">↗</span></Link></div> : null}
+      {canSwitch ? <div className="seat-footnote"><Link to={`/theatre/${channelId}`}>进入{terms.theatre}</Link></div> : null}
     </section>
   );
 }

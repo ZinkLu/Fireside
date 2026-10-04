@@ -43,6 +43,10 @@ GenerationId = NewType("GenerationId", str)
 TaskId = NewType("TaskId", str)
 AgentProfileId = NewType("AgentProfileId", str)
 AgentTraceId = NewType("AgentTraceId", str)
+ThemeTemplateId = NewType("ThemeTemplateId", str)
+AuthoringSessionId = NewType("AuthoringSessionId", str)
+AuthoringMessageId = NewType("AuthoringMessageId", str)
+AuthoringProposalId = NewType("AuthoringProposalId", str)
 
 # 前缀登记表：prefix → 实体说明。``dev`` / ``sse`` 只在进程内使用，不进对外的前缀表。
 PREFIXES: Final[dict[str, str]] = {
@@ -251,5 +255,17 @@ def new_agent_trace_id() -> AgentTraceId:
     return AgentTraceId(new_id("agt"))
 
 
-def new_theme_template_id() -> str:
-    return new_id("thm")
+def new_theme_template_id() -> ThemeTemplateId:
+    return ThemeTemplateId(new_id("thm"))
+
+
+def new_authoring_session_id() -> AuthoringSessionId:
+    return AuthoringSessionId(new_id("aus"))
+
+
+def new_authoring_message_id() -> AuthoringMessageId:
+    return AuthoringMessageId(new_id("aum"))
+
+
+def new_authoring_proposal_id() -> AuthoringProposalId:
+    return AuthoringProposalId(new_id("aup"))

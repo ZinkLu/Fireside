@@ -6734,7 +6734,8 @@
                 "narrator",
                 "summarizer",
                 "direction_assistant",
-                "driver"
+                "driver",
+                "authoring_assistant"
               ],
               "type": "string",
               "title": "Role"
@@ -6808,7 +6809,8 @@
                 "narrator",
                 "summarizer",
                 "direction_assistant",
-                "driver"
+                "driver",
+                "authoring_assistant"
               ],
               "type": "string",
               "title": "Role"
@@ -11717,7 +11719,8 @@
               "narrator",
               "summarizer",
               "direction_assistant",
-              "driver"
+              "driver",
+              "authoring_assistant"
             ],
             "title": "Role"
           },
@@ -11982,7 +11985,8 @@
               "narrator",
               "summarizer",
               "direction_assistant",
-              "driver"
+              "driver",
+              "authoring_assistant"
             ],
             "title": "Role"
           },
@@ -12150,7 +12154,8 @@
               "narrator",
               "summarizer",
               "direction_assistant",
-              "driver"
+              "driver",
+              "authoring_assistant"
             ],
             "title": "Role"
           },
@@ -12336,7 +12341,8 @@
               "narrator",
               "summarizer",
               "direction_assistant",
-              "driver"
+              "driver",
+              "authoring_assistant"
             ],
             "title": "Role"
           },
@@ -15688,7 +15694,8 @@
           "available",
           "label"
         ],
-        "title": "SearchCapabilities"
+        "title": "SearchCapabilities",
+        "description": "联网检索是否可用（设置页与创作面板据此显示开关）。"
       },
       "SeatIn": {
         "properties": {

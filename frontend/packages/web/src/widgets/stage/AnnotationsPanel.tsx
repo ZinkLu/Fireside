@@ -7,7 +7,7 @@ import { useAction } from "../../shared/api/useAction";
 import { useChannelScope } from "../../shared/view/channelScope";
 
 /** 未收的线头（作者批注）：收线 = PATCH status=resolved。 */
-export function AnnotationsPanel({ currentActId, readOnly = false }: { currentActId: string | null; readOnly?: boolean }) {
+export function AnnotationsPanel({ currentActId, readOnly = false, inline = false }: { currentActId: string | null; readOnly?: boolean; inline?: boolean }) {
   const c = useClient();
   const { channelId, viewMode } = useChannelScope();
   const q = useAnnotations(channelId, viewMode.kind === "author");
@@ -16,9 +16,10 @@ export function AnnotationsPanel({ currentActId, readOnly = false }: { currentAc
     { invalidate: [qk.annotations(channelId)] },
   );
   const items = q.data ?? [];
-  if (items.length === 0) return null;
-  return (
-    <Collapsible summary={`未收的${terms.thread}（${String(items.length)}）`}>
+  if (q.isError) return <p role="alert">批注加载失败。<Button onClick={() => { void q.refetch(); }}>重试</Button></p>;
+  if (q.isPending) return <p className="creative-muted" role="status">正在加载批注…</p>;
+  if (items.length === 0) return inline ? <section className="stage-annotations"><h2>线头</h2><p className="creative-muted">暂无未收线头。</p></section> : null;
+  const contents = (
       <List
         items={items}
         itemKey={(a) => a.id}
@@ -28,6 +29,6 @@ export function AnnotationsPanel({ currentActId, readOnly = false }: { currentAc
           </>
         )}
       />
-    </Collapsible>
   );
+  return inline ? <section className="stage-annotations"><h2>未收的{terms.thread}（{items.length}）</h2>{contents}</section> : <Collapsible summary={`未收的${terms.thread}（${String(items.length)}）`}>{contents}</Collapsible>;
 }

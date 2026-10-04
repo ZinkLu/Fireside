@@ -72,10 +72,10 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
     if (screen.branch_id) query.set("branch", screen.branch_id);
     return <div className={`script-event script-event-${event.kind}`} key={event.id}>
       <EventLine e={event} seatName={seatName} />
-      <div className="script-event-detail"><Link className="script-event-detail-link" to={`/channels/${channelId}/world?${query.toString()}`} aria-label={`查看第 ${String(event.seq)} 条事件的详情`}>事件详情 <span aria-hidden="true">↗</span></Link></div>
+      <div className="script-event-detail"><Link className="script-event-detail-link" to={`/channels/${channelId}/world?${query.toString()}`} aria-label={`查看第 ${String(event.seq)} 条事件的详情`}>事件详情</Link></div>
     </div>;
   };
-  if (screen.acts.length === 0) return <article className="script-paper script-paper-empty"><h2>暂无幕</h2><p>{isAuthor ? "在下方填写方向并开幕。" : "等待驱动席开幕。"}</p></article>;
+  if (screen.acts.length === 0) return <article className="script-paper script-paper-empty"><h2>暂无幕</h2><p>{isAuthor ? "填写方向并开幕后，演出内容会显示在这里。" : "等待驱动席开幕。"}</p></article>;
   return (
     <article className="script-paper" aria-label={terms.paper}>
       {screen.acts.map((b, i) => {
@@ -104,7 +104,7 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
           <section className={`script-act${last ? " script-act-current" : ""}`} key={b.act.id} id={`act-${b.act.id}`}>
             {selected ? (
               <>
-                <header className="script-act-header"><div><span className="creative-label">{actDepthLabel(b.act.depth)}</span><h2>{b.act.title ?? "未命名幕"}</h2></div><span className={`creative-badge${b.act.status === "draft" ? " is-active" : ""}`}>{b.act.status === "draft" ? "进行中" : "已定稿"}</span></header>
+                <header className="script-act-header"><h2><span className="script-act-depth">{actDepthLabel(b.act.depth)}</span>{b.act.title ?? "未命名幕"}</h2><span className={`creative-badge${b.act.status === "draft" ? " is-active" : ""}`}>{b.act.status === "draft" ? "进行中" : "已定稿"}</span></header>
                 {b.act.scene ? <p className="scene-description">{[b.act.scene.time, b.act.scene.place, b.act.scene.setting === "int" ? "室内" : b.act.scene.setting === "ext" ? "室外" : b.act.scene.setting].filter(Boolean).join(" · ")}</p> : null}
                 {body}
               </>

@@ -180,7 +180,7 @@ def _install_routers(app: FastAPI) -> None:
         agents.router,
         authoring.router,
         transfer.router,
-        # Register /media/models before the media router's /media/{asset_id} route.
+        # settings 的 /media/models 要先于 media 的 /media/{asset_id} 注册，否则 models 会被当成素材 id。
         settings.router,
         media.router,
         access.router,

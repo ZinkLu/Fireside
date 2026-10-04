@@ -141,3 +141,53 @@ def test_existing_story_lazily_initializes_once_under_concurrent_requests(client
     response = client.put(path, json={"name": "已微调", "spec": first["spec"], "expected_revision": 1})
     assert response.status_code == 200
     assert client.get(path).json()["name"] == "已微调"
+
+
+def test_theme_context_reads_only_public_story_on_the_canon_line(client):
+    """配色素材只取正传上所有席位都看得见的主公屏叙事：内心独白与受限受众的对话都不进入（INV-1）。"""
+    from fireside_channel.domain.model import Author, Content, Event
+    from fireside_kernel.ids import new_event_id
+    from fireside_store import transaction_scope
+    from fireside_theme import ThemeContextSource
+
+    sample = client.post(f"{API}/samples/gray-harbor/install").json()
+    channel_id, act_id = sample["channel_id"], sample["act_id"]
+    seats = client.get(f"{API}/channels/{channel_id}/seats").json()
+    everyone = tuple(seat["id"] for seat in seats)
+    character = next(seat["id"] for seat in seats if seat["role"] == "character")
+    driver = next(seat["id"] for seat in seats if seat["role"] == "driver")
+
+    async def add_events_then_read_context():
+        repos, clock = client.container.repos, client.container.clock
+        async with transaction_scope():
+            start = await repos.events.max_seq(act_id)
+            for offset, (kind, text, audience, author) in enumerate(
+                (
+                    ("inner_monologue", "INNER_SECRET", (character,), Author.seat(character)),
+                    ("speech", "RESTRICTED_SPEECH", (driver, character), Author.seat(character)),
+                    ("narration", "PUBLIC_NARRATION", everyone, Author.driver()),
+                ),
+                start=1,
+            ):
+                await repos.events.add(
+                    Event(
+                        id=new_event_id(),
+                        channel_id=channel_id,
+                        act_id=act_id,
+                        sub_channel_id=None,
+                        seq=start + offset,
+                        kind=kind,
+                        author=author,
+                        content=Content(text=text),
+                        audience_seat_ids=audience,
+                        created_at=clock.now(),
+                    )
+                )
+        return await (await client.container.resolve(ThemeContextSource)).get(channel_id)
+
+    context = client.portal.call(add_events_then_read_context)
+    assert "PUBLIC_NARRATION" in context.public_story
+    assert "INNER_SECRET" not in context.public_story and "RESTRICTED_SPEECH" not in context.public_story
+    generated = client.post(f"{API}/channels/{channel_id}/theme/generate", json={"expected_revision": 1})
+    assert generated.status_code == 200, generated.text
+    assert "INNER_SECRET" not in generated.text and "PUBLIC_NARRATION" not in generated.text

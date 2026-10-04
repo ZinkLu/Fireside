@@ -1,6 +1,6 @@
 import { isApiError } from "@fireside/api-client";
 import type { StoryTheme, ThemeBackground, ThemeMode, ThemePalette, ThemeSpec, ThemeTemplate } from "@fireside/theme";
-import { Banner, Button, ColorInput, Dialog, Field, RangeInput, Select, TextInput, Collapsible } from "@fireside/ui";
+import { Banner, Button, ColorInput, Field, RangeInput, Select, TextInput, Collapsible } from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useClient } from "../../shared/api/client";
@@ -24,18 +24,20 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
   return <div className="theme-color-field"><span>{label}</span><ColorInput aria-label={label} value={value} onChange={onChange} /></div>;
 }
 
-function ShareThemeDialog({ spec, initialName, onClose }: { spec: ThemeSpec; initialName: string; onClose: () => void }) {
+function ShareThemeForm({ spec, initialName, onClose }: { spec: ThemeSpec; initialName: string; onClose: () => void }) {
   const client = useClient();
   const [name, setName] = useState(initialName);
   const [description, setDescription] = useState("");
   const share = useAction(() => client.POST<ThemeTemplate>("/themes/templates", { body: { name: name.trim(), description: description.trim(), spec } }), {
     invalidate: [themeTemplatesKey], successText: "已保存为共享模板", onSuccess: onClose,
   });
-  return <Dialog open onClose={() => { if (!share.isPending) onClose(); }} title="保存为共享模板" footer={<Button className="button-primary" loading={share.isPending} disabled={!name.trim()} onClick={() => { share.mutate(); }}>保存模板</Button>}>
-    <p>工作空间内的其他故事可以使用此模板。只共享配色、背景和显示设置。</p>
-    <Field label="模板名称"><TextInput maxLength={80} value={name} onChange={setName} /></Field>
-    <Field label="模板说明" hint="选填。"><TextInput maxLength={300} value={description} onChange={setDescription} /></Field>
-  </Dialog>;
+  return <form className="settings-section" onSubmit={(event) => { event.preventDefault(); if (name.trim() && !share.isPending) share.mutate(); }}>
+    <h3>保存为共享模板</h3>
+    <p className="muted">工作空间内的其他故事可使用此模板。仅共享配色、背景和显示设置。</p>
+    <Field label="模板名称"><TextInput maxLength={80} value={name} onChange={setName} disabled={share.isPending} autoFocus required /></Field>
+    <Field label="模板说明（可选）"><TextInput maxLength={300} value={description} onChange={setDescription} disabled={share.isPending} /></Field>
+    <div className="toolbar"><Button type="submit" className="button-primary" loading={share.isPending} disabled={!name.trim()}>保存模板</Button><Button disabled={share.isPending} onClick={onClose}>取消</Button></div>
+  </form>;
 }
 
 function ThemeEditor({ current }: { current: StoryTheme }) {
@@ -83,7 +85,7 @@ function ThemeEditor({ current }: { current: StoryTheme }) {
 
   return <>
     <div className="section-heading"><div><h2>故事主题</h2><p className="muted">修改先在预览中显示，保存后应用于这部故事及其剧场。</p></div><span className="theme-source">{base.source === "generated" ? "故事生成" : base.source === "template" ? "共享模板" : "自定义"}</span></div>
-    {newer || conflict ? <Banner tone="danger" action={<Button disabled={!newer || busy} onClick={() => { reset(current); }}>载入最新主题</Button>}>主题已在其他页面更新。当前微调保留在预览中，载入最新主题会放弃这些微调。</Banner> : null}
+    {newer || conflict ? <Banner tone="danger" action={<Button disabled={!newer || busy} onClick={() => { reset(current); }}>载入最新主题</Button>}>主题已在其他页面更新。当前修改保留在预览中，载入最新主题会放弃这些修改。</Banner> : null}
     <div className="theme-editor-layout">
       <div className="theme-editor-controls">
         <fieldset disabled={busy} className="theme-fields">
@@ -93,20 +95,21 @@ function ThemeEditor({ current }: { current: StoryTheme }) {
           <div className="theme-color-grid">{COLORS.slice(0, 4).map(({ key, label }) => <ColorField key={key} label={label} value={spec[mode][key]} onChange={(value) => { color(key, value); }} />)}</div>
           <Collapsible  summary={<>文字、分隔线与状态色</>}><div className="theme-color-grid">{COLORS.slice(4).map(({ key, label }) => <ColorField key={key} label={label} value={spec[mode][key]} onChange={(value) => { color(key, value); }} />)}</div></Collapsible>
           <small className="muted">显示时会自动校正文字对比度。浅色与深色的选择遵循个人偏好。</small>
-          <h3>背景</h3>
+          <Collapsible summary={<>背景与排版</>}><div className="theme-fields">
           <Field label="背景类型"><Select value={spec.background.kind} options={[{ value: "solid", label: "纯色" }, { value: "gradient", label: "渐变" }, { value: "pattern", label: "纹理" }]} onChange={(kind) => { background({ kind }); }} /></Field>
           <div className="theme-color-grid"><ColorField label="背景颜色" value={spec.background.color} onChange={(value) => { background({ color: value }); }} />{spec.background.kind !== "solid" ? <ColorField label="辅助颜色" value={spec.background.secondary} onChange={(value) => { background({ secondary: value }); }} /> : null}</div>
           {spec.background.kind === "pattern" ? <Field label="纹理样式"><Select value={spec.background.pattern} options={[{ value: "none", label: "无纹理" }, { value: "grain", label: "点纹" }, { value: "grid", label: "网格" }]} onChange={(pattern) => { background({ pattern }); }} /></Field> : null}
           {spec.background.kind === "gradient" ? <Field label={`渐变角度 · ${String(spec.background.angle)}°`}><RangeInput aria-label="渐变角度" min={0} max={360} value={spec.background.angle} onChange={(angle) => { background({ angle }); }} /></Field> : null}
           <Field label={`背景强度 · ${String(Math.round(spec.background.opacity * 100))}%`}><RangeInput aria-label="背景强度" min={0} max={1} step={0.01} value={spec.background.opacity} onChange={(opacity) => { background({ opacity }); }} /></Field>
           <div className="form-grid"><Field label="正文字体"><Select value={spec.typography} options={[{ value: "serif", label: "宋体" }, { value: "sans", label: "无衬线" }]} onChange={(typography) => { change({ ...spec, typography }); }} /></Field><Field label="界面密度"><Select value={spec.density} options={[{ value: "comfortable", label: "宽松" }, { value: "compact", label: "紧凑" }]} onChange={(density) => { change({ ...spec, density }); }} /></Field><Field label="圆角"><Select value={spec.radius} options={[{ value: "soft", label: "柔和" }, { value: "square", label: "方正" }, { value: "round", label: "圆润" }]} onChange={(radius) => { change({ ...spec, radius }); }} /></Field></div>
+          </div></Collapsible>
         </fieldset>
       </div>
-      <div className="theme-preview-column"><ThemePreview spec={spec} mode={mode} /><p className="muted">{dirty ? "预览中有未保存的修改。" : "预览与已保存的主题一致。"}</p></div>
+      <div className="theme-preview-column"><ThemePreview spec={spec} mode={mode} /><p className="muted" role="status">{dirty ? "有未保存的修改" : "已保存"}</p></div>
     </div>
-    <div className="theme-save-actions toolbar"><Button className="button-primary" disabled={!dirty || !name.trim() || busy || newer || conflict} loading={save.isPending} onClick={() => { save.mutate(); }}>保存主题</Button><Button disabled={!dirty || busy} onClick={() => { reset(base); }}>撤销微调</Button><Button disabled={busy} onClick={() => { setSharing(true); }}>保存为共享模板</Button></div>
-    <div className="theme-generate-row"><div><h3>根据故事生成</h3><p className="muted">根据故事名称、世界背景与已生成的公开正文重新配色，并替换当前主题。不会调用付费模型。</p></div><Button loading={generate.isPending} disabled={busy || newer || conflict} disabledReason={dirty ? "请先保存或撤销微调" : undefined} onClick={() => { generate.mutate(); }}>按故事重新生成</Button></div>
-    {sharing ? <ShareThemeDialog spec={spec} initialName={name} onClose={() => { setSharing(false); }} /> : null}
+    <div className="theme-save-actions toolbar"><Button className="button-primary" disabled={!dirty || !name.trim() || busy || newer || conflict} loading={save.isPending} onClick={() => { save.mutate(); }}>保存主题</Button><Button disabled={!dirty || busy} onClick={() => { reset(base); }}>撤销修改</Button><Button disabled={busy} aria-expanded={sharing} onClick={() => { setSharing(!sharing); }}>保存为共享模板</Button></div>
+    {sharing ? <ShareThemeForm spec={spec} initialName={name} onClose={() => { setSharing(false); }} /> : null}
+    <div className="theme-generate-row"><div><h3>根据故事生成</h3><p className="muted">根据故事名称、世界背景与已生成的公开正文重新配色，并替换当前主题。不会调用付费模型。</p></div><Button loading={generate.isPending} disabled={busy || newer || conflict} disabledReason={dirty ? "请先保存或撤销修改" : undefined} onClick={() => { generate.mutate(); }}>按故事重新生成</Button></div>
   </>;
 }
 
@@ -114,7 +117,7 @@ export function StoryThemePanel({ channelId }: { channelId: string }) {
   const theme = useStoryTheme(channelId);
   return <section className="panel story-theme-panel" id="story-theme">
     {theme.data ? <>
-      {theme.isError ? <Banner tone="danger" action={<Button loading={theme.isFetching} onClick={() => { void theme.refetch(); }}>重试</Button>}>暂时无法检查最新主题。当前微调已保留。</Banner> : null}
+      {theme.isError ? <Banner tone="danger" action={<Button loading={theme.isFetching} onClick={() => { void theme.refetch(); }}>重试</Button>}>暂时无法检查最新主题。当前修改已保留。</Banner> : null}
       <ThemeEditor key={channelId} current={theme.data} />
     </> : <QueryState q={theme} loading="正在加载故事主题…">{(current) => <ThemeEditor key={channelId} current={current} />}</QueryState>}
   </section>;

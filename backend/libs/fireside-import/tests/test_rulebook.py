@@ -47,6 +47,27 @@ async def test_chunker_rules():
     assert len(split_chunks("没有标点" * 1000)) == 2  # 单句超长 → 硬切
 
 
+def test_rulebook_keeps_chapter_like_sentences_as_body_text():
+    """规则书只按 Markdown 标题切节：以「第N回合」「第一部分」「Part 2」开头的短段落是正文，不能被当成标题吞掉。"""
+    text = """# 战斗规则
+每个回合分为三个阶段。
+第三回合开始时，所有玩家重新掷先攻。
+第一部分装备在开局时发放。
+Part 2 of the rules covers magic.
+## 伤害
+伤害按武器骰计算。
+"""
+    chunks = split_chunks(text)
+    assert [c.section_path for c in chunks] == [("战斗规则",), ("战斗规则", "伤害")]
+    body = chunks[0].body
+    for line in (
+        "第三回合开始时，所有玩家重新掷先攻。",
+        "第一部分装备在开局时发放。",
+        "Part 2 of the rules covers magic.",
+    ):
+        assert line in body
+
+
 async def test_normalize_statement():
     assert normalize_statement("  守卫  位于 雾郡。") == normalize_statement("守卫 位于 雾郡")
     assert normalize_statement("ABC！") == normalize_statement("abc")

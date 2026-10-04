@@ -9,6 +9,8 @@
 - ``cancel_on_call(*n)``：第 n 次抛 ``DomainError(E_CANCELLED)``（模拟取消）；
 - ``latency(ms)`` / ``latency_ms(ms)``：每次调用前真实 sleep；
 - ``load_replay(path)`` / ``clear_replay()``：回放模式；
+- ``register_responder(purpose, fn)``：某个用途的离线应答器（拥有该用途请求格式的包在组合根里登记，
+  llm 不认识各用途的提示词协议）；``reset()`` 不清除应答器；
 - ``reset()``：全部复位（含调用计数与历史）。
 """
 
@@ -17,15 +19,20 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from collections.abc import Generator
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
+
+from fireside_llm.types import Message
 
 logger = logging.getLogger(__name__)
 
 FORBIDDEN_MESSAGE = "LLM call forbidden in this test"
+
+#: 离线应答器：(消息, 种子) → 模型输出文本。种子是消息全文的哈希，同样的输入总得到同样的输出。
+OfflineResponder = Callable[[Sequence[Message], int], str]
 
 
 @dataclass
@@ -48,6 +55,7 @@ class TestProviderControl:
 
     _lock = threading.RLock()
     _state = _State()
+    _responders: ClassVar[dict[str, OfflineResponder]] = {}
 
     # ------------------------------------------------------------ 零调用
     @classmethod
@@ -156,6 +164,25 @@ class TestProviderControl:
                 return True, cls._state.replay[key]
         logger.debug("replay miss for %s; falling back to scripted output", key)
         return False, None
+
+    # ------------------------------------------------------------ 按用途的离线应答器
+    @classmethod
+    def register_responder(cls, purpose: str, responder: OfflineResponder) -> None:
+        """登记 *purpose* 的离线应答器（覆盖同用途的旧应答器）。它是装好的离线实现，不是一次测试的状态：
+        ``reset()`` 不清除；回放命中时仍以回放为准。"""
+        with cls._lock:
+            cls._responders[purpose] = responder
+        logger.info("test provider: responder registered for %s", purpose)
+
+    @classmethod
+    def unregister_responder(cls, purpose: str) -> None:
+        with cls._lock:
+            cls._responders.pop(purpose, None)
+
+    @classmethod
+    def responder(cls, purpose: str) -> OfflineResponder | None:
+        with cls._lock:
+            return cls._responders.get(purpose)
 
     # ------------------------------------------------------------ 复位与观测
     @classmethod

@@ -6,6 +6,8 @@ import { useState } from "react";
 import { useClient } from "../shared/api/client";
 import { useMediaUrl } from "../shared/api/useMediaUrl";
 import { useAction } from "../shared/api/useAction";
+import { QueryState } from "../shared/ui/QueryState";
+import { Icon } from "../shared/ui/Icon";
 
 const SLOTS = [
   { value: "cover", label: "封面" }, { value: "scene", label: "场景图" }, { value: "gallery", label: "图集" },
@@ -23,7 +25,7 @@ export function BindMediaForm({ worldId, asset, entities }: { worldId: string; a
         body: { asset_id: asset.id, target: { kind, id }, slot },
       });
     },
-    { invalidate: [["bindings"], ["slots"]], successText: (r) => (r.replaced ? "已挂上，换掉了原来那张" : "已挂上") },
+    { invalidate: [["bindings"], ["slots"]], successText: (r) => (r.replaced ? "已绑定，原素材已替换" : "已绑定") },
   );
   const portrait = useAction((entityId: string) => c.PATCH(`/entities/${entityId}`, { body: { avatar_ref: asset.id } }), {
     invalidate: [["entities", worldId], ["eventGraph"]],
@@ -50,9 +52,9 @@ export function BindMediaForm({ worldId, asset, entities }: { worldId: string; a
 function MediaContentLink({ assetId }: { assetId: string }) {
   const [requested, setRequested] = useState(false);
   const media = useMediaUrl(`/media/${assetId}/content`, requested);
-  if (media.url) return <a href={media.url} target="_blank" rel="noreferrer">打开素材 ↗</a>;
+  if (media.url) return <a href={media.url} target="_blank" rel="noreferrer" title="在新标签页打开">打开素材 <Icon name="arrow" size={14} style={{ transform: "rotate(-45deg)", verticalAlign: "middle" }} /></a>;
   if (media.error) return <small role="alert">{media.error}，请刷新后重试。</small>;
-  return <Button loading={media.isLoading} onClick={() => { setRequested(true); }}>看一眼</Button>;
+  return <Button loading={media.isLoading} onClick={() => { setRequested(true); }}>预览素材</Button>;
 }
 
 /** 某个目标上挂着的素材，可取下。 */
@@ -66,10 +68,10 @@ export function BindingsList({ worldId, target, label }: { worldId: string; targ
   return (
     <div>
       <h4>{label}</h4>
-      <List
-        items={q.data ?? []}
+      <QueryState q={q}>{(bindings) => <List
+        items={bindings}
         itemKey={(b) => b.id}
-        empty="还没有挂东西"
+        empty="暂无绑定素材"
         render={(b) => (
           <>
             {SLOTS.find((s) => s.value === b.slot)?.label ?? b.slot}：
@@ -77,7 +79,7 @@ export function BindingsList({ worldId, target, label }: { worldId: string; targ
             <Button onClick={() => { unbind.mutate(b.id); }}>取下</Button>
           </>
         )}
-      />
+      />}</QueryState>
     </div>
   );
 }

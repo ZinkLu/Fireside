@@ -23,7 +23,7 @@ button.fs-radio[aria-checked="true"] { background: var(--fs-color-accent-soft); 
 .fs-radio-label { flex: 1; min-width: 0; }
 .fs-file-picker { display: block; width: 100%; margin-block: var(--fs-space-2); }
 .fs-file-picker > input[hidden] { display: none; }
-button.fs-file-trigger { width: 100%; display: flex; justify-content: flex-start; gap: var(--fs-space-4); padding: var(--fs-space-5); border: 1px dashed var(--fs-color-faint); background: var(--fs-color-panel); text-align: left; }
+button.fs-file-trigger { width: 100%; display: flex; justify-content: flex-start; gap: var(--fs-space-4); padding: var(--fs-space-5); border: 1px solid var(--fs-color-border); background: var(--fs-color-surface); text-align: left; }
 .fs-file-trigger > svg { flex-shrink: 0; color: var(--fs-color-accent); }
 .fs-file-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: var(--fs-space-1); }
 .fs-file-copy strong { overflow-wrap: anywhere; font-weight: var(--fs-font-weight-medium); font-size: var(--fs-font-size-sm); }

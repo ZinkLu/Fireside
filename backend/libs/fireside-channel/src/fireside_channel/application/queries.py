@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from fireside_ioc import BaseService
@@ -16,8 +16,9 @@ from fireside_channel.domain.event_graph import (
     EventGraphView,
     build_event_graph,
 )
-from fireside_channel.domain.model import Event, ScreenAct, SubChannel
-from fireside_channel.domain.ports import EventRepository, SubChannelRepository
+from fireside_channel.domain.model import Event, EventKind, ScreenAct, SubChannel
+from fireside_channel.domain.ports import EventRepository, SeatRepository, SubChannelRepository
+from fireside_channel.domain.rules import visible_to_all
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,7 @@ class ChannelQueryService(BaseService):
 
     events: EventRepository
     sub_channels: SubChannelRepository
+    seats: SeatRepository
 
     async def visible_events(
         self, seat_id: str, act_ids: Sequence[str], upto: tuple[str, int] | None = None
@@ -44,6 +46,22 @@ class ChannelQueryService(BaseService):
 
     async def author_view_events(self, act_ids: Sequence[str]) -> list[Event]:
         return list(await self.events.by_acts(act_ids))
+
+    async def shared_events(
+        self, channel_id: str, act_ids: Sequence[str], *, kinds: Collection[EventKind] | None = None
+    ) -> list[Event]:
+        """这些幕里所有当前席位都看得见的主公屏事件（公共叙事），按 (血统位置, seq) 排序。
+
+        给只能用公共内容的场景（如按故事生成配色）：私下场次、内心独白、导演备注与受限受众的事件都不在内。
+        """
+        seat_ids = {s.id for s in await self.seats.by_channel(channel_id)}
+        events = [
+            e
+            for e in await self.events.by_acts(act_ids)
+            if e.channel_id == channel_id and visible_to_all(e, seat_ids) and (kinds is None or e.kind in kinds)
+        ]
+        logger.debug("shared events channel=%s acts=%d → %d", channel_id, len(act_ids), len(events))
+        return events
 
     async def screen(self, act_ids: Sequence[str], as_seat: str | None = None) -> list[ScreenAct]:
         src = await self.visible_events(as_seat, act_ids) if as_seat else await self.author_view_events(act_ids)

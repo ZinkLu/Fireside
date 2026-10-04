@@ -1,0 +1,28 @@
+.channel-settings-page .channel-settings-section {
+  display: grid;
+  gap: var(--fs-space-5);
+  min-width: 0;
+}
+
+.channel-settings-page .channel-settings-section[hidden] {
+  display: none;
+}
+
+.channel-settings-page .channel-settings-section > .panel > .section-heading:first-child {
+  margin-top: 0;
+}
+
+.channel-settings-page .settings-nav {
+  align-self: start;
+}
+
+@media (max-width: 700px) {
+  .channel-settings-page .settings-nav {
+    gap: var(--fs-space-1);
+  }
+
+  .channel-settings-page .settings-nav button {
+    flex: 0 0 auto;
+    padding: var(--fs-space-3);
+  }
+}

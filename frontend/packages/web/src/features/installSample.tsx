@@ -18,8 +18,8 @@ export function InstallSampleButton({ sample }: { sample: Sample }) {
     },
   );
   return (
-    <Button loading={install.isPending} onClick={() => { install.mutate(); }}>
-      开局 · {sample.title}
+    <Button aria-label={`使用示例：${sample.title}`} loading={install.isPending} onClick={() => { install.mutate(); }}>
+      使用此示例
     </Button>
   );
 }

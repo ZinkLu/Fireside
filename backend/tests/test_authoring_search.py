@@ -5,7 +5,7 @@ import pytest
 from fireside_authoring.web_config import WebSearchConfig
 from fireside_kernel.errors import DomainError, ProviderError
 from fireside_llm.secrets import InMemorySecretsStore
-from fireside_server.authoring_search import WebSearch
+from fireside_server.authoring_search import HttpWebSearch
 
 
 async def test_wikipedia_returns_real_safe_sources_and_only_sends_query():
@@ -22,7 +22,7 @@ async def test_wikipedia_returns_real_safe_sources_and_only_sends_query():
             },
         )
 
-    search = WebSearch(WebSearchConfig(), InMemorySecretsStore(), transport=httpx.MockTransport(handle))
+    search = HttpWebSearch(WebSearchConfig(), InMemorySecretsStore(), transport=httpx.MockTransport(handle))
     result = await search.search("天空之城")
     assert len(result) == 1 and result[0].kind == "web"
     assert result[0].url.startswith("https://zh.wikipedia.org/wiki/")
@@ -50,7 +50,7 @@ async def test_brave_secret_only_goes_to_fixed_provider_and_duplicates_filtered(
             },
         )
 
-    search = WebSearch(
+    search = HttpWebSearch(
         WebSearchConfig(provider="brave"),
         InMemorySecretsStore({"brave": "test-search-key"}),
         transport=httpx.MockTransport(handle),
@@ -61,7 +61,7 @@ async def test_brave_secret_only_goes_to_fixed_provider_and_duplicates_filtered(
 
 @pytest.mark.parametrize("config", [WebSearchConfig(provider="disabled"), WebSearchConfig(provider="brave")])
 async def test_unavailable_search_does_not_fabricate_sources(config):
-    search = WebSearch(config, InMemorySecretsStore())
+    search = HttpWebSearch(config, InMemorySecretsStore())
     assert not search.capabilities().available
     with pytest.raises(DomainError):
         await search.search("世界名称")
@@ -70,12 +70,12 @@ async def test_unavailable_search_does_not_fabricate_sources(config):
 @pytest.mark.parametrize("query", ["", " ", "x" * 301])
 async def test_search_rejects_empty_or_document_sized_queries(query):
     with pytest.raises(DomainError):
-        await WebSearch(WebSearchConfig(), InMemorySecretsStore()).search(query)
+        await HttpWebSearch(WebSearchConfig(), InMemorySecretsStore()).search(query)
 
 
 @pytest.mark.parametrize("payload", [{"query": {"search": []}}, {"unexpected": "invalid"}])
 async def test_empty_or_malformed_search_is_explicit_failure(payload):
-    search = WebSearch(
+    search = HttpWebSearch(
         WebSearchConfig(),
         InMemorySecretsStore(),
         transport=httpx.MockTransport(lambda req: httpx.Response(200, json=payload)),
@@ -90,7 +90,7 @@ async def test_network_failure_and_oversized_response_fail_cleanly():
         httpx.Response(200, content=b"x" * 1_000_001),
         httpx.Response(302, headers={"Location": "http://localhost/"}),
     ]:
-        search = WebSearch(
+        search = HttpWebSearch(
             WebSearchConfig(), InMemorySecretsStore(), transport=httpx.MockTransport(lambda req: response)
         )
         with pytest.raises(ProviderError):

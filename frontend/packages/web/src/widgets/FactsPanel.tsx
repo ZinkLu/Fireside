@@ -24,7 +24,7 @@ function knowsText(f: Fact, names: Map<string, string>, isAuthor: boolean) {
 }
 
 function LayerLabel({ layer }: { layer: Fact["layer"] }) {
-  return <span className={`wiki-layer-label${layer === "channel" ? " is-overlay" : ""}`}><Icon name={layer === "channel" ? "branch" : "book"} size={12} />{layer === "world" ? "世界基础" : "剧本 Overlay"}</span>;
+  return <span className={`wiki-layer-label${layer === "channel" ? " is-overlay" : ""}`}><Icon name={layer === "channel" ? "branch" : "book"} size={12} />{layer === "world" ? "世界基础" : "剧本设定"}</span>;
 }
 
 function FactSources({ ids, channelId, branchId, asSeat }: { ids: string[]; channelId?: string; branchId?: string; asSeat: AsSeat }) {
@@ -38,7 +38,7 @@ function FactSources({ ids, channelId, branchId, asSeat }: { ids: string[]; chan
   return <QueryState q={screen} loading="正在确认来源事件…">{(data) => {
     const available = new Set(data.acts.flatMap((block) => block.events.map((event) => event.id)));
     return <div className="wiki-fact-sources">{ids.map((id, i) => available.has(id)
-      ? <Link key={id} to={`/channels/${channelId}/world?${new URLSearchParams({ tab: "events", branch: branchId, event: id })}`}>事件 {i + 1} <span aria-hidden>↗</span></Link>
+      ? <Link key={id} to={`/channels/${channelId}/world?${new URLSearchParams({ tab: "events", branch: branchId, event: id })}`}>事件 {i + 1}</Link>
       : <span className="world-muted" key={id}>事件 {i + 1} · 当前平行线未包含此事件</span>)}</div>;
   }}</QueryState>;
 }
@@ -87,7 +87,7 @@ export function FactsPanel({ worldId, query, asSeat, editable, showLayer = true,
   return <section className="wiki-facts" aria-label="设定索引">
     <div className="wiki-facts-toolbar">
       <div className="wiki-facts-search"><Icon name="search" size={17} /><TextInput aria-label="搜索设定" value={search} onChange={setSearch} placeholder="搜索内容、人物或标签" /></div>
-      <div className="wiki-facts-filters">{showLayer && !query.layer ? <Select aria-label="设定所属范围" value={layer} placeholder="全部来源" options={[{ value: "world", label: "世界基础" }, { value: "channel", label: "剧本 Overlay" }]} onChange={setLayer} /> : null}
+      <div className="wiki-facts-filters">{showLayer && !query.layer ? <Select aria-label="设定所属范围" value={layer} placeholder="全部来源" options={[{ value: "world", label: "世界基础" }, { value: "channel", label: "剧本设定" }]} onChange={setLayer} /> : null}
         <Select aria-label="设定的知情范围" value={visibility} placeholder="全部知情范围" options={[{ value: "common", label: "共同常识" }, { value: "secret", label: "秘密" }]} onChange={setVisibility} />
         {asSeat === "author" && !query.effective ? <Select aria-label="设定状态" value={status} options={[{ value: "active", label: "当前生效" }, { value: "all", label: "全部记录" }, { value: "inactive", label: "已失效" }]} onChange={setStatus} /> : null}
       </div>
@@ -100,15 +100,14 @@ export function FactsPanel({ worldId, query, asSeat, editable, showLayer = true,
         && (!needle || [f.statement, ...f.tags, ...relatedIds(f).map((id) => names.get(id) ?? "")].join(" ").toLocaleLowerCase().includes(needle)));
       return <>
         <div className="wiki-facts-caption" role="status"><span>{visible.length} 条设定</span><span>{query.layer === "channel" ? "由当前平行线派生" : query.layer === "world" ? "世界共用的基础内容" : query.branch ? "基于当前平行线" : "世界设定"}</span></div>
-        {visible.length ? <div className="wiki-fact-list">{visible.map((f, index) => <article className={`wiki-fact${f.effective === false ? " is-inactive" : ""}`} key={f.id}>
-          <span className="wiki-fact-number" aria-hidden>{String(index + 1).padStart(2, "0")}</span>
+        {visible.length ? <div className="wiki-fact-list">{visible.map((f) => <article className={`wiki-fact${f.effective === false ? " is-inactive" : ""}`} key={f.id}>
           <div><div className="wiki-fact-meta"><LayerLabel layer={f.layer} /><span>{knowsText(f, names, asSeat === "author")}</span>{f.effective === false ? <span>已失效</span> : null}{typeof f.born_depth === "number" ? <span>第 {f.born_depth} 幕</span> : null}</div>
             <p className="wiki-fact-statement">{f.statement}</p>
             {relatedIds(f).length ? <div className="wiki-fact-related">{relatedIds(f).map((id) => <Link to={hrefFor(id)} key={id}>{names.get(id) ?? "查看关联档案"}</Link>)}</div> : null}
             {f.tags.length ? <div className="world-tags">{f.tags.map((t) => <span key={t}>{t}</span>)}</div> : null}
-            <div className="wiki-fact-footer"><Button onClick={() => { setDetailId(f.id); }}>详情与来源 <span aria-hidden>↗</span></Button>{asSeat === "author" ? <small>{SOURCES[sourceOf(f)?.kind ?? ""] ?? "故事记录"}</small> : null}</div>
+            <div className="wiki-fact-footer"><Button onClick={() => { setDetailId(f.id); }}>详情与来源</Button>{asSeat === "author" ? <small>{SOURCES[sourceOf(f)?.kind ?? ""] ?? "故事记录"}</small> : null}</div>
           </div>
-        </article>)}</div> : <div className="wiki-empty"><Icon name="book" size={28} /><h3>{needle || visibility || layer || status !== "active" ? "没有符合条件的设定" : query.layer === "channel" ? "当前平行线暂无 Overlay 设定" : "暂无生效设定"}</h3>{needle || visibility || layer || status !== "active" ? <Button onClick={reset}>清除筛选</Button> : query.layer === "channel" ? <p>故事中收录的设定会显示在这里。</p> : null}</div>}
+        </article>)}</div> : <div className="wiki-empty"><h3>{needle || visibility || layer || status !== "active" ? "没有符合条件的设定" : query.layer === "channel" ? "当前平行线暂无新增设定" : "暂无生效设定"}</h3>{needle || visibility || layer || status !== "active" ? <Button onClick={reset}>清除筛选</Button> : query.layer === "channel" ? <p>故事中收录的设定会显示在这里。</p> : null}</div>}
       </>;
     }}</QueryState>
     {detail ? <FactDetailDialog key={`${asSeat}:${detail.id}`} fact={detail} asSeat={asSeat} editable={editable} characters={characters} names={names} branchId={linkBranch} channelId={query.channel} onClose={() => { setDetailId(null); }} /> : null}

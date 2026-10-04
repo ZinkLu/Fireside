@@ -1,18 +1,41 @@
-"""主题生成、输入边界、独立快照、并发保护与私密内容隔离。"""
+"""主题生成、输入边界、独立快照与并发保护。
+
+故事素材来自 ``ThemeContextSource``（实现在组合层，私密内容的隔离由 channel 的可见性查询保证，
+见 channel 包与 server 的集成测试）；这里用假的素材来源，只测主题自身的规则。
+"""
 
 from dataclasses import replace
+
 import pytest
-from fireside_channel.domain.model import Author, Content, Event
-from fireside_kernel.errors import PreconditionFailed
-from fireside_kernel.ids import new_event_id
+from fireside_kernel.errors import NotFound, PreconditionFailed
 from fireside_store import transaction_scope
 from fireside_store.orm.session import close_current_session
 from fireside_store.testing import make_env, seed
-from fireside_theme import ThemeSpec
+from fireside_theme import ThemeContextSource, ThemeSpec
 from fireside_theme.application import ThemeService
 from fireside_theme.domain.generation import FAMILIES, family_spec, generate_spec
 from fireside_theme.domain.model import ThemeContext
 from pydantic import ValidationError
+
+
+class FakeContexts:
+    """按故事 id 给出固定素材；不认识的故事返回 None（等同故事不存在）。"""
+
+    def __init__(self, **contexts: ThemeContext) -> None:
+        self.contexts = contexts
+        self.calls: list[str] = []
+
+    async def get(self, channel_id: str) -> ThemeContext | None:
+        self.calls.append(channel_id)
+        return self.contexts.get(channel_id)
+
+
+async def _env_with_contexts(tmp_path, **story):
+    env = await make_env(tmp_path)
+    s = await seed(env)
+    contexts = FakeContexts(**{s.channel_id: ThemeContext(channel_id=s.channel_id, title="灰港", **story)})
+    env.container.bind_instance(ThemeContextSource, contexts)
+    return env, s, contexts
 
 
 def test_generation_is_deterministic_and_uses_story_context():
@@ -45,8 +68,7 @@ def test_spec_rejects_css_urls_unknown_fields_and_invalid_ranges(mutation):
 
 
 async def test_templates_are_idempotent_and_story_snapshots_survive_reload(tmp_path):
-    env = await make_env(tmp_path)
-    s = await seed(env)
+    env, s, _ = await _env_with_contexts(tmp_path, world_description="雾中的港口小城")
     svc = await env.load(ThemeService)
     try:
         async with transaction_scope():
@@ -80,39 +102,21 @@ async def test_templates_are_idempotent_and_story_snapshots_survive_reload(tmp_p
         await env.db.dispose()
 
 
-async def test_generation_context_excludes_restricted_events(tmp_path):
-    env = await make_env(tmp_path)
-    s = await seed(env)
+async def test_story_theme_is_generated_from_its_context_and_missing_story_is_not_found(tmp_path):
+    env, s, contexts = await _env_with_contexts(tmp_path, world_description="海港的雨夜", public_story="雨落在码头")
+    svc = await env.load(ThemeService)
     try:
-        original = await env.repos.theme_contexts.get(s.channel_id)
-        seats = tuple([s.driver_seat_id, *s.seat_ids.values()])
-        seat_id = next(iter(s.seat_ids.values()))
-        async with transaction_scope():
-            for seq, kind, text, audience, author in (
-                (1, "inner_monologue", "机密星云", (seat_id,), Author.seat(seat_id)),
-                (2, "speech", "不公开的森林", (s.driver_seat_id, seat_id), Author.seat(seat_id)),
-                (3, "narration", "海港的雨落下", seats, Author.driver()),
-            ):
-                await env.repos.events.add(
-                    Event(
-                        id=new_event_id(),
-                        channel_id=s.channel_id,
-                        act_id=s.act_id,
-                        sub_channel_id=None,
-                        seq=seq,
-                        kind=kind,
-                        author=author,
-                        content=Content(text=text),
-                        audience_seat_ids=audience,
-                        created_at=env.clock.now(),
-                    )
-                )
-        context = await env.repos.theme_contexts.get(s.channel_id)
-        assert context.public_story == "海港的雨落下" and context.title == original.title
-        svc = await env.load(ThemeService)
         async with transaction_scope():
             theme = await svc.ensure(s.channel_id)
-        assert "机密" not in theme.spec.model_dump_json()
+        expected_name, expected_spec = generate_spec(contexts.contexts[s.channel_id])
+        assert (theme.name, theme.spec) == (expected_name, expected_spec) and theme.source == "generated"
+        assert contexts.calls == [s.channel_id]
+        async with transaction_scope():
+            assert await svc.ensure(s.channel_id) == theme  # 已有主题不再读素材、不被覆盖
+        assert contexts.calls == [s.channel_id]
+        with pytest.raises(NotFound):
+            async with transaction_scope():
+                await svc.ensure("chn_missing")
     finally:
         await close_current_session()
         await env.db.dispose()

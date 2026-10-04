@@ -153,17 +153,17 @@ class Container(ApplicationContainer):
         self._bind_memory()
         self._bind_rehearsal()
         self._bind_transfer()
+        self._bind_theme()
+        self._bind_authoring()
 
     def _bind_infrastructure(self) -> None:
         from fireside_access.config import AccessConfig
-        from fireside_authoring.config import AuthoringConfig
         from fireside_kernel.blobs import BlobStore
         from fireside_media.config import MediaConfig
         from fireside_media.domain.ports import AudioProbe, ImageProbe, MediaGateway, MediaQuoteEstimator, TextGateway
 
         self.bind_instance(FiresideConfig, self.config)
         self.bind_instance(AccessConfig, self.config.access)
-        self.bind_instance(AuthoringConfig, self.config.authoring)
         self.bind_instance(MediaConfig, self.config.media)
         self.bind_instance(Gateway, self.gateway)
         self.bind_instance(TextGateway, self.gateway)
@@ -268,6 +268,25 @@ class Container(ApplicationContainer):
         self.bind_async(ActRecordWriter, lambda: self.load(ImportActRecordWriter))
         self.bind_async(ActCastProvider, lambda: self.load(RepoCastProvider))
         self.bind_async(EntityProbe, lambda: self.load(RepoEntityProbe))
+
+    def _bind_theme(self) -> None:
+        from fireside_theme.domain.ports import ThemeContextSource
+
+        from fireside_server.theme_context import StoryThemeContextSource
+
+        self.bind_async(ThemeContextSource, lambda: self.load(StoryThemeContextSource))
+
+    def _bind_authoring(self) -> None:
+        from fireside_authoring import offline
+        from fireside_authoring.config import AuthoringConfig
+        from fireside_authoring.domain.ports import WebSearch
+
+        from fireside_server.authoring_search import HttpWebSearch
+
+        cfg = self.config.authoring
+        self.bind_instance(AuthoringConfig, cfg)
+        self.bind(WebSearch, lambda: HttpWebSearch(cfg.web_search, self.secrets))
+        offline.install()  # 离线 test 模型的创作应答：只作用于 test 提供方
 
     # -------------------------------------------------------------- 常用组件（启动后可用）
     async def agent_host(self) -> AgentHost:

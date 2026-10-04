@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
-from fireside_channel.domain.model import ActCast, Author, SubChannel
+from fireside_channel.domain.model import ActCast, Author, Event, SubChannel
 
 # (kind, scope, author.kind) 合法组合；scope = main | private | director | adjudication | ooc
 ALLOWED: frozenset[tuple[str, str, str]] = frozenset(
@@ -49,6 +49,14 @@ def audience(
     if sub is not None:
         return tuple(sorted(sub.member_seat_ids))
     return tuple(sorted(set(cast.present_seat_ids) | {driver_seat_id}))
+
+
+def visible_to_all(event: Event, seat_ids: Collection[str]) -> bool:
+    """主公屏上、受众快照覆盖全部给定席位的事件：任何席位都看得见的公共内容（INV-1）。
+
+    私下场次、内心独白、导演备注与受限受众的事件都不满足；没有席位时没有"公共"可言，一律不算。
+    """
+    return bool(seat_ids) and event.sub_channel_id is None and set(seat_ids) <= set(event.audience_seat_ids)
 
 
 ACTION_PHRASES: tuple[str, ...] = (

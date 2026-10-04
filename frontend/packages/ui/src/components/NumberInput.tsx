@@ -26,6 +26,6 @@ export function NumberInput({ value, onChange, className = "", disabled, readOnl
   };
   return <span className={`fs-number-input ${className}`}>
     <input {...props} ref={input} type="number" inputMode="decimal" value={value} disabled={disabled} readOnly={readOnly} min={min} max={max} step={step} onChange={(event) => { onChange(event.target.value); }} />
-    <span className="fs-number-actions"><Button tabIndex={-1} aria-label="增加数值" disabled={disabled === true || readOnly === true || number >= upper} onClick={() => { change(1); }}>＋</Button><Button tabIndex={-1} aria-label="减少数值" disabled={disabled === true || readOnly === true || number <= lower} onClick={() => { change(-1); }}>−</Button></span>
+    <span className="fs-number-actions"><Button tabIndex={-1} aria-label="增加数值" disabled={disabled === true || readOnly === true || number >= upper} onClick={() => { change(1); }}><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg></Button><Button tabIndex={-1} aria-label="减少数值" disabled={disabled === true || readOnly === true || number <= lower} onClick={() => { change(-1); }}><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 8h10" /></svg></Button></span>
   </span>;
 }

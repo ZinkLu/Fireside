@@ -24,7 +24,9 @@ function SceneMedia({ kind, assetId }: { kind: keyof typeof LABEL; assetId: stri
 
 /** This act's scenery and user-initiated sound, scoped to the current viewer. */
 export function ScenePlate({ actId }: { actId: string | null }) {
-  const slots = useSlots(actId).data;
+  const slotsQuery = useSlots(actId);
+  const slots = slotsQuery.data;
+  if (slotsQuery.isError) return <p className="creative-muted" role="alert">布景与声音加载失败。<Button onClick={() => { void slotsQuery.refetch(); }}>重试</Button></p>;
   if (!slots) return null;
   const entries = (Object.keys(LABEL) as (keyof typeof LABEL)[])
     .map((kind) => [kind, slots[kind]] as const)

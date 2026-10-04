@@ -20,20 +20,25 @@ export function SubChannelItem({ id, actId, seatName }: { id: string; actId: str
   const run = useAction(() => c.POST(`/sub-channels/${id}/run`, { body: { rounds: 1 } }), { invalidate: keys });
   const close = useAction(() => c.POST(`/sub-channels/${id}/close`, { body: { action_phrase: phrase || undefined } }), { invalidate: [...keys, ["subChannel", id]] });
   const sc = q.data;
-  if (!sc) return null;
+  if (q.isError) return <p role="alert">对话加载失败。<Button onClick={() => { void q.refetch(); }}>重试</Button></p>;
+  if (!sc) return <p className="creative-muted" role="status">正在加载对话…</p>;
   const label = `${terms.subChannel[sc.kind]} · ${sc.member_seat_ids.map(seatName).join("与")}`;
   if (sc.status === "closed") return <div>{label}（已结束）</div>;
   return (
-    <div className="sub-channel-card">
-      {label}{"\u3000"}
-      <TextInput value={text} onChange={setText} placeholder={sc.kind === "director" ? "递一句话" : "说一句"} />{" "}
-      <Button disabled={!text.trim()} loading={send.isPending} onClick={() => { send.mutate(); }}>发出</Button>{" "}
-      {sc.kind === "private" ? <Button loading={run.isPending} onClick={() => { run.mutate(); }}>让他们说一轮</Button> : null}{" "}
-      {sc.kind === "private" ? (
-        <Select aria-label="同场的人看见" value={phrase} placeholder="（自动选）" options={PHRASES.map((p) => ({ value: p, label: p }))} onChange={setPhrase} />
-      ) : null}{" "}
-      <Button loading={close.isPending} onClick={() => { close.mutate(); }}>结束</Button>
-    </div>
+    <section className="sub-channel-card" aria-label={label}>
+      <h4>{label}</h4>
+      <Field label={sc.kind === "director" ? "指令内容" : "对话内容"}>
+        <TextInput value={text} onChange={setText} />
+      </Field>
+      <div className="toolbar">
+        <Button disabled={!text.trim()} loading={send.isPending} onClick={() => { send.mutate(); }}>发送</Button>
+        {sc.kind === "private" ? <Button loading={run.isPending} onClick={() => { run.mutate(); }}>推演一轮</Button> : null}
+      </div>
+      {sc.kind === "private" ? <Field label="结束时的公开动作" hint="同场的其他角色可见。">
+        <Select aria-label="结束时的公开动作" value={phrase} options={[{ value: "", label: "自动选择" }, ...PHRASES.map((p) => ({ value: p, label: p }))]} onChange={setPhrase} />
+      </Field> : null}
+      <Button loading={close.isPending} onClick={() => { close.mutate(); }}>结束对话</Button>
+    </section>
   );
 }
 
@@ -59,17 +64,18 @@ export function OpenSubChannelForm({ actId, seats, nameOf, driverSeatId, onOpene
   );
   return (
     <fieldset className="sub-channel-form">
-      <legend>开一段私下 / 给某人递话</legend>
+      <legend>新建对话</legend>
       <Select
+        aria-label="对话类型"
         value={kind}
-        options={[{ value: "private", label: "开一段私下" }, { value: "director", label: "给某人递话（幕前指令）" }]}
+        options={[{ value: "private", label: "私下对话" }, { value: "director", label: "幕前指令" }]}
         onChange={setKind}
       />
-      <Field label={kind === "private" ? "谁和谁" : "递给谁"}>
+      <Field label={kind === "private" ? "参与角色" : "接收角色"}>
         <MultiCheck options={seats.filter((s) => s.role === "character").map((s) => ({ value: s.id, label: nameOf(s) }))} value={members} onChange={setMembers} />
       </Field>
-      {kind === "private" ? <Field label="在哪"><TextInput value={place} onChange={setPlace} placeholder="一旁" /></Field> : null}
-      <Button disabled={kind === "private" ? members.length < 2 : members.length !== 1 || !driverSeatId} disabledReason={kind === "private" && members.length < 2 ? "选择至少两位角色" : kind === "director" && members.length !== 1 ? "选择一位收话的角色" : undefined} loading={open.isPending} onClick={() => { open.mutate(); }}>开始对话</Button>
+      {kind === "private" ? <Field label="地点 · 选填"><TextInput value={place} onChange={setPlace} placeholder="输入对话地点" /></Field> : null}
+      <Button disabled={kind === "private" ? members.length < 2 : members.length !== 1 || !driverSeatId} disabledReason={kind === "private" && members.length < 2 ? "选择至少两位角色" : kind === "director" && members.length !== 1 ? "选择一位接收角色" : kind === "director" && !driverSeatId ? "尚未配置驱动席" : undefined} loading={open.isPending} onClick={() => { open.mutate(); }}>开始对话</Button>
     </fieldset>
   );
 }

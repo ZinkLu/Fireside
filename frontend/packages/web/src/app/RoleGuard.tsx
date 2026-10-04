@@ -10,7 +10,7 @@ export function RoleGuard({ feature, children }: { feature: Feature; children: R
   const notify = useNotify();
   const allowed = canSee(viewMode, feature);
   useEffect(() => {
-    if (!allowed) notify("坐在席位上时看不见这些——回到作者视图再看");
+    if (!allowed) notify("此页面仅限作者视图。请先退出角色视图。");
   }, [allowed, notify]);
   if (!allowed) return <Navigate replace to={`/channels/${channelId}`} />;
   return <>{children}</>;

@@ -19,7 +19,11 @@ from fireside_store.orm.session import collect_event, get_clock
 if TYPE_CHECKING:
     from fireside_store.repos.access import SqlInviteRepository, SqlPrincipalRepository, SqlSessionRepository
     from fireside_store.repos.agents import SqlAgentProfileRepository, SqlAgentTraceRepository
-    from fireside_store.repos.authoring import SqlAuthoringRepository
+    from fireside_store.repos.authoring import (
+        SqlAuthoringMessageRepository,
+        SqlAuthoringProposalRepository,
+        SqlAuthoringSessionRepository,
+    )
     from fireside_store.repos.caches import (
         SqlDerivedCacheRepository,
         SqlDistillCacheRepository,
@@ -44,11 +48,7 @@ if TYPE_CHECKING:
     )
     from fireside_store.repos.rehearsal import SqlActRecordRepository, SqlAdvanceTaskRepository, SqlRunRepository
     from fireside_store.repos.settings import SqlSampleInstallRepository, SqlSettingsRepository
-    from fireside_store.repos.theme import (
-        SqlStoryThemeRepository,
-        SqlThemeContextRepository,
-        SqlThemeTemplateRepository,
-    )
+    from fireside_store.repos.theme import SqlStoryThemeRepository, SqlThemeTemplateRepository
     from fireside_store.repos.timeline import SqlActRepository, SqlBranchRepository, SqlTimelineRepository
     from fireside_store.repos.world import (
         SqlEntityRepository,
@@ -73,12 +73,6 @@ class SqlRepositories:
 
     def collect(self, event: DomainEvent) -> None:
         collect_event(event)
-
-    @cached_property
-    def authoring(self) -> SqlAuthoringRepository:
-        from fireside_store.repos.authoring import SqlAuthoringRepository
-
-        return SqlAuthoringRepository()
 
     # ---- world
     @cached_property
@@ -124,11 +118,24 @@ class SqlRepositories:
 
         return SqlStoryThemeRepository()
 
+    # ---- authoring
     @cached_property
-    def theme_contexts(self) -> SqlThemeContextRepository:
-        from fireside_store.repos.theme import SqlThemeContextRepository
+    def authoring_sessions(self) -> SqlAuthoringSessionRepository:
+        from fireside_store.repos.authoring import SqlAuthoringSessionRepository
 
-        return SqlThemeContextRepository()
+        return SqlAuthoringSessionRepository()
+
+    @cached_property
+    def authoring_messages(self) -> SqlAuthoringMessageRepository:
+        from fireside_store.repos.authoring import SqlAuthoringMessageRepository
+
+        return SqlAuthoringMessageRepository()
+
+    @cached_property
+    def authoring_proposals(self) -> SqlAuthoringProposalRepository:
+        from fireside_store.repos.authoring import SqlAuthoringProposalRepository
+
+        return SqlAuthoringProposalRepository()
 
     # ---- timeline
     @cached_property

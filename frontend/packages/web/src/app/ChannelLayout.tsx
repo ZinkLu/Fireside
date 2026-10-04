@@ -64,9 +64,9 @@ function StreamBinder() {
         return;
       }
       void exit();
-      notify("这个席位已经不由你来演了，你回到了作者视图");
+      notify("席位安排已改变，已返回作者视图");
     },
-    onRunFailed: () => { notify("这一幕没跑成，已回到开跑前", "danger"); },
+    onRunFailed: () => { notify("推演失败，本次内容已回滚", "danger"); },
   });
   if (state === "reconnecting") return <Banner tone="muted">连接中断，正在重连…</Banner>;
   if (state === "closed" && guest) return <Banner tone="muted">故事连接已停止。若席位或会话发生变化，请刷新并联系邀请人。</Banner>;

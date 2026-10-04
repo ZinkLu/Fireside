@@ -1,4 +1,7 @@
-"""联网检索适配器。仅向固定服务发送搜索词，不上传小说或 Wiki 全文。"""
+"""联网检索适配器（``fireside_authoring.domain.ports.WebSearch`` 的 HTTP 实现，组合根绑定）。
+
+只向固定服务发送搜索词，不上传小说或 Wiki 全文；禁跟随重定向、限制响应大小、过滤非 HTTP(S) 与带凭据的 URL。
+"""
 
 from __future__ import annotations
 
@@ -9,7 +12,7 @@ from typing import override
 from urllib.parse import quote, urlsplit
 
 import httpx
-from fireside_authoring.domain.model import Citation
+from fireside_authoring.domain.model import Citation, SearchCapabilities
 from fireside_authoring.web_config import WebSearchConfig
 from fireside_kernel.errors import ErrorCode, PreconditionFailed, ProviderError, ValidationError
 from fireside_llm.secrets import SecretsStore
@@ -18,13 +21,6 @@ from pydantic import ValidationError as SchemaError
 
 logger = logging.getLogger(__name__)
 MAX_RESPONSE_BYTES = 1_000_000
-
-
-class SearchCapabilities(BaseModel):
-    provider: str
-    available: bool
-    label: str
-    reason: str | None = None
 
 
 class _BraveResult(BaseModel):
@@ -101,7 +97,7 @@ def _unique(candidates: list[Citation | None]) -> tuple[Citation, ...]:
     return tuple(citations)
 
 
-class WebSearch:
+class HttpWebSearch:
     """HTTP 只在适配层；测试可注入 MockTransport，不依赖外网。"""
 
     def __init__(

@@ -131,8 +131,7 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
     showPage, showDrawer,
   };
   return <AuthoringContext value={openAssistant}><AuthoringDismissContext value={() => { setDrawerOpen(false); }}><AuthoringWorkspaceContext value={workspace}>{children}{enabled ? <>
-    {!onPage ? <Button className="authoring-launcher" onClick={() => { openAssistant(); }} aria-label="打开创作助手对话页面" title="创作助手 · ⌘ / Ctrl + Shift + K"><Icon name="spark" size={20} /><span>创作助手</span></Button> : null}
-    <Drawer open={drawerOpen && !onPage} onClose={() => { setDrawerOpen(false); }} title={<span className="authoring-title"><Icon name="spark" />创作助手</span>}>
+    <Drawer open={drawerOpen && !onPage} onClose={() => { setDrawerOpen(false); }} title="创作助手">
       <div className="authoring-drawer-workspace"><div className="authoring-drawer-toolbar"><Button onClick={showPage}>打开完整对话页<Icon name="arrow" size={15} /></Button></div><AuthoringWorldSelect /><AuthoringSessionSelect /><AuthoringConversation /></div>
     </Drawer>
   </> : null}</AuthoringWorkspaceContext></AuthoringDismissContext></AuthoringContext>;

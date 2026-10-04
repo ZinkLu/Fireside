@@ -17,11 +17,12 @@ from fireside_kernel.ids import new_agent_profile_id
 from fireside_kernel.repositories import TransactionScope
 
 from fireside_agents.model import (
-    ROLES,
+    STORY_ROLES,
     AgentProfile,
     AgentRole,
     AgentTrace,
     MonologuePolicy,
+    check_story_role,
     default_profile,
     validate_profile,
 )
@@ -33,9 +34,8 @@ _EDITABLE = ("worldview", "style", "instructions", "tools", "monologue", "max_to
 
 
 def _role(role: str) -> AgentRole:
-    if role not in ROLES:
-        raise ValidationError("未知的 Agent 角色", {"role": role, "allowed": list(ROLES)})
-    return role  # pyrefly: ignore[bad-return] - 上一行已校验是 AgentRole 的成员
+    check_story_role(role)
+    return role  # pyrefly: ignore[bad-return] - 上一行已校验是剧本角色（AgentRole 的成员）
 
 
 def _text(v: object) -> str:
@@ -106,7 +106,7 @@ class AgentProfileService(BaseService):
             raise NotFound("channel", channel_id)
         stored = {p.key: p for p in await self.agent_profiles.by_channel(channel_id)}
         out: list[AgentProfile] = []
-        for role in ROLES:
+        for role in STORY_ROLES:
             if role == "actor":
                 continue
             out.append(stored.get((channel_id, role, None)) or default_profile(channel_id, _role(role)))

@@ -16,7 +16,7 @@ import logging
 import re
 from dataclasses import dataclass, replace
 from pathlib import PurePath
-from typing import TYPE_CHECKING, ClassVar, Literal
+from typing import TYPE_CHECKING, ClassVar
 
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
@@ -35,9 +35,9 @@ from fireside_import.domain.job import (
     ImportJob,
     ImportMode,
     ItemConflict,
-    PolicySnapshot,
     ProposedEntity,
     ProposedFact,
+    SourceKind,
     StructuredByName,
 )
 from fireside_import.domain.normalize import decode_text, entity_dedupe_key, fact_dedupe_key
@@ -52,11 +52,16 @@ logger = logging.getLogger(__name__)
 
 TEXT_EXTS = frozenset({"md", "markdown", "txt", "json"})
 _HEADING = re.compile(r"^(#{1,4})\s+(.+?)\s*#*\s*$")
-_CHAPTER = re.compile(
-    r"^\s*(第[零一二三四五六七八九十百千万两0-9]+[章节卷部回]\s*.{0,80}"
-    r"|(?:Chapter|Part)\s+[0-9IVXLC]+(?:[ .:—-].{0,80})?)\s*$",
+# 纯文本章节标题（只在小说导入时识别）：「第一章 港口」「第十二回」「Chapter 3: Storm」「Part II」。
+# 罗马数字写成严格形式，且其后不能紧跟字母，避免 "Part civil…" 里的 civil 被当成数字。
+_CHAPTER_ZH = re.compile(r"^第[零〇一二三四五六七八九十百千万两0-9０-９]+[章节卷部回](?P<title>.*)$")
+_CHAPTER_EN = re.compile(
+    r"^(?:chapter|part|book)\s+(?:\d+|(?=[ivxlc])c{0,3}(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3}))(?![a-z0-9])(?P<title>.*)$",
     re.IGNORECASE,
 )
+_CHAPTER_MAX_CHARS = 60
+# 标题里出现这些句读就是正文句子（「第三回合开始时，所有玩家……。」），不是章节标题。
+_ZH_SENTENCE_MARKS = frozenset("，。！？；…")
 _SENTENCE = re.compile(r"(?<=[。！？!?；;])|(?<=\.)\s")
 
 
@@ -97,20 +102,36 @@ def _split_long(paragraph: str, limit: int) -> list[str]:
     return out
 
 
-def _split_sections(text: str) -> list[tuple[tuple[str, ...], list[str]]]:
-    """按 #..#### 标题切节，记 section_path；空节丢弃。"""
+def _chapter_heading(line: str) -> str | None:
+    """纯文本行是不是章节标题；是则返回标题。标题要短、不带句读，正文句子不会被吞成标题。"""
+    text = line.strip()
+    if not text or len(text) > _CHAPTER_MAX_CHARS:
+        return None
+    zh = _CHAPTER_ZH.match(text)
+    if zh is not None:
+        title = zh.group("title")
+        return None if any(c in _ZH_SENTENCE_MARKS for c in title) or title.rstrip().endswith((".", "!", "?")) else text
+    en = _CHAPTER_EN.match(text)
+    if en is not None:
+        title = en.group("title").rstrip()
+        return None if title.endswith((".", "!", "?", ";")) or any(c in _ZH_SENTENCE_MARKS for c in title) else text
+    return None
+
+
+def _split_sections(text: str, *, chapters: bool = False) -> list[tuple[tuple[str, ...], list[str]]]:
+    """按 #..#### 标题切节，记 section_path；空节丢弃。``chapters``：另认纯文本章节标题（小说导入）。"""
     sections: list[tuple[tuple[str, ...], list[str]]] = []
     path: list[tuple[int, str]] = []
     cur: list[str] = []
     cur_path: tuple[str, ...] = ()
     for line in text.replace("\r\n", "\n").split("\n"):
         m = _HEADING.match(line)
-        chapter = _CHAPTER.match(line)
-        if chapter and not m:
+        chapter = _chapter_heading(line) if chapters and not m else None
+        if chapter is not None:
             if any(x.strip() for x in cur):
                 sections.append((cur_path, cur))
-            path = [(1, chapter.group(1))]
-            cur_path = (chapter.group(1),)
+            path = [(1, chapter)]
+            cur_path = (chapter,)
             cur = []
         elif m:
             if any(x.strip() for x in cur):
@@ -145,11 +166,11 @@ def _pack_body(body: str, limit: int) -> list[str]:
     return out
 
 
-def split_chunks(text: str, *, limit: int = 2000) -> list[ChunkSpec]:
-    """1) 按 #..#### 标题切节并记 section_path；2) 节 > limit → 按空行段落累加，单段 > limit → 按句切；
-    3) 块前缀 section_path（不计入 limit）。"""
+def split_chunks(text: str, *, limit: int = 2000, chapters: bool = False) -> list[ChunkSpec]:
+    """1) 按 #..#### 标题切节并记 section_path（``chapters`` 时另认「第一章」这类纯文本章节标题，只给小说用）；
+    2) 节 > limit → 按空行段落累加，单段 > limit → 按句切；3) 块前缀 section_path（不计入 limit）。"""
     out: list[ChunkSpec] = []
-    for sec_path, lines in _split_sections(text):
+    for sec_path, lines in _split_sections(text, chapters=chapters):
         for body in _pack_body("\n".join(lines).strip(), limit):
             out.append(ChunkSpec(index=len(out), section_path=sec_path, body=body))
     return out
@@ -198,7 +219,7 @@ class RulebookImportService(BaseService):
         pdf: PdfTextExtractor | None = None,
         files: FileStore | None = None,
         allow_pdf: bool | None = None,
-        source_kind: Literal["rulebook", "novel"] = "rulebook",
+        source_kind: SourceKind = "rulebook",
     ) -> ImportJob:
         config = config or ImportConfig()
         ext = check_upload(filename, data, config, allow_pdf=allow_pdf)
@@ -216,7 +237,9 @@ class RulebookImportService(BaseService):
                 obj = None
             if isinstance(obj, dict) and "fireside_exchange" in obj:
                 raise invalid("这是 Fireside 交换文档，请用模组加载入口", {"filename": filename})
-        specs = await asyncio.to_thread(split_chunks, text, limit=config.chunk_max_chars)
+        specs = await asyncio.to_thread(
+            split_chunks, text, limit=config.chunk_max_chars, chapters=source_kind == "novel"
+        )
         if not specs:
             raise invalid("文件里没有可以读取的文字", {"filename": filename})
         mode: ImportMode = "merge" if into_world_id else "new_world"
@@ -231,8 +254,8 @@ class RulebookImportService(BaseService):
             mime=mime,
             allow_pdf=pdf_allowed,
             title=name,
+            source_kind=source_kind,
         )
-        job = replace(job, policy_snapshot=PolicySnapshot(allow_pdf=pdf_allowed, source_kind=source_kind))
         if into_world_id:
             await self.world_service.get_world(into_world_id)
             world_id = into_world_id
@@ -255,7 +278,9 @@ class RulebookImportService(BaseService):
             ]
         )
         self.import_common_service.progress(job, "parsing")
-        logger.info("rulebook import started job=%s world=%s chunks=%d", job.id, world_id, len(specs))
+        logger.info(
+            "rulebook import started job=%s world=%s source=%s chunks=%d", job.id, world_id, source_kind, len(specs)
+        )
         return job
 
 

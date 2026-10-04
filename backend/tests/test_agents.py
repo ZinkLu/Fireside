@@ -187,8 +187,26 @@ def test_templates_and_model_defaults(client, sample):  # D-057：llm 只管提�
     assert saved.status_code == 200 and saved.json()["configured"]["default"] == "test:default"
     # 角色模板：每个角色一份，带可选技能清单
     templates = {t["role"]: t for t in client.get(f"{API}/agent-templates").json()}
-    assert set(templates) == {"actor", "director", "narrator", "summarizer", "direction_assistant", "driver"}
+    assert set(templates) == {
+        "actor",
+        "director",
+        "narrator",
+        "summarizer",
+        "direction_assistant",
+        "driver",
+        "authoring_assistant",
+    }
     assert templates["actor"]["harness"]["spill"] and templates["actor"]["harness"]["compact"]
+    # 创作助手只有模板（模型与系统提示词）：没有工具、技能与命门幕模型，也没有剧本档案
+    assistant = templates["authoring_assistant"]
+    assert assistant["effective_tools"] == [] and assistant["skills_available"] == []
+    assert client.put(f"{API}/agent-templates/authoring_assistant", json={"tools": ["search_facts"]}).status_code == 400
+    assert (
+        client.put(f"{API}/agent-templates/authoring_assistant", json={"key_act_model": "test:default"}).status_code
+        == 400
+    )
+    assert "authoring_assistant" not in {a["role"] for a in client.get(f"{API}/channels/{cid}/agents").json()}
+    assert client.put(f"{API}/channels/{cid}/agents", json={"role": "authoring_assistant"}).status_code in (400, 422)
     t = client.put(
         f"{API}/agent-templates/actor",
         json={"model": "test:default", "system_prompt": "所有角色都说短句。", "harness": {"spill_over_chars": 4000}},

@@ -188,6 +188,12 @@ async def timeline_service(c: Container = Depends(get_container)) -> TimelineSer
     return await c.load(TimelineService)
 
 
+async def theme_service(c: Container = Depends(get_container)) -> ThemeService:
+    from fireside_theme.application import ThemeService
+
+    return await c.load(ThemeService)
+
+
 async def channel_service(c: Container = Depends(get_container)) -> ChannelService:
     from fireside_channel.application import ChannelService
 
@@ -398,6 +404,12 @@ async def importer_registry(c: Container = Depends(get_container)) -> ImporterRe
     return await c.load(ImporterRegistry)
 
 
+async def authoring_service(c: Container = Depends(get_container)) -> AuthoringService:
+    from fireside_authoring.application import AuthoringService
+
+    return await c.load(AuthoringService)
+
+
 async def act_service(c: Container = Depends(get_container)) -> ActService:
     from fireside_rehearsal.application import ActService
 
@@ -470,15 +482,3 @@ def ensure_view_channel(view: View, channel_id: str) -> None:
 
 
 __all__ = ["DomainError", "ErrorCode", "View", "author_view", "get_container", "read", "view_dep", "write"]
-
-
-async def theme_service(c: Container = Depends(get_container)) -> ThemeService:
-    from fireside_theme.application import ThemeService
-
-    return await c.load(ThemeService)
-
-
-async def authoring_service(c: Container = Depends(get_container)) -> AuthoringService:
-    from fireside_authoring.application import AuthoringService
-
-    return await c.load(AuthoringService)

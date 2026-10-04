@@ -5,6 +5,7 @@ import { useId, useState } from "react";
 import { useFacts, useGraph } from "../../entities/world";
 import { useMediaUrl } from "../../shared/api/useMediaUrl";
 import { QueryState } from "../../shared/ui/QueryState";
+import { Icon } from "../../shared/ui/Icon";
 
 const MARKS: Record<EntityKind, string> = { character: "人", place: "地", item: "物", faction: "群", concept: "念" };
 const PREDICATES: Record<string, string> = {
@@ -57,15 +58,15 @@ export function EntityWiki({ entity, entities, branchId, channelId, asSeat, laye
   const entityLink = (id: string) => {
     const target = entities.find((item) => item.id === id);
     const name = names.get(id) ?? graph.data?.nodes.find((node) => node.id === id)?.name ?? "已收起的档案";
-    return target && target.id !== entity.id ? <Button type="button" className="entity-wiki-text-link" onClick={() => { onSelect(id); }}>{name}<span aria-hidden>↗</span></Button> : <strong>{name}</strong>;
+    return target && target.id !== entity.id ? <Button type="button" className="entity-wiki-text-link" onClick={() => { onSelect(id); }}>{name}<Icon name="chevron" size={12} /></Button> : <strong>{name}</strong>;
   };
   return <article className="entity-wiki-article" aria-labelledby={`${prefix}-title`}>
     <header className="entity-wiki-hero">
       <div className="entity-wiki-hero-main">
         <EntityWikiAvatar entity={entity} portrait />
         <div className="entity-wiki-identity">
-          <div className="entity-wiki-eyebrow"><span>{terms.entityKind[entity.kind]}档案</span><span>{layer === "channel" ? "继承自世界 Wiki" : "世界 Wiki"}</span></div>
           <h3 id={`${prefix}-title`}>{entity.name}</h3>
+          <p className="entity-wiki-type">{terms.entityKind[entity.kind]}档案</p>
           {entity.aliases.length ? <div className="entity-wiki-aliases"><span>别名</span>{entity.aliases.map((alias, i) => <span key={`${alias}-${String(i)}`}>{alias}</span>)}</div> : null}
         </div>
         {onEdit ? <Button className="entity-wiki-edit" onClick={onEdit}>{layer === "channel" ? "编辑基础档案" : "编辑档案"}</Button> : <span className="entity-wiki-readonly">只读</span>}
@@ -91,7 +92,7 @@ export function EntityWiki({ entity, entities, branchId, channelId, asSeat, laye
           <div className="entity-wiki-section-title"><h4>相关设定</h4><span>{layer === "channel" ? "当前平行线生效" : "世界基础设定"}</span></div>
           <QueryState q={facts} loading="正在加载相关设定…">{() => relatedFacts.length ? <>
             <ol className="entity-wiki-facts">{(allFacts ? relatedFacts : relatedFacts.slice(0, 5)).map((fact) => <li key={fact.id}>
-              <div className="entity-wiki-fact-meta">{author ? <span className={fact.layer === "channel" ? "entity-wiki-overlay-mark" : ""}>{fact.layer === "channel" ? "Overlay" : "世界"}</span> : null}{typeof fact.born_depth === "number" ? <span>{actDepthLabel(fact.born_depth)}</span> : null}{author && fact.knowledge.scope === "secret" ? <span>部分人物知情</span> : null}</div>
+              <div className="entity-wiki-fact-meta">{author ? <span className={fact.layer === "channel" ? "entity-wiki-overlay-mark" : ""}>{fact.layer === "channel" ? "剧本设定" : "世界基础"}</span> : null}{typeof fact.born_depth === "number" ? <span>{actDepthLabel(fact.born_depth)}</span> : null}{author && fact.knowledge.scope === "secret" ? <span>部分人物知情</span> : null}</div>
               <p>{fact.statement}</p>
               {fact.tags.length ? <div className="entity-wiki-tags">{fact.tags.map((tag) => <span key={tag}>{tag}</span>)}</div> : null}
             </li>)}</ol>
@@ -103,8 +104,8 @@ export function EntityWiki({ entity, entities, branchId, channelId, asSeat, laye
       <aside className="entity-wiki-aside" id={`${prefix}-relations`}>
         <div className="entity-wiki-section-title"><h4>关系与状态</h4><span>{graph.isSuccess ? relationships.length : "—"}</span></div>
         <QueryState q={graph} loading="正在加载关系…">{() => relationships.length ? <ul className="entity-wiki-relations">{relationships.map((edge) => <li key={edge.fact_id}>
-          <div className="entity-wiki-relation-meta"><span>{PREDICATES[edge.predicate] ?? edge.predicate}</span>{edge.modality === "believed" ? <span>人物认知</span> : author && edge.layer === "channel" ? <span className="entity-wiki-overlay-mark">Overlay</span> : null}</div>
-          <div className="entity-wiki-relation-parties">{edge.subject === entity.id ? null : <>{entityLink(edge.subject)}<span className="entity-wiki-direction" aria-label="指向">→</span></>}{typeof edge.object === "string" ? entityLink(edge.object) : <strong>{edge.object.literal}</strong>}</div>
+          <div className="entity-wiki-relation-meta"><span>{PREDICATES[edge.predicate] ?? edge.predicate}</span>{edge.modality === "believed" ? <span>人物认知</span> : author && edge.layer === "channel" ? <span className="entity-wiki-overlay-mark">剧本设定</span> : null}</div>
+          <div className="entity-wiki-relation-parties">{edge.subject === entity.id ? null : <>{entityLink(edge.subject)}<span className="entity-wiki-direction" role="img" aria-label="指向"><Icon name="arrow" size={12} /></span></>}{typeof edge.object === "string" ? entityLink(edge.object) : <strong>{edge.object.literal}</strong>}</div>
           {edge.qualifier ? <p>{edge.qualifier}</p> : null}
         </li>)}</ul> : <p className="entity-wiki-missing">暂无关系或状态记录。</p>}</QueryState>
         {layer === "channel" ? <p className="entity-wiki-scope-note">档案继承自世界 Wiki；关系与设定按当前平行线展示。</p> : null}

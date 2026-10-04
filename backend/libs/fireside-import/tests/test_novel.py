@@ -15,13 +15,39 @@ from pydantic import TypeAdapter
 
 async def test_novel_chunks_preserve_every_paragraph_and_chapters():
     text = "第一章 港口\n" + "许舟住在青石港。" * 400 + "\n第二章 山路\n" + "山中旧路通往观星台。" * 300
-    chunks = split_chunks(text, limit=2000)
+    chunks = split_chunks(text, limit=2000, chapters=True)
     assert len(chunks) >= 4
     assert chunks[0].section_path == ("第一章 港口",)
     assert chunks[-1].section_path == ("第二章 山路",)
     assert "".join(x.body for x in chunks).count("许舟住在青石港。") == 400
     assert "".join(x.body for x in chunks).count("山中旧路通往观星台。") == 300
     assert max(len(x.body) for x in chunks) <= 2000
+
+
+def test_novel_chapter_headings_are_short_and_never_swallow_sentences():
+    text = "\n".join(
+        [
+            "第一章 港口",
+            "许舟住在青石港。",
+            "第三回合开始时，所有人重新落座。",
+            "第一部分装备在开局时发放。",
+            "Chapter 2: The Storm",
+            "雨下了一夜。",
+            "Part 2 of the story begins at dawn.",
+            "Part civil war never ended",
+            "第十二回 宝玉初试云雨情",
+            "灯塔亮了。",
+        ]
+    )
+    chunks = split_chunks(text, chapters=True)
+    assert [c.section_path for c in chunks] == [
+        ("第一章 港口",),
+        ("Chapter 2: The Storm",),
+        ("第十二回 宝玉初试云雨情",),
+    ]
+    body = "".join(c.body for c in chunks)
+    for sentence in ("第三回合开始时", "第一部分装备", "Part 2 of the story", "Part civil war"):
+        assert sentence in body
 
 
 async def test_novel_source_kind_and_entity_excerpt_survive_restart(env, extractor_cls):

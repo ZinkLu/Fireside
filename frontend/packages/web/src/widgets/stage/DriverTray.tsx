@@ -27,14 +27,14 @@ function DirectionEditor({ detail, seats, nameOf, locked }: { detail: ActDetail;
   const dirty = text !== detail.record.direction.text || granularity !== detail.record.direction.granularity || present.join() !== detail.record.present_seat_ids.join();
   return (
     <fieldset className="direction-editor" disabled={locked}>
-      <legend>这一幕的{terms.direction.label}</legend>
+      <legend className="stage-sr-only">方向与在场角色</legend>
       <Select
         aria-label="方向粒度"
         value={granularity}
         options={[{ value: "intent", label: terms.direction.intent }, { value: "scene", label: terms.direction.scene }]}
         onChange={setGranularity}
       />
-      <Field label="本幕方向" hint="席位上的角色看不见方向">
+      <Field label="本幕方向" hint="仅作者可见">
         <TextArea value={text} onChange={setText} rows={3} />
       </Field>
       <DialogueHint text={text} />
@@ -83,9 +83,8 @@ export function DriverTray({ detail, seats, nameOf, screenSubIds }: { detail: Ac
 
   return (
     <section className="driver-tray" aria-label="驱动席">
-      <div className="section-heading"><h2>驱动席</h2></div>
-      <ReminderList actId={actId} reminders={detail.reminders} />
-      <DirectionEditor key={actId} detail={detail} seats={seats} nameOf={nameOf} locked={Boolean(activeRun)} />
+      <div className="section-heading"><h2>当前草稿</h2><small>本幕花费 {usageCost(usage)}</small></div>
+      {detail.record.direction.text ? <p className="stage-direction-preview">{detail.record.direction.text}</p> : null}
 
       {activeRun ? (
         <div className="run-status" role="status">
@@ -95,19 +94,21 @@ export function DriverTray({ detail, seats, nameOf, screenSubIds }: { detail: Ac
           </p>
           {awaitingSeat ? (
             <p>
-              轮到 {seatName(awaitingSeat)}（人）出手：
-              <Button onClick={() => { r.skip.mutate({ runId: activeRun.id, seatId: awaitingSeat, mode: "skip" }); }}>跳过（这回合不说话）</Button>{" "}
-              <Button onClick={() => { r.skip.mutate({ runId: activeRun.id, seatId: awaitingSeat, mode: "let_agent" }); }}>让 Agent 代演这一回合</Button>{" "}
+              等待 {seatName(awaitingSeat)} 提交：
+              <Button loading={r.skip.isPending} onClick={() => { r.skip.mutate({ runId: activeRun.id, seatId: awaitingSeat, mode: "skip" }); }}>跳过此回合</Button>{" "}
+              <Button loading={r.skip.isPending} onClick={() => { r.skip.mutate({ runId: activeRun.id, seatId: awaitingSeat, mode: "let_agent" }); }}>由 AI 代演此回合</Button>{" "}
               {awaitingSeatObj?.occupant.kind === "human" && awaitingSeatObj.occupant.principal_id === me?.principal.id ? (
                 <Button onClick={() => void enter(awaitingSeatObj, nameOf(awaitingSeatObj))}>切换到该席位</Button>
               ) : null}
             </p>
           ) : null}
         </div>
-      ) : (
-        <p>
+      ) : null}
+
+      <div className="composer-actions">
+        {!activeRun ? <>
           <Button
-            className="button-primary"
+            className={detail.record.summary ? undefined : "button-primary"}
             loading={m.run.isPending}
             disabledReason={actBlockerReason(detail, "run")}
             cost={quote(quoteQ.data ?? detail.quote)}
@@ -116,22 +117,30 @@ export function DriverTray({ detail, seats, nameOf, screenSubIds }: { detail: Ac
             继续推演
           </Button>{" "}
           {lastRun?.status === "failed" ? <small>上次推演失败，可以重试。</small> : null}
-        </p>
-      )}
+        </> : null}
+        {detail.record.summary ? <Button onClick={() => { setSummaryOpen(true); }}>查看总结</Button> : <Button loading={m.summary.isPending} disabled={Boolean(activeRun)} onClick={() => { m.summary.mutate(); }}>生成总结</Button>}
+        <Button className={detail.record.summary ? "button-primary" : undefined} loading={m.commit.isPending} disabledReason={actBlockerReason(detail, "commit")} onClick={() => { m.commit.mutate(); }}>{terms.commit}</Button>
+      </div>
+      {m.summary.data ? <p><TaskStatus taskId={m.summary.data.task_id} label="总结" /></p> : null}
+      <ReminderList actId={actId} reminders={detail.reminders} />
 
-      <Collapsible className="composer-tools" summary={<>介入这一幕 <small>旁白、私下对话与递话</small></>}>
-      <Field label={`${terms.narrator}…`}>
+      <Collapsible className="composer-tools" summary={<><span>调整方向与在场角色</span><small>{detail.record.present_seat_ids.length} 位在场</small></>}>
+        <DirectionEditor key={actId} detail={detail} seats={seats} nameOf={nameOf} locked={Boolean(activeRun)} />
+      </Collapsible>
+
+      <Collapsible className="composer-tools" summary={<><span>旁白与私下对话</span>{subIds.length ? <small>{subIds.length} 段对话</small> : null}</>}>
+      <Field label={terms.narrator}>
         <TextInput value={narration} onChange={setNarration} />{" "}
+      </Field>
         <Button disabled={!narration.trim()} loading={m.narrate.isPending} onClick={() => { m.narrate.mutate(narration, { onSuccess: () => { setNarration(""); } }); }}>
           写下旁白
         </Button>
-      </Field>
 
       <OpenSubChannelForm actId={actId} seats={seats} nameOf={nameOf} driverSeatId={driverSeat?.id} onOpened={(id) => { setOpenedSubs((l) => [...l, id]); }} />
-      </Collapsible>
       {subIds.map((id) => (
         <SubChannelItem key={id} id={id} actId={actId} seatName={seatName} />
       ))}
+      </Collapsible>
 
       {requests.length ? (
         <div>
@@ -140,24 +149,14 @@ export function DriverTray({ detail, seats, nameOf, screenSubIds }: { detail: Ac
         </div>
       ) : null}
 
-      <div className="composer-actions">
-        {detail.record.summary ? (
-          <Button className="button-primary" onClick={() => { setSummaryOpen(true); }}>查看总结</Button>
-        ) : (
-          <Button className="button-primary" loading={m.summary.isPending} disabled={Boolean(activeRun)} onClick={() => { m.summary.mutate(); }}>生成总结</Button>
-        )}{" "}
+      <Collapsible className="composer-tools" summary="重推或弃掉草稿"><div className="composer-actions">
         <Button loading={m.redo.isPending} disabledReason={actBlockerReason(detail, "redo")} onClick={() => { m.redo.mutate(); }}>
           重推这一幕
-        </Button>{" "}
-        <Button loading={m.commit.isPending} disabledReason={actBlockerReason(detail, "commit")} onClick={() => { m.commit.mutate(); }}>
-          {terms.commit}
         </Button>{" "}
         <Button loading={m.discard.isPending} onClick={() => { setDiscardOpen(true); }}>
           弃掉这一幕
         </Button>
-      </div>
-      {m.summary.data ? <p><TaskStatus taskId={m.summary.data.task_id} label="总结" /></p> : null}
-      <p><small>本幕花费 {usageCost(usage)}</small></p>
+      </div></Collapsible>
       {summaryOpen ? <SummaryOverlay detail={detail} open onClose={() => { setSummaryOpen(false); }} /> : null}
       <Dialog open={discardOpen} onClose={() => { setDiscardOpen(false); }} title="弃掉这一幕草稿？" footer={<><Button onClick={() => { setDiscardOpen(false); }}>取消</Button><Button loading={m.discard.isPending} onClick={() => { m.discard.mutate(undefined, { onSuccess: () => { setDiscardOpen(false); } }); }}>弃掉草稿</Button></>}>
         <p>这一幕不会写进故事线。之前定稿的幕会保留，已经产生的推演花费不会退回。</p>

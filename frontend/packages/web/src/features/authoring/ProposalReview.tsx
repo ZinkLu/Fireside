@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { useEntities } from "../../entities/world";
 import { useAction } from "../../shared/api/useAction";
 import { errorText } from "../../shared/i18n/errors";
+import { Icon } from "../../shared/ui/Icon";
 import { useAuthoringClient, worldChangeKeys } from "./api";
 import { useAuthoring, useAuthoringDismiss } from "./context";
 import { latestProposal, operationChanges, operationLabels, proposalPrompt, safeCitationUrl } from "./model";
@@ -16,7 +17,7 @@ export function AuthoringSources({ citations, worldId }: { citations: AuthoringC
   return <Collapsible summary={`参考资料 · ${String(citations.length)}`}><ul className="authoring-sources">{citations.map((source, index) => {
     const url = safeCitationUrl(source.url);
     return <li key={`${source.kind}-${source.id}-${String(index)}`}>
-      {url ? <a href={url} target="_blank" rel="noopener noreferrer">{source.label} ↗</a> : source.kind === "entity" ? <Link onClick={dismiss} to={`/worlds/${worldId}?tab=entities&entity=${encodeURIComponent(source.id)}`}>{source.label}</Link> : <strong>{source.label}</strong>}
+      {url ? <a href={url} target="_blank" rel="noopener noreferrer" title="在新标签页打开">{source.label} <Icon name="arrow" size={14} style={{ transform: "rotate(-45deg)", verticalAlign: "middle" }} /></a> : source.kind === "entity" ? <Link onClick={dismiss} to={`/worlds/${worldId}?tab=entities&entity=${encodeURIComponent(source.id)}`}>{source.label}</Link> : <strong>{source.label}</strong>}
       {source.excerpt ? <blockquote>{source.excerpt}</blockquote> : null}
     </li>;
   })}</ul></Collapsible>;
@@ -31,7 +32,7 @@ function ProposalEditor({ proposal, onClose, onSaved }: { proposal: AuthoringPro
   const patchProfile = (index: number, profile: NonNullable<AuthoringOperation["profile"]>, update: NonNullable<AuthoringOperation["profile"]>) => { patch(index, { profile: { ...profile, ...update } }); };
   const save = useAction(() => client.PATCH<AuthoringProposal>(`/authoring/proposals/${proposal.id}`, { body: { operations, expected_revision: proposal.revision } }), { invalidate: worldChangeKeys(proposal.world_id), onSuccess: onSaved, onError: () => true });
   return <Dialog open onClose={() => { if (!save.isPending) onClose(); }} title="编辑变更提案" footer={<><Button onClick={onClose} disabled={save.isPending}>取消</Button><Button className="button-primary" loading={save.isPending} onClick={() => { save.mutate(); }}>保存提案</Button></>}>
-    <p className="authoring-hint">保存后仍需采纳，才会写入世界 Wiki。</p><div className="world-form">{operations.map((operation, index) => <section className="authoring-build-card" key={index}><h3>{index + 1}. {operationLabels[operation.action]}</h3>
+    <p className="authoring-hint">保存后仍需采纳，才会写入世界 Wiki。</p><div className="world-form">{operations.map((operation, index) => <section className="authoring-edit-operation" key={index}><h3>{operationLabels[operation.action]}</h3>
       {operation.name !== undefined && operation.name !== null ? <Field label="名称"><TextInput value={operation.name} onChange={(name) => { patch(index, { name }); }} maxLength={120} /></Field> : null}
       {operation.summary !== undefined && operation.summary !== null ? <Field label="简介"><TextArea value={operation.summary} onChange={(summary) => { patch(index, { summary }); }} rows={4} /></Field> : null}
       {operation.statement !== undefined && operation.statement !== null ? <Field label="设定正文"><TextArea value={operation.statement} onChange={(statement) => { patch(index, { statement }); }} rows={4} /></Field> : null}

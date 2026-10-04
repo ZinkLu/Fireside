@@ -7,6 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from fireside_import.domain.job import SourceKind
+
 PREDICATES: tuple[str, ...] = (
     "located_in",
     "status_is",
@@ -42,7 +44,7 @@ EntityKindLit = Literal["character", "place", "item", "faction", "concept"]
 
 @dataclass(frozen=True, kw_only=True)
 class ExtractionContext:
-    source_kind: Literal["rulebook", "novel"] = "rulebook"
+    source_kind: SourceKind = "rulebook"
     world_name: str = ""
     known_entities: tuple[str, ...] = ()
     predicates: tuple[str, ...] = PREDICATES

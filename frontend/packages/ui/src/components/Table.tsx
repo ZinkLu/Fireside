@@ -19,7 +19,7 @@ export function Table<T>({ columns, rows, rowKey, empty }: TableProps<T>) {
       <thead>
         <tr>
           {columns.map((c) => (
-            <th key={c.key}>{c.header}</th>
+            <th key={c.key} scope="col">{c.header}</th>
           ))}
         </tr>
       </thead>

@@ -33,10 +33,10 @@ export function HandTray({ detail, seats, nameOf }: { detail: AnyActDetail | und
   const name = seat ? nameOf(seat) : viewMode.displayName;
   const progressName = progress ? nameOf(seats.find((s) => s.id === progress.seatId)) : undefined;
   return (
-    <section className="hand-tray panel" aria-label="出手">
+    <section className="hand-tray" aria-label="出手">
       <h3>{name} · 当前席位</h3>
-      {detail?.act.status === "committed" ? <p>本幕已定稿，等待驱动席开幕。</p> : !activeRun && !myTurn ? <p>{detail?.runs.length ? "本轮已结束，等待驱动席继续推演或生成总结。" : "本幕尚未开始推演。"}</p> : null}
-      {activeRun && !myTurn ? <p>{progressName ? `${progressName}在出手…` : "还没轮到你"}</p> : null}
+      {!detail ? <p>尚未开幕，等待作者创建下一幕。</p> : detail.act.status === "committed" ? <p>本幕已定稿，等待驱动席开幕。</p> : !activeRun && !myTurn ? <p>{detail.runs.length ? "本轮已结束，等待驱动席继续推演或生成总结。" : "本幕尚未开始推演。"}</p> : null}
+      {activeRun && !myTurn ? <p>{progressName ? `${progressName}在出手…` : "等待其他角色完成回合…"}</p> : null}
       {myTurn && runId ? (
         <div>
           <h4>轮到你</h4>

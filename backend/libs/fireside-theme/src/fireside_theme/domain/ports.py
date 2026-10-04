@@ -1,4 +1,8 @@
-"""主题持久化与公开故事投影端口；领域不依赖 Web、ORM 或其他业务包。"""
+"""主题持久化端口与故事素材端口；领域不依赖 Web、ORM 或其他业务包。
+
+``ThemeContextSource`` 不是仓储：它要跨剧本、世界与时间线取"所有席位都看得见的公共内容"，
+可见性由 channel 包裁决，所以实现在组合层（``fireside_server``），由组合根绑定。
+"""
 
 import logging
 from collections.abc import Sequence
@@ -24,8 +28,10 @@ class StoryThemeRepository(Protocol):
     async def replace(self, theme: StoryTheme, *, expected_revision: int) -> bool: ...
 
 
-class ThemeContextRepository(Protocol):
-    async def get(self, channel_id: str) -> ThemeContext | None: ...
+class ThemeContextSource(Protocol):
+    async def get(self, channel_id: str) -> ThemeContext | None:
+        """故事名、世界简介与近期公共叙事；故事不存在时返回 None。"""
+        ...
 
 
 class ThemeRepos(Repositories, Protocol):
@@ -33,5 +39,3 @@ class ThemeRepos(Repositories, Protocol):
     def theme_templates(self) -> ThemeTemplateRepository: ...
     @property
     def story_themes(self) -> StoryThemeRepository: ...
-    @property
-    def theme_contexts(self) -> ThemeContextRepository: ...

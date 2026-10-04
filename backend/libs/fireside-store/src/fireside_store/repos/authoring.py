@@ -1,19 +1,22 @@
-"""短事务持久化创作会话；所有读取重新载入避免 ORM 身份缓存掩盖冲突。"""
+"""创作会话、消息与提案的 ORM 仓储，只返回领域对象。
+
+提案的状态变更是条件 UPDATE（仍是 pending 且版本号没变才写），并发的另一份改动不会被静默覆盖。
+读取带 ``populate_existing``：同一会话里先读后改再读时，拿到的是库里的最新值而不是身份映射里的旧对象。
+"""
 
 import logging
 
-from fireside_authoring.domain.model import AuthoringMessage, AuthoringSession, Proposal
-from sqlalchemy import select
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from fireside_authoring.domain.model import AuthoringMessage, AuthoringSession, Proposal, ProposalStatus
+from sqlalchemy import select, update
 
 from fireside_store.entities.authoring import AuthoringMessageEntity, AuthoringProposalEntity, AuthoringSessionEntity
-from fireside_store.orm.repository import BaseRepository
+from fireside_store.orm.repository import BaseEntityRepository
 
 logger = logging.getLogger(__name__)
 
 
-class SqlAuthoringRepository(BaseRepository):
-    async def get_session(self, session_id: str) -> AuthoringSession | None:
+class SqlAuthoringSessionRepository(BaseEntityRepository[AuthoringSessionEntity]):
+    async def get(self, session_id: str) -> AuthoringSession | None:
         row = (
             await self._execute(
                 select(AuthoringSessionEntity)
@@ -23,7 +26,7 @@ class SqlAuthoringRepository(BaseRepository):
         ).scalar_one_or_none()
         return row.to_domain() if row else None
 
-    async def sessions_for_world(self, world_id: str) -> tuple[AuthoringSession, ...]:
+    async def by_world(self, world_id: str) -> tuple[AuthoringSession, ...]:
         rows = await self._execute(
             select(AuthoringSessionEntity)
             .where(AuthoringSessionEntity.world_id == world_id)
@@ -32,23 +35,19 @@ class SqlAuthoringRepository(BaseRepository):
         )
         return tuple(row.to_domain() for row in rows.scalars())
 
-    async def save_session(self, session: AuthoringSession) -> None:
-        values = self._columns(
-            AuthoringSessionEntity,
-            id=session.id,
-            world_id=session.world_id,
-            updated_at=session.updated_at,
-            data=session,
-        )
-        stmt = sqlite_insert(AuthoringSessionEntity).values(values)
+    async def add(self, session: AuthoringSession) -> None:
+        await self._add_entity(AuthoringSessionEntity.from_domain(session))
+
+    async def save(self, session: AuthoringSession) -> None:
         await self._execute(
-            stmt.on_conflict_do_update(
-                index_elements=["id"],
-                set_={"updated_at": stmt.excluded.updated_at, "data_json": stmt.excluded.data_json},
-            )
+            update(AuthoringSessionEntity)
+            .where(AuthoringSessionEntity.id == session.id)
+            .values(title=session.title, updated_at=session.updated_at)
         )
 
-    async def messages_for_session(self, session_id: str) -> tuple[AuthoringMessage, ...]:
+
+class SqlAuthoringMessageRepository(BaseEntityRepository[AuthoringMessageEntity]):
+    async def by_session(self, session_id: str) -> tuple[AuthoringMessage, ...]:
         rows = await self._execute(
             select(AuthoringMessageEntity)
             .where(AuthoringMessageEntity.session_id == session_id)
@@ -57,14 +56,12 @@ class SqlAuthoringRepository(BaseRepository):
         )
         return tuple(row.to_domain() for row in rows.scalars())
 
-    async def add_message(self, message: AuthoringMessage) -> None:
-        await self._execute(
-            sqlite_insert(AuthoringMessageEntity).values(
-                self._columns(AuthoringMessageEntity, id=message.id, session_id=message.session_id, data=message)
-            )
-        )
+    async def add(self, message: AuthoringMessage) -> None:
+        await self._add_entity(AuthoringMessageEntity.from_domain(message))
 
-    async def get_proposal(self, proposal_id: str) -> Proposal | None:
+
+class SqlAuthoringProposalRepository(BaseEntityRepository[AuthoringProposalEntity]):
+    async def get(self, proposal_id: str) -> Proposal | None:
         row = (
             await self._execute(
                 select(AuthoringProposalEntity)
@@ -74,7 +71,7 @@ class SqlAuthoringRepository(BaseRepository):
         ).scalar_one_or_none()
         return row.to_domain() if row else None
 
-    async def proposals_for_session(self, session_id: str) -> tuple[Proposal, ...]:
+    async def by_session(self, session_id: str) -> tuple[Proposal, ...]:
         rows = await self._execute(
             select(AuthoringProposalEntity)
             .where(AuthoringProposalEntity.session_id == session_id)
@@ -83,25 +80,41 @@ class SqlAuthoringRepository(BaseRepository):
         )
         return tuple(row.to_domain() for row in rows.scalars())
 
-    async def save_proposal(self, proposal: Proposal) -> None:
-        values = self._columns(
-            AuthoringProposalEntity,
-            id=proposal.id,
-            world_id=proposal.world_id,
-            session_id=proposal.session_id,
-            data=proposal,
-        )
-        stmt = sqlite_insert(AuthoringProposalEntity).values(values)
-        await self._execute(
-            stmt.on_conflict_do_update(index_elements=["id"], set_={"data_json": stmt.excluded.data_json})
-        )
-
-    async def proposals_for_world(self, world_id: str) -> tuple[Proposal, ...]:
+    async def by_world(
+        self, world_id: str, *, status: ProposalStatus | None = None, limit: int = 100
+    ) -> tuple[Proposal, ...]:
+        stmt = select(AuthoringProposalEntity).where(AuthoringProposalEntity.world_id == world_id)
+        if status is not None:
+            stmt = stmt.where(AuthoringProposalEntity.status == status)
         rows = await self._execute(
-            select(AuthoringProposalEntity)
-            .where(AuthoringProposalEntity.world_id == world_id)
-            .order_by(AuthoringProposalEntity.id.desc())
-            .limit(100)
-            .execution_options(populate_existing=True)
+            stmt.order_by(AuthoringProposalEntity.id.desc()).limit(limit).execution_options(populate_existing=True)
         )
         return tuple(row.to_domain() for row in rows.scalars())
+
+    async def add(self, proposal: Proposal) -> None:
+        await self._add_entity(AuthoringProposalEntity.from_domain(proposal))
+
+    async def update_pending(self, proposal: Proposal, *, expected_revision: int) -> bool:
+        rows = await self._execute(
+            update(AuthoringProposalEntity)
+            .where(
+                AuthoringProposalEntity.id == proposal.id,
+                AuthoringProposalEntity.status == "pending",
+                AuthoringProposalEntity.revision == expected_revision,
+            )
+            .values(
+                status=proposal.status,
+                operations=proposal.operations,
+                revision=proposal.revision,
+                applied_operation_indexes=proposal.applied_operation_indexes,
+                result_ids=proposal.result_ids,
+                resolved_at=proposal.resolved_at,
+            )
+            .returning(AuthoringProposalEntity.id)
+        )
+        updated = rows.scalar_one_or_none() is not None
+        if not updated:
+            logger.info(
+                "authoring proposal not updated (stale) proposal=%s expected=%d", proposal.id, expected_revision
+            )
+        return updated

@@ -37,19 +37,22 @@ export function JoinPage() {
     saveGuestSession({ ...session, channelId: identity.channel_id, entityId: identity.entity_id, displayName: identity.principal.display_name });
     qc.setQueryData(["guestIdentity", session.principalId], identity);
     return identity.channel_id;
-  }, { onSuccess: (channelId) => { void navigate(`/theatre/${channelId}`, { replace: true }); } });
+  }, {
+    onSuccess: (channelId) => { void navigate(`/theatre/${channelId}`, { replace: true }); },
+    onError: () => true,
+  });
 
   if (guest?.channelId) return <Navigate replace to={`/theatre/${guest.channelId}`} />;
   const message = join.error ? isApiError(join.error) && join.error.code === "E_NOT_FOUND" ? "这个邀请已过期、已被使用或已撤回。请邀请人重新发一份。" : join.error instanceof Error && !isApiError(join.error) ? join.error.message : errorText(join.error) : null;
   return <main className="creative-page theatre-page">
-    <header className="page-header"><div><h1>接受邀请</h1><p className="page-description">加入指定角色席位，以该角色的视角参与剧本。</p></div></header>
-    <section className="panel"><div className="section-heading"><div><h2>{guest ? "邀请已接受" : "填写昵称"}</h2></div></div>
+    <header className="page-header"><h1>接受邀请</h1></header>
+    <section className="panel">{guest ? <h2>邀请已接受</h2> : null}
       <form onSubmit={(event) => { event.preventDefault(); if (guest || name.trim()) join.mutate(); }}>
-        {guest ? <p>昵称：{guest.displayName}。访客身份保存在当前标签页，刷新后可继续使用。</p> : <Field label="你的昵称" hint="最多 40 个字，可以和角色名字不同。"><TextInput value={name} onChange={setName} autoComplete="nickname" maxLength={40} autoFocus placeholder="输入昵称" required /></Field>}
+        {guest ? <p>昵称：{guest.displayName}</p> : <Field label="你的昵称" hint="最多 40 个字，可以和角色名字不同。"><TextInput value={name} onChange={setName} autoComplete="nickname" maxLength={40} autoFocus placeholder="输入昵称" required /></Field>}
         {message ? <p role="alert">{message}</p> : null}
         <Button type="submit" className="button-primary" loading={join.isPending} disabled={!guest && (!name.trim() || !token)}>{guest ? "进入剧场" : "接受邀请并进入剧场"}</Button>
       </form>
-      <p className="muted">入场后，你只会使用受邀的角色席位。这个标签页中的访客身份，不会影响其他标签页里的作者身份。</p>
+      <p className="muted">仅可使用受邀席位。访客身份保存在当前标签页，刷新可继续使用，不影响其他标签页的作者身份。</p>
     </section>
   </main>;
 }

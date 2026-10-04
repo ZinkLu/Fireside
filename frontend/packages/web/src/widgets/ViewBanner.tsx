@@ -5,15 +5,15 @@ import { useChannelScope } from "../shared/view/channelScope";
 
 export function ViewBanner() {
   const { channelId, viewMode } = useChannelScope();
-  const { exit } = useSwitchView(channelId);
+  const { exit, busy } = useSwitchView(channelId);
   if (viewMode.kind !== "seat") return null;
   const name = viewMode.displayName;
   return (
     <Banner
       tone="muted"
-      action={viewMode.locked ? <span>你是 {name}</span> : <Button onClick={() => void exit()}>{terms.backToAuthor}</Button>}
+      action={viewMode.locked ? undefined : <Button loading={busy} onClick={() => void exit()}>{terms.backToAuthor}</Button>}
     >
-      你现在坐在 <b>{name}</b> 的席位上——只看得见{name}看得见的。你不在场的私下交谈、其他线、驱动席的方向，都不在这张纸上。
+      <b>{name}</b> 的角色视图。仅显示该角色可见的内容，隐藏未参与的私下对话、其他故事线和作者方向。
     </Banner>
   );
 }

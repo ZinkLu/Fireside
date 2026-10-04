@@ -7,6 +7,7 @@ import { useMedia } from "../entities/world";
 import { useClient } from "../shared/api/client";
 import { useAction } from "../shared/api/useAction";
 import { QueryState } from "../shared/ui/QueryState";
+import { Icon } from "../shared/ui/Icon";
 
 function StyleEditor({ worldId, preset, onClose }: { worldId: string; preset: StylePreset | null; onClose: () => void }) {
   const c = useClient();
@@ -37,7 +38,7 @@ export function StylePresetsPanel({ worldId }: { worldId: string }) {
   const [deleting, setDeleting] = useState<StylePreset | null>(null);
   const setDefault = useAction((id: string | null) => c.PUT(`/worlds/${worldId}/style-presets/default`, { body: { style_preset_id: id } }), { invalidate: keys, successText: "默认画风已更新" });
   const remove = useAction((id: string) => c.DELETE(`/style-presets/${id}`), { invalidate: keys, successText: "画风已删除，已有素材会保留", onSuccess: () => { setDeleting(null); } });
-  return <section className="world-section"><div className="section-heading"><div><h3>画风管理</h3></div><Button onClick={() => { setEditing("new"); }}>＋ 新建画风</Button></div>
+  return <section className="world-section"><div className="section-heading"><div><h3>画风管理</h3></div><Button onClick={() => { setEditing("new"); }}><Icon name="plus" size={16} />新建画风</Button></div>
     <QueryState q={q}>{(presets) => presets.length ? <div className="world-style-grid">{presets.map((p) => <article className={`world-style-card${p.is_default ? " is-default" : ""}`} key={p.id}><div className="world-style-content"><div className="toolbar"><h3>{p.name}</h3>{p.is_default ? <span className="world-kind">世界默认</span> : null}</div><p>{[p.prompt_prefix, p.prompt_suffix].filter(Boolean).join(" · ") || "暂无风格描述"}</p>{p.negative ? <small>避免：{p.negative}</small> : null}<div className="world-style-actions"><Button onClick={() => { setEditing(p); }}>编辑画风</Button><Button loading={setDefault.isPending} onClick={() => { setDefault.mutate(p.is_default ? null : p.id); }}>{p.is_default ? "取消默认" : "设为默认"}</Button><Button onClick={() => { setDeleting(p); }}>删除</Button></div></div></article>)}</div> : <div className="empty-state world-empty"><h3>暂无画风</h3><Button onClick={() => { setEditing("new"); }}>新建画风</Button></div>}</QueryState>
     {editing ? <StyleEditor key={editing === "new" ? "new" : editing.id} worldId={worldId} preset={editing === "new" ? null : editing} onClose={() => { setEditing(null); }} /> : null}
     <Dialog open={Boolean(deleting)} onClose={() => { setDeleting(null); }} title={`删除「${deleting?.name ?? ""}」？`} footer={<div className="toolbar"><Button onClick={() => { setDeleting(null); }}>保留画风</Button><Button className="button-danger" loading={remove.isPending} onClick={() => { if (deleting) remove.mutate(deleting.id); }}>删除画风</Button></div>}><p>之后生成素材时将不能再选用这套画风。已经生成的图片与声音会保留。</p></Dialog>

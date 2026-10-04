@@ -1,6 +1,6 @@
 import type { Seat } from "@fireside/api-client";
 import { looksLikeDialogue, terms } from "@fireside/domain";
-import { Button, Field, MultiCheck, Select, TextArea, TextInput, Toggle } from "@fireside/ui";
+import { Button, Collapsible, Field, MultiCheck, Select, TextArea, TextInput, Toggle } from "@fireside/ui";
 import { useState } from "react";
 import { useOpenAct } from "../../features/actActions";
 
@@ -21,23 +21,24 @@ export function OpenActForm({ branchId, seats, nameOf }: { branchId: string; sea
   const open = useOpenAct(branchId);
   return (
     <fieldset className="open-act-form">
-      <legend>驱动席 · 下一幕</legend>
-
-      <Select
+      <legend className="stage-sr-only">下一幕</legend>
+      <Field label="本幕方向" hint="仅作者可见">
+        <TextArea value={text} onChange={setText} rows={3} placeholder="输入本幕要达成的目标或场景要求" />
+      </Field>
+      <DialogueHint text={text} />
+      <Collapsible className="open-act-options" summary={<><span>标题与演出设置</span><small>{present.length} 位角色在场{keyAct ? ` · ${terms.keyAct}` : ""}</small></>}>
+      <Field label="方向粒度"><Select
         aria-label="方向粒度"
         value={granularity}
         options={[{ value: "intent", label: terms.direction.intent }, { value: "scene", label: terms.direction.scene }]}
         onChange={setGranularity}
-      />
-      <Field label="本幕方向" hint="席位上的角色看不见方向">
-        <TextArea value={text} onChange={setText} rows={4} placeholder="输入本幕要达成的目标或场景要求" />
-      </Field>
-      <DialogueHint text={text} />
+      /></Field>
       <Field label="本幕标题 · 选填"><TextInput value={title} onChange={setTitle} placeholder="输入标题" /></Field>
       <Field label="在场">
         <MultiCheck options={characterSeats.map((s) => ({ value: s.id, label: nameOf(s) }))} value={present} onChange={setPresent} />
       </Field>
       <Toggle checked={keyAct} onChange={setKeyAct} label={`标为${terms.keyAct}`} />
+      </Collapsible>
       <p>
         <Button
           className="button-primary"
@@ -51,7 +52,7 @@ export function OpenActForm({ branchId, seats, nameOf }: { branchId: string; sea
             }); }
           }
         >
-          开幕 <span aria-hidden="true">→</span>
+          开幕
         </Button>
       </p>
     </fieldset>

@@ -61,16 +61,13 @@ function ExportForm({ worldId, branches, defaultBranch, allowScript }: { worldId
   return (
     <div className="stack">
       <section className="panel">
+        {allowScript ? <>
         <div className="section-heading"><div><h2>导出内容</h2></div></div>
-        <div className="card-grid">
-          {allowScript ? <Button type="button" className="choice-card" aria-pressed={kind === "script"} onClick={() => { setKind("script"); }}><strong>{terms.exportScript}</strong><p>包含世界设定和所选故事线的演出记录。</p></Button> : null}
-          <Button type="button" className="choice-card" aria-pressed={kind === "module"} onClick={() => { setKind("module"); }}><strong>{terms.exportModule}</strong><p>包含人物、地点与世界设定，不包含演出记录。</p></Button>
-        </div>
-        {kind === "script" ? <Field label="故事线" hint="默认选中正传；也可以留存任意一条平行线。"><Select value={branch} placeholder="选择故事线" options={branches.map((b) => ({ value: b.id, label: `${b.name}${b.id === defaultBranch ? " · 正传" : ""}` }))} onChange={setBranch} /></Field> : null}
-      </section>
-      <section className="panel">
-        <div className="section-heading"><div><h2>文件格式</h2></div></div>
-        <div className="card-grid">{FORMATS.map((f) => <Button key={f.value} type="button" className="choice-card" aria-pressed={format === f.value} onClick={() => { setFormat(f.value); }}><strong>{f.label}</strong><p>{f.description}</p></Button>)}</div>
+        <Field label="内容类型" hint={kind === "script" ? "包含世界设定和所选故事线的演出记录。" : "包含人物、地点与世界设定，不包含演出记录。"}><Select value={kind} disabled={working} options={[{ value: "script", label: terms.exportScript }, { value: "module", label: terms.exportModule }]} onChange={setKind} /></Field>
+        {kind === "script" ? <Field label="故事线" hint="默认选中正传；也可以留存任意一条平行线。"><Select value={branch} placeholder="选择故事线" options={branches.map((b) => ({ value: b.id, label: `${b.name}${b.id === defaultBranch && b.name !== "正传" ? " · 正传" : ""}` }))} onChange={setBranch} /></Field> : null}
+        </> : <p className="muted">包含人物、地点与世界设定，不包含演出记录。</p>}
+        <div className={allowScript ? "settings-section" : undefined}>
+        <Field label="导出格式"><Select value={format} disabled={working} options={FORMATS.map((f) => ({ value: f.value, label: `${f.label} · ${f.description}` }))} onChange={setFormat} /></Field>
         <Collapsible  summary={<>内容与素材选项</>}>
 
           <div className="stack">
@@ -83,16 +80,17 @@ function ExportForm({ worldId, branches, defaultBranch, allowScript }: { worldId
           </div>
         </Collapsible>
         <Toggle checked={polish} onChange={setPolish} label="润色成连贯的散文" description="会调用文字服务并产生花费；故事内容仍来自你的设定与演出。" />
-        <div className="toolbar"><Button className="button-primary" disabled={kind === "script" && !branch} loading={working} onClick={() => { start.mutate(); }}>生成{FORMATS.find((f) => f.value === format)?.label}</Button><span className="muted">{polish ? "已启用文字润色" : "按原始内容整理，不进行文字润色"}</span></div>
+        <div className="toolbar"><Button className="button-primary" disabled={kind === "script" && !branch} loading={working} onClick={() => { start.mutate(); }}>生成 {FORMATS.find((f) => f.value === format)?.label}</Button></div>
+        </div>
       </section>
       {jobId ? <QueryState q={job}>{(j) => <section className="panel" aria-live="polite">
         <div className="section-heading"><div><h2>{j.status === "ready" ? "导出完成" : j.status === "failed" ? "导出失败" : "正在生成文件"}</h2></div></div>
         {j.status === "failed" ? <Banner tone="danger" action={!failedPreview ? <Button onClick={() => { setFailedPreview(true); }}>打开可打印预览</Button> : undefined}>{j.error?.message ?? "生成文件时出现问题。仍可尝试打开预览，或调整选项后重新生成。"}</Banner> : null}
         {j.status === "ready" || j.status === "failed" && failedPreview ? <>
-          {j.status === "ready" && j.options?.prose_polish ? <Banner tone="muted">已对导出内容进行文字润色。</Banner> : null}
+          {j.status === "ready" && j.options?.prose_polish ? <p className="muted">此文件已进行文字润色。</p> : null}
           <div className="toolbar">{j.status === "ready" ? <a className="button-primary" href={c.url(`/exports/${j.id}/download`)} download>下载文件</a> : null}<Button disabled={!previewReady} onClick={() => frame.current?.contentWindow?.print()}>打印 / 存为 PDF</Button><a href={c.url(`/exports/${j.id}/preview`)} target="_blank" rel="noreferrer">在新窗口阅读</a><small className="muted">打印时可在浏览器中选择“存储为 PDF”。</small></div>
           <iframe key={j.id} ref={frame} className="export-preview" title="导出内容预览" src={c.url(`/exports/${j.id}/preview`)} width="100%" height="600" onLoad={() => { setPreviewReady(true); }} />
-        </> : j.status === "failed" ? null : <div className="empty-state"><p>正在生成文件，完成后会自动显示预览。</p><small>可以保留此页面地址，稍后回来查看。</small></div>}
+        </> : j.status === "failed" ? null : <p className="muted">完成后会自动显示预览；保留此页面地址可稍后查看。</p>}
       </section>}</QueryState> : null}
     </div>
   );

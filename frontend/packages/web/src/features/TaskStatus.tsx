@@ -6,7 +6,7 @@ import { useClient } from "../shared/api/client";
 import { useAction } from "../shared/api/useAction";
 
 const DONE = ["succeeded", "failed", "cancelled", "done"];
-const LABEL: Record<string, string> = { queued: "排队中", running: "进行中", succeeded: "已完成", failed: "没有成功", cancelled: "已停下", done: "已完成" };
+const LABEL: Record<string, string> = { queued: "排队中", running: "进行中", succeeded: "已完成", failed: "失败", cancelled: "已取消", done: "已完成" };
 
 export function TaskStatus({ taskId, label }: { taskId: string; label: string }) {
   const c = useClient();
@@ -17,13 +17,14 @@ export function TaskStatus({ taskId, label }: { taskId: string; label: string })
   });
   const cancel = useAction(() => c.POST<TaskResource>(`/tasks/${taskId}/cancel`), { invalidate: [["task", taskId]] });
   const t = q.data;
-  if (!t) return null;
+  if (q.isError) return <span role="alert">{label}状态加载失败。<Button onClick={() => { void q.refetch(); }}>重试</Button></span>;
+  if (!t) return <span role="status">正在加载{label}状态…</span>;
   const p = t.progress as { acts_done?: number; acts_requested?: number } | null | undefined;
   return (
-    <span>
+    <span role="status" aria-live="polite">
       {label}：{LABEL[t.status] ?? t.status}
       {p?.acts_requested ? `（${String(p.acts_done ?? 0)} / ${String(p.acts_requested)} 幕）` : ""}{" "}
-      {!DONE.includes(t.status) ? <Button loading={cancel.isPending} onClick={() => { cancel.mutate(); }}>停下</Button> : null}
+      {!DONE.includes(t.status) ? <Button loading={cancel.isPending} onClick={() => { cancel.mutate(); }}>取消任务</Button> : null}
     </span>
   );
 }

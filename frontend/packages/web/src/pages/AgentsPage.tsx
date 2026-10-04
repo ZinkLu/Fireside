@@ -26,7 +26,7 @@ function ToolCallList({ calls }: { calls: ToolCall[] }) {
       empty="没有调用工具"
       render={(t) => (
         <>
-          {toolLabel(t.name)}（{t.name}）{t.ms ? ` · ${String(t.ms)}ms` : ""}
+          {toolLabel(t.name)}{toolLabel(t.name) !== t.name ? `（${t.name}）` : ""}{t.ms ? ` · ${String(t.ms)}ms` : ""}
           {t.error ? ` · 出错：${t.error}` : ""}
           <Collapsible  summary={<>调用参数</>}><pre>{json(t.args ?? {})}</pre></Collapsible>
           {t.result_preview ? <pre>{t.result_preview}</pre> : null}
@@ -44,7 +44,7 @@ function InvokeBox({ channelId, seatId }: { channelId: string; seatId: string })
   const invoke = useInvokeAgent(channelId);
   const r = invoke.data;
   return (
-    <div className="panel">
+    <div className="settings-section">
       <h3>试演</h3>
       <p className="muted">使用已保存的档案试演一回合，不写入稿纸，会产生调用花费。</p>
       <Button loading={invoke.isPending} onClick={() => { invoke.mutate({ seat_id: seatId }); }}>
@@ -80,7 +80,9 @@ function ProfileForm({ channelId, profile, title }: { channelId: string; profile
   const [keyActModel, setKeyActModel] = useState(profile.key_act_model ?? "");
   const isActor = profile.role === "actor";
   const allowed = TOOLS_BY_ROLE[profile.role] ?? [];
-  const valid = Number.isInteger(Number(maxToolCalls)) && Number(maxToolCalls) >= 0 && Number(maxToolCalls) <= 16 && maxToolCalls.trim() !== "" && (!isActor || Number.isInteger(Number(maxChars)) && Number(maxChars) >= 40 && Number(maxChars) <= 2000);
+  const validToolCalls = maxToolCalls.trim() !== "" && Number.isInteger(Number(maxToolCalls)) && Number(maxToolCalls) >= 0 && Number(maxToolCalls) <= 16;
+  const validChars = !isActor || maxChars.trim() !== "" && Number.isInteger(Number(maxChars)) && Number(maxChars) >= 40 && Number(maxChars) <= 2000;
+  const valid = validToolCalls && validChars;
   const submit = () => { if (!valid) return; save.mutate({
       role: profile.role,
       seat_id: profile.seat_id ?? null,
@@ -95,9 +97,7 @@ function ProfileForm({ channelId, profile, title }: { channelId: string; profile
     }); };
   return (
     <section className="panel">
-      <h3>
-        {title}{"\u3000"}<small>{profile.persisted ? `已保存 · 第 ${String(profile.version)} 版` : "缺省档案"}</small>
-      </h3>
+      <div className="section-heading"><h2>{title}</h2><small className="muted">{profile.persisted ? `已保存 · 第 ${String(profile.version)} 版` : "默认档案"}</small></div>
       <Field label="世界观" hint="角色的价值观和判断依据。">
         <TextArea value={worldview} onChange={setWorldview} rows={3} placeholder="例如：重视规则，对陌生人保持警惕。" />
       </Field>
@@ -108,14 +108,14 @@ function ProfileForm({ channelId, profile, title }: { channelId: string; profile
         <TextArea value={instructions} onChange={setInstructions} rows={3} placeholder="写下需要始终遵循的行为边界或创作要求。" />
       </Field>
       <Collapsible  summary={<>工具、模型与演出细节</>}><div className="stack">
-      <Field label={terms.agentModel} hint={`留空 = ${terms.followTemplate}；现在实际用：${profile.effective_model ?? terms.modelDefaults}`}>
+      <Field label={terms.agentModel} hint={`留空时${terms.followTemplate}；当前使用：${profile.effective_model ?? terms.modelDefaults}`}>
         <ModelInput value={model} onChange={setModel} placeholder={terms.followTemplate} />
       </Field>
-      <Field label={terms.keyActModel} hint={`留空 = ${terms.followTemplate}`}>
+      <Field label={terms.keyActModel} hint={`留空时${terms.followTemplate}`}>
         <ModelInput value={keyActModel} onChange={setKeyActModel} placeholder={terms.followTemplate} />
       </Field>
       {allowed.length ? (
-        <Field label="工具" hint={`全不勾 = 按角色缺省；现在实际提供：${profile.effective_tools.map(toolLabel).join("、") || "无"}`}>
+        <Field label="工具" hint={`不勾选时使用默认工具：${profile.effective_tools.map(toolLabel).join("、") || "无"}`}>
           <MultiCheck options={allowed.map((t) => ({ value: t, label: toolLabel(t) }))} value={tools} onChange={setTools} />
         </Field>
       ) : null}
@@ -124,16 +124,17 @@ function ProfileForm({ channelId, profile, title }: { channelId: string; profile
           <Field label="内心独白">
             <Select value={mode} options={MONOLOGUE_OPTIONS} onChange={setMode} />
           </Field>
-          <Field label="独白最多字数" hint="40–2000">
+          <Field label="独白最多字数" hint="40–2000" error={!validChars ? "请输入 40–2000 的整数。" : undefined}>
             <TextInput type="number" min={40} max={2000} value={maxChars} onChange={setMaxChars} />
           </Field>
         </>
       ) : null}
-      <Field label="每回合工具调用上限" hint="0–16">
+      <Field label="每回合工具调用上限" hint="0–16" error={!validToolCalls ? "请输入 0–16 的整数。" : undefined}>
         <TextInput type="number" min={0} max={16} value={maxToolCalls} onChange={setMaxToolCalls} />
       </Field>
       </div></Collapsible>
-      <Collapsible  summary={<>{terms.effectiveSystemPrompt}（只读 · 基础指令 → 角色模板 → 本档案；按已保存的内容）</>}>
+      <Collapsible summary={<>{terms.effectiveSystemPrompt}</>}>
+        <p className="muted">只读，按已保存的基础指令、角色模板和本档案依次组成。</p>
 
         <pre>{profile.effective_system_prompt || "（空）"}</pre>
       </Collapsible>
@@ -141,14 +142,13 @@ function ProfileForm({ channelId, profile, title }: { channelId: string; profile
         <Button className="button-primary" disabled={!valid} loading={save.isPending} onClick={submit}>保存角色档案</Button>{" "}
         <ConfirmButton
           loading={reset.isPending}
-          disabledReason={profile.persisted ? undefined : "已经是缺省档案"}
+          disabledReason={profile.persisted ? undefined : "已经是默认档案"}
           confirmation="恢复默认档案？当前保存的个性设置将被移除。"
           onConfirm={() => { reset.mutate(profile.id); }}
         >
-          回到缺省
+          恢复默认
         </ConfirmButton>
       </p>
-      {!valid ? <p role="alert">工具调用上限需要是 0–16 的整数，独白字数需要是 40–2000 的整数。</p> : null}
       {isActor && profile.seat_id ? <InvokeBox channelId={channelId} seatId={profile.seat_id} /> : null}
     </section>
   );
@@ -189,7 +189,21 @@ function TraceList({ channelId, seatName }: { channelId: string; seatName: (id: 
   const [limit, setLimit] = useState(50);
   const q = useAgentTraces(channelId, { limit });
   const [open, setOpen] = useState<string | null>(null);
-  return <section className="panel"><div className="section-heading"><div><h2>演出记录</h2></div><Button loading={q.isFetching} onClick={() => { void q.refetch(); }}>刷新记录</Button></div><div className="toolbar"><Select aria-label="筛选创作角色" value={role} placeholder="所有角色" options={(Object.keys(terms.agentRole) as AgentRole[]).map((r) => ({ value: r, label: terms.agentRole[r] }))} onChange={(r) => { setRole(r); setLimit(50); }} /></div><QueryState q={q}>{(items) => items.length ? <div className="stack">{items.filter((t) => !role || t.role === role).map((t) => <article key={t.id} className="review-item"><div className="section-heading"><div><strong>{t.seat_id ? seatName(t.seat_id) : terms.agentRole[t.role]}</strong><p className="muted">{new Date(t.started_at).toLocaleString("zh-CN")} · {terms.agentRole[t.role]}{t.dry_run ? " · 试演" : ""}</p></div><div className="toolbar"><Badge>{{ ok: "已完成", failed: "未完成", cancelled: "已取消" }[t.outcome]}</Badge><Button aria-expanded={open === t.id} onClick={() => { setOpen(open === t.id ? null : t.id); }}>{open === t.id ? "收起" : "查看过程"}</Button></div></div><small className="muted">工具调用 {t.tool_calls.length} 次 · 内心独白 {t.inner_monologues.length} 段</small>{open === t.id ? <TraceDetail id={t.id} /> : null}</article>)}{items.length >= limit && limit < 500 ? <Button onClick={() => { setLimit(Math.min(limit + 50, 500)); }}>查看更多记录</Button> : null}</div> : <div className="empty-state"><p>暂无演出记录。</p></div>}</QueryState></section>;
+  return <section className="panel">
+    <div className="section-heading"><h2>演出记录</h2><Button loading={q.isFetching} onClick={() => { void q.refetch(); }}>刷新记录</Button></div>
+    <div className="toolbar"><Select aria-label="筛选创作角色" value={role} placeholder="所有角色" options={(Object.keys(terms.agentRole) as AgentRole[]).map((r) => ({ value: r, label: terms.agentRole[r] }))} onChange={(r) => { setRole(r); setLimit(50); setOpen(null); }} /></div>
+    <QueryState q={q}>{(items) => {
+      const visible = items.filter((t) => !role || t.role === role);
+      return <>
+        {visible.length ? <div className="stack">{visible.map((t) => <article key={t.id} className="review-item">
+          <div className="section-heading"><div><strong>{t.seat_id ? seatName(t.seat_id) : terms.agentRole[t.role]}</strong><p className="muted">{new Date(t.started_at).toLocaleString("zh-CN")}{t.seat_id ? ` · ${terms.agentRole[t.role]}` : ""}{t.dry_run ? " · 试演" : ""}</p></div><div className="toolbar"><Badge>{{ ok: "已完成", failed: "未完成", cancelled: "已取消" }[t.outcome]}</Badge><Button aria-expanded={open === t.id} onClick={() => { setOpen(open === t.id ? null : t.id); }}>{open === t.id ? "收起过程" : "查看过程"}</Button></div></div>
+          <small className="muted">工具调用 {t.tool_calls.length} 次 · 内心独白 {t.inner_monologues.length} 段</small>
+          {open === t.id ? <TraceDetail id={t.id} /> : null}
+        </article>)}</div> : <p className="muted">{role && items.length ? "已加载的记录中，没有该角色的演出。" : "暂无演出记录。"}</p>}
+        {items.length >= limit && limit < 500 ? <Button onClick={() => { setLimit(Math.min(limit + 50, 500)); }}>查看更多记录</Button> : null}
+      </>;
+    }}</QueryState>
+  </section>;
 }
 
 export function AgentsPage() {
@@ -198,8 +212,8 @@ export function AgentsPage() {
   const profiles = useAgentProfiles(channelId);
   const [tab, setTab] = useState<"profiles" | "traces">("profiles");
   const [selected, setSelected] = useState("");
-  return <main className="page agents-page"><header className="page-header"><div><h1>角色配置</h1></div><Link to="/settings?section=agents">管理全局角色模板 →</Link></header><Tabs value={tab} onChange={setTab} items={[{ key: "profiles", label: "角色档案" }, { key: "traces", label: "演出记录" }]}>{tab === "profiles" ? <QueryState q={profiles}>{(items) => {
+  return <main className="page agents-page"><header className="page-header"><div><h1>角色配置</h1></div><Link to="/settings?section=agents">全局角色模板</Link></header><Tabs value={tab} onChange={setTab} items={[{ key: "profiles", label: "角色档案" }, { key: "traces", label: "演出记录" }]}>{tab === "profiles" ? <QueryState q={profiles}>{(items) => {
     const active = items.find((p) => p.id === selected) ?? items.at(0);
-    return active ? <div className="settings-layout"><aside className="settings-nav" aria-label="选择角色">{items.map((p) => <Button key={p.id} type="button" aria-pressed={active.id === p.id} onClick={() => { setSelected(p.id); }}><strong>{p.seat_id ? seatName(p.seat_id) : terms.agentRole[p.role]}</strong><small>{terms.agentRole[p.role]} · {p.persisted ? "已自定义" : "默认档案"}</small></Button>)}</aside><div className="settings-content"><ProfileForm key={`${active.id}:${String(active.version)}:${String(active.persisted)}`} channelId={channelId} profile={active} title={`${terms.agentRole[active.role]}${active.seat_id ? ` · ${seatName(active.seat_id)}` : ""}`} /></div></div> : <div className="empty-state"><h2>暂无角色档案</h2><Link to={`/channels/${channelId}/settings`}>角色席位 →</Link></div>;
+    return active ? <div className="settings-layout"><aside className="settings-nav" aria-label="选择角色">{items.map((p) => <Button key={p.id} type="button" aria-pressed={active.id === p.id} onClick={() => { setSelected(p.id); }}><strong>{p.seat_id ? seatName(p.seat_id) : terms.agentRole[p.role]}</strong><small>{p.seat_id ? `${terms.agentRole[p.role]} · ` : ""}{p.persisted ? "已自定义" : "默认档案"}</small></Button>)}</aside><div className="settings-content"><ProfileForm key={`${active.id}:${String(active.version)}:${String(active.persisted)}`} channelId={channelId} profile={active} title={`${terms.agentRole[active.role]}${active.seat_id ? ` · ${seatName(active.seat_id)}` : ""}`} /></div></div> : <div className="empty-state"><h2>暂无角色档案</h2><Link to={`/channels/${channelId}/settings`}>管理角色席位</Link></div>;
   }}</QueryState> : <TraceList channelId={channelId} seatName={seatName} />}</Tabs></main>;
 }

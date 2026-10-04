@@ -11,11 +11,14 @@ from fastapi import APIRouter, Depends, Query
 from fireside_agents.harness import SkillInfo, available_skills
 from fireside_agents.model import (
     DEFAULT_TOOLS,
+    TOOLLESS_ROLES,
     AgentProfile,
+    AgentRole,
     AgentTemplate,
     AgentTrace,
     EffectiveAgent,
     HarnessSettings,
+    StoryRole,
     default_template,
 )
 from fireside_kernel.errors import ValidationError
@@ -43,7 +46,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["agents"])
 
-Role = Literal["actor", "director", "narrator", "summarizer", "direction_assistant", "driver"]
 MonologueMode = Literal["off", "on_demand", "every_turn"]
 
 
@@ -60,7 +62,7 @@ BASE_PROMPT_PLACEHOLDER = "〔角色基础指令：由 Fireside 按场次与席�
 class AgentProfileDto(BaseModel):
     id: str
     channel_id: str
-    role: Role
+    role: AgentRole
     seat_id: str | None = None
     worldview: str = ""
     style: str = ""
@@ -104,7 +106,7 @@ class AgentProfileDto(BaseModel):
 
 class AgentProfileIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    role: Role
+    role: StoryRole
     seat_id: str | None = None
     worldview: str | None = None
     style: str | None = None
@@ -149,7 +151,7 @@ class SkillDto(BaseModel):
 
 
 class AgentTemplateDto(BaseModel):
-    role: Role
+    role: AgentRole
     model: str | None
     key_act_model: str | None
     system_prompt: str
@@ -186,7 +188,7 @@ class ToolCallDto(BaseModel):
 
 class AgentTraceSummaryDto(BaseModel):
     id: str
-    role: Role
+    role: AgentRole
     purpose: str
     outcome: Literal["ok", "failed", "cancelled"]
     seat_id: str | None = None
@@ -306,6 +308,8 @@ async def reset_agent(
 
 # ---------------------------------------------------------------- 角色模板（全局，D-057）
 async def _template_dto(c: Container, t: AgentTemplate) -> AgentTemplateDto:
+    if t.role in TOOLLESS_ROLES:  # 创作助手：单次调用，没有工具与技能
+        return AgentTemplateDto.of(t, [])
     host = await c.agent_host()
     return AgentTemplateDto.of(t, available_skills(host.skill_roots, t.role))
 
@@ -324,7 +328,7 @@ async def list_templates(
 
 @router.put("/agent-templates/{role}", operation_id="agent_templates_update", response_model=AgentTemplateDto)
 async def update_template(
-    role: Role,
+    role: AgentRole,
     body: AgentTemplateIn,
     c: Container = Depends(get_container),
     templates_svc: AgentTemplateService = Depends(agent_template_service),
@@ -346,7 +350,7 @@ async def update_template(
 
 @router.delete("/agent-templates/{role}", operation_id="agent_templates_reset", response_model=AgentTemplateDto)
 async def reset_template(
-    role: Role,
+    role: AgentRole,
     c: Container = Depends(get_container),
     templates_svc: AgentTemplateService = Depends(agent_template_service),
     _: View = Depends(author_view),

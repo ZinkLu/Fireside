@@ -23,8 +23,15 @@ from pydantic import BaseModel, ConfigDict, Field
 
 logger = logging.getLogger(__name__)
 
-AgentRole = Literal["actor", "director", "narrator", "summarizer", "direction_assistant", "driver"]
+#: 剧本里的角色：每部剧本一份档案（actor 每个角色席位一份）。
+StoryRole = Literal["actor", "director", "narrator", "summarizer", "direction_assistant", "driver"]
+#: 全局角色模板里的角色 = 剧本角色 + 创作助手。创作助手属于世界观构建（fireside-authoring），
+#: 只有模板（模型与系统提示词），没有剧本档案、不调用工具。
+AgentRole = Literal[StoryRole, "authoring_assistant"]
 ROLES: Final[tuple[str, ...]] = get_args(AgentRole)
+STORY_ROLES: Final[tuple[str, ...]] = get_args(StoryRole)
+#: 模板只配模型与系统提示词的角色（单次调用：没有工具、harness 与命门幕模型）。
+TOOLLESS_ROLES: Final[frozenset[str]] = frozenset(ROLES) - frozenset(STORY_ROLES)
 MonologueMode = Literal["off", "on_demand", "every_turn"]
 Perspective = Literal["seat", "author"]
 TraceOutcome = Literal["ok", "failed", "cancelled"]
@@ -48,6 +55,7 @@ DEFAULT_TOOLS: Final[Mapping[str, tuple[str, ...]]] = {
     "summarizer": ("search_facts",),
     "direction_assistant": ("search_facts",),
     "driver": ("search_facts",),
+    "authoring_assistant": (),
 }
 
 #: 每个角色允许的视角。
@@ -58,6 +66,7 @@ ROLE_PERSPECTIVE: Final[Mapping[str, Perspective]] = {
     "summarizer": "author",
     "direction_assistant": "author",
     "driver": "author",
+    "authoring_assistant": "author",
 }
 
 
@@ -165,7 +174,12 @@ def default_template(role: AgentRole) -> AgentTemplate:
 
 
 def validate_template(t: AgentTemplate) -> AgentTemplate:
-    """模板校验：工具名已知且视角与角色一致（与档案同一套规则，AC-AGT-06）。"""
+    """模板校验：工具名已知且视角与角色一致（与档案同一套规则，AC-AGT-06）；创作助手只配模型与系统提示词。"""
+    if t.role in TOOLLESS_ROLES and (t.tools or t.key_act_model):
+        raise ValidationError(
+            "创作助手只配置模型与系统提示词（不调用工具，也没有命门幕模型）",
+            {"role": t.role, "tools": list(t.tools), "key_act_model": t.key_act_model},
+        )
     _check_tools(t.role, t.tools)
     return t.model_copy(update={"tools": tuple(dict.fromkeys(t.tools))})
 
@@ -221,8 +235,7 @@ def default_profile(channel_id: str, role: AgentRole, seat_id: str | None = None
 
 def validate_profile(p: AgentProfile) -> AgentProfile:
     """档案校验（AC-AGT-06）：角色合法、席位与角色匹配、工具名已知且视角与角色一致、数值在范围内。"""
-    if p.role not in ROLES:
-        raise ValidationError("未知的 Agent 角色", {"role": p.role, "allowed": list(ROLES)})
+    check_story_role(p.role)
     if (p.role == "actor") != (p.seat_id is not None):
         raise ValidationError("只有角色席位（actor）的档案绑定席位", {"role": p.role, "seat_id": p.seat_id})
     _check_tools(p.role, p.tools)
@@ -240,6 +253,15 @@ def validate_profile(p: AgentProfile) -> AgentProfile:
         if len(value) > limit:
             raise ValidationError(f"{name} 太长了", {"field": name, "max": limit, "length": len(value)})
     return replace(p, tools=tuple(dict.fromkeys(p.tools)))
+
+
+def check_story_role(role: str) -> None:
+    """档案只属于剧本角色；创作助手是全局的，只在设置页的角色模板里配置。"""
+    if role in STORY_ROLES:
+        return
+    if role in ROLES:
+        raise ValidationError("创作助手没有剧本档案，请在设置页的角色模板里配置", {"role": role})
+    raise ValidationError("未知的 Agent 角色", {"role": role, "allowed": list(STORY_ROLES)})
 
 
 def _check_tools(role: str, tools: tuple[str, ...]) -> None:
@@ -315,6 +337,8 @@ __all__ = [
     "DEFAULT_TOOLS",
     "ROLES",
     "ROLE_PERSPECTIVE",
+    "STORY_ROLES",
+    "TOOLLESS_ROLES",
     "TOOL_PERSPECTIVE",
     "AgentProfile",
     "AgentRole",
@@ -325,7 +349,9 @@ __all__ = [
     "MonologueMode",
     "MonologuePolicy",
     "ToolCallRecord",
+    "StoryRole",
     "TraceOutcome",
+    "check_story_role",
     "default_profile",
     "default_template",
     "template_key",

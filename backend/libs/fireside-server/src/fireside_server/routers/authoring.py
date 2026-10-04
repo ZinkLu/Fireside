@@ -1,24 +1,27 @@
-"""作者专用的 Base Wiki 创作助手。模型调用不在写事务中。"""
+"""作者专用的 Base Wiki 创作助手（21-authoring.md）。
+
+联网检索与模型调用都在用例里、事务外完成；路由只决定事务边界：生成 / 回复先算好，再在短写事务里落库。
+"""
 
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends
 from fireside_authoring.domain.model import (
+    AuthoringMode,
     AuthoringSession,
-    Citation,
     MessageResult,
     Operation,
     Proposal,
+    ProposalStatus,
+    SearchCapabilities,
     SessionDetail,
 )
-from fireside_kernel.errors import ValidationError
 from fireside_world.domain.model import EntityKind
 from pydantic import BaseModel, Field
 
-from fireside_server.authoring_search import SearchCapabilities, WebSearch
 from fireside_server.container import Container
 from fireside_server.deps import author_view, authoring_service, get_container, write
 
@@ -48,7 +51,7 @@ class GenerateIn(SearchIn):
 
 class MessageIn(SearchIn):
     content: str = Field(min_length=1, max_length=20000)
-    mode: Literal["ask", "edit"] = "edit"
+    mode: AuthoringMode = "edit"
     entity_id: str | None = None
     context_entity_id: str | None = None
     selected_text: str = Field(default="", max_length=2000)
@@ -68,17 +71,9 @@ class Capabilities(BaseModel):
     web_search: SearchCapabilities
 
 
-async def _sources(body: SearchIn, c: Container) -> tuple[Citation, ...]:
-    if not body.web_search:
-        return ()
-    if not body.search_query.strip():
-        raise ValidationError("联网检索需要明确填写检索关键词")
-    return await WebSearch(c.config.authoring.web_search, c.secrets).search(body.search_query)
-
-
 @router.get("/authoring/capabilities", operation_id="authoring_capabilities")
-async def capabilities(c: Container = Depends(get_container)) -> Capabilities:
-    return Capabilities(web_search=WebSearch(c.config.authoring.web_search, c.secrets).capabilities())
+async def capabilities(svc: AuthoringService = Depends(authoring_service)) -> Capabilities:
+    return Capabilities(web_search=svc.capabilities())
 
 
 @router.get("/worlds/{world_id}/authoring/sessions", operation_id="authoring_sessions_list")
@@ -109,8 +104,6 @@ async def send_message(
     c: Container = Depends(get_container),
     svc: AuthoringService = Depends(authoring_service),
 ) -> MessageResult:
-    await svc.get_session(session_id)
-    sources = await _sources(body, c)
     prepared = await svc.prepare_reply(
         session_id,
         content=body.content,
@@ -118,7 +111,8 @@ async def send_message(
         entity_id=body.entity_id,
         context_entity_id=body.context_entity_id,
         selected_text=body.selected_text,
-        sources=sources,
+        web_search=body.web_search,
+        search_query=body.search_query,
     )
     async with write(c):
         return await svc.save_reply(prepared)
@@ -131,8 +125,6 @@ async def generate(
     c: Container = Depends(get_container),
     svc: AuthoringService = Depends(authoring_service),
 ) -> Proposal:
-    await svc.world_service.get_world(world_id)
-    sources = await _sources(body, c)
     prepared = await svc.generate(
         world_id,
         prompt=body.prompt,
@@ -140,7 +132,8 @@ async def generate(
         entity_id=body.entity_id,
         context_entity_id=body.context_entity_id,
         selected_text=body.selected_text,
-        sources=sources,
+        web_search=body.web_search,
+        search_query=body.search_query,
     )
     async with write(c):
         return await svc.save_proposal(prepared)
@@ -185,12 +178,10 @@ async def reject_proposal(
 @router.get("/worlds/{world_id}/authoring/proposals", operation_id="authoring_proposals_list")
 async def list_proposals(
     world_id: str,
-    status: Literal["pending", "applied", "rejected"] | None = None,
+    status: ProposalStatus | None = None,
     svc: AuthoringService = Depends(authoring_service),
 ) -> tuple[Proposal, ...]:
-    await svc.world_service.get_world(world_id)
-    proposals = await svc.authoring.proposals_for_world(world_id)
-    return tuple(p for p in proposals if status is None or p.status == status)
+    return await svc.list_proposals(world_id, status=status)
 
 
 @router.get("/authoring/proposals/{proposal_id}", operation_id="authoring_proposals_get")

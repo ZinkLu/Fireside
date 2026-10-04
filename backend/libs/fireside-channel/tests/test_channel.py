@@ -4,7 +4,7 @@ import pytest
 from fireside_channel.application import ChannelEventService, ChannelQueryService, ChannelService, SeatSpec
 from fireside_channel.domain.model import Author, Content, Occupant
 from fireside_channel.domain.permissions import PRESETS, PermissionMatrix, derive_preset, validate
-from fireside_channel.domain.rules import ACTION_PHRASES, CUE_WORDS, safe_index
+from fireside_channel.domain.rules import ACTION_PHRASES, CUE_WORDS, safe_index, visible_to_all
 from fireside_kernel.errors import DomainError, ErrorCode
 from fireside_rehearsal.application.cast import RepoCastProvider, RepoEntityProbe
 from fireside_store.testing import make_env, seed
@@ -108,6 +108,44 @@ async def test_audience_and_visibility_private_and_request(tmp_path):
         with pytest.raises(DomainError) as ei:
             await (await env.load(ChannelQueryService)).sub_channel_detail(sub.id, as_seat=z)
         assert ei.value.code == ErrorCode.E_VISIBILITY_DENIED
+
+
+async def test_shared_events_are_main_screen_events_every_seat_can_see(tmp_path):
+    """公共叙事（如故事配色的素材）只取主公屏上所有席位都看得见的事件：独白、私下场次与请求都不在内。"""
+    env, s = await _setup(tmp_path)
+    z, l, zh = s.seat_ids["张三"], s.seat_ids["李四"], s.seat_ids["周衡"]
+    async with env.write():
+        cast = await env.load(RepoCastProvider)
+        events = await env.load(ChannelEventService)
+        common = {"channel_id": s.channel_id, "act_id": s.act_id}
+        await events.append_event(
+            cast, **common, kind="narration", author=Author.driver(), content=Content(text="雨落下")
+        )
+        await events.append_event(cast, **common, kind="speech", author=Author.seat(z), content=Content(text="公开"))
+        await events.append_event(
+            cast, **common, kind="inner_monologue", author=Author.seat(z), content=Content(text="INNER")
+        )
+        sub = await events.open_sub_channel(
+            cast, **common, kind="private", member_seat_ids=[l, zh], place_hint="柜台后"
+        )
+        await events.append_event(
+            cast, **common, sub_channel_id=sub.id, kind="speech", author=Author.seat(l), content=Content(text="PRIVATE")
+        )
+        await events.request_sub_channel(
+            cast,
+            await env.load(RepoEntityProbe),
+            **common,
+            requester_seat_id=z,
+            kind="private",
+            with_seat_ids=[l],
+        )
+    async with env.read():
+        queries = await env.load(ChannelQueryService)
+        shared = await queries.shared_events(s.channel_id, [s.act_id])
+        assert [e.content.text for e in shared] == ["雨落下", "公开"]
+        only_speech = await queries.shared_events(s.channel_id, [s.act_id], kinds={"speech"})
+        assert [e.content.text for e in only_speech] == ["公开"]
+        assert not visible_to_all(shared[0], [])  # 没有席位就没有"公共"
 
 
 async def test_degraded_summary_never_leaks_text(tmp_path):

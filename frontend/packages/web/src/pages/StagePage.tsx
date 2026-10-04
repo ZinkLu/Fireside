@@ -1,10 +1,12 @@
 import { isFullActDetail } from "@fireside/api-client";
 import { actDepthLabel } from "@fireside/domain";
-import { Button, Select } from "@fireside/ui";
-import { Link, useSearchParams } from "react-router";
-import { useActDetail, useChannel } from "../entities/channel";
+import { Button, Collapsible, Select } from "@fireside/ui";
+import { useId, useState } from "react";
+import { useSearchParams } from "react-router";
+import { useActDetail, useAnnotations, useChannel } from "../entities/channel";
 import { useSeatNames, useStageModel } from "../entities/stage";
 import { QueryState } from "../shared/ui/QueryState";
+import { Icon } from "../shared/ui/Icon";
 import { useChannelScope } from "../shared/view/channelScope";
 import { DriverTray } from "../widgets/stage/DriverTray";
 import { HandTray } from "../widgets/stage/HandTray";
@@ -20,11 +22,19 @@ export function StagePage() {
   const { channelId } = useChannelScope();
   const [params, setParams] = useSearchParams();
   const model = useStageModel();
+  const [contextOpen, setContextOpen] = useState(false);
+  const [nextActDisclosure, setNextActDisclosure] = useState<{ context: string; open: boolean } | null>(null);
+  const contextId = useId();
+  const composerId = useId();
+  const annotations = useAnnotations(channelId, model.isAuthor);
   const channel = useChannel(channelId).data;
   const { seats, nameOf, seatName } = useSeatNames(channelId);
   const selectedAct = selectedStageAct(model.screen.data, model.currentActId);
   const selectedActId = selectedAct?.id ?? null;
   const viewingHistory = model.isAuthor && Boolean(selectedActId && selectedActId !== model.screen.data?.acts.at(-1)?.act.id);
+  const nextActContext = `${model.branchId ?? ""}:${model.screen.data?.acts.at(-1)?.act.id ?? ""}`;
+  const nextActOpen = nextActDisclosure?.context === nextActContext ? nextActDisclosure.open : model.screen.data?.acts.length === 0;
+  const canOpenAct = model.isAuthor && !viewingHistory && !model.draftActId && Boolean(model.branchId) && model.screen.isSuccess;
   const detailQ = useActDetail(selectedActId);
   const detail = detailQ.data;
   const full = detail && isFullActDetail(detail) ? detail : undefined;
@@ -32,56 +42,55 @@ export function StagePage() {
   const subIds = [...new Set((currentBlock?.events ?? []).map((e) => e.sub_channel_id).filter(Boolean) as string[])];
   const tl = model.timeline.data;
 
+  if (model.isAuthor && !tl) return <main className="creative-page stage-page"><header className="page-header"><h1>{channel?.title ?? "舞台"}</h1></header><QueryState q={model.timeline} loading="正在加载故事线…">{() => null}</QueryState></main>;
+
   return (
     <main className="creative-page stage-page">
       <header className="page-header">
-        <div><p className="page-eyebrow">{model.isAuthor ? "作者视图 · 舞台" : "角色视图 · 舞台"}</p><h1>{channel?.title ?? "舞台"}</h1></div>
+        <div><h1>{channel?.title ?? "舞台"}</h1></div>
         {model.isAuthor && tl ? <div className="toolbar stage-branch-picker"><span className="creative-label">当前故事线</span>
           <Select
+            aria-label="当前故事线"
             value={model.branchId ?? ""}
-            options={tl.branches.map((b) => ({ value: b.id, label: `${b.name}${b.id === tl.canon_branch_id ? "（正传）" : ""}` }))}
+            options={tl.branches.map((b) => ({ value: b.id, label: `${b.name}${b.id === tl.canon_branch_id && b.name !== "正传" ? "（正传）" : ""}` }))}
             onChange={(b) => { setParams({ branch: b }); }}
           />
         </div> : null}
       </header>
       <div className="stage-workspace">
-        <aside className="stage-sidebar">
+        <div className="stage-context-toolbar">
+          <Button className="stage-context-toggle" aria-expanded={contextOpen} aria-controls={contextId} onClick={() => { setContextOpen(!contextOpen); }}>
+            角色 {seats.filter((seat) => seat.role === "character").length}{model.isAuthor ? ` · 线头 ${annotations.isSuccess ? String(annotations.data.length) : annotations.isError ? "加载失败" : "…"}` : ""}<Icon name="chevron" size={14} style={{ transform: contextOpen ? "rotate(90deg)" : undefined }} />
+          </Button>
+          {model.isAuthor && (model.screen.data?.acts.length ?? 0) > 1 ? <Select aria-label="查看场次" value={selectedActId ?? ""} options={(model.screen.data?.acts ?? []).map(({ act }) => ({ value: act.id, label: `${actDepthLabel(act.depth)} · ${act.title ?? "未命名幕"}` }))} onChange={(act) => { setParams({ ...(model.branchId ? { branch: model.branchId } : {}), act }); }} /> : null}
+          {canOpenAct ? <Button className="stage-write-toggle" aria-expanded={nextActOpen} aria-controls={composerId} onClick={() => { setNextActDisclosure({ context: nextActContext, open: !nextActOpen }); }}>写下一幕<Icon name="chevron" size={14} style={{ transform: nextActOpen ? "rotate(90deg)" : undefined }} /></Button> : null}
+        </div>
+        <div className="stage-context-panel" id={contextId} hidden={!contextOpen}>
           <SeatTray presentSeatIds={detail?.record.present_seat_ids} />
-          {model.isAuthor ? <div className="stage-notebook"><AnnotationsPanel currentActId={model.draftActId} readOnly={viewingHistory} /><Link to={`/channels/${channelId}/lines`}>平行线 <span aria-hidden="true">↗</span></Link></div> : null}
-        </aside>
+          {model.isAuthor ? <AnnotationsPanel currentActId={model.draftActId} readOnly={viewingHistory} inline /> : null}
+        </div>
         <div className="stage-manuscript">
-          <ScenePlate actId={selectedActId} />
-          <div className="manuscript-meta"><span>稿纸</span><span>{model.screen.data?.acts.length ?? 0} 幕 · {model.draftActId ? "正在书写" : "等待下一幕"}</span></div>
-          <QueryState q={model.screen} loading="正在加载稿纸…">
-            {(screen) => <ScriptPaper screen={screen} seatName={seatName} selectedActId={selectedActId} focusActId={params.get("act")} />}
-          </QueryState>
-          <div className="stage-composer">
+          {model.screen.isSuccess ? <div className="stage-composer" id={composerId} hidden={canOpenAct && !nextActOpen}>
             {model.isAuthor ? (
               viewingHistory ? (
                 <section className="history-review">
-                  <div className="section-heading"><div><p className="page-eyebrow">正在回看</p><h2>{selectedAct ? actDepthLabel(selectedAct.depth) : "历史幕"} · {selectedAct?.title ?? "未命名幕"}</h2></div><span className="creative-badge">已定稿</span></div>
-                  <QueryState q={detailQ} loading="正在加载本幕记录…">{(record) => isFullActDetail(record) ? <><p className="creative-label">当时的方向</p><p>{record.record.direction.text || "未记录方向。"}</p></> : null}</QueryState>
-                  <p className="creative-muted">历史幕仅供查看。编辑请返回最新一幕。</p>
-                  <Button className="button-primary" onClick={() => { setParams(model.branchId ? { branch: model.branchId } : {}); }}>{model.draftActId ? "返回当前草稿" : "回到最新一幕"} →</Button>
+                  <div className="stage-history-notice"><span>历史幕 · 只读</span><Button onClick={() => { setParams(model.branchId ? { branch: model.branchId } : {}); }}>{model.draftActId ? "返回当前草稿" : "回到最新一幕"}</Button></div>
+                  <Collapsible summary="查看当时的创作方向"><QueryState q={detailQ} loading="正在加载本幕记录…">{(record) => isFullActDetail(record) ? <p>{record.record.direction.text || "未记录方向。"}</p> : null}</QueryState></Collapsible>
                 </section>
               ) : model.draftActId ? (
                 full?.act.id === model.draftActId ? <DriverTray key={full.act.id} detail={full} seats={seats} nameOf={nameOf} screenSubIds={subIds} /> : <QueryState q={detailQ} loading="正在准备驱动席…">{() => null}</QueryState>
               ) : model.branchId ? (
-                <OpenActForm key={model.branchId} branchId={model.branchId} seats={seats} nameOf={nameOf} />
+                <OpenActForm key={nextActContext} branchId={model.branchId} seats={seats} nameOf={nameOf} />
               ) : null
             ) : selectedActId ? (
               <QueryState q={detailQ} loading="正在加载席位…">{(record) => <HandTray key={record.act.id} detail={record} seats={seats} nameOf={nameOf} />}</QueryState>
             ) : <HandTray detail={undefined} seats={seats} nameOf={nameOf} />}
-          </div>
+          </div> : null}
+          <ScenePlate actId={selectedActId} />
+          <QueryState q={model.screen} loading="正在加载稿纸…">
+            {(screen) => <ScriptPaper screen={screen} seatName={seatName} selectedActId={selectedActId} focusActId={params.get("act")} />}
+          </QueryState>
         </div>
-        <aside className="stage-act-rail" aria-label="场次导航"><span className="creative-label">场次</span>{model.screen.data?.acts.map((block) => <Button key={block.act.id} type="button" className={block.act.id === selectedActId ? "is-current" : ""} title={block.act.title ?? actDepthLabel(block.act.depth)} onClick={() => {
-          if (model.isAuthor) setParams({ ...(model.branchId ? { branch: model.branchId } : {}), act: block.act.id });
-          else {
-            const section = document.getElementById(`act-${block.act.id}`);
-            section?.querySelector<HTMLButtonElement>(':scope > .fs-collapsible > button[aria-expanded="false"]')?.click();
-            section?.scrollIntoView({ block: "start" });
-          }
-        }}>{String(block.act.depth).padStart(2, "0")}</Button>)}</aside>
       </div>
     </main>
   );
