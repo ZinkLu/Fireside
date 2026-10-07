@@ -12,12 +12,13 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from fireside_ioc import BaseService
 from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import NotFound, ValidationError
+from fireside_kernel.ids import ActId, ChannelId, EntityId, FactId, SeatId, WorldId
 
 from fireside_memory.config import MemoryConfig
 from fireside_memory.domain.budget import Budget, fill_budget
@@ -39,11 +40,19 @@ from fireside_memory.domain.ports import (
     Distiller,
     Embedder,
     EntityReader,
+    FactRetrievalIndex,
     Monologuer,
     SeatReader,
     TokenCounter,
 )
-from fireside_memory.domain.retrieval import cosine, is_own, lexical_scores, rank_known_facts
+from fireside_memory.domain.retrieval import (
+    cosine,
+    is_own,
+    lexical_scores,
+    rank_history_events,
+    rank_known_facts,
+    select_history_recall,
+)
 from fireside_memory.domain.segment import INNER_MONOLOGUE, EventView, Segment, inner_tail, segmentize
 
 if TYPE_CHECKING:
@@ -70,22 +79,22 @@ class _Stats:
 
 @dataclass(frozen=True, kw_only=True)
 class _Inputs:
-    seat_id: str
-    channel_id: str
-    world_id: str
-    entity_id: str
-    act_id: str
+    seat_id: SeatId
+    channel_id: ChannelId
+    world_id: WorldId
+    entity_id: EntityId
+    act_id: ActId
     profile: ProfileBlock
     initial_beliefs: tuple[str, ...]
-    lineage: tuple[str, ...]
-    depth: dict[str, int]
-    draft_acts: frozenset[str]
+    lineage: tuple[ActId, ...]
+    depth: dict[ActId, int]
+    draft_acts: frozenset[ActId]
     facts: tuple[FactView, ...]
     events: tuple[EventView, ...]
     current: tuple[EventView, ...]
     segments: tuple[Segment, ...]
     inner: tuple[EventView, ...] = ()
-    entity_names: Mapping[str, str] = field(default_factory=dict)
+    entity_names: Mapping[EntityId, str] = field(default_factory=dict)
 
 
 def _warn_if_write_transaction(what: str) -> None:
@@ -107,7 +116,7 @@ def _profile_block(entity: Entity) -> ProfileBlock:
     )
 
 
-def _fact_view(f: Fact, born_depth: Mapping[str, int]) -> FactView:
+def _fact_view(f: Fact, born_depth: Mapping[ActId, int]) -> FactView:
     return FactView(
         id=f.id,
         statement=f.statement,
@@ -117,9 +126,9 @@ def _fact_view(f: Fact, born_depth: Mapping[str, int]) -> FactView:
     )
 
 
-def _event_view(e: Event, names: Mapping[str, str], driver_label: str) -> EventView:
+def _event_view(e: Event, names: Mapping[SeatId, str], driver_label: str) -> EventView:
     if e.author.kind == "seat":
-        speaker: str | None = names.get(e.author.seat_id or "", "某人")
+        speaker: str | None = names.get(e.author.seat_id, "某人") if e.author.seat_id else "某人"
     elif e.author.kind == "driver":
         speaker = driver_label
     else:
@@ -151,6 +160,7 @@ class HydrationService(BaseService):
     compactor: Compactor
     embedder: Embedder
     token_counter: TokenCounter
+    memory_index: FactRetrievalIndex
     seats: SeatReader
     channels: ChannelReader
     acts: ActReader
@@ -159,15 +169,19 @@ class HydrationService(BaseService):
     world_queries: WorldQueryService
 
     # ------------------------------------------------------------------ 读取
-    async def _visible_events(self, seat_id: str, lineage: Sequence[str], upto: tuple[str, int] | None) -> list[Event]:
+    async def _visible_events(
+        self, seat_id: SeatId, lineage: Sequence[ActId], upto: tuple[ActId, int] | None
+    ) -> list[Event]:
         """INV-1：事件的唯一入口。"""
         return await self.channel_queries.visible_events(seat_id, lineage, upto)
 
-    async def _known_facts(self, world_id: str, channel_id: str, lineage: Sequence[str], entity_id: str) -> list[Fact]:
+    async def _known_facts(
+        self, world_id: WorldId, channel_id: ChannelId, lineage: Sequence[ActId], entity_id: EntityId
+    ) -> list[Fact]:
         """AC-MEM-07：设定只经 knowledge 过滤后的查询。"""
         return await self.world_queries.facts_known_on_lineage(world_id, channel_id, lineage, entity_id)
 
-    async def _resolve(self, seat_id: str, act_id: str) -> tuple[Channel, Entity]:
+    async def _resolve(self, seat_id: SeatId, act_id: ActId) -> tuple[Channel, Entity]:
         """校验席位 / 幕 / 剧本 / 人物的对应关系，返回剧本与人物。"""
         seat = await self.seats.get(seat_id)
         if seat is None:
@@ -187,7 +201,7 @@ class HydrationService(BaseService):
             raise NotFound("entity", seat.entity_id)
         return channel, entity
 
-    async def _load(self, seat_id: str, act_id: str, upto_seq: int | None) -> _Inputs:
+    async def _load(self, seat_id: SeatId, act_id: ActId, upto_seq: int | None) -> _Inputs:
         channel, entity = await self._resolve(seat_id, act_id)
         prof = entity.profile
         acts = list(await self.acts.lineage(act_id))
@@ -251,7 +265,7 @@ class HydrationService(BaseService):
             logger.warning("cache get failed key=%s; recomputing", key, exc_info=True)
             return None
 
-    async def _cache_put(self, key: str, value: str, act_id: str | None) -> None:
+    async def _cache_put(self, key: str, value: str, act_id: ActId | None) -> None:
         try:
             await self.cache_store.put(key, value, act_id)
         except Exception:  # noqa: BLE001 - 缓存写入是尽力而为
@@ -265,7 +279,7 @@ class HydrationService(BaseService):
             act_is_draft=seg.act_id in inp.draft_acts,
         )
 
-    def _monologue_key(self, dkey: DistillKey, entity_id: str, attribution: CallContext | None) -> MonologueKey:
+    def _monologue_key(self, dkey: DistillKey, entity_id: EntityId, attribution: CallContext | None) -> MonologueKey:
         return MonologueKey(
             distill=dkey,
             entity_id=entity_id,
@@ -369,14 +383,14 @@ class HydrationService(BaseService):
 
     # ------------------------------------------------------------------ 信念与检索
     @staticmethod
-    def _beliefs(inp: _Inputs) -> tuple[tuple[str, ...], frozenset[str]]:
+    def _beliefs(inp: _Inputs) -> tuple[tuple[str, ...], frozenset[FactId]]:
         out: list[str] = list(inp.initial_beliefs)
         names = inp.entity_names
         for e in inp.events:
             t = e.structured
             if t and t.predicate == BELIEF_PREDICATE and t.subject == inp.entity_id:
-                out.append(t.object_literal or names.get(t.object_entity or "", "") or e.text)
-        belief_fact_ids: set[str] = set()
+                out.append(t.object_literal or (names.get(t.object_entity, "") if t.object_entity else "") or e.text)
+        belief_fact_ids: set[FactId] = set()
         for f in inp.facts:
             t = f.structured
             if t and t.predicate == BELIEF_PREDICATE and t.subject == inp.entity_id:
@@ -392,7 +406,7 @@ class HydrationService(BaseService):
 
     async def _embed_scores(
         self, query: str, facts: Sequence[FactView], attribution: CallContext | None, stats: _Stats
-    ) -> dict[str, float] | None:
+    ) -> dict[FactId, float] | None:
         emb = self.embedder
         if self.config.retrieval != "embedding" or not facts:
             return None
@@ -401,8 +415,15 @@ class HydrationService(BaseService):
             texts = [query, *(f.statement for f in facts)]
             vecs: dict[str, list[float]] = {}
             missing: list[str] = []
+            keys = {t: EmbedKey.for_text(t, model).to_str() for t in dict.fromkeys(texts)}
+            cached: Mapping[str, str]
+            try:
+                cached = await self.cache_store.get_many(list(keys.values()))
+            except Exception:  # noqa: BLE001 - 缓存故障时重新计算向量，不影响已知集合
+                logger.warning("embedding cache batch read failed; recomputing", exc_info=True)
+                cached = {}
             for t in dict.fromkeys(texts):
-                raw = await self._cache_get(EmbedKey.for_text(t, model).to_str())
+                raw = cached.get(keys[t])
                 if raw is None:
                     missing.append(t)
                 else:
@@ -414,9 +435,19 @@ class HydrationService(BaseService):
                 got = await emb.embed(missing, attribution)
                 for t, v in zip(missing, got, strict=True):
                     vecs[t] = list(v)
-                    await self._cache_put(EmbedKey.for_text(t, model).to_str(), json.dumps(vecs[t]), None)
+                try:
+                    await self.cache_store.put_many({keys[t]: json.dumps(vecs[t]) for t in missing})
+                except Exception:  # noqa: BLE001 - 派生缓存可重算
+                    logger.warning("embedding cache batch write failed", exc_info=True)
             q = vecs[query]
-            return {f.id: cosine(q, vecs[f.statement]) for f in facts}
+            try:
+                indexed = await self.memory_index.vector_scores(
+                    q, {f.id: vecs[f.statement] for f in facts}, self.config.retrieval_top_k
+                )
+            except Exception:  # noqa: BLE001 - 可选 native 扩展失效仍可使用已有向量
+                logger.warning("native vector index unavailable; using cosine", exc_info=True)
+                indexed = None
+            return dict(indexed) if indexed is not None else {f.id: 1.0 + cosine(q, vecs[f.statement]) for f in facts}
         except Exception:  # noqa: BLE001 - 嵌入不可用 → 词法回退（§6）
             logger.warning("embedding retrieval failed; falling back to lexical", exc_info=True)
             return None
@@ -424,8 +455,8 @@ class HydrationService(BaseService):
     # ------------------------------------------------------------------ 公开 API
     async def hydrate(
         self,
-        seat_id: str,
-        act_id: str,
+        seat_id: SeatId,
+        act_id: ActId,
         upto_seq: int | None,
         budget: Budget,
         attribution: CallContext | None,
@@ -443,7 +474,14 @@ class HydrationService(BaseService):
         scores = await self._embed_scores(query, [f for f in facts if not is_own(f, inp.entity_id)], attribution, stats)
         retrieval: Retrieval = "embedding" if scores is not None else "lexical"
         if scores is None:
-            scores = lexical_scores(query, facts)
+            try:
+                indexed = await self.memory_index.lexical_scores(
+                    query, [f.id for f in facts if not is_own(f, inp.entity_id)], self.config.retrieval_top_k
+                )
+                scores = dict(indexed) if indexed else lexical_scores(query, facts)
+            except Exception:  # noqa: BLE001 - FTS 不可用时只在已知集合内词法回退
+                logger.warning("FTS retrieval unavailable; using lexical fallback", exc_info=True)
+                scores = lexical_scores(query, facts)
         ranked = rank_known_facts(facts, inp.entity_id, scores)
         own_ids = frozenset(f.id for f in ranked if is_own(f, inp.entity_id))
 
@@ -467,12 +505,10 @@ class HydrationService(BaseService):
             count=count,
             compact=compact,
             compact_current=compact_current,
+            inner_thoughts=tuple(e.text for e in inner_tail(inp.inner, self.config.inner_thoughts_limit)),
         )
-        n_inner = self.config.inner_thoughts_limit
-        inner_thoughts = tuple(e.text for e in inner_tail(inp.inner, n_inner))
-        inner_tokens = sum(count(t) for t in inner_thoughts)
         meta = HydrationMeta(
-            tokens_total=result.tokens_total + inner_tokens,
+            tokens_total=result.tokens_total,
             tokens_by_block=dict(result.tokens_by_block),
             cache_hits=stats.hits,
             cache_misses=stats.misses,
@@ -491,9 +527,38 @@ class HydrationService(BaseService):
             beliefs=result.beliefs,
             memory_segments=result.blocks,
             recent_raw_events=result.recent,
-            inner_thoughts=inner_thoughts,
+            inner_thoughts=result.inner_thoughts,
             meta=meta,
         )
+        if self.config.history_recall_tokens:
+            candidates = rank_history_events(query, inp.events, current_act_id=act_id, depth=inp.depth)
+            recall = select_history_recall(
+                candidates,
+                base=ctx,
+                token_limit=self.config.history_recall_tokens,
+                event_limit=self.config.history_recall_limit,
+                context_limit=budget.context_window - budget.reserve_for_output,
+                count=count,
+            )
+            ctx = replace(ctx, history_recall=recall)
+            selected = len(recall.excerpts) if recall else 0
+            tokens = dict(result.tokens_by_block)
+            # 用完整渲染的边际差额计入补充，不把分块 token 估算假装成可加。
+            tokens["history_recall"] = count(ctx.as_text()) - result.tokens_total
+            truncated = meta.truncated
+            if len(candidates.ranked) > selected or (candidates.eligible_count and recall is None):
+                truncated = (*truncated, "history_recall_omitted")
+            meta = replace(
+                meta,
+                tokens_total=count(ctx.as_text()),
+                tokens_by_block=tokens,
+                truncated=truncated,
+                history_recall_candidates=candidates.eligible_count,
+                history_recall_matches=len(candidates.ranked),
+                history_recall_selected=selected,
+                history_recall_omitted=candidates.eligible_count - selected,
+            )
+            ctx = replace(ctx, meta=meta)
         logger.info(
             "hydrated seat=%s act=%s tokens=%d segments=%d facts=%d hits=%d misses=%d calls=%d truncated=%s",
             seat_id,
@@ -509,7 +574,7 @@ class HydrationService(BaseService):
         return ctx
 
     async def estimate(
-        self, seat_id: str, act_id: str, budget: Budget, attribution: CallContext | None = None
+        self, seat_id: SeatId, act_id: ActId, budget: Budget, attribution: CallContext | None = None
     ) -> HydrationEstimate:
         """零模型调用：只查缓存命中与 token 估算（§4.5）。"""
         logger.info("estimate seat=%s act=%s window=%d", seat_id, act_id, budget.context_window)
@@ -518,10 +583,10 @@ class HydrationService(BaseService):
         def count(text: str) -> int:
             return self.token_counter.count(text, budget.model_id)
 
-        est = count(inp.profile.as_text())
-        est += sum(count(f"- {f.statement}") for f in inp.facts)
-        est += sum(count(f"- {b}") for b in inp.initial_beliefs)
-        est += sum(count(e.line()) for e in inp.current)
+        inner = inner_tail(inp.inner, self.config.inner_thoughts_limit)
+        beliefs, belief_ids = self._beliefs(inp)
+        blocks: list[MemoryBlock] = []
+        pending_tokens = 0
         pd = pm = 0
         for seg in inp.segments:
             dkey = self._distill_key(seg, inp, attribution)
@@ -531,16 +596,56 @@ class HydrationService(BaseService):
                 pd += 1
             if mono is None:
                 pm += 1
-                est += int(count(seg.transcript()) * self.config.draft_estimate_ratio)
-            else:
-                est += count(mono)
+                pending_tokens += int(count(seg.transcript()) * self.config.draft_estimate_ratio)
+            blocks.append(
+                MemoryBlock(
+                    act_id=seg.act_id,
+                    act_depth=inp.depth[seg.act_id],
+                    scope_label=SCOPE_LABELS.get(seg.kind, "公开"),
+                    sub_channel_id=seg.sub_channel_id,
+                    text=mono or "",
+                )
+            )
+        base = HydratedContext(
+            seat_id=seat_id,
+            entity_id=inp.entity_id,
+            act_id=act_id,
+            upto_seq=None,
+            profile_block=inp.profile,
+            known_facts=tuple(f for f in inp.facts if f.id not in belief_ids),
+            beliefs=beliefs,
+            memory_segments=tuple(blocks),
+            recent_raw_events=inp.current,
+            inner_thoughts=tuple(e.text for e in inner),
+        )
+        base_tokens = count(base.as_text())
+        est = base_tokens + pending_tokens
         limit = budget.context_window - budget.reserve_for_output
+        # 补充不会触发压缩；pending_compacts只根据未放补充的基底估算。
         pc = 1 if est > limit and inp.segments else 0
+        if self.config.history_recall_tokens:
+            candidates = rank_history_events(
+                self._query_text(inp, blocks), inp.events, current_act_id=act_id, depth=inp.depth
+            )
+            unknown_query = not (self.config.query_recent_events and inp.current) and blocks and not blocks[-1].text
+            if unknown_query and candidates.eligible_count:
+                # 回退查询依赖尚未生成的独白，只能预留补充上界，不能伪造检索结果。
+                est += min(self.config.history_recall_tokens, max(0, limit - est))
+            else:
+                recall = select_history_recall(
+                    candidates,
+                    base=base,
+                    token_limit=self.config.history_recall_tokens,
+                    event_limit=self.config.history_recall_limit,
+                    context_limit=limit - pending_tokens,
+                    count=count,
+                )
+                est += count(replace(base, history_recall=recall).as_text()) - base_tokens
         out = HydrationEstimate(est_tokens=est, pending_distills=pd, pending_monologues=pm, pending_compacts=pc)
         logger.info("estimate seat=%s act=%s → %s", seat_id, act_id, out)
         return out
 
-    async def prewarm(self, act_id: str, attribution: CallContext | None) -> int:
+    async def prewarm(self, act_id: ActId, attribution: CallContext | None) -> int:
         """幕定稿后预蒸馏该幕各段并为每个成员做独白；返回本次新增的模型调用数。"""
         if not self.config.prewarm:
             logger.info("prewarm disabled; act=%s skipped", act_id)

@@ -9,13 +9,14 @@ from enum import StrEnum
 from typing import Literal
 
 from fireside_kernel.errors import DomainError, ErrorCode
+from fireside_kernel.ids import ChannelId, EntityId, InviteId, PrincipalId, SeatId
 
 PrincipalKind = Literal["owner", "guest"]
 
 
 @dataclass(frozen=True, kw_only=True)
 class Principal:
-    id: str
+    id: PrincipalId
     kind: PrincipalKind
     display_name: str = ""
     avatar_ref: str | None = None
@@ -31,20 +32,20 @@ class Session:
     """只存 token 的 sha256；明文只在 claim 时返回一次。"""
 
     token_hash: str
-    principal_id: str
-    bound_seat_id: str | None = None
+    principal_id: PrincipalId
+    bound_seat_id: SeatId | None = None
     expires_at: datetime
     created_at: datetime
 
 
 @dataclass(frozen=True, kw_only=True)
 class Invite:
-    id: str
-    channel_id: str
-    seat_id: str
+    id: InviteId
+    channel_id: ChannelId
+    seat_id: SeatId
     token_hash: str
     expires_at: datetime
-    claimed_by: str | None = None
+    claimed_by: PrincipalId | None = None
     claimed_at: datetime | None = None
     created_at: datetime
 
@@ -69,10 +70,10 @@ class Capability(StrEnum):
 @dataclass(frozen=True, kw_only=True)
 class ViewContext:
     principal: Principal
-    channel_id: str | None = None
+    channel_id: ChannelId | None = None
     view: ViewKind = ViewKind.author
-    effective_seat_id: str | None = None  # view == seat 时必有
-    entity_id: str | None = None  # 该席位的角色（供 world.facts_known）
+    effective_seat_id: SeatId | None = None  # view == seat 时必有
+    entity_id: EntityId | None = None  # 该席位的角色（供 world.facts_known）
     is_guest: bool = False
 
     @property
@@ -80,7 +81,7 @@ class ViewContext:
         return self.view == ViewKind.author
 
     @property
-    def effective_entity_id(self) -> str | None:
+    def effective_entity_id(self) -> EntityId | None:
         return self.entity_id
 
 
@@ -92,7 +93,7 @@ class RedactionPlan:
     filter_events: bool = False
     filter_facts: bool = False
     filter_media: bool = False
-    own_entity_id: str | None = None
+    own_entity_id: EntityId | None = None
 
     @property
     def is_empty(self) -> bool:

@@ -3,6 +3,7 @@
 from datetime import datetime
 from typing import Self
 
+from fireside_kernel.ids import ActId, BranchId, ChannelId, RunId, SeatId, UsageId, WorldId
 from fireside_llm.types import Modality, Outcome, UnitKind, UsageRecord
 from sqlalchemy import CheckConstraint, Index, LargeBinary, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -25,7 +26,7 @@ class LlmUsageEntity(Base):
         Index("idx_usage_purpose_ts", "purpose", "ts"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
+    id: Mapped[UsageId] = mapped_column(primary_key=True)
     ts: Mapped[datetime]
     purpose: Mapped[str]
     provider: Mapped[str]
@@ -39,12 +40,12 @@ class LlmUsageEntity(Base):
     cost_usd_micros: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     cost_unknown: Mapped[bool] = mapped_column(IntBool(), default=False, server_default=text("0"))
     latency_ms: Mapped[int] = mapped_column(default=0, server_default=text("0"))
-    world_id: Mapped[str | None] = mapped_column(default=None)
-    channel_id: Mapped[str | None] = mapped_column(default=None)
-    branch_id: Mapped[str | None] = mapped_column(default=None)
-    act_id: Mapped[str | None] = mapped_column(default=None)
-    run_id: Mapped[str | None] = mapped_column(default=None)
-    seat_id: Mapped[str | None] = mapped_column(default=None)
+    world_id: Mapped[WorldId | None] = mapped_column(default=None)
+    channel_id: Mapped[ChannelId | None] = mapped_column(default=None)
+    branch_id: Mapped[BranchId | None] = mapped_column(default=None)
+    act_id: Mapped[ActId | None] = mapped_column(default=None)
+    run_id: Mapped[RunId | None] = mapped_column(default=None)
+    seat_id: Mapped[SeatId | None] = mapped_column(default=None)
     job_id: Mapped[str | None] = mapped_column(default=None)
     trace_id: Mapped[str | None] = mapped_column(default=None)
 

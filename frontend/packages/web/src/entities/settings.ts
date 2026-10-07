@@ -1,4 +1,4 @@
-import type { DoctorReport, ModelDefaultsOut, ModelSpec, Policy, Preferences, ProviderView, UsageAggregate } from "@fireside/api-client";
+import type { DoctorReport, ModelSpec, Policy, Preferences, ProviderView, UsageAggregate } from "@fireside/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { useClient, useGuestSession } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
@@ -25,7 +25,11 @@ export function useProviders() {
 /** 设置页的缺省模型（D-057）：configured 为存的值（空 = 自动），effective 为此刻实际会用的。 */
 export function useModelDefaults() {
   const c = useClient();
-  return useQuery({ queryKey: qk.settings("model-defaults"), queryFn: () => c.GET<ModelDefaultsOut>("/settings/model-defaults") });
+  return useQuery({ queryKey: qk.settings("model-defaults"), queryFn: async () => {
+    const result = await c.typed.GET("/api/v1/settings/model-defaults");
+    if (!result.data) throw new Error("缺少模型设置响应");
+    return result.data;
+  } });
 }
 export function useModels() {
   const c = useClient();
@@ -55,6 +59,7 @@ export interface SettingsMediaModel {
   id: string;
   provider: string;
   modality: "image" | "audio";
+  capabilities?: string[];
   local: boolean;
   availability?: { ok: boolean; detail?: string | null } | null;
 }

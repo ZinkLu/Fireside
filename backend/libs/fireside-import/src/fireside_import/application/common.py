@@ -13,7 +13,7 @@ from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import NotFound, ValidationError
 from fireside_kernel.events import EventCollector, ImportProgressed
-from fireside_kernel.ids import new_import_id, new_import_item_id
+from fireside_kernel.ids import EntityId, ImportId, WorldId, new_import_id, new_import_item_id
 from fireside_kernel.text import normalize_name
 from fireside_kernel.triple import Triple
 from fireside_world.domain.model import Entity, Fact, FactDraft, Knowledge, Provenance
@@ -133,7 +133,7 @@ def resolve_by_name(p: ProposedFact, names: NameIndex) -> Triple | None:
     if subj is None:
         logger.info("structured subject %r unresolved; fact kept without triple", sb.subject_name)
         return None
-    obj: str | dict[str, str]
+    obj: EntityId | dict[str, str]
     if sb.object_name:
         resolved = names.resolve(sb.object_name)
         if resolved is None:
@@ -143,12 +143,12 @@ def resolve_by_name(p: ProposedFact, names: NameIndex) -> Triple | None:
                 return None
             obj = {"literal": sb.object_name}
         else:
-            obj = resolved
+            obj = EntityId(resolved)
     elif sb.literal is not None:
         obj = {"literal": sb.literal}
     else:
         return None
-    return Triple(subject=subj, predicate=sb.predicate, object=obj, qualifier=sb.qualifier)
+    return Triple(subject=EntityId(subj), predicate=sb.predicate, object=obj, qualifier=sb.qualifier)
 
 
 def structural_conflict(world_facts: Sequence[Fact], t: Triple | None) -> Fact | None:
@@ -170,12 +170,12 @@ def remap_triple(d: Mapping[str, object] | None, remap: Mapping[str, str]) -> Tr
         logger.warning("triple subject %s not in document entities; triple dropped", d.get("subject"))
         return None
     raw = d.get("object")
-    obj: str | dict[str, str]
+    obj: EntityId | dict[str, str]
     if isinstance(raw, str):
         if raw not in remap:
             logger.warning("triple object %s not in document entities; triple dropped", raw)
             return None
-        obj = remap[raw]
+        obj = EntityId(remap[raw])
     elif isinstance(raw, Mapping):
         lit = cast("Mapping[str, object]", raw).get("literal")
         if not isinstance(lit, str):
@@ -185,7 +185,10 @@ def remap_triple(d: Mapping[str, object] | None, remap: Mapping[str, str]) -> Tr
         return None
     q = d.get("qualifier")
     return Triple(
-        subject=subj, predicate=str(d.get("predicate")), object=obj, qualifier=q if isinstance(q, str) else None
+        subject=EntityId(subj),
+        predicate=str(d.get("predicate")),
+        object=obj,
+        qualifier=q if isinstance(q, str) else None,
     )
 
 
@@ -208,7 +211,7 @@ class ImportCommonService(BaseService):
         filename: str,
         data: bytes,
         mime: str,
-        world_id: str | None = None,
+        world_id: WorldId | None = None,
         allow_pdf: bool = False,
         title: str | None = None,
         source_kind: SourceKind = "rulebook",
@@ -232,7 +235,7 @@ class ImportCommonService(BaseService):
         )
         return job
 
-    async def get_job(self, job_id: str) -> ImportJob:
+    async def get_job(self, job_id: ImportId) -> ImportJob:
         job = await self.imports.get_job(job_id)
         if job is None:
             raise NotFound("import", job_id)
@@ -256,7 +259,7 @@ class ImportCommonService(BaseService):
             )
         )
 
-    async def create_entity_from(self, world_id: str, p: ProposedEntity) -> Entity:
+    async def create_entity_from(self, world_id: WorldId, p: ProposedEntity) -> Entity:
         profile = p.profile if p.kind == "character" else None
         name = p.name
         e: Entity | None = None
@@ -287,11 +290,11 @@ class ImportCommonService(BaseService):
     async def write_fact(
         self,
         job: ImportJob,
-        world_id: str,
+        world_id: WorldId,
         p: ProposedFact,
         *,
         structured: Triple | None,
-        known_by: Sequence[str] = (),
+        known_by: Sequence[EntityId] = (),
     ) -> Fact:
         """layer 由提案给出（规则书 / 模组固定 world）；provenance 固定 import + importer（INV-5，零判断）。"""
         scope = p.scope
@@ -321,12 +324,12 @@ class ImportCommonService(BaseService):
                 replace(draft, structured=None, knowledge=Knowledge(scope=scope, known_by=valid_known))
             )
 
-    async def effective_world_facts(self, world_id: str) -> list[Fact]:
+    async def effective_world_facts(self, world_id: WorldId) -> list[Fact]:
         return [
             f for f in await self.world_query_service.effective_facts_query(world_id, None, None) if f.layer == "world"
         ]
 
-    async def duplicate_of(self, world_id: str, p: ProposedFact) -> Fact | None:
+    async def duplicate_of(self, world_id: WorldId, p: ProposedFact) -> Fact | None:
         if p.source_id:
             f = await self.facts.by_import_source_id(world_id, p.source_id)
             if f is not None:

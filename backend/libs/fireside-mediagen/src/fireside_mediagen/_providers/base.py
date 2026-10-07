@@ -12,6 +12,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from fireside_llm.errors import ProviderRejected
 from fireside_llm.models.spec import Availability
 
 from fireside_mediagen.models.spec import MediaModelSpec
@@ -27,7 +28,34 @@ KeyFn = Callable[[], str | None]
 class AdapterOutput:
     blobs: list[GeneratedBlob]
     filtered: int = 0
+    cost_usd_micros: int | None = None  # 提供方返回的实际费用；None 时按目录估算，0 为明确零费用。
     meta: Mapping[str, Any] = field(default_factory=dict)  # 提供方原样透传的元数据（开放形状）
+
+
+class MediaGenerationCancelled(asyncio.CancelledError):
+    """产物已交付但后续工作取消；传播取消，同时保留账本所需的交付量。"""
+
+    def __init__(self, output: AdapterOutput) -> None:
+        super().__init__()
+        self.output = output
+
+
+class MediaResponseRejected(ProviderRejected):
+    """已返回响应但产物不可用；保留实报费用供网关写账本，不携带原始响应。"""
+
+    def __init__(
+        self,
+        provider: str,
+        message: str = "",
+        *,
+        status: int | None = None,
+        reason: str = "invalid_response",
+        cost_usd_micros: int | None = None,
+        output: AdapterOutput | None = None,
+    ) -> None:
+        super().__init__(provider, message, status=status, reason=reason)
+        self.cost_usd_micros = cost_usd_micros
+        self.output = output
 
 
 class MediaAdapter(Protocol):

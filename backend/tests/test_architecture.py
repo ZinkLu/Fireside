@@ -174,13 +174,14 @@ def test_mode_literals_only_in_presets():
 async def test_tables_are_classified(tmp_path):
     """INV-4（V-4a）：资产表只有五张；其余表都被显式归类。出现未分类的新表即失败。"""
     import sqlite3
+    from contextlib import closing
 
     from fireside_store import Database
 
     db = Database(tmp_path / "fireside.db")
     await db.migrate()
     await db.dispose()
-    with sqlite3.connect(tmp_path / "fireside.db") as conn:
+    with closing(sqlite3.connect(tmp_path / "fireside.db")) as conn:
         names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")]
     tables = {n for n in names if not n.startswith("sqlite_") and "_fts" not in n}
     assets = {"facts", "fact_knowledge", "fact_terminations", "events", "event_audience"}
@@ -206,6 +207,8 @@ async def test_tables_are_classified(tmp_path):
         "authoring_messages",
         "authoring_proposals",
         "exports",
+        "works",
+        "work_versions",
         "imports",
         "import_items",
         "import_chunks",

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from fireside_ioc import BaseService
 from fireside_kernel.errors import ErrorCode, PreconditionFailed, ValidationError
+from fireside_kernel.ids import ActId
 from fireside_timeline.domain.ports import ActRepository
 from fireside_world.domain.model import FactDraft, Provenance
 from fireside_world.domain.ports import FactRepository, TerminationRepository
@@ -37,7 +38,7 @@ class MaterializeService(BaseService):
     fact_service: FactService
     world_query_service: WorldQueryService
 
-    async def materialize_adopted(self, act_id: str) -> Materialized:
+    async def materialize_adopted(self, act_id: ActId) -> Materialized:
         """把 ``materialize_in_act_id = act`` 的已采纳候选写成 Fact、take_new 冲突写成终止记录。
 
         前置：待物化集合内部无单值谓词矛盾，否则 ``E_VALIDATION(details.pairs)`` 阻止定稿。
@@ -121,7 +122,7 @@ class MaterializeService(BaseService):
         logger.info("materialized act=%s facts=%d terminations=%d", act_id, len(out.facts), len(out.terminations))
         return out
 
-    async def clear_act_decisions(self, act_id: str, *, keep_picked: bool) -> None:
+    async def clear_act_decisions(self, act_id: ActId, *, keep_picked: bool) -> None:
         """redo（keep_picked=True）/ 弃稿（False）。
 
         删除本幕候选与冲突；把指向本幕的他幕迟采纳决策重置（候选 → pending / conflicted，冲突 → open）；

@@ -8,6 +8,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from fireside_kernel.ids import ActId, BranchId, EntityId, EventId, SeatId
+
 from fireside_channel.domain.model import Event, EventKind
 
 logger = logging.getLogger(__name__)
@@ -19,7 +21,7 @@ EDGE_KINDS: tuple[EventGraphEdgeKind, ...] = ("chronological", "participation", 
 
 @dataclass(frozen=True, kw_only=True)
 class EventGraphEntity:
-    id: str
+    id: EntityId
     name: str
     kind: str
     avatar_ref: str | None = None
@@ -30,8 +32,8 @@ class EventGraphNode:
     id: str
     kind: Literal["event", "entity"]
     label: str
-    event_id: str | None = None
-    act_id: str | None = None
+    event_id: EventId | None = None
+    act_id: ActId | None = None
     depth: int | None = None
     seq: int | None = None
     event_kind: EventKind | None = None
@@ -47,7 +49,7 @@ class EventGraphEdge:
     target: str
     kind: EventGraphEdgeKind
     label: str
-    event_id: str | None = None
+    event_id: EventId | None = None
     predicate: str | None = None
 
 
@@ -65,7 +67,7 @@ class EventGraphMeta:
 @dataclass(frozen=True, kw_only=True)
 class EventGraphView:
     schema_version: Literal[1] = 1
-    branch_id: str
+    branch_id: BranchId
     nodes: tuple[EventGraphNode, ...]
     edges: tuple[EventGraphEdge, ...]
     meta: EventGraphMeta
@@ -87,7 +89,7 @@ class EventGraphOptions:
 
 @dataclass(frozen=True, kw_only=True)
 class EventGraphSearchContext:
-    act_text: Mapping[str, tuple[str, ...]]
+    act_text: Mapping[ActId, tuple[str, ...]]
     author_names: Mapping[str, str]
 
 
@@ -107,7 +109,7 @@ def _matches(event: Event, options: EventGraphOptions, context: EventGraphSearch
     return any(query in value.lower() for value in values)
 
 
-def _event_edges(event: Event, actor: str | None, entity_ids: set[str]) -> list[EventGraphEdge]:
+def _event_edges(event: Event, actor: str | None, entity_ids: set[EntityId]) -> list[EventGraphEdge]:
     triple = event.content.structured
     participants = {actor} if actor in entity_ids else set()
     if triple:
@@ -226,11 +228,11 @@ def _bounded_edges(
 
 def build_event_graph(
     *,
-    branch_id: str,
+    branch_id: BranchId,
     events: Sequence[Event],
-    depth_of: Mapping[str, int],
+    depth_of: Mapping[ActId, int],
     entities: Sequence[EventGraphEntity],
-    entity_of_seat: Mapping[str, str],
+    entity_of_seat: Mapping[SeatId, EntityId],
     options: EventGraphOptions = EventGraphOptions(),
     search_context: EventGraphSearchContext | None = None,
 ) -> EventGraphView:
@@ -274,7 +276,7 @@ def build_event_graph(
                     label="先后",
                 )
             )
-        actor = entity_of_seat.get(event.author.seat_id or "")
+        actor = entity_of_seat.get(event.author.seat_id) if event.author.seat_id is not None else None
         edges.extend(_event_edges(event, actor, entity_ids))
     edges = [edge for edge in edges if edge.kind in options.edge_kinds]
     referenced = {id for edge in edges for id in (edge.source, edge.target)}

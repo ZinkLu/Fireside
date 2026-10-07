@@ -4,6 +4,7 @@ import logging
 from datetime import datetime
 from typing import Self
 
+from fireside_kernel.ids import ChannelId, ThemeTemplateId
 from fireside_theme.domain.model import StoryTheme, ThemeSource, ThemeSpec, ThemeTemplate
 from sqlalchemy import CheckConstraint, ForeignKey, Text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -18,7 +19,7 @@ class ThemeTemplateEntity(Base):
     __tablename__ = "theme_templates"
     __table_args__ = (CheckConstraint("json_valid(spec_json)", name="spec_json"),)
 
-    id: Mapped[str] = mapped_column(primary_key=True)
+    id: Mapped[ThemeTemplateId] = mapped_column(primary_key=True)
     name: Mapped[str]
     description: Mapped[str]
     spec: Mapped[ThemeSpec] = mapped_column("spec_json", JsonOf(ThemeSpec))
@@ -58,8 +59,8 @@ class StoryThemeEntity(Base):
         CheckConstraint("revision >= 1", name="revision"),
     )
 
-    channel_id: Mapped[str] = mapped_column(ForeignKey("channels.id", ondelete="CASCADE"), primary_key=True)
-    template_id: Mapped[str | None] = mapped_column(ForeignKey("theme_templates.id", ondelete="SET NULL"))
+    channel_id: Mapped[ChannelId] = mapped_column(ForeignKey("channels.id", ondelete="CASCADE"), primary_key=True)
+    template_id: Mapped[ThemeTemplateId | None] = mapped_column(ForeignKey("theme_templates.id", ondelete="SET NULL"))
     name: Mapped[str]
     spec: Mapped[ThemeSpec] = mapped_column("spec_json", JsonOf(ThemeSpec))
     source: Mapped[ThemeSource] = mapped_column(Text)

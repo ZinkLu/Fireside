@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound
+from fireside_kernel.ids import ActId, BranchId, ChannelId, WorldId
 from fireside_timeline.domain.model import Act
 from fireside_timeline.domain.ports import ActRepository, BranchRepository
 from fireside_world.domain.model import Fact
@@ -36,8 +37,8 @@ class DeadFactsService(BaseService):
 
     async def suspensions_on(
         self,
-        world_id: str,
-        channel_id: str,
+        world_id: WorldId,
+        channel_id: ChannelId,
         lineage: Sequence[Act],
         wf: WorldFacts,
         *,
@@ -52,7 +53,7 @@ class DeadFactsService(BaseService):
         evs = events if events is not None else await self.common.events_by_act(ids)
         eff = wf.effective(channel_id, ids)
         lin = set(ids)
-        facts_by: dict[str, list[Fact]] = {}
+        facts_by: dict[ActId, list[Fact]] = {}
         for f in eff:
             if f.born_act_id is not None and f.born_act_id in lin:
                 facts_by.setdefault(f.born_act_id, []).append(f)
@@ -66,8 +67,8 @@ class DeadFactsService(BaseService):
 
     async def dead_facts_on(
         self,
-        world_id: str,
-        channel_id: str,
+        world_id: WorldId,
+        channel_id: ChannelId,
         lineage: Sequence[Act],
         wf: WorldFacts,
         *,
@@ -93,8 +94,8 @@ class DeadFactsService(BaseService):
 
     async def dead_facts(
         self,
-        world_id: str,
-        branch_id: str,
+        world_id: WorldId,
+        branch_id: BranchId,
         *,
         config: InsightConfig | None = None,
         threshold: int | None = None,

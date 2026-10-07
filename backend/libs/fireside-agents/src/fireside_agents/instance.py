@@ -95,10 +95,12 @@ class AgentInstance:
         outcome = "failed"
         error: str | None = None
         usage: Usage | None = None
+        meter = None
         captured: list[ModelMessage] = []
         try:
             with capture_run_messages() as captured:
                 async with self.gateway.metered(self.purpose, ctx, output_model=output_type) as m:
+                    meter = m
                     names = self.agent.tools if m.supports_tools else ()
                     capabilities = build_capabilities(
                         self.agent.harness,
@@ -122,7 +124,6 @@ class AgentInstance:
                     result = await agent.run(prompt, deps=deps, model_settings=m.settings, usage_limits=limits)
                     output = result.output
                     messages = result.all_messages()
-                usage = m.usage
             outcome = "ok"
         except DomainError as exc:
             outcome = "cancelled" if exc.code in (ErrorCode.E_CANCELLED, ErrorCode.E_INTERRUPTED) else "failed"
@@ -136,6 +137,9 @@ class AgentInstance:
             messages = list(captured) if not messages else messages
             raise
         finally:
+            # metered 的退出过程在成败两条路径都会结算；此处已退出上下文，不能只在成功时读取用量。
+            if meter is not None:
+                usage = meter.usage
             trace = self._trace(
                 deps, started=started, outcome=outcome, output=output, messages=messages, usage=usage, error=error
             )

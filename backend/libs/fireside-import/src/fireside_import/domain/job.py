@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Literal
 
+from fireside_kernel.ids import ActId, BranchId, ChannelId, EntityId, FactId, ImportId, ImportItemId, WorldId
 from fireside_kernel.triple import Triple
 from fireside_world.domain.model import EntityKind, EntityStatus, Layer, Presentation, ProfilePatch, Scope
 
@@ -73,14 +74,14 @@ class SelfCheck:
 
 @dataclass(frozen=True, kw_only=True)
 class ImportJob:
-    id: str
+    id: ImportId
     kind: ImportKind
     mode: ImportMode
     source: ImportSource
     status: ImportStatus = "uploaded"
-    world_id: str | None = None
-    channel_id: str | None = None
-    branch_id: str | None = None
+    world_id: WorldId | None = None
+    channel_id: ChannelId | None = None
+    branch_id: BranchId | None = None
     title: str | None = None
     stats: ImportStats = field(default_factory=ImportStats)
     cursor: ImportCursor = field(default_factory=ImportCursor)
@@ -138,25 +139,25 @@ class ProposedFact:
     structured: Triple | None = None  # 已解析为实体 id（模组合并）
     structured_by_name: StructuredByName | None = None  # 接受时按名字解析（规则书 / 剧本）
     scope: Scope = "common"
-    known_by: tuple[str, ...] = ()  # 实体 id
+    known_by: tuple[EntityId, ...] = ()  # 实体 id
     known_by_names: tuple[str, ...] = ()
     presentation: Presentation | None = None
     tags: tuple[str, ...] = ()
     layer: Layer = "world"
-    channel_id: str | None = None
-    born_act_id: str | None = None
+    channel_id: ChannelId | None = None
+    born_act_id: ActId | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
 class ItemConflict:
-    existing_fact_id: str
+    existing_fact_id: FactId
     kind: str = "structural"
 
 
 @dataclass(frozen=True, kw_only=True)
 class ImportItem:
-    id: str
-    job_id: str
+    id: ImportItemId
+    job_id: ImportId
     kind: ItemKind
     entity: ProposedEntity | None = None
     fact: ProposedFact | None = None
@@ -192,7 +193,7 @@ class ItemCounts:
 
 @dataclass(frozen=True, kw_only=True)
 class Chunk:
-    job_id: str
+    job_id: ImportId
     index: int
     section_path: tuple[str, ...] = ()
     text: str

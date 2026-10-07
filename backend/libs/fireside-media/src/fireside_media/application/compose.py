@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound, ValidationError
+from fireside_kernel.ids import ActId, ChannelId, EntityId, FactId, GenerationId, StylePresetId, WorldId
 from fireside_llm.types import CallContext, Message
 from fireside_world.domain.model import Fact
 from fireside_world.domain.ports import EntityRepository, FactRepository, WorldRepository
@@ -63,7 +64,7 @@ class MediaComposeService(BaseService):
     style_preset_service: StylePresetService
     world_query_service: WorldQueryService
 
-    async def resolve_style(self, world_id: str, style_preset_id: str | None) -> StylePreset | None:
+    async def resolve_style(self, world_id: WorldId, style_preset_id: StylePresetId | None) -> StylePreset | None:
         if style_preset_id:
             s = await self.style_preset_service.get_style_preset(style_preset_id)
             if s.world_id != world_id:
@@ -71,7 +72,7 @@ class MediaComposeService(BaseService):
             return s
         return await self.style_preset_service.default_style(world_id)
 
-    async def scene_context(self, act_id: str) -> tuple[SceneContext, str]:
+    async def scene_context(self, act_id: ActId) -> tuple[SceneContext, ChannelId]:
         """幕的舞台信息（作者侧）。返回 (SceneContext, channel_id)。"""
         act = await self.acts.get(act_id)
         if act is None:
@@ -79,7 +80,7 @@ class MediaComposeService(BaseService):
         ch = await self.channels.get(act.channel_id)
         world_id = ch.world_id if ch else None
         scene = act.scene
-        present_ids: list[str] = []
+        present_ids: list[EntityId] = []
         seat_ids = await self.act_records.present_seat_ids(act_id) or []
         if seat_ids:
             present_ids = [s.entity_id for s in await self.seats.by_ids(seat_ids) if s.entity_id]
@@ -106,7 +107,7 @@ class MediaComposeService(BaseService):
         return ctx, act.channel_id
 
     async def _candidate_facts(
-        self, world_id: str, channel_id: str | None, act_id: str | None, include: Sequence[str]
+        self, world_id: WorldId, channel_id: ChannelId | None, act_id: ActId | None, include: Sequence[FactId]
     ) -> list[Fact]:
         """该视角下的有效设定 + 作者显式勾选的设定（须属本世界）。"""
         candidates = list(await self.world_query_service.effective_facts_query(world_id, channel_id, act_id))
@@ -121,13 +122,13 @@ class MediaComposeService(BaseService):
     async def compose_prompt(
         self,
         *,
-        world_id: str,
+        world_id: WorldId,
         purpose: str,
-        entity_id: str | None = None,
-        act_id: str | None = None,
+        entity_id: EntityId | None = None,
+        act_id: ActId | None = None,
         text: str | None = None,
-        style_preset_id: str | None = None,
-        include_fact_ids: Sequence[str] = (),
+        style_preset_id: StylePresetId | None = None,
+        include_fact_ids: Sequence[FactId] = (),
         polish: bool = False,
     ) -> PromptDraft:
         logger.info(
@@ -169,9 +170,9 @@ class MediaComposeService(BaseService):
         draft: PromptDraft,
         *,
         purpose: str,
-        world_id: str | None,
-        act_id: str | None = None,
-        job_id: str | None = None,
+        world_id: WorldId | None,
+        act_id: ActId | None = None,
+        job_id: GenerationId | None = None,
     ) -> PromptDraft:
         """一次 ``media_prompt`` 调用：改写为面向生成模型的描述，不新增设定。"""
         messages = [

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ValidationError
+from fireside_kernel.ids import EntityId, ImportId, ImportItemId
 from fireside_kernel.paging import decode_cursor, encode_cursor
 from fireside_world.domain.ports import EntityRepository
 
@@ -50,7 +51,7 @@ class ImportReviewService(BaseService):
 
     async def get_import(
         self,
-        job_id: str,
+        job_id: ImportId,
         *,
         status: ItemStatus | None = None,
         kind: ItemKind | None = None,
@@ -59,7 +60,8 @@ class ImportReviewService(BaseService):
     ) -> ImportView:
         job = await self.import_common_service.get_job(job_id)
         limit = max(1, min(limit, PAGE_MAX))
-        after = decode_cursor(cursor, "itm")
+        after_raw = decode_cursor(cursor, "itm")
+        after = ImportItemId(after_raw) if after_raw is not None else None
         rows = list(await self.imports.list_items(job_id, status=status, kind=kind, limit=limit + 1, after_id=after))
         nxt = encode_cursor(rows[limit - 1].id) if len(rows) > limit else None
         counts = await self.imports.count_items(job_id)
@@ -67,12 +69,12 @@ class ImportReviewService(BaseService):
         return ImportView(job=job, items=rows[:limit], next_cursor=nxt, counts=counts)
 
     async def _selected(
-        self, job: ImportJob, item_ids: Sequence[str] | None, statuses: tuple[ItemStatus, ...]
+        self, job: ImportJob, item_ids: Sequence[ImportItemId] | None, statuses: tuple[ItemStatus, ...]
     ) -> list[ImportItem]:
         if item_ids is None:
             out: list[ImportItem] = []
             for st in statuses:
-                after: str | None = None
+                after: ImportItemId | None = None
                 while True:
                     page = list(await self.imports.list_items(job.id, status=st, limit=PAGE_MAX, after_id=after))
                     out.extend(page)
@@ -109,7 +111,7 @@ class ImportReviewService(BaseService):
         await self.imports.update_job(job)
         return job
 
-    async def accept_items(self, job_id: str, item_ids: Sequence[str] | None = None) -> ImportJob:
+    async def accept_items(self, job_id: ImportId, item_ids: Sequence[ImportItemId] | None = None) -> ImportJob:
         """``item_ids=None`` → 全部 proposed + conflicted。"""
         job = await self.import_common_service.get_job(job_id)
         if job.status not in ("proposed", "done", "parsing"):
@@ -139,7 +141,7 @@ class ImportReviewService(BaseService):
             if it.kind != "fact" or p is None:
                 continue
             structured = p.structured or resolve_by_name(p, names)
-            known = list(p.known_by) + [x for x in (names.resolve(n) for n in p.known_by_names) if x]
+            known = list(p.known_by) + [EntityId(x) for x in (names.resolve(n) for n in p.known_by_names) if x]
             f = await self.import_common_service.write_fact(job, world_id, p, structured=structured, known_by=known)
             if it.status == "conflicted" and it.conflict is not None:
                 await self.fact_service.terminate_fact(
@@ -160,7 +162,7 @@ class ImportReviewService(BaseService):
         logger.info("accept done job=%s entities=%d facts=%d status=%s", job.id, n_ent, n_fact, job.status)
         return job
 
-    async def reject_items(self, job_id: str, item_ids: Sequence[str] | None = None) -> ImportJob:
+    async def reject_items(self, job_id: ImportId, item_ids: Sequence[ImportItemId] | None = None) -> ImportJob:
         job = await self.import_common_service.get_job(job_id)
         items = await self._selected(job, item_ids, ("proposed", "conflicted"))
         for it in items:

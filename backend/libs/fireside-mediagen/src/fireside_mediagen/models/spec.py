@@ -90,7 +90,7 @@ class PriceRule:
 @dataclass(frozen=True, kw_only=True)
 class MediaModelSpec:
     id: str
-    provider: str  # openai | stability | replicate | comfyui:<name> | elevenlabs | test
+    provider: str  # openai | openrouter | stability | replicate | comfyui:<name> | elevenlabs | test
     modality: Modality
     capabilities: frozenset[str] = frozenset()
     options: Mapping[str, OptionSpec] = field(default_factory=dict)

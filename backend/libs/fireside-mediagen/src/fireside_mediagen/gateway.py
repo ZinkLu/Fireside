@@ -38,10 +38,18 @@ from fireside_llm.secrets import SecretsStore
 from fireside_llm.testing import TestProviderControl
 from fireside_llm.types import UsageRecord
 
-from fireside_mediagen._providers.base import AdapterOutput, MediaAdapter, ProgressFn, sniff_mime
+from fireside_mediagen._providers.base import (
+    AdapterOutput,
+    MediaAdapter,
+    MediaGenerationCancelled,
+    MediaResponseRejected,
+    ProgressFn,
+    sniff_mime,
+)
 from fireside_mediagen._providers.comfyui import ComfyUIAdapter, comfy_provider_name
 from fireside_mediagen._providers.elevenlabs import ElevenLabsAdapter
 from fireside_mediagen._providers.openai_images import OpenAIImagesAdapter
+from fireside_mediagen._providers.openrouter import OpenRouterAdapter
 from fireside_mediagen._providers.replicate import ReplicateAdapter
 from fireside_mediagen._providers.stability import StabilityAdapter
 from fireside_mediagen._providers.test import MediaTestAdapter
@@ -104,6 +112,10 @@ class MediaAdapterRegistry:
         self.secrets = secrets
         self.transport = transport
         self.sleep = sleep
+        from fireside_mediagen.providers import MediaProviderContext, discover_media_provider_plugins
+
+        self.plugin_context = MediaProviderContext(config=config, secrets=secrets, transport=transport, sleep=sleep)
+        self.plugins = discover_media_provider_plugins() if config.load_entry_points else {}
         self._adapters: dict[str, MediaAdapter] = {}
         self._lock = threading.Lock()
         self._closing: set[asyncio.Task[None]] = set()
@@ -112,11 +124,17 @@ class MediaAdapterRegistry:
         return [
             "test",
             "openai",
+            "openrouter",
             "stability",
             "replicate",
             "elevenlabs",
             *(comfy_provider_name(c.name) for c in self.config.providers.comfyui),
+            *self.plugins,
         ]
+
+    def has_key(self, provider: str) -> bool:
+        plugin = self.plugins.get(provider)
+        return (plugin is not None and not plugin.requires_key) or self.secrets.has(provider)
 
     def workflows_dir(self, ep_dir: str | None) -> Path:
         return Path(ep_dir).expanduser() if ep_dir else self.secrets.home / "comfyui"
@@ -128,6 +146,8 @@ class MediaAdapterRegistry:
             return MediaTestAdapter()
         if provider == "openai":
             return OpenAIImagesAdapter(p.openai, lambda: self.secrets.get("openai"), transport=self.transport)
+        if provider == "openrouter":
+            return OpenRouterAdapter(p.openrouter, lambda: self.secrets.get("openrouter"), transport=self.transport)
         if provider == "stability":
             return StabilityAdapter(p.stability, lambda: self.secrets.get("stability"), transport=self.transport)
         if provider == "replicate":
@@ -151,7 +171,8 @@ class MediaAdapterRegistry:
                         sleep=self.sleep,
                         poll_interval_s=poll,
                     )
-        return None
+        plugin = self.plugins.get(provider)
+        return plugin.adapter_factory(self.plugin_context) if plugin is not None else None
 
     def __call__(self, provider: str) -> MediaAdapter | None:
         with self._lock:
@@ -232,6 +253,7 @@ class MediaGateway:
         self.retry_policy = RetryPolicy(**config.retry.model_dump())
         limits = {
             "openai": config.providers.openai.max_concurrency,
+            "openrouter": config.providers.openrouter.max_concurrency,
             "stability": config.providers.stability.max_concurrency,
             "replicate": config.providers.replicate.max_concurrency,
             "elevenlabs": config.providers.elevenlabs.max_concurrency,
@@ -294,6 +316,7 @@ class MediaGateway:
         blobs: list[GeneratedBlob] = []
         produced: list[GeneratedBlob] = []  # 提供方实际交付的（计费依据，即使随后因格式不符而失败）
         filtered = 0
+        actual_cost: int | None = None
         t0 = time.monotonic()
         try:
             async with self.limiter.slot(spec.provider):  # d.
@@ -301,9 +324,14 @@ class MediaGateway:
                     lambda: adapter.generate(spec, req2, opts, count, progress, timeout)
                 )
             produced = list(out.blobs)
+            actual_cost = out.cost_usd_micros
             blobs, filtered = self._check_outputs(out, spec, modality, count, ctx)
             outcome = "ok"
         except ProviderFailure as exc:
+            if isinstance(exc, MediaResponseRejected):
+                actual_cost = exc.cost_usd_micros
+                if exc.output is not None:
+                    produced = list(exc.output.blobs)
             logger.warning("media generate #%d failed: %s", n, exc)
             raise to_domain_error(exc, model=spec.id, modality=modality.value) from exc
         except DomainError as exc:
@@ -312,13 +340,16 @@ class MediaGateway:
                 logger.info("media generate #%d cancelled", n)
             raise
         except BaseException as exc:
+            if isinstance(exc, MediaGenerationCancelled):
+                produced = list(exc.output.blobs)
+                actual_cost = exc.output.cost_usd_micros
             if not isinstance(exc, Exception):
                 outcome = "cancelled"
                 logger.info("media generate #%d interrupted (%s)", n, type(exc).__name__)
             raise
         finally:
             latency_ms = int((time.monotonic() - t0) * 1000)
-            usage = self._usage(spec, opts, produced, req2.prompt.text, latency_ms)
+            usage = self._usage(spec, opts, produced, req2.prompt.text, latency_ms, actual_cost=actual_cost)
             await self.ledger.safe_record(self._record(spec, modality, outcome, usage, latency_ms, ctx))
         logger.info(
             "media generate #%d done: %d output(s), units=%d cost=%d", n, len(blobs), usage.units, usage.cost_usd_micros
@@ -417,7 +448,14 @@ class MediaGateway:
         )
 
     def _usage(
-        self, spec: MediaModelSpec, opts: Mapping[str, Any], blobs: list[GeneratedBlob], text: str, latency_ms: int
+        self,
+        spec: MediaModelSpec,
+        opts: Mapping[str, Any],
+        blobs: list[GeneratedBlob],
+        text: str,
+        latency_ms: int,
+        *,
+        actual_cost: int | None = None,
     ) -> MediaUsage:
         produced = len(blobs)
         duration = None
@@ -427,6 +465,8 @@ class MediaGateway:
         units = spec.price.units(produced, duration, len(text)) if produced else 0
         if spec.free:
             cost, unknown = 0, False
+        elif actual_cost is not None:
+            cost, unknown = actual_cost, False
         else:
             est = spec.price.estimate(opts, produced, duration, len(text)) if produced else 0
             cost, unknown = (est or 0), est is None
@@ -496,13 +536,23 @@ def build_media_gateway(
     catalog = MediaModelCatalog(
         config.models,
         adapter_for=adapters,
-        has_key=secrets.has,
+        has_key=adapters.has_key,
         key_name_for=key_name_for,
         clock=clock,
         ttl_s=config.limits.availability_ttl_s,
     )
     for ep in config.providers.comfyui:
         catalog.discover(comfy_provider_name(ep.name))
+    for name in adapters.plugins:
+        try:
+            adapter = adapters(name)
+            specs: list[MediaModelSpec] = adapter.list_models() if adapter is not None else []
+            if any(spec.provider != name or not spec.id.startswith(f"{name}:") for spec in specs):
+                raise ValueError("插件模型必须使用自己的提供方和名称前缀")
+            for spec in specs:
+                catalog.register(spec)
+        except Exception:  # noqa: BLE001 - 插件目录/构造失败不影响内建提供方
+            logger.exception("media plugin model discovery failed: %s", name)
     router = MediaRouter(MediaRoutingPolicy.from_config(config), catalog)
     gw = MediaGateway(
         config,

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound, VisibilityDenied
+from fireside_kernel.ids import ActId, ChannelId, EntityId, FactId, MediaAssetId, WorldId
 from fireside_world.domain.ports import EntityRepository
 
 from fireside_media.domain.asset import MediaAsset
@@ -28,16 +29,18 @@ class MediaView:
     """
 
     restricted: bool = False
-    entity_id: str | None = None
-    channel_id: str | None = None
-    act_id: str | None = None
+    entity_id: EntityId | None = None
+    channel_id: ChannelId | None = None
+    act_id: ActId | None = None
 
     @staticmethod
     def author() -> MediaView:
         return MediaView()
 
     @staticmethod
-    def role(entity_id: str | None, *, channel_id: str | None = None, act_id: str | None = None) -> MediaView:
+    def role(
+        entity_id: EntityId | None, *, channel_id: ChannelId | None = None, act_id: ActId | None = None
+    ) -> MediaView:
         return MediaView(restricted=True, entity_id=entity_id, channel_id=channel_id, act_id=act_id)
 
 
@@ -53,30 +56,32 @@ class MediaCommonService(BaseService):
     media_bindings: MediaBindingRepository
     world_query_service: WorldQueryService
 
-    async def get_asset_or_404(self, asset_id: str) -> MediaAsset:
+    async def get_asset_or_404(self, asset_id: MediaAssetId) -> MediaAsset:
         a = await self.media_assets.get(asset_id)
         if a is None:
             logger.info("media asset not found id=%s", asset_id)
             raise NotFound("media", asset_id, "素材不存在")
         return a
 
-    async def lineage_for(self, act_id: str | None) -> list[str]:
+    async def lineage_for(self, act_id: ActId | None) -> list[ActId]:
         return list(await self.acts.lineage_ids(act_id)) if act_id else []
 
     async def known_fact_ids(
-        self, world_id: str, channel_id: str | None, lineage: list[str], entity_id: str | None
-    ) -> set[str]:
+        self, world_id: WorldId, channel_id: ChannelId | None, lineage: list[ActId], entity_id: EntityId | None
+    ) -> set[FactId]:
         """``facts_known(effective_facts(world, channel, lineage), entity)`` 的 id 集合（与 fact 同一谓词，D-051）。"""
-        # 无主体的角色视图（entity_id=None）只知道公共设定：用一个不存在的 id 求值
-        facts = await self.world_query_service.facts_known_on_lineage(world_id, channel_id, lineage, entity_id or "")
+        if entity_id is None:
+            facts = await self.world_query_service.effective_on_lineage(world_id, channel_id, lineage)
+            return {f.id for f in facts if f.knowledge.scope == "common"}
+        facts = await self.world_query_service.facts_known_on_lineage(world_id, channel_id, lineage, entity_id)
         return {f.id for f in facts}
 
-    async def visible_assets(self, world_id: str, view: MediaView) -> frozenset[str]:
+    async def visible_assets(self, world_id: WorldId, view: MediaView) -> frozenset[MediaAssetId]:
         """角色视图的可见素材集合 V（§4.6）；每次现算，不缓存。"""
         lineage = await self.lineage_for(view.act_id)
         avatars = [e.avatar_ref for e in await self.entities.list(world_id)]
         bindings = list(await self.media_bindings.for_world(world_id))
-        known: set[str] = set()
+        known: set[FactId] = set()
         if any(b.target.kind == "fact" for b in bindings):
             known = await self.known_fact_ids(world_id, view.channel_id, lineage, view.entity_id)
         v = visible_asset_ids(

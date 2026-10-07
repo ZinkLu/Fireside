@@ -1,3 +1,5 @@
+import { readStoryRoute } from "../shared/view/lastRoute";
+import { viewStore } from "../shared/view/viewStore";
 import type { ChannelSummary, WorldSummary } from "@fireside/api-client";
 import { Button, Collapsible, TextInput } from "@fireside/ui";
 import { useEffect, useRef, useState } from "react";
@@ -13,12 +15,14 @@ import { QueryState } from "../shared/ui/QueryState";
 
 function StoryRow({ channel, worldName, featured = false }: { channel: ChannelSummary; worldName?: string; featured?: boolean }) {
   const { usageCost } = useMoney();
+  const mode = viewStore.viewOf(channel.id);
+  const route = readStoryRoute(sessionStorage, channel.id, mode.kind === "seat" ? mode.seatId : "author");
   const progress = channel.canon_depth > 0 ? `正传 · 第 ${String(channel.canon_depth)} 幕` : "等待第一幕";
   if (featured) return <article className="resume-story">
-    <div><h3><Link to={`/channels/${channel.id}`}>{channel.title}</Link></h3><p>{worldName && worldName !== channel.title ? `${worldName} · ` : ""}{progress}<span>累计 {usageCost(channel.usage)}</span></p></div>
-    <Link className="button button-primary" to={`/channels/${channel.id}`}>继续创作<Icon name="arrow" size={16} /></Link>
+    <div><h3><Link to={route}>{channel.title}</Link></h3><p>{worldName && worldName !== channel.title ? `${worldName} · ` : ""}{progress}<span>累计 {usageCost(channel.usage)}</span></p></div>
+    <Link className="button button-primary" to={route}>继续创作<Icon name="arrow" size={16} /></Link>
   </article>;
-  return <Link className="story-row" to={`/channels/${channel.id}`}>
+  return <Link className="story-row" to={route}>
     <span className="story-row-title"><strong>{channel.title}</strong><small>{worldName && worldName !== channel.title ? `${worldName} · ` : ""}{progress} · {channel.branch_count} 条故事线{channel.status === "completed" ? " · 已完结" : ""}</small></span>
     <span className="story-row-cost">{usageCost(channel.usage)}<small>累计花费</small></span><Icon name="arrow" size={17} />
   </Link>;

@@ -1,3 +1,4 @@
+import { mediaCache } from "./mediaCache";
 import { createClient, type FiresideClient, type Me } from "@fireside/api-client";
 import { createContext, useContext, useSyncExternalStore } from "react";
 
@@ -51,6 +52,7 @@ export function ensureGuestStorage() {
   }
 }
 export function saveGuestSession(next: GuestSession) {
+  mediaCache.clear();
   sessionStorage.setItem(GUEST_KEY, JSON.stringify(next));
   guestSession = next;
   guestListeners.forEach((listener) => { listener(); });
@@ -62,6 +64,7 @@ export function clientForView(asSeat?: string, guest = readGuestSession()): Fire
 
 /** The historical name is retained; every request resolves the current tab's identity. */
 export const authorClient: FiresideClient = {
+  get typed() { return clientForView().typed; },
   get options() { return clientForView().options; },
   GET: (path, init) => clientForView().GET(path, init),
   POST: (path, init) => clientForView().POST(path, init),

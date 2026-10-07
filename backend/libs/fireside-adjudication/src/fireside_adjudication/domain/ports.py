@@ -10,6 +10,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar, Protocol
 
 from fireside_channel.domain.ports import ChannelRepos
+from fireside_kernel.ids import EntityId
 
 from fireside_adjudication.domain.model import CheckRequest, CheckResult
 
@@ -61,10 +62,10 @@ class RulesEngine(Protocol):
 class CharacterProbe(Protocol):
     """world 侧满足（``fireside_rehearsal.application.cast.RepoEntityProbe``）：显示名与规则书角色卡。"""
 
-    async def display_name(self, entity_id: str | None) -> str: ...
+    async def display_name(self, entity_id: EntityId | None) -> str: ...
 
     # 角色卡是开放结构（形状由规则引擎决定），所以是 Mapping[str, Any]
-    async def sheet(self, entity_id: str) -> Mapping[str, Any]: ...
+    async def sheet(self, entity_id: EntityId) -> Mapping[str, Any]: ...
 
 
 class AdjudicationRepos(ChannelRepos, Protocol):

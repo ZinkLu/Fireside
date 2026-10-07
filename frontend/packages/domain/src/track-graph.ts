@@ -1,3 +1,4 @@
+import { foldTrackNodes } from "./trackFold";
 import type { ActId, Branch, BranchId, TimelineAct, TimelineView } from "@fireside/api-client";
 import { actDepthLabel } from "./text";
 
@@ -15,6 +16,7 @@ export interface TrackActNode {
   isFork: boolean;
   isKeyAct: boolean;
   lineStyle: LineStyle;
+  fold?: { ids: string[]; expanded: boolean };
 }
 export interface TrackGraphLayout {
   nodes: TrackActNode[];
@@ -30,8 +32,8 @@ export function lineStyleOf(branch: Branch, canonBranchId: BranchId): LineStyle 
   return branch.status === "abandoned" ? "dashed" : "indigo";
 }
 
-/** 简化的轨道图布局：正传血统占 0 列，其余分支按 (起始行, id) 贪心分列；row = depth。无折叠。 */
-export function layoutTrackGraph(timeline: TimelineView): TrackGraphLayout {
+/** 正传血统占 0 列，其余分支贪心分列；折叠连续过场并保留展开/定位的幕。 */
+export function layoutTrackGraph(timeline: TimelineView, expanded: ReadonlySet<ActId> = new Set(), focusActId?: ActId): TrackGraphLayout {
   const warnings: string[] = [];
   const acts = timeline.acts.filter((a) => a.status !== "discarded");
   const byId = new Map(acts.map((a) => [a.id, a]));
@@ -137,12 +139,13 @@ export function layoutTrackGraph(timeline: TimelineView): TrackGraphLayout {
       isForkEdge: (colOf.get(parent) ?? 0) !== (colOf.get(a.id) ?? 0),
     }];
   });
+  const folded = foldTrackNodes(nodes, edges, expanded, focusActId);
   return {
-    nodes,
-    edges,
+    nodes: folded.nodes,
+    edges: folded.edges,
     columns,
     columnCount: Math.max(0, ...nodes.map((n) => n.col + 1)),
-    rowCount: Math.max(0, ...nodes.map((n) => n.row)),
+    rowCount: folded.rowCount,
     warnings,
   };
 }

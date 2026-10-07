@@ -21,6 +21,7 @@ from fireside_channel.domain.model import (
     SubChannelKind,
 )
 from fireside_channel.domain.permissions.matrix import PermissionMatrix
+from fireside_kernel.ids import ActId, ChannelId, EntityId, EventId, RunId, SeatId, SubChannelId, WorldId
 from fireside_kernel.triple import Triple
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -38,8 +39,8 @@ class ChannelEntity(Base):
         Index("idx_channels_world", "world_id"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    world_id: Mapped[str] = mapped_column(ForeignKey("worlds.id"))
+    id: Mapped[ChannelId] = mapped_column(primary_key=True)
+    world_id: Mapped[WorldId] = mapped_column(ForeignKey("worlds.id"))
     title: Mapped[str]
     permissions: Mapped[PermissionMatrix] = mapped_column("permissions_json", JsonOf(PermissionMatrix))
     created_at: Mapped[datetime]
@@ -87,14 +88,14 @@ class SeatEntity(Base):
         Index("idx_seats_channel", "channel_id", "sort_order"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    channel_id: Mapped[str] = mapped_column(ForeignKey("channels.id"))
+    id: Mapped[SeatId] = mapped_column(primary_key=True)
+    channel_id: Mapped[ChannelId] = mapped_column(ForeignKey("channels.id"))
     role: Mapped[SeatRole] = mapped_column(Text)
     occupant_kind: Mapped[OccupantKind] = mapped_column(Text)
     sort_order: Mapped[int]
     created_at: Mapped[datetime]
     updated_at: Mapped[datetime]
-    entity_id: Mapped[str | None] = mapped_column(default=None)
+    entity_id: Mapped[EntityId | None] = mapped_column(default=None)
     occupant: Mapped[Occupant] = mapped_column(
         "occupant_json", JsonOf(Occupant), default_factory=Occupant, server_default=text("'{}'")
     )
@@ -136,9 +137,9 @@ class SubChannelEntity(Base):
         Index("idx_sub_channels_act", "act_id", "status"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    channel_id: Mapped[str] = mapped_column(ForeignKey("channels.id"))
-    act_id: Mapped[str] = mapped_column(ForeignKey("acts.id"))
+    id: Mapped[SubChannelId] = mapped_column(primary_key=True)
+    channel_id: Mapped[ChannelId] = mapped_column(ForeignKey("channels.id"))
+    act_id: Mapped[ActId] = mapped_column(ForeignKey("acts.id"))
     kind: Mapped[SubChannelKind] = mapped_column(Text)
     status: Mapped[Literal["open", "closed"]] = mapped_column(Text)
     opened_by: Mapped[Literal["driver", "agent_request"]] = mapped_column(Text)
@@ -147,11 +148,11 @@ class SubChannelEntity(Base):
         Text, default="none", server_default=text("'none'")
     )
     place_hint: Mapped[str | None] = mapped_column(default=None)
-    summary_event_id: Mapped[str | None] = mapped_column(default=None)
-    run_id: Mapped[str | None] = mapped_column(default=None)
+    summary_event_id: Mapped[EventId | None] = mapped_column(default=None)
+    run_id: Mapped[RunId | None] = mapped_column(default=None)
     closed_at: Mapped[datetime | None] = mapped_column(default=None)
 
-    def to_domain(self, member_seat_ids: tuple[str, ...]) -> SubChannel:
+    def to_domain(self, member_seat_ids: tuple[SeatId, ...]) -> SubChannel:
         return SubChannel(
             id=self.id,
             channel_id=self.channel_id,
@@ -189,8 +190,10 @@ class SubChannelEntity(Base):
 class SubChannelMemberEntity(Base):
     __tablename__ = "sub_channel_members"
 
-    sub_channel_id: Mapped[str] = mapped_column(ForeignKey("sub_channels.id", ondelete="CASCADE"), primary_key=True)
-    seat_id: Mapped[str] = mapped_column(ForeignKey("seats.id"), primary_key=True)
+    sub_channel_id: Mapped[SubChannelId] = mapped_column(
+        ForeignKey("sub_channels.id", ondelete="CASCADE"), primary_key=True
+    )
+    seat_id: Mapped[SeatId] = mapped_column(ForeignKey("seats.id"), primary_key=True)
 
 
 class EventEntity(Base):
@@ -217,19 +220,19 @@ class EventEntity(Base):
         Index("idx_events_run", "run_id"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    channel_id: Mapped[str] = mapped_column(ForeignKey("channels.id"))
-    act_id: Mapped[str] = mapped_column(ForeignKey("acts.id"))
+    id: Mapped[EventId] = mapped_column(primary_key=True)
+    channel_id: Mapped[ChannelId] = mapped_column(ForeignKey("channels.id"))
+    act_id: Mapped[ActId] = mapped_column(ForeignKey("acts.id"))
     seq: Mapped[int]
     kind: Mapped[EventKind] = mapped_column(Text)
     author_kind: Mapped[AuthorKind] = mapped_column(Text)
     text: Mapped[str]
-    audience: Mapped[tuple[str, ...]] = mapped_column("audience_json", JsonOf(tuple[str, ...]))
+    audience: Mapped[tuple[SeatId, ...]] = mapped_column("audience_json", JsonOf(tuple[SeatId, ...]))
     created_at: Mapped[datetime]
-    sub_channel_id: Mapped[str | None] = mapped_column(ForeignKey("sub_channels.id"), default=None)
-    author_seat_id: Mapped[str | None] = mapped_column(ForeignKey("seats.id"), default=None)
+    sub_channel_id: Mapped[SubChannelId | None] = mapped_column(ForeignKey("sub_channels.id"), default=None)
+    author_seat_id: Mapped[SeatId | None] = mapped_column(ForeignKey("seats.id"), default=None)
     structured: Mapped[Triple | None] = mapped_column("structured_json", JsonOf(Triple | None), default=None)
-    run_id: Mapped[str | None] = mapped_column(default=None)
+    run_id: Mapped[RunId | None] = mapped_column(default=None)
 
     def to_domain(self, sub_channel_kind: str | None = None) -> Event:
         return Event(
@@ -270,8 +273,8 @@ class EventAudienceEntity(Base):
     __tablename__ = "event_audience"
     __table_args__ = (Index("idx_event_audience_seat", "seat_id"),)
 
-    event_id: Mapped[str] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), primary_key=True)
-    seat_id: Mapped[str] = mapped_column(ForeignKey("seats.id"), primary_key=True)
+    event_id: Mapped[EventId] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), primary_key=True)
+    seat_id: Mapped[SeatId] = mapped_column(ForeignKey("seats.id"), primary_key=True)
 
 
 __all__ = [

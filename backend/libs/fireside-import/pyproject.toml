@@ -13,6 +13,9 @@ dependencies = [
     "pydantic>=2.9.0",
 ]
 
+[project.optional-dependencies]
+pdf = ["pypdf>=5.0.0"]
+
 [tool.uv.sources]
 fireside-ioc = { workspace = true }
 fireside-kernel = { workspace = true }

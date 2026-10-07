@@ -12,6 +12,7 @@ from typing import Any
 from fireside_channel.domain.model import ActCast
 from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound
+from fireside_kernel.ids import ActId, EntityId, WorldId
 from fireside_timeline.domain.ports import ActRepository
 from fireside_world.domain.ports import EntityRepository
 
@@ -26,7 +27,7 @@ class RepoCastProvider(BaseService):
     acts: ActRepository
     act_records: ActRecordRepository
 
-    async def cast(self, act_id: str) -> ActCast:
+    async def cast(self, act_id: ActId) -> ActCast:
         act = await self.acts.get(act_id)
         if act is None:
             raise NotFound("act", act_id)
@@ -46,17 +47,17 @@ class RepoCastProvider(BaseService):
 class RepoEntityProbe(BaseService):
     entities: EntityRepository
 
-    async def is_active_character(self, world_id: str, entity_id: str) -> bool:
+    async def is_active_character(self, world_id: WorldId, entity_id: EntityId) -> bool:
         e = await self.entities.get(entity_id)
         return bool(e and e.world_id == world_id and e.kind == "character" and e.status == "active")
 
-    async def display_name(self, entity_id: str | None) -> str:
+    async def display_name(self, entity_id: EntityId | None) -> str:
         if not entity_id:
             return "驱动席"
         e = await self.entities.get(entity_id)
         return e.name if e else "某人"
 
-    async def sheet(self, entity_id: str) -> Mapping[str, Any]:
+    async def sheet(self, entity_id: EntityId) -> Mapping[str, Any]:
         """规则书角色卡（开放结构，形状由规则引擎决定）。"""
         e = await self.entities.get(entity_id)
         return dict(e.profile.sheet or {}) if e and e.profile else {}

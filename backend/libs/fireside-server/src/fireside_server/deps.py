@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import Depends, Query, Request
 from fireside_kernel.errors import DomainError, ErrorCode, NotFound, VisibilityDenied
+from fireside_kernel.ids import ActId, ChannelId, EntityId, PrincipalId, SeatId
 from fireside_store.orm.transaction import transaction_scope
 from fireside_store.repositories import SqlRepositories
 
@@ -82,19 +83,19 @@ def get_container(request: Request) -> Container:
 class View:
     """每请求一个视角（15-server.md §2 ViewContext）。可见性由服务端裁决（A9 / D-015）。"""
 
-    principal_id: str | None
+    principal_id: PrincipalId | None
     is_guest: bool
     is_author: bool
-    seat_id: str | None = None
-    entity_id: str | None = None
-    channel_id: str | None = None
+    seat_id: SeatId | None = None
+    entity_id: EntityId | None = None
+    channel_id: ChannelId | None = None
 
     def require_author(self) -> None:
         if not self.is_author:
             raise VisibilityDenied("先回到作者视图")
 
 
-async def resolve_view(request: Request, c: Container, as_seat: str | None, channel_id: str | None) -> View:
+async def resolve_view(request: Request, c: Container, as_seat: SeatId | None, channel_id: ChannelId | None) -> View:
     """委托 ``fireside_access.resolve_view``：拥有者可切视角；客人强制绑定席位（D-015）。"""
     from fireside_access.application import ViewResolverService
 
@@ -122,7 +123,7 @@ async def resolve_view(request: Request, c: Container, as_seat: str | None, chan
     )
 
 
-async def view_dep(request: Request, as_seat: str | None = Query(default=None)) -> View:
+async def view_dep(request: Request, as_seat: SeatId | None = Query(default=None)) -> View:
     c = get_container(request)
     channel_id = request.path_params.get("channel_id")
     return await resolve_view(request, c, as_seat, channel_id)
@@ -146,7 +147,7 @@ async def read(c: Container) -> AsyncGenerator[SqlRepositories, None]:
     yield c.repos
 
 
-async def channel_of_act(u: SqlRepositories, act_id: str) -> str:
+async def channel_of_act(u: SqlRepositories, act_id: ActId) -> ChannelId:
     act = await u.acts.get(act_id)
     if act is None:
         raise NotFound("act", act_id)
@@ -476,7 +477,7 @@ async def composition_service(c: Container = Depends(get_container)) -> Composit
     return await c.load(CompositionService)
 
 
-def ensure_view_channel(view: View, channel_id: str) -> None:
+def ensure_view_channel(view: View, channel_id: ChannelId) -> None:
     if not view.is_author and view.channel_id and view.channel_id != channel_id:
         raise VisibilityDenied("这部剧本不在你的视角里")
 

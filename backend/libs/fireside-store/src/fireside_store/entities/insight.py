@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Self
 
 from fireside_insight.domain.reminder import Reminder, ReminderKind, ReminderStatus, ReminderTiming
+from fireside_kernel.ids import ActId, AnnotationId, ChannelId, EntityId, FactId, ReminderId
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -17,9 +18,9 @@ class ReminderData:
     """``reminders.data_json`` 的形状（索引列之外的提醒内容）。"""
 
     text: str = ""
-    fact_ids: tuple[str, ...] = ()
-    entity_ids: tuple[str, ...] = ()
-    annotation_id: str | None = None
+    fact_ids: tuple[FactId, ...] = ()
+    entity_ids: tuple[EntityId, ...] = ()
+    annotation_id: AnnotationId | None = None
 
     @classmethod
     def of(cls, r: Reminder) -> Self:
@@ -39,9 +40,9 @@ class ReminderEntity(Base):
         Index("uq_reminders_dedup", "act_id", "dedup_key", unique=True),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    channel_id: Mapped[str]
-    act_id: Mapped[str] = mapped_column(ForeignKey("acts.id"))
+    id: Mapped[ReminderId] = mapped_column(primary_key=True)
+    channel_id: Mapped[ChannelId]
+    act_id: Mapped[ActId] = mapped_column(ForeignKey("acts.id"))
     timing: Mapped[ReminderTiming] = mapped_column(Text)
     kind: Mapped[ReminderKind] = mapped_column(Text)
     dedup_key: Mapped[str]

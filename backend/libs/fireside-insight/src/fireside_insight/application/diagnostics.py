@@ -15,9 +15,11 @@ from typing import TYPE_CHECKING
 
 from fireside_channel.domain.model import Channel, Event
 from fireside_ioc import BaseService
+from fireside_kernel.attribution import ModelAttribution
 from fireside_kernel.clock import Clock
 from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import NotFound
+from fireside_kernel.ids import ActId, BranchId, ChannelId, ConflictId
 from fireside_timeline.domain.ports import ActRepository, BranchRepository
 
 from fireside_insight.application.cache_keys import ooc_key
@@ -38,24 +40,24 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, kw_only=True)
 class DecayEntry:
-    fork_act_id: str | None
+    fork_act_id: ActId | None
     fork_depth: int
-    branch_id: str
-    other_branch_id: str
+    branch_id: BranchId
+    other_branch_id: BranchId
     per_depth_diff: tuple[DepthCount, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
 class OpenConflicts:
     count: int = 0
-    conflict_ids: tuple[str, ...] = ()
+    conflict_ids: tuple[ConflictId, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
 class Diagnostics:
-    channel_id: str
-    branch_id: str
-    tip_act_id: str | None
+    channel_id: ChannelId
+    branch_id: BranchId
+    tip_act_id: ActId | None
     computed_at: datetime
     decay: tuple[DecayEntry, ...] = ()
     suspensions: tuple[Suspension, ...] = ()
@@ -93,6 +95,7 @@ class DiagnosticsService(BaseService):
         classifier: OocClassifier | None,
         config: InsightConfig,
         cache: DerivedCache | None,
+        attribution: ModelAttribution | None = None,
     ) -> tuple[tuple[OocSignal, ...], int]:
         """读权限矩阵字段 ``ooc_channel``（INV-3：不看预设名）。"""
         if not channel.permissions.ooc_channel:
@@ -120,7 +123,14 @@ class DiagnosticsService(BaseService):
                 wanted = {e.id for e in todo}
                 results: list[OocLabel] = []
                 try:
-                    results = [OocLabel(*r) for r in await classifier.classify(todo)]
+                    results = [
+                        OocLabel(*r)
+                        for r in await classifier.classify(
+                            todo,
+                            attribution=attribution
+                            or ModelAttribution(world_id=channel.world_id, channel_id=channel.id),
+                        )
+                    ]
                 except Exception:  # noqa: BLE001 - 分类器不可用时保持 GET 可用
                     logger.warning(
                         "ooc classifier unavailable; %d event(s) left unclassified", len(todo), exc_info=True
@@ -140,8 +150,8 @@ class DiagnosticsService(BaseService):
 
     async def diagnostics(
         self,
-        channel_id: str,
-        branch_id: str,
+        channel_id: ChannelId,
+        branch_id: BranchId,
         *,
         ooc_classifier: OocClassifier | None = None,
         config: InsightConfig | None = None,
@@ -202,7 +212,14 @@ class DiagnosticsService(BaseService):
         )
         conflict_ids = tuple(await self.conflicts.open_for_lineage(ch.id, ids))
         flat = [e for a in ids for e in events.get(a, ())]
-        signals, unclassified = await self.ooc_signals(ch, flat, classifier=ooc_classifier, config=cfg, cache=cache)
+        signals, unclassified = await self.ooc_signals(
+            ch,
+            flat,
+            classifier=ooc_classifier,
+            config=cfg,
+            cache=cache,
+            attribution=ModelAttribution(world_id=ch.world_id, channel_id=ch.id, branch_id=b.id),
+        )
         notes: list[str] = []
         if excluded:
             notes.append(f"{excluded}条出生于其他线的设定不计入死设定")

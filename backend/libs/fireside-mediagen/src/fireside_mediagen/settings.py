@@ -7,9 +7,10 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from fireside_kernel.errors import ValidationError
+from fireside_llm.config import ProviderEndpoint
 from fireside_llm.models.spec import Availability
 from fireside_llm.secrets import SecretsStore, mask
-from fireside_llm.settings import ProviderSettingsUpdate, ProvidersView, ProviderView
+from fireside_llm.settings import ProviderSettingsUpdate, ProvidersView, ProviderUpdate, ProviderView
 
 from fireside_mediagen.config import ComfyUIEndpoint, MediagenConfig
 
@@ -19,7 +20,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-CLOUD = ("openai", "stability", "replicate", "elevenlabs")
+CLOUD = ("openai", "openrouter", "stability", "replicate", "elevenlabs")
 
 
 class MediaProviderSettingsService:
@@ -57,36 +58,52 @@ class MediaProviderSettingsService:
         p = self.config.providers
         views = [self._view(n, n, getattr(p, n).base_url, n, n) for n in CLOUD]
         views += [self._view(ep.name, "comfyui", ep.base_url, f"comfyui:{ep.name}", None) for ep in p.comfyui]
+        views += [
+            self._view(name, "plugin", p.plugins[name].base_url if name in p.plugins else None, name, name)
+            for name in self.adapters.plugins
+        ]
         return ProvidersView(providers=tuple(views))
+
+    def _apply_endpoint(self, name: str, raw_name: str, update: ProviderUpdate) -> tuple[str, str | None]:
+        if name in CLOUD:
+            if update.base_url is not None:
+                getattr(self.config.providers, name).base_url = update.base_url
+            return name, name
+        if name in self.adapters.plugins:
+            if update.base_url is not None:
+                self.config.providers.plugins.setdefault(name, ProviderEndpoint()).base_url = update.base_url
+            return name, name
+        endpoint = next((item for item in self.config.providers.comfyui if item.name == name), None)
+        if endpoint is None:
+            if not update.base_url:
+                raise ValidationError("新的 ComfyUI 端点需要 base_url", {"provider": raw_name})
+            self.config.providers.comfyui.append(ComfyUIEndpoint(name=name, base_url=update.base_url))
+        elif update.base_url is not None:
+            endpoint.base_url = update.base_url
+        return f"comfyui:{name}", None
 
     def put(self, update: ProviderSettingsUpdate | dict[str, Any]) -> None:
         upd = update if isinstance(update, ProviderSettingsUpdate) else ProviderSettingsUpdate.model_validate(update)
-        for raw_name, pu in upd.providers.items():
+        for raw_name, provider_update in upd.providers.items():
             name = raw_name.partition(":")[2] if raw_name.startswith("comfyui:") else raw_name
-            if name in CLOUD:
-                provider = name
-                if pu.base_url is not None:
-                    getattr(self.config.providers, name).base_url = pu.base_url
-                if pu.clear_key:
-                    self.secrets.delete(name)
-                elif pu.api_key:
-                    self.secrets.set(name, pu.api_key)
-            else:
-                provider = f"comfyui:{name}"
-                ep = next((e for e in self.config.providers.comfyui if e.name == name), None)
-                if ep is None:
-                    if not pu.base_url:
-                        raise ValidationError("新的 ComfyUI 端点需要 base_url", {"provider": raw_name})
-                    self.config.providers.comfyui.append(ComfyUIEndpoint(name=name, base_url=pu.base_url))
-                elif pu.base_url is not None:
-                    ep.base_url = pu.base_url
+            provider, key_name = self._apply_endpoint(name, raw_name, provider_update)
+            if key_name:
+                if provider_update.clear_key:
+                    self.secrets.delete(key_name)
+                elif provider_update.api_key:
+                    self.secrets.set(key_name, provider_update.api_key)
             self.adapters.invalidate(provider)
             self.catalog.invalidate(provider)
             logger.info("media provider settings updated: %s", provider)
 
     async def test(self, provider: str) -> Availability:
         """真正探测一次（网络在异步客户端上；ComfyUI 模板发现读本地文件，放线程里）。"""
-        if provider not in CLOUD and provider != "test" and not provider.startswith("comfyui:"):
+        if (
+            provider not in CLOUD
+            and provider != "test"
+            and provider not in self.adapters.plugins
+            and not provider.startswith("comfyui:")
+        ):
             provider = f"comfyui:{provider}"
         adapter = self.adapters(provider)
         if adapter is None:

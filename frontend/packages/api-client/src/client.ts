@@ -1,6 +1,7 @@
 // createClient：URL 组装（+ as_seat）、头、超时、problem+json → ApiError（20-frontend/02 §4.1）。
 import { ApiError, errorFromResponse } from "./errors";
 import type { SeatId } from "./types";
+import { createTypedClient } from "./typedClient";
 
 export type QueryValue = string | number | boolean | null | undefined;
 export type Query = Record<string, QueryValue | QueryValue[]>;
@@ -21,6 +22,7 @@ export interface RequestInit_ {
 }
 
 export interface FiresideClient {
+  readonly typed: ReturnType<typeof createTypedClient>;
   readonly options: Readonly<Required<Pick<ClientOptions, "baseUrl" | "timeoutMs">> & ClientOptions>;
   GET<T = unknown>(path: string, init?: Omit<RequestInit_, "body">): Promise<T>;
   POST<T = unknown>(path: string, init?: RequestInit_): Promise<T>;
@@ -110,6 +112,7 @@ export function createClient(opts: ClientOptions = {}): FiresideClient {
       json<T>(await send(method, p, init));
 
   const client: FiresideClient = {
+    typed: createTypedClient(options),
     options,
     GET: call("GET"),
     POST: call("POST"),

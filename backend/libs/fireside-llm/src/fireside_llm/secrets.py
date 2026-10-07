@@ -23,6 +23,7 @@ MASK_DOTS = "····"
 ENV_ALIASES: dict[str, tuple[str, ...]] = {
     "anthropic": ("ANTHROPIC_API_KEY",),
     "openai": ("OPENAI_API_KEY",),
+    "openrouter": ("OPENROUTER_API_KEY",),
     "stability": ("STABILITY_API_KEY",),
     "replicate": ("REPLICATE_API_TOKEN",),
     "elevenlabs": ("ELEVENLABS_API_KEY",),

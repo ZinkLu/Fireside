@@ -22,6 +22,19 @@ from fireside_channel.domain.ports import ChannelRepository, EventRepository, Se
 from fireside_ioc import BaseService
 from fireside_kernel.clock import iso
 from fireside_kernel.errors import NotFound
+from fireside_kernel.ids import (
+    ActId,
+    BranchId,
+    ChannelId,
+    EntityId,
+    ExportId,
+    FactId,
+    MediaAssetId,
+    SeatId,
+    SubChannelId,
+    WorkVersionId,
+    WorldId,
+)
 from fireside_timeline.domain.model import Act, Branch
 from fireside_timeline.domain.ports import ActRepository, BranchRepository, TimelineRepository
 from fireside_world.domain.model import Entity, Fact, FactTermination, World
@@ -87,7 +100,7 @@ class ModuleInputs:
     world: World
     entities: Sequence[Entity]
     facts: Sequence[Fact]  # 已是出生值（module_facts_query）
-    born: Mapping[str, BornInfo] = field(default_factory=dict)
+    born: Mapping[ActId, BornInfo] = field(default_factory=dict)
     assets: Sequence[ExportAssetView] = ()
 
 
@@ -97,21 +110,21 @@ class ScriptInputs:
     entities: Sequence[Entity]
     channel: Channel
     branch: Branch
-    canon_branch_id: str | None
+    canon_branch_id: BranchId | None
     seats: Sequence[Seat]
     lineage: Sequence[Act]  # 只含 committed，按深度升序
-    records: Mapping[str, ActRecordView]  # act_records.by_ids（ActRecord）
+    records: Mapping[ActId, ActRecordView]  # act_records.by_ids（ActRecord）
     events: Sequence[Event]
     sub_channels: Sequence[SubChannel]
     facts: Sequence[FactOnLineage]
-    born: Mapping[str, BornInfo] = field(default_factory=dict)
+    born: Mapping[ActId, BornInfo] = field(default_factory=dict)
     annotations: Sequence[AnnotationView] = ()
     assets: Sequence[ExportAssetView] = ()
 
 
 # ====================================================================== 纯函数：设定在血统上的状态
 def facts_on_lineage(
-    facts: Sequence[Fact], terminations: Sequence[FactTermination], channel_id: str, lineage: Sequence[Act]
+    facts: Sequence[Fact], terminations: Sequence[FactTermination], channel_id: ChannelId, lineage: Sequence[Act]
 ) -> list[FactOnLineage]:
     """f 入选 ⇔ ∃ X ∈ 血统: f ∈ effective_facts(W, C, X)（03 §11.2）；附 ``terminated_at_depth``。
 
@@ -119,7 +132,7 @@ def facts_on_lineage(
     """
     depth = {a.id: a.depth for a in lineage}
     tip_depth = max(depth.values(), default=0)
-    by_fact: dict[str, list[FactTermination]] = {}
+    by_fact: dict[FactId, list[FactTermination]] = {}
     for t in terminations:
         by_fact.setdefault(t.fact_id, []).append(t)
     out: list[FactOnLineage] = []
@@ -162,7 +175,7 @@ def _profile(e: Entity) -> dict[str, Any] | None:
     }
 
 
-def to_exchange_entity(e: Entity, *, asset_ids: frozenset[str] = frozenset()) -> dict[str, Any]:
+def to_exchange_entity(e: Entity, *, asset_ids: frozenset[MediaAssetId] = frozenset()) -> dict[str, Any]:
     out: dict[str, Any] = {
         "id": e.id,
         "kind": e.kind,
@@ -270,7 +283,7 @@ def _world_block(w: World, assets: Sequence[ExportAssetView]) -> dict[str, Any]:
     return out
 
 
-def _header(kind: str, export_id: str, generated_at: datetime, version: str) -> dict[str, Any]:
+def _header(kind: str, export_id: ExportId | WorkVersionId, generated_at: datetime, version: str) -> dict[str, Any]:
     return {
         "fireside_exchange": EXCHANGE_VERSION,
         "kind": kind,
@@ -290,7 +303,7 @@ def provenance_note(prose_polish: bool) -> str:
 def build_module_document(
     inputs: ModuleInputs,
     *,
-    export_id: str,
+    export_id: ExportId | WorkVersionId,
     options: ExportOptions,
     generated_at: datetime,
     version: str = DEFAULT_VERSION,
@@ -300,7 +313,7 @@ def build_module_document(
         raise ValueError(f"module facts must all be world layer: {bad}")
     assets = [to_exchange_asset(a) for a in inputs.assets]
     asset_ids = frozenset(a.id for a in inputs.assets)
-    referenced: set[str] = set()
+    referenced: set[EntityId] = set()
     for f in inputs.facts:
         if f.structured:
             referenced.add(f.structured.subject)
@@ -317,7 +330,10 @@ def build_module_document(
     doc["entities"] = entities
     if assets:
         doc["assets"] = assets
-    doc["facts"] = [to_exchange_fact(f, born=inputs.born.get(f.born_act_id or "")) for f in inputs.facts]
+    doc["facts"] = [
+        to_exchange_fact(f, born=inputs.born.get(f.born_act_id) if f.born_act_id is not None else None)
+        for f in inputs.facts
+    ]
     doc["provenance_note"] = provenance_note(options.prose_polish)
     logger.info(
         "module document built export=%s world=%s entities=%d facts=%d assets=%d",
@@ -331,16 +347,16 @@ def build_module_document(
 
 
 # ====================================================================== 纯函数：剧本
-def _author(e: Event, seat_entity: Mapping[str, str | None]) -> dict[str, Any]:
+def _author(e: Event, seat_entity: Mapping[SeatId, EntityId | None]) -> dict[str, Any]:
     if e.author.kind == "seat":
-        ent = seat_entity.get(e.author.seat_id or "")
+        ent = seat_entity.get(e.author.seat_id) if e.author.seat_id is not None else None
         if ent:
             return {"kind": "seat", "entity_id": ent}
         return {"kind": "driver"}
     return {"kind": e.author.kind}
 
 
-def _summary_block(summary: SummaryView | None, adopted: list[str]) -> dict[str, Any]:
+def _summary_block(summary: SummaryView | None, adopted: list[FactId]) -> dict[str, Any]:
     achievement: list[dict[str, Any]] = []
     deviations: list[dict[str, Any]] = []
     if summary is not None:
@@ -403,7 +419,7 @@ def _scene_block(act: Act, assets: Sequence[ExportAssetView]) -> dict[str, Any] 
     return out
 
 
-def _event_scope(e: Event, subs: Mapping[str, SubChannel]) -> str:
+def _event_scope(e: Event, subs: Mapping[SubChannelId, SubChannel]) -> str:
     if e.sub_channel_id is None:
         return "main"
     sub = subs.get(e.sub_channel_id)
@@ -426,7 +442,7 @@ def _event_excluded(e: Event, scope: str, options: ExportOptions) -> bool:
 def build_script_document(
     inputs: ScriptInputs,
     *,
-    export_id: str,
+    export_id: ExportId | WorkVersionId,
     options: ExportOptions,
     generated_at: datetime,
     version: str = DEFAULT_VERSION,
@@ -435,7 +451,7 @@ def build_script_document(
     lin_ids = [a.id for a in inputs.lineage]
     assets = [to_exchange_asset(a) for a in inputs.assets]
     asset_ids = frozenset(a.id for a in inputs.assets)
-    seat_entity: dict[str, str | None] = {s.id: s.entity_id for s in inputs.seats}
+    seat_entity: dict[SeatId, EntityId | None] = {s.id: s.entity_id for s in inputs.seats}
     subs = {s.id: s for s in inputs.sub_channels}
 
     doc: ExchangeDocument = _header("script", export_id, generated_at, version)
@@ -450,7 +466,7 @@ def build_script_document(
     doc["facts"] = [
         to_exchange_fact(
             x.fact,
-            born=inputs.born.get(x.fact.born_act_id or ""),
+            born=inputs.born.get(x.fact.born_act_id) if x.fact.born_act_id is not None else None,
             terminated_at_depth=x.terminated_at_depth,
             include_termination=True,
         )
@@ -471,13 +487,13 @@ def build_script_document(
         {"id": s.id, "entity_id": s.entity_id, "occupant_kind": "driver" if s.role == "driver" else s.occupant.kind}
         for s in inputs.seats
     ]
-    adopted_by_act: dict[str, list[str]] = {}
+    adopted_by_act: dict[ActId, list[FactId]] = {}
     lin_set = set(lin_ids)
     for x in inputs.facts:
         born_act = x.fact.born_act_id
         if born_act is not None and born_act in lin_set:
             adopted_by_act.setdefault(born_act, []).append(x.fact.id)
-    events_by_act: dict[str, list[Event]] = {}
+    events_by_act: dict[ActId, list[Event]] = {}
     for e in inputs.events:
         events_by_act.setdefault(e.act_id, []).append(e)
 
@@ -558,12 +574,12 @@ class ExportProjectionService(BaseService):
     timeline_service: TimelineService
     world_query_service: WorldQueryService
 
-    async def _born_map(self, act_ids: Sequence[str]) -> dict[str, BornInfo]:
+    async def _born_map(self, act_ids: Sequence[ActId]) -> dict[ActId, BornInfo]:
         ids = [a for a in dict.fromkeys(act_ids) if a]
         if not ids:
             return {}
         acts = list(await self.acts.by_ids(ids))
-        names: dict[str, str] = {}
+        names: dict[BranchId, str] = {}
         for bid in {a.branch_id for a in acts}:
             b = await self.branches.get(bid)
             if b is not None:
@@ -572,11 +588,11 @@ class ExportProjectionService(BaseService):
 
     async def load_assets(
         self,
-        world_id: str,
+        world_id: WorldId,
         include: IncludeMedia,
         *,
-        act_ids: Sequence[str] = (),
-        channel_id: str | None = None,
+        act_ids: Sequence[ActId] = (),
+        channel_id: ChannelId | None = None,
     ) -> list[ExportAssetView]:
         if include == "none":
             return []
@@ -588,7 +604,7 @@ class ExportProjectionService(BaseService):
         logger.debug("assets for export world=%s include=%s → %d", world_id, include, len(items))
         return items
 
-    async def gather_module(self, world_id: str, *, include_media: IncludeMedia = "all") -> ModuleInputs:
+    async def gather_module(self, world_id: WorldId, *, include_media: IncludeMedia = "all") -> ModuleInputs:
         w = await self.worlds.get(world_id)
         if w is None:
             raise NotFound("world", world_id)
@@ -605,7 +621,7 @@ class ExportProjectionService(BaseService):
         )
         return ModuleInputs(world=w, entities=entities, facts=facts, born=born, assets=assets)
 
-    async def gather_script(self, branch_id: str, *, include_media: IncludeMedia = "all") -> ScriptInputs:
+    async def gather_script(self, branch_id: BranchId, *, include_media: IncludeMedia = "all") -> ScriptInputs:
         branch = await self.timeline_service.get_branch(branch_id)
         ch = await self.channels.get(branch.channel_id)
         if ch is None:
@@ -625,7 +641,7 @@ class ExportProjectionService(BaseService):
         )
         terms = list(await self.terminations.for_facts([f.id for f in facts]))
         fol = facts_on_lineage(facts, terms, ch.id, lineage)
-        records: dict[str, ActRecordView] = dict(await self.act_records.by_ids(lin_ids)) if lin_ids else {}
+        records: dict[ActId, ActRecordView] = dict(await self.act_records.by_ids(lin_ids)) if lin_ids else {}
         annotations = list(await self.annotations.for_acts(ch.id, lin_ids)) if lin_ids else []
         inputs = ScriptInputs(
             world=w,

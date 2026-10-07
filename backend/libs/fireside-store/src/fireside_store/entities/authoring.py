@@ -16,6 +16,7 @@ from fireside_authoring.domain.model import (
     Proposal,
     ProposalStatus,
 )
+from fireside_kernel.ids import AuthoringMessageId, AuthoringProposalId, AuthoringSessionId, WorldId
 from sqlalchemy import CheckConstraint, ForeignKey, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -28,8 +29,8 @@ logger = logging.getLogger(__name__)
 class AuthoringSessionEntity(Base):
     __tablename__ = "authoring_sessions"
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    world_id: Mapped[str] = mapped_column(ForeignKey("worlds.id", ondelete="CASCADE"), index=True)
+    id: Mapped[AuthoringSessionId] = mapped_column(primary_key=True)
+    world_id: Mapped[WorldId] = mapped_column(ForeignKey("worlds.id", ondelete="CASCADE"), index=True)
     title: Mapped[str]
     created_at: Mapped[datetime]
     updated_at: Mapped[datetime]
@@ -65,9 +66,11 @@ class AuthoringProposalEntity(Base):
         CheckConstraint("json_valid(result_ids_json)", name="result_ids_json"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    world_id: Mapped[str] = mapped_column(ForeignKey("worlds.id", ondelete="CASCADE"), index=True)
-    session_id: Mapped[str | None] = mapped_column(ForeignKey("authoring_sessions.id", ondelete="CASCADE"), index=True)
+    id: Mapped[AuthoringProposalId] = mapped_column(primary_key=True)
+    world_id: Mapped[WorldId] = mapped_column(ForeignKey("worlds.id", ondelete="CASCADE"), index=True)
+    session_id: Mapped[AuthoringSessionId | None] = mapped_column(
+        ForeignKey("authoring_sessions.id", ondelete="CASCADE"), index=True
+    )
     status: Mapped[ProposalStatus] = mapped_column(Text)
     summary: Mapped[str]
     operations: Mapped[tuple[Operation, ...]] = mapped_column("operations_json", JsonOf(tuple[Operation, ...]))
@@ -124,11 +127,15 @@ class AuthoringMessageEntity(Base):
         CheckConstraint("json_valid(citations_json)", name="citations_json"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    session_id: Mapped[str] = mapped_column(ForeignKey("authoring_sessions.id", ondelete="CASCADE"), index=True)
+    id: Mapped[AuthoringMessageId] = mapped_column(primary_key=True)
+    session_id: Mapped[AuthoringSessionId] = mapped_column(
+        ForeignKey("authoring_sessions.id", ondelete="CASCADE"), index=True
+    )
     role: Mapped[MessageRole] = mapped_column(Text)
     content: Mapped[str]
-    proposal_id: Mapped[str | None] = mapped_column(ForeignKey("authoring_proposals.id", ondelete="SET NULL"))
+    proposal_id: Mapped[AuthoringProposalId | None] = mapped_column(
+        ForeignKey("authoring_proposals.id", ondelete="SET NULL")
+    )
     citations: Mapped[tuple[Citation, ...]] = mapped_column("citations_json", JsonOf(tuple[Citation, ...]))
     created_at: Mapped[datetime]
 

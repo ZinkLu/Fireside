@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
+from fireside_kernel.ids import ActId, BranchId, ChannelId
+
 ActStatus = Literal["draft", "committed", "discarded"]
 BranchStatus = Literal["active", "abandoned"]
 
@@ -19,11 +21,11 @@ class Scene:
 
 @dataclass(frozen=True, kw_only=True)
 class Act:
-    id: str
-    channel_id: str
-    parent_act_id: str | None
+    id: ActId
+    channel_id: ChannelId
+    parent_act_id: ActId | None
     depth: int
-    branch_id: str
+    branch_id: BranchId
     status: ActStatus
     title: str | None = None
     scene: Scene | None = None
@@ -33,12 +35,12 @@ class Act:
 
 @dataclass(frozen=True, kw_only=True)
 class Branch:
-    id: str
-    channel_id: str
+    id: BranchId
+    channel_id: ChannelId
     name: str
-    tip_act_id: str | None = None
-    forked_from_act_id: str | None = None
-    draft_act_id: str | None = None
+    tip_act_id: ActId | None = None
+    forked_from_act_id: ActId | None = None
+    draft_act_id: ActId | None = None
     status: BranchStatus = "active"
     created_at: datetime
     updated_at: datetime
@@ -46,16 +48,16 @@ class Branch:
 
 @dataclass(frozen=True, kw_only=True)
 class Timeline:
-    channel_id: str
-    canon_branch_id: str | None = None
-    root_act_id: str | None = None
+    channel_id: ChannelId
+    canon_branch_id: BranchId | None = None
+    root_act_id: ActId | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
 class TimelineStructure:
-    channel_id: str
-    canon_branch_id: str | None
-    root_act_id: str | None
-    roots: list[str]
+    channel_id: ChannelId
+    canon_branch_id: BranchId | None
+    root_act_id: ActId | None
+    roots: list[ActId]
     branches: list[Branch]
     acts: list[Act]

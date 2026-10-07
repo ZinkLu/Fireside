@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from fireside_ioc import BaseService
 from fireside_kernel.errors import ErrorCode, PreconditionFailed, ValidationError
+from fireside_kernel.ids import ActId, BranchId, FactId
 from fireside_kernel.triple import Triple
 from fireside_timeline.domain.ports import ActRepository
 from fireside_world.domain.model import Fact, FactDraft, FactTermination, Knowledge, Presentation, Provenance
@@ -32,7 +33,7 @@ class CurationFactService(BaseService):
     fact_service: FactService
     curation_common_service: CurationCommonService
 
-    async def pick(self, fact_id: str, target_branch_id: str) -> PickResult:
+    async def pick(self, fact_id: FactId, target_branch_id: BranchId) -> PickResult:
         """把另一条线的设定捡到目标线：出生于目标线草稿（无草稿则开整理草稿，D-014）。"""
         f = await self.fact_service.get_fact(fact_id)
         logger.info("pick fact=%s → branch=%s", fact_id, target_branch_id)
@@ -64,7 +65,7 @@ class CurationFactService(BaseService):
         return PickResult(fact=g, draft_act_id=target.id, draft_opened=opened)
 
     async def promote(
-        self, fact_id: str, *, knowledge: Knowledge | None = None, presentation: Presentation | None = None
+        self, fact_id: FactId, *, knowledge: Knowledge | None = None, presentation: Presentation | None = None
     ) -> Fact:
         """channel 层 → 世界层：新 fact 的 born_act_id 只是出处（D-027）；原 fact 全局撤回（note=promoted）。"""
         f = await self.fact_service.get_fact(fact_id)
@@ -102,11 +103,11 @@ class CurationFactService(BaseService):
 
     async def revise(
         self,
-        fact_id: str,
+        fact_id: FactId,
         *,
         statement: str,
         structured: Triple | None = None,
-        at_draft_act: str | None = None,
+        at_draft_act: ActId | None = None,
     ) -> Fact:
         """转交 world：世界层 → 全局终止旧版；channel 层 → 在 ``at_draft_act``（当前草稿）终止，无则全局。"""
         logger.info("revise fact=%s at_draft=%s", fact_id, at_draft_act)
@@ -118,6 +119,6 @@ class CurationFactService(BaseService):
             fact_id, statement=statement, structured=structured, at_draft_act=at_draft_act
         )
 
-    async def retract(self, fact_id: str, *, note: str | None = None) -> FactTermination:
+    async def retract(self, fact_id: FactId, *, note: str | None = None) -> FactTermination:
         logger.info("retract fact=%s", fact_id)
         return await self.fact_service.retract_fact(fact_id, note=note)

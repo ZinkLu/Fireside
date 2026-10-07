@@ -6,25 +6,27 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
+from fireside_kernel.ids import ActId, AnnotationId, ChannelId, EventId, FactId
+
 AnnotationKind = Literal["thread", "note"]
 AnnotationStatus = Literal["open", "resolved"]
 
 
 @dataclass(frozen=True, kw_only=True)
 class AnnotationRefs:
-    event_ids: tuple[str, ...] = ()
-    fact_ids: tuple[str, ...] = ()
+    event_ids: tuple[EventId, ...] = ()
+    fact_ids: tuple[FactId, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
 class Annotation:
-    id: str
-    channel_id: str
-    act_id: str
+    id: AnnotationId
+    channel_id: ChannelId
+    act_id: ActId
     kind: AnnotationKind
     text: str
     refs: AnnotationRefs = field(default_factory=AnnotationRefs)
     status: AnnotationStatus = "open"
-    resolved_act_id: str | None = None
+    resolved_act_id: ActId | None = None
     created_at: datetime
     updated_at: datetime

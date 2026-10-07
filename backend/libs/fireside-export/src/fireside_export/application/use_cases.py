@@ -23,9 +23,9 @@ from typing import TYPE_CHECKING, BinaryIO
 
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
-from fireside_kernel.errors import DomainError, ErrorCode, NotFound, ValidationError
+from fireside_kernel.errors import DomainError, ErrorCode, NotFound, PreconditionFailed, ValidationError
 from fireside_kernel.events import EventCollector, ExportReady
-from fireside_kernel.ids import new_export_id
+from fireside_kernel.ids import BranchId, ChannelId, ExportId, WorldId, new_export_id
 from fireside_kernel.repositories import TransactionScope
 
 from fireside_export.application.compose import compose_tree
@@ -82,8 +82,8 @@ class BuiltDocument:
 
     doc: ExchangeDocument
     snapshot: ExportSnapshot
-    world_id: str | None
-    channel_id: str | None
+    world_id: WorldId | None
+    channel_id: ChannelId | None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -104,7 +104,10 @@ async def _render(
 def _coerce_target(target: ExportTarget | Mapping[str, str | None]) -> ExportTarget:
     if isinstance(target, ExportTarget):
         return target
-    return ExportTarget(world_id=target.get("world_id"), branch_id=target.get("branch_id"))
+    world_id, branch_id = target.get("world_id"), target.get("branch_id")
+    return ExportTarget(
+        world_id=WorldId(world_id) if world_id else None, branch_id=BranchId(branch_id) if branch_id else None
+    )
 
 
 def _ready_event(job: ExportJob) -> ExportReady:
@@ -132,7 +135,7 @@ class ExportService(BaseService):
         target: ExportTarget,
         fmt: str,
         options: ExportOptions,
-        export_id: str,
+        export_id: ExportId,
         version: str = DEFAULT_VERSION,
     ) -> BuiltDocument:
         """取齐输入（只读）→ 纯函数构建 → schema 校验。"""
@@ -168,7 +171,7 @@ class ExportService(BaseService):
         logger.debug("exchange document built export=%s kind=%s world=%s", export_id, kind, world_id)
         return BuiltDocument(doc=doc, snapshot=snap, world_id=world_id, channel_id=channel_id)
 
-    async def _put(self, job_id: str, art: Artifact) -> _Rendered:
+    async def _put(self, job_id: ExportId, art: Artifact) -> _Rendered:
         ref = await asyncio.to_thread(self.artifacts.put, job_id, art.filename, art.data, art.mime)
         return _Rendered(ref=ref, info=ArtifactInfo(mime=art.mime, size_bytes=len(art.data), filename=art.filename))
 
@@ -240,7 +243,7 @@ class ExportService(BaseService):
         logger.info("export finished job=%s status=%s", job.id, job.status)
         return job
 
-    async def render_export(self, job_id: str, *, prose: ProseGateway | None = None) -> ExportJob:
+    async def render_export(self, job_id: ExportId, *, prose: ProseGateway | None = None) -> ExportJob:
         """后台任务体。模型调用（润色）发生在两段短写事务之间，不在事务内。"""
         async with self.transaction():
             job = await self.get_export(job_id)
@@ -286,13 +289,20 @@ class ExportService(BaseService):
         logger.info("render export done job=%s status=%s llm_calls=%d", job_id, cur.status, cur.snapshot.llm_calls)
         return cur
 
-    async def get_export(self, job_id: str) -> ExportJob:
+    async def get_export(self, job_id: ExportId) -> ExportJob:
         job = await self.exports.get(job_id)
         if job is None:
             raise NotFound("export", job_id)
         return job
 
-    async def open_download(self, job_id: str) -> Download:
+    async def delete_export(self, job_id: ExportId) -> None:
+        job = await self.get_export(job_id)
+        if job.status in ("queued", "rendering"):
+            raise PreconditionFailed(ErrorCode.E_EXPORT_ACTIVE, "导出正在生成，请完成后再删除", {"export_id": job_id})
+        await self.exports.delete(job_id)
+        logger.info("export deleted job=%s", job_id)
+
+    async def open_download(self, job_id: ExportId) -> Download:
         job = await self.get_export(job_id)
         if job.status == "failed":
             raise ExportFailed(job.error.message if job.error else "导出失败", {"export_id": job_id})
@@ -303,7 +313,7 @@ class ExportService(BaseService):
         size = await asyncio.to_thread(self.artifacts.size, job.artifact_ref)
         return Download(stream=stream, mime=job.artifact.mime, filename=job.artifact.filename, size_bytes=size)
 
-    async def preview_export(self, job_id: str) -> str:
+    async def preview_export(self, job_id: ExportId) -> str:
         """任何有文档的 job 都可预览；首次生成后缓存于 job 目录（不重算）。"""
         job = await self.get_export(job_id)
         if not job.document_ref:

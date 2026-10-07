@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Collection, Sequence
 
+from fireside_kernel.ids import SeatId
+
 from fireside_channel.domain.model import ActCast, Author, Event, SubChannel
 
 # (kind, scope, author.kind) 合法组合；scope = main | private | director | adjudication | ooc
@@ -38,8 +40,8 @@ PRIVATE_TO_AUTHOR: frozenset[str] = frozenset({"inner_monologue"})
 
 
 def audience(
-    kind: str, sub: SubChannel | None, cast: ActCast, driver_seat_id: str, author_seat_id: str | None = None
-) -> tuple[str, ...]:
+    kind: str, sub: SubChannel | None, cast: ActCast, driver_seat_id: SeatId, author_seat_id: SeatId | None = None
+) -> tuple[SeatId, ...]:
     if kind in PRIVATE_TO_AUTHOR:
         if not author_seat_id:
             raise ValueError(f"{kind} needs a seat author")
@@ -51,7 +53,7 @@ def audience(
     return tuple(sorted(set(cast.present_seat_ids) | {driver_seat_id}))
 
 
-def visible_to_all(event: Event, seat_ids: Collection[str]) -> bool:
+def visible_to_all(event: Event, seat_ids: Collection[SeatId]) -> bool:
     """主公屏上、受众快照覆盖全部给定席位的事件：任何席位都看得见的公共内容（INV-1）。
 
     私下场次、内心独白、导演备注与受限受众的事件都不满足；没有席位时没有"公共"可言，一律不算。
@@ -90,7 +92,7 @@ def render_degraded_summary(
     return f"〔{'与'.join(names)}在{place}{phrases[phrase_idx]}{cue}〕"
 
 
-def resolve_author_seat(author: Author, driver_seat_id: str) -> str | None:
+def resolve_author_seat(author: Author, driver_seat_id: SeatId) -> SeatId | None:
     if author.kind == "seat":
         return author.seat_id
     if author.kind == "driver":

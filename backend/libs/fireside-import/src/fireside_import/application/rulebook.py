@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, ClassVar
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import DomainError, ErrorCode, ProviderError
+from fireside_kernel.ids import ImportId, WorldId
 from fireside_kernel.repositories import TransactionScope
 from fireside_world.domain.model import Origin, ProfilePatch
 from fireside_world.domain.ports import EntityRepository, WorldRepository
@@ -214,7 +215,7 @@ class RulebookImportService(BaseService):
         *,
         filename: str,
         config: ImportConfig | None = None,
-        into_world_id: str | None = None,
+        into_world_id: WorldId | None = None,
         name: str | None = None,
         pdf: PdfTextExtractor | None = None,
         files: FileStore | None = None,
@@ -285,7 +286,7 @@ class RulebookImportService(BaseService):
 
 
 # ====================================================================== step
-def _target_world(job: ImportJob) -> str:
+def _target_world(job: ImportJob) -> WorldId:
     if job.world_id is None:
         raise invalid("这次导入没有目标世界", {"job_id": job.id})
     return job.world_id
@@ -319,7 +320,7 @@ class RulebookImporter(BaseService):
     import_common_service: ImportCommonService
 
     # ---------------------------------------------------------------- 读
-    async def _prepare(self, job_id: str) -> _Prepared:
+    async def _prepare(self, job_id: ImportId) -> _Prepared:
         """只读（不开事务）：取下一块与抽取上下文。"""
         job = await self.import_common_service.get_job(job_id)
         if job.status != "parsing":
@@ -346,7 +347,7 @@ class RulebookImporter(BaseService):
         )
         return _Prepared(job=job, chunk=chunk, ctx=ctx)
 
-    async def step(self, job_id: str) -> bool:
+    async def step(self, job_id: ImportId) -> bool:
         """处理一块；返回是否还有下一块。模型调用在任何写事务之外。"""
         prep = await self._prepare(job_id)
         job, chunk, ctx = prep.job, prep.chunk, prep.ctx
@@ -394,7 +395,7 @@ class RulebookImporter(BaseService):
             await self._write(job_id, chunk, out)
         return True
 
-    async def _chunk_failed(self, job_id: str, chunk: Chunk, error: str) -> bool:
+    async def _chunk_failed(self, job_id: ImportId, chunk: Chunk, error: str) -> bool:
         async with self.transaction():
             await self.imports.mark_chunk(job_id, chunk.index, "failed", error[:500])
             cur = (await self.import_common_service.get_job(job_id)).with_stats(
@@ -407,7 +408,7 @@ class RulebookImporter(BaseService):
         return True
 
     # ---------------------------------------------------------------- 写
-    async def _write(self, job_id: str, chunk: Chunk, out: RulebookExtraction) -> None:
+    async def _write(self, job_id: ImportId, chunk: Chunk, out: RulebookExtraction) -> None:
         job = await self.import_common_service.get_job(job_id)
         now = self.clock.now()
         world_id = _target_world(job)

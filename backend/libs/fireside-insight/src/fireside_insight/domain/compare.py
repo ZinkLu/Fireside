@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from fireside_channel.domain.model import Event
+from fireside_kernel.ids import ActId, BranchId, ChannelId, EntityId, EventId, FactId
 from fireside_world.domain.model import Fact
 
 from fireside_insight.domain.predicates import STATUS
@@ -23,45 +24,45 @@ class DepthCount:
 
 @dataclass(frozen=True, kw_only=True)
 class BranchHead:
-    branch_id: str
+    branch_id: BranchId
     name: str
-    tip_act_id: str
+    tip_act_id: ActId
     depth: int
 
 
 @dataclass(frozen=True, kw_only=True)
 class FactBrief:
-    fact_id: str
+    fact_id: FactId
     statement: str
 
 
 @dataclass(frozen=True, kw_only=True)
 class TerminalDiff:
-    entity_id: str | None
+    entity_id: EntityId | None
     a_facts: tuple[FactBrief, ...] = ()
     b_facts: tuple[FactBrief, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
 class ExclusiveEvent:
-    branch_id: str
-    act_id: str
+    branch_id: BranchId
+    act_id: ActId
     act_depth: int
-    event_id: str
-    fact_ids: tuple[str, ...] = ()
+    event_id: EventId
+    fact_ids: tuple[FactId, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
 class Fate:
-    entity_id: str
+    entity_id: EntityId
     a_status: str | None = None
     b_status: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
 class Comparison:
-    channel_id: str
-    fork_act_id: str | None
+    channel_id: ChannelId
+    fork_act_id: ActId | None
     fork_depth: int
     a: BranchHead
     b: BranchHead
@@ -80,13 +81,13 @@ def decay_series(
 
 
 def terminal_diffs(
-    fa: Sequence[Fact], fb: Sequence[Fact], *, eq: EquivalenceClass, entity_of: Callable[[Fact], str | None]
+    fa: Sequence[Fact], fb: Sequence[Fact], *, eq: EquivalenceClass, entity_of: Callable[[Fact], EntityId | None]
 ) -> tuple[TerminalDiff, ...]:
     ka = {fact_key(f, eq) for f in fa}
     kb = {fact_key(f, eq) for f in fb}
     only_a = sorted((f for f in fa if fact_key(f, eq) not in kb), key=lambda f: f.id)
     only_b = sorted((f for f in fb if fact_key(f, eq) not in ka), key=lambda f: f.id)
-    groups: dict[str | None, tuple[list[FactBrief], list[FactBrief]]] = {}
+    groups: dict[EntityId | None, tuple[list[FactBrief], list[FactBrief]]] = {}
     for f in only_a:
         groups.setdefault(entity_of(f), ([], []))[0].append(FactBrief(fact_id=f.id, statement=f.statement))
     for f in only_b:
@@ -97,17 +98,17 @@ def terminal_diffs(
     )
 
 
-def facts_born_from(e: Event, facts: Iterable[Fact]) -> tuple[str, ...]:
+def facts_born_from(e: Event, facts: Iterable[Fact]) -> tuple[FactId, ...]:
     return tuple(sorted(f.id for f in facts if f.born_act_id == e.act_id and e.id in f.provenance.source_event_ids))
 
 
 def exclusive_events(
     *,
-    branch_a: str,
-    branch_b: str,
+    branch_a: BranchId,
+    branch_b: BranchId,
     events_a: Sequence[Event],
     events_b: Sequence[Event],
-    depth_of: Mapping[str, int],
+    depth_of: Mapping[ActId, int],
     facts_a: Sequence[Fact],
     facts_b: Sequence[Fact],
 ) -> tuple[ExclusiveEvent, ...]:
@@ -142,7 +143,7 @@ def _label(object_key: str | None) -> str | None:
     return object_key[4:] if object_key.startswith("lit:") else object_key
 
 
-def fates(state_a: Iterable[StateKey], state_b: Iterable[StateKey], characters: Iterable[str]) -> tuple[Fate, ...]:
+def fates(state_a: Iterable[StateKey], state_b: Iterable[StateKey], characters: Iterable[EntityId]) -> tuple[Fate, ...]:
     ma, mb = status_map(state_a), status_map(state_b)
     out = []
     for ent in sorted(set(characters)):

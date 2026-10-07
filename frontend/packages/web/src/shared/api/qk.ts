@@ -6,17 +6,17 @@ export const qk = {
   me: () => ["me"] as const,
   samples: () => ["samples"] as const,
   worlds: () => ["worlds"] as const,
-  world: (id: string) => ["world", id] as const,
-  entities: (worldId: string, kind?: string) => ["entities", worldId, kind ?? "all"] as const,
+  world: (id: string, asSeat: AsSeat = "author") => ["world", id, asSeat] as const,
+  entities: (worldId: string, kind?: string, asSeat: AsSeat = "author") => ["entities", worldId, kind ?? "all", asSeat] as const,
   facts: (worldId: string, params: Record<string, string | undefined>, asSeat: AsSeat) => ["facts", worldId, params, asSeat] as const,
   fact: (id: string) => ["fact", id] as const,
   graph: (worldId: string, branch: string | null, asSeat: AsSeat) => ["graph", worldId, branch ?? "none", asSeat] as const,
   deadFacts: (worldId: string, branch: string) => ["deadFacts", worldId, branch] as const,
-  media: (worldId: string) => ["media", worldId] as const,
+  media: (worldId: string, asSeat: AsSeat = "author") => ["media", worldId, asSeat] as const,
   channels: (worldId?: string) => ["channels", worldId ?? "all"] as const,
-  channel: (id: string) => ["channel", id] as const,
+  channel: (id: string, asSeat: AsSeat = "author") => ["channel", id, asSeat] as const,
   seats: (channelId: string, asSeat: AsSeat) => ["seats", channelId, asSeat] as const,
-  permissions: (channelId: string) => ["permissions", channelId] as const,
+  permissions: (channelId: string, asSeat: AsSeat = "author") => ["permissions", channelId, asSeat] as const,
   channelSettings: (channelId: string) => ["channelSettings", channelId] as const,
   timeline: (channelId: string) => ["timeline", channelId] as const,
   screen: (channelId: string, branch: string, asSeat: AsSeat) => ["screen", channelId, branch, asSeat] as const,
@@ -37,6 +37,9 @@ export const qk = {
   settings: (section: "providers" | "model-defaults" | "preferences" | "policy") => ["settings", section] as const,
   doctor: () => ["doctor"] as const,
   exportJob: (id: string) => ["export", id] as const,
+  works: () => ["works"] as const,
+  work: (id: string) => ["work", id] as const,
+  workVersion: (id: string) => ["workVersion", id] as const,
   importJob: (id: string) => ["import", id] as const,
   /** 本地派生：run.awaiting_human / run.progress */
   awaiting: (channelId: string, asSeat: AsSeat) => ["awaiting", channelId, asSeat] as const,
@@ -50,6 +53,8 @@ export interface AwaitingState {
   options: ("skip" | "let_agent")[];
 }
 export interface RunProgressState {
+  runId: string;
+  actId?: string;
   round: number;
   seatId: string;
 }

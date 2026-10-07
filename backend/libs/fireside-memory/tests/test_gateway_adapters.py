@@ -73,6 +73,59 @@ async def test_hydrate_through_gateway(story_factory, helpers):
     assert ctx.memory_segments and ctx.memory_segments[0].text.startswith("[monologue]")
 
 
+@pytest.mark.parametrize("max_tokens", [16, 600, 1200])
+async def test_distill_budget_reaches_prompt_without_cutting_input_or_output(max_tokens):
+    from fireside_memory import EventView, GatewayDistiller, MemoryConfig, Segment
+
+    calls = []
+    output = "完整输出，保留其归属与条件。" * 100
+
+    class Gateway(FakeGateway):
+        async def call(self, purpose, messages, **kwargs):
+            calls.append((purpose, messages, kwargs))
+            return output, None
+
+    segment = Segment(
+        act_id="act_budget",
+        sub_channel_id="sub_private",
+        kind="private",
+        place_hint="西门",
+        events=(
+            EventView(
+                id="evt_first",
+                act_id="act_budget",
+                sub_channel_id="sub_private",
+                sub_channel_kind="private",
+                seq=1,
+                kind="action",
+                speaker="甲",
+                text="甲将铜钥匙交给乙，随后移到西门内。",
+            ),
+            EventView(
+                id="evt_last",
+                act_id="act_budget",
+                sub_channel_id="sub_private",
+                sub_channel_kind="private",
+                seq=2,
+                kind="speech",
+                speaker="乙",
+                text="丙说东门可能开着；若门能打开，我才交还钥匙。",
+            ),
+        ),
+    )
+    config = MemoryConfig(distill_max_tokens=max_tokens, temperature=0.4)
+    ctx = llm.CallContext(run_id="run_budget")
+    result = await GatewayDistiller(Gateway(), config).distill(segment, ctx)
+    assert result == output  # The target is guidance; the adapter neither clips nor rejects text by length.
+    purpose, messages, kwargs = calls[0]
+    assert len(calls) == 1 and purpose == "distill" and kwargs["ctx"] is ctx
+    assert kwargs["max_tokens"] == max_tokens and kwargs["temperature"] == 0.4
+    assert f"输出上限为 {max_tokens} tokens" in messages[0].content
+    assert f"约 {max_tokens // 2} tokens 为篇幅目标" in messages[0].content
+    assert messages[1].content == f"场合：私下（西门）\n{segment.transcript()}"
+    assert "[动作·私下]" in messages[1].content and messages[1].content.endswith(segment.events[-1].text)
+
+
 async def test_hydrate_with_real_test_gateway(story_factory, helpers):
     """真实网关 + test 提供方：账本写入走网关自己的短事务；第二次 hydrate 在"调用即失败"下仍成功（全命中缓存）。"""
     from fireside_llm import InMemorySecretsStore, LlmConfig, UsageQuery, build_gateway

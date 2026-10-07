@@ -298,6 +298,7 @@ export interface Seat {
 }
 
 export interface SubChannel {
+  can_message?: boolean;
   id: SubChannelId;
   channel_id: ChannelId;
   act_id: ActId;
@@ -342,6 +343,7 @@ export interface ScreenBlock {
   present_seat_ids?: SeatId[];
 }
 export interface ScreenView {
+  window?: { has_more: boolean; before_depth: number | null; total_acts: number };
   branch_id?: BranchId;
   acts: ScreenBlock[];
 }
@@ -388,6 +390,37 @@ export interface TimelineView {
   branches: TimelineBranch[];
   acts: TimelineAct[];
 }
+
+// ───────── local publications ─────────
+export type WorkKind = "script" | "module";
+export interface Work {
+  id: string;
+  kind: WorkKind;
+  title: string;
+  description: string;
+  created_at: string;
+  updated_at: string;
+  versions_count: number;
+  latest_version_id: string | null;
+  latest_version_number: number | null;
+}
+export interface WorkVersion {
+  id: string;
+  work_id: string;
+  number: number;
+  status: "published" | "withdrawn";
+  created_at: string;
+  withdrawn_at: string | null;
+  world_id: string;
+  branch_id: string | null;
+  to_act_id: string | null;
+  acts_count: number;
+}
+export interface WorkSource { world_id?: string; branch_id?: string; to_act_id?: string }
+export interface WorkDetail { work: Work; versions: WorkVersion[] }
+export interface WorkPublication { work: Work; version: WorkVersion }
+export interface WorkVersionDetail extends WorkPublication { reading: { format: "markdown"; content: string } }
+export interface WorkUseResult { world_id: string; channel_id: string; branch_id: string; act_id: string; source_version_id: string }
 export interface RedraftResult {
   branch: Branch;
   draft_act: Act;
@@ -436,7 +469,7 @@ export interface Summary {
 }
 export interface ActRecord {
   act_id: ActId;
-  direction: Direction;
+  direction: Direction | null;
   present_seat_ids: SeatId[];
   kind: "rehearsal" | "tidy";
   plan?: ActPlan | null;
@@ -878,6 +911,7 @@ export interface ProviderTestResult {
   latency_ms?: number;
   detail?: string;
   kinds_tested?: string[];
+  results?: Partial<Record<"text" | "media", Availability>>;
 }
 /** 设置页的缺省模型（D-057）。空串 = 自动：从有钥匙的提供方里挑一个。 */
 export interface ModelDefaults {

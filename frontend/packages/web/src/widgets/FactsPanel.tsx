@@ -50,10 +50,10 @@ function FactDetailDialog({ fact, asSeat, editable, characters, names, branchId,
   const isAuthor = asSeat === "author";
   const causes: Record<string, string> = { event: "随事件终止", resolution: "相抵处理", revision: "被新修订替代", retract: "已撤回" };
   return <Dialog open onClose={onClose} title="设定详情"><QueryState q={q}>{(d) => <div className="wiki-fact-detail">
-    <div className="wiki-fact-meta"><LayerLabel layer={d.layer} /><span>{knowsText(d, names, isAuthor)}</span><span>{fact.effective === false ? "当前未生效" : "当前生效"}</span></div>
+    <div className="wiki-fact-meta">{isAuthor ? <LayerLabel layer={d.layer} /> : null}<span>{knowsText(d, names, isAuthor)}</span><span>{fact.effective === false ? "当前未生效" : "当前生效"}</span></div>
     <blockquote>{d.statement}</blockquote>
     <dl>
-      <dt>归属</dt><dd>{d.layer === "world" ? "世界基础设定" : "当前剧本的衍生设定"}</dd>
+      {isAuthor ? <><dt>归属</dt><dd>{d.layer === "world" ? "世界基础设定" : "当前剧本的衍生设定"}</dd></> : null}
       {isAuthor ? <><dt>来源</dt><dd>{SOURCES[sourceOf(d)?.kind ?? ""] ?? "故事记录"}</dd></> : null}
       {typeof fact.born_depth === "number" ? <><dt>写入位置</dt><dd>第 {fact.born_depth} 幕</dd></> : null}
       {d.tags.length ? <><dt>标签</dt><dd>{d.tags.join(" · ")}</dd></> : null}
@@ -87,7 +87,7 @@ export function FactsPanel({ worldId, query, asSeat, editable, showLayer = true,
   return <section className="wiki-facts" aria-label="设定索引">
     <div className="wiki-facts-toolbar">
       <div className="wiki-facts-search"><Icon name="search" size={17} /><TextInput aria-label="搜索设定" value={search} onChange={setSearch} placeholder="搜索内容、人物或标签" /></div>
-      <div className="wiki-facts-filters">{showLayer && !query.layer ? <Select aria-label="设定所属范围" value={layer} placeholder="全部来源" options={[{ value: "world", label: "世界基础" }, { value: "channel", label: "剧本设定" }]} onChange={setLayer} /> : null}
+      <div className="wiki-facts-filters">{showLayer && asSeat === "author" && !query.layer ? <Select aria-label="设定所属范围" value={layer} placeholder="全部来源" options={[{ value: "world", label: "世界基础" }, { value: "channel", label: "剧本设定" }]} onChange={setLayer} /> : null}
         <Select aria-label="设定的知情范围" value={visibility} placeholder="全部知情范围" options={[{ value: "common", label: "共同常识" }, { value: "secret", label: "秘密" }]} onChange={setVisibility} />
         {asSeat === "author" && !query.effective ? <Select aria-label="设定状态" value={status} options={[{ value: "active", label: "当前生效" }, { value: "all", label: "全部记录" }, { value: "inactive", label: "已失效" }]} onChange={setStatus} /> : null}
       </div>
@@ -99,9 +99,9 @@ export function FactsPanel({ worldId, query, asSeat, editable, showLayer = true,
         && (query.effective === "true" || status === "all" || (status === "active" ? f.effective !== false : f.effective === false))
         && (!needle || [f.statement, ...f.tags, ...relatedIds(f).map((id) => names.get(id) ?? "")].join(" ").toLocaleLowerCase().includes(needle)));
       return <>
-        <div className="wiki-facts-caption" role="status"><span>{visible.length} 条设定</span><span>{query.layer === "channel" ? "由当前平行线派生" : query.layer === "world" ? "世界共用的基础内容" : query.branch ? "基于当前平行线" : "世界设定"}</span></div>
+        <div className="wiki-facts-caption" role="status"><span>{visible.length} 条设定</span>{asSeat === "author" ? <span>{query.layer === "channel" ? "由当前平行线派生" : query.layer === "world" ? "世界共用的基础内容" : query.branch ? "基于当前平行线" : "世界设定"}</span> : null}</div>
         {visible.length ? <div className="wiki-fact-list">{visible.map((f) => <article className={`wiki-fact${f.effective === false ? " is-inactive" : ""}`} key={f.id}>
-          <div><div className="wiki-fact-meta"><LayerLabel layer={f.layer} /><span>{knowsText(f, names, asSeat === "author")}</span>{f.effective === false ? <span>已失效</span> : null}{typeof f.born_depth === "number" ? <span>第 {f.born_depth} 幕</span> : null}</div>
+          <div><div className="wiki-fact-meta">{showLayer && asSeat === "author" ? <LayerLabel layer={f.layer} /> : null}<span>{knowsText(f, names, asSeat === "author")}</span>{f.effective === false ? <span>已失效</span> : null}{typeof f.born_depth === "number" ? <span>第 {f.born_depth} 幕</span> : null}</div>
             <p className="wiki-fact-statement">{f.statement}</p>
             {relatedIds(f).length ? <div className="wiki-fact-related">{relatedIds(f).map((id) => <Link to={hrefFor(id)} key={id}>{names.get(id) ?? "查看关联档案"}</Link>)}</div> : null}
             {f.tags.length ? <div className="world-tags">{f.tags.map((t) => <span key={t}>{t}</span>)}</div> : null}

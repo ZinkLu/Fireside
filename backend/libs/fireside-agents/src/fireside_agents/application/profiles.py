@@ -13,7 +13,7 @@ from datetime import timedelta
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import NotFound, ValidationError
-from fireside_kernel.ids import new_agent_profile_id
+from fireside_kernel.ids import ActId, AgentProfileId, AgentTraceId, ChannelId, RunId, SeatId, new_agent_profile_id
 from fireside_kernel.repositories import TransactionScope
 
 from fireside_agents.model import (
@@ -100,7 +100,7 @@ class AgentProfileService(BaseService):
     seats: SeatLookup
     clock: Clock
 
-    async def effective_profiles(self, channel_id: str) -> list[AgentProfile]:
+    async def effective_profiles(self, channel_id: ChannelId) -> list[AgentProfile]:
         """每个非 actor 角色一份 + 每个角色席位一份；没持久化的用缺省档案（``persisted=False``）。"""
         if await self.channels.get(channel_id) is None:
             raise NotFound("channel", channel_id)
@@ -117,7 +117,7 @@ class AgentProfileService(BaseService):
         return out
 
     async def upsert_profile(
-        self, channel_id: str, *, role: str, seat_id: str | None = None, **fields: object
+        self, channel_id: ChannelId, *, role: str, seat_id: SeatId | None = None, **fields: object
     ) -> AgentProfile:
         """写一份档案（不存在则建，存在则 version+1）。只接受 ``_EDITABLE`` 中的字段。
 
@@ -169,7 +169,7 @@ class AgentProfileService(BaseService):
         )
         return saved
 
-    async def reset_profile(self, channel_id: str, profile_id: str) -> AgentProfile:
+    async def reset_profile(self, channel_id: ChannelId, profile_id: AgentProfileId) -> AgentProfile:
         """删掉持久化档案，回到缺省。返回此后的有效档案。"""
         p = await self.agent_profiles.get(profile_id)
         if p is None or p.channel_id != channel_id:
@@ -180,11 +180,11 @@ class AgentProfileService(BaseService):
 
     async def list_traces(
         self,
-        channel_id: str,
+        channel_id: ChannelId,
         *,
-        run_id: str | None = None,
-        act_id: str | None = None,
-        seat_id: str | None = None,
+        run_id: RunId | None = None,
+        act_id: ActId | None = None,
+        seat_id: SeatId | None = None,
         limit: int = 50,
     ) -> list[AgentTrace]:
         traces = list(
@@ -202,7 +202,7 @@ class AgentProfileService(BaseService):
         )
         return traces
 
-    async def get_trace(self, trace_id: str) -> AgentTrace:
+    async def get_trace(self, trace_id: AgentTraceId) -> AgentTrace:
         t = await self.agent_traces.get(trace_id)
         if t is None:
             raise NotFound("agent_trace", trace_id)
@@ -221,7 +221,7 @@ class RepoProfileSource(BaseService):
 
     agent_profiles: AgentProfileRepository
 
-    async def get(self, channel_id: str, role: str, seat_id: str | None = None) -> AgentProfile | None:
+    async def get(self, channel_id: ChannelId, role: str, seat_id: SeatId | None = None) -> AgentProfile | None:
         found = await self.agent_profiles.find(channel_id, role, seat_id)
         logger.debug(
             "profile source channel=%s role=%s seat=%s → %s", channel_id, role, seat_id, found.id if found else None

@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Final, Literal
 
+from fireside_kernel.ids import ActId, CandidateId, ChannelId, ConflictId, FactId, TerminationId
+
 ConflictKind = Literal["structural", "semantic"]
 ConflictStatus = Literal["open", "resolved"]
 ResolutionChoice = Literal["keep_existing", "take_new", "both_as_claim", "both_hold"]
@@ -23,15 +25,15 @@ class Resolution:
 
 @dataclass(frozen=True, kw_only=True)
 class Conflict:
-    id: str
-    channel_id: str
-    act_id: str
-    candidate_id: str
-    existing_fact_id: str
+    id: ConflictId
+    channel_id: ChannelId
+    act_id: ActId
+    candidate_id: CandidateId
+    existing_fact_id: FactId
     kind: ConflictKind
     status: ConflictStatus = "open"
     resolution: Resolution | None = None
     note: str | None = None
-    materialize_in_act_id: str | None = None
-    materialized_termination_id: str | None = None
+    materialize_in_act_id: ActId | None = None
+    materialized_termination_id: TerminationId | None = None
     created_at: datetime

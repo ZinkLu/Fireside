@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+import re
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, Field
+from fireside_kernel.ids import EventId, SeatId
+from pydantic import BaseModel, Field, model_validator
 
 PREDICATE_HINT = (
     "可用的关系词：located_in(位于) status_is(状态是) owns(拥有) related_to(关系是) knows(知道) believes(以为) "
@@ -23,7 +25,7 @@ class TripleOut(BaseModel):
 
 class SubChannelRequestOut(BaseModel):
     kind: Literal["private", "ooc"] = "private"
-    with_seat_ids: list[str] = Field(default_factory=list)
+    with_seat_ids: list[SeatId] = Field(default_factory=list)
 
 
 class ModifierOut(BaseModel):
@@ -38,12 +40,55 @@ class CheckRequestOut(BaseModel):
     modifiers: list[ModifierOut] = Field(default_factory=list)
 
 
+# Only the observed cross-field spill is rejected; this is not a markup sanitizer.
+_ACTION_PARAMETER_SPILL = re.compile(r'</speech>\s*<parameter\s+name\s*=\s*(["\'])action\1\s*>')
+_LITERAL_TEXT = tuple(
+    re.compile(pattern)
+    for pattern in (
+        r"(?<!`)(?P<fence>`{3,})(?!`)[\s\S]*?(?<!`)(?P=fence)`*(?!`)",
+        r"(?<!~)(?P<tildes>~{3,})(?!~)[\s\S]*?(?<!~)(?P=tildes)~*(?!~)",
+        r"(?<!`)(?P<ticks>`{1,2})(?!`)[\s\S]*?(?<!`)(?P=ticks)(?!`)",
+        r"“[^”]*”",
+        r"「[^」]*」",
+        r"『[^』]*』",
+        r"‘[^’]*’",
+        r'"(?:\\.|[^"\\])*"',
+        r"'(?:\\.|[^'\\])*'",
+    )
+)
+
+
+def _action_parameter_spill(speech: str, action: str | None) -> bool:
+    if action and action.strip():
+        return False
+    # Scan independently: an apostrophe in prose must not consume a later code opener.
+    literals = [literal for pattern in _LITERAL_TEXT for literal in pattern.finditer(speech)]
+    for match in _ACTION_PARAMETER_SPILL.finditer(speech):
+        # Explicit code and quoted story text must survive unchanged.
+        if any(literal.start() <= match.start() and match.end() <= literal.end() for literal in literals):
+            continue
+        tail = speech[match.end() :].strip()
+        if tail and "</parameter>" not in tail:
+            return True
+    return False
+
+
 class TurnOutput(BaseModel):
     speech: str | None = Field(default=None, max_length=1200, description="角色说出口的话（不含引号）")
     action: str | None = Field(default=None, max_length=600, description="角色的动作")
     structured: TripleOut | None = None
     request_sub_channel: SubChannelRequestOut | None = None
     check_request: CheckRequestOut | None = None
+
+    @model_validator(mode="after")
+    def actor_text_has_no_parameter_spill(self) -> Self:
+        if _action_parameter_spill(self.speech or "", self.action):
+            raise ValueError(
+                "speech 含未闭合的 action 参数协议标记；请保留原有叙事内容，"
+                "把角色台词写入 speech、动作写入 action，再提交完整输出。"
+                "若这些标记本身就是故事内容，请用明确引文或代码引用表示。"
+            )
+        return self
 
 
 class InnerMonologueOut(BaseModel):
@@ -55,7 +100,7 @@ class InstructionOut(BaseModel):
 
 
 class PickOut(BaseModel):
-    seat_id: str
+    seat_id: SeatId
 
 
 class NarrationOut(BaseModel):
@@ -65,20 +110,20 @@ class NarrationOut(BaseModel):
 class AchievementOut(BaseModel):
     goal: str
     status: Literal["achieved", "partial", "missed"] = "partial"
-    evidence_event_ids: list[str] = Field(default_factory=list)
+    evidence_event_ids: list[EventId] = Field(default_factory=list)
 
 
 class DeviationOut(BaseModel):
     kind: Literal["within_direction", "outside_direction"] = "within_direction"
     text: str
-    evidence_event_ids: list[str] = Field(default_factory=list)
+    evidence_event_ids: list[EventId] = Field(default_factory=list)
 
 
 class CandidateOut(BaseModel):
     statement: str
     structured: TripleOut | None = None
     gate1_reason: str = ""
-    source_event_ids: list[str] = Field(default_factory=list)
+    source_event_ids: list[EventId] = Field(default_factory=list)
 
 
 class SummaryOut(BaseModel):
@@ -86,6 +131,21 @@ class SummaryOut(BaseModel):
     deviations: list[DeviationOut] = Field(default_factory=list)
     candidates: list[CandidateOut] = Field(default_factory=list)
     facts_invoked: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def summary_has_no_candidate_field_placeholders(self) -> Self:
+        # Only the observed pair of whole-field placeholders is rejected.
+        # Quoted text, code, ordinary parentheses, and surrounding prose survive.
+        if any(
+            candidate.statement.strip() == "（candidates）" and candidate.gate1_reason.strip() == "（gate1_reason）"
+            for candidate in self.candidates
+        ):
+            raise ValueError(
+                "candidates 中有陈述和闸一理由同时为字段名占位的项目；"
+                "请依据本幕证据填写具体陈述和约束未来的理由，保留其余有效内容。"
+                "没有符合条件的候选时返回空列表，不要补造事实；提交完整总结。"
+            )
+        return self
 
 
 class SuggestionOut(BaseModel):

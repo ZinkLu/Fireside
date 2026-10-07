@@ -55,6 +55,7 @@ def _aggregates() -> list[type]:
     from fireside_channel.domain.ports import ChannelRepos
     from fireside_curation.domain.ports import CurationRepos
     from fireside_export.domain.ports import ExportRepos
+    from fireside_export.domain.publication_ports import PublicationRepos
     from fireside_import.domain.ports import ImportRepos
     from fireside_insight.domain.ports import InsightRepos
     from fireside_llm.ports import LlmRepos
@@ -78,6 +79,7 @@ def _aggregates() -> list[type]:
         MemoryRepos,
         MediaRepos,
         ExportRepos,
+        PublicationRepos,
         ImportRepos,
         RehearsalRepos,
         LlmRepos,

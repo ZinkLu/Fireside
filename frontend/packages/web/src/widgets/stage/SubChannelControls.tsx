@@ -10,10 +10,10 @@ import { useAction } from "../../shared/api/useAction";
 const PHRASES = ["低声交谈了片刻", "短暂交谈了几句", "交换了什么东西", "起了一阵争执", "一同离开了片刻", "默默对视", "递了张纸条", "低声笑了几声"];
 
 /** 一段已开的私下 / 幕前指令：发言、推演几轮、关闭。 */
-export function SubChannelItem({ id, actId, seatName }: { id: string; actId: string; seatName: (id: string) => string }) {
+export function SubChannelItem({ id, actId, seatName, manage = true, canMessage = true }: { id: string; actId: string; seatName: (id: string) => string; manage?: boolean; canMessage?: boolean }) {
   const c = useClient();
   const keys = useActKeys(actId);
-  const q = useQuery({ queryKey: ["subChannel", id], queryFn: () => c.GET<SubChannel>(`/sub-channels/${id}`) });
+  const q = useQuery({ queryKey: ["subChannel", id, c.options.asSeat ?? "author"], queryFn: () => c.GET<SubChannel>(`/sub-channels/${id}`) });
   const [text, setText] = useState("");
   const [phrase, setPhrase] = useState("");
   const send = useAction(() => c.POST(`/sub-channels/${id}/messages`, { body: { text } }), { invalidate: [...keys, ["subChannel", id]], onSuccess: () => { setText(""); } });
@@ -28,16 +28,16 @@ export function SubChannelItem({ id, actId, seatName }: { id: string; actId: str
     <section className="sub-channel-card" aria-label={label}>
       <h4>{label}</h4>
       <Field label={sc.kind === "director" ? "指令内容" : "对话内容"}>
-        <TextInput value={text} onChange={setText} />
+        <TextInput value={text} onChange={setText} disabled={!canMessage || send.isPending} />
       </Field>
       <div className="toolbar">
-        <Button disabled={!text.trim()} loading={send.isPending} onClick={() => { send.mutate(); }}>发送</Button>
-        {sc.kind === "private" ? <Button loading={run.isPending} onClick={() => { run.mutate(); }}>推演一轮</Button> : null}
+        <Button disabled={!text.trim()} disabledReason={!canMessage ? "当前席位暂时无法在这段对话中发言" : undefined} loading={send.isPending} onClick={() => { send.mutate(); }}>发送</Button>
+        {manage && sc.kind === "private" ? <Button loading={run.isPending} onClick={() => { run.mutate(); }}>推演一轮</Button> : null}
       </div>
-      {sc.kind === "private" ? <Field label="结束时的公开动作" hint="同场的其他角色可见。">
+      {manage && sc.kind === "private" ? <Field label="结束时的公开动作" hint="同场的其他角色可见。">
         <Select aria-label="结束时的公开动作" value={phrase} options={[{ value: "", label: "自动选择" }, ...PHRASES.map((p) => ({ value: p, label: p }))]} onChange={setPhrase} />
       </Field> : null}
-      <Button loading={close.isPending} onClick={() => { close.mutate(); }}>结束对话</Button>
+      {manage ? <Button loading={close.isPending} onClick={() => { close.mutate(); }}>结束对话</Button> : null}
     </section>
   );
 }

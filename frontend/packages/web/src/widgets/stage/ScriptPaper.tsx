@@ -1,7 +1,9 @@
+import { VirtualEvents } from "./VirtualEvents";
+import { createAnnouncementThrottle } from "./announcementThrottle";
 import type { Event, ScreenView } from "@fireside/api-client";
 import { actDepthLabel, canSee, terms } from "@fireside/domain";
 import { Action, Collapsible, InnerThought, Narration, PrivateInset, Speech, StageCue } from "@fireside/ui";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useChannelScope } from "../../shared/view/channelScope";
 import "../events/events.css";
@@ -58,6 +60,25 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
   const { channelId, viewMode } = useChannelScope();
   const isAuthor = viewMode.kind === "author";
   const focusedAct = useRef<string | null>(null);
+  const end = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const [announcement, setAnnouncement] = useState({ channelId, text: "" });
+  const announcer = useRef<ReturnType<typeof createAnnouncementThrottle> | null>(null);
+  const eventCount = screen.acts.reduce((sum, act) => sum + act.events.length, 0);
+  useEffect(() => {
+    const onScroll = () => { follow.current = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 96; };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => { window.removeEventListener("scroll", onScroll); };
+  }, []);
+  useEffect(() => {
+    const throttle = createAnnouncementThrottle((text) => { setAnnouncement({ channelId, text }); });
+    announcer.current = throttle;
+    return () => { throttle.cancel(); announcer.current = null; };
+  }, [channelId]);
+  useEffect(() => {
+    announcer.current?.update(`稿纸共有 ${String(eventCount)} 条记录`);
+    if (!focusActId && follow.current) end.current?.scrollIntoView({ block: "end" });
+  }, [eventCount, focusActId, channelId]);
   useEffect(() => {
     if (!focusActId) { focusedAct.current = null; return; }
     if (focusedAct.current === focusActId) return;
@@ -78,14 +99,15 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
   if (screen.acts.length === 0) return <article className="script-paper script-paper-empty"><h2>暂无幕</h2><p>{isAuthor ? "填写方向并开幕后，演出内容会显示在这里。" : "等待驱动席开幕。"}</p></article>;
   return (
     <article className="script-paper" aria-label={terms.paper}>
+      <div className="script-live-status" role="status" aria-live="polite" aria-atomic="true">{announcement.channelId === channelId ? announcement.text : ""}</div>
       {screen.acts.map((b, i) => {
         const last = i === screen.acts.length - 1;
         const selected = selectedActId ? b.act.id === selectedActId : last;
         const head = `${actDepthLabel(b.act.depth)}${b.act.title ? `\u3000${b.act.title}` : ""}${b.act.status === "draft" ? "　进行中" : ""}`;
         const body = (
-          <div className="script-events" aria-live={last ? "polite" : undefined}>
+          <div className="script-events">
             {b.events.length === 0 ? <p className="script-waiting">本幕暂无演出内容。</p> : null}
-            {groupEvents(b.events).map((it) =>
+            {b.events.length > 200 ? <VirtualEvents events={b.events.filter((event) => event.sub_channel?.kind !== "director" || canSee(viewMode, "directorNotes"))} follow={last && !focusActId} renderEvent={(event) => event.sub_channel_id ? <PrivateInset tone={event.sub_channel?.kind === "ooc" ? "ooc" : event.sub_channel?.kind === "director" ? "gm" : "private"} label={SUB_CHANNEL_LABELS[event.sub_channel?.kind ?? "private"] ?? terms.subChannel.private}>{renderEvent(event)}</PrivateInset> : renderEvent(event)} /> : groupEvents(b.events).map((it) =>
               it.kind === "event" ? (
                 renderEvent(it.event)
               ) : it.subKind === "director" && !canSee(viewMode, "directorNotes") ? null : (
@@ -109,11 +131,12 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
                 {body}
               </>
             ) : (
-              <Collapsible key={`${b.act.id}-${String(selectedActId === b.act.id)}`} summary={head} defaultOpen={selectedActId === b.act.id}>{body}</Collapsible>
+              <Collapsible unmountWhenClosed key={`${b.act.id}-${String(selectedActId === b.act.id)}`} summary={head} defaultOpen={selectedActId === b.act.id}>{body}</Collapsible>
             )}
           </section>
         );
       })}
+      <div ref={end} />
       {footer}
 
     </article>

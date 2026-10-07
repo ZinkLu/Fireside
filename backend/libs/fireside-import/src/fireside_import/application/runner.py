@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Protocol
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ValidationError
+from fireside_kernel.ids import ImportId
 
 from fireside_import.domain.job import ImportJob
 from fireside_import.domain.ports import ImportRepository
@@ -25,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 
 class Steppable(Protocol):
-    async def step(self, job_id: str) -> bool: ...
+    async def step(self, job_id: ImportId) -> bool: ...
 
 
 class ImportRunnerService(BaseService):
@@ -37,7 +38,7 @@ class ImportRunnerService(BaseService):
 
     async def continue_import(
         self,
-        job_id: str,
+        job_id: ImportId,
         importer: Steppable,
         *,
         max_steps: int | None = None,
@@ -60,7 +61,7 @@ class ImportRunnerService(BaseService):
         logger.info("continue import ended job=%s status=%s steps=%d", job_id, job.status, n)
         return job
 
-    async def resume_import(self, job_id: str) -> ImportJob:
+    async def resume_import(self, job_id: ImportId) -> ImportJob:
         """``POST /imports/{id}/resume``：重试提供方中断或输出无效的块；已完成块与已采纳内容保留。"""
         job = await self.import_common_service.get_job(job_id)
         if job.status == "parsing":
@@ -82,7 +83,7 @@ class ImportRunnerService(BaseService):
         logger.info("import resumed job=%s next_chunk=%d", job_id, job.cursor.next_chunk_index)
         return job
 
-    async def jobs_to_resume(self) -> list[str]:
+    async def jobs_to_resume(self) -> list[ImportId]:
         """进程重启：所有 parsing 的 job 重新入队。"""
         ids = [j.id for j in await self.imports.list_jobs(status="parsing")]
         if ids:

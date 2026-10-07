@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound, ValidationError
+from fireside_kernel.ids import BranchId, ChannelId, EntityId
 from fireside_kernel.text import act_no_zh, sha256_hex
 from fireside_timeline.domain.model import Act, Branch
 from fireside_timeline.domain.ports import ActRepository, BranchRepository
@@ -45,11 +46,13 @@ logger = logging.getLogger(__name__)
 
 
 def _head(b: Branch, lineage: Sequence[Act]) -> BranchHead:
-    return BranchHead(branch_id=b.id, name=b.name, tip_act_id=b.tip_act_id or "", depth=len(lineage))
+    if b.tip_act_id is None:
+        raise ValidationError("这条线还没有定稿的幕", {"branch_id": b.id})
+    return BranchHead(branch_id=b.id, name=b.name, tip_act_id=b.tip_act_id, depth=len(lineage))
 
 
 def _states(
-    channel_id: str,
+    channel_id: ChannelId,
     lin: Sequence[Act],
     depths: Sequence[int],
     wf: WorldFacts,
@@ -74,7 +77,7 @@ class CompareService(BaseService):
     entities: EntityReads
     embedding_cache: EmbeddingCacheReads
 
-    async def _branch(self, branch_id: str, channel_id: str) -> Branch:
+    async def _branch(self, branch_id: BranchId, channel_id: ChannelId) -> Branch:
         b = await self.branches.get(branch_id)
         if b is None:
             raise NotFound("branch", branch_id)
@@ -109,11 +112,13 @@ class CompareService(BaseService):
         return eq
 
     async def compute_comparison(
-        self, channel_id: str, a: Branch, b: Branch, wf: WorldFacts, config: InsightConfig
+        self, channel_id: ChannelId, a: Branch, b: Branch, wf: WorldFacts, config: InsightConfig
     ) -> Comparison:
         ch = await self.common.get_channel(channel_id)
-        la = list(await self.acts.lineage(a.tip_act_id or ""))
-        lb = list(await self.acts.lineage(b.tip_act_id or ""))
+        if a.tip_act_id is None or b.tip_act_id is None:
+            raise ValidationError("对照的两条线都需要已有定稿幕")
+        la = list(await self.acts.lineage(a.tip_act_id))
+        lb = list(await self.acts.lineage(b.tip_act_id))
         fork_depth = 0
         for x, y in zip(la, lb, strict=False):
             if x.id != y.id:
@@ -143,7 +148,7 @@ class CompareService(BaseService):
         fb = wf.effective(ch.id, [y.id for y in lb])
         table = await self.common.name_table(ch.world_id)
 
-        def entity_of(f: Fact) -> str | None:
+        def entity_of(f: Fact) -> EntityId | None:
             if f.structured is not None:
                 return f.structured.subject
             found = sorted(table.find(f.statement))
@@ -195,9 +200,9 @@ class CompareService(BaseService):
 
     async def compare(
         self,
-        channel_id: str,
-        a: str,
-        b: str,
+        channel_id: ChannelId,
+        a: BranchId,
+        b: BranchId,
         *,
         config: InsightConfig | None = None,
         cache: DerivedCache | None = None,

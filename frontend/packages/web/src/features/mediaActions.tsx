@@ -61,7 +61,7 @@ function MediaContentLink({ assetId }: { assetId: string }) {
 export function BindingsList({ worldId, target, label }: { worldId: string; target: string; label: string }) {
   const c = useClient();
   const q = useQuery({
-    queryKey: ["bindings", target],
+    queryKey: ["bindings", target, c.options.asSeat ?? "author"],
     queryFn: () => c.GET<MediaBinding[]>(`/worlds/${worldId}/media/bindings`, { query: { target } }),
   });
   const unbind = useAction((id: string) => c.DELETE(`/media/bindings/${id}`), { invalidate: [["bindings"], ["slots"]] });

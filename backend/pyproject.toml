@@ -7,8 +7,23 @@ dependencies = [
     "fireside-cli",
 ]
 
+[project.optional-dependencies]
+pdf-import = ["fireside-import[pdf]"]
+pdf = ["fireside-export[pdf]"]
+vector = ["fireside-store[vector]"]
+
 [tool.uv.sources]
 fireside-cli = { workspace = true }
+fireside-import = { workspace = true }
+fireside-export = { workspace = true }
+fireside-store = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "fireside"
 
 # 新设计的 19 个包位于 libs/；旧 MVP 包（packages/）不再是 workspace 成员。
 [tool.uv.workspace]

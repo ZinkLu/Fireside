@@ -1,5 +1,9 @@
-import type { AnyActDetail, Seat } from "@fireside/api-client";
-import { Button, Field, MultiCheck, TextArea } from "@fireside/ui";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router";
+import { SubChannelItem } from "./SubChannelControls";
+import { useMediaUrl } from "../../shared/api/useMediaUrl";
+import type { AnyActDetail, Seat, SubChannel } from "@fireside/api-client";
+import { Button, Collapsible, Field, MultiCheck, TextArea } from "@fireside/ui";
 import { useState } from "react";
 import { useAwaiting, useRunProgress } from "../../entities/channel";
 import { useRunMutations } from "../../features/actActions";
@@ -10,7 +14,7 @@ import { useChannelScope } from "../../shared/view/channelScope";
 /** 角色视图的出手托盘。 */
 export function HandTray({ detail, seats, nameOf }: { detail: AnyActDetail | undefined; seats: Seat[]; nameOf: (s: Seat | undefined) => string }) {
   const c = useClient();
-  const { viewMode } = useChannelScope();
+  const { viewMode, channelId } = useChannelScope();
   const awaiting = useAwaiting().data;
   const progress = useRunProgress().data;
   const [speech, setSpeech] = useState("");
@@ -22,6 +26,9 @@ export function HandTray({ detail, seats, nameOf }: { detail: AnyActDetail | und
     successText: "已向驱动席申请",
     onSuccess: () => { setWithSeats([]); },
   });
+  const privateChannels = useQuery({ queryKey: ["subChannels", actId, c.options.asSeat ?? "author"], queryFn: () => c.GET<SubChannel[]>(`/acts/${actId}/sub-channels`), enabled: Boolean(actId) && viewMode.kind === "seat" });
+  const ownSeat = seats.find((item) => viewMode.kind === "seat" && item.id === viewMode.seatId);
+  const portrait = useMediaUrl(ownSeat?.entity?.avatar_ref ? `/media/${ownSeat.entity.avatar_ref}/content` : null);
   if (viewMode.kind !== "seat") return null;
   const mySeat = viewMode.seatId;
   const activeRun = detail?.runs.find((x) => ["queued", "running", "awaiting_human"].includes(x.status));
@@ -31,10 +38,11 @@ export function HandTray({ detail, seats, nameOf }: { detail: AnyActDetail | und
   const runId = activeRun?.id;
   const seat = seats.find((item) => item.id === mySeat);
   const name = seat ? nameOf(seat) : viewMode.displayName;
-  const progressName = progress ? nameOf(seats.find((s) => s.id === progress.seatId)) : undefined;
+  const progressName = progress?.runId === activeRun?.id && progress ? nameOf(seats.find((s) => s.id === progress.seatId)) : undefined;
   return (
     <section className="hand-tray" aria-label="出手">
-      <h3>{name} · 当前席位</h3>
+      <div className="hand-identity">{portrait.url ? <img src={portrait.url} alt={`${name}的画像`} width={48} height={48} /> : null}<h3>{name} · 当前席位</h3>{ownSeat?.entity_id ? <Link to={`/channels/${channelId}/world?${new URLSearchParams({ tab: "entities", entity: ownSeat.entity_id })}`}>查看档案</Link> : null}</div>
+      <div className="script-live-status" aria-live="assertive" aria-atomic="true">{myTurn ? `轮到${name}出手` : ""}</div>
       {!detail ? <p>尚未开幕，等待作者创建下一幕。</p> : detail.act.status === "committed" ? <p>本幕已定稿，等待驱动席开幕。</p> : !activeRun && !myTurn ? <p>{detail.runs.length ? "本轮已结束，等待驱动席继续推演或生成总结。" : "本幕尚未开始推演。"}</p> : null}
       {activeRun && !myTurn ? <p>{progressName ? `${progressName}在出手…` : "等待其他角色完成回合…"}</p> : null}
       {myTurn && runId ? (
@@ -57,6 +65,8 @@ export function HandTray({ detail, seats, nameOf }: { detail: AnyActDetail | und
           </Button>
         </div>
       ) : null}
+      {privateChannels.isError ? <p role="alert">私下对话加载失败。<Button onClick={() => { void privateChannels.refetch(); }}>重试</Button></p> : null}
+      {privateChannels.data?.filter((sc) => sc.status === "open" && sc.kind === "private").map((sc) => <Collapsible unmountWhenClosed key={sc.id} summary={`私下对话 · ${sc.member_seat_ids.map((id) => nameOf(seats.find((item) => item.id === id))).join("、")}`}><SubChannelItem id={sc.id} actId={actId} seatName={(id) => nameOf(seats.find((item) => item.id === id))} manage={false} canMessage={sc.can_message !== false} /></Collapsible>)}
       {detail?.act.status === "draft" ? (
         <fieldset>
           <legend>申请私下对话</legend>

@@ -46,6 +46,8 @@ if TYPE_CHECKING:
         SqlMediaBindingRepository,
         SqlStylePresetRepository,
     )
+    from fireside_store.repos.memory import SqlFactRetrievalIndex
+    from fireside_store.repos.publication import SqlWorkRepository, SqlWorkVersionRepository
     from fireside_store.repos.rehearsal import SqlActRecordRepository, SqlAdvanceTaskRepository, SqlRunRepository
     from fireside_store.repos.settings import SqlSampleInstallRepository, SqlSettingsRepository
     from fireside_store.repos.theme import SqlStoryThemeRepository, SqlThemeTemplateRepository
@@ -66,6 +68,18 @@ class SqlRepositories:
 
     def __init__(self, clock: Clock | None = None) -> None:
         self._clock = clock
+
+    @cached_property
+    def works(self) -> SqlWorkRepository:
+        from fireside_store.repos.publication import SqlWorkRepository
+
+        return SqlWorkRepository()
+
+    @cached_property
+    def work_versions(self) -> SqlWorkVersionRepository:
+        from fireside_store.repos.publication import SqlWorkVersionRepository
+
+        return SqlWorkVersionRepository()
 
     @property
     def clock(self) -> Clock:
@@ -257,6 +271,12 @@ class SqlRepositories:
         from fireside_store.repos.caches import SqlDerivedCacheRepository
 
         return SqlDerivedCacheRepository()
+
+    @cached_property
+    def memory_index(self) -> SqlFactRetrievalIndex:
+        from fireside_store.repos.memory import SqlFactRetrievalIndex
+
+        return SqlFactRetrievalIndex()
 
     # ---- export
     @cached_property

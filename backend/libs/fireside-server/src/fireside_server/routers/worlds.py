@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, Depends, Response
 from fireside_kernel.errors import NotFound, VisibilityDenied
+from fireside_kernel.ids import ActId, BranchId, ChannelId, EntityId, FactId, WorldId
 from fireside_kernel.triple import Triple
 from fireside_store import SqlRepositories
 from fireside_world.domain.model import Knowledge, ProfilePatch
@@ -94,9 +95,9 @@ class EntityPatch(BaseModel):
 
 
 class TripleIn(BaseModel):
-    subject: str
+    subject: EntityId
     predicate: str
-    object: str | dict[str, str]
+    object: EntityId | dict[str, str]
     qualifier: str | None = None
 
     def to_triple(self) -> Triple:
@@ -105,7 +106,7 @@ class TripleIn(BaseModel):
 
 class KnowledgeIn(BaseModel):
     scope: Literal["common", "secret"] = "common"
-    known_by: list[str] = Field(default_factory=list)
+    known_by: list[EntityId] = Field(default_factory=list)
 
     def to_knowledge(self) -> Knowledge:
         return Knowledge(scope=self.scope, known_by=tuple(self.known_by))
@@ -155,7 +156,7 @@ async def create_world(
 
 @router.get("/worlds/{world_id}", operation_id="worlds_get")
 async def get_world(
-    world_id: str, c: Container = Depends(get_container), worlds: WorldService = Depends(world_service)
+    world_id: WorldId, c: Container = Depends(get_container), worlds: WorldService = Depends(world_service)
 ) -> dict[str, Any]:
     async with read(c) as u:
         w = await worlds.get_world(world_id)
@@ -164,7 +165,7 @@ async def get_world(
 
 @router.patch("/worlds/{world_id}", operation_id="worlds_update")
 async def update_world(
-    world_id: str,
+    world_id: WorldId,
     body: WorldPatch,
     c: Container = Depends(get_container),
     worlds: WorldService = Depends(world_service),
@@ -176,7 +177,7 @@ async def update_world(
 
 @router.delete("/worlds/{world_id}", status_code=204, operation_id="worlds_delete")
 async def delete_world(
-    world_id: str,
+    world_id: WorldId,
     c: Container = Depends(get_container),
     worlds: WorldService = Depends(world_service),
     _: View = Depends(author_view),
@@ -188,7 +189,7 @@ async def delete_world(
 
 @router.post("/worlds/{world_id}/fork", status_code=201, operation_id="worlds_fork")
 async def fork_world(
-    world_id: str,
+    world_id: WorldId,
     body: ForkIn,
     c: Container = Depends(get_container),
     worlds: WorldService = Depends(world_service),
@@ -201,7 +202,7 @@ async def fork_world(
 # ------------------------------------------------------------------ 实体
 @router.get("/worlds/{world_id}/entities", operation_id="worlds_entities")
 async def list_entities(
-    world_id: str,
+    world_id: WorldId,
     kind: str | None = None,
     q: str | None = None,
     include_archived: bool = False,
@@ -216,7 +217,7 @@ async def list_entities(
 
 @router.post("/worlds/{world_id}/entities", status_code=201, operation_id="worlds_entities_create")
 async def create_entity(
-    world_id: str,
+    world_id: WorldId,
     body: EntityIn,
     c: Container = Depends(get_container),
     entities: EntityService = Depends(entity_service),
@@ -237,7 +238,7 @@ async def create_entity(
 
 @router.get("/entities/{entity_id}", operation_id="entities_get")
 async def get_entity(
-    entity_id: str,
+    entity_id: EntityId,
     c: Container = Depends(get_container),
     entities: EntityService = Depends(entity_service),
     view: View = Depends(view_dep),
@@ -249,7 +250,7 @@ async def get_entity(
 
 @router.patch("/entities/{entity_id}", operation_id="entities_update")
 async def update_entity(
-    entity_id: str,
+    entity_id: EntityId,
     body: EntityPatch,
     c: Container = Depends(get_container),
     entities: EntityService = Depends(entity_service),
@@ -265,7 +266,7 @@ async def update_entity(
 
 @router.delete("/entities/{entity_id}", operation_id="entities_delete")
 async def archive_entity(
-    entity_id: str,
+    entity_id: EntityId,
     c: Container = Depends(get_container),
     entities: EntityService = Depends(entity_service),
     _: View = Depends(author_view),
@@ -276,8 +277,8 @@ async def archive_entity(
 
 # ------------------------------------------------------------------ 分支解析
 async def _resolve_act(
-    u: SqlRepositories, timeline: TimelineService, branch: str | None, as_of_act: str | None
-) -> tuple[str | None, str | None]:
+    u: SqlRepositories, timeline: TimelineService, branch: BranchId | None, as_of_act: ActId | None
+) -> tuple[ChannelId | None, ActId | None]:
     """返回 (channel_id, act_id)。``branch`` → 草稿 ?? tip。"""
     if as_of_act:
         a = await u.acts.get(as_of_act)
@@ -293,11 +294,11 @@ async def _resolve_act(
 # ------------------------------------------------------------------ 设定
 @router.get("/worlds/{world_id}/facts", operation_id="facts_list")
 async def list_facts(
-    world_id: str,
+    world_id: WorldId,
     layer: str | None = None,
-    channel: str | None = None,
-    branch: str | None = None,
-    as_of_act: str | None = None,
+    channel: ChannelId | None = None,
+    branch: BranchId | None = None,
+    as_of_act: ActId | None = None,
     effective: bool | None = None,
     q: str | None = None,
     c: Container = Depends(get_container),
@@ -327,7 +328,7 @@ async def list_facts(
 
 @router.post("/worlds/{world_id}/facts", status_code=201, operation_id="facts_create")
 async def create_fact(
-    world_id: str,
+    world_id: WorldId,
     body: FactIn,
     c: Container = Depends(get_container),
     facts: FactService = Depends(fact_service),
@@ -348,7 +349,7 @@ async def create_fact(
 
 @facts_router.get("/facts/{fact_id}", operation_id="facts_get")
 async def get_fact(
-    fact_id: str,
+    fact_id: FactId,
     c: Container = Depends(get_container),
     queries: WorldQueryService = Depends(world_query_service),
     view: View = Depends(view_dep),
@@ -369,9 +370,9 @@ async def get_fact(
 
 @facts_router.post("/facts/{fact_id}/revise", status_code=201, operation_id="facts_revise")
 async def revise_fact(
-    fact_id: str,
+    fact_id: FactId,
     body: ReviseIn,
-    at_draft_act: str | None = None,
+    at_draft_act: ActId | None = None,
     c: Container = Depends(get_container),
     facts: FactService = Depends(fact_service),
     _: View = Depends(author_view),
@@ -389,7 +390,7 @@ async def revise_fact(
 
 @facts_router.post("/facts/{fact_id}/retract", operation_id="facts_retract")
 async def retract_fact(
-    fact_id: str,
+    fact_id: FactId,
     body: RetractIn,
     c: Container = Depends(get_container),
     facts: FactService = Depends(fact_service),
@@ -402,7 +403,7 @@ async def retract_fact(
 
 @facts_router.patch("/facts/{fact_id}/knowledge", operation_id="facts_knowledge")
 async def patch_knowledge(
-    fact_id: str,
+    fact_id: FactId,
     body: KnowledgePatch,
     c: Container = Depends(get_container),
     facts: FactService = Depends(fact_service),
@@ -421,9 +422,9 @@ async def patch_knowledge(
 # ------------------------------------------------------------------ 关系图
 @router.get("/worlds/{world_id}/graph", operation_id="worlds_graph")
 async def graph(
-    world_id: str,
-    branch: str | None = None,
-    as_of_act: str | None = None,
+    world_id: WorldId,
+    branch: BranchId | None = None,
+    as_of_act: ActId | None = None,
     c: Container = Depends(get_container),
     queries: WorldQueryService = Depends(world_query_service),
     timeline: TimelineService = Depends(timeline_service),

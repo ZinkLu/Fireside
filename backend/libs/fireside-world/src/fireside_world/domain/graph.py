@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
+from fireside_kernel.ids import ActId, EntityId, EventId, FactId
 from fireside_kernel.triple import Triple
 
 from fireside_world.domain.model import Entity, Fact, FactTermination
@@ -15,7 +16,7 @@ from fireside_world.domain.predicates import single_value_slot
 
 @dataclass(frozen=True, kw_only=True)
 class GraphNode:
-    id: str
+    id: EntityId
     kind: str
     name: str
     archived: bool = False
@@ -24,10 +25,10 @@ class GraphNode:
 
 @dataclass(frozen=True, kw_only=True)
 class StateEdge:
-    fact_id: str
-    subject: str
+    fact_id: FactId
+    subject: EntityId
     predicate: str
-    object: str | dict[str, str]
+    object: EntityId | dict[str, str]
     qualifier: str | None
     start: int
     end: int | None
@@ -39,19 +40,19 @@ class StateEdge:
 
 @dataclass(frozen=True, kw_only=True)
 class EventEdge:
-    event_id: str
-    subject: str
+    event_id: EventId
+    subject: EntityId
     predicate: str
-    object: str | dict[str, str]
+    object: EntityId | dict[str, str]
     at: int
     seq: int
 
 
 @dataclass(frozen=True, kw_only=True)
 class IntervalConflict:
-    fact_a: str
-    fact_b: str
-    subject: str
+    fact_a: FactId
+    fact_b: FactId
+    subject: EntityId
     predicate: str
     overlap: tuple[int, int | None]
 
@@ -62,19 +63,19 @@ class GraphView:
     state_edges: list[StateEdge] = field(default_factory=list)
     event_edges: list[EventEdge] = field(default_factory=list)
     conflicts: list[IntervalConflict] = field(default_factory=list)
-    as_entity: str | None = None
+    as_entity: EntityId | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
 class StructuredEventRef:
-    event_id: str
-    act_id: str
+    event_id: EventId
+    act_id: ActId
     seq: int
     triple: Triple
 
 
 def find_interval_conflicts(edges: Iterable[StateEdge], single_valued: frozenset[str]) -> list[IntervalConflict]:
-    groups: dict[tuple[str, str, str], list[StateEdge]] = defaultdict(list)
+    groups: dict[tuple[EntityId, str, str], list[StateEdge]] = defaultdict(list)
     for e in edges:
         if e.predicate in single_valued and e.modality == "asserted":
             groups[single_value_slot(e.subject, e.predicate, e.qualifier)].append(e)
@@ -109,17 +110,17 @@ def _obj_key(o: str | dict[str, str]) -> str:
 
 
 def _terminations_on_lineage(
-    terminations: Iterable[FactTermination], lin: set[str], depth_of: Mapping[str, int]
-) -> tuple[dict[str, FactTermination], set[str]]:
+    terminations: Iterable[FactTermination], lin: set[ActId], depth_of: Mapping[ActId, int]
+) -> tuple[dict[FactId, FactTermination], set[FactId]]:
     """血统上每条 fact 最早的终止；``act_id is None`` 的终止全局生效。"""
-    term_on_lin: dict[str, FactTermination] = {}
-    globally_killed: set[str] = set()
+    term_on_lin: dict[FactId, FactTermination] = {}
+    globally_killed: set[FactId] = set()
     for t in terminations:
         if t.act_id is None:
             globally_killed.add(t.fact_id)
         elif t.act_id in lin:
             prev = term_on_lin.get(t.fact_id)
-            if prev is None or depth_of.get(t.act_id, 0) < depth_of.get(prev.act_id or "", 0):
+            if prev is None or depth_of.get(t.act_id, 0) < (depth_of.get(prev.act_id, 0) if prev.act_id else 0):
                 term_on_lin[t.fact_id] = t
     return term_on_lin, globally_killed
 
@@ -129,16 +130,16 @@ def build_graph(
     entities: Sequence[Entity],
     facts: Sequence[Fact],
     terminations: Iterable[FactTermination],
-    lineage: Sequence[str],
-    depth_of: Mapping[str, int],
+    lineage: Sequence[ActId],
+    depth_of: Mapping[ActId, int],
     structured_events: Sequence[StructuredEventRef],
     single_valued: frozenset[str],
-    as_entity: str | None = None,
+    as_entity: EntityId | None = None,
 ) -> GraphView:
     lin = set(lineage)
     term_on_lin, globally_killed = _terminations_on_lineage(terminations, lin, depth_of)
     edges: list[StateEdge] = []
-    referenced: set[str] = set()
+    referenced: set[EntityId] = set()
     for f in facts:
         if not f.structured or f.id in globally_killed:
             continue

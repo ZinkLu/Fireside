@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from fastapi import APIRouter, Depends, Response
 from fastapi.responses import JSONResponse
 from fireside_kernel.errors import NotFound, ValidationError
+from fireside_kernel.ids import ActId, BranchId, ChannelId, ReminderId, WorldId
 from pydantic import BaseModel
 
 from fireside_server.container import Container
@@ -44,12 +45,12 @@ router = APIRouter(tags=["insight"])
 
 
 class FoldIn(BaseModel):
-    branch_ids: list[str]
+    branch_ids: list[BranchId]
 
 
 @router.get("/acts/{act_id}/reminders", operation_id="insight_reminders")
 async def reminders(
-    act_id: str,
+    act_id: ActId,
     timing: Literal["pre", "post"] | None = None,
     c: Container = Depends(get_container),
     reminders: ReminderService = Depends(reminder_service),
@@ -61,7 +62,7 @@ async def reminders(
 
 @router.post("/reminders/{reminder_id}/dismiss", operation_id="insight_dismiss")
 async def dismiss(
-    reminder_id: str,
+    reminder_id: ReminderId,
     c: Container = Depends(get_container),
     reminders: ReminderService = Depends(reminder_service),
     _: View = Depends(author_view),
@@ -72,7 +73,7 @@ async def dismiss(
 
 @router.post("/reminders/{reminder_id}/use", operation_id="insight_use")
 async def use(
-    reminder_id: str,
+    reminder_id: ReminderId,
     c: Container = Depends(get_container),
     reminders: ReminderService = Depends(reminder_service),
     acts: ActService = Depends(act_service),
@@ -90,9 +91,9 @@ async def use(
 
 @router.get("/channels/{channel_id}/compare", operation_id="insight_compare")
 async def compare(
-    channel_id: str,
-    a: str | None = None,
-    b: str | None = None,
+    channel_id: ChannelId,
+    a: BranchId | None = None,
+    b: BranchId | None = None,
     c: Container = Depends(get_container),
     timeline: TimelineService = Depends(timeline_service),
     comparer: CompareService = Depends(compare_service),
@@ -112,8 +113,8 @@ async def compare(
 
 @router.get("/channels/{channel_id}/diagnostics", operation_id="insight_diagnostics")
 async def diagnostics(
-    channel_id: str,
-    branch: str | None = None,
+    channel_id: ChannelId,
+    branch: BranchId | None = None,
     c: Container = Depends(get_container),
     timeline: TimelineService = Depends(timeline_service),
     diag: DiagnosticsService = Depends(diagnostics_service),
@@ -131,8 +132,8 @@ async def diagnostics(
 
 @router.get("/worlds/{world_id}/diagnostics/dead-facts", operation_id="insight_dead_facts")
 async def dead_facts(
-    world_id: str,
-    branch: str,
+    world_id: WorldId,
+    branch: BranchId,
     c: Container = Depends(get_container),
     dead: DeadFactsService = Depends(dead_facts_service),
     _: View = Depends(author_view),
@@ -143,7 +144,7 @@ async def dead_facts(
 
 @router.post("/channels/{channel_id}/fold", status_code=202, operation_id="insight_fold")
 async def fold(
-    channel_id: str,
+    channel_id: ChannelId,
     body: FoldIn,
     c: Container = Depends(get_container),
     folder: FoldService = Depends(fold_service),

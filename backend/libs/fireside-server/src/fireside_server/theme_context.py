@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Final
 from fireside_channel.domain.model import EventKind
 from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound
+from fireside_kernel.ids import ActId, ChannelId
 from fireside_theme import ThemeContext
 
 if TYPE_CHECKING:
@@ -34,7 +35,7 @@ class StoryThemeContextSource(BaseService):
     timeline_service: TimelineService
     channel_query_service: ChannelQueryService
 
-    async def get(self, channel_id: str) -> ThemeContext | None:
+    async def get(self, channel_id: ChannelId) -> ThemeContext | None:
         try:
             channel = await self.channel_service.get_channel(channel_id)
         except NotFound:
@@ -52,7 +53,7 @@ class StoryThemeContextSource(BaseService):
             public_story="\n".join(texts)[:12000],
         )
 
-    async def _recent_canon_acts(self, channel_id: str) -> list[str]:
+    async def _recent_canon_acts(self, channel_id: ChannelId) -> list[ActId]:
         """正传上最近几幕（含当前草稿）；还没有版本线的旧故事没有正文。"""
         try:
             timeline = await self.timeline_service.get_timeline(channel_id)

@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any, Literal, get_args, override  # Any：仅开放 JSON 载荷
 
 from fireside_kernel.errors import ValidationError
+from fireside_kernel.ids import BindingId, EntityId, MediaAssetId, WorldId
 from fireside_world.domain.model import Knowledge
 
 logger = logging.getLogger(__name__)
@@ -76,9 +77,9 @@ SLOT_MEDIA_KIND: Mapping[str, str | None] = {
 
 @dataclass(frozen=True, kw_only=True)
 class MediaBinding:
-    id: str
-    world_id: str
-    asset_id: str
+    id: BindingId
+    world_id: WorldId
+    asset_id: MediaAssetId
     target: Target
     slot: Slot
     knowledge: Knowledge | None = None  # fact 目标为空（继承 fact 的 knowledge）
@@ -86,7 +87,7 @@ class MediaBinding:
     created_at: datetime
     updated_at: datetime
 
-    def visible_to(self, entity_id: str | None) -> bool:
+    def visible_to(self, entity_id: EntityId | None) -> bool:
         """非 fact 绑定的 ``known()``；fact 绑定的可见性由 facts_known 决定，不在此处判断。"""
         if self.knowledge is None:
             return True

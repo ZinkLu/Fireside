@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from fireside_kernel.ids import ActId, BranchId, ChannelId, WorldId
 from sqlalchemy import CheckConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -29,10 +30,10 @@ class SampleInstall:
 
     name: str
     version: str
-    world_id: str
-    channel_id: str | None = None
-    branch_id: str | None = None
-    act_id: str | None = None
+    world_id: WorldId
+    channel_id: ChannelId | None = None
+    branch_id: BranchId | None = None
+    act_id: ActId | None = None
     installed_at: datetime
 
 
@@ -40,12 +41,12 @@ class SampleInstallEntity(Base):
     __tablename__ = "sample_installs"
 
     name: Mapped[str] = mapped_column(primary_key=True)
-    world_id: Mapped[str] = mapped_column(primary_key=True)
+    world_id: Mapped[WorldId] = mapped_column(primary_key=True)
     version: Mapped[str]
     installed_at: Mapped[datetime]
-    channel_id: Mapped[str | None] = mapped_column(default=None)
-    branch_id: Mapped[str | None] = mapped_column(default=None)
-    act_id: Mapped[str | None] = mapped_column(default=None)
+    channel_id: Mapped[ChannelId | None] = mapped_column(default=None)
+    branch_id: Mapped[BranchId | None] = mapped_column(default=None)
+    act_id: Mapped[ActId | None] = mapped_column(default=None)
 
     def to_domain(self) -> SampleInstall:
         return SampleInstall(

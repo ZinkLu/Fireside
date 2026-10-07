@@ -11,6 +11,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 from fireside_kernel.errors import ValidationError
+from fireside_kernel.ids import ActId, EntityId, FactId
 from fireside_world.domain.model import Entity, Fact, World
 
 from fireside_media.domain.generation import PURPOSES, PromptDraft, PromptSources
@@ -24,12 +25,12 @@ logger = logging.getLogger(__name__)
 class SceneContext:
     """幕的舞台信息（作者侧）：地点 / 时间 / 环境 / 在场者 / 方向一句话。"""
 
-    act_id: str
+    act_id: ActId
     place: str | None = None
     time: str | None = None
     setting: str | None = None
-    place_entity_id: str | None = None
-    present_entity_ids: tuple[str, ...] = ()
+    place_entity_id: EntityId | None = None
+    present_entity_ids: tuple[EntityId, ...] = ()
     present_names: tuple[str, ...] = ()
     direction_gist: str | None = None
 
@@ -41,7 +42,7 @@ class ComposeSource:
     facts: tuple[Fact, ...] = ()  # 候选设定（任意 scope）；composer 自己按 common / include 过滤
     scene: SceneContext | None = None
     text: str | None = None
-    include_fact_ids: tuple[str, ...] = ()
+    include_fact_ids: tuple[FactId, ...] = ()
 
 
 def _clean(s: str | None) -> str:
@@ -67,8 +68,8 @@ def mood_words(*texts: str | None) -> str:
 def select_facts(
     facts: Sequence[Fact],
     *,
-    include_fact_ids: Collection[str],
-    entity_id: str | None = None,
+    include_fact_ids: Collection[FactId],
+    entity_id: EntityId | None = None,
     predicates: Collection[str] | None = None,
 ) -> list[Fact]:
     """公共且（若给定）以该实体为主语、谓词在白名单内；或作者显式勾选。"""
@@ -101,9 +102,9 @@ class _Pieces:
     """各用途组装的中间结果：描述片段、涉及实体、引用的 fact、所属幕。"""
 
     parts: list[str]
-    entity_ids: list[str]
+    entity_ids: list[EntityId]
     used: list[Fact]
-    act_id: str | None = None
+    act_id: ActId | None = None
 
 
 def _portrait(source: ComposeSource) -> _Pieces:
@@ -117,9 +118,9 @@ def _portrait(source: ComposeSource) -> _Pieces:
     return _Pieces(parts=parts, entity_ids=[e.id], used=used)
 
 
-def _scene_parts(purpose: str, sc: SceneContext) -> tuple[list[str], list[str]]:
+def _scene_parts(purpose: str, sc: SceneContext) -> tuple[list[str], list[EntityId]]:
     place = sc.place
-    entity_ids: list[str]
+    entity_ids: list[EntityId]
     if purpose == "scene":
         parts = [
             f"{tpl.SCENE_LABELS['place']}：{place}" if place else "",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 
 from fireside_kernel.events import UsageRecorded
+from fireside_kernel.ids import ChannelId, RunId
 from fireside_kernel.repositories import TransactionScope
 
 from fireside_llm.ports import LlmRepos
@@ -61,10 +62,10 @@ class UsageLedger:
     async def aggregate(self, query: UsageQuery | None = None) -> UsageAggregate:
         return await self.repos.usage.aggregate(query or UsageQuery())
 
-    async def sum_by_run(self, run_id: str) -> UsageAggregate:
+    async def sum_by_run(self, run_id: RunId) -> UsageAggregate:
         return await self.repos.usage.aggregate(UsageQuery(run_id=run_id))
 
-    async def recent_by_purpose(self, purpose: str, channel_id: str | None, limit: int = 20) -> list[UsageRecord]:
+    async def recent_by_purpose(self, purpose: str, channel_id: ChannelId | None, limit: int = 20) -> list[UsageRecord]:
         return await self.repos.usage.recent_by_purpose(purpose, channel_id, limit)
 
     async def list(self, query: UsageQuery | None = None, *, limit: int = 100) -> list[UsageRecord]:

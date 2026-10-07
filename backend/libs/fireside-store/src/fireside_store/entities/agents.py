@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Any, Self
 
 from fireside_agents.model import AgentProfile, AgentRole, AgentTrace, MonologuePolicy, ToolCallRecord, TraceOutcome
+from fireside_kernel.ids import ActId, AgentProfileId, AgentTraceId, ChannelId, RunId, SeatId
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -26,13 +27,13 @@ class AgentProfileEntity(Base):
         Index("uq_agent_profiles_role", "channel_id", "role", unique=True, sqlite_where=text("seat_id IS NULL")),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    channel_id: Mapped[str] = mapped_column(ForeignKey("channels.id", ondelete="CASCADE"))
+    id: Mapped[AgentProfileId] = mapped_column(primary_key=True)
+    channel_id: Mapped[ChannelId] = mapped_column(ForeignKey("channels.id", ondelete="CASCADE"))
     role: Mapped[AgentRole] = mapped_column(Text)
     monologue: Mapped[MonologuePolicy] = mapped_column("monologue_json", JsonOf(MonologuePolicy))
     created_at: Mapped[datetime]
     updated_at: Mapped[datetime]
-    seat_id: Mapped[str | None] = mapped_column(ForeignKey("seats.id", ondelete="CASCADE"), default=None)
+    seat_id: Mapped[SeatId | None] = mapped_column(ForeignKey("seats.id", ondelete="CASCADE"), default=None)
     worldview: Mapped[str] = mapped_column(default="", server_default=text("''"))
     style: Mapped[str] = mapped_column(default="", server_default=text("''"))
     instructions: Mapped[str] = mapped_column(default="", server_default=text("''"))
@@ -101,18 +102,18 @@ class AgentTraceEntity(Base):
         Index("idx_agent_traces_act", "act_id"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
+    id: Mapped[AgentTraceId] = mapped_column(primary_key=True)
     role: Mapped[AgentRole] = mapped_column(Text)
     purpose: Mapped[str]
     outcome: Mapped[TraceOutcome] = mapped_column(Text)
     started_at: Mapped[datetime]
     ended_at: Mapped[datetime]
-    profile_id: Mapped[str | None] = mapped_column(default=None)
+    profile_id: Mapped[AgentProfileId | None] = mapped_column(default=None)
     profile_version: Mapped[int | None] = mapped_column(default=None)
-    channel_id: Mapped[str | None] = mapped_column(default=None)
-    seat_id: Mapped[str | None] = mapped_column(default=None)
-    run_id: Mapped[str | None] = mapped_column(default=None)
-    act_id: Mapped[str | None] = mapped_column(default=None)
+    channel_id: Mapped[ChannelId | None] = mapped_column(default=None)
+    seat_id: Mapped[SeatId | None] = mapped_column(default=None)
+    run_id: Mapped[RunId | None] = mapped_column(default=None)
+    act_id: Mapped[ActId | None] = mapped_column(default=None)
     dry_run: Mapped[bool] = mapped_column(IntBool(), default=False, server_default=text("0"))
     tool_calls: Mapped[tuple[ToolCallRecord, ...]] = mapped_column(
         "tool_calls_json", JsonOf(tuple[ToolCallRecord, ...]), default=(), server_default=text("'[]'")

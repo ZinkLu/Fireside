@@ -6,6 +6,17 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
+from fireside_kernel.ids import (
+    ActId,
+    CandidateId,
+    ChannelId,
+    EntityId,
+    EventId,
+    FactId,
+    ImportId,
+    TerminationId,
+    WorldId,
+)
 from fireside_kernel.triple import Triple
 
 EntityKind = Literal["character", "place", "item", "faction", "concept"]
@@ -27,7 +38,7 @@ class Origin:
 
 @dataclass(frozen=True, kw_only=True)
 class World:
-    id: str
+    id: WorldId
     name: str
     description: str = ""
     origin: Origin = field(default_factory=Origin)
@@ -48,7 +59,7 @@ class WorldStats:
 
 @dataclass(frozen=True, kw_only=True)
 class CharacterProfile:
-    entity_id: str
+    entity_id: EntityId
     persona: str = ""
     voice: str = ""
     motivation: str = ""
@@ -74,8 +85,8 @@ class ProfilePatch:
 
 @dataclass(frozen=True, kw_only=True)
 class Entity:
-    id: str
-    world_id: str
+    id: EntityId
+    world_id: WorldId
     kind: EntityKind
     name: str
     aliases: tuple[str, ...] = ()
@@ -91,9 +102,9 @@ class Entity:
 @dataclass(frozen=True, kw_only=True)
 class Knowledge:
     scope: Scope = "common"
-    known_by: tuple[str, ...] = ()
+    known_by: tuple[EntityId, ...] = ()
 
-    def knows(self, entity_id: str | None) -> bool:
+    def knows(self, entity_id: EntityId | None) -> bool:
         """``known(k, entity)``：fact、素材、关系图共用的同一个谓词（D-051）。"""
         return self.scope == "common" or (entity_id is not None and entity_id in self.known_by)
 
@@ -102,35 +113,35 @@ class Knowledge:
 class Provenance:
     kind: ProvenanceKind
     author_role: AuthorRole
-    source_event_ids: tuple[str, ...] = ()
-    source_fact_id: str | None = None
-    source_candidate_id: str | None = None
-    import_job_id: str | None = None
+    source_event_ids: tuple[EventId, ...] = ()
+    source_fact_id: FactId | None = None
+    source_candidate_id: CandidateId | None = None
+    import_job_id: ImportId | None = None
     import_source_id: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
 class Fact:
-    id: str
-    world_id: str
+    id: FactId
+    world_id: WorldId
     layer: Layer
-    channel_id: str | None = None
-    born_act_id: str | None = None
+    channel_id: ChannelId | None = None
+    born_act_id: ActId | None = None
     statement: str
     structured: Triple | None = None
     knowledge: Knowledge = field(default_factory=Knowledge)
     presentation: Presentation = "boxed"
     provenance: Provenance
-    revision_of: str | None = None
+    revision_of: FactId | None = None
     tags: tuple[str, ...] = ()
     created_at: datetime
 
 
 @dataclass(frozen=True, kw_only=True)
 class FactTermination:
-    id: str
-    fact_id: str
-    act_id: str | None
+    id: TerminationId
+    fact_id: FactId
+    act_id: ActId | None
     cause: TerminationCause
     cause_ref: str | None = None
     note: str | None = None
@@ -141,16 +152,16 @@ class FactTermination:
 class FactDraft:
     """``CreateFact`` 的输入；构造约束见 ``validate_fact_draft``。"""
 
-    world_id: str
+    world_id: WorldId
     layer: Layer
     statement: str
     provenance: Provenance
-    channel_id: str | None = None
-    born_act_id: str | None = None
+    channel_id: ChannelId | None = None
+    born_act_id: ActId | None = None
     structured: Triple | None = None
     knowledge: Knowledge = field(default_factory=Knowledge)
     presentation: Presentation | None = None
-    revision_of: str | None = None
+    revision_of: FactId | None = None
     tags: tuple[str, ...] = ()
 
 

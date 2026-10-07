@@ -10,6 +10,7 @@ import io
 import logging
 import struct
 import wave
+from fractions import Fraction
 
 from fireside_kernel.errors import DomainError, ErrorCode
 
@@ -134,37 +135,101 @@ def _flac_ms(data: bytes) -> int | None:
     return int(total * 1000 / rate) if rate and total else None
 
 
-_MP3_BITRATES = {  # MPEG-1 Layer III kbps
-    1: 32,
-    2: 40,
-    3: 48,
-    4: 56,
-    5: 64,
-    6: 80,
-    7: 96,
-    8: 112,
-    9: 128,
-    10: 160,
-    11: 192,
-    12: 224,
-    13: 256,
-    14: 320,
-}
+_MP3_BITRATES = (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)
+_MP3_LOW_BITRATES = (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160)
+
+
+def _mp3_tag_size(data: bytes, off: int) -> int | None:
+    """仅跳过帧边界上的完整 ID3 标签；None 表示标签损坏。"""
+    if data[off : off + 3] == b"TAG":
+        return 128 if off + 128 <= len(data) else None
+    if data[off : off + 3] != b"ID3":
+        return 0
+    header = data[off : off + 10]
+    if len(header) != 10:
+        return None
+    version, revision, flags = header[3:6]
+    allowed_flags = {2: 0xC0, 3: 0xE0, 4: 0xF0}.get(version)
+    if allowed_flags is None or revision == 255 or flags & ~allowed_flags or any(b & 0x80 for b in header[6:]):
+        return None
+    size = 10
+    for i, byte in enumerate(header[6:]):
+        size += byte << (7 * (3 - i))
+    footer_size = 10 if version == 4 and flags & 0x10 else 0
+    if off + size + footer_size > len(data):
+        return None
+    if footer_size and data[off + size : off + size + 10] != b"3DI" + header[3:]:
+        return None
+    return size + footer_size
+
+
+def _mp3_frame(data: bytes, off: int) -> tuple[int, int, int, int] | None:
+    """返回 Layer III 的 (帧字节数, 采样率, 样本数, Xing 偏移)。不解码音频。"""
+    if off + 4 > len(data):
+        return None
+    h = int.from_bytes(data[off : off + 4], "big")
+    version, layer = (h >> 19) & 3, (h >> 17) & 3
+    bitrate_index, rate_index = (h >> 12) & 15, (h >> 10) & 3
+    if h >> 21 != 0x7FF or version == 1 or layer != 1 or bitrate_index in (0, 15) or rate_index == 3:
+        return None  # 包括无法从单帧确定长度的 free-format
+    rate = (44100, 48000, 32000)[rate_index] // {3: 1, 2: 2, 0: 4}[version]
+    samples = 1152 if version == 3 else 576
+    kbps = (_MP3_BITRATES if version == 3 else _MP3_LOW_BITRATES)[bitrate_index]
+    size = samples * kbps * 125 // rate + ((h >> 9) & 1)
+    mono = (h >> 6) & 3 == 3
+    side_size = (17 if mono else 32) if version == 3 else (9 if mono else 17)
+    if size < 4 + side_size + (0 if (h >> 16) & 1 else 2) or off + size > len(data):
+        return None
+    return size, rate, samples, 4 + side_size
+
+
+def _mp3_info_frame(frame: bytes, xing_offset: int) -> bool | None:
+    """信息帧不播放；只识别规定偏移，且检查字段完整性，不信任总帧数。"""
+    if frame[xing_offset : xing_offset + 4] in (b"Xing", b"Info"):
+        if len(frame) < xing_offset + 8:
+            return None
+        flags = int.from_bytes(frame[xing_offset + 4 : xing_offset + 8], "big")
+        size = 8 + sum(length for bit, length in ((1, 4), (2, 4), (4, 100), (8, 4)) if flags & bit)
+        return None if flags & ~15 or xing_offset + size > len(frame) else True
+    if frame[36:40] == b"VBRI":
+        if len(frame) < 62 or frame[40:42] != b"\x00\x01":
+            return None
+        entries, entry_size = int.from_bytes(frame[54:56], "big"), int.from_bytes(frame[58:60], "big")
+        return None if entry_size not in (1, 2, 3, 4) or 62 + entries * entry_size > len(frame) else True
+    return False
 
 
 def _mp3_ms(data: bytes) -> int | None:
+    """完整帧流的编码时长（CBR / VBR / 拼接流），不扣 gapless 延迟与填充。
+
+    首个 Xing 的总帧数不代表整个拼接文件；按首帧码率估算也不适用于 VBR。
+    帧布局参照 FFmpeg libavformat/mp3dec.c 与 Mutagen mp3/MPEGFrame。
+    遇到坏帧、截断或不认识的尾部直接保留未知，不重新同步后报一个偏短的时长。
+    """
     off = 0
-    if data.startswith(b"ID3") and len(data) >= 10:
-        sz = data[6:10]
-        off = 10 + ((sz[0] & 0x7F) << 21 | (sz[1] & 0x7F) << 14 | (sz[2] & 0x7F) << 7 | (sz[3] & 0x7F))
-    while off + 4 <= len(data):
-        if data[off] == 0xFF and (data[off + 1] & 0xE0) == 0xE0:
-            kbps = _MP3_BITRATES.get(data[off + 2] >> 4)
-            if kbps:
-                return int((len(data) - off) * 8 / kbps)  # CBR 估算：bytes*8 / (kbps*1000) s → ms
+    samples_by_rate: dict[int, int] = {}
+    audio_frames = 0
+    while off < len(data):
+        tag_size = _mp3_tag_size(data, off)
+        if tag_size is None:
             return None
-        off += 1
-    return None
+        if tag_size:
+            off += tag_size
+            continue
+        parsed = _mp3_frame(data, off)
+        if parsed is None:
+            return None
+        size, rate, samples, xing_offset = parsed
+        info = _mp3_info_frame(data[off : off + size], xing_offset)
+        if info is None:
+            return None
+        if not info:
+            audio_frames += 1
+            samples_by_rate[rate] = samples_by_rate.get(rate, 0) + samples
+        off += size
+    if audio_frames < 2:
+        return None
+    return int(sum(Fraction(samples * 1000, rate) for rate, samples in samples_by_rate.items()))
 
 
 def _ogg_ms(data: bytes) -> int | None:

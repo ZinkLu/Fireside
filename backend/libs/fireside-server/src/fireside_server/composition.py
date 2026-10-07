@@ -15,6 +15,7 @@ from fireside_channel.domain.ports import ChannelRepository
 from fireside_insight.domain.reminder import Reminder
 from fireside_ioc import BaseService
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed
+from fireside_kernel.ids import ActId, BranchId, ChannelId, EntityId, PrincipalId, SeatId, ThemeTemplateId, WorldId
 from fireside_rehearsal.application.acts import DirectionInput
 from fireside_rehearsal.domain.model import ActRecord, Placeholder
 from fireside_store import SqlRepositories, transaction_scope
@@ -43,14 +44,14 @@ class RepoParallelLimit:
     def __init__(self, channels: ChannelRepository, default: int) -> None:
         self.channels, self.default = channels, default
 
-    async def limit_for(self, channel_id: str) -> int:
+    async def limit_for(self, channel_id: ChannelId) -> int:
         c = await self.channels.get(channel_id)
         if c is not None and c.settings.parallel_limit:
             return c.settings.parallel_limit
         return self.default
 
 
-def default_occupant(kind: str, principal_id: str | None) -> Occupant:
+def default_occupant(kind: str, principal_id: PrincipalId | None) -> Occupant:
     if kind == "human":
         return Occupant(kind="human", principal_id=principal_id)
     if kind == "vacant":
@@ -61,10 +62,10 @@ def default_occupant(kind: str, principal_id: str | None) -> Occupant:
 # ------------------------------------------------------------------ 示例世界（16-cli-and-samples.md §4.6）
 @dataclass(frozen=True, kw_only=True)
 class InstalledSample:
-    world_id: str
-    channel_id: str
-    branch_id: str
-    act_id: str
+    world_id: WorldId
+    channel_id: ChannelId
+    branch_id: BranchId
+    act_id: ActId
 
 
 class CompositionService(BaseService):
@@ -85,15 +86,15 @@ class CompositionService(BaseService):
     async def create_channel_with_timeline(
         self,
         *,
-        world_id: str,
+        world_id: WorldId,
         title: str,
         preset: str | None,
         matrix: PermissionMatrix | None,
         seats: Sequence[SeatSpec],
         settings: ChannelSettings | None,
-        owner_principal_id: str | None,
+        owner_principal_id: PrincipalId | None,
         trpg_enabled: bool = True,
-        theme_template_id: str | None = None,
+        theme_template_id: ThemeTemplateId | None = None,
     ) -> Channel:
         """一个 UoW：建剧本（驱动席 + 席位 + 矩阵）→ 建版本线（首条分支 = 正传）。"""
         if not trpg_enabled and (preset == "trpg" or (matrix is not None and matrix.adjudication)):
@@ -120,9 +121,9 @@ class CompositionService(BaseService):
     async def open_act_with_reminders(
         self,
         *,
-        branch_id: str,
+        branch_id: BranchId,
         direction: DirectionInput,
-        present_seat_ids: Sequence[str],
+        present_seat_ids: Sequence[SeatId],
         title: str | None,
         scene: Scene | None,
         is_key_act: bool,
@@ -142,7 +143,7 @@ class CompositionService(BaseService):
         reminders = await self.pre_act_reminders_safe(act.id)
         return act, rec, reminders
 
-    async def pre_act_reminders_safe(self, act_id: str) -> list[Reminder]:
+    async def pre_act_reminders_safe(self, act_id: ActId) -> list[Reminder]:
         try:
             return list(await self.reminder_service.pre_act_reminders(act_id, config=self.config.insight))
         except Exception:  # noqa: BLE001 - 提醒失败只记日志，不阻塞开幕
@@ -185,7 +186,7 @@ class CompositionService(BaseService):
             names = {str(e["id"]): str(e["name"]) for e in bundle.exchange.get("entities", [])}
             by_name = {e.name: e.id for e in await repos.entities.list(world_id)}
 
-            def ref(r: str) -> str:
+            def ref(r: str) -> EntityId:
                 return by_name[names[r]]
 
             fa = bundle.first_act
@@ -245,7 +246,7 @@ class CompositionService(BaseService):
         logger.info("sample %s installed %s", name, out)
         return out, True
 
-    async def _owner_id(self) -> str | None:
+    async def _owner_id(self) -> PrincipalId | None:
         try:
             return (await self.view_resolver_service.ensure_owner()).id
         except Exception:  # noqa: BLE001

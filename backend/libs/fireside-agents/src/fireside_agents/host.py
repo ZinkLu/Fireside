@@ -9,6 +9,7 @@ import logging
 from collections.abc import Sequence
 from pathlib import Path
 
+from fireside_kernel.ids import ChannelId, SeatId
 from fireside_llm import CallContext, Gateway
 
 from fireside_agents.config import AgentsConfig
@@ -57,7 +58,7 @@ class AgentHost:
         self.inner_voice = InnerVoice(gateway, self.config)
 
     # ------------------------------------------------------------ 档案
-    async def profile(self, channel_id: str, role: AgentRole, seat_id: str | None = None) -> AgentProfile:
+    async def profile(self, channel_id: ChannelId, role: AgentRole, seat_id: SeatId | None = None) -> AgentProfile:
         found = None
         if self.profiles is not None and channel_id:
             try:
@@ -83,12 +84,12 @@ class AgentHost:
                 return found
         return default_template(role)
 
-    async def effective(self, channel_id: str, role: AgentRole, seat_id: str | None = None) -> EffectiveAgent:
+    async def effective(self, channel_id: ChannelId, role: AgentRole, seat_id: SeatId | None = None) -> EffectiveAgent:
         """模板 ⊕ 档案（报价、试调用与界面展示也用它）。"""
         return EffectiveAgent(await self.template(role), await self.profile(channel_id, role, seat_id))
 
     async def _build[I: AgentInstance](
-        self, cls: type[I], channel_id: str, role: AgentRole, seat_id: str | None = None
+        self, cls: type[I], channel_id: ChannelId, role: AgentRole, seat_id: SeatId | None = None
     ) -> I:
         eff = await self.effective(channel_id, role, seat_id)
         return cls(
@@ -101,7 +102,7 @@ class AgentHost:
         )
 
     # ------------------------------------------------------------ 实例
-    async def actor(self, channel_id: str, seat_id: str) -> ActorInstance:
+    async def actor(self, channel_id: ChannelId, seat_id: SeatId) -> ActorInstance:
         eff = await self.effective(channel_id, "actor", seat_id)
         return ActorInstance(
             eff.profile,
@@ -113,19 +114,19 @@ class AgentHost:
             inner_voice=self.inner_voice,
         )
 
-    async def director(self, channel_id: str) -> DirectorInstance:
+    async def director(self, channel_id: ChannelId) -> DirectorInstance:
         return await self._build(DirectorInstance, channel_id, "director")
 
-    async def narrator(self, channel_id: str) -> NarratorInstance:
+    async def narrator(self, channel_id: ChannelId) -> NarratorInstance:
         return await self._build(NarratorInstance, channel_id, "narrator")
 
-    async def summarizer(self, channel_id: str) -> SummarizerInstance:
+    async def summarizer(self, channel_id: ChannelId) -> SummarizerInstance:
         return await self._build(SummarizerInstance, channel_id, "summarizer")
 
-    async def direction_assistant(self, channel_id: str) -> DirectionAssistantInstance:
+    async def direction_assistant(self, channel_id: ChannelId) -> DirectionAssistantInstance:
         return await self._build(DirectionAssistantInstance, channel_id, "direction_assistant")
 
-    async def driver(self, channel_id: str) -> DriverInstance:
+    async def driver(self, channel_id: ChannelId) -> DriverInstance:
         return await self._build(DriverInstance, channel_id, "driver")
 
     # ------------------------------------------------------------ 依赖

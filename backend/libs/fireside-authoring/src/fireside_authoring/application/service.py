@@ -15,7 +15,16 @@ from typing import TYPE_CHECKING
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
-from fireside_kernel.ids import new_authoring_message_id, new_authoring_proposal_id, new_authoring_session_id
+from fireside_kernel.ids import (
+    AuthoringProposalId,
+    AuthoringSessionId,
+    EntityId,
+    FactId,
+    WorldId,
+    new_authoring_message_id,
+    new_authoring_proposal_id,
+    new_authoring_session_id,
+)
 from fireside_kernel.triple import Triple
 from fireside_llm import CallContext, Gateway, Message
 from fireside_world.domain.model import Entity, EntityKind, Fact, Knowledge, ProfilePatch
@@ -96,7 +105,7 @@ class AuthoringService(BaseService):
     def capabilities(self) -> SearchCapabilities:
         return self.web_search.capabilities()
 
-    async def snapshot(self, world_id: str) -> WorldSnapshot:
+    async def snapshot(self, world_id: WorldId) -> WorldSnapshot:
         world = await self.world_service.get_world(world_id)
         entities = tuple(sorted(await self.entities.list(world_id, include_archived=True), key=lambda x: x.id))
         facts = tuple(sorted(await self.facts.by_world(world_id, layer="world"), key=lambda x: x.id))
@@ -116,7 +125,7 @@ class AuthoringService(BaseService):
         )
 
     # -------------------------------------------------------------- 会话
-    async def create_session(self, world_id: str, *, title: str = "") -> AuthoringSession:
+    async def create_session(self, world_id: WorldId, *, title: str = "") -> AuthoringSession:
         await self.world_service.get_world(world_id)
         now = self.clock.now()
         session = AuthoringSession(
@@ -130,18 +139,18 @@ class AuthoringService(BaseService):
         logger.info("authoring session created world=%s session=%s", world_id, session.id)
         return session
 
-    async def list_sessions(self, world_id: str) -> tuple[AuthoringSession, ...]:
+    async def list_sessions(self, world_id: WorldId) -> tuple[AuthoringSession, ...]:
         await self.world_service.get_world(world_id)
         return await self.authoring_sessions.by_world(world_id)
 
-    async def get_session(self, session_id: str) -> AuthoringSession:
+    async def get_session(self, session_id: AuthoringSessionId) -> AuthoringSession:
         session = await self.authoring_sessions.get(session_id)
         if session is None:
             raise NotFound("创作对话", session_id)
         await self.world_service.get_world(session.world_id)
         return session
 
-    async def session_detail(self, session_id: str) -> SessionDetail:
+    async def session_detail(self, session_id: AuthoringSessionId) -> SessionDetail:
         return SessionDetail(
             session=await self.get_session(session_id),
             messages=await self.authoring_messages.by_session(session_id),
@@ -150,7 +159,12 @@ class AuthoringService(BaseService):
 
     # -------------------------------------------------------------- 生成
     def _context(
-        self, snapshot: WorldSnapshot, query: str, entity_id: str | None, sources: tuple[Citation, ...], budget: int
+        self,
+        snapshot: WorldSnapshot,
+        query: str,
+        entity_id: EntityId | None,
+        sources: tuple[Citation, ...],
+        budget: int,
     ) -> tuple[Citation, ...]:
         tokens = set(re.findall(r"[\w]+", query.lower()))
         tokens.update(query[i : i + 2] for i in range(max(0, len(query) - 1)) if query[i : i + 2].strip())
@@ -211,8 +225,8 @@ class AuthoringService(BaseService):
         *,
         prompt: str,
         mode: AuthoringMode,
-        entity_id: str | None,
-        context_entity_id: str | None,
+        entity_id: EntityId | None,
+        context_entity_id: EntityId | None,
         kind: EntityKind | None,
         selected_text: str,
         sources: tuple[Citation, ...],
@@ -285,12 +299,12 @@ class AuthoringService(BaseService):
 
     async def generate(
         self,
-        world_id: str,
+        world_id: WorldId,
         *,
         prompt: str = "",
         kind: EntityKind | None = None,
-        entity_id: str | None = None,
-        context_entity_id: str | None = None,
+        entity_id: EntityId | None = None,
+        context_entity_id: EntityId | None = None,
         selected_text: str = "",
         web_search: bool = False,
         search_query: str = "",
@@ -359,12 +373,12 @@ class AuthoringService(BaseService):
 
     async def prepare_reply(
         self,
-        session_id: str,
+        session_id: AuthoringSessionId,
         *,
         content: str,
         mode: AuthoringMode = "edit",
-        entity_id: str | None = None,
-        context_entity_id: str | None = None,
+        entity_id: EntityId | None = None,
+        context_entity_id: EntityId | None = None,
         selected_text: str = "",
         web_search: bool = False,
         search_query: str = "",
@@ -461,24 +475,24 @@ class AuthoringService(BaseService):
         return proposal
 
     # -------------------------------------------------------------- 审阅
-    async def list_proposals(self, world_id: str, *, status: ProposalStatus | None = None) -> tuple[Proposal, ...]:
+    async def list_proposals(self, world_id: WorldId, *, status: ProposalStatus | None = None) -> tuple[Proposal, ...]:
         """世界下最近的提案（新 → 旧，最多 100 份）；``status`` 在查询里过滤，旧的待审提案不会被挤出列表。"""
         await self.world_service.get_world(world_id)
         return await self.authoring_proposals.by_world(world_id, status=status)
 
-    async def get_proposal(self, proposal_id: str) -> Proposal:
+    async def get_proposal(self, proposal_id: AuthoringProposalId) -> Proposal:
         proposal = await self.authoring_proposals.get(proposal_id)
         if proposal is None:
             raise NotFound("创作提案", proposal_id)
         await self.world_service.get_world(proposal.world_id)
         return proposal
 
-    async def validate_operations(self, world_id: str, operations: tuple[Operation, ...]) -> None:
+    async def validate_operations(self, world_id: WorldId, operations: tuple[Operation, ...]) -> None:
         _validate(await self.snapshot(world_id), operations, self.registry)
 
     async def apply(
         self,
-        proposal_id: str,
+        proposal_id: AuthoringProposalId,
         *,
         operation_indexes: tuple[int, ...] | None = None,
         expected_revision: int | None = None,
@@ -506,7 +520,7 @@ class AuthoringService(BaseService):
 
     async def _apply_operations(self, proposal: Proposal, indexes: tuple[int, ...]) -> tuple[str, ...]:
         """按所选下标写入世界；返回每项变更产生 / 修改的对象 id（与 ``indexes`` 同序）。"""
-        remap: dict[str, str] = {}
+        remap: dict[str, EntityId] = {e.id: e.id for e in await self.entities.list(proposal.world_id)}
         result_ids: dict[int, str] = {}
         # 先建实体：同批的关系可以按名字引用所选的新实体。
         for i in indexes:
@@ -528,10 +542,12 @@ class AuthoringService(BaseService):
                 result_ids[i] = await self._apply_existing(proposal.world_id, op, remap)
         return tuple(result_ids[i] for i in indexes)
 
-    async def _apply_existing(self, world_id: str, op: Operation, remap: dict[str, str]) -> str:
+    async def _apply_existing(self, world_id: WorldId, op: Operation, remap: dict[str, EntityId]) -> str:
         if op.action == "update_entity":
+            if op.entity_id is None:
+                raise ValidationError("词条修改需要指定当前世界的词条")
             entity = await self.entity_service.update_entity(
-                op.entity_id or "",
+                op.entity_id,
                 name=op.name,
                 summary=op.summary,
                 aliases=list(op.aliases) if op.aliases is not None else None,
@@ -544,9 +560,9 @@ class AuthoringService(BaseService):
         elif op.action in ("create_fact", "revise_fact"):
             triple = (
                 Triple(
-                    subject=remap.get(op.subject, op.subject),
+                    subject=remap[op.subject],
                     predicate=op.predicate,
-                    object=remap.get(op.object, op.object),
+                    object=remap[op.object],
                 )
                 if op.subject and op.predicate and op.object
                 else None
@@ -561,14 +577,16 @@ class AuthoringService(BaseService):
                     knowledge=Knowledge(**op.knowledge.model_dump()) if op.knowledge else None,
                 )
             else:
+                if op.fact_id is None:
+                    raise ValidationError("设定修订需要指定当前世界的设定")
                 fact = await self.fact_service.revise_fact(
-                    op.fact_id or "", statement=op.statement or "", structured=triple, registry=self.registry
+                    op.fact_id, statement=op.statement or "", structured=triple, registry=self.registry
                 )
             return fact.id
         raise ValidationError("不支持的变更操作")
 
     async def update_proposal(
-        self, proposal_id: str, *, operations: tuple[Operation, ...], expected_revision: int
+        self, proposal_id: AuthoringProposalId, *, operations: tuple[Operation, ...], expected_revision: int
     ) -> Proposal:
         proposal = await self.get_proposal(proposal_id)
         if proposal.status != "pending":
@@ -593,7 +611,7 @@ class AuthoringService(BaseService):
         logger.info("authoring proposal edited proposal=%s revision=%d", updated.id, updated.revision)
         return updated
 
-    async def reject(self, proposal_id: str) -> Proposal:
+    async def reject(self, proposal_id: AuthoringProposalId) -> Proposal:
         proposal = await self.get_proposal(proposal_id)
         if proposal.status == "applied":
             raise _conflict("这份提案已经应用")
@@ -623,7 +641,7 @@ def _selected_indexes(proposal: Proposal, operation_indexes: tuple[int, ...] | N
     return indexes
 
 
-def _check_targets(snapshot: WorldSnapshot, entity_id: str | None, context_entity_id: str | None) -> None:
+def _check_targets(snapshot: WorldSnapshot, entity_id: EntityId | None, context_entity_id: EntityId | None) -> None:
     """修改目标与选词来源都必须是当前世界的活跃词条（在联网检索和模型调用之前检查）。"""
     active = {e.id for e in snapshot.entities if e.status == "active"}
     if entity_id and entity_id not in active:
@@ -661,7 +679,11 @@ def _entity_excerpt(entity: Entity) -> str:
 
 
 def _validate_operation(
-    op: Operation, entities: dict[str, Entity], facts: dict[str, Fact], new_names: set[str], registry: PredicateRegistry
+    op: Operation,
+    entities: dict[EntityId, Entity],
+    facts: dict[FactId, Fact],
+    new_names: set[str],
+    registry: PredicateRegistry,
 ) -> None:
     fields = {
         "create_entity": {"kind", "name", "summary", "aliases", "profile"},
@@ -689,7 +711,7 @@ def _validate_operation(
         _validate_fact(op, entities, facts, new_names, registry)
 
 
-def _validate_entity_update(op: Operation, entities: dict[str, Entity]) -> None:
+def _validate_entity_update(op: Operation, entities: dict[EntityId, Entity]) -> None:
     if op.entity_id is None or op.entity_id not in entities:
         raise ValidationError("只能修改当前世界中的活跃词条")
     if op.name is not None and not op.name.strip():
@@ -701,7 +723,11 @@ def _validate_entity_update(op: Operation, entities: dict[str, Entity]) -> None:
 
 
 def _validate_fact(
-    op: Operation, entities: dict[str, Entity], facts: dict[str, Fact], new_names: set[str], registry: PredicateRegistry
+    op: Operation,
+    entities: dict[EntityId, Entity],
+    facts: dict[FactId, Fact],
+    new_names: set[str],
+    registry: PredicateRegistry,
 ) -> None:
     if not op.statement or not op.statement.strip():
         raise ValidationError("设定语句不能为空")
@@ -716,10 +742,18 @@ def _validate_fact(
         raise ValidationError("关系主语不在当前世界或所选变更中")
     if op.object not in entities and op.object not in new_names:
         raise ValidationError("关系宾语不在当前世界或所选变更中")
-    registry.validate(Triple(subject=op.subject or "", predicate=op.predicate or "", object=op.object or ""))
+    if op.predicate is None:
+        raise ValidationError("关系必须包括主语、谓词和宾语")
+    spec = registry.get(op.predicate)
+    if spec is None:
+        raise ValidationError(
+            f"谓词不在词表中：{op.predicate}", {"predicate": op.predicate, "allowed": registry.names()}
+        )
+    if spec.object_kind == "literal":
+        raise ValidationError(f"谓词 {op.predicate} 的宾语必须是字面量", {"predicate": op.predicate})
 
 
-def _validate_knowledge(op: Operation, entities: dict[str, Entity]) -> None:
+def _validate_knowledge(op: Operation, entities: dict[EntityId, Entity]) -> None:
     if op.knowledge is None:
         return
     if op.action != "create_fact":

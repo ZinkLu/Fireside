@@ -1,3 +1,4 @@
+import { ConfirmButton } from "../shared/ui/ConfirmButton";
 import type { Branch, ExportFormat, ExportJob } from "@fireside/api-client";
 import { terms } from "@fireside/domain";
 import { Banner, Button, Field, Select, Toggle, Collapsible } from "@fireside/ui";
@@ -5,6 +6,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useChannel, useTimeline } from "../entities/channel";
+import { useWorld } from "../entities/world";
+import { PublishWork } from "../features/PublishWork";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
@@ -57,6 +60,9 @@ function ExportForm({ worldId, branches, defaultBranch, allowScript }: { worldId
       setParams({ job: j.id }, { replace: true });
     },
   });
+  const remove = useAction((id: string) => c.DELETE(`/exports/${id}`), { onSuccess: (_value, id) => {
+    qc.removeQueries({ queryKey: qk.exportJob(id) }); setParams({}, { replace: true }); setPreviewReady(false); setFailedPreview(false);
+  }, successText: "导出文件已删除" });
   const working = start.isPending || job.data?.status === "queued" || job.data?.status === "rendering";
   return (
     <div className="stack">
@@ -84,7 +90,7 @@ function ExportForm({ worldId, branches, defaultBranch, allowScript }: { worldId
         </div>
       </section>
       {jobId ? <QueryState q={job}>{(j) => <section className="panel" aria-live="polite">
-        <div className="section-heading"><div><h2>{j.status === "ready" ? "导出完成" : j.status === "failed" ? "导出失败" : "正在生成文件"}</h2></div></div>
+        <div className="section-heading"><div><h2>{j.status === "ready" ? "导出完成" : j.status === "failed" ? "导出失败" : "正在生成文件"}</h2></div>{j.status === "ready" || j.status === "failed" ? <ConfirmButton loading={remove.isPending} confirmation="删除这次导出的文件和任务记录？原故事与世界设定会保留。" onConfirm={() => { remove.mutate(j.id); }}>删除导出</ConfirmButton> : null}</div>
         {j.status === "failed" ? <Banner tone="danger" action={!failedPreview ? <Button onClick={() => { setFailedPreview(true); }}>打开可打印预览</Button> : undefined}>{j.error?.message ?? "生成文件时出现问题。仍可尝试打开预览，或调整选项后重新生成。"}</Banner> : null}
         {j.status === "ready" || j.status === "failed" && failedPreview ? <>
           {j.status === "ready" && j.options?.prose_polish ? <p className="muted">此文件已进行文字润色。</p> : null}
@@ -100,10 +106,11 @@ export function ChannelExportPage() {
   const { channelId } = useChannelScope();
   const channel = useChannel(channelId);
   const timeline = useTimeline();
-  return <main className="page export-page"><header className="page-header"><div><h1>导出</h1></div><Link to={`/channels/${channelId}`}>返回舞台</Link></header><QueryState q={channel}>{(ch) => <QueryState q={timeline}>{(tl) => <ExportForm worldId={ch.world_id} branches={tl.branches} defaultBranch={tl.canon_branch_id} allowScript />}</QueryState>}</QueryState></main>;
+  return <main className="page export-page"><header className="page-header"><div><h1>导出</h1></div><Link to={`/channels/${channelId}`}>返回舞台</Link></header><QueryState q={channel}>{(ch) => <QueryState q={timeline}>{(tl) => <div className="stack"><ExportForm worldId={ch.world_id} branches={tl.branches} defaultBranch={tl.canon_branch_id} allowScript /><PublishWork worldId={ch.world_id} title={ch.title} branches={tl.branches} acts={tl.acts} defaultBranch={tl.canon_branch_id} allowScript /></div>}</QueryState>}</QueryState></main>;
 }
 
 export function WorldExportPage() {
   const { worldId = "" } = useParams();
-  return <main className="page export-page"><header className="page-header"><div><h1>导出模组</h1></div><Link to={`/worlds/${worldId}`}>返回世界</Link></header><ExportForm worldId={worldId} branches={[]} allowScript={false} /></main>;
+  const world = useWorld(worldId);
+  return <main className="page export-page"><header className="page-header"><div><h1>导出模组</h1></div><Link to={`/worlds/${worldId}`}>返回世界</Link></header><QueryState q={world}>{(w) => <div className="stack"><ExportForm worldId={worldId} branches={[]} allowScript={false} /><PublishWork worldId={worldId} title={w.name} /></div>}</QueryState></main>;
 }

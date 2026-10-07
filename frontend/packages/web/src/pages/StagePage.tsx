@@ -42,7 +42,7 @@ export function StagePage() {
   const subIds = [...new Set((currentBlock?.events ?? []).map((e) => e.sub_channel_id).filter(Boolean) as string[])];
   const tl = model.timeline.data;
 
-  if (model.isAuthor && !tl) return <main className="creative-page stage-page"><header className="page-header"><h1>{channel?.title ?? "舞台"}</h1></header><QueryState q={model.timeline} loading="正在加载故事线…">{() => null}</QueryState></main>;
+  if (model.isAuthor && (!tl || !model.branch)) return <main className="creative-page stage-page"><header className="page-header"><h1>{channel?.title ?? "舞台"}</h1></header><QueryState q={model.timeline} loading="正在加载故事线…">{() => <p role="status">正在加载故事线…</p>}</QueryState></main>;
 
   return (
     <main className="creative-page stage-page">
@@ -75,7 +75,7 @@ export function StagePage() {
               viewingHistory ? (
                 <section className="history-review">
                   <div className="stage-history-notice"><span>历史幕 · 只读</span><Button onClick={() => { setParams(model.branchId ? { branch: model.branchId } : {}); }}>{model.draftActId ? "返回当前草稿" : "回到最新一幕"}</Button></div>
-                  <Collapsible summary="查看当时的创作方向"><QueryState q={detailQ} loading="正在加载本幕记录…">{(record) => isFullActDetail(record) ? <p>{record.record.direction.text || "未记录方向。"}</p> : null}</QueryState></Collapsible>
+                  <Collapsible summary="查看当时的创作方向"><QueryState q={detailQ} loading="正在加载本幕记录…">{(record) => isFullActDetail(record) ? <p>{record.record.direction?.text.length ? record.record.direction.text : "未记录方向。"}</p> : null}</QueryState></Collapsible>
                 </section>
               ) : model.draftActId ? (
                 full?.act.id === model.draftActId ? <DriverTray key={full.act.id} detail={full} seats={seats} nameOf={nameOf} screenSubIds={subIds} /> : <QueryState q={detailQ} loading="正在准备驱动席…">{() => null}</QueryState>
@@ -87,6 +87,8 @@ export function StagePage() {
             ) : <HandTray detail={undefined} seats={seats} nameOf={nameOf} />}
           </div> : null}
           <ScenePlate actId={selectedActId} />
+          {model.screen.hasMore ? <Button loading={model.screen.loadingOlder} onClick={model.screen.loadOlder}>加载更早的幕</Button> : null}
+          {model.screen.olderError ? <p role="alert">更早的幕加载失败，可重新加载。</p> : null}
           <QueryState q={model.screen} loading="正在加载稿纸…">
             {(screen) => <ScriptPaper screen={screen} seatName={seatName} selectedActId={selectedActId} focusActId={params.get("act")} />}
           </QueryState>

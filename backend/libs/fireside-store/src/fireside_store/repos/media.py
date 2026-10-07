@@ -13,6 +13,17 @@ from collections.abc import Iterable, Sequence
 from dataclasses import replace
 
 from fireside_kernel.errors import NotFound, ValidationError
+from fireside_kernel.ids import (
+    ActId,
+    BindingId,
+    ChannelId,
+    EntityId,
+    FactId,
+    GenerationId,
+    MediaAssetId,
+    StylePresetId,
+    WorldId,
+)
 from fireside_kernel.paging import Page, decode_cursor, paginate
 from fireside_media.domain.asset import MediaAsset, MediaRole, MediaStatus, References
 from fireside_media.domain.binding import SLOT_RULES, MediaBinding, Target
@@ -74,11 +85,11 @@ class SqlMediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
         await self._add_entity(MediaAssetEntity.from_domain(a))
         logger.debug("media asset row inserted id=%s ref=%s", a.id, a.blob_ref)
 
-    async def get(self, asset_id: str) -> MediaAsset | None:
+    async def get(self, asset_id: MediaAssetId) -> MediaAsset | None:
         found = await self._assets(select(MediaAssetEntity).where(MediaAssetEntity.id == asset_id))
         return found[0] if found else None
 
-    async def by_ids(self, ids: Iterable[str]) -> list[MediaAsset]:
+    async def by_ids(self, ids: Iterable[MediaAssetId]) -> list[MediaAsset]:
         wanted = list(dict.fromkeys(ids))
         if not wanted:
             return list[MediaAsset]()
@@ -86,7 +97,7 @@ class SqlMediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
         found = await self._assets(select(MediaAssetEntity).where(MediaAssetEntity.id.in_(wanted)))
         return sorted(found, key=lambda a: order[a.id])
 
-    async def find_by_blob(self, world_id: str | None, ref: str) -> MediaAsset | None:
+    async def find_by_blob(self, world_id: WorldId | None, ref: str) -> MediaAsset | None:
         world_cond = MediaAssetEntity.world_id.is_(None) if world_id is None else MediaAssetEntity.world_id == world_id
         found = await self._assets(
             select(MediaAssetEntity)
@@ -98,7 +109,7 @@ class SqlMediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
 
     async def update_meta(
         self,
-        asset_id: str,
+        asset_id: MediaAssetId,
         *,
         title: str | None = None,
         caption: str | None = None,
@@ -141,11 +152,11 @@ class SqlMediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
         logger.debug("media asset meta updated id=%s fields=%s", asset_id, sorted({*changes, "role", "status"}))
         return out
 
-    async def delete(self, asset_id: str) -> None:
+    async def delete(self, asset_id: MediaAssetId) -> None:
         await self._delete_by_id(asset_id)
         logger.debug("media asset row deleted id=%s", asset_id)
 
-    async def references(self, asset_id: str) -> References:
+    async def references(self, asset_id: MediaAssetId) -> References:
         ents = await self._execute(
             select(EntityEntity.id).where(EntityEntity.avatar_ref == asset_id).order_by(EntityEntity.id)
         )
@@ -170,18 +181,23 @@ class SqlMediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
             style_preset_ids=tuple(stys.scalars()),
         )
 
-    async def blob_refs(self) -> dict[str, list[str]]:
+    async def blob_refs(self) -> dict[str, list[MediaAssetId]]:
         rows = await self._execute(select(MediaAssetEntity.blob_ref, MediaAssetEntity.id).order_by(MediaAssetEntity.id))
-        out: dict[str, list[str]] = {}
+        out: dict[str, list[MediaAssetId]] = {}
         for row in rows.mappings():
             ref: str = row["blob_ref"]
-            asset_id: str = row["id"]
+            asset_id: MediaAssetId = row["id"]
             out.setdefault(ref, []).append(asset_id)
         return out
 
     # ------------------------------------------------------------ 导出（CONVENTIONS §5.7）
     async def assets_for_export(
-        self, world_id: str, *, act_ids: Sequence[str] = (), channel_id: str | None = None, include: str = "all"
+        self,
+        world_id: WorldId,
+        *,
+        act_ids: Sequence[ActId] = (),
+        channel_id: ChannelId | None = None,
+        include: str = "all",
     ) -> list[ExportAsset]:
         """30-contracts/03 §7 的 asset 条目（``ExportAsset``，含内部 ``blob_ref``）。
 
@@ -202,9 +218,9 @@ class SqlMediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
                 FactEntity.world_id == world_id
             )
         )
-        fact_ids: set[str] = set()
+        fact_ids: set[FactId] = set()
         for row in fact_rows.mappings():
-            fid: str = row["id"]
+            fid: FactId = row["id"]
             layer: str = row["layer"]
             if layer == "world" or (channel_id and row["channel_id"] == channel_id and row["born_act_id"] in acts):
                 fact_ids.add(fid)
@@ -225,8 +241,8 @@ class SqlMediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
                 EntityEntity.world_id == world_id, EntityEntity.avatar_ref.is_not(None)
             )
         )
-        wanted = {r for r in avatars.scalars() if r} | {b.asset_id for b in bindings}
-        by_asset: dict[str, list[MediaBinding]] = {}
+        wanted = {MediaAssetId(r) for r in avatars.scalars() if r} | {b.asset_id for b in bindings}
+        by_asset: dict[MediaAssetId, list[MediaBinding]] = {}
         for b in bindings:
             by_asset.setdefault(b.asset_id, []).append(b)
         out: list[ExportAsset] = []
@@ -278,14 +294,14 @@ class SqlMediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
     # 放在类末尾：方法名 ``list`` 会遮住类体里后续注解中的内置 ``list``
     async def list(
         self,
-        world_id: str | None,
+        world_id: WorldId | None,
         *,
         kind: str | None = None,
         role: str | None = None,
         status: str | None = "active",
         bound_to: Target | None = None,
         q: str | None = None,
-        ids: Iterable[str] | None = None,
+        ids: Iterable[MediaAssetId] | None = None,
         cursor: str | None = None,
         limit: int = 50,
     ) -> Page[MediaAsset]:
@@ -327,16 +343,16 @@ class SqlMediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
 
 # ====================================================================== bindings
 class SqlMediaBindingRepository(BaseEntityRepository[MediaBindingEntity]):
-    async def _known_by(self, ids: Sequence[str]) -> dict[str, tuple[str, ...]]:
+    async def _known_by(self, ids: Sequence[BindingId]) -> dict[BindingId, tuple[EntityId, ...]]:
         if not ids:
             return {}
         rows = await self._execute(
             select(_K.binding_id, _K.entity_id).where(_K.binding_id.in_(list(ids))).order_by(literal_column("rowid"))
         )
-        out: dict[str, list[str]] = {}
+        out: dict[BindingId, list[EntityId]] = {}
         for row in rows.mappings():
-            binding_id: str = row["binding_id"]
-            entity_id: str = row["entity_id"]
+            binding_id: BindingId = row["binding_id"]
+            entity_id: EntityId = row["entity_id"]
             out.setdefault(binding_id, []).append(entity_id)
         return {k: tuple(v) for k, v in out.items()}
 
@@ -350,7 +366,7 @@ class SqlMediaBindingRepository(BaseEntityRepository[MediaBindingEntity]):
         kb = await self._known_by([r.id for r in rows if r.knowledge_scope == "secret"])
         return [r.to_domain(kb.get(r.id, ())) for r in rows]
 
-    async def _write_knowledge(self, binding_id: str, k: Knowledge | None) -> None:
+    async def _write_knowledge(self, binding_id: BindingId, k: Knowledge | None) -> None:
         await self._execute(delete(_K).where(_K.binding_id == binding_id))
         if k is not None and k.scope == "secret":
             known = list(dict.fromkeys(k.known_by))
@@ -370,14 +386,14 @@ class SqlMediaBindingRepository(BaseEntityRepository[MediaBindingEntity]):
         await self._write_knowledge(b.id, b.knowledge)
         return replaced
 
-    async def get(self, binding_id: str) -> MediaBinding | None:
+    async def get(self, binding_id: BindingId) -> MediaBinding | None:
         found = await self._bindings(MediaBindingEntity.id == binding_id)
         return found[0] if found else None
 
-    async def remove(self, binding_id: str) -> None:
+    async def remove(self, binding_id: BindingId) -> None:
         await self._delete_by_id(binding_id)
 
-    async def update_knowledge(self, binding_id: str, knowledge: Knowledge) -> MediaBinding:
+    async def update_knowledge(self, binding_id: BindingId, knowledge: Knowledge) -> MediaBinding:
         await self._execute(
             update(MediaBindingEntity)
             .where(MediaBindingEntity.id == binding_id)
@@ -399,10 +415,10 @@ class SqlMediaBindingRepository(BaseEntityRepository[MediaBindingEntity]):
             return []
         return await self._bindings(or_(*(and_(_B.target_kind == k, _B.target_id == i) for k, i in ts)), by_target=True)
 
-    async def for_asset(self, asset_id: str) -> list[MediaBinding]:
+    async def for_asset(self, asset_id: MediaAssetId) -> list[MediaBinding]:
         return await self._bindings(MediaBindingEntity.asset_id == asset_id)
 
-    async def for_world(self, world_id: str) -> list[MediaBinding]:
+    async def for_world(self, world_id: WorldId) -> list[MediaBinding]:
         return await self._bindings(MediaBindingEntity.world_id == world_id)
 
 
@@ -418,7 +434,7 @@ class SqlStylePresetRepository(BaseEntityRepository[MediaStylePresetEntity]):
         await self._add_entity(MediaStylePresetEntity.from_domain(p))
         logger.debug("style preset row inserted id=%s world=%s", p.id, p.world_id)
 
-    async def get(self, preset_id: str) -> StylePreset | None:
+    async def get(self, preset_id: StylePresetId) -> StylePreset | None:
         found = await self._presets(MediaStylePresetEntity.id == preset_id)
         return found[0] if found else None
 
@@ -430,10 +446,10 @@ class SqlStylePresetRepository(BaseEntityRepository[MediaStylePresetEntity]):
             .execution_options(synchronize_session=False)
         )
 
-    async def delete(self, preset_id: str) -> None:
+    async def delete(self, preset_id: StylePresetId) -> None:
         await self._delete_by_id(preset_id)
 
-    async def set_default(self, world_id: str, preset_id: str | None) -> None:
+    async def set_default(self, world_id: WorldId, preset_id: StylePresetId | None) -> None:
         await self._execute(
             update(_S)
             .where(_S.world_id == world_id, _S.is_default.is_(True))
@@ -449,12 +465,12 @@ class SqlStylePresetRepository(BaseEntityRepository[MediaStylePresetEntity]):
             )
         logger.debug("default style preset world=%s → %s", world_id, preset_id)
 
-    async def default_for(self, world_id: str) -> StylePreset | None:
+    async def default_for(self, world_id: WorldId) -> StylePreset | None:
         found = await self._presets(_S.world_id == world_id, _S.is_default.is_(True))
         return found[0] if found else None
 
     # 放在类末尾：方法名 ``list`` 会遮住类体里后续注解中的内置 ``list``
-    async def list(self, world_id: str) -> list[StylePreset]:
+    async def list(self, world_id: WorldId) -> list[StylePreset]:
         return await self._presets(MediaStylePresetEntity.world_id == world_id)
 
 
@@ -473,7 +489,7 @@ class SqlGenerationJobRepository(BaseEntityRepository[MediaGenerationEntity]):
         await self._add_entity(MediaGenerationEntity.from_domain(job))
         logger.debug("generation job row inserted id=%s world=%s", job.id, job.world_id)
 
-    async def get(self, job_id: str) -> GenerationJob | None:
+    async def get(self, job_id: GenerationId) -> GenerationJob | None:
         found = await self._jobs(MediaGenerationEntity.id == job_id)
         return found[0] if found else None
 
@@ -485,7 +501,7 @@ class SqlGenerationJobRepository(BaseEntityRepository[MediaGenerationEntity]):
             .execution_options(synchronize_session=False)
         )
 
-    async def active_count(self, world_id: str) -> int:
+    async def active_count(self, world_id: WorldId) -> int:
         rows = await self._execute(
             select(func.count()).where(_G.world_id == world_id, _G.status.in_(sorted(ACTIVE_STATUSES)))
         )
@@ -496,7 +512,7 @@ class SqlGenerationJobRepository(BaseEntityRepository[MediaGenerationEntity]):
 
     # 放在类末尾：方法名 ``list`` 会遮住类体里后续注解中的内置 ``list``
     async def list(
-        self, world_id: str, *, status: str | None = None, cursor: str | None = None, limit: int = 50
+        self, world_id: WorldId, *, status: str | None = None, cursor: str | None = None, limit: int = 50
     ) -> Page[GenerationJob]:
         conds: list[ColumnElement[bool]] = [_G.world_id == world_id]
         if status:

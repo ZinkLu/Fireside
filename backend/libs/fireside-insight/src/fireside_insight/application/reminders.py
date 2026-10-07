@@ -16,7 +16,7 @@ from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import NotFound, ValidationError
 from fireside_kernel.events import EventCollector, ReminderRaised
-from fireside_kernel.ids import new_reminder_id
+from fireside_kernel.ids import ActId, AnnotationId, ChannelId, EntityId, FactId, ReminderId, new_reminder_id
 from fireside_kernel.text import cn_number
 from fireside_timeline.domain.model import Act
 from fireside_timeline.domain.ports import ActRepository, BranchRepository
@@ -69,7 +69,7 @@ class _Where:
         return text
 
     def born_depth(self, f: Fact) -> int:
-        return self._depth.get(f.born_act_id or "", 0)
+        return self._depth.get(f.born_act_id, 0) if f.born_act_id else 0
 
 
 class ReminderService(BaseService):
@@ -88,13 +88,15 @@ class ReminderService(BaseService):
     clock: Clock
     collector: EventCollector
 
-    async def _act(self, act_id: str) -> Act:
+    async def _act(self, act_id: ActId) -> Act:
         a = await self.acts.get(act_id)
         if a is None:
             raise NotFound("act", act_id)
         return a
 
-    async def _store(self, act: Act, channel_id: str, timing: ReminderTiming, items: list[Reminder]) -> list[Reminder]:
+    async def _store(
+        self, act: Act, channel_id: ChannelId, timing: ReminderTiming, items: list[Reminder]
+    ) -> list[Reminder]:
         unique: dict[str, Reminder] = {}
         for r in items:
             unique.setdefault(r.dedup_key, r)
@@ -113,14 +115,14 @@ class ReminderService(BaseService):
     def _new(
         self,
         *,
-        channel_id: str,
-        act_id: str,
+        channel_id: ChannelId,
+        act_id: ActId,
         timing: ReminderTiming,
         kind: ReminderKind,
         text: str,
-        fact_ids: Sequence[str] = (),
-        entity_ids: Sequence[str] = (),
-        annotation_id: str | None = None,
+        fact_ids: Sequence[FactId] = (),
+        entity_ids: Sequence[EntityId] = (),
+        annotation_id: AnnotationId | None = None,
     ) -> Reminder:
         return Reminder(
             id=new_reminder_id(),
@@ -135,7 +137,7 @@ class ReminderService(BaseService):
             created_at=self.clock.now(),
         )
 
-    async def pre_act_reminders(self, act_id: str, *, config: InsightConfig | None = None) -> list[Reminder]:
+    async def pre_act_reminders(self, act_id: ActId, *, config: InsightConfig | None = None) -> list[Reminder]:
         """开草稿后（或改在场 / 方向后重算）：同场关系、悬置物件、未收线头。保留已忽略 / 已用的状态。"""
         cfg = config or InsightConfig()
         act = await self._act(act_id)
@@ -145,10 +147,10 @@ class ReminderService(BaseService):
         ids = [a.id for a in lineage]
         depth = {a.id: a.depth for a in lineage}
         where = _Where(self.acts, self.branches, lineage)
-        ents: dict[str, Entity] = {e.id: e for e in await self.entities.list(ch.world_id, include_archived=True)}
+        ents: dict[EntityId, Entity] = {e.id: e for e in await self.entities.list(ch.world_id, include_archived=True)}
 
-        def active(eid: str | None) -> bool:
-            e = ents.get(eid or "")
+        def active(eid: EntityId | None) -> bool:
+            e = ents.get(eid) if eid else None
             return bool(e and e.status == "active")
 
         present_ids = list(await self.act_records.present_seat_ids(act_id) or [])
@@ -238,7 +240,7 @@ class ReminderService(BaseService):
 
         return await self._store(act, ch.id, "pre", items)
 
-    async def post_act_reminders(self, act_id: str, *, config: InsightConfig | None = None) -> list[Reminder]:
+    async def post_act_reminders(self, act_id: ActId, *, config: InsightConfig | None = None) -> list[Reminder]:
         """总结之后：本幕提及（事件 + 候选）的实体若到上一幕为止已悬置 ≥ 阈值，提示与它相关的最早设定。"""
         cfg = config or InsightConfig()
         act = await self._act(act_id)
@@ -250,12 +252,12 @@ class ReminderService(BaseService):
             logger.debug("post-act reminders: act %s is a root; nothing to recall", act_id)
             return await self._store(act, ch.id, "post", [])
         table = await self.common.name_table(ch.world_id)
-        mentioned: set[str] = set()
+        mentioned: set[EntityId] = set()
         for e in (await self.common.events_by_act([act_id])).get(act_id, []):
             mentioned |= event_mentions(e, table)
         for c in await self.candidates.list_for_act(act_id):
             mentioned |= text_mentions(c.statement, c.structured, table)
-        ents: dict[str, Entity] = {e.id: e for e in await self.entities.list(ch.world_id, include_archived=True)}
+        ents: dict[EntityId, Entity] = {e.id: e for e in await self.entities.list(ch.world_id, include_archived=True)}
         wf = await self.common.load_world_facts(ch.world_id, ch.id)
         susp_th = thresholds(ch, cfg).suspension
         susp = {
@@ -307,7 +309,7 @@ class ReminderService(BaseService):
                 )
         return await self._store(act, ch.id, "post", items)
 
-    async def _transition(self, reminder_id: str, target: ReminderStatus) -> Reminder:
+    async def _transition(self, reminder_id: ReminderId, target: ReminderStatus) -> Reminder:
         r = await self.reminders.get(reminder_id)
         if r is None:
             raise NotFound("reminder", reminder_id)
@@ -322,14 +324,14 @@ class ReminderService(BaseService):
         logger.info("reminder %s → %s", reminder_id, target)
         return r
 
-    async def dismiss_reminder(self, reminder_id: str) -> Reminder:
+    async def dismiss_reminder(self, reminder_id: ReminderId) -> Reminder:
         return await self._transition(reminder_id, "dismissed")
 
-    async def use_reminder(self, reminder_id: str) -> Reminder:
+    async def use_reminder(self, reminder_id: ReminderId) -> Reminder:
         """状态改为已用；把文本附到方向上由 server 编排 rehearsal 完成。"""
         return await self._transition(reminder_id, "used")
 
-    async def list_reminders(self, act_id: str, timing: ReminderTiming | None = None) -> list[Reminder]:
+    async def list_reminders(self, act_id: ActId, timing: ReminderTiming | None = None) -> list[Reminder]:
         out = list(await self.reminders.list_for_act(act_id, timing))
         logger.debug("reminders listed act=%s timing=%s → %d", act_id, timing, len(out))
         return out

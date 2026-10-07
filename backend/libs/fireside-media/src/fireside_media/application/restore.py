@@ -17,7 +17,7 @@ from fireside_kernel.blobs import BlobRef, BlobStore
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import DomainError
 from fireside_kernel.events import EventCollector, MediaAssetCreated
-from fireside_kernel.ids import new_media_asset_id
+from fireside_kernel.ids import EntityId, ImportId, MediaAssetId, WorldId, new_media_asset_id
 from fireside_world.domain.model import Knowledge
 
 from fireside_media.domain.asset import MEDIA_ROLES, MediaAsset, MediaProvenance, MediaRole, kind_of_mime
@@ -62,7 +62,7 @@ def _check_bytes(entry: ExportAsset, data: bytes) -> str | None:
 def _remap_knowledge(b: ExportBinding, id_remap: Mapping[str, str]) -> Knowledge | None:
     if b.target_kind == "fact" or b.knowledge is None:
         return None
-    known_by = tuple(id_remap[e] for e in b.knowledge.known_by if e in id_remap)
+    known_by = tuple(EntityId(id_remap[e]) for e in b.knowledge.known_by if e in id_remap)
     if b.knowledge.scope == "secret" and not known_by:
         logger.info("restore binding knowledge lost all known_by after remap; keeping secret with none")
     return Knowledge(scope=b.knowledge.scope, known_by=known_by)
@@ -80,13 +80,13 @@ class MediaRestoreService(BaseService):
 
     async def restore_imported_asset(
         self,
-        world_id: str,
+        world_id: WorldId,
         asset: ExportAsset | Mapping[str, object],
         data: bytes | None,
         *,
-        import_job_id: str,
+        import_job_id: ImportId,
         id_remap: Mapping[str, str],
-    ) -> str | None:
+    ) -> MediaAssetId | None:
         """还原一条导出清单中的素材；返回新（或去重命中的既有）资产 id，缺字节 / 不合规时返回 None。
 
         ``asset`` 是 ``ExportAsset``，或交换文档里的原始 JSON 对象（导入端读到的形状，经 ``ExportAsset.from_document``
@@ -140,7 +140,7 @@ class MediaRestoreService(BaseService):
         return new_id
 
     async def _restore_bindings(
-        self, world_id: str, entry: ExportAsset, new_id: str, id_remap: Mapping[str, str]
+        self, world_id: WorldId, entry: ExportAsset, new_id: MediaAssetId, id_remap: Mapping[str, str]
     ) -> None:
         existing = {(b.target.kind, b.target.id, b.slot) for b in await self.media_bindings.for_asset(new_id)}
         restored = 0

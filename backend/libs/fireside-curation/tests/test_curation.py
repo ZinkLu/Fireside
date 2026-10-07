@@ -25,6 +25,7 @@ from fireside_kernel.events import (
 )
 from fireside_kernel.triple import Triple
 from fireside_rehearsal.application import RepoCastProvider
+from fireside_store.orm.session import close_current_session
 from fireside_store.testing import make_env, seed
 from fireside_timeline.application import TimelineService
 from fireside_world.application import EntityService, WorldQueryService
@@ -78,7 +79,7 @@ async def commit(e, act_id):
 
 
 class Exploding:
-    async def judge(self, candidate, existing):
+    async def judge(self, candidate, existing, *, attribution):
         raise AssertionError("judge must not be called")
 
     async def similar_facts(self, *a, **k):
@@ -88,8 +89,13 @@ class Exploding:
 @pytest.fixture
 async def env(tmp_path):
     e = await make_env(tmp_path)
-    s = await seed(e)
-    return e, s
+    try:
+        s = await seed(e)
+        yield e, s
+    finally:
+        await close_current_session()
+        await e.container.dispose()
+        await e.db.dispose()
 
 
 async def _place(e, s, name):
@@ -253,7 +259,7 @@ class Judge:
         self.verdicts = verdicts
         self.calls = 0
 
-    async def judge(self, candidate, existing):
+    async def judge(self, candidate, existing, *, attribution):
         self.calls += 1
         return self.verdicts(candidate, existing)
 

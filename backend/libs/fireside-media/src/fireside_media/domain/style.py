@@ -8,20 +8,22 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any  # Any：仅开放 JSON 载荷
 
+from fireside_kernel.ids import MediaAssetId, StylePresetId, WorldId
+
 logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, kw_only=True)
 class StylePreset:
-    id: str
-    world_id: str
+    id: StylePresetId
+    world_id: WorldId
     name: str
     prompt_prefix: str = ""
     prompt_suffix: str = ""
     negative: str | None = None
     model: str | None = None  # 钉定模型 → MediaCallContext.model_override
     options: dict[str, Any] = field(default_factory=dict)
-    reference_asset_ids: tuple[str, ...] = ()
+    reference_asset_ids: tuple[MediaAssetId, ...] = ()
     is_default: bool = False
     created_at: datetime
     updated_at: datetime

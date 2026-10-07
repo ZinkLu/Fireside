@@ -6,6 +6,7 @@ import logging
 from collections.abc import Sequence
 from typing import Literal, Protocol
 
+from fireside_kernel.ids import ChannelId, ExportId, WorldId
 from fireside_llm import CallContext, Message
 from pydantic import BaseModel, Field
 
@@ -45,12 +46,14 @@ class PolishCaller(Protocol):
 
 
 class LlmProseGateway:
-    def __init__(self, gateway: PolishCaller, *, world_id: str | None = None, channel_id: str | None = None) -> None:
+    def __init__(
+        self, gateway: PolishCaller, *, world_id: WorldId | None = None, channel_id: ChannelId | None = None
+    ) -> None:
         self.gateway = gateway
         self.world_id = world_id
         self.channel_id = channel_id
 
-    async def polish(self, blocks: Sequence[ProseBlock], *, job_id: str) -> Sequence[ProseBlock]:
+    async def polish(self, blocks: Sequence[ProseBlock], *, job_id: ExportId) -> Sequence[ProseBlock]:
         payload = PolishOutput(blocks=[PolishedBlock(anchor_ids=list(b.anchor_ids), text=b.text) for b in blocks])
         messages = [
             Message(role="system", content=SYSTEM_PROMPT),

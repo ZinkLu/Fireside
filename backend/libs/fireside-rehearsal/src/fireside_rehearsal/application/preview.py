@@ -10,11 +10,12 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from fireside_agents import AgentHost, AgentTrace
-from fireside_agents.contracts import TurnHints
+from fireside_agents.contracts import TurnHints, participating_cast_text
 from fireside_agents.outputs import TurnOutput
 from fireside_channel.domain.ports import ChannelRepository, EventRepository, SeatRepository
 from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound, ValidationError
+from fireside_kernel.ids import ActId, SeatId
 from fireside_kernel.repositories import TransactionScope
 from fireside_llm import CallContext, Gateway
 from fireside_timeline.domain.ports import ActRepository
@@ -37,8 +38,8 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, kw_only=True)
 class TurnPreview:
-    seat_id: str
-    act_id: str
+    seat_id: SeatId
+    act_id: ActId
     output: TurnOutput
     inner_monologues: tuple[str, ...]
     trace: AgentTrace
@@ -64,7 +65,7 @@ class RehearsalPreviewService(BaseService):
     channel_query_service: ChannelQueryService
     world_query_service: WorldQueryService
 
-    async def preview_turn(self, *, seat_id: str, act_id: str) -> TurnPreview:
+    async def preview_turn(self, *, seat_id: SeatId, act_id: ActId) -> TurnPreview:
         cfg = self.config
         seat = await self.seats.get(seat_id)
         if seat is None:
@@ -104,6 +105,8 @@ class RehearsalPreviewService(BaseService):
         ents = await self.digest_service.entity_index(channel.world_id)
         present = [infos[s] for s in present_ids if s in infos]
         info = infos[seat_id]
+        if info.entity_id is None:
+            raise ValidationError("这个席位没有关联角色", {"seat_id": seat_id})
         lens = RepoSeatLens(
             acts=self.acts,
             entities=self.entities,
@@ -111,13 +114,13 @@ class RehearsalPreviewService(BaseService):
             world_queries=self.world_query_service,
             digests=self.digest_service,
             seat_id=seat_id,
-            entity_id=info.entity_id or "",
+            entity_id=info.entity_id,
             name=info.name,
             channel_id=channel.id,
             world_id=channel.world_id,
             act_id=act_id,
             upto_seq=upto,
-            surroundings=f"公开场合；在场：{'、'.join(p.name for p in present) or '只有你'}",
+            surroundings=f"当前交流范围：公开场合。\n{participating_cast_text('、'.join(p.name for p in present))}",
         )
         m = channel.permissions
         hints = TurnHints(

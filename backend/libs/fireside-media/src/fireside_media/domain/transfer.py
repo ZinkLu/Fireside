@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any  # Any：仅开放 JSON 载荷
 
+from fireside_kernel.ids import EntityId
 from fireside_world.domain.model import Knowledge
 
 from fireside_media.domain.asset import PROVENANCE_KINDS, MediaProvenance, MediaProvenanceKind, PromptSnapshot
@@ -98,7 +99,7 @@ class ExportBinding:
         knowledge = None
         if isinstance(k, Mapping) and kind != "fact":
             scope = k.get("scope", "common")
-            known_by = tuple(str(e) for e in (k.get("known_by") or ()))
+            known_by = tuple(EntityId(str(e)) for e in (k.get("known_by") or ()))
             knowledge = Knowledge(scope="secret" if scope == "secret" else "common", known_by=known_by)
         try:
             sort_order = int(d.get("sort_order") or 0)

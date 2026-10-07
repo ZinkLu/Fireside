@@ -10,7 +10,7 @@ from typing import Any  # Any：仅开放 JSON 载荷
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import NotFound, ValidationError
-from fireside_kernel.ids import new_style_preset_id
+from fireside_kernel.ids import MediaAssetId, StylePresetId, WorldId, new_style_preset_id
 from fireside_world.domain.ports import WorldRepository
 
 from fireside_media.domain.ports import MediaAssetRepository, StylePresetRepository
@@ -28,12 +28,12 @@ def _check_options(options: object) -> dict[str, Any]:
     return {str(k): v for k, v in options.items()}
 
 
-def _str_list(value: object) -> list[str]:
+def _asset_ids(value: object) -> list[MediaAssetId]:
     if value is None:
         return []
     if not isinstance(value, (list, tuple)):
         raise ValidationError("参考图应为列表", {"reference_asset_ids": value})
-    return [str(v) for v in value]
+    return [MediaAssetId(str(v)) for v in value]
 
 
 def _opt_str(value: object) -> str | None:
@@ -48,7 +48,7 @@ class StylePresetService(BaseService):
     style_presets: StylePresetRepository
     worlds: WorldRepository
 
-    async def _check_refs(self, world_id: str, ids: Sequence[str]) -> tuple[str, ...]:
+    async def _check_refs(self, world_id: WorldId, ids: Sequence[MediaAssetId]) -> tuple[MediaAssetId, ...]:
         out = tuple(dict.fromkeys(ids))
         for aid in out:
             a = await self.media_assets.get(aid)
@@ -60,21 +60,21 @@ class StylePresetService(BaseService):
                 logger.warning("style reference asset=%s has role=%s (expected reference)", aid, a.role)
         return out
 
-    async def get_style_preset(self, preset_id: str) -> StylePreset:
+    async def get_style_preset(self, preset_id: StylePresetId) -> StylePreset:
         p = await self.style_presets.get(preset_id)
         if p is None:
             raise NotFound("style_preset", preset_id, "画风不存在")
         return p
 
-    async def list_style_presets(self, world_id: str) -> list[StylePreset]:
+    async def list_style_presets(self, world_id: WorldId) -> list[StylePreset]:
         return list(await self.style_presets.list(world_id))
 
-    async def default_style(self, world_id: str) -> StylePreset | None:
+    async def default_style(self, world_id: WorldId) -> StylePreset | None:
         return await self.style_presets.default_for(world_id)
 
     async def create_style_preset(
         self,
-        world_id: str,
+        world_id: WorldId,
         *,
         name: str,
         prompt_prefix: str = "",
@@ -82,7 +82,7 @@ class StylePresetService(BaseService):
         negative: str | None = None,
         model: str | None = None,
         options: Mapping[str, object] | None = None,
-        reference_asset_ids: Sequence[str] = (),
+        reference_asset_ids: Sequence[MediaAssetId] = (),
         is_default: bool = False,
     ) -> StylePreset:
         if await self.worlds.get(world_id) is None:
@@ -111,7 +111,7 @@ class StylePresetService(BaseService):
             p = replace(p, is_default=True)
         return p
 
-    async def update_style_preset(self, preset_id: str, patch: Mapping[str, object]) -> StylePreset:
+    async def update_style_preset(self, preset_id: StylePresetId, patch: Mapping[str, object]) -> StylePreset:
         """``patch`` 是部分更新（键存在 = 要改），形状由 REST 层的请求体决定。"""
         p = await self.get_style_preset(preset_id)
         bad = sorted(set(patch) - STYLE_PATCH_FIELDS)
@@ -134,19 +134,19 @@ class StylePresetService(BaseService):
         if "options" in patch:
             out = replace(out, options=_check_options(patch["options"]))
         if "reference_asset_ids" in patch:
-            refs = await self._check_refs(p.world_id, _str_list(patch["reference_asset_ids"]))
+            refs = await self._check_refs(p.world_id, _asset_ids(patch["reference_asset_ids"]))
             out = replace(out, reference_asset_ids=refs)
         out = replace(out, updated_at=self.clock.now())
         await self.style_presets.update(out)
         logger.info("style preset updated id=%s fields=%s", preset_id, sorted(patch))
         return out
 
-    async def delete_style_preset(self, preset_id: str) -> None:
+    async def delete_style_preset(self, preset_id: StylePresetId) -> None:
         p = await self.get_style_preset(preset_id)
         await self.style_presets.delete(preset_id)
         logger.info("style preset deleted id=%s world=%s", preset_id, p.world_id)
 
-    async def set_default_style(self, world_id: str, preset_id: str | None) -> StylePreset | None:
+    async def set_default_style(self, world_id: WorldId, preset_id: StylePresetId | None) -> StylePreset | None:
         """每世界至多一个缺省；``preset_id=None`` 清除缺省。"""
         p = None
         if preset_id is not None:

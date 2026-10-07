@@ -11,7 +11,7 @@ from fireside_channel.domain.ports import SeatRepository
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import NotFound, ValidationError
-from fireside_kernel.ids import new_invite_id, new_principal_id
+from fireside_kernel.ids import ChannelId, InviteId, SeatId, new_invite_id, new_principal_id
 
 from fireside_access.application.tokens import constant_time_eq, hash_token, new_token
 from fireside_access.config import AccessConfig
@@ -35,7 +35,9 @@ class InviteService(BaseService):
     seats: SeatRepository
     channel_service: ChannelService
 
-    async def create(self, channel_id: str, seat_id: str, expires_in: timedelta | None = None) -> tuple[Invite, str]:
+    async def create(
+        self, channel_id: ChannelId, seat_id: SeatId, expires_in: timedelta | None = None
+    ) -> tuple[Invite, str]:
         """返回 (邀请, 一次性链接)。席位必须是本剧本的角色席；有效期 ≤ ``invite_max_days``。"""
         ttl = expires_in if expires_in is not None else timedelta(days=self.config.invite_default_days)
         if ttl <= timedelta(0) or ttl > timedelta(days=self.config.invite_max_days):
@@ -89,7 +91,7 @@ class InviteService(BaseService):
         logger.info("invite claimed id=%s principal=%s seat=%s", inv.id, p.id, inv.seat_id)
         return ClaimedSession(session=s, principal=p, token=plain)
 
-    async def revoke(self, invite_id: str) -> None:
+    async def revoke(self, invite_id: InviteId) -> None:
         """删除邀请；不影响已建立的会话（踢人 = 把席位改回 Agent）。"""
         if not await self.invites.delete(invite_id):
             raise NotFound("invite", invite_id)

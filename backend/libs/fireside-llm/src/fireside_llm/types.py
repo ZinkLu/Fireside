@@ -7,6 +7,9 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Literal
 
+from fireside_kernel.attribution import ModelAttribution
+from fireside_kernel.ids import ActId, BranchId, ChannelId, RunId, SeatId, UsageId, WorldId
+
 from fireside_llm.purposes import Purpose
 
 Role = Literal["system", "user", "assistant"]
@@ -22,17 +25,9 @@ class Message:
 
 
 @dataclass(frozen=True, kw_only=True)
-class CallContext:
+class CallContext(ModelAttribution):
     """账本归因与选模型的提示。所有字段可缺省。"""
 
-    world_id: str | None = None
-    channel_id: str | None = None
-    branch_id: str | None = None
-    act_id: str | None = None
-    run_id: str | None = None
-    seat_id: str | None = None
-    job_id: str | None = None
-    trace_id: str | None = None
     is_key_act: bool = False
     model_override: str | None = None  # Agent 档案选的模型 id（D-057）；None = 按用途落到缺省槽位
     # 每次模型请求 / 工具执行前调用；抛出即取消（rehearsal 的 RunCoordinator.check）。不参与比较与哈希
@@ -40,6 +35,21 @@ class CallContext:
 
     def with_key_act(self, value: bool) -> CallContext:
         return replace(self, is_key_act=value)
+
+    @classmethod
+    def from_attribution(cls, attribution: ModelAttribution) -> CallContext:
+        if isinstance(attribution, cls):
+            return attribution
+        return cls(
+            world_id=attribution.world_id,
+            channel_id=attribution.channel_id,
+            branch_id=attribution.branch_id,
+            act_id=attribution.act_id,
+            run_id=attribution.run_id,
+            seat_id=attribution.seat_id,
+            job_id=attribution.job_id,
+            trace_id=attribution.trace_id,
+        )
 
 
 @dataclass(frozen=True)
@@ -66,7 +76,7 @@ class Usage:
 class UsageRecord(Usage):
     """账本一行（文本、嵌入、图像、音频共用；03-domain-model.md §9）。"""
 
-    id: str
+    id: UsageId
     ts: datetime
     purpose: Purpose | str
     provider: str
@@ -74,26 +84,26 @@ class UsageRecord(Usage):
     modality: Modality = "text"
     units: int = 0
     unit_kind: UnitKind = "tokens"
-    world_id: str | None = None
-    channel_id: str | None = None
-    branch_id: str | None = None
-    act_id: str | None = None
-    run_id: str | None = None
-    seat_id: str | None = None
+    world_id: WorldId | None = None
+    channel_id: ChannelId | None = None
+    branch_id: BranchId | None = None
+    act_id: ActId | None = None
+    run_id: RunId | None = None
+    seat_id: SeatId | None = None
     job_id: str | None = None
-    trace_id: str | None = None
+    trace_id: str | None = None  # Agent trace or request correlation ID.
 
 
 @dataclass(frozen=True, kw_only=True)
 class UsageQuery:
     """账本查询条件（全部可选，``None`` = 不限）。``since`` 含、``until`` 不含。"""
 
-    world_id: str | None = None
-    channel_id: str | None = None
-    branch_id: str | None = None
-    act_id: str | None = None
-    run_id: str | None = None
-    seat_id: str | None = None
+    world_id: WorldId | None = None
+    channel_id: ChannelId | None = None
+    branch_id: BranchId | None = None
+    act_id: ActId | None = None
+    run_id: RunId | None = None
+    seat_id: SeatId | None = None
     job_id: str | None = None
     modality: Modality | None = None
     purpose: str | None = None

@@ -32,6 +32,7 @@ from fireside_server.routers import (
     health,
     insight,
     media,
+    publications,
     settings,
     stream,
     themes,
@@ -180,6 +181,7 @@ def _install_routers(app: FastAPI) -> None:
         agents.router,
         authoring.router,
         transfer.router,
+        publications.router,
         # settings 的 /media/models 要先于 media 的 /media/{asset_id} 注册，否则 models 会被当成素材 id。
         settings.router,
         media.router,

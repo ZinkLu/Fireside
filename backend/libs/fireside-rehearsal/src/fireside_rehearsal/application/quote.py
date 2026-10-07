@@ -11,6 +11,7 @@ from fireside_channel.domain.permissions import PermissionMatrix
 from fireside_channel.domain.ports import ChannelRepository, SeatRepository
 from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound
+from fireside_kernel.ids import ActId, ChannelId, SeatId
 from fireside_llm import CallContext, Gateway, Quote, QuoteItem, QuotePlan
 from fireside_timeline.domain.ports import ActRepository, BranchRepository
 
@@ -28,11 +29,13 @@ logger = logging.getLogger(__name__)
 class AgentModels(Protocol):
     """报价时按 Agent 的有效配置取模型（``fireside_agents.AgentHost`` 结构化满足）。"""
 
-    async def effective(self, channel_id: str, role: AgentRole, seat_id: str | None = None) -> EffectiveAgent: ...
+    async def effective(
+        self, channel_id: ChannelId, role: AgentRole, seat_id: SeatId | None = None
+    ) -> EffectiveAgent: ...
 
 
 async def _model(
-    agents: AgentModels, channel_id: str, role: AgentRole, seat_id: str | None, key_act: bool
+    agents: AgentModels, channel_id: ChannelId, role: AgentRole, seat_id: SeatId | None, key_act: bool
 ) -> str | None:
     try:
         return (await agents.effective(channel_id, role, seat_id)).model_for(key_act=key_act)
@@ -41,7 +44,7 @@ async def _model(
         return None
 
 
-async def _monologue_mode(agents: AgentModels, channel_id: str, seat_id: str) -> str:
+async def _monologue_mode(agents: AgentModels, channel_id: ChannelId, seat_id: SeatId) -> str:
     try:
         return (await agents.effective(channel_id, "actor", seat_id)).profile.monologue.mode
     except Exception:  # noqa: BLE001 - 同 _model：读不到档案就按缺省策略
@@ -49,7 +52,9 @@ async def _monologue_mode(agents: AgentModels, channel_id: str, seat_id: str) ->
         return "on_demand"
 
 
-async def _monologue_item(agents: AgentModels, channel_id: str, turns: dict[str, int], key: bool) -> QuoteItem | None:
+async def _monologue_item(
+    agents: AgentModels, channel_id: ChannelId, turns: dict[SeatId, int], key: bool
+) -> QuoteItem | None:
     """内心独白是另一次模型调用：every_turn 每回合一次；on_demand 由模型自己决定，按每回合一次估。"""
     count = 0
     for sid, n in turns.items():
@@ -85,7 +90,7 @@ class ActQuoteService(BaseService):
     act_service: ActService
 
     async def _hydration_estimates(
-        self, act_id: str, seat_models: dict[str, str | None], *, ctx: CallContext
+        self, act_id: ActId, seat_models: dict[SeatId, str | None], *, ctx: CallContext
     ) -> tuple[dict[str, int | None], int, int]:
         """逐 Agent 席估算上下文 token 与待补的蒸馏 / 独白数（按各席自己的模型窗口）；估算失败的席位跳过。"""
         est_in_by_seat: dict[str, int | None] = {}
@@ -108,7 +113,7 @@ class ActQuoteService(BaseService):
             pending_mono += est.pending_monologues
         return est_in_by_seat, pending_distill, pending_mono
 
-    async def planned_items(self, act_id: str, plan: ActPlan | None) -> tuple[list[QuoteItem], CallContext]:
+    async def planned_items(self, act_id: ActId, plan: ActPlan | None) -> tuple[list[QuoteItem], CallContext]:
         act = await self.acts.get(act_id)
         if act is None:
             raise NotFound("act", act_id)
@@ -131,7 +136,7 @@ class ActQuoteService(BaseService):
         seat_models = {sid: await _model(self.agent_models, channel.id, "actor", sid, key) for sid in agent_seats}
         items: list[QuoteItem] = []
         est_in_by_seat, pending_distill, pending_mono = await self._hydration_estimates(act_id, seat_models, ctx=ctx)
-        turns: dict[str, int] = dict.fromkeys(agent_seats, 0)
+        turns: dict[SeatId, int] = dict.fromkeys(agent_seats, 0)
         for ph in plan.phases:
             for sid in [s for s in ph.seat_order if s in agent_seats] if ph.seat_order else agent_seats:
                 turns[sid] += ph.rounds
@@ -171,7 +176,7 @@ class ActQuoteService(BaseService):
         items.append(QuoteItem(purpose="summary", count=1, is_key_act=key, model=summarizer))
         return items, ctx
 
-    async def quote_act(self, act_id: str, *, plan: ActPlan | None = None) -> Quote:
+    async def quote_act(self, act_id: ActId, *, plan: ActPlan | None = None) -> Quote:
         items, ctx = await self.planned_items(act_id, plan)
         act = await self.acts.get(act_id)
         if act is None:

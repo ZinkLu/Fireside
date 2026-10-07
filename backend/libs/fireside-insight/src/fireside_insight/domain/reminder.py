@@ -7,28 +7,32 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
+from fireside_kernel.ids import ActId, AnnotationId, ChannelId, EntityId, FactId, ReminderId
+
 ReminderTiming = Literal["pre", "post"]
 ReminderKind = Literal["co_presence_relation", "suspended_item", "open_thread", "related_history"]
 ReminderStatus = Literal["shown", "dismissed", "used"]
 REMINDER_KINDS: tuple[str, ...] = ("co_presence_relation", "suspended_item", "open_thread", "related_history")
 
 
-def dedup_key(kind: str, fact_ids: Sequence[str], entity_ids: Sequence[str], annotation_id: str | None) -> str:
+def dedup_key(
+    kind: str, fact_ids: Sequence[FactId], entity_ids: Sequence[EntityId], annotation_id: AnnotationId | None
+) -> str:
     """``(kind, sorted(fact_ids) + sorted(entity_ids) + [annotation_id])``；act_id 由表的唯一索引另行约束。"""
     return "|".join([kind, ",".join(sorted(fact_ids)), ",".join(sorted(entity_ids)), annotation_id or ""])
 
 
 @dataclass(frozen=True, kw_only=True)
 class Reminder:
-    id: str
-    channel_id: str
-    act_id: str
+    id: ReminderId
+    channel_id: ChannelId
+    act_id: ActId
     timing: ReminderTiming
     kind: ReminderKind
     text: str
-    fact_ids: tuple[str, ...] = ()
-    entity_ids: tuple[str, ...] = ()
-    annotation_id: str | None = None
+    fact_ids: tuple[FactId, ...] = ()
+    entity_ids: tuple[EntityId, ...] = ()
+    annotation_id: AnnotationId | None = None
     status: ReminderStatus = "shown"
     created_at: datetime
 

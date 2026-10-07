@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, ClassVar
 
+from fireside_kernel import ids
 from fireside_store.orm.types import UtcDateTime
 from sqlalchemy import MetaData, Text
 from sqlalchemy.orm import DeclarativeBase, MappedAsDataclass
@@ -28,6 +29,43 @@ class Base(MappedAsDataclass, DeclarativeBase):
     type_annotation_map: ClassVar[dict[Any, Any]] = {  # SQLAlchemy 读取的类属性（不是数据类字段）
         str: Text(),
         datetime: UtcDateTime(),
+        **{
+            value: Text()
+            for value in (
+                ids.WorldId,
+                ids.EntityId,
+                ids.FactId,
+                ids.TerminationId,
+                ids.ChannelId,
+                ids.SeatId,
+                ids.SubChannelId,
+                ids.EventId,
+                ids.ActId,
+                ids.BranchId,
+                ids.RunId,
+                ids.CandidateId,
+                ids.ConflictId,
+                ids.ReminderId,
+                ids.AnnotationId,
+                ids.UsageId,
+                ids.ExportId,
+                ids.ImportId,
+                ids.ImportItemId,
+                ids.PrincipalId,
+                ids.InviteId,
+                ids.MediaAssetId,
+                ids.BindingId,
+                ids.StylePresetId,
+                ids.GenerationId,
+                ids.TaskId,
+                ids.AgentProfileId,
+                ids.AgentTraceId,
+                ids.ThemeTemplateId,
+                ids.AuthoringSessionId,
+                ids.AuthoringMessageId,
+                ids.AuthoringProposalId,
+            )
+        },
     }
 
 

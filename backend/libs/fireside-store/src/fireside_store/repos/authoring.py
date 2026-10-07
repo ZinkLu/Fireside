@@ -7,6 +7,7 @@
 import logging
 
 from fireside_authoring.domain.model import AuthoringMessage, AuthoringSession, Proposal, ProposalStatus
+from fireside_kernel.ids import AuthoringProposalId, AuthoringSessionId, WorldId
 from sqlalchemy import select, update
 
 from fireside_store.entities.authoring import AuthoringMessageEntity, AuthoringProposalEntity, AuthoringSessionEntity
@@ -16,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 
 class SqlAuthoringSessionRepository(BaseEntityRepository[AuthoringSessionEntity]):
-    async def get(self, session_id: str) -> AuthoringSession | None:
+    async def get(self, session_id: AuthoringSessionId) -> AuthoringSession | None:
         row = (
             await self._execute(
                 select(AuthoringSessionEntity)
@@ -26,7 +27,7 @@ class SqlAuthoringSessionRepository(BaseEntityRepository[AuthoringSessionEntity]
         ).scalar_one_or_none()
         return row.to_domain() if row else None
 
-    async def by_world(self, world_id: str) -> tuple[AuthoringSession, ...]:
+    async def by_world(self, world_id: WorldId) -> tuple[AuthoringSession, ...]:
         rows = await self._execute(
             select(AuthoringSessionEntity)
             .where(AuthoringSessionEntity.world_id == world_id)
@@ -47,7 +48,7 @@ class SqlAuthoringSessionRepository(BaseEntityRepository[AuthoringSessionEntity]
 
 
 class SqlAuthoringMessageRepository(BaseEntityRepository[AuthoringMessageEntity]):
-    async def by_session(self, session_id: str) -> tuple[AuthoringMessage, ...]:
+    async def by_session(self, session_id: AuthoringSessionId) -> tuple[AuthoringMessage, ...]:
         rows = await self._execute(
             select(AuthoringMessageEntity)
             .where(AuthoringMessageEntity.session_id == session_id)
@@ -61,7 +62,7 @@ class SqlAuthoringMessageRepository(BaseEntityRepository[AuthoringMessageEntity]
 
 
 class SqlAuthoringProposalRepository(BaseEntityRepository[AuthoringProposalEntity]):
-    async def get(self, proposal_id: str) -> Proposal | None:
+    async def get(self, proposal_id: AuthoringProposalId) -> Proposal | None:
         row = (
             await self._execute(
                 select(AuthoringProposalEntity)
@@ -71,7 +72,7 @@ class SqlAuthoringProposalRepository(BaseEntityRepository[AuthoringProposalEntit
         ).scalar_one_or_none()
         return row.to_domain() if row else None
 
-    async def by_session(self, session_id: str) -> tuple[Proposal, ...]:
+    async def by_session(self, session_id: AuthoringSessionId) -> tuple[Proposal, ...]:
         rows = await self._execute(
             select(AuthoringProposalEntity)
             .where(AuthoringProposalEntity.session_id == session_id)
@@ -81,7 +82,7 @@ class SqlAuthoringProposalRepository(BaseEntityRepository[AuthoringProposalEntit
         return tuple(row.to_domain() for row in rows.scalars())
 
     async def by_world(
-        self, world_id: str, *, status: ProposalStatus | None = None, limit: int = 100
+        self, world_id: WorldId, *, status: ProposalStatus | None = None, limit: int = 100
     ) -> tuple[Proposal, ...]:
         stmt = select(AuthoringProposalEntity).where(AuthoringProposalEntity.world_id == world_id)
         if status is not None:

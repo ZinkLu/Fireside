@@ -44,7 +44,7 @@ FORBIDDEN = frozenset({"caused"})
 ASPECT_QUALIFIED = frozenset({"status_is"})
 
 
-def single_value_slot(subject: str, predicate: str, qualifier: str | None) -> tuple[str, str, str]:
+def single_value_slot[S: str](subject: S, predicate: str, qualifier: str | None) -> tuple[S, str, str]:
     """单值谓词的"槽位"：同一槽位上只能有一个值。"""
     aspect = (qualifier or "").strip() if predicate in ASPECT_QUALIFIED else ""
     return (subject, predicate, aspect)

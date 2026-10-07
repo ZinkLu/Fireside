@@ -6,6 +6,7 @@ import logging
 
 from fastapi import APIRouter, Depends, Header
 from fastapi.responses import StreamingResponse
+from fireside_kernel.ids import ChannelId, EventId, WorldId
 
 from fireside_server.container import Container
 from fireside_server.deps import View, ensure_view_channel, get_container, view_dep
@@ -19,10 +20,10 @@ _HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection"
 
 @router.get("/channels/{channel_id}/stream", operation_id="channels_stream")
 async def channel_stream(
-    channel_id: str,
+    channel_id: ChannelId,
     c: Container = Depends(get_container),
     view: View = Depends(view_dep),
-    last_event_id: str | None = Header(default=None),
+    last_event_id: EventId | None = Header(default=None),
 ) -> StreamingResponse:
     ensure_view_channel(view, channel_id)
     viewer = Viewer(is_author=view.is_author, seat_id=view.seat_id, entity_id=view.entity_id)
@@ -32,10 +33,10 @@ async def channel_stream(
 
 @router.get("/worlds/{world_id}/stream", operation_id="worlds_stream")
 async def world_stream(
-    world_id: str,
+    world_id: WorldId,
     c: Container = Depends(get_container),
     view: View = Depends(view_dep),
-    last_event_id: str | None = Header(default=None),
+    last_event_id: EventId | None = Header(default=None),
 ) -> StreamingResponse:
     viewer = Viewer(is_author=view.is_author, seat_id=view.seat_id, entity_id=view.entity_id)
     gen = c.broadcaster.subscribe(("world", world_id), viewer, last_event_id)

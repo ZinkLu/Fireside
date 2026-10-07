@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
@@ -19,9 +21,11 @@ from fireside_channel.domain.event_graph import (
 from fireside_channel.domain.model import Channel, ChannelSettings, EventKind, Occupant, PlayerPersona
 from fireside_channel.domain.permissions.matrix import PermissionMatrix
 from fireside_kernel.errors import NotFound, ValidationError, VisibilityDenied
+from fireside_kernel.ids import ActId, BranchId, ChannelId, EntityId, PrincipalId, SeatId, ThemeTemplateId, WorldId
 from fireside_llm import UsageQuery
 from fireside_store import SqlRepositories
 from fireside_store.codec import from_jsonable
+from fireside_timeline.domain.model import Act
 from pydantic import BaseModel, Field
 
 from fireside_server.container import Container
@@ -54,11 +58,11 @@ router = APIRouter(tags=["channels"])
 
 class OccupantIn(BaseModel):
     kind: Literal["agent", "human", "vacant"] = "agent"
-    principal_id: str | None = None
+    principal_id: PrincipalId | None = None
     persona_kind: Literal["character", "player"] | None = None
     player_persona: dict[str, Any] | None = None
 
-    def to_occupant(self, default_principal: str | None) -> Occupant:
+    def to_occupant(self, default_principal: PrincipalId | None) -> Occupant:
         return Occupant(
             kind=self.kind,
             principal_id=self.principal_id or (default_principal if self.kind == "human" else None),
@@ -68,18 +72,18 @@ class OccupantIn(BaseModel):
 
 
 class SeatIn(BaseModel):
-    entity_id: str
+    entity_id: EntityId
     occupant: OccupantIn | Literal["agent", "human", "vacant"] | None = None
 
 
 class ChannelIn(BaseModel):
-    world_id: str
+    world_id: WorldId
     title: str
     preset: Literal["screenwriter", "trpg", "custom"] | None = "screenwriter"
     permissions: dict[str, Any] | None = None
     seats: list[SeatIn] = Field(default_factory=list)
     settings: dict[str, Any] | None = None
-    theme_template_id: str | None = Field(default=None, max_length=100)
+    theme_template_id: ThemeTemplateId | None = Field(default=None, max_length=100)
 
 
 class ChannelPatch(BaseModel):
@@ -91,7 +95,7 @@ class OccupantPatch(BaseModel):
     occupant: OccupantIn
 
 
-def _occ(spec: SeatIn, principal: str | None) -> Occupant | None:
+def _occ(spec: SeatIn, principal: PrincipalId | None) -> Occupant | None:
     if spec.occupant is None:
         return None
     if isinstance(spec.occupant, str):
@@ -122,7 +126,7 @@ async def _summary(u: SqlRepositories, c: Channel) -> dict[str, Any]:
 
 @router.get("/channels", operation_id="channels_list")
 async def list_channels(
-    world: str | None = None,
+    world: WorldId | None = None,
     include_archived: bool = False,
     c: Container = Depends(get_container),
     _: View = Depends(author_view),
@@ -158,7 +162,7 @@ async def create_channel(
 
 @router.get("/channels/{channel_id}", operation_id="channels_get")
 async def get_channel(
-    channel_id: str,
+    channel_id: ChannelId,
     c: Container = Depends(get_container),
     channels: ChannelService = Depends(channel_service),
     view: View = Depends(view_dep),
@@ -175,7 +179,7 @@ async def get_channel(
 
 @router.patch("/channels/{channel_id}", operation_id="channels_update")
 async def update_channel(
-    channel_id: str,
+    channel_id: ChannelId,
     body: ChannelPatch,
     c: Container = Depends(get_container),
     channels: ChannelService = Depends(channel_service),
@@ -187,7 +191,7 @@ async def update_channel(
 
 @router.delete("/channels/{channel_id}", operation_id="channels_delete")
 async def archive_channel(
-    channel_id: str,
+    channel_id: ChannelId,
     c: Container = Depends(get_container),
     channels: ChannelService = Depends(channel_service),
     _: View = Depends(author_view),
@@ -198,7 +202,7 @@ async def archive_channel(
 
 @router.get("/channels/{channel_id}/permissions", operation_id="channels_permissions")
 async def get_permissions(
-    channel_id: str,
+    channel_id: ChannelId,
     c: Container = Depends(get_container),
     channels: ChannelService = Depends(channel_service),
     _: View = Depends(author_view),
@@ -209,7 +213,7 @@ async def get_permissions(
 
 @router.put("/channels/{channel_id}/permissions", operation_id="channels_permissions_update")
 async def put_permissions(
-    channel_id: str,
+    channel_id: ChannelId,
     body: dict[str, Any],
     c: Container = Depends(get_container),
     channels: ChannelService = Depends(channel_service),
@@ -230,7 +234,7 @@ async def put_permissions(
 
 @router.get("/channels/{channel_id}/settings", operation_id="channels_settings")
 async def get_settings(
-    channel_id: str,
+    channel_id: ChannelId,
     c: Container = Depends(get_container),
     channels: ChannelService = Depends(channel_service),
     _: View = Depends(author_view),
@@ -241,7 +245,7 @@ async def get_settings(
 
 @router.put("/channels/{channel_id}/settings", operation_id="channels_settings_update")
 async def put_settings(
-    channel_id: str,
+    channel_id: ChannelId,
     body: dict[str, Any],
     c: Container = Depends(get_container),
     channels: ChannelService = Depends(channel_service),
@@ -253,7 +257,7 @@ async def put_settings(
 
 @router.get("/channels/{channel_id}/seats", operation_id="channels_seats")
 async def list_seats(
-    channel_id: str,
+    channel_id: ChannelId,
     c: Container = Depends(get_container),
     channels: ChannelService = Depends(channel_service),
     view: View = Depends(view_dep),
@@ -267,7 +271,7 @@ async def list_seats(
 
 @router.post("/channels/{channel_id}/seats", status_code=201, operation_id="channels_seats_create")
 async def add_seat(
-    channel_id: str,
+    channel_id: ChannelId,
     body: SeatIn,
     c: Container = Depends(get_container),
     channels: ChannelService = Depends(channel_service),
@@ -286,7 +290,7 @@ async def add_seat(
 
 @router.patch("/seats/{seat_id}", operation_id="channels_seats_update")
 async def change_occupant(
-    seat_id: str,
+    seat_id: SeatId,
     body: OccupantPatch,
     c: Container = Depends(get_container),
     channels: ChannelService = Depends(channel_service),
@@ -307,7 +311,7 @@ async def change_occupant(
 
 @router.delete("/seats/{seat_id}", status_code=204, operation_id="channels_seats_delete")
 async def delete_seat(
-    seat_id: str,
+    seat_id: SeatId,
     c: Container = Depends(get_container),
     channels: ChannelService = Depends(channel_service),
     _: View = Depends(author_view),
@@ -317,12 +321,57 @@ async def delete_seat(
     return Response(status_code=204)
 
 
+@dataclass(frozen=True)
+class _ScreenWindow:
+    ids: list[ActId]
+    has_more: bool
+    before_depth: int | None
+    total_acts: int
+
+
+def _screen_window(
+    lineage: Sequence[Act],
+    from_act: ActId | None,
+    to_act: ActId | None,
+    before_depth: int | None,
+    limit_acts: int | None,
+    focus_act_id: ActId | None,
+) -> _ScreenWindow:
+    ids = [act.id for act in lineage]
+    if from_act and from_act in ids:
+        ids = ids[ids.index(from_act) :]
+    if to_act and to_act in ids:
+        ids = ids[: ids.index(to_act) + 1]
+    depths = {act.id: act.depth for act in lineage}
+    total_acts = len(ids)
+    if before_depth is not None:
+        ids = [act_id for act_id in ids if depths[act_id] < before_depth]
+    available = list(ids)
+    if focus_act_id is not None:
+        if focus_act_id not in ids:
+            raise NotFound("act", focus_act_id)
+        if limit_acts is not None:
+            end = min(len(ids), ids.index(focus_act_id) + 1 + limit_acts // 2)
+            ids = ids[max(0, end - limit_acts) : end]
+    elif limit_acts is not None:
+        ids = ids[-limit_acts:]
+    return _ScreenWindow(
+        ids=ids,
+        has_more=bool(ids and available.index(ids[0]) > 0),
+        before_depth=depths[ids[0]] if ids else None,
+        total_acts=total_acts,
+    )
+
+
 @router.get("/channels/{channel_id}/screen", operation_id="channels_screen")
 async def screen(
-    channel_id: str,
-    branch: str | None = None,
-    from_act: str | None = None,
-    to_act: str | None = None,
+    channel_id: ChannelId,
+    branch: BranchId | None = None,
+    from_act: ActId | None = None,
+    to_act: ActId | None = None,
+    before_depth: int | None = Query(default=None, ge=0),
+    limit_acts: int | None = Query(default=None, ge=1, le=100),
+    focus_act_id: ActId | None = None,
     c: Container = Depends(get_container),
     timeline: TimelineService = Depends(timeline_service),
     queries: ChannelQueryService = Depends(channel_query_service),
@@ -339,11 +388,8 @@ async def screen(
         if b.channel_id != channel_id:
             raise NotFound("branch", branch_id)
         lineage = await timeline.branch_lineage(branch_id)
-        ids = [a.id for a in lineage]
-        if from_act and from_act in ids:
-            ids = ids[ids.index(from_act) :]
-        if to_act and to_act in ids:
-            ids = ids[: ids.index(to_act) + 1]
+        window = _screen_window(lineage, from_act, to_act, before_depth, limit_acts, focus_act_id)
+        ids = window.ids
         acts = {a.id: a for a in lineage}
         groups = await queries.screen(ids, as_seat=None if view.is_author else view.seat_id)
         records = await u.act_records.by_ids(ids)
@@ -356,13 +402,17 @@ async def screen(
             item["is_key_act"] = rec.is_key_act
             item["present_seat_ids"] = list(rec.present_seat_ids)
         out.append(item)
-    return {"branch_id": branch_id, "acts": out}
+    return {
+        "branch_id": branch_id,
+        "acts": out,
+        "window": {"has_more": window.has_more, "before_depth": window.before_depth, "total_acts": window.total_acts},
+    }
 
 
 @router.get("/channels/{channel_id}/event-graph", operation_id="channels_event_graph", response_model=EventGraphView)
 async def event_graph(
-    channel_id: str,
-    branch: str | None = None,
+    channel_id: ChannelId,
+    branch: BranchId | None = None,
     focus: str | None = None,
     hops: int = Query(default=1, ge=0, le=3),
     direction: EventGraphDirection = "both",
@@ -397,8 +447,12 @@ async def event_graph(
         seats = await u.seats.by_channel(channel_id)
         entity_names = {entity.id: entity.name for entity in entities}
         driver_label = channel.permissions.driver_label or "驱动席"
-        author_names = {
-            seat.id: driver_label if seat.role == "driver" else entity_names.get(seat.entity_id or "", "未命名席位")
+        author_names: dict[str, str] = {
+            seat.id: driver_label
+            if seat.role == "driver"
+            else entity_names.get(seat.entity_id, "未命名席位")
+            if seat.entity_id
+            else "未命名席位"
             for seat in seats
         }
         author_names.update({"role:driver": driver_label, "role:system": "系统"})
@@ -444,9 +498,9 @@ async def event_graph(
 
 @router.get("/channels/{channel_id}/usage", operation_id="channels_usage")
 async def channel_usage(
-    channel_id: str,
-    branch: str | None = None,
-    act: str | None = None,
+    channel_id: ChannelId,
+    branch: BranchId | None = None,
+    act: ActId | None = None,
     c: Container = Depends(get_container),
     _: View = Depends(author_view),
 ) -> dict[str, Any]:

@@ -12,13 +12,17 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping, Sequence
 from typing import Literal
 
+from fireside_kernel.ids import ActId
 from fireside_kernel.repositories import TransactionScope
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.orm import InstrumentedAttribute
 
 from fireside_store.entities.caches import DerivedCacheEntity, DistillCacheEntity, MonologueCacheEntity
+from fireside_store.orm.base import Base
 from fireside_store.orm.repository import BaseEntityRepository
 from fireside_store.orm.session import get_clock
 
@@ -45,7 +49,7 @@ class SqlDistillCacheRepository(BaseEntityRepository[DistillCacheEntity]):
         e = DistillCacheEntity
         return (await self._execute(select(e.text).where(e.cache_key == key))).scalar_one_or_none()
 
-    async def put(self, key: str, value: str, act_id: str | None = None) -> None:
+    async def put(self, key: str, value: str, act_id: ActId | None = None) -> None:
         stmt = sqlite_insert(DistillCacheEntity).values(
             self._columns(DistillCacheEntity, cache_key=key, act_id=act_id, text=value, created_at=get_clock().now())
         )
@@ -60,7 +64,7 @@ class SqlDistillCacheRepository(BaseEntityRepository[DistillCacheEntity]):
             )
         )
 
-    async def delete_for_act(self, act_id: str) -> int:
+    async def delete_for_act(self, act_id: ActId) -> int:
         return _rowcount(await self._execute(delete(DistillCacheEntity).where(DistillCacheEntity.act_id == act_id)))
 
     async def count(self) -> int:
@@ -72,7 +76,7 @@ class SqlMonologueCacheRepository(BaseEntityRepository[MonologueCacheEntity]):
         e = MonologueCacheEntity
         return (await self._execute(select(e.text).where(e.cache_key == key))).scalar_one_or_none()
 
-    async def put(self, key: str, value: str, act_id: str | None = None) -> None:
+    async def put(self, key: str, value: str, act_id: ActId | None = None) -> None:
         stmt = sqlite_insert(MonologueCacheEntity).values(
             self._columns(MonologueCacheEntity, cache_key=key, act_id=act_id, text=value, created_at=get_clock().now())
         )
@@ -87,7 +91,7 @@ class SqlMonologueCacheRepository(BaseEntityRepository[MonologueCacheEntity]):
             )
         )
 
-    async def delete_for_act(self, act_id: str) -> int:
+    async def delete_for_act(self, act_id: ActId) -> int:
         e = MonologueCacheEntity
         return _rowcount(await self._execute(delete(e).where(e.act_id == act_id)))
 
@@ -104,7 +108,7 @@ class SqlDerivedCacheRepository(BaseEntityRepository[DerivedCacheEntity]):
             logger.warning("derived cache payload is not a JSON string key=%s; treating as miss", key)
             return None
 
-    async def put(self, key: str, value: str, act_id: str | None = None, *, kind: str | None = None) -> None:
+    async def put(self, key: str, value: str, act_id: ActId | None = None, *, kind: str | None = None) -> None:
         stmt = sqlite_insert(DerivedCacheEntity).values(
             self._columns(
                 DerivedCacheEntity,
@@ -138,6 +142,14 @@ class SqlDerivedCacheRepository(BaseEntityRepository[DerivedCacheEntity]):
 
 
 _CacheRepo = SqlDistillCacheRepository | SqlMonologueCacheRepository | SqlDerivedCacheRepository
+
+
+def _bulk_target(name: CacheTable) -> tuple[type[Base], InstrumentedAttribute[str], InstrumentedAttribute[str]]:
+    if name == "derived_cache":
+        return DerivedCacheEntity, DerivedCacheEntity.cache_key, DerivedCacheEntity.payload
+    if name == "monologue_cache":
+        return MonologueCacheEntity, MonologueCacheEntity.cache_key, MonologueCacheEntity.text
+    return DistillCacheEntity, DistillCacheEntity.cache_key, DistillCacheEntity.text
 
 
 class SqlCacheStore:
@@ -183,7 +195,7 @@ class SqlCacheStore:
         logger.debug("cache %s table=%s key=%s", "hit" if value is not None else "miss", table, key)
         return value
 
-    async def put(self, key: str, value: str, act_id: str | None = None) -> None:
+    async def put(self, key: str, value: str, act_id: ActId | None = None) -> None:
         table = self._table_for(key)
         try:
             async with self._transaction():
@@ -192,6 +204,47 @@ class SqlCacheStore:
             logger.warning("cache write failed table=%s key=%s", table, key, exc_info=True)
             return
         logger.debug("cache stored table=%s key=%s act=%s", table, key, act_id)
+
+    async def get_many(self, keys: Sequence[str]) -> Mapping[str, str]:
+        out: dict[str, str] = {}
+        for name in TABLES:
+            selected = [key for key in dict.fromkeys(keys) if self._table_for(key) == name]
+            _entity, key_column, value_column = _bulk_target(name)
+            for start in range(0, len(selected), 500):
+                rows = await self._repo(name)._execute(
+                    select(key_column, value_column).where(key_column.in_(selected[start : start + 500]))
+                )
+                out.update(dict(rows.all()))
+        return out
+
+    async def put_many(self, values: Mapping[str, str], act_id: ActId | None = None) -> None:
+        # 嵌入向量使用 distill_cache；批量短事务避免每个向量单独提交。
+        async with self._transaction():
+            for name in TABLES:
+                selected = [(key, value) for key, value in values.items() if self._table_for(key) == name]
+                entity, _key_column, _value_column = _bulk_target(name)
+                value_name = "payload" if name == "derived_cache" else "text"
+                act_name = "tip_act_id" if name == "derived_cache" else "act_id"
+                for start in range(0, len(selected), 500):
+                    batch = []
+                    for key, value in selected[start : start + 500]:
+                        attrs: dict[str, object] = {
+                            "cache_key": key,
+                            value_name: value,
+                            act_name: act_id,
+                            "created_at": get_clock().now(),
+                        }
+                        if name == "derived_cache":
+                            attrs["kind"] = derived_kind(key)
+                        batch.append(self._repo(name)._columns(entity, **attrs))
+                    statement = sqlite_insert(entity).values(batch)
+                    update_columns = [column.name for column in entity.__table__.columns if column.name != "cache_key"]
+                    await self._repo(name)._execute(
+                        statement.on_conflict_do_update(
+                            index_elements=["cache_key"],
+                            set_={column: getattr(statement.excluded, column) for column in update_columns},
+                        )
+                    )
 
 
 __all__ = [

@@ -23,6 +23,7 @@ from fireside_store.entities.media import (
     MediaGenerationEntity,
     MediaStylePresetEntity,
 )
+from fireside_store.entities.publication import WorkEntity, WorkVersionEntity
 from fireside_store.entities.rehearsal import ActRecordEntity, AdvanceTaskEntity, RunEntity
 from fireside_store.entities.settings import SampleInstallEntity, SettingEntity
 from fireside_store.entities.theme import StoryThemeEntity, ThemeTemplateEntity
@@ -94,4 +95,6 @@ __all__ = [
     "ThemeTemplateEntity",
     "TimelineEntity",
     "WorldEntity",
+    "WorkEntity",
+    "WorkVersionEntity",
 ]

@@ -17,7 +17,8 @@ from fireside_kernel.clock import Clock, iso
 from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
 from fireside_kernel.repositories import TransactionScope
 from pydantic import BaseModel
-from pydantic_ai import Agent
+from pydantic_ai import Agent, ModelRetry, RunContext
+from pydantic_ai.messages import ModelResponse
 
 from fireside_llm._pai import Metering, split_messages
 from fireside_llm._pai import metered as _metered
@@ -49,6 +50,14 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 
+def _require_complete_text(ctx: RunContext[None], output: str) -> str:
+    """提供方明确报告截尾时，使用已有的输出修复机会。"""
+    last = ctx.messages[-1] if ctx.messages else None
+    if isinstance(last, ModelResponse) and last.finish_reason == "length":
+        raise ModelRetry("模型输出因长度上限而截断。请在相同输出上限内重新给出更简洁但完整的结果，不要接续残句。")
+    return output
+
+
 # ---------------------------------------------------------------- 适配器工厂
 class AdapterRegistry:
     """provider name → adapter（懒构造、可失效重建）。"""
@@ -59,6 +68,10 @@ class AdapterRegistry:
         self.config = config
         self.secrets = secrets
         self.transport = transport
+        from fireside_llm.providers import ProviderContext, discover_provider_plugins
+
+        self.plugin_context = ProviderContext(config=config, secrets=secrets, transport=transport)
+        self.plugins = discover_provider_plugins() if config.load_entry_points else {}
         self._adapters: dict[str, ProviderAdapter] = {}
         self._lock = threading.Lock()
 
@@ -68,7 +81,12 @@ class AdapterRegistry:
             "openai",
             "test",
             *(compatible_provider_name(c.name) for c in self.config.providers.compatible),
+            *self.plugins,
         ]
+
+    def has_key(self, provider: str) -> bool:
+        plugin = self.plugins.get(provider)
+        return (plugin is not None and not plugin.requires_key) or self.secrets.has(provider)
 
     def _build(self, provider: str) -> ProviderAdapter | None:
         if provider == "test":
@@ -86,7 +104,8 @@ class AdapterRegistry:
             for ep in self.config.providers.compatible:
                 if ep.name == name:
                     return OpenAICompatibleAdapter(ep, lambda n=name: self.secrets.get(n), transport=self.transport)
-        return None
+        plugin = self.plugins.get(provider)
+        return plugin.adapter_factory(self.plugin_context) if plugin is not None else None
 
     def __call__(self, provider: str) -> ProviderAdapter | None:
         with self._lock:
@@ -203,6 +222,8 @@ class Gateway:
                 retries={"tools": 0, "output": 1},
                 name=f"gateway.{p.value}",
             )
+            if output_schema is None:
+                agent.output_validator(_require_complete_text)
             result = await agent.run(prompt, message_history=history or None, model_settings=m.settings)
             output = result.output
         if m.usage is None:  # finish() 在会话退出时必然写入
@@ -313,8 +334,22 @@ def build_gateway(
         config = config.model_copy(update={"model": env_model})
     adapters = AdapterRegistry(config, secrets, transport=transport)
     catalog = ModelCatalog(
-        config.models, adapter_for=adapters, has_key=secrets.has, clock=clock, ttl_s=config.limits.availability_ttl_s
+        config.models,
+        adapter_for=adapters,
+        has_key=adapters.has_key,
+        clock=clock,
+        ttl_s=config.limits.availability_ttl_s,
     )
+    for name in adapters.plugins:
+        try:
+            adapter = adapters(name)
+            specs: list[ModelSpec] = adapter.list_models() if adapter is not None else []
+            if any(spec.provider != name or not spec.id.startswith(f"{name}:") for spec in specs):
+                raise ValueError("插件模型必须使用自己的提供方和名称前缀")
+            for spec in specs:
+                catalog.register(spec)
+        except Exception:  # noqa: BLE001 - 插件目录/构造失败不影响其它提供方
+            logger.exception("plugin model discovery failed: %s", name)
     router = Router(RoutingPolicy.from_config(config), catalog)
     ledger = UsageLedger(repos, transaction)
     if config.test.replay_path:

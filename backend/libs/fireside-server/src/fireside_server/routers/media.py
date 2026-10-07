@@ -9,6 +9,17 @@ from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse
 from fireside_kernel.errors import ErrorCode, PreconditionFailed
+from fireside_kernel.ids import (
+    ActId,
+    BindingId,
+    ChannelId,
+    EntityId,
+    FactId,
+    GenerationId,
+    MediaAssetId,
+    StylePresetId,
+    WorldId,
+)
 from fireside_media import AUTHOR_VIEW, MediaAsset, MediaView, Target, asset_to_dict
 from fireside_store import SqlRepositories
 from fireside_world.domain.model import Knowledge
@@ -71,7 +82,7 @@ class AssetPatch(BaseModel):
 
 
 class BindIn(BaseModel):
-    asset_id: str
+    asset_id: MediaAssetId
     target: dict[str, str]
     slot: Literal["cover", "scene", "bgm", "ambience", "gallery", "illustration"]
     knowledge: KnowledgeIn | None = None
@@ -89,21 +100,21 @@ class StyleIn(BaseModel):
     negative: str | None = None
     model: str | None = None
     options: dict[str, Any] = Field(default_factory=dict)
-    reference_asset_ids: list[str] = Field(default_factory=list)
+    reference_asset_ids: list[MediaAssetId] = Field(default_factory=list)
     is_default: bool = False
 
 
 class DefaultStyleIn(BaseModel):
-    style_preset_id: str | None = None
+    style_preset_id: StylePresetId | None = None
 
 
 class DraftIn(BaseModel):
     purpose: str
-    entity_id: str | None = None
-    act_id: str | None = None
+    entity_id: EntityId | None = None
+    act_id: ActId | None = None
     text: str | None = None
-    style_preset_id: str | None = None
-    include_fact_ids: list[str] = Field(default_factory=list)
+    style_preset_id: StylePresetId | None = None
+    include_fact_ids: list[FactId] = Field(default_factory=list)
     polish: bool = False
 
 
@@ -111,7 +122,7 @@ class GenerationIn(BaseModel):
     purpose: str
     prompt: dict[str, Any]
     draft: dict[str, Any] | None = None
-    style_preset_id: str | None = None
+    style_preset_id: StylePresetId | None = None
     model: str | None = None
     options: dict[str, Any] = Field(default_factory=dict)
     count: int = 1
@@ -131,7 +142,7 @@ def _k(k: KnowledgeIn | None) -> Knowledge | None:
 # ------------------------------------------------------------------ 资产
 @router.get("/worlds/{world_id}/media", operation_id="media_list")
 async def list_media(
-    world_id: str,
+    world_id: WorldId,
     kind: str | None = None,
     role: str | None = None,
     bound_to: str | None = None,
@@ -161,7 +172,7 @@ async def list_media(
 async def _upload(
     c: Container,
     assets: MediaAssetService,
-    world_id: str | None,
+    world_id: WorldId | None,
     file: UploadFile,
     role: str | None,
     title: str | None,
@@ -189,7 +200,7 @@ async def _upload(
 
 @router.post("/worlds/{world_id}/media", operation_id="media_upload")
 async def upload_world_media(
-    world_id: str,
+    world_id: WorldId,
     file: UploadFile = File(...),
     role: str | None = Form(None),
     title: str | None = Form(None),
@@ -216,7 +227,7 @@ async def upload_global_media(
 
 @router.get("/media/{asset_id}", operation_id="media_get")
 async def get_media(
-    asset_id: str,
+    asset_id: MediaAssetId,
     c: Container = Depends(get_container),
     assets: MediaAssetService = Depends(media_asset_service),
     view: View = Depends(view_dep),
@@ -227,7 +238,7 @@ async def get_media(
 
 @router.patch("/media/{asset_id}", operation_id="media_update")
 async def patch_media(
-    asset_id: str,
+    asset_id: MediaAssetId,
     body: AssetPatch,
     c: Container = Depends(get_container),
     assets: MediaAssetService = Depends(media_asset_service),
@@ -239,7 +250,7 @@ async def patch_media(
 
 @router.delete("/media/{asset_id}", status_code=204, operation_id="media_delete")
 async def delete_media(
-    asset_id: str,
+    asset_id: MediaAssetId,
     purge: bool = False,
     c: Container = Depends(get_container),
     assets: MediaAssetService = Depends(media_asset_service),
@@ -255,7 +266,7 @@ async def delete_media(
 
 @router.get("/media/{asset_id}/content", operation_id="media_content")
 async def media_content(
-    asset_id: str,
+    asset_id: MediaAssetId,
     variant: Literal["thumb", "medium"] | None = None,
     c: Container = Depends(get_container),
     assets: MediaAssetService = Depends(media_asset_service),
@@ -275,7 +286,7 @@ async def media_content(
 
 @router.get("/media/{asset_id}/references", operation_id="media_references")
 async def media_references(
-    asset_id: str,
+    asset_id: MediaAssetId,
     c: Container = Depends(get_container),
     assets: MediaAssetService = Depends(media_asset_service),
     _: View = Depends(author_view),
@@ -287,7 +298,7 @@ async def media_references(
 # ------------------------------------------------------------------ 绑定与槽位
 @router.get("/worlds/{world_id}/media/bindings", operation_id="media_bindings")
 async def list_bindings(
-    world_id: str,
+    world_id: WorldId,
     target: str,
     c: Container = Depends(get_container),
     bindings: MediaBindingService = Depends(media_binding_service),
@@ -299,7 +310,7 @@ async def list_bindings(
 
 @router.post("/worlds/{world_id}/media/bindings", status_code=201, operation_id="media_bind")
 async def bind(
-    world_id: str,
+    world_id: WorldId,
     body: BindIn,
     c: Container = Depends(get_container),
     bindings: MediaBindingService = Depends(media_binding_service),
@@ -318,7 +329,7 @@ async def bind(
 
 @router.patch("/media/bindings/{binding_id}/knowledge", operation_id="media_binding_knowledge")
 async def binding_knowledge(
-    binding_id: str,
+    binding_id: BindingId,
     body: BindingKnowledgeIn,
     c: Container = Depends(get_container),
     bindings: MediaBindingService = Depends(media_binding_service),
@@ -330,7 +341,7 @@ async def binding_knowledge(
 
 @router.delete("/media/bindings/{binding_id}", status_code=204, operation_id="media_unbind")
 async def unbind(
-    binding_id: str,
+    binding_id: BindingId,
     c: Container = Depends(get_container),
     bindings: MediaBindingService = Depends(media_binding_service),
     _: View = Depends(author_view),
@@ -342,8 +353,8 @@ async def unbind(
 
 @router.get("/channels/{channel_id}/slots", operation_id="media_slots")
 async def slots(
-    channel_id: str,
-    act: str | None = None,
+    channel_id: ChannelId,
+    act: ActId | None = None,
     c: Container = Depends(get_container),
     bindings: MediaBindingService = Depends(media_binding_service),
     view: View = Depends(view_dep),
@@ -359,7 +370,7 @@ async def slots(
 
 @router.get("/facts/{fact_id}/illustrations", operation_id="media_illustrations")
 async def illustrations(
-    fact_id: str,
+    fact_id: FactId,
     c: Container = Depends(get_container),
     bindings: MediaBindingService = Depends(media_binding_service),
     view: View = Depends(view_dep),
@@ -371,7 +382,7 @@ async def illustrations(
 # ------------------------------------------------------------------ 画风
 @router.get("/worlds/{world_id}/style-presets", operation_id="media_styles")
 async def list_styles(
-    world_id: str,
+    world_id: WorldId,
     c: Container = Depends(get_container),
     styles: StylePresetService = Depends(style_preset_service),
     _: View = Depends(author_view),
@@ -382,7 +393,7 @@ async def list_styles(
 
 @router.post("/worlds/{world_id}/style-presets", status_code=201, operation_id="media_styles_create")
 async def create_style(
-    world_id: str,
+    world_id: WorldId,
     body: StyleIn,
     c: Container = Depends(get_container),
     styles: StylePresetService = Depends(style_preset_service),
@@ -394,7 +405,7 @@ async def create_style(
 
 @router.patch("/style-presets/{preset_id}", operation_id="media_styles_update")
 async def update_style(
-    preset_id: str,
+    preset_id: StylePresetId,
     body: dict[str, Any],
     c: Container = Depends(get_container),
     styles: StylePresetService = Depends(style_preset_service),
@@ -406,7 +417,7 @@ async def update_style(
 
 @router.delete("/style-presets/{preset_id}", status_code=204, operation_id="media_styles_delete")
 async def delete_style(
-    preset_id: str,
+    preset_id: StylePresetId,
     c: Container = Depends(get_container),
     styles: StylePresetService = Depends(style_preset_service),
     _: View = Depends(author_view),
@@ -418,7 +429,7 @@ async def delete_style(
 
 @router.put("/worlds/{world_id}/style-presets/default", operation_id="media_styles_default")
 async def default_style(
-    world_id: str,
+    world_id: WorldId,
     body: DefaultStyleIn,
     c: Container = Depends(get_container),
     styles: StylePresetService = Depends(style_preset_service),
@@ -432,7 +443,7 @@ async def default_style(
 # ------------------------------------------------------------------ 描述与生成
 @router.post("/worlds/{world_id}/media/prompt-draft", operation_id="media_draft")
 async def prompt_draft(
-    world_id: str,
+    world_id: WorldId,
     body: DraftIn,
     c: Container = Depends(get_container),
     compose: MediaComposeService = Depends(media_compose_service),
@@ -454,7 +465,7 @@ async def prompt_draft(
 
 @router.post("/worlds/{world_id}/media/generations", operation_id="media_generate")
 async def generate(
-    world_id: str,
+    world_id: WorldId,
     body: GenerationIn,
     c: Container = Depends(get_container),
     generations: GenerationService = Depends(generation_service),
@@ -466,6 +477,7 @@ async def generate(
                 await generations.quote_generation(
                     world_id=world_id,
                     purpose=body.purpose,
+                    prompt=body.prompt,
                     options=body.options,
                     count=body.count,
                     style_preset_id=body.style_preset_id,
@@ -492,7 +504,7 @@ async def generate(
 
 @router.get("/worlds/{world_id}/media/generations", operation_id="media_generations")
 async def list_generations(
-    world_id: str,
+    world_id: WorldId,
     status: str | None = None,
     cursor: str | None = None,
     limit: int = 50,
@@ -507,7 +519,7 @@ async def list_generations(
 
 @router.get("/media/generations/{job_id}", operation_id="media_generation_get")
 async def get_generation(
-    job_id: str,
+    job_id: GenerationId,
     c: Container = Depends(get_container),
     generations: GenerationService = Depends(generation_service),
     _: View = Depends(author_view),
@@ -518,7 +530,7 @@ async def get_generation(
 
 @router.post("/media/generations/{job_id}/cancel", operation_id="media_generation_cancel")
 async def cancel_generation(
-    job_id: str,
+    job_id: GenerationId,
     c: Container = Depends(get_container),
     generations: GenerationService = Depends(generation_service),
     _: View = Depends(author_view),

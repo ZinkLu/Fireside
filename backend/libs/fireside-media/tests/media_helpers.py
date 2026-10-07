@@ -116,9 +116,11 @@ class FakeMediaGateway:
 class FakeQuoter:
     def __init__(self) -> None:
         self.calls: list[tuple] = []
+        self.character_counts: list[int | None] = []
 
-    async def quote(self, purpose, options, count, ctx):
+    async def quote(self, purpose, options, count, ctx, *, characters=None):
         self.calls.append((purpose, dict(options), count, ctx))
+        self.character_counts.append(characters)
         line = {
             "purpose": str(purpose),
             "model": ctx.model_override or "test:image",

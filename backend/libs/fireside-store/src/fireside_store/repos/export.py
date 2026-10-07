@@ -5,7 +5,8 @@ from __future__ import annotations
 import logging
 
 from fireside_export.domain.job import ExportJob, ExportStatus
-from sqlalchemy import select, update
+from fireside_kernel.ids import ExportId
+from sqlalchemy import delete, select, update
 
 from fireside_store.entities.transfer import ExportEntity
 from fireside_store.orm.repository import BaseEntityRepository
@@ -18,7 +19,7 @@ class SqlExportJobRepository(BaseEntityRepository[ExportEntity]):
         await self._add_entity(ExportEntity.from_domain(job))
         logger.debug("export job added id=%s status=%s", job.id, job.status)
 
-    async def get(self, job_id: str) -> ExportJob | None:
+    async def get(self, job_id: ExportId) -> ExportJob | None:
         row = (await self._execute(select(ExportEntity.data).where(ExportEntity.id == job_id))).scalar_one_or_none()
         return row
 
@@ -36,6 +37,10 @@ class SqlExportJobRepository(BaseEntityRepository[ExportEntity]):
             stmt = stmt.where(ExportEntity.status == status)
         rows = await self._execute(stmt.order_by(ExportEntity.created_at.desc(), ExportEntity.id.desc()).limit(limit))
         return list(rows.scalars())
+
+    async def delete(self, job_id: ExportId) -> None:
+        await self._execute(delete(ExportEntity).where(ExportEntity.id == job_id))
+        logger.info("export job deleted id=%s", job_id)
 
 
 __all__ = ["SqlExportJobRepository"]

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, Request, Response
 from fireside_access import capabilities
+from fireside_kernel.ids import ChannelId, InviteId, SeatId
 from pydantic import BaseModel
 
 from fireside_server.container import Container
@@ -30,7 +31,7 @@ router = APIRouter(tags=["access"])
 
 
 class InviteIn(BaseModel):
-    seat_id: str
+    seat_id: SeatId
     expires_in_days: int | None = None
 
 
@@ -67,7 +68,7 @@ async def me(
 
 @router.post("/channels/{channel_id}/invites", status_code=201, operation_id="access_invite")
 async def create_invite(
-    channel_id: str,
+    channel_id: ChannelId,
     body: InviteIn,
     c: Container = Depends(get_container),
     invites: InviteService = Depends(invite_service),
@@ -96,7 +97,7 @@ async def claim(
 
 @router.delete("/invites/{invite_id}", status_code=204, operation_id="access_invite_delete")
 async def revoke(
-    invite_id: str,
+    invite_id: InviteId,
     c: Container = Depends(get_container),
     invites: InviteService = Depends(invite_service),
     _: View = Depends(author_view),

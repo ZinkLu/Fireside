@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import shutil
 import sqlite3
+import tempfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from importlib import resources
@@ -21,6 +23,7 @@ from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from fireside_kernel.clock import Clock
+from fireside_kernel.errors import ValidationError
 from fireside_kernel.events import EventBus
 from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -142,13 +145,19 @@ class Database:
     def _backup_sync(self, to: str | Path | None = None) -> Path:
         ts = datetime.now(UTC).strftime("%Y%m%d%H%M%S%f")
         target = Path(to) if to else Path(f"{self.path}.bak-{ts}")
-        if target.exists():
-            target.unlink()
+        if target.resolve() == self.path.resolve():
+            raise ValidationError("备份文件不能是当前数据库")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".database-backup-", delete=False) as handle:
+            temporary = Path(handle.name)
+        temporary.unlink()  # SQLite VACUUM INTO requires a missing or empty destination.
         conn = self._connect()
         try:
-            conn.execute("VACUUM INTO ?", (str(target),))
+            conn.execute("VACUUM INTO ?", (str(temporary),))
+            os.replace(temporary, target)
         finally:
             conn.close()
+            temporary.unlink(missing_ok=True)
         logger.info("database backed up to %s", target)
         if to is None:
             base = self.path
@@ -161,16 +170,48 @@ class Database:
         return await asyncio.to_thread(self._backup_sync, to)
 
     async def restore(self, source: str | Path) -> None:
+        source = Path(source).expanduser().resolve()
+        await asyncio.to_thread(self.validate_source, source)
+        if source == self.path.resolve():
+            raise ValidationError("恢复文件不能是当前数据库")
         await self.engine.dispose()
 
         def _restore() -> None:
-            self._backup_sync()
-            shutil.copyfile(source, self.path)
+            if self.path.exists():
+                self._backup_sync()
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=self.path.parent, prefix=".restore-", delete=False) as handle:
+                temporary = Path(handle.name)
+            try:
+                shutil.copyfile(source, temporary)
+                os.replace(temporary, self.path)
+            finally:
+                temporary.unlink(missing_ok=True)
             for suffix in ("-wal", "-shm"):
                 Path(str(self.path) + suffix).unlink(missing_ok=True)
 
         await asyncio.to_thread(_restore)
         logger.info("database restored from %s", source)
+
+    def validate_source(self, source: str | Path) -> None:
+        """只读验证源库；任何无效文件都在修改当前库之前拒绝。"""
+        path = Path(source).expanduser().resolve()
+        if not path.is_file():
+            raise ValidationError("备份数据库不存在")
+        try:
+            with sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True) as conn:
+                problems = [row[0] for row in conn.execute("PRAGMA integrity_check") if row[0] != "ok"]
+                problems.extend(f"foreign key: {tuple(row)}" for row in conn.execute("PRAGMA foreign_key_check"))
+                row = conn.execute("SELECT version_num FROM alembic_version").fetchone()
+            if problems or row is None:
+                raise ValidationError("备份数据库完整性检查未通过")
+            script = ScriptDirectory.from_config(alembic_config(self.path))
+            if script.get_revision(row[0]) is None:
+                raise ValidationError("备份数据库版本不受支持")
+        except ValidationError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - 不回显备份内容，只报告源库不可用
+            raise ValidationError("无法读取备份数据库，或其版本不受支持") from exc
 
     def _integrity_sync(self) -> list[str]:
         conn = self._connect()

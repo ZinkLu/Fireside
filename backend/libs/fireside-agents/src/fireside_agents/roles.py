@@ -15,7 +15,7 @@ from pathlib import Path
 from fireside_llm import CallContext, Gateway
 
 from fireside_agents.config import AgentsConfig
-from fireside_agents.contracts import SeatInfo, TurnHints
+from fireside_agents.contracts import SeatInfo, TurnHints, participating_cast_text
 from fireside_agents.instance import AgentInstance, InstanceResult
 from fireside_agents.model import AgentProfile, AgentTemplate
 from fireside_agents.monologue import InnerContext, InnerVoice
@@ -68,12 +68,20 @@ class ActorInstance(AgentInstance):
             for line in (
                 persona_line,
                 "只根据下面'你知道的'和'你记得的'行动；你不知道的事，你就是不知道。不要替别人说话或行动。",
-                "【本幕】里署你名字的是你自己已经说过、做过的：从那之后接着演，不要把说过的话、做过的事再来一遍。",
-                f"你此刻身处：{hints.scope_label}。",
-                "输出你这一回合说的话（speech）和 / 或做的事（action）。",
+                "【本幕】按顺序标明事件类型与场合；署你名字的台词、动作是你已经说过、做过的，从那之后接着演。",
+                "导演指令是意图和建议，不是已经发生的动作；不要每回合重演同一段指令。"
+                "若指令与最新已发生的动作冲突，保留意图并从当前局面继续，不重置物件位置或人物行动。",
+                "台词是说话人的说法或承诺，不等于其中的事已经发生；私下交流不当成当众说过。",
+                "独白只是念头，包括猜测、误解和心理比喻；可以据此表达态度或决定下一步，"
+                "但不能仅凭念头改变已经发生的动作、人物位置或物件状态，仍须依据可见事件续接。",
+                f"当前交流范围：{hints.scope_label}。",
+                "输出你这一回合说的话（speech）和 / 或做的事（action）。"
+                "speech 只写角色实际说出口的内容；未说出口的动作、姿态和舞台说明写入 action。"
+                "同一回合内的变化按先后写清，行动的起点、经过与结果要彼此相容。",
                 "如果你的言行确立了一件会约束之后剧情的事，可以在 structured 里用实体 id 写成三元组。" + PREDICATE_HINT,
                 (
-                    "如果你想与某些在场的人私下说话，可以在 request_sub_channel 里申请（只能申请，不能自己开）。"
+                    "如果你想与本幕参与角色中的某些人私下说话，"
+                    "可以在 request_sub_channel 里申请（只能申请，不能自己开）。"
                     if hints.allow_private_request
                     else "不要申请私下说话。"
                 ),
@@ -99,7 +107,7 @@ class ActorInstance(AgentInstance):
         present = "、".join(f"{p.name}（席位 {p.seat_id}）" for p in hints.present)
         lens = hints.lens
         recent_inner = tuple(await lens.recent_inner(3)) if lens is not None else ()
-        moment = f"{hints.scope_label}；在场：{present or '只有你'}"
+        moment = f"当前交流范围：{hints.scope_label}。\n{participating_cast_text(present)}"
         inner_ctx = InnerContext(
             name=seat.name,
             persona=seat.persona,
@@ -126,7 +134,7 @@ class ActorInstance(AgentInstance):
             for part in (
                 context_text,
                 f"你心里刚闪过的念头：{pre_thought}" if pre_thought else "",
-                f"在场的人：{present}" if present else "",
+                participating_cast_text(present) if present else "",
                 "实体：" + "；".join(hints.entity_index) if hints.entity_index else "",
                 "轮到你了。",
             )
@@ -144,6 +152,9 @@ class DirectorInstance(AgentInstance):
         "你是导演。根据本幕方向，给指定的一位演员写一段幕前指令：只写梗概与意图（他想要什么、可以怎么做），"
         "绝不写台词；不要透露给其他演员的指令；占位符（如'必须有人背叛'）缺省不指派给具体的人。"
         "给你的设定与经过只是这位演员知道、看见的；不要替他补上他不知道的事实或别人心里的事。"
+        "续接前幕已发生的事；历史窗口被省略不代表演员不知道，不把已披露或已承诺的事重置为首次发生。"
+        "人物台词中的自述只代表该人物的说法，不当作已核实事实；已给的生效设定优先。"
+        "执行范围只供你规划指令，不把调度说明或系统约束写给角色。"
     )
 
     async def instruct(
@@ -200,8 +211,13 @@ class SummarizerInstance(AgentInstance):
             "'他咳嗽了一声'不约束）。每条给出 gate1_reason 与证据事件 id，可选三元组。" + PREDICATE_HINT,
             "另外列出 facts_invoked：本幕里哪些既有设定实际起了作用（用设定 id）。",
             "不要输出归属层与知晓者——那由系统根据出处计算。",
-            "candidates 的陈述只写证据事件里当众说出、做出的事：知晓者按证据事件的受众计算，"
-            "把某人没说出口的秘密写进陈述，就等于让在场的人都知道了。",
+            "每条事件给出原文与来源元信息：按 author_seat_id / author_entity_id 区分作者，同名角色也不能混用；"
+            "区分作者直接自述与转述、引文：直接自述中的第一人称归于作者，引文中的第一人称按原文指代，"
+            "不要把甲的经历写成乙的经历。",
+            "candidates 可以来自主场或私下事件，但只写证据实际支持的内容。台词里的自述先记为该人物的说法；"
+            "承诺、打算不等于已经完成，导演指令不等于已经发生；没有其他证据支持时不要改写成客观事实。",
+            "场合不等于受众：知晓者按证据事件的 audience_seat_ids 计算。只引用真正支持该陈述的事件，"
+            "不要混入无关的公开事件扩大知晓范围，也不要把既有秘密或没说出口的念头补进候选。",
         ]
     )
 

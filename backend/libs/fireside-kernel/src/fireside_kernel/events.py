@@ -13,7 +13,28 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, ClassVar, Protocol, TypeVar
 
-from fireside_kernel.ids import new_id
+from fireside_kernel.ids import (
+    ActId,
+    BindingId,
+    BranchId,
+    CandidateId,
+    ChannelId,
+    ConflictId,
+    EntityId,
+    EventId,
+    ExportId,
+    FactId,
+    GenerationId,
+    ImportId,
+    MediaAssetId,
+    ReminderId,
+    RunId,
+    SeatId,
+    SubChannelId,
+    TerminationId,
+    WorldId,
+    new_id,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -33,106 +54,106 @@ Unsubscribe = Callable[[], None]
 @dataclass(frozen=True, kw_only=True)
 class ChannelCreated(DomainEvent):
     name: ClassVar[str] = "channel.created"
-    channel_id: str
-    world_id: str
+    channel_id: ChannelId
+    world_id: WorldId
 
 
 @dataclass(frozen=True, kw_only=True)
 class ActOpened(DomainEvent):
     name: ClassVar[str] = "act.opened"
-    channel_id: str
-    branch_id: str
-    act_id: str
+    channel_id: ChannelId
+    branch_id: BranchId
+    act_id: ActId
     reason: str = "rehearsal"  # rehearsal | tidy
 
 
 @dataclass(frozen=True, kw_only=True)
 class ActCommitted(DomainEvent):
     name: ClassVar[str] = "act.committed"
-    channel_id: str
-    branch_id: str
-    act_id: str
+    channel_id: ChannelId
+    branch_id: BranchId
+    act_id: ActId
 
 
 @dataclass(frozen=True, kw_only=True)
 class ActDiscarded(DomainEvent):
     name: ClassVar[str] = "act.discarded"
-    channel_id: str
-    branch_id: str
-    act_id: str
+    channel_id: ChannelId
+    branch_id: BranchId
+    act_id: ActId
 
 
 @dataclass(frozen=True, kw_only=True)
 class BranchCreated(DomainEvent):
     name: ClassVar[str] = "branch.created"
-    channel_id: str
-    branch_id: str
-    forked_from_act_id: str | None = None
+    channel_id: ChannelId
+    branch_id: BranchId
+    forked_from_act_id: ActId | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
 class BranchUpdated(DomainEvent):
     name: ClassVar[str] = "branch.updated"
-    channel_id: str
-    branch_id: str
+    channel_id: ChannelId
+    branch_id: BranchId
 
 
 @dataclass(frozen=True, kw_only=True)
 class CanonChanged(DomainEvent):
     name: ClassVar[str] = "canon.changed"
-    channel_id: str
-    branch_id: str
+    channel_id: ChannelId
+    branch_id: BranchId
 
 
 # ---------------------------------------------------------------- rehearsal
 @dataclass(frozen=True, kw_only=True)
 class RunStarted(DomainEvent):
     name: ClassVar[str] = "run.started"
-    channel_id: str
-    branch_id: str
-    act_id: str
-    run_id: str
+    channel_id: ChannelId
+    branch_id: BranchId
+    act_id: ActId
+    run_id: RunId
 
 
 @dataclass(frozen=True, kw_only=True)
 class RunProgressed(DomainEvent):
     name: ClassVar[str] = "run.progress"
-    channel_id: str
-    branch_id: str
-    act_id: str
-    run_id: str
+    channel_id: ChannelId
+    branch_id: BranchId
+    act_id: ActId
+    run_id: RunId
     phase_index: int
     phase_scope: str
     round: int
-    seat_id: str | None
+    seat_id: SeatId | None
 
 
 @dataclass(frozen=True, kw_only=True)
 class RunAwaitingHuman(DomainEvent):
     name: ClassVar[str] = "run.awaiting_human"
-    channel_id: str
-    branch_id: str
-    act_id: str
-    run_id: str
-    seat_id: str
+    channel_id: ChannelId
+    branch_id: BranchId
+    act_id: ActId
+    run_id: RunId
+    seat_id: SeatId
 
 
 @dataclass(frozen=True, kw_only=True)
 class RunSucceeded(DomainEvent):
     name: ClassVar[str] = "run.succeeded"
-    channel_id: str
-    branch_id: str
-    act_id: str
-    run_id: str
+    channel_id: ChannelId
+    branch_id: BranchId
+    act_id: ActId
+    run_id: RunId
 
 
 @dataclass(frozen=True, kw_only=True)
 class RunFailed(DomainEvent):
     name: ClassVar[str] = "run.failed"
-    channel_id: str
-    branch_id: str
-    act_id: str
-    run_id: str
+    channel_id: ChannelId
+    branch_id: BranchId
+    act_id: ActId
+    run_id: RunId
     error_code: str
     stage: str = "perform"
 
@@ -140,106 +161,106 @@ class RunFailed(DomainEvent):
 @dataclass(frozen=True, kw_only=True)
 class RunCancelled(DomainEvent):
     name: ClassVar[str] = "run.cancelled"
-    channel_id: str
-    branch_id: str
-    act_id: str
-    run_id: str
+    channel_id: ChannelId
+    branch_id: BranchId
+    act_id: ActId
+    run_id: RunId
 
 
 @dataclass(frozen=True, kw_only=True)
 class SummaryReady(DomainEvent):
     name: ClassVar[str] = "summary.ready"
-    channel_id: str
-    act_id: str
+    channel_id: ChannelId
+    act_id: ActId
 
 
 # ---------------------------------------------------------------- channel
 @dataclass(frozen=True, kw_only=True)
 class EventAppended(DomainEvent):
     name: ClassVar[str] = "event.appended"
-    channel_id: str
-    act_id: str
-    event_id: str
-    sub_channel_id: str | None
-    audience_seat_ids: tuple[str, ...]
-    run_id: str | None = None
+    channel_id: ChannelId
+    act_id: ActId
+    event_id: EventId
+    sub_channel_id: SubChannelId | None
+    audience_seat_ids: tuple[SeatId, ...]
+    run_id: RunId | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
 class SubChannelOpened(DomainEvent):
     name: ClassVar[str] = "subchannel.opened"
-    channel_id: str
-    act_id: str
-    sub_channel_id: str
-    member_seat_ids: tuple[str, ...]
+    channel_id: ChannelId
+    act_id: ActId
+    sub_channel_id: SubChannelId
+    member_seat_ids: tuple[SeatId, ...]
 
 
 @dataclass(frozen=True, kw_only=True)
 class SubChannelClosed(DomainEvent):
     name: ClassVar[str] = "subchannel.closed"
-    channel_id: str
-    act_id: str
-    sub_channel_id: str
-    member_seat_ids: tuple[str, ...]
-    summary_event_id: str | None = None
-    summary_audience_seat_ids: tuple[str, ...] = ()
+    channel_id: ChannelId
+    act_id: ActId
+    sub_channel_id: SubChannelId
+    member_seat_ids: tuple[SeatId, ...]
+    summary_event_id: EventId | None = None
+    summary_audience_seat_ids: tuple[SeatId, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
 class SeatChanged(DomainEvent):
     name: ClassVar[str] = "seat.changed"
-    channel_id: str
-    seat_id: str
+    channel_id: ChannelId
+    seat_id: SeatId
 
 
 # ---------------------------------------------------------------- curation / world
 @dataclass(frozen=True, kw_only=True)
 class CandidateDecided(DomainEvent):
     name: ClassVar[str] = "candidate.decided"
-    channel_id: str
-    act_id: str
-    candidate_id: str
+    channel_id: ChannelId
+    act_id: ActId
+    candidate_id: CandidateId
     status: str
 
 
 @dataclass(frozen=True, kw_only=True)
 class ConflictResolved(DomainEvent):
     name: ClassVar[str] = "conflict.resolved"
-    channel_id: str
-    act_id: str
-    conflict_id: str
+    channel_id: ChannelId
+    act_id: ActId
+    conflict_id: ConflictId
     choice: str
 
 
 @dataclass(frozen=True, kw_only=True)
 class FactCreated(DomainEvent):
     name: ClassVar[str] = "fact.created"
-    world_id: str
-    fact_id: str
+    world_id: WorldId
+    fact_id: FactId
     layer: str
-    channel_id: str | None
+    channel_id: ChannelId | None
     knowledge_scope: str
-    known_by: tuple[str, ...] = ()
+    known_by: tuple[EntityId, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
 class FactTerminated(DomainEvent):
     name: ClassVar[str] = "fact.terminated"
-    world_id: str
-    fact_id: str
-    termination_id: str
-    channel_id: str | None
+    world_id: WorldId
+    fact_id: FactId
+    termination_id: TerminationId
+    channel_id: ChannelId | None
     knowledge_scope: str
-    known_by: tuple[str, ...] = ()
+    known_by: tuple[EntityId, ...] = ()
 
 
 # ---------------------------------------------------------------- insight
 @dataclass(frozen=True, kw_only=True)
 class ReminderRaised(DomainEvent):
     name: ClassVar[str] = "reminder.raised"
-    channel_id: str
-    act_id: str
-    reminder_id: str
+    channel_id: ChannelId
+    act_id: ActId
+    reminder_id: ReminderId
 
 
 # ---------------------------------------------------------------- llm / mediagen
@@ -248,11 +269,11 @@ class UsageRecorded(DomainEvent):
     name: ClassVar[str] = "usage.updated"
     cost_usd_micros: int
     modality: str = "text"
-    world_id: str | None = None
-    channel_id: str | None = None
-    branch_id: str | None = None
-    act_id: str | None = None
-    run_id: str | None = None
+    world_id: WorldId | None = None
+    channel_id: ChannelId | None = None
+    branch_id: BranchId | None = None
+    act_id: ActId | None = None
+    run_id: RunId | None = None
     job_id: str | None = None
 
 
@@ -260,18 +281,18 @@ class UsageRecorded(DomainEvent):
 @dataclass(frozen=True, kw_only=True)
 class ExportReady(DomainEvent):
     name: ClassVar[str] = "export.ready"
-    export_id: str
+    export_id: ExportId
     kind: str
     status: str = "ready"
-    world_id: str | None = None
-    channel_id: str | None = None
+    world_id: WorldId | None = None
+    channel_id: ChannelId | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
 class ImportProgressed(DomainEvent):
     name: ClassVar[str] = "import.progress"
-    import_id: str
-    world_id: str | None
+    import_id: ImportId
+    world_id: WorldId | None
     done: int
     total: int
     stage: str
@@ -281,40 +302,44 @@ class ImportProgressed(DomainEvent):
 @dataclass(frozen=True, kw_only=True)
 class MediaAssetCreated(DomainEvent):
     name: ClassVar[str] = "media.created"
-    world_id: str | None
-    asset_id: str
+    world_id: WorldId | None
+    asset_id: MediaAssetId
 
 
 @dataclass(frozen=True, kw_only=True)
 class MediaAssetUpdated(DomainEvent):
     name: ClassVar[str] = "media.updated"
-    world_id: str | None
-    asset_id: str
+    world_id: WorldId | None
+    asset_id: MediaAssetId
 
 
 @dataclass(frozen=True, kw_only=True)
 class MediaAssetArchived(DomainEvent):
     name: ClassVar[str] = "media.archived"
-    world_id: str | None
-    asset_id: str
+    world_id: WorldId | None
+    asset_id: MediaAssetId
 
 
 @dataclass(frozen=True, kw_only=True)
 class MediaBindingChanged(DomainEvent):
     name: ClassVar[str] = "binding.changed"
-    world_id: str
+    world_id: WorldId
     target_kind: str
     target_id: str
     slot: str
-    old_binding_id: str | None = None
-    new_binding_id: str | None = None
+    old_binding_id: BindingId | None = None
+    new_binding_id: BindingId | None = None
+    old_knowledge_scope: str | None = None
+    old_known_by: tuple[EntityId, ...] = ()
+    new_knowledge_scope: str | None = None
+    new_known_by: tuple[EntityId, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
 class GenerationProgressed(DomainEvent):
     name: ClassVar[str] = "generation.progress"
-    world_id: str
-    job_id: str
+    world_id: WorldId
+    job_id: GenerationId
     status: str
     stage: str
     done: int = 0
@@ -324,23 +349,23 @@ class GenerationProgressed(DomainEvent):
 @dataclass(frozen=True, kw_only=True)
 class GenerationSucceeded(DomainEvent):
     name: ClassVar[str] = "generation.succeeded"
-    world_id: str
-    job_id: str
+    world_id: WorldId
+    job_id: GenerationId
 
 
 @dataclass(frozen=True, kw_only=True)
 class GenerationFailed(DomainEvent):
     name: ClassVar[str] = "generation.failed"
-    world_id: str
-    job_id: str
+    world_id: WorldId
+    job_id: GenerationId
     error_code: str
 
 
 @dataclass(frozen=True, kw_only=True)
 class GenerationCancelled(DomainEvent):
     name: ClassVar[str] = "generation.cancelled"
-    world_id: str
-    job_id: str
+    world_id: WorldId
+    job_id: GenerationId
 
 
 # ---------------------------------------------------------------- 收集与总线

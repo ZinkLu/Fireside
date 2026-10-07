@@ -7,16 +7,20 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Sequence
+from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING
 
 from fireside_agents import AgentHost
 from fireside_agents.contracts import SeatInfo, StateDigest, TurnHints
 from fireside_agents.outputs import triple_dict
 from fireside_channel.domain.model import Event
-from fireside_channel.domain.ports import ChannelRepository
+from fireside_channel.domain.ports import ChannelRepository, SeatRepository
 from fireside_ioc import BaseService
+from fireside_kernel.errors import NotFound, ValidationError
+from fireside_kernel.ids import ChannelId, EntityId, EventId, FactId, SeatId, SubChannelId
 from fireside_kernel.triple import Triple
 from fireside_llm import CallContext
 from fireside_timeline.domain.ports import ActRepository
@@ -42,6 +46,36 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True, kw_only=True)
+class _SummaryEventSource:
+    seq: int
+    kind: str
+    author_kind: str
+    author_seat_id: SeatId | None
+    author_entity_id: EntityId | None
+    author_name: str | None
+    sub_channel_id: SubChannelId | None
+    sub_channel_kind: str | None
+    audience_seat_ids: tuple[SeatId, ...]
+
+
+def _summary_event_line(event: Event, name: str | None, entity_id: EntityId | None) -> str:
+    """元数据与原文分别渲染；主场位置不代表全员可见，受众仍以写入快照为准。"""
+    source = _SummaryEventSource(
+        seq=event.seq,
+        kind=event.kind,
+        author_kind=event.author.kind,
+        author_seat_id=event.author.seat_id,
+        author_entity_id=entity_id,
+        author_name=name,
+        sub_channel_id=event.sub_channel_id,
+        sub_channel_kind=event.sub_channel_kind,
+        audience_seat_ids=event.audience_seat_ids,
+    )
+    metadata = json.dumps(asdict(source), ensure_ascii=False, separators=(",", ":"))
+    return f"[{event.id}] {metadata}\n原文：{event.content.text}"
+
+
 class _Hosted(BaseService):
     """按 ``CallContext`` 从 ``AgentHost`` 取实例；作者镜头的仓储由容器注入。"""
 
@@ -52,6 +86,12 @@ class _Hosted(BaseService):
     channels: ChannelRepository
     entities: EntityRepository
     world_query_service: WorldQueryService
+
+    @staticmethod
+    def _channel_id(ctx: CallContext) -> ChannelId:
+        if ctx.channel_id is None:
+            raise ValidationError("模型调用缺少剧本归因")
+        return ctx.channel_id
 
     def _author_lens(self, ctx: CallContext, *, recipient: SeatInfo | None = None) -> RepoAuthorLens | None:
         if not ctx.channel_id or not ctx.act_id:
@@ -71,7 +111,7 @@ class HostedActorAgent(_Hosted):
     async def take_turn(
         self, ctx: HydratedContext, seat: SeatInfo, hints: TurnHints, attribution: CallContext
     ) -> TurnResult:
-        instance = await self.host.actor(attribution.channel_id or "", seat.seat_id)
+        instance = await self.host.actor(self._channel_id(attribution), seat.seat_id)
         res = await instance.take_turn(ctx.as_text(), seat, hints, attribution)
         out = res.output
         speech = (out.speech or "").strip() or None
@@ -93,20 +133,20 @@ class HostedDirectorAgent(_Hosted):
     async def instruct(
         self, direction: Direction, digest: StateDigest, seat: SeatInfo, attribution: CallContext
     ) -> str:
-        inst = await self.host.director(attribution.channel_id or "")
+        inst = await self.host.director(self._channel_id(attribution))
         placeholders = "；".join(p.function for p in direction.placeholders)
         # 指令会进收令者的 context：工具按收令者收窄（INV-1）
         deps = self.host.deps(inst, attribution, author_lens=self._author_lens(attribution, recipient=seat))
-        return await inst.instruct(direction.text, placeholders, digest.as_text(), seat, deps)
+        return await inst.instruct(direction.text, placeholders, digest.director_text(), seat, deps)
 
-    async def pick_next(self, digest: StateDigest, candidates: Sequence[SeatInfo], attribution: CallContext) -> str:
+    async def pick_next(self, digest: StateDigest, candidates: Sequence[SeatInfo], attribution: CallContext) -> SeatId:
         if len(candidates) == 1:
             return candidates[0].seat_id
-        inst = await self.host.director(attribution.channel_id or "")
+        inst = await self.host.director(self._channel_id(attribution))
         try:
             picked = await inst.pick_next(digest.as_text(), candidates, self.host.deps(inst, attribution))
             if picked in {c.seat_id for c in candidates}:
-                return picked
+                return SeatId(picked)
         except Exception:  # noqa: BLE001 - 选人失败退回轮流
             logger.warning("director pick_next failed; falling back to first candidate", exc_info=True)
         return candidates[0].seat_id
@@ -114,11 +154,13 @@ class HostedDirectorAgent(_Hosted):
 
 class HostedNarratorAgent(_Hosted):
     async def narrate(self, kind: str, source_text: str, digest: StateDigest, attribution: CallContext) -> str:
-        inst = await self.host.narrator(attribution.channel_id or "")
+        inst = await self.host.narrator(self._channel_id(attribution))
         return await inst.narrate(kind, source_text, digest.as_text(), self.host.deps(inst, attribution))
 
 
 class HostedSummaryAgent(_Hosted):
+    seats: SeatRepository
+
     async def summarize(
         self,
         direction: Direction | None,
@@ -127,19 +169,38 @@ class HostedSummaryAgent(_Hosted):
         digest: StateDigest,
         attribution: CallContext,
     ) -> Summary:
-        inst = await self.host.summarizer(attribution.channel_id or "")
-        ev_lines = [f"[{e.id}] {getattr(e, 'speaker', '') or ''}{e.kind}: {e.content.text}" for e in events]
+        channel_id = self._channel_id(attribution)
+        inst = await self.host.summarizer(channel_id)
+        channel = await self.channels.get(channel_id)
+        if channel is None:
+            raise NotFound("channel", channel_id)
+        # digest.cast 只包含此刻在场者；较早发言后离场的角色也必须可追溯。
+        seats = {s.id: s for s in await self.seats.by_channel(channel_id)}
+        entities = {e.id: e for e in await self.entities.by_ids([s.entity_id for s in seats.values() if s.entity_id])}
+        ev_lines = []
+        for event in events:
+            seat = seats.get(event.author.seat_id) if event.author.seat_id else None
+            entity = entities.get(seat.entity_id) if seat and seat.entity_id else None
+            if event.author.kind == "driver" or (event.author.kind == "seat" and seat and seat.role == "driver"):
+                name = channel.permissions.driver_label
+            elif event.author.kind == "system":
+                name = "系统"
+            else:
+                name = entity.name if entity else None
+            ev_lines.append(_summary_event_line(event, name, entity.id if entity else None))
         fact_lines = [f"[{f.id}] {f.statement}" for f in facts]
         deps = self.host.deps(inst, attribution, author_lens=self._author_lens(attribution))
         res = await inst.summarize(direction.text if direction else "", ev_lines, fact_lines, digest.entity_index, deps)
         out, trace = res.output, res.trace
         return Summary(
             achievement=tuple(
-                Achievement(goal=a.goal, status=a.status, evidence_event_ids=tuple(a.evidence_event_ids))
+                Achievement(
+                    goal=a.goal, status=a.status, evidence_event_ids=tuple(EventId(i) for i in a.evidence_event_ids)
+                )
                 for a in out.achievement
             ),
             deviations=tuple(
-                Deviation(kind=d.kind, text=d.text, evidence_event_ids=tuple(d.evidence_event_ids))
+                Deviation(kind=d.kind, text=d.text, evidence_event_ids=tuple(EventId(i) for i in d.evidence_event_ids))
                 for d in out.deviations
             ),
             candidates=tuple(
@@ -147,11 +208,11 @@ class HostedSummaryAgent(_Hosted):
                     statement=c.statement,
                     structured=Triple.from_dict(triple_dict(c.structured)),
                     gate1_reason=c.gate1_reason,
-                    source_event_ids=tuple(c.source_event_ids),
+                    source_event_ids=tuple(EventId(i) for i in c.source_event_ids),
                 )
                 for c in out.candidates
             ),
-            facts_invoked=tuple(out.facts_invoked),
+            facts_invoked=tuple(FactId(i) for i in out.facts_invoked),
             model=None,
             usage=Usage(
                 calls=1,
@@ -166,7 +227,7 @@ class HostedDirectionAssistant(_Hosted):
     async def suggest(
         self, axis: str, values: Sequence[str], digest: StateDigest, attribution: CallContext
     ) -> list[DirectionSuggestion]:
-        inst = await self.host.direction_assistant(attribution.channel_id or "")
+        inst = await self.host.direction_assistant(self._channel_id(attribution))
         deps = self.host.deps(inst, attribution, author_lens=self._author_lens(attribution))
         out = await inst.suggest(axis, values, digest.as_text(), deps)
         return [DirectionSuggestion(axis_value=s.axis_value, text=s.text) for s in out.suggestions]
@@ -174,7 +235,7 @@ class HostedDirectionAssistant(_Hosted):
 
 class HostedDriverAgent(_Hosted):
     async def propose_direction(self, kind: str, digest: StateDigest, attribution: CallContext) -> Direction:
-        inst = await self.host.driver(attribution.channel_id or "")
+        inst = await self.host.driver(self._channel_id(attribution))
         deps = self.host.deps(inst, attribution, author_lens=self._author_lens(attribution))
         out = await inst.propose(kind, digest.as_text(), deps)
         text = out.text.strip() or "让局面向前推进一步。"

@@ -9,6 +9,7 @@ from fireside_curation.domain.candidate import FactCandidate
 from fireside_curation.domain.ports import CandidateRepository
 from fireside_ioc import BaseService
 from fireside_kernel.errors import DomainError, ErrorCode, PreconditionFailed
+from fireside_kernel.ids import ActId, CandidateId
 from fireside_timeline.domain.model import Act
 from fireside_timeline.domain.ports import ActRepository, BranchRepository
 from fireside_world.domain.predicates import single_value_slot
@@ -44,7 +45,7 @@ class PreconditionService(BaseService):
     runs: RunRepository
     candidates: CandidateRepository
 
-    async def check(self, act_id: str, intent: Intent) -> list[DomainError]:
+    async def check(self, act_id: ActId, intent: Intent) -> list[DomainError]:
         errs: list[DomainError] = []
         act = await self.acts.get(act_id)
         if act is None:
@@ -86,7 +87,7 @@ class PreconditionService(BaseService):
             )
         return errs
 
-    async def _adopted_contradictions(self, act_id: str) -> list[list[str]]:
+    async def _adopted_contradictions(self, act_id: ActId) -> list[list[CandidateId]]:
         try:
             cands = [c for c in await self.candidates.list_for_act(act_id) if c.status == "adopted" and c.structured]
         except Exception:  # noqa: BLE001 - curation 仓储不可用时不阻塞
@@ -103,13 +104,13 @@ class PreconditionService(BaseService):
                 out.append([c.id for c in cs])
         return out
 
-    async def require(self, act_id: str, intent: Intent) -> None:
+    async def require(self, act_id: ActId, intent: Intent) -> None:
         errs = await self.check(act_id, intent)
         if errs:
             logger.info("precondition failed act=%s intent=%s code=%s", act_id, intent, errs[0].code)
             raise errs[0]
 
-    async def capabilities(self, act_id: str) -> Capabilities:
+    async def capabilities(self, act_id: ActId) -> Capabilities:
         run = await self.check(act_id, "run")
         commit = await self.check(act_id, "commit")
         redo = await self.check(act_id, "redo")

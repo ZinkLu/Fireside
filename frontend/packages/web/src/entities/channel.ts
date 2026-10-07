@@ -2,7 +2,7 @@ import type {
   ActDetailRestricted, AnyActDetail, Annotation, ChannelSettings, ChannelSummary, Comparison, Conflict, Diagnostics,
   Event, EventGraphParams, EventGraphView, Me, PermissionMatrix, ScreenView, Seat, SlotView, TimelineView, UsageAggregate,
 } from "@fireside/api-client";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useClient } from "../shared/api/client";
 import { qk, type AwaitingState, type RunProgressState } from "../shared/api/qk";
 import { useChannelScope } from "../shared/view/channelScope";
@@ -17,7 +17,7 @@ export function useChannels(worldId?: string) {
 }
 export function useChannel(id: string) {
   const c = useClient();
-  return useQuery({ queryKey: qk.channel(id), queryFn: () => c.GET<ChannelSummary>(`/channels/${id}`) });
+  return useQuery({ queryKey: qk.channel(id, c.options.asSeat ?? "author"), queryFn: () => c.GET<ChannelSummary>(`/channels/${id}`) });
 }
 export function useSeats() {
   const c = useClient();
@@ -26,7 +26,7 @@ export function useSeats() {
 }
 export function usePermissions(channelId: string) {
   const c = useClient();
-  return useQuery({ queryKey: qk.permissions(channelId), queryFn: () => c.GET<PermissionMatrix>(`/channels/${channelId}/permissions`) });
+  return useQuery({ queryKey: qk.permissions(channelId, c.options.asSeat ?? "author"), queryFn: () => c.GET<PermissionMatrix>(`/channels/${channelId}/permissions`) });
 }
 export function useChannelSettings(channelId: string) {
   const c = useClient();
@@ -43,14 +43,29 @@ export function useTimeline(enabled = true) {
   });
 }
 /** branch 为空时由服务端取正传。 */
-export function useScreen(branch: string | undefined, enabled = true) {
+export function useScreen(branch: string | undefined, enabled = true, focusActId?: string) {
   const c = useClient();
   const { channelId, asSeat } = useChannelScope();
-  return useQuery({
-    queryKey: qk.screen(channelId, branch ?? "canon", asSeat),
-    queryFn: () => c.GET<ScreenView>(`/channels/${channelId}/screen`, { query: { branch } }),
+  const qc = useQueryClient();
+  const key = [...qk.screen(channelId, branch ?? "canon", asSeat), "window", focusActId ?? "latest"];
+  const query = useQuery({
+    queryKey: key,
+    queryFn: ({ signal }) => c.GET<ScreenView>(`/channels/${channelId}/screen`, { query: { branch, limit_acts: 6, focus_act_id: focusActId }, signal }),
     enabled,
   });
+  const older = useQuery({
+    queryKey: [...key, "older", query.data?.window?.before_depth],
+    queryFn: async ({ signal }) => {
+      const page = await c.GET<ScreenView>(`/channels/${channelId}/screen`, { query: { branch, limit_acts: 6, before_depth: query.data?.window?.before_depth }, signal });
+      qc.setQueryData<ScreenView>(key, (current) => current ? {
+        ...current, window: page.window,
+        acts: [...page.acts, ...current.acts.filter((block) => !page.acts.some((older) => older.act.id === block.act.id))].sort((a, b) => a.act.depth - b.act.depth),
+      } : page);
+      return page;
+    },
+    enabled: false,
+  });
+  return { ...query, hasMore: query.data?.window?.has_more === true, loadOlder: () => { void older.refetch(); }, loadingOlder: older.isFetching, olderError: older.error };
 }
 export function useActDetail(actId: string | null | undefined) {
   const c = useClient();

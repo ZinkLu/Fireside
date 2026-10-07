@@ -30,6 +30,7 @@ from fireside_rehearsal.domain.ports import (
 )
 from fireside_rehearsal.domain.rules import axis_values, default_plan, looks_like_dialogue, validate_summary
 from fireside_store import transaction_scope
+from fireside_store.orm.session import close_current_session
 from fireside_store.repos.caches import SqlCacheStore
 from fireside_store.testing import make_env, seed
 from fireside_world.domain.predicates import DEFAULT_REGISTRY, PredicateRegistry
@@ -127,6 +128,9 @@ class SummaryAgent:
 
 async def _env(tmp_path, summary_fail=False):
     """建库、在容器上绑定推演需要的全部端口（替身），再种子数据。必须在第一次 load 之前绑定。"""
+    from fireside_agents import AgentHost
+    from fireside_rehearsal.application.quote import AgentModels
+
     env = await make_env(tmp_path)
     c = env.container
     gw = build_gateway(
@@ -137,6 +141,7 @@ async def _env(tmp_path, summary_fail=False):
         secrets=InMemorySecretsStore(),
     )
     c.bind_instance(Gateway, gw)
+    c.bind_instance(AgentModels, AgentHost(gw))
     c.bind_instance(RehearsalConfig, RehearsalConfig())
     c.bind_instance(PredicateRegistry, DEFAULT_REGISTRY)
     c.bind_instance(SemanticConflictJudge, NullSemanticConflictJudge())
@@ -162,8 +167,28 @@ async def _env(tmp_path, summary_fail=False):
     return env, s, agents
 
 
-async def test_direction_never_reaches_actors_and_hydrate_every_turn(tmp_path):
-    env, s, agents = await _env(tmp_path)
+@pytest.fixture
+async def rehearsal_env(tmp_path):
+    environments = []
+
+    async def create(**kwargs):
+        result = await _env(tmp_path, **kwargs)
+        environments.append(result[0])
+        return result
+
+    try:
+        yield create
+    finally:
+        await close_current_session()
+        for env in reversed(environments):
+            try:
+                await env.container.dispose()
+            finally:
+                await env.db.dispose()
+
+
+async def test_direction_never_reaches_actors_and_hydrate_every_turn(rehearsal_env):
+    env, s, agents = await rehearsal_env()
     actor = agents.actor
     runs = await env.load(RunService)
     ex = await env.load(RunExecutor)
@@ -189,9 +214,9 @@ async def test_direction_never_reaches_actors_and_hydrate_every_turn(tmp_path):
         assert {e.kind for e in events} >= {"direction_note", "speech"}
 
 
-async def test_director_note_digest_scoped_to_recipient(tmp_path):
+async def test_director_note_digest_scoped_to_recipient(rehearsal_env):
     """INV-1：写给某席的幕前指令只拿这个角色知道的设定——别人的秘密不经由导演漏过去。"""
-    env, s, agents = await _env(tmp_path)
+    env, s, agents = await rehearsal_env()
     runs = await env.load(RunService)
     ex = await env.load(RunExecutor)
     async with env.write():
@@ -206,9 +231,9 @@ async def test_director_note_digest_scoped_to_recipient(tmp_path):
         assert "周衡与李四是宿敌" in digests[name]  # 众所周知的照给
 
 
-async def test_opening_narration_digest_has_only_common_facts(tmp_path):
+async def test_opening_narration_digest_has_only_common_facts(rehearsal_env):
     """INV-1：旁白写在公屏上，摘要里不带任何人的秘密，也不带私下场次与幕前指令。"""
-    env, s, agents = await _env(tmp_path)
+    env, s, agents = await rehearsal_env()
     runs = await env.load(RunService)
     ex = await env.load(RunExecutor)
     async with env.read() as u:
@@ -223,8 +248,8 @@ async def test_opening_narration_digest_has_only_common_facts(tmp_path):
     assert "DIR-" not in digest
 
 
-async def test_summary_failure_keeps_events_then_summary_only_run(tmp_path):
-    env, s, _ = await _env(tmp_path, summary_fail=True)
+async def test_summary_failure_keeps_events_then_summary_only_run(rehearsal_env):
+    env, s, _ = await rehearsal_env(summary_fail=True)
     runs = await env.load(RunService)
     acts = await env.load(ActService)
     ex = await env.load(RunExecutor)
@@ -245,8 +270,137 @@ async def test_summary_failure_keeps_events_then_summary_only_run(tmp_path):
         assert (await u.acts.get(s.act_id)).status == "committed"
 
 
-async def test_commit_preconditions_and_redo(tmp_path):
-    env, s, _ = await _env(tmp_path)
+async def test_semantic_model_calls_are_in_full_run_ledger(rehearsal_env):
+    """比较完整账本，不能先按 run 过滤再声称归因守恒。"""
+    from dataclasses import replace
+
+    from fireside_llm import UsageQuery
+    from fireside_server.adapters import LlmSemanticJudge
+
+    env, s, _ = await rehearsal_env()
+    async with env.write():
+        ch = await env.repos.channels.get(s.channel_id)
+        await env.repos.channels.save(replace(ch, settings=replace(ch.settings, semantic_conflicts=True)))
+    executor = await env.load(RunExecutor)
+    executor.semantic_judge = LlmSemanticJudge(await env.container.resolve(Gateway))
+    async with env.write():
+        run = await (await env.load(RunService)).start_run(s.act_id)
+    done = await executor.execute(run.id)
+    assert done.status == "succeeded", done.error
+    async with env.read() as repos:
+        all_records = await repos.usage.list(UsageQuery(), limit=1000)
+        assert all_records and any(r.purpose == "conflict_semantic" for r in all_records)
+        assert all(
+            r.run_id == run.id and r.world_id == s.world_id and r.channel_id == s.channel_id for r in all_records
+        )
+        total = await repos.usage.aggregate(UsageQuery())
+        assert done.usage.calls == total.calls
+        assert done.usage.tokens_in == total.tokens_in
+        assert done.usage.tokens_out == total.tokens_out
+        assert done.usage.cost_usd_micros == total.cost_usd_micros
+
+
+@pytest.mark.parametrize("failure", [None, "driver", "actor"])
+async def test_advance_spent_includes_direction_and_failed_runs(rehearsal_env, monkeypatch, failure):
+    from dataclasses import replace
+
+    from fireside_channel.domain.model import Occupant
+    from fireside_kernel.ids import new_usage_id
+    from fireside_llm import Quote, UsageQuery, UsageRecord
+    from fireside_rehearsal.application.advance import AdvanceExecutor, AdvanceService
+    from fireside_rehearsal.application.quote import ActQuoteService
+    from fireside_rehearsal.domain.model import Direction
+    from fireside_rehearsal.domain.ports import ActOpenedHook, DriverAgent
+
+    env, s, agents = await rehearsal_env()
+    gateway = await env.container.resolve(Gateway)
+
+    async def charge(ctx, cost, purpose):
+        await gateway.ledger.record(
+            UsageRecord(
+                id=new_usage_id(),
+                ts=env.clock.now(),
+                purpose=purpose,
+                provider="test",
+                model="test",
+                cost_usd_micros=cost,
+                world_id=ctx.world_id,
+                channel_id=ctx.channel_id,
+                branch_id=ctx.branch_id,
+                act_id=ctx.act_id,
+                run_id=ctx.run_id,
+                job_id=ctx.job_id,
+            )
+        )
+
+    class Driver:
+        calls = 0
+
+        async def propose_direction(self, kind, digest, attribution):
+            self.calls += 1
+            await charge(attribution, 70, "driver_autopilot")
+            if failure == "driver":
+                raise DomainError(ErrorCode.E_PROVIDER_UNAVAILABLE, "direction failed")
+            return Direction(text="继续", kind=kind)
+
+    class PaidActor(Actor):
+        async def take_turn(self, *args):
+            await charge(args[-1], 10, "actor_turn")
+            if failure == "actor":
+                raise DomainError(ErrorCode.E_PROVIDER_UNAVAILABLE, "actor failed")
+            return await super().take_turn(*args)
+
+    class QuoteService:
+        agent_models = SimpleNamespace()  # _model 的缺省回退是有效报价路径
+
+        async def quote_act(self, act_id):
+            return Quote(total_usd_micros=60)
+
+    async def quote(plan, ctx):
+        return Quote(total_usd_micros=70)
+
+    monkeypatch.setattr(gateway, "quote", quote)
+    driver = Driver()
+    env.container.bind_instance(DriverAgent, driver)
+    env.container.bind_instance(ActOpenedHook, _no_hook)
+    env.container.bind_instance(ActorAgent, PaidActor())
+    env.container.provide(ActQuoteService, QuoteService())
+    async with env.write():
+        await (await env.load(ActService)).discard_draft(s.act_id)
+        seat = await env.repos.seats.driver_seat(s.channel_id)
+        await env.repos.seats.save(replace(seat, occupant=Occupant(kind="agent")))
+        task = await (await env.load(AdvanceService)).create_advance(
+            s.branch_id, acts=1, budget_usd_micros=1000, auto_commit=False
+        )
+    executor = await env.load(AdvanceExecutor)
+    done = await executor.execute(task.id)
+    all_usage = await env.repos.usage.aggregate(UsageQuery())
+    assert done.spent_usd_micros == all_usage.cost_usd_micros
+    assert done.spent_usd_micros == {None: 130, "driver": 70, "actor": 80}[failure]
+    assert done.status == ("succeeded" if failure is None else "failed")
+    assert len(done.run_ids) == (0 if failure == "driver" else 1)
+    if done.run_ids:
+        # 同一条记录同时有 job/run 归因，只算一次；重复 run 关联也不会重复计费。
+        from fireside_llm import CallContext
+        from fireside_rehearsal.application.advance import task_spent
+
+        await charge(CallContext(job_id=task.id, run_id=done.run_ids[0]), 23, "summary")
+        assert await task_spent(env.repos.usage, replace(done, run_ids=done.run_ids * 2)) == done.spent_usd_micros + 23
+    # 预算小于拟方向估算时，连必经的方向调用也不会发生。
+    async with env.write():
+        branch = await env.repos.branches.get(s.branch_id)
+        if branch.draft_act_id:
+            await (await env.load(ActService)).discard_draft(branch.draft_act_id)
+        task2 = await (await env.load(AdvanceService)).create_advance(
+            s.branch_id, acts=1, budget_usd_micros=69, auto_commit=False
+        )
+    denied = await executor.execute(task2.id)
+    assert denied.status == "failed" and denied.error.code == "E_BUDGET_EXCEEDED"
+    assert denied.spent_usd_micros == 0 and driver.calls == 1
+
+
+async def test_commit_preconditions_and_redo(rehearsal_env):
+    env, s, _ = await rehearsal_env()
     runs = await env.load(RunService)
     acts = await env.load(ActService)
     async with env.write():
@@ -282,3 +436,25 @@ async def test_rules():
         axis_values("cost", ["张三"])
     s = validate_summary(Summary(candidates=(CandidateSketch(statement="x", source_event_ids=("e9",)),)), ["e1"], [])
     assert s.candidates == ()
+
+
+def test_run_and_advance_cancellation_have_separate_typed_entries():
+    from fireside_ioc import ApplicationContainer
+    from fireside_kernel.ids import new_run_id, new_task_id
+    from fireside_rehearsal.application.runs import RunCancelledError, RunCoordinator
+
+    coordinator = RunCoordinator(container=ApplicationContainer())
+    run_id, task_id = new_run_id(), new_task_id()
+    coordinator.register(run_id)
+    coordinator.register_advance(task_id)
+    assert coordinator.cancel_advance(task_id)
+    with pytest.raises(RunCancelledError):
+        coordinator.check_advance(task_id)
+    coordinator.check(run_id)
+    assert coordinator.is_registered(run_id)
+    coordinator.unregister_advance(task_id)
+    assert not coordinator.cancel_advance(task_id)
+    assert not coordinator.is_advance_cancelled(task_id)
+    assert coordinator.cancel(run_id)
+    with pytest.raises(RunCancelledError):
+        coordinator.check(run_id)

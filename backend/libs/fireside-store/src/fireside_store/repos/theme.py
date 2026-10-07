@@ -2,6 +2,7 @@
 
 import logging
 
+from fireside_kernel.ids import ChannelId, ThemeTemplateId
 from fireside_theme.domain.model import StoryTheme, ThemeTemplate
 from sqlalchemy import select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -13,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 
 class SqlThemeTemplateRepository(BaseEntityRepository[ThemeTemplateEntity]):
-    async def get(self, template_id: str) -> ThemeTemplate | None:
+    async def get(self, template_id: ThemeTemplateId) -> ThemeTemplate | None:
         row = (
             await self._execute(select(ThemeTemplateEntity).where(ThemeTemplateEntity.id == template_id))
         ).scalar_one_or_none()
@@ -47,7 +48,7 @@ class SqlThemeTemplateRepository(BaseEntityRepository[ThemeTemplateEntity]):
 
 
 class SqlStoryThemeRepository(BaseEntityRepository[StoryThemeEntity]):
-    async def get(self, channel_id: str) -> StoryTheme | None:
+    async def get(self, channel_id: ChannelId) -> StoryTheme | None:
         row = (
             await self._execute(
                 select(StoryThemeEntity)

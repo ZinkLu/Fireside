@@ -35,6 +35,7 @@ class CompatibleEndpoint(BaseModel):
 
 
 class ProvidersConfig(BaseModel):
+    plugins: dict[str, ProviderEndpoint] = Field(default_factory=dict)
     anthropic: ProviderEndpoint = Field(
         default_factory=lambda: ProviderEndpoint(base_url="https://api.anthropic.com", api_version="2023-06-01")
     )
@@ -77,6 +78,7 @@ class TestModelConfig(BaseModel):
 
 
 class LlmConfig(BaseModel):
+    load_entry_points: bool = True
     model: str | None = None  # 强制模型（开发 / CI）："test" → 一律 test:default；其它模型 id → 一律走它
     providers: ProvidersConfig = Field(default_factory=ProvidersConfig)
     limits: LimitsConfig = Field(default_factory=LimitsConfig)

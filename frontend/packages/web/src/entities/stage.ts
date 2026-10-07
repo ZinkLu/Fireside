@@ -1,20 +1,38 @@
 // 舞台的"当前线 / 当前幕"推导：作者视图读 timeline；角色视图读 screen 的最后一幕。
-import type { Seat } from "@fireside/api-client";
+import type { Seat, TimelineView } from "@fireside/api-client";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { useSearchParams } from "react-router";
 import { useChannel, useScreen, useSeats, useTimeline } from "./channel";
 import { useEntities } from "./world";
 import { useChannelScope } from "../shared/view/channelScope";
+import { useClient } from "../shared/api/client";
+import { qk } from "../shared/api/qk";
+import { refreshTimelineCache } from "./timelineRefresh";
 
 export function useStageModel() {
-  const { viewMode } = useChannelScope();
-  const [params] = useSearchParams();
+  const { viewMode, channelId } = useChannelScope();
+  const client = useClient();
+  const qc = useQueryClient();
+  const [params, setParams] = useSearchParams();
   const isAuthor = viewMode.kind === "author";
   const timeline = useTimeline();
   const tl = timeline.data;
   const branchParam = params.get("branch") ?? undefined;
-  const validParam = branchParam && (!tl || tl.branches.some((b) => b.id === branchParam)) ? branchParam : undefined;
-  const authorBranch = isAuthor ? validParam ?? tl?.canon_branch_id : branchParam;
-  const screen = useScreen(authorBranch, !isAuthor || Boolean(tl));
+  const authorBranch = isAuthor ? branchParam ?? tl?.canon_branch_id : branchParam;
+  const knownBranch = tl?.branches.some((branch) => branch.id === authorBranch) === true;
+  useEffect(() => {
+    if (!isAuthor || !branchParam || !tl || knownBranch) return;
+    let active = true;
+    // Cached absence is not evidence of an invalid URL: a just-created branch
+    // or an external write may not be present in this snapshot yet.
+    void refreshTimelineCache(qc, qk.timeline(channelId), (signal) => client.GET<TimelineView>(`/channels/${channelId}/timeline`, { signal })).then((fresh) => {
+      if (!active || fresh.branches.some((branch) => branch.id === branchParam)) return;
+      const next = new URLSearchParams(params); next.set("branch", fresh.canon_branch_id); next.delete("act"); setParams(next, { replace: true });
+    }).catch(() => { /* The timeline query exposes failure and retry; keep the requested URL. */ });
+    return () => { active = false; };
+  }, [isAuthor, branchParam, knownBranch, tl, params, setParams, qc, channelId, client]);
+  const screen = useScreen(authorBranch, !isAuthor || knownBranch, isAuthor ? params.get("act") ?? undefined : undefined);
   // 角色视图没有版本线：以稿纸回报的 branch_id 为准
   const branchId = authorBranch ?? screen.data?.branch_id;
   const branch = tl?.branches.find((b) => b.id === branchId);

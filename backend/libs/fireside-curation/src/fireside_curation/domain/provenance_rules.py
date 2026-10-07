@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Protocol
 
 from fireside_kernel.errors import ValidationError
+from fireside_kernel.ids import EntityId, SeatId
 from fireside_world.domain.model import AuthorRole, Knowledge, Layer, Presentation, default_presentation
 
 logger = logging.getLogger(__name__)
@@ -23,7 +24,7 @@ class Evidence(Protocol):
     @property
     def author(self) -> _EvidenceAuthor: ...
     @property
-    def audience_seat_ids(self) -> Sequence[str]: ...
+    def audience_seat_ids(self) -> Sequence[SeatId]: ...
 
 
 class CandidateRejected(ValidationError):
@@ -67,16 +68,18 @@ def default_layer(author_role: str) -> Layer:
     return "world" if author_role in ("driver", "importer") else "channel"
 
 
-def default_known_by(evidence: Iterable[Evidence], seat_entity_map: Mapping[str, str | None]) -> tuple[str, ...]:
+def default_known_by(
+    evidence: Iterable[Evidence], seat_entity_map: Mapping[SeatId, EntityId | None]
+) -> tuple[EntityId, ...]:
     """∪ 证据事件受众对应的角色；驱动席（映射为 None）与未知席位剔除。结果排序去重。"""
-    seats: set[str] = set()
+    seats: set[SeatId] = set()
     for e in evidence:
         seats.update(e.audience_seat_ids or ())
     out = {v for s in seats if (v := seat_entity_map.get(s))}
     return tuple(sorted(out))
 
 
-def default_knowledge(layer: Layer, author_role: str, known_by: Sequence[str]) -> tuple[Knowledge, Presentation]:
+def default_knowledge(layer: Layer, author_role: str, known_by: Sequence[EntityId]) -> tuple[Knowledge, Presentation]:
     """§4.2 表：world × driver/importer → common/boxed；其余 → secret(known_by)/gm_notes。"""
     if layer == "world" and author_role in ("driver", "importer"):
         k = Knowledge(scope="common")

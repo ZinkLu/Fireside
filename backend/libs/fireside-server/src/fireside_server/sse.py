@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from typing import Any, NamedTuple
 
 from fireside_kernel.events import DomainEvent
-from fireside_kernel.ids import new_id
+from fireside_kernel.ids import EntityId, EventId, SeatId, new_id
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +30,7 @@ class Visibility:
     kind: str  # everyone | author_only | audience | seat_or_author | members_or_author | knowledge
     seats: frozenset[str] = frozenset()
     scope: str | None = None
-    known_by: frozenset[str] = frozenset()
+    known_by: frozenset[EntityId] = frozenset()
 
 
 EVERYONE = Visibility("everyone")
@@ -40,13 +40,13 @@ AUTHOR_ONLY = Visibility("author_only")
 @dataclass(frozen=True)
 class Viewer:
     is_author: bool = True
-    seat_id: str | None = None
-    entity_id: str | None = None
+    seat_id: SeatId | None = None
+    entity_id: EntityId | None = None
 
 
 Topic = tuple[str, str]  # ("channel", id) | ("world", id)
 #: 按观看者裁剪帧内容（例如席位看不到推演计划）；None = 原样下发。
-Reducer = Callable[[dict[str, Any], Viewer], dict[str, Any]]
+Reducer = Callable[[dict[str, Any], Viewer], dict[str, Any] | None]
 
 
 class FrameSpec(NamedTuple):
@@ -232,7 +232,7 @@ class Broadcaster:
 
     # -------------------------------------------------------------- 订阅
     async def subscribe(
-        self, topic: tuple[str, str], view: Viewer, last_event_id: str | None = None
+        self, topic: tuple[str, str], view: Viewer, last_event_id: EventId | None = None
     ) -> AsyncIterator[bytes]:
         loop = asyncio.get_running_loop()
         sub = _Sub(topic=topic, view=view, queue=asyncio.Queue(maxsize=self.queue_max), loop=loop)

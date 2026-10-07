@@ -21,10 +21,11 @@ const ACTIVE: Run["status"][] = ["queued", "running", "awaiting_human"];
 
 function DirectionEditor({ detail, seats, nameOf, locked }: { detail: ActDetail; seats: Seat[]; nameOf: (s: Seat) => string; locked: boolean }) {
   const m = useActMutations(detail.act.id);
-  const [text, setText] = useState(detail.record.direction.text);
-  const [granularity, setGranularity] = useState(detail.record.direction.granularity);
+  const direction = detail.record.direction;
+  const [text, setText] = useState(direction?.text ?? "");
+  const [granularity, setGranularity] = useState(direction?.granularity ?? "intent");
   const [present, setPresent] = useState(detail.record.present_seat_ids);
-  const dirty = text !== detail.record.direction.text || granularity !== detail.record.direction.granularity || present.join() !== detail.record.present_seat_ids.join();
+  const dirty = text !== (direction?.text ?? "") || granularity !== (direction?.granularity ?? "intent") || present.join() !== detail.record.present_seat_ids.join();
   return (
     <fieldset className="direction-editor" disabled={locked}>
       <legend className="stage-sr-only">方向与在场角色</legend>
@@ -38,7 +39,7 @@ function DirectionEditor({ detail, seats, nameOf, locked }: { detail: ActDetail;
         <TextArea value={text} onChange={setText} rows={3} />
       </Field>
       <DialogueHint text={text} />
-      {detail.record.direction.hints?.length ? <p><small>{detail.record.direction.hints.join("；")}</small></p> : null}
+      {direction?.hints?.length ? <p><small>{direction.hints.join("；")}</small></p> : null}
       <DirectionSuggest actId={detail.act.id} onPick={setText} />
       <Field label="在场">
         <MultiCheck options={seats.filter((s) => s.role === "character").map((s) => ({ value: s.id, label: nameOf(s) }))} value={present} onChange={setPresent} />
@@ -76,6 +77,7 @@ export function DriverTray({ detail, seats, nameOf, screenSubIds }: { detail: Ac
 
   const activeRun = detail.runs.find((x) => ACTIVE.includes(x.status));
   const awaitingSeat = activeRun?.awaiting?.seat_id ?? (awaitingCache?.runId === activeRun?.id ? awaitingCache?.seatId : undefined);
+  const currentProgress = progress?.runId === activeRun?.id ? progress : null;
   const lastRun = detail.runs.at(-1);
   const driverSeat = seats.find((s) => s.role === "driver");
   const subIds = [...new Set([...screenSubIds, ...openedSubs])];
@@ -84,12 +86,12 @@ export function DriverTray({ detail, seats, nameOf, screenSubIds }: { detail: Ac
   return (
     <section className="driver-tray" aria-label="驱动席">
       <div className="section-heading"><h2>当前草稿</h2><small>本幕花费 {usageCost(usage)}</small></div>
-      {detail.record.direction.text ? <p className="stage-direction-preview">{detail.record.direction.text}</p> : null}
+      {detail.record.direction?.text ? <p className="stage-direction-preview">{detail.record.direction.text}</p> : null}
 
       {activeRun ? (
         <div className="run-status" role="status">
           <p>
-            推演中{progress ? `：第${String(progress.round)}轮 · ${seatName(progress.seatId)}在出手` : "…"}{" "}
+            推演中{currentProgress ? `：第${String(currentProgress.round)}轮 · ${seatName(currentProgress.seatId)}在出手` : "…"}{" "}
             <Button loading={r.cancel.isPending} onClick={() => { r.cancel.mutate(activeRun.id); }}>停止推演</Button>
           </p>
           {awaitingSeat ? (

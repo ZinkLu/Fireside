@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Self
 
 from fireside_access.domain.model import Invite, Principal, PrincipalKind, Session
+from fireside_kernel.ids import ChannelId, InviteId, PrincipalId, SeatId
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -17,7 +18,7 @@ class PrincipalEntity(Base):
         Index("uq_principals_owner", "kind", unique=True, sqlite_where=text("kind = 'owner'")),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
+    id: Mapped[PrincipalId] = mapped_column(primary_key=True)
     kind: Mapped[PrincipalKind] = mapped_column(Text)
     created_at: Mapped[datetime]
     display_name: Mapped[str] = mapped_column(default="", server_default=text("''"))
@@ -48,10 +49,10 @@ class SessionEntity(Base):
     __table_args__ = (Index("idx_sessions_principal", "principal_id"),)
 
     token_hash: Mapped[str] = mapped_column(primary_key=True)
-    principal_id: Mapped[str] = mapped_column(ForeignKey("principals.id"))
+    principal_id: Mapped[PrincipalId] = mapped_column(ForeignKey("principals.id"))
     expires_at: Mapped[datetime]
     created_at: Mapped[datetime]
-    bound_seat_id: Mapped[str | None] = mapped_column(default=None)
+    bound_seat_id: Mapped[SeatId | None] = mapped_column(default=None)
 
     def to_domain(self) -> Session:
         return Session(
@@ -76,13 +77,13 @@ class SessionEntity(Base):
 class InviteEntity(Base):
     __tablename__ = "invites"
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    channel_id: Mapped[str] = mapped_column(ForeignKey("channels.id"))
-    seat_id: Mapped[str] = mapped_column(ForeignKey("seats.id"))
+    id: Mapped[InviteId] = mapped_column(primary_key=True)
+    channel_id: Mapped[ChannelId] = mapped_column(ForeignKey("channels.id"))
+    seat_id: Mapped[SeatId] = mapped_column(ForeignKey("seats.id"))
     token_hash: Mapped[str] = mapped_column(unique=True)
     expires_at: Mapped[datetime]
     created_at: Mapped[datetime]
-    claimed_by: Mapped[str | None] = mapped_column(ForeignKey("principals.id"), default=None)
+    claimed_by: Mapped[PrincipalId | None] = mapped_column(ForeignKey("principals.id"), default=None)
     claimed_at: Mapped[datetime | None] = mapped_column(default=None)
 
     def to_domain(self) -> Invite:

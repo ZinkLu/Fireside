@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections import defaultdict, deque
@@ -22,15 +23,17 @@ from fireside_ioc import ApplicationContainer, BaseService
 from fireside_kernel.clock import Clock, SystemClock
 from fireside_kernel.errors import DomainError, ErrorCode
 from fireside_kernel.events import ActCommitted, ActOpened, DomainEvent, InProcessEventBus
+from fireside_kernel.ids import ActId, GenerationId, ImportId, SeatId
 from fireside_llm import CallContext, Gateway, SecretsStore, build_gateway
 from fireside_mediagen import build_media_gateway
 from fireside_rehearsal.domain.model import ActRecord, Direction
 from fireside_rehearsal.domain.ports import ActRecordRepository
 from fireside_rehearsal.domain.rules import empty_summary
-from fireside_store import Database, SqlRepositories, bindings, transaction_scope
+from fireside_store import Database, SqlRepositories, bindings, close_current_session, transaction_scope
 from fireside_store.files.artifacts import LocalArtifactStore
 from fireside_store.files.blobs import LocalFsBlobStore
 from fireside_store.files.probes import PillowImageProbe, SimpleAudioProbe
+from fireside_store.process_lock import DatabaseProcessLock
 from fireside_store.repos.caches import SqlCacheStore
 from fireside_world.domain.predicates import PredicateRegistry, PredicateSpec
 
@@ -44,6 +47,7 @@ if TYPE_CHECKING:
     from fireside_agents import AgentHost
     from fireside_import.application import ImporterRegistry
     from fireside_import.domain.ports import PdfTextExtractor
+    from fireside_media.application.common import MediaCommonService
     from fireside_memory.application import HydrationService
     from fireside_rehearsal.application import AdvanceExecutor, RunCoordinator, RunExecutor
 
@@ -72,7 +76,7 @@ class ImportActRecordWriter(BaseService):
 
     act_records: ActRecordRepository
 
-    async def write(self, act_id: str, *, direction_text: str, present_seat_ids: Sequence[str]) -> None:
+    async def write(self, act_id: ActId, *, direction_text: str, present_seat_ids: Sequence[SeatId]) -> None:
         await self.act_records.save(
             ActRecord(
                 act_id=act_id,
@@ -95,10 +99,12 @@ class Container(ApplicationContainer):
         self.bus = InProcessEventBus()
         self.db_path = config.storage.db_path or str(self.home / "fireside.db")
         self.db = cast("Database", ov.get(Database) or Database(self.db_path))
+        self.process_lock = DatabaseProcessLock(self.db.path)
         self.repos = SqlRepositories(self.clock)
         self.transaction = transaction_scope
         self.static_dir: Path | None = None
         self._started = False
+        self.provider_settings_lock = asyncio.Lock()
 
         # ---- 网关（INV-9：同一张账本）
         self.secrets = SecretsStore(self.home)
@@ -110,12 +116,13 @@ class Container(ApplicationContainer):
         )
 
         # ---- 存储与基础适配器
-        self.blobs = LocalFsBlobStore(Path(config.storage.blobs_dir or self.home / "blobs"))
+        self.blobs = LocalFsBlobStore(Path(config.storage.blobs_dir or self.home / "blobs"), clean_tmp=False)
         self.image_probe = PillowImageProbe()
         self.audio_probe = SimpleAudioProbe()
         self.cache_store = SqlCacheStore(transaction_scope, table="auto")
         self.derived_cache = SqlCacheStore(transaction_scope, table="derived_cache")
         self.artifacts = LocalArtifactStore(Path(config.export.exports_dir or self.home / "exports"))
+        self.publications = LocalArtifactStore(self.home / "publications")
         self.import_files = LocalArtifactStore(Path(config.import_.imports_dir or self.home / "imports"))
         self.registry = PredicateRegistry(
             PredicateSpec(p.name, p.label_zh, p.single_valued, p.object_kind) for p in config.world.extra_predicates
@@ -124,6 +131,10 @@ class Container(ApplicationContainer):
         self.ooc_classifier = LlmOocClassifier(self.gateway)
         self.modal_rewriter = LlmModalRewriter(self.gateway)
         self.pdf_extractor: PdfTextExtractor | None = None
+        if config.import_.allow_pdf:
+            from fireside_import.pdf import PypdfTextExtractor
+
+            self.pdf_extractor = PypdfTextExtractor()
 
         # ---- 任务与推送
         self.runner = TaskRunner(max_concurrency=config.server.tasks.max_workers)
@@ -135,7 +146,7 @@ class Container(ApplicationContainer):
             queue_max=sse.queue_max,
             coalesce_s=sse.usage_coalesce_s,
         )
-        self.broadcaster.mapper = SseMapper(self.repos, self.broadcaster).map
+        self.broadcaster.mapper = SseMapper(self.repos, self.broadcaster, self._media_common).map
         self.bus.subscribe(DomainEvent, self.broadcaster.on_domain_event)
         self.bus.subscribe(ActOpened, self._on_act_opened)
         self.claim_limiter = RateLimiter(config.server.claim_rate_per_minute)
@@ -146,6 +157,11 @@ class Container(ApplicationContainer):
         logger.info("container constructed home=%s db=%s", self.home, self.db_path)
 
     # -------------------------------------------------------------- 绑定
+    async def _media_common(self) -> MediaCommonService:
+        from fireside_media.application.common import MediaCommonService
+
+        return await self.load(MediaCommonService)
+
     def _install_bindings(self) -> None:
         """端口 → 实现。仓储与内核端口交给 store；其余在这里，实现一律局部 import。"""
         bindings.install(self, self.repos)
@@ -250,14 +266,20 @@ class Container(ApplicationContainer):
     def _bind_transfer(self) -> None:
         from fireside_channel.domain.ports import ActCastProvider, EntityProbe
         from fireside_export.application.registry import RendererRegistry
-        from fireside_export.domain.ports import ArtifactStore
+        from fireside_export.domain.ports import ArtifactStore, BlobReader
+        from fireside_export.domain.publication_ports import PublicationArtifactStore, WorkInstaller
         from fireside_export.schema import ExchangeSchemaValidator
         from fireside_import.application.llm_extractor import LlmExtractor
         from fireside_import.config import ImportConfig
         from fireside_import.domain.ports import ActRecordWriter, ExchangeSchema, Extractor
         from fireside_rehearsal.application import RepoCastProvider, RepoEntityProbe
 
+        from fireside_server.publications import SnapshotWorkInstaller
+
         self.bind_instance(ArtifactStore, self.artifacts)
+        self.bind_instance(BlobReader, self.blobs)
+        self.bind_instance(PublicationArtifactStore, self.publications)
+        self.bind_async(WorkInstaller, lambda: self.load(SnapshotWorkInstaller))
         self.bind(
             RendererRegistry,
             lambda: RendererRegistry.default(blobs=self.blobs, load_entry_points=self.config.export.load_entry_points),
@@ -321,9 +343,21 @@ class Container(ApplicationContainer):
 
     # -------------------------------------------------------------- 启停
     async def start(self) -> None:
+        if self._started:
+            return
+        await asyncio.to_thread(self.process_lock.acquire)
+        try:
+            await self._start_locked()
+        except BaseException:
+            await self.db.dispose()
+            self.process_lock.release()
+            raise
+
+    async def _start_locked(self) -> None:
         """迁移、绑定数据库、启动推送工作任务、启动恢复、探测本地模型端点。幂等。"""
         if self._started:
             return
+        await asyncio.to_thread(self.blobs.clear_tmp)
         if self.config.storage.auto_migrate:
             report = await self.db.migrate()
             if report.applied:
@@ -337,6 +371,7 @@ class Container(ApplicationContainer):
         await self.broadcaster.start()
         self._started = True
         await self.recover()
+        await close_current_session()
         for catalog in (self.gateway.catalog, self.media_gateway.catalog):
             try:
                 await catalog.refresh_availability()
@@ -347,6 +382,7 @@ class Container(ApplicationContainer):
     async def shutdown(self) -> None:
         await self.runner.shutdown(self.config.server.tasks.shutdown_grace_s)
         await self.broadcaster.stop()
+        await close_current_session()
         self.gateway.close()
         try:
             await self.media_gateway.aclose()
@@ -354,17 +390,18 @@ class Container(ApplicationContainer):
             logger.debug("media gateway close failed", exc_info=True)
         await self.dispose()
         await self.db.dispose()
+        self.process_lock.release()
         self._started = False
         logger.info("container shut down")
 
-    async def recover(self) -> dict[str, list[str]]:
+    async def recover(self) -> dict[str, Sequence[str]]:
         """启动恢复（AC-STO-06）：run 回滚 + E_INTERRUPTED；导出 / 导入 / 素材作业标记失败或续跑。"""
         from fireside_export.application import ExportService
         from fireside_import.application import ImportRunnerService
         from fireside_media.application import GenerationService
         from fireside_rehearsal.application import RunService
 
-        report: dict[str, list[str]] = {}
+        report: dict[str, Sequence[str]] = {}
         async with transaction_scope():
             report["runs"] = list(await (await self.load(RunService)).recover_interrupted())
         try:
@@ -391,13 +428,13 @@ class Container(ApplicationContainer):
         return report
 
     # -------------------------------------------------------------- 钩子
-    async def _pre_act_reminders(self, act_id: str) -> None:
+    async def _pre_act_reminders(self, act_id: ActId) -> None:
         from fireside_server.composition import CompositionService
 
         async with transaction_scope():
             await (await self.load(CompositionService)).pre_act_reminders_safe(act_id)
 
-    async def _post_act_reminders(self, act_id: str) -> None:
+    async def _post_act_reminders(self, act_id: ActId) -> None:
         from fireside_insight.application import ReminderService
 
         try:
@@ -422,7 +459,7 @@ class Container(ApplicationContainer):
 
         self.runner.submit("tidy-record", job, ref_type="act", ref_id=f"tidy:{evt.act_id}")
 
-    def after_commit(self, act_id: str) -> None:
+    def after_commit(self, act_id: ActId) -> None:
         """定稿后预热该幕各段蒸馏（只读路径；缓存写入走 CacheStore 自己的短事务）。"""
         if not self.config.memory.prewarm:
             return
@@ -431,12 +468,20 @@ class Container(ApplicationContainer):
             act = await self.repos.acts.get(act_id)
             if act is None:
                 return 0
+            channel = await self.repos.channels.get(act.channel_id)
+            if channel is None:
+                return 0
             hydration = await self.hydration()
-            return await hydration.prewarm(act_id, CallContext(channel_id=act.channel_id, act_id=act_id))
+            return await hydration.prewarm(
+                act_id,
+                CallContext(
+                    world_id=channel.world_id, channel_id=act.channel_id, branch_id=act.branch_id, act_id=act_id
+                ),
+            )
 
         self.runner.submit("prewarm", job, ref_type="act", ref_id=f"prewarm:{act_id}")
 
-    def submit_generation(self, job_id: str) -> None:
+    def submit_generation(self, job_id: GenerationId) -> None:
         async def job() -> object:
             from fireside_media.application import GenerationService
 
@@ -444,7 +489,7 @@ class Container(ApplicationContainer):
 
         self.runner.submit("generation", job, ref_type="generation", ref_id=job_id)
 
-    def submit_import(self, job_id: str, kind: str) -> None:
+    def submit_import(self, job_id: ImportId, kind: str) -> None:
         async def job() -> object:
             from fireside_import.application import ImportRunnerService
 

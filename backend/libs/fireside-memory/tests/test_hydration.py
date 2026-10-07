@@ -8,7 +8,7 @@ from fireside_store.testing import seed
 from fireside_world.application import EntityService
 from fireside_world.domain.model import ProfilePatch
 
-from fireside_memory import HydratedContext
+from fireside_memory import Budget, HydratedContext
 
 
 async def _hydrate(story, svc, helpers, who, act_id, upto=None) -> HydratedContext:
@@ -57,6 +57,39 @@ async def test_recent_raw_events_shape(story_factory, helpers):
     # upto_seq 截断当前幕
     ctx0 = await _hydrate(s, svc, helpers, "李四", a2, upto=0)
     assert ctx0.recent_raw_events == ()
+
+
+async def test_inner_thoughts_share_budget_estimate_and_remain_seat_scoped(story_factory, helpers):
+    s = await story_factory(["张三", "李四"])
+    act = await s.open_act()
+    for i in range(5):
+        await s.say(act, "张三", f"念头{i}" + "想" * 240, kind="inner_monologue")
+    await s.say(act, "李四", "其他角色的独白不能进入张三上下文", kind="inner_monologue")
+    svc, _ = await helpers.make_service(s.env)
+    small = Budget(model_id="test", context_window=340, reserve_for_output=0)
+    ctx = await svc.hydrate(s.seats["张三"], act, None, small, helpers.ATTR)
+    assert ctx.meta.tokens_total == len(ctx.as_text()) <= 340
+    assert ctx.meta.tokens_total == sum(ctx.meta.tokens_by_block.values())
+    assert ctx.meta.tokens_by_block["inner_thoughts"] > 0
+    assert "inner_thoughts_truncated" in ctx.meta.truncated
+    assert ctx.inner_thoughts == ("念头4" + "想" * 240,)
+    assert "其他角色" not in ctx.as_text()
+    # 300只按内容够放一条独白，计入所有标题与分隔符后必须省略。
+    tighter = await svc.hydrate(
+        s.seats["张三"], act, None, Budget(model_id="test", context_window=300, reserve_for_output=0), helpers.ATTR
+    )
+    assert tighter.inner_thoughts == ()
+    assert tighter.meta.tokens_total == len(tighter.as_text()) <= 300
+    estimate = await svc.estimate(s.seats["张三"], act, helpers.BIG, helpers.ATTR)
+    full = await svc.hydrate(s.seats["张三"], act, None, helpers.BIG, helpers.ATTR)
+    assert estimate.est_tokens >= sum(len(t) for t in full.inner_thoughts)
+    assert estimate.est_tokens == full.meta.tokens_total
+    tiny = await svc.hydrate(
+        s.seats["张三"], act, None, Budget(model_id="test", context_window=80, reserve_for_output=0), helpers.ATTR
+    )
+    assert tiny.inner_thoughts == ()
+    assert tiny.meta.tokens_by_block["inner_thoughts"] == 0
+    assert tiny.meta.tokens_total <= 80
 
 
 async def test_branch_shares_cache(story_factory, helpers):

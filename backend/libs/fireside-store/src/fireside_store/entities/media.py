@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal, Self
 
+from fireside_kernel.ids import BindingId, EntityId, GenerationId, MediaAssetId, StylePresetId, WorldId
 from fireside_media.domain.asset import (
     MediaAsset,
     MediaKind,
@@ -63,7 +64,7 @@ class MediaAssetEntity(Base):
         Index("idx_media_blob", "world_id", "blob_ref"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
+    id: Mapped[MediaAssetId] = mapped_column(primary_key=True)
     kind: Mapped[MediaKind] = mapped_column(Text)
     role: Mapped[MediaRole] = mapped_column(Text)
     blob_ref: Mapped[str]
@@ -74,7 +75,7 @@ class MediaAssetEntity(Base):
     data: Mapped[MediaAssetData] = mapped_column("data_json", JsonOf(MediaAssetData))
     created_at: Mapped[datetime]
     updated_at: Mapped[datetime]
-    world_id: Mapped[str | None] = mapped_column(ForeignKey("worlds.id", ondelete="CASCADE"), default=None)
+    world_id: Mapped[WorldId | None] = mapped_column(ForeignKey("worlds.id", ondelete="CASCADE"), default=None)
     status: Mapped[MediaStatus] = mapped_column(Text, default="active", server_default=text("'active'"))
 
     def to_domain(self) -> MediaAsset:
@@ -142,9 +143,9 @@ class MediaBindingEntity(Base):
         Index("idx_media_bindings_asset", "asset_id"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    asset_id: Mapped[str] = mapped_column(ForeignKey("media_assets.id", ondelete="CASCADE"))
-    world_id: Mapped[str] = mapped_column(ForeignKey("worlds.id", ondelete="CASCADE"))
+    id: Mapped[BindingId] = mapped_column(primary_key=True)
+    asset_id: Mapped[MediaAssetId] = mapped_column(ForeignKey("media_assets.id", ondelete="CASCADE"))
+    world_id: Mapped[WorldId] = mapped_column(ForeignKey("worlds.id", ondelete="CASCADE"))
     target_kind: Mapped[TargetKind] = mapped_column(Text)
     target_id: Mapped[str]
     slot: Mapped[Slot] = mapped_column(Text)
@@ -153,7 +154,7 @@ class MediaBindingEntity(Base):
     knowledge_scope: Mapped[KnowledgeScope | None] = mapped_column(Text, default=None)
     sort_order: Mapped[int] = mapped_column(default=0, server_default=text("0"))
 
-    def to_domain(self, known_by: tuple[str, ...] = ()) -> MediaBinding:
+    def to_domain(self, known_by: tuple[EntityId, ...] = ()) -> MediaBinding:
         """``known_by`` 来自 ``media_binding_knowledge``（只对 secret 有意义）。"""
         scope = self.knowledge_scope
         return MediaBinding(
@@ -187,8 +188,8 @@ class MediaBindingEntity(Base):
 class MediaBindingKnowledgeEntity(Base):
     __tablename__ = "media_binding_knowledge"
 
-    binding_id: Mapped[str] = mapped_column(ForeignKey("media_bindings.id", ondelete="CASCADE"), primary_key=True)
-    entity_id: Mapped[str] = mapped_column(primary_key=True)
+    binding_id: Mapped[BindingId] = mapped_column(ForeignKey("media_bindings.id", ondelete="CASCADE"), primary_key=True)
+    entity_id: Mapped[EntityId] = mapped_column(primary_key=True)
 
 
 class MediaStylePresetEntity(Base):
@@ -198,8 +199,8 @@ class MediaStylePresetEntity(Base):
         Index("uq_style_default", "world_id", unique=True, sqlite_where=text("is_default = 1")),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    world_id: Mapped[str] = mapped_column(ForeignKey("worlds.id", ondelete="CASCADE"))
+    id: Mapped[StylePresetId] = mapped_column(primary_key=True)
+    world_id: Mapped[WorldId] = mapped_column(ForeignKey("worlds.id", ondelete="CASCADE"))
     name: Mapped[str]
     data: Mapped[StylePreset] = mapped_column("data_json", JsonOf(StylePreset))
     created_at: Mapped[datetime]
@@ -231,8 +232,8 @@ class MediaGenerationEntity(Base):
         Index("idx_generations_world", "world_id", "status"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    world_id: Mapped[str] = mapped_column(ForeignKey("worlds.id", ondelete="CASCADE"))
+    id: Mapped[GenerationId] = mapped_column(primary_key=True)
+    world_id: Mapped[WorldId] = mapped_column(ForeignKey("worlds.id", ondelete="CASCADE"))
     status: Mapped[JobStatus] = mapped_column(Text)
     data: Mapped[GenerationJob] = mapped_column("data_json", JsonOf(GenerationJob))
     created_at: Mapped[datetime]

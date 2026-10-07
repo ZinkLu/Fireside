@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Annotated
 
 from fastapi import APIRouter, Depends
 from fireside_kernel.errors import VisibilityDenied
+from fireside_kernel.ids import ChannelId, ThemeTemplateId
 from fireside_theme import StoryTheme, ThemeSpec, ThemeTemplate
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -37,7 +38,7 @@ class ThemeUpdateIn(BaseModel):
 
 class ThemeApplyIn(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    template_id: str = Field(min_length=1, max_length=100)
+    template_id: ThemeTemplateId = Field(min_length=1, max_length=100)
     expected_revision: int = Field(ge=1)
 
 
@@ -67,7 +68,7 @@ async def create_template(
 
 @router.get("/channels/{channel_id}/theme", operation_id="themes_story_get")
 async def get_story_theme(
-    channel_id: str,
+    channel_id: ChannelId,
     c: Container = Depends(get_container),
     svc: ThemeService = Depends(theme_service),
     view: View = Depends(view_dep),
@@ -85,7 +86,7 @@ async def get_story_theme(
 
 @router.put("/channels/{channel_id}/theme", operation_id="themes_story_update")
 async def update_story_theme(
-    channel_id: str,
+    channel_id: ChannelId,
     body: ThemeUpdateIn,
     c: Container = Depends(get_container),
     svc: ThemeService = Depends(theme_service),
@@ -97,7 +98,7 @@ async def update_story_theme(
 
 @router.post("/channels/{channel_id}/theme/generate", operation_id="themes_story_generate")
 async def generate_story_theme(
-    channel_id: str,
+    channel_id: ChannelId,
     body: ThemeGenerateIn,
     c: Container = Depends(get_container),
     svc: ThemeService = Depends(theme_service),
@@ -109,7 +110,7 @@ async def generate_story_theme(
 
 @router.post("/channels/{channel_id}/theme/apply", operation_id="themes_story_apply")
 async def apply_story_theme(
-    channel_id: str,
+    channel_id: ChannelId,
     body: ThemeApplyIn,
     c: Container = Depends(get_container),
     svc: ThemeService = Depends(theme_service),

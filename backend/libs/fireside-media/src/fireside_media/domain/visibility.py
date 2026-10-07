@@ -9,6 +9,8 @@ import logging
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
+from fireside_kernel.ids import ActId, BindingId, ChannelId, EntityId, FactId, MediaAssetId, WorldId
+
 from fireside_media.domain.binding import MediaBinding
 
 logger = logging.getLogger(__name__)
@@ -18,11 +20,11 @@ def visible_asset_ids(
     *,
     avatar_refs: Iterable[str | None],
     bindings: Iterable[MediaBinding],
-    entity_id: str | None,
-    channel_id: str | None,
-    lineage: Collection[str],
-    known_fact_ids: Collection[str],
-) -> frozenset[str]:
+    entity_id: EntityId | None,
+    channel_id: ChannelId | None,
+    lineage: Collection[ActId],
+    known_fact_ids: Collection[FactId],
+) -> frozenset[MediaAssetId]:
     """V = 画像 ∪ {b | known(b.knowledge, entity) 且目标在本 channel / 血统内} ∪ {插图 | fact ∈ facts_known}。
 
     - ``avatar_refs``：本世界全部 active 实体的 ``avatar_ref``（画像恒 common）。
@@ -32,7 +34,7 @@ def visible_asset_ids(
     """
     lin = set(lineage)
     known_facts = set(known_fact_ids)
-    v: set[str] = {a for a in avatar_refs if a}
+    v: set[MediaAssetId] = {MediaAssetId(a) for a in avatar_refs if a}
     for b in bindings:
         k = b.target.kind
         if k == "fact":
@@ -52,8 +54,8 @@ def visible_asset_ids(
 @dataclass(frozen=True, kw_only=True)
 class ResolvedSlot:
     slot: str
-    asset_id: str
-    binding_id: str
+    asset_id: MediaAssetId
+    binding_id: BindingId
     source_kind: str  # act | entity | channel | world
     source_id: str
 
@@ -87,7 +89,7 @@ def resolve_slot(
     chain: Sequence[tuple[str, str] | None],
     bindings_by_target: Mapping[tuple[str, str], Sequence[MediaBinding]],
     *,
-    as_entity: str | None = None,
+    as_entity: EntityId | None = None,
     author_view: bool = True,
 ) -> ResolvedSlot | None:
     """沿回退链（如 act → place 实体 → channel → world）取第一个可用绑定。
@@ -117,7 +119,12 @@ SLOT_CHAINS: Mapping[str, tuple[str, ...]] = {
 
 
 def slot_chain(
-    slot: str, *, world_id: str, channel_id: str | None, act_id: str | None, place_entity_id: str | None
+    slot: str,
+    *,
+    world_id: WorldId,
+    channel_id: ChannelId | None,
+    act_id: ActId | None,
+    place_entity_id: EntityId | None,
 ) -> list[tuple[str, str] | None]:
     ids = {"act": act_id, "place": place_entity_id, "channel": channel_id, "world": world_id}
     kinds = {"act": "act", "place": "entity", "channel": "channel", "world": "world"}

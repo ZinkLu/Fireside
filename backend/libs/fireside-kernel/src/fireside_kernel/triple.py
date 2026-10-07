@@ -10,15 +10,16 @@ from dataclasses import dataclass
 from typing import Any
 
 from fireside_kernel.errors import ValidationError
+from fireside_kernel.ids import EntityId
 from fireside_kernel.text import normalize_statement
 
 
 @dataclass(frozen=True, kw_only=True)
 class Triple:
-    subject: str
+    subject: EntityId
     predicate: str
     # 实体宾语为 ``ent_…`` 字符串；字面量宾语为 ``{"literal": "…"}``
-    object: str | dict[str, str]
+    object: EntityId | dict[str, str]
     qualifier: str | None = None
 
     @property
@@ -26,7 +27,7 @@ class Triple:
         return isinstance(self.object, str)
 
     @property
-    def object_entity(self) -> str | None:
+    def object_entity(self) -> EntityId | None:
         return self.object if isinstance(self.object, str) else None
 
     @property

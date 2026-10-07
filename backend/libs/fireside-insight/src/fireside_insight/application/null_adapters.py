@@ -6,6 +6,7 @@ import logging
 from collections.abc import Sequence
 
 from fireside_channel.domain.model import Event
+from fireside_kernel.attribution import ModelAttribution
 
 from fireside_insight.domain.ports import OocLabel
 
@@ -15,7 +16,9 @@ logger = logging.getLogger(__name__)
 class NullOocClassifier:
     version = "null"
 
-    async def classify(self, events: Sequence[Event]) -> Sequence[OocLabel]:
+    async def classify(
+        self, events: Sequence[Event], *, attribution: ModelAttribution = ModelAttribution()
+    ) -> Sequence[OocLabel]:
         logger.debug("null ooc classifier: %d event(s) left unclassified", len(events))
         return []
 
@@ -23,6 +26,8 @@ class NullOocClassifier:
 class NullModalRewriter:
     rewritten = False
 
-    async def to_conditionals(self, assertions: Sequence[str], condition: str) -> Sequence[str]:
+    async def to_conditionals(
+        self, assertions: Sequence[str], condition: str, *, attribution: ModelAttribution = ModelAttribution()
+    ) -> Sequence[str]:
         logger.debug("null modal rewriter: %d assertion(s) returned unchanged", len(assertions))
         return list(assertions)

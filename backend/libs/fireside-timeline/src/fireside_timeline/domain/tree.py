@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from fireside_kernel.ids import ActId, BranchId
+
 from fireside_timeline.domain.model import Act, Branch
 
 
-def lineage(acts: Mapping[str, Act], act_id: str) -> list[Act]:
+def lineage(acts: Mapping[ActId, Act], act_id: ActId) -> list[Act]:
     out: list[Act] = []
     cur: Act | None = acts[act_id]
     while cur is not None:
@@ -16,7 +18,7 @@ def lineage(acts: Mapping[str, Act], act_id: str) -> list[Act]:
     return out[::-1]
 
 
-def fork_point(acts: Mapping[str, Act], a: str, b: str) -> Act | None:
+def fork_point(acts: Mapping[ActId, Act], a: ActId, b: ActId) -> Act | None:
     x, y = acts[a], acts[b]
     while x.depth > y.depth:
         x = acts[x.parent_act_id]  # type: ignore[index]
@@ -29,8 +31,8 @@ def fork_point(acts: Mapping[str, Act], a: str, b: str) -> Act | None:
     return x
 
 
-def subtree(acts: Mapping[str, Act], act_id: str) -> list[Act]:
-    children: dict[str, list[Act]] = {}
+def subtree(acts: Mapping[ActId, Act], act_id: ActId) -> list[Act]:
+    children: dict[ActId, list[Act]] = {}
     for a in acts.values():
         if a.parent_act_id and a.status != "discarded":
             children.setdefault(a.parent_act_id, []).append(a)
@@ -43,7 +45,7 @@ def subtree(acts: Mapping[str, Act], act_id: str) -> list[Act]:
     return sorted(out, key=lambda x: (x.depth, x.id))
 
 
-def _act_problems(acts: Mapping[str, Act]) -> list[str]:
+def _act_problems(acts: Mapping[ActId, Act]) -> list[str]:
     problems: list[str] = []
     for a in acts.values():
         parent = acts.get(a.parent_act_id) if a.parent_act_id else None
@@ -57,7 +59,7 @@ def _act_problems(acts: Mapping[str, Act]) -> list[str]:
     return problems
 
 
-def _branch_problems(acts: Mapping[str, Act], branches: Sequence[Branch]) -> list[str]:
+def _branch_problems(acts: Mapping[ActId, Act], branches: Sequence[Branch]) -> list[str]:
     problems: list[str] = []
     drafts_seen: set[str] = set()
     for b in branches:
@@ -75,7 +77,9 @@ def _branch_problems(acts: Mapping[str, Act], branches: Sequence[Branch]) -> lis
     return problems
 
 
-def check_invariants(acts: Mapping[str, Act], branches: Sequence[Branch], canon_branch_id: str | None) -> list[str]:
+def check_invariants(
+    acts: Mapping[ActId, Act], branches: Sequence[Branch], canon_branch_id: BranchId | None
+) -> list[str]:
     """§2.1 七条结构不变量；返回违反项说明（空 = 全部成立）。测试与 debug 断言用。"""
     problems = _act_problems(acts) + _branch_problems(acts, branches)
     if canon_branch_id and canon_branch_id not in {b.id for b in branches}:

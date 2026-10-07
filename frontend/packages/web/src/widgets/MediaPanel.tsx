@@ -1,7 +1,9 @@
+import { uploadWithProgress, UploadFailure } from "../shared/api/upload";
+import { ApiError } from "@fireside/api-client";
 import type { Entity, MediaAsset, Page } from "@fireside/api-client";
 import { AudioPlayer, Button, Dialog, Field, FilePicker, Select, TextArea, TextInput, Collapsible } from "@fireside/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useEntities } from "../entities/world";
 import { BindingsList } from "../features/mediaActions";
 import { MediaPlacement } from "./MediaPlacement";
@@ -32,11 +34,19 @@ function UploadDialog({ worldId, onClose }: { worldId: string; onClose: () => vo
   const [title, setTitle] = useState("");
   const [role, setRole] = useState("other");
   const [license, setLicense] = useState("");
-  const upload = useAction((f: File) => c.upload<MediaAsset>(`/worlds/${worldId}/media`, f, { title: title.trim() || f.name.replace(/\.[^.]+$/, ""), role, license_note: license }), {
+  const [progress, setProgress] = useState(0);
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => () => { controller.current?.abort(); }, []);
+  const upload = useAction(async (f: File) => {
+    controller.current = new AbortController();
+    try { return await uploadWithProgress<MediaAsset>(c, `/worlds/${worldId}/media`, f, { title: title.trim() || f.name.replace(/\.[^.]+$/, ""), role, license_note: license }, setProgress, controller.current.signal); }
+    catch (error) { if (error instanceof UploadFailure) throw new ApiError({ code: error.code, status: error.status }); throw error; }
+  }, {
+    onError: (error) => error instanceof DOMException && error.name === "AbortError" ? true : undefined,
     invalidate: [["media", worldId]], successText: (a) => a.created === false ? "这份素材已经在库里了" : "素材已上传", onSuccess: onClose,
   });
-  return <Dialog open onClose={onClose} title="上传素材" footer={<Button className="button-primary" disabled={!file} loading={upload.isPending} onClick={() => { if (file) upload.mutate(file); }}>上传素材</Button>}>
-    <div className="world-form"><FilePicker label="选择图片或音频文件" value={file} hint={file ? sizeText(file.size) : "支持图片与音频"} accept="image/*,audio/*" disabled={upload.isPending} onChange={(next) => { setFile(next); if (next && !title) setTitle(next.name.replace(/\.[^.]+$/, "")); }} />
+  return <Dialog open onClose={() => { controller.current?.abort(); onClose(); }} title="上传素材" footer={<Button className="button-primary" disabled={!file} loading={upload.isPending} onClick={() => { if (file) upload.mutate(file); }}>上传素材</Button>}>
+    <div className="world-form">{upload.isPending ? <div role="status"><label htmlFor="media-upload-progress">上传进度 {progress}%</label><progress id="media-upload-progress" max={100} value={progress} /></div> : null}<FilePicker label="选择图片或音频文件" value={file} hint={file ? sizeText(file.size) : "支持图片与音频"} accept="image/*,audio/*" disabled={upload.isPending} onChange={(next) => { setFile(next); if (next && !title) setTitle(next.name.replace(/\.[^.]+$/, "")); }} />
       <div className="form-grid"><Field label="素材标题"><TextInput value={title} onChange={setTitle} placeholder="输入素材标题" /></Field><Field label="用途"><Select value={role} options={ROLES} onChange={setRole} /></Field></div><Field label="来源与授权说明（选填）"><TextInput value={license} onChange={setLicense} placeholder="作者、来源或允许使用的范围" /></Field>
     </div>
   </Dialog>;
@@ -78,7 +88,7 @@ export function MediaPanel({ worldId }: { worldId: string }) {
   const [tool, setTool] = useState<"library" | "generate" | "styles">("library");
   const [detail, setDetail] = useState<MediaAsset | null>(null);
   const entities = (useEntities(worldId).data ?? []).filter((e) => e.status !== "archived");
-  const q = useInfiniteQuery({ queryKey: ["media", worldId, "library", filter, search], initialPageParam: undefined as string | undefined,
+  const q = useInfiniteQuery({ queryKey: ["media", worldId, "library", filter, search, c.options.asSeat ?? "author"], initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) => c.GET<Page<MediaAsset>>(`/worlds/${worldId}/media`, { query: { status: "active", kind: filter || undefined, q: search || undefined, cursor: pageParam, limit: 30 } }), getNextPageParam: (page) => page.next_cursor ?? undefined });
   const items = q.data?.pages.flatMap((p) => p.items) ?? [];
   return <section className="world-section">

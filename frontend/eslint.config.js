@@ -9,7 +9,7 @@ import { defineConfig, globalIgnores } from 'eslint/config'
 // typescript-eslint 的 strictTypeChecked + stylisticTypeChecked（类型感知，依赖各包的 tsconfig），
 // 外加几条专门针对 ts-ignore / as any / == 等捷径的规则。
 export default defineConfig([
-  globalIgnores(['**/dist', '**/node_modules', 'openapi.json']),
+  globalIgnores(['**/dist', '**/node_modules', 'openapi.json', '**/generated.ts']),
   {
     files: ['packages/*/src/**/*.{ts,tsx}', 'packages/web/vite.config.ts'],
     extends: [

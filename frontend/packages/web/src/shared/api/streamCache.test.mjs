@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+import { QueryClient } from "@tanstack/react-query";
+import { applyStreamBatch, applyStreamEvent, clearStreamAct, clearStreamScope, replayRecent } from "./streamCache.ts";
+import { qk } from "./qk.ts";
+import { insertEventIntoScreen, insertEventsIntoScreen, removeRunEvents } from "../../../../domain/src/screen.ts";
+const ops = { qk, insertEventIntoScreen, insertEventsIntoScreen, removeRunEvents };
+const qc = () => new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+const screen = () => ({ channel_id: "ch", branch_id: "b", acts: [{ act: { id: "act", depth: 1, status: "draft" }, events: [] }] });
+const event = (type, payload, run = "r1", act = "act") => ({ type, data: { id: crypto.randomUUID(), channel_id: "ch", act_id: act, run_id: run, payload } });
+const appended = (run = "r1") => event("event.appended", { id: `ev-${run}`, act_id: "act", run_id: run, seq: 1, kind: "speech", content: { text: "台词" } }, run);
+const apply = (client, value, seat = "author") => applyStreamEvent(client, "ch", seat, value, {}, ops);
+afterEach(() => { clearStreamScope("ch", "author"); clearStreamScope("ch", "seat"); });
+
+for (const status of ["failed", "cancelled"]) test(`${status}: stale snapshots and late appended events cannot resurrect rolled back text`, () => {
+  const client = qc(), key = qk.screen("ch", "b", "author");
+  client.setQueryData(key, screen()); apply(client, appended());
+  assert.equal(client.getQueryData(key).acts[0].events.length, 1);
+  apply(client, event(`run.${status}`, { id: "r1", act_id: "act", status }));
+  const stale = screen(); stale.acts[0].events.push(appended().data.payload);
+  client.setQueryData(key, stale); replayRecent(client, key, ops); apply(client, appended());
+  assert.deepEqual(client.getQueryData(key).acts[0].events, []); client.clear();
+});
+test("summary failure preserves already performed events", () => {
+  const client = qc(), key = qk.screen("ch", "b", "author"); client.setQueryData(key, screen());
+  apply(client, appended()); apply(client, event("run.failed", { id: "r1", act_id: "act", status: "failed", error: { stage: "summary" } }));
+  client.setQueryData(key, screen()); replayRecent(client, key, ops);
+  assert.equal(client.getQueryData(key).acts[0].events.length, 1); client.clear();
+});
+test("late progress and awaiting cannot overwrite a terminal run", () => {
+  const client = qc(); apply(client, event("run.succeeded", { id: "r1", act_id: "act", status: "succeeded" }));
+  apply(client, event("run.awaiting_human", { seat_id: "seat", options: [] })); apply(client, event("run.progress", { seat_id: "seat", round: 4 }));
+  assert.equal(client.getQueryData(qk.awaiting("ch", "author")), null); assert.equal(client.getQueryData(qk.runProgress("ch", "author")), null); client.clear();
+});
+test("an old run completion does not clear the next run's waiting state", () => {
+  const client = qc(); apply(client, event("run.awaiting_human", { seat_id: "seat", options: [] }, "r2"));
+  apply(client, event("run.succeeded", { id: "r1", act_id: "act", status: "succeeded" }));
+  assert.equal(client.getQueryData(qk.awaiting("ch", "author")).runId, "r2"); client.clear();
+});
+test("replay never crosses an identity boundary, and redo clears the act buffer", () => {
+  const client = qc(), author = qk.screen("ch", "b", "author"), seat = qk.screen("ch", "b", "seat");
+  client.setQueryData(author, screen()); client.setQueryData(seat, screen()); apply(client, appended()); replayRecent(client, seat, ops);
+  assert.deepEqual(client.getQueryData(seat).acts[0].events, []);
+  clearStreamAct("ch", "act"); client.setQueryData(author, screen()); replayRecent(client, author, ops);
+  assert.deepEqual(client.getQueryData(author).acts[0].events, []); client.clear();
+});
+test("identity-sensitive resources cannot share a cache entry", () => {
+  for (const key of [qk.entities("w", undefined, "seat"), qk.channel("ch", "seat"), qk.world("w", "seat"), qk.media("w", "seat")]) assert.ok(key.includes("seat"));
+  assert.notDeepEqual(qk.entities("w", undefined, "author"), qk.entities("w", undefined, "seat"));
+});
+
+test("cache-success replay is idempotent with real QueryClient notifications", () => {
+  const client = qc(), key = qk.screen("ch", "b", "author");
+  const off = client.getQueryCache().subscribe((change) => { if (change.type === "updated" && change.action.type === "success" && change.query.queryKey[0] === "screen") replayRecent(client, change.query.queryKey, ops); });
+  client.setQueryData(key, screen()); apply(client, appended()); apply(client, event("run.cancelled", { id: "r1", status: "cancelled" })); client.setQueryData(key, screen());
+  assert.deepEqual(client.getQueryData(key).acts[0].events, []); off(); client.clear();
+});
+test("one SSE frame publishes one screen change for 5000 ordered events", () => {
+  const client = qc(), key = qk.screen("ch", "b", "author"); client.setQueryData(key, screen()); let writes = 0;
+  const off = client.getQueryCache().subscribe((change) => { if (change.type === "updated" && change.action.type === "success" && change.query.queryKey[0] === "screen") writes++; });
+  const messages = Array.from({ length: 5000 }, (_, index) => { const message = appended(); message.data.payload.id = `ev-${index}`; message.data.payload.seq = 5000 - index; return message; });
+  applyStreamBatch(client, "ch", "author", messages, {}, ops);
+  const events = client.getQueryData(key).acts[0].events;
+  assert.equal(events.length, 5000); assert.equal(events[0].seq, 1); assert.equal(events.at(-1).seq, 5000); assert.equal(writes, 1); off(); client.clear();
+});
+
+test("a late different run cannot replace the active run's progress or waiting", () => {
+  const client = qc(); client.setQueryData(qk.act("act", "author"), { runs: [{ id: "r2", status: "running" }] });
+  apply(client, event("run.awaiting_human", { seat_id: "seat", options: [] }, "r2"));
+  apply(client, event("run.awaiting_human", { seat_id: "other", options: [] }, "r1"));
+  apply(client, event("run.progress", { seat_id: "other", round: 1 }, "r1"));
+  assert.equal(client.getQueryData(qk.awaiting("ch", "author")).runId, "r2");
+  assert.equal(client.getQueryData(qk.runProgress("ch", "author")), undefined); client.clear();
+});
+
+const runId = (order) => `run_${String(order).padStart(26, "0")}`;
+const started = (order, act = "act") => event("run.started", { id: runId(order), act_id: act, status: "running" }, runId(order), act);
+
+test("run identity survives an absent act cache and rejects delayed started, progress and waiting", () => {
+  const client = qc();
+  apply(client, started(2));
+  apply(client, event("run.awaiting_human", { seat_id: "current", options: [] }, runId(2)));
+  const delayed = started(1);
+  delayed.data.ts = "2099-01-01T00:00:00Z"; // Mapping time cannot make an older run current.
+  apply(client, delayed);
+  apply(client, event("run.awaiting_human", { seat_id: "old", options: [] }, runId(1)));
+  apply(client, event("run.progress", { seat_id: "old", round: 9 }, runId(1)));
+  assert.equal(client.getQueryData(qk.act("act", "author")), undefined);
+  assert.equal(client.getQueryData(qk.awaiting("ch", "author")).runId, runId(2));
+  assert.equal(client.getQueryData(qk.runProgress("ch", "author")), undefined);
+  client.clear();
+});
+
+test("a newer run clears the previous wait and survives stale or removed HTTP act data", () => {
+  const client = qc();
+  apply(client, started(1));
+  apply(client, event("run.awaiting_human", { seat_id: "old", options: [] }, runId(1)));
+  client.setQueryData(qk.act("act", "author"), { runs: [{ id: runId(2), status: "running" }] });
+  apply(client, started(2));
+  assert.equal(client.getQueryData(qk.awaiting("ch", "author")), null);
+  client.setQueryData(qk.act("act", "author"), { runs: [{ id: runId(1), status: "running" }] });
+  apply(client, event("run.progress", { seat_id: "current", round: 2 }, runId(2)));
+  client.removeQueries({ queryKey: qk.act("act", "author"), exact: true });
+  apply(client, started(1));
+  apply(client, event("run.progress", { seat_id: "old", round: 1 }, runId(1)));
+  assert.equal(client.getQueryData(qk.runProgress("ch", "author")).runId, runId(2));
+  client.clear();
+});
+
+test("run ordering remains separate for each act and viewer and is cleared with its scope", () => {
+  const client = qc();
+  apply(client, started(2));
+  apply(client, started(1, "other-act"));
+  apply(client, event("run.awaiting_human", { seat_id: "other-act-seat", options: [] }, runId(1), "other-act"));
+  apply(client, started(1), "seat");
+  apply(client, event("run.awaiting_human", { seat_id: "viewer-seat", options: [] }, runId(1)), "seat");
+  assert.equal(client.getQueryData(qk.awaiting("ch", "author")).actId, "other-act");
+  assert.equal(client.getQueryData(qk.awaiting("ch", "seat")).runId, runId(1));
+  clearStreamScope("ch", "author");
+  apply(client, event("run.awaiting_human", { seat_id: "fresh-scope", options: [] }, runId(1)));
+  assert.equal(client.getQueryData(qk.awaiting("ch", "author")).seatId, "fresh-scope");
+  client.clear();
+});
+
+test("a cached newer completed run also rejects older activity before a started frame arrives", () => {
+  const client = qc();
+  client.setQueryData(qk.act("act", "author"), { runs: [{ id: runId(2), status: "succeeded" }] });
+  apply(client, started(1));
+  apply(client, event("run.awaiting_human", { seat_id: "old", options: [] }, runId(1)));
+  assert.equal(client.getQueryData(qk.awaiting("ch", "author")), undefined);
+  assert.deepEqual(client.getQueryData(qk.act("act", "author")).runs, [{ id: runId(2), status: "succeeded" }]);
+  client.clear();
+});

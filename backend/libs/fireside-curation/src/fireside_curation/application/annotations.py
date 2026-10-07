@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Final, TypeGuard
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ValidationError
-from fireside_kernel.ids import new_annotation_id
+from fireside_kernel.ids import ActId, AnnotationId, ChannelId, new_annotation_id
 
 from fireside_curation.domain.annotation import Annotation, AnnotationKind, AnnotationRefs, AnnotationStatus
 from fireside_curation.domain.ports import AnnotationRepository
@@ -43,7 +43,7 @@ class AnnotationService(BaseService):
     curation_common_service: CurationCommonService
 
     async def create_annotation(
-        self, act_id: str, *, kind: str, text: str, refs: AnnotationRefs | None = None
+        self, act_id: ActId, *, kind: str, text: str, refs: AnnotationRefs | None = None
     ) -> Annotation:
         act = await self.timeline_service.get_act(act_id)
         if not _is_kind(kind):
@@ -68,11 +68,11 @@ class AnnotationService(BaseService):
 
     async def update_annotation(
         self,
-        annotation_id: str,
+        annotation_id: AnnotationId,
         *,
         text: str | None = None,
         status: str | None = None,
-        resolved_act_id: str | None = None,
+        resolved_act_id: ActId | None = None,
     ) -> Annotation:
         a = await self.curation_common_service.get_annotation(annotation_id)
         logger.info("update annotation id=%s status=%s resolved_act=%s", annotation_id, status, resolved_act_id)
@@ -96,11 +96,11 @@ class AnnotationService(BaseService):
 
     async def list_annotations(
         self,
-        channel_id: str,
+        channel_id: ChannelId,
         *,
         status: str | None = None,
         kind: str | None = None,
-        act_ids: Sequence[str] | None = None,
+        act_ids: Sequence[ActId] | None = None,
     ) -> list[Annotation]:
         st: AnnotationStatus | None = None
         if status is not None:

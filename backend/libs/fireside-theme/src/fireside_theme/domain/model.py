@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Literal
 
+from fireside_kernel.ids import ChannelId, ThemeTemplateId
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 logger = logging.getLogger(__name__)
@@ -54,7 +55,7 @@ class ThemeSpec(ThemeValue):
 
 @dataclass(frozen=True, kw_only=True)
 class ThemeTemplate:
-    id: str
+    id: ThemeTemplateId
     name: str
     description: str
     spec: ThemeSpec
@@ -65,8 +66,8 @@ class ThemeTemplate:
 
 @dataclass(frozen=True, kw_only=True)
 class StoryTheme:
-    channel_id: str
-    template_id: str | None
+    channel_id: ChannelId
+    template_id: ThemeTemplateId | None
     name: str
     spec: ThemeSpec
     source: ThemeSource
@@ -79,7 +80,7 @@ class StoryTheme:
 class ThemeContext:
     """供生成使用的公开故事素材；从不写入主题、模板或返回给客户端。"""
 
-    channel_id: str
+    channel_id: ChannelId
     title: str
     world_description: str = ""
     public_story: str = ""

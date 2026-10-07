@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Protocol
 
+from fireside_kernel.ids import ActId, AgentProfileId, AgentTraceId, ChannelId, EntityId, RunId, SeatId
 from fireside_kernel.repositories import Repositories
 
 from fireside_agents.model import AgentProfile, AgentTemplate, AgentTrace
@@ -14,8 +15,8 @@ from fireside_agents.model import AgentProfile, AgentTemplate, AgentTrace
 class SeatLens(Protocol):
     """角色视角的只读镜头（INV-1）：实现只能经 ``channel.visible_events`` 与 ``world.facts_known`` 取数。"""
 
-    seat_id: str
-    entity_id: str
+    seat_id: SeatId
+    entity_id: EntityId
     name: str
 
     async def recall(self, query: str, limit: int = 6) -> list[str]:
@@ -50,7 +51,7 @@ class AuthorLens(Protocol):
 class ProfileSource(Protocol):
     """宿主每次构造实例都读一次档案（改了立刻生效）。只读，不开事务。"""
 
-    async def get(self, channel_id: str, role: str, seat_id: str | None = None) -> AgentProfile | None: ...
+    async def get(self, channel_id: ChannelId, role: str, seat_id: SeatId | None = None) -> AgentProfile | None: ...
 
 
 class TemplateSource(Protocol):
@@ -66,29 +67,29 @@ class TraceSink(Protocol):
 
 
 class AgentProfileRepository(Protocol):
-    async def get(self, profile_id: str) -> AgentProfile | None: ...
+    async def get(self, profile_id: AgentProfileId) -> AgentProfile | None: ...
 
-    async def find(self, channel_id: str, role: str, seat_id: str | None = None) -> AgentProfile | None: ...
+    async def find(self, channel_id: ChannelId, role: str, seat_id: SeatId | None = None) -> AgentProfile | None: ...
 
-    async def by_channel(self, channel_id: str) -> Sequence[AgentProfile]: ...
+    async def by_channel(self, channel_id: ChannelId) -> Sequence[AgentProfile]: ...
 
     async def upsert(self, profile: AgentProfile) -> AgentProfile: ...
 
-    async def delete(self, profile_id: str) -> bool: ...
+    async def delete(self, profile_id: AgentProfileId) -> bool: ...
 
 
 class AgentTraceRepository(Protocol):
     async def add(self, trace: AgentTrace) -> None: ...
 
-    async def get(self, trace_id: str) -> AgentTrace | None: ...
+    async def get(self, trace_id: AgentTraceId) -> AgentTrace | None: ...
 
     async def list(
         self,
         *,
-        channel_id: str | None = None,
-        run_id: str | None = None,
-        act_id: str | None = None,
-        seat_id: str | None = None,
+        channel_id: ChannelId | None = None,
+        run_id: RunId | None = None,
+        act_id: ActId | None = None,
+        seat_id: SeatId | None = None,
         limit: int = 50,
     ) -> Sequence[AgentTrace]: ...
 
@@ -96,30 +97,30 @@ class AgentTraceRepository(Protocol):
 
 
 class ChannelLookup(Protocol):
-    async def get(self, channel_id: str) -> ChannelRef | None: ...
+    async def get(self, channel_id: ChannelId) -> ChannelRef | None: ...
 
 
 class SeatLookup(Protocol):
-    async def get(self, seat_id: str) -> SeatRef | None: ...
+    async def get(self, seat_id: SeatId) -> SeatRef | None: ...
 
-    async def by_channel(self, channel_id: str) -> Sequence[SeatRef]: ...
+    async def by_channel(self, channel_id: ChannelId) -> Sequence[SeatRef]: ...
 
 
 class ChannelRef(Protocol):
     """agents 只用到剧本的 id（存在性检查）。"""
 
     @property
-    def id(self) -> str: ...
+    def id(self) -> ChannelId: ...
 
 
 class SeatRef(Protocol):
     """agents 只用到席位的这几项（channel 的 ``Seat`` 结构化满足）。"""
 
     @property
-    def id(self) -> str: ...
+    def id(self) -> SeatId: ...
 
     @property
-    def channel_id(self) -> str: ...
+    def channel_id(self) -> ChannelId: ...
 
     @property
     def role(self) -> str: ...

@@ -239,7 +239,7 @@ class FakeOoc:
         self.calls = 0
         self.fail = fail
 
-    async def classify(self, events: Sequence[Event]) -> Sequence[OocLabel]:
+    async def classify(self, events: Sequence[Event], *, attribution) -> Sequence[OocLabel]:
         self.calls += 1
         if self.fail:
             raise ProviderError(ErrorCode.E_PROVIDER_UNAVAILABLE, "离线", provider="test")

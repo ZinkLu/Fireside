@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Literal, Protocol
 
 from fireside_channel.domain.model import Event
+from fireside_kernel.ids import ActId, EntityId, FactId
 from fireside_kernel.text import normalize_statement
 from fireside_kernel.triple import Triple
 from fireside_world.domain.model import Fact
@@ -18,12 +19,12 @@ SubjectKind = Literal["entity", "fact"]
 
 
 class MentionMatcher(Protocol):
-    def find(self, text: str) -> set[str]: ...
+    def find(self, text: str) -> set[EntityId]: ...
 
 
 class ActRef(Protocol):
     @property
-    def id(self) -> str: ...
+    def id(self) -> ActId: ...
 
     @property
     def depth(self) -> int: ...
@@ -34,14 +35,14 @@ class Suspension:
     subject_kind: SubjectKind
     subject_id: str
     label: str
-    introduced_act_id: str | None
+    introduced_act_id: ActId | None
     introduced_depth: int
-    last_referenced_act_id: str | None
+    last_referenced_act_id: ActId | None
     last_referenced_depth: int
     suspended_for: int
 
 
-def triple_entities(t: Triple | None) -> set[str]:
+def triple_entities(t: Triple | None) -> set[EntityId]:
     if t is None:
         return set()
     out = {t.subject}
@@ -50,27 +51,27 @@ def triple_entities(t: Triple | None) -> set[str]:
     return out
 
 
-def event_mentions(e: Event, matcher: MentionMatcher) -> set[str]:
+def event_mentions(e: Event, matcher: MentionMatcher) -> set[EntityId]:
     return triple_entities(e.content.structured) | matcher.find(e.content.text)
 
 
-def fact_mentions(f: Fact, matcher: MentionMatcher) -> set[str]:
+def fact_mentions(f: Fact, matcher: MentionMatcher) -> set[EntityId]:
     return triple_entities(f.structured) | matcher.find(f.statement)
 
 
-def text_mentions(text: str, structured: Triple | None, matcher: MentionMatcher) -> set[str]:
+def text_mentions(text: str, structured: Triple | None, matcher: MentionMatcher) -> set[EntityId]:
     return triple_entities(structured) | matcher.find(text or "")
 
 
 def mentions_by_act(
     lineage: Sequence[ActRef],
-    events_by_act: Mapping[str, Sequence[Event]],
-    facts_by_act: Mapping[str, Sequence[Fact]],
+    events_by_act: Mapping[ActId, Sequence[Event]],
+    facts_by_act: Mapping[ActId, Sequence[Fact]],
     matcher: MentionMatcher,
-) -> dict[str, set[str]]:
-    out: dict[str, set[str]] = {}
+) -> dict[ActId, set[EntityId]]:
+    out: dict[ActId, set[EntityId]] = {}
     for a in lineage:
-        m: set[str] = set()
+        m: set[EntityId] = set()
         for e in events_by_act.get(a.id, ()):
             m |= event_mentions(e, matcher)
         for f in facts_by_act.get(a.id, ()):
@@ -81,15 +82,15 @@ def mentions_by_act(
 
 def suspensions(
     lineage: Sequence[ActRef],
-    mentions: Mapping[str, set[str]],
-    labels: Mapping[str, str],
+    mentions: Mapping[ActId, set[EntityId]],
+    labels: Mapping[EntityId, str],
     *,
     tip_depth: int,
     threshold: int,
 ) -> list[Suspension]:
     """``suspended_for = depth(tip) − last_ref_depth(E)``；≥ 阈值者按悬置幕数降序（平局按 id）。"""
-    first: dict[str, ActRef] = {}
-    last: dict[str, ActRef] = {}
+    first: dict[EntityId, ActRef] = {}
+    last: dict[EntityId, ActRef] = {}
     for a in sorted(lineage, key=lambda x: x.depth):
         for ent in mentions.get(a.id, ()):
             first.setdefault(ent, a)
@@ -115,8 +116,8 @@ def suspensions(
     return out
 
 
-def last_reference(lineage: Sequence[ActRef], mentions: Mapping[str, set[str]]) -> dict[str, ActRef]:
-    last: dict[str, ActRef] = {}
+def last_reference(lineage: Sequence[ActRef], mentions: Mapping[ActId, set[EntityId]]) -> dict[EntityId, ActRef]:
+    last: dict[EntityId, ActRef] = {}
     for a in sorted(lineage, key=lambda x: x.depth):
         for ent in mentions.get(a.id, ()):
             last[ent] = a
@@ -141,8 +142,8 @@ def cooccur(t: Triple, events: Iterable[Event], matcher: MentionMatcher) -> bool
 def dead_facts(
     lineage: Sequence[ActRef],
     candidates: Sequence[Fact],
-    refs: Mapping[str, frozenset[str]],
-    events_by_act: Mapping[str, Sequence[Event]],
+    refs: Mapping[ActId, frozenset[FactId]],
+    events_by_act: Mapping[ActId, Sequence[Event]],
     matcher: MentionMatcher,
     *,
     tip_depth: int,

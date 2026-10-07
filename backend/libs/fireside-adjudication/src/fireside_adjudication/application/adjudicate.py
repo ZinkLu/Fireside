@@ -14,6 +14,7 @@ from fireside_channel.domain.model import Author, Channel, Content, Seat
 from fireside_channel.domain.ports import ActCastProvider, ChannelRepository, SeatRepository
 from fireside_ioc import BaseService
 from fireside_kernel.errors import DomainError, NotFound, ValidationError
+from fireside_kernel.ids import ActId, ChannelId, EntityId, EventId, RunId, SeatId
 
 from fireside_adjudication.application.registry import DEFAULT_ENGINES, EngineRegistry
 from fireside_adjudication.domain.errors import AdjudicationFailed, PermissionMatrixViolation
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-async def _sheet(probe: CharacterProbe, entity_id: str | None) -> Mapping[str, Any]:
+async def _sheet(probe: CharacterProbe, entity_id: EntityId | None) -> Mapping[str, Any]:
     """角色卡（开放结构，形状由规则引擎决定，故值为 ``Any``）。没有角色 → 空卡。"""
     if not entity_id:
         return {}
@@ -49,7 +50,7 @@ class AdjudicationService(BaseService):
     seats: SeatRepository
     channel_event_service: ChannelEventService
 
-    async def _channel_checked(self, channel_id: str) -> Channel:
+    async def _channel_checked(self, channel_id: ChannelId) -> Channel:
         c = await self.channels.get(channel_id)
         if c is None:
             raise NotFound("channel", channel_id)
@@ -58,7 +59,9 @@ class AdjudicationService(BaseService):
             raise PermissionMatrixViolation(details={"channel_id": channel_id})
         return c
 
-    async def _actor(self, cast_provider: ActCastProvider, *, channel_id: str, act_id: str, seat_id: str) -> Seat:
+    async def _actor(
+        self, cast_provider: ActCastProvider, *, channel_id: ChannelId, act_id: ActId, seat_id: SeatId
+    ) -> Seat:
         seat = await self.seats.get(seat_id)
         if seat is None or seat.channel_id != channel_id:
             raise NotFound("seat", seat_id)
@@ -73,13 +76,13 @@ class AdjudicationService(BaseService):
         self,
         cast_provider: ActCastProvider,
         *,
-        channel_id: str,
-        act_id: str,
+        channel_id: ChannelId,
+        act_id: ActId,
         process_text: str,
         process_author: Author,
         result_text: str,
-        run_id: str | None,
-    ) -> tuple[str, str]:
+        run_id: RunId | None,
+    ) -> tuple[EventId, EventId]:
         driver = await self.seats.driver_seat(channel_id)
         sub = await self.channel_event_service.ensure_sub_channel(
             cast_provider,
@@ -116,14 +119,14 @@ class AdjudicationService(BaseService):
         cast_provider: ActCastProvider,
         probe: CharacterProbe,
         *,
-        channel_id: str,
-        act_id: str,
+        channel_id: ChannelId,
+        act_id: ActId,
         request: CheckRequest,
         rng: Rng,
         engine_name: str | None = None,
         registry: EngineRegistry = DEFAULT_ENGINES,
         reveal: str | None = None,
-        run_id: str | None = None,
+        run_id: RunId | None = None,
     ) -> Adjudication:
         """矩阵 → 席位 → 引擎解析 → 过程（裁定子场次）→ 结果（公屏）。
 
@@ -178,14 +181,14 @@ class AdjudicationService(BaseService):
         cast_provider: ActCastProvider,
         probe: CharacterProbe,
         *,
-        channel_id: str,
-        act_id: str,
-        actor_seat_id: str,
+        channel_id: ChannelId,
+        act_id: ActId,
+        actor_seat_id: SeatId,
         intent: str,
         success: bool,
         note: str = "",
         reveal: str | None = None,
-        run_id: str | None = None,
+        run_id: RunId | None = None,
     ) -> Adjudication:
         """驱动席不掷骰直接裁定：同样写两条事件，``breakdown.engine = "manual"``，无 roll。"""
         logger.info(

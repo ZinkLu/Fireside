@@ -19,6 +19,7 @@ from fireside_curation.domain.ports import CandidateRepository, ConflictReposito
 from fireside_insight.domain.reminder import Reminder
 from fireside_ioc import BaseService
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
+from fireside_kernel.ids import ActId, BranchId, ChannelId, SeatId
 from fireside_timeline.domain.model import Act, Branch, Scene
 from fireside_timeline.domain.ports import ParallelLimitPolicy
 from fireside_world.domain.ports import FactReferenceRepository
@@ -97,7 +98,7 @@ class ActService(BaseService):
             raise NotFound("channel", act.channel_id)
         return c
 
-    async def _validate_present(self, channel_id: str, present: Sequence[str]) -> tuple[str, ...]:
+    async def _validate_present(self, channel_id: ChannelId, present: Sequence[SeatId]) -> tuple[SeatId, ...]:
         present = tuple(dict.fromkeys(present))
         if not present:
             raise ValidationError("这一幕至少要有一个人在场")
@@ -108,13 +109,13 @@ class ActService(BaseService):
                 raise ValidationError("在场的必须是本剧本的角色席位", {"seat_id": sid})
         return present
 
-    async def ensure_record(self, act_id: str) -> ActRecord:
+    async def ensure_record(self, act_id: ActId) -> ActRecord:
         """整理草稿（D-014 / D-034）的 ActRecord 可能尚未创建：即时创建（空总结、在场沿用父幕）。"""
         rec = await self.act_records.get(act_id)
         if rec is not None:
             return rec
         act = await self.timeline_service.get_act(act_id)
-        present: tuple[str, ...] = ()
+        present: tuple[SeatId, ...] = ()
         if act.parent_act_id:
             present = tuple(await self.act_records.present_seat_ids(act.parent_act_id) or ())
         rec = ActRecord(act_id=act_id, kind="tidy", present_seat_ids=present, summary=empty_summary())
@@ -126,9 +127,9 @@ class ActService(BaseService):
     async def open_act(
         self,
         *,
-        branch_id: str,
+        branch_id: BranchId,
         direction: DirectionInput,
-        present_seat_ids: Sequence[str],
+        present_seat_ids: Sequence[SeatId],
         title: str | None = None,
         scene: Scene | None = None,
         is_key_act: bool = False,
@@ -163,10 +164,10 @@ class ActService(BaseService):
 
     async def update_draft(
         self,
-        act_id: str,
+        act_id: ActId,
         *,
         direction: DirectionInput | None = None,
-        present_seat_ids: Sequence[str] | None = None,
+        present_seat_ids: Sequence[SeatId] | None = None,
         title: str | None = None,
         scene: Scene | None = None,
         is_key_act: bool | None = None,
@@ -201,7 +202,7 @@ class ActService(BaseService):
         logger.info("draft updated act=%s", act_id)
         return rec
 
-    async def append_direction_hint(self, act_id: str, text: str) -> ActRecord:
+    async def append_direction_hint(self, act_id: ActId, text: str) -> ActRecord:
         """提醒"这幕用它"：把提醒文本作为提示附到方向（作者侧，不进角色上下文）。"""
         rec = await self.ensure_record(act_id)
         act = await self.timeline_service.get_act(act_id)
@@ -218,7 +219,7 @@ class ActService(BaseService):
         logger.info("direction hint appended act=%s", act_id)
         return rec
 
-    async def act_detail(self, act_id: str) -> ActDetail:
+    async def act_detail(self, act_id: ActId) -> ActDetail:
         act = await self.timeline_service.get_act(act_id)
         rec = await self.ensure_record(act_id)
         return ActDetail(
@@ -231,7 +232,7 @@ class ActService(BaseService):
             capabilities=await self.precondition_service.capabilities(act_id),
         )
 
-    async def narrate(self, act_id: str, text: str) -> Event:
+    async def narrate(self, act_id: ActId, text: str) -> Event:
         """驱动席旁白；有活动 run 时事件带其 run_id（回滚一致，T-REH-21）。"""
         act = await self.timeline_service.get_act(act_id)
         if act.status != "draft":
@@ -249,7 +250,7 @@ class ActService(BaseService):
         logger.info("driver narration act=%s run=%s", act_id, active.id if active else None)
         return e
 
-    async def redo(self, act_id: str) -> ActRecord:
+    async def redo(self, act_id: ActId) -> ActRecord:
         """删除本幕全部事件、子 channel、总结、候选、冲突、事后提醒；保留方向、在场、picked fact、runs 与账本。"""
         act = await self.timeline_service.get_act(act_id)
         if act.status != "draft":
@@ -266,11 +267,11 @@ class ActService(BaseService):
         logger.info("act redone act=%s", act_id)
         return rec
 
-    async def _clear_post_reminders(self, act_id: str, *, timing: Literal["pre", "post"] | None = "post") -> None:
+    async def _clear_post_reminders(self, act_id: ActId, *, timing: Literal["pre", "post"] | None = "post") -> None:
         """redo 只删事后提醒（事前提醒的处置保留）；弃稿删全部。"""
         await self.reminders.delete_for_act(act_id, timing)
 
-    async def discard_draft(self, act_id: str) -> Act:
+    async def discard_draft(self, act_id: ActId) -> Act:
         act = await self.timeline_service.get_act(act_id)
         if act.status != "draft":
             raise PreconditionFailed(ErrorCode.E_ACT_NOT_DRAFT, "只有草稿可以弃掉")
@@ -286,7 +287,7 @@ class ActService(BaseService):
 
     async def commit_act(
         self,
-        act_id: str,
+        act_id: ActId,
         *,
         classifier: ActionClassifier | None = None,
         phrases: Sequence[str] | None = None,
@@ -313,7 +314,7 @@ class ActService(BaseService):
         return act
 
     async def redraft(
-        self, act_id: str, *, name: str | None = None, force: bool = False, policy: ParallelLimitPolicy | None = None
+        self, act_id: ActId, *, name: str | None = None, force: bool = False, policy: ParallelLimitPolicy | None = None
     ) -> tuple[Branch, Act, ActRecord]:
         """回到这里换一条路：timeline 开新分支与草稿，rehearsal 预填原幕方向与在场。"""
         src = await self.act_records.get(act_id)

@@ -20,6 +20,7 @@ function LibraryNavigation() {
       <Link className={home && section === "stories" ? "active" : ""} aria-current={home && section === "stories" ? "page" : undefined} to="/?view=stories"><Icon name="book" />全部剧本{channels.data ? <span className="nav-count">{channels.data.filter((c) => c.status !== "archived").length}</span> : null}</Link>
       <NavLink to="/assistant"><Icon name="spark" />创作助手</NavLink>
       <NavLink to="/import"><Icon name="upload" />导入作品</NavLink>
+      <NavLink to="/works"><Icon name="book" />作品库</NavLink>
     </nav>
     {recent.length > 0 ? <div className="recent-nav"><p className="nav-caption">最近创作</p><nav aria-label="最近创作">{recent.map((ch) => <NavLink key={ch.id} to={`/channels/${ch.id}`}><span className="story-dot" /> <span>{ch.title}</span></NavLink>)}</nav></div> : null}
   </>;
@@ -62,7 +63,7 @@ export function AppShell() {
   }, [mobileOpen, compact]);
   const location = useLocation();
   const isAuthor = view.kind === "author";
-  const title = match ? "剧本工作台" : location.pathname.includes("worlds") ? "世界" : location.pathname === "/assistant" ? "创作助手" : location.pathname === "/settings" ? "偏好与设置" : location.pathname === "/import" ? "导入作品" : "书房";
+  const title = match ? "剧本工作台" : location.pathname.includes("worlds") ? "世界" : location.pathname === "/assistant" ? "创作助手" : location.pathname === "/settings" ? "偏好与设置" : location.pathname === "/import" ? "导入作品" : location.pathname.startsWith("/works") || location.pathname.startsWith("/work-versions/") ? "作品库" : "书房";
   if (guest) return <Navigate replace to={guest.channelId ? `/theatre/${guest.channelId}` : "/join/resume"} />;
   return <AuthoringProvider key={isAuthor ? "author" : "role"} enabled={isAuthor}><div className={`app-shell${mobileOpen ? " nav-open" : ""}`}>
     <a className="skip-link" href="#workspace">跳到内容</a>

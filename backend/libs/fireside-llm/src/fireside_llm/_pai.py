@@ -18,7 +18,7 @@ import logging
 import time
 from collections.abc import AsyncGenerator, Callable, Coroutine, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, TypeVar, overload, override
 from urllib.parse import urlparse
 
@@ -36,6 +36,7 @@ from pydantic_ai.exceptions import (
     ModelHTTPError,
     UnexpectedModelBehavior,
     UsageLimitExceeded,
+    UserError,
 )
 from pydantic_ai.messages import (
     ModelMessage,
@@ -51,8 +52,10 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models import Model, ModelRequestParameters
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.output import NativeOutput, OutputSpec, PromptedOutput, ToolOutput
+from pydantic_ai.profiles.openai import OpenAIJsonSchemaTransformer
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RequestUsage
 
@@ -414,6 +417,9 @@ class MeteredModel(WrapperModel):
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
         m = self.metering
+        if isinstance(self.wrapped, _DeepSeekBetaChatModel):
+            # Inlining repeats referenced definitions; account for the exact outgoing tool schemas.
+            model_request_parameters = self.wrapped.customize_request_parameters(model_request_parameters)
         m.before_request(messages, model_request_parameters)
         settings: ModelSettings = {**(model_settings or {}), "thinking": False}
         if self.wrapped.system == "deepseek":
@@ -510,6 +516,78 @@ def _args_for(schema: dict[str, Any], seed: int) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------- 提供方模型构造
+class _DeepSeekBetaJsonSchemaTransformer(OpenAIJsonSchemaTransformer):
+    """Beta strict 的结构约束；长度限制留作提示，仍由原始 Pydantic 模型校验。"""
+
+    def __init__(self, schema: dict[str, Any], *, strict: bool | None = None) -> None:
+        super().__init__(schema, strict=strict)
+        self.prefer_inlined_defs = True
+        # The OpenAI root-ref rewrite would reinsert the untransformed definition after inlining.
+        self.root_ref = None
+
+    @override
+    def _walk_def(self, key: str, siblings: dict[str, Any]) -> dict[str, Any]:
+        definition = self.defs.get(key)
+        if definition is None:
+            raise UserError("DeepSeek beta strict cannot resolve this local schema reference")
+        conflicts = {name for name in siblings if name in definition and siblings[name] != definition[name]}
+        # Titles are annotations discarded by the SDK; a field title cannot conflict with a constraint.
+        if conflicts - {"description", "title"}:
+            raise UserError("DeepSeek beta strict cannot inline conflicting reference constraints")
+        if "description" in conflicts:
+            siblings = {**siblings, "description": f"{definition['description']}\n{siblings['description']}"}
+        return super()._walk_def(key, siblings)
+
+    @override
+    def transform(self, schema: dict[str, Any]) -> dict[str, Any]:
+        # Recursive references remain after the SDK's inlining attempt; do not invent an empty object.
+        if "$ref" in schema:
+            raise UserError("DeepSeek beta strict cannot inline a recursive schema reference")
+        if any(not isinstance(case, dict) or not isinstance(case.get("type"), str) for case in schema.get("anyOf", [])):
+            raise UserError("DeepSeek beta strict requires a type on every union branch after reference inlining")
+        # A closed object cannot faithfully represent dynamic map keys or tuple positions.
+        unsupported = {
+            "allOf",
+            "oneOf",
+            "prefixItems",
+            "patternProperties",
+            "unevaluatedProperties",
+            "propertyNames",
+            "minProperties",
+            "maxProperties",
+            "unevaluatedItems",
+            "contains",
+            "minContains",
+            "maxContains",
+            "uniqueItems",
+        }.intersection(schema)
+        if unsupported or schema.get("additionalProperties") not in (None, False):
+            raise UserError("DeepSeek beta strict cannot represent this schema without changing its structure")
+        # These documented unsupported constraints stay enforced by local output/tool validators.
+        bounds = [
+            f"{key}={schema.pop(key)}" for key in ("minLength", "maxLength", "minItems", "maxItems") if key in schema
+        ]
+        if bounds:
+            description = schema.get("description", "")
+            schema["description"] = f"{description} ({', '.join(bounds)})" if description else ", ".join(bounds)
+        if "const" in schema:
+            schema["enum"] = [schema.pop("const")]
+        return super().transform(schema)
+
+
+class _DeepSeekBetaChatModel(OpenAIChatModel):
+    """显式 beta 端点要求普通工具及输出工具全部 strict，不能逐工具退回非 strict。"""
+
+    @override
+    def customize_request_parameters(self, model_request_parameters: ModelRequestParameters) -> ModelRequestParameters:
+        model_request_parameters = replace(
+            model_request_parameters,
+            function_tools=[replace(tool, strict=True) for tool in model_request_parameters.function_tools],
+            output_tools=[replace(tool, strict=True) for tool in model_request_parameters.output_tools],
+        )
+        return super().customize_request_parameters(model_request_parameters)
+
+
 class SyncTransportBridge(httpx2.AsyncBaseTransport):
     """把同步 ``httpx`` 传输（测试里的 MockTransport）桥成 ``httpx2`` 异步传输。仅供注入使用。"""
 
@@ -558,7 +636,6 @@ def build_raw_model(gateway: Gateway, m: Metering) -> Model:
         return AnthropicModel(spec.api_model, provider=AnthropicProvider(anthropic_client=client))
     if provider == "openai" or provider.startswith("openai_compatible:"):
         from openai import AsyncOpenAI
-        from pydantic_ai.models.openai import OpenAIChatModel
         from pydantic_ai.providers.openai import OpenAIProvider
 
         if provider == "openai":
@@ -581,18 +658,26 @@ def build_raw_model(gateway: Gateway, m: Metering) -> Model:
             from pydantic_ai.profiles.openai import OpenAIModelProfile
             from pydantic_ai.providers.deepseek import DeepSeekProvider
 
-            return OpenAIChatModel(
+            endpoint = urlparse(base_url or "")
+            beta = endpoint.scheme == "https" and endpoint.path.rstrip("/") == "/beta"
+            model_class = _DeepSeekBetaChatModel if beta else OpenAIChatModel
+            profile = OpenAIModelProfile(
+                json_schema_transformer=_DeepSeekBetaJsonSchemaTransformer if beta else OpenAIJsonSchemaTransformer,
+                openai_chat_supports_max_completion_tokens=False,
+                openai_supports_strict_tool_definition=beta,
+                # MeteredModel supplies DeepSeek's explicit thinking switch on every request.
+                supports_thinking=False,
+                thinking_enabled_by_default=False,
+            )
+            return model_class(
                 spec.api_model,
                 provider=DeepSeekProvider(openai_client=oa),
-                profile=OpenAIModelProfile(
-                    openai_chat_supports_max_completion_tokens=False,
-                    openai_supports_strict_tool_definition=False,
-                    # MeteredModel supplies DeepSeek's explicit thinking switch on every request.
-                    supports_thinking=False,
-                    thinking_enabled_by_default=False,
-                ),
+                profile=profile,
             )
         return OpenAIChatModel(spec.api_model, provider=OpenAIProvider(openai_client=oa))
+    plugin = gateway.adapters.plugins.get(provider)
+    if plugin is not None:
+        return plugin.model_factory(gateway.adapters.plugin_context, spec, m)
     raise ProviderError(
         ErrorCode.E_PROVIDER_UNAVAILABLE,
         f"未配置的模型提供方：{provider}",

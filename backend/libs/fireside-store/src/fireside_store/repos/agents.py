@@ -6,6 +6,7 @@ import logging
 from datetime import datetime
 
 from fireside_agents.model import AgentProfile, AgentTrace
+from fireside_kernel.ids import ActId, AgentProfileId, AgentTraceId, ChannelId, RunId, SeatId
 from sqlalchemy import ColumnElement, and_, delete, select, true
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
@@ -18,11 +19,11 @@ TRACE_LIST_MAX = 500
 
 
 class SqlAgentProfileRepository(BaseEntityRepository[AgentProfileEntity]):
-    async def get(self, profile_id: str) -> AgentProfile | None:
+    async def get(self, profile_id: AgentProfileId) -> AgentProfile | None:
         e = await self._get_entity(profile_id)
         return e.to_domain() if e else None
 
-    async def find(self, channel_id: str, role: str, seat_id: str | None = None) -> AgentProfile | None:
+    async def find(self, channel_id: ChannelId, role: str, seat_id: SeatId | None = None) -> AgentProfile | None:
         p = AgentProfileEntity
         seat_cond = p.seat_id.is_(None) if seat_id is None else p.seat_id == seat_id
         row = (
@@ -30,7 +31,7 @@ class SqlAgentProfileRepository(BaseEntityRepository[AgentProfileEntity]):
         ).scalar_one_or_none()
         return row.to_domain() if row else None
 
-    async def by_channel(self, channel_id: str) -> list[AgentProfile]:
+    async def by_channel(self, channel_id: ChannelId) -> list[AgentProfile]:
         p = AgentProfileEntity
         rows = await self._execute(select(p).where(p.channel_id == channel_id).order_by(p.role, p.seat_id))
         return [r.to_domain() for r in rows.scalars()]
@@ -82,7 +83,7 @@ class SqlAgentProfileRepository(BaseEntityRepository[AgentProfileEntity]):
         logger.debug("agent profile %s upserted (version=%d)", saved.id, saved.version)
         return saved
 
-    async def delete(self, profile_id: str) -> bool:
+    async def delete(self, profile_id: AgentProfileId) -> bool:
         return await self._delete_by_id(profile_id) == 1
 
 
@@ -91,17 +92,17 @@ class SqlAgentTraceRepository(BaseEntityRepository[AgentTraceEntity]):
         await self._add_entity(AgentTraceEntity.from_domain(trace))
         logger.debug("agent trace %s inserted (role=%s outcome=%s)", trace.id, trace.role, trace.outcome)
 
-    async def get(self, trace_id: str) -> AgentTrace | None:
+    async def get(self, trace_id: AgentTraceId) -> AgentTrace | None:
         e = await self._get_entity(trace_id)
         return e.to_domain() if e else None
 
     async def list(
         self,
         *,
-        channel_id: str | None = None,
-        run_id: str | None = None,
-        act_id: str | None = None,
-        seat_id: str | None = None,
+        channel_id: ChannelId | None = None,
+        run_id: RunId | None = None,
+        act_id: ActId | None = None,
+        seat_id: SeatId | None = None,
         limit: int = 50,
     ) -> list[AgentTrace]:
         t = AgentTraceEntity

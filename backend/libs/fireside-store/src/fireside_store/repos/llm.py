@@ -6,6 +6,7 @@ import logging
 import struct
 from collections.abc import Sequence
 
+from fireside_kernel.ids import ChannelId, RunId, UsageId
 from fireside_llm.types import ModalityAggregate, PurposeAggregate, UsageAggregate, UsageQuery, UsageRecord
 from sqlalchemy import ColumnElement, and_, func, select, true
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -88,10 +89,10 @@ class SqlUsageRepository(BaseEntityRepository[LlmUsageEntity]):
             ),
         )
 
-    async def sum_by_run(self, run_id: str) -> UsageAggregate:
+    async def sum_by_run(self, run_id: RunId) -> UsageAggregate:
         return await self.aggregate(UsageQuery(run_id=run_id))
 
-    async def recent_by_purpose(self, purpose: str, channel_id: str | None, limit: int) -> list[UsageRecord]:
+    async def recent_by_purpose(self, purpose: str, channel_id: ChannelId | None, limit: int) -> list[UsageRecord]:
         u = LlmUsageEntity
         stmt = select(u).where(u.purpose == purpose)
         if channel_id is not None:
@@ -104,7 +105,7 @@ class SqlUsageRepository(BaseEntityRepository[LlmUsageEntity]):
         rows = await self._execute(select(u).where(_where(query)).order_by(u.ts.desc(), u.id.desc()).limit(limit))
         return [r.to_domain() for r in rows.scalars()]
 
-    async def get(self, usage_id: str) -> UsageRecord | None:
+    async def get(self, usage_id: UsageId) -> UsageRecord | None:
         e = await self._get_entity(usage_id)
         return e.to_domain() if e else None
 

@@ -12,6 +12,7 @@ from fireside_channel.domain.ports import ChannelRepository, EventRepository
 from fireside_ioc import BaseService
 from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import NotFound
+from fireside_kernel.ids import ActId, ChannelId, WorldId
 from fireside_world.application.entities import NameTable
 from fireside_world.domain.effective import effective_facts
 from fireside_world.domain.model import Fact, FactTermination
@@ -25,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
-EventsByAct = dict[str, list[Event]]
+EventsByAct = dict[ActId, list[Event]]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -40,7 +41,7 @@ class WorldFacts:
         mt = max((t.id for t in self.terminations), default="-")
         return f"{mf}.{mt}.{len(self.facts)}.{len(self.terminations)}"
 
-    def effective(self, channel_id: str, lineage: Sequence[str]) -> list[Fact]:
+    def effective(self, channel_id: ChannelId, lineage: Sequence[ActId]) -> list[Fact]:
         return sorted(effective_facts(self.facts, self.terminations, channel_id, lineage), key=lambda f: f.id)
 
 
@@ -70,13 +71,13 @@ class InsightCommonService(BaseService):
     terminations: TerminationRepository
     derived_cache: DerivedCache
 
-    async def get_channel(self, channel_id: str) -> Channel:
+    async def get_channel(self, channel_id: ChannelId) -> Channel:
         c = await self.channels.get(channel_id)
         if c is None:
             raise NotFound("channel", channel_id)
         return c
 
-    async def load_world_facts(self, world_id: str, channel_id: str | None) -> WorldFacts:
+    async def load_world_facts(self, world_id: WorldId, channel_id: ChannelId | None) -> WorldFacts:
         facts = list(await self.facts.by_world(world_id, layer="world"))
         if channel_id:
             facts += list(await self.facts.by_world(world_id, layer="channel", channel_id=channel_id))
@@ -90,11 +91,11 @@ class InsightCommonService(BaseService):
         )
         return WorldFacts(facts=tuple(facts), terminations=tuple(terms))
 
-    async def name_table(self, world_id: str) -> NameTable:
+    async def name_table(self, world_id: WorldId) -> NameTable:
         """全部实体（含归档）的名与别名，长度 ≥ 2（与 ``fireside_world.mention_index`` 相同）。"""
         return NameTable(list(await self.entities.list(world_id, include_archived=True)), min_len=2)
 
-    async def events_by_act(self, act_ids: Sequence[str]) -> EventsByAct:
+    async def events_by_act(self, act_ids: Sequence[ActId]) -> EventsByAct:
         """作者视图（insight 永不以某席位视角读取）。"""
         out: EventsByAct = {a: [] for a in act_ids}
         if not act_ids:
@@ -114,7 +115,7 @@ class InsightCommonService(BaseService):
         logger.debug("derived cache %s key=%s", "hit" if value is not None else "miss", key)
         return value
 
-    async def cache_put(self, cache: DerivedCache | None, key: str, value: str, act_id: str | None) -> None:
+    async def cache_put(self, cache: DerivedCache | None, key: str, value: str, act_id: ActId | None) -> None:
         """有独立缓存就用它（自己开短事务）；否则只在调用方的写事务里经 ``derived_cache`` 写，只读路径不写。"""
         try:
             if cache is not None:

@@ -33,10 +33,28 @@ export function insertEventIntoScreen(
 
 /** 按 run_id 移除事件（run 失败 / 取消后服务端已回滚）。 */
 export function removeRunEvents(screen: ScreenView, runId: string): ScreenView {
+  if (!screen.acts.some((block) => block.events.some((event) => event.run_id === runId))) return screen;
   return {
     ...screen,
     acts: screen.acts.map((b) =>
       b.events.some((e) => e.run_id === runId) ? { ...b, events: b.events.filter((e) => e.run_id !== runId) } : b,
     ),
   };
+}
+
+/** One immutable screen update per SSE frame, rather than copying an act for every event. */
+export function insertEventsIntoScreen(screen: ScreenView, events: readonly Event[]): ScreenView {
+  const byAct = new Map<ActId, Event[]>();
+  for (const event of events) { const list = byAct.get(event.act_id) ?? []; list.push(event); byAct.set(event.act_id, list); }
+  const acts = screen.acts.map((block) => {
+    const incoming = byAct.get(block.act.id);
+    if (!incoming) return block;
+    const ids = new Set(block.events.map((event) => event.id));
+    const seqs = new Set(block.events.map((event) => event.seq));
+    const next = block.events.slice();
+    for (const event of incoming) if (!ids.has(event.id) && !seqs.has(event.seq)) { ids.add(event.id); seqs.add(event.seq); next.push(event); }
+    if (next.length === block.events.length) return block;
+    next.sort((a, b) => a.seq - b.seq); return { ...block, events: next };
+  });
+  return acts.some((block, index) => block !== screen.acts[index]) ? { ...screen, acts } : screen;
 }

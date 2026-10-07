@@ -6,7 +6,7 @@ from dataclasses import replace
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
-from fireside_kernel.ids import new_theme_template_id
+from fireside_kernel.ids import ChannelId, ThemeTemplateId, new_theme_template_id
 
 from fireside_theme.domain.generation import FAMILIES, family_spec, generate_spec
 from fireside_theme.domain.model import StoryTheme, ThemeSpec, ThemeTemplate
@@ -22,7 +22,7 @@ def _name(value: str) -> str:
     return value
 
 
-def _conflict(channel_id: str, revision: int) -> PreconditionFailed:
+def _conflict(channel_id: ChannelId, revision: int) -> PreconditionFailed:
     return PreconditionFailed(
         ErrorCode.E_THEME_CONFLICT, "主题已更新，请重新载入后再保存", {"channel_id": channel_id, "revision": revision}
     )
@@ -39,7 +39,7 @@ class ThemeService(BaseService):
         for family in FAMILIES:
             await self.theme_templates.add_if_absent(
                 ThemeTemplate(
-                    id=f"theme_builtin_{family.id}",
+                    id=ThemeTemplateId(f"theme_builtin_{family.id}"),
                     name=family.name,
                     description=family.description,
                     spec=family_spec(family),
@@ -70,10 +70,10 @@ class ThemeService(BaseService):
         logger.info("theme template created template=%s", template.id)
         return template
 
-    async def get(self, channel_id: str) -> StoryTheme | None:
+    async def get(self, channel_id: ChannelId) -> StoryTheme | None:
         return await self.story_themes.get(channel_id)
 
-    async def ensure(self, channel_id: str) -> StoryTheme:
+    async def ensure(self, channel_id: ChannelId) -> StoryTheme:
         current = await self.story_themes.get(channel_id)
         if current is not None:
             return current
@@ -107,13 +107,13 @@ class ThemeService(BaseService):
         )
         return updated
 
-    async def update(self, channel_id: str, *, name: str, spec: ThemeSpec, expected_revision: int) -> StoryTheme:
+    async def update(self, channel_id: ChannelId, *, name: str, spec: ThemeSpec, expected_revision: int) -> StoryTheme:
         current = await self.ensure(channel_id)
         return await self._replace(
             current, replace(current, name=_name(name), spec=spec, source="custom"), expected_revision
         )
 
-    async def generate(self, channel_id: str, *, expected_revision: int | None = None) -> StoryTheme:
+    async def generate(self, channel_id: ChannelId, *, expected_revision: int | None = None) -> StoryTheme:
         current = await self.get(channel_id)
         if current is None:
             if expected_revision is not None:
@@ -129,7 +129,7 @@ class ThemeService(BaseService):
             current, replace(current, template_id=None, name=name, spec=spec, source="generated"), expected_revision
         )
 
-    async def apply(self, channel_id: str, *, template_id: str, expected_revision: int) -> StoryTheme:
+    async def apply(self, channel_id: ChannelId, *, template_id: ThemeTemplateId, expected_revision: int) -> StoryTheme:
         template = await self.theme_templates.get(template_id)
         if template is None:
             raise NotFound("theme_template", template_id)

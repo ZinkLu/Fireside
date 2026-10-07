@@ -55,13 +55,18 @@ def _check_ref(ref: str) -> str:
 
 
 class LocalFsBlobStore:
-    def __init__(self, root: str | Path) -> None:
+    def __init__(self, root: str | Path, *, clean_tmp: bool = True) -> None:
         self.root = Path(root)
         self._objects = self.root / "sha256"
         self._derived = self.root / "derived"
         self._tmp = self.root / "tmp"
         for d in (self._objects, self._derived, self._tmp):
             d.mkdir(parents=True, exist_ok=True)
+        cleared = self.clear_tmp() if clean_tmp else 0
+        logger.info("LocalFsBlobStore ready root=%s (cleared %d tmp file(s))", self.root, cleared)
+
+    def clear_tmp(self) -> int:
+        """仅在取得工作空间进程锁后清理上次进程遗留的写入临时文件。"""
         cleared = 0
         for leftover in self._tmp.iterdir():
             try:
@@ -72,7 +77,7 @@ class LocalFsBlobStore:
                 cleared += 1
             except OSError:
                 logger.warning("could not remove leftover tmp file %s", leftover)
-        logger.info("LocalFsBlobStore ready root=%s (cleared %d tmp file(s))", self.root, cleared)
+        return cleared
 
     # ------------------------------------------------------------ 路径
     def _path(self, ref: str) -> Path:

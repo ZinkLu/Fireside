@@ -19,6 +19,7 @@ from fireside_authoring.domain.model import (
     SearchCapabilities,
     SessionDetail,
 )
+from fireside_kernel.ids import AuthoringProposalId, AuthoringSessionId, EntityId, WorldId
 from fireside_world.domain.model import EntityKind
 from pydantic import BaseModel, Field
 
@@ -44,16 +45,16 @@ class SearchIn(BaseModel):
 class GenerateIn(SearchIn):
     prompt: str = Field(default="", max_length=20000)
     kind: EntityKind | None = None
-    entity_id: str | None = None
-    context_entity_id: str | None = None
+    entity_id: EntityId | None = None
+    context_entity_id: EntityId | None = None
     selected_text: str = Field(default="", max_length=2000)
 
 
 class MessageIn(SearchIn):
     content: str = Field(min_length=1, max_length=20000)
     mode: AuthoringMode = "edit"
-    entity_id: str | None = None
-    context_entity_id: str | None = None
+    entity_id: EntityId | None = None
+    context_entity_id: EntityId | None = None
     selected_text: str = Field(default="", max_length=2000)
 
 
@@ -77,13 +78,15 @@ async def capabilities(svc: AuthoringService = Depends(authoring_service)) -> Ca
 
 
 @router.get("/worlds/{world_id}/authoring/sessions", operation_id="authoring_sessions_list")
-async def sessions(world_id: str, svc: AuthoringService = Depends(authoring_service)) -> tuple[AuthoringSession, ...]:
+async def sessions(
+    world_id: WorldId, svc: AuthoringService = Depends(authoring_service)
+) -> tuple[AuthoringSession, ...]:
     return await svc.list_sessions(world_id)
 
 
 @router.post("/worlds/{world_id}/authoring/sessions", status_code=201, operation_id="authoring_sessions_create")
 async def create_session(
-    world_id: str,
+    world_id: WorldId,
     body: SessionIn,
     c: Container = Depends(get_container),
     svc: AuthoringService = Depends(authoring_service),
@@ -93,13 +96,15 @@ async def create_session(
 
 
 @router.get("/authoring/sessions/{session_id}", operation_id="authoring_sessions_get")
-async def session_detail(session_id: str, svc: AuthoringService = Depends(authoring_service)) -> SessionDetail:
+async def session_detail(
+    session_id: AuthoringSessionId, svc: AuthoringService = Depends(authoring_service)
+) -> SessionDetail:
     return await svc.session_detail(session_id)
 
 
 @router.post("/authoring/sessions/{session_id}/messages", operation_id="authoring_messages_create")
 async def send_message(
-    session_id: str,
+    session_id: AuthoringSessionId,
     body: MessageIn,
     c: Container = Depends(get_container),
     svc: AuthoringService = Depends(authoring_service),
@@ -120,7 +125,7 @@ async def send_message(
 
 @router.post("/worlds/{world_id}/authoring/generate", status_code=201, operation_id="authoring_generate")
 async def generate(
-    world_id: str,
+    world_id: WorldId,
     body: GenerateIn,
     c: Container = Depends(get_container),
     svc: AuthoringService = Depends(authoring_service),
@@ -141,7 +146,7 @@ async def generate(
 
 @router.patch("/authoring/proposals/{proposal_id}", operation_id="authoring_proposals_update")
 async def update_proposal(
-    proposal_id: str,
+    proposal_id: AuthoringProposalId,
     body: ProposalPatch,
     c: Container = Depends(get_container),
     svc: AuthoringService = Depends(authoring_service),
@@ -154,7 +159,7 @@ async def update_proposal(
 
 @router.post("/authoring/proposals/{proposal_id}/apply", operation_id="authoring_proposals_apply")
 async def apply_proposal(
-    proposal_id: str,
+    proposal_id: AuthoringProposalId,
     body: ApplyIn | None = None,
     c: Container = Depends(get_container),
     svc: AuthoringService = Depends(authoring_service),
@@ -169,7 +174,9 @@ async def apply_proposal(
 
 @router.post("/authoring/proposals/{proposal_id}/reject", operation_id="authoring_proposals_reject")
 async def reject_proposal(
-    proposal_id: str, c: Container = Depends(get_container), svc: AuthoringService = Depends(authoring_service)
+    proposal_id: AuthoringProposalId,
+    c: Container = Depends(get_container),
+    svc: AuthoringService = Depends(authoring_service),
 ) -> Proposal:
     async with write(c):
         return await svc.reject(proposal_id)
@@ -177,7 +184,7 @@ async def reject_proposal(
 
 @router.get("/worlds/{world_id}/authoring/proposals", operation_id="authoring_proposals_list")
 async def list_proposals(
-    world_id: str,
+    world_id: WorldId,
     status: ProposalStatus | None = None,
     svc: AuthoringService = Depends(authoring_service),
 ) -> tuple[Proposal, ...]:
@@ -185,5 +192,7 @@ async def list_proposals(
 
 
 @router.get("/authoring/proposals/{proposal_id}", operation_id="authoring_proposals_get")
-async def get_proposal(proposal_id: str, svc: AuthoringService = Depends(authoring_service)) -> Proposal:
+async def get_proposal(
+    proposal_id: AuthoringProposalId, svc: AuthoringService = Depends(authoring_service)
+) -> Proposal:
     return await svc.get_proposal(proposal_id)

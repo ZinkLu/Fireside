@@ -39,7 +39,7 @@ class FakeRewriter:
     def __init__(self) -> None:
         self.calls = 0
 
-    async def to_conditionals(self, assertions: Sequence[str], condition: str) -> Sequence[str]:
+    async def to_conditionals(self, assertions: Sequence[str], condition: str, *, attribution) -> Sequence[str]:
         self.calls += 1
         return [f"若{condition}，则{a}" for a in assertions]
 

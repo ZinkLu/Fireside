@@ -8,6 +8,7 @@ from fireside_channel.domain.model import SubChannel
 from fireside_channel.domain.ports import SubChannelRepository
 from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound, VisibilityDenied
+from fireside_kernel.ids import SeatId, SubChannelId
 
 from fireside_access.domain.model import Capability, RedactionPlan, ViewContext
 from fireside_access.domain.policy import capabilities_for, redaction_for
@@ -31,7 +32,7 @@ def require(view: ViewContext, cap: Capability | str) -> None:
     raise VisibilityDenied(details={"capability": c.value})
 
 
-def require_own_seat(view: ViewContext, seat_id: str) -> None:
+def require_own_seat(view: ViewContext, seat_id: SeatId) -> None:
     """人类回合：角色视图下 ``seat_id`` 必须是自己的席位；作者视图（owner）允许。"""
     if view.is_author:
         return
@@ -49,7 +50,7 @@ class AuthorizeService(BaseService):
 
     sub_channels: SubChannelRepository
 
-    async def require_sub_channel(self, view: ViewContext, sub_channel_id: str) -> SubChannel:
+    async def require_sub_channel(self, view: ViewContext, sub_channel_id: SubChannelId) -> SubChannel:
         """作者视图：全部；角色视图：仅成员，否则 E_VISIBILITY_DENIED。返回子场次。"""
         sub = await self.sub_channels.get(sub_channel_id)
         if sub is None:

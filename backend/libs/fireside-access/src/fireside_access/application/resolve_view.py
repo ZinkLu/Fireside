@@ -8,7 +8,7 @@ from fireside_channel.domain.ports import SeatRepository
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import NotFound, ValidationError, VisibilityDenied
-from fireside_kernel.ids import new_principal_id
+from fireside_kernel.ids import ChannelId, SeatId, new_principal_id
 
 from fireside_access.application.tokens import constant_time_eq, hash_token, parse_bearer
 from fireside_access.domain.model import Authenticated, AuthRequired, Principal, Session, ViewContext, ViewKind
@@ -64,8 +64,8 @@ class ViewResolverService(BaseService):
         self,
         *,
         principal: Principal,
-        as_seat: str | None,
-        channel_id: str | None,
+        as_seat: SeatId | None,
+        channel_id: ChannelId | None,
         session: Session | None = None,
     ) -> ViewContext:
         """owner：无 as_seat → 作者视图；有 → 校验席位属于该剧本（否则 E_NOT_FOUND）、非驱动席（E_VALIDATION）。

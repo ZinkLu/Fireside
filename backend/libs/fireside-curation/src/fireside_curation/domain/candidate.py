@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
+from fireside_kernel.ids import ActId, CandidateId, ChannelId, ConflictId, EntityId, EventId, FactId, WorldId
 from fireside_kernel.triple import Triple
 from fireside_world.domain.model import AuthorRole, Knowledge, Layer, Presentation
 
@@ -19,7 +20,7 @@ class CandidateDraft:
     statement: str
     structured: Triple | None = None
     gate1_reason: str = ""
-    source_event_ids: tuple[str, ...] = ()
+    source_event_ids: tuple[EventId, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -29,31 +30,31 @@ class Decision:
     layer: Layer
     knowledge: Knowledge = field(default_factory=Knowledge)
     presentation: Presentation = "boxed"
-    materialize_in_act_id: str
+    materialize_in_act_id: ActId
     decided_at: datetime
 
 
 @dataclass(frozen=True, kw_only=True)
 class FactCandidate:
-    id: str
-    act_id: str
-    channel_id: str
-    world_id: str
+    id: CandidateId
+    act_id: ActId
+    channel_id: ChannelId
+    world_id: WorldId
     statement: str
     structured: Triple | None = None
     gate1_reason: str = ""
-    source_event_ids: tuple[str, ...] = ()
+    source_event_ids: tuple[EventId, ...] = ()
     author_role: AuthorRole
     default_layer: Layer
-    default_known_by: tuple[str, ...] = ()
+    default_known_by: tuple[EntityId, ...] = ()
     status: CandidateStatus = "pending"
-    conflict_ids: tuple[str, ...] = ()
-    duplicate_of_fact_id: str | None = None
+    conflict_ids: tuple[ConflictId, ...] = ()
+    duplicate_of_fact_id: FactId | None = None
     decision: Decision | None = None
-    materialized_fact_id: str | None = None
+    materialized_fact_id: FactId | None = None
     created_at: datetime
     decided_at: datetime | None = None
 
     @property
-    def materialize_in_act_id(self) -> str | None:
+    def materialize_in_act_id(self) -> ActId | None:
         return self.decision.materialize_in_act_id if self.decision else None

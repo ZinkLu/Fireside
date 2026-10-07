@@ -1,8 +1,8 @@
 import type { Branch, Quote } from "@fireside/api-client";
-import { layoutTrackGraph, terms } from "@fireside/domain";
+import { adjacentTrackNode, layoutTrackGraph, terms } from "@fireside/domain";
 import { Button, Dialog, Select, TextInput, Collapsible } from "@fireside/ui";
-import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { useTimeline } from "../entities/channel";
 import { useMoney } from "../entities/money";
 import { useBranchActions } from "../features/branchActions";
@@ -40,12 +40,21 @@ export function LinesPage() {
   const [redraftActId, setRedraftActId] = useState<string | null>(null);
   const [a, setA] = useState("");
   const [b, setB] = useState("");
+  const [params] = useSearchParams();
+  const focusId = params.get("focus") ?? undefined;
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (!focusId || !timeline.data) return;
+    const target = document.getElementById(`track-${focusId}`);
+    target?.scrollIntoView({ block: "center", inline: "center" });
+    target?.querySelector<HTMLAnchorElement>(".track-node-title")?.focus({ preventScroll: true });
+  }, [focusId, timeline.data]);
   return (
     <main className="creative-page lines-page">
       <header className="page-header"><div><h1>平行线</h1></div><Link className="creative-text-link" to={`/channels/${channelId}`}>返回舞台</Link></header>
       <QueryState q={timeline} loading="正在加载平行线…">
         {(tl) => {
-          const layout = layoutTrackGraph(tl);
+          const layout = layoutTrackGraph(tl, expanded, focusId);
           const byId = new Map(layout.nodes.map((node) => [node.id, node]));
           const branchOpts = tl.branches.map((x) => ({ value: x.id, label: x.name }));
           return (
@@ -54,7 +63,11 @@ export function LinesPage() {
               <section className="track-panel"><div className="section-heading"><div><h2>幕与分岔</h2><p className="creative-muted">点击幕标题回看；从定稿幕创建平行线，原线保留。</p></div><div className="track-legend"><span><i />正传</span><span><i />平行线</span><span><i />番外</span></div></div>
                 {layout.nodes.length ? <div className="track-scroll"><div className="track-canvas" style={{ width: Math.max(1, layout.columnCount) * 286, height: layout.rowCount * 164 + 12 }}>
                   <svg className="track-connectors" width="100%" height="100%" aria-hidden="true">{layout.edges.map((edge) => { const from = byId.get(edge.from); const to = byId.get(edge.to); if (!from || !to) return null; const x1 = from.col * 286 + 16; const y1 = (from.row - 1) * 164 + 38; const x2 = to.col * 286 + 16; const y2 = (to.row - 1) * 164 + 38; return <path key={`${edge.from}-${edge.to}`} d={`M ${String(x1)} ${String(y1)} C ${String(x1)} ${String((y1 + y2) / 2)}, ${String(x2)} ${String((y1 + y2) / 2)}, ${String(x2)} ${String(y2)}`} className={`track-line track-${to.lineStyle}`} />; })}</svg>
-                  {layout.nodes.map((node) => <div className={`track-node track-${node.lineStyle}`} key={node.id} style={{ left: node.col * 286, top: (node.row - 1) * 164 + 14 }}><span className={`track-dot${node.isDraft ? " is-draft" : ""}`} /><article><div className="track-node-meta"><span>{node.depthLabel}</span><span>{node.isDraft ? "草稿" : node.isKeyAct ? "命门" : node.isTip ? "最新一幕" : "已定稿"}</span></div><Link className="track-node-title" to={`/channels/${channelId}?branch=${node.act.branch_id}&act=${node.id}`}>{node.act.title ?? "未命名幕"}</Link><p>{node.act.direction ?? tl.branches.find((branch) => branch.id === node.act.branch_id)?.name ?? "未记录方向"}</p>{node.act.status === "committed" ? <div className="track-node-actions"><Button loading={actions.create.isPending} onClick={() => { actions.create.mutate({ fromActId: node.id }); }}>另开一条线</Button><Button loading={actions.redraft.isPending} onClick={() => { setRedraftActId(node.id); }}>回去换路</Button></div> : null}</article></div>)}
+                  {layout.nodes.map((node) => <div className={`track-node track-${node.lineStyle}`} id={`track-${node.id}`} key={node.id} onKeyDown={(event) => {
+                    if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key) || (event.target as HTMLElement).tagName === "INPUT") return;
+                    const next = adjacentTrackNode(layout.nodes, node.id, event.key);
+                    if (next) { event.preventDefault(); document.getElementById(`track-${next}`)?.querySelector<HTMLAnchorElement>(".track-node-title")?.focus(); }
+                  }} style={{ left: node.col * 286, top: (node.row - 1) * 164 + 14 }}><span className={`track-dot${node.isDraft ? " is-draft" : ""}`} /><article><div className="track-node-meta"><span>{node.depthLabel}</span><span>{node.isDraft ? "草稿" : node.isKeyAct ? "命门" : node.isTip ? "最新一幕" : "已定稿"}</span></div><Link className="track-node-title" to={`/channels/${channelId}?branch=${node.act.branch_id}&act=${node.id}`}>{node.act.title ?? "未命名幕"}</Link>{node.fold ? <Button aria-expanded={node.fold.expanded} onClick={() => { setExpanded((previous) => { const next = new Set(previous); if (next.has(node.id)) next.delete(node.id); else next.add(node.id); return next; }); }}>{node.fold.expanded ? "收起过场" : `展开 ${String(node.fold.ids.length)} 幕过场`}</Button> : null}<p>{node.act.direction ?? tl.branches.find((branch) => branch.id === node.act.branch_id)?.name ?? "未记录方向"}</p>{node.act.status === "committed" ? <div className="track-node-actions"><Button loading={actions.create.isPending} onClick={() => { actions.create.mutate({ fromActId: node.id }); }}>另开一条线</Button><Button loading={actions.redraft.isPending} onClick={() => { setRedraftActId(node.id); }}>回去换路</Button></div> : null}</article></div>)}
                 </div></div> : <div className="empty-state"><h3>暂无幕</h3><p>开幕后可在此查看幕与分岔。</p><Link to={`/channels/${channelId}`}>前往舞台</Link></div>}
               </section>
               <section><div className="section-heading"><div><h2>故事线管理</h2></div></div><div className="branch-card-grid">{tl.branches.map((branch) => <BranchRow key={`${branch.id}-${branch.name}`} b={branch} isCanon={branch.id === tl.canon_branch_id} actions={actions} />)}</div></section>

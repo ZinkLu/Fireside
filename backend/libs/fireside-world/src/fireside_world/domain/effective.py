@@ -4,11 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 
+from fireside_kernel.ids import ActId, ChannelId, EntityId, FactId
+
 from fireside_world.domain.model import Fact, FactTermination
 
 
 def effective_facts(
-    facts: Iterable[Fact], terminations: Iterable[FactTermination], channel_id: str | None, lineage: Sequence[str]
+    facts: Iterable[Fact],
+    terminations: Iterable[FactTermination],
+    channel_id: ChannelId | None,
+    lineage: Sequence[ActId],
 ) -> list[Fact]:
     lin = set(lineage)
     candidates = {
@@ -21,11 +26,11 @@ def effective_facts(
 
 
 def terminated_on_lineage(
-    terminations: Iterable[FactTermination], lineage: Sequence[str]
-) -> dict[str, FactTermination]:
+    terminations: Iterable[FactTermination], lineage: Sequence[ActId]
+) -> dict[FactId, FactTermination]:
     """fact_id → 落在血统上的那条终止（全局终止优先）。"""
     lin = set(lineage)
-    out: dict[str, FactTermination] = {}
+    out: dict[FactId, FactTermination] = {}
     for t in terminations:
         if t.act_id is None or t.act_id in lin:
             if t.fact_id not in out or t.act_id is None:
@@ -49,5 +54,5 @@ def module_facts(facts: Iterable[Fact], terminations: Iterable[FactTermination])
     return out
 
 
-def facts_known(effective: Iterable[Fact], entity_id: str) -> list[Fact]:
+def facts_known(effective: Iterable[Fact], entity_id: EntityId) -> list[Fact]:
     return [f for f in effective if f.knowledge.knows(entity_id)]

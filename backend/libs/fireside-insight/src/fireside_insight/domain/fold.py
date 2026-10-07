@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from fireside_kernel.ids import ActId, BranchId, ChannelId, FactId
 from fireside_kernel.text import act_no_zh
 
 from fireside_insight.domain.state import StateKey, jaccard
@@ -15,8 +16,8 @@ from fireside_insight.domain.state import StateKey, jaccard
 
 @dataclass(frozen=True, kw_only=True)
 class FoldAct:
-    branch_id: str
-    act_id: str
+    branch_id: BranchId
+    act_id: ActId
     depth: int
 
 
@@ -24,7 +25,7 @@ class FoldAct:
 class Conditional:
     text: str
     rewritten: bool
-    fact_ids: tuple[str, ...] = ()
+    fact_ids: tuple[FactId, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -52,8 +53,8 @@ class IncomingCount:
 
 @dataclass(frozen=True, kw_only=True)
 class FoldResult:
-    channel_id: str
-    branch_ids: tuple[str, ...]
+    channel_id: ChannelId
+    branch_ids: tuple[BranchId, ...]
     nodes: tuple[FoldNode, ...] = ()
     edges: tuple[FoldEdge, ...] = ()
     single_path_nodes: tuple[str, ...] = ()
@@ -63,7 +64,7 @@ class FoldResult:
 
 @dataclass(frozen=True, kw_only=True)
 class PathStep:
-    act_id: str
+    act_id: ActId
     depth: int
     state: frozenset[StateKey]
     title: str | None = None
@@ -72,7 +73,7 @@ class PathStep:
 @dataclass(frozen=True, kw_only=True)
 class PendingAssertion:
     node_id: str
-    fact_id: str
+    fact_id: FactId
     statement: str
     condition: str
 
@@ -81,11 +82,11 @@ class PendingAssertion:
 class Alignment:
     nodes: tuple[FoldNode, ...]
     edges: tuple[FoldEdge, ...]
-    paths: Mapping[str, tuple[str, ...]]  # branch → 节点序列
-    entry_act: Mapping[tuple[str, str], str]  # (branch, node) → 该分支进入该节点的最早幕
+    paths: Mapping[BranchId, tuple[str, ...]]  # branch → 节点序列
+    entry_act: Mapping[tuple[BranchId, str], ActId]  # (branch, node) → 该分支进入该节点的最早幕
 
 
-_Item = tuple[str, PathStep]
+_Item = tuple[BranchId, PathStep]
 
 
 def _clusters(items: Sequence[_Item], threshold: float) -> list[list[int]]:
@@ -124,7 +125,7 @@ def _build_nodes(items: Sequence[_Item], ordered: Sequence[Sequence[int]]) -> tu
         nid = f"node_{n + 1}"
         for i in idx:
             node_of[i] = nid
-        members: dict[tuple[str, str], FoldAct] = {}
+        members: dict[tuple[BranchId, ActId], FoldAct] = {}
         for i in idx:
             b, s = items[i]
             members.setdefault((b, s.act_id), FoldAct(branch_id=b, act_id=s.act_id, depth=s.depth))
@@ -143,11 +144,11 @@ def _build_nodes(items: Sequence[_Item], ordered: Sequence[Sequence[int]]) -> tu
 
 
 def _branch_sequences(
-    paths: Mapping[str, Sequence[PathStep]], node_of: Mapping[int, str]
-) -> tuple[dict[str, tuple[str, ...]], dict[tuple[str, str], str]]:
+    paths: Mapping[BranchId, Sequence[PathStep]], node_of: Mapping[int, str]
+) -> tuple[dict[BranchId, tuple[str, ...]], dict[tuple[BranchId, str], ActId]]:
     """每个分支走过的节点序列（相邻同节点合并）及各节点的最早进入幕。"""
-    seqs: dict[str, tuple[str, ...]] = {}
-    entry: dict[tuple[str, str], str] = {}
+    seqs: dict[BranchId, tuple[str, ...]] = {}
+    entry: dict[tuple[BranchId, str], ActId] = {}
     i = 0
     for b in sorted(paths):
         seq: list[str] = []
@@ -162,11 +163,11 @@ def _branch_sequences(
 
 
 def _build_edges(
-    seqs: Mapping[str, tuple[str, ...]],
-    entry: Mapping[tuple[str, str], str],
-    condition_of: Mapping[str, str | None],
+    seqs: Mapping[BranchId, tuple[str, ...]],
+    entry: Mapping[tuple[BranchId, str], ActId],
+    condition_of: Mapping[ActId, str | None],
 ) -> tuple[FoldEdge, ...]:
-    edge_branches: dict[tuple[str, str], set[str]] = {}
+    edge_branches: dict[tuple[str, str], set[BranchId]] = {}
     edge_conditions: dict[tuple[str, str], list[str]] = {}
     for b, bseq in seqs.items():
         for x, y in zip(bseq, bseq[1:], strict=False):
@@ -185,7 +186,7 @@ def _build_edges(
 
 
 def align(
-    paths: Mapping[str, Sequence[PathStep]], *, threshold: float, condition_of: Mapping[str, str | None]
+    paths: Mapping[BranchId, Sequence[PathStep]], *, threshold: float, condition_of: Mapping[ActId, str | None]
 ) -> Alignment:
     """单链聚类：同一幕必同簇；Jaccard ≥ 阈值的幕连边。簇 = 共同节点；同一分支同一簇取最早幕。"""
     items: list[_Item] = [(b, s) for b in sorted(paths) for s in paths[b]]
@@ -196,23 +197,25 @@ def align(
 
 
 def partial_assertions(
-    alignment: Alignment, statements_of: Mapping[str, Mapping[str, str]], condition_of: Mapping[str, str | None]
+    alignment: Alignment, statements_of: Mapping[ActId, Mapping[FactId, str]], condition_of: Mapping[ActId, str | None]
 ) -> list[PendingAssertion]:
     """节点内只在部分分支成立的设定断言（statements_of: act_id → {fact_id: statement}）。"""
     out: list[PendingAssertion] = []
     for node in alignment.nodes:
         if node.frequency < 2:
             continue
-        per_branch: dict[str, dict[str, str]] = {}
+        per_branch: dict[BranchId, dict[FactId, str]] = {}
         for a in node.acts:
             per_branch.setdefault(a.branch_id, {}).update(statements_of.get(a.act_id, {}))
-        all_ids = set().union(*(set(v) for v in per_branch.values()))
+        all_ids = {fid for values in per_branch.values() for fid in values}
         for fid in sorted(all_ids):
             holders = sorted(b for b, v in per_branch.items() if fid in v)
             if len(holders) == len(per_branch):
                 continue
             stmt = per_branch[holders[0]][fid]
-            conds = [condition_of.get(alignment.entry_act.get((b, node.id), "")) for b in holders]
+            conds = [
+                condition_of.get(aid) for b in holders if (aid := alignment.entry_act.get((b, node.id))) is not None
+            ]
             cond = " / ".join(dict.fromkeys(c for c in conds if c)) or "在部分走向里"
             out.append(PendingAssertion(node_id=node.id, fact_id=fid, statement=stmt, condition=cond))
     return out

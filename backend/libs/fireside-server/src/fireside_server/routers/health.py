@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from fireside_kernel.errors import NotFound
+from fireside_kernel.ids import TaskId
 
 from fireside_server.container import Container
 from fireside_server.deps import View, author_view, composition_service, get_container, read
@@ -71,7 +72,7 @@ async def install(
     return JSONResponse(asdict(ids), status_code=201 if created else 200)
 
 
-async def _task_resource(c: Container, task_id: str) -> dict[str, Any]:
+async def _task_resource(c: Container, task_id: TaskId) -> dict[str, Any]:
     h = c.runner.get(task_id)
     if h is not None:
         return task_resource(h)
@@ -100,16 +101,16 @@ async def _task_resource(c: Container, task_id: str) -> dict[str, Any]:
 
 @router.get("/tasks/{task_id}", operation_id="acts_task_get")
 async def get_task(
-    task_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)
+    task_id: TaskId, c: Container = Depends(get_container), _: View = Depends(author_view)
 ) -> dict[str, Any]:
     return await _task_resource(c, task_id)
 
 
 @router.post("/tasks/{task_id}/cancel", operation_id="acts_task_cancel")
 async def cancel_task(
-    task_id: str, c: Container = Depends(get_container), _: View = Depends(author_view)
+    task_id: TaskId, c: Container = Depends(get_container), _: View = Depends(author_view)
 ) -> dict[str, Any]:
     h = c.runner.cancel(task_id)
     if h is None:
-        (await c.coordinator()).cancel(f"advance:{task_id}")
+        (await c.coordinator()).cancel_advance(task_id)
     return await _task_resource(c, task_id)

@@ -10,6 +10,7 @@ import logging
 from collections.abc import Mapping
 from typing import Literal
 
+from fireside_kernel.ids import ActId, ChannelId, EntityId, GenerationId, WorldId
 from fireside_mediagen.purposes import MediaPurpose
 from fireside_mediagen.types import GenerationRequest, MediaCallContext, Prompt, ReferenceInput
 
@@ -33,11 +34,11 @@ def make_prompt(*, text: str, negative: str | None, seed: int | None) -> Prompt:
 
 def make_ctx(
     *,
-    world_id: str | None,
-    job_id: str | None,
-    act_id: str | None = None,
-    entity_id: str | None = None,
-    channel_id: str | None = None,
+    world_id: WorldId | None,
+    job_id: GenerationId | None,
+    act_id: ActId | None = None,
+    entity_id: EntityId | None = None,
+    channel_id: ChannelId | None = None,
     model_override: str | None = None,
 ) -> MediaCallContext:
     return MediaCallContext(

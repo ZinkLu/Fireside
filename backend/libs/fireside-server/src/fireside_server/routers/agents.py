@@ -22,6 +22,7 @@ from fireside_agents.model import (
     default_template,
 )
 from fireside_kernel.errors import ValidationError
+from fireside_kernel.ids import ActId, AgentProfileId, AgentTraceId, ChannelId, RunId, SeatId
 from fireside_store import SqlRepositories
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -60,10 +61,10 @@ BASE_PROMPT_PLACEHOLDER = "〔角色基础指令：由 Fireside 按场次与席�
 
 
 class AgentProfileDto(BaseModel):
-    id: str
-    channel_id: str
+    id: AgentProfileId
+    channel_id: ChannelId
     role: AgentRole
-    seat_id: str | None = None
+    seat_id: SeatId | None = None
     worldview: str = ""
     style: str = ""
     instructions: str = ""
@@ -107,7 +108,7 @@ class AgentProfileDto(BaseModel):
 class AgentProfileIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     role: StoryRole
-    seat_id: str | None = None
+    seat_id: SeatId | None = None
     worldview: str | None = None
     style: str | None = None
     instructions: str | None = None
@@ -187,14 +188,14 @@ class ToolCallDto(BaseModel):
 
 
 class AgentTraceSummaryDto(BaseModel):
-    id: str
+    id: AgentTraceId
     role: AgentRole
     purpose: str
     outcome: Literal["ok", "failed", "cancelled"]
-    seat_id: str | None = None
-    run_id: str | None = None
-    act_id: str | None = None
-    profile_id: str | None = None
+    seat_id: SeatId | None = None
+    run_id: RunId | None = None
+    act_id: ActId | None = None
+    profile_id: AgentProfileId | None = None
     profile_version: int | None = None
     dry_run: bool = False
     tool_calls: list[ToolCallDto] = Field(default_factory=list)
@@ -240,8 +241,8 @@ class AgentTraceDto(AgentTraceSummaryDto):
 
 class InvokeIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    seat_id: str
-    act_id: str | None = Field(default=None, description="缺省 = 正传上的草稿幕（没有草稿则用正传最新一幕）")
+    seat_id: SeatId
+    act_id: ActId | None = Field(default=None, description="缺省 = 正传上的草稿幕（没有草稿则用正传最新一幕）")
 
 
 class TurnOutputDto(BaseModel):
@@ -250,8 +251,8 @@ class TurnOutputDto(BaseModel):
 
 
 class InvokeOut(BaseModel):
-    seat_id: str
-    act_id: str
+    seat_id: SeatId
+    act_id: ActId
     output: TurnOutputDto
     inner_monologues: list[str]
     context_tokens: int
@@ -261,7 +262,7 @@ class InvokeOut(BaseModel):
 # ---------------------------------------------------------------- 路由
 @router.get("/channels/{channel_id}/agents", operation_id="agents_list", response_model=list[AgentProfileDto])
 async def list_agents(
-    channel_id: str,
+    channel_id: ChannelId,
     c: Container = Depends(get_container),
     profiles_svc: AgentProfileService = Depends(agent_profile_service),
     _: View = Depends(author_view),
@@ -274,7 +275,7 @@ async def list_agents(
 
 @router.put("/channels/{channel_id}/agents", operation_id="agents_upsert", response_model=AgentProfileDto)
 async def upsert_agent(
-    channel_id: str,
+    channel_id: ChannelId,
     body: AgentProfileIn,
     c: Container = Depends(get_container),
     profiles_svc: AgentProfileService = Depends(agent_profile_service),
@@ -295,8 +296,8 @@ async def upsert_agent(
     "/channels/{channel_id}/agents/{profile_id}", operation_id="agents_reset", response_model=AgentProfileDto
 )
 async def reset_agent(
-    channel_id: str,
-    profile_id: str,
+    channel_id: ChannelId,
+    profile_id: AgentProfileId,
     c: Container = Depends(get_container),
     profiles_svc: AgentProfileService = Depends(agent_profile_service),
     _: View = Depends(author_view),
@@ -362,7 +363,7 @@ async def reset_template(
 
 @router.post("/channels/{channel_id}/agents/invoke", operation_id="agents_invoke", response_model=InvokeOut)
 async def invoke_agent(
-    channel_id: str,
+    channel_id: ChannelId,
     body: InvokeIn,
     c: Container = Depends(get_container),
     timeline: TimelineService = Depends(timeline_service),
@@ -389,10 +390,10 @@ async def invoke_agent(
     response_model=list[AgentTraceSummaryDto],
 )
 async def list_traces(
-    channel_id: str,
-    run_id: str | None = None,
-    act_id: str | None = None,
-    seat_id: str | None = None,
+    channel_id: ChannelId,
+    run_id: RunId | None = None,
+    act_id: ActId | None = None,
+    seat_id: SeatId | None = None,
     limit: int = Query(50, ge=1, le=500),
     c: Container = Depends(get_container),
     profiles_svc: AgentProfileService = Depends(agent_profile_service),
@@ -405,7 +406,7 @@ async def list_traces(
 
 @router.get("/agent-traces/{trace_id}", operation_id="agents_trace", response_model=AgentTraceDto)
 async def get_trace(
-    trace_id: str,
+    trace_id: AgentTraceId,
     c: Container = Depends(get_container),
     profiles_svc: AgentProfileService = Depends(agent_profile_service),
     _: View = Depends(author_view),
@@ -416,7 +417,7 @@ async def get_trace(
     return AgentTraceDto.of(t, output=t.output, messages=messages)
 
 
-async def _default_act(u: SqlRepositories, timeline: TimelineService, channel_id: str) -> str:
+async def _default_act(u: SqlRepositories, timeline: TimelineService, channel_id: ChannelId) -> ActId:
     t = await timeline.get_timeline(channel_id)
     b = await u.branches.get(t.canon_branch_id) if t.canon_branch_id else None
     if b is None:

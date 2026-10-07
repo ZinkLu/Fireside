@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import typer
+from fireside_kernel.ids import ActId, ChannelId, RunId, SeatId, WorldId
 
 if TYPE_CHECKING:
     from fireside_agents import AgentProfile, AgentTrace
@@ -32,6 +33,9 @@ if TYPE_CHECKING:
     from fireside_server.composition import InstalledSample
     from fireside_server.doctor import DoctorCheck
     from fireside_store import Database, MigrationReport
+    from fireside_store.workspace_backup import WorkspaceBackup
+
+    from fireside_cli.bench import BenchMode
 
 logger = logging.getLogger(__name__)
 
@@ -286,18 +290,37 @@ def db_migrate() -> None:
 
 
 @db_app.command("backup")
-def db_backup(out: Path | None = typer.Option(None, "--out")) -> None:
+def db_backup(
+    out: Path | None = typer.Option(None, "--out"),
+    with_blobs: bool = typer.Option(False, "--with-blobs", help="备份数据库、原素材和导入/导出产物"),
+) -> None:
     cfg, db = _database()
-    target = out or cfg.home_path / "backups" / f"fireside-{time.strftime('%Y%m%d-%H%M%S')}.db"
+    extension = "zip" if with_blobs else "db"
+    target = out or cfg.home_path / "backups" / f"fireside-{time.strftime('%Y%m%d-%H%M%S')}.{extension}"
     target.parent.mkdir(parents=True, exist_ok=True)
 
     async def body() -> Path:
         try:
+            if with_blobs:
+                return await _workspace_backup(cfg, db).backup(target)
             return await db.backup(target)
         finally:
             await db.dispose()
 
-    _out({"backup": str(_run(body())), "note": "素材在 blobs/ 目录，请一并复制"})
+    note = "含数据库、原素材、导入/导出产物与作品版本" if with_blobs else "素材在 blobs/ 目录，请一并复制"
+    _out({"backup": str(_run(body())), "note": note})
+
+
+def _workspace_backup(cfg: FiresideConfig, db: Database) -> WorkspaceBackup:
+    from fireside_store.workspace_backup import WorkspaceBackup
+
+    return WorkspaceBackup(
+        db=db,
+        blobs=Path(cfg.storage.blobs_dir or cfg.home_path / "blobs"),
+        imports=Path(cfg.import_.imports_dir or cfg.home_path / "imports"),
+        exports=Path(cfg.export.exports_dir or cfg.home_path / "exports"),
+        publications=cfg.home_path / "publications",
+    )
 
 
 @db_app.command("restore")
@@ -305,13 +328,24 @@ def db_restore(file: Path, yes: bool = typer.Option(False, "--yes")) -> None:
     if not yes:
         typer.echo("恢复会替换当前数据库（会先自动备份）。确认请加 --yes", err=True)
         raise typer.Exit(EXIT_USAGE)
-    _cfg, db = _database()
+    cfg, db = _database()
 
     async def body() -> None:
+        import zipfile
+
+        from fireside_store.process_lock import DatabaseProcessLock
+
+        lock = DatabaseProcessLock(db.path)
         try:
-            await db.restore(file)
+            await asyncio.to_thread(lock.acquire)
+            if file.suffix.lower() == ".zip" or await asyncio.to_thread(zipfile.is_zipfile, file):
+                before = cfg.home_path / "backups" / f"before-restore-{time.time_ns()}.zip"
+                await _workspace_backup(cfg, db).restore(file, before_backup=before)
+            else:
+                await db.restore(file)
         finally:
             await db.dispose()
+            lock.release()
 
     _run(body())
     typer.echo("已恢复")
@@ -368,7 +402,11 @@ def import_module(file: Path, into: str | None = typer.Option(None, "--into")) -
             data = await asyncio.to_thread(file.read_bytes)
             async with transaction_scope():
                 return await loader.load_module(
-                    data, filename=file.name, into_world_id=into, restorer=restorer, files=c.import_files
+                    data,
+                    filename=file.name,
+                    into_world_id=WorldId(into) if into else None,
+                    restorer=restorer,
+                    files=c.import_files,
                 )
 
     res = _run(body())
@@ -397,7 +435,7 @@ def import_rulebook(
                     data,
                     filename=file.name,
                     config=c.config.import_,
-                    into_world_id=world,
+                    into_world_id=WorldId(world) if world else None,
                     pdf=c.pdf_extractor,
                     files=c.import_files,
                 )
@@ -456,7 +494,7 @@ def agents_list(channel_id: str) -> None:
 
     async def body() -> list[AgentProfile]:
         async with _started() as c:
-            return await (await c.load(AgentProfileService)).effective_profiles(channel_id)
+            return await (await c.load(AgentProfileService)).effective_profiles(ChannelId(channel_id))
 
     _out(
         [
@@ -487,8 +525,10 @@ def agents_invoke(
 
     async def body() -> TurnPreview:
         async with _started() as c:
-            act_id = act or await _default_act(c.repos, await c.load(TimelineService), channel_id)
-            return await (await c.load(RehearsalPreviewService)).preview_turn(seat_id=seat, act_id=act_id)
+            act_id = (
+                ActId(act) if act else await _default_act(c.repos, await c.load(TimelineService), ChannelId(channel_id))
+            )
+            return await (await c.load(RehearsalPreviewService)).preview_turn(seat_id=SeatId(seat), act_id=act_id)
 
     p = _run(body())
     _out(
@@ -518,7 +558,11 @@ def agents_traces(
     async def body() -> list[AgentTrace]:
         async with _started() as c:
             return await (await c.load(AgentProfileService)).list_traces(
-                channel_id, run_id=run, act_id=act, seat_id=seat, limit=limit
+                ChannelId(channel_id),
+                run_id=RunId(run) if run else None,
+                act_id=ActId(act) if act else None,
+                seat_id=SeatId(seat) if seat else None,
+                limit=limit,
             )
 
     _out(
@@ -558,8 +602,9 @@ def agents_prune(days: int | None = typer.Option(None, "--days", help="缺省 = 
 @bench_app.command("foundation")
 def bench_foundation(
     sample: str = typer.Option("gray-harbor", "--sample"),
-    acts: int = typer.Option(4, "--acts"),
-    fork_at: int = typer.Option(2, "--fork-at"),
+    acts: int = typer.Option(12, "--acts"),
+    fork_at: int = typer.Option(3, "--fork-at"),
+    axis: str = typer.Option("information", "--axis"),
     budget_usd: float = typer.Option(5.0, "--budget-usd"),
     out: Path = typer.Option(Path("bench-reports"), "--out"),
     allow_test: bool = typer.Option(False, "--allow-test"),
@@ -582,6 +627,71 @@ def bench_foundation(
                 budget_usd_micros=int(budget_usd * 1_000_000),
                 out_dir=out,
                 confirm=yes,
+                axis=axis,
             )
 
     _out(_run(body()))
+
+
+def _single_bench(
+    mode: BenchMode, sample: str, acts: int, budget_usd: float, out: Path, allow_test: bool, yes: bool
+) -> None:
+    from fireside_cli.bench import run_bench
+
+    if (_settings().llm.model or "") == "test" and not allow_test:
+        typer.echo("bench 需要真实模型；流水线自检请加 --allow-test", err=True)
+        raise typer.Exit(EXIT_USAGE)
+
+    async def body() -> dict[str, Any]:
+        async with _started() as c:
+            return await run_bench(
+                c,
+                mode=mode,
+                sample=sample,
+                acts=acts,
+                fork_at=0,
+                budget_usd_micros=int(budget_usd * 1_000_000),
+                out_dir=out,
+                confirm=yes,
+            )
+
+    _out(_run(body()))
+
+
+@bench_app.command("persona-drift")
+def bench_persona_drift(
+    sample: str = typer.Option("gray-harbor", "--sample"),
+    acts: int = typer.Option(12, "--acts"),
+    budget_usd: float = typer.Option(5.0, "--budget-usd"),
+    out: Path = typer.Option(Path("bench-reports"), "--out"),
+    allow_test: bool = typer.Option(False, "--allow-test"),
+    yes: bool = typer.Option(False, "--yes"),
+) -> None:
+    """固定方向序列的逐幕角色发言距离与原文。"""
+    _single_bench("persona-drift", sample, acts, budget_usd, out, allow_test, yes)
+
+
+@bench_app.command("context-growth")
+def bench_context_growth(
+    sample: str = typer.Option("gray-harbor", "--sample"),
+    acts: int = typer.Option(12, "--acts"),
+    budget_usd: float = typer.Option(5.0, "--budget-usd"),
+    out: Path = typer.Option(Path("bench-reports"), "--out"),
+    allow_test: bool = typer.Option(False, "--allow-test"),
+    yes: bool = typer.Option(False, "--yes"),
+) -> None:
+    """固定方向序列的输入 tokens、hydration 截断与上下文窗口。"""
+    _single_bench("context-growth", sample, acts, budget_usd, out, allow_test, yes)
+
+
+@bench_app.command("hydration-fidelity")
+def bench_hydration_fidelity(
+    sample: str = typer.Option("gray-harbor", "--sample"),
+    acts: int = typer.Option(12, "--acts"),
+    budget_usd: float = typer.Option(5.0, "--budget-usd"),
+    out: Path = typer.Option(Path("bench-reports"), "--out"),
+    allow_test: bool = typer.Option(False, "--allow-test"),
+    yes: bool = typer.Option(False, "--yes"),
+) -> None:
+    """同一固定方向：逐回合 hydrate 与完整可见对话的逐幕结构化状态对照。"""
+    _single_bench("hydration-fidelity", sample, acts, budget_usd, out, allow_test, yes)

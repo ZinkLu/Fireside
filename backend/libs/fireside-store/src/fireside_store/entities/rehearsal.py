@@ -3,6 +3,7 @@
 from datetime import datetime
 from typing import Self
 
+from fireside_kernel.ids import ActId, BranchId, ChannelId, RunId, SeatId, TaskId
 from fireside_rehearsal.domain.model import (
     ActPlan,
     ActRecord,
@@ -36,11 +37,11 @@ class ActRecordEntity(Base):
         CheckConstraint("json_valid(usage_json)", name="usage_json"),
     )
 
-    act_id: Mapped[str] = mapped_column(ForeignKey("acts.id"), primary_key=True)
+    act_id: Mapped[ActId] = mapped_column(ForeignKey("acts.id"), primary_key=True)
     updated_at: Mapped[datetime]
     kind: Mapped[ActRecordKind] = mapped_column(Text, default="rehearsal", server_default=text("'rehearsal'"))
     direction: Mapped[Direction | None] = mapped_column("direction_json", JsonOf(Direction | None), default=None)
-    present_seat_ids: Mapped[tuple[str, ...]] = mapped_column(
+    present_seat_ids: Mapped[tuple[SeatId, ...]] = mapped_column(
         "present_seat_ids_json", JsonOf(tuple[str, ...]), default=(), server_default=text("'[]'")
     )
     plan: Mapped[ActPlan | None] = mapped_column("plan_json", JsonOf(ActPlan | None), default=None)
@@ -94,10 +95,10 @@ class RunEntity(Base):
         ),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    act_id: Mapped[str] = mapped_column(ForeignKey("acts.id"))
-    channel_id: Mapped[str]
-    branch_id: Mapped[str] = mapped_column(ForeignKey("branches.id"))
+    id: Mapped[RunId] = mapped_column(primary_key=True)
+    act_id: Mapped[ActId] = mapped_column(ForeignKey("acts.id"))
+    channel_id: Mapped[ChannelId]
+    branch_id: Mapped[BranchId] = mapped_column(ForeignKey("branches.id"))
     status: Mapped[RunStatus] = mapped_column(Text)
     plan: Mapped[ActPlan] = mapped_column("plan_json", JsonOf(ActPlan))
     created_at: Mapped[datetime]
@@ -160,9 +161,9 @@ class AdvanceTaskEntity(Base):
         Index("idx_advance_tasks_branch", "branch_id", "status"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    branch_id: Mapped[str]
-    channel_id: Mapped[str]
+    id: Mapped[TaskId] = mapped_column(primary_key=True)
+    branch_id: Mapped[BranchId]
+    channel_id: Mapped[ChannelId]
     status: Mapped[AdvanceStatus] = mapped_column(Text)
     data: Mapped[AdvanceTask] = mapped_column("data_json", JsonOf(AdvanceTask))
     created_at: Mapped[datetime]

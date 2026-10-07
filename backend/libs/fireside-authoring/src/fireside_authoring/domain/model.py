@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
+from fireside_kernel.ids import AuthoringMessageId, AuthoringProposalId, AuthoringSessionId, EntityId, FactId, WorldId
 from fireside_world.domain.model import Entity, EntityKind, Fact, World
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -33,7 +34,7 @@ class ProfileDraft(BaseModel):
 class KnowledgeDraft(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     scope: Literal["common", "secret"] = "common"
-    known_by: tuple[str, ...] = ()
+    known_by: tuple[EntityId, ...] = ()
 
 
 class BeforeState(BaseModel):
@@ -50,8 +51,8 @@ class BeforeState(BaseModel):
 class Operation(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     action: Literal["create_entity", "update_entity", "create_fact", "revise_fact", "update_world"]
-    entity_id: str | None = None
-    fact_id: str | None = None
+    entity_id: EntityId | None = None
+    fact_id: FactId | None = None
     kind: EntityKind | None = None
     name: str | None = Field(default=None, max_length=200)
     summary: str | None = Field(default=None, max_length=20000)
@@ -70,12 +71,12 @@ class GenerationRequest(BaseModel):
     """发给模型的创作请求：最后一条 user 消息就是它的 JSON。资料只来自服务端快照与可信检索。"""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
-    world_id: str
+    world_id: WorldId
     world_name: str
     mode: AuthoringMode
     prompt: str
-    entity_id: str | None = None
-    context_entity_id: str | None = None
+    entity_id: EntityId | None = None
+    context_entity_id: EntityId | None = None
     kind: EntityKind | None = None
     selected_text: str = ""
     sources: tuple[Citation, ...] = ()
@@ -103,8 +104,8 @@ class AuthoringOutput(BaseModel):
 
 @dataclass(frozen=True, kw_only=True)
 class AuthoringSession:
-    id: str
-    world_id: str
+    id: AuthoringSessionId
+    world_id: WorldId
     title: str
     created_at: datetime
     updated_at: datetime
@@ -112,20 +113,20 @@ class AuthoringSession:
 
 @dataclass(frozen=True, kw_only=True)
 class AuthoringMessage:
-    id: str
-    session_id: str
+    id: AuthoringMessageId
+    session_id: AuthoringSessionId
     role: MessageRole
     content: str
-    proposal_id: str | None = None
+    proposal_id: AuthoringProposalId | None = None
     citations: tuple[Citation, ...] = ()
     created_at: datetime
 
 
 @dataclass(frozen=True, kw_only=True)
 class Proposal:
-    id: str
-    world_id: str
-    session_id: str | None
+    id: AuthoringProposalId
+    world_id: WorldId
+    session_id: AuthoringSessionId | None
     status: ProposalStatus
     summary: str
     operations: tuple[Operation, ...]
@@ -159,7 +160,7 @@ class PreparedReply:
     output: AuthoringOutput
     proposal: Proposal | None
     citations: tuple[Citation, ...]
-    last_message_id: str | None
+    last_message_id: AuthoringMessageId | None
 
 
 @dataclass(frozen=True, kw_only=True)

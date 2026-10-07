@@ -1,3 +1,4 @@
+import { mediaCache } from "./mediaCache";
 import type { Query } from "@fireside/api-client";
 import { useEffect, useMemo, useState } from "react";
 import { errorText } from "../i18n/errors";
@@ -15,23 +16,14 @@ export function useMediaUrl(path: string | null, enabled = true, query?: Query):
   const [resource, setResource] = useState<{ identity: typeof identity; url?: string; error?: string } | null>(null);
 
   useEffect(() => {
-    const { client, token, path, queryKey, enabled } = identity;
+    const { client, token, asSeat, path, queryKey, enabled } = identity;
     if (!path || !enabled || !token) return;
-    const controller = new AbortController();
-    let objectUrl: string | undefined;
+    let active = true;
     // Serialize the caller-owned query to avoid restarting for a new inline object each render.
     const requestQuery = JSON.parse(queryKey) as Query;
-    void client.blob(path, { signal: controller.signal, query: requestQuery }).then((blob) => {
-      if (controller.signal.aborted) return;
-      objectUrl = URL.createObjectURL(blob);
-      setResource({ identity, url: objectUrl });
-    }).catch((error: unknown) => {
-      if (!controller.signal.aborted) setResource({ identity, error: errorText(error) });
-    });
-    return () => {
-      controller.abort();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
+    const lease = mediaCache.acquire(JSON.stringify([client.options.baseUrl, token, asSeat, path, queryKey]), (signal) => client.blob(path, { signal, query: requestQuery }));
+    void lease.promise.then((url) => { if (active) setResource({ identity, url }); }).catch((error: unknown) => { if (active) setResource({ identity, error: errorText(error) }); });
+    return () => { active = false; lease.release(); };
   }, [identity]);
 
   if (!path || !enabled) return { url: undefined, isLoading: false, error: undefined };

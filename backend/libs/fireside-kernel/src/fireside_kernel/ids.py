@@ -47,6 +47,8 @@ ThemeTemplateId = NewType("ThemeTemplateId", str)
 AuthoringSessionId = NewType("AuthoringSessionId", str)
 AuthoringMessageId = NewType("AuthoringMessageId", str)
 AuthoringProposalId = NewType("AuthoringProposalId", str)
+WorkId = NewType("WorkId", str)
+WorkVersionId = NewType("WorkVersionId", str)
 
 # 前缀登记表：prefix → 实体说明。``dev`` / ``sse`` 只在进程内使用，不进对外的前缀表。
 PREFIXES: Final[dict[str, str]] = {
@@ -78,6 +80,8 @@ PREFIXES: Final[dict[str, str]] = {
     "aus": "AuthoringSession",
     "aum": "AuthoringMessage",
     "aup": "AuthoringProposal",
+    "wrk": "Work",
+    "wvr": "WorkVersion",
     "gen": "GenerationJob",
     "tsk": "Task",
     "agp": "AgentProfile",
@@ -145,6 +149,14 @@ def prefix_of(value: str) -> str:
 
 def new_world_id() -> WorldId:
     return WorldId(new_id("wld"))
+
+
+def new_work_id() -> WorkId:
+    return WorkId(new_id("wrk"))
+
+
+def new_work_version_id() -> WorkVersionId:
+    return WorkVersionId(new_id("wvr"))
 
 
 def new_entity_id() -> EntityId:

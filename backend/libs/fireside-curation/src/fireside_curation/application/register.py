@@ -11,9 +11,19 @@ from typing import TYPE_CHECKING
 from fireside_channel.domain.model import Event
 from fireside_channel.domain.ports import ChannelRepository, EventRepository, SeatRepository
 from fireside_ioc import BaseService
+from fireside_kernel.attribution import ModelAttribution
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import DomainError, ErrorCode, NotFound, PreconditionFailed
-from fireside_kernel.ids import new_candidate_id, new_conflict_id
+from fireside_kernel.ids import (
+    ActId,
+    CandidateId,
+    ChannelId,
+    ConflictId,
+    EntityId,
+    SeatId,
+    new_candidate_id,
+    new_conflict_id,
+)
 from fireside_kernel.triple import Triple, validate_triple_shape
 from fireside_world.domain.model import Fact
 from fireside_world.domain.predicates import DEFAULT_REGISTRY, PredicateRegistry
@@ -57,7 +67,7 @@ def _clean_structured(draft: CandidateDraft, registry: PredicateRegistry) -> Tri
 
 
 async def _semantic_conflicts(
-    act_id: str,
+    act_id: ActId,
     candidates: Sequence[FactCandidate],
     effective: Sequence[Fact],
     *,
@@ -75,7 +85,11 @@ async def _semantic_conflicts(
             if not allowed:
                 logger.debug("semantic: no comparable facts for candidate=%s", c.id)
                 continue
-            verdicts = await judge.judge(c, [facts_by_id[i] for i in allowed])
+            verdicts = await judge.judge(
+                c,
+                [facts_by_id[i] for i in allowed],
+                attribution=ModelAttribution(world_id=c.world_id, channel_id=c.channel_id, act_id=act_id),
+            )
         except Exception:  # noqa: BLE001 - 语义检测是可选的，失败不阻塞登记
             logger.exception("semantic conflict detection failed candidate=%s; skipped", c.id)
             continue
@@ -118,13 +132,13 @@ class CandidateRegisterService(BaseService):
     timeline_service: TimelineService
     world_query_service: WorldQueryService
 
-    async def seat_entity_map(self, channel_id: str) -> dict[str, str | None]:
+    async def seat_entity_map(self, channel_id: ChannelId) -> dict[SeatId, EntityId | None]:
         """席位 → 角色；驱动席映射为 None。"""
         return {s.id: (s.entity_id if s.role == "character" else None) for s in await self.seats.by_channel(channel_id)}
 
     async def register_candidates(
         self,
-        act_id: str,
+        act_id: ActId,
         drafts: Sequence[CandidateDraft],
         *,
         semantic_enabled: bool = False,
@@ -215,7 +229,7 @@ class CandidateRegisterService(BaseService):
 
     async def detect_conflicts(
         self,
-        act_id: str,
+        act_id: ActId,
         candidates: Sequence[FactCandidate],
         effective: Sequence[Fact],
         *,
@@ -232,7 +246,7 @@ class CandidateRegisterService(BaseService):
             else structural_conflicts(candidates, effective)
         )
         conflicts: list[Conflict] = []
-        by_cand: dict[str, list[str]] = {}
+        by_cand: dict[CandidateId, list[ConflictId]] = {}
         for h in hits:
             c = next(x for x in candidates if x.id == h.candidate_id)
             k = Conflict(

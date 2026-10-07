@@ -6,6 +6,7 @@ import logging
 from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, Depends
+from fireside_kernel.ids import ActId, BranchId, ChannelId
 from pydantic import BaseModel
 
 from fireside_server.composition import RepoParallelLimit
@@ -22,7 +23,7 @@ router = APIRouter(tags=["timeline"])
 
 
 class BranchIn(BaseModel):
-    from_act_id: str
+    from_act_id: ActId
     name: str | None = None
 
 
@@ -32,7 +33,7 @@ class BranchPatch(BaseModel):
 
 
 class CanonIn(BaseModel):
-    branch_id: str
+    branch_id: BranchId
 
 
 class RedraftIn(BaseModel):
@@ -41,7 +42,7 @@ class RedraftIn(BaseModel):
 
 @router.get("/channels/{channel_id}/timeline", operation_id="timeline_get")
 async def timeline(
-    channel_id: str,
+    channel_id: ChannelId,
     c: Container = Depends(get_container),
     timelines: TimelineService = Depends(timeline_service),
     _: View = Depends(author_view),
@@ -78,7 +79,7 @@ async def timeline(
 
 @router.post("/channels/{channel_id}/branches", status_code=201, operation_id="timeline_branch")
 async def create_branch(
-    channel_id: str,
+    channel_id: ChannelId,
     body: BranchIn,
     force: bool = False,
     c: Container = Depends(get_container),
@@ -97,7 +98,7 @@ async def create_branch(
 
 @router.patch("/branches/{branch_id}", operation_id="timeline_branch_update")
 async def update_branch(
-    branch_id: str,
+    branch_id: BranchId,
     body: BranchPatch,
     force: bool = False,
     c: Container = Depends(get_container),
@@ -117,7 +118,7 @@ async def update_branch(
 
 @router.get("/branches/{branch_id}/lineage", operation_id="timeline_lineage")
 async def lineage(
-    branch_id: str,
+    branch_id: BranchId,
     c: Container = Depends(get_container),
     timelines: TimelineService = Depends(timeline_service),
     _: View = Depends(author_view),
@@ -128,7 +129,7 @@ async def lineage(
 
 @router.put("/channels/{channel_id}/canon", operation_id="timeline_canon")
 async def set_canon(
-    channel_id: str,
+    channel_id: ChannelId,
     body: CanonIn,
     c: Container = Depends(get_container),
     timelines: TimelineService = Depends(timeline_service),
@@ -140,7 +141,7 @@ async def set_canon(
 
 @router.post("/acts/{act_id}/redraft", status_code=201, operation_id="timeline_redraft")
 async def redraft(
-    act_id: str,
+    act_id: ActId,
     body: RedraftIn,
     force: bool = False,
     c: Container = Depends(get_container),

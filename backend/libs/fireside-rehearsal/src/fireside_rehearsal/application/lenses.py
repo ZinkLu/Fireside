@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from fireside_channel.domain.model import Event
 from fireside_channel.domain.ports import ChannelRepository
 from fireside_kernel.errors import NotFound
+from fireside_kernel.ids import ActId, ChannelId, EntityId, SeatId, WorldId
 from fireside_kernel.text import act_no_zh
 from fireside_timeline.domain.ports import ActRepository
 from fireside_world.domain.ports import EntityRepository
@@ -59,12 +60,12 @@ class RepoSeatLens:
         channel_queries: ChannelQueryService,
         world_queries: WorldQueryService,
         digests: DigestService,
-        seat_id: str,
-        entity_id: str,
+        seat_id: SeatId,
+        entity_id: EntityId,
         name: str,
-        channel_id: str,
-        world_id: str,
-        act_id: str,
+        channel_id: ChannelId,
+        world_id: WorldId,
+        act_id: ActId,
         upto_seq: int | None,
         surroundings: str = "",
     ) -> None:
@@ -82,7 +83,7 @@ class RepoSeatLens:
         self.upto_seq = upto_seq
         self._surroundings = surroundings
 
-    async def _events(self) -> tuple[list[Event], dict[str, int]]:
+    async def _events(self) -> tuple[list[Event], dict[ActId, int]]:
         lineage = await self.acts.lineage_ids(self.act_id)
         depth = await self.acts.depth_of(lineage)
         upto = (self.act_id, self.upto_seq) if self.upto_seq is not None else None
@@ -91,11 +92,14 @@ class RepoSeatLens:
     async def recall(self, query: str, limit: int = 6) -> list[str]:
         events, depth = await self._events()
         names = await self.digests.speaker_names(self.channel_id)
-        items = [
-            (e.content.text, f"[{act_no_zh(depth.get(e.act_id, 0))}] {event_line(e, names)}")
-            for e in events
-            if e.kind not in INNER_KINDS
-        ]
+        items = []
+        for e in events:
+            if e.kind in INNER_KINDS:
+                continue
+            # 第一人称台词未必自报姓名；只索引该可见事件的作者，不把幕号等展示标签当正文。
+            speaker = names.get(e.author.seat_id, "") if e.author.kind == "seat" and e.author.seat_id else ""
+            searchable = f"{speaker}：{e.content.text}" if speaker else e.content.text
+            items.append((searchable, f"[{act_no_zh(depth.get(e.act_id, 0))}] {event_line(e, names)}"))
         out = _rank(query, items, limit)
         logger.debug("seat lens recall seat=%s query=%r → %d/%d", self.seat_id, query[:30], len(out), len(items))
         return out
@@ -137,9 +141,9 @@ class RepoAuthorLens:
         channels: ChannelRepository,
         entities: EntityRepository,
         world_queries: WorldQueryService,
-        channel_id: str,
-        act_id: str,
-        recipient_entity_id: str | None = None,
+        channel_id: ChannelId,
+        act_id: ActId,
+        recipient_entity_id: EntityId | None = None,
     ) -> None:
         self.acts = acts
         self.channels = channels
@@ -149,7 +153,7 @@ class RepoAuthorLens:
         self.act_id = act_id
         self.recipient_entity_id = recipient_entity_id
 
-    async def _world_id(self) -> str:
+    async def _world_id(self) -> WorldId:
         channel = await self.channels.get(self.channel_id)
         if channel is None:
             raise NotFound("channel", self.channel_id)

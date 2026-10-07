@@ -6,6 +6,7 @@ from typing import Self
 from fireside_curation.domain.annotation import Annotation, AnnotationKind, AnnotationStatus
 from fireside_curation.domain.candidate import CandidateStatus, FactCandidate
 from fireside_curation.domain.conflict import Conflict, ConflictKind, ConflictStatus
+from fireside_kernel.ids import ActId, AnnotationId, CandidateId, ChannelId, ConflictId, FactId, TerminationId
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -22,14 +23,14 @@ class FactCandidateEntity(Base):
         Index("idx_candidates_materialize", "materialize_in_act_id"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    act_id: Mapped[str] = mapped_column(ForeignKey("acts.id"))
-    channel_id: Mapped[str]
+    id: Mapped[CandidateId] = mapped_column(primary_key=True)
+    act_id: Mapped[ActId] = mapped_column(ForeignKey("acts.id"))
+    channel_id: Mapped[ChannelId]
     status: Mapped[CandidateStatus] = mapped_column(Text)
     data: Mapped[FactCandidate] = mapped_column("data_json", JsonOf(FactCandidate))
     created_at: Mapped[datetime]
-    materialize_in_act_id: Mapped[str | None] = mapped_column(default=None)
-    materialized_fact_id: Mapped[str | None] = mapped_column(default=None)
+    materialize_in_act_id: Mapped[ActId | None] = mapped_column(default=None)
+    materialized_fact_id: Mapped[FactId | None] = mapped_column(default=None)
     decided_at: Mapped[datetime | None] = mapped_column(default=None)
 
     def to_domain(self) -> FactCandidate:
@@ -60,17 +61,17 @@ class ConflictEntity(Base):
         Index("idx_conflicts_candidate", "candidate_id"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    channel_id: Mapped[str]
-    act_id: Mapped[str] = mapped_column(ForeignKey("acts.id"))
-    candidate_id: Mapped[str] = mapped_column(ForeignKey("fact_candidates.id", ondelete="CASCADE"))
-    existing_fact_id: Mapped[str]
+    id: Mapped[ConflictId] = mapped_column(primary_key=True)
+    channel_id: Mapped[ChannelId]
+    act_id: Mapped[ActId] = mapped_column(ForeignKey("acts.id"))
+    candidate_id: Mapped[CandidateId] = mapped_column(ForeignKey("fact_candidates.id", ondelete="CASCADE"))
+    existing_fact_id: Mapped[FactId]
     kind: Mapped[ConflictKind] = mapped_column(Text)
     status: Mapped[ConflictStatus] = mapped_column(Text)
     data: Mapped[Conflict] = mapped_column("data_json", JsonOf(Conflict))
     created_at: Mapped[datetime]
-    materialize_in_act_id: Mapped[str | None] = mapped_column(default=None)
-    materialized_termination_id: Mapped[str | None] = mapped_column(default=None)
+    materialize_in_act_id: Mapped[ActId | None] = mapped_column(default=None)
+    materialized_termination_id: Mapped[TerminationId | None] = mapped_column(default=None)
     resolved_at: Mapped[datetime | None] = mapped_column(default=None)
 
     def to_domain(self) -> Conflict:
@@ -103,9 +104,9 @@ class AnnotationEntity(Base):
         Index("idx_annotations_channel", "channel_id", "status"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    channel_id: Mapped[str]
-    act_id: Mapped[str] = mapped_column(ForeignKey("acts.id"))
+    id: Mapped[AnnotationId] = mapped_column(primary_key=True)
+    channel_id: Mapped[ChannelId]
+    act_id: Mapped[ActId] = mapped_column(ForeignKey("acts.id"))
     kind: Mapped[AnnotationKind] = mapped_column(Text)
     status: Mapped[AnnotationStatus] = mapped_column(Text)
     data: Mapped[Annotation] = mapped_column("data_json", JsonOf(Annotation))

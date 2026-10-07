@@ -19,6 +19,7 @@ from fireside_import.domain.job import (
     ItemKind,
     ItemStatus,
 )
+from fireside_kernel.ids import ExportId, ImportId, ImportItemId, WorldId
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -35,7 +36,7 @@ class ExportEntity(Base):
         Index("idx_exports_status", "status", "created_at"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
+    id: Mapped[ExportId] = mapped_column(primary_key=True)
     kind: Mapped[ExportKind] = mapped_column(Text)
     status: Mapped[ExportStatus] = mapped_column(Text)
     data: Mapped[ExportJob] = mapped_column("data_json", JsonOf(ExportJob))
@@ -67,13 +68,13 @@ class ImportEntity(Base):
         Index("idx_imports_world", "world_id"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
+    id: Mapped[ImportId] = mapped_column(primary_key=True)
     kind: Mapped[ImportKind] = mapped_column(Text)
     status: Mapped[ImportStatus] = mapped_column(Text)
     data: Mapped[ImportJob] = mapped_column("data_json", JsonOf(ImportJob))
     created_at: Mapped[datetime]
     updated_at: Mapped[datetime]
-    world_id: Mapped[str | None] = mapped_column(default=None)
+    world_id: Mapped[WorldId | None] = mapped_column(default=None)
 
     def to_domain(self) -> ImportJob:
         return self.data
@@ -101,8 +102,8 @@ class ImportItemEntity(Base):
         Index("idx_import_items_dedupe", "job_id", "dedupe_key"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    job_id: Mapped[str] = mapped_column(ForeignKey("imports.id", ondelete="CASCADE"))
+    id: Mapped[ImportItemId] = mapped_column(primary_key=True)
+    job_id: Mapped[ImportId] = mapped_column(ForeignKey("imports.id", ondelete="CASCADE"))
     kind: Mapped[ItemKind] = mapped_column(Text)
     status: Mapped[ItemStatus] = mapped_column(Text)
     data: Mapped[ImportItem] = mapped_column("data_json", JsonOf(ImportItem))
@@ -135,7 +136,7 @@ class ImportChunkEntity(Base):
         Index("idx_import_chunks_status", "job_id", "status", "idx"),
     )
 
-    job_id: Mapped[str] = mapped_column(ForeignKey("imports.id", ondelete="CASCADE"), primary_key=True)
+    job_id: Mapped[ImportId] = mapped_column(ForeignKey("imports.id", ondelete="CASCADE"), primary_key=True)
     idx: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
     status: Mapped[ChunkStatus] = mapped_column(Text)
     data: Mapped[Chunk] = mapped_column("data_json", JsonOf(Chunk))

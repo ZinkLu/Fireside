@@ -9,7 +9,7 @@ from typing import Any
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import NotFound, ValidationError
-from fireside_kernel.ids import new_entity_id
+from fireside_kernel.ids import EntityId, WorldId, new_entity_id
 from fireside_kernel.text import find_mentions, normalize_name
 
 from fireside_world.domain.model import CharacterProfile, Entity, EntityKind, ProfilePatch
@@ -18,7 +18,7 @@ from fireside_world.domain.ports import EntityRepository, WorldRepository
 logger = logging.getLogger(__name__)
 
 
-def _build_profile(entity_id: str, patch: ProfilePatch, base: CharacterProfile | None = None) -> CharacterProfile:
+def _build_profile(entity_id: EntityId, patch: ProfilePatch, base: CharacterProfile | None = None) -> CharacterProfile:
     cur = base or CharacterProfile(entity_id=entity_id)
     changes = {k: v for k, v in vars(patch).items() if v is not None}
     return replace(cur, **changes)
@@ -28,14 +28,14 @@ class NameTable:
     """``MentionIndex``：全部实体（含归档）的 name ∪ aliases → entity_id；零 LLM 最长匹配。"""
 
     def __init__(self, entities: list[Entity], *, min_len: int = 2) -> None:
-        self.lexicon: dict[str, str] = {}
+        self.lexicon: dict[str, EntityId] = {}
         self.min_len = min_len
         for e in entities:
             for s in (e.name, *e.aliases):
                 if s and len(s) >= min_len:
                     self.lexicon.setdefault(s, e.id)
 
-    def find(self, text: str) -> set[str]:
+    def find(self, text: str) -> set[EntityId]:
         return {m.entity_id for m in find_mentions(text, self.lexicon, min_len=self.min_len)}
 
 
@@ -46,7 +46,7 @@ class EntityService(BaseService):
     entities: EntityRepository
     clock: Clock
 
-    async def get_entity(self, entity_id: str) -> Entity:
+    async def get_entity(self, entity_id: EntityId) -> Entity:
         e = await self.entities.get(entity_id)
         if e is None:
             raise NotFound("entity", entity_id)
@@ -54,7 +54,7 @@ class EntityService(BaseService):
 
     async def list_entities(
         self,
-        world_id: str,
+        world_id: WorldId,
         *,
         kind: EntityKind | None = None,
         q: str | None = None,
@@ -68,7 +68,7 @@ class EntityService(BaseService):
             ]
         return items
 
-    async def _check_names(self, world_id: str, names: list[str], exclude: str | None) -> None:
+    async def _check_names(self, world_id: WorldId, names: list[str], exclude: str | None) -> None:
         wanted = {normalize_name(n): n for n in names if n.strip()}
         if len(wanted) != len([n for n in names if n.strip()]):
             raise ValidationError("名字与别名不能重复", {"names": names})
@@ -83,7 +83,7 @@ class EntityService(BaseService):
 
     async def create_entity(
         self,
-        world_id: str,
+        world_id: WorldId,
         *,
         kind: EntityKind,
         name: str,
@@ -123,7 +123,7 @@ class EntityService(BaseService):
 
     async def update_entity(
         self,
-        entity_id: str,
+        entity_id: EntityId,
         *,
         name: str | None = None,
         aliases: list[str] | None = None,
@@ -157,7 +157,7 @@ class EntityService(BaseService):
         logger.info("entity updated id=%s", entity_id)
         return e
 
-    async def archive_entity(self, entity_id: str) -> Entity:
+    async def archive_entity(self, entity_id: EntityId) -> Entity:
         e = await self.get_entity(entity_id)
         if e.status == "archived":
             return e
@@ -166,9 +166,9 @@ class EntityService(BaseService):
         logger.info("entity archived id=%s", entity_id)
         return e
 
-    async def is_active_character(self, world_id: str, entity_id: str) -> bool:
+    async def is_active_character(self, world_id: WorldId, entity_id: EntityId) -> bool:
         e = await self.entities.get(entity_id)
         return bool(e and e.world_id == world_id and e.kind == "character" and e.status == "active")
 
-    async def mention_index(self, world_id: str, *, min_len: int = 2) -> NameTable:
+    async def mention_index(self, world_id: WorldId, *, min_len: int = 2) -> NameTable:
         return NameTable(list(await self.entities.list(world_id, include_archived=True)), min_len=min_len)

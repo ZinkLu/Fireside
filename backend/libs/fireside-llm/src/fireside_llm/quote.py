@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Final
 
+from fireside_kernel.ids import ChannelId
 from fireside_kernel.money import cost_from_tokens
 
 from fireside_llm.ledger import UsageLedger
@@ -55,7 +56,7 @@ class QuoteEstimator:
         self.router = router
         self.ledger = ledger
 
-    async def _history(self, purpose: Purpose, channel_id: str | None) -> list[UsageRecord]:
+    async def _history(self, purpose: Purpose, channel_id: ChannelId | None) -> list[UsageRecord]:
         def usable(recs: list[UsageRecord]) -> list[UsageRecord]:
             return [r for r in recs if r.outcome != "failed"][:HISTORY_LIMIT]
 

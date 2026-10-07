@@ -21,6 +21,7 @@ export function formatMoney(usdMicros: number, prefs: MoneyPrefs = {}): string {
   const factor = 10 ** digits;
   const amount = Math.round((micros / 1_000_000) * fx * factor + Number.EPSILON) / factor;
   const sym = SYMBOLS[currency];
+  if (micros > 0 && amount === 0) return `${prefix}<${sym ?? `${currency} `}${(1 / factor).toFixed(digits)}`;
   const num = amount.toFixed(digits);
   return `${prefix}${sym ?? `${currency} `}${num}`;
 }

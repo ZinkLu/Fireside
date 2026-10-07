@@ -1,34 +1,69 @@
+import { mediaCache } from "../shared/api/mediaCache";
+import { ownsRestoredSeat } from "../shared/view/seatAccess";
+import { saveStoryRoute } from "../shared/view/lastRoute";
 import { Banner, Button } from "@fireside/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
-import { Navigate, Outlet, useParams } from "react-router";
+import type { Me, Seat } from "@fireside/api-client";
+import { useEffect, type ReactNode } from "react";
+import { Navigate, Outlet, useLocation, useParams } from "react-router";
 import { ChannelTopBar } from "../widgets/ChannelTopBar";
 import { ViewBanner } from "../widgets/ViewBanner";
-import { useSwitchView } from "../features/switchView";
 import { StoryThemeBinding } from "../features/themes/StoryThemeBinding";
 import { ClientProvider } from "../shared/api/ClientProvider";
 import { authorClient, useGuestSession, type GuestIdentity } from "../shared/api/client";
 import { useChannelStream } from "../shared/api/realtime";
 import { useNotify } from "../shared/ui/notice";
 import { ChannelScopeContext, scopeOf, useChannelScope } from "../shared/view/channelScope";
-import { useViewMode } from "../shared/view/viewStore";
+import { useViewMode, viewStore } from "../shared/view/viewStore";
 
 /** Validate a restored guest with the server before rendering any cached story content. */
 function GuestAccessGuard({ channelId, children }: { channelId: string; children: ReactNode }) {
   const guest = useGuestSession();
+  const qc = useQueryClient();
   const identity = useQuery({
     queryKey: ["guestIdentity", guest?.principalId ?? "none"],
     queryFn: () => authorClient.GET<GuestIdentity>("/me"),
     enabled: Boolean(guest?.channelId),
     staleTime: 0,
     retry: false,
+    refetchOnWindowFocus: true,
   });
+  const revoked = Boolean(guest && !identity.isFetching && (identity.isError || identity.data && (!identity.data.is_guest || identity.data.channel_id !== guest.channelId || identity.data.seat_id !== guest.seatId)));
+  useEffect(() => {
+    if (revoked) { mediaCache.clear(); void qc.cancelQueries({ predicate: (query) => query.queryKey[0] !== "guestIdentity" }).then(() => { qc.removeQueries({ predicate: (query) => query.queryKey[0] !== "guestIdentity" }); }); }
+  }, [revoked, qc]);
   if (!guest) return <>{children}</>;
   if (!guest.channelId) return <Navigate replace to="/join/resume" />;
   if (channelId !== guest.channelId) return <Navigate replace to={`/theatre/${guest.channelId}`} />;
-  if (identity.isPending) return <main className="creative-page"><p role="status">正在确认你的角色席位…</p></main>;
+  if (identity.isPending || identity.isFetching) return <main className="creative-page"><p role="status">正在确认你的角色席位…</p></main>;
   const allowed = identity.data?.is_guest && identity.data.channel_id === channelId && identity.data.seat_id === guest.seatId;
   if (identity.isError || !allowed) return <main className="creative-page"><section className="panel empty-state"><h1>暂时无法进入这个席位</h1><p>会话可能已经过期，或邀请人调整了角色安排。请联系邀请人确认，也可以重新检查连接。</p><Button loading={identity.isFetching} onClick={() => { void identity.refetch(); }}>重新检查</Button></section></main>;
+  return <>{children}</>;
+}
+
+/** Restored owner views are checked before any previous seat's data is rendered. */
+function OwnerSeatGuard({ channelId, children }: { channelId: string; children: ReactNode }) {
+  const mode = useViewMode(channelId);
+  const guest = useGuestSession();
+  const qc = useQueryClient();
+  const check = useQuery({
+    queryKey: ["ownerSeatIdentity", channelId, mode.kind === "seat" ? mode.seatId : "author"],
+    queryFn: async () => {
+      const [me, seats] = await Promise.all([authorClient.GET<Me>("/me"), authorClient.GET<Seat[]>(`/channels/${channelId}/seats`)]);
+      return mode.kind === "seat" && ownsRestoredSeat(seats, mode.seatId, me.principal.id);
+    },
+    enabled: !guest && mode.kind === "seat",
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: true,
+  });
+  useEffect(() => {
+    if (!guest && mode.kind === "seat" && !check.isFetching && (check.isError || check.data === false)) {
+      void qc.cancelQueries().then(() => { viewStore.exitSeat(channelId); mediaCache.clear(); qc.clear(); });
+    }
+  }, [guest, mode, check.isFetching, check.isError, check.data, channelId, qc]);
+  if (guest || mode.kind !== "seat") return <>{children}</>;
+  if (check.isFetching || !check.data) return <p role="status">正在确认你的角色席位…</p>;
   return <>{children}</>;
 }
 
@@ -38,16 +73,24 @@ export function ChannelScopeProvider({ children }: { children: ReactNode }) {
   const viewMode = useViewMode(channelId);
   const scope = scopeOf(channelId, viewMode);
   return (
-    <GuestAccessGuard channelId={channelId}>
+    <GuestAccessGuard channelId={channelId}><OwnerSeatGuard channelId={channelId}>
       <ClientProvider asSeat={viewMode.kind === "seat" ? viewMode.seatId : undefined}>
         <ChannelScopeContext.Provider value={scope}>
+          <StoryRouteRecorder />
           <StoryThemeBinding />
           <StreamBinder />
           {children}
         </ChannelScopeContext.Provider>
       </ClientProvider>
-    </GuestAccessGuard>
+    </OwnerSeatGuard></GuestAccessGuard>
   );
+}
+
+function StoryRouteRecorder() {
+  const { channelId, asSeat } = useChannelScope();
+  const location = useLocation();
+  useEffect(() => { saveStoryRoute(sessionStorage, channelId, asSeat, `${location.pathname}${location.search}`); }, [channelId, asSeat, location.pathname, location.search]);
+  return null;
 }
 
 function StreamBinder() {
@@ -55,7 +98,6 @@ function StreamBinder() {
   const guest = useGuestSession();
   const qc = useQueryClient();
   const notify = useNotify();
-  const { exit } = useSwitchView(channelId);
   const state = useChannelStream(channelId, asSeat, {
     onSeatLost: () => {
       if (viewMode.kind === "seat" && viewMode.locked) {
@@ -63,8 +105,8 @@ function StreamBinder() {
         notify("这个席位的安排已经改变，请联系邀请人确认。", "danger");
         return;
       }
-      void exit();
-      notify("席位安排已改变，已返回作者视图");
+      void qc.invalidateQueries({ queryKey: ["ownerSeatIdentity", channelId] });
+      notify("席位安排已改变，正在重新确认身份");
     },
     onRunFailed: () => { notify("推演失败，本次内容已回滚", "danger"); },
   });

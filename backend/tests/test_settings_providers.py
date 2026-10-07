@@ -1,11 +1,20 @@
 """Settings integration uses a temporary home, fake keys, and stubbed network probes."""
 
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
+from fastapi.testclient import TestClient
 from fireside_llm.models.spec import Availability
+from fireside_server import create_app, load_settings
 
 API = "/api/v1/settings/providers"
+OPENROUTER_URL = "https://openrouter.ai/api/v1"
+
+
+@pytest.fixture(autouse=True)
+def isolated_openrouter_key(monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.delenv("FIRESIDE_PROVIDER_OPENROUTER_KEY", raising=False)
 
 
 @pytest.mark.parametrize("modality", [None, "image", "audio"])
@@ -75,6 +84,8 @@ def test_provider_probe_is_awaited_and_reports_available_modality(client, monkey
     assert response.json()["ok"] is True
     assert response.json()["latency_ms"] == 12
     assert response.json()["kinds_tested"] == ["text", "media"]
+    assert response.json()["results"]["text"]["ok"] is True
+    assert response.json()["results"]["media"]["ok"] is False
     text_probe.assert_awaited_once_with("openai")
     media_probe.assert_awaited_once_with("openai")
 
@@ -91,3 +102,108 @@ def test_provider_probe_failure_is_reported(client, monkeypatch):
     response = client.post(f"{API}/openai/test")
     assert response.status_code == 503
     assert response.json()["code"] == "E_PROVIDER_UNAVAILABLE"
+
+
+def test_builtin_openrouter_media_provider_is_visible_without_creating_text_provider(client):
+    response = client.get(API)
+    assert response.status_code == 200
+    providers = [provider for provider in response.json()["providers"] if provider["name"] == "openrouter"]
+    assert len(providers) == 1
+    assert providers[0]["kinds"] == ["media"]
+    assert providers[0]["kind"] == "openrouter"
+    assert providers[0]["base_url"] == OPENROUTER_URL
+    assert providers[0]["has_key"] is False
+    assert not any(endpoint.name == "openrouter" for endpoint in client.container.config.llm.providers.compatible)
+
+
+def test_same_endpoint_openrouter_merges_modalities_and_default_update_reaches_both(client):
+    response = client.put(
+        API, json={"providers": [{"name": "openrouter", "kinds": ["text"], "base_url": OPENROUTER_URL}]}
+    )
+    assert response.status_code == 200
+    providers = [provider for provider in response.json()["providers"] if provider["name"] == "openrouter"]
+    assert len(providers) == 1
+    assert providers[0]["kinds"] == ["text", "media"]
+    assert providers[0]["kind"] == "openrouter"  # A cloud key must not be described as optional/local.
+    endpoint = "https://router-proxy.example/api/v1"
+    response = client.put(API, json={"providers": [{"name": "openrouter", "base_url": endpoint}]})
+    assert response.status_code == 200
+    assert (
+        next(ep for ep in client.container.config.llm.providers.compatible if ep.name == "openrouter").base_url
+        == endpoint
+    )
+    assert client.container.config.mediagen.providers.openrouter.base_url == endpoint
+    assert not any(ep.name == "openrouter" for ep in client.container.config.mediagen.providers.comfyui)
+
+
+@pytest.mark.parametrize("text_url", [OPENROUTER_URL, "https://text-router.example/api/v1"])
+def test_openrouter_key_and_independent_endpoints_survive_a_real_server_restart(tmp_path, monkeypatch, text_url):
+    home = tmp_path / "openrouter-restart"
+    overrides = {"model": "test", "memory": {"prewarm": False}}
+    fake_key = "test-only-openrouter-secret-123456"
+    app = create_app(load_settings([], home=home, overrides=overrides))
+    with TestClient(app) as first:
+        response = first.put(API, json={"providers": [{"name": "openrouter", "kinds": ["text"], "base_url": text_url}]})
+        assert response.status_code == 200
+        text_settings = app.state.container.gateway.settings
+        refresh_text_adapter = Mock(wraps=text_settings.adapters.invalidate)
+        monkeypatch.setattr(text_settings.adapters, "invalidate", refresh_text_adapter)
+        response = first.put(
+            API,
+            json={
+                "providers": [
+                    {"name": "openrouter", "kinds": ["media"], "base_url": OPENROUTER_URL, "api_key": fake_key}
+                ]
+            },
+        )
+        assert response.status_code == 200
+        refresh_text_adapter.assert_called_once_with("openai_compatible:openrouter")
+        assert fake_key not in response.text
+        assert fake_key not in (home / "provider-settings.yaml").read_text()
+    restored = create_app(load_settings([], home=home, overrides=overrides))
+    with TestClient(restored) as second:
+        response = second.get(API)
+        assert response.status_code == 200
+        assert fake_key not in response.text
+        providers = [provider for provider in response.json()["providers"] if provider["name"] == "openrouter"]
+        assert all(
+            provider["has_key"] and provider["key_masked"] and provider["key_source"] == "file"
+            for provider in providers
+        )
+        if text_url == OPENROUTER_URL:
+            assert len(providers) == 1
+            assert providers[0]["kinds"] == ["text", "media"]
+        else:
+            assert len(providers) == 2
+            assert next(provider for provider in providers if provider["kinds"] == ["text"])["base_url"] == text_url
+            assert (
+                next(provider for provider in providers if provider["kinds"] == ["media"])["base_url"] == OPENROUTER_URL
+            )
+        container = restored.state.container
+        assert (
+            next(ep for ep in container.config.llm.providers.compatible if ep.name == "openrouter").base_url == text_url
+        )
+        assert container.config.mediagen.providers.openrouter.base_url == OPENROUTER_URL
+        assert container.gateway.settings.secrets.get("openrouter") == fake_key
+        assert container.media_gateway.settings.secrets.get("openrouter") == fake_key
+        assert not any(ep.name == "openrouter" for ep in container.config.mediagen.providers.comfyui)
+
+
+@pytest.mark.parametrize("kind", ["text", "media"])
+def test_same_name_provider_probe_only_uses_the_selected_modality(client, monkeypatch, kind):
+    text_probe = AsyncMock(return_value=Availability(ok=True, latency_ms=10))
+    media_probe = AsyncMock(return_value=Availability(ok=False, detail="missing_key"))
+    monkeypatch.setattr(client.container.gateway.settings, "test", text_probe)
+    monkeypatch.setattr(client.container.media_gateway.settings, "test", media_probe)
+    response = client.post(f"{API}/openrouter/test", params={"kind": kind})
+    if kind == "text":
+        assert response.status_code == 200
+        assert response.json()["kinds_tested"] == ["text"]
+        assert set(response.json()["results"]) == {"text"}
+        text_probe.assert_awaited_once_with("openrouter")
+        media_probe.assert_not_awaited()
+    else:
+        assert response.status_code == 503
+        assert response.json()["code"] == "E_PROVIDER_UNAVAILABLE"
+        media_probe.assert_awaited_once_with("openrouter")
+        text_probe.assert_not_awaited()

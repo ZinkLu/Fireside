@@ -15,6 +15,14 @@ MSGS = [Message("system", "你是旁白。"), Message("user", "描述酒馆。")
 CTX = CallContext(channel_id="chn_1", run_id="run_1")
 
 
+@pytest.fixture
+def catalog_anthropic_deprecation():
+    # These mocked calls intentionally exercise the pinned catalog model.
+    # Assert its SDK warning; unrelated warnings still fail strict test runs.
+    with pytest.warns(DeprecationWarning, match="^The model 'claude-sonnet-4-5' is deprecated"):
+        yield
+
+
 def anthropic_message(model: str, content: list, usage: dict, stop: str = "end_turn") -> dict:
     return {
         "id": "msg_1",
@@ -89,7 +97,7 @@ def anthropic_server(calls: list):
     return httpx.MockTransport(handler)
 
 
-async def test_anthropic_ping_and_call(env, make_gateway, usage_rows):  # AC-LLM-01
+async def test_anthropic_ping_and_call(env, make_gateway, usage_rows, catalog_anthropic_deprecation):  # AC-LLM-01
     calls: list = []
     secrets = InMemorySecretsStore({"anthropic": "sk-ant-secret-123456"})
     gw = make_gateway(LlmConfig(), secrets=secrets, transport=anthropic_server(calls))
@@ -186,7 +194,7 @@ async def test_openai_compatible_discovery_and_offline(env, make_gateway, usage_
     assert (await usage_rows(env))[0].outcome == "failed"
 
 
-async def test_429_backoff_then_rejected(env, make_gateway, usage_rows):  # AC-LLM-08
+async def test_429_backoff_then_rejected(env, make_gateway, usage_rows, catalog_anthropic_deprecation):  # AC-LLM-08
     hits: list = []
 
     def handler(req: httpx.Request) -> httpx.Response:
@@ -209,7 +217,7 @@ async def test_429_backoff_then_rejected(env, make_gateway, usage_rows):  # AC-L
     assert (await usage_rows(env))[0].outcome == "failed"
 
 
-async def test_retry_after_honored_and_capped(make_gateway):
+async def test_retry_after_honored_and_capped(make_gateway, catalog_anthropic_deprecation):
     n = {"i": 0}
 
     def handler(req: httpx.Request) -> httpx.Response:
@@ -233,7 +241,7 @@ async def test_retry_after_honored_and_capped(make_gateway):
     assert text == "ok" and sleeps == [7.0, 30.0]
 
 
-async def test_rejected_no_retry_and_redacted(make_gateway):
+async def test_rejected_no_retry_and_redacted(make_gateway, catalog_anthropic_deprecation):
     key = "sk-ant-leaky-key-998877"
 
     def handler(req: httpx.Request) -> httpx.Response:

@@ -10,7 +10,7 @@ from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
 from fireside_kernel.events import ChannelCreated, EventCollector, SeatChanged
-from fireside_kernel.ids import new_channel_id, new_seat_id
+from fireside_kernel.ids import ActId, ChannelId, EntityId, PrincipalId, SeatId, WorldId, new_channel_id, new_seat_id
 
 from fireside_channel.domain.model import Channel, ChannelSettings, Occupant, Seat
 from fireside_channel.domain.permissions.matrix import PermissionMatrix
@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, kw_only=True)
 class SeatSpec:
-    entity_id: str
+    entity_id: EntityId
     occupant: Occupant | None = None
 
 
@@ -36,13 +36,13 @@ class ChannelService(BaseService):
     sub_channels: SubChannelRepository
     collector: EventCollector
 
-    async def get_channel(self, channel_id: str) -> Channel:
+    async def get_channel(self, channel_id: ChannelId) -> Channel:
         c = await self.channels.get(channel_id)
         if c is None:
             raise NotFound("channel", channel_id)
         return c
 
-    async def get_seat(self, seat_id: str) -> Seat:
+    async def get_seat(self, seat_id: SeatId) -> Seat:
         s = await self.seat_repository.get(seat_id)
         if s is None:
             raise NotFound("seat", seat_id)
@@ -52,13 +52,13 @@ class ChannelService(BaseService):
         self,
         probe: EntityProbe,
         *,
-        world_id: str,
+        world_id: WorldId,
         title: str,
         preset: str | None = None,
         matrix: PermissionMatrix | None = None,
         seats: Sequence[SeatSpec] = (),
         settings: ChannelSettings | None = None,
-        owner_principal_id: str | None = None,
+        owner_principal_id: PrincipalId | None = None,
     ) -> Channel:
         if not title.strip():
             raise ValidationError("剧本需要一个标题")
@@ -114,7 +114,9 @@ class ChannelService(BaseService):
         logger.info("seat added id=%s channel=%s entity=%s occupant=%s", s.id, c.id, spec.entity_id, occ.kind)
         return s
 
-    async def update_channel(self, channel_id: str, *, title: str | None = None, status: str | None = None) -> Channel:
+    async def update_channel(
+        self, channel_id: ChannelId, *, title: str | None = None, status: str | None = None
+    ) -> Channel:
         c = await self.get_channel(channel_id)
         if title is not None and not title.strip():
             raise ValidationError("剧本需要一个标题")
@@ -130,11 +132,11 @@ class ChannelService(BaseService):
         logger.info("channel updated id=%s status=%s", channel_id, c.status)
         return c
 
-    async def archive_channel(self, channel_id: str) -> Channel:
+    async def archive_channel(self, channel_id: ChannelId) -> Channel:
         return await self.update_channel(channel_id, status="archived")
 
     async def update_permissions(
-        self, channel_id: str, matrix: PermissionMatrix, *, draft_act_ids: Sequence[str] = ()
+        self, channel_id: ChannelId, matrix: PermissionMatrix, *, draft_act_ids: Sequence[ActId] = ()
     ) -> Channel:
         """草稿幕上有 open 的、新矩阵不允许的子 channel ⇒ E_PERMISSION_MATRIX（草稿清单由调用方传入）。"""
         c = await self.get_channel(channel_id)
@@ -154,7 +156,7 @@ class ChannelService(BaseService):
         logger.info("permissions updated channel=%s preset=%s", channel_id, m.preset)
         return c
 
-    async def update_settings(self, channel_id: str, settings: ChannelSettings) -> Channel:
+    async def update_settings(self, channel_id: ChannelId, settings: ChannelSettings) -> Channel:
         c = await self.get_channel(channel_id)
         if settings.rounds_default < 1 or settings.rounds_default > 20:
             raise ValidationError("每次推演的轮数应在 1–20 之间")
@@ -165,14 +167,14 @@ class ChannelService(BaseService):
         logger.info("settings updated channel=%s", channel_id)
         return c
 
-    async def add_seat(self, probe: EntityProbe, channel_id: str, spec: SeatSpec) -> Seat:
+    async def add_seat(self, probe: EntityProbe, channel_id: ChannelId, spec: SeatSpec) -> Seat:
         c = await self.get_channel(channel_id)
         if any(s.entity_id == spec.entity_id for s in await self.seat_repository.by_channel(channel_id)):
             raise ValidationError("同一个角色只能有一个席位", {"entity_id": spec.entity_id})
         order = max((s.sort_order for s in await self.seat_repository.by_channel(channel_id)), default=0) + 1
         return await self._add_seat(probe, c, spec, sort_order=order)
 
-    async def delete_seat(self, seat_id: str) -> None:
+    async def delete_seat(self, seat_id: SeatId) -> None:
         s = await self.get_seat(seat_id)
         if s.role == "driver":
             raise ValidationError("驱动席不能删除")
@@ -183,7 +185,7 @@ class ChannelService(BaseService):
         await self.seat_repository.delete(seat_id)
         logger.info("seat deleted id=%s", seat_id)
 
-    async def change_occupant(self, seat_id: str, occupant: Occupant) -> Seat:
+    async def change_occupant(self, seat_id: SeatId, occupant: Occupant) -> Seat:
         """换人不改任何历史事件——事件的 author 是 seat_id，不是占据者（P3）。"""
         s = await self.get_seat(seat_id)
         if s.role == "driver" and occupant.kind == "vacant":
@@ -199,6 +201,6 @@ class ChannelService(BaseService):
         logger.info("seat occupant changed seat=%s kind=%s", seat_id, occupant.kind)
         return s
 
-    async def seats(self, channel_id: str) -> list[Seat]:
+    async def seats(self, channel_id: ChannelId) -> list[Seat]:
         await self.get_channel(channel_id)
         return list(await self.seat_repository.by_channel(channel_id))

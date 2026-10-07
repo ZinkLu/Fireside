@@ -17,7 +17,7 @@ from fireside_kernel.events import (
     CanonChanged,
     EventCollector,
 )
-from fireside_kernel.ids import new_act_id, new_branch_id
+from fireside_kernel.ids import ActId, BranchId, ChannelId, new_act_id, new_branch_id
 from fireside_kernel.text import act_no_zh
 
 from fireside_timeline.domain.model import Act, Branch, Scene, Timeline, TimelineStructure
@@ -45,31 +45,31 @@ class TimelineService(BaseService):
     collector: EventCollector
 
     # -------------------------------------------------------------- 读取辅助
-    async def get_act(self, act_id: str) -> Act:
+    async def get_act(self, act_id: ActId) -> Act:
         a = await self.acts.get(act_id)
         if a is None:
             raise NotFound("act", act_id)
         return a
 
-    async def get_branch(self, branch_id: str) -> Branch:
+    async def get_branch(self, branch_id: BranchId) -> Branch:
         b = await self.branches.get(branch_id)
         if b is None:
             raise NotFound("branch", branch_id)
         return b
 
-    async def get_timeline(self, channel_id: str) -> Timeline:
+    async def get_timeline(self, channel_id: ChannelId) -> Timeline:
         t = await self.timelines.get(channel_id)
         if t is None:
             raise NotFound("timeline", channel_id)
         return t
 
-    async def head_act_id(self, branch_id: str) -> str | None:
+    async def head_act_id(self, branch_id: BranchId) -> ActId | None:
         """分支的"当前幕"：草稿 ?? tip。"""
         b = await self.get_branch(branch_id)
         return b.draft_act_id or b.tip_act_id
 
     # -------------------------------------------------------------- 建立
-    async def ensure_timeline(self, channel_id: str) -> Timeline:
+    async def ensure_timeline(self, channel_id: ChannelId) -> Timeline:
         """建 Branch(name=正传, tip=null) 并设为 canon；幂等。"""
         t = await self.timelines.get(channel_id)
         if t is not None:
@@ -83,7 +83,7 @@ class TimelineService(BaseService):
         logger.info("timeline ensured channel=%s canon=%s", channel_id, b.id)
         return t
 
-    async def _check_parallel(self, channel_id: str, policy: ParallelLimitPolicy, force: bool) -> None:
+    async def _check_parallel(self, channel_id: ChannelId, policy: ParallelLimitPolicy, force: bool) -> None:
         n = await self.branches.count_active(channel_id)
         lim = await policy.limit_for(channel_id)
         if n >= lim and not force:
@@ -93,7 +93,7 @@ class TimelineService(BaseService):
     # -------------------------------------------------------------- 草稿
     async def open_draft(
         self,
-        branch_id: str,
+        branch_id: BranchId,
         *,
         title: str | None = None,
         scene: Scene | None = None,
@@ -128,7 +128,7 @@ class TimelineService(BaseService):
         logger.info("draft opened act=%s branch=%s depth=%d reason=%s", act.id, b.id, act.depth, reason)
         return act
 
-    async def update_draft_meta(self, act_id: str, *, title: str | None = None, scene: Scene | None = None) -> Act:
+    async def update_draft_meta(self, act_id: ActId, *, title: str | None = None, scene: Scene | None = None) -> Act:
         a = await self.get_act(act_id)
         if a.status != "draft":
             raise PreconditionFailed(ErrorCode.E_ACT_NOT_DRAFT, "这一幕已经定稿")
@@ -136,7 +136,7 @@ class TimelineService(BaseService):
             act_id, title=title if title is not None else a.title, scene=scene if scene is not None else a.scene
         )
 
-    async def commit_check(self, act_id: str) -> Act:
+    async def commit_check(self, act_id: ActId) -> Act:
         """结构前置，快速失败、不留副作用。"""
         a = await self.get_act(act_id)
         if a.status != "draft":
@@ -148,7 +148,7 @@ class TimelineService(BaseService):
             raise PreconditionFailed(ErrorCode.E_INTERNAL, "draft pointer mismatch", {"branch_id": b.id})
         return a
 
-    async def commit_apply(self, act_id: str) -> Act:
+    async def commit_apply(self, act_id: ActId) -> Act:
         a = await self.commit_check(act_id)
         ok = await self.branches.advance_tip(
             a.branch_id, expected_tip=a.parent_act_id, new_tip=a.id, expected_draft=a.id
@@ -164,7 +164,7 @@ class TimelineService(BaseService):
         logger.info("act committed act=%s branch=%s depth=%d", a.id, a.branch_id, a.depth)
         return await self.get_act(act_id)
 
-    async def discard(self, act_id: str) -> Act:
+    async def discard(self, act_id: ActId) -> Act:
         a = await self.get_act(act_id)
         if a.status != "draft":
             raise PreconditionFailed(ErrorCode.E_ACT_NOT_DRAFT, "只有草稿可以弃掉")
@@ -177,7 +177,7 @@ class TimelineService(BaseService):
     # -------------------------------------------------------------- 分支
     async def branch_from(
         self,
-        act_id: str,
+        act_id: ActId,
         *,
         name: str | None = None,
         force: bool = False,
@@ -189,7 +189,7 @@ class TimelineService(BaseService):
         await self._check_parallel(a.channel_id, policy or FixedParallelLimit(), force)
         return await self._new_branch(a.channel_id, tip=a.id, name=name or f"自{act_no_zh(a.depth)}")
 
-    async def _new_branch(self, channel_id: str, *, tip: str | None, name: str) -> Branch:
+    async def _new_branch(self, channel_id: ChannelId, *, tip: ActId | None, name: str) -> Branch:
         name = await self._unique_name(channel_id, name)
         now = self.clock.now()
         b = Branch(
@@ -206,7 +206,7 @@ class TimelineService(BaseService):
         logger.info("branch created id=%s channel=%s from=%s name=%r", b.id, channel_id, tip, name)
         return b
 
-    async def _unique_name(self, channel_id: str, name: str) -> str:
+    async def _unique_name(self, channel_id: ChannelId, name: str) -> str:
         existing = {b.name for b in await self.branches.by_channel(channel_id)}
         if name not in existing:
             return name
@@ -217,7 +217,7 @@ class TimelineService(BaseService):
 
     async def redraft(
         self,
-        act_id: str,
+        act_id: ActId,
         *,
         name: str | None = None,
         force: bool = False,
@@ -234,7 +234,7 @@ class TimelineService(BaseService):
         logger.info("redraft act=%s → branch=%s draft=%s", act_id, b.id, draft.id)
         return b, draft
 
-    async def set_canon(self, channel_id: str, branch_id: str) -> Timeline:
+    async def set_canon(self, channel_id: ChannelId, branch_id: BranchId) -> Timeline:
         b = await self.get_branch(branch_id)
         if b.channel_id != channel_id:
             raise ValidationError("这条线不属于这部剧本")
@@ -249,7 +249,7 @@ class TimelineService(BaseService):
 
     async def update_branch(
         self,
-        branch_id: str,
+        branch_id: BranchId,
         *,
         name: str | None = None,
         status: str | None = None,
@@ -281,29 +281,29 @@ class TimelineService(BaseService):
         return b
 
     # -------------------------------------------------------------- 查询
-    async def lineage(self, act_id: str) -> list[Act]:
+    async def lineage(self, act_id: ActId) -> list[Act]:
         await self.get_act(act_id)
         return list(await self.acts.lineage(act_id))
 
-    async def branch_lineage(self, branch_id: str, *, committed_only: bool = False) -> list[Act]:
+    async def branch_lineage(self, branch_id: BranchId, *, committed_only: bool = False) -> list[Act]:
         b = await self.get_branch(branch_id)
         head = b.tip_act_id if committed_only else (b.draft_act_id or b.tip_act_id)
         return list(await self.acts.lineage(head)) if head else []
 
-    async def fork_point(self, a: str, b: str) -> Act | None:
+    async def fork_point(self, a: ActId, b: ActId) -> Act | None:
         la = {x.id: x for x in await self.acts.lineage(a)}
         lb = {x.id: x for x in await self.acts.lineage(b)}
         acts = {**la, **lb}
         return _fork_point(acts, a, b)
 
-    async def act_at_depth(self, branch_id: str, depth: int) -> Act | None:
+    async def act_at_depth(self, branch_id: BranchId, depth: int) -> Act | None:
         lin = await self.branch_lineage(branch_id)
         return lin[depth - 1] if 1 <= depth <= len(lin) else None
 
-    async def subtree(self, act_id: str) -> list[Act]:
+    async def subtree(self, act_id: ActId) -> list[Act]:
         return list(await self.acts.subtree(act_id))
 
-    async def timeline_structure(self, channel_id: str) -> TimelineStructure:
+    async def timeline_structure(self, channel_id: ChannelId) -> TimelineStructure:
         t = await self.get_timeline(channel_id)
         acts = list(await self.acts.by_channel(channel_id, include_discarded=False))
         roots = [a.id for a in acts if a.parent_act_id is None and a.status == "committed"]

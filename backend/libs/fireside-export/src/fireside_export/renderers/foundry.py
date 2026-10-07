@@ -115,12 +115,14 @@ class FoundryRenderer:
         with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             zf.writestr("module.json", json.dumps(manifest, ensure_ascii=False, indent=2))
             for i, sec in enumerate(tree.sections):
+                journal_id = _fid(sec.id)
                 player, gm = _split_layers(sec)
                 pages = []
                 if player:
                     pages.append(
                         {
                             "_id": _fid(sec.id + ":player"),
+                            "_key": f"!journal.pages!{journal_id}.{_fid(sec.id + ':player')}",
                             "name": sec.heading or tree.title,
                             "type": "text",
                             "text": {"content": _html_of(player, options.locale, s["gm_notes"]), "format": 1},
@@ -132,6 +134,7 @@ class FoundryRenderer:
                     pages.append(
                         {
                             "_id": _fid(sec.id + ":gm"),
+                            "_key": f"!journal.pages!{journal_id}.{_fid(sec.id + ':gm')}",
                             "name": s["gm_notes"],
                             "type": "text",
                             "text": {"content": _html_of(gm, options.locale, s["gm_notes"]), "format": 1},
@@ -140,7 +143,8 @@ class FoundryRenderer:
                         }
                     )
                 entry = {
-                    "_id": _fid(sec.id),
+                    "_id": journal_id,
+                    "_key": f"!journal!{journal_id}",
                     "name": sec.heading or tree.title,
                     "pages": pages,
                     "sort": i * 100,
@@ -160,6 +164,7 @@ class FoundryRenderer:
                     img = assets[av].get("filename")
                 actor = {
                     "_id": _fid(e["id"]),
+                    "_key": f"!actors!{_fid(e['id'])}",
                     "name": e["name"],
                     "type": "npc",
                     "img": img,

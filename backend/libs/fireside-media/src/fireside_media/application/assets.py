@@ -14,7 +14,7 @@ from fireside_kernel.blobs import BlobRef, BlobStore
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import DomainError, ErrorCode, Immutable, NotFound, PreconditionFailed, ValidationError
 from fireside_kernel.events import EventCollector, MediaAssetArchived, MediaAssetCreated, MediaAssetUpdated
-from fireside_kernel.ids import new_media_asset_id
+from fireside_kernel.ids import MediaAssetId, WorldId, new_media_asset_id
 from fireside_kernel.paging import Page
 from fireside_world.domain.ports import WorldRepository
 
@@ -142,14 +142,14 @@ class MediaAssetService(BaseService):
     config: MediaConfig
     media_common_service: MediaCommonService
 
-    async def _check_world(self, world_id: str | None) -> None:
+    async def _check_world(self, world_id: WorldId | None) -> None:
         if world_id is not None and await self.worlds.get(world_id) is None:
             raise NotFound("world", world_id, "世界不存在")
 
     async def upload_asset(
         self,
         *,
-        world_id: str | None,
+        world_id: WorldId | None,
         data: bytes,
         filename: str | None = None,
         declared_mime: str | None = None,
@@ -224,7 +224,7 @@ class MediaAssetService(BaseService):
         return UploadResult(asset=asset, created=True)
 
     async def get_asset(
-        self, asset_id: str, *, view: MediaView = AUTHOR_VIEW, world_id: str | None = None
+        self, asset_id: MediaAssetId, *, view: MediaView = AUTHOR_VIEW, world_id: WorldId | None = None
     ) -> MediaAsset:
         """角色视图下不可见 → ``E_VISIBILITY_DENIED``；可见则返回 ``MediaAssetRestricted`` 形状（去描述快照）。
 
@@ -240,7 +240,7 @@ class MediaAssetService(BaseService):
 
     async def list_assets(
         self,
-        world_id: str | None,
+        world_id: WorldId | None,
         *,
         kind: str | None = None,
         role: str | None = None,
@@ -265,7 +265,7 @@ class MediaAssetService(BaseService):
         return page
 
     async def open_content(
-        self, asset_id: str, *, variant: str | None = None, view: MediaView = AUTHOR_VIEW
+        self, asset_id: MediaAssetId, *, variant: str | None = None, view: MediaView = AUTHOR_VIEW
     ) -> ContentHandle:
         """字节或本地路径；``variant ∈ {thumb, medium}`` 为图像派生（按需生成并缓存，INV-7）。"""
         a = await self.media_common_service.get_asset_or_404(asset_id)
@@ -297,7 +297,7 @@ class MediaAssetService(BaseService):
         logger.info("derived variant built asset=%s variant=%s bytes=%d", a.id, variant, len(out))
         return ContentHandle(mime=mime, size_bytes=len(out), etag=f"{a.blob_ref}:{variant}", data=out, variant=variant)
 
-    async def update_asset_meta(self, asset_id: str, patch: Mapping[str, object]) -> MediaAsset:
+    async def update_asset_meta(self, asset_id: MediaAssetId, patch: Mapping[str, object]) -> MediaAsset:
         """只允许 ``title / caption / tags / role / license_note``；动出处或内容 → ``E_IMMUTABLE``。
 
         ``patch`` 是部分更新（键存在 = 要改，值 None = 清除），形状由 REST 层的请求体决定。
@@ -321,7 +321,7 @@ class MediaAssetService(BaseService):
         logger.info("media meta updated id=%s fields=%s", asset_id, sorted(patch))
         return out
 
-    async def archive_asset(self, asset_id: str) -> MediaAsset:
+    async def archive_asset(self, asset_id: MediaAssetId) -> MediaAsset:
         a = await self.media_common_service.get_asset_or_404(asset_id)
         if a.status == "archived":
             logger.info("archive_asset idempotent id=%s", asset_id)
@@ -331,11 +331,11 @@ class MediaAssetService(BaseService):
         logger.info("media asset archived id=%s", asset_id)
         return out
 
-    async def references(self, asset_id: str) -> References:
+    async def references(self, asset_id: MediaAssetId) -> References:
         await self.media_common_service.get_asset_or_404(asset_id)
         return await self.media_assets.references(asset_id)
 
-    async def purge_asset(self, asset_id: str) -> None:
+    async def purge_asset(self, asset_id: MediaAssetId) -> None:
         """物理删除记录（不删 blob，gc 负责）。前置：无任何引用，否则 ``E_MEDIA_IN_USE``。"""
         a = await self.media_common_service.get_asset_or_404(asset_id)
         refs = await self.media_assets.references(asset_id)

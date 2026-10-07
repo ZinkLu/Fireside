@@ -20,6 +20,7 @@ from pathlib import Path
 from fireside_ioc import ApplicationContainer, BaseService
 from fireside_kernel.clock import FrozenClock
 from fireside_kernel.events import DomainEvent, InProcessEventBus
+from fireside_kernel.ids import ActId, BranchId, ChannelId, EntityId, FactId, SeatId, WorldId
 from fireside_kernel.triple import Triple
 from fireside_rehearsal.domain.model import ActRecord, Direction
 from fireside_world.domain.model import Knowledge, ProfilePatch
@@ -86,14 +87,14 @@ async def make_env(tmp_path: Path, *, name: str = "fireside.db") -> Env:
 
 @dataclass(frozen=True, kw_only=True)
 class Seeded:
-    world_id: str
-    channel_id: str
-    branch_id: str
-    act_id: str
-    driver_seat_id: str
-    entity_ids: dict[str, str]  # 名字 → entity id
-    seat_ids: dict[str, str]  # 名字 → seat id
-    fact_ids: dict[str, str]
+    world_id: WorldId
+    channel_id: ChannelId
+    branch_id: BranchId
+    act_id: ActId
+    driver_seat_id: SeatId
+    entity_ids: dict[str, EntityId]  # 名字 → entity id
+    seat_ids: dict[str, SeatId]  # 名字 → seat id
+    fact_ids: dict[str, FactId]
 
 
 async def seed(env: Env, *, preset: str = "screenwriter", open_act: bool = True) -> Seeded:
@@ -110,7 +111,7 @@ async def seed(env: Env, *, preset: str = "screenwriter", open_act: bool = True)
     timeline_svc = await env.load(TimelineService)
     async with transaction_scope():
         w = await world_svc.create_world(name="灰港", description="雾中的港口小城")
-        ids: dict[str, str] = {}
+        ids: dict[str, EntityId] = {}
         for name, persona in (("张三", "寡言，认死理"), ("李四", "圆滑"), ("周衡", "城府深")):
             e = await entity_svc.create_entity(
                 w.id,
@@ -166,7 +167,7 @@ async def seed(env: Env, *, preset: str = "screenwriter", open_act: bool = True)
         seats = {s.entity_id: s.id for s in await repos.seats.by_channel(c.id) if s.entity_id}
         seat_ids = {n: seats[ids[n]] for n in ("张三", "李四", "周衡")}
         driver = (await repos.seats.driver_seat(c.id)).id
-        act_id = ""
+        act_id = ActId("")
         if open_act:
             act = await timeline_svc.open_draft(branch_id)
             await repos.act_records.save(

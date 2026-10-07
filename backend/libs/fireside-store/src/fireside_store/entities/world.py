@@ -3,6 +3,17 @@
 from datetime import datetime
 from typing import Any, Self
 
+from fireside_kernel.ids import (
+    ActId,
+    CandidateId,
+    ChannelId,
+    EntityId,
+    EventId,
+    FactId,
+    ImportId,
+    TerminationId,
+    WorldId,
+)
 from fireside_kernel.triple import Triple
 from fireside_world.domain.model import (
     AuthorRole,
@@ -34,7 +45,7 @@ class WorldEntity(Base):
     __tablename__ = "worlds"
     __table_args__ = (CheckConstraint("origin_kind IN ('blank','sample','imported','forked')", name="origin_kind"),)
 
-    id: Mapped[str] = mapped_column(primary_key=True)
+    id: Mapped[WorldId] = mapped_column(primary_key=True)
     name: Mapped[str]
     created_at: Mapped[datetime]
     updated_at: Mapped[datetime]
@@ -79,8 +90,8 @@ class EntityEntity(Base):
         Index("idx_entities_world_name", "world_id", "name"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    world_id: Mapped[str] = mapped_column(ForeignKey("worlds.id", ondelete="CASCADE"))
+    id: Mapped[EntityId] = mapped_column(primary_key=True)
+    world_id: Mapped[WorldId] = mapped_column(ForeignKey("worlds.id", ondelete="CASCADE"))
     kind: Mapped[EntityKind] = mapped_column(Text)
     name: Mapped[str]
     created_at: Mapped[datetime]
@@ -135,7 +146,7 @@ class CharacterProfileEntity(Base):
         CheckConstraint("sheet_json IS NULL OR json_valid(sheet_json)", name="sheet_json"),
     )
 
-    entity_id: Mapped[str] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"), primary_key=True)
+    entity_id: Mapped[EntityId] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"), primary_key=True)
     updated_at: Mapped[datetime]
     persona: Mapped[str] = mapped_column(default="", server_default=text("''"))
     voice: Mapped[str] = mapped_column(default="", server_default=text("''"))
@@ -198,8 +209,8 @@ class FactEntity(Base):
         Index("idx_facts_born", "born_act_id"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    world_id: Mapped[str] = mapped_column(ForeignKey("worlds.id"))
+    id: Mapped[FactId] = mapped_column(primary_key=True)
+    world_id: Mapped[WorldId] = mapped_column(ForeignKey("worlds.id"))
     layer: Mapped[Layer] = mapped_column(Text)
     statement: Mapped[str]
     statement_hash: Mapped[str]
@@ -208,17 +219,17 @@ class FactEntity(Base):
     prov_kind: Mapped[ProvenanceKind] = mapped_column(Text)
     prov_author_role: Mapped[AuthorRole] = mapped_column(Text)
     created_at: Mapped[datetime]
-    channel_id: Mapped[str | None] = mapped_column(default=None)
-    born_act_id: Mapped[str | None] = mapped_column(default=None)
+    channel_id: Mapped[ChannelId | None] = mapped_column(default=None)
+    born_act_id: Mapped[ActId | None] = mapped_column(default=None)
     structured: Mapped[Triple | None] = mapped_column("structured_json", JsonOf(Triple | None), default=None)
     # 生成列（VIRTUAL）：由 structured_json 派生，只读
-    subject_id: Mapped[str | None] = mapped_column(
+    subject_id: Mapped[EntityId | None] = mapped_column(
         Computed("json_extract(structured_json, '$.subject')", persisted=False), init=False
     )
     predicate: Mapped[str | None] = mapped_column(
         Computed("json_extract(structured_json, '$.predicate')", persisted=False), init=False
     )
-    object_id: Mapped[str | None] = mapped_column(
+    object_id: Mapped[EntityId | None] = mapped_column(
         Computed(
             "CASE WHEN json_type(structured_json, '$.object') = 'text'"
             " THEN json_extract(structured_json, '$.object') END",
@@ -229,19 +240,19 @@ class FactEntity(Base):
     object_literal: Mapped[str | None] = mapped_column(
         Computed("json_extract(structured_json, '$.object.literal')", persisted=False), init=False
     )
-    prov_source_event_ids: Mapped[tuple[str, ...]] = mapped_column(
+    prov_source_event_ids: Mapped[tuple[EventId, ...]] = mapped_column(
         "prov_source_event_ids_json", JsonOf(tuple[str, ...]), default=(), server_default=text("'[]'")
     )
-    prov_source_fact_id: Mapped[str | None] = mapped_column(default=None)
-    prov_source_candidate_id: Mapped[str | None] = mapped_column(default=None)
-    prov_import_job_id: Mapped[str | None] = mapped_column(default=None)
+    prov_source_fact_id: Mapped[FactId | None] = mapped_column(default=None)
+    prov_source_candidate_id: Mapped[CandidateId | None] = mapped_column(default=None)
+    prov_import_job_id: Mapped[ImportId | None] = mapped_column(default=None)
     prov_import_source_id: Mapped[str | None] = mapped_column(default=None)
-    revision_of: Mapped[str | None] = mapped_column(default=None)
+    revision_of: Mapped[FactId | None] = mapped_column(default=None)
     tags: Mapped[tuple[str, ...]] = mapped_column(
         "tags_json", JsonOf(tuple[str, ...]), default=(), server_default=text("'[]'")
     )
 
-    def to_domain(self, known_by: tuple[str, ...] = ()) -> Fact:
+    def to_domain(self, known_by: tuple[EntityId, ...] = ()) -> Fact:
         return Fact(
             id=self.id,
             world_id=self.world_id,
@@ -297,8 +308,8 @@ class FactKnowledgeEntity(Base):
     __tablename__ = "fact_knowledge"
     __table_args__ = (Index("idx_fact_knowledge_entity", "entity_id"),)
 
-    fact_id: Mapped[str] = mapped_column(ForeignKey("facts.id", ondelete="CASCADE"), primary_key=True)
-    entity_id: Mapped[str] = mapped_column(primary_key=True)
+    fact_id: Mapped[FactId] = mapped_column(ForeignKey("facts.id", ondelete="CASCADE"), primary_key=True)
+    entity_id: Mapped[EntityId] = mapped_column(primary_key=True)
 
 
 class FactTerminationEntity(Base):
@@ -309,11 +320,11 @@ class FactTerminationEntity(Base):
         Index("idx_fact_terminations_act", "act_id"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    fact_id: Mapped[str] = mapped_column(ForeignKey("facts.id", ondelete="CASCADE"))
+    id: Mapped[TerminationId] = mapped_column(primary_key=True)
+    fact_id: Mapped[FactId] = mapped_column(ForeignKey("facts.id", ondelete="CASCADE"))
     cause: Mapped[TerminationCause] = mapped_column(Text)
     created_at: Mapped[datetime]
-    act_id: Mapped[str | None] = mapped_column(default=None)
+    act_id: Mapped[ActId | None] = mapped_column(default=None)
     cause_ref: Mapped[str | None] = mapped_column(default=None)
     note: Mapped[str | None] = mapped_column(default=None)
 
@@ -348,10 +359,10 @@ class FactReferenceEntity(Base):
         Index("idx_fact_references_act", "act_id"),
     )
 
-    fact_id: Mapped[str] = mapped_column(primary_key=True)
-    act_id: Mapped[str] = mapped_column(primary_key=True)
+    fact_id: Mapped[FactId] = mapped_column(primary_key=True)
+    act_id: Mapped[ActId] = mapped_column(primary_key=True)
     source: Mapped[str] = mapped_column(primary_key=True)
-    event_id: Mapped[str | None] = mapped_column(default=None)
+    event_id: Mapped[EventId | None] = mapped_column(default=None)
 
 
 class PurgeWorldEntity(Base):
@@ -359,7 +370,7 @@ class PurgeWorldEntity(Base):
 
     __tablename__ = "_purge_worlds"
 
-    world_id: Mapped[str] = mapped_column(primary_key=True)
+    world_id: Mapped[WorldId] = mapped_column(primary_key=True)
 
 
 __all__ = [

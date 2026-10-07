@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
+from fireside_kernel.ids import EntityId, WorldId
 from fireside_world.domain.model import Origin, ProfilePatch
 from fireside_world.domain.ports import EntityRepository, WorldRepository
 
@@ -45,7 +46,7 @@ SUPPORTED_MAJOR = 1
 @dataclass(frozen=True, kw_only=True)
 class LoadResult:
     job: ImportJob
-    world_id: str
+    world_id: WorldId
     hint: str | None = None
 
 
@@ -135,7 +136,7 @@ def _proposed_entity(e: Mapping[str, Any]) -> ProposedEntity:
 
 def _proposed_fact(f: Mapping[str, Any], remap: Mapping[str, str], char_ids: set[str]) -> ProposedFact:
     k = f.get("knowledge") or {}
-    known = tuple(remap[x] for x in k.get("known_by") or () if x in remap and remap[x] in char_ids)
+    known = tuple(EntityId(remap[x]) for x in k.get("known_by") or () if x in remap and remap[x] in char_ids)
     pres = f.get("presentation")
     return ProposedFact(
         source_id=f.get("id"),
@@ -162,8 +163,8 @@ class ModuleLoaderService(BaseService):
     world_service: WorldService
 
     async def _target_world(
-        self, doc: Mapping[str, Any], into_world_id: str | None
-    ) -> tuple[str, NameIndex, str | None]:
+        self, doc: Mapping[str, Any], into_world_id: WorldId | None
+    ) -> tuple[WorldId, NameIndex, str | None]:
         """新世界：创建并提示同源重复导入；合并：校验目标世界存在并建名字索引。"""
         if into_world_id is not None:
             await self.world_service.get_world(into_world_id)
@@ -190,7 +191,7 @@ class ModuleLoaderService(BaseService):
         job: ImportJob,
         now: datetime,
         *,
-        world_id: str,
+        world_id: WorldId,
         mode: ImportMode,
         names: NameIndex,
         remap: dict[str, str],
@@ -221,7 +222,7 @@ class ModuleLoaderService(BaseService):
         job: ImportJob,
         now: datetime,
         *,
-        world_id: str,
+        world_id: WorldId,
         mode: ImportMode,
         remap: dict[str, str],
         char_ids: set[str],
@@ -263,7 +264,7 @@ class ModuleLoaderService(BaseService):
         data: bytes,
         *,
         filename: str = "module.json",
-        into_world_id: str | None = None,
+        into_world_id: WorldId | None = None,
         restorer: AssetRestorer | None = None,
         files: FileStore | None = None,
         max_upload_mb: int | None = None,
@@ -335,7 +336,7 @@ class ModuleLoaderService(BaseService):
         doc: Mapping[str, Any],
         blobs: Mapping[str, bytes],
         *,
-        world_id: str,
+        world_id: WorldId,
         job: ImportJob,
         remap: dict[str, str],
         restorer: AssetRestorer | None,
@@ -375,4 +376,4 @@ class ModuleLoaderService(BaseService):
         for e in doc.get("entities") or ():
             av = e.get("avatar")
             if av and av in asset_remap and e["id"] in remap:
-                await self.entity_service.update_entity(remap[e["id"]], avatar_ref=asset_remap[av])
+                await self.entity_service.update_entity(EntityId(remap[e["id"]]), avatar_ref=asset_remap[av])

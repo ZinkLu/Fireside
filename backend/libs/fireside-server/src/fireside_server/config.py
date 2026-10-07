@@ -19,7 +19,7 @@ from fireside_channel.config import ChannelConfig
 from fireside_export.config import ExportConfig
 from fireside_import.config import ImportConfig
 from fireside_insight.config import InsightConfig
-from fireside_kernel.config import fireside_home, load_config
+from fireside_kernel.config import collect_config_files, fireside_home, load_config
 from fireside_llm.config import LlmConfig
 from fireside_media.config import MediaConfig
 from fireside_mediagen.config import MediagenConfig
@@ -132,6 +132,10 @@ def load_settings(
     if home is not None:
         ov.setdefault("home", str(home))
     cfg = load_config(FiresideConfig, paths, home=home, overrides=ov or None)
+    saved_providers = cfg.home_path / "provider-settings.yaml"
+    if saved_providers.is_file():
+        files = collect_config_files(paths, home=home)
+        cfg = load_config(FiresideConfig, [*files, saved_providers], home=home, overrides=ov or None)
     # 衍生：模型 = test 时各网关一起切；安装级策略同步到包级配置
     if cfg.model and not cfg.llm.model:
         cfg.llm.model = cfg.model
@@ -157,6 +161,34 @@ def load_settings(
         cfg.server.port,
     )
     return cfg
+
+
+def save_provider_settings(config: FiresideConfig) -> Path:
+    """只写端点配置；原始 YAML 和 secrets.yaml 独立保留。临时文件原子替换。"""
+    import os
+    import tempfile
+
+    import yaml
+
+    target = config.home_path / "provider-settings.yaml"
+    config.home_path.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "llm": {"providers": config.llm.providers.model_dump(mode="json")},
+        "mediagen": {"providers": config.mediagen.providers.model_dump(mode="json")},
+    }
+    temporary: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", dir=config.home_path, prefix=".providers-", delete=False) as handle:
+            temporary = Path(handle.name)
+            yaml.safe_dump(payload, handle, allow_unicode=True, sort_keys=False)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    logger.info("provider endpoints saved to %s", target)
+    return target
 
 
 TEMPLATE_YAML = """\

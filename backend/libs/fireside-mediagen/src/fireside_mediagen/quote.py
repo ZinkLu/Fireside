@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from fireside_mediagen.options import validate_options
-from fireside_mediagen.purposes import MediaPurpose, as_media_purpose
+from fireside_mediagen.purposes import MediaPurpose, Unit, as_media_purpose
 from fireside_mediagen.routing import MediaRouter
 from fireside_mediagen.types import MediaCallContext, MediaQuote, MediaQuoteLine
 
@@ -34,6 +34,8 @@ class MediaQuoteEstimator:
         duration = float(opts["duration_s"]) if "duration_s" in opts else None
         units = spec.price.units(count, duration, characters)
         est = 0 if spec.free else spec.price.estimate(opts, count, duration, characters)
+        if not spec.free and spec.price.unit == Unit.character and characters is None:
+            est = None
         line = MediaQuoteLine(
             purpose=p,
             model=spec.id,

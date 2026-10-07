@@ -10,13 +10,14 @@ from fireside_channel.domain.ports import ChannelRepository, SeatRepository
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import DomainError, ErrorCode, NotFound, PreconditionFailed, ValidationError
-from fireside_kernel.ids import new_task_id
+from fireside_kernel.ids import ActId, BranchId, TaskId, new_task_id
 from fireside_kernel.repositories import TransactionScope
-from fireside_llm import CallContext, Gateway, Quote, QuoteItem, QuotePlan
+from fireside_llm import CallContext, Gateway, Quote, QuoteItem, QuotePlan, UsageQuery
 from fireside_timeline.domain.model import Act
 from fireside_timeline.domain.ports import BranchRepository
 
 from fireside_rehearsal.application.acts import DirectionInput
+from fireside_rehearsal.application.quote import _model
 from fireside_rehearsal.application.runs import RunCancelledError
 from fireside_rehearsal.domain.model import AdvanceTask, Run, RunError
 from fireside_rehearsal.domain.ports import (
@@ -25,6 +26,7 @@ from fireside_rehearsal.domain.ports import (
     AdvanceTaskRepository,
     DriverAgent,
     RunRepository,
+    RunUsageLedger,
     StateDigest,
 )
 
@@ -35,6 +37,17 @@ if TYPE_CHECKING:
     from fireside_rehearsal.application.runs import RunCoordinator, RunExecutor, RunService
 
 logger = logging.getLogger(__name__)
+
+
+async def task_spent(usage: RunUsageLedger, task: AdvanceTask) -> int:
+    """合并 job 与关联 run 的完整账本；同时带两种归因的记录只累计一次。"""
+    total = (await usage.aggregate(UsageQuery(job_id=task.id))).cost_usd_micros
+    for run_id in dict.fromkeys(task.run_ids):
+        aggregate = await usage.sum_by_run(run_id)
+        if aggregate is not None:
+            overlap = await usage.aggregate(UsageQuery(job_id=task.id, run_id=run_id))
+            total += aggregate.cost_usd_micros - overlap.cost_usd_micros
+    return total
 
 
 def _budget_reached(task: AdvanceTask, extra: int, *, inclusive: bool) -> bool:
@@ -57,7 +70,7 @@ class AdvanceService(BaseService):
     gateway: Gateway
 
     async def create_advance(
-        self, branch_id: str, *, acts: int, budget_usd_micros: int | None, auto_commit: bool
+        self, branch_id: BranchId, *, acts: int, budget_usd_micros: int | None, auto_commit: bool
     ) -> AdvanceTask:
         b = await self.branches.get(branch_id)
         if b is None:
@@ -87,7 +100,7 @@ class AdvanceService(BaseService):
         logger.info("advance task created id=%s branch=%s acts=%d budget=%s", t.id, branch_id, acts, budget_usd_micros)
         return t
 
-    async def quote_advance(self, branch_id: str, acts: int) -> Quote:
+    async def quote_advance(self, branch_id: BranchId, acts: int) -> Quote:
         """dry_run：按 tip 幕的典型调用 × N 估算（零模型调用）。"""
         b = await self.branches.get(branch_id)
         if b is None:
@@ -128,21 +141,24 @@ class AdvanceExecutor(BaseService):
     act_service: ActService
     act_quote_service: ActQuoteService
     digest_service: DigestService
+    gateway: Gateway
+    usage: RunUsageLedger
 
     async def _save(self, task: AdvanceTask) -> AdvanceTask:
         """*task* 是调用方 ``replace`` 过的新状态；这里补 ``updated_at`` 并在短写事务里落库。"""
         async with self.transaction():
-            task = replace(task, updated_at=self.clock.now())
+            saved = await self.advance_tasks.get(task.id)
+            run_ids = tuple(dict.fromkeys((*(saved.run_ids if saved else ()), *task.run_ids)))
+            task = replace(task, updated_at=self.clock.now(), run_ids=run_ids)
             await self.advance_tasks.save(task)
         return task
 
-    async def execute(self, task_id: str) -> AdvanceTask | None:
-        key = f"advance:{task_id}"
-        self.coordinator.register(key)
+    async def execute(self, task_id: TaskId) -> AdvanceTask | None:
+        self.coordinator.register_advance(task_id)
         try:
-            return await self._execute(task_id, key)
+            return await self._execute(task_id)
         finally:
-            self.coordinator.unregister(key)
+            self.coordinator.unregister_advance(task_id)
 
     async def _open_next_act(self, task: AdvanceTask) -> Act:
         """读 tip 幕的状态摘要与在场席位 → 驱动席拟方向（模型调用，事务外）→ 短写事务开幕。"""
@@ -160,26 +176,34 @@ class AdvanceExecutor(BaseService):
             digest = StateDigest()
             present = [s.id for s in await self.seats.by_channel(b.channel_id) if s.role == "character"]
         ctx = CallContext(world_id=channel.world_id, channel_id=channel.id, branch_id=b.id, job_id=task.id)
+        model = await _model(self.act_quote_service.agent_models, channel.id, "driver", None, False)
+        ctx = replace(ctx, model_override=model)
+        direction_quote = await self.gateway.quote(QuotePlan(items=(QuoteItem(purpose="driver_autopilot"),)), ctx)
+        if _budget_reached(task, direction_quote.total_usd_micros, inclusive=False):
+            raise PreconditionFailed(ErrorCode.E_BUDGET_EXCEEDED, "下一幕方向的报价超出预算")
         direction = await self.driver.propose_direction(channel.permissions.direction_kind, digest, ctx)
         async with self.transaction():
             act, _ = await self.act_service.open_act(
                 branch_id=task.branch_id,
-                direction=DirectionInput(text=direction.text, granularity=direction.granularity),
+                direction=DirectionInput(text=direction.text, granularity=direction.granularity, axis=direction.axis),
                 present_seat_ids=present,
                 force=True,
             )
         await self.on_act_opened(act.id)
         return act
 
-    async def _quote_total(self, act_id: str) -> int:
+    async def _quote_total(self, act_id: ActId) -> int:
         q = await self.act_quote_service.quote_act(act_id)
         return q.total_usd_micros
 
-    async def _run_act(self, act_id: str) -> Run:
+    async def _run_act(self, task: AdvanceTask, act_id: ActId) -> Run:
         """开 run 并执行到底；未成功 → 以 run 的错误码抛出。"""
         async with self.transaction():
             run = await self.run_service.start_run(act_id)
+            await self.advance_tasks.save(replace(task, run_ids=(*task.run_ids, run.id), updated_at=self.clock.now()))
         run = await self.run_executor.execute(run.id)
+        if run.status == "cancelled":
+            raise RunCancelledError()
         if run.status != "succeeded":
             raise DomainError(
                 ErrorCode(run.error.code) if run.error else ErrorCode.E_INTERNAL,
@@ -187,22 +211,25 @@ class AdvanceExecutor(BaseService):
             )
         return run
 
-    async def _execute(self, task_id: str, key: str) -> AdvanceTask | None:
+    async def _execute(self, task_id: TaskId) -> AdvanceTask | None:
         task = await self.advance_tasks.get(task_id)
         if task is None or task.status != "queued":
             return task
         task = await self._save(replace(task, status="running"))
         try:
             for _ in range(task.acts_requested):
-                self.coordinator.check(key)
+                self.coordinator.check_advance(task_id)
                 if _budget_reached(task, 0, inclusive=True):
                     raise PreconditionFailed(ErrorCode.E_BUDGET_EXCEEDED, "已到预算上限")
                 act = await self._open_next_act(task)
-                task = await self._save(replace(task, current_act_id=act.id))
+                task = await self._save(
+                    replace(task, current_act_id=act.id, spent_usd_micros=await task_spent(self.usage, task))
+                )
                 if _budget_reached(task, await self._quote_total(act.id), inclusive=False):
                     raise PreconditionFailed(ErrorCode.E_BUDGET_EXCEEDED, "下一幕的报价超出预算，草稿留给你接手")
-                run = await self._run_act(act.id)
-                spent = task.spent_usd_micros + run.usage.cost_usd_micros
+                await self._run_act(task, act.id)
+                task = await self.advance_tasks.get(task_id) or task
+                spent = await task_spent(self.usage, task)
                 done = (*task.done_act_ids, act.id)
                 if task.auto_commit:
                     async with self.transaction():
@@ -224,4 +251,7 @@ class AdvanceExecutor(BaseService):
             task = await self._save(
                 replace(task, status="failed", error=RunError(code=ErrorCode.E_INTERNAL.value, message=str(exc)))
             )
+        # 失败和取消也可能已有实际费用；以完整账本重算，不依赖 run 成功路径。
+        task = replace(task, run_ids=(await self.advance_tasks.get(task_id) or task).run_ids)
+        task = await self._save(replace(task, spent_usd_micros=await task_spent(self.usage, task)))
         return task

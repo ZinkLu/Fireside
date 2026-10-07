@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from fireside_kernel.ids import ActId, EntityId, SubChannelId
 from fireside_kernel.text import sha256_hex
 
 from fireside_memory.domain.segment import Segment
@@ -17,11 +18,11 @@ SEP = "|"
 
 @dataclass(frozen=True, kw_only=True)
 class DistillKey:
-    act_id: str
-    sub_channel_id: str | None
+    act_id: ActId
+    sub_channel_id: SubChannelId | None
     model_id: str
     prompt_version: str
-    # 草稿幕：段内事件 (id, seq, text) 的哈希（事件可变）；
+    # 草稿幕：段内事件身份与渲染输入的哈希（事件可变）；
     # 定稿幕：可见子集签名（覆盖 §6"中途加入私聊"的情况；定稿幕内容不变，因此永不失效）
     content_hash: str | None = None
 
@@ -46,7 +47,7 @@ class DistillKey:
 @dataclass(frozen=True, kw_only=True)
 class MonologueKey:
     distill: DistillKey
-    entity_id: str
+    entity_id: EntityId
     model_id: str
     prompt_version: str
 
@@ -58,16 +59,22 @@ class MonologueKey:
 class CompactKey:
     """远段压缩：键是**幕区间**而非分支；``content_hash`` 为输入块的哈希（同区间同输入才共享）。"""
 
-    entity_id: str
-    first_act_id: str
-    last_act_id: str
+    entity_id: EntityId
+    first_act_id: ActId
+    last_act_id: ActId
     model_id: str
     prompt_version: str
     content_hash: str
 
     @staticmethod
     def for_texts(
-        entity_id: str, first_act_id: str, last_act_id: str, texts: Sequence[str], *, model_id: str, prompt_version: str
+        entity_id: EntityId,
+        first_act_id: ActId,
+        last_act_id: ActId,
+        texts: Sequence[str],
+        *,
+        model_id: str,
+        prompt_version: str,
     ) -> CompactKey:
         return CompactKey(
             entity_id=entity_id,

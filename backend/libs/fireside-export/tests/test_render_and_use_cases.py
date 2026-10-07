@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import io
+import importlib
+import asyncio
 import json
+import os
 import re
+import subprocess
 import zipfile
+from pathlib import Path
 
 import pytest
 from fireside_export import (
@@ -164,14 +169,15 @@ async def test_polish_gateway_failure_degrades(played, store, gateway_cls):
     assert done.status == "ready" and done.snapshot.polish_note and done.snapshot.llm_calls >= 1
 
 
-async def test_pdf_missing_dependency(played, store):
-    pytest.importorskip("fireside_export")
-    try:
-        import weasyprint  # noqa: F401
+async def test_pdf_missing_dependency(played, store, monkeypatch):
+    original_import = importlib.import_module
 
-        pytest.skip("weasyprint installed")
-    except Exception:  # noqa: BLE001
-        pass
+    def without_weasyprint(name, package=None):
+        if name == "weasyprint":
+            raise ImportError("optional PDF adapter unavailable")
+        return original_import(name, package)
+
+    monkeypatch.setattr(importlib, "import_module", without_weasyprint)
     p = played
     job = await _export(p, store, "pdf")
     done = await (await p.env.load(ExportService)).render_export(job.id)
@@ -179,6 +185,25 @@ async def test_pdf_missing_dependency(played, store):
     assert "fireside[pdf]" in done.error.message and done.error.renderer == "pdf"
     # 文档仍可预览
     assert "<html" in await preview_export_helper(p, store, done.id)
+
+
+async def test_pdf_optional_adapter_renders_real_document(played, store):
+    try:
+        importlib.import_module("weasyprint")
+        pypdf = importlib.import_module("pypdf")
+    except (ImportError, OSError) as exc:
+        if os.environ.get("FIRESIDE_REQUIRE_PDF") == "1":
+            pytest.fail(f"Required PDF adapter or native libraries missing: {exc}")
+        pytest.skip("Install PDF extras and native Pango libraries for PDF integration")
+    job = await _export(played, store, "pdf", "script")
+    done = await (await played.env.load(ExportService)).render_export(job.id)
+    assert done.status == "ready", done.error
+    data = store.read(done.artifact_ref)
+    assert data.startswith(b"%PDF-")
+    document = pypdf.PdfReader(io.BytesIO(data))
+    assert document.pages
+    text = "\n".join(page.extract_text() for page in document.pages)
+    assert "今晚的茶有点苦" in text
 
 
 async def preview_export_helper(p, store, job_id):
@@ -227,7 +252,7 @@ async def test_interrupted_rendering_marked_failed(played, store):
     assert "<html" in await preview_export_helper(p, store, job.id)
 
 
-async def test_foundry_zip(played, store):
+async def test_foundry_zip(played, store, tmp_path):
     p = played
     job = await _export(p, store, "foundry")
     done = await (await p.env.load(ExportService)).render_export(job.id)
@@ -240,13 +265,34 @@ async def test_foundry_zip(played, store):
         "Actor",
     }
     journals = [json.loads(zf.read(n)) for n in names if n.startswith("packs-src/journal/")]
+    # 官方 CLI 按 _key 编译 LevelDB，缺失会静默跳过；嵌套 pages 也须带完整键。
+    assert all(j["_key"] == f"!journal!{j['_id']}" for j in journals)
+    assert all(pg["_key"] == f"!journal.pages!{j['_id']}.{pg['_id']}" for j in journals for pg in j["pages"])
     gm_pages = [pg for j in journals for pg in j["pages"] if pg["ownership"]["default"] == 0]
     assert gm_pages and any("周衡是签字人之一" in pg["text"]["content"] for pg in gm_pages)
     player_pages = [pg for j in journals for pg in j["pages"] if pg["ownership"]["default"] != 0]
     assert all("周衡是签字人之一" not in pg["text"]["content"] for pg in player_pages)
     actors = [json.loads(zf.read(n)) for n in names if n.startswith("packs-src/actors/")]
+    assert all(a["_key"] == f"!actors!{a['_id']}" for a in actors)
     assert len(actors) == 3 and all("attributes" not in a["system"] for a in actors)
     assert "AI" not in manifest["description"]
+    cli_entry = os.environ.get("FIRESIDE_FOUNDRY_CLI")
+    if cli_entry:
+        module_directory = tmp_path / "foundry-module"
+        await asyncio.to_thread(zf.extractall, module_directory)
+        smoke = Path(__file__).resolve().parents[4] / "scripts" / "smoke_foundry.mjs"
+        result = await asyncio.to_thread(
+            subprocess.run,
+            ["node", str(smoke), cli_entry, str(module_directory.resolve())],
+            cwd=module_directory,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        counts = {pack["type"]: pack["documents"] for pack in json.loads(result.stdout)["packs"]}
+        assert counts == {"JournalEntry": len(journals), "Actor": len(actors)}
 
 
 async def test_bundle_packs_dedup_assets():

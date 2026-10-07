@@ -58,3 +58,5 @@ button.fs-audio-play { flex-shrink: 0; width: 34px; height: 34px; min-height: 34
 .fs-audio-status { flex-basis: 100%; font-size: var(--fs-font-size-xs); }
 @media (max-width: 520px) { .fs-audio-volume > .fs-range { width: 38px; } .fs-file-trigger { flex-wrap: wrap; } .fs-file-action { margin-left: auto; } .fs-audio-meta > span:first-child { max-width: 90px; } }
 @media (prefers-reduced-motion: reduce) { .fs-switch-track, .fs-switch-track > span { transition: none; } }
+
+.fs-disabled-reason { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

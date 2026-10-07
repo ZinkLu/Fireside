@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any, Literal, get_args  # Any：仅开放 JSON 载荷
 
 from fireside_kernel.errors import ErrorCode, PreconditionFailed
+from fireside_kernel.ids import ActId, EntityId, FactId, GenerationId, MediaAssetId, StylePresetId, WorldId
 
 from fireside_media.domain.binding import Target
 
@@ -38,9 +39,9 @@ def modality_of(purpose: str) -> Literal["image", "audio"]:
 
 @dataclass(frozen=True, kw_only=True)
 class PromptSources:
-    entity_ids: tuple[str, ...] = ()
-    fact_ids: tuple[str, ...] = ()
-    act_id: str | None = None
+    entity_ids: tuple[EntityId, ...] = ()
+    fact_ids: tuple[FactId, ...] = ()
+    act_id: ActId | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {"entity_ids": list(self.entity_ids), "fact_ids": list(self.fact_ids), "act_id": self.act_id}
@@ -58,7 +59,7 @@ class PromptDraft:
     text: str
     negative: str | None = None
     sources: PromptSources = field(default_factory=PromptSources)
-    style_preset_id: str | None = None
+    style_preset_id: StylePresetId | None = None
     polished: bool = False
     user_edited: bool = False
     llm_calls: int = 0
@@ -116,7 +117,7 @@ class BindTo:
 
     target: Target | None = None
     slot: str | None = None
-    entity_id: str | None = None
+    entity_id: EntityId | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -152,19 +153,19 @@ class JobError:
 
 @dataclass(frozen=True, kw_only=True)
 class GenerationJob:
-    id: str
-    world_id: str
+    id: GenerationId
+    world_id: WorldId
     purpose: MediaPurposeName
     prompt: GenPrompt
     draft: PromptDraft | None = None
-    style_preset_id: str | None = None
+    style_preset_id: StylePresetId | None = None
     model: str | None = None
     options: dict[str, Any] = field(default_factory=dict)
     count: int = 1
     bind_to: BindTo | None = None
     status: JobStatus = "queued"
     progress: JobProgress = field(default_factory=JobProgress)
-    output_asset_ids: tuple[str, ...] = ()
+    output_asset_ids: tuple[MediaAssetId, ...] = ()
     usage: dict[str, Any] | None = None
     quote: dict[str, Any] | None = None
     error: JobError | None = None
@@ -200,7 +201,7 @@ class GenerationJob:
         return replace(self, progress=JobProgress(stage=stage, done=done, total=total), updated_at=now)
 
     def succeed(
-        self, now: datetime, *, output_asset_ids: tuple[str, ...], usage: dict[str, Any] | None
+        self, now: datetime, *, output_asset_ids: tuple[MediaAssetId, ...], usage: dict[str, Any] | None
     ) -> GenerationJob:
         n = len(output_asset_ids)
         return self._to(

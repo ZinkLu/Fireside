@@ -19,6 +19,7 @@ from datetime import datetime
 from typing import Any, Final, Literal, get_args
 
 from fireside_kernel.errors import ValidationError
+from fireside_kernel.ids import ActId, AgentProfileId, AgentTraceId, ChannelId, RunId, SeatId
 from pydantic import BaseModel, ConfigDict, Field
 
 logger = logging.getLogger(__name__)
@@ -91,10 +92,10 @@ class MonologuePolicy:
 class AgentProfile:
     """一个 Agent 实例的持久化档案。剧本级配置，不随分支变化（经历在事件日志里）。"""
 
-    id: str
-    channel_id: str
+    id: AgentProfileId
+    channel_id: ChannelId
     role: AgentRole
-    seat_id: str | None = None
+    seat_id: SeatId | None = None
     worldview: str = ""
     style: str = ""
     instructions: str = ""
@@ -227,10 +228,10 @@ class EffectiveAgent:
         return "\n\n".join(parts)
 
 
-def default_profile(channel_id: str, role: AgentRole, seat_id: str | None = None) -> AgentProfile:
+def default_profile(channel_id: ChannelId, role: AgentRole, seat_id: SeatId | None = None) -> AgentProfile:
     """没有持久化档案时的有效档案（``persisted=False``，id 为确定性占位）。"""
     pid = f"default:{role}:{seat_id}" if seat_id else f"default:{role}"
-    return AgentProfile(id=pid, channel_id=channel_id, role=role, seat_id=seat_id, persisted=False)
+    return AgentProfile(id=AgentProfileId(pid), channel_id=channel_id, role=role, seat_id=seat_id, persisted=False)
 
 
 def validate_profile(p: AgentProfile) -> AgentProfile:
@@ -309,18 +310,18 @@ class ToolCallRecord:
 class AgentTrace:
     """一次实例调用的记录（缓存与支撑类：可清空，不进 hydration、不进导出）。"""
 
-    id: str
+    id: AgentTraceId
     role: AgentRole
     purpose: str
     outcome: TraceOutcome
     started_at: datetime
     ended_at: datetime
-    profile_id: str | None = None
+    profile_id: AgentProfileId | None = None
     profile_version: int | None = None
-    channel_id: str | None = None
-    seat_id: str | None = None
-    run_id: str | None = None
-    act_id: str | None = None
+    channel_id: ChannelId | None = None
+    seat_id: SeatId | None = None
+    run_id: RunId | None = None
+    act_id: ActId | None = None
     dry_run: bool = False
     tool_calls: tuple[ToolCallRecord, ...] = ()
     inner_monologues: tuple[str, ...] = ()

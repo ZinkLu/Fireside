@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from fireside_kernel import events as ke
+from fireside_kernel.ids import EntityId, SeatId
 
 from fireside_access.domain.model import Capability, RedactionPlan, ViewContext
 
@@ -82,23 +83,23 @@ class AuthorOnly:
 
 @dataclass(frozen=True)
 class Audience:
-    seat_ids: frozenset[str]
+    seat_ids: frozenset[SeatId]
 
 
 @dataclass(frozen=True)
 class SeatOrAuthor:
-    seat_id: str
+    seat_id: SeatId
 
 
 @dataclass(frozen=True)
 class MembersOrAuthor:
-    seat_ids: frozenset[str]
+    seat_ids: frozenset[SeatId]
 
 
 @dataclass(frozen=True)
 class Knowledge:
     scope: str
-    known_by: frozenset[str]
+    known_by: frozenset[EntityId]
 
 
 VisibilityRule = Everyone | AuthorOnly | Audience | SeatOrAuthor | MembersOrAuthor | Knowledge

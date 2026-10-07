@@ -3,6 +3,7 @@
 from datetime import datetime
 from typing import Self
 
+from fireside_kernel.ids import ActId, BranchId, ChannelId
 from fireside_timeline.domain.model import Act, ActStatus, Branch, BranchStatus, Scene, Timeline
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -14,9 +15,9 @@ from fireside_store.orm.types import JsonOf
 class TimelineEntity(Base):
     __tablename__ = "timelines"
 
-    channel_id: Mapped[str] = mapped_column(ForeignKey("channels.id"), primary_key=True)
-    canon_branch_id: Mapped[str | None] = mapped_column(default=None)
-    root_act_id: Mapped[str | None] = mapped_column(default=None)
+    channel_id: Mapped[ChannelId] = mapped_column(ForeignKey("channels.id"), primary_key=True)
+    canon_branch_id: Mapped[BranchId | None] = mapped_column(default=None)
+    root_act_id: Mapped[ActId | None] = mapped_column(default=None)
 
     def to_domain(self) -> Timeline:
         return Timeline(channel_id=self.channel_id, canon_branch_id=self.canon_branch_id, root_act_id=self.root_act_id)
@@ -33,14 +34,14 @@ class BranchEntity(Base):
         Index("idx_branches_channel", "channel_id"),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    channel_id: Mapped[str] = mapped_column(ForeignKey("channels.id"))
+    id: Mapped[BranchId] = mapped_column(primary_key=True)
+    channel_id: Mapped[ChannelId] = mapped_column(ForeignKey("channels.id"))
     name: Mapped[str]
     created_at: Mapped[datetime]
     updated_at: Mapped[datetime]
-    tip_act_id: Mapped[str | None] = mapped_column(default=None)
-    forked_from_act_id: Mapped[str | None] = mapped_column(default=None)
-    draft_act_id: Mapped[str | None] = mapped_column(unique=True, default=None)
+    tip_act_id: Mapped[ActId | None] = mapped_column(default=None)
+    forked_from_act_id: Mapped[ActId | None] = mapped_column(default=None)
+    draft_act_id: Mapped[ActId | None] = mapped_column(unique=True, default=None)
     status: Mapped[BranchStatus] = mapped_column(Text, default="active", server_default=text("'active'"))
 
     def to_domain(self) -> Branch:
@@ -82,13 +83,13 @@ class ActEntity(Base):
         Index("uq_acts_branch_draft", "branch_id", unique=True, sqlite_where=text("status = 'draft'")),
     )
 
-    id: Mapped[str] = mapped_column(primary_key=True)
-    channel_id: Mapped[str] = mapped_column(ForeignKey("channels.id"))
+    id: Mapped[ActId] = mapped_column(primary_key=True)
+    channel_id: Mapped[ChannelId] = mapped_column(ForeignKey("channels.id"))
     depth: Mapped[int]
-    branch_id: Mapped[str] = mapped_column(ForeignKey("branches.id"))
+    branch_id: Mapped[BranchId] = mapped_column(ForeignKey("branches.id"))
     status: Mapped[ActStatus] = mapped_column(Text)
     created_at: Mapped[datetime]
-    parent_act_id: Mapped[str | None] = mapped_column(ForeignKey("acts.id"), default=None)
+    parent_act_id: Mapped[ActId | None] = mapped_column(ForeignKey("acts.id"), default=None)
     title: Mapped[str | None] = mapped_column(default=None)
     scene: Mapped[Scene | None] = mapped_column("scene_json", JsonOf(Scene | None), default=None)
     committed_at: Mapped[datetime | None] = mapped_column(default=None)

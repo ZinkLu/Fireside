@@ -1,3 +1,4 @@
+import { clearStreamAct } from "../shared/api/streamCache";
 // 幕与推演的写操作（rehearsal / timeline）。成功后失效相关键；权威状态经 SSE 回流。
 import type { ActDetail, NewActBody, RedraftResult, Run, SummaryTask } from "@fireside/api-client";
 import type { QueryKey } from "@tanstack/react-query";
@@ -29,7 +30,7 @@ export function useActMutations(actId: string) {
     run: useAction(() => c.POST<Run>(`/acts/${actId}/runs`, { body: {} }), { invalidate: [["act", actId]] }),
     narrate: useAction((text: string) => c.POST(`/acts/${actId}/narration`, { body: { text } }), opt),
     summary: useAction(() => c.POST<SummaryTask>(`/acts/${actId}/summary`), { ...opt, successText: "正在写总结，写好了会出现在这里" }),
-    redo: useAction(() => c.POST<ActDetail>(`/acts/${actId}/redo`), opt),
+    redo: useAction(() => c.POST<ActDetail>(`/acts/${actId}/redo`), { ...opt, onSuccess: () => { const key = keys.find((item) => item[0] === "screen"); if (key) clearStreamAct(String(key[1]), actId); } }),
     commit: useAction(() => c.POST<ActDetail>(`/acts/${actId}/commit`), opt),
     discard: useAction(() => c.DELETE(`/acts/${actId}`), opt),
     redraft: useAction((name?: string) => c.POST<RedraftResult>(`/acts/${actId}/redraft`, { body: { name } }), opt),

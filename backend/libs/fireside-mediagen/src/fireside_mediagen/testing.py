@@ -10,6 +10,8 @@ import logging
 import threading
 from dataclasses import dataclass, field
 
+from fireside_kernel.ids import GenerationId
+
 logger = logging.getLogger(__name__)
 
 FORBIDDEN_MESSAGE = "media generation call forbidden in this test"
@@ -23,7 +25,7 @@ class MediaTestCall:
     purpose: str
     model: str
     count: int
-    job_id: str | None
+    job_id: GenerationId | None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -116,7 +118,7 @@ class MediaTestControl:
             return list(cls._state.history)
 
     @classmethod
-    def _next_call(cls, *, purpose: str, model: str, count: int, job_id: str | None) -> Injection:
+    def _next_call(cls, *, purpose: str, model: str, count: int, job_id: GenerationId | None) -> Injection:
         with cls._lock:
             st = cls._state
             st.calls += 1

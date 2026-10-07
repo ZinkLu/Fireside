@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Response
 from fastapi.responses import JSONResponse
 from fireside_channel.domain.model import Author, Content
 from fireside_kernel.errors import NotFound, ValidationError, VisibilityDenied
+from fireside_kernel.ids import ActId, BranchId, RunId, SeatId, SubChannelId
 from fireside_rehearsal.application.acts import DirectionInput
 from fireside_rehearsal.domain.model import ActPlan, Placeholder
 from fireside_store.codec import from_jsonable
@@ -28,6 +29,7 @@ from fireside_server.deps import (
     channel_of_act,
     channel_query_service,
     composition_service,
+    ensure_view_channel,
     get_container,
     read,
     repo_cast_provider,
@@ -88,7 +90,7 @@ class SceneIn(BaseModel):
 
 class OpenActIn(BaseModel):
     direction: DirectionIn
-    present_seat_ids: list[str]
+    present_seat_ids: list[SeatId]
     title: str | None = None
     scene: SceneIn | None = None
     is_key_act: bool = False
@@ -96,7 +98,7 @@ class OpenActIn(BaseModel):
 
 class ActPatch(BaseModel):
     direction: DirectionIn | None = None
-    present_seat_ids: list[str] | None = None
+    present_seat_ids: list[SeatId] | None = None
     title: str | None = None
     scene: SceneIn | None = None
     is_key_act: bool | None = None
@@ -107,13 +109,13 @@ class PlanIn(BaseModel):
 
 
 class HumanTurnIn(BaseModel):
-    seat_id: str
+    seat_id: SeatId
     speech: str | None = None
     action: str | None = None
 
 
 class SkipIn(BaseModel):
-    seat_id: str
+    seat_id: SeatId
     mode: Literal["skip", "let_agent"] = "skip"
 
 
@@ -134,13 +136,13 @@ class AdvanceIn(BaseModel):
 
 class SubChannelIn(BaseModel):
     kind: Literal["private", "director", "adjudication", "ooc"]
-    member_seat_ids: list[str] = Field(default_factory=list)
+    member_seat_ids: list[SeatId] = Field(default_factory=list)
     cue_level: Literal["none", "observable_cue"] | None = None
     place_hint: str | None = None
 
 
 class ManualResultIn(BaseModel):
-    actor_seat_id: str
+    actor_seat_id: SeatId
     intent: str
     success: bool
 
@@ -148,7 +150,7 @@ class ManualResultIn(BaseModel):
 class MessageIn(BaseModel):
     text: str
     kind: str | None = None
-    seat_id: str | None = None
+    seat_id: SeatId | None = None
     result: ManualResultIn | None = None
 
 
@@ -163,8 +165,8 @@ class RunRoundsIn(BaseModel):
 
 class RequestIn(BaseModel):
     kind: Literal["private", "ooc"] = "private"
-    with_seat_ids: list[str]
-    seat_id: str | None = None
+    with_seat_ids: list[SeatId]
+    seat_id: SeatId | None = None
 
 
 def _scene(s: SceneIn | None) -> Scene | None:
@@ -179,7 +181,7 @@ async def _detail(
     c: Container,
     acts: ActService,
     quotes: ActQuoteService,
-    act_id: str,
+    act_id: ActId,
     view: View,
     *,
     with_quote: bool = False,
@@ -217,7 +219,7 @@ async def _submit_run(c: Container, run: Run, kind: str = "run") -> str:
 # ------------------------------------------------------------------ 幕
 @router.post("/branches/{branch_id}/acts", status_code=201, operation_id="acts_create")
 async def open_act(
-    branch_id: str,
+    branch_id: BranchId,
     body: OpenActIn,
     force: bool = False,
     c: Container = Depends(get_container),
@@ -242,7 +244,7 @@ async def open_act(
 
 @router.get("/acts/{act_id}", operation_id="acts_get")
 async def get_act(
-    act_id: str,
+    act_id: ActId,
     c: Container = Depends(get_container),
     acts: ActService = Depends(act_service),
     quotes: ActQuoteService = Depends(act_quote_service),
@@ -253,7 +255,7 @@ async def get_act(
 
 @router.patch("/acts/{act_id}", operation_id="acts_update")
 async def patch_act(
-    act_id: str,
+    act_id: ActId,
     body: ActPatch,
     c: Container = Depends(get_container),
     acts: ActService = Depends(act_service),
@@ -277,7 +279,7 @@ async def patch_act(
 
 @router.delete("/acts/{act_id}", status_code=204, operation_id="acts_delete")
 async def discard_act(
-    act_id: str,
+    act_id: ActId,
     c: Container = Depends(get_container),
     acts: ActService = Depends(act_service),
     _: View = Depends(author_view),
@@ -289,7 +291,7 @@ async def discard_act(
 
 @router.post("/acts/{act_id}/quote", operation_id="acts_quote")
 async def quote(
-    act_id: str,
+    act_id: ActId,
     body: PlanIn | None = None,
     c: Container = Depends(get_container),
     quotes: ActQuoteService = Depends(act_quote_service),
@@ -301,7 +303,7 @@ async def quote(
 
 @router.post("/acts/{act_id}/runs", status_code=202, operation_id="acts_run")
 async def start_run(
-    act_id: str,
+    act_id: ActId,
     body: PlanIn | None = None,
     c: Container = Depends(get_container),
     runs: RunService = Depends(run_service),
@@ -315,7 +317,7 @@ async def start_run(
 
 @router.post("/acts/{act_id}/summary", status_code=202, operation_id="acts_summarize")
 async def regenerate_summary(
-    act_id: str,
+    act_id: ActId,
     c: Container = Depends(get_container),
     runs: RunService = Depends(run_service),
     _: View = Depends(author_view),
@@ -327,7 +329,7 @@ async def regenerate_summary(
 
 @router.post("/acts/{act_id}/narration", status_code=201, operation_id="acts_narrate")
 async def narrate(
-    act_id: str,
+    act_id: ActId,
     body: TextIn,
     c: Container = Depends(get_container),
     acts: ActService = Depends(act_service),
@@ -340,7 +342,7 @@ async def narrate(
 
 @router.post("/acts/{act_id}/redo", operation_id="acts_redo")
 async def redo(
-    act_id: str,
+    act_id: ActId,
     c: Container = Depends(get_container),
     acts: ActService = Depends(act_service),
     quotes: ActQuoteService = Depends(act_quote_service),
@@ -353,7 +355,7 @@ async def redo(
 
 @router.post("/acts/{act_id}/commit", operation_id="acts_commit")
 async def commit(
-    act_id: str,
+    act_id: ActId,
     c: Container = Depends(get_container),
     acts: ActService = Depends(act_service),
     quotes: ActQuoteService = Depends(act_quote_service),
@@ -362,7 +364,7 @@ async def commit(
     phrases, cues = c.config.channel.action_phrases, c.config.channel.cue_words
     async with read(c) as u:
         pre = await precompute_degraded_summaries(
-            u.sub_channels, u.events, c.action_classifier, act_id, phrases=phrases, cues=cues
+            u.sub_channels, u.events, u.channels, c.action_classifier, act_id, phrases=phrases, cues=cues
         )
     async with write(c):
         await acts.commit_act(act_id, classifier=pre, phrases=phrases, cues=cues)
@@ -372,7 +374,7 @@ async def commit(
 
 @router.post("/acts/{act_id}/directions/suggest", operation_id="acts_suggest")
 async def suggest(
-    act_id: str,
+    act_id: ActId,
     body: SuggestIn,
     c: Container = Depends(get_container),
     suggestions: SuggestService = Depends(suggest_service),
@@ -388,7 +390,7 @@ async def suggest(
 
 @router.post("/branches/{branch_id}/advance", operation_id="acts_advance")
 async def advance(
-    branch_id: str,
+    branch_id: BranchId,
     body: AdvanceIn,
     c: Container = Depends(get_container),
     advances: AdvanceService = Depends(advance_service),
@@ -410,7 +412,7 @@ async def advance(
         ref_type="advance",
         ref_id=task.id,
         task_id=task.id,
-        cancel=lambda: coordinator.cancel(f"advance:{task.id}"),
+        cancel=lambda: coordinator.cancel_advance(task.id),
     )
     return JSONResponse({"task_id": task.id, **j(task)}, status_code=202)
 
@@ -418,7 +420,7 @@ async def advance(
 # ------------------------------------------------------------------ run
 @router.get("/runs/{run_id}", operation_id="acts_run_get")
 async def get_run(
-    run_id: str,
+    run_id: RunId,
     c: Container = Depends(get_container),
     runs: RunService = Depends(run_service),
     view: View = Depends(view_dep),
@@ -430,7 +432,7 @@ async def get_run(
 
 @router.post("/runs/{run_id}/cancel", operation_id="acts_cancel")
 async def cancel_run(
-    run_id: str,
+    run_id: RunId,
     c: Container = Depends(get_container),
     runs: RunService = Depends(run_service),
     _: View = Depends(author_view),
@@ -442,7 +444,7 @@ async def cancel_run(
 
 @router.post("/runs/{run_id}/human-turn", operation_id="acts_human_turn")
 async def human_turn(
-    run_id: str,
+    run_id: RunId,
     body: HumanTurnIn,
     c: Container = Depends(get_container),
     runs: RunService = Depends(run_service),
@@ -458,7 +460,7 @@ async def human_turn(
 
 @router.post("/runs/{run_id}/skip-turn", operation_id="acts_skip_turn")
 async def skip_turn(
-    run_id: str,
+    run_id: RunId,
     body: SkipIn,
     c: Container = Depends(get_container),
     runs: RunService = Depends(run_service),
@@ -473,9 +475,34 @@ async def skip_turn(
 
 
 # ------------------------------------------------------------------ 子 channel
+@router.get("/acts/{act_id}/sub-channels", operation_id="subchannels_list")
+async def list_sub_channels(
+    act_id: ActId,
+    c: Container = Depends(get_container),
+    view: View = Depends(view_dep),
+) -> list[dict[str, Any]]:
+    async with read(c) as u:
+        ensure_view_channel(view, await channel_of_act(u, act_id))
+        items = await u.sub_channels.by_act(act_id)
+        can_speak = view.is_author
+        if not view.is_author:
+            items = [item for item in items if view.seat_id in item.member_seat_ids]
+            seat = await u.seats.get(view.seat_id) if view.seat_id else None
+            can_speak = seat is not None and seat.occupant.kind == "human"
+        return [
+            {
+                **j(item),
+                "can_message": item.status == "open"
+                and can_speak
+                and (view.is_author or item.kind in ("private", "ooc")),
+            }
+            for item in items
+        ]
+
+
 @router.post("/acts/{act_id}/sub-channels", status_code=201, operation_id="subchannels_create")
 async def open_sub(
-    act_id: str,
+    act_id: ActId,
     body: SubChannelIn,
     c: Container = Depends(get_container),
     events: ChannelEventService = Depends(channel_event_service),
@@ -501,7 +528,7 @@ async def open_sub(
 
 @sub_router.get("/sub-channels/{sub_id}", operation_id="subchannels_get")
 async def get_sub(
-    sub_id: str,
+    sub_id: SubChannelId,
     c: Container = Depends(get_container),
     queries: ChannelQueryService = Depends(channel_query_service),
     view: View = Depends(view_dep),
@@ -513,7 +540,7 @@ async def get_sub(
 
 @sub_router.post("/sub-channels/{sub_id}/messages", status_code=201, operation_id="subchannels_message")
 async def post_message(
-    sub_id: str,
+    sub_id: SubChannelId,
     body: MessageIn,
     c: Container = Depends(get_container),
     events: ChannelEventService = Depends(channel_event_service),
@@ -582,7 +609,7 @@ async def post_message(
 
 @sub_router.post("/sub-channels/{sub_id}/close", operation_id="subchannels_close")
 async def close_sub(
-    sub_id: str,
+    sub_id: SubChannelId,
     body: CloseIn,
     c: Container = Depends(get_container),
     events: ChannelEventService = Depends(channel_event_service),
@@ -595,7 +622,7 @@ async def close_sub(
     if body.action_phrase not in phrases:
         async with read(c) as u:
             pre = await precompute_degraded_summaries(
-                u.sub_channels, u.events, c.action_classifier, sub_id=sub_id, phrases=phrases, cues=cues
+                u.sub_channels, u.events, u.channels, c.action_classifier, sub_id=sub_id, phrases=phrases, cues=cues
             )
     async with write(c):
         s, summ = await events.close_sub_channel(
@@ -613,7 +640,7 @@ async def close_sub(
 
 @sub_router.post("/sub-channels/{sub_id}/run", status_code=202, operation_id="subchannels_run")
 async def run_sub(
-    sub_id: str,
+    sub_id: SubChannelId,
     body: RunRoundsIn,
     c: Container = Depends(get_container),
     runs: RunService = Depends(run_service),
@@ -630,7 +657,7 @@ async def run_sub(
 
 @router.get("/acts/{act_id}/requests", operation_id="subchannels_requests")
 async def list_requests(
-    act_id: str,
+    act_id: ActId,
     c: Container = Depends(get_container),
     queries: ChannelQueryService = Depends(channel_query_service),
     _: View = Depends(author_view),
@@ -641,7 +668,7 @@ async def list_requests(
 
 @router.post("/acts/{act_id}/requests", status_code=201, operation_id="subchannels_request_create")
 async def create_request(
-    act_id: str,
+    act_id: ActId,
     body: RequestIn,
     c: Container = Depends(get_container),
     events: ChannelEventService = Depends(channel_event_service),

@@ -98,14 +98,28 @@ class BenchDirection(_Model):
     text: str
 
 
+class BenchForkChoice(_Model):
+    axis_value: str
+    text: str
+
+
+class BenchFork(_Model):
+    axis: str
+    context: str
+    choices: tuple[BenchForkChoice, ...]
+
+
 class BenchDirections(_Model):
     version: int = 1
     directions: tuple[BenchDirection, ...] = ()
+    forks: tuple[BenchFork, ...] = ()
 
 
 __all__ = [
     "BenchDirection",
     "BenchDirections",
+    "BenchFork",
+    "BenchForkChoice",
     "DirectorInstruction",
     "FirstAct",
     "PrerecordedRun",

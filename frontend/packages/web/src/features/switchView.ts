@@ -1,3 +1,4 @@
+import { mediaCache } from "../shared/api/mediaCache";
 // 进入 / 退出角色视图：占据席位 → cancelQueries → 切视图 → clear（06-view-mode §4.1）。
 import type { Me, Seat } from "@fireside/api-client";
 import { useQueryClient } from "@tanstack/react-query";
@@ -23,6 +24,7 @@ export function useSwitchView(channelId: string) {
       }
       await qc.cancelQueries();
       viewStore.enterSeat(channelId, { seatId: seat.id, entityId: seat.entity_id ?? "", displayName });
+      mediaCache.clear();
       qc.clear();
       return true;
     } catch (e) {
@@ -36,6 +38,7 @@ export function useSwitchView(channelId: string) {
   async function exit() {
     await qc.cancelQueries();
     viewStore.exitSeat(channelId);
+    mediaCache.clear();
     qc.clear();
   }
 

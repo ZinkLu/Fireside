@@ -11,6 +11,8 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
+from fireside_kernel.ids import ExportId
+
 from fireside_export.domain.ports import ProseBlock, ProseGateway
 from fireside_export.domain.tree import Block, Narration, Paragraph, RenderTree, Section
 
@@ -59,7 +61,9 @@ def _apply(sections: Sequence[Section], new_text: dict[int, str]) -> tuple[Secti
     return tuple(out)
 
 
-async def polish_tree(tree: RenderTree, gateway: ProseGateway, *, job_id: str, batch_size: int = BATCH) -> PolishResult:
+async def polish_tree(
+    tree: RenderTree, gateway: ProseGateway, *, job_id: ExportId, batch_size: int = BATCH
+) -> PolishResult:
     cands = _candidates(tree.sections)
     logger.info("prose polish start job=%s candidates=%d", job_id, len(cands))
     new_text: dict[int, str] = {}

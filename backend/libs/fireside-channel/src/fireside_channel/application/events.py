@@ -7,10 +7,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
 from fireside_ioc import BaseService
+from fireside_kernel.attribution import ModelAttribution
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
 from fireside_kernel.events import EventAppended, EventCollector, SubChannelClosed, SubChannelOpened
-from fireside_kernel.ids import new_event_id, new_sub_channel_id
+from fireside_kernel.ids import ActId, ChannelId, EventId, RunId, SeatId, SubChannelId, new_event_id, new_sub_channel_id
 from fireside_kernel.triple import validate_triple_shape
 
 from fireside_channel.domain.model import ActCast, Author, Content, Event, Seat, SubChannel
@@ -37,7 +38,7 @@ from fireside_channel.domain.rules import (
 logger = logging.getLogger(__name__)
 
 
-async def _draft_cast(cast_provider: ActCastProvider, act_id: str) -> ActCast:
+async def _draft_cast(cast_provider: ActCastProvider, act_id: ActId) -> ActCast:
     cast = await cast_provider.cast(act_id)
     if not cast.is_draft:
         raise PreconditionFailed(ErrorCode.E_ACT_NOT_DRAFT, "这一幕已经定稿，不能再写")
@@ -69,14 +70,14 @@ def _check_seat_author(author: Author, scope: str, sub: SubChannel | None, cast:
         raise ValidationError("这个席位不在这段私下场次里", {"seat_id": author.seat_id})
 
 
-def _is_present_character(sid: str, seats: Mapping[str, Seat], cast: ActCast) -> bool:
+def _is_present_character(sid: SeatId, seats: Mapping[SeatId, Seat], cast: ActCast) -> bool:
     s = seats.get(sid)
     return s is not None and s.role == "character" and sid in cast.present_seat_ids
 
 
 def _private_members(
-    members: tuple[str, ...], driver_id: str, seats: Mapping[str, Seat], cast: ActCast
-) -> tuple[str, ...]:
+    members: tuple[SeatId, ...], driver_id: SeatId, seats: Mapping[SeatId, Seat], cast: ActCast
+) -> tuple[SeatId, ...]:
     if len(members) < 2:
         raise ValidationError("私下说话至少要两个人")
     if driver_id in members:
@@ -88,12 +89,12 @@ def _private_members(
 
 
 def _director_members(
-    members: tuple[str, ...],
-    driver_id: str,
-    seats: Mapping[str, Seat],
+    members: tuple[SeatId, ...],
+    driver_id: SeatId,
+    seats: Mapping[SeatId, Seat],
     cast: ActCast,
     open_same: Sequence[SubChannel],
-) -> tuple[str, ...]:
+) -> tuple[SeatId, ...]:
     targets = [m for m in members if m != driver_id]
     if len(targets) != 1:
         raise ValidationError("幕前指令只对一个席位")
@@ -105,7 +106,7 @@ def _director_members(
     return (driver_id, target)
 
 
-def _ooc_members(seats: Mapping[str, Seat], open_same: Sequence[SubChannel]) -> tuple[str, ...]:
+def _ooc_members(seats: Mapping[SeatId, Seat], open_same: Sequence[SubChannel]) -> tuple[SeatId, ...]:
     if open_same:
         raise ValidationError("本幕已经有进行中的桌外")
     members = tuple(s.id for s in seats.values() if s.role == "character" and s.occupant.kind != "vacant")
@@ -116,13 +117,13 @@ def _ooc_members(seats: Mapping[str, Seat], open_same: Sequence[SubChannel]) -> 
 
 def _sub_channel_members(
     kind: str,
-    members: tuple[str, ...],
+    members: tuple[SeatId, ...],
     *,
-    driver_id: str,
-    seats: Mapping[str, Seat],
+    driver_id: SeatId,
+    seats: Mapping[SeatId, Seat],
     cast: ActCast,
     open_same: Sequence[SubChannel],
-) -> tuple[str, ...]:
+) -> tuple[SeatId, ...]:
     """按子 channel 类型校验并规整成员集。"""
     if kind == "private":
         return _private_members(members, driver_id, seats, cast)
@@ -137,11 +138,13 @@ def _sub_channel_members(
     raise ValidationError("未知的私下场次类型", {"kind": kind})
 
 
-async def _classify(classifier: ActionClassifier | None, transcript: list[str], choices: Sequence[str]) -> int | None:
+async def _classify(
+    classifier: ActionClassifier | None, transcript: list[str], choices: Sequence[str], attribution: ModelAttribution
+) -> int | None:
     if classifier is None:
         return None
     try:
-        return await classifier.classify(transcript, list(choices))
+        return await classifier.classify(transcript, list(choices), attribution=attribution)
     except Exception:  # noqa: BLE001 - 分类失败绝不阻塞
         logger.warning("action classifier failed; falling back to first choice", exc_info=True)
         return None
@@ -157,7 +160,7 @@ class ChannelEventService(BaseService):
     sub_channels: SubChannelRepository
     collector: EventCollector
 
-    async def _open_sub_for_write(self, act_id: str, sub_channel_id: str | None) -> SubChannel | None:
+    async def _open_sub_for_write(self, act_id: ActId, sub_channel_id: SubChannelId | None) -> SubChannel | None:
         if not sub_channel_id:
             return None
         sub = await self.sub_channels.get(sub_channel_id)
@@ -171,13 +174,13 @@ class ChannelEventService(BaseService):
         self,
         cast_provider: ActCastProvider,
         *,
-        channel_id: str,
-        act_id: str,
+        channel_id: ChannelId,
+        act_id: ActId,
         kind: str,
         author: Author,
         content: Content,
-        sub_channel_id: str | None = None,
-        run_id: str | None = None,
+        sub_channel_id: SubChannelId | None = None,
+        run_id: RunId | None = None,
     ) -> Event:
         """幕内全序 seq、受众快照、kind × scope × author × 矩阵四重校验（§4.3）。"""
         cast = await _draft_cast(cast_provider, act_id)
@@ -236,14 +239,14 @@ class ChannelEventService(BaseService):
         self,
         cast_provider: ActCastProvider,
         *,
-        channel_id: str,
-        act_id: str,
+        channel_id: ChannelId,
+        act_id: ActId,
         kind: str,
-        member_seat_ids: Sequence[str] = (),
+        member_seat_ids: Sequence[SeatId] = (),
         cue_level: str | None = None,
         place_hint: str | None = None,
         opened_by: str = "driver",
-        run_id: str | None = None,
+        run_id: RunId | None = None,
     ) -> SubChannel:
         cast = await _draft_cast(cast_provider, act_id)
         c = await self.channels.get(channel_id)
@@ -285,12 +288,12 @@ class ChannelEventService(BaseService):
         self,
         cast_provider: ActCastProvider,
         *,
-        channel_id: str,
-        act_id: str,
+        channel_id: ChannelId,
+        act_id: ActId,
         kind: str,
-        member_seat_ids: Sequence[str],
+        member_seat_ids: Sequence[SeatId],
         opened_by: str = "driver",
-        run_id: str | None = None,
+        run_id: RunId | None = None,
     ) -> SubChannel:
         """幂等：同幕同 kind 同成员集的 open 子 channel 直接复用。"""
         want = set(member_seat_ids)
@@ -312,12 +315,12 @@ class ChannelEventService(BaseService):
         cast_provider: ActCastProvider,
         probe: EntityProbe,
         *,
-        channel_id: str,
-        act_id: str,
-        requester_seat_id: str,
+        channel_id: ChannelId,
+        act_id: ActId,
+        requester_seat_id: SeatId,
         kind: str,
-        with_seat_ids: Sequence[str],
-        run_id: str | None = None,
+        with_seat_ids: Sequence[SeatId],
+        run_id: RunId | None = None,
     ) -> Event:
         """Agent / 人类席位只能申请（PRD §6.4）：产生 kind=request 的事件，受众仅驱动席。"""
         c = await self.channels.get(channel_id)
@@ -327,7 +330,7 @@ class ChannelEventService(BaseService):
             raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, "这种写法不允许这类私下场次", {"kind": kind})
         seats = {s.id: s for s in await self.seats.by_channel(channel_id)}
 
-        async def name(sid: str) -> str:
+        async def name(sid: SeatId) -> str:
             s = seats.get(sid)
             return await probe.display_name(s.entity_id) if s and s.entity_id else "某人"
 
@@ -348,7 +351,7 @@ class ChannelEventService(BaseService):
         self,
         cast_provider: ActCastProvider,
         probe: EntityProbe,
-        sub_id: str,
+        sub_id: SubChannelId,
         *,
         action_phrase: str | None = None,
         cue: str | None = None,
@@ -366,6 +369,10 @@ class ChannelEventService(BaseService):
         events = list(await self.events.by_sub_channel(s.id))
         summary: Event | None = None
         if s.kind == "private" and events:
+            channel = await self.channels.get(s.channel_id)
+            attribution = ModelAttribution(
+                world_id=channel.world_id if channel else None, channel_id=s.channel_id, act_id=s.act_id
+            )
             seats = {x.id: x for x in await self.seats.by_ids(s.member_seat_ids)}
             names = [
                 await probe.display_name(seats[m].entity_id)  # type: ignore[arg-type]
@@ -377,13 +384,13 @@ class ChannelEventService(BaseService):
             if action_phrase in phrases:
                 p_idx = list(phrases).index(action_phrase)  # type: ignore[arg-type]
             else:
-                p_idx = safe_index(await _classify(classifier, transcript, phrases), len(phrases))
+                p_idx = safe_index(await _classify(classifier, transcript, phrases, attribution), len(phrases))
             c_idx: int | None = None
             if s.cue_level == "observable_cue":
                 if cue in cues:
                     c_idx = list(cues).index(cue)  # type: ignore[arg-type]
                 else:
-                    raw = await _classify(classifier, transcript, cues)
+                    raw = await _classify(classifier, transcript, cues, attribution)
                     ch = await self.channels.get(s.channel_id)
                     if raw is None and ch is not None and ch.settings.cue_on_failure == "omit":
                         c_idx = None
@@ -423,7 +430,7 @@ class ChannelEventService(BaseService):
         self,
         cast_provider: ActCastProvider,
         probe: EntityProbe,
-        act_id: str,
+        act_id: ActId,
         classifier: ActionClassifier | None = None,
         phrases: Sequence[str] = ACTION_PHRASES,
         cues: Sequence[str] = CUE_WORDS,
@@ -437,21 +444,23 @@ class ChannelEventService(BaseService):
                 out.append(ev)
         return out
 
-    async def _reopen_after_summary_deleted(self, act_id: str, deleted: Sequence[str]) -> None:
+    async def _reopen_after_summary_deleted(self, act_id: ActId, deleted: Sequence[str]) -> None:
         gone = set(deleted)
         for s in await self.sub_channels.by_act(act_id, status="closed"):
             if s.summary_event_id and s.summary_event_id in gone:
                 await self.sub_channels.save(replace(s, status="open", summary_event_id=None, closed_at=None))
                 logger.info("sub channel %s reopened because its summary was rolled back", s.id)
 
-    async def truncate_draft_events(self, cast_provider: ActCastProvider, act_id: str, from_seq: int) -> list[str]:
+    async def truncate_draft_events(
+        self, cast_provider: ActCastProvider, act_id: ActId, from_seq: int
+    ) -> list[EventId]:
         await _draft_cast(cast_provider, act_id)
         deleted = list(await self.events.delete_from_seq(act_id, from_seq))
         await self._reopen_after_summary_deleted(act_id, deleted)
         logger.info("draft events truncated act=%s from_seq=%d deleted=%d", act_id, from_seq, len(deleted))
         return deleted
 
-    async def delete_run_events(self, cast_provider: ActCastProvider, act_id: str, run_id: str) -> list[str]:
+    async def delete_run_events(self, cast_provider: ActCastProvider, act_id: ActId, run_id: RunId) -> list[EventId]:
         """run 回滚：只删 run_id == 本 run 的事件与本 run 开且已空的子 channel。"""
         await _draft_cast(cast_provider, act_id)
         deleted = list(await self.events.delete_by_run(act_id, run_id))
@@ -460,7 +469,7 @@ class ChannelEventService(BaseService):
         logger.info("run rollback act=%s run=%s events=%d sub_channels=%d", act_id, run_id, len(deleted), removed_subs)
         return deleted
 
-    async def purge_draft(self, cast_provider: ActCastProvider, act_id: str) -> None:
+    async def purge_draft(self, cast_provider: ActCastProvider, act_id: ActId) -> None:
         await _draft_cast(cast_provider, act_id)
         await self.events.delete_by_act(act_id)
         await self.sub_channels.delete_by_act(act_id)

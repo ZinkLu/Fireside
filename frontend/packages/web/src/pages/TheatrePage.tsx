@@ -1,3 +1,4 @@
+import { VirtualEvents } from "../widgets/stage/VirtualEvents";
 import { terms } from "@fireside/domain";
 import { Button, Drawer } from "@fireside/ui";
 import { useState } from "react";
@@ -9,7 +10,8 @@ import { QueryState } from "../shared/ui/QueryState";
 import { useChannelScope } from "../shared/view/channelScope";
 import { FactsPanel } from "../widgets/FactsPanel";
 import { HandTray } from "../widgets/stage/HandTray";
-import { ScriptPaper } from "../widgets/stage/ScriptPaper";
+import { ViewBanner } from "../widgets/ViewBanner";
+import { ScriptPaper, EventLine } from "../widgets/stage/ScriptPaper";
 import { ScenePlate } from "../widgets/stage/ScenePlate";
 import "../widgets/stage/creative.css";
 
@@ -23,6 +25,7 @@ export function TheatrePage() {
   const seatsQ = useSeats();
   const channel = useChannel(channelId).data;
   const [knowOpen, setKnowOpen] = useState(false);
+  const [knowledgeTab, setKnowledgeTab] = useState<"facts" | "memories">("facts");
 
   if (viewMode.kind === "author") {
     return (
@@ -39,16 +42,19 @@ export function TheatrePage() {
   const characterName = mySeat ? nameOf(mySeat) : viewMode.displayName;
   return (
     <main className="creative-page theatre-page theatre-playing">
+      <ViewBanner />
       <header className="page-header">
         <div><h1>{characterName}</h1><p className="page-description">仅显示当前角色可见的信息。</p></div><div className="toolbar"><Button onClick={() => { setKnowOpen(!knowOpen); }}>我所知</Button>
         {!viewMode.locked ? <Button loading={busy} onClick={() => void exit()}>回到作者视角</Button> : null}</div>
       </header>
       <ScenePlate actId={model.currentActId} />
+      {model.screen.hasMore ? <Button loading={model.screen.loadingOlder} onClick={model.screen.loadOlder}>加载更早的幕</Button> : null}
       <QueryState q={model.screen}>{(s) => <ScriptPaper screen={s} seatName={seatName} />}</QueryState>
       {model.currentActId ? <QueryState q={detailQ} loading="正在加载席位…">{(detail) => <HandTray key={detail.act.id} detail={detail} seats={seats} nameOf={nameOf} />}</QueryState> : <HandTray detail={undefined} seats={seats} nameOf={nameOf} />}
       {knowOpen && channel && branchId ? (
         <Drawer open onClose={() => { setKnowOpen(false); }} title="我所知">
-          <FactsPanel worldId={channel.world_id} query={{ effective: "true", branch: branchId, channel: channelId }} asSeat={asSeat} editable={false} showLayer={false} />
+          <div className="toolbar"><Button aria-pressed={knowledgeTab === "facts"} onClick={() => { setKnowledgeTab("facts"); }}>我所知</Button><Button aria-pressed={knowledgeTab === "memories"} onClick={() => { setKnowledgeTab("memories"); }}>我记得的事</Button></div>
+          {knowledgeTab === "facts" ? <FactsPanel worldId={channel.world_id} query={{ effective: "true", branch: branchId, channel: channelId }} asSeat={asSeat} editable={false} showLayer={false} /> : <section aria-label="我记得的事">{model.screen.hasMore ? <Button loading={model.screen.loadingOlder} onClick={model.screen.loadOlder}>加载更早的记忆</Button> : null}{model.screen.data?.acts.map((block) => <section key={block.act.id}><h3>第 {block.act.depth} 幕 · {block.act.title ?? "未命名幕"}</h3>{block.events.length ? <VirtualEvents events={block.events} follow={false} renderEvent={(event) => <EventLine e={event} seatName={seatName} />} /> : <p>本幕暂无可见记录。</p>}</section>)}</section>}
         </Drawer>
       ) : null}
     </main>

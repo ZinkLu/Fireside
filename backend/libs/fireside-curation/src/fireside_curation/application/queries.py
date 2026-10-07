@@ -6,6 +6,7 @@ import logging
 from typing import TypeGuard
 
 from fireside_ioc import BaseService
+from fireside_kernel.ids import ActId, ChannelId
 
 from fireside_curation.domain.candidate import FactCandidate
 from fireside_curation.domain.conflict import Conflict, ConflictStatus
@@ -24,7 +25,7 @@ class CurationQueryService(BaseService):
     candidates: CandidateRepository
     conflicts: ConflictRepository
 
-    async def list_candidates(self, act_id: str, *, status: str | None = None) -> list[FactCandidate]:
+    async def list_candidates(self, act_id: ActId, *, status: str | None = None) -> list[FactCandidate]:
         items = list(await self.candidates.list_for_act(act_id))
         if status is not None:
             items = [c for c in items if c.status == status]
@@ -32,7 +33,7 @@ class CurationQueryService(BaseService):
         return items
 
     async def list_conflicts(
-        self, channel_id: str, *, status: str | None = "open", act_id: str | None = None
+        self, channel_id: ChannelId, *, status: str | None = "open", act_id: ActId | None = None
     ) -> list[Conflict]:
         if act_id:
             items: list[Conflict] = [

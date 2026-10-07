@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from typing import Literal, Protocol
 
 from fireside_kernel.errors import DomainError, ErrorCode, PreconditionFailed
-from fireside_kernel.ids import new_task_id
+from fireside_kernel.ids import TaskId, new_task_id
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +44,7 @@ class TaskRef:
 
 @dataclass
 class TaskHandle:
-    task_id: str
+    task_id: TaskId
     kind: str
     status: TaskStatus = "queued"
     ref: TaskRef | None = None
@@ -79,7 +79,7 @@ class TaskRunner:
         ref_type: str | None = None,
         ref_id: str | None = None,
         cancel: Callable[[], object] | None = None,
-        task_id: str | None = None,
+        task_id: TaskId | None = None,
     ) -> TaskHandle:
         """登记并启动一个后台任务（必须在事件循环里调用）。"""
         if self._closed:
@@ -127,7 +127,7 @@ class TaskRunner:
                 self._held.discard(h.lock_key)
             logger.info("task finished id=%s kind=%s status=%s", h.task_id, h.kind, h.status)
 
-    def get(self, task_id: str) -> TaskHandle | None:
+    def get(self, task_id: TaskId) -> TaskHandle | None:
         return self._tasks.get(task_id)
 
     def find_by_ref(self, ref_id: str) -> TaskHandle | None:
@@ -136,7 +136,7 @@ class TaskRunner:
                 return h
         return None
 
-    def cancel(self, task_id: str) -> TaskHandle | None:
+    def cancel(self, task_id: TaskId) -> TaskHandle | None:
         h = self.get(task_id)
         if h is None:
             return None

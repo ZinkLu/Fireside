@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from fireside_ioc import BaseService
+from fireside_kernel.ids import ActId, ChannelId, EntityId, FactId, SeatId, WorldId
 
 from fireside_world.domain.effective import effective_facts, facts_known, module_facts, terminated_on_lineage
 from fireside_world.domain.graph import GraphView, build_graph
@@ -31,7 +32,7 @@ logger = logging.getLogger(__name__)
 class FactWithStatus:
     fact: Fact
     effective: bool
-    terminated_at_act: str | None = None
+    terminated_at_act: ActId | None = None
     born_depth: int | None = None
 
 
@@ -52,17 +53,19 @@ class WorldQueryService(BaseService):
     terminations: TerminationRepository
     fact_service: FactService
 
-    async def lineage_of(self, act_id: str | None) -> list[str]:
+    async def lineage_of(self, act_id: ActId | None) -> list[ActId]:
         return await self.acts.lineage_ids(act_id) if act_id else []
 
-    async def _load(self, world_id: str, channel_id: str | None) -> tuple[list[Fact], list[FactTermination]]:
+    async def _load(self, world_id: WorldId, channel_id: ChannelId | None) -> tuple[list[Fact], list[FactTermination]]:
         facts = list(await self.facts.by_world(world_id, layer="world"))
         if channel_id:
             facts += list(await self.facts.by_world(world_id, layer="channel", channel_id=channel_id))
         terms = list(await self.terminations.for_facts([f.id for f in facts]))
         return facts, terms
 
-    async def effective_facts_query(self, world_id: str, channel_id: str | None, act_id: str | None) -> list[Fact]:
+    async def effective_facts_query(
+        self, world_id: WorldId, channel_id: ChannelId | None, act_id: ActId | None
+    ) -> list[Fact]:
         """§11.2；``act_id`` 为空 → 血统为空集，只剩世界层且无全局终止的 fact。"""
         lin = await self.lineage_of(act_id)
         facts, terms = await self._load(world_id, channel_id)
@@ -70,16 +73,18 @@ class WorldQueryService(BaseService):
         logger.debug("effective facts world=%s channel=%s act=%s → %d", world_id, channel_id, act_id, len(out))
         return out
 
-    async def effective_on_lineage(self, world_id: str, channel_id: str | None, lineage: Sequence[str]) -> list[Fact]:
+    async def effective_on_lineage(
+        self, world_id: WorldId, channel_id: ChannelId | None, lineage: Sequence[ActId]
+    ) -> list[Fact]:
         facts, terms = await self._load(world_id, channel_id)
         return effective_facts(facts, terms, channel_id, lineage)
 
     async def facts_query(
         self,
-        world_id: str,
+        world_id: WorldId,
         *,
-        channel_id: str | None = None,
-        act_id: str | None = None,
+        channel_id: ChannelId | None = None,
+        act_id: ActId | None = None,
         layer: str | None = None,
         effective: bool | None = None,
         q: str | None = None,
@@ -117,21 +122,21 @@ class WorldQueryService(BaseService):
         return out
 
     async def facts_known_query(
-        self, world_id: str, channel_id: str | None, act_id: str | None, entity_id: str
+        self, world_id: WorldId, channel_id: ChannelId | None, act_id: ActId | None, entity_id: EntityId
     ) -> list[Fact]:
         return facts_known(await self.effective_facts_query(world_id, channel_id, act_id), entity_id)
 
     async def facts_known_on_lineage(
-        self, world_id: str, channel_id: str | None, lineage: Sequence[str], entity_id: str
+        self, world_id: WorldId, channel_id: ChannelId | None, lineage: Sequence[ActId], entity_id: EntityId
     ) -> list[Fact]:
         return facts_known(await self.effective_on_lineage(world_id, channel_id, lineage), entity_id)
 
-    async def module_facts_query(self, world_id: str) -> list[Fact]:
+    async def module_facts_query(self, world_id: WorldId) -> list[Fact]:
         facts = list(await self.facts.by_world(world_id, layer="world"))
         terms = await self.terminations.for_facts([f.id for f in facts])
         return module_facts(facts, terms)
 
-    async def fact_detail(self, fact_id: str) -> FactDetail:
+    async def fact_detail(self, fact_id: FactId) -> FactDetail:
         f = await self.fact_service.get_fact(fact_id)
         return FactDetail(
             fact=f,
@@ -141,12 +146,12 @@ class WorldQueryService(BaseService):
 
     async def graph_query(
         self,
-        world_id: str,
+        world_id: WorldId,
         *,
-        channel_id: str | None = None,
-        act_id: str | None = None,
-        as_entity: str | None = None,
-        as_seat: str | None = None,
+        channel_id: ChannelId | None = None,
+        act_id: ActId | None = None,
+        as_entity: EntityId | None = None,
+        as_seat: SeatId | None = None,
         registry: PredicateRegistry = DEFAULT_REGISTRY,
     ) -> GraphView:
         """全知图（as_entity 为空）或个人图（以 facts_known(entity) 为输入重构，D-052）。"""
@@ -155,7 +160,7 @@ class WorldQueryService(BaseService):
         lin_set = set(lin)
         # 血统上生效过的全部：世界层 + 出生于血统的 channel 层
         candidates = [f for f in facts if f.layer == "world" or f.born_act_id in lin_set]
-        depth = await self.acts.depth_of(lin) if lin else {}
+        depth: dict[ActId, int] = await self.acts.depth_of(lin) if lin else {}
         events = await self.events.structured_events(lin, as_seat=as_seat) if lin else []
         view = build_graph(
             entities=list(await self.entities.list(world_id, include_archived=True)),

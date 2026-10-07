@@ -49,7 +49,7 @@ export function MediaPlacement({ worldId, asset, entities }: { worldId: string; 
     ...(asset.kind === "audio" && (kind === "act" || (kind === "entity" && isPlace)) ? ["ambience" as const] : []), "gallery",
   ];
   const slot = slots.includes(slotChoice) ? slotChoice : slots[0];
-  const bindings = useQuery({ queryKey: ["bindings", `${kind}:${targetId}`], queryFn: () => c.GET<MediaBinding[]>(`/worlds/${worldId}/media/bindings`, { query: { target: `${kind}:${targetId}` } }), enabled: Boolean(targetId) });
+  const bindings = useQuery({ queryKey: ["bindings", `${kind}:${targetId}`, c.options.asSeat ?? "author"], queryFn: () => c.GET<MediaBinding[]>(`/worlds/${worldId}/media/bindings`, { query: { target: `${kind}:${targetId}` } }), enabled: Boolean(targetId) });
   const replacing = slot !== "gallery" && slot !== "illustration" && bindings.data?.some((b) => b.slot === slot && b.asset_id !== asset.id);
   const bind = useAction(() => c.POST<MediaBinding>(`/worlds/${worldId}/media/bindings`, { body: { asset_id: asset.id, target: { kind, id: targetId }, slot, ...(kind === "fact" ? {} : { knowledge }) } }), { invalidate: [["bindings"], ["slots"], ["mediaReferences"]], successText: "素材已放到选定的位置" });
   const portrait = useAction(() => c.PATCH(`/entities/${who}`, { body: { avatar_ref: asset.id } }), { invalidate: [["entities", worldId], ["mediaReferences"], ["eventGraph"]], successText: "人物画像已更新" });

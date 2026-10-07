@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar
 
+from fireside_kernel.ids import RunId, SeatId
+
 from fireside_llm.types import Message
 
 logger = logging.getLogger(__name__)
@@ -152,7 +154,7 @@ class TestProviderControl:
             cls._state.replay_counters = {}
 
     @classmethod
-    def replay_lookup(cls, purpose: str, seat_id: str | None, run_id: str | None) -> tuple[bool, Any]:
+    def replay_lookup(cls, purpose: str, seat_id: SeatId | None, run_id: RunId | None) -> tuple[bool, Any]:
         with cls._lock:
             if not cls._state.replay:
                 return False, None

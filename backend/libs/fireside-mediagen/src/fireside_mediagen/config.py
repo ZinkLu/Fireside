@@ -18,7 +18,11 @@ class ComfyUIEndpoint(BaseModel):
 
 
 class MediaProvidersConfig(BaseModel):
+    plugins: dict[str, ProviderEndpoint] = Field(default_factory=dict)
     openai: ProviderEndpoint = Field(default_factory=lambda: ProviderEndpoint(base_url="https://api.openai.com/v1"))
+    openrouter: ProviderEndpoint = Field(
+        default_factory=lambda: ProviderEndpoint(base_url="https://openrouter.ai/api/v1")
+    )
     stability: ProviderEndpoint = Field(default_factory=lambda: ProviderEndpoint(base_url="https://api.stability.ai"))
     replicate: ProviderEndpoint = Field(
         default_factory=lambda: ProviderEndpoint(base_url="https://api.replicate.com/v1")
@@ -71,6 +75,7 @@ class MediaModelOverride(BaseModel):
 
 
 class MediagenConfig(BaseModel):
+    load_entry_points: bool = True
     model: str | None = None  # "test" → 所有用途走 test:image / test:audio
     providers: MediaProvidersConfig = Field(default_factory=MediaProvidersConfig)
     routing: MediaRoutingConfig = Field(default_factory=MediaRoutingConfig)

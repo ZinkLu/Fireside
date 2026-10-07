@@ -12,8 +12,10 @@ from typing import TYPE_CHECKING
 
 from fireside_channel.domain.model import Event
 from fireside_ioc import BaseService
+from fireside_kernel.attribution import ModelAttribution
 from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import NotFound, ValidationError
+from fireside_kernel.ids import ActId, BranchId, ChannelId, FactId
 from fireside_timeline.domain.model import Act
 from fireside_timeline.domain.ports import ActRepository, BranchRepository
 
@@ -43,12 +45,14 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, kw_only=True)
 class _Paths:
-    paths: dict[str, list[PathStep]]
-    statements: dict[str, dict[str, str]]  # act_id → {fact_id: statement}
-    condition_of: dict[str, str | None]
+    paths: dict[BranchId, list[PathStep]]
+    statements: dict[ActId, dict[FactId, str]]  # act_id → {fact_id: statement}
+    condition_of: dict[ActId, str | None]
 
 
-async def _rewrite(rw: ModalRewriter, pending: Sequence[PendingAssertion]) -> tuple[list[str], bool]:
+async def _rewrite(
+    rw: ModalRewriter, pending: Sequence[PendingAssertion], attribution: ModelAttribution
+) -> tuple[list[str], bool]:
     """第三步：降级模态，一批一次。失败 / 条数不符 / 身处写事务时原样输出（``rewritten=False``）。"""
     originals = [p.statement for p in pending]
     if not pending:
@@ -59,7 +63,7 @@ async def _rewrite(rw: ModalRewriter, pending: Sequence[PendingAssertion]) -> tu
         return originals, False
     cond = " / ".join(dict.fromkeys(p.condition for p in pending))
     try:
-        out = list(await rw.to_conditionals(originals, cond))
+        out = list(await rw.to_conditionals(originals, cond, attribution=attribution))
     except Exception:  # noqa: BLE001 - 改写失败时原样输出
         logger.warning("modal rewriter failed; keeping assertions unchanged", exc_info=True)
         return originals, False
@@ -79,16 +83,16 @@ class FoldService(BaseService):
     branches: BranchRepository
     act_records: ActRecordReads
 
-    async def _condition(self, act_id: str, events: Sequence[Event]) -> str | None:
+    async def _condition(self, act_id: ActId, events: Sequence[Event]) -> str | None:
         """分歧条件：TRPG 读裁定结果事件；编剧写法读方向文本。两边都是显式的，不猜。"""
         results = [e.content.text for e in events if e.kind == "adjudication_result"]
         if results:
             return "；".join(results)
         return await self.act_records.direction_text(act_id)
 
-    async def _tips(self, channel_id: str, branch_ids: Sequence[str]) -> list[str]:
+    async def _tips(self, channel_id: ChannelId, branch_ids: Sequence[BranchId]) -> list[ActId]:
         """校验每条线属于该剧本且已有定稿幕，返回各自的 tip（与 ``branch_ids`` 同序）。"""
-        tips: list[str] = []
+        tips: list[ActId] = []
         for bid in branch_ids:
             b = await self.branches.get(bid)
             if b is None or b.channel_id != channel_id:
@@ -100,13 +104,13 @@ class FoldService(BaseService):
 
     async def _paths(
         self,
-        channel_id: str,
-        branch_ids: Sequence[str],
-        tips: Sequence[str],
+        channel_id: ChannelId,
+        branch_ids: Sequence[BranchId],
+        tips: Sequence[ActId],
         wf: WorldFacts,
         eq: EquivalenceClass,
     ) -> _Paths:
-        lineages: dict[str, list[Act]] = {}
+        lineages: dict[BranchId, list[Act]] = {}
         for bid, tip in zip(branch_ids, tips, strict=True):
             lineages[bid] = list(await self.acts.lineage(tip))
         all_ids = list(dict.fromkeys(a.id for lin in lineages.values() for a in lin))
@@ -129,12 +133,13 @@ class FoldService(BaseService):
 
     async def fold(
         self,
-        channel_id: str,
-        branch_ids: Sequence[str],
+        channel_id: ChannelId,
+        branch_ids: Sequence[BranchId],
         *,
         rewriter: ModalRewriter | None = None,
         config: InsightConfig | None = None,
         cache: DerivedCache | None = None,
+        attribution: ModelAttribution | None = None,
     ) -> FoldResult:
         cfg = config or InsightConfig()
         ids = list(dict.fromkeys(branch_ids))
@@ -157,7 +162,11 @@ class FoldService(BaseService):
         built = await self._paths(ch.id, ids, tips, wf, eq)
         alignment = align(built.paths, threshold=cfg.fold_align_threshold, condition_of=built.condition_of)
         pending = partial_assertions(alignment, built.statements, built.condition_of)
-        rewritten, did_rewrite = await _rewrite(rewriter or NullModalRewriter(), pending)
+        rewritten, did_rewrite = await _rewrite(
+            rewriter or NullModalRewriter(),
+            pending,
+            attribution or ModelAttribution(world_id=ch.world_id, channel_id=ch.id),
+        )
         by_node: dict[str, list[Conditional]] = {}
         for p, text in zip(pending, rewritten, strict=True):
             by_node.setdefault(p.node_id, []).append(

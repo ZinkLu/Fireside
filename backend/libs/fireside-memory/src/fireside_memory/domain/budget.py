@@ -1,6 +1,7 @@
 """预算装填与降级（06-memory.md §4.4，AC-MEM-05）。计数（同步、纯计算）与压缩（async，可能调模型）通过参数注入。
 
 放入顺序：档案 → 已知设定（≤ facts_share）→ 信念 → 当前幕原文（不截断）→ 近段独白 → 远段。
+每次判断按与 HydratedContext 相同的完整渲染计数，包含标题与分隔符；历史原文补充只使用装填后的余量。
 超出时依次：
   a. 丢最旧的远段，被丢的连续区间压成一块再尝试放入（``far_compacted`` / ``far_dropped``）
   b. 近段由独白降级为蒸馏原文（``near_distilled``），再一起压缩（``near_compacted``）
@@ -14,7 +15,9 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 
-from fireside_memory.domain.context import FactView, MemoryBlock
+from fireside_kernel.ids import FactId
+
+from fireside_memory.domain.context import BLOCK_SEPARATOR, FactView, MemoryBlock, render_context_parts
 from fireside_memory.domain.segment import EventView
 
 logger = logging.getLogger(__name__)
@@ -36,6 +39,7 @@ class FillResult:
     blocks: tuple[MemoryBlock, ...]
     recent: tuple[EventView, ...]
     truncated: tuple[str, ...]
+    inner_thoughts: tuple[str, ...] = ()
     tokens_by_block: dict[str, int] = field(default_factory=dict)
 
     @property
@@ -55,7 +59,7 @@ async def fill_budget(  # noqa: C901 - 逐步降级的算法，拆开反而难�
     *,
     profile_text: str,
     facts: Sequence[FactView],
-    own_fact_ids: frozenset[str],
+    own_fact_ids: frozenset[FactId],
     beliefs: Sequence[str],
     recent: Sequence[EventView],
     blocks: Sequence[MemoryBlock],
@@ -63,6 +67,7 @@ async def fill_budget(  # noqa: C901 - 逐步降级的算法，拆开反而难�
     count: Callable[[str], int],
     compact: Callable[[Sequence[MemoryBlock]], Awaitable[MemoryBlock]],
     compact_current: Callable[[Sequence[EventView]], Awaitable[MemoryBlock]] | None = None,
+    inner_thoughts: Sequence[str] = (),
 ) -> FillResult:
     truncated: list[str] = []
 
@@ -110,9 +115,33 @@ async def fill_budget(  # noqa: C901 - 逐步降级的算法，拆开反而难�
     near: list[MemoryBlock] = list(blocks[-n:]) if n else []
     far = list(blocks[: len(blocks) - len(near)])
     cur_block: list[MemoryBlock] = []
+    inner = list(inner_thoughts)
+
+    def icost() -> int:
+        return count("【我心里想过】\n" + "\n".join(f"- {t}" for t in inner) + "\n\n") if inner else 0
+
+    def serialized_tokens() -> int:
+        return count(
+            BLOCK_SEPARATOR.join(
+                render_context_parts(
+                    profile_text=profile_text,
+                    facts=chosen,
+                    beliefs=kept_beliefs,
+                    blocks=far + near + cur_block,
+                    recent=cur,
+                    inner_thoughts=inner,
+                )
+            )
+        )
 
     def fits() -> bool:
-        return fcost(chosen) + used_b + ecost(cur) + bcost(far) + bcost(near) + bcost(cur_block) <= avail
+        return serialized_tokens() <= budget.context_window - budget.reserve_for_output
+
+    # 独白与其他块共用预算；超出时先舍弃较旧的独白，保留原始事件和可重算记忆。
+    if not fits() and inner:
+        truncated.append("inner_thoughts_truncated")
+        while not fits() and inner:
+            inner.pop(0)
 
     # a. 远段：丢最旧的直到放得下，被丢区间压成一块再尝试放入
     if not fits() and far:
@@ -182,7 +211,10 @@ async def fill_budget(  # noqa: C901 - 逐步降级的算法，拆开反而难�
         "beliefs": used_b,
         "recent_raw_events": ecost(cur),
         "memory_segments": bcost(final_blocks),
+        "inner_thoughts": icost(),
     }
+    # 整体 tokenization 与分块计数不必可加；差额包含标题、分隔符及边界合并，可能为负。
+    tokens["serialization_adjustment"] = serialized_tokens() - sum(tokens.values())
     if truncated:
         logger.info("budget degradations: %s (window=%d)", truncated, budget.context_window)
     return FillResult(
@@ -191,5 +223,6 @@ async def fill_budget(  # noqa: C901 - 逐步降级的算法，拆开反而难�
         blocks=final_blocks,
         recent=tuple(cur),
         truncated=tuple(truncated),
+        inner_thoughts=tuple(inner),
         tokens_by_block=tokens,
     )

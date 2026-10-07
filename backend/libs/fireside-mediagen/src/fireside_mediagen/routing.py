@@ -110,12 +110,17 @@ class MediaRouter:
                 f"模型 {model_id} 不能用于 {purpose.value}",
                 {"reason": "modality_mismatch", "model": model_id, "purpose": purpose.value},
             )
+        if not supports(spec, purpose):
+            raise ValidationError(
+                f"模型 {model_id} 不能用于 {purpose.value}",
+                {"reason": "capability_mismatch", "model": model_id, "purpose": purpose.value},
+            )
         av = self.catalog.availability(spec)
         if av.ok:
             return spec
         for alt in self.policy.fallbacks.get(model_id, ()):
             alt_spec = self.catalog.get(alt)
-            if alt_spec is not None and alt_spec.modality == spec.modality and self.catalog.availability(alt_spec).ok:
+            if alt_spec is not None and supports(alt_spec, purpose) and self.catalog.availability(alt_spec).ok:
                 logger.warning("media model %s unavailable (%s); falling back to %s", model_id, av.detail, alt)
                 return alt_spec
         logger.warning("media model %s unavailable (%s), no usable fallback", model_id, av.detail)

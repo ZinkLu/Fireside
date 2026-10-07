@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, Depends
 from fireside_curation.domain.annotation import AnnotationRefs
+from fireside_kernel.ids import ActId, AnnotationId, BranchId, CandidateId, ChannelId, ConflictId, EventId, FactId
 from fireside_world.domain.model import Knowledge
 from pydantic import BaseModel, Field
 
@@ -41,7 +42,7 @@ class AdoptIn(BaseModel):
     layer: Literal["world", "channel"] | None = None
     knowledge: KnowledgeIn | None = None
     presentation: Literal["boxed", "gm_notes"] | None = None
-    target_branch_id: str | None = None
+    target_branch_id: BranchId | None = None
 
 
 class ResolveIn(BaseModel):
@@ -49,7 +50,7 @@ class ResolveIn(BaseModel):
 
 
 class PickIn(BaseModel):
-    target_branch_id: str
+    target_branch_id: BranchId
 
 
 class PromoteIn(BaseModel):
@@ -66,7 +67,7 @@ class AnnotationIn(BaseModel):
 class AnnotationPatch(BaseModel):
     text: str | None = None
     status: Literal["open", "resolved"] | None = None
-    resolved_act_id: str | None = None
+    resolved_act_id: ActId | None = None
 
 
 def _k(k: KnowledgeIn | None) -> Knowledge | None:
@@ -75,7 +76,7 @@ def _k(k: KnowledgeIn | None) -> Knowledge | None:
 
 @router.get("/acts/{act_id}/candidates", operation_id="curation_candidates")
 async def list_candidates(
-    act_id: str,
+    act_id: ActId,
     status: str | None = None,
     c: Container = Depends(get_container),
     queries: CurationQueryService = Depends(curation_query_service),
@@ -87,7 +88,7 @@ async def list_candidates(
 
 @router.post("/candidates/{candidate_id}/adopt", operation_id="curation_adopt")
 async def adopt(
-    candidate_id: str,
+    candidate_id: CandidateId,
     body: AdoptIn,
     c: Container = Depends(get_container),
     decisions: DecisionService = Depends(decision_service),
@@ -102,7 +103,7 @@ async def adopt(
 
 @router.post("/candidates/{candidate_id}/discard", operation_id="curation_discard")
 async def discard(
-    candidate_id: str,
+    candidate_id: CandidateId,
     c: Container = Depends(get_container),
     decisions: DecisionService = Depends(decision_service),
     _: View = Depends(author_view),
@@ -113,9 +114,9 @@ async def discard(
 
 @router.get("/channels/{channel_id}/conflicts", operation_id="curation_conflicts")
 async def list_conflicts(
-    channel_id: str,
+    channel_id: ChannelId,
     status: str | None = "open",
-    act: str | None = None,
+    act: ActId | None = None,
     c: Container = Depends(get_container),
     queries: CurationQueryService = Depends(curation_query_service),
     _: View = Depends(author_view),
@@ -140,7 +141,7 @@ async def list_conflicts(
 
 @router.post("/conflicts/{conflict_id}/resolve", operation_id="curation_resolve")
 async def resolve(
-    conflict_id: str,
+    conflict_id: ConflictId,
     body: ResolveIn,
     c: Container = Depends(get_container),
     decisions: DecisionService = Depends(decision_service),
@@ -158,7 +159,7 @@ async def resolve(
 
 @router.post("/facts/{fact_id}/pick", status_code=201, operation_id="facts_pick")
 async def pick(
-    fact_id: str,
+    fact_id: FactId,
     body: PickIn,
     c: Container = Depends(get_container),
     facts: CurationFactService = Depends(curation_fact_service),
@@ -171,7 +172,7 @@ async def pick(
 
 @router.post("/facts/{fact_id}/promote", status_code=201, operation_id="facts_promote")
 async def promote(
-    fact_id: str,
+    fact_id: FactId,
     body: PromoteIn,
     c: Container = Depends(get_container),
     facts: CurationFactService = Depends(curation_fact_service),
@@ -184,7 +185,7 @@ async def promote(
 
 @router.get("/channels/{channel_id}/annotations", operation_id="curation_annotations")
 async def list_annotations(
-    channel_id: str,
+    channel_id: ChannelId,
     status: str | None = None,
     kind: str | None = None,
     c: Container = Depends(get_container),
@@ -197,7 +198,7 @@ async def list_annotations(
 
 @router.post("/acts/{act_id}/annotations", status_code=201, operation_id="curation_annotations_create")
 async def create_annotation(
-    act_id: str,
+    act_id: ActId,
     body: AnnotationIn,
     c: Container = Depends(get_container),
     annotations: AnnotationService = Depends(annotation_service),
@@ -210,7 +211,8 @@ async def create_annotation(
                 kind=body.kind,
                 text=body.text,
                 refs=AnnotationRefs(
-                    event_ids=tuple(body.refs.get("event_ids", [])), fact_ids=tuple(body.refs.get("fact_ids", []))
+                    event_ids=tuple(EventId(value) for value in body.refs.get("event_ids", [])),
+                    fact_ids=tuple(FactId(value) for value in body.refs.get("fact_ids", [])),
                 ),
             )
         )
@@ -218,7 +220,7 @@ async def create_annotation(
 
 @router.patch("/annotations/{annotation_id}", operation_id="curation_annotations_update")
 async def update_annotation(
-    annotation_id: str,
+    annotation_id: AnnotationId,
     body: AnnotationPatch,
     c: Container = Depends(get_container),
     annotations: AnnotationService = Depends(annotation_service),

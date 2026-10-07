@@ -8,6 +8,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import replace
 
 from fireside_kernel.errors import ValidationError
+from fireside_kernel.ids import EventId, FactId, SeatId
 
 from fireside_rehearsal.domain.model import (
     AXIS_VALUES,
@@ -63,7 +64,7 @@ def axis_values(axis: str, present_entity_names: Sequence[str] = ()) -> tuple[st
     return AXIS_VALUES[axis]
 
 
-def default_plan(present_seat_ids: Sequence[str], *, rounds: int = 2, options: PlanOptions | None = None) -> ActPlan:
+def default_plan(present_seat_ids: Sequence[SeatId], *, rounds: int = 2, options: PlanOptions | None = None) -> ActPlan:
     return ActPlan(
         phases=(Phase(scope="main", rounds=rounds, seat_order=tuple(present_seat_ids)),),
         rounds_default=rounds,
@@ -77,12 +78,12 @@ def open_with_narration(plan: ActPlan, *, narrator: bool, direction_kind: str, g
     return narrator and (direction_kind == "obstacle" or granularity == "scene")
 
 
-def validate_summary(summary: Summary, event_ids: Iterable[str], fact_ids: Iterable[str]) -> Summary:
+def validate_summary(summary: Summary, event_ids: Iterable[EventId], fact_ids: Iterable[FactId]) -> Summary:
     """越界 id 剔除；无证据候选剔除（07-rehearsal.md §2.5）。"""
     ev = set(event_ids)
     fa = set(fact_ids)
 
-    def keep(ids: Sequence[str]) -> tuple[str, ...]:
+    def keep(ids: Sequence[EventId]) -> tuple[EventId, ...]:
         return tuple(i for i in ids if i in ev)
 
     achievements = tuple(replace(a, evidence_event_ids=keep(a.evidence_event_ids)) for a in summary.achievement)

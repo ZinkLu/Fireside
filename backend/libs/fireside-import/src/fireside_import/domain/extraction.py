@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from fireside_kernel.ids import ImportId, WorldId
 from pydantic import BaseModel, Field
 
 from fireside_import.domain.job import SourceKind
@@ -49,8 +50,8 @@ class ExtractionContext:
     known_entities: tuple[str, ...] = ()
     predicates: tuple[str, ...] = PREDICATES
     section_path: tuple[str, ...] = ()
-    job_id: str | None = None
-    world_id: str | None = None
+    job_id: ImportId | None = None
+    world_id: WorldId | None = None
 
 
 class ExtractedProfile(BaseModel):

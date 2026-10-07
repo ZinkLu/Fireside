@@ -6,6 +6,8 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Literal
 
+from fireside_kernel.ids import ActId, BranchId, ChannelId, ExportId, WorldId
+
 ExportKind = Literal["module", "script"]
 ExportStatus = Literal["queued", "rendering", "ready", "failed"]
 IncludeMedia = Literal["none", "uploaded_only", "all"]
@@ -33,8 +35,8 @@ class ExportOptions:
 
 @dataclass(frozen=True, kw_only=True)
 class ExportTarget:
-    world_id: str | None = None
-    branch_id: str | None = None
+    world_id: WorldId | None = None
+    branch_id: BranchId | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -46,7 +48,7 @@ class ArtifactInfo:
 
 @dataclass(frozen=True, kw_only=True)
 class ExportSnapshot:
-    branch_tip_act_id: str | None = None
+    branch_tip_act_id: ActId | None = None
     world_updated_at: datetime | None = None
     llm_calls: int = 0
     polish_note: str | None = None
@@ -61,14 +63,14 @@ class ExportError:
 
 @dataclass(frozen=True, kw_only=True)
 class ExportJob:
-    id: str
+    id: ExportId
     kind: ExportKind
     target: ExportTarget
     format: str
     options: ExportOptions = field(default_factory=ExportOptions)
     status: ExportStatus = "queued"
-    world_id: str | None = None
-    channel_id: str | None = None
+    world_id: WorldId | None = None
+    channel_id: ChannelId | None = None
     document_ref: str | None = None
     artifact_ref: str | None = None
     artifact: ArtifactInfo | None = None

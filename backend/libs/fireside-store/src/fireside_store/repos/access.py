@@ -6,6 +6,7 @@ import logging
 from datetime import datetime
 
 from fireside_access.domain.model import Invite, Principal, Session
+from fireside_kernel.ids import ChannelId, InviteId, PrincipalId
 from sqlalchemy import delete, select, update
 
 from fireside_store.entities.access import InviteEntity, PrincipalEntity, SessionEntity
@@ -24,7 +25,7 @@ class SqlPrincipalRepository(BaseEntityRepository[PrincipalEntity]):
         e = rows.scalars().first()
         return e.to_domain() if e else None
 
-    async def get(self, principal_id: str) -> Principal | None:
+    async def get(self, principal_id: PrincipalId) -> Principal | None:
         e = await self._get_entity(principal_id)
         return e.to_domain() if e else None
 
@@ -58,7 +59,7 @@ class SqlSessionRepository(BaseEntityRepository[SessionEntity]):
             logger.info("deleted %d expired session(s)", n)
         return n
 
-    async def latest_for_principal(self, principal_id: str) -> Session | None:
+    async def latest_for_principal(self, principal_id: PrincipalId) -> Session | None:
         rows = await self._execute(
             select(SessionEntity)
             .where(SessionEntity.principal_id == principal_id)
@@ -74,7 +75,7 @@ class SqlInviteRepository(BaseEntityRepository[InviteEntity]):
         await self._add_entity(InviteEntity.from_domain(inv))
         logger.debug("invite added id=%s channel=%s seat=%s", inv.id, inv.channel_id, inv.seat_id)
 
-    async def get(self, invite_id: str) -> Invite | None:
+    async def get(self, invite_id: InviteId) -> Invite | None:
         e = await self._get_entity(invite_id)
         return e.to_domain() if e else None
 
@@ -83,7 +84,7 @@ class SqlInviteRepository(BaseEntityRepository[InviteEntity]):
         e = rows.scalars().first()
         return e.to_domain() if e else None
 
-    async def mark_claimed(self, invite_id: str, by: str, at: datetime) -> bool:
+    async def mark_claimed(self, invite_id: InviteId, by: PrincipalId, at: datetime) -> bool:
         """条件更新（``claimed_by IS NULL``）：并发 claim 只有一个成功。"""
         result = await self._execute(
             update(InviteEntity)
@@ -94,10 +95,10 @@ class SqlInviteRepository(BaseEntityRepository[InviteEntity]):
         logger.debug("invite mark_claimed id=%s by=%s ok=%s", invite_id, by, ok)
         return ok
 
-    async def delete(self, invite_id: str) -> bool:
+    async def delete(self, invite_id: InviteId) -> bool:
         return await self._delete_by_id(invite_id) == 1
 
-    async def list_for_channel(self, channel_id: str) -> list[Invite]:
+    async def list_for_channel(self, channel_id: ChannelId) -> list[Invite]:
         rows = await self._execute(
             select(InviteEntity)
             .where(InviteEntity.channel_id == channel_id)

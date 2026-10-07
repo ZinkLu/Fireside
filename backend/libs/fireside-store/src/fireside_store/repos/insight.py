@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from fireside_insight.domain.reminder import Reminder, ReminderTiming
+from fireside_kernel.ids import ActId, ReminderId
 from sqlalchemy import delete, select, update
 
 from fireside_store.entities.insight import ReminderData, ReminderEntity
@@ -20,11 +21,11 @@ logger = logging.getLogger(__name__)
 
 
 class SqlReminderRepository(BaseEntityRepository[ReminderEntity]):
-    async def get(self, reminder_id: str) -> Reminder | None:
+    async def get(self, reminder_id: ReminderId) -> Reminder | None:
         e = await self._get_entity(reminder_id)
         return e.to_domain() if e else None
 
-    async def list_for_act(self, act_id: str, timing: ReminderTiming | None = None) -> list[Reminder]:
+    async def list_for_act(self, act_id: ActId, timing: ReminderTiming | None = None) -> list[Reminder]:
         r = ReminderEntity
         stmt = select(r).where(r.act_id == act_id)
         if timing:
@@ -34,7 +35,7 @@ class SqlReminderRepository(BaseEntityRepository[ReminderEntity]):
         rows = await self._execute(stmt)
         return [e.to_domain() for e in rows.scalars()]
 
-    async def _existing(self, act_id: str, keys: Sequence[str]) -> dict[str, Reminder]:
+    async def _existing(self, act_id: ActId, keys: Sequence[str]) -> dict[str, Reminder]:
         r = ReminderEntity
         rows = await self._execute(select(r).where(r.act_id == act_id, r.dedup_key.in_(list(keys))))
         return {e.dedup_key: e.to_domain() for e in rows.scalars()}
@@ -42,10 +43,10 @@ class SqlReminderRepository(BaseEntityRepository[ReminderEntity]):
     async def upsert_by_key(self, items: Sequence[Reminder]) -> list[Reminder]:
         if not items:
             return []
-        by_act: dict[str, list[Reminder]] = {}
+        by_act: dict[ActId, list[Reminder]] = {}
         for it in items:
             by_act.setdefault(it.act_id, []).append(it)
-        existing: dict[tuple[str, str], Reminder] = {}
+        existing: dict[tuple[ActId, str], Reminder] = {}
         for act_id, group in by_act.items():
             found = await self._existing(act_id, [it.dedup_key for it in group])
             existing.update({(act_id, k): v for k, v in found.items()})
@@ -81,7 +82,7 @@ class SqlReminderRepository(BaseEntityRepository[ReminderEntity]):
             .values(status=item.status, data=ReminderData.of(item))
         )
 
-    async def delete_unshown_not_in(self, act_id: str, timing: ReminderTiming, keys: Sequence[str]) -> None:
+    async def delete_unshown_not_in(self, act_id: ActId, timing: ReminderTiming, keys: Sequence[str]) -> None:
         r = ReminderEntity
         stmt = delete(r).where(r.act_id == act_id, r.timing == timing, r.status == "shown")
         if keys:
@@ -91,7 +92,7 @@ class SqlReminderRepository(BaseEntityRepository[ReminderEntity]):
         if n:
             logger.debug("reminders pruned act=%s timing=%s removed=%d", act_id, timing, n)
 
-    async def delete_for_act(self, act_id: str, timing: ReminderTiming | None = None) -> None:
+    async def delete_for_act(self, act_id: ActId, timing: ReminderTiming | None = None) -> None:
         """删本幕的提醒；给了 ``timing`` 只删这一类（redo 只删事后提醒）。"""
         stmt = delete(ReminderEntity).where(ReminderEntity.act_id == act_id)
         if timing is not None:

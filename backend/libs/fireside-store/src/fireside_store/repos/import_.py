@@ -17,6 +17,7 @@ from fireside_import.domain.job import (
     ItemKind,
     ItemStatus,
 )
+from fireside_kernel.ids import ImportId, ImportItemId, WorldId
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
@@ -32,7 +33,7 @@ class SqlImportRepository(BaseEntityRepository[ImportEntity]):
         await self._add_entity(ImportEntity.from_domain(job))
         logger.debug("import job added id=%s kind=%s", job.id, job.kind)
 
-    async def get_job(self, job_id: str) -> ImportJob | None:
+    async def get_job(self, job_id: ImportId) -> ImportJob | None:
         rows = await self._execute(select(ImportEntity.data).where(ImportEntity.id == job_id))
         return rows.scalar_one_or_none()
 
@@ -44,7 +45,9 @@ class SqlImportRepository(BaseEntityRepository[ImportEntity]):
         )
         logger.debug("import job updated id=%s status=%s", job.id, job.status)
 
-    async def list_jobs(self, *, status: ImportStatus | None = None, world_id: str | None = None) -> list[ImportJob]:
+    async def list_jobs(
+        self, *, status: ImportStatus | None = None, world_id: WorldId | None = None
+    ) -> list[ImportJob]:
         stmt = select(ImportEntity.data)
         if status:
             stmt = stmt.where(ImportEntity.status == status)
@@ -74,7 +77,7 @@ class SqlImportRepository(BaseEntityRepository[ImportEntity]):
         await self._execute(insert(ImportItemEntity), rows)
         logger.debug("import items added job=%s n=%d", items[0].job_id, len(items))
 
-    async def get_item(self, item_id: str) -> ImportItem | None:
+    async def get_item(self, item_id: ImportItemId) -> ImportItem | None:
         rows = await self._execute(select(ImportItemEntity.data).where(ImportItemEntity.id == item_id))
         return rows.scalar_one_or_none()
 
@@ -86,12 +89,12 @@ class SqlImportRepository(BaseEntityRepository[ImportEntity]):
 
     async def list_items(
         self,
-        job_id: str,
+        job_id: ImportId,
         *,
         status: ItemStatus | None = None,
         kind: ItemKind | None = None,
         limit: int = 100,
-        after_id: str | None = None,
+        after_id: ImportItemId | None = None,
     ) -> list[ImportItem]:
         e = ImportItemEntity
         stmt = select(e.data).where(e.job_id == job_id)
@@ -104,12 +107,12 @@ class SqlImportRepository(BaseEntityRepository[ImportEntity]):
         rows = await self._execute(stmt.order_by(e.id).limit(limit))
         return list(rows.scalars())
 
-    async def items_by_dedupe(self, job_id: str, key: str) -> list[ImportItem]:
+    async def items_by_dedupe(self, job_id: ImportId, key: str) -> list[ImportItem]:
         e = ImportItemEntity
         rows = await self._execute(select(e.data).where(e.job_id == job_id, e.dedupe_key == key).order_by(e.id))
         return list(rows.scalars())
 
-    async def count_items(self, job_id: str) -> ItemCounts:
+    async def count_items(self, job_id: ImportId) -> ItemCounts:
         e = ImportItemEntity
         rows = await self._execute(select(e.status, func.count()).where(e.job_id == job_id).group_by(e.status))
         counts: dict[str, int] = {}
@@ -136,14 +139,14 @@ class SqlImportRepository(BaseEntityRepository[ImportEntity]):
         if chunks:
             logger.debug("import chunks upserted job=%s n=%d", chunks[0].job_id, len(chunks))
 
-    async def next_pending_chunk(self, job_id: str) -> Chunk | None:
+    async def next_pending_chunk(self, job_id: ImportId) -> Chunk | None:
         e = ImportChunkEntity
         rows = await self._execute(
             select(e.data).where(e.job_id == job_id, e.status == "pending").order_by(e.idx).limit(1)
         )
         return rows.scalar_one_or_none()
 
-    async def mark_chunk(self, job_id: str, index: int, status: ChunkStatus, error: str | None = None) -> None:
+    async def mark_chunk(self, job_id: ImportId, index: int, status: ChunkStatus, error: str | None = None) -> None:
         e = ImportChunkEntity
         cur = (await self._execute(select(e.data).where(e.job_id == job_id, e.idx == index))).scalar_one_or_none()
         if cur is None:
@@ -153,7 +156,7 @@ class SqlImportRepository(BaseEntityRepository[ImportEntity]):
         await self._execute(update(e).where(e.job_id == job_id, e.idx == index).values(status=status, data=new))
         logger.debug("import chunk marked job=%s idx=%d status=%s", job_id, index, status)
 
-    async def chunks(self, job_id: str) -> list[Chunk]:
+    async def chunks(self, job_id: ImportId) -> list[Chunk]:
         e = ImportChunkEntity
         rows = await self._execute(select(e.data).where(e.job_id == job_id).order_by(e.idx))
         return list(rows.scalars())

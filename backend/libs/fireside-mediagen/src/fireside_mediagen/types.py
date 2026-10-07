@@ -6,6 +6,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from fireside_kernel.ids import ActId, AgentTraceId, ChannelId, EntityId, GenerationId, WorldId
+
 from fireside_mediagen.purposes import MediaPurpose, Unit
 
 
@@ -18,14 +20,14 @@ class Prompt:
 
 @dataclass(frozen=True, kw_only=True)
 class MediaCallContext:
-    world_id: str | None = None
-    job_id: str | None = None  # GenerationId（gen_）
-    channel_id: str | None = None
-    act_id: str | None = None
-    entity_id: str | None = None
+    world_id: WorldId | None = None
+    job_id: GenerationId | None = None
+    channel_id: ChannelId | None = None
+    act_id: ActId | None = None
+    entity_id: EntityId | None = None
     model_override: str | None = None  # StylePreset.model 解析到这里
     purpose_model_overrides: Mapping[str, str] | None = None  # 世界级覆盖：purpose → model id
-    trace_id: str | None = None
+    trace_id: AgentTraceId | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

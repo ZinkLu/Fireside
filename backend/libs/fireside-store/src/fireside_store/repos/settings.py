@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any, TypeVar
 
+from fireside_kernel.ids import ActId, BranchId, ChannelId, WorldId
 from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -84,10 +85,10 @@ class SqlSampleInstallRepository(BaseEntityRepository[SampleInstallEntity]):
         *,
         name: str,
         version: str,
-        world_id: str,
-        channel_id: str | None,
-        branch_id: str | None,
-        act_id: str | None,
+        world_id: WorldId,
+        channel_id: ChannelId | None,
+        branch_id: BranchId | None,
+        act_id: ActId | None,
     ) -> None:
         values = self._columns(
             SampleInstallEntity,

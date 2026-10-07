@@ -9,15 +9,21 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fireside_kernel import events as ev
+from fireside_kernel.ids import ChannelId, WorldId
 from fireside_store import SqlRepositories
 
 from fireside_server.dto import event_dto, j, run_dto
 from fireside_server.sse import AUTHOR_ONLY, EVERYONE, Broadcaster, FrameSpec, Reducer, Topic, Viewer, Visibility
 
 logger = logging.getLogger(__name__)
+
+if TYPE_CHECKING:
+    from fireside_media.application.common import MediaCommonService, MediaView
+
+MediaLoader = Callable[[], Awaitable["MediaCommonService"]]
 
 _Handler = Callable[[Any], Awaitable[list[FrameSpec]]]
 
@@ -47,19 +53,22 @@ def _closed_reducer(member_seats: frozenset[str]) -> Reducer:
     return reduce
 
 
-def _channel(channel_id: str) -> Topic:
+def _channel(channel_id: ChannelId) -> Topic:
     return ("channel", channel_id)
 
 
-def _world(world_id: str) -> Topic:
+def _world(world_id: WorldId) -> Topic:
     return ("world", world_id)
 
 
 class SseMapper:
     """把一条已提交的领域事件映射成零到多帧（查库补全 payload；可见性按 02-sse-events.md）。"""
 
-    def __init__(self, repos: SqlRepositories, broadcaster: Broadcaster) -> None:
+    def __init__(
+        self, repos: SqlRepositories, broadcaster: Broadcaster, media_loader: MediaLoader | None = None
+    ) -> None:
         self.repos, self.broadcaster = repos, broadcaster
+        self.media_loader = media_loader
         self._handlers: dict[type[ev.DomainEvent], _Handler] = {
             ev.EventAppended: self._event_appended,
             ev.RunStarted: self._run_lifecycle,
@@ -234,8 +243,10 @@ class SseMapper:
     async def _export_ready(self, e: ev.ExportReady) -> list[FrameSpec]:
         if e.channel_id:
             t = _channel(e.channel_id)
+        elif e.world_id:
+            t = _world(e.world_id)
         else:
-            t = _world(e.world_id or "")
+            return []
         return [FrameSpec(t, e.name, _env(t, {"export_id": e.export_id, "status": e.status}), AUTHOR_ONLY)]
 
     async def _import_progressed(self, e: ev.ImportProgressed) -> list[FrameSpec]:
@@ -251,7 +262,35 @@ class SseMapper:
         if not e.world_id:
             return []
         t = _world(e.world_id)
-        return [FrameSpec(t, e.name, _env(t, {"asset_id": e.asset_id}), AUTHOR_ONLY)]
+        allowed: set[tuple[str, str | None]] = set()
+        if self.media_loader is not None:
+            common = await self.media_loader()
+            for seat_id, view in await self._media_views(e.world_id):
+                if e.asset_id in await common.visible_assets(e.world_id, view):
+                    allowed.add((seat_id, view.entity_id))
+
+        def reduce(data: dict[str, Any], viewer: Viewer) -> dict[str, Any] | None:
+            if viewer.is_author or (viewer.seat_id, viewer.entity_id) in allowed:
+                return data
+            return None
+
+        return [FrameSpec(t, e.name, _env(t, {"asset_id": e.asset_id}), EVERYONE, reduce)]
+
+    async def _media_views(self, world_id: WorldId) -> list[tuple[str, MediaView]]:
+        from fireside_media.application.common import MediaView
+
+        out: list[tuple[str, MediaView]] = []
+        for channel in await self.repos.channels.list(world_id=world_id):
+            timeline = await self.repos.timelines.get(channel.id)
+            branch = (
+                await self.repos.branches.get(timeline.canon_branch_id)
+                if timeline and timeline.canon_branch_id
+                else None
+            )
+            act_id = (branch.draft_act_id or branch.tip_act_id) if branch else None
+            for seat in await self.repos.seats.by_channel(channel.id):
+                out.append((seat.id, MediaView.role(seat.entity_id, channel_id=channel.id, act_id=act_id)))
+        return out
 
     async def _media_binding_changed(self, e: ev.MediaBindingChanged) -> list[FrameSpec]:
         t = _world(e.world_id)
@@ -261,7 +300,45 @@ class SseMapper:
             "old": e.old_binding_id,
             "new": e.new_binding_id,
         }
-        return [FrameSpec(t, e.name, _env(t, payload), AUTHOR_ONLY)]
+        permissions: dict[tuple[str | None, str | None], tuple[bool, bool]] = {}
+        if self.media_loader is not None:
+            common = await self.media_loader()
+            for seat_id, view in await self._media_views(e.world_id):
+                lineage = await common.lineage_for(view.act_id)
+                target_visible = (e.target_kind != "channel" or e.target_id == view.channel_id) and (
+                    e.target_kind != "act" or e.target_id in lineage
+                )
+                if e.target_kind == "fact":
+                    known = await common.known_fact_ids(e.world_id, view.channel_id, lineage, view.entity_id)
+                    target_visible = e.target_id in known
+                old_visible = (
+                    bool(e.old_binding_id)
+                    and target_visible
+                    and (e.old_knowledge_scope in (None, "common") or view.entity_id in e.old_known_by)
+                )
+                new_visible = (
+                    bool(e.new_binding_id)
+                    and target_visible
+                    and (e.new_knowledge_scope in (None, "common") or view.entity_id in e.new_known_by)
+                )
+                permissions[(seat_id, view.entity_id)] = old_visible, new_visible
+
+        def reduce(data: dict[str, Any], viewer: Viewer) -> dict[str, Any] | None:
+            if viewer.is_author:
+                return data
+            old_visible, new_visible = permissions.get((viewer.seat_id, viewer.entity_id), (False, False))
+            if not old_visible and not new_visible:
+                return None
+            return {
+                **data,
+                "payload": {
+                    **payload,
+                    "old": e.old_binding_id if old_visible else None,
+                    "new": e.new_binding_id if new_visible else None,
+                },
+            }
+
+        return [FrameSpec(t, e.name, _env(t, payload), EVERYONE, reduce)]
 
     async def _generation_changed(
         self, e: ev.GenerationProgressed | ev.GenerationSucceeded | ev.GenerationFailed | ev.GenerationCancelled

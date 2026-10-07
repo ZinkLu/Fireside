@@ -14,12 +14,12 @@ export function useWorlds() {
 }
 export function useWorld(id: string | undefined) {
   const c = useClient();
-  return useQuery({ queryKey: qk.world(id ?? ""), queryFn: () => c.GET<World>(`/worlds/${String(id)}`), enabled: Boolean(id) });
+  return useQuery({ queryKey: qk.world(id ?? "", c.options.asSeat ?? "author"), queryFn: () => c.GET<World>(`/worlds/${String(id)}`), enabled: Boolean(id) });
 }
 export function useEntities(worldId: string | undefined, kind?: string) {
   const c = useClient();
   return useQuery({
-    queryKey: qk.entities(worldId ?? "", kind),
+    queryKey: qk.entities(worldId ?? "", kind, c.options.asSeat ?? "author"),
     queryFn: () => c.GET<Entity[]>(`/worlds/${String(worldId)}/entities`, { query: { kind } }),
     enabled: Boolean(worldId),
   });
@@ -47,7 +47,7 @@ export function useGraph(worldId: string | undefined, branch: string | null, asS
 export function useMedia(worldId: string) {
   const c = useClient();
   return useQuery({
-    queryKey: qk.media(worldId),
+    queryKey: qk.media(worldId, c.options.asSeat ?? "author"),
     queryFn: async () => {
       const r = await c.GET<Page<MediaAsset> | MediaAsset[]>(`/worlds/${worldId}/media`, { query: { status: "active" } });
       return Array.isArray(r) ? r : r.items;

@@ -14,5 +14,7 @@ llm:
       cheap: "anthropic:claude-haiku-4-5"
 memory:
   prewarm: true
+  history_recall_tokens: 2048  # 历史原文补充，只用上下文余量；0关闭，不增加检索模型调用
+  history_recall_limit: 12
 insight:
   suspension_threshold: 5

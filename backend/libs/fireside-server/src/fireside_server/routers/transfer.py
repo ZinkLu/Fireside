@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, Literal
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fireside_export import ExportOptions, LlmProseGateway
 from fireside_kernel.errors import ErrorCode, PreconditionFailed
+from fireside_kernel.ids import BranchId, ExportId, ImportId, ImportItemId, WorldId
 from pydantic import BaseModel, Field
 
 from fireside_server.container import Container
@@ -45,18 +47,18 @@ router = APIRouter(tags=["transfer"])
 
 class ExportIn(BaseModel):
     kind: Literal["module", "script"]
-    world_id: str | None = None
-    branch_id: str | None = None
+    world_id: WorldId | None = None
+    branch_id: BranchId | None = None
     format: Literal["json", "bundle", "markdown", "html", "pdf", "foundry"] = "json"
     options: dict[str, Any] = Field(default_factory=dict)
 
 
 class ItemsIn(BaseModel):
-    item_ids: list[str] | None = None
+    item_ids: list[ImportItemId] | None = None
     all: bool = False
 
 
-def _submit_render(c: Container, exports: ExportService, job_id: str) -> None:
+def _submit_render(c: Container, exports: ExportService, job_id: ExportId) -> None:
     prose = LlmProseGateway(c.gateway)
 
     async def job() -> object:
@@ -84,7 +86,7 @@ async def create_export(
 
 @router.get("/exports/{export_id}", operation_id="transfer_export_get")
 async def get_export(
-    export_id: str,
+    export_id: ExportId,
     c: Container = Depends(get_container),
     exports: ExportService = Depends(export_service),
     _: View = Depends(author_view),
@@ -93,9 +95,27 @@ async def get_export(
         return j(await exports.get_export(export_id))
 
 
+@router.delete("/exports/{export_id}", status_code=204, operation_id="transfer_export_delete")
+async def delete_export(
+    export_id: ExportId,
+    c: Container = Depends(get_container),
+    exports: ExportService = Depends(export_service),
+    _: View = Depends(author_view),
+) -> Response:
+    from fireside_store import add_post_commit_hook
+
+    async def remove_artifacts() -> None:
+        await asyncio.to_thread(c.artifacts.delete_job, export_id)
+
+    async with write(c):
+        await exports.delete_export(export_id)
+        add_post_commit_hook(remove_artifacts)
+    return Response(status_code=204)
+
+
 @router.get("/exports/{export_id}/download", operation_id="transfer_download")
 async def download(
-    export_id: str,
+    export_id: ExportId,
     c: Container = Depends(get_container),
     exports: ExportService = Depends(export_service),
     _: View = Depends(author_view),
@@ -120,7 +140,7 @@ def _q(name: str) -> str:
 
 @router.get("/exports/{export_id}/preview", operation_id="transfer_preview", response_class=HTMLResponse)
 async def preview(
-    export_id: str,
+    export_id: ExportId,
     c: Container = Depends(get_container),
     exports: ExportService = Depends(export_service),
     _: View = Depends(author_view),
@@ -140,7 +160,7 @@ async def _read_upload(file: UploadFile, limit_mb: int) -> bytes:
 @router.post("/imports/module", status_code=201, operation_id="transfer_import_module")
 async def import_module(
     file: UploadFile = File(...),
-    into_world_id: str | None = Form(None),
+    into_world_id: WorldId | None = Form(None),
     c: Container = Depends(get_container),
     loader: ModuleLoaderService = Depends(module_loader_service),
     media_restore: MediaRestoreService = Depends(media_restore_service),
@@ -159,14 +179,14 @@ async def import_module(
     return {**j(res.job), "world_id": res.world_id, "hint": res.hint}
 
 
-def _submit_import(c: Container, job_id: str, kind: str) -> None:
+def _submit_import(c: Container, job_id: ImportId, kind: str) -> None:
     c.submit_import(job_id, kind)
 
 
 @router.post("/imports/rulebook", status_code=202, operation_id="transfer_import_rulebook")
 async def import_rulebook(
     file: UploadFile = File(...),
-    into_world_id: str | None = Form(None),
+    into_world_id: WorldId | None = Form(None),
     name: str | None = Form(None),
     c: Container = Depends(get_container),
     rulebooks: RulebookImportService = Depends(rulebook_import_service),
@@ -190,7 +210,7 @@ async def import_rulebook(
 @router.post("/imports/novel", status_code=202, operation_id="transfer_import_novel")
 async def import_novel(
     file: UploadFile = File(...),
-    into_world_id: str | None = Form(None),
+    into_world_id: WorldId | None = Form(None),
     name: str | None = Form(None),
     c: Container = Depends(get_container),
     rulebooks: RulebookImportService = Depends(rulebook_import_service),
@@ -216,7 +236,7 @@ async def import_novel(
 @router.post("/imports/script", status_code=202, operation_id="transfer_import_script")
 async def import_script(
     file: UploadFile = File(...),
-    world_id: str | None = Form(None),
+    world_id: WorldId | None = Form(None),
     title: str | None = Form(None),
     c: Container = Depends(get_container),
     registry: ImporterRegistry = Depends(importer_registry),
@@ -238,7 +258,7 @@ async def import_script(
 
 @router.get("/imports/{import_id}", operation_id="transfer_import_get")
 async def get_import(
-    import_id: str,
+    import_id: ImportId,
     status: Literal["proposed", "accepted", "rejected", "conflicted"] | None = None,
     kind: Literal["entity", "fact"] | None = None,
     limit: int = 100,
@@ -254,7 +274,7 @@ async def get_import(
 
 @router.post("/imports/{import_id}/accept", operation_id="transfer_accept")
 async def accept(
-    import_id: str,
+    import_id: ImportId,
     body: ItemsIn,
     c: Container = Depends(get_container),
     review: ImportReviewService = Depends(import_review_service),
@@ -266,7 +286,7 @@ async def accept(
 
 @router.post("/imports/{import_id}/reject", operation_id="transfer_reject")
 async def reject(
-    import_id: str,
+    import_id: ImportId,
     body: ItemsIn,
     c: Container = Depends(get_container),
     review: ImportReviewService = Depends(import_review_service),
@@ -278,7 +298,7 @@ async def reject(
 
 @router.post("/imports/{import_id}/resume", status_code=202, operation_id="transfer_resume")
 async def resume(
-    import_id: str,
+    import_id: ImportId,
     c: Container = Depends(get_container),
     runner: ImportRunnerService = Depends(import_runner_service),
     _: View = Depends(author_view),

@@ -12,6 +12,17 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Literal, get_args  # Any：仅开放 JSON 载荷
 
+from fireside_kernel.ids import (
+    BindingId,
+    EntityId,
+    GenerationId,
+    ImportId,
+    MediaAssetId,
+    PrincipalId,
+    StylePresetId,
+    WorldId,
+)
+
 logger = logging.getLogger(__name__)
 
 MediaKind = Literal["image", "audio"]
@@ -62,11 +73,11 @@ class MediaProvenance:
     """不可变出处。``imported`` 时 ``origin`` 携带来源文档中的原出处（不可洗白）。"""
 
     kind: MediaProvenanceKind
-    generation_id: str | None = None
+    generation_id: GenerationId | None = None
     model: str | None = None
     provider: str | None = None
     prompt_snapshot: PromptSnapshot | None = None
-    import_job_id: str | None = None
+    import_job_id: ImportId | None = None
     origin: MediaProvenance | None = None
     license_note: str | None = None
 
@@ -131,8 +142,8 @@ class MediaProvenance:
 
 @dataclass(frozen=True, kw_only=True)
 class MediaAsset:
-    id: str
-    world_id: str | None
+    id: MediaAssetId
+    world_id: WorldId | None
     kind: MediaKind
     role: MediaRole
     blob_ref: str
@@ -159,10 +170,10 @@ class MediaAsset:
 class References:
     """谁在用这个素材（``E_MEDIA_IN_USE`` 的 details）。"""
 
-    entity_avatar_ids: tuple[str, ...] = ()
-    principal_ids: tuple[str, ...] = ()
-    binding_ids: tuple[str, ...] = ()
-    style_preset_ids: tuple[str, ...] = ()
+    entity_avatar_ids: tuple[EntityId, ...] = ()
+    principal_ids: tuple[PrincipalId, ...] = ()
+    binding_ids: tuple[BindingId, ...] = ()
+    style_preset_ids: tuple[StylePresetId, ...] = ()
 
     @property
     def empty(self) -> bool:

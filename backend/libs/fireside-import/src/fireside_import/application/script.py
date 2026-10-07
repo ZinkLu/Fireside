@@ -24,6 +24,7 @@ from fireside_channel.domain.rules import ACTION_PHRASES
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import DomainError, ErrorCode, ProviderError
+from fireside_kernel.ids import ChannelId, EntityId, ImportId, SeatId, WorldId
 from fireside_kernel.repositories import TransactionScope
 from fireside_kernel.text import normalize_statement
 from fireside_timeline.domain.model import Scene
@@ -111,7 +112,7 @@ class ScriptImporter(BaseService):
         *,
         filename: str,
         title: str | None = None,
-        world_id: str | None = None,
+        world_id: WorldId | None = None,
         config: ImportConfig | None = None,
     ) -> ImportJob:
         config = config or ImportConfig()
@@ -187,7 +188,7 @@ class ScriptImporter(BaseService):
         return job
 
     # ---------------------------------------------------------------- step
-    async def step(self, job_id: str) -> bool:
+    async def step(self, job_id: ImportId) -> bool:
         job = await self.import_common_service.get_job(job_id)
         if job.status != "parsing":
             return False
@@ -227,7 +228,7 @@ class ScriptImporter(BaseService):
             await self._write(job_id, chunk, x)
         return True
 
-    async def _chunk_failed(self, job_id: str, chunk: Chunk, error: str) -> bool:
+    async def _chunk_failed(self, job_id: ImportId, chunk: Chunk, error: str) -> bool:
         async with self.transaction():
             await self.imports.mark_chunk(job_id, chunk.index, "failed", error[:500])
             cur = (await self.import_common_service.get_job(job_id)).with_stats(
@@ -239,9 +240,10 @@ class ScriptImporter(BaseService):
         return True
 
     # ---------------------------------------------------------------- write
-    async def _ensure_seat(self, job: ImportJob, names: NameIndex, seats: dict[str, str], name: str) -> str:
+    async def _ensure_seat(self, job: ImportJob, names: NameIndex, seats: dict[EntityId, SeatId], name: str) -> SeatId:
         world_id, channel_id = _job_targets(job)
-        eid = names.resolve(name)
+        resolved = names.resolve(name)
+        eid = EntityId(resolved) if resolved is not None else None
         if eid is None or names.kind_of.get(eid) != "character":
             e = await self.entity_service.create_entity(world_id, kind="character", name=name)
             names.add(e.id, e.kind, e.name, e.aliases)
@@ -252,7 +254,7 @@ class ScriptImporter(BaseService):
             seats[eid] = s.id
         return seats[eid]
 
-    async def _write(self, job_id: str, chunk: Chunk, x: SceneExtraction) -> None:
+    async def _write(self, job_id: ImportId, chunk: Chunk, x: SceneExtraction) -> None:
         job = await self.import_common_service.get_job(job_id)
         world_id, channel_id = _job_targets(job)
         if job.branch_id is None:
@@ -347,7 +349,7 @@ class ScriptImporter(BaseService):
         )
 
 
-def _job_targets(job: ImportJob) -> tuple[str, str]:
+def _job_targets(job: ImportJob) -> tuple[WorldId, ChannelId]:
     if job.world_id is None or job.channel_id is None:
         raise invalid("这次导入没有目标世界或剧本", {"job_id": job.id})
     return job.world_id, job.channel_id

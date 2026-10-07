@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from fireside_channel.domain.ports import ChannelRepository
 from fireside_ioc import BaseService
 from fireside_kernel.errors import ErrorCode, NotFound, ProviderError
+from fireside_kernel.ids import ActId
 from fireside_llm import CallContext
 from fireside_timeline.domain.ports import ActRepository
 
@@ -30,7 +31,7 @@ class SuggestService(BaseService):
     assistant: DirectionAssistant
     digest_service: DigestService
 
-    async def gather(self, act_id: str, axis: str) -> tuple[tuple[str, ...], StateDigest, CallContext]:
+    async def gather(self, act_id: ActId, axis: str) -> tuple[tuple[str, ...], StateDigest, CallContext]:
         act = await self.acts.get(act_id)
         if act is None:
             raise NotFound("act", act_id)

@@ -6,6 +6,18 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal
 
+from fireside_kernel.ids import (
+    ActId,
+    BranchId,
+    CandidateId,
+    ChannelId,
+    EventId,
+    FactId,
+    RunId,
+    SeatId,
+    SubChannelId,
+    TaskId,
+)
 from fireside_kernel.triple import Triple
 
 if TYPE_CHECKING:
@@ -55,9 +67,9 @@ class PlanOptions:
 
 @dataclass(frozen=True, kw_only=True)
 class Phase:
-    scope: str = "main"  # main | sub_channel_id
+    scope: Literal["main"] | SubChannelId = "main"  # main | sub_channel_id
     rounds: int = 2
-    seat_order: tuple[str, ...] = ()
+    seat_order: tuple[SeatId, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -89,14 +101,14 @@ class Usage:
 class Achievement:
     goal: str
     status: Literal["achieved", "partial", "missed"]
-    evidence_event_ids: tuple[str, ...] = ()
+    evidence_event_ids: tuple[EventId, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
 class Deviation:
     kind: Literal["within_direction", "outside_direction"]
     text: str
-    evidence_event_ids: tuple[str, ...] = ()
+    evidence_event_ids: tuple[EventId, ...] = ()
     disposition: Literal["keep_as_thread", "redo"] | None = None
 
 
@@ -104,11 +116,11 @@ class Deviation:
 class CandidateSketch:
     """总结里的候选快照（完整候选在 curation 的 fact_candidates 表）。"""
 
-    candidate_id: str | None = None
+    candidate_id: CandidateId | None = None
     statement: str
     structured: Triple | None = None
     gate1_reason: str = ""
-    source_event_ids: tuple[str, ...] = ()
+    source_event_ids: tuple[EventId, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -116,17 +128,17 @@ class Summary:
     achievement: tuple[Achievement, ...] = ()
     deviations: tuple[Deviation, ...] = ()
     candidates: tuple[CandidateSketch, ...] = ()
-    facts_invoked: tuple[str, ...] = ()
+    facts_invoked: tuple[FactId, ...] = ()
     model: str | None = None
     usage: Usage = field(default_factory=Usage)
 
 
 @dataclass(frozen=True, kw_only=True)
 class ActRecord:
-    act_id: str
+    act_id: ActId
     kind: ActRecordKind = "rehearsal"
     direction: Direction | None = None
-    present_seat_ids: tuple[str, ...] = ()
+    present_seat_ids: tuple[SeatId, ...] = ()
     plan: ActPlan | None = None
     summary: Summary | None = None
     usage: Usage = field(default_factory=Usage)
@@ -137,12 +149,12 @@ class ActRecord:
 class RunCursor:
     phase_index: int = 0
     round: int = 0
-    seat_id: str | None = None
+    seat_id: SeatId | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
 class Awaiting:
-    seat_id: str
+    seat_id: SeatId
     since: datetime
     options: tuple[str, ...] = ("skip", "let_agent")
     round_boundary: bool = False
@@ -157,10 +169,10 @@ class RunError:
 
 @dataclass(frozen=True, kw_only=True)
 class Run:
-    id: str
-    act_id: str
-    channel_id: str
-    branch_id: str
+    id: RunId
+    act_id: ActId
+    channel_id: ChannelId
+    branch_id: BranchId
     status: RunStatus = "queued"
     plan: ActPlan = field(default_factory=ActPlan)
     cursor: RunCursor | None = None
@@ -176,17 +188,18 @@ class Run:
 
 @dataclass(frozen=True, kw_only=True)
 class AdvanceTask:
-    id: str
-    branch_id: str
-    channel_id: str
+    id: TaskId
+    branch_id: BranchId
+    channel_id: ChannelId
     status: AdvanceStatus = "queued"
     acts_requested: int = 1
     acts_done: int = 0
-    done_act_ids: tuple[str, ...] = ()
+    done_act_ids: tuple[ActId, ...] = ()
+    run_ids: tuple[RunId, ...] = ()  # 成败都保留；预算按这些 run 与任务归因账本重算
     auto_commit: bool = True
     budget_usd_micros: int | None = None
     spent_usd_micros: int = 0
-    current_act_id: str | None = None
+    current_act_id: ActId | None = None
     error: RunError | None = None
     created_at: datetime
     updated_at: datetime

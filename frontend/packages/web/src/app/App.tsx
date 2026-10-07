@@ -27,6 +27,9 @@ const TheatrePage = lazy(() => import("../pages/TheatrePage").then((m) => ({ def
 const WorldPage = lazy(() => import("../pages/WorldPage").then((m) => ({ default: m.WorldPage })));
 const ChannelExportPage = lazy(() => import("../pages/ExportPage").then((m) => ({ default: m.ChannelExportPage })));
 const WorldExportPage = lazy(() => import("../pages/ExportPage").then((m) => ({ default: m.WorldExportPage })));
+const WorksPage = lazy(() => import("../pages/WorksPage").then((m) => ({ default: m.WorksPage })));
+const WorkPage = lazy(() => import("../pages/WorkPage").then((m) => ({ default: m.WorkPage })));
+const WorkVersionPage = lazy(() => import("../pages/WorkVersionPage").then((m) => ({ default: m.WorkVersionPage })));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -63,6 +66,9 @@ const router = createBrowserRouter([{ element: <><ScrollRestoration /><Outlet />
       },
       { path: "/settings", element: <GlobalSettingsPage /> },
       { path: "/import", element: <ImportPage /> },
+      { path: "/works", element: <WorksPage /> },
+      { path: "/works/:workId", element: <WorkPage /> },
+      { path: "/work-versions/:versionId", element: <WorkVersionPage /> },
       { path: "*", element: <NotFoundPage /> },
     ],
   },

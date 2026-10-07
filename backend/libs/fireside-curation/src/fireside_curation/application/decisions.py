@@ -10,6 +10,7 @@ from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, PreconditionFailed, ValidationError
 from fireside_kernel.events import CandidateDecided, ConflictResolved, EventCollector
+from fireside_kernel.ids import ActId, CandidateId, ConflictId
 from fireside_world.domain.model import Knowledge, Layer, Presentation, default_presentation
 
 from fireside_curation.domain.candidate import Decision, FactCandidate
@@ -55,7 +56,7 @@ class DecisionService(BaseService):
         layer: Layer | None,
         knowledge: Knowledge | None,
         presentation: Presentation | None,
-    ) -> tuple[FactCandidate, str | None, bool]:
+    ) -> tuple[FactCandidate, ActId | None, bool]:
         """把候选置为 adopted 并写决策；返回 (新候选, 迟采纳目标草稿 | None, 是否新开整理草稿)。"""
         prev = c.decision
         layer = layer or (prev.layer if prev else c.default_layer)
@@ -96,7 +97,7 @@ class DecisionService(BaseService):
 
     async def adopt(
         self,
-        candidate_id: str,
+        candidate_id: CandidateId,
         *,
         layer: Layer | None = None,
         knowledge: Knowledge | None = None,
@@ -120,7 +121,7 @@ class DecisionService(BaseService):
         )
         return AdoptResult(candidate=c2, draft_act_id=draft_act_id, draft_opened=opened)
 
-    async def discard(self, candidate_id: str) -> FactCandidate:
+    async def discard(self, candidate_id: CandidateId) -> FactCandidate:
         """丢弃；该候选尚未裁决的冲突一并按"保留原来的"了结。"""
         c = await self.curation_common_service.get_candidate(candidate_id)
         logger.info("discard candidate=%s status=%s", candidate_id, c.status)
@@ -144,7 +145,7 @@ class DecisionService(BaseService):
         )
         return c2
 
-    async def resolve(self, conflict_id: str, choice: str) -> ResolveResult:
+    async def resolve(self, conflict_id: ConflictId, choice: str) -> ResolveResult:
         """keep_existing / take_new / both_as_claim / both_hold（仅语义冲突）。已裁决 → E_CONFLICT_RESOLVED。"""
         k = await self.curation_common_service.get_conflict(conflict_id)
         logger.info("resolve conflict=%s kind=%s choice=%s", conflict_id, k.kind, choice)
@@ -158,7 +159,7 @@ class DecisionService(BaseService):
         _check_undecided(c)
         now = self.clock.now()
         k2: Conflict = replace(k, status="resolved", resolution=Resolution(choice=choice, resolved_at=now))
-        draft_act_id: str | None = None
+        draft_act_id: ActId | None = None
         opened = False
         await self.conflicts.save(k2)  # 先了结本条，_decide 内的结构冲突检查看到的是最新状态
         if choice in ("take_new", "both_hold"):

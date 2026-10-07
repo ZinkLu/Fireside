@@ -8,6 +8,8 @@ import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from fireside_kernel.ids import EntityId
+
 _SENTENCE_END = "。．.！!？?"
 _WS = re.compile(r"\s+")
 
@@ -38,7 +40,7 @@ def sha256_hex(data: bytes | str) -> str:
 
 @dataclass(frozen=True)
 class Mention:
-    entity_id: str
+    entity_id: EntityId
     start: int
     end: int
     surface: str
@@ -48,7 +50,7 @@ def _is_latin_word(s: str) -> bool:
     return all(c.isascii() and (c.isalnum() or c in " -'_") for c in s)
 
 
-def find_mentions(text: str, lexicon: Mapping[str, str], *, min_len: int = 1) -> list[Mention]:
+def find_mentions(text: str, lexicon: Mapping[str, EntityId], *, min_len: int = 1) -> list[Mention]:
     """在 ``text`` 中找词表表面形式（name / alias → entity_id）。
 
     - 长度降序做最长匹配，重叠时取最长、同长取先出现；

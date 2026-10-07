@@ -10,7 +10,7 @@ from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import NotFound, ValidationError
 from fireside_kernel.events import EventCollector, FactCreated, FactTerminated
-from fireside_kernel.ids import new_fact_id, new_termination_id
+from fireside_kernel.ids import ActId, FactId, WorldId, new_fact_id, new_termination_id
 from fireside_kernel.triple import Triple, validate_triple_shape
 
 from fireside_world.domain.model import (
@@ -54,13 +54,13 @@ class FactService(BaseService):
     worlds: WorldRepository
     collector: EventCollector
 
-    async def get_fact(self, fact_id: str) -> Fact:
+    async def get_fact(self, fact_id: FactId) -> Fact:
         f = await self.facts.get(fact_id)
         if f is None:
             raise NotFound("fact", fact_id)
         return f
 
-    async def _validate_knowledge(self, world_id: str, k: Knowledge) -> Knowledge:
+    async def _validate_knowledge(self, world_id: WorldId, k: Knowledge) -> Knowledge:
         if k.scope == "common":
             if k.known_by:
                 raise ValidationError("公共知识不需要列出知晓者", {"known_by": list(k.known_by)})
@@ -138,7 +138,7 @@ class FactService(BaseService):
 
     async def create_handwritten_fact(
         self,
-        world_id: str,
+        world_id: WorldId,
         *,
         statement: str,
         structured: Triple | None = None,
@@ -165,9 +165,9 @@ class FactService(BaseService):
 
     async def terminate_fact(
         self,
-        fact_id: str,
+        fact_id: FactId,
         *,
-        act_id: str | None,
+        act_id: ActId | None,
         cause: TerminationCause,
         cause_ref: str | None = None,
         note: str | None = None,
@@ -200,11 +200,11 @@ class FactService(BaseService):
 
     async def revise_fact(
         self,
-        fact_id: str,
+        fact_id: FactId,
         *,
         statement: str,
         structured: Triple | None = None,
-        at_draft_act: str | None = None,
+        at_draft_act: ActId | None = None,
         registry: PredicateRegistry = DEFAULT_REGISTRY,
     ) -> Fact:
         old = await self.get_fact(fact_id)
@@ -234,7 +234,7 @@ class FactService(BaseService):
         logger.info("fact revised old=%s new=%s", old.id, new.id)
         return new
 
-    async def retract_fact(self, fact_id: str, *, note: str | None = None) -> FactTermination:
+    async def retract_fact(self, fact_id: FactId, *, note: str | None = None) -> FactTermination:
         await self.get_fact(fact_id)
         for t in await self.terminations.for_facts([fact_id]):
             if t.act_id is None:
@@ -244,7 +244,7 @@ class FactService(BaseService):
 
     async def patch_knowledge(
         self,
-        fact_id: str,
+        fact_id: FactId,
         *,
         knowledge: Knowledge | None = None,
         presentation: Presentation | None = None,

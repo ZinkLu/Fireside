@@ -5,12 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from fireside_kernel.ids import EventId
+
 OocTag = Literal["stuck", "bored", "confused", "meta"]
 OOC_TAGS: frozenset[str] = frozenset({"stuck", "bored", "confused", "meta"})
 
 
 @dataclass(frozen=True, kw_only=True)
 class OocSignal:
-    event_id: str
+    event_id: EventId
     tag: OocTag
     quote: str

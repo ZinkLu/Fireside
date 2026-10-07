@@ -91,7 +91,7 @@ async def inner_monologue(ctx: RunContext[TurnDeps], about: str) -> str:
 
 
 async def recall(ctx: RunContext[TurnDeps], query: str) -> list[str] | str:
-    """回想你亲历过、听到过的事里与 query 有关的片段（只有你在场时发生的事）。"""
+    """检索你可见的历史片段中与 query 有关的原文；台词是人物当时的说法，不等于已核实的事实。"""
     deps = ctx.deps
 
     async def run() -> list[str]:
@@ -115,7 +115,7 @@ async def what_i_know_about(ctx: RunContext[TurnDeps], name: str) -> list[str] |
 
 
 async def look_around(ctx: RunContext[TurnDeps]) -> str:
-    """看看四周：现在是什么场合、谁在场。"""
+    """查看当前交流范围与本幕登记的参与角色；不判断人物位置或谁能听见。"""
     deps = ctx.deps
 
     async def run() -> str:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Protocol
 
+from fireside_kernel.ids import ChannelId
 from fireside_kernel.repositories import Repositories
 
 from fireside_llm.types import UsageAggregate, UsageQuery, UsageRecord
@@ -15,7 +16,7 @@ class UsageRepository(Protocol):
 
     async def aggregate(self, query: UsageQuery) -> UsageAggregate: ...
 
-    async def recent_by_purpose(self, purpose: str, channel_id: str | None, limit: int) -> list[UsageRecord]: ...
+    async def recent_by_purpose(self, purpose: str, channel_id: ChannelId | None, limit: int) -> list[UsageRecord]: ...
 
     async def list(self, query: UsageQuery, *, limit: int = 100) -> list[UsageRecord]: ...
 

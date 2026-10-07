@@ -17,6 +17,8 @@ from fireside_memory.config import MemoryConfig
 from fireside_memory.domain.budget import Budget, FillResult, fill_budget
 from fireside_memory.domain.context import (
     FactView,
+    HistoryExcerpt,
+    HistoryRecall,
     HydratedContext,
     HydrationEstimate,
     HydrationMeta,
@@ -54,6 +56,8 @@ __all__ = [
     "GatewayEmbedder",
     "GatewayMonologuer",
     "GatewayTokenCounter",
+    "HistoryExcerpt",
+    "HistoryRecall",
     "HydratedContext",
     "HydrationEstimate",
     "HydrationMeta",

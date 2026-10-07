@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, Depends
 from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
+from fireside_kernel.ids import ActId, BranchId, ChannelId, WorldId
 from fireside_llm import ModelDefaults, UsageQuery
 from fireside_llm.settings import ProviderUpdate
 from fireside_mediagen.config import MediaRoutingConfig
@@ -15,7 +17,7 @@ from fireside_mediagen.routing import MediaRoutingPolicy
 from pydantic import BaseModel, Field
 from pydantic import ValidationError as PydanticValidationError
 
-from fireside_server.config import PreferencesConfig
+from fireside_server.config import PreferencesConfig, save_provider_settings
 from fireside_server.container import Container
 from fireside_server.deps import View, author_view, get_container, read, view_resolver_service, write
 from fireside_server.dto import j
@@ -55,16 +57,21 @@ async def media_models(
 
 @router.get("/settings/providers", operation_id="settings_providers")
 async def get_providers(c: Container = Depends(get_container), _: View = Depends(author_view)) -> dict[str, Any]:
-    """文本与媒体提供方合并列出；同名合并，``kinds`` 标注（GET 只回掩码）。"""
+    """同名同端点合并；不同端点按类型保留，避免保存媒体配置覆盖文字端点。"""
     text = _dump(c.gateway.settings.get_masked())
     media = _dump(c.media_gateway.settings.get_masked())
-    merged: dict[str, dict[str, Any]] = {}
+    merged: dict[tuple[str, str], dict[str, Any]] = {}
     for kind, view in (("text", text), ("media", media)):
         for p in view.get("providers", []):
             name = p.get("name")
-            cur = merged.setdefault(name, {**p, "kinds": []})
+            endpoint = (p.get("base_url") or "").rstrip("/")
+            cur = merged.setdefault((name, endpoint), {**p, "kinds": []})
             cur["kinds"].append(kind)
+            if p.get("has_key") and not cur.get("has_key"):
+                cur["key_masked"], cur["key_source"] = p.get("key_masked"), p.get("key_source")
             cur["has_key"] = bool(cur.get("has_key") or p.get("has_key"))
+            if cur.get("kind") == "openai_compatible" and p.get("kind") not in ("openai_compatible", "comfyui"):
+                cur["kind"] = p.get("kind")
     return {"providers": list(merged.values())}
 
 
@@ -96,36 +103,62 @@ async def put_providers(
     if not isinstance(providers, list) or not providers:
         raise ValidationError("请提供至少一项服务配置")
     current = await get_providers(c, _)
-    existing_kinds = {p["name"]: p["kinds"] for p in current["providers"]}
+    existing_kinds: dict[str, list[str]] = {}
+    for provider in current["providers"]:
+        known = existing_kinds.setdefault(provider["name"], [])
+        known.extend(kind for kind in provider["kinds"] if kind not in known)
     # 先校验整个请求，再写入；异常中不回显请求体，避免泄漏明文密钥。
     updates = [_provider_update(provider, existing_kinds) for provider in providers]
-    for name, kinds, clean in updates:
-        update = {"providers": {name: clean}}
-        if "text" in kinds:
-            c.gateway.settings.put(update)
-        if "media" in kinds:
-            c.media_gateway.settings.put(update)
+    async with c.provider_settings_lock:
+        for name, kinds, clean in updates:
+            update = {"providers": {name: clean}}
+            if "text" in kinds:
+                c.gateway.settings.put(update)
+            if "media" in kinds:
+                c.media_gateway.settings.put(update)
+            # Same-name services share a SecretsStore key. Refresh the other
+            # adapter's credentials without copying this row's endpoint to it.
+            secret_update = {key: clean[key] for key in ("api_key", "clear_key") if key in clean}
+            if secret_update:
+                shared_update = {"providers": {name: secret_update}}
+                known = existing_kinds.get(name, [])
+                if "text" in known and "text" not in kinds:
+                    c.gateway.settings.put(shared_update)
+                if "media" in known and "media" not in kinds:
+                    c.media_gateway.settings.put(shared_update)
+        await asyncio.to_thread(save_provider_settings, c.config)
     logger.info("provider settings updated for %s", [name for name, _, _ in updates])
     return await get_providers(c, View(principal_id=None, is_guest=False, is_author=True))
 
 
 @router.post("/settings/providers/{name}/test", operation_id="settings_providers_test")
 async def test_provider(
-    name: str, c: Container = Depends(get_container), _: View = Depends(author_view)
+    name: str,
+    kind: Literal["text", "media"] | None = None,
+    c: Container = Depends(get_container),
+    _: View = Depends(author_view),
 ) -> dict[str, Any]:
     results: dict[str, Any] = {}
-    for kind, svc in (("text", c.gateway.settings), ("media", c.media_gateway.settings)):
+    for service_kind, svc in (("text", c.gateway.settings), ("media", c.media_gateway.settings)):
+        if kind is not None and service_kind != kind:
+            continue
         try:
-            results[kind] = _dump(await svc.test(name))
+            results[service_kind] = _dump(await svc.test(name))
         except Exception as exc:  # noqa: BLE001 - 未登记的提供方
-            logger.debug("provider test %s/%s failed: %s", kind, name, exc)
+            logger.debug("provider test %s/%s failed: %s", service_kind, name, exc)
     tested = [k for k, v in results.items() if v]
     ok = any(v.get("ok") for v in results.values() if isinstance(v, dict))
     if not ok:
         detail = next((v.get("detail") for v in results.values() if isinstance(v, dict)), "unreachable")
         raise ProviderError(ErrorCode.E_PROVIDER_UNAVAILABLE, "连不上这个服务", provider=name, detail=detail)
     first = next(v for v in results.values() if isinstance(v, dict) and v.get("ok"))
-    return {"ok": True, "latency_ms": first.get("latency_ms"), "detail": first.get("detail"), "kinds_tested": tested}
+    return {
+        "ok": True,
+        "latency_ms": first.get("latency_ms"),
+        "detail": first.get("detail"),
+        "kinds_tested": tested,
+        "results": results,
+    }
 
 
 def apply_media_routing(c: Container, data: dict[str, Any]) -> None:
@@ -251,10 +284,10 @@ async def policy(c: Container = Depends(get_container)) -> dict[str, Any]:
 
 @router.get("/usage", operation_id="settings_usage")
 async def usage(
-    channel: str | None = None,
-    branch: str | None = None,
-    act: str | None = None,
-    world: str | None = None,
+    channel: ChannelId | None = None,
+    branch: BranchId | None = None,
+    act: ActId | None = None,
+    world: WorldId | None = None,
     job: str | None = None,
     modality: Literal["text", "image", "audio", "embedding"] | None = None,
     period: str | None = None,

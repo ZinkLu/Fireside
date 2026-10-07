@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Final, Literal
 
 from fireside_kernel.errors import ValidationError
+from fireside_kernel.ids import EntityId, EventId, SeatId
 
 Critical = Literal["none", "success", "failure"]
 Reveal = Literal["outcome_only", "margin_band", "numbers"]
@@ -41,12 +42,12 @@ def _validate_difficulty(d: object) -> None:
 
 @dataclass(frozen=True, kw_only=True)
 class CheckRequest:
-    actor_seat_id: str
+    actor_seat_id: SeatId
     skill: str
     intent: str
     difficulty: int | str | None = None
     modifiers: tuple[Modifier, ...] = ()
-    target_entity_id: str | None = None
+    target_entity_id: EntityId | None = None
 
     def validate(self) -> None:
         if not self.actor_seat_id:
@@ -85,5 +86,5 @@ class CheckResult:
 @dataclass(frozen=True, kw_only=True)
 class Adjudication:
     result: CheckResult
-    process_event_id: str
-    result_event_id: str
+    process_event_id: EventId
+    result_event_id: EventId

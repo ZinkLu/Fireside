@@ -27,7 +27,16 @@ from fireside_kernel.events import (
     GenerationSucceeded,
     MediaAssetCreated,
 )
-from fireside_kernel.ids import new_generation_id, new_media_asset_id
+from fireside_kernel.ids import (
+    ActId,
+    EntityId,
+    GenerationId,
+    MediaAssetId,
+    StylePresetId,
+    WorldId,
+    new_generation_id,
+    new_media_asset_id,
+)
 from fireside_kernel.paging import Page
 from fireside_mediagen.types import GeneratedBlob, MediaCallContext, MediaQuote, Progress, ReferenceInput
 from fireside_world.domain.ports import WorldRepository
@@ -45,8 +54,9 @@ from fireside_media.domain.generation import (
     PromptDraft,
     modality_of,
 )
-from fireside_media.domain.policy import IMAGE_MIMES, sniff_mime
+from fireside_media.domain.policy import AUDIO_MIMES, IMAGE_MIMES, sniff_mime
 from fireside_media.domain.ports import (
+    AudioProbe,
     GenerationJobRepository,
     ImageProbe,
     MediaAssetRepository,
@@ -71,8 +81,8 @@ def _check_purpose(purpose: str) -> MediaPurposeName:
 
 
 def _quote_ctx(
-    world_id: str,
-    job_id: str | None,
+    world_id: WorldId,
+    job_id: GenerationId | None,
     model: str | None,
     style: StylePreset | None,
     draft: PromptDraft | None = None,
@@ -80,12 +90,12 @@ def _quote_ctx(
 ) -> MediaCallContext:
     entity_id = bind_to.entity_id if bind_to else None
     if entity_id is None and bind_to and bind_to.target and bind_to.target.kind == "entity":
-        entity_id = bind_to.target.id
+        entity_id = EntityId(bind_to.target.id)
     if entity_id is None and draft and draft.sources.entity_ids:
         entity_id = draft.sources.entity_ids[0]
     act_id = draft.sources.act_id if draft else None
     if act_id is None and bind_to and bind_to.target and bind_to.target.kind == "act":
-        act_id = bind_to.target.id
+        act_id = ActId(bind_to.target.id)
     return gen_types.make_ctx(
         world_id=world_id,
         job_id=job_id,
@@ -172,9 +182,12 @@ class _Stored:
     out: GeneratedBlob
     info: BlobInfo
     mime: str
+    duration_ms: int | None
 
 
-def _persist_output(blobs: BlobStore, image_probe: ImageProbe, data: bytes, mime: str, job_id: str) -> BlobInfo:
+def _persist_output(
+    blobs: BlobStore, image_probe: ImageProbe, data: bytes, mime: str, job_id: GenerationId
+) -> BlobInfo:
     """去元数据（Pillow）+ 落盘（文件 IO）：阻塞，在线程里跑。"""
     if mime in IMAGE_MIMES:
         try:
@@ -198,40 +211,50 @@ class GenerationService(BaseService):
     quoter: MediaQuoteEstimator
     blobs: BlobStore
     image_probe: ImageProbe
+    audio_probe: AudioProbe
     config: MediaConfig
     media_binding_service: MediaBindingService
     media_compose_service: MediaComposeService
 
-    async def _job_or_404(self, job_id: str) -> GenerationJob:
+    async def _job_or_404(self, job_id: GenerationId) -> GenerationJob:
         j = await self.generations.get(job_id)
         if j is None:
             raise NotFound("generation", job_id, "生成作业不存在")
         return j
 
-    async def get_generation(self, job_id: str) -> GenerationJob:
+    async def get_generation(self, job_id: GenerationId) -> GenerationJob:
         return await self._job_or_404(job_id)
 
     async def list_generations(
-        self, world_id: str, *, status: str | None = None, cursor: str | None = None, limit: int = 50
+        self, world_id: WorldId, *, status: str | None = None, cursor: str | None = None, limit: int = 50
     ) -> Page[GenerationJob]:
         return await self.generations.list(world_id, status=status, cursor=cursor, limit=max(1, min(limit, 200)))
 
     async def quote_generation(
         self,
         *,
-        world_id: str,
+        world_id: WorldId,
         purpose: str,
+        prompt: GenPrompt | Mapping[str, object] | None = None,
         options: Mapping[str, object] | None = None,
         count: int = 1,
-        style_preset_id: str | None = None,
+        style_preset_id: StylePresetId | None = None,
         model: str | None = None,
     ) -> MediaQuote:
         """透传 ``mediagen.quote``（零模型调用），解析画风的钉定模型与缺省参数。"""
         _check_purpose(purpose)
-        style = await self.media_compose_service.resolve_style(world_id, style_preset_id)
+        style = (
+            await self.media_compose_service.resolve_style(world_id, style_preset_id)
+            if purpose != "voice" or style_preset_id is not None
+            else None
+        )
         opts = merge_options(style, options)
         q = await self.quoter.quote(
-            gen_types.purpose_value(purpose), opts, count, _quote_ctx(world_id, None, model, style)
+            gen_types.purpose_value(purpose),
+            opts,
+            count,
+            _quote_ctx(world_id, None, model, style),
+            characters=len(GenPrompt.from_dict(prompt).text) if prompt is not None else None,
         )
         logger.info(
             "quote_generation world=%s purpose=%s count=%d model=%s",
@@ -242,7 +265,7 @@ class GenerationService(BaseService):
         )
         return q
 
-    async def _check_active_limit(self, world_id: str) -> None:
+    async def _check_active_limit(self, world_id: WorldId) -> None:
         active = await self.generations.active_count(world_id)
         if active >= self.config.max_active_generations:
             logger.warning("generation limit reached world=%s active=%d", world_id, active)
@@ -252,7 +275,7 @@ class GenerationService(BaseService):
                 {"active": active, "limit": self.config.max_active_generations},
             )
 
-    async def _check_bind_to(self, bt: BindTo | None, purpose: str, world_id: str) -> None:
+    async def _check_bind_to(self, bt: BindTo | None, purpose: str, world_id: WorldId) -> None:
         """生成后自动绑定的目标须在本世界；画像不自动绑定。"""
         if bt is None or bt.target is None or not bt.slot:
             return
@@ -264,11 +287,11 @@ class GenerationService(BaseService):
     async def create_generation(
         self,
         *,
-        world_id: str,
+        world_id: WorldId,
         purpose: str,
         prompt: GenPrompt | Mapping[str, object],
         draft: PromptDraft | Mapping[str, object] | None = None,
-        style_preset_id: str | None = None,
+        style_preset_id: StylePresetId | None = None,
         model: str | None = None,
         options: Mapping[str, object] | None = None,
         count: int = 1,
@@ -291,7 +314,11 @@ class GenerationService(BaseService):
         if count < 1 or count > self.config.max_count:
             raise ValidationError("张数超出范围", {"count": count, "max": self.config.max_count})
         await self._check_active_limit(world_id)
-        style = await self.media_compose_service.resolve_style(world_id, style_preset_id)
+        style = (
+            await self.media_compose_service.resolve_style(world_id, style_preset_id)
+            if purpose != "voice" or style_preset_id is not None
+            else None
+        )
         d = PromptDraft.from_dict(draft) if isinstance(draft, Mapping) else draft
         if d is not None and d.text.strip() != p.text.strip():
             d = replace(d, user_edited=True)
@@ -300,7 +327,11 @@ class GenerationService(BaseService):
         opts = merge_options(style, options)
         job_id = new_generation_id()
         quoted = await self.quoter.quote(
-            gen_types.purpose_value(purpose), opts, count, _quote_ctx(world_id, job_id, model, style, d, bt)
+            gen_types.purpose_value(purpose),
+            opts,
+            count,
+            _quote_ctx(world_id, job_id, model, style, d, bt),
+            characters=len(p.text),
         )
         quote = gen_types.as_plain_dict(quoted)
         now = self.clock.now()
@@ -328,7 +359,7 @@ class GenerationService(BaseService):
         logger.info("generation queued job=%s world=%s purpose=%s count=%d", job.id, world_id, purpose, count)
         return job
 
-    async def cancel_generation(self, job_id: str) -> GenerationJob:
+    async def cancel_generation(self, job_id: GenerationId) -> GenerationJob:
         j = await self._job_or_404(job_id)
         if j.status == "cancelled":
             return j
@@ -338,9 +369,9 @@ class GenerationService(BaseService):
         logger.info("generation cancelled job=%s (was %s)", job_id, j.status)
         return out
 
-    async def recover_interrupted(self) -> list[str]:
+    async def recover_interrupted(self) -> list[GenerationId]:
         """进程启动时：``queued / running`` → ``failed(E_INTERRUPTED)``（§2.4）。"""
-        out: list[str] = []
+        out: list[GenerationId] = []
         now = self.clock.now()
         for j in await self.generations.active():
             await self.generations.update(
@@ -357,7 +388,7 @@ class GenerationService(BaseService):
     # ------------------------------------------------------------------ 运行
     async def _finish_failed(
         self,
-        job_id: str,
+        job_id: GenerationId,
         *,
         code: str,
         message: str,
@@ -383,7 +414,7 @@ class GenerationService(BaseService):
         logger.info("generation job=%s → %s (%s)", job_id, out.status, code)
         return out
 
-    async def _start(self, job_id: str) -> _Started | GenerationJob:
+    async def _start(self, job_id: GenerationId) -> _Started | GenerationJob:
         """短写事务：queued → running，顺便读画风与参考图。作业不是 queued 时原样返回（幂等）。"""
         async with self.transaction():
             job = await self.generations.get(job_id)
@@ -400,7 +431,7 @@ class GenerationService(BaseService):
                 )
             )
             style = await self.style_presets.get(job.style_preset_id) if job.style_preset_id else None
-            if style is None and job.style_preset_id is None:
+            if style is None and job.style_preset_id is None and job.purpose != "voice":
                 style = await self.style_presets.default_for(job.world_id)
             refs = tuple(await self.media_assets.by_ids(style.reference_asset_ids)) if style else ()
         logger.info("generation started job=%s world=%s purpose=%s", job.id, job.world_id, job.purpose)
@@ -442,14 +473,20 @@ class GenerationService(BaseService):
                 )
                 continue
             info = await asyncio.to_thread(_persist_output, self.blobs, self.image_probe, out.data, mime, job.id)
-            stored.append(_Stored(out=out, info=info, mime=mime))
+            duration_ms = out.duration_ms
+            if mime in AUDIO_MIMES and duration_ms is None:
+                try:
+                    _, duration_ms = await asyncio.to_thread(self.audio_probe.probe, out.data)
+                except Exception:  # noqa: BLE001 - Metadata failure must not discard an already delivered asset.
+                    logger.warning("audio duration probe failed for job=%s output=%d", job.id, i, exc_info=True)
+            stored.append(_Stored(out=out, info=info, mime=mime, duration_ms=duration_ms))
         logger.debug("generation job=%s stored %d of %d output(s)", job.id, len(stored), len(outputs))
         return stored
 
     async def run_generation(
         self,
         *,
-        job_id: str,
+        job_id: GenerationId,
         timeout_s: float | None = None,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> GenerationJob | None:
@@ -566,7 +603,7 @@ class GenerationService(BaseService):
                 )
                 return cur
             now = self.clock.now()
-            asset_ids: list[str] = []
+            asset_ids: list[MediaAssetId] = []
             for i, st in enumerate(stored):
                 seed = st.out.seed
                 a = MediaAsset(
@@ -579,7 +616,7 @@ class GenerationService(BaseService):
                     size_bytes=st.info.size_bytes,
                     width=st.out.width,
                     height=st.out.height,
-                    duration_ms=st.out.duration_ms,
+                    duration_ms=st.duration_ms,
                     title=f"{job.title_hint} · {i + 1}" if len(stored) > 1 else job.title_hint,
                     provenance=MediaProvenance(
                         kind="generated",
