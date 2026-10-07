@@ -35,8 +35,8 @@
 
 | 内容 | 位置 | 说明 |
 |---|---|---|
-| 数据目录 | `$FIRESIDE_HOME`，缺省 `~/.fireside/` | 含 `fireside.db`、`blobs/`（素材，内容寻址：`sha256/<ab>/<cd>/<hex>`、`derived/`、`tmp/`）、`exports/`、`imports/`、`comfyui/`（本地生成工作流模板）、`logs/`。**备份 = `fireside.db` + `blobs/`**；设置页"数据在哪"两者都列 |
-| 配置 | `$FIRESIDE_HOME/config.yaml`、`config.d/*.yaml`、`./config/*.yaml`（或 `-c` / `FIRESIDE_CONFIG` 指定） | Dynaconf 按顺序合并，Pydantic 校验；含端点与策略。模型缺省、Agent 模板等界面设置存 SQLite |
+| 数据目录 | `$FIRESIDE_HOME`，缺省 `~/.fireside/` | 含 `fireside.db`、`blobs/`（素材，内容寻址：`sha256/<ab>/<cd>/<hex>`、`derived/`、`tmp/`）、`exports/`、`imports/`、`comfyui/`（本地生成工作流模板）、`logs/`。另含 `publications/` 固定作品快照。完整工作空间备份同时收集数据库、blobs、imports、exports、publications 并校验引用与哈希；单独 DB 备份不包含这些文件 |
+| 配置 | `$FIRESIDE_HOME/config.yaml`、`config.d/*.yaml`、`./config/*.yaml`（或 `-c` / `FIRESIDE_CONFIG` 指定） | Dynaconf 按顺序合并，Pydantic 校验；含端点与策略。模型缺省、Agent 模板等界面设置存 SQLite；设置页保存的文本/媒体端点分别原子写入 `$FIRESIDE_HOME/provider-settings.yaml` 并在重启后加载，环境/显式覆盖仍优先 |
 | 密钥 | `$FIRESIDE_HOME/secrets.yaml`（权限 0600）；OS keychain 后端尚未实现 | API 永不回传明文，只回传掩码与"实测可用"状态 |
 | 环境变量 | `FIRESIDE_<SECTION>__<KEY>` 覆盖配置（如 `FIRESIDE_SERVER__PORT`）；`ANTHROPIC_API_KEY` 等被识别为提供方密钥 | 便于容器 / CI |
 | 策略开关 | `policy.import_allow_pdf = false`（官方发行版缺省关，PRD §12.4）；`policy.parallel_limit = 2`；`policy.quote_before_run = true`；`policy.trpg_enabled`（里程碑门）；`policy.media_generation_enabled = true`（安装级：关掉即整套安装不含任何 AI 生成图像 / 音频入口，上传与绑定不受影响；给"零 AI 美术"立场的用户一个开关）；`media.max_upload_mb = 50`；`media.max_active_generations = 2` | 前端读 `GET /settings/policy` 决定入口是否显示。**优先级**：`ChannelSettings` 中同名字段若被显式设置则覆盖 `policy` 的缺省值；`allow_pdf` 与 `trpg_enabled` 是安装级开关，channel 不可覆盖 |
@@ -47,14 +47,14 @@
 
 - 事务边界在组合层（`@transaction` / `transaction_scope()`，会话在 contextvar 里，D-056）；用例不开 / 不提交事务。写事务 `BEGIN IMMEDIATE` 避免 SQLite 写锁升级死锁；模型调用不得发生在写事务内。
 - 后台任务在自己的事务边界内分步提交（每回合一事务），失败回滚按 run 的 seq 区间删除（草稿幕事件可删；定稿幕触发器禁止）。
-- 每 branch 一个活动 run（`04-architecture.md §5.2`）。
+- 每 branch 一个活动 run（`04-architecture.md §5.2`）；`DatabaseProcessLock` 按规范化数据库路径阻止同库的第二个服务/恢复进程。通用 `TaskRunner` 句柄仍在内存，持久状态由 run / import / export / generation 等资源各自恢复。
 
 ## 7. 缓存
 
 | 缓存 | 键 | 失效 |
 |---|---|---|
-| 段蒸馏 | `(act_id, sub_channel_id \| main, model, prompt_version)` | 草稿幕：键追加事件内容哈希；定稿幕：永不 |
-| 独白 | `(蒸馏键, entity_id)` | 同上 |
+| 段蒸馏 | `(act_id, sub_channel_id \| main, model, prompt_version, content_hash)` | 草稿/定稿签名分离；内容、事件语义或提示版本变化时换键 |
+| 独白 | `(蒸馏键, entity_id, model, prompt_version)` | 版本还含输出额度；同输入复用，额度或语义变化时重算 |
 | 嵌入 | `(text_hash, model)` | 永不 |
 | 图 / 对照 / 诊断 | `(branch_tip_act_id, 查询参数)` | tip 前移即换键 |
 | 报价基线 | 按 purpose 的滑动平均 | 滚动更新 |

@@ -14,7 +14,7 @@ type AsSeat = (SeatId & {}) | 'author'; // SeatId 当前是 string 别名。
 type LineStyle = 'ink' | 'indigo' | 'dashed';
 ```
 
-当前导出：`terms`、`canSee`、`asSeatOf`、`lineagePath`、`lineageIndex`、`layoutTrackGraph`、`lineStyleOf`、`insertEventIntoScreen`、`removeRunEvents`、`formatMoney`、`formatQuote`、`formatUsageCost`、`formatChars`、`looksLikeDialogue`、`actDepthLabel`、`chineseNumeral`，以及 Agent 角色工具集合。没有原草图中的 `buildScreenBlocks`、TrackFoldedNode 或独立 types.ts；稿纸分组目前位于 web 的 ScriptPaper。
+主要导出：`terms`、`canSee`、`asSeatOf`、`lineagePath`、`lineageIndex`、`layoutTrackGraph`、`foldTrackNodes`、`adjacentTrackNode`、`lineStyleOf`、`insertEventIntoScreen`、`insertEventsIntoScreen`、`removeRunEvents`、金额/文字格式函数，以及 Agent 角色工具集合。没有原草图中的 `buildScreenBlocks` 或独立 TrackFoldedNode 类型；折叠信息使用节点的 `fold` 字段，稿纸分组位于 web 的 ScriptPaper。
 
 ## 2. 术语与文案边界
 
@@ -32,13 +32,15 @@ src/
 ├── capabilities.ts
 ├── lineage.ts
 ├── track-graph.ts
+├── trackFold.ts
+├── trackFold.test.mjs
 ├── screen.ts
 ├── money.ts
 ├── money.test.mjs
 └── text.ts
 ```
 
-## 4. 纯函数行为与待补算法
+## 4. 纯函数行为与覆盖边界
 
 ### 4.1 血统
 
@@ -51,18 +53,20 @@ lineage 工具按 parent_act_id 回溯血统，供当前线事件与幕顺序使
 1. 排除 discarded 幕、建父子索引，记录缺父的 warning。
 2. 以父链重算深度；从正传 draft/tip 回溯，正传血统占第 0 列。
 3. 其他幕按原 branch_id 分组，以深度区间排序并贪心分配列；同列相邻区间留一行间隔。
-4. 每幕生成一个 TrackActNode，包含原 act、col/row、depthLabel、canon/draft/tip/fork/key 标记和线型；父子生成边。
+4. 每幕生成一个 TrackActNode，包含原 act、col/row、depthLabel、canon/draft/tip/fork/key 标记和线型；父子生成边。分岔也作为不可折叠的关键节点。
 5. 正传为 ink，活动平行线为 indigo，abandoned 为 dashed；布局不调用模型或随机数。
 
-**未实现的原设计目标**：minFoldRun、pinnedActIds、expandedNodeIds 和 TrackFoldedNode。需要折叠时，应只合并同列父子相连、已定稿且非 key/fork/tip/draft/pinned 的极大连续段；分支首幕保持可见，折叠 id 使用稳定的首幕 ID，展开后恢复幕节点。当前 LinesPage 全量排布，不得把“有轨道图”记为已通过折叠验收。
+6. `foldTrackNodes` 合并同列、父子直接相连的至少 3 个连续非 key/fork/tip/draft 过场；折叠 ID 使用首幕 ID，边重映射到可见节点并去重，空行压缩。每条过场的首幕仍可见；展开 ID 集或单个 focus 幕使对应段恢复原节点。LinesPage 的 `?focus=` 展开、滚动与键盘聚焦依此执行，方向键通过 `adjacentTrackNode` 空间导航。
 
-保留确定性、正传列、单节点归属、父子边向后、孤儿/环边界、200 幕性能与折叠不吞重要节点的验收。当前没有这些属性测试，不能以 money 测试覆盖代替。
+没有可配置 minFoldRun 或多 pinnedActIds 参数；当前策略是固定 3 幕阈值与单一 focus。节点内 `fold: {ids, expanded}` 替代独立 TrackFoldedNode，并保留原幕属性和入口。
+
+`trackFold.test.mjs` 覆盖小链折叠/展开及方向键，还有 200 幕/5 分支的单节点归属、连接、正传/废弃线型、分岔/关键幕/tip/draft 保留、focus 和确定性。25 次本机布局采样 p95 约 0.32ms，预算 50ms。尚未建立 1000 例随机树属性测试或完整孤儿/环边界回归，这些仍是保留的覆盖目标。
 
 ### 4.3 稿纸事件
 
 `insertEventIntoScreen(screen, event, index?)` 找对应 act 块；不在屏幕或指定血统时返回 null。同 ID 返回原引用；按 seq 二分插入；同 seq 异 ID 记 warning、保留先到者。只替换变化的块/数组。
 
-`removeRunEvents(screen, runId)` 删除该 run 的事件。它不管理 Web 的 recent 缓冲，因此仅调用它不足以保证回滚后旧事件不会被回放；该差距见 [02-api-client-and-realtime.md](02-api-client-and-realtime.md)。
+`insertEventsIntoScreen` 对一批事件按幕/seq 合并，以一次 screen 写入替代逐事件更新。`removeRunEvents(screen, runId)` 删除该 run 的事件；Web 的 `streamCache` 另管理 recent 清理、run 墓碑与重推清理。真实 QueryClient 回归覆盖旧快照回放、迟到追加和跨视角边界，详见 [02-api-client-and-realtime.md](02-api-client-and-realtime.md)。
 
 当前 ScriptPaper 在 Web 按 sub_channel_id 分组：普通事件依次渲染、私下/幕前/桌外场景形成内嵌块；角色模式不渲染 director 块，主要可见性仍由服务端返回值保证。若后续提取 `buildScreenBlocks`，需保持当前深链、事件顺序和角色 DTO 语义，不能新增前端权限裁决。
 
@@ -84,10 +88,10 @@ lineage 工具按 parent_act_id 回溯血统，供当前线事件与幕顺序使
 
 `canSee` 在角色视图隐藏方向、总结、候选、冲突、提醒、批注、平行线、对照、诊断、导出、剧本设置、作者秘密面板、费用、运行控制、换席位、他人私聊、幕前指令及角色配置入口。locked 访客额外不能进入书房和全局设置。访客的全局路由拦截由 AppShell 负责。
 
-此表控制显示能力，不过滤 DTO 内容，也不代替后端权限。角色设定应没有作者来源及控制入口；当前层标记和关系图 own 信念线型仍存在呈现差距，见 06。
+此表控制显示能力，不过滤 DTO 内容，也不代替后端权限。角色设定隐藏作者层标记与编辑入口；关系图 own 信念用实线，其他被相信的关系用虚线，见 06。
 
 ## 5. 验收目标
 
 保留 AC-FE-LINES-01（线型、分岔、折叠）、AC-FE-STAGE-01（幂等有序）、AC-FE-STAGE-03（方向提示）、AC-FE-SHELL-03（术语）、AC-FE-VIEW-02（能力表）、INV-9（成本透明）。
 
-后续测试应覆盖随机幕树确定性/归属/折叠、lineage 异常、事件排列与重复、回滚重取、文字边界、能力表穷举和术语同步。当前可运行测试清单见 [07-testing.md](07-testing.md)；原 T-FE-DOM 编号是待建设的验收索引，不代表已有测试文件。
+折叠/规模与 QueryClient 回归已经建立；后续仍可扩展随机幕树、lineage 异常、文字边界、能力表穷举和术语同步。当前可运行测试清单见 [07-testing.md](07-testing.md)；原 T-FE-DOM 编号是验收索引，不代表每一编号均有完整独立测试。

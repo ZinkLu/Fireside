@@ -19,19 +19,19 @@ Web 负责路由、页面组合、用户操作、查询缓存和界面状态。A
 | 表单、浮层、选择 | React state/context | 组件或 Provider 生命周期；创作助手侧栏/完整页共享草稿及正在执行的请求 |
 | 可分享定位 | React Router search params | branch、act、a/b、tab、entity、event、layer、section、world/session、job 等 |
 
-没有原计划的 Zustand 双 store，也没有已实现的 localStorage 稿纸跟随/最后路由存储。不能把这类偏好恢复写成现状。
+没有原计划的 Zustand 双 store。稿纸跟随状态保存在组件内；最后剧本路由按 `(channelId, asSeat)` 写入 sessionStorage，书房恢复时校验允许的路径。它不是跨标签页、跨设备或 localStorage 的长期存档。
 
 ### 2.1 查询键与隔离目标
 
-`shared/api/qk.ts` 为主要查询键入口，主题和创作助手另有领域键工厂。当前 `screen`、`act`、`seats`、`facts`、`graph`、`eventGraph`、`slots` 及事实详情带视角；Wiki 档案使用带 asSeat 的专用 entities 键。主题还包含身份维度与 revision 单调合并。
+`shared/api/qk.ts` 为主要查询键入口，主题和创作助手另有领域键工厂。`screen`、`act`、`seats`、`facts`、`graph`、`eventGraph`、`slots`、事实详情，以及通用 `world`、`entities`、`channel`、`media`、`permissions` 查询包含视角。主题还包含身份维度与 revision 单调合并。
 
-**必须保留的约束（D-032）**：响应随 `as_seat` 变化的键必须包含视角；作者专用查询不能在角色模式发起。当前通用 `qk.entities`、`qk.channel` 等还未完整落实，显式进入/退出角色时清库只能覆盖部分路径；从角色路由经全局页面再返回的缓存隔离需要独立回归。不要把这一静态风险说成已经证实的权限泄漏。
+**必须保留的约束（D-032）**：响应随 `as_seat` 变化的键必须包含视角；作者专用查询不能在角色模式发起。显式切换取消查询、清 QueryClient 与共享媒体缓存；拥有者恢复席位和访客身份校验在故事子树渲染前完成。查询键、回放身份隔离、跨路由/刷新与席位换人已有回归，但不是对所有在飞 mutation、多标签及媒体权限组合的穷举证明。
 
 ### 2.2 视角切换
 
 `useSwitchView.enter` 先取 `/me`、必要时占据席位，然后 `await cancelQueries → enterSeat → clear`。ClientProvider 按新视角派生客户端，流 effect 重建连接。退出清库但不改变人类占据者。角色状态留在 sessionStorage；访客另受服务器身份验证。
 
-同一标签页跨全局路由的模式语义、拥有者刷新后的席位归属检查、mutation 迟到与所有缓存键隔离仍须验收，详见 06。
+拥有者去全局页面使用作者外壳，返回同一故事恢复此前席位，但先向服务器复核本人仍占据该席位。访客始终锁定绑定席位；席位变化先隐藏故事再重验身份。详见 06。
 
 ## 3. Providers 与入口
 
@@ -70,11 +70,13 @@ QueryClientProvider
 | `/import?into=&kind=novel&job=` | 导入；支持小说资料、模组、规则书、剧本文本；其他 kind 参数初始化尚未完整映射 |
 | `/theatre/:channelId` | 拥有者选席位或访客使用绑定席位 |
 | `/join/:token` | 邀请认领；无 `/invite/:token` 前端路由 |
+| `/works`、`/works/:workId` | 本地作者作品库与不可变版本列表 |
+| `/work-versions/:versionId` | 公共投影阅读、取用及撤回；取用后进入独立故事 |
 | `*` | NotFoundPage |
 
 剧本内受限页面由 RoleGuard 重定向回舞台并提示。访客访问普通 AppShell 页面会回剧场。拥有者角色状态按剧本保存，全局路径仍会恢复作者外壳；它与访客锁定不是同一机制。
 
-`useStageModel` 在作者视图中把无效 branch 回退正传，但目前不修正地址栏；补齐 URL 与实际分支一致的验收仍有效。平行线页面也尚未消费设计中的 `?focus=`。
+`useStageModel` 对缓存中未知的 branch 先重新读取时间线，仅在新响应确认不存在后回退正传并 replace 地址栏，确认期间不挂稿纸/驱动席。创建分支或 redraft 同样等待新时间线入缓存后才导航，取消先前在飞的旧读取，避免误把刚创建的线改回正传。平行线页消费 `?focus=`，展开包含该幕的过场、滚动定位与聚焦；方向键在轨道节点之间移动。
 
 ## 5. 读写与实时数据流
 
@@ -91,16 +93,16 @@ QueryClientProvider
 
 ## 7. 保留的性能和可访问性目标
 
-| 验收目标 | 当前差距 |
+| 验收目标 | 当前实现与验证边界 |
 |---|---|
-| screen 首屏最近 3 幕、向上分页 | 当前 `useScreen` 只传 branch，读取完整可见血统 |
-| 幕/事件虚拟化；5000 条事件 DOM <300，滚动 p95≤16ms、首渲染≤1.5s | ScriptPaper 全量 map，未接 react-virtual；尚无性能门禁 |
-| 自动跟随最新，上滚后暂停，显示新内容入口 | 仅实现按 act 深链滚动；无跟随状态 |
-| SSE 按 requestAnimationFrame 批处理；后台标签页累积后一次应用 | 当前每事件立即应用 |
-| 轨道图 200 幕布局 <50ms | 基本布局存在，折叠和性能基准未落实 |
-| 角色切换不得渲染旧作者数据 | 显式切换清库已实现；交叉路由、在飞请求和所有键需补回归 |
-| 新事件播报≤1次/2秒；轮到人类 assertive | 当前最新幕整段 aria-live，无专用节流区；HandTray 未加 assertive |
-| 按钮禁用原因对辅助技术可读 | 当前 Button 只有 title，缺 aria-describedby |
+| screen 首屏最近 3 幕、向上分页 | 采用每页 6 幕，兼顾当前草稿与前文上下文；`limit_acts=6`、`before_depth` 向前加载、`focus_act_id` 定位。原 3 幕策略替换为 6 幕，旧幕默认折叠；单幕事件仍完整读取，加载后不自动丢弃旧页 |
+| 幕/事件虚拟化；5000 条事件 DOM <300，滚动 p95≤16ms、首渲染≤1.5s | `VirtualEvents` 对超过 200 条事件的幕按测量高度窗口渲染，未引入 react-virtual。桌面/移动实际 5000 条事件验证已通过；元素数统计稿纸事件容器全部后代，非整个应用；具体采样定义见 07 |
+| 自动跟随最新，上滚后暂停，显示新内容入口 | 页面与虚拟事件窗均保留跟随状态；手动上滚暂停，提供“回到最新内容”，指定幕深链不强制跳到底部；5000 条浏览器用例覆盖新事件到达时的暂停与恢复 |
+| SSE 按 requestAnimationFrame 批处理；后台标签页累积后一次应用 | 当前追加事件使用 16ms 定时窗口合并，同一 screen 一批只写一次；非追加事件先冲刷待处理正文。不是 requestAnimationFrame，尚无显式 Page Visibility 后台积累策略 |
+| 轨道图 200 幕布局 <50ms | 连续非关键过场折叠、focus 展开和方向键映射已有测试；200 幕/5 分支布局 25 次本机采样 p95 0.32ms，非随机树或全规模压力证明 |
+| 角色切换不得渲染旧作者数据 | 视角键、cancel/clear、恢复归属守卫与旧流关闭已实现；换 Agent/另一 human 的私聊 DOM 隐藏和跨路由刷新已有桌面/移动回归；并发边界仍保留扩大覆盖目标 |
+| 新事件播报≤1次/2秒；轮到人类 assertive | 独立 polite 计数区使用 2 秒真节流，持续流不会反复延后播报；HandTray 的本人回合提示使用 assertive/atomic，整幕正文不设 live 区；时钟与浏览器回归分别覆盖限频和语义 |
+| 按钮禁用原因对辅助技术可读 | Button 的 disabledReason 使用稳定说明节点与 aria-describedby，保留 title；浏览器验证可访问描述 |
 
 Dialog/Drawer 焦点管理、Tabs/Select 键盘操作、reduced-motion 和主题对比度校正已有实现；这些不代表全站辅助技术检查已完成。保留首屏约 2 秒、初始 JS≤350KB gzip 的预算，实际是否达到须以可重复测量确认。
 

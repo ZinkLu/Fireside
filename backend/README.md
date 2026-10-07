@@ -57,7 +57,7 @@ pnpm dev
 FIRESIDE_SERVER__STATIC_DIR=/absolute/path/to/Fireside/frontend/packages/web/dist uv run fireside serve --open
 ```
 
-请把示例绝对路径替换成本机路径。当前仓库没有把前端构建复制进 Python 包的发布步骤；不配置静态目录时，`serve --open` 只会打开缺少前端资源的提示页。`fireside demo` 可安装示例并启动同一服务，也需要前端资源；开发时可在前端页面安装样例。
+请把示例绝对路径替换成本机路径。发行构建使用根目录 `scripts/build_release.py --out /tmp/fireside-wheels`，将前端嵌入 server wheel；安装发行包后无需指定静态目录，`serve --open` 单命令运行。`scripts/smoke_release.py --wheels /tmp/fireside-wheels` 会在独立环境验证安装产物、示例安装和子路由刷新。源码开发仍需 Vite 或显式静态目录。
 
 在 `backend/` 运行检查：
 
@@ -103,4 +103,46 @@ for h in logging.getLogger().handlers:
   `FIRESIDE_SERVER__TOKEN=<token>`；`FIRESIDE_MODEL=test` 切到离线测试模型。
 - 示例见 [`config.example/`](config.example/)；`fireside config show` 打印合并结果，`fireside config init` 写出模板。
 - 模型选择：缺省模型和 Agent 角色模板由设置页保存到数据库；YAML 中的 `llm.models` 仅覆盖模型目录属性。
-- 密钥不进普通配置：`$FIRESIDE_HOME/secrets.yaml`（0600）或 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `FIRESIDE_PROVIDER_<NAME>_KEY`。
+- 密钥不进普通配置：`$FIRESIDE_HOME/secrets.yaml`（0600）或 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `OPENROUTER_API_KEY` / `FIRESIDE_PROVIDER_<NAME>_KEY`。
+
+### OpenRouter 图片生成
+
+在设置页的 OpenRouter 提供方填入密钥，再把封面、场景或头像的模型设为
+`openrouter:recraft/recraft-v4.1-flash`。也可通过 `OPENROUTER_API_KEY` 提供密钥，并配置：
+
+```yaml
+mediagen:
+  routing:
+    purpose_model:
+      cover: openrouter:recraft/recraft-v4.1-flash
+      scene: openrouter:recraft/recraft-v4.1-flash
+      portrait: openrouter:recraft/recraft-v4.1-flash
+```
+
+适配器使用 OpenRouter 的 `POST /api/v1/images`。目录中的 Recraft 模型仅支持文生图，
+可选宽高比；报价来自内置目录，实际账本优先采用响应的 `usage.cost`，缺失时按目录估算。
+内置条目固定使用 Recraft 端点；其他 OpenRouter 图片模型可通过 `mediagen.models` 增加，
+选项与能力应依据[官方图片模型目录](https://openrouter.ai/docs/guides/overview/multimodal/image-generation)填写。
+连接测试只做只读认证检查，不生成图片。
+
+### OpenRouter 中文语音
+
+复用同一把 `OPENROUTER_API_KEY`，在“画与音”的人物语音中选择
+`openrouter:hexgrad/kokoro-82m`，或配置：
+
+```yaml
+mediagen:
+  routing:
+    purpose_model:
+      voice: openrouter:hexgrad/kokoro-82m
+```
+
+素材生成选择“人声”，输入要直接朗读的台词或旁白。默认中文声音为 `zf_xiaobei`，
+一次生成一段 MP3；人声不会自动继承世界默认画风。HTTP 调用可用 `options.voice`
+选择目录列出的声音。Kokoro 用于语音，不能作为背景音乐或音效模型。
+
+适配器使用 `POST /api/v1/audio/speech`，报价按实际输入字数和目录保守费率估算。
+返回 `X-Generation-Id` 时只查询一次生成账单，有效的 `total_cost` 优先写入费用记录；
+账单暂不可用时保留估算，不重新生成音频。OpenRouter 的语音接口不应用
+`provider.only/order/ignore`，因此这里没有固定上游供应商。
+接口与可用模型以 [OpenRouter 官方语音文档](https://openrouter.ai/docs/guides/overview/multimodal/tts) 为准。

@@ -1,35 +1,35 @@
 # 17 · 后端测试策略与地基验证台
 
-本文记录 `40-delivery/03-verification-matrix.md` 的十类测试目标（U/P/A/D/I/C/G/E/S/B）及当前落点。当前测试主要在 `backend/libs/*/tests/test_*.py` 与 `backend/tests/test_*.py`，使用 pytest-asyncio、临时数据库和固定种子随机测试。尚未配置 Hypothesis、schemathesis、覆盖率门禁或 CI 工作流；下文未落地的专项测试和编号保留为验收目标，不代表测试全绿即全部完成。
+本文记录 `40-delivery/03-verification-matrix.md` 的十类测试目标（U/P/A/D/I/C/G/E/S/B）及当前落点。当前测试主要在 `backend/libs/*/tests/test_*.py` 与 `backend/tests/test_*.py`，使用 pytest-asyncio、临时数据库和固定种子随机测试。`.github/workflows/verify.yml` 已配置后端、前端、OpenAPI 漂移、Playwright 和发行安装检查；本地执行证据见 `40-delivery/06-implementation-audit.md`，远端 CI 尚未运行。Hypothesis、schemathesis、覆盖率门槛和下文明确标出的专项工具仍未接入；工程回归通过不代表真实模型质量验收。
 
 ## 1. 策略
 
 | 原则 | 含义 |
 |---|---|
-| **不变式先于功能** | 目标：INV-1–INV-10 的测试（V-1a…V-10b）应从 M1 起进入 CI（当前尚未接入），功能测试后补也不能让它们变红（`01-milestones.md` 硬规则 2） |
+| **不变式先于功能** | 现有 INV-1–INV-10 相关回归随全量 pytest 进入 Verify；V 编号覆盖仍需逐项对照，后续功能不能使已覆盖不变式变红（`01-milestones.md` 硬规则 2） |
 | **CI 里没有真模型** | 门禁 1–4 只用 `test` 提供方与确定性替身；真模型只出现在 `bench`（非门禁） |
 | **替身放在端口上** | 只替换 `Protocol`（Gateway、Distiller、Clock、Rng、仓储），不 monkeypatch 内部函数 |
 | **仓储测试用真 SQLite 临时库** | 全部代码异步（D-056），pytest `asyncio_mode = "auto"`；领域纯函数直接测，涉及仓储的用例一律 `await make_env(tmp_path)` 建临时**文件**库（异步多连接下内存库不可靠），跑完整 Alembic 迁移与触发器 |
 | **确定性** | 时间用 `FrozenClock`，随机用 `SeededRng`，模型输出用哈希选择脚本；任何 `sleep` / 墙钟 / 网络都是缺陷 |
 | **测试读设计文档** | 错误码表、SSE 事件表、禁用词表等"文档即规范"的地方，目标是由测试直接解析 `design/` 中的表格比对，当前尚未完整覆盖这些文档约束 |
-| **金字塔** | 数量级：U/P ≫ I ≫ C ≫ E；E2E 只覆盖金路径与 INV-1 的 DOM 断言 |
+| **金字塔** | 数量级：U/P ≫ I ≫ C ≫ E；E2E 覆盖创作金路径、权限、恢复、作品版本和规模交互 |
 
 ## 2. 十类测试一览
 
-以下现行命令均在 `backend/` 执行。
+未注明目录的命令在 `backend/` 执行；前端命令在 `frontend/` 执行。
 
 | 类 | 当前落点 / 命令 | 状态与目标 |
 |---|---|---|
 | U 单元 | `libs/*/tests/`；`uv run pytest libs -q` | 领域纯函数及临时库测试 |
 | P 属性 | `libs/fireside-memory/tests/test_visibility_property.py` 等 | 已有固定种子随机不变量测试；Hypothesis 策略为待接入目标 |
 | A 架构 | `uv run pytest tests/test_architecture.py -q` | AST 分层、领域 IO、提供方 SDK、模式白名单 |
-| D 数据库 | `uv run pytest libs/fireside-store/tests -q` | 触发器、约束、迁移、恢复；sqlite-vec 矩阵待实现 |
+| D 数据库 | `uv run pytest libs/fireside-store/tests -q` | 触发器、约束、迁移、恢复；native KNN 与回退相关用例另在 memory 测试，CI 安装 vector extra |
 | I 集成 | `uv run pytest tests -q` | 容器、临时库、HTTP 金路径及领域流程 |
-| C 契约 | `tests/test_*routes.py` 等 HTTP 测试 | schemathesis 与客户端生成 diff 门禁待接入 |
+| C 契约 | `tests/test_*routes.py` 等 HTTP 测试 | HTTP 契约回归及前端 `pnpm check:api` 漂移门禁已接入；schemathesis 待接入 |
 | G Golden | `uv run pytest libs/fireside-export/tests -q` | 已有投影与渲染断言；独立 golden 文件更新流程待接入 |
-| E 端到端 | 尚无 Playwright e2e workspace / `pnpm e2e` | §8 保留目标场景 |
+| E 端到端 | `frontend/e2e/*.spec.ts`；`pnpm test:e2e` | 真实后端/SQLite、离线模型，桌面/移动 Chromium |
 | S 扫描 | `tests/test_architecture.py` 与各包架构测试 | §5 另列未覆盖的专项扫描目标 |
-| B 验证台 | `uv run fireside bench foundation --help` | 当前仅 foundation；完整观测矩阵待实现 |
+| B 验证台 | `uv run fireside bench --help` | foundation / persona-drift / context-growth / hydration-fidelity 均已注册；离线流程与真实质量分开验收 |
 
 全量运行 `uv run pytest -q`。当前未注册 unit / property / integration / contract / golden 分类 marker，也没有 `--hypothesis-profile` / `--update-golden` 选项；不要用旧文档命令代替实际测试收集。
 
@@ -122,7 +122,7 @@ async def test_x(tmp_path):
 | `direction_texts()` | 混合台词样文本（引号 + 说/道）与意图文本 | AC-REH-09 规则检测无误报 / 漏报的边界样本 |
 | `event_sequences()` | 交替 main / sub 的写入顺序 | AC-CHN-03 seq 全序 |
 
-`derandomize=True` 保证 CI 可重复；失败样本由 hypothesis 数据库落到 `.hypothesis/`（CI 上传为 artifact）。
+`derandomize=True` 保证 CI 可重复；失败样本保存到仓库外任务临时目录的 Hypothesis 数据库（CI 上传为 artifact）。
 
 ### 4.3 不变式测试配方（V-1a / V-2a / V-2b / V-10b 的骨架）
 
@@ -222,7 +222,7 @@ fireside_memory.domain.vocab:ACTION_PHRASES   # Final[tuple[str, ...]]，误报�
 | T-STO-11 | 预置 `running` run 后调用 `recover_interrupted` | run `failed(E_INTERRUPTED)`、其 `[first_seq,last_seq]` 事件已删（AC-STO-06） |
 | T-STO-12 | 清空全部 `cache` 类别表后重算蒸馏 / 对照 | 与清空前一致（AC-STO-07，用确定性替身） |
 | T-STO-13 | 两个连接并发写（线程） | 无 `database is locked` 异常泄漏（AC-STO-05） |
-| T-STO-14 | `sqlite-vec` 有 / 无两环境 | 向量检索结果一致（AC-STO-04；CI 矩阵 §11） |
+| T-STO-14 | native KNN、扩展缺失/失效及 FTS 降级相关回归 | 已知候选隔离与 fallback；真实 KNN/5000 fact 用例在 `fireside-memory/tests/test_retrieval_index.py`（AC-STO-04），未安装扩展时 native 用例跳过 |
 
 ### 6.2 单元与属性测试的组织
 
@@ -264,31 +264,24 @@ fireside_memory.domain.vocab:ACTION_PHRASES   # Final[tuple[str, ...]]，误报�
 uv run fireside openapi export --out /tmp/fireside-openapi.json
 ```
 
-目标仍是用 schemathesis 构造状态化创建→读取链，断言无 5xx、响应符合 schema、problem code 属于 `ErrorCode`，并覆盖回环 / 非回环授权场景。当前尚无该依赖、有效 job 或自动生成客户端的 diff 门禁；应在接入工具版本与 schema 后固定运行命令，不沿用旧版 CLI 参数示例。
+`frontend` 中的 `pnpm gen:api` 通过 `backend/scripts/export_contract.py` 导出 OpenAPI，再生成 `api-client/src/generated.ts`；`typedClient.ts` 基于 openapi-fetch 提供类型化调用。`pnpm check:api` 对快照与生成类型检查漂移，已接入 Verify；编译负例与真实请求回归覆盖方法、参数、响应、身份、错误和取消。schemathesis 依赖与状态化 job 仍待接入，不沿用未经固定版本验证的旧 CLI 参数示例。
 
-## 8. 门禁 4：端到端（待实现目标，后端提供接口）
+## 8. 门禁 4：端到端
 
-当前没有 e2e workspace、Playwright fixture 或 `pnpm e2e` 命令。下列场景和接口仍是验收要求；启动 UI 时须准备前端构建或另起 Vite，见 `backend/README.md`。
+当前工程位于 `frontend/e2e/`，运行 `cd frontend && pnpm test:e2e`。`playwright.config.ts` 配置桌面 Chrome 与 iPhone 13 尺寸的 Chromium 项目；单 worker、不开重试，共用本次隔离服务。最近一次完整本地运行 24/24 通过；这是已记录批次的证据，后续源码变化须按影响范围重验。
 
-| 项 | 约定 |
+| 项 | 当前实现 |
 |---|---|
-| 启动 | Playwright `webServer`: `FIRESIDE_HOME=<tmp> FIRESIDE_MODEL=test FIRESIDE_SERVER__PORT=8765 fireside serve`；健康检查 `/api/v1/health` |
-| 数据 | 用例通过界面点击"开局"安装示例（与用户路径一致）；需要预置多幕时调用 `POST /samples/{name}/install` 后经 API 用 `TestProvider` 推幕（`e2e/fixtures/seed.ts` 封装） |
-| 确定性 | `TestProvider` 脚本输出含 `〔test〕` 前缀；E2E 断言事件出现与顺序，不断言剧情文本 |
-| INV-1 DOM 断言 | 私聊事件文本含唯一标记（seed 时注入 `HumanTurn` 写入含 `<leak-marker>` 的私聊事件）→ 角色视图 DOM 不含该标记（V-1d） |
-| 头 | 每个响应带 `X-LLM-Calls`（test 模式），E2E 对"对照"页断言为 `0` |
-| 隔离 | 每个 spec 文件独立 `FIRESIDE_HOME`；并行度由 Playwright workers 决定，各自端口 |
+| 启动 | `e2e/server.mjs` 构建到系统临时目录并启动 `e2e/backend.py`；健康检查 `/api/v1/health`，不复用已有服务 |
+| 数据与模型 | 真实 Container / SQLite；`model=test`、`memory.prewarm=false`；通过公开 API 安装示例和准备状态，正式交互由浏览器执行 |
+| 故障注入 | 仅测试包装服务提供 `POST /__test/control` 设置延迟与失败调用；发行服务没有此端点 |
+| 临时输出 | `FIRESIDE_TEST_ROOT` 或系统 `mkdtemp`；home、构建、screenshots、trace、results 均在仓库外 |
+| 创作流程 | `creative-flow.spec.ts`：示例 → 推演 → 采纳 → 定稿 → 分线 → 对照 → 导出 / 再导入开桌 |
+| 恢复 | `recovery.spec.ts`：失败、取消、刷新和断线恢复 |
+| 作品 | `publications.spec.ts`：固定版本、阅读、独立取用及撤回 |
+| 权限与规模 | `access-scale.spec.ts`：owner / guest、私聊成员隔离、刷新与换人、5000 事件窗口和交互 |
 
-E2E 种子夹具与后端的契约（`e2e/fixtures/seed.ts` 只调用公开 API，不依赖任何测试专用端点）：
-
-| 需要 | 调用 |
-|---|---|
-| 一部有 3 幕定稿的剧本 | `POST /samples/{name}/install` → 循环 3 次：`POST /branches/{id}/acts` → `POST /acts/{id}/runs` → 轮询 `GET /runs/{id}` 至 `succeeded` → `POST /acts/{id}/commit` |
-| 一条含泄漏标记的私聊 | 在草稿幕 `POST /acts/{id}/sub-channels {kind: private}` → `PATCH /seats/{id}` 把成员换成 human → `POST /sub-channels/{id}/messages {text: "<leak-marker-…>"}` → `POST /sub-channels/{id}/close` |
-| 两条可对照的分支 | `POST /channels/{id}/branches {from_act_id}` → 各推 1 幕 |
-| 一个 `awaiting_human` 的 run | 把一个席位换成 human 后开跑，轮询到 `awaiting_human` |
-
-目标是在 `FIRESIDE_MODEL=test` 下快速完成这些场景；若某步需要 > 10 s，应排查 `TestProvider` 的 `latency_ms` 被误设或后端有真实等待。
+浏览器回归使用确定性模型；不对真实文本质量或音频听感作出验收结论。完整入口与范围见 `20-frontend/07-testing.md`。
 
 ## 9. Golden 文件（待接入的独立文件流程）
 
@@ -306,26 +299,27 @@ E2E 种子夹具与后端的契约（`e2e/fixtures/seed.ts` 只调用公开 API�
 | 门禁 | 无。它衡量的是模型与提示词，不是代码正确性 |
 | 频率 | 每个里程碑结束前一次（`01-milestones.md` 硬规则 1 的补充）；`nightly-bench` 可选 |
 | 输入固定 | 示例世界 + `bench_directions.json`，保证跨版本可比 |
-| 输出 | `report.json`（机器可读，供后续画图）+ `report.md`（观测句），归档 `design/40-delivery/bench-reports/` |
-| 自检 | 当前可用 `--allow-test` 跑 foundation；目标是全部子命令都有此自检（T-CLI-06） |
+| 输出 | `report.json`（机器可读，含逐回合上下文/原文/账本）+ `report.md`（观测句）；运行输出写仓库外任务临时目录，长期结论进入交付文档 |
+| 自检 | 四个子命令均支持 `--allow-test`；foundation 两线和 fidelity 两副本各 12 幕、persona-drift / context-growth 各 12 幕已有离线记录（T-CLI-06） |
 | 与 CI 测试的分工 | CI 断言"机制成立"（0 次调用、缓存命中、无泄漏）；bench 观测"效果如何"（衰减、趋同、膨胀、保真）。前者绿不代表后者好，后者的判读由人完成（PRD §13.1） |
 
-## 11. CI 接入目标
+## 11. 当前 CI 与剩余门禁目标
 
-当前仓库没有 CI 工作流。已存在本地 prek 钩子（Ruff、Pyrefly、前端 ESLint / 类型检查）及可手动运行的 pytest。待接入的矩阵如下，不能作为已执行门禁报告：
+`.github/workflows/verify.yml` 在 push / pull_request 运行单个 Ubuntu job，使用 Python 3.13、Node 24 与锁定依赖。工作流已配置；本轮本地命令与安装验证通过，远端 CI 尚未运行，不能把配置文件等同于远端成功记录。
 
-| 门禁 | 可复用的当前命令 / 待补能力 |
+| 门禁 | 当前命令 / 范围 |
 |---|---|
-| 架构与静态检查 | `uv run pytest tests/test_architecture.py -q`、`uv run ruff check .`；Pyrefly 在仓库根运行 `prek run pyrefly-backend --all-files`（显式文件列表，避开 editable 排除问题） |
-| 单元 / 属性 / 数据库 | `uv run pytest libs -q`；目标 Python 3.12 / 3.13 矩阵 |
-| sqlite-vec | 待实现 vec 与回退后，跑两环境一致性测试（AC-STO-04） |
-| 集成与契约 | `uv run pytest tests -q`；schemathesis 另行接入 |
-| E2E | 建立 Playwright 工程与金路径 / 可见性场景 |
-| nightly-bench | foundation 可手工运行；其他观测、真实模型报告与调度待补 |
+| 后端静态 | 仓库根 `backend/.venv/bin/python scripts/check_backend.py`；Ruff 与显式全源 Pyrefly |
+| 单元 / 属性 / 数据库 / 集成 | `backend/.venv/bin/pytest -q --basetemp <系统临时目录>`；AST 架构检查与跨资源 ID 防误传回归也由此收集 |
+| 可选依赖 | `uv sync --locked --extra pdf-import --extra pdf --extra vector`；安装 Pango 和中文字体，`FIRESIDE_REQUIRE_PDF=1` 要求真实 PDF 回归可执行 |
+| 前端与契约漂移 | `pnpm typecheck`、`pnpm lint`、`pnpm test`、`pnpm check:api` |
+| 浏览器 | 安装 Chromium 后 `pnpm test:e2e`；同一次门禁运行桌面/移动项目 |
+| 发行安装 | `scripts/build_release.py --out <系统临时目录>` → `scripts/smoke_release.py --wheels <同目录>`；验证独立安装、静态托管和子路由 |
+| 保留原型 | `node --test docs/prototypes/engine.test.mjs`，仅守护原型行为 |
 
-- `uv` 缓存按 `uv.lock` 哈希；未来引入 Hypothesis 后保存失败样本。
-- 目标时间预算：门禁 1 < 2 min，门禁 2 < 5 min，门禁 3 < 8 min，门禁 4 < 10 min；超时需拆分或明确慢测试策略。
-- 真模型验证使用专用提供方 key，报告归档前人工检查。当前预算有漏计（`07-rehearsal.md §4.10`），不能将 `--budget-usd` 宣称为严格实付上限。
+尚未配置：Python 3.12/3.13 矩阵、独立无 vector extra job、Hypothesis 失败样本归档、schemathesis、覆盖率阈值和 nightly-bench。现有 vec/fallback 回归不等同于完成独立依赖环境矩阵。
+
+真实模型验证不属于 CI：长程文本的连续性、总结抽取和中文音频人工听感仍待验收，详见 `40-delivery/06-implementation-audit.md`。bench 在调用前检查估算预算并累计关联账本，供应商实际费用仍可能高于估算；`--budget-usd` 不是实付硬上限。Foundry 工具链/客户端不在本轮验收与默认 CI 范围。
 
 ## 12. 覆盖率与稳定性
 

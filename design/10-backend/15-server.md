@@ -217,14 +217,14 @@ TaskRunner(settings, bus)
 - `/assets/**` → `StaticFiles(static_dir/assets, max-age=1y, immutable)`；`/` 与所有**非** `/api/` 前缀且无扩展名的 GET → `index.html`（`Cache-Control: no-cache`）。
 - `/api/**` 未匹配 → `404 E_NOT_FOUND`（problem+json），永不回退到 index（AC-SRV-04）。
 - 素材内容**不**走 `/assets/**`（那是前端构建产物）：`GET /api/v1/media/{id}/content` 经用例做可见性裁决后，`local_path` 存在 → `FileResponse`（支持 `Range`，音频拖动需要）；否则流式转发。响应头：`Content-Type` 来自库、`ETag = "<sha256>"`、`Cache-Control: private, max-age=31536000, immutable`（内容寻址，id 不变则内容不变）、`Content-Disposition: inline`。`?variant=thumb|medium` 走派生。浏览器带 `Authorization` 的场景由前端以 `fetch` + object URL 取图（`20-frontend/02 §2.5`），服务端不发签名 URL。
-- `static_dir` 可通过 `server.static_dir` / `FIRESIDE_SERVER__STATIC_DIR` 指向 `frontend/packages/web/dist`；当前无构建复制进包的发布步骤。`static_dir` 不存在（默认 checkout 即如此）→ `/` 返回一页纯文本说明（"前端由 Vite 独立运行：pnpm dev"），`doctor` 报 `static_assets: false`。
+- `static_dir` 可通过 `server.static_dir` / `FIRESIDE_SERVER__STATIC_DIR` 指向 `frontend/packages/web/dist`；`scripts/build_release.py` 已把前端构建嵌入发行版 `fireside-server/static/`。未经构建的 checkout 中 `static_dir` 不存在时→ `/` 返回一页纯文本说明（"前端由 Vite 独立运行：pnpm dev"），`doctor` 报 `static_assets: false`。
 
 ### 4.10 设置端点
 
 | 端点 | 实现 |
 |---|---|
 | `GET /settings/providers` | 合并 `llm.ProviderSettingsService.get_masked()` 与 `mediagen.MediaProviderSettingsService.get_masked()`：同名提供方（如 `openai`）合并为一条，`kinds: ["text","media"]`；`key_masked`、`has_key`、`availability` |
-| `PUT /settings/providers` | 按 `kinds` 分发给两个服务；密钥写 `secrets.yaml`（0600）；端点当前只更新进程内配置，重启持久化待实现，需持久配置时写 YAML；响应再走 `get_masked()`；请求体不进日志 |
+| `PUT /settings/providers` | 按 `kinds` 分发给两个服务；密钥写 `secrets.yaml`（0600）；端点按文本/媒体类型原子写 `provider-settings.yaml`，重启恢复；环境/显式覆盖优先；响应再走 `get_masked()`；请求体不进日志 |
 | `POST /settings/providers/{name}/test` | 先 llm 后 mediagen，各自 `test(name)`；返回 `{ok, latency_ms, detail, kinds_tested}`；都不可达 → `503 E_PROVIDER_UNAVAILABLE` |
 | `GET / PUT /settings/model-defaults` | 缺省模型三槽位（llm 校验模型 id 认得出）；启动时从 settings 表恢复 |
 | `GET /agent-templates`、`PUT / DELETE /agent-templates/{role}` | 全局角色模板（agents 用例；20-agents.md §6） |
@@ -319,7 +319,7 @@ sequenceDiagram
   R->>U: 块结束 → COMMIT → publish([ChannelCreated?, BranchCreated])
 ```
 
-（`ChannelCreated` 不在 `05-cross-cutting.md §4` 清单中，见 §6 缺漏；当前设计只发布 `BranchCreated`。）
+（`ChannelCreated` 是进程内领域通知，已列入 `05-cross-cutting.md §4`；对外 SSE 清单以 `30-contracts/02-sse-events.md` 为准。）
 
 ## 6. 失败与边界情况
 
@@ -364,3 +364,11 @@ sequenceDiagram
 | T-SRV-17 | C | schemathesis 全端点无 5xx、响应符合 schema（AC-SRV-01） |
 | T-SRV-18 | I | `GET /channels/{id}/compare` 响应头 `X-LLM-Calls: 0`（配合 AC-INS-03） |
 | T-SRV-19 | U | `operationId` 集合与 `openapi.py` 规范正则匹配；无重复 |
+
+## 本地基础设施与作品的当前装配
+
+Container 在迁移和素材临时目录清理之前取得规范化数据库路径旁的 `DatabaseProcessLock`；启动失败与关闭均释放。相同数据库即使使用不同 home 或路径别名，也只能有一个 serve / restore 持有锁。SQLite 的独立只读备份仍可在线执行。
+
+作品 REST 使用 `PublicationService`，独立 `PublicationArtifactStore` 指向 `home/publications`；`SnapshotWorkInstaller` 复用模组导入、重建历史事件/受众/设定与素材映射，并创建独立版本线的下一幕草稿。新草稿有可编辑的空指令且没有预先总结。全部作品端点要求作者视角，公开阅读与完整取用资料分开；详情见[本地作品契约](../30-contracts/05-publications.md)。
+
+角色收到素材 SSE 前，mapper 按对应世界的剧本、分支血统、已知设定和素材可见性计算；不可见素材不通知，绑定变更只携带该角色有权看到的旧/新绑定 id，内容不含秘密知晓范围。作者仍可接收完整素材状态事件。

@@ -20,6 +20,8 @@
 - 报价 `Quote`、方向建议 `DirectionAssistant`（沿轴取值，D-026）、Agent 驱动席自动推进 `AdvanceBranch`。
 - 实现 `channel` 的 `ActCastProvider` 端口（本幕在场席位来自 `ActRecord.present_seat_ids`），供受众快照计算。
 
+`present_seat_ids`是作者配置的本幕参与名单，用于计划和受众规则，不会随自然语言中的离场动作自动更新。演员、导演摘要、内心独白和`look_around`将其称为“本幕参与角色（登记席位）”，不据此断言人物此刻同处一地或全都能听到当前子场发言。人物位置、离场和道具状态仍须承接可见的已发生事件；此区分不改变名单、行动顺序或受众权限。
+
 **不做什么**
 
 - 不算可见性、不写受众、不分配 `seq`（`channel`）；不动树与指针（`timeline`）；不创建 fact / 终止记录（`curation`）；不做提醒与诊断（`insight`）；不摸提供方 SDK（`llm`）；不持久化（`store` 实现本包声明的仓储端口）。
@@ -107,10 +109,12 @@ ActPlan {
 - 三项结构见 `03-domain-model.md §6.5`；每个 `candidate.source_event_ids` 与 `achievement.evidence_event_ids` **必须**是本幕作者视图事件 id 的子集，`facts_invoked ⊆` 传入的生效设定 id；越界 id 直接丢弃，候选若因此无证据则整条丢弃。
 - 提示词必须写入：闸一（"它约不约束未来？"，PRD §7.1，附正反例）、"报告偏离，不复述剧情"（PRD §8.4）、偏离两类的定义、`facts_invoked` 的含义（"本幕哪些既有设定实际起了作用"）。
 - 模型**不输出**归属层与知晓者；它们由 `curation.default_layer / default_known_by` 从证据事件的 `author` 与 `audience_seat_ids` 算出（INV-5）。
+- 每条输入保留事件ID、序号、种类、作者种类/席位/可解析实体与姓名、子场合及实际受众快照，原文单列，不改写或重排。姓名从本通道全部席位解析，不能只依赖当前在场名单；未知身份保留ID、不猜名字。无子场合不等于全员可见（如仅给驱动席的请求），知晓范围仍以受众快照为准。
+- 候选可以来自主场或私下证据；总结仍排除全部 `inner_monologue`。提示明确区分直接自述与转述/引文、人物说法与已证实事实、承诺/意图与已完成动作；导演指令也不等于已执行。不得引用无关公开事件扩大受众，不能把既有秘密补写进证据不支持的候选。上述输入与提示规则不构成语义准确率的保证。
 
 ### 2.6 StateDigest（驱动席侧的全知摘要）
 
-供 `DirectorAgent` / `NarratorAgent` / `DriverAgent` / `DirectionAssistant` 使用，是作者视图，不受 INV-1 约束：
+供 `DirectorAgent` / `NarratorAgent` / `DriverAgent` / `DirectionAssistant` 使用。基础摘要是作者视图；生成角色指令前按收令者知晓范围重建，旁白则使用公屏投影，防止模型输出把作者信息传入角色视角：
 
 ```
 StateDigest {
@@ -118,10 +122,17 @@ StateDigest {
   recent_summaries: [ {depth, achievement, deviations} ]   # 血统上最近 3 个 ActRecord.summary
   current_act_events: [EventView…]          # 本幕作者视图全部事件（含子 channel）
   cast: [ {seat_id, entity name, persona} ]
+  director_execution_context: string = "" # 仅导演 instruct 渲染，普通 as_text 不包含
 }
 ```
 
-零模型调用，纯拼装；由 `StateDigestBuilder` 构造。
+零模型调用，由 `DigestService` 拼装。角色指令的摘要只含收令者已知设定、本幕可见事件和有界前幕可见原文，不带作者总结或其他人的内心独白；历史根据导演实际模型的窗口、输出预留及固定提示剩余预算裁剪。
+
+执行器另外向导演提供实际主场计划的行动席位及当前阶段：幕前使用本次主场计划，逐轮指令使用当前主场阶段。人类席位标明需要人类操作；未调度人物没有自动回应回合，幕中也不会自动插入 NPC 或旁白回合。导演应给收令者自身能执行的意图，不能把未调度人物必须回应设为推进前提，或要求角色代写他人回应。这里只描述既有执行边界；作者仍可手动插入旁白。
+
+这项元信息不含私聊阶段、成员或其他角色指令，只由 `director_text()` 加入导演输入，并计入上述固定提示预算；普通摘要、旁白和角色 hydration 不直接携带它。指令生成仍受 `direct_human_seats` 控制。
+
+创建 run 前校验主场计划：已存在且非空缺的行动席位必须属于本频道，并是本幕在场角色；否则在模型调用前报错。不存在或空缺席位仍按既有规则跳过，私聊及仅总结计划沿用各自的校验。
 
 ### 2.7 Quote 的组成
 
@@ -141,7 +152,7 @@ planned_calls(plan, matrix, cast, act):
 
 ### 2.8 AdvanceTask（自动推进）
 
-`{ id, branch_id, target_acts, done_act_ids[], budget_usd_micros?, spent_usd_micros, auto_commit, status: running|succeeded|failed|cancelled, error? }`。它是 `POST /branches/{id}/advance` 返回的 `task_id` 所指资源（骨架未列此实体，属本包扩展）。
+`{ id: TaskId, branch_id, channel_id, acts_requested, acts_done, done_act_ids[], run_ids[], budget_usd_micros?, spent_usd_micros, auto_commit, status: queued|running|succeeded|failed|cancelled, current_act_id?, error? }`。它是 `POST /branches/{id}/advance` 返回的 `task_id` 所指资源（骨架未列此实体，属本包扩展）。`run_ids` 在执行前持久化，成功、失败与取消都保留。`RunCoordinator` 的 run 接口接收 `RunId`，自动推进使用独立 `register_advance / cancel_advance / check_advance(TaskId)`，内部合成信号键不伪装成 `RunId`。
 
 ## 3. 端口
 
@@ -347,9 +358,11 @@ execute(run):
             tx: run.status=awaiting_human; run.awaiting={seat, since, options:[skip, let_agent]}; publish RunAwaitingHuman
             wait_for_human(run)                                        # asyncio.Event；被 HumanTurn/SkipTurn/Cancel 唤醒
             continue                                                   # HumanTurn 已在其自己的事务里写事件
-        tx (一回合一事务):
-            hctx = memory.hydrate(seat, act, upto_seq=channel.max_seq(act), budget(model_for(seat)), attribution+{seat, purpose:distill/monologue})
-            out  = ActorAgent.take_turn(hctx, scope=phase.scope, hints)   # purpose=actor_turn；is_key_act → strong
+        effective = AgentHost.effective(channel, 'actor', seat)
+        model = gateway.resolve_model('actor_turn', effective.model_for(key_act=record.is_key_act))
+        hctx = memory.hydrate(seat, act, upto_seq=channel.max_seq(act), budget(model), attribution+{seat})
+        out = ActorAgent.take_turn(hctx, scope=phase.scope, hints)       # 模型调用在写事务外
+        tx (本回合短写事务):
             for (kind, text) in [('speech', out.speech), ('action', out.action)] if text:
                 channel.append_event(act, scope_sub_id(phase), kind, {seat_id: seat}, {text, structured: out.structured}, run_id)
             if out.request_sub_channel:
@@ -407,6 +420,8 @@ SkipTurn(run, seat, mode):
 
 模型由 Agent 决定：角色模板选模型（可另选命门幕模型，`record.is_key_act` 时用它），剧本里的 Agent 档案可覆盖；
 都没选 → llm 的缺省槽位（02-llm.md §4.3）。rehearsal 不再读档位表、剧本 `tier_overrides` 或席位 `model_tier_override`（均已取消）。
+
+每回合在 hydrate 前按这套有效配置解析模型窗口，bench 记录同一装填模型；不能用缺省槽位窗口描述实际指定模型。派生记忆仍按自己的用途选择模型，只继承业务归因。`test_actor_model_budget.py` 用真实离线 run 核对模板、席位覆盖和命门幕三种路径的预算、观测及 actor 账本一致。
 
 （旧表，已被取代：）
 
@@ -476,14 +491,14 @@ sugg = DirectionAssistant.suggest(axis, digest)          # 提示词：为每个
 
 ### 4.10 AdvanceBranch
 
-**当前待修复**：实现只累加成功 run 的费用，遗漏以 `job_id=task.id` 记账的 DriverAgent 方向生成和失败调用，而且方向调用发生在演出报价检查之前。原伪码也有同一遗漏；以下修正为目标流程，尚未在实现中落实。应按任务关联的完整账本聚合，避免 task / run 同一记录重复计数；调用前分别检查方向生成与演出预算。
+**当前实现**：方向生成前，按驱动席有效模型与 `driver_autopilot` 用途进行零调用报价；随后检查演出报价。任务费用使用 `job_id=task.id` 与持久化 `run_ids` 对应的完整账本并集，含方向、记忆、语义判定以及成功、失败、取消的调用；同一记录同时带 task / run 归因时仅计一次。失败保存不会覆盖已落库的 run 关联，启动恢复同样重算费用。模型调用仍在写事务外。报价是调用前估算，实际用量可能超过估算；此机制阻止后续调用，不宣称提供方单次实际费用的硬截断。
 
 ```
 前置：驱动席 occupant.kind == 'agent'（E_VALIDATION，blocker 'driver_seat_not_agent'）；分支无草稿且无活动 run
 task = AdvanceTask(running)；TaskRunner.submit
 loop i in 1..acts:
   check_cancel(); if budget and task.spent >= budget: fail(E_BUDGET_EXCEEDED)
-  driver_quote = QuoteDriver(branch.tip)                         # 目标端口，尚未实现
+  driver_quote = Gateway.quote(driver_autopilot, 驱动席有效模型)
   if budget and task.spent + driver_quote.total > budget: fail(E_BUDGET_EXCEEDED)
   direction = DriverAgent.propose_direction(matrix.direction_kind, digest(branch.tip))
   task.spent = 任务关联的完整账本合计（含 driver / 已完成与失败 run）
@@ -491,13 +506,15 @@ loop i in 1..acts:
   detail    = OpenAct(branch, direction, present)                    # act.opened
   quote     = QuoteAct(act)；随 `act.opened` 的 payload.quote 推送（`02-sse-events.md`）
   if budget and task.spent + quote.total > budget: fail(E_BUDGET_EXCEEDED)（草稿保留，供人接手）
-  run = StartRun(act)；await 终态
+  run = StartRun(act)；同一短事务保存 task.run_ids += run.id；await 终态
   task.spent = 任务关联的完整账本合计（成功、失败、取消都计入）
   若 failed/cancelled → task.fail(run.error.code)
   if auto_commit: CommitAct(act)  else: break（留草稿给人定稿）
   task.done_act_ids.append(act)
 task.status = succeeded
 ```
+
+回归：`test_advance_spent_includes_direction_and_failed_runs` 从未按 run 预筛的账本核对方向、成功 / 失败费用，覆盖 job / run 重叠与重复 run ID；预算小于方向报价时零方向调用。`test_semantic_model_calls_are_in_full_run_ledger` 与 `backend/tests/test_model_attribution.py` 验证语义辅助调用的完整业务归因。`test_run_and_advance_cancellation_have_separate_typed_entries` 验证两类信号独立取消。
 
 ## 5. 关键流程
 

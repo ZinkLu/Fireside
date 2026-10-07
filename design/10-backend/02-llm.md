@@ -190,7 +190,10 @@ fireside_llm/
 | `openai_compatible` | 任意 `base_url`（Ollama `/v1`、LM Studio、vLLM、llama.cpp server）；`list_models` 发现模型并登记为 `tier=local`、`price=0`；无 JSON schema 能力时用"提示词 + 后校验 + 修复"路径 |
 | `test` | 离线、确定性：见 §4.8 |
 
-适配器由 `gateway.py` 的内建 registry 构造。`fireside.providers` 第三方 entry point 发现尚未实现；OpenAI-compatible 端点可通过 YAML / 设置接入。
+适配器由 `gateway.py` 的 registry 构造，默认发现 `fireside.providers` entry point；入口是 `ProviderPlugin` 实例或返回该实例的无参工厂，入口名与 `plugin.name` 必须相同。插件提供 `adapter_factory(ProviderContext)` 和 `model_factory(context, spec, metering)`，模型仍经统一 Gateway 调用与记账。`requires_key=false` 支持不需密钥的本地提供方；内建名称、冒号名称或重复插件拒绝，加载失败仅记录日志。`llm.load_entry_points=false` 可关闭发现。OpenAI-compatible 端点可通过 YAML / 设置接入。离线插件回归覆盖真实网关调用和账本；第三方 entry point 插件尚未实测。
+
+
+DeepSeek 的兼容端点支持工具结构化输出（模型能力配置 `tools`，无需打开 `json_schema`）。显式设置 `https://api.deepseek.com/beta` 时，按[官方严格工具模式](https://api-docs.deepseek.com/guides/tool_calls/)将所有普通工具及输出工具设为 strict，封闭对象并要求全部字段。Beta 请求展开可解析的本地 schema 引用，保留可空字段、联合类型及引用处约束；递归引用、动态键映射及不能保真转换的结构在 HTTP 前明确拒绝。服务不支持的字符串/数组长度限制写入描述，原 Pydantic 校验仍执行；展开后的工具 schema 纳入窗口检查。普通 DeepSeek 地址及其他提供方保持原协议，系统不会自动切换到 Beta。真实单次 TurnOutput 输出及账本已验证；完整长程效果见[验收记录](../40-delivery/06-implementation-audit.md)。
 
 #### 4.1b 补全走 pydantic-ai（D-053）
 
@@ -339,10 +342,11 @@ quote(plan, ctx):
 - OS keyring 是可选后端目标，目前没有实现或有效的 `secrets.backend` 配置；当前使用 YAML 与环境变量。
 - 环境变量优先：`ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`FIRESIDE_PROVIDER_<NAME>_KEY`。
 - `mask(key) = key[:3] + "····" + key[-4:]`（长度 < 8 全掩）。`GET /settings/providers` 只回 `{name, base_url, key_masked, has_key, availability}`。
+- 设置页修改的内建、compatible 或 plugin 端点原子持久化到 `$FIRESIDE_HOME/provider-settings.yaml`，文本与媒体配置分开保存；重启加载，环境变量/显式覆盖仍优先。明文密钥只进入 `secrets.yaml`，不写端点文件。`providers.plugins.<name>.base_url` 由插件上下文读取。
 - 每次加载密钥即 `Redactor.register(value)`，日志与错误 details 中不会出现明文（AC-LLM-07）。
 - `E_PROVIDER_REJECTED` 的 `provider_message` 经脱敏后再放入 details。
 
-**业务归因待补**：`fireside_server/adapters.py` 的行动分类、桌外分类、折叠改写、语义冲突调用仍使用空 `CallContext`。网关不会从内容自动补 world / channel / act / run；总额虽记录，逐幕 / 逐 run 聚合会遗漏这些费用。必须显式传递归因并补账本守恒测试，INV-9 不变。
+**业务归因已贯通**：行动分类、桌外分类、折叠改写、语义冲突与定稿预热均显式传递 `ModelAttribution` / `CallContext`，网关不从正文猜测业务 ID。`backend/tests/test_model_attribution.py` 覆盖真实 SQLite 账本归因与完整聚合；自动推进在生成方向前检查预算，并计入关联任务的成功、失败调用。估价仍不等于提供方实付硬上限。
 
 ### 4.10 嵌入
 

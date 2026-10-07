@@ -18,7 +18,7 @@ kernel 没有领域实体，只有被所有上下文复用的**值类型**：
 
 | 类型 | 定义 | 引用 |
 |---|---|---|
-| `Id` 家族 | `NewType` 字符串别名：`WorldId` `EntityId` `FactId` `TerminationId` `ChannelId` `SeatId` `SubChannelId` `EventId` `ActId` `BranchId` `RunId` `CandidateId` `ConflictId` `ReminderId` `AnnotationId` `UsageId` `ExportId` `ImportId` `PrincipalId` `InviteId` | `03-domain-model.md §2` 的前缀表一一对应 |
+| `Id` 家族 | `NewType` 字符串别名：`WorldId` `EntityId` `FactId` `TerminationId` `ChannelId` `SeatId` `SubChannelId` `EventId` `ActId` `BranchId` `RunId` `CandidateId` `ConflictId` `ReminderId` `AnnotationId` `UsageId` `ExportId` `ImportId` `PrincipalId` `InviteId` 等（含素材、任务、Agent、创作会话、作品与版本；完整清单见 `ids.py`） | `03-domain-model.md §2` 的前缀表一一对应 |
 | `UsdMicros` | `NewType("UsdMicros", int)`，1 USD = 1_000_000 | `05-cross-cutting.md §2` |
 | `ErrorCode` | `StrEnum`，成员 = `30-contracts/04-errors.md` 全部 code | AC-KER-03 |
 | `DomainError` | 异常基类 `(code: ErrorCode, message: str, details: Mapping)` | |
@@ -90,7 +90,7 @@ fireside_kernel/
 - 前缀表以 `Final` 字典登记；`new_id(prefix: str, clock: Clock | None = None) -> str` 校验前缀在表内。
 - 类型化工厂：`new_act_id() -> ActId` 等，完整清单以 `ids.py` 为准；领域包**只用类型化工厂**，不直接用 `new_id`。
 - `parse_id(value: str, expected: type[Id]) -> Id`：校验前缀与长度，失败抛 `DomainError(E_VALIDATION)`。前缀 ↔ NewType 的映射用于 API 层把路径参数转成类型化 id。
-- **类型安全的实现方式**：`ActId = NewType("ActId", str)`。`def commit(act_id: ActId)` 收到 `SeatId` 时应由 Pyrefly 拒绝（AC-KER-01 目标）。当前工厂返回 NewType，但不少 Service / port 仍接收 `str`，静态防误传尚未贯通，不能视为验收已完成。运行时仍做实体校验。
+- **类型安全的实现方式**：`ActId = NewType("ActId", str)`。`def commit(act_id: ActId)` 收到 `SeatId` 时应由 Pyrefly 拒绝（AC-KER-01 目标）。当前对应 ID 类型已贯通领域模型、Service、port、仓储与 HTTP 边界；`backend/tests/test_id_type_safety.py` 覆盖跨资源误传负例及正确返回契约，显式全源 Pyrefly 已通过。运行时仍做实体校验，NewType 本身不增加运行时封装。
 
 ### 4.2 时钟
 
@@ -249,7 +249,7 @@ flowchart LR
 
 | 验收 | 测试 |
 |---|---|
-| AC-KER-01 | `T-KER-01` 生成 10⁵ 个 id：前缀正确、长度 30、严格递增；`T-KER-02` 静态检查目标：Pyrefly 必须拒绝把 `SeatId` 传给 `ActId` 参数；专用负例夹具及 Service id 类型贯通待补|
+| AC-KER-01 | `T-KER-01` 前缀、长度（前缀 + 下划线 + 26 位）与单调性；`backend/tests/test_id_type_safety.py` 已提供跨资源 ID 误传负例和正确返回契约，Service / port / 仓储边界与显式全源 Pyrefly 配合守护|
 | AC-KER-02 | `T-KER-04` 用临时库（`make_env`）开 `transaction_scope()`：collect 后抛异常回滚 → 订阅者未调用；正常提交 → 调用一次且顺序保持 |
 | AC-KER-03 | `T-KER-03` 枚举 ↔ 文档表 ↔ 状态映射三方一致 |
 | — | `T-KER-05` `normalize_statement` 幂等、全半角等价、句末标点无关 |

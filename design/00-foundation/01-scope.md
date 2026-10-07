@@ -13,8 +13,8 @@
 | 领域 | 内容 |
 |---|---|
 | **后端** | 23 个 Python 包（`backend/libs/*`）：共享内核、IoC、主题、Agent 实例与模板、创作助手、模型网关、生成媒体网关、世界、版本线、Channel、记忆与 hydration、推演、设定整理（curation）、洞察（提醒 / 诊断 / 对照）、导出、导入、素材库、裁定、访问控制、持久化、HTTP 服务、CLI 与示例数据 |
-| **前端** | 当前 5 个 TypeScript 包：API 客户端、前端领域层、设计系统、Web 应用、主题；客户端生成与端到端工程待接入，桌面壳为 P2 目标 |
-| **契约** | REST API、SSE 事件流、可交换层 JSON schema、错误码 |
+| **前端** | 当前 5 个 TypeScript 包：API 客户端、前端领域层、设计系统、Web 应用、主题；已接入 OpenAPI 类型生成、类型化客户端与 Playwright 桌面/移动回归；桌面壳为 P2 目标 |
+| **契约** | REST API、SSE 事件流、可交换层 JSON schema、错误码、本地作品与固定版本 |
 | **交付** | 里程碑切片、验收标准、验证矩阵、决策记录、待决问题 |
 | **模式** | 编剧模式与 TRPG 模式**都在设计范围内**——PRD 附录 C 不变式 3 要求二者是同一套代码的不同配置，因此裁定、桌外、玩家人格等 TRPG 侧能力必须在模块边界与端口上一次设计到位，即便实施排在后面 |
 | **游玩** | 原型验收说明把「加载模组并游玩」「设计与游玩一体」提到本轮范围：导出的模组可重新加载为新世界并开桌、真人入座、以角色视角游玩、存档续玩。本设计将其纳入 `import`（模组装载）、`access`（受邀入座）、`channel`（人占席位）与前端「剧场」界面 |
@@ -26,7 +26,7 @@
 | 视觉设计 | 三个视觉方向（书房 / 世界手札 / 雾中剧场）由原型环节决定；本设计只保证设计系统包能承载任一方向（令牌化） |
 | 许可证选择 | PRD 待决 #13，是发布前的立场决策，不是模块设计问题 |
 | 云端多租户、账号体系、计费 | PRD §13.2 明确开源 v1 不做。访问控制只设计到「本机拥有者 + 受邀客人（P2）」 |
-| 现有代码的迁移路径 | 本设计不参考现有代码，也不规定如何迁移 |
+| 旧原型迁移 | 旧 MVP 保留为参考；当前设计已对齐 uv workspace，不规定旧原型数据迁移 |
 | 模型提示词的具体措辞 | 提示词是实施细节且会持续调优；本设计只规定每个 Agent 端口的输入 / 输出结构与必须写进提示词的约束（如抽取的两道闸） |
 
 ## 3. 技术栈假设
@@ -37,11 +37,13 @@
 |---|---|---|
 | 后端语言与包管理 | Python ≥ 3.12，`uv` workspace | 全部 |
 | HTTP 框架 | FastAPI（OpenAPI 3.1 自动生成） | 仅 `fireside-server` |
-| 持久化 | SQLite（单文件、WAL）+ FTS5，SQLAlchemy 2 异步 ORM + Alembic；现行向量检索为缓存候选的内存余弦，sqlite-vec / BM25 接入仍是目标 | 仅 `fireside-store` |
+| 持久化 | SQLite（单文件、WAL）+ FTS5，SQLAlchemy 2 异步 ORM + Alembic；已知候选先过滤，再走 FTS5/BM25 或可选 sqlite-vec KNN；扩展缺失时回退内存余弦 | 仅 `fireside-store` |
 | 模型调用 | 自有网关抽象，适配 Anthropic / OpenAI / OpenAI 兼容端点（Ollama、LM Studio、vLLM、llama.cpp） | 仅 `fireside-llm` 的适配器 |
 | 前端 | TypeScript、React 18+、Vite、`pnpm` workspace、TanStack Query、React Router；视角状态用 `useSyncExternalStore`，页面状态用 React / sessionStorage | `web` 应用内部 |
-| 契约同步 | 目标：服务端 OpenAPI → 前端类型与客户端生成，并用 CI 校验漂移；当前尚未接入自动生成门禁 | `api-client` |
-| 分发 | 目标：Python 包内嵌前端、单命令启动；当前开发双进程，构建后可配置 `static_dir`；桌面壳（Tauri）P2 | `server` / `cli` / `desktop` |
+| 契约同步 | 服务端 OpenAPI → generated.ts + openapi-fetch 类型化客户端；pnpm check:api 校验快照与生成差异，已接入 CI | `api-client` |
+| 分发 | 发行构建把前端嵌入 fireside-server wheel，安装后单命令启动；开发可用双进程或 `static_dir`；桌面壳（Tauri）P2 | `server` / `cli` / `desktop` |
+
+当前本地作品发布、固定版本、阅读和独立取用已实现，见 `30-contracts/05-publications.md`。Foundry 集成及其客户端验收不在本轮范围。工程实现与模型质量分别验收，当前剩余质量项见 `40-delivery/06-implementation-audit.md`。
 
 ## 4. 目标用户与运行形态（约束来源）
 

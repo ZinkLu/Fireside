@@ -202,7 +202,7 @@ class ImageProbe(Protocol):                             # store 实现（Pillow�
     def thumbnail(self, data: bytes, max_px: int) -> tuple[bytes, str]: ...
     def strip_metadata(self, data: bytes) -> bytes: ...
 class AudioProbe(Protocol):                             # store 实现：探测时长 / mime；转码可选
-    def probe(self, data: bytes) -> tuple[str, int]: ...               # (mime, duration_ms)
+    def probe(self, data: bytes) -> tuple[str, int | None]: ...        # (mime, duration_ms)，无法确定时长时为 None
 
 class MediaGateway / MediaQuoteEstimator / MediaModelCatalog   # 18-mediagen.md §3.2
 class Gateway                                           # llm；仅 polish=true 时调用，purpose=media_prompt
@@ -303,10 +303,17 @@ run(job_id):
       job.status = failed; job.error = {code, reason}; collect(GenerationFailed)（事务 2）; return
   except CancelledError:
       job.status = cancelled（事务 2）; raise
-  for i, out in enumerate(res.outputs):                             （事务 3，一次提交全部产物）
-      out.data = strip_metadata(out.data) if image
-      info = await blob.put(out.data, mime=out.mime)
+  stored = []
+  for out in res.outputs:                                          （事务外，阻塞探测/文件 IO 在线程里执行）
+      data = strip_metadata(out.data) if image else out.data
+      info = await blob.put(data, mime=out.mime)
+      duration_ms = out.duration_ms
+      if audio and duration_ms is None:
+          duration_ms = best_effort_audio_probe(data)               # 失败保持 None；不重发生成请求
+      stored.append((out, info, duration_ms))
+  for i, (out, info, duration_ms) in enumerate(stored):              （事务 3，一次提交全部产物）
       asset = MediaAsset(world_id, kind=modality, role=purpose, blob_ref=info.ref, …,
+                         duration_ms=duration_ms,
                          title=f"{job.title_hint} · {i+1}",
                          provenance=MediaProvenance(kind=generated, generation_id, model, provider, prompt_snapshot))
       assets.add(asset); collect(MediaAssetCreated)
@@ -317,6 +324,8 @@ run(job_id):
 - 产物写入与 job 成功在**同一事务**：不会出现"资产存在但 job 失败"或反之；blob 文件先于事务写入，失败时成为孤儿由 gc 回收（可接受）。
 - 每世界活动作业上限缺省 2；提供方并发由网关限流。
 - 幂等：`RunGeneration` 对 `status ≠ queued` 的 job 直接返回。
+- 音频时长优先保留提供方值；缺失时使用与上传相同的 `AudioProbe` 补资产元数据。探测失败不丢弃已交付音频，不改变生成用量或账本。既有资产不在此流程中批量回填。
+- MP3 时长按完整 MPEG Layer III 音频帧统计，支持 MPEG-1/2/2.5、可变码率及拼接流，跳过 Xing/Info/VBRI 信息帧；不再用首帧码率推算整文件。它是编码帧时长，未精确扣除编码延迟或尾部填充，可能与解码/浏览器播放时长略有不同；无法可靠解析时保持空值。此探测不依赖运行环境安装 FFmpeg。正式回归为 `fireside-store/tests/test_audio_probes.py`、`fireside-media/tests/test_audio_duration.py` 和 `backend/tests/test_audio_duration_api.py`；真实中文 MP3 的离线回放已验证时长保存与重启读取，人工听感另行验收。
 
 ### 4.6 可见性（角色视图，INV-1）
 

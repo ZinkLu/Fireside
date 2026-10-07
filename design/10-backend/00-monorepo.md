@@ -74,12 +74,12 @@ uv run pytest tests/test_architecture.py -q
 | Pydantic v2 | DTO、配置、结构化输出 | 领域实体通常用 frozen dataclass；有类型的边界模型按包职责使用 |
 | prek | 本地提交钩子 | 根 `.pre-commit-config.yaml`；Ruff、Pyrefly、前端 ESLint / 类型检查 |
 
-Hypothesis、schemathesis、覆盖率阈值与完整 CI 矩阵仍是测试策略目标，当前未配置；现有固定种子随机测试不能写成“没有属性测试”。完整目标与缺口见 `17-testing.md`。
+`.github/workflows/verify.yml` 已配置后端、前端、契约漂移、Playwright 与发行安装门禁；远端运行结果单独确认。Hypothesis、schemathesis、覆盖率阈值与多 Python 版本矩阵仍未配置；现有固定种子随机测试不能写成“没有属性测试”。完整目标与缺口见 `17-testing.md`。
 
 ## 4. 版本与发布
 
 - 根与子包当前均声明 `0.2.0`，各自维护 `pyproject.toml` 的版本字段；尚无根版本自动传播机制。
-- 目标仍是发布 `fireside` 元包并内嵌前端构建，提供单命令启动。当前没有构建复制 / 分发流水线，默认包内 `static/` 不存在。
+- `scripts/build_release.py --out <目录>` 在系统临时 staging 构建前端并复制到 `fireside-server/static/`，生成根 `fireside` 元包及 23 个成员 wheel；`scripts/smoke_release.py` 在独立环境安装并验证单命令启动、静态资源和子路由刷新。安装产物已在本地验证；远端发布另行执行。
 - 现行开发采用后端 + Vite 双进程。构建后可用 `server.static_dir` / `FIRESIDE_SERVER__STATIC_DIR` 指向 `frontend/packages/web/dist`，由后端托管；具体命令见 `backend/README.md`。
 
 ## 5. 包 README 建议模板

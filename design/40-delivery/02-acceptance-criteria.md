@@ -1,8 +1,8 @@
 # 02 · 验收标准（Acceptance Criteria）
 
-> 本表是验收要求，不是已完成清单。当前可运行的检查见[验证矩阵](03-verification-matrix.md)，已确认尚未满足的项见[实现状态](06-implementation-audit.md)。工具替代只要验证同一性质即可；接口与类型示例应结合现行实现约定阅读。
+> 本表是持续保留的验收要求，不是待办清单；已实现的要求仍用于回归，不能因条目存在就视为未完成。当前可运行的检查见[验证矩阵](03-verification-matrix.md)，已确认尚未满足的项见[实现状态](06-implementation-audit.md)。工具替代只要验证同一性质即可；接口与类型示例应结合现行实现约定阅读。Foundry 相关条目保留为后续范围，不纳入本轮验收。
 
-编号 `AC-<模块>-nn`。每条写成 Given / When / Then，可由测试或人工演示判定。模块文档第七节只**引用**这里的编号并补充更细的测试用例（`T-<模块>-nn`），不新增 AC。
+编号 `AC-<模块>-nn`。每条写成 Given / When / Then，可由测试或人工演示判定。`P2` 是原规划阶段标签，不代表当前尚未实现。模块文档第七节只**引用**这里的编号并补充更细的测试用例（`T-<模块>-nn`），不新增 AC。
 
 模块代码：KER kernel · LLM llm · MGN mediagen · WLD world · TLN timeline · CHN channel · MEM memory · REH rehearsal · CUR curation · INS insight · EXP export · IMP import · MED media · ADJ adjudication · ACC access · STO store · SRV server · CLI cli · FE-* 前端界面。
 
@@ -10,7 +10,7 @@
 
 | 编号 | Given | When | Then |
 |---|---|---|---|
-| AC-KER-01 | 任一前缀 | `new_id("act")` | 返回 `act_` + 26 位 ULID；把 `SeatId` 传给要 `ActId` 的函数在静态类型检查中报错（当前工具为 Pyrefly；强类型 ID 尚未贯通全部服务接口） |
+| AC-KER-01 | 任一前缀 | `new_id("act")` | 返回 `act_` + 26 位 ULID；把 `SeatId` 传给要 `ActId` 的函数在静态类型检查中报错（当前工具为 Pyrefly） |
 | AC-KER-02 | 用例内发布领域事件 | 事务回滚 | 订阅者未收到；事务提交后才收到 |
 | AC-KER-03 | 全部 `DomainError` 子类 | 映射到 HTTP | 每个错误码在 `04-errors.md` 有登记且映射表完整（测试枚举比对）|
 
@@ -19,7 +19,7 @@
 | 编号 | Given | When | Then |
 |---|---|---|---|
 | AC-LLM-01 | 配置了 Anthropic key | `POST /settings/providers/anthropic/test` | 返回 `ok`、延迟；无 key 返回 `E_PROVIDER_UNAVAILABLE` |
-| AC-LLM-02 | 路由表 `summary → strong → model-X` | 以 `purpose=summary` 调用 | 请求发往 model-X；账本新增一条含 channel / act / run / purpose 的记录 |
+| AC-LLM-02 | 总结 Agent 的有效模型按 D-057 配为 model-X（模板/档案覆盖及缺省槽位） | 以 `purpose=summary` 调用 | 请求发往 model-X；账本新增一条含 channel / act / run / purpose 的记录 |
 | AC-LLM-03 | `FIRESIDE_MODEL=test` | 任意 purpose 调用 | 离线返回按 purpose 的脚本化确定性输出；账本成本为 0 |
 | AC-LLM-04 | 要求结构化输出 | 模型返回不合 schema | 一次修复重试；仍失败抛 `E_MODEL_OUTPUT_INVALID`，不返回部分结果 |
 | AC-LLM-05 | 注册本地 OpenAI 兼容端点 | ping / 调用 | 可用性正确；价格 0；离线时 `E_PROVIDER_UNAVAILABLE` 且附 provider 名 |
@@ -74,7 +74,7 @@
 | AC-MEM-02 | 随机拓扑（≥ 3 角色、≥ 2 私聊、≥ 5 幕） | 对每个非成员席位 hydrate | 输出不含任何私聊事件文本（属性测试 ≥ 500 例）|
 | AC-MEM-03 | 分支 A 已蒸馏第 1–8 幕；从第 8 幕开分支 B | B 的草稿 hydrate | 第 1–8 幕段 0 次蒸馏调用（缓存命中）|
 | AC-MEM-04 | 混合两个 sub_channel 的事件列表 | 构造 `Segment` | 抛错 |
-| AC-MEM-05 | context_window 小于全部内容 | hydrate | 装填顺序：档案 → 已知设定（相关度排序）→ 当前幕原文 → 近段蒸馏 → 远段压缩；当前幕原文不被截断 |
+| AC-MEM-05 | context_window 小于全部内容 | hydrate | 档案、已知设定、信念、本幕原文与分段记忆按预算装填；先降级远近记忆与非自身设定，本幕仍超预算时按完整事件边界压缩早期事件并保留末条，标记 `current_act_compacted`；无法缩减时明确 `over_budget`，不静默裁切事件文本；计数包含完整序列化与独白，历史原文补充仅使用剩余预算 |
 | AC-MEM-06 | 4 角色共 6 段 | 全部 hydrate | 蒸馏调用 6 次（按段），独白调用 ≤ 4 × 6 且按角色缓存 |
 | AC-MEM-07 | 角色 A 的 initial_beliefs 与一条 secret(known_by=[B]) | hydrate(A) | 含 beliefs；不含该 secret |
 
@@ -85,7 +85,7 @@
 | AC-REH-01 | 分支有 tip | `POST /branches/{id}/acts` | 201，`ActDetail.reminders` 已含事前提醒 |
 | AC-REH-02 | 3 个 Agent 席位，plan 2 轮 | `POST runs` | 6 回合，每回合先 hydrate 再 take_turn；每条事件 `run_id` 正确；SSE `run.progress` 6 次 |
 | AC-REH-03 | 编剧矩阵 | run | 每个在场 Agent 席位一个 director 子 channel + 一条幕前指令；Actor 上下文**不含**方向原文。TRPG 矩阵：无 director 子 channel，方向以旁白事件公开 |
-| AC-REH-04 | 第 4 回合模型失败（替身注入）| run | 前 3 回合事件删除；run `failed`；方向与草稿保留；账本保留 |
+| AC-REH-04 | 演出第 4 回合模型失败，或演出完成后总结失败（替身分别注入）| run | 演出失败：回滚本 run 已写事件，保留开跑前事件、方向、草稿与账本；总结失败：保留演出事件与账本，允许单独重生成总结。两者均为 `failed`，`error.stage` 分别为 `perform` / `summary`（D-033） |
 | AC-REH-05 | 席位 B 为人 | 轮到 B | run `awaiting_human`，SSE 只推给 B 与作者；`human-turn` 写事件并继续；`skip` / `let_agent` 各生效 |
 | AC-REH-06 | run 完成 | 总结 | 三项齐全；每个候选含 `gate1_reason`、`author_role`、`default_layer`、`source_event_ids`；`facts_invoked` 写入 |
 | AC-REH-07 | 草稿有总结、tip 未动、无 run | `commit` | 成功；随后 PATCH 该 ActRecord 被拒 |
@@ -221,7 +221,7 @@
 | AC-CLI-02 | | `fireside doctor` | 数据库 / 密钥 / 本地模型 / 磁盘 检查表 |
 | AC-CLI-03 | 无任何 key | `fireside demo`（安装示例并打开首幕）→ 在舞台点"继续推演" | 离线模型走通一幕并定稿；再次执行 `demo` 幂等（返回既有 id） |
 | AC-CLI-04 | | `fireside export module <world>` / `import module <file>` | 与 API 同产物 |
-| AC-CLI-05 | 示例世界 | `fireside bench foundation --acts 12` | 报告：两线衰减序列、角色语言距离、上下文长度曲线、hydration 保真对比（连续会话 vs 重 hydrate）|
+| AC-CLI-05 | 示例世界 | `fireside bench foundation --acts 12` 及独立 `hydration-fidelity` 对照 | foundation 记录两线衰减、角色语言距离与上下文长度；hydration 对照比较逐回合重建的完整可见原文与生产 hydrate，不是 SDK 持续会话。报告保存来源与费用；离线跑通、距离指标和输入完整均不等于真实叙事质量通过 |
 
 ## 前端（FE）
 
@@ -241,7 +241,7 @@
 | AC-FE-STAGE-05 | 作者视图有私聊 | 展开 | 私下内嵌显示；降级摘要以舞台提示样式在稿纸上 |
 | AC-FE-STAGE-06 | 总结 | 浮层 | 三栏；候选 此 / 世 标记与决策；冲突两侧选择；定稿 / 分线 |
 | AC-FE-STAGE-07 | 角色视图轮到我 | | 出手托盘；提交后继续 |
-| AC-FE-STAGE-08 | run 失败 | | 提示"这一幕没跑成，已回到开跑前"，方向保留 |
+| AC-FE-STAGE-08 | run 失败 | | 按 `error.stage` 反馈：演出失败说明本次演出已回滚、方向保留；总结失败说明演出保留并提供单独重生成总结入口，不提示已回到开跑前 |
 | AC-FE-LINES-01 | 有分岔的时间线 | 平行线页 | 正传墨线、平行靛线、番外虚线、过场折叠、命门印 |
 | AC-FE-LINES-02 | 节点 | 弹层 | 回看 / 回到这里换一条路（注明不删）|
 | AC-FE-LINES-03 | 两条活动线 | 页脚与按钮 | ×2 说明、累计与平行线花费、推进按钮报价 |
@@ -260,12 +260,12 @@
 | AC-FE-EXPORT-03 | 预览 | 打印 | 打印样式（分层排版）|
 | AC-FE-SETTINGS-01 | 设置·写法 | 切跑团（若策略允许）| 幕前指令自动关死并提示 |
 | AC-FE-SETTINGS-02 | 席位 | 加 / 换 / 空席 | |
-| AC-FE-SETTINGS-03 | 花费与模型 | 钥匙与本地模型为全局设置的只读摘要（掩码 + 实测状态 + 跳转）；分层 / 并行上限 / 报价开关为剧本级设置 | 剧本级设置生效；跳转后在全局设置换 key / 实测并回显掩码 |
+| AC-FE-SETTINGS-03 | 花费与模型 | 钥匙与本地模型为全局设置的只读摘要（掩码 + 实测状态 + 跳转）；Agent 模板/档案覆盖与三个缺省模型槽位按 D-057 分工；并行上限 / 报价开关为剧本级设置 | 对应作用域的设置生效；跳转后在全局设置换 key / 实测并回显掩码 |
 | AC-FE-SETTINGS-04 | 出口 | 导出剧本 / 模组 | 跳导出页 |
 | AC-FE-IMPORT-01 | 上传模组 JSON | | 新世界出现在书房；可开桌 |
 | AC-FE-IMPORT-02 | 上传规则书 | | 进度；审阅列表；全部接受 |
 | AC-FE-VIEW-01 | 切换到角色视图 | 网络请求 | 全部带 `as_seat`；SSE 重连带参数 |
-| AC-FE-VIEW-02 | 角色视图 | 界面 | 横幅常驻；方向 / 总结 / 平行线 / 对照 / 批注隐藏；私聊仅剩降级摘要 |
+| AC-FE-VIEW-02 | 角色视图 | 界面 | 横幅常驻；方向 / 总结 / 平行线 / 对照 / 批注隐藏；本人受众范围内的私聊原文可见，非成员私聊原文不可见，仅可见受众包含本席位的降级摘要 |
 | AC-FE-VIEW-03 | 退出 | | 恢复作者视图与数据 |
 | AC-FE-THEATRE-01 | 剧场（P2）| | 全屏舞台呈现对白 / 旁白 |
 | AC-FE-THEATRE-02 | | 认领角色 | "我所知"面板只含可见设定与记忆 |

@@ -51,7 +51,7 @@ flowchart LR
 
 新增上下文的具体模型见 `10-backend/20-agents.md`、`21-authoring.md`；主题配置见 `backend/libs/fireside-theme`。`ioc` 只负责装配，不作为业务上下文入图。
 
-上下文之间的所有引用都是 **id 字符串**（原则 A5）。图中箭头表示"读取对方的应用服务或仓储端口"，不表示 import 对方实体类。
+上下文之间的所有引用都是带 `NewType` 静态类型的 **id 字符串**（原则 A5）；领域、服务、仓储和 HTTP 边界已贯通对应类型，序列化形状仍为字符串。图中箭头表示"读取对方的应用服务或仓储端口"，不表示 import 对方实体类。
 
 ## 2. 标识符
 
@@ -71,6 +71,13 @@ flowchart LR
 | `prn` | Principal | `inv` | Invite |
 | `med` | MediaAsset（素材） | `bnd` | MediaBinding（素材绑定） |
 | `sty` | StylePreset（画风） | `gen` | GenerationJob（素材生成作业） |
+| `itm` | ImportItem | `tsk` | Task |
+| `agp` | AgentProfile | `agt` | AgentTrace |
+| `thm` | ThemeTemplate | `aus` | AuthoringSession |
+| `aum` | AuthoringMessage | `aup` | AuthoringProposal |
+| `wrk` | Work（作品） | `wvr` | WorkVersion（固定版本） |
+
+作品与版本由 export 上下文管理，模型、快照和取用约束见 `30-contracts/05-publications.md`。
 
 ## 3. world 上下文
 

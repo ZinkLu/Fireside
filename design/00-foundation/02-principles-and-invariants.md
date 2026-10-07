@@ -7,13 +7,13 @@
 | # | 原则 | 含义 | 机械校验手段 |
 |---|---|---|---|
 | **A1** | **按限界上下文拆包** | 一个包 = PRD 概念模型中的一个上下文（世界、Channel、版本线、推演……），包内共享一套统一语言；上下文之间只通过 id 与显式端口交互 | 包清单与 `03-domain-model.md` 的上下文地图一一对应 |
-| **A2** | **依赖单向、无环、可校验** | 允许的依赖边在 `04-architecture.md` 中画成图，后端用 `backend/tests/test_architecture.py` 的 AST 检查，前端按其架构检查约束；CI 接入仍是交付目标 | 本地架构测试；CI 待接入 |
+| **A2** | **依赖单向、无环、可校验** | 允许的依赖边在 `04-architecture.md` 中画成图，后端用 `backend/tests/test_architecture.py` 的 AST 检查，前端按其架构检查约束；现行 Verify 工作流执行检查 | 本地架构测试与 `.github/workflows/verify.yml` |
 | **A3** | **领域纯净** | 领域包（`world` `timeline` `channel` `memory` `rehearsal` `curation` `insight` `export` `import` `adjudication` `access`）不做 IO：不 import 数据库驱动、HTTP 客户端、文件系统。IO 通过端口（`Protocol`）注入 | AST 架构测试禁止领域包 import `sqlite3` / `httpx` / `sqlalchemy` 等 |
 | **A4** | **端口与适配器** | 领域包定义"我需要什么"（repository、agent、clock）与"我提供什么"（application service）。适配器集中在 `store`（持久化）、`llm`（模型）、`server`（HTTP）三处 | 每个模块文档第三节列出端口 |
 | **A5** | **跨上下文引用一律用 id** | 不在一个包里 import 另一个包的实体类型做字段；`Event.act_id` 是字符串，不是 `Act` | 类型检查 + 架构测试 |
 | **A6** | **写模型不可变，派生可重算** | 幕定稿后其事件、方向、总结、席位快照全部只读；一切统计（诊断、图、对照、蒸馏）都是从不可变记录派生的、可删除重建的缓存 | 数据库触发器 + 缓存键含 `act_id` |
 | **A7** | **配置优于分叉** | 编剧 / TRPG 之别只允许出现在**一张**预设表里；其余代码读矩阵字段，不读模式枚举 | 架构测试：`Mode` 枚举只允许在 `channel/permissions/presets.py` 与 DTO 中出现 |
-| **A8** | **契约先行** | REST / SSE / 交换格式先写进 `30-contracts/`，服务端实现产出 OpenAPI，前端客户端由 OpenAPI 生成；三者漂移由 CI 报错 | 目标：schemathesis + 代码生成 diff 检查；当前尚未接入该流水线 |
+| **A8** | **契约先行** | REST / SSE / 交换格式先写进 `30-contracts/`，服务端实现产出 OpenAPI，前端客户端由 OpenAPI 生成；三者漂移由 CI 报错 | OpenAPI 快照与生成类型 diff 已由 `pnpm check:api` 接入 CI；schemathesis 待接入 |
 | **A9** | **可见性由服务端裁决** | 角色视图不是前端过滤，而是同一个 `visible_events()` 函数同时服务 hydration 与 UI；前端在角色视图下只请求 `as_seat=` 版本的数据 | 契约测试 + 端到端测试 |
 | **A10** | **观测不评判** | 任何 API 响应、任何界面文字都不出现分数、评级、"好 / 坏"判断；诊断输出全部是可复算的计数与事实句 | schema 测试禁止字段名含 `score` `rating` `grade`；界面禁用词测试 |
 | **A11** | **必要抽象、不多一层** | 只在存在 ≥ 2 个实现或 ≥ 1 个测试替身需求时才引入端口。例如模型提供方（多实现）、规则引擎（多实现 + 替身）要抽象；`Act` 的树操作不需要抽象。依赖装配统一用 IoC 容器（ADR-0005），它不新增端口，不受本条约束 | 评审 |
@@ -111,7 +111,7 @@ PRD 附录 C 给了五条架构不变式。本设计把它们**扩成十条**，
 | **由谁保证** | `llm.UsageLedger` 在网关层强制记录（没有绕过网关的模型调用路径）；`mediagen` 写同一个 `UsageRepository`；`rehearsal.quote()`、`media.QuoteGeneration` |
 | **验证** | V-9a 架构测试：只有 `llm` 与 `mediagen` 两个网关包可 import 提供方 SDK；V-9b 账本守恒测试：一次 run 的账本合计 == run.usage；V-9c：一次生成作业的账本记录 `job_id` 可归因且 `usage` 与作业一致 |
 
-**当前待修复**：四类 server 模型适配器仍传空 `CallContext`，总账有记录但业务归因不全；自动推进只累加成功 run 费用，漏掉方向生成及失败调用。INV-9 与 V-9b 仍是验收要求，详见 `10-backend/02-llm.md`、`10-backend/07-rehearsal.md §4.10`。
+**当前实现**：四类辅助模型适配器和定稿预热已显式传递业务归因；自动推进在方向生成前检查预算，以 task/run 关联账本并集累计方向、记忆及成功、失败、取消调用。账本归因与聚合已由 SQLite 回归覆盖；调用前估价仍不是供应商实付硬上限，详见 `10-backend/02-llm.md`、`10-backend/07-rehearsal.md §4.10`。
 
 ### INV-10 隔离在写入分流，不在蒸馏之后
 
@@ -127,4 +127,4 @@ PRD 附录 C 给了五条架构不变式。本设计把它们**扩成十条**，
 
 - 每个模块文档第七节"验收与测试"必须引用它所守护的 `INV-n`。
 - PR 模板包含一栏"触及的不变式"，需勾选并链接对应测试。
-- 交付目标（当前仓库尚无 CI 工作流）：三道门禁为架构（依赖图 / 白名单 / 禁用词 / schema 字段）→ 单元与属性 → 契约与端到端。任何一道失败不得合并。
+- 现行 `.github/workflows/verify.yml` 已串联后端静态/架构与 pytest、前端类型/lint/回归/契约漂移、Playwright 桌面/移动回归和发行包安装检查。远端执行结果须以实际工作流为准；Hypothesis、schemathesis 与覆盖率门槛仍待接入。任何已配置门禁失败不得合并。

@@ -1,10 +1,10 @@
 # 01 · REST API 契约
 
-前缀 `/api/v1`。JSON 请求 / 响应；错误为 `application/problem+json`（`04-errors.md`）。字段名 `snake_case`，与 `00-foundation/03-domain-model.md` 一致。服务端产出 OpenAPI 3.1，可用 `cd backend && uv run fireside openapi export --out ../frontend/openapi.json` 导出当前快照。前端 `api-client/src/types.ts` 与各资源方法目前手写维护；由 OpenAPI 生成客户端（原则 A8）及生成差异 CI 门禁仍待接入。
+前缀 `/api/v1`。JSON 请求 / 响应；错误为 `application/problem+json`（`04-errors.md`）。字段名 `snake_case`，与 `00-foundation/03-domain-model.md` 一致。服务端产出 OpenAPI 3.1，可用 `cd backend && uv run fireside openapi export --out ../frontend/openapi.json` 导出当前快照。前端 `pnpm gen:api` 生成 `api-client/src/generated.ts`，`typedClient.ts` 用 openapi-fetch 提供类型化客户端；旧手写资源封装保留兼容。`pnpm check:api` 校验运行时快照与生成差异，已接入 Verify 工作流。
 
 常用查询参数：`branch`（分支 id）、`as_of_act`、`as_seat`（角色视角，见 §12）、`limit` / `cursor`（`05-cross-cutting.md §12`）；是否支持以各路由声明为准，不是每个端点都接受或应用这些参数。
 
-本文于 2026-10-04 对齐当前路由清单，补入世界构建、故事主题、事件图谱和小说导入。端点存在不表示全部业务验收目标已满足；具体行为缺口保留在[实现审计](../40-delivery/06-implementation-audit.md)，不以修改接口描述免除验收。
+本文于 2026-10-07 对齐当前路由清单，包含世界构建、故事主题、事件图谱、小说导入及本地作品版本。端点存在不表示全部业务验收目标已满足；具体行为缺口保留在[实现审计](../40-delivery/06-implementation-audit.md)，不以修改接口描述免除验收。
 
 长任务接口返回 `202 Accepted` + 任务资源；完成通过 SSE（`02-sse-events.md`）或轮询任务资源得知。
 
@@ -146,6 +146,7 @@
 | POST | `/exports` | `{kind: module\|script, world_id? \| branch_id?, format: json\|bundle\|markdown\|html\|pdf\|foundry, options?: {…, include_media?: none\|uploaded_only\|all}}` → `201 ExportJob`（json / markdown / html 同步 `ready`；bundle / pdf / foundry `202`）|
 | GET | `/exports/{id}` | | → `ExportJob` |
 | GET | `/exports/{id}/download` | 文件 | |
+| DELETE | `/exports/{id}` | 作者删除作业与产物；排队/生成中返回 `E_EXPORT_ACTIVE` | → `204` |
 | GET | `/exports/{id}/preview` | HTML 预览（用于打印为 PDF）| text/html |
 | POST | `/imports/module` | multipart 上传交换 JSON 或 `.zip` bundle（含素材）；`{into_world_id?}` 为空则新建世界 | → `201 ImportJob(done \| proposed) + world_id`；合并模式有冲突项时为 `proposed` 待审 |
 | POST | `/imports/rulebook` | multipart：`.md / .txt / .json`；`.pdf` 受 `policy.import.allow_pdf`；`{into_world_id?}` 为空则**立即**新建空世界并在响应中返回其 id（进度走 `GET /worlds/{id}/stream`）| → `202 ImportJob`（`world_id` 必有）|
@@ -156,14 +157,18 @@
 | POST | `/imports/{id}/resume` | 续跑因提供方不可用而 `failed` 的规则书导入（分块幂等）| → `202 ImportJob` |
 | POST | `/imports/script` | P2 | |
 
+### 本地作品
+
+`/works`、`/works/{id}/versions`、`/work-versions/{id}` 的固定版本、公开阅读、撤回与独立取用见[完整作品契约](05-publications.md)。全部端点要求作者视角；这些操作不调用模型。
+
 ## 11. 模型、花费与设置
 
 | 方法 | 路径 | 说明 | 响应 |
 |---|---|---|---|
 | GET | `/models` | 注册表 + 每个模型的可用性（是否有 key / 本地端点是否在线）| `ModelSpec[] + availability` |
 | GET | `/media/models` | 生成模型目录（图像 / 音频）+ 可用性；`?modality=` | `MediaModelSpec[] + availability` |
-| GET / PUT | `/settings/providers` | 提供方端点与密钥（PUT 明文，GET 掩码）；文本与媒体提供方合并列出，每条带 `kinds: (text\|media)[]` | |
-| POST | `/settings/providers/{name}/test` | 实测可用（文本与媒体各测一次）| `{ok, latency_ms, detail, kinds_tested}` |
+| GET / PUT | `/settings/providers` | 提供方端点与密钥（PUT 明文，GET 掩码）；同名同端点合并，端点不同按类型分条，每条带 `kinds: (text\|media)[]`；PUT 按 kinds 更新，省略时更新该名称已有类型；端点写 provider-settings.yaml 并跨重启恢复，密钥另存 secrets.yaml | |
+| POST | `/settings/providers/{name}/test` | 实测可用；可选 `?kind=text\|media` 只测对应类型，省略时分别测试。任一类型可用时返回成功并保留各类型结果 | `{ok, latency_ms, detail, kinds_tested, results: {text?: Availability, media?: Availability}}` |
 | GET / PUT | `/settings/model-defaults` | 缺省模型三槽位（default / cheap / embed；空 = 自动），返回 `configured / effective / forced`（D-057；取代旧的 `/settings/routing`） | `ModelDefaultsOut` |
 | GET | `/agent-templates` | 每个角色的全局模板（模型 / 命门幕模型 / 系统提示词 / 缺省工具 / harness / 可用技能） | `AgentTemplateDto[]` |
 | PUT / DELETE | `/agent-templates/{role}` | 部分更新 / 回到缺省 | `AgentTemplateDto` |

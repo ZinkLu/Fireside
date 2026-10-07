@@ -51,12 +51,14 @@ Segment {
 
 | 派生物 | 键 | 说明 |
 |---|---|---|
-| `DistillKey` | `("distill", act_id, sub_channel_id or "main", model_id, prompt_version, content_hash?)` | `content_hash` 仅当该幕为 `draft`（事件可变）时追加，为段内事件 `(id, seq, text)` 的 sha256；定稿幕不带哈希，永不失效 |
-| `MonologueKey` | `("monologue", DistillKey, entity_id)` | 按角色 |
-| `CompactKey` | `("compact", entity_id, first_act_id, last_act_id, model_id, prompt_version)` | 远段压缩；键是**幕区间**而非分支，两条分支若共享同一连续幕区间即共享缓存 |
+| `DistillKey` | `("distill", act_id, sub_channel_id or "main", model_id, prompt_version, content_hash)` | 草稿和定稿均带内容签名，分别以 `d:` / `c:` 区分；签名包含段类型、地点、事件id与实际渲染行（序号、类型、场合、说话人、原文）。类型或可见子集改变不能复用旧摘要 |
+| `MonologueKey` | `("monologue", DistillKey, entity_id, model_id, prompt_version)` | 按角色及改写模型/版本 |
+| `CompactKey` | `("compact", entity_id, first_act_id, last_act_id, model_id, prompt_version, content_hash)` | 远段压缩；键是**幕区间**而非分支，同区间同输入文本才共享缓存 |
 | `EmbedKey` | `("embed", sha256(text), embed_model_id)` | |
 
 所有键都含 `act_id`（或幕区间），满足 INV-7；缓存通过 `CacheStore` 端口读写，包内没有字典缓存。
+
+生产蒸馏、独白改写和压缩端口将配置的 `memory.prompt_version` 与实现版本 `event-semantics-v2` 组合。升级后旧语义提示词的缓存不会命中，首次装填可能增加派生模型调用；新结果仍按上述规则共享。旧缓存不修改原事件，可按现有清理流程回收。
 
 ### 2.3 HydratedContext（输出）
 
@@ -68,15 +70,19 @@ HydratedContext {
   beliefs: tuple[str, ...]             # initial_beliefs + believes 三元组（主语 = 自己）的语句
   memory_segments: tuple[MemoryBlock, ...]   # 时间序；每块 {act_depth, scope_label, text, form: 'monologue'|'distilled'|'compacted'}
   recent_raw_events: tuple[EventView, ...]   # 当前幕（act_id）中该席位可见的原文，按 seq；含自己收到的 direction_note
+  inner_thoughts: tuple[str, ...]            # 本角色最近的内心独白，旧 → 新；与其他块共用预算
+  history_recall: HistoryRecall | None      # 可见历史原文补充，保留typed EventView和幕深度
   meta: HydrationMeta { tokens_total, tokens_by_block, cache_hits, cache_misses, llm_calls, truncated: tuple[str,...], model_id }
 }
 ```
 
-`as_text()`：确定性拼接（块间以固定分隔符），仅供测试与 bench 做字面比对；生产提示词由 `rehearsal` 组装。
+`as_text()`：确定性拼接（块间以固定分隔符），由 `HostedActorAgent` 交给演员实例作为上下文，测试与 bench 也用它做字面比对。原始事件渲染为 `#序号 [类型·场合] 姓名：原文`，例如 `[台词·公开]`、`[动作·公开]`、`[导演指令·导演沟通]`、`[台词·私下]`。相同正文不能抹平“说过、建议做、已经做”的区别；标签不改变原文、顺序或可见范围。蒸馏/压缩共用这一渲染，新增文本也计入预算与估算。语义提示要求保留来源和是否已发生，不能将承诺、指令自动改为事实；这不等于真实模型质量已验收。
+
+`HistoryRecall` 包含 `excerpts: tuple[HistoryExcerpt, ...]`、`candidate_count` 和 `matched_count`；每个片段携带完整 `EventView` 与 `act_depth`。它渲染在记忆之后、内心和当前幕之前，保留事件/幕ID、作者身份、序号、类型、场合和原文，并说明检索覆盖不全、台词是说法、旧动作不证明状态一直延续。`meta.history_recall_candidates/matches/selected/omitted` 记录本次合格候选、词法命中、实际展示及未展示数量，不包含不可见事件。若连覆盖说明都放不下，整个块省略，数量仍可观测。
 
 ### 2.3b 内心独白（`20-agents.md §5`）
 
-`inner_monologue` 事件（受众只有作者席位）**不进段**：段是按 `(act, sub_channel)` 共享蒸馏的（D-017），混进只属于某一席位的念头会让每个角色的主段签名都不同、共享失效。`_load` 把它们分出来，`HydratedContext.inner_thoughts` 带上本角色在血统上最近 `memory.inner_thoughts_limit` 条（原文，旧 → 新），`as_text()` 渲染为"【我心里想过】"块；它们也不进"本幕"块（否则会像说出口的话）。
+`inner_monologue` 事件（受众只有作者席位）**不进段**：段是按 `(act, sub_channel)` 共享蒸馏的（D-017），混进只属于某一席位的念头会让每个角色的主段签名都不同、共享失效。`_load` 把它们分出来，只取本角色在血统上最近 `memory.inner_thoughts_limit` 条，作为 `fill_budget(inner_thoughts=...)` 的输入。装填结果进入 `HydratedContext.inner_thoughts`（原文，旧 → 新），`as_text()` 渲染为"【我心里想过】"块；它们也不进"本幕"块（否则会像说出口的话）。超预算先丢最旧的念头，记录 `inner_thoughts_truncated`；块标题、条目及分隔符一起计入 `tokens_by_block['inner_thoughts']`，`estimate` 同样计入这些输入。
 
 ### 2.4 HydrationEstimate
 
@@ -127,18 +133,22 @@ class Embedder(Protocol):                        # llm 实现；可为 None → 
     model_id: str
     def embed(self, texts: Sequence[str]) -> Sequence[Sequence[float]]: ...
 
-class LexicalSearch(Protocol):                   # store（FTS5）回退
-    def rank(self, query: str, candidate_ids: Sequence[FactId]) -> Sequence[tuple[FactId, float]]: ...
+class FactRetrievalIndex(Protocol):              # store；候选已经过知晓范围与血统过滤
+    async def lexical_scores(self, query: str, fact_ids: Sequence[FactId], limit: int) -> Mapping[FactId, float]: ...
+    async def vector_scores(self, query: Sequence[float], vectors: Mapping[FactId, Sequence[float]],
+                            limit: int) -> Mapping[FactId, float] | None: ...
 
-class CacheStore(Protocol):                      # store
-    def get(self, key: tuple) -> str | None: ...
-    def put(self, key: tuple, value: str) -> None: ...
+class CacheStore(Protocol):                      # store；键序列化为字符串，写操作自开短事务
+    async def get(self, key: str) -> str | None: ...
+    async def put(self, key: str, value: str, act_id: ActId | None = None) -> None: ...
+    async def get_many(self, keys: Sequence[str]) -> Mapping[str, str]: ...
+    async def put_many(self, values: Mapping[str, str], act_id: ActId | None = None) -> None: ...
 
 class TokenCounter(Protocol):                    # llm
     def count(self, text: str, model_id: str) -> int: ...
 ```
 
-`LedgerAttribution { channel_id, branch_id, act_id, run_id, seat_id, purpose }` 由调用方（`rehearsal`）传入，随每次蒸馏 / 独白 / 嵌入调用进入账本，保证 AC-REH-08 的守恒。
+归因采用 `CallContext(ModelAttribution)`：`world_id / channel_id / branch_id / act_id / run_id / seat_id / job_id / trace_id` 由调用方（`rehearsal`）传入，随每次蒸馏 / 独白 / 嵌入 / 压缩调用进入账本；`purpose` 由网关调用指定。跨包业务标识使用 `fireside_kernel.ids` 的对应 ID 类型。
 
 ### 3.2 提供（application 层）
 
@@ -168,7 +178,7 @@ fireside_memory/
 └── application/
     ├── hydration.py      HydrationService
     ├── estimate.py       估算
-    └── prewarm.py        订阅 ActCommitted 的预热
+    └── prewarm.py        预热执行，由 HTTP 手动定稿钩子调用
 ```
 
 ### 4.1 hydrate 主算法
@@ -208,6 +218,12 @@ hydrate(S, X, upto_seq, budget, attr):
 - 同一段无论多少成员，`DistillKey` 相同 → 一次调用（AC-MEM-06 的 O(段)）。
 - 分岔前的段属于两条分支共享的幕，`DistillKey` 不含分支 → 新分支 0 次调用（AC-MEM-03、V-7b）。
 
+派生文本通过`Gateway.call`生成时，供应商明确报告`finish_reason=length`会触发现有一次输出修复，在同一输出上限内重新给出更短的完整结果；再次截断则失败并保留实际用量，不把失败文本写入蒸馏、独白或压缩缓存。已经成功的上游缓存保留。此检查依赖真实结束原因，不根据末尾标点推断完整性，也不保证语义无遗漏。生产提示/缓存版本由配置版本、`event-semantics-v2`与`complete-text-v1`组合，升级后旧派生缓存自然失效、首次使用重新计算，旧行和嵌入缓存不删除。
+
+蒸馏提示先通读全段、选择新增信息和关键状态变化，保留说法归属、不确定性、承诺条件及物件/人物位置，合并重复问答与无信息增量的动作。提示包含配置的输出上限，以约一半tokens为软篇幅目标；不裁剪输入或输出，也不增加配置额度。蒸馏版本另追加`distill-budget-v1:max{distill_max_tokens}`，对应的独白缓存随蒸馏key一并失效；相同新输入第二次命中缓存。提示目标不是无损压缩或成功保证，真实语义需按原文另验。
+
+独白和压缩分别追加`monologue-budget-v1:max{monologue_max_tokens}`、`compact-budget-v1:max{compact_max_tokens}`，使调整输出额度能重新生成对应派生物，而不是继续命中旧额度结果。压缩版本同时用于历史块和当前幕稍早事件。升级后旧key保留，上游蒸馏不因独白或压缩的额度变化而重算；相同新配置仍复用缓存。默认额度维持600/600/800，版本变化不改变请求额度、原事件或共享/权限规则。
+
 ### 4.3 已知设定检索与排序
 
 角色看不到方向，查询串只能由**角色可见**的材料构造：
@@ -221,7 +237,13 @@ query_text = prof.motivation + "\n" + join(text of last 8 events in cur)      # 
 2. 其余按相关度：有 `Embedder` → 余弦（查询与 `statement` 的向量，`EmbedKey` 缓存）；否则 `LexicalSearch.rank()`（FTS5 BM25，查询词 = 最近事件中出现的实体名 / 别名 + 动机名词）。
 3. 平局按 `fact_id` 字典序（确定性）。
 
-**当前实现**：已知 fact 先做权限过滤；有 embedding 时对缓存候选在内存计算余弦，无 embedding 时采用词项重合的 `lexical_scores`。上述 FTS5 BM25 与 store sqlite-vec KNN 路径尚未接入，不应把当前向量缓存称为 sqlite-vec 实现。
+**当前实现**：已知 fact 先经知晓范围与血统过滤，再交给 `store.SqlFactRetrievalIndex`。词法路径使用真实 `facts_fts` / FTS5 BM25，已知 ID 条件在 `LIMIT` 之前；查询词按字面量引用，不解释用户输入的 FTS 运算符。嵌入路径批量读写缓存，只计算缺失向量；安装 `vector` extra（`sqlite-vec >=0.1.6,<0.2`）后，在工作线程建立仅含本次已知候选的内存 `vec0` 表，执行 cosine KNN，连接关闭即销毁。未安装或扩展失效时，回退为已知候选上的 Python 余弦；嵌入不可用则回退 FTS，FTS 无命中或失效时使用词项重合。`retrieval_top_k` 缺省 256；自身设定始终另行保留。
+
+FTS查询先按首次出现顺序去重，再限制为最多128个唯一词项，避免重复前缀挤掉后续有效词；中文trigram、Latin词项和字面量转义规则不变。
+
+历史原文另走本地词法检索：从同一受众/血统/截止筛选结果中取过去幕的speech、action、narration和adjudication_result，排除当前幕、内心和导演指令。查询仍来自角色动机及当前幕最近事件；没有当前事件时沿用最近记忆块，不另调模型改写。作者姓名和原文共同匹配，按词项重合除以候选词项数量平方根排序，仅取正分；同分依原序，按事件ID去重，选中后恢复时间顺序。不同ID的同文事件保留为不同发生记录。默认 `history_recall_tokens=2048`、`history_recall_limit=12`；token额度为0时关闭。词法命中只表示文字有关，长查询可能命中全部历史，不代表片段有用、摘要遗漏被补齐或角色正确使用。
+
+`test_retrieval_index.py` 以真实 FTS 触发器与 sqlite-vec 0.1.9 验证 5000 条公共设定及一条其他角色秘密：完整 `hydrate` 计时包含读取候选、过滤、向量缓存、候选装表、检索和预算装填。2026-10-05 本机离线观测：FTS 冷 / 热为 0.298 / 0.063 秒，128 维 native KNN 冷 / 热为 1.869 / 0.146 秒；Python 分配峰值分别 12.4 / 19.1 MB，进程 RSS 高水位增量约 24.8 / 48.9 MB。冷路径使用确定性向量替身，这些数值不包含真实嵌入服务延迟，也不证明相关度质量；热路径确认 5001 个向量缓存命中且零模型调用。
 
 ### 4.4 预算装填与降级（AC-MEM-05）
 
@@ -234,28 +256,36 @@ avail = budget.context_window − budget.reserve_for_output − count(profile_bl
   4 recent_raw_events   当前幕原文，全部；不截断
   5 near blocks     最近 budget.near_segments 段的独白（时间序）
   6 far blocks      其余段：先尝试独白原文；不够则压缩
+  7 inner_thoughts  本角色最近念头；标题、条目与分隔符一起计数
 超出处理（依次）：
+  0. 先丢最旧的 inner_thoughts，meta.truncated += 'inner_thoughts_truncated'
   a. 丢弃 far blocks 中最旧的，直到能放下；被丢弃的连续区间用 Compactor 压成一块（CompactKey 幕区间），再尝试放入
   b. 仍超出：把 near blocks 由独白降级为蒸馏原文（distilled），再降级为一起压缩
   c. 仍超出：截 known_facts（保留自身设定）
   d. 仍超出（当前幕原文本身已超预算）：把当前幕最早的若干回合压成一块（键带 content_hash），meta.truncated += 'current_act_compacted'
 ```
 
-**待修复**：当前 `hydration.py` 在 `fill_budget` 后追加本角色 `inner_thoughts`，未纳入预算降级、`tokens_by_block` 与 `estimate`。目标是将独白作为装填输入，统一统计和截断顺序；下列 AC-MEM-05 与估算要求仍有效。
+内心独白不在装填后追加；它与各块一起参与 `fits()`、降级和最终统计。`test_inner_thoughts_share_budget_estimate_and_remain_seat_scoped` 覆盖低预算截断、`estimate` 零调用、统计一致与其他席位念头隔离。
+
+`fits()`与`HydratedContext.as_text()`共用完整块渲染，计入所有标题和分隔符。`tokens_total`是完整渲染文本的本地token估算；`tokens_by_block`保留内容分项，以`serialization_adjustment`记录序列化和分词边界差额，差额可为负，各项之和与总量一致。当前生产计数器采用字符经验值，不是供应商精确tokenizer。
+
+基底装填结束后，历史原文补充只使用剩余额度，同时满足自身块上限与完整上下文上限；只保留完整事件，过长条目跳过后继续尝试下一条，不为补充裁掉基底内容或触发压缩。未放下的词法命中记录`history_recall_omitted`，不剪断原话。补充不改派生缓存键、不生成事实、不新增检索模型调用；演员/独白输入变长仍可能增加费用。不可缩的档案或单条当前事件仍可能使基底超限，保留`over_budget`且省略补充；完整模型请求还包括系统指令、工具、输出额度等，由Gateway既有请求预算另行检查。
 
 `meta.truncated` 记录每一步降级；AC-MEM-05 的测试场景保证当前幕原文能放下，验证 a–c 的顺序与"当前幕不截断"。
 
 ### 4.5 estimate（零模型调用）
 
-对 `hydrate` 的输入集合走同样的分段，但只查 `CacheStore` 是否命中，并用 `TokenCounter` 估算：`pending_distills` = 未命中段数；`pending_monologues` = 未命中独白数；`est_tokens` = 各块估算之和（未蒸馏的段用原文 token × 0.3 估）。供 `rehearsal.Quote` 使用。
+对 `hydrate` 的输入集合走同样的分段，但只查 `CacheStore` 是否命中，并用 `TokenCounter` 估算：`pending_distills` = 未命中段数；`pending_monologues` = 未命中独白数；`est_tokens`包含完整渲染开销，未生成独白内容用原文token × 0.3估。历史补充只使用估计剩余额度；若回退查询依赖尚未生成的独白，预留补充上界，不伪造查询或命中结果。`pending_compacts`仅由基底估计判断，不因补充额度虚增。全程零模型调用，供`rehearsal.Quote`使用，不等于实际供应商用量。
 
 ### 4.6 prewarm
 
-订阅 `ActCommitted(X)`：对 X 的每个段执行蒸馏（键此时不再带 `content_hash`），对每个成员做独白。这样开下一幕时首个 hydrate 命中缓存。可用 `settings.memory.prewarm = false` 关闭；失败只记日志（不影响定稿）。
+HTTP 手动定稿成功后，路由调用 `Container.after_commit(X)`，后台任务对 X 的每个段执行蒸馏（使用定稿可见子集签名），对每个成员做独白。这样开下一幕时首个 hydrate 命中缓存。可用 `settings.memory.prewarm = false` 关闭；失败只记日志（不影响定稿）。当前实现没有 `ActCommitted` 到此钩子的订阅，`AdvanceExecutor` 与 CLI bench 不调用此钩子，其派生记忆由回合同步 hydrate 生成。预热账本带 world / channel / branch / act 归因，是独立任务费用，不附到已结束 run 的用量快照。
 
 ### 4.7 hydration 保真度钩子（bench）
 
-`HydrationService.hydrate` 返回的 `meta` 与 `as_text()` 足以让 `cli bench` 做对照：同一剧本下"连续会话 Agent"与"每幕重 hydrate Agent"分别产出总结，比较结构化状态集合差（`03-verification-matrix.md §6`）。memory 不额外持有任何 bench 状态。
+`HydrationService.hydrate` 返回的 `meta` 与 `as_text()` 供 `cli bench` 逐回合记录。`hydration-fidelity` 安装两个隔离副本，使用相同固定方向：A 走正常 hydration；B 使用 `fireside_cli.bench_observations` 的专用 harness，传入该席位完整可见的血统原文及自身念头，跳过派生记忆模型和预算截断。B 仍使用受众与知晓范围查询，其他人的私聊、念头、秘密事实不会进入输入。逐幕比较总结候选的结构化状态集合，以实体名归一化跨副本 ID；不自动采纳候选。此对照模拟完整可见对话输入，并非 SDK 持久会话；memory 生产服务不持有 bench 状态。
+
+B组已包含完整原文，不叠加历史检索补充；仍按自己的完整渲染独立计数。
 
 ## 5. 关键流程
 
@@ -313,7 +343,7 @@ flowchart LR
 |---|---|
 | 席位是驱动席（`entity_id = None`） | 拒绝：驱动席用 `rehearsal.StateDigest`（作者视图），不经 hydration |
 | 席位在某幕不在场 | 该幕主公屏段自然缺席（受众快照不含它）；它只看到自己在场幕的段 |
-| 席位中途加入私聊 | 只看到加入后的事件（受众写入时快照，D-006）；段仍按 `(act, sub)` 一段，蒸馏对它与对老成员相同——**注意**：此时"同一段内容对所有成员相同"不成立。处理：`visible_events` 返回的就是该席位的子集，`Segment` 由该子集构造，`content_hash` 参与键（草稿幕本就带哈希；定稿幕则在键中追加 `first_visible_seq`），共享仅在子集相同的成员间发生 |
+| 席位中途加入私聊 | 只看到加入后的事件（受众写入时快照，D-006）；`visible_events` 返回该席位的子集，`Segment` 由该子集构造。草稿及定稿均使用完整可见子集内容签名，共享仅在实际输入相同的成员间发生 |
 | 蒸馏模型失败（重试后） | 抛 `ProviderError`，由 `rehearsal` 视为回合失败并回滚 run；memory 不吞错 |
 | 嵌入不可用 | 自动走 `LexicalSearch`；`meta` 标记 `retrieval='lexical'`；结果仍确定性 |
 | 当前幕原文超预算 | §4.4 第 d 步；`meta.truncated` 记录；`rehearsal` 可据此换更大窗口的模型（路由提示）|
@@ -338,6 +368,8 @@ flowchart LR
 | — | T-MEM-08 `estimate` 不触发任何模型调用（"调用即失败"替身） | U |
 | — | T-MEM-09 `prewarm` 后首个 hydrate 蒸馏调用 0 次 | I |
 | — | T-MEM-10 架构：`fireside_memory` 无模块级可变对象、类无缓存字段（AST 扫描，V-2c） | A |
+| — | `test_retrieval_index.py`：真实 BM25 与 native KNN 的候选隔离；5000 fact 冷 / 热完整 hydration 及内存上限 | I |
+| — | `test_inner_thoughts_share_budget_estimate_and_remain_seat_scoped`：内心独白共用预算、估算计入且席位隔离 | I |
 
 **T-MEM-02 生成器（hypothesis）**
 

@@ -39,8 +39,8 @@ flowchart TB
   API --> FS
 ```
 
-- 没有消息队列、没有第二个进程、没有外部数据库：后台任务是同进程的 asyncio 任务，状态落 SQLite，进程重启后 `running` 的 run 标记为 `failed` 并回滚（幂等）。
-- SPA 可由同一进程托管，但当前仓库未完成前端构建入 Python 包的发布步骤。开发使用 Vite 与后端双进程；构建后用 `server.static_dir` / `FIRESIDE_SERVER__STATIC_DIR` 指向 `frontend/packages/web/dist`。`fireside serve --open` 开箱提供完整 UI 仍是交付目标。
+- 没有消息队列、没有第二个进程、没有外部数据库：后台任务是同进程的 asyncio 任务；run / advance / import / export / generation 各自保存资源状态，通用 TaskRunner 句柄仍在内存。重启后按资源恢复规则处理，`running` run 标记为 `failed` 并回滚（幂等）。
+- 发行脚本已把 SPA 构建嵌入 `fireside-server` wheel；独立安装后的 `fireside serve --open`、静态资源和子路由刷新已通过本地 smoke。开发仍可使用 Vite 与后端双进程，或通过 `server.static_dir` / `FIRESIDE_SERVER__STATIC_DIR` 指向 `frontend/packages/web/dist`。
 - 桌面壳（P2）只是把这两者装进 Tauri 窗口，不改架构。
 
 ## 2. 分层（每个领域包内部）
@@ -108,7 +108,7 @@ flowchart BT
 
 ## 4. 前端包依赖图
 
-下图保留完整目标层次；当前 workspace 为 api-client / domain / ui / web / theme 五包，没有独立 config、e2e 或 desktop 包，API 客户端尚未接入自动生成。
+下图保留完整目标层次；当前 workspace 为 api-client / domain / ui / web / theme 五包。OpenAPI 类型生成与类型化客户端已接入，Playwright 位于 `frontend/e2e/`（不是独立 workspace 包）；config 与 desktop 仍是目标层次。
 
 ```mermaid
 flowchart BT
@@ -234,8 +234,8 @@ UI 切换到 "以张三的身份"：
 
 | 变化点 | 机制 | 实施位置 |
 |---|---|---|
-| 新模型提供方 | 目标：entry point `fireside.providers`；当前仅内建注册表与 OpenAI-compatible 配置，第三方自动发现待实现 | `llm` |
-| 新图像 / 音频生成提供方 | 目标：entry point `fireside.media_providers`（当前未实现发现）；现行内建提供方与 ComfyUI 工作流模板可用 | `mediagen` |
+| 新模型提供方 | entry point `fireside.providers` 自动发现 `ProviderPlugin`；保留内建注册表与 OpenAI-compatible 配置，加载/名称冲突隔离，网关统一计量 | `llm` |
+| 新图像 / 音频生成提供方 | entry point `fireside.media_providers` 自动发现 `MediaProviderPlugin`；保留内建提供方与 ComfyUI 工作流模板，加载/名称冲突隔离，网关统一计量 | `mediagen` |
 | 二进制存储后端（S3 / WebDAV 等） | 实现 `kernel.BlobStore`（内容寻址：put / open / stat / iter_refs / derived）| `store` |
 | 新导出格式（Foundry、EPUB…） | 实现 `Renderer(ExchangeDocument) → Artifact`（entry point `fireside.renderers`） | `export` |
 | 新导入源 | 实现步进式 `Importer.start(source) → job` / `Importer.step(job) → ImportItem[]`（分块幂等、可续跑；entry point `fireside.importers`） | `import` |

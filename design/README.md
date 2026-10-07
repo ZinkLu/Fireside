@@ -4,7 +4,7 @@
 |---|---|
 | **版本** | 持续维护的设计与实现说明；未完成的验收目标单独标识 |
 | **更新日期** | 2026-10-04 |
-| **性质** | 系统设计文档集。按 PRD v1.3 规划 P0 / P1 / P2；后续原型新增的作品发布、版本与取用流程尚待补齐模块契约。MVP 只是其中的一个里程碑切片 |
+| **性质** | 系统设计文档集。按 PRD v1.3 规划 P0 / P1 / P2；后续原型新增的本地作品发布、固定版本与取用流程见独立契约。MVP 只是其中的一个里程碑切片 |
 | **输入** | `docs/fireside_prd.md`（PRD v1.3）、`docs/adr/0001-分支模型.md`、`docs/fireside-prototype-v3.html`（界面原型 v3）、`docs/prototypes/coverage.html`（原型验收说明） |
 | **当前依据** | 初版从产品需求推导；现已结合当前 `backend/libs/`、`frontend/` 和后续设计决策同步。设计目标不等于实现完成，状态见 `40-delivery/06-implementation-audit.md` |
 
@@ -23,6 +23,8 @@
 ## 当前状态与阅读约定
 
 当前后端以 `backend/CONVENTIONS.md` 的异步 ORM/IoC/YAML 约定为准；D-053、D-056、D-057 已取代相关早期技术方案。前端主题以 `08-story-themes.md` 为准。标为“目标”“待实现”“待建设”的条目保留验收要求，不表示已经提供；示意端口不应直接当作当前包 API 调用。可运行的检查见[验证矩阵](40-delivery/03-verification-matrix.md)，已知差距见[实现状态](40-delivery/06-implementation-audit.md)。
+
+本地作品的 REST/DTO、权限与固定快照语义见[作品契约](30-contracts/05-publications.md)。
 
 ## 文档地图
 
@@ -66,7 +68,8 @@ design/
 │   ├── 01-rest-api.md                 REST 资源与端点全表
 │   ├── 02-sse-events.md               实时事件流契约
 │   ├── 03-exchange-schema.md          可交换层 JSON（模组 / 剧本）schema 与往返规则
-│   └── 04-errors.md                   错误码
+│   ├── 04-errors.md                   错误码
+│   └── 05-publications.md             本地作品、固定公开阅读、版本撤回与独立取用
 └── 40-delivery/                       ← 交付
     ├── 01-milestones.md               M0–M9 里程碑：范围、退出判据、验证方式
     ├── 02-acceptance-criteria.md      按模块编号的验收标准（Given / When / Then）
@@ -96,3 +99,7 @@ design/
 
 - [世界观构建与创作助手](20-frontend/10-world-authoring.md)：空白世界、小说导入、词条 AI 编辑与全局对话。
 - [Authoring 后端](10-backend/21-authoring.md)：提案审阅、持久会话、权限与联网检索。
+
+## 当前状态与历史边界
+
+[40/06](40-delivery/06-implementation-audit.md)维护当前已完成项及剩余待办，[40/03](40-delivery/03-verification-matrix.md)维护可运行检查。已完成要求在模块文档和验收表中保留为回归标准；不再标作未实现。逐批研究与旧审查移入[交付历史](40-delivery/history/)，其中的旧状态、命令、授权和费用方案均不自动适用于下一次工作。

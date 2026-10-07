@@ -52,7 +52,7 @@ erDiagram
 
 ### 3.1 依赖
 
-`fireside_kernel`（`Clock`、`DomainEvent`、`EventBus`、`Repositories`、`ErrorCode`、`context.write_transaction`）；SQLAlchemy 2 异步 ORM + `aiosqlite`（运行期）；Alembic（迁移）；标准库 `sqlite3`（迁移 / 备份 / 体检等维护操作，在线程里跑）；可选扩展 `sqlite-vec` 为待接入目标。
+`fireside_kernel`（`Clock`、`DomainEvent`、`EventBus`、`Repositories`、`ErrorCode`、`context.write_transaction`）；SQLAlchemy 2 异步 ORM + `aiosqlite`（运行期）；Alembic（迁移）；标准库 `sqlite3`（迁移 / 备份 / 体检等维护操作，在线程里跑）；可选扩展 `sqlite-vec` 已通过 `vector` extra 接入。
 
 ### 3.2 提供（D-056：SQLAlchemy 2 异步 ORM，照 puzle-apps）
 
@@ -139,7 +139,7 @@ PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY;   PRAGMA recursive_trigg
 | 表 | 列 |
 |---|---|
 | `alembic_version` | `version_num* TEXT`（Alembic 维护；D-056 之前是 `schema_migrations(version* INTEGER, name TEXT, applied_at TEXT)`，旧库升级后保留不再写入）|
-| `settings` | `key* TEXT`，`value_json TEXT CHECK json_valid`，`updated_at TEXT`。键：`preferences`、`routing`、`media_routing`、`providers`（非密钥部分，含媒体提供方端点）、`policy_overrides`、`catalog_overrides`、`media_catalog_overrides` |
+| `settings` | `key* TEXT`，`value_json TEXT CHECK json_valid`，`updated_at TEXT`。键：`preferences`、`routing`、`media_routing`、`providers`（历史/扩展键；设置页端点当前写独立 `provider-settings.yaml`）、`policy_overrides`、`catalog_overrides`、`media_catalog_overrides` |
 
 **world**
 
@@ -191,7 +191,7 @@ PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY;   PRAGMA recursive_trigg
 | `distill_cache` | `segment_key*`（`act_id|sub|model|prompt_version|content_hash?`），`act_id`，`sub_channel_id`，`model`，`prompt_version`，`content_hash`，`text`，`tokens INTEGER`，`created_at`。idx `(act_id)` |
 | `monologue_cache` | `segment_key`，`entity_id`，`text`，`tokens`，`created_at`，PK `(segment_key, entity_id)` |
 | `embedding_cache` | `text_hash`，`model`，`dim INTEGER`，`vector BLOB`（float32 LE），`created_at`，PK `(text_hash, model)` |
-| `vec_embeddings`（待实现） | 目标 sqlite-vec 虚表 `(rowid, embedding float[dim])`，`rowid` = `embedding_cache.rowid`；扩展缺失时不创建 |
+| `temp.known_vectors`（仅临时连接） | sqlite-vec `vec0` 表；只装本次已知候选，在线程内创建并随连接销毁，不属于持久 schema |
 | `derived_cache` | `cache_key*`，`kind CHECK IN ('graph','compare','diagnostics','fold')`，`tip_act_id`，`payload_json`，`created_at`。idx `(kind, tip_act_id)` |
 
 **素材与附件**（V-4a 第四类；不含叙事真值，`19-media.md`）
@@ -253,24 +253,26 @@ CREATE VIRTUAL TABLE events_fts USING fts5(text,             content='events', c
 
 `trigram` 分词对中文无需分词器即可子串检索。同步触发器：`AFTER INSERT / AFTER DELETE`（facts 的 statement 不可更新，无需 UPDATE 触发器；events 亦然）。`SearchQuery.facts(world_id, q, limit)` / `.events(channel_id, branch_id, q)`——后者先取血统再 `rowid IN (…)` 过滤。
 
-### 4.7 向量检索与回退（AC-STO-04，待实现）
+### 4.7 索引检索与回退（AC-STO-04）
 
-当前 store 仅提供 embedding cache 读写，memory 对已过滤候选做内存余弦排序；没有加载 sqlite-vec、维护 `vec_embeddings` 或提供两后端 KNN。下面保留目标与一致性验收，不代表已落地。
+`SqlFactRetrievalIndex` 已实现真实 FTS5/BM25 与可选 sqlite-vec KNN。memory 先按世界、血统和知晓范围筛选候选，再传入索引；未知秘密不能占据 Top-k 名额。
 
-- 有 `sqlite-vec`：`INSERT INTO vec_embeddings(rowid, embedding)` 与 `embedding_cache` 同事务；`knn(query, k, candidate_rowids)` 用 `MATCH` + `k`，再按 `candidate_rowids` 过滤（先按世界 / channel 范围缩小候选）。
-- 无扩展：`VectorSearch.knn` 读取候选行的 `vector` BLOB，进程内 numpy 余弦相似度，Top-k，**平局按 `text_hash` 升序**。
-- 一致性测试：同一数据两条路径 Top-k 顺序一致（相似度差 < 1e-6 视为平局）。
-- 候选规模：单世界设定 ≤ 数万条，暴力检索毫秒到百毫秒级，可接受。
+- 词法路径使用 `facts_fts`，候选 ID 条件放在 `LIMIT` 之前；中文 trigram / Latin 词项按字面量引用并先去重，最多 128 个唯一词项。FTS 无命中或失效时回退词项重合。
+- 向量先批量读取 `embedding_cache`，只生成缺失项。安装 `fireside[vector]` 时，工作线程在独立内存连接建立仅含本次候选的 `temp.known_vectors`，执行 cosine KNN 后销毁连接；不持久化视角索引，不修改主库迁移。
+- 扩展未安装或加载/查询失败时由 memory 回退 Python 余弦；嵌入不可用时回退 FTS。回退仍只接收已过滤候选。
+- `fireside-memory/tests/test_retrieval_index.py` 覆盖真实 BM25/native KNN、候选隔离及 5000 fact 完整 hydration。该规模的冷/热时间与内存观测见 `06-memory.md §4.3`，不把本机结果泛化为数万条数据或真实嵌入服务的性能承诺。
 
 ### 4.8 迁移与备份（AC-STO-01）
 
 - Alembic（`fireside_store/schema/`），`alembic_version` 记录当前修订；基线 `0001_baseline` 执行 `schema/baseline/schema.sql`；`migrate()` 只应用缺失修订，重复执行无变化。迁移用同步引擎在线程里跑，不占事件循环。
 - 旧库（D-056 之前由 `.sql` 迁移器建、带 `schema_migrations` 表、无 `alembic_version`）：先备份，再用 `legacy_migrations` 补齐到 0070，然后 `stamp 0001_baseline`。新的 schema 变化一律写 Alembic 修订，不再往 `migrations/` 加 `.sql`。
 - 迁移前：若存在未应用版本 → `VACUUM INTO '<db>.bak-<ts>'`；保留最近 5 个备份。
-- 基线 `schema.sql` = §4.3–4.6 全部（等于旧 `0001_init.sql` + `0040` + `0070` 的结果）；未来接入 `sqlite-vec` 时，相关 DDL 应按扩展可用性动态执行（不进迁移文件，避免环境差异导致迁移失败）。
+- 基线 `schema.sql` = §4.3–4.6 全部（等于旧 `0001_init.sql` + `0040` + `0070` 的结果）；当前 sqlite-vec 候选表只在临时连接动态创建，不进入迁移文件；安装缺少扩展不会阻止迁移。
 - **表重建类迁移**（SQLite 改不了 CHECK，如旧迁移 `0070_agents.sql` 给 `events.kind` 加 `inner_monologue`）：迁移器在事务外 `PRAGMA foreign_keys=OFF`，每个迁移提交前跑 `PRAGMA foreign_key_check`，有违例即回滚；重建保留 `rowid`（`events_fts` 按 rowid 对齐），并重建该表的索引与触发器；改名步骤用 `legacy_alter_table=ON`（其他表的触发器按名字引用它）。
 - 编号段：`0070–0079` 归 agents（`20-agents.md §6`：`agent_profiles` 元数据类、`agent_traces` 缓存与支撑类）。
-- `backup(to)`：在线 `VACUUM INTO`（WAL 安全）。
+- `backup(to)`：在线 `VACUUM INTO`（WAL 安全），先写同目录临时文件再原子替换；失败保留既有输出。普通数据库恢复先校验源 SQLite 与迁移版本，坏库不会先改目标或生成恢复前备份。
+- `WorkspaceBackup` 提供完整数据归档：数据库快照、原始 `blobs/sha256`、`imports/`、`exports/`、`publications/` 与逐文件大小/SHA-256 清单。派生缓存文件、临时文件、配置与密钥不进入包；目标安装沿用自己的配置和存储路径。
+- 恢复先在系统临时目录校验包版本、清单集合、路径、文件类型/大小/hash、SQLite integrity/外键/迁移版本，以及数据库引用的 blob、导入原件、导出产物和作品快照。所有检查通过后才备份当前完整数据，准备各目录替换；替换失败回滚。坏包不改变当前库与文件。
 - `integrity_check()`：`PRAGMA integrity_check` + `PRAGMA foreign_key_check`，`fireside doctor` 调用。
 
 ### 4.9 会话与事务（D-056）
@@ -424,7 +426,7 @@ flowchart LR
 | 删除草稿幕时 `llm_usage` 引用 | 无外键，保留（账本是审计记录）|
 | `audience_json` 含不存在的 seat | 触发器插入 `event_audience` 时外键失败 → 整个插入回滚 |
 | WAL 文件增长 | 每次启动 `PRAGMA wal_checkpoint(TRUNCATE)`；空闲时定期 checkpoint |
-| 数据库被其他进程打开 | WAL 允许读；写锁冲突按 busy_timeout 处理；文档提示不要双开 `serve` |
+| 数据库被另一个 serve / restore 使用 | 规范化数据库路径旁的 `.serve.lock` OS 排他锁；第二进程返回 `E_STORAGE_LOCKED`，不迁移、不清理活跃临时素材；退出/崩溃由 OS 释放 |
 | `derived_cache` 键碰撞 | 键含 `kind + tip_act_id + 参数哈希`，碰撞概率忽略 |
 
 ## 7. 验收与测试

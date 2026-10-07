@@ -8,7 +8,7 @@
 
 **负责**
 
-1. 提供方适配（OpenAI Images、Stability、Replicate、ComfyUI 本地、ElevenLabs、离线 `test`）与待实现的第三方发现扩展点 `fireside.media_providers`；
+1. 提供方适配（OpenAI Images、OpenRouter 图片/语音、Stability、Replicate、ComfyUI 本地、ElevenLabs、离线 `test`）与第三方发现扩展点 `fireside.media_providers`；
 2. 生成模型目录与可用性探测（`MediaModelSpec`）；
 3. 路由：用途（画像 / 场景图 / 封面 / 配乐 / 环境音 / 音效 / 配音）→ 模型，含世界级覆盖与本地优先；
 4. 参数校验与能力降级（尺寸、张数、时长、负面描述、种子、参考图）；
@@ -52,7 +52,7 @@ class PriceRule:
 @dataclass(frozen=True)
 class MediaModelSpec:
     id: str                          # "openai:gpt-image-…" / "comfyui:<workflow>" / "replicate:<owner/model>"，形如 provider:model
-    provider: str                    # openai | stability | replicate | comfyui:<name> | elevenlabs | test
+    provider: str                    # openai | openrouter | stability | replicate | comfyui:<name> | elevenlabs | test
     modality: Modality
     capabilities: frozenset[str]     # image: text_to_image, image_to_image, inpaint, negative_prompt, seed, transparent
                                      # audio: text_to_music, text_to_sfx, text_to_speech, duration, seed
@@ -168,7 +168,7 @@ fireside_mediagen/
 ├── ledger.py          写 llm.UsageRepository（modality=image|audio）
 ├── quote.py           MediaQuoteEstimator
 ├── polling.py         异步作业轮询（Replicate / ComfyUI / ElevenLabs 长任务）
-└── _providers/        openai_images.py stability.py replicate.py comfyui.py elevenlabs.py test.py（下划线：包外不可 import）
+└── _providers/        openai_images.py openrouter.py openrouter_images.py stability.py replicate.py comfyui.py elevenlabs.py test.py（下划线：包外不可 import）
 ```
 
 ### 4.1 提供方适配器
@@ -176,13 +176,14 @@ fireside_mediagen/
 | 适配器 | 模态 | 说明 | 首发 |
 |---|---|---|---|
 | `openai_images` | image | Images API；`size` / `quality` / `n` / 透明背景；密钥复用 `llm` 的 `openai` 条目 | M9 |
+| `openrouter` | image / audio | 图片 `POST /api/v1/images`；语音 `POST /api/v1/audio/speech`，内置 Kokoro 中文声音与 MP3；共用 `OPENROUTER_API_KEY`。图片费用优先 `usage.cost`，语音用响应生成 ID 单次补查 `total_cost`，缺失时保留目录估算 | 已实现 |
 | `stability` | image | Stable Image 系列 REST；负面描述、种子、image-to-image；`STABILITY_API_KEY` | M9 |
 | `replicate` | image / audio | 通用托管：任意 `owner/model` 作为模型 id；异步预测 + 轮询；用它覆盖 flux 类图像模型与 musicgen / stable-audio 类音乐模型；`REPLICATE_API_TOKEN` | M9 |
 | `comfyui` | image / audio | **本地**：`base_url` + 工作流 JSON 模板（`$FIRESIDE_HOME/comfyui/<name>.json`，模板里以 `{{prompt}}` `{{negative}}` `{{seed}}` `{{width}}` 占位）；`list_models` 列出模板；`local=True`、价格 0；WebSocket / 轮询取结果 | M9 |
 | `elevenlabs` | audio | 音效（`text_to_sfx`）与配音（`text_to_speech`，`voice_id`）；`ELEVENLABS_API_KEY` | M9（sfx）/ P2（voice）|
 | `test` | image / audio | 离线、确定性：见 §4.8 | M4 |
 
-适配器构造只在 `gateway.py` 的工厂中发生；第三方提供方 entry point `fireside.media_providers` 是待实现目标，当前 registry 只构造内建适配器；ComfyUI 工作流模板扩展已可用（`04-architecture.md §7`）。**模型 id 与价格随发行版更新，文档不写具体数字**（与 `02-llm.md §4.2` 同）。
+适配器构造只在 `gateway.py` 的工厂中发生。默认发现 `fireside.media_providers`；入口是 `MediaProviderPlugin` 实例或返回实例的无参工厂，名称校验与冲突规则同文本插件。插件的 `adapter_factory(MediaProviderContext)` 返回生成适配器；`requires_key=false` 支持本地提供方，`mediagen.load_entry_points=false` 可关闭发现。模型注册、生成路由、计费全部经过现有 Gateway；离线扩展实际产出 PNG 并记统一账本。OpenRouter 已通过真实文生图及中文语音生成、资产保存/绑定与播放链路；图片供应商回执费用与统一账本一致，语音回执补查未取得费用时明确保留目录估算。中文逐字准确和人工听感仍待验收，范围见[实施记录](../40-delivery/06-implementation-audit.md)；其他外部提供方仍需各自实测。ComfyUI 工作流模板扩展已可用（`04-architecture.md §7`）。**模型 id 与价格随发行版更新，文档不写具体数字**（与 `02-llm.md §4.2` 同）。
 
 ### 4.2 模型目录
 
@@ -269,7 +270,7 @@ quote(purpose, options, count, ctx):
 
 ### 4.9 密钥与脱敏
 
-复用 `02-llm.md §4.9`：密钥仍在 `secrets.yaml` 的 `providers` 映射；识别的环境变量增加 `STABILITY_API_KEY`、`REPLICATE_API_TOKEN`、`ELEVENLABS_API_KEY`；`openai_images` 与 `llm` 的 `openai` 共用一把。`GET /settings/providers` 的每条记录带 `kinds: ["text", "media"]`（同名提供方合并显示）。
+复用 `02-llm.md §4.9`：密钥仍在 `secrets.yaml` 的 `providers` 映射；识别的环境变量增加 `OPENROUTER_API_KEY`、`STABILITY_API_KEY`、`REPLICATE_API_TOKEN`、`ELEVENLABS_API_KEY`；`openai_images` 与 `llm` 的 `openai` 共用一把。设置页的媒体 endpoint 与插件 endpoint 同样原子保存到 `provider-settings.yaml`，重启与环境覆盖行为同文本提供方。`GET /settings/providers` 的每条记录带 `kinds: ["text", "media"]`（同名且同端点的提供方合并显示）。
 
 ## 5. 关键流程
 

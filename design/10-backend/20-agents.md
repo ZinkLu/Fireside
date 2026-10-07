@@ -112,6 +112,7 @@ AgentInstance                         # 一次性对象：每次调用前由 hos
 - **工具调用上限**：`UsageLimits(tool_calls_limit=max_tool_calls)`；超限时实例被要求直接给出结果（`end_strategy="early"`），不报错。
 - **取消**：`CallContext.cancel_check` 在每次模型请求前、每次工具执行前被调用（`RunCancelledError` 原样上抛）。
 - **一次实例调用 = 一次 `await Agent.run`**，可能包含多次模型请求（工具循环、修复与压缩）；整个 metered 会话聚合为一条 `UsageRecord`。`AgentTrace.requests` 记录模型响应数；独白另开调用并单独记账。
+- trace 在 metered 退出结算后读取用量，成功、输出修复失败、工具异常和取消都保留已观察到的消费。首次请求前失败仍为零；没有收到供应商用量的情况不能据此认定实际免费。账本持久化失败沿用日志处理，保留原异常与 trace 中已观察用量。
 
 ### 3.1 各角色的输出与缺省工具
 
@@ -126,6 +127,14 @@ AgentInstance                         # 一次性对象：每次调用前由 hos
 
 工具名是封闭集合（`TOOL_REGISTRY`）；档案里出现未知工具名 → 校验失败（`E_VALIDATION`）；某角色不允许的工具（例如给 actor 开 `search_facts`，那是全知查询）→ 校验失败。**角色视角的工具与作者视角的工具不相交**，这是 INV-1 在工具层的构造保证。
 
+演员 `TurnOutput` 在返回领域层前校验已复现的跨字段串漏：`action` 缺失或空白，且 `speech` 中出现 `</speech>` 后接 `<parameter name="action">`、尾部有内容却没有 `</parameter>` 时，返回校验错误，要求模型保留叙事内容并分别填写台词和动作。沿用实例现有的 **一次输出修复**；再次失败则调用失败，不把非法输出写入事件，也不直接删改原文。
+
+这项校验仅覆盖上述明确模式。代码围栏/反引号、成对引文中的标记、普通或完整 XML、已有非空 `action` 以及 `[来源请求]` 字样原样保留；后者仍属于质量观察。人类回合使用独立输入模型，不经过此校验。它不保证清除所有格式异常，也不验证动作连续性或道具位置；供应商的实际修复质量需另行验证。正式回归见 `fireside-agents/tests/test_outputs.py` 和 `backend/tests/test_actor_output_validation.py`。
+
+演员原始上下文中的事件带类型与场合标识，区分公开台词、实际动作、导演指令与私下交流（[memory §2.3](06-memory.md#23-hydratedcontext)）。基础指令要求承接最新已发生动作，导演要求是意图和建议；若其与当前局面冲突，保留意图而不重置道具或重演整段动作。此规则不替模型判断一切剧情矛盾，也没有自动删改历史或拒绝正常的重复表达。实际模型能否遵守，仍需长程质量复测。
+
+演员基础输出指令同时明确：`speech` 只写角色实际说出口的内容，未说出口的动作、姿态和舞台说明写入 `action`；同回合的变化按先后写清，起点、经过与结果相容。默认及自定义模板/档案都会收到这段基础指令，但这只是模型提示，不是确定性的语义验证器；不禁止普通括号或引文，不自动拆改文本，不修改人类回合输入及既有schema。
+
 ## 4. 工具
 
 ### 4.1 `SeatLens`（角色视角的读端口；`rehearsal` 用 `repos` 的只读查询实现（不开事务））
@@ -135,11 +144,13 @@ class SeatLens(Protocol):
     seat_id: str; entity_id: str; name: str
     def recall(self, query: str, limit: int = 6) -> list[str]: ...        # 本席位可见事件中按词法相关度检索（经 channel.visible_events）
     def known_about(self, name: str, limit: int = 8) -> list[str]: ...    # 本角色知晓的、提到该名字的设定（经 world.facts_known）
-    def surroundings(self) -> str: ...                                    # 场次、在场者（在场名单本就是公开信息）
+    def surroundings(self) -> str: ...                                    # 当前交流范围、本幕登记的参与角色；不推断物理位置
     def recent_inner(self, limit: int = 3) -> list[str]: ...              # 本角色在这条线上最近的内心独白
 ```
 
 实现只允许调用 `visible_events(seat_id, lineage, upto)` 与 `facts_known_on_lineage(…, entity_id)`——与 hydration 同一个入口，所以"工具查出来的"⊆"hydration 能看见的"。
+
+`recall` 的词法检索键包含可见事件的作者姓名与正文，因此第一人称台词不必自报姓名也能按说话人查找。幕号、交流范围等展示标签不进入检索键；返回仍是带作者和场合的原文，台词不自动成为已核实事实。内心独白继续由独立工具读取，受众、分支血统和本回合截止序号先于排序生效。检索沿用二元组重叠、同分先取较早事件、选中后按时间顺序返回；姓名命中不保证长历史中某条原话能进入有限结果，也不保证模型会主动调用工具。
 
 ### 4.2 `inner_monologue(about: str) -> str`
 
@@ -148,10 +159,14 @@ InnerVoice.speak(profile, seat_context_text, about, moment) → str
   purpose = "inner_monologue"（落到缺省模型的 cheap 槽位，02-llm.md §4.3）
   输入：角色档案 + 档案世界观 / 口吻 + hydrate 出的角色上下文（与本回合相同）+ about + 此刻局面
   不输入：实例本回合的消息历史、模型的 thinking、导演指令原文（导演指令已经在角色可见事件里，按可见性来）
-  输出：InnerMonologueOut(text)，截到 max_chars
+  输出：InnerMonologueOut(text)，空白折叠后不得超过该档案的 max_chars
 ```
 
 - 工具返回独白文本给实例；同时把文本放进本回合的 `inner_monologues` 列表。
+- 长度约束在本次调用独占的输出模型中校验，不共享或缓存角色上限，JSON schema形状保持不变。超长结果进入网关既有一次输出修复，要求在原上限内重写完整念头；仍超长则以`E_MODEL_OUTPUT_INVALID`失败，保留两次请求的用量，不截取前缀冒充完整输出。长度按空白折叠后Python字符串的字符数计算，标点与保留的空格也计入；已有空文本返回`……`的行为保留，不改默认240字符或模型输出token额度。
+- 初始提示与修复反馈共用长度说明，明确标点、空格也计数；建议按`max_chars * 3 // 4`的篇幅规划，围绕当前最相关的一两个念头保留关键条件和不确定性，不必复述全部经过。该数值只是软目标，超过它但仍在`max_chars`内的完整文本正常返回，不额外调用模型。默认上限240时建议约180字符。
+- `on_demand`失败时演员调用记录及独白账本保留；`every_turn`的预先独白若失败，演员尚未启动，没有虚构的演员trace，失败独白账本仍保留。推演按原事务规则回滚本run事件，先前已有剧情不删除。长度合规只证明没有本地截字，不能保证模型改写保留全部语义。
+- 独白区分可见动作、台词、导演指令与思考话题：`about` 和既有独白不是新增事件的证据。角色仍可猜测、误解、使用心理比喻并保留自己的信念；演员可以据念头决定下一步，但不能单凭念头重置已经发生的动作、人物位置或物件状态。两种独白模式都传入该规则，实际承接质量仍需真实演出验证。
 - `rehearsal` 在落本回合事件的同一个写事务里，**先**写 `inner_monologue` 事件（作者 = 本席位，受众 = 仅本席位），**再**写 speech / action。
 - `every_turn` 模式：回合开始前由实例先调用一次 `InnerVoice`（`about = "此刻"`），独白放进提示词与 `inner_monologues`，不再提供工具。
 
@@ -184,8 +199,8 @@ InnerVoice.speak(profile, seat_context_text, about, moment) → str
 - 新事件 kind：`inner_monologue`；允许的 `(kind, scope, author)`：`(inner_monologue, main|private, seat)`。
 - 受众规则：`audience(inner_monologue) = (author_seat_id,)`——驱动席也不在受众里；作者视图看全部（作者不是席位）。
 - **memory**：`inner_monologue` 事件不进段（不参与按段共享的蒸馏，D-017 不受影响），单独成为 `HydratedContext.inner_thoughts`（本角色最近 N 条，按血统顺序，原文），渲染为"【我心里想过】"。于是"实例发展出自己的故事"：下一回合、下一幕，它记得自己想过什么；换一条分支，就只记得那条线上想过的。
-- **预算待修复**：现行 memory 在预算装填后才追加 `inner_thoughts`，估算与分块 token 统计未覆盖它；必须纳入统一预算与降级（`06-memory.md §4.4`），harness 的回合内压缩不能替代这一要求。
-- **总结**：总结阶段的事件输入排除 `inner_monologue`（念头不是世界里发生的事，不产生设定候选）。
+- **统一预算**：`inner_thoughts`与其他块一同参与装填、估算、分块token统计和降级；超出预算时先移除最旧念头，最终上下文使用装填结果。低预算、零调用估算与席位隔离已有回归，详见[统一装填规则](06-memory.md#44-预算装填与降级ac-mem-05)。
+- **总结**：总结阶段的事件输入排除 `inner_monologue`（念头不是世界里发生的事，不产生设定候选）。其余事件携带原文、作者身份、场合与实际受众快照；私聊照常参与候选抽取，人物说法、承诺、指令不能自动升级为已发生事实。来源与后处理契约见 [rehearsal §2.5](07-rehearsal.md#25-summary-的产出约束)，模型仍不决定归属层或知晓者。
 - **导出**：剧本导出的正文层不含独白；`include_author_notes=true` 时放进作者备注层。
 - **回滚 / 重做**：独白事件带 `run_id`，与其他事件一起被回滚删除（既有机制，不加代码）。
 

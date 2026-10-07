@@ -32,6 +32,10 @@ HTTP 响应体为 RFC 9457 problem+json，`code` 字段取下表；前端按 `co
 | `E_CANCELLED` | 409（run.error）| 用户取消 | rehearsal |
 | `E_IMPORT_POLICY` | 403 | 导入源类型被策略关闭（PDF）| import |
 | `E_IMPORT_INVALID` | 400 | 交换文档 schema 校验失败（附路径）| import |
+| `E_EXPORT_ACTIVE` | 409 | 导出仍在排队或生成，暂不可删除 | export |
+| `E_STORAGE_LOCKED` | 409 | 此数据库已有服务或恢复进程在使用 | store / cli |
+| `E_PUBLICATION_DUPLICATE` | 409 | 相同内容已保存为这个作品的版本 | publications |
+| `E_PUBLICATION_WITHDRAWN` | 409 | 版本已撤回，不再接受新取用；既有游戏保留 | publications |
 | `E_EXPORT_FAILED` | 500 | 渲染失败（附 renderer）| export |
 | `E_WORLD_IN_USE` | 409 | 删除仍有剧本的世界 | world |
 | `E_PAYLOAD_TOO_LARGE` | 413 | 上传超过大小限制（导入 `max_upload_mb`；素材 `media.max_upload_mb`）| server / import / media |

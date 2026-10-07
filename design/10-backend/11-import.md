@@ -110,7 +110,7 @@ class Extractor(Protocol):                              # llm 网关实现；受
     def split_scenes(self, text: str) -> Sequence[SceneSpan]: ...                                      # purpose="script_split"（P2）
     def extract_scene(self, scene_text: str, ctx: ExtractionContext) -> SceneExtraction: ...          # purpose="script_extract"（P2）
 
-class PdfTextExtractor(Protocol):                       # 目标可选适配器；fireside[pdf-import] extra 尚未声明
+class PdfTextExtractor(Protocol):                       # 可选适配器；fireside[pdf-import] extra 提供 pypdf
     def extract(self, data: bytes) -> str: ...
 
 class FileStore(Protocol):
@@ -149,7 +149,7 @@ class Importer(Protocol):                               # 扩展点 entry point 
 | `GetImport(job_id, item_filter, page)` | |
 | `StartScriptImport(file, world_id?, title)` | P2 |
 
-**PDF 当前状态**：默认关闭符合产品策略；显式启用后的导入链仍未完成。容器 `pdf_extractor=None`，没有真实提取器装配，`fireside[pdf-import]` 也没有依赖声明。下面 PDF 接口与验收保留为目标，不能按现有报错中的安装命令启用。
+**PDF 当前实现**：默认关闭；安装 `fireside[pdf-import]` 后，设置 `policy.import_allow_pdf: true`（或本次 CLI 的 `--allow-pdf`），容器装配 `PypdfTextExtractor`。提取器懒加载 pypdf，拒绝坏文件、无法解密的文件与无可提取文字的扫描件；每次最多 1000 页、32 MiB 解压内容流、1000 万字符。读取与提取在线程运行，不调用 OCR 或外部服务。缺依赖时保留安装提示。真实生成 PDF 的文字提取、流预算与策略装配有回归测试。
 
 ## 4. 内部结构与算法
 
@@ -381,7 +381,7 @@ sequenceDiagram
 | T-IMP-04 | U | schema 校验失败返回 `E_IMPORT_INVALID` 且 `errors[].path` 为 JSON 指针；主版本 2 被拒；次版本 1.7 被接受 | AC-IMP-01 |
 | T-IMP-05 | I | Markdown 规则书（3 节 / 7 块）：`chunks_total = 7`；进度事件 7 次；`proposed` 项含 `source_excerpt`；`accept all` 后 fact `layer = world`、`author_role = importer`；随后导出模组包含它们 | AC-IMP-03 |
 | T-IMP-06 | U | Chunker：标题优先；> 2000 字符节按段落切；单段超长按句切；块 sha256 稳定 | Q-013 |
-| T-IMP-07 | I | `allow_pdf=false` 上传 PDF → 403 且无 job / 无文件；`allow_pdf=true` + 替身 `PdfTextExtractor` → 正常建 job | AC-IMP-04, D-024 |
+| T-IMP-07 | I | `allow_pdf=false` 上传 PDF → 403 且无 job / 无文件；`allow_pdf=true` 装配真实 pypdf；小型 PDF 可提取文字，坏文件与预算超限拒绝 | AC-IMP-04, D-024 |
 | T-IMP-08 | I | 合并模式：同名实体复用 id；`李四 located_in 城外` 与既有 `李四 located_in 雾郡` → `conflicted`；job `proposed`；接受该项 → 新 fact + 既有 `revision(null)` 终止 | AC-IMP-05 |
 | T-IMP-09 | I | 第 3 块模型输出不合法（替身注入）→ 该块 `failed`，其余 6 块完成，job `proposed`，`stats.chunks_failed = 1` | §6 |
 | T-IMP-10 | I | 第 4 块后杀进程 → 重启 → 从第 5 块续跑；前 4 块不重复调用抽取（网关替身计数）| §4.4 续跑 |

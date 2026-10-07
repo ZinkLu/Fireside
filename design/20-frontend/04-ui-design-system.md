@@ -40,15 +40,15 @@
 
 当前稿纸 widget 在 `web/src/widgets/stage/ScriptPaper.tsx`，由 ui 的 Narration/Speech/Action/InnerThought/StageCue/PrivateInset 排版。以幕分块，当前或指定幕展开，其他幕可折叠；每条事件提供事件详情深链，携带 branch/act/event。
 
-ScenePlate 通过 slots 查询显示场景图、封面、配乐和环境音；无挂载不占位，声音由用户播放。角色媒体沿用带身份/视角的请求。人物画像主要显示在 Wiki，舞台席位当前是文字牌，原席位画像/档案弹层入口仍未完整实现。
+ScenePlate 通过 slots 查询显示场景图、封面、配乐和环境音；无挂载不占位，声音由用户播放。角色媒体沿用带身份/视角的请求与共享媒体缓存。人物画像显示在 Wiki，真人 HandTray 也提供当前席位的可见画像和档案链接；作者 SeatTray 仍以名称、身份和换人操作为主，不要求恢复旧稿的统一档案弹层。
 
-当前稿纸全量渲染，不等于已有虚拟化；最新幕整个内容区有 aria-live，但没有节流播报。长列表、自动跟随及播报目标见 01/07。
+稿纸每页读取 6 幕，旧幕收起时卸载内容；超过 200 条的事件列表由 VirtualEvents 按测量高度窗口渲染。页面与窗口均支持跟随最新、手动上滚暂停和返回最新；指定幕深链保留定位。独立 polite 计数区每 2 秒最多播报一次，正文不设置整段 aria-live。5000 条事件与播报回归的范围见 [07](07-testing.md)。
 
 ## 5. 图谱与轨道
 
 平行线使用 domain 的确定性布局，墨/靛/虚线表示正传、活动平行线、番外，文字标记命门；没有独立 Stamp 组件。保持命门语义只用于相应幕，不应把印章扩成通用装饰；原 single-stamp-usage lint 尚未建设。
 
-轨道当前每幕一个节点，链接和按钮可 Tab 访问；折叠过场、pinned/expanded 节点以及同深度左右键导航仍待实现。事件图是另一组件，已实现有界节点、缩放/拖动/键盘选择与主题色，详见 [10-event-graph.md](10-event-graph.md)。世界关系图与事件图不得混淆。
+轨道通过 foldTrackNodes 合并至少 3 幕连续非关键过场，保留分岔、命门、tip 与 draft；支持展开、`?focus=` 定位和方向键空间导航。当前使用展开 ID 集与单一 focus，旧多 pinned 节点参数不作为现行接口要求。固定 200 幕样本已有回归，随机树/异常血统覆盖仍可扩展。事件图是另一组件，已实现有界节点、缩放/拖动/键盘选择与主题色，详见 [10-event-graph.md](10-event-graph.md)。
 
 ## 6. 可访问性现状与剩余目标
 
@@ -56,9 +56,9 @@ ScenePlate 通过 slots 查询显示场景图、封面、配乐和环境音；�
 |---|---|---|
 | 主题对比度 | renderer 校正文字与按钮等语义对；theme 测试覆盖 | 不能替代真实页面、图谱、禁用和悬浮状态检查 |
 | 焦点/浮层 | ModalSurface 管理焦点、Esc、返回触发器；Tabs/Select 有键盘操作 | 必须覆盖嵌套弹层、StrictMode、移动端及错误态 |
-| 禁用原因 | Button title 显示 disabledReason | 待用 aria-describedby 等方式让辅助技术可靠读取 |
-| 稿纸播报 | 最新幕整段 aria-live=polite | 待节流为≤1次/2秒的简短状态；人类回合待 assertive 提醒 |
-| 角色标识 | 顶栏和普通 Banner 提示视角 | 角色横幅尚未固定在视口，长文/弹层下常驻目标未完成 |
+| 禁用原因 | Button 用稳定说明节点与 aria-describedby 关联 disabledReason，并保留 title | 已有浏览器可访问描述回归；全部费用/禁用组合仍未穷举 |
+| 稿纸播报 | 独立 polite 状态区≤1次/2秒；本人回合使用 assertive/atomic | 时钟与浏览器回归已补；真实读屏软件组合仍需验证 |
+| 角色标识 | 顶栏与 sticky ViewBanner 提示视角 | 长文保留身份；全部模态叠层与窄屏视觉组合仍需验证 |
 | 动效 | 语义时长、reduced-motion 规则 | 避免正文逐字与图谱持续运动；逐页检查缩减动效 |
 | 触控 | 自绘控件与响应布局 | 保留主要操作约40×40命中区目标，未做全站自动门禁 |
 

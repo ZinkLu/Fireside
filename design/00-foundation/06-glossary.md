@@ -63,6 +63,10 @@
 | 读给玩家听的 / 只有主持人看的 | boxed text / GM notes | `Fact.presentation` |
 | 加载模组 | module load | `import.load_module()` |
 | 从规则书导入 | rulebook import | `import.rulebook` |
+| 作品 | 本地发布条目 | `Work` `wrk_` |
+| 版本 | 作品的不可变快照 | `WorkVersion` `wvr_` |
+| 撤回版本 | 禁止该版本新增取用 | `WorkVersion.status=withdrawn` |
+| 开始新游戏 / 继续推演 | 从模组 / 剧本固定版本独立取用 | `PublicationService.use()` |
 
 ## 5. 模型与花费
 

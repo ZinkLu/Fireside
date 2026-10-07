@@ -20,15 +20,16 @@
 | `CliContext` | `home: Path`、`config: Config`、`container: Container`（惰性构造）、`json_output: bool`、`quiet: bool` |
 | `DoctorCheck` | `{name, ok: bool, detail: str, fix_hint: str?}`；与 `GET /doctor` 的 `checks[]` 同形状（同一个 `Doctor` 服务，见 §3） |
 | `ExitCode` | `0 OK` `1 FAILURE` `2 USAGE` `3 DOCTOR_FAILED` `4 PROVIDER_UNAVAILABLE` `5 MIGRATION` `6 BUDGET_EXCEEDED` `130 INTERRUPTED` |
-| `BenchSpec` | `subcommand` `sample` `acts` `branches` `fork_at` `model: str?`（`provider:model`，缺省走路由）`budget_usd_micros` `out_dir` `yes: bool` |
-| `BenchReport` | `{meta: {spec, started_at, ended_at, versions, models_used}, metrics: {...}, artifacts: {channel_id, branch_ids}, usage: UsageAggregate}` → `report.json` + `report.md` |
+| `BenchSpec` | `mode` `sample` `acts` `fork_at` `axis` `budget_usd_micros` `memory_prewarm: false`；实际模型由路由与席位档案决定 |
+| `BenchReport` | `{meta: {spec, started_at, ended_at, models_used, offline, quote, direction_source, divergence}, metrics: {...}, artifacts: {channel_ids, branch_ids}, usage: UsageAggregate, ledger, raw: {acts, turns, tasks}, truncated, files}` → JSON + Markdown |
 
 ### 2.2 samples
 
 | 对象 | 说明 |
 |---|---|
 | `SampleManifest` | `manifest.json`：`{name, title, description, version, exchange_file, first_act_file, prerecorded_run_file?, min_app_version}` |
-| `SampleBundle` | `manifest` + 解析后的 `exchange: ExchangeDocument(kind=module)` + `first_act: FirstAct` + `prerecorded_run: PrerecordedRun?` |
+| `SampleBundle` | `manifest` + 解析后的 `exchange: ExchangeDocument(kind=module)` + `first_act: FirstAct` + `prerecorded_run: PrerecordedRun?` + `bench_directions: BenchDirections?` |
+| `BenchDirections` | `version` + `directions[{depth, text, granularity, axis, axis_value}]` + `forks[{axis, context, choices[{axis_value, text}]}]`；灰港声明 12 幕序列及 information / life 的相反选择 |
 | `FirstAct` | `{channel: {title, preset, seats: [{entity_ref, occupant: "agent"}], settings?}, act: {title, scene, direction: {text, granularity, placeholders?, axis?}, present: [entity_ref], is_key_act: false}}`；`entity_ref` = 交换文档内实体的 `id`（装载时经 id 重映射解析） |
 | `PrerecordedRun` | `{version, turns: [{round, entity_ref, output: TurnOutput}], director_instructions: [{entity_ref, text}], narration?: str, summary: Summary}`；供离线回放（§4.5） |
 | 安装记录 | `store` 表 `sample_installs {name, version, world_id, channel_id, branch_id, act_id, installed_at}`；`GET /samples` 的 `installed` 由它派生 |
@@ -64,7 +65,7 @@ fireside [--home DIR] [-c PATH] [--json]
 ├── config     show | init
 ├── export     module <world_id> | script <branch_id> [--format FORMAT] [--out PATH]
 ├── import     module <file> [--into WORLD] | rulebook <file> --world WORLD [--accept-all] [--allow-pdf]
-├── db         migrate | backup [--out PATH] | restore <file> [--yes]
+├── db         migrate | backup [--out PATH] [--with-blobs] | restore <file> [--yes]
 ├── media      gc [--dry-run/--no-dry-run] | check
 ├── agents     list <channel_id> | invoke <channel_id> --seat SEAT | traces <channel_id> | prune [--days N]
 ├── openapi    export [--out openapi.json]
@@ -72,7 +73,7 @@ fireside [--home DIR] [-c PATH] [--json]
                [--budget-usd 5] [--out bench-reports] [--allow-test] [--yes]
 ```
 
-全局选项须放在子命令前，例如 `fireside --json doctor`；`-c` / `--config` 可重复。当前没有 `-q`、`db backup --with-blobs`、`bench --model/--branches` 或其他 bench 子命令。备份素材需另复制 `blobs/`。
+全局选项须放在子命令前，例如 `fireside --json doctor`；`-c` / `--config` 可重复。`db backup --with-blobs` 已实现完整数据 zip；不带该选项仍只导出数据库。其余 bench 参数见当前 §4.4 与命令帮助。
 
 以下行为表含交付目标，具体差异在相应条目和 §4.4 标明；不会因命令存在而视为全部验收已完成。
 
@@ -83,11 +84,11 @@ fireside [--home DIR] [-c PATH] [--json]
 | `demo` | `InstallSample(name, fresh)`（幂等）→ `serve --open-url /channels/<channel_id>`；无任何可用提供方时自动 `FIRESIDE_MODEL=test` 并在终端与界面横幅说明"离线模型：占位演出，加一把钥匙或接本地模型即可真演"（AC-CLI-03） |
 | `export` | 直接调用 `CreateExport` 用例（同步格式），产物写 `--out` 或 stdout（json）；与 API 同产物（AC-CLI-04） |
 | `import` | `module` → `LoadModule`（stdout 打印新 `world_id`）；`rulebook` → `ImportRulebook` 后阻塞等待任务完成并打印进度；`--accept-all` 等价 `POST /imports/{id}/accept {all:true}`；`.pdf` 且策略关闭 → `E_IMPORT_POLICY`，`--allow-pdf` 仅在本次进程内覆盖策略并打印 PRD §12.4 的提示 |
-| `db` | `migrate` 幂等；`backup` 用 SQLite 在线 `VACUUM INTO` 备份 `fireside.db`（不含 blobs）到 `--out` 或 `home/backups/fireside-<ts>.db`；`restore` 需 `--yes`，先备份当前库 |
-| `openapi export` | `create_app(settings)` 不启动服务，`openapi_document(app)` 写文件；可用于契约核对；前端自动生成命令 / diff 门禁尚未接入 |
+| `db` | `migrate` 幂等；`backup` 用 SQLite 在线 `VACUUM INTO` 备份 `fireside.db`（不含 blobs）到 `--out` 或 `home/backups/fireside-<ts>.db`；`--with-blobs` 归档数据库、原素材、导入/导出原件与固定作品；`restore` 需 `--yes`，自动识别 zip，取得同库进程锁、完整验证后备份当前数据并恢复 |
+| `openapi export` | `create_app(settings)` 不启动服务，`openapi_document(app)` 写文件；可用于契约核对；前端 `pnpm gen:api` 导出快照并生成类型，`pnpm check:api` 检查快照和生成差异，已接入 CI |
 | `bench` | §4.4 |
 
-`serve` 的进程约束（D-001）：uvicorn `workers=1`（多 worker 会让 `TaskRunner` 注册表与分支锁失效，CLI 拒绝 `--workers`）；当前 `--dev` 仅关闭静态托管，不启用 `reload`；`SIGTERM / SIGINT` → `TaskRunner.shutdown(grace)` → uvicorn 退出。
+`serve` 的进程约束（D-001）：uvicorn `workers=1`（多 worker 会让 `TaskRunner` 注册表与分支锁失效，CLI 拒绝 `--workers`）；当前 `--dev` 仅关闭静态托管，不启用 `reload`；迁移前取得数据库旁 `.serve.lock` 的 OS 锁，第二进程拒绝启动；`SIGTERM / SIGINT` → `TaskRunner.shutdown(grace)` → uvicorn 退出。
 
 首次运行写出的 `config.yaml` 来自 `fireside_server.config.TEMPLATE_YAML`。以下是可用配置片段（不是完整模板）：
 
@@ -115,7 +116,7 @@ debug:
 
 llm YAML 配提供方、目录覆盖、限流与重试；模型选择用设置页的缺省模型和 Agent 角色模板。密钥存 `secrets.yaml` 或提供方环境变量。`FIRESIDE_MODEL=test` 强制离线；服务令牌是 `FIRESIDE_SERVER__TOKEN`。
 
-当前 checkout 没有包内前端构建；`serve --open` 单命令 UI 仍待发布链完成。开发采用 Vite + 后端双进程，或先构建前端，再将 `server.static_dir` / `FIRESIDE_SERVER__STATIC_DIR` 指向 `frontend/packages/web/dist`（具体命令见 `backend/README.md`）。
+未经构建的 checkout 没有包内前端；发行脚本已将构建嵌入 server wheel，独立安装后 `serve --open` 单命令 UI 与子路由刷新已验证。开发采用 Vite + 后端双进程，或先构建前端，再将 `server.static_dir` / `FIRESIDE_SERVER__STATIC_DIR` 指向 `frontend/packages/web/dist`（具体命令见 `backend/README.md`）。
 
 `doctor` 的修复提示（`fix_hint`）固定文案，例如 `provider:anthropic` 无 key → "在 设置·花费与模型 里放一把钥匙，或 export ANTHROPIC_API_KEY"；`local_endpoint` 离线 → "启动 Ollama / LM Studio 后重试，或在设置里改端点"。
 
@@ -132,23 +133,29 @@ llm YAML 配提供方、目录覆盖、限流与重试；模型选择用设置�
 
 ### 4.4 `bench`（PRD §13.1；指标定义 = `03-verification-matrix.md §6`，只给观测值）
 
-**当前状态**：只有 `bench foundation`，指标为 `decay_series`、`fork_act_id`、`terminal_diff_entities`。下表其余子命令、早期设定回忆、人格距离、连续上下文对照等仍是验收目标；未加 `--yes` 当前报提示后退出，不做交互确认。预算还受 `07-rehearsal.md §4.10` 所述漏计影响，不能宣称严格硬上限。
+**当前状态**：四个子命令均已注册，缺省 12 幕；灰港提供完整固定序列。离线 `test` 路由须显式 `--allow-test`，报告标记 `meta.offline`。未加 `--yes` 在安装示例前拒绝执行。bench 使用隔离示例和实际执行器，显式将 `memory.prewarm` 固定为 false 并在退出时恢复，作为实验设置。当前 `AdvanceExecutor` 不触发 HTTP 手动定稿后的预热钩子，记忆由回合同步 hydration 生成。报告保留全文、逐回合上下文和全账本，离线运行用于验证控制变量、记录与费用归因，不证明真实模型效果。
 
-目标通用流程：安装示例（`fresh=true` 的隔离副本）→ 把驱动席换成 `AgentOccupant` → 报价（`QuoteEstimator`，按 `acts × 每幕典型调用`）→ 未 `--yes` 则交互确认 → 执行 → 每幕检查账本累计 ≤ `budget` 否则 `E_BUDGET_EXCEEDED`（已完成的幕保留，报告标注 `truncated: true`）→ 写报告。
+通用流程：检查固定方向完整性与 `--yes` → 安装示例（`fresh=true`）→ 驱动席设为 Agent 并由 bench 的固定方向适配器提供输入 → 零调用报价 → 每幕按所有隔离通道的累计花费计算剩余预算，执行 `AdvanceExecutor` → 人格嵌入前另查报价与剩余预算 → 写报告。任务费用含方向、记忆、辅助判定及失败调用，job / run 重叠只计一次；费用记录按各通道实际条数全数读取。预算用调用前估算控制，单次实际费用可能高于估算；截断保留已完成的幕及 `raw.tasks` 的错误原因，并标记 `truncated: true`。
 
 | 子命令 | 步骤 | 指标（键名即 `metrics` 字段） |
 |---|---|---|
-| `foundation` | 正传 `Advance(acts=fork_at)` → `branch_from(tip)` 得 `branches` 条 → 每条 `Advance(acts − fork_at)`，每条首幕用 `SuggestDirections(axis)` 取不同轴值 → `Compare` 两两 | `decay_series[{depth, count}]`（每对分支）；`early_fact_recall`：第 `acts` 幕 `Summary.facts_invoked` 中出生于第 1–3 幕的 fact 数 / 第 1–3 幕出生 fact 总数（两个计数分别给出，不给比值判定）；`terminal_state_sizes` |
+| `foundation` | 按固定方向推到 `fork_at`（缺省 3）→ 从同一 tip 分第二条线 → 第 `fork_at+1` 幕用示例声明的同轴不同值（缺省 information 的说了 / 没说）→ 两线剩余方向一致 → `Compare` | `decay_series[{depth, count}]`、`fork_act_id`、`terminal_diff_entities`；`early_fact_recall` 分别给出第 1–3 幕出生 / 末幕引用数，以及初始世界设定可用 / 引用数；`terminal_state_sizes` |
 | `persona-drift` | 单线推 `acts` 幕；收集每席位全部 `speech` 事件；`Gateway.embed` | `intra_over_inter`：各角色发言嵌入的类内平均距离 / 类间平均距离（每幕一个点，形成曲线）；`speech_counts` |
-| `context-growth` | 单线推 `acts` 幕 | `hydration_tokens[{depth, seat, tokens_in}]`（账本 `purpose=actor_turn` 的 `tokens_in`）；`context_window`（所用模型）；`budget_hits`（memory 触发截断的幕数，来自日志字段） |
-| `hydration-fidelity` | 同一示例、同一方向序列跑两遍：A = 正常（每回合 `hydrate`）；B = **bench 专用** `ContinuousActorHarness`（每席位维持一条跨幕连续对话，故意违反 INV-2，只存在于 `fireside_cli.bench`，架构测试白名单）；比较两遍每幕总结的结构化状态集合 | `state_diff_per_depth[{depth, count}]`、`fact_candidates_a/b`（计数）、`usage_a/b` |
+| `context-growth` | 单线推 `acts` 幕；每个实际角色回合记录一次 | `hydration_tokens[{branch_id, act_id, depth, seat, tokens_in, hydration_tokens, prompt_tokens_estimate, context_window, truncated}]`；`tokens_in` 对应同一 run / seat 的有序 actor 账本；`budget_hits` 来自实际 hydration 截断的幕数 |
+| `hydration-fidelity` | 两个隔离副本、同一方向序列：A 正常 hydration；B 使用 **bench 专用** `ContinuousHydrationHarness / ContinuousActorHarness`，给同一 ActorAgent 完整席位可见血统原文，保留最初角色档案，跳过派生记忆与截断；比较逐幕总结候选的结构化状态，以实体名归一化跨副本 ID | `state_diff_per_depth[{depth, count, a, b}]`、`fact_candidates_a/b`、包含人格嵌入的完整 `usage_a/b`；`continuous_harness='full_visible_transcript'` |
 
-报告：`<out>/<YYYYMMDD-HHMM>-<subcommand>-<model>.json` + 同名 `.md`（表格 + 曲线的文本化）。**措辞约束**：Markdown 只出现"第 12 幕差异 0 条"这类观测句，模板不含"好 / 差 / 通过 / 失败"（INV-8 延伸；T-CLI-07 扫描）。归档目录 `design/40-delivery/bench-reports/` 为约定，实施时创建。
+四种报告均含人格距离、发言数、早期设定引用和上下文观测；上述表格列出各命令的主要对照。`intra_over_inter` 使用类内 / 类间平均 cosine 距离；样本不足或分母为零时为 `null`，同时记录配对数。自动推进不会擅自采纳 pending / conflicted 候选，故第 1–3 幕出生设定计数可能为零；初始设定引用数另行提供，零分母不转换为成绩或遗忘判定。B 组保持受众和知晓范围过滤；它模拟完整可见对话输入，不建立 SDK 持久会话。
+
+B 组使用 `ContinuousTranscriptContext` 按幕深度渲染完整原文，明确标记当前幕，幕内序号不跨幕混用。事件保留正式可见性查询产生的类型、场合及说话人；本人独白单独标为“内心独白·本人私下”。`ContinuousActorHarness` 仅固定初始角色档案，不重复读取或重建事件视图；固定档案后重新计算最终文本 token，观测器与演员接收同一上下文。完整原文仍可能超过模型窗口，由既有模型窗口检查拒绝，不能将不截断理解为无限上下文。
+
+报告：`<out>/<YYYYMMDD-HHMMSS>-<mode>-<实际模型>-<随机后缀>.json` + 同名 `.md`。文件独占创建，重跑不覆盖。JSON 的 `raw.acts` 保留方向、事件与总结，`raw.turns` 保留输入上下文，`ledger` 保留包括失败的全部记录；`meta.models_used` 来自真实账本，而非预填配置。Markdown 只列规格、数值观测、用量与产物，不含结论或自动评分。调试运行必须显式 `--out` 到系统临时目录，`--home` 同样使用隔离临时目录；只有用户明确要求保留的正式报告才归档至仓库。
 
 bench 的可重复性约束：
 - 方向序列来自 `data/<sample>/bench_directions.json`（每幕一条，含轴值），而不是每次让 `DirectionAssistant` 现场生成；`hydration-fidelity` 的 A / B 两遍必须使用同一序列，否则差异不可归因。
 - 随机性只来自模型；`persona-drift` 的嵌入模型固定为路由表 `embed` 对应模型并写入 `meta.models_used`。
 - 同一 `BenchSpec` 重跑生成新报告文件，不覆盖；报告文件名含时间戳与模型名，便于跨版本对照。
+
+2026-10-05–06 的正式离线回归位于 `backend/tests/test_bench_observations.py`：foundation 两线各到 12 幕（共享 3 幕，实际执行 21 幕、168 个角色回合），fidelity 两遍 12 幕（24 幕、192 个角色回合）；覆盖同起点相反选择、后续方向相同、全账本守恒、harness 的私聊 / 念头 / 秘密事实隔离、设置恢复、零预算截断、拒绝未声明轴，以及带小数点的模型名在同秒重跑时报告不覆盖。CLI 另外实际执行 `persona-drift` 与 `context-growth` 各 12 幕：均未截断，各记录 96 个角色回合、12 个人格距离点与 397 条账本，报告聚合调用数与全部记录数一致。这些离线批次未调用真实模型；后续真实批次的部分完成与质量问题见 `03-verification-matrix.md §6` 和 `06-implementation-audit.md`，不据离线运行形成效果结论。
 
 `report.md` 固定结构：`## 规格`（spec 表）→ `## 观测`（每个指标一张表，曲线用逐幕行）→ `## 用量`（tokens / cost）→ `## 产物`（channel / branch id，便于回到界面对照）。没有"结论"节——判读交给读者（PRD §13.1 的两问由人回答）。
 
@@ -199,7 +206,7 @@ fireside_samples/
 | `first_act.direction.granularity=intent`，含一个 `placeholders[]`，`is_key_act=false` | 演示"给意图不给台词"与占位；命门留给用户 |
 | `channel.preset=screenwriter`，全部席位 `occupant=agent` | 与 M1 范围一致 |
 
-样例验收目标（当前测试在 `backend/libs/fireside-samples/tests/test_samples.py`，尚无 CI 流水线）：(a) `world.exchange.json` 通过 `exchange-1.1.schema.json`；(b) `first_act` / `prerecorded_run` 的 `entity_ref` 全部可在交换文档中解析；(c) `prerecorded_run.turns[].output` 符合 `TurnOutput` schema，`summary` 符合 `Summary` schema；(d) 结构要求表逐条断言（T-CLI-08）。
+样例验收（测试在 `backend/libs/fireside-samples/tests/test_samples.py`，由 Verify 工作流的全量 pytest 收集）：(a) `world.exchange.json` 通过 `exchange-1.1.schema.json`；(b) `first_act` / `prerecorded_run` 的 `entity_ref` 全部可在交换文档中解析；(c) `prerecorded_run.turns[].output` 符合 `TurnOutput` schema，`summary` 符合 `Summary` schema；(d) 结构要求表逐条断言（T-CLI-08）。
 
 安装幂等：`InstallSample` 查 `sample_installs`；已装且世界存在 → 返回既有 id（`200`）；`--fresh` / `?fresh=true` → 新副本（`201`）；世界已被删除 → 视为未安装。
 
@@ -248,7 +255,7 @@ flowchart LR
 | 迁移失败 / 需要更新版本的库 | 退出码 5；备份已在迁移前完成；提示 `db restore` |
 | `secrets.yaml` 权限过宽 | `doctor` 报告并收紧（`02-llm.md §4.9`）；`serve` 启动时同样收紧并记日志 |
 | `media gc` 误删 | 只删无任何 `media_assets` 行引用的文件；`--dry-run` 缺省先列出；删除前再次查库 |
-| `db backup` 不含 `blobs/` | 缺省只备份数据库并在输出提示"素材在 blobs/，请一并复制"；打包数据库与素材的 `--with-blobs` 仍是未实现目标 |
+| `db backup` 不含 `blobs/` | 缺省只备份数据库并提示另行复制素材；`--with-blobs` 生成完整数据包，含素材、原件、作品版本和校验清单；配置/密钥保留目标安装自身设置 |
 | `demo` 时示例世界被用户改过 | 幂等返回既有 id，不覆盖；`--fresh` 才另装 |
 | `demo --fresh` 多次 | 每次新世界，标题追加序号；`GET /samples.installed` 仍为 true |
 | 浏览器无法打开（无桌面环境） | 打印 URL，不报错 |
