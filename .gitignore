@@ -32,3 +32,6 @@ logs/
 # ---- Temporary agent/browser review artifacts ----
 /.artifacts/
 /docs/reviews/
+
+# ---- Evidence (local test/verification artifacts) ----
+/evidence/

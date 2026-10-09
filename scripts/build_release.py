@@ -27,6 +27,7 @@ def build_release(output: Path) -> list[Path]:
             ROOT / "backend", backend,
             ignore=shutil.ignore_patterns(
                 ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", "build", "dist", "packages", ".env*",
+                ".data",  # 本地运行数据，不进发布包（其中可能有悬空符号链接）
             ),
         )
         shutil.copytree(static, backend / "libs/fireside-server/src/fireside_server/static", dirs_exist_ok=True)
