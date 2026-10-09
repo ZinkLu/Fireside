@@ -20,7 +20,9 @@ class TripleOut(BaseModel):
     predicate: str = Field(description="受控谓词之一")
     object: str | None = Field(default=None, description="宾语实体 id（ent_…）")
     object_literal: str | None = Field(default=None, description="字面量宾语（当宾语不是实体时）")
-    qualifier: str | None = None
+    qualifier: str | None = Field(
+        default=None, description="限定语：状态的方面；承诺/打算/待办/自述等未决或条件状态必须写在这里"
+    )
 
 
 class SubChannelRequestOut(BaseModel):
@@ -76,7 +78,11 @@ def _action_parameter_spill(speech: str, action: str | None) -> bool:
 class TurnOutput(BaseModel):
     speech: str | None = Field(default=None, max_length=1200, description="角色说出口的话（不含引号）")
     action: str | None = Field(default=None, max_length=600, description="角色的动作")
-    structured: TripleOut | None = None
+    structured: TripleOut | None = Field(
+        default=None,
+        description="本回合确立的最重要一条事实三元组，至多一条（不是列表）；"
+        "多条事实只留最重要的一条，其余写进 speech/action 或留到后续回合",
+    )
     request_sub_channel: SubChannelRequestOut | None = None
     check_request: CheckRequestOut | None = None
 
@@ -120,10 +126,14 @@ class DeviationOut(BaseModel):
 
 
 class CandidateOut(BaseModel):
-    statement: str
+    statement: str = Field(
+        description="新事实的陈述；条件句、意愿、待验与未决事项必须保留其条件与未决状态，不得写成既成事实"
+    )
     structured: TripleOut | None = None
     gate1_reason: str = ""
-    source_event_ids: list[EventId] = Field(default_factory=list)
+    source_event_ids: list[EventId] = Field(
+        default_factory=list, description="支持该陈述的事件 id；导演指令与内心独白不能作为证据"
+    )
 
 
 class SummaryOut(BaseModel):

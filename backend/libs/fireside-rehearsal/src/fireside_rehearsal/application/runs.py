@@ -90,7 +90,7 @@ from fireside_rehearsal.domain.ports import (
     TurnHints,
     TurnResult,
 )
-from fireside_rehearsal.domain.rules import default_plan, open_with_narration, validate_summary
+from fireside_rehearsal.domain.rules import NON_EVIDENCE_KINDS, default_plan, open_with_narration, validate_summary
 
 if TYPE_CHECKING:
     from fireside_adjudication.application.adjudicate import AdjudicationService
@@ -1130,7 +1130,8 @@ class RunExecutor(BaseService):
         facts = await self.world_query_service.effective_on_lineage(ld.channel.world_id, ld.channel.id, ld.lineage)
         digest = await self.digest_service.build_digest(run.act_id)
         raw: Summary = await self.summarizer.summarize(ld.record.direction, events, facts, digest, self._ctx(ld, run))
-        summary = validate_summary(raw, [e.id for e in events], [f.id for f in facts])
+        private_ids = [e.id for e in events if e.kind in NON_EVIDENCE_KINDS]
+        summary = validate_summary(raw, [e.id for e in events], [f.id for f in facts], private_event_ids=private_ids)
         drafts = []
         for c in summary.candidates:
             structured = await self._valid_triple(c.structured.to_dict() if c.structured else None, ld.channel.world_id)

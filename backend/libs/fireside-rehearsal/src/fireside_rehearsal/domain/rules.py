@@ -78,10 +78,26 @@ def open_with_narration(plan: ActPlan, *, narrator: bool, direction_kind: str, g
     return narrator and (direction_kind == "obstacle" or granularity == "scene")
 
 
-def validate_summary(summary: Summary, event_ids: Iterable[EventId], fact_ids: Iterable[FactId]) -> Summary:
-    """越界 id 剔除；无证据候选剔除（07-rehearsal.md §2.5）。"""
+#: 不是世界里发生的事的事件类型：绝不能作为设定候选的证据（导演指令、内心念头）。
+NON_EVIDENCE_KINDS: frozenset[str] = frozenset({"direction_note", "inner_monologue"})
+
+#: 候选自己的陈述承认事项未决时的标记；此时 status_is/holds 的肯定三元组是自相矛盾的升格。
+_UNRESOLVED_MARK = re.compile(r"未认|未否|未确认|未答|未定|未决|待对|待落|待定|尚未|悬而未决")
+_PENDING_MARK = re.compile(r"未|待|尚")
+_AFFIRMATIVE_PREDICATES: frozenset[str] = frozenset({"status_is", "holds"})
+
+
+def validate_summary(
+    summary: Summary,
+    event_ids: Iterable[EventId],
+    fact_ids: Iterable[FactId],
+    *,
+    private_event_ids: Iterable[EventId] = (),
+) -> Summary:
+    """越界 id 剔除；无证据候选剔除；私密来源候选剔除；未决陈述的肯定三元组降级（07-rehearsal.md §2.5）。"""
     ev = set(event_ids)
     fa = set(fact_ids)
+    private = set(private_event_ids)
 
     def keep(ids: Sequence[EventId]) -> tuple[EventId, ...]:
         return tuple(i for i in ids if i in ev)
@@ -90,15 +106,33 @@ def validate_summary(summary: Summary, event_ids: Iterable[EventId], fact_ids: I
     deviations = tuple(replace(d, evidence_event_ids=keep(d.evidence_event_ids)) for d in summary.deviations)
     candidates: list[CandidateSketch] = []
     dropped = 0
+    downgraded = 0
     for c in summary.candidates:
         src = keep(c.source_event_ids)
         if not src or not c.statement.strip():
             dropped += 1
             continue
+        if private.intersection(src):
+            dropped += 1
+            logger.info("candidate dropped: cites a non-event source (direction note / inner monologue)")
+            continue
+        t = c.structured
+        if (
+            t is not None
+            and t.predicate in _AFFIRMATIVE_PREDICATES
+            and _UNRESOLVED_MARK.search(c.statement)
+            and not _PENDING_MARK.search(t.object_literal or "")
+        ):
+            downgraded += 1
+            c = replace(c, structured=None)
         candidates.append(replace(c, source_event_ids=src))
     invoked = tuple(f for f in dict.fromkeys(summary.facts_invoked) if f in fa)
     if dropped:
         logger.info("summary validation dropped %d candidate(s) without in-act evidence", dropped)
+    if downgraded:
+        logger.info(
+            "summary validation downgraded %d candidate(s) whose statement leaves the matter unresolved", downgraded
+        )
     return replace(
         summary, achievement=achievements, deviations=deviations, candidates=tuple(candidates), facts_invoked=invoked
     )
@@ -111,6 +145,7 @@ def empty_summary() -> Summary:
 __all__ = [
     "Achievement",
     "Deviation",
+    "NON_EVIDENCE_KINDS",
     "axis_values",
     "default_plan",
     "empty_summary",

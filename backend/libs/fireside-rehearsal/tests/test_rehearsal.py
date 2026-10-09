@@ -458,3 +458,79 @@ def test_run_and_advance_cancellation_have_separate_typed_entries():
     assert coordinator.cancel(run_id)
     with pytest.raises(RunCancelledError):
         coordinator.check(run_id)
+
+
+async def test_candidate_citing_direction_note_is_dropped(rehearsal_env):
+    """私密来源（导演指令）不是世界里发生的事：引用它的候选被确定性拒收。"""
+    env, s, _ = await rehearsal_env()
+    runs = await env.load(RunService)
+    ex = await env.load(RunExecutor)
+
+    class PrivateCitingSummary:
+        async def summarize(self, direction, events, facts, digest, attribution):
+            notes = [e.id for e in events if e.kind == "direction_note"]
+            speech = [e.id for e in events if e.kind == "speech"]
+            return Summary(
+                candidates=(
+                    CandidateSketch(
+                        statement="只有指令里说的秘密身份", source_event_ids=tuple(notes[:1]), gate1_reason="r"
+                    ),
+                    CandidateSketch(
+                        statement="混合来源的候选", source_event_ids=tuple([speech[0], notes[0]]), gate1_reason="r"
+                    ),
+                    CandidateSketch(statement="台词当众说过的事", source_event_ids=tuple(speech[:1]), gate1_reason="r"),
+                )
+            )
+
+    ex.summarizer = PrivateCitingSummary()
+    async with env.write():
+        run = await runs.start_run(s.act_id)
+    assert (await ex.execute(run.id)).status == "succeeded"
+    async with env.read() as u:
+        rec = await u.act_records.get(s.act_id)
+        candidates = await u.candidates.list_for_act(s.act_id)
+    assert [c.statement for c in rec.summary.candidates] == ["台词当众说过的事"]
+    assert [c.statement for c in candidates if c.status == "pending"] == ["台词当众说过的事"]
+
+
+async def test_summary_candidates_cannot_cite_private_events():
+    s = validate_summary(
+        Summary(
+            achievement=(Achievement(goal="g", status="achieved", evidence_event_ids=("e1", "note1")),),
+            candidates=(
+                CandidateSketch(statement="公开证据", source_event_ids=("e1",)),
+                CandidateSketch(statement="指令来源", source_event_ids=("note1",)),
+                CandidateSketch(statement="混合来源", source_event_ids=("e1", "note1")),
+            ),
+        ),
+        ["e1", "note1"],
+        [],
+        private_event_ids=["note1"],
+    )
+    assert [c.statement for c in s.candidates] == ["公开证据"]
+    # 方向达成的证据不受候选来源规则限制（指令本身可以佐证执行情况）
+    assert s.achievement[0].evidence_event_ids == ("e1", "note1")
+
+
+async def test_unresolved_statement_downgrades_affirmative_triple():
+    from fireside_kernel.triple import Triple
+
+    unresolved = CandidateSketch(
+        statement="指称摆上桌，本人始终未认未否",
+        structured=Triple(subject="ent_a", predicate="status_is", object={"literal": "被指称的身份"}),
+        source_event_ids=("e1",),
+    )
+    pending_literal = CandidateSketch(
+        statement="一行字尚未落定",
+        structured=Triple(subject="ent_a", predicate="holds", object={"literal": "待办事项（未定）"}),
+        source_event_ids=("e1",),
+    )
+    plain = CandidateSketch(
+        statement="门已经锁上",
+        structured=Triple(subject="ent_a", predicate="status_is", object={"literal": "锁闭"}),
+        source_event_ids=("e1",),
+    )
+    s = validate_summary(Summary(candidates=(unresolved, pending_literal, plain)), ["e1"], [])
+    assert s.candidates[0].structured is None and s.candidates[0].statement
+    assert s.candidates[1].structured is not None  # 三元组自身保留未决标记，不算升格
+    assert s.candidates[2].structured is not None
