@@ -29,6 +29,8 @@ class Purpose(StrEnum):
     script_extract = "script_extract"
     fold_rewrite = "fold_rewrite"
     media_prompt = "media_prompt"
+    continuity_extract = "continuity_extract"  # bench 物理连续性守卫：提取最后有据状态
+    continuity_judge = "continuity_judge"  # bench 物理连续性守卫：判定候选是否与历史矛盾
     image_generate = "image_generate"  # 仅 mediagen 写账本使用；Gateway.call 不接受
     audio_generate = "audio_generate"  # 同上
 
@@ -63,6 +65,8 @@ CHEAP_PURPOSES: Final[frozenset[Purpose]] = frozenset(
         Purpose.classify_ooc,
         Purpose.script_split,
         Purpose.media_prompt,
+        Purpose.continuity_extract,
+        Purpose.continuity_judge,
     }
 )
 

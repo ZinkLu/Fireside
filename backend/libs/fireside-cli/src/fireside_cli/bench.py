@@ -23,6 +23,7 @@ from fireside_rehearsal.domain.ports import StateDigest
 from fireside_rehearsal.domain.rules import axis_values
 from fireside_samples.models import BenchDirection
 
+from fireside_cli.bench_continuity import GuardedActor, install_offline_responders
 from fireside_cli.bench_observations import (
     ContinuousActorHarness,
     ContinuousHydrationHarness,
@@ -380,6 +381,7 @@ async def run_bench(  # noqa: C901 - 四种流程共享序列、预算、观测�
     out_dir: Path,
     confirm: bool,
     axis: str = "information",
+    continuity_guard: bool = False,
 ) -> dict[str, Any]:
     """在隔离示例副本中执行，返回可归档开放 JSON。真实模型效果不由离线自检判定。"""
     from fireside_insight.application import CompareService
@@ -403,7 +405,11 @@ async def run_bench(  # noqa: C901 - 四种流程共享序列、预算、观测�
     run_executor = await c.run_executor()
     actor = run_executor.actor
     hydration = run_executor.hydration
-    observer = ObservingActor(actor=actor, gateway=c.gateway)
+    guarded: GuardedActor | None = None
+    if continuity_guard:
+        install_offline_responders()
+        guarded = GuardedActor(actor=actor, container=c, gateway=c.gateway)
+    observer = ObservingActor(actor=guarded if guarded is not None else actor, gateway=c.gateway)
     run_executor.actor = observer
     metrics: dict[str, Any] = {}
     branch_ids = [BranchId(ids.branch_id)]
@@ -510,6 +516,7 @@ async def run_bench(  # noqa: C901 - 四种流程共享序列、预算、观测�
                     "memory_prewarm": False,
                     "axis": axis,
                     "budget_usd_micros": budget_usd_micros,
+                    "continuity_guard": continuity_guard,
                 },
                 "started_at": started,
                 "ended_at": c.clock.now().isoformat(),
@@ -528,6 +535,7 @@ async def run_bench(  # noqa: C901 - 四种流程共享序列、预算、观测�
                 "acts": [{**asdict(o), "direction": o.direction.model_dump()} for o in observations],
                 "turns": [asdict(t) for t in turns],
                 "tasks": [asdict(t) for t in tasks],
+                "guards": [asdict(g) for g in guarded.guards] if guarded is not None else [],
             },
         }
         report["files"] = await asyncio.to_thread(_write_report, out_dir, mode, report)
@@ -548,6 +556,7 @@ async def run_foundation(
     out_dir: Path,
     confirm: bool,
     axis: str = "information",
+    continuity_guard: bool = False,
 ) -> dict[str, Any]:
     return await run_bench(
         c,
@@ -559,4 +568,5 @@ async def run_foundation(
         out_dir=out_dir,
         confirm=confirm,
         axis=axis,
+        continuity_guard=continuity_guard,
     )

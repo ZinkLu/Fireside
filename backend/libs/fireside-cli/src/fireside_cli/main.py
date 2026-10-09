@@ -608,6 +608,9 @@ def bench_foundation(
     budget_usd: float = typer.Option(5.0, "--budget-usd"),
     out: Path = typer.Option(Path("bench-reports"), "--out"),
     allow_test: bool = typer.Option(False, "--allow-test"),
+    continuity_guard: bool = typer.Option(
+        False, "--continuity-guard", help="开启物理连续性守卫（检查 + 至多重写一次）"
+    ),
     yes: bool = typer.Option(False, "--yes"),
 ) -> None:
     """两线各推若干幕并对照：输出逐幕差异条数、早期设定被引用数等观测值（不给结论）。"""
@@ -628,6 +631,7 @@ def bench_foundation(
                 out_dir=out,
                 confirm=yes,
                 axis=axis,
+                continuity_guard=continuity_guard,
             )
 
     _out(_run(body()))

@@ -42,6 +42,8 @@ DEFAULTS: Final[Mapping[Purpose, tuple[int, int]]] = {
     Purpose.script_split: (8000, 1000),
     Purpose.script_extract: (8000, 2000),
     Purpose.media_prompt: (800, 200),
+    Purpose.continuity_extract: (6000, 2000),
+    Purpose.continuity_judge: (6000, 800),
 }
 FALLBACK_DEFAULT = (3000, 300)
 

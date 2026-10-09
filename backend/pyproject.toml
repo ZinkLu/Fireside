@@ -73,6 +73,8 @@ ignore = ["A001", "A002", "A003", "A005", "B008", "N818", "UP040", "UP046", "UP0
 "**/scripts/**" = ["ALL"]
 # CLI 入口：print / echo 就是界面
 "**/fireside_cli/**" = ["T201"]
+# bench_continuity 内嵌逐字 vendor 的研究冻结契约（长行 prompt、assert 校验、zip/复杂度不可改写）
+"**/fireside_cli/bench_continuity.py" = ["E501", "S101", "B905", "C901"]
 
 [tool.pytest.ini_options]
 testpaths = ["libs", "tests"]
