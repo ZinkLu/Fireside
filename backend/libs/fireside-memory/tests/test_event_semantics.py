@@ -105,10 +105,13 @@ def test_new_memory_instructions_do_not_reuse_the_user_selected_old_prompt_versi
     ports = [port(None, config) for port in (GatewayDistiller, GatewayMonologuer, GatewayCompactor)]
     assert all(port.prompt_version != config.prompt_version for port in ports)
     assert all(config.prompt_version in port.prompt_version for port in ports)
-    assert ports[0].prompt_version == "custom-revision:event-semantics-v2:complete-text-v1:distill-budget-v1:max600"
+    assert (
+        ports[0].prompt_version
+        == "custom-revision:event-semantics-v2:complete-text-v1:sentence-end-v1:distill-budget-v1:max600"
+    )
     assert [port.prompt_version for port in ports[1:]] == [
-        "custom-revision:event-semantics-v2:complete-text-v1:monologue-budget-v1:max600",
-        "custom-revision:event-semantics-v2:complete-text-v1:compact-budget-v1:max800",
+        "custom-revision:event-semantics-v2:complete-text-v1:sentence-end-v1:monologue-budget-v1:max600",
+        "custom-revision:event-semantics-v2:complete-text-v1:sentence-end-v1:compact-budget-v1:max800",
     ]
 
 
@@ -137,7 +140,7 @@ async def test_hydration_refreshes_old_prompt_cache_once_then_shares_it(story_fa
 
         async def call(self, purpose, messages, **kwargs):
             self.calls.append((purpose, messages))
-            return ("旧语义缓存" if self.legacy else messages[-1].content), None
+            return ("旧语义缓存。" if self.legacy else messages[-1].content), None
 
     gateway = Gateway()
 

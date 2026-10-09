@@ -109,10 +109,13 @@ async def service(story, gateway, helpers, *, legacy=False):
         for port in ports:
             port.prompt_version = f"{config.prompt_version}:event-semantics-v2"  # Already persisted old keys.
     else:
-        assert ports[0].prompt_version == "custom-revision:event-semantics-v2:complete-text-v1:distill-budget-v1:max600"
+        assert (
+            ports[0].prompt_version
+            == "custom-revision:event-semantics-v2:complete-text-v1:sentence-end-v1:distill-budget-v1:max600"
+        )
         assert [port.prompt_version for port in ports[1:]] == [
-            "custom-revision:event-semantics-v2:complete-text-v1:monologue-budget-v1:max600",
-            "custom-revision:event-semantics-v2:complete-text-v1:compact-budget-v1:max800",
+            "custom-revision:event-semantics-v2:complete-text-v1:sentence-end-v1:monologue-budget-v1:max600",
+            "custom-revision:event-semantics-v2:complete-text-v1:sentence-end-v1:compact-budget-v1:max800",
         ]
     return await helpers.build_service(
         story.env,
@@ -198,6 +201,29 @@ async def test_repeated_length_keeps_failed_ledger_without_failed_cache(story_fa
     failed = [row for row in ledger if row.outcome == "failed"]
     assert len(failed) == 1 and (failed[0].tokens_in, failed[0].tokens_out) == (200, 1200)
     assert str(failed[0].purpose) == ("monologue" if stage == "monologue" else "distill")
+
+
+async def test_truncated_derived_text_falls_back_to_verbatim_when_configured(story_factory, helpers, memory_gateway):
+    story, act, attribution = await scenario(story_factory)
+    gateway, requests = memory_gateway([(SHORT, "length"), (SHORT, "length"), (MONO, "stop")])
+    config = MemoryConfig(
+        prewarm=False, retrieval="lexical", prompt_version="custom-revision", derived_failure="fallback"
+    )
+    svc = await helpers.build_service(
+        story.env,
+        config=config,
+        distiller=GatewayDistiller(gateway, config),
+        monologuer=GatewayMonologuer(gateway, config),
+        compactor=GatewayCompactor(gateway, config),
+        token_counter=helpers.CharCounter(),
+    )
+    out = await hydrate(svc, story, act, attribution)
+    seg = out.memory_segments[0]
+    assert seg.distilled == f"#1 [动作·公开] 张三：{FULL}"  # 蒸馏回退到段原文（逐字转录），不收截断文本
+    assert seg.text == MONO
+    cache, ledger = await cache_and_ledger(story.env)
+    assert set(cache.values()) == {seg.distilled, MONO}
+    assert [row.outcome for row in ledger if str(row.purpose) == "distill"] == ["failed"]
 
 
 @pytest.mark.parametrize("current", [False, True], ids=["historical_compact", "current_compact"])

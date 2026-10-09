@@ -22,4 +22,8 @@ class MemoryConfig(BaseModel):
     monologue_max_tokens: int = Field(600, ge=16)
     compact_max_tokens: int = Field(800, ge=16)
     temperature: float = Field(0.2, ge=0.0, le=2.0)
+    derived_failure: Literal["raise", "fallback"] = Field(
+        "raise",
+        description="蒸馏/独白/压缩被拒收或提供方不可用时的处置：raise=抛错中止；fallback=回退到未加工的原文（蒸馏→段原文，独白→蒸馏文本，压缩→原文拼接），保真不受损但记忆质量降级",
+    )
     inner_thoughts_limit: int = Field(5, ge=0, le=50, description="hydrate 带上本角色最近几条内心独白（0 = 不带）")

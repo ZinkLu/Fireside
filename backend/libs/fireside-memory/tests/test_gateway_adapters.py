@@ -163,3 +163,89 @@ async def test_hydrate_with_real_test_gateway(story_factory, helpers):
         assert est.pending_distills == 0 and est.pending_monologues == 2
     finally:
         TestProviderControl.reset()
+
+
+# ---------------------------------------------------------------- 句中截断兜底（sentence-end-v1）
+class ScriptedGateway(FakeGateway):
+    """按脚本逐次返回文本；finish_reason 与真实提供方一样可能谎报 stop，适配器按句末自查。"""
+
+    def __init__(self, outputs):
+        super().__init__()
+        self.outputs = list(outputs)
+        self.requests = []
+
+    async def call(self, purpose, messages, **kwargs):
+        self.requests.append((purpose, messages, kwargs))
+        return self.outputs[len(self.requests) - 1], None
+
+
+def _segment():
+    from fireside_memory import EventView, Segment
+
+    return Segment(
+        act_id="act_cut",
+        sub_channel_id=None,
+        events=(
+            EventView(id="evt_1", act_id="act_cut", seq=1, kind="speech", speaker="张三", text="把钥匙放在桌上。"),
+        ),
+    )
+
+
+def _profile():
+    from fireside_memory import ProfileBlock
+
+    return ProfileBlock(entity_id="ent_1", name="张三")
+
+
+@pytest.mark.parametrize(
+    "text,complete",
+    [
+        ("张三把碗推回半寸。", True),
+        ("他说：「好。」", True),
+        ("（收碗，起身。）", True),
+        ("……", True),
+        ("没人应声……", True),
+        ("半路——", False),
+        ("照旧去问，", False),
+        ("我王五船牌、", False),
+        ("回头对王五说刀他", False),
+        ("", False),
+        ("   ", False),
+    ],
+)
+def test_text_is_complete_endings(text, complete):
+    from fireside_memory.application.llm_adapters import text_is_complete
+
+    assert text_is_complete(text) is complete
+
+
+async def test_mid_sentence_distill_gets_one_complete_rewrite():
+    from fireside_memory import GatewayDistiller, MemoryConfig
+
+    gateway = ScriptedGateway(["回头对王五说刀他", "回头把刀插回王五刀鞘，按牢。"])
+    result = await GatewayDistiller(gateway, MemoryConfig()).distill(_segment(), llm.CallContext(run_id="run_cut"))
+    assert result == "回头把刀插回王五刀鞘，按牢。"
+    assert len(gateway.requests) == 2
+    first_system = gateway.requests[0][1][0].content
+    second_system = gateway.requests[1][1][0].content
+    assert "更简洁但完整" not in first_system and "更简洁但完整" in second_system
+    assert gateway.requests[1][2]["max_tokens"] == gateway.requests[0][2]["max_tokens"]
+
+
+@pytest.mark.parametrize("port", ["distill", "monologue", "compact"])
+async def test_mid_sentence_rewrite_still_incomplete_is_rejected(port):
+    from fireside_memory import GatewayCompactor, GatewayDistiller, GatewayMonologuer, MemoryConfig
+    from fireside_kernel.errors import ErrorCode, ProviderError
+
+    gateway = ScriptedGateway(["没写完", "还没完"])
+    config = MemoryConfig()
+    ctx = llm.CallContext(run_id="run_cut")
+    with pytest.raises(ProviderError) as caught:
+        if port == "distill":
+            await GatewayDistiller(gateway, config).distill(_segment(), ctx)
+        elif port == "monologue":
+            await GatewayMonologuer(gateway, config).rewrite("完整的一句。", _profile(), ctx)
+        else:
+            await GatewayCompactor(gateway, config).compact(["完整的一句。"], _profile(), ctx)
+    assert caught.value.code == ErrorCode.E_MODEL_OUTPUT_INVALID
+    assert len(gateway.requests) == 2

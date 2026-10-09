@@ -11,6 +11,7 @@ import logging
 from collections.abc import Sequence
 from typing import Protocol
 
+from fireside_kernel.errors import ErrorCode, ProviderError
 from fireside_llm import CallContext, Message
 
 from fireside_memory.config import MemoryConfig
@@ -24,9 +25,15 @@ PURPOSE_MONOLOGUE = "monologue"
 PURPOSE_EMBED = "embed"
 _EVENT_SEMANTICS_VERSION = "event-semantics-v2"
 _TEXT_COMPLETENESS_VERSION = "complete-text-v1"
+_SENTENCE_END_VERSION = "sentence-end-v1"
 _DISTILL_BUDGET_VERSION = "distill-budget-v1"
 
 _SCOPE_ZH = {"main": "公开场合", "private": "私下", "director": "幕前指令", "adjudication": "裁定", "ooc": "桌外"}
+
+#: 合法句末：句读、省略号；成对的引号/括号先剥掉再判断。破折号与顿逗号不算收尾（真实样本的截断正停在那里）。
+_SENTENCE_END = frozenset("。！？…")
+_TRAILING_CLOSERS = frozenset("」』\"'”’）)】》")
+_REWRITE_NOTE = "上次输出在句中中断。请在相同输出上限内重新给出更简洁但完整的文本，不要接续残句。"
 
 DISTILL_SYSTEM = (
     "你是记录员。把下面这一段发生的事概括成第三人称的客观摘要，只写发生了什么。\n"
@@ -86,6 +93,14 @@ def _text(out: object) -> str:
     return out if isinstance(out, str) else str(out)
 
 
+def text_is_complete(text: str) -> bool:
+    """文本是否在句末完整收尾（不以破折号、顿逗号或半个子句结尾）。"""
+    t = text.rstrip()
+    while t and t[-1] in _TRAILING_CLOSERS:
+        t = t[:-1].rstrip()
+    return bool(t) and t[-1] in _SENTENCE_END
+
+
 class _GatewayPort:
     purpose: str = PURPOSE_DISTILL
 
@@ -93,11 +108,41 @@ class _GatewayPort:
         self._gateway = gateway
         self._config = config or MemoryConfig()
         self.prompt_version: str = (
-            f"{self._config.prompt_version}:{_EVENT_SEMANTICS_VERSION}:{_TEXT_COMPLETENESS_VERSION}"
+            f"{self._config.prompt_version}:{_EVENT_SEMANTICS_VERSION}"
+            f":{_TEXT_COMPLETENESS_VERSION}:{_SENTENCE_END_VERSION}"
         )
 
     def model_for(self, attribution: CallContext | None) -> str:
         return self._gateway.resolve_model(self.purpose, _ctx(attribution)).id
+
+    async def _call_complete(self, system: str, user: str, max_tokens: int, attribution: CallContext | None) -> str:
+        """文本调用 + 句中截断兜底：提供方没报 length 时按句末判定，一次完整重写；仍截断则拒收。"""
+        out, _usage = await self._gateway.call(
+            self.purpose,
+            _messages(system, user),
+            ctx=_ctx(attribution),
+            max_tokens=max_tokens,
+            temperature=self._config.temperature,
+        )
+        text = _text(out).strip()
+        if text_is_complete(text):
+            return text
+        logger.warning("%s output ended mid-sentence without a length signal; one complete rewrite", self.purpose)
+        out, _usage = await self._gateway.call(
+            self.purpose,
+            _messages(f"{system}\n{_REWRITE_NOTE}", user),
+            ctx=_ctx(attribution),
+            max_tokens=max_tokens,
+            temperature=self._config.temperature,
+        )
+        text = _text(out).strip()
+        if not text_is_complete(text):
+            raise ProviderError(
+                ErrorCode.E_MODEL_OUTPUT_INVALID,
+                "模型文本在句中截断，重写后仍未完整",
+                purpose=self.purpose,
+            )
+        return text
 
 
 class GatewayDistiller(_GatewayPort):
@@ -119,14 +164,17 @@ class GatewayDistiller(_GatewayPort):
         logger.debug(
             "distill call act=%s sub=%s events=%d", segment.act_id, segment.sub_channel_id, len(segment.events)
         )
-        out, _usage = await self._gateway.call(
-            self.purpose,
-            _messages(system, user),
-            ctx=_ctx(attribution),
-            max_tokens=max_tokens,
-            temperature=self._config.temperature,
-        )
-        return _text(out).strip()
+        try:
+            return await self._call_complete(system, user, max_tokens, attribution)
+        except ProviderError:
+            if self._config.derived_failure != "fallback":
+                raise
+            logger.warning(
+                "distill rejected; falling back to raw segment text (act=%s sub=%s)",
+                segment.act_id,
+                segment.sub_channel_id,
+            )
+            return segment.transcript()
 
 
 class GatewayMonologuer(_GatewayPort):
@@ -139,14 +187,13 @@ class GatewayMonologuer(_GatewayPort):
     async def rewrite(self, distilled: str, profile: ProfileBlock, attribution: CallContext | None) -> str:
         system = MONOLOGUE_SYSTEM.format(name=profile.name, persona=profile.persona or profile.voice or "自然")
         logger.debug("monologue call entity=%s", profile.entity_id)
-        out, _usage = await self._gateway.call(
-            self.purpose,
-            _messages(system, distilled),
-            ctx=_ctx(attribution),
-            max_tokens=self._config.monologue_max_tokens,
-            temperature=self._config.temperature,
-        )
-        return _text(out).strip()
+        try:
+            return await self._call_complete(system, distilled, self._config.monologue_max_tokens, attribution)
+        except ProviderError:
+            if self._config.derived_failure != "fallback":
+                raise
+            logger.warning("monologue rejected; falling back to distilled text (entity=%s)", profile.entity_id)
+            return distilled
 
 
 class GatewayCompactor(_GatewayPort):
@@ -159,14 +206,13 @@ class GatewayCompactor(_GatewayPort):
     async def compact(self, blocks: Sequence[str], profile: ProfileBlock, attribution: CallContext | None) -> str:
         system = COMPACT_SYSTEM.format(name=profile.name)
         logger.debug("compact call entity=%s blocks=%d", profile.entity_id, len(blocks))
-        out, _usage = await self._gateway.call(
-            self.purpose,
-            _messages(system, "\n\n".join(blocks)),
-            ctx=_ctx(attribution),
-            max_tokens=self._config.compact_max_tokens,
-            temperature=self._config.temperature,
-        )
-        return _text(out).strip()
+        try:
+            return await self._call_complete(system, "\n\n".join(blocks), self._config.compact_max_tokens, attribution)
+        except ProviderError:
+            if self._config.derived_failure != "fallback":
+                raise
+            logger.warning("compact rejected; falling back to joined raw text (entity=%s)", profile.entity_id)
+            return "\n\n".join(blocks)
 
 
 class GatewayEmbedder(_GatewayPort):
