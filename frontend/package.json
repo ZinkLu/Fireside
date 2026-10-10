@@ -9,8 +9,8 @@
     "preview": "pnpm --filter web preview",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "gen:api": "../backend/.venv/bin/python ../backend/scripts/export_contract.py && node scripts/generate-api.mjs",
-    "check:api": "../backend/.venv/bin/python ../backend/scripts/export_contract.py --check && node scripts/generate-api.mjs --check",
+    "gen:api": "bash ../backend/scripts/export_contract.sh && node scripts/generate-api.mjs",
+    "check:api": "bash ../backend/scripts/export_contract.sh --check && node scripts/generate-api.mjs --check",
     "test": "node --test $(rg --files packages -g '*.test.mjs')",
     "test:e2e": "playwright test"
   },

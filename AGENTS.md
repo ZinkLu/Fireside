@@ -31,7 +31,7 @@ frontend/
   openapi.json        后端契约快照（生成类型的输入）
 design/               设计文档集（00 地基 / 10 后端 / 20 前端 / 30 契约 / 40 交付）
 docs/                 PRD、ADR、原型、示例
-scripts/              build_release.py / smoke_release.py / check_backend.py 等仓库级脚本
+scripts/              dev.sh / check_backend.sh / build_release.sh / smoke_release.sh（仓库级 bash 脚本，自动定位环境）
 ```
 
 后端 23 个包及一句话职责见 `backend/README.md`。关键的几个：`fireside-kernel`（id/时钟/错误/事件/配置）、`fireside-store`（唯一的持久化层：ORM 实体、仓储、Alembic）、`fireside-server`（FastAPI、SSE、组合根）、`fireside-llm`/`fireside-mediagen`（模型与媒体网关、账本）、`fireside-ioc`（依赖装配机制）。
@@ -54,7 +54,7 @@ uv run ruff check .                            # lint（prek 钩子另跑 ruff f
 uv run fireside doctor                         # 环境自检
 ```
 
-类型检查**必须**在仓库根跑钩子：`prek run pyrefly-backend --all-files`。裸项目模式会把 uv editable 源码当 site-packages 排除，不能作为全量检查依据。等价的全量静态检查命令：`backend/.venv/bin/python scripts/check_backend.py`（ruff format --check + ruff check + pyrefly 显式文件列表）。
+类型检查**必须**在仓库根跑钩子：`prek run pyrefly-backend --all-files`。裸项目模式会把 uv editable 源码当 site-packages 排除，不能作为全量检查依据。等价的全量静态检查命令：仓库根 `scripts/check_backend.sh`（自动定位 backend/.venv；ruff format --check + ruff check + pyrefly 显式文件列表）。
 
 前端（在 `frontend/` 下）：
 
@@ -70,9 +70,11 @@ pnpm gen:api        # 后端 API 变更后重新生成 openapi.json 与 api-clie
 pnpm test:e2e       # Playwright（先 pnpm exec playwright install chromium）
 ```
 
+一键起前后端开发环境（缺依赖自动补齐）：仓库根 `scripts/dev.sh`。
+
 提交钩子：仓库根 `prek install` 后自动跑 ruff / pyrefly / eslint --fix / tsc。钩子自动改文件会让本次提交失败——重新 `git add` 再提交。
 
-本地验证顺序（仓库无 CI，prek 只覆盖提交时的静态检查，完整验证自己跑）：后端 `uv run pytest -q` + 仓库根 `prek run pyrefly-backend --all-files` → 前端 `pnpm typecheck && pnpm lint && pnpm test && pnpm check:api` → `node --test docs/prototypes/engine.test.mjs`（原型回归）→ 动了界面文案或交互时 `pnpm test:e2e`（先 `pnpm exec playwright install chromium`）→ 发版前跑 `scripts/build_release.py` + `scripts/smoke_release.py`。
+本地验证顺序（仓库无 CI，prek 只覆盖提交时的静态检查，完整验证自己跑）：后端 `uv run pytest -q` + 仓库根 `prek run pyrefly-backend --all-files` → 前端 `pnpm typecheck && pnpm lint && pnpm test && pnpm check:api` → `node --test docs/prototypes/engine.test.mjs`（原型回归）→ 动了界面文案或交互时 `pnpm test:e2e`（先 `pnpm exec playwright install chromium`）→ 发版前跑 `scripts/build_release.sh` + `scripts/smoke_release.sh`。
 
 ## 后端约定（详见 `backend/CONVENTIONS.md`，以下为要点）
 
@@ -110,8 +112,8 @@ pnpm test:e2e       # Playwright（先 pnpm exec playwright install chromium）
 ## 构建与发布
 
 ```bash
-python scripts/build_release.py --out /tmp/fireside-wheels   # 前端嵌入 fireside-server wheel
-python scripts/smoke_release.py --wheels /tmp/fireside-wheels # 隔离环境验证安装、示例、子路由刷新
+scripts/build_release.sh --out /tmp/fireside-wheels   # 前端嵌入 fireside-server wheel
+scripts/smoke_release.sh --wheels /tmp/fireside-wheels # 隔离环境验证安装、示例、子路由刷新
 ```
 
 安装发行包后 `fireside serve --open` 即可运行完整界面。数据备份/恢复：`fireside db backup --with-blobs --out <zip>` / `fireside db restore <zip> --yes`。可选依赖：`fireside[pdf-import]`（PDF 导入）、`fireside[pdf]`（WeasyPrint 导出，需原生 Pango 与中文字体）、`fireside[vector]`。

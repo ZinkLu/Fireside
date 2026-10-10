@@ -57,7 +57,7 @@ pnpm dev
 FIRESIDE_SERVER__STATIC_DIR=/absolute/path/to/Fireside/frontend/packages/web/dist uv run fireside serve --open
 ```
 
-请把示例绝对路径替换成本机路径。发行构建使用根目录 `scripts/build_release.py --out /tmp/fireside-wheels`，将前端嵌入 server wheel；安装发行包后无需指定静态目录，`serve --open` 单命令运行。`scripts/smoke_release.py --wheels /tmp/fireside-wheels` 会在独立环境验证安装产物、示例安装和子路由刷新。源码开发仍需 Vite 或显式静态目录。
+请把示例绝对路径替换成本机路径。发行构建使用根目录 `scripts/build_release.sh --out /tmp/fireside-wheels`，将前端嵌入 server wheel；安装发行包后无需指定静态目录，`serve --open` 单命令运行。`scripts/smoke_release.sh --wheels /tmp/fireside-wheels` 会在独立环境验证安装产物、示例安装和子路由刷新。源码开发仍需 Vite 或显式静态目录。
 
 在 `backend/` 运行检查：
 

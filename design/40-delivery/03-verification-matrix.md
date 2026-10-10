@@ -104,7 +104,7 @@ PYTHONDONTWRITEBYTECODE=1 backend/.venv/bin/python -B scripts/smoke_release.py -
 
 ## 4. 本地门禁
 
-仓库不设远端 CI（2026-10-10 移除 verify.yml）。静态检查由 prek 钩子（ruff / pyrefly / eslint / tsc）在提交时执行；其余门禁按仓库根 `AGENTS.md` 的本地验证顺序自查：后端 pytest 与全量静态检查（`scripts/check_backend.py`）、前端类型／lint／Node 测试、OpenAPI 漂移（`pnpm check:api`）、原型回归、Playwright 桌面／移动回归与发行安装冒烟。
+仓库不设远端 CI（2026-10-10 移除 verify.yml）。静态检查由 prek 钩子（ruff / pyrefly / eslint / tsc）在提交时执行；其余门禁按仓库根 `AGENTS.md` 的本地验证顺序自查：后端 pytest 与全量静态检查（`scripts/check_backend.sh`）、前端类型／lint／Node 测试、OpenAPI 漂移（`pnpm check:api`）、原型回归、Playwright 桌面／移动回归与发行安装冒烟。
 
 普通CI使用离线模型和隔离数据。真实模型bench保留观测及用量，不把词向量距离作为作品评分，也不将一次内容样本作为机械合并门禁。
 

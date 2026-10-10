@@ -70,7 +70,7 @@ web/src/
 
 ## 6. 构建与分发
 
-`pnpm build` 产出 `packages/web/dist/`。开发时 Vite 将 `/api` 代理到本机后端；`VITE_API_BASE` 可覆盖 API 基址。`scripts/build_release.py --out <目录>` 在临时目录构建前端并嵌入 fireside-server wheel；`scripts/smoke_release.py` 检查安装后的 API 与前端。verify CI 已配置构建与安装冒烟，远程执行结果仍须单独确认；当前交付状态见 [实施审计](../40-delivery/06-implementation-audit.md)。
+`pnpm build` 产出 `packages/web/dist/`。开发时 Vite 将 `/api` 代理到本机后端；`VITE_API_BASE` 可覆盖 API 基址。`scripts/build_release.sh --out <目录>` 在临时目录构建前端并嵌入 fireside-server wheel；`scripts/smoke_release.sh` 检查安装后的 API 与前端。交付前在本地执行构建与安装冒烟（见仓库根 `AGENTS.md` 的本地验证顺序）；当前交付状态见 [实施审计](../40-delivery/06-implementation-audit.md)。
 
 ## 7. 尚需补齐的门禁
 

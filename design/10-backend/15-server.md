@@ -217,7 +217,7 @@ TaskRunner(settings, bus)
 - `/assets/**` → `StaticFiles(static_dir/assets, max-age=1y, immutable)`；`/` 与所有**非** `/api/` 前缀且无扩展名的 GET → `index.html`（`Cache-Control: no-cache`）。
 - `/api/**` 未匹配 → `404 E_NOT_FOUND`（problem+json），永不回退到 index（AC-SRV-04）。
 - 素材内容**不**走 `/assets/**`（那是前端构建产物）：`GET /api/v1/media/{id}/content` 经用例做可见性裁决后，`local_path` 存在 → `FileResponse`（支持 `Range`，音频拖动需要）；否则流式转发。响应头：`Content-Type` 来自库、`ETag = "<sha256>"`、`Cache-Control: private, max-age=31536000, immutable`（内容寻址，id 不变则内容不变）、`Content-Disposition: inline`。`?variant=thumb|medium` 走派生。浏览器带 `Authorization` 的场景由前端以 `fetch` + object URL 取图（`20-frontend/02 §2.5`），服务端不发签名 URL。
-- `static_dir` 可通过 `server.static_dir` / `FIRESIDE_SERVER__STATIC_DIR` 指向 `frontend/packages/web/dist`；`scripts/build_release.py` 已把前端构建嵌入发行版 `fireside-server/static/`。未经构建的 checkout 中 `static_dir` 不存在时→ `/` 返回一页纯文本说明（"前端由 Vite 独立运行：pnpm dev"），`doctor` 报 `static_assets: false`。
+- `static_dir` 可通过 `server.static_dir` / `FIRESIDE_SERVER__STATIC_DIR` 指向 `frontend/packages/web/dist`；`scripts/build_release.sh` 已把前端构建嵌入发行版 `fireside-server/static/`。未经构建的 checkout 中 `static_dir` 不存在时→ `/` 返回一页纯文本说明（"前端由 Vite 独立运行：pnpm dev"），`doctor` 报 `static_assets: false`。
 
 ### 4.10 设置端点
 

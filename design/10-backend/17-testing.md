@@ -314,7 +314,7 @@ uv run fireside openapi export --out /tmp/fireside-openapi.json
 | 可选依赖 | `uv sync --locked --extra pdf-import --extra pdf --extra vector`；安装 Pango 和中文字体，`FIRESIDE_REQUIRE_PDF=1` 要求真实 PDF 回归可执行 |
 | 前端与契约漂移 | `pnpm typecheck`、`pnpm lint`、`pnpm test`、`pnpm check:api` |
 | 浏览器 | 安装 Chromium 后 `pnpm test:e2e`；同一次门禁运行桌面/移动项目 |
-| 发行安装 | `scripts/build_release.py --out <系统临时目录>` → `scripts/smoke_release.py --wheels <同目录>`；验证独立安装、静态托管和子路由 |
+| 发行安装 | `scripts/build_release.sh --out <系统临时目录>` → `scripts/smoke_release.sh --wheels <同目录>`；验证独立安装、静态托管和子路由 |
 | 保留原型 | `node --test docs/prototypes/engine.test.mjs`，仅守护原型行为 |
 
 尚未配置：Python 3.12/3.13 矩阵、独立无 vector extra job、Hypothesis 失败样本归档、schemathesis、覆盖率阈值和 nightly-bench。现有 vec/fallback 回归不等同于完成独立依赖环境矩阵。

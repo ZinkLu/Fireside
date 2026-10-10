@@ -68,8 +68,8 @@ OpenRouter 可共用一把密钥生成图片和中文人声；模型选择、语
 源码开发使用上述两个进程。发行构建会将前端嵌入 `fireside-server` wheel，安装后用 `fireside serve --open` 即可运行完整界面，支持子路由刷新。在仓库根执行：
 
 ```bash
-python scripts/build_release.py --out /tmp/fireside-wheels
-python scripts/smoke_release.py --wheels /tmp/fireside-wheels
+scripts/build_release.sh --out /tmp/fireside-wheels
+scripts/smoke_release.sh --wheels /tmp/fireside-wheels
 uv pip install --find-links /tmp/fireside-wheels fireside==0.2.0
 fireside serve --open
 ```

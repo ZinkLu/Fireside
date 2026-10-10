@@ -79,7 +79,7 @@ uv run pytest tests/test_architecture.py -q
 ## 4. 版本与发布
 
 - 根与子包当前均声明 `0.2.0`，各自维护 `pyproject.toml` 的版本字段；尚无根版本自动传播机制。
-- `scripts/build_release.py --out <目录>` 在系统临时 staging 构建前端并复制到 `fireside-server/static/`，生成根 `fireside` 元包及 23 个成员 wheel；`scripts/smoke_release.py` 在独立环境安装并验证单命令启动、静态资源和子路由刷新。安装产物已在本地验证；远端发布另行执行。
+- `scripts/build_release.sh --out <目录>` 在系统临时 staging 构建前端并复制到 `fireside-server/static/`，生成根 `fireside` 元包及 23 个成员 wheel；`scripts/smoke_release.sh` 在独立环境安装并验证单命令启动、静态资源和子路由刷新。安装产物已在本地验证；远端发布另行执行。
 - 现行开发采用后端 + Vite 双进程。构建后可用 `server.static_dir` / `FIRESIDE_SERVER__STATIC_DIR` 指向 `frontend/packages/web/dist`，由后端托管；具体命令见 `backend/README.md`。
 
 ## 5. 包 README 建议模板

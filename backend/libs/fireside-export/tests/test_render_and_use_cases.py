@@ -288,7 +288,7 @@ async def test_foundry_zip(played, store, tmp_path):
     if cli_entry:
         module_directory = tmp_path / "foundry-module"
         await asyncio.to_thread(zf.extractall, module_directory)
-        smoke = Path(__file__).resolve().parents[4] / "scripts" / "smoke_foundry.mjs"
+        smoke = Path(__file__).resolve().parent / "smoke_foundry.mjs"
         result = await asyncio.to_thread(
             subprocess.run,
             ["node", str(smoke), cli_entry, str(module_directory.resolve())],
