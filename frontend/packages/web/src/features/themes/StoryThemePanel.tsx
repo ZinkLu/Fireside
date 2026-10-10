@@ -12,7 +12,7 @@ import { latestStoryTheme } from "./themeState";
 import "./themes.css";
 
 const COLORS: { key: keyof ThemePalette; label: string }[] = [
-  { key: "accent", label: "主题色" }, { key: "background", label: "页面底色" },
+  { key: "accent", label: "主题色" }, { key: "background", label: "稿纸背景" },
   { key: "surface", label: "正文纸面" }, { key: "panel", label: "面板底色" },
   { key: "text", label: "正文颜色" }, { key: "muted", label: "次要文字" },
   { key: "border", label: "分隔线" }, { key: "accent_text", label: "主按钮文字" },
@@ -84,7 +84,7 @@ function ThemeEditor({ current }: { current: StoryTheme }) {
   };
 
   return <>
-    <div className="section-heading"><div><h2>故事主题</h2><p className="muted">修改先在预览中显示，保存后应用于这部故事及其剧场。</p></div><span className="theme-source">{base.source === "generated" ? "故事生成" : base.source === "template" ? "共享模板" : "自定义"}</span></div>
+    <div className="section-heading"><div><h2>故事主题</h2><p className="muted">修改先在预览中显示，保存后应用于稿纸与剧场正文。</p></div><span className="theme-source">{base.source === "generated" ? "故事生成" : base.source === "template" ? "共享模板" : "自定义"}</span></div>
     {newer || conflict ? <Banner tone="danger" action={<Button disabled={!newer || busy} onClick={() => { reset(current); }}>载入最新主题</Button>}>主题已在其他页面更新。当前修改保留在预览中，载入最新主题会放弃这些修改。</Banner> : null}
     <div className="theme-editor-layout">
       <div className="theme-editor-controls">
@@ -109,7 +109,7 @@ function ThemeEditor({ current }: { current: StoryTheme }) {
     </div>
     <div className="theme-save-actions toolbar"><Button className="button-primary" disabled={!dirty || !name.trim() || busy || newer || conflict} loading={save.isPending} onClick={() => { save.mutate(); }}>保存主题</Button><Button disabled={!dirty || busy} onClick={() => { reset(base); }}>撤销修改</Button><Button disabled={busy} aria-expanded={sharing} onClick={() => { setSharing(!sharing); }}>保存为共享模板</Button></div>
     {sharing ? <ShareThemeForm spec={spec} initialName={name} onClose={() => { setSharing(false); }} /> : null}
-    <div className="theme-generate-row"><div><h3>根据故事生成</h3><p className="muted">根据故事名称、世界背景与已生成的公开正文重新配色，并替换当前主题。不会调用付费模型。</p></div><Button loading={generate.isPending} disabled={busy || newer || conflict} disabledReason={dirty ? "请先保存或撤销修改" : undefined} onClick={() => { generate.mutate(); }}>按故事重新生成</Button></div>
+    <div className="theme-generate-row"><div><h3>根据故事生成</h3><p className="muted">根据故事名称、世界背景与已生成的公开正文重新配色，并替换当前主题，不产生任何花费。</p></div><Button loading={generate.isPending} disabled={busy || newer || conflict} disabledReason={dirty ? "请先保存或撤销修改" : undefined} onClick={() => { generate.mutate(); }}>按故事重新生成</Button></div>
   </>;
 }
 

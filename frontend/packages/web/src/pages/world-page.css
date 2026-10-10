@@ -10,4 +10,5 @@
 .world-page-detail-actions { font-size: var(--fs-font-size-sm); }
 .world-page-details > .fs-field { max-width: 360px; margin-bottom: 0; }
 .world-page > .fs-tabs > [role="tablist"] { margin-bottom: var(--fs-space-5); }
+.world-section-actions { justify-content: flex-end; }
 @media (max-width: 600px) { .world-page .world-page-heading { align-items: flex-start; } .world-page .world-page-heading h1 { flex-basis: 100%; } .world-page-actions { width: 100%; justify-content: space-between; } }

@@ -2,10 +2,11 @@ import { VirtualEvents } from "./VirtualEvents";
 import { createAnnouncementThrottle } from "./announcementThrottle";
 import type { Event, ScreenView } from "@fireside/api-client";
 import { actDepthLabel, canSee, terms } from "@fireside/domain";
-import { Action, Collapsible, InnerThought, Narration, PrivateInset, Speech, StageCue } from "@fireside/ui";
+import { Action, Button, Collapsible, InnerThought, Narration, PrivateInset, Speech, StageCue } from "@fireside/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useChannelScope } from "../../shared/view/channelScope";
+import { useStoryThemeSurface } from "../../features/themes/useStoryThemeSurface";
 import "../events/events.css";
 
 const SUB_CHANNEL_LABELS: Partial<Record<string, string>> = terms.subChannel;
@@ -20,10 +21,12 @@ function groupEvents(events: Event[]): Item[] {
       items.push({ kind: "event", event: e });
       continue;
     }
-    let inset = insets.get(e.sub_channel_id);
+    const subKind = e.sub_channel?.kind ?? (e.kind === "direction_note" ? "director" : "private");
+    const groupId = subKind === "director" ? "director-notes" : e.sub_channel_id;
+    let inset = insets.get(groupId);
     if (!inset) {
-      inset = { kind: "inset", subId: e.sub_channel_id, subKind: e.sub_channel?.kind ?? (e.kind === "direction_note" ? "director" : "private"), events: [] };
-      insets.set(e.sub_channel_id, inset);
+      inset = { kind: "inset", subId: groupId, subKind, events: [] };
+      insets.set(groupId, inset);
       items.push(inset);
     }
     inset.events.push(e);
@@ -59,12 +62,15 @@ export function EventLine({ e, seatName }: { e: Event; seatName: (id: string) =>
 export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActId }: { screen: ScreenView; seatName: (id: string) => string; footer?: ReactNode; selectedActId?: string | null; focusActId?: string | null }) {
   const { channelId, viewMode } = useChannelScope();
   const isAuthor = viewMode.kind === "author";
+  const surface = useStoryThemeSurface();
+  const [inspectEvents, setInspectEvents] = useState(false);
   const focusedAct = useRef<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const [announcement, setAnnouncement] = useState({ channelId, text: "" });
   const announcer = useRef<ReturnType<typeof createAnnouncementThrottle> | null>(null);
   const eventCount = screen.acts.reduce((sum, act) => sum + act.events.length, 0);
+  const observedEvents = useRef({ channelId, count: eventCount });
   useEffect(() => {
     const onScroll = () => { follow.current = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 96; };
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -77,7 +83,9 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
   }, [channelId]);
   useEffect(() => {
     announcer.current?.update(`稿纸共有 ${String(eventCount)} 条记录`);
-    if (!focusActId && follow.current) end.current?.scrollIntoView({ block: "end" });
+    const previous = observedEvents.current;
+    observedEvents.current = { channelId, count: eventCount };
+    if (previous.channelId === channelId && eventCount > previous.count && !focusActId && follow.current) end.current?.scrollIntoView({ block: "end" });
   }, [eventCount, focusActId, channelId]);
   useEffect(() => {
     if (!focusActId) { focusedAct.current = null; return; }
@@ -93,12 +101,12 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
     if (screen.branch_id) query.set("branch", screen.branch_id);
     return <div className={`script-event script-event-${event.kind}`} key={event.id}>
       <EventLine e={event} seatName={seatName} />
-      <div className="script-event-detail"><Link className="script-event-detail-link" to={`/channels/${channelId}/world?${query.toString()}`} aria-label={`查看第 ${String(event.seq)} 条事件的详情`}>事件详情</Link></div>
+      {inspectEvents ? <div className="script-event-detail"><Link className="script-event-detail-link" to={`/channels/${channelId}/world?${query.toString()}`} aria-label={`查看第 ${String(event.seq)} 条事件的详情`}>事件详情</Link></div> : null}
     </div>;
   };
-  if (screen.acts.length === 0) return <article className="script-paper script-paper-empty"><h2>暂无幕</h2><p>{isAuthor ? "填写方向并开幕后，演出内容会显示在这里。" : "等待驱动席开幕。"}</p></article>;
+  if (screen.acts.length === 0) return <article ref={surface} className="script-paper script-paper-empty"><h2>暂无幕</h2><p>{isAuthor ? "填写方向并开幕后，演出内容会显示在这里。" : "等待驱动席开幕。"}</p></article>;
   return (
-    <article className="script-paper" aria-label={terms.paper}>
+    <article ref={surface} className={`script-paper${inspectEvents ? " is-inspecting" : ""}`} aria-label={terms.paper}>
       <div className="script-live-status" role="status" aria-live="polite" aria-atomic="true">{announcement.channelId === channelId ? announcement.text : ""}</div>
       {screen.acts.map((b, i) => {
         const last = i === screen.acts.length - 1;
@@ -126,7 +134,7 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
           <section className={`script-act${last ? " script-act-current" : ""}`} key={b.act.id} id={`act-${b.act.id}`}>
             {selected ? (
               <>
-                <header className="script-act-header"><h2><span className="script-act-depth">{actDepthLabel(b.act.depth)}</span>{b.act.title ?? "未命名幕"}</h2><span className={`creative-badge${b.act.status === "draft" ? " is-active" : ""}`}>{b.act.status === "draft" ? "进行中" : "已定稿"}</span></header>
+                <header className="script-act-header"><h2><span className="script-act-depth">{actDepthLabel(b.act.depth)}</span>{b.act.title ?? "未命名幕"}</h2><div className="script-act-actions"><span className="script-act-status">{b.act.status === "draft" ? "草稿" : "已定稿"}</span>{b.events.length ? <Button className="button-ghost" aria-pressed={inspectEvents} onClick={() => { setInspectEvents(!inspectEvents); }}>{inspectEvents ? "返回阅读" : "查看事件"}</Button> : null}</div></header>
                 {b.act.scene ? <p className="scene-description">{[b.act.scene.time, b.act.scene.place, b.act.scene.setting === "int" ? "室内" : b.act.scene.setting === "ext" ? "室外" : b.act.scene.setting].filter(Boolean).join(" · ")}</p> : null}
                 {body}
               </>

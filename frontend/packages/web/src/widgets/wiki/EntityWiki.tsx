@@ -58,15 +58,15 @@ export function EntityWiki({ entity, entities, branchId, channelId, asSeat, laye
   const entityLink = (id: string) => {
     const target = entities.find((item) => item.id === id);
     const name = names.get(id) ?? graph.data?.nodes.find((node) => node.id === id)?.name ?? "已收起的档案";
-    return target && target.id !== entity.id ? <Button type="button" className="entity-wiki-text-link" onClick={() => { onSelect(id); }}>{name}<Icon name="chevron" size={12} /></Button> : <strong>{name}</strong>;
+    return target && target.id !== entity.id ? <Button type="button" className="entity-wiki-text-link" onClick={() => { onSelect(id); }}>{name}</Button> : <strong>{name}</strong>;
   };
   return <article className="entity-wiki-article" aria-labelledby={`${prefix}-title`}>
     <header className="entity-wiki-hero">
       <div className="entity-wiki-hero-main">
-        <EntityWikiAvatar entity={entity} portrait />
+        {entity.avatar_ref ? <EntityWikiAvatar entity={entity} portrait /> : null}
         <div className="entity-wiki-identity">
           <h3 id={`${prefix}-title`}>{entity.name}</h3>
-          <p className="entity-wiki-type">{terms.entityKind[entity.kind]}档案</p>
+          <p className="entity-wiki-type">{terms.entityKind[entity.kind]}</p>
           {entity.aliases.length ? <div className="entity-wiki-aliases"><span>别名</span>{entity.aliases.map((alias, i) => <span key={`${alias}-${String(i)}`}>{alias}</span>)}</div> : null}
         </div>
         {onEdit ? <Button className="entity-wiki-edit" onClick={onEdit}>{layer === "channel" ? "编辑基础档案" : "编辑档案"}</Button> : <span className="entity-wiki-readonly">只读</span>}

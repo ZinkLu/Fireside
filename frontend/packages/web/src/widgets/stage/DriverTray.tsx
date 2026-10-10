@@ -84,9 +84,8 @@ export function DriverTray({ detail, seats, nameOf, screenSubIds }: { detail: Ac
   const awaitingSeatObj = seats.find((s) => s.id === awaitingSeat);
 
   return (
-    <section className="driver-tray" aria-label="驱动席">
+    <section className={`driver-tray${activeRun ? " is-running" : ""}`} aria-label="驱动席">
       <div className="section-heading"><h2>当前草稿</h2><small>本幕花费 {usageCost(usage)}</small></div>
-      {detail.record.direction?.text ? <p className="stage-direction-preview">{detail.record.direction.text}</p> : null}
 
       {activeRun ? (
         <div className="run-status" role="status">
@@ -124,6 +123,8 @@ export function DriverTray({ detail, seats, nameOf, screenSubIds }: { detail: Ac
         <Button className={detail.record.summary ? "button-primary" : undefined} loading={m.commit.isPending} disabledReason={actBlockerReason(detail, "commit")} onClick={() => { m.commit.mutate(); }}>{terms.commit}</Button>
       </div>
       {m.summary.data ? <p><TaskStatus taskId={m.summary.data.task_id} label="总结" /></p> : null}
+      <Collapsible className="driver-tools" defaultOpen={window.matchMedia("(min-width: 1200px)").matches} summary={<><span>方向与工具</span>{detail.reminders.some((reminder) => reminder.status === "shown") ? <small>{detail.reminders.filter((reminder) => reminder.status === "shown").length} 条提醒</small> : null}{requests.length ? <small>{requests.length} 条对话申请</small> : null}</>}>
+      {detail.record.direction?.text ? <p className="stage-direction-preview">{detail.record.direction.text}</p> : null}
       <ReminderList actId={actId} reminders={detail.reminders} />
 
       <Collapsible className="composer-tools" summary={<><span>调整方向与在场角色</span><small>{detail.record.present_seat_ids.length} 位在场</small></>}>
@@ -159,6 +160,7 @@ export function DriverTray({ detail, seats, nameOf, screenSubIds }: { detail: Ac
           弃掉这一幕
         </Button>
       </div></Collapsible>
+      </Collapsible>
       {summaryOpen ? <SummaryOverlay detail={detail} open onClose={() => { setSummaryOpen(false); }} /> : null}
       <Dialog open={discardOpen} onClose={() => { setDiscardOpen(false); }} title="弃掉这一幕草稿？" footer={<><Button onClick={() => { setDiscardOpen(false); }}>取消</Button><Button loading={m.discard.isPending} onClick={() => { m.discard.mutate(undefined, { onSuccess: () => { setDiscardOpen(false); } }); }}>弃掉草稿</Button></>}>
         <p>这一幕不会写进故事线。之前定稿的幕会保留，已经产生的推演花费不会退回。</p>

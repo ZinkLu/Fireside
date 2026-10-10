@@ -102,10 +102,10 @@ function EntityIndex({ worldId, editable, branchId, channelId, asSeat = "author"
   const selectRelated = (id: string) => { setKind(""); setSearch(""); setSelectedId(id); };
   const activeEntities = (q.data ?? []).filter((e) => e.status !== "archived");
   return <section className="entity-wiki" aria-label="人物与事物 Wiki">
-    <div className="entity-wiki-heading"><div><h2>人物与事物</h2><span>{activeEntities.length} 份档案</span></div>{editable ? <div className="toolbar"><Button onClick={() => { openAssistant({ worldId, mode: "edit", prompt: "请根据当前世界资料生成一个完整的新词条，补充背景与关联设定。" }); }}>AI 起草词条</Button><Button className="button-primary" onClick={() => { setCreating(true); }}><Icon name="plus" size={16} />新建档案</Button></div> : null}</div>
+    <h2 className="sr-only">人物与事物</h2>
+    <div className="entity-wiki-toolbar"><TextInput aria-label="搜索人物与事物" value={search} onChange={setSearch} placeholder="搜索名字、别名或简介" />{editable ? <div className="toolbar"><Button onClick={() => { openAssistant({ worldId, mode: "edit", prompt: "请根据当前世界资料生成一个完整的新词条，补充背景与关联设定。" }); }}>AI 起草词条</Button><Button className="button-primary" onClick={() => { setCreating(true); }}><Icon name="plus" size={16} />新建档案</Button></div> : null}</div>
     <div className="entity-wiki-filters">
       <div className="entity-wiki-kinds" role="group" aria-label="按档案类型筛选"><Button aria-pressed={!kind} onClick={() => { setKind(""); }}>全部 <span>{activeEntities.length}</span></Button>{KINDS.map((k) => <Button key={k.value} aria-pressed={kind === k.value} onClick={() => { setKind(k.value); }}>{k.label}<span>{activeEntities.filter((e) => e.kind === k.value).length}</span></Button>)}</div>
-      <TextInput aria-label="搜索人物与事物" value={search} onChange={setSearch} placeholder="搜索名字、别名或简介" />
     </div>
     <QueryState q={q} loading="正在加载档案…">{() => {
       const needle = search.trim().toLocaleLowerCase();
@@ -113,7 +113,6 @@ function EntityIndex({ worldId, editable, branchId, channelId, asSeat = "author"
       const selected = visible.find((e) => e.id === selectedId) ?? visible.at(0);
       return selected ? <div className="entity-wiki-layout">
         <nav className="entity-wiki-index" aria-label="档案索引">
-          <div className="entity-wiki-index-label"><span>档案索引</span><span>{visible.length}</span></div>
           <ul>{visible.map((entity) => <li key={entity.id}><Button type="button" aria-current={selected.id === entity.id ? "true" : undefined} onClick={() => { setSelectedId(entity.id); }}>
             <EntityWikiAvatar entity={entity} />
             <span className="entity-wiki-index-copy"><span><strong>{entity.name}</strong><small>{terms.entityKind[entity.kind]}</small></span><span className="entity-wiki-index-summary">{(entity.summary?.trim() ?? "") || entity.aliases.join("、") || "暂无简介"}</span></span>

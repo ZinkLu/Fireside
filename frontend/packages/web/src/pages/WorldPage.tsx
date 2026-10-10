@@ -84,7 +84,7 @@ export function WorldPage() {
       {tab === "build" ? <WorldBuilder key={worldId} worldId={worldId} /> : null}
       {tab === "entities" ? <EntitiesPanel key={worldId} worldId={worldId} editable layer="world" /> : null}
       {tab === "facts" ? <>
-        <div className="section-heading"><div><h2>基础设定</h2></div><div className="toolbar"><Button onClick={() => { openAssistant({ worldId, mode: "edit", prompt: "请根据已有世界资料补充基础设定，包括规则、背景与限制。" }); }}>AI 补充设定</Button><Button className="button-primary" onClick={() => { setWriting(true); }}><Icon name="plus" size={16} />添加设定</Button></div></div>
+        <div className="section-heading world-section-actions"><h2 className="sr-only">基础设定</h2><div className="toolbar"><Button onClick={() => { openAssistant({ worldId, mode: "edit", prompt: "请根据已有世界资料补充基础设定，包括规则、背景与限制。" }); }}>AI 补充设定</Button><Button className="button-primary" onClick={() => { setWriting(true); }}><Icon name="plus" size={16} />添加设定</Button></div></div>
         <FactsPanel key={worldId} worldId={worldId} query={{ layer: "world" }} asSeat="author" editable showLayer={false} />
         <Dialog open={writing} onClose={() => { setWriting(false); }} title="添加世界设定"><HandwriteFactForm worldId={worldId} characters={characters} /></Dialog>
       </> : null}

@@ -12,15 +12,19 @@ function LibraryNavigation() {
   const location = useLocation();
   const section = new URLSearchParams(location.search).get("view");
   const home = location.pathname === "/";
+  const worldActive = home && section === "worlds" || location.pathname.startsWith("/worlds/");
+  const storyActive = home && section === "stories" || location.pathname.startsWith("/channels/");
   const recent = (channels.data ?? []).filter((c) => c.status === "active").sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 4);
   return <>
     <nav className="primary-nav" aria-label="创作空间">
       <Link className={home && !section ? "active" : ""} aria-current={home && !section ? "page" : undefined} to="/"><Icon name="home" />书房</Link>
-      <Link className={home && section === "worlds" ? "active" : ""} aria-current={home && section === "worlds" ? "page" : undefined} to="/?view=worlds"><Icon name="world" />我的世界</Link>
-      <Link className={home && section === "stories" ? "active" : ""} aria-current={home && section === "stories" ? "page" : undefined} to="/?view=stories"><Icon name="book" />全部剧本{channels.data ? <span className="nav-count">{channels.data.filter((c) => c.status !== "archived").length}</span> : null}</Link>
+      <Link className={worldActive ? "active" : ""} aria-current={worldActive ? "true" : undefined} to="/?view=worlds"><Icon name="world" />我的世界</Link>
+      <Link className={storyActive ? "active" : ""} aria-current={storyActive ? "true" : undefined} to="/?view=stories"><Icon name="book" />全部剧本{channels.data ? <span className="nav-count">{channels.data.filter((c) => c.status !== "archived").length}</span> : null}</Link>
+      <NavLink to="/works"><Icon name="book" />作品库</NavLink>
+    </nav>
+    <nav className="utility-nav" aria-label="创作工具">
       <NavLink to="/assistant"><Icon name="spark" />创作助手</NavLink>
       <NavLink to="/import"><Icon name="upload" />导入作品</NavLink>
-      <NavLink to="/works"><Icon name="book" />作品库</NavLink>
     </nav>
     {recent.length > 0 ? <div className="recent-nav"><p className="nav-caption">最近创作</p><nav aria-label="最近创作">{recent.map((ch) => <NavLink key={ch.id} to={`/channels/${ch.id}`}><span className="story-dot" /> <span>{ch.title}</span></NavLink>)}</nav></div> : null}
   </>;

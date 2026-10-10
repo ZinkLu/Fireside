@@ -52,8 +52,11 @@ export function ChannelWorldPage() {
     ? { layer: "world", channel: channelId }
     : { effective: "true", branch: branchId, channel: channelId, ...(layer === "channel" ? { layer: "channel" } : {}) };
   return <main className="world-page wiki-page">
-    <header className="page-header"><div><h1>{isAuthor ? channel.title : "我所知"}</h1></div><Link to={`/channels/${channelId}?${new URLSearchParams({ branch: branchId })}`}>回到舞台</Link></header>
-    <section className="wiki-context" aria-label="Wiki 来源与平行线"><div className="wiki-context-main"><div><div className="wiki-context-path">{isAuthor ? <Link to={`/worlds/${channel.world_id}`}>{world.data?.name ?? "世界基础 Wiki"}</Link> : <strong>{world.data?.name ?? "世界基础 Wiki"}</strong>}<Icon name="chevron" size={13} /><strong>{isAuthor ? "剧本设定" : "已知设定"}</strong></div><p>{isAuthor ? "继承世界基础；故事产生的设定与事件按平行线查看。" : "仅显示当前角色知道的档案、设定与亲历事件。"}</p></div></div>{isAuthor && timeline.data ? <label className="wiki-branch-control"><span>当前平行线</span><Select aria-label="Wiki 当前平行线" value={branchId} options={timeline.data.branches.map((b) => ({ value: b.id, label: `${b.name}${b.id === timeline.data.canon_branch_id && b.name !== "正传" ? " · 正传" : ""}` }))} onChange={(id) => { updateParam("branch", id); }} /></label> : null}</section>
+    <h1 className="sr-only">{isAuthor ? "世界与设定" : "我所知"}</h1>
+    <section className="wiki-context" aria-label="Wiki 来源与平行线">
+      <div className="wiki-context-main"><div><div className="wiki-context-path"><span>世界基础</span>{isAuthor ? <Link to={`/worlds/${channel.world_id}`}>{world.data?.name ?? "世界 Wiki"}<Icon name="chevron" size={13} /></Link> : <strong>{world.data?.name ?? "世界 Wiki"}</strong>}</div><p>{isAuthor ? "故事产生的设定与事件按当前平行线查看。" : "仅显示当前角色知道的档案、设定与亲历事件。"}</p></div></div>
+      {isAuthor && timeline.data ? <label className="wiki-branch-control"><span>平行线</span><Select aria-label="Wiki 当前平行线" value={branchId} options={timeline.data.branches.map((b) => ({ value: b.id, label: `${b.name}${b.id === timeline.data.canon_branch_id && b.name !== "正传" ? " · 正传" : ""}` }))} onChange={(id) => { updateParam("branch", id); }} /></label> : null}
+    </section>
     <Tabs<Tab> value={tab} onChange={(t) => { updateParam("tab", t); }} items={TABS.map((t) => !isAuthor && t.key === "facts" ? { ...t, label: "已知设定" } : t)}>
       {tab === "entities" ? <EntitiesPanel key={scopeKey} worldId={channel.world_id} editable={false} branchId={branchId} channelId={channelId} asSeat={asSeat} layer="channel" /> : null}
       {tab === "facts" ? <>

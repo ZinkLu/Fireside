@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
+import { DEFAULT_THEME } from "../packages/theme/src/index";
 
 interface SampleIds { world_id: string; channel_id: string; branch_id: string; act_id: string }
 interface Seat { id: string; role: string; entity_id: string }
@@ -165,4 +166,41 @@ test("invalid branch is corrected and the narrow shell keeps its controls reacha
   const dimensions = await page.evaluate(() => ({ viewport: innerWidth, document: document.documentElement.scrollWidth }));
   expect(dimensions.document).toBeLessThanOrEqual(dimensions.viewport + 1);
   if (process.env.FIRESIDE_VISUAL_CONFIRM === "1") await page.screenshot({ path: testInfo.outputPath("stage.png"), fullPage: true });
+});
+
+test("story appearance stays on the manuscript and event details remain reachable", async ({ page, request }, testInfo) => {
+  const ids = await sample(request);
+  const currentTheme = await (await request.get(`${API}/channels/${ids.channel_id}/theme`)).json();
+  const themed = await request.put(`${API}/channels/${ids.channel_id}/theme`, { data: {
+    name: "阅读主题", expected_revision: currentTheme.revision,
+    spec: { ...DEFAULT_THEME, typography: "sans", light: { ...DEFAULT_THEME.light, surface: "#eaf0ff" }, dark: { ...DEFAULT_THEME.dark, surface: "#172033" } },
+  } });
+  expect(themed.ok()).toBeTruthy();
+  await page.goto(`/channels/${ids.channel_id}?branch=${ids.branch_id}`);
+  await page.getByRole("button", { name: /^继续推演/ }).click();
+  await expect(page.getByRole("button", { name: "查看总结", exact: true })).toBeVisible();
+  for (const mode of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: mode });
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "书房", exact: true })).toBeVisible();
+    const shell = await page.locator(".app-sidebar").evaluate((element) => ({ color: getComputedStyle(element).backgroundColor, font: getComputedStyle(element.querySelector(".brand > span:last-child")!).fontFamily }));
+    await page.goto(`/channels/${ids.channel_id}?branch=${ids.branch_id}`);
+    const manuscript = page.getByRole("article");
+    await expect(manuscript).toHaveCSS("background-color", mode === "light" ? "rgb(234, 240, 255)" : "rgb(23, 32, 51)");
+    expect(await page.locator(".app-sidebar").evaluate((element) => ({ color: getComputedStyle(element).backgroundColor, font: getComputedStyle(element.querySelector(".brand > span:last-child")!).fontFamily }))).toEqual(shell);
+    const bounds = await page.evaluate(() => ({ viewport: innerWidth, width: document.documentElement.scrollWidth, manuscriptTop: document.querySelector(".script-paper")!.getBoundingClientRect().top, textTop: document.querySelector(".script-event-speech")!.getBoundingClientRect().top, height: innerHeight }));
+    expect(bounds.width).toBeLessThanOrEqual(bounds.viewport + 1);
+    expect(bounds.manuscriptTop).toBeLessThan(bounds.height - 100);
+    expect(bounds.textTop).toBeLessThan(bounds.height - 100);
+    if (process.env.FIRESIDE_VISUAL_CONFIRM === "1") await page.screenshot({ path: testInfo.outputPath(`stage-${mode}.png`), fullPage: true });
+  }
+  await expect(page.getByRole("link", { name: /查看第 .* 条事件的详情/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "查看事件", exact: true }).click();
+  await expect(page.getByRole("link", { name: /查看第 .* 条事件的详情/ }).first()).toBeVisible();
+  await page.getByRole("button", { name: "返回阅读", exact: true }).click();
+  await expect(page.getByRole("link", { name: /查看第 .* 条事件的详情/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "查看事件", exact: true }).click();
+  await page.getByRole("link", { name: /查看第 .* 条事件的详情/ }).first().click();
+  await expect(page).toHaveURL(/\/world\?.*event=/);
+  await expect(page.getByRole("tab", { name: "事件记录", exact: true })).toHaveAttribute("aria-selected", "true");
 });

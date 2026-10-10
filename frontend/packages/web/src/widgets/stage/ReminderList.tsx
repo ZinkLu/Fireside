@@ -1,6 +1,6 @@
 import type { Reminder } from "@fireside/api-client";
 import { terms } from "@fireside/domain";
-import { Button, List } from "@fireside/ui";
+import { Button, Collapsible, List } from "@fireside/ui";
 import { useActKeys } from "../../features/actActions";
 import { useClient } from "../../shared/api/client";
 import { useAction } from "../../shared/api/useAction";
@@ -14,7 +14,7 @@ export function ReminderList({ actId, reminders }: { actId: string; reminders: R
   if (shown.length === 0) return null;
   return (
     <section className="reminder-panel" aria-label={terms.reminder}>
-      <h4>{terms.reminder}</h4>
+      <Collapsible summary={<><span>{terms.reminder}</span><small>{shown.length} 条</small></>}>
       <List
         items={shown}
         itemKey={(r) => r.id}
@@ -24,6 +24,7 @@ export function ReminderList({ actId, reminders }: { actId: string; reminders: R
           </>
         )}
       />
+      </Collapsible>
     </section>
   );
 }
