@@ -30,6 +30,12 @@ test("publish an immutable version, use it independently, then withdraw future u
   const newChannelId = new URL(page.url()).pathname.split("/").at(-1)!;
   const newScreen = await (await request.get(`${API}/channels/${newChannelId}/screen`)).json() as { acts: { act: { status: string } }[] };
   expect(newScreen.acts.map(act => act.act.status)).toEqual(["committed", "draft"]);
+  // 移动端「方向与工具」折叠区默认收起（DriverTray < 1200px），先展开再进方向编辑
+  const toolsToggle = page.getByRole("button", { name: /^方向与工具/ });
+  await toolsToggle.waitFor();
+  if ((await toolsToggle.getAttribute("aria-expanded")) !== "true") {
+    await toolsToggle.click();
+  }
   await page.getByRole("button", { name: /^调整方向与在场角色/ }).click();
   await page.getByRole("textbox", { name: "本幕方向", exact: true }).fill("三人核对信件，确定下一幕要走的路线。");
   await page.getByRole("button", { name: "保存方向", exact: true }).click();

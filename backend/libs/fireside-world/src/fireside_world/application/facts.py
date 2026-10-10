@@ -91,7 +91,7 @@ class FactService(BaseService):
         if d.layer == "channel" and (not d.channel_id or not d.born_act_id):
             raise ValidationError("只属于这次的设定必须有剧本与出生幕", {"layer": d.layer})
         if d.layer == "world" and d.channel_id:
-            raise ValidationError("世界层设定不能挂在剧本上", {"channel_id": d.channel_id})
+            raise ValidationError("属于世界的设定不能挂在剧本上", {"channel_id": d.channel_id})
         await self._validate_structured(d, registry)
         knowledge = await self._validate_knowledge(d.world_id, d.knowledge)
         _check_provenance(d)

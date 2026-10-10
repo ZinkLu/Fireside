@@ -8,7 +8,7 @@ import subprocess
 import sys
 import zipfile
 from dataclasses import replace
-from importlib import metadata
+from importlib import import_module, metadata
 from types import SimpleNamespace
 
 import pytest
@@ -52,6 +52,12 @@ from pydantic_ai.usage import RequestUsage
 
 
 def test_pdf_extraction_and_limits(tmp_path):
+    try:
+        import_module("pypdf")
+    except ImportError as exc:
+        if os.environ.get("FIRESIDE_REQUIRE_PDF") == "1":
+            pytest.fail(f"Required PDF adapter missing: {exc}")
+        pytest.skip("Install pdf-import extras (uv sync --extra pdf-import) for PDF text extraction")
     from fireside_import.pdf import PypdfTextExtractor
     from pypdf import PdfWriter
     from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject

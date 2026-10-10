@@ -139,7 +139,7 @@ class _GatewayPort:
         if not text_is_complete(text):
             raise ProviderError(
                 ErrorCode.E_MODEL_OUTPUT_INVALID,
-                "模型文本在句中截断，重写后仍未完整",
+                "生成文本在句中截断，重写后仍未完整",
                 purpose=self.purpose,
             )
         return text

@@ -1,3 +1,4 @@
+// glossary-exception: 模型术语只在全局设置与 Agent 页渲染（06-glossary §7 例外 1 / D-057）。
 import { actDepthLabel } from "./text";
 
 // 用户可见术语的唯一来源（06-glossary.md 用户可见列）。
@@ -44,7 +45,6 @@ export const terms = {
     inner_monologue: "心里想",
   },
   innerThought: "心里",
-  agents: "Agent 实例",
   agentRole: {
     actor: "演员",
     director: "导演",

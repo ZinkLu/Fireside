@@ -50,7 +50,7 @@ class RoutingPolicy:
 def _unavailable(model: str, provider: str | None, reason: str, **extra: object) -> ProviderError:
     return ProviderError(
         ErrorCode.E_PROVIDER_UNAVAILABLE,
-        "没有可用的模型：请在设置里放一把提供方密钥并选好缺省模型，或使用 test 模型",
+        "没有可用的文字服务：请在设置里放一把钥匙并选好缺省，或使用离线测试",
         provider=provider,
         model=model,
         reason=reason,

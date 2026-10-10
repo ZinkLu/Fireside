@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Any, Final, override
 
 
@@ -118,11 +119,50 @@ class DomainError(Exception):
         return f"{type(self).__name__}({self.code.value}, {self.message!r}, {self.details!r})"
 
 
+#: NotFound 默认文案用的资源中文名（06-glossary.md 用户可见列）；未登记的资源回退为通用文案，
+#: 原始英文 resource 始终保留在 details 里供排查。
+_RESOURCE_LABELS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "act": "幕",
+        "agent_profile": "角色档案",
+        "agent_trace": "调用记录",
+        "annotation": "线头",
+        "binding": "素材绑定",
+        "branch": "平行线",
+        "candidate": "设定候选",
+        "channel": "剧本",
+        "conflict": "相抵记录",
+        "entity": "人物或事物",
+        "event": "发生的事",
+        "export": "导出任务",
+        "fact": "设定",
+        "generation": "生成任务",
+        "import": "导入任务",
+        "invite": "邀请",
+        "media": "素材",
+        "reminder": "提醒",
+        "run": "推演",
+        "sample": "示例",
+        "seat": "席位",
+        "style_preset": "画风",
+        "sub_channel": "子频道",
+        "task": "任务",
+        "theme_template": "主题模板",
+        "timeline": "时间线",
+        "work": "作品",
+        "work_version": "作品版本",
+        "world": "世界",
+    }
+)
+
+
 class NotFound(DomainError):
     def __init__(self, resource: str, id: str | None = None, message: str = "") -> None:
+        label = _RESOURCE_LABELS.get(resource, "这项内容")
+        target = f"{label}不存在" if id is None else f"{label}不存在：{id}"
         super().__init__(
             ErrorCode.E_NOT_FOUND,
-            message or f"{resource} 不存在：{id}",
+            message or target,
             {"resource": resource, "id": id},
         )
 

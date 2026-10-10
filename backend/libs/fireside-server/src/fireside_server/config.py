@@ -94,7 +94,7 @@ class FiresideConfig(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
 
     home: str | None = Field(default=None, description="数据目录；缺省 $FIRESIDE_HOME 或 ~/.fireside")
-    model: str | None = Field(default=None, description="FIRESIDE_MODEL=test：全部走离线测试模型")
+    model: str | None = Field(default=None, description="FIRESIDE_MODEL=test：全部走离线测试提供方")
     server: ServerConfig = Field(default_factory=ServerConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)
     policy: PolicyConfig = Field(default_factory=PolicyConfig)

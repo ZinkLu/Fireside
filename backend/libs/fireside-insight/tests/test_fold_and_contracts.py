@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from fireside_kernel.glossary import find_forbidden_text
 from fireside_kernel.triple import Triple
 from fireside_world.domain.model import Fact, Provenance
 
@@ -141,48 +142,10 @@ def test_no_judgement_fields():
         assert not bad, (tp.__name__, bad)
 
 
-GLOSSARY_FORBIDDEN = [
-    "commit",
-    "branch",
-    "HEAD",
-    "merge",
-    "cherry-pick",
-    "diff",
-    "ref",
-    "checkout",
-    "channel",
-    "sub-channel",
-    "子channel",
-    "instance",
-    "实例",
-    "hydrate",
-    "hydration",
-    "权限矩阵",
-    "permission matrix",
-    "fact",
-    "归属层",
-    "layer",
-    "prompt",
-    "token",
-    "context",
-    "LLM",
-    "模型",
-    "分数",
-    "评分",
-    "评级",
-    "星级",
-    "百分比质量",
-    "score",
-    "rating",
-    "grade",
-]
-
-
 def test_templates_forbidden_words_and_coverage():
-    """T-INS-18。"""
+    """T-INS-18。词表来自 fireside_kernel.glossary（与 06-glossary.md §7 单一来源同步）。"""
     for s in all_sentences():
-        for w in GLOSSARY_FORBIDDEN:
-            assert w.lower() not in s.lower(), (w, s)
+        assert not find_forbidden_text(s), (s, find_forbidden_text(s))
     t = load_templates()
     sections = {
         "co_presence_relation": "co_presence",

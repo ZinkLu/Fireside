@@ -106,9 +106,9 @@ build_gateway(config, *, transaction: TransactionScope, repos, clock, secrets, .
 - Pyrefly 钩子把具体源文件传给检查器；裸项目模式可能把 uv editable 的源路径当作 site-packages 排除。全量类型检查在仓库根运行 `prek run pyrefly-backend --all-files`。
 - 钩子改了文件会让本次提交失败：重新 `git add` 后再提交。
 
-## 9. 历史迁移工具与现行仓储注意事项
+## 9. 现行仓储注意事项
 
-同步 UoW 到异步 ORM 的迁移已完成；新代码直接遵守 §2–§4，不需要再次运行迁移脚本。`backend/scripts/async_codemod.py`、`async_test_codemod.py`、`await_paren_fix.py` 是这次历史迁移的辅助工具，保留用于追溯，不是常规开发步骤；自动改写不能替代接口检查。
+同步 UoW 到异步 ORM 的迁移已完成；新代码直接遵守 §2–§4。数据库结构升级使用 Alembic 修订，源码批量改写不是常规开发步骤。
 
 参考现行实现：`fireside-world` / `fireside-timeline` / `fireside-channel` 及 `fireside_store/entities/`、`repos/`。测试夹具采用 §6 的 `make_env`、`seed`、`env.load` 与 `transaction_scope()`；不再按旧脚本示例手动迁移每个包。
 

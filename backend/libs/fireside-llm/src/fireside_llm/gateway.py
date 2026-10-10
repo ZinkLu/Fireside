@@ -264,7 +264,7 @@ class Gateway:
         if adapter is None:
             raise ProviderError(
                 ErrorCode.E_PROVIDER_UNAVAILABLE,
-                f"未配置的模型提供方：{provider}",
+                f"未配置的提供方：{provider}",
                 provider=provider,
                 reason="unknown_provider",
             )

@@ -22,7 +22,7 @@ export function insertEventIntoScreen(
     else hi = mid;
   }
   if (block.events[lo]?.seq === event.seq) {
-    console.warn("same seq different id", event);
+    // 同 seq 不同 id：保留已有事件，忽略后来的重复插入。
     return screen;
   }
   const events = [...block.events.slice(0, lo), event, ...block.events.slice(lo)];

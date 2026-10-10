@@ -1,6 +1,6 @@
 // glossary-exception: 模型选择框（只用于全局设置与 Agent 档案页）。
 import { Combobox } from "@fireside/ui";
-import { useModels } from "../../entities/settings";
+import { useModels } from "../entities/settings";
 
 /** The catalog suggests values; a custom provider:model id remains a valid input. */
 export function ModelInput({ value, onChange, placeholder, "aria-label": ariaLabel }: { value: string; onChange: (v: string) => void; placeholder?: string; "aria-label"?: string }) {

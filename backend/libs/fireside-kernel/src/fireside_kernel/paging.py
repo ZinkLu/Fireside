@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import base64
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Generic, TypeVar
 
 from fireside_kernel.errors import ValidationError
@@ -11,9 +11,9 @@ from fireside_kernel.errors import ValidationError
 T = TypeVar("T")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Page(Generic[T]):
-    items: list[T] = field(default_factory=list)
+    items: tuple[T, ...] = ()
     next_cursor: str | None = None
 
 
@@ -38,5 +38,5 @@ def paginate(items: list[T], limit: int, id_of) -> Page[T]:  # type: ignore[no-u
     """``items`` 已按 id 升序且多取了一条时，截断并给出下一页游标。"""
     if len(items) > limit:
         page = items[:limit]
-        return Page(page, encode_cursor(id_of(page[-1])))
-    return Page(items, None)
+        return Page(items=tuple(page), next_cursor=encode_cursor(id_of(page[-1])))
+    return Page(items=tuple(items), next_cursor=None)

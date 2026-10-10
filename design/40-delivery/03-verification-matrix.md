@@ -1,13 +1,13 @@
 # 03 · 验证矩阵
 
-更新于2026-10-07。本页保留现行检查入口与验收映射；逐批实验成绩、旧命令和已被替代的测试准备已移入[验证历史](history/03-verification-matrix-2026-10-07.md)。当前实现与三项质量待办见[40/06](06-implementation-audit.md)。矩阵中的要求是持续验收标准，不表示每个组合都已有自动化或已经通过。
+本页维护现行检查入口与验收映射。当前实现与质量待办见[40/06](06-implementation-audit.md)。矩阵中的要求是持续验收标准，不表示每个组合都已有自动化或已经通过。
 
 ## 1. 当前可运行的检查
 
 从仓库根目录执行；正式测试不需要加载真实提供方密钥。临时日志、JUnit、截图、trace和发行产物全部指定仓库外目录。
 
 ```sh
-FIRESIDE_CHECK_DIR=$(mktemp -d /private/tmp/fireside-check-XXXXXX)
+FIRESIDE_CHECK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/fireside-check-XXXXXX")
 PYTHONDONTWRITEBYTECODE=1 backend/.venv/bin/python -B scripts/check_backend.py
 (cd backend && PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B -m pytest -q -rs \
   -p no:cacheprovider --basetemp "$FIRESIDE_CHECK_DIR/pytest" \
@@ -26,22 +26,11 @@ PYTHONDONTWRITEBYTECODE=1 backend/.venv/bin/python -B scripts/smoke_release.py -
 
 可选PDF／向量依赖按[后端运行说明](../../backend/README.md)安装。PDF原生库和字体、Windows进程锁、远端CI与发布各有独立环境要求；本机成功不能替代目标平台验证。
 
-### 本次提交前检查（2026-10-07）
+### 结果记录与限制
 
-本次检查日志位于`/private/tmp/fireside-finalize-g0w2__b5/`，仅作为本机证据，不提交到仓库。
+检查结果应注明源码版本、执行命令、依赖环境、失败项与未执行项，并随对应 CI 运行或评审保存。公共文档维护检查方法与覆盖边界，不保存单次本机日志路径、临时数据库 ID 或会话交接记录。
 
-| 检查 | 本次结果 |
-|---|---|
-| 后端现行CI口径（含JUnit记录） | 934通过、1跳过，110.40秒；跳过项为缺少PDF extras／原生Pango的集成检查。两条警告来自JUnit xunit2与`record_property`兼容性，未改默认警告策略。 |
-| 后端静态检查 | `scripts/check_backend.py`通过。提交钩子固定Pyrefly 1.0.0另要求六处空容器显式类型，已补齐且未改运行逻辑；Ruff、Pyrefly、ESLint与TypeScript提交钩子最终全部通过。 |
-| 前端 | TypeScript、ESLint、91项Node测试与OpenAPI／生成客户端漂移检查通过。 |
-| 浏览器 | 初跑22通过、2失败；两失败均为离线fixture仍按旧总结事件格式解析而导致候选为空。仅修正`frontend/e2e/backend.py`适配当前来源JSON／原文格式，保留真实事件ID与说话人，采纳／定稿／导出往返断言不变。桌面／移动两项定向复跑均通过（21.2秒），其他22项未重复；不记作同一次24/24绿灯。 |
-| 发行 | 重新构建24个wheel，独立安装后的CLI、health、OpenRouter目录、示例、静态资源与SPA刷新通过。 |
-| 历史原型 | 18项引擎回归通过，仅证明保留原型行为。 |
-
-本轮没有新增付费模型调用。浏览器构建、数据库、trace和日志全部在上述临时目录及其`e2e`／`e2e-recheck`子目录。历史PDF真实回读证据保留，但不替代本次被跳过的环境检查。
-
-额外执行的全量`-W error`加JUnit检查未通过：908通过、15失败、12错误、1跳过。27条非通过结果全部由资源关闭告警或`record_property`与默认JUnit xunit2不兼容告警提升触发，未见业务断言失败；GC报告所属测试不能直接视作资源泄漏来源。现行CI未启用全量警告即错误。**资源生命周期清理仍是工程维护待办**，不可将既有定向严格回归推广为全量零警告。采用JUnit `legacy`格式可解决报告兼容告警，不能解决连接／文件关闭问题。
+现行 CI 未启用全量警告即错误。资源生命周期告警仍需清理，定向严格回归不能代表全量零警告；GC 报告所属测试也不能直接视作资源泄漏来源。采用 JUnit `legacy` 格式可解决 `record_property` 的报告兼容告警，不能解决连接／文件关闭问题。
 
 ### 覆盖状态
 
@@ -51,7 +40,7 @@ PYTHONDONTWRITEBYTECODE=1 backend/.venv/bin/python -B scripts/smoke_release.py -
 | 前端 | Node纯函数与真实QueryClient、生成客户端负类型断言、契约漂移、桌面／移动Playwright | React组件／Hook失败路径、随机树、SSE解析和载荷校验、快速视角切换／mutation组合 |
 | 界面 | 键盘、部分可访问性、窗口化／轨道／5000事件观测 | 全站axe／读屏／主题视觉矩阵及全部终端性能 |
 | 发行 | 构建脚本、前端嵌入、独立安装、CLI／health／静态资源／子路由检查 | 远端CI实际运行、正式发布、目标平台复验 |
-| 真实模型 | 指定OpenRouter图像／中文人声链路、完整45幕与后续定点研究 | 剧情连续性、记忆内容保真和人工听感；结构／调用成功不作质量通过 |
+| 真实模型 | OpenRouter 图像／中文人声链路、长程剧情与记忆对照 bench 入口 | 剧情连续性、记忆内容保真和人工听感；结构／调用成功不作质量通过 |
 
 ## 2. 不变式 × 验证
 
@@ -79,7 +68,7 @@ PYTHONDONTWRITEBYTECODE=1 backend/.venv/bin/python -B scripts/smoke_release.py -
 | | V-6b | I | 并发 commit 恰一成功（AC-TLN-02）| M1 |
 | INV-7 派生可重算 | V-7a | I | 清缓存重算一致（AC-STO-07）| M5 |
 | | V-7b | I | 分岔前 0 次调用（AC-MEM-03）| M5 |
-| INV-8 无技术词无评分 | V-8a | S | 前端 i18n 禁用词（AC-FE-SHELL-03）| M0 |
+| INV-8 无技术词无评分 | V-8a | S | 界面文案禁用词扫描（AC-FE-SHELL-03：`web/src/glossaryScan.test.mjs`，词表解析 §7；后端错误文案由 `tests/test_user_copy_glossary.py` 守护）| M0 |
 | | V-8b | S | OpenAPI 字段名（AC-SRV-06 / AC-INS-08）| M0 |
 | INV-9 成本透明 | V-9a | A | 仅 `fireside_llm` 与 `fireside_mediagen` 可 import 提供方 SDK | M0 |
 | | V-9b | I | run.usage == 账本合计（AC-REH-08）| M1 |
@@ -113,9 +102,9 @@ PYTHONDONTWRITEBYTECODE=1 backend/.venv/bin/python -B scripts/smoke_release.py -
 
 （表中数字为 AC 序号。）
 
-## 4. CI 门禁
+## 4. 本地门禁
 
-`.github/workflows/verify.yml` 已配置push／PR上的后端静态检查与pytest、前端类型／lint／Node、OpenAPI漂移、历史原型回归、Playwright和发行安装smoke。配置存在不等于已有远端成功运行记录；分支保护需另行配置。
+仓库不设远端 CI（2026-10-10 移除 verify.yml）。静态检查由 prek 钩子（ruff / pyrefly / eslint / tsc）在提交时执行；其余门禁按仓库根 `AGENTS.md` 的本地验证顺序自查：后端 pytest 与全量静态检查（`scripts/check_backend.py`）、前端类型／lint／Node 测试、OpenAPI 漂移（`pnpm check:api`）、原型回归、Playwright 桌面／移动回归与发行安装冒烟。
 
 普通CI使用离线模型和隔离数据。真实模型bench保留观测及用量，不把词向量距离作为作品评分，也不将一次内容样本作为机械合并门禁。
 
@@ -129,6 +118,4 @@ PYTHONDONTWRITEBYTECODE=1 backend/.venv/bin/python -B scripts/smoke_release.py -
 
 `foundation`、`persona-drift`、`context-growth`、`hydration-fidelity` 四个bench入口已实现；用`fireside bench <入口> --help`查看现行参数。foundation在共同第3幕起点分叉，以同一信息轴的分歧继续；fidelity B组按回合重建完整可见原文，不是SDK持久会话。报告保存原文、上下文观测、真实模型与包括失败／辅助调用的账本；压缩和蒸馏共用`distill`用途，不能只凭用途名分开统计。
 
-2026-10-07之前的完整45幕、360回合已经运行并完成原文评审，存在重复离场、道具回退、口吻趋同和总结遗漏。最新检测器对照及一次B12重写也已结束：检测器仍漏检，B12只取得一次局部修正成功。**本轮不再追加付费运行**；剩余判据和后续入口见[40/06](06-implementation-audit.md)。如以后继续，应先验证一个具体修复，再决定是否值得运行新的两线12幕验收；旧快照和旧入口不得混作当前结果。
-
-原始逐批数据、费率估算、截断和取消记录保留在[验证历史](history/03-verification-matrix-2026-10-07.md)与[实施历史](history/06-implementation-audit-2026-10-07.md)。历史的费用限额、待授权措辞、模型别名、最新包路径均只对当时批次成立。
+真实质量评审需检查重复离场、道具状态回退、口吻趋同和总结遗漏等语义问题。连续性守卫只能覆盖部分矛盾，单次重写成功不代表长程质量通过。先以具体失败样例验证修复，再按明确的模型、范围和费用预算开展真实长程验收；旧快照和旧入口不得混作当前结果。

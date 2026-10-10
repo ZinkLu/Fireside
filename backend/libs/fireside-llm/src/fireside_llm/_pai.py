@@ -286,7 +286,7 @@ class Metering:
                 self.spec.context_window,
             )
             raise ValidationError(
-                "上下文超出模型窗口",
+                "这一轮内容太长，超出了服务的可用范围",
                 {
                     "reason": "context_overflow",
                     "est_in": est_in,
@@ -680,7 +680,7 @@ def build_raw_model(gateway: Gateway, m: Metering) -> Model:
         return plugin.model_factory(gateway.adapters.plugin_context, spec, m)
     raise ProviderError(
         ErrorCode.E_PROVIDER_UNAVAILABLE,
-        f"未配置的模型提供方：{provider}",
+        f"未配置的提供方：{provider}",
         provider=provider,
         reason="unknown_provider",
     )
@@ -739,7 +739,7 @@ async def metered(
         errors = [*m.retry_notes, str(exc)][-10:]
         raise ProviderError(
             ErrorCode.E_MODEL_OUTPUT_INVALID,
-            "模型输出不符合要求的结构",
+            "返回的内容不符合要求的结构",
             provider=spec.provider,
             model=spec.id,
             purpose=purpose.value,
@@ -749,7 +749,7 @@ async def metered(
         logger.warning("usage limit exceeded for %s: %s", purpose, exc)
         raise ProviderError(
             ErrorCode.E_MODEL_OUTPUT_INVALID,
-            "模型没有在限定的步数内给出结果",
+            "没有在限定的步数内得到结果",
             provider=spec.provider,
             model=spec.id,
             purpose=purpose.value,

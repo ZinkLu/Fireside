@@ -57,7 +57,7 @@ def to_domain_error(exc: ProviderFailure, *, model: str | None = None, **extra: 
     if isinstance(exc, ProviderUnavailable):
         return ProviderError(
             ErrorCode.E_PROVIDER_UNAVAILABLE,
-            f"模型服务暂时不可用（{exc.provider}）",
+            f"文字服务暂时不可用（{exc.provider}）",
             provider=exc.provider,
             model=model,
             reason=exc.reason,
@@ -68,7 +68,7 @@ def to_domain_error(exc: ProviderFailure, *, model: str | None = None, **extra: 
             reason = "timeout" if exc.kind == "timeout" else "unreachable"
             return ProviderError(
                 ErrorCode.E_PROVIDER_UNAVAILABLE,
-                f"模型服务暂时不可用（{exc.provider}）",
+                f"文字服务暂时不可用（{exc.provider}）",
                 provider=exc.provider,
                 model=model,
                 reason=reason,
@@ -76,7 +76,7 @@ def to_domain_error(exc: ProviderFailure, *, model: str | None = None, **extra: 
             )
         return ProviderError(
             ErrorCode.E_PROVIDER_REJECTED,
-            f"模型服务拒绝了请求（{exc.provider}，{exc.status}）",
+            f"文字服务拒绝了请求（{exc.provider}，{exc.status}）",
             provider=exc.provider,
             model=model,
             status=exc.status,
@@ -87,7 +87,7 @@ def to_domain_error(exc: ProviderFailure, *, model: str | None = None, **extra: 
     reason = getattr(exc, "reason", "request")
     return ProviderError(
         ErrorCode.E_PROVIDER_REJECTED,
-        "对方拒绝了这个请求" if reason == "content_policy" else f"模型服务拒绝了请求（{exc.provider}）",
+        "对方拒绝了这个请求" if reason == "content_policy" else f"文字服务拒绝了请求（{exc.provider}）",
         provider=exc.provider,
         model=model,
         status=exc.status,

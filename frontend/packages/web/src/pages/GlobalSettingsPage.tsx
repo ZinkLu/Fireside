@@ -13,7 +13,7 @@ import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
 import { errorText } from "../shared/i18n/errors";
-import { ModelInput } from "../shared/ui/ModelInput";
+import { ModelInput } from "../features/ModelInput";
 import { ConfirmButton } from "../shared/ui/ConfirmButton";
 import { QueryState } from "../shared/ui/QueryState";
 import { useDraft } from "../shared/ui/useDraft";
@@ -264,7 +264,7 @@ function UsageSection() {
   const q = useGlobalUsage(period);
   const { money, usageCost } = useMoney();
   const modalityLabels: Record<string, string> = { text: "文字与推演", image: "图片生成", audio: "声音生成", embedding: "语义检索" };
-  return <section className="panel"><div className="section-heading"><div><h2>用量与花费</h2></div><Select aria-label="用量统计时段" value={period} options={[{ value: "month", label: "本月" }, { value: "week", label: "最近七天" }, { value: "all", label: "全部时间" }]} onChange={setPeriod} /></div><QueryState q={q}>{(usage) => <><dl className="summary-list"><div><dt>累计花费</dt><dd>{usageCost(usage)}{usage.cost_unknown ? <small> · 部分服务价格未知</small> : null}</dd></div><div><dt>服务调用</dt><dd>{usage.calls.toLocaleString()} 次</dd></div><div><dt>文字用量</dt><dd>{(usage.tokens_in + usage.tokens_out).toLocaleString()} token</dd></div></dl><h3>按用途</h3><Table rows={usage.by_purpose ?? []} rowKey={(row) => row.purpose} empty="暂无调用记录。" columns={[{ key: "purpose", header: "用途", render: (row) => USAGE_PURPOSE_LABELS[row.purpose] ?? row.purpose }, { key: "calls", header: "调用次数", render: (row) => row.calls }, { key: "cost", header: usage.cost_unknown ? "已知费用" : "花费", render: (row) => money(row.cost_usd_micros) }]} /><h3>按内容类型{usage.cost_unknown ? " · 已知费用" : ""}</h3><Table rows={usage.by_modality ?? []} rowKey={(row) => row.modality} empty="暂无调用记录。" columns={[{ key: "modality", header: "内容类型", render: (row) => modalityLabels[row.modality] ?? row.modality }, { key: "cost", header: usage.cost_unknown ? "已知费用" : "花费", render: (row) => money(row.cost_usd_micros) }]} /></>}</QueryState></section>;
+  return <section className="panel"><div className="section-heading"><div><h2>用量与花费</h2></div><Select aria-label="用量统计时段" value={period} options={[{ value: "month", label: "本月" }, { value: "week", label: "最近七天" }, { value: "all", label: "全部时间" }]} onChange={setPeriod} /></div><QueryState q={q}>{(usage) => <><dl className="summary-list"><div><dt>累计花费</dt><dd>{usageCost(usage)}{usage.cost_unknown ? <small> · 部分服务价格未知</small> : null}</dd></div><div><dt>服务调用</dt><dd>{usage.calls.toLocaleString()} 次</dd></div><div><dt>文字用量</dt><dd>{(usage.tokens_in + usage.tokens_out).toLocaleString()} 字符</dd></div></dl><h3>按用途</h3><Table rows={usage.by_purpose ?? []} rowKey={(row) => row.purpose} empty="暂无调用记录。" columns={[{ key: "purpose", header: "用途", render: (row) => USAGE_PURPOSE_LABELS[row.purpose] ?? row.purpose }, { key: "calls", header: "调用次数", render: (row) => row.calls }, { key: "cost", header: usage.cost_unknown ? "已知费用" : "花费", render: (row) => money(row.cost_usd_micros) }]} /><h3>按内容类型{usage.cost_unknown ? " · 已知费用" : ""}</h3><Table rows={usage.by_modality ?? []} rowKey={(row) => row.modality} empty="暂无调用记录。" columns={[{ key: "modality", header: "内容类型", render: (row) => modalityLabels[row.modality] ?? row.modality }, { key: "cost", header: usage.cost_unknown ? "已知费用" : "花费", render: (row) => money(row.cost_usd_micros) }]} /></>}</QueryState></section>;
 }
 
 function DataSection() {

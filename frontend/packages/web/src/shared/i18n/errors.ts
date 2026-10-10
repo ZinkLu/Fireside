@@ -22,7 +22,7 @@ export const errorTexts: Record<string, string> = {
   E_CANDIDATE_DECIDED: "此设定候选已处理，请刷新列表",
   E_CONFLICT_RESOLVED: "此冲突已处理，请刷新列表",
   E_FACT_NOT_CHANNEL_LAYER: "此设定已属于世界",
-  E_PROVIDER_UNAVAILABLE: "无法连接模型服务，请在设置中测试连接",
+  E_PROVIDER_UNAVAILABLE: "无法连接文字服务，请在设置中测试连接",
   E_PROVIDER_REJECTED: "服务拒绝了请求，请在设置中检查服务密钥",
   E_MODEL_OUTPUT_INVALID: "本次生成内容无效，已回滚。请重试",
   E_BUDGET_EXCEEDED: "已达花费上限。请在设置中调整后重试",

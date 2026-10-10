@@ -297,7 +297,8 @@ def checked_extraction(history: dict[str, Any]) -> type[Extraction]:
     validate_history(frozen_history)
 
     class CheckedExtraction(Extraction):
-        model_config = ConfigDict(**Extraction.model_config, title=Extraction.__name__)  # pyrefly: ignore[bad-keyword-argument]
+        # title 先并入再解包：避免「显式 kwarg 与 **dict 可能重复」的键冲突（pyrefly 双模式一致）。
+        model_config = ConfigDict(**{**Extraction.model_config, "title": Extraction.__name__})
 
         @model_validator(mode="after")
         def validate_sources(self) -> Self:
@@ -316,7 +317,7 @@ def checked_judgment(history: dict[str, Any], candidate: dict[str, Any]) -> type
     validate_history(frozen_history)
 
     class CheckedJudgment(Judgment):
-        model_config = ConfigDict(**Judgment.model_config, title=Judgment.__name__)  # pyrefly: ignore[bad-keyword-argument]
+        model_config = ConfigDict(**{**Judgment.model_config, "title": Judgment.__name__})
 
         @model_validator(mode="after")
         def validate_sources(self) -> Self:

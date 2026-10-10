@@ -86,4 +86,4 @@ def as_purpose(value: Purpose | str) -> Purpose:
     except ValueError as exc:
         from fireside_kernel.errors import ValidationError
 
-        raise ValidationError(f"未知的模型用途：{value}", {"reason": "unknown_purpose", "purpose": value}) from exc
+        raise ValidationError(f"未知的用途：{value}", {"reason": "unknown_purpose", "purpose": value}) from exc

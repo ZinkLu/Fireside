@@ -145,7 +145,8 @@ async def preview(
     exports: ExportService = Depends(export_service),
     _: View = Depends(author_view),
 ) -> HTMLResponse:
-    async with write(c):
+    # 只读路径：preview 只读数据库，渲染结果缓存到 job 目录（文件写，不走数据库事务）。
+    async with read(c):
         html = await exports.preview_export(export_id)
     return HTMLResponse(html)
 

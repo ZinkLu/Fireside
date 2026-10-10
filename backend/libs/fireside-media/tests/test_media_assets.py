@@ -137,7 +137,7 @@ async def test_archive_hidden_from_list_and_reupload_reactivates(tmp_path):
     async with w.env.write() as u:
         await w.assets.archive_asset(a.id)
     async with w.env.read() as u:
-        assert (await w.assets.list_assets(w.s.world_id)).items == []
+        assert (await w.assets.list_assets(w.s.world_id)).items == ()
         assert [x.id for x in (await w.assets.list_assets(w.s.world_id, status="archived")).items] == [a.id]
     r = await _upload(w, png_bytes())
     assert not r.created and r.asset.status == "active"

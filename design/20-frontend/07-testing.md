@@ -48,7 +48,7 @@ node --test $(rg --files frontend/packages -g '*.test.mjs')
 
 这些测试不覆盖全部 React 交互或网络生命周期。已有 Playwright 桌面/移动 Chromium 套件与 `frontend/package.json` 的 `test:e2e`、`gen:api`、`check:api` 命令；`contract.typecheck.ts` 的负类型断言随 api-client typecheck 运行。尚无 Vitest、fast-check、Testing Library、msw、Storybook 或全站 axe/Lighthouse 管线。
 
-在 `frontend/` 执行 `FIRESIDE_TEST_ROOT=/private/tmp/fireside-e2e-run pnpm test:e2e` 可运行浏览器回归。fixture 使用独立数据库与离线测试模型；`FIRESIDE_TEST_PORT` 可覆写默认 18765，`CHROMIUM_EXECUTABLE` 可指定本机 Chromium。不能与同端口的另一 fixture 并行运行；截图、trace、构建与原始响应均放 FIRESIDE_TEST_ROOT，默认也是系统临时目录。
+在 `frontend/` 执行 `pnpm test:e2e` 可运行浏览器回归；默认自动创建仓库外的独立系统临时目录，也可用 `FIRESIDE_TEST_ROOT` 显式指定仓库外绝对路径。fixture 使用独立数据库与离线测试模型；`FIRESIDE_TEST_PORT` 可覆写默认 18765，`CHROMIUM_EXECUTABLE` 可指定本机 Chromium。不能与同端口的另一 fixture 并行运行；截图、trace、构建与原始响应均放在该临时目录。
 
 ## 2. 门禁目标与当前差距
 

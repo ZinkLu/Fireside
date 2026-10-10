@@ -7,7 +7,7 @@ import { Link } from "react-router";
 import { useAgentProfiles, useAgentTrace, useAgentTraces } from "../entities/agents";
 import { useSeatNames } from "../entities/stage";
 import { useAgentMutations, useInvokeAgent } from "../features/agentActions";
-import { ModelInput } from "../shared/ui/ModelInput";
+import { ModelInput } from "../features/ModelInput";
 import { ConfirmButton } from "../shared/ui/ConfirmButton";
 import { QueryState } from "../shared/ui/QueryState";
 import { useChannelScope } from "../shared/view/channelScope";
@@ -26,7 +26,7 @@ function ToolCallList({ calls }: { calls: ToolCall[] }) {
       empty="没有调用工具"
       render={(t) => (
         <>
-          {toolLabel(t.name)}{toolLabel(t.name) !== t.name ? `（${t.name}）` : ""}{t.ms ? ` · ${String(t.ms)}ms` : ""}
+          {toolLabel(t.name)}{t.ms ? ` · ${String(t.ms)}ms` : ""}
           {t.error ? ` · 出错：${t.error}` : ""}
           <Collapsible  summary={<>调用参数</>}><pre>{json(t.args ?? {})}</pre></Collapsible>
           {t.result_preview ? <pre>{t.result_preview}</pre> : null}
@@ -52,7 +52,7 @@ function InvokeBox({ channelId, seatId }: { channelId: string; seatId: string })
       </Button>{" "}
       {r ? (
         <div>
-          <p>幕 {r.act_id} · 上下文约 {r.context_tokens} token</p>
+          <p>幕 {r.act_id} · 上下文约 {r.context_tokens} 字符</p>
           <h4>{terms.eventKind.inner_monologue}</h4>
           <Monologues items={r.inner_monologues} />
           <h4>{terms.eventKind.speech}</h4>
@@ -162,7 +162,7 @@ function TraceDetail({ id }: { id: string }) {
         <div>
           {t.error ? <p role="alert">出错：{t.error}</p> : null}
           <p>
-            请求 {t.requests ?? 0} 次 · 输入 {t.tokens_in ?? 0} / 输出 {t.tokens_out ?? 0} token
+            请求 {t.requests ?? 0} 次 · 输入 {t.tokens_in ?? 0} / 输出 {t.tokens_out ?? 0} 字符
             {t.profile_version !== null && t.profile_version !== undefined ? ` · 档案第 ${String(t.profile_version)} 版` : ""}
             {t.run_id ? ` · run ${t.run_id}` : ""}
             {t.act_id ? ` · 幕 ${t.act_id}` : ""}

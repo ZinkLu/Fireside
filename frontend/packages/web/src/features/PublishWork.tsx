@@ -37,7 +37,7 @@ export function PublishWork({ worldId, title, branches = [], acts = [], defaultB
   const reason = kind === "script" && !endAct ? "请先定稿所选故事线的一幕" : !existing && !name.trim() ? "请输入作品名称" : undefined;
   return <section className="panel publication-panel">
     <div className="section-heading"><h2>作品发布</h2><Link to="/works">作品库</Link></div>
-    <p className="muted">版本保存后内容固定，源资料和导出文件的后续变化不会改动它。发布、阅读和取用不调用模型。</p>
+    <p className="muted">版本保存后内容固定，源资料和导出文件的后续变化不会改动它。发布、阅读和取用不产生花费。</p>
     <Collapsible summary="保存作品版本" unmountWhenClosed>
       <div className="stack">
         {allowScript ? <Field label="作品类型" hint={kind === "script" ? "保留截至所选定稿幕的历史；取用后继续下一幕。" : "保留世界初始设定；取用后从第一幕开局。"}><Select value={kind} disabled={publish.isPending} options={[{ value: "script", label: "剧本" }, { value: "module", label: "模组" }]} onChange={(value) => { setKind(value); setWorkId(""); }} /></Field> : <p className="muted">模组保留世界初始设定；取用后从第一幕开局。</p>}

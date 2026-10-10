@@ -64,7 +64,7 @@ def builtin_media_catalog() -> tuple[str, tuple[MediaModelSpec, ...]]:
 def apply_override(base: MediaModelSpec | None, model_id: str, ov: MediaModelOverride) -> MediaModelSpec:
     if base is None:
         if not ov.modality:
-            raise ValidationError(f"新增生成模型需要声明 modality：{model_id}", {"model": model_id})
+            raise ValidationError(f"新增生成服务需要声明类型：{model_id}", {"model": model_id})
         base = MediaModelSpec(
             id=model_id,
             provider=ov.provider or model_id.partition(":")[0],
@@ -132,7 +132,7 @@ class MediaModelCatalog:
         if spec is None:
             logger.warning("unknown media model requested: %s", model_id)
             raise ValidationError(
-                f"生成模型目录里没有这个模型：{model_id}", {"reason": "unknown_model", "model": model_id}
+                f"生成服务目录里没有这一项：{model_id}", {"reason": "unknown_model", "model": model_id}
             )
         return spec
 

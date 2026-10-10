@@ -90,7 +90,7 @@ class _Hosted(BaseService):
     @staticmethod
     def _channel_id(ctx: CallContext) -> ChannelId:
         if ctx.channel_id is None:
-            raise ValidationError("模型调用缺少剧本归因")
+            raise ValidationError("这次调用缺少剧本归因")
         return ctx.channel_id
 
     def _author_lens(self, ctx: CallContext, *, recipient: SeatInfo | None = None) -> RepoAuthorLens | None:

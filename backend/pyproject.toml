@@ -25,7 +25,7 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 module-name = "fireside"
 
-# 新设计的 19 个包位于 libs/；旧 MVP 包（packages/）不再是 workspace 成员。
+# 全部 23 个包位于 libs/；旧 MVP 包（packages/）不再是 workspace 成员。
 [tool.uv.workspace]
 members = ["libs/*"]
 
@@ -98,6 +98,8 @@ project-excludes = [
     "**/migrations",
     "**/build",
     "**/dist",
+    # bench_continuity：逐字 vendor 的研究冻结契约（见 [tool.ruff] 同名豁免注释），不参与类型检查
+    "**/fireside_cli/bench_continuity.py",
 ]
 min-severity = "warn"
 

@@ -74,7 +74,7 @@ uv run pytest tests/test_architecture.py -q
 | Pydantic v2 | DTO、配置、结构化输出 | 领域实体通常用 frozen dataclass；有类型的边界模型按包职责使用 |
 | prek | 本地提交钩子 | 根 `.pre-commit-config.yaml`；Ruff、Pyrefly、前端 ESLint / 类型检查 |
 
-`.github/workflows/verify.yml` 已配置后端、前端、契约漂移、Playwright 与发行安装门禁；远端运行结果单独确认。Hypothesis、schemathesis、覆盖率阈值与多 Python 版本矩阵仍未配置；现有固定种子随机测试不能写成“没有属性测试”。完整目标与缺口见 `17-testing.md`。
+仓库不设远端 CI（2026-10-10 移除）：门禁由 prek 钩子 + 本地验证顺序承担（后端静态与 pytest、前端类型／lint／Node、契约漂移、原型回归、Playwright 与发行安装冒烟，见仓库根 `AGENTS.md`）。Hypothesis、schemathesis、覆盖率阈值与多 Python 版本矩阵仍未配置；现有固定种子随机测试不能写成“没有属性测试”。完整目标与缺口见 `17-testing.md`。
 
 ## 4. 版本与发布
 

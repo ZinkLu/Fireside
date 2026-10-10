@@ -193,7 +193,7 @@ async def test_cancel_while_running_discards_outputs(tmp_path):
     )
     assert out.status == "cancelled" and out.output_asset_ids == ()
     async with w.env.write() as u:
-        assert (await u.media_assets.list(w.s.world_id)).items == []
+        assert (await u.media_assets.list(w.s.world_id)).items == ()
         rep = await w.gc.gc_blobs(dry_run=False)  # 产物 blob 成为孤儿
     assert rep.orphans == 1
 

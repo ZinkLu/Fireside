@@ -73,7 +73,7 @@ design/
 └── 40-delivery/                       ← 交付
     ├── 01-milestones.md               M0–M9 里程碑：范围、退出判据、验证方式
     ├── 02-acceptance-criteria.md      按模块编号的验收标准（Given / When / Then）
-    ├── 03-verification-matrix.md      不变式 × 验证手段；验收项 × 测试类型；CI 门禁
+    ├── 03-verification-matrix.md      不变式 × 验证手段；验收项 × 测试类型；本地门禁
     ├── 04-decisions.md                本设计的决策记录（D-xxx），含被否决的备选
     ├── 05-open-questions.md           待决问题、缺省假设与当前状态
     └── 06-implementation-audit.md     当前实现差距与已知问题
@@ -102,4 +102,4 @@ design/
 
 ## 当前状态与历史边界
 
-[40/06](40-delivery/06-implementation-audit.md)维护当前已完成项及剩余待办，[40/03](40-delivery/03-verification-matrix.md)维护可运行检查。已完成要求在模块文档和验收表中保留为回归标准；不再标作未实现。逐批研究与旧审查移入[交付历史](40-delivery/history/)，其中的旧状态、命令、授权和费用方案均不自动适用于下一次工作。
+[40/06](40-delivery/06-implementation-audit.md)维护当前已完成项及剩余待办，[40/03](40-delivery/03-verification-matrix.md)维护可运行检查。已完成要求在模块文档和验收表中保留为回归标准；不再标作未实现。逐批实验记录与本机会话交接材料不属于设计文档；可复用的结论应整理为实现边界、测试或待办。

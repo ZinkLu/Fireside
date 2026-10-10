@@ -17,6 +17,7 @@ from fireside_server.deps import (
     author_view,
     get_container,
     invite_service,
+    read,
     view_dep,
     view_resolver_service,
     write,
@@ -47,8 +48,11 @@ async def me(
     view: View = Depends(view_dep),
 ) -> dict[str, Any]:
     principal = getattr(request.state, "principal", None)
-    async with write(c):
-        principal = principal or await views.ensure_owner()
+    if principal is None:
+        # 首次访问：创建隐含拥有者需要写事务；此后 /me 全程只读，不再拿写锁。
+        async with write(c):
+            principal = await views.ensure_owner()
+    async with read(c):
         vc = await views.resolve_view(
             principal=principal,
             as_seat=view.seat_id if not view.is_author else None,

@@ -2505,7 +2505,7 @@ export interface components {
             effective_system_prompt: string;
             /**
              * Effective Tools
-             * @description 实际会提供给实例的工具（模板 ⊕ 档案）
+             * @description 实际会提供给角色的工具（模板 ⊕ 档案）
              */
             effective_tools?: string[];
             /** Id */
@@ -3601,7 +3601,7 @@ export interface components {
             effective: components["schemas"]["ModelDefaults"];
             /**
              * Forced
-             * @description 开发 / CI 强制的模型（FIRESIDE_MODEL / llm.model）；设了就压过一切
+             * @description 开发或流水线强制的模型（FIRESIDE_MODEL）；设了就压过一切
              */
             forced?: string | null;
         };

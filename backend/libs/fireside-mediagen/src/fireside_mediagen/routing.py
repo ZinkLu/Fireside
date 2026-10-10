@@ -44,7 +44,7 @@ class MediaRoutingPolicy:
 def _unavailable(model: str, provider: str | None, modality: Modality, reason: str) -> ProviderError:
     return ProviderError(
         ErrorCode.E_PROVIDER_UNAVAILABLE,
-        "没有可用的生成模型：接一个 ComfyUI、放一把钥匙，或使用 test 模型",
+        "没有可用的生成服务：接一个 ComfyUI、放一把钥匙，或使用离线测试提供方",
         provider=provider,
         model=model,
         modality=modality.value,
@@ -107,12 +107,12 @@ class MediaRouter:
         spec = self.catalog.require(model_id)
         if spec.modality != MODALITY_OF[purpose]:
             raise ValidationError(
-                f"模型 {model_id} 不能用于 {purpose.value}",
+                f"所选的 {model_id} 不能用于这个用途",
                 {"reason": "modality_mismatch", "model": model_id, "purpose": purpose.value},
             )
         if not supports(spec, purpose):
             raise ValidationError(
-                f"模型 {model_id} 不能用于 {purpose.value}",
+                f"所选的 {model_id} 不能用于这个用途",
                 {"reason": "capability_mismatch", "model": model_id, "purpose": purpose.value},
             )
         av = self.catalog.availability(spec)

@@ -40,7 +40,7 @@
 | 持久化 | SQLite（单文件、WAL）+ FTS5，SQLAlchemy 2 异步 ORM + Alembic；已知候选先过滤，再走 FTS5/BM25 或可选 sqlite-vec KNN；扩展缺失时回退内存余弦 | 仅 `fireside-store` |
 | 模型调用 | 自有网关抽象，适配 Anthropic / OpenAI / OpenAI 兼容端点（Ollama、LM Studio、vLLM、llama.cpp） | 仅 `fireside-llm` 的适配器 |
 | 前端 | TypeScript、React 18+、Vite、`pnpm` workspace、TanStack Query、React Router；视角状态用 `useSyncExternalStore`，页面状态用 React / sessionStorage | `web` 应用内部 |
-| 契约同步 | 服务端 OpenAPI → generated.ts + openapi-fetch 类型化客户端；pnpm check:api 校验快照与生成差异，已接入 CI | `api-client` |
+| 契约同步 | 服务端 OpenAPI → generated.ts + openapi-fetch 类型化客户端；pnpm check:api 校验快照与生成差异，提交前本地校验 | `api-client` |
 | 分发 | 发行构建把前端嵌入 fireside-server wheel，安装后单命令启动；开发可用双进程或 `static_dir`；桌面壳（Tauri）P2 | `server` / `cli` / `desktop` |
 
 当前本地作品发布、固定版本、阅读和独立取用已实现，见 `30-contracts/05-publications.md`。Foundry 集成及其客户端验收不在本轮范围。工程实现与模型质量分别验收，当前剩余质量项见 `40-delivery/06-implementation-audit.md`。

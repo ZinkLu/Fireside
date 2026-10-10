@@ -1,3 +1,4 @@
+// glossary-exception: 画风编辑器选择生成服务，允许出现模型显示名（06-glossary §7 例外 4）。
 import type { ModelSpec, StylePreset } from "@fireside/api-client";
 import { Button, Dialog, Field, MultiCheck, Select, TextArea, TextInput, Collapsible } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";

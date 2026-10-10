@@ -361,7 +361,7 @@ class MediaGateway:
         self, req: GenerationRequest, purpose: MediaPurpose, spec: MediaModelSpec, modality: Modality
     ) -> tuple[GenerationRequest, dict[str, Any]]:
         if spec.modality != modality:
-            raise ValidationError("模型与用途的模态不一致", {"reason": "modality_mismatch", "model": spec.id})
+            raise ValidationError("所选服务不能用于这个用途", {"reason": "modality_mismatch", "model": spec.id})
         opts = validate_options(spec, req.options)
         count = max(1, min(req.count, spec.max_count))
         if count != req.count:
@@ -369,7 +369,7 @@ class MediaGateway:
         prompt = req.prompt
         if req.references:
             if "image_to_image" not in spec.capabilities:
-                raise ValidationError("这个模型不支持参考图", {"reason": "references_unsupported", "model": spec.id})
+                raise ValidationError("所选服务不支持参考图", {"reason": "references_unsupported", "model": spec.id})
             limit = int(self.config.limits.max_reference_mb * 1024 * 1024)
             if any(len(r.data) > limit for r in req.references):
                 raise ValidationError(

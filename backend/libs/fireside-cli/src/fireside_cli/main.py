@@ -47,7 +47,7 @@ media_app = typer.Typer(help="素材：清理与检查")
 openapi_app = typer.Typer(help="OpenAPI 文档")
 config_app = typer.Typer(help="配置")
 bench_app = typer.Typer(help="地基验证台（只给观测值）")
-agents_app = typer.Typer(help="Agent 实例：档案、试调用、调用记录（20-agents.md）")
+agents_app = typer.Typer(help="Agent 档案：试调用、调用记录（20-agents.md）")
 for sub, name in (
     (db_app, "db"),
     (export_app, "export"),
@@ -185,7 +185,7 @@ def demo(
     no_open: bool = typer.Option(False, "--no-open"),
     fresh: bool = typer.Option(False, "--fresh"),
 ) -> None:
-    """安装示例世界并启动；没有任何可用提供方时自动改用离线测试模型（AC-CLI-03）。"""
+    """安装示例世界并启动；没有任何可用提供方时自动改用离线测试提供方（AC-CLI-03）。"""
     from fireside_llm import CallContext
     from fireside_server.composition import CompositionService
 
@@ -193,7 +193,7 @@ def demo(
     try:
         _container().gateway.resolve_model("actor_turn", CallContext())
     except Exception:  # noqa: BLE001
-        typer.echo("没有可用的模型钥匙：使用离线测试模型（占位演出）。加一把钥匙或接本地模型即可真演。")
+        typer.echo("没有可用的钥匙：使用离线测试提供方（占位演出）。加一把钥匙或接本地端点即可真演。")
         use_test = True
 
     async def body() -> tuple[InstalledSample, bool]:
@@ -489,7 +489,7 @@ def openapi_export(out: Path = typer.Option(Path("openapi.json"), "--out")) -> N
 # ------------------------------------------------------------------ agents
 @agents_app.command("list")
 def agents_list(channel_id: str) -> None:
-    """列出一部剧本里每个 Agent 实例的有效档案。"""
+    """列出一部剧本里每个 Agent 的有效档案。"""
     from fireside_agents.application import AgentProfileService
 
     async def body() -> list[AgentProfile]:
@@ -518,7 +518,7 @@ def agents_invoke(
     seat: str = typer.Option(..., "--seat", help="角色席位 id"),
     act: str | None = typer.Option(None, "--act", help="缺省 = 正传草稿幕（没有则最新一幕）"),
 ) -> None:
-    """试调用：让该席位的实例在一幕上跑一回合，不落事件，只写调用记录。"""
+    """试调用：让该席位在一幕上跑一回合，不落事件，只写调用记录。"""
     from fireside_rehearsal.application import RehearsalPreviewService
     from fireside_server.routers.agents import _default_act
     from fireside_timeline.application import TimelineService
@@ -617,7 +617,7 @@ def bench_foundation(
     from fireside_cli.bench import run_foundation
 
     if (_settings().llm.model or "") == "test" and not allow_test:
-        typer.echo("bench 需要真实模型；流水线自检请加 --allow-test", err=True)
+        typer.echo("bench 需要真实提供方；流水线自检请加 --allow-test", err=True)
         raise typer.Exit(EXIT_USAGE)
 
     async def body() -> dict[str, Any]:
@@ -643,7 +643,7 @@ def _single_bench(
     from fireside_cli.bench import run_bench
 
     if (_settings().llm.model or "") == "test" and not allow_test:
-        typer.echo("bench 需要真实模型；流水线自检请加 --allow-test", err=True)
+        typer.echo("bench 需要真实提供方；流水线自检请加 --allow-test", err=True)
         raise typer.Exit(EXIT_USAGE)
 
     async def body() -> dict[str, Any]:
@@ -684,7 +684,7 @@ def bench_context_growth(
     allow_test: bool = typer.Option(False, "--allow-test"),
     yes: bool = typer.Option(False, "--yes"),
 ) -> None:
-    """固定方向序列的输入 tokens、hydration 截断与上下文窗口。"""
+    """固定方向序列的输入规模、长文截断与可用窗口。"""
     _single_bench("context-growth", sample, acts, budget_usd, out, allow_test, yes)
 
 
@@ -697,5 +697,5 @@ def bench_hydration_fidelity(
     allow_test: bool = typer.Option(False, "--allow-test"),
     yes: bool = typer.Option(False, "--yes"),
 ) -> None:
-    """同一固定方向：逐回合 hydrate 与完整可见对话的逐幕结构化状态对照。"""
+    """同一固定方向：逐回合增量恢复与完整可见对话的逐幕结构化状态对照。"""
     _single_bench("hydration-fidelity", sample, acts, budget_usd, out, allow_test, yes)

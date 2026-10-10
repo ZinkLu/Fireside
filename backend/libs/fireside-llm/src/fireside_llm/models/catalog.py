@@ -111,7 +111,7 @@ class ModelCatalog:
         spec = self.get(model_id) or self._ad_hoc(model_id)
         if spec is None:
             logger.warning("unknown model id requested: %s", model_id)
-            raise ValidationError(f"认不出这个模型：{model_id}", {"reason": "unknown_model", "model": model_id})
+            raise ValidationError(f"认不出这一项：{model_id}", {"reason": "unknown_model", "model": model_id})
         return spec
 
     def _ad_hoc(self, model_id: str) -> ModelSpec | None:

@@ -332,7 +332,7 @@ class SqlMediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
         if ids is not None:
             id_list = list(ids)
             if not id_list:
-                return Page([], None)
+                return Page(items=(), next_cursor=None)
             conds.append(_E.id.in_(id_list))
         after = decode_cursor(cursor, "med")
         if after:

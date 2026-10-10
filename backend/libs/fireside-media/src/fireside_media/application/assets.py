@@ -260,7 +260,7 @@ class MediaAssetService(BaseService):
             world_id, kind=kind, role=role, status=status, bound_to=target, q=q, ids=ids, cursor=cursor, limit=limit
         )
         if view.restricted:
-            page = Page(items=[a.redacted() for a in page.items], next_cursor=page.next_cursor)
+            page = Page(items=tuple(a.redacted() for a in page.items), next_cursor=page.next_cursor)
         logger.debug("list_assets world=%s restricted=%s → %d", world_id, view.restricted, len(page.items))
         return page
 

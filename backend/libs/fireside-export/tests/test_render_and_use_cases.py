@@ -140,6 +140,14 @@ async def test_zero_model_calls_when_polish_off(played, store, gateway_cls):
     assert gw.calls == []
 
 
+def test_provenance_note_passes_glossary():
+    """T-EXP-12 的补充：JSON 交换文档里的出处说明也是用户可读文案，过禁用词表。"""
+    from fireside_export.application.projections import provenance_note
+
+    assert not find_forbidden(provenance_note(True))
+    assert not find_forbidden(provenance_note(False))
+
+
 async def test_polish_on_uses_render_prose_and_keeps_anchors(played, store, gateway_cls):
     p = played
 

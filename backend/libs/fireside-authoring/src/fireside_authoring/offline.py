@@ -19,7 +19,7 @@ from fireside_authoring.domain.model import AuthoringOutput, Citation, Generatio
 
 logger = logging.getLogger(__name__)
 
-_NOTICE = "离线测试模型的内容仅供功能验证。"
+_NOTICE = "离线测试提供方的内容仅供功能验证。"
 _ENTRY_NAMES = {
     "character": "巡行者",
     "place": "边境驿站",

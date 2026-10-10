@@ -27,7 +27,7 @@ export function useModelDefaults() {
   const c = useClient();
   return useQuery({ queryKey: qk.settings("model-defaults"), queryFn: async () => {
     const result = await c.typed.GET("/api/v1/settings/model-defaults");
-    if (!result.data) throw new Error("缺少模型设置响应");
+    if (!result.data) throw new Error("设置接口没有返回缺省配置");
     return result.data;
   } });
 }

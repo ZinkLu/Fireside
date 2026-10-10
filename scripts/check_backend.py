@@ -12,10 +12,14 @@ BACKEND = ROOT / "backend"
 
 
 def main() -> None:
+    # 与 backend/pyproject.toml 的 [tool.pyrefly].project-excludes 保持一致：
+    # 显式传文件会绕过 project-excludes，vendored 冻结契约在这里再排除一次。
+    excluded = {"bench_continuity.py"}
     sources = sorted(
         str(path.relative_to(BACKEND))
         for path in (BACKEND / "libs").glob("*/src/**/*.py")
         if not {"migrations", "versions", "__pycache__"}.intersection(path.parts)
+        and path.name not in excluded
     )
     if not sources:
         raise SystemExit("No backend source files found")

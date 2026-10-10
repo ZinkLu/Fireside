@@ -71,7 +71,7 @@ class RehearsalPreviewService(BaseService):
         if seat is None:
             raise NotFound("seat", seat_id)
         if seat.role != "character":
-            raise ValidationError("驱动席没有角色实例", {"seat_id": seat_id})
+            raise ValidationError("驱动席没有角色档案", {"seat_id": seat_id})
         act = await self.acts.get(act_id)
         if act is None or act.channel_id != seat.channel_id:
             raise NotFound("act", act_id)

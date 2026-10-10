@@ -396,7 +396,7 @@ async def run_bench(  # noqa: C901 - 四种流程共享序列、预算、观测�
     if budget_usd_micros is not None and budget_usd_micros < 0:
         raise ValidationError("预算不能为负数")
     if not confirm:
-        raise PreconditionFailed(ErrorCode.E_VALIDATION, "bench 会安装隔离示例并按预算调用模型；确认请加 --yes")
+        raise PreconditionFailed(ErrorCode.E_VALIDATION, "bench 会安装隔离示例并按预算调用生成服务；确认请加 --yes")
     started = c.clock.now().isoformat()
     ids = await _prepare(c, sample)
     channel_ids = [ChannelId(ids.channel_id)]

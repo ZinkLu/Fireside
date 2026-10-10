@@ -40,7 +40,7 @@ repos:
         pass_filenames: true
         args: [--config, backend/pyproject.toml]
         files: ^backend/libs/.*\.py$
-        exclude: ^backend/.*/(tests|migrations|schema/versions|scripts)/.*\.py$
+        exclude: ^backend/.*/(tests|migrations|schema/versions|scripts)/.*\.py$|^backend/libs/fireside-cli/src/fireside_cli/bench_continuity\.py$
 
   - repo: local
     hooks:

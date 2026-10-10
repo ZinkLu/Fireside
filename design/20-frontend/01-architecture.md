@@ -87,7 +87,7 @@ QueryClientProvider
 
 ## 6. 文案、错误与主题
 
-中文术语来自 `@fireside/domain/terms`，错误映射在 `shared/i18n/errors.ts`；很多界面文案仍直接写在 TSX，未引入 i18next，也无禁用词扫描门禁。用户提供的世界简介和正文属于内容，不按界面文案删减。
+中文术语来自 `@fireside/domain/terms`，错误映射在 `shared/i18n/errors.ts`；很多界面文案仍直接写在 TSX，未引入 i18next。界面文案禁用词扫描由 `web/src/glossaryScan.test.mjs` 守护（词表直接解析 `00-foundation/06-glossary.md` §7）。用户提供的世界简介和正文属于内容，不按界面文案删减。
 
 主题以 [08-story-themes.md](08-story-themes.md) 为准：JSON ThemeSpec 经 renderer 计算 CSS 语义变量，组件不接收任意 CSS。旧 study/atlas/theatre 六组映射不再是当前架构。
 

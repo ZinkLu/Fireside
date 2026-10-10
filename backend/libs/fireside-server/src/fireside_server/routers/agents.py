@@ -69,7 +69,7 @@ class AgentProfileDto(BaseModel):
     style: str = ""
     instructions: str = ""
     tools: list[str] = Field(default_factory=list, description="档案里写的工具；空 = 角色缺省")
-    effective_tools: list[str] = Field(default_factory=list, description="实际会提供给实例的工具（模板 ⊕ 档案）")
+    effective_tools: list[str] = Field(default_factory=list, description="实际会提供给角色的工具（模板 ⊕ 档案）")
     monologue: MonologuePolicyDto
     max_tool_calls: int
     model: str | None = Field(None, description="本剧本覆盖的模型；null = 跟角色模板")
