@@ -18,5 +18,6 @@ Fireside 的展示组件库。**这个包是 PRD §17.1 硬约束的落实点**�
      `web` 里一律用 `TextInput` 等组件
    - `web` 中的按钮、折叠区、弹窗、音频播放器一律使用 `Button`、`Collapsible`、`Dialog` / `Drawer`、`AudioPlayer`
    - 选项用 `Select` / `Combobox`，复选与单选用 `Checkbox` / `MultiCheck` / `RadioGroup`，文件、颜色、范围分别用 `FilePicker`、`ColorInput`、`RangeInput`
+   - 选项组（`MultiCheck`、`RadioGroup` 或含多个控件的组合选择器）放进 `Field` 时传 `group`：以 role=group 命名，避免外层 label 把标签文字的点击转给第一个选项
    - 底层 HTML 控件只在本包内部使用，统一绘制外观并保留键盘与辅助技术支持；页面的标题、段落、链接、表格等继续使用语义 HTML
    - ESLint 检查 `web` 的裸交互标签与浏览器确认框，避免新增页面绕过组件规范

@@ -38,7 +38,7 @@ export function ChannelTopBar() {
     <div className="channel-heading"><nav aria-label="面包屑">{canSee(viewMode, "study") ? <><Link to="/">书房</Link><Icon name="chevron" size={11} /></> : null}{world && world.name !== channel?.title ? <><span>{world.name}</span><Icon name="chevron" size={11} /></> : null}<strong>{channel?.title ?? "正在打开剧本…"}</strong></nav><div className="channel-meta">{showUsage ? <span>{terms.usageTotal} {usageCost(usage)}</span> : null}<span className="badge">{viewMode.kind === "author" ? terms.authorView : `${viewMode.displayName} · 角色视图`}</span></div></div>
     <nav className="channel-nav" aria-label="剧本内导航">
       {PRIMARY_NAV.filter(visible).map((item) => <NavLink key={item.to} end to={destination(item.to)}>{item.label}</NavLink>)}
-      {availableTools.length ? <Button className={`channel-tools-toggle${activeTool ? " active" : ""}`} aria-expanded={toolsOpen} aria-controls={toolsId} onClick={() => { setExpandedPath(toolsOpen ? null : location.pathname); }}>{activeTool?.label ?? "更多工具"}<Icon name="chevron" size={13} /></Button> : null}
+      {availableTools.length ? <Button className={`channel-tools-toggle${activeTool ? " active" : ""}`} aria-expanded={toolsOpen} aria-controls={toolsId} onClick={() => { setExpandedPath(toolsOpen ? null : location.pathname); }}>{activeTool?.label ?? "更多工具"}<Icon name="chevron" size={13} className="fs-disclosure-icon" /></Button> : null}
     </nav>
     <nav id={toolsId} className="channel-tools" aria-label="剧本辅助工具" hidden={!toolsOpen}>{availableTools.map((item) => <NavLink key={item.to} end to={destination(item.to)} onClick={() => { setExpandedPath(null); }}>{item.label}</NavLink>)}</nav>
   </header>;

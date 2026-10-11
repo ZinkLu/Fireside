@@ -18,7 +18,7 @@ export function DirectionSuggest({ actId, onPick }: { actId: string; onPick: (te
   const [axis, setAxis] = useState("information");
   const suggest = useAction(() => c.POST<DirectionSuggestions>(`/acts/${actId}/directions/suggest`, { body: { axis } }));
   return (
-    <Collapsible className="direction-suggestions" summary={<>方向建议</>}><div className="toolbar">
+    <Collapsible className="direction-suggestions" summary="方向建议"><div className="toolbar">
       <Select aria-label="分歧轴" value={axis} options={AXES} onChange={setAxis} />{" "}
       <Button loading={suggest.isPending} onClick={() => { suggest.mutate(); }}>生成建议</Button>
       </div>

@@ -6,8 +6,8 @@ import { useState } from "react";
 import { useClient } from "../shared/api/client";
 import { useMediaUrl } from "../shared/api/useMediaUrl";
 import { useAction } from "../shared/api/useAction";
+import { ExternalLink } from "../shared/ui/ExternalLink";
 import { QueryState } from "../shared/ui/QueryState";
-import { Icon } from "../shared/ui/Icon";
 
 const SLOTS = [
   { value: "cover", label: "封面" }, { value: "scene", label: "场景图" }, { value: "gallery", label: "图集" },
@@ -52,7 +52,7 @@ export function BindMediaForm({ worldId, asset, entities }: { worldId: string; a
 function MediaContentLink({ assetId }: { assetId: string }) {
   const [requested, setRequested] = useState(false);
   const media = useMediaUrl(`/media/${assetId}/content`, requested);
-  if (media.url) return <a href={media.url} target="_blank" rel="noreferrer" title="在新标签页打开">打开素材 <Icon name="arrow" size={14} style={{ transform: "rotate(-45deg)", verticalAlign: "middle" }} /></a>;
+  if (media.url) return <ExternalLink href={media.url}>打开素材</ExternalLink>;
   if (media.error) return <small role="alert">{media.error}，请刷新后重试。</small>;
   return <Button loading={media.isLoading} onClick={() => { setRequested(true); }}>预览素材</Button>;
 }
@@ -76,7 +76,7 @@ export function BindingsList({ worldId, target, label }: { worldId: string; targ
           <>
             {SLOTS.find((s) => s.value === b.slot)?.label ?? b.slot}：
             <MediaContentLink assetId={b.asset_id} />{" "}
-            <Button onClick={() => { unbind.mutate(b.id); }}>取下</Button>
+            <Button loading={unbind.isPending && unbind.variables === b.id} onClick={() => { unbind.mutate(b.id); }}>取下</Button>
           </>
         )}
       />}</QueryState>

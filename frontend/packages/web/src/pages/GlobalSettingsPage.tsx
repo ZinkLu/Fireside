@@ -1,10 +1,10 @@
-import { supportsMediaPurpose } from "../features/mediaModelOptions";
 // glossary-exception: 本页允许出现"模型"（06-glossary §7 登记的例外）。
 import type { AgentLoopDto, AgentTemplateDto, HarnessSettings, ModelDefaults, ModelDefaultsOut, Preferences, ProviderTestResult, ProviderView } from "@fireside/api-client";
 import { AGENT_TOOLS_BY_ROLE, terms } from "@fireside/domain";
 import { Badge, Banner, Button, Field, FilePicker, List, MultiCheck, Select, Table, TextArea, TextInput, Toggle, Collapsible } from "@fireside/ui";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import { supportsMediaPurpose } from "../features/mediaModelOptions";
 import { useMoney } from "../entities/money";
 import { useAgentLoops, useAgentTemplates } from "../entities/agents";
 import { useDoctor, useGlobalUsage, useMediaRouting, useModelDefaults, useModels, usePreferences, useProviders, useSettingsMediaModels, type MediaRoutingSettings } from "../entities/settings";
@@ -16,6 +16,7 @@ import { errorText } from "../shared/i18n/errors";
 import { ModelInput } from "../features/ModelInput";
 import { ConfirmButton } from "../shared/ui/ConfirmButton";
 import { QueryState } from "../shared/ui/QueryState";
+import { SectionNav } from "../shared/ui/SectionNav";
 import { useDraft } from "../shared/ui/useDraft";
 
 type Section = "keys" | "models" | "agents" | "appearance" | "usage" | "data";
@@ -35,7 +36,7 @@ function ProviderRow({ p }: { p: ProviderView }) {
   const test = useAction(() => c.POST<ProviderTestResult>(`/settings/providers/${encodeURIComponent(p.name)}/test`, { query: { kind: p.kinds?.length === 1 ? p.kinds[0] : undefined } }), { invalidate: [qk.models(), ["mediaModels"]], onSuccess: setResult });
   return <article className="settings-section provider-row">
     <div className="section-heading"><div><h3>{p.name}</h3><small className="muted">{p.has_key ? p.key_masked : p.kind === "comfyui" || p.kind === "openai_compatible" ? "本地 / 兼容服务，可无需钥匙" : "尚未配置钥匙"}</small></div><div className="toolbar">{p.kinds?.map((kind) => <Badge key={kind}>{kind === "text" ? "文字" : "画与音"}</Badge>)}<Button loading={test.isPending} title="测试已保存的配置" onClick={() => { test.mutate(); }}>测试连接</Button></div></div>
-    <Collapsible summary={<>配置服务地址与钥匙</>}><div className="form-grid"><Field label="服务地址"><TextInput value={baseUrl} onChange={setBaseUrl} placeholder="https://…" /></Field><Field label="更新钥匙" hint="留空会保留当前钥匙；保存后只显示掩码。"><TextInput type="password" value={key} onChange={setKey} autoComplete="new-password" placeholder="粘贴 API Key" /></Field></div><Button className="button-primary" loading={put.isPending} onClick={() => { put.mutate(); }}>保存服务配置</Button></Collapsible>
+    <Collapsible summary="配置服务地址与钥匙"><div className="form-grid"><Field label="服务地址"><TextInput value={baseUrl} onChange={setBaseUrl} placeholder="https://…" /></Field><Field label="更新钥匙" hint="留空会保留当前钥匙；保存后只显示掩码。"><TextInput type="password" value={key} onChange={setKey} autoComplete="new-password" placeholder="粘贴 API Key" /></Field></div><Button className="button-primary" loading={put.isPending} onClick={() => { put.mutate(); }}>保存服务配置</Button></Collapsible>
     {result ? <p className="muted" role="status">{result.results ? Object.entries(result.results).map(([kind, availability]) => `${kind === "text" ? "文字" : "画与音"}：${availability.ok ? `连接正常${typeof availability.latency_ms === "number" ? ` · ${String(availability.latency_ms)} 毫秒` : ""}` : "暂不可用，请检查服务地址与钥匙"}`).join("；") : result.ok ? `连接正常${result.latency_ms === undefined ? "" : ` · ${String(result.latency_ms)} 毫秒`}` : `暂不可用 · ${result.detail ?? "请检查服务地址与钥匙"}`}</p> : null}
     {test.isError ? <Banner tone="danger">{errorText(test.error)}</Banner> : null}
   </article>;
@@ -104,7 +105,7 @@ function MediaRoutingSection() {
   const models = useSettingsMediaModels();
   const [draft, setDraft] = useDraft<MediaRoutingSettings | null>(q.data ?? null);
   const save = useAction(() => c.PUT("/settings/media-routing", { body: draft ? { ...draft, fallbacks: Object.fromEntries(Object.entries(draft.fallbacks).map(([model, fallbacks]) => [model, fallbacks.filter(Boolean)])) } : null }), { invalidate: [["settings", "media-routing"]], successText: "画与音的模型选择已保存" });
-  return <section className="panel"><h2>画与音</h2><p className="muted">为不同用途选择合适的模型，留空时自动选择可用服务。</p><QueryState q={q}>{() => draft ? <QueryState q={models}>{(catalog) => <><div className="form-grid">{MEDIA_PURPOSES.map((purpose) => <Field key={purpose.key} label={purpose.label}><Select value={draft.purpose_model[purpose.key] ?? ""} placeholder="自动选择" options={catalog.filter((m) => supportsMediaPurpose(m, purpose.key) || m.id === draft.purpose_model[purpose.key]).map((m) => ({ value: m.id, label: `${m.id}${m.local ? " · 本地" : ""}${m.availability?.ok === false ? " · 暂不可用" : ""}`, disabled: m.availability?.ok === false && m.id !== draft.purpose_model[purpose.key] }))} onChange={(value) => { const next = Object.fromEntries(Object.entries({ ...draft.purpose_model, [purpose.key]: value }).filter(([, model]) => model)); setDraft({ ...draft, purpose_model: next }); }} /></Field>)}</div><Toggle checked={draft.prefer_local} onChange={(value) => { setDraft({ ...draft, prefer_local: value }); }} label="自动选择时优先使用本地服务" /><Collapsible  summary={<>备用模型</>}><p className="muted">主要服务不可用时，按填写顺序尝试备用模型。多个名称用逗号分隔。</p><div className="form-grid">{catalog.map((model) => <Field key={model.id} label={model.id}><TextInput value={(draft.fallbacks[model.id] ?? []).join(", ")} placeholder="provider:model, provider:model" onChange={(value) => { setDraft({ ...draft, fallbacks: { ...draft.fallbacks, [model.id]: value.split(",").map((v) => v.trim()) } }); }} /></Field>)}</div></Collapsible><p><Button className="button-primary" loading={save.isPending} onClick={() => { save.mutate(); }}>保存画与音设置</Button></p></>}</QueryState> : null}</QueryState></section>;
+  return <section className="panel"><h2>画与音</h2><p className="muted">为不同用途选择合适的模型，留空时自动选择可用服务。</p><QueryState q={q}>{() => draft ? <QueryState q={models}>{(catalog) => <><div className="form-grid">{MEDIA_PURPOSES.map((purpose) => <Field key={purpose.key} label={purpose.label}><Select value={draft.purpose_model[purpose.key] ?? ""} placeholder="自动选择" options={catalog.filter((m) => supportsMediaPurpose(m, purpose.key) || m.id === draft.purpose_model[purpose.key]).map((m) => ({ value: m.id, label: `${m.id}${m.local ? " · 本地" : ""}${m.availability?.ok === false ? " · 暂不可用" : ""}`, disabled: m.availability?.ok === false && m.id !== draft.purpose_model[purpose.key] }))} onChange={(value) => { const next = Object.fromEntries(Object.entries({ ...draft.purpose_model, [purpose.key]: value }).filter(([, model]) => model)); setDraft({ ...draft, purpose_model: next }); }} /></Field>)}</div><Toggle checked={draft.prefer_local} onChange={(value) => { setDraft({ ...draft, prefer_local: value }); }} label="自动选择时优先使用本地服务" /><Collapsible summary="备用模型"><p className="muted">主要服务不可用时，按填写顺序尝试备用模型。多个名称用逗号分隔。</p><div className="form-grid">{catalog.map((model) => <Field key={model.id} label={model.id}><TextInput value={(draft.fallbacks[model.id] ?? []).join(", ")} placeholder="provider:model, provider:model" onChange={(value) => { setDraft({ ...draft, fallbacks: { ...draft.fallbacks, [model.id]: value.split(",").map((v) => v.trim()) } }); }} /></Field>)}</div></Collapsible><p><Button className="button-primary" loading={save.isPending} onClick={() => { save.mutate(); }}>保存画与音设置</Button></p></>}</QueryState> : null}</QueryState></section>;
 }
 
 function ModelsSection() {
@@ -186,38 +187,37 @@ function TemplateEditor({ t, loops }: { t: AgentTemplateDto; loops: AgentLoopDto
         <TextArea value={systemPrompt} onChange={setSystemPrompt} rows={6} maxLength={8000} placeholder="为这个角色类型写下共同遵循的创作要求。" />
       </Field>
       {allowed.length ? (
-        <Field label="默认工具" hint={`不勾选时使用内置工具：${t.effective_tools.map(toolLabel).join("、") || "无"}`}>
+        <Field group label="默认工具" hint={`不勾选时使用内置工具：${t.effective_tools.map(toolLabel).join("、") || "无"}`}>
           <MultiCheck options={allowed.map((x) => ({ value: x, label: toolLabel(x) }))} value={tools} onChange={setTools} />
         </Field>
       ) : null}
-      {t.role !== "authoring_assistant" ? <Collapsible summary={<>pydantic-ai 上下文处理</>}>
-
+      {t.role !== "authoring_assistant" ? <Collapsible summary="pydantic-ai 上下文处理">
         <div className="stack">
-        <p className="muted">这些设置只由 pydantic-ai 运行引擎使用。</p>
-        <Toggle checked={skills} onChange={setSkills} label={terms.harness.skills} description="先加载名称与说明，使用时再读取完整内容。" />
-        {skills && t.skills_available.length ? (
-          <div>
-            <Toggle
-              checked={skillNames === null}
-              onChange={(all) => { setSkillNames(all ? null : t.skills_available.map((x) => x.name)); }}
-              label="允许使用全部技能"
-            />
-            {skillNames !== null ? (
-              <MultiCheck
-                options={t.skills_available.map((x) => ({ value: x.name, label: `${x.name}（${x.description}${x.source === "builtin" ? "" : ` · ${x.source}`}）` }))}
-                value={skillNames}
-                onChange={setSkillNames}
+          <p className="muted">这些设置只由 pydantic-ai 运行引擎使用。</p>
+          <Toggle checked={skills} onChange={setSkills} label={terms.harness.skills} description="先加载名称与说明，使用时再读取完整内容。" />
+          {skills && t.skills_available.length ? (
+            <div>
+              <Toggle
+                checked={skillNames === null}
+                onChange={(all) => { setSkillNames(all ? null : t.skills_available.map((x) => x.name)); }}
+                label="允许使用全部技能"
               />
-            ) : null}
-          </div>
-        ) : null}
-        <div><Toggle checked={spill} onChange={setSpill} label={terms.harness.spill} description="完整工具结果单独保存，上下文保留预览，可按需读取。" /></div>
-        <div><Toggle checked={compact} onChange={setCompact} label={terms.harness.compact} description="先移除较早的工具结果；仍超过限制时生成摘要。" /></div>
-        {HARNESS_NUMS.filter((x) => flags[x.on]).map((x) => (
-          <Field key={x.key} label={x.label} hint={x.hint}>
-            <TextInput type="number" step={x.step} value={nums[x.key]} onChange={(v) => { setNums({ ...nums, [x.key]: v }); }} />
-          </Field>
-        ))}
+              {skillNames !== null ? (
+                <MultiCheck
+                  options={t.skills_available.map((x) => ({ value: x.name, label: `${x.name}（${x.description}${x.source === "builtin" ? "" : ` · ${x.source}`}）` }))}
+                  value={skillNames}
+                  onChange={setSkillNames}
+                />
+              ) : null}
+            </div>
+          ) : null}
+          <div><Toggle checked={spill} onChange={setSpill} label={terms.harness.spill} description="完整工具结果单独保存，上下文保留预览，可按需读取。" /></div>
+          <div><Toggle checked={compact} onChange={setCompact} label={terms.harness.compact} description="先移除较早的工具结果；仍超过限制时生成摘要。" /></div>
+          {HARNESS_NUMS.filter((x) => flags[x.on]).map((x) => (
+            <Field key={x.key} label={x.label} hint={x.hint}>
+              <TextInput type="number" step={x.step} value={nums[x.key]} onChange={(v) => { setNums({ ...nums, [x.key]: v }); }} />
+            </Field>
+          ))}
         </div>
       </Collapsible> : null}
       <p>
@@ -247,7 +247,7 @@ function AppearanceSection() {
   const upload = useAction((file: File) => c.upload<{ id: string }>("/media", file, { title: "个人头像" }), { onSuccess: (asset) => { if (p) setP({ ...p, avatar_ref: asset.id }); }, successText: "头像已上传，保存偏好后生效" });
   if (!p) return <QueryState q={q}>{() => null}</QueryState>;
   const validRate = typeof p.fx_rate === "number" && Number.isFinite(p.fx_rate) && p.fx_rate > 0;
-  return <section className="panel"><h2>个人偏好</h2><div className="form-grid"><Field label="显示名称"><TextInput value={p.display_name ?? ""} onChange={(v) => { setP({ ...p, display_name: v }); }} placeholder="显示名称" /></Field><Field label="个人头像" hint="上传后点击保存，应用新的头像。"><FilePicker label="上传个人头像" accept="image/png,image/jpeg,image/webp" disabled={upload.isPending} hint="PNG / JPG / WebP" onChange={(file) => { if (file) upload.mutate(file); }} />{p.avatar_ref ? <img src={c.url(`/media/${p.avatar_ref}/content`, { variant: "thumb" })} alt="当前选择的个人头像" width={56} height={56} style={{ borderRadius: "50%", objectFit: "cover" }} /> : null}{p.avatar_ref ? <Button onClick={() => { setP({ ...p, avatar_ref: null }); }}>移除头像</Button> : null}</Field></div><Field label="显示主题"><Select value={p.theme ?? "system"} options={[{ value: "system", label: "跟随系统" }, { value: "light", label: "浅色" }, { value: "dark", label: "深色" }]} onChange={(theme) => { setP({ ...p, theme }); }} /></Field><h3>货币与语言</h3><div className="form-grid"><Field label="显示货币"><Select value={p.currency} options={[{ value: "CNY", label: "人民币 · CNY" }, { value: "USD", label: "美元 · USD" }]} onChange={(v) => { setP({ ...p, currency: v }); }} /></Field><Field label="美元换算汇率" hint="手动设置：1 美元对应多少人民币。"><TextInput type="number" min="0.0001" step="0.01" value={String(p.fx_rate ?? "")} onChange={(value) => { setP({ ...p, fx_rate: value ? Number(value) : null }); }} /></Field><Field label="界面语言"><Select value={p.language ?? "zh-CN"} options={[{ value: "zh-CN", label: "简体中文" }]} onChange={(v) => { setP({ ...p, language: v }); }} /></Field></div><div className="toolbar"><Button className="button-primary" disabled={!validRate || upload.isPending} loading={save.isPending} onClick={() => { save.mutate(); }}>保存个人偏好</Button>{!validRate ? <span role="alert">请填写大于 0 的换算汇率。</span> : null}</div></section>;
+  return <section className="panel"><h2>个人偏好</h2><div className="form-grid"><Field label="显示名称"><TextInput value={p.display_name ?? ""} onChange={(v) => { setP({ ...p, display_name: v }); }} placeholder="显示名称" /></Field><Field label="个人头像" hint="上传后点击保存，应用新的头像。"><FilePicker label="上传个人头像" accept="image/png,image/jpeg,image/webp" disabled={upload.isPending} hint="PNG / JPG / WebP" onChange={(file) => { if (file) upload.mutate(file); }} />{p.avatar_ref ? <img className="avatar-preview" src={c.url(`/media/${p.avatar_ref}/content`, { variant: "thumb" })} alt="当前选择的个人头像" width={56} height={56} /> : null}{p.avatar_ref ? <Button onClick={() => { setP({ ...p, avatar_ref: null }); }}>移除头像</Button> : null}</Field></div><Field label="显示主题"><Select value={p.theme ?? "system"} options={[{ value: "system", label: "跟随系统" }, { value: "light", label: "浅色" }, { value: "dark", label: "深色" }]} onChange={(theme) => { setP({ ...p, theme }); }} /></Field><h3>货币与语言</h3><div className="form-grid"><Field label="显示货币"><Select value={p.currency} options={[{ value: "CNY", label: "人民币 · CNY" }, { value: "USD", label: "美元 · USD" }]} onChange={(v) => { setP({ ...p, currency: v }); }} /></Field><Field label="美元换算汇率" hint="手动设置：1 美元对应多少人民币。"><TextInput type="number" min="0.0001" step="0.01" value={String(p.fx_rate ?? "")} onChange={(value) => { setP({ ...p, fx_rate: value ? Number(value) : null }); }} /></Field><Field label="界面语言"><Select value={p.language ?? "zh-CN"} options={[{ value: "zh-CN", label: "简体中文" }]} onChange={(v) => { setP({ ...p, language: v }); }} /></Field></div><div className="toolbar"><Button className="button-primary" disabled={!validRate || upload.isPending} loading={save.isPending} onClick={() => { save.mutate(); }}>保存个人偏好</Button>{!validRate ? <span role="alert">请填写大于 0 的换算汇率。</span> : null}</div></section>;
 }
 
 const USAGE_PURPOSE_LABELS: Record<string, string> = {
@@ -307,5 +307,5 @@ export function GlobalSettingsPage() {
   const [params, setParams] = useSearchParams();
   const rawSection = params.get("section");
   const section = SETTINGS_SECTIONS.find((s) => s.key === rawSection)?.key ?? "keys";
-  return <main className="page global-settings-page"><header className="page-header"><div><h1>全局设置</h1></div><Link to="/">返回书房</Link></header><div className="settings-layout"><nav className="settings-nav" aria-label="全局设置分类">{SETTINGS_SECTIONS.map((item) => <Button key={item.key} type="button" aria-current={section === item.key ? "page" : undefined} aria-pressed={section === item.key} onClick={() => { setParams({ section: item.key }); }}><strong>{item.label}</strong></Button>)}</nav><div className="settings-content">{section === "keys" ? <KeysSection /> : section === "models" ? <ModelsSection /> : section === "agents" ? <TemplatesSection /> : section === "appearance" ? <AppearanceSection /> : section === "usage" ? <UsageSection /> : <DataSection />}</div></div></main>;
+  return <main className="page global-settings-page"><header className="page-header"><div><h1>全局设置</h1></div><Link to="/">返回书房</Link></header><div className="settings-layout"><SectionNav label="全局设置分类" items={SETTINGS_SECTIONS} value={section} onChange={(key) => { setParams({ section: key }); }} /><div className="settings-content">{section === "keys" ? <KeysSection /> : section === "models" ? <ModelsSection /> : section === "agents" ? <TemplatesSection /> : section === "appearance" ? <AppearanceSection /> : section === "usage" ? <UsageSection /> : <DataSection />}</div></div></main>;
 }

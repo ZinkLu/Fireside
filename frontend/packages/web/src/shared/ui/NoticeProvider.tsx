@@ -15,7 +15,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
   }, []);
   return (
     <NoticeContext.Provider value={notify}>
-      <div className="notice-stack" aria-label="操作反馈">{list.map((n) => (
+      <div className="notice-stack">{list.map((n) => (
         <Banner
           key={n.id}
           tone={n.tone}

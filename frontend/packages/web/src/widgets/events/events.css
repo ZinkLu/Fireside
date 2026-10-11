@@ -99,11 +99,9 @@
   .event-records { padding-left: var(--fs-space-2); }
   .event-records li { padding-left: var(--fs-space-3); }
   .event-record { padding: var(--fs-space-4) var(--fs-space-3) var(--fs-space-3); gap: var(--fs-space-2); }
-  .event-record-marker { width: 13px; }
   .event-reader { padding-inline: var(--fs-space-5); }
   .event-detail-meta { display: block; }
   .event-act-heading { gap: var(--fs-space-3); }
-  .event-act-number { width: 35px; height: 42px; font-size: var(--fs-font-size-xl); }
 }
 @media (prefers-reduced-motion: reduce) {
   .event-record { transition: none; }

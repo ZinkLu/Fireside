@@ -34,7 +34,7 @@ export function OpenActForm({ branchId, seats, nameOf }: { branchId: string; sea
         onChange={setGranularity}
       /></Field>
       <Field label="本幕标题 · 选填"><TextInput value={title} onChange={setTitle} placeholder="输入标题" /></Field>
-      <Field label="在场">
+      <Field group label="在场">
         <MultiCheck options={characterSeats.map((s) => ({ value: s.id, label: nameOf(s) }))} value={present} onChange={setPresent} />
       </Field>
       <Toggle checked={keyAct} onChange={setKeyAct} label={`标为${terms.keyAct}`} />

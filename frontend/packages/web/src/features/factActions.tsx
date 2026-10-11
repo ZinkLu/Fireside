@@ -41,7 +41,7 @@ export function HandwriteFactForm({ worldId, characters }: { worldId: string; ch
     <fieldset>
       <legend>手写一条{terms.fact}</legend>
       <Field label="一句话"><TextArea value={statement} onChange={setStatement} /></Field>
-      <Field label="谁知道"><KnowledgePicker value={knowledge} onChange={setKnowledge} characters={characters} /></Field>
+      <Field group label="谁知道"><KnowledgePicker value={knowledge} onChange={setKnowledge} characters={characters} /></Field>
       <Field label="导出时">
         <Select
           value={presentation}
@@ -70,6 +70,7 @@ export function FactActions({ fact, characters }: { fact: Fact; characters: Enti
       <Button onClick={() => { setMode(mode === "revise" ? "none" : "revise"); }}>修订</Button>{" "}
       <Button onClick={() => { setMode(mode === "knowledge" ? "none" : "knowledge"); }}>谁知道</Button>{" "}
       <ConfirmButton
+        danger
         loading={retract.isPending}
         confirmation="这条设定将不再作数，修订记录会保留原内容。"
         confirmedLabel="撤回设定"

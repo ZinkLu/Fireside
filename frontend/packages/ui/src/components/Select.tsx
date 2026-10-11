@@ -29,13 +29,13 @@ export function Select<V extends string>({ value, options, onChange, placeholder
   const items: SelectOption<V | "">[] = placeholder !== undefined && !options.some((option) => option.value === "")
     ? [{ value: "", label: placeholder }, ...options] : options;
   const selectedIndex = items.findIndex((option) => option.value === value);
-  const selected = items.at(selectedIndex < 0 ? items.length : selectedIndex);
+  const selected = selectedIndex >= 0 ? items.at(selectedIndex) : undefined;
   useChoiceLabel(anchorRef, rest["aria-label"], rest["aria-labelledby"]);
   useActiveChoice(popoverRef, open, active);
   const initial = selectedIndex >= 0 && !selected?.disabled ? selectedIndex : boundaryChoice(items);
   const openAt = (index = initial) => { setActive(index); show(); };
   const commit = (index: number) => {
-    const option = items.at(index < 0 ? items.length : index);
+    const option = index >= 0 ? items.at(index) : undefined;
     if (!option || option.disabled) return;
     // The existing Select API permits an empty placeholder value for callers that opt into it.
     onChange(option.value as V);
@@ -68,8 +68,8 @@ export function Select<V extends string>({ value, options, onChange, placeholder
       if (match >= 0) openAt(match);
     }
   };
-  return <span ref={containerRef} className={`ty-select fs-select${open ? " is-open" : ""}${className ? ` ${className}` : ""}`}>
-    <button {...rest} ref={anchorRef} type="button" className="ty-select-trigger fs-select-trigger" role="combobox" aria-haspopup="listbox" aria-controls={listId} aria-expanded={open} aria-activedescendant={open && active >= 0 ? `${listId}-${String(active)}` : undefined} disabled={disabled} onKeyDown={keyDown} onClick={() => { if (open) close(); else openAt(); }}>
+  return <span ref={containerRef} className={`fs-select${open ? " is-open" : ""}${className ? ` ${className}` : ""}`}>
+    <button {...rest} ref={anchorRef} type="button" className="fs-select-trigger" role="combobox" aria-haspopup="listbox" aria-controls={listId} aria-expanded={open} aria-activedescendant={open && active >= 0 ? `${listId}-${String(active)}` : undefined} disabled={disabled} onKeyDown={keyDown} onClick={() => { if (open) close(); else openAt(); }}>
       <span className={`fs-select-value${selected ? "" : " is-placeholder"}`}>{selected?.label ?? placeholder ?? "请选择"}</span>
       <svg className="fs-choice-chevron" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
     </button>

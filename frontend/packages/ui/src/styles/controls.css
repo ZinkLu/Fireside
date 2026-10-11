@@ -33,8 +33,8 @@ button.fs-file-trigger { width: 100%; display: flex; justify-content: flex-start
 .fs-color-entry { display: flex; width: 100%; align-items: center; gap: var(--fs-space-2); }
 .fs-color-preview { width: 34px; height: 34px; border: 1px solid var(--fs-color-border); border-radius: var(--fs-radius-md); flex-shrink: 0; }
 .fs-color-input .fs-color-entry input { width: 100%; min-width: 0; }
-.fs-color-swatches { display: flex; width: 100%; gap: 5px; padding: 2px 0; flex-wrap: wrap; }
-button.fs-color-swatch { position: relative; width: 19px; height: 19px; min-height: 19px; padding: 0; border: 1px solid var(--fs-color-border); border-radius: 5px; }
+.fs-color-swatches { display: flex; width: 100%; gap: 4px; padding: 2px 0; flex-wrap: wrap; }
+button.fs-color-swatch { position: relative; width: 18px; height: 18px; min-height: 18px; padding: 0; border: 1px solid var(--fs-color-border); border-radius: 5px; }
 button.fs-color-swatch[aria-pressed="true"]::after { content: ""; position: absolute; inset: -3px; border: 1px solid var(--fs-color-accent); border-radius: 7px; }
 .fs-range { display: inline-flex; align-items: center; width: 100%; min-width: 0; padding-block: 6px; }
 .fs-range > input.fs-range-input[type="range"] { -webkit-appearance: none; appearance: none; min-height: 20px; height: 20px; width: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; cursor: pointer; }

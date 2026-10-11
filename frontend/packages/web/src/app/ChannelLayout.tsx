@@ -1,11 +1,11 @@
-import { mediaCache } from "../shared/api/mediaCache";
-import { ownsRestoredSeat } from "../shared/view/seatAccess";
-import { saveStoryRoute } from "../shared/view/lastRoute";
 import { Banner, Button } from "@fireside/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Me, Seat } from "@fireside/api-client";
 import { useEffect, type ReactNode } from "react";
 import { Navigate, Outlet, useLocation, useParams } from "react-router";
+import { mediaCache } from "../shared/api/mediaCache";
+import { ownsRestoredSeat } from "../shared/view/seatAccess";
+import { saveStoryRoute } from "../shared/view/lastRoute";
 import { ChannelTopBar } from "../widgets/ChannelTopBar";
 import { ViewBanner } from "../widgets/ViewBanner";
 import { StoryThemeBinding } from "../features/themes/StoryThemeBinding";

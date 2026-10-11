@@ -1,4 +1,4 @@
-import { applyTheme, DEFAULT_THEME } from "@fireside/theme";
+import { applyTheme, DEFAULT_THEME, themeVariables } from "@fireside/theme";
 import { useLayoutEffect } from "react";
 import { usePreferences } from "../entities/settings";
 
@@ -14,6 +14,8 @@ export function Theme() {
       const mode = theme === "dark" || ((theme === "auto" || theme === "system") && media.matches) ? "dark" : "light";
       document.documentElement.dataset.theme = mode;
       cleanup = applyTheme(document.documentElement, DEFAULT_THEME, mode);
+      // Mobile browser chrome follows the page instead of staying light in dark mode.
+      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", themeVariables(DEFAULT_THEME, mode)["--fs-color-bg"]);
     };
     apply();
     media.addEventListener("change", apply);

@@ -5,6 +5,7 @@ import { messageTimeline, terms, thinkingSegments } from "@fireside/domain";
 import { Badge, Button, Collapsible, List, Select } from "@fireside/ui";
 import { useState } from "react";
 import { useAgentTrace, useAgentTraces } from "../../entities/agents";
+import { useActLabel } from "../../entities/channel";
 import { QueryState } from "../../shared/ui/QueryState";
 import "./agentTraces.css";
 
@@ -22,7 +23,7 @@ export function ToolCallList({ calls }: { calls: ToolCall[] }) {
         <>
           {toolLabel(t.name)}{t.ms ? ` · ${String(t.ms)}ms` : ""}
           {t.error ? ` · 出错：${t.error}` : ""}
-          <Collapsible summary={<>调用参数</>}><pre>{json(t.args ?? {})}</pre></Collapsible>
+          <Collapsible summary="调用参数"><pre>{json(t.args ?? {})}</pre></Collapsible>
           {t.result_preview ? <pre>{t.result_preview}</pre> : null}
         </>
       )}
@@ -100,16 +101,16 @@ function MessageTimeline({ messages }: { messages?: AgentTrace["messages"] }) {
 
 export function TraceDetail({ id }: { id: string }) {
   const q = useAgentTrace(id);
+  const actLabel = useActLabel(q.data?.act_id);
   return (
     <QueryState q={q}>
       {(t) => (
         <div>
           {t.error ? <p role="alert">出错：{t.error}</p> : null}
-          <p>
+          <p title={[t.run_id, t.act_id].filter(Boolean).join(" · ") || undefined}>
             请求 {t.requests ?? 0} 次 · 输入 {t.tokens_in ?? 0} / 输出 {t.tokens_out ?? 0} 字符
             {t.profile_version !== null && t.profile_version !== undefined ? ` · 档案第 ${String(t.profile_version)} 版` : ""}
-            {t.run_id ? ` · run ${t.run_id}` : ""}
-            {t.act_id ? ` · 幕 ${t.act_id}` : ""}
+            {actLabel ? ` · ${actLabel}` : ""}
           </p>
           <h4>上下文构建</h4>
           {t.context ? <ContextSections context={t.context} /> : <p className="muted">这条记录没有保存上下文构建过程（旧版本数据，或该调用不经过角色上下文组装）。</p>}
@@ -126,7 +127,7 @@ export function TraceDetail({ id }: { id: string }) {
               <Collapsible summary={<>完整消息（{t.messages.length} 条）</>}><pre>{json(t.messages)}</pre></Collapsible>
             </>
           ) : null}
-          <Collapsible summary={<>完整输出</>}><pre>{json(t.output ?? null)}</pre></Collapsible>
+          <Collapsible summary="完整输出"><pre>{json(t.output ?? null)}</pre></Collapsible>
         </div>
       )}
     </QueryState>

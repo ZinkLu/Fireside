@@ -25,7 +25,9 @@
 
 没有已导出的 TwoPlaneLayout、Tray、Rail、Page、Stack/Inline、TrackCanvas、FoldedRange、Stamp、Toast、Skeleton 或独立 Popover 公共 API。通知和确认在 Web 的 NoticeProvider/ConfirmationProvider，骨架在 QueryState，轨道图在 LinesPage。不要按早期 props 草图调用不存在的组件。
 
-当前 Button 使用 HTML 按钮 props，附加 `cost?: string`、`loading?`、`disabledReason?`；主题类名由调用方传入。Dialog/Drawer 使用统一 ModalSurface。Tabs 使用 key/value/onChange，方向键、Home/End 切换。具体签名以组件导出类型为准，设计不再重复过时签名。
+Web 的 `shared/ui` 收纳跨页面复用的组合：页面级搜索用 SearchField，设置类分类导航用 SectionNav，离开应用的链接用 ExternalLink，删除/撤回类确认用 ConfirmButton 的 `danger`。新页面优先复用这些组合，不再手写相同结构。
+
+当前 Button 使用 HTML 按钮 props，附加 `cost?: string`、`loading?`、`disabledReason?`；主题类名由调用方传入。Field 默认以 label 包裹单个控件；选项组（MultiCheck、RadioGroup、组合选择器）传 `group`，改用 role=group 命名，避免点击标签文字时切换第一个选项。列表里每行各有操作时，加载状态按该行的请求参数判断，不让一次请求转动所有行的按钮。Dialog/Drawer 使用统一 ModalSurface。Tabs 使用 key/value/onChange，方向键、Home/End 切换。具体签名以组件导出类型为准，设计不再重复过时签名。
 
 ## 3. 控件与文案规则
 

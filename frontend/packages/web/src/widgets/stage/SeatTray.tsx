@@ -16,7 +16,7 @@ export function SeatTray({ presentSeatIds }: { presentSeatIds?: string[] }) {
   const { channelId, viewMode } = useChannelScope();
   const seatsQuery = useSeats();
   const { seats, nameOf } = useSeatNames(channelId);
-  const { enter, busy } = useSwitchView(channelId);
+  const { enter, entering, busy } = useSwitchView(channelId);
   const setOcc = useSetOccupant(channelId);
   const canSwitch = canSee(viewMode, "seatSwitch");
   const canInspect = canSee(viewMode, "agents");
@@ -32,9 +32,9 @@ export function SeatTray({ presentSeatIds }: { presentSeatIds?: string[] }) {
           const identity = <><span className="seat-identity"><strong>{nameOf(s)}</strong><small>{viewMode.kind === "seat" && viewMode.seatId === s.id ? "当前席位" : occupantLabel(s)}</small></span>{presentSeatIds ? <span className={`seat-presence${absent ? " is-absent" : ""}`}>{absent ? "不在场" : "在场"}</span> : null}</>;
           return canSwitch ? <Collapsible className={`seat-card${absent ? " is-absent" : ""}`} key={s.id} summary={identity}>
               <div className="seat-actions">
-                <Button loading={busy} onClick={() => void enter(s, nameOf(s))}>{terms.takeSeat}</Button>
+                <Button loading={entering === s.id} disabled={busy} onClick={() => void enter(s, nameOf(s))}>{terms.takeSeat}</Button>
                 {s.occupant.kind !== "agent" ? (
-                  <Button loading={setOcc.isPending} onClick={() => { setOcc.mutate({ seatId: s.id, occupant: { kind: "agent" } }); }}>交给 AI 演绎</Button>
+                  <Button loading={setOcc.isPending && setOcc.variables.seatId === s.id} onClick={() => { setOcc.mutate({ seatId: s.id, occupant: { kind: "agent" } }); }}>交给 AI 演绎</Button>
                 ) : null}
                 {canInspect ? <Button onClick={() => { setTracesSeat({ id: s.id, name: nameOf(s) }); }}>演出记录</Button> : null}
               </div>

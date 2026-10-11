@@ -1,10 +1,11 @@
 import type { AsSeat } from "@fireside/domain";
 import { terms } from "@fireside/domain";
-import { Button, TextInput, Collapsible } from "@fireside/ui";
+import { Button, Collapsible } from "@fireside/ui";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useGraph } from "../entities/world";
 import { QueryState } from "../shared/ui/QueryState";
+import { SearchField } from "../shared/ui/SearchField";
 
 const PRED: Record<string, string> = {
   located_in: "位于", status_is: "状态是", owns: "拥有", related_to: "关联", knows: "知道", believes: "以为", wants: "想要",
@@ -16,7 +17,7 @@ export function GraphPanel({ worldId, branch, asSeat, channelId }: { worldId: st
   const [selected, setSelected] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   return <section className="world-section">
-    <div className="section-heading world-graph-heading"><div><h2>{asSeat === "author" ? "关系图谱" : "我所知道的关系"}</h2><p>选择节点，查看相关关系与设定。</p></div><TextInput aria-label="寻找关系图中的人物" value={search} onChange={(value) => { setSearch(value); setSelected(null); }} placeholder="搜索人物或事物…" /></div>
+    <div className="section-heading world-graph-heading"><div><h2>{asSeat === "author" ? "关系图谱" : "我所知道的关系"}</h2><p>选择节点，查看相关关系与设定。</p></div><SearchField className="world-graph-search" value={search} onChange={(value) => { setSearch(value); setSelected(null); }} label="寻找关系图中的人物" placeholder="搜索人物或事物…" /></div>
     <QueryState q={q}>{(g) => {
       const name = (x: string | { literal: string }) => typeof x === "string" ? g.nodes.find((n) => n.id === x)?.name ?? "未命名的事物" : x.literal;
       const nodes = g.nodes.filter((n) => !n.archived && n.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()));

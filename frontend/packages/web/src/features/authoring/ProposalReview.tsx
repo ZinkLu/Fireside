@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import { useEntities } from "../../entities/world";
 import { useAction } from "../../shared/api/useAction";
 import { errorText } from "../../shared/i18n/errors";
-import { Icon } from "../../shared/ui/Icon";
+import { ExternalLink } from "../../shared/ui/ExternalLink";
 import { useAuthoringClient, worldChangeKeys } from "./api";
 import { useAuthoring, useAuthoringDismiss } from "./context";
 import { latestProposal, operationChanges, operationLabels, proposalPrompt, safeCitationUrl } from "./model";
@@ -17,7 +17,7 @@ export function AuthoringSources({ citations, worldId }: { citations: AuthoringC
   return <Collapsible summary={`参考资料 · ${String(citations.length)}`}><ul className="authoring-sources">{citations.map((source, index) => {
     const url = safeCitationUrl(source.url);
     return <li key={`${source.kind}-${source.id}-${String(index)}`}>
-      {url ? <a href={url} target="_blank" rel="noopener noreferrer" title="在新标签页打开">{source.label} <Icon name="arrow" size={14} style={{ transform: "rotate(-45deg)", verticalAlign: "middle" }} /></a> : source.kind === "entity" ? <Link onClick={dismiss} to={`/worlds/${worldId}?tab=entities&entity=${encodeURIComponent(source.id)}`}>{source.label}</Link> : <strong>{source.label}</strong>}
+      {url ? <ExternalLink href={url}>{source.label}</ExternalLink> : source.kind === "entity" ? <Link onClick={dismiss} to={`/worlds/${worldId}?tab=entities&entity=${encodeURIComponent(source.id)}`}>{source.label}</Link> : <strong>{source.label}</strong>}
       {source.excerpt ? <blockquote>{source.excerpt}</blockquote> : null}
     </li>;
   })}</ul></Collapsible>;

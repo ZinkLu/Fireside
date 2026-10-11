@@ -60,10 +60,10 @@ export function StagePage() {
           />
         </label> : null}
           <Button className="stage-context-toggle" aria-expanded={contextOpen} aria-controls={contextId} onClick={() => { setContextOpen(!contextOpen); if (!contextOpen) revealTools(contextId); }}>
-            <span className="stage-context-label">角色 {seats.filter((seat) => seat.role === "character").length}{model.isAuthor ? ` · 线头 ${annotations.isSuccess ? String(annotations.data.length) : annotations.isError ? "加载失败" : "…"}` : ""}</span><span className="stage-context-short">角色 {seats.filter((seat) => seat.role === "character").length}</span><Icon name="chevron" size={14} style={{ transform: contextOpen ? "rotate(90deg)" : undefined }} />
+            <span className="stage-context-label">角色 {seats.filter((seat) => seat.role === "character").length}{model.isAuthor ? ` · 线头 ${annotations.isSuccess ? String(annotations.data.length) : annotations.isError ? "加载失败" : "…"}` : ""}</span><span className="stage-context-short">角色 {seats.filter((seat) => seat.role === "character").length}</span><Icon name="chevron" size={14} className="fs-disclosure-icon" />
           </Button>
           {model.isAuthor && (model.screen.data?.acts.length ?? 0) > 1 ? <Select aria-label="查看场次" value={selectedActId ?? ""} options={(model.screen.data?.acts ?? []).map(({ act }) => ({ value: act.id, label: `${actDepthLabel(act.depth)} · ${act.title ?? "未命名幕"}` }))} onChange={(act) => { setParams({ ...(model.branchId ? { branch: model.branchId } : {}), act }); }} /> : null}
-          {canOpenAct ? <Button className="stage-write-toggle" aria-expanded={nextActOpen} aria-controls={composerId} onClick={() => { setNextActDisclosure({ context: nextActContext, open: !nextActOpen }); if (!nextActOpen) revealTools(composerId); }}>写下一幕<Icon name="chevron" size={14} style={{ transform: nextActOpen ? "rotate(90deg)" : undefined }} /></Button> : <a className="stage-tools-link" href={`#${composerId}`} aria-label="方向与工具">工具</a>}
+          {canOpenAct ? <Button className="stage-write-toggle" aria-expanded={nextActOpen} aria-controls={composerId} onClick={() => { setNextActDisclosure({ context: nextActContext, open: !nextActOpen }); if (!nextActOpen) revealTools(composerId); }}>写下一幕<Icon name="chevron" size={14} className="fs-disclosure-icon" /></Button> : <a className="stage-tools-link" href={`#${composerId}`} aria-label="方向与工具">工具</a>}
       </div>
       <div className="stage-workspace">
         <div className="stage-manuscript">

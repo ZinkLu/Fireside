@@ -1,5 +1,6 @@
 import type { Channel, Entity, World } from "@fireside/api-client";
 import { Button, Dialog, Field, MultiCheck, RadioGroup, Select, TextArea, TextInput } from "@fireside/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { useEntities, useWorlds } from "../entities/world";
@@ -14,6 +15,7 @@ import { useThemeTemplates } from "./themes/queries";
 export function NewStoryWizard({ open, onClose, presetWorldId }: { open: boolean; onClose: () => void; presetWorldId?: string }) {
   const c = useClient();
   const nav = useNavigate();
+  const qc = useQueryClient();
   const worlds = useWorlds();
   const policy = usePolicy().data;
   const [step, setStep] = useState(1);
@@ -42,7 +44,12 @@ export function NewStoryWizard({ open, onClose, presetWorldId }: { open: boolean
       ids.push(ent.id); setSeatIds(ids); setNewChar("");
     }
     return c.POST<Channel>("/channels", { body: { world_id: wid, title: title.trim(), preset, theme_template_id: themeTemplateId || null, seats: ids.map((entity_id) => ({ entity_id, occupant: { kind: "agent" } })) } });
-  }, { invalidate: [["channels"], qk.worlds(), ["world"]], onSuccess: (ch) => { onClose(); void nav(`/channels/${ch.id}`); } });
+  }, {
+    invalidate: [["channels"], qk.worlds(), ["world"]],
+    onSuccess: (ch) => { onClose(); void nav(`/channels/${ch.id}`); },
+    // A world created before a later step failed must appear in the list, so going back shows it selected.
+    onError: () => { void qc.invalidateQueries({ queryKey: qk.worlds() }); return false; },
+  });
   const canNext = Boolean(worldId && (worldId !== "new" || newWorldName.trim()));
   const ready = Boolean(title.trim() && (seatIds.length || newChar.trim()));
   return <Dialog open={open} onClose={() => { if (!create.isPending) onClose(); }} title="新建剧本" footer={<><Button disabled={step === 1 || create.isPending} onClick={() => { setStep(step - 1); }}>上一步</Button>{step < 3 ? <Button className="button-primary" disabledReason={canNext ? undefined : "先选择一个世界，或为新世界取名"} onClick={() => { setStep(step + 1); }}>下一步<Icon name="arrow" size={15} /></Button> : <Button className="button-primary" loading={create.isPending} disabledReason={ready ? undefined : "请填写剧本名，并选择或新建至少一位角色"} onClick={() => { create.mutate(); }}>创建剧本<Icon name="arrow" size={15} /></Button>}</>}>

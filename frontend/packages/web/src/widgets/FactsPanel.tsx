@@ -1,7 +1,7 @@
 import type { Entity, Fact, Knowledge, ScreenView } from "@fireside/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { type AsSeat } from "@fireside/domain";
-import { Button, Dialog, Select, TextInput } from "@fireside/ui";
+import { Button, Dialog, Select } from "@fireside/ui";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useEntities, useFactDetail, useFacts } from "../entities/world";
@@ -10,6 +10,7 @@ import { Icon } from "../shared/ui/Icon";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
 import { QueryState } from "../shared/ui/QueryState";
+import { SearchField } from "../shared/ui/SearchField";
 import "./world-experience.css";
 import "./wiki/wiki.css";
 
@@ -86,7 +87,7 @@ export function FactsPanel({ worldId, query, asSeat, editable, showLayer = true,
     : `/worlds/${worldId}?${new URLSearchParams({ tab: "entities", entity: id })}`;
   return <section className="wiki-facts" aria-label="设定索引">
     <div className="wiki-facts-toolbar">
-      <div className="wiki-facts-search"><Icon name="search" size={17} /><TextInput aria-label="搜索设定" value={search} onChange={setSearch} placeholder="搜索内容、人物或标签" /></div>
+      <SearchField className="wiki-facts-search" value={search} onChange={setSearch} label="搜索设定" placeholder="搜索内容、人物或标签" />
       <div className="wiki-facts-filters">{showLayer && asSeat === "author" && !query.layer ? <Select aria-label="设定所属范围" value={layer} placeholder="全部来源" options={[{ value: "world", label: "世界基础" }, { value: "channel", label: "剧本设定" }]} onChange={setLayer} /> : null}
         <Select aria-label="设定的知情范围" value={visibility} placeholder="全部知情范围" options={[{ value: "common", label: "共同常识" }, { value: "secret", label: "秘密" }]} onChange={setVisibility} />
         {asSeat === "author" && !query.effective ? <Select aria-label="设定状态" value={status} options={[{ value: "active", label: "当前生效" }, { value: "all", label: "全部记录" }, { value: "inactive", label: "已失效" }]} onChange={setStatus} /> : null}

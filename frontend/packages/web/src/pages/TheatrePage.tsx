@@ -1,6 +1,5 @@
-import { VirtualEvents } from "../widgets/stage/VirtualEvents";
-import { terms } from "@fireside/domain";
-import { Button, Drawer } from "@fireside/ui";
+import { actDepthLabel, terms } from "@fireside/domain";
+import { Button, Drawer, Tabs } from "@fireside/ui";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useActDetail, useChannel, useSeats } from "../entities/channel";
@@ -13,13 +12,14 @@ import { HandTray } from "../widgets/stage/HandTray";
 import { ViewBanner } from "../widgets/ViewBanner";
 import { ScriptPaper, EventLine } from "../widgets/stage/ScriptPaper";
 import { ScenePlate } from "../widgets/stage/ScenePlate";
+import { VirtualEvents } from "../widgets/stage/VirtualEvents";
 import "../widgets/stage/creative.css";
 
 /** 剧场：以角色身份游玩（拥有者先认领一个席位）。 */
 export function TheatrePage() {
   const { channelId, viewMode, asSeat } = useChannelScope();
   const { seats, nameOf, seatName } = useSeatNames(channelId);
-  const { enter, exit, busy } = useSwitchView(channelId);
+  const { enter, exit, entering, busy } = useSwitchView(channelId);
   const model = useStageModel();
   const detailQ = useActDetail(viewMode.kind === "seat" ? model.currentActId : null);
   const seatsQ = useSeats();
@@ -32,7 +32,7 @@ export function TheatrePage() {
       <main className="creative-page theatre-page">
         <header className="page-header"><div><h1>{terms.theatre}</h1></div><Link to={`/channels/${channelId}`}>回到舞台</Link></header>
         <div className="theatre-invitation"><h2>选择角色席位</h2><p>入场后仅显示该角色可见的信息。</p></div>
-        <QueryState q={seatsQ} loading="正在加载角色席位…">{() => <><div className="theatre-seat-grid">{seats.filter((s) => s.role === "character").map((s) => <article className="theatre-seat-card" key={s.id}><div><h3>{nameOf(s)}</h3><p>{s.occupant.kind === "agent" ? "目前由 AI 演绎" : s.occupant.kind === "human" ? "目前由真人演绎" : "空席位"}</p></div><Button loading={busy} onClick={() => void enter(s, nameOf(s))}>使用此角色</Button></article>)}</div>
+        <QueryState q={seatsQ} loading="正在加载角色席位…">{() => <><div className="theatre-seat-grid">{seats.filter((s) => s.role === "character").map((s) => <article className="theatre-seat-card" key={s.id}><div><h3>{nameOf(s)}</h3><p>{s.occupant.kind === "agent" ? "目前由 AI 演绎" : s.occupant.kind === "human" ? "目前由真人演绎" : "空席位"}</p></div><Button loading={entering === s.id} disabled={busy} onClick={() => void enter(s, nameOf(s))}>使用此角色</Button></article>)}</div>
         {seats.every((s) => s.role !== "character") ? <div className="empty-state"><h3>暂无角色席位</h3><p>请先在剧本设置中添加席位。</p><Link to={`/channels/${channelId}/settings`}>安排角色席位</Link></div> : null}</>}</QueryState>
       </main>
     );
@@ -53,8 +53,17 @@ export function TheatrePage() {
       {model.currentActId ? <QueryState q={detailQ} loading="正在加载席位…">{(detail) => <HandTray key={detail.act.id} detail={detail} seats={seats} nameOf={nameOf} />}</QueryState> : <HandTray detail={undefined} seats={seats} nameOf={nameOf} />}
       {knowOpen && channel && branchId ? (
         <Drawer open onClose={() => { setKnowOpen(false); }} title="我所知">
-          <div className="toolbar"><Button aria-pressed={knowledgeTab === "facts"} onClick={() => { setKnowledgeTab("facts"); }}>我所知</Button><Button aria-pressed={knowledgeTab === "memories"} onClick={() => { setKnowledgeTab("memories"); }}>我记得的事</Button></div>
-          {knowledgeTab === "facts" ? <FactsPanel worldId={channel.world_id} query={{ effective: "true", branch: branchId, channel: channelId }} asSeat={asSeat} editable={false} showLayer={false} /> : <section aria-label="我记得的事">{model.screen.hasMore ? <Button loading={model.screen.loadingOlder} onClick={model.screen.loadOlder}>加载更早的记忆</Button> : null}{model.screen.data?.acts.map((block) => <section key={block.act.id}><h3>第 {block.act.depth} 幕 · {block.act.title ?? "未命名幕"}</h3>{block.events.length ? <VirtualEvents events={block.events} follow={false} renderEvent={(event) => <EventLine e={event} seatName={seatName} />} /> : <p>本幕暂无可见记录。</p>}</section>)}</section>}
+          <Tabs value={knowledgeTab} onChange={setKnowledgeTab} items={[{ key: "facts", label: "已知设定" }, { key: "memories", label: "我记得的事" }]}>
+            {knowledgeTab === "facts"
+              ? <FactsPanel worldId={channel.world_id} query={{ effective: "true", branch: branchId, channel: channelId }} asSeat={asSeat} editable={false} showLayer={false} />
+              : <section aria-label="我记得的事">
+                {model.screen.hasMore ? <Button loading={model.screen.loadingOlder} onClick={model.screen.loadOlder}>加载更早的记忆</Button> : null}
+                {model.screen.data?.acts.map((block) => <section key={block.act.id}>
+                  <h3>{actDepthLabel(block.act.depth)} · {block.act.title ?? "未命名幕"}</h3>
+                  {block.events.length ? <VirtualEvents events={block.events} follow={false} renderEvent={(event) => <EventLine e={event} seatName={seatName} />} /> : <p>本幕暂无可见记录。</p>}
+                </section>)}
+              </section>}
+          </Tabs>
         </Drawer>
       ) : null}
     </main>

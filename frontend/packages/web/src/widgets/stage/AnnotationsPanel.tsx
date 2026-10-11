@@ -20,12 +20,12 @@ export function AnnotationsPanel({ currentActId, readOnly = false, inline = fals
   if (q.isPending) return <p className="creative-muted" role="status">正在加载批注…</p>;
   if (items.length === 0) return inline ? <section className="stage-annotations"><h2>线头</h2><p className="creative-muted">暂无未收线头。</p></section> : null;
   const contents = (
-      <List
+    <List
         items={items}
         itemKey={(a) => a.id}
         render={(a) => (
           <>
-            {a.text} {!readOnly ? <Button loading={resolve.isPending} onClick={() => { resolve.mutate(a.id); }}>收线</Button> : null}
+            {a.text} {!readOnly ? <Button loading={resolve.isPending && resolve.variables === a.id} onClick={() => { resolve.mutate(a.id); }}>收线</Button> : null}
           </>
         )}
       />

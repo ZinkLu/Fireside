@@ -20,7 +20,7 @@ export function ReminderList({ actId, reminders }: { actId: string; reminders: R
         itemKey={(r) => r.id}
         render={(r) => (
           <>
-            {r.text} <Button loading={use.isPending} onClick={() => { use.mutate(r.id); }}>这幕用它</Button> <Button loading={dismiss.isPending} onClick={() => { dismiss.mutate(r.id); }}>知道了</Button>
+            {r.text} <Button loading={use.isPending && use.variables === r.id} onClick={() => { use.mutate(r.id); }}>这幕用它</Button> <Button loading={dismiss.isPending && dismiss.variables === r.id} onClick={() => { dismiss.mutate(r.id); }}>知道了</Button>
           </>
         )}
       />

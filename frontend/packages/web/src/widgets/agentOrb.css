@@ -8,6 +8,8 @@
 .agent-orb-menu > a { color: inherit; text-decoration: none; }
 .agent-orb-menu > button:hover, .agent-orb-menu > a:hover { background: var(--fs-color-accent-soft); }
 body:has(.agent-orb-root) .notice-stack { bottom: 84px; }
+/* Leave room below the last row of content so the orb never sits on top of it for good. */
+body:has(.agent-orb-root) .workspace-content { padding-bottom: calc(var(--fs-space-9) + 56px); }
 @media (max-width: 760px) {
   .agent-orb-root { right: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); }
   body:has(.agent-orb-root) .notice-stack { bottom: 24px; }

@@ -1,10 +1,10 @@
-import { ConfirmButton } from "../shared/ui/ConfirmButton";
 import type { Branch, ExportFormat, ExportJob } from "@fireside/api-client";
 import { terms } from "@fireside/domain";
 import { Banner, Button, Field, Select, Toggle, Collapsible } from "@fireside/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
+import { ConfirmButton } from "../shared/ui/ConfirmButton";
 import { useChannel, useTimeline } from "../entities/channel";
 import { useWorld } from "../entities/world";
 import { PublishWork } from "../features/PublishWork";
@@ -70,12 +70,11 @@ function ExportForm({ worldId, branches, defaultBranch, allowScript }: { worldId
         {allowScript ? <>
         <div className="section-heading"><div><h2>导出内容</h2></div></div>
         <Field label="内容类型" hint={kind === "script" ? "包含世界设定和所选故事线的演出记录。" : "包含人物、地点与世界设定，不包含演出记录。"}><Select value={kind} disabled={working} options={[{ value: "script", label: terms.exportScript }, { value: "module", label: terms.exportModule }]} onChange={setKind} /></Field>
-        {kind === "script" ? <Field label="故事线" hint="默认选中正传；也可以留存任意一条平行线。"><Select value={branch} placeholder="选择故事线" options={branches.map((b) => ({ value: b.id, label: `${b.name}${b.id === defaultBranch && b.name !== "正传" ? " · 正传" : ""}` }))} onChange={setBranch} /></Field> : null}
+        {kind === "script" ? <Field label="故事线" hint="默认选中正传；也可以留存任意一条平行线。"><Select value={branch} disabled={working} placeholder="选择故事线" options={branches.map((b) => ({ value: b.id, label: `${b.name}${b.id === defaultBranch && b.name !== "正传" ? " · 正传" : ""}` }))} onChange={setBranch} /></Field> : null}
         </> : <p className="muted">包含人物、地点与世界设定，不包含演出记录。</p>}
         <div className={allowScript ? "settings-section" : undefined}>
         <Field label="导出格式"><Select value={format} disabled={working} options={FORMATS.map((f) => ({ value: f.value, label: `${f.label} · ${f.description}` }))} onChange={setFormat} /></Field>
-        <Collapsible  summary={<>内容与素材选项</>}>
-
+        <Collapsible summary="内容与素材选项">
           <div className="stack">
             <Toggle checked={notes} onChange={setNotes} label="包含作者批注" />
             <Toggle checked={gmNotes} onChange={setGmNotes} label="包含只有主持人知道的设定" />
@@ -86,11 +85,11 @@ function ExportForm({ worldId, branches, defaultBranch, allowScript }: { worldId
           </div>
         </Collapsible>
         <Toggle checked={polish} onChange={setPolish} label="润色成连贯的散文" description="会调用文字服务并产生花费；故事内容仍来自你的设定与演出。" />
-        <div className="toolbar"><Button className="button-primary" disabled={kind === "script" && !branch} loading={working} onClick={() => { start.mutate(); }}>生成 {FORMATS.find((f) => f.value === format)?.label}</Button></div>
+        <div className="toolbar export-actions"><Button className="button-primary" disabled={kind === "script" && !branch} loading={working} onClick={() => { start.mutate(); }}>生成 {FORMATS.find((f) => f.value === format)?.label}</Button></div>
         </div>
       </section>
       {jobId ? <QueryState q={job}>{(j) => <section className="panel" aria-live="polite">
-        <div className="section-heading"><div><h2>{j.status === "ready" ? "导出完成" : j.status === "failed" ? "导出失败" : "正在生成文件"}</h2></div>{j.status === "ready" || j.status === "failed" ? <ConfirmButton loading={remove.isPending} confirmation="删除这次导出的文件和任务记录？原故事与世界设定会保留。" onConfirm={() => { remove.mutate(j.id); }}>删除导出</ConfirmButton> : null}</div>
+        <div className="section-heading"><div><h2>{j.status === "ready" ? "导出完成" : j.status === "failed" ? "导出失败" : "正在生成文件"}</h2></div>{j.status === "ready" || j.status === "failed" ? <ConfirmButton danger loading={remove.isPending} confirmation="删除这次导出的文件和任务记录？原故事与世界设定会保留。" onConfirm={() => { remove.mutate(j.id); }}>删除导出</ConfirmButton> : null}</div>
         {j.status === "failed" ? <Banner tone="danger" action={!failedPreview ? <Button onClick={() => { setFailedPreview(true); }}>打开可打印预览</Button> : undefined}>{j.error?.message ?? "生成文件时出现问题。仍可尝试打开预览，或调整选项后重新生成。"}</Banner> : null}
         {j.status === "ready" || j.status === "failed" && failedPreview ? <>
           {j.status === "ready" && j.options?.prose_polish ? <p className="muted">此文件已进行文字润色。</p> : null}

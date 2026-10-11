@@ -80,6 +80,11 @@
 .route-error { max-width: 720px; margin: 12vh auto; padding: var(--fs-space-6); }
 .route-error .toolbar { justify-content: flex-start; }
 
+.external-link { display: inline-flex; align-items: center; gap: var(--fs-space-1); }
+.external-link > svg { flex-shrink: 0; }
+.avatar-preview { width: 56px; height: 56px; border-radius: var(--fs-radius-pill); object-fit: cover; border: 1px solid var(--fs-color-border); }
+
+.export-actions { margin-top: var(--fs-space-4); }
 .export-preview { border: 1px solid var(--fs-color-border); border-radius: var(--fs-radius-lg); background: var(--fs-color-surface); }
 
 /* Keep navigation and list feedback at the same pace as shared controls. */
@@ -138,8 +143,6 @@
 .channel-nav .channel-tools-toggle { background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; margin-left: auto; padding: var(--fs-space-3) 0; color: var(--fs-color-muted); font-weight: var(--fs-font-weight-regular); }
 .channel-nav .channel-tools-toggle:hover, .channel-nav .channel-tools-toggle.active { color: var(--fs-color-accent); }
 .channel-nav .channel-tools-toggle.active { border-bottom-color: var(--fs-color-accent); }
-.channel-tools-toggle > svg { transition: transform var(--fs-duration-fast) var(--fs-ease-standard); }
-.channel-tools-toggle[aria-expanded="true"] > svg { transform: rotate(90deg); }
 .channel-tools { display: flex; flex-wrap: wrap; gap: var(--fs-space-2) var(--fs-space-6); padding: var(--fs-space-3) 0; border-top: 1px solid var(--fs-color-border); }
 .channel-tools[hidden] { display: none; }
 .channel-tools a { display: inline-flex; align-items: center; min-height: 40px; font-size: var(--fs-font-size-sm); color: var(--fs-color-muted); }
@@ -155,7 +158,6 @@
   .channel-heading nav strong { font-size: var(--fs-font-size-2xl); }
   .channel-heading nav > :not(strong) { display:none; }
 }
-@media (prefers-reduced-motion: reduce) { .channel-tools-toggle > svg { transition: none; } }
 
 .role-view-banner { position: sticky; top: 0; z-index: 20; background: var(--fs-color-surface); }
 .script-event-window { overflow-y: auto; max-height: 70vh; overscroll-behavior: contain; overflow-anchor: none; }

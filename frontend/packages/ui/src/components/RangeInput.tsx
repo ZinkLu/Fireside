@@ -1,3 +1,6 @@
+import type { CSSProperties } from "react";
+import "../styles/controls.css";
+
 export interface RangeInputProps {
   value: number;
   onChange: (value: number) => void;
@@ -13,5 +16,3 @@ export function RangeInput({ value, onChange, ...props }: RangeInputProps) {
   const progress = props.max > props.min ? Math.max(0, Math.min(100, ((value - props.min) / (props.max - props.min)) * 100)) : 0;
   return <span className="fs-range" style={{ "--fs-range-progress": `${String(progress)}%` } as CSSProperties}><input {...props} className="fs-range-input" type="range" value={value} onChange={(event) => { onChange(event.target.valueAsNumber); }} /></span>;
 }
-import type { CSSProperties } from "react";
-import "../styles/controls.css";

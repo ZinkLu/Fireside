@@ -1,4 +1,4 @@
-.authoring-title, .authoring-card-title, .authoring-proposal-heading, .authoring-operation-heading, .authoring-session-bar, .authoring-composer-footer, .authoring-history { display: flex; align-items: center; gap: 10px; }
+.authoring-proposal-heading, .authoring-operation-heading, .authoring-session-bar, .authoring-composer-footer { display: flex; align-items: center; gap: 10px; }
 .authoring-world-select { border-bottom: 1px solid var(--fs-color-border); padding-bottom: 18px; margin-bottom: 18px; }
 .authoring-world-select > a { display: inline-block; margin-top: 9px; font-size: var(--fs-font-size-sm); }
 .authoring-session-bar { margin-bottom: 20px; flex-wrap: wrap; }
@@ -68,13 +68,12 @@ small.authoring-hint { display: block; }
 .authoring-diff p { margin: 4px 0 0; font-size: var(--fs-font-size-md); line-height: 1.8; }
 .authoring-sources { padding-left: 20px; display: grid; gap: 12px; font-size: var(--fs-font-size-md); }
 .authoring-sources blockquote { margin: 6px 0; color: var(--fs-color-muted); border-left: 1px solid var(--fs-color-border); padding-left: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.authoring-history { justify-content: space-between; padding: 20px 0; color: var(--fs-color-muted); font-size: var(--fs-font-size-md); }
 .authoring-selection-scope { min-width: 0; }
 .authoring-selection-action { position: sticky; z-index: 2; bottom: 12px; margin-top: 14px; display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--fs-color-surface); border-radius: var(--fs-radius-md); box-shadow: var(--fs-shadow-md); }
 .authoring-selection-action > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fs-color-muted); font-size: var(--fs-font-size-md); }
 .authoring-selection-action > button { flex-shrink: 0; font-size: var(--fs-font-size-md); }
 .authoring-editor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
-@media (max-width: 600px) { .authoring-proposal { padding: 20px 0 0; } .authoring-selection-action { flex-wrap: wrap; } .authoring-selection-action > span { flex-basis: 100%; } .authoring-history { align-items: start; flex-direction: column; } .authoring-builder-heading h2 { flex-basis: 100%; } .authoring-review-controls { grid-template-columns: 1fr; } .authoring-builder-actions { width: 100%; justify-content: space-between; } }
+@media (max-width: 600px) { .authoring-proposal { padding: 20px 0 0; } .authoring-selection-action { flex-wrap: wrap; } .authoring-selection-action > span { flex-basis: 100%; } .authoring-builder-heading h2 { flex-basis: 100%; } .authoring-review-controls { grid-template-columns: 1fr; } .authoring-builder-actions { width: 100%; justify-content: space-between; } }
 
 .workspace-content.is-assistant { height: 100dvh; flex: none; max-width: none; padding: 0; overflow: hidden; }
 .authoring-page { height: 100%; min-height: 0; display: grid; grid-template-columns: 246px minmax(0, 1fr); }

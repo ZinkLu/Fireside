@@ -49,7 +49,7 @@ function WorldHeader({ worldId }: { worldId: string }) {
   return <QueryState q={q}>{(w) => <>
     <header className="page-header world-page-heading">
       <h1>{w.name}</h1>
-      <div className="world-page-actions"><Button className="button-ghost" aria-expanded={detailsOpen} aria-controls={detailsId} onClick={() => { setDetailsOpen(!detailsOpen); }}>世界资料<Icon name="chevron" size={15} style={{ transform: detailsOpen ? "rotate(90deg)" : undefined }} /></Button><Link className="button" to={`/?new=1&world=${w.id}`}>新建剧本</Link></div>
+      <div className="world-page-actions"><Button className="button-ghost" aria-expanded={detailsOpen} aria-controls={detailsId} onClick={() => { setDetailsOpen(!detailsOpen); }}>世界资料<Icon name="chevron" size={15} className="fs-disclosure-icon" /></Button><Link className="button" to={`/?new=1&world=${w.id}`}>新建剧本</Link></div>
     </header>
     <section className="world-page-details" id={detailsId} hidden={!detailsOpen} aria-label="世界资料">
       {w.description?.trim() ? <p className="world-page-description">{w.description}</p> : null}

@@ -1,9 +1,9 @@
-import { readStoryRoute } from "../shared/view/lastRoute";
-import { viewStore } from "../shared/view/viewStore";
 import type { ChannelSummary, WorldSummary } from "@fireside/api-client";
-import { Button, Collapsible, TextInput } from "@fireside/ui";
+import { Button, Collapsible } from "@fireside/ui";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import { readStoryRoute } from "../shared/view/lastRoute";
+import { viewStore } from "../shared/view/viewStore";
 import { useChannels } from "../entities/channel";
 import { useMoney } from "../entities/money";
 import { useSamples, useWorlds } from "../entities/world";
@@ -12,6 +12,7 @@ import { NewStoryWizard } from "../features/NewStoryWizard";
 import { NewWorldDialog } from "../features/authoring/NewWorldDialog";
 import { Icon } from "../shared/ui/Icon";
 import { QueryState } from "../shared/ui/QueryState";
+import { SearchField } from "../shared/ui/SearchField";
 
 function StoryRow({ channel, worldName, featured = false }: { channel: ChannelSummary; worldName?: string; featured?: boolean }) {
   const { usageCost } = useMoney();
@@ -68,7 +69,7 @@ export function StudyPage() {
 
   return <main className={`study-page study-view-${view}`}>
     <header className="page-header study-header"><h1>{title}</h1><div className="toolbar">{view === "worlds" ? <><Link className="button button-ghost" to="/import"><Icon name="upload" size={16} />导入世界</Link><Button className="button-primary" onClick={() => { setCreatingWorld(true); }}><Icon name="plus" size={17} />新建世界</Button></> : <Button className={resumeStory ? "" : "button-primary"} onClick={() => { openWizard(); }}><Icon name="plus" size={17} />新建剧本</Button>}</div></header>
-    <div className="library-search-row"><label className="fs-search-row"><Icon name="search" size={16} /><TextInput type="search" value={search} onChange={setSearch} placeholder={`${searchLabel}…`} aria-label={searchLabel} /></label>{query ? <Button className="button-ghost" onClick={() => { setSearch(""); }}>清空</Button> : null}</div>
+    <div className="library-search-row"><SearchField value={search} onChange={setSearch} label={searchLabel} placeholder={`${searchLabel}…`} />{query ? <Button className="button-ghost" onClick={() => { setSearch(""); }}>清空</Button> : null}</div>
     {view !== "worlds" ? <section className="study-stories" aria-label={view === "stories" ? "全部剧本" : "最近创作"}>
       {view === "all" ? <div className="section-heading"><h2>{query ? "剧本" : "最近创作"}</h2><Link className="text-link" to="/?view=stories">全部剧本<Icon name="chevron" size={13} /></Link></div> : null}
       <QueryState q={channels}>{() => filteredStories.length ? <>

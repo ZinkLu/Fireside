@@ -13,8 +13,7 @@ function SceneMedia({ kind, assetId }: { kind: keyof typeof LABEL; assetId: stri
   const [requested, setRequested] = useState(false);
   const media = useMediaUrl(`/media/${assetId}/content`, image || !client.options.token || requested);
   const status = media.error ? <p className="creative-muted" role="alert">{LABEL[kind]}暂时无法载入：{media.error}</p> : media.isLoading ? <p className="creative-muted" role="status">正在载入{LABEL[kind]}…</p> : null;
-  if (image) return <Collapsible defaultOpen={kind === "scene"} summary={<>{LABEL[kind]}</>}>
-
+  if (image) return <Collapsible defaultOpen={kind === "scene"} summary={LABEL[kind]}>
     {media.url ? <a href={media.url} target="_blank" rel="noreferrer"><img src={media.url} alt={kind === "scene" ? "当前故事场景" : "剧本封面"} /></a> : status}
   </Collapsible>;
   return <div className="scene-audio"><span>{LABEL[kind]}</span>

@@ -1,6 +1,6 @@
-import { mediaCache } from "./mediaCache";
 import type { Query } from "@fireside/api-client";
 import { useEffect, useMemo, useState } from "react";
+import { mediaCache } from "./mediaCache";
 import { errorText } from "../i18n/errors";
 import { useClient, useGuestSession } from "./client";
 

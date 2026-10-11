@@ -71,7 +71,7 @@ export function OpenSubChannelForm({ actId, seats, nameOf, driverSeatId, onOpene
         options={[{ value: "private", label: "私下对话" }, { value: "director", label: "幕前指令" }]}
         onChange={setKind}
       />
-      <Field label={kind === "private" ? "参与角色" : "接收角色"}>
+      <Field group label={kind === "private" ? "参与角色" : "接收角色"}>
         <MultiCheck options={seats.filter((s) => s.role === "character").map((s) => ({ value: s.id, label: nameOf(s) }))} value={members} onChange={setMembers} />
       </Field>
       {kind === "private" ? <Field label="地点 · 选填"><TextInput value={place} onChange={setPlace} placeholder="输入对话地点" /></Field> : null}

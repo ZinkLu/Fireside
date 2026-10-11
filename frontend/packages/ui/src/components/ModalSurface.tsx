@@ -42,6 +42,8 @@ function MountedModalSurface({ title, onClose, children, footer, closeLabel = "å
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
   const initialFocus = useRef<HTMLElement | null>(null);
+  // A text selection dragged out of the dialog ends with a click on the backdrop; only a press that starts there dismisses.
+  const backdropPress = useRef(false);
   const close = useRef(onClose);
   useEffect(() => { close.current = onClose; }, [onClose]);
   useEffect(() => {
@@ -77,7 +79,15 @@ function MountedModalSurface({ title, onClose, children, footer, closeLabel = "å
       if (previous?.isConnected && !previous.closest("[inert]")) previous.focus({ preventScroll: true });
     };
   }, [previous]);
-  return createPortal(<div className={`fs-modal-backdrop${drawer ? " is-drawer" : ""}`} onClick={(event) => { if (event.target === event.currentTarget && stack.at(-1) === ref.current) onClose(); }}>
+  return createPortal(<div
+    className={`fs-modal-backdrop${drawer ? " is-drawer" : ""}`}
+    onPointerDown={(event) => { backdropPress.current = event.target === event.currentTarget; }}
+    onClick={(event) => {
+      const pressed = backdropPress.current;
+      backdropPress.current = false;
+      if (pressed && event.target === event.currentTarget && stack.at(-1) === ref.current) onClose();
+    }}
+  >
     <div ref={ref} className={`fs-dialog${drawer ? " fs-drawer" : ""}`} role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined} aria-label={title ? undefined : "è¯¦æƒ…"} tabIndex={-1}>
       <header>{title ? <h2 id={titleId}>{title}</h2> : null}<Button onClick={onClose}>{closeLabel}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg></Button></header>
       <div className="fs-dialog-content">{children}</div>

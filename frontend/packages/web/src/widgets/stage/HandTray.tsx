@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
-import { SubChannelItem } from "./SubChannelControls";
-import { useMediaUrl } from "../../shared/api/useMediaUrl";
 import type { AnyActDetail, Seat, SubChannel } from "@fireside/api-client";
 import { Button, Collapsible, Field, MultiCheck, TextArea } from "@fireside/ui";
 import { useState } from "react";
+import { SubChannelItem } from "./SubChannelControls";
+import { useMediaUrl } from "../../shared/api/useMediaUrl";
 import { useAwaiting, useRunProgress } from "../../entities/channel";
 import { useRunMutations } from "../../features/actActions";
 import { useClient } from "../../shared/api/client";

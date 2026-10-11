@@ -1,10 +1,10 @@
-import { VirtualEvents } from "./VirtualEvents";
-import { createAnnouncementThrottle } from "./announcementThrottle";
 import type { Event, ScreenView } from "@fireside/api-client";
 import { actDepthLabel, canSee, terms } from "@fireside/domain";
 import { Action, Button, Collapsible, InnerThought, Narration, PrivateInset, Speech, StageCue } from "@fireside/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
+import { VirtualEvents } from "./VirtualEvents";
+import { createAnnouncementThrottle } from "./announcementThrottle";
 import { useChannelScope } from "../../shared/view/channelScope";
 import { useStoryThemeSurface } from "../../features/themes/useStoryThemeSurface";
 import "../events/events.css";
@@ -146,7 +146,6 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
       })}
       <div ref={end} />
       {footer}
-
     </article>
   );
 }

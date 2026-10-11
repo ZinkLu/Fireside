@@ -21,7 +21,7 @@ function LibraryNavigation() {
       <Link className={home && !section ? "active" : ""} aria-current={home && !section ? "page" : undefined} to="/"><Icon name="home" />书房</Link>
       <Link className={worldActive ? "active" : ""} aria-current={worldActive ? "true" : undefined} to="/?view=worlds"><Icon name="world" />我的世界</Link>
       <Link className={storyActive ? "active" : ""} aria-current={storyActive ? "true" : undefined} to="/?view=stories"><Icon name="book" />全部剧本{channels.data ? <span className="nav-count">{channels.data.filter((c) => c.status !== "archived").length}</span> : null}</Link>
-      <NavLink to="/works"><Icon name="book" />作品库</NavLink>
+      <NavLink to="/works"><Icon name="archive" />作品库</NavLink>
     </nav>
     <nav className="utility-nav" aria-label="创作工具">
       <NavLink to="/assistant"><Icon name="spark" />创作助手</NavLink>
@@ -72,7 +72,8 @@ export function AppShell() {
   if (guest) return <Navigate replace to={guest.channelId ? `/theatre/${guest.channelId}` : "/join/resume"} />;
   return <AuthoringProvider key={isAuthor ? "author" : "role"} enabled={isAuthor}><div className={`app-shell${mobileOpen ? " nav-open" : ""}`}>
     <a className="skip-link" href="#workspace">跳到内容</a>
-    {mobileOpen ? <Button className="sidebar-scrim" aria-label="关闭导航" onClick={() => { setMobileOpen(false); }} /> : null}    <aside ref={navigation} id="app-navigation" inert={compact && !mobileOpen} className="app-sidebar" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setMobileOpen(false); }}>
+    {mobileOpen ? <Button className="sidebar-scrim" aria-label="关闭导航" onClick={() => { setMobileOpen(false); }} /> : null}
+    <aside ref={navigation} id="app-navigation" inert={compact && !mobileOpen} className="app-sidebar" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setMobileOpen(false); }}>
       <Link to={isAuthor ? "/" : location.pathname} className="brand"><span className="brand-mark"><Icon name="flame" size={24} /></span><span>Fireside</span></Link>
       {isAuthor ? <LibraryNavigation /> : <p className="sidebar-role-note">角色视角：仅显示该角色可见的内容。</p>}
       <div className="sidebar-bottom">{isAuthor ? <NavLink to="/settings"><Icon name="settings" size={18} />偏好与设置</NavLink> : null}</div>

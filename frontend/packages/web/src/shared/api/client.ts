@@ -1,6 +1,6 @@
-import { mediaCache } from "./mediaCache";
 import { createClient, type FiresideClient, type Me } from "@fireside/api-client";
 import { createContext, useContext, useSyncExternalStore } from "react";
+import { mediaCache } from "./mediaCache";
 
 const base = (import.meta.env.VITE_API_BASE as string | undefined) ?? "/api/v1";
 const GUEST_KEY = "fireside.guest-session.v1";

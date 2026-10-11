@@ -26,15 +26,16 @@ function CandidateRow({ cand, actKeys }: { cand: FactCandidate; actKeys: QueryKe
   });
   const discard = useAction(() => c.POST(`/candidates/${cand.id}/discard`), { invalidate: actKeys });
   const status = { pending: "", adopted: "（已采纳）", discarded: "（未采纳）", conflicted: "（相抵，待裁决）" }[cand.status];
+  const busy = adopt.isPending || discard.isPending;
   return (
     <div className="summary-candidate">
       <Badge>{cand.default_layer === "world" ? "世界设定" : "剧本设定"}</Badge> {cand.statement} {status}
       {cand.gate1_reason ? <div><small>采纳理由：{cand.gate1_reason}</small></div> : null}
       {cand.status === "pending" || cand.status === "adopted" ? (
         <div>
-          <Button loading={adopt.isPending} onClick={() => { adopt.mutate("world"); }}>{terms.promote}</Button>{" "}
-          <Button loading={adopt.isPending} onClick={() => { adopt.mutate("channel"); }}>仅用于本剧本</Button>{" "}
-          <Button loading={discard.isPending} onClick={() => { discard.mutate(); }}>不采纳</Button>
+          <Button loading={adopt.isPending && adopt.variables === "world"} disabled={busy} onClick={() => { adopt.mutate("world"); }}>{terms.promote}</Button>{" "}
+          <Button loading={adopt.isPending && adopt.variables === "channel"} disabled={busy} onClick={() => { adopt.mutate("channel"); }}>仅用于本剧本</Button>{" "}
+          <Button loading={discard.isPending} disabled={busy} onClick={() => { discard.mutate(); }}>不采纳</Button>
         </div>
       ) : null}
     </div>
@@ -71,7 +72,6 @@ export function SummaryOverlay({ detail, open, onClose }: { detail: ActDetail; o
       title={`${actDepthLabel(detail.act.depth)} · 总结`}
       footer={
         <>
-
           <Button loading={branchOff.isPending} disabledReason={commitReason} onClick={() => { branchOff.mutate(); }}>{terms.branchFrom}</Button>{" "}
           <Button className="button-primary" loading={m.commit.isPending} disabledReason={commitReason} onClick={() => { m.commit.mutate(undefined, { onSuccess: onClose }); }}>{terms.commit}</Button>
         </>
@@ -91,7 +91,7 @@ export function SummaryOverlay({ detail, open, onClose }: { detail: ActDetail; o
             render={(d) => (
               <>
                 {d.text}{"\u3000"}<small>{d.kind === "within_direction" ? "方向内偏离" : "方向外偏离"}</small>{" "}
-                <Button loading={keepThread.isPending} onClick={() => { keepThread.mutate({ text: d.text, event_ids: d.evidence_event_ids }); }}>记为{terms.thread}</Button>{" "}
+                <Button loading={keepThread.isPending && keepThread.variables.text === d.text} onClick={() => { keepThread.mutate({ text: d.text, event_ids: d.evidence_event_ids }); }}>记为{terms.thread}</Button>{" "}
                 <Button loading={m.redo.isPending} disabledReason={actBlockerReason(detail, "redo")} onClick={() => { m.redo.mutate(undefined, { onSuccess: onClose }); }}>重推这一幕</Button>
               </>
             )}
@@ -112,7 +112,7 @@ export function SummaryOverlay({ detail, open, onClose }: { detail: ActDetail; o
             {x.note ? <small>{x.note}</small> : null}
             <div>
               {CHOICES.filter((ch) => ch.value !== "both_hold" || x.kind === "semantic").map((ch) => (
-                <Button key={ch.value} loading={resolve.isPending} onClick={() => { resolve.mutate({ id: x.id, choice: ch.value }); }}>
+                <Button key={ch.value} loading={resolve.isPending && resolve.variables.id === x.id && resolve.variables.choice === ch.value} disabled={resolve.isPending && resolve.variables.id === x.id} onClick={() => { resolve.mutate({ id: x.id, choice: ch.value }); }}>
                   {ch.label}
                 </Button>
               ))}

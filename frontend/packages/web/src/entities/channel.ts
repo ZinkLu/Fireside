@@ -2,6 +2,7 @@ import type {
   ActDetailRestricted, AnyActDetail, Annotation, ChannelSettings, ChannelSummary, Comparison, Conflict, Diagnostics,
   Event, EventGraphParams, EventGraphView, Me, PermissionMatrix, ScreenView, Seat, SlotView, TimelineView, UsageAggregate,
 } from "@fireside/api-client";
+import { actDepthLabel } from "@fireside/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useClient } from "../shared/api/client";
 import { qk, type AwaitingState, type RunProgressState } from "../shared/api/qk";
@@ -41,6 +42,12 @@ export function useTimeline(enabled = true) {
     queryFn: () => c.GET<TimelineView>(`/channels/${channelId}/timeline`),
     enabled: enabled && viewMode.kind === "author",
   });
+}
+/** 作者视图里把幕 ID 换成「第 N 幕」；未知或角色视图时返回 undefined。 */
+export function useActLabel(actId: string | null | undefined): string | undefined {
+  const timeline = useTimeline(Boolean(actId));
+  const act = actId ? timeline.data?.acts.find((item) => item.id === actId) : undefined;
+  return act ? actDepthLabel(act.depth) : undefined;
 }
 /** branch 为空时由服务端取正传。 */
 export function useScreen(branch: string | undefined, enabled = true, focusActId?: string) {
