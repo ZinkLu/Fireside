@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal, Self
 
 from fastapi import APIRouter, Depends, Query
 from fireside_agents.harness import SkillInfo, available_skills
+from fireside_agents.loops import KNOWN_LOOPS, loop_available
 from fireside_agents.model import (
     DEFAULT_TOOLS,
     TOOLLESS_ROLES,
@@ -18,6 +19,7 @@ from fireside_agents.model import (
     AgentTrace,
     EffectiveAgent,
     HarnessSettings,
+    LoopName,
     StoryRole,
     default_template,
 )
@@ -135,13 +137,14 @@ class HarnessSettingsIn(BaseModel):
 
 
 class AgentTemplateIn(BaseModel):
-    """角色模板的部分更新。``model`` / ``key_act_model`` 传空串 = 回到缺省。"""
+    """角色模板的部分更新。``model`` / ``key_act_model`` / ``loop`` 传空串 = 回到缺省。"""
 
     model_config = ConfigDict(extra="forbid")
     model: str | None = None
     key_act_model: str | None = None
     system_prompt: str | None = Field(None, max_length=8000)
     tools: list[str] | None = None
+    loop: str | None = Field(None, description="运行引擎；空串 / null = 回到跟全局配置；未知或未安装会被拒绝")
     harness: HarnessSettingsIn | None = None
 
 
@@ -151,12 +154,23 @@ class SkillDto(BaseModel):
     source: str = Field(description="builtin = 随 Fireside 发布；否则是技能根目录的路径")
 
 
+class AgentLoopDto(BaseModel):
+    """设置页的运行引擎选择器：都有哪些 harness、现在能不能用。"""
+
+    name: LoopName
+    title: str
+    description: str
+    available: bool = Field(description="内置恒真；SDK 实现取决于可选依赖是否已安装")
+    extra: str | None = Field(None, description="未安装时需要补的可选依赖，如 fireside-agents[claude]")
+
+
 class AgentTemplateDto(BaseModel):
     role: AgentRole
     model: str | None
     key_act_model: str | None
     system_prompt: str
     tools: list[str] = Field(description="缺省工具；空 = 内置缺省")
+    loop: LoopName | None = Field(None, description="跑工具循环的 harness；None = 跟全局配置 agents.loop")
     effective_tools: list[str] = Field(description="没有档案覆盖时实际提供的工具")
     harness: HarnessSettings
     skills_available: list[SkillDto] = Field(description="这个角色能用的技能（内置 + $FIRESIDE_HOME/skills）")
@@ -171,6 +185,7 @@ class AgentTemplateDto(BaseModel):
             key_act_model=t.key_act_model,
             system_prompt=t.system_prompt,
             tools=list(t.tools),
+            loop=t.loop,
             effective_tools=list(t.tools or DEFAULT_TOOLS.get(t.role, ())),
             harness=t.harness,
             skills_available=[SkillDto(name=s.name, description=s.description, source=s.source) for s in skills],
@@ -257,7 +272,7 @@ class AgentTraceDto(AgentTraceSummaryDto):
     output: dict[str, Any] | None = None
     context: TraceContextDto | None = None
     messages: list[dict[str, Any]] | None = Field(
-        default=None, description="pydantic-ai 消息（思考片段按 agents.keep_thinking 保留）"
+        default=None, description="所选运行引擎的消息转录（思考片段按 agents.keep_thinking 保留）"
     )
 
 
@@ -337,13 +352,30 @@ async def _template_dto(c: Container, t: AgentTemplate) -> AgentTemplateDto:
     return AgentTemplateDto.of(t, available_skills(host.skill_roots, t.role))
 
 
+@router.get("/agent-loops", operation_id="agent_loops_list", response_model=list[AgentLoopDto])
+async def list_agent_loops(
+    _: View = Depends(author_view),
+) -> list[AgentLoopDto]:
+    """跑工具循环的 harness 目录（设置页的运行引擎选择器）。"""
+    return [
+        AgentLoopDto(
+            name=info.name,  # type: ignore[arg-type]  注册表键与 LoopName 由导入期自检保证一致
+            title=info.title,
+            description=info.description,
+            available=loop_available(info.name),
+            extra=info.extra,
+        )
+        for info in KNOWN_LOOPS.values()
+    ]
+
+
 @router.get("/agent-templates", operation_id="agent_templates_list", response_model=list[AgentTemplateDto])
 async def list_templates(
     c: Container = Depends(get_container),
     templates_svc: AgentTemplateService = Depends(agent_template_service),
     _: View = Depends(author_view),
 ) -> list[AgentTemplateDto]:
-    """每个角色一份全局模板：模型、系统提示词、缺省工具、harness 能力。剧本里的档案在它之上覆盖。"""
+    """每个角色一份全局模板：模型、系统提示词、缺省工具、运行引擎、harness 能力。剧本里的档案在它之上覆盖。"""
     async with read(c):
         templates = await templates_svc.list_templates()
     return [await _template_dto(c, t) for t in templates]
@@ -366,6 +398,14 @@ async def update_template(
         model_id = fields.get(key)
         if model_id:
             c.gateway.catalog.require(model_id)  # 认不出的模型 id → E_VALIDATION
+    if "loop" in fields:
+        loop_id = (fields["loop"] or "").strip() or None  # 空串 / null 都回到跟全局配置
+        if loop_id is not None and (loop_id not in KNOWN_LOOPS or not loop_available(loop_id)):
+            raise ValidationError(
+                "未知的运行引擎，或未安装对应可选依赖",
+                {"loop": loop_id, "allowed": sorted(KNOWN_LOOPS)},
+            )
+        fields["loop"] = loop_id
     async with write(c):
         t = await templates_svc.update_template(role, **fields)
     return await _template_dto(c, t)

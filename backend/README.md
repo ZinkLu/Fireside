@@ -7,7 +7,7 @@ libs/
   fireside-kernel        共享内核：id / 时钟 / 错误 / 领域事件 / 文本工具 / 金额 / 配置加载（Dynaconf + YAML + Pydantic）
   fireside-ioc           依赖装配：ApplicationContainer / BaseService 字段注入
   fireside-theme         主题与视觉风格配置
-  fireside-agents        Agent 档案、角色模板、工具、harness、内心独白与调用记录
+  fireside-agents        Agent 档案、角色模板、工具、可替换的 agent loop（缺省 pydantic-ai）、内心独白与调用记录
   fireside-authoring     创作助手：世界提案、问答、小说导入与联网检索
   fireside-llm           模型网关：适配器（anthropic / openai / openai 兼容 / 离线 test）、路由、受限输出、重试、账本、报价
   fireside-mediagen      生成媒体网关：图像 / 音频提供方、路由、报价；写同一张账本

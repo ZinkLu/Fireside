@@ -28,6 +28,7 @@ export const qk = {
   compare: (channelId: string, a: string, b: string) => ["compare", channelId, a, b] as const,
   diagnostics: (channelId: string, branch: string) => ["diagnostics", channelId, branch] as const,
   agents: (channelId: string) => ["agents", channelId] as const,
+  agentLoops: () => ["agentLoops"] as const,
   agentTemplates: () => ["agentTemplates"] as const,
   agentTraces: (channelId: string, params: Record<string, string | number | undefined> = {}) => ["agentTraces", channelId, params] as const,
   agentTrace: (id: string) => ["agentTrace", id] as const,

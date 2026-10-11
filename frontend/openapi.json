@@ -6773,13 +6773,67 @@
         }
       }
     },
+    "/api/v1/agent-loops": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "List Agent Loops",
+        "description": "跑工具循环的 harness 目录（设置页的运行引擎选择器）。",
+        "operationId": "agent_loops_list",
+        "parameters": [
+          {
+            "name": "as_seat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Seat"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AgentLoopDto"
+                  },
+                  "title": "Response Agent Loops List"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/agent-templates": {
       "get": {
         "tags": [
           "agents"
         ],
         "summary": "List Templates",
-        "description": "每个角色一份全局模板：模型、系统提示词、缺省工具、harness 能力。剧本里的档案在它之上覆盖。",
+        "description": "每个角色一份全局模板：模型、系统提示词、缺省工具、运行引擎、harness 能力。剧本里的档案在它之上覆盖。",
         "operationId": "agent_templates_list",
         "parameters": [
           {
@@ -12309,6 +12363,53 @@
         "type": "object",
         "title": "AdvanceIn"
       },
+      "AgentLoopDto": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "pydantic_ai",
+              "claude_sdk",
+              "codex"
+            ],
+            "title": "Name"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available",
+            "description": "内置恒真；SDK 实现取决于可选依赖是否已安装"
+          },
+          "extra": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra",
+            "description": "未安装时需要补的可选依赖，如 fireside-agents[claude]"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "title",
+          "description",
+          "available"
+        ],
+        "title": "AgentLoopDto",
+        "description": "设置页的运行引擎选择器：都有哪些 harness、现在能不能用。"
+      },
       "AgentProfileDto": {
         "properties": {
           "id": {
@@ -12632,6 +12733,23 @@
             "title": "Tools",
             "description": "缺省工具；空 = 内置缺省"
           },
+          "loop": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pydantic_ai",
+                  "claude_sdk",
+                  "codex"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loop",
+            "description": "跑工具循环的 harness；None = 跟全局配置 agents.loop"
+          },
           "effective_tools": {
             "items": {
               "type": "string"
@@ -12732,6 +12850,18 @@
             ],
             "title": "Tools"
           },
+          "loop": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loop",
+            "description": "运行引擎；空串 / null = 回到跟全局配置；未知或未安装会被拒绝"
+          },
           "harness": {
             "anyOf": [
               {
@@ -12746,7 +12876,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "AgentTemplateIn",
-        "description": "角色模板的部分更新。``model`` / ``key_act_model`` 传空串 = 回到缺省。"
+        "description": "角色模板的部分更新。``model`` / ``key_act_model`` / ``loop`` 传空串 = 回到缺省。"
       },
       "AgentTraceDto": {
         "properties": {
@@ -12931,7 +13061,7 @@
               }
             ],
             "title": "Messages",
-            "description": "pydantic-ai 消息（思考片段按 agents.keep_thinking 保留）"
+            "description": "所选运行引擎的消息转录（思考片段按 agents.keep_thinking 保留）"
           }
         },
         "type": "object",

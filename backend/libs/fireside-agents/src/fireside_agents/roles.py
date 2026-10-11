@@ -10,13 +10,13 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from pathlib import Path
 
 from fireside_llm import CallContext, Gateway
 
 from fireside_agents.config import AgentsConfig
 from fireside_agents.contracts import SeatInfo, TurnHints, participating_cast_text
 from fireside_agents.instance import AgentInstance, InstanceResult
+from fireside_agents.loop import AgentLoop
 from fireside_agents.model import AgentProfile, AgentTemplate, TraceContext
 from fireside_agents.monologue import InnerContext, InnerVoice
 from fireside_agents.outputs import (
@@ -45,15 +45,13 @@ class ActorInstance(AgentInstance):
         profile: AgentProfile,
         *,
         gateway: Gateway,
+        loop: AgentLoop,
         inner_voice: InnerVoice,
         template: AgentTemplate | None = None,
-        skill_roots: Sequence[Path] = (),
         traces: TraceSink | None = None,
         config: AgentsConfig | None = None,
     ) -> None:
-        super().__init__(
-            profile, gateway=gateway, template=template, skill_roots=skill_roots, traces=traces, config=config
-        )
+        super().__init__(profile, gateway=gateway, loop=loop, template=template, traces=traces, config=config)
         self.inner_voice = inner_voice
 
     def _base(self, seat: SeatInfo, hints: TurnHints) -> str:

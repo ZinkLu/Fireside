@@ -268,8 +268,10 @@
 | PUT | `/channels/{id}/agents` | upsert：`{role, seat_id?, worldview?, style?, instructions?, tools?, model?, key_act_model?, monologue?: {mode: off\|on_demand\|every_turn, max_chars}, max_tool_calls?}`；角色视角与作者视角的工具混用 / 未知工具 → `400 E_VALIDATION`；每次写入 `version+1` | → `AgentProfile` |
 | DELETE | `/channels/{id}/agents/{profile_id}` | 回到缺省 | → `AgentProfile`（`persisted: false`）|
 | POST | `/channels/{id}/agents/invoke` | 试调用：`{seat_id, act_id?}`（缺省正传草稿幕，否则正传最新一幕）；不落事件，只写一条 `dry_run` 调用记录 | → `{output: {speech, action}, inner_monologues[], context_tokens, trace: AgentTraceSummary}` |
+| GET | `/agent-loops` | 已登记的运行引擎、可用性与所需可选依赖 | → `AgentLoopDto[]` |
+| GET / PUT / DELETE | `/agent-templates[/{role}]` | 全局角色模板；PUT 可部分更新 `model`、`key_act_model`、`system_prompt`、`tools`、`loop` 与 `harness` | → `AgentTemplateDto[]` / `AgentTemplateDto` |
 | GET | `/channels/{id}/agent-traces` | `?run_id=&act_id=&seat_id=&limit=`，新 → 旧 | → `AgentTraceSummary[]` |
-| GET | `/agent-traces/{id}` | 含 `output`、`context`（上下文构建记录）与 `messages`（pydantic-ai 消息，思考片段按 `agents.keep_thinking` 保留）| → `AgentTrace` |
+| GET | `/agent-traces/{id}` | 含 `output`、`context`（上下文构建记录）与 `messages`（所选运行引擎的转录，思考片段按 `agents.keep_thinking` 保留）| → `AgentTrace` |
 
 事件新增 kind `inner_monologue`（角色的内心独白）：作者视图可见；`as_seat` 视图只见自己的；SSE `event.appended` 按同一受众规则投递。
 

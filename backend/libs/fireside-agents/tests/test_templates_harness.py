@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 from fireside_agents import AgentHost
 from fireside_agents.application import AgentTemplateService, RepoTemplateSource
-from fireside_agents.harness import TurnSpillStore, available_skills, build_capabilities, skill_libraries
+from fireside_agents.harness import available_skills, skill_libraries
+from fireside_agents.loops.pydantic_ai import TurnSpillStore, build_capabilities
 from fireside_agents.model import (
     AgentProfile,
     AgentTemplate,

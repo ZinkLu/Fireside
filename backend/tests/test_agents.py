@@ -225,6 +225,14 @@ def test_templates_and_model_defaults(client, sample):  # D-057：llm 只管提�
         "authoring_assistant",
     }
     assert templates["actor"]["harness"]["spill"] and templates["actor"]["harness"]["compact"]
+    loops = {item["name"]: item for item in client.get(f"{API}/agent-loops").json()}
+    assert set(loops) == {"pydantic_ai", "claude_sdk", "codex"}
+    assert loops["pydantic_ai"]["available"] and loops["pydantic_ai"]["extra"] is None
+    assert loops["claude_sdk"]["extra"] == "fireside-agents[claude]"
+    selected = client.put(f"{API}/agent-templates/actor", json={"loop": "pydantic_ai"})
+    assert selected.status_code == 200 and selected.json()["loop"] == "pydantic_ai"
+    cleared = client.put(f"{API}/agent-templates/actor", json={"loop": ""})
+    assert cleared.status_code == 200 and cleared.json()["loop"] is None
     # 创作助手只有模板（模型与系统提示词）：没有工具、技能与命门幕模型，也没有剧本档案
     assistant = templates["authoring_assistant"]
     assert assistant["effective_tools"] == [] and assistant["skills_available"] == []
@@ -233,6 +241,7 @@ def test_templates_and_model_defaults(client, sample):  # D-057：llm 只管提�
         client.put(f"{API}/agent-templates/authoring_assistant", json={"key_act_model": "test:default"}).status_code
         == 400
     )
+    assert client.put(f"{API}/agent-templates/authoring_assistant", json={"loop": "codex"}).status_code == 400
     assert "authoring_assistant" not in {a["role"] for a in client.get(f"{API}/channels/{cid}/agents").json()}
     assert client.put(f"{API}/channels/{cid}/agents", json={"role": "authoring_assistant"}).status_code in (400, 422)
     t = client.put(

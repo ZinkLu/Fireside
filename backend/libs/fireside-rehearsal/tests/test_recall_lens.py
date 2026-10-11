@@ -1,7 +1,7 @@
 """角色召回：真实 SQLite 受众、血统与截止序号；姓名只索引已可见事件的作者。"""
 
 import pytest
-from fireside_agents.tools import build_tools
+from fireside_agents.tools import TOOL_LIBRARY
 from fireside_channel.application import ChannelEventService, ChannelQueryService
 from fireside_channel.domain.model import Author, Content
 from fireside_rehearsal.application.cast import RepoCastProvider
@@ -134,7 +134,7 @@ async def test_recall_name_and_text_respect_audience_lineage_and_turn_cutoff(rec
 
 
 def test_recall_tool_describes_visibility_without_assuming_physical_presence():
-    description = build_tools(("recall",))[0].description
+    description = TOOL_LIBRARY["recall"].description
     assert "你可见的历史片段" in description
     assert "台词" in description and "事实" in description
     assert "在场" not in description and "亲历" not in description

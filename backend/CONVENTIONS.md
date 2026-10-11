@@ -94,8 +94,9 @@ build_gateway(config, *, transaction: TransactionScope, repos, clock, secrets, .
 ## 7. Agent 层（design/10-backend/20-agents.md）
 
 - 文本补全一律经 pydantic-ai（`fireside_llm._pai`）；`pydantic_ai.models.*` / `pydantic_ai.providers` 只在 `fireside_llm` 里 import（架构测试）。
-- 需要工具 / 多步的调用用 `async with gateway.metered(purpose, ctx, output_model=...) as m:` + `pydantic_ai.Agent(m.model, ...)`；无工具的单次调用用 `await gateway.call(...)`。
-- 工具一律 `async def`；只读，数据只经 `SeatLens` / `AuthorLens`。
+- 跑工具循环的 harness 是可替换的第二公民：`fireside_agents` 内部经中立契约 `loop.AgentLoop`（`LoopRequest` / `LoopResult` / `LoopCapture` / `LoopTool`）调用，pydantic-ai 只是缺省实现（`loops/pydantic_ai.py` 是该包里唯一 import pydantic-ai / pydantic-ai-harness 的文件）。其它包不要绕过契约自己拼 pydantic-ai `Agent` 跑实例。
+- 其它包需要工具 / 多步的调用时用 `async with gateway.metered(purpose, ctx, output_model=...) as m:` + `pydantic_ai.Agent(m.model, ...)`；无工具的单次调用用 `await gateway.call(...)`。
+- 工具一律 `async def`；只读，数据只经 `SeatLens` / `AuthorLens`；`fireside_agents` 的工具目录（`TOOL_LIBRARY`）保持 harness 中立。
 - 不开模型 thinking；角色的念头走 `inner_monologue` 工具与同名事件。
 - 实例一次性：`await AgentHost.actor(channel_id, seat_id)` 等每次按档案现场构造，不要缓存实例对象。
 

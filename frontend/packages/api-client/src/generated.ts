@@ -241,6 +241,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent-loops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Agent Loops
+         * @description 跑工具循环的 harness 目录（设置页的运行引擎选择器）。
+         */
+        get: operations["agent_loops_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent-templates": {
         parameters: {
             query?: never;
@@ -250,7 +270,7 @@ export interface paths {
         };
         /**
          * List Templates
-         * @description 每个角色一份全局模板：模型、系统提示词、缺省工具、harness 能力。剧本里的档案在它之上覆盖。
+         * @description 每个角色一份全局模板：模型、系统提示词、缺省工具、运行引擎、harness 能力。剧本里的档案在它之上覆盖。
          */
         get: operations["agent_templates_list"];
         put?: never;
@@ -2488,6 +2508,31 @@ export interface components {
              */
             dry_run: boolean;
         };
+        /**
+         * AgentLoopDto
+         * @description 设置页的运行引擎选择器：都有哪些 harness、现在能不能用。
+         */
+        AgentLoopDto: {
+            /**
+             * Available
+             * @description 内置恒真；SDK 实现取决于可选依赖是否已安装
+             */
+            available: boolean;
+            /** Description */
+            description: string;
+            /**
+             * Extra
+             * @description 未安装时需要补的可选依赖，如 fireside-agents[claude]
+             */
+            extra?: string | null;
+            /**
+             * Name
+             * @enum {string}
+             */
+            name: "pydantic_ai" | "claude_sdk" | "codex";
+            /** Title */
+            title: string;
+        };
         /** AgentProfileDto */
         AgentProfileDto: {
             /** Channel Id */
@@ -2598,6 +2643,11 @@ export interface components {
             harness: components["schemas"]["HarnessSettings"];
             /** Key Act Model */
             key_act_model: string | null;
+            /**
+             * Loop
+             * @description 跑工具循环的 harness；None = 跟全局配置 agents.loop
+             */
+            loop?: ("pydantic_ai" | "claude_sdk" | "codex") | null;
             /** Model */
             model: string | null;
             /**
@@ -2624,12 +2674,17 @@ export interface components {
         };
         /**
          * AgentTemplateIn
-         * @description 角色模板的部分更新。``model`` / ``key_act_model`` 传空串 = 回到缺省。
+         * @description 角色模板的部分更新。``model`` / ``key_act_model`` / ``loop`` 传空串 = 回到缺省。
          */
         AgentTemplateIn: {
             harness?: components["schemas"]["HarnessSettingsIn"] | null;
             /** Key Act Model */
             key_act_model?: string | null;
+            /**
+             * Loop
+             * @description 运行引擎；空串 / null = 回到跟全局配置；未知或未安装会被拒绝
+             */
+            loop?: string | null;
             /** Model */
             model?: string | null;
             /** System Prompt */
@@ -2665,7 +2720,7 @@ export interface components {
             inner_monologues?: string[];
             /**
              * Messages
-             * @description pydantic-ai 消息（思考片段按 agents.keep_thinking 保留）
+             * @description 所选运行引擎的消息转录（思考片段按 agents.keep_thinking 保留）
              */
             messages?: {
                 [key: string]: unknown;
@@ -5032,6 +5087,37 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agent_loops_list: {
+        parameters: {
+            query?: {
+                as_seat?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentLoopDto"][];
                 };
             };
             /** @description Validation Error */

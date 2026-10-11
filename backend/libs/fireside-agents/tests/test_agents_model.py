@@ -79,7 +79,7 @@ def test_trace_context_from_json_tolerates_missing_fields():
 
 def test_keep_thinking_defaults_on_and_strips_when_off():
     assert AgentsConfig().keep_thinking
-    from fireside_agents.instance import _strip_thinking
+    from fireside_agents.loops.pydantic_ai import _strip_thinking
 
     msg = ModelResponse(parts=[ThinkingPart(content="先想一想"), TextPart(content="开口")])
     assert _strip_thinking([msg]) != [msg]

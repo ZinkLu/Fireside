@@ -62,3 +62,31 @@ test("seat tray opens the trace drawer with context sections and tool calls", as
   await drawer.getByRole("button", { name: "收起", exact: true }).click();
   await expect(drawer).not.toBeVisible();
 });
+
+test("global role template can select and clear an agent loop", async ({ page, request }) => {
+  try {
+    await page.goto("/settings?section=agents");
+    const engine = page.getByRole("combobox", { name: /运行引擎/ });
+    await expect(engine).toContainText("跟随全局配置");
+
+    await engine.click();
+    await page.getByRole("option", { name: "pydantic-ai（内置）" }).click();
+    const saved = page.waitForResponse((response) =>
+      response.url().endsWith(`${API}/agent-templates/actor`) && response.request().method() === "PUT"
+    );
+    await page.getByRole("button", { name: "保存角色模板" }).click();
+    expect((await saved).status()).toBe(200);
+    await expect(engine).toContainText("pydantic-ai（内置）");
+
+    await engine.click();
+    await page.getByRole("option", { name: "跟随全局配置" }).click();
+    const cleared = page.waitForResponse((response) =>
+      response.url().endsWith(`${API}/agent-templates/actor`) && response.request().method() === "PUT"
+    );
+    await page.getByRole("button", { name: "保存角色模板" }).click();
+    expect((await cleared).status()).toBe(200);
+    await expect(engine).toContainText("跟随全局配置");
+  } finally {
+    await request.put(`${API}/agent-templates/actor`, { data: { loop: "" } });
+  }
+});

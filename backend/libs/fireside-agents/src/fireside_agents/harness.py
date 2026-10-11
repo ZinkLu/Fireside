@@ -1,20 +1,9 @@
-"""实例的默认 harness 能力（pydantic-ai-harness；20-agents.md §4.8）。
+"""技能库发现（20-agents.md §4.8）：``<根>/common/`` 与 ``<根>/<角色>/`` 下的 ``SKILL.md`` 目录。
 
-每回合构建一次，挂到该回合的 ``Agent(capabilities=...)`` 上：
-
-- **技能**（``Skills``）：``<根>/common/`` 与 ``<根>/<角色>/`` 下的 ``SKILL.md``。模型先只看到名字与描述，
-  需要时用 ``load_capability`` 加载正文——技能正文不常驻上下文。根目录按顺序：内置 → ``$FIRESIDE_HOME/skills``；
-  同名技能后者覆盖前者。模板的 ``skill_names`` 可以只开放其中几个。
-
-开关与阈值来自角色模板（``AgentTemplate.harness``，设置页编辑），缺省全开。
-- **工具结果外溢**（``ToolOutputLimits`` + ``Spill``）：超长的工具结果只留预览与句柄，模型用
-  ``read_tool_result`` 按需回读。外溢存储**只活在这一回合的内存里**：不落盘，也不跨回合、跨席位
-  （角色视图里查到的东西不能被别的席位读回，INV-1）。
-- **自动压缩**（``TieredCompaction``）：上下文逼近窗口时先清旧的工具结果（内心独白除外），仍超再摘要。
-  窗口取模型目录里的值，不用 genai-prices 的登记（后者对部分模型记录有误）。摘要调用走本回合的计量模型，
-  记在同一条账本里。
-
-跨回合的上下文管理仍归 memory 的 hydration（每回合从头组装提示词），这里只兜住一回合之内的工具循环。
+本模块保持 harness 中立（只做文件系统扫描，不 import pydantic-ai）：设置页的技能选择
+（``available_skills``）与 pydantic-ai harness 的能力构建（``loops/pydantic_ai.build_capabilities``）
+共用这里的发现结果。根目录按顺序：内置 → ``$FIRESIDE_HOME/skills``；同名技能后者覆盖前者。
+模板的 ``skill_names`` 可以只开放其中几个。
 """
 
 from __future__ import annotations
@@ -22,63 +11,15 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple
+from typing import NamedTuple
 
 import yaml
-from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.workspaces import LocalWorkspaceBackend
-from pydantic_ai_harness.compaction import ClearToolResults, SummarizingCompaction, TieredCompaction
-from pydantic_ai_harness.skills import Skills
-from pydantic_ai_harness.tool_output_limits import Band, Spill, ToolOutputLimits, Truncate
-
-from fireside_agents.model import HarnessSettings
-
-if TYPE_CHECKING:
-    from fireside_agents.tools import TurnDeps
 
 logger = logging.getLogger(__name__)
 
 #: 随包发布的技能库。
 BUILTIN_SKILLS = Path(__file__).parent / "skills"
 COMMON_LIBRARY = "common"
-#: 压缩时不清的工具结果：内心独白是这个角色此刻的念头，清掉等于失忆。
-KEEP_TOOL_RESULTS = frozenset({"inner_monologue"})
-
-SUMMARY_PROMPT = """你在为一位正在演戏的角色整理"刚才这一回合里发生了什么"。下面这段对话会被你的摘要替换，
-所以摘要必须带上继续演下去所需的一切。只用中文，按下面的小标题写，没有内容的小标题可以省略：
-
-## 场面
-此刻在哪、谁在场、局面如何。
-
-## 已知
-这一回合里查到、想起、确认过的事（人名、物件、设定 id 原样保留）。
-
-## 念头与打算
-角色此刻的想法和接下来想做什么。
-
-只输出摘要本身，不要开场白，不要代码块。
-
-<messages>
-{messages}
-</messages>"""
-
-
-class TurnSpillStore:
-    """一回合的外溢存储（``OverflowStore`` 协议）：内存字典，回合结束即丢弃。"""
-
-    def __init__(self) -> None:
-        self._data: dict[str, bytes] = {}
-
-    async def write(self, key: str, data: bytes) -> str:
-        self._data[key] = data
-        logger.debug("tool output spilled key=%s bytes=%d", key, len(data))
-        return key
-
-    async def read(self, handle: str) -> bytes:
-        try:
-            return self._data[handle]
-        except KeyError:
-            raise FileNotFoundError(handle) from None
 
 
 class SkillLibrary(NamedTuple):
@@ -141,56 +82,11 @@ def _description(skill_md: Path) -> str:
     return str(meta.get("description", "")) if isinstance(meta, dict) else ""
 
 
-def _skills(lib: SkillLibrary, only: tuple[str, ...] | None) -> Skills | None:
-    backend = LocalWorkspaceBackend(lib.root)
-    if only is None:
-        return Skills(lib.libraries, exclude=sorted(lib.shadowed) or None, workspace=backend)
-    picked = sorted(n for n in only if n in lib.names)
-    return Skills(lib.libraries, include=picked, workspace=backend) if picked else None
-
-
-def build_capabilities(
-    config: HarnessSettings,
-    *,
-    role: str,
-    skill_roots: Sequence[Path],
-    context_window: int,
-    supports_tools: bool,
-) -> list[AbstractCapability[TurnDeps]]:
-    """这一回合的 harness 能力。模型不支持工具调用时只剩压缩（技能与回读都要靠工具）。"""
-    caps: list[AbstractCapability[TurnDeps]] = []
-    if supports_tools and config.skills:
-        for lib in skill_libraries(skill_roots, role):
-            skills = _skills(lib, config.skill_names)
-            if skills is not None:
-                caps.append(skills)
-    if supports_tools and config.spill:
-        spill = Spill(preview_chars=config.spill_preview_chars, then=Truncate(max_chars=config.spill_over_chars))
-        caps.append(ToolOutputLimits(bands=[Band(over=config.spill_over_chars, action=spill)], store=TurnSpillStore()))
-    if config.compact:
-        caps.append(
-            TieredCompaction(
-                tiers=[
-                    ClearToolResults(
-                        max_tokens=1, keep_pairs=config.compact_keep_tool_pairs, exclude_tools=KEEP_TOOL_RESULTS
-                    ),
-                    SummarizingCompaction(
-                        max_messages=1, keep_messages=config.compact_keep_messages, summary_prompt=SUMMARY_PROMPT
-                    ),
-                ],
-                target_fraction=config.compact_target_fraction,
-                context_window=context_window,
-            )
-        )
-    return caps
-
-
 __all__ = [
     "BUILTIN_SKILLS",
+    "COMMON_LIBRARY",
     "SkillInfo",
     "SkillLibrary",
     "available_skills",
-    "TurnSpillStore",
-    "build_capabilities",
     "skill_libraries",
 ]

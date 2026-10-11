@@ -3,11 +3,11 @@
 | | |
 |---|---|
 | **包名** | `fireside-agents` / `fireside_agents` |
-| **一句话** | 每个 Agent（角色席位、导演、旁白、总结、方向助手、驱动席自动驾驶）都是一个**实例**：持久化的档案（世界观、口吻、工具、内心独白策略）+ 每回合按档案现场组装的 pydantic-ai `Agent`；内心独白是一个工具，另起一次模型调用 |
-| **允许依赖** | `kernel`、`llm`（`Gateway.metered()` 会话提供计量过的 pydantic-ai `Model`）、第三方 `pydantic-ai-slim` 的核心（`pydantic_ai`；**不含** `pydantic_ai.models.anthropic/openai` 与 `pydantic_ai.providers`，那是 `llm` 的事） |
+| **一句话** | 每个 Agent（角色席位、导演、旁白、总结、方向助手、驱动席自动驾驶）都是一个**实例**：持久化的档案（世界观、口吻、工具、内心独白策略）+ 每回合按档案经**可替换的 agent loop**（§3.2，缺省 pydantic-ai）跑一次；内心独白是一个工具，另起一次模型调用 |
+| **允许依赖** | `kernel`、`llm`（`Gateway.metered()` 会话提供计量过的 pydantic-ai `Model`）、第三方 `pydantic-ai-slim` 的核心（`pydantic_ai`；**不含** `pydantic_ai.models.anthropic/openai` 与 `pydantic_ai.providers`，那是 `llm` 的事）与 `pydantic-ai-harness`（都只在 `loops/pydantic_ai.py` 里 import；loop 契约与工具目录保持中立） |
 | **被依赖** | `rehearsal`（把实例的输出改写成领域对象并落事件）、`server`（档案的 REST、调试调用） |
 | **守护的不变式** | INV-1（工具只能经 `SeatLens` 读席位可见的东西；独白事件的受众只有本席位）、INV-2（**运行时实例无状态**：状态只在档案表与事件日志里，每回合重建）、INV-9（每次逻辑调用按业务上下文归因；工具循环聚合记账） |
-| **验收** | AC-AGT-01 ～ AC-AGT-11（§7） |
+| **验收** | AC-AGT-01 ～ AC-AGT-13（§7） |
 
 ## 1. 为什么要有这一层
 
@@ -84,34 +84,34 @@ class AgentTrace:                          # 持久化：agent_traces 表（缓�
 
 **档案与分支**：档案是**剧本级**配置，不随分支变化（与权限矩阵同级）。"这个角色在这条线上经历了什么、想过什么"不在档案里——在事件日志里（§5），因此分支、回滚天然正确。
 
-## 3. 运行时：实例 = 档案 + 现场组装的 pydantic-ai Agent
+## 3. 运行时：实例 = 档案 + 可替换的 agent loop（缺省 pydantic-ai）
 
-以下是异步调用关系示意，省略容器注入与实际参数类型；现行签名见 `host.py` / `instance.py`。
+以下是异步调用关系示意，省略容器注入与实际参数类型；现行签名见 `host.py` / `instance.py` / `loop.py`。
 
 ```text
 AgentHost(gateway, profiles: ProfileSource, templates: TemplateSource, traces: TraceSink, config,
-          skill_roots=(内置技能, $FIRESIDE_HOME/skills))
+          skill_roots=(内置技能, $FIRESIDE_HOME/skills), loop: AgentLoop | None)
   await host.effective(channel_id, role, seat_id) → EffectiveAgent       # 报价、试调用、界面展示也用它
   await host.actor(channel_id, seat_id)       → ActorInstance
   await host.director(channel_id)             → DirectorInstance
   await host.narrator(channel_id) / host.summarizer(...) / host.direction_assistant(...) / host.driver(...)
+  loop 缺省由 build_loop(config.loop, …) 构造（当前只有 pydantic-ai），可整体注入替换
 
 AgentInstance                         # 一次性对象：每次调用前由 host 按模板 + 档案构造，调用后丢弃（INV-2）
-  agent: EffectiveAgent
-  run(purpose, prompt, *, output_type, deps, ctx) → (output, AgentTrace)
-      0. ctx.model_override = agent.model_for(key_act=ctx.is_key_act)  # 没配 → llm 的缺省槽位
-      1. async with gateway.metered(purpose, ctx, output_model=output_type) as m:  # 计量会话
-      2. agent = pydantic_ai.Agent(m.model, output_type=…, instructions=agent.system_prompt(基础指令),
-                                   tools=agent.tools, capabilities=harness 能力（§4.8）,
-                                   model_settings={"thinking": False, ...}, retries=…)
-      3. await agent.run(prompt, deps=deps, usage_limits=UsageLimits(tool_calls_limit=profile.max_tool_calls))
-      4. 收集 tool 调用 / 独白 / 用量 → AgentTrace → traces.record(trace)（独立短写事务，失败只记日志）
+  agent: EffectiveAgent; loop: AgentLoop
+  run(prompt, *, base_instructions, output_type, deps) → InstanceResult(output, trace, inner_monologues)
+      0. ctx = call_context(deps.ctx)   # 模型覆盖：命门幕先看命门幕模型 → 档案 > 模板 > llm 的缺省槽位
+      1. request = LoopRequest(purpose, name, prompt, instructions=agent.system_prompt(基础指令),
+                               output_type, tools=中立工具目录（§4）, harness=模板.harness（§4.8）,
+                               ctx, deps, max_tool_calls=profile.max_tool_calls)
+      2. result = await loop.run(request, capture)   # 契约见 §3.2；capture 收失败路径的部分观察
+      3. 收集 tool 调用 / 独白 / 用量 → AgentTrace → traces.record(trace)（独立短写事务，失败只记日志）
 ```
 
-- **thinking 请求侧不开启**（`model_settings["thinking"] = False`）。模型若仍返回 `ThinkingPart`，按 `agents.keep_thinking`（缺省 `true`）保留在 trace 的消息里，供作者查看演出过程；**无论开关如何都不写入任何事件或上下文**（独白不靠 thinking，D-055）。
-- **工具调用上限**：`UsageLimits(tool_calls_limit=max_tool_calls)`；超限时实例被要求直接给出结果（`end_strategy="early"`），不报错。
-- **取消**：`CallContext.cancel_check` 在每次模型请求前、每次工具执行前被调用（`RunCancelledError` 原样上抛）。
-- **一次实例调用 = 一次 `await Agent.run`**，可能包含多次模型请求（工具循环、修复与压缩）；整个 metered 会话聚合为一条 `UsageRecord`。`AgentTrace.requests` 记录模型响应数；独白另开调用并单独记账。
+- **thinking 请求侧不开启**（`model_settings["thinking"] = False`，pydantic-ai harness 的行为）。模型若仍返回 `ThinkingPart`，按 `agents.keep_thinking`（缺省 `true`）保留在 trace 的消息里，供作者查看演出过程；**无论开关如何都不写入任何事件或上下文**（独白不靠 thinking，D-055）。
+- **工具调用上限**：pydantic-ai harness 用 `UsageLimits(request_limit=max_tool_calls + 3)`；超限时实例被要求直接给出结果（`end_strategy="early"`），不报错。别的 harness 自行选择等效机制，但每回合工具上限的语义不变（工具执行侧还有 `_traced` 的硬上限兜底）。
+- **取消**：`LoopRequest.ctx.cancel_check` 在每次模型请求前、每次工具执行前被调用（`RunCancelledError` 原样上抛）。
+- **一次实例调用 = 一次 loop `run`**（pydantic-ai harness 里是一次 `await Agent.run`），可能包含多次模型请求（工具循环、修复与压缩）；整个 metered 会话聚合为一条 `UsageRecord`。`AgentTrace.requests` 记录模型响应数；独白另开调用并单独记账。
 - trace 在 metered 退出结算后读取用量，成功、输出修复失败、工具异常和取消都保留已观察到的消费。首次请求前失败仍为零；没有收到供应商用量的情况不能据此认定实际免费。账本持久化失败沿用日志处理，保留原异常与 trace 中已观察用量。
 
 ### 3.1 各角色的输出与缺省工具
@@ -135,7 +135,30 @@ AgentInstance                         # 一次性对象：每次调用前由 hos
 
 演员基础输出指令同时明确：`speech` 只写角色实际说出口的内容，未说出口的动作、姿态和舞台说明写入 `action`；同回合的变化按先后写清，起点、经过与结果相容。默认及自定义模板/档案都会收到这段基础指令，但这只是模型提示，不是确定性的语义验证器；不禁止普通括号或引文，不自动拆改文本，不修改人类回合输入及既有schema。
 
+### 3.2 agent loop 的抽象：harness 是第二公民
+
+跑工具循环的东西是一个可替换的 harness。实例层（`instance.py` / `roles.py`）只面对中立契约
+（`loop.py`，不 import pydantic-ai）；换 harness 不动实例、角色与提示词。
+
+| 契约件 | 含义 |
+|---|---|
+| `AgentLoop`（Protocol） | `name: str`；`async run(request, capture) -> LoopResult`。成功返回 `LoopResult` 并把同一组观察值留在 `capture` 上；失败**原样上抛**（不包装、不覆盖原异常），抛出前把已观察到的值尽量填进 `capture`（trace 成败都写）。取消检查在每次模型请求前、每次工具执行前触发；工具全部只读；写事务里不得跑 loop |
+| `LoopRequest[OutT]` | 一次调用的全部输入：`purpose`（记账）、`name`、`prompt`、`instructions`（最终系统指令）、`output_type`（pydantic 输出模型）、`tools`（中立工具目录，§4）、`harness`（能力开关，各 harness 自行取用、不认识的项忽略）、`ctx`（模型覆盖已解析的调用上下文）、`deps`、`max_tool_calls` |
+| `LoopResult[OutT]` | 成功路径的返回：`output`（结构化输出）、`requests`（模型响应数）、`usage`（tokens / 费用）、`messages_json`（转录，格式归 harness 所有，trace 只存不解析） |
+| `LoopCapture` | 失败路径的部分观察：`requests` / `usage` / `messages_json`，实例据此写失败 trace |
+| `LoopTool` | 中立工具：名字、描述（docstring 单一来源）、参数 JSON Schema、`async (deps, 参数…) -> 文本` 的函数；由 `TOOL_LIBRARY` / `build_loop_tools` 提供 |
+
+- **计量**归 harness：一次 loop = 账本一条（INV-9）。内置实现走 `Gateway.metered`；别的 harness 走自己的账本路径，归因规则不变，用量经 `LoopResult` / `LoopCapture` 报回。
+- **注册与选择**：`build_loop(name, …)` 按名字构造（实现延迟 import），配置 `agents.loop` 选择（缺省 `pydantic_ai`，`Literal` 收紧；未知名字启动即拒绝）；角色模板的 `loop` 可覆盖全局选择，`AgentHost(loop=…)` 可整体注入测试实现。`GET /agent-loops` 返回可选项、安装状态和所需 extra。
+- **内置实现**（`loops/pydantic_ai.py`）：`Gateway.metered` 计量会话 + pydantic-ai `Agent` + `pydantic-ai-harness` 能力（§4.8）；中立工具经 `bind_tool` 重建 `RunContext` 首参签名后绑定成 pydantic-ai `Tool`（schema 与描述以中立目录为准）；转录用 `ModelMessagesTypeAdapter` 序列化（前端按 `kind/parts[].part_kind` 解析），`agents.keep_thinking` 控制思考片段取舍。包里只有本文件 import pydantic-ai / pydantic-ai-harness。
+- **Claude Agent SDK**（`loops/claude_sdk.py`，可选 extra `claude`）：关闭 Claude Code 内置工具，只把本回合的中立工具绑定为进程内 MCP 工具；结构化输出不合规时在同一 session 修复一次。SDK 的用量、费用与转录写入统一账本和 trace。
+- **Codex**（`loops/codex.py`，可选 extra `codex`）：每次调用使用一个 ephemeral thread、只读沙箱并拒绝审批请求；当前 Python SDK 适配层不绑定 Fireside 角色工具，因此适合导演、旁白、总结等无工具回合，演员使用时按无工具回合运行。通知流只消费一次，同时收集取消、用量、最终条目与转录；结构化输出不合规时在同一 thread 修复一次。
+- **不变式不受影响**：INV-1（工具只经 `SeatLens` / `AuthorLens`）、INV-2（loop 无跨回合状态，外溢存储只活一回合）由中立工具与依赖构造保证，与 harness 无关。
+
 ## 4. 工具
+
+工具目录（`tools.py`）是 harness 中立的：每个工具是 `TOOL_LIBRARY` 里的一项 `LoopTool`
+（§3.2），由所用 harness 绑定成自己的形状（pydantic-ai 的绑定见 `loops.pydantic_ai.bind_tool`）。
 
 ### 4.1 `SeatLens`（角色视角的读端口；`rehearsal` 用 `repos` 的只读查询实现（不开事务））
 
@@ -206,11 +229,13 @@ InnerVoice.speak(profile, seat_context_text, about, moment) → str
 
 ## 6. 持久化与接口
 
+- 配置：`agents.loop` 选择 agent loop 的 harness（§3.2；缺省 `pydantic_ai`，未知名字启动即拒绝）。
 - 表：`agent_profiles`（结构与元数据类）、`agent_traces`（缓存与支撑类，`agents.keep_messages` 控制是否保存 `messages_json`，缺省 `true`；`agents.keep_thinking` 控制消息里的思考片段是否保留，缺省 `true`；`context_json` 保存这次调用的上下文构建记录（`TraceContext`：区块、检索与缓存统计，由 rehearsal 从 `HydratedContext` 转换，只有 actor 路径传入）；`fireside agents prune --days N` 清理，省略 `--days` 使用 `agents.trace_retention_days`（缺省 30））。
 - REST（作者权限）：
   - `GET  /channels/{cid}/agents` → 每个角色 / 席位的有效档案（`persisted` 标明是否已写库）
   - `PUT  /channels/{cid}/agents` → upsert 一份档案（`{role, seat_id?, worldview, style, instructions, tools, monologue, max_tool_calls, model?, key_act_model?}`；模型传空串 = 回到跟模板）。返回体带 `effective_model` 与 `effective_system_prompt`（最终提示词，基础指令处为占位）
-  - `GET /agent-templates`、`PUT /agent-templates/{role}`（部分更新，`harness` 也是部分更新）、`DELETE /agent-templates/{role}`（回到缺省）；返回体带 `skills_available`
+  - `GET /agent-loops` → 已登记运行引擎、安装状态与所需 extra
+  - `GET /agent-templates`、`PUT /agent-templates/{role}`（部分更新，`loop` 与 `harness` 可配置）、`DELETE /agent-templates/{role}`（回到缺省）；返回体带 `skills_available`
   - 缺省模型：`GET / PUT /settings/model-defaults`（02-llm.md §4.3）
   - `DELETE /channels/{cid}/agents/{profile_id}` → 回到缺省
   - `POST /channels/{cid}/agents/invoke` → **试调用**：`{seat_id, act_id?}` 在当前草稿（或指定幕）上让该席位的 actor 实例跑一回合，**不落事件**，只写 trace，返回输出、独白与 trace
@@ -234,3 +259,5 @@ InnerVoice.speak(profile, seat_context_text, about, moment) → str
 | AC-AGT-10 | 工具返回超过 `spill_over_chars` 的结果 | 模型看到的是预览 + 句柄，`read_tool_result` 可回读；另一回合读不到该句柄 |
 | AC-AGT-11 | `$FIRESIDE_HOME/skills/common/x/SKILL.md` 与内置同名 | 只出现一次，以用户的为准；指令里只有名字与描述，正文要 `load_capability` |
 | AC-AGT-12 | actor 试调用或推演一回合后查看 trace 详情 | `context.sections` 按发给模型的上下文顺序列出区块（档案 / 我知道的 / 我以为 / 记忆 / 本幕），首区块文本与首条 user prompt 开头一致；思考片段与工具调用随消息可见 |
+| AC-AGT-13 | `AgentHost(loop=中立假实现)` 跑一次实例调用；再让假实现填 `LoopCapture` 后抛错 | 成功：输出与 trace 用 `LoopResult` 的 requests / usage / 转录；失败：原异常原样上抛，trace 仍带 capture 的部分观察。`build_loop` 对未知名字拒绝；`agents.loop` 只接受已登记的 harness |
+| AC-AGT-14 | Claude SDK / Codex 假会话分别跑成功、修复、取消与失败路径 | Claude 只暴露 Fireside MCP 工具；Codex 通知流只消费一次；两者均在每次模型请求前检查取消，合并同一 loop 的用量，只写一条账本并保留失败路径转录 |

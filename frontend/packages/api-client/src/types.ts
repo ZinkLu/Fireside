@@ -651,6 +651,7 @@ export interface Diagnostics {
 
 // ───────── agents（Agent 实例档案 / 试调用 / trace，作者专用）─────────
 export type AgentRole = "actor" | "director" | "narrator" | "summarizer" | "direction_assistant" | "driver" | "authoring_assistant";
+export type AgentLoopName = "pydantic_ai" | "claude_sdk" | "codex";
 export type MonologueMode = "off" | "on_demand" | "every_turn";
 export interface MonologuePolicy {
   mode: MonologueMode;
@@ -738,6 +739,14 @@ export interface SkillDto {
   /** builtin = 随 Fireside 发布；否则是技能根目录的路径 */
   source: string;
 }
+/** GET /agent-loops：可选的运行引擎及当前可用性 */
+export interface AgentLoopDto {
+  name: AgentLoopName;
+  title: string;
+  description: string;
+  available: boolean;
+  extra?: string | null;
+}
 /** GET /agent-templates：每个角色一份全局模板 */
 export interface AgentTemplateDto {
   role: AgentRole;
@@ -746,6 +755,8 @@ export interface AgentTemplateDto {
   system_prompt: string;
   /** 缺省工具；空 = 内置缺省 */
   tools: string[];
+  /** null = 跟随服务的全局配置 */
+  loop: AgentLoopName | null;
   /** 没有档案覆盖时实际提供的工具 */
   effective_tools: string[];
   harness: HarnessSettings;
@@ -761,6 +772,8 @@ export interface AgentTemplateIn {
   /** 最多 8000 字 */
   system_prompt?: string | null;
   tools?: string[] | null;
+  /** 空串 / null = 跟随服务的全局配置 */
+  loop?: AgentLoopName | "" | null;
   harness?: HarnessSettingsIn | null;
 }
 export interface ToolCall {
@@ -795,7 +808,7 @@ export interface AgentTrace extends AgentTraceSummary {
   output?: Record<string, unknown> | null;
   /** 这次调用所用的上下文构建记录（区块、检索与缓存统计）；未记录时为 null */
   context?: TraceContext | null;
-  /** pydantic-ai 消息（思考片段按 agents.keep_thinking 保留）；未保存时为 null */
+  /** 当前运行引擎的消息转录（思考片段按 agents.keep_thinking 保留）；未保存时为 null */
   messages?: Record<string, unknown>[] | null;
 }
 /** 上下文构建的一个区块：标题、全文与可得的 token 估算。 */

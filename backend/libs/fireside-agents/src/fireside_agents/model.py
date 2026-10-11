@@ -38,6 +38,9 @@ MonologueMode = Literal["off", "on_demand", "every_turn"]
 Perspective = Literal["seat", "author"]
 TraceOutcome = Literal["ok", "failed", "cancelled"]
 
+#: 已登记的 agent loop harness（跑工具循环的第二公民）。名字 ↔ ``loops.KNOWN_LOOPS`` 由导入期自检守护。
+LoopName = Literal["pydantic_ai", "claude_sdk", "codex"]
+
 #: 工具名 → 视角。角色视角（seat）的工具只经 ``SeatLens`` 读；作者视角（author）的工具读全知数据。
 #: 两个集合不相交，且 actor 只能用 seat 视角的工具——INV-1 在工具层的构造保证（AC-AGT-06）。
 TOOL_PERSPECTIVE: Final[Mapping[str, Perspective]] = {
@@ -158,6 +161,9 @@ class AgentTemplate(BaseModel):
     key_act_model: str | None = Field(None, description="命门幕改用的模型；None = 与平常相同")
     system_prompt: str = Field("", max_length=8000, description="作者为这个角色写的系统提示词（接在基础指令之后）")
     tools: tuple[str, ...] = Field((), description="缺省工具；空 = 内置缺省。档案里写了工具则以档案为准")
+    loop: LoopName | None = Field(
+        None, description="跑工具循环的 harness；None = 跟全局配置 agents.loop（缺省 pydantic-ai）"
+    )
     harness: HarnessSettings = Field(default_factory=HarnessSettings)
     version: int = 1
     updated_at: datetime | None = None
@@ -177,10 +183,10 @@ def default_template(role: AgentRole) -> AgentTemplate:
 
 def validate_template(t: AgentTemplate) -> AgentTemplate:
     """模板校验：工具名已知且视角与角色一致（与档案同一套规则，AC-AGT-06）；创作助手只配模型与系统提示词。"""
-    if t.role in TOOLLESS_ROLES and (t.tools or t.key_act_model):
+    if t.role in TOOLLESS_ROLES and (t.tools or t.key_act_model or t.loop):
         raise ValidationError(
-            "创作助手只配置模型与系统提示词（不调用工具，也没有命门幕模型）",
-            {"role": t.role, "tools": list(t.tools), "key_act_model": t.key_act_model},
+            "创作助手只配置模型与系统提示词（不调用工具，也没有命门幕模型与运行引擎）",
+            {"role": t.role, "tools": list(t.tools), "key_act_model": t.key_act_model, "loop": t.loop},
         )
     _check_tools(t.role, t.tools)
     return t.model_copy(update={"tools": tuple(dict.fromkeys(t.tools))})
@@ -209,6 +215,11 @@ class EffectiveAgent:
         p = self.profile
         base = p.tools or self.template.tools or DEFAULT_TOOLS.get(p.role, ())
         return _with_monologue(p.role, p.monologue, base)
+
+    @property
+    def loop_name(self) -> LoopName | None:
+        """这次调用用的 harness；None = 跟全局配置 ``agents.loop``。"""
+        return self.template.loop
 
     @property
     def harness(self) -> HarnessSettings:
@@ -417,6 +428,7 @@ __all__ = [
     "EffectiveAgent",
     "HarnessSettings",
     "AgentTrace",
+    "LoopName",
     "MonologueMode",
     "MonologuePolicy",
     "ToolCallRecord",

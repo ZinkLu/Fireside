@@ -26,7 +26,7 @@ from fireside_agents.ports import TemplateSettings
 
 logger = logging.getLogger(__name__)
 
-_EDITABLE = ("model", "key_act_model", "system_prompt", "tools", "harness")
+_EDITABLE = ("model", "key_act_model", "system_prompt", "tools", "loop", "harness")
 
 
 def _role(role: str) -> AgentRole:
@@ -73,7 +73,7 @@ class AgentTemplateService(BaseService):
         for k, v in fields.items():
             if k == "harness":
                 data["harness"] = {**current.harness.model_dump(), **_harness_patch(v)}
-            elif k in ("model", "key_act_model"):
+            elif k in ("model", "key_act_model", "loop"):
                 data[k] = (str(v).strip() or None) if v is not None else None
             else:
                 data[k] = v

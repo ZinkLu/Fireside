@@ -108,6 +108,7 @@ preferences:
   fx_rate: 7.2
   language: zh-CN
 agents:
+  loop: pydantic_ai
   keep_messages: true
   trace_retention_days: 30
 debug:

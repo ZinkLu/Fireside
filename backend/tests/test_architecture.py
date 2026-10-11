@@ -148,6 +148,50 @@ def test_pydantic_ai_provider_modules_only_in_llm():
     assert not bad, "\n".join(bad)
 
 
+def test_agents_harness_imports_confined_to_default_impl():
+    """harness 是第二公民：fireside_agents 里 import pydantic-ai / pydantic-ai-harness 的只有
+    pydantic-ai 实现（loops/pydantic_ai.py）；契约（loop.py）、注册表（loops/__init__.py）、工具目录
+    （tools.py）与技能发现（harness.py）保持中立。"""
+    allowed = {"pydantic_ai.py"}
+    root = next(LIBS.glob("*/src/fireside_agents"))
+    bad = []
+    for f in root.rglob("*.py"):
+        if f.name in allowed and f.parent.name == "loops":
+            continue
+        for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            names = []
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                names = [node.module]
+            bad.extend(
+                f"{f.relative_to(LIBS)}: {n}" for n in names if n.startswith(("pydantic_ai", "pydantic_ai_harness"))
+            )
+    assert not bad, "\n".join(bad)
+
+
+def test_agents_sdk_imports_confined_to_loop_impls():
+    """SDK harness 的第三方包只在自己的实现模块里 import（延迟到调用时也要被看见）：claude_agent_sdk
+    只在 loops/claude_sdk.py，openai_codex 只在 loops/codex.py。"""
+    allowed = {"claude_sdk.py": "claude_agent_sdk", "codex.py": "openai_codex"}
+    root = next(LIBS.glob("*/src/fireside_agents"))
+    bad = []
+    for f in root.rglob("*.py"):
+        allowed_pkgs = {v for k, v in allowed.items() if f.name == k and f.parent.name == "loops"}
+        for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            names = []
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                names = [node.module]
+            bad.extend(
+                f"{f.relative_to(LIBS)}: {n}"
+                for n in names
+                if n in ("claude_agent_sdk", "openai_codex") and n not in allowed_pkgs
+            )
+    assert not bad, "\n".join(bad)
+
+
 def test_mode_literals_only_in_presets():
     """INV-3：编剧 / 跑团的差别只出现在预设表（以及 server DTO 与示例数据）。"""
     allowed = (

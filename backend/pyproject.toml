@@ -11,12 +11,15 @@ dependencies = [
 pdf-import = ["fireside-import[pdf]"]
 pdf = ["fireside-export[pdf]"]
 vector = ["fireside-store[vector]"]
+claude = ["fireside-agents[claude]"]
+codex = ["fireside-agents[codex]"]
 
 [tool.uv.sources]
 fireside-cli = { workspace = true }
 fireside-import = { workspace = true }
 fireside-export = { workspace = true }
 fireside-store = { workspace = true }
+fireside-agents = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.8.17,<0.13.0"]
@@ -75,6 +78,11 @@ ignore = ["A001", "A002", "A003", "A005", "B008", "N818", "UP040", "UP046", "UP0
 "**/fireside_cli/**" = ["T201"]
 # bench_continuity 内嵌逐字 vendor 的研究冻结契约（长行 prompt、assert 校验、zip/复杂度不可改写）
 "**/fireside_cli/bench_continuity.py" = ["E501", "S101", "B905", "C901"]
+# SDK harness 的边界层：第三方 SDK 对象按鸭子类型传递（可选依赖、延迟 import，类型层不能依赖它），
+# Any 是这道边界的一部分；进入中立契约（LoopRequest/LoopResult）后仍是强类型
+"**/fireside_agents/loops/claude_sdk.py" = ["ANN401"]
+"**/fireside_agents/loops/codex.py" = ["ANN401"]
+"**/fireside_agents/loops/_shared.py" = ["ANN401"]
 
 [tool.pytest.ini_options]
 testpaths = ["libs", "tests"]

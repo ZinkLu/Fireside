@@ -10,6 +10,7 @@
 | 派生文本失败处理 | `memory.derived_failure: raise\|fallback` 默认 `raise`；选择 `fallback` 时，蒸馏、独白或压缩被拒收／提供方不可用后回退到来源原文。 |
 | 费用归因与预算 | 方向、演员、独白、总结、预热及失败调用使用统一账本；模型覆盖和完整上下文计数纳入预算。回归入口包括 `test_model_attribution.py`、`test_actor_model_budget.py`、`test_agent_trace_usage.py`。 |
 | 演出过程透明化 | 调用记录（`agent_traces`）保存上下文构建记录（`context_json`：区块、token 分布、检索与缓存统计）与消息里的思考片段（`agents.keep_thinking`，缺省开；不进事件与上下文，D-055/D-060）。前端有全局 Agent 悬浮球（D-059）与席位演出记录抽屉展示上下文构建 / 思考 / 工具调用 / 消息往返；非 actor 调用暂不记录上下文构建。 |
+| agent loop 抽象 | 跑工具循环的 harness 是可替换的第二公民（`loop.py` 中立契约：`AgentLoop` / `LoopRequest` / `LoopResult` / `LoopCapture` / `LoopTool`；20-agents.md §3.2）。已提供 pydantic-ai、Claude Agent SDK 与 Codex 三种实现；后两者按 extra 安装。Claude 通过进程内 MCP 绑定角色工具；Codex 当前按无角色工具的只读 ephemeral 回合运行。全局 `agents.loop`、角色模板 `loop`、设置页选择与 `GET /agent-loops` 已接线。 |
 | 演员与总结输出 | 动作参数泄漏、总结占位、明确截断与独白超长具有校验及一次修复；失败不污染派生缓存。格式合法不能保证叙事内容正确。 |
 | 历史与记忆 | 保留幕、作者、事件种类、公开／私下场合及受众；支持来源原文召回、FTS 去重、最终预算计数和输出额度缓存失效。来源可达与内容保真分别验收。 |
 | 候选与派生内容 | 拒收以导演指令／内心独白等私密内容作为公共候选来源的结果；派生文本采用句末判定、一次重写与拒收；未决措辞不无条件转为肯定三元组。 |

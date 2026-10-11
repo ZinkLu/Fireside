@@ -1,0 +1,265 @@
+"""loop 契约（harness 是第二公民，20-agents.md §3.2）：中立工具目录、pydantic-ai 绑定、可替换性。
+
+``ScriptedLoop`` 是一个完全不经 pydantic-ai 的假 harness：证明实例层只依赖 ``AgentLoop`` 契约，
+成功路径拿 ``LoopResult``，失败路径读 ``LoopCapture`` 的部分观察。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+
+import pytest
+from pydantic import BaseModel
+
+from fireside_agents import AgentHost, AgentsConfig, LoopCapture, LoopRequest, LoopResult
+from fireside_agents.contracts import SeatInfo
+from fireside_agents.loops import build_loop
+from fireside_agents.model import TOOL_PERSPECTIVE, default_profile, default_template
+from fireside_agents.outputs import InstructionOut
+from fireside_agents.loops.pydantic_ai import PydanticAiLoop, bind_tool
+from fireside_agents.tools import TOOL_LIBRARY, TurnDeps, build_loop_tools
+from fireside_kernel.clock import FrozenClock
+from fireside_kernel.errors import DomainError, ErrorCode
+from fireside_llm import CallContext, Usage
+from pydantic import ValidationError as PydanticValidationError
+from pydantic_ai import Agent
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+
+# ---------------------------------------------------------------- 中立工具目录
+
+
+def test_tool_library_derives_schema_and_description():
+    recall = TOOL_LIBRARY["recall"]
+    assert recall.name == "recall"
+    assert recall.description == TOOL_LIBRARY["recall"].func.__doc__.strip()
+    assert dict(recall.parameters) == {
+        "type": "object",
+        "properties": {"query": {"type": "string"}},
+        "required": ["query"],
+        "additionalProperties": False,
+    }
+    assert dict(TOOL_LIBRARY["look_around"].parameters) == {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": False,
+    }
+    assert set(TOOL_LIBRARY) == set(TOOL_PERSPECTIVE)
+    assert all(t.description for t in TOOL_LIBRARY.values())
+
+
+def test_build_loop_tools_keeps_known_order_and_drops_unknown():
+    tools = build_loop_tools(("recall", "look_around", "nope"))
+    assert [t.name for t in tools] == ["recall", "look_around"]
+
+
+# ---------------------------------------------------------------- pydantic-ai 绑定
+
+
+def test_bind_tool_preserves_schema_and_description():
+    tool = TOOL_LIBRARY["recall"]
+    bound = bind_tool(tool)
+    fs = bound.function_schema
+    assert bound.name == "recall"
+    assert bound.description == tool.description  # 给模型的描述以中立目录为准
+    assert dict(fs.json_schema) == dict(tool.parameters)
+
+
+class _Lens:
+    seat_id = "seat_1"
+    entity_id = "ent_1"
+    name = "张三"
+
+    async def recall(self, query, limit=6):
+        return [f"[关于{query}] 一条只有本席位可见的记忆"]
+
+    async def known_about(self, name, limit=8):
+        return []
+
+    async def surroundings(self):
+        return "门边。"
+
+    async def recent_inner(self, limit=3):
+        return []
+
+
+async def test_bound_tool_runs_neutral_function_with_deps():
+    """绑定后的工具真跑一次：deps 正确到达中立函数，调用被记进收集器。"""
+    deps = TurnDeps(
+        profile=default_profile("chn_1", "actor", "seat_1"),
+        ctx=CallContext(channel_id="chn_1", seat_id="seat_1"),
+        config=AgentsConfig(),
+        seat_lens=_Lens(),
+    )
+
+    def model(messages, info: AgentInfo) -> ModelResponse:
+        called = any(
+            p.tool_name == "recall" for m in messages for p in getattr(m, "parts", []) if hasattr(p, "tool_name")
+        )
+        if not called:
+            return ModelResponse(parts=[ToolCallPart(tool_name="recall", args={"query": "钥匙"})])
+        return ModelResponse(parts=[TextPart(content="好了")])
+
+    agent: Agent[TurnDeps, str] = Agent(FunctionModel(model), tools=[bind_tool(TOOL_LIBRARY["recall"])])
+    result = await agent.run("开始", deps=deps)
+    assert result.output == "好了"
+    assert [c.name for c in deps.tool_calls] == ["recall"]
+    assert deps.tool_calls[0].args == {"query": "钥匙"}
+    assert "只有本席位可见" in deps.tool_calls[0].result_preview
+
+
+# ---------------------------------------------------------------- 可替换性（中立的假 harness）
+
+
+class ScriptedLoop:
+    """假 harness：记录收到的请求，按脚本出结果或抛错；不经 pydantic-ai。"""
+
+    name = "scripted"
+
+    def __init__(self, behave: Callable[[LoopRequest[BaseModel], LoopCapture], Awaitable[LoopResult[BaseModel]]]):
+        self.behave = behave
+        self.seen: list[LoopRequest[BaseModel]] = []
+
+    async def run[OutT: BaseModel](self, request: LoopRequest[OutT], capture: LoopCapture) -> LoopResult[OutT]:
+        self.seen.append(request)  # type: ignore[arg-type]  测试记录用，泛型收宽
+        return await self.behave(request, capture)  # type: ignore[arg-type,return-value]  脚本按输出类型构造
+
+
+class _Traces:
+    def __init__(self):
+        self.recorded = []
+
+    async def record(self, trace):
+        self.recorded.append(trace)
+
+
+class _Gw:
+    """只提供时钟的网关桩：中立的假 harness 不需要模型网关。"""
+
+    clock = FrozenClock()
+
+
+def _usage() -> Usage:
+    return Usage(tokens_in=120, tokens_out=30, cost_usd_micros=45, model="scripted:m")
+
+
+async def test_instance_runs_against_neutral_loop():
+    """换掉 harness 不动实例层：请求字段齐全，trace 用 LoopResult 的观察值。"""
+    out = InstructionOut(instruction="先到门边，别急着开口。")
+    traces = _Traces()
+
+    async def behave(request, capture):
+        return LoopResult(output=out, requests=2, usage=_usage(), messages_json='{"transcript":"…"}')
+
+    loop = ScriptedLoop(behave)
+    host = AgentHost(_Gw(), traces=traces, loop=loop)
+    director = await host.director("chn_1")
+    ctx = CallContext(channel_id="chn_1", act_id="act_1")
+    deps = host.deps(director, ctx)
+    seat = SeatInfo(seat_id="seat_1", entity_id="ent_1", name="张三")
+
+    text = await director.instruct("本幕方向", "无", "【本幕】摘要", seat, deps)
+
+    assert text == "先到门边，别急着开口。"
+    req = loop.seen[0]
+    assert req.purpose == "director_instruct"
+    assert req.name.startswith("director.")
+    assert "你是导演" in req.instructions and "本幕方向" in req.prompt
+    assert req.output_type is InstructionOut
+    assert [t.name for t in req.tools] == ["seat_profile", "search_facts"]  # 导演缺省工具
+    assert req.max_tool_calls == director.profile.max_tool_calls
+    assert req.deps is deps and req.ctx.channel_id == "chn_1"
+    [trace] = traces.recorded
+    assert trace.outcome == "ok" and trace.purpose == "director_instruct"
+    assert (trace.requests, trace.tokens_in, trace.tokens_out, trace.cost_usd_micros) == (2, 120, 30, 45)
+    assert trace.messages_json == '{"transcript":"…"}'
+    assert trace.output == out.model_dump(mode="json")
+
+
+async def test_neutral_loop_failure_keeps_partial_observation():
+    """失败原样上抛，trace 读 capture 里 harness 留下的部分观察。"""
+    traces = _Traces()
+    primary = RuntimeError("synthetic harness failure")
+
+    async def behave(request, capture):
+        capture.requests = 1
+        capture.usage = _usage()
+        capture.messages_json = '{"partial": true}'
+        raise primary
+
+    loop = ScriptedLoop(behave)
+    host = AgentHost(_Gw(), traces=traces, loop=loop)
+    director = await host.director("chn_1")
+    deps = host.deps(director, CallContext(channel_id="chn_1"))
+    seat = SeatInfo(seat_id="seat_1", entity_id="ent_1", name="张三")
+
+    with pytest.raises(RuntimeError) as exc:
+        await director.instruct("方向", "", "摘要", seat, deps)
+    assert exc.value is primary  # harness 的收尾不得覆盖原始异常
+
+    [trace] = traces.recorded
+    assert trace.outcome == "failed" and trace.output is None
+    assert (trace.requests, trace.tokens_in) == (1, 120)
+    assert trace.messages_json == '{"partial": true}'
+    assert trace.error == "RuntimeError: synthetic harness failure"
+
+
+async def test_neutral_loop_cancellation_marks_trace_cancelled():
+    traces = _Traces()
+
+    async def behave(request, capture):
+        capture.requests = 0
+        raise DomainError(ErrorCode.E_CANCELLED, "用户取消")
+
+    host = AgentHost(_Gw(), traces=traces, loop=ScriptedLoop(behave))
+    director = await host.director("chn_1")
+    deps = host.deps(director, CallContext(channel_id="chn_1"))
+    seat = SeatInfo(seat_id="seat_1", entity_id="ent_1", name="张三")
+    with pytest.raises(DomainError):
+        await director.instruct("方向", "", "摘要", seat, deps)
+    [trace] = traces.recorded
+    assert trace.outcome == "cancelled"
+    assert trace.error and trace.error.startswith("E_CANCELLED")
+
+
+# ---------------------------------------------------------------- 注册表与配置
+
+
+def test_build_loop_registry(monkeypatch):
+    import fireside_agents.loops as loops_mod
+    from fireside_agents.loops.claude_sdk import ClaudeSdkLoop
+    from fireside_agents.loops.codex import CodexLoop
+
+    with pytest.raises(DomainError) as exc:
+        build_loop("claude_code", gateway=None)
+    assert exc.value.details["loop"] == "claude_code"
+
+    assert isinstance(build_loop("pydantic_ai", gateway=None, skill_roots=()), PydanticAiLoop)
+    assert isinstance(build_loop("claude_sdk", gateway=None), ClaudeSdkLoop)
+    assert isinstance(build_loop("codex", gateway=None), CodexLoop)
+
+    def missing(name: str, *args: object, **kwargs: object):  # 模拟可选依赖未安装
+        return None if name == "claude_agent_sdk" else object()
+
+    monkeypatch.setattr(loops_mod.importlib.util, "find_spec", missing)
+    with pytest.raises(DomainError) as exc2:
+        build_loop("claude_sdk", gateway=None)
+    assert exc2.value.details["extra"] == "fireside-agents[claude]"
+    assert not loops_mod.loop_available("claude_sdk") and loops_mod.loop_available("pydantic_ai")
+
+    from fireside_agents import AgentsConfig
+
+    assert AgentsConfig().loop == "pydantic_ai"
+    with pytest.raises(PydanticValidationError):
+        AgentsConfig(loop="claude_code")
+    assert AgentHost(_Gw()).loop_for(default_template("actor")).name == "pydantic_ai"  # 模板没配 → 全局缺省
+
+
+def test_template_loop_selects_harness_and_override_wins():
+    from fireside_agents.model import AgentTemplate
+
+    host = AgentHost(_Gw())
+    assert host.loop_for(AgentTemplate(role="director", loop="claude_sdk")).name == "claude_sdk"
+    assert host.loop_for(AgentTemplate(role="director", loop="codex")).name == "codex"
+    scripted = ScriptedLoop(None)  # type: ignore[arg-type]  只验证选择，不会真跑
+    assert AgentHost(_Gw(), loop=scripted).loop_for(AgentTemplate(role="director", loop="codex")) is scripted

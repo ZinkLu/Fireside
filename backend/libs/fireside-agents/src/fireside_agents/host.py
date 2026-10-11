@@ -15,6 +15,8 @@ from fireside_llm import CallContext, Gateway
 from fireside_agents.config import AgentsConfig
 from fireside_agents.harness import BUILTIN_SKILLS
 from fireside_agents.instance import AgentInstance
+from fireside_agents.loop import AgentLoop
+from fireside_agents.loops import build_loop
 from fireside_agents.model import (
     AgentProfile,
     AgentRole,
@@ -48,6 +50,7 @@ class AgentHost:
         traces: TraceSink | None = None,
         config: AgentsConfig | None = None,
         skill_roots: Sequence[Path] = (BUILTIN_SKILLS,),
+        loop: AgentLoop | None = None,
     ) -> None:
         self.gateway = gateway
         self.profiles = profiles
@@ -56,6 +59,19 @@ class AgentHost:
         self.traces = traces
         self.config = config or AgentsConfig()
         self.inner_voice = InnerVoice(gateway, self.config)
+        # harness 是第二公民：``loop`` 参数整个替换（测试用）；否则按「模板 loop → 全局 agents.loop」逐实例解析
+        self._loop_override = loop
+
+    def loop_for(self, template: AgentTemplate) -> AgentLoop:
+        """这个角色模板用的 harness：模板 loop → 全局缺省。未知名字 / 缺可选依赖在这里拒绝。"""
+        if self._loop_override is not None:
+            return self._loop_override
+        return build_loop(
+            template.loop or self.config.loop,
+            gateway=self.gateway,
+            config=self.config,
+            skill_roots=self.skill_roots,
+        )
 
     # ------------------------------------------------------------ 档案
     async def profile(self, channel_id: ChannelId, role: AgentRole, seat_id: SeatId | None = None) -> AgentProfile:
@@ -95,8 +111,8 @@ class AgentHost:
         return cls(
             eff.profile,
             template=eff.template,
-            skill_roots=self.skill_roots,
             gateway=self.gateway,
+            loop=self.loop_for(eff.template),
             traces=self.traces,
             config=self.config,
         )
@@ -107,8 +123,8 @@ class AgentHost:
         return ActorInstance(
             eff.profile,
             template=eff.template,
-            skill_roots=self.skill_roots,
             gateway=self.gateway,
+            loop=self.loop_for(eff.template),
             traces=self.traces,
             config=self.config,
             inner_voice=self.inner_voice,

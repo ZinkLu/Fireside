@@ -8,6 +8,15 @@ from fireside_agents.config import AgentsConfig
 from fireside_agents.contracts import SeatInfo, StateDigest, TurnHints
 from fireside_agents.host import AgentHost
 from fireside_agents.instance import AgentInstance, InstanceResult
+from fireside_agents.loop import (
+    AgentLoop,
+    LoopCapture,
+    LoopRequest,
+    LoopResult,
+    LoopTool,
+)
+from fireside_agents.loops import KNOWN_LOOPS, LoopInfo, build_loop, loop_available
+from fireside_agents.loops.pydantic_ai import PydanticAiLoop
 from fireside_agents.model import (
     DEFAULT_TOOLS,
     ROLES,
@@ -16,6 +25,7 @@ from fireside_agents.model import (
     AgentProfile,
     AgentRole,
     AgentTrace,
+    LoopName,
     MonologuePolicy,
     StoryRole,
     ToolCallRecord,
@@ -24,15 +34,17 @@ from fireside_agents.model import (
 )
 from fireside_agents.monologue import InnerContext, InnerVoice
 from fireside_agents.ports import AuthorLens, ProfileSource, SeatLens, TraceSink
-from fireside_agents.tools import TurnDeps
+from fireside_agents.tools import TurnDeps, build_loop_tools
 
 __all__ = [
     "DEFAULT_TOOLS",
+    "KNOWN_LOOPS",
     "ROLES",
     "STORY_ROLES",
     "TOOL_PERSPECTIVE",
     "AgentHost",
     "AgentInstance",
+    "AgentLoop",
     "AgentProfile",
     "AgentRole",
     "AgentTrace",
@@ -41,8 +53,15 @@ __all__ = [
     "InnerContext",
     "InnerVoice",
     "InstanceResult",
+    "LoopCapture",
+    "LoopInfo",
+    "LoopName",
+    "LoopRequest",
+    "LoopResult",
+    "LoopTool",
     "MonologuePolicy",
     "ProfileSource",
+    "PydanticAiLoop",
     "SeatInfo",
     "SeatLens",
     "StateDigest",
@@ -51,6 +70,9 @@ __all__ = [
     "TraceSink",
     "TurnDeps",
     "TurnHints",
+    "build_loop",
+    "build_loop_tools",
     "default_profile",
+    "loop_available",
     "validate_profile",
 ]

@@ -1,12 +1,12 @@
 import { supportsMediaPurpose } from "../features/mediaModelOptions";
 // glossary-exception: 本页允许出现"模型"（06-glossary §7 登记的例外）。
-import type { AgentTemplateDto, HarnessSettings, ModelDefaults, ModelDefaultsOut, Preferences, ProviderTestResult, ProviderView } from "@fireside/api-client";
+import type { AgentLoopDto, AgentTemplateDto, HarnessSettings, ModelDefaults, ModelDefaultsOut, Preferences, ProviderTestResult, ProviderView } from "@fireside/api-client";
 import { AGENT_TOOLS_BY_ROLE, terms } from "@fireside/domain";
 import { Badge, Banner, Button, Field, FilePicker, List, MultiCheck, Select, Table, TextArea, TextInput, Toggle, Collapsible } from "@fireside/ui";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useMoney } from "../entities/money";
-import { useAgentTemplates } from "../entities/agents";
+import { useAgentLoops, useAgentTemplates } from "../entities/agents";
 import { useDoctor, useGlobalUsage, useMediaRouting, useModelDefaults, useModels, usePreferences, useProviders, useSettingsMediaModels, type MediaRoutingSettings } from "../entities/settings";
 import { useAgentTemplateMutations } from "../features/agentActions";
 import { useClient } from "../shared/api/client";
@@ -122,10 +122,11 @@ const HARNESS_NUMS: { key: HarnessNumKey; label: string; hint: string; step?: st
 ];
 const harnessNums = (h: HarnessSettings) => Object.fromEntries(HARNESS_NUMS.map(({ key }) => [key, String(h[key])])) as Record<HarnessNumKey, string>;
 
-function TemplateEditor({ t }: { t: AgentTemplateDto }) {
+function TemplateEditor({ t, loops }: { t: AgentTemplateDto; loops: AgentLoopDto[] }) {
   const { save, reset } = useAgentTemplateMutations(t.role);
   const [model, setModel] = useState(t.model ?? "");
   const [keyActModel, setKeyActModel] = useState(t.key_act_model ?? "");
+  const [loop, setLoop] = useState<NonNullable<AgentTemplateDto["loop"]> | "">(t.loop ?? "");
   const [systemPrompt, setSystemPrompt] = useState(t.system_prompt);
   const [tools, setTools] = useState<string[]>(t.tools);
   const [skills, setSkills] = useState(t.harness.skills);
@@ -142,6 +143,7 @@ function TemplateEditor({ t }: { t: AgentTemplateDto }) {
     save.mutate({
       model: model.trim(),
       key_act_model: keyActModel.trim(),
+      loop,
       system_prompt: systemPrompt,
       tools,
       harness: {
@@ -160,7 +162,21 @@ function TemplateEditor({ t }: { t: AgentTemplateDto }) {
   return (
     <section className="panel">
       <div className="section-heading"><h3>{terms.agentRole[t.role]}</h3><small className="muted">{t.updated_at ? `已保存 · 第 ${String(t.version)} 版` : "默认模板"}</small></div>
-      <Field label={terms.agentModel} hint={`留空时使用${terms.modelDefaults}`}>
+      {t.role !== "authoring_assistant" ? (
+        <Field label="运行引擎" hint={loops.find((item) => item.name === loop)?.description ?? "留空时跟随服务的全局配置。"}>
+          <Select<NonNullable<AgentTemplateDto["loop"]>>
+            value={loop}
+            placeholder="跟随全局配置"
+            options={loops.map((item) => ({
+              value: item.name,
+              label: `${item.title}${item.available ? "" : " · 未安装"}`,
+              disabled: !item.available,
+            }))}
+            onChange={setLoop}
+          />
+        </Field>
+      ) : null}
+      <Field label={terms.agentModel} hint="留空时由当前运行引擎选择默认模型；填写 provider:名称 可指定模型。">
         <ModelInput value={model} onChange={setModel} placeholder={terms.modelDefaults} />
       </Field>
       <Field label={terms.keyActModel} hint="留空时使用常规模型">
@@ -174,9 +190,10 @@ function TemplateEditor({ t }: { t: AgentTemplateDto }) {
           <MultiCheck options={allowed.map((x) => ({ value: x, label: toolLabel(x) }))} value={tools} onChange={setTools} />
         </Field>
       ) : null}
-      <Collapsible  summary={<>技能与长篇上下文处理</>}>
+      {t.role !== "authoring_assistant" ? <Collapsible summary={<>pydantic-ai 上下文处理</>}>
 
         <div className="stack">
+        <p className="muted">这些设置只由 pydantic-ai 运行引擎使用。</p>
         <Toggle checked={skills} onChange={setSkills} label={terms.harness.skills} description="先加载名称与说明，使用时再读取完整内容。" />
         {skills && t.skills_available.length ? (
           <div>
@@ -202,7 +219,7 @@ function TemplateEditor({ t }: { t: AgentTemplateDto }) {
           </Field>
         ))}
         </div>
-      </Collapsible>
+      </Collapsible> : null}
       <p>
         <Button className="button-primary" disabled={!valid} loading={save.isPending} onClick={submit}>保存角色模板</Button>{" "}
         <ConfirmButton loading={reset.isPending} disabledReason={t.updated_at ? undefined : "已经是默认模板"} confirmation="恢复默认模板？这会影响所有跟随该模板的剧本档案。" onConfirm={() => { reset.mutate(); }}>恢复默认</ConfirmButton>
@@ -214,10 +231,11 @@ function TemplateEditor({ t }: { t: AgentTemplateDto }) {
 
 function TemplatesSection() {
   const q = useAgentTemplates();
+  const loops = useAgentLoops();
   const [role, setRole] = useState("");
   return <div className="stack"><div><h2>角色模板</h2><p className="muted">这里的模板对所有剧本生效；每部剧本里的角色档案可以再覆盖个性、工具与模型。</p></div><QueryState q={q}>{(templates) => {
     const active = templates.find((t) => t.role === role) ?? templates.at(0);
-    return active ? <><div className="toolbar">{templates.map((template) => <Button key={template.role} className={template.role === active.role ? "button-primary" : undefined} aria-pressed={template.role === active.role} onClick={() => { setRole(template.role); }}>{terms.agentRole[template.role]}</Button>)}</div><TemplateEditor key={`${active.role}:${String(active.version)}:${active.updated_at ?? ""}`} t={active} /></> : <div className="empty-state">暂时没有可配置的角色模板。</div>;
+    return active ? <><div className="toolbar">{templates.map((template) => <Button key={template.role} className={template.role === active.role ? "button-primary" : undefined} aria-pressed={template.role === active.role} onClick={() => { setRole(template.role); }}>{terms.agentRole[template.role]}</Button>)}</div><QueryState q={loops}>{(availableLoops) => <TemplateEditor key={`${active.role}:${String(active.version)}:${active.updated_at ?? ""}`} t={active} loops={availableLoops} />}</QueryState></> : <div className="empty-state">暂时没有可配置的角色模板。</div>;
   }}</QueryState></div>;
 }
 
