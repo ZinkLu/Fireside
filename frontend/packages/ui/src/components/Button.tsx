@@ -16,7 +16,7 @@ export function Button({ cost, loading, disabledReason, disabled, children, type
   return (
     <><button type={type} disabled={isDisabled} title={disabledReason ?? title} aria-busy={loading ? true : undefined} {...rest} aria-describedby={[rest["aria-describedby"], disabledReason ? reasonId : undefined].filter(Boolean).join(" ") || undefined}>
       {children}
-      {cost ? ` · ${cost}` : null}
+      {cost ? <span className="button-cost">{cost}</span> : null}
       {loading ? "…" : null}
     </button>{disabledReason ? <span id={reasonId} className="fs-disabled-reason">{disabledReason}</span> : null}</>
   );

@@ -1,3 +1,7 @@
+@import "@fontsource/inter/latin-400.css";
+@import "@fontsource/inter/latin-500.css";
+@import "@fontsource/inter/latin-600.css";
+@import "@fontsource/inter/latin-700.css";
 @import "./tokens.css";
 
 /* Shared controls consume semantic tokens; palettes live in @fireside/theme. */
@@ -16,6 +20,7 @@ button[aria-busy="true"] { cursor: progress; }
 .button-primary, button.button-primary, a.button-primary { color: var(--fs-color-accent-text); background: var(--fs-color-accent); border-color: var(--fs-color-accent); }
 .button-primary:hover:not(:disabled) { color: var(--fs-color-accent-text); background: var(--fs-color-accent-hover); border-color: var(--fs-color-accent-hover); }
 .button-ghost { background: transparent; border-color: transparent; }
+.button-cost { font-size: var(--fs-font-size-xs); font-weight: var(--fs-font-weight-regular); opacity: .82; font-variant-numeric: tabular-nums; }
 .icon-button { width: 36px; padding: 7px; }
 :focus-visible { outline: 2px solid var(--fs-color-focus); outline-offset: 4px; }
 input:not([type="checkbox"]):not([type="radio"]), textarea { max-width: 100%; min-height: var(--fs-control-height); padding: 9px var(--fs-space-3); border: 1px solid var(--fs-color-border); border-radius: var(--fs-radius-md); background: var(--fs-color-surface); color: var(--fs-color-text); font-size: var(--fs-font-size-md); transition: border-color var(--fs-duration-fast) var(--fs-ease-standard), box-shadow var(--fs-duration-fast) var(--fs-ease-standard); }
@@ -27,6 +32,11 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--fs-color-accen
 .fs-color-input input[type="text"] { min-width: 0; width: 100%; font-family: var(--fs-font-mono); }
 input[type="file"] { padding: 9px; width: 100%; }
 input[type="file"]::file-selector-button { border: 0; background: var(--fs-color-accent-soft); color: var(--fs-color-accent); border-radius: var(--fs-radius-sm); padding: 6px 10px; margin-right: var(--fs-space-3); cursor: pointer; }
+/* Page-level search: an underlined row rather than a boxed field; focus moves to the rule. */
+.fs-search-row { display: flex; align-items: center; gap: var(--fs-space-3); flex: 1 1 220px; min-width: 0; color: var(--fs-color-muted); border-bottom: 1px solid var(--fs-color-border); transition: border-color var(--fs-duration-fast) var(--fs-ease-standard); }
+.fs-search-row:focus-within { border-color: var(--fs-color-accent); }
+.fs-search-row input:not([type="checkbox"]):not([type="radio"]) { background: transparent; border: 0; border-radius: 0; width: 100%; min-width: 0; padding-inline: 0; font-size: var(--fs-font-size-sm); }
+.fs-search-row input:not([type="checkbox"]):not([type="radio"]):focus { outline: none; border-color: transparent; }
 textarea { width: 100%; resize: vertical; line-height: var(--fs-line-height-relaxed); }
 label { font-size: var(--fs-font-size-md); }
 .fs-field { min-width: 0; margin-bottom: var(--fs-space-4); }
@@ -73,7 +83,7 @@ blockquote { margin: var(--fs-space-4) 0; border-left: 2px solid var(--fs-color-
 .empty-state h2, .empty-state h3 { color: var(--fs-color-text); }
 .empty-state p { max-width: 430px; margin: 0 0 18px; font-size: var(--fs-font-size-md); }
 .empty-state > svg { margin-bottom: var(--fs-space-4); color: var(--fs-color-accent); }
-.fs-badge, .badge { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-font-size-2xs); font-weight: var(--fs-font-weight-medium); line-height: var(--fs-line-height-normal); padding: 3px var(--fs-space-2); background: var(--fs-color-accent-soft); color: var(--fs-color-accent); border-radius: var(--fs-radius-sm); white-space: nowrap; vertical-align: middle; }
+.fs-badge, .badge { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-font-size-xs); font-weight: var(--fs-font-weight-medium); line-height: var(--fs-line-height-normal); padding: 3px var(--fs-space-2); background: var(--fs-color-accent-soft); color: var(--fs-color-accent); border-radius: var(--fs-radius-sm); white-space: nowrap; vertical-align: middle; }
 [data-tone] { padding: 13px var(--fs-space-4); border: 1px solid var(--fs-color-border); border-radius: var(--fs-radius-md); background: var(--fs-color-accent-soft); color: var(--fs-color-accent); font-size: var(--fs-font-size-md); margin-bottom: var(--fs-space-4); }
 [data-tone="danger"], [role="alert"] { color: var(--fs-color-danger); }
 [data-tone="danger"] { background: var(--fs-color-danger-soft); border-color: var(--fs-color-danger-border); }

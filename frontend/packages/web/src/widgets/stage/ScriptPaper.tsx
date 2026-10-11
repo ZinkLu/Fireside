@@ -104,7 +104,7 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
       {inspectEvents ? <div className="script-event-detail"><Link className="script-event-detail-link" to={`/channels/${channelId}/world?${query.toString()}`} aria-label={`查看第 ${String(event.seq)} 条事件的详情`}>事件详情</Link></div> : null}
     </div>;
   };
-  if (screen.acts.length === 0) return <article ref={surface} className="script-paper script-paper-empty"><h2>暂无幕</h2><p>{isAuthor ? "填写方向并开幕后，演出内容会显示在这里。" : "等待驱动席开幕。"}</p></article>;
+  if (screen.acts.length === 0) return <article ref={surface} className="script-paper script-paper-empty"><h2>稿纸还空着</h2><p>{isAuthor ? "写下第一幕的方向并开幕，演出会逐条落在这张稿纸上。" : "驱动席开幕后，演出会逐条落在这张稿纸上。"}</p></article>;
   return (
     <article ref={surface} className={`script-paper${inspectEvents ? " is-inspecting" : ""}`} aria-label={terms.paper}>
       <div className="script-live-status" role="status" aria-live="polite" aria-atomic="true">{announcement.channelId === channelId ? announcement.text : ""}</div>

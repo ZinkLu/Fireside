@@ -14,7 +14,7 @@ Fireside 的展示组件库。**这个包是 PRD §17.1 硬约束的落实点**�
 6. **不用浏览器原生控件形态**：
    - `<select>` 禁用 → 用本包的 `Select`（自绘下拉）
    - `window.prompt` / `window.confirm` / `window.alert` 禁用 → 用 `Dialog`，业务确认用 `web` 的 `useConfirmation`
-   - 裸 `<input>` / `<textarea>` 只允许出现在本包内部，且必须走 `.ty-input` 等封装样式；
+   - 裸 `<input>` / `<textarea>` 只允许出现在本包内部，且必须走 `system.css` 的基础元素样式或 `fs-*` 封装类；
      `web` 里一律用 `TextInput` 等组件
    - `web` 中的按钮、折叠区、弹窗、音频播放器一律使用 `Button`、`Collapsible`、`Dialog` / `Drawer`、`AudioPlayer`
    - 选项用 `Select` / `Combobox`，复选与单选用 `Checkbox` / `MultiCheck` / `RadioGroup`，文件、颜色、范围分别用 `FilePicker`、`ColorInput`、`RangeInput`

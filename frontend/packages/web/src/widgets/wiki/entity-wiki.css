@@ -1,6 +1,6 @@
 .entity-wiki { min-width: 0; }
 .entity-wiki-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
-.entity-wiki-toolbar > input { width: min(320px, 100%); background: var(--surface); }
+.entity-wiki-toolbar .entity-wiki-search { flex: 1; min-width: 190px; }
 .entity-wiki-filters { margin-bottom: 16px; }
 .entity-wiki-kinds { display: flex; flex-wrap: wrap; gap: 4px; }
 .entity-wiki-kinds button { background: transparent; border-color: transparent; min-height: 34px; padding: 6px 10px; border-radius: 5px; color: var(--muted); }

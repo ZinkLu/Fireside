@@ -20,7 +20,7 @@ function StoryRow({ channel, worldName, featured = false }: { channel: ChannelSu
   const progress = channel.canon_depth > 0 ? `正传 · 第 ${String(channel.canon_depth)} 幕` : "等待第一幕";
   if (featured) return <article className="resume-story">
     <div><h3><Link to={route}>{channel.title}</Link></h3><p>{worldName && worldName !== channel.title ? `${worldName} · ` : ""}{progress}<span>累计 {usageCost(channel.usage)}</span></p></div>
-    <Link className="button button-primary" to={route}>继续创作<Icon name="arrow" size={16} /></Link>
+    <Link className="button button-primary" to={route}>继续创作</Link>
   </article>;
   return <Link className="story-row" to={route}>
     <span className="story-row-title"><strong>{channel.title}</strong><small>{worldName && worldName !== channel.title ? `${worldName} · ` : ""}{progress} · {channel.branch_count} 条故事线{channel.status === "completed" ? " · 已完结" : ""}</small></span>
@@ -68,7 +68,7 @@ export function StudyPage() {
 
   return <main className={`study-page study-view-${view}`}>
     <header className="page-header study-header"><h1>{title}</h1><div className="toolbar">{view === "worlds" ? <><Link className="button button-ghost" to="/import"><Icon name="upload" size={16} />导入世界</Link><Button className="button-primary" onClick={() => { setCreatingWorld(true); }}><Icon name="plus" size={17} />新建世界</Button></> : <Button className={resumeStory ? "" : "button-primary"} onClick={() => { openWizard(); }}><Icon name="plus" size={17} />新建剧本</Button>}</div></header>
-    <div className="library-search-row"><label className="library-search"><Icon name="search" size={16} /><TextInput type="search" value={search} onChange={setSearch} placeholder={`${searchLabel}…`} aria-label={searchLabel} /></label>{query ? <Button className="button-ghost" onClick={() => { setSearch(""); }}>清空</Button> : null}</div>
+    <div className="library-search-row"><label className="fs-search-row"><Icon name="search" size={16} /><TextInput type="search" value={search} onChange={setSearch} placeholder={`${searchLabel}…`} aria-label={searchLabel} /></label>{query ? <Button className="button-ghost" onClick={() => { setSearch(""); }}>清空</Button> : null}</div>
     {view !== "worlds" ? <section className="study-stories" aria-label={view === "stories" ? "全部剧本" : "最近创作"}>
       {view === "all" ? <div className="section-heading"><h2>{query ? "剧本" : "最近创作"}</h2><Link className="text-link" to="/?view=stories">全部剧本<Icon name="chevron" size={13} /></Link></div> : null}
       <QueryState q={channels}>{() => filteredStories.length ? <>

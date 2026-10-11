@@ -103,7 +103,7 @@ function EntityIndex({ worldId, editable, branchId, channelId, asSeat = "author"
   const activeEntities = (q.data ?? []).filter((e) => e.status !== "archived");
   return <section className="entity-wiki" aria-label="人物与事物 Wiki">
     <h2 className="sr-only">人物与事物</h2>
-    <div className="entity-wiki-toolbar"><TextInput aria-label="搜索人物与事物" value={search} onChange={setSearch} placeholder="搜索名字、别名或简介" />{editable ? <div className="toolbar"><Button onClick={() => { openAssistant({ worldId, mode: "edit", prompt: "请根据当前世界资料生成一个完整的新词条，补充背景与关联设定。" }); }}>AI 起草词条</Button><Button className="button-primary" onClick={() => { setCreating(true); }}><Icon name="plus" size={16} />新建档案</Button></div> : null}</div>
+    <div className="entity-wiki-toolbar"><label className="fs-search-row entity-wiki-search"><Icon name="search" size={16} /><TextInput aria-label="搜索人物与事物" value={search} onChange={setSearch} placeholder="搜索名字、别名或简介" type="search" /></label>{editable ? <div className="toolbar"><Button onClick={() => { openAssistant({ worldId, mode: "edit", prompt: "请根据当前世界资料生成一个完整的新词条，补充背景与关联设定。" }); }}>AI 起草词条</Button><Button className="button-primary" onClick={() => { setCreating(true); }}><Icon name="plus" size={16} />新建档案</Button></div> : null}</div>
     <div className="entity-wiki-filters">
       <div className="entity-wiki-kinds" role="group" aria-label="按档案类型筛选"><Button aria-pressed={!kind} onClick={() => { setKind(""); }}>全部 <span>{activeEntities.length}</span></Button>{KINDS.map((k) => <Button key={k.value} aria-pressed={kind === k.value} onClick={() => { setKind(k.value); }}>{k.label}<span>{activeEntities.filter((e) => e.kind === k.value).length}</span></Button>)}</div>
     </div>

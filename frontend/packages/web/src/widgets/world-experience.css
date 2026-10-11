@@ -83,8 +83,8 @@
 .world-graph-viewport { overflow-x: auto; }
 .world-graph-viewport svg { min-width: 640px; }
 .world-graph-legend > .world-graph-scroll-hint { display: none; }
-.world-edge { stroke: var(--fs-color-border); stroke-width: 1.4; }
-.world-edge.believed { stroke-dasharray: 5 5; stroke: var(--fs-color-border); }
+.world-edge { stroke: var(--fs-color-graph-relation); stroke-width: 1.8; }
+.world-edge.believed { stroke-dasharray: 5 5; stroke: var(--fs-color-graph-participation); }
 .world-graph-node { cursor: pointer; outline: none; }
 .world-graph-node circle { fill: var(--fs-color-accent-soft); stroke: var(--fs-color-border); stroke-width: 1.4; transition: fill var(--fs-duration-fast); }
 .world-graph-node:hover circle, .world-graph-node:focus-visible circle { fill: var(--fs-color-accent); stroke: var(--fs-color-border); stroke-width: 3; }

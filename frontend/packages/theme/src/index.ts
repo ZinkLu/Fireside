@@ -83,7 +83,7 @@ export const DEFAULT_THEME: ThemeSpec = {
 const HEX = /^#[\da-f]{6}$/i;
 const PALETTE_KEYS = Object.keys(LIGHT) as (keyof ThemePalette)[];
 const SANS = '"Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif';
-const SERIF = '"Iowan Old Style", "Palatino Linotype", "Songti SC", "STSong", serif';
+const SERIF = '"Iowan Old Style", "Palatino Linotype", "Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", serif';
 const MONO = '"SFMono-Regular", Consolas, "Liberation Mono", monospace';
 
 function record(value: unknown): Record<string, unknown> {
@@ -331,13 +331,12 @@ export function themeVariables(input: unknown = DEFAULT_THEME, mode: ThemeMode =
     "--fs-font-ui": SANS,
     "--fs-font-narrative": spec.typography === "serif" ? SERIF : SANS,
     "--fs-font-mono": MONO,
-    "--fs-font-size-2xs": "0.75rem",
     "--fs-font-size-xs": "0.75rem",
     "--fs-font-size-sm": "0.8125rem",
     "--fs-font-size-md": "0.875rem",
     "--fs-font-size-lg": "1rem",
     "--fs-font-size-reading": "1.0625rem",
-    "--fs-font-size-xl": "1rem",
+    "--fs-font-size-xl": "1.125rem",
     "--fs-font-size-2xl": "1.25rem",
     "--fs-font-size-3xl": "1.5rem",
     "--fs-font-size-display": "1.875rem",
