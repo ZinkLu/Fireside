@@ -5,6 +5,8 @@ export { formatMoney, formatQuote, formatUsageCost, formatChars } from "./money"
 export type { MoneyPrefs } from "./money";
 export { canSee, asSeatOf } from "./capabilities";
 export { AGENT_TOOLS_BY_ROLE, SEAT_TOOLS, AUTHOR_TOOLS } from "./agents";
+export { thinkingSegments, messageTimeline } from "./agentTrace";
+export type { TraceThinking, TraceMessageView } from "./agentTrace";
 export type { ViewMode, AsSeat, Feature } from "./capabilities";
 export { lineagePath, lineageIndex } from "./lineage";
 export { insertEventIntoScreen, insertEventsIntoScreen, removeRunEvents } from "./screen";

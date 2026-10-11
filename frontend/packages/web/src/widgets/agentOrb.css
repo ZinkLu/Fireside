@@ -1,0 +1,14 @@
+/* 全局 Agent 悬浮球：右下角常驻，菜单向上展开。 */
+.agent-orb-root { position: fixed; right: 28px; bottom: 24px; z-index: 100; }
+.agent-orb { width: 54px; height: 54px; padding: 0; justify-content: center; border-radius: 50%; background: var(--fs-color-accent); color: var(--fs-color-accent-text); border-color: var(--fs-color-accent); box-shadow: var(--fs-shadow-md); }
+.agent-orb:hover { background: var(--fs-color-accent-hover); }
+.agent-orb[aria-expanded="true"] { transform: rotate(15deg); }
+.agent-orb-menu { position: absolute; right: 0; bottom: calc(100% + 12px); display: grid; gap: 6px; min-width: 172px; padding: 8px; background: var(--fs-color-surface); border: 1px solid var(--fs-color-border); border-radius: var(--fs-radius-md); box-shadow: var(--fs-shadow-md); }
+.agent-orb-menu > button, .agent-orb-menu > a { display: inline-flex; align-items: center; gap: 9px; width: 100%; text-align: start; border-radius: var(--fs-radius-sm); padding: 9px 12px; }
+.agent-orb-menu > a { color: inherit; text-decoration: none; }
+.agent-orb-menu > button:hover, .agent-orb-menu > a:hover { background: var(--fs-color-accent-soft); }
+body:has(.agent-orb-root) .notice-stack { bottom: 84px; }
+@media (max-width: 760px) {
+  .agent-orb-root { right: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); }
+  body:has(.agent-orb-root) .notice-stack { bottom: 24px; }
+}

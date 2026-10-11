@@ -126,6 +126,8 @@ class AgentTraceEntity(Base):
     )
     # pydantic-ai ``ModelMessagesTypeAdapter`` 序列化后的原始 JSON 文本（领域层同样按文本持有，原样存取）
     messages: Mapped[str | None] = mapped_column("messages_json", Text, default=None)
+    # 上下文构建记录（``TraceContext`` 序列化后的原始 JSON 文本，原样存取；None = 该调用未提供）
+    context: Mapped[str | None] = mapped_column("context_json", Text, default=None)
     requests: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     tokens_in: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     tokens_out: Mapped[int] = mapped_column(default=0, server_default=text("0"))
@@ -151,6 +153,7 @@ class AgentTraceEntity(Base):
             inner_monologues=tuple(self.inner_monologues),
             output=self.output,
             messages_json=self.messages,
+            context_json=self.context,
             requests=self.requests,
             tokens_in=self.tokens_in,
             tokens_out=self.tokens_out,
@@ -178,6 +181,7 @@ class AgentTraceEntity(Base):
             inner_monologues=tuple(t.inner_monologues),
             output=t.output,
             messages=t.messages_json,
+            context=t.context_json,
             requests=t.requests,
             tokens_in=t.tokens_in,
             tokens_out=t.tokens_out,

@@ -17,7 +17,7 @@ from fireside_llm import CallContext, Gateway
 from fireside_agents.config import AgentsConfig
 from fireside_agents.contracts import SeatInfo, TurnHints, participating_cast_text
 from fireside_agents.instance import AgentInstance, InstanceResult
-from fireside_agents.model import AgentProfile, AgentTemplate
+from fireside_agents.model import AgentProfile, AgentTemplate, TraceContext
 from fireside_agents.monologue import InnerContext, InnerVoice
 from fireside_agents.outputs import (
     PREDICATE_HINT,
@@ -102,7 +102,13 @@ class ActorInstance(AgentInstance):
         )
 
     async def take_turn(
-        self, context_text: str, seat: SeatInfo, hints: TurnHints, ctx: CallContext
+        self,
+        context_text: str,
+        seat: SeatInfo,
+        hints: TurnHints,
+        ctx: CallContext,
+        *,
+        context: TraceContext | None = None,
     ) -> InstanceResult[TurnOutput]:
         present = "、".join(f"{p.name}（席位 {p.seat_id}）" for p in hints.present)
         lens = hints.lens
@@ -122,6 +128,7 @@ class ActorInstance(AgentInstance):
             seat_lens=lens,
             inner_voice=self.inner_voice,
             inner_context=inner_ctx,
+            context=context,
             dry_run=hints.dry_run,
         )
         pre_thought = ""

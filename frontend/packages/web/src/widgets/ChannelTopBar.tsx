@@ -16,8 +16,6 @@ const PRIMARY_NAV: { to: string; label: string; feature?: Feature }[] = [
 const TOOLS: { to: string; label: string; feature?: Feature }[] = [
   { to: "compare", label: terms.compare, feature: "compare" },
   { to: "insights", label: "故事诊断", feature: "insights" },
-  { to: "assistant", label: "创作助手", feature: "agents" },
-  { to: "agents", label: "角色配置", feature: "agents" },
   { to: "export", label: "导出", feature: "export" },
   { to: "settings", label: "剧本设置", feature: "channelSettings" },
 ];
@@ -33,8 +31,8 @@ export function ChannelTopBar() {
   const usage = useChannelUsage(channelId, showUsage).data;
   const { usageCost } = useMoney();
   const visible = (item: { feature?: Feature }) => !item.feature || canSee(viewMode, item.feature);
-  const destination = (to: string) => to === "assistant" ? `/assistant?world=${encodeURIComponent(channel?.world_id ?? "")}` : `/channels/${channelId}${to ? `/${to}` : ""}`;
-  const availableTools = TOOLS.filter((item) => visible(item) && (item.to !== "assistant" || Boolean(channel?.world_id)));
+  const destination = (to: string) => `/channels/${channelId}${to ? `/${to}` : ""}`;
+  const availableTools = TOOLS.filter((item) => visible(item));
   const activeTool = availableTools.find((item) => location.pathname === destination(item.to));
   return <header className="channel-topbar">
     <div className="channel-heading"><nav aria-label="面包屑">{canSee(viewMode, "study") ? <><Link to="/">书房</Link><Icon name="chevron" size={11} /></> : null}{world && world.name !== channel?.title ? <><span>{world.name}</span><Icon name="chevron" size={11} /></> : null}<strong>{channel?.title ?? "正在打开剧本…"}</strong></nav><div className="channel-meta">{showUsage ? <span>{terms.usageTotal} {usageCost(usage)}</span> : null}<span className="badge">{viewMode.kind === "author" ? terms.authorView : `${viewMode.displayName} · 角色视图`}</span></div></div>

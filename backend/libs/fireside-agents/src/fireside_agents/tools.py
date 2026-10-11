@@ -14,7 +14,7 @@ from fireside_llm import CallContext
 from pydantic_ai import RunContext, Tool
 
 from fireside_agents.config import AgentsConfig
-from fireside_agents.model import TOOL_PERSPECTIVE, AgentProfile, ToolCallRecord
+from fireside_agents.model import TOOL_PERSPECTIVE, AgentProfile, ToolCallRecord, TraceContext
 from fireside_agents.monologue import InnerContext, InnerVoice
 from fireside_agents.ports import AuthorLens, SeatLens
 
@@ -34,6 +34,7 @@ class TurnDeps:
     author_lens: AuthorLens | None = None
     inner_voice: InnerVoice | None = None
     inner_context: InnerContext | None = None
+    context: TraceContext | None = None  # 这次调用所用的上下文构建记录（未传入 = 不记录）
     tool_calls: list[ToolCallRecord] = field(default_factory=list)
     inner_monologues: list[str] = field(default_factory=list)
     dry_run: bool = False

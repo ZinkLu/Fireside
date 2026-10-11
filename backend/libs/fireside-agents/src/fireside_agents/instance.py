@@ -2,7 +2,8 @@
 
 - 实例对象一次性：由 ``AgentHost`` 按档案构造，调用完丢弃；跨回合的"经历"只在事件日志里（INV-2）。
 - 计量走 ``Gateway.metered``：一次调用 = 账本一条（工具循环里的多次请求合在一起）；内心独白是另一条。
-- thinking 一律关闭；返回的 ThinkingPart 不进 trace 的消息、不进任何事件（AC-AGT-05）。
+- 请求侧不开启 thinking；模型仍返回的思考片段按 ``agents.keep_thinking``（缺省开）保留在 trace 的消息里，
+  但绝不进入事件或上下文（AC-AGT-05：独白不靠 thinking，thinking 不进事件）。
 - 每次调用都写一条 ``AgentTrace``（成败都写；写失败只记日志）。
 """
 
@@ -42,6 +43,8 @@ class InstanceResult(Generic[OutT]):
 
 
 def _strip_thinking(messages: list[ModelMessage]) -> list[ModelMessage]:
+    """thinking 关闭保存时，把 ThinkingPart 从将要入库的消息里剔除（事件路径永不接触 thinking）。"""
+
     out: list[ModelMessage] = []
     for m in messages:
         if isinstance(m, ModelResponse) and any(isinstance(p, ThinkingPart) for p in m.parts):
@@ -167,7 +170,8 @@ class AgentInstance:
         messages_json = None
         if self.config.keep_messages and messages:
             try:
-                messages_json = ModelMessagesTypeAdapter.dump_json(_strip_thinking(messages)).decode("utf-8")
+                kept = messages if self.config.keep_thinking else _strip_thinking(messages)
+                messages_json = ModelMessagesTypeAdapter.dump_json(kept).decode("utf-8")
             except Exception:  # noqa: BLE001 - 序列化失败不影响调用
                 logger.warning("could not serialize agent messages for trace", exc_info=True)
         p = self.profile
@@ -189,6 +193,7 @@ class AgentInstance:
             inner_monologues=tuple(deps.inner_monologues),
             output=output.model_dump(mode="json") if output is not None else None,
             messages_json=messages_json,
+            context_json=deps.context.to_json() if deps.context is not None else None,
             requests=sum(1 for msg in messages if isinstance(msg, ModelResponse)),
             tokens_in=usage.tokens_in if usage else 0,
             tokens_out=usage.tokens_out if usage else 0,

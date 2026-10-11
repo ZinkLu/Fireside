@@ -1,0 +1,64 @@
+// D-059 / D-060：Agent 悬浮球是全局入口；席位演出记录展示上下文构建与思考过程。
+import { expect, test, type APIRequestContext } from "@playwright/test";
+
+interface SampleIds { channel_id: string }
+const API = "/api/v1";
+
+async function sample(request: APIRequestContext): Promise<SampleIds> {
+  const response = await request.post(`${API}/samples/gray-harbor/install?fresh=true`);
+  expect(response.status()).toBe(201);
+  return response.json();
+}
+
+async function invokeTurn(request: APIRequestContext, channelId: string): Promise<string> {
+  const seats = await (await request.get(`${API}/channels/${channelId}/seats`)).json() as { id: string; role: string }[];
+  const seat = seats.find((s) => s.role === "character")!;
+  const run = await request.post(`${API}/channels/${channelId}/agents/invoke`, { data: { seat_id: seat.id } });
+  expect(run.status()).toBe(200);
+  return (await run.json()).trace.id as string;
+}
+
+test("agent orb opens the assistant and channel agent entries from any page", async ({ page, request }) => {
+  const ids = await sample(request);
+  await page.goto("/");
+  const orb = page.getByRole("button", { name: "打开 Agent 菜单" });
+  await expect(orb).toBeVisible();
+  await orb.click();
+  const menu = page.getByRole("navigation", { name: "Agent 菜单" });
+  await expect(menu).toBeVisible();
+  // 书房里没有剧本上下文：只显示创作助手
+  await expect(menu.getByRole("link")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(menu).not.toBeVisible();
+
+  // 剧本内：创作助手 + 角色配置 + 演出记录
+  await page.goto(`/channels/${ids.channel_id}`);
+  await orb.click();
+  await expect(menu.getByRole("link", { name: "角色配置" })).toBeVisible();
+  await menu.getByRole("link", { name: "演出记录" }).click();
+  await expect(page).toHaveURL(new RegExp(`/channels/${ids.channel_id}/agents\\?tab=traces`));
+  await expect(page.getByRole("tab", { name: "演出记录" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("seat tray opens the trace drawer with context sections and tool calls", async ({ page, request }) => {
+  const ids = await sample(request);
+  await invokeTurn(request, ids.channel_id);
+  await page.goto(`/channels/${ids.channel_id}`);
+  // 登场人物在可收起的上下文区里（可能默认收起，先展开）
+  const toggle = page.getByRole("button", { name: /^角色 \d+/ });
+  if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+  const seatCard = page.getByRole("button", { name: /张三|李四|周衡/ }).first();
+  await seatCard.click();
+  const traces = page.getByRole("button", { name: "演出记录", exact: true }).first();
+  await traces.click();
+  const drawer = page.getByRole("dialog");
+  await expect(drawer).toBeVisible();
+  const detail = drawer.getByRole("button", { name: "查看过程", exact: true }).first();
+  await expect(detail).toBeVisible();
+  await detail.click();
+  await expect(drawer.getByRole("heading", { name: "上下文构建" })).toBeVisible();
+  await expect(drawer.getByRole("heading", { name: "工具调用" })).toBeVisible();
+  await expect(drawer.getByRole("heading", { name: "思考过程" })).toBeVisible();
+  await drawer.getByRole("button", { name: "收起", exact: true }).click();
+  await expect(drawer).not.toBeVisible();
+});

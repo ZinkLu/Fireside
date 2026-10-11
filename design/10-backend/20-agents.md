@@ -108,7 +108,7 @@ AgentInstance                         # 一次性对象：每次调用前由 hos
       4. 收集 tool 调用 / 独白 / 用量 → AgentTrace → traces.record(trace)（独立短写事务，失败只记日志）
 ```
 
-- **thinking 一律关闭**（`model_settings["thinking"] = False`）。模型若仍返回 `ThinkingPart`，trace 里丢弃，不写入任何事件或上下文。
+- **thinking 请求侧不开启**（`model_settings["thinking"] = False`）。模型若仍返回 `ThinkingPart`，按 `agents.keep_thinking`（缺省 `true`）保留在 trace 的消息里，供作者查看演出过程；**无论开关如何都不写入任何事件或上下文**（独白不靠 thinking，D-055）。
 - **工具调用上限**：`UsageLimits(tool_calls_limit=max_tool_calls)`；超限时实例被要求直接给出结果（`end_strategy="early"`），不报错。
 - **取消**：`CallContext.cancel_check` 在每次模型请求前、每次工具执行前被调用（`RunCancelledError` 原样上抛）。
 - **一次实例调用 = 一次 `await Agent.run`**，可能包含多次模型请求（工具循环、修复与压缩）；整个 metered 会话聚合为一条 `UsageRecord`。`AgentTrace.requests` 记录模型响应数；独白另开调用并单独记账。
@@ -206,7 +206,7 @@ InnerVoice.speak(profile, seat_context_text, about, moment) → str
 
 ## 6. 持久化与接口
 
-- 表：`agent_profiles`（结构与元数据类）、`agent_traces`（缓存与支撑类，`agents.keep_messages` 控制是否保存 `messages_json`，缺省 `true`；`fireside agents prune --days N` 清理，省略 `--days` 使用 `agents.trace_retention_days`（缺省 30））。
+- 表：`agent_profiles`（结构与元数据类）、`agent_traces`（缓存与支撑类，`agents.keep_messages` 控制是否保存 `messages_json`，缺省 `true`；`agents.keep_thinking` 控制消息里的思考片段是否保留，缺省 `true`；`context_json` 保存这次调用的上下文构建记录（`TraceContext`：区块、检索与缓存统计，由 rehearsal 从 `HydratedContext` 转换，只有 actor 路径传入）；`fireside agents prune --days N` 清理，省略 `--days` 使用 `agents.trace_retention_days`（缺省 30））。
 - REST（作者权限）：
   - `GET  /channels/{cid}/agents` → 每个角色 / 席位的有效档案（`persisted` 标明是否已写库）
   - `PUT  /channels/{cid}/agents` → upsert 一份档案（`{role, seat_id?, worldview, style, instructions, tools, monologue, max_tool_calls, model?, key_act_model?}`；模型传空串 = 回到跟模板）。返回体带 `effective_model` 与 `effective_system_prompt`（最终提示词，基础指令处为占位）
@@ -214,7 +214,7 @@ InnerVoice.speak(profile, seat_context_text, about, moment) → str
   - 缺省模型：`GET / PUT /settings/model-defaults`（02-llm.md §4.3）
   - `DELETE /channels/{cid}/agents/{profile_id}` → 回到缺省
   - `POST /channels/{cid}/agents/invoke` → **试调用**：`{seat_id, act_id?}` 在当前草稿（或指定幕）上让该席位的 actor 实例跑一回合，**不落事件**，只写 trace，返回输出、独白与 trace
-  - `GET  /channels/{cid}/agent-traces?run_id=&act_id=&seat_id=&limit=` / `GET /agent-traces/{id}`
+  - `GET  /channels/{cid}/agent-traces?run_id=&act_id=&seat_id=&limit=` / `GET /agent-traces/{id}`（详情带 `context` 上下文构建记录与 `messages` 消息）
 - 调用记录、试调用与提示词存档是正式诊断能力；清理历史记录应走保留策略，不把功能代码当一次性调试产物删除。
 - CLI：`fireside agents list <channel_id>`、`fireside agents invoke <channel_id> --seat <seat_id>`、`fireside agents traces <channel_id> [--run …]`。
 
@@ -226,10 +226,11 @@ InnerVoice.speak(profile, seat_context_text, about, moment) → str
 | AC-AGT-02 | 同上，另一席位 hydrate | 其上下文文本不含任何他人独白（INV-1） |
 | AC-AGT-03 | 下一回合同席位 hydrate | `inner_thoughts` 含上一条独白；切到另一分支则不含 |
 | AC-AGT-04 | run 回滚 | 独白事件与其他事件一同消失；trace 保留 |
-| AC-AGT-05 | 任意实例调用 | 发给模型的 `model_settings.thinking is False`；返回的 ThinkingPart 不进事件 |
+| AC-AGT-05 | 任意实例调用 | 发给模型的 `model_settings.thinking is False`；返回的 ThinkingPart 不进事件（trace 里按 `agents.keep_thinking` 保留，缺省保留） |
 | AC-AGT-06 | 档案设置 `tools=["search_facts"]` 于 actor | `E_VALIDATION`（角色视角与作者视角工具不相交） |
 | AC-AGT-07 | 试调用 | 不新增事件；新增一条 trace，含工具调用与独白 |
 | AC-AGT-08 | 档案 `monologue=every_turn` 且模型不支持工具 | 仍然产生独白（系统先想），实例照常出手 |
 | AC-AGT-09 | 模板选模型、档案覆盖、命门幕 | 档案模型 > 模板模型 > 缺省槽位；命门幕先看命门幕模型；最终提示词按"基础 → 模板 → 档案"组合 |
 | AC-AGT-10 | 工具返回超过 `spill_over_chars` 的结果 | 模型看到的是预览 + 句柄，`read_tool_result` 可回读；另一回合读不到该句柄 |
 | AC-AGT-11 | `$FIRESIDE_HOME/skills/common/x/SKILL.md` 与内置同名 | 只出现一次，以用户的为准；指令里只有名字与描述，正文要 `load_capability` |
+| AC-AGT-12 | actor 试调用或推演一回合后查看 trace 详情 | `context.sections` 按发给模型的上下文顺序列出区块（档案 / 我知道的 / 我以为 / 记忆 / 本幕），首区块文本与首条 user prompt 开头一致；思考片段与工具调用随消息可见 |

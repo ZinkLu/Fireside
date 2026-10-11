@@ -1,44 +1,22 @@
 // glossary-exception: 档案里可覆盖"模型"（D-057），与全局设置页同一例外。
-import type { AgentProfile, AgentRole, MonologueMode, ToolCall } from "@fireside/api-client";
+import type { AgentProfile, MonologueMode } from "@fireside/api-client";
 import { AGENT_TOOLS_BY_ROLE, terms } from "@fireside/domain";
-import { Badge, Button, Field, List, MultiCheck, Select, Tabs, TextArea, TextInput, Collapsible } from "@fireside/ui";
+import { Button, Field, MultiCheck, Select, Tabs, TextArea, TextInput, Collapsible } from "@fireside/ui";
 import { useState } from "react";
-import { Link } from "react-router";
-import { useAgentProfiles, useAgentTrace, useAgentTraces } from "../entities/agents";
+import { Link, useSearchParams } from "react-router";
+import { useAgentProfiles } from "../entities/agents";
 import { useSeatNames } from "../entities/stage";
 import { useAgentMutations, useInvokeAgent } from "../features/agentActions";
 import { ModelInput } from "../features/ModelInput";
 import { ConfirmButton } from "../shared/ui/ConfirmButton";
 import { QueryState } from "../shared/ui/QueryState";
 import { useChannelScope } from "../shared/view/channelScope";
+import { ToolCallList, Monologues, TraceList } from "../widgets/agentTraces/AgentTraceViews";
 
 const AGENT_TOOL_LABELS: Partial<Record<string, string>> = terms.agentTool;
 const TOOLS_BY_ROLE: Partial<Record<string, readonly string[]>> = AGENT_TOOLS_BY_ROLE;
 const toolLabel = (t: string) => AGENT_TOOL_LABELS[t] ?? t;
 const MONOLOGUE_OPTIONS = (Object.keys(terms.monologueMode) as MonologueMode[]).map((m) => ({ value: m, label: terms.monologueMode[m] }));
-const json = (v: unknown) => JSON.stringify(v, null, 2);
-
-function ToolCallList({ calls }: { calls: ToolCall[] }) {
-  return (
-    <List
-      items={calls.map((t, i) => ({ ...t, i }))}
-      itemKey={(t) => String(t.i)}
-      empty="没有调用工具"
-      render={(t) => (
-        <>
-          {toolLabel(t.name)}{t.ms ? ` · ${String(t.ms)}ms` : ""}
-          {t.error ? ` · 出错：${t.error}` : ""}
-          <Collapsible  summary={<>调用参数</>}><pre>{json(t.args ?? {})}</pre></Collapsible>
-          {t.result_preview ? <pre>{t.result_preview}</pre> : null}
-        </>
-      )}
-    />
-  );
-}
-
-function Monologues({ items }: { items: string[] }) {
-  return <List items={items.map((m, i) => ({ m, i }))} itemKey={(x) => String(x.i)} empty="本回合无内心独白" render={(x) => `（${terms.innerThought}）${x.m}`} />;
-}
 
 function InvokeBox({ channelId, seatId }: { channelId: string; seatId: string }) {
   const invoke = useInvokeAgent(channelId);
@@ -154,65 +132,19 @@ function ProfileForm({ channelId, profile, title }: { channelId: string; profile
   );
 }
 
-function TraceDetail({ id }: { id: string }) {
-  const q = useAgentTrace(id);
-  return (
-    <QueryState q={q}>
-      {(t) => (
-        <div>
-          {t.error ? <p role="alert">出错：{t.error}</p> : null}
-          <p>
-            请求 {t.requests ?? 0} 次 · 输入 {t.tokens_in ?? 0} / 输出 {t.tokens_out ?? 0} 字符
-            {t.profile_version !== null && t.profile_version !== undefined ? ` · 档案第 ${String(t.profile_version)} 版` : ""}
-            {t.run_id ? ` · run ${t.run_id}` : ""}
-            {t.act_id ? ` · 幕 ${t.act_id}` : ""}
-          </p>
-          <h4>工具调用</h4>
-          <ToolCallList calls={t.tool_calls} />
-          <h4>{terms.eventKind.inner_monologue}</h4>
-          <Monologues items={t.inner_monologues} />
-          <Collapsible  summary={<>完整输出</>}><pre>{json(t.output ?? null)}</pre></Collapsible>
-          {t.messages ? (
-            <Collapsible  summary={<>完整消息（{t.messages.length} 条）</>}>
-
-              <pre>{json(t.messages)}</pre>
-            </Collapsible>
-          ) : null}
-        </div>
-      )}
-    </QueryState>
-  );
-}
-
-function TraceList({ channelId, seatName }: { channelId: string; seatName: (id: string) => string }) {
-  const [role, setRole] = useState<AgentRole | "">("");
-  const [limit, setLimit] = useState(50);
-  const q = useAgentTraces(channelId, { limit });
-  const [open, setOpen] = useState<string | null>(null);
-  return <section className="panel">
-    <div className="section-heading"><h2>演出记录</h2><Button loading={q.isFetching} onClick={() => { void q.refetch(); }}>刷新记录</Button></div>
-    <div className="toolbar"><Select aria-label="筛选创作角色" value={role} placeholder="所有角色" options={(Object.keys(terms.agentRole) as AgentRole[]).map((r) => ({ value: r, label: terms.agentRole[r] }))} onChange={(r) => { setRole(r); setLimit(50); setOpen(null); }} /></div>
-    <QueryState q={q}>{(items) => {
-      const visible = items.filter((t) => !role || t.role === role);
-      return <>
-        {visible.length ? <div className="stack">{visible.map((t) => <article key={t.id} className="review-item">
-          <div className="section-heading"><div><strong>{t.seat_id ? seatName(t.seat_id) : terms.agentRole[t.role]}</strong><p className="muted">{new Date(t.started_at).toLocaleString("zh-CN")}{t.seat_id ? ` · ${terms.agentRole[t.role]}` : ""}{t.dry_run ? " · 试演" : ""}</p></div><div className="toolbar"><Badge>{{ ok: "已完成", failed: "未完成", cancelled: "已取消" }[t.outcome]}</Badge><Button aria-expanded={open === t.id} onClick={() => { setOpen(open === t.id ? null : t.id); }}>{open === t.id ? "收起过程" : "查看过程"}</Button></div></div>
-          <small className="muted">工具调用 {t.tool_calls.length} 次 · 内心独白 {t.inner_monologues.length} 段</small>
-          {open === t.id ? <TraceDetail id={t.id} /> : null}
-        </article>)}</div> : <p className="muted">{role && items.length ? "已加载的记录中，没有该角色的演出。" : "暂无演出记录。"}</p>}
-        {items.length >= limit && limit < 500 ? <Button onClick={() => { setLimit(Math.min(limit + 50, 500)); }}>查看更多记录</Button> : null}
-      </>;
-    }}</QueryState>
-  </section>;
-}
-
 export function AgentsPage() {
   const { channelId } = useChannelScope();
   const { seatName } = useSeatNames(channelId);
   const profiles = useAgentProfiles(channelId);
-  const [tab, setTab] = useState<"profiles" | "traces">("profiles");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [tab, setTab] = useState<"profiles" | "traces">(searchParams.get("tab") === "traces" ? "traces" : "profiles");
   const [selected, setSelected] = useState("");
-  return <main className="page agents-page"><header className="page-header"><div><h1>角色配置</h1></div><Link to="/settings?section=agents">全局角色模板</Link></header><Tabs value={tab} onChange={setTab} items={[{ key: "profiles", label: "角色档案" }, { key: "traces", label: "演出记录" }]}>{tab === "profiles" ? <QueryState q={profiles}>{(items) => {
+  const changeTab = (t: string) => {
+    const next = t === "traces" ? "traces" : "profiles";
+    setTab(next);
+    setSearchParams(next === "traces" ? { tab: "traces" } : {}, { replace: true });
+  };
+  return <main className="page agents-page"><header className="page-header"><div><h1>角色配置</h1></div><Link to="/settings?section=agents">全局角色模板</Link></header><Tabs value={tab} onChange={changeTab} items={[{ key: "profiles", label: "角色档案" }, { key: "traces", label: "演出记录" }]}>{tab === "profiles" ? <QueryState q={profiles}>{(items) => {
     const active = items.find((p) => p.id === selected) ?? items.at(0);
     return active ? <div className="settings-layout"><aside className="settings-nav" aria-label="选择角色">{items.map((p) => <Button key={p.id} type="button" aria-pressed={active.id === p.id} onClick={() => { setSelected(p.id); }}><strong>{p.seat_id ? seatName(p.seat_id) : terms.agentRole[p.role]}</strong><small>{p.seat_id ? `${terms.agentRole[p.role]} · ` : ""}{p.persisted ? "已自定义" : "默认档案"}</small></Button>)}</aside><div className="settings-content"><ProfileForm key={`${active.id}:${String(active.version)}:${String(active.persisted)}`} channelId={channelId} profile={active} title={`${terms.agentRole[active.role]}${active.seat_id ? ` · ${seatName(active.seat_id)}` : ""}`} /></div></div> : <div className="empty-state"><h2>暂无角色档案</h2><Link to={`/channels/${channelId}/settings`}>管理角色席位</Link></div>;
   }}</QueryState> : <TraceList channelId={channelId} seatName={seatName} />}</Tabs></main>;

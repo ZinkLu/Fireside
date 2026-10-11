@@ -269,7 +269,7 @@
 | DELETE | `/channels/{id}/agents/{profile_id}` | 回到缺省 | → `AgentProfile`（`persisted: false`）|
 | POST | `/channels/{id}/agents/invoke` | 试调用：`{seat_id, act_id?}`（缺省正传草稿幕，否则正传最新一幕）；不落事件，只写一条 `dry_run` 调用记录 | → `{output: {speech, action}, inner_monologues[], context_tokens, trace: AgentTraceSummary}` |
 | GET | `/channels/{id}/agent-traces` | `?run_id=&act_id=&seat_id=&limit=`，新 → 旧 | → `AgentTraceSummary[]` |
-| GET | `/agent-traces/{id}` | 含 `output` 与 `messages`（pydantic-ai 消息，thinking 已剔除）| → `AgentTrace` |
+| GET | `/agent-traces/{id}` | 含 `output`、`context`（上下文构建记录）与 `messages`（pydantic-ai 消息，思考片段按 `agents.keep_thinking` 保留）| → `AgentTrace` |
 
 事件新增 kind `inner_monologue`（角色的内心独白）：作者视图可见；`as_seat` 视图只见自己的；SSE `event.appended` 按同一受众规则投递。
 

@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
@@ -307,6 +308,73 @@ class ToolCallRecord:
 
 
 @dataclass(frozen=True, kw_only=True)
+class ContextSection:
+    """上下文构建的一个区块（演出记录展示用）：标题、全文与可得的 token 估算。"""
+
+    title: str
+    text: str
+    tokens: int = 0
+    note: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"title": self.title, "text": self.text, "tokens": self.tokens, "note": self.note}
+
+    @staticmethod
+    def from_dict(d: Mapping[str, Any]) -> ContextSection:
+        return ContextSection(
+            title=str(d.get("title", "")),
+            text=str(d.get("text", "")),
+            tokens=int(d.get("tokens", 0)),
+            note=str(d.get("note", "")),
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class TraceContext:
+    """一次调用所用的上下文构建记录（缓存与支撑类：可清空，不进事件、不进 hydration）。
+
+    由调用方（rehearsal）从 ``HydratedContext`` 转换后随依赖传入，随 ``AgentTrace`` 保存，
+    供作者查看「这个角色这一回合看到了什么、怎么拼出来的」。sections 的顺序与发给模型的
+    上下文文本一致；检索与缓存统计来自 ``HydrationMeta``。
+    """
+
+    sections: tuple[ContextSection, ...] = ()
+    retrieval: str = ""
+    cache_hits: int = 0
+    cache_misses: int = 0
+    llm_calls: int = 0
+    truncated: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
+
+    def to_json(self) -> str:
+        return json.dumps(
+            {
+                "sections": [s.to_dict() for s in self.sections],
+                "retrieval": self.retrieval,
+                "cache_hits": self.cache_hits,
+                "cache_misses": self.cache_misses,
+                "llm_calls": self.llm_calls,
+                "truncated": list(self.truncated),
+                "notes": list(self.notes),
+            },
+            ensure_ascii=False,
+        )
+
+    @staticmethod
+    def from_json(raw: str) -> TraceContext:
+        d = json.loads(raw)
+        return TraceContext(
+            sections=tuple(ContextSection.from_dict(s) for s in d.get("sections", ())),
+            retrieval=str(d.get("retrieval", "")),
+            cache_hits=int(d.get("cache_hits", 0)),
+            cache_misses=int(d.get("cache_misses", 0)),
+            llm_calls=int(d.get("llm_calls", 0)),
+            truncated=tuple(str(t) for t in d.get("truncated", ())),
+            notes=tuple(str(n) for n in d.get("notes", ())),
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
 class AgentTrace:
     """一次实例调用的记录（缓存与支撑类：可清空，不进 hydration、不进导出）。"""
 
@@ -327,6 +395,7 @@ class AgentTrace:
     inner_monologues: tuple[str, ...] = ()
     output: dict[str, Any] | None = None  # 结构化输出的 JSON（开放）
     messages_json: str | None = None
+    context_json: str | None = None  # 上下文构建记录（TraceContext 序列化；未传入时为 None）
     requests: int = 0
     tokens_in: int = 0
     tokens_out: int = 0
@@ -344,6 +413,7 @@ __all__ = [
     "AgentProfile",
     "AgentRole",
     "AgentTemplate",
+    "ContextSection",
     "EffectiveAgent",
     "HarnessSettings",
     "AgentTrace",
@@ -351,6 +421,7 @@ __all__ = [
     "MonologuePolicy",
     "ToolCallRecord",
     "StoryRole",
+    "TraceContext",
     "TraceOutcome",
     "check_story_role",
     "default_profile",

@@ -21,6 +21,7 @@ from fireside_llm import CallContext, Gateway
 from fireside_timeline.domain.ports import ActRepository
 from fireside_world.domain.ports import EntityRepository
 
+from fireside_rehearsal.agents.hosted import hydration_trace_context
 from fireside_rehearsal.application.lenses import RepoSeatLens
 from fireside_rehearsal.config import RehearsalConfig
 from fireside_rehearsal.domain.ports import ActRecordRepository
@@ -133,7 +134,9 @@ class RehearsalPreviewService(BaseService):
             lens=lens,
             dry_run=True,
         )
-        res = await (await self.host.actor(channel.id, seat_id)).take_turn(hctx.as_text(), info, hints, ctx)
+        res = await (await self.host.actor(channel.id, seat_id)).take_turn(
+            hctx.as_text(), info, hints, ctx, context=hydration_trace_context(hctx)
+        )
         logger.info(
             "preview turn seat=%s act=%s monologues=%d tools=%s",
             seat_id,

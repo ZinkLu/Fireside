@@ -234,9 +234,31 @@ class AgentTraceSummaryDto(BaseModel):
         )
 
 
+class ContextSectionDto(BaseModel):
+    title: str
+    text: str
+    tokens: int = 0
+    note: str = ""
+
+
+class TraceContextDto(BaseModel):
+    """这次调用所用的上下文构建记录：区块、检索与缓存统计（未记录时为 null）。"""
+
+    sections: list[ContextSectionDto] = Field(default_factory=list)
+    retrieval: str = ""
+    cache_hits: int = 0
+    cache_misses: int = 0
+    llm_calls: int = 0
+    truncated: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
 class AgentTraceDto(AgentTraceSummaryDto):
     output: dict[str, Any] | None = None
-    messages: list[dict[str, Any]] | None = Field(default=None, description="pydantic-ai 消息（thinking 已剔除）")
+    context: TraceContextDto | None = None
+    messages: list[dict[str, Any]] | None = Field(
+        default=None, description="pydantic-ai 消息（思考片段按 agents.keep_thinking 保留）"
+    )
 
 
 class InvokeIn(BaseModel):
@@ -414,7 +436,13 @@ async def get_trace(
     async with read(c):
         t = await profiles_svc.get_trace(trace_id)
     messages = json.loads(t.messages_json) if t.messages_json else None
-    return AgentTraceDto.of(t, output=t.output, messages=messages)
+    context: TraceContextDto | None = None
+    if t.context_json:
+        try:
+            context = TraceContextDto(**json.loads(t.context_json))
+        except Exception:  # noqa: BLE001 - 记录损坏不挡查看，宁可缺一段
+            logger.warning("agent trace %s has malformed context_json", trace_id, exc_info=True)
+    return AgentTraceDto.of(t, output=t.output, context=context, messages=messages)
 
 
 async def _default_act(u: SqlRepositories, timeline: TimelineService, channel_id: ChannelId) -> ActId:

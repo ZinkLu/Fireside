@@ -12907,6 +12907,16 @@
             ],
             "title": "Output"
           },
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TraceContextDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "messages": {
             "anyOf": [
               {
@@ -12921,7 +12931,7 @@
               }
             ],
             "title": "Messages",
-            "description": "pydantic-ai 消息（thinking 已剔除）"
+            "description": "pydantic-ai 消息（思考片段按 agents.keep_thinking 保留）"
           }
         },
         "type": "object",
@@ -14009,6 +14019,34 @@
         },
         "type": "object",
         "title": "CloseIn"
+      },
+      "ContextSectionDto": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "tokens": {
+            "type": "integer",
+            "title": "Tokens",
+            "default": 0
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "text"
+        ],
+        "title": "ContextSectionDto"
       },
       "CreatedOut": {
         "properties": {
@@ -17065,6 +17103,54 @@
           "name"
         ],
         "title": "ToolCallDto"
+      },
+      "TraceContextDto": {
+        "properties": {
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/ContextSectionDto"
+            },
+            "type": "array",
+            "title": "Sections"
+          },
+          "retrieval": {
+            "type": "string",
+            "title": "Retrieval",
+            "default": ""
+          },
+          "cache_hits": {
+            "type": "integer",
+            "title": "Cache Hits",
+            "default": 0
+          },
+          "cache_misses": {
+            "type": "integer",
+            "title": "Cache Misses",
+            "default": 0
+          },
+          "llm_calls": {
+            "type": "integer",
+            "title": "Llm Calls",
+            "default": 0
+          },
+          "truncated": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Truncated"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "title": "TraceContextDto",
+        "description": "这次调用所用的上下文构建记录：区块、检索与缓存统计（未记录时为 null）。"
       },
       "TripleIn": {
         "properties": {

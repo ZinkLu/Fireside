@@ -2641,6 +2641,7 @@ export interface components {
         AgentTraceDto: {
             /** Act Id */
             act_id?: string | null;
+            context?: components["schemas"]["TraceContextDto"] | null;
             /**
              * Cost Usd Micros
              * @default 0
@@ -2664,7 +2665,7 @@ export interface components {
             inner_monologues?: string[];
             /**
              * Messages
-             * @description pydantic-ai 消息（thinking 已剔除）
+             * @description pydantic-ai 消息（思考片段按 agents.keep_thinking 保留）
              */
             messages?: {
                 [key: string]: unknown;
@@ -3049,6 +3050,23 @@ export interface components {
             action_phrase?: string | null;
             /** Cue */
             cue?: string | null;
+        };
+        /** ContextSectionDto */
+        ContextSectionDto: {
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Text */
+            text: string;
+            /** Title */
+            title: string;
+            /**
+             * Tokens
+             * @default 0
+             */
+            tokens: number;
         };
         /** CreatedOut */
         CreatedOut: {
@@ -4162,6 +4180,38 @@ export interface components {
              * @default
              */
             result_preview: string;
+        };
+        /**
+         * TraceContextDto
+         * @description 这次调用所用的上下文构建记录：区块、检索与缓存统计（未记录时为 null）。
+         */
+        TraceContextDto: {
+            /**
+             * Cache Hits
+             * @default 0
+             */
+            cache_hits: number;
+            /**
+             * Cache Misses
+             * @default 0
+             */
+            cache_misses: number;
+            /**
+             * Llm Calls
+             * @default 0
+             */
+            llm_calls: number;
+            /** Notes */
+            notes?: string[];
+            /**
+             * Retrieval
+             * @default
+             */
+            retrieval: string;
+            /** Sections */
+            sections?: components["schemas"]["ContextSectionDto"][];
+            /** Truncated */
+            truncated?: string[];
         };
         /** TripleIn */
         TripleIn: {

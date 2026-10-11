@@ -793,8 +793,27 @@ export interface AgentTraceSummary {
 }
 export interface AgentTrace extends AgentTraceSummary {
   output?: Record<string, unknown> | null;
-  /** pydantic-ai 消息（thinking 已剔除）；未保存时为 null */
+  /** 这次调用所用的上下文构建记录（区块、检索与缓存统计）；未记录时为 null */
+  context?: TraceContext | null;
+  /** pydantic-ai 消息（思考片段按 agents.keep_thinking 保留）；未保存时为 null */
   messages?: Record<string, unknown>[] | null;
+}
+/** 上下文构建的一个区块：标题、全文与可得的 token 估算。 */
+export interface TraceContextSection {
+  title: string;
+  text: string;
+  tokens?: number;
+  note?: string;
+}
+/** 上下文构建记录：区块顺序与发给模型的上下文文本一致。 */
+export interface TraceContext {
+  sections: TraceContextSection[];
+  retrieval?: string;
+  cache_hits?: number;
+  cache_misses?: number;
+  llm_calls?: number;
+  truncated?: string[];
+  notes?: string[];
 }
 export interface AgentTraceQuery {
   run_id?: RunId;

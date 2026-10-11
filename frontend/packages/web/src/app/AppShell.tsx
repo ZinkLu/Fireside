@@ -6,6 +6,7 @@ import { Icon } from "../shared/ui/Icon";
 import { useViewMode } from "../shared/view/viewStore";
 import { useGuestSession } from "../shared/api/client";
 import { AuthoringProvider } from "../features/authoring/AuthoringProvider";
+import { AgentOrb } from "../widgets/AgentOrb";
 
 function LibraryNavigation() {
   const channels = useChannels();
@@ -71,8 +72,7 @@ export function AppShell() {
   if (guest) return <Navigate replace to={guest.channelId ? `/theatre/${guest.channelId}` : "/join/resume"} />;
   return <AuthoringProvider key={isAuthor ? "author" : "role"} enabled={isAuthor}><div className={`app-shell${mobileOpen ? " nav-open" : ""}`}>
     <a className="skip-link" href="#workspace">跳到内容</a>
-    {mobileOpen ? <Button className="sidebar-scrim" aria-label="关闭导航" onClick={() => { setMobileOpen(false); }} /> : null}
-    <aside ref={navigation} id="app-navigation" inert={compact && !mobileOpen} className="app-sidebar" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setMobileOpen(false); }}>
+    {mobileOpen ? <Button className="sidebar-scrim" aria-label="关闭导航" onClick={() => { setMobileOpen(false); }} /> : null}    <aside ref={navigation} id="app-navigation" inert={compact && !mobileOpen} className="app-sidebar" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setMobileOpen(false); }}>
       <Link to={isAuthor ? "/" : location.pathname} className="brand"><span className="brand-mark"><Icon name="flame" size={24} /></span><span>Fireside</span></Link>
       {isAuthor ? <LibraryNavigation /> : <p className="sidebar-role-note">角色视角：仅显示该角色可见的内容。</p>}
       <div className="sidebar-bottom">{isAuthor ? <NavLink to="/settings"><Icon name="settings" size={18} />偏好与设置</NavLink> : null}</div>
@@ -81,5 +81,6 @@ export function AppShell() {
       <header className="workspace-bar"><div><Button id="mobile-navigation-toggle" className="mobile-menu icon-button" aria-controls="app-navigation" aria-expanded={mobileOpen} onClick={() => { setMobileOpen(!mobileOpen); }} aria-label={mobileOpen ? "关闭导航" : "打开导航"}><Icon name="menu" /></Button><span className="workspace-crumb">Fireside</span><span className="crumb-divider">/</span><span>{title}</span></div><div className="workspace-right"><span className="avatar-mark" title={isAuthor ? "作者视角" : "角色视角"}>{isAuthor ? "作" : "角"}</span></div></header>
       <div id="workspace" className={`workspace-content${location.pathname === "/assistant" ? " is-assistant" : ""}`} tabIndex={-1}><Suspense fallback={<div className="query-loading" role="status"><div className="loading-line" /><div className="loading-line" /><small>正在加载…</small></div>}><Outlet /></Suspense></div>
     </div>
+    {isAuthor ? <AgentOrb /> : null}
   </div></AuthoringProvider>;
 }

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from fireside_agents import AgentHost
 from fireside_agents.contracts import SeatInfo, StateDigest, TurnHints
+from fireside_agents.model import ContextSection, TraceContext
 from fireside_agents.outputs import triple_dict
 from fireside_channel.domain.model import Event
 from fireside_channel.domain.ports import ChannelRepository, SeatRepository
@@ -44,6 +45,74 @@ if TYPE_CHECKING:
     from fireside_world.application.queries import WorldQueryService
 
 logger = logging.getLogger(__name__)
+
+_BLOCK_FORM_LABELS = {"monologue": "独白重写", "distilled": "蒸馏原文", "compacted": "压缩"}
+
+
+def hydration_trace_context(hctx: HydratedContext) -> TraceContext:
+    """hydration 结果 → 演出记录里的上下文构建区块。
+
+    区块顺序与 ``HydratedContext.as_text`` 发给模型的文本一致（【档案】【我知道的】【我以为】
+    【记忆】（每段一块）【历史原文片段】【我心里想过】【本幕】）；检索与缓存统计来自 meta。
+    单个记忆段没有独立计数（预算按整组结算），token 留 0 由前端不显示。
+    """
+    m = hctx.meta
+    tokens = dict(m.tokens_by_block)
+    sections = [
+        ContextSection(title="档案", text=hctx.profile_block.as_text(), tokens=tokens.get("profile", 0)),
+        ContextSection(
+            title="我知道的",
+            text="\n".join(f"- {f.statement}" for f in hctx.known_facts),
+            tokens=tokens.get("known_facts", 0),
+        ),
+        ContextSection(title="我以为", text="\n".join(f"- {b}" for b in hctx.beliefs), tokens=tokens.get("beliefs", 0)),
+    ]
+    for b in hctx.memory_segments:
+        sections.append(
+            ContextSection(title=f"记忆 · {b.header()}", text=b.text, note=_BLOCK_FORM_LABELS.get(b.form, b.form))
+        )
+    if hctx.history_recall is not None:
+        r = hctx.history_recall
+        sections.append(
+            ContextSection(
+                title="历史原文片段",
+                text=r.as_text(),
+                tokens=tokens.get("history_recall", 0),
+                note=f"候选 {r.candidate_count} 条 · 相关 {r.matched_count} 条",
+            )
+        )
+    if hctx.inner_thoughts:
+        sections.append(
+            ContextSection(
+                title="我心里想过",
+                text="\n".join(f"- {t}" for t in hctx.inner_thoughts),
+                tokens=tokens.get("inner_thoughts", 0),
+            )
+        )
+    sections.append(
+        ContextSection(
+            title="本幕",
+            text="\n".join(e.line() for e in hctx.recent_raw_events),
+            tokens=tokens.get("recent_raw_events", 0),
+        )
+    )
+    notes: list[str] = []
+    if m.history_recall_candidates or m.history_recall_selected:
+        notes.append(
+            f"历史回想：候选 {m.history_recall_candidates} · 匹配 {m.history_recall_matches} · "
+            f"展示 {m.history_recall_selected} · 略过 {m.history_recall_omitted}"
+        )
+    if "serialization_adjustment" in tokens:
+        notes.append(f"标题与分隔符等序列化差额约 {tokens['serialization_adjustment']} token")
+    return TraceContext(
+        sections=tuple(sections),
+        retrieval=m.retrieval,
+        cache_hits=m.cache_hits,
+        cache_misses=m.cache_misses,
+        llm_calls=m.llm_calls,
+        truncated=m.truncated,
+        notes=tuple(notes),
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -112,7 +181,7 @@ class HostedActorAgent(_Hosted):
         self, ctx: HydratedContext, seat: SeatInfo, hints: TurnHints, attribution: CallContext
     ) -> TurnResult:
         instance = await self.host.actor(self._channel_id(attribution), seat.seat_id)
-        res = await instance.take_turn(ctx.as_text(), seat, hints, attribution)
+        res = await instance.take_turn(ctx.as_text(), seat, hints, attribution, context=hydration_trace_context(ctx))
         out = res.output
         speech = (out.speech or "").strip() or None
         action = (out.action or "").strip() or None
@@ -249,4 +318,5 @@ __all__ = [
     "HostedDriverAgent",
     "HostedNarratorAgent",
     "HostedSummaryAgent",
+    "hydration_trace_context",
 ]

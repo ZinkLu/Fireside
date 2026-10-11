@@ -155,6 +155,34 @@ def test_invoke_dry_run_writes_trace_not_events(client, sample):  # AC-AGT-07
     assert not any(p.get("part_kind") == "thinking" for m in full["messages"] for p in m.get("parts", []))
 
 
+def test_trace_records_context_sections(client, sample, run_waiter):  # AC-AGT-12：演出记录能看到上下文怎么拼
+    cid = sample["channel_id"]
+    seat = _seats(client, cid)[0]
+    r = client.post(f"{API}/channels/{cid}/agents/invoke", json={"seat_id": seat["id"]}).json()
+    full = client.get(f"{API}/agent-traces/{r['trace']['id']}").json()
+    ctx = full["context"]
+    assert ctx, "试演的调用记录应带上下文构建记录"
+    titles = [s["title"] for s in ctx["sections"]]
+    assert titles[0] == "档案" and "本幕" in titles and "我知道的" in titles
+    # 区块与发给模型的文本同源：第一条 user prompt 以「【档案】+ 档案区块」开头（roles.take_turn 的拼装顺序）
+    initial: list[str] = []
+    for m in full["messages"]:
+        if m["kind"] == "response":
+            break
+        initial.extend(p["content"] for p in m["parts"] if p["part_kind"] == "user-prompt")
+    first = ctx["sections"][0]
+    assert initial and initial[0].startswith(f"【{first['title']}】\n{first['text']}")
+    # 推演（非试演）同样带上下文构建记录
+    run = client.post(f"{API}/acts/{sample['act_id']}/runs").json()
+    assert run_waiter(run["id"])["status"] == "succeeded"
+    traces = client.get(
+        f"{API}/channels/{cid}/agent-traces", params={"run_id": run["id"], "seat_id": seat["id"]}
+    ).json()
+    assert traces
+    detail = client.get(f"{API}/agent-traces/{traces[0]['id']}").json()
+    assert detail["context"] and detail["context"]["sections"]
+
+
 def test_every_turn_monologue_without_tool_support(client, sample, run_waiter):  # AC-AGT-08
     cid = sample["channel_id"]
     seat = _seats(client, cid)[0]

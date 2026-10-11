@@ -9,6 +9,9 @@ class AgentsConfig(BaseModel):
     keep_messages: bool = Field(
         True, description="调用记录里保存完整的 pydantic-ai 消息（调试用；关掉只留工具调用与输出）"
     )
+    keep_thinking: bool = Field(
+        True, description="调用记录的消息里保留模型返回的思考片段（仅供作者查看演出过程；不进事件与上下文）"
+    )
     trace_retention_days: int = Field(30, ge=1, description="调用记录保留天数（fireside agents prune / db prune）")
     recall_limit: int = Field(6, ge=1, le=30, description="recall 工具每次最多返回几条")
     known_limit: int = Field(8, ge=1, le=30, description="what_i_know_about / search_facts 每次最多返回几条")
