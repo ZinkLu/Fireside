@@ -166,7 +166,8 @@ fireside_llm/
 ├── purposes.py        Purpose、Tier
 ├── models/
 │   ├── spec.py        ModelSpec、Availability
-│   ├── catalog.py     内置目录（JSON 数据文件）+ 用户覆盖 + 本地发现
+│   ├── catalog.py     models.dev 资料 + 精选目录（JSON 数据文件）+ 用户覆盖 + 本地发现
+│   ├── models_dev.py  models.dev 解析、精简快照 / 缓存、手动拉取、兼容服务匹配
 │   └── tokens.py      估算 token（provider tokenizer 可用则用，否则 chars/2.5 CJK 经验值）
 ├── routing.py         RoutingPolicy、缺省表、resolve()
 ├── gateway.py         Gateway 实现：管线（§4.4）
@@ -219,9 +220,11 @@ await gateway.call(purpose, messages, ctx=ctx, output_schema=Schema)
 
 ### 4.2 模型目录
 
-- 内置 `catalog.json`：`{id, provider, tier, context_window, price_in, price_out, capabilities}` 列表。**价格与模型 id 随发行版更新；文档不写具体数字**，实施时以提供方公开定价为准，并在 `fireside doctor` 中提示"目录版本"。
-- 用户覆盖：`config.yaml` 的 `llm.models` 映射（键为模型 id） 可改价格 / 档位 / 上下文窗口；可新增条目。
-- 本地发现：启动与 `refresh_availability()` 时对每个已配置的 `openai_compatible` 端点 `list_models`，合并进目录。
+- **事实来源 models.dev**（[models.dev](https://models.dev)，开源模型资料库）：价格（USD / 每 1M token → 微单位）、上下文与输出上限（有单独输入上限时窗口取 `min(context, input + output)`）、能力（`tool_call → tools`、`structured_output → json_schema`、图片输入 → `vision`、`reasoning`；嵌入模型只有 `embeddings`）以及显示名、发布日期、知识截止、缓存价、状态（`ModelSpec.info: ModelInfo`，只供展示）。只收只产出文字的对话 / 嵌入模型；画图、语音、重排模型不进文字目录。
+  - 随发行版附精简快照 `models/models_dev.json`（内建两家 + 常被当兼容服务接入的云端提供方，见 `SNAPSHOT_PROVIDERS`），离线可用；发版前用 `scripts/update_models_snapshot.sh` 重新生成并审阅差异。
+  - 设置页"从 models.dev 更新"（`POST /settings/model-catalog/refresh`）是**唯一联网取资料的时机**：一次公开 GET `llm.models_dev.url`，不带任何用户数据；全量精简后写 `$FIRESIDE_HOME/cache/models-dev.json`（`llm.models_dev.cache_path` 可改）。启动时只读本地缓存，比快照新才用。拉取 / 解析失败 → `503 E_PROVIDER_UNAVAILABLE`（`reason=unreachable|invalid_data`），目录保持不变。
+- 分层（后者压前者）：① models.dev 里内建提供方（anthropic / openai）的全部文字模型，档位 `standard`、`auto=false`；② 精选 `catalog.json`：只定档位并把条目纳入自动挑选（`auto=true`，按文件顺序）；models.dev 没有的条目用文件里写的事实兜底（测试守护每个精选条目都在快照里）；③ 用户覆盖 `config.yaml` 的 `llm.models` 映射（键为模型 id）可改价格 / 档位 / 上下文窗口，可新增条目；给了档位即纳入自动挑选。**价格与模型 id 随快照与精选目录更新；文档不写具体数字。**
+- 本地发现：启动与 `refresh_availability()` 时对每个已配置的 `openai_compatible` 端点 `list_models`，合并进目录。端点地址的主机与 models.dev 某个提供方的 `api` 主机相同（其次端点名与提供方 id 相同）且 models.dev 认识该模型时，补上价格、上下文 / 输出上限与资料，`local=false`、档位由 `local` 改为 `standard`；端点配置里显式写的上限优先，能力（输出模式）仍按端点配置与 `llm.models`。本机 / 内网 / 单段主机名地址不匹配，按本地免费处理。手动更新后已发现的模型重新匹配。
 - 可用性：`Availability{ok, latency_ms, detail, checked_at}`；无 key → `ok=False, detail="missing_key"`；端点离线 → `detail="unreachable"`。缓存 60 秒；`/models` 与 `/doctor` 读取。
 
 ### 4.3 选模型（D-057）
@@ -233,6 +236,7 @@ llm 层只管"连得上"：提供方、端点、密钥、限流与重试。**用
 - **缺省模型**（设置页，settings 表 `model_defaults`）：三个槽位 `default` / `cheap` / `embed`，
   给没有 Agent 指定模型的调用（系统任务：提炼、分类、冲突判定、导入抽取、导出润色……）。
   空槽位 = 自动：从有密钥的提供方里按目录分档挑一个（`cheap` 空而 `default` 有值时，轻活也用 `default`）。
+  自动挑选只看 `auto=true` 的条目（精选目录、本地发现、配置给了档位的）；models.dev 补齐的其余模型与目录外临时登记的模型要点名才用。
 
 用途 → 槽位是固定表（`purposes.slot_for`）：`distill / monologue / inner_monologue / classify_action /
 classify_ooc / script_split / media_prompt` 走 `cheap`，`embed` 走 `embed`，其余走 `default`。

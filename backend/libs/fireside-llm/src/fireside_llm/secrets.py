@@ -49,6 +49,8 @@ class SecretsStore:
     每次读到的密钥都登记到 ``Redactor``，日志与错误 details 中不会出现明文（AC-LLM-07）。
     """
 
+    persistent = True  # ``home`` 是真实的数据目录（网关的缓存文件也放这里）
+
     def __init__(self, home: str | Path | None = None, *, env: Mapping[str, str] | None = None) -> None:
         if home is None:
             from fireside_kernel.config import fireside_home
@@ -161,6 +163,8 @@ class SecretsStore:
 
 class InMemorySecretsStore(SecretsStore):
     """测试 / 无文件环境用：只在内存里保存。"""
+
+    persistent = False
 
     def __init__(self, values: Mapping[str, str] | None = None, *, env: Mapping[str, str] | None = None) -> None:
         self.home = Path(".")

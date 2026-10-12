@@ -165,7 +165,9 @@
 
 | 方法 | 路径 | 说明 | 响应 |
 |---|---|---|---|
-| GET | `/models` | 注册表 + 每个模型的可用性（是否有 key / 本地端点是否在线）| `ModelSpec[] + availability` |
+| GET | `/models` | 注册表 + 每个模型的可用性（是否有 key / 本地端点是否在线）；`auto` 表示参与空槽位自动挑选，`info` 为 models.dev 资料（显示名、发布日期、知识截止、缓存价、状态；无资料为 null）| `ModelSpec[] + availability` |
+| GET | `/settings/model-catalog` | 文字模型资料的来历：`origin`（`snapshot` 随版本附带 / `cache` 手动更新过）、`fetched_at`、`url`、`models` | `ModelCatalogOut` |
+| POST | `/settings/model-catalog/refresh` | 从 models.dev 拉取最新公开资料（不带用户数据）并写本地缓存；失败 `503 E_PROVIDER_UNAVAILABLE`，目录不变 | `ModelCatalogOut` |
 | GET | `/media/models` | 生成模型目录（图像 / 音频）+ 可用性；`?modality=` | `MediaModelSpec[] + availability` |
 | GET / PUT | `/settings/providers` | 提供方端点与密钥（PUT 明文，GET 掩码）；同名同端点合并，端点不同按类型分条，每条带 `kinds: (text\|media)[]`；PUT 按 kinds 更新，省略时更新该名称已有类型；端点写 provider-settings.yaml 并跨重启恢复，密钥另存 secrets.yaml | |
 | POST | `/settings/providers/{name}/test` | 实测可用；可选 `?kind=text\|media` 只测对应类型，省略时分别测试。任一类型可用时返回成功并保留各类型结果 | `{ok, latency_ms, detail, kinds_tested, results: {text?: Availability, media?: Availability}}` |

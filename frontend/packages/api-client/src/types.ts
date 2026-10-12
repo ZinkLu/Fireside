@@ -897,11 +897,35 @@ export interface ModelSpec {
   provider: string;
   tier: "strong" | "standard" | "cheap" | "local";
   context_window?: number;
-  price_in?: number;
-  price_out?: number;
+  /** 每 1M token 的 USD 微单位；null = 价格未知。 */
+  price_in?: number | null;
+  price_out?: number | null;
   capabilities?: string[];
+  max_output_tokens?: number;
   local?: boolean;
+  /** 空槽位自动挑选时是否考虑（精选目录 / 本地发现）；false = models.dev 补齐的模型，点名才用。 */
+  auto?: boolean;
+  /** models.dev 的模型资料；目录外或本地发现的模型为 null。 */
+  info?: ModelInfo | null;
   availability?: Availability | null;
+}
+export interface ModelInfo {
+  name: string;
+  family: string;
+  release_date: string;
+  knowledge: string;
+  reasoning: boolean;
+  tool_call: boolean;
+  structured_output: boolean;
+  open_weights: boolean;
+  input_modalities: string[];
+  output_modalities: string[];
+  price_cache_read: number | null;
+  price_cache_write: number | null;
+  /** "" | alpha | beta | deprecated */
+  status: string;
+  /** models.dev 里的提供方 id */
+  source: string;
 }
 export interface Availability {
   ok: boolean;

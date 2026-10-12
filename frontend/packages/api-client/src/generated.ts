@@ -1809,6 +1809,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/model-catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Model Catalog
+         * @description 文字模型目录的资料来历（价格、上下文与能力来自 models.dev）。
+         */
+        get: operations["settings_model_catalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/model-catalog/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh Model Catalog
+         * @description 从 models.dev 拉取最新模型资料：一次公开 GET，不带任何用户数据；失败时目录保持不变（E_PROVIDER_UNAVAILABLE）。
+         */
+        post: operations["settings_model_catalog_refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/model-defaults": {
         parameters: {
             query?: never;
@@ -3642,6 +3682,30 @@ export interface components {
          * @enum {string}
          */
         Modality: "image" | "audio";
+        /** ModelCatalogOut */
+        ModelCatalogOut: {
+            /**
+             * Fetched At
+             * @description 模型资料取自 models.dev 的时间
+             */
+            fetched_at: string | null;
+            /**
+             * Models
+             * @description 目录里的文字模型数
+             */
+            models: number;
+            /**
+             * Origin
+             * @description snapshot = 随发行版附带的 models.dev 快照；cache = 在设置页手动更新过
+             * @enum {string}
+             */
+            origin: "snapshot" | "cache";
+            /**
+             * Url
+             * @description 模型资料来源
+             */
+            url: string;
+        };
         /**
          * ModelDefaults
          * @description 设置页的缺省模型（settings 表 ``model_defaults``）。空串 = 自动：从有密钥的提供方里按目录分档挑一个。
@@ -8922,6 +8986,68 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    settings_model_catalog: {
+        parameters: {
+            query?: {
+                as_seat?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelCatalogOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    settings_model_catalog_refresh: {
+        parameters: {
+            query?: {
+                as_seat?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelCatalogOut"];
                 };
             };
             /** @description Validation Error */

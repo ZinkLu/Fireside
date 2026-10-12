@@ -9317,6 +9317,106 @@
         }
       }
     },
+    "/api/v1/settings/model-catalog": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Get Model Catalog",
+        "description": "文字模型目录的资料来历（价格、上下文与能力来自 models.dev）。",
+        "operationId": "settings_model_catalog",
+        "parameters": [
+          {
+            "name": "as_seat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Seat"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelCatalogOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/model-catalog/refresh": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Refresh Model Catalog",
+        "description": "从 models.dev 拉取最新模型资料：一次公开 GET，不带任何用户数据；失败时目录保持不变（E_PROVIDER_UNAVAILABLE）。",
+        "operationId": "settings_model_catalog_refresh",
+        "parameters": [
+          {
+            "name": "as_seat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Seat"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelCatalogOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/media/models": {
       "get": {
         "tags": [
@@ -15557,6 +15657,50 @@
           "audio"
         ],
         "title": "Modality"
+      },
+      "ModelCatalogOut": {
+        "properties": {
+          "origin": {
+            "type": "string",
+            "enum": [
+              "snapshot",
+              "cache"
+            ],
+            "title": "Origin",
+            "description": "snapshot = 随发行版附带的 models.dev 快照；cache = 在设置页手动更新过"
+          },
+          "fetched_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetched At",
+            "description": "模型资料取自 models.dev 的时间"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "description": "模型资料来源"
+          },
+          "models": {
+            "type": "integer",
+            "title": "Models",
+            "description": "目录里的文字模型数"
+          }
+        },
+        "type": "object",
+        "required": [
+          "origin",
+          "fetched_at",
+          "url",
+          "models"
+        ],
+        "title": "ModelCatalogOut"
       },
       "ModelDefaults": {
         "properties": {

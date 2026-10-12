@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, Depends
@@ -44,6 +45,37 @@ def _model_rows(pairs: list[tuple[Any, Any]]) -> list[dict[str, Any]]:
 @router.get("/models", operation_id="settings_models")
 async def models(c: Container = Depends(get_container), _: View = Depends(author_view)) -> list[dict[str, Any]]:
     return _model_rows(c.gateway.catalog.list())
+
+
+class ModelCatalogOut(BaseModel):
+    origin: Literal["snapshot", "cache"] = Field(
+        description="snapshot = 随发行版附带的 models.dev 快照；cache = 在设置页手动更新过"
+    )
+    fetched_at: datetime | None = Field(description="模型资料取自 models.dev 的时间")
+    url: str = Field(description="模型资料来源")
+    models: int = Field(description="目录里的文字模型数")
+
+
+def _model_catalog(c: Container) -> ModelCatalogOut:
+    s = c.gateway.catalog.models_dev_status()
+    return ModelCatalogOut(
+        origin="cache" if s.origin == "cache" else "snapshot", fetched_at=s.fetched_at, url=s.url, models=s.models
+    )
+
+
+@router.get("/settings/model-catalog", operation_id="settings_model_catalog")
+async def get_model_catalog(c: Container = Depends(get_container), _: View = Depends(author_view)) -> ModelCatalogOut:
+    """文字模型目录的资料来历（价格、上下文与能力来自 models.dev）。"""
+    return _model_catalog(c)
+
+
+@router.post("/settings/model-catalog/refresh", operation_id="settings_model_catalog_refresh")
+async def refresh_model_catalog(
+    c: Container = Depends(get_container), _: View = Depends(author_view)
+) -> ModelCatalogOut:
+    """从 models.dev 拉取最新模型资料：一次公开 GET，不带任何用户数据；失败时目录保持不变（E_PROVIDER_UNAVAILABLE）。"""
+    await c.gateway.catalog.refresh_models_dev()
+    return _model_catalog(c)
 
 
 @router.get("/media/models", operation_id="media_models")

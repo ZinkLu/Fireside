@@ -31,6 +31,15 @@ export function useModelDefaults() {
     return result.data;
   } });
 }
+/** 文字模型目录的资料来历：随版本附带的 models.dev 快照，或手动更新过的缓存。 */
+export function useModelCatalog() {
+  const c = useClient();
+  return useQuery({ queryKey: qk.settings("model-catalog"), queryFn: async () => {
+    const result = await c.typed.GET("/api/v1/settings/model-catalog");
+    if (!result.data) throw new Error("设置接口没有返回目录来源信息");
+    return result.data;
+  } });
+}
 export function useModels() {
   const c = useClient();
   return useQuery({

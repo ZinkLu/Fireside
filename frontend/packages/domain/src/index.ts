@@ -9,6 +9,8 @@ export { thinkingSegments, messageTimeline } from "./agentTrace";
 export type { TraceThinking, TraceMessageView } from "./agentTrace";
 export type { ViewMode, AsSeat, Feature } from "./capabilities";
 export { lineagePath, lineageIndex } from "./lineage";
+export { filterModels, formatTokenLimit, modelCapabilityLabels, modelPriceLines, modelProviders, modelStatusLabel, sortModels } from "./models";
+export type { ModelFilter } from "./models";
 export { insertEventIntoScreen, insertEventsIntoScreen, removeRunEvents } from "./screen";
 export { layoutTrackGraph, lineStyleOf } from "./track-graph";
 export type { LineStyle, TrackActNode, TrackGraphLayout } from "./track-graph";

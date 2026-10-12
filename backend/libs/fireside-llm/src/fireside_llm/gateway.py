@@ -27,12 +27,13 @@ from fireside_llm._providers.base import ProviderAdapter
 from fireside_llm._providers.openai import OpenAIAdapter
 from fireside_llm._providers.openai_compatible import OpenAICompatibleAdapter, compatible_provider_name
 from fireside_llm._providers.test import TestAdapter
-from fireside_llm.config import LlmConfig
+from fireside_llm.config import CompatibleEndpoint, LlmConfig
 from fireside_llm.embedding import EmbeddingService
 from fireside_llm.errors import ProviderTransient
 from fireside_llm.ledger import UsageLedger
 from fireside_llm.limiter import ProviderLimiter
 from fireside_llm.models.catalog import ModelCatalog
+from fireside_llm.models.models_dev import ModelsDevStore
 from fireside_llm.models.spec import ModelSpec
 from fireside_llm.models.tokens import estimate_tokens
 from fireside_llm.ports import LlmRepos
@@ -84,6 +85,12 @@ class AdapterRegistry:
             *self.plugins,
         ]
 
+    def compatible_endpoint(self, provider: str) -> CompatibleEndpoint | None:
+        if not provider.startswith("openai_compatible:"):
+            return None
+        name = provider.partition(":")[2]
+        return next((ep for ep in self.config.providers.compatible if ep.name == name), None)
+
     def has_key(self, provider: str) -> bool:
         plugin = self.plugins.get(provider)
         return (plugin is not None and not plugin.requires_key) or self.secrets.has(provider)
@@ -99,11 +106,11 @@ class AdapterRegistry:
             return OpenAIAdapter(
                 self.config.providers.openai, lambda: self.secrets.get("openai"), transport=self.transport
             )
-        if provider.startswith("openai_compatible:"):
-            name = provider.partition(":")[2]
-            for ep in self.config.providers.compatible:
-                if ep.name == name:
-                    return OpenAICompatibleAdapter(ep, lambda n=name: self.secrets.get(n), transport=self.transport)
+        endpoint = self.compatible_endpoint(provider)
+        if endpoint is not None:
+            return OpenAICompatibleAdapter(
+                endpoint, lambda n=endpoint.name: self.secrets.get(n), transport=self.transport
+            )
         plugin = self.plugins.get(provider)
         return plugin.adapter_factory(self.plugin_context) if plugin is not None else None
 
@@ -333,12 +340,21 @@ def build_gateway(
         logger.info("FIRESIDE_MODEL=%s applied to llm.model", env_model)
         config = config.model_copy(update={"model": env_model})
     adapters = AdapterRegistry(config, secrets, transport=transport)
+    dev = config.models_dev
     catalog = ModelCatalog(
         config.models,
         adapter_for=adapters,
         has_key=adapters.has_key,
         clock=clock,
         ttl_s=config.limits.availability_ttl_s,
+        models_dev=ModelsDevStore(
+            cache_path=Path(dev.cache_path)
+            if dev.cache_path
+            else (secrets.home / "cache" / "models-dev.json" if secrets.persistent else None),
+            url=dev.url,
+            timeout_s=dev.timeout_s,
+            transport=transport,
+        ),
     )
     for name in adapters.plugins:
         try:

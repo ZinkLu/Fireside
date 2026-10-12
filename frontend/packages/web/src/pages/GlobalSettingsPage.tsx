@@ -7,7 +7,7 @@ import { Link, useSearchParams } from "react-router";
 import { supportsMediaPurpose } from "../features/mediaModelOptions";
 import { useMoney } from "../entities/money";
 import { useAgentLoops, useAgentTemplates } from "../entities/agents";
-import { useDoctor, useGlobalUsage, useMediaRouting, useModelDefaults, useModels, usePreferences, useProviders, useSettingsMediaModels, type MediaRoutingSettings } from "../entities/settings";
+import { useDoctor, useGlobalUsage, useMediaRouting, useModelDefaults, usePreferences, useProviders, useSettingsMediaModels, type MediaRoutingSettings } from "../entities/settings";
 import { useAgentTemplateMutations } from "../features/agentActions";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
@@ -18,6 +18,7 @@ import { ConfirmButton } from "../shared/ui/ConfirmButton";
 import { QueryState } from "../shared/ui/QueryState";
 import { SectionNav } from "../shared/ui/SectionNav";
 import { useDraft } from "../shared/ui/useDraft";
+import { ModelCatalogPanel } from "../widgets/ModelCatalogPanel";
 
 type Section = "keys" | "models" | "agents" | "appearance" | "usage" | "data";
 
@@ -53,9 +54,6 @@ function KeysSection() {
   return <div className="stack"><div className="section-heading"><div><h2>服务配置</h2></div></div><QueryState q={q}>{(ps) => <>{ps.every((p) => !p.has_key && p.kind !== "comfyui" && p.kind !== "openai_compatible") ? <Banner tone="muted">尚未配置服务钥匙，可添加钥匙或连接本地服务。</Banner> : null}<div className="stack provider-list">{ps.map((provider) => <ProviderRow key={`${provider.name}:${provider.kinds?.join(",") ?? ""}`} p={provider} />)}</div></>}</QueryState><section className="panel"><h3>接入本地或兼容服务</h3><p className="muted">文字服务使用 OpenAI 兼容接口；图片与声音可以连接 ComfyUI。</p><div className="form-grid"><Field label="服务类型"><Select value={kind} options={[{ value: "text", label: "文字 · OpenAI 兼容服务" }, { value: "media", label: "画与音 · ComfyUI" }]} onChange={setKind} /></Field><Field label="服务名称"><TextInput value={name} onChange={setName} placeholder="例如 local-studio" /></Field><Field label="服务地址"><TextInput value={baseUrl} onChange={setBaseUrl} placeholder={kind === "text" ? "http://127.0.0.1:11434/v1" : "http://127.0.0.1:8188"} /></Field><Field label="钥匙（可选）"><TextInput type="password" value={key} onChange={setKey} autoComplete="new-password" placeholder="本地服务通常无需填写" /></Field></div><Button className="button-primary" disabled={!name.trim() || !/^https?:\/\//.test(baseUrl.trim())} loading={add.isPending} onClick={() => { add.mutate(); }}>添加服务</Button></section></div>;
 }
 
-const TIERS = [
-  { value: "strong", label: "高能力" }, { value: "standard", label: "标准" }, { value: "cheap", label: "经济" }, { value: "local", label: "本地" },
-];
 const MODEL_SLOTS = ["default", "cheap", "embed"] as const;
 
 function ModelDefaultsSection() {
@@ -109,8 +107,7 @@ function MediaRoutingSection() {
 }
 
 function ModelsSection() {
-  const models = useModels();
-  return <div className="stack"><section className="panel"><ModelDefaultsSection /></section><MediaRoutingSection /><section className="panel"><h2>文字模型目录</h2><QueryState q={models}>{(ms) => <div className="model-catalog-table"><Table rows={ms} rowKey={(m) => m.id} empty="尚未发现可用模型，请先连接文字服务。" columns={[{ key: "id", header: "模型", render: (m) => m.id }, { key: "p", header: "提供方", render: (m) => m.provider }, { key: "t", header: "档位", render: (m) => TIERS.find((x) => x.value === m.tier)?.label ?? m.tier }, { key: "a", header: "连接状态", render: (m) => <Badge>{m.availability?.ok ? "可用" : m.availability?.detail === "missing_key" ? "等待钥匙" : "暂不可用"}</Badge> }]} /></div>}</QueryState></section></div>;
+  return <div className="stack"><section className="panel"><ModelDefaultsSection /></section><MediaRoutingSection /><ModelCatalogPanel /></div>;
 }
 
 type HarnessNumKey = "spill_over_chars" | "spill_preview_chars" | "compact_target_fraction" | "compact_keep_tool_pairs" | "compact_keep_messages";

@@ -227,6 +227,7 @@ TaskRunner(settings, bus)
 | `PUT /settings/providers` | 按 `kinds` 分发给两个服务；密钥写 `secrets.yaml`（0600）；端点按文本/媒体类型原子写 `provider-settings.yaml`，重启恢复；环境/显式覆盖优先；响应再走 `get_masked()`；请求体不进日志 |
 | `POST /settings/providers/{name}/test` | 先 llm 后 mediagen，各自 `test(name)`；返回 `{ok, latency_ms, detail, kinds_tested}`；都不可达 → `503 E_PROVIDER_UNAVAILABLE` |
 | `GET / PUT /settings/model-defaults` | 缺省模型三槽位（llm 校验模型 id 认得出）；启动时从 settings 表恢复 |
+| `GET /settings/model-catalog`、`POST /settings/model-catalog/refresh` | `ModelCatalog.models_dev_status()` / `refresh_models_dev()`：文字模型资料的来历（随版本快照 / 手动更新的缓存、取得时间）；刷新失败 → `503 E_PROVIDER_UNAVAILABLE`，目录不变（02-llm.md §4.2） |
 | `GET /agent-templates`、`PUT / DELETE /agent-templates/{role}` | 全局角色模板（agents 用例；20-agents.md §6） |
 | `GET / PUT /settings/media-routing` | `MediaRoutingPolicy` 读写（mediagen 校验 purpose→model 存在且模态匹配）|
 | `GET /media/models` | `MediaModelCatalog.list()` + 可用性 |

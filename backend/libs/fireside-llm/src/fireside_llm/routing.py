@@ -1,7 +1,8 @@
 """模型解析（02-llm.md §4.3，D-057）：这次调用用哪个模型。
 
 优先级：``ctx.model_override``（Agent 档案选的模型）> 强制模型（``llm.model`` / ``FIRESIDE_MODEL``，开发与 CI）
-> 设置页的缺省槽位（default / cheap / embed）> 自动：从有密钥的提供方里按目录分档挑一个。
+> 设置页的缺省槽位（default / cheap / embed）> 自动：从有密钥的提供方里按目录分档挑一个
+（只看精选目录、本地发现与配置新增的模型；models.dev 补齐的其余模型要点名才用）。
 
 这一层不再有档位路由、按用途的档位表、命门幕提升或回退链——选模型是 Agent 的事。
 """
@@ -96,7 +97,7 @@ class Router:
         if self.policy.defaults.embed:
             return self._pick(self.policy.defaults.embed)
         for spec in self.catalog.specs():
-            if spec.provider == "test" or "embeddings" not in spec.capabilities:
+            if spec.provider == "test" or not spec.auto or "embeddings" not in spec.capabilities:
                 continue
             if self.catalog.availability(spec).ok:
                 logger.debug("embed model auto-picked: %s", spec.id)
@@ -130,7 +131,7 @@ class Router:
         return auto
 
     def _auto(self, slot: ModelSlot) -> ModelSpec | None:
-        specs = [s for s in self.catalog.specs() if s.provider != "test" and not _embed_only(s)]
+        specs = [s for s in self.catalog.specs() if s.provider != "test" and s.auto and not _embed_only(s)]
         for tier in _AUTO_TIERS.get(slot, ()):
             for spec in specs:
                 if spec.tier == tier and self.catalog.availability(spec).ok:

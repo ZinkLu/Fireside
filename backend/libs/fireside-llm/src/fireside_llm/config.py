@@ -72,6 +72,14 @@ class ModelOverride(BaseModel):
     local: bool | None = None
 
 
+class ModelsDevConfig(BaseModel):
+    """模型资料来源 models.dev（02-llm.md §4.2）：随发行版附快照；只有设置页手动更新时才联网。"""
+
+    url: str = "https://models.dev/api.json"
+    timeout_s: float = 30.0
+    cache_path: str | None = None  # 缺省 $FIRESIDE_HOME/cache/models-dev.json
+
+
 class TestModelConfig(BaseModel):
     __test__ = False  # pytest 不要收集
     replay_path: str | None = None
@@ -84,6 +92,7 @@ class LlmConfig(BaseModel):
     limits: LimitsConfig = Field(default_factory=LimitsConfig)
     retry: RetryConfig = Field(default_factory=RetryConfig)
     models: dict[str, ModelOverride] = Field(default_factory=dict)
+    models_dev: ModelsDevConfig = Field(default_factory=ModelsDevConfig)
     test: TestModelConfig = Field(default_factory=TestModelConfig)
     keep_prompts: bool = False
     prompts_dir: str | None = None  # 缺省 $FIRESIDE_HOME/logs/prompts
