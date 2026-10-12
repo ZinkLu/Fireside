@@ -299,7 +299,8 @@
 | PUT | `/channels/{id}/agents` | upsert：`{role, seat_id?, worldview?, style?, instructions?, tools?, model?, key_act_model?, monologue?: {mode: off\|on_demand\|every_turn, max_chars}, max_tool_calls?}`；角色视角与作者视角的工具混用 / 未知工具 → `400 E_VALIDATION`；每次写入 `version+1` | → `AgentProfile` |
 | DELETE | `/channels/{id}/agents/{profile_id}` | 回到缺省 | → `AgentProfile`（`persisted: false`）|
 | POST | `/channels/{id}/agents/invoke` | 试调用：`{seat_id, act_id?}`（缺省正传草稿幕，否则正传最新一幕）；不落事件，只写一条 `dry_run` 调用记录 | → `{output: {speech, action}, inner_monologues[], context_tokens, trace: AgentTraceSummary}` |
-| GET | `/agent-loops` | 已登记的运行引擎、可用性与所需可选依赖 | → `AgentLoopDto[]` |
+| GET | `/agent-loops` | 已登记的运行引擎：`available`（可选依赖已安装）、`extra`、`ready`（此刻能不能跑；null = 探测不出）、`auth`（`gateway` 经文字服务 / `api_key` 已配置的钥匙 / `login` 本机命令行登录）、`detail`（一句说明，不含账号信息）、`active`（是否为全局引擎）。Claude / Codex 的登录状态现场问本机命令行（`claude auth status` / `codex login status`），不发模型请求 | → `AgentLoopDto[]` |
+| PUT | `/settings/agent-loop` | 全局运行引擎 `{loop}`：立即生效、存进设置表，启动时覆盖配置文件的 `agents.loop`；未安装的引擎 → `400 E_VALIDATION`，未登录只在界面提示 | → `AgentLoopDto[]` |
 | GET / PUT / DELETE | `/agent-templates[/{role}]` | 全局角色模板；PUT 可部分更新 `model`、`key_act_model`、`system_prompt`、`tools`、`loop` 与 `harness` | → `AgentTemplateDto[]` / `AgentTemplateDto` |
 | GET | `/channels/{id}/agent-traces` | `?run_id=&act_id=&seat_id=&limit=`，新 → 旧 | → `AgentTraceSummary[]` |
 | GET | `/agent-traces/{id}` | 含 `output`、`context`（上下文构建记录）与 `messages`（所选运行引擎的转录，思考片段按 `agents.keep_thinking` 保留）| → `AgentTrace` |

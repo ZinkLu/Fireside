@@ -2,13 +2,13 @@
 import type { AgentLoopDto, AgentTemplateDto, HarnessSettings, ModelDefaults, ModelDefaultsOut, Preferences, ProviderTestResult, ProviderView } from "@fireside/api-client";
 import { AGENT_TOOLS_BY_ROLE, terms } from "@fireside/domain";
 import { Badge, Banner, Button, Field, FilePicker, List, MultiCheck, Select, Table, TextArea, TextInput, Toggle, Collapsible } from "@fireside/ui";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { supportsMediaPurpose } from "../features/mediaModelOptions";
 import { useMoney } from "../entities/money";
 import { useAgentLoops, useAgentTemplates } from "../entities/agents";
 import { useDoctor, useGlobalUsage, useMediaRouting, useModelDefaults, usePreferences, useProviders, useSettingsMediaModels, type MediaRoutingSettings } from "../entities/settings";
-import { useAgentTemplateMutations } from "../features/agentActions";
+import { useAgentTemplateMutations, useGlobalAgentLoop } from "../features/agentActions";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
@@ -20,38 +20,66 @@ import { SectionNav } from "../shared/ui/SectionNav";
 import { useDraft } from "../shared/ui/useDraft";
 import { ModelCatalogPanel } from "../widgets/ModelCatalogPanel";
 
-type Section = "keys" | "models" | "agents" | "appearance" | "usage" | "data";
+type Section = "agents" | "models" | "media" | "appearance" | "usage" | "data";
+type ServiceKind = "text" | "media";
 
 const AGENT_TOOL_LABELS: Partial<Record<string, string>> = terms.agentTool;
 const TOOLS_BY_ROLE: Partial<Record<string, readonly string[]>> = AGENT_TOOLS_BY_ROLE;
 const toolLabel = (t: string) => AGENT_TOOL_LABELS[t] ?? t;
 
-function ProviderRow({ p }: { p: ProviderView }) {
+const hasKind = (p: ProviderView, kind: ServiceKind) => (p.kinds ?? ["text"]).includes(kind);
+const isLocalService = (p: ProviderView) => p.kind === "comfyui" || p.kind === "openai_compatible";
+const providerKey = (p: ProviderView) => `${p.name}|${p.base_url ?? ""}`;
+
+/** 一个服务的钥匙与地址；kind 决定「测试连接」测哪一类（同名服务的钥匙在文字与画与音之间共用）。 */
+function ProviderRow({ p, kind, open = false }: { p: ProviderView; kind: ServiceKind; open?: boolean }) {
   const c = useClient();
   const [key, setKey] = useState("");
   const [baseUrl, setBaseUrl] = useState(p.base_url ?? "");
   const [result, setResult] = useState<ProviderTestResult | null>(null);
   const put = useAction(() => c.PUT("/settings/providers", { body: { providers: [{ name: p.name, base_url: baseUrl.trim() || undefined, api_key: key || undefined, kinds: p.kinds }] } }), {
-    invalidate: [qk.settings("providers"), qk.models(), ["mediaModels"]], onSuccess: () => { setKey(""); setResult(null); }, successText: "服务配置已保存",
+    invalidate: [qk.settings("providers"), qk.models(), ["mediaModels"], qk.agentLoops()], onSuccess: () => { setKey(""); setResult(null); }, successText: "服务配置已保存",
   });
-  const test = useAction(() => c.POST<ProviderTestResult>(`/settings/providers/${encodeURIComponent(p.name)}/test`, { query: { kind: p.kinds?.length === 1 ? p.kinds[0] : undefined } }), { invalidate: [qk.models(), ["mediaModels"]], onSuccess: setResult });
+  const test = useAction(() => c.POST<ProviderTestResult>(`/settings/providers/${encodeURIComponent(p.name)}/test`, { query: { kind } }), { invalidate: [qk.models(), ["mediaModels"]], onSuccess: setResult });
   return <article className="settings-section provider-row">
-    <div className="section-heading"><div><h3>{p.name}</h3><small className="muted">{p.has_key ? p.key_masked : p.kind === "comfyui" || p.kind === "openai_compatible" ? "本地 / 兼容服务，可无需钥匙" : "尚未配置钥匙"}</small></div><div className="toolbar">{p.kinds?.map((kind) => <Badge key={kind}>{kind === "text" ? "文字" : "画与音"}</Badge>)}<Button loading={test.isPending} title="测试已保存的配置" onClick={() => { test.mutate(); }}>测试连接</Button></div></div>
-    <Collapsible summary="配置服务地址与钥匙"><div className="form-grid"><Field label="服务地址"><TextInput value={baseUrl} onChange={setBaseUrl} placeholder="https://…" /></Field><Field label="更新钥匙" hint="留空会保留当前钥匙；保存后只显示掩码。"><TextInput type="password" value={key} onChange={setKey} autoComplete="new-password" placeholder="粘贴 API Key" /></Field></div><Button className="button-primary" loading={put.isPending} onClick={() => { put.mutate(); }}>保存服务配置</Button></Collapsible>
+    <div className="section-heading"><div><h3>{p.name}</h3><small className="muted">{p.has_key ? p.key_masked : isLocalService(p) ? "本地 / 兼容服务，可无需钥匙" : "尚未配置钥匙"}</small></div><div className="toolbar">{p.kinds?.map((k) => <Badge key={k}>{k === "text" ? "文字" : "画与音"}</Badge>)}<Button loading={test.isPending} title="测试已保存的配置" onClick={() => { test.mutate(); }}>测试连接</Button></div></div>
+    <Collapsible summary="配置服务地址与钥匙" defaultOpen={open}><div className="form-grid"><Field label="服务地址"><TextInput value={baseUrl} onChange={setBaseUrl} placeholder="https://…" /></Field><Field label="更新钥匙" hint="留空会保留当前钥匙；保存后只显示掩码。"><TextInput type="password" value={key} onChange={setKey} autoComplete="new-password" placeholder="粘贴 API Key" /></Field></div><Button className="button-primary" loading={put.isPending} onClick={() => { put.mutate(); }}>保存服务配置</Button></Collapsible>
     {result ? <p className="muted" role="status">{result.results ? Object.entries(result.results).map(([kind, availability]) => `${kind === "text" ? "文字" : "画与音"}：${availability.ok ? `连接正常${typeof availability.latency_ms === "number" ? ` · ${String(availability.latency_ms)} 毫秒` : ""}` : "暂不可用，请检查服务地址与钥匙"}`).join("；") : result.ok ? `连接正常${result.latency_ms === undefined ? "" : ` · ${String(result.latency_ms)} 毫秒`}` : `暂不可用 · ${result.detail ?? "请检查服务地址与钥匙"}`}</p> : null}
     {test.isError ? <Banner tone="danger">{errorText(test.error)}</Banner> : null}
   </article>;
 }
 
-function KeysSection() {
+const SERVICE_COPY: Record<ServiceKind, { title: string; hint: string; empty: string; add: string; addHint: string; placeholder: string }> = {
+  text: {
+    title: "文字服务",
+    hint: "内置引擎、整理记忆与创作助手都经这里的服务调用。",
+    empty: "尚未配置文字服务的钥匙，可添加钥匙或连接本地服务。",
+    add: "接入本地或兼容的文字服务",
+    addHint: "使用 OpenAI 兼容接口，例如 Ollama、LM Studio 或自建网关。",
+    placeholder: "http://127.0.0.1:11434/v1",
+  },
+  media: {
+    title: "画与音服务",
+    hint: "人物画像、场景画面、配乐、音效与配音经这里的服务生成。",
+    empty: "尚未配置画与音服务，可添加钥匙或连接 ComfyUI。",
+    add: "接入 ComfyUI",
+    addHint: "图片与声音可以连接本机或局域网里的 ComfyUI。",
+    placeholder: "http://127.0.0.1:8188",
+  },
+};
+
+function ProvidersSection({ kind }: { kind: ServiceKind }) {
   const c = useClient();
   const q = useProviders();
+  const copy = SERVICE_COPY[kind];
   const [name, setName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [key, setKey] = useState("");
-  const [kind, setKind] = useState<"text" | "media">("text");
-  const add = useAction(() => c.PUT("/settings/providers", { body: { providers: [{ name: name.trim(), base_url: baseUrl.trim(), api_key: key || undefined, kinds: [kind] }] } }), { invalidate: [qk.settings("providers"), qk.models(), ["mediaModels"]], onSuccess: () => { setName(""); setBaseUrl(""); setKey(""); }, successText: "服务已添加" });
-  return <div className="stack"><div className="section-heading"><div><h2>服务配置</h2></div></div><QueryState q={q}>{(ps) => <>{ps.every((p) => !p.has_key && p.kind !== "comfyui" && p.kind !== "openai_compatible") ? <Banner tone="muted">尚未配置服务钥匙，可添加钥匙或连接本地服务。</Banner> : null}<div className="stack provider-list">{ps.map((provider) => <ProviderRow key={`${provider.name}:${provider.kinds?.join(",") ?? ""}`} p={provider} />)}</div></>}</QueryState><section className="panel"><h3>接入本地或兼容服务</h3><p className="muted">文字服务使用 OpenAI 兼容接口；图片与声音可以连接 ComfyUI。</p><div className="form-grid"><Field label="服务类型"><Select value={kind} options={[{ value: "text", label: "文字 · OpenAI 兼容服务" }, { value: "media", label: "画与音 · ComfyUI" }]} onChange={setKind} /></Field><Field label="服务名称"><TextInput value={name} onChange={setName} placeholder="例如 local-studio" /></Field><Field label="服务地址"><TextInput value={baseUrl} onChange={setBaseUrl} placeholder={kind === "text" ? "http://127.0.0.1:11434/v1" : "http://127.0.0.1:8188"} /></Field><Field label="钥匙（可选）"><TextInput type="password" value={key} onChange={setKey} autoComplete="new-password" placeholder="本地服务通常无需填写" /></Field></div><Button className="button-primary" disabled={!name.trim() || !/^https?:\/\//.test(baseUrl.trim())} loading={add.isPending} onClick={() => { add.mutate(); }}>添加服务</Button></section></div>;
+  const add = useAction(() => c.PUT("/settings/providers", { body: { providers: [{ name: name.trim(), base_url: baseUrl.trim(), api_key: key || undefined, kinds: [kind] }] } }), { invalidate: [qk.settings("providers"), qk.models(), ["mediaModels"], qk.agentLoops()], onSuccess: () => { setName(""); setBaseUrl(""); setKey(""); }, successText: "服务已添加" });
+  return <div className="stack"><div className="section-heading"><div><h2>{copy.title}</h2><small className="muted">{copy.hint}</small></div></div><QueryState q={q}>{(all) => {
+    const ps = all.filter((p) => hasKind(p, kind));
+    return <>{ps.some((p) => p.has_key || isLocalService(p)) ? null : <Banner tone="muted">{copy.empty}</Banner>}<div className="stack provider-list">{ps.map((provider) => <ProviderRow key={providerKey(provider)} p={provider} kind={kind} />)}</div></>;
+  }}</QueryState><section className="panel"><h3>{copy.add}</h3><p className="muted">{copy.addHint}</p><div className="form-grid"><Field label="服务名称"><TextInput value={name} onChange={setName} placeholder="例如 local-studio" /></Field><Field label="服务地址"><TextInput value={baseUrl} onChange={setBaseUrl} placeholder={copy.placeholder} /></Field><Field label="钥匙（可选）"><TextInput type="password" value={key} onChange={setKey} autoComplete="new-password" placeholder="本地服务通常无需填写" /></Field></div><Button className="button-primary" disabled={!name.trim() || !/^https?:\/\//.test(baseUrl.trim())} loading={add.isPending} onClick={() => { add.mutate(); }}>添加服务</Button></section></div>;
 }
 
 const MODEL_SLOTS = ["default", "cheap", "embed"] as const;
@@ -66,8 +94,8 @@ function ModelDefaultsSection() {
   });
   return (
     <>
-      <h2>文字与推演</h2>
-      <p className="muted">留空时{terms.modelAuto}。可从目录选择，或输入 anthropic:名称 / openai:名称。</p>
+      <h2>缺省模型</h2>
+      <p className="muted">内置引擎与其他文字调用在没有单独指定模型时使用。留空时{terms.modelAuto}。可从目录选择，或输入 anthropic:名称 / openai:名称。</p>
       <QueryState q={q}>
         {(out) => (
           <>
@@ -103,11 +131,68 @@ function MediaRoutingSection() {
   const models = useSettingsMediaModels();
   const [draft, setDraft] = useDraft<MediaRoutingSettings | null>(q.data ?? null);
   const save = useAction(() => c.PUT("/settings/media-routing", { body: draft ? { ...draft, fallbacks: Object.fromEntries(Object.entries(draft.fallbacks).map(([model, fallbacks]) => [model, fallbacks.filter(Boolean)])) } : null }), { invalidate: [["settings", "media-routing"]], successText: "画与音的模型选择已保存" });
-  return <section className="panel"><h2>画与音</h2><p className="muted">为不同用途选择合适的模型，留空时自动选择可用服务。</p><QueryState q={q}>{() => draft ? <QueryState q={models}>{(catalog) => <><div className="form-grid">{MEDIA_PURPOSES.map((purpose) => <Field key={purpose.key} label={purpose.label}><Select value={draft.purpose_model[purpose.key] ?? ""} placeholder="自动选择" options={catalog.filter((m) => supportsMediaPurpose(m, purpose.key) || m.id === draft.purpose_model[purpose.key]).map((m) => ({ value: m.id, label: `${m.id}${m.local ? " · 本地" : ""}${m.availability?.ok === false ? " · 暂不可用" : ""}`, disabled: m.availability?.ok === false && m.id !== draft.purpose_model[purpose.key] }))} onChange={(value) => { const next = Object.fromEntries(Object.entries({ ...draft.purpose_model, [purpose.key]: value }).filter(([, model]) => model)); setDraft({ ...draft, purpose_model: next }); }} /></Field>)}</div><Toggle checked={draft.prefer_local} onChange={(value) => { setDraft({ ...draft, prefer_local: value }); }} label="自动选择时优先使用本地服务" /><Collapsible summary="备用模型"><p className="muted">主要服务不可用时，按填写顺序尝试备用模型。多个名称用逗号分隔。</p><div className="form-grid">{catalog.map((model) => <Field key={model.id} label={model.id}><TextInput value={(draft.fallbacks[model.id] ?? []).join(", ")} placeholder="provider:model, provider:model" onChange={(value) => { setDraft({ ...draft, fallbacks: { ...draft.fallbacks, [model.id]: value.split(",").map((v) => v.trim()) } }); }} /></Field>)}</div></Collapsible><p><Button className="button-primary" loading={save.isPending} onClick={() => { save.mutate(); }}>保存画与音设置</Button></p></>}</QueryState> : null}</QueryState></section>;
+  return <section className="panel"><h2>按用途选择模型</h2><p className="muted">为不同用途选择合适的模型，留空时自动选择可用服务。</p><QueryState q={q}>{() => draft ? <QueryState q={models}>{(catalog) => <><div className="form-grid">{MEDIA_PURPOSES.map((purpose) => <Field key={purpose.key} label={purpose.label}><Select value={draft.purpose_model[purpose.key] ?? ""} placeholder="自动选择" options={catalog.filter((m) => supportsMediaPurpose(m, purpose.key) || m.id === draft.purpose_model[purpose.key]).map((m) => ({ value: m.id, label: `${m.id}${m.local ? " · 本地" : ""}${m.availability?.ok === false ? " · 暂不可用" : ""}`, disabled: m.availability?.ok === false && m.id !== draft.purpose_model[purpose.key] }))} onChange={(value) => { const next = Object.fromEntries(Object.entries({ ...draft.purpose_model, [purpose.key]: value }).filter(([, model]) => model)); setDraft({ ...draft, purpose_model: next }); }} /></Field>)}</div><Toggle checked={draft.prefer_local} onChange={(value) => { setDraft({ ...draft, prefer_local: value }); }} label="自动选择时优先使用本地服务" /><Collapsible summary="备用模型"><p className="muted">主要服务不可用时，按填写顺序尝试备用模型。多个名称用逗号分隔。</p><div className="form-grid">{catalog.map((model) => <Field key={model.id} label={model.id}><TextInput value={(draft.fallbacks[model.id] ?? []).join(", ")} placeholder="provider:model, provider:model" onChange={(value) => { setDraft({ ...draft, fallbacks: { ...draft.fallbacks, [model.id]: value.split(",").map((v) => v.trim()) } }); }} /></Field>)}</div></Collapsible><p><Button className="button-primary" loading={save.isPending} onClick={() => { save.mutate(); }}>保存画与音设置</Button></p></>}</QueryState> : null}</QueryState></section>;
 }
 
-function ModelsSection() {
-  return <div className="stack"><section className="panel"><ModelDefaultsSection /></section><MediaRoutingSection /><ModelCatalogPanel /></div>;
+function TextModelsSection() {
+  return <div className="stack"><ProvidersSection kind="text" /><section className="panel"><ModelDefaultsSection /></section><ModelCatalogPanel /></div>;
+}
+
+function MediaModelsSection() {
+  return <div className="stack"><ProvidersSection kind="media" /><MediaRoutingSection /></div>;
+}
+
+// ---------------------------------------------------------------- Agent：运行引擎
+function engineBadge(loop: AgentLoopDto): { tone: "success" | "warning" | "muted"; text: string } {
+  if (!loop.available) return { tone: "muted", text: "未安装" };
+  if (loop.ready === true) return { tone: "success", text: "可用" };
+  if (loop.ready === false) return { tone: "warning", text: loop.name === "pydantic_ai" ? "需要钥匙" : "需要登录" };
+  return { tone: "muted", text: "无法确认" };
+}
+
+/** 内置引擎经文字服务调用：就地挑一个文字服务配置钥匙与地址（与「文字模型」分区是同一份配置）。 */
+function BuiltinEngineKeys() {
+  const providers = useProviders();
+  const defaults = useModelDefaults();
+  const [picked, setPicked] = useState("");
+  return <QueryState q={providers}>{(all) => {
+    const text = all.filter((p) => hasKind(p, "text"));
+    const current = defaults.data?.effective.default ?? "";
+    const preferred = text.find((p) => current.startsWith(`${p.name}:`)) ?? text.find((p) => p.has_key) ?? text.at(0);
+    const active = text.find((p) => providerKey(p) === picked) ?? preferred;
+    if (!active) return <p className="muted">还没有文字服务，可在<Link to="/settings?section=models">文字模型</Link>里接入本地或兼容服务。</p>;
+    return <div className="stack">
+      <Field label="文字服务" hint="钥匙保存后，内置引擎与其他文字调用一起生效。"><Select value={providerKey(active)} options={text.map((p) => ({ value: providerKey(p), label: `${p.name}${p.has_key ? " · 已配置钥匙" : isLocalService(p) ? " · 本地服务" : " · 尚未配置钥匙"}` }))} onChange={setPicked} /></Field>
+      <ProviderRow key={providerKey(active)} p={active} kind="text" open={!active.has_key && !isLocalService(active)} />
+    </div>;
+  }}</QueryState>;
+}
+
+function EngineRow({ loop, pending, onToggle, children }: { loop: AgentLoopDto; pending: boolean; onToggle: (on: boolean) => void; children?: ReactNode }) {
+  const badge = engineBadge(loop);
+  return <article className="settings-section provider-row">
+    <div className="section-heading"><div><h3>{loop.title}</h3><small className="muted">{loop.description}</small></div><div className="toolbar">{loop.active ? <Badge>当前使用</Badge> : null}<Badge tone={badge.tone}>{badge.text}</Badge></div></div>
+    {loop.name === "pydantic_ai"
+      ? <p className="muted">{loop.detail}{loop.ready ? <> <Link to="/settings?section=models">调整缺省模型</Link></> : null}</p>
+      : <Toggle checked={loop.active} disabled={pending || !loop.available || (loop.ready === false && !loop.active)} onChange={onToggle} label={`用 ${loop.title} 运行推演 Agent`} description={loop.detail} />}
+    {children}
+  </article>;
+}
+
+function AgentEnginesSection() {
+  const q = useAgentLoops();
+  const select = useGlobalAgentLoop();
+  return <section className="panel">
+    <div className="section-heading"><h2>运行引擎</h2><Button loading={q.isFetching} onClick={() => { void q.refetch(); }}>重新检查</Button></div>
+    <p className="muted">导演、演员、旁白与总结等推演 Agent 用哪个引擎运行。打开 Claude 或 Codex 后由它运行；都关闭时使用内置引擎。角色模板可以再为单个角色指定引擎。</p>
+    <QueryState q={q}>{(loops) => {
+      const current = loops.find((loop) => loop.active);
+      return <>
+        {current?.ready === false ? <Banner tone="warning">当前引擎 {current.title} 暂时不能运行：{current.detail}</Banner> : null}
+        <div className="stack provider-list">{loops.map((loop) => <EngineRow key={loop.name} loop={loop} pending={select.isPending} onToggle={(on) => { select.mutate(on ? loop.name : "pydantic_ai"); }}>{loop.name === "pydantic_ai" ? <BuiltinEngineKeys /> : null}</EngineRow>)}</div>
+      </>;
+    }}</QueryState>
+  </section>;
 }
 
 type HarnessNumKey = "spill_over_chars" | "spill_preview_chars" | "compact_target_fraction" | "compact_keep_tool_pairs" | "compact_keep_messages";
@@ -161,13 +246,13 @@ function TemplateEditor({ t, loops }: { t: AgentTemplateDto; loops: AgentLoopDto
     <section className="panel">
       <div className="section-heading"><h3>{terms.agentRole[t.role]}</h3><small className="muted">{t.updated_at ? `已保存 · 第 ${String(t.version)} 版` : "默认模板"}</small></div>
       {t.role !== "authoring_assistant" ? (
-        <Field label="运行引擎" hint={loops.find((item) => item.name === loop)?.description ?? "留空时跟随服务的全局配置。"}>
+        <Field label="运行引擎" hint={loops.find((item) => item.name === loop)?.description ?? `留空时跟随全局引擎（当前：${loops.find((item) => item.active)?.title ?? "内置引擎"}）。`}>
           <Select<NonNullable<AgentTemplateDto["loop"]>>
             value={loop}
             placeholder="跟随全局配置"
             options={loops.map((item) => ({
               value: item.name,
-              label: `${item.title}${item.available ? "" : " · 未安装"}`,
+              label: `${item.title}${!item.available ? " · 未安装" : item.ready === false ? " · 未就绪" : ""}`,
               disabled: !item.available,
             }))}
             onChange={setLoop}
@@ -297,12 +382,24 @@ function DataSection() {
   </section>;
 }
 
-const SETTINGS_SECTIONS: { key: Section; label: string }[] = [
-  { key: "keys", label: "服务配置" }, { key: "models", label: "模型选择" }, { key: "agents", label: "角色模板" }, { key: "appearance", label: "个人偏好" }, { key: "usage", label: "用量与花费" }, { key: "data", label: "数据与维护" },
+const SETTINGS_SECTIONS: { key: Section; label: string; description: string }[] = [
+  { key: "agents", label: "Agent 配置", description: "运行引擎与角色模板" },
+  { key: "models", label: "文字模型", description: "服务钥匙、缺省模型与目录" },
+  { key: "media", label: "画与音模型", description: "图片与声音的服务和用途" },
+  { key: "appearance", label: "个人偏好", description: "名称、头像与显示" },
+  { key: "usage", label: "用量与花费", description: "调用次数与费用" },
+  { key: "data", label: "数据与维护", description: "检查与清理" },
 ];
+/** 旧链接里的分区名（拆分前的「服务配置」）。 */
+const LEGACY_SECTIONS: Partial<Record<string, Section>> = { keys: "models" };
+
+function AgentsSection() {
+  return <div className="stack"><AgentEnginesSection /><TemplatesSection /></div>;
+}
+
 export function GlobalSettingsPage() {
   const [params, setParams] = useSearchParams();
-  const rawSection = params.get("section");
-  const section = SETTINGS_SECTIONS.find((s) => s.key === rawSection)?.key ?? "keys";
-  return <main className="page global-settings-page"><header className="page-header"><div><h1>全局设置</h1></div><Link to="/">返回书房</Link></header><div className="settings-layout"><SectionNav label="全局设置分类" items={SETTINGS_SECTIONS} value={section} onChange={(key) => { setParams({ section: key }); }} /><div className="settings-content">{section === "keys" ? <KeysSection /> : section === "models" ? <ModelsSection /> : section === "agents" ? <TemplatesSection /> : section === "appearance" ? <AppearanceSection /> : section === "usage" ? <UsageSection /> : <DataSection />}</div></div></main>;
+  const rawSection = params.get("section") ?? "";
+  const section = SETTINGS_SECTIONS.find((s) => s.key === rawSection)?.key ?? LEGACY_SECTIONS[rawSection] ?? "agents";
+  return <main className="page global-settings-page"><header className="page-header"><div><h1>全局设置</h1></div><Link to="/">返回书房</Link></header><div className="settings-layout"><SectionNav label="全局设置分类" items={SETTINGS_SECTIONS} value={section} onChange={(key) => { setParams({ section: key }); }} /><div className="settings-content">{section === "agents" ? <AgentsSection /> : section === "models" ? <TextModelsSection /> : section === "media" ? <MediaModelsSection /> : section === "appearance" ? <AppearanceSection /> : section === "usage" ? <UsageSection /> : <DataSection />}</div></div></main>;
 }

@@ -689,3 +689,73 @@ async def test_codex_transcript_skips_streaming_deltas():
     await _codex_loop(gw, _Client(thread)).run(_request(), capture)
     methods = [m["method"] for m in json.loads(capture.messages_json or "[]")]
     assert "item/agentMessage/delta" not in methods and "thread/tokenUsageUpdated" in methods
+
+
+# ---------------------------------------------------------------- 登录探测（设置页）
+def _cli(returncode: int = 0, stdout: bytes = b"", stderr: bytes = b"", calls: list | None = None):
+    from fireside_agents.loops._shared import CliOutput
+
+    async def run(argv):
+        if calls is not None:
+            calls.append(tuple(argv))
+        return CliOutput(returncode, stdout, stderr)
+
+    return run
+
+
+async def test_claude_probe_prefers_key_then_cli_login():
+    from fireside_agents.loops.claude_sdk import probe_auth
+
+    calls: list = []
+    keyed = await probe_auth(_Gw({"anthropic": "sk-ant-test"}), cli=_cli(calls=calls))
+    assert (keyed.ready, keyed.auth) == (True, "api_key") and calls == []  # 有钥匙就不问命令行
+
+    status = json.dumps({"loggedIn": True, "authMethod": "claude.ai", "email": "someone@example.com"}).encode()
+    login = await probe_auth(_Gw(), cli=_cli(stdout=status, calls=calls))
+    assert (login.ready, login.auth) == (True, "login") and "Claude 账号" in login.detail
+    assert "example.com" not in login.detail  # 账号信息不回传
+    assert calls and calls[0][1:] == ("auth", "status")
+
+    logged_out = json.dumps({"loggedIn": False, "authMethod": "none"}).encode()
+    out = await probe_auth(_Gw(), cli=_cli(returncode=1, stdout=logged_out))
+    assert (out.ready, out.auth) == (False, None)
+
+    unknown = await probe_auth(_Gw(), cli=_cli(stdout=b"not json"))
+    assert unknown.ready is None
+
+    async def no_cli(argv):
+        return None
+
+    assert (await probe_auth(_Gw(), cli=no_cli)).ready is None
+
+
+async def test_codex_probe_prefers_key_then_login_status():
+    from fireside_agents.loops.codex import probe_auth
+
+    calls: list = []
+    keyed = await probe_auth(_Gw({"openai": "sk-test"}), cli=_cli(calls=calls))
+    assert (keyed.ready, keyed.auth) == (True, "api_key") and calls == []
+
+    login = await probe_auth(_Gw(), cli=_cli(stderr=b"Logged in using ChatGPT\n", calls=calls))
+    assert (login.ready, login.auth) == (True, "login") and "ChatGPT" in login.detail
+    assert calls and calls[0][1:] == ("login", "status")
+
+    out = await probe_auth(_Gw(), cli=_cli(returncode=1, stderr=b"Not logged in\n"))
+    assert (out.ready, out.auth) == (False, None) and "codex login" in out.detail
+
+    async def no_cli(argv):
+        return None
+
+    assert (await probe_auth(_Gw(), cli=no_cli)).ready is None
+
+
+async def test_run_cli_reports_exit_code_and_missing_binary(tmp_path):
+    import sys
+
+    from fireside_agents.loops._shared import run_cli
+
+    ok = await run_cli((sys.executable, "-c", "import sys; print('out'); print('err', file=sys.stderr); sys.exit(3)"))
+    assert ok is not None and (ok.returncode, ok.stdout.strip(), ok.stderr.strip()) == (3, b"out", b"err")
+    assert await run_cli((str(tmp_path / "missing-binary"), "status")) is None
+    slow = await run_cli((sys.executable, "-c", "import time; time.sleep(5)"), timeout=0.2)
+    assert slow is None

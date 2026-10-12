@@ -14,6 +14,8 @@
 - **取消**：检查点在开始、每条流消息与每次工具执行（中立工具自带）；取消时关掉流并原样上抛。
 - **转录**：SDK 消息（dataclass）asdict 后存 JSON；``agents.keep_thinking`` 控制剔除 thinking 块。
 - 模型只认 ``anthropic:<名字>`` 或裸名（``model_for``），别的提供方前缀直接拒绝。
+- **登录探测**（``probe_auth``，设置页）：配了 ``anthropic`` 密钥即就绪；否则问 SDK 会用的那个 Claude Code
+  命令行 ``claude auth status``（随包的优先，其次 PATH），只取是否登录，不回传账号信息。
 
 本文件是包里唯一 import ``claude_agent_sdk`` 的地方，且全部延迟到调用时（extra 未装时选择该 loop
 在注册表就被拒绝，不会在 import 期炸）。
@@ -21,10 +23,14 @@
 
 from __future__ import annotations
 
+import asyncio
+import importlib.util
 import json
 import logging
+import shutil
 import sys
 from dataclasses import replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fireside_kernel.errors import DomainError, ErrorCode, ProviderError
@@ -35,12 +41,15 @@ from pydantic import ValidationError as PydanticValidationError
 from fireside_agents.config import AgentsConfig
 from fireside_agents.loop import LoopCapture, LoopRequest, LoopResult, LoopTool
 from fireside_agents.loops._shared import (
+    CliRunner,
+    LoopStatus,
     Stopwatch,
     check_guards,
     dump_message,
     model_for,
     output_invalid,
     record_usage,
+    run_cli,
     transcript_json,
 )
 
@@ -112,6 +121,39 @@ def _strip_code_fence(text: str) -> str:
             rest = rest.rstrip()[:-3]
         return rest.strip()
     return t
+
+
+def _claude_cli() -> str | None:
+    """SDK 实际会用的 Claude Code 命令行（同 SDK 的查找顺序：随包的优先，其次 PATH）；只找文件，不 import。"""
+    spec = importlib.util.find_spec("claude_agent_sdk")
+    if spec is not None and spec.origin:
+        bundled = Path(spec.origin).parent / "_bundled" / ("claude.exe" if sys.platform == "win32" else "claude")
+        if bundled.is_file():
+            return str(bundled)
+    return shutil.which("claude")
+
+
+async def probe_auth(gateway: Gateway, *, cli: CliRunner = run_cli) -> LoopStatus:
+    """能不能跑（设置页）：配了 anthropic 密钥 → 用密钥；否则看本机 Claude Code 是否已登录。"""
+    if gateway.secrets.get("anthropic"):
+        return LoopStatus(installed=True, ready=True, auth="api_key", detail="使用已配置的 Anthropic 钥匙。")
+    path = await asyncio.to_thread(_claude_cli)
+    out = await cli((path, "auth", "status")) if path else None
+    try:
+        status = json.loads(out.stdout) if out is not None else None
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        status = None
+    logged_in = status.get("loggedIn") if isinstance(status, dict) else None
+    if not isinstance(logged_in, bool):
+        return LoopStatus(installed=True, ready=None, detail="无法确认本机 Claude Code 的登录状态。")
+    if logged_in:
+        via = "Claude 账号" if isinstance(status, dict) and status.get("authMethod") == "claude.ai" else "本机配置"
+        return LoopStatus(installed=True, ready=True, auth="login", detail=f"使用本机 Claude Code 登录（{via}）。")
+    return LoopStatus(
+        installed=True,
+        ready=False,
+        detail="本机 Claude Code 尚未登录：在终端运行 claude 完成登录，或配置 Anthropic 钥匙。",
+    )
 
 
 class ClaudeSdkLoop:
@@ -279,4 +321,4 @@ class ClaudeSdkLoop:
         raise ValueError("会话没有给出结构化输出")
 
 
-__all__ = ["ClaudeSdkLoop"]
+__all__ = ["ClaudeSdkLoop", "probe_auth"]

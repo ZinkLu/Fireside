@@ -50,10 +50,12 @@ _UNAUTH_PATHS = ("/api/v1/health", "/api/v1/invites/")
 
 
 async def _apply_persisted_settings(c: Container) -> None:
-    """settings 表里用户在界面上改过的设置（缺省模型、素材路由）；刷新、重启后仍在。"""
+    """settings 表里用户在界面上改过的设置（缺省模型、素材路由、全局运行引擎）；刷新、重启后仍在。"""
+    from fireside_server.routers.agents import apply_agent_loop
     from fireside_server.routers.settings import apply_media_routing, apply_model_defaults
 
     await apply_model_defaults(c)
+    await apply_agent_loop(c)
     media_routing = await c.repos.settings.get("media_routing")
     try:
         if media_routing:

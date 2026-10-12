@@ -277,3 +277,36 @@ def test_templates_and_model_defaults(client, sample):  # D-057：llm 只管提�
     r = client.post(f"{API}/channels/{cid}/agents/invoke", json={"seat_id": seat["id"]})
     assert r.status_code == 200, r.text
     assert client.delete(f"{API}/agent-templates/actor").json()["system_prompt"] == ""
+
+
+def test_global_agent_loop_switch(client, monkeypatch):
+    """设置页的全局运行引擎：列出可用性与当前引擎；切换立即生效（AgentHost 共用配置）、存进设置、启动时恢复。"""
+    import fireside_server.routers.agents as agents_router
+    from fireside_agents import LoopStatus
+    from fireside_agents.model import default_profile, default_template, EffectiveAgent
+
+    async def fake_probe(name, gateway):  # 不跑本机命令行
+        return LoopStatus(installed=True, ready=name != "claude_sdk", auth="login", detail=f"{name} 探测")
+
+    monkeypatch.setattr(agents_router, "probe_loop", fake_probe)
+    c = client.container
+    loops = {item["name"]: item for item in client.get(f"{API}/agent-loops").json()}
+    assert [name for name, item in loops.items() if item["active"]] == ["pydantic_ai"]
+    assert loops["codex"]["detail"] == "codex 探测" and loops["claude_sdk"]["ready"] is False
+
+    switched = client.put(f"{API}/settings/agent-loop", json={"loop": "codex"})
+    assert switched.status_code == 200
+    assert [item["name"] for item in switched.json() if item["active"]] == ["codex"]
+    host = client.portal.call(c.agent_host)
+    agent = EffectiveAgent(default_template("actor"), default_profile("chn_x", "actor", "seat_x"))
+    assert host.loop_name(agent) == "codex"  # 下一次调用起就换引擎
+
+    c.config.agents.loop = "pydantic_ai"  # 模拟重启：配置文件的值 → 存过的设置覆盖
+    client.portal.call(agents_router.apply_agent_loop, c)
+    assert c.config.agents.loop == "codex"
+
+    assert client.put(f"{API}/settings/agent-loop", json={"loop": "claude_code"}).status_code in (400, 422)
+    monkeypatch.setattr(agents_router, "loop_available", lambda name: name != "claude_sdk")
+    refused = client.put(f"{API}/settings/agent-loop", json={"loop": "claude_sdk"})
+    assert refused.status_code == 400 and c.config.agents.loop == "codex"  # 没装的引擎不收
+    assert client.put(f"{API}/settings/agent-loop", json={"loop": "pydantic_ai"}).status_code == 200

@@ -6779,7 +6779,7 @@
           "agents"
         ],
         "summary": "List Agent Loops",
-        "description": "跑工具循环的 harness 目录（设置页的运行引擎选择器）。",
+        "description": "跑工具循环的 harness 目录（设置页的运行引擎）：含本机登录 / 钥匙探测，不发模型请求。",
         "operationId": "agent_loops_list",
         "parameters": [
           {
@@ -6810,6 +6810,70 @@
                     "$ref": "#/components/schemas/AgentLoopDto"
                   },
                   "title": "Response Agent Loops List"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/agent-loop": {
+      "put": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Put Agent Loop",
+        "description": "换全局运行引擎：立即生效（下一次调用起），重启后仍在。未安装的引擎直接拒绝；没登录只在界面提示。",
+        "operationId": "settings_agent_loop_update",
+        "parameters": [
+          {
+            "name": "as_seat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Seat"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentLoopSetting"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AgentLoopDto"
+                  },
+                  "title": "Response Settings Agent Loop Update"
                 }
               }
             }
@@ -12952,6 +13016,47 @@
             ],
             "title": "Extra",
             "description": "未安装时需要补的可选依赖，如 fireside-agents[claude]"
+          },
+          "ready": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ready",
+            "description": "此刻能不能跑：内置看文字服务有无可用模型，SDK 实现看本机登录 / 钥匙；null = 探测不出"
+          },
+          "auth": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "gateway",
+                  "api_key",
+                  "login"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auth",
+            "description": "凭据来源：gateway = 经文字服务；api_key = 已配置的钥匙；login = 本机命令行登录"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "给界面的一句状态说明（不含账号信息）",
+            "default": ""
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active",
+            "description": "是否为全局运行引擎（agents.loop；设置页存过的值优先）",
+            "default": false
           }
         },
         "type": "object",
@@ -12962,7 +13067,27 @@
           "available"
         ],
         "title": "AgentLoopDto",
-        "description": "设置页的运行引擎选择器：都有哪些 harness、现在能不能用。"
+        "description": "设置页的运行引擎：都有哪些 harness、装没装、此刻能不能跑、是不是全局缺省。"
+      },
+      "AgentLoopSetting": {
+        "properties": {
+          "loop": {
+            "type": "string",
+            "enum": [
+              "pydantic_ai",
+              "claude_sdk",
+              "codex"
+            ],
+            "title": "Loop"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "loop"
+        ],
+        "title": "AgentLoopSetting",
+        "description": "全局运行引擎（设置页的开关）；存进 settings 表，启动时覆盖配置文件里的 agents.loop。"
       },
       "AgentProfileDto": {
         "properties": {

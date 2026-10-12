@@ -28,6 +28,7 @@
 - **取消**：检查点在开始与每条通知；取消时中断 turn 并原样上抛。
 - **转录**：通知与最终条目 dump 成 JSON；``agents.keep_thinking`` 控制剔除 reasoning 项。
 - 模型只认 ``openai:<名字>`` 或裸名（``model_for``），别的提供方前缀直接拒绝。
+- **登录探测**（``probe_auth``，设置页）：配了 ``openai`` 密钥即就绪；否则跑随包 CLI 的 ``codex login status``。
 
 本文件是包里唯一 import ``openai_codex`` 的地方，且全部延迟到调用时。
 """
@@ -54,12 +55,15 @@ from pydantic import ValidationError as PydanticValidationError
 from fireside_agents.config import AgentsConfig
 from fireside_agents.loop import LoopCapture, LoopRequest, LoopResult
 from fireside_agents.loops._shared import (
+    CliRunner,
+    LoopStatus,
     Stopwatch,
     check_guards,
     dump_message,
     model_for,
     output_invalid,
     record_usage,
+    run_cli,
     transcript_json,
 )
 
@@ -324,6 +328,33 @@ def _mcp_overrides(names: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(f"mcp_servers.{n}.enabled=false" for n in names)
 
 
+async def probe_auth(gateway: Gateway, *, cli: CliRunner = run_cli) -> LoopStatus:
+    """能不能跑（设置页）：配了 openai 密钥 → 用密钥（另起临时配置）；否则看本机 Codex 是否已登录。"""
+    if gateway.secrets.get("openai"):
+        return LoopStatus(
+            installed=True, ready=True, auth="api_key", detail="使用已配置的 OpenAI 钥匙（另起一份临时的 Codex 配置）。"
+        )
+    try:
+        from codex_cli_bin import bundled_codex_path
+
+        path = str(bundled_codex_path())
+    except Exception:  # noqa: BLE001 - 随包 CLI 缺失或残缺：报「探测不出」，不影响设置页
+        logger.debug("bundled codex cli not found", exc_info=True)
+        return LoopStatus(installed=True, ready=None, detail="找不到随包的 Codex 命令行，无法确认登录状态。")
+    out = await cli((path, "login", "status"))
+    if out is None:
+        return LoopStatus(installed=True, ready=None, detail="无法确认本机 Codex 的登录状态。")
+    if out.returncode != 0:
+        return LoopStatus(
+            installed=True,
+            ready=False,
+            detail="本机 Codex 尚未登录：在终端运行 codex login，或配置 OpenAI 钥匙。",
+        )
+    said = (out.stdout + out.stderr).decode("utf-8", "replace")
+    via = "ChatGPT 账号" if "ChatGPT" in said else "API 钥匙" if "API key" in said else "本机配置"
+    return LoopStatus(installed=True, ready=True, auth="login", detail=f"使用本机 Codex 登录（{via}）。")
+
+
 class CodexLoop:
     """``loops`` 注册表里的 ``codex`` 实现；``client_factory`` 供测试注入假客户端。"""
 
@@ -520,4 +551,4 @@ def _make_dirs(*paths: str) -> None:
         os.makedirs(p, mode=0o700, exist_ok=True)
 
 
-__all__ = ["ALLOWED_ITEM_TYPES", "CATALOG_PATCH", "ISOLATION_OVERRIDES", "CodexLaunch", "CodexLoop"]
+__all__ = ["ALLOWED_ITEM_TYPES", "CATALOG_PATCH", "ISOLATION_OVERRIDES", "CodexLaunch", "CodexLoop", "probe_auth"]

@@ -80,7 +80,7 @@ fireside [--home DIR] [-c PATH] [--json]
 | 命令 | 行为 |
 |---|---|
 | `serve` | `load_settings(home=..., paths=...)` → 首次运行写出 `config.yaml` 模板 → 除 `--no-migrate` 外自动 `migrate()`（升级前备份，AC-STO-01）→ `create_app` → uvicorn；`--open` 打开 `http://host:port/`，`--open-url` 打开指定路径；`--dev` 不托管静态资源，开发前端另起 `pnpm dev` 代理；非回环 host 且无 `FIRESIDE_SERVER__TOKEN` → 退出码 1（AC-ACC-01） |
-| `doctor` | 检查项：`db_writable`（能 `BEGIN IMMEDIATE`）、`migrations`（无待执行）、`secrets_file`（存在且 0600；过宽则报 + 提示自动收紧）、`provider:<name>`（有 key → ping；无 key → `ok=false, detail="no key"`；文本与媒体提供方各一行，`kinds` 标注）、`local_endpoint:<name>`（在线与模型列表）、`comfyui:<name>`（在线与工作流模板列表）、`disk_free`（≥ 500 MB）、`blobs_dir` / `blobs_missing` / `blobs_orphans` / `blobs_integrity`（`14-store.md §4.13`）、`static_assets`（存在）、`config_valid`（`E_VALIDATION` 定位到键）。任一 `ok=false` → 退出码 3；全局 `--json` 输出与 `GET /doctor` 相同 |
+| `doctor` | 检查项：`db_writable`（能 `BEGIN IMMEDIATE`）、`migrations`（无待执行）、`secrets_file`（存在且 0600；过宽则报 + 提示自动收紧）、`provider:<name>`（有 key → ping；无 key → `ok=false, detail="no key"`；文本与媒体提供方各一行，`kinds` 标注）、`local_endpoint:<name>`（在线与模型列表）、`comfyui:<name>`（在线与工作流模板列表）、`agent_loop:<name>`（在用的运行引擎能不能跑：全局引擎——设置页存过的优先于配置文件——与角色模板单独指定的引擎各一行，detail 写明谁在用；内置看文字服务，Claude / Codex 看已配置的钥匙或本机命令行登录；没在用的引擎不查）、`disk_free`（≥ 500 MB）、`blobs_dir` / `blobs_missing` / `blobs_orphans` / `blobs_integrity`（`14-store.md §4.13`）、`static_assets`（存在）、`config_valid`（`E_VALIDATION` 定位到键）。任一 `ok=false` → 退出码 3；全局 `--json` 输出与 `GET /doctor` 相同 |
 | `demo` | `InstallSample(name, fresh)`（幂等）→ `serve --open-url /channels/<channel_id>`；无任何可用提供方时自动 `FIRESIDE_MODEL=test` 并在终端与界面横幅说明"离线模型：占位演出，加一把钥匙或接本地模型即可真演"（AC-CLI-03） |
 | `export` | 直接调用 `CreateExport` 用例（同步格式），产物写 `--out` 或 stdout（json）；与 API 同产物（AC-CLI-04） |
 | `import` | `module` → `LoadModule`（stdout 打印新 `world_id`）；`rulebook` → `ImportRulebook` 后阻塞等待任务完成并打印进度；`--accept-all` 等价 `POST /imports/{id}/accept {all:true}`；`.pdf` 且策略关闭 → `E_IMPORT_POLICY`，`--allow-pdf` 仅在本次进程内覆盖策略并打印 PRD §12.4 的提示 |
@@ -119,7 +119,7 @@ llm YAML 配提供方、目录覆盖、限流与重试；模型选择用设置�
 
 未经构建的 checkout 没有包内前端；发行脚本已将构建嵌入 server wheel，独立安装后 `serve --open` 单命令 UI 与子路由刷新已验证。开发采用 Vite + 后端双进程，或先构建前端，再将 `server.static_dir` / `FIRESIDE_SERVER__STATIC_DIR` 指向 `frontend/packages/web/dist`（具体命令见 `backend/README.md`）。
 
-`doctor` 的修复提示（`fix_hint`）固定文案，例如 `provider:anthropic` 无 key → "在 设置·花费与模型 里放一把钥匙，或 export ANTHROPIC_API_KEY"；`local_endpoint` 离线 → "启动 Ollama / LM Studio 后重试，或在设置里改端点"。
+`doctor` 的修复提示（`fix_hint`）固定文案，例如 `provider:anthropic` 无 key → "在 设置·文字模型 里放一把钥匙，或用 FIRESIDE_MODEL=test"；`agent_loop:codex` 未登录 → "在终端运行 codex login，或配置 OpenAI 钥匙；也可在 设置·Agent 配置 换回内置引擎"；`local_endpoint` 离线 → "启动 Ollama / LM Studio 后重试，或在设置里改端点"。
 
 ### 4.2 退出码与错误输出
 

@@ -15,7 +15,7 @@ from fireside_agents.loop import (
     LoopResult,
     LoopTool,
 )
-from fireside_agents.loops import KNOWN_LOOPS, LoopInfo, build_loop, loop_available
+from fireside_agents.loops import KNOWN_LOOPS, LoopInfo, LoopStatus, build_loop, loop_available, probe_loop
 from fireside_agents.loops.pydantic_ai import PydanticAiLoop
 from fireside_agents.model import (
     DEFAULT_TOOLS,
@@ -58,6 +58,7 @@ __all__ = [
     "LoopName",
     "LoopRequest",
     "LoopResult",
+    "LoopStatus",
     "LoopTool",
     "MonologuePolicy",
     "ProfileSource",
@@ -74,5 +75,6 @@ __all__ = [
     "build_loop_tools",
     "default_profile",
     "loop_available",
+    "probe_loop",
     "validate_profile",
 ]

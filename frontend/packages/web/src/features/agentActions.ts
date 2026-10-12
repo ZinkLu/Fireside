@@ -1,5 +1,6 @@
 // Agent 实例档案的写操作与试调用（作者专用）。保存 / 重置后失效档案键；试调用只写 trace，失效调用记录。
-import type { AgentProfile, AgentProfileIn, AgentRole, AgentTemplateDto, AgentTemplateIn, InvokeIn, InvokeOut } from "@fireside/api-client";
+import type { AgentLoopDto, AgentLoopName, AgentProfile, AgentProfileIn, AgentRole, AgentTemplateDto, AgentTemplateIn, InvokeIn, InvokeOut } from "@fireside/api-client";
+import { useQueryClient } from "@tanstack/react-query";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
@@ -24,6 +25,17 @@ export function useInvokeAgent(channelId: string) {
   const c = useClient();
   return useAction((body: InvokeIn) => c.POST<InvokeOut>(`/channels/${channelId}/agents/invoke`, { body }), {
     invalidate: [["agentTraces", channelId]],
+  });
+}
+
+/** 全局运行引擎（设置页的 Claude / Codex 开关）：返回的是刷新后的引擎列表，直接写回缓存。 */
+export function useGlobalAgentLoop() {
+  const c = useClient();
+  const qc = useQueryClient();
+  return useAction((loop: AgentLoopName) => c.PUT<AgentLoopDto[]>("/settings/agent-loop", { body: { loop } }), {
+    onSuccess: (loops) => { qc.setQueryData(qk.agentLoops(), loops); },
+    invalidate: [["agents"]],
+    successText: (loops) => `Agent 改用${loops.find((item) => item.active)?.title ?? "所选引擎"}运行`,
   });
 }
 

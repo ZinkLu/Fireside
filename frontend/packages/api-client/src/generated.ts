@@ -250,7 +250,7 @@ export interface paths {
         };
         /**
          * List Agent Loops
-         * @description 跑工具循环的 harness 目录（设置页的运行引擎选择器）。
+         * @description 跑工具循环的 harness 目录（设置页的运行引擎）：含本机登录 / 钥匙探测，不发模型请求。
          */
         get: operations["agent_loops_list"];
         put?: never;
@@ -1852,6 +1852,26 @@ export interface paths {
         patch: operations["channels_seats_update"];
         trace?: never;
     };
+    "/api/v1/settings/agent-loop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Agent Loop
+         * @description 换全局运行引擎：立即生效（下一次调用起），重启后仍在。未安装的引擎直接拒绝；没登录只在界面提示。
+         */
+        put: operations["settings_agent_loop_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/media-routing": {
         parameters: {
             query?: never;
@@ -2646,9 +2666,20 @@ export interface components {
         };
         /**
          * AgentLoopDto
-         * @description 设置页的运行引擎选择器：都有哪些 harness、现在能不能用。
+         * @description 设置页的运行引擎：都有哪些 harness、装没装、此刻能不能跑、是不是全局缺省。
          */
         AgentLoopDto: {
+            /**
+             * Active
+             * @description 是否为全局运行引擎（agents.loop；设置页存过的值优先）
+             * @default false
+             */
+            active: boolean;
+            /**
+             * Auth
+             * @description 凭据来源：gateway = 经文字服务；api_key = 已配置的钥匙；login = 本机命令行登录
+             */
+            auth?: ("gateway" | "api_key" | "login") | null;
             /**
              * Available
              * @description 内置恒真；SDK 实现取决于可选依赖是否已安装
@@ -2656,6 +2687,12 @@ export interface components {
             available: boolean;
             /** Description */
             description: string;
+            /**
+             * Detail
+             * @description 给界面的一句状态说明（不含账号信息）
+             * @default
+             */
+            detail: string;
             /**
              * Extra
              * @description 未安装时需要补的可选依赖，如 fireside-agents[claude]
@@ -2666,8 +2703,24 @@ export interface components {
              * @enum {string}
              */
             name: "pydantic_ai" | "claude_sdk" | "codex";
+            /**
+             * Ready
+             * @description 此刻能不能跑：内置看文字服务有无可用模型，SDK 实现看本机登录 / 钥匙；null = 探测不出
+             */
+            ready?: boolean | null;
             /** Title */
             title: string;
+        };
+        /**
+         * AgentLoopSetting
+         * @description 全局运行引擎（设置页的开关）；存进 settings 表，启动时覆盖配置文件里的 agents.loop。
+         */
+        AgentLoopSetting: {
+            /**
+             * Loop
+             * @enum {string}
+             */
+            loop: "pydantic_ai" | "claude_sdk" | "codex";
         };
         /** AgentProfileDto */
         AgentProfileDto: {
@@ -9188,6 +9241,41 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    settings_agent_loop_update: {
+        parameters: {
+            query?: {
+                as_seat?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentLoopSetting"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentLoopDto"][];
                 };
             };
             /** @description Validation Error */

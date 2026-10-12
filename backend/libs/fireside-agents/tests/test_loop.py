@@ -307,3 +307,42 @@ def test_context_model_for_sdk_loops_needs_no_gateway_model():
     scripted = ScriptedLoop(None)  # type: ignore[arg-type]  整体替换的 loop 不在注册表 → 经网关解析
     with pytest.raises(ProviderError):
         AgentHost(gw, loop=scripted).context_model(agent(loop="codex"), "actor_turn", ctx, key_act=False)
+
+
+async def test_probe_loop_reports_install_gateway_and_dispatches(monkeypatch):
+    """设置页的可用性：没装 → installed=False；内置看网关有无可用模型；SDK 实现转给各自的登录探测。"""
+    from types import SimpleNamespace
+
+    import fireside_agents.loops as loops_mod
+    import fireside_agents.loops.claude_sdk as claude_mod
+    import fireside_agents.loops.codex as codex_mod
+    from fireside_agents.loops import LoopStatus, probe_loop
+    from fireside_llm import ModelDefaults
+
+    def router(forced: str | None, default: str) -> SimpleNamespace:
+        return SimpleNamespace(
+            policy=SimpleNamespace(force_model=forced),
+            effective_defaults=lambda: ModelDefaults(default=default),
+        )
+
+    gw = SimpleNamespace(router=router(None, ""))
+    builtin = await probe_loop("pydantic_ai", gw)  # type: ignore[arg-type]  只用到 router
+    assert (builtin.installed, builtin.ready, builtin.auth) == (True, False, "gateway")
+    gw.router = router(None, "anthropic:claude-sonnet-4-5")
+    assert (await probe_loop("pydantic_ai", gw)).ready  # type: ignore[arg-type]
+    gw.router = router("test:default", "")
+    assert "test:default" in (await probe_loop("pydantic_ai", gw)).detail  # type: ignore[arg-type]
+
+    async def fake_probe(gateway: object) -> LoopStatus:
+        return LoopStatus(installed=True, ready=True, auth="login", detail="probe")
+
+    monkeypatch.setattr(claude_mod, "probe_auth", fake_probe)
+    monkeypatch.setattr(codex_mod, "probe_auth", fake_probe)
+    assert (await probe_loop("claude_sdk", gw)).detail == "probe"  # type: ignore[arg-type]
+    assert (await probe_loop("codex", gw)).detail == "probe"  # type: ignore[arg-type]
+
+    monkeypatch.setattr(loops_mod, "loop_available", lambda name: name == "pydantic_ai")
+    missing = await probe_loop("codex", gw)  # type: ignore[arg-type]
+    assert (missing.installed, missing.ready) == (False, False) and "fireside-agents[codex]" in missing.detail
+    with pytest.raises(DomainError):
+        await probe_loop("claude_code", gw)  # type: ignore[arg-type]

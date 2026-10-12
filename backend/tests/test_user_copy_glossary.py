@@ -10,7 +10,7 @@ ProviderError / NotFound / ExportFailed / DomainError）、typer.echo 输出、`
 - ``fireside-server/routers/settings.py`` 的模型槽位 / 用途描述
 - ``fireside-server/routers/agents.py`` 的 Agent 档案字段描述
 - ``fireside-agents/model.py`` 的角色模板校验文案
-- ``fireside-server/doctor.py`` 引用的「设置·花费与模型」分区名
+- ``fireside-server/doctor.py`` 引用的「设置·文字模型」分区名
 """
 
 from __future__ import annotations

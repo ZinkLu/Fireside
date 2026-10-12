@@ -1,4 +1,4 @@
-"""SDK harness 的共用件（``claude_sdk`` / ``codex``）：计量入账、模型名映射、守卫与转录序列化。
+"""SDK harness 的共用件（``claude_sdk`` / ``codex``）：计量入账、模型名映射、守卫、转录序列化与登录探测。
 
 这些实现不走 ``Gateway.metered``（模型流量在各自 SDK 的客户端里），但归因规则不变（INV-9）：
 一次 loop = 账本一条，用量经 ``LoopResult`` / ``LoopCapture`` 报回。
@@ -6,11 +6,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import json
 import logging
 import time
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal
 
 from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
 from fireside_llm._pai import ensure_outside_write_transaction
@@ -19,6 +21,8 @@ from fireside_llm.testing import TestProviderControl
 from fireside_llm.types import Outcome, UsageRecord
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable, Sequence
+
     from fireside_llm import CallContext, Gateway, Usage
 
 logger = logging.getLogger(__name__)
@@ -146,6 +150,51 @@ def _is_thinking(obj: object) -> bool:
     return "thinking" in obj and "signature" in obj
 
 
+LoopAuth = Literal["gateway", "api_key", "login"]
+
+
+@dataclass(frozen=True, kw_only=True)
+class LoopStatus:
+    """这个 harness 此刻能不能跑（设置页展示）：装没装、凭据从哪来。"""
+
+    installed: bool
+    ready: bool | None  # None = 探测不出（命令行缺失、超时或输出认不出）
+    auth: LoopAuth | None = None  # gateway = 经文字服务；api_key = 设置里的钥匙；login = 本机登录
+    detail: str = ""  # 界面上的一句说明
+
+
+@dataclass(frozen=True)
+class CliOutput:
+    returncode: int
+    stdout: bytes
+    stderr: bytes
+
+
+type CliRunner = Callable[[Sequence[str]], Awaitable[CliOutput | None]]
+
+
+async def run_cli(argv: Sequence[str], *, timeout: float = 10.0) -> CliOutput | None:
+    """跑一条本机命令行（只用于探测登录状态，环境原样继承）；起不来或超时 → None。"""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *argv,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    except OSError:
+        logger.debug("cli probe could not start: %s", argv[0], exc_info=True)
+        return None
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout)
+    except TimeoutError:
+        proc.kill()
+        await proc.wait()
+        logger.debug("cli probe timed out: %s", " ".join(argv[1:]))
+        return None
+    return CliOutput(proc.returncode if proc.returncode is not None else -1, out, err)
+
+
 class Stopwatch:
     """毫秒级耗时（SDK 的 duration 字段缺失时兜底）。"""
 
@@ -159,11 +208,16 @@ class Stopwatch:
 
 
 __all__ = [
+    "CliOutput",
+    "CliRunner",
+    "LoopAuth",
+    "LoopStatus",
     "Stopwatch",
     "check_guards",
     "dump_message",
     "model_for",
     "output_invalid",
     "record_usage",
+    "run_cli",
     "transcript_json",
 ]

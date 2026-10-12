@@ -157,6 +157,7 @@ td { overflow-wrap: anywhere; }
 .provider-row > .section-heading small { display: block; margin: var(--fs-space-1) 0 0; }
 .provider-row > .fs-collapsible { padding: 0; border-bottom: 0; }
 .provider-row > [role="status"] { margin-top: var(--fs-space-3); }
+.provider-row .provider-row { border-top: 0; padding-block: var(--fs-space-3) 0; }
 .model-catalog-table table { min-width: 560px; }
 .model-catalog-table th, .model-catalog-table td:not(:first-child) { white-space: nowrap; }
 .model-catalog > .section-heading { flex-wrap: wrap; }

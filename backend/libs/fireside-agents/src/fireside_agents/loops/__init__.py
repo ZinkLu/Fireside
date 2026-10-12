@@ -6,8 +6,9 @@
 2. 在 ``model.LoopName`` 里补名字，在 ``_FACTORIES`` 登记构造，在 ``KNOWN_LOOPS`` 补一条说明；
 3. 有额外依赖就加一个 optional dependency（``fireside-agents[<name>]``），``LoopInfo.extra`` 写明。
 
-选择优先级：角色模板 ``AgentTemplate.loop`` → 全局配置 ``agents.loop``（缺省 ``pydantic_ai``）；
-测试与组合根可用 ``AgentHost(loop=…)`` 整个替换。未安装可选依赖时选择该 loop 会被明确拒绝。
+选择优先级：角色模板 ``AgentTemplate.loop`` → 全局配置 ``agents.loop``（缺省 ``pydantic_ai``；设置页存过的
+全局引擎在启动时覆盖它）；测试与组合根可用 ``AgentHost(loop=…)`` 整个替换。未安装可选依赖时选择该 loop
+会被明确拒绝。``probe_loop`` 给设置页报「能不能跑」：内置看文字服务，SDK 实现看可选依赖与本机登录 / 钥匙。
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from fireside_llm import Gateway
 
 from fireside_agents.config import AgentsConfig
 from fireside_agents.loop import AgentLoop, LoopName
+from fireside_agents.loops._shared import LoopAuth, LoopStatus
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +36,7 @@ class LoopInfo:
 
     name: str
     title: str  # 界面显示名
-    description: str
+    description: str  # 界面说明（用户可见，避开 06-glossary §7 禁用词）
     extra: str | None  # 需要的可选依赖（None = 内置，装了就有）
     module: str  # 实现模块（可用性探测用）
     #: 不经网关的 harness（自带运行时与登录）：目录里查不到所用模型、或没配模型由运行时自选时，
@@ -47,14 +49,14 @@ KNOWN_LOOPS: Mapping[str, LoopInfo] = {
     "pydantic_ai": LoopInfo(
         name="pydantic_ai",
         title="pydantic-ai（内置）",
-        description="Gateway.metered 计量 + pydantic-ai Agent；支持技能、工具结果外溢与自动压缩。",
+        description="经文字服务调用，用量统一记账；支持技能、工具结果单独保存与自动压缩。",
         extra=None,
         module="fireside_agents.loops.pydantic_ai",
     ),
     "claude_sdk": LoopInfo(
         name="claude_sdk",
         title="Claude Agent SDK",
-        description="经 Claude Code 运行时跑工具循环；角色工具以进程内 MCP 服务器提供。",
+        description="经本机 Claude Code 运行，角色工具照常可用；用本机登录或 Anthropic 钥匙。",
         extra="fireside-agents[claude]",
         module="fireside_agents.loops.claude_sdk",
         context_window=200_000,
@@ -62,7 +64,7 @@ KNOWN_LOOPS: Mapping[str, LoopInfo] = {
     "codex": LoopInfo(
         name="codex",
         title="Codex",
-        description="经本机 Codex 运行时跑回合；关闭全部内置能力隔离运行，暂不支持角色工具（干演）。",
+        description="经本机 Codex 运行，与本机的其他 Codex 配置隔离；暂不支持角色工具（演员不能回想与独白）。",
         extra="fireside-agents[codex]",
         module="fireside_agents.loops.codex",
         context_window=272_000,  # codex debug models：当前各型号的输入窗口
@@ -115,6 +117,30 @@ def loop_available(name: str) -> bool:
         return False
 
 
+async def probe_loop(name: str, gateway: Gateway) -> LoopStatus:
+    """这个 harness 此刻能不能跑（设置页）。只读探测：不发模型请求，不回传账号信息。"""
+    info = KNOWN_LOOPS.get(name)
+    if info is None:
+        raise ValidationError("未知的 agent loop harness", {"loop": name, "allowed": sorted(KNOWN_LOOPS)})
+    if not loop_available(name):
+        return LoopStatus(installed=False, ready=False, detail=f"需要先安装可选依赖 {info.extra}。")
+    if name == "claude_sdk":
+        from fireside_agents.loops.claude_sdk import probe_auth
+
+        return await probe_auth(gateway)
+    if name == "codex":
+        from fireside_agents.loops.codex import probe_auth
+
+        return await probe_auth(gateway)
+    router = gateway.router
+    model = router.policy.force_model or router.effective_defaults().default
+    if model:
+        return LoopStatus(installed=True, ready=True, auth="gateway", detail=f"经文字服务调用，当前缺省：{model}。")
+    return LoopStatus(
+        installed=True, ready=False, auth="gateway", detail="还没有可用的文字服务：配置一把钥匙或连接本地服务。"
+    )
+
+
 def build_loop(
     name: str, *, gateway: Gateway, config: AgentsConfig | None = None, skill_roots: Sequence[Path] = ()
 ) -> AgentLoop:
@@ -138,7 +164,10 @@ if set(get_args(LoopName)) != set(KNOWN_LOOPS):  # pragma: no cover - 导入期�
 
 __all__ = [
     "KNOWN_LOOPS",
+    "LoopAuth",
     "LoopInfo",
+    "LoopStatus",
     "build_loop",
     "loop_available",
+    "probe_loop",
 ]

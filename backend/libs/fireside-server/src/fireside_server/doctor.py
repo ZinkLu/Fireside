@@ -24,6 +24,49 @@ class DoctorCheck:
     fix_hint: str | None = None
 
 
+#: 运行引擎跑不起来时的修复提示（未安装另有提示）。
+_LOOP_FIX = {
+    "pydantic_ai": "在 设置·文字模型 里放一把钥匙，或用 FIRESIDE_MODEL=test",
+    "claude_sdk": "在终端运行 claude 完成登录，或配置 Anthropic 钥匙；也可在 设置·Agent 配置 换回内置引擎",
+    "codex": "在终端运行 codex login，或配置 OpenAI 钥匙；也可在 设置·Agent 配置 换回内置引擎",
+}
+
+
+async def _agent_loop_checks(c: Container) -> list[DoctorCheck]:
+    """在用的运行引擎能不能跑：全局引擎（设置页存过的优先于配置文件）+ 角色模板里单独指定的；没在用的不查。"""
+    from fireside_agents.loops import KNOWN_LOOPS, probe_loop
+    from fireside_agents.model import ROLES, TOOLLESS_ROLES, AgentTemplate, template_key
+
+    from fireside_server.routers.agents import AGENT_LOOP_KEY, AgentLoopSetting
+
+    try:
+        stored = await c.repos.settings.get_model(AGENT_LOOP_KEY, AgentLoopSetting)
+        used: dict[str, list[str]] = {stored.loop if stored else c.config.agents.loop: ["global"]}
+        for role in ROLES:
+            if role in TOOLLESS_ROLES:  # 创作助手不经运行引擎
+                continue
+            template = await c.repos.settings.get_model(template_key(role), AgentTemplate)
+            if template is not None and template.loop:
+                used.setdefault(template.loop, []).append(role)
+    except Exception as exc:  # noqa: BLE001 - 读不到设置也要把其余检查跑完
+        logger.warning("doctor: agent loop settings unavailable", exc_info=True)
+        return [DoctorCheck("agent_loop", False, str(exc))]
+    out: list[DoctorCheck] = []
+    for name, users in used.items():
+        status = await probe_loop(name, c.gateway)
+        info = KNOWN_LOOPS[name]
+        hint = _LOOP_FIX[name] if status.installed else f"安装可选依赖 {info.extra}"
+        out.append(
+            DoctorCheck(
+                f"agent_loop:{name}",
+                status.ready is True,
+                f"used by {', '.join(users)} · {status.detail}",
+                None if status.ready else hint,
+            )
+        )
+    return out
+
+
 async def run_checks(c: Container) -> list[DoctorCheck]:
     out: list[DoctorCheck] = []
     out.append(DoctorCheck("db_writable", await c.db.writable(), str(c.db.path)))
@@ -57,9 +100,10 @@ async def run_checks(c: Container) -> list[DoctorCheck]:
                 f"provider:{p.name}",
                 has_key or test_mode,
                 "test model" if test_mode else ("key present" if has_key else "no key"),
-                None if has_key else "在 设置·花费与模型 里放一把钥匙，或用 FIRESIDE_MODEL=test",
+                None if has_key else "在 设置·文字模型 里放一把钥匙，或用 FIRESIDE_MODEL=test",
             )
         )
+    out.extend(await _agent_loop_checks(c))
     free = shutil.disk_usage(c.home).free
     out.append(DoctorCheck("disk_free", free >= 500 * 1024 * 1024, f"{free // (1024 * 1024)} MB"))
     try:

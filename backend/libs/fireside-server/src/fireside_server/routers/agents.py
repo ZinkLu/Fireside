@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from datetime import datetime
@@ -9,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Literal, Self
 
 from fastapi import APIRouter, Depends, Query
 from fireside_agents.harness import SkillInfo, available_skills
-from fireside_agents.loops import KNOWN_LOOPS, loop_available
+from fireside_agents.loops import KNOWN_LOOPS, LoopAuth, loop_available, probe_loop
 from fireside_agents.model import (
     DEFAULT_TOOLS,
     TOOLLESS_ROLES,
@@ -155,13 +156,28 @@ class SkillDto(BaseModel):
 
 
 class AgentLoopDto(BaseModel):
-    """设置页的运行引擎选择器：都有哪些 harness、现在能不能用。"""
+    """设置页的运行引擎：都有哪些 harness、装没装、此刻能不能跑、是不是全局缺省。"""
 
     name: LoopName
     title: str
     description: str
     available: bool = Field(description="内置恒真；SDK 实现取决于可选依赖是否已安装")
     extra: str | None = Field(None, description="未安装时需要补的可选依赖，如 fireside-agents[claude]")
+    ready: bool | None = Field(
+        None, description="此刻能不能跑：内置看文字服务有无可用模型，SDK 实现看本机登录 / 钥匙；null = 探测不出"
+    )
+    auth: LoopAuth | None = Field(
+        None, description="凭据来源：gateway = 经文字服务；api_key = 已配置的钥匙；login = 本机命令行登录"
+    )
+    detail: str = Field("", description="给界面的一句状态说明（不含账号信息）")
+    active: bool = Field(False, description="是否为全局运行引擎（agents.loop；设置页存过的值优先）")
+
+
+class AgentLoopSetting(BaseModel):
+    """全局运行引擎（设置页的开关）；存进 settings 表，启动时覆盖配置文件里的 agents.loop。"""
+
+    model_config = ConfigDict(extra="forbid")
+    loop: LoopName
 
 
 class AgentTemplateDto(BaseModel):
@@ -352,21 +368,58 @@ async def _template_dto(c: Container, t: AgentTemplate) -> AgentTemplateDto:
     return AgentTemplateDto.of(t, available_skills(host.skill_roots, t.role))
 
 
-@router.get("/agent-loops", operation_id="agent_loops_list", response_model=list[AgentLoopDto])
-async def list_agent_loops(
-    _: View = Depends(author_view),
-) -> list[AgentLoopDto]:
-    """跑工具循环的 harness 目录（设置页的运行引擎选择器）。"""
+AGENT_LOOP_KEY = "agent_loop"
+
+
+async def apply_agent_loop(c: Container) -> None:
+    """启动时把设置页存过的全局运行引擎交给 agents 配置（AgentHost 共用这份配置对象）。"""
+    stored = await c.repos.settings.get_model(AGENT_LOOP_KEY, AgentLoopSetting)
+    if stored is not None:
+        c.config.agents.loop = stored.loop
+
+
+async def _agent_loops(c: Container) -> list[AgentLoopDto]:
+    statuses = await asyncio.gather(*(probe_loop(name, c.gateway) for name in KNOWN_LOOPS))
     return [
         AgentLoopDto(
             name=info.name,  # type: ignore[arg-type]  注册表键与 LoopName 由导入期自检保证一致
             title=info.title,
             description=info.description,
-            available=loop_available(info.name),
+            available=status.installed,
             extra=info.extra,
+            ready=status.ready,
+            auth=status.auth,
+            detail=status.detail,
+            active=info.name == c.config.agents.loop,
         )
-        for info in KNOWN_LOOPS.values()
+        for info, status in zip(KNOWN_LOOPS.values(), statuses, strict=True)
     ]
+
+
+@router.get("/agent-loops", operation_id="agent_loops_list", response_model=list[AgentLoopDto])
+async def list_agent_loops(
+    c: Container = Depends(get_container),
+    _: View = Depends(author_view),
+) -> list[AgentLoopDto]:
+    """跑工具循环的 harness 目录（设置页的运行引擎）：含本机登录 / 钥匙探测，不发模型请求。"""
+    return await _agent_loops(c)
+
+
+@router.put("/settings/agent-loop", operation_id="settings_agent_loop_update", response_model=list[AgentLoopDto])
+async def put_agent_loop(
+    body: AgentLoopSetting,
+    c: Container = Depends(get_container),
+    _: View = Depends(author_view),
+) -> list[AgentLoopDto]:
+    """换全局运行引擎：立即生效（下一次调用起），重启后仍在。未安装的引擎直接拒绝；没登录只在界面提示。"""
+    if not loop_available(body.loop):
+        info = KNOWN_LOOPS[body.loop]
+        raise ValidationError(f"这个运行引擎需要先安装可选依赖 {info.extra}", {"loop": body.loop, "extra": info.extra})
+    async with write(c) as u:
+        await u.settings.put_model(AGENT_LOOP_KEY, body)
+    c.config.agents.loop = body.loop
+    logger.info("global agent loop set to %s", body.loop)
+    return await _agent_loops(c)
 
 
 @router.get("/agent-templates", operation_id="agent_templates_list", response_model=list[AgentTemplateDto])

@@ -149,7 +149,7 @@ AgentInstance                         # 一次性对象：每次调用前由 hos
 | `LoopTool` | 中立工具：名字、描述（docstring 单一来源）、参数 JSON Schema、`async (deps, 参数…) -> 文本` 的函数；由 `TOOL_LIBRARY` / `build_loop_tools` 提供 |
 
 - **计量**归 harness：一次 loop = 账本一条（INV-9）。内置实现走 `Gateway.metered`；别的 harness 走自己的账本路径，归因规则不变，用量经 `LoopResult` / `LoopCapture` 报回。
-- **注册与选择**：`build_loop(name, …)` 按名字构造（实现延迟 import），配置 `agents.loop` 选择（缺省 `pydantic_ai`，`Literal` 收紧；未知名字启动即拒绝）；角色模板的 `loop` 可覆盖全局选择，`AgentHost(loop=…)` 可整体注入测试实现。`GET /agent-loops` 返回可选项、安装状态和所需 extra。
+- **注册与选择**：`build_loop(name, …)` 按名字构造（实现延迟 import），配置 `agents.loop` 选择（缺省 `pydantic_ai`，`Literal` 收紧；未知名字启动即拒绝）；角色模板的 `loop` 可覆盖全局选择，`AgentHost(loop=…)` 可整体注入测试实现。全局选择也可在设置页切换（`PUT /settings/agent-loop`）：写进设置表、改的是 `AgentHost` 共用的那份 `AgentsConfig`，所以下一次调用起生效；启动时存过的值覆盖配置文件。`GET /agent-loops` 返回可选项、安装状态、所需 extra、是否全局引擎，以及 `probe_loop` 的就绪探测（`LoopStatus`）：内置看网关此刻有无可用的缺省模型；Claude 先看 `anthropic` 密钥，否则问 SDK 会用的那个 Claude Code 命令行 `claude auth status`；Codex 先看 `openai` 密钥，否则问随包 CLI 的 `codex login status`。探测只读、不发模型请求，只取是否登录，不回传账号信息；命令行缺失、超时或输出认不出时报「探测不出」（`ready = null`）。
 - **内置实现**（`loops/pydantic_ai.py`）：`Gateway.metered` 计量会话 + pydantic-ai `Agent` + `pydantic-ai-harness` 能力（§4.8）；中立工具经 `bind_tool` 重建 `RunContext` 首参签名后绑定成 pydantic-ai `Tool`（schema 与描述以中立目录为准）；转录用 `ModelMessagesTypeAdapter` 序列化（前端按 `kind/parts[].part_kind` 解析），`agents.keep_thinking` 控制思考片段取舍。包里只有本文件 import pydantic-ai / pydantic-ai-harness。
 - **Claude Agent SDK**（`loops/claude_sdk.py`，可选 extra `claude`）：关闭 Claude Code 内置工具，只把本回合的中立工具绑定为进程内 MCP 工具；结构化输出不合规时在同一 session 修复一次。SDK 的用量、费用与转录写入统一账本和 trace。
 - **Codex**（`loops/codex.py`，可选 extra `codex`）：每次调用使用一个 ephemeral thread、只读沙箱并拒绝审批请求；当前 Python SDK 适配层不绑定 Fireside 角色工具，因此适合导演、旁白、总结等无工具回合，演员使用时按无工具回合运行。通知流只消费一次，同时收集取消、用量、最终条目与转录；结构化输出不合规时在同一 thread 修复一次。
@@ -232,12 +232,13 @@ InnerVoice.speak(profile, seat_context_text, about, moment) → str
 
 ## 6. 持久化与接口
 
-- 配置：`agents.loop` 选择 agent loop 的 harness（§3.2；缺省 `pydantic_ai`，未知名字启动即拒绝）。
+- 配置：`agents.loop` 选择 agent loop 的 harness（§3.2；缺省 `pydantic_ai`，未知名字启动即拒绝；设置页存过的全局引擎在启动时覆盖它）。
 - 表：`agent_profiles`（结构与元数据类）、`agent_traces`（缓存与支撑类，`agents.keep_messages` 控制是否保存 `messages_json`，缺省 `true`；`agents.keep_thinking` 控制消息里的思考片段是否保留，缺省 `true`；`context_json` 保存这次调用的上下文构建记录（`TraceContext`：区块、检索与缓存统计，由 rehearsal 从 `HydratedContext` 转换，只有 actor 路径传入）；`fireside agents prune --days N` 清理，省略 `--days` 使用 `agents.trace_retention_days`（缺省 30））。
 - REST（作者权限）：
   - `GET  /channels/{cid}/agents` → 每个角色 / 席位的有效档案（`persisted` 标明是否已写库）
   - `PUT  /channels/{cid}/agents` → upsert 一份档案（`{role, seat_id?, worldview, style, instructions, tools, monologue, max_tool_calls, model?, key_act_model?}`；模型传空串 = 回到跟模板）。返回体带 `effective_model` 与 `effective_system_prompt`（最终提示词，基础指令处为占位）
-  - `GET /agent-loops` → 已登记运行引擎、安装状态与所需 extra
+  - `GET /agent-loops` → 已登记运行引擎、安装状态、所需 extra、就绪探测（`ready` / `auth` / `detail`）与 `active`
+  - `PUT /settings/agent-loop` → 换全局运行引擎（`{loop}`；未安装 → `E_VALIDATION`），返回刷新后的引擎列表
   - `GET /agent-templates`、`PUT /agent-templates/{role}`（部分更新，`loop` 与 `harness` 可配置）、`DELETE /agent-templates/{role}`（回到缺省）；返回体带 `skills_available`
   - 缺省模型：`GET / PUT /settings/model-defaults`（02-llm.md §4.3）
   - `DELETE /channels/{cid}/agents/{profile_id}` → 回到缺省
