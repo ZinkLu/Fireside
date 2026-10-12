@@ -51,6 +51,8 @@ if TYPE_CHECKING:
         MediaGcService,
         MediaRestoreService,
         StylePresetService,
+        VoiceLineService,
+        VoiceProfileService,
     )
     from fireside_memory.application import HydrationService
     from fireside_rehearsal.application import (
@@ -355,6 +357,18 @@ async def style_preset_service(c: Container = Depends(get_container)) -> StylePr
     from fireside_media.application import StylePresetService
 
     return await c.load(StylePresetService)
+
+
+async def voice_profile_service(c: Container = Depends(get_container)) -> VoiceProfileService:
+    from fireside_media.application import VoiceProfileService
+
+    return await c.load(VoiceProfileService)
+
+
+async def voice_line_service(c: Container = Depends(get_container)) -> VoiceLineService:
+    from fireside_media.application import VoiceLineService
+
+    return await c.load(VoiceLineService)
 
 
 async def export_projection_service(c: Container = Depends(get_container)) -> ExportProjectionService:

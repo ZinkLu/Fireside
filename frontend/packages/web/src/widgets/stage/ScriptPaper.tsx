@@ -1,12 +1,13 @@
 import type { Event, ScreenView } from "@fireside/api-client";
 import { actDepthLabel, canSee, terms } from "@fireside/domain";
 import { Action, Button, Collapsible, InnerThought, Narration, PrivateInset, Speech, StageCue } from "@fireside/ui";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { VirtualEvents } from "./VirtualEvents";
 import { createAnnouncementThrottle } from "./announcementThrottle";
 import { useChannelScope } from "../../shared/view/channelScope";
 import { useStoryThemeSurface } from "../../features/themes/useStoryThemeSurface";
+import { ActVoiceActions, ScriptVoiceProvider, VoiceLineControl } from "../voice/ScriptVoice";
 import "../events/events.css";
 
 const SUB_CHANNEL_LABELS: Partial<Record<string, string>> = terms.subChannel;
@@ -96,16 +97,20 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
     element.scrollIntoView({ block: "start" });
     focusedAct.current = focusActId;
   }, [focusActId, screen.acts]);
+  const speakers = useMemo(() => new Map(screen.acts.flatMap((block) => block.events.map((e) => [e.id, e.kind === "speech" && "seat_id" in e.author ? seatName(e.author.seat_id) : terms.narrator] as const))), [screen.acts, seatName]);
+  const speakerOf = useCallback((eventId: string) => speakers.get(eventId) ?? terms.narrator, [speakers]);
   const renderEvent = (event: Event) => {
     const query = new URLSearchParams({ tab: "events", event: event.id, act: event.act_id });
     if (screen.branch_id) query.set("branch", screen.branch_id);
     return <div className={`script-event script-event-${event.kind}`} key={event.id}>
       <EventLine e={event} seatName={seatName} />
+      <VoiceLineControl eventId={event.id} />
       {inspectEvents ? <div className="script-event-detail"><Link className="script-event-detail-link" to={`/channels/${channelId}/world?${query.toString()}`} aria-label={`查看第 ${String(event.seq)} 条事件的详情`}>事件详情</Link></div> : null}
     </div>;
   };
   if (screen.acts.length === 0) return <article ref={surface} className="script-paper script-paper-empty"><h2>稿纸还空着</h2><p>{isAuthor ? "写下第一幕的方向并开幕，演出会逐条落在这张稿纸上。" : "驱动席开幕后，演出会逐条落在这张稿纸上。"}</p></article>;
   return (
+    <ScriptVoiceProvider screen={screen} speakerOf={speakerOf}>
     <article ref={surface} className={`script-paper${inspectEvents ? " is-inspecting" : ""}`} aria-label={terms.paper}>
       <div className="script-live-status" role="status" aria-live="polite" aria-atomic="true">{announcement.channelId === channelId ? announcement.text : ""}</div>
       {screen.acts.map((b, i) => {
@@ -134,7 +139,7 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
           <section className={`script-act${last ? " script-act-current" : ""}`} key={b.act.id} id={`act-${b.act.id}`}>
             {selected ? (
               <>
-                <header className="script-act-header"><h2><span className="script-act-depth">{actDepthLabel(b.act.depth)}</span>{b.act.title ?? "未命名幕"}</h2><div className="script-act-actions"><span className="script-act-status">{b.act.status === "draft" ? "草稿" : "已定稿"}</span>{b.events.length ? <Button className="button-ghost" aria-pressed={inspectEvents} onClick={() => { setInspectEvents(!inspectEvents); }}>{inspectEvents ? "返回阅读" : "查看事件"}</Button> : null}</div></header>
+                <header className="script-act-header"><h2><span className="script-act-depth">{actDepthLabel(b.act.depth)}</span>{b.act.title ?? "未命名幕"}</h2><div className="script-act-actions"><span className="script-act-status">{b.act.status === "draft" ? "草稿" : "已定稿"}</span><ActVoiceActions actId={b.act.id} eventIds={b.events.map((e) => e.id)} />{b.events.length ? <Button className="button-ghost" aria-pressed={inspectEvents} onClick={() => { setInspectEvents(!inspectEvents); }}>{inspectEvents ? "返回阅读" : "查看事件"}</Button> : null}</div></header>
                 {b.act.scene ? <p className="scene-description">{[b.act.scene.time, b.act.scene.place, b.act.scene.setting === "int" ? "室内" : b.act.scene.setting === "ext" ? "室外" : b.act.scene.setting].filter(Boolean).join(" · ")}</p> : null}
                 {body}
               </>
@@ -147,5 +152,6 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
       <div ref={end} />
       {footer}
     </article>
+    </ScriptVoiceProvider>
   );
 }

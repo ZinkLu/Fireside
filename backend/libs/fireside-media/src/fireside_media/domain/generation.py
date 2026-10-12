@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Any, Literal, get_args  # Any：仅开放 JSON 载荷
 
 from fireside_kernel.errors import ErrorCode, PreconditionFailed
-from fireside_kernel.ids import ActId, EntityId, FactId, GenerationId, MediaAssetId, StylePresetId, WorldId
+from fireside_kernel.ids import ActId, ChannelId, EntityId, FactId, GenerationId, MediaAssetId, StylePresetId, WorldId
 
 from fireside_media.domain.binding import Target
 
@@ -21,6 +21,7 @@ IMAGE_PURPOSES: frozenset[str] = frozenset({"portrait", "scene", "cover"})
 AUDIO_PURPOSES: frozenset[str] = frozenset({"bgm", "ambience", "sfx", "voice"})
 
 JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
+GenerationOrigin = Literal["manual", "voice_line"]  # voice_line = 稿纸配音（§4.9），不进生成记录列表
 ACTIVE_STATUSES: frozenset[str] = frozenset({"queued", "running"})
 TERMINAL_STATUSES: frozenset[str] = frozenset({"succeeded", "failed", "cancelled"})
 
@@ -170,6 +171,8 @@ class GenerationJob:
     quote: dict[str, Any] | None = None
     error: JobError | None = None
     title_hint: str = ""
+    channel_id: ChannelId | None = None  # 账本按剧本归因（稿纸配音）
+    origin: GenerationOrigin = "manual"
     created_at: datetime
     updated_at: datetime
     started_at: datetime | None = None
@@ -248,6 +251,8 @@ class GenerationJob:
             "quote": self.quote,
             "error": self.error.to_dict() if self.error else None,
             "title_hint": self.title_hint,
+            "channel_id": self.channel_id,
+            "origin": self.origin,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
             "started_at": self.started_at,
@@ -265,6 +270,7 @@ __all__ = [
     "BindTo",
     "GenPrompt",
     "GenerationJob",
+    "GenerationOrigin",
     "JobError",
     "JobProgress",
     "JobStatus",

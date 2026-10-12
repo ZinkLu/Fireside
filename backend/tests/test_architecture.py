@@ -265,7 +265,15 @@ async def test_tables_are_classified(tmp_path):
         "alembic_version",
         "_purge_worlds",
     }
-    media = {"media_assets", "media_bindings", "media_binding_knowledge", "media_style_presets", "media_generations"}
+    media = {
+        "media_assets",
+        "media_bindings",
+        "media_binding_knowledge",
+        "media_style_presets",
+        "media_generations",
+        "media_voice_profiles",
+        "media_voice_lines",
+    }
     themes = {"theme_templates", "story_themes"}
     classified = assets | structure | metadata | ledger_cache | jobs_access | media | themes
     assert tables - classified == set(), f"unclassified tables: {tables - classified}"

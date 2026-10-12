@@ -22,6 +22,8 @@ from fireside_store.entities.media import (
     MediaBindingKnowledgeEntity,
     MediaGenerationEntity,
     MediaStylePresetEntity,
+    MediaVoiceLineEntity,
+    MediaVoiceProfileEntity,
 )
 from fireside_store.entities.publication import WorkEntity, WorkVersionEntity
 from fireside_store.entities.rehearsal import ActRecordEntity, AdvanceTaskEntity, RunEntity
@@ -79,6 +81,8 @@ __all__ = [
     "MediaBindingKnowledgeEntity",
     "MediaGenerationEntity",
     "MediaStylePresetEntity",
+    "MediaVoiceLineEntity",
+    "MediaVoiceProfileEntity",
     "MonologueCacheEntity",
     "PrincipalEntity",
     "PurgeWorldEntity",

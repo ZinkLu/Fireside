@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
 
-from fireside_mediagen.config import TEST_AUDIO_MODEL, TEST_IMAGE_MODEL, MediagenConfig
+from fireside_mediagen.config import TEST_AUDIO_MODEL, TEST_IMAGE_MODEL, TEST_SPEECH_MODEL, MediagenConfig
 from fireside_mediagen.models.catalog import MediaModelCatalog
 from fireside_mediagen.models.spec import MediaModelSpec
 from fireside_mediagen.purposes import CAPABILITY_OF, MODALITY_OF, MediaPurpose, Modality, as_media_purpose
@@ -68,7 +68,8 @@ class MediaRouter:
         p = as_media_purpose(purpose)
         modality = MODALITY_OF[p]
         if self.policy.test_mode and not (ctx.model_override or "").startswith("test:"):
-            spec = self.catalog.require(TEST_IMAGE_MODEL if modality == Modality.image else TEST_AUDIO_MODEL)
+            test_model = TEST_IMAGE_MODEL if modality == Modality.image else TEST_AUDIO_MODEL
+            spec = self.catalog.require(TEST_SPEECH_MODEL if p == MediaPurpose.voice else test_model)
             logger.debug("media resolve %s → %s (test mode)", p, spec.id)
             return spec
         if ctx.model_override:

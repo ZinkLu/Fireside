@@ -45,6 +45,8 @@ if TYPE_CHECKING:
         SqlMediaAssetRepository,
         SqlMediaBindingRepository,
         SqlStylePresetRepository,
+        SqlVoiceLineRepository,
+        SqlVoiceProfileRepository,
     )
     from fireside_store.repos.memory import SqlFactRetrievalIndex
     from fireside_store.repos.publication import SqlWorkRepository, SqlWorkVersionRepository
@@ -316,6 +318,18 @@ class SqlRepositories:
         from fireside_store.repos.media import SqlGenerationJobRepository
 
         return SqlGenerationJobRepository()
+
+    @cached_property
+    def voice_profiles(self) -> SqlVoiceProfileRepository:
+        from fireside_store.repos.media import SqlVoiceProfileRepository
+
+        return SqlVoiceProfileRepository()
+
+    @cached_property
+    def voice_lines(self) -> SqlVoiceLineRepository:
+        from fireside_store.repos.media import SqlVoiceLineRepository
+
+        return SqlVoiceLineRepository()
 
     # ---- access
     @cached_property

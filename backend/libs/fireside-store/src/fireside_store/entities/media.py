@@ -1,10 +1,22 @@
-"""media 表：media_assets / media_bindings / media_binding_knowledge / media_style_presets / media_generations。"""
+"""media 表：media_assets / media_bindings / media_binding_knowledge / media_style_presets / media_generations /
+media_voice_profiles / media_voice_lines。"""
 
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal, Self
 
-from fireside_kernel.ids import BindingId, EntityId, GenerationId, MediaAssetId, StylePresetId, WorldId
+from fireside_kernel.ids import (
+    ActId,
+    BindingId,
+    ChannelId,
+    EntityId,
+    EventId,
+    GenerationId,
+    MediaAssetId,
+    StylePresetId,
+    VoiceProfileId,
+    WorldId,
+)
 from fireside_media.domain.asset import (
     MediaAsset,
     MediaKind,
@@ -16,6 +28,7 @@ from fireside_media.domain.asset import (
 from fireside_media.domain.binding import MediaBinding, Slot, Target, TargetKind
 from fireside_media.domain.generation import GenerationJob, JobStatus
 from fireside_media.domain.style import StylePreset
+from fireside_media.domain.voice import NARRATOR, VoiceLine, VoiceLineStatus, VoiceProfile
 from fireside_world.domain.model import Knowledge
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -254,6 +267,88 @@ class MediaGenerationEntity(Base):
         )
 
 
+class MediaVoiceProfileEntity(Base):
+    """声线：每个世界的旁白（``target_key = 'narrator'``）与每个人物（``target_key = entity_id``）至多一条。"""
+
+    __tablename__ = "media_voice_profiles"
+    __table_args__ = (
+        CheckConstraint("json_valid(data_json)", name="data_json"),
+        CheckConstraint("target_key = coalesce(entity_id, 'narrator')", name="target_key"),
+        Index("uq_voice_profiles_target", "world_id", "target_key", unique=True),
+    )
+
+    id: Mapped[VoiceProfileId] = mapped_column(primary_key=True)
+    world_id: Mapped[WorldId] = mapped_column(ForeignKey("worlds.id", ondelete="CASCADE"))
+    target_key: Mapped[str]
+    data: Mapped[VoiceProfile] = mapped_column("data_json", JsonOf(VoiceProfile))
+    created_at: Mapped[datetime]
+    updated_at: Mapped[datetime]
+    entity_id: Mapped[EntityId | None] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"), default=None)
+    sample_asset_id: Mapped[MediaAssetId | None] = mapped_column(
+        ForeignKey("media_assets.id", ondelete="SET NULL"), default=None
+    )
+
+    def to_domain(self) -> VoiceProfile:
+        """试听素材以列为准（素材被清除时外键置空）。"""
+        return replace(self.data, sample_asset_id=self.sample_asset_id)
+
+    @classmethod
+    def from_domain(cls, p: VoiceProfile) -> Self:
+        return cls(
+            id=p.id,
+            world_id=p.world_id,
+            target_key=p.entity_id or NARRATOR,
+            data=p,
+            created_at=p.created_at,
+            updated_at=p.updated_at,
+            entity_id=p.entity_id,
+            sample_asset_id=p.sample_asset_id,
+        )
+
+
+class MediaVoiceLineEntity(Base):
+    """一条稿纸记录的配音（1:1 事件）；记录随草稿回滚删除时一并删除。"""
+
+    __tablename__ = "media_voice_lines"
+    __table_args__ = (
+        CheckConstraint("status IN ('idle','queued','running','failed')", name="status"),
+        CheckConstraint("json_valid(data_json)", name="data_json"),
+        Index("idx_voice_lines_channel", "channel_id", "status"),
+        Index("idx_voice_lines_act", "act_id"),
+    )
+
+    event_id: Mapped[EventId] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), primary_key=True)
+    world_id: Mapped[WorldId] = mapped_column(ForeignKey("worlds.id", ondelete="CASCADE"))
+    channel_id: Mapped[ChannelId]
+    act_id: Mapped[ActId]
+    status: Mapped[VoiceLineStatus] = mapped_column(Text)
+    data: Mapped[VoiceLine] = mapped_column("data_json", JsonOf(VoiceLine))
+    created_at: Mapped[datetime]
+    updated_at: Mapped[datetime]
+    asset_id: Mapped[MediaAssetId | None] = mapped_column(
+        ForeignKey("media_assets.id", ondelete="SET NULL"), default=None
+    )
+
+    def to_domain(self) -> VoiceLine:
+        """状态与当前素材以列为准（素材被清除时外键置空）。"""
+        line = replace(self.data, status=self.status, asset_id=self.asset_id)
+        return line if self.asset_id else replace(line, duration_ms=None, signature=None)
+
+    @classmethod
+    def from_domain(cls, line: VoiceLine) -> Self:
+        return cls(
+            event_id=line.event_id,
+            world_id=line.world_id,
+            channel_id=line.channel_id,
+            act_id=line.act_id,
+            status=line.status,
+            data=line,
+            created_at=line.created_at,
+            updated_at=line.updated_at,
+            asset_id=line.asset_id,
+        )
+
+
 __all__ = [
     "MediaAssetData",
     "MediaAssetEntity",
@@ -261,4 +356,6 @@ __all__ = [
     "MediaBindingKnowledgeEntity",
     "MediaGenerationEntity",
     "MediaStylePresetEntity",
+    "MediaVoiceLineEntity",
+    "MediaVoiceProfileEntity",
 ]

@@ -55,7 +55,7 @@ class MediaModelSpec:
     provider: str                    # openai | openrouter | stability | replicate | comfyui:<name> | elevenlabs | test
     modality: Modality
     capabilities: frozenset[str]     # image: text_to_image, image_to_image, inpaint, negative_prompt, seed, transparent
-                                     # audio: text_to_music, text_to_sfx, text_to_speech, duration, seed
+                                     # audio: text_to_music, text_to_sfx, text_to_speech, voice_instructions（接受一段风格说明）, duration, seed
     options: Mapping[str, OptionSpec]# 允许的参数及取值域：size/aspect/quality/n/duration_s/voice_id/format …
     price: PriceRule
     local: bool                      # 本地端点（ComfyUI 等）→ 价格 0
@@ -176,7 +176,7 @@ fireside_mediagen/
 | 适配器 | 模态 | 说明 | 首发 |
 |---|---|---|---|
 | `openai_images` | image | Images API；`size` / `quality` / `n` / 透明背景；密钥复用 `llm` 的 `openai` 条目 | M9 |
-| `openrouter` | image / audio | 图片 `POST /api/v1/images`；语音 `POST /api/v1/audio/speech`，内置 Kokoro 中文声音与 MP3；共用 `OPENROUTER_API_KEY`。图片费用优先 `usage.cost`，语音用响应生成 ID 单次补查 `total_cost`，缺失时保留目录估算 | 已实现 |
+| `openrouter` | image / audio | 图片 `POST /api/v1/images`；语音 `POST /api/v1/audio/speech`，内置 Kokoro 中文声音与 MP3；目录为模型声明了 `speed` / `instructions` 时随请求发送（声线的语速与风格说明）；另登记 `openai/gpt-4o-mini-tts-2025-12-15`（声音 + 语速 + 风格说明，价格未知待回执，**未经真实调用验证**）；共用 `OPENROUTER_API_KEY`。图片费用优先 `usage.cost`，语音用响应生成 ID 单次补查 `total_cost`，缺失时保留目录估算 | 已实现 |
 | `stability` | image | Stable Image 系列 REST；负面描述、种子、image-to-image；`STABILITY_API_KEY` | M9 |
 | `replicate` | image / audio | 通用托管：任意 `owner/model` 作为模型 id；异步预测 + 轮询；用它覆盖 flux 类图像模型与 musicgen / stable-audio 类音乐模型；`REPLICATE_API_TOKEN` | M9 |
 | `comfyui` | image / audio | **本地**：`base_url` + 工作流 JSON 模板（`$FIRESIDE_HOME/comfyui/<name>.json`，模板里以 `{{prompt}}` `{{negative}}` `{{seed}}` `{{width}}` 占位）；`list_models` 列出模板；`local=True`、价格 0；WebSocket / 轮询取结果 | M9 |
@@ -264,9 +264,10 @@ quote(purpose, options, count, ctx):
 
 - **image**：用 Pillow 生成 PNG：背景色 = `sha256(prompt.text) % 360` 的色相，中央绘制 `purpose` 与提示词前 24 字，尺寸按 `options.size`；同提示同输出（确定性）。
 - **audio**：生成 WAV：正弦波频率 = `220 + sha256(prompt.text) % 440` Hz，时长 = `options.duration_s`（缺省 5 s）。
+- **speech**（`test:speech`，`text_to_speech` + `voice_instructions`；`voice` 枚举、`speed` 0.5–2、`instructions` 文本，按字计价 0）：音高由声音名与风格说明决定、时长 ≈ 字数 / 6 / 语速，按音节起伏——开发环境里能听出角色区别与连播节奏。
 - 用量：`units` 按产出计；`cost = 0`；账本照常记录。
 - 故障注入：复用 `llm.TestProviderControl` 的句柄语义，另加 `MediaTestControl`：`fail_on_call(n)`、`reject_content_on_call(n)`（模拟内容策略拒绝）、`partial_on_call(n, keep)`、`latency_ms(x)`、`forbid_all_calls()`。
-- 通过 `FIRESIDE_MODEL=test` 一并启用（`16-cli-and-samples.md §4.3`）；`purpose_model` 全部指向 `test:image` / `test:audio`。
+- 通过 `FIRESIDE_MODEL=test` 一并启用（`16-cli-and-samples.md §4.3`）；`purpose_model` 全部指向 `test:image` / `test:audio`，配音（`voice`）指向 `test:speech`。
 
 ### 4.9 密钥与脱敏
 

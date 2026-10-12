@@ -40,6 +40,7 @@ MediaAssetId = NewType("MediaAssetId", str)
 BindingId = NewType("BindingId", str)
 StylePresetId = NewType("StylePresetId", str)
 GenerationId = NewType("GenerationId", str)
+VoiceProfileId = NewType("VoiceProfileId", str)
 TaskId = NewType("TaskId", str)
 AgentProfileId = NewType("AgentProfileId", str)
 AgentTraceId = NewType("AgentTraceId", str)
@@ -83,6 +84,7 @@ PREFIXES: Final[dict[str, str]] = {
     "wrk": "Work",
     "wvr": "WorkVersion",
     "gen": "GenerationJob",
+    "vox": "VoiceProfile",
     "tsk": "Task",
     "agp": "AgentProfile",
     "agt": "AgentTrace",
@@ -253,6 +255,10 @@ def new_style_preset_id() -> StylePresetId:
 
 def new_generation_id() -> GenerationId:
     return GenerationId(new_id("gen"))
+
+
+def new_voice_profile_id() -> VoiceProfileId:
+    return VoiceProfileId(new_id("vox"))
 
 
 def new_task_id() -> TaskId:

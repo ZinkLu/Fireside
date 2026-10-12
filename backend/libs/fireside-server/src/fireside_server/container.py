@@ -22,8 +22,8 @@ from typing import TYPE_CHECKING, cast
 from fireside_ioc import ApplicationContainer, BaseService
 from fireside_kernel.clock import Clock, SystemClock
 from fireside_kernel.errors import DomainError, ErrorCode
-from fireside_kernel.events import ActCommitted, ActOpened, DomainEvent, InProcessEventBus
-from fireside_kernel.ids import ActId, GenerationId, ImportId, SeatId
+from fireside_kernel.events import ActCommitted, ActOpened, DomainEvent, EventAppended, InProcessEventBus
+from fireside_kernel.ids import ActId, ChannelId, EventId, GenerationId, ImportId, SeatId
 from fireside_llm import CallContext, Gateway, SecretsStore, build_gateway
 from fireside_mediagen import build_media_gateway
 from fireside_rehearsal.domain.model import ActRecord, Direction
@@ -138,6 +138,10 @@ class Container(ApplicationContainer):
 
         # ---- 任务与推送
         self.runner = TaskRunner(max_concurrency=config.server.tasks.max_workers)
+        # 稿纸配音：每个剧本至多一个配音任务；任务在跑时新排队的由它接着做（_voice_dirty 防丢）
+        self._voice_workers: set[ChannelId] = set()
+        self._voice_dirty: set[ChannelId] = set()
+        self._voice_auto_pending: dict[ChannelId, list[EventId]] = {}
         sse = config.server.sse
         self.broadcaster = Broadcaster(
             ring_size=sse.ring_size,
@@ -149,6 +153,7 @@ class Container(ApplicationContainer):
         self.broadcaster.mapper = SseMapper(self.repos, self.broadcaster, self._media_common).map
         self.bus.subscribe(DomainEvent, self.broadcaster.on_domain_event)
         self.bus.subscribe(ActOpened, self._on_act_opened)
+        self.bus.subscribe(EventAppended, self._on_event_appended)
         self.claim_limiter = RateLimiter(config.server.claim_rate_per_minute)
 
         self._install_bindings()
@@ -398,7 +403,7 @@ class Container(ApplicationContainer):
         """启动恢复（AC-STO-06）：run 回滚 + E_INTERRUPTED；导出 / 导入 / 素材作业标记失败或续跑。"""
         from fireside_export.application import ExportService
         from fireside_import.application import ImportRunnerService
-        from fireside_media.application import GenerationService
+        from fireside_media.application import GenerationService, VoiceLineService
         from fireside_rehearsal.application import RunService
 
         report: dict[str, Sequence[str]] = {}
@@ -409,6 +414,11 @@ class Container(ApplicationContainer):
                 report["generations"] = list(await (await self.load(GenerationService)).recover_interrupted())
         except Exception:  # noqa: BLE001
             logger.warning("media recovery failed", exc_info=True)
+        try:
+            async with transaction_scope():
+                report["voice_lines"] = list(await (await self.load(VoiceLineService)).recover_interrupted())
+        except Exception:  # noqa: BLE001
+            logger.warning("voice line recovery failed", exc_info=True)
         try:
             async with transaction_scope():
                 report["exports"] = list(await (await self.load(ExportService)).interrupt_unfinished())
@@ -488,6 +498,69 @@ class Container(ApplicationContainer):
             return await (await self.load(GenerationService)).run_generation(job_id=job_id)
 
         self.runner.submit("generation", job, ref_type="generation", ref_id=job_id)
+
+    def submit_voice_lines(self, channel_id: ChannelId) -> None:
+        """启动这个剧本的配音任务：逐条配完排队中的记录。已有任务在跑时只做标记，由它接着配新排的。"""
+        if channel_id in self._voice_workers:
+            self._voice_dirty.add(channel_id)
+            return
+        self._voice_workers.add(channel_id)
+
+        async def job() -> int:
+            from fireside_media.application import VoiceLineService
+
+            done = 0
+            try:
+                lines = await self.load(VoiceLineService)
+                while True:
+                    while await lines.run_next(channel_id):
+                        done += 1
+                    if channel_id not in self._voice_dirty:
+                        return done
+                    self._voice_dirty.discard(channel_id)
+            finally:
+                # 与上面最后一次"队列已空"判断之间没有 await：之后排队的会另起任务
+                self._voice_workers.discard(channel_id)
+                self._voice_dirty.discard(channel_id)
+                logger.info("voice worker finished channel=%s lines=%d", channel_id, done)
+
+        self.runner.submit("voice", job, ref_type="channel", ref_id=f"voice:{channel_id}")
+
+    def _on_event_appended(self, evt: EventAppended) -> None:
+        """自动配音（剧本设置 ``voice.auto``）：新的旁白、台词与动作落到稿纸后排队配音。同剧本的新记录攒成一批处理。"""
+        from fireside_media.domain.voice import VOICED_EVENT_KINDS
+
+        if evt.kind not in VOICED_EVENT_KINDS:
+            return
+        pending = self._voice_auto_pending.setdefault(evt.channel_id, [])
+        pending.append(evt.event_id)
+        if len(pending) > 1:  # 已有一次批处理在路上
+            return
+        channel_id = evt.channel_id
+
+        async def job() -> int:
+            from fireside_media.application import VoiceLineService
+
+            event_ids = self._voice_auto_pending.pop(channel_id, [])
+            channel = await self.repos.channels.get(channel_id)
+            if channel is None or not channel.settings.voice.auto or not event_ids:
+                return 0
+            try:
+                async with transaction_scope():
+                    result = await (await self.load(VoiceLineService)).enqueue(
+                        channel_id,
+                        event_ids=event_ids,
+                        mode="missing",
+                        generation_enabled=self.config.policy.media_generation_enabled,
+                    )
+            except DomainError as exc:
+                logger.warning("auto voice skipped channel=%s: %s %s", channel_id, exc.code, exc.message)
+                return 0
+            if result.queued:
+                self.submit_voice_lines(channel_id)
+            return len(result.queued)
+
+        self.runner.submit("voice-auto", job, ref_type="channel", ref_id=f"voice-auto:{channel_id}")
 
     def submit_import(self, job_id: ImportId, kind: str) -> None:
         async def job() -> object:

@@ -76,6 +76,7 @@ flowchart LR
 | `thm` | ThemeTemplate | `aus` | AuthoringSession |
 | `aum` | AuthoringMessage | `aup` | AuthoringProposal |
 | `wrk` | Work（作品） | `wvr` | WorkVersion（固定版本） |
+| `vox` | VoiceProfile（声线） | | |
 
 作品与版本由 export 上下文管理，模型、快照和取用约束见 `30-contracts/05-publications.md`。
 
@@ -265,6 +266,7 @@ fact 不可变；"不再生效"用独立记录表达（ADR-0001）。
 | `semantic_conflicts` | false | 是否启用语义冲突检测（Q-007） |
 | `adjudication` | `{reveal: outcome, rules_engine: generic_d20}` | `reveal ∈ {outcome, numbers}` 决定结果句是否带骰值；`rules_engine` 选择规则引擎（TRPG） |
 | `degraded_summary` | `{cue_on_failure: first}` | 分类器失败时神态词取词表首项还是省略 |
+| `voice` | `{auto: false}` | 新的旁白、台词与动作落到稿纸后自动配音（`19-media.md §4.9`）|
 
 ## 5. timeline 上下文
 
@@ -439,7 +441,7 @@ fact 不可变；"不再生效"用独立记录表达（ADR-0001）。
 | `access` | `Principal { id, kind: owner \| guest, display_name, avatar_ref: med_…? }`（头像是 `world_id = null` 的全局素材）、`Invite { id, channel_id, seat_id, token_hash, expires_at, claimed_by? }`、`Session { token_hash, principal_id, bound_seat_id?, expires_at }` | 客人只能以其席位为 `as_seat` 读 |
 | `export` | `ExportJob { id, kind: module \| script, target: {world_id} \| {branch_id}, format, options, status, artifact_ref }` | 交换文档结构见 `30-contracts/03` |
 | `import` | `ImportJob { id, kind: module \| rulebook \| script, source, status, world_id?, stats }`、`ImportItem { id, job_id, payload: Entity \| Fact, status: proposed \| accepted \| rejected \| conflicted }` | 规则书导入走批量审阅 |
-| `media` | `MediaAsset { id, world_id?, kind: image \| audio, role: portrait \| scene \| cover \| bgm \| ambience \| sfx \| voice \| reference \| other, blob_ref(sha256), mime, size_bytes, width?, height?, duration_ms?, title, caption?, tags[], provenance: {kind: uploaded \| generated \| imported \| sample, generation_id?, model?, prompt_snapshot?, import_job_id?, origin?, license_note?}, status }`、`MediaBinding { id, asset_id, target: {kind: world \| entity \| channel \| act \| fact, id}, slot: cover \| scene \| bgm \| ambience \| gallery \| illustration, knowledge?: {scope, known_by}（语义 = Fact.knowledge；fact 目标继承），sort_order }`、`StylePreset { id, world_id, name, prompt_prefix, prompt_suffix, negative?, model?, options, reference_asset_ids[], is_default }`、`GenerationJob { id, world_id, purpose, prompt, draft?, style_preset_id?, model?, options, count, bind_to?, status: queued \| running \| succeeded \| failed \| cancelled, progress, output_asset_ids[], usage?, quote, error? }` | 素材是**附件**不是资产（INV-4）；出处不可变；可见性按绑定的 `knowledge` 裁决，与 fact 同一谓词（`19-media.md §4.6`）|
+| `media` | `MediaAsset { id, world_id?, kind: image \| audio, role: portrait \| scene \| cover \| bgm \| ambience \| sfx \| voice \| reference \| other, blob_ref(sha256), mime, size_bytes, width?, height?, duration_ms?, title, caption?, tags[], provenance: {kind: uploaded \| generated \| imported \| sample, generation_id?, model?, prompt_snapshot?, import_job_id?, origin?, license_note?}, status }`、`MediaBinding { id, asset_id, target: {kind: world \| entity \| channel \| act \| fact, id}, slot: cover \| scene \| bgm \| ambience \| gallery \| illustration, knowledge?: {scope, known_by}（语义 = Fact.knowledge；fact 目标继承），sort_order }`、`StylePreset { id, world_id, name, prompt_prefix, prompt_suffix, negative?, model?, options, reference_asset_ids[], is_default }`、`GenerationJob { id, world_id, purpose, prompt, draft?, style_preset_id?, model?, options, count, bind_to?, status: queued \| running \| succeeded \| failed \| cancelled, progress, output_asset_ids[], usage?, quote, error? }` | 素材是**附件**不是资产（INV-4）；出处不可变；可见性按绑定的 `knowledge` 裁决，与 fact 同一谓词（`19-media.md §4.6`）。另有 `VoiceProfile { id: vox_, world_id, entity_id?（空=旁白）, model?, options, sample_text, sample_asset_id? }` 与 `VoiceLine { event_id, speaker_entity_id?, status, asset_id?, signature? }`：配音的可见性跟那条记录的受众快照走（§4.9）|
 | `mediagen` | `MediaModelSpec { id, provider, modality: image \| audio, capabilities, options, price: {unit: image \| second \| character \| request, usd_micros_per_unit?, by_option}, local, max_count }`、`MediaQuote { lines: [{purpose, model, count, unit, units, est_usd_micros, cost_unknown}], total_usd_micros, cost_unknown }` | 账本记录复用 `llm.UsageRecord`（`modality` / `units` / `job_id` / `world_id` 字段）|
 
 ## 10. 结构化三元组与受控词表

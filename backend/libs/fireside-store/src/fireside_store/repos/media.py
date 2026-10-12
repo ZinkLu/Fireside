@@ -1,5 +1,5 @@
 """media 仓储（ORM）：media_assets / media_bindings / media_binding_knowledge / media_style_presets /
-media_generations。
+media_generations / media_voice_profiles / media_voice_lines。
 
 出处与内容列（blob_ref / mime / size_bytes / kind / prov_kind / prov_json / world_id）由触发器
 ``trg_media_assets_bu_provenance`` 守护（改 → ``E_IMMUTABLE``）；可变元数据在 ``data_json``。
@@ -18,10 +18,12 @@ from fireside_kernel.ids import (
     BindingId,
     ChannelId,
     EntityId,
+    EventId,
     FactId,
     GenerationId,
     MediaAssetId,
     StylePresetId,
+    VoiceProfileId,
     WorldId,
 )
 from fireside_kernel.paging import Page, decode_cursor, paginate
@@ -31,10 +33,12 @@ from fireside_media.domain.generation import ACTIVE_STATUSES, GenerationJob
 from fireside_media.domain.policy import EXT_OF_MIME
 from fireside_media.domain.style import StylePreset
 from fireside_media.domain.transfer import ExportAsset, ExportBinding, ExportProvenance
+from fireside_media.domain.voice import NARRATOR, VoiceLine, VoiceProfile
 from fireside_world.domain.model import Knowledge
 from sqlalchemy import ColumnElement, Select, and_, delete, exists, func, insert, literal_column, or_, select, update
 
 from fireside_store.entities.access import PrincipalEntity
+from fireside_store.entities.channel import EventEntity
 from fireside_store.entities.media import (
     MediaAssetData,
     MediaAssetEntity,
@@ -42,6 +46,8 @@ from fireside_store.entities.media import (
     MediaBindingKnowledgeEntity,
     MediaGenerationEntity,
     MediaStylePresetEntity,
+    MediaVoiceLineEntity,
+    MediaVoiceProfileEntity,
 )
 from fireside_store.entities.world import EntityEntity, FactEntity
 from fireside_store.orm.repository import BaseEntityRepository
@@ -64,6 +70,8 @@ _B = MediaBindingEntity
 _K = MediaBindingKnowledgeEntity
 _S = MediaStylePresetEntity
 _G = MediaGenerationEntity
+_VP = MediaVoiceProfileEntity
+_VL = MediaVoiceLineEntity
 
 EXPORT_INCLUDE = ("none", "uploaded_only", "all")
 _CLEARABLE = frozenset({"caption", "license_note"})
@@ -475,6 +483,12 @@ class SqlStylePresetRepository(BaseEntityRepository[MediaStylePresetEntity]):
 
 
 # ====================================================================== generation jobs
+def _manual_generation() -> ColumnElement[bool]:
+    """素材面板发起的作业（稿纸配音的作业 ``origin = voice_line`` 不进生成记录列表；旧行无此键）。"""
+    origin = func.json_extract(literal_column("media_generations.data_json"), "$.origin")
+    return or_(origin.is_(None), origin != "voice_line")
+
+
 class SqlGenerationJobRepository(BaseEntityRepository[MediaGenerationEntity]):
     async def _jobs(
         self, *conds: ColumnElement[bool], limit: int | None = None, newest_first: bool = False
@@ -502,8 +516,11 @@ class SqlGenerationJobRepository(BaseEntityRepository[MediaGenerationEntity]):
         )
 
     async def active_count(self, world_id: WorldId) -> int:
+        """世界的活动作业数；稿纸配音的作业按剧本逐条串行，不占这个上限。"""
         rows = await self._execute(
-            select(func.count()).where(_G.world_id == world_id, _G.status.in_(sorted(ACTIVE_STATUSES)))
+            select(func.count()).where(
+                _G.world_id == world_id, _G.status.in_(sorted(ACTIVE_STATUSES)), _manual_generation()
+            )
         )
         return rows.scalar_one()
 
@@ -514,7 +531,7 @@ class SqlGenerationJobRepository(BaseEntityRepository[MediaGenerationEntity]):
     async def list(
         self, world_id: WorldId, *, status: str | None = None, cursor: str | None = None, limit: int = 50
     ) -> Page[GenerationJob]:
-        conds: list[ColumnElement[bool]] = [_G.world_id == world_id]
+        conds: list[ColumnElement[bool]] = [_G.world_id == world_id, _manual_generation()]
         if status:
             conds.append(_G.status == status)
         after = decode_cursor(cursor, "gen")
@@ -524,9 +541,95 @@ class SqlGenerationJobRepository(BaseEntityRepository[MediaGenerationEntity]):
         return paginate(items, limit, _job_id)
 
 
+# ====================================================================== voice profiles
+class SqlVoiceProfileRepository(BaseEntityRepository[MediaVoiceProfileEntity]):
+    async def _profiles(self, *conds: ColumnElement[bool]) -> list[VoiceProfile]:
+        rows = await self._execute(
+            select(_VP).where(*conds).order_by(_VP.created_at, _VP.id).execution_options(populate_existing=True)
+        )
+        return [e.to_domain() for e in rows.scalars()]
+
+    async def get(self, profile_id: VoiceProfileId) -> VoiceProfile | None:
+        found = await self._profiles(_VP.id == profile_id)
+        return found[0] if found else None
+
+    async def for_target(self, world_id: WorldId, entity_id: EntityId | None) -> VoiceProfile | None:
+        found = await self._profiles(_VP.world_id == world_id, _VP.target_key == (entity_id or NARRATOR))
+        return found[0] if found else None
+
+    async def save(self, p: VoiceProfile) -> None:
+        if await self._get_entity(p.id) is None:
+            await self._add_entity(MediaVoiceProfileEntity.from_domain(p))
+            logger.debug("voice profile row inserted id=%s world=%s", p.id, p.world_id)
+            return
+        await self._execute(
+            update(_VP)
+            .where(_VP.id == p.id)
+            .values(data=p, sample_asset_id=p.sample_asset_id, updated_at=p.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+
+    async def delete(self, profile_id: VoiceProfileId) -> None:
+        await self._delete_by_id(profile_id)
+
+    # 放在类末尾：方法名 ``list`` 会遮住类体里后续注解中的内置 ``list``
+    async def list(self, world_id: WorldId) -> list[VoiceProfile]:
+        return await self._profiles(_VP.world_id == world_id)
+
+
+# ====================================================================== voice lines
+class SqlVoiceLineRepository(BaseEntityRepository[MediaVoiceLineEntity]):
+    async def _lines(self, stmt: Select[MediaVoiceLineEntity]) -> list[VoiceLine]:
+        rows = await self._execute(stmt.execution_options(populate_existing=True))
+        return [e.to_domain() for e in rows.scalars()]
+
+    async def get(self, event_id: EventId) -> VoiceLine | None:
+        found = await self._lines(select(_VL).where(_VL.event_id == event_id))
+        return found[0] if found else None
+
+    async def by_events(self, event_ids: Iterable[EventId]) -> dict[EventId, VoiceLine]:
+        ids = list(dict.fromkeys(event_ids))
+        if not ids:
+            return {}
+        return {line.event_id: line for line in await self._lines(select(_VL).where(_VL.event_id.in_(ids)))}
+
+    async def save(self, line: VoiceLine) -> None:
+        if await self._get_entity(line.event_id) is None:
+            await self._add_entity(MediaVoiceLineEntity.from_domain(line))
+            return
+        await self._execute(
+            update(_VL)
+            .where(_VL.event_id == line.event_id)
+            .values(status=line.status, data=line, asset_id=line.asset_id, updated_at=line.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+
+    async def next_queued(self, channel_id: ChannelId) -> VoiceLine | None:
+        found = await self._lines(
+            select(_VL)
+            .join(EventEntity, EventEntity.id == _VL.event_id)
+            .where(_VL.channel_id == channel_id, _VL.status == "queued")
+            .order_by(_VL.act_id, EventEntity.seq)
+            .limit(1)
+        )
+        return found[0] if found else None
+
+    async def by_status(self, statuses: Iterable[str], *, channel_id: ChannelId | None = None) -> list[VoiceLine]:
+        conds: list[ColumnElement[bool]] = [_VL.status.in_(sorted(set(statuses)))]
+        if channel_id is not None:
+            conds.append(_VL.channel_id == channel_id)
+        return await self._lines(select(_VL).where(*conds).order_by(_VL.act_id, _VL.event_id))
+
+    async def channels_with_queued(self) -> list[ChannelId]:
+        rows = await self._execute(select(_VL.channel_id).where(_VL.status == "queued").distinct())
+        return [ChannelId(r) for r in rows.scalars()]
+
+
 __all__ = [
     "SqlGenerationJobRepository",
     "SqlMediaAssetRepository",
     "SqlMediaBindingRepository",
     "SqlStylePresetRepository",
+    "SqlVoiceLineRepository",
+    "SqlVoiceProfileRepository",
 ]

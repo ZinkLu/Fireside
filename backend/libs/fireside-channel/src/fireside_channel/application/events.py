@@ -221,6 +221,7 @@ class ChannelEventService(BaseService):
                 sub_channel_id=sub_channel_id,
                 audience_seat_ids=aud,
                 run_id=run_id,
+                kind=kind,
             )
         )
         logger.info(

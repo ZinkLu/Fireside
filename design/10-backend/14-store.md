@@ -203,6 +203,8 @@ PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY;   PRAGMA recursive_trigg
 | `media_binding_knowledge` | `binding_id → media_bindings CASCADE`，`entity_id → entities`，PK。与 `fact_knowledge` 同形，供 `MediaVisibilityQuery` join |
 | `media_style_presets` | `id*`，`world_id → worlds CASCADE`，`name NOT NULL`，`prompt_prefix DEFAULT ''`，`prompt_suffix DEFAULT ''`，`negative`，`model`，`options_json DEFAULT '{}'`，`reference_asset_ids_json DEFAULT '[]'`，`is_default INTEGER NOT NULL DEFAULT 0`，`created_at`，`updated_at`。**部分唯一** `UNIQUE(world_id) WHERE is_default=1` |
 | `media_generations` | `id*`，`world_id → worlds CASCADE`，`purpose CHECK IN ('portrait','scene','cover','bgm','ambience','sfx','voice')`，`prompt_json NOT NULL`，`draft_json`，`style_preset_id → media_style_presets NULL`，`model`，`options_json DEFAULT '{}'`，`count INTEGER NOT NULL DEFAULT 1`，`bind_to_json`，`status CHECK IN ('queued','running','succeeded','failed','cancelled')`，`progress_json`，`output_asset_ids_json DEFAULT '[]'`，`usage_json`，`quote_json NOT NULL`，`error_json`，`created_at`，`started_at`，`ended_at`。idx `(world_id, status)`，`(world_id, created_at)` |
+| `media_voice_profiles` | `id*`，`world_id → worlds CASCADE`，`target_key NOT NULL`（= `coalesce(entity_id, 'narrator')`，CHECK），`entity_id → entities CASCADE NULL`，`sample_asset_id → media_assets SET NULL`，`data_json`，`created_at`，`updated_at`。**唯一** `(world_id, target_key)`（迁移 0008）|
+| `media_voice_lines` | `event_id* → events CASCADE`（草稿回滚删记录时随之删除），`world_id → worlds CASCADE`，`channel_id`，`act_id`，`status CHECK IN ('idle','queued','running','failed')`，`asset_id → media_assets SET NULL`，`data_json`，`created_at`，`updated_at`。idx `(channel_id, status)`，`(act_id)`（迁移 0008）|
 
 **作业 / 访问**
 

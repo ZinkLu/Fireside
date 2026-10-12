@@ -257,7 +257,36 @@
 { id, world_id, purpose, prompt, draft?, style_preset_id?, model?, options, count, bind_to?,
   status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled',
   progress: { stage, done, total }, output_asset_ids: string[], usage?: { units, unit, cost_usd_micros, cost_unknown, model, latency_ms },
-  quote: MediaQuote, error?: { code, reason?, message }, created_at, started_at?, ended_at? }
+  quote: MediaQuote, error?: { code, reason?, message }, title_hint, channel_id?, origin: 'manual' | 'voice_line',
+  created_at, started_at?, ended_at? }
+```
+
+`GET /worlds/{id}/media/generations` 只列 `origin = manual` 的作业（稿纸配音的作业不进这个列表）。
+
+## 14a. 声线与稿纸配音（`10-backend/19-media.md §2.7 / §2.8 / §4.9`）
+
+| 方法 | 路径 | 说明 | 返回 |
+|---|---|---|---|
+| GET | `/worlds/{id}/voice-profiles` | 作者 | → `VoiceProfile[]` |
+| PUT | `/worlds/{id}/voice-profiles` | 写入或覆盖一个目标的声线 `{entity_id?: null=旁白, model?, options?, sample_text?, sample_asset_id?}`；人物须是本世界的人物 → 否则 `400` | → `VoiceProfile` |
+| DELETE | `/voice-profiles/{id}` | | `204` |
+| GET | `/channels/{id}/voice-lines` | `?act_ids=…`（可重复，≤100）；角色视图只含受众里有该席位的记录 | → `VoiceLine[]` |
+| POST | `/channels/{id}/voice-lines` | 作者；`{event_ids?: [], act_ids?: [], mode: 'missing' \| 'stale' \| 'all', dry_run?: false}`；`dry_run` 只报价；策略关闭 → `403 E_MEDIA_POLICY` | → `200 VoiceQuote` 或 `202 {queued: EventId[], quote: VoiceQuote}` |
+| POST | `/channels/{id}/voice-lines/cancel` | 作者；撤下排队中的（生成中的那句照常完成）| → `{cancelled}` |
+| GET | `/channels/{id}/voice-lines/{event_id}/audio` | 当前配音的音频；角色视图须在该记录的受众里，否则 `404` | 音频字节 |
+
+试听没有专用接口：`POST /worlds/{id}/media/generations {purpose: 'voice', model?, options, prompt: {text}, bind_to?: {entity_id}, title_hint}`。剧本设置 `PUT /channels/{id}/settings` 的 `voice: {auto}` 打开自动配音。
+
+```ts
+// VoiceProfile
+{ id: 'vox_…', world_id, entity_id: EntityId | null, model: string | null, options: Record<string, unknown>,
+  sample_text, sample_asset_id: MediaId | null, created_at, updated_at }
+// VoiceLine（一条可配音记录的状态）
+{ event_id, act_id, speaker_entity_id: EntityId | null, status: 'none' | 'idle' | 'queued' | 'running' | 'failed',
+  has_audio, asset_id: MediaId | null, duration_ms: number | null, stale: boolean, characters: number,
+  error?: { code, reason?, message } | null }
+// VoiceQuote
+{ lines, characters, total_usd_micros, cost_unknown, skipped }
 ```
 
 ## 15. Agent 实例（agents，`10-backend/20-agents.md §6`）

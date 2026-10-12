@@ -11,6 +11,13 @@ from fireside_media.application.gc import GcReport, IntegrityCheck, MediaGcServi
 from fireside_media.application.generate import GenerationService
 from fireside_media.application.restore import MediaRestoreService
 from fireside_media.application.style import StylePresetService
+from fireside_media.application.voice import (
+    VoiceEnqueueResult,
+    VoiceLineService,
+    VoiceLineView,
+    VoiceProfileService,
+    VoiceQuote,
+)
 
 __all__ = [
     "AUTHOR_VIEW",
@@ -29,4 +36,9 @@ __all__ = [
     "PolishedPrompt",
     "StylePresetService",
     "UploadResult",
+    "VoiceEnqueueResult",
+    "VoiceLineService",
+    "VoiceLineView",
+    "VoiceProfileService",
+    "VoiceQuote",
 ]

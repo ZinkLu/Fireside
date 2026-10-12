@@ -15,17 +15,18 @@ import { EntitiesPanel } from "../widgets/EntitiesPanel";
 import { FactsPanel } from "../widgets/FactsPanel";
 import { GraphPanel } from "../widgets/GraphPanel";
 import { MediaPanel } from "../widgets/MediaPanel";
+import { VoicesPanel } from "../widgets/VoicesPanel";
 import { WorldBuilder } from "../features/authoring/WorldBuilder";
 import { useAuthoring } from "../features/authoring/context";
 import "../widgets/world-experience.css";
 import "../widgets/wiki/wiki.css";
 import "./world-page.css";
 
-type Tab = "build" | "entities" | "facts" | "graph" | "media";
+type Tab = "build" | "entities" | "facts" | "graph" | "media" | "voices";
 const TABS: { key: Tab; label: string }[] = [
   { key: "entities", label: "人物与事物" }, { key: "facts", label: "基础设定" },
   { key: "graph", label: "关系图谱" }, { key: "media", label: "素材与画风" },
-  { key: "build", label: "起草与提案" },
+  { key: "voices", label: "声线" }, { key: "build", label: "起草与提案" },
 ];
 
 function WorldHeader({ worldId }: { worldId: string }) {
@@ -90,6 +91,7 @@ export function WorldPage() {
       </> : null}
       {tab === "graph" ? <GraphPanel worldId={worldId} branch={null} asSeat="author" /> : null}
       {tab === "media" ? <MediaPanel worldId={worldId} /> : null}
+      {tab === "voices" ? <VoicesPanel key={worldId} worldId={worldId} /> : null}
     </Tabs>
   </main>;
 }

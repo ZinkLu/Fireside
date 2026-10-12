@@ -24,6 +24,11 @@ from fireside_media.application import (
     PolishedPrompt,
     StylePresetService,
     UploadResult,
+    VoiceEnqueueResult,
+    VoiceLineService,
+    VoiceLineView,
+    VoiceProfileService,
+    VoiceQuote,
 )
 from fireside_media.config import MediaConfig
 from fireside_media.domain.asset import MediaAsset, MediaProvenance, PromptSnapshot, References, asset_to_dict
@@ -35,6 +40,7 @@ from fireside_media.domain.prompt import ComposeSource, PromptComposer, SceneCon
 from fireside_media.domain.style import StylePreset
 from fireside_media.domain.transfer import ExportAsset, ExportBinding, ExportProvenance
 from fireside_media.domain.visibility import ResolvedSlot, SlotView, resolve_slot, visible_asset_ids
+from fireside_media.domain.voice import ScriptLine, VoiceLine, VoiceProfile, VoiceSettings, line_text
 
 __all__ = [
     "AUTHOR_VIEW",
@@ -72,13 +78,23 @@ __all__ = [
     "References",
     "ResolvedSlot",
     "SceneContext",
+    "ScriptLine",
     "SlotRule",
     "SlotView",
     "StylePreset",
     "StylePresetService",
     "Target",
     "UploadResult",
+    "VoiceEnqueueResult",
+    "VoiceLine",
+    "VoiceLineService",
+    "VoiceLineView",
+    "VoiceProfile",
+    "VoiceProfileService",
+    "VoiceQuote",
+    "VoiceSettings",
     "asset_to_dict",
+    "line_text",
     "resolve_slot",
     "sniff_mime",
     "visible_asset_ids",

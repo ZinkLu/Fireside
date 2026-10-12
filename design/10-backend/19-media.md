@@ -12,6 +12,7 @@
 - `MediaBinding`：素材 ↔ 目标（世界 / 实体 / 剧本 / 幕）× 槽位（封面 / 场景 / 配乐 / 环境音 / 图集）
 - `StylePreset`：世界级画风（提示词前后缀、负面描述、钉定模型、参考图），保证同一世界的产出风格一致
 - `GenerationJob`：从设定组装描述（`PromptComposer`，纯函数；可选一次文本模型润色）→ 报价 → 调 `mediagen` → 产物落 `BlobStore` → 建资产 → 可选自动绑定
+- `VoiceProfile` 与 `VoiceLine`：世界的旁白声线 / 人物声线，以及给稿纸上的旁白、台词、动作配音（§2.7、§2.8、§4.9）
 - 素材内容的读取（含缩略图 / 转码等**派生变体**）与角色视图下的可见性裁决
 - 引用检查（`E_MEDIA_IN_USE`）、孤儿清理（`gc`）、完整性检查（`doctor`）
 
@@ -129,6 +130,8 @@
 
 状态机：`queued → running → succeeded | failed | cancelled`；进程重启时 `queued / running → failed(E_INTERRUPTED)`（`14-store.md §4.11`）。
 
+`GenerationJob` 另有两个可选字段：`channel_id`（账本按剧本归因，稿纸配音时填）与 `origin: manual | voice_line`（`voice_line` = 稿纸配音建的作业：不进素材面板的生成记录列表，也不占世界的活动作业上限，见 §4.9）。
+
 ### 2.5 PromptDraft（值对象，不持久化除非进入 job）
 
 `PromptDraft { text, negative, sources: {entity_ids[], fact_ids[], act_id?}, style_preset_id?, polished: bool, llm_calls: int }`
@@ -158,6 +161,42 @@ class BlobStore(Protocol):
 ```
 
 为什么内容寻址（D-043）：同一张图上传两次只存一份；导出 / 导入靠 sha256 判重；`doctor` 能校验完整性；引用计数不需要存，扫表即可。
+
+### 2.7 VoiceProfile（声线）
+
+一个声音的设定：世界的**旁白**（`entity_id = null`）或一个**人物**（`kind = character`）。每个世界每个目标至多一条（`UNIQUE(world_id, target_key)`，`target_key = entity_id ?? 'narrator'`）。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | `vox_…` | |
+| `world_id` | | |
+| `entity_id` | `ent_…`? | 空 = 旁白 |
+| `model` | str? | 用哪个来配（`MediaCallContext.model_override`）；空 = 按 `voice` 用途的路由 |
+| `options` | dict | 模型参数：`voice` / `voice_id` / `speed` / `instructions`……键与取值域由模型目录的 `OptionSpec` 声明，配音时由网关 `validate_options` 校验（裁掉不支持的键、越界报错）|
+| `sample_text` | str | 试听台词 |
+| `sample_asset_id` | `med_…`? | 采用的试听音频（`role = voice`）；素材被清除时置空 |
+| `created_at` / `updated_at` | | |
+
+试听不另建实体：就是一次普通生成作业（`purpose = voice`，`bind_to = {entity_id}`，标题"试听 · 名字"），出现在生成记录里、产物进素材库。"采用"= 把那次的 `model / options / sample_text` 与产物 id 写回声线。
+
+### 2.8 VoiceLine（一条记录的配音）
+
+1:1 稿纸记录（`events.id`，记录随草稿回滚被删时级联删除）。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `event_id` | `evt_…` | 主键 |
+| `world_id` / `channel_id` / `act_id` | | |
+| `speaker_entity_id` | `ent_…`? | 谁念；空 = 旁白 |
+| `status` | `idle \| queued \| running \| failed` | 最近一次配音作业的状态；`idle` 不代表有配音 |
+| `asset_id` | `med_…`? | 当前可播放的配音（`role = voice`）；重配期间旧配音仍可播放；素材被清除时置空 |
+| `duration_ms` | int? | |
+| `signature` | str? | 当前配音的设定摘要 `sha256(model, options, 念的文本)` |
+| `pending_signature` | str? | 正在渲染的设定摘要（成功后转为 `signature`）|
+| `generation_id` | `gen_…`? | 最近一次作业 |
+| `error` | `{code, reason?, message}`? | `failed` 时 |
+
+**过期**：记录不可变，所以"这句的声音还对不对"只取决于声线：`signature ≠` 按现在的声线算出的摘要 → 过期（界面"声线改过"）。不存过期标记，每次读取现算。
 
 ## 3. 端口
 
@@ -228,6 +267,11 @@ class Clock / EventCollector                            # kernel
 | `CancelGeneration(job_id)` | 取消任务；`cancelled` |
 | `GcBlobs(dry_run) -> GcReport` | §4.8 |
 | `IntegrityCheck() -> list[DoctorCheck]` | 抽样校验 sha256、缺失文件计数、孤儿计数 |
+| `VoiceProfileService` | `list / save（按目标覆盖）/ delete`；人物须是本世界的 `character`，试听音频须是本世界的音频 |
+| `VoiceLineService.list_lines(channel_id, act_ids, as_seat?)` | 这些幕里每条可配音记录的状态（`none / idle / queued / running / failed`、有无配音、是否过期、字数）；角色视图只含受众里有自己的记录 |
+| `VoiceLineService.quote_lines / enqueue(channel_id, event_ids? , act_ids?, mode)` | `mode ∈ {missing, stale, all}`：只配没配过的 / 另加过期的 / 全部重配；排队中与生成中的不重复排。报价零模型调用；排队校验 `generation_enabled` |
+| `VoiceLineService.run_next(channel_id)`（后台）| §4.9：一次配一条 |
+| `VoiceLineService.cancel_queued / recover_interrupted / audio_for` | 撤下排队；启动时 `queued / running → failed(E_INTERRUPTED)`；取一条配音的素材（角色视图须在受众里）|
 
 ## 4. 内部结构与算法
 
@@ -366,6 +410,36 @@ gc(dry_run):
 
 不自动跑；`fireside media gc` 手动，或全局设置"数据在哪"里的按钮。`doctor` 只报数不删。
 
+### 4.9 稿纸配音
+
+**念什么、谁念**（纯函数 `line_text`）：
+
+| 记录 | 谁念 | 念的文本 |
+|---|---|---|
+| `narration` | 旁白声线 | 原文 |
+| `speech` | 说话席位上的人物的声线 | 去掉首尾引号与括号里的舞台提示（"「（低声）你来了。」" → "你来了。"）|
+| `action` | 旁白声线 | 主语省略时补上行动者的名字（"推开门。" → "周衡推开门。"）|
+| 其余（内心独白、幕前指令、裁定、桌外、系统、降级摘要）| — | 不配音 |
+
+`director / adjudication / ooc` 子 channel 里的记录一律不配；私聊里的台词照配，可见性跟受众走。没有声线的目标用模型缺省声音；单句上限 2000 字。
+
+**执行**：每个剧本至多一个配音任务（组合根 `Container.submit_voice_lines`；任务在跑时新排队的由它接着配，不丢）。一次 `run_next`：
+
+```
+短写事务：取本剧本最早排队的一条（幕、幕内顺序）→ 按事件现算念的文本与声线
+          → GenerationService.create_voice_line_job（purpose=voice、origin=voice_line、channel_id、不占世界活动作业上限、报价快照）
+          → 该行 queued → running，记 pending_signature
+事务外  ：GenerationService.run_generation（§4.5：调模型、落 blob、建资产、记账本）
+短写事务：成功 → asset_id / duration_ms / signature；失败 → failed + error
+          失败码为 E_PROVIDER_UNAVAILABLE / E_MEDIA_POLICY，或 reason ∈ {auth, missing_key} → 本剧本其余排队的一并失败（不逐条撞墙）
+```
+
+**自动配音**：剧本设置 `ChannelSettings.voice.auto`（缺省关）。组合根订阅 `EventAppended`（已提交；事件带 `kind`，不配音的类型直接跳过），同剧本的新记录攒成一批 `enqueue(mode=missing)` 后启动配音任务。
+
+**可见性（INV-1）**：配音素材不挂绑定（库存素材，`/media/{id}/content` 只有作者看得见）；角色视图经 `GET /channels/{id}/voice-lines/{event_id}/audio` 取，按那条记录的**受众快照**裁决——与稿纸完全一致；不在受众里一律 404（不暴露存在与否）。配音不进 `memory.hydrate()`。
+
+**账本（INV-9）**：每条配音是一次生成作业，`UsageRecord` 带 `job_id`、`world_id`、`channel_id`、`act_id`；顶栏"累计"因此包含本剧本的配音花费。
+
 ## 5. 关键流程
 
 ### 5.1 为人物生成画像
@@ -434,6 +508,11 @@ POST /worlds/{w}/media/bindings {asset_id, target: {kind: act, id}, slot: scene}
 | 画风引用的参考图被清除 | `PurgeAsset` 前置检查含 `style_preset_ids` → `E_MEDIA_IN_USE` |
 | 全局素材（头像）被世界级接口访问 | `world_id` 不匹配 → `E_NOT_FOUND` |
 | `generation_enabled=false` | `CreateGeneration` → `403 E_MEDIA_POLICY`；上传与绑定不受影响；前端隐藏"生成"入口（`GET /settings/policy`）|
+| 配音中的记录随草稿回滚被删 | 配音行级联删除；已生成的音频留在素材库（库存，作者可清理）；费用照记 |
+| 配音时没有钥匙 / 服务不通 | 该句 `failed(E_PROVIDER_UNAVAILABLE)`，本剧本其余排队的一并失败；作者接好服务后"补齐配音" |
+| 声线改了 | 已配的句子不自动重配，标"声线改过"；作者按幕选"补齐，并重配声线改过的" |
+| 配音素材被清除 | 配音行 `asset_id` 置空 → 显示为没配过；声线的试听同理 |
+| 进程重启 | 排队中 / 生成中的配音 → `failed(E_INTERRUPTED)`（不自动续跑，免得重启后悄悄花钱）|
 
 ## 7. 验收与测试
 
@@ -453,4 +532,8 @@ POST /worlds/{w}/media/bindings {asset_id, target: {kind: act, id}, slot: scene}
 | — | `T-MED-10` `resolve_slot`：幕 > 地点 > 剧本 > 世界 的回退链 |
 | — | `T-MED-11` 缩略图：首次生成、二次命中、`clear_derived` 后重算字节一致 |
 | — | `T-MED-12` `generation_enabled=false` → `E_MEDIA_POLICY`；上传照常 |
+| AC-MED-10 | `test_voice_lines.py`：念的文本（台词去引号与舞台提示、动作补主语、独白不配）；台词用说话人声线、旁白与动作用旁白声线；作业 `origin=voice_line` 不进生成记录；账本带 `channel_id / act_id` |
+| AC-MED-11 | 同上：改声线后只有那人的句子过期；`mode=stale` 只排过期的；排队中的不重复排 |
+| AC-MED-12 | `test_voice_lines.py` / `test_voice_api.py`：角色视图的配音列表与音频只含受众里有自己的记录（私聊外的人 404）|
+| AC-MED-13 | 服务不可用时同剧本排队的一并失败、只发 1 次请求；撤下排队；重启标记中断；草稿回滚级联删除配音行；`test_voice_api.py`：自动配音只配打开开关之后的新记录 |
 | 架构 | `fireside_media` 不 import `fireside_store` / `httpx` / `PIL`（探测经端口）；AST 分层检查 |

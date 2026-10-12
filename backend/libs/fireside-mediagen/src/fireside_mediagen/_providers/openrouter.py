@@ -73,7 +73,18 @@ class OpenRouterAdapter(OpenRouterImagesAdapter):
         if options.get("response_format", "mp3") != "mp3":
             raise ProviderRejected(self.name, "unsupported speech output format", reason="request")
         headers = {**self._auth(), "accept": "audio/mpeg"}
-        payload = {"model": spec.api_model, "input": req.prompt.text, "voice": voice, "response_format": "mp3"}
+        payload: dict[str, object] = {
+            "model": spec.api_model,
+            "input": req.prompt.text,
+            "voice": voice,
+            "response_format": "mp3",
+        }
+        # 只有目录为该模型声明了这两个选项时才会出现在 options 里（validate_options 裁掉其余键）
+        if isinstance(options.get("speed"), int | float):
+            payload["speed"] = options["speed"]
+        instructions = options.get("instructions")
+        if isinstance(instructions, str) and instructions.strip():
+            payload["instructions"] = instructions.strip()
         emit(on_progress, Progress(stage="submitted", done=0, total=1))
         response = await aguarded(
             self.name, lambda: self.client.post("audio/speech", json=payload, headers=headers, timeout=timeout_s)

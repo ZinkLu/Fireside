@@ -20,6 +20,9 @@ const paths = {
   close: "m6 6 12 12M6 18 18 6",
   check: "m5 12 4 4L19 6",
   leaf: "M5 20C2 7 13 3 21 3c0 10-4 18-16 17Zm0 0L17 7",
+  play: "m8 5 11 7-11 7Z",
+  stop: "M7 7h10v10H7Z",
+  voice: "M4 9h3l5-4v14l-5-4H4ZM15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10",
 } as const;
 export type IconName = keyof typeof paths;
 export function Icon({ name, size = 20, className, style }: { name: IconName; size?: number; className?: string; style?: CSSProperties }) {

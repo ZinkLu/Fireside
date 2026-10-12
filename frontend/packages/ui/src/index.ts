@@ -43,3 +43,6 @@ export type { FilePickerProps } from "./components/FilePicker";
 
 export { AudioPlayer } from "./components/AudioPlayer";
 export type { AudioPlayerProps } from "./components/AudioPlayer";
+
+export { useAudioQueue } from "./components/useAudioQueue";
+export type { AudioQueue, AudioQueueItem, AudioSource } from "./components/useAudioQueue";

@@ -3,6 +3,8 @@
 - image：Pillow 生成 PNG：背景色相 = sha256(prompt) % 360，中央绘制用途与提示词前 24 字，尺寸按 ``options.size``；
 - audio：stdlib ``wave`` 生成 WAV：正弦波频率 = 220 + sha256(prompt) % 440 Hz，
   时长 = ``options.duration_s``（缺省 5 s）；
+- 配音（``options.voice`` 存在，即 ``test:speech``）：音高由声音 / 风格说明决定，时长随字数与语速变化，
+  按字数起伏，便于在开发环境里区分角色与连播；
 - 同提示同输出；用量按产出计，价格 0。
 """
 
@@ -27,7 +29,7 @@ from fireside_llm.models.spec import Availability
 from fireside_mediagen._providers.base import AdapterOutput, ProgressFn, emit
 from fireside_mediagen.models.spec import MediaModelSpec
 from fireside_mediagen.options import parse_size
-from fireside_mediagen.purposes import MODALITY_OF, Modality, as_media_purpose
+from fireside_mediagen.purposes import MODALITY_OF, MediaPurpose, Modality, as_media_purpose
 from fireside_mediagen.testing import MediaTestControl
 from fireside_mediagen.types import GeneratedBlob, GenerationRequest, Progress
 
@@ -68,6 +70,48 @@ def render_wav(prompt: str, duration_s: float, index: int = 0, seed: int | None 
     freq = 220 + ((_h(prompt) + (seed or 0)) % 440) + index * 5
     n = max(1, int(SAMPLE_RATE * duration_s))
     frames = b"".join(struct.pack("<h", int(12000 * math.sin(2 * math.pi * freq * i / SAMPLE_RATE))) for i in range(n))
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SAMPLE_RATE)
+        w.writeframes(frames)
+    return buf.getvalue()
+
+
+#: test:speech 的声音 → 基准音高（Hz）；未知声音按名字散列
+_VOICE_PITCH: Mapping[str, int] = {
+    "narrator": 196,
+    "alto": 262,
+    "soprano": 330,
+    "tenor": 175,
+    "baritone": 139,
+    "bass": 110,
+}
+
+
+def speech_duration_s(text: str, speed: float) -> float:
+    """约每秒 6 字；语速越快越短。"""
+    return min(30.0, max(0.4, len(text.strip()) / 6 / max(0.25, speed)))
+
+
+def render_speech_wav(text: str, *, voice: str, speed: float, instructions: str | None, seed: int | None) -> bytes:
+    pitch = _VOICE_PITCH.get(voice, 120 + _h(voice) % 240) + (_h(instructions) % 40 if instructions else 0)
+    pitch += (seed or 0) % 7
+    duration = speech_duration_s(text, speed)
+    syllables_per_s = 6 * max(0.25, speed)
+    n = max(1, int(SAMPLE_RATE * duration))
+    frames = b"".join(
+        struct.pack(
+            "<h",
+            int(
+                10000
+                * abs(math.sin(math.pi * syllables_per_s * i / SAMPLE_RATE))
+                * math.sin(2 * math.pi * pitch * i / SAMPLE_RATE)
+            ),
+        )
+        for i in range(n)
+    )
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
         w.setnchannels(1)
@@ -119,6 +163,27 @@ class MediaTestAdapter:
                 data = await asyncio.to_thread(render_png, purpose.value, req.prompt.text, (w, h), i, seed)
                 blobs.append(
                     GeneratedBlob(data=data, mime="image/png", width=w, height=h, seed=seed, provider_meta={"index": i})
+                )
+            elif purpose == MediaPurpose.voice and isinstance(options.get("voice"), str):
+                voice = str(options["voice"])
+                speed = float(options.get("speed") or 1.0)
+                instructions = options.get("instructions")
+                data = await asyncio.to_thread(
+                    render_speech_wav,
+                    req.prompt.text,
+                    voice=voice,
+                    speed=speed,
+                    instructions=instructions if isinstance(instructions, str) else None,
+                    seed=(seed or 0) + i,
+                )
+                blobs.append(
+                    GeneratedBlob(
+                        data=data,
+                        mime="audio/wav",
+                        duration_ms=int(speech_duration_s(req.prompt.text, speed) * 1000),
+                        seed=seed,
+                        provider_meta={"index": i, "voice": voice},
+                    )
                 )
             else:
                 dur = float(options.get("duration_s") or 5)

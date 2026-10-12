@@ -29,6 +29,7 @@ from fireside_kernel.events import (
 )
 from fireside_kernel.ids import (
     ActId,
+    ChannelId,
     EntityId,
     GenerationId,
     MediaAssetId,
@@ -52,6 +53,7 @@ from fireside_media.domain.generation import (
     GenPrompt,
     MediaPurposeName,
     PromptDraft,
+    PromptSources,
     modality_of,
 )
 from fireside_media.domain.policy import AUDIO_MIMES, IMAGE_MIMES, sniff_mime
@@ -87,6 +89,7 @@ def _quote_ctx(
     style: StylePreset | None,
     draft: PromptDraft | None = None,
     bind_to: BindTo | None = None,
+    channel_id: ChannelId | None = None,
 ) -> MediaCallContext:
     entity_id = bind_to.entity_id if bind_to else None
     if entity_id is None and bind_to and bind_to.target and bind_to.target.kind == "entity":
@@ -101,6 +104,7 @@ def _quote_ctx(
         job_id=job_id,
         act_id=act_id,
         entity_id=entity_id,
+        channel_id=channel_id,
         model_override=model or (style.model if style else None),
     )
 
@@ -359,6 +363,56 @@ class GenerationService(BaseService):
         logger.info("generation queued job=%s world=%s purpose=%s count=%d", job.id, world_id, purpose, count)
         return job
 
+    async def create_voice_line_job(
+        self,
+        *,
+        world_id: WorldId,
+        channel_id: ChannelId,
+        act_id: ActId,
+        speaker_entity_id: EntityId | None,
+        text: str,
+        model: str | None,
+        options: Mapping[str, object],
+        title_hint: str,
+    ) -> GenerationJob:
+        """稿纸配音的一条作业（§4.9）：不走世界的活动作业上限（配音按剧本逐条串行），账本归因到剧本与幕。
+
+        策略开关由排队时（``VoiceLineService.enqueue``）检查；这里只建 job(queued)，由调用方随后 ``run_generation``。
+        """
+        job_id = new_generation_id()
+        draft = PromptDraft(
+            text=text,
+            sources=PromptSources(entity_ids=(speaker_entity_id,) if speaker_entity_id else (), act_id=act_id),
+        )
+        quoted = await self.quoter.quote(
+            gen_types.purpose_value("voice"),
+            dict(options),
+            1,
+            _quote_ctx(world_id, job_id, model, None, draft, None, channel_id),
+            characters=len(text),
+        )
+        now = self.clock.now()
+        job = GenerationJob(
+            id=job_id,
+            world_id=world_id,
+            purpose="voice",
+            prompt=GenPrompt(text=text),
+            draft=draft,
+            model=model or None,
+            options=dict(options),
+            count=1,
+            status="queued",
+            quote=gen_types.as_plain_dict(quoted),
+            title_hint=title_hint[:20],
+            channel_id=channel_id,
+            origin="voice_line",
+            created_at=now,
+            updated_at=now,
+        )
+        await self.generations.add(job)
+        logger.info("voice line job queued job=%s channel=%s act=%s chars=%d", job.id, channel_id, act_id, len(text))
+        return job
+
     async def cancel_generation(self, job_id: GenerationId) -> GenerationJob:
         j = await self._job_or_404(job_id)
         if j.status == "cancelled":
@@ -498,7 +552,7 @@ class GenerationService(BaseService):
             return started
         job, style = started.job, started.style
         model_override = job.model or (style.model if style else None)
-        ctx = _quote_ctx(job.world_id, job.id, job.model, style, job.draft, job.bind_to)
+        ctx = _quote_ctx(job.world_id, job.id, job.model, style, job.draft, job.bind_to, job.channel_id)
         req = gen_types.make_request(
             purpose=job.purpose,
             prompt=gen_types.make_prompt(

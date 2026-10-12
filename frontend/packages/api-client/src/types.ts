@@ -258,6 +258,8 @@ export interface ChannelSettings {
   cue_on_failure?: string;
   adjudication?: { reveal: string; rules_engine: string };
   insight?: { suspension_threshold: number; dead_fact_threshold: number };
+  /** 稿纸配音：auto = 新的旁白、台词与动作落到稿纸后自动配音 */
+  voice?: { auto: boolean };
   [k: string]: unknown;
 }
 export interface Channel {
@@ -1120,7 +1122,52 @@ export interface GenerationJob {
   quote?: MediaQuote | null;
   error?: { code: string; reason?: string; message?: string } | null;
   title_hint?: string;
+  channel_id?: ChannelId | null;
+  /** voice_line = 稿纸配音的作业（不出现在素材面板的生成记录里） */
+  origin?: "manual" | "voice_line";
   created_at: string;
+}
+
+// ───────── 声线与配音（19-media.md §4.9）─────────
+export type VoiceProfileId = string;
+export interface VoiceProfile {
+  id: VoiceProfileId;
+  world_id: WorldId;
+  /** null = 旁白 */
+  entity_id: EntityId | null;
+  model: string | null;
+  /** 模型参数：voice / speed / instructions …（键随模型而变） */
+  options: Record<string, unknown>;
+  sample_text: string;
+  sample_asset_id: MediaId | null;
+  created_at: string;
+  updated_at: string;
+}
+export type VoiceMode = "missing" | "stale" | "all";
+export interface VoiceLine {
+  event_id: EventId;
+  act_id: ActId;
+  /** null = 旁白念（旁白与动作） */
+  speaker_entity_id: EntityId | null;
+  status: "none" | "idle" | "queued" | "running" | "failed";
+  has_audio: boolean;
+  asset_id: MediaId | null;
+  duration_ms: number | null;
+  /** 有配音，但声线改过了 */
+  stale: boolean;
+  characters: number;
+  error?: { code: string; message?: string; reason?: string | null } | null;
+}
+export interface VoiceQuote {
+  lines: number;
+  characters: number;
+  total_usd_micros: number;
+  cost_unknown: boolean;
+  skipped: number;
+}
+export interface VoiceEnqueueResult {
+  queued: EventId[];
+  quote: VoiceQuote;
 }
 
 // ───────── SSE ─────────

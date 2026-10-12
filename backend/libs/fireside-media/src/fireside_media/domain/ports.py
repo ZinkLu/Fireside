@@ -18,10 +18,12 @@ from fireside_kernel.ids import (
     BindingId,
     ChannelId,
     EntityId,
+    EventId,
     GenerationId,
     MediaAssetId,
     SeatId,
     StylePresetId,
+    VoiceProfileId,
     WorldId,
 )
 from fireside_kernel.paging import Page
@@ -47,6 +49,7 @@ from fireside_media.domain.binding import MediaBinding, Target
 from fireside_media.domain.generation import GenerationJob
 from fireside_media.domain.style import StylePreset
 from fireside_media.domain.transfer import ExportAsset
+from fireside_media.domain.voice import VoiceLine, VoiceProfile
 
 
 # ------------------------------------------------------------------ 本包仓储
@@ -131,6 +134,24 @@ class GenerationJobRepository(Protocol):
     ) -> Page[GenerationJob]: ...
 
 
+class VoiceProfileRepository(Protocol):
+    async def get(self, profile_id: VoiceProfileId) -> VoiceProfile | None: ...
+    async def for_target(self, world_id: WorldId, entity_id: EntityId | None) -> VoiceProfile | None: ...
+    async def save(self, p: VoiceProfile) -> None: ...  # 同一世界同一目标（旁白 / 人物）至多一条：有则覆盖
+    async def delete(self, profile_id: VoiceProfileId) -> None: ...
+    # 放在类末尾：方法名 ``list`` 会遮住类体里后续注解中的内置 ``list``
+    async def list(self, world_id: WorldId) -> list[VoiceProfile]: ...
+
+
+class VoiceLineRepository(Protocol):
+    async def get(self, event_id: EventId) -> VoiceLine | None: ...
+    async def by_events(self, event_ids: Iterable[EventId]) -> dict[EventId, VoiceLine]: ...
+    async def save(self, line: VoiceLine) -> None: ...  # 按 event_id 插入或覆盖
+    async def next_queued(self, channel_id: ChannelId) -> VoiceLine | None: ...  # 按幕、幕内顺序最早的一条
+    async def by_status(self, statuses: Iterable[str], *, channel_id: ChannelId | None = None) -> list[VoiceLine]: ...
+    async def channels_with_queued(self) -> list[ChannelId]: ...
+
+
 # ------------------------------------------------------------------ 读取的他包仓储（最小形状）
 class SceneView(Protocol):
     @property
@@ -159,6 +180,8 @@ class ChannelView(Protocol):
 
 class SeatView(Protocol):
     @property
+    def id(self) -> SeatId: ...
+    @property
     def entity_id(self) -> EntityId | None: ...
 
 
@@ -179,6 +202,48 @@ class MediaSeatReader(Protocol):
     async def by_ids(self, seat_ids: Iterable[SeatId]) -> Sequence[SeatView]: ...
 
 
+class EventAuthorView(Protocol):
+    @property
+    def kind(self) -> str: ...
+    @property
+    def seat_id(self) -> SeatId | None: ...
+
+
+class EventContentView(Protocol):
+    @property
+    def text(self) -> str: ...
+
+
+class EventView(Protocol):
+    """channel 的 ``Event``（只读子集）：配音只读记录类型、作者、正文与受众快照。"""
+
+    @property
+    def id(self) -> EventId: ...
+    @property
+    def channel_id(self) -> ChannelId: ...
+    @property
+    def act_id(self) -> ActId: ...
+    @property
+    def seq(self) -> int: ...
+    @property
+    def kind(self) -> str: ...
+    @property
+    def author(self) -> EventAuthorView: ...
+    @property
+    def content(self) -> EventContentView: ...
+    @property
+    def audience_seat_ids(self) -> Sequence[SeatId]: ...
+    @property
+    def sub_channel_kind(self) -> str | None: ...
+
+
+class MediaEventReader(EventsForGraphQuery, Protocol):
+    """channel 的 ``events`` 仓储（只读子集）。"""
+
+    async def get_many(self, event_ids: Iterable[EventId]) -> Sequence[EventView]: ...
+    async def by_acts(self, act_ids: Sequence[ActId]) -> Sequence[EventView]: ...
+
+
 class MediaActRecordReader(Protocol):
     async def present_seat_ids(self, act_id: ActId) -> list[SeatId] | None: ...
     async def direction_text(self, act_id: ActId) -> str | None: ...
@@ -196,6 +261,10 @@ class MediaRepos(Repositories, Protocol):
     @property
     def generations(self) -> GenerationJobRepository: ...
     @property
+    def voice_profiles(self) -> VoiceProfileRepository: ...
+    @property
+    def voice_lines(self) -> VoiceLineRepository: ...
+    @property
     def worlds(self) -> WorldRepository: ...
     @property
     def entities(self) -> EntityRepository: ...
@@ -206,7 +275,7 @@ class MediaRepos(Repositories, Protocol):
     @property
     def fact_refs(self) -> FactReferenceRepository: ...
     @property
-    def events(self) -> EventsForGraphQuery: ...
+    def events(self) -> MediaEventReader: ...
     @property
     def acts(self) -> MediaActReader: ...
     @property
@@ -276,6 +345,9 @@ __all__ = [
     "AudioProbe",
     "BlobStore",
     "ChannelView",
+    "EventAuthorView",
+    "EventContentView",
+    "EventView",
     "GenerationJobRepository",
     "ImageProbe",
     "MediaActReader",
@@ -283,6 +355,7 @@ __all__ = [
     "MediaAssetRepository",
     "MediaBindingRepository",
     "MediaChannelReader",
+    "MediaEventReader",
     "MediaGateway",
     "MediaQuoteEstimator",
     "MediaRepos",
@@ -293,4 +366,6 @@ __all__ = [
     "StylePresetRepository",
     "TextGateway",
     "TransactionScope",
+    "VoiceLineRepository",
+    "VoiceProfileRepository",
 ]

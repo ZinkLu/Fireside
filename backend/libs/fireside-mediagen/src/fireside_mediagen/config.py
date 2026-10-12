@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 TEST_IMAGE_MODEL = "test:image"
 TEST_AUDIO_MODEL = "test:audio"
+TEST_SPEECH_MODEL = "test:speech"
 
 
 class ComfyUIEndpoint(BaseModel):
@@ -76,7 +77,7 @@ class MediaModelOverride(BaseModel):
 
 class MediagenConfig(BaseModel):
     load_entry_points: bool = True
-    model: str | None = None  # "test" → 所有用途走 test:image / test:audio
+    model: str | None = None  # "test" → 所有用途走 test:image / test:audio（配音走 test:speech）
     providers: MediaProvidersConfig = Field(default_factory=MediaProvidersConfig)
     routing: MediaRoutingConfig = Field(default_factory=MediaRoutingConfig)
     limits: MediaLimitsConfig = Field(default_factory=MediaLimitsConfig)

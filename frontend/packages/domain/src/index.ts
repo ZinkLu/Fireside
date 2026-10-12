@@ -16,3 +16,5 @@ export { layoutTrackGraph, lineStyleOf } from "./track-graph";
 export type { LineStyle, TrackActNode, TrackGraphLayout } from "./track-graph";
 
 export { adjacentTrackNode } from "./trackFold";
+export { defaultSampleText, isHiddenVoiceOption, playbackQueue, voiceLineAction, voiceOptionLabel, voiceSettingsSummary, voiceSummary } from "./voice";
+export type { VoiceLineAction, VoiceSummary } from "./voice";

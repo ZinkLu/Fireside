@@ -57,6 +57,7 @@ class Base(MappedAsDataclass, DeclarativeBase):
                 ids.BindingId,
                 ids.StylePresetId,
                 ids.GenerationId,
+                ids.VoiceProfileId,
                 ids.TaskId,
                 ids.AgentProfileId,
                 ids.AgentTraceId,

@@ -44,6 +44,13 @@ class InsightSettings:
 
 
 @dataclass(frozen=True, kw_only=True)
+class VoiceOverSettings:
+    """稿纸配音（19-media.md §4.9）：``auto`` = 新的旁白、台词与动作落到稿纸后自动配音（按字数计费）。"""
+
+    auto: bool = False
+
+
+@dataclass(frozen=True, kw_only=True)
 class ChannelSettings:
     parallel_limit: int | None = None
     rounds_default: int = 2
@@ -53,6 +60,7 @@ class ChannelSettings:
     cue_on_failure: Literal["first", "omit"] = "first"
     adjudication: AdjudicationSettings = field(default_factory=AdjudicationSettings)
     insight: InsightSettings = field(default_factory=InsightSettings)
+    voice: VoiceOverSettings = field(default_factory=VoiceOverSettings)
 
 
 @dataclass(frozen=True, kw_only=True)

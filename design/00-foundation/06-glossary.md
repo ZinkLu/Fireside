@@ -133,6 +133,11 @@ prompt, token（"字符"可用于用量展示）, context, LLM, 模型（允许�
 | 我所知道的关系 | 角色视图下的个人关系图 | `GraphQuery(as_entity)` |
 | 张三以为 | 信念边（可为假） | `state_edges[].modality = believed` |
 | 画风 | StylePreset（世界级提示词前后缀与钉定模型） | `StylePreset` `sty_` |
+| 声线 / 旁白声线 / 人物声线 | 一个声音的设定（用哪个来配、声音、语速、风格说明） | `VoiceProfile` `vox_` |
+| 试听 / 采用这个声音 | 一次 purpose=voice 的生成作业；采用 = 写回声线 | `GenerationJob(purpose=voice)` |
+| 配音 / 重配 / 声线改过 | 一条记录的配音；声线变了之后旧配音过期 | `VoiceLine` `signature` |
+| 连播 | 按稿纸顺序依次播放有配音的句子 | 前端 `useAudioQueue` |
+| 自动配音 | 剧本设置：新记录落到稿纸后自动排队配音 | `ChannelSettings.voice.auto` |
 | 描述 | 生成提示词（prompt 是禁用词） | `Prompt.text` |
 | 不要出现的东西 | 负面描述 | `Prompt.negative` |
 | 从设定生成一段描述 | PromptComposer（零模型调用） | `ComposePrompt` |

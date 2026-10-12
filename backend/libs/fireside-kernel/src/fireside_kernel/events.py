@@ -184,6 +184,7 @@ class EventAppended(DomainEvent):
     sub_channel_id: SubChannelId | None
     audience_seat_ids: tuple[SeatId, ...]
     run_id: RunId | None = None
+    kind: str = ""  # 记录类型（narration / speech / …）：订阅者据此先行过滤，免读库
 
 
 @dataclass(frozen=True, kw_only=True)
