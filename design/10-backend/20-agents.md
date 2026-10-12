@@ -153,6 +153,9 @@ AgentInstance                         # 一次性对象：每次调用前由 hos
 - **内置实现**（`loops/pydantic_ai.py`）：`Gateway.metered` 计量会话 + pydantic-ai `Agent` + `pydantic-ai-harness` 能力（§4.8）；中立工具经 `bind_tool` 重建 `RunContext` 首参签名后绑定成 pydantic-ai `Tool`（schema 与描述以中立目录为准）；转录用 `ModelMessagesTypeAdapter` 序列化（前端按 `kind/parts[].part_kind` 解析），`agents.keep_thinking` 控制思考片段取舍。包里只有本文件 import pydantic-ai / pydantic-ai-harness。
 - **Claude Agent SDK**（`loops/claude_sdk.py`，可选 extra `claude`）：关闭 Claude Code 内置工具，只把本回合的中立工具绑定为进程内 MCP 工具；结构化输出不合规时在同一 session 修复一次。SDK 的用量、费用与转录写入统一账本和 trace。
 - **Codex**（`loops/codex.py`，可选 extra `codex`）：每次调用使用一个 ephemeral thread、只读沙箱并拒绝审批请求；当前 Python SDK 适配层不绑定 Fireside 角色工具，因此适合导演、旁白、总结等无工具回合，演员使用时按无工具回合运行。通知流只消费一次，同时收集取消、用量、最终条目与转录；结构化输出不合规时在同一 thread 修复一次。
+  - **结构化输出**：Codex 以 OpenAI strict 模式发出 `output_schema`，pydantic 的原样 schema 会被 400 拒；发出前改写为 strict 形状（每个对象 `additionalProperties: false`、全部属性必填，去掉 `default` 与长度约束——长度仍由解析时的 pydantic 校验，不合规走修复）。转录不存流式增量通知（全文在 `item/completed` 里）。
+  - **上下文预算**：SDK harness 不经网关，用自己的运行时与登录；rehearsal 的导演 / 演员窗口、报价估算与试演预览经 `AgentHost.context_model` 解析——目录认识所用模型就用目录窗口，否则用注册表 `LoopInfo.context_window`（Codex 272k、Claude 200k），不要求网关有可用模型。
+  - **隔离（INV-1）**：Codex 缺省给模型 shell、看图、联网搜索、MCP、子代理、代码模式等内置能力，并把工作目录的 `AGENTS.md`、用户技能与钩子拼进上下文；只读沙箱仍可读整个文件系统（含数据库）。每次调用因此：在回合即删的空临时目录里运行；以进程级配置覆盖（`ISOLATION_OVERRIDES`）关掉内置工具与附加指令；逐个停用用户配置里的 MCP 服务器（`codex mcp list --json` 枚举，名字不能安全停用则拒绝运行）；按型号开启的能力（代码模式、子代理协作、`apply_patch`）改写模型目录后经 `model_catalog_json` 交回。配了 `openai` 密钥时另用空的临时 `CODEX_HOME` 并以密钥登录，用户的 Codex 配置完全不加载；没配密钥则沿用本机登录（ChatGPT 登录不复制，避免刷新令牌失效）。兜底：通知流出现消息 / 推理 / 压缩以外的条目即中断并以 `E_PROVIDER_REJECTED` 失败。实际发给模型的请求经本地假 Responses 服务核对：无任何工具，输入只有系统指令与提示词。
 - **不变式不受影响**：INV-1（工具只经 `SeatLens` / `AuthorLens`）、INV-2（loop 无跨回合状态，外溢存储只活一回合）由中立工具与依赖构造保证，与 harness 无关。
 
 ## 4. 工具
@@ -261,3 +264,5 @@ InnerVoice.speak(profile, seat_context_text, about, moment) → str
 | AC-AGT-12 | actor 试调用或推演一回合后查看 trace 详情 | `context.sections` 按发给模型的上下文顺序列出区块（档案 / 我知道的 / 我以为 / 记忆 / 本幕），首区块文本与首条 user prompt 开头一致；思考片段与工具调用随消息可见 |
 | AC-AGT-13 | `AgentHost(loop=中立假实现)` 跑一次实例调用；再让假实现填 `LoopCapture` 后抛错 | 成功：输出与 trace 用 `LoopResult` 的 requests / usage / 转录；失败：原异常原样上抛，trace 仍带 capture 的部分观察。`build_loop` 对未知名字拒绝；`agents.loop` 只接受已登记的 harness |
 | AC-AGT-14 | Claude SDK / Codex 假会话分别跑成功、修复、取消与失败路径 | Claude 只暴露 Fireside MCP 工具；Codex 通知流只消费一次；两者均在每次模型请求前检查取消，合并同一 loop 的用量，只写一条账本并保留失败路径转录 |
+| AC-AGT-15 | Codex 假客户端 / 假 CLI：有密钥、无密钥两种启动；通知流出现命令执行条目 | 有密钥：临时 `CODEX_HOME` + 密钥登录、不枚举用户 MCP；无密钥：用户 MCP 逐个停用，无法停用的名字拒绝运行；两者都带隔离覆盖与改写后的模型目录（按型号的工具字段全关），临时目录回合后删除；工具条目出现即中断并 `E_PROVIDER_REJECTED` |
+| AC-AGT-16 | 网关没有任何可用模型，Agent 选 `codex` / `claude_sdk`；Codex 假会话收到的 `output_schema` | `context_model` 不经网关给出窗口（没配模型 → 注册表窗口，目录认识 → 目录窗口），经网关的 harness 照旧报不可用；发出的 schema 每个对象 `additionalProperties: false` 且全部属性必填 |

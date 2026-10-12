@@ -23,6 +23,9 @@ logger = logging.getLogger(__name__)
 PURPOSE_DISTILL = "distill"
 PURPOSE_MONOLOGUE = "monologue"
 PURPOSE_EMBED = "embed"
+#: 允许回退（``derived_failure: fallback``）而网关没有可用模型时，缓存键里用的模型 id：
+#: 回退出来的原文不与正式蒸馏共用键，配好提供方后自然重算。
+FALLBACK_MODEL_ID = "fallback:raw"
 _EVENT_SEMANTICS_VERSION = "event-semantics-v2"
 _TEXT_COMPLETENESS_VERSION = "complete-text-v1"
 _SENTENCE_END_VERSION = "sentence-end-v1"
@@ -113,7 +116,14 @@ class _GatewayPort:
         )
 
     def model_for(self, attribution: CallContext | None) -> str:
-        return self._gateway.resolve_model(self.purpose, _ctx(attribution)).id
+        try:
+            return self._gateway.resolve_model(self.purpose, _ctx(attribution)).id
+        except ProviderError:
+            # 派生文本允许回退时，「没有可用模型」与调用被拒同样回退原文（例如 Agent 全走 SDK harness、网关没钥匙）
+            if self._config.derived_failure != "fallback" or self.purpose == PURPOSE_EMBED:
+                raise
+            logger.debug("no model for %s; derived text falls back to raw source", self.purpose)
+            return FALLBACK_MODEL_ID
 
     async def _call_complete(self, system: str, user: str, max_tokens: int, attribution: CallContext | None) -> str:
         """文本调用 + 句中截断兜底：提供方没报 length 时按句末判定，一次完整重写；仍截断则拒收。"""

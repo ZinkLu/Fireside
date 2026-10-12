@@ -216,7 +216,8 @@ class SummarizerInstance(AgentInstance):
             "'他咳嗽了一声'不约束）。每条给出 gate1_reason 与证据事件 id，可选三元组。" + PREDICATE_HINT,
             "另外列出 facts_invoked：本幕里哪些既有设定实际起了作用（用设定 id）。",
             "不要输出设定的归属与知晓者——那由系统根据出处计算。",
-            "每条事件给出原文与来源元信息：按 author_seat_id / author_entity_id 区分作者，同名角色也不能混用；"
+            "输入的每条事件附有原文与来源元信息：按 author_seat_id / author_entity_id 区分作者，同名角色也不能混用"
+            "（元信息只用于判断，不要写进 candidates 的陈述）；"
             "区分作者直接自述与转述、引文：直接自述中的第一人称归于作者，引文中的第一人称按原文指代，"
             "不要把甲的经历写成乙的经历。",
             "candidates 可以来自主场或私下事件，但只写证据实际支持的内容。台词里的自述先记为该人物的说法；"

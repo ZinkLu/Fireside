@@ -361,7 +361,7 @@ execute(run):
             wait_for_human(run)                                        # asyncio.Event；被 HumanTurn/SkipTurn/Cancel 唤醒
             continue                                                   # HumanTurn 已在其自己的事务里写事件
         effective = AgentHost.effective(channel, 'actor', seat)
-        model = gateway.resolve_model('actor_turn', effective.model_for(key_act=record.is_key_act))
+        model = AgentHost.context_model(effective, 'actor_turn', ctx, key_act=record.is_key_act)   # §4.5
         hctx = memory.hydrate(seat, act, upto_seq=channel.max_seq(act), budget(model), attribution+{seat})
         out = ActorAgent.take_turn(hctx, scope=phase.scope, hints)       # 模型调用在写事务外
         tx (本回合短写事务):
@@ -423,7 +423,7 @@ SkipTurn(run, seat, mode):
 模型由 Agent 决定：角色模板选模型（可另选命门幕模型，`record.is_key_act` 时用它），剧本里的 Agent 档案可覆盖；
 都没选 → llm 的缺省槽位（02-llm.md §4.3）。rehearsal 不再读档位表、剧本 `tier_overrides` 或席位 `model_tier_override`（均已取消）。
 
-每回合在 hydrate 前按这套有效配置解析模型窗口，bench 记录同一装填模型；不能用缺省槽位窗口描述实际指定模型。派生记忆仍按自己的用途选择模型，只继承业务归因。`test_actor_model_budget.py` 用真实离线 run 核对模板、席位覆盖和命门幕三种路径的预算、观测及 actor 账本一致。
+每回合在 hydrate 前按这套有效配置解析模型窗口，bench 记录同一装填模型；不能用缺省槽位窗口描述实际指定模型。窗口经 `AgentHost.context_model` 解析：经网关的 harness 与实际调用同一解析；Codex / Claude SDK 这类不经网关的 harness 只查目录取窗口（不要求网关有可用模型），目录里没有或没配模型时用 loop 注册表登记的窗口（20-agents.md §3.2）。导演指令窗口、报价估算与试演预览走同一入口。派生记忆仍按自己的用途选择模型，只继承业务归因。`test_actor_model_budget.py` 用真实离线 run 核对模板、席位覆盖和命门幕三种路径的预算、观测及 actor 账本一致。
 
 （旧表，已被取代：）
 

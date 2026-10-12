@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import replace
 from typing import TYPE_CHECKING, Protocol
 
 from fireside_agents.model import AgentRole, EffectiveAgent
@@ -12,7 +11,7 @@ from fireside_channel.domain.ports import ChannelRepository, SeatRepository
 from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound
 from fireside_kernel.ids import ActId, ChannelId, SeatId
-from fireside_llm import CallContext, Gateway, Quote, QuoteItem, QuotePlan
+from fireside_llm import CallContext, Gateway, ModelSpec, Quote, QuoteItem, QuotePlan
 from fireside_timeline.domain.ports import ActRepository, BranchRepository
 
 from fireside_rehearsal.domain.model import ActPlan, Direction
@@ -32,6 +31,10 @@ class AgentModels(Protocol):
     async def effective(
         self, channel_id: ChannelId, role: AgentRole, seat_id: SeatId | None = None
     ) -> EffectiveAgent: ...
+
+    def context_model(self, agent: EffectiveAgent, purpose: str, ctx: CallContext, *, key_act: bool) -> ModelSpec:
+        """上下文预算按哪个模型算（不经网关的 harness 不要求网关有可用模型）。"""
+        ...
 
 
 async def _model(
@@ -90,18 +93,19 @@ class ActQuoteService(BaseService):
     act_service: ActService
 
     async def _hydration_estimates(
-        self, act_id: ActId, seat_models: dict[SeatId, str | None], *, ctx: CallContext
+        self, act_id: ActId, channel_id: ChannelId, seat_ids: list[SeatId], *, ctx: CallContext
     ) -> tuple[dict[str, int | None], int, int]:
         """逐 Agent 席估算上下文 token 与待补的蒸馏 / 独白数（按各席自己的模型窗口）；估算失败的席位跳过。"""
         est_in_by_seat: dict[str, int | None] = {}
         pending_distill = pending_mono = 0
-        if not seat_models:
+        if not seat_ids:
             return est_in_by_seat, pending_distill, pending_mono
         from fireside_memory import Budget
 
-        for sid, model in seat_models.items():
+        for sid in seat_ids:
             try:
-                spec = self.gateway.resolve_model("actor_turn", replace(ctx, model_override=model))
+                agent = await self.agent_models.effective(channel_id, "actor", sid)
+                spec = self.agent_models.context_model(agent, "actor_turn", ctx, key_act=ctx.is_key_act)
                 est = await self.hydration.estimate(
                     sid, act_id, Budget(model_id=spec.id, context_window=spec.context_window)
                 )
@@ -135,7 +139,9 @@ class ActQuoteService(BaseService):
         key = rec.is_key_act
         seat_models = {sid: await _model(self.agent_models, channel.id, "actor", sid, key) for sid in agent_seats}
         items: list[QuoteItem] = []
-        est_in_by_seat, pending_distill, pending_mono = await self._hydration_estimates(act_id, seat_models, ctx=ctx)
+        est_in_by_seat, pending_distill, pending_mono = await self._hydration_estimates(
+            act_id, channel.id, agent_seats, ctx=ctx
+        )
         turns: dict[SeatId, int] = dict.fromkeys(agent_seats, 0)
         for ph in plan.phases:
             for sid in [s for s in ph.seat_order if s in agent_seats] if ph.seat_order else agent_seats:

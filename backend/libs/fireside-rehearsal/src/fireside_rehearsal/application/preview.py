@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from fireside_agents import AgentHost, AgentTrace
@@ -92,8 +92,8 @@ class RehearsalPreviewService(BaseService):
             seat_id=seat_id,
         )
         # 上下文预算按这个席位的 Agent 实际会用的模型算（D-057）
-        model = (await self.host.effective(channel.id, "actor", seat_id)).model_for(key_act=False)
-        spec = self.gateway.resolve_model("actor_turn", replace(ctx, model_override=model) if model else ctx)
+        agent = await self.host.effective(channel.id, "actor", seat_id)
+        spec = self.host.context_model(agent, "actor_turn", ctx, key_act=False)
         from fireside_memory import Budget
 
         budget = Budget(

@@ -17,7 +17,7 @@ from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock, Thinkin
 from fireside_agents import AgentsConfig, LoopCapture, LoopRequest, LoopTool
 from fireside_agents.contracts import SeatInfo
 from fireside_agents.loops.claude_sdk import MCP_SERVER, ClaudeSdkLoop
-from fireside_agents.loops.codex import CodexLoop, _final_response
+from fireside_agents.loops.codex import CATALOG_PATCH, ISOLATION_OVERRIDES, CodexLaunch, CodexLoop, _final_response
 from fireside_agents.model import HarnessSettings, default_profile
 from fireside_agents.outputs import InstructionOut
 from fireside_agents.tools import TOOL_LIBRARY, TurnDeps, build_loop_tools
@@ -398,6 +398,10 @@ class _Client:
     def __init__(self, thread: _Thread):
         self.thread = thread
         self.started: dict = {}
+        self.logged_in: str | None = None
+
+    async def login_api_key(self, key: str) -> None:
+        self.logged_in = key
 
     async def thread_start(self, **kw):
         self.started = kw
@@ -413,6 +417,36 @@ class _ClientCtx:
 
     async def __aexit__(self, *exc):
         return False
+
+
+_CATALOG = {
+    "models": [
+        {"slug": "gpt-6.1-sol", "tool_mode": "code_mode_only", "multi_agent_version": "v2", "context_window": 1},
+        {"slug": "gpt-5.5", "tool_mode": None, "apply_patch_tool_type": "freeform"},
+    ]
+}
+
+
+def _codex_loop(
+    gw, client: _Client, *, mcp: tuple[str, ...] = (), launches: list | None = None, cli_calls: list | None = None
+) -> CodexLoop:
+    """假客户端 + 假 codex CLI（测试绝不读本机的 Codex 配置）。"""
+
+    def factory(launch: CodexLaunch):
+        if launches is not None:
+            launches.append(launch)
+        return _ClientCtx(client)
+
+    async def cli(env, cwd, args):
+        if cli_calls is not None:
+            cli_calls.append((dict(env), args))
+        if args == ("mcp", "list", "--json"):
+            return json.dumps([{"name": n, "enabled": True} for n in mcp]).encode()
+        if args == ("debug", "models"):
+            return json.dumps(_CATALOG).encode()
+        raise AssertionError(args)
+
+    return CodexLoop(gw, client_factory=factory, cli=cli)
 
 
 def _token_notif(i: int, o: int):
@@ -443,7 +477,7 @@ async def test_codex_success_usage_and_ledger():
         ]
     )
     client = _Client(thread)
-    loop = CodexLoop(gw, client_factory=lambda env: _ClientCtx(client))
+    loop = _codex_loop(gw, client)
     capture = LoopCapture()
     result = await loop.run(_request(model="openai:gpt-5.4"), capture)
 
@@ -466,7 +500,7 @@ async def test_codex_repair_uses_same_thread():
         ]
     )
     client = _Client(thread)
-    loop = CodexLoop(gw, client_factory=lambda env: _ClientCtx(client))
+    loop = _codex_loop(gw, client)
     capture = LoopCapture()
     result = await loop.run(_request(), capture)
     assert result.output.instruction == INSTRUCTION["instruction"]
@@ -488,7 +522,7 @@ async def test_codex_cancellation_interrupts_turn():
     handle_result = _codex_result(json.dumps(INSTRUCTION, ensure_ascii=False))
     thread = _Thread([{"notifications": [_token_notif(40, 5), _token_notif(1, 1)], "result": handle_result}])
     client = _Client(thread)
-    loop = CodexLoop(gw, client_factory=lambda env: _ClientCtx(client))
+    loop = _codex_loop(gw, client)
     capture = LoopCapture()
     with pytest.raises(DomainError):
         await loop.run(_request(cancel_check=cancel), capture)
@@ -503,7 +537,7 @@ async def test_codex_failed_status_raises_provider_error():
     result.error = SimpleNamespace(message="模型超时")
     thread = _Thread([{"result": result}])
     client = _Client(thread)
-    loop = CodexLoop(gw, client_factory=lambda env: _ClientCtx(client))
+    loop = _codex_loop(gw, client)
     with pytest.raises(DomainError) as exc:
         await loop.run(_request(), LoopCapture())
     assert exc.value.code == ErrorCode.E_MODEL_OUTPUT_INVALID
@@ -512,6 +546,146 @@ async def test_codex_failed_status_raises_provider_error():
 async def test_codex_rejects_foreign_provider_and_warns_on_tools():
     gw = _Gw()
     with pytest.raises(DomainError):
-        await CodexLoop(gw, client_factory=lambda env: _ClientCtx(_Client(_Thread([])))).run(
-            _request(model="anthropic:claude-x"), LoopCapture()
-        )
+        await _codex_loop(gw, _Client(_Thread([]))).run(_request(model="anthropic:claude-x"), LoopCapture())
+
+
+async def test_codex_isolated_home_with_api_key(tmp_path):
+    gw = _Gw(keys={"openai": "sk-oai"})
+    client = _Client(_Thread([{"result": _codex_result(json.dumps(INSTRUCTION, ensure_ascii=False))}]))
+    launches: list[CodexLaunch] = []
+    cli_calls: list = []
+    await _codex_loop(gw, client, mcp=("never_listed",), launches=launches, cli_calls=cli_calls).run(
+        _request(), LoopCapture()
+    )
+
+    [launch] = launches
+    assert launch.env["OPENAI_API_KEY"] == "sk-oai"
+    assert launch.env["CODEX_HOME"].startswith(
+        launch.cwd.rsplit("/", 1)[0]
+    )  # 空的临时 home，与工作目录同在本回合目录下
+    # 有密钥时不读用户配置，也就不用停用 MCP；模型目录从同一个隔离 home 取
+    assert [args for _, args in cli_calls] == [("debug", "models")]
+    assert cli_calls[0][0]["CODEX_HOME"] == launch.env["CODEX_HOME"]
+    assert launch.overrides[: len(ISOLATION_OVERRIDES)] == ISOLATION_OVERRIDES
+    assert len(launch.overrides) == len(ISOLATION_OVERRIDES) + 1
+    assert client.logged_in == "sk-oai"
+    assert client.started["cwd"] == launch.cwd
+    assert client.started["sandbox"].value == "read-only"
+    import os
+
+    assert not os.path.exists(launch.cwd)  # 回合结束临时目录即删
+
+
+async def test_codex_without_key_disables_user_mcp_servers():
+    gw = _Gw()
+    client = _Client(_Thread([{"result": _codex_result(json.dumps(INSTRUCTION, ensure_ascii=False))}]))
+    launches: list[CodexLaunch] = []
+    await _codex_loop(gw, client, mcp=("notes", "gh-tools"), launches=launches).run(_request(), LoopCapture())
+
+    [launch] = launches
+    assert "CODEX_HOME" not in launch.env and client.logged_in is None  # 沿用本机登录
+    assert launch.overrides[: len(ISOLATION_OVERRIDES)] == ISOLATION_OVERRIDES
+    assert launch.overrides[len(ISOLATION_OVERRIDES) : -1] == (
+        "mcp_servers.notes.enabled=false",
+        "mcp_servers.gh-tools.enabled=false",
+    )
+    assert launch.overrides[-1].startswith("model_catalog_json=")
+
+
+async def test_codex_patches_model_catalog_tools_off():
+    gw = _Gw()
+    seen: dict = {}
+
+    class _Peek(_Client):
+        async def thread_start(self, **kw):
+            path = json.loads(launches[0].overrides[-1].partition("=")[2])
+            with open(path, encoding="utf-8") as f:
+                seen.update(json.load(f))
+            return await super().thread_start(**kw)
+
+    launches: list[CodexLaunch] = []
+    client = _Peek(_Thread([{"result": _codex_result(json.dumps(INSTRUCTION, ensure_ascii=False))}]))
+    await _codex_loop(gw, client, launches=launches).run(_request(), LoopCapture())
+
+    assert [m["slug"] for m in seen["models"]] == ["gpt-6.1-sol", "gpt-5.5"]
+    for m in seen["models"]:
+        assert {k: m[k] for k in CATALOG_PATCH} == CATALOG_PATCH
+    assert seen["models"][0]["context_window"] == 1  # 其余字段原样保留
+
+
+async def test_codex_refuses_unescapable_mcp_server_name():
+    gw = _Gw()
+    with pytest.raises(DomainError) as exc:
+        await _codex_loop(gw, _Client(_Thread([])), mcp=("a.b",)).run(_request(), LoopCapture())
+    assert exc.value.code == ErrorCode.E_PROVIDER_UNAVAILABLE
+    assert gw.ledger.records[0].outcome == "failed"
+
+
+async def test_codex_tool_item_fails_closed():
+    gw = _Gw()
+    tool_item = SimpleNamespace(type="commandExecution", command="cat fireside.db")
+    thread = _Thread(
+        [
+            {
+                "notifications": [SimpleNamespace(method="item/started", payload=SimpleNamespace(item=tool_item))],
+                "result": _codex_result(json.dumps(INSTRUCTION, ensure_ascii=False)),
+            }
+        ]
+    )
+    with pytest.raises(DomainError) as exc:
+        await _codex_loop(gw, _Client(thread)).run(_request(), LoopCapture())
+    assert exc.value.code == ErrorCode.E_PROVIDER_REJECTED
+    assert thread.last_handle is not None and thread.last_handle.interrupted
+    assert gw.ledger.records[0].outcome == "failed"
+
+
+def _strict_violations(node, path="$") -> list[str]:
+    """OpenAI strict 结构化输出的硬性要求：对象 additionalProperties=false 且全部属性必填，不带 default。"""
+    bad: list[str] = []
+    if isinstance(node, list):
+        for i, v in enumerate(node):
+            bad += _strict_violations(v, f"{path}[{i}]")
+    elif isinstance(node, dict):
+        if "properties" in node and (
+            node.get("additionalProperties") is not False or set(node.get("required", ())) != set(node["properties"])
+        ):
+            bad.append(path)
+        if "default" in node:
+            bad.append(f"{path}.default")
+        for k, v in node.items():
+            bad += _strict_violations(v, f"{path}.{k}")
+    return bad
+
+
+async def test_codex_sends_strict_output_schema_and_parses_nulls():
+    """Codex 以 strict 发出 output_schema：pydantic 原样的 schema 会被 400 拒（真实运行发现）。"""
+    from fireside_agents.outputs import TurnOutput
+
+    assert _strict_violations(TurnOutput.model_json_schema())  # 原样的 schema 确实不合规
+    gw = _Gw()
+    reply = {"speech": "亲，我先核对。", "action": None, "structured": None, "request_sub_channel": None}
+    reply |= {k: None for k in TurnOutput.model_fields if k not in reply}
+    thread = _Thread([{"result": _codex_result(json.dumps(reply, ensure_ascii=False))}])
+    result = await _codex_loop(gw, _Client(thread)).run(_request(output_type=TurnOutput), LoopCapture())
+
+    sent = thread.calls[0][2]
+    assert _strict_violations(sent) == []
+    assert "$defs" in sent and sent["$defs"]["TripleOut"]["required"] == list(sent["$defs"]["TripleOut"]["properties"])
+    assert result.output.speech == "亲，我先核对。" and gw.ledger.records[0].outcome == "ok"
+
+
+async def test_codex_transcript_skips_streaming_deltas():
+    gw = _Gw()
+    delta = SimpleNamespace(method="item/agentMessage/delta", payload={"delta": "亲"})
+    thread = _Thread(
+        [
+            {
+                "notifications": [delta, delta, _token_notif(10, 2)],
+                "result": _codex_result(json.dumps(INSTRUCTION, ensure_ascii=False)),
+            }
+        ]
+    )
+    capture = LoopCapture()
+    await _codex_loop(gw, _Client(thread)).run(_request(), capture)
+    methods = [m["method"] for m in json.loads(capture.messages_json or "[]")]
+    assert "item/agentMessage/delta" not in methods and "thread/tokenUsageUpdated" in methods

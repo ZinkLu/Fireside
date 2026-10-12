@@ -5,6 +5,7 @@
 
 from fireside_memory.application.hydration import HydrationService
 from fireside_memory.application.llm_adapters import (
+    FALLBACK_MODEL_ID,
     CharTokenCounter,
     GatewayCompactor,
     GatewayDistiller,
@@ -52,6 +53,7 @@ __all__ = [
     "FactView",
     "FillResult",
     "GatewayCompactor",
+    "FALLBACK_MODEL_ID",
     "GatewayDistiller",
     "GatewayEmbedder",
     "GatewayMonologuer",

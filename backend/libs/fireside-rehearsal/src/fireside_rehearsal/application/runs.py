@@ -792,9 +792,7 @@ class RunExecutor(BaseService):
             # 与 HostedDirector 的实际配置一致；收令演员的席位模型不控制导演窗口。
             ctx = self._ctx(ld, run)
             agent = await self.agent_models.effective(run.channel_id, "director")
-            spec = self.gateway.resolve_model(
-                "director_instruct", replace(ctx, model_override=agent.model_for(key_act=ctx.is_key_act))
-            )
+            spec = self.agent_models.context_model(agent, "director_instruct", ctx, key_act=ctx.is_key_act)
 
             def count_tokens(text: str, model_id: str = spec.id) -> int:
                 return self.gateway.estimate_tokens(text, model_id)
@@ -933,8 +931,7 @@ class RunExecutor(BaseService):
         """每回合重新 hydrate（INV-2）；只读取数 → 模型 → 短写事务落事件。"""
         ctx = self._ctx(ld, run, seat_id=seat_id)
         agent = await self.agent_models.effective(run.channel_id, "actor", seat_id)
-        model = agent.model_for(key_act=ctx.is_key_act)
-        spec = self.gateway.resolve_model("actor_turn", replace(ctx, model_override=model))
+        spec = self.agent_models.context_model(agent, "actor_turn", ctx, key_act=ctx.is_key_act)
         from fireside_memory import Budget  # 延迟导入：memory 依赖 llm 的具体实现
 
         budget = Budget(

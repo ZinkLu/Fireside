@@ -263,3 +263,47 @@ def test_template_loop_selects_harness_and_override_wins():
     assert host.loop_for(AgentTemplate(role="director", loop="codex")).name == "codex"
     scripted = ScriptedLoop(None)  # type: ignore[arg-type]  只验证选择，不会真跑
     assert AgentHost(_Gw(), loop=scripted).loop_for(AgentTemplate(role="director", loop="codex")) is scripted
+
+
+def test_context_model_for_sdk_loops_needs_no_gateway_model():
+    """SDK harness 不经网关：网关一个可用模型都没有时，上下文预算照样有窗口（真实运行发现开跑即失败）。"""
+    from types import SimpleNamespace
+
+    from fireside_agents.model import AgentProfile, AgentTemplate, EffectiveAgent
+    from fireside_kernel.errors import ProviderError
+    from fireside_llm import ModelSpec, Tier
+
+    known_spec = ModelSpec(id="openai:gpt-4.1", provider="openai", tier=Tier.strong, context_window=1_000_000)
+
+    class NoModelGw(_Gw):  # 目录在，但没有一个可用模型（无钥匙）
+        catalog = SimpleNamespace(get=lambda model_id: known_spec if model_id == known_spec.id else None)
+
+        def resolve_model(self, purpose, ctx):
+            raise ProviderError(ErrorCode.E_PROVIDER_UNAVAILABLE, "没有可用的文字服务")
+
+    gw = NoModelGw()
+    ctx = CallContext(channel_id="chn_1")
+    profile = default_profile("chn_1", "actor", "seat_1")
+
+    def agent(**template: object) -> EffectiveAgent:
+        return EffectiveAgent(AgentTemplate(role="actor", **template), profile)
+
+    host = AgentHost(gw)
+    with pytest.raises(ProviderError):  # 经网关的 harness：与实际调用同一解析
+        host.context_model(agent(), "actor_turn", ctx, key_act=False)
+
+    codex = host.context_model(agent(loop="codex"), "actor_turn", ctx, key_act=False)
+    assert (codex.id, codex.context_window) == ("codex:default", 272_000)  # 运行时自选模型 → 登记窗口
+    claude = AgentHost(gw, config=AgentsConfig(loop="claude_sdk")).context_model(
+        agent(), "actor_turn", ctx, key_act=False
+    )
+    assert (claude.id, claude.context_window) == ("claude_sdk:default", 200_000)  # 全局缺省也算
+    known = host.context_model(agent(loop="codex", model="openai:gpt-4.1"), "actor_turn", ctx, key_act=False)
+    assert (known.id, known.context_window) == ("openai:gpt-4.1", 1_000_000)  # 目录认识的模型：用目录窗口
+    keyed = EffectiveAgent(
+        AgentTemplate(role="actor", loop="codex"), AgentProfile(**{**vars(profile), "key_act_model": "gpt-5.5"})
+    )
+    assert host.context_model(keyed, "actor_turn", ctx, key_act=True).id == "codex:gpt-5.5"
+    scripted = ScriptedLoop(None)  # type: ignore[arg-type]  整体替换的 loop 不在注册表 → 经网关解析
+    with pytest.raises(ProviderError):
+        AgentHost(gw, loop=scripted).context_model(agent(loop="codex"), "actor_turn", ctx, key_act=False)

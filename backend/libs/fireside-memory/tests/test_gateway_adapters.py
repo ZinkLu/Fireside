@@ -249,3 +249,67 @@ async def test_mid_sentence_rewrite_still_incomplete_is_rejected(port):
             await GatewayCompactor(gateway, config).compact(["完整的一句。"], _profile(), ctx)
     assert caught.value.code == ErrorCode.E_MODEL_OUTPUT_INVALID
     assert len(gateway.requests) == 2
+
+
+class NoModelGateway(FakeGateway):
+    """网关一个可用模型都没有（例如 Agent 全走 SDK harness、没配钥匙）：解析与调用都报提供方不可用。"""
+
+    def _unavailable(self):
+        from fireside_kernel.errors import ErrorCode, ProviderError
+
+        return ProviderError(ErrorCode.E_PROVIDER_UNAVAILABLE, "没有可用的文字服务")
+
+    async def call(self, purpose, messages, **kw):
+        self.calls.append((str(purpose), kw.get("ctx")))
+        raise self._unavailable()
+
+    async def embed(self, texts, *, ctx):
+        raise self._unavailable()
+
+    def resolve_model(self, purpose, ctx):
+        raise self._unavailable()
+
+
+@pytest.mark.parametrize("policy", ["fallback", "raise"])
+async def test_no_model_at_all_follows_derived_failure_policy(story_factory, helpers, policy):
+    from fireside_kernel.errors import ErrorCode, ProviderError
+    from fireside_memory import (
+        FALLBACK_MODEL_ID,
+        Budget,
+        GatewayCompactor,
+        GatewayDistiller,
+        GatewayEmbedder,
+        GatewayMonologuer,
+        GatewayTokenCounter,
+        MemoryConfig,
+    )
+
+    s = await story_factory(["张三", "李四"])
+    a1 = await s.open_act()
+    await s.say(a1, "张三", "张三说：开门。")
+    await s.commit(a1)
+    a2 = await s.open_act()
+    gw = NoModelGateway()
+    cfg = MemoryConfig(derived_failure=policy)
+    svc = await helpers.build_service(
+        s.env,
+        config=cfg,
+        distiller=GatewayDistiller(gw, cfg),
+        monologuer=GatewayMonologuer(gw, cfg),
+        compactor=GatewayCompactor(gw, cfg),
+        embedder=GatewayEmbedder(gw, cfg),
+        token_counter=GatewayTokenCounter(gw),
+    )
+    with pytest.raises(ProviderError) as caught:
+        GatewayEmbedder(gw, cfg).model_for(None)  # 嵌入不回退：检索自己会退回词法
+    assert caught.value.code == ErrorCode.E_PROVIDER_UNAVAILABLE
+
+    run = svc.hydrate(s.seats["李四"], a2, None, Budget(model_id="codex:default", context_window=100000), None)
+    if policy == "raise":
+        with pytest.raises(ProviderError):
+            await run
+        return
+    ctx = await run
+    assert GatewayDistiller(gw, cfg).model_for(None) == FALLBACK_MODEL_ID
+    assert [p for p, _ in gw.calls] == ["distill", "monologue"]  # 照常尝试，失败后回退
+    assert ctx.memory_segments and "开门" in ctx.memory_segments[0].text  # 记忆退回段原文，不丢

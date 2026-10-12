@@ -7,16 +7,17 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 from fireside_kernel.ids import ChannelId, SeatId
-from fireside_llm import CallContext, Gateway
+from fireside_llm import CallContext, Gateway, ModelSpec, Tier
 
 from fireside_agents.config import AgentsConfig
 from fireside_agents.harness import BUILTIN_SKILLS
 from fireside_agents.instance import AgentInstance
 from fireside_agents.loop import AgentLoop
-from fireside_agents.loops import build_loop
+from fireside_agents.loops import KNOWN_LOOPS, build_loop
 from fireside_agents.model import (
     AgentProfile,
     AgentRole,
@@ -71,6 +72,32 @@ class AgentHost:
             gateway=self.gateway,
             config=self.config,
             skill_roots=self.skill_roots,
+        )
+
+    def loop_name(self, agent: EffectiveAgent) -> str:
+        """这次调用实际用的 harness 名：整体替换的 loop → 模板 loop → 全局缺省。"""
+        if self._loop_override is not None:
+            return self._loop_override.name
+        return agent.loop_name or self.config.loop
+
+    def context_model(self, agent: EffectiveAgent, purpose: str, ctx: CallContext, *, key_act: bool) -> ModelSpec:
+        """这次调用的上下文预算（窗口 / 输出额度）按哪个模型算。
+
+        经网关的 harness：与实际调用同一解析（含可用性检查）。不经网关的 SDK harness 用自己的运行时与登录，
+        网关没钥匙也能跑：只查目录取窗口；目录里没有、或没配模型（运行时自选）→ 该 harness 登记的窗口。
+        """
+        model = agent.model_for(key_act=key_act)
+        info = KNOWN_LOOPS.get(self.loop_name(agent))
+        if info is None or info.context_window is None:
+            return self.gateway.resolve_model(purpose, replace(ctx, model_override=model) if model else ctx)
+        spec = self.gateway.catalog.get(model) if model else None
+        if spec is not None:
+            return spec
+        return ModelSpec(
+            id=f"{info.name}:{model or 'default'}",
+            provider=info.name,
+            tier=Tier.standard,
+            context_window=info.context_window,
         )
 
     # ------------------------------------------------------------ 档案

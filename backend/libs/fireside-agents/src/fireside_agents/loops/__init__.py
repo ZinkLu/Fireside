@@ -37,6 +37,9 @@ class LoopInfo:
     description: str
     extra: str | None  # 需要的可选依赖（None = 内置，装了就有）
     module: str  # 实现模块（可用性探测用）
+    #: 不经网关的 harness（自带运行时与登录）：目录里查不到所用模型、或没配模型由运行时自选时，
+    #: 上下文预算按这个窗口算；None = 经网关调用，预算与实际调用同一解析（``AgentHost.context_model``）
+    context_window: int | None = None
 
 
 #: 名字 → 元数据。内置实现随包发布；SDK 实现按需安装（uv sync --extra claude / --extra codex）。
@@ -54,13 +57,15 @@ KNOWN_LOOPS: Mapping[str, LoopInfo] = {
         description="经 Claude Code 运行时跑工具循环；角色工具以进程内 MCP 服务器提供。",
         extra="fireside-agents[claude]",
         module="fireside_agents.loops.claude_sdk",
+        context_window=200_000,
     ),
     "codex": LoopInfo(
         name="codex",
         title="Codex",
-        description="经本机 Codex 运行时跑回合；暂不支持角色工具（干演），以只读沙箱运行。",
+        description="经本机 Codex 运行时跑回合；关闭全部内置能力隔离运行，暂不支持角色工具（干演）。",
         extra="fireside-agents[codex]",
         module="fireside_agents.loops.codex",
+        context_window=272_000,  # codex debug models：当前各型号的输入窗口
     ),
 }
 
