@@ -177,6 +177,22 @@ def test_ad_hoc_model_is_not_auto_picked() -> None:
     assert not spec.auto and spec.price_in is None
 
 
+def test_external_namespace_ids_are_known_but_not_callable() -> None:
+    """外部 harness 自己解析的模型 id（kimi:… / opencode:…）：能填、窗口按 harness 登记，网关照旧调不了。"""
+    from fireside_kernel.errors import DomainError, ErrorCode
+
+    cat = catalog(has_key=keys("openai"))
+    with pytest.raises(DomainError):
+        cat.require("kimi:kimi-code/k3")  # 没登记命名空间之前认不出
+    cat.allow_external("kimi", context_window=262_144)
+    spec = cat.require("kimi:kimi-code/k3")
+    assert (spec.provider, spec.context_window, spec.auto, spec.price_known) == ("kimi", 262_144, False, False)
+    assert cat.get("kimi:kimi-code/k3") is spec and not cat.availability(spec).ok
+    with pytest.raises(DomainError) as exc:  # 报价 / 网关调用：不可用，而不是「认不出」
+        Router(RoutingPolicy(), cat).resolve("actor_turn", CallContext(model_override="kimi:kimi-code/k3"))
+    assert exc.value.code == ErrorCode.E_PROVIDER_UNAVAILABLE
+
+
 # ------------------------------------------------------------ 手动更新与缓存
 def models_dev_server(state: dict) -> httpx.MockTransport:
     def handler(req: httpx.Request) -> httpx.Response:

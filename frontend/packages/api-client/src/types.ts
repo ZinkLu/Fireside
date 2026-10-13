@@ -653,7 +653,7 @@ export interface Diagnostics {
 
 // ───────── agents（Agent 实例档案 / 试调用 / trace，作者专用）─────────
 export type AgentRole = "actor" | "director" | "narrator" | "summarizer" | "direction_assistant" | "driver" | "authoring_assistant";
-export type AgentLoopName = "pydantic_ai" | "claude_sdk" | "codex";
+export type AgentLoopName = "pydantic_ai" | "claude_sdk" | "codex" | "kimi_code" | "opencode";
 export type MonologueMode = "off" | "on_demand" | "every_turn";
 export interface MonologuePolicy {
   mode: MonologueMode;
@@ -746,10 +746,14 @@ export interface AgentLoopDto {
   name: AgentLoopName;
   title: string;
   description: string;
-  /** 内置恒真；SDK 实现取决于可选依赖是否已安装 */
+  /** 内置恒真；SDK 实现取决于可选依赖是否已安装，命令行实现取决于本机能否找到对应的命令行 */
   available: boolean;
   extra?: string | null;
-  /** 此刻能不能跑：内置看文本服务，SDK 实现看本机登录 / API 密钥；null = 探测不出 */
+  /** 驱动的本机命令行（如 kimi、opencode）；null = 不需要 */
+  command?: string | null;
+  /** Agent 模板里给这个引擎指定模型时的格式提示 */
+  model_format?: string | null;
+  /** 此刻能不能跑：内置看文本服务，SDK 实现看本机登录 / API 密钥，命令行实现看版本与本机登录 / 存的密钥；null = 探测不出 */
   ready?: boolean | null;
   /** 凭据来源：gateway = 经文本服务；api_key = 已配置的 API 密钥；login = 本机命令行登录 */
   auth?: "gateway" | "api_key" | "login" | null;

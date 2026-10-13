@@ -2,7 +2,7 @@
 
 实例（``roles.py``）只面对这里的 ``AgentLoop``：给一次调用的全部输入（提示词、最终系统指令、
 工具目录、输出类型、依赖），拿回结构化输出、用量与转录。真正跑工具循环的东西——内置缺省的
-pydantic-ai、Claude Agent SDK、Codex——实现同一个协议，由 ``loops`` 注册表按名字构造
+pydantic-ai、Claude Agent SDK、Codex、经 ACP 驱动的 Kimi Code 与 OpenCode——实现同一个协议，由 ``loops`` 注册表按名字构造
 （角色模板 ``loop`` → 全局 ``agents.loop``），组合时换掉即可。
 
 本文件不 import pydantic-ai：

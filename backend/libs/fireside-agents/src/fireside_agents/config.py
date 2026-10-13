@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 from fireside_agents.model import LoopName
 
 
 class AgentsConfig(BaseModel):
-    loop: LoopName = Field(
-        "pydantic_ai",
-        description="跑工具循环的 harness（第二公民，可替换）的全局缺省；角色模板里的 loop 可逐角色覆盖。"
-        "目前可选：pydantic_ai（内置）、claude_sdk（需 uv sync --extra claude）、codex（需 --extra codex）",
-    )
+    loop: Annotated[
+        LoopName,
+        Field(
+            description="跑工具循环的 harness（第二公民，可替换）的全局缺省；角色模板里的 loop 可逐角色覆盖。"
+            "目前可选：pydantic_ai（内置）、claude_sdk（需 uv sync --extra claude）、codex（需 --extra codex）、"
+            "kimi_code（需本机 Kimi Code 2.x）、opencode（需本机 OpenCode 2.x）"
+        ),
+    ] = "pydantic_ai"
     keep_messages: bool = Field(
         True, description="调用记录里保存完整的往返消息（harness 自己的转录格式；关掉只留工具调用与输出）"
     )

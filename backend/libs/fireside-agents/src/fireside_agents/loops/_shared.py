@@ -1,4 +1,5 @@
-"""SDK harness 的共用件（``claude_sdk`` / ``codex``）：计量入账、模型名映射、守卫、转录序列化与登录探测。
+"""外部 harness 的共用件（``claude_sdk`` / ``codex`` / ``kimi_code`` / ``opencode``）：计量入账、模型名映射、
+守卫、转录序列化、本机命令行查找与登录探测。
 
 这些实现不走 ``Gateway.metered``（模型流量在各自 SDK 的客户端里），但归因规则不变（INV-9）：
 一次 loop = 账本一条，用量经 ``LoopResult`` / ``LoopCapture`` 报回。
@@ -10,8 +11,12 @@ import asyncio
 import dataclasses
 import json
 import logging
+import os
+import re
+import shutil
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
@@ -120,7 +125,7 @@ def transcript_json(dumped: list[Any], *, keep_thinking: bool) -> str | None:
     """转录序列化（格式归 harness 所有，trace 只存不解析）；thinking/reasoning 块按配置剔除。"""
     if not dumped:
         return None
-    kept = dumped if keep_thinking else [_strip_thinking(d) for d in dumped]
+    kept = dumped if keep_thinking else [_strip_thinking(d) for d in dumped if not _is_thinking(d)]
     try:
         return json.dumps(kept, ensure_ascii=False, default=str)
     except Exception:  # noqa: BLE001 - 序列化失败不影响调用
@@ -128,8 +133,8 @@ def transcript_json(dumped: list[Any], *, keep_thinking: bool) -> str | None:
         return None
 
 
-#: 各家 SDK 转录里"思考片段"的识别：Codex 的项带 ``type: reasoning``；Claude 的块 ``asdict`` 后没有
-#: type 判别键，ThinkingBlock 的形状是 ``thinking`` + ``signature``。
+#: 各家转录里"思考片段"的识别：Codex 的项带 ``type: reasoning``，ACP harness 的条目带 ``type: thinking``；
+#: Claude 的块 ``asdict`` 后没有 type 判别键，ThinkingBlock 的形状是 ``thinking`` + ``signature``。
 _THINKING_KINDS = frozenset({"thinking", "reasoning"})
 
 
@@ -195,6 +200,27 @@ async def run_cli(argv: Sequence[str], *, timeout: float = 10.0) -> CliOutput | 
     return CliOutput(proc.returncode if proc.returncode is not None else -1, out, err)
 
 
+def find_cli(name: str, fallbacks: Sequence[str] = ()) -> str | None:
+    """本机命令行的路径：先找 PATH，再找各工具的缺省安装位置（``~`` 展开）；找不到 → None。只看文件，不运行。"""
+    found = shutil.which(name)
+    if found:
+        return found
+    for candidate in fallbacks:
+        path = Path(candidate).expanduser()
+        if path.is_file() and os.access(path, os.X_OK):
+            return str(path)
+    return None
+
+
+_VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+
+
+def parse_version(text: str) -> tuple[int, int, int] | None:
+    """``--version`` 输出里的第一个 ``x.y.z``。"""
+    m = _VERSION.search(text)
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
+
+
 class Stopwatch:
     """毫秒级耗时（SDK 的 duration 字段缺失时兜底）。"""
 
@@ -215,8 +241,10 @@ __all__ = [
     "Stopwatch",
     "check_guards",
     "dump_message",
+    "find_cli",
     "model_for",
     "output_invalid",
+    "parse_version",
     "record_usage",
     "run_cli",
     "transcript_json",

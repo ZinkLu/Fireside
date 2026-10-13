@@ -24,7 +24,7 @@ export function useInvokeAgent(channelId: string) {
   });
 }
 
-/** 全局运行引擎（设置页的 Claude / Codex 开关）：返回的是刷新后的引擎列表，直接写回缓存。 */
+/** 全局运行引擎（设置页的引擎单选）：返回的是刷新后的引擎列表，直接写回缓存。 */
 export function useGlobalAgentLoop() {
   const c = useClient();
   const qc = useQueryClient();

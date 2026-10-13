@@ -128,7 +128,7 @@ function TemplateEditor({ t, loops }: { t: AgentTemplateDto; loops: AgentLoopDto
   const globalLoop = loops.find((item) => item.active) ?? loops.find((item) => item.name === BUILTIN);
   const engine = (d.loop ? loops.find((item) => item.name === d.loop) : undefined) ?? globalLoop;
   const onBuiltin = !hasEngine || engine?.name === BUILTIN;
-  const modelHint = onBuiltin ? `留空时用${terms.modelDefaults}：${(defaults?.effective.default ?? "") || "（没有可用的）"}` : `留空时由 ${engine?.title ?? "所选引擎"} 选择默认模型`;
+  const modelHint = onBuiltin ? `留空时用${terms.modelDefaults}：${(defaults?.effective.default ?? "") || "（没有可用的）"}` : `留空时由 ${engine?.title ?? "所选引擎"} 选择默认模型${engine?.model_format ? `；指定时写成 ${engine.model_format}` : ""}`;
   const flags = { spill: d.spill, compact: d.compact };
   return <section className="panel" onBlur={auto.flush}>
     <div className="section-heading"><div><h3>{terms.agentRole[t.role]}</h3><small className="muted">{terms.agentRoleHint[t.role]}</small></div><SaveStatus state={auto.state} /></div>

@@ -238,6 +238,18 @@ def test_build_loop_registry(monkeypatch):
     assert isinstance(build_loop("claude_sdk", gateway=None), ClaudeSdkLoop)
     assert isinstance(build_loop("codex", gateway=None), CodexLoop)
 
+    from fireside_agents.loops.kimi_code import KimiCodeLoop
+    from fireside_agents.loops.opencode import OpenCodeLoop
+
+    monkeypatch.setattr(loops_mod, "find_cli", lambda name, fallbacks=(): f"/usr/bin/{name}")
+    assert isinstance(build_loop("kimi_code", gateway=None), KimiCodeLoop)
+    assert isinstance(build_loop("opencode", gateway=None), OpenCodeLoop)
+    monkeypatch.setattr(loops_mod, "find_cli", lambda name, fallbacks=(): None)  # 本机没装命令行
+    with pytest.raises(DomainError) as no_cli:
+        build_loop("opencode", gateway=None)
+    assert no_cli.value.details["command"] == "opencode" and "找不到本机的 opencode 命令行" in no_cli.value.message
+    assert not loops_mod.loop_available("kimi_code") and loops_mod.loop_available("pydantic_ai")
+
     def missing(name: str, *args: object, **kwargs: object):  # 模拟可选依赖未安装
         return None if name == "claude_agent_sdk" else object()
 
@@ -304,6 +316,10 @@ def test_context_model_for_sdk_loops_needs_no_gateway_model():
         AgentTemplate(role="actor", loop="codex"), AgentProfile(**{**vars(profile), "key_act_model": "gpt-5.5"})
     )
     assert host.context_model(keyed, "actor_turn", ctx, key_act=True).id == "codex:gpt-5.5"
+    kimi = host.context_model(agent(loop="kimi_code", model="kimi:kimi-code/k3"), "actor_turn", ctx, key_act=False)
+    assert (kimi.id, kimi.context_window) == ("kimi_code:kimi:kimi-code/k3", 262_144)
+    opencode = host.context_model(agent(loop="opencode"), "actor_turn", ctx, key_act=False)
+    assert (opencode.id, opencode.context_window) == ("opencode:default", 128_000)
     scripted = ScriptedLoop(None)  # type: ignore[arg-type]  整体替换的 loop 不在注册表 → 经网关解析
     with pytest.raises(ProviderError):
         AgentHost(gw, loop=scripted).context_model(agent(loop="codex"), "actor_turn", ctx, key_act=False)
@@ -341,7 +357,11 @@ async def test_probe_loop_reports_install_gateway_and_dispatches(monkeypatch):
     assert (await probe_loop("claude_sdk", gw)).detail == "probe"  # type: ignore[arg-type]
     assert (await probe_loop("codex", gw)).detail == "probe"  # type: ignore[arg-type]
 
-    monkeypatch.setattr(loops_mod, "loop_available", lambda name: name == "pydantic_ai")
+    monkeypatch.setattr(
+        loops_mod,
+        "missing_requirement",
+        lambda name: None if name == "pydantic_ai" else "需要先安装可选依赖 fireside-agents[codex]",
+    )
     missing = await probe_loop("codex", gw)  # type: ignore[arg-type]
     assert (missing.installed, missing.ready) == (False, False) and "fireside-agents[codex]" in missing.detail
     with pytest.raises(DomainError):

@@ -204,7 +204,14 @@ def test_every_turn_monologue_without_tool_support(client, sample, run_waiter): 
     assert r["trace"]["tool_calls"] == []
 
 
-def test_templates_and_model_defaults(client, sample):  # D-057：llm 只管提供方与密钥，模型在 Agent 上选
+def test_templates_and_model_defaults(client, sample, monkeypatch):  # D-057：llm 只管提供方与密钥，模型在 Agent 上选
+    import fireside_server.routers.agents as agents_router
+    from fireside_agents import LoopStatus
+
+    async def fake_probe(name, gateway):  # 不跑本机命令行
+        return LoopStatus(installed=True, ready=True, detail=name)
+
+    monkeypatch.setattr(agents_router, "probe_loop", fake_probe)
     cid = sample["channel_id"]
     seat = _seats(client, cid)[0]
     # 缺省模型：test 模式下强制 test:default，设置页仍能存
@@ -226,9 +233,16 @@ def test_templates_and_model_defaults(client, sample):  # D-057：llm 只管提�
     }
     assert templates["actor"]["harness"]["spill"] and templates["actor"]["harness"]["compact"]
     loops = {item["name"]: item for item in client.get(f"{API}/agent-loops").json()}
-    assert set(loops) == {"pydantic_ai", "claude_sdk", "codex"}
+    assert set(loops) == {"pydantic_ai", "claude_sdk", "codex", "kimi_code", "opencode"}
     assert loops["pydantic_ai"]["available"] and loops["pydantic_ai"]["extra"] is None
     assert loops["claude_sdk"]["extra"] == "fireside-agents[claude]"
+    assert (loops["kimi_code"]["command"], loops["opencode"]["command"]) == ("kimi", "opencode")
+    assert loops["opencode"]["model_format"].startswith("opencode:") and loops["pydantic_ai"]["model_format"] is None
+    # 外部 harness 自己解析的模型 id 能存进模板（网关目录不认识它们，但不报「认不出」）
+    kimi = client.put(f"{API}/agent-templates/actor", json={"model": "kimi:kimi-code/k3"})
+    assert kimi.status_code == 200 and kimi.json()["model"] == "kimi:kimi-code/k3"
+    assert client.put(f"{API}/agent-templates/actor", json={"model": "nobody:x"}).status_code == 400
+    assert client.put(f"{API}/agent-templates/actor", json={"model": ""}).status_code == 200
     selected = client.put(f"{API}/agent-templates/actor", json={"loop": "pydantic_ai"})
     assert selected.status_code == 200 and selected.json()["loop"] == "pydantic_ai"
     cleared = client.put(f"{API}/agent-templates/actor", json={"loop": ""})
@@ -306,7 +320,9 @@ def test_global_agent_loop_switch(client, monkeypatch):
     assert c.config.agents.loop == "codex"
 
     assert client.put(f"{API}/settings/agent-loop", json={"loop": "claude_code"}).status_code in (400, 422)
-    monkeypatch.setattr(agents_router, "loop_available", lambda name: name != "claude_sdk")
+    monkeypatch.setattr(
+        agents_router, "missing_requirement", lambda name: "需要先安装可选依赖" if name == "claude_sdk" else None
+    )
     refused = client.put(f"{API}/settings/agent-loop", json={"loop": "claude_sdk"})
     assert refused.status_code == 400 and c.config.agents.loop == "codex"  # 没装的引擎不收
     assert client.put(f"{API}/settings/agent-loop", json={"loop": "pydantic_ai"}).status_code == 200

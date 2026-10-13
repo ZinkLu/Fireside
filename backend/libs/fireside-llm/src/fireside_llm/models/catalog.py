@@ -142,6 +142,7 @@ class ModelCatalog:
         self.clock = clock or SystemClock()
         self.ttl_s = ttl_s
         self._avail: dict[str, Availability] = {}  # provider → availability
+        self._external: dict[str, int] = {}  # 外部 harness 自己解析的模型命名空间 → 上下文窗口
         self._lock = threading.RLock()
         logger.info("model catalog %s loaded with %d built-in/configured model(s)", self.version, len(self._specs))
 
@@ -245,9 +246,27 @@ class ModelCatalog:
             raise ValidationError(f"认不出这一项：{model_id}", {"reason": "unknown_model", "model": model_id})
         return spec
 
+    def allow_external(self, namespace: str, *, context_window: int) -> None:
+        """登记一个由外部 harness 自己解析的模型命名空间（如 ``kimi:``、``opencode:``）。
+
+        这类 id 不再报「认不出」：按价格未知、网关调不了的模型临时登记（提供方即命名空间，可用性恒为
+        ``unknown_provider``，所以报价与网关调用照旧报不可用），窗口取该 harness 登记的值。
+        """
+        with self._lock:
+            self._external[namespace] = context_window
+
     def _ad_hoc(self, model_id: str) -> ModelSpec | None:
         provider, sep, name = model_id.partition(":")
-        if not sep or not name or provider not in AD_HOC_PROVIDERS or self._adapter_for(provider) is None:
+        if not sep or not name:
+            return None
+        with self._lock:
+            window = self._external.get(provider)
+        if window is not None:
+            spec = ModelSpec(id=model_id, provider=provider, tier=Tier.standard, context_window=window, auto=False)
+            logger.info("model %s is resolved by an external harness; the gateway cannot call it", model_id)
+            self.register(spec)
+            return spec
+        if provider not in AD_HOC_PROVIDERS or self._adapter_for(provider) is None:
             return None
         spec = ModelSpec(
             id=model_id,

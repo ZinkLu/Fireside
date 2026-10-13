@@ -2682,9 +2682,14 @@ export interface components {
             auth?: ("gateway" | "api_key" | "login") | null;
             /**
              * Available
-             * @description 内置恒真；SDK 实现取决于可选依赖是否已安装
+             * @description 内置恒真；SDK 实现取决于可选依赖是否已安装，命令行实现取决于本机能否找到对应的命令行
              */
             available: boolean;
+            /**
+             * Command
+             * @description 驱动的本机命令行（如 kimi、opencode）；None = 不需要
+             */
+            command?: string | null;
             /** Description */
             description: string;
             /**
@@ -2699,10 +2704,15 @@ export interface components {
              */
             extra?: string | null;
             /**
+             * Model Format
+             * @description Agent 模板里给这个引擎指定模型时的格式提示
+             */
+            model_format?: string | null;
+            /**
              * Name
              * @enum {string}
              */
-            name: "pydantic_ai" | "claude_sdk" | "codex";
+            name: "pydantic_ai" | "claude_sdk" | "codex" | "kimi_code" | "opencode";
             /**
              * Ready
              * @description 此刻能不能跑：内置看文本服务有无可用模型，SDK 实现看本机登录 / API 密钥；null = 探测不出
@@ -2720,7 +2730,7 @@ export interface components {
              * Loop
              * @enum {string}
              */
-            loop: "pydantic_ai" | "claude_sdk" | "codex";
+            loop: "pydantic_ai" | "claude_sdk" | "codex" | "kimi_code" | "opencode";
         };
         /** AgentProfileDto */
         AgentProfileDto: {
@@ -2836,7 +2846,7 @@ export interface components {
              * Loop
              * @description 跑工具循环的 harness；None = 跟全局配置 agents.loop
              */
-            loop?: ("pydantic_ai" | "claude_sdk" | "codex") | null;
+            loop?: ("pydantic_ai" | "claude_sdk" | "codex" | "kimi_code" | "opencode") | null;
             /** Model */
             model: string | null;
             /**

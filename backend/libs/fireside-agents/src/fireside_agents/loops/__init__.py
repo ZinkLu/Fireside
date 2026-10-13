@@ -3,12 +3,14 @@
 加一个新的 harness：
 
 1. 实现中立契约 ``loop.AgentLoop``（一个模块放一个实现，SDK 延迟 import）；
-2. 在 ``model.LoopName`` 里补名字，在 ``_FACTORIES`` 登记构造，在 ``KNOWN_LOOPS`` 补一条说明；
-3. 有额外依赖就加一个 optional dependency（``fireside-agents[<name>]``），``LoopInfo.extra`` 写明。
+2. 在 ``model.LoopName`` 里补名字，在 ``_MAKERS`` 登记构造，在 ``KNOWN_LOOPS`` 补一条说明；
+3. 有额外依赖就加一个 optional dependency（``fireside-agents[<name>]``），``LoopInfo.extra`` 写明；
+   驱动本机命令行的（Kimi Code、OpenCode）在 ``LoopInfo.command`` 写命令名与缺省安装位置。
 
 选择优先级：角色模板 ``AgentTemplate.loop`` → 全局配置 ``agents.loop``（缺省 ``pydantic_ai``；设置页存过的
 全局引擎在启动时覆盖它）；测试与组合根可用 ``AgentHost(loop=…)`` 整个替换。未安装可选依赖时选择该 loop
-会被明确拒绝。``probe_loop`` 给设置页报「能不能跑」：内置看文本服务，SDK 实现看可选依赖与本机登录 / 钥匙。
+会被明确拒绝，找不到本机命令行同样拒绝（``missing_requirement``）。``probe_loop`` 给设置页报「能不能跑」：
+内置看文本服务，SDK 实现看可选依赖与本机登录 / 钥匙，命令行实现看版本与本机登录 / 存的密钥。
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ from fireside_llm import Gateway
 
 from fireside_agents.config import AgentsConfig
 from fireside_agents.loop import AgentLoop, LoopName
-from fireside_agents.loops._shared import LoopAuth, LoopStatus
+from fireside_agents.loops._shared import LoopAuth, LoopStatus, find_cli
 
 logger = logging.getLogger(__name__)
 
@@ -42,9 +44,17 @@ class LoopInfo:
     #: 不经网关的 harness（自带运行时与登录）：目录里查不到所用模型、或没配模型由运行时自选时，
     #: 上下文预算按这个窗口算；None = 经网关调用，预算与实际调用同一解析（``AgentHost.context_model``）
     context_window: int | None = None
+    #: 驱动的本机命令行（None = 不需要）；找不到时不可选。``command_paths`` 是 PATH 之外的缺省安装位置
+    command: str | None = None
+    command_paths: tuple[str, ...] = ()
+    #: 模型 id 的前缀与写法（``<前缀>:<名字>``）。``model_namespace`` 只给自己解析模型名、网关目录里没有的
+    #: harness（目录据此放行这类 id）；``model_format`` 是设置页上的写法提示
+    model_namespace: str | None = None
+    model_format: str | None = None
 
 
-#: 名字 → 元数据。内置实现随包发布；SDK 实现按需安装（uv sync --extra claude / --extra codex）。
+#: 名字 → 元数据。内置实现随包发布；SDK 实现按需安装（uv sync --extra claude / --extra codex）；
+#: 命令行实现只要本机装了对应的工具（Kimi Code / OpenCode 2.x）。
 KNOWN_LOOPS: Mapping[str, LoopInfo] = {
     "pydantic_ai": LoopInfo(
         name="pydantic_ai",
@@ -60,6 +70,7 @@ KNOWN_LOOPS: Mapping[str, LoopInfo] = {
         extra="fireside-agents[claude]",
         module="fireside_agents.loops.claude_sdk",
         context_window=200_000,
+        model_format="anthropic:<模型名>",
     ),
     "codex": LoopInfo(
         name="codex",
@@ -68,46 +79,94 @@ KNOWN_LOOPS: Mapping[str, LoopInfo] = {
         extra="fireside-agents[codex]",
         module="fireside_agents.loops.codex",
         context_window=272_000,  # codex debug models：当前各型号的输入窗口
+        model_format="openai:<模型名>",
+    ),
+    "kimi_code": LoopInfo(
+        name="kimi_code",
+        title="Kimi Code",
+        description="经本机 Kimi Code 运行，用它的登录与默认配置；与本机的其他 Kimi 配置隔离，角色工具照常可用。",
+        extra=None,
+        module="fireside_agents.loops.kimi_code",
+        context_window=262_144,  # Kimi Code 各型号的最小输入窗口（256k）
+        command="kimi",
+        command_paths=("~/.kimi-code/bin/kimi",),
+        model_namespace="kimi",
+        model_format="kimi:<Kimi Code 里的模型别名>，如 kimi:kimi-code/k3",
+    ),
+    "opencode": LoopInfo(
+        name="opencode",
+        title="OpenCode",
+        description="经本机 OpenCode 2.x 运行，用它存的 API 密钥；与本机的其他 OpenCode 配置隔离，角色工具照常可用。",
+        extra=None,
+        module="fireside_agents.loops.opencode",
+        context_window=128_000,  # 模型由 OpenCode 自选时按常见的较小窗口估
+        command="opencode",
+        command_paths=("~/.opencode/bin/opencode",),
+        model_namespace="opencode",
+        model_format="opencode:<提供方>/<模型>，如 opencode:deepseek/deepseek-v4-pro",
     ),
 }
 
-#: 名字 → 构造（延迟 import：注册表本身不依赖任何具体 harness）。
-_FACTORIES: dict[str, Callable[[Gateway, AgentsConfig, Sequence[Path]], AgentLoop]] = {}
+type _Maker = Callable[[Gateway, AgentsConfig, Sequence[Path]], AgentLoop]
 
 
-def _factory(name: str) -> Callable[[Gateway, AgentsConfig, Sequence[Path]], AgentLoop]:
-    if name not in _FACTORIES:
-        if name == "pydantic_ai":
-            from fireside_agents.loops.pydantic_ai import PydanticAiLoop
+# 各实现的构造（延迟 import：注册表本身不依赖任何具体 harness）
+def _make_pydantic_ai(gateway: Gateway, config: AgentsConfig, skill_roots: Sequence[Path]) -> AgentLoop:
+    from fireside_agents.loops.pydantic_ai import PydanticAiLoop
 
-            def make(gateway: Gateway, config: AgentsConfig, skill_roots: Sequence[Path]) -> AgentLoop:
-                return PydanticAiLoop(gateway, config=config, skill_roots=skill_roots)
+    return PydanticAiLoop(gateway, config=config, skill_roots=skill_roots)
 
-        elif name == "claude_sdk":
-            from fireside_agents.loops.claude_sdk import ClaudeSdkLoop
 
-            def make(gateway: Gateway, config: AgentsConfig, skill_roots: Sequence[Path]) -> AgentLoop:
-                return ClaudeSdkLoop(gateway, config=config)
+def _make_claude_sdk(gateway: Gateway, config: AgentsConfig, skill_roots: Sequence[Path]) -> AgentLoop:
+    from fireside_agents.loops.claude_sdk import ClaudeSdkLoop
 
-        elif name == "codex":
-            from fireside_agents.loops.codex import CodexLoop
+    return ClaudeSdkLoop(gateway, config=config)
 
-            def make(gateway: Gateway, config: AgentsConfig, skill_roots: Sequence[Path]) -> AgentLoop:
-                return CodexLoop(gateway, config=config)
 
-        else:
-            raise ValidationError("未知的 agent loop harness", {"loop": name, "allowed": sorted(KNOWN_LOOPS)})
-        _FACTORIES[name] = make
-    return _FACTORIES[name]
+def _make_codex(gateway: Gateway, config: AgentsConfig, skill_roots: Sequence[Path]) -> AgentLoop:
+    from fireside_agents.loops.codex import CodexLoop
+
+    return CodexLoop(gateway, config=config)
+
+
+def _make_kimi_code(gateway: Gateway, config: AgentsConfig, skill_roots: Sequence[Path]) -> AgentLoop:
+    from fireside_agents.loops.kimi_code import KimiCodeLoop
+
+    return KimiCodeLoop(gateway, config=config)
+
+
+def _make_opencode(gateway: Gateway, config: AgentsConfig, skill_roots: Sequence[Path]) -> AgentLoop:
+    from fireside_agents.loops.opencode import OpenCodeLoop
+
+    return OpenCodeLoop(gateway, config=config)
+
+
+#: 名字 → 构造。
+_MAKERS: Mapping[str, _Maker] = {
+    "pydantic_ai": _make_pydantic_ai,
+    "claude_sdk": _make_claude_sdk,
+    "codex": _make_codex,
+    "kimi_code": _make_kimi_code,
+    "opencode": _make_opencode,
+}
 
 
 def loop_available(name: str) -> bool:
-    """这个 harness 现在能不能用（内置恒真；SDK 实现 = 可选依赖已安装）。只探测，不 import。"""
-    info = KNOWN_LOOPS.get(name)
-    if info is None:
-        return False
-    if info.extra is None:
-        return True
+    """这个 harness 现在能不能用：内置恒真；SDK 实现 = 可选依赖已安装；命令行实现 = 找得到命令行。只探测，不 import。"""
+    return KNOWN_LOOPS.get(name) is not None and missing_requirement(name) is None
+
+
+def missing_requirement(name: str) -> str | None:
+    """不能用的原因（界面与报错文案）；能用 → None。"""
+    info = KNOWN_LOOPS[name]
+    if info.extra is not None and not _extra_installed(name):
+        return f"需要先安装可选依赖 {info.extra}"
+    if info.command is not None and find_cli(info.command, info.command_paths) is None:
+        return f"找不到本机的 {info.command} 命令行：先安装 {info.title}"
+    return None
+
+
+def _extra_installed(name: str) -> bool:
     top_level = {"claude_sdk": "claude_agent_sdk", "codex": "openai_codex"}.get(name)
     if top_level is None:
         return True
@@ -122,14 +181,22 @@ async def probe_loop(name: str, gateway: Gateway) -> LoopStatus:
     info = KNOWN_LOOPS.get(name)
     if info is None:
         raise ValidationError("未知的 agent loop harness", {"loop": name, "allowed": sorted(KNOWN_LOOPS)})
-    if not loop_available(name):
-        return LoopStatus(installed=False, ready=False, detail=f"需要先安装可选依赖 {info.extra}。")
+    if (missing := missing_requirement(name)) is not None:
+        return LoopStatus(installed=False, ready=False, detail=f"{missing}。")
     if name == "claude_sdk":
         from fireside_agents.loops.claude_sdk import probe_auth
 
         return await probe_auth(gateway)
     if name == "codex":
         from fireside_agents.loops.codex import probe_auth
+
+        return await probe_auth(gateway)
+    if name == "kimi_code":
+        from fireside_agents.loops.kimi_code import probe_auth
+
+        return await probe_auth(gateway)
+    if name == "opencode":
+        from fireside_agents.loops.opencode import probe_auth
 
         return await probe_auth(gateway)
     router = gateway.router
@@ -147,18 +214,18 @@ def build_loop(
     """按名字构造 harness。未知名字、或可选依赖未安装，都在这里拒绝（不带病运行）。"""
     if name not in KNOWN_LOOPS:
         raise ValidationError("未知的 agent loop harness", {"loop": name, "allowed": sorted(KNOWN_LOOPS)})
-    if not loop_available(name):
+    if (missing := missing_requirement(name)) is not None:
         info = KNOWN_LOOPS[name]
         raise ValidationError(
-            f"这个运行引擎需要先安装可选依赖 {info.extra}",
-            {"loop": name, "extra": info.extra},
+            f"这个运行引擎用不了：{missing}",
+            {"loop": name, "extra": info.extra, "command": info.command},
         )
-    loop = _factory(name)(gateway, config or AgentsConfig(), skill_roots)
+    loop = _MAKERS[name](gateway, config or AgentsConfig(), skill_roots)
     logger.debug("agent loop constructed: %s", loop.name)
     return loop
 
 
-if set(get_args(LoopName)) != set(KNOWN_LOOPS):  # pragma: no cover - 导入期自检
+if not set(get_args(LoopName)) == set(KNOWN_LOOPS) == set(_MAKERS):  # pragma: no cover - 导入期自检
     raise RuntimeError("LoopName 与 loop 注册表不一致")
 
 
@@ -169,5 +236,6 @@ __all__ = [
     "LoopStatus",
     "build_loop",
     "loop_available",
+    "missing_requirement",
     "probe_loop",
 ]

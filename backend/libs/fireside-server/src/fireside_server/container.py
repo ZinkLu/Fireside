@@ -54,6 +54,15 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _allow_harness_models(gateway: Gateway) -> None:
+    """外部 harness 自己解析的模型 id（``kimi:…`` / ``opencode:…``）登记给目录：设置页能填、预算按 harness 的窗口算。"""
+    from fireside_agents.loops import KNOWN_LOOPS
+
+    for info in KNOWN_LOOPS.values():
+        if info.model_namespace is not None and info.context_window is not None:
+            gateway.catalog.allow_external(info.model_namespace, context_window=info.context_window)
+
+
 class RateLimiter:
     """邀请领取的简单限速（每 IP 每分钟 N 次，内存计数；单事件循环，无需加锁）。"""
 
@@ -111,6 +120,7 @@ class Container(ApplicationContainer):
         self.gateway = cast("Gateway", ov.get(Gateway)) or build_gateway(
             config.llm, repos=self.repos, transaction=transaction_scope, clock=self.clock, secrets=self.secrets
         )
+        _allow_harness_models(self.gateway)
         self.media_gateway = build_media_gateway(
             config.mediagen, repos=self.repos, transaction=transaction_scope, clock=self.clock, secrets=self.secrets
         )

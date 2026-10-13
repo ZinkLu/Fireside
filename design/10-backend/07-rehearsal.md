@@ -423,7 +423,7 @@ SkipTurn(run, seat, mode):
 模型由 Agent 决定：角色模板选模型（可另选命门幕模型，`record.is_key_act` 时用它），剧本里的 Agent 档案可覆盖；
 都没选 → llm 的缺省槽位（02-llm.md §4.3）。rehearsal 不再读档位表、剧本 `tier_overrides` 或席位 `model_tier_override`（均已取消）。
 
-每回合在 hydrate 前按这套有效配置解析模型窗口，bench 记录同一装填模型；不能用缺省槽位窗口描述实际指定模型。窗口经 `AgentHost.context_model` 解析：经网关的 harness 与实际调用同一解析；Codex / Claude SDK 这类不经网关的 harness 只查目录取窗口（不要求网关有可用模型），目录里没有或没配模型时用 loop 注册表登记的窗口（20-agents.md §3.2）。导演指令窗口、报价估算与试演预览走同一入口。派生记忆仍按自己的用途选择模型，只继承业务归因。`test_actor_model_budget.py` 用真实离线 run 核对模板、席位覆盖和命门幕三种路径的预算、观测及 actor 账本一致。
+每回合在 hydrate 前按这套有效配置解析模型窗口，bench 记录同一装填模型；不能用缺省槽位窗口描述实际指定模型。窗口经 `AgentHost.context_model` 解析：经网关的 harness 与实际调用同一解析；Codex / Claude SDK / Kimi Code / OpenCode 这类不经网关的 harness 只查目录取窗口（不要求网关有可用模型），目录里没有或没配模型时用 loop 注册表登记的窗口（20-agents.md §3.2）。导演指令窗口、报价估算与试演预览走同一入口。派生记忆仍按自己的用途选择模型，只继承业务归因。`test_actor_model_budget.py` 用真实离线 run 核对模板、席位覆盖和命门幕三种路径的预算、观测及 actor 账本一致。
 
 （旧表，已被取代：）
 

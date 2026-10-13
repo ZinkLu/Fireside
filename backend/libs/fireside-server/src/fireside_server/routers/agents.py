@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Literal, Self
 
 from fastapi import APIRouter, Depends, Query
 from fireside_agents.harness import SkillInfo, available_skills
-from fireside_agents.loops import KNOWN_LOOPS, LoopAuth, loop_available, probe_loop
+from fireside_agents.loops import KNOWN_LOOPS, LoopAuth, missing_requirement, probe_loop
 from fireside_agents.model import (
     DEFAULT_TOOLS,
     TOOLLESS_ROLES,
@@ -161,8 +161,12 @@ class AgentLoopDto(BaseModel):
     name: LoopName
     title: str
     description: str
-    available: bool = Field(description="内置恒真；SDK 实现取决于可选依赖是否已安装")
+    available: bool = Field(
+        description="内置恒真；SDK 实现取决于可选依赖是否已安装，命令行实现取决于本机能否找到对应的命令行"
+    )
     extra: str | None = Field(None, description="未安装时需要补的可选依赖，如 fireside-agents[claude]")
+    command: str | None = Field(None, description="驱动的本机命令行（如 kimi、opencode）；None = 不需要")
+    model_format: str | None = Field(None, description="Agent 模板里给这个引擎指定模型时的格式提示")
     ready: bool | None = Field(
         None, description="此刻能不能跑：内置看文本服务有无可用模型，SDK 实现看本机登录 / API 密钥；null = 探测不出"
     )
@@ -387,6 +391,8 @@ async def _agent_loops(c: Container) -> list[AgentLoopDto]:
             description=info.description,
             available=status.installed,
             extra=info.extra,
+            command=info.command,
+            model_format=info.model_format,
             ready=status.ready,
             auth=status.auth,
             detail=status.detail,
@@ -412,9 +418,11 @@ async def put_agent_loop(
     _: View = Depends(author_view),
 ) -> list[AgentLoopDto]:
     """换全局运行引擎：立即生效（下一次调用起），重启后仍在。未安装的引擎直接拒绝；没登录只在界面提示。"""
-    if not loop_available(body.loop):
+    if (missing := missing_requirement(body.loop)) is not None:
         info = KNOWN_LOOPS[body.loop]
-        raise ValidationError(f"这个运行引擎需要先安装可选依赖 {info.extra}", {"loop": body.loop, "extra": info.extra})
+        raise ValidationError(
+            f"这个运行引擎用不了：{missing}", {"loop": body.loop, "extra": info.extra, "command": info.command}
+        )
     async with write(c) as u:
         await u.settings.put_model(AGENT_LOOP_KEY, body)
     c.config.agents.loop = body.loop
@@ -453,11 +461,10 @@ async def update_template(
             c.gateway.catalog.require(model_id)  # 认不出的模型 id → E_VALIDATION
     if "loop" in fields:
         loop_id = (fields["loop"] or "").strip() or None  # 空串 / null 都回到跟全局配置
-        if loop_id is not None and (loop_id not in KNOWN_LOOPS or not loop_available(loop_id)):
-            raise ValidationError(
-                "未知的运行引擎，或未安装对应可选依赖",
-                {"loop": loop_id, "allowed": sorted(KNOWN_LOOPS)},
-            )
+        if loop_id is not None and loop_id not in KNOWN_LOOPS:
+            raise ValidationError("未知的运行引擎", {"loop": loop_id, "allowed": sorted(KNOWN_LOOPS)})
+        if loop_id is not None and (missing := missing_requirement(loop_id)) is not None:
+            raise ValidationError(f"这个运行引擎用不了：{missing}", {"loop": loop_id})
         fields["loop"] = loop_id
     async with write(c):
         t = await templates_svc.update_template(role, **fields)

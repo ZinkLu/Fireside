@@ -29,12 +29,14 @@ _LOOP_FIX = {
     "pydantic_ai": "在 设置 · 模型服务 里配置 API 密钥，或用 FIRESIDE_MODEL=test",
     "claude_sdk": "在终端运行 claude 完成登录，或配置 Anthropic API 密钥；也可在 设置 · Agent 换回内置引擎",
     "codex": "在终端运行 codex login，或配置 OpenAI API 密钥；也可在 设置 · Agent 换回内置引擎",
+    "kimi_code": "在终端运行 kimi login（需要 Kimi Code 2.x）；也可在 设置 · Agent 换回内置引擎",
+    "opencode": "在终端运行 opencode auth login 存一把 API 密钥（需要 OpenCode 2.x）；也可在 设置 · Agent 换回内置引擎",
 }
 
 
 async def _agent_loop_checks(c: Container) -> list[DoctorCheck]:
     """在用的运行引擎能不能跑：全局引擎（设置页存过的优先于配置文件）+ 角色模板里单独指定的；没在用的不查。"""
-    from fireside_agents.loops import KNOWN_LOOPS, probe_loop
+    from fireside_agents.loops import missing_requirement, probe_loop
     from fireside_agents.model import ROLES, TOOLLESS_ROLES, AgentTemplate, template_key
 
     from fireside_server.routers.agents import AGENT_LOOP_KEY, AgentLoopSetting
@@ -54,8 +56,7 @@ async def _agent_loop_checks(c: Container) -> list[DoctorCheck]:
     out: list[DoctorCheck] = []
     for name, users in used.items():
         status = await probe_loop(name, c.gateway)
-        info = KNOWN_LOOPS[name]
-        hint = _LOOP_FIX[name] if status.installed else f"安装可选依赖 {info.extra}"
+        hint = _LOOP_FIX[name] if status.installed else (missing_requirement(name) or _LOOP_FIX[name])
         out.append(
             DoctorCheck(
                 f"agent_loop:{name}",

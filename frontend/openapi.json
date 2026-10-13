@@ -12988,7 +12988,9 @@
             "enum": [
               "pydantic_ai",
               "claude_sdk",
-              "codex"
+              "codex",
+              "kimi_code",
+              "opencode"
             ],
             "title": "Name"
           },
@@ -13003,7 +13005,7 @@
           "available": {
             "type": "boolean",
             "title": "Available",
-            "description": "内置恒真；SDK 实现取决于可选依赖是否已安装"
+            "description": "内置恒真；SDK 实现取决于可选依赖是否已安装，命令行实现取决于本机能否找到对应的命令行"
           },
           "extra": {
             "anyOf": [
@@ -13016,6 +13018,30 @@
             ],
             "title": "Extra",
             "description": "未安装时需要补的可选依赖，如 fireside-agents[claude]"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command",
+            "description": "驱动的本机命令行（如 kimi、opencode）；None = 不需要"
+          },
+          "model_format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Format",
+            "description": "Agent 模板里给这个引擎指定模型时的格式提示"
           },
           "ready": {
             "anyOf": [
@@ -13076,7 +13102,9 @@
             "enum": [
               "pydantic_ai",
               "claude_sdk",
-              "codex"
+              "codex",
+              "kimi_code",
+              "opencode"
             ],
             "title": "Loop"
           }
@@ -13419,7 +13447,9 @@
                 "enum": [
                   "pydantic_ai",
                   "claude_sdk",
-                  "codex"
+                  "codex",
+                  "kimi_code",
+                  "opencode"
                 ]
               },
               {
