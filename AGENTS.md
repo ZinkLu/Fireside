@@ -70,7 +70,7 @@ pnpm gen:api        # 后端 API 变更后重新生成 openapi.json 与 api-clie
 pnpm test:e2e       # Playwright（先 pnpm exec playwright install chromium）
 ```
 
-一键起前后端开发环境（缺依赖自动补齐）：仓库根 `scripts/dev.sh`。数据目录读 `FIRESIDE_HOME`（`FIRESIDE_HOME=<已有数据目录> scripts/dev.sh` 加载演示数据，相对路径按调用处解析，目录须已存在）；不设则用 `~/.fireside`，不存在时新建空库。
+一键起前后端开发环境（缺依赖自动补齐）：仓库根 `scripts/dev.sh`。数据目录读 `FIRESIDE_HOME`（`FIRESIDE_HOME=<已有数据目录> scripts/dev.sh` 加载演示数据，目录须已存在）；不设或为空则用 `~/.fireside`，不存在时新建空库。后端在调用处启动，`FIRESIDE_HOME`、`FIRESIDE_CONFIG`、`FIRESIDE_STORAGE__*` 等相对路径都按调用处解析。模型缺省 `FIRESIDE_MODEL=test`（压过数据目录里的模型配置），调用处自带 `FIRESIDE_MODEL` 时沿用。
 
 提交钩子：仓库根 `prek install` 后自动跑 ruff / pyrefly / eslint --fix / tsc。钩子自动改文件会让本次提交失败——重新 `git add` 再提交。
 
