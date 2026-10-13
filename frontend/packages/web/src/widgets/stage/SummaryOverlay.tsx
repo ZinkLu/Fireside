@@ -25,7 +25,7 @@ function CandidateRow({ cand, actKeys }: { cand: FactCandidate; actKeys: QueryKe
     successText: (r) => (r.draft_opened ? "已采纳；已开一幕整理草稿，定稿即生效" : "已采纳"),
   });
   const discard = useAction(() => c.POST(`/candidates/${cand.id}/discard`), { invalidate: actKeys });
-  const status = { pending: "", adopted: "（已采纳）", discarded: "（未采纳）", conflicted: "（相抵，待裁决）" }[cand.status];
+  const status = { pending: "", adopted: "（已采纳）", discarded: "（未采纳）", conflicted: "（有冲突，待处理）" }[cand.status];
   const busy = adopt.isPending || discard.isPending;
   return (
     <div className="summary-candidate">
@@ -54,7 +54,7 @@ export function SummaryOverlay({ detail, open, onClose }: { detail: ActDetail; o
   const conflicts = channelConflicts.length ? channelConflicts : detail.conflicts;
   const keepThread = useAction(
     (v: { text: string; event_ids: string[] }) => c.POST(`/acts/${actId}/annotations`, { body: { kind: "thread", text: v.text, refs: { event_ids: v.event_ids, fact_ids: [] } } }),
-    { invalidate: [["annotations", channelId]], successText: "已记成线头" },
+    { invalidate: [["annotations", channelId]], successText: "已记为伏笔" },
   );
   const resolve = useAction((v: { id: string; choice: ConflictChoice }) => c.POST(`/conflicts/${v.id}/resolve`, { body: { choice: v.choice } }), { invalidate: keys });
   const branchOff = useAction(
@@ -104,7 +104,7 @@ export function SummaryOverlay({ detail, open, onClose }: { detail: ActDetail; o
       <List
         items={conflicts.filter((x) => x.status === "open")}
         itemKey={(x) => x.id}
-        empty="没有相抵"
+        empty="没有冲突"
         render={(x) => (
           <div>
             <div>既有：{x.existing_fact?.statement ?? "（既有设定）"}{x.existing_born_depth ? `（${actDepthLabel(x.existing_born_depth)}）` : ""}</div>

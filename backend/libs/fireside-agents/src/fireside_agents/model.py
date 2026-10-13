@@ -142,9 +142,9 @@ class HarnessSettings(BaseModel):
 
     skills: bool = Field(True, description="按需加载的技能（SKILL.md）：模型先只看名字与描述，需要时再加载正文")
     skill_names: tuple[str, ...] | None = Field(None, description="只开放这些技能；None = 角色能用的全部")
-    spill: bool = Field(True, description="超长的工具结果外溢：只留预览与句柄，模型按需回读")
-    spill_over_chars: int = Field(8_000, ge=500, le=200_000, description="工具结果超过这么多字符就外溢")
-    spill_preview_chars: int = Field(1_000, ge=100, le=20_000, description="外溢时留在上下文里的预览长度")
+    spill: bool = Field(True, description="超长的工具结果另存：只留预览与句柄，模型按需回读")
+    spill_over_chars: int = Field(8_000, ge=500, le=200_000, description="工具结果超过这么多字符就另存")
+    spill_preview_chars: int = Field(1_000, ge=100, le=20_000, description="另存时留在上下文里的预览长度")
     compact: bool = Field(True, description="一回合内上下文逼近窗口时自动压缩（先清旧工具结果，仍超再摘要）")
     compact_target_fraction: float = Field(0.75, gt=0.1, lt=1.0, description="压缩目标：占模型上下文窗口的比例")
     compact_keep_tool_pairs: int = Field(3, ge=0, le=50, description="清理旧工具结果时保留最近几组调用")
@@ -157,12 +157,12 @@ class AgentTemplate(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     role: AgentRole
-    model: str | None = Field(None, description="这个角色用的模型；None = 设置页的缺省模型")
-    key_act_model: str | None = Field(None, description="命门幕改用的模型；None = 与平常相同")
+    model: str | None = Field(None, description="这个角色用的模型；None = 设置页的默认模型")
+    key_act_model: str | None = Field(None, description="关键幕改用的模型；None = 与主模型相同")
     system_prompt: str = Field("", max_length=8000, description="作者为这个角色写的系统提示词（接在基础指令之后）")
-    tools: tuple[str, ...] = Field((), description="缺省工具；空 = 内置缺省。档案里写了工具则以档案为准")
+    tools: tuple[str, ...] = Field((), description="默认工具；空 = 内置默认。档案里写了工具则以档案为准")
     loop: LoopName | None = Field(
-        None, description="跑工具循环的 harness；None = 跟全局配置 agents.loop（缺省 pydantic-ai）"
+        None, description="跑工具循环的 harness；None = 跟全局配置 agents.loop（默认 pydantic-ai）"
     )
     harness: HarnessSettings = Field(default_factory=HarnessSettings)
     version: int = 1
@@ -185,7 +185,7 @@ def validate_template(t: AgentTemplate) -> AgentTemplate:
     """模板校验：工具名已知且视角与角色一致（与档案同一套规则，AC-AGT-06）；创作助手只配模型与系统提示词。"""
     if t.role in TOOLLESS_ROLES and (t.tools or t.key_act_model or t.loop):
         raise ValidationError(
-            "创作助手只配置模型与系统提示词（不调用工具，也没有命门幕模型与运行引擎）",
+            "创作助手只配置模型与系统提示词（不调用工具，也没有关键幕模型与运行引擎）",
             {"role": t.role, "tools": list(t.tools), "key_act_model": t.key_act_model, "loop": t.loop},
         )
     _check_tools(t.role, t.tools)

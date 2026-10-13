@@ -3,6 +3,7 @@
 // （字符串字面量 + JSX 文本）。本项目用户文案约定全中文（AGENTS.md），英文技术词只会嵌在
 // 中文句子里出现，因此只检查含中文的片段；纯标识符（路由 / 查询键 / 存储键 / SSE 名 / 枚举值）跳过。
 // 例外登记（§7）：文件头带 `// glossary-exception:` 的文件允许「模型」（模型选择是配置的一部分）。
+// §7.1「弃用的说法」：改名后的旧说法（钥匙、画与音、平行线、书房…）同样扫描，没有例外——改名就要改干净。
 
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -26,6 +27,25 @@ function loadTerms() {
   }
   return terms;
 }
+
+// ---------------------------------------------------------------- §7.1 弃用说法：解析表格第一列
+function loadRetired() {
+  const md = readFileSync(glossaryPath, "utf8");
+  const section = md.match(/## 7\.1 [\s\S]*?(?=\n## )/);
+  assert(section, "06-glossary.md §7.1 弃用说法表缺失");
+  const rows = section[0].split("\n").filter((line) => line.startsWith("| ") && !line.startsWith("| 弃用 ") && !/^\|[-| ]+\|$/.test(line));
+  const retired = rows.map((line) => {
+    const [term, replacement] = line.split("|").slice(1, 3).map((cell) => cell.trim());
+    return { term, replacement };
+  });
+  assert(retired.length > 0, "§7.1 弃用说法表为空");
+  return retired;
+}
+const retired = loadRetired().map(({ term, replacement }) => ({
+  term,
+  replacement,
+  re: /^[\x20-\x7e]+$/.test(term) ? new RegExp(`(?<![A-Za-z])${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z])`) : null,
+}));
 
 const asciiTerms = loadTerms().filter((t) => /^[\x20-\x7e]+$/.test(t));
 const cjkTerms = loadTerms().filter((t) => !/^[\x20-\x7e]+$/.test(t));
@@ -111,24 +131,39 @@ function hitsIn(text, allowModel) {
   return hits;
 }
 
-test("V-8a 前端用户可见文案不含 §7 禁用词", () => {
-  const violations = [];
+/** 每个文件里含中文的用户可见片段（插值与内联表达式换成空格）。 */
+function* visibleChunks() {
   for (const root of scanRoots) {
     for (const file of walk(root)) {
       const source = readFileSync(file, "utf8");
       const allowModel = source.split("\n").slice(0, 3).some((l) => l.includes("glossary-exception"));
       const chunks = [...stringChunks(source), ...(file.endsWith(".tsx") ? jsxChunks(source) : [])];
       for (const chunk of chunks) {
-        // 插值与内联表达式换成空格；只检查含中文的片段（用户文案约定全中文）。
+        // 只检查含中文的片段（用户文案约定全中文）。
         const visible = chunk.replace(/\$\{[\s\S]*?\}/g, " ").replace(/\{[^{}]*\}/g, " ");
         if (!hasCjk(visible)) continue;
-        const hits = hitsIn(visible, allowModel);
-        if (hits.length) {
-          const at = Math.max(0, source.indexOf(chunk));
-          violations.push(`${file.replace(repoRoot + "/", "")}:${lineOf(source, at)} [${hits.join(", ")}] ${visible.trim().slice(0, 60)}`);
-        }
+        const at = Math.max(0, source.indexOf(chunk));
+        yield { where: `${file.replace(repoRoot + "/", "")}:${lineOf(source, at)}`, visible, allowModel };
       }
     }
   }
+}
+
+test("V-8a 前端用户可见文案不含 §7 禁用词", () => {
+  const violations = [];
+  for (const { where, visible, allowModel } of visibleChunks()) {
+    const hits = hitsIn(visible, allowModel);
+    if (hits.length) violations.push(`${where} [${hits.join(", ")}] ${visible.trim().slice(0, 60)}`);
+  }
   assert.deepEqual(violations, [], `界面文案命中禁用词（06-glossary.md §7）：\n${violations.join("\n")}`);
+});
+
+test("前端用户可见文案不含 §7.1 弃用的说法", () => {
+  const violations = [];
+  for (const { where, visible } of visibleChunks()) {
+    for (const { term, replacement, re } of retired) {
+      if (re ? re.test(visible) : visible.includes(term)) violations.push(`${where} 「${term}」→「${replacement}」 ${visible.trim().slice(0, 60)}`);
+    }
+  }
+  assert.deepEqual(violations, [], `界面文案仍在用已弃用的说法（06-glossary.md §7.1）：\n${violations.join("\n")}`);
 });

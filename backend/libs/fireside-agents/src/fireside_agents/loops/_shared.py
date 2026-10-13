@@ -159,7 +159,7 @@ class LoopStatus:
 
     installed: bool
     ready: bool | None  # None = 探测不出（命令行缺失、超时或输出认不出）
-    auth: LoopAuth | None = None  # gateway = 经文字服务；api_key = 设置里的钥匙；login = 本机登录
+    auth: LoopAuth | None = None  # gateway = 经文本服务；api_key = 设置里的 API 密钥；login = 本机登录
     detail: str = ""  # 界面上的一句说明
 
 

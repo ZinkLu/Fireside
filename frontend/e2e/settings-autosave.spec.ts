@@ -1,4 +1,4 @@
-// AC-FE-SETTINGS：剧本设置的改动自动保存——越界值只提示不保存，开关立即保存，阵容里的 Agent 档案停顿后保存，刷新后仍在。
+// AC-FE-SETTINGS：剧本设置的改动自动保存——越界值只提示不保存，开关立即保存，席位与 Agent 里的 Agent 档案停顿后保存，刷新后仍在。
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 const API = "/api/v1";
@@ -53,7 +53,7 @@ test("mechanism details open in place and the cast keeps seats and agent profile
 
   await page.goto(`/channels/${channelId}/settings?section=cast`);
   const cast = page.locator("#channel-settings-cast");
-  const members = cast.getByRole("navigation", { name: "阵容成员" });
+  const members = cast.getByRole("navigation", { name: "席位与 Agent 列表" });
   const member = members.getByRole("button", { name: /人物 · / }).first();
   const memberName = (await member.locator("strong").textContent()) ?? "";
   await member.click();

@@ -84,7 +84,7 @@ def hydration_trace_context(hctx: HydratedContext) -> TraceContext:
     if hctx.inner_thoughts:
         sections.append(
             ContextSection(
-                title="我心里想过",
+                title="内心独白",
                 text="\n".join(f"- {t}" for t in hctx.inner_thoughts),
                 tokens=tokens.get("inner_thoughts", 0),
             )

@@ -177,7 +177,7 @@ class ActService(BaseService):
         if act.status != "draft":
             # 命门标记是 ActRecord 上唯一定稿后可变的字段
             if direction is not None or present_seat_ids is not None or title is not None or scene is not None:
-                raise PreconditionFailed(ErrorCode.E_ACT_NOT_DRAFT, "这一幕已经定稿，只能切换命门标记")
+                raise PreconditionFailed(ErrorCode.E_ACT_NOT_DRAFT, "这一幕已经定稿，只能切换关键幕标记")
             if is_key_act is not None:
                 await self.act_records.set_key_act(act_id, is_key_act)
                 logger.info("key act toggled on committed act=%s value=%s", act_id, is_key_act)

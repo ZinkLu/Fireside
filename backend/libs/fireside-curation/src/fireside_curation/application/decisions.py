@@ -114,7 +114,7 @@ class DecisionService(BaseService):
         ]
         if open_structural:
             logger.info("adopt blocked candidate=%s open structural conflicts=%s", c.id, open_structural)
-            raise ValidationError("先决定哪个作数，再采纳这条", {"conflict_ids": open_structural})
+            raise ValidationError("先决定以哪条为准，再采纳这条", {"conflict_ids": open_structural})
         c2, draft_act_id, opened = await self._decide(c, layer=layer, knowledge=knowledge, presentation=presentation)
         self.collector.collect(
             CandidateDecided(channel_id=c.channel_id, act_id=c.act_id, candidate_id=c.id, status=c2.status)
@@ -150,7 +150,7 @@ class DecisionService(BaseService):
         k = await self.curation_common_service.get_conflict(conflict_id)
         logger.info("resolve conflict=%s kind=%s choice=%s", conflict_id, k.kind, choice)
         if k.status == "resolved":
-            raise PreconditionFailed(ErrorCode.E_CONFLICT_RESOLVED, "这处相抵已经决定过了", {"conflict_id": k.id})
+            raise PreconditionFailed(ErrorCode.E_CONFLICT_RESOLVED, "这处冲突已经处理过了", {"conflict_id": k.id})
         if not _is_choice(choice):
             raise ValidationError("未知的裁决选项", {"choice": choice, "allowed": sorted(RESOLUTION_CHOICES)})
         if choice == "both_hold" and k.kind != "semantic":

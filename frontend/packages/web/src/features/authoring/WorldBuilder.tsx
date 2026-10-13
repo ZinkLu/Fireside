@@ -49,13 +49,13 @@ export function WorldBuilder({ worldId }: { worldId: string }) {
         <Button className="button-ghost" onClick={() => { openAssistant({ worldId }); }}>创作助手</Button>
       </div>
     </div>
-    {generate.isPending ? <p className="authoring-build-status" role="status">正在结合已有 Wiki 起草，可能需要几分钟。{task === "review" ? <Button onClick={() => { setTask("draft"); }}>查看起草内容</Button> : null}</p> : null}
+    {generate.isPending ? <p className="authoring-build-status" role="status">正在结合世界已有内容起草，可能需要几分钟。{task === "review" ? <Button onClick={() => { setTask("draft"); }}>查看起草内容</Button> : null}</p> : null}
     {generate.error ? <Banner tone="danger">{errorText(generate.error)}</Banner> : null}
     {task === "draft" && proposals.isError ? <Banner tone="danger" action={<Button loading={proposals.isFetching} onClick={() => { void proposals.refetch(); }}>重试</Button>}>已保存的提案暂时无法读取。{errorText(proposals.error)}</Banner> : null}
 
     {task === "draft" ? <>
       <form className="authoring-draft-form" onSubmit={(event) => { event.preventDefault(); if (!generate.isPending && !needsSearchQuery) generate.mutate(); }}>
-        <p className="authoring-hint">提案经采纳后写入世界 Wiki。</p>
+        <p className="authoring-hint">提案采纳后写入世界。</p>
         <Field label="创作要求（可选）" hint="留空则根据已有资料起草；也支持空白世界。"><TextArea value={prompt} onChange={setPrompt} rows={5} disabled={generate.isPending} maxLength={12000} placeholder="描述需要新建或补充的设定…" /></Field>
         <Collapsible summary={<><span>生成选项</span><small>{kind ? `${terms.entityKind[kind]}词条` : "世界框架与基础设定"}{webSearch ? " · 联网" : ""}</small></>}>
           <Field label="生成内容"><Select value={kind} onChange={setKind} disabled={generate.isPending} options={[{ value: "", label: "世界框架与基础设定" }, ...Object.entries(terms.entityKind).map(([value, label]) => ({ value: value as EntityKind, label: `${label}词条` }))]} /></Field>
@@ -66,7 +66,7 @@ export function WorldBuilder({ worldId }: { worldId: string }) {
       </form>
       <Collapsible className="authoring-build-tools" summary="导入与资料检查">
         <section><h3>导入小说或资料</h3><p>提取人物、地点和设定，核对原文后收录。</p><Link className="button" to={`/import?kind=novel&into=${worldId}`}>选择资料文件<Icon name="arrow" size={15} /></Link><small className="authoring-hint">支持 TXT、Markdown、JSON。PDF 取决于工作空间配置。</small></section>
-        <section><h3>检查与补充</h3><div className="authoring-quick-actions"><Button onClick={() => { openAssistant({ worldId, mode: "ask", prompt: "请检查当前基础 Wiki 的设定矛盾与资料缺口，引用已有词条说明。" }); }}>检查设定一致性</Button><Button onClick={() => { openAssistant({ worldId, mode: "edit", prompt: "请根据已有词条补充人物、组织与地点之间的联系，保持现有设定一致。" }); }}>补充关系与背景</Button><Button onClick={() => { openAssistant({ worldId, mode: "ask" }); }}>查询世界资料</Button></div></section>
+        <section><h3>检查与补充</h3><div className="authoring-quick-actions"><Button onClick={() => { openAssistant({ worldId, mode: "ask", prompt: "请检查当前世界设定中的矛盾与资料缺口，引用已有词条说明。" }); }}>检查设定一致性</Button><Button onClick={() => { openAssistant({ worldId, mode: "edit", prompt: "请根据已有词条补充人物、组织与地点之间的联系，保持现有设定一致。" }); }}>补充关系与背景</Button><Button onClick={() => { openAssistant({ worldId, mode: "ask" }); }}>查询世界资料</Button></div></section>
       </Collapsible>
     </> : <QueryState q={proposals} loading="正在读取已保存的提案…">{(items) => {
       const pending = items.filter((proposal) => proposal.status === "pending");

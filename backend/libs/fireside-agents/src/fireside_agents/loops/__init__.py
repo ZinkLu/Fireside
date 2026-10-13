@@ -8,7 +8,7 @@
 
 选择优先级：角色模板 ``AgentTemplate.loop`` → 全局配置 ``agents.loop``（缺省 ``pydantic_ai``；设置页存过的
 全局引擎在启动时覆盖它）；测试与组合根可用 ``AgentHost(loop=…)`` 整个替换。未安装可选依赖时选择该 loop
-会被明确拒绝。``probe_loop`` 给设置页报「能不能跑」：内置看文字服务，SDK 实现看可选依赖与本机登录 / 钥匙。
+会被明确拒绝。``probe_loop`` 给设置页报「能不能跑」：内置看文本服务，SDK 实现看可选依赖与本机登录 / 钥匙。
 """
 
 from __future__ import annotations
@@ -49,14 +49,14 @@ KNOWN_LOOPS: Mapping[str, LoopInfo] = {
     "pydantic_ai": LoopInfo(
         name="pydantic_ai",
         title="pydantic-ai（内置）",
-        description="经文字服务调用，用量统一记账；支持技能、工具结果单独保存与自动压缩。",
+        description="经文本服务调用，用量统一记账；支持技能、工具结果另存与自动压缩。",
         extra=None,
         module="fireside_agents.loops.pydantic_ai",
     ),
     "claude_sdk": LoopInfo(
         name="claude_sdk",
         title="Claude Agent SDK",
-        description="经本机 Claude Code 运行，角色工具照常可用；用本机登录或 Anthropic 钥匙。",
+        description="经本机 Claude Code 运行，角色工具照常可用；用本机登录或 Anthropic API 密钥。",
         extra="fireside-agents[claude]",
         module="fireside_agents.loops.claude_sdk",
         context_window=200_000,
@@ -135,9 +135,9 @@ async def probe_loop(name: str, gateway: Gateway) -> LoopStatus:
     router = gateway.router
     model = router.policy.force_model or router.effective_defaults().default
     if model:
-        return LoopStatus(installed=True, ready=True, auth="gateway", detail=f"经文字服务调用，当前缺省：{model}。")
+        return LoopStatus(installed=True, ready=True, auth="gateway", detail=f"经文本服务调用，当前使用 {model}。")
     return LoopStatus(
-        installed=True, ready=False, auth="gateway", detail="还没有可用的文字服务：配置一把钥匙或连接本地服务。"
+        installed=True, ready=False, auth="gateway", detail="还没有可用的文本服务：配置 API 密钥或添加本地服务。"
     )
 
 

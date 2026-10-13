@@ -7,27 +7,24 @@ import { useViewMode } from "../shared/view/viewStore";
 import { useGuestSession } from "../shared/api/client";
 import { AuthoringProvider } from "../features/authoring/AuthoringProvider";
 import { AgentOrb } from "../widgets/AgentOrb";
+import { APP_MODULES, appModuleOf, appModulesIn, type AppModuleKey } from "../shared/modules";
 
 function LibraryNavigation() {
   const channels = useChannels();
   const location = useLocation();
-  const section = new URLSearchParams(location.search).get("view");
-  const home = location.pathname === "/";
-  const worldActive = home && section === "worlds" || location.pathname.startsWith("/worlds/");
-  const storyActive = home && section === "stories" || location.pathname.startsWith("/channels/");
+  const active = appModuleOf(location.pathname, new URLSearchParams(location.search).get("view"));
   const recent = (channels.data ?? []).filter((c) => c.status === "active").sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 4);
+  const link = (key: AppModuleKey) => {
+    const m = APP_MODULES[key];
+    const current = active === key;
+    // 在模块首页上是 page；在它下面的详情页（某个世界、某部剧本）上只标出所属模块。
+    const exact = `${location.pathname}${location.search}` === m.to;
+    return <Link key={key} className={current ? "active" : ""} aria-current={current ? exact ? "page" : "true" : undefined} to={m.to}><Icon name={m.icon} />{m.label}{key === "stories" && channels.data ? <span className="nav-count">{channels.data.filter((c) => c.status !== "archived").length}</span> : null}</Link>;
+  };
   return <>
-    <nav className="primary-nav" aria-label="创作空间">
-      <Link className={home && !section ? "active" : ""} aria-current={home && !section ? "page" : undefined} to="/"><Icon name="home" />书房</Link>
-      <Link className={worldActive ? "active" : ""} aria-current={worldActive ? "true" : undefined} to="/?view=worlds"><Icon name="world" />我的世界</Link>
-      <Link className={storyActive ? "active" : ""} aria-current={storyActive ? "true" : undefined} to="/?view=stories"><Icon name="book" />全部剧本{channels.data ? <span className="nav-count">{channels.data.filter((c) => c.status !== "archived").length}</span> : null}</Link>
-      <NavLink to="/works"><Icon name="archive" />作品库</NavLink>
-    </nav>
-    <nav className="utility-nav" aria-label="创作工具">
-      <NavLink to="/assistant"><Icon name="spark" />创作助手</NavLink>
-      <NavLink to="/import"><Icon name="upload" />导入作品</NavLink>
-    </nav>
-    {recent.length > 0 ? <div className="recent-nav"><p className="nav-caption">最近创作</p><nav aria-label="最近创作">{recent.map((ch) => <NavLink key={ch.id} to={`/channels/${ch.id}`}><span className="story-dot" /> <span>{ch.title}</span></NavLink>)}</nav></div> : null}
+    <nav className="primary-nav" aria-label="创作">{appModulesIn("创作").map(link)}</nav>
+    <nav className="utility-nav" aria-label="工具">{appModulesIn("工具").map(link)}</nav>
+    {recent.length > 0 ? <div className="recent-nav"><p className="nav-caption">最近的剧本</p><nav aria-label="最近的剧本">{recent.map((ch) => <NavLink key={ch.id} to={`/channels/${ch.id}`}><span className="story-dot" /> <span>{ch.title}</span></NavLink>)}</nav></div> : null}
   </>;
 }
 
@@ -68,7 +65,7 @@ export function AppShell() {
   }, [mobileOpen, compact]);
   const location = useLocation();
   const isAuthor = view.kind === "author";
-  const title = match ? "剧本工作台" : location.pathname.includes("worlds") ? "世界" : location.pathname === "/assistant" ? "创作助手" : location.pathname === "/settings" ? "偏好与设置" : location.pathname === "/import" ? "导入作品" : location.pathname.startsWith("/works") || location.pathname.startsWith("/work-versions/") ? "作品库" : "书房";
+  const title = APP_MODULES[appModuleOf(location.pathname, new URLSearchParams(location.search).get("view"))].label;
   if (guest) return <Navigate replace to={guest.channelId ? `/theatre/${guest.channelId}` : "/join/resume"} />;
   return <AuthoringProvider key={isAuthor ? "author" : "role"} enabled={isAuthor}><div className={`app-shell${mobileOpen ? " nav-open" : ""}`}>
     <a className="skip-link" href="#workspace">跳到内容</a>
@@ -76,7 +73,7 @@ export function AppShell() {
     <aside ref={navigation} id="app-navigation" inert={compact && !mobileOpen} className="app-sidebar" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setMobileOpen(false); }}>
       <Link to={isAuthor ? "/" : location.pathname} className="brand"><span className="brand-mark"><Icon name="flame" size={24} /></span><span>Fireside</span></Link>
       {isAuthor ? <LibraryNavigation /> : <p className="sidebar-role-note">角色视角：仅显示该角色可见的内容。</p>}
-      <div className="sidebar-bottom">{isAuthor ? <NavLink to="/settings"><Icon name="settings" size={18} />偏好与设置</NavLink> : null}</div>
+      <div className="sidebar-bottom">{isAuthor ? <NavLink to={APP_MODULES.settings.to}><Icon name={APP_MODULES.settings.icon} size={18} />{APP_MODULES.settings.label}</NavLink> : null}</div>
     </aside>
     <div className="app-body" inert={compact && mobileOpen}>
       <header className="workspace-bar"><div><Button id="mobile-navigation-toggle" className="mobile-menu icon-button" aria-controls="app-navigation" aria-expanded={mobileOpen} onClick={() => { setMobileOpen(!mobileOpen); }} aria-label={mobileOpen ? "关闭导航" : "打开导航"}><Icon name="menu" /></Button><span className="workspace-crumb">Fireside</span><span className="crumb-divider">/</span><span>{title}</span></div><div className="workspace-right"><span className="avatar-mark" title={isAuthor ? "作者视角" : "角色视角"}>{isAuthor ? "作" : "角"}</span></div></header>

@@ -16,17 +16,12 @@ import { SectionNav } from "../shared/ui/SectionNav";
 import { mergeSaveStates, useAutoSave, type AutoSave } from "../shared/ui/useAutoSave";
 import { useChannelScope } from "../shared/view/channelScope";
 import { CastSection } from "./ChannelCastSection";
+import { APP_MODULES, GLOBAL_SETTINGS_SECTIONS, STORY_MODULES, STORY_SETTINGS_SECTIONS, globalSettingsPath, sectionItems, storyPath, type StorySettingsKey } from "../shared/modules";
 import "./channel-settings.css";
 
-const SETTINGS_SECTIONS = [
-  { key: "basic", label: "基本", description: "名称与收起" },
-  { key: "mode", label: "写法", description: "编剧或跑团，开哪些机关" },
-  { key: "cast", label: "阵容", description: "谁来演，Agent 怎么演" },
-  { key: "rehearsal", label: "推演", description: "轮数、并行与花费" },
-  { key: "appearance", label: "外观", description: "故事主题" },
-] as const;
-type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["key"];
-/** 旧链接里的分区名：席位并入阵容，导出与收起拆开（导出在「更多工具」）。 */
+const SETTINGS_SECTIONS = sectionItems(STORY_SETTINGS_SECTIONS);
+type SettingsSection = StorySettingsKey;
+/** 旧链接里的分区名：席位并入「席位与 Agent」，导出与归档拆开（导出在剧本顶栏的「导出与发布」）。 */
 const LEGACY_SECTIONS: Partial<Record<string, SettingsSection>> = { seats: "cast", export: "basic" };
 
 const MECHANISMS: [keyof PermissionMatrix, string, string][] = [
@@ -41,7 +36,7 @@ const PRESETS: Record<"screenwriter" | "trpg", PermissionMatrix> = {
   trpg: { preset: "trpg", director_channel: false, narrator: true, adjudication: true, ooc_channel: true, private_channel: true, direction_kind: "obstacle", agent_persona_kind: "player", driver_label: "GM" },
 };
 
-// ---------------------------------------------------------------- 剧本级推演设置（写法与推演两个分区共用一份草稿）
+// ---------------------------------------------------------------- 剧本级推演设置（模式与推演两个分区共用一份草稿）
 interface SettingsDraft {
   parallelLimit: string;
   roundsDefault: string;
@@ -113,18 +108,18 @@ function BasicSection({ channel }: { channel: ChannelSummary }) {
   const archive = useAction(() => c.DELETE(`/channels/${channel.id}`), { invalidate: [["channels"]], onSuccess: () => { void nav("/"); } });
   return <>
     <section className="panel" onBlur={auto.flush}>
-      <div className="section-heading"><h2>基本</h2><SaveStatus state={auto.state} /></div>
+      <div className="section-heading"><h2>{STORY_SETTINGS_SECTIONS.basic.label}</h2><SaveStatus state={auto.state} /></div>
       <Field label="剧本名称" error={auto.value.trim() ? undefined : "剧本名称不能为空。"}><TextInput value={auto.value} onChange={auto.edit} /></Field>
-      <p className="muted">导出这部剧本在顶部的「更多工具 · 导出」；世界模组从<Link to={`/worlds/${channel.world_id}`}>世界页</Link>导出。</p>
+      <p className="muted">导出或发布这部剧本在<Link to={storyPath(channel.id, "export")}>{STORY_MODULES.export.label}</Link>；世界模组从<Link to={`/worlds/${channel.world_id}`}>世界页</Link>导出。</p>
     </section>
     <section className="panel danger-zone">
-      <div className="section-heading"><div><h2>收起这部剧本</h2><small className="muted">收起后不再显示在书房中，内容不会删除。</small></div></div>
-      <ConfirmButton danger loading={archive.isPending} confirmation="收起这部剧本？之后将不再显示在书房中。" onConfirm={() => { archive.mutate(); }}>收起这部剧本</ConfirmButton>
+      <div className="section-heading"><div><h2>归档剧本</h2><small className="muted">归档后不再出现在首页与剧本列表中，内容不会删除。</small></div></div>
+      <ConfirmButton danger loading={archive.isPending} confirmation="归档这部剧本？之后它不再出现在首页与剧本列表中。" onConfirm={() => { archive.mutate(); }}>归档剧本</ConfirmButton>
     </section>
   </>;
 }
 
-// ---------------------------------------------------------------- 写法（机关的细项就地展开）
+// ---------------------------------------------------------------- 模式（各功能的细项就地展开）
 function ModeForm({ channelId, matrix, settings }: { channelId: string; matrix: PermissionMatrix; settings: AutoSave<SettingsDraft> }) {
   const c = useClient();
   const trpgEnabled = usePolicy().data?.trpg_enabled !== false;
@@ -137,11 +132,11 @@ function ModeForm({ channelId, matrix, settings }: { channelId: string; matrix: 
   const err = settingsErrors(s);
   const choose = (next: PermissionMatrix) => { auto.commit(next.direction_kind === "obstacle" ? { ...next, director_channel: false } : next); };
   const custom = (patch: Partial<PermissionMatrix>) => { choose({ ...m, ...patch, preset: "custom" }); };
-  const presetHint = m.preset === "screenwriter" ? "指定剧情目标，由角色推演。" : m.preset === "trpg" ? "设置障碍，由角色应对并通过规则裁定。" : "各项机关已单独调整。";
+  const presetHint = m.preset === "screenwriter" ? "指定剧情目标，由角色推演。" : m.preset === "trpg" ? "设置障碍，由角色应对并通过规则裁定。" : "下面的功能已单独调整。";
   return <section className="panel" onBlur={() => { auto.flush(); settings.flush(); }}>
-    <div className="section-heading"><h2>写法</h2><SaveStatus state={mergeSaveStates(auto.state, settings.state)} /></div>
-    <Field label="写法预设" hint={presetHint}><Select value={m.preset} options={[{ value: "screenwriter", label: "编剧" }, { value: "trpg", label: trpgEnabled ? "跑团" : "跑团（未启用）", disabled: !trpgEnabled }, ...(m.preset === "custom" ? [{ value: "custom", label: "自定义" }] : [])]} onChange={(value) => { if (value === "screenwriter" || value === "trpg") choose(PRESETS[value]); }} /></Field>
-    <h3>机关</h3>
+    <div className="section-heading"><h2>{STORY_SETTINGS_SECTIONS.mode.label}</h2><SaveStatus state={mergeSaveStates(auto.state, settings.state)} /></div>
+    <Field label="模式预设" hint={presetHint}><Select value={m.preset} options={[{ value: "screenwriter", label: "编剧" }, { value: "trpg", label: trpgEnabled ? "跑团" : "跑团（未启用）", disabled: !trpgEnabled }, ...(m.preset === "custom" ? [{ value: "custom", label: "自定义" }] : [])]} onChange={(value) => { if (value === "screenwriter" || value === "trpg") choose(PRESETS[value]); }} /></Field>
+    <h3>启用的功能</h3>
     <div className="stack mechanism-list">{MECHANISMS.map(([key, label, description]) => <div key={key} className="mechanism">
       <Toggle checked={Boolean(m[key])} label={label} description={description} locked={key === "director_channel" && m.direction_kind === "obstacle"} onChange={(value) => { custom({ [key]: value }); }} />
       {key === "private_channel" && m.private_channel ? <div className="form-grid mechanism-detail">
@@ -157,7 +152,7 @@ function ModeForm({ channelId, matrix, settings }: { channelId: string; matrix: 
     <div className="form-grid">
       <Field label="给故事的方向"><Select value={m.direction_kind} options={[{ value: "destination", label: "目的地：想让故事抵达哪里" }, { value: "obstacle", label: "障碍：角色要面对什么" }]} onChange={(direction_kind) => { custom({ direction_kind }); }} /></Field>
       <Field label="演出身份"><Select value={m.agent_persona_kind} options={[{ value: "character", label: "人物：从角色的角度行动" }, { value: "player", label: "玩家：像跑团玩家一样决策" }]} onChange={(agent_persona_kind) => { custom({ agent_persona_kind }); }} /></Field>
-      <Field label="驱动席称呼" hint="阵容里驱动席显示的名字。" error={m.driver_label.trim() ? undefined : "请填写称呼。"}><TextInput value={m.driver_label} onChange={(driver_label) => { auto.edit({ ...m, driver_label }); }} placeholder="导演 / GM" /></Field>
+      <Field label="驱动席称呼" hint={`「${STORY_SETTINGS_SECTIONS.cast.label}」与舞台上驱动席显示的名字。`} error={m.driver_label.trim() ? undefined : "请填写称呼。"}><TextInput value={m.driver_label} onChange={(driver_label) => { auto.edit({ ...m, driver_label }); }} placeholder="导演 / GM" /></Field>
     </div>
   </section>;
 }
@@ -176,7 +171,7 @@ function RehearsalSection({ settings }: { settings: AutoSave<SettingsDraft> }) {
   const err = settingsErrors(s);
   const follow = (on: boolean) => `跟随全局（${on ? "开" : "关"}）`;
   return <section className="panel" onBlur={settings.flush}>
-    <div className="section-heading"><h2>推演</h2><SaveStatus state={settings.state} /></div>
+    <div className="section-heading"><h2>{STORY_SETTINGS_SECTIONS.rehearsal.label}</h2><SaveStatus state={settings.state} /></div>
     <div className="form-grid">
       <Field label="每次推演的默认轮数" hint="1–20 轮。" error={err.roundsDefault}><TextInput type="number" min={1} max={20} value={s.roundsDefault} onChange={(roundsDefault) => { settings.edit({ ...s, roundsDefault }); }} /></Field>
       <Field label="同时推进的故事线" hint={globalParallel === null ? "留空时跟随全局设置。" : `留空时跟随全局：最多 ${String(globalParallel)} 条。`} error={err.parallelLimit}><TextInput type="number" min={1} value={s.parallelLimit} placeholder={globalParallel === null ? "跟随全局" : `跟随全局（${String(globalParallel)}）`} onChange={(parallelLimit) => { settings.edit({ ...s, parallelLimit }); }} /></Field>
@@ -187,15 +182,15 @@ function RehearsalSection({ settings }: { settings: AutoSave<SettingsDraft> }) {
         <Toggle checked={s.quoteBeforeRun ?? globalQuote} onChange={(quoteBeforeRun) => { settings.commit({ ...s, quoteBeforeRun }); }} label="推演前显示预估花费" description={s.quoteBeforeRun === null ? follow(globalQuote) : "本剧本单独设置。"} />
         {s.quoteBeforeRun === null ? null : <Button className="button-link" onClick={() => { settings.commit({ ...s, quoteBeforeRun: null }); }}>恢复跟随全局</Button>}
       </div>
-      <Toggle checked={s.semanticConflicts} onChange={(semanticConflicts) => { settings.commit({ ...s, semanticConflicts }); }} label="按意思检查设定冲突" description="发现措辞不同、含义相抵的设定，会产生额外调用花费。" />
-      <Toggle checked={s.voiceAuto} onChange={(voiceAuto) => { settings.commit({ ...s, voiceAuto }); }} label="新内容自动配音" description="旁白、台词与动作落到稿纸后自动配音，按字数计费。声线在世界的「声线」分页里设置。" />
+      <Toggle checked={s.semanticConflicts} onChange={(semanticConflicts) => { settings.commit({ ...s, semanticConflicts }); }} label="语义冲突检查" description="找出措辞不同但含义矛盾的设定，会产生额外调用花费。" />
+      <Toggle checked={s.voiceAuto} onChange={(voiceAuto) => { settings.commit({ ...s, voiceAuto }); }} label="新内容自动配音" description="旁白、台词与动作写到稿纸后自动配音，按字数计费。声线在世界页的「声线」分页里设置。" />
     </div>
     <h3>故事诊断提醒</h3>
     <div className="form-grid">
-      <Field label="悬置多久后提醒（幕）" error={err.suspensionThreshold}><TextInput type="number" min={1} value={s.suspensionThreshold} onChange={(suspensionThreshold) => { settings.edit({ ...s, suspensionThreshold }); }} /></Field>
-      <Field label="设定闲置多久后提醒（幕）" error={err.deadFactThreshold}><TextInput type="number" min={1} value={s.deadFactThreshold} onChange={(deadFactThreshold) => { settings.edit({ ...s, deadFactThreshold }); }} /></Field>
+      <Field label="伏笔多少幕未回收时提醒" error={err.suspensionThreshold}><TextInput type="number" min={1} value={s.suspensionThreshold} onChange={(suspensionThreshold) => { settings.edit({ ...s, suspensionThreshold }); }} /></Field>
+      <Field label="设定多少幕未被用到时提醒" error={err.deadFactThreshold}><TextInput type="number" min={1} value={s.deadFactThreshold} onChange={(deadFactThreshold) => { settings.edit({ ...s, deadFactThreshold }); }} /></Field>
     </div>
-    <p className="muted">文字服务与运行引擎在<Link to="/settings?section=agents">全局设置</Link>里配置；每个 Agent 用什么来演，在「阵容」里逐个调整。</p>
+    <p className="muted">运行引擎在<Link to={globalSettingsPath("agents")}>{APP_MODULES.settings.label} · {GLOBAL_SETTINGS_SECTIONS.agents.label}</Link>里配置；每个 Agent 怎么演，在「{STORY_SETTINGS_SECTIONS.cast.label}」里逐个调整。</p>
   </section>;
 }
 
@@ -230,9 +225,9 @@ export function ChannelSettingsPage() {
   const channel = useChannel(channelId);
   const settings = useChannelSettings(channelId);
   return <main className="page channel-settings-page">
-    <header className="page-header"><h1>剧本设置</h1></header>
+    <header className="page-header"><h1>{STORY_MODULES.settings.label}</h1></header>
     <div className="settings-layout">
-      <SectionNav label="剧本设置分类" value={section} onChange={showSection} items={SETTINGS_SECTIONS.map((item) => ({ ...item, id: `channel-settings-nav-${item.key}`, controls: `channel-settings-${item.key}` }))} />
+      <SectionNav label="剧本设置分区" value={section} onChange={showSection} items={SETTINGS_SECTIONS.map((item) => ({ ...item, id: `channel-settings-nav-${item.key}`, controls: `channel-settings-${item.key}` }))} />
       <QueryState q={channel}>{(ch) => <QueryState q={settings}>{(s) => <SettingsBody channel={ch} settings={s} section={section} />}</QueryState>}</QueryState>
     </div>
   </main>;

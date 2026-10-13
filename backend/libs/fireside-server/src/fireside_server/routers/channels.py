@@ -223,12 +223,12 @@ async def put_permissions(
 
     matrix = from_jsonable(PermissionMatrix, body)
     if not c.config.policy.trpg_enabled and matrix.adjudication:
-        raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, "跑团写法尚未在本安装开放")
+        raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, "跑团模式尚未在本安装开放")
     async with write(c) as u:
         drafts = [b.draft_act_id for b in await u.branches.by_channel(channel_id) if b.draft_act_id]
         for d in drafts:
             if await u.runs.active_for_act(d):
-                raise PreconditionFailed(ErrorCode.E_RUN_ACTIVE, "有一条线正在推演，结束后再改写法")
+                raise PreconditionFailed(ErrorCode.E_RUN_ACTIVE, "有一条故事线正在推演，结束后再改模式")
         return j((await channels.update_permissions(channel_id, matrix, draft_act_ids=drafts)).permissions)
 
 

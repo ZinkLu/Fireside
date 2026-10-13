@@ -29,7 +29,7 @@ export function VirtualEvents({ events, renderEvent, follow }: { events: Event[]
   useEffect(() => {
     if (follow && position.following && viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
   }, [events.length, follow, position.following, sizes]);
-  return <><div className="script-event-window" ref={viewport} role="region" aria-label="本幕演出记录" tabIndex={0} onScroll={(event) => {
+  return <><div className="script-event-window" ref={viewport} role="region" aria-label="本幕演出内容" tabIndex={0} onScroll={(event) => {
     const element = event.currentTarget;
     setPosition({ top: element.scrollTop, height: element.clientHeight, following: element.scrollHeight - element.scrollTop - element.clientHeight < 64 });
   }}>

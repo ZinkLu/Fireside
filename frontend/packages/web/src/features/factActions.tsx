@@ -62,7 +62,7 @@ export function FactActions({ fact, characters }: { fact: Fact; characters: Enti
   const done = () => { setMode("none"); };
   const revise = useAction(() => c.POST(`/facts/${fact.id}/revise`, { body: { statement: text } }), { invalidate: FACT_KEYS, onSuccess: done, successText: "已修订，旧设定已失效" });
   const retract = useAction(() => c.POST(`/facts/${fact.id}/retract`, { body: {} }), { invalidate: FACT_KEYS });
-  const promote = useAction(() => c.POST(`/facts/${fact.id}/promote`, { body: {} }), { invalidate: FACT_KEYS, successText: "已收进世界，对所有平行线生效" });
+  const promote = useAction(() => c.POST(`/facts/${fact.id}/promote`, { body: {} }), { invalidate: FACT_KEYS, successText: "已加入世界设定，对所有故事线生效" });
   const setKn = useAction(() => c.PATCH(`/facts/${fact.id}/knowledge`, { body: { knowledge } }), { invalidate: FACT_KEYS, onSuccess: done });
   return (
     <span>
@@ -72,7 +72,7 @@ export function FactActions({ fact, characters }: { fact: Fact; characters: Enti
       <ConfirmButton
         danger
         loading={retract.isPending}
-        confirmation="这条设定将不再作数，修订记录会保留原内容。"
+        confirmation="这条设定将失效，修订记录会保留原内容。"
         confirmedLabel="撤回设定"
         onConfirm={() => { retract.mutate(); }}
       >
@@ -97,7 +97,7 @@ export function PickFactButton({ factId, targetBranchId, label = terms.pick }: {
   const c = useClient();
   const pick = useAction(() => c.POST<PickResult>(`/facts/${factId}/pick`, { body: { target_branch_id: targetBranchId } }), {
     invalidate: [["facts"], ["compare"], ["timeline"]],
-    successText: (r) => `已捡回正传，在两条线中均成立${r.draft_opened ? "。已开一幕整理草稿，回舞台定稿即生效" : ""}`,
+    successText: (r) => `已采纳到正传，在两条故事线中均有效${r.draft_opened ? "。已开一幕整理草稿，回舞台定稿即生效" : ""}`,
   });
-  return <Button loading={pick.isPending} disabled={pick.isSuccess} onClick={() => { pick.mutate(); }}>{pick.isSuccess ? "已捡回" : label}</Button>;
+  return <Button loading={pick.isPending} disabled={pick.isSuccess} onClick={() => { pick.mutate(); }}>{pick.isSuccess ? "已采纳" : label}</Button>;
 }

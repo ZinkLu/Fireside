@@ -2,7 +2,7 @@
 
 层次（后者压前者）：
 
-1. models.dev：内建提供方（anthropic / openai）的全部文字模型——价格、上下文、能力、资料；不参与自动挑选；
+1. models.dev：内建提供方（anthropic / openai）的全部文本模型——价格、上下文、能力、资料；不参与自动挑选；
 2. ``catalog.json`` 精选：给其中一部分定档位并纳入自动挑选；models.dev 没有的条目用这里写的事实兜底；
 3. 配置 ``llm.models``：逐项覆盖或新增。
 

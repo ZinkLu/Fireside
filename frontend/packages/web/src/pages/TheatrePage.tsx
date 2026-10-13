@@ -30,7 +30,7 @@ export function TheatrePage() {
   if (viewMode.kind === "author") {
     return (
       <main className="creative-page theatre-page">
-        <header className="page-header"><div><h1>{terms.theatre}</h1></div><Link to={`/channels/${channelId}`}>回到舞台</Link></header>
+        <header className="page-header"><div><h1>{terms.theatre}</h1></div><Link to={`/channels/${channelId}`}>返回舞台</Link></header>
         <div className="theatre-invitation"><h2>选择角色席位</h2><p>入场后仅显示该角色可见的信息。</p></div>
         <QueryState q={seatsQ} loading="正在加载角色席位…">{() => <><div className="theatre-seat-grid">{seats.filter((s) => s.role === "character").map((s) => <article className="theatre-seat-card" key={s.id}><div><h3>{nameOf(s)}</h3><p>{s.occupant.kind === "agent" ? "目前由 AI 演绎" : s.occupant.kind === "human" ? "目前由真人演绎" : "空席位"}</p></div><Button loading={entering === s.id} disabled={busy} onClick={() => void enter(s, nameOf(s))}>使用此角色</Button></article>)}</div>
         {seats.every((s) => s.role !== "character") ? <div className="empty-state"><h3>暂无角色席位</h3><p>请先在剧本设置中添加席位。</p><Link to={`/channels/${channelId}/settings`}>安排角色席位</Link></div> : null}</>}</QueryState>

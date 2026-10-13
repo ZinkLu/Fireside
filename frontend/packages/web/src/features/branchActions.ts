@@ -27,7 +27,7 @@ export function useBranchActions(onNavigate?: (branchId: string) => void) {
         try {
           return await make(false);
         } catch (e) {
-          if (isApiError(e) && e.code === "E_PARALLEL_LIMIT" && await confirm({ title: "超过平行线上限", message: "同时推进的线已到上限。再开一条，每幕花费会更高；仍要开？", confirmLabel: "继续开线" })) return make(true);
+          if (isApiError(e) && e.code === "E_PARALLEL_LIMIT" && await confirm({ title: "超过同时推进的故事线上限", message: "同时推进的故事线已到上限。再开一条，每幕花费会更高；仍要继续吗？", confirmLabel: "仍然分出" })) return make(true);
           throw e;
         }
       },

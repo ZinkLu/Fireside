@@ -106,7 +106,7 @@ async def compare(
             a = a or t.canon_branch_id
             b = b or next((x.id for x in reversed(branches) if x.id != a), None)
         if a is None or b is None:
-            raise ValidationError("需要两条平行线才能对照", {"channel_id": channel_id})
+            raise ValidationError("需要两条故事线才能对比", {"channel_id": channel_id})
         cmp = await comparer.compare(channel_id, a, b, config=c.config.insight, cache=c.derived_cache)
     return JSONResponse(j(cmp))
 

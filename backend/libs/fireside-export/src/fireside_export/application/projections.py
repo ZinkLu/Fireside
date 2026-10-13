@@ -295,8 +295,8 @@ def _header(kind: str, export_id: ExportId | WorkVersionId, generated_at: dateti
 
 def provenance_note(prose_polish: bool) -> str:
     if prose_polish:
-        return "导出内容全部为查询结果；prose_polish=true；措辞由文字服务润色，未参与导什么与分层的决定。"
-    return "导出内容全部为查询结果；prose_polish=false；文字服务未参与任何决策。"
+        return "导出内容全部为查询结果；prose_polish=true；措辞由文本服务润色，未参与导什么与分层的决定。"
+    return "导出内容全部为查询结果；prose_polish=false；文本服务未参与任何决策。"
 
 
 # ====================================================================== 纯函数：模组

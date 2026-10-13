@@ -13,7 +13,7 @@ export function actBlockerReason(detail: ActDetail, action: "run" | "commit" | "
   if (action === "commit") {
     if (detail.capabilities.blockers.includes("E_SUMMARY_REQUIRED")) return "先生成总结，再定稿";
     if (detail.capabilities.blockers.includes("E_TIP_MOVED")) return blockerText("E_TIP_MOVED");
-    if (detail.capabilities.blockers.includes("E_VALIDATION")) return "采纳的设定之间存在相抵，请在总结里处理后再定稿";
+    if (detail.capabilities.blockers.includes("E_VALIDATION")) return "采纳的设定之间存在冲突，请在幕总结里处理后再定稿";
   }
   if (action === "redo" && detail.capabilities.blockers.includes("E_VALIDATION")) return "这一幕还没有演出内容，先开始推演";
   return detail.capabilities.blockers.filter((code) => code !== "E_VALIDATION" && (action === "commit" || code !== "E_SUMMARY_REQUIRED")).map(blockerText).join("；") || "这一幕暂时不能执行此操作";

@@ -267,7 +267,7 @@ def to_spec(m: DevModel, *, model_id: str, provider: str, source: str) -> ModelS
 
 
 def builtin_specs(data: ModelsDevData) -> list[ModelSpec]:
-    """内建提供方（anthropic / openai）在 models.dev 里的全部文字模型。"""
+    """内建提供方（anthropic / openai）在 models.dev 里的全部文本模型。"""
     out: list[ModelSpec] = []
     for provider, source in BUILTIN_SOURCES.items():
         dev = data.providers.get(source)

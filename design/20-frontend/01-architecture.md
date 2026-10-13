@@ -63,11 +63,11 @@ QueryClientProvider
 | `/channels/:channelId/lines` | LinesPage，作者专用 |
 | `/channels/:channelId/compare?a=&b=` | ComparePage，作者专用 |
 | `/channels/:channelId/insights?branch=` | InsightsPage，作者专用 |
-| `/channels/:channelId/traces` | 演出记录，作者专用；旧的 `/agents` 重定向到阵容或演出记录 |
-| `/channels/:channelId/export` | 剧本/模组导出；`job` 可恢复任务 |
-| `/channels/:channelId/settings?section=&member=` | 基本（名称、收起）、写法、阵容（席位与 Agent 档案）、推演、外观 |
-| `/settings?section=services|models|catalog|agents|appearance|usage|data` | 全局设置 |
-| `/import?into=&kind=novel&job=` | 导入；支持小说资料、模组、规则书、剧本文本；其他 kind 参数初始化尚未完整映射 |
+| `/channels/:channelId/traces` | 调用记录，作者专用；旧的 `/agents` 重定向到席位与 Agent 或调用记录 |
+| `/channels/:channelId/export` | 导出与发布（剧本/模组导出、发布到作品库）；`job` 可恢复任务 |
+| `/channels/:channelId/settings?section=&member=` | 基本（名称、归档）、模式、席位与 Agent（含 Agent 档案）、推演、外观 |
+| `/settings?section=services|models|catalog|agents|appearance|usage|data` | 设置（模型服务、模型分配、模型目录、Agent；个人偏好、用量与花费、数据与维护） |
+| `/import?into=&kind=novel&job=` | 导入资料；支持小说资料、模组、规则书、剧本文本；其他 kind 参数初始化尚未完整映射 |
 | `/theatre/:channelId` | 拥有者选席位或访客使用绑定席位 |
 | `/join/:token` | 邀请认领；无 `/invite/:token` 前端路由 |
 | `/works`、`/works/:workId` | 本地作者作品库与不可变版本列表 |

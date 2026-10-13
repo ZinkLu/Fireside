@@ -11,7 +11,7 @@ import { WebResearchField } from "./WebResearchField";
 export function AuthoringWorldSelect() {
   const workspace = useAuthoringWorkspace();
   const dismiss = useAuthoringDismiss();
-  return <div className="authoring-world-select"><Field label="工作世界"><Select value={workspace.target.worldId} disabled={workspace.busy} placeholder="选择世界" options={(workspace.worlds.data ?? []).map((world) => ({ value: world.id, label: world.name }))} onChange={workspace.changeWorld} /></Field>{workspace.target.worldId ? <Link to={`/worlds/${workspace.target.worldId}?tab=build`} onClick={dismiss}>打开世界 Wiki</Link> : null}{workspace.worlds.isError ? <Banner tone="danger">{errorText(workspace.worlds.error)}<Button onClick={() => { void workspace.worlds.refetch(); }}>重试</Button></Banner> : null}</div>;
+  return <div className="authoring-world-select"><Field label="工作世界"><Select value={workspace.target.worldId} disabled={workspace.busy} placeholder="选择世界" options={(workspace.worlds.data ?? []).map((world) => ({ value: world.id, label: world.name }))} onChange={workspace.changeWorld} /></Field>{workspace.target.worldId ? <Link to={`/worlds/${workspace.target.worldId}?tab=build`} onClick={dismiss}>打开世界</Link> : null}{workspace.worlds.isError ? <Banner tone="danger">{errorText(workspace.worlds.error)}<Button onClick={() => { void workspace.worlds.refetch(); }}>重试</Button></Banner> : null}</div>;
 }
 
 export function AuthoringSessionSelect() {
@@ -39,7 +39,7 @@ export function AuthoringConversation() {
       {!target.worldId ? <p className="authoring-hint">先选择或<Link to="/?view=worlds">创建世界</Link>，再开始对话。</p> : workspace.worlds.isSuccess && !knownWorld ? <Banner tone="danger">找不到这个世界，请重新选择。</Banner> : workspace.sessionMismatch ? <Banner tone="danger">这段会话不属于当前世界。请选择该世界的会话或新建会话。</Banner> : target.sessionId ? <QueryState q={detail} loading="正在读取会话…">{(data) => data.messages.map((message) => {
         const proposal = data.proposals.find((item) => item.id === message.proposal_id);
         return <article className={`authoring-message is-${message.role}`} key={message.id}><div className="authoring-message-role">{message.role === "user" ? "你" : "创作助手"}</div>{message.content.trim() !== proposal?.summary.trim() ? <p className="authoring-preserve-lines">{message.content}</p> : null}{proposal ? <ProposalReview key={proposal.id} proposal={proposal} compact /> : <AuthoringSources citations={message.citations} worldId={target.worldId} />}</article>;
-      })}</QueryState> : <div className="authoring-chat-empty"><h2>{draft.mode === "ask" ? "查询世界资料" : "起草或修改设定"}</h2><p>{draft.mode === "ask" ? "输入要查找的人物、地点或设定。" : "描述需要创建或修改的内容。提案经采纳后写入世界 Wiki。"}</p></div>}
+      })}</QueryState> : <div className="authoring-chat-empty"><h2>{draft.mode === "ask" ? "查询世界资料" : "起草或修改设定"}</h2><p>{draft.mode === "ask" ? "输入要查找的人物、地点或设定。" : "描述需要创建或修改的内容。提案采纳后写入世界。"}</p></div>}
       {workspace.sendingHere ? <div className="authoring-pending" role="status">{workspace.sentContent ? <p>{workspace.sentContent}</p> : null}<span className="live-dot" />正在查阅资料并生成回复…</div> : null}
     </div>
     <form className="authoring-composer" onSubmit={(event) => { event.preventDefault(); workspace.submit(); }}>

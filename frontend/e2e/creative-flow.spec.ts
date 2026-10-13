@@ -25,14 +25,14 @@ test("author creates, adopts, commits, branches, compares and exports through th
   await page.getByRole("button", { name: "查看总结", exact: true }).click();
   const summary = page.getByRole("dialog");
   await expect(summary).toBeVisible();
-  const adopt = summary.getByRole("button", { name: "收进世界", exact: true });
+  const adopt = summary.getByRole("button", { name: "加入世界设定", exact: true });
   await expect(adopt.first()).toBeVisible();
   await adopt.first().click();
   await expect(summary.getByText(/（已采纳）/).first()).toBeVisible();
   await summary.getByRole("button", { name: "这一幕定稿", exact: true }).click();
   await expect(summary).not.toBeVisible();
   await page.goto(`/channels/${ids.channel_id}/lines`);
-  await page.getByRole("button", { name: "另开一条线", exact: true }).first().click();
+  await page.getByRole("button", { name: "分出新故事线", exact: true }).first().click();
   await expect(page).toHaveURL(new RegExp(`/channels/${ids.channel_id}\\?branch=`));
   const branch = new URL(page.url()).searchParams.get("branch");
   expect(branch).not.toBe(ids.branch_id);
@@ -182,7 +182,7 @@ test("story appearance stays on the manuscript and event details remain reachabl
   for (const mode of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: mode });
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: "书房", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "首页", exact: true })).toBeVisible();
     const shell = await page.locator(".app-sidebar").evaluate((element) => ({ color: getComputedStyle(element).backgroundColor, font: getComputedStyle(element.querySelector(".brand > span:last-child")!).fontFamily }));
     await page.goto(`/channels/${ids.channel_id}?branch=${ids.branch_id}`);
     const manuscript = page.getByRole("article");

@@ -1,4 +1,4 @@
-/* 演出记录视图：上下文区块、思考片段、消息时间线。 */
+/* 调用记录视图：上下文区块、思考片段、消息时间线。 */
 .trace-context-stats { margin: 0 0 10px; font-size: var(--fs-font-size-sm); }
 .trace-context-heading { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex-wrap: wrap; }
 .trace-context-heading small { font-size: var(--fs-font-size-xs); }

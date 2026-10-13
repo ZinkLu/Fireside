@@ -35,13 +35,13 @@ pnpm dev
 | `/worlds/:worldId/export` | 模组范围、格式、任务完成/失败 |
 | `/channels/:channelId` | 当前草稿、历史幕、运行/失败/真人等待、席位、图声 |
 | `/channels/:channelId/lines` | 长轨道、分岔、管理、报价/预算与改写 |
-| `/channels/:channelId/compare` | 无可对照线、两线差异、捡回、选正传与跳转 |
-| `/channels/:channelId/world` | Wiki、有效/基础/Overlay、来源深链、事件图/列表、分支与视角切换 |
+| `/channels/:channelId/compare` | 无可对比的故事线、两线差异、采纳到正传、选正传与跳转 |
+| `/channels/:channelId/world` | 世界与设定、当前生效/世界设定/剧本设定、来源深链、事件图/列表、故事线与视角切换 |
 | `/channels/:channelId/insights` | 实际观测项、空态及原文定位 |
-| `/channels/:channelId/traces` | 演出记录（Agent 档案在剧本设置 · 阵容） |
+| `/channels/:channelId/traces` | 调用记录（Agent 档案在剧本设置 · 席位与 Agent） |
 | `/channels/:channelId/export` | 剧本/模组、任务、预览、下载与失败 |
-| `/channels/:channelId/settings` | 基本、席位、推演、外观、导出；切分类保留草稿 |
-| `/settings` | 服务、模型、模板、偏好、用量、维护预估 |
+| `/channels/:channelId/settings` | 基本、模式、席位与 Agent、推演、外观；自动保存 |
+| `/settings` | 模型服务、模型分配、模型目录、Agent、个人偏好、用量与花费、数据与维护 |
 | `/import` | 各导入种类、策略限制、分页审阅、相抵、失败续跑、原文出处 |
 | `/theatre/:channelId` | 选角、真人公屏/私聊回合、我所知、刷新与退出 |
 | `/join/:token` | 有效/失效邀请、昵称、认领、重复访问与客人边界 |

@@ -36,13 +36,13 @@ function OptionField({ name, spec, value, onChange }: { name: string; spec: Spee
   if (spec.kind === "enum") {
     const values = (spec.values ?? []).map(String);
     const fallback = optionText(spec.default);
-    return <Field label={label}><Select value={optionText(value)} placeholder={fallback ? `缺省 · ${fallback}` : "缺省"} options={values.map((v) => ({ value: v, label: v }))} onChange={(next) => { onChange(next || undefined); }} /></Field>;
+    return <Field label={label}><Select value={optionText(value)} placeholder={fallback ? `默认 · ${fallback}` : "默认"} options={values.map((v) => ({ value: v, label: v }))} onChange={(next) => { onChange(next || undefined); }} /></Field>;
   }
   if (spec.kind === "int" || spec.kind === "float") {
     const fallback = optionText(spec.default);
     const range = typeof spec.min === "number" && typeof spec.max === "number" ? `范围 ${String(spec.min)}–${String(spec.max)}，` : "";
-    return <Field label={label} hint={`${range}留空用缺省${fallback ? ` ${fallback}` : ""}`}>
-      <TextInput type="number" value={optionText(value)} min={spec.min ?? undefined} max={spec.max ?? undefined} step={spec.kind === "int" ? 1 : 0.05} placeholder="缺省" onChange={(next) => { onChange(next === "" ? undefined : Number(next)); }} />
+    return <Field label={label} hint={`${range}留空用默认值${fallback ? ` ${fallback}` : ""}`}>
+      <TextInput type="number" value={optionText(value)} min={spec.min ?? undefined} max={spec.max ?? undefined} step={spec.kind === "int" ? 1 : 0.05} placeholder="默认" onChange={(next) => { onChange(next === "" ? undefined : Number(next)); }} />
     </Field>;
   }
   if (name === "instructions") return <Field label={label} hint="用一两句话描述音色与语气，例如：低沉沙哑，语速偏慢，带一点疲惫。"><TextArea rows={2} value={typeof value === "string" ? value : ""} onChange={(next) => { onChange(next || undefined); }} /></Field>;
@@ -60,7 +60,7 @@ function AuditionRow({ audition, adopting, onAdopt }: { audition: Audition; adop
   });
   const j = job.data;
   const assetId = j?.status === "succeeded" ? j.output_asset_ids.at(0) : undefined;
-  const summary = voiceSettingsSummary(audition.options) || "缺省声音";
+  const summary = voiceSettingsSummary(audition.options) || "默认声音";
   return <li className="voice-audition">
     <div className="voice-audition-meta"><strong>{summary}</strong><small>{audition.model || "按设置选择"}</small></div>
     {assetId ? <SamplePlayer assetId={assetId} label={`试听：${summary}`} /> : j?.status === "failed" || j?.status === "cancelled" ? <small role="alert">{j.error?.reason === "content_policy" ? "生成服务没有接受这句台词，换个说法再试。" : j.error?.message ?? "这段试听没有生成出来。"}</small> : <small role="status">正在生成试听…</small>}
@@ -102,11 +102,11 @@ function VoiceProfileDialog({ worldId, entity, profile, onClose }: { worldId: st
   const remove = useAction(() => c.DELETE(`/voice-profiles/${profile?.id ?? ""}`), { invalidate: [voiceKeys.profiles(worldId), ["voiceLines"]], successText: `已清除${target}的声线`, onSuccess: onClose });
   const unchanged = profile !== undefined && (profile.model ?? "") === model && JSON.stringify(profile.options) === JSON.stringify(cleanOptions) && profile.sample_text === text.trim();
   return <Dialog open onClose={onClose} title={`${target}的声线`} footer={<div className="toolbar">
-    {profile ? <ConfirmButton danger loading={remove.isPending} confirmation="清除后使用缺省声音；已经配好的句子不受影响。" onConfirm={() => { remove.mutate(); }}>清除声线</ConfirmButton> : null}
+    {profile ? <ConfirmButton danger loading={remove.isPending} confirmation="清除后使用默认声音；已经配好的句子不受影响。" onConfirm={() => { remove.mutate(); }}>清除声线</ConfirmButton> : null}
     <Button loading={save.isPending} onClick={() => { save.mutate({ model, options: cleanOptions, text: text.trim(), sample: unchanged ? profile.sample_asset_id : null }); }}>只保存设置</Button>
   </div>}>
     <div className="world-form">
-      <QueryState q={models} loading="正在读取可用的配音服务…">{(items) => items.length ? <Field label="用哪个来配" hint={model ? undefined : "按全局设置里为人物语音选择的服务。选定一个后才能调整声音。"}>
+      <QueryState q={models} loading="正在读取可用的配音服务…">{(items) => items.length ? <Field label="用哪个来配" hint={model ? undefined : "按设置里为配音选择的服务。选定一个后才能调整声音。"}>
         <Select value={model} placeholder="按设置选择" options={items.map((m) => ({ value: m.id, label: `${m.id}${m.availability?.ok === false ? "（暂不可用）" : ""}` }))} onChange={(next) => { setModel(next); setOptions({}); }} />
       </Field> : <Banner tone="info">还没有能配音的服务。请在设置里接入一个，或使用离线测试服务。</Banner>}</QueryState>
       {fields.length ? <div className="form-grid">{fields.map(([key, s]) => <OptionField key={key} name={key} spec={s} value={options[key]} onChange={(next) => { setOptions({ ...options, [key]: next }); }} />)}</div> : null}
@@ -122,7 +122,7 @@ function VoiceProfileDialog({ worldId, entity, profile, onClose }: { worldId: st
 function VoiceRow({ worldId, entity, profile }: { worldId: string; entity: Entity | null; profile: VoiceProfile | undefined }) {
   const [editing, setEditing] = useState(false);
   const name = entity?.name ?? "旁白";
-  const summary = profile ? [profile.model, voiceSettingsSummary(profile.options)].filter(Boolean).join(" · ") || "缺省声音" : "还没有设置，配音时使用缺省声音";
+  const summary = profile ? [profile.model, voiceSettingsSummary(profile.options)].filter(Boolean).join(" · ") || "默认声音" : "还没有设置，配音时使用默认声音";
   return <li className="voice-row">
     {entity ? <EntityWikiAvatar entity={entity} /> : <span className="entity-wiki-avatar voice-narrator-mark" aria-hidden="true"><span>旁</span></span>}
     <div className="voice-row-copy"><strong>{name}</strong><small>{entity ? "念这个人的台词" : "念旁白与动作"} · {summary}</small></div>

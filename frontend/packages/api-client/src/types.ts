@@ -749,9 +749,9 @@ export interface AgentLoopDto {
   /** 内置恒真；SDK 实现取决于可选依赖是否已安装 */
   available: boolean;
   extra?: string | null;
-  /** 此刻能不能跑：内置看文字服务，SDK 实现看本机登录 / 钥匙；null = 探测不出 */
+  /** 此刻能不能跑：内置看文本服务，SDK 实现看本机登录 / API 密钥；null = 探测不出 */
   ready?: boolean | null;
-  /** 凭据来源：gateway = 经文字服务；api_key = 已配置的钥匙；login = 本机命令行登录 */
+  /** 凭据来源：gateway = 经文本服务；api_key = 已配置的 API 密钥；login = 本机命令行登录 */
   auth?: "gateway" | "api_key" | "login" | null;
   /** 给界面的一句状态说明 */
   detail: string;

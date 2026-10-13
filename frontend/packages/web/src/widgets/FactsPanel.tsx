@@ -14,7 +14,7 @@ import { SearchField } from "../shared/ui/SearchField";
 import "./world-experience.css";
 import "./wiki/wiki.css";
 
-const SOURCES: Record<string, string> = { import: "导入", handwritten: "作者手写", driver: "驱动席写入", adopted: "从故事中收录", picked: "从其他平行线带入", promoted: "收进世界", revision: "修订" };
+const SOURCES: Record<string, string> = { import: "导入", handwritten: "作者手写", driver: "驱动席写入", adopted: "从故事中收录", picked: "从其他故事线采纳", promoted: "从剧本加入世界设定", revision: "修订" };
 // Character DTOs intentionally omit provenance even though author DTOs require it.
 const sourceOf = (fact: Partial<Fact>) => fact.provenance;
 function knowsText(f: Fact, names: Map<string, string>, isAuthor: boolean) {
@@ -40,7 +40,7 @@ function FactSources({ ids, channelId, branchId, asSeat }: { ids: string[]; chan
     const available = new Set(data.acts.flatMap((block) => block.events.map((event) => event.id)));
     return <div className="wiki-fact-sources">{ids.map((id, i) => available.has(id)
       ? <Link key={id} to={`/channels/${channelId}/world?${new URLSearchParams({ tab: "events", branch: branchId, event: id })}`}>事件 {i + 1}</Link>
-      : <span className="world-muted" key={id}>事件 {i + 1} · 当前平行线未包含此事件</span>)}</div>;
+      : <span className="world-muted" key={id}>事件 {i + 1} · 当前故事线未包含此事件</span>)}</div>;
   }}</QueryState>;
 }
 
@@ -49,7 +49,7 @@ function FactDetailDialog({ fact, asSeat, editable, characters, names, branchId,
 }) {
   const q = useFactDetail(fact.id, asSeat);
   const isAuthor = asSeat === "author";
-  const causes: Record<string, string> = { event: "随事件终止", resolution: "相抵处理", revision: "被新修订替代", retract: "已撤回" };
+  const causes: Record<string, string> = { event: "随事件终止", resolution: "冲突处理", revision: "被新修订替代", retract: "已撤回" };
   return <Dialog open onClose={onClose} title="设定详情"><QueryState q={q}>{(d) => <div className="wiki-fact-detail">
     <div className="wiki-fact-meta">{isAuthor ? <LayerLabel layer={d.layer} /> : null}<span>{knowsText(d, names, isAuthor)}</span><span>{fact.effective === false ? "当前未生效" : "当前生效"}</span></div>
     <blockquote>{d.statement}</blockquote>
@@ -63,7 +63,7 @@ function FactDetailDialog({ fact, asSeat, editable, characters, names, branchId,
     {isAuthor && sourceOf(d)?.source_event_ids?.length ? <section><h3>来源事件</h3><FactSources ids={sourceOf(d)?.source_event_ids ?? []} channelId={channelId} branchId={branchId} asSeat={asSeat} /></section> : null}
     {isAuthor && d.revision_chain?.length ? <section><h3>修订记录</h3><ol className="world-history">{d.revision_chain.map((f) => <li key={f.id}><p>{f.statement}</p><small>{new Date(f.created_at).toLocaleDateString("zh-CN")}</small></li>)}</ol></section> : null}
     {isAuthor && d.terminations?.length ? <section><h3>终止记录</h3><ul className="world-history">{d.terminations.map((t) => <li key={t.id}><p>{causes[t.cause] ?? "已变更"}{t.note ? ` · ${t.note}` : ""}</p><small>{t.act_id ? "在对应幕及其后续生效" : "在整个世界中生效"}</small></li>)}</ul></section> : null}
-    {editable && isAuthor ? <section className="wiki-fact-management"><h3>管理设定</h3><p>{fact.layer === "world" ? "修改世界基础设定会影响使用它的其他剧本。" : "修订或撤回会影响引用这条设定的其他平行线。收进世界后，它将成为所有剧本共用的基础设定。"}</p><FactActions fact={d} characters={characters} /></section> : null}
+    {editable && isAuthor ? <section className="wiki-fact-management"><h3>管理设定</h3><p>{fact.layer === "world" ? "修改世界设定会影响使用它的其他剧本。" : "修订或撤回会影响引用这条设定的其他故事线。加入世界设定后，它将成为所有剧本共用的设定。"}</p><FactActions fact={d} characters={characters} /></section> : null}
   </div>}</QueryState></Dialog>;
 }
 
@@ -100,7 +100,7 @@ export function FactsPanel({ worldId, query, asSeat, editable, showLayer = true,
         && (query.effective === "true" || status === "all" || (status === "active" ? f.effective !== false : f.effective === false))
         && (!needle || [f.statement, ...f.tags, ...relatedIds(f).map((id) => names.get(id) ?? "")].join(" ").toLocaleLowerCase().includes(needle)));
       return <>
-        <div className="wiki-facts-caption" role="status"><span>{visible.length} 条设定</span>{asSeat === "author" ? <span>{query.layer === "channel" ? "由当前平行线派生" : query.layer === "world" ? "世界共用的基础内容" : query.branch ? "基于当前平行线" : "世界设定"}</span> : null}</div>
+        <div className="wiki-facts-caption" role="status"><span>{visible.length} 条设定</span>{asSeat === "author" ? <span>{query.layer === "channel" ? "由当前故事线产生" : query.layer === "world" ? "世界共用的基础内容" : query.branch ? "基于当前故事线" : "世界设定"}</span> : null}</div>
         {visible.length ? <div className="wiki-fact-list">{visible.map((f) => <article className={`wiki-fact${f.effective === false ? " is-inactive" : ""}`} key={f.id}>
           <div><div className="wiki-fact-meta">{showLayer && asSeat === "author" ? <LayerLabel layer={f.layer} /> : null}<span>{knowsText(f, names, asSeat === "author")}</span>{f.effective === false ? <span>已失效</span> : null}{typeof f.born_depth === "number" ? <span>第 {f.born_depth} 幕</span> : null}</div>
             <p className="wiki-fact-statement">{f.statement}</p>
@@ -108,7 +108,7 @@ export function FactsPanel({ worldId, query, asSeat, editable, showLayer = true,
             {f.tags.length ? <div className="world-tags">{f.tags.map((t) => <span key={t}>{t}</span>)}</div> : null}
             <div className="wiki-fact-footer"><Button onClick={() => { setDetailId(f.id); }}>详情与来源</Button>{asSeat === "author" ? <small>{SOURCES[sourceOf(f)?.kind ?? ""] ?? "故事记录"}</small> : null}</div>
           </div>
-        </article>)}</div> : <div className="wiki-empty"><h3>{needle || visibility || layer || status !== "active" ? "没有符合条件的设定" : query.layer === "channel" ? "当前平行线暂无新增设定" : "暂无生效设定"}</h3>{needle || visibility || layer || status !== "active" ? <Button onClick={reset}>清除筛选</Button> : query.layer === "channel" ? <p>故事中收录的设定会显示在这里。</p> : null}</div>}
+        </article>)}</div> : <div className="wiki-empty"><h3>{needle || visibility || layer || status !== "active" ? "没有符合条件的设定" : query.layer === "channel" ? "当前故事线暂无新增设定" : "暂无生效设定"}</h3>{needle || visibility || layer || status !== "active" ? <Button onClick={reset}>清除筛选</Button> : query.layer === "channel" ? <p>故事中收录的设定会显示在这里。</p> : null}</div>}
       </>;
     }}</QueryState>
     {detail ? <FactDetailDialog key={`${asSeat}:${detail.id}`} fact={detail} asSeat={asSeat} editable={editable} characters={characters} names={names} branchId={linkBranch} channelId={query.channel} onClose={() => { setDetailId(null); }} /> : null}

@@ -26,9 +26,9 @@ class DoctorCheck:
 
 #: 运行引擎跑不起来时的修复提示（未安装另有提示）。
 _LOOP_FIX = {
-    "pydantic_ai": "在 设置·文字模型 里放一把钥匙，或用 FIRESIDE_MODEL=test",
-    "claude_sdk": "在终端运行 claude 完成登录，或配置 Anthropic 钥匙；也可在 设置·Agent 配置 换回内置引擎",
-    "codex": "在终端运行 codex login，或配置 OpenAI 钥匙；也可在 设置·Agent 配置 换回内置引擎",
+    "pydantic_ai": "在 设置 · 模型服务 里配置 API 密钥，或用 FIRESIDE_MODEL=test",
+    "claude_sdk": "在终端运行 claude 完成登录，或配置 Anthropic API 密钥；也可在 设置 · Agent 换回内置引擎",
+    "codex": "在终端运行 codex login，或配置 OpenAI API 密钥；也可在 设置 · Agent 换回内置引擎",
 }
 
 
@@ -100,7 +100,7 @@ async def run_checks(c: Container) -> list[DoctorCheck]:
                 f"provider:{p.name}",
                 has_key or test_mode,
                 "test model" if test_mode else ("key present" if has_key else "no key"),
-                None if has_key else "在 设置·文字模型 里放一把钥匙，或用 FIRESIDE_MODEL=test",
+                None if has_key else "在 设置 · 模型服务 里配置 API 密钥，或用 FIRESIDE_MODEL=test",
             )
         )
     out.extend(await _agent_loop_checks(c))

@@ -1899,7 +1899,7 @@ export interface paths {
         };
         /**
          * Get Model Catalog
-         * @description 文字模型目录的资料来历（价格、上下文与能力来自 models.dev）。
+         * @description 文本模型目录的资料来历（价格、上下文与能力来自 models.dev）。
          */
         get: operations["settings_model_catalog"];
         put?: never;
@@ -2677,7 +2677,7 @@ export interface components {
             active: boolean;
             /**
              * Auth
-             * @description 凭据来源：gateway = 经文字服务；api_key = 已配置的钥匙；login = 本机命令行登录
+             * @description 凭据来源：gateway = 经文本服务；api_key = 已配置的 API 密钥；login = 本机命令行登录
              */
             auth?: ("gateway" | "api_key" | "login") | null;
             /**
@@ -2705,7 +2705,7 @@ export interface components {
             name: "pydantic_ai" | "claude_sdk" | "codex";
             /**
              * Ready
-             * @description 此刻能不能跑：内置看文字服务有无可用模型，SDK 实现看本机登录 / 钥匙；null = 探测不出
+             * @description 此刻能不能跑：内置看文本服务有无可用模型，SDK 实现看本机登录 / API 密钥；null = 探测不出
              */
             ready?: boolean | null;
             /** Title */
@@ -2728,7 +2728,7 @@ export interface components {
             channel_id: string;
             /**
              * Effective Model
-             * @description 平常实际用的模型；null = 设置页的缺省模型
+             * @description 实际使用的模型；null = 设置页的默认模型
              */
             effective_model?: string | null;
             /**
@@ -2751,7 +2751,7 @@ export interface components {
             instructions: string;
             /**
              * Key Act Model
-             * @description 本剧本覆盖的命门幕模型；null = 跟角色模板
+             * @description 本剧本覆盖的关键幕模型；null = 沿用 Agent 模板
              */
             key_act_model?: string | null;
             /** Max Tool Calls */
@@ -2778,7 +2778,7 @@ export interface components {
             style: string;
             /**
              * Tools
-             * @description 档案里写的工具；空 = 角色缺省
+             * @description 档案里写的工具；空 = 角色默认
              */
             tools?: string[];
             /** Updated At */
@@ -2797,7 +2797,7 @@ export interface components {
             instructions?: string | null;
             /**
              * Key Act Model
-             * @description 覆盖模板的命门幕模型；空串 = 回到跟模板
+             * @description 覆盖模板的关键幕模型；空串 = 恢复沿用模板
              */
             key_act_model?: string | null;
             /** Max Tool Calls */
@@ -2853,7 +2853,7 @@ export interface components {
             system_prompt: string;
             /**
              * Tools
-             * @description 缺省工具；空 = 内置缺省
+             * @description 默认工具；空 = 内置默认
              */
             tools: string[];
             /** Updated At */
@@ -3683,19 +3683,19 @@ export interface components {
             skills: boolean;
             /**
              * Spill
-             * @description 超长的工具结果外溢：只留预览与句柄，模型按需回读
+             * @description 超长的工具结果另存：只留预览与句柄，模型按需回读
              * @default true
              */
             spill: boolean;
             /**
              * Spill Over Chars
-             * @description 工具结果超过这么多字符就外溢
+             * @description 工具结果超过这么多字符就另存
              * @default 8000
              */
             spill_over_chars: number;
             /**
              * Spill Preview Chars
-             * @description 外溢时留在上下文里的预览长度
+             * @description 另存时留在上下文里的预览长度
              * @default 1000
              */
             spill_preview_chars: number;
@@ -3749,7 +3749,7 @@ export interface components {
         InvokeIn: {
             /**
              * Act Id
-             * @description 缺省 = 正传上的草稿幕（没有草稿则用正传最新一幕）
+             * @description 默认 = 正传上的草稿幕（没有草稿则用正传最新一幕）
              */
             act_id?: string | null;
             /** Seat Id */
@@ -3840,7 +3840,7 @@ export interface components {
             fetched_at: string | null;
             /**
              * Models
-             * @description 目录里的文字模型数
+             * @description 目录里的文本模型数
              */
             models: number;
             /**
@@ -3881,7 +3881,7 @@ export interface components {
         };
         /** ModelDefaultsOut */
         ModelDefaultsOut: {
-            /** @description 设置页里存的缺省模型（空 = 自动） */
+            /** @description 设置页里存的默认模型（空 = 自动） */
             configured: components["schemas"]["ModelDefaults"];
             /** @description 各槽位此刻实际会用的模型（空 = 没有可用的） */
             effective: components["schemas"]["ModelDefaults"];

@@ -14,6 +14,7 @@ import { ConfirmButton } from "../shared/ui/ConfirmButton";
 import { QueryState } from "../shared/ui/QueryState";
 import { SaveStatus } from "../shared/ui/SaveStatus";
 import { useAutoSave } from "../shared/ui/useAutoSave";
+import { GLOBAL_SETTINGS_SECTIONS, STORY_SETTINGS_SECTIONS, globalSettingsPath } from "../shared/modules";
 
 const AGENT_TOOL_LABELS: Partial<Record<string, string>> = terms.agentTool;
 const TOOLS_BY_ROLE: Partial<Record<string, readonly string[]>> = AGENT_TOOLS_BY_ROLE;
@@ -23,7 +24,7 @@ const BUILTIN: AgentLoopName = "pydantic_ai";
 function engineBadge(loop: AgentLoopDto): { tone: "success" | "warning" | "muted"; text: string } {
   if (!loop.available) return { tone: "muted", text: "未安装" };
   if (loop.ready === true) return { tone: "success", text: "可用" };
-  if (loop.ready === false) return { tone: "warning", text: loop.name === BUILTIN ? "需要钥匙" : "需要登录" };
+  if (loop.ready === false) return { tone: "warning", text: loop.name === BUILTIN ? "需要 API 密钥" : "需要登录" };
   return { tone: "muted", text: "无法确认" };
 }
 
@@ -33,7 +34,7 @@ function EnginesPanel() {
   const select = useGlobalAgentLoop();
   const defaults = useModelDefaults().data;
   return <section className="panel">
-    <div className="section-heading"><div><h2>运行引擎</h2><small className="muted">导演、演员、旁白与总结等推演 Agent 用哪个引擎运行。Agent 模板可以再为单个 Agent 指定引擎。</small></div><Button loading={q.isFetching} onClick={() => { void q.refetch(); }}>重新检查</Button></div>
+    <div className="section-heading"><div><h2>运行引擎</h2><small className="muted">演员、幕前指令、旁白、幕总结等推演 Agent 用哪个引擎运行。Agent 模板可以为单个 Agent 另选引擎。</small></div><Button loading={q.isFetching} onClick={() => { void q.refetch(); }}>重新检查</Button></div>
     <QueryState q={q}>{(loops) => {
       const current = loops.find((loop) => loop.active) ?? loops.find((loop) => loop.name === BUILTIN);
       return <>
@@ -48,7 +49,7 @@ function EnginesPanel() {
             };
           })}
           onChange={(name) => { if (name !== current?.name) select.mutate(name); }} />
-        {current?.name === BUILTIN ? <p className="muted">内置引擎经文字服务调用，现在用 {(defaults?.effective.default ?? "") || "（没有可用的）"}。钥匙在<Link to="/settings?section=services">服务与钥匙</Link>里配置，缺省模型在<Link to="/settings?section=models">模型分配</Link>里调整。</p> : null}
+        {current?.name === BUILTIN ? <p className="muted">内置引擎通过文本服务调用模型，当前使用 {(defaults?.effective.default ?? "") || "（没有可用的）"}。API 密钥在<Link to={globalSettingsPath("services")}>{GLOBAL_SETTINGS_SECTIONS.services.label}</Link>里配置，{terms.modelDefaults}在<Link to={globalSettingsPath("models")}>{GLOBAL_SETTINGS_SECTIONS.models.label}</Link>里调整。</p> : null}
       </>;
     }}</QueryState>
   </section>;
@@ -136,7 +137,7 @@ function TemplateEditor({ t, loops }: { t: AgentTemplateDto; loops: AgentLoopDto
     </Field> : null}
     <div className="form-grid">
       <Field label={terms.agentModel} hint={modelHint}><ModelInput value={d.model} onChange={(model) => { auto.edit({ ...d, model }); }} placeholder={terms.modelDefaults} /></Field>
-      <Field label={terms.keyActModel} hint="留空时使用常规模型。"><ModelInput value={d.keyActModel} onChange={(keyActModel) => { auto.edit({ ...d, keyActModel }); }} placeholder="使用常规模型" /></Field>
+      <Field label={terms.keyActModel} hint={`留空时与「${terms.agentModel}」相同。`}><ModelInput value={d.keyActModel} onChange={(keyActModel) => { auto.edit({ ...d, keyActModel }); }} placeholder={`同「${terms.agentModel}」`} /></Field>
     </div>
     <Field label={terms.systemPrompt} hint="依次合并基础指令、本模板和剧本里的 Agent 档案。">
       <TextArea value={d.systemPrompt} onChange={(systemPrompt) => { auto.edit({ ...d, systemPrompt }); }} rows={6} maxLength={8000} placeholder="为这个 Agent 写下共同遵循的创作要求。" />
@@ -159,7 +160,7 @@ function TemplateEditor({ t, loops }: { t: AgentTemplateDto; loops: AgentLoopDto
       </div>
     </Collapsible> : hasEngine ? <p className="muted">上下文处理只在内置引擎下生效；这个 Agent 现在由 {engine?.title ?? "所选引擎"} 运行。</p> : null}
     <div className="toolbar">
-      <ConfirmButton loading={reset.isPending} disabledReason={t.updated_at ? undefined : "已经是默认模板"} confirmation="恢复默认模板？这会影响所有跟随该模板的剧本档案。" onConfirm={() => { reset.mutate(); }}>恢复默认模板</ConfirmButton>
+      <ConfirmButton loading={reset.isPending} disabledReason={t.updated_at ? undefined : "已经是默认模板"} confirmation="恢复默认模板？这会影响所有沿用该模板的剧本 Agent 档案。" onConfirm={() => { reset.mutate(); }}>恢复默认模板</ConfirmButton>
     </div>
   </section>;
 }
@@ -169,7 +170,7 @@ function TemplatesPanel() {
   const loops = useAgentLoops();
   const [role, setRole] = useState("");
   return <div className="stack">
-    <div><h2>{terms.agentTemplates}</h2><p className="muted">每个 Agent 的全局设置，对所有剧本生效；剧本设置的「阵容」里可以再为单部剧本调整。</p></div>
+    <div><h2>{terms.agentTemplates}</h2><p className="muted">每个 Agent 的全局设置，对所有剧本生效；单部剧本可以在剧本设置的「{STORY_SETTINGS_SECTIONS.cast.label}」里另行调整。</p></div>
     <QueryState q={q}>{(templates) => {
       const active = templates.find((t) => t.role === role) ?? templates.at(0);
       return active ? <>

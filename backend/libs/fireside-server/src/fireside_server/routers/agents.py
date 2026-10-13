@@ -71,13 +71,13 @@ class AgentProfileDto(BaseModel):
     worldview: str = ""
     style: str = ""
     instructions: str = ""
-    tools: list[str] = Field(default_factory=list, description="档案里写的工具；空 = 角色缺省")
+    tools: list[str] = Field(default_factory=list, description="档案里写的工具；空 = 角色默认")
     effective_tools: list[str] = Field(default_factory=list, description="实际会提供给角色的工具（模板 ⊕ 档案）")
     monologue: MonologuePolicyDto
     max_tool_calls: int
     model: str | None = Field(None, description="本剧本覆盖的模型；null = 跟角色模板")
-    key_act_model: str | None = Field(None, description="本剧本覆盖的命门幕模型；null = 跟角色模板")
-    effective_model: str | None = Field(None, description="平常实际用的模型；null = 设置页的缺省模型")
+    key_act_model: str | None = Field(None, description="本剧本覆盖的关键幕模型；null = 沿用 Agent 模板")
+    effective_model: str | None = Field(None, description="实际使用的模型；null = 设置页的默认模型")
     effective_system_prompt: str = Field("", description="最终系统提示词（基础指令 → 角色模板 → 本档案）")
     version: int
     persisted: bool
@@ -119,7 +119,7 @@ class AgentProfileIn(BaseModel):
     monologue: MonologuePolicyDto | None = None
     max_tool_calls: int | None = Field(default=None, ge=0, le=16)
     model: str | None = Field(None, description="覆盖模板的模型；空串 = 回到跟模板")
-    key_act_model: str | None = Field(None, description="覆盖模板的命门幕模型；空串 = 回到跟模板")
+    key_act_model: str | None = Field(None, description="覆盖模板的关键幕模型；空串 = 恢复沿用模板")
 
 
 class HarnessSettingsIn(BaseModel):
@@ -164,10 +164,10 @@ class AgentLoopDto(BaseModel):
     available: bool = Field(description="内置恒真；SDK 实现取决于可选依赖是否已安装")
     extra: str | None = Field(None, description="未安装时需要补的可选依赖，如 fireside-agents[claude]")
     ready: bool | None = Field(
-        None, description="此刻能不能跑：内置看文字服务有无可用模型，SDK 实现看本机登录 / 钥匙；null = 探测不出"
+        None, description="此刻能不能跑：内置看文本服务有无可用模型，SDK 实现看本机登录 / API 密钥；null = 探测不出"
     )
     auth: LoopAuth | None = Field(
-        None, description="凭据来源：gateway = 经文字服务；api_key = 已配置的钥匙；login = 本机命令行登录"
+        None, description="凭据来源：gateway = 经文本服务；api_key = 已配置的 API 密钥；login = 本机命令行登录"
     )
     detail: str = Field("", description="给界面的一句状态说明（不含账号信息）")
     active: bool = Field(False, description="是否为全局运行引擎（agents.loop；设置页存过的值优先）")
@@ -185,7 +185,7 @@ class AgentTemplateDto(BaseModel):
     model: str | None
     key_act_model: str | None
     system_prompt: str
-    tools: list[str] = Field(description="缺省工具；空 = 内置缺省")
+    tools: list[str] = Field(description="默认工具；空 = 内置默认")
     loop: LoopName | None = Field(None, description="跑工具循环的 harness；None = 跟全局配置 agents.loop")
     effective_tools: list[str] = Field(description="没有档案覆盖时实际提供的工具")
     harness: HarnessSettings
@@ -295,7 +295,7 @@ class AgentTraceDto(AgentTraceSummaryDto):
 class InvokeIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     seat_id: SeatId
-    act_id: ActId | None = Field(default=None, description="缺省 = 正传上的草稿幕（没有草稿则用正传最新一幕）")
+    act_id: ActId | None = Field(default=None, description="默认 = 正传上的草稿幕（没有草稿则用正传最新一幕）")
 
 
 class TurnOutputDto(BaseModel):

@@ -92,6 +92,7 @@ pnpm test:e2e       # Playwright（先 pnpm exec playwright install chromium）
 - 分层方向 `app → pages → widgets → features → entities → shared`（`web/src/` 结构；当前未严格 FSD，提取以减少重复为目的）。
 - **页面交互控件必须用 `@fireside/ui` 组件**：ESLint 禁止 web 里直接写 `button/input/textarea/select/dialog/audio` 等原生标签，禁止 `window.alert/confirm/prompt`。
 - 纯函数/领域逻辑放 `@fireside/domain`（无 React、DOM、网络）；主题逻辑在 `@fireside/theme`。
+- **功能模块与命名**：导航入口、页面标题、设置分区、世界页分页统一登记在 `web/src/shared/modules.ts`，按 `design/20-frontend/11-information-architecture.md` 放位置、起名字；页面与链接从登记表取名，设置深链用 `globalSettingsPath` / `storySettingsPath`。配置类文案（设置、表单、导航、错误）只用直白通用的说法，不用比喻；一个概念一个名字。改名时把旧说法登记进 `design/00-foundation/06-glossary.md` §7.1，`pnpm test` 与后端 `pytest` 会拦截残留。
 - ESLint 是 strictTypeChecked 级别：`eqeqeq`、类型导入必须 inline type-import、`@ts-ignore`/`@ts-expect-error` 必须带 ≥10 字符理由。
 - API 调用经 `@fireside/api-client`；后端接口变更后跑 `pnpm gen:api` 并提交 `openapi.json` 与 `generated.ts`，提交前用 `check:api` 校验漂移。
 - 主题默认值调整后执行 `pnpm --filter @fireside/theme tokens`。

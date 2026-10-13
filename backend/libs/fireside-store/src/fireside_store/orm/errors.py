@@ -14,9 +14,9 @@ _ERR_RE = re.compile(r"ERR:(E_[A-Z_]+):(\w+)")
 
 #: UNIQUE 冲突的列 → 对外错误。按出现顺序匹配（更具体的放前面）。
 UNIQUE_MAP: tuple[tuple[str, ErrorCode, str], ...] = (
-    ("acts.branch_id", ErrorCode.E_DRAFT_EXISTS, "这条平行线已经有一幕草稿"),
-    ("branches.draft_act_id", ErrorCode.E_DRAFT_EXISTS, "这条平行线已经有一幕草稿"),
-    ("runs.branch_id", ErrorCode.E_RUN_ACTIVE, "这条平行线正在推演"),
+    ("acts.branch_id", ErrorCode.E_DRAFT_EXISTS, "这条故事线已经有一幕草稿"),
+    ("branches.draft_act_id", ErrorCode.E_DRAFT_EXISTS, "这条故事线已经有一幕草稿"),
+    ("runs.branch_id", ErrorCode.E_RUN_ACTIVE, "这条故事线正在推演"),
     ("seats.channel_id, seats.entity_id", ErrorCode.E_VALIDATION, "同一个角色只能有一个席位"),
     ("seats.channel_id", ErrorCode.E_INTERNAL, "驱动席重复"),
     ("events.act_id, events.seq", ErrorCode.E_INTERNAL, "幕内序号冲突"),
@@ -25,7 +25,7 @@ UNIQUE_MAP: tuple[tuple[str, ErrorCode, str], ...] = (
 _TRIGGER_TEXT: dict[ErrorCode, str] = {
     ErrorCode.E_ACT_NOT_DRAFT: "这一幕已经定稿，不能再改",
     ErrorCode.E_IMMUTABLE: "这条记录一经写下就不可改写",
-    ErrorCode.E_TIP_MOVED: "这一幕所在的平行线已经往前走了",
+    ErrorCode.E_TIP_MOVED: "这一幕所在的故事线已有新内容",
 }
 
 

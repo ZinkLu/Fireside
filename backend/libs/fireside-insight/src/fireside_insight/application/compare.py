@@ -116,7 +116,7 @@ class CompareService(BaseService):
     ) -> Comparison:
         ch = await self.common.get_channel(channel_id)
         if a.tip_act_id is None or b.tip_act_id is None:
-            raise ValidationError("对照的两条线都需要已有定稿幕")
+            raise ValidationError("对比的两条故事线都需要已有定稿幕")
         la = list(await self.acts.lineage(a.tip_act_id))
         lb = list(await self.acts.lineage(b.tip_act_id))
         fork_depth = 0
@@ -211,7 +211,7 @@ class CompareService(BaseService):
         cfg = config or InsightConfig()
         logger.info("compare channel=%s a=%s b=%s", channel_id, a, b)
         if a == b:
-            raise ValidationError("请选两条不同的线来对照", {"a": a, "b": b})
+            raise ValidationError("请选两条不同的故事线来对比", {"a": a, "b": b})
         ch = await self.common.get_channel(channel_id)
         ba = await self._branch(a, channel_id)
         bb = await self._branch(b, channel_id)

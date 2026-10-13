@@ -36,14 +36,14 @@ export function SeatTray({ presentSeatIds }: { presentSeatIds?: string[] }) {
                 {s.occupant.kind !== "agent" ? (
                   <Button loading={setOcc.isPending && setOcc.variables.seatId === s.id} onClick={() => { setOcc.mutate({ seatId: s.id, occupant: { kind: "agent" } }); }}>交给 AI 演绎</Button>
                 ) : null}
-                {canInspect ? <Button onClick={() => { setTracesSeat({ id: s.id, name: nameOf(s) }); }}>演出记录</Button> : null}
+                {canInspect ? <Button onClick={() => { setTracesSeat({ id: s.id, name: nameOf(s) }); }}>调用记录</Button> : null}
               </div>
-          </Collapsible> : <div className={`seat-card seat-readonly${absent ? " is-absent" : ""}`} key={s.id}>{identity}{canInspect ? <div className="seat-actions"><Button onClick={() => { setTracesSeat({ id: s.id, name: nameOf(s) }); }}>演出记录</Button></div> : null}</div>;
+          </Collapsible> : <div className={`seat-card seat-readonly${absent ? " is-absent" : ""}`} key={s.id}>{identity}{canInspect ? <div className="seat-actions"><Button onClick={() => { setTracesSeat({ id: s.id, name: nameOf(s) }); }}>调用记录</Button></div> : null}</div>;
         })}
         {seats.every((s) => s.role !== "character") ? <p className="creative-muted">暂无角色席位。{canSwitch ? <Link to={`/channels/${channelId}/settings`}>添加席位</Link> : null}</p> : null}
       </div>
       {canSwitch ? <div className="seat-footnote"><Link to={`/theatre/${channelId}`}>进入{terms.theatre}</Link></div> : null}
-      <AgentTracesDrawer open={tracesSeat !== null} onClose={() => { setTracesSeat(null); }} seatId={tracesSeat?.id} seatTitle={tracesSeat ? `${tracesSeat.name} · 演出记录` : undefined} />
+      <AgentTracesDrawer open={tracesSeat !== null} onClose={() => { setTracesSeat(null); }} seatId={tracesSeat?.id} seatTitle={tracesSeat ? `${tracesSeat.name} · 调用记录` : undefined} />
     </section>
   );
 }

@@ -140,20 +140,18 @@
 .study-library-footer { margin-top: var(--fs-space-7); }
 .study-page .samples-section { margin-top: var(--fs-space-8); border-top: 1px solid var(--fs-color-border); }
 .study-page .empty-state h2 { font-size: var(--fs-font-size-xl); margin-bottom: var(--fs-space-3); }
-.channel-nav .channel-tools-toggle { background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; margin-left: auto; padding: var(--fs-space-3) 0; color: var(--fs-color-muted); font-weight: var(--fs-font-weight-regular); }
-.channel-nav .channel-tools-toggle:hover, .channel-nav .channel-tools-toggle.active { color: var(--fs-color-accent); }
-.channel-nav .channel-tools-toggle.active { border-bottom-color: var(--fs-color-accent); }
-.channel-tools { display: flex; flex-wrap: wrap; gap: var(--fs-space-2) var(--fs-space-6); padding: var(--fs-space-3) 0; border-top: 1px solid var(--fs-color-border); }
-.channel-tools[hidden] { display: none; }
-.channel-tools a { display: inline-flex; align-items: center; min-height: 40px; font-size: var(--fs-font-size-sm); color: var(--fs-color-muted); }
-.channel-tools a:hover, .channel-tools a.active { color: var(--fs-color-accent); }
+.channel-nav-group { display: flex; align-items: stretch; gap: 23px; }
+.channel-nav-group.is-manage { margin-left: auto; gap: var(--fs-space-5); }
+.channel-nav-group.is-manage a { font-size: var(--fs-font-size-xs); }
 .channel-heading nav { flex-wrap: wrap; }
 @media (max-width: 760px) {
   .study-worlds { margin-top: var(--fs-space-7); }
   .resume-story { align-items: flex-start; flex-direction: column; gap: var(--fs-space-5); }
   .resume-story h3 { font-size: var(--fs-font-size-3xl); }
-  .channel-nav { gap: var(--fs-space-4); }
-  .channel-nav a, .channel-nav .channel-tools-toggle { font-size: var(--fs-font-size-xs); }
+  .channel-nav { gap: var(--fs-space-4); flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .channel-nav-group, .channel-nav-group.is-manage { gap: var(--fs-space-4); }
+  .channel-nav-group.is-manage { margin-left: 0; padding-left: var(--fs-space-4); border-left: 1px solid var(--fs-color-border); }
+  .channel-nav a { font-size: var(--fs-font-size-xs); }
   .channel-heading { gap:var(--fs-space-2); margin-bottom:var(--fs-space-2); }
   .channel-heading nav strong { font-size: var(--fs-font-size-2xl); }
   .channel-heading nav > :not(strong) { display:none; }

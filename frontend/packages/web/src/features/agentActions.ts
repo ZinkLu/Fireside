@@ -46,7 +46,7 @@ export function useAgentTemplateMutations(role: AgentRole) {
     }),
     reset: useAction(() => c.DELETE<AgentTemplateDto>(`/agent-templates/${role}`), {
       invalidate,
-      successText: "模板已回到缺省",
+      successText: "模板已恢复默认",
     }),
   };
 }

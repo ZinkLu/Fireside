@@ -56,14 +56,15 @@ design/
 │   ├── 02-api-client-and-realtime.md  当前客户端、SSE 与待补的契约生成
 │   ├── 03-domain-and-terminology.md   前端领域类型、术语包装、纯函数（轨道图布局等）
 │   ├── 04-ui-design-system.md         设计系统包：令牌、组件清单、主题、排版
-│   ├── 05-screens.md                  全部界面对象的模块设计（书房 / 舞台 / 平行线 / 对照 / 世界 / 诊断 / 导出 / 设置 / 导入 / 剧场）
+│   ├── 05-screens.md                  全部界面对象的模块设计（首页 / 舞台 / 故事线 / 对比 / 世界 / 故事诊断 / 导出与发布 / 设置 / 导入 / 剧场）
 │   ├── 06-view-mode.md                作者视图 / 角色视图：前端如何配合服务端保证可见性
 │   ├── 07-testing.md                  前端测试策略（含禁用词校验）
 │   ├── 08-story-themes.md             独立主题系统、故事配色生成、数据库模板与微调流程
 │   ├── 08-wiki-and-events.md          Wiki 与事件阅读的数据边界
 │   ├── 09-ui-audit.md                 可重复执行的界面检查与验收边界
 │   ├── 10-event-graph.md              事件图谱 Schema、探索算法、主题颜色与动效
-│   └── 10-world-authoring.md          世界构建、小说导入、提案审阅与创作助手
+│   ├── 10-world-authoring.md          世界构建、小说导入、提案审阅与创作助手
+│   └── 11-information-architecture.md 信息架构：功能模块的位置、分组与命名规则（模块登记表）
 ├── 30-contracts/                      ← 前后端契约（契约先行）
 │   ├── 01-rest-api.md                 REST 资源与端点全表
 │   ├── 02-sse-events.md               实时事件流契约
@@ -98,6 +99,7 @@ design/
 3. **可验证**：PRD 附录 C 的架构不变式全部被映射为具体的验证手段（属性测试、架构测试、数据库约束、契约测试、端到端脚本），见 `40-delivery/03-verification-matrix.md`。
 
 - [世界观构建与创作助手](20-frontend/10-world-authoring.md)：空白世界、小说导入、词条 AI 编辑与全局对话。
+- [信息架构](20-frontend/11-information-architecture.md)：侧栏、剧本顶栏、世界页与设置的模块地图，配置文案的命名规则与守护测试（D-063）。
 - [Authoring 后端](10-backend/21-authoring.md)：提案审阅、持久会话、权限与联网检索。
 
 ## 当前状态与历史边界

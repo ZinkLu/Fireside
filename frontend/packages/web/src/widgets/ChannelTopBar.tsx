@@ -1,45 +1,36 @@
-import { canSee, terms, type Feature } from "@fireside/domain";
-import { Button } from "@fireside/ui";
-import { useId, useState } from "react";
-import { NavLink, Link, useLocation } from "react-router";
+import { canSee, terms } from "@fireside/domain";
+import { Link, useLocation } from "react-router";
+import { APP_MODULES, STORY_MODULE_KEYS, STORY_MODULES, storyModule, storyModuleOf, storyPath, type StoryModuleKey } from "../shared/modules";
 import { useChannel, useChannelUsage } from "../entities/channel";
 import { useMoney } from "../entities/money";
 import { useWorld } from "../entities/world";
 import { Icon } from "../shared/ui/Icon";
 import { useChannelScope } from "../shared/view/channelScope";
 
-const PRIMARY_NAV: { to: string; label: string; feature?: Feature }[] = [
-  { to: "", label: "创作舞台" },
-  { to: "world", label: "世界与设定" },
-  { to: "lines", label: terms.branch, feature: "lines" },
-];
-const TOOLS: { to: string; label: string; feature?: Feature }[] = [
-  { to: "compare", label: terms.compare, feature: "compare" },
-  { to: "insights", label: "故事诊断", feature: "insights" },
-  { to: "export", label: "导出", feature: "export" },
-  { to: "settings", label: "剧本设置", feature: "channelSettings" },
-];
+/** 剧本顶栏：剧本内的全部模块都在这里，左边是创作流程，右边是管理；没有收进下拉的入口。 */
 export function ChannelTopBar() {
   const { channelId, viewMode } = useChannelScope();
   const location = useLocation();
-  const [expandedPath, setExpandedPath] = useState<string | null>(null);
-  const toolsId = useId();
-  const toolsOpen = expandedPath === location.pathname;
   const channel = useChannel(channelId).data;
   const world = useWorld(channel?.world_id).data;
   const showUsage = canSee(viewMode, "usage");
   const usage = useChannelUsage(channelId, showUsage).data;
   const { usageCost } = useMoney();
-  const visible = (item: { feature?: Feature }) => !item.feature || canSee(viewMode, item.feature);
-  const destination = (to: string) => `/channels/${channelId}${to ? `/${to}` : ""}`;
-  const availableTools = TOOLS.filter((item) => visible(item));
-  const activeTool = availableTools.find((item) => location.pathname === destination(item.to));
+  const visible = STORY_MODULE_KEYS.filter((key) => {
+    const { feature } = storyModule(key);
+    return !feature || canSee(viewMode, feature);
+  });
+  const current = storyModuleOf(location.pathname.slice(`/channels/${channelId}`.length).replace(/^\//, "").split("/")[0] ?? "");
+  const link = (key: StoryModuleKey) => {
+    const active = current === key;
+    return <Link key={key} className={active ? "active" : undefined} aria-current={active ? "page" : undefined} title={STORY_MODULES[key].description} to={storyPath(channelId, key)}>{STORY_MODULES[key].label}</Link>;
+  };
+  const manage = visible.filter((key) => STORY_MODULES[key].group === "管理");
   return <header className="channel-topbar">
-    <div className="channel-heading"><nav aria-label="面包屑">{canSee(viewMode, "study") ? <><Link to="/">书房</Link><Icon name="chevron" size={11} /></> : null}{world && world.name !== channel?.title ? <><span>{world.name}</span><Icon name="chevron" size={11} /></> : null}<strong>{channel?.title ?? "正在打开剧本…"}</strong></nav><div className="channel-meta">{showUsage ? <span>{terms.usageTotal} {usageCost(usage)}</span> : null}<span className="badge">{viewMode.kind === "author" ? terms.authorView : `${viewMode.displayName} · 角色视图`}</span></div></div>
+    <div className="channel-heading"><nav aria-label="面包屑">{canSee(viewMode, "study") ? <><Link to={APP_MODULES.home.to}>{APP_MODULES.home.label}</Link><Icon name="chevron" size={11} /></> : null}{world && world.name !== channel?.title ? <>{viewMode.kind === "author" ? <Link to={`/worlds/${world.id}`}>{world.name}</Link> : <span>{world.name}</span>}<Icon name="chevron" size={11} /></> : null}<strong>{channel?.title ?? "正在打开剧本…"}</strong></nav><div className="channel-meta">{showUsage ? <span>{terms.usageTotal} {usageCost(usage)}</span> : null}<span className="badge">{viewMode.kind === "author" ? terms.authorView : `${viewMode.displayName} · 角色视图`}</span></div></div>
     <nav className="channel-nav" aria-label="剧本内导航">
-      {PRIMARY_NAV.filter(visible).map((item) => <NavLink key={item.to} end to={destination(item.to)}>{item.label}</NavLink>)}
-      {availableTools.length ? <Button className={`channel-tools-toggle${activeTool ? " active" : ""}`} aria-expanded={toolsOpen} aria-controls={toolsId} onClick={() => { setExpandedPath(toolsOpen ? null : location.pathname); }}>{activeTool?.label ?? "更多工具"}<Icon name="chevron" size={13} className="fs-disclosure-icon" /></Button> : null}
+      <div className="channel-nav-group" role="group" aria-label="创作">{visible.filter((key) => STORY_MODULES[key].group === "创作").map(link)}</div>
+      {manage.length ? <div className="channel-nav-group is-manage" role="group" aria-label="管理">{manage.map(link)}</div> : null}
     </nav>
-    <nav id={toolsId} className="channel-tools" aria-label="剧本辅助工具" hidden={!toolsOpen}>{availableTools.map((item) => <NavLink key={item.to} end to={destination(item.to)} onClick={() => { setExpandedPath(null); }}>{item.label}</NavLink>)}</nav>
   </header>;
 }

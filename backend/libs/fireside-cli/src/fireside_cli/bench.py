@@ -64,7 +64,7 @@ class FixedDriver:
 
     async def propose_direction(self, kind: str, digest: StateDigest, attribution: CallContext) -> Direction:
         if kind not in ("destination", "obstacle") or self.direction.granularity not in ("intent", "scene"):
-            raise ValidationError("固定 bench 方向的写法或粒度无效")
+            raise ValidationError("固定 bench 方向的模式或粒度无效")
         axis_values(self.direction.axis)  # cost 轴需要在场名单，本版本固定序列不允许 cost。
         return Direction(
             text=f"{self.direction.text}\n分歧方向：{self.direction.axis}；选择：{self.direction.axis_value}。",
@@ -188,10 +188,10 @@ async def _fork_directions(sample: str, axis: str, depth: int) -> tuple[BenchDir
         next((f for f in bundle.bench_directions.forks if f.axis == axis), None) if bundle.bench_directions else None
     )
     if declared is None or len(declared.choices) < 2:
-        raise ValidationError("示例未声明这个轴的固定对照方向", {"sample": sample, "axis": axis})
+        raise ValidationError("示例未声明这个轴的固定对比方向", {"sample": sample, "axis": axis})
     chosen = declared.choices[:2]
     if len({d.axis_value for d in chosen}) != 2 or any(d.axis_value not in axis_values(axis) for d in chosen):
-        raise ValidationError("对照方向必须使用同一轴的两种有效取值")
+        raise ValidationError("对比方向必须使用同一轴的两种有效取值")
     a, b = (
         BenchDirection(depth=depth, axis=axis, axis_value=d.axis_value, text=f"{declared.context}\n{d.text}")
         for d in chosen

@@ -74,7 +74,7 @@ test("5000 real events mount a bounded manuscript and retain manual scroll befor
     observer.observe(document, { childList: true, subtree: true });
   });
   await page.goto(`/channels/${ids.channel_id}?branch=${ids.branch_id}`);
-  const window = page.getByRole("region", { name: "本幕演出记录", exact: true });
+  const window = page.getByRole("region", { name: "本幕演出内容", exact: true });
   await expect(window).toBeVisible();
   await expect(window.getByText(/规模记录 04999/)).toBeVisible();
   const initialLoadMs = await page.evaluate(() => (globalThis as unknown as { manuscriptFirstRenderMs: number }).manuscriptFirstRenderMs);
@@ -177,7 +177,7 @@ test("an owner restores their own role across routes and refresh, then loses it 
   const remembered = new URL(page.url());
   const rememberedRoute = remembered.pathname + remembered.search;
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "书房", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "首页", exact: true })).toBeVisible();
   await page.locator(`a[href="${rememberedRoute}"]`).first().click();
   await expect(page).toHaveURL((url) => url.pathname + url.search === rememberedRoute);
   await expect(page.locator(".role-view-banner")).toBeVisible();

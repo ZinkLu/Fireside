@@ -130,7 +130,7 @@ class HttpWebSearch:
     async def search(self, query: str) -> tuple[Citation, ...]:
         query = query.strip()
         if not query or len(query) > 300:
-            raise ValidationError("请输入 1–300 个字符的搜索词；不会把小说或 Wiki 全文发给搜索服务")
+            raise ValidationError("请输入 1–300 个字符的搜索词；不会把小说或世界设定全文发给搜索服务")
         cap = self.capabilities()
         if not cap.available:
             raise PreconditionFailed(ErrorCode.E_VALIDATION, cap.reason or "联网检索不可用")

@@ -52,11 +52,11 @@ def _check_writable(m: PermissionMatrix, kind: str, scope: str, author: Author) 
     if kind == "narration" and scope == "main" and author.kind == "driver" and not m.narrator:
         raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, "旁白没有开")
     if kind == "direction_note" and not m.director_channel:
-        raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, "这种写法没有幕前指令")
+        raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, "当前模式没有启用幕前指令")
     if kind.startswith("adjudication") and not m.adjudication:
-        raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, "这种写法没有裁定")
+        raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, "当前模式没有启用裁定")
     if kind == "ooc" and not m.ooc_channel:
-        raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, "这种写法没有桌外")
+        raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, "当前模式没有启用桌外说话")
 
 
 def _check_seat_author(author: Author, scope: str, sub: SubChannel | None, cast: ActCast) -> None:
@@ -254,7 +254,7 @@ class ChannelEventService(BaseService):
         if c is None:
             raise NotFound("channel", channel_id)
         if not allows(c.permissions, kind):
-            raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, "这种写法不允许这类私下场次", {"kind": kind})
+            raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, "当前模式不允许这类私下场次", {"kind": kind})
         driver = await self.seats.driver_seat(channel_id)
         seats = {s.id: s for s in await self.seats.by_channel(channel_id)}
         open_same = [s for s in await self.sub_channels.by_act(act_id, status="open") if s.kind == kind]
@@ -328,7 +328,7 @@ class ChannelEventService(BaseService):
         if c is None:
             raise NotFound("channel", channel_id)
         if kind not in ("private", "ooc") or not allows(c.permissions, kind):
-            raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, "这种写法不允许这类私下场次", {"kind": kind})
+            raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, "当前模式不允许这类私下场次", {"kind": kind})
         seats = {s.id: s for s in await self.seats.by_channel(channel_id)}
 
         async def name(sid: SeatId) -> str:

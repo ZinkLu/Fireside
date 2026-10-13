@@ -60,16 +60,16 @@ def derive_preset(m: PermissionMatrix) -> str:
 
 def validate(m: PermissionMatrix) -> None:
     if m.preset not in (*PRESETS, "custom"):
-        raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, f"未知的写法：{m.preset}")
+        raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, f"未知的模式：{m.preset}")
     if m.preset != "custom":
         base = PRESETS[m.preset]
         diff = [f for f in BEHAVIOUR_FIELDS if getattr(m, f) != getattr(base, f)]
         if diff:
             raise PreconditionFailed(
-                ErrorCode.E_PERMISSION_MATRIX, "机关与预设不一致；改动机关请以自定义保存", {"fields": diff}
+                ErrorCode.E_PERMISSION_MATRIX, "功能与预设不一致；改动功能请以自定义保存", {"fields": diff}
             )
     if m.direction_kind == "obstacle" and m.director_channel:
-        raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, "给障碍的写法不能开幕前指令")
+        raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, "方向为障碍时不能启用幕前指令")
 
 
 def normalize(m: PermissionMatrix) -> PermissionMatrix:
@@ -81,7 +81,7 @@ def normalize(m: PermissionMatrix) -> PermissionMatrix:
 
 def from_preset(name: str) -> PermissionMatrix:
     if name not in PRESETS:
-        raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, f"未知的写法：{name}")
+        raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, f"未知的模式：{name}")
     return PRESETS[name]
 
 

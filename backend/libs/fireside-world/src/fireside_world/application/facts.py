@@ -39,7 +39,7 @@ def _check_provenance(d: FactDraft) -> None:
     if p.kind == "revision" and not d.revision_of:
         raise ValidationError("修订必须指向旧版本")
     if p.kind in ("picked", "promoted") and not p.source_fact_id:
-        raise ValidationError("捡回 / 收进世界必须记录来源设定")
+        raise ValidationError("采纳到正传 / 加入世界设定必须记录来源设定")
     if p.kind == "adopted" and not p.source_candidate_id:
         raise ValidationError("采纳必须记录来源候选")
 

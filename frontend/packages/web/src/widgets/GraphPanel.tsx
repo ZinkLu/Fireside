@@ -6,6 +6,7 @@ import { Link } from "react-router";
 import { useGraph } from "../entities/world";
 import { QueryState } from "../shared/ui/QueryState";
 import { SearchField } from "../shared/ui/SearchField";
+import { STORY_MODULES } from "../shared/modules";
 
 const PRED: Record<string, string> = {
   located_in: "位于", status_is: "状态是", owns: "拥有", related_to: "关联", knows: "知道", believes: "以为", wants: "想要",
@@ -44,8 +45,8 @@ export function GraphPanel({ worldId, branch, asSeat, channelId }: { worldId: st
             </g>; })}
           </svg></div> : <div className="world-empty"><p>未找到匹配项。</p><Button onClick={() => { setSearch(""); }}>清除搜索</Button></div>}
           <div className="world-graph-legend"><span className="world-graph-scroll-hint">左右滚动查看图谱</span><span><i aria-hidden />已知的联系</span><span><i className="is-believed" aria-hidden />人物的认知</span>{nodes.length > 16 && !active ? <span>显示前 16 项，可搜索查看其他事物</span> : null}</div>
-        </div><aside className="world-graph-aside"><h3>{active?.name ?? "关系索引"}</h3>{wikiHref ? <Link className="text-link" to={wikiHref}>查看 Wiki 档案</Link> : null}<div className="world-relations">{edges.length ? edges.map((e) => <div className="world-relation" key={e.fact_id}><p><strong>{name(e.subject)}</strong><span>{PRED[e.predicate] ?? e.predicate}</span><strong>{name(e.object)}</strong></p>{e.modality === "believed" ? <small>{e.own ? "这是你的认知" : "这是其他人物的认知，未必是事实"}</small> : null}{e.qualifier ? <small>{e.qualifier}</small> : null}</div>) : <p className="world-muted">暂无关系记录。</p>}</div></aside></div>
-        {asSeat === "author" && g.conflicts.length ? <p className="world-inline-note">有 {g.conflicts.length} 处设定相抵，可以前往剧本诊断查看。</p> : null}
+        </div><aside className="world-graph-aside"><h3>{active?.name ?? "关系索引"}</h3>{wikiHref ? <Link className="text-link" to={wikiHref}>查看档案</Link> : null}<div className="world-relations">{edges.length ? edges.map((e) => <div className="world-relation" key={e.fact_id}><p><strong>{name(e.subject)}</strong><span>{PRED[e.predicate] ?? e.predicate}</span><strong>{name(e.object)}</strong></p>{e.modality === "believed" ? <small>{e.own ? "这是你的认知" : "这是其他人物的认知，未必是事实"}</small> : null}{e.qualifier ? <small>{e.qualifier}</small> : null}</div>) : <p className="world-muted">暂无关系记录。</p>}</div></aside></div>
+        {asSeat === "author" && g.conflicts.length ? <p className="world-inline-note">有 {g.conflicts.length} 处设定冲突，可以在「{STORY_MODULES.insights.label}」里查看。</p> : null}
         {historicalEvents.length ? <Collapsible className="panel world-event-history" summary={<>相关事件 · {historicalEvents.length} 条</>}><div className="world-relations">{historicalEvents.map((e) => <div className="world-relation" key={e.event_id}><p>{name(e.subject)} {PRED[e.predicate] ?? e.predicate} {name(e.object)}{typeof e.at === "number" ? <small> · 第 {e.at} 幕</small> : null}</p>{channelId ? <Link className="text-link" to={`/channels/${channelId}/world?${new URLSearchParams({ tab: "events", event: e.event_id, ...(branch ? { branch } : {}) })}`}>阅读事件</Link> : null}</div>)}</div></Collapsible> : null}
       </> : <div className="empty-state world-empty"><h3>暂无关系数据</h3></div>;
     }}</QueryState>

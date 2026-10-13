@@ -6,6 +6,7 @@ import { useWorks } from "../entities/works";
 import { Icon } from "../shared/ui/Icon";
 import { QueryState } from "../shared/ui/QueryState";
 import { SearchField } from "../shared/ui/SearchField";
+import { APP_MODULES, STORY_MODULES, WORLD_EXPORT_PAGE } from "../shared/modules";
 
 export function WorksPage() {
   const works = useWorks();
@@ -13,7 +14,7 @@ export function WorksPage() {
   const [kind, setKind] = useState<WorkKind | "all">("all");
   const query = search.trim().toLocaleLowerCase();
   return <main className="page works-page">
-    <header className="page-header"><h1>作品库</h1><Link to="/">返回书房</Link></header>
+    <header className="page-header"><div><h1>{APP_MODULES.works.label}</h1><p className="page-description">{APP_MODULES.works.description}。剧本在剧本的「{STORY_MODULES.export.label}」里发布，模组在世界页的「{WORLD_EXPORT_PAGE.label}」里发布。</p></div><Link to="/">返回{APP_MODULES.home.label}</Link></header>
     <p className="page-description">保存的作品版本位于当前工作空间，可阅读公开正文，或取用为独立世界与剧本。</p>
     <div className="library-search-row"><SearchField value={search} onChange={setSearch} label="搜索作品" placeholder="搜索作品…" /><Select value={kind} options={[{ value: "all", label: "全部类型" }, { value: "script", label: "剧本" }, { value: "module", label: "模组" }]} onChange={setKind} aria-label="作品类型" /></div>
     <QueryState q={works}>{(items) => {

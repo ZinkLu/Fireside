@@ -153,7 +153,7 @@ export function AgentProfileForm({ channelId, profile, title, hint }: { channelI
       <div className="toolbar">
         <ConfirmButton
           loading={reset.isPending}
-          disabledReason={profile.persisted ? undefined : "已经跟 Agent 模板一致"}
+          disabledReason={profile.persisted ? undefined : "已与 Agent 模板一致"}
           confirmation="恢复成 Agent 模板的设置？本剧本对这个档案的调整会被清除。"
           onConfirm={() => { reset.mutate(profile.id); }}
         >

@@ -1,5 +1,5 @@
 import { isFullActDetail } from "@fireside/api-client";
-import { actDepthLabel } from "@fireside/domain";
+import { actDepthLabel, terms } from "@fireside/domain";
 import { Button, Collapsible, Select } from "@fireside/ui";
 import { useId, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -16,6 +16,7 @@ import { SeatTray } from "../widgets/stage/SeatTray";
 import { AnnotationsPanel } from "../widgets/stage/AnnotationsPanel";
 import { ScenePlate } from "../widgets/stage/ScenePlate";
 import { selectedStageAct } from "../widgets/stage/stageSelection";
+import { STORY_MODULES } from "../shared/modules";
 import "../widgets/stage/creative.css";
 
 export function StagePage() {
@@ -45,22 +46,22 @@ export function StagePage() {
     if (window.matchMedia("(max-width: 760px)").matches) requestAnimationFrame(() => { document.getElementById(id)?.scrollIntoView({ block: "start" }); });
   };
 
-  if (model.isAuthor && (!tl || !model.branch)) return <main className="creative-page stage-page"><header className="page-header"><h1>{channel?.title ?? "舞台"}</h1></header><QueryState q={model.timeline} loading="正在加载故事线…">{() => <p role="status">正在加载故事线…</p>}</QueryState></main>;
+  if (model.isAuthor && (!tl || !model.branch)) return <main className="creative-page stage-page"><header className="page-header"><h1>{channel?.title ?? STORY_MODULES.stage.label}</h1></header><QueryState q={model.timeline} loading="正在加载故事线…">{() => <p role="status">正在加载故事线…</p>}</QueryState></main>;
 
   return (
     <main className={`creative-page stage-page${model.screen.data?.acts.length === 0 ? " is-empty" : ""}`}>
-      <h1 className="sr-only">创作舞台</h1>
+      <h1 className="sr-only">{STORY_MODULES.stage.label}</h1>
       <div className="stage-context-toolbar">
-        {model.isAuthor && tl ? <label className="stage-branch-picker"><span className="creative-label">故事线</span>
+        {model.isAuthor && tl ? <label className="stage-branch-picker"><span className="creative-label">{terms.branch}</span>
           <Select
-            aria-label="当前故事线"
+            aria-label={`当前${terms.branch}`}
             value={model.branchId ?? ""}
             options={tl.branches.map((b) => ({ value: b.id, label: `${b.name}${b.id === tl.canon_branch_id && b.name !== "正传" ? "（正传）" : ""}` }))}
             onChange={(b) => { setParams({ branch: b }); }}
           />
         </label> : null}
           <Button className="stage-context-toggle" aria-expanded={contextOpen} aria-controls={contextId} onClick={() => { setContextOpen(!contextOpen); if (!contextOpen) revealTools(contextId); }}>
-            <span className="stage-context-label">角色 {seats.filter((seat) => seat.role === "character").length}{model.isAuthor ? ` · 线头 ${annotations.isSuccess ? String(annotations.data.length) : annotations.isError ? "加载失败" : "…"}` : ""}</span><span className="stage-context-short">角色 {seats.filter((seat) => seat.role === "character").length}</span><Icon name="chevron" size={14} className="fs-disclosure-icon" />
+            <span className="stage-context-label">角色 {seats.filter((seat) => seat.role === "character").length}{model.isAuthor ? ` · ${terms.thread} ${annotations.isSuccess ? String(annotations.data.length) : annotations.isError ? "加载失败" : "…"}` : ""}</span><span className="stage-context-short">角色 {seats.filter((seat) => seat.role === "character").length}</span><Icon name="chevron" size={14} className="fs-disclosure-icon" />
           </Button>
           {model.isAuthor && (model.screen.data?.acts.length ?? 0) > 1 ? <Select aria-label="查看场次" value={selectedActId ?? ""} options={(model.screen.data?.acts ?? []).map(({ act }) => ({ value: act.id, label: `${actDepthLabel(act.depth)} · ${act.title ?? "未命名幕"}` }))} onChange={(act) => { setParams({ ...(model.branchId ? { branch: model.branchId } : {}), act }); }} /> : null}
           {canOpenAct ? <Button className="stage-write-toggle" aria-expanded={nextActOpen} aria-controls={composerId} onClick={() => { setNextActDisclosure({ context: nextActContext, open: !nextActOpen }); if (!nextActOpen) revealTools(composerId); }}>写下一幕<Icon name="chevron" size={14} className="fs-disclosure-icon" /></Button> : <a className="stage-tools-link" href={`#${composerId}`} aria-label="方向与工具">工具</a>}

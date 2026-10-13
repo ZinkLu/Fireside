@@ -2,7 +2,7 @@ import { themeVariables, type ThemeMode, type ThemeSpec } from "@fireside/theme"
 
 export function ThemePreview({ spec, mode }: { spec: ThemeSpec; mode: ThemeMode }) {
   return <div className="theme-preview" data-theme={mode} style={themeVariables(spec, mode)} aria-label={`${mode === "dark" ? "深色" : "浅色"}主题预览`}>
-    <div className="theme-preview-toolbar"><span>剧本工作台</span><span className="theme-preview-muted">草稿</span></div>
+    <div className="theme-preview-toolbar"><span>舞台</span><span className="theme-preview-muted">草稿</span></div>
     <article className="theme-preview-paper">
       <strong>正文预览</strong>
       <p>正文使用此字体与行距。可以分别检查浅色和深色下的阅读效果。</p>

@@ -13,6 +13,7 @@ import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
 import { QueryState } from "../shared/ui/QueryState";
 import { useChannelScope } from "../shared/view/channelScope";
+import { STORY_MODULES, WORLD_EXPORT_PAGE, storyPath } from "../shared/modules";
 
 const FORMATS: { value: ExportFormat; label: string; description: string }[] = [
   { value: "json", label: "JSON", description: "结构化数据" },
@@ -68,10 +69,10 @@ function ExportForm({ worldId, branches, defaultBranch, allowScript }: { worldId
     <div className="stack">
       <section className="panel">
         {allowScript ? <>
-        <div className="section-heading"><div><h2>导出内容</h2></div></div>
-        <Field label="内容类型" hint={kind === "script" ? "包含世界设定和所选故事线的演出记录。" : "包含人物、地点与世界设定，不包含演出记录。"}><Select value={kind} disabled={working} options={[{ value: "script", label: terms.exportScript }, { value: "module", label: terms.exportModule }]} onChange={setKind} /></Field>
-        {kind === "script" ? <Field label="故事线" hint="默认选中正传；也可以留存任意一条平行线。"><Select value={branch} disabled={working} placeholder="选择故事线" options={branches.map((b) => ({ value: b.id, label: `${b.name}${b.id === defaultBranch && b.name !== "正传" ? " · 正传" : ""}` }))} onChange={setBranch} /></Field> : null}
-        </> : <p className="muted">包含人物、地点与世界设定，不包含演出记录。</p>}
+        <div className="section-heading"><div><h2>导出文件</h2></div></div>
+        <Field label="内容类型" hint={kind === "script" ? "包含世界设定和所选故事线的演出内容。" : "包含人物、地点与世界设定，不包含演出内容。"}><Select value={kind} disabled={working} options={[{ value: "script", label: terms.exportScript }, { value: "module", label: terms.exportModule }]} onChange={setKind} /></Field>
+        {kind === "script" ? <Field label="故事线" hint="默认选中正传；也可以导出其他任意一条故事线。"><Select value={branch} disabled={working} placeholder="选择故事线" options={branches.map((b) => ({ value: b.id, label: `${b.name}${b.id === defaultBranch && b.name !== "正传" ? " · 正传" : ""}` }))} onChange={setBranch} /></Field> : null}
+        </> : <p className="muted">包含人物、地点与世界设定，不包含演出内容。</p>}
         <div className={allowScript ? "settings-section" : undefined}>
         <Field label="导出格式"><Select value={format} disabled={working} options={FORMATS.map((f) => ({ value: f.value, label: `${f.label} · ${f.description}` }))} onChange={setFormat} /></Field>
         <Collapsible summary="内容与素材选项">
@@ -84,7 +85,7 @@ function ExportForm({ worldId, branches, defaultBranch, allowScript }: { worldId
             <Field label="随稿素材"><Select value={media} placeholder="按格式自动选择" options={[{ value: "all", label: "所有素材" }, { value: "uploaded_only", label: "只包含上传的素材" }, { value: "none", label: "不包含素材" }]} onChange={setMedia} /></Field>
           </div>
         </Collapsible>
-        <Toggle checked={polish} onChange={setPolish} label="润色成连贯的散文" description="会调用文字服务并产生花费；故事内容仍来自你的设定与演出。" />
+        <Toggle checked={polish} onChange={setPolish} label="润色成连贯的散文" description="会调用文本服务并产生花费；故事内容仍来自你的设定与演出。" />
         <div className="toolbar export-actions"><Button className="button-primary" disabled={kind === "script" && !branch} loading={working} onClick={() => { start.mutate(); }}>生成 {FORMATS.find((f) => f.value === format)?.label}</Button></div>
         </div>
       </section>
@@ -105,11 +106,11 @@ export function ChannelExportPage() {
   const { channelId } = useChannelScope();
   const channel = useChannel(channelId);
   const timeline = useTimeline();
-  return <main className="page export-page"><header className="page-header"><div><h1>导出</h1></div><Link to={`/channels/${channelId}`}>返回舞台</Link></header><QueryState q={channel}>{(ch) => <QueryState q={timeline}>{(tl) => <div className="stack"><ExportForm worldId={ch.world_id} branches={tl.branches} defaultBranch={tl.canon_branch_id} allowScript /><PublishWork worldId={ch.world_id} title={ch.title} branches={tl.branches} acts={tl.acts} defaultBranch={tl.canon_branch_id} allowScript /></div>}</QueryState>}</QueryState></main>;
+  return <main className="page export-page"><header className="page-header"><div><h1>{STORY_MODULES.export.label}</h1><p className="page-description">{STORY_MODULES.export.description}</p></div><Link to={storyPath(channelId, "stage")}>返回{STORY_MODULES.stage.label}</Link></header><QueryState q={channel}>{(ch) => <QueryState q={timeline}>{(tl) => <div className="stack"><ExportForm worldId={ch.world_id} branches={tl.branches} defaultBranch={tl.canon_branch_id} allowScript /><PublishWork worldId={ch.world_id} title={ch.title} branches={tl.branches} acts={tl.acts} defaultBranch={tl.canon_branch_id} allowScript /></div>}</QueryState>}</QueryState></main>;
 }
 
 export function WorldExportPage() {
   const { worldId = "" } = useParams();
   const world = useWorld(worldId);
-  return <main className="page export-page"><header className="page-header"><div><h1>导出模组</h1></div><Link to={`/worlds/${worldId}`}>返回世界</Link></header><QueryState q={world}>{(w) => <div className="stack"><ExportForm worldId={worldId} branches={[]} allowScript={false} /><PublishWork worldId={worldId} title={w.name} /></div>}</QueryState></main>;
+  return <main className="page export-page"><header className="page-header"><div><h1>{WORLD_EXPORT_PAGE.label}</h1><p className="page-description">{WORLD_EXPORT_PAGE.description}</p></div><Link to={`/worlds/${worldId}`}>返回世界</Link></header><QueryState q={world}>{(w) => <div className="stack"><ExportForm worldId={worldId} branches={[]} allowScript={false} /><PublishWork worldId={worldId} title={w.name} /></div>}</QueryState></main>;
 }

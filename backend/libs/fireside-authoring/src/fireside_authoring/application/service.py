@@ -732,7 +732,7 @@ def _validate_fact(
     if not op.statement or not op.statement.strip():
         raise ValidationError("设定语句不能为空")
     if op.action == "revise_fact" and op.fact_id not in facts:
-        raise ValidationError("只能修订当前世界中仍生效的 Base Wiki 设定")
+        raise ValidationError("只能修订当前世界中仍生效的世界设定")
     triple = (op.subject, op.predicate, op.object)
     if not any(triple):
         return

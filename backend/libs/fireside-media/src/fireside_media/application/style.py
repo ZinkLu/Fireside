@@ -24,7 +24,7 @@ def _check_options(options: object) -> dict[str, Any]:
     if options is None:
         return {}
     if not isinstance(options, Mapping):
-        raise ValidationError("缺省参数应为对象", {"options": options})
+        raise ValidationError("默认参数应为对象", {"options": options})
     return {str(k): v for k, v in options.items()}
 
 

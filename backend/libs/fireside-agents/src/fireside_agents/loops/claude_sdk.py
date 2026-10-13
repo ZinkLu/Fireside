@@ -136,7 +136,7 @@ def _claude_cli() -> str | None:
 async def probe_auth(gateway: Gateway, *, cli: CliRunner = run_cli) -> LoopStatus:
     """能不能跑（设置页）：配了 anthropic 密钥 → 用密钥；否则看本机 Claude Code 是否已登录。"""
     if gateway.secrets.get("anthropic"):
-        return LoopStatus(installed=True, ready=True, auth="api_key", detail="使用已配置的 Anthropic 钥匙。")
+        return LoopStatus(installed=True, ready=True, auth="api_key", detail="使用已配置的 Anthropic API 密钥。")
     path = await asyncio.to_thread(_claude_cli)
     out = await cli((path, "auth", "status")) if path else None
     try:
@@ -152,7 +152,7 @@ async def probe_auth(gateway: Gateway, *, cli: CliRunner = run_cli) -> LoopStatu
     return LoopStatus(
         installed=True,
         ready=False,
-        detail="本机 Claude Code 尚未登录：在终端运行 claude 完成登录，或配置 Anthropic 钥匙。",
+        detail="本机 Claude Code 尚未登录：在终端运行 claude 完成登录，或配置 Anthropic API 密钥。",
     )
 
 

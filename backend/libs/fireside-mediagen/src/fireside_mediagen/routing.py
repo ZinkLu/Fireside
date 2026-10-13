@@ -44,7 +44,7 @@ class MediaRoutingPolicy:
 def _unavailable(model: str, provider: str | None, modality: Modality, reason: str) -> ProviderError:
     return ProviderError(
         ErrorCode.E_PROVIDER_UNAVAILABLE,
-        "没有可用的生成服务：接一个 ComfyUI、放一把钥匙，或使用离线测试提供方",
+        "没有可用的生成服务：添加 ComfyUI、配置 API 密钥，或使用离线测试提供方",
         provider=provider,
         model=model,
         modality=modality.value,

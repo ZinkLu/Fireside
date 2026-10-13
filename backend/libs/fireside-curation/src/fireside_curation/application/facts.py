@@ -38,10 +38,10 @@ class CurationFactService(BaseService):
         f = await self.fact_service.get_fact(fact_id)
         logger.info("pick fact=%s → branch=%s", fact_id, target_branch_id)
         if f.layer != "channel":
-            raise ValidationError("这条设定在所有线上都作数，不需要捡回", {"fact_id": f.id})
+            raise ValidationError("这条设定在所有故事线上都有效，不需要采纳到正传", {"fact_id": f.id})
         b = await self.timeline_service.get_branch(target_branch_id)
         if b.channel_id != f.channel_id:
-            raise ValidationError("只能在同一部剧本的线之间捡回设定", {"fact_id": f.id, "branch_id": b.id})
+            raise ValidationError("只能在同一部剧本的故事线之间采纳设定", {"fact_id": f.id, "branch_id": b.id})
         head = b.draft_act_id or b.tip_act_id
         lineage = set(await self.acts.lineage_ids(head)) if head else set()
         if f.born_act_id in lineage:
@@ -72,7 +72,7 @@ class CurationFactService(BaseService):
         logger.info("promote fact=%s layer=%s", fact_id, f.layer)
         if f.layer != "channel":
             raise PreconditionFailed(
-                ErrorCode.E_FACT_NOT_CHANNEL_LAYER, "只有只属于这次的设定才能收进世界", {"fact_id": f.id}
+                ErrorCode.E_FACT_NOT_CHANNEL_LAYER, "只有剧本设定才能加入世界设定", {"fact_id": f.id}
             )
         k = (
             await self.curation_common_service.validate_knowledge(f.world_id, knowledge)

@@ -13,6 +13,7 @@ import { NewWorldDialog } from "../features/authoring/NewWorldDialog";
 import { Icon } from "../shared/ui/Icon";
 import { QueryState } from "../shared/ui/QueryState";
 import { SearchField } from "../shared/ui/SearchField";
+import { APP_MODULES } from "../shared/modules";
 
 function StoryRow({ channel, worldName, featured = false }: { channel: ChannelSummary; worldName?: string; featured?: boolean }) {
   const { usageCost } = useMoney();
@@ -65,20 +66,20 @@ export function StudyPage() {
   const otherStories = filteredStories.filter((story) => story.id !== resumeStory?.id);
   const visibleStories = view === "all" && !query ? otherStories.slice(0, resumeStory ? 2 : 3) : otherStories;
   const searchLabel = view === "worlds" ? "搜索世界" : view === "stories" ? "搜索剧本" : "搜索世界与剧本";
-  const title = view === "worlds" ? "我的世界" : view === "stories" ? "全部剧本" : "书房";
+  const title = APP_MODULES[view === "worlds" ? "worlds" : view === "stories" ? "stories" : "home"].label;
 
   return <main className={`study-page study-view-${view}`}>
-    <header className="page-header study-header"><h1>{title}</h1><div className="toolbar">{view === "worlds" ? <><Link className="button button-ghost" to="/import"><Icon name="upload" size={16} />导入世界</Link><Button className="button-primary" onClick={() => { setCreatingWorld(true); }}><Icon name="plus" size={17} />新建世界</Button></> : <Button className={resumeStory ? "" : "button-primary"} onClick={() => { openWizard(); }}><Icon name="plus" size={17} />新建剧本</Button>}</div></header>
+    <header className="page-header study-header"><h1>{title}</h1><div className="toolbar">{view === "worlds" ? <><Link className="button button-ghost" to={APP_MODULES.import.to}><Icon name="upload" size={16} />{APP_MODULES.import.label}</Link><Button className="button-primary" onClick={() => { setCreatingWorld(true); }}><Icon name="plus" size={17} />新建世界</Button></> : <Button className={resumeStory ? "" : "button-primary"} onClick={() => { openWizard(); }}><Icon name="plus" size={17} />新建剧本</Button>}</div></header>
     <div className="library-search-row"><SearchField value={search} onChange={setSearch} label={searchLabel} placeholder={`${searchLabel}…`} />{query ? <Button className="button-ghost" onClick={() => { setSearch(""); }}>清空</Button> : null}</div>
-    {view !== "worlds" ? <section className="study-stories" aria-label={view === "stories" ? "全部剧本" : "最近创作"}>
-      {view === "all" ? <div className="section-heading"><h2>{query ? "剧本" : "最近创作"}</h2><Link className="text-link" to="/?view=stories">全部剧本<Icon name="chevron" size={13} /></Link></div> : null}
+    {view !== "worlds" ? <section className="study-stories" aria-label={view === "stories" ? APP_MODULES.stories.label : "最近的剧本"}>
+      {view === "all" ? <div className="section-heading"><h2>{query ? APP_MODULES.stories.label : "最近的剧本"}</h2><Link className="text-link" to={APP_MODULES.stories.to}>全部剧本<Icon name="chevron" size={13} /></Link></div> : null}
       <QueryState q={channels}>{() => filteredStories.length ? <>
         {resumeStory ? <StoryRow channel={resumeStory} worldName={allWorlds.find((w) => w.id === resumeStory.world_id)?.name} featured /> : null}
         {visibleStories.length ? <div className="story-list">{visibleStories.map((channel) => <StoryRow key={channel.id} channel={channel} worldName={allWorlds.find((w) => w.id === channel.world_id)?.name} />)}</div> : null}
       </> : <div className="empty-state compact"><h2>{query ? "没有匹配的剧本" : "暂无剧本"}</h2>{query ? <Button onClick={() => { setSearch(""); }}>清空搜索</Button> : <p>新建剧本开始创作，或<Link to="/?view=worlds&samples=1">使用示例世界</Link>。</p>}</div>}</QueryState>
     </section> : null}
-    {view !== "stories" ? <section className="study-worlds" aria-label="我的世界">
-      {view === "all" ? <div className="section-heading"><h2>{query ? "世界" : "我的世界"}</h2><Link className="text-link" to="/?view=worlds">管理世界<Icon name="chevron" size={13} /></Link></div> : null}
+    {view !== "stories" ? <section className="study-worlds" aria-label={APP_MODULES.worlds.label}>
+      {view === "all" ? <div className="section-heading"><h2>{APP_MODULES.worlds.label}</h2><Link className="text-link" to={APP_MODULES.worlds.to}>全部世界<Icon name="chevron" size={13} /></Link></div> : null}
       <QueryState q={worlds}>{() => filteredWorlds.length ? <div className="world-list">{(view === "all" && !query ? filteredWorlds.slice(0, 3) : filteredWorlds).map((world) => <WorldRow key={world.id} world={world} compact={view === "all"} onNewStory={() => { openWizard(world.id); }} />)}</div> : <div className="empty-state compact"><h2>{query ? "没有匹配的世界" : "暂无世界"}</h2>{query ? <Button onClick={() => { setSearch(""); }}>清空搜索</Button> : <Button onClick={() => { setCreatingWorld(true); }}>新建世界<Icon name="plus" size={15} /></Button>}</div>}</QueryState>
     </section> : null}
     {view === "all" && !query ? <div className="study-library-footer"><Link className="text-link" to="/?view=worlds&samples=1">浏览示例世界<Icon name="chevron" size={13} /></Link></div> : null}

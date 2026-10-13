@@ -74,7 +74,7 @@ state = _State()
 
 @app.callback()
 def main(
-    home: Path | None = typer.Option(None, "--home", envvar="FIRESIDE_HOME", help="数据目录（缺省 ~/.fireside）"),
+    home: Path | None = typer.Option(None, "--home", envvar="FIRESIDE_HOME", help="数据目录（默认 ~/.fireside）"),
     config: list[str] = typer.Option(None, "--config", "-c", help="YAML 配置文件或目录；可重复，后者覆盖前者"),
     json_output: bool = typer.Option(False, "--json", help="机器可读输出"),
 ) -> None:
@@ -141,8 +141,8 @@ def _fail(exc: BaseException) -> None:
 # ------------------------------------------------------------------ serve / demo / doctor
 @app.command()
 def serve(
-    host: str | None = typer.Option(None, "--host", help="监听地址（缺省 server.bind）"),
-    port: int | None = typer.Option(None, "--port", help="端口（缺省 server.port）"),
+    host: str | None = typer.Option(None, "--host", help="监听地址（默认 server.bind）"),
+    port: int | None = typer.Option(None, "--port", help="端口（默认 server.port）"),
     open_browser: bool = typer.Option(False, "--open", help="启动后打开浏览器"),
     open_url: str | None = typer.Option(None, "--open-url", help="启动后打开的路径"),
     dev: bool = typer.Option(False, "--dev", help="开发模式：不托管静态资源"),
@@ -193,7 +193,7 @@ def demo(
     try:
         _container().gateway.resolve_model("actor_turn", CallContext())
     except Exception:  # noqa: BLE001
-        typer.echo("没有可用的钥匙：使用离线测试提供方（占位演出）。加一把钥匙或接本地端点即可真演。")
+        typer.echo("没有可用的 API 密钥：使用离线测试提供方（占位演出）。配置 API 密钥或本地服务后即可正式推演。")
         use_test = True
 
     async def body() -> tuple[InstalledSample, bool]:
@@ -245,7 +245,7 @@ def doctor() -> None:
 # ------------------------------------------------------------------ config
 @config_app.command("show")
 def config_show() -> None:
-    """打印合并后的配置（YAML 多文件 + 环境变量 + 缺省；密钥不在其中）。"""
+    """打印合并后的配置（YAML 多文件 + 环境变量 + 默认值；密钥不在其中）。"""
     from fireside_kernel.config import collect_config_files
 
     cfg = _settings()
@@ -516,7 +516,7 @@ def agents_list(channel_id: str) -> None:
 def agents_invoke(
     channel_id: str,
     seat: str = typer.Option(..., "--seat", help="角色席位 id"),
-    act: str | None = typer.Option(None, "--act", help="缺省 = 正传草稿幕（没有则最新一幕）"),
+    act: str | None = typer.Option(None, "--act", help="默认 = 正传草稿幕（没有则最新一幕）"),
 ) -> None:
     """试调用：让该席位在一幕上跑一回合，不落事件，只写调用记录。"""
     from fireside_rehearsal.application import RehearsalPreviewService
@@ -584,7 +584,7 @@ def agents_traces(
 
 
 @agents_app.command("prune")
-def agents_prune(days: int | None = typer.Option(None, "--days", help="缺省 = agents.trace_retention_days")) -> None:
+def agents_prune(days: int | None = typer.Option(None, "--days", help="默认 = agents.trace_retention_days")) -> None:
     """清掉旧的调用记录（缓存与支撑类，可清空）。"""
     from fireside_agents.application import AgentProfileService
     from fireside_store import transaction_scope
@@ -613,7 +613,7 @@ def bench_foundation(
     ),
     yes: bool = typer.Option(False, "--yes"),
 ) -> None:
-    """两线各推若干幕并对照：输出逐幕差异条数、早期设定被引用数等观测值（不给结论）。"""
+    """两线各推若干幕并对比：输出逐幕差异条数、早期设定被引用数等观测值（不给结论）。"""
     from fireside_cli.bench import run_foundation
 
     if (_settings().llm.model or "") == "test" and not allow_test:
@@ -697,5 +697,5 @@ def bench_hydration_fidelity(
     allow_test: bool = typer.Option(False, "--allow-test"),
     yes: bool = typer.Option(False, "--yes"),
 ) -> None:
-    """同一固定方向：逐回合增量恢复与完整可见对话的逐幕结构化状态对照。"""
+    """同一固定方向：逐回合增量恢复与完整可见对话的逐幕结构化状态对比。"""
     _single_bench("hydration-fidelity", sample, acts, budget_usd, out, allow_test, yes)

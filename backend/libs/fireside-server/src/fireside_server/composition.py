@@ -98,7 +98,7 @@ class CompositionService(BaseService):
     ) -> Channel:
         """一个 UoW：建剧本（驱动席 + 席位 + 矩阵）→ 建版本线（首条分支 = 正传）。"""
         if not trpg_enabled and (preset == "trpg" or (matrix is not None and matrix.adjudication)):
-            raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, "跑团写法尚未在本安装开放")
+            raise PreconditionFailed(ErrorCode.E_PERMISSION_MATRIX, "跑团模式尚未在本安装开放")
         if await self.repos.worlds.get(world_id) is None:
             raise NotFound("world", world_id)
         c = await self.channel_service.create_channel(

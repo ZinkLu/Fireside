@@ -53,7 +53,7 @@ class ModelCatalogOut(BaseModel):
     )
     fetched_at: datetime | None = Field(description="模型资料取自 models.dev 的时间")
     url: str = Field(description="模型资料来源")
-    models: int = Field(description="目录里的文字模型数")
+    models: int = Field(description="目录里的文本模型数")
 
 
 def _model_catalog(c: Container) -> ModelCatalogOut:
@@ -65,7 +65,7 @@ def _model_catalog(c: Container) -> ModelCatalogOut:
 
 @router.get("/settings/model-catalog", operation_id="settings_model_catalog")
 async def get_model_catalog(c: Container = Depends(get_container), _: View = Depends(author_view)) -> ModelCatalogOut:
-    """文字模型目录的资料来历（价格、上下文与能力来自 models.dev）。"""
+    """文本模型目录的资料来历（价格、上下文与能力来自 models.dev）。"""
     return _model_catalog(c)
 
 
@@ -118,11 +118,11 @@ def _provider_update(provider: object, existing_kinds: dict[str, list[str]]) -> 
     if kinds is None:
         kinds = ["media"] if name.startswith("comfyui:") else ["text"]
     if not isinstance(kinds, list) or any(kind not in ("text", "media") for kind in kinds):
-        raise ValidationError("服务类型必须是文字或画与音")
+        raise ValidationError("服务类型必须是文本或图像与音频")
     try:
         clean = ProviderUpdate.model_validate(provider).model_dump(exclude_unset=True)
     except PydanticValidationError:
-        raise ValidationError("服务地址或钥匙的格式不正确") from None
+        raise ValidationError("服务地址或 API 密钥的格式不正确") from None
     return name, kinds, clean
 
 
@@ -200,7 +200,7 @@ def apply_media_routing(c: Container, data: dict[str, Any]) -> None:
 
 
 class ModelDefaultsOut(BaseModel):
-    configured: ModelDefaults = Field(description="设置页里存的缺省模型（空 = 自动）")
+    configured: ModelDefaults = Field(description="设置页里存的默认模型（空 = 自动）")
     effective: ModelDefaults = Field(description="各槽位此刻实际会用的模型（空 = 没有可用的）")
     forced: str | None = Field(None, description="开发或流水线强制的模型（FIRESIDE_MODEL）；设了就压过一切")
 

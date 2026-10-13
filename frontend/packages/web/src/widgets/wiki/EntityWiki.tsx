@@ -89,7 +89,7 @@ export function EntityWiki({ entity, entities, branchId, channelId, asSeat, laye
           </div> : <p className="entity-wiki-missing">{author ? "尚未填写人物设定。" : "当前视角没有可见的人物设定。"}</p>}
         </section> : null}
         <section className="entity-wiki-section" id={`${prefix}-facts`}>
-          <div className="entity-wiki-section-title"><h4>相关设定</h4><span>{layer === "channel" ? "当前平行线生效" : "世界基础设定"}</span></div>
+          <div className="entity-wiki-section-title"><h4>相关设定</h4><span>{layer === "channel" ? `当前${terms.branch}生效` : terms.layer.world}</span></div>
           <QueryState q={facts} loading="正在加载相关设定…">{() => relatedFacts.length ? <>
             <ol className="entity-wiki-facts">{(allFacts ? relatedFacts : relatedFacts.slice(0, 5)).map((fact) => <li key={fact.id}>
               <div className="entity-wiki-fact-meta">{author ? <span className={fact.layer === "channel" ? "entity-wiki-overlay-mark" : ""}>{fact.layer === "channel" ? "剧本设定" : "世界基础"}</span> : null}{typeof fact.born_depth === "number" ? <span>{actDepthLabel(fact.born_depth)}</span> : null}{author && fact.knowledge.scope === "secret" ? <span>部分人物知情</span> : null}</div>
@@ -108,7 +108,7 @@ export function EntityWiki({ entity, entities, branchId, channelId, asSeat, laye
           <div className="entity-wiki-relation-parties">{edge.subject === entity.id ? null : <>{entityLink(edge.subject)}<span className="entity-wiki-direction" role="img" aria-label="指向"><Icon name="arrow" size={12} /></span></>}{typeof edge.object === "string" ? entityLink(edge.object) : <strong>{edge.object.literal}</strong>}</div>
           {edge.qualifier ? <p>{edge.qualifier}</p> : null}
         </li>)}</ul> : <p className="entity-wiki-missing">暂无关系或状态记录。</p>}</QueryState>
-        {layer === "channel" ? <p className="entity-wiki-scope-note">档案继承自世界 Wiki；关系与设定按当前平行线展示。</p> : null}
+        {layer === "channel" ? <p className="entity-wiki-scope-note">档案来自世界；关系与设定按当前故事线展示。</p> : null}
       </aside>
     </div>
   </article>;

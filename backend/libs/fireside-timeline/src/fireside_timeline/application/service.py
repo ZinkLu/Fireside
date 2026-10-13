@@ -143,7 +143,7 @@ class TimelineService(BaseService):
             raise PreconditionFailed(ErrorCode.E_ACT_NOT_DRAFT, "这一幕已经定稿或弃掉了")
         b = await self.get_branch(a.branch_id)
         if b.tip_act_id != a.parent_act_id:
-            raise PreconditionFailed(ErrorCode.E_TIP_MOVED, "这一幕所在的平行线已经往前走了，请回到最新一幕")
+            raise PreconditionFailed(ErrorCode.E_TIP_MOVED, "这一幕所在的故事线已有新内容，请回到最新一幕")
         if b.draft_act_id != a.id:
             raise PreconditionFailed(ErrorCode.E_INTERNAL, "draft pointer mismatch", {"branch_id": b.id})
         return a
@@ -154,7 +154,7 @@ class TimelineService(BaseService):
             a.branch_id, expected_tip=a.parent_act_id, new_tip=a.id, expected_draft=a.id
         )
         if not ok:
-            raise PreconditionFailed(ErrorCode.E_TIP_MOVED, "这一幕所在的平行线已经往前走了")
+            raise PreconditionFailed(ErrorCode.E_TIP_MOVED, "这一幕所在的故事线已有新内容")
         if not await self.acts.mark_committed(a.id, self.clock.now()):
             raise PreconditionFailed(ErrorCode.E_ACT_NOT_DRAFT, "这一幕已经定稿")
         t = await self.timelines.get(a.channel_id)
@@ -185,7 +185,7 @@ class TimelineService(BaseService):
     ) -> Branch:
         a = await self.get_act(act_id)
         if a.status != "committed":
-            raise PreconditionFailed(ErrorCode.E_ACT_NOT_COMMITTED, "只能从已定稿的幕开平行线")
+            raise PreconditionFailed(ErrorCode.E_ACT_NOT_COMMITTED, "只能从已定稿的幕分出新故事线")
         await self._check_parallel(a.channel_id, policy or FixedParallelLimit(), force)
         return await self._new_branch(a.channel_id, tip=a.id, name=name or f"自{act_no_zh(a.depth)}")
 
@@ -226,7 +226,7 @@ class TimelineService(BaseService):
         """回到这里换一条路：新分支 tip = X.parent，草稿 depth = X.depth（首幕产生第二个根，D-037）。"""
         a = await self.get_act(act_id)
         if a.status != "committed":
-            raise PreconditionFailed(ErrorCode.E_ACT_NOT_COMMITTED, "只能对已定稿的幕换一条路")
+            raise PreconditionFailed(ErrorCode.E_ACT_NOT_COMMITTED, "只能从已定稿的幕重写")
         await self._check_parallel(a.channel_id, policy or FixedParallelLimit(), force)
         label = a.title or act_no_zh(a.depth)
         b = await self._new_branch(a.channel_id, tip=a.parent_act_id, name=name or f"{label} · 另一种可能")
@@ -260,7 +260,7 @@ class TimelineService(BaseService):
         if name is not None:
             name = name.strip()
             if not name:
-                raise ValidationError("平行线需要一个名字")
+                raise ValidationError("故事线需要一个名字")
             if any(o.name == name and o.id != b.id for o in await self.branches.by_channel(b.channel_id)):
                 raise ValidationError("同一部剧本里已经有这个名字的线")
             b = replace(b, name=name)

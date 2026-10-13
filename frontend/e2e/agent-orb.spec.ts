@@ -1,4 +1,4 @@
-// D-059 / D-060：Agent 悬浮球是全局入口；席位演出记录展示上下文构建与思考过程。
+// D-059 / D-060 / D-063：Agent 悬浮球是快捷入口（目标页在导航里也有位置）；席位调用记录展示上下文构建与思考过程。
 import { expect, test, type APIRequestContext } from "@playwright/test";
 
 interface SampleIds { channel_id: string }
@@ -26,23 +26,25 @@ test("agent orb opens the assistant and channel agent entries from any page", as
   await orb.click();
   const menu = page.getByRole("navigation", { name: "Agent 菜单" });
   await expect(menu).toBeVisible();
-  // 书房里没有剧本上下文：只显示创作助手
+  // 首页没有剧本上下文：只显示创作助手
   await expect(menu.getByRole("link")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(menu).not.toBeVisible();
 
-  // 剧本内：创作助手 + 阵容（Agent 档案）+ 演出记录
+  // 剧本内：创作助手 + 席位与 Agent + 调用记录
   await page.goto(`/channels/${ids.channel_id}`);
   await orb.click();
-  await menu.getByRole("link", { name: "演出记录" }).click();
+  await menu.getByRole("link", { name: "调用记录" }).click();
   await expect(page).toHaveURL(new RegExp(`/channels/${ids.channel_id}/traces$`));
-  await expect(page.getByRole("heading", { name: "演出记录", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "调用记录", level: 1 })).toBeVisible();
+  // 调用记录在剧本顶栏里也有固定位置，不只靠悬浮球
+  await expect(page.getByRole("navigation", { name: "剧本内导航" }).getByRole("link", { name: "调用记录" })).toHaveAttribute("aria-current", "page");
   await orb.click();
-  await menu.getByRole("link", { name: "阵容与 Agent 档案" }).click();
+  await menu.getByRole("link", { name: "席位与 Agent" }).click();
   await expect(page).toHaveURL(new RegExp(`/channels/${ids.channel_id}/settings\\?section=cast$`));
-  await expect(page.getByRole("navigation", { name: "阵容成员" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "席位与 Agent 列表" })).toBeVisible();
 
-  // 旧的角色配置链接落到阵容 / 演出记录
+  // 旧的角色配置链接落到席位与 Agent / 调用记录
   await page.goto(`/channels/${ids.channel_id}/agents`);
   await expect(page).toHaveURL(new RegExp(`/channels/${ids.channel_id}/settings\\?section=cast$`));
   await page.goto(`/channels/${ids.channel_id}/agents?tab=traces`);
@@ -58,7 +60,7 @@ test("seat tray opens the trace drawer with context sections and tool calls", as
   if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
   const seatCard = page.getByRole("button", { name: /张三|李四|周衡/ }).first();
   await seatCard.click();
-  const traces = page.getByRole("button", { name: "演出记录", exact: true }).first();
+  const traces = page.getByRole("button", { name: "调用记录", exact: true }).first();
   await traces.click();
   const drawer = page.getByRole("dialog");
   await expect(drawer).toBeVisible();

@@ -11,12 +11,13 @@ import { useAction } from "../shared/api/useAction";
 import { ExternalLink } from "../shared/ui/ExternalLink";
 import { QueryState } from "../shared/ui/QueryState";
 import { SearchField } from "../shared/ui/SearchField";
+import { GLOBAL_SETTINGS_SECTIONS } from "../shared/modules";
 
 const TIER_LABELS: Partial<Record<string, string>> = { strong: "高能力", standard: "标准", cheap: "经济", local: "本地" };
 
 function availabilityLabel(m: ModelSpec): string {
   if (m.availability?.ok === true) return "可用";
-  return m.availability?.detail === "missing_key" ? "等待钥匙" : "暂不可用";
+  return m.availability?.detail === "missing_key" ? "缺少 API 密钥" : "暂不可用";
 }
 
 function ModelName({ m }: { m: ModelSpec }) {
@@ -42,7 +43,7 @@ function sourceLine(origin: "snapshot" | "cache", fetchedAt: string | null): str
     : `资料来自 models.dev · 随版本附带（${at.toLocaleDateString("zh-CN")}）`;
 }
 
-/** 文字模型目录：价格、上下文与能力来自 models.dev；"从 models.dev 更新"是唯一会联网取资料的操作。 */
+/** 文本模型目录：价格、上下文与能力来自 models.dev；"从 models.dev 更新"是唯一会联网取资料的操作。 */
 export function ModelCatalogPanel() {
   const c = useClient();
   const models = useModels();
@@ -59,10 +60,10 @@ export function ModelCatalogPanel() {
   });
   return <section className="panel model-catalog">
     <div className="section-heading">
-      <div><h2>文字模型目录</h2><small className="muted">{catalog.data ? sourceLine(catalog.data.origin, catalog.data.fetched_at ?? null) : "资料来自 models.dev"}</small></div>
+      <div><h2>{GLOBAL_SETTINGS_SECTIONS.catalog.label}</h2><small className="muted">{catalog.data ? sourceLine(catalog.data.origin, catalog.data.fetched_at ?? null) : "资料来自 models.dev"}</small></div>
       <Button loading={refresh.isPending} title="下载 models.dev 上最新的公开模型资料" onClick={() => { refresh.mutate(); }}>从 models.dev 更新</Button>
     </div>
-    <p className="muted">价格、上下文上限与能力来自 <ExternalLink href="https://models.dev">models.dev</ExternalLink>，价格以服务商账单为准。更新只会下载公开的模型资料，不发送你的内容或钥匙。标着"自动挑选"的模型会在缺省模型留空时使用，其余模型可以在「模型分配」或 Agent 模板里直接选用。</p>
+    <p className="muted">价格、上下文上限与能力来自 <ExternalLink href="https://models.dev">models.dev</ExternalLink>，价格以服务商账单为准。更新只会下载公开的模型资料，不发送你的内容或 API 密钥。标着"自动挑选"的模型会在默认模型留空时使用，其余模型可以在「{GLOBAL_SETTINGS_SECTIONS.models.label}」或 Agent 模板里直接选用。</p>
     {refresh.isError ? <Banner tone="danger">暂时没能从 models.dev 更新，目录保持不变。请检查网络后重试。</Banner> : null}
     <QueryState q={models}>{(all) => {
       const rows = sortModels(filterModels(all, { query, provider, onlyAvailable, showDeprecated }));
@@ -76,7 +77,7 @@ export function ModelCatalogPanel() {
           </div>
         </div>
         <div className="model-catalog-table">
-          <Table rows={rows} rowKey={(m) => m.id} empty={all.length ? "没有符合条件的模型。" : "尚未发现可用模型，请先连接文字服务。"} columns={[
+          <Table rows={rows} rowKey={(m) => m.id} empty={all.length ? "没有符合条件的模型。" : "尚未发现可用模型，请先在「模型服务」里配置文本服务。"} columns={[
             { key: "id", header: "模型", render: (m) => <ModelName m={m} /> },
             { key: "p", header: "提供方", render: (m) => m.provider },
             { key: "limit", header: "上下文 / 输出", render: (m) => `${formatTokenLimit(m.context_window)} / ${formatTokenLimit(m.max_output_tokens)}` },

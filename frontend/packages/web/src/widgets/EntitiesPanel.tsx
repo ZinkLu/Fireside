@@ -102,7 +102,7 @@ function EntityIndex({ worldId, editable, branchId, channelId, asSeat = "author"
   const [search, setSearch] = useState("");
   const selectRelated = (id: string) => { setKind(""); setSearch(""); setSelectedId(id); };
   const activeEntities = (q.data ?? []).filter((e) => e.status !== "archived");
-  return <section className="entity-wiki" aria-label="人物与事物 Wiki">
+  return <section className="entity-wiki" aria-label="人物与事物">
     <h2 className="sr-only">人物与事物</h2>
     <div className="entity-wiki-toolbar"><SearchField className="entity-wiki-search" value={search} onChange={setSearch} label="搜索人物与事物" placeholder="搜索名字、别名或简介" />{editable ? <div className="toolbar"><Button onClick={() => { openAssistant({ worldId, mode: "edit", prompt: "请根据当前世界资料生成一个完整的新词条，补充背景与关联设定。" }); }}>AI 起草词条</Button><Button className="button-primary" onClick={() => { setCreating(true); }}><Icon name="plus" size={16} />新建档案</Button></div> : null}</div>
     <div className="entity-wiki-filters">

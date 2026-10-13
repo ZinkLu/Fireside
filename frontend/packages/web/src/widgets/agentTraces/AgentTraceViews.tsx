@@ -1,4 +1,4 @@
-// 演出记录视图（design/10-backend/20-agents.md §6）：上下文构建、思考过程、工具调用、消息往返。
+// 调用记录视图（design/10-backend/20-agents.md §6）：上下文构建、思考过程、工具调用、消息往返。
 // 从角色配置页提取共用；创作舞台的席位卡与悬浮球菜单都会打开同一套视图。
 import type { AgentRole, AgentTrace, ToolCall, TraceContext } from "@fireside/api-client";
 import { messageTimeline, terms, thinkingSegments } from "@fireside/domain";
@@ -144,7 +144,7 @@ export function TraceList({
   channelId,
   seatName,
   filters = {},
-  heading = "演出记录",
+  heading = "调用记录",
 }: { channelId: string; seatName: (id: string) => string; filters?: TraceListFilters; heading?: string }) {
   const [role, setRole] = useState<AgentRole | "">("");
   const [limit, setLimit] = useState(50);
@@ -160,7 +160,7 @@ export function TraceList({
           <div className="section-heading"><div><strong>{t.seat_id ? seatName(t.seat_id) : terms.agentRole[t.role]}</strong><p className="muted">{new Date(t.started_at).toLocaleString("zh-CN")}{t.seat_id ? ` · ${terms.agentRole[t.role]}` : ""}{t.dry_run ? " · 试演" : ""}</p></div><div className="toolbar"><Badge>{{ ok: "已完成", failed: "未完成", cancelled: "已取消" }[t.outcome]}</Badge><Button aria-expanded={open === t.id} onClick={() => { setOpen(open === t.id ? null : t.id); }}>{open === t.id ? "收起过程" : "查看过程"}</Button></div></div>
           <small className="muted">工具调用 {t.tool_calls.length} 次 · 内心独白 {t.inner_monologues.length} 段</small>
           {open === t.id ? <TraceDetail id={t.id} /> : null}
-        </article>)}</div> : <p className="muted">{role && items.length ? "已加载的记录中，没有该角色的演出。" : "暂无演出记录。"}</p>}
+        </article>)}</div> : <p className="muted">{role && items.length ? "已加载的记录中，没有该角色的调用。" : "暂无调用记录。"}</p>}
         {items.length >= limit && limit < 500 ? <Button onClick={() => { setLimit(Math.min(limit + 50, 500)); }}>查看更多记录</Button> : null}
       </>;
     }}</QueryState>

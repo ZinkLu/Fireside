@@ -18,7 +18,7 @@ export function AnnotationsPanel({ currentActId, readOnly = false, inline = fals
   const items = q.data ?? [];
   if (q.isError) return <p role="alert">批注加载失败。<Button onClick={() => { void q.refetch(); }}>重试</Button></p>;
   if (q.isPending) return <p className="creative-muted" role="status">正在加载批注…</p>;
-  if (items.length === 0) return inline ? <section className="stage-annotations"><h2>线头</h2><p className="creative-muted">暂无未收线头。</p></section> : null;
+  if (items.length === 0) return inline ? <section className="stage-annotations"><h2>{terms.thread}</h2><p className="creative-muted">暂无未回收的伏笔。</p></section> : null;
   const contents = (
     <List
         items={items}

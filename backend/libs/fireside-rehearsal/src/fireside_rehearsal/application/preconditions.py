@@ -75,7 +75,7 @@ class PreconditionService(BaseService):
             errs.append(PreconditionFailed(ErrorCode.E_SUMMARY_REQUIRED, "定稿前需要先有总结"))
         b = await self.branches.get(act.branch_id)
         if b is not None and b.tip_act_id != act.parent_act_id:
-            errs.append(PreconditionFailed(ErrorCode.E_TIP_MOVED, "这一幕所在的平行线已经往前走了，请回到最新一幕"))
+            errs.append(PreconditionFailed(ErrorCode.E_TIP_MOVED, "这一幕所在的故事线已有新内容，请回到最新一幕"))
         contradictions = await self._adopted_contradictions(act.id)
         if contradictions:
             errs.append(

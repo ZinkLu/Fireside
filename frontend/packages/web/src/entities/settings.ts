@@ -27,11 +27,11 @@ export function useModelDefaults() {
   const c = useClient();
   return useQuery({ queryKey: qk.settings("model-defaults"), queryFn: async () => {
     const result = await c.typed.GET("/api/v1/settings/model-defaults");
-    if (!result.data) throw new Error("设置接口没有返回缺省配置");
+    if (!result.data) throw new Error("设置接口没有返回默认配置");
     return result.data;
   } });
 }
-/** 文字模型目录的资料来历：随版本附带的 models.dev 快照，或手动更新过的缓存。 */
+/** 文本模型目录的资料来历：随版本附带的 models.dev 快照，或手动更新过的缓存。 */
 export function useModelCatalog() {
   const c = useClient();
   return useQuery({ queryKey: qk.settings("model-catalog"), queryFn: async () => {

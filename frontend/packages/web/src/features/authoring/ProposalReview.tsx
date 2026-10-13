@@ -32,7 +32,7 @@ function ProposalEditor({ proposal, onClose, onSaved }: { proposal: AuthoringPro
   const patchProfile = (index: number, profile: NonNullable<AuthoringOperation["profile"]>, update: NonNullable<AuthoringOperation["profile"]>) => { patch(index, { profile: { ...profile, ...update } }); };
   const save = useAction(() => client.PATCH<AuthoringProposal>(`/authoring/proposals/${proposal.id}`, { body: { operations, expected_revision: proposal.revision } }), { invalidate: worldChangeKeys(proposal.world_id), onSuccess: onSaved, onError: () => true });
   return <Dialog open onClose={() => { if (!save.isPending) onClose(); }} title="编辑变更提案" footer={<><Button onClick={onClose} disabled={save.isPending}>取消</Button><Button className="button-primary" loading={save.isPending} onClick={() => { save.mutate(); }}>保存提案</Button></>}>
-    <p className="authoring-hint">保存后仍需采纳，才会写入世界 Wiki。</p><div className="world-form">{operations.map((operation, index) => <section className="authoring-edit-operation" key={index}><h3>{operationLabels[operation.action]}</h3>
+    <p className="authoring-hint">保存后仍需采纳，才会写入世界。</p><div className="world-form">{operations.map((operation, index) => <section className="authoring-edit-operation" key={index}><h3>{operationLabels[operation.action]}</h3>
       {operation.name !== undefined && operation.name !== null ? <Field label="名称"><TextInput value={operation.name} onChange={(name) => { patch(index, { name }); }} maxLength={120} /></Field> : null}
       {operation.summary !== undefined && operation.summary !== null ? <Field label="简介"><TextArea value={operation.summary} onChange={(summary) => { patch(index, { summary }); }} rows={4} /></Field> : null}
       {operation.statement !== undefined && operation.statement !== null ? <Field label="设定正文"><TextArea value={operation.statement} onChange={(statement) => { patch(index, { statement }); }} rows={4} /></Field> : null}
@@ -52,7 +52,7 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
   const proposal = latestProposal(initial, local);
   const names = Object.fromEntries((useEntities(initial.world_id).data ?? []).map((entity) => [entity.id, entity.name]));
   const apply = useAction(() => client.POST<AuthoringProposal>(`/authoring/proposals/${initial.id}/apply`, { body: { operation_indexes: picked, expected_revision: proposal.revision } }), {
-    invalidate: worldChangeKeys(initial.world_id), successText: "所选内容已写入基础 Wiki", onSuccess: setLocal, onError: () => true,
+    invalidate: worldChangeKeys(initial.world_id), successText: "所选内容已写入世界", onSuccess: setLocal, onError: () => true,
   });
   const reject = useAction(() => client.POST<AuthoringProposal>(`/authoring/proposals/${initial.id}/reject`), {
     invalidate: worldChangeKeys(initial.world_id), successText: "提案已拒绝", onSuccess: setLocal, onError: () => true,
@@ -67,7 +67,7 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
   return <section className={`authoring-proposal${compact ? " is-compact" : ""}`} aria-label="审阅 AI 变更提案">
     <div className="authoring-proposal-heading"><h3>变更提案</h3><span className="badge">{{ pending: "待审阅", applied: "已处理", rejected: "已拒绝" }[proposal.status]}</span></div>
     <p className="authoring-preserve-lines">{proposal.summary}</p>
-    {pending ? <p className="authoring-hint">采纳后写入世界基础 Wiki；未选内容会在本次审阅中略过。</p> : null}
+    {pending ? <p className="authoring-hint">采纳后写入世界；未选内容会在本次审阅中略过。</p> : null}
     {proposal.operations.length ? <div className="authoring-operations">{proposal.operations.map((operation, index) => {
       const accepted = proposal.applied_operation_indexes?.includes(index);
       const changes = operationChanges(operation, names);

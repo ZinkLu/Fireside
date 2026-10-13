@@ -332,7 +332,10 @@ async def probe_auth(gateway: Gateway, *, cli: CliRunner = run_cli) -> LoopStatu
     """能不能跑（设置页）：配了 openai 密钥 → 用密钥（另起临时配置）；否则看本机 Codex 是否已登录。"""
     if gateway.secrets.get("openai"):
         return LoopStatus(
-            installed=True, ready=True, auth="api_key", detail="使用已配置的 OpenAI 钥匙（另起一份临时的 Codex 配置）。"
+            installed=True,
+            ready=True,
+            auth="api_key",
+            detail="使用已配置的 OpenAI API 密钥（另起一份临时的 Codex 配置）。",
         )
     try:
         from codex_cli_bin import bundled_codex_path
@@ -348,7 +351,7 @@ async def probe_auth(gateway: Gateway, *, cli: CliRunner = run_cli) -> LoopStatu
         return LoopStatus(
             installed=True,
             ready=False,
-            detail="本机 Codex 尚未登录：在终端运行 codex login，或配置 OpenAI 钥匙。",
+            detail="本机 Codex 尚未登录：在终端运行 codex login，或配置 OpenAI API 密钥。",
         )
     said = (out.stdout + out.stderr).decode("utf-8", "replace")
     via = "ChatGPT 账号" if "ChatGPT" in said else "API 钥匙" if "API key" in said else "本机配置"
