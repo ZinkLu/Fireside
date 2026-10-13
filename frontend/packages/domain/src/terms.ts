@@ -47,12 +47,22 @@ export const terms = {
   innerThought: "心里",
   agentRole: {
     actor: "演员",
-    director: "导演",
+    director: "幕前指令",
     narrator: "旁白",
-    summarizer: "总结",
+    summarizer: "幕总结",
     direction_assistant: "方向助手",
     authoring_assistant: "创作助手",
     driver: "驱动席",
+  },
+  /** 每个 Agent 管什么：设置页里列在名称下面。导演 / GM 是驱动席的称呼，不是「幕前指令」这个 Agent。 */
+  agentRoleHint: {
+    actor: "扮演一个人物，替他说话和行动",
+    director: "开幕前按本幕方向，给每位演员写指令",
+    narrator: "描写环境、推进场景",
+    summarizer: "一幕结束后写总结、整理新冒出的设定",
+    direction_assistant: "为下一幕提出方向建议",
+    authoring_assistant: "陪你搭建世界与剧本",
+    driver: "导演 / GM 交给 Agent 时，由它推进演出",
   },
   agentTool: {
     inner_monologue: "心里想一想",
@@ -86,10 +96,10 @@ export const terms = {
   modelDefaults: "缺省模型",
   modelSlot: { default: "平常用", cheap: "轻活用", embed: "检索用" },
   modelAuto: "自动",
-  agentTemplates: "Agent 角色模板",
+  agentTemplates: "Agent 模板",
   agentModel: "平常用的模型",
   keyActModel: "命门幕用的模型",
-  followTemplate: "跟角色模板",
+  followTemplate: "跟 Agent 模板",
   systemPrompt: "系统提示词",
   effectiveSystemPrompt: "最终系统提示词",
   harness: {

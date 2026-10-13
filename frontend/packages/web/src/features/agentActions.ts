@@ -1,5 +1,5 @@
-// Agent 实例档案的写操作与试调用（作者专用）。保存 / 重置后失效档案键；试调用只写 trace，失效调用记录。
-import type { AgentLoopDto, AgentLoopName, AgentProfile, AgentProfileIn, AgentRole, AgentTemplateDto, AgentTemplateIn, InvokeIn, InvokeOut } from "@fireside/api-client";
+// Agent 档案的重置与试调用（作者专用；档案字段的保存走设置表单的自动保存）。重置后失效档案键；试调用只写 trace，失效调用记录。
+import type { AgentLoopDto, AgentLoopName, AgentProfile, AgentRole, AgentTemplateDto, AgentTemplateIn, InvokeIn, InvokeOut } from "@fireside/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
@@ -9,13 +9,9 @@ export function useAgentMutations(channelId: string) {
   const c = useClient();
   const invalidate = [qk.agents(channelId), ["agentTraces", channelId]];
   return {
-    save: useAction((body: AgentProfileIn) => c.PUT<AgentProfile>(`/channels/${channelId}/agents`, { body }), {
-      invalidate,
-      successText: "档案已保存",
-    }),
     reset: useAction((profileId: string) => c.DELETE<AgentProfile>(`/channels/${channelId}/agents/${profileId}`), {
       invalidate,
-      successText: "已回到缺省档案",
+      successText: "已恢复成 Agent 模板的设置",
     }),
   };
 }

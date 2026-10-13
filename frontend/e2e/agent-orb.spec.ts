@@ -31,13 +31,22 @@ test("agent orb opens the assistant and channel agent entries from any page", as
   await page.keyboard.press("Escape");
   await expect(menu).not.toBeVisible();
 
-  // 剧本内：创作助手 + 角色配置 + 演出记录
+  // 剧本内：创作助手 + 阵容（Agent 档案）+ 演出记录
   await page.goto(`/channels/${ids.channel_id}`);
   await orb.click();
-  await expect(menu.getByRole("link", { name: "角色配置" })).toBeVisible();
   await menu.getByRole("link", { name: "演出记录" }).click();
-  await expect(page).toHaveURL(new RegExp(`/channels/${ids.channel_id}/agents\\?tab=traces`));
-  await expect(page.getByRole("tab", { name: "演出记录" })).toHaveAttribute("aria-selected", "true");
+  await expect(page).toHaveURL(new RegExp(`/channels/${ids.channel_id}/traces$`));
+  await expect(page.getByRole("heading", { name: "演出记录", level: 1 })).toBeVisible();
+  await orb.click();
+  await menu.getByRole("link", { name: "阵容与 Agent 档案" }).click();
+  await expect(page).toHaveURL(new RegExp(`/channels/${ids.channel_id}/settings\\?section=cast$`));
+  await expect(page.getByRole("navigation", { name: "阵容成员" })).toBeVisible();
+
+  // 旧的角色配置链接落到阵容 / 演出记录
+  await page.goto(`/channels/${ids.channel_id}/agents`);
+  await expect(page).toHaveURL(new RegExp(`/channels/${ids.channel_id}/settings\\?section=cast$`));
+  await page.goto(`/channels/${ids.channel_id}/agents?tab=traces`);
+  await expect(page).toHaveURL(new RegExp(`/channels/${ids.channel_id}/traces$`));
 });
 
 test("seat tray opens the trace drawer with context sections and tool calls", async ({ page, request }) => {
@@ -63,27 +72,26 @@ test("seat tray opens the trace drawer with context sections and tool calls", as
   await expect(drawer).not.toBeVisible();
 });
 
-test("global role template can select and clear an agent loop", async ({ page, request }) => {
+test("global agent template saves an agent loop choice as soon as it is picked", async ({ page, request }) => {
+  const templatePut = () => page.waitForResponse((response) =>
+    response.url().endsWith(`${API}/agent-templates/actor`) && response.request().method() === "PUT"
+  );
   try {
     await page.goto("/settings?section=agents");
     const engine = page.getByRole("combobox", { name: /运行引擎/ });
     await expect(engine).toContainText("跟随全局配置");
 
     await engine.click();
+    const saved = templatePut();
     await page.getByRole("option", { name: "pydantic-ai（内置）" }).click();
-    const saved = page.waitForResponse((response) =>
-      response.url().endsWith(`${API}/agent-templates/actor`) && response.request().method() === "PUT"
-    );
-    await page.getByRole("button", { name: "保存角色模板" }).click();
     expect((await saved).status()).toBe(200);
+    await expect(engine).toContainText("pydantic-ai（内置）");
+    await page.reload();
     await expect(engine).toContainText("pydantic-ai（内置）");
 
     await engine.click();
+    const cleared = templatePut();
     await page.getByRole("option", { name: "跟随全局配置" }).click();
-    const cleared = page.waitForResponse((response) =>
-      response.url().endsWith(`${API}/agent-templates/actor`) && response.request().method() === "PUT"
-    );
-    await page.getByRole("button", { name: "保存角色模板" }).click();
     expect((await cleared).status()).toBe(200);
     await expect(engine).toContainText("跟随全局配置");
   } finally {

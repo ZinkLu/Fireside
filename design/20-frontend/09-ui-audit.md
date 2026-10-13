@@ -38,7 +38,7 @@ pnpm dev
 | `/channels/:channelId/compare` | 无可对照线、两线差异、捡回、选正传与跳转 |
 | `/channels/:channelId/world` | Wiki、有效/基础/Overlay、来源深链、事件图/列表、分支与视角切换 |
 | `/channels/:channelId/insights` | 实际观测项、空态及原文定位 |
-| `/channels/:channelId/agents` | 角色配置与演出记录 |
+| `/channels/:channelId/traces` | 演出记录（Agent 档案在剧本设置 · 阵容） |
 | `/channels/:channelId/export` | 剧本/模组、任务、预览、下载与失败 |
 | `/channels/:channelId/settings` | 基本、席位、推演、外观、导出；切分类保留草稿 |
 | `/settings` | 服务、模型、模板、偏好、用量、维护预估 |

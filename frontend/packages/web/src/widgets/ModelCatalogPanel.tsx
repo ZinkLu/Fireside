@@ -1,4 +1,4 @@
-// glossary-exception: 文字模型目录只在全局设置的"模型选择"分区渲染（06-glossary §7 例外 1 / D-057）。
+// glossary-exception: 文字模型目录只在全局设置的"模型目录"分区渲染（06-glossary §7 例外 1 / D-057）。
 import type { ModelSpec } from "@fireside/api-client";
 import { filterModels, formatTokenLimit, modelCapabilityLabels, modelPriceLines, modelProviders, modelStatusLabel, sortModels } from "@fireside/domain";
 import { Badge, Banner, Button, Select, Table, Toggle } from "@fireside/ui";
@@ -62,7 +62,7 @@ export function ModelCatalogPanel() {
       <div><h2>文字模型目录</h2><small className="muted">{catalog.data ? sourceLine(catalog.data.origin, catalog.data.fetched_at ?? null) : "资料来自 models.dev"}</small></div>
       <Button loading={refresh.isPending} title="下载 models.dev 上最新的公开模型资料" onClick={() => { refresh.mutate(); }}>从 models.dev 更新</Button>
     </div>
-    <p className="muted">价格、上下文上限与能力来自 <ExternalLink href="https://models.dev">models.dev</ExternalLink>，价格以服务商账单为准。更新只会下载公开的模型资料，不发送你的内容或钥匙。标着"自动挑选"的模型会在缺省模型留空时使用，其余模型可以在上方或角色模板里直接选用。</p>
+    <p className="muted">价格、上下文上限与能力来自 <ExternalLink href="https://models.dev">models.dev</ExternalLink>，价格以服务商账单为准。更新只会下载公开的模型资料，不发送你的内容或钥匙。标着"自动挑选"的模型会在缺省模型留空时使用，其余模型可以在「模型分配」或 Agent 模板里直接选用。</p>
     {refresh.isError ? <Banner tone="danger">暂时没能从 models.dev 更新，目录保持不变。请检查网络后重试。</Banner> : null}
     <QueryState q={models}>{(all) => {
       const rows = sortModels(filterModels(all, { query, provider, onlyAvailable, showDeprecated }));

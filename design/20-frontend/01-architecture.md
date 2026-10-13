@@ -63,10 +63,10 @@ QueryClientProvider
 | `/channels/:channelId/lines` | LinesPage，作者专用 |
 | `/channels/:channelId/compare?a=&b=` | ComparePage，作者专用 |
 | `/channels/:channelId/insights?branch=` | InsightsPage，作者专用 |
-| `/channels/:channelId/agents` | 角色配置；不是创作助手，作者专用 |
+| `/channels/:channelId/traces` | 演出记录，作者专用；旧的 `/agents` 重定向到阵容或演出记录 |
 | `/channels/:channelId/export` | 剧本/模组导出；`job` 可恢复任务 |
-| `/channels/:channelId/settings?section=` | 名称、主题、写法、席位、推演偏好、归档 |
-| `/settings?section=keys|models|agents|appearance|usage|data` | 全局设置 |
+| `/channels/:channelId/settings?section=&member=` | 基本（名称、收起）、写法、阵容（席位与 Agent 档案）、推演、外观 |
+| `/settings?section=services|models|catalog|agents|appearance|usage|data` | 全局设置 |
 | `/import?into=&kind=novel&job=` | 导入；支持小说资料、模组、规则书、剧本文本；其他 kind 参数初始化尚未完整映射 |
 | `/theatre/:channelId` | 拥有者选席位或访客使用绑定席位 |
 | `/join/:token` | 邀请认领；无 `/invite/:token` 前端路由 |

@@ -1,5 +1,5 @@
 // 全局 Agent 悬浮球（D-059）：右下角常驻入口，点击展开菜单。
-// Agent 能力是全局的，不隶属某个页面：创作助手随处可开，剧本内的角色配置与演出记录按当前剧本直达。
+// Agent 能力是全局的，不隶属某个页面：创作助手随处可开，剧本内的阵容（Agent 档案）与演出记录按当前剧本直达。
 import { Button } from "@fireside/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useMatch } from "react-router";
@@ -48,8 +48,8 @@ export function AgentOrb() {
           </Button>
           {channelId ? (
             <>
-              <Link to={`/channels/${channelId}/agents`} onClick={() => { setOpen(false); }}><Icon name="settings" size={16} />角色配置</Link>
-              <Link to={`/channels/${channelId}/agents?tab=traces`} onClick={() => { setOpen(false); }}><Icon name="clock" size={16} />演出记录</Link>
+              <Link to={`/channels/${channelId}/settings?section=cast`} onClick={() => { setOpen(false); }}><Icon name="settings" size={16} />阵容与 Agent 档案</Link>
+              <Link to={`/channels/${channelId}/traces`} onClick={() => { setOpen(false); }}><Icon name="clock" size={16} />演出记录</Link>
             </>
           ) : null}
         </nav>

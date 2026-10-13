@@ -1,10 +1,12 @@
 import { Button } from "@fireside/ui";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
 export interface SectionNavItem<K extends string> {
   key: K;
   label: ReactNode;
   description?: ReactNode;
+  /** Consecutive items with the same group are listed under one small heading. */
+  group?: string;
   /** Stable id, so a section region can be labelled by its navigation entry. */
   id?: string;
   controls?: string;
@@ -15,8 +17,11 @@ export function SectionNav<K extends string>({ label, items, value, onChange }: 
   label: string; items: readonly SectionNavItem<K>[]; value: K; onChange: (key: K) => void;
 }) {
   return <nav className="settings-nav" aria-label={label}>
-    {items.map((item) => <Button key={item.key} id={item.id} aria-pressed={item.key === value} aria-controls={item.controls} onClick={() => { onChange(item.key); }}>
-      <strong>{item.label}</strong>{item.description ? <small>{item.description}</small> : null}
-    </Button>)}
+    {items.map((item, index) => <Fragment key={item.key}>
+      {item.group && (index === 0 || items[index - 1].group !== item.group) ? <span className="settings-nav-group">{item.group}</span> : null}
+      <Button id={item.id} aria-pressed={item.key === value} aria-controls={item.controls} onClick={() => { onChange(item.key); }}>
+        <strong>{item.label}</strong>{item.description ? <small>{item.description}</small> : null}
+      </Button>
+    </Fragment>)}
   </nav>;
 }

@@ -13,7 +13,8 @@ import { Theme } from "./Theme";
 import { RouteError } from "./RouteError";
 
 const AuthoringPage = lazy(() => import("../pages/AuthoringPage").then((m) => ({ default: m.AuthoringPage })));
-const AgentsPage = lazy(() => import("../pages/AgentsPage").then((m) => ({ default: m.AgentsPage })));
+const TracesPage = lazy(() => import("../pages/TracesPage").then((m) => ({ default: m.TracesPage })));
+const LegacyAgentsRedirect = lazy(() => import("../pages/TracesPage").then((m) => ({ default: m.LegacyAgentsRedirect })));
 const ChannelSettingsPage = lazy(() => import("../pages/ChannelSettingsPage").then((m) => ({ default: m.ChannelSettingsPage })));
 const ChannelWorldPage = lazy(() => import("../pages/ChannelWorldPage").then((m) => ({ default: m.ChannelWorldPage })));
 const ComparePage = lazy(() => import("../pages/ComparePage").then((m) => ({ default: m.ComparePage })));
@@ -59,7 +60,8 @@ const router = createBrowserRouter([{ element: <><ScrollRestoration /><Outlet />
           { path: "compare", element: <RoleGuard feature="compare"><ComparePage /></RoleGuard> },
           { path: "world", element: <ChannelWorldPage /> },
           { path: "insights", element: <RoleGuard feature="insights"><InsightsPage /></RoleGuard> },
-          { path: "agents", element: <RoleGuard feature="agents"><AgentsPage /></RoleGuard> },
+          { path: "traces", element: <RoleGuard feature="agents"><TracesPage /></RoleGuard> },
+          { path: "agents", element: <RoleGuard feature="agents"><LegacyAgentsRedirect /></RoleGuard> },
           { path: "export", element: <RoleGuard feature="export"><ChannelExportPage /></RoleGuard> },
           { path: "settings", element: <RoleGuard feature="channelSettings"><ChannelSettingsPage /></RoleGuard> },
         ],

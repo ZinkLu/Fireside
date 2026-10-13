@@ -1,0 +1,32 @@
+.global-settings-page .engine-choice button.fs-radio {
+  align-items: flex-start;
+  min-height: 0;
+  padding: var(--fs-space-4) var(--fs-space-5);
+  border-radius: var(--fs-radius-lg);
+  white-space: normal;
+}
+
+.global-settings-page .engine-choice .fs-radio-mark {
+  margin-top: 2px;
+}
+
+.global-settings-page .engine-option {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fs-space-1);
+}
+
+.global-settings-page .engine-option-title {
+  display: flex;
+  align-items: center;
+  gap: var(--fs-space-2);
+}
+
+.global-settings-page .engine-option small {
+  font-weight: var(--fs-font-weight-regular);
+}
+
+.global-settings-page .settings-content > .stack > .panel,
+.global-settings-page .settings-content > .panel {
+  margin-bottom: 0;
+}
