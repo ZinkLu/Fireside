@@ -25,6 +25,8 @@
 
 没有已导出的 TwoPlaneLayout、Tray、Rail、Page、Stack/Inline、TrackCanvas、FoldedRange、Stamp、Toast、Skeleton 或独立 Popover 公共 API。通知和确认在 Web 的 NoticeProvider/ConfirmationProvider，骨架在 QueryState，轨道图在 LinesPage。不要按早期 props 草图调用不存在的组件。
 
+目标（D-068，待实现）：通知升级为顶部居中、带 key / 语气 / 操作的浮层提示，连接状态与视角说明不再用行内横幅；`@fireside/ui` 新增 `Menu`；舞台布局见 [12](12-story-shell-and-stage.md) §4–§5。
+
 Web 的 `shared/ui` 收纳跨页面复用的组合：页面级搜索用 SearchField，设置类分类导航用 SectionNav，离开应用的链接用 ExternalLink，删除/撤回类确认用 ConfirmButton 的 `danger`。新页面优先复用这些组合，不再手写相同结构。
 
 当前 Button 使用 HTML 按钮 props，附加 `cost?: string`、`loading?`、`disabledReason?`；主题类名由调用方传入。Field 默认以 label 包裹单个控件；选项组（MultiCheck、RadioGroup、组合选择器）传 `group`，改用 role=group 命名，避免点击标签文字时切换第一个选项。列表里每行各有操作时，加载状态按该行的请求参数判断，不让一次请求转动所有行的按钮。Dialog/Drawer 使用统一 ModalSurface。Tabs 使用 key/value/onChange，方向键、Home/End 切换。具体签名以组件导出类型为准，设计不再重复过时签名。
@@ -38,11 +40,17 @@ Web 的 `shared/ui` 收纳跨页面复用的组合：页面级搜索用 SearchFi
 - 页面仍使用 className、内联 style 与布局 CSS，未实施“所有布局必须 Stack/Inline、组件禁 style”规则。主题颜色、字体等仍优先使用语义变量。
 - 等宽字体当前用于模型/颜色等技术输入，不应让故事正文变成调试界面；旧“任何用户面都禁等宽”的规则不再描述当前做法。
 
-## 4. 稿纸与场景
+## 4. 首页、稿纸与场景
 
-当前稿纸 widget 在 `web/src/widgets/stage/ScriptPaper.tsx`，由 ui 的 Narration/Speech/Action/InnerThought/StageCue/PrivateInset 排版。以幕分块，当前或指定幕展开，其他幕可折叠；每条事件提供事件详情深链，携带 branch/act/event。
+`StudyPage` 用不同的内容形状区分入口：剧本为带书脊、页缘与进度的书册，世界为带折角、简介与统计的设定文档。`LibraryCover` 复用现有封面绑定和身份媒体请求，接近视口后才加载；缺图或加载失败保留书册/文档标记。标题使用叙事字体，操作与摘要使用界面字体，颜色仍取语义变量。手机书册为两列，文档为单列。
 
-ScenePlate 通过 slots 查询显示场景图、封面、配乐和环境音；无挂载不占位，声音由用户播放。角色媒体沿用带身份/视角的请求与共享媒体缓存。人物画像显示在 Wiki，真人 HandTray 也提供当前席位的可见画像和档案链接；作者 SeatTray 仍以名称、身份和换人操作为主，不要求恢复旧稿的统一档案弹层。
+舞台宽屏作者视图由左侧幕目录、中间单列稿纸和可收起的右侧 `CharacterInspector` 组成。中等宽度的人物检查移到稿纸下方；手机把左目录换成场次选择，人物检查按需展开，草稿推演操作固定在底部。舞台的稿纸去掉外框、阴影和大幅居中缩进，保留正文与操作区的阅读层次。
+
+当前稿纸 widget 在 `web/src/widgets/stage/ScriptPaper.tsx`，由 ui 的 Narration/Speech/Action/InnerThought/StageCue/PrivateInset 排版。以幕分块，当前或指定幕展开，其他幕可折叠；每条事件提供事件详情深链，携带 branch/act/event。舞台中的台词与内心独白人物名可打开对应幕、对应人物的检查区。
+
+ScenePlate 通过 slots 查询显示场景图、封面、配乐和环境音；无挂载不占位，声音由用户播放。角色媒体沿用带身份/视角的请求与共享媒体缓存。人物画像显示在 Wiki，真人 HandTray 也提供当前席位的可见画像和档案链接。
+
+`CharacterInspector` 显示人物简介、在场状态、演绎身份与本幕内心独白；独白只从当前视角已经取得的本幕事件筛选。作者的调用记录抽屉由组件内的 Drawer 与 `TraceList` 组成，同时按 `act_id`、`seat_id` 过滤，打开后才查询。换人操作收在「席位与演绎」中；角色视角不渲染调用记录与换人管理入口。
 
 稿纸每页读取 6 幕，旧幕收起时卸载内容；超过 200 条的事件列表由 VirtualEvents 按测量高度窗口渲染。页面与窗口均支持跟随最新、手动上滚暂停和返回最新；指定幕深链保留定位。独立 polite 计数区每 2 秒最多播报一次，正文不设置整段 aria-live。5000 条事件与播报回归的范围见 [07](07-testing.md)。
 

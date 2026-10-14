@@ -108,7 +108,7 @@ export function TraceDetail({ id }: { id: string }) {
         <div>
           {t.error ? <p role="alert">出错：{t.error}</p> : null}
           <p title={[t.run_id, t.act_id].filter(Boolean).join(" · ") || undefined}>
-            请求 {t.requests ?? 0} 次 · 输入 {t.tokens_in ?? 0} / 输出 {t.tokens_out ?? 0} 字符
+            请求 {t.requests ?? 0} 次 · 输入 {t.tokens_in ?? 0} / 输出 {t.tokens_out ?? 0} token
             {t.profile_version !== null && t.profile_version !== undefined ? ` · 档案第 ${String(t.profile_version)} 版` : ""}
             {actLabel ? ` · ${actLabel}` : ""}
           </p>
@@ -148,7 +148,7 @@ export function TraceList({
 }: { channelId: string; seatName: (id: string) => string; filters?: TraceListFilters; heading?: string }) {
   const [role, setRole] = useState<AgentRole | "">("");
   const [limit, setLimit] = useState(50);
-  const q = useAgentTraces(channelId, { limit, ...filters });
+  const q = useAgentTraces(channelId, { limit, seat_id: filters.seatId, run_id: filters.runId, act_id: filters.actId });
   const [open, setOpen] = useState<string | null>(null);
   return <section className="panel">
     <div className="section-heading"><h2>{heading}</h2><Button loading={q.isFetching} onClick={() => { void q.refetch(); }}>刷新记录</Button></div>

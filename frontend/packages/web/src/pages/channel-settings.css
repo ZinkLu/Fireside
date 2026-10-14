@@ -16,17 +16,6 @@
   align-self: start;
 }
 
-@media (max-width: 700px) {
-  .channel-settings-page .settings-nav {
-    gap: var(--fs-space-1);
-  }
-
-  .channel-settings-page .settings-nav button {
-    flex: 0 0 auto;
-    padding: var(--fs-space-3);
-  }
-}
-
 .channel-settings-page .channel-settings-section .panel > h3 {
   margin: var(--fs-space-6) 0 var(--fs-space-3);
   font-size: var(--fs-font-size-md);
@@ -56,6 +45,10 @@
   margin-bottom: 0;
 }
 
+.channel-settings-page .cast-intro-mobile {
+  display: none;
+}
+
 .channel-settings-page .cast-layout {
   grid-template-columns: 170px minmax(0, 1fr);
   gap: var(--fs-space-5);
@@ -72,6 +65,41 @@
 }
 
 @media (max-width: 700px) {
+  .channel-settings-page > .page-header {
+    margin-bottom: var(--fs-space-3);
+  }
+
+  .channel-settings-page .settings-layout {
+    gap: var(--fs-space-3);
+  }
+
+  .channel-settings-page .cast-intro-desktop,
+  .channel-settings-page .cast-all-seated > span {
+    display: none;
+  }
+
+  .channel-settings-page .cast-intro-mobile {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border-bottom: 0;
+  }
+
+  .channel-settings-page .cast-intro-mobile > .fs-collapsible-trigger {
+    min-height: 44px;
+  }
+
+  .channel-settings-page .cast-heading {
+    align-items: center;
+    gap: var(--fs-space-3);
+    margin-bottom: var(--fs-space-3);
+  }
+
+  .channel-settings-page .cast-heading > small {
+    margin-left: 0;
+  }
+
   .channel-settings-page .mechanism-detail {
     margin-left: 0;
   }

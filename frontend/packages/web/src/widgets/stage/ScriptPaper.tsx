@@ -35,8 +35,10 @@ function groupEvents(events: Event[]): Item[] {
   return items;
 }
 
-export function EventLine({ e, seatName }: { e: Event; seatName: (id: string) => string }) {
-  const who = "seat_id" in e.author ? seatName(e.author.seat_id) : e.author.role === "driver" ? terms.narrator : "";
+export function EventLine({ e, seatName, onInspectSeat }: { e: Event; seatName: (id: string) => string; onInspectSeat?: (id: string, actId: string) => void }) {
+  const authorSeatId = "seat_id" in e.author ? e.author.seat_id : null;
+  const name = "seat_id" in e.author ? seatName(e.author.seat_id) : e.author.role === "driver" ? terms.narrator : "";
+  const who = authorSeatId && onInspectSeat ? <Button className="script-speaker-button" aria-label={`查看${name}的人物信息`} onClick={() => { onInspectSeat(authorSeatId, e.act_id); }}>{name}</Button> : name;
   switch (e.kind) {
     case "speech":
       return <Speech speaker={who}>{e.content.text.replace(/^[“"「]|[”"」]$/g, "")}</Speech>;
@@ -60,7 +62,7 @@ export function EventLine({ e, seatName }: { e: Event; seatName: (id: string) =>
 }
 
 /** 稿纸：按幕分块，旧幕折叠，当前幕展开。 */
-export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActId }: { screen: ScreenView; seatName: (id: string) => string; footer?: ReactNode; selectedActId?: string | null; focusActId?: string | null }) {
+export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActId, onInspectSeat }: { screen: ScreenView; seatName: (id: string) => string; footer?: ReactNode; selectedActId?: string | null; focusActId?: string | null; onInspectSeat?: (id: string, actId: string) => void }) {
   const { channelId, viewMode } = useChannelScope();
   const isAuthor = viewMode.kind === "author";
   const surface = useStoryThemeSurface();
@@ -102,8 +104,8 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
   const renderEvent = (event: Event) => {
     const query = new URLSearchParams({ tab: "events", event: event.id, act: event.act_id });
     if (screen.branch_id) query.set("branch", screen.branch_id);
-    return <div className={`script-event script-event-${event.kind}`} key={event.id}>
-      <EventLine e={event} seatName={seatName} />
+    return <div className={`script-event script-event-${event.kind}`} key={event.id} id={`event-${event.id}`}>
+      <EventLine e={event} seatName={seatName} onInspectSeat={onInspectSeat} />
       <VoiceLineControl eventId={event.id} />
       {inspectEvents ? <div className="script-event-detail"><Link className="script-event-detail-link" to={`/channels/${channelId}/world?${query.toString()}`} aria-label={`查看第 ${String(event.seq)} 条事件的详情`}>事件详情</Link></div> : null}
     </div>;

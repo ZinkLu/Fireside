@@ -1,6 +1,6 @@
 import type { AgentProfile, AgentRole, InviteCreated, PermissionMatrix, Seat } from "@fireside/api-client";
 import { terms } from "@fireside/domain";
-import { Banner, Button, Field, Select, TextInput } from "@fireside/ui";
+import { Banner, Button, Collapsible, Field, Select, TextInput } from "@fireside/ui";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useAgentProfiles } from "../entities/agents";
@@ -26,6 +26,7 @@ const SUPPORT_AGENTS: { role: AgentRole; mechanism?: keyof PermissionMatrix }[] 
 
 const OCCUPANT_OPTIONS = [{ value: "agent", label: "Agent 扮演" }, { value: "human", label: "真人扮演" }, { value: "vacant", label: "空席" }] as const;
 const occupantText = (seat: Seat) => seat.occupant.kind === "agent" ? "Agent 扮演" : seat.occupant.kind === "human" ? "真人扮演" : "空席";
+const CAST_HELP = `席位是驱动席与各人物的席位，可以由 Agent 或真人扮演；辅助 Agent 不占席位，负责幕前指令、旁白、幕总结与方向建议。档案里留空的项${terms.followTemplate}。`;
 /** 驱动席交给 Agent 时用 driver 档案；人物席位各有一份 actor 档案。 */
 const seatProfile = (profiles: AgentProfile[], seat: Seat) => seat.role === "driver" ? profiles.find((p) => p.role === "driver") : profiles.find((p) => p.role === "actor" && p.seat_id === seat.id);
 const mechanismLabel = (key: keyof PermissionMatrix) => key === "director_channel" ? terms.subChannel.director : terms.narrator;
@@ -67,7 +68,7 @@ function AddSeat({ channelId, worldId, seats }: { channelId: string; worldId: st
   const [entityId, setEntityId] = useState("");
   const add = useAction(() => c.POST(`/channels/${channelId}/seats`, { body: { entity_id: entityId, occupant: { kind: "agent" } } }), { invalidate: [["seats", channelId], ["agents", channelId]], successText: "已添加人物席位", onSuccess: () => { setEntityId(""); } });
   if (entities.isPending) return null;
-  if (!free.length) return <small className="muted">世界里的人物都已有席位。<Link to={storyPath(channelId, "world")}>添加人物</Link></small>;
+  if (!free.length) return <small className="muted cast-all-seated"><span>世界里的人物都已有席位。</span><Link to={storyPath(channelId, "world")}>添加人物</Link></small>;
   return <div className="toolbar"><Select aria-label="添加席位的人物" value={entityId} placeholder="选择人物" options={free.map((e) => ({ value: e.id, label: e.name }))} onChange={setEntityId} /><Button disabled={!entityId} loading={add.isPending} onClick={() => { add.mutate(); }}>添加席位</Button></div>;
 }
 
@@ -87,7 +88,8 @@ export function CastSection({ channelId, worldId }: { channelId: string; worldId
   };
   return <div className="cast-section">
     <div className="section-heading cast-heading">
-      <div><h2>{STORY_SETTINGS_SECTIONS.cast.label}</h2><small className="muted">席位是驱动席与各人物的席位，可以由 Agent 或真人扮演；辅助 Agent 不占席位，负责幕前指令、旁白、幕总结与方向建议。档案里留空的项{terms.followTemplate}。</small></div>
+      <div className="cast-intro-desktop"><h2>{STORY_SETTINGS_SECTIONS.cast.label}</h2><small className="muted">{CAST_HELP}</small></div>
+      <Collapsible className="cast-intro-mobile" summary="席位与 Agent 说明"><p>{CAST_HELP}</p></Collapsible>
       <AddSeat channelId={channelId} worldId={worldId} seats={seats} />
     </div>
     <QueryState q={seatsQuery}>{() => <QueryState q={profiles}>{(items) => {
