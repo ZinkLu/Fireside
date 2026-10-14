@@ -1,4 +1,7 @@
+import { writeFile } from "node:fs/promises";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+
+import { DEFAULT_THEME, storyChromeSpec, themeVariables } from "../packages/theme/src/index";
 
 const API = "/api/v1";
 interface SampleIds { world_id: string; channel_id: string; branch_id: string; act_id: string }
@@ -83,6 +86,54 @@ test("5000 real events mount a bounded manuscript and retain manual scroll befor
   expect(initialMounted).toBeLessThanOrEqual(40);
   const initialElements = await window.locator("*").count();
   expect(initialElements).toBeLessThan(300);
+
+  // Record the same inherited property transition used by Theme on a fully loaded real manuscript.
+  await page.emulateMedia({ reducedMotion: "no-preference", colorScheme: "light" });
+  await page.waitForTimeout(800);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Tracing.start", { categories: "devtools.timeline,blink.user_timing", transferMode: "ReturnAsStream" });
+  const themeMetrics = await page.evaluate(async variables => {
+    const root = document.documentElement;
+    const saved = root.getAttribute("style");
+    getComputedStyle(root).getPropertyValue("--fs-color-accent");
+    performance.mark("story-theme-start");
+    for (const [key, value] of Object.entries(variables)) root.style.setProperty(key, value);
+    const frames: number[] = [];
+    await new Promise<void>(resolve => {
+      const frame = (time: number) => {
+        frames.push(time);
+        if (time - frames[0] < 700) requestAnimationFrame(frame);
+        else resolve();
+      };
+      requestAnimationFrame(frame);
+    });
+    performance.mark("story-theme-end");
+    performance.measure("story-theme-5000-events", "story-theme-start", "story-theme-end");
+    const intervals = frames.slice(1).map((time, index) => time - frames[index]).sort((a, b) => a - b);
+    const metrics = { fps: 1000 * (frames.length - 1) / (frames.at(-1)! - frames[0]), p95FrameMs: intervals[Math.ceil(intervals.length * .95) - 1], maxFrameMs: intervals.at(-1), frames };
+    if (saved === null) root.removeAttribute("style"); else root.setAttribute("style", saved);
+    return metrics;
+  }, themeVariables(storyChromeSpec({ ...DEFAULT_THEME, light: { ...DEFAULT_THEME.light, accent: "#224488", background: "#e8eefb", surface: "#eaf0ff" }, background: { ...DEFAULT_THEME.background, kind: "pattern", pattern: "grain", color: "#8899ff", opacity: 1 } })));
+  const finished = new Promise<{ stream: string }>(resolve => cdp.once("Tracing.tracingComplete", resolve));
+  await cdp.send("Tracing.end");
+  const { stream } = await finished;
+  const chunks: Buffer[] = [];
+  for (;;) {
+    const part = await cdp.send("IO.read", { handle: stream });
+    chunks.push(Buffer.from(part.data, part.base64Encoded ? "base64" : "utf8"));
+    if (part.eof) break;
+  }
+  await cdp.send("IO.close", { handle: stream });
+  await cdp.detach();
+  const tracePath = testInfo.outputPath("theme-performance-trace.json");
+  const metricsPath = testInfo.outputPath("theme-performance-metrics.json");
+  await writeFile(tracePath, Buffer.concat(chunks));
+  await writeFile(metricsPath, JSON.stringify(themeMetrics));
+  await testInfo.attach("theme-performance-trace", { path: tracePath, contentType: "application/json" });
+  await testInfo.attach("theme-performance-metrics", { path: metricsPath, contentType: "application/json" });
+  expect(themeMetrics.fps).toBeGreaterThanOrEqual(30);
+  expect(themeMetrics.p95FrameMs).toBeLessThanOrEqual(34);
+  await page.waitForTimeout(800);
 
   const scrollMeasurements = await window.evaluate(async (element) => {
     const samples: { fraction: number; domCommitMs: number; frameIntervalMs: number; mounted: number; elements: number; scrollTop: number; maxScroll: number }[] = [];
@@ -214,6 +265,7 @@ test("disabled controls expose their reason and a human turn announces only the 
   const ids = await sample(request);
   const seats = await characterSeats(request, ids.channel_id);
   await page.goto(`/channels/${ids.channel_id}`);
+  if (page.viewportSize()!.width <= 760) await page.getByRole("button", { name: "本幕工具", exact: true }).click();
   const commit = page.getByRole("button", { name: "这一幕定稿", exact: true });
   await expect(commit).toBeDisabled();
   const reason = await commit.getAttribute("title");

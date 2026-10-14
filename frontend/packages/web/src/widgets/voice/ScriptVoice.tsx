@@ -104,7 +104,7 @@ export function VoiceLineControl({ eventId }: { eventId: string }) {
 }
 
 /** 幕标题旁：连播本幕；作者另有"配音…"打开批量配音。 */
-export function ActVoiceActions({ actId, eventIds }: { actId: string; eventIds: readonly string[] }) {
+export function ActVoiceActions({ actId, eventIds, playOnly = false }: { actId: string; eventIds: readonly string[]; playOnly?: boolean }) {
   const voice = useScriptVoice();
   const [open, setOpen] = useState(false);
   if (!voice) return null;
@@ -117,7 +117,7 @@ export function ActVoiceActions({ actId, eventIds }: { actId: string; eventIds: 
     {summary.voiced ? <Button className="button-ghost voice-act-button" aria-pressed={playingHere} aria-label={playingHere ? "停止连播" : "连播本幕"} onClick={() => { if (playingHere) voice.queue.stop(); else voice.playLines(order); }}>
       <Icon name={playingHere ? "stop" : "play"} size={14} /><span className="voice-act-text">{playingHere ? "停止连播" : "连播本幕"}</span>
     </Button> : null}
-    {voice.isAuthor ? <Button className="button-ghost voice-act-button" aria-label={`配音 ${String(summary.voiced)}/${String(summary.total)}${summary.active ? " · 进行中" : ""}`} onClick={() => { setOpen(true); }}>
+    {voice.isAuthor && !playOnly ? <Button className="button-ghost voice-act-button" aria-label={`配音 ${String(summary.voiced)}/${String(summary.total)}${summary.active ? " · 进行中" : ""}`} onClick={() => { setOpen(true); }}>
       <Icon name="voice" size={15} /><span className="voice-act-text">配音 {summary.voiced}/{summary.total}{summary.active ? " · 进行中" : ""}</span>
     </Button> : null}
     {open ? <ActVoiceDialog actId={actId} onClose={() => { setOpen(false); }} /> : null}
@@ -130,7 +130,7 @@ const MODES: { value: VoiceMode; label: string }[] = [
   { value: "all", label: "全部重新配音" },
 ];
 
-function ActVoiceDialog({ actId, onClose }: { actId: string; onClose: () => void }) {
+export function ActVoiceDialog({ actId, onClose }: { actId: string; onClose: () => void }) {
   const voice = useScriptVoice();
   const { channelId } = useChannelScope();
   const c = useClient();

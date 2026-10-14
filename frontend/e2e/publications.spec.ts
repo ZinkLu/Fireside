@@ -8,9 +8,9 @@ test("publish an immutable version, use it independently, then withdraw future u
   const ids = await installed.json() as { world_id: string; channel_id: string; act_id: string; branch_id: string };
   await page.goto(`/channels/${ids.channel_id}?branch=${ids.branch_id}`);
   await page.getByRole("button", { name: /^继续推演/ }).click();
-  await expect(page.getByRole("button", { name: "查看总结", exact: true })).toBeVisible();
+  await expect(page.locator(".stage-dock .button-primary").filter({ hasText: "这一幕定稿" })).toBeEnabled();
   await page.getByRole("button", { name: "这一幕定稿", exact: true }).click();
-  await expect(page.getByRole("button", { name: "写下一幕", exact: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "写下一幕的方向", exact: true })).toBeVisible();
   await page.goto(`/channels/${ids.channel_id}/export`);
   await page.getByRole("button", { name: "保存作品版本", exact: true }).click();
   await page.getByRole("textbox", { name: "作品名称", exact: true }).fill("浏览器固定作品");
@@ -30,18 +30,13 @@ test("publish an immutable version, use it independently, then withdraw future u
   const newChannelId = new URL(page.url()).pathname.split("/").at(-1)!;
   const newScreen = await (await request.get(`${API}/channels/${newChannelId}/screen`)).json() as { acts: { act: { status: string } }[] };
   expect(newScreen.acts.map(act => act.act.status)).toEqual(["committed", "draft"]);
-  // 移动端「方向与工具」折叠区默认收起（DriverTray < 1200px），先展开再进方向编辑
-  const toolsToggle = page.getByRole("button", { name: /^方向与工具/ });
-  await toolsToggle.waitFor();
-  if ((await toolsToggle.getAttribute("aria-expanded")) !== "true") {
-    await toolsToggle.click();
-  }
-  await page.getByRole("button", { name: /^调整方向与在场角色/ }).click();
+  await page.getByRole("button", { name: "本幕工具", exact: true }).click();
   await page.getByRole("textbox", { name: "本幕方向", exact: true }).fill("三人核对信件，确定下一幕要走的路线。");
   await page.getByRole("button", { name: "保存方向", exact: true }).click();
+  await page.getByRole("dialog", { name: /本幕工具/ }).getByRole("button", { name: "收起", exact: true }).click();
   await expect(page.getByRole("button", { name: /^继续推演/ })).toBeEnabled();
   await page.getByRole("button", { name: /^继续推演/ }).click();
-  await expect(page.getByRole("button", { name: "查看总结", exact: true })).toBeVisible();
+  await expect(page.locator(".stage-dock .button-primary").filter({ hasText: "这一幕定稿" })).toBeEnabled();
 
   await request.post(`${API}/worlds/${ids.world_id}/facts`, { data: { statement: "后续修改不应改变已发布正文" } });
   const reread = await (await request.get(`${API}${versionPath}`)).json() as { reading: { content: string } };

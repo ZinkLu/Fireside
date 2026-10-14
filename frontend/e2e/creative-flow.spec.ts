@@ -21,9 +21,10 @@ test("author creates, adopts, commits, branches, compares and exports through th
   await page.goto(`/channels/${ids.channel_id}?branch=${ids.branch_id}`);
   await expect(page.getByRole("button", { name: /^继续推演/ })).toBeEnabled();
   await page.getByRole("button", { name: /^继续推演/ }).click();
-  await expect(page.getByRole("button", { name: "查看总结", exact: true })).toBeVisible();
+  await expect(page.locator(".stage-dock .button-primary").filter({ hasText: "这一幕定稿" })).toBeEnabled();
+  if (page.viewportSize()!.width <= 760) await page.getByRole("button", { name: "本幕工具", exact: true }).click();
   await page.getByRole("button", { name: "查看总结", exact: true }).click();
-  const summary = page.getByRole("dialog");
+  const summary = page.getByRole("dialog", { name: /总结/ });
   await expect(summary).toBeVisible();
   const adopt = summary.getByRole("button", { name: "加入世界设定", exact: true });
   await expect(adopt.first()).toBeVisible();
@@ -36,13 +37,13 @@ test("author creates, adopts, commits, branches, compares and exports through th
   await expect(page).toHaveURL(new RegExp(`/channels/${ids.channel_id}\\?branch=`));
   const branch = new URL(page.url()).searchParams.get("branch");
   expect(branch).not.toBe(ids.branch_id);
-  await page.getByRole("button", { name: "写下一幕", exact: true }).click();
+  await page.getByRole("textbox", { name: "写下一幕的方向", exact: true }).focus();
   await page.getByRole("textbox", { name: "本幕方向" }).fill("周衡主动交出信件，张三核对港口封锁的时间，李四寻找其中的矛盾。");
   await page.getByRole("button", { name: "开幕", exact: true }).click();
   await page.getByRole("button", { name: /^继续推演/ }).click();
-  await expect(page.getByRole("button", { name: "查看总结", exact: true })).toBeVisible();
+  await expect(page.locator(".stage-dock .button-primary").filter({ hasText: "这一幕定稿" })).toBeEnabled();
   await page.getByRole("button", { name: "这一幕定稿", exact: true }).click();
-  await expect(page.getByRole("button", { name: "写下一幕", exact: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "写下一幕的方向", exact: true })).toBeVisible();
   await page.goto(`/channels/${ids.channel_id}/compare?a=${ids.branch_id}&b=${branch}`);
   await expect(page.getByRole("heading", { name: "当前设定差异" })).toBeVisible();
   const comparison = await request.get(`${API}/channels/${ids.channel_id}/compare?a=${ids.branch_id}&b=${branch}`);
@@ -148,9 +149,10 @@ test("guest refresh preserves the invited seat and private conversation scope", 
   expect(session.seatId).toBe(seats[0].id);
   const visible = await request.get(`${API}/acts/${ids.act_id}/sub-channels`, { headers: { Authorization: `Bearer ${session.token}` } });
   expect((await visible.json()).map((item: { id: string }) => item.id)).toEqual([memberId]);
-  await page.getByRole("button", { name: /^私下对话 ·/ }).click();
+  await page.getByRole("button", { name: /^私下对话 \d/ }).click();
   await page.getByRole("textbox", { name: "对话内容", exact: true }).fill("GUEST_PRIVATE_MESSAGE");
   await page.getByRole("button", { name: "发送", exact: true }).click();
+  await page.getByRole("dialog", { name: "私下对话", exact: true }).getByRole("button", { name: "收起", exact: true }).click();
   await page.getByRole("button", { name: "私下（1 条）", exact: true }).click();
   await expect(page.getByText(/GUEST_PRIVATE_MESSAGE/)).toBeVisible();
   const denied = await request.get(`${API}/sub-channels/${hiddenId}`, { headers: { Authorization: `Bearer ${session.token}` } });
@@ -168,7 +170,7 @@ test("invalid branch is corrected and the narrow shell keeps its controls reacha
   if (process.env.FIRESIDE_VISUAL_CONFIRM === "1") await page.screenshot({ path: testInfo.outputPath("stage.png"), fullPage: true });
 });
 
-test("story appearance stays on the manuscript and event details remain reachable", async ({ page, request }, testInfo) => {
+test("story typography stays on the manuscript and event details remain reachable", async ({ page, request }, testInfo) => {
   const ids = await sample(request);
   const currentTheme = await (await request.get(`${API}/channels/${ids.channel_id}/theme`)).json();
   const themed = await request.put(`${API}/channels/${ids.channel_id}/theme`, { data: {
@@ -178,16 +180,16 @@ test("story appearance stays on the manuscript and event details remain reachabl
   expect(themed.ok()).toBeTruthy();
   await page.goto(`/channels/${ids.channel_id}?branch=${ids.branch_id}`);
   await page.getByRole("button", { name: /^继续推演/ }).click();
-  await expect(page.getByRole("button", { name: "查看总结", exact: true })).toBeVisible();
+  await expect(page.locator(".stage-dock .button-primary").filter({ hasText: "这一幕定稿" })).toBeEnabled();
   for (const mode of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: mode });
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "首页", exact: true })).toBeVisible();
-    const shell = await page.locator(".app-sidebar").evaluate((element) => ({ color: getComputedStyle(element).backgroundColor, font: getComputedStyle(element.querySelector(".brand > span:last-child")!).fontFamily }));
+    const shell = await page.locator(".app-sidebar").evaluate((element) => ({ font: getComputedStyle(element).fontFamily }));
     await page.goto(`/channels/${ids.channel_id}?branch=${ids.branch_id}`);
     const manuscript = page.getByRole("article");
-    await expect(manuscript).toHaveCSS("background-color", mode === "light" ? "rgb(234, 240, 255)" : "rgb(23, 32, 51)");
-    expect(await page.locator(".app-sidebar").evaluate((element) => ({ color: getComputedStyle(element).backgroundColor, font: getComputedStyle(element.querySelector(".brand > span:last-child")!).fontFamily }))).toEqual(shell);
+    await expect.poll(() => manuscript.evaluate(element => getComputedStyle(element).getPropertyValue("--fs-color-surface").trim())).toBe(mode === "light" ? "rgb(234, 240, 255)" : "rgb(23, 32, 51)");
+    expect(await page.locator(".app-sidebar").evaluate((element) => ({ font: getComputedStyle(element).fontFamily }))).toEqual(shell);
     const bounds = await page.evaluate(() => ({ viewport: innerWidth, width: document.documentElement.scrollWidth, manuscriptTop: document.querySelector(".script-paper")!.getBoundingClientRect().top, textTop: document.querySelector(".script-event-speech")!.getBoundingClientRect().top, height: innerHeight }));
     expect(bounds.width).toBeLessThanOrEqual(bounds.viewport + 1);
     expect(bounds.manuscriptTop).toBeLessThan(bounds.height - 100);
@@ -195,11 +197,14 @@ test("story appearance stays on the manuscript and event details remain reachabl
     if (process.env.FIRESIDE_VISUAL_CONFIRM === "1") await page.screenshot({ path: testInfo.outputPath(`stage-${mode}.png`), fullPage: true });
   }
   await expect(page.getByRole("link", { name: /查看第 .* 条事件的详情/ })).toHaveCount(0);
-  await page.getByRole("button", { name: "查看事件", exact: true }).click();
+  await page.getByRole("button", { name: "本幕操作", exact: true }).click();
+  await page.getByRole("menuitem", { name: "查看事件", exact: true }).click();
   await expect(page.getByRole("link", { name: /查看第 .* 条事件的详情/ }).first()).toBeVisible();
-  await page.getByRole("button", { name: "返回阅读", exact: true }).click();
+  await page.getByRole("button", { name: "本幕操作", exact: true }).click();
+  await page.getByRole("menuitem", { name: "返回阅读", exact: true }).click();
   await expect(page.getByRole("link", { name: /查看第 .* 条事件的详情/ })).toHaveCount(0);
-  await page.getByRole("button", { name: "查看事件", exact: true }).click();
+  await page.getByRole("button", { name: "本幕操作", exact: true }).click();
+  await page.getByRole("menuitem", { name: "查看事件", exact: true }).click();
   await page.getByRole("link", { name: /查看第 .* 条事件的详情/ }).first().click();
   await expect(page).toHaveURL(/\/world\?.*event=/);
   await expect(page.getByRole("tab", { name: "事件记录", exact: true })).toHaveAttribute("aria-selected", "true");

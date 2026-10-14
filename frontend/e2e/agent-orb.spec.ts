@@ -56,13 +56,14 @@ test("seat tray opens the trace drawer with context sections and tool calls", as
   await invokeTurn(request, ids.channel_id);
   await page.goto(`/channels/${ids.channel_id}`);
   // 登场人物在可收起的上下文区里（可能默认收起，先展开）
-  const toggle = page.getByRole("button", { name: /^角色 \d+/ });
+  const toggle = page.getByRole("button", { name: "人物", exact: true });
   if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
   const seatCard = page.getByRole("button", { name: /张三|李四|周衡/ }).first();
   await seatCard.click();
-  const traces = page.getByRole("button", { name: "调用记录", exact: true }).first();
+  await page.getByRole("button", { name: "人物操作", exact: true }).click();
+  const traces = page.getByRole("menuitem", { name: "调用记录", exact: true });
   await traces.click();
-  const drawer = page.getByRole("dialog");
+  const drawer = page.getByRole("dialog", { name: /本幕调用记录/ });
   await expect(drawer).toBeVisible();
   const detail = drawer.getByRole("button", { name: "查看过程", exact: true }).first();
   await expect(detail).toBeVisible();

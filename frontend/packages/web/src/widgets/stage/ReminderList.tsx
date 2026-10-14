@@ -1,6 +1,6 @@
 import type { Reminder } from "@fireside/api-client";
 import { terms } from "@fireside/domain";
-import { Button, Collapsible, List } from "@fireside/ui";
+import { Button, List } from "@fireside/ui";
 import { useActKeys } from "../../features/actActions";
 import { useClient } from "../../shared/api/client";
 import { useAction } from "../../shared/api/useAction";
@@ -11,10 +11,9 @@ export function ReminderList({ actId, reminders }: { actId: string; reminders: R
   const dismiss = useAction((id: string) => c.POST(`/reminders/${id}/dismiss`), { invalidate: keys });
   const use = useAction((id: string) => c.POST(`/reminders/${id}/use`), { invalidate: keys });
   const shown = reminders.filter((r) => r.status === "shown");
-  if (shown.length === 0) return null;
+  if (shown.length === 0) return <p className="creative-muted">本幕暂无提醒。</p>;
   return (
     <section className="reminder-panel" aria-label={terms.reminder}>
-      <Collapsible summary={<><span>{terms.reminder}</span><small>{shown.length} 条</small></>}>
       <List
         items={shown}
         itemKey={(r) => r.id}
@@ -24,7 +23,6 @@ export function ReminderList({ actId, reminders }: { actId: string; reminders: R
           </>
         )}
       />
-      </Collapsible>
     </section>
   );
 }

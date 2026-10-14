@@ -72,7 +72,7 @@ export function useScreen(branch: string | undefined, enabled = true, focusActId
     },
     enabled: false,
   });
-  return { ...query, hasMore: query.data?.window?.has_more === true, loadOlder: () => { void older.refetch(); }, loadingOlder: older.isFetching, olderError: older.error };
+  return { ...query, hasMore: query.data?.window?.has_more === true, loadOlder: () => { void older.refetch(); }, fetchOlder: older.refetch, loadingOlder: older.isFetching, olderError: older.error };
 }
 export function useActDetail(actId: string | null | undefined) {
   const c = useClient();

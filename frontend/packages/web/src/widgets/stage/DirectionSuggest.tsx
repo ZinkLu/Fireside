@@ -1,5 +1,5 @@
 import type { DirectionSuggestions } from "@fireside/api-client";
-import { Button, List, Select, Collapsible } from "@fireside/ui";
+import { Button, List, Select } from "@fireside/ui";
 import { useState } from "react";
 import { useClient } from "../../shared/api/client";
 import { useAction } from "../../shared/api/useAction";
@@ -18,7 +18,7 @@ export function DirectionSuggest({ actId, onPick }: { actId: string; onPick: (te
   const [axis, setAxis] = useState("information");
   const suggest = useAction(() => c.POST<DirectionSuggestions>(`/acts/${actId}/directions/suggest`, { body: { axis } }));
   return (
-    <Collapsible className="direction-suggestions" summary="方向建议"><div className="toolbar">
+    <section className="direction-suggestions" aria-label="方向建议"><div className="toolbar">
       <Select aria-label="分歧轴" value={axis} options={AXES} onChange={setAxis} />{" "}
       <Button loading={suggest.isPending} onClick={() => { suggest.mutate(); }}>生成建议</Button>
       </div>
@@ -34,6 +34,6 @@ export function DirectionSuggest({ actId, onPick }: { actId: string; onPick: (te
           )}
         />
       ) : null}
-    </Collapsible>
+    </section>
   );
 }

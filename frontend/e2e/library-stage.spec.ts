@@ -68,7 +68,7 @@ test("stage inspection follows the selected character and act and disappears in 
   const name = seat.entity!.name;
   await page.goto(`/channels/${ids.channel_id}`);
   await page.getByRole("button", { name: /^继续推演/ }).click();
-  await expect(page.getByRole("button", { name: "查看总结", exact: true })).toBeVisible();
+  await expect(page.locator(".stage-dock .button-primary").filter({ hasText: "这一幕定稿" })).toBeEnabled();
   await page.getByRole("button", { name: `查看${name}的人物信息`, exact: true }).first().click();
   const inspector = page.getByRole("region", { name: "人物检查", exact: true });
   await expect(inspector).toBeVisible();
@@ -80,7 +80,8 @@ test("stage inspection follows the selected character and act and disappears in 
       return url.pathname === `${API}/channels/${ids.channel_id}/agent-traces`
         && url.searchParams.get("act_id") === actId && url.searchParams.get("seat_id") === seat.id;
     });
-    await inspector.getByRole("button", { name: "调用记录", exact: true }).click();
+    await inspector.getByRole("button", { name: "人物操作", exact: true }).click();
+    await page.getByRole("menuitem", { name: "调用记录", exact: true }).click();
     const result = await response;
     expect(result.ok()).toBeTruthy();
     return await result.json() as Trace[];
@@ -88,7 +89,7 @@ test("stage inspection follows the selected character and act and disappears in 
   const traces = await openTraces(ids.act_id);
   expect(traces.length).toBeGreaterThan(0);
   expect(traces.every((trace) => trace.act_id === ids.act_id && trace.seat_id === seat.id)).toBeTruthy();
-  const drawer = page.getByRole("dialog");
+  const drawer = page.getByRole("dialog", { name: /本幕调用记录/ });
   await drawer.getByRole("button", { name: "查看过程", exact: true }).first().click();
   await expect(drawer.getByRole("heading", { name: "上下文构建", exact: true })).toBeVisible();
   await drawer.getByRole("button", { name: "收起", exact: true }).click();
@@ -101,13 +102,14 @@ test("stage inspection follows the selected character and act and disappears in 
   expect(next.status()).toBe(201);
   const nextAct = (await next.json() as { act: { id: string } }).act.id;
   await page.goto(`/channels/${ids.channel_id}?act=${nextAct}&branch=${ids.branch_id}`);
-  const toggle = page.getByRole("button", { name: /^角色 \d+/ });
+  const toggle = page.getByRole("button", { name: "人物", exact: true });
   if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
   await inspector.locator(".character-choice").filter({ hasText: name }).click();
   expect(await openTraces(nextAct)).toEqual([]);
   await expect(drawer.getByText("暂无调用记录。", { exact: true })).toBeVisible();
   await drawer.getByRole("button", { name: "收起", exact: true }).click();
   if (testInfo.project.name === "mobile") {
+    await page.getByRole("dialog", { name: "人物", exact: true }).getByRole("button", { name: "收起", exact: true }).click();
     await page.getByRole("combobox", { name: "查看场次" }).click();
     await page.getByRole("option", { name: /第一幕/ }).click();
   } else {
@@ -116,14 +118,12 @@ test("stage inspection follows the selected character and act and disappears in 
   await expect(page).toHaveURL(new RegExp(`act=${ids.act_id}`));
   await expect(page.locator(".stage-history-notice")).toContainText("历史幕");
   await page.locator(".stage-history-notice").getByRole("button", { name: "返回当前草稿", exact: true }).click();
-  // Expanding another act without choosing it in the index must still inspect that event's own act.
-  const oldAct = page.locator(`#act-${ids.act_id}`);
-  await oldAct.getByRole("button", { name: /第一幕/ }).click();
-  await oldAct.getByRole("button", { name: `查看${name}的人物信息`, exact: true }).first().click();
+  await expect(page.locator(".script-act")).toHaveCount(1);
+  await page.getByRole("navigation", { name: "幕间翻页" }).getByRole("link", { name: /上一幕/ }).click();
   await expect(page).toHaveURL(new RegExp(`act=${ids.act_id}`));
-  await expect(page.locator(".stage-history-notice")).toContainText("历史幕");
-  await inspector.getByRole("button", { name: "席位与演绎", exact: true }).click();
-  await inspector.getByRole("button", { name: "由我扮演", exact: true }).click();
+  await page.getByRole("button", { name: `查看${name}的人物信息`, exact: true }).first().click();
+  await inspector.getByRole("button", { name: "人物操作", exact: true }).click();
+  await page.getByRole("menuitem", { name: "由我扮演", exact: true }).click();
   await expect(page.locator(".view-indicator, .mobile-role-name").filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "调用记录", exact: true })).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "剧本导航", includeHidden: true }).getByRole("group", { name: "管理", includeHidden: true })).toHaveCount(0);

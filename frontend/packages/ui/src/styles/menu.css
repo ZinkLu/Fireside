@@ -1,0 +1,6 @@
+.fs-menu { display: inline-flex; }
+.fs-menu-trigger { display: inline-grid; place-items: center; min-width: 36px; min-height: 36px; padding: 4px 10px; background: transparent; border: 0; font-size: 22px; }
+.fs-menu-panel { padding: 5px; width: max-content; }
+.fs-menu-panel > button { display: block; width: 100%; min-height: 40px; padding: 8px 14px; border: 0; background: transparent; text-align: left; font-size: var(--fs-font-size-sm); border-radius: var(--fs-radius-sm); }
+.fs-menu-panel > button:hover, .fs-menu-panel > button:focus-visible { background: var(--fs-color-accent-soft); color: var(--fs-color-accent); }
+.fs-menu-panel > button.is-danger { color: var(--fs-color-danger); }

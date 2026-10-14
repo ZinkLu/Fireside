@@ -3,6 +3,7 @@ import { actDepthLabel, canSee, terms } from "@fireside/domain";
 import { Action, Button, Collapsible, InnerThought, Narration, PrivateInset, Speech, StageCue } from "@fireside/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
+import { ScenePlate } from "./ScenePlate";
 import { VirtualEvents } from "./VirtualEvents";
 import { createAnnouncementThrottle } from "./announcementThrottle";
 import { useChannelScope } from "../../shared/view/channelScope";
@@ -62,11 +63,13 @@ export function EventLine({ e, seatName, onInspectSeat }: { e: Event; seatName: 
 }
 
 /** 稿纸：按幕分块，旧幕折叠，当前幕展开。 */
-export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActId, onInspectSeat }: { screen: ScreenView; seatName: (id: string) => string; footer?: ReactNode; selectedActId?: string | null; focusActId?: string | null; onInspectSeat?: (id: string, actId: string) => void }) {
+export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActId, onInspectSeat, layout = "all-acts", toolbar, showEvents }: { layout?: "single-act" | "all-acts"; toolbar?: ReactNode; showEvents?: boolean; screen: ScreenView; seatName: (id: string) => string; footer?: ReactNode; selectedActId?: string | null; focusActId?: string | null; onInspectSeat?: (id: string, actId: string) => void }) {
   const { channelId, viewMode } = useChannelScope();
   const isAuthor = viewMode.kind === "author";
   const surface = useStoryThemeSurface();
-  const [inspectEvents, setInspectEvents] = useState(false);
+  const [localInspectEvents, setInspectEvents] = useState(false);
+  const inspectEvents = showEvents ?? localInspectEvents;
+  const [selectedEvent, setSelectedEvent] = useState<string | null>(null);
   const focusedAct = useRef<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -104,20 +107,23 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
   const renderEvent = (event: Event) => {
     const query = new URLSearchParams({ tab: "events", event: event.id, act: event.act_id });
     if (screen.branch_id) query.set("branch", screen.branch_id);
-    return <div className={`script-event script-event-${event.kind}`} key={event.id} id={`event-${event.id}`}>
+    return <div className={`script-event script-event-${event.kind}${selectedEvent === event.id ? " is-selected" : ""}`} key={event.id} id={`event-${event.id}`} tabIndex={0}
+      onClick={click => { if (window.matchMedia("(hover: none)").matches && !(click.target as HTMLElement).closest("a,button,input,textarea")) setSelectedEvent(selectedEvent === event.id ? null : event.id); }}>
       <EventLine e={event} seatName={seatName} onInspectSeat={onInspectSeat} />
       <VoiceLineControl eventId={event.id} />
       {inspectEvents ? <div className="script-event-detail"><Link className="script-event-detail-link" to={`/channels/${channelId}/world?${query.toString()}`} aria-label={`查看第 ${String(event.seq)} 条事件的详情`}>事件详情</Link></div> : null}
     </div>;
   };
-  if (screen.acts.length === 0) return <article ref={surface} className="script-paper script-paper-empty"><h2>稿纸还空着</h2><p>{isAuthor ? "写下第一幕的方向并开幕，演出会逐条落在这张稿纸上。" : "驱动席开幕后，演出会逐条落在这张稿纸上。"}</p></article>;
+  if (screen.acts.length === 0) return <>{toolbar}<article ref={surface} className="script-paper script-paper-empty"><h2>稿纸还空着</h2><p>{isAuthor ? "写下第一幕的方向并开幕，演出会逐条落在这张稿纸上。" : "驱动席开幕后，演出会逐条落在这张稿纸上。"}</p></article></>;
   return (
     <ScriptVoiceProvider screen={screen} speakerOf={speakerOf}>
+    {toolbar}
     <article ref={surface} className={`script-paper${inspectEvents ? " is-inspecting" : ""}`} aria-label={terms.paper}>
       <div className="script-live-status" role="status" aria-live="polite" aria-atomic="true">{announcement.channelId === channelId ? announcement.text : ""}</div>
       {screen.acts.map((b, i) => {
         const last = i === screen.acts.length - 1;
         const selected = selectedActId ? b.act.id === selectedActId : last;
+        if (layout === "single-act" && !selected) return null;
         const head = `${actDepthLabel(b.act.depth)}${b.act.title ? `\u3000${b.act.title}` : ""}${b.act.status === "draft" ? "　进行中" : ""}`;
         const body = (
           <div className="script-events">
@@ -141,8 +147,10 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
           <section className={`script-act${last ? " script-act-current" : ""}`} key={b.act.id} id={`act-${b.act.id}`}>
             {selected ? (
               <>
-                <header className="script-act-header"><h2><span className="script-act-depth">{actDepthLabel(b.act.depth)}</span>{b.act.title ?? "未命名幕"}</h2><div className="script-act-actions"><span className="script-act-status">{b.act.status === "draft" ? "草稿" : "已定稿"}</span><ActVoiceActions actId={b.act.id} eventIds={b.events.map((e) => e.id)} />{b.events.length ? <Button className="button-ghost" aria-pressed={inspectEvents} onClick={() => { setInspectEvents(!inspectEvents); }}>{inspectEvents ? "返回阅读" : "查看事件"}</Button> : null}</div></header>
+                {layout === "single-act" ? <ScenePlate actId={b.act.id} part="scene" /> : null}
+                <header className="script-act-header"><h2><span className="script-act-depth">{actDepthLabel(b.act.depth)}</span>{b.act.title ?? "未命名幕"}</h2>{layout === "all-acts" ? <div className="script-act-actions"><span className="script-act-status">{b.act.status === "draft" ? "草稿" : "已定稿"}</span><ActVoiceActions actId={b.act.id} eventIds={b.events.map((e) => e.id)} />{b.events.length ? <Button className="button-ghost" aria-pressed={inspectEvents} onClick={() => { setInspectEvents(!inspectEvents); }}>{inspectEvents ? "返回阅读" : "查看事件"}</Button> : null}</div> : null}</header>
                 {b.act.scene ? <p className="scene-description">{[b.act.scene.time, b.act.scene.place, b.act.scene.setting === "int" ? "室内" : b.act.scene.setting === "ext" ? "室外" : b.act.scene.setting].filter(Boolean).join(" · ")}</p> : null}
+                {layout === "single-act" ? <ScenePlate actId={b.act.id} part="audio" /> : null}
                 {body}
               </>
             ) : (

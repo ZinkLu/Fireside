@@ -43,7 +43,7 @@ test("a failed run removes streamed events and refresh cannot replay rolled-back
   await expect(page.locator(".script-event")).toHaveCount(before.length);
   await request.post("/__test/control", { data: {} });
   await page.getByRole("button", { name: /^继续推演/ }).click();
-  await expect(page.getByRole("button", { name: "查看总结", exact: true })).toBeVisible();
+  await expect(page.locator(".stage-dock .button-primary").filter({ hasText: "这一幕定稿" })).toBeEnabled();
 });
 
 test("cancelling an active run rolls back partial output and remains cancelled after reload", async ({ page, request }) => {

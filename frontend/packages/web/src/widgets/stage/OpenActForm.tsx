@@ -9,8 +9,9 @@ export function DialogueHint({ text }: { text: string }) {
 }
 
 /** 无草稿时：给下一幕一个方向并开幕。 */
-export function OpenActForm({ branchId, seats, nameOf }: { branchId: string; seats: Seat[]; nameOf: (s: Seat) => string }) {
+export function OpenActForm({ branchId, seats, nameOf, defaultExpanded = false }: { defaultExpanded?: boolean; branchId: string; seats: Seat[]; nameOf: (s: Seat) => string }) {
   const characterSeats = seats.filter((s) => s.role === "character");
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [text, setText] = useState("");
   const [granularity, setGranularity] = useState<"intent" | "scene">("intent");
   // 席位可能晚于表单到达：未手动改过之前缺省"全部在场"
@@ -20,10 +21,10 @@ export function OpenActForm({ branchId, seats, nameOf }: { branchId: string; sea
   const [keyAct, setKeyAct] = useState(false);
   const open = useOpenAct(branchId);
   return (
-    <fieldset className="open-act-form">
+    <fieldset className={`open-act-form${expanded ? " is-expanded" : ""}`} onKeyDown={event => { if (event.key === "Escape" && !defaultExpanded) { event.stopPropagation(); setExpanded(false); } }}>
       <legend className="stage-sr-only">下一幕</legend>
-      <Field label="本幕方向" hint="仅作者可见">
-        <TextArea value={text} onChange={setText} rows={3} placeholder="输入本幕要达成的目标或场景要求" />
+      {expanded ? <div className="open-act-fields"><Field label="本幕方向" hint="仅作者可见">
+        <TextArea autoFocus value={text} onChange={setText} rows={3} placeholder="输入本幕要达成的目标或场景要求" />
       </Field>
       <DialogueHint text={text} />
       <Collapsible className="open-act-options" summary={<><span>标题与演出设置</span><small>{present.length} 位角色在场{keyAct ? ` · ${terms.keyAct}` : ""}</small></>}>
@@ -38,8 +39,8 @@ export function OpenActForm({ branchId, seats, nameOf }: { branchId: string; sea
         <MultiCheck options={characterSeats.map((s) => ({ value: s.id, label: nameOf(s) }))} value={present} onChange={setPresent} />
       </Field>
       <Toggle checked={keyAct} onChange={setKeyAct} label={`标为${terms.keyAct}`} />
-      </Collapsible>
-      <p>
+      </Collapsible></div> : <TextInput aria-label="写下一幕的方向" placeholder="写下一幕的方向…" value={text} onChange={setText} onFocus={() => { setExpanded(true); }} />}
+      <div className="open-act-submit">
         <Button
           className="button-primary"
           disabled={!text.trim()}
@@ -54,7 +55,7 @@ export function OpenActForm({ branchId, seats, nameOf }: { branchId: string; sea
         >
           开幕
         </Button>
-      </p>
+      </div>
     </fieldset>
   );
 }

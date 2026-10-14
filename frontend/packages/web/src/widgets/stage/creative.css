@@ -284,8 +284,6 @@
 .stage-page .scene-plate .fs-collapsible { border-bottom:0; }
 .stage-page .scene-plate .fs-collapsible > .fs-collapsible-trigger { min-height:40px; padding:var(--fs-space-2) 0; }
 .stage-page .scene-plate .fs-collapsible[data-open="true"] > .fs-collapsible-trigger { margin-bottom:0; }
-.stage-page .script-act-header { padding:var(--fs-space-4) 0; margin-bottom:var(--fs-space-4); }
-.stage-page .scene-description { margin:var(--fs-space-4) 0; }
 .stage-page .script-events > .script-inset { background:transparent; border-bottom:0; padding:0 var(--fs-space-3); margin:var(--fs-space-1) 0; }
 .stage-page .script-events > .script-inset[data-open="false"] { color:var(--fs-color-muted); border-left-color:var(--fs-color-border); }
 .stage-page .script-inset > .fs-collapsible-trigger { min-height:40px; padding:var(--fs-space-2) 0; }

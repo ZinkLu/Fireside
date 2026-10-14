@@ -46,3 +46,5 @@ export type { AudioPlayerProps } from "./components/AudioPlayer";
 
 export { useAudioQueue } from "./components/useAudioQueue";
 export type { AudioQueue, AudioQueueItem, AudioSource } from "./components/useAudioQueue";
+
+export { Menu, type MenuProps, type MenuItem } from "./components/Menu";

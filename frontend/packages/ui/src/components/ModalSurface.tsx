@@ -89,7 +89,7 @@ function MountedModalSurface({ title, onClose, children, footer, closeLabel = "�
     }}
   >
     <div ref={ref} className={`fs-dialog${drawer ? " fs-drawer" : ""}`} role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined} aria-label={title ? undefined : "详情"} tabIndex={-1}>
-      <header>{title ? <h2 id={titleId}>{title}</h2> : null}<Button onClick={onClose}>{closeLabel}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg></Button></header>
+      <header>{title ? <h2 id={titleId} tabIndex={drawer ? -1 : undefined} data-autofocus={drawer || undefined}>{title}</h2> : null}<Button onClick={onClose}>{closeLabel}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg></Button></header>
       <div className="fs-dialog-content">{children}</div>
       {footer ? <footer>{footer}</footer> : null}
     </div>
