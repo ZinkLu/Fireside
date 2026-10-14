@@ -170,6 +170,10 @@ class AcpObservation:
             self.transcript.append({"type": "update", "update": update})
 
 
+def _scratch_dir(prefix: str) -> str:
+    return tempfile.mkdtemp(prefix=prefix)
+
+
 def _content_text(content: object) -> str:
     if isinstance(content, dict) and content.get("type") == "text":
         return str(content.get("text") or "")
@@ -252,7 +256,8 @@ class _Gate:
         self.obs.observe(update, self.own(title) if update.get("sessionUpdate") == "tool_call" else None)
 
     def on_permission(self, params: JsonObject) -> JsonObject:
-        call = params.get("toolCall") if isinstance(params.get("toolCall"), dict) else {}
+        raw = params.get("toolCall")
+        call: JsonObject = raw if isinstance(raw, dict) else {}
         title = str(call.get("title") or call.get("name") or "")
         allowed = self.own(title)
         if not allowed and self.obs.rejected is None:
@@ -296,7 +301,7 @@ class AcpLoop(ABC):
         state = _RunState(model=model_for(request.ctx.model_override, self.model_provider, self.title))
         state.effective_model = state.model
         watch = Stopwatch()
-        scratch = Path(await asyncio.to_thread(tempfile.mkdtemp, prefix=f"fireside-{self.name}-"))
+        scratch = Path(await asyncio.to_thread(_scratch_dir, f"fireside-{self.name}-"))
         output: OutT | None = None
         try:
             output = await self._converse(request, scratch, state)

@@ -187,6 +187,10 @@ async def test_mcp_bridge_lists_and_calls_neutral_tools():
         assert [t["name"] for t in listed["result"]["tools"]] == ["recall"] and bridge.listed.is_set()
         assert listed["result"]["tools"][0]["inputSchema"]["required"] == ["query"]
         assert (await call({"jsonrpc": "2.0", "id": 3, "method": "prompts/list"}))["result"] == {"prompts": []}
+        # Codex 总会附带资源工具：桥上没有资源，给空列表
+        assert (await call({"jsonrpc": "2.0", "id": 31, "method": "resources/list"}))["result"] == {"resources": []}
+        templates = await call({"jsonrpc": "2.0", "id": 32, "method": "resources/templates/list"})
+        assert templates["result"] == {"resourceTemplates": []}
         assert bridge.prompts_listed.is_set()
         ok = await call(
             {
@@ -203,7 +207,7 @@ async def test_mcp_bridge_lists_and_calls_neutral_tools():
         assert bad_args["result"]["isError"] is True  # 参数不对交回模型，不穿过协议边界
         unknown = await call({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "shell"}})
         assert unknown["error"]["code"] == -32602
-        assert (await call({"jsonrpc": "2.0", "id": 7, "method": "resources/list"}))["error"]["code"] == -32601
+        assert (await call({"jsonrpc": "2.0", "id": 7, "method": "resources/read"}))["error"]["code"] == -32601
         writer.close()
     assert calls == ["门"] and bridge.calls == 2
 

@@ -1,11 +1,14 @@
 """SDK harness（claude_sdk / codex）的契约测试：全部用假会话 / 假客户端，不碰网络与 CLI。
 
-覆盖：结构化输出与一次修复、工具绑定（进程内 MCP）、取消、模型名映射、计量入账与失败路径的部分观察。
+覆盖：结构化输出与一次修复、工具绑定（Claude 进程内 MCP、Codex 经工具桥的 stdio MCP）、取消、模型名映射、
+计量入账（Codex：累计用量、按模型响应计数、按目录价格估算费用）与失败路径的部分观察。
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -17,13 +20,17 @@ from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock, Thinkin
 from fireside_agents import AgentsConfig, LoopCapture, LoopRequest, LoopTool
 from fireside_agents.contracts import SeatInfo
 from fireside_agents.loops.claude_sdk import MCP_SERVER, ClaudeSdkLoop
+from fireside_agents.loops._mcp_bridge import SERVER_NAME
+from fireside_agents.loops._mcp_relay import TOKEN_ENV
 from fireside_agents.loops.codex import CATALOG_PATCH, ISOLATION_OVERRIDES, CodexLaunch, CodexLoop, _final_response
 from fireside_agents.model import HarnessSettings, default_profile
 from fireside_agents.outputs import InstructionOut
 from fireside_agents.tools import TOOL_LIBRARY, TurnDeps, build_loop_tools
 from fireside_kernel.clock import FrozenClock
 from fireside_kernel.errors import DomainError, ErrorCode
-from fireside_llm import CallContext
+from fireside_kernel.money import cost_from_tokens
+from fireside_llm import CallContext, ModelSpec, Tier
+from fireside_llm.models.spec import ModelInfo
 
 INSTRUCTION = {"instruction": "先到门边，别急着开口。"}
 
@@ -82,11 +89,60 @@ class _Ledger:
         self.records.append(rec)
 
 
+class _Catalog:
+    def __init__(self, specs: tuple[ModelSpec, ...]) -> None:
+        self.specs = {s.id: s for s in specs}
+
+    def get(self, model_id: str) -> ModelSpec | None:
+        return self.specs.get(model_id)
+
+
+def _spec(name: str, *, price_in: int | None, price_out: int | None, cache_read: int | None = None) -> ModelSpec:
+    return ModelSpec(
+        id=f"openai:{name}",
+        provider="openai",
+        tier=Tier.standard,
+        price_in=price_in,
+        price_out=price_out,
+        info=ModelInfo(price_cache_read=cache_read),
+    )
+
+
 class _Gw:
-    def __init__(self, keys: dict | None = None) -> None:
+    def __init__(self, keys: dict | None = None, specs: tuple[ModelSpec, ...] = ()) -> None:
         self.secrets = _Secrets(keys)
         self.ledger = _Ledger()
         self.clock = FrozenClock()
+        self.catalog = _Catalog(specs)
+
+
+class _Lens:
+    """演员的席位视角：回想只给本席位可见的记忆。"""
+
+    seat_id = "seat_1"
+    entity_id = "ent_1"
+    name = "张三"
+
+    async def recall(self, query, limit=6):
+        return ["[钥匙] 一条只有本席位可见的记忆"]
+
+    async def known_about(self, name, limit=8):
+        return []
+
+    async def surroundings(self):
+        return "门边。"
+
+    async def recent_inner(self, limit=3):
+        return []
+
+
+def _actor_deps() -> TurnDeps:
+    return TurnDeps(
+        profile=default_profile("chn_1", "actor", "seat_1"),
+        ctx=CallContext(channel_id="chn_1", seat_id="seat_1"),
+        config=AgentsConfig(),
+        seat_lens=_Lens(),
+    )
 
 
 def _request(
@@ -235,29 +291,7 @@ async def test_claude_binds_neutral_tools_as_sdk_mcp():
 
         return query
 
-    class Lens:
-        seat_id = "seat_1"
-        entity_id = "ent_1"
-        name = "张三"
-
-        async def recall(self, query, limit=6):
-            return ["[钥匙] 一条只有本席位可见的记忆"]
-
-        async def known_about(self, name, limit=8):
-            return []
-
-        async def surroundings(self):
-            return "门边。"
-
-        async def recent_inner(self, limit=3):
-            return []
-
-    deps = TurnDeps(
-        profile=default_profile("chn_1", "actor", "seat_1"),
-        ctx=CallContext(channel_id="chn_1", seat_id="seat_1"),
-        config=AgentsConfig(),
-        seat_lens=Lens(),
-    )
+    deps = _actor_deps()
     request = _request(tools=build_loop_tools(("recall",)), deps=deps)
     loop = ClaudeSdkLoop(gw, query=fake_query_factory())
     result = await loop.run(request, LoopCapture())
@@ -326,14 +360,16 @@ def _codex_result(text: str | None, *, status: str = "completed", usage=None, du
     )
 
 
-def _total(i: int, o: int, reasoning: int = 0):
+def _total(i: int, o: int, *, reasoning: int = 0, cached: int = 0):
+    """Codex 的 thread 累计用量：``input`` 已含缓存命中，``output`` 已含推理，total = input + output。"""
     return SimpleNamespace(
         total=SimpleNamespace(
             input_tokens=i,
-            cached_input_tokens=0,
+            cached_input_tokens=cached,
             cache_write_input_tokens=0,
             output_tokens=o,
             reasoning_output_tokens=reasoning,
+            total_tokens=i + o,
         )
     )
 
@@ -377,10 +413,16 @@ class _Handle:
 
 
 class _Thread:
-    def __init__(self, script):
+    def __init__(self, script, *, model: str | None = None, provider: str = "openai"):
         self.script = script  # 每次 turn/run 弹一个
         self.calls: list = []
         self.last_handle: _Handle | None = None
+        self.model = model  # thread/read 报的实际模型（None = 读不出）
+        self.provider = provider
+        self.config: dict | None = None  # thread_start 收到的 thread 级配置
+
+    async def read(self, *, include_turns: bool = False):
+        return SimpleNamespace(thread=SimpleNamespace(model=self.model, model_provider=self.provider))
 
     async def turn(self, prompt, *, output_schema=None, **kw):
         self.calls.append(("turn", prompt, output_schema))
@@ -405,6 +447,7 @@ class _Client:
 
     async def thread_start(self, **kw):
         self.started = kw
+        self.thread.config = kw.get("config")
         return self.thread
 
 
@@ -449,17 +492,18 @@ def _codex_loop(
     return CodexLoop(gw, client_factory=factory, cli=cli)
 
 
-def _token_notif(i: int, o: int):
+def _token_notif(i: int, o: int, *, cached: int = 0):
     return SimpleNamespace(
         method="thread/tokenUsageUpdated",
         payload={
             "token_usage": {
                 "total": {
                     "input_tokens": i,
-                    "cached_input_tokens": 0,
+                    "cached_input_tokens": cached,
                     "cache_write_input_tokens": 0,
                     "output_tokens": o,
                     "reasoning_output_tokens": 0,
+                    "total_tokens": i + o,
                 }
             }
         },
@@ -467,7 +511,7 @@ def _token_notif(i: int, o: int):
 
 
 async def test_codex_success_usage_and_ledger():
-    gw = _Gw(keys={"openai": "sk-oai"})
+    gw = _Gw(keys={"openai": "sk-oai"}, specs=(_spec("gpt-5.4", price_in=1_250_000, price_out=10_000_000),))
     thread = _Thread(
         [
             {
@@ -485,10 +529,77 @@ async def test_codex_success_usage_and_ledger():
     assert client.started["base_instructions"] == "你是导演。"
     assert client.started["model"] == "gpt-5.4"
     assert client.started["ephemeral"] is True and client.started["approval_mode"].value == "deny_all"
-    assert (capture.usage.tokens_in, capture.usage.tokens_out) == (100, 10)  # 推理 token 计入输出
-    assert capture.usage.cost_unknown and capture.requests == 1
+    assert client.started["config"] is None  # 没有工具就不挂工具桥
+    assert (capture.usage.tokens_in, capture.usage.tokens_out) == (100, 7)  # 推理已含在输出里，不再另加
+    assert capture.requests == 1  # 同一累计值推送两次只算一次响应
+    expected = cost_from_tokens(100, 1_250_000) + cost_from_tokens(7, 10_000_000)
+    assert (capture.usage.cost_usd_micros, capture.usage.cost_unknown) == (expected, False)
     [rec] = gw.ledger.records
     assert (rec.provider, rec.model, rec.outcome) == ("codex", "gpt-5.4", "ok")
+    assert (rec.cost_usd_micros, rec.cost_unknown) == (expected, False)
+
+
+async def test_codex_counts_model_responses_and_prices_cached_input():
+    """数值取自真实运行：一次工具往返 = 两次模型响应，第二次的输入大半命中缓存。"""
+    gw = _Gw(specs=(_spec("gpt-6.1-sol", price_in=2_000_000, price_out=8_000_000, cache_read=200_000),))
+    notifications = [_token_notif(1664, 26), _token_notif(3402, 50, cached=1536), _token_notif(3402, 50, cached=1536)]
+    thread = _Thread(
+        [{"notifications": notifications, "result": _codex_result(json.dumps(INSTRUCTION, ensure_ascii=False))}],
+        model="gpt-6.1-sol",
+    )
+    capture = LoopCapture()
+    await _codex_loop(gw, _Client(thread)).run(_request(), capture)
+
+    assert capture.requests == 2
+    assert (capture.usage.tokens_in, capture.usage.tokens_out) == (3402, 50)  # 缓存命中已含在输入里
+    expected = (
+        cost_from_tokens(3402 - 1536, 2_000_000) + cost_from_tokens(1536, 200_000) + cost_from_tokens(50, 8_000_000)
+    )
+    assert (capture.usage.cost_usd_micros, capture.usage.cost_unknown) == (expected, False)
+    [rec] = gw.ledger.records
+    assert (rec.model, rec.tokens_in, rec.tokens_out, rec.cost_usd_micros) == ("gpt-6.1-sol", 3402, 50, expected)
+
+
+async def test_codex_records_the_model_it_actually_used():
+    priced = _spec("gpt-6.1-sol", price_in=2_000_000, price_out=8_000_000)
+    # 没指定模型：记 Codex 自选的；改道后按改道的记，目录不认识 → 费用未知
+    rerouted = SimpleNamespace(method="model/rerouted", payload=SimpleNamespace(to_model="gpt-6-luna"))
+    thread = _Thread(
+        [
+            {
+                "notifications": [rerouted, _token_notif(10, 2)],
+                "result": _codex_result(json.dumps(INSTRUCTION, ensure_ascii=False)),
+            }
+        ],
+        model="gpt-6.1-sol",
+    )
+    gw = _Gw(specs=(priced,))
+    capture = LoopCapture()
+    await _codex_loop(gw, _Client(thread)).run(_request(), capture)
+    assert capture.usage.model == "gpt-6-luna" and capture.usage.cost_unknown
+    assert gw.ledger.records[0].model == "gpt-6-luna"
+
+    # 用户的 Codex 配了别的提供方：同名模型也不按 OpenAI 的价格算
+    thread = _Thread(
+        [
+            {
+                "notifications": [_token_notif(10, 2)],
+                "result": _codex_result(json.dumps(INSTRUCTION, ensure_ascii=False)),
+            }
+        ],
+        model="gpt-6.1-sol",
+        provider="ollama",
+    )
+    gw = _Gw(specs=(priced,))
+    capture = LoopCapture()
+    await _codex_loop(gw, _Client(thread)).run(_request(), capture)
+    assert capture.usage.cost_unknown and gw.ledger.records[0].model == "gpt-6.1-sol"
+
+    # 读不出 thread：按指定的模型记
+    thread = _Thread([{"result": _codex_result(json.dumps(INSTRUCTION, ensure_ascii=False))}])
+    gw = _Gw()
+    await _codex_loop(gw, _Client(thread)).run(_request(model="openai:gpt-5.4"), LoopCapture())
+    assert gw.ledger.records[0].model == "gpt-5.4"
 
 
 async def test_codex_repair_uses_same_thread():
@@ -543,7 +654,7 @@ async def test_codex_failed_status_raises_provider_error():
     assert exc.value.code == ErrorCode.E_MODEL_OUTPUT_INVALID
 
 
-async def test_codex_rejects_foreign_provider_and_warns_on_tools():
+async def test_codex_rejects_foreign_provider():
     gw = _Gw()
     with pytest.raises(DomainError):
         await _codex_loop(gw, _Client(_Thread([]))).run(_request(model="anthropic:claude-x"), LoopCapture())
@@ -637,6 +748,131 @@ async def test_codex_tool_item_fails_closed():
     assert exc.value.code == ErrorCode.E_PROVIDER_REJECTED
     assert thread.last_handle is not None and thread.last_handle.interrupted
     assert gw.ledger.records[0].outcome == "failed"
+
+
+async def _call_bridged_tool(server: dict, tool: str, args: dict) -> dict:
+    """像 Codex 那样按 thread 级配置启动 stdio MCP 服务器（中继），握手、列工具后调用一个。"""
+    proc = await asyncio.create_subprocess_exec(
+        server["command"],
+        *server["args"],
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        env={**os.environ, **server["env"]},
+    )
+    assert proc.stdin is not None and proc.stdout is not None
+    steps = (
+        ("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}}),
+        ("tools/list", {}),
+        ("tools/call", {"name": tool, "arguments": args}),
+    )
+    replies = []
+    for i, (method, params) in enumerate(steps, 1):
+        proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params}).encode() + b"\n")
+        await proc.stdin.drain()
+        replies.append(json.loads(await asyncio.wait_for(proc.stdout.readline(), 10)))
+    proc.stdin.close()
+    assert await asyncio.wait_for(proc.wait(), 10) == 0
+    return {"tools": replies[1]["result"]["tools"], "call": replies[2]["result"]}
+
+
+class _BridgeThread(_Thread):
+    """像 Codex 那样：turn 开始时连上 thread 级配置里的工具桥调一次工具，并在通知流里报这次 MCP 调用。"""
+
+    def __init__(self, script, *, tool: str, args: dict):
+        super().__init__(script)
+        self.tool, self.args = tool, args
+        self.mcp: dict = {}
+
+    async def turn(self, prompt, *, output_schema=None, **kw):
+        assert self.config is not None
+        self.mcp = await _call_bridged_tool(self.config["mcp_servers"][SERVER_NAME], self.tool, self.args)
+        item = SimpleNamespace(type="mcpToolCall", server=SERVER_NAME, tool=self.tool, status="completed")
+        done = SimpleNamespace(method="item/completed", payload=SimpleNamespace(item=item))
+        self.script[0].setdefault("notifications", []).insert(0, done)
+        return await super().turn(prompt, output_schema=output_schema, **kw)
+
+
+async def test_codex_bridges_role_tools_as_thread_mcp_server():
+    gw = _Gw()
+    deps = _actor_deps()
+    thread = _BridgeThread(
+        [{"result": _codex_result(json.dumps(INSTRUCTION, ensure_ascii=False))}], tool="recall", args={"query": "钥匙"}
+    )
+    client = _Client(thread)
+    request = _request(tools=build_loop_tools(("recall",)), deps=deps)
+    result = await _codex_loop(gw, client).run(request, LoopCapture())
+
+    server = client.started["config"]["mcp_servers"][SERVER_NAME]
+    assert server["enabled_tools"] == ["recall"] and server["default_tools_approval_mode"] == "approve"
+    token = server["env"][TOKEN_ENV]
+    assert token and token not in " ".join([server["command"], *server["args"]])  # 令牌只在环境变量里
+    assert [t["name"] for t in thread.mcp["tools"]] == ["recall"]
+    assert "只有本席位可见" in thread.mcp["call"]["content"][0]["text"]
+    assert [c.name for c in deps.tool_calls] == ["recall"]  # 经中立工具执行（上限与记录都在那里）
+    assert result.output.instruction and gw.ledger.records[0].outcome == "ok"
+
+
+@pytest.mark.parametrize(("server", "tool"), [("notes", "recall"), (SERVER_NAME, "search_facts")])
+async def test_codex_rejects_tool_calls_outside_the_bridge(server: str, tool: str):
+    gw = _Gw()
+    item = SimpleNamespace(type="mcpToolCall", server=server, tool=tool, status="inProgress")
+    thread = _Thread(
+        [
+            {
+                "notifications": [SimpleNamespace(method="item/started", payload=SimpleNamespace(item=item))],
+                "result": _codex_result(json.dumps(INSTRUCTION, ensure_ascii=False)),
+            }
+        ]
+    )
+    request = _request(tools=build_loop_tools(("recall",)), deps=_actor_deps())
+    with pytest.raises(DomainError) as exc:
+        await _codex_loop(gw, _Client(thread)).run(request, LoopCapture())
+    assert exc.value.code == ErrorCode.E_PROVIDER_REJECTED
+    assert gw.ledger.records[0].outcome == "failed"
+
+
+def _mcp_item(server: str, tool: str, arguments: dict | None = None):
+    return SimpleNamespace(type="mcpToolCall", server=server, tool=tool, arguments=arguments or {}, status="inProgress")
+
+
+@pytest.mark.parametrize(
+    ("item", "allowed"),
+    [
+        (_mcp_item(SERVER_NAME, "recall"), True),
+        (_mcp_item(SERVER_NAME, "search_facts"), False),  # 不是本回合的工具
+        (_mcp_item("notes", "recall"), False),  # 别的 MCP 服务器
+        # Codex 关不掉的资源工具（server = codex）：只放行不指定服务器或指向工具桥的
+        (_mcp_item("codex", "list_mcp_resources"), True),
+        (_mcp_item("codex", "list_mcp_resource_templates", {"server": SERVER_NAME}), True),
+        (_mcp_item("codex", "read_mcp_resource", {"server": SERVER_NAME, "uri": "x"}), True),
+        (_mcp_item("codex", "list_mcp_resources", {"server": "notes"}), False),
+        (_mcp_item("codex", "read_mcp_resource", {"uri": "file:///fireside.db"}), False),
+        (_mcp_item("codex", "recall"), False),
+        (SimpleNamespace(type="commandExecution", command="cat fireside.db"), False),
+    ],
+)
+def test_codex_item_guard_only_lets_bridge_calls_through(item, allowed: bool):
+    from fireside_agents.loops.codex import _check_item_allowed
+
+    if allowed:
+        _check_item_allowed(item, frozenset({"recall"}))
+    else:
+        with pytest.raises(DomainError) as exc:
+            _check_item_allowed(item, frozenset({"recall"}))
+        assert exc.value.code == ErrorCode.E_PROVIDER_REJECTED
+
+
+async def test_codex_refuses_user_mcp_server_with_the_bridge_name_only_when_bridging():
+    gw = _Gw()
+    request = _request(tools=build_loop_tools(("recall",)), deps=_actor_deps())
+    with pytest.raises(DomainError) as exc:
+        await _codex_loop(gw, _Client(_Thread([])), mcp=(SERVER_NAME,)).run(request, LoopCapture())
+    assert exc.value.code == ErrorCode.E_PROVIDER_UNAVAILABLE
+
+    launches: list[CodexLaunch] = []
+    client = _Client(_Thread([{"result": _codex_result(json.dumps(INSTRUCTION, ensure_ascii=False))}]))
+    await _codex_loop(gw, client, mcp=(SERVER_NAME,), launches=launches).run(_request(), LoopCapture())
+    assert f"mcp_servers.{SERVER_NAME}.enabled=false" in launches[0].overrides  # 没有工具时照常停用
 
 
 def _strict_violations(node, path="$") -> list[str]:

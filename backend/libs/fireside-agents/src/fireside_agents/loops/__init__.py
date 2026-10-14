@@ -75,7 +75,7 @@ KNOWN_LOOPS: Mapping[str, LoopInfo] = {
     "codex": LoopInfo(
         name="codex",
         title="Codex",
-        description="经本机 Codex 运行，与本机的其他 Codex 配置隔离；暂不支持角色工具（演员不能回想与独白）。",
+        description="经本机 Codex 运行，用本机登录或 OpenAI API 密钥；与本机的其他 Codex 配置隔离，角色工具照常可用。",
         extra="fireside-agents[codex]",
         module="fireside_agents.loops.codex",
         context_window=272_000,  # codex debug models：当前各型号的输入窗口

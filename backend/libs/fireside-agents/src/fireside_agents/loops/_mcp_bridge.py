@@ -5,7 +5,8 @@
 中继把标准输入输出原样接到这个端口。线路上是 MCP 的 stdio 帧：一行一个 JSON-RPC 2.0 消息。
 
 只实现工具所需的最小一组方法：``initialize``、``ping``、``tools/list``、``tools/call``，外加空的
-``prompts/list``（OpenCode 在登记完工具之后才会来要提示词列表，正好用作「工具已就绪」的信号）。
+``prompts/list``（OpenCode 在登记完工具之后才会来要提示词列表，正好用作「工具已就绪」的信号）与空的
+``resources/list`` / ``resources/templates/list``（Codex 总会附带资源工具，模型问到时给空列表）。
 工具全部只读，经中立工具函数执行（每回合上限、取消检查与调用记录都在那里）；工具出错以
 ``isError`` 结果交回模型，不让异常穿过协议边界。
 """
@@ -200,6 +201,10 @@ class McpBridge:
         if method == "prompts/list":
             self.prompts_listed.set()
             return {"prompts": []}
+        if method == "resources/list":
+            return {"resources": []}
+        if method == "resources/templates/list":
+            return {"resourceTemplates": []}
         if method == "tools/call":
             return await self._call(params)
         raise _RpcError(-32601, f"method not found: {method}")
@@ -209,11 +214,10 @@ class McpBridge:
         tool = self.tools.get(name) if isinstance(name, str) else None
         if tool is None:
             raise _RpcError(-32602, f"unknown tool: {name}")
-        args = params.get("arguments")
-        if args is None:
-            args = {}
-        if not isinstance(args, dict):
+        raw = params.get("arguments")
+        if raw is not None and not isinstance(raw, dict):
             raise _RpcError(-32602, "arguments must be an object")
+        args: JsonObject = raw or {}
         self.calls += 1
         try:
             text = _tool_text(await tool.func(self.deps, **args))

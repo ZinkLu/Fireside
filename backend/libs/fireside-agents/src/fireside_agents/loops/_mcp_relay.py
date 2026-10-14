@@ -21,7 +21,7 @@ _CHUNK = 65536
 
 def _pump_stdin(sock: socket.socket) -> None:
     try:
-        while chunk := sys.stdin.buffer.read1(_CHUNK):
+        while chunk := os.read(sys.stdin.fileno(), _CHUNK):
             sock.sendall(chunk)
     except OSError:
         pass

@@ -14,17 +14,27 @@
     交回（写在本回合的临时目录里）；
   - 配了 ``openai`` 密钥时另用一个空的临时 ``CODEX_HOME``，以密钥登录——用户的 Codex 配置完全不加载；
     没配密钥则沿用本机的 Codex 登录（ChatGPT 登录不能复制到别处，刷新令牌会失效），靠上面两条隔离；
-  - 兜底：通知流里出现任何工具类条目（``ALLOWED_ITEM_TYPES`` 之外）立即中断并报错，不信任将来版本的缺省。
-  模型实际收到的请求已用本地假 Responses 服务核对过（含 gpt-6.1-sol 这类代码模式型号）：没有任何工具，
+  - 兜底：通知流里出现任何工具类条目（``ALLOWED_ITEM_TYPES`` 之外、也不是本回合工具桥的调用）立即中断并报错，
+    不信任将来版本的缺省。
+  模型实际收到的请求已用本地假 Responses 服务核对过（含 gpt-6.1-sol 这类代码模式型号）：没有任何内置工具，
   输入只有系统指令与提示词。
-- **工具**：Codex 公开 SDK 没有进程内 Python 工具这一层，这个 harness **不带角色工具**——请求里有工具时
-  记一条警告后照常干演（工具侧的上限、取消与记录都在中立工具里，缺的只是绑定层）。导演 / 旁白 / 总结
-  这类本就无工具的角色不受影响；演员会少掉回想与独白（设置页的说明文案有讲）。
+- **工具**：Codex 公开 SDK 没有进程内 Python 工具这一层，角色工具走工具桥（``_mcp_bridge``，与 Kimi Code /
+  OpenCode 同一个）：本回合的中立工具经 ``thread_start(config=…)`` 交成 thread 级的 stdio MCP 服务器
+  ``fireside``（令牌经 JSON-RPC 交给 app-server，不进任何命令行），``enabled_tools`` 只列本回合工具，
+  ``default_tools_approval_mode = "approve"``——审批策略是 never，不放行的 MCP 调用一律失败。工具侧的
+  上限、取消与记录都在中立工具里。没配密钥时用户自己的 Codex 配置里若也有叫 ``fireside`` 的 MCP 服务器，
+  两份配置会合并，拒绝运行。模型看到的是命名空间工具 ``mcp__fireside``，外加 Codex 关不掉的三个 MCP 资源工具
+  （``RESOURCE_TOOLS``）：能连上的只有工具桥，桥上没有资源；指向别的服务器的调用照样中断。
 - **指令**：``base_instructions`` = 最终系统指令；``sandbox=read_only``；审批一律拒绝。
 - **结构化输出**：``output_schema``（JSON Schema）交给 Codex 校验；``final_response`` 按对象解析，
   不合规走**一次**修复 turn（同会话续一段反馈），再失败则 ``E_MODEL_OUTPUT_INVALID``。
 - **计量**：不走 ``Gateway.metered``，但同一条归因规则：一次 run = 账本一条（``_shared.record_usage``），
-  密钥从 ``SecretsStore`` 取 ``openai``。Codex 不报价格，费用记为未知（``cost_unknown``）。
+  密钥从 ``SecretsStore`` 取 ``openai``。用量取 ``thread/tokenUsage/updated`` 的 thread 累计值：
+  ``input_tokens`` 已含缓存命中、``output_tokens`` 已含推理（真实运行里 ``total_tokens`` 恒等于两者之和），
+  累计值每涨一次 = 一次模型响应（工具往返各算一次）。实际用的模型开 thread 后读回（没指定时是 Codex 自选的，
+  改道通知 ``model/rerouted`` 跟着换），提供方是 ``openai`` 时按网关目录里该模型的价格估算费用（缓存命中按
+  缓存读取价），目录不认识或价格未知 → ``cost_unknown``。ChatGPT 登录时这是按 API 价格的估算，与 Claude Code
+  在订阅登录下报的费用同一口径。
 - **取消**：检查点在开始与每条通知；取消时中断 turn 并原样上抛。
 - **转录**：通知与最终条目 dump 成 JSON；``agents.keep_thinking`` 控制剔除 reasoning 项。
 - 模型只认 ``openai:<名字>`` 或裸名（``model_for``），别的提供方前缀直接拒绝。
@@ -36,6 +46,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -48,12 +59,14 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from fireside_kernel.errors import DomainError, ErrorCode, ProviderError
+from fireside_kernel.money import cost_from_tokens
 from fireside_llm import Usage
 from pydantic import BaseModel
 from pydantic import ValidationError as PydanticValidationError
 
 from fireside_agents.config import AgentsConfig
 from fireside_agents.loop import LoopCapture, LoopRequest, LoopResult
+from fireside_agents.loops._mcp_bridge import SERVER_NAME, McpBridge
 from fireside_agents.loops._shared import (
     CliRunner,
     LoopStatus,
@@ -70,7 +83,7 @@ from fireside_agents.loops._shared import (
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-    from fireside_llm import Gateway
+    from fireside_llm import Gateway, ModelSpec
 
 logger = logging.getLogger(__name__)
 
@@ -114,11 +127,17 @@ CATALOG_PATCH: dict[str, object] = {  # 值是 JSON 标量/列表：原样写回
     "apply_patch_tool_type": None,
 }
 
-#: 通知流里允许出现的条目类型；其余（命令执行、MCP、联网、看图……）出现即中断（隔离兜底）。
+#: 通知流里允许出现的条目类型；其余（命令执行、联网、看图……）出现即中断（隔离兜底）。
 ALLOWED_ITEM_TYPES = frozenset({"userMessage", "agentMessage", "reasoning", "contextCompaction"})
-
-_INPUT_KEYS = ("input_tokens", "cached_input_tokens", "cache_write_input_tokens")
-_OUTPUT_KEYS = ("output_tokens", "reasoning_output_tokens")
+#: MCP 调用条目：只有本回合工具桥里的工具放行。
+TOOL_ITEM_TYPE = "mcpToolCall"
+#: 只要配了 MCP 服务器，Codex 就附带这三个资源工具（关不掉；条目里 ``server`` 是 ``codex``）。能连上的只有
+#: 工具桥（用户的 MCP 服务器都已停用），桥上没有资源，模型拿到的是空列表。不指定服务器或指向工具桥的放行，
+#: 指向别处的照样中断。
+RESOURCE_TOOLS = frozenset({"list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"})
+_RESOURCE_SERVER = "codex"
+#: 工具桥的 MCP 服务器启动时限（秒）；中继只是接到本机端口，正常几十毫秒。
+MCP_STARTUP_TIMEOUT = 15
 
 
 def _codex_sdk() -> Any:
@@ -127,7 +146,18 @@ def _codex_sdk() -> Any:
     return openai_codex
 
 
-def _usage_of(total: Any) -> Usage | None:
+@dataclass(frozen=True)
+class _Tokens:
+    """Codex 报的 thread 累计用量。``input`` 已含 ``cached``，``output`` 已含推理。"""
+
+    input: int
+    cached: int
+    output: int
+    total: int
+
+
+def _tokens_of(usage: Any) -> _Tokens | None:  # noqa: ANN401 - SDK 的 ThreadTokenUsage 或同形状的 dict
+    total = usage.get("total") if isinstance(usage, dict) else getattr(usage, "total", None)
     if total is None:
         return None
 
@@ -135,18 +165,26 @@ def _usage_of(total: Any) -> Usage | None:
         value = total.get(key, 0) if isinstance(total, dict) else getattr(total, key, 0)
         return int(value or 0)
 
-    return Usage(
-        tokens_in=sum(take(k) for k in _INPUT_KEYS),
-        tokens_out=sum(take(k) for k in _OUTPUT_KEYS),
-        cost_unknown=True,
+    tokens_in, tokens_out = take("input_tokens"), take("output_tokens")
+    return _Tokens(
+        input=tokens_in,
+        cached=min(take("cached_input_tokens"), tokens_in),
+        output=tokens_out,
+        total=take("total_tokens") or tokens_in + tokens_out,
     )
 
 
-def _usage_reported(usage: Any) -> Usage | None:
-    if usage is None:
-        return None
-    total = usage.get("total") if isinstance(usage, dict) else getattr(usage, "total", None)
-    return _usage_of(total)
+def _priced(tokens: _Tokens, spec: ModelSpec | None) -> Usage:
+    """累计用量 → ``Usage``；目录认识该模型且价格已知时估算费用（缓存命中按缓存读取价，没有就按输入价）。"""
+    if spec is None or not spec.price_known:
+        return Usage(tokens_in=tokens.input, tokens_out=tokens.output, cost_unknown=True)
+    cache_price = spec.info.price_cache_read if spec.info and spec.info.price_cache_read is not None else spec.price_in
+    cost = (
+        cost_from_tokens(tokens.input - tokens.cached, spec.price_in)
+        + cost_from_tokens(tokens.cached, cache_price)
+        + cost_from_tokens(tokens.output, spec.price_out)
+    )
+    return Usage(tokens_in=tokens.input, tokens_out=tokens.output, cost_usd_micros=cost)
 
 
 def _value(value: object) -> str:
@@ -203,16 +241,49 @@ class _CodexTurn:
 
 @dataclass
 class _CodexObservation:
-    """一次通知流里已经观察到的终态、条目和累计用量。"""
+    """一次通知流里已经观察到的终态、条目、累计用量与模型响应数。"""
 
     completed: Any = None
     items: list[Any] = field(default_factory=list)
     usage: Any = None
+    responses: int = 0
 
 
-def _check_item_allowed(item: Any) -> None:
+@dataclass
+class _CodexRun:
+    """一次 run 跨 turn 的状态：放行的工具、实际用的模型与计价规格、已计到的累计 token。"""
+
+    gateway: Gateway
+    tools: frozenset[str]
+    model: str | None = None  # Codex 实际用的模型（thread 读回；改道后跟着换）
+    provider: str | None = None
+    spec: ModelSpec | None = None
+    tokens_seen: int = 0
+
+    def use_model(self, model: str | None, provider: str | None) -> None:
+        if not model:
+            return
+        self.model, self.provider = model, provider or self.provider
+        self.spec = self.gateway.catalog.get(f"openai:{model}") if self.provider in (None, "openai") else None
+
+
+def _bridged_call(root: Any, tools: frozenset[str]) -> bool:  # noqa: ANN401 - SDK 的 McpToolCallThreadItem
+    """MCP 调用是否只碰得到工具桥：本回合的桥上工具，或不指定服务器 / 指向工具桥的资源工具。"""
+    server, tool = getattr(root, "server", None), getattr(root, "tool", None)
+    if server == SERVER_NAME:
+        return tool in tools
+    if server != _RESOURCE_SERVER or tool not in RESOURCE_TOOLS:
+        return False
+    args = getattr(root, "arguments", None)
+    target = args.get("server") if isinstance(args, dict) else None
+    return target == SERVER_NAME or (target is None and tool != "read_mcp_resource")
+
+
+def _check_item_allowed(item: Any, tools: frozenset[str]) -> None:  # noqa: ANN401 - SDK 的 ThreadItem 或同形状对象
     root = getattr(item, "root", item)
     kind = _value(getattr(root, "type", ""))
+    if kind == TOOL_ITEM_TYPE and _bridged_call(root, tools):
+        return
     if kind and kind not in ALLOWED_ITEM_TYPES:
         raise ProviderError(
             ErrorCode.E_PROVIDER_REJECTED,
@@ -222,21 +293,32 @@ def _check_item_allowed(item: Any) -> None:
         )
 
 
-def _observe_notification(notif: Any, observation: _CodexObservation, capture: LoopCapture, dumped: list[Any]) -> None:
+def _observe_notification(
+    notif: Any,  # noqa: ANN401 - SDK 的 Notification
+    observation: _CodexObservation,
+    run: _CodexRun,
+    capture: LoopCapture,
+    dumped: list[Any],
+) -> None:
     raw = notif.payload
     payload = dump_message(raw)
     method = getattr(notif, "method", None)
     if not str(method).lower().endswith("delta"):  # 流式增量不进转录：全文在 item/completed 里（一回合上百条）
         dumped.append({"method": method, "payload": payload})
     if method in ("item/started", "item/completed") and (started := getattr(raw, "item", None)) is not None:
-        _check_item_allowed(started)
+        _check_item_allowed(started, run.tools)
+    if method == "model/rerouted":
+        run.use_model(getattr(raw, "to_model", None), run.provider)
     reported = getattr(raw, "token_usage", None)
     if reported is None and isinstance(payload, dict):
         reported = payload.get("token_usage")
-    if reported is not None:
+    if reported is not None and (tokens := _tokens_of(reported)) is not None:
         observation.usage = reported
-        if (observed := _usage_reported(reported)) is not None:
-            capture.usage = observed
+        capture.usage = _priced(tokens, run.spec)
+        if tokens.total > run.tokens_seen:  # 累计值涨了 = 又完成了一次模型响应（重复推送的同一值不计）
+            run.tokens_seen = tokens.total
+            observation.responses += 1
+            capture.requests += 1
     if method == "item/completed" and (item := getattr(raw, "item", None)) is not None:
         observation.items.append(item)
     if method == "turn/completed":
@@ -328,6 +410,23 @@ def _mcp_overrides(names: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(f"mcp_servers.{n}.enabled=false" for n in names)
 
 
+def _thread_config(bridge: McpBridge | None) -> dict[str, Any] | None:  # Codex 配置覆盖：开放的 JSON 形状
+    """工具桥 → thread 级配置里的 stdio MCP 服务器（随 ``thread/start`` 经 JSON-RPC 交给 app-server）。"""
+    if bridge is None:
+        return None
+    cmd = bridge.stdio_command()
+    server = {
+        "command": cmd.command,
+        "args": list(cmd.args),
+        "env": dict(cmd.env),
+        "enabled": True,
+        "enabled_tools": sorted(bridge.tools),
+        "default_tools_approval_mode": "approve",
+        "startup_timeout_sec": MCP_STARTUP_TIMEOUT,
+    }
+    return {"mcp_servers": {SERVER_NAME: server}}
+
+
 async def probe_auth(gateway: Gateway, *, cli: CliRunner = run_cli) -> LoopStatus:
     """能不能跑（设置页）：配了 openai 密钥 → 用密钥（另起临时配置）；否则看本机 Codex 是否已登录。"""
     if gateway.secrets.get("openai"):
@@ -376,7 +475,7 @@ class CodexLoop:
         self._client_factory = client_factory or _default_client
         self._cli = cli or _codex_cli
 
-    async def _launch(self, scratch: str, api_key: str | None) -> CodexLaunch:
+    async def _launch(self, scratch: str, api_key: str | None, *, with_tools: bool) -> CodexLaunch:
         """隔离的启动参数：有密钥 → 空的临时 ``CODEX_HOME``；否则沿用本机登录并逐个停用其 MCP 服务器。
         两种情况都换上改写过的模型目录。"""
         cwd = f"{scratch}/cwd"
@@ -387,7 +486,15 @@ class CodexLoop:
         if api_key:
             env = {"CODEX_HOME": f"{scratch}/home", "OPENAI_API_KEY": api_key}
         else:
-            mcp = _mcp_overrides(_mcp_names(await self._cli(env, cwd, ("mcp", "list", "--json"))))
+            names = _mcp_names(await self._cli(env, cwd, ("mcp", "list", "--json")))
+            if with_tools and SERVER_NAME in names:
+                raise ProviderError(
+                    ErrorCode.E_PROVIDER_UNAVAILABLE,
+                    f"本机 Codex 配置里已有叫 {SERVER_NAME} 的 MCP 服务器，会和角色工具冲突；"
+                    "请改名或为 Fireside 配置 openai 密钥",
+                    provider="codex",
+                )
+            mcp = _mcp_overrides(names)
         catalog = _patched_catalog(await self._cli(env, cwd, ("debug", "models")))
         await asyncio.to_thread(_write_text, catalog_path, catalog)
         overrides = (*ISOLATION_OVERRIDES, *mcp, f"model_catalog_json={json.dumps(catalog_path)}")
@@ -396,12 +503,10 @@ class CodexLoop:
     async def run[OutT: BaseModel](self, request: LoopRequest[OutT], capture: LoopCapture) -> LoopResult[OutT]:
         check_guards(request.purpose)
         model = model_for(request.ctx.model_override, "openai", "Codex")
-        if request.tools:
-            logger.warning(
-                "codex loop has no tool binding; dropping %d tool(s) for %s", len(request.tools), request.name
-            )
         schema = _strict_schema(request.output_type.model_json_schema())
         api_key = self.gateway.secrets.get("openai")
+        run = _CodexRun(self.gateway, frozenset(t.name for t in request.tools))
+        run.use_model(model, None)
 
         watch = Stopwatch()
         dumped: list[Any] = []
@@ -411,8 +516,12 @@ class CodexLoop:
         result: _CodexTurn | None = None
         scratch: str = await asyncio.to_thread(_scratch_dir)
         try:
-            launch = await self._launch(scratch, api_key)
-            async with self._client_factory(launch) as client:
+            async with contextlib.AsyncExitStack() as stack:  # 退出时先停 app-server，再关工具桥
+                bridge = (
+                    await stack.enter_async_context(McpBridge(request.tools, request.deps)) if request.tools else None
+                )
+                launch = await self._launch(scratch, api_key, with_tools=bridge is not None)
+                client = await stack.enter_async_context(self._client_factory(launch))
                 if api_key:
                     await client.login_api_key(api_key)
                 request.deps.check_cancel()
@@ -423,8 +532,10 @@ class CodexLoop:
                     sandbox=_codex_sdk().Sandbox.read_only,
                     approval_mode=_codex_sdk().ApprovalMode.deny_all,
                     ephemeral=True,
+                    config=_thread_config(bridge),
                 )
-                result = await self._turn(thread, request, schema, capture, dumped)
+                await self._read_model(thread, run)
+                result = await self._turn(thread, request, schema, run, capture, dumped)
                 self._check_result(result, request.purpose)
                 try:
                     output = self._parse(result, request.output_type)
@@ -435,6 +546,7 @@ class CodexLoop:
                         thread,
                         request,
                         schema,
+                        run,
                         capture,
                         dumped,
                         prompt=f"刚才的输出不合规：{exc}\n请只输出符合要求的 JSON 对象，不要包裹代码块。",
@@ -443,7 +555,9 @@ class CodexLoop:
                     try:
                         output = self._parse(result, request.output_type)
                     except (ValueError, PydanticValidationError) as exc2:
-                        raise output_invalid("codex", model or "", request.purpose, [str(exc), str(exc2)]) from exc2
+                        raise output_invalid("codex", run.model or "", request.purpose, [str(exc), str(exc2)]) from exc2
+                if bridge is not None and not bridge.listed.is_set():
+                    logger.warning("codex never listed the bridged tools for %s; it ran without them", request.name)
                 outcome = "repaired" if repaired else "ok"
         finally:
             await asyncio.to_thread(shutil.rmtree, scratch, True)
@@ -453,11 +567,12 @@ class CodexLoop:
                     if isinstance(exc, DomainError) and exc.code in (ErrorCode.E_CANCELLED, ErrorCode.E_INTERRUPTED)
                     else "failed"
                 )
+            used = run.model or "codex"
             observed_usage = capture.usage
             if observed_usage is not None:
                 capture.usage = replace(
                     observed_usage,
-                    model=model or "codex",
+                    model=used,
                     latency_ms=watch.ms(result.duration_ms if result is not None else None),
                 )
             capture.messages_json = (
@@ -468,7 +583,7 @@ class CodexLoop:
                 purpose=request.purpose,
                 ctx=request.ctx,
                 provider="codex",
-                model=model or "codex",
+                model=used,
                 outcome=outcome,
                 usage=capture.usage,
             )
@@ -479,11 +594,22 @@ class CodexLoop:
         )
 
     # ------------------------------------------------------------ 回合
+    async def _read_model(self, thread: Any, run: _CodexRun) -> None:  # noqa: ANN401 - SDK 的 AsyncThread
+        """Codex 实际用的模型（没指定时由它自选）；读不到就按指定的记。"""
+        try:
+            info = await thread.read()
+        except Exception:  # noqa: BLE001 - 只为记账，读不到不影响回合
+            logger.debug("could not read the codex thread", exc_info=True)
+            return
+        started = getattr(info, "thread", None)
+        run.use_model(getattr(started, "model", None), getattr(started, "model_provider", None))
+
     async def _turn(
         self,
-        thread: Any,
+        thread: Any,  # noqa: ANN401 - SDK 的 AsyncThread
         request: LoopRequest[Any],
         schema: dict[str, Any],
+        run: _CodexRun,
         capture: LoopCapture,
         dumped: list[Any],
         *,
@@ -492,13 +618,12 @@ class CodexLoop:
         """跑一个 turn：单次消费公开通知流，同时做取消、转录、用量与结果收集。"""
         request.deps.check_cancel()
         handle = await thread.turn(prompt if prompt is not None else request.prompt, output_schema=schema)
-        capture.requests += 1
         stream: AsyncIterator[Any] = handle.stream()
         observation = _CodexObservation()
         try:
             async for notif in stream:
                 request.deps.check_cancel()
-                _observe_notification(notif, observation, capture, dumped)
+                _observe_notification(notif, observation, run, capture, dumped)
         except BaseException:
             interrupt = getattr(handle, "interrupt", None)
             if interrupt is not None:
@@ -507,6 +632,9 @@ class CodexLoop:
                 except Exception:  # noqa: BLE001 - 中断失败不掩盖原始异常
                     logger.warning("codex interrupt failed", exc_info=True)
             raise
+        finally:
+            if observation.responses == 0:  # 没报用量的 turn 也至少发过一次请求
+                capture.requests += 1
         completed = observation.completed
         if completed is None:
             raise RuntimeError("codex turn completed event not received")
@@ -514,7 +642,7 @@ class CodexLoop:
         if not items:
             items = list(getattr(completed, "items", ()) or ())
             for item in items:
-                _check_item_allowed(item)
+                _check_item_allowed(item, run.tools)
         return _CodexTurn(
             status=getattr(completed, "status", "failed"),
             error=getattr(completed, "error", None),
@@ -554,4 +682,13 @@ def _make_dirs(*paths: str) -> None:
         os.makedirs(p, mode=0o700, exist_ok=True)
 
 
-__all__ = ["ALLOWED_ITEM_TYPES", "CATALOG_PATCH", "ISOLATION_OVERRIDES", "CodexLaunch", "CodexLoop", "probe_auth"]
+__all__ = [
+    "ALLOWED_ITEM_TYPES",
+    "CATALOG_PATCH",
+    "ISOLATION_OVERRIDES",
+    "RESOURCE_TOOLS",
+    "TOOL_ITEM_TYPE",
+    "CodexLaunch",
+    "CodexLoop",
+    "probe_auth",
+]
