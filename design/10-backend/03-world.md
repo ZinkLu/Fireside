@@ -317,7 +317,7 @@ sequenceDiagram
   W->>R: add(Fact layer=world, provenance=handwritten/driver)
   W->>B: FactCreated（事务提交后派发）
   API-->>UI: 201 Fact
-  B-->>UI: SSE fact.created（角色视图按 knowledge 过滤）
+  B-->>UI: 推送 fact.created（角色视图按 knowledge 过滤）
 ```
 
 ### 5.2 生效设定查询（server 解析分支）

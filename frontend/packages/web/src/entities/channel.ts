@@ -124,7 +124,7 @@ export function useChannelUsage(channelId: string, enabled: boolean, actId?: str
     enabled,
   });
 }
-/** 由 SSE 写入的本地状态 */
+/** 由实时推送写入的本地状态 */
 export function useAwaiting() {
   const { channelId, asSeat } = useChannelScope();
   return useQuery<AwaitingState | null>({ queryKey: qk.awaiting(channelId, asSeat), queryFn: () => null, staleTime: Infinity, gcTime: Infinity });

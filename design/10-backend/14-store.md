@@ -119,7 +119,7 @@ PRAGMA journal_mode = WAL;  PRAGMA synchronous = NORMAL;  PRAGMA foreign_keys = 
 PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY;   PRAGMA recursive_triggers = ON;
 ```
 
-写事务一律 `BEGIN IMMEDIATE`（AC-STO-05：避免读→写锁升级导致 `SQLITE_BUSY` 死锁）；只读路径不开事务（逐语句自动提交，语义同 Postgres 的 READ COMMITTED）。理由：WAL 下 `BEGIN DEFERRED` 在首条 SELECT 时钉住快照，长寿命任务（SSE 广播器、推演、连推）在会话结束前看不到其他任务的提交。
+写事务一律 `BEGIN IMMEDIATE`（AC-STO-05：避免读→写锁升级导致 `SQLITE_BUSY` 死锁）；只读路径不开事务（逐语句自动提交，语义同 Postgres 的 READ COMMITTED）。理由：WAL 下 `BEGIN DEFERRED` 在首条 SELECT 时钉住快照，长寿命任务（实时广播器与连接、推演、连推）在会话结束前看不到其他任务的提交。
 
 ### 4.2 通用约定
 

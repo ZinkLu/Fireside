@@ -377,7 +377,7 @@ sequenceDiagram
   RH->>CU: MaterializeAdopted(repos, a)
   CU-->>RH: facts[], terminations[]（或 E_VALIDATION：待物化集合内部矛盾）
   RH->>TL: status=committed, tip 前移
-  Note over API: 提交后派发 ActCommitted / FactCreated / FactTerminated → SSE
+  Note over API: 提交后派发 ActCommitted / FactCreated / FactTerminated → 推送
 ```
 
 ### 5.3 无草稿时捡回设定（D-014）

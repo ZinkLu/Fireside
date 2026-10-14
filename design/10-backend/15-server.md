@@ -1,33 +1,33 @@
-# 15 · fireside-server（HTTP API、SSE、后台任务、静态托管）
+# 15 · fireside-server（HTTP API、实时连接、后台任务、静态托管）
 
 ## 1. 职责与边界
 
-`fireside-server` 是唯一的进程入口适配器：把 `30-contracts/` 的 REST / SSE 契约落成 FastAPI 应用，把所有领域包的应用服务装配成一个可运行的进程（组合根），并承载 D-001 决定的"单进程内后台任务执行器"。
+`fireside-server` 是唯一的进程入口适配器：把 `30-contracts/` 的 REST / 实时连接契约落成 FastAPI 应用，把所有领域包的应用服务装配成一个可运行的进程（组合根），并承载 D-001 决定的"单进程内后台任务执行器"。
 
 | 做 | 不做 |
 |---|---|
 | 应用工厂 `create_app(settings)` 与 DI 容器（组合根） | 任何领域规则：前置条件、可见性、归属层判定都在领域包 |
-| 12 组 router（对应 `01-rest-api.md` 的 12 节）+ 静态托管 + 世界 / 剧本两类 SSE 流 | 前端过滤可见性（A9 / D-015）：server 只把 `ViewContext.effective_seat` 传给用例 |
+| 12 组 router（对应 `01-rest-api.md` 的 12 节）+ 静态托管 + 一条多路复用的实时连接（`/api/v1/ws`，D-067） | 前端过滤可见性（A9 / D-015）：server 只把 `ViewContext.effective_seat` 传给用例 |
 | DTO 层：领域实体 ↔ 契约形状；`capabilities.blockers` 与 409 同源 | 直接访问数据库：一律通过 `fireside_store` 的仓储与 `@transaction` |
 | problem+json 异常处理器（`HTTP_STATUS_BY_CODE` 来自 kernel） | 调用提供方 SDK（V-9a）：一律经 `fireside_llm.Gateway` |
 | `TaskRunner`：asyncio 任务注册、每分支锁、取消、崩溃恢复入口 | 消息队列 / 多进程 worker（D-001 否决） |
-| `Broadcaster`：领域事件 → SSE 线格式，按订阅者视角过滤，环形缓冲补发 | — |
+| `Broadcaster`：领域事件 → 帧，按订阅者视角过滤，环形缓冲补发；`Connection`：一条 WebSocket 上的认证、订阅与发送；`ReplyRegistry`：创作助手回复的后台任务 | — |
 | **组合用例**（`composition/`）：跨同层领域包且无天然归属者的编排（建剧本、装示例、开幕带提醒） | 把这类编排塞进某个领域包（会制造反向依赖） |
 | 设置端点、鉴权、上传 / 下载、请求日志、`X-LLM-Calls` | CORS（同源 SPA，缺省关闭） |
 
-守护的不变式：INV-1（`as_seat` 服务端裁决、SSE 按受众过滤）、INV-6（TaskRunner 的回滚钩子与恢复入口只调用用例，不越过它们改数据）、INV-8（OpenAPI 字段名扫描 AC-SRV-06）、INV-9（`X-LLM-Calls`、日志脱敏）。
+守护的不变式：INV-1（`as_seat` 服务端裁决、实时推送按受众过滤）、INV-6（TaskRunner 的回滚钩子与恢复入口只调用用例，不越过它们改数据）、INV-8（OpenAPI 字段名扫描 AC-SRV-06）、INV-9（`X-LLM-Calls`、日志脱敏）。
 
 ## 2. 资源模型（server 无领域实体，只有基础设施对象与 DTO）
 
 | 对象 | 字段 | 说明 |
 |---|---|---|
-| `ServerSettings` | `bind`(默认 `127.0.0.1`) `port`(8000) `token: str?` `static_dir` `max_upload_mb`(20，导入) `media_max_upload_mb`(50，素材；来自 `config.section("media")`) `debug` `sse: {ring_size: 500, ring_ttl_s: 600, heartbeat_s: 20, queue_max: 256}` `tasks: {shutdown_grace_s: 5}` | 从 `config.section("server")` 构造（kernel §4.8）；`bind != loopback ∧ token is None` → 启动拒绝（AC-ACC-01） |
+| `ServerSettings` | `bind`(默认 `127.0.0.1`) `port`(8000) `token: str?` `static_dir` `max_upload_mb`(20，导入) `media_max_upload_mb`(50，素材；来自 `config.section("media")`) `debug` `realtime: {ring_size: 500, ring_ttl_s: 600, heartbeat_s: 20, queue_max: 256, auth_timeout_s: 10, max_subscriptions: 32, allowed_origins: []}` `tasks: {shutdown_grace_s: 5}` | 从 `config.section("server")` 构造（kernel §4.8）；`bind != loopback ∧ token is None` → 启动拒绝（AC-ACC-01） |
 | `ViewContext` | `principal: Principal` `is_author: bool` `effective_seat_id: SeatId?` `effective_entity_id: EntityId?` `channel_id?` | 每请求一个；`fireside_access` 的 `ResolveView` 用例产出（见 §4.3） |
 | `Capabilities` | `can_run` `can_commit` `can_redo` `blockers: list[ErrorCode]` | 由 rehearsal 的 `ActPreconditions.check(act_id) -> list[DomainError]` 派生；**同一函数**在 `commit/runs/redo` 用例执行时抛出第一条（AC-SRV-02） |
 | `Problem` | `type` `title` `status` `detail` `code` `errors?` `trace_id` | RFC 9457；`type = "https://fireside.dev/errors/<code>"` |
-| `SseFrame` | `id: str(ULID)` `channel_id \| world_id` `name` `payload` `visibility: VisibilityRule` `ts` `reducer?` | `reducer` 为角色视图裁剪 payload 的函数（如 `run.started` 去掉 `plan`） |
-| `VisibilityRule` | `Everyone` `AuthorOnly` `Audience(seat_ids)` `SeatOrAuthor(seat_id)` `MembersOrAuthor(seat_ids)` `Knowledge(scope, known_by_entity_ids)` | 与 `02-sse-events.md` 的"as_seat 过滤"列一一对应 |
-| `Subscriber` | `id` `topic: ("channel", id) \| ("world", id)` `view: ViewContext` `queue: asyncio.Queue[SseFrame](maxsize=queue_max)` `last_sent_id` | 一条 SSE 连接 |
+| `Frame` | `id: str(ULID，frm_；不进缓冲的帧为空)` `topic` `name` `payload` `visibility: VisibilityRule` `ts` `reducer?` | `reducer` 为角色视图裁剪 payload 的函数（如 `run.started` 去掉 `plan`） |
+| `VisibilityRule` | `Everyone` `AuthorOnly` `Audience(seat_ids)` `SeatOrAuthor(seat_id)` `MembersOrAuthor(seat_ids)` `Knowledge(scope, known_by_entity_ids)` | 与 `02-realtime.md` 的"角色视图过滤"列一一对应 |
+| `Subscription` | `key`（连接内订阅号）`topic: ("channel" \| "world" \| "authoring", id)` `view: Viewer` `sink: FrameSink`（所属连接） | 一个订阅；一条连接可有多个 |
 | `TaskHandle` | `task_id` `kind: run \| summary \| advance \| export \| import \| fold \| generation` `lock_key: str?`（如 `branch:<id>`；素材生成不加锁，靠 `media.max_active_generations` 限流） `status` `ref_id?`（Run / ExportJob / ImportJob 的 id） `error?` `started_at` | 进程内注册表项；**不落库**，落库状态在各自资源上（Run.status 等） |
 | `TaskResource`（DTO） | `task_id` `kind` `status: queued \| running \| succeeded \| failed \| cancelled` `ref: {type, id}?` `progress?` `error?` | 契约 `GET /tasks/{id}` 的响应形态（`01-rest-api.md §1`） |
 
@@ -55,7 +55,7 @@
 
 ### 3.2 提供
 
-- HTTP 表面（`/api/v1/**`、`/`、`/assets/**`）与两类 SSE 流。
+- HTTP 表面（`/api/v1/**`、`/`、`/assets/**`）与实时连接 `/api/v1/ws`。
 - `TaskRunner` 与 `Broadcaster` 的 Python 接口，供 `fireside_cli`（`serve`、`demo`、`bench`）在同一进程内复用。
 - `openapi_document(app) -> dict`（供 `fireside openapi export` 与 AC-SRV-06 扫描）。
 
@@ -68,12 +68,16 @@ fireside_server/
 ├── container.py      Container：组合根（§4.1）
 ├── composition/      CreateChannelWithTimeline · InstallSample · OpenActWithReminders · CommitActAndRefresh(可选)
 ├── routers/          health.py worlds.py facts.py channels.py timeline.py acts.py subchannels.py curation.py
-│                     insight.py transfer.py(导出/导入) media.py(素材/绑定/画风/生成) settings.py access.py tasks.py stream.py static.py
+│                     insight.py transfer.py(导出/导入) media.py(素材/绑定/画风/生成) settings.py access.py tasks.py realtime.py static.py
 ├── dto/              models.py（pydantic v2）· mappers.py（实体→DTO，接收 ViewContext）· capabilities.py
 ├── problems.py       异常处理器；DomainError → Problem；未捕获异常 → E_INTERNAL
 ├── view_context.py   依赖：get_view(request, as_seat, channel_id) → ViewContext
 ├── auth.py           回环判定 / Bearer 校验 / guest session 解析
-├── sse/              broadcaster.py · mapping.py（领域事件→SseFrame）· filters.py · ring_buffer.py · coalesce.py
+├── broadcaster.py    话题环形缓冲、可见性（allows）、订阅登记与补发
+├── frame_mapping.py  领域事件 → 帧（FrameMapper）
+├── realtime.py       WebSocket 连接：来源校验、认证、订阅、写任务
+├── realtime_protocol.py  消息模型（并入 OpenAPI components）
+├── authoring_replies.py  创作助手回复的后台任务与内存状态
 ├── tasks/            runner.py · registry.py · recovery.py
 ├── middleware/       trace.py · request_log.py · llm_calls.py · upload_limit.py（按路由前缀取 max_upload_mb 或 media_max_upload_mb）
 ├── openapi.py        operationId 规范、tags、links、导出
@@ -97,7 +101,7 @@ Container(settings, config, *, overrides={})
   c.bind(...)                        # 其余端口 → 实现（配置段、网关、探针、Agent、钩子），实现一律在绑定工厂里局部 import
   # Service 按需由容器构造：路由 `svc: XService = Depends(x_service)`，`async with write(c): await svc.use_case(...)`（只读用 read(c)）
   # RunExecutor / AdvanceExecutor 也是 Service（字段注入），分步开短写事务；模型调用在事务外
-  runner = TaskRunner(settings.tasks, bus)   broadcaster = Broadcaster(settings.sse, bus, services.channel.screen_query)
+  runner = TaskRunner(settings.tasks, bus)   broadcaster = Broadcaster(settings.realtime, bus, services.channel.screen_query)
 ```
 
 - `overrides`（`{类型: 实例}`）允许测试注入 `FrozenClock`、`TestProvider`、临时文件库（`Database(tmp_path / ...)`；异步多连接下不用内存库），在缺省绑定之后覆盖。
@@ -155,27 +159,37 @@ def on_domain_error(req, exc): status = HTTP_STATUS_BY_CODE[exc.code]; return JS
 
 `details` 经 `Redactor` 过滤后放入 `Problem.detail`。`T-SRV-01`：枚举 `ErrorCode` 全部成员，构造 `DomainError` 抛出，断言状态码与 `04-errors.md` 表一致。
 
-### 4.7 SSE `Broadcaster`
+### 4.7 实时推送：`Broadcaster` 与 `Connection`
+
+一个浏览器标签页一条 WebSocket（`/api/v1/ws`，D-067），多路复用剧本、世界与创作助手话题；契约见 `30-contracts/02-realtime.md`。广播器与传输无关，连接负责认证、订阅与发送。
 
 ```
-Broadcaster
+Broadcaster                                    # broadcaster.py
   ring: dict[topic, RingBuffer(maxlen=500, ttl=600s)]
-  subs: dict[topic, set[Subscriber]]
-  on_domain_event(evt):                       # EventBus 订阅；事务提交后被调用
-      for frame in mapping.to_frames(evt):    # 一个领域事件可映射为 0..n 帧、0..n 个 topic
-          frame.id = new_id("sse"); ring[frame.topic].append(frame)
-          for sub in subs[frame.topic]:
-              if filters.allows(frame.visibility, sub.view): put_nowait(sub, frame.reduced_for(sub.view))
-  put_nowait: queue 满 → 关闭该订阅（背压；客户端会带 Last-Event-ID 重连）
-  subscribe(topic, view, last_event_id) -> AsyncIterator[bytes]:
-      if last_event_id: for frame in ring.after(last_event_id): yield if allows   # 至少一次
-      else if last_event_id 不在缓冲: yield stream.resync{reason: evicted}        # 02-sse-events.md；服务重启后首连 reason=restarted
-      loop: frame = await queue.get() with timeout heartbeat_s → 超时 yield heartbeat{}
+  subs: dict[topic, set[Subscription]]
+  on_domain_event(evt): inbox.put(evt)        # EventBus 订阅；事务提交后被调用；单个工作任务按序映射
+  worker: for spec in FrameMapper.map(evt):   # 一个领域事件可映射为 0..n 帧、0..n 个 topic
+      emit(spec.topic, name, data, vis, reducer, durable=True)
+  emit: frame.id = new_id("frm") if durable else ""；durable 才进 ring
+        for sub in subs[topic] if allows(vis, sub.view): sub.sink.loop.call_soon_threadsafe(sub.sink.push, sub, frame)
+  attach(sub, cursor) -> Backlog:             # 登记与取缓冲在同一把锁里：补发与实时帧不重复
+      cursor 为空 → 无补发；cursor 在 ring → frames after；否则 resync(evicted | restarted)
+  detach(sub)
+
+Connection（一条 WebSocket）                   # realtime.py
+  run: Origin 校验（同源或 allowed_origins，否则 4403）→ 第一条 auth（deps.authenticate，失败 4401）→ ready{boot_id}
+  read loop: subscribe → 裁决视角（view_for）→ attach → subscribed、补发帧或 resync；authoring 话题另发 reply.snapshot
+             unsubscribe → detach；authoring.send / authoring.cancel → ReplyRegistry
+             每条消息处理完 close_current_session()（长连接不占数据库会话）
+  write task: queue(maxsize=queue_max) → 按订阅视角 frame.render(view) → send；空闲 heartbeat_s 发 heartbeat
+              队列满 → 清空并以 1013 关闭（客户端带游标重连）
 ```
 
-领域事件 → 帧 → 可见性（与 `02-sse-events.md` 逐行对应）：
+创作助手回复（`authoring_replies.ReplyRegistry`）：`authoring.send` 经 `TaskRunner` 在后台跑 `prepare_reply → 写事务 save_reply`，与连接解耦；进度帧发到 `("authoring", session_id)`，`reply.answer` 不进缓冲（`durable=False`），其余进；回复状态在内存保留 `ring_ttl_s`，供订阅快照与 `GET /authoring/sessions/{id}` 的 `latest_reply` 重读；同一个 `reply_id` 只生成一次，同一段对话同时只跑一条。
 
-| 领域事件 | SSE | topic | VisibilityRule / 裁剪 |
+领域事件 → 帧 → 可见性（与 `02-realtime.md` 逐行对应）：
+
+| 领域事件 | 事件名 | topic | VisibilityRule / 裁剪 |
 |---|---|---|---|
 | ActOpened / SummaryReady / CandidateDecided / ConflictResolved / BranchCreated / ReminderRaised | `act.opened` … `reminder.raised` | channel | `AuthorOnly` |
 | ActCommitted / ActDiscarded / CanonChanged / SeatChanged | 对应名 | channel | `Everyone` |
@@ -189,7 +203,8 @@ Broadcaster
 | UsageRecorded | `usage.updated` | channel | `AuthorOnly`；`coalesce.py` 按 channel 合并 ≤ 1 帧/秒，payload 为三级聚合 |
 | ExportReady | `export.ready` | script→channel，module→world | `AuthorOnly` |
 | ImportProgressed | `import.progress` | world | `AuthorOnly` |
-| （定时器） | `heartbeat` | 每个订阅 | `Everyone` |
+| VoiceLinesChanged | `voice.changed` | channel | `Audience`（各记录受众的并集）；角色视图 `reducer` 只留自己在受众里的记录 id |
+| （回复后台任务直接发） | `reply.status` / `reply.answer` / `reply.complete` / `reply.error` | authoring | `AuthorOnly` |
 
 `filters.allows(rule, view)`：`Everyone→True`；`AuthorOnly→view.is_author`；`Audience(s)→view.is_author or view.effective_seat_id in s`；`SeatOrAuthor(x)→view.is_author or view.effective_seat_id == x`；`MembersOrAuthor(s)→同 Audience`；`Knowledge(k)→view.is_author or k.scope==common or view.effective_entity_id in k.known_by`。**这是 INV-1 在推送侧的唯一判定点**，单元测试穷举 6 规则 × 3 视图（T-SRV-05）。
 
@@ -267,26 +282,29 @@ sequenceDiagram
   D-->>B: 200 {acts:[{act(裁剪 direction), events}]}  X-LLM-Calls: 0
 ```
 
-### 5.2 SSE 订阅、过滤与补发
+### 5.2 实时订阅、过滤与补发
 
 ```mermaid
 sequenceDiagram
   autonumber
   participant B as 浏览器
-  participant S as routers.stream
+  participant C as realtime.Connection
   participant BR as Broadcaster
   participant Bus as InProcessEventBus
   participant UC as 用例(事务内 collect)
-  B->>S: GET /channels/c1/stream?as_seat=seat_z  (Last-Event-ID: sse_01H…)
-  S->>BR: subscribe(("channel",c1), view, last_id)
-  BR-->>B: 补发 ring.after(last_id) 中 allows(view) 的帧
+  B->>C: WebSocket /api/v1/ws（Origin 同源）
+  B->>C: {type: auth, token}
+  C-->>B: {type: ready, boot_id}
+  B->>C: {type: subscribe, sub: s1, topic: channel c1, as_seat: seat_z, cursor: frm_01H…}
+  C->>BR: view_for → attach(sub, cursor)
+  C-->>B: subscribed · 补发 ring.after(cursor) 中 allows(view) 的帧（游标不在缓冲 → resync）
   UC->>Bus: publish([EventAppended(audience={seat_z,seat_w,driver})])  ← 最外层事务提交后
-  Bus->>BR: on_domain_event
-  BR->>BR: to_frames → Audience(...) ; allows(view)=true
-  BR-->>B: event: event.appended  id: sse_… data: {...}
+  Bus->>BR: on_domain_event → FrameMapper
+  BR->>BR: Audience(...) ; allows(view)=true → sink.push
+  C-->>B: {type: event, sub: s1, id: frm_…, event: event.appended, data: {...}}
   UC->>Bus: publish([SummaryReady])
   BR->>BR: AuthorOnly ; allows(view)=false → 不推
-  Note over BR,B: 20s 无帧 → heartbeat
+  Note over C,B: 20s 无消息 → heartbeat；客户端 45s 没收到任何消息即重连
 ```
 
 ### 5.3 长任务生命周期（开跑 → 取消 / 崩溃）
@@ -320,7 +338,7 @@ sequenceDiagram
   R->>U: 块结束 → COMMIT → publish([ChannelCreated?, BranchCreated])
 ```
 
-（`ChannelCreated` 是进程内领域通知，已列入 `05-cross-cutting.md §4`；对外 SSE 清单以 `30-contracts/02-sse-events.md` 为准。）
+（`ChannelCreated` 是进程内领域通知，已列入 `05-cross-cutting.md §4`；对外事件清单以 `30-contracts/02-realtime.md` 为准。）
 
 ## 6. 失败与边界情况
 
@@ -329,8 +347,8 @@ sequenceDiagram
 | 提供方在 run 中途不可达 | 用例抛 `ProviderError` → runner `on_failure` 回滚 → `run.failed{error: E_PROVIDER_UNAVAILABLE}`；HTTP 层不涉及（任务已 202） |
 | 同分支重复开跑 | 用例查库 `E_RUN_ACTIVE`（第一道）；竟态下 runner 锁再拦一次（第二道）；两者返回同一错误码 |
 | SQLite `database is locked` 超过 `busy_timeout` | 抛 `E_INTERNAL`（503 不合适：不是提供方问题）；日志记 `trace_id`；`store` 负责 `BEGIN IMMEDIATE` 与 busy_timeout，server 不重试 |
-| 慢 SSE 消费者 | 队列满即关闭连接；客户端带 `Last-Event-ID` 重连补发 |
-| `Last-Event-ID` 已被环形缓冲淘汰或服务已重启 | 首帧发送 `stream.resync {reason: evicted \| restarted}`（`02-sse-events.md`），前端据此整体失效并重拉 |
+| 慢的实时连接 | 待发消息超过 `queue_max` 即以 1013 关闭；客户端带各订阅的游标重连补发 |
+| 订阅游标已被环形缓冲淘汰或服务已重启 | 订阅确认后发送 `resync {reason: evicted \| restarted}`（`02-realtime.md`），前端据此整体失效并重拉 |
 | 上传超限 / 类型不在白名单 | 413 / 400，`code=E_VALIDATION`；PDF 在策略关闭时由 import 用例抛 `E_IMPORT_POLICY`（403） |
 | `as_seat` 不属于该 channel | `E_NOT_FOUND`（不泄露席位存在性）；guest 的越权读 → `E_VISIBILITY_DENIED` |
 | 角色视图调用作者专属写端点 | `E_VISIBILITY_DENIED` |
@@ -352,7 +370,7 @@ sequenceDiagram
 | T-SRV-04 | I | 角色视图 `GET /acts/{id}`：`direction/summary/candidates/conflicts/reminders` 为空；`GET /channels/{id}/screen?as_seat` 只含受众事件（AC-ACC-02） |
 | T-SRV-05 | U | `filters.allows` 6 规则 × {author, 成员席位, 非成员席位} 穷举 |
 | T-SRV-06 | S | OpenAPI 字段名扫描（AC-SRV-06） |
-| T-SRV-07 | I | SSE：断开后携 `Last-Event-ID` 重连，收到缺失帧且顺序正确；`as_seat` 订阅不收 `summary.ready`（AC-SRV-03） |
+| T-SRV-07 | I | 实时连接：断开后带游标重新订阅，收到缺失帧且顺序正确；未知游标回 `resync`；`as_seat` 订阅不收私聊与作者专属帧；跨站来源 4403、错误口令 4401（AC-SRV-03，`test_realtime.py`） |
 | T-SRV-08 | I | 队列满触发断开；重连后可恢复 |
 | T-SRV-09 | I | `usage.updated` 1 秒内 10 次账本写入合并为 ≤ 1 帧 |
 | T-SRV-10 | I | 长任务：`POST runs` 202；`cancel` 后 run `cancelled` 且事件已回滚；`GET /tasks/{id}` 对 summary 任务返回状态（AC-SRV-05） |
@@ -372,4 +390,4 @@ Container 在迁移和素材临时目录清理之前取得规范化数据库路�
 
 作品 REST 使用 `PublicationService`，独立 `PublicationArtifactStore` 指向 `home/publications`；`SnapshotWorkInstaller` 复用模组导入、重建历史事件/受众/设定与素材映射，并创建独立版本线的下一幕草稿。新草稿有可编辑的空指令且没有预先总结。全部作品端点要求作者视角，公开阅读与完整取用资料分开；详情见[本地作品契约](../30-contracts/05-publications.md)。
 
-角色收到素材 SSE 前，mapper 按对应世界的剧本、分支血统、已知设定和素材可见性计算；不可见素材不通知，绑定变更只携带该角色有权看到的旧/新绑定 id，内容不含秘密知晓范围。作者仍可接收完整素材状态事件。
+角色收到素材推送前，mapper 按对应世界的剧本、分支血统、已知设定和素材可见性计算；不可见素材不通知，绑定变更只携带该角色有权看到的旧/新绑定 id，内容不含秘密知晓范围。作者仍可接收完整素材状态事件。

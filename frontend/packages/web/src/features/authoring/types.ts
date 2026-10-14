@@ -1,4 +1,4 @@
-import type { AgentLoopName, CharacterProfile, EntityKind } from "@fireside/api-client";
+import type { AgentLoopName, AuthoringReplyState, CharacterProfile, EntityKind } from "@fireside/api-client";
 
 export interface AuthoringCitation {
   kind: "entity" | "fact" | "world" | "web" | "document" | "story";
@@ -59,6 +59,8 @@ export interface AuthoringDetail {
   session: AuthoringSession;
   messages: AuthoringMessage[];
   proposals: AuthoringProposal[];
+  /** 最近一次后台回复（服务端内存里保留约十分钟）：刷新后据此接上仍在生成的回复。 */
+  latest_reply?: AuthoringReplyState | null;
 }
 export interface AuthoringReply {
   session: AuthoringSession;

@@ -26,10 +26,10 @@
 
 `kernel.events.EventBus`：同步、进程内、按类型订阅。用途：
 - `store` 事务提交后发布（outbox 模式简化版：事务内收集，提交后 dispatch）；
-- `server` 的 SSE 广播器订阅并转成 `30-contracts/02-sse-events.md` 的线格式；
+- `server` 的实时广播器订阅并转成 `30-contracts/02-realtime.md` 的线格式；
 - `insight` 订阅 `ActCommitted` 预热派生缓存（可选）。
 
-事件清单（领域事件名 = SSE 事件名的服务端源头）：`ChannelCreated` `ActOpened` `ActCommitted` `ActDiscarded` `RunStarted` `RunProgressed` `RunAwaitingHuman` `RunSucceeded` `RunFailed` `RunCancelled` `EventAppended` `SubChannelOpened` `SubChannelClosed` `SummaryReady` `CandidateDecided` `ConflictResolved` `FactCreated` `FactTerminated` `BranchCreated` `BranchUpdated` `CanonChanged` `ReminderRaised` `UsageRecorded` `ExportReady` `ImportProgressed` `SeatChanged` `MediaAssetCreated` `MediaAssetArchived` `MediaBindingChanged` `GenerationProgressed` `GenerationSucceeded` `GenerationFailed`（后六个是世界级事件，走 `GET /worlds/{id}/stream`）。
+事件清单（领域事件名 = 实时事件名的服务端源头）：`ChannelCreated` `ActOpened` `ActCommitted` `ActDiscarded` `RunStarted` `RunProgressed` `RunAwaitingHuman` `RunSucceeded` `RunFailed` `RunCancelled` `EventAppended` `SubChannelOpened` `SubChannelClosed` `SummaryReady` `CandidateDecided` `ConflictResolved` `FactCreated` `FactTerminated` `BranchCreated` `BranchUpdated` `CanonChanged` `ReminderRaised` `UsageRecorded` `ExportReady` `ImportProgressed` `SeatChanged` `MediaAssetCreated` `MediaAssetArchived` `MediaBindingChanged` `GenerationProgressed` `GenerationSucceeded` `GenerationFailed`（后六个是世界级事件，走 `GET /worlds/{id}/stream`）。
 
 ## 5. 配置与密钥
 

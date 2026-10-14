@@ -369,6 +369,15 @@ class GenerationCancelled(DomainEvent):
     job_id: GenerationId
 
 
+@dataclass(frozen=True, kw_only=True)
+class VoiceLinesChanged(DomainEvent):
+    """稿纸配音的状态变了（排队、开始、完成、失败、撤下）；只带记录 id，客户端据此重取配音列表。"""
+
+    name: ClassVar[str] = "voice.changed"
+    channel_id: ChannelId
+    event_ids: tuple[EventId, ...]
+
+
 # ---------------------------------------------------------------- 收集与总线
 class EventCollector(Protocol):
     def collect(self, event: DomainEvent) -> None: ...

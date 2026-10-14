@@ -48,7 +48,7 @@ PATCH 失败不切视图。退出反向清库并删除该剧本视图状态，�
 
 ## 4. 人类回合与私聊
 
-HandTray 根据当前 act、活动 run、awaiting seat 判断轮到本人，台词/动作至少一项，提交 `/runs/{id}/human-turn` 后清空输入。作者 DriverTray 可以跳过、让 Agent 代演，或坐进本人席位。没轮到时展示等待状态；SSE 终态与旧 run 的等待/进度有单调性保护及 QueryClient 回归，见 02。
+HandTray 根据当前 act、活动 run、awaiting seat 判断轮到本人，台词/动作至少一项，提交 `/runs/{id}/human-turn` 后清空输入。作者 DriverTray 可以跳过、让 Agent 代演，或坐进本人席位。没轮到时展示等待状态；推送的终态与旧 run 的等待/进度有单调性保护及 QueryClient 回归，见 02。
 
 私聊有两条不同入口：
 
@@ -67,7 +67,7 @@ HandTray 根据当前 act、活动 run、awaiting seat 判断轮到本人，台�
 
 `/join/:token` 认领后保存当前标签页的 guest token、绑定席位/剧本与身份信息，进入 `/theatre/:channelId`；无 `/invite/:token` 前端路由。存储可写性在消费邀请前检查。
 
-访客视图始终 locked，退出作者操作不可用。ChannelScopeProvider 先请求 `/me` 复核身份，剧本或席位不匹配时不渲染故事；访问普通 AppShell 路由被送回剧场。失效身份显示可重试反馈。REST 与 fetch SSE 都使用 guest token 和绑定席位，媒体通过带鉴权的 blob 路径读取。
+访客视图始终 locked，退出作者操作不可用。ChannelScopeProvider 先请求 `/me` 复核身份，剧本或席位不匹配时不渲染故事；访问普通 AppShell 路由被送回剧场。失效身份显示可重试反馈。REST 与实时连接都使用 guest token 和绑定席位，媒体通过带鉴权的 blob 路径读取。
 
 剧场复用稿纸、ScenePlate、HandTray；“我所知”抽屉包含设定与“我记得的事”切换。记忆面板读取当前角色可见的 screen 事件，允许加载更早的 6 幕窗口，不是另建作者摘要或秘密记忆。托盘显示可见画像与档案入口。最后路由按剧本/视角保存到 sessionStorage，书房恢复时校验允许路径；不构成跨设备存档导航。
 
@@ -81,7 +81,7 @@ sessionStorage 按标签页隔离，席位占据者是服务器共享状态。se
 
 保留 AC-FE-VIEW-01/02/03、AC-FE-STAGE-02/07、AC-FE-THEATRE-01/02/04 和 V-1d：
 
-- 显式进入/退出后所有故事 REST/SSE 身份一致；角色 DOM 与全部缓存无不可见私聊文本。
+- 显式进入/退出后所有故事 REST/实时订阅身份一致；角色 DOM 与全部缓存无不可见私聊文本。
 - 作者专用路由、作者助手、公开/秘密资料、媒体与访客边界逐项验证。
 - 新视图首帧不得复用旧数据；在飞请求、重连、切路由、刷新与不同标签页分别覆盖。
 - 当前角色的人类主场/私聊回合可出手；其他角色等待不误触发输入。

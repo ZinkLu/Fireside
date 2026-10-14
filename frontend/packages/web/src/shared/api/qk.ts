@@ -42,6 +42,8 @@ export const qk = {
   work: (id: string) => ["work", id] as const,
   workVersion: (id: string) => ["workVersion", id] as const,
   importJob: (id: string) => ["import", id] as const,
+  /** 稿纸配音状态（实时事件 voice.changed 时失效） */
+  voiceLines: (channelId: string) => ["voiceLines", channelId] as const,
   /** 本地派生：run.awaiting_human / run.progress */
   awaiting: (channelId: string, asSeat: AsSeat) => ["awaiting", channelId, asSeat] as const,
   runProgress: (channelId: string, asSeat: AsSeat) => ["runProgress", channelId, asSeat] as const,

@@ -71,7 +71,7 @@ ActPlan {
 |---|---|---|---|
 | — | `StartRun` | `queued` | 校验（§4.2）；持久化；返回 202 |
 | `queued` | 执行器领取 | `running` | `RunStarted`；`first_seq = 当前幕 max(seq)+1` |
-| `running` | 轮到人类席位 | `awaiting_human` | `RunAwaitingHuman(seat)`（SSE 只推该席位与作者） |
+| `running` | 轮到人类席位 | `awaiting_human` | `RunAwaitingHuman(seat)`（只推该席位与作者） |
 | `awaiting_human` | `HumanTurn` / `SkipTurn(skip)` / `SkipTurn(let_agent)` | `running` | 写事件 / 无 / Agent 代演一回合 |
 | `running` | 所有阶段完成且总结就绪 | `succeeded` | `RunSucceeded`、`SummaryReady`、事后提醒 |
 | `running` | 演出阶段错误（重试后） | `failed` | 回滚本 run 事件与子 channel；`error.stage='perform'` |
@@ -416,7 +416,7 @@ SkipTurn(run, seat, mode):
   mode=let_agent: tx: 执行一次 §4.3 的 Agent 回合（作者仍是该席位；占据者不变）; run.status=running; wake
 ```
 
-`RunAwaitingHuman` 的 SSE 只推给该席位的订阅者（`as_seat == seat`）与作者视图订阅者（`02-sse-events.md`）。
+`RunAwaitingHuman` 只推给该席位的订阅者（`as_seat == seat`）与作者视图订阅者（`02-realtime.md`）。
 
 ### 4.5 用哪个模型（D-057）
 
@@ -506,7 +506,7 @@ loop i in 1..acts:
   task.spent = 任务关联的完整账本合计（含 driver / 已完成与失败 run）
   present   = 上一幕在场席位（首幕：全部非驱动席）
   detail    = OpenAct(branch, direction, present)                    # act.opened
-  quote     = QuoteAct(act)；随 `act.opened` 的 payload.quote 推送（`02-sse-events.md`）
+  quote     = QuoteAct(act)；随 `act.opened` 的 payload.quote 推送（`02-realtime.md`）
   if budget and task.spent + quote.total > budget: fail(E_BUDGET_EXCEEDED)（草稿保留，供人接手）
   run = StartRun(act)；同一短事务保存 task.run_ids += run.id；await 终态
   task.spent = 任务关联的完整账本合计（成功、失败、取消都计入）
@@ -547,20 +547,20 @@ sequenceDiagram
     ME->>CH: visible_events(seat, lineage)（含该席位自己的 direction_note）
     RH->>AG: ActorAgent.take_turn(ctx, scope, hints) → TurnOutput
     RH->>CH: append_event(speech/action, run_id) → seq、受众快照
-    CH-->>UI: SSE event.appended（按 as_seat 过滤）
-    RH-->>UI: SSE run.progress
+    CH-->>UI: 推送 event.appended（按 as_seat 过滤）
+    RH-->>UI: 推送 run.progress
   end
   RH->>CH: author_view_events(act)
   RH->>AG: SummaryAgent.summarize(direction, events, effective_facts)
   RH->>RH: 校验 + curation.default_layer / default_known_by
   RH->>CU: detect_conflicts(candidates, facts, act)
-  RH-->>UI: SSE summary.ready, run.succeeded
+  RH-->>UI: 推送 summary.ready, run.succeeded
   UI->>CU: adopt / discard / resolve（见 08-curation）
   UI->>RH: CommitAct(act)
   RH->>CH: close_all_open_sub_channels(act)（降级摘要）
   RH->>CU: materialize_adopted(act)
   RH->>TL: commit(act)
-  RH-->>UI: ActDetail(committed) · SSE act.committed
+  RH-->>UI: ActDetail(committed) · 推送 act.committed
 ```
 
 ### 5.2 演出阶段失败与回滚
@@ -581,7 +581,7 @@ sequenceDiagram
   RH->>CH: delete_run_sub_channels(act, run_id)
   RH->>LG: （不删）账本保留 3 回合的用量
   RH->>RH: run.failed{code, stage: perform}; record.usage += run.usage
-  RH-->>UI: SSE run.failed
+  RH-->>UI: 推送 run.failed
   Note over RH: 方向、在场、草稿幕保留；用户可重新开跑
 ```
 
@@ -591,13 +591,13 @@ sequenceDiagram
 sequenceDiagram
   autonumber
   participant RH as RunExecutor
-  participant SSE as server.SSE
+  participant RT as server 实时推送
   participant U as 席位 B 的用户（as_seat=B）
   participant CH as channel
   RH->>RH: TurnPolicy → seat B（human）
   RH->>RH: run.status = awaiting_human{seat: B}
-  RH->>SSE: RunAwaitingHuman → 只推 as_seat=B 与作者视图订阅者
-  SSE-->>U: run.awaiting_human {seat_id: B, options: [skip, let_agent]}
+  RH->>RT: RunAwaitingHuman → 只推 as_seat=B 与作者视图订阅者
+  RT-->>U: run.awaiting_human {seat_id: B, options: [skip, let_agent]}
   U->>RH: POST /runs/{id}/human-turn {seat_id: B, speech}
   RH->>CH: append_event(speech, author={seat: B}, run_id)
   RH->>RH: run.status = running；唤醒执行器
@@ -639,7 +639,7 @@ sequenceDiagram
 | AC-REH-02 | T-REH-02 3 Agent × 2 轮 ⇒ 6 次 hydrate、6 次 take_turn、事件 `run_id` 一致、6 次 `RunProgressed` | I |
 | AC-REH-03 | T-REH-03a 编剧矩阵：每个 Agent 席位一个 director 子 channel + 一条 `direction_note`；断言各席位 `HydratedContext.as_text()` 不含方向原文哨兵、含自己的指令哨兵、不含他人指令哨兵。T-REH-03b TRPG 矩阵：无 director 子 channel；存在受众为在场 + 驱动席的 `narration` 且含方向原文 | I |
 | AC-REH-04 | T-REH-04 第 4 回合注入 `ProviderError` ⇒ 事件数回到开跑前、`failed(stage=perform)`、`record.direction` 不变、账本条数 = 3 回合的调用数 | I |
-| AC-REH-05 | T-REH-05 席位 B 为人：状态进入 `awaiting_human`；SSE 替身只收到 as_seat=B 与作者两路；`human-turn` 后事件作者为 B 且 run 继续；`skip` 无事件；`let_agent` 产生作者为 B 的事件 | I |
+| AC-REH-05 | T-REH-05 席位 B 为人：状态进入 `awaiting_human`；推送替身只收到 as_seat=B 与作者两路；`human-turn` 后事件作者为 B 且 run 继续；`skip` 无事件；`let_agent` 产生作者为 B 的事件 | I |
 | AC-REH-06 | T-REH-06 总结三项非空；候选含 `gate1_reason` / `author_role` / `default_layer` / `default_known_by` / `source_event_ids`；`facts_invoked ⊆` 传入设定；越界 id 被剔除 | I |
 | AC-REH-07 | T-REH-07 `CommitAct` 成功后 `UpdateDraft` → `E_ACT_NOT_DRAFT`；缺总结 → `E_SUMMARY_REQUIRED`；活动 run → `E_RUN_ACTIVE`；tip 被他人前移 → `E_TIP_MOVED` 且无 fact 被物化（事务回滚） | I |
 | AC-REH-08 | T-REH-08 `QuoteAct` 零模型调用；run 后 `run.usage == Ledger.sum_by_run(run_id)`（含 memory 发起的 distill / monologue） | I |

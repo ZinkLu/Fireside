@@ -31,9 +31,9 @@
 | --- | --- | --- |
 | GET | `/authoring/capabilities` | 联网检索服务及可用状态 |
 | GET/POST | `/worlds/{world_id}/authoring/sessions` | 世界会话列表/创建 |
-| GET | `/authoring/sessions/{session_id}` | 会话、消息及提案 |
+| GET | `/authoring/sessions/{session_id}` | 会话、消息、提案及最近一次后台回复的状态（`latest_reply`） |
 | POST | `/authoring/sessions/{session_id}/messages` | 查询或生成修改提案 |
-| POST | `/authoring/sessions/{session_id}/messages/stream` | 同一消息请求的流式回复 |
+| WS | `/ws` 的 `authoring.send` / `authoring.cancel` | 同一消息请求的后台流式回复（`30-contracts/02-realtime.md` §创作助手回复） |
 | POST | `/worlds/{world_id}/authoring/generate` | 从想法、选中文字或现有词条生成 |
 | GET | `/worlds/{world_id}/authoring/proposals` | 恢复世界下的近期提案 |
 | GET/PATCH | `/authoring/proposals/{proposal_id}` | 查看/修改待审阅提案 |
@@ -43,9 +43,9 @@
 
 消息支持 `mode=ask|edit`、`content`、`selected_text`、`entity_id`（修改目标）和 `context_entity_id`（仅作为选词来源上下文）；生成支持 `prompt`、`kind`、`selected_text`、`entity_id`。两者支持显式 `web_search` 和 `search_query`。联网开启时必须提供独立搜索词（1–300 字符）。
 
-流式消息接口接收相同请求体，返回 `text/event-stream`，单次 POST 不自动重试。事件为：`status`（`{message}`，读取资料、检索、生成和保存进度）、`answer`（`{content}`，当前累计正文，客户端替换已有预览）、`complete`（已保存的 `MessageResult`）和 `error`（`{code, detail}`）。空闲时发送注释心跳。增量来自引擎原生输出，经 `LoopRequest.on_output` 传递；只解析结构化结果的 `answer`，不输出原始 JSON、工具参数或思考片段。
+流式回复经实时连接发起（D-067）：`authoring.send{reply_id, session_id, message}` 的 `message` 与非流式接口的请求体相同（`AuthoringMessageIn`）。回复在服务端后台任务里生成，**连接断开不会取消**，只有 `authoring.cancel` 或进程退出才会停。进度帧发到这段对话的 authoring 话题：`reply.status`（`{message}`，读取资料、检索、生成和保存进度）、`reply.answer`（`{content}`，当前累计正文，客户端替换已有预览）、`reply.complete`（已保存的 `MessageResult`）和 `reply.error`（`{code, detail}`；显式停止为 `E_CANCELLED`）。增量来自引擎原生输出，经 `LoopRequest.on_output` 传递；只解析结构化结果的 `answer`，不输出原始 JSON、工具参数或思考片段。
 
-生成阶段不持写锁。整份结果验证通过后，在同一短事务中保存用户消息、助手消息和待审提案，再发出 `complete`。连接断开会取消生成；失败或提交前取消不保存半轮消息。提交后网络断开时，客户端重新读取会话确认保存结果。既有非流式消息接口保持兼容。
+生成阶段不持写锁。整份结果验证通过后，在同一短事务中保存用户消息、助手消息和待审提案，再发出 `reply.complete`；失败、超时或停止都不保存半轮消息。同一个 `reply_id` 只生成一次（客户端断线后重发安全），同一段对话同时只跑一条回复（另一条以 `E_AUTHORING_CONFLICT` 拒绝）。回复状态在服务端内存保留约十分钟：订阅时的 `reply.snapshot` 与会话详情的 `latest_reply` 让断线、刷新或换标签页后接上同一条回复；进程重启后状态丢失，客户端重读时既不在生成也没有保存，即按中断处理并把草稿还回输入框。既有非流式消息接口保持兼容。
 
 提案包含世界 id、原始版本、来源、操作数组、状态和采纳结果。支持 `create_entity`、`update_entity`、`create_fact`、`revise_fact`、`update_world`。采纳可传 `operation_indexes`；未选变更不写入。
 

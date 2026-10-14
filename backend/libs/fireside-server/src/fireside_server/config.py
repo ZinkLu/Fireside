@@ -32,12 +32,19 @@ from pydantic import BaseModel, ConfigDict, Field
 logger = logging.getLogger(__name__)
 
 
-class SseConfig(BaseModel):
-    ring_size: int = 500
-    ring_ttl_s: float = 600
+class RealtimeConfig(BaseModel):
+    """实时推送（一个标签页一条 WebSocket，30-contracts/02-realtime.md）。"""
+
+    ring_size: int = Field(default=500, description="每个话题保留最近多少帧，供断线续传")
+    ring_ttl_s: float = Field(default=600, description="帧在续传缓冲里保留多久；创作助手回复的状态也保留这么久")
     heartbeat_s: float = 20
-    queue_max: int = 256
+    queue_max: int = Field(default=256, description="单条连接待发帧的上限；超出即断开，由客户端带游标重连")
     usage_coalesce_s: float = 1.0
+    auth_timeout_s: float = Field(default=10, description="连接建立后多久内必须发来认证消息")
+    max_subscriptions: int = Field(default=32, description="单条连接最多同时订阅的话题数")
+    allowed_origins: list[str] = Field(
+        default_factory=list, description="同源之外允许连接的页面来源（如 https://example.com）；缺省只接受同源页面"
+    )
 
 
 class TasksConfig(BaseModel):
@@ -54,7 +61,7 @@ class ServerConfig(BaseModel):
     debug: bool = False
     expose_llm_calls_header: bool = True
     claim_rate_per_minute: int = 10
-    sse: SseConfig = Field(default_factory=SseConfig)
+    realtime: RealtimeConfig = Field(default_factory=RealtimeConfig)
     tasks: TasksConfig = Field(default_factory=TasksConfig)
 
 

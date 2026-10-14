@@ -16,6 +16,7 @@ from fireside_store.repositories import SqlRepositories
 
 if TYPE_CHECKING:
     from fireside_access.application import AuthorizeService, InviteService, ViewResolverService
+    from fireside_access.domain.model import Authenticated, Principal, Session
     from fireside_adjudication.application import AdjudicationService
     from fireside_agents.application import AgentProfileService, AgentTemplateService
     from fireside_authoring.application import AuthoringService
@@ -97,23 +98,47 @@ class View:
             raise VisibilityDenied("先回到作者视图")
 
 
+#: 视为本机的来源地址：本机且未设口令时直接是拥有者（AC-ACC-01）。
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
+
+
+async def authenticate(c: Container, *, authorization: str | None, host: str) -> Authenticated:
+    """HTTP 请求与实时连接共用的鉴权：回环且无口令 → 拥有者；口令 → 拥有者；客人令牌 → 客人。失败抛 E_AUTH_REQUIRED。"""
+    from fireside_access.application import ViewResolverService
+
+    resolver = await c.load(ViewResolverService)
+    async with transaction_scope():
+        return await resolver.authenticate(
+            authorization=authorization, remote_is_loopback=host in LOOPBACK_HOSTS, token=c.config.server.token
+        )
+
+
 async def resolve_view(request: Request, c: Container, as_seat: SeatId | None, channel_id: ChannelId | None) -> View:
     """委托 ``fireside_access.resolve_view``：拥有者可切视角；客人强制绑定席位（D-015）。"""
     from fireside_access.application import ViewResolverService
 
-    resolver = await c.load(ViewResolverService)
     principal = getattr(request.state, "principal", None)
     session = getattr(request.state, "session", None)
     if principal is None:  # 未经认证中间件（如测试直连）：视为本机拥有者
+        resolver = await c.load(ViewResolverService)
         async with transaction_scope():
             principal = await resolver.ensure_owner()
-    repos = c.repos
+    return await view_for(c, principal, session, as_seat, channel_id)
+
+
+async def view_for(
+    c: Container, principal: Principal, session: Session | None, as_seat: SeatId | None, channel_id: ChannelId | None
+) -> View:
+    """已认证的身份 → 视角（HTTP 请求与实时订阅共用）。"""
+    from fireside_access.application import ViewResolverService
+
+    resolver = await c.load(ViewResolverService)
     vc = await resolver.resolve_view(
         principal=principal, as_seat=as_seat or None, channel_id=channel_id, session=session
     )
     channel = vc.channel_id
     if not vc.is_author and channel is None and vc.effective_seat_id:
-        seat = await repos.seats.get(vc.effective_seat_id)
+        seat = await c.repos.seats.get(vc.effective_seat_id)
         channel = seat.channel_id if seat else None
     return View(
         principal_id=principal.id,
@@ -496,4 +521,16 @@ def ensure_view_channel(view: View, channel_id: ChannelId) -> None:
         raise VisibilityDenied("这部剧本不在你的视角里")
 
 
-__all__ = ["DomainError", "ErrorCode", "View", "author_view", "get_container", "read", "view_dep", "write"]
+__all__ = [
+    "LOOPBACK_HOSTS",
+    "DomainError",
+    "ErrorCode",
+    "View",
+    "authenticate",
+    "author_view",
+    "get_container",
+    "read",
+    "view_dep",
+    "view_for",
+    "write",
+]

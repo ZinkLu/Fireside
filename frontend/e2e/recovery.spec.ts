@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page, type WebSocketRoute } from "@playwright/test";
 
 const API = "/api/v1";
 type Sample = { channel_id: string; branch_id: string; act_id: string };
@@ -60,14 +60,23 @@ test("cancelling an active run rolls back partial output and remains cancelled a
   await expect(page.locator(".script-event")).toHaveCount(before.length);
 });
 
-test("stream interruption reconnects and receives events written during the gap once", async ({ page, request, context }) => {
+test("a dropped realtime connection reconnects and receives events written during the gap once", async ({ page, request }) => {
+  const connections: { page: WebSocketRoute; server: WebSocketRoute }[] = [];
+  await page.routeWebSocket(/\/api\/v1\/ws$/, (ws) => { connections.push({ page: ws, server: ws.connectToServer() }); });
   const ids = await prepare(request, page, {});
-  await context.setOffline(true);
+  const before = "断线前的公开旁白";
+  expect((await request.post(`${API}/acts/${ids.act_id}/narration`, { data: { text: before } })).ok()).toBeTruthy();
+  await expect(page.getByText(before, { exact: true })).toHaveCount(1);
+  expect(connections).toHaveLength(1);
+  // 断开后客户端退避约 1 秒再连：这段时间里写入的旁白要靠游标补发
+  await connections[0].page.close({ code: 4000, reason: "test drop" });
+  await connections[0].server.close();
   const marker = "断线期间的公开旁白";
   const write = await request.post(`${API}/acts/${ids.act_id}/narration`, { data: { text: marker } });
   expect(write.ok()).toBeTruthy();
-  await context.setOffline(false);
+  await expect.poll(() => connections.length).toBe(2);
   await expect(page.getByText(marker, { exact: true })).toHaveCount(1);
   await page.reload();
   await expect(page.getByText(marker, { exact: true })).toHaveCount(1);
+  await expect(page.getByText(before, { exact: true })).toHaveCount(1);
 });

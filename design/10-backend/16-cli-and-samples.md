@@ -128,7 +128,7 @@ llm YAML 配提供方、目录覆盖、限流与重试；模型选择用设置�
 
 ### 4.3 `FIRESIDE_MODEL=test` 的作用范围
 
-- 同时切换 `fireside_llm` 与 `fireside_mediagen` 的离线提供方；文本调用走 `test:default`（`02-llm.md §4.3 / §4.8`）；数据库、任务、SSE、导出全部真实。
+- 同时切换 `fireside_llm` 与 `fireside_mediagen` 的离线提供方；文本调用走 `test:default`（`02-llm.md §4.3 / §4.8`）；数据库、任务、实时推送、导出全部真实。
 - 文本基础输出来自 `fireside_llm/_providers/test_scripts.json` 与测试适配器的确定性生成逻辑（同输入同输出）；**demo 的可读性**靠 §4.5 的回放脚本，非必需。
 - `bench` 拒绝 `test` 模型（观测无意义），除 `--allow-test` 用于流水线自检。
 

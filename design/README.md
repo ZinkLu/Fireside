@@ -53,7 +53,7 @@ design/
 ├── 20-frontend/                       ← 前端（TypeScript pnpm workspace）
 │   ├── 00-monorepo.md                 workspace 布局、包清单、分层与边界校验、代码生成流水线
 │   ├── 01-architecture.md             应用分层（FSD）、状态与数据流、路由
-│   ├── 02-api-client-and-realtime.md  当前客户端、SSE 与待补的契约生成
+│   ├── 02-api-client-and-realtime.md  当前客户端、实时连接与待补的契约生成
 │   ├── 03-domain-and-terminology.md   前端领域类型、术语包装、纯函数（轨道图布局等）
 │   ├── 04-ui-design-system.md         设计系统包：令牌、组件清单、主题、排版
 │   ├── 05-screens.md                  全部界面对象的模块设计（首页 / 舞台 / 故事线 / 对比 / 世界 / 故事诊断 / 导出与发布 / 设置 / 导入 / 剧场）
@@ -67,7 +67,7 @@ design/
 │   └── 11-information-architecture.md 信息架构：功能模块的位置、分组与命名规则（模块登记表）
 ├── 30-contracts/                      ← 前后端契约（契约先行）
 │   ├── 01-rest-api.md                 REST 资源与端点全表
-│   ├── 02-sse-events.md               实时事件流契约
+│   ├── 02-realtime.md                 实时连接（WebSocket）契约
 │   ├── 03-exchange-schema.md          可交换层 JSON（模组 / 剧本）schema 与往返规则
 │   ├── 04-errors.md                   错误码
 │   └── 05-publications.md             本地作品、固定公开阅读、版本撤回与独立取用

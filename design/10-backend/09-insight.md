@@ -357,7 +357,7 @@ sequenceDiagram
   API->>IN: PreActReminders(act)
   IN->>ST: present(act) · text(act) · effective(W,C,act) · open_threads(C)
   IN->>IN: 配对关系 / 悬置物件 / 线头 → upsert_by_key
-  IN-->>API: reminders[]（ReminderRaised → SSE reminder.raised）
+  IN-->>API: reminders[]（ReminderRaised → 推送 reminder.raised）
   API-->>UI: 201 ActDetail{reminders}
   UI->>API: POST /reminders/{r}/use
   API->>IN: UseReminder → status=used

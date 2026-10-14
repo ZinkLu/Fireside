@@ -33,7 +33,7 @@ backend/
   packages/      旧 MVP，不参与当前 workspace、检查或测试
 frontend/
   packages/
-    api-client/  HTTP/SSE、OpenAPI 生成类型及兼容封装
+    api-client/  HTTP/WebSocket、OpenAPI 生成类型及兼容封装
     domain/      术语、领域纯函数与图布局
     theme/       主题规格与令牌
     ui/          共享组件

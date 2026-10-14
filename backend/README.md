@@ -24,7 +24,7 @@ libs/
   fireside-adjudication  裁定：规则引擎端口与系统中立 d20
   fireside-access        主体、视角（as_seat）、能力表、邀请与客人会话
   fireside-store         SQLite schema / 迁移 / 不可变触发器 / 异步 ORM 仓储 / 上下文会话与事务 / 文件适配器
-  fireside-server        FastAPI（/api/v1）、SSE、任务执行器、组合根
+  fireside-server        FastAPI（/api/v1）、实时连接（WebSocket）、任务执行器、组合根
   fireside-cli           fireside 命令
   fireside-samples       示例世界「灰港」等三个样例（以 `fireside_samples/data/` 为准）
 ```

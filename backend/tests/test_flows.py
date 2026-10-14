@@ -1,4 +1,4 @@
-"""关键流程的 HTTP 级验收：回滚、人类回合、取消、跑团裁定、采纳物化、私聊可见性、SSE 过滤、自动推进、素材。"""
+"""关键流程的 HTTP 级验收：回滚、人类回合、取消、跑团裁定、采纳物化、私聊可见性、实时推送过滤、自动推进、素材。"""
 
 import io
 import json
@@ -154,39 +154,21 @@ def test_trpg_adjudication_and_matrix(client, sample, run_waiter):
     assert set(body["process_event"]["audience_seat_ids"]) == {sub["member_seat_ids"][0]}
 
 
-def test_sse_filters_by_seat(client, sample):
+def test_realtime_filters_by_seat(client, sample, realtime):
     seats = _seats(client, sample["channel_id"])
     a, b = seats[0], seats[1]
-    got: list[str] = []
-    b_conn = client.container.broadcaster
-
-    from fireside_server.sse import Viewer
-
-    import asyncio
-
-    async def consume():
-        gen = b_conn.subscribe(("channel", sample["channel_id"]), Viewer(is_author=False, seat_id=a["id"]), None)
-        async for chunk in gen:
-            got.append(chunk.decode())
-            if any("SSE-PUBLIC" in g for g in got):
-                break
-
-    # 订阅者跑在应用自己的事件循环上（广播器的队列属于那个循环）
-    done = client.portal.start_task_soon(lambda: asyncio.wait_for(consume(), 10))
-    topic = ("channel", sample["channel_id"])
-    deadline = time.time() + 5
-    while b_conn.subscriber_count(topic) == 0 and time.time() < deadline:  # 等订阅真正登记，而不是猜一个时长
-        time.sleep(0.01)
-    sub = client.post(
-        f"{API}/acts/{sample['act_id']}/sub-channels",
-        json={"kind": "private", "member_seat_ids": [b["id"], seats[2]["id"]]},
-    ).json()
-    client.patch(f"{API}/seats/{b['id']}", json={"occupant": {"kind": "human"}})
-    client.post(f"{API}/sub-channels/{sub['id']}/messages", json={"text": "SSE-SECRET", "seat_id": b["id"]})
-    client.post(f"{API}/acts/{sample['act_id']}/narration", json={"text": "SSE-PUBLIC"})
-    done.result(10)
-    blob = "".join(got)
-    assert "SSE-PUBLIC" in blob and "SSE-SECRET" not in blob and "act.opened" not in blob
+    with realtime() as rt:
+        assert rt.subscribe("channel", sample["channel_id"], as_seat=a["id"])["type"] == "subscribed"
+        sub = client.post(
+            f"{API}/acts/{sample['act_id']}/sub-channels",
+            json={"kind": "private", "member_seat_ids": [b["id"], seats[2]["id"]]},
+        ).json()
+        client.patch(f"{API}/seats/{b['id']}", json={"occupant": {"kind": "human"}})
+        client.post(f"{API}/sub-channels/{sub['id']}/messages", json={"text": "RT-SECRET", "seat_id": b["id"]})
+        client.post(f"{API}/acts/{sample['act_id']}/narration", json={"text": "RT-PUBLIC"})
+        rt.until(lambda m: m["type"] == "event" and "RT-PUBLIC" in json.dumps(m, ensure_ascii=False))
+    blob = json.dumps(rt.seen, ensure_ascii=False)
+    assert "RT-SECRET" not in blob and "act.opened" not in blob
 
 
 def test_advance_with_agent_driver(client, sample, run_waiter):

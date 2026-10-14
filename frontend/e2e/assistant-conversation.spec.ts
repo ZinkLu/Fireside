@@ -1,15 +1,17 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page, type WebSocketRoute } from "@playwright/test";
 import type { AuthoringDetail, AuthoringMessage, AuthoringSession } from "../packages/web/src/features/authoring/types";
 
 const API = "/api/v1";
 const prompt = "请整理北港的设定，并指出需要补充的内容。";
 const reply = "# 资料整理\n\n**重点**：北港位于内海。\n\n- 港口终年有雾。\n- 灯塔在夜间开放。\n\n> 仍需核对灯塔的历史。\n\n| 地点 | 状态 |\n| --- | --- |\n| 灯塔 | 待核对 |";
 
-interface StreamHarness {
-  controller?: ReadableStreamDefaultController<Uint8Array>;
-  requests: number;
+/** The page's realtime connection with authoring replies answered by the test instead of a model. */
+interface ReplyHarness {
+  socket?: WebSocketRoute;
+  authoringSub?: string;
+  authoringSubscribes: number;
+  sends: { reply_id: string; session_id: string }[];
 }
-interface StreamWindow extends Window { authoringStream: StreamHarness }
 
 async function conversation(page: Page, request: APIRequestContext, content?: string) {
   const response = await request.post(`${API}/worlds`, { data: { name: "助手交互回归世界" } });
@@ -33,31 +35,47 @@ async function conversation(page: Page, request: APIRequestContext, content?: st
   };
 }
 
-/** Deliver controlled network chunks so an eventual complete reply cannot pass a streaming assertion. */
-async function installStream(page: Page) {
-  await page.addInitScript(() => {
-    const scope = window as StreamWindow;
-    scope.authoringStream = { requests: 0 };
-    const original = window.fetch.bind(window);
-    window.fetch = (input, init) => {
-      const url = input instanceof Request ? input.url : String(input);
-      if (!/\/authoring\/sessions\/[^/]+\/messages\/stream(?:\?|$)/.test(url)) return original(input, init);
-      scope.authoringStream.requests += 1;
-      const body = new ReadableStream<Uint8Array>({
-        start(controller) { scope.authoringStream.controller = controller; },
-      });
-      return Promise.resolve(new Response(body, { headers: { "Content-Type": "text/event-stream" } }));
-    };
+/** Answer authoring.send ourselves so an eventual complete reply cannot pass a streaming assertion; everything else reaches the server. */
+async function installReplies(page: Page): Promise<ReplyHarness> {
+  const harness: ReplyHarness = { sends: [], authoringSubscribes: 0 };
+  await page.routeWebSocket(/\/api\/v1\/ws$/, (ws) => {
+    const server = ws.connectToServer();
+    harness.socket = ws;
+    ws.onMessage((raw) => {
+      const message = JSON.parse(String(raw)) as { type: string; sub?: string; topic?: { kind: string }; reply_id?: string; session_id?: string; message?: { content: string } };
+      if (message.type === "authoring.send" && message.reply_id && message.session_id) {
+        harness.sends.push({ reply_id: message.reply_id, session_id: message.session_id });
+        ws.send(JSON.stringify({ type: "accepted", reply_id: message.reply_id, reply: {
+          reply_id: message.reply_id, status: "running", content: message.message?.content ?? "", status_message: "", answer: "", started_at: new Date().toISOString(),
+        } }));
+        return;
+      }
+      if (message.type === "subscribe" && message.topic?.kind === "authoring") {
+        harness.authoringSub = message.sub;
+        harness.authoringSubscribes += 1;
+      }
+      server.send(raw);
+    });
+    // The server knows nothing about the test's replies: drop its snapshots of the authoring topic.
+    server.onMessage((raw) => {
+      const message = JSON.parse(String(raw)) as { type: string; event?: string };
+      if (message.type === "event" && message.event === "reply.snapshot") return;
+      ws.send(raw);
+    });
   });
+  return harness;
 }
 
-async function emit(page: Page, event: string, payload: unknown, close = false) {
-  await page.evaluate(({ event, payload, close }) => {
-    const controller = (window as StreamWindow).authoringStream.controller;
-    if (!controller) throw new Error("The assistant has not started its stream");
-    controller.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`));
-    if (close) controller.close();
-  }, { event, payload, close });
+let frameSeq = 0;
+function emit(harness: ReplyHarness, event: "status" | "answer" | "complete" | "error", payload: unknown) {
+  const sent = harness.sends.at(-1);
+  if (!harness.socket || !harness.authoringSub || !sent) throw new Error("The assistant has not sent its message");
+  frameSeq += 1;
+  harness.socket.send(JSON.stringify({
+    type: "event", sub: harness.authoringSub, event: `reply.${event}`,
+    ...(event === "answer" ? {} : { id: `frm_test_${String(frameSeq)}` }),
+    data: { session_id: sent.session_id, reply_id: sent.reply_id, payload },
+  }));
 }
 
 test("Assistant history is compact and aligned; replies have readable Markdown and a visible composer", async ({ page, request, isMobile }, testInfo) => {
@@ -152,36 +170,36 @@ test("The assistant drawer keeps expanded controls reachable in a short viewport
   await page.screenshot({ path: testInfo.outputPath("assistant-short-drawer.png") });
 });
 
-test("Assistant renders stream snapshots before completion and keeps the stream when moving to the drawer", async ({ page, request }, testInfo) => {
+test("Assistant renders answer snapshots before completion and keeps following when moving to the drawer", async ({ page, request }, testInfo) => {
   const fixture = await conversation(page, request);
-  await installStream(page);
+  const replies = await installReplies(page);
   await fixture.open();
   await page.getByRole("textbox", { name: "向创作助手提问" }).fill(prompt);
   await page.getByRole("button", { name: "发送", exact: true }).click();
-  await expect.poll(() => page.evaluate(() => (window as StreamWindow).authoringStream.requests)).toBe(1);
-  await emit(page, "status", { message: "正在查阅世界资料…" });
+  await expect.poll(() => replies.sends.length).toBe(1);
+  emit(replies, "status", { message: "正在查阅世界资料…" });
   await expect(page.getByRole("log", { name: "创作助手会话" })).toHaveAttribute("aria-busy", "true");
-  await emit(page, "answer", { content: "# 资料整理\n\n先确认北港的位置。" });
+  emit(replies, "answer", { content: "# 资料整理\n\n先确认北港的位置。" });
   await expect(page.locator(".authoring-message.is-assistant")).toContainText("先确认北港的位置。");
   await expect(page.getByRole("textbox", { name: "向创作助手提问" })).toBeDisabled();
   await page.getByRole("button", { name: "在侧栏打开", exact: true }).click();
   const drawer = page.getByRole("dialog", { name: "创作助手", exact: true });
   await expect(drawer).toBeVisible();
   await expect(drawer.locator(".authoring-message.is-assistant")).toContainText("先确认北港的位置。");
-  await emit(page, "answer", { content: "# 资料整理\n\n先确认北港的位置。\n\n再补充灯塔的历史。" });
+  emit(replies, "answer", { content: "# 资料整理\n\n先确认北港的位置。\n\n再补充灯塔的历史。" });
   await expect(drawer.locator(".authoring-message.is-assistant")).toContainText("再补充灯塔的历史。");
   await expect(drawer.getByRole("log")).toHaveAttribute("aria-busy", "true");
   await page.screenshot({ path: testInfo.outputPath("assistant-streaming.png"), fullPage: true });
   await drawer.getByRole("button", { name: "打开完整对话页" }).click();
   await expect(page.getByRole("log")).toHaveAttribute("aria-busy", "true");
   const longReply = `${reply}\n\n${Array.from({ length: 40 }, (_, i) => `第 ${String(i + 1)} 条补充资料：港口的每个细节都需要查阅原始设定。`).join("\n\n")}`;
-  await emit(page, "answer", { content: longReply });
+  emit(replies, "answer", { content: longReply });
   const log = page.getByRole("log");
   await expect.poll(() => log.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
   await log.evaluate((node) => { node.scrollTop = 0; });
   await expect(page.getByRole("button", { name: "查看最新回复" })).toBeVisible();
   fixture.detail.messages = [fixture.message("user", prompt), fixture.message("assistant", longReply)];
-  await emit(page, "complete", { session: fixture.session, message: fixture.detail.messages[1], proposal: null }, true);
+  emit(replies, "complete", { session: fixture.session, message: fixture.detail.messages[1], proposal: null });
   await expect(page.getByRole("log")).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => log.evaluate((node) => node.scrollTop)).toBe(0);
   await expect(page.getByRole("button", { name: "查看最新回复" })).toBeVisible();
@@ -191,29 +209,70 @@ test("Assistant renders stream snapshots before completion and keeps the stream 
   await expect(page.getByRole("textbox", { name: "向创作助手提问" })).toHaveValue("");
 });
 
-test("A failed stream keeps the draft and a retry replaces the unfinished answer", async ({ page, request }) => {
+test("A failed reply keeps the draft and a retry replaces the unfinished answer", async ({ page, request }) => {
   const fixture = await conversation(page, request);
-  await installStream(page);
+  const replies = await installReplies(page);
   await fixture.open();
   const input = page.getByRole("textbox", { name: "向创作助手提问" });
   await input.fill(prompt);
   await page.getByRole("button", { name: "发送", exact: true }).click();
-  await expect.poll(() => page.evaluate(() => (window as StreamWindow).authoringStream.requests)).toBe(1);
-  await emit(page, "answer", { content: "这段回复尚未完成" });
+  await expect.poll(() => replies.sends.length).toBe(1);
+  emit(replies, "answer", { content: "这段回复尚未完成" });
   await expect(page.locator(".authoring-message.is-assistant")).toContainText("这段回复尚未完成");
-  await emit(page, "error", { code: "E_LLM_PROVIDER", detail: "测试连接中断，请重试。" }, true);
+  emit(replies, "error", { code: "E_PROVIDER_UNAVAILABLE", detail: "测试连接中断，请重试。" });
   await expect(page.getByRole("log")).toHaveAttribute("aria-busy", "false");
   await expect(input).toHaveValue(prompt);
   await expect(input).toBeEnabled();
   await page.getByRole("button", { name: "重试", exact: true }).click();
-  await expect.poll(() => page.evaluate(() => (window as StreamWindow).authoringStream.requests)).toBe(2);
-  await emit(page, "answer", { content: "重新生成的完整回复。" });
+  await expect.poll(() => replies.sends.length).toBe(2);
+  expect(replies.sends[1].reply_id).not.toBe(replies.sends[0].reply_id);
+  emit(replies, "answer", { content: "重新生成的完整回复。" });
   await expect(page.locator(".authoring-message.is-assistant")).toContainText("重新生成的完整回复。");
   await expect(page.getByRole("log")).not.toContainText("这段回复尚未完成");
   fixture.detail.messages = [fixture.message("user", prompt), fixture.message("assistant", "重新生成的完整回复。")];
-  await emit(page, "complete", { session: fixture.session, message: fixture.detail.messages[1], proposal: null }, true);
+  emit(replies, "complete", { session: fixture.session, message: fixture.detail.messages[1], proposal: null });
   await expect(input).toHaveValue("");
   await expect(page.locator(".authoring-message.is-user")).toHaveCount(1);
   await expect(page.locator(".authoring-message.is-assistant")).toHaveCount(1);
   await expect(page.getByRole("button", { name: "重试", exact: true })).toHaveCount(0);
+});
+
+test("Reloading while a reply is generating follows the same reply; a reply lost to a restart returns the draft", async ({ page, request }) => {
+  const fixture = await conversation(page, request);
+  const replies = await installReplies(page);
+  await fixture.open();
+  const input = page.getByRole("textbox", { name: "向创作助手提问" });
+  await input.fill(prompt);
+  await page.getByRole("button", { name: "发送", exact: true }).click();
+  await expect.poll(() => replies.sends.length).toBe(1);
+  emit(replies, "answer", { content: "第一段" });
+  await expect(page.locator(".authoring-message.is-assistant")).toContainText("第一段");
+  // 服务端仍在后台生成：刷新后从对话详情的 latest_reply 接上，不再重发
+  const replyId = replies.sends[0].reply_id;
+  fixture.detail.latest_reply = { reply_id: replyId, status: "running", content: prompt, status_message: "正在整理资料…", answer: "第一段", started_at: fixture.session.created_at };
+  const subscribed = replies.authoringSubscribes;
+  await page.reload();
+  await expect(page.locator(".authoring-message.is-assistant")).toContainText("第一段");
+  await expect(page.locator(".authoring-message.is-user")).toContainText(prompt);
+  await expect(page.getByRole("log")).toHaveAttribute("aria-busy", "true");
+  await expect.poll(() => replies.authoringSubscribes).toBeGreaterThan(subscribed);
+  expect(replies.sends).toHaveLength(1);
+  emit(replies, "answer", { content: "第一段，第二段。" });
+  await expect(page.locator(".authoring-message.is-assistant")).toContainText("第二段");
+  fixture.detail.messages = [fixture.message("user", prompt), fixture.message("assistant", "第一段，第二段。")];
+  fixture.detail.latest_reply = null;
+  emit(replies, "complete", { session: fixture.session, message: fixture.detail.messages[1], proposal: null });
+  await expect(page.getByRole("log")).toHaveAttribute("aria-busy", "false");
+  await expect(page.locator(".authoring-message.is-user")).toHaveCount(1);
+  await expect(page.locator(".authoring-message.is-assistant")).toHaveCount(1);
+
+  // 再发一条，服务端随后重启：刷新后既不在生成、也没有保存，草稿回到输入框
+  const next = "灯塔的守塔人是谁？";
+  await input.fill(next);
+  await page.getByRole("button", { name: "发送", exact: true }).click();
+  await expect.poll(() => replies.sends.length).toBe(2);
+  await page.reload();
+  await expect(input).toHaveValue(next);
+  await expect(page.getByRole("log")).toHaveAttribute("aria-busy", "false");
+  expect(replies.sends).toHaveLength(2);
 });

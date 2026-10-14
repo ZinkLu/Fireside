@@ -14,7 +14,7 @@ Web 负责路由、页面组合、用户操作、查询缓存和界面状态。A
 |---|---|---|
 | 服务端数据 | TanStack Query | 默认 staleTime 10 秒；一般查询不在窗口聚焦时重取，主题查询单独开启 |
 | 剧本视图 | `shared/view/viewStore.ts` + useSyncExternalStore | 按剧本写入 sessionStorage；访客身份覆盖成锁定席位 |
-| 访客身份 | `shared/api/client.ts` | 当前标签页 sessionStorage；REST/SSE 复用 token 和绑定席位 |
+| 访客身份 | `shared/api/client.ts` | 当前标签页 sessionStorage；REST/实时连接复用 token 和绑定席位 |
 | 主题 | 服务端 preferences + story theme 查询；`features/themes/activeTheme.ts` | 个人浅深色与故事 ThemeSpec 分离；离开故事恢复回退主题 |
 | 表单、浮层、选择 | React state/context | 组件或 Provider 生命周期；创作助手侧栏/完整页共享草稿及正在执行的请求 |
 | 可分享定位 | React Router search params | branch、act、a/b、tab、entity、event、layer、section、world/session、job 等 |
@@ -82,7 +82,7 @@ QueryClientProvider
 
 - entities 钩子负责多数查询；pages/features/widgets 也有直接请求。
 - `useAction` 包装 mutation，成功后失效指定键，失败使用中文 errorText/Notice。尚未实施原先“小决策统一乐观补丁”的白名单；当前主要为 pending → 服务端成功 → 重取。
-- SSE 对事件、run、等待状态做补丁，对 timeline/facts/media 等做失效。任务、导出、导入和素材生成同时存在轮询，不是只在流关闭时才轮询。具体行为与缺口见 02。
+- 实时推送对事件、run、等待状态做补丁，对 timeline/facts/media 等做失效。任务、导出、导入和素材生成同时存在轮询，不是只在流关闭时才轮询。具体行为与缺口见 02。
 - 首屏及路由错误由 QueryState、Suspense、RouteError 处理。没有全局拥有者 Bearer 令牌输入；错误提示并未实现原计划全部自动跳转动作。
 
 ## 6. 文案、错误与主题
@@ -98,7 +98,7 @@ QueryClientProvider
 | screen 首屏最近 3 幕、向上分页 | 采用每页 6 幕，兼顾当前草稿与前文上下文；`limit_acts=6`、`before_depth` 向前加载、`focus_act_id` 定位。原 3 幕策略替换为 6 幕，旧幕默认折叠；单幕事件仍完整读取，加载后不自动丢弃旧页 |
 | 幕/事件虚拟化；5000 条事件 DOM <300，滚动 p95≤16ms、首渲染≤1.5s | `VirtualEvents` 对超过 200 条事件的幕按测量高度窗口渲染，未引入 react-virtual。桌面/移动实际 5000 条事件验证已通过；元素数统计稿纸事件容器全部后代，非整个应用；具体采样定义见 07 |
 | 自动跟随最新，上滚后暂停，显示新内容入口 | 页面与虚拟事件窗均保留跟随状态；手动上滚暂停，提供“回到最新内容”，指定幕深链不强制跳到底部；5000 条浏览器用例覆盖新事件到达时的暂停与恢复 |
-| SSE 按 requestAnimationFrame 批处理；后台标签页累积后一次应用 | 当前追加事件使用 16ms 定时窗口合并，同一 screen 一批只写一次；非追加事件先冲刷待处理正文。不是 requestAnimationFrame，尚无显式 Page Visibility 后台积累策略 |
+| 推送按 requestAnimationFrame 批处理；后台标签页累积后一次应用 | 当前追加事件使用 16ms 定时窗口合并，同一 screen 一批只写一次；非追加事件先冲刷待处理正文。不是 requestAnimationFrame，尚无显式 Page Visibility 后台积累策略 |
 | 轨道图 200 幕布局 <50ms | 连续非关键过场折叠、focus 展开和方向键映射已有测试；200 幕/5 分支布局 25 次本机采样 p95 0.32ms，非随机树或全规模压力证明 |
 | 角色切换不得渲染旧作者数据 | 视角键、cancel/clear、恢复归属守卫与旧流关闭已实现；换 Agent/另一 human 的私聊 DOM 隐藏和跨路由刷新已有桌面/移动回归；并发边界仍保留扩大覆盖目标 |
 | 新事件播报≤1次/2秒；轮到人类 assertive | 独立 polite 计数区使用 2 秒真节流，持续流不会反复延后播报；HandTray 的本人回合提示使用 assertive/atomic，整幕正文不设 live 区；时钟与浏览器回归分别覆盖限频和语义 |

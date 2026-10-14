@@ -16,12 +16,13 @@ from fireside_kernel.context import request_id, trace_id
 from fireside_kernel.errors import DomainError, ErrorCode
 from fireside_kernel.ids import new_id
 from fireside_llm import llm_call_count
-from fireside_store import transaction_scope
 
 from fireside_server import problems
 from fireside_server.config import FiresideConfig, load_settings
 from fireside_server.container import Container
+from fireside_server.deps import authenticate
 from fireside_server.problems import problem
+from fireside_server.realtime_protocol import contract_schemas
 from fireside_server.routers import (
     access,
     acts,
@@ -33,8 +34,8 @@ from fireside_server.routers import (
     insight,
     media,
     publications,
+    realtime,
     settings,
-    stream,
     themes,
     timeline,
     transfer,
@@ -45,7 +46,6 @@ from fireside_server.routers import (
 logger = logging.getLogger(__name__)
 
 API = "/api/v1"
-_LOOPBACK = {"127.0.0.1", "::1", "localhost", "testclient"}
 _UNAUTH_PATHS = ("/api/v1/health", "/api/v1/invites/")
 
 
@@ -96,8 +96,25 @@ def create_app(
     problems.install(app)
     app.middleware("http")(_RequestPipeline(c, config))
     _install_routers(app)
+    _install_realtime_contract(app)
     _install_spa(app, c.static_dir)
     return app
+
+
+def _install_realtime_contract(app: FastAPI) -> None:
+    """WebSocket 消息不在 HTTP 路由里，OpenAPI 不会自己收录：把消息模型并入 components.schemas，供前端生成类型。"""
+    build = app.openapi
+
+    def openapi() -> dict[str, Any]:
+        if app.openapi_schema is not None:
+            return app.openapi_schema
+        schema = build()
+        defined = schema.setdefault("components", {}).setdefault("schemas", {})
+        for name, definition in contract_schemas().items():
+            defined.setdefault(name, definition)
+        return schema
+
+    app.openapi = openapi  # type: ignore[method-assign] - FastAPI 文档推荐的扩展方式
 
 
 class _RequestPipeline:
@@ -136,15 +153,7 @@ class _RequestPipeline:
     async def _authenticate(self, request: Request) -> Response | None:
         host = request.client.host if request.client else ""
         try:
-            from fireside_access.application import ViewResolverService
-
-            resolver = await self.c.load(ViewResolverService)
-            async with transaction_scope():
-                auth = await resolver.authenticate(
-                    authorization=request.headers.get("Authorization"),
-                    remote_is_loopback=host in _LOOPBACK,
-                    token=self.config.server.token,
-                )
+            auth = await authenticate(self.c, authorization=request.headers.get("Authorization"), host=host)
         except DomainError as exc:
             return problem(exc.code, exc.message)
         request.state.principal = auth.principal
@@ -163,7 +172,7 @@ class _RequestPipeline:
     def _decorate(self, request: Request, response: Response, path: str, tid: str) -> None:
         response.headers["X-Trace-Id"] = tid
         is_api = path.startswith(API)
-        if self.config.server.expose_llm_calls_header and is_api and "/stream" not in path:
+        if self.config.server.expose_llm_calls_header and is_api:
             response.headers["X-LLM-Calls"] = str(llm_call_count.get())
         if is_api and request.method != "GET":
             logger.info("%s %s → %s", request.method, path, response.status_code)
@@ -190,7 +199,7 @@ def _install_routers(app: FastAPI) -> None:
         media.router,
         voice.router,
         access.router,
-        stream.router,
+        realtime.router,
     ):
         app.include_router(r, prefix=API)
 

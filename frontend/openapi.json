@@ -5159,7 +5159,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/fireside_server__routers__acts__MessageIn"
+                "$ref": "#/components/schemas/MessageIn"
               }
             }
           }
@@ -7553,7 +7553,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SessionDetail"
+                  "$ref": "#/components/schemas/SessionDetailView"
                 }
               }
             }
@@ -7610,7 +7610,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/fireside_server__routers__authoring__MessageIn"
+                "$ref": "#/components/schemas/AuthoringMessageIn"
               }
             }
           }
@@ -7622,78 +7622,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MessageResult"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/authoring/sessions/{session_id}/messages/stream": {
-      "post": {
-        "tags": [
-          "authoring"
-        ],
-        "summary": "Stream Message",
-        "description": "单次发送的 SSE：status、answer（累计正文）、complete（MessageResult）、error。断开即取消。",
-        "operationId": "authoring_messages_stream",
-        "parameters": [
-          {
-            "name": "session_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Session Id"
-            }
-          },
-          {
-            "name": "as_seat",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "As Seat"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/fireside_server__routers__authoring__MessageIn"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              },
-              "text/event-stream": {
-                "schema": {
-                  "type": "string"
                 }
               }
             }
@@ -12754,150 +12682,6 @@
           }
         }
       }
-    },
-    "/api/v1/channels/{channel_id}/stream": {
-      "get": {
-        "tags": [
-          "channels"
-        ],
-        "summary": "Channel Stream",
-        "operationId": "channels_stream",
-        "parameters": [
-          {
-            "name": "channel_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Channel Id"
-            }
-          },
-          {
-            "name": "as_seat",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "As Seat"
-            }
-          },
-          {
-            "name": "last-event-id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Last-Event-Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/worlds/{world_id}/stream": {
-      "get": {
-        "tags": [
-          "channels"
-        ],
-        "summary": "World Stream",
-        "operationId": "worlds_stream",
-        "parameters": [
-          {
-            "name": "world_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "World Id"
-            }
-          },
-          {
-            "name": "as_seat",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "As Seat"
-            }
-          },
-          {
-            "name": "last-event-id",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Last-Event-Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
     }
   },
   "components": {
@@ -14246,6 +14030,69 @@
         ],
         "title": "AuthoringMessage"
       },
+      "AuthoringMessageIn": {
+        "properties": {
+          "web_search": {
+            "type": "boolean",
+            "title": "Web Search",
+            "default": false
+          },
+          "search_query": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Search Query",
+            "default": ""
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Content"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "ask",
+              "edit"
+            ],
+            "title": "Mode",
+            "default": "edit"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "context_entity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Entity Id"
+          },
+          "selected_text": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Selected Text",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "content"
+        ],
+        "title": "AuthoringMessageIn"
+      },
       "AuthoringSession": {
         "properties": {
           "id": {
@@ -15268,6 +15115,52 @@
         },
         "type": "object",
         "title": "EntityPatch"
+      },
+      "ErrorCode": {
+        "type": "string",
+        "enum": [
+          "E_VALIDATION",
+          "E_NOT_FOUND",
+          "E_VISIBILITY_DENIED",
+          "E_AUTH_REQUIRED",
+          "E_ACT_NOT_DRAFT",
+          "E_ACT_NOT_COMMITTED",
+          "E_IMMUTABLE",
+          "E_TIP_MOVED",
+          "E_THEME_CONFLICT",
+          "E_AUTHORING_CONFLICT",
+          "E_DRAFT_EXISTS",
+          "E_RUN_ACTIVE",
+          "E_RUN_NOT_AWAITING",
+          "E_SUMMARY_REQUIRED",
+          "E_PERMISSION_MATRIX",
+          "E_PARALLEL_LIMIT",
+          "E_SEAT_IN_USE",
+          "E_CANDIDATE_DECIDED",
+          "E_CONFLICT_RESOLVED",
+          "E_FACT_NOT_CHANNEL_LAYER",
+          "E_PROVIDER_UNAVAILABLE",
+          "E_PROVIDER_REJECTED",
+          "E_MODEL_OUTPUT_INVALID",
+          "E_BUDGET_EXCEEDED",
+          "E_INTERRUPTED",
+          "E_CANCELLED",
+          "E_IMPORT_POLICY",
+          "E_IMPORT_INVALID",
+          "E_EXPORT_FAILED",
+          "E_EXPORT_ACTIVE",
+          "E_STORAGE_LOCKED",
+          "E_PUBLICATION_DUPLICATE",
+          "E_PUBLICATION_WITHDRAWN",
+          "E_WORLD_IN_USE",
+          "E_PAYLOAD_TOO_LARGE",
+          "E_MEDIA_UNSUPPORTED",
+          "E_MEDIA_IN_USE",
+          "E_MEDIA_POLICY",
+          "E_MEDIA_CONTENT_MISSING",
+          "E_INTERNAL"
+        ],
+        "title": "ErrorCode"
       },
       "EventGraphEdge": {
         "properties": {
@@ -16332,6 +16225,51 @@
         ],
         "title": "ManualResultIn"
       },
+      "MessageIn": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "seat_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seat Id"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ManualResultIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "MessageIn"
+      },
       "MessageResult": {
         "properties": {
           "session": {
@@ -17181,6 +17119,104 @@
         "type": "object",
         "title": "RedraftIn"
       },
+      "ReplyError": {
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "ReplyError"
+      },
+      "ReplyState": {
+        "properties": {
+          "reply_id": {
+            "type": "string",
+            "title": "Reply Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content",
+            "description": "这次发出的内容；成功后才与回复一起写入对话"
+          },
+          "status_message": {
+            "type": "string",
+            "title": "Status Message",
+            "default": ""
+          },
+          "answer": {
+            "type": "string",
+            "title": "Answer",
+            "description": "已生成的正文（累计快照）",
+            "default": ""
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessageResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "成功时写入的这一轮对话"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reply_id",
+          "status",
+          "content",
+          "started_at"
+        ],
+        "title": "ReplyState",
+        "description": "一条后台回复此刻的状态。只在内存里，保留约十分钟；进程重启后没有。"
+      },
       "RequestIn": {
         "properties": {
           "kind": {
@@ -17393,7 +17429,7 @@
         ],
         "title": "SeatIn"
       },
-      "SessionDetail": {
+      "SessionDetailView": {
         "properties": {
           "session": {
             "$ref": "#/components/schemas/AuthoringSession"
@@ -17411,6 +17447,16 @@
             },
             "type": "array",
             "title": "Proposals"
+          },
+          "latest_reply": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyState"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -17419,7 +17465,8 @@
           "messages",
           "proposals"
         ],
-        "title": "SessionDetail"
+        "title": "SessionDetailView",
+        "description": "对话详情，另带最近一次后台回复的状态（只在内存里保留约十分钟；进程重启后为空）。\n\n回复由实时连接的 ``authoring.send`` 发起（30-contracts/02-realtime.md）；断线或刷新后靠它重读：\n``running`` → 继续订阅进度；``succeeded`` → 这一轮已在 ``messages`` 里；没有、又不在 ``messages`` 里 → 已中断。"
       },
       "SessionIn": {
         "properties": {
@@ -18724,113 +18771,443 @@
         "type": "object",
         "title": "WorldPatch"
       },
-      "fireside_server__routers__acts__MessageIn": {
+      "RealtimeAccepted": {
+        "description": "``authoring.send`` 已登记（或重发的同一条早已登记）。",
         "properties": {
-          "text": {
-            "type": "string",
-            "title": "Text"
+          "type": {
+            "const": "accepted",
+            "title": "Type",
+            "type": "string"
           },
-          "kind": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Kind"
+          "reply_id": {
+            "title": "Reply Id",
+            "type": "string"
           },
-          "seat_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Seat Id"
-          },
-          "result": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ManualResultIn"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "reply": {
+            "$ref": "#/components/schemas/ReplyState"
           }
         },
-        "type": "object",
         "required": [
-          "text"
+          "type",
+          "reply_id",
+          "reply"
         ],
-        "title": "MessageIn"
+        "title": "RealtimeAccepted",
+        "type": "object"
       },
-      "fireside_server__routers__authoring__MessageIn": {
+      "RealtimeAuth": {
+        "description": "连接建立后的第一条消息。``token`` 为访问口令或客人令牌；本机未设口令时可为空。",
         "properties": {
-          "web_search": {
-            "type": "boolean",
-            "title": "Web Search",
-            "default": false
+          "type": {
+            "const": "auth",
+            "title": "Type",
+            "type": "string"
           },
-          "search_query": {
-            "type": "string",
-            "maxLength": 300,
-            "title": "Search Query",
-            "default": ""
-          },
-          "content": {
-            "type": "string",
-            "maxLength": 20000,
-            "minLength": 1,
-            "title": "Content"
-          },
-          "mode": {
-            "type": "string",
-            "enum": [
-              "ask",
-              "edit"
-            ],
-            "title": "Mode",
-            "default": "edit"
-          },
-          "entity_id": {
+          "token": {
             "anyOf": [
               {
+                "maxLength": 512,
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Entity Id"
-          },
-          "context_entity_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Context Entity Id"
-          },
-          "selected_text": {
-            "type": "string",
-            "maxLength": 2000,
-            "title": "Selected Text",
-            "default": ""
+            "default": null,
+            "title": "Token"
           }
         },
-        "type": "object",
         "required": [
-          "content"
+          "type"
         ],
-        "title": "MessageIn"
+        "title": "RealtimeAuth",
+        "type": "object"
+      },
+      "RealtimeAuthoringCancel": {
+        "properties": {
+          "type": {
+            "const": "authoring.cancel",
+            "title": "Type",
+            "type": "string"
+          },
+          "reply_id": {
+            "pattern": "^[A-Za-z0-9_-]{8,64}$",
+            "title": "Reply Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "reply_id"
+        ],
+        "title": "RealtimeAuthoringCancel",
+        "type": "object"
+      },
+      "RealtimeAuthoringSend": {
+        "description": "让创作助手回复一条消息；在后台生成，断开连接不会打断。同一个 ``reply_id`` 再发不会再生成。",
+        "properties": {
+          "type": {
+            "const": "authoring.send",
+            "title": "Type",
+            "type": "string"
+          },
+          "reply_id": {
+            "pattern": "^[A-Za-z0-9_-]{8,64}$",
+            "title": "Reply Id",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "message": {
+            "$ref": "#/components/schemas/AuthoringMessageIn"
+          }
+        },
+        "required": [
+          "type",
+          "reply_id",
+          "session_id",
+          "message"
+        ],
+        "title": "RealtimeAuthoringSend",
+        "type": "object"
+      },
+      "RealtimeClientMessage": {
+        "discriminator": {
+          "mapping": {
+            "auth": "#/components/schemas/RealtimeAuth",
+            "authoring.cancel": "#/components/schemas/RealtimeAuthoringCancel",
+            "authoring.send": "#/components/schemas/RealtimeAuthoringSend",
+            "subscribe": "#/components/schemas/RealtimeSubscribe",
+            "unsubscribe": "#/components/schemas/RealtimeUnsubscribe"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/RealtimeAuth"
+          },
+          {
+            "$ref": "#/components/schemas/RealtimeSubscribe"
+          },
+          {
+            "$ref": "#/components/schemas/RealtimeUnsubscribe"
+          },
+          {
+            "$ref": "#/components/schemas/RealtimeAuthoringSend"
+          },
+          {
+            "$ref": "#/components/schemas/RealtimeAuthoringCancel"
+          }
+        ],
+        "title": "RealtimeClientMessage"
+      },
+      "RealtimeError": {
+        "description": "某条消息处理失败；带上对应的 ``sub`` 或 ``reply_id``。连接保持。",
+        "properties": {
+          "type": {
+            "const": "error",
+            "title": "Type",
+            "type": "string"
+          },
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "sub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Sub"
+          },
+          "reply_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reply Id"
+          }
+        },
+        "required": [
+          "type",
+          "code",
+          "detail"
+        ],
+        "title": "RealtimeError",
+        "type": "object"
+      },
+      "RealtimeEvent": {
+        "description": "一帧事件。``id`` 是续传游标；没有 ``id`` 的帧不进缓冲（如助手回复的累计正文、订阅快照）。",
+        "properties": {
+          "type": {
+            "const": "event",
+            "title": "Type",
+            "type": "string"
+          },
+          "sub": {
+            "title": "Sub",
+            "type": "string"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Id"
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "required": [
+          "type",
+          "sub",
+          "event",
+          "data"
+        ],
+        "title": "RealtimeEvent",
+        "type": "object"
+      },
+      "RealtimeHeartbeat": {
+        "properties": {
+          "type": {
+            "const": "heartbeat",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "RealtimeHeartbeat",
+        "type": "object"
+      },
+      "RealtimeReady": {
+        "description": "认证通过。``boot_id`` 每次进程启动都不同：变了说明续传缓冲已清空。",
+        "properties": {
+          "type": {
+            "const": "ready",
+            "title": "Type",
+            "type": "string"
+          },
+          "boot_id": {
+            "title": "Boot Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "boot_id"
+        ],
+        "title": "RealtimeReady",
+        "type": "object"
+      },
+      "RealtimeResync": {
+        "description": "游标已不在缓冲里（过期或进程重启）：客户端须重新读取这个订阅涉及的数据。",
+        "properties": {
+          "type": {
+            "const": "resync",
+            "title": "Type",
+            "type": "string"
+          },
+          "sub": {
+            "title": "Sub",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "evicted",
+              "restarted"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "sub",
+          "reason"
+        ],
+        "title": "RealtimeResync",
+        "type": "object"
+      },
+      "RealtimeServerMessage": {
+        "discriminator": {
+          "mapping": {
+            "accepted": "#/components/schemas/RealtimeAccepted",
+            "error": "#/components/schemas/RealtimeError",
+            "event": "#/components/schemas/RealtimeEvent",
+            "heartbeat": "#/components/schemas/RealtimeHeartbeat",
+            "ready": "#/components/schemas/RealtimeReady",
+            "resync": "#/components/schemas/RealtimeResync",
+            "subscribed": "#/components/schemas/RealtimeSubscribed"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/RealtimeReady"
+          },
+          {
+            "$ref": "#/components/schemas/RealtimeSubscribed"
+          },
+          {
+            "$ref": "#/components/schemas/RealtimeEvent"
+          },
+          {
+            "$ref": "#/components/schemas/RealtimeResync"
+          },
+          {
+            "$ref": "#/components/schemas/RealtimeAccepted"
+          },
+          {
+            "$ref": "#/components/schemas/RealtimeError"
+          },
+          {
+            "$ref": "#/components/schemas/RealtimeHeartbeat"
+          }
+        ],
+        "title": "RealtimeServerMessage"
+      },
+      "RealtimeSubscribe": {
+        "description": "订阅一个话题。同一个 ``sub`` 再订阅即替换（例如切换视角）。``cursor`` 是这个订阅上次收到的帧 id。",
+        "properties": {
+          "type": {
+            "const": "subscribe",
+            "title": "Type",
+            "type": "string"
+          },
+          "sub": {
+            "pattern": "^[A-Za-z0-9_.:-]{1,64}$",
+            "title": "Sub",
+            "type": "string"
+          },
+          "topic": {
+            "$ref": "#/components/schemas/RealtimeTopic"
+          },
+          "as_seat": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "As Seat"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          }
+        },
+        "required": [
+          "type",
+          "sub",
+          "topic"
+        ],
+        "title": "RealtimeSubscribe",
+        "type": "object"
+      },
+      "RealtimeSubscribed": {
+        "properties": {
+          "type": {
+            "const": "subscribed",
+            "title": "Type",
+            "type": "string"
+          },
+          "sub": {
+            "title": "Sub",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "sub"
+        ],
+        "title": "RealtimeSubscribed",
+        "type": "object"
+      },
+      "RealtimeTopic": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "channel",
+              "world",
+              "authoring"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "RealtimeTopic",
+        "type": "object"
+      },
+      "RealtimeUnsubscribe": {
+        "properties": {
+          "type": {
+            "const": "unsubscribe",
+            "title": "Type",
+            "type": "string"
+          },
+          "sub": {
+            "pattern": "^[A-Za-z0-9_.:-]{1,64}$",
+            "title": "Sub",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "sub"
+        ],
+        "title": "RealtimeUnsubscribe",
+        "type": "object"
       }
     }
   }

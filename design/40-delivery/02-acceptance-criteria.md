@@ -83,10 +83,10 @@
 | 编号 | Given | When | Then |
 |---|---|---|---|
 | AC-REH-01 | 分支有 tip | `POST /branches/{id}/acts` | 201，`ActDetail.reminders` 已含事前提醒 |
-| AC-REH-02 | 3 个 Agent 席位，plan 2 轮 | `POST runs` | 6 回合，每回合先 hydrate 再 take_turn；每条事件 `run_id` 正确；SSE `run.progress` 6 次 |
+| AC-REH-02 | 3 个 Agent 席位，plan 2 轮 | `POST runs` | 6 回合，每回合先 hydrate 再 take_turn；每条事件 `run_id` 正确；推送 `run.progress` 6 次 |
 | AC-REH-03 | 编剧矩阵 | run | 每个在场 Agent 席位一个 director 子 channel + 一条幕前指令；Actor 上下文**不含**方向原文。TRPG 矩阵：无 director 子 channel，方向以旁白事件公开 |
 | AC-REH-04 | 演出第 4 回合模型失败，或演出完成后总结失败（替身分别注入）| run | 演出失败：回滚本 run 已写事件，保留开跑前事件、方向、草稿与账本；总结失败：保留演出事件与账本，允许单独重生成总结。两者均为 `failed`，`error.stage` 分别为 `perform` / `summary`（D-033） |
-| AC-REH-05 | 席位 B 为人 | 轮到 B | run `awaiting_human`，SSE 只推给 B 与作者；`human-turn` 写事件并继续；`skip` / `let_agent` 各生效 |
+| AC-REH-05 | 席位 B 为人 | 轮到 B | run `awaiting_human`，只推给 B 与作者；`human-turn` 写事件并继续；`skip` / `let_agent` 各生效 |
 | AC-REH-06 | run 完成 | 总结 | 三项齐全；每个候选含 `gate1_reason`、`author_role`、`default_layer`、`source_event_ids`；`facts_invoked` 写入 |
 | AC-REH-07 | 草稿有总结、tip 未动、无 run | `commit` | 成功；随后 PATCH 该 ActRecord 被拒 |
 | AC-REH-08 | 开跑前 | `quote` | 返回 Quote；run 后 `run.usage` == 账本按 run_id 合计 |
@@ -142,7 +142,7 @@
 |---|---|---|---|
 | AC-IMP-01 | 模组 JSON | 加载为新世界 | id 重映射；`provenance.kind=import`；重复加载同一文档到同一世界不产生重复 |
 | AC-IMP-02 | 来自"守卫已死"演出的模组 | 加载后开桌 | 守卫在门口；无旧 event |
-| AC-IMP-03 | Markdown 规则书 | 导入 | 分块提取 → `ImportItem(proposed)` → `accept all` → 世界层 fact（`author_role=importer`）；进度 SSE |
+| AC-IMP-03 | Markdown 规则书 | 导入 | 分块提取 → `ImportItem(proposed)` → `accept all` → 世界层 fact（`author_role=importer`）；进度推送 |
 | AC-IMP-04 | `allow_pdf=false` | 上传 PDF | `E_IMPORT_POLICY`；开启后可解析 |
 | AC-IMP-05 | 加载到既有世界 | 有同名实体与单值冲突 | 实体合并；冲突项 `conflicted` 待人审 |
 | AC-IMP-06 | P2 剧本文本 | 导入 | 重建 channel + 幕 + 受众 + 信念；输出"无法解释的转折"自检列表 |
@@ -208,7 +208,7 @@
 |---|---|---|---|
 | AC-SRV-01 | 运行中的服务 | schemathesis 全端点 | 无 5xx、响应符合 schema |
 | AC-SRV-02 | 任一 409 前置错误 | 对比 `ActDetail.capabilities.blockers` | 一致 |
-| AC-SRV-03 | SSE 断线 | 携 `Last-Event-ID` 重连 | 补发缺失事件；`as_seat` 过滤生效 |
+| AC-SRV-03 | 实时连接断线 | 带各订阅游标重连 | 补发缺失事件；游标失效回 resync；`as_seat` 过滤生效 |
 | AC-SRV-04 | 构建后的 SPA | 访问 `/` 与 `/api/v1/health` | 均正常；深链路由回退到 index |
 | AC-SRV-05 | 长任务 | POST | 202 + 任务资源；`cancel` 生效 |
 | AC-SRV-06 | OpenAPI 文档 | 扫描字段名 | 无 `score / rating / grade / rank / quality` |
@@ -228,13 +228,13 @@
 | 编号 | Given | When | Then |
 |---|---|---|---|
 | AC-FE-SHELL-01 | 任一 URL | 加载 | 路由解析到对应页；`viewMode` 在会话内保持 |
-| AC-FE-SHELL-02 | SSE `usage.updated` | | 顶栏累计与字符数实时变化 |
+| AC-FE-SHELL-02 | 推送 `usage.updated` | | 顶栏累计与字符数实时变化 |
 | AC-FE-SHELL-03 | i18n 资源 | 禁用词测试 | 0 命中（含例外白名单审核）|
 | AC-FE-SHELL-04 | 切主题 / 改头像 | 刷新 | 恢复；有保存反馈 |
 | AC-FE-STUDY-01 | 两个世界各有剧本 | 书房 | 按世界分组；显示进度 / 累计 / 命门数 |
 | AC-FE-STUDY-02 | 未安装示例 | 点"开局" | 安装并进入舞台首幕 |
 | AC-FE-STUDY-03 | 新故事 | 三步向导 | 选世界 → 选写法（跑团按策略灰置）→ 摆席位 → 进入舞台 |
-| AC-FE-STAGE-01 | 舞台 | SSE 追加事件 | 按 (act, seq) 插入；不重复 |
+| AC-FE-STAGE-01 | 舞台 | 推送追加事件 | 按 (act, seq) 插入；不重复 |
 | AC-FE-STAGE-02 | 席位 | 点席位 | 换成我来演 / 交给 Agent / 查看档案 |
 | AC-FE-STAGE-03 | 驱动席输入 | 切粒度、输入台词样文本 | 灰字提示与一键改写；按钮上显示报价 |
 | AC-FE-STAGE-04 | 事前提醒 | 知道了 / 这幕用它 | 卡片消失 / 方向追加提示 |
@@ -264,7 +264,7 @@
 | AC-FE-SETTINGS-04 | 出口 | 导出剧本 / 模组 | 跳导出页 |
 | AC-FE-IMPORT-01 | 上传模组 JSON | | 新世界出现在书房；可开桌 |
 | AC-FE-IMPORT-02 | 上传规则书 | | 进度；审阅列表；全部接受 |
-| AC-FE-VIEW-01 | 切换到角色视图 | 网络请求 | 全部带 `as_seat`；SSE 重连带参数 |
+| AC-FE-VIEW-01 | 切换到角色视图 | 网络请求 | 全部带 `as_seat`；实时订阅带同一视角 |
 | AC-FE-VIEW-02 | 角色视图 | 界面 | 横幅常驻；方向 / 总结 / 平行线 / 对照 / 批注隐藏；本人受众范围内的私聊原文可见，非成员私聊原文不可见，仅可见受众包含本席位的降级摘要 |
 | AC-FE-VIEW-03 | 退出 | | 恢复作者视图与数据 |
 | AC-FE-THEATRE-01 | 剧场（P2）| | 全屏舞台呈现对白 / 旁白 |

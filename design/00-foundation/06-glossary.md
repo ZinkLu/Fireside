@@ -170,7 +170,7 @@ prompt, token（"字符"可用于用量展示）, context, LLM, 模型（允许�
 | FSD | Feature-Sliced Design（前端分层方法） |
 | LCA | Lowest Common Ancestor（分岔点） |
 | OOC | Out of Character（桌外） |
-| SSE | Server-Sent Events |
+| WebSocket | 实时连接（`/api/v1/ws`），一个标签页一条，多路复用全部订阅（D-067） |
 | SRD | System Reference Document（开放授权规则书） |
 | 写事务 | `@transaction` / `transaction_scope()` 划出的写事务边界（BEGIN IMMEDIATE；取代旧的 UoW，D-056） |
 

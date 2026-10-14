@@ -345,13 +345,13 @@ sequenceDiagram
   participant API as server
   participant EX as export
   participant T as 任务执行器
-  participant BUS as EventBus→SSE
+  participant BUS as EventBus→实时推送
   UI->>API: POST /exports {format: pdf}
   API->>EX: CreateExport → 文档已建并存好，job=queued
   API-->>UI: 202 ExportJob(queued)
   API->>T: schedule RenderExport(job_id)
   T->>EX: RenderExport → status=rendering → PdfRenderer → put → ready
-  EX->>BUS: ExportReady(job) → SSE export.ready
+  EX->>BUS: ExportReady(job) → 推送 export.ready
   UI->>API: GET /exports/{id}/download
 ```
 

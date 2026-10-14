@@ -13,7 +13,7 @@ frontend/
 ├── pnpm-workspace.yaml       # packages/*
 ├── pnpm-lock.yaml
 └── packages/
-    ├── api-client/           # @fireside/api-client：生成类型/typed client、兼容 DTO、fetch、SSE
+    ├── api-client/           # @fireside/api-client：生成类型/typed client、兼容 DTO、fetch、实时连接
     ├── domain/               # @fireside/domain：术语、金额、血统、事件合并、轨道布局、能力表
     ├── theme/                # @fireside/theme：ThemeSpec、主题渲染器、生成的 CSS 回退令牌
     ├── ui/                   # @fireside/ui：展示组件、自绘控件与样式
@@ -26,7 +26,7 @@ frontend/
 
 | 包 | 当前职责 | 边界 |
 |---|---|---|
-| `api-client` | `createClient`、生成类型与 `typed` 客户端、兼容 DTO、SSE、错误、任务轮询 | 无 React；生成客户端按路径约束类型，旧泛型调用仍由调用方指定 DTO |
+| `api-client` | `createClient`、生成类型与 `typed` 客户端、兼容 DTO、实时连接（WebSocket）、错误、任务轮询 | 无 React；生成客户端按路径约束类型，旧泛型调用仍由调用方指定 DTO |
 | `domain` | 类型再导出、`terms`、`canSee`、`layoutTrackGraph`、lineage、screen、money、text 纯函数 | 无 React、DOM、网络 IO |
 | `theme` | 校验主题规格、计算语义变量、应用/恢复局部主题、生成回退 CSS | 无 React、路由、Query 或 API-client 依赖；模板目录只在后端 |
 | `ui` | 基础交互控件、稿纸排版组件、主题样式 | 不请求业务 API，不依赖 web；主题变量来自 theme |
@@ -53,7 +53,7 @@ web/src/
 
 `pnpm gen:api` 先从后端当前 OpenAPI 导出 `frontend/openapi.json`，再用 openapi-typescript 生成 `packages/api-client/src/generated.ts`。`FiresideClient.typed` 使用 openapi-fetch 按路径推导请求和响应；设置查询已接入。`types.ts` 与旧 `GET<T>(path: string)` 调用仍保留，尚未全部迁移。
 
-类型生成与漂移检查（A8 / D-016）已落地：`pnpm check:api` 比对后端契约和生成文件，负类型断言随 typecheck 运行；`.github/workflows/verify.yml` 已接入。剩余工作是旧手写 DTO/调用迁移、错误码与 SSE 载荷的完整覆盖；生成类型不代替运行时载荷验证。详见 [02](02-api-client-and-realtime.md) 和 [07](07-testing.md)。
+类型生成与漂移检查（A8 / D-016）已落地：`pnpm check:api` 比对后端契约和生成文件，负类型断言随 typecheck 运行；`.github/workflows/verify.yml` 已接入。剩余工作是旧手写 DTO/调用迁移、错误码与实时事件载荷的完整覆盖；生成类型不代替运行时载荷验证。详见 [02](02-api-client-and-realtime.md) 和 [07](07-testing.md)。
 
 ## 5. 当前工具链与命令
 
@@ -74,4 +74,4 @@ web/src/
 
 ## 7. 尚需补齐的门禁
 
-API 漂移、SSE 回滚、视角/席位恢复、长稿纸规模、发布回归与界面文案禁用词扫描（`web/src/glossaryScan.test.mjs`，词表直接解析 `00-foundation/06-glossary.md` §7）已有门禁。剩余目标包括评分组件扫描、完整边界检查、随机属性与组件测试、全站辅助技术和视觉/包体预算。现有测试与覆盖边界见 [07-testing.md](07-testing.md)。新增产品文案只表达功能、操作、状态和必要说明，不添加宣传标题或装饰性语句。
+API 漂移、实时推送回滚、视角/席位恢复、长稿纸规模、发布回归与界面文案禁用词扫描（`web/src/glossaryScan.test.mjs`，词表直接解析 `00-foundation/06-glossary.md` §7）已有门禁。剩余目标包括评分组件扫描、完整边界检查、随机属性与组件测试、全站辅助技术和视觉/包体预算。现有测试与覆盖边界见 [07-testing.md](07-testing.md)。新增产品文案只表达功能、操作、状态和必要说明，不添加宣传标题或装饰性语句。

@@ -5,19 +5,13 @@
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
 import logging
-import re
-from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-import anyio
 from fastapi import APIRouter, Depends
-from fastapi.responses import StreamingResponse
 from fireside_agents.model import LoopName
 from fireside_authoring.domain.model import (
-    AuthoringMode,
     AuthoringSession,
     MessageResult,
     Operation,
@@ -26,13 +20,11 @@ from fireside_authoring.domain.model import (
     SearchCapabilities,
     SessionDetail,
 )
-from fireside_kernel.errors import DomainError, ErrorCode
 from fireside_kernel.ids import AuthoringProposalId, AuthoringSessionId, EntityId, WorldId
-from fireside_store import close_current_session
 from fireside_world.domain.model import EntityKind
-from pydantic import BaseModel, Field, TypeAdapter
-from pydantic import ValidationError as PydanticValidationError
+from pydantic import BaseModel, Field
 
+from fireside_server.authoring_replies import AuthoringMessageIn, ReplyState, SearchIn
 from fireside_server.container import Container
 from fireside_server.deps import author_view, authoring_service, get_container, write
 
@@ -48,22 +40,9 @@ class SessionIn(BaseModel):
     loop: LoopName | None = None
 
 
-class SearchIn(BaseModel):
-    web_search: bool = False
-    search_query: str = Field(default="", max_length=300)
-
-
 class GenerateIn(SearchIn):
     prompt: str = Field(default="", max_length=20000)
     kind: EntityKind | None = None
-    entity_id: EntityId | None = None
-    context_entity_id: EntityId | None = None
-    selected_text: str = Field(default="", max_length=2000)
-
-
-class MessageIn(SearchIn):
-    content: str = Field(min_length=1, max_length=20000)
-    mode: AuthoringMode = "edit"
     entity_id: EntityId | None = None
     context_entity_id: EntityId | None = None
     selected_text: str = Field(default="", max_length=2000)
@@ -83,51 +62,15 @@ class Capabilities(BaseModel):
     web_search: SearchCapabilities
 
 
-class _PartialAnswer(BaseModel):
-    answer: str = ""
+@dataclass(frozen=True, kw_only=True)
+class SessionDetailView(SessionDetail):
+    """对话详情，另带最近一次后台回复的状态（只在内存里保留约十分钟；进程重启后为空）。
 
+    回复由实时连接的 ``authoring.send`` 发起（30-contracts/02-realtime.md）；断线或刷新后靠它重读：
+    ``running`` → 继续订阅进度；``succeeded`` → 这一轮已在 ``messages`` 里；没有、又不在 ``messages`` 里 → 已中断。
+    """
 
-class _AnswerEvent(BaseModel):
-    content: str
-
-
-class _StatusEvent(BaseModel):
-    message: str
-
-
-class _ErrorEvent(BaseModel):
-    code: ErrorCode
-    detail: str
-
-
-def _sse(event: str, data: BaseModel | MessageResult) -> str:
-    return f"event: {event}\ndata: {TypeAdapter(type(data)).dump_json(data).decode()}\n\n"
-
-
-class _ReplyStream:
-    """原生模型增量只投影 answer 字段；提案必须完整验证并落库才交给浏览器。"""
-
-    def __init__(self) -> None:
-        self.queue: asyncio.Queue[str | None] = asyncio.Queue()
-        self.answer = ""
-
-    def output(self, text: str) -> None:
-        if text.lstrip().startswith("```"):
-            text = text[text.find("{") :]
-        # 部分提供方用 \\uXXXX 返回中文；一帧可能停在转义中间，只暂缓那个未完整的字符。
-        match = re.search(r"(?<!\\)(?:\\\\)*\\(?:u[0-9a-fA-F]{0,3})?$", text)
-        if match is not None:
-            text = text[: text.rfind("\\")]
-        try:
-            partial = TypeAdapter(_PartialAnswer).validate_json(text, experimental_allow_partial="trailing-strings")
-        except PydanticValidationError:
-            return
-        if partial.answer and partial.answer != self.answer:
-            self.answer = partial.answer
-            self.queue.put_nowait(_sse("answer", _AnswerEvent(content=partial.answer)))
-
-    def status(self, message: str) -> None:
-        self.queue.put_nowait(_sse("status", _StatusEvent(message=message)))
+    latest_reply: ReplyState | None = None
 
 
 @router.get("/authoring/capabilities", operation_id="authoring_capabilities")
@@ -155,15 +98,23 @@ async def create_session(
 
 @router.get("/authoring/sessions/{session_id}", operation_id="authoring_sessions_get")
 async def session_detail(
-    session_id: AuthoringSessionId, svc: AuthoringService = Depends(authoring_service)
-) -> SessionDetail:
-    return await svc.session_detail(session_id)
+    session_id: AuthoringSessionId,
+    c: Container = Depends(get_container),
+    svc: AuthoringService = Depends(authoring_service),
+) -> SessionDetailView:
+    detail = await svc.session_detail(session_id)
+    return SessionDetailView(
+        session=detail.session,
+        messages=detail.messages,
+        proposals=detail.proposals,
+        latest_reply=c.replies.latest(session_id),
+    )
 
 
 @router.post("/authoring/sessions/{session_id}/messages", operation_id="authoring_messages_create")
 async def send_message(
     session_id: AuthoringSessionId,
-    body: MessageIn,
+    body: AuthoringMessageIn,
     c: Container = Depends(get_container),
     svc: AuthoringService = Depends(authoring_service),
 ) -> MessageResult:
@@ -179,81 +130,6 @@ async def send_message(
     )
     async with write(c):
         return await svc.save_reply(prepared)
-
-
-@router.post(
-    "/authoring/sessions/{session_id}/messages/stream",
-    operation_id="authoring_messages_stream",
-    responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}},
-)
-async def stream_message(
-    session_id: AuthoringSessionId,
-    body: MessageIn,
-    c: Container = Depends(get_container),
-    svc: AuthoringService = Depends(authoring_service),
-) -> StreamingResponse:
-    """单次发送的 SSE：status、answer（累计正文）、complete（MessageResult）、error。断开即取消。"""
-    await svc.get_session(session_id)
-    await close_current_session()
-    stream = _ReplyStream()
-
-    async def produce() -> None:
-        try:
-            prepared = await svc.prepare_reply(
-                session_id,
-                content=body.content,
-                mode=body.mode,
-                entity_id=body.entity_id,
-                context_entity_id=body.context_entity_id,
-                selected_text=body.selected_text,
-                web_search=body.web_search,
-                search_query=body.search_query,
-                on_output=stream.output,
-                on_status=stream.status,
-            )
-            stream.status("正在保存回复…")
-            async with write(c):
-                result = await svc.save_reply(prepared)
-            stream.queue.put_nowait(_sse("complete", result))
-        except DomainError as exc:
-            stream.queue.put_nowait(_sse("error", _ErrorEvent(code=exc.code, detail=exc.message)))
-        except TimeoutError:
-            stream.queue.put_nowait(
-                _sse("error", _ErrorEvent(code=ErrorCode.E_PROVIDER_UNAVAILABLE, detail="回复超时，请重试"))
-            )
-        except Exception:  # noqa: BLE001 - HTTP 头已发送，只能在流中报告失败，不泄漏内部异常。
-            logger.exception("authoring stream failed session=%s", session_id)
-            stream.queue.put_nowait(
-                _sse("error", _ErrorEvent(code=ErrorCode.E_INTERNAL, detail="回复生成失败，请重试"))
-            )
-        finally:
-            await close_current_session()
-            stream.queue.put_nowait(None)
-
-    async def events() -> AsyncIterator[str]:
-        task = asyncio.create_task(produce())
-        try:
-            while True:
-                try:
-                    event = await asyncio.wait_for(stream.queue.get(), timeout=15)
-                except TimeoutError:
-                    yield ": heartbeat\n\n"
-                    continue
-                if event is None:
-                    break
-                yield event
-        finally:
-            # Starlette 的断连会取消整个任务组；屏蔽重复取消，等 producer 完成账本与会话清理。
-            with anyio.CancelScope(shield=True):
-                task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await task
-
-    return StreamingResponse(
-        events(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
 
 
 @router.post("/worlds/{world_id}/authoring/generate", status_code=201, operation_id="authoring_generate")

@@ -38,9 +38,10 @@ from fireside_store.repos.caches import SqlCacheStore
 from fireside_world.domain.predicates import PredicateRegistry, PredicateSpec
 
 from fireside_server.adapters import LlmActionClassifier, LlmModalRewriter, LlmOocClassifier
+from fireside_server.authoring_replies import ReplyRegistry
+from fireside_server.broadcaster import Broadcaster
 from fireside_server.config import FiresideConfig
-from fireside_server.sse import Broadcaster
-from fireside_server.sse_mapping import SseMapper
+from fireside_server.frame_mapping import FrameMapper
 from fireside_server.tasks import TaskRunner
 
 if TYPE_CHECKING:
@@ -155,15 +156,13 @@ class Container(ApplicationContainer):
         self._voice_workers: set[ChannelId] = set()
         self._voice_dirty: set[ChannelId] = set()
         self._voice_auto_pending: dict[ChannelId, list[EventId]] = {}
-        sse = config.server.sse
+        realtime = config.server.realtime
         self.broadcaster = Broadcaster(
-            ring_size=sse.ring_size,
-            ring_ttl_s=sse.ring_ttl_s,
-            heartbeat_s=sse.heartbeat_s,
-            queue_max=sse.queue_max,
-            coalesce_s=sse.usage_coalesce_s,
+            ring_size=realtime.ring_size, ring_ttl_s=realtime.ring_ttl_s, coalesce_s=realtime.usage_coalesce_s
         )
-        self.broadcaster.mapper = SseMapper(self.repos, self.broadcaster, self._media_common).map
+        self.broadcaster.mapper = FrameMapper(self.repos, self.broadcaster, self._media_common).map
+        # 创作助手回复在后台跑，断线不打断；状态在内存里保留与续传缓冲一样久
+        self.replies = ReplyRegistry(self.broadcaster, keep_s=realtime.ring_ttl_s)
         self.bus.subscribe(DomainEvent, self.broadcaster.on_domain_event)
         self.bus.subscribe(ActOpened, self._on_act_opened)
         self.bus.subscribe(EventAppended, self._on_event_appended)

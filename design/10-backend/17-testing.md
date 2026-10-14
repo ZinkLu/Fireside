@@ -11,7 +11,7 @@
 | **替身放在端口上** | 只替换 `Protocol`（Gateway、Distiller、Clock、Rng、仓储），不 monkeypatch 内部函数 |
 | **仓储测试用真 SQLite 临时库** | 全部代码异步（D-056），pytest `asyncio_mode = "auto"`；领域纯函数直接测，涉及仓储的用例一律 `await make_env(tmp_path)` 建临时**文件**库（异步多连接下内存库不可靠），跑完整 Alembic 迁移与触发器 |
 | **确定性** | 时间用 `FrozenClock`，随机用 `SeededRng`，模型输出用哈希选择脚本；任何 `sleep` / 墙钟 / 网络都是缺陷 |
-| **测试读设计文档** | 错误码表、SSE 事件表、禁用词表等"文档即规范"的地方，目标是由测试直接解析 `design/` 中的表格比对，当前尚未完整覆盖这些文档约束 |
+| **测试读设计文档** | 错误码表、实时事件表、禁用词表等"文档即规范"的地方，目标是由测试直接解析 `design/` 中的表格比对，当前尚未完整覆盖这些文档约束 |
 | **金字塔** | 数量级：U/P ≫ I ≫ C ≫ E；E2E 覆盖创作金路径、权限、恢复、作品版本和规模交互 |
 
 ## 2. 十类测试一览
@@ -200,7 +200,7 @@ fireside_memory.domain.vocab:ACTION_PHRASES   # Final[tuple[str, ...]]，误报�
 | 表白名单 | 对临时库（`tmp_path`）跑全部迁移后读 `sqlite_master`，与当前 `backend/tests/test_architecture.py::test_tables_are_classified` 内的分类集合比对：每张表必须分类；资产表集合遵循 INV-4（包括 facts / events 的 knowledge、termination、audience 支撑表）；批注为元数据 | V-4a |
 | OpenAPI 字段名 | `openapi_document(create_app(...))` 递归 `components.schemas.*.properties` 与 inline schema 的键名，正则 `/score\|rating\|grade\|rank\|quality/i` | V-8b、AC-SRV-06、AC-INS-08 |
 | 错误码对照 | 解析 `design/30-contracts/04-errors.md` 表格 → 与 `ErrorCode` 与 `HTTP_STATUS_BY_CODE` 三方一致 | AC-KER-03 |
-| SSE 事件名对照 | 解析 `02-sse-events.md` 事件列 → 与 `server.sse.mapping` 的输出名集合一致 | T-SRV 侧 |
+| 实时事件名对照 | 解析 `02-realtime.md` 事件列 → 与 `fireside_server.frame_mapping` 的输出名集合一致 | T-SRV 侧 |
 | bench 措辞 | `fireside_cli/bench/templates/*.md` 不含判定词 | T-CLI-07 |
 
 ## 6. 门禁 2：单元、属性、数据库

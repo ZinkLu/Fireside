@@ -309,7 +309,7 @@ call(purpose, messages, ctx, output_schema?, ...):
 - `UsageRecord` 每次调用一条，含 `outcome`；`cost` 对 test / local 模型为 0。
 - 聚合按 `act_id` / `run_id` / `branch_id` / `channel_id` / `world_id` / `job_id` / 月（`since/until`）；`by_purpose` 分组；`by_modality` 分组（文本 / 嵌入 / 图像 / 音频），让"本月已花"能拆出素材生成那一份。素材生成记录没有 `channel_id`，因此顶栏"累计"（按 channel）不含它，全局设置"本月已花"含它。
 - **守恒**：`Σ records where run_id = R` 必须等于 `Run.usage`（AC-REH-08，V-9b）——rehearsal 在 run 结束时从账本重算写回，而不是自己累加。
-- `UsageRecorded` 事件 → server 节流后推 SSE `usage.updated`。
+- `UsageRecorded` 事件 → server 节流后推送 `usage.updated`。
 
 ### 4.7 报价
 

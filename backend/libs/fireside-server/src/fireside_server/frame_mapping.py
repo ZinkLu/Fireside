@@ -1,7 +1,7 @@
-"""领域事件 → SSE 帧（15-server.md §4.7 表，与 30-contracts/02-sse-events.md 逐行对应）。
+"""领域事件 → 实时帧（15-server.md §4.7 表，与 30-contracts/02-realtime.md 逐行对应）。
 
 每帧 data 外层：``{ts, channel_id|world_id, branch_id?, act_id?, run_id?, payload}``。
-payload 在广播器的工作任务里现查（事件只带 id，不带实体）。每种事件一个小处理函数，``SseMapper.map`` 按类型分派。
+payload 在广播器的工作任务里现查（事件只带 id，不带实体）。每种事件一个小处理函数，``FrameMapper.map`` 按类型分派。
 """
 
 from __future__ import annotations
@@ -15,8 +15,17 @@ from fireside_kernel import events as ev
 from fireside_kernel.ids import ChannelId, WorldId
 from fireside_store import SqlRepositories
 
+from fireside_server.broadcaster import (
+    AUTHOR_ONLY,
+    EVERYONE,
+    Broadcaster,
+    FrameSpec,
+    Reducer,
+    Topic,
+    Viewer,
+    Visibility,
+)
 from fireside_server.dto import event_dto, j, run_dto
-from fireside_server.sse import AUTHOR_ONLY, EVERYONE, Broadcaster, FrameSpec, Reducer, Topic, Viewer, Visibility
 
 logger = logging.getLogger(__name__)
 
@@ -61,8 +70,8 @@ def _world(world_id: WorldId) -> Topic:
     return ("world", world_id)
 
 
-class SseMapper:
-    """把一条已提交的领域事件映射成零到多帧（查库补全 payload；可见性按 02-sse-events.md）。"""
+class FrameMapper:
+    """把一条已提交的领域事件映射成零到多帧（查库补全 payload；可见性按 02-realtime.md）。"""
 
     def __init__(
         self, repos: SqlRepositories, broadcaster: Broadcaster, media_loader: MediaLoader | None = None
@@ -103,6 +112,7 @@ class SseMapper:
             ev.GenerationSucceeded: self._generation_changed,
             ev.GenerationFailed: self._generation_changed,
             ev.GenerationCancelled: self._generation_changed,
+            ev.VoiceLinesChanged: self._voice_lines_changed,
         }
 
     async def map(self, e: ev.DomainEvent) -> list[FrameSpec]:
@@ -347,5 +357,20 @@ class SseMapper:
         payload = {k: v for k, v in e.__dict__.items() if k not in ("event_id", "occurred_at")}
         return [FrameSpec(t, e.name, _env(t, payload), AUTHOR_ONLY)]
 
+    async def _voice_lines_changed(self, e: ev.VoiceLinesChanged) -> list[FrameSpec]:
+        """配音状态变了：只是让客户端重取配音列表的信号；角色只收到自己在受众里的那些记录的 id。"""
+        t = _channel(e.channel_id)
+        audiences = {evt.id: frozenset(evt.audience_seat_ids) for evt in await self.repos.events.get_many(e.event_ids)}
+        seats = frozenset(seat for audience in audiences.values() for seat in audience)
 
-__all__ = ["SseMapper"]
+        def reduce(data: dict[str, Any], viewer: Viewer) -> dict[str, Any] | None:
+            if viewer.is_author:
+                return data
+            visible = [i for i in e.event_ids if viewer.seat_id in audiences.get(i, frozenset())]
+            return {**data, "payload": {"event_ids": visible}} if visible else None
+
+        payload = {"event_ids": list(e.event_ids)}
+        return [FrameSpec(t, e.name, _env(t, payload), Visibility("audience", seats=seats), reduce)]
+
+
+__all__ = ["FrameMapper"]

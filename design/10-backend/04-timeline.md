@@ -284,7 +284,7 @@ sequenceDiagram
   RH->>TL: apply(act)
   TL->>TL: advance_tip 条件更新 → mark_committed
   TL-->>RH: ActCommitted
-  API-->>API: COMMIT → EventBus 派发 → SSE act.committed
+  API-->>API: COMMIT → EventBus 派发 → 推送 act.committed
 ```
 
 ### 5.2 回到这里换一条路

@@ -1,7 +1,7 @@
 [project]
 name = "fireside-server"
 version = "0.2.0"
-description = "FastAPI、DTO、SSE、任务执行器、组合用例、静态托管、设置"
+description = "FastAPI、DTO、实时连接（WebSocket）、任务执行器、组合用例、静态托管、设置"
 requires-python = ">=3.12"
 dependencies = [
     "fireside-authoring",

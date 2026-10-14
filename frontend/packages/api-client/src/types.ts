@@ -1183,9 +1183,10 @@ export interface VoiceEnqueueResult {
   quote: VoiceQuote;
 }
 
-// ───────── SSE ─────────
+// ───────── 实时事件（30-contracts/02-realtime.md） ─────────
+/** 事件信封；``id`` 是续传游标（不进缓冲的帧没有）。 */
 export interface Envelope<T> {
-  id: string;
+  id?: string;
   ts: string;
   channel_id?: ChannelId;
   world_id?: WorldId;
@@ -1211,8 +1212,11 @@ export type StreamEvent =
   | { type: "export.ready"; data: Envelope<Record<string, unknown>> }
   | { type: "media.created" | "media.updated" | "media.archived" | "binding.changed"; data: Envelope<Record<string, unknown>> }
   | { type: "generation.progress" | "generation.succeeded" | "generation.failed" | "generation.cancelled"; data: Envelope<Record<string, unknown>> }
-  | { type: "heartbeat"; data: Envelope<Record<string, never>> }
-  | { type: "stream.resync"; data: Envelope<{ reason: "evicted" | "restarted" }> };
+  | { type: "voice.changed"; data: Envelope<{ event_ids: EventId[] }> }
+  | StreamResync;
+
+/** 游标已不在服务端缓冲里（过期或重启）：客户端合成的事件，收到后须重新读取。 */
+export interface StreamResync { type: "stream.resync"; data: { reason: "evicted" | "restarted" } & Partial<Envelope<never>> }
 
 export type WorldStreamEvent =
   | { type: "import.progress"; data: Envelope<{ job_id: ImportJobId; done: number; total: number; stage: string }> }
@@ -1220,5 +1224,4 @@ export type WorldStreamEvent =
   | { type: "fact.terminated"; data: Envelope<FactTermination> }
   | { type: "media.created" | "media.updated" | "media.archived" | "binding.changed"; data: Envelope<Record<string, unknown>> }
   | { type: "generation.progress" | "generation.succeeded" | "generation.failed" | "generation.cancelled"; data: Envelope<Record<string, unknown>> }
-  | { type: "heartbeat"; data: Envelope<Record<string, never>> }
-  | { type: "stream.resync"; data: Envelope<{ reason: "evicted" | "restarted" }> };
+  | StreamResync;

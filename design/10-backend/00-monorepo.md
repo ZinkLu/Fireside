@@ -29,7 +29,7 @@ backend/
 │   ├── fireside-access/      # 主体、邀请、视角裁决
 │   ├── fireside-theme/       # 主题与视觉风格配置
 │   ├── fireside-store/       # 异步 ORM、上下文会话、事务、Alembic、文件适配器
-│   ├── fireside-server/      # FastAPI、SSE、任务、静态托管、组合根
+│   ├── fireside-server/      # FastAPI、实时连接（WebSocket）、任务、静态托管、组合根
 │   ├── fireside-cli/         # serve / doctor / demo / agents / export / import / db / bench
 │   └── fireside-samples/     # 示例交换文档与首幕数据
 └── tests/                   # 跨包集成、架构、配置、金路径等 test_*.py

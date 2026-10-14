@@ -2,10 +2,11 @@
 import type { VoiceLine, VoiceProfile } from "@fireside/api-client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useClient } from "../shared/api/client";
+import { qk } from "../shared/api/qk";
 
 export const voiceKeys = {
   profiles: (worldId: string) => ["voiceProfiles", worldId] as const,
-  lines: (channelId: string) => ["voiceLines", channelId] as const,
+  lines: qk.voiceLines,
 };
 
 export function useVoiceProfiles(worldId: string | undefined) {
@@ -17,7 +18,7 @@ export function useVoiceProfiles(worldId: string | undefined) {
   });
 }
 
-/** 这些幕里每条可配音记录的状态；有排队或生成中的配音时每 1.5 秒刷新一次。``revision`` 变了（稿纸来了新记录）就重取。 */
+/** 这些幕里每条可配音记录的状态。配音状态变了由实时事件 ``voice.changed`` 失效重取；``revision`` 变了（稿纸来了新记录）也重取。 */
 export function useVoiceLines(channelId: string, actIds: readonly string[], revision: string) {
   const c = useClient();
   return useQuery({
@@ -25,7 +26,6 @@ export function useVoiceLines(channelId: string, actIds: readonly string[], revi
     queryFn: () => c.GET<VoiceLine[]>(`/channels/${channelId}/voice-lines`, { query: { act_ids: [...actIds] } }),
     enabled: actIds.length > 0,
     placeholderData: keepPreviousData,
-    refetchInterval: (query) => query.state.data?.some((line) => line.status === "queued" || line.status === "running") ? 1500 : false,
   });
 }
 

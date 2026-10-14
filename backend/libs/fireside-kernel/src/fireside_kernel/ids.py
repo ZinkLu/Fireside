@@ -51,7 +51,7 @@ AuthoringProposalId = NewType("AuthoringProposalId", str)
 WorkId = NewType("WorkId", str)
 WorkVersionId = NewType("WorkVersionId", str)
 
-# 前缀登记表：prefix → 实体说明。``dev`` / ``sse`` 只在进程内使用，不进对外的前缀表。
+# 前缀登记表：prefix → 实体说明。``dev`` / ``frm`` 只在进程内使用，不进对外的前缀表。
 PREFIXES: Final[dict[str, str]] = {
     "wld": "World",
     "ent": "Entity",
@@ -89,7 +89,7 @@ PREFIXES: Final[dict[str, str]] = {
     "agp": "AgentProfile",
     "agt": "AgentTrace",
     "dev": "DomainEvent",
-    "sse": "SseFrame",
+    "frm": "RealtimeFrame",
 }
 
 _CROCKFORD: Final[str] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"

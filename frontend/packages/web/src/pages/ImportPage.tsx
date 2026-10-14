@@ -7,6 +7,7 @@ import { Link, useSearchParams } from "react-router";
 import { usePolicy } from "../entities/settings";
 import { useWorlds } from "../entities/world";
 import { useClient } from "../shared/api/client";
+import { useRealtime } from "../shared/api/connection";
 import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
 import { ConfirmButton } from "../shared/ui/ConfirmButton";
@@ -29,6 +30,7 @@ function ExistingFact({ id }: { id: string }) {
 
 function ImportReview({ jobId }: { jobId: string }) {
   const c = useClient();
+  const rt = useRealtime();
   const openAssistant = useAuthoring();
   const qc = useQueryClient();
   const [cursor, setCursor] = useState<string | undefined>();
@@ -42,11 +44,11 @@ function ImportReview({ jobId }: { jobId: string }) {
   const worldId = q.data?.world_id;
   useEffect(() => {
     if (!worldId) return;
-    const sub = subscribeWorld(c, worldId, {}, (e) => {
+    const sub = subscribeWorld(rt, worldId, {}, (e) => {
       if (e.type === "import.progress" && e.data.payload.job_id === jobId) void qc.invalidateQueries({ queryKey: qk.importJob(jobId) });
     });
     return () => { sub.close(); };
-  }, [c, qc, worldId, jobId]);
+  }, [rt, qc, worldId, jobId]);
   const keys = [qk.importJob(jobId), qk.worlds(), ["facts"], ["entities"], ["channels"], ["timeline"]];
   const accept = useAction((ids: string[] | null) => c.POST(`/imports/${jobId}/accept`, { body: ids ? { item_ids: ids } : { all: true } }), { invalidate: keys, successText: "已收录", onSuccess: () => { setPicked([]); } });
   const reject = useAction((ids: string[] | null) => c.POST(`/imports/${jobId}/reject`, { body: ids ? { item_ids: ids } : { all: true } }), { invalidate: keys, successText: "已保留现有设定", onSuccess: () => { setPicked([]); } });

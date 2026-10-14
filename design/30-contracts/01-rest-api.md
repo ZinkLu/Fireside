@@ -6,7 +6,7 @@
 
 本文于 2026-10-07 对齐当前路由清单，包含世界构建、故事主题、事件图谱、小说导入及本地作品版本。端点存在不表示全部业务验收目标已满足；具体行为缺口保留在[实现审计](../40-delivery/06-implementation-audit.md)，不以修改接口描述免除验收。
 
-长任务接口返回 `202 Accepted` + 任务资源；完成通过 SSE（`02-sse-events.md`）或轮询任务资源得知。
+长任务接口返回 `202 Accepted` + 任务资源；完成通过实时连接（`02-realtime.md`）推送或轮询任务资源得知。实时连接是 `/api/v1/ws` 上的 WebSocket（一个标签页一条，多路复用剧本、世界与创作助手话题），不是 REST 路由，消息模型以 `Realtime*` 之名并入 OpenAPI 的 `components.schemas`。
 
 ## 1. 健康与首次运行
 
@@ -34,7 +34,6 @@
 | GET / PATCH | `/entities/{id}` | 档案编辑在此；`avatar_ref` 指向一条素材（§14），设为 null 即取下画像 | |
 | DELETE | `/entities/{id}` | 前置：无席位引用；改为 `archived` 而非物理删除 | |
 | GET | `/worlds/{id}/graph` | `?branch=&as_of_act=&as_seat=` 派生属性图；`as_seat` 时为该角色的**个人图**（输入 = 他知道的设定，含他的信念）| → `{nodes[], state_edges[]（含 modality: asserted\|believed, own?）, event_edges[], conflicts[]}` |
-| GET | `/worlds/{id}/stream` | 世界级 SSE（导入进度、fact 变更），格式同 `02-sse-events.md` | text/event-stream |
 
 ## 3. 设定（fact）
 
@@ -65,7 +64,7 @@
 | DELETE | `/seats/{id}` | 前置：该席位没有任何作者事件、且不被任何受众快照引用；否则 `E_SEAT_IN_USE`（改用"不在场"）| `204` |
 | GET | `/channels/{id}/screen` | 事件流。`?branch=&from_act=&to_act=&as_seat=`。作者视图含子 channel 事件（带 `sub_channel`）；`as_seat` 时只含受众包含该席位的事件 | → `{acts: [{act, events[]}]}` |
 | GET | `/channels/{id}/event-graph` | `?branch=&focus=&hops=1&direction=both&edge_kinds=&from_depth=&to_depth=&limit=160&q=&kind=&author=&as_seat=`；`hops` 0–3、`limit` 1–300，先过滤角色可见事件再派生 | → `EventGraphView`；详见[事件图谱](../20-frontend/10-event-graph.md) |
-| GET | `/channels/{id}/stream` | SSE（`02-sse-events.md`），`?as_seat=` | text/event-stream |
+| WS | `/ws` | 实时连接（`02-realtime.md`）：订阅剧本 / 世界 / 创作助手话题，订阅时带 `as_seat` | WebSocket |
 | GET | `/channels/{id}/usage` | `?branch=&period=` | → `UsageAggregate` |
 
 ## 5. 版本线（timeline）
@@ -149,8 +148,8 @@
 | DELETE | `/exports/{id}` | 作者删除作业与产物；排队/生成中返回 `E_EXPORT_ACTIVE` | → `204` |
 | GET | `/exports/{id}/preview` | HTML 预览（用于打印为 PDF）| text/html |
 | POST | `/imports/module` | multipart 上传交换 JSON 或 `.zip` bundle（含素材）；`{into_world_id?}` 为空则新建世界 | → `201 ImportJob(done \| proposed) + world_id`；合并模式有冲突项时为 `proposed` 待审 |
-| POST | `/imports/rulebook` | multipart：`.md / .txt / .json`；`.pdf` 受 `policy.import.allow_pdf`；`{into_world_id?}` 为空则**立即**新建空世界并在响应中返回其 id（进度走 `GET /worlds/{id}/stream`）| → `202 ImportJob`（`world_id` 必有）|
-| POST | `/imports/novel` | 作者权限；multipart `{file, into_world_id?, name?}`，复用可恢复分块导入并记录 `source_kind=novel`、章节与出处 | → `202 ImportJob`；世界级 SSE 通知进度，采纳 / 拒绝 / 续跑复用下列接口 |
+| POST | `/imports/rulebook` | multipart：`.md / .txt / .json`；`.pdf` 受 `policy.import.allow_pdf`；`{into_world_id?}` 为空则**立即**新建空世界并在响应中返回其 id（进度推送到世界话题）| → `202 ImportJob`（`world_id` 必有）|
+| POST | `/imports/novel` | 作者权限；multipart `{file, into_world_id?, name?}`，复用可恢复分块导入并记录 `source_kind=novel`、章节与出处 | → `202 ImportJob`；世界话题推送进度，采纳 / 拒绝 / 续跑复用下列接口 |
 | GET | `/imports/{id}` | 含 `items[]` 分页 | |
 | POST | `/imports/{id}/accept` | `{item_ids?: [], all?: true}` | |
 | POST | `/imports/{id}/reject` | | |
@@ -211,7 +210,7 @@
 
 ## 14. 素材（media）
 
-素材是附件，不是叙事资产（INV-4）；世界级资源，实时事件走 `GET /worlds/{id}/stream`。`world_id = null` 的全局素材只用于主体头像。
+素材是附件，不是叙事资产（INV-4）；世界级资源，实时事件推送到世界话题。`world_id = null` 的全局素材只用于主体头像。
 
 | 方法 | 路径 | 说明 | 请求 → 响应 |
 |---|---|---|---|
@@ -305,7 +304,7 @@
 | GET | `/channels/{id}/agent-traces` | `?run_id=&act_id=&seat_id=&limit=`，新 → 旧 | → `AgentTraceSummary[]` |
 | GET | `/agent-traces/{id}` | 含 `output`、`context`（上下文构建记录）与 `messages`（所选运行引擎的转录，思考片段按 `agents.keep_thinking` 保留）| → `AgentTrace` |
 
-事件新增 kind `inner_monologue`（角色的内心独白）：作者视图可见；`as_seat` 视图只见自己的；SSE `event.appended` 按同一受众规则投递。
+事件新增 kind `inner_monologue`（角色的内心独白）：作者视图可见；`as_seat` 视图只见自己的；实时推送的 `event.appended` 按同一受众规则投递。
 
 
 ## 16. 世界构建与创作助手（authoring）

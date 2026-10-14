@@ -18,7 +18,7 @@ const recent = new Map<string, { event: Event; at: number }[]>();
 const terminal = new Map<string, Map<string, { status: Run["status"]; rolledBack: boolean }>>();
 const currentRuns = new Map<string, Map<string, string>>();
 // Kernel run IDs are monotonic ULIDs: creation order survives delayed or replayed
-// SSE frames, whose timestamp describes mapping time rather than run creation.
+// realtime frames, whose timestamp describes mapping time rather than run creation.
 const RUN_ID = /^run_[0-9A-HJKMNP-TV-Z]{26}$/;
 function compareRunIds(a: string, b: string): number | null {
   return RUN_ID.test(a) && RUN_ID.test(b) ? (a < b ? -1 : a > b ? 1 : 0) : null;
@@ -271,10 +271,11 @@ export function applyStreamEvent(qc: QueryClient, channelId: string, asSeat: AsS
       inv(["generations"]);
       if (e.type !== "generation.progress") inv(["media"]);
       break;
+    case "voice.changed":
+      inv(ops.qk.voiceLines(channelId));
+      break;
     case "stream.resync":
       void qc.invalidateQueries();
-      break;
-    case "heartbeat":
       break;
   }
 }

@@ -131,7 +131,7 @@ resolve(req):
 
 | 资源 / 操作 | author | seat（拥有者或客人）|
 |---|---|---|
-| `GET /channels/{id}/screen`、`/stream` | 全部事件（含子 channel）| **过滤**：`visible_events(effective_seat)`；SSE 按 `audience_seat_ids` |
+| `GET /channels/{id}/screen`、实时订阅 | 全部事件（含子 channel）| **过滤**：`visible_events(effective_seat)`；实时推送按 `audience_seat_ids` |
 | `GET /acts/{id}` | 全部 | **裁剪**：去掉 `record.direction`、`record.summary`、`candidates`、`conflicts`、`reminders`、`quote`、`usage`、`capabilities.can_*`；保留 `act` 结构、`present_seat_ids`、runs 的状态（不含 plan）|
 | `GET /sub-channels/{id}` | 全部 | 成员 → 允许；非成员 → `403 E_VISIBILITY_DENIED` |
 | `GET /worlds/{id}/facts`、`/facts/{id}` | 全部 | **过滤**：`facts_known(entity_id)`（common ∨ known_by 含该角色）；`gm_notes` 排版层字段隐藏 |
@@ -158,9 +158,9 @@ resolve(req):
 
 `GET /me` 返回能力集合，前端据此隐藏入口（`20-frontend/06-view-mode.md`）；服务端仍逐请求校验（前端隐藏只是体验，不是安全边界）。
 
-### 4.4 SSE 订阅
+### 4.4 实时订阅
 
-`server` 的广播器在建立连接时调用 `resolve()` 一次得到 `ViewContext`，之后对每条事件：`author` → 全推；`seat` → 按 `02-sse-events.md` 的 "as_seat 过滤" 列：`event.appended` 仅当 `effective_seat ∈ payload.audience_seat_ids`；`run.awaiting_human` 仅当 `payload.seat_id == effective_seat`；作者层事件（`summary.ready`、`candidate.*`、`reminder.*`、`usage.*`、`branch.*`）不推。这里 access 只提供判定函数 `should_deliver(view, event) -> bool`，不持有连接。
+实时连接（`/api/v1/ws`，D-067）在认证时复用 HTTP 的同一套判定（`deps.authenticate`：回环且无口令 → owner；口令 → owner；客人令牌 → guest），之后**每个订阅**调用一次 `resolve()` 得到 `ViewContext`（拥有者用订阅带的 `as_seat`，客人固定为绑定席位），之后对每条事件：`author` → 全推；`seat` → 按 `02-realtime.md` 的「角色视图过滤」列：`event.appended` 仅当 `effective_seat ∈ payload.audience_seat_ids`；`run.awaiting_human` 仅当 `payload.seat_id == effective_seat`；作者层事件（`summary.ready`、`candidate.*`、`reminder.*`、`usage.*`、`branch.*`）不推。客人只能订阅自己的剧本及其所属世界，不能订阅创作助手话题、不能发起助手回复。浏览器页面须同源（或在 `server.realtime.allowed_origins` 中），否则连接以 4403 关闭：本机未设口令时回环即拥有者，这一步挡住其他网站借用户浏览器连入。这里 access 只提供判定函数，不持有连接。
 
 ### 4.5 启动守卫（AC-ACC-01）
 
@@ -221,7 +221,7 @@ sequenceDiagram
   S->>I: claim(token, name)
   I->>I: 校验哈希 / 过期 / 未 claim（条件更新）
   I->>CH: occupy_by_human(seat, principal)
-  CH-->>S: SeatChanged → SSE seat.changed
+  CH-->>S: SeatChanged → 推送 seat.changed
   I-->>S: Session(bound_seat)
   S-->>G: {token} (Set once)
   G->>S: GET /channels/c1/stream (Bearer token)
@@ -241,7 +241,7 @@ sequenceDiagram
 | 非回环绑定 + token 泄露 | token 可在配置中轮换；轮换后既有客人会话不受影响（独立 token）|
 | 令牌比较 | 常量时间；会话 token 只存哈希 |
 | 邀请枚举 | claim 失败统一 `E_NOT_FOUND` + 限速 |
-| 多个客人同时在线 | 每人一条 SSE，各自过滤；人类回合按 run 的 `awaiting.seat_id` 逐个等待（Q-004）|
+| 多个客人同时在线 | 每个标签页一条实时连接，各自过滤；人类回合按 run 的 `awaiting.seat_id` 逐个等待（Q-004）|
 
 ## 7. 验收与测试
 
@@ -253,7 +253,7 @@ sequenceDiagram
 | AC-ACC-02 | `T-ACC-02` 构造含私聊 / secret fact / 方向 / 总结的幕，以 `as_seat=张三` 请求 screen / acts / sub-channels / facts / timeline：事件 ⊆ 受众；ActDetail 无作者层字段；非成员子 channel 403；secret(known_by 不含张三) 不出现；timeline 403（契约测试对每个端点的裁剪字段逐一断言与 §4.2 表一致）|
 | AC-ACC-03 | `T-ACC-03` 客人会话绑定 B，请求 `as_seat=A` → 结果按 B；访问非成员子 channel → 403；写 `human-turn(seat_id=A)` → 403 |
 | AC-ACC-04 | `T-ACC-04` 过期邀请 claim → `E_NOT_FOUND`；并发两次 claim 恰一成功；revoke 后 claim 失败 |
-| — | `T-ACC-05` `should_deliver`：对 `02-sse-events.md` 每个事件类型 × {author, seat 成员, seat 非成员} 的真值表 |
+| — | `T-ACC-05` `should_deliver`：对 `02-realtime.md` 每个事件类型 × {author, seat 成员, seat 非成员} 的真值表 |
 | — | `T-ACC-06` `capabilities()` 三种视图的集合与 §4.3 一致；`GET /me` 回显 |
 | — | `T-ACC-07` `as_seat` 指向驱动席 / 他 channel 席位的错误码 |
 | — | `T-ACC-08` 时序：token 比较使用常量时间函数（静态检查：禁止 `==` 比较 secret 字段）|

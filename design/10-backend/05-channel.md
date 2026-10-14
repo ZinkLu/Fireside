@@ -337,7 +337,7 @@ TruncateDraftEvents(act_id, from_seq):
 PurgeDraft(act_id):  is_draft else E_ACT_NOT_DRAFT; delete_by_act(events); delete_by_act(sub_channels)
 ```
 
-回滚后 `seq` 会被复用（新事件 id 不同）。SSE 消费者在 `run.failed` / `run.cancelled` / `act.discarded` 后必须重拉稿纸而不是增量补丁（`02-sse-events.md` 的幂等规则以 id 去重，seq 复用不会造成重复但会造成错序）。
+回滚后 `seq` 会被复用（新事件 id 不同）。实时推送的消费者在 `run.failed` / `run.cancelled` / `act.discarded` 后必须重拉稿纸而不是增量补丁（`02-realtime.md` 的幂等规则以 id 去重，seq 复用不会造成重复但会造成错序）。
 
 ### 4.7 可见性查询（§11.4）
 
@@ -373,7 +373,7 @@ sequenceDiagram
   AE->>AE: audience = present ∪ {驱动席}
   AE->>ER: add(Event seq=7, audience=[张三,王五,周衡,驱动席])
   AE->>B: EventAppended
-  B-->>RH: → SSE event.appended（订阅者 as_seat ∈ audience 才推）
+  B-->>RH: → 推送 event.appended（订阅者 as_seat ∈ audience 才推）
 ```
 
 ### 5.2 私聊：开辟 → 说话 → 关闭 → 舞台提示
@@ -386,13 +386,13 @@ sequenceDiagram
   participant AE as AppendEvent
   participant CL as ActionClassifier(llm cheap)
   UI->>SC: OpenSubChannel(act, private, [王五,周衡], cue_level=none, place_hint="柜台后")
-  SC-->>UI: SubChannel(open) · SSE subchannel.opened（成员/作者）
+  SC-->>UI: SubChannel(open) · 推送 subchannel.opened（成员/作者）
   UI->>AE: 王五 speech（scope=private）→ audience=[王五,周衡]
   UI->>AE: 周衡 speech → audience=[王五,周衡]
   UI->>SC: CloseSubChannel(sub)
   SC->>CL: classify(transcript, ACTION_PHRASES) → 0
   SC->>AE: degraded_summary "〔王五与周衡在柜台后低声交谈了片刻〕" → audience=present ∪ {驱动席}
-  SC-->>UI: SSE subchannel.closed + event.appended（张三的角色视图只收到这一条）
+  SC-->>UI: 推送 subchannel.closed + event.appended（张三的角色视图只收到这一条）
 ```
 
 ### 5.3 换人
@@ -402,7 +402,7 @@ flowchart LR
   A[PATCH /seats/{id} occupant=Human] --> B{role=driver 且 Vacant?}
   B -- 是 --> E[E_VALIDATION]
   B -- 否 --> C[seat.occupant = 新值]
-  C --> D[SeatChanged → SSE seat.changed]
+  C --> D[SeatChanged → 推送 seat.changed]
   C -.历史事件 author=seat_id 不变.-> F[(events)]
 ```
 

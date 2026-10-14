@@ -37,7 +37,7 @@ PYTHONDONTWRITEBYTECODE=1 backend/.venv/bin/python -B scripts/smoke_release.py -
 | 范围 | 已建立 | 仍保留的覆盖目标 |
 |---|---|---|
 | 后端 | pytest／真实SQLite、HTTP与架构回归、固定种子性质检查、失败计量、输出／记忆／权限回归 | Hypothesis／schemathesis、统一AC→测试映射、覆盖率门槛及全量资源生命周期告警清理 |
-| 前端 | Node纯函数与真实QueryClient、生成客户端负类型断言、契约漂移、桌面／移动Playwright | React组件／Hook失败路径、随机树、SSE解析和载荷校验、快速视角切换／mutation组合 |
+| 前端 | Node纯函数与真实QueryClient、生成客户端负类型断言、契约漂移、桌面／移动Playwright | React组件／Hook失败路径、随机树、实时连接协议和载荷校验、快速视角切换／mutation组合 |
 | 界面 | 键盘、部分可访问性、窗口化／轨道／5000事件观测 | 全站axe／读屏／主题视觉矩阵及全部终端性能 |
 | 发行 | 构建脚本、前端嵌入、独立安装、CLI／health／静态资源／子路由检查 | 远端CI实际运行、正式发布、目标平台复验 |
 | 真实模型 | OpenRouter 图像／中文人声链路、长程剧情与记忆对照 bench 入口 | 剧情连续性、记忆内容保真和人工听感；结构／调用成功不作质量通过 |

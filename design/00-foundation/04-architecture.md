@@ -10,7 +10,7 @@ flowchart TB
     SPA[Web 应用 SPA<br/>作者工作台 / 剧场]
   end
   subgraph 本机进程 fireside serve
-    API[HTTP API + SSE<br/>fireside-server]
+    API[HTTP API + WebSocket<br/>fireside-server]
     APP[应用服务层<br/>各领域包的 application 模块]
     TASK[后台任务执行器<br/>推演运行 / 导入 / 渲染]
     DOM[领域包<br/>world · timeline · channel · memory · rehearsal · curation · insight · export · import · media · adjudication · access]
@@ -25,7 +25,7 @@ flowchart TB
     P3[图像 / 音频提供方<br/>OpenAI Images · Stability · Replicate · ElevenLabs]
     P4[本地生成<br/>ComfyUI]
   end
-  SPA -- REST / SSE --> API
+  SPA -- REST / WebSocket --> API
   API --> APP
   APP --> DOM
   APP --> TASK
@@ -131,8 +131,8 @@ flowchart BT
 | 类型 | 例 | 处理 |
 |---|---|---|
 | 短请求 | 查看幕、开分支、采纳候选、定稿 | 同步，一事务 |
-| 长任务 | 推演运行、总结生成、规则书导入、PDF 渲染、素材生成 | `POST` 返回任务 id（202），进度走 SSE，可 `cancel` |
-| 订阅 | `GET /channels/{id}/stream` | 每个打开的 channel 一条 SSE 连接；订阅者携带 `as_seat` 时事件按受众过滤后再推送 |
+| 长任务 | 推演运行、总结生成、规则书导入、PDF 渲染、素材生成 | `POST` 返回任务 id（202），进度经实时连接推送，可 `cancel` |
+| 订阅 | `/api/v1/ws`（WebSocket） | 一个标签页一条实时连接，多路复用剧本、世界与创作助手话题；订阅携带 `as_seat` 时事件按受众过滤后再推送 |
 
 ### 5.2 并发规则
 
@@ -176,20 +176,20 @@ sequenceDiagram
     ME->>LLM: distill / monologue（缓存优先）
     RH->>LLM: actor.take_turn(context, instruction)
     RH->>CH: append_event(...) → audience 快照, seq
-    CH-->>UI: SSE event.appended（按订阅者 as_seat 过滤）
+    CH-->>UI: 推送 event.appended（按订阅者 as_seat 过滤）
   end
   RH->>LLM: summary.summarize(direction, events, effective_facts)
   RH->>CU: detect_conflicts(candidates)
-  RH-->>UI: SSE summary.ready
+  RH-->>UI: 推送 summary.ready
   UI->>API: POST /candidates/{c}/adopt · POST /conflicts/{x}/resolve
   UI->>API: POST /acts/{a}/commit
   API->>TL: commit(act) [前置校验]
   TL->>CH: close open sub-channels（降级摘要）
   TL->>CU: materialize adopted → facts / terminations
-  API-->>UI: 200 act(committed) · SSE act.committed
+  API-->>UI: 200 act(committed) · 推送 act.committed
 ```
 
-失败路径：任一模型调用在重试后仍失败 → `RH` 删除 `[first_seq, last_seq]` 内本 run 的事件 → run `failed` → SSE `run.failed`；方向与草稿保留。
+失败路径：任一模型调用在重试后仍失败 → `RH` 删除 `[first_seq, last_seq]` 内本 run 的事件 → run `failed` → 推送 `run.failed`；方向与草稿保留。
 
 ### 6.2 开平行线并对照
 
@@ -225,7 +225,7 @@ UI 切换到 "以张三的身份"：
   全局状态 viewMode = {kind: seat, seatId}
   所有舞台数据请求追加 as_seat=seatId：
     GET /channels/{c}/screen?branch=&as_seat=seat_zhang   → 服务端 visible_events()
-    GET /channels/{c}/stream?as_seat=seat_zhang           → SSE 过滤
+    WS subscribe {channel c, as_seat: seat_zhang}          → 推送过滤
   前端按能力表隐藏：方向、总结、平行线、对照、世界秘密、批注
   客人（P2）的 session 绑定 seat → 服务端忽略请求中的 as_seat 而强制用绑定席位
 ```

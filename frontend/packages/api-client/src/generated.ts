@@ -436,26 +436,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/authoring/sessions/{session_id}/messages/stream": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Stream Message
-         * @description 单次发送的 SSE：status、answer（累计正文）、complete（MessageResult）、error。断开即取消。
-         */
-        post: operations["authoring_messages_stream"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/branches/{branch_id}": {
         parameters: {
             query?: never;
@@ -906,23 +886,6 @@ export interface paths {
         };
         /** Slots */
         get: operations["media_slots"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channels/{channel_id}/stream": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Channel Stream */
-        get: operations["channels_stream"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2569,23 +2532,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/worlds/{world_id}/stream": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** World Stream */
-        get: operations["worlds_stream"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/worlds/{world_id}/style-presets": {
         parameters: {
             query?: never;
@@ -3129,6 +3075,36 @@ export interface components {
             /** Session Id */
             session_id: string;
         };
+        /** AuthoringMessageIn */
+        AuthoringMessageIn: {
+            /** Content */
+            content: string;
+            /** Context Entity Id */
+            context_entity_id?: string | null;
+            /** Entity Id */
+            entity_id?: string | null;
+            /**
+             * Mode
+             * @default edit
+             * @enum {string}
+             */
+            mode: "ask" | "edit";
+            /**
+             * Search Query
+             * @default
+             */
+            search_query: string;
+            /**
+             * Selected Text
+             * @default
+             */
+            selected_text: string;
+            /**
+             * Web Search
+             * @default false
+             */
+            web_search: boolean;
+        };
         /** AuthoringSession */
         AuthoringSession: {
             /**
@@ -3438,6 +3414,11 @@ export interface components {
             /** Summary */
             summary?: string | null;
         };
+        /**
+         * ErrorCode
+         * @enum {string}
+         */
+        ErrorCode: "E_VALIDATION" | "E_NOT_FOUND" | "E_VISIBILITY_DENIED" | "E_AUTH_REQUIRED" | "E_ACT_NOT_DRAFT" | "E_ACT_NOT_COMMITTED" | "E_IMMUTABLE" | "E_TIP_MOVED" | "E_THEME_CONFLICT" | "E_AUTHORING_CONFLICT" | "E_DRAFT_EXISTS" | "E_RUN_ACTIVE" | "E_RUN_NOT_AWAITING" | "E_SUMMARY_REQUIRED" | "E_PERMISSION_MATRIX" | "E_PARALLEL_LIMIT" | "E_SEAT_IN_USE" | "E_CANDIDATE_DECIDED" | "E_CONFLICT_RESOLVED" | "E_FACT_NOT_CHANNEL_LAYER" | "E_PROVIDER_UNAVAILABLE" | "E_PROVIDER_REJECTED" | "E_MODEL_OUTPUT_INVALID" | "E_BUDGET_EXCEEDED" | "E_INTERRUPTED" | "E_CANCELLED" | "E_IMPORT_POLICY" | "E_IMPORT_INVALID" | "E_EXPORT_FAILED" | "E_EXPORT_ACTIVE" | "E_STORAGE_LOCKED" | "E_PUBLICATION_DUPLICATE" | "E_PUBLICATION_WITHDRAWN" | "E_WORLD_IN_USE" | "E_PAYLOAD_TOO_LARGE" | "E_MEDIA_UNSUPPORTED" | "E_MEDIA_IN_USE" | "E_MEDIA_POLICY" | "E_MEDIA_CONTENT_MISSING" | "E_INTERNAL";
         /** EventGraphEdge */
         EventGraphEdge: {
             /** Event Id */
@@ -3551,46 +3532,6 @@ export interface components {
             structured?: components["schemas"]["TripleIn"] | null;
             /** Tags */
             tags?: string[];
-        };
-        /** MessageIn */
-        fireside_server__routers__acts__MessageIn: {
-            /** Kind */
-            kind?: string | null;
-            result?: components["schemas"]["ManualResultIn"] | null;
-            /** Seat Id */
-            seat_id?: string | null;
-            /** Text */
-            text: string;
-        };
-        /** MessageIn */
-        fireside_server__routers__authoring__MessageIn: {
-            /** Content */
-            content: string;
-            /** Context Entity Id */
-            context_entity_id?: string | null;
-            /** Entity Id */
-            entity_id?: string | null;
-            /**
-             * Mode
-             * @default edit
-             * @enum {string}
-             */
-            mode: "ask" | "edit";
-            /**
-             * Search Query
-             * @default
-             */
-            search_query: string;
-            /**
-             * Selected Text
-             * @default
-             */
-            selected_text: string;
-            /**
-             * Web Search
-             * @default false
-             */
-            web_search: boolean;
         };
         /** FoldIn */
         FoldIn: {
@@ -3857,6 +3798,16 @@ export interface components {
             intent: string;
             /** Success */
             success: boolean;
+        };
+        /** MessageIn */
+        MessageIn: {
+            /** Kind */
+            kind?: string | null;
+            result?: components["schemas"]["ManualResultIn"] | null;
+            /** Seat Id */
+            seat_id?: string | null;
+            /** Text */
+            text: string;
         };
         /** MessageResult */
         MessageResult: {
@@ -4131,10 +4082,256 @@ export interface components {
              */
             format: "markdown";
         };
+        /**
+         * RealtimeAccepted
+         * @description ``authoring.send`` 已登记（或重发的同一条早已登记）。
+         */
+        RealtimeAccepted: {
+            reply: components["schemas"]["ReplyState"];
+            /** Reply Id */
+            reply_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "accepted";
+        };
+        /**
+         * RealtimeAuth
+         * @description 连接建立后的第一条消息。``token`` 为访问口令或客人令牌；本机未设口令时可为空。
+         */
+        RealtimeAuth: {
+            /**
+             * Token
+             * @default null
+             */
+            token: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "auth";
+        };
+        /** RealtimeAuthoringCancel */
+        RealtimeAuthoringCancel: {
+            /** Reply Id */
+            reply_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "authoring.cancel";
+        };
+        /**
+         * RealtimeAuthoringSend
+         * @description 让创作助手回复一条消息；在后台生成，断开连接不会打断。同一个 ``reply_id`` 再发不会再生成。
+         */
+        RealtimeAuthoringSend: {
+            message: components["schemas"]["AuthoringMessageIn"];
+            /** Reply Id */
+            reply_id: string;
+            /** Session Id */
+            session_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "authoring.send";
+        };
+        /** RealtimeClientMessage */
+        RealtimeClientMessage: components["schemas"]["RealtimeAuth"] | components["schemas"]["RealtimeSubscribe"] | components["schemas"]["RealtimeUnsubscribe"] | components["schemas"]["RealtimeAuthoringSend"] | components["schemas"]["RealtimeAuthoringCancel"];
+        /**
+         * RealtimeError
+         * @description 某条消息处理失败；带上对应的 ``sub`` 或 ``reply_id``。连接保持。
+         */
+        RealtimeError: {
+            code: components["schemas"]["ErrorCode"];
+            /** Detail */
+            detail: string;
+            /**
+             * Reply Id
+             * @default null
+             */
+            reply_id: string | null;
+            /**
+             * Sub
+             * @default null
+             */
+            sub: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "error";
+        };
+        /**
+         * RealtimeEvent
+         * @description 一帧事件。``id`` 是续传游标；没有 ``id`` 的帧不进缓冲（如助手回复的累计正文、订阅快照）。
+         */
+        RealtimeEvent: {
+            /** Data */
+            data: {
+                [key: string]: unknown;
+            };
+            /** Event */
+            event: string;
+            /**
+             * Id
+             * @default null
+             */
+            id: string | null;
+            /** Sub */
+            sub: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "event";
+        };
+        /** RealtimeHeartbeat */
+        RealtimeHeartbeat: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "heartbeat";
+        };
+        /**
+         * RealtimeReady
+         * @description 认证通过。``boot_id`` 每次进程启动都不同：变了说明续传缓冲已清空。
+         */
+        RealtimeReady: {
+            /** Boot Id */
+            boot_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "ready";
+        };
+        /**
+         * RealtimeResync
+         * @description 游标已不在缓冲里（过期或进程重启）：客户端须重新读取这个订阅涉及的数据。
+         */
+        RealtimeResync: {
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "evicted" | "restarted";
+            /** Sub */
+            sub: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "resync";
+        };
+        /** RealtimeServerMessage */
+        RealtimeServerMessage: components["schemas"]["RealtimeReady"] | components["schemas"]["RealtimeSubscribed"] | components["schemas"]["RealtimeEvent"] | components["schemas"]["RealtimeResync"] | components["schemas"]["RealtimeAccepted"] | components["schemas"]["RealtimeError"] | components["schemas"]["RealtimeHeartbeat"];
+        /**
+         * RealtimeSubscribe
+         * @description 订阅一个话题。同一个 ``sub`` 再订阅即替换（例如切换视角）。``cursor`` 是这个订阅上次收到的帧 id。
+         */
+        RealtimeSubscribe: {
+            /**
+             * As Seat
+             * @default null
+             */
+            as_seat: string | null;
+            /**
+             * Cursor
+             * @default null
+             */
+            cursor: string | null;
+            /** Sub */
+            sub: string;
+            topic: components["schemas"]["RealtimeTopic"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "subscribe";
+        };
+        /** RealtimeSubscribed */
+        RealtimeSubscribed: {
+            /** Sub */
+            sub: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "subscribed";
+        };
+        /** RealtimeTopic */
+        RealtimeTopic: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "channel" | "world" | "authoring";
+        };
+        /** RealtimeUnsubscribe */
+        RealtimeUnsubscribe: {
+            /** Sub */
+            sub: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "unsubscribe";
+        };
         /** RedraftIn */
         RedraftIn: {
             /** Name */
             name?: string | null;
+        };
+        /** ReplyError */
+        ReplyError: {
+            code: components["schemas"]["ErrorCode"];
+            /** Detail */
+            detail: string;
+        };
+        /**
+         * ReplyState
+         * @description 一条后台回复此刻的状态。只在内存里，保留约十分钟；进程重启后没有。
+         */
+        ReplyState: {
+            /**
+             * Answer
+             * @description 已生成的正文（累计快照）
+             * @default
+             */
+            answer: string;
+            /**
+             * Content
+             * @description 这次发出的内容；成功后才与回复一起写入对话
+             */
+            content: string;
+            /** Ended At */
+            ended_at?: string | null;
+            error?: components["schemas"]["ReplyError"] | null;
+            /** Reply Id */
+            reply_id: string;
+            /** @description 成功时写入的这一轮对话 */
+            result?: components["schemas"]["MessageResult"] | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "succeeded" | "failed" | "cancelled";
+            /**
+             * Status Message
+             * @default
+             */
+            status_message: string;
         };
         /** RequestIn */
         RequestIn: {
@@ -4206,8 +4403,15 @@ export interface components {
             /** Occupant */
             occupant?: components["schemas"]["OccupantIn"] | ("agent" | "human" | "vacant") | null;
         };
-        /** SessionDetail */
-        SessionDetail: {
+        /**
+         * SessionDetailView
+         * @description 对话详情，另带最近一次后台回复的状态（只在内存里保留约十分钟；进程重启后为空）。
+         *
+         *     回复由实时连接的 ``authoring.send`` 发起（30-contracts/02-realtime.md）；断线或刷新后靠它重读：
+         *     ``running`` → 继续订阅进度；``succeeded`` → 这一轮已在 ``messages`` 里；没有、又不在 ``messages`` 里 → 已中断。
+         */
+        SessionDetailView: {
+            latest_reply?: components["schemas"]["ReplyState"] | null;
             /** Messages */
             messages: components["schemas"]["AuthoringMessage"][];
             /** Proposals */
@@ -5783,7 +5987,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SessionDetail"];
+                    "application/json": components["schemas"]["SessionDetailView"];
                 };
             };
             /** @description Validation Error */
@@ -5810,7 +6014,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["fireside_server__routers__authoring__MessageIn"];
+                "application/json": components["schemas"]["AuthoringMessageIn"];
             };
         };
         responses: {
@@ -5821,44 +6025,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MessageResult"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    authoring_messages_stream: {
-        parameters: {
-            query?: {
-                as_seat?: string | null;
-            };
-            header?: never;
-            path: {
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["fireside_server__routers__authoring__MessageIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                    "text/event-stream": string;
                 };
             };
             /** @description Validation Error */
@@ -7091,41 +7257,6 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    channels_stream: {
-        parameters: {
-            query?: {
-                as_seat?: string | null;
-            };
-            header?: {
-                "last-event-id"?: string | null;
-            };
-            path: {
-                channel_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -9917,7 +10048,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["fireside_server__routers__acts__MessageIn"];
+                "application/json": components["schemas"]["MessageIn"];
             };
         };
         responses: {
@@ -11263,41 +11394,6 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    worlds_stream: {
-        parameters: {
-            query?: {
-                as_seat?: string | null;
-            };
-            header?: {
-                "last-event-id"?: string | null;
-            };
-            path: {
-                world_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

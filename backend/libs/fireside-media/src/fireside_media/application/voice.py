@@ -18,6 +18,7 @@ from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
+from fireside_kernel.events import EventCollector, VoiceLinesChanged
 from fireside_kernel.ids import (
     ActId,
     ChannelId,
@@ -257,6 +258,7 @@ class VoiceLineService(BaseService):
     """稿纸配音：查询状态、报价、排队、取消、后台逐条执行、启动恢复。"""
 
     clock: Clock
+    collector: EventCollector
     transaction: TransactionScope
     voice_lines: VoiceLineRepository
     voice_profiles: VoiceProfileRepository
@@ -268,6 +270,12 @@ class VoiceLineService(BaseService):
     quoter: MediaQuoteEstimator
     config: MediaConfig
     generation_service: GenerationService
+
+    def _changed(self, channel_id: ChannelId, event_ids: Iterable[EventId]) -> None:
+        """配音状态变了 → 提交后推给打开这个剧本的客户端（30-contracts/02-realtime.md ``voice.changed``）。"""
+        ids = tuple(dict.fromkeys(event_ids))
+        if ids:
+            self.collector.collect(VoiceLinesChanged(channel_id=channel_id, event_ids=ids))
 
     # ------------------------------------------------------------------ 稿纸 → 配音行
     async def _world_of(self, channel_id: ChannelId) -> WorldId:
@@ -474,6 +482,7 @@ class VoiceLineService(BaseService):
             )
             await self.voice_lines.save(base.queue(now, speaker_entity_id=sl.speaker_entity_id))
         queued = tuple(sel.line.event_id for sel in chosen)
+        self._changed(channel_id, queued)
         logger.info(
             "voice lines queued channel=%s mode=%s queued=%d skipped=%d chars=%d",
             channel_id,
@@ -490,6 +499,7 @@ class VoiceLineService(BaseService):
         now = self.clock.now()
         for line in lines:
             await self.voice_lines.save(line.cancel(now))
+        self._changed(channel_id, (line.event_id for line in lines))
         logger.info("voice lines cancelled channel=%s count=%d", channel_id, len(lines))
         return len(lines)
 
@@ -497,11 +507,15 @@ class VoiceLineService(BaseService):
         """进程启动时：排队中 / 生成中的配音 → 失败（E_INTERRUPTED）；作者可再点"补齐配音"。"""
         now = self.clock.now()
         out: list[EventId] = []
+        by_channel: dict[ChannelId, list[EventId]] = {}
         for line in await self.voice_lines.by_status(["queued", "running"]):
             await self.voice_lines.save(
                 line.fail(now, code=ErrorCode.E_INTERRUPTED.value, message="进程重启，配音已中断")
             )
             out.append(line.event_id)
+            by_channel.setdefault(line.channel_id, []).append(line.event_id)
+        for channel_id, event_ids in by_channel.items():
+            self._changed(channel_id, event_ids)
         if out:
             logger.warning("recovered %d interrupted voice line(s)", len(out))
         return out
@@ -519,11 +533,13 @@ class VoiceLineService(BaseService):
             except NotFound:
                 logger.info("voice line event=%s no longer exists; dropped from queue", line.event_id)
                 await self.voice_lines.save(line.fail(now, code=ErrorCode.E_NOT_FOUND.value, message="记录已不存在"))
+                self._changed(channel_id, [line.event_id])
                 return _Begun(line=line, job_id=None)
             if not lines:
                 await self.voice_lines.save(
                     line.fail(now, code=ErrorCode.E_VALIDATION.value, message="这条记录没有可念的内容")
                 )
+                self._changed(channel_id, [line.event_id])
                 return _Begun(line=line, job_id=None)
             sl = lines[0]
             settings = voices.settings(sl.speaker_entity_id)
@@ -541,6 +557,7 @@ class VoiceLineService(BaseService):
                 now, generation_id=job.id, signature=settings.signature(sl.text)
             )
             await self.voice_lines.save(started)
+            self._changed(channel_id, [started.event_id])
         return _Begun(line=started, job_id=job.id)
 
     async def _stop_queue(self, channel_id: ChannelId, err: JobError) -> None:
@@ -549,6 +566,7 @@ class VoiceLineService(BaseService):
         rest = await self.voice_lines.by_status(["queued"], channel_id=channel_id)
         for other in rest:
             await self.voice_lines.save(other.fail(now, code=err.code, message=err.message, reason=err.reason))
+        self._changed(channel_id, (other.event_id for other in rest))
         logger.warning(
             "voice queue stopped channel=%s: %d queued line(s) failed with %s", channel_id, len(rest), err.code
         )
@@ -576,12 +594,14 @@ class VoiceLineService(BaseService):
                 await self.voice_lines.save(
                     cur.done(now, asset_id=asset_id, duration_ms=asset.duration_ms if asset else None)
                 )
+                self._changed(channel_id, [event_id])
                 logger.info("voice line done event=%s asset=%s", event_id, asset_id)
                 return True
             err = (job.error if job is not None else None) or JobError(
                 code=ErrorCode.E_INTERNAL.value, message="配音失败"
             )
             await self.voice_lines.save(cur.fail(now, code=err.code, message=err.message, reason=err.reason))
+            self._changed(channel_id, [event_id])
             logger.warning("voice line failed event=%s code=%s reason=%s", event_id, err.code, err.reason)
             if err.code in _STOP_CODES or err.reason in _STOP_REASONS:
                 await self._stop_queue(channel_id, err)

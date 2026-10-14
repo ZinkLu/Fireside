@@ -467,10 +467,10 @@ sequenceDiagram
   API-->>UI: 202 GenerationJob
   T->>M: RunGeneration
   M->>MG: generate(req, on_progress)
-  MG-->>API: GenerationProgressed → SSE generation.progress（世界流）
+  MG-->>API: GenerationProgressed → 推送 generation.progress（世界流）
   MG-->>M: outputs×2, usage
   M->>B: put ×2
-  M-->>API: GenerationSucceeded → SSE generation.succeeded
+  M-->>API: GenerationSucceeded → 推送 generation.succeeded
   UI->>API: PATCH /entities/{e} {avatar_ref: med_…}（用户在两张里点选）
 ```
 
@@ -479,7 +479,7 @@ sequenceDiagram
 ```
 POST /worlds/{w}/media (multipart)  → 魔数校验 → 去 EXIF → sha256 → 已存在? → 200 既有 : 201 新资产
 POST /worlds/{w}/media/bindings {asset_id, target: {kind: act, id}, slot: scene}
-  → SLOT_RULES 校验 → 单槽位替换 → MediaBindingChanged → SSE binding.changed（世界流）
+  → SLOT_RULES 校验 → 单槽位替换 → MediaBindingChanged → 推送 binding.changed（世界流）
 舞台：ResolveSlots(channel, act) → ScenePlate 显示
 ```
 

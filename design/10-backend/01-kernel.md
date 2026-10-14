@@ -126,7 +126,7 @@ HTTP_STATUS_BY_CODE: Final[Mapping[ErrorCode, int]] = {...}   # 与 04-errors.md
 class DomainEvent:
     event_id: str = field(default_factory=lambda: new_id("dev"))   # 前缀 dev 仅内部用，不进 03 的前缀表
     occurred_at: datetime
-    name: ClassVar[str]                                            # 与 SSE 事件名同源，如 "act.committed"
+    name: ClassVar[str]                                            # 与实时事件名同源，如 "act.committed"
 ```
 
 事件清单（`05-cross-cutting.md §4`），字段用 id 引用，**不携带实体对象**（订阅者按需重查，避免事件成为跨上下文的实体依赖）：
@@ -205,7 +205,7 @@ sequenceDiagram
   participant TX as store @transaction / transaction_scope()
   participant Col as 待派发事件(contextvar)
   participant Bus as InProcessEventBus
-  participant Sub as 订阅者(SSE 广播器 / insight)
+  participant Sub as 订阅者(实时广播器 / insight)
   TX->>TX: BEGIN IMMEDIATE（最外层）
   TX->>UC: await use_case(repos, ...)
   UC->>UC: 领域操作

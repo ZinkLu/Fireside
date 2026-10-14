@@ -1,9 +1,10 @@
-// SSE → 查询缓存绑定（30-contracts/02-sse-events.md 对应表）。
+// 实时事件 → 查询缓存绑定（30-contracts/02-realtime.md 对应表）。
 import { subscribe, subscribeWorld, type StreamEvent, type SubscriptionState } from "@fireside/api-client";
 import { insertEventIntoScreen, insertEventsIntoScreen, removeRunEvents, type AsSeat } from "@fireside/domain";
 import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useClient } from "./client";
+import { useRealtime } from "./connection";
 import { qk } from "./qk";
 
 import { applyStreamBatch, applyStreamEvent as bindEvent, clearStreamScope, replayRecent as replay, type BinderCallbacks } from "./streamCache";
@@ -12,9 +13,10 @@ const ops = { qk, insertEventIntoScreen, insertEventsIntoScreen, removeRunEvents
 export const applyStreamEvent = (qc: QueryClient, channelId: string, asSeat: AsSeat, event: StreamEvent, cb: BinderCallbacks) => { bindEvent(qc, channelId, asSeat, event, cb, ops); };
 export const replayRecent = (qc: QueryClient, key: readonly unknown[]) => { replay(qc, key, ops); };
 
-/** 打开剧本流；(channelId, asSeat) 变化即重建连接。返回连接状态。 */
+/** 订阅剧本；(channelId, asSeat) 变化即重新订阅（同一条实时连接）。返回订阅状态。 */
 export function useChannelStream(channelId: string, asSeat: AsSeat, cb: BinderCallbacks): SubscriptionState {
   const client = useClient();
+  const rt = useRealtime();
   const qc = useQueryClient();
   const [state, setState] = useState<SubscriptionState>("connecting");
   const cbRef = useRef(cb);
@@ -31,7 +33,7 @@ export function useChannelStream(channelId: string, asSeat: AsSeat, cb: BinderCa
     let frame: ReturnType<typeof setTimeout> | undefined;
     let pending: StreamEvent[] = [];
     const flush = () => { if (frame) clearTimeout(frame); frame = undefined; const events = pending; pending = []; applyStreamBatch(qc, channelId, asSeat, events, stableCb, ops); };
-    const sub = subscribe(client, channelId, {}, (e) => {
+    const sub = subscribe(rt, channelId, { asSeat: client.options.asSeat }, (e) => {
       const id = e.data.id;
       if (id) {
         if (seen.has(id)) return;
@@ -63,17 +65,18 @@ export function useChannelStream(channelId: string, asSeat: AsSeat, cb: BinderCa
       pending = [];
       clearStreamScope(channelId, asSeat);
     };
-  }, [client, channelId, asSeat, qc]);
+  }, [rt, client, channelId, asSeat, qc]);
   return state;
 }
 
-/** 世界流（素材、设定、生成、导入进度）→ 失效相应查询。 */
+/** 订阅世界（素材、设定、生成、导入进度）→ 失效相应查询。 */
 export function useWorldStream(worldId: string | undefined) {
   const client = useClient();
+  const rt = useRealtime();
   const qc = useQueryClient();
   useEffect(() => {
     if (!worldId) return;
-    const sub = subscribeWorld(client, worldId, {}, (e) => {
+    const sub = subscribeWorld(rt, worldId, { asSeat: client.options.asSeat }, (e) => {
       const inv = (key: readonly unknown[]) => void qc.invalidateQueries({ queryKey: key });
       if (e.type.startsWith("media.")) inv(["media", worldId]);
       else if (e.type === "binding.changed") {
@@ -91,5 +94,5 @@ export function useWorldStream(worldId: string | undefined) {
       else if (e.type === "stream.resync") void qc.invalidateQueries();
     });
     return () => { sub.close(); };
-  }, [client, qc, worldId]);
+  }, [rt, client, qc, worldId]);
 }

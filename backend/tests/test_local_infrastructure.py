@@ -36,8 +36,8 @@ from fireside_mediagen.purposes import Modality, Unit
 from fireside_mediagen.types import GenerationRequest, Prompt, MediaCallContext
 from fireside_server import Container, load_settings
 from fireside_server.composition import CompositionService
-from fireside_server.sse import Frame, Viewer
-from fireside_server.sse_mapping import SseMapper
+from fireside_server.broadcaster import Frame, Viewer
+from fireside_server.frame_mapping import FrameMapper
 from fireside_store import transaction_scope
 from fireside_store.orm.session import close_current_session
 from fireside_store.testing import make_env
@@ -254,7 +254,7 @@ async def test_plugin_discovery_and_text_call_are_metered(tmp_path, monkeypatch,
         await env.db.dispose()
 
 
-async def test_media_sse_uses_visibility_and_redacts_scope_changes(tmp_path):
+async def test_media_frames_use_visibility_and_redact_scope_changes(tmp_path):
     c = Container(load_settings([], home=tmp_path, overrides={"model": "test", "memory": {"prewarm": False}}))
     await c.start()
     try:
@@ -281,12 +281,12 @@ async def test_media_sse_uses_visibility_and_redacts_scope_changes(tmp_path):
                 )
             ).binding
         await c.broadcaster.drain()
-        mapper = SseMapper(c.repos, c.broadcaster, c._media_common)
+        mapper = FrameMapper(c.repos, c.broadcaster, c._media_common)
         spec = (await mapper.map(MediaAssetUpdated(world_id=installed.world_id, asset_id=asset.id)))[0]
         frame = Frame("test", spec.topic, spec.name, spec.data, spec.vis, reducer=spec.reducer)
         av = Viewer(is_author=False, seat_id=a.id, entity_id=a.entity_id)
         bv = Viewer(is_author=False, seat_id=b.id, entity_id=b.entity_id)
-        assert asset.id.encode() in frame.render(av)
+        assert asset.id in json.dumps(frame.render(av))
         assert frame.render(bv) is None
         changed = MediaBindingChanged(
             world_id=installed.world_id,
@@ -302,10 +302,10 @@ async def test_media_sse_uses_visibility_and_redacts_scope_changes(tmp_path):
         )
         spec = (await mapper.map(changed))[0]
         frame = Frame("change", spec.topic, spec.name, spec.data, spec.vis, reducer=spec.reducer)
-        assert b'"new": null' in frame.render(av)
-        assert b'"old": null' in frame.render(bv)
-        assert b"new-secret-binding" not in frame.render(av)
-        assert binding.id.encode() not in frame.render(bv)
+        assert frame.render(av)["payload"]["new"] is None
+        assert frame.render(bv)["payload"]["old"] is None
+        assert "new-secret-binding" not in json.dumps(frame.render(av))
+        assert binding.id not in json.dumps(frame.render(bv))
     finally:
         await close_current_session()
         await c.shutdown()

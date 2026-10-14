@@ -55,7 +55,7 @@ test("cache-success replay is idempotent with real QueryClient notifications", (
   client.setQueryData(key, screen()); apply(client, appended()); apply(client, event("run.cancelled", { id: "r1", status: "cancelled" })); client.setQueryData(key, screen());
   assert.deepEqual(client.getQueryData(key).acts[0].events, []); off(); client.clear();
 });
-test("one SSE frame publishes one screen change for 5000 ordered events", () => {
+test("one realtime batch publishes one screen change for 5000 ordered events", () => {
   const client = qc(), key = qk.screen("ch", "b", "author"); client.setQueryData(key, screen()); let writes = 0;
   const off = client.getQueryCache().subscribe((change) => { if (change.type === "updated" && change.action.type === "success" && change.query.queryKey[0] === "screen") writes++; });
   const messages = Array.from({ length: 5000 }, (_, index) => { const message = appended(); message.data.payload.id = `ev-${index}`; message.data.payload.seq = 5000 - index; return message; });
@@ -129,5 +129,14 @@ test("a cached newer completed run also rejects older activity before a started 
   apply(client, event("run.awaiting_human", { seat_id: "old", options: [] }, runId(1)));
   assert.equal(client.getQueryData(qk.awaiting("ch", "author")), undefined);
   assert.deepEqual(client.getQueryData(qk.act("act", "author")).runs, [{ id: runId(2), status: "succeeded" }]);
+  client.clear();
+});
+test("voice status pushes invalidate the channel's voice lines instead of polling", () => {
+  const client = qc();
+  client.setQueryData([...qk.voiceLines("ch"), "author", "act", "rev"], []);
+  client.setQueryData([...qk.voiceLines("other"), "author", "act", "rev"], []);
+  apply(client, { type: "voice.changed", data: { id: "frm_1", channel_id: "ch", payload: { event_ids: ["ev-1"] } } });
+  assert.equal(client.getQueryState([...qk.voiceLines("ch"), "author", "act", "rev"]).isInvalidated, true);
+  assert.equal(client.getQueryState([...qk.voiceLines("other"), "author", "act", "rev"]).isInvalidated, false);
   client.clear();
 });

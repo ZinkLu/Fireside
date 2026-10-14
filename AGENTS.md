@@ -22,7 +22,7 @@ backend/
   CONVENTIONS.md      后端代码层面约定（必读）
 frontend/
   packages/
-    api-client/       @fireside/api-client：OpenAPI 生成类型、typed client、fetch、SSE
+    api-client/       @fireside/api-client：OpenAPI 生成类型、typed client、fetch、实时连接（WebSocket）
     domain/           @fireside/domain：术语、金额、血统、轨道图布局等纯函数（无 React/DOM/网络）
     theme/            @fireside/theme：主题规格与令牌
     ui/               @fireside/ui：交互控件与稿纸排版组件（不调业务 API）
@@ -34,7 +34,7 @@ docs/                 PRD、ADR、原型、示例
 scripts/              dev.sh / check_backend.sh / build_release.sh / smoke_release.sh（仓库级 bash 脚本，自动定位环境）
 ```
 
-后端 23 个包及一句话职责见 `backend/README.md`。关键的几个：`fireside-kernel`（id/时钟/错误/事件/配置）、`fireside-store`（唯一的持久化层：ORM 实体、仓储、Alembic）、`fireside-server`（FastAPI、SSE、组合根）、`fireside-llm`/`fireside-mediagen`（模型与媒体网关、账本）、`fireside-ioc`（依赖装配机制）。
+后端 23 个包及一句话职责见 `backend/README.md`。关键的几个：`fireside-kernel`（id/时钟/错误/事件/配置）、`fireside-store`（唯一的持久化层：ORM 实体、仓储、Alembic）、`fireside-server`（FastAPI、实时连接（WebSocket）、组合根）、`fireside-llm`/`fireside-mediagen`（模型与媒体网关、账本）、`fireside-ioc`（依赖装配机制）。
 
 ## 技术栈
 

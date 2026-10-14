@@ -1,4 +1,4 @@
-// 幕与推演的写操作（rehearsal / timeline）。成功后失效相关键；权威状态经 SSE 回流。
+// 幕与推演的写操作（rehearsal / timeline）。成功后失效相关键；权威状态经实时推送回流。
 import type { ActDetail, NewActBody, RedraftResult, Run, SummaryTask } from "@fireside/api-client";
 import type { QueryKey } from "@tanstack/react-query";
 import { clearStreamAct } from "../shared/api/streamCache";
@@ -26,7 +26,7 @@ export function useActMutations(actId: string) {
   const opt = { invalidate: keys };
   return {
     patch: useAction((body: Record<string, unknown>) => c.PATCH(`/acts/${actId}`, { body }), opt),
-    // 开跑只失效幕详情：稿纸由 SSE 补丁，避免重取快照覆盖在途事件
+    // 开跑只失效幕详情：稿纸由实时推送补丁，避免重取快照覆盖在途事件
     run: useAction(() => c.POST<Run>(`/acts/${actId}/runs`, { body: {} }), { invalidate: [["act", actId]] }),
     narrate: useAction((text: string) => c.POST(`/acts/${actId}/narration`, { body: { text } }), opt),
     summary: useAction(() => c.POST<SummaryTask>(`/acts/${actId}/summary`), { ...opt, successText: "正在写总结，写好了会出现在这里" }),

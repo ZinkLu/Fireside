@@ -242,7 +242,7 @@ step(job):
       elif structural_conflict(f) → item(fact, conflicted)
       else → item(fact, proposed, source_excerpt = f.source_span 对应原文)
   mark_chunk(done); stats.chunks_done += 1; cursor.next_chunk_index += 1
-  publish ImportProgressed{job_id, done, total, stage: parsing}     → SSE import.progress（世界级流）
+  publish ImportProgressed{job_id, done, total, stage: parsing}     → 推送 import.progress（世界话题）
   return True
 ```
 
@@ -330,7 +330,7 @@ sequenceDiagram
   participant IM as import
   participant T as 任务执行器
   participant X as Extractor(llm)
-  participant BUS as EventBus→SSE(世界级)
+  participant BUS as EventBus→实时推送(世界话题)
   UI->>API: POST /imports/rulebook (multipart)
   API->>IM: StartRulebookImport → 类型/策略校验 → job(uploaded) → chunks
   API-->>UI: 202 ImportJob
