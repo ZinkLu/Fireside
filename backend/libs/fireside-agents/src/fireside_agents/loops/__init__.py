@@ -4,8 +4,9 @@
 
 1. 实现中立契约 ``loop.AgentLoop``（一个模块放一个实现，SDK 延迟 import）；
 2. 在 ``model.LoopName`` 里补名字，在 ``_MAKERS`` 登记构造，在 ``KNOWN_LOOPS`` 补一条说明；
-3. 有额外依赖就加一个 optional dependency（``fireside-agents[<name>]``），``LoopInfo.extra`` 写明；
-   驱动本机命令行的（Kimi Code、OpenCode）在 ``LoopInfo.command`` 写命令名与缺省安装位置。
+3. 有额外依赖就加一个 optional dependency（``fireside-agents[<name>]``），``LoopInfo.extra`` 写明，
+   ``_EXTRA_MODULES`` 补上它的顶层模块；驱动本机命令行的（Kimi Code、OpenCode）在 ``LoopInfo.command`` 写命令名
+   与缺省安装位置。
 
 选择优先级：角色模板 ``AgentTemplate.loop`` → 全局配置 ``agents.loop``（缺省 ``pydantic_ai``；设置页存过的
 全局引擎在启动时覆盖它）；测试与组合根可用 ``AgentHost(loop=…)`` 整个替换。未安装可选依赖时选择该 loop
@@ -51,9 +52,11 @@ class LoopInfo:
     #: harness（目录据此放行这类 id）；``model_format`` 是设置页上的写法提示
     model_namespace: str | None = None
     model_format: str | None = None
+    #: 命名空间里的模型在 models.dev 的提供方 id：目录据此给出价格与窗口，harness 按它估算费用
+    model_source: str | None = None
 
 
-#: 名字 → 元数据。内置实现随包发布；SDK 实现按需安装（uv sync --extra claude / --extra codex）；
+#: 名字 → 元数据。内置实现随包发布；SDK 实现按需安装（uv sync --extra claude / --extra codex / --extra antigravity）；
 #: 命令行实现只要本机装了对应的工具（Kimi Code / OpenCode 2.x）。
 KNOWN_LOOPS: Mapping[str, LoopInfo] = {
     "pydantic_ai": LoopInfo(
@@ -105,6 +108,17 @@ KNOWN_LOOPS: Mapping[str, LoopInfo] = {
         model_namespace="opencode",
         model_format="opencode:<提供方>/<模型>，如 opencode:deepseek/deepseek-v4-pro",
     ),
+    "antigravity": LoopInfo(
+        name="antigravity",
+        title="Antigravity",
+        description=("经 Antigravity SDK 运行，用 Gemini API 密钥；与本机的 Antigravity 配置隔离，角色工具照常可用。"),
+        extra="fireside-agents[antigravity]",
+        module="fireside_agents.loops.antigravity",
+        context_window=1_048_576,  # Gemini 3.x 各型号的输入窗口（1M）
+        model_namespace="google",
+        model_source="google",
+        model_format="google:<模型名>，如 google:gemini-3.8-flash",
+    ),
 }
 
 type _Maker = Callable[[Gateway, AgentsConfig, Sequence[Path]], AgentLoop]
@@ -141,6 +155,12 @@ def _make_opencode(gateway: Gateway, config: AgentsConfig, skill_roots: Sequence
     return OpenCodeLoop(gateway, config=config)
 
 
+def _make_antigravity(gateway: Gateway, config: AgentsConfig, skill_roots: Sequence[Path]) -> AgentLoop:
+    from fireside_agents.loops.antigravity import AntigravityLoop
+
+    return AntigravityLoop(gateway, config=config)
+
+
 #: 名字 → 构造。
 _MAKERS: Mapping[str, _Maker] = {
     "pydantic_ai": _make_pydantic_ai,
@@ -148,6 +168,14 @@ _MAKERS: Mapping[str, _Maker] = {
     "codex": _make_codex,
     "kimi_code": _make_kimi_code,
     "opencode": _make_opencode,
+    "antigravity": _make_antigravity,
+}
+
+#: SDK 实现 → 它的顶层模块（判断可选依赖装没装，只找不 import）。
+_EXTRA_MODULES: Mapping[str, str] = {
+    "claude_sdk": "claude_agent_sdk",
+    "codex": "openai_codex",
+    "antigravity": "google.antigravity",
 }
 
 
@@ -167,12 +195,12 @@ def missing_requirement(name: str) -> str | None:
 
 
 def _extra_installed(name: str) -> bool:
-    top_level = {"claude_sdk": "claude_agent_sdk", "codex": "openai_codex"}.get(name)
+    top_level = _EXTRA_MODULES.get(name)
     if top_level is None:
         return True
     try:
         return importlib.util.find_spec(top_level) is not None
-    except ImportError:  # pragma: no cover - 残缺安装
+    except ImportError:  # 残缺安装，或 google 命名空间包都不在
         return False
 
 
@@ -197,6 +225,10 @@ async def probe_loop(name: str, gateway: Gateway) -> LoopStatus:
         return await probe_auth(gateway)
     if name == "opencode":
         from fireside_agents.loops.opencode import probe_auth
+
+        return await probe_auth(gateway)
+    if name == "antigravity":
+        from fireside_agents.loops.antigravity import probe_auth
 
         return await probe_auth(gateway)
     router = gateway.router

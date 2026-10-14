@@ -106,7 +106,7 @@ pnpm test:e2e       # Playwright（先 pnpm exec playwright install chromium）
 ## 配置、密钥与安全
 
 - 配置：Dynaconf 多 YAML 合并 + 环境变量最后覆盖（`FIRESIDE_<SECTION>__<KEY>` 双下划线嵌套）；`FIRESIDE_MODEL=test` 切离线模型。数据与配置根目录由 `FIRESIDE_HOME` 控制。
-- **密钥不进普通配置/不提交**：用 `$FIRESIDE_HOME/secrets.yaml`（0600）或环境变量（`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `OPENROUTER_API_KEY` / `FIRESIDE_PROVIDER_<NAME>_KEY`）。日志可用 `fireside_kernel.redaction.RedactingFilter` 脱敏。
+- **密钥不进普通配置/不提交**：用 `$FIRESIDE_HOME/secrets.yaml`（0600）或环境变量（`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `OPENROUTER_API_KEY` / `GEMINI_API_KEY` / `FIRESIDE_PROVIDER_<NAME>_KEY`）。日志可用 `fireside_kernel.redaction.RedactingFilter` 脱敏。
 - 联网搜索默认 Wikipedia，仅发送单独填写的搜索词；Brave 需显式配置启用。
 - 服务可设访问 token（`FIRESIDE_SERVER__TOKEN`）；邀请访客按标签页隔离身份。同一数据库只允许一个服务/恢复进程。
 

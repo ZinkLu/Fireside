@@ -39,7 +39,7 @@ Perspective = Literal["seat", "author"]
 TraceOutcome = Literal["ok", "failed", "cancelled"]
 
 #: 已登记的 agent loop harness（跑工具循环的第二公民）。名字 ↔ ``loops.KNOWN_LOOPS`` 由导入期自检守护。
-LoopName = Literal["pydantic_ai", "claude_sdk", "codex", "kimi_code", "opencode"]
+LoopName = Literal["pydantic_ai", "claude_sdk", "codex", "kimi_code", "opencode", "antigravity"]
 
 #: 工具名 → 视角。角色视角（seat）的工具只经 ``SeatLens`` 读；作者视角（author）的工具读全知数据。
 #: 两个集合不相交，且 actor 只能用 seat 视角的工具——INV-1 在工具层的构造保证（AC-AGT-06）。

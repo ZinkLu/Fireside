@@ -116,6 +116,14 @@ def apply_override(base: ModelSpec | None, model_id: str, ov: ModelOverride) -> 
 AD_HOC_PROVIDERS: frozenset[str] = frozenset({"anthropic", "openai"})
 
 
+@dataclass(frozen=True, kw_only=True)
+class _External:
+    """外部 harness 登记的模型命名空间：缺省窗口，以及可选的 models.dev 资料来源。"""
+
+    context_window: int
+    source: str | None = None
+
+
 class ModelCatalog:
     def __init__(
         self,
@@ -142,7 +150,7 @@ class ModelCatalog:
         self.clock = clock or SystemClock()
         self.ttl_s = ttl_s
         self._avail: dict[str, Availability] = {}  # provider → availability
-        self._external: dict[str, int] = {}  # 外部 harness 自己解析的模型命名空间 → 上下文窗口
+        self._external: dict[str, _External] = {}  # 外部 harness 自己解析的模型命名空间 → 窗口与资料来源
         self._lock = threading.RLock()
         logger.info("model catalog %s loaded with %d built-in/configured model(s)", self.version, len(self._specs))
 
@@ -246,23 +254,35 @@ class ModelCatalog:
             raise ValidationError(f"认不出这一项：{model_id}", {"reason": "unknown_model", "model": model_id})
         return spec
 
-    def allow_external(self, namespace: str, *, context_window: int) -> None:
-        """登记一个由外部 harness 自己解析的模型命名空间（如 ``kimi:``、``opencode:``）。
+    def allow_external(self, namespace: str, *, context_window: int, source: str | None = None) -> None:
+        """登记一个由外部 harness 自己解析的模型命名空间（如 ``kimi:``、``opencode:``、``google:``）。
 
-        这类 id 不再报「认不出」：按价格未知、网关调不了的模型临时登记（提供方即命名空间，可用性恒为
-        ``unknown_provider``，所以报价与网关调用照旧报不可用），窗口取该 harness 登记的值。
+        这类 id 不再报「认不出」：按网关调不了的模型临时登记（提供方即命名空间，可用性恒为 ``unknown_provider``，
+        所以网关调用照旧报不可用），窗口取该 harness 登记的值、价格未知。给了 ``source``（models.dev 的提供方 id，
+        如 ``google``）时，那里认得的文本模型改用 models.dev 的价格、窗口与资料，harness 据此估算费用。
         """
         with self._lock:
-            self._external[namespace] = context_window
+            self._external[namespace] = _External(context_window=context_window, source=source)
 
     def _ad_hoc(self, model_id: str) -> ModelSpec | None:
         provider, sep, name = model_id.partition(":")
         if not sep or not name:
             return None
         with self._lock:
-            window = self._external.get(provider)
-        if window is not None:
-            spec = ModelSpec(id=model_id, provider=provider, tier=Tier.standard, context_window=window, auto=False)
+            external = self._external.get(provider)
+            dev = self._dev.providers.get(external.source) if external and external.source else None
+        if external is not None:
+            m = dev.models.get(name) if dev else None
+            if m is not None and dev is not None and text_model(m):
+                spec = replace(to_spec(m, model_id=model_id, provider=provider, source=dev.id), auto=False)
+            else:
+                spec = ModelSpec(
+                    id=model_id,
+                    provider=provider,
+                    tier=Tier.standard,
+                    context_window=external.context_window,
+                    auto=False,
+                )
             logger.info("model %s is resolved by an external harness; the gateway cannot call it", model_id)
             self.register(spec)
             return spec

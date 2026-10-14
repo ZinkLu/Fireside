@@ -55,12 +55,15 @@ logger = logging.getLogger(__name__)
 
 
 def _allow_harness_models(gateway: Gateway) -> None:
-    """外部 harness 自己解析的模型 id（``kimi:…`` / ``opencode:…``）登记给目录：设置页能填、预算按 harness 的窗口算。"""
+    """外部 harness 自己解析的模型 id（``kimi:…`` / ``opencode:…`` / ``google:…``）登记给目录：设置页能填、
+    预算按 harness 的窗口算；登记了 models.dev 来源的命名空间按那里的价格与窗口。"""
     from fireside_agents.loops import KNOWN_LOOPS
 
     for info in KNOWN_LOOPS.values():
         if info.model_namespace is not None and info.context_window is not None:
-            gateway.catalog.allow_external(info.model_namespace, context_window=info.context_window)
+            gateway.catalog.allow_external(
+                info.model_namespace, context_window=info.context_window, source=info.model_source
+            )
 
 
 class RateLimiter:

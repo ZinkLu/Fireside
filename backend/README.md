@@ -103,7 +103,7 @@ for h in logging.getLogger().handlers:
   `FIRESIDE_SERVER__TOKEN=<token>`；`FIRESIDE_MODEL=test` 切到离线测试模型。
 - 示例见 [`config.example/`](config.example/)；`fireside config show` 打印合并结果，`fireside config init` 写出模板。
 - 模型选择：缺省模型和 Agent 角色模板由设置页保存到数据库；YAML 中的 `llm.models` 仅覆盖模型目录属性。
-- 密钥不进普通配置：`$FIRESIDE_HOME/secrets.yaml`（0600）或 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `OPENROUTER_API_KEY` / `FIRESIDE_PROVIDER_<NAME>_KEY`。
+- 密钥不进普通配置：`$FIRESIDE_HOME/secrets.yaml`（0600）或 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `OPENROUTER_API_KEY` / `GEMINI_API_KEY` / `FIRESIDE_PROVIDER_<NAME>_KEY`。
 
 ### OpenRouter 图片生成
 

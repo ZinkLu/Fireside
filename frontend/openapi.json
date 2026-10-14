@@ -12990,7 +12990,8 @@
               "claude_sdk",
               "codex",
               "kimi_code",
-              "opencode"
+              "opencode",
+              "antigravity"
             ],
             "title": "Name"
           },
@@ -13104,7 +13105,8 @@
               "claude_sdk",
               "codex",
               "kimi_code",
-              "opencode"
+              "opencode",
+              "antigravity"
             ],
             "title": "Loop"
           }
@@ -13449,7 +13451,8 @@
                   "claude_sdk",
                   "codex",
                   "kimi_code",
-                  "opencode"
+                  "opencode",
+                  "antigravity"
                 ]
               },
               {

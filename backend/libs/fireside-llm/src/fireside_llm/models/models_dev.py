@@ -41,12 +41,14 @@ SOURCE_NAME = "models.dev"
 #: Fireside 内建提供方 → models.dev 的提供方 id。
 BUILTIN_SOURCES: Mapping[str, str] = {"anthropic": "anthropic", "openai": "openai"}
 
-#: 快照收录的提供方：内建两家，加上常被当作 OpenAI 兼容服务接入的云端提供方。其余提供方手动更新一次后可匹配。
+#: 快照收录的提供方：内建两家，加上常被当作 OpenAI 兼容服务接入的云端提供方与外部运行引擎的模型来源。
+#: 其余提供方手动更新一次后可匹配。
 SNAPSHOT_PROVIDERS: tuple[str, ...] = (
     "anthropic",
     "openai",
     "alibaba-cn",
     "deepseek",
+    "google",  # 运行引擎 Antigravity 的 google: 模型按它估算费用
     "groq",
     "minimax-cn",
     "mistral",

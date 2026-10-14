@@ -233,7 +233,7 @@ def test_templates_and_model_defaults(client, sample, monkeypatch):  # D-057：l
     }
     assert templates["actor"]["harness"]["spill"] and templates["actor"]["harness"]["compact"]
     loops = {item["name"]: item for item in client.get(f"{API}/agent-loops").json()}
-    assert set(loops) == {"pydantic_ai", "claude_sdk", "codex", "kimi_code", "opencode"}
+    assert set(loops) == {"pydantic_ai", "claude_sdk", "codex", "kimi_code", "opencode", "antigravity"}
     assert loops["pydantic_ai"]["available"] and loops["pydantic_ai"]["extra"] is None
     assert loops["claude_sdk"]["extra"] == "fireside-agents[claude]"
     assert (loops["kimi_code"]["command"], loops["opencode"]["command"]) == ("kimi", "opencode")

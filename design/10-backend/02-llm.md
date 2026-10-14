@@ -221,7 +221,8 @@ await gateway.call(purpose, messages, ctx=ctx, output_schema=Schema)
 ### 4.2 模型目录
 
 - **事实来源 models.dev**（[models.dev](https://models.dev)，开源模型资料库）：价格（USD / 每 1M token → 微单位）、上下文与输出上限（有单独输入上限时窗口取 `min(context, input + output)`）、能力（`tool_call → tools`、`structured_output → json_schema`、图片输入 → `vision`、`reasoning`；嵌入模型只有 `embeddings`）以及显示名、发布日期、知识截止、缓存价、状态（`ModelSpec.info: ModelInfo`，只供展示）。只收只产出文字的对话 / 嵌入模型；画图、语音、重排模型不进文字目录。
-  - 随发行版附精简快照 `models/models_dev.json`（内建两家 + 常被当兼容服务接入的云端提供方，见 `SNAPSHOT_PROVIDERS`），离线可用；发版前用 `scripts/update_models_snapshot.sh` 重新生成并审阅差异。
+  - 随发行版附精简快照 `models/models_dev.json`（内建两家 + 常被当兼容服务接入的云端提供方 + 外部运行引擎的模型来源 `google`，见 `SNAPSHOT_PROVIDERS`），离线可用；发版前用 `scripts/update_models_snapshot.sh` 重新生成并审阅差异。
+  - 外部运行引擎自己解析的命名空间（`ModelCatalog.allow_external`：`kimi:` / `opencode:` / `google:`）按网关调不了的模型临时登记（窗口取引擎登记的值、价格未知）；登记时给了 models.dev 来源的（`google` → Antigravity），那里认得的文字模型改用 models.dev 的价格、窗口与资料，供引擎估算费用。
   - 设置页"从 models.dev 更新"（`POST /settings/model-catalog/refresh`）是**唯一联网取资料的时机**：一次公开 GET `llm.models_dev.url`，不带任何用户数据；全量精简后写 `$FIRESIDE_HOME/cache/models-dev.json`（`llm.models_dev.cache_path` 可改）。启动时只读本地缓存，比快照新才用。拉取 / 解析失败 → `503 E_PROVIDER_UNAVAILABLE`（`reason=unreachable|invalid_data`），目录保持不变。
 - 分层（后者压前者）：① models.dev 里内建提供方（anthropic / openai）的全部文字模型，档位 `standard`、`auto=false`；② 精选 `catalog.json`：只定档位并把条目纳入自动挑选（`auto=true`，按文件顺序）；models.dev 没有的条目用文件里写的事实兜底（测试守护每个精选条目都在快照里）；③ 用户覆盖 `config.yaml` 的 `llm.models` 映射（键为模型 id）可改价格 / 档位 / 上下文窗口，可新增条目；给了档位即纳入自动挑选。**价格与模型 id 随快照与精选目录更新；文档不写具体数字。**
 - 本地发现：启动与 `refresh_availability()` 时对每个已配置的 `openai_compatible` 端点 `list_models`，合并进目录。端点地址的主机与 models.dev 某个提供方的 `api` 主机相同（其次端点名与提供方 id 相同）且 models.dev 认识该模型时，补上价格、上下文 / 输出上限与资料，`local=false`、档位由 `local` 改为 `standard`；端点配置里显式写的上限优先，能力（输出模式）仍按端点配置与 `llm.models`。本机 / 内网 / 单段主机名地址不匹配，按本地免费处理。手动更新后已发现的模型重新匹配。
@@ -344,7 +345,7 @@ quote(plan, ctx):
 
 - 存储：`$FIRESIDE_HOME/secrets.yaml`，YAML 形如 `providers: {anthropic: "sk-…"}`；创建时 `chmod 0600`；读取时若权限过宽 → 警告并自动收紧。
 - OS keyring 是可选后端目标，目前没有实现或有效的 `secrets.backend` 配置；当前使用 YAML 与环境变量。
-- 环境变量优先：`ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`FIRESIDE_PROVIDER_<NAME>_KEY`。
+- 环境变量优先：`ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`GEMINI_API_KEY`（`gemini`，运行引擎 Antigravity 用）、`FIRESIDE_PROVIDER_<NAME>_KEY`。
 - `mask(key) = key[:3] + "····" + key[-4:]`（长度 < 8 全掩）。`GET /settings/providers` 只回 `{name, base_url, key_masked, has_key, availability}`。
 - 设置页修改的内建、compatible 或 plugin 端点原子持久化到 `$FIRESIDE_HOME/provider-settings.yaml`，文本与媒体配置分开保存；重启加载，环境变量/显式覆盖仍优先。明文密钥只进入 `secrets.yaml`，不写端点文件。`providers.plugins.<name>.base_url` 由插件上下文读取。
 - 每次加载密钥即 `Redactor.register(value)`，日志与错误 details 中不会出现明文（AC-LLM-07）。
