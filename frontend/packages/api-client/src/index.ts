@@ -7,4 +7,6 @@ export type { ErrorCode, ServerErrorCode, ClientErrorCode, FieldError } from "./
 export { subscribe, subscribeWorld, createSseParser } from "./sse";
 export type { Subscription, SubscribeOptions, SubscriptionState, RawSseMessage } from "./sse";
 export { pollTask } from "./tasks";
+export { readAuthoringSessionAfterDisconnect, streamAuthoringMessage } from "./authoring";
+export type { AuthoringMessageInput, AuthoringMessageResult, AuthoringStreamEvent } from "./authoring";
 export * from "./types";

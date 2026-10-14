@@ -16,6 +16,7 @@ members = [
     "fireside-authoring",
     "fireside-channel",
     "fireside-cli",
+    "fireside-cn-providers",
     "fireside-curation",
     "fireside-export",
     "fireside-import",
@@ -734,9 +735,11 @@ version = "0.2.0"
 source = { editable = "libs/fireside-authoring" }
 dependencies = [
     { name = "fireside-agents" },
+    { name = "fireside-channel" },
     { name = "fireside-ioc" },
     { name = "fireside-kernel" },
     { name = "fireside-llm" },
+    { name = "fireside-timeline" },
     { name = "fireside-world" },
     { name = "pydantic" },
 ]
@@ -744,9 +747,11 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "fireside-agents", editable = "libs/fireside-agents" },
+    { name = "fireside-channel", editable = "libs/fireside-channel" },
     { name = "fireside-ioc", editable = "libs/fireside-ioc" },
     { name = "fireside-kernel", editable = "libs/fireside-kernel" },
     { name = "fireside-llm", editable = "libs/fireside-llm" },
+    { name = "fireside-timeline", editable = "libs/fireside-timeline" },
     { name = "fireside-world", editable = "libs/fireside-world" },
     { name = "pydantic", specifier = ">=2.9.0" },
 ]
@@ -781,6 +786,25 @@ dependencies = [
 requires-dist = [
     { name = "fireside-server", editable = "libs/fireside-server" },
     { name = "typer", specifier = ">=0.12.0" },
+]
+
+[[package]]
+name = "fireside-cn-providers"
+version = "0.2.0"
+source = { editable = "libs/fireside-cn-providers" }
+dependencies = [
+    { name = "fireside-kernel" },
+    { name = "fireside-llm" },
+    { name = "fireside-mediagen" },
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fireside-kernel", editable = "libs/fireside-kernel" },
+    { name = "fireside-llm", editable = "libs/fireside-llm" },
+    { name = "fireside-mediagen", editable = "libs/fireside-mediagen" },
+    { name = "httpx", specifier = ">=0.27.0" },
 ]
 
 [[package]]
@@ -1064,12 +1088,14 @@ name = "fireside-server"
 version = "0.2.0"
 source = { editable = "libs/fireside-server" }
 dependencies = [
+    { name = "anyio" },
     { name = "fastapi" },
     { name = "fireside-access" },
     { name = "fireside-adjudication" },
     { name = "fireside-agents" },
     { name = "fireside-authoring" },
     { name = "fireside-channel" },
+    { name = "fireside-cn-providers" },
     { name = "fireside-curation" },
     { name = "fireside-export" },
     { name = "fireside-import" },
@@ -1094,12 +1120,14 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "anyio", specifier = ">=4.0.0" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "fireside-access", editable = "libs/fireside-access" },
     { name = "fireside-adjudication", editable = "libs/fireside-adjudication" },
     { name = "fireside-agents", editable = "libs/fireside-agents" },
     { name = "fireside-authoring", editable = "libs/fireside-authoring" },
     { name = "fireside-channel", editable = "libs/fireside-channel" },
+    { name = "fireside-cn-providers", editable = "libs/fireside-cn-providers" },
     { name = "fireside-curation", editable = "libs/fireside-curation" },
     { name = "fireside-export", editable = "libs/fireside-export" },
     { name = "fireside-import", editable = "libs/fireside-import" },

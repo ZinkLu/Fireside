@@ -16,7 +16,8 @@
 - **工具**：中立工具以 ``ToolWithSchema``（中立目录的 JSON Schema）交给 SDK，在本进程里执行；
   上限、取消与记录都在中立工具里。运行时会给每个工具加两个说明参数（``toolAction`` / ``toolSummary``），
   调用前自己去掉；这里另按 schema 只转交声明过的参数。
-- **结构化输出**：``response_schema`` 成为 ``finish`` 的参数 schema，``FINISH`` 步骤的 ``structured_output`` 直接取；
+- **结构化输出**：非流式时 ``response_schema`` 成为 ``finish`` 的参数 schema，直接取 ``structured_output``；
+  流式时关闭 finish，按 schema 输出 JSON 文本，逐步转发原生 TEXT_RESPONSE，再校验完整结果；
   模型没调 ``finish`` 时回退解析最后的文本，仍不合规在同一会话修复**一次**，再失败 ``E_MODEL_OUTPUT_INVALID``。
 - **计量**：一次 run = 账本一条（``_shared.record_usage``）。用量取会话累计（``conversation.total_usage``，Gemini
   口径：缓存命中含在 prompt 里，思考 token 另报）：输入 = prompt，输出 = candidates + thoughts；累计值每涨一次
@@ -52,7 +53,7 @@ from typing import TYPE_CHECKING, Any
 from fireside_kernel.errors import DomainError, ErrorCode, ProviderError, ValidationError
 from fireside_kernel.money import cost_from_tokens
 from fireside_llm import Usage
-from fireside_llm.structured import repair_message, validate_output
+from fireside_llm.structured import repair_message, schema_instruction, validate_output
 from pydantic import BaseModel
 
 from fireside_agents.config import AgentsConfig
@@ -69,7 +70,7 @@ from fireside_agents.loops._shared import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncGenerator, AsyncIterator
 
     from fireside_llm import Gateway, ModelSpec
 
@@ -133,15 +134,24 @@ def build_config(
     from google.antigravity.types import BudgetConfig
 
     names = [t.name for t in request.tools]
+    streaming = request.on_output is not None
+    # finish 只提供完成后的对象，无法流式读取参数；文本模式才能消费原生正文增量。
+    output_instruction = f"\n\n{schema_instruction(schema)}" if streaming else FINISH_INSTRUCTION
     return sdk.LocalAgentConfig(
         model=model,
         api_key=api_key,
         vertex=False,
-        system_instructions=sdk.CustomSystemInstructions(text=request.instructions + FINISH_INSTRUCTION),
-        capabilities=sdk.CapabilitiesConfig(enabled_tools=[sdk.BuiltinTools.FINISH], enable_subagents=False),
+        system_instructions=sdk.CustomSystemInstructions(text=request.instructions + output_instruction),
+        capabilities=sdk.CapabilitiesConfig(
+            enabled_tools=[] if streaming else [sdk.BuiltinTools.FINISH], enable_subagents=False
+        ),
         tools=[_sdk_tool(t, request.deps) for t in request.tools],
-        policies=[policy.deny_all(), *(policy.allow(n) for n in names), policy.allow(FINISH_TOOL)],
-        response_schema=schema,
+        policies=[
+            policy.deny_all(),
+            *(policy.allow(n) for n in names),
+            *([] if streaming else [policy.allow(FINISH_TOOL)]),
+        ],
+        response_schema=None if streaming else schema,
         budget_config=BudgetConfig(max_model_calls=(request.max_tool_calls + MODEL_CALL_HEADROOM) * 2),
         app_data_dir=str(dirs.data),
         save_dir=str(dirs.save),
@@ -279,7 +289,9 @@ class AntigravityLoop:
         model = requested or _default_model()
         schema = request.output_type.model_json_schema()
         run = _Run(
-            allowed=frozenset({*(t.name for t in request.tools), FINISH_TOOL}),
+            allowed=frozenset(
+                {*(t.name for t in request.tools), *(() if request.on_output is not None else (FINISH_TOOL,))}
+            ),
             spec=_spec_for(self.gateway, model),
         )
 
@@ -306,7 +318,8 @@ class AntigravityLoop:
                 if output is None:
                     repaired = True
                     logger.info("antigravity repairing output for %s", request.name)
-                    turn = await self._turn(conversation, _repair_prompt(errors, schema), request, run, capture)
+                    feedback = _repair_prompt(errors, schema, streaming=request.on_output is not None)
+                    turn = await self._turn(conversation, feedback, request, run, capture)
                     output, errors2 = self._parse(turn, request.output_type)
                     if output is None:
                         raise output_invalid(
@@ -318,7 +331,9 @@ class AntigravityLoop:
             if (exc := sys.exc_info()[1]) is not None:
                 outcome = (
                     "cancelled"
-                    if isinstance(exc, DomainError) and exc.code in (ErrorCode.E_CANCELLED, ErrorCode.E_INTERRUPTED)
+                    if isinstance(exc, asyncio.CancelledError)
+                    or isinstance(exc, DomainError)
+                    and exc.code in (ErrorCode.E_CANCELLED, ErrorCode.E_INTERRUPTED)
                     else "failed"
                 )
             if capture.usage is not None:
@@ -364,6 +379,13 @@ class AntigravityLoop:
                 if status in ("DONE", "ERROR"):
                     run.dumped.append(_dump_step(step))
                 kind = _value(getattr(step, "type", ""))
+                if (
+                    request.on_output is not None
+                    and kind == "TEXT_RESPONSE"
+                    and _value(getattr(step, "source", "")) == "MODEL"
+                    and isinstance(getattr(step, "content", None), str)
+                ):
+                    request.on_output(step.content)
                 if kind == "FINISH" and status == "DONE":
                     turn.finished = True
                     turn.structured = getattr(step, "structured_output", None)
@@ -404,7 +426,7 @@ class AntigravityLoop:
 
 
 @contextlib.asynccontextmanager
-async def _translated() -> AsyncIterator[None]:
+async def _translated() -> AsyncGenerator[None]:
     """SDK 的异常 → 领域错误（原话带上）；我们自己的错误原样上抛。"""
     from google.antigravity.types import AntigravityConnectionError, AntigravityValidationError
 
@@ -420,8 +442,8 @@ async def _translated() -> AsyncIterator[None]:
         ) from exc
 
 
-def _repair_prompt(errors: list[dict[str, str]], schema: dict[str, Any]) -> str:
-    return repair_message(errors, schema) + "\n请调用 finish 工具交出结果。"
+def _repair_prompt(errors: list[dict[str, str]], schema: dict[str, Any], *, streaming: bool = False) -> str:
+    return repair_message(errors, schema) + ("" if streaming else "\n请调用 finish 工具交出结果。")
 
 
 def _messages(errors: list[dict[str, str]]) -> list[str]:

@@ -85,7 +85,7 @@ function AddService() {
 export function ServicesSection() {
   const q = useProviders();
   return <section className="panel">
-    <div className="section-heading"><div><h2>{GLOBAL_SETTINGS_SECTIONS.services.label}</h2><small className="muted">文本服务供内置引擎、记忆整理与创作助手调用；图像与音频服务生成画像、场景图、配乐与配音。同一个服务的 API 密钥两类共用。</small></div></div>
+    <div className="section-heading"><div><h2>{GLOBAL_SETTINGS_SECTIONS.services.label}</h2><small className="muted">文本服务供 Pydantic AI 内置引擎、记忆整理等 API 调用使用。Claude / Codex 助手使用各自的本机登录；图像与音频服务用于画像、场景图、配乐与配音。</small></div></div>
     <QueryState q={q}>{(all) => {
       const ready = all.filter(isConfigured);
       const rest = all.filter((p) => !isConfigured(p));
@@ -108,7 +108,7 @@ function TextModelDefaults({ out }: { out: ModelDefaultsOut }) {
   });
   const d = auto.value;
   return <section className="panel" onBlur={auto.flush}>
-    <div className="section-heading"><div><h2>文本模型</h2><small className="muted">内置引擎与其他文本调用没有单独指定模型时，使用这里的{terms.modelDefaults}。留空时{terms.modelAuto}选择可用的服务。</small></div><SaveStatus state={auto.state} /></div>
+    <div className="section-heading"><div><h2>文本模型</h2><small className="muted">Pydantic AI 与其他 API 文本调用使用这里的{terms.modelDefaults}。留空时{terms.modelAuto}选择可用的服务；Claude / Codex 的模型在各自引擎或 Agent 模板中选择。</small></div><SaveStatus state={auto.state} /></div>
     {out.forced ? <Banner tone="muted">开发环境强制使用 {out.forced}，下面的设置暂时不起作用。</Banner> : null}
     <div className="stack">{MODEL_SLOTS.map((slot) => <Field key={slot} label={terms.modelSlot[slot]} hint={`${terms.modelSlotHint[slot]}。当前：${out.effective[slot] || "（没有可用的）"}${out.configured[slot] ? "" : `（${terms.modelAuto}）`}`}>
       <ModelInput value={d[slot]} placeholder={`${terms.modelAuto}：${out.effective[slot] || "无"}`} onChange={(v) => { auto.edit({ ...d, [slot]: v }); }} />

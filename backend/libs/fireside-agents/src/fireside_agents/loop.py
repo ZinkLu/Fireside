@@ -73,6 +73,9 @@ class LoopRequest(Generic[OutT]):
     ctx: CallContext
     deps: TurnDeps
     max_tool_calls: int
+    max_tokens: int | None = None
+    # 当前模型响应的累计结构化输出；不包含 thinking。回调只观察，不能写入领域状态。
+    on_output: Callable[[str], None] | None = None
 
 
 @dataclass(frozen=True)

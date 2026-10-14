@@ -28,11 +28,11 @@ logger = logging.getLogger(__name__)
 #: 剧本里的角色：每部剧本一份档案（actor 每个角色席位一份）。
 StoryRole = Literal["actor", "director", "narrator", "summarizer", "direction_assistant", "driver"]
 #: 全局角色模板里的角色 = 剧本角色 + 创作助手。创作助手属于世界观构建（fireside-authoring），
-#: 只有模板（模型与系统提示词），没有剧本档案、不调用工具。
+#: 只有全局模板，没有剧本档案；创作工具由 fireside-authoring 定义。
 AgentRole = Literal[StoryRole, "authoring_assistant"]
 ROLES: Final[tuple[str, ...]] = get_args(AgentRole)
 STORY_ROLES: Final[tuple[str, ...]] = get_args(StoryRole)
-#: 模板只配模型与系统提示词的角色（单次调用：没有工具、harness 与命门幕模型）。
+#: 不使用演出工具目录与关键幕模型的角色；创作助手有独立工具目录。
 TOOLLESS_ROLES: Final[frozenset[str]] = frozenset(ROLES) - frozenset(STORY_ROLES)
 MonologueMode = Literal["off", "on_demand", "every_turn"]
 Perspective = Literal["seat", "author"]
@@ -182,10 +182,10 @@ def default_template(role: AgentRole) -> AgentTemplate:
 
 
 def validate_template(t: AgentTemplate) -> AgentTemplate:
-    """模板校验：工具名已知且视角与角色一致（与档案同一套规则，AC-AGT-06）；创作助手只配模型与系统提示词。"""
-    if t.role in TOOLLESS_ROLES and (t.tools or t.key_act_model or t.loop):
+    """模板校验：演出工具名与视角一致；创作助手的工具由创作用例提供。"""
+    if t.role in TOOLLESS_ROLES and (t.tools or t.key_act_model):
         raise ValidationError(
-            "创作助手只配置模型与系统提示词（不调用工具，也没有关键幕模型与运行引擎）",
+            "创作助手使用专用的资料查询工具，没有演出工具与关键幕模型",
             {"role": t.role, "tools": list(t.tools), "key_act_model": t.key_act_model, "loop": t.loop},
         )
     _check_tools(t.role, t.tools)

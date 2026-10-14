@@ -184,10 +184,14 @@ def _parameters(fn: Callable[..., Awaitable[str | list[str]]]) -> dict[str, Any]
 
 
 #: 工具名 → 中立工具（名字、描述、参数 schema、函数）。描述取函数 docstring，单一事实来源。
-TOOL_LIBRARY: Mapping[str, LoopTool] = {
-    name: LoopTool(name=name, description=(inspect.getdoc(fn) or "").strip(), parameters=_parameters(fn), func=fn)
-    for name, fn in REGISTRY.items()
-}
+def define_tool(fn: Callable[..., Awaitable[str | list[str]]]) -> LoopTool:
+    """从同一份函数定义生成中立工具，供演出和创作工具共用所有 harness 的适配器。"""
+    return LoopTool(
+        name=fn.__name__, description=(inspect.getdoc(fn) or "").strip(), parameters=_parameters(fn), func=fn
+    )
+
+
+TOOL_LIBRARY: Mapping[str, LoopTool] = {name: define_tool(fn) for name, fn in REGISTRY.items()}
 
 
 def build_loop_tools(names: tuple[str, ...]) -> tuple[LoopTool, ...]:
@@ -195,4 +199,4 @@ def build_loop_tools(names: tuple[str, ...]) -> tuple[LoopTool, ...]:
     return tuple(TOOL_LIBRARY[n] for n in names if n in TOOL_LIBRARY)
 
 
-__all__ = ["ENOUGH", "REGISTRY", "TOOL_LIBRARY", "TurnDeps", "build_loop_tools"]
+__all__ = ["ENOUGH", "REGISTRY", "TOOL_LIBRARY", "TurnDeps", "build_loop_tools", "define_tool"]

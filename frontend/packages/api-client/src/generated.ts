@@ -436,6 +436,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/authoring/sessions/{session_id}/messages/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stream Message
+         * @description 单次发送的 SSE：status、answer（累计正文）、complete（MessageResult）、error。断开即取消。
+         */
+        post: operations["authoring_messages_stream"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/branches/{branch_id}": {
         parameters: {
             query?: never;
@@ -3118,6 +3138,14 @@ export interface components {
             created_at: string;
             /** Id */
             id: string;
+            /**
+             * Loop
+             * @default pydantic_ai
+             * @enum {string}
+             */
+            loop: "pydantic_ai" | "claude_sdk" | "codex" | "kimi_code" | "opencode" | "antigravity";
+            /** Model */
+            model?: string | null;
             /** Title */
             title: string;
             /**
@@ -3287,7 +3315,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "world" | "entity" | "fact" | "web" | "document";
+            kind: "world" | "entity" | "fact" | "web" | "document" | "story";
             /** Label */
             label: string;
             /** Url */
@@ -4188,6 +4216,8 @@ export interface components {
         };
         /** SessionIn */
         SessionIn: {
+            /** Loop */
+            loop?: ("pydantic_ai" | "claude_sdk" | "codex" | "kimi_code" | "opencode" | "antigravity") | null;
             /**
              * Title
              * @default
@@ -5791,6 +5821,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MessageResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    authoring_messages_stream: {
+        parameters: {
+            query?: {
+                as_seat?: string | null;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["fireside_server__routers__authoring__MessageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "text/event-stream": string;
                 };
             };
             /** @description Validation Error */

@@ -255,7 +255,7 @@ def test_templates_and_model_defaults(client, sample, monkeypatch):  # D-057：l
         client.put(f"{API}/agent-templates/authoring_assistant", json={"key_act_model": "test:default"}).status_code
         == 400
     )
-    assert client.put(f"{API}/agent-templates/authoring_assistant", json={"loop": "codex"}).status_code == 400
+    assert client.put(f"{API}/agent-templates/authoring_assistant", json={"loop": "codex"}).status_code == 200
     assert "authoring_assistant" not in {a["role"] for a in client.get(f"{API}/channels/{cid}/agents").json()}
     assert client.put(f"{API}/channels/{cid}/agents", json={"role": "authoring_assistant"}).status_code in (400, 422)
     t = client.put(

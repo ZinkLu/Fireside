@@ -34,7 +34,7 @@ function EnginesPanel() {
   const select = useGlobalAgentLoop();
   const defaults = useModelDefaults().data;
   return <section className="panel">
-    <div className="section-heading"><div><h2>运行引擎</h2><small className="muted">演员、幕前指令、旁白、幕总结等推演 Agent 用哪个引擎运行。Agent 模板可以为单个 Agent 另选引擎。</small></div><Button loading={q.isFetching} onClick={() => { void q.refetch(); }}>重新检查</Button></div>
+    <div className="section-heading"><div><h2>运行引擎</h2><small className="muted">演出 Agent 与创作助手新会话的默认引擎。Agent 模板可单独指定；已有助手会话继续使用创建时的引擎。</small></div><Button loading={q.isFetching} onClick={() => { void q.refetch(); }}>重新检查</Button></div>
     <QueryState q={q}>{(loops) => {
       const current = loops.find((loop) => loop.active) ?? loops.find((loop) => loop.name === BUILTIN);
       return <>
@@ -124,20 +124,21 @@ function TemplateEditor({ t, loops }: { t: AgentTemplateDto; loops: AgentLoopDto
   });
   const d = auto.value;
   const allowed = TOOLS_BY_ROLE[t.role] ?? [];
-  const hasEngine = t.role !== "authoring_assistant";
+  const isAssistant = t.role === "authoring_assistant";
   const globalLoop = loops.find((item) => item.active) ?? loops.find((item) => item.name === BUILTIN);
   const engine = (d.loop ? loops.find((item) => item.name === d.loop) : undefined) ?? globalLoop;
-  const onBuiltin = !hasEngine || engine?.name === BUILTIN;
+  const onBuiltin = engine?.name === BUILTIN;
   const modelHint = onBuiltin ? `留空时用${terms.modelDefaults}：${(defaults?.effective.default ?? "") || "（没有可用的）"}` : `留空时由 ${engine?.title ?? "所选引擎"} 选择默认模型${engine?.model_format ? `；指定时写成 ${engine.model_format}` : ""}`;
   const flags = { spill: d.spill, compact: d.compact };
   return <section className="panel" onBlur={auto.flush}>
     <div className="section-heading"><div><h3>{terms.agentRole[t.role]}</h3><small className="muted">{terms.agentRoleHint[t.role]}</small></div><SaveStatus state={auto.state} /></div>
-    {hasEngine ? <Field label="运行引擎" hint={d.loop ? engine?.description : `跟随全局：${globalLoop?.title ?? "内置引擎"}`}>
+    <Field label="运行引擎" hint={d.loop ? engine?.description : `跟随全局：${globalLoop?.title ?? "内置引擎"}`}>
       <Select<AgentLoopName> value={d.loop} placeholder="跟随全局配置" options={loops.map((item) => ({ value: item.name, label: `${item.title}${!item.available ? " · 未安装" : item.ready === false ? " · 未就绪" : ""}`, disabled: !item.available }))} onChange={(loop) => { auto.commit({ ...d, loop }); }} />
-    </Field> : null}
+    </Field>
+    {isAssistant ? <p className="muted">用于新会话。助手可查世界设定、读取剧本、提出档案修改；采纳后才写入。每段会话固定引擎，切换引擎请新建会话。</p> : null}
     <div className="form-grid">
       <Field label={terms.agentModel} hint={modelHint}><ModelInput value={d.model} onChange={(model) => { auto.edit({ ...d, model }); }} placeholder={terms.modelDefaults} /></Field>
-      <Field label={terms.keyActModel} hint={`留空时与「${terms.agentModel}」相同。`}><ModelInput value={d.keyActModel} onChange={(keyActModel) => { auto.edit({ ...d, keyActModel }); }} placeholder={`同「${terms.agentModel}」`} /></Field>
+      {!isAssistant ? <Field label={terms.keyActModel} hint={`留空时与「${terms.agentModel}」相同。`}><ModelInput value={d.keyActModel} onChange={(keyActModel) => { auto.edit({ ...d, keyActModel }); }} placeholder={`同「${terms.agentModel}」`} /></Field> : null}
     </div>
     <Field label={terms.systemPrompt} hint="依次合并基础指令、本模板和剧本里的 Agent 档案。">
       <TextArea value={d.systemPrompt} onChange={(systemPrompt) => { auto.edit({ ...d, systemPrompt }); }} rows={6} maxLength={8000} placeholder="为这个 Agent 写下共同遵循的创作要求。" />
@@ -145,7 +146,7 @@ function TemplateEditor({ t, loops }: { t: AgentTemplateDto; loops: AgentLoopDto
     {allowed.length ? <Field group label="默认工具" hint={`不勾选时使用内置工具：${t.effective_tools.map(toolLabel).join("、") || "无"}`}>
       <MultiCheck options={allowed.map((x) => ({ value: x, label: toolLabel(x) }))} value={d.tools} onChange={(tools) => { auto.commit({ ...d, tools }); }} />
     </Field> : null}
-    {hasEngine && onBuiltin ? <Collapsible summary="上下文处理（内置引擎）">
+    {onBuiltin ? <Collapsible summary="上下文处理（内置引擎）">
       <div className="stack">
         <Toggle checked={d.skills} onChange={(skills) => { auto.commit({ ...d, skills }); }} label={terms.harness.skills} description="先加载名称与说明，使用时再读取完整内容。" />
         {d.skills && t.skills_available.length ? <div>
@@ -158,7 +159,7 @@ function TemplateEditor({ t, loops }: { t: AgentTemplateDto; loops: AgentLoopDto
           <TextInput type="number" step={x.step} value={d.nums[x.key]} onChange={(v) => { auto.edit({ ...d, nums: { ...d.nums, [x.key]: v } }); }} />
         </Field>)}</div>
       </div>
-    </Collapsible> : hasEngine ? <p className="muted">上下文处理只在内置引擎下生效；这个 Agent 现在由 {engine?.title ?? "所选引擎"} 运行。</p> : null}
+    </Collapsible> : <p className="muted">上下文处理只在内置引擎下生效；这个 Agent 现在由 {engine?.title ?? "所选引擎"} 运行。</p>}
     <div className="toolbar">
       <ConfirmButton loading={reset.isPending} disabledReason={t.updated_at ? undefined : "已经是默认模板"} confirmation="恢复默认模板？这会影响所有沿用该模板的剧本 Agent 档案。" onConfirm={() => { reset.mutate(); }}>恢复默认模板</ConfirmButton>
     </div>

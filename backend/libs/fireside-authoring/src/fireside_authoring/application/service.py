@@ -5,19 +5,26 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import asdict, replace
 from typing import TYPE_CHECKING
 
+from fireside_agents.host import AgentHost
+from fireside_agents.loop import LoopCapture, LoopRequest
+from fireside_agents.model import AgentTemplate, LoopName, default_profile
+from fireside_agents.tools import TurnDeps
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
 from fireside_kernel.ids import (
     AuthoringProposalId,
     AuthoringSessionId,
+    ChannelId,
     EntityId,
     FactId,
     WorldId,
@@ -26,7 +33,7 @@ from fireside_kernel.ids import (
     new_authoring_session_id,
 )
 from fireside_kernel.triple import Triple
-from fireside_llm import CallContext, Gateway, Message
+from fireside_llm import CallContext, Message
 from fireside_world.domain.model import Entity, EntityKind, Fact, Knowledge, ProfilePatch
 from fireside_world.domain.ports import EntityRepository, FactRepository, TerminationRepository
 from fireside_world.domain.predicates import PredicateRegistry
@@ -35,9 +42,9 @@ from pydantic import TypeAdapter
 from fireside_authoring.application.prompts import (
     ENTRY_PROMPT,
     FRAMEWORK_PROMPT,
-    PROPOSAL_HISTORY_HEADER,
     system_prompt,
 )
+from fireside_authoring.application.tools import AuthoringTools
 from fireside_authoring.config import AuthoringConfig
 from fireside_authoring.domain.model import (
     AuthoringMessage,
@@ -69,6 +76,8 @@ if TYPE_CHECKING:
     from fireside_agents.application import AgentTemplateService
     from fireside_world.application import EntityService, FactService, WorldService
 
+    from fireside_authoring.application.reading import AuthoringReadService
+
 logger = logging.getLogger(__name__)
 
 #: 设置页「角色模板」里创作助手的角色名。
@@ -93,7 +102,7 @@ class AuthoringService(BaseService):
     facts: FactRepository
     terminations: TerminationRepository
     clock: Clock
-    gateway: Gateway
+    agent_host: AgentHost
     config: AuthoringConfig
     registry: PredicateRegistry
     web_search: WebSearch
@@ -101,6 +110,7 @@ class AuthoringService(BaseService):
     fact_service: FactService
     world_service: WorldService
     agent_template_service: AgentTemplateService
+    authoring_reader: AuthoringReadService
 
     def capabilities(self) -> SearchCapabilities:
         return self.web_search.capabilities()
@@ -125,8 +135,15 @@ class AuthoringService(BaseService):
         )
 
     # -------------------------------------------------------------- 会话
-    async def create_session(self, world_id: WorldId, *, title: str = "") -> AuthoringSession:
+    async def create_session(
+        self, world_id: WorldId, *, title: str = "", loop: LoopName | None = None
+    ) -> AuthoringSession:
         await self.world_service.get_world(world_id)
+        template = await self.agent_template_service.get_template(TEMPLATE_ROLE)
+        default_loop = template.loop or self.agent_host.config.loop
+        selected_loop = loop or default_loop
+        # 构造时只验证安装情况，不发起模型调用；失败不会创建半成品会话。
+        self.agent_host.loop_for(template.model_copy(update={"loop": selected_loop}))
         now = self.clock.now()
         session = AuthoringSession(
             id=new_authoring_session_id(),
@@ -134,6 +151,8 @@ class AuthoringService(BaseService):
             title=title.strip()[:120] or "创作对话",
             created_at=now,
             updated_at=now,
+            loop=selected_loop,
+            model=template.model if selected_loop == default_loop else None,
         )
         await self.authoring_sessions.add(session)
         logger.info("authoring session created world=%s session=%s", world_id, session.id)
@@ -158,6 +177,21 @@ class AuthoringService(BaseService):
         )
 
     # -------------------------------------------------------------- 生成
+    def _wiki_sources(self, snapshot: WorldSnapshot) -> tuple[Citation, ...]:
+        names: dict[str, str] = {e.id: e.name for e in snapshot.entities}
+        return (
+            Citation(kind="world", id=snapshot.world.id, label=snapshot.world.name, excerpt=snapshot.world.description),
+            *(
+                Citation(kind="entity", id=e.id, label=e.name, excerpt=_entity_excerpt(e))
+                for e in snapshot.entities
+                if e.status == "active"
+            ),
+            *(
+                Citation(kind="fact", id=f.id, label=f.statement[:80], excerpt=_fact_excerpt(f, names, self.registry))
+                for f in snapshot.facts
+            ),
+        )
+
     def _context(
         self,
         snapshot: WorldSnapshot,
@@ -232,8 +266,13 @@ class AuthoringService(BaseService):
         sources: tuple[Citation, ...],
         history: tuple[AuthoringMessage, ...] = (),
         proposals: tuple[Proposal, ...] = (),
+        session: AuthoringSession | None = None,
+        on_output: Callable[[str], None] | None = None,
+        on_status: Callable[[str], None] | None = None,
     ) -> tuple[AuthoringOutput, tuple[Citation, ...]]:
         template = await self.agent_template_service.get_template(TEMPLATE_ROLE)
+        if session is not None:
+            template = template.model_copy(update={"loop": session.loop, "model": session.model})
         system = system_prompt(template.system_prompt)
         budget = self.config.max_context_chars - len(system) - len(prompt) - len(selected_text) - 2000
         if budget < 1000:
@@ -267,12 +306,9 @@ class AuthoringService(BaseService):
                 for name in self.registry.names()
                 if (spec := self.registry.get(name)) and spec.object_kind != "literal"
             ),
+            history=tuple(history_messages),
+            proposal_history=state,
         )
-        messages = [Message(role="system", content=system)]
-        if state:
-            messages.append(Message(role="system", content=PROPOSAL_HISTORY_HEADER + state))
-        messages.extend(history_messages)
-        messages.append(Message(role="user", content=request.model_dump_json()))
         logger.info(
             "authoring generate world=%s mode=%s sources=%d model=%s",
             snapshot.world.id,
@@ -280,22 +316,59 @@ class AuthoringService(BaseService):
             len(citations),
             template.model or "default",
         )
-        output, _usage = await self.gateway.call(
-            "authoring_chat" if mode == "ask" else "authoring_generate",
-            messages,
-            ctx=CallContext(world_id=snapshot.world.id, model_override=template.model),
-            output_schema=AuthoringOutput,
-            max_tokens=self.config.max_output_tokens,
-            timeout_s=self.config.timeout_s,
+        tools = AuthoringTools(
+            world_id=snapshot.world.id,
+            sources=self._wiki_sources(snapshot),
+            reader=self.authoring_reader,
+            on_status=on_status,
         )
-        result = output if isinstance(output, AuthoringOutput) else AuthoringOutput.model_validate(output)
+        if on_status is not None:
+            on_status("正在生成回复…")
+        result = await self._run(template, request, system, tools, on_output=on_output)
         if mode == "ask":
             result = result.model_copy(update={"operations": ()})
+        # 引用只能来自服务端预置或工具真正读到的资料，模型不能伪造来源。
+        available = {(c.id, c.excerpt): c for c in (*citations, *tools.seen)}
         allowed = set(result.citation_ids)
-        used = tuple(c for c in citations if c.id in allowed or c.kind in ("web", "document"))
-        if any(cid not in {c.id for c in citations} for cid in allowed):
+        used = tuple(c for c in available.values() if c.id in allowed or c.kind in ("web", "document"))
+        if allowed - {c.id for c in available.values()}:
             logger.warning("authoring ignored unknown model citations world=%s", snapshot.world.id)
         return result, used
+
+    async def _run(
+        self,
+        template: AgentTemplate,
+        request: GenerationRequest,
+        instructions: str,
+        tools: AuthoringTools,
+        *,
+        on_output: Callable[[str], None] | None = None,
+    ) -> AuthoringOutput:
+        ctx = CallContext(world_id=request.world_id, model_override=template.model)
+        deps = TurnDeps(
+            profile=replace(default_profile(ChannelId(""), TEMPLATE_ROLE), max_tool_calls=12),
+            ctx=ctx,
+            config=self.agent_host.config,
+        )
+        async with asyncio.timeout(self.config.timeout_s):
+            result = await self.agent_host.loop_for(template).run(
+                LoopRequest(
+                    purpose="authoring_chat" if request.mode == "ask" else "authoring_generate",
+                    name=TEMPLATE_ROLE,
+                    prompt=request.model_dump_json(),
+                    instructions=instructions,
+                    output_type=AuthoringOutput,
+                    tools=tools.library(),
+                    harness=template.harness,
+                    ctx=ctx,
+                    deps=deps,
+                    max_tool_calls=deps.profile.max_tool_calls,
+                    max_tokens=self.config.max_output_tokens,
+                    on_output=on_output,
+                ),
+                LoopCapture(),
+            )
+        return result.output
 
     async def generate(
         self,
@@ -382,13 +455,19 @@ class AuthoringService(BaseService):
         selected_text: str = "",
         web_search: bool = False,
         search_query: str = "",
+        on_output: Callable[[str], None] | None = None,
+        on_status: Callable[[str], None] | None = None,
     ) -> PreparedReply:
         """生成一轮对话的回复与（编辑模式下的）提案；不落库（调用方在短写事务里 ``save_reply``）。"""
         if not content.strip():
             raise ValidationError("请输入问题或创作要求")
         session = await self.get_session(session_id)
+        if on_status is not None:
+            on_status("正在读取世界资料…")
         snapshot = await self.snapshot(session.world_id)
         _check_targets(snapshot, entity_id, context_entity_id)
+        if web_search and on_status is not None:
+            on_status("正在检索补充资料…")
         sources = await self._sources(web_search=web_search, search_query=search_query)
         history = await self.authoring_messages.by_session(session_id)
         output, citations = await self._generate(
@@ -402,6 +481,9 @@ class AuthoringService(BaseService):
             sources=sources,
             history=history,
             proposals=await self.authoring_proposals.by_session(session_id),
+            session=session,
+            on_output=on_output,
+            on_status=on_status,
         )
         proposal = None
         if output.operations:

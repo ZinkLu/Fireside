@@ -59,9 +59,9 @@ async def test_legacy_database_upgrades_and_stamps(tmp_path, monkeypatch):
     db = Database(old)
     report = await db.migrate()
     assert report.stamped_legacy and report.backup
-    assert report.applied and report.applied[-1] == "0008_voice"
+    assert report.applied and report.applied[-1] == "0009_authoring_engine"
     conn = sqlite3.connect(old)
-    assert conn.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0008_voice"
+    assert conn.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0009_authoring_engine"
     assert conn.execute("SELECT count(*) FROM theme_templates").fetchone()[0] == 0
     assert conn.execute("SELECT count(*) FROM story_themes").fetchone()[0] == 0
     for table in ("authoring_sessions", "authoring_messages", "authoring_proposals"):

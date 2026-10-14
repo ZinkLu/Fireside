@@ -206,7 +206,7 @@ async def test_claude_success_with_structured_output_and_ledger():
     prompt, options = calls[0]
     assert prompt == "本幕方向：守住门。"
     assert options.system_prompt == "你是导演。"
-    assert options.env["ANTHROPIC_API_KEY"] == "sk-test"
+    assert "ANTHROPIC_API_KEY" not in options.env
     assert options.output_format["type"] == "json_schema"
     assert options.tools == []  # 不暴露 Claude Code 的 Bash / Read / Edit 等内置工具
     assert options.setting_sources == [] and options.permission_mode == "bypassPermissions"
@@ -660,31 +660,21 @@ async def test_codex_rejects_foreign_provider():
         await _codex_loop(gw, _Client(_Thread([]))).run(_request(model="anthropic:claude-x"), LoopCapture())
 
 
-async def test_codex_isolated_home_with_api_key(tmp_path):
+async def test_codex_does_not_receive_fireside_api_key(tmp_path):
     gw = _Gw(keys={"openai": "sk-oai"})
     client = _Client(_Thread([{"result": _codex_result(json.dumps(INSTRUCTION, ensure_ascii=False))}]))
     launches: list[CodexLaunch] = []
     cli_calls: list = []
-    await _codex_loop(gw, client, mcp=("never_listed",), launches=launches, cli_calls=cli_calls).run(
-        _request(), LoopCapture()
-    )
-
+    await _codex_loop(gw, client, mcp=("notes",), launches=launches, cli_calls=cli_calls).run(_request(), LoopCapture())
     [launch] = launches
-    assert launch.env["OPENAI_API_KEY"] == "sk-oai"
-    assert launch.env["CODEX_HOME"].startswith(
-        launch.cwd.rsplit("/", 1)[0]
-    )  # 空的临时 home，与工作目录同在本回合目录下
-    # 有密钥时不读用户配置，也就不用停用 MCP；模型目录从同一个隔离 home 取
-    assert [args for _, args in cli_calls] == [("debug", "models")]
-    assert cli_calls[0][0]["CODEX_HOME"] == launch.env["CODEX_HOME"]
-    assert launch.overrides[: len(ISOLATION_OVERRIDES)] == ISOLATION_OVERRIDES
-    assert len(launch.overrides) == len(ISOLATION_OVERRIDES) + 1
-    assert client.logged_in == "sk-oai"
-    assert client.started["cwd"] == launch.cwd
+    assert "OPENAI_API_KEY" not in launch.env and "CODEX_HOME" not in launch.env
+    assert client.logged_in is None
+    assert [args for _, args in cli_calls] == [("mcp", "list", "--json"), ("debug", "models")]
+    assert "mcp_servers.notes.enabled=false" in launch.overrides
     assert client.started["sandbox"].value == "read-only"
     import os
 
-    assert not os.path.exists(launch.cwd)  # 回合结束临时目录即删
+    assert not os.path.exists(launch.cwd)
 
 
 async def test_codex_without_key_disables_user_mcp_servers():
@@ -939,12 +929,12 @@ def _cli(returncode: int = 0, stdout: bytes = b"", stderr: bytes = b"", calls: l
     return run
 
 
-async def test_claude_probe_prefers_key_then_cli_login():
+async def test_claude_probe_uses_own_cli_login():
     from fireside_agents.loops.claude_sdk import probe_auth
 
     calls: list = []
-    keyed = await probe_auth(_Gw({"anthropic": "sk-ant-test"}), cli=_cli(calls=calls))
-    assert (keyed.ready, keyed.auth) == (True, "api_key") and calls == []  # 有钥匙就不问命令行
+    keyed = await probe_auth(_Gw({"anthropic": "sk-ant-test"}), cli=_cli(stdout=b'{"loggedIn": false}', calls=calls))
+    assert (keyed.ready, keyed.auth) == (False, None) and calls
 
     status = json.dumps({"loggedIn": True, "authMethod": "claude.ai", "email": "someone@example.com"}).encode()
     login = await probe_auth(_Gw(), cli=_cli(stdout=status, calls=calls))
@@ -965,12 +955,12 @@ async def test_claude_probe_prefers_key_then_cli_login():
     assert (await probe_auth(_Gw(), cli=no_cli)).ready is None
 
 
-async def test_codex_probe_prefers_key_then_login_status():
+async def test_codex_probe_uses_own_login_status():
     from fireside_agents.loops.codex import probe_auth
 
     calls: list = []
-    keyed = await probe_auth(_Gw({"openai": "sk-test"}), cli=_cli(calls=calls))
-    assert (keyed.ready, keyed.auth) == (True, "api_key") and calls == []
+    keyed = await probe_auth(_Gw({"openai": "sk-test"}), cli=_cli(returncode=1, calls=calls))
+    assert (keyed.ready, keyed.auth) == (False, None) and calls
 
     login = await probe_auth(_Gw(), cli=_cli(stderr=b"Logged in using ChatGPT\n", calls=calls))
     assert (login.ready, login.auth) == (True, "login") and "ChatGPT" in login.detail
@@ -995,3 +985,148 @@ async def test_run_cli_reports_exit_code_and_missing_binary(tmp_path):
     assert await run_cli((str(tmp_path / "missing-binary"), "status")) is None
     slow = await run_cli((sys.executable, "-c", "import time; time.sleep(5)"), timeout=0.2)
     assert slow is None
+
+
+async def test_codex_forwards_native_answer_deltas_without_reasoning():
+    from dataclasses import replace
+
+    observed = []
+    partial = '{"instruction":"先到'
+    full = json.dumps(INSTRUCTION, ensure_ascii=False)
+    # 真实 SDK 的属性是 item_id，线上 JSON 名是 itemId。
+    from openai_codex.generated.v2_all import AgentMessageDeltaNotification
+
+    notifications = [
+        SimpleNamespace(method="item/reasoning/textDelta", payload=SimpleNamespace(delta="不要显示的思考")),
+        *[
+            SimpleNamespace(
+                method="item/agentMessage/delta",
+                payload=AgentMessageDeltaNotification(
+                    itemId="answer-1", threadId="thread-1", turnId="turn-1", delta=fragment
+                ),
+            )
+            for fragment in (partial, full[len(partial) :])
+        ],
+    ]
+    # 去掉 JSON 默认冒号后的空格，让第二个增量与第一段连续。
+    full = '{"instruction":"先到门边，别急着开口。"}'
+    notifications[-1].payload.delta = full[len(partial) :]
+    thread = _Thread([{"notifications": notifications, "result": _codex_result(full)}])
+    result = await _codex_loop(_Gw(), _Client(thread)).run(
+        replace(_request(), on_output=observed.append), LoopCapture()
+    )
+    assert observed == [partial, full]
+    assert result.output.instruction == INSTRUCTION["instruction"]
+
+
+async def test_claude_forwards_partial_structured_output_without_tool_or_thinking_content():
+    from dataclasses import replace
+    from claude_agent_sdk import StreamEvent
+
+    def event(payload):
+        return StreamEvent(uuid="event", session_id="session", event=payload)
+
+    observed = []
+    partial = '{"instruction":"先到'
+    full = '{"instruction":"先到门边，别急着开口。"}'
+    query, calls = _fake_query(
+        [
+            [
+                event({"type": "content_block_start", "index": 0, "content_block": {"type": "thinking"}}),
+                event(
+                    {
+                        "type": "content_block_delta",
+                        "index": 0,
+                        "delta": {"type": "thinking_delta", "thinking": "私密思考"},
+                    }
+                ),
+                event(
+                    {
+                        "type": "content_block_start",
+                        "index": 1,
+                        "content_block": {"type": "tool_use", "name": "read_wiki"},
+                    }
+                ),
+                event(
+                    {
+                        "type": "content_block_delta",
+                        "index": 1,
+                        "delta": {"type": "input_json_delta", "partial_json": "工具参数"},
+                    }
+                ),
+                event(
+                    {
+                        "type": "content_block_start",
+                        "index": 2,
+                        "content_block": {"type": "tool_use", "name": "StructuredOutput"},
+                    }
+                ),
+                event(
+                    {
+                        "type": "content_block_delta",
+                        "index": 2,
+                        "delta": {"type": "input_json_delta", "partial_json": partial},
+                    }
+                ),
+                event(
+                    {
+                        "type": "content_block_delta",
+                        "index": 2,
+                        "delta": {"type": "input_json_delta", "partial_json": full[len(partial) :]},
+                    }
+                ),
+                _assistant(full),
+                _final(structured=INSTRUCTION),
+            ]
+        ]
+    )
+    capture = LoopCapture()
+    await ClaudeSdkLoop(_Gw(), query=query).run(replace(_request(), on_output=observed.append), capture)
+    assert calls[0][1].include_partial_messages is True
+    assert observed == [partial, full]
+    assert "StreamEvent" not in capture.messages_json
+
+
+@pytest.mark.parametrize("engine", ["codex", "claude_sdk"])
+async def test_sdk_transport_cancellation_retains_partial_usage_once(engine):
+    from dataclasses import replace
+
+    def cancel():
+        raise asyncio.CancelledError("浏览器已断开")
+
+    gateway = _Gw()
+    if engine == "codex":
+        thread = _Thread([{"notifications": [_token_notif(50, 3)], "result": _codex_result(json.dumps(INSTRUCTION))}])
+        loop = _codex_loop(gateway, _Client(thread))
+        original = _Handle.stream
+
+        class CancellingHandle(_Handle):
+            def stream(self):
+                async def events():
+                    async for event in original(self):
+                        yield event
+                        cancel()
+
+                return events()
+
+        async def turn(*args, **kwargs):
+            thread.last_handle = CancellingHandle([_token_notif(50, 3)], _codex_result(json.dumps(INSTRUCTION)))
+            return thread.last_handle
+
+        thread.turn = turn
+    else:
+
+        async def query(*, prompt, options):
+            yield _assistant("部分回复", usage=_usage_dict(50, 3))
+            cancel()
+
+        loop = ClaudeSdkLoop(gateway, query=query)
+    capture = LoopCapture()
+    with pytest.raises(asyncio.CancelledError):
+        await loop.run(_request(), capture)
+    assert len(gateway.ledger.records) == 1
+    record = gateway.ledger.records[0]
+    assert record.outcome == "cancelled"
+    assert (record.tokens_in, record.tokens_out) == (50, 3)
+    if engine == "codex":
+        assert thread.last_handle.interrupted

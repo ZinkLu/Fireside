@@ -26,6 +26,7 @@ import shutil
 import sys
 import tempfile
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -240,10 +241,13 @@ class _RunState:
 class _Gate:
     """代理流的两道回调：观察更新（兼做隔离兜底），裁决权限请求（只放行本回合工具）。"""
 
-    def __init__(self, loop: AcpLoop, tools: frozenset[str], obs: AcpObservation) -> None:
+    def __init__(
+        self, loop: AcpLoop, tools: frozenset[str], obs: AcpObservation, on_output: Callable[[str], None] | None = None
+    ) -> None:
         self.loop = loop
         self.tools = tools
         self.obs = obs
+        self.on_output = on_output
 
     def own(self, title: str) -> bool:
         return self.loop._tool_name(title) in self.tools  # noqa: SLF001 - 同一模块里的协作者
@@ -254,6 +258,8 @@ class _Gate:
             return
         title = str(update.get("title") or update.get("name") or "")
         self.obs.observe(update, self.own(title) if update.get("sessionUpdate") == "tool_call" else None)
+        if self.on_output is not None and update.get("sessionUpdate") == "agent_message_chunk":
+            self.on_output(self.obs.final_text())
 
     def on_permission(self, params: JsonObject) -> JsonObject:
         raw = params.get("toolCall")
@@ -316,7 +322,7 @@ class AcpLoop(ABC):
         """开工具桥与代理进程，跑初次回合与至多一次修复回合，返回校验过的输出。"""
         schema = request.output_type.model_json_schema()
         instructions = f"{request.instructions}\n\n{schema_instruction(schema)}"
-        gate = _Gate(self, frozenset(t.name for t in request.tools), state.obs)
+        gate = _Gate(self, frozenset(t.name for t in request.tools), state.obs, request.on_output)
         async with contextlib.AsyncExitStack() as stack:
             bridge = await stack.enter_async_context(McpBridge(request.tools, request.deps)) if request.tools else None
             state.prepared = await self._prepare(scratch, request, instructions, bridge)
@@ -389,7 +395,9 @@ class AcpLoop(ABC):
                 logger.warning("%s could not collect usage", self.name, exc_info=True)
         await asyncio.to_thread(shutil.rmtree, scratch, True)
         if exc is not None:
-            cancelled = isinstance(exc, DomainError) and exc.code in (ErrorCode.E_CANCELLED, ErrorCode.E_INTERRUPTED)
+            cancelled = isinstance(exc, asyncio.CancelledError) or (
+                isinstance(exc, DomainError) and exc.code in (ErrorCode.E_CANCELLED, ErrorCode.E_INTERRUPTED)
+            )
             state.outcome = "cancelled" if cancelled else "failed"
         usage = obs.usage
         if obs.cost_usd is not None:

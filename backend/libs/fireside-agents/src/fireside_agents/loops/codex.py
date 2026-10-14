@@ -12,8 +12,7 @@
   - 新模型的代码模式（JS ``exec``）、子代理协作、``apply_patch`` 等由**模型目录**按型号开启，功能开关
     关不掉：取同一环境下的 ``codex debug models``，按 ``CATALOG_PATCH`` 改写后经 ``model_catalog_json``
     交回（写在本回合的临时目录里）；
-  - 配了 ``openai`` 密钥时另用一个空的临时 ``CODEX_HOME``，以密钥登录——用户的 Codex 配置完全不加载；
-    没配密钥则沿用本机的 Codex 登录（ChatGPT 登录不能复制到别处，刷新令牌会失效），靠上面两条隔离；
+  - 沿用本机的 Codex 登录（ChatGPT 登录不能复制到别处，刷新令牌会失效），不转交 Fireside 保存的密钥；
   - 兜底：通知流里出现任何工具类条目（``ALLOWED_ITEM_TYPES`` 之外、也不是本回合工具桥的调用）立即中断并报错，
     不信任将来版本的缺省。
   模型实际收到的请求已用本地假 Responses 服务核对过（含 gpt-6.1-sol 这类代码模式型号）：没有任何内置工具，
@@ -22,7 +21,7 @@
   OpenCode 同一个）：本回合的中立工具经 ``thread_start(config=…)`` 交成 thread 级的 stdio MCP 服务器
   ``fireside``（令牌经 JSON-RPC 交给 app-server，不进任何命令行），``enabled_tools`` 只列本回合工具，
   ``default_tools_approval_mode = "approve"``——审批策略是 never，不放行的 MCP 调用一律失败。工具侧的
-  上限、取消与记录都在中立工具里。没配密钥时用户自己的 Codex 配置里若也有叫 ``fireside`` 的 MCP 服务器，
+  上限、取消与记录都在中立工具里。用户自己的 Codex 配置里若也有叫 ``fireside`` 的 MCP 服务器，
   两份配置会合并，拒绝运行。模型看到的是命名空间工具 ``mcp__fireside``，外加 Codex 关不掉的三个 MCP 资源工具
   （``RESOURCE_TOOLS``）：能连上的只有工具桥，桥上没有资源；指向别的服务器的调用照样中断。
 - **指令**：``base_instructions`` = 最终系统指令；``sandbox=read_only``；审批一律拒绝。
@@ -38,7 +37,7 @@
 - **取消**：检查点在开始与每条通知；取消时中断 turn 并原样上抛。
 - **转录**：通知与最终条目 dump 成 JSON；``agents.keep_thinking`` 控制剔除 reasoning 项。
 - 模型只认 ``openai:<名字>`` 或裸名（``model_for``），别的提供方前缀直接拒绝。
-- **登录探测**（``probe_auth``，设置页）：配了 ``openai`` 密钥即就绪；否则跑随包 CLI 的 ``codex login status``。
+- **登录探测**（``probe_auth``，设置页）：读取随包 CLI 的 ``codex login status``，不转交网关密钥。
 
 本文件是包里唯一 import ``openai_codex`` 的地方，且全部延迟到调用时。
 """
@@ -325,6 +324,16 @@ def _observe_notification(
         observation.completed = getattr(raw, "turn", None)
 
 
+def _stream_output(notif: Any, partials: dict[str, str], callback: Callable[[str], None] | None) -> None:
+    if callback is None or notif.method != "item/agentMessage/delta":
+        return
+    item_id = str(getattr(notif.payload, "item_id", ""))
+    delta = getattr(notif.payload, "delta", "")
+    if isinstance(delta, str):
+        partials[item_id] = partials.get(item_id, "") + delta
+        callback(partials[item_id])
+
+
 @dataclass(frozen=True)
 class CodexLaunch:
     """一次 run 的 app-server 启动参数（隔离后的环境、临时工作目录与配置覆盖）。"""
@@ -428,14 +437,7 @@ def _thread_config(bridge: McpBridge | None) -> dict[str, Any] | None:  # Codex 
 
 
 async def probe_auth(gateway: Gateway, *, cli: CliRunner = run_cli) -> LoopStatus:
-    """能不能跑（设置页）：配了 openai 密钥 → 用密钥（另起临时配置）；否则看本机 Codex 是否已登录。"""
-    if gateway.secrets.get("openai"):
-        return LoopStatus(
-            installed=True,
-            ready=True,
-            auth="api_key",
-            detail="使用已配置的 OpenAI API 密钥（另起一份临时的 Codex 配置）。",
-        )
+    """只探测 Codex 自己的登录；Fireside 的服务密钥仅供网关使用。"""
     try:
         from codex_cli_bin import bundled_codex_path
 
@@ -450,7 +452,7 @@ async def probe_auth(gateway: Gateway, *, cli: CliRunner = run_cli) -> LoopStatu
         return LoopStatus(
             installed=True,
             ready=False,
-            detail="本机 Codex 尚未登录：在终端运行 codex login，或配置 OpenAI API 密钥。",
+            detail="本机 Codex 尚未登录：在终端运行 codex login。",
         )
     said = (out.stdout + out.stderr).decode("utf-8", "replace")
     via = "ChatGPT 账号" if "ChatGPT" in said else "API 钥匙" if "API key" in said else "本机配置"
@@ -475,26 +477,20 @@ class CodexLoop:
         self._client_factory = client_factory or _default_client
         self._cli = cli or _codex_cli
 
-    async def _launch(self, scratch: str, api_key: str | None, *, with_tools: bool) -> CodexLaunch:
-        """隔离的启动参数：有密钥 → 空的临时 ``CODEX_HOME``；否则沿用本机登录并逐个停用其 MCP 服务器。
-        两种情况都换上改写过的模型目录。"""
+    async def _launch(self, scratch: str, *, with_tools: bool) -> CodexLaunch:
+        """沿用 Codex 自己的登录，停用用户 MCP；临时目录与模型目录保持隔离。"""
         cwd = f"{scratch}/cwd"
         catalog_path = f"{scratch}/models.json"
         await asyncio.to_thread(_make_dirs, cwd, f"{scratch}/home")
         env: dict[str, str] = {}
-        mcp: tuple[str, ...] = ()
-        if api_key:
-            env = {"CODEX_HOME": f"{scratch}/home", "OPENAI_API_KEY": api_key}
-        else:
-            names = _mcp_names(await self._cli(env, cwd, ("mcp", "list", "--json")))
-            if with_tools and SERVER_NAME in names:
-                raise ProviderError(
-                    ErrorCode.E_PROVIDER_UNAVAILABLE,
-                    f"本机 Codex 配置里已有叫 {SERVER_NAME} 的 MCP 服务器，会和角色工具冲突；"
-                    "请改名或为 Fireside 配置 openai 密钥",
-                    provider="codex",
-                )
-            mcp = _mcp_overrides(names)
+        names = _mcp_names(await self._cli(env, cwd, ("mcp", "list", "--json")))
+        if with_tools and SERVER_NAME in names:
+            raise ProviderError(
+                ErrorCode.E_PROVIDER_UNAVAILABLE,
+                f"本机 Codex 配置里已有叫 {SERVER_NAME} 的 MCP 服务器，请先将它改名。",
+                provider="codex",
+            )
+        mcp = _mcp_overrides(names)
         catalog = _patched_catalog(await self._cli(env, cwd, ("debug", "models")))
         await asyncio.to_thread(_write_text, catalog_path, catalog)
         overrides = (*ISOLATION_OVERRIDES, *mcp, f"model_catalog_json={json.dumps(catalog_path)}")
@@ -504,7 +500,6 @@ class CodexLoop:
         check_guards(request.purpose)
         model = model_for(request.ctx.model_override, "openai", "Codex")
         schema = _strict_schema(request.output_type.model_json_schema())
-        api_key = self.gateway.secrets.get("openai")
         run = _CodexRun(self.gateway, frozenset(t.name for t in request.tools))
         run.use_model(model, None)
 
@@ -520,10 +515,8 @@ class CodexLoop:
                 bridge = (
                     await stack.enter_async_context(McpBridge(request.tools, request.deps)) if request.tools else None
                 )
-                launch = await self._launch(scratch, api_key, with_tools=bridge is not None)
+                launch = await self._launch(scratch, with_tools=bridge is not None)
                 client = await stack.enter_async_context(self._client_factory(launch))
-                if api_key:
-                    await client.login_api_key(api_key)
                 request.deps.check_cancel()
                 thread = await client.thread_start(
                     base_instructions=request.instructions,
@@ -564,7 +557,9 @@ class CodexLoop:
             if (exc := sys.exc_info()[1]) is not None:
                 outcome = (
                     "cancelled"
-                    if isinstance(exc, DomainError) and exc.code in (ErrorCode.E_CANCELLED, ErrorCode.E_INTERRUPTED)
+                    if isinstance(exc, asyncio.CancelledError)
+                    or isinstance(exc, DomainError)
+                    and exc.code in (ErrorCode.E_CANCELLED, ErrorCode.E_INTERRUPTED)
                     else "failed"
                 )
             used = run.model or "codex"
@@ -620,10 +615,12 @@ class CodexLoop:
         handle = await thread.turn(prompt if prompt is not None else request.prompt, output_schema=schema)
         stream: AsyncIterator[Any] = handle.stream()
         observation = _CodexObservation()
+        partials: dict[str, str] = {}
         try:
             async for notif in stream:
                 request.deps.check_cancel()
                 _observe_notification(notif, observation, run, capture, dumped)
+                _stream_output(notif, partials, request.on_output)
         except BaseException:
             interrupt = getattr(handle, "interrupt", None)
             if interrupt is not None:

@@ -105,3 +105,20 @@ async def test_secrets_env_priority(tmp_path):
     assert store.get("anthropic") == "sk-from-env-1234" and store.source("anthropic") == "env"
     assert store.get("ollama") == "olk-12345678"
     assert store.delete("anthropic") and store.get("anthropic") == "sk-from-env-1234"
+
+
+async def test_cn_provider_env_aliases(tmp_path):
+    """fireside-cn-providers 的厂商专属环境变量经 ENV_ALIASES 识别；doubao 走通用 FIRESIDE_PROVIDER_*。"""
+    store = SecretsStore(
+        tmp_path,
+        env={
+            "DASHSCOPE_API_KEY": "sk-dashscope-1234",
+            "MINIMAX_API_KEY": "sk-minimax-1234",
+            "ARK_API_KEY": "sk-ark-1234",
+            "FIRESIDE_PROVIDER_DOUBAO_KEY": "sk-doubao-1234",
+        },
+    )
+    assert store.get("dashscope") == "sk-dashscope-1234" and store.source("dashscope") == "env"
+    assert store.get("minimax") == "sk-minimax-1234" and store.source("minimax") == "env"
+    assert store.get("ark") == "sk-ark-1234" and store.source("ark") == "env"
+    assert store.get("doubao") == "sk-doubao-1234" and store.source("doubao") == "env"

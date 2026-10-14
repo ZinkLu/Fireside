@@ -207,3 +207,69 @@ def test_same_name_provider_probe_only_uses_the_selected_modality(client, monkey
         assert response.json()["code"] == "E_PROVIDER_UNAVAILABLE"
         media_probe.assert_awaited_once_with("openrouter")
         text_probe.assert_not_awaited()
+
+
+CN_PLUGINS = ("dashscope", "minimax", "doubao", "ark")
+CN_ENV_VARS = ("DASHSCOPE_API_KEY", "MINIMAX_API_KEY", "ARK_API_KEY", "FIRESIDE_PROVIDER_DOUBAO_KEY")
+
+
+@pytest.fixture()
+def clean_cn_env(monkeypatch):
+    for var in CN_ENV_VARS:
+        monkeypatch.delenv(var, raising=False)
+
+
+def test_cn_plugin_providers_are_listed_as_media_plugins(client, clean_cn_env):
+    response = client.get(API)
+    assert response.status_code == 200
+    providers = {p["name"]: p for p in response.json()["providers"]}
+    for name in CN_PLUGINS:
+        assert name in providers, name
+        provider = providers[name]
+        assert provider["kind"] == "plugin" and provider["kinds"] == ["media"]
+        assert provider["has_key"] is False
+        assert provider["availability"]["detail"] == "missing_key"
+
+
+def test_cn_plugin_models_are_in_media_catalog(client, clean_cn_env):
+    response = client.get("/api/v1/media/models")
+    assert response.status_code == 200
+    models = {m["id"]: m for m in response.json()}
+    for model_id in (
+        "dashscope:qwen3-tts-flash",
+        "dashscope:qwen-image-2.0-pro",
+        "minimax:speech-2.8-hd",
+        "minimax:image-01",
+        "doubao:seed-tts-2.0",
+        "ark:doubao-seedream-4-0-250828",
+    ):
+        assert model_id in models, model_id
+    assert models["dashscope:qwen3-tts-flash"]["provider"] == "dashscope"
+    assert models["ark:doubao-seedream-4-0-250828"]["modality"] == "image"
+    # 无 key 时目录里可见但标记 missing_key
+    assert models["doubao:seed-tts-2.0"]["availability"]["detail"] == "missing_key"
+
+
+def test_cn_plugin_key_update_roundtrip_via_settings_api(client, clean_cn_env):
+    secret = "test-only-dashscope-secret-123456"
+    # 不带 kinds：提供方已在 GET 里登记为 media，按既有 kinds 分发
+    response = client.put(API, json={"providers": [{"name": "dashscope", "api_key": secret}]})
+    assert response.status_code == 200
+    provider = next(p for p in response.json()["providers"] if p["name"] == "dashscope")
+    assert provider["has_key"] is True and provider["key_masked"] and provider["kinds"] == ["media"]
+    assert secret not in response.text
+    assert client.container.media_gateway.settings.secrets.get("dashscope") == secret
+    assert client.container.gateway.settings.secrets.get("dashscope") == secret  # 同一个 SecretsStore
+
+
+def test_cn_plugin_test_endpoint_pings_adapter(client, clean_cn_env):
+    # 无 key：ping 不发 HTTP，直接 missing_key → 503
+    response = client.post(f"{API}/doubao/test", params={"kind": "media"})
+    assert response.status_code == 503
+    assert response.json()["code"] == "E_PROVIDER_UNAVAILABLE"
+    # 有 key：插件适配器的 ping 是「有 key 即 unverified」，仍不打网络
+    client.put(API, json={"providers": [{"name": "doubao", "api_key": "test-only-doubao-secret-123456"}]})
+    response = client.post(f"{API}/doubao/test", params={"kind": "media"})
+    assert response.status_code == 200
+    assert response.json()["ok"] is True and response.json()["detail"] == "unverified"
+    assert response.json()["kinds_tested"] == ["media"]

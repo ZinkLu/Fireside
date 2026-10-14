@@ -1,4 +1,4 @@
-import { ApiError, type ChannelSummary, type WorldSummary } from "@fireside/api-client";
+import { ApiError, readAuthoringSessionAfterDisconnect, streamAuthoringMessage, type ChannelSummary, type WorldSummary } from "@fireside/api-client";
 import { Button, Drawer } from "@fireside/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -8,12 +8,13 @@ import { useAction } from "../../shared/api/useAction";
 import { Icon } from "../../shared/ui/Icon";
 import { authoringKeys, useAuthoringClient, useAuthoringSession, useAuthoringSessions } from "./api";
 import { AuthoringContext, AuthoringDismissContext, AuthoringWorkspaceContext, type AuthoringWorkspace } from "./context";
-import { AuthoringConversation, AuthoringWorldSelect, AuthoringSessionSelect } from "./AuthoringConversation";
-import { assistantUrl, belongsToWorld, clearSourceContext, conversationKey, draftForLaunch, emptyConversationDraft, moveConversationDraft, sameConversation, targetFromSearch, type ConversationDraft, type ConversationTarget } from "./conversationState";
-import type { AuthoringDetail, AuthoringLaunch, AuthoringMessage, AuthoringProposal, AuthoringSession } from "./types";
+import { AuthoringConversation, AuthoringEngine, AuthoringWorldSelect, AuthoringSessionSelect } from "./AuthoringConversation";
+import { assistantUrl, belongsToWorld, cacheCompletedConversation, clearSourceContext, conversationKey, draftForLaunch, emptyConversationDraft, moveConversationDraft, recoverConversationReply, sameConversation, targetFromSearch, type ConversationDraft, type ConversationTarget } from "./conversationState";
+import type { AuthoringDetail, AuthoringLaunch, AuthoringReply, AuthoringSession } from "./types";
 import "./authoring.css";
 
 interface SendRequest { target: ConversationTarget; draft: ConversationDraft }
+interface StreamingReply { content: string; status: string; completedMessageId?: string }
 
 /** Keep drafts and the one active network request above both presentation surfaces. */
 export function AuthoringProvider({ children, enabled }: { children: ReactNode; enabled: boolean }) {
@@ -29,6 +30,8 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
   const [storedTarget, setStoredTarget] = useState<ConversationTarget>({ worldId: "" });
   const [drafts, setDrafts] = useState<Record<string, ConversationDraft>>({});
   const [requestTarget, setRequestTarget] = useState<ConversationTarget | null>(null);
+  const [streaming, setStreaming] = useState<StreamingReply>({ content: "", status: "" });
+  const streamController = useRef<AbortController | null>(null);
   const requestLock = useRef(false);
   const returnPath = useRef("/");
   const active = enabled && (onPage || drawerOpen);
@@ -46,17 +49,20 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
   const currentWorld = worldMatch?.params.worldId ?? channels.data?.world_id;
   const view = useRef({ onPage, target, location });
   useEffect(() => { view.current = { onPage, target, location }; }, [onPage, target, location]);
+  useEffect(() => () => { streamController.current?.abort(); }, []);
   useEffect(() => {
     if (onPage && target.worldId && !new URLSearchParams(location.search).has("world")) void navigate(assistantUrl(target), { replace: true });
   }, [onPage, target, location.search, navigate]);
 
-  const send = useAction(async (request: SendRequest) => {
+  const send = useAction(async (request: SendRequest): Promise<AuthoringReply> => {
     let nextTarget = request.target;
+    let initialDetail: AuthoringDetail;
     if (nextTarget.sessionId) {
-      const current = await client.GET<AuthoringDetail>(`/authoring/sessions/${nextTarget.sessionId}`);
-      if (!belongsToWorld(current.session, nextTarget.worldId)) throw new ApiError({ code: "E_VALIDATION", status: 400, detail: "所选会话不属于当前世界" });
+      initialDetail = await client.GET<AuthoringDetail>(`/authoring/sessions/${nextTarget.sessionId}`);
+      if (!belongsToWorld(initialDetail.session, nextTarget.worldId)) throw new ApiError({ code: "E_VALIDATION", status: 400, detail: "所选会话不属于当前世界" });
     } else {
-      const session = await client.POST<AuthoringSession>(`/worlds/${nextTarget.worldId}/authoring/sessions`, { body: { title: request.draft.content.trim().slice(0, 60) } });
+      const session = await client.POST<AuthoringSession>(`/worlds/${nextTarget.worldId}/authoring/sessions`, { body: { title: request.draft.content.trim().slice(0, 60), loop: request.draft.loop } });
+      initialDetail = { session, messages: [], proposals: [] };
       nextTarget = { ...nextTarget, sessionId: session.id };
       setRequestTarget(nextTarget);
       setDrafts((previous) => moveConversationDraft(previous, request.target, nextTarget));
@@ -64,14 +70,38 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
       if (view.current.onPage && sameConversation(view.current.target, request.target)) void navigate(assistantUrl(nextTarget), { replace: true });
       await qc.invalidateQueries({ queryKey: authoringKeys.sessions(nextTarget.worldId) });
     }
+    const sessionId = initialDetail.session.id;
+    qc.setQueryData(authoringKeys.session(sessionId), initialDetail);
     const value = request.draft;
-    return client.POST<{ session: AuthoringSession; message: AuthoringMessage; proposal: AuthoringProposal | null }>(`/authoring/sessions/${String(nextTarget.sessionId)}/messages`, { body: { content: value.content.trim(), mode: value.mode, selected_text: value.selectedText, entity_id: value.entityId, context_entity_id: value.contextEntityId, web_search: value.webSearch, ...(value.webSearch ? { search_query: value.searchQuery.trim() } : {}) } });
+    const controller = new AbortController();
+    streamController.current = controller;
+    try {
+      return await streamAuthoringMessage(client, sessionId, {
+        content: value.content.trim(), mode: value.mode, selected_text: value.selectedText ?? "", entity_id: value.entityId, context_entity_id: value.contextEntityId, web_search: value.webSearch, search_query: value.webSearch ? value.searchQuery.trim() : "",
+      }, (event) => {
+        setStreaming((previous) => event.type === "answer" ? { ...previous, content: event.content } : { ...previous, status: event.message });
+      }, { signal: controller.signal });
+    } catch (error) {
+      if (error instanceof ApiError && (error.code === "C_NETWORK" || error.code === "C_TIMEOUT")) {
+        const saved = await readAuthoringSessionAfterDisconnect(client, sessionId, controller.signal);
+        const recovered = saved && recoverConversationReply(initialDetail, saved, value.content);
+        if (recovered) {
+          qc.setQueryData(authoringKeys.session(sessionId), saved);
+          return recovered;
+        }
+      }
+      throw error;
+    } finally {
+      if (streamController.current === controller) streamController.current = null;
+    }
   }, {
-    invalidate: (result) => [authoringKeys.session(result.session.id), authoringKeys.sessions(result.session.world_id), authoringKeys.proposals(result.session.world_id)],
-    onSuccess: (result) => {
-      requestLock.current = false;
+    invalidate: (result) => [authoringKeys.sessions(result.session.world_id), authoringKeys.proposals(result.session.world_id)],
+    onSuccess: async (result, request) => {
+      setStreaming((previous) => ({ ...previous, completedMessageId: result.message.id }));
+      await cacheCompletedConversation(qc, authoringKeys.session(result.session.id), result, request.draft.content);
       const completedKey = conversationKey({ worldId: result.session.world_id, sessionId: result.session.id });
       setDrafts((previous) => ({ ...previous, [completedKey]: { ...clearSourceContext(previous[completedKey] ?? emptyConversationDraft), content: "" } }));
+      requestLock.current = false;
     },
     onError: () => { requestLock.current = false; void qc.invalidateQueries({ queryKey: ["authoring-session"] }); return true; },
   });
@@ -121,10 +151,12 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
   const validWorld = Boolean(worlds.data?.some((world) => world.id === target.worldId));
   const validSession = !target.sessionId || (detail.isSuccess && belongsToWorld(detail.data.session, target.worldId));
   const canSend = enabled && validWorld && validSession && !send.isPending && Boolean(draft.content.trim()) && (!draft.webSearch || Boolean(draft.searchQuery.trim()));
-  const sendingHere = Boolean(send.isPending && requestTarget && sameConversation(requestTarget, target));
+  const requestHere = Boolean(requestTarget && sameConversation(requestTarget, target));
+  const completedHere = Boolean(streaming.completedMessageId && detail.data?.messages.some((message) => message.id === streaming.completedMessageId));
+  const sendingHere = requestHere && send.isPending && !completedHere;
   const workspace: AuthoringWorkspace = {
-    enabled, target, worlds, sessions, detail, draft, updateDraft, busy: send.isPending, sendingHere, sentContent: send.variables?.draft.content ?? "", sendError: requestTarget && sameConversation(requestTarget, target) ? send.error : null, canSend, sessionMismatch,
-    submit: () => { if (!canSend || requestLock.current) return; requestLock.current = true; setRequestTarget(target); send.mutate({ target, draft }); },
+    enabled, target, worlds, sessions, detail, draft, updateDraft, busy: send.isPending, sendingHere, sentContent: send.variables?.draft.content.trim() ?? "", pendingUserVisible: requestHere && (send.isPending || send.isError) && !completedHere, streamingContent: requestHere ? streaming.content : "", streamingStatus: requestHere ? streaming.status : "", sendError: requestHere ? send.error : null, canSend, sessionMismatch,
+    submit: () => { if (!canSend || requestLock.current) return; requestLock.current = true; setRequestTarget(target); setStreaming({ content: "", status: target.sessionId ? "正在连接创作助手…" : "正在创建会话…" }); send.mutate({ target, draft }); },
     changeWorld: (worldId) => { moveTo({ worldId }); },
     changeSession: (sessionId) => { moveTo({ worldId: target.worldId, sessionId: sessionId || undefined }); },
     newConversation: () => { if (send.isPending) return; const next = { worldId: target.worldId }; setDrafts((previous) => ({ ...previous, [conversationKey(next)]: emptyConversationDraft })); moveTo(next); },
@@ -132,7 +164,7 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
   };
   return <AuthoringContext value={openAssistant}><AuthoringDismissContext value={() => { setDrawerOpen(false); }}><AuthoringWorkspaceContext value={workspace}>{children}{enabled ? <>
     <Drawer open={drawerOpen && !onPage} onClose={() => { setDrawerOpen(false); }} title="创作助手">
-      <div className="authoring-drawer-workspace"><div className="authoring-drawer-toolbar"><Button onClick={showPage}>打开完整对话页<Icon name="arrow" size={15} /></Button></div><AuthoringWorldSelect /><AuthoringSessionSelect /><AuthoringConversation /></div>
+      <div className="authoring-drawer-workspace"><div className="authoring-drawer-context"><AuthoringWorldSelect /><AuthoringSessionSelect /></div><div className="authoring-drawer-toolbar"><AuthoringEngine /><Button aria-label="打开完整对话页" title="打开完整对话页" onClick={showPage}><span>打开完整对话页</span><Icon name="external" size={16} /></Button></div><AuthoringConversation withEngine={false} /></div>
     </Drawer>
   </> : null}</AuthoringWorkspaceContext></AuthoringDismissContext></AuthoringContext>;
 }

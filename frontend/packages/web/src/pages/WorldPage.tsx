@@ -1,5 +1,5 @@
 import { Banner, Button, Dialog, Field, Tabs, TextArea, TextInput } from "@fireside/ui";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useEntities, useWorld } from "../entities/world";
 import { useChannels } from "../entities/channel";
@@ -32,6 +32,8 @@ function WorldHeader({ worldId }: { worldId: string }) {
   const c = useClient();
   const nav = useNavigate();
   const q = useWorld(worldId);
+  const actionsId = useId();
+  const [actionsOpen, setActionsOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [name, setName] = useState("");
@@ -43,9 +45,10 @@ function WorldHeader({ worldId }: { worldId: string }) {
   const del = useAction(() => c.DELETE(`/worlds/${worldId}`), { invalidate: [qk.worlds()], onSuccess: () => { void nav("/"); }, onError: () => true });
   return <QueryState q={q}>{(w) => <>
     <header className="page-header world-page-heading">
-      <h1>{w.name}</h1>
-      <div className="world-page-actions">
-        <Button className="button-ghost" onClick={() => { save.reset(); setName(w.name); setDesc(w.description ?? ""); setEditing(true); }}>编辑世界</Button>
+      <h1 title={w.name}>{w.name}</h1>
+      <Button className="world-actions-toggle button-ghost" aria-expanded={actionsOpen} aria-controls={actionsId} onClick={() => { setActionsOpen(!actionsOpen); }}>世界操作<Icon name="chevron" size={14} /></Button>
+      <div id={actionsId} className={`world-page-actions${actionsOpen ? " is-open" : ""}`}>
+        <Button className="button-ghost" onClick={() => { setActionsOpen(false); save.reset(); setName(w.name); setDesc(w.description ?? ""); setEditing(true); }}>编辑世界</Button>
         <Link className="button button-ghost" to={`/import?into=${w.id}`}><Icon name="upload" size={16} />{APP_MODULES.import.label}</Link>
         <Link className="button button-ghost" to={`/worlds/${w.id}/export`}>{WORLD_EXPORT_PAGE.label}</Link>
         <Link className="button button-primary" to={`/?new=1&world=${w.id}`}><Icon name="plus" size={16} />新建剧本</Link>

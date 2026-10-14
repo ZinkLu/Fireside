@@ -3,7 +3,9 @@
 import pytest
 from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import ValidationError
-from fireside_llm import Usage
+from fireside_agents.loop import LoopResult
+from fireside_agents.loops.pydantic_ai import PydanticAiLoop
+from fireside_llm import Message
 from fireside_llm.testing import TestProviderControl
 
 API = "/api/v1"
@@ -58,13 +60,16 @@ def reset_test_model():
 def scripted(client, monkeypatch):
     state = {"answer": "请审阅拟议的修改。", "operations": [], "citation_ids": [], "calls": []}
 
-    async def call(purpose, messages, *, ctx, output_schema=None, **kwargs):
+    async def run(self, request, capture):
         assert not write_transaction.get(), "AI 调用不能持有 SQLite 写锁"
-        state["calls"].append({"purpose": purpose, "messages": messages, "ctx": ctx})
+        messages = [Message(role="system", content=request.instructions), Message(role="user", content=request.prompt)]
+        state["calls"].append({"purpose": request.purpose, "messages": messages, "ctx": request.ctx})
         payload = {key: state[key] for key in ("answer", "operations", "citation_ids")}
-        return output_schema.model_validate(payload), Usage(model="test:default")
+        return LoopResult(
+            output=request.output_type.model_validate(payload), requests=1, usage=None, messages_json=None
+        )
 
-    monkeypatch.setattr(client.container.gateway, "call", call)
+    monkeypatch.setattr(PydanticAiLoop, "run", run)
     return state
 
 
@@ -456,7 +461,7 @@ def test_provider_failure_keeps_existing_history_and_world_unchanged(client, mon
     async def unavailable(*args, **kwargs):
         raise ProviderError(ErrorCode.E_PROVIDER_UNAVAILABLE, "暂时不可用", provider="test")
 
-    monkeypatch.setattr(client.container.gateway, "call", unavailable)
+    monkeypatch.setattr(PydanticAiLoop, "run", unavailable)
     response = client.post(f"{API}/authoring/sessions/{s['id']}/messages", json={"content": "添加一个港口"})
     assert response.status_code >= 400, response.text
     history = client.get(f"{API}/authoring/sessions/{s['id']}").json()
@@ -544,7 +549,7 @@ def test_followup_receives_previous_proposal_operations_and_review_status(client
         f"{API}/authoring/sessions/{s['id']}/messages", json={"content": "解释刚刚提案的供能方式", "mode": "ask"}
     )
     assert response.status_code == 200, response.text
-    previous_context = "\n".join(m.content for m in scripted["calls"][-1]["messages"][:-1])
+    previous_context = scripted["calls"][-1]["messages"][-1].content
     assert "提案独有的雾塔名称" in previous_context and "潮汐发电的灯塔" in previous_context
     assert "rejected" in previous_context
     assert entities(client, w["id"]) == []

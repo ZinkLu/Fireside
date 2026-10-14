@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import inspect
 import logging
-from collections.abc import Sequence
+from collections.abc import AsyncIterable, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -37,7 +37,19 @@ from fireside_llm._pai import Metering, ensure_outside_write_transaction
 from pydantic import BaseModel
 from pydantic_ai import Agent, RunContext, Tool, capture_run_messages
 from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter, ModelResponse, ThinkingPart
+from pydantic_ai.messages import (
+    AgentStreamEvent,
+    ModelMessage,
+    ModelMessagesTypeAdapter,
+    ModelResponse,
+    PartDeltaEvent,
+    PartStartEvent,
+    TextPart,
+    TextPartDelta,
+    ThinkingPart,
+    ToolCallPart,
+    ToolCallPartDelta,
+)
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai.workspaces import LocalWorkspaceBackend
 from pydantic_ai_harness.compaction import ClearToolResults, SummarizingCompaction, TieredCompaction
@@ -192,7 +204,9 @@ class PydanticAiLoop:
         meter: Metering | None = None
         try:
             with capture_run_messages() as captured:
-                async with self.gateway.metered(request.purpose, request.ctx, output_model=request.output_type) as m:
+                async with self.gateway.metered(
+                    request.purpose, request.ctx, output_model=request.output_type, max_tokens=request.max_tokens
+                ) as m:
                     meter = m
                     capabilities = build_capabilities(
                         request.harness,
@@ -213,7 +227,17 @@ class PydanticAiLoop:
                         name=request.name,
                     )
                     limits = UsageLimits(request_limit=request.max_tool_calls + 3)
-                    result = await agent.run(request.prompt, deps=deps, model_settings=m.settings, usage_limits=limits)
+
+                    async def observe(_: RunContext[TurnDeps], events: AsyncIterable[AgentStreamEvent]) -> None:
+                        await _stream_output(request, events)
+
+                    result = await agent.run(
+                        request.prompt,
+                        deps=deps,
+                        model_settings=m.settings,
+                        usage_limits=limits,
+                        event_stream_handler=observe if request.on_output is not None else None,
+                    )
                     output = result.output
                     messages = result.all_messages()
         finally:
@@ -239,6 +263,31 @@ class PydanticAiLoop:
         except Exception:  # noqa: BLE001 - 序列化失败不影响调用
             logger.warning("could not serialize agent messages for trace", exc_info=True)
             return None
+
+
+async def _stream_output(request: LoopRequest[Any], events: AsyncIterable[AgentStreamEvent]) -> None:
+    parts: dict[int, TextPart | ToolCallPart] = {}
+    async for event in events:
+        request.deps.check_cancel()
+        if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart | ToolCallPart):
+            parts[event.index] = event.part
+        elif isinstance(event, PartDeltaEvent) and event.index in parts:
+            part = parts[event.index]
+            if isinstance(event.delta, TextPartDelta) and isinstance(part, TextPart):
+                parts[event.index] = event.delta.apply(part)
+            elif isinstance(event.delta, ToolCallPartDelta) and isinstance(part, ToolCallPart):
+                updated = event.delta.apply(part)
+                if isinstance(updated, ToolCallPart):
+                    parts[event.index] = updated
+        else:
+            continue
+        part = parts[event.index]
+        if request.on_output is not None:
+            if isinstance(part, TextPart):
+                request.on_output(part.content)
+            elif part.tool_name == "final_result":
+                # args_as_json_str 会把未闭合 JSON 包成 INVALID_JSON；增量必须保留原始字符串。
+                request.on_output(part.args if isinstance(part.args, str) else part.args_as_json_str())
 
 
 __all__ = ["KEEP_TOOL_RESULTS", "SUMMARY_PROMPT", "PydanticAiLoop", "TurnSpillStore", "bind_tool", "build_capabilities"]

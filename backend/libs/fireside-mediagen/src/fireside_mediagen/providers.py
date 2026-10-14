@@ -1,4 +1,9 @@
-"""fireside.media_providers 入口返回 MediaProviderPlugin（或无参数工厂）。"""
+"""fireside.media_providers 入口返回 MediaProviderPlugin（或无参数工厂）。
+
+本模块是插件作者面对的公共面：适配器协议与工具（``MediaAdapter`` / ``AdapterOutput`` / ``KeyFn`` /
+``sniff_mime`` / ``aguarded`` / ``make_async_client`` 等）从这里再导出，插件包无需触碰包内私有的
+``_providers``。
+"""
 
 from __future__ import annotations
 
@@ -11,8 +16,34 @@ import httpx
 from fireside_llm.retry import Sleep
 from fireside_llm.secrets import SecretsStore
 
-from fireside_mediagen._providers.base import MediaAdapter
+from fireside_mediagen._providers.base import (
+    AdapterOutput,
+    KeyFn,
+    MediaAdapter,
+    MediaGenerationCancelled,
+    MediaResponseRejected,
+    ProgressFn,
+    emit,
+    sniff_mime,
+)
+from fireside_mediagen._providers.http import aguarded, make_async_client
 from fireside_mediagen.config import MediagenConfig
+
+__all__ = [
+    "AdapterOutput",
+    "KeyFn",
+    "MediaAdapter",
+    "MediaGenerationCancelled",
+    "MediaProviderContext",
+    "MediaProviderPlugin",
+    "MediaResponseRejected",
+    "ProgressFn",
+    "aguarded",
+    "discover_media_provider_plugins",
+    "emit",
+    "make_async_client",
+    "sniff_mime",
+]
 
 logger = logging.getLogger(__name__)
 

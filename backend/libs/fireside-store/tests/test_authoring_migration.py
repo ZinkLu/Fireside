@@ -122,7 +122,13 @@ async def test_blob_rows_move_to_columns_and_survive_a_round_trip(tmp_path):
     _insert_blob_rows(path, session, proposals, messages)
 
     report = await Database(path).migrate()
-    assert report.applied == ["0005_authoring_columns", "0006_publications", "0007_agent_trace_context", "0008_voice"]
+    assert report.applied == [
+        "0005_authoring_columns",
+        "0006_publications",
+        "0007_agent_trace_context",
+        "0008_voice",
+        "0009_authoring_engine",
+    ]
     got_session, got_proposals, got_messages = await _read_back(path)
     assert got_session == session
     assert {p.id: p for p in got_proposals} == {p.id: p for p in proposals}

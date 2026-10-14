@@ -10,11 +10,11 @@
   ``ResultMessage.structured_output`` 直接取；缺失时回退解析 ``result`` 文本，仍不合规走**一次**
   ``resume`` 修复（沿用既有「一次输出修复」语义），再失败则 ``E_MODEL_OUTPUT_INVALID``。
 - **计量**：不走 ``Gateway.metered``（流量在 Claude Code 自己的客户端里），但同一条归因规则：
-  一次 run = 账本一条（``_shared.record_usage``），密钥从 ``SecretsStore`` 取 ``anthropic``。
+  一次 run = 账本一条（``_shared.record_usage``），认证沿用 Claude Code 自己的配置。
 - **取消**：检查点在开始、每条流消息与每次工具执行（中立工具自带）；取消时关掉流并原样上抛。
 - **转录**：SDK 消息（dataclass）asdict 后存 JSON；``agents.keep_thinking`` 控制剔除 thinking 块。
 - 模型只认 ``anthropic:<名字>`` 或裸名（``model_for``），别的提供方前缀直接拒绝。
-- **登录探测**（``probe_auth``，设置页）：配了 ``anthropic`` 密钥即就绪；否则问 SDK 会用的那个 Claude Code
+- **登录探测**（``probe_auth``，设置页）：问 SDK 会用的那个 Claude Code（不转交网关密钥）
   命令行 ``claude auth status``（随包的优先，其次 PATH），只取是否登录，不回传账号信息。
 
 本文件是包里唯一 import ``claude_agent_sdk`` 的地方，且全部延迟到调用时（extra 未装时选择该 loop
@@ -134,9 +134,7 @@ def _claude_cli() -> str | None:
 
 
 async def probe_auth(gateway: Gateway, *, cli: CliRunner = run_cli) -> LoopStatus:
-    """能不能跑（设置页）：配了 anthropic 密钥 → 用密钥；否则看本机 Claude Code 是否已登录。"""
-    if gateway.secrets.get("anthropic"):
-        return LoopStatus(installed=True, ready=True, auth="api_key", detail="使用已配置的 Anthropic API 密钥。")
+    """只探测 Claude Code 自己的登录；Fireside 的服务密钥仅供网关使用。"""
     path = await asyncio.to_thread(_claude_cli)
     out = await cli((path, "auth", "status")) if path else None
     try:
@@ -152,7 +150,7 @@ async def probe_auth(gateway: Gateway, *, cli: CliRunner = run_cli) -> LoopStatu
     return LoopStatus(
         installed=True,
         ready=False,
-        detail="本机 Claude Code 尚未登录：在终端运行 claude 完成登录，或配置 Anthropic API 密钥。",
+        detail="本机 Claude Code 尚未登录：在终端运行 claude 完成登录。",
     )
 
 
@@ -177,6 +175,7 @@ class ClaudeSdkLoop:
             strict_mcp_config=True,
             permission_mode="bypassPermissions",  # 在场的只有我们的只读工具
             max_turns=request.max_tool_calls + 3,
+            include_partial_messages=request.on_output is not None,
             env=env,
         )
         if tools:
@@ -190,8 +189,6 @@ class ClaudeSdkLoop:
         query = self._query or _claude_sdk().query
         schema = request.output_type.model_json_schema()
         env: dict[str, str] = {}
-        if key := self.gateway.secrets.get("anthropic"):
-            env["ANTHROPIC_API_KEY"] = key
         options = self._options(request, schema, env, _sdk_tools(_claude_sdk(), request.tools, request.deps))
         if model:
             options.model = model
@@ -233,7 +230,9 @@ class ClaudeSdkLoop:
             if (exc := sys.exc_info()[1]) is not None:
                 outcome = (
                     "cancelled"
-                    if isinstance(exc, DomainError) and exc.code in (ErrorCode.E_CANCELLED, ErrorCode.E_INTERRUPTED)
+                    if isinstance(exc, asyncio.CancelledError)
+                    or isinstance(exc, DomainError)
+                    and exc.code in (ErrorCode.E_CANCELLED, ErrorCode.E_INTERRUPTED)
                     else "failed"
                 )
             observed_usage = capture.usage
@@ -276,10 +275,14 @@ class ClaudeSdkLoop:
         final: Any = None
         before_usage = capture.usage
         partial_usage: Usage | None = None
+        partials: dict[int, str] = {}
         stream: AsyncIterator[Any] = query(prompt=feedback if feedback is not None else request.prompt, options=options)
         try:
             async for msg in stream:
                 request.deps.check_cancel()
+                if type(msg).__name__ == "StreamEvent":
+                    _stream_output(getattr(msg, "event", None), partials, request)
+                    continue  # 增量已在最终 AssistantMessage 中，不重复存转录。
                 dumped.append(dump_message(msg))
                 if type(msg).__name__ == "AssistantMessage":
                     capture.requests += 1
@@ -319,6 +322,32 @@ class ClaudeSdkLoop:
         if isinstance(text, str) and text.strip():
             return output_type.model_validate(json.loads(_strip_code_fence(text)))
         raise ValueError("会话没有给出结构化输出")
+
+
+def _stream_output(event: Any, partials: dict[int, str], request: LoopRequest[Any]) -> None:
+    """只转发普通文本或结构化输出工具参数；思考与读取工具参数不能作为回复。"""
+    if request.on_output is None or not isinstance(event, dict):
+        return
+    kind = event.get("type")
+    if kind == "message_start":
+        partials.clear()
+        return
+    index = event.get("index", 0)
+    if not isinstance(index, int):
+        return
+    if kind == "content_block_start":
+        block = event.get("content_block", {})
+        if isinstance(block, dict) and (
+            block.get("type") == "text" or (block.get("type") == "tool_use" and block.get("name") == "StructuredOutput")
+        ):
+            partials[index] = str(block.get("text") or "")
+    elif kind == "content_block_delta" and index in partials:
+        delta = event.get("delta", {})
+        if isinstance(delta, dict):
+            fragment = delta.get("text") if delta.get("type") == "text_delta" else delta.get("partial_json")
+            if isinstance(fragment, str):
+                partials[index] += fragment
+                request.on_output(partials[index])
 
 
 __all__ = ["ClaudeSdkLoop", "probe_auth"]

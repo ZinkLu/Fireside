@@ -6,6 +6,7 @@ import { useEntities } from "../../entities/world";
 import { useAction } from "../../shared/api/useAction";
 import { errorText } from "../../shared/i18n/errors";
 import { ExternalLink } from "../../shared/ui/ExternalLink";
+import { AuthoringContent } from "./AuthoringContent";
 import { useAuthoringClient, worldChangeKeys } from "./api";
 import { useAuthoring, useAuthoringDismiss } from "./context";
 import { latestProposal, operationChanges, operationLabels, proposalPrompt, safeCitationUrl } from "./model";
@@ -14,10 +15,10 @@ import type { AuthoringCitation, AuthoringOperation, AuthoringProposal } from ".
 export function AuthoringSources({ citations, worldId }: { citations: AuthoringCitation[]; worldId: string }) {
   const dismiss = useAuthoringDismiss();
   if (!citations.length) return null;
-  return <Collapsible summary={`参考资料 · ${String(citations.length)}`}><ul className="authoring-sources">{citations.map((source, index) => {
+  return <Collapsible className="authoring-reference" summary={`参考资料（${String(citations.length)}）`}><ul className="authoring-sources">{citations.map((source, index) => {
     const url = safeCitationUrl(source.url);
     return <li key={`${source.kind}-${source.id}-${String(index)}`}>
-      {url ? <ExternalLink href={url}>{source.label}</ExternalLink> : source.kind === "entity" ? <Link onClick={dismiss} to={`/worlds/${worldId}?tab=entities&entity=${encodeURIComponent(source.id)}`}>{source.label}</Link> : <strong>{source.label}</strong>}
+      {source.kind === "story" && source.url && /^\/channels\/chn_[A-Za-z0-9]+\?branch=brn_[A-Za-z0-9]+$/.test(source.url) ? <Link onClick={dismiss} to={source.url}>{source.label}</Link> : url ? <ExternalLink href={url}>{source.label}</ExternalLink> : source.kind === "entity" ? <Link onClick={dismiss} to={`/worlds/${worldId}?tab=entities&entity=${encodeURIComponent(source.id)}`}>{source.label}</Link> : <strong>{source.label}</strong>}
       {source.excerpt ? <blockquote>{source.excerpt}</blockquote> : null}
     </li>;
   })}</ul></Collapsible>;
@@ -66,7 +67,7 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
   const conflict = isApiError(error) && error.status === 409;
   return <section className={`authoring-proposal${compact ? " is-compact" : ""}`} aria-label="审阅 AI 变更提案">
     <div className="authoring-proposal-heading"><h3>变更提案</h3><span className="badge">{{ pending: "待审阅", applied: "已处理", rejected: "已拒绝" }[proposal.status]}</span></div>
-    <p className="authoring-preserve-lines">{proposal.summary}</p>
+    <AuthoringContent content={proposal.summary} />
     {pending ? <p className="authoring-hint">采纳后写入世界；未选内容会在本次审阅中略过。</p> : null}
     {proposal.operations.length ? <div className="authoring-operations">{proposal.operations.map((operation, index) => {
       const accepted = proposal.applied_operation_indexes?.includes(index);

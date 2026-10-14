@@ -1,4 +1,4 @@
-// 全局 Agent 悬浮球（D-059）：右下角常驻的快捷入口，点击展开菜单。
+// 全局 Agent 快捷入口：桌面悬浮，手机放在应用顶栏，避免遮挡正文。
 // 它只是捷径：创作助手在侧栏，席位与 Agent 在剧本设置，调用记录在剧本顶栏；这里的名称都取自模块登记表。
 import { Button } from "@fireside/ui";
 import { useEffect, useId, useRef, useState } from "react";
@@ -8,7 +8,7 @@ import { useAuthoring } from "../features/authoring/context";
 import { Icon } from "../shared/ui/Icon";
 import "./agentOrb.css";
 
-export function AgentOrb() {
+export function AgentOrb({ placement = "floating" }: { placement?: "floating" | "header" }) {
   const openAssistant = useAuthoring();
   const channelMatch = useMatch("/channels/:channelId/*");
   // The assistant page is the orb's own destination; there the orb would only cover the composer.
@@ -32,7 +32,7 @@ export function AgentOrb() {
   }, [open]);
   if (onAssistant) return null;
   return (
-    <div className="agent-orb-root" ref={root}>
+    <div className={`agent-orb-root is-${placement}`} ref={root}>
       <Button
         className="agent-orb"
         aria-expanded={open}

@@ -28,6 +28,10 @@ ENV_ALIASES: dict[str, tuple[str, ...]] = {
     "stability": ("STABILITY_API_KEY",),
     "replicate": ("REPLICATE_API_TOKEN",),
     "elevenlabs": ("ELEVENLABS_API_KEY",),
+    # fireside-cn-providers 插件（doubao 走通用 FIRESIDE_PROVIDER_DOUBAO_KEY，无需别名）
+    "dashscope": ("DASHSCOPE_API_KEY",),
+    "minimax": ("MINIMAX_API_KEY",),
+    "ark": ("ARK_API_KEY",),
 }
 
 

@@ -20,6 +20,7 @@ LAYERS = [
         "fireside_adjudication",
         "fireside_access",
         "fireside_mediagen",
+        "fireside_cn_providers",
     },
     {"fireside_world", "fireside_timeline", "fireside_channel", "fireside_llm", "fireside_samples", "fireside_theme"},
     {"fireside_kernel"},
@@ -39,6 +40,8 @@ ALLOWED_EXTRA = {
     ("fireside_rehearsal", "fireside_llm"),
     ("fireside_rehearsal", "fireside_agents"),
     ("fireside_agents", "fireside_llm"),
+    # 媒体提供方插件包是 mediagen 的适配层扩展（fireside.media_providers 入口）
+    ("fireside_cn_providers", "fireside_mediagen"),
 }
 DOMAIN = [
     "fireside_authoring",
@@ -119,7 +122,8 @@ def test_domain_packages_do_no_io():
 def test_only_gateways_talk_to_providers():
     bad = []
     for pkg in _all_packages():
-        if pkg in ("fireside_llm", "fireside_mediagen"):
+        # fireside_cn_providers 是 fireside.media_providers 插件包，本身就是提供方适配层
+        if pkg in ("fireside_llm", "fireside_mediagen", "fireside_cn_providers"):
             continue
         for f, mod in _imports(pkg):
             if mod in {"anthropic", "openai", "replicate", "elevenlabs", "stability_sdk"}:

@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { QueryClient } from "@tanstack/react-query";
 import {
   assistantUrl,
   belongsToWorld,
+  cacheCompletedConversation,
   clearSourceContext,
+  completeConversationTurn,
   conversationKey,
   draftForLaunch,
   emptyConversationDraft,
   moveConversationDraft,
+  recoverConversationReply,
   sameConversation,
   targetFromSearch,
 } from "./conversationState.ts";
@@ -107,4 +111,50 @@ test("a session can be displayed or sent to only after its loaded world matches 
   assert.equal(belongsToWorld({ world_id: "world-b" }, "world-a"), false);
   assert.equal(belongsToWorld({ world_id: "world-a" }, "world-a"), true);
   assert.equal(belongsToWorld({ world_id: "world-a" }, ""), false);
+});
+
+const session = { id: "session", world_id: "world-a", title: "人物关系", loop: "codex", created_at: "2026-10-14T00:00:00Z", updated_at: "2026-10-14T00:01:00Z" };
+const reply = { session, message: { id: "assistant-1", session_id: session.id, role: "assistant", content: "关系清晰。", citations: [], created_at: session.updated_at }, proposal: null };
+
+test("the complete frame replaces pending content with one complete turn before the history refetch", () => {
+  const previous = { session, messages: [], proposals: [] };
+  const completed = completeConversationTurn(previous, reply, "  检查关系  ");
+  assert.deepEqual(completed.messages.map(({ role, content }) => ({ role, content })), [
+    { role: "user", content: "检查关系" },
+    { role: "assistant", content: "关系清晰。" },
+  ]);
+  assert.equal(previous.messages.length, 0);
+  assert.deepEqual(completeConversationTurn(completed, reply, "检查关系"), completed);
+  const fetched = { ...completed, messages: [{ ...completed.messages[0], id: "server-user-1" }, reply.message] };
+  assert.deepEqual(completeConversationTurn(fetched, reply, "检查关系"), fetched);
+});
+
+test("a disconnected complete frame recovers only a newly saved complete turn, even when an old prompt repeats", () => {
+  const previous = completeConversationTurn(undefined, reply, "检查关系");
+  assert.equal(recoverConversationReply(previous, previous, "检查关系"), undefined);
+  const nextReply = { ...reply, message: { ...reply.message, id: "assistant-2" } };
+  const current = completeConversationTurn(previous, nextReply, "检查关系");
+  assert.deepEqual(recoverConversationReply(previous, current, " 检查关系 "), nextReply);
+  assert.equal(recoverConversationReply(previous, { ...current, messages: current.messages.slice(0, -1) }, "检查关系"), undefined);
+  assert.equal(recoverConversationReply(previous, current, "另一份请求"), undefined);
+});
+
+test("closing the drawer during a history read cannot let its late response erase a completed turn", async () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  const key = ["authoring-session", session.id];
+  const previous = { session, messages: [], proposals: [] };
+  qc.setQueryData(key, previous);
+  const delayed = Promise.withResolvers();
+  // No observers: the drawer is closed. Deliberately ignore AbortSignal, like a response already in flight.
+  const oldRead = qc.query({ queryKey: key, queryFn: () => delayed.promise, staleTime: 0 }).catch(() => undefined);
+  await cacheCompletedConversation(qc, key, reply, "检查关系");
+  delayed.resolve(previous);
+  await oldRead;
+  assert.deepEqual(qc.getQueryData(key).messages.map((message) => message.role), ["user", "assistant"]);
+  assert.equal(qc.getQueryData(key).messages[1].id, reply.message.id);
+  assert.equal(qc.getQueryState(key).isInvalidated, true);
+  const saved = { ...qc.getQueryData(key), messages: [{ ...qc.getQueryData(key).messages[0], id: "server-user" }, reply.message] };
+  await qc.query({ queryKey: key, queryFn: async () => saved });
+  assert.deepEqual(qc.getQueryData(key).messages.map((message) => message.id), ["server-user", reply.message.id]);
+  qc.clear();
 });

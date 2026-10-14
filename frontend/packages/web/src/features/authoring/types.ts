@@ -1,7 +1,7 @@
-import type { CharacterProfile, EntityKind } from "@fireside/api-client";
+import type { AgentLoopName, CharacterProfile, EntityKind } from "@fireside/api-client";
 
 export interface AuthoringCitation {
-  kind: "entity" | "fact" | "world" | "web" | "document";
+  kind: "entity" | "fact" | "world" | "web" | "document" | "story";
   id: string;
   label: string;
   excerpt: string;
@@ -43,6 +43,8 @@ export interface AuthoringSession {
   title: string;
   created_at: string;
   updated_at: string;
+  loop: AgentLoopName;
+  model?: string | null;
 }
 export interface AuthoringMessage {
   id: string;
@@ -57,6 +59,11 @@ export interface AuthoringDetail {
   session: AuthoringSession;
   messages: AuthoringMessage[];
   proposals: AuthoringProposal[];
+}
+export interface AuthoringReply {
+  session: AuthoringSession;
+  message: AuthoringMessage;
+  proposal: AuthoringProposal | null;
 }
 export interface AuthoringLaunch {
   surface?: "page" | "drawer";

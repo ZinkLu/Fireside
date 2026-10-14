@@ -58,13 +58,23 @@ test("story top bar lists every story module in two groups, compare stays under 
   await expect(page.getByRole("heading", { name: "导出与发布", level: 1 })).toBeVisible();
 });
 
-test("world page opens on the overview with its stories and world-level actions in the header", async ({ page, request }) => {
+test("world page opens on the overview with its stories and world-level actions in the header", async ({ page, request, isMobile }) => {
   const ids = await sample(request);
   await page.goto(`/worlds/${ids.world_id}`);
   await expect(page.getByRole("tab", { name: "概览" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("heading", { name: "使用这个世界的剧本" })).toBeVisible();
   await expect(page.locator(`a[href="/channels/${ids.channel_id}"]`).first()).toBeVisible();
+  if (isMobile) {
+    const actions = page.getByRole("button", { name: "世界操作", exact: true });
+    await expect(actions).toHaveAttribute("aria-expanded", "false");
+    await actions.click();
+    await expect(actions).toHaveAttribute("aria-expanded", "true");
+  }
   for (const name of ["编辑世界", "导入资料", "导出与发布", "新建剧本"]) await expect(page.locator(".world-page-actions").getByText(name, { exact: true })).toBeVisible();
+  await page.goto(`/worlds/${ids.world_id}?tab=voices`);
+  const selectedTab = page.getByRole("tab", { name: "声线", exact: true });
+  await expect(selectedTab).toHaveAttribute("aria-selected", "true");
+  await expect(selectedTab).toBeInViewport();
 });
 
 test("settings pages use plain configuration wording", async ({ page, request }) => {

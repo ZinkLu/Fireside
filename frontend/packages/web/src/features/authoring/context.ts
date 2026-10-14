@@ -20,6 +20,9 @@ export interface AuthoringWorkspace {
   busy: boolean;
   sendingHere: boolean;
   sentContent: string;
+  pendingUserVisible: boolean;
+  streamingContent: string;
+  streamingStatus: string;
   sendError: unknown;
   canSend: boolean;
   sessionMismatch: boolean;

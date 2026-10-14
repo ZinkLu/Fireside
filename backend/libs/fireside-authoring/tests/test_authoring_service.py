@@ -4,28 +4,39 @@ from dataclasses import replace
 
 import pytest
 from fireside_agents.application import AgentTemplateService
+from fireside_agents.host import AgentHost
+from fireside_agents.loop import LoopResult
 from fireside_authoring import AuthoringOutput, Citation, GenerationRequest, Operation, SearchCapabilities, WebSearch
 from fireside_authoring.application import AuthoringService
 from fireside_authoring.config import AuthoringConfig
 from fireside_kernel.errors import DomainError
 from fireside_kernel.ids import new_authoring_proposal_id
-from fireside_llm import Gateway, Usage
+from fireside_llm import Message
 from fireside_store import transaction_scope
 from fireside_store.orm.session import close_current_session
 from fireside_store.testing import make_env, seed
 from fireside_world.domain.predicates import DEFAULT_REGISTRY, PredicateRegistry
 
 
-class RecordingGateway:
-    """只记录调用、返回给定输出的网关替身（创作助手只用 ``call``）。"""
+class RecordingLoop:
+    """记录中立工具循环请求并返回给定输出，不发真实模型请求。"""
 
     def __init__(self, output: AuthoringOutput) -> None:
         self.output = output
         self.calls = []
 
-    async def call(self, purpose, messages, *, ctx, output_schema=None, **kwargs):
-        self.calls.append((purpose, list(messages), ctx))
-        return self.output, Usage(model="test:default")
+    name = "pydantic_ai"
+
+    async def run(self, request, capture):
+        self.calls.append(
+            (
+                request.purpose,
+                [Message(role="system", content=request.instructions), Message(role="user", content=request.prompt)],
+                request.ctx,
+            )
+        )
+        self.request = request
+        return LoopResult(output=self.output, requests=1, usage=None, messages_json=None)
 
 
 class FakeSearch:
@@ -44,11 +55,11 @@ class FakeSearch:
 async def ctx(tmp_path):
     env = await make_env(tmp_path)
     s = await seed(env)
-    gateway = RecordingGateway(
+    gateway = RecordingLoop(
         AuthoringOutput(answer="请审阅", operations=(Operation(action="create_entity", kind="place", name="灯塔"),))
     )
     search = FakeSearch()
-    env.container.bind_instance(Gateway, gateway)
+    env.container.bind_instance(AgentHost, AgentHost(None, loop=gateway))
     env.container.bind_instance(AuthoringConfig, AuthoringConfig())
     env.container.bind_instance(PredicateRegistry, DEFAULT_REGISTRY)
     env.container.bind_instance(WebSearch, search)
@@ -109,3 +120,81 @@ async def test_proposal_writes_are_conditional_on_pending_status_and_revision(ct
             replace(rejected, status="applied"), expected_revision=1
         )
     assert (await svc.get_proposal(proposal.id)).status == "rejected"
+
+
+async def test_session_keeps_engine_and_model_when_template_changes(ctx):
+    env, s, loop, _, svc = ctx
+    templates = await env.load(AgentTemplateService)
+    async with transaction_scope():
+        await templates.update_template("authoring_assistant", loop="codex", model="openai:test-model")
+        session = await svc.create_session(s.world_id)
+        await templates.update_template("authoring_assistant", loop="claude_sdk", model="anthropic:another-model")
+    assert (session.loop, session.model) == ("codex", "openai:test-model")
+    assert (await svc.get_session(session.id)).loop == "codex"
+    selected = []
+    resolve = svc.agent_host.loop_for
+
+    def resolve_recorded(template):
+        selected.append(template.loop)
+        return resolve(template)
+
+    svc.agent_host.loop_for = resolve_recorded
+    prepared = await svc.prepare_reply(session.id, content="完善世界资料")
+    assert selected[-1] == "codex"
+    assert loop.request.ctx.model_override == "openai:test-model"
+    assert {t.name for t in loop.request.tools} == {"search_wiki", "read_wiki", "list_stories", "read_story"}
+    async with transaction_scope():
+        await svc.save_reply(prepared)
+        other = await svc.create_session(s.world_id, loop="pydantic_ai")
+    assert other.loop == "pydantic_ai" and other.model is None
+
+
+async def test_tools_read_full_profiles_and_branch_data_only_in_session_world(ctx):
+    import json
+
+    env, s, loop, _, svc = ctx
+    await svc.generate(s.world_id, prompt="检查剧本与人物档案")
+    tools = {t.name: t for t in loop.request.tools}
+    deps = loop.request.deps
+    result = await tools["read_wiki"].func(deps, s.entity_ids["张三"])
+    assert "寡言，认死理" in result
+    assert s.channel_id in await tools["list_stories"].func(deps)
+    result = await tools["read_story"].func(deps, s.channel_id, s.branch_id)
+    source = json.loads(result.split("\n已读完")[0])
+    assert source["kind"] == "story" and "周衡是签字人之一" in source["excerpt"]
+    with pytest.raises(DomainError):
+        await tools["read_wiki"].func(deps, "ent_other_world")
+    with pytest.raises(DomainError):
+        await svc.authoring_reader.story("wld_other", s.channel_id, s.branch_id)
+    with pytest.raises(DomainError):
+        await tools["read_story"].func(deps, s.channel_id, "branch_other")
+    assert (await tools["search_wiki"].func(deps, "张三")).find(s.entity_ids["张三"]) >= 0
+
+
+async def test_paged_tool_citations_keep_all_read_excerpts(ctx):
+    env, s, loop, _, svc = ctx
+    from fireside_world.application import EntityService
+
+    async with transaction_scope():
+        large = await (await env.load(EntityService)).create_entity(
+            s.world_id, kind="place", name="长卷", summary="起点" + "甲" * 12500 + "终点"
+        )
+
+    async def run(request, capture):
+        read = next(t for t in request.tools if t.name == "read_wiki")
+        first = await read.func(request.deps, large.id, 0)
+        second = await read.func(request.deps, large.id, 12000)
+        assert "起点" in first and "终点" in second
+        return LoopResult(
+            output=AuthoringOutput(answer="已读两段", citation_ids=(large.id,)),
+            requests=1,
+            usage=None,
+            messages_json=None,
+        )
+
+    loop.run = run
+    async with transaction_scope():
+        session = await svc.create_session(s.world_id)
+    result = await svc.prepare_reply(session.id, content="读完整份长卷", mode="ask")
+    assert any("起点" in c.excerpt for c in result.citations)
+    assert any("终点" in c.excerpt for c in result.citations)

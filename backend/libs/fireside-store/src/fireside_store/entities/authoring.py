@@ -7,6 +7,7 @@ import logging
 from datetime import datetime
 from typing import Self
 
+from fireside_agents.model import LoopName
 from fireside_authoring.domain.model import (
     AuthoringMessage,
     AuthoringSession,
@@ -34,6 +35,8 @@ class AuthoringSessionEntity(Base):
     title: Mapped[str]
     created_at: Mapped[datetime]
     updated_at: Mapped[datetime]
+    loop: Mapped[LoopName] = mapped_column(Text, server_default="pydantic_ai")
+    model: Mapped[str | None]
 
     def to_domain(self) -> AuthoringSession:
         return AuthoringSession(
@@ -42,6 +45,8 @@ class AuthoringSessionEntity(Base):
             title=self.title,
             created_at=self.created_at,
             updated_at=self.updated_at,
+            loop=self.loop,
+            model=self.model,
         )
 
     @classmethod
@@ -52,6 +57,8 @@ class AuthoringSessionEntity(Base):
             title=value.title,
             created_at=value.created_at,
             updated_at=value.updated_at,
+            loop=value.loop,
+            model=value.model,
         )
 
 

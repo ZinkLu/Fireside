@@ -7639,6 +7639,78 @@
         }
       }
     },
+    "/api/v1/authoring/sessions/{session_id}/messages/stream": {
+      "post": {
+        "tags": [
+          "authoring"
+        ],
+        "summary": "Stream Message",
+        "description": "单次发送的 SSE：status、answer（累计正文）、complete（MessageResult）、error。断开即取消。",
+        "operationId": "authoring_messages_stream",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "as_seat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Seat"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/fireside_server__routers__authoring__MessageIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/worlds/{world_id}/authoring/generate": {
       "post": {
         "tags": [
@@ -14197,6 +14269,30 @@
             "type": "string",
             "format": "date-time",
             "title": "Updated At"
+          },
+          "loop": {
+            "type": "string",
+            "enum": [
+              "pydantic_ai",
+              "claude_sdk",
+              "codex",
+              "kimi_code",
+              "opencode",
+              "antigravity"
+            ],
+            "title": "Loop",
+            "default": "pydantic_ai"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
           }
         },
         "type": "object",
@@ -14783,7 +14879,8 @@
               "entity",
               "fact",
               "web",
-              "document"
+              "document",
+              "story"
             ],
             "title": "Kind"
           },
@@ -17331,6 +17428,25 @@
             "maxLength": 120,
             "title": "Title",
             "default": ""
+          },
+          "loop": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pydantic_ai",
+                  "claude_sdk",
+                  "codex",
+                  "kimi_code",
+                  "opencode",
+                  "antigravity"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loop"
           }
         },
         "type": "object",

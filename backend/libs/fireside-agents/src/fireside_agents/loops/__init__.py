@@ -69,7 +69,7 @@ KNOWN_LOOPS: Mapping[str, LoopInfo] = {
     "claude_sdk": LoopInfo(
         name="claude_sdk",
         title="Claude Agent SDK",
-        description="经本机 Claude Code 运行，角色工具照常可用；用本机登录或 Anthropic API 密钥。",
+        description="经本机 Claude Code 运行，使用它自己的登录与配置；Fireside 的文本服务密钥不传入此引擎。",
         extra="fireside-agents[claude]",
         module="fireside_agents.loops.claude_sdk",
         context_window=200_000,
@@ -78,7 +78,7 @@ KNOWN_LOOPS: Mapping[str, LoopInfo] = {
     "codex": LoopInfo(
         name="codex",
         title="Codex",
-        description="经本机 Codex 运行，用本机登录或 OpenAI API 密钥；与本机的其他 Codex 配置隔离，角色工具照常可用。",
+        description="经本机 Codex 运行，使用它自己的登录与配置；Fireside 的文本服务密钥不传入此引擎。",
         extra="fireside-agents[codex]",
         module="fireside_agents.loops.codex",
         context_window=272_000,  # codex debug models：当前各型号的输入窗口

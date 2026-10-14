@@ -7,10 +7,10 @@
 .agent-orb-menu > button, .agent-orb-menu > a { display: inline-flex; align-items: center; gap: 9px; width: 100%; text-align: start; border-radius: var(--fs-radius-sm); padding: 9px 12px; }
 .agent-orb-menu > a { color: inherit; text-decoration: none; }
 .agent-orb-menu > button:hover, .agent-orb-menu > a:hover { background: var(--fs-color-accent-soft); }
-body:has(.agent-orb-root) .notice-stack { bottom: 84px; }
+body:has(.agent-orb-root.is-floating) .notice-stack { bottom: 84px; }
 /* Leave room below the last row of content so the orb never sits on top of it for good. */
-body:has(.agent-orb-root) .workspace-content { padding-bottom: calc(var(--fs-space-9) + 56px); }
-@media (max-width: 760px) {
-  .agent-orb-root { right: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); }
-  body:has(.agent-orb-root) .notice-stack { bottom: 24px; }
-}
+body:has(.agent-orb-root.is-floating) .workspace-content { padding-bottom: calc(var(--fs-space-9) + 56px); }
+.agent-orb-root.is-header { position: relative; right: auto; bottom: auto; z-index: 25; }
+.agent-orb-root.is-header .agent-orb { width: 40px; height: 40px; min-height: 40px; border-radius: var(--fs-radius-sm); background: transparent; color: var(--fs-color-accent); border-color: transparent; box-shadow: none; }
+.agent-orb-root.is-header .agent-orb:hover, .agent-orb-root.is-header .agent-orb[aria-expanded="true"] { background: var(--fs-color-accent-soft); transform: none; }
+.agent-orb-root.is-header .agent-orb-menu { top: calc(100% + 8px); bottom: auto; }

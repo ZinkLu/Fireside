@@ -17,7 +17,7 @@ import json
 import logging
 import time
 from collections.abc import AsyncGenerator, Callable, Coroutine, Sequence
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, TypeVar, overload, override
 from urllib.parse import urlparse
@@ -30,6 +30,7 @@ from fireside_kernel.errors import DomainError, ErrorCode, ProviderError, Valida
 from fireside_kernel.ids import new_usage_id
 from fireside_kernel.money import cost_from_tokens
 from pydantic import BaseModel
+from pydantic_ai import RunContext
 from pydantic_ai.exceptions import (
     ContentFilterError,
     ModelAPIError,
@@ -50,8 +51,8 @@ from pydantic_ai.messages import (
     ToolReturnPart,
     UserPromptPart,
 )
-from pydantic_ai.models import Model, ModelRequestParameters
-from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.output import NativeOutput, OutputSpec, PromptedOutput, ToolOutput
@@ -435,8 +436,36 @@ class MeteredModel(WrapperModel):
         return resp
 
     @override
-    def request_stream(self, *args: Any, **kwargs: Any) -> Any:  # pragma: no cover - 不支持
-        raise NotImplementedError("网关不提供流式补全")
+    @asynccontextmanager
+    async def request_stream(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+        run_context: RunContext[Any] | None = None,
+    ) -> AsyncGenerator[StreamedResponse]:
+        m = self.metering
+        if isinstance(self.wrapped, _DeepSeekBetaChatModel):
+            model_request_parameters = self.wrapped.customize_request_parameters(model_request_parameters)
+        m.before_request(messages, model_request_parameters)
+        settings: ModelSettings = {**(model_settings or {}), "thinking": False}
+        if self.wrapped.system == "deepseek":
+            extra_body = settings.get("extra_body")
+            settings["extra_body"] = {
+                **(extra_body if isinstance(extra_body, dict) else {}),
+                "thinking": {"type": "disabled"},
+            }
+        async with m.gateway.limiter.slot(m.spec.provider), AsyncExitStack() as stack:
+            # 只重试打开流；首个增量之后不得重试，否则会重复输出与计费。
+            stream = await m.with_retry(
+                lambda: stack.enter_async_context(
+                    self.wrapped.request_stream(messages, settings, model_request_parameters, run_context)
+                )
+            )
+            try:
+                yield stream
+            finally:
+                m.after_response(stream.get())
 
 
 # ---------------------------------------------------------------- 离线 test 模型
@@ -498,6 +527,20 @@ class _TestModelFunction:
                     model_name=m.spec.id,
                 )
         return ModelResponse(parts=[TextPart(content=res.text)], usage=usage, model_name=m.spec.id)
+
+    async def stream(
+        self, messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncGenerator[str | dict[int, DeltaToolCall]]:
+        response = self(messages, info)
+        for index, part in enumerate(response.parts):
+            if isinstance(part, TextPart):
+                for offset in range(0, len(part.content), 12):
+                    yield part.content[offset : offset + 12]
+            elif isinstance(part, ToolCallPart):
+                yield {index: DeltaToolCall(name=part.tool_name, json_args="")}
+                args = part.args_as_json_str()
+                for offset in range(0, len(args), 12):
+                    yield {index: DeltaToolCall(json_args=args[offset : offset + 12])}
 
 
 def _args_for(schema: dict[str, Any], seed: int) -> dict[str, Any]:
@@ -621,7 +664,8 @@ def build_raw_model(gateway: Gateway, m: Metering) -> Model:
     cfg = gateway.config.providers
     transport = gateway.adapters.transport
     if provider == "test":
-        return FunctionModel(_TestModelFunction(m), model_name=spec.id)
+        test_model = _TestModelFunction(m)
+        return FunctionModel(test_model, stream_function=test_model.stream, model_name=spec.id)
     if provider == "anthropic":
         from anthropic import AsyncAnthropic
         from pydantic_ai.models.anthropic import AnthropicModel

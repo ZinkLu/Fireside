@@ -4,7 +4,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
+from fireside_agents.model import LoopName
 from fireside_kernel.ids import AuthoringMessageId, AuthoringProposalId, AuthoringSessionId, EntityId, FactId, WorldId
+from fireside_llm import Message
 from fireside_world.domain.model import Entity, EntityKind, Fact, World
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -15,7 +17,7 @@ ProposalStatus = Literal["pending", "applied", "rejected"]
 
 class Citation(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
-    kind: Literal["world", "entity", "fact", "web", "document"]
+    kind: Literal["world", "entity", "fact", "web", "document", "story"]
     id: str
     label: str
     excerpt: str
@@ -81,6 +83,8 @@ class GenerationRequest(BaseModel):
     selected_text: str = ""
     sources: tuple[Citation, ...] = ()
     predicates: tuple[str, ...] = ()
+    history: tuple[Message, ...] = ()
+    proposal_history: str = ""
 
 
 class SearchCapabilities(BaseModel):
@@ -109,6 +113,8 @@ class AuthoringSession:
     title: str
     created_at: datetime
     updated_at: datetime
+    loop: LoopName = "pydantic_ai"
+    model: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
