@@ -126,5 +126,5 @@ test("stage inspection follows the selected character and act and disappears in 
   await inspector.getByRole("button", { name: "由我扮演", exact: true }).click();
   await expect(page.locator(".view-indicator, .mobile-role-name").filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "调用记录", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("navigation", { name: "幕目录", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "剧本导航", includeHidden: true }).getByRole("group", { name: "管理", includeHidden: true })).toHaveCount(0);
 });

@@ -1,6 +1,6 @@
 // glossary-exception: 全局设置分区名含「模型」（06-glossary §7 例外 1）。
 // 功能模块登记表（design/20-frontend/11-information-architecture.md）：每个导航入口、页面标题、设置分区的名称只在这里写一次。
-// 侧栏、剧本顶栏、世界页分页、两个设置页、Agent 悬浮球与页面 h1 都从这里取名；新增页面或分区先在这里登记，
+// 侧栏、剧本侧栏、世界页分页、两个设置页、Agent 悬浮球与页面 h1 都从这里取名；新增页面或分区先在这里登记，
 // modules.test.mjs 校验每条路由都有归属、每个页面用的是登记的名称。
 import type { Feature } from "@fireside/domain";
 import type { IconName } from "./ui/Icon";
@@ -47,7 +47,7 @@ export function appModuleOf(pathname: string, view: string | null): AppModuleKey
   return "home";
 }
 
-// ---------------------------------------------------------------- 剧本内：顶栏
+// ---------------------------------------------------------------- 剧本内：侧栏
 export interface StoryModule extends ModuleSpec {
   /** 相对 /channels/:channelId 的子路径；空串是舞台。 */
   to: string;

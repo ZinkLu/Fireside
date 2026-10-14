@@ -1,12 +1,14 @@
 import { Button } from "@fireside/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Me, Seat } from "@fireside/api-client";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { useShellSlots, StorySidebarSlotsContext } from "../shared/view/shellSlots";
+import { StorySidebar } from "../widgets/StorySidebar";
 import { Navigate, Outlet, useLocation, useParams } from "react-router";
 import { mediaCache } from "../shared/api/mediaCache";
 import { ownsRestoredSeat } from "../shared/view/seatAccess";
 import { saveStoryRoute } from "../shared/view/lastRoute";
-import { ChannelTopBar } from "../widgets/ChannelTopBar";
 import { StoryThemeBinding } from "../features/themes/StoryThemeBinding";
 import { ClientProvider } from "../shared/api/ClientProvider";
 import { authorClient, useGuestSession, type GuestIdentity } from "../shared/api/client";
@@ -130,11 +132,15 @@ function StreamBinder() {
   return null;
 }
 
+function StoryFrame() {
+  const { sidebarBody } = useShellSlots();
+  const [indexSlot, setIndexSlot] = useState<HTMLDivElement | null>(null);
+  return <StorySidebarSlotsContext value={indexSlot}>
+    {sidebarBody ? createPortal(<StorySidebar indexRef={setIndexSlot} />, sidebarBody) : null}
+    <Outlet />
+  </StorySidebarSlotsContext>;
+}
+
 export function ChannelLayout() {
-  return (
-    <ChannelScopeProvider>
-      <ChannelTopBar />
-      <Outlet />
-    </ChannelScopeProvider>
-  );
+  return <ChannelScopeProvider><StoryFrame /></ChannelScopeProvider>;
 }

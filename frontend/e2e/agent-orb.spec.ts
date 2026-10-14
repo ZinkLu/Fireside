@@ -18,7 +18,7 @@ async function invokeTurn(request: APIRequestContext, channelId: string): Promis
   return (await run.json()).trace.id as string;
 }
 
-test("agent orb opens the assistant and channel agent entries from any page", async ({ page, request }) => {
+test("agent orb opens the assistant and channel agent entries from any page", async ({ page, request, isMobile }) => {
   const ids = await sample(request);
   await page.goto("/");
   const orb = page.getByRole("button", { name: "打开 Agent 菜单" });
@@ -31,18 +31,18 @@ test("agent orb opens the assistant and channel agent entries from any page", as
   await page.keyboard.press("Escape");
   await expect(menu).not.toBeVisible();
 
-  // 剧本内：创作助手 + 席位与 Agent + 调用记录
+  // 剧本桌面由侧栏承接，手机保留应用顶栏入口。
   await page.goto(`/channels/${ids.channel_id}`);
-  await orb.click();
-  await menu.getByRole("link", { name: "调用记录" }).click();
-  await expect(page).toHaveURL(new RegExp(`/channels/${ids.channel_id}/traces$`));
+  if (isMobile) await page.getByRole("button", { name: "打开导航" }).click();
+  else await expect(page.locator(".agent-orb-root")).toHaveCount(0);
+  const sidebar = page.getByRole("navigation", { name: "剧本导航" });
+  await sidebar.getByRole("link", { name: "调用记录" }).click();
   await expect(page.getByRole("heading", { name: "调用记录", level: 1 })).toBeVisible();
-  // 调用记录在剧本顶栏里也有固定位置，不只靠悬浮球
-  await expect(page.getByRole("navigation", { name: "剧本内导航" }).getByRole("link", { name: "调用记录" })).toHaveAttribute("aria-current", "page");
-  await orb.click();
-  await menu.getByRole("link", { name: "席位与 Agent" }).click();
-  await expect(page).toHaveURL(new RegExp(`/channels/${ids.channel_id}/settings\\?section=cast$`));
-  await expect(page.getByRole("navigation", { name: "席位与 Agent 列表" })).toBeVisible();
+  if (isMobile) await page.getByRole("button", { name: "打开导航" }).click();
+  await expect(sidebar.getByRole("link", { name: "调用记录" })).toHaveAttribute("aria-current", "page");
+  await sidebar.getByRole("button", { name: "创作助手" }).click();
+  await expect(page).toHaveURL(/\/assistant\?/);
+  await expect(page.getByRole("main", { name: "创作助手对话页面" })).toBeVisible();
 
   // 旧的角色配置链接落到席位与 Agent / 调用记录
   await page.goto(`/channels/${ids.channel_id}/agents`);

@@ -1,4 +1,4 @@
-// D-063：功能模块按登记表组织——侧栏、剧本顶栏、世界页与设置页的位置和名称一致，界面上不再出现已弃用的说法。
+// D-063：功能模块按登记表组织——侧栏、剧本侧栏、世界页与设置页的位置和名称一致，界面上不再出现已弃用的说法。
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -44,15 +44,17 @@ test("sidebar groups the app modules and names match page titles", async ({ page
   await expect(page.getByRole("heading", { name: "设置", level: 1 })).toBeVisible();
 });
 
-test("story top bar lists every story module in two groups, compare stays under 故事线", async ({ page, request }) => {
+test("story sidebar lists every story module in two groups, compare stays under 故事线", async ({ page, request }) => {
   const ids = await sample(request);
   await page.goto(`/channels/${ids.channel_id}`);
-  const nav = page.getByRole("navigation", { name: "剧本内导航" });
+  await openSidebar(page);
+  const nav = page.getByRole("navigation", { name: "剧本导航" });
   await expect(nav.getByRole("group", { name: "创作" }).getByRole("link")).toHaveText(["舞台", "世界与设定", "故事线", "故事诊断"]);
   await expect(nav.getByRole("group", { name: "管理" }).getByRole("link")).toHaveText(["调用记录", "导出与发布", "剧本设置"]);
   await nav.getByRole("link", { name: "故事诊断" }).click();
   await expect(page.getByRole("heading", { name: "故事诊断", level: 1 })).toBeVisible();
   await page.goto(`/channels/${ids.channel_id}/compare`);
+  await openSidebar(page);
   await expect(nav.getByRole("link", { name: "故事线" })).toHaveAttribute("aria-current", "page");
   await nav.getByRole("link", { name: "导出与发布" }).click();
   await expect(page.getByRole("heading", { name: "导出与发布", level: 1 })).toBeVisible();

@@ -166,3 +166,40 @@ body:has(.app-shell) { --notice-sidebar-width: 222px; }
 .script-event-window { overflow-y: auto; max-height: 70vh; overscroll-behavior: contain; overflow-anchor: none; }
 .script-virtual-row { overflow-wrap: anywhere; }
 .script-live-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* Library and story share one fixed brand block and one sidebar body slot. */
+.app-sidebar { overflow: hidden; padding-top: 24px; }
+.shell-brand { display: grid; flex: 0 0 64px; height: 64px; margin-bottom: 24px; }
+.shell-brand > * { grid-area: 1 / 1; min-width: 0; }
+.shell-brand .brand { height: 64px; margin: 0; }
+.brand-library { transition: opacity 360ms 120ms, transform 360ms 120ms, filter 360ms 120ms; }
+.is-story > .brand-library { opacity: 0; transform: translateY(-6px); filter: blur(2px); transition: opacity 280ms cubic-bezier(.4,0,1,1), transform 280ms, filter 280ms; }
+.brand-story { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.brand-story.is-current { animation: brand-enter 420ms 160ms var(--fs-ease-enter) both; }
+.brand-story.is-leaving { animation: brand-leave 240ms ease-in both; }
+.brand-back { width: 32px; height: 32px; flex-shrink: 0; display: grid; place-items: center; font-size: 28px; color: var(--fs-color-accent); }
+.brand-story-name { min-width: 0; }
+.brand-world { display: block; font-family: var(--fs-font-narrative); font-size: var(--fs-font-size-2xl); line-height: 1.4; color: var(--fs-color-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brand-story-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--fs-font-size-sm); color: var(--fs-color-muted); line-height: 1.4; margin-top: 3px; animation: brand-enter 360ms 240ms var(--fs-ease-enter) both; }
+.sidebar-body { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+.story-sidebar { display: flex; flex-direction: column; flex: 1; min-height: 0; animation: fs-fade-in 250ms ease-out; }
+.story-sidebar > .primary-nav { flex-shrink: 0; }
+.story-index-slot { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; margin-block: 20px; }
+.story-sidebar .sidebar-bottom { flex-shrink: 0; margin-top: 0; padding-top: 10px; }
+.story-management a { font-size: var(--fs-font-size-xs); padding-block: 7px; }
+.story-sidebar-info { display: flex; flex-wrap: wrap; gap: 4px 8px; padding: 10px 0; font-size: var(--fs-font-size-xs); color: var(--fs-color-muted); }
+.story-assistant { width: 100%; justify-content: flex-start; border: 0; background: transparent; padding: 7px 0; font-size: var(--fs-font-size-sm); }
+.story-index-slot .stage-act-index { position: static; display: block; max-height: none; padding: 0; }
+.act-index-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.act-index-heading h2 { margin: 0; font-size: var(--fs-font-size-sm); }
+.act-index-heading h2 span { font-size: var(--fs-font-size-xs); font-weight: normal; color: var(--fs-color-muted); }
+.act-index-heading .fs-select { flex: 1; min-width: 72px; }
+.act-index-heading .fs-select-trigger { min-height: 32px; padding: 4px 6px; font-size: var(--fs-font-size-xs); }
+.story-index-slot .stage-act-index a { padding: 8px 10px; gap: 3px; }
+.story-index-slot .stage-act-index strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mobile-story-brand { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-size: var(--fs-font-size-sm); animation: fs-fade-in 240ms ease; }
+.workspace-bar > div:first-child { min-width: 0; flex: 1; }
+.workspace-bar .mobile-menu, .workspace-right { flex-shrink: 0; }
+@keyframes brand-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes brand-leave { from { opacity: 1; } to { opacity: 0; transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { .shell-brand *, .mobile-story-brand { animation: none !important; transition: none !important; transform: none !important; filter: none !important; } .brand-story.is-leaving { opacity: 0; } }

@@ -1,5 +1,5 @@
-// 全局 Agent 快捷入口：桌面悬浮，手机放在应用顶栏，避免遮挡正文。
-// 它只是捷径：创作助手在侧栏，席位与 Agent 在剧本设置，调用记录在剧本顶栏；这里的名称都取自模块登记表。
+// 全局 Agent 快捷入口：书房桌面悬浮，剧本桌面由侧栏承接，手机放在应用顶栏，避免遮挡正文。
+// 它只是捷径：创作助手在侧栏，席位与 Agent 在剧本设置，调用记录在剧本侧栏；这里的名称都取自模块登记表。
 import { Button } from "@fireside/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useMatch } from "react-router";

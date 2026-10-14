@@ -1,8 +1,11 @@
 import { isFullActDetail } from "@fireside/api-client";
-import { actDepthLabel, terms } from "@fireside/domain";
+import { actDepthLabel } from "@fireside/domain";
 import { Button, Collapsible, Select } from "@fireside/ui";
+import { createPortal } from "react-dom";
+import { useStoryIndexSlot } from "../shared/view/shellSlots";
+import { ActIndex } from "../widgets/stage/ActIndex";
 import { useId, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { useActDetail, useChannel } from "../entities/channel";
 import { useSeatNames, useStageModel } from "../entities/stage";
 import { QueryState } from "../shared/ui/QueryState";
@@ -24,6 +27,7 @@ export function StagePage() {
   const { channelId } = useChannelScope();
   const [params, setParams] = useSearchParams();
   const model = useStageModel();
+  const indexSlot = useStoryIndexSlot();
   const [contextOpen, setContextOpen] = useState(() => window.matchMedia("(min-width: 1280px)").matches);
   const [selectedSeatId, setSelectedSeatId] = useState<string | null>(null);
   const [nextActDisclosure, setNextActDisclosure] = useState<{ context: string; open: boolean } | null>(null);
@@ -66,32 +70,14 @@ export function StagePage() {
     <main className={`creative-page stage-page${model.screen.data?.acts.length === 0 ? " is-empty" : ""}`}>
       <h1 className="sr-only">{STORY_MODULES.stage.label}</h1>
       <div className="stage-context-toolbar">
-        {model.isAuthor && tl ? <label className="stage-branch-picker"><span className="creative-label">{terms.branch}</span>
-          <Select
-            aria-label={`当前${terms.branch}`}
-            value={model.branchId ?? ""}
-            options={tl.branches.map((b) => ({ value: b.id, label: `${b.name}${b.id === tl.canon_branch_id && b.name !== "正传" ? "（正传）" : ""}` }))}
-            onChange={(b) => { setParams({ branch: b }); }}
-          />
-        </label> : null}
           <Button className="stage-context-toggle" aria-expanded={contextOpen} aria-controls={contextId} onClick={() => { setContextOpen(!contextOpen); if (!contextOpen) revealTools(contextId); }}>
             <span>角色 {characters.length}</span><span className="stage-context-detail">与内心独白</span><Icon name="chevron" size={14} className="fs-disclosure-icon" />
           </Button>
           {model.isAuthor && visibleActs.length > 1 ? <div className="stage-mobile-act-picker"><Select aria-label="查看场次" value={selectedActId ?? ""} options={visibleActs.map(({ act }) => ({ value: act.id, label: `${actDepthLabel(act.depth)} · ${act.title ?? "未命名幕"}` }))} onChange={(act) => { setParams({ ...(model.branchId ? { branch: model.branchId } : {}), act }); }} /></div> : null}
           {canOpenAct ? <Button className="stage-write-toggle" aria-expanded={nextActOpen} aria-controls={composerId} onClick={() => { setNextActDisclosure({ context: nextActContext, open: !nextActOpen }); if (!nextActOpen) requestAnimationFrame(() => { document.getElementById(composerId)?.scrollIntoView({ block: "nearest" }); }); }}>写下一幕<Icon name="chevron" size={14} className="fs-disclosure-icon" /></Button> : <a className="stage-tools-link" href={`#${composerId}`} aria-label="方向与工具">工具</a>}
       </div>
-      <div className={`stage-workspace stage-writing-workspace${contextOpen ? " has-context" : ""}${model.isAuthor ? " has-act-index" : ""}`}>
-        {model.isAuthor ? <nav className="stage-act-index" aria-label="幕目录">
-          <div className="section-heading"><h2>幕目录</h2><span className="creative-count">{model.screen.data?.window?.total_acts ?? visibleActs.length}</span></div>
-          {model.screen.hasMore ? <Button className="stage-load-older" loading={model.screen.loadingOlder} onClick={model.screen.loadOlder}>加载更早的幕</Button> : null}
-          {model.screen.olderError ? <p role="alert">更早的幕加载失败，可重新加载。</p> : null}
-          <ol>{visibleActs.map(({ act }) => <li key={act.id}><Link to={`?${new URLSearchParams({ ...(model.branchId ? { branch: model.branchId } : {}), act: act.id }).toString()}`} aria-current={selectedActId === act.id ? "location" : undefined}>
-            <span className="stage-act-index-depth">{actDepthLabel(act.depth)}{act.status === "draft" ? <i aria-label="草稿" /> : null}</span>
-            <strong>{act.title ?? "未命名幕"}</strong>
-            {act.scene?.place ? <small>{act.scene.place}</small> : null}
-          </Link></li>)}</ol>
-          {!visibleActs.length ? <p className="creative-muted">开幕后，这里会列出故事的每一幕。</p> : null}
-        </nav> : null}
+      <div className={`stage-workspace stage-writing-workspace${contextOpen ? " has-context" : ""}`}>
+        {indexSlot ? createPortal(<ActIndex model={model} selectedActId={selectedActId} />, indexSlot) : null}
         <div className="stage-manuscript">
           <ScenePlate actId={selectedActId} />
           {model.screen.hasMore ? <div className={model.isAuthor ? "stage-mobile-load-older" : undefined}><Button loading={model.screen.loadingOlder} onClick={model.screen.loadOlder}>加载更早的幕</Button>{model.screen.olderError ? <p role="alert">更早的幕加载失败，可重新加载。</p> : null}</div> : null}

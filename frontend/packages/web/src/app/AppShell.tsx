@@ -1,12 +1,14 @@
 import { Button } from "@fireside/ui";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation, useMatch } from "react-router";
 import { useChannels } from "../entities/channel";
 import { Icon } from "../shared/ui/Icon";
 import { useViewMode } from "../shared/view/viewStore";
 import { useGuestSession } from "../shared/api/client";
 import { AuthoringProvider } from "../features/authoring/AuthoringProvider";
-import { ViewIndicator } from "../widgets/ViewIndicator";
+import { ShellBrand } from "../widgets/ShellBrand";
+import { useActiveStory } from "../features/themes/activeTheme";
+import { ShellSlotsContext } from "../shared/view/shellSlots";
 import { AgentOrb } from "../widgets/AgentOrb";
 import { APP_MODULES, appModuleOf, appModulesIn, type AppModuleKey } from "../shared/modules";
 
@@ -31,6 +33,9 @@ function LibraryNavigation() {
 
 export function AppShell() {
   const guest = useGuestSession();
+  const activeStory = useActiveStory();
+  const [sidebarBody, setSidebarBody] = useState<HTMLDivElement | null>(null);
+  const slots = useMemo(() => ({ sidebarBody, closeNavigation: () => { setMobileOpen(false); } }), [sidebarBody]);
   const match = useMatch("/channels/:channelId/*");
   const view = useViewMode(match?.params.channelId);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -46,13 +51,14 @@ export function AppShell() {
     if (!mobileOpen || !compact) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    navigation.current?.querySelector<HTMLAnchorElement>("a")?.focus();
+    const focusable = () => [...(navigation.current?.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), input, [tabindex="0"]') ?? [])].filter(element => !element.closest("[inert]") && element.getClientRects().length > 0);
+    focusable().at(0)?.focus();
     const close = (event: KeyboardEvent) => {
       if (event.key === "Escape") setMobileOpen(false);
       if (event.key === "Tab") {
-        const links = navigation.current?.querySelectorAll<HTMLAnchorElement>("a");
-        const first = links?.[0];
-        const last = links?.[links.length - 1];
+        const links = focusable();
+        const first = links.at(0);
+        const last = links.at(-1);
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
       }
@@ -68,18 +74,19 @@ export function AppShell() {
   const isAuthor = view.kind === "author";
   const title = APP_MODULES[appModuleOf(location.pathname, new URLSearchParams(location.search).get("view"))].label;
   if (guest) return <Navigate replace to={guest.channelId ? `/theatre/${guest.channelId}` : "/join/resume"} />;
-  return <AuthoringProvider key={isAuthor ? "author" : "role"} enabled={isAuthor}><div className={`app-shell${mobileOpen ? " nav-open" : ""}`}>
+  return <AuthoringProvider key={isAuthor ? "author" : "role"} enabled={isAuthor}><ShellSlotsContext value={slots}><div className={`app-shell${match ? " is-story" : ""}${mobileOpen ? " nav-open" : ""}`}>
     <a className="skip-link" href="#workspace">跳到内容</a>
     {mobileOpen ? <Button className="sidebar-scrim" aria-label="关闭导航" onClick={() => { setMobileOpen(false); }} /> : null}
     <aside ref={navigation} id="app-navigation" inert={compact && !mobileOpen} className="app-sidebar" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setMobileOpen(false); }}>
-      <Link to={isAuthor ? "/" : location.pathname} className="brand"><span className="brand-mark"><Icon name="flame" size={24} /></span><span>Fireside</span></Link>
-      {isAuthor ? <LibraryNavigation /> : <p className="sidebar-role-note">角色视角：仅显示该角色可见的内容。</p>}
-      <div className="sidebar-bottom">{isAuthor ? <NavLink to={APP_MODULES.settings.to}><Icon name={APP_MODULES.settings.icon} size={18} />{APP_MODULES.settings.label}</NavLink> : match?.params.channelId ? <ViewIndicator channelId={match.params.channelId} /> : null}</div>
+      <ShellBrand inStory={Boolean(match)} isAuthor={isAuthor} />
+      <div className="sidebar-body" ref={setSidebarBody}>{!match && isAuthor ? <>
+        <LibraryNavigation /><div className="sidebar-bottom"><NavLink to={APP_MODULES.settings.to}><Icon name={APP_MODULES.settings.icon} size={18} />{APP_MODULES.settings.label}</NavLink></div>
+      </> : null}</div>
     </aside>
     <div className="app-body" inert={compact && mobileOpen}>
-      <header className="workspace-bar"><div><Button id="mobile-navigation-toggle" className="mobile-menu icon-button" aria-controls="app-navigation" aria-expanded={mobileOpen} onClick={() => { setMobileOpen(!mobileOpen); }} aria-label={mobileOpen ? "关闭导航" : "打开导航"}><Icon name="menu" /></Button><span className="workspace-crumb">Fireside</span><span className="crumb-divider">/</span><span>{title}</span></div><div className="workspace-right">{isAuthor && compact ? <AgentOrb placement="header" /> : null}<span className="avatar-mark" title={isAuthor ? "作者视角" : "角色视角"}>{view.kind === "seat" ? view.displayName.slice(0, 1) : "作"}</span>{view.kind === "seat" ? <span className="mobile-role-name">{view.displayName}</span> : null}</div></header>
+      <header className="workspace-bar"><div><Button id="mobile-navigation-toggle" className="mobile-menu icon-button" aria-controls="app-navigation" aria-expanded={mobileOpen} onClick={() => { setMobileOpen(!mobileOpen); }} aria-label={mobileOpen ? "关闭导航" : "打开导航"}><Icon name="menu" /></Button>{match && activeStory?.identity ? <span className="mobile-story-brand" key={activeStory.channelId} title={`${activeStory.identity.worldName} · ${activeStory.identity.title}`}>{activeStory.identity.worldName === activeStory.identity.title ? activeStory.identity.title : `${activeStory.identity.worldName} · ${activeStory.identity.title}`}</span> : <><span className="workspace-crumb">Fireside</span><span className="crumb-divider">/</span><span>{title}</span></>}</div><div className="workspace-right">{isAuthor && compact ? <AgentOrb placement="header" /> : null}<span className="avatar-mark" title={isAuthor ? "作者视角" : "角色视角"}>{view.kind === "seat" ? view.displayName.slice(0, 1) : "作"}</span>{view.kind === "seat" ? <span className="mobile-role-name">{view.displayName}</span> : null}</div></header>
       <div id="workspace" className={`workspace-content${location.pathname === "/assistant" ? " is-assistant" : ""}`} tabIndex={-1}><Suspense fallback={<div className="query-loading" role="status"><div className="loading-line" /><div className="loading-line" /><small>正在加载…</small></div>}><Outlet /></Suspense></div>
     </div>
-    {isAuthor && !compact ? <AgentOrb /> : null}
-  </div></AuthoringProvider>;
+    {isAuthor && !compact && !match ? <AgentOrb /> : null}
+  </div></ShellSlotsContext></AuthoringProvider>;
 }

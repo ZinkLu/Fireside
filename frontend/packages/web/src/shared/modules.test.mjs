@@ -45,7 +45,7 @@ test("App.tsx 的每条顶层路由都归到一个侧栏模块（或登记了不
   assert.deepEqual(stale, [], `登记表里的路由在 App.tsx 里已不存在：${stale.join("、")}`);
 });
 
-test("剧本内的每个子页都在剧本顶栏里有位置", () => {
+test("剧本内的每个子页都在剧本侧栏里有位置", () => {
   const { story, hasIndex } = routes();
   assert(hasIndex, "剧本首页（舞台）应是 index 路由");
   const orphans = story.filter((sub) => !storyModuleOf(sub) && !(sub in LEGACY_STORY_ROUTES));
@@ -103,7 +103,7 @@ test("登记的设置分区与世界页分页都实际渲染了，页面里也�
 });
 
 test("导航外壳从登记表取名", () => {
-  for (const file of ["app/AppShell.tsx", "widgets/ChannelTopBar.tsx", "widgets/AgentOrb.tsx"]) {
+  for (const file of ["app/AppShell.tsx", "widgets/StorySidebar.tsx", "widgets/AgentOrb.tsx"]) {
     assert(read(file).includes('from "../shared/modules"'), `${file} 应从 shared/modules 取导航名称`);
   }
 });
