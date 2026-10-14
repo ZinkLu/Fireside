@@ -1,4 +1,4 @@
-.fs-modal-backdrop { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--fs-color-scrim); animation: fs-fade-in var(--fs-duration-fast) var(--fs-ease-standard); }
+.fs-modal-backdrop { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--fs-color-scrim); animation: fs-fade-in var(--fs-duration-fast) var(--fs-ease-standard); }
 .fs-dialog { width: min(720px, 100%); max-height: calc(100dvh - 48px); display: flex; flex-direction: column; color: var(--fs-color-text); background: var(--fs-color-surface); border: 0; border-radius: var(--fs-radius-lg); box-shadow: var(--fs-shadow-lg); outline: none; min-width: 0; animation: fs-enter var(--fs-duration-normal) var(--fs-ease-enter); }
 .fs-dialog > header { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 20px 24px; border-bottom: 1px solid var(--fs-color-border); flex-shrink: 0; }
 .fs-dialog > header h2 { margin: 0; font-size: var(--fs-font-size-xl); }

@@ -30,7 +30,7 @@ export function WorkVersionPage() {
   });
   const busy = take.isPending || withdraw.isPending;
   return <main className="page work-version-page"><QueryState q={version}>{({ work, version: item, reading }) => <>
-    <header className="page-header"><div><h1>{work.title}</h1><p className="page-description">版本 {item.number} · {work.kind === "script" ? `${String(item.acts_count)} 幕定稿记录` : "初始世界设定"} · {new Date(item.created_at).toLocaleString("zh-CN")}</p></div><Link to={`/works/${work.id}`}>全部版本</Link></header>
+    <header className="page-header"><h1 title={work.title}>{work.title}</h1><Link to={`/works/${work.id}`}>全部版本</Link></header><p className="page-description">版本 {item.number} · {work.kind === "script" ? `${String(item.acts_count)} 幕定稿记录` : "初始世界设定"} · {new Date(item.created_at).toLocaleString("zh-CN")}</p>
     <section className="panel work-version-actions" aria-label="版本操作">
       <div className="section-heading"><h2>固定版本</h2><Badge>{item.status === "withdrawn" ? "已撤回" : "已发布"}</Badge></div>
       {item.status === "withdrawn" ? <Banner tone="muted">此版本仍可阅读，已创建的剧本会保留，不能再新取用。</Banner> : <p>{work.kind === "script" ? "取用会创建独立世界和剧本，保留此版本的定稿历史并继续下一幕。" : "取用会创建独立世界和剧本，使用此版本的初始设定开始第一幕。"}</p>}

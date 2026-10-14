@@ -203,3 +203,11 @@ body:has(.app-shell) { --notice-sidebar-width: 222px; }
 @keyframes brand-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes brand-leave { from { opacity: 1; } to { opacity: 0; transform: translateY(-6px); } }
 @media (prefers-reduced-motion: reduce) { .shell-brand *, .mobile-story-brand { animation: none !important; transition: none !important; transform: none !important; filter: none !important; } .brand-story.is-leaving { opacity: 0; } }
+
+/* Keep the mobile application header above the sticky act bar. */
+@media (max-width:760px) {
+  .workspace-bar { position:sticky; top:0; z-index:20; background:var(--fs-color-bg); }
+  .story-world-heading { flex-wrap:nowrap; gap:12px; }
+  .story-world-heading h1 { font-size:24px; white-space:nowrap; }
+  .story-world-heading .fs-select { min-width:0; max-width:150px; }
+}

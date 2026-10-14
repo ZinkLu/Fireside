@@ -14,3 +14,6 @@
 .trace-timeline-parts p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-font-size-sm); }
 .trace-timeline-parts p[data-kind="user-prompt"] { max-height: 120px; overflow-y: auto; }
 .trace-timeline-parts p[data-kind="thinking"] { color: var(--fs-color-muted); border-inline-start: 2px solid var(--fs-color-accent-border); padding-inline-start: 8px; }
+.trace-list .review-item > .section-heading { margin: 0 0 var(--fs-space-3); align-items: flex-start; }
+.trace-list .review-item > .section-heading > div:first-child { min-width: 0; }
+.trace-list .review-item .section-heading .toolbar { margin-bottom: 0; justify-content: flex-end; }

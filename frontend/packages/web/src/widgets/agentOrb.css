@@ -1,5 +1,5 @@
 /* 全局 Agent 悬浮球：右下角常驻，菜单向上展开。 */
-.agent-orb-root { position: fixed; right: 28px; bottom: 24px; z-index: 100; }
+.agent-orb-root { position: fixed; right: 28px; bottom: 24px; z-index: 20; }
 .agent-orb { width: 54px; height: 54px; padding: 0; justify-content: center; border-radius: 50%; background: var(--fs-color-accent); color: var(--fs-color-accent-text); border-color: var(--fs-color-accent); box-shadow: var(--fs-shadow-md); }
 .agent-orb:hover { background: var(--fs-color-accent-hover); }
 .agent-orb[aria-expanded="true"] { transform: rotate(15deg); }

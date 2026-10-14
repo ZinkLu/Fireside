@@ -150,7 +150,7 @@ export function TraceList({
   const [limit, setLimit] = useState(50);
   const q = useAgentTraces(channelId, { limit, seat_id: filters.seatId, run_id: filters.runId, act_id: filters.actId });
   const [open, setOpen] = useState<string | null>(null);
-  return <section className="panel">
+  return <section className="panel trace-list">
     <div className="section-heading"><h2>{heading}</h2><Button loading={q.isFetching} onClick={() => { void q.refetch(); }}>刷新记录</Button></div>
     <div className="toolbar"><Select aria-label="筛选创作角色" value={role} placeholder="所有角色" options={(Object.keys(terms.agentRole) as AgentRole[]).map((r) => ({ value: r, label: terms.agentRole[r] }))} onChange={(r) => { setRole(r); setLimit(50); setOpen(null); }} /></div>
     <QueryState q={q}>{(items) => {

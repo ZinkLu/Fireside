@@ -9,7 +9,7 @@
 | 动作／道具连续性守卫 | `bench --continuity-guard` 使用本幕窗口检测矛盾；确定矛盾最多重写一次，检查器或重写失败时放行。实现位于 `backend/libs/fireside-cli/src/fireside_cli/bench_continuity.py`。尚未作为默认产品推演流程。 |
 | 派生文本失败处理 | `memory.derived_failure: raise\|fallback` 默认 `raise`；选择 `fallback` 时，蒸馏、独白或压缩被拒收／提供方不可用后回退到来源原文。 |
 | 费用归因与预算 | 方向、演员、独白、总结、预热及失败调用使用统一账本；模型覆盖和完整上下文计数纳入预算。回归入口包括 `test_model_attribution.py`、`test_actor_model_budget.py`、`test_agent_trace_usage.py`。 |
-| 演出过程透明化 | 调用记录（`agent_traces`）保存上下文构建记录（`context_json`：区块、token 分布、检索与缓存统计）与消息里的思考片段（`agents.keep_thinking`，缺省开；不进事件与上下文，D-055/D-060）。前端有全局 Agent 悬浮球（D-059）与席位演出记录抽屉展示上下文构建 / 思考 / 工具调用 / 消息往返；非 actor 调用暂不记录上下文构建。 |
+| 演出过程透明化 | 调用记录（`agent_traces`）保存上下文构建记录（`context_json`：区块、token 分布、检索与缓存统计）与消息里的思考片段（`agents.keep_thinking`，缺省开；不进事件与上下文，D-055/D-060）。前端有剧本外 Agent 悬浮球（D-059）、剧本侧栏入口与人物调用记录抽屉展示上下文构建 / 思考 / 工具调用 / 消息往返；非 actor 调用暂不记录上下文构建。 |
 | agent loop 抽象 | 跑工具循环的 harness 是可替换的第二公民（`loop.py` 中立契约：`AgentLoop` / `LoopRequest` / `LoopResult` / `LoopCapture` / `LoopTool`；20-agents.md §3.2）。已提供 pydantic-ai、Claude Agent SDK、Codex、Kimi Code、OpenCode 与 Antigravity 六种实现；Claude / Codex / Antigravity 按 extra 安装，Kimi Code / OpenCode 驱动本机的 2.x 命令行（找不到即视为未安装）。Claude 通过进程内 MCP 绑定角色工具；Codex 经工具桥以 thread 级 stdio MCP 提供角色工具，用量取 thread 累计值、按实际模型与网关目录价格记账，并做了隔离（临时工作目录、关闭内置工具与附加指令、停用用户 MCP、改写模型目录、工具条目兜底中断；20-agents.md §3.2）。Antigravity 经 Google 的 Python SDK 在本进程执行角色工具，内置工具只留 `finish`、系统指令整体替换、运行时数据放回合即删的临时目录；只支持 Gemini API 密钥（`GEMINI_API_KEY` 或 `secrets.yaml`，设置页还没有输入框），按 models.dev 价格估算费用。全局 `agents.loop`、角色模板 `loop` 与 `GET /agent-loops` 已接线；设置页「Agent」分区列出各引擎的就绪状态（内置看文字服务，Claude / Codex 看本机命令行登录（不接收 Fireside 的文本服务密钥），Kimi Code / OpenCode 看命令行版本与本机登录 / 存的密钥，Antigravity 看 Gemini API 密钥），以单选切换全局引擎（`PUT /settings/agent-loop`，存进设置表）；`fireside doctor` 对在用的引擎各报一行 `agent_loop:<name>`。Codex 已做真实冒烟（2026-10-12，本机 ChatGPT 登录、网关无钥匙、`memory.derived_failure: fallback`）：导演 / 演员 / 总结全走 Codex 跑通三幕并定稿导出；冒烟中修复了开跑前经网关解析预算模型（改为 `AgentHost.context_model`）、strict 输出 schema 被拒、网关无模型时派生文本不回退三处。Kimi Code / OpenCode（2026-10-13）经 ACP 驱动，共用 ACP 客户端与工具桥（本机回环端口上的最小 MCP 服务 + 标准库中继，角色工具照常可用），各自隔离：Kimi 用临时 `KIMI_CODE_HOME`（`SYSTEM.md` 替换主提示词、只带模型相关配置、凭据目录以符号链接指回用户目录）、用量读会话 `wire.jsonl`；OpenCode 用临时 `HOME` + 内存数据库 + `OPENCODE_CONFIG_CONTENT` 里全部拒绝只放行工具桥的自定义 agent，带入用户在 OpenCode 存的 API 密钥（只取 key 类型）、用量与费用取自 ACP；两者发给模型的请求都用本地假服务核对过（只有我们的系统指令与工具桥）。真实冒烟：Kimi Code 2.1.1（本机订阅登录）直接调用与经服务跑通一整幕（三席两轮 + 导演 + 总结，285 秒，账本 10 条）；OpenCode 2.0.26 用本机存的 MiniMax 编码套餐密钥直接调用跑通（含工具调用）；网关无密钥；两者都不留临时目录、进程与用户数据。冒烟中修复：转录里的思考条目没剔、代理的 JSON-RPC 错误原样上抛（改为 `E_PROVIDER_REJECTED`）、OpenCode 随包模型目录过期导致默认模型已下线（改为问用户环境的默认并等临时实例刷新目录），并发现 OpenCode 自带的免费服务要 OpenCode 账号登录（不带进隔离环境，没存密钥即不能跑）。已知差距：外部 harness 不经网关的提供方并发限制与超时，`FIRESIDE_MODEL=test` 也不拦截它们；网关无模型时报价 503（界面只是不显示预估）；内心独白与蒸馏仍经网关（无钥匙时只能回退原文，演员没有独白）；Codex 演员没有角色工具（Kimi Code / OpenCode 经工具桥有）；OpenCode 等工具登记用的是「提示词列表请求 + 0.25 秒」的信号，机器极忙时可能某一回合缺工具；Kimi 的用量来自它私有的 `wire.jsonl` 格式；OpenCode 的默认模型若要账号登录就跑不了（设置页提醒在 Agent 设置里指定）；`HarnessSettings`（技能 / 外溢 / 压缩）只对 pydantic-ai 生效；trace 详情的时间线只解析 pydantic-ai 的消息格式，trace 未记录所用 loop 与 Codex 实际选用的型号（账本记为 `codex`）；Claude SDK 未做真实冒烟。 |
 | 演员与总结输出 | 动作参数泄漏、总结占位、明确截断与独白超长具有校验及一次修复；失败不污染派生缓存。格式合法不能保证叙事内容正确。 |
 | 历史与记忆 | 保留幕、作者、事件种类、公开／私下场合及受众；支持来源原文召回、FTS 去重、最终预算计数和输出额度缓存失效。来源可达与内容保真分别验收。 |
@@ -18,6 +18,7 @@
 | 提供方扩展 | 文字／媒体 registry、entry point 发现、冲突及加载失败隔离已实现。离线回归覆盖正式账本路径。 |
 | PDF 与检索 | 可选 PDF 解析、导出及条件装配已接通；检索支持 FTS/BM25、sqlite-vec KNN 与进程内回退。PDF 仍依赖原生库及字体，需在目标环境检查。 |
 | 实时恢复与身份隔离 | 回滚墓碑、迟到事件、旧 HTTP 快照、跨 run 终态与视角查询／媒体缓存隔离已实现。任意并发组合仍需补充验证。 |
+| 剧本外壳与舞台（D-068） | 剧本侧栏、品牌变换、全局颜色/背景约 700ms 渐变、单幕阅读、底部创作栏、按需人物面板和顶部通知已实现。手机使用抽屉与测量创作栏高度；减少动态效果时即时切换；接口与权限契约不变。路由三宽截图、几何/键盘/焦点与 5000 条事件过渡回归入口见 [12](../20-frontend/12-story-shell-and-stage.md) §8–§9。世界主题和剧场侧栏仍不在范围。 |
 | 长篇界面 | 六幕窗口、可变高度虚拟化、跟随、批处理及轨道折叠／焦点／方向键导航已实现。规模检查不替代各终端性能验证。 |
 | 角色与访客 | 作者／角色范围、直接私聊、刷新恢复、画像／档案入口和剧场记忆分页已有实现与浏览器回归。 |
 | 媒体 | 上传进度、共享 LRU、权限清库、缩略图、声音播放及缺失音频时长探测已实现；MP3 拼接和可变码率具有回归。 |
@@ -39,7 +40,6 @@
 
 ## 工程与产品待办
 
-- [剧本外壳与舞台重设计](../20-frontend/12-story-shell-and-stage.md)（D-068，2026-10-14 评审）：剧本侧栏与品牌位变形、故事主题全局渐变、舞台幕栏 / 单幕稿纸 / 创作坞 / 人物面板、浮层提示与连接状态均未实现；当前仍是剧本顶栏、只有稿纸套用主题、连接中断用行内横幅。分期与验收见该文档 §7–§8。
 - [待决问题](05-open-questions.md)：通用长任务的跨重启查询／恢复、许可证、发行渠道与交互默认值。已有 run／生成／导入导出恢复不等于通用 TaskRunner 已持久化。
 - 资源生命周期：SQLite 备份／迁移连接、导出下载流和测试夹具的关闭告警；JUnit 报告格式兼容问题与资源泄漏分别处理。
 - [前端测试策略](../20-frontend/07-testing.md)：实时连接协议／心跳、非法载荷、快速视角切换、关键操作失败路径、随机树与可访问性覆盖。

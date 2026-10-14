@@ -1,15 +1,13 @@
 import { actDepthLabel, canSee, terms } from "@fireside/domain";
 import { Button, Select, Tabs, Collapsible } from "@fireside/ui";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import type { Suspension } from "@fireside/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { useChannel } from "../entities/channel";
-import { useWorld } from "../entities/world";
 import { useClient } from "../shared/api/client";
 import { useWorldStream } from "../shared/api/realtime";
 import { useStageModel } from "../entities/stage";
 import { useChannelScope } from "../shared/view/channelScope";
-import { Icon } from "../shared/ui/Icon";
 import { FactsPanel } from "../widgets/FactsPanel";
 import { GraphPanel } from "../widgets/GraphPanel";
 import { EntitiesPanel } from "../widgets/EntitiesPanel";
@@ -39,7 +37,6 @@ export function ChannelWorldPage() {
   const [params, setParams] = useSearchParams();
   const channelQuery = useChannel(channelId);
   const channel = channelQuery.data;
-  const world = useWorld(channel?.world_id);
   const { branchId, branch, timeline, screen } = useStageModel();
   const isAuthor = canSee(viewMode, "secretFacts");
   const tab = TABS.find((t) => t.key === params.get("tab"))?.key ?? "entities";
@@ -53,11 +50,10 @@ export function ChannelWorldPage() {
     ? { layer: "world", channel: channelId }
     : { effective: "true", branch: branchId, channel: channelId, ...(layer === "channel" ? { layer: "channel" } : {}) };
   return <main className="world-page wiki-page">
-    <h1 className="sr-only">{isAuthor ? STORY_MODULES.world.label : "我所知"}</h1>
-    <section className="wiki-context" aria-label={`设定来源与${terms.branch}`}>
-      <div className="wiki-context-main"><div><div className="wiki-context-path"><span>所属世界</span>{isAuthor ? <Link to={`/worlds/${channel.world_id}`}>{world.data?.name ?? "世界"}<Icon name="chevron" size={13} /></Link> : <strong>{world.data?.name ?? "世界"}</strong>}</div><p>{isAuthor ? `故事产生的设定与事件按当前${terms.branch}查看。` : "仅显示当前角色知道的档案、设定与亲历事件。"}</p></div></div>
-      {isAuthor && timeline.data ? <label className="wiki-branch-control"><span>{terms.branch}</span><Select aria-label={`当前${terms.branch}`} value={branchId} options={timeline.data.branches.map((b) => ({ value: b.id, label: `${b.name}${b.id === timeline.data.canon_branch_id && b.name !== "正传" ? " · 正传" : ""}` }))} onChange={(id) => { updateParam("branch", id); }} /></label> : null}
-    </section>
+    <header className="page-header story-world-heading">
+      <h1>{isAuthor ? STORY_MODULES.world.label : "我所知"}</h1>
+      {isAuthor && timeline.data ? <Select aria-label={`当前${terms.branch}`} value={branchId} options={timeline.data.branches.map(b => ({ value: b.id, label: `${b.name}${b.id === timeline.data.canon_branch_id && b.name !== "正传" ? " · 正传" : ""}` }))} onChange={id => { updateParam("branch", id); }} /> : null}
+    </header>
     <Tabs<Tab> value={tab} onChange={(t) => { updateParam("tab", t); }} items={TABS.map((t) => !isAuthor && t.key === "facts" ? { ...t, label: "已知设定" } : t)}>
       {tab === "entities" ? <EntitiesPanel key={scopeKey} worldId={channel.world_id} editable={false} branchId={branchId} channelId={channelId} asSeat={asSeat} layer="channel" /> : null}
       {tab === "facts" ? <>

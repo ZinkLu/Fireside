@@ -1,4 +1,18 @@
-import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
+
+async function expectClearControls(page: Page) {
+  const overlaps = await page.locator(".notice").evaluateAll(notices => {
+    const controls = [...document.querySelectorAll(".act-bar-actions button, .stage-dock, .agent-orb")];
+    return notices.flatMap(notice => {
+      const a = notice.getBoundingClientRect();
+      return controls.filter(control => {
+        const b = control.getBoundingClientRect();
+        return b.width > 0 && b.height > 0 && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+      }).map(control => control.className);
+    });
+  });
+  expect(overlaps).toEqual([]);
+}
 
 test("connection notices delay, replace in place, pause on focus and never move the document", async ({ page, request }, testInfo) => {
   const result = await request.post("/api/v1/samples/gray-harbor/install?fresh=true");
@@ -43,6 +57,7 @@ test("connection notices delay, replace in place, pause on focus and never move 
       expect(rect!.height).toBeLessThan(110);
       expect(rect!.x).toBeGreaterThanOrEqual(12);
       expect(rect!.x + rect!.width).toBeLessThanOrEqual(width - 12);
+      await expectClearControls(page);
     }
   }
   // Focus prevents the two-second recovery message from expiring.
@@ -56,4 +71,42 @@ test("connection notices delay, replace in place, pause on focus and never move 
   await expect(notice).toBeVisible();
   await page.locator("#workspace").focus();
   await expect(notice).toHaveCount(0, { timeout: 3000 });
+});
+
+test("notices deduplicate, keep at most three and pause expiry while hovered", async ({ page, request, isMobile }) => {
+  test.skip(isMobile, "Hover is checked with a pointer; focus and touch layout are covered above.");
+  const installed = await request.post("/api/v1/samples/gray-harbor/install?fresh=true");
+  const { channel_id: channelId, act_id: actId } = await installed.json() as { channel_id: string; act_id: string };
+  let code = "E_VALIDATION";
+  await page.route(`**/acts/${actId}/runs`, route => route.fulfill({ status: 400, json: { code } }));
+  await page.goto(`/channels/${channelId}`);
+  const run = page.getByRole("button", { name: /^继续推演/ });
+  const notices = page.locator(".notice");
+  const fail = async (next: string) => {
+    code = next;
+    const response = page.waitForResponse(r => r.url().endsWith(`/acts/${actId}/runs`) && r.status() === 400);
+    await run.click();
+    await response;
+    await expect(run).toBeEnabled();
+  };
+  await fail(code);
+  await expect(notices).toHaveCount(1);
+  await fail(code);
+  await expect(notices).toHaveCount(1);
+  for (const next of ["E_NOT_FOUND", "E_RUN_ACTIVE", "E_BUDGET_EXCEEDED"]) await fail(next);
+  await expect(notices).toHaveCount(3);
+  await expect(notices.filter({ hasText: "填写的内容不合格式" })).toHaveCount(0);
+  await expect(notices.last()).toHaveAttribute("role", "alert");
+  await expectClearControls(page);
+  // Keep the same stack when leaving the story and verify the library orb is clear.
+  await page.getByRole("link", { name: "返回首页", exact: true }).click();
+  await expect(page.locator(".agent-orb-root.is-floating")).toBeVisible();
+  await expectClearControls(page);
+  const retained = notices.filter({ hasText: "已达花费上限" });
+  await retained.hover();
+  await page.waitForTimeout(8300);
+  await expect(notices).toHaveCount(1);
+  await expect(retained).toBeVisible();
+  await page.mouse.move(0, 0);
+  await expect(notices).toHaveCount(0, { timeout: 9000 });
 });

@@ -88,7 +88,7 @@ export function StagePage() {
             ? <DriverTray key={full.act.id} detail={full} seats={seats} nameOf={nameOf} screenSubIds={subIds} />
             : <QueryState q={detailQ} loading="正在准备创作…">{() => null}</QueryState>
             : model.branchId ? <OpenActForm key={`${model.branchId}:${selectedActId ?? "empty"}`} branchId={model.branchId} seats={seats} nameOf={nameOf} defaultExpanded={model.screen.data.acts.length === 0} /> : null
-            : selectedActId ? <QueryState q={detailQ} loading="正在加载席位…">{record => <HandTray key={record.act.id} detail={record} seats={seats} nameOf={nameOf} />}</QueryState> : <HandTray detail={undefined} seats={seats} nameOf={nameOf} />}
+            : selectedActId ? <QueryState q={detailQ} loading="正在加载席位…">{record => <HandTray embedded key={record.act.id} detail={record} seats={seats} nameOf={nameOf} />}</QueryState> : <HandTray embedded detail={undefined} seats={seats} nameOf={nameOf} />}
         </StageDock> : null}
       </div>
       {wide && contextOpen ? <aside className="stage-characters" id={contextId} aria-label="人物与本幕记录"><div className="section-heading"><h2>人物</h2><Button aria-label="关闭人物面板" onClick={() => { showCharacters(false); }}>×</Button></div>{panelContent}</aside> : null}

@@ -13,5 +13,5 @@ export function StageDock({ children, isAuthor }: { children: ReactNode; isAutho
     update();
     return () => { observer.disconnect(); page.style.removeProperty("--stage-dock-height"); };
   }, []);
-  return <section ref={root} className="stage-dock" aria-label={isAuthor ? "创作" : "角色行动"}>{children}</section>;
+  return <section ref={root} className="stage-dock" aria-label={isAuthor ? "创作" : "出手"}>{children}</section>;
 }

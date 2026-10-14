@@ -53,6 +53,8 @@ FORBIDDEN_TERMS: tuple[str, ...] = (
 
 
 RETIRED_TERMS: dict[str, str] = {
+    "方向与工具": "本幕工具",
+    "席位与演绎": "人物操作",
     "钥匙": "API 密钥",
     "画与音": "图像与音频",
     "音与画": "图像与音频",

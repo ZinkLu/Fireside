@@ -83,7 +83,7 @@
 | Agent 模板 | 每个 Agent 的全局配置：引擎、模型、系统提示词、缺省工具、技能与上下文管理 | `AgentTemplate` |
 | Agent 档案 | 一部剧本里某个 Agent 怎么演：世界观、口吻、额外要求与模型、工具覆盖；留空跟 Agent 模板（不同于世界里人物的「角色档案」） | `AgentProfile` |
 | 席位与 Agent · 席位 / 辅助 Agent | 剧本设置里席位与 Agent 档案的合并视图：席位 = 驱动席与人物席位，辅助 Agent = 不占席位的 Agent | 前端 `CastSection` |
-| 调用记录 | Agent trace | `AgentTrace`（剧本顶栏「调用记录」、席位卡「调用记录」抽屉） |
+| 调用记录 | Agent trace | `AgentTrace`（剧本侧栏「调用记录」、人物操作中的调用记录抽屉） |
 | 演员 / 幕前指令 / 旁白 / 幕总结 / 方向助手 / 驱动席 / 创作助手 | Agent 的职责名（actor / director / narrator / summarizer / direction_assistant / driver / authoring_assistant）；写幕前指令的 Agent 不叫「导演」，「导演」是编剧写法下驱动席的称呼 | `AgentRole` · `terms.agentRole` |
 | 本地模型 | OpenAI 兼容本地端点 | `OpenAICompatibleAdapter` |
 | 约 ¥x | 报价 | `Quote` |
@@ -100,6 +100,15 @@
 | 由我扮演 / 交给 Agent | 占据者切换 | `Seat.occupant` |
 | 空席 · 创建邀请链接 | 邀请 | `Invite` |
 | 剧场 | 玩家界面 | `pages/theatre` |
+| 幕目录 | 剧本侧栏中的幕索引 | `ActIndex` |
+| 本幕操作 | 播放之外的幕级阅读/配音操作 | `ActBar` · `Menu` |
+| 本幕工具 | 方向、提醒、旁白、私下对话、重推或弃掉 | `ActToolsDrawer` |
+| 人物 / 人物操作 | 人物面板入口 / 当前人物的可用操作 | `CharacterInspector` · `Menu` |
+| 上一幕 / 下一幕 | 相邻幕翻页 | `ActPager` |
+| 写下一幕的方向… | 下一幕输入入口 | `OpenActForm` |
+| 返回首页 | 剧本品牌位返回入口 | `ShellBrand` |
+| 已重新连接 / 刷新页面 / 关闭提示 | 连接与通知操作 | `NoticeProvider` |
+
 
 ## 7. 界面禁用词（测试 V-8a 的词表）
 
@@ -121,6 +130,8 @@ prompt, token（"字符"可用于用量展示）, context, LLM, 模型（允许�
 
 | 弃用 | 改用 | 原因 |
 |---|---|---|
+| 方向与工具 | 本幕工具 | 幕内次要操作统一进入抽屉 |
+| 席位与演绎 | 人物操作 | 人物操作统一进入菜单 |
 | 钥匙 | API 密钥 | 配置项用通用术语 |
 | 画与音 | 图像与音频 | 文学化，不直白 |
 | 音与画 | 图像与音频 | 同上 |

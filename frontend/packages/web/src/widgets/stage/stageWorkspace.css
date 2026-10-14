@@ -53,7 +53,7 @@
 .act-bar-actions { display:flex; align-items:center; flex-shrink:0; gap:4px; }
 .act-bar-actions > button { min-height:36px; font-size:var(--fs-font-size-sm); padding-inline:10px; }
 .stage-page .script-paper { border:0; border-radius:0; box-shadow:none; min-height:240px; padding:12px clamp(12px,4vw,56px) 28px; background:transparent; }
-.stage-page .script-paper-empty { flex:1; }
+.stage-page .script-paper-empty { flex:1; justify-content:flex-start; padding-top:var(--fs-space-7); }
 .stage-page .script-act { scroll-margin-top:56px; }
 .stage-page .script-act-header { padding:0; margin:0 0 8px; border:0; }
 .stage-page .script-act-header h2 { display:block; font-size:clamp(1.5rem,2.3vw,2rem); line-height:1.35; }

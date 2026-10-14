@@ -106,11 +106,11 @@ export function ChannelExportPage() {
   const { channelId } = useChannelScope();
   const channel = useChannel(channelId);
   const timeline = useTimeline();
-  return <main className="page export-page"><header className="page-header"><div><h1>{STORY_MODULES.export.label}</h1><p className="page-description">{STORY_MODULES.export.description}</p></div><Link to={storyPath(channelId, "stage")}>返回{STORY_MODULES.stage.label}</Link></header><QueryState q={channel}>{(ch) => <QueryState q={timeline}>{(tl) => <div className="stack"><ExportForm worldId={ch.world_id} branches={tl.branches} defaultBranch={tl.canon_branch_id} allowScript /><PublishWork worldId={ch.world_id} title={ch.title} branches={tl.branches} acts={tl.acts} defaultBranch={tl.canon_branch_id} allowScript /></div>}</QueryState>}</QueryState></main>;
+  return <main className="page export-page"><header className="page-header"><h1>{STORY_MODULES.export.label}</h1><Link to={storyPath(channelId, "stage")}>返回{STORY_MODULES.stage.label}</Link></header><p className="page-description">{STORY_MODULES.export.description}</p><QueryState q={channel}>{(ch) => <QueryState q={timeline}>{(tl) => <div className="stack"><ExportForm worldId={ch.world_id} branches={tl.branches} defaultBranch={tl.canon_branch_id} allowScript /><PublishWork worldId={ch.world_id} title={ch.title} branches={tl.branches} acts={tl.acts} defaultBranch={tl.canon_branch_id} allowScript /></div>}</QueryState>}</QueryState></main>;
 }
 
 export function WorldExportPage() {
   const { worldId = "" } = useParams();
   const world = useWorld(worldId);
-  return <main className="page export-page"><header className="page-header"><div><h1>{WORLD_EXPORT_PAGE.label}</h1><p className="page-description">{WORLD_EXPORT_PAGE.description}</p></div><Link to={`/worlds/${worldId}`}>返回世界</Link></header><QueryState q={world}>{(w) => <div className="stack"><ExportForm worldId={worldId} branches={[]} allowScript={false} /><PublishWork worldId={worldId} title={w.name} /></div>}</QueryState></main>;
+  return <main className="page export-page"><header className="page-header"><h1>{WORLD_EXPORT_PAGE.label}</h1><Link to={`/worlds/${worldId}`}>返回世界</Link></header><p className="page-description">{WORLD_EXPORT_PAGE.description}</p><QueryState q={world}>{(w) => <div className="stack"><ExportForm worldId={worldId} branches={[]} allowScript={false} /><PublishWork worldId={worldId} title={w.name} /></div>}</QueryState></main>;
 }

@@ -1,5 +1,5 @@
-import { Banner, Button, Dialog, Field, Tabs, TextArea, TextInput } from "@fireside/ui";
-import { useId, useState } from "react";
+import { Banner, Button, Dialog, Field, Menu, Tabs, TextArea, TextInput } from "@fireside/ui";
+import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useEntities, useWorld } from "../entities/world";
 import { useChannels } from "../entities/channel";
@@ -32,8 +32,6 @@ function WorldHeader({ worldId }: { worldId: string }) {
   const c = useClient();
   const nav = useNavigate();
   const q = useWorld(worldId);
-  const actionsId = useId();
-  const [actionsOpen, setActionsOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [name, setName] = useState("");
@@ -46,12 +44,13 @@ function WorldHeader({ worldId }: { worldId: string }) {
   return <QueryState q={q}>{(w) => <>
     <header className="page-header world-page-heading">
       <h1 title={w.name}>{w.name}</h1>
-      <Button className="world-actions-toggle button-ghost" aria-expanded={actionsOpen} aria-controls={actionsId} onClick={() => { setActionsOpen(!actionsOpen); }}>世界操作<Icon name="chevron" size={14} /></Button>
-      <div id={actionsId} className={`world-page-actions${actionsOpen ? " is-open" : ""}`}>
-        <Button className="button-ghost" onClick={() => { setActionsOpen(false); save.reset(); setName(w.name); setDesc(w.description ?? ""); setEditing(true); }}>编辑世界</Button>
-        <Link className="button button-ghost" to={`/import?into=${w.id}`}><Icon name="upload" size={16} />{APP_MODULES.import.label}</Link>
-        <Link className="button button-ghost" to={`/worlds/${w.id}/export`}>{WORLD_EXPORT_PAGE.label}</Link>
+      <div className="world-page-actions">
         <Link className="button button-primary" to={`/?new=1&world=${w.id}`}><Icon name="plus" size={16} />新建剧本</Link>
+        <Menu label="世界操作" items={[
+          { key: "edit", label: "编辑世界", onSelect: () => { save.reset(); setName(w.name); setDesc(w.description ?? ""); setEditing(true); } },
+          { key: "import", label: APP_MODULES.import.label, onSelect: () => { void nav(`/import?into=${w.id}`); } },
+          { key: "export", label: WORLD_EXPORT_PAGE.label, onSelect: () => { void nav(`/worlds/${w.id}/export`); } },
+        ]} />
       </div>
     </header>
     <Dialog open={editing} onClose={() => { if (!save.isPending) setEditing(false); }} title="编辑世界" footer={<div className="toolbar"><Button className="button-danger" disabled={save.isPending} onClick={() => { del.reset(); setEditing(false); setDeleting(true); }}>删除世界</Button><Button className="button-primary" disabled={!name.trim()} loading={save.isPending} onClick={() => { save.mutate(); }}>保存修改</Button></div>}>

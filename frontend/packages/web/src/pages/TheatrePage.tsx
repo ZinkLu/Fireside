@@ -19,7 +19,7 @@ import "../widgets/stage/creative.css";
 export function TheatrePage() {
   const { channelId, viewMode, asSeat } = useChannelScope();
   const { seats, nameOf, seatName } = useSeatNames(channelId);
-  const { enter, exit, entering, busy } = useSwitchView(channelId);
+  const { enter, entering, busy } = useSwitchView(channelId);
   const model = useStageModel();
   const detailQ = useActDetail(viewMode.kind === "seat" ? model.currentActId : null);
   const seatsQ = useSeats();
@@ -44,8 +44,7 @@ export function TheatrePage() {
     <main className="creative-page theatre-page theatre-playing">
       <ViewIndicator channelId={channelId} />
       <header className="page-header">
-        <div><h1>{characterName}</h1><p className="page-description">仅显示当前角色可见的信息。</p></div><div className="toolbar"><Button onClick={() => { setKnowOpen(!knowOpen); }}>我所知</Button>
-        {!viewMode.locked ? <Button loading={busy} onClick={() => void exit()}>回到作者视角</Button> : null}</div>
+        <h1 title={characterName}>{characterName}</h1><Button onClick={() => { setKnowOpen(!knowOpen); }}>我所知</Button>
       </header>
       <ScenePlate actId={model.currentActId} />
       {model.screen.hasMore ? <Button loading={model.screen.loadingOlder} onClick={model.screen.loadOlder}>加载更早的幕</Button> : null}

@@ -1,8 +1,8 @@
-# 12 · 剧本外壳、故事主题过渡与舞台（目标，D-068）
+# 12 · 剧本外壳、故事主题过渡与舞台（D-068）
 
 | | |
 |---|---|
-| **状态** | 目标 / 待实现。2026-10-14 用户评审后定稿；实现前以 [05](05-screens.md) §3、[11](11-information-architecture.md) §2.2、[08](08-story-themes.md) §5 描述的现状为准 |
+| **状态** | 已实现；§8 保留为回归验收。实现说明已同步 [05](05-screens.md) §3、[11](11-information-architecture.md) §2.2、[08](08-story-themes.md) §5 |
 | **决策** | [D-068](../40-delivery/04-decisions.md)：剧本内用「剧本侧栏」；故事主题的颜色作用到整个界面并渐变过渡；舞台只留正文与一个主操作；瞬时状态一律浮层提示 |
 | **取代** | 11 §2.2「剧本顶栏」；05 §3 的舞台布局（含工作区未提交的三栏方案：左幕目录 / 中稿纸 / 右人物检查）；08 §2「应用控件保持稳定」中关于颜色的部分 |
 | **不改** | API、权限（`canSee`）、查询键、实时消息、模块登记表里的名称；纯前端改动，`check:api` 不应有差异 |
@@ -307,6 +307,8 @@
 - 无障碍：容器 `role="region" aria-label="通知"`；info / success 用 `role="status"`，warning / danger 用 `role="alert"`。
 - `useAction` 的 `successText` 用 success 语气，失败用 danger（现在两者都走 info / danger）。
 
+舞台手机提示放在幕栏下方（top: 116px），避免与幕栏按钮重叠；其他手机页面仍在应用顶栏下方 8px。浮层不参与文档布局。
+
 ### 5.2 连接状态
 
 `StreamBinder` 不再返回横幅，改为调用提示：
@@ -347,13 +349,19 @@
 | `app/ChannelLayout.tsx` | 连接状态是行内横幅 | §5.2 |
 | `widgets/ViewBanner.tsx` | 角色视图整宽吸顶横幅 | §2.3 视角标记 |
 | 剧本内全部子页（手机） | 模块页签横向截断 | 进侧栏抽屉 |
-| `pages/ImportPage.tsx` | 运行中提示用整块 info 横幅 | 改成任务面板内的一行进度（低优先级） |
+| `pages/ImportPage.tsx` | 运行中提示用整块 info 横幅 | 已改成任务面板内的一行进度 |
+| 世界与设定 | 删除旧顶栏后缺少可见页面标题、重复所属世界信息占据抬头 | 可见标题 + 故事线选择；世界入口留在侧栏品牌位 |
+| 世界页 | 抬头并列四项操作，窄屏展开会推开内容 | 新建剧本 + 世界操作菜单 |
+| 全局浮层 | 原对话框与悬浮球层级高于通知；手机幕栏吸附后顶栏会滚走 | 对话框 40、悬浮球 20；手机顶栏吸附于顶部 |
+| 窄屏抬头 | 故事线、对比、诊断、作品库、版本、剧场等抬头强制换行，说明文字挤占操作行 | 标题与操作保持一行，说明单独放在抬头下；长标题省略并保留完整标题提示 |
+| 调用记录与对比 | 记录卡继承分区标题的大上边距；两条线选择纵向堆叠 | 记录标题清除额外上边距；手机双列选择，首屏显示比较结果 |
+| 空舞台与剧场 | 空稿纸的说明被垂直居中到手机下半屏；剧场重复回作者入口 | 空态说明置于稿纸上部；回作者只保留在视角标记旁 |
 
-其余页面按 [09](09-ui-audit.md) §2 的路由表逐页截图检查（桌面 1440×900、1100×800，手机 390×844），套用上面六条规则，把发现补进本表再处理。**剧本内子页在剧本顶栏删除后必须逐页复查抬头**：世界与设定、故事线、对比故事线、故事诊断、调用记录、导出与发布、剧本设置、剧场。
+其余页面按 [09](09-ui-audit.md) §2 的路由表逐页截图检查（桌面 1440×900、1100×800，手机 390×844），套用上面六条规则，把发现补进本表再处理。`route-audit.spec.ts` 保存本表全部路由的三种宽度截图和几何记录。**剧本内子页必须逐页复查抬头**：世界与设定、故事线、对比故事线、故事诊断、调用记录、导出与发布、剧本设置、剧场。
 
-## 7. 实施分期（交给实施者）
+## 7. 实施分期
 
-基线：工作区有上一轮未提交的舞台与首页改动（`CharacterInspector`、`stageWorkspace.css`、`LibraryCover`、`library.css`、`section-nav.css`、`e2e/library-stage.spec.ts` 等）。先由用户决定提交或另存，再在干净基线上按阶段实施。每个阶段单独提交，便于审查。
+基线已先行提交保存，A–E 按下表分别提交。各阶段提交前运行前端静态检查、单元测试及相关浏览器回归。
 
 | 阶段 | 内容 | 主要文件 |
 |---|---|---|
@@ -396,7 +404,7 @@
 
 - `shared/modules.test.mjs`：「导航外壳从登记表取名」的文件清单把 `widgets/ChannelTopBar.tsx` 换成 `widgets/StorySidebar.tsx`；「剧本内的每个子页都在剧本顶栏里有位置」改称剧本侧栏，断言不变。
 - 要改的 e2e：`navigation.spec.ts`（剧本导航从「剧本内导航」顶栏改到侧栏「剧本导航」）、`creative-flow.spec.ts`（写下一幕 / 开幕 / 推演 / 定稿走创作坞与本幕工具）、`access-scale.spec.ts`（出手托盘、角色视图横幅；已知不稳定用例的处理见该用例的历史说明，先与干净基线对比）、`library-stage.spec.ts`（幕目录与人物检查的新位置）、`publications.spec.ts`、`agent-orb.spec.ts`（剧本内不显示悬浮球）、`assistant-conversation.spec.ts`。
-- 新增 e2e：`theme-transition.spec.ts`（AC-THEME-01/02/04/05）、`notices.spec.ts`（AC-NOTICE-01..03；用 `page.routeWebSocket(/\/api\/v1\/ws$/, …)` 断开与恢复）、`stage-layout.spec.ts`（AC-STAGE-01..06 与 AC-SHELL-01..04，用几何断言，不依赖截图比对）。
+- 新增 e2e：`theme-transition.spec.ts`（AC-THEME-01/02/04/05）、`notices.spec.ts`（AC-NOTICE-01..03；用 `page.routeWebSocket(/\/api\/v1\/ws$/, …)` 断开与恢复）、`stage-acceptance.spec.ts`（AC-STAGE-01..06，用几何断言，不依赖截图比对）、`stage-layout.spec.ts`（AC-SHELL-01..04）与 `route-audit.spec.ts`（全路由和舞台状态三种宽度的截图与几何记录）。
 - `theme.test.mjs` 新增：`storyChromeSpec` 只替换颜色与背景；`surfaceThemeVariables` 只含字体 / 间距 / 圆角 / 密度键；三种背景都产出同一个 `--fs-background-image` 字符串；`THEME_TRANSITION_TOKENS` 与 `tokens.css` 里的 `@property` 一一对应；对比度检查仍覆盖背景起止色。
 - 新界面文案（本幕工具、本幕操作、人物操作、幕目录、返回首页、已重新连接、刷新页面、关闭提示、上一幕 / 下一幕、写下一幕的方向…）先对照 [06-glossary](../00-foundation/06-glossary.md) §1–§7。改名或新增的说法按 11 §4 登记。
 

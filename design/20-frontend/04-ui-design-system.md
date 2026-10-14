@@ -13,19 +13,19 @@
 
 `--ty-*`、`--accent` 等历史名由 renderer 作为兼容别名生成。旧 `--fs-p-* / --fs-s-* / --fs-c-*` 草图、六份 study/atlas/theatre 映射和 ui.ThemeRoot 已不作为现行实现要求。故事主题不会改变信息架构或角色权限；剧场没有独立强制 data-direction 模式。
 
-个人浅色/深色/跟随系统通过 preferences 保存；故事有独立主题快照、预览与 revision 冲突处理。组件不能执行主题内 CSS/HTML/URL；预览作用域与页面主题隔离。页面几何尺寸、响应断点不属于 ThemeSpec。稿纸与操作区仍应有清晰阅读层次，不靠附加宣传文案制造区别。
+故事内颜色和背景由根元素统一渐变约 700ms，字体、间距和圆角仅作用于阅读面；减少动态效果时立即切换。个人浅色/深色/跟随系统通过 preferences 保存；故事有独立主题快照、预览与 revision 冲突处理。组件不能执行主题内 CSS/HTML/URL；预览作用域与页面主题隔离。页面几何尺寸、响应断点不属于 ThemeSpec。稿纸与操作区仍应有清晰阅读层次，不靠附加宣传文案制造区别。
 
 ## 2. 当前组件出口
 
 `packages/ui/src/index.ts` 是出口；实现位于 components，公共样式位于 styles。当前组件包括：
 
-- Button、Dialog、Drawer、Collapsible、Tabs、Toggle、Field、Banner、Badge、Table/List。
+- Button、Dialog、Drawer、Menu、Collapsible、Tabs、Toggle、Field、Banner、Badge、Table/List。
 - TextInput、TextArea、NumberInput（经输入封装使用）、Select、Combobox、MultiCheck、Checkbox、RadioGroup、FilePicker、ColorInput、RangeInput、AudioPlayer。
 - Narration、Speech、Action、InnerThought、StageCue、PrivateInset。
 
 没有已导出的 TwoPlaneLayout、Tray、Rail、Page、Stack/Inline、TrackCanvas、FoldedRange、Stamp、Toast、Skeleton 或独立 Popover 公共 API。通知和确认在 Web 的 NoticeProvider/ConfirmationProvider，骨架在 QueryState，轨道图在 LinesPage。不要按早期 props 草图调用不存在的组件。
 
-目标（D-068，待实现）：通知升级为顶部居中、带 key / 语气 / 操作的浮层提示，连接状态与视角说明不再用行内横幅；`@fireside/ui` 新增 `Menu`；舞台布局见 [12](12-story-shell-and-stage.md) §4–§5。
+通知由 NoticeProvider 在顶部居中显示，支持 key 原位替换、语气、操作、最多三条及悬停/聚焦暂停。连接状态与视角说明使用浮层提示，持久角色身份用紧凑标记。`Menu` 复用选择器的 top-layer 定位，提供方向键、Home/End、Esc、文字跳转和焦点归还。规则见 [12](12-story-shell-and-stage.md) §4–§5（D-068）。
 
 Web 的 `shared/ui` 收纳跨页面复用的组合：页面级搜索用 SearchField，设置类分类导航用 SectionNav，离开应用的链接用 ExternalLink，删除/撤回类确认用 ConfirmButton 的 `danger`。新页面优先复用这些组合，不再手写相同结构。
 
@@ -44,15 +44,17 @@ Web 的 `shared/ui` 收纳跨页面复用的组合：页面级搜索用 SearchFi
 
 `StudyPage` 用不同的内容形状区分入口：剧本为带书脊、页缘与进度的书册，世界为带折角、简介与统计的设定文档。`LibraryCover` 复用现有封面绑定和身份媒体请求，接近视口后才加载；缺图或加载失败保留书册/文档标记。标题使用叙事字体，操作与摘要使用界面字体，颜色仍取语义变量。手机书册为两列，文档为单列。
 
-舞台宽屏作者视图由左侧幕目录、中间单列稿纸和可收起的右侧 `CharacterInspector` 组成。中等宽度的人物检查移到稿纸下方；手机把左目录换成场次选择，人物检查按需展开，草稿推演操作固定在底部。舞台的稿纸去掉外框、阴影和大幅居中缩进，保留正文与操作区的阅读层次。
+舞台由剧本侧栏、48px 吸附幕栏、单幕稿纸和底部创作栏组成。幕目录经 portal 放进应用侧栏，StagePage 只持有一份分页模型。人物面板默认收起，开合按标签页记忆；≥1280px 时是右侧 320px 列，更窄时用 Drawer。人物与伏笔分为两个页签；从人物名打开时选中对应席位，关闭后归还焦点。
 
-当前稿纸 widget 在 `web/src/widgets/stage/ScriptPaper.tsx`，由 ui 的 Narration/Speech/Action/InnerThought/StageCue/PrivateInset 排版。以幕分块，当前或指定幕展开，其他幕可折叠；每条事件提供事件详情深链，携带 branch/act/event。舞台中的台词与内心独白人物名可打开对应幕、对应人物的检查区。
+稿纸 widget 位于 `web/src/widgets/stage/ScriptPaper.tsx`，由 ui 的 Narration/Speech/Action/InnerThought/StageCue/PrivateInset 排版。舞台用 `single-act`，只渲染所选幕；剧场保留 `all-acts` 的折叠行为。幕末提供相邻幕翻页，上一幕未加载时先取旧页。事件详情由「本幕操作」开启，携带 branch/act/event 深链。
 
-ScenePlate 通过 slots 查询显示场景图、封面、配乐和环境音；无挂载不占位，声音由用户播放。角色媒体沿用带身份/视角的请求与共享媒体缓存。人物画像显示在 Wiki，真人 HandTray 也提供当前席位的可见画像和档案链接。
+ScenePlate 在舞台把场景图放在幕首上方，配乐和环境音放在场景行下，封面只用于书册；剧场保留原场景/封面的折叠展示。无挂载不占位，声音仍由用户播放。逐句配音控件绝对定位，桌面随悬停或聚焦显示，触屏轻点正文显示；播放中、生成中及失败常显，文字不重排。
 
-`CharacterInspector` 显示人物简介、在场状态、演绎身份与本幕内心独白；独白只从当前视角已经取得的本幕事件筛选。作者的调用记录抽屉由组件内的 Drawer 与 `TraceList` 组成，同时按 `act_id`、`seat_id` 过滤，打开后才查询。换人操作收在「席位与演绎」中；角色视角不渲染调用记录与换人管理入口。
+CharacterInspector 的独白仅从当前视角已经取得的本幕事件筛选。「人物操作」提供调用记录、换人演绎及管理入口，作者调用记录仍按 act_id 与 seat_id 过滤、打开后才查询；角色视角只提供允许的操作，档案链接从出手托盘移至人物卡。
 
-稿纸每页读取 6 幕，旧幕收起时卸载内容；超过 200 条的事件列表由 VirtualEvents 按测量高度窗口渲染。页面与窗口均支持跟随最新、手动上滚暂停和返回最新；指定幕深链保留定位。独立 polite 计数区每 2 秒最多播报一次，正文不设置整段 aria-live。5000 条事件与播报回归的范围见 [07](07-testing.md)。
+底部创作栏根据状态只突出一个主操作：开幕、继续推演、定稿、停止或出手。「本幕工具」抽屉平铺方向、提醒、旁白、私下对话与重推/弃掉五节，手机另有本幕进度。危险操作须确认。手机用 ResizeObserver 测得创作栏高度，为稿纸留出底部空间。
+
+每页仍读取 6 幕，超过 200 条的事件由 VirtualEvents 按测量高度窗口渲染。页面与窗口支持跟随最新、手动上滚暂停和返回最新；指定幕深链保留定位。独立 polite 计数区每 2 秒最多播报一次，正文不设置整段 aria-live。回归见 `stage-acceptance.spec.ts`、`access-scale.spec.ts` 和 [12](12-story-shell-and-stage.md) §8。
 
 ## 5. 图谱与轨道
 
@@ -68,7 +70,7 @@ ScenePlate 通过 slots 查询显示场景图、封面、配乐和环境音；�
 | 焦点/浮层 | ModalSurface 管理焦点、Esc、返回触发器；Tabs/Select 有键盘操作 | 必须覆盖嵌套弹层、StrictMode、移动端及错误态 |
 | 禁用原因 | Button 用稳定说明节点与 aria-describedby 关联 disabledReason，并保留 title | 已有浏览器可访问描述回归；全部费用/禁用组合仍未穷举 |
 | 稿纸播报 | 独立 polite 状态区≤1次/2秒；本人回合使用 assertive/atomic | 时钟与浏览器回归已补；真实读屏软件组合仍需验证 |
-| 角色标识 | 顶栏与 sticky ViewBanner 提示视角 | 长文保留身份；全部模态叠层与窄屏视觉组合仍需验证 |
+| 角色标识 | 剧本侧栏与手机顶栏的 ViewIndicator 提示视角 | 长文保留身份；全部模态叠层与窄屏视觉组合仍需验证 |
 | 动效 | 语义时长、reduced-motion 规则 | 避免正文逐字与图谱持续运动；逐页检查缩减动效 |
 | 触控 | 自绘控件与响应布局 | 保留主要操作约40×40命中区目标，未做全站自动门禁 |
 

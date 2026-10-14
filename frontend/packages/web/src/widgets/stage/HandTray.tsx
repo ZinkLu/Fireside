@@ -11,7 +11,7 @@ import { useAction } from "../../shared/api/useAction";
 import { useChannelScope } from "../../shared/view/channelScope";
 
 /** 角色视图的出手托盘。 */
-export function HandTray({ detail, seats, nameOf }: { detail: AnyActDetail | undefined; seats: Seat[]; nameOf: (s: Seat | undefined) => string }) {
+export function HandTray({ detail, seats, nameOf, embedded = false }: { detail: AnyActDetail | undefined; seats: Seat[]; nameOf: (s: Seat | undefined) => string; embedded?: boolean }) {
   const c = useClient();
   const { viewMode } = useChannelScope();
   const awaiting = useAwaiting().data;
@@ -41,7 +41,7 @@ export function HandTray({ detail, seats, nameOf }: { detail: AnyActDetail | und
   const progressName = progress?.runId === activeRun?.id && progress ? nameOf(seats.find((s) => s.id === progress.seatId)) : undefined;
   const privateItems = privateChannels.data?.filter(sc => sc.status === "open" && sc.kind === "private") ?? [];
   return (
-    <section className="hand-tray" aria-label="出手">
+    <section className="hand-tray" aria-label={embedded ? undefined : "出手"}>
       <div className="hand-identity">{portrait.url ? <img src={portrait.url} alt={`${name}的画像`} width={32} height={32} /> : null}<h3>{name}</h3><Button onClick={() => { setPrivateOpen(true); }}>私下对话 {privateItems.length}</Button></div>
       <div className="script-live-status" aria-live="assertive" aria-atomic="true">{myTurn ? `轮到${name}出手` : ""}</div>
       {!detail ? <p>尚未开幕，等待作者创建下一幕。</p> : detail.act.status === "committed" ? <p>本幕已定稿，等待驱动席开幕。</p> : !activeRun && !myTurn ? <p>{detail.runs.length ? "本轮已结束，等待驱动席继续推演或生成总结。" : "本幕尚未开始推演。"}</p> : null}
