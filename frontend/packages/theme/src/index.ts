@@ -237,21 +237,16 @@ function backgroundColors(spec: ThemeSpec, mode: ThemeMode): [string, string, st
 function backgroundVariables(spec: ThemeSpec, mode: ThemeMode): ThemeVariables {
   const { background } = spec;
   const [primary, secondary, mark] = backgroundColors(spec, mode);
-  const gradient = `linear-gradient(${String(background.angle)}deg, ${primary}, ${secondary})`;
-  if (background.kind === "gradient") return { "--fs-background-color": primary, "--fs-background-image": gradient, "--fs-background-size": "cover" };
-  if (background.kind === "pattern" && background.pattern !== "none") {
-    if (background.pattern === "grid") return {
-      "--fs-background-color": primary,
-      "--fs-background-image": `linear-gradient(${mark} 1px, transparent 1px), linear-gradient(90deg, ${mark} 1px, transparent 1px), ${gradient}`,
-      "--fs-background-size": "32px 32px, 32px 32px, cover",
-    };
-    return {
-      "--fs-background-color": primary,
-      "--fs-background-image": `radial-gradient(${mark} 0.6px, transparent 0.6px), ${gradient}`,
-      "--fs-background-size": "5px 5px, cover",
-    };
-  }
-  return { "--fs-background-color": primary, "--fs-background-image": "none", "--fs-background-size": "cover" };
+  return {
+    "--fs-background-color": primary,
+    "--fs-background-start": primary,
+    "--fs-background-end": background.kind === "solid" ? primary : secondary,
+    "--fs-background-angle": `${String(background.angle)}deg`,
+    "--fs-background-grain": background.kind === "pattern" && background.pattern === "grain" ? mark : `${primary}00`,
+    "--fs-background-grid": background.kind === "pattern" && background.pattern === "grid" ? mark : `${primary}00`,
+    "--fs-background-image": "radial-gradient(var(--fs-background-grain) .6px, transparent .6px), linear-gradient(var(--fs-background-grid) 1px, transparent 1px), linear-gradient(90deg, var(--fs-background-grid) 1px, transparent 1px), linear-gradient(var(--fs-background-angle), var(--fs-background-start), var(--fs-background-end))",
+    "--fs-background-size": "5px 5px, 32px 32px, 32px 32px, cover",
+  };
 }
 
 const ALIASES: Record<string, string> = {
@@ -360,6 +355,8 @@ export function themeVariables(input: unknown = DEFAULT_THEME, mode: ThemeMode =
     "--fs-control-height": spec.density === "compact" ? "34px" : "40px",
     "--fs-duration-fast": "150ms",
     "--fs-duration-normal": "220ms",
+    "--fs-duration-theme": "700ms",
+    "--fs-ease-theme": "cubic-bezier(.4, 0, .2, 1)",
     "--fs-ease-standard": "cubic-bezier(0.2, 0, 0, 1)",
     "--fs-ease-enter": "cubic-bezier(0.16, 1, 0.3, 1)",
     ...backgroundVariables(spec, mode),
@@ -383,6 +380,20 @@ export function themeVariables(input: unknown = DEFAULT_THEME, mode: ThemeMode =
   return variables;
 }
 
+/** The shell adopts only a story's palette and background; control geometry stays stable. */
+export function storyChromeSpec(story: ThemeSpec): ThemeSpec {
+  return { ...DEFAULT_THEME, light: story.light, dark: story.dark, background: story.background };
+}
+
+/** Reading surfaces inherit animated colors and override only their typography and geometry. */
+export function surfaceThemeVariables(input: unknown = DEFAULT_THEME, mode: ThemeMode = "light"): ThemeVariables {
+  return Object.fromEntries(Object.entries(themeVariables(input, mode)).filter(([key]) => /^--fs-(?:font-|line-height-|space-|radius-|control-height$|density$)/.test(key)));
+}
+
+export const THEME_TRANSITION_TOKENS = Object.entries(themeVariables(DEFAULT_THEME, "light"))
+  .filter(([name, value]) => /^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(value) || name === "--fs-background-angle")
+  .map(([name]) => ({ name, syntax: name === "--fs-background-angle" ? "<angle>" as const : "<color>" as const }));
+
 interface AppliedLayer { id: symbol; variables: ThemeVariables }
 interface AppliedTheme {
   original: Map<string, { value: string; priority: string }>;
@@ -390,9 +401,8 @@ interface AppliedTheme {
 }
 const applied = new WeakMap<HTMLElement, AppliedTheme>();
 
-/** Apply to any scope and return an idempotent cleanup; safe for out-of-order effect disposal. */
-export function applyTheme(element: HTMLElement, input: unknown = DEFAULT_THEME, mode: ThemeMode = "light"): () => void {
-  const variables = themeVariables(input, mode);
+/** Partial layers may be disposed out of order, restoring every overridden property. */
+export function applyVariables(element: HTMLElement, variables: ThemeVariables): () => void {
   const state = applied.get(element) ?? { original: new Map<string, { value: string; priority: string }>(), layers: [] };
   const layer = { id: Symbol("theme"), variables };
   for (const [key, value] of Object.entries(variables)) {
@@ -404,18 +414,18 @@ export function applyTheme(element: HTMLElement, input: unknown = DEFAULT_THEME,
   return () => {
     const index = state.layers.findIndex(candidate => candidate.id === layer.id);
     if (index < 0) return;
-    const wasCurrent = index === state.layers.length - 1;
     state.layers.splice(index, 1);
-    if (!wasCurrent) return;
-    const latest = state.layers.at(-1);
-    if (latest) {
-      for (const [key, value] of Object.entries(latest.variables)) element.style.setProperty(key, value);
-    } else {
-      for (const [key, original] of state.original) {
-        if (original.value) element.style.setProperty(key, original.value, original.priority);
-        else element.style.removeProperty(key);
-      }
-      applied.delete(element);
+    for (const [key, original] of state.original) {
+      const latest = state.layers.slice().reverse().find(candidate => key in candidate.variables)?.variables[key as keyof ThemeVariables];
+      if (latest !== undefined) element.style.setProperty(key, latest);
+      else if (original.value) element.style.setProperty(key, original.value, original.priority);
+      else element.style.removeProperty(key);
     }
+    if (!state.layers.length) applied.delete(element);
   };
+}
+
+/** Apply a complete theme, including immediate local previews. */
+export function applyTheme(element: HTMLElement, input: unknown = DEFAULT_THEME, mode: ThemeMode = "light"): () => void {
+  return applyVariables(element, themeVariables(input, mode));
 }

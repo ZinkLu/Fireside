@@ -76,7 +76,7 @@ export function ChannelScopeProvider({ children }: { children: ReactNode }) {
       <ClientProvider asSeat={viewMode.kind === "seat" ? viewMode.seatId : undefined}>
         <ChannelScopeContext.Provider value={scope}>
           <StoryRouteRecorder />
-          <StoryThemeBinding />
+          <StoryThemeBinding key={`${channelId}:${scope.asSeat}`} />
           <StreamBinder />
           {children}
         </ChannelScopeContext.Provider>

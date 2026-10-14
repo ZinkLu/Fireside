@@ -1,4 +1,68 @@
 /* Generated from @fireside/theme's safe fallback. Run pnpm --filter @fireside/theme tokens. */
+@property --fs-color-bg { syntax: "<color>"; inherits: true; initial-value: #f8f7f4; }
+@property --fs-color-canvas { syntax: "<color>"; inherits: true; initial-value: #f8f7f4; }
+@property --fs-color-surface { syntax: "<color>"; inherits: true; initial-value: #fffefa; }
+@property --fs-color-raised { syntax: "<color>"; inherits: true; initial-value: #fffefc; }
+@property --fs-color-panel { syntax: "<color>"; inherits: true; initial-value: #f1f0e9; }
+@property --fs-color-overlay { syntax: "<color>"; inherits: true; initial-value: #fffefa; }
+@property --fs-color-scrim { syntax: "<color>"; inherits: true; initial-value: #141c2566; }
+@property --fs-color-text { syntax: "<color>"; inherits: true; initial-value: #292d29; }
+@property --fs-color-muted { syntax: "<color>"; inherits: true; initial-value: #62695e; }
+@property --fs-color-faint { syntax: "<color>"; inherits: true; initial-value: #686d65; }
+@property --fs-color-text-inverse { syntax: "<color>"; inherits: true; initial-value: #fffefa; }
+@property --fs-color-border { syntax: "<color>"; inherits: true; initial-value: #d9ddd2; }
+@property --fs-color-border-soft { syntax: "<color>"; inherits: true; initial-value: #eaece4; }
+@property --fs-color-accent { syntax: "<color>"; inherits: true; initial-value: #536b54; }
+@property --fs-color-accent-deep { syntax: "<color>"; inherits: true; initial-value: #495e4a; }
+@property --fs-color-accent-hover { syntax: "<color>"; inherits: true; initial-value: #495e4a; }
+@property --fs-color-accent-soft { syntax: "<color>"; inherits: true; initial-value: #eeefe9; }
+@property --fs-color-accent-text { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --fs-color-accent-border { syntax: "<color>"; inherits: true; initial-value: #c8cfc5; }
+@property --fs-color-focus { syntax: "<color>"; inherits: true; initial-value: #536b54; }
+@property --fs-color-focus-ring { syntax: "<color>"; inherits: true; initial-value: #536b5440; }
+@property --fs-color-selection { syntax: "<color>"; inherits: true; initial-value: #536b54; }
+@property --fs-color-selection-text { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --fs-color-private { syntax: "<color>"; inherits: true; initial-value: #eeefef; }
+@property --fs-color-private-border { syntax: "<color>"; inherits: true; initial-value: #caccd6; }
+@property --fs-color-private-text { syntax: "<color>"; inherits: true; initial-value: #58638a; }
+@property --fs-color-gm { syntax: "<color>"; inherits: true; initial-value: #f3eee4; }
+@property --fs-color-gm-text { syntax: "<color>"; inherits: true; initial-value: #856019; }
+@property --fs-color-ooc { syntax: "<color>"; inherits: true; initial-value: #f1f0e9; }
+@property --fs-color-ooc-text { syntax: "<color>"; inherits: true; initial-value: #62695e; }
+@property --fs-background-color { syntax: "<color>"; inherits: true; initial-value: #f8f7f4; }
+@property --fs-background-start { syntax: "<color>"; inherits: true; initial-value: #f8f7f4; }
+@property --fs-background-end { syntax: "<color>"; inherits: true; initial-value: #f8f7f4; }
+@property --fs-background-angle { syntax: "<angle>"; inherits: true; initial-value: 135deg; }
+@property --fs-background-grain { syntax: "<color>"; inherits: true; initial-value: #f8f7f400; }
+@property --fs-background-grid { syntax: "<color>"; inherits: true; initial-value: #f8f7f400; }
+@property --fs-color-danger { syntax: "<color>"; inherits: true; initial-value: #a04e42; }
+@property --fs-color-danger-soft { syntax: "<color>"; inherits: true; initial-value: #f6ece8; }
+@property --fs-color-danger-text { syntax: "<color>"; inherits: true; initial-value: #a04e42; }
+@property --fs-color-danger-border { syntax: "<color>"; inherits: true; initial-value: #e1c6bf; }
+@property --fs-color-success { syntax: "<color>"; inherits: true; initial-value: #426546; }
+@property --fs-color-success-soft { syntax: "<color>"; inherits: true; initial-value: #ecefe8; }
+@property --fs-color-success-text { syntax: "<color>"; inherits: true; initial-value: #426546; }
+@property --fs-color-success-border { syntax: "<color>"; inherits: true; initial-value: #c3cdc0; }
+@property --fs-color-warning { syntax: "<color>"; inherits: true; initial-value: #856019; }
+@property --fs-color-warning-soft { syntax: "<color>"; inherits: true; initial-value: #f3eee4; }
+@property --fs-color-warning-text { syntax: "<color>"; inherits: true; initial-value: #856019; }
+@property --fs-color-warning-border { syntax: "<color>"; inherits: true; initial-value: #d8cbb2; }
+@property --fs-color-info { syntax: "<color>"; inherits: true; initial-value: #58638a; }
+@property --fs-color-info-soft { syntax: "<color>"; inherits: true; initial-value: #eeefef; }
+@property --fs-color-info-text { syntax: "<color>"; inherits: true; initial-value: #58638a; }
+@property --fs-color-info-border { syntax: "<color>"; inherits: true; initial-value: #caccd6; }
+@property --fs-color-chart-1 { syntax: "<color>"; inherits: true; initial-value: #536b54; }
+@property --fs-chart-1 { syntax: "<color>"; inherits: true; initial-value: #536b54; }
+@property --fs-color-chart-2 { syntax: "<color>"; inherits: true; initial-value: #58638a; }
+@property --fs-chart-2 { syntax: "<color>"; inherits: true; initial-value: #58638a; }
+@property --fs-color-chart-3 { syntax: "<color>"; inherits: true; initial-value: #856019; }
+@property --fs-chart-3 { syntax: "<color>"; inherits: true; initial-value: #856019; }
+@property --fs-color-chart-4 { syntax: "<color>"; inherits: true; initial-value: #a04e42; }
+@property --fs-chart-4 { syntax: "<color>"; inherits: true; initial-value: #a04e42; }
+@property --fs-color-chart-5 { syntax: "<color>"; inherits: true; initial-value: #426546; }
+@property --fs-chart-5 { syntax: "<color>"; inherits: true; initial-value: #426546; }
+@property --fs-color-chart-6 { syntax: "<color>"; inherits: true; initial-value: #62695e; }
+@property --fs-chart-6 { syntax: "<color>"; inherits: true; initial-value: #62695e; }
 :root {
   --fs-color-scheme: light;
   --fs-color-bg: #f8f7f4;
@@ -70,11 +134,18 @@
   --fs-control-height: 40px;
   --fs-duration-fast: 150ms;
   --fs-duration-normal: 220ms;
+  --fs-duration-theme: 700ms;
+  --fs-ease-theme: cubic-bezier(.4, 0, .2, 1);
   --fs-ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --fs-ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
   --fs-background-color: #f8f7f4;
-  --fs-background-image: none;
-  --fs-background-size: cover;
+  --fs-background-start: #f8f7f4;
+  --fs-background-end: #f8f7f4;
+  --fs-background-angle: 135deg;
+  --fs-background-grain: #f8f7f400;
+  --fs-background-grid: #f8f7f400;
+  --fs-background-image: radial-gradient(var(--fs-background-grain) .6px, transparent .6px), linear-gradient(var(--fs-background-grid) 1px, transparent 1px), linear-gradient(90deg, var(--fs-background-grid) 1px, transparent 1px), linear-gradient(var(--fs-background-angle), var(--fs-background-start), var(--fs-background-end));
+  --fs-background-size: 5px 5px, 32px 32px, 32px 32px, cover;
   --fs-color-danger: #a04e42;
   --fs-color-danger-soft: #f6ece8;
   --fs-color-danger-text: #a04e42;
@@ -241,11 +312,18 @@
   --fs-control-height: 40px;
   --fs-duration-fast: 150ms;
   --fs-duration-normal: 220ms;
+  --fs-duration-theme: 700ms;
+  --fs-ease-theme: cubic-bezier(.4, 0, .2, 1);
   --fs-ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --fs-ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
   --fs-background-color: #262a25;
-  --fs-background-image: none;
-  --fs-background-size: cover;
+  --fs-background-start: #262a25;
+  --fs-background-end: #262a25;
+  --fs-background-angle: 135deg;
+  --fs-background-grain: #262a2500;
+  --fs-background-grid: #262a2500;
+  --fs-background-image: radial-gradient(var(--fs-background-grain) .6px, transparent .6px), linear-gradient(var(--fs-background-grid) 1px, transparent 1px), linear-gradient(90deg, var(--fs-background-grid) 1px, transparent 1px), linear-gradient(var(--fs-background-angle), var(--fs-background-start), var(--fs-background-end));
+  --fs-background-size: 5px 5px, 32px 32px, 32px 32px, cover;
   --fs-color-danger: #e8a59a;
   --fs-color-danger-soft: #3c3a33;
   --fs-color-danger-text: #e8a59a;
@@ -340,3 +418,6 @@
   --ty-font-ui: var(--fs-font-ui);
   --ty-font-narrative: var(--fs-font-narrative);
 }
+
+:root { transition-property: --fs-color-bg, --fs-color-canvas, --fs-color-surface, --fs-color-raised, --fs-color-panel, --fs-color-overlay, --fs-color-scrim, --fs-color-text, --fs-color-muted, --fs-color-faint, --fs-color-text-inverse, --fs-color-border, --fs-color-border-soft, --fs-color-accent, --fs-color-accent-deep, --fs-color-accent-hover, --fs-color-accent-soft, --fs-color-accent-text, --fs-color-accent-border, --fs-color-focus, --fs-color-focus-ring, --fs-color-selection, --fs-color-selection-text, --fs-color-private, --fs-color-private-border, --fs-color-private-text, --fs-color-gm, --fs-color-gm-text, --fs-color-ooc, --fs-color-ooc-text, --fs-background-color, --fs-background-start, --fs-background-end, --fs-background-angle, --fs-background-grain, --fs-background-grid, --fs-color-danger, --fs-color-danger-soft, --fs-color-danger-text, --fs-color-danger-border, --fs-color-success, --fs-color-success-soft, --fs-color-success-text, --fs-color-success-border, --fs-color-warning, --fs-color-warning-soft, --fs-color-warning-text, --fs-color-warning-border, --fs-color-info, --fs-color-info-soft, --fs-color-info-text, --fs-color-info-border, --fs-color-chart-1, --fs-chart-1, --fs-color-chart-2, --fs-chart-2, --fs-color-chart-3, --fs-chart-3, --fs-color-chart-4, --fs-chart-4, --fs-color-chart-5, --fs-chart-5, --fs-color-chart-6, --fs-chart-6; transition-duration: var(--fs-duration-theme); transition-timing-function: var(--fs-ease-theme); }
+@media (prefers-reduced-motion: reduce) { :root { transition-duration: 0s; } }

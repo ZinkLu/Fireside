@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { applyTheme, contrastRatio, DEFAULT_THEME, mixColors, normalizeThemeSpec, relativeLuminance, themeVariables, validateThemeSpec } from "./index.ts";
+import { applyTheme, applyVariables, storyChromeSpec, surfaceThemeVariables, THEME_TRANSITION_TOKENS, contrastRatio, DEFAULT_THEME, mixColors, normalizeThemeSpec, relativeLuminance, themeVariables, validateThemeSpec } from "./index.ts";
 
 test("the color math matches known sRGB contrast values", () => {
   assert.equal(contrastRatio("#ffffff", "#000000"), 21);
@@ -45,7 +45,7 @@ test("all text, semantic state and button colors preserve AA contrast for advers
       const variables = themeVariables(spec, mode);
       const surfaces = ["bg", "surface", "panel", "raised"].map(key => variables[`--fs-color-${key}`]);
       surfaces.push(variables["--fs-background-color"]);
-      const stops = variables["--fs-background-image"].match(/#[a-f0-9]{6}/g);
+      const stops = [variables["--fs-background-start"], variables["--fs-background-end"]];
       for (let step = 0; step <= 16; step += 1) surfaces.push(mixColors(stops[0], stops[1], step / 16));
       for (const token of ["text", "muted", "faint", "accent", "danger", "success", "warning", "info"]) {
         const text = variables[`--fs-color-${token}`];
@@ -65,7 +65,7 @@ test("all text, semantic state and button colors preserve AA contrast for advers
 test("solid backgrounds, safe procedural backgrounds and dark mode retain independent settings", () => {
   const red = { ...DEFAULT_THEME, background: { ...DEFAULT_THEME.background, color: "#ff0000", opacity: 1 } };
   assert.notEqual(themeVariables(red)["--fs-background-color"], themeVariables(DEFAULT_THEME)["--fs-background-color"]);
-  assert.equal(themeVariables(red)["--fs-background-image"], "none");
+  assert.equal(themeVariables(red)["--fs-background-start"], themeVariables(red)["--fs-background-end"]);
   const dark = themeVariables(red, "dark");
   assert.ok(relativeLuminance(dark["--fs-background-color"]) < 0.11);
   for (const pattern of ["grain", "grid"]) {
@@ -129,4 +129,52 @@ test("the CSS fallback is generated from the same runtime tokens for both modes"
   for (const mode of ["light", "dark"]) {
     for (const [key, value] of Object.entries(themeVariables(DEFAULT_THEME, mode))) assert.ok(css.includes(`${key}: ${value};`), `${mode} ${key}`);
   }
+});
+
+
+test("story chrome changes only palette and background while surfaces inherit colors", () => {
+  const spec = { ...DEFAULT_THEME, light: { ...DEFAULT_THEME.light, accent: "#234877" }, typography: "sans", density: "compact", radius: "round" };
+  assert.deepEqual(storyChromeSpec(spec), { ...DEFAULT_THEME, light: spec.light, dark: spec.dark, background: spec.background });
+  const surface = surfaceThemeVariables(spec);
+  assert.equal(surface["--fs-control-height"], "34px");
+  assert.equal(surface["--fs-radius-md"], "18px");
+  assert.ok(Object.keys(surface).every(key => /^--fs-(font-|line-height-|space-|radius-|control-height$|density$)/.test(key)));
+  for (const [key, value] of Object.entries(themeVariables())) {
+    if (/^--fs-(space-|radius-|control-height$|density$)/.test(key)) assert.equal(themeVariables(storyChromeSpec(spec))[key], value);
+  }
+});
+
+test("solid, gradient, grain and grid share one interpolatable background structure", () => {
+  const backgrounds = [
+    { kind: "solid", pattern: "none" }, { kind: "gradient", pattern: "none" },
+    { kind: "pattern", pattern: "grain" }, { kind: "pattern", pattern: "grid" },
+  ].map(shape => themeVariables({ ...DEFAULT_THEME, background: { ...DEFAULT_THEME.background, ...shape } }));
+  assert.equal(new Set(backgrounds.map(vars => vars["--fs-background-image"])).size, 1);
+  assert.equal(new Set(backgrounds.map(vars => vars["--fs-background-size"])).size, 1);
+  assert.match(backgrounds[0]["--fs-background-grain"], /00$/);
+  assert.doesNotMatch(backgrounds[2]["--fs-background-grain"], /00$/);
+  assert.doesNotMatch(backgrounds[3]["--fs-background-grid"], /00$/);
+});
+
+test("registered properties exactly match the transition list and contain no aliases", async () => {
+  const css = await readFile(new URL("./tokens.css", import.meta.url), "utf8");
+  assert.deepEqual([...css.matchAll(/@property ([\w-]+)/g)].map(match => match[1]), THEME_TRANSITION_TOKENS.map(token => token.name));
+  const variables = themeVariables();
+  for (const token of THEME_TRANSITION_TOKENS) {
+    assert.doesNotMatch(variables[token.name], /var\(/);
+    assert.ok(css.includes(`syntax: "${token.syntax}"`));
+  }
+  assert.match(css, /prefers-reduced-motion: reduce/);
+});
+
+test("partial theme layers restore keys absent from the remaining layer", () => {
+  const element = target();
+  const original = new Map(element.values);
+  const outer = applyVariables(element, { "--fs-color-accent": "#ffffff" });
+  const inner = applyVariables(element, { "--fs-radius-md": "30px" });
+  inner();
+  assert.equal(element.style.getPropertyValue("--fs-radius-md"), "");
+  assert.equal(element.style.getPropertyValue("--fs-color-accent"), "#ffffff");
+  outer();
+  assert.deepEqual(element.values, original);
 });
