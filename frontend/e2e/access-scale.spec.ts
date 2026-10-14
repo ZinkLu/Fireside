@@ -163,24 +163,32 @@ for (const occupant of ["agent", "human"] as const) {
 test("an owner restores their own role across routes and refresh, then loses it to another human", async ({ page, request }) => {
   const ids = await sample(request);
   const seats = await characterSeats(request, ids.channel_id);
+  let subscriptions = 0;
+  page.on("websocket", socket => { socket.on("framereceived", frame => {
+    const message = JSON.parse(String(frame.payload)) as { type: string };
+    if (message.type === "subscribed") subscriptions += 1;
+  }); });
   await page.goto(`/theatre/${ids.channel_id}`);
   await page.getByRole("button", { name: "使用此角色", exact: true }).first().click();
-  await expect(page.locator(".role-view-banner")).toBeVisible();
+  await expect(page.locator(".view-indicator, .mobile-role-name").filter({ visible: true }).first()).toBeVisible();
   await page.reload();
   await expect(page.locator(".hand-tray")).toBeVisible();
   const modes = await page.evaluate(() => JSON.parse(sessionStorage.getItem("fireside.view.v1") ?? "{}") as Record<string, { seatId: string }>);
   expect(modes[ids.channel_id].seatId).toBe(seats[0].id);
   await page.goto(`/channels/${ids.channel_id}/world?tab=entities&entity=${seats[0].entity_id}`);
-  await expect(page.locator(".role-view-banner")).toBeVisible();
+  await expect(page.locator(".view-indicator, .mobile-role-name").filter({ visible: true }).first()).toBeVisible();
   await page.reload();
-  await expect(page.locator(".role-view-banner")).toBeVisible();
+  await expect(page.locator(".view-indicator, .mobile-role-name").filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "我所知", exact: true })).toBeVisible();
   const remembered = new URL(page.url());
   const rememberedRoute = remembered.pathname + remembered.search;
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "首页", exact: true })).toBeVisible();
+  const previousSubscriptions = subscriptions;
   await page.locator(`a[href="${rememberedRoute}"]`).first().click();
+  await expect.poll(() => subscriptions).toBeGreaterThan(previousSubscriptions);
   await expect(page).toHaveURL((url) => url.pathname + url.search === rememberedRoute);
-  await expect(page.locator(".role-view-banner")).toBeVisible();
+  await expect(page.locator(".view-indicator, .mobile-role-name").filter({ visible: true }).first()).toBeVisible();
   expect(await page.evaluate((channel) => {
     const choices = JSON.parse(sessionStorage.getItem("fireside.view.v1") ?? "{}") as Record<string, { seatId: string }>;
     return choices[channel].seatId;
@@ -189,7 +197,7 @@ test("an owner restores their own role across routes and refresh, then loses it 
   const token = new URL(replacement.url, "http://localhost").pathname.split("/").at(-1)!;
   const claim = await request.post(`${API}/invites/${token}/claim`, { data: { display_name: "其他真人" } });
   expect(claim.ok()).toBeTruthy();
-  await expect(page.locator(".role-view-banner")).toHaveCount(0);
+  await expect(page.locator(".view-indicator, .mobile-role-name").filter({ visible: true }).first()).toHaveCount(0);
   // The banner also disappears while the identity query refreshes. Wait for the
   // settled identity before checking the persisted choice or navigating again.
   await expect.poll(() => page.evaluate((channel) => {

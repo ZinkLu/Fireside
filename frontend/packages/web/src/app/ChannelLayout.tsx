@@ -1,18 +1,17 @@
-import { Banner, Button } from "@fireside/ui";
+import { Button } from "@fireside/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Me, Seat } from "@fireside/api-client";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Navigate, Outlet, useLocation, useParams } from "react-router";
 import { mediaCache } from "../shared/api/mediaCache";
 import { ownsRestoredSeat } from "../shared/view/seatAccess";
 import { saveStoryRoute } from "../shared/view/lastRoute";
 import { ChannelTopBar } from "../widgets/ChannelTopBar";
-import { ViewBanner } from "../widgets/ViewBanner";
 import { StoryThemeBinding } from "../features/themes/StoryThemeBinding";
 import { ClientProvider } from "../shared/api/ClientProvider";
 import { authorClient, useGuestSession, type GuestIdentity } from "../shared/api/client";
 import { useChannelStream } from "../shared/api/realtime";
-import { useNotify } from "../shared/ui/notice";
+import { useNotices } from "../shared/ui/notice";
 import { ChannelScopeContext, scopeOf, useChannelScope } from "../shared/view/channelScope";
 import { useViewMode, viewStore } from "../shared/view/viewStore";
 
@@ -97,7 +96,8 @@ function StreamBinder() {
   const { channelId, asSeat, viewMode } = useChannelScope();
   const guest = useGuestSession();
   const qc = useQueryClient();
-  const notify = useNotify();
+  const { notify, dismiss } = useNotices();
+  const shown = useRef(false);
   const state = useChannelStream(channelId, asSeat, {
     onSeatLost: () => {
       if (viewMode.kind === "seat" && viewMode.locked) {
@@ -110,8 +110,23 @@ function StreamBinder() {
     },
     onRunFailed: () => { notify("推演失败，本次内容已回滚", "danger"); },
   });
-  if (state === "reconnecting") return <Banner tone="muted">连接中断，正在重连…</Banner>;
-  if (state === "closed" && guest) return <Banner tone="muted">故事连接已停止。若席位或会话发生变化，请刷新并联系邀请人。</Banner>;
+  useEffect(() => {
+    if (state === "reconnecting") {
+      const timer = setTimeout(() => {
+        shown.current = true;
+        notify("连接中断，正在重连…", "warning", { key: "connection", duration: "sticky" });
+      }, 1500);
+      return () => { clearTimeout(timer); };
+    }
+    if (state === "open" && shown.current) {
+      shown.current = false;
+      notify("已重新连接", "success", { key: "connection", duration: 2000 });
+    }
+    if (state === "closed" && guest) notify("故事连接已停止。若席位或会话发生变化，请刷新并联系邀请人。", "danger", {
+      key: "connection", duration: "sticky", action: { label: "刷新页面", onClick: () => { window.location.reload(); } },
+    });
+  }, [state, guest, notify]);
+  useEffect(() => () => { shown.current = false; dismiss("connection"); }, [channelId, asSeat, dismiss]);
   return null;
 }
 
@@ -119,7 +134,6 @@ export function ChannelLayout() {
   return (
     <ChannelScopeProvider>
       <ChannelTopBar />
-      <ViewBanner />
       <Outlet />
     </ChannelScopeProvider>
   );

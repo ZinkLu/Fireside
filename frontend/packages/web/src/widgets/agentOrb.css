@@ -7,7 +7,6 @@
 .agent-orb-menu > button, .agent-orb-menu > a { display: inline-flex; align-items: center; gap: 9px; width: 100%; text-align: start; border-radius: var(--fs-radius-sm); padding: 9px 12px; }
 .agent-orb-menu > a { color: inherit; text-decoration: none; }
 .agent-orb-menu > button:hover, .agent-orb-menu > a:hover { background: var(--fs-color-accent-soft); }
-body:has(.agent-orb-root.is-floating) .notice-stack { bottom: 84px; }
 /* Leave room below the last row of content so the orb never sits on top of it for good. */
 body:has(.agent-orb-root.is-floating) .workspace-content { padding-bottom: calc(var(--fs-space-9) + 56px); }
 .agent-orb-root.is-header { position: relative; right: auto; bottom: auto; z-index: 25; }

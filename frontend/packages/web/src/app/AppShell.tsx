@@ -6,6 +6,7 @@ import { Icon } from "../shared/ui/Icon";
 import { useViewMode } from "../shared/view/viewStore";
 import { useGuestSession } from "../shared/api/client";
 import { AuthoringProvider } from "../features/authoring/AuthoringProvider";
+import { ViewIndicator } from "../widgets/ViewIndicator";
 import { AgentOrb } from "../widgets/AgentOrb";
 import { APP_MODULES, appModuleOf, appModulesIn, type AppModuleKey } from "../shared/modules";
 
@@ -73,10 +74,10 @@ export function AppShell() {
     <aside ref={navigation} id="app-navigation" inert={compact && !mobileOpen} className="app-sidebar" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setMobileOpen(false); }}>
       <Link to={isAuthor ? "/" : location.pathname} className="brand"><span className="brand-mark"><Icon name="flame" size={24} /></span><span>Fireside</span></Link>
       {isAuthor ? <LibraryNavigation /> : <p className="sidebar-role-note">角色视角：仅显示该角色可见的内容。</p>}
-      <div className="sidebar-bottom">{isAuthor ? <NavLink to={APP_MODULES.settings.to}><Icon name={APP_MODULES.settings.icon} size={18} />{APP_MODULES.settings.label}</NavLink> : null}</div>
+      <div className="sidebar-bottom">{isAuthor ? <NavLink to={APP_MODULES.settings.to}><Icon name={APP_MODULES.settings.icon} size={18} />{APP_MODULES.settings.label}</NavLink> : match?.params.channelId ? <ViewIndicator channelId={match.params.channelId} /> : null}</div>
     </aside>
     <div className="app-body" inert={compact && mobileOpen}>
-      <header className="workspace-bar"><div><Button id="mobile-navigation-toggle" className="mobile-menu icon-button" aria-controls="app-navigation" aria-expanded={mobileOpen} onClick={() => { setMobileOpen(!mobileOpen); }} aria-label={mobileOpen ? "关闭导航" : "打开导航"}><Icon name="menu" /></Button><span className="workspace-crumb">Fireside</span><span className="crumb-divider">/</span><span>{title}</span></div><div className="workspace-right">{isAuthor && compact ? <AgentOrb placement="header" /> : null}<span className="avatar-mark" title={isAuthor ? "作者视角" : "角色视角"}>{isAuthor ? "作" : "角"}</span></div></header>
+      <header className="workspace-bar"><div><Button id="mobile-navigation-toggle" className="mobile-menu icon-button" aria-controls="app-navigation" aria-expanded={mobileOpen} onClick={() => { setMobileOpen(!mobileOpen); }} aria-label={mobileOpen ? "关闭导航" : "打开导航"}><Icon name="menu" /></Button><span className="workspace-crumb">Fireside</span><span className="crumb-divider">/</span><span>{title}</span></div><div className="workspace-right">{isAuthor && compact ? <AgentOrb placement="header" /> : null}<span className="avatar-mark" title={isAuthor ? "作者视角" : "角色视角"}>{view.kind === "seat" ? view.displayName.slice(0, 1) : "作"}</span>{view.kind === "seat" ? <span className="mobile-role-name">{view.displayName}</span> : null}</div></header>
       <div id="workspace" className={`workspace-content${location.pathname === "/assistant" ? " is-assistant" : ""}`} tabIndex={-1}><Suspense fallback={<div className="query-loading" role="status"><div className="loading-line" /><div className="loading-line" /><small>正在加载…</small></div>}><Outlet /></Suspense></div>
     </div>
     {isAuthor && !compact ? <AgentOrb /> : null}

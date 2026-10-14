@@ -28,6 +28,7 @@ export function useSwitchView(channelId: string) {
       viewStore.enterSeat(channelId, { seatId: seat.id, entityId: seat.entity_id ?? "", displayName });
       mediaCache.clear();
       qc.clear();
+      notify(`已切换到${displayName}的角色视图：仅显示该角色可见的内容。`, "info", { key: "view" });
       return true;
     } catch (e) {
       notify(errorText(e), "danger");
@@ -44,6 +45,7 @@ export function useSwitchView(channelId: string) {
       viewStore.exitSeat(channelId);
       mediaCache.clear();
       qc.clear();
+      notify("已回到作者视图。", "info", { key: "view" });
     } finally {
       setExiting(false);
     }

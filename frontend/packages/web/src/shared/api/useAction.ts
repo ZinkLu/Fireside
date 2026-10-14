@@ -18,7 +18,7 @@ export function useAction<V = void, R = unknown>(fn: (vars: V) => Promise<R>, op
     onSuccess: async (res, vars) => {
       const keys = typeof opts.invalidate === "function" ? opts.invalidate(res, vars) : opts.invalidate ?? [];
       keys.forEach((k) => void qc.invalidateQueries({ queryKey: k }));
-      if (opts.successText) notify(typeof opts.successText === "function" ? opts.successText(res) : opts.successText);
+      if (opts.successText) notify(typeof opts.successText === "function" ? opts.successText(res) : opts.successText, "success");
       await opts.onSuccess?.(res, vars);
     },
     onError: (e, vars) => {

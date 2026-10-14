@@ -9,7 +9,7 @@ import { QueryState } from "../shared/ui/QueryState";
 import { useChannelScope } from "../shared/view/channelScope";
 import { FactsPanel } from "../widgets/FactsPanel";
 import { HandTray } from "../widgets/stage/HandTray";
-import { ViewBanner } from "../widgets/ViewBanner";
+import { ViewIndicator } from "../widgets/ViewIndicator";
 import { ScriptPaper, EventLine } from "../widgets/stage/ScriptPaper";
 import { ScenePlate } from "../widgets/stage/ScenePlate";
 import { VirtualEvents } from "../widgets/stage/VirtualEvents";
@@ -42,7 +42,7 @@ export function TheatrePage() {
   const characterName = mySeat ? nameOf(mySeat) : viewMode.displayName;
   return (
     <main className="creative-page theatre-page theatre-playing">
-      <ViewBanner />
+      <ViewIndicator channelId={channelId} />
       <header className="page-header">
         <div><h1>{characterName}</h1><p className="page-description">仅显示当前角色可见的信息。</p></div><div className="toolbar"><Button onClick={() => { setKnowOpen(!knowOpen); }}>我所知</Button>
         {!viewMode.locked ? <Button loading={busy} onClick={() => void exit()}>回到作者视角</Button> : null}</div>
