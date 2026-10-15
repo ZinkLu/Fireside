@@ -255,6 +255,34 @@ def test_session_lists_and_history_are_scoped_to_world(client):
         assert client.get(f"{API}/authoring/sessions/{own['id']}").json()["session"]["world_id"] == w["id"]
 
 
+def test_session_on_a_removed_engine_keeps_answering(client, scripted):
+    """存量会话的引擎已移除（antigravity，D-069）：列表照常，续聊改用缺省引擎，不再 400「未知的 agent loop harness」。"""
+    from dataclasses import replace
+
+    from fireside_kernel.ids import new_authoring_session_id
+    from fireside_store import transaction_scope
+
+    w = world(client)
+    current = session(client, w["id"])
+    c = client.container
+    stale_id = new_authoring_session_id()
+
+    async def add_stale():
+        async with transaction_scope():
+            stored = await c.repos.authoring_sessions.get(current["id"])
+            await c.repos.authoring_sessions.add(replace(stored, id=stale_id, loop="antigravity", model="google:x"))
+
+    client.portal.call(add_stale)
+    rows = {row["id"]: row for row in client.get(f"{API}/worlds/{w['id']}/authoring/sessions").json()}
+    assert rows[stale_id]["loop"] == "pydantic_ai" and rows[stale_id]["model"] is None
+    response = client.post(
+        f"{API}/authoring/sessions/{stale_id}/messages", json={"content": "世界里有什么？", "mode": "ask"}
+    )
+    assert response.status_code in (200, 201), response.text
+    assert response.json()["session"]["loop"] == "pydantic_ai"
+    assert scripted["calls"][-1]["ctx"].model_override is None  # 不再带着已移除引擎的 google: 型号
+
+
 def test_world_deletion_cascades_authoring_state(client, scripted):
     w = world(client)
     s = session(client, w["id"])

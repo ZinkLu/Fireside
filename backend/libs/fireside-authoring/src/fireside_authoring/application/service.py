@@ -12,10 +12,10 @@ import logging
 import re
 from collections.abc import Callable
 from dataclasses import asdict, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, get_args
 
 from fireside_agents.host import AgentHost
-from fireside_agents.loop import LoopCapture, LoopRequest
+from fireside_agents.loop import AgentLoop, LoopCapture, LoopRequest
 from fireside_agents.model import AgentTemplate, LoopName, default_profile
 from fireside_agents.tools import TurnDeps
 from fireside_ioc import BaseService
@@ -160,14 +160,32 @@ class AuthoringService(BaseService):
 
     async def list_sessions(self, world_id: WorldId) -> tuple[AuthoringSession, ...]:
         await self.world_service.get_world(world_id)
-        return await self.authoring_sessions.by_world(world_id)
+        return tuple([await self._known_engine(s) for s in await self.authoring_sessions.by_world(world_id)])
 
     async def get_session(self, session_id: AuthoringSessionId) -> AuthoringSession:
         session = await self.authoring_sessions.get(session_id)
         if session is None:
             raise NotFound("创作对话", session_id)
         await self.world_service.get_world(session.world_id)
-        return session
+        return await self._known_engine(session)
+
+    async def _known_engine(self, session: AuthoringSession) -> AuthoringSession:
+        """存量会话的引擎已移除（如 antigravity，D-069）：改用新会话此刻的缺省引擎与型号并记 warning。
+
+        与角色模板的宽容读取同理（22-tool-layer §4.2）：会话照常可读、可续聊；库里的旧值不改写，
+        这类会话一直跟随创作助手的缺省引擎（与模板里 ``loop = None`` 的含义相同）。
+        """
+        if session.loop in get_args(LoopName):
+            return session
+        template = await self.agent_template_service.get_template(TEMPLATE_ROLE)
+        loop = template.loop or self.agent_host.config.loop
+        logger.warning(
+            "authoring session %s uses removed engine %r; following the default engine %s",
+            session.id,
+            session.loop,
+            loop,
+        )
+        return replace(session, loop=loop, model=template.model)
 
     async def session_detail(self, session_id: AuthoringSessionId) -> SessionDetail:
         return SessionDetail(
@@ -273,7 +291,8 @@ class AuthoringService(BaseService):
         template = await self.agent_template_service.get_template(TEMPLATE_ROLE)
         if session is not None:
             template = template.model_copy(update={"loop": session.loop, "model": session.model})
-        system = system_prompt(template.system_prompt)
+        loop = self.agent_host.loop_for(template)
+        system = system_prompt(template.system_prompt, loop.tool_names)
         budget = self.config.max_context_chars - len(system) - len(prompt) - len(selected_text) - 2000
         if budget < 1000:
             raise ValidationError("创作要求超过当前上下文容量，请缩短内容")
@@ -320,11 +339,10 @@ class AuthoringService(BaseService):
             world_id=snapshot.world.id,
             sources=self._wiki_sources(snapshot),
             reader=self.authoring_reader,
-            on_status=on_status,
         )
         if on_status is not None:
             on_status("正在生成回复…")
-        result = await self._run(template, request, system, tools, on_output=on_output)
+        result = await self._run(loop, template, request, system, tools, on_output=on_output, on_status=on_status)
         if mode == "ask":
             result = result.model_copy(update={"operations": ()})
         # 引用只能来自服务端预置或工具真正读到的资料，模型不能伪造来源。
@@ -337,12 +355,14 @@ class AuthoringService(BaseService):
 
     async def _run(
         self,
+        loop: AgentLoop,
         template: AgentTemplate,
         request: GenerationRequest,
         instructions: str,
         tools: AuthoringTools,
         *,
         on_output: Callable[[str], None] | None = None,
+        on_status: Callable[[str], None] | None = None,
     ) -> AuthoringOutput:
         ctx = CallContext(world_id=request.world_id, model_override=template.model)
         deps = TurnDeps(
@@ -351,7 +371,7 @@ class AuthoringService(BaseService):
             config=self.agent_host.config,
         )
         async with asyncio.timeout(self.config.timeout_s):
-            result = await self.agent_host.loop_for(template).run(
+            result = await loop.run(
                 LoopRequest(
                     purpose="authoring_chat" if request.mode == "ask" else "authoring_generate",
                     name=TEMPLATE_ROLE,
@@ -365,6 +385,7 @@ class AuthoringService(BaseService):
                     max_tool_calls=deps.profile.max_tool_calls,
                     max_tokens=self.config.max_output_tokens,
                     on_output=on_output,
+                    on_tool_status=on_status,
                 ),
                 LoopCapture(),
             )

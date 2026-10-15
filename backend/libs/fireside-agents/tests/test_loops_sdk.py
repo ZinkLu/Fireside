@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 from types import SimpleNamespace
@@ -25,9 +26,10 @@ from fireside_agents.loops._mcp_relay import TOKEN_ENV
 from fireside_agents.loops.codex import CATALOG_PATCH, ISOLATION_OVERRIDES, CodexLaunch, CodexLoop, _final_response
 from fireside_agents.model import HarnessSettings, default_profile
 from fireside_agents.outputs import InstructionOut
-from fireside_agents.tools import TOOL_LIBRARY, TurnDeps, build_loop_tools
+from fireside_agents.tool_host import ABORTED, ToolHost
+from fireside_agents.tools import TOOL_LIBRARY, TurnDeps, build_loop_tools, define_tool
 from fireside_kernel.clock import FrozenClock
-from fireside_kernel.errors import DomainError, ErrorCode
+from fireside_kernel.errors import DomainError, ErrorCode, ProviderError
 from fireside_kernel.money import cost_from_tokens
 from fireside_llm import CallContext, ModelSpec, Tier
 from fireside_llm.models.spec import ModelInfo
@@ -181,6 +183,14 @@ def _fake_query(messages_by_prompt: list[list]):
     return query, calls
 
 
+def _failing_monologue(exc: BaseException) -> LoopTool:
+    async def monologue(deps: TurnDeps, about: str) -> str:
+        """在心里想一想。"""
+        raise exc
+
+    return define_tool(monologue)
+
+
 # ---------------------------------------------------------------- claude_sdk
 
 
@@ -280,37 +290,54 @@ async def test_claude_model_mapping_and_rejects_foreign_provider():
         await ClaudeSdkLoop(gw, query=query).run(_request(model="openai:gpt-5"), LoopCapture())
 
 
-async def test_claude_binds_neutral_tools_as_sdk_mcp():
+async def test_claude_registers_the_bridge_as_a_stdio_mcp_server():
+    """登记写法：工具桥以 stdio 服务器 ``fireside`` 交给 Claude Code（与 Codex / Kimi / OpenCode 同一个中继），
+    ``allowed_tools`` 只放行本回合的 ``mcp__fireside__*``，令牌只在环境变量里；关掉工具搜索，客户端工具超时不短于宿主。"""
     gw = _Gw()
     seen: dict = {}
 
-    def fake_query_factory():
-        async def query(*, prompt: str, options=None):
-            seen["options"] = options
-            yield _final(structured=INSTRUCTION)
-
-        return query
+    async def query(*, prompt: str, options=None):
+        seen["options"] = options
+        seen["mcp"] = await _call_bridged_tool(options.mcp_servers[MCP_SERVER], "recall", {"query": "钥匙"})
+        yield _final(structured=INSTRUCTION)
 
     deps = _actor_deps()
-    request = _request(tools=build_loop_tools(("recall",)), deps=deps)
-    loop = ClaudeSdkLoop(gw, query=fake_query_factory())
-    result = await loop.run(request, LoopCapture())
-    assert result.output.instruction
-
+    result = await ClaudeSdkLoop(gw, query=query).run(
+        _request(tools=build_loop_tools(("recall",)), deps=deps), LoopCapture()
+    )
     options = seen["options"]
+    server = options.mcp_servers[MCP_SERVER]
+    assert server["type"] == "stdio" and server["args"][:2] == ["-I", "-S"]
+    token = server["env"][TOKEN_ENV]
+    assert token and token not in " ".join([server["command"], *server["args"]])  # 令牌只在环境变量里
     assert options.allowed_tools == [f"mcp__{MCP_SERVER}__recall"]
+    assert options.tools == [] and options.setting_sources == [] and options.strict_mcp_config
+    assert options.env["ENABLE_TOOL_SEARCH"] == "false"
+    assert int(options.env["MCP_TOOL_TIMEOUT"]) >= deps.config.tool_timeout_s * 1000
+    assert [t["name"] for t in seen["mcp"]["tools"]] == ["recall"]
+    assert [c.name for c in deps.tool_calls] == ["recall"]  # 经工具宿主执行
+    assert result.output.instruction and gw.ledger.records[0].outcome == "ok"
 
-    # 绑定细节直接看 _sdk_tools 的产物（create_sdk_mcp_server 的返回是活字典，不保留工具清单）
-    from claude_agent_sdk import create_sdk_mcp_server  # noqa: F401 - 与实现同源，确认可组装
-    from fireside_agents.loops.claude_sdk import _sdk_tools
-    from fireside_agents.loops.claude_sdk import _claude_sdk as sdk_of
 
-    (tool,) = _sdk_tools(sdk_of(), request.tools, deps)
-    assert tool.name == "recall" and tool.description == TOOL_LIBRARY["recall"].description
-    assert dict(tool.input_schema) == dict(TOOL_LIBRARY["recall"].parameters)
-    payload = await tool.handler({"query": "钥匙"})
-    assert "只有本席位可见" in payload["content"][0]["text"]
-    assert [c.name for c in deps.tool_calls] == ["recall"]
+async def test_claude_repair_session_does_not_register_tools():
+    """修复回合续同一会话但不再登记工具：没有 MCP 服务器、没有放行的工具。"""
+    gw = _Gw()
+    seen: list = []
+
+    async def query(*, prompt: str, options=None):
+        seen.append(options)
+        if len(seen) == 1:
+            await _call_bridged_tool(options.mcp_servers[MCP_SERVER], "recall", {"query": "钥匙"})
+            yield _final(result="不是 JSON")
+        else:
+            yield _final(structured=INSTRUCTION)
+
+    deps = _actor_deps()
+    await ClaudeSdkLoop(gw, query=query).run(_request(tools=build_loop_tools(("recall",)), deps=deps), LoopCapture())
+    first, fix = seen
+    assert first.mcp_servers and fix.resume == "sess-1"
+    assert not fix.mcp_servers and not fix.allowed_tools
+    assert gw.ledger.records[0].outcome == "repaired"
 
 
 async def test_claude_error_result_message_raises():
@@ -794,12 +821,46 @@ async def test_codex_bridges_role_tools_as_thread_mcp_server():
 
     server = client.started["config"]["mcp_servers"][SERVER_NAME]
     assert server["enabled_tools"] == ["recall"] and server["default_tools_approval_mode"] == "approve"
+    assert server["tool_timeout_sec"] >= deps.config.tool_timeout_s  # 客户端不先于宿主放弃（Codex 缺省 60 秒）
     token = server["env"][TOKEN_ENV]
     assert token and token not in " ".join([server["command"], *server["args"]])  # 令牌只在环境变量里
     assert [t["name"] for t in thread.mcp["tools"]] == ["recall"]
     assert "只有本席位可见" in thread.mcp["call"]["content"][0]["text"]
     assert [c.name for c in deps.tool_calls] == ["recall"]  # 经中立工具执行（上限与记录都在那里）
     assert result.output.instruction and gw.ledger.records[0].outcome == "ok"
+
+
+async def test_codex_tool_failure_aborts_run():
+    """D2：桥上工具抛 ProviderError → 桥回「本回合已中止」的 isError，宿主记 fatal，下一个检查点中断 turn
+    （``interrupt``）并把原异常原样上抛（跨引擎的部分见 ``test_tool_conformance``）。"""
+    boom = ProviderError(ErrorCode.E_PROVIDER_UNAVAILABLE, "文本服务不可用", provider="test")
+    gw = _Gw()
+    thread = _BridgeThread(
+        [{"result": _codex_result(json.dumps(INSTRUCTION, ensure_ascii=False))}], tool="monologue", args={"about": "门"}
+    )
+    client = _Client(thread)
+    deps = _actor_deps()
+    with pytest.raises(ProviderError) as exc:
+        await _codex_loop(gw, client).run(_request(tools=(_failing_monologue(boom),), deps=deps), LoopCapture())
+    assert exc.value is boom and deps.fatal is boom  # 原异常同一对象
+    assert thread.mcp["call"]["isError"] is True and thread.mcp["call"]["content"][0]["text"] == ABORTED
+    assert deps.tool_calls[0].error.startswith("ProviderError")  # 失败也留调用记录
+    assert thread.last_handle is not None and thread.last_handle.interrupted
+    assert gw.ledger.records[0].outcome == "failed"
+
+
+async def test_codex_stops_after_too_many_model_responses():
+    """步数兜底（Codex 没有对应配置）：一个 turn 里模型响应数超过 max_tool_calls + 3 即中断，与内置引擎同一说法。"""
+    gw = _Gw()
+    responses = [_token_notif(10 * (i + 1), 1) for i in range(4 + 3 + 1)]  # max_tool_calls = 4：第 8 次响应越线
+    thread = _Thread(
+        [{"notifications": responses, "result": _codex_result(json.dumps(INSTRUCTION, ensure_ascii=False))}]
+    )
+    with pytest.raises(DomainError) as exc:
+        await _codex_loop(gw, _Client(thread)).run(_request(), LoopCapture())
+    assert exc.value.code == ErrorCode.E_MODEL_OUTPUT_INVALID and exc.value.message == "没有在限定的步数内得到结果"
+    assert thread.last_handle is not None and thread.last_handle.interrupted
+    assert gw.ledger.records[0].outcome == "failed"
 
 
 @pytest.mark.parametrize(("server", "tool"), [("notes", "recall"), (SERVER_NAME, "search_facts")])
@@ -842,13 +903,15 @@ def _mcp_item(server: str, tool: str, arguments: dict | None = None):
     ],
 )
 def test_codex_item_guard_only_lets_bridge_calls_through(item, allowed: bool):
-    from fireside_agents.loops.codex import _check_item_allowed
+    from fireside_agents.loops._shared import ToolGuard
+    from fireside_agents.loops.codex import TOOL_NAMES, _check_item_allowed
 
+    guard = ToolGuard(TOOL_NAMES, {"recall"}, provider="codex", title="Codex")
     if allowed:
-        _check_item_allowed(item, frozenset({"recall"}))
+        _check_item_allowed(item, guard)
     else:
         with pytest.raises(DomainError) as exc:
-            _check_item_allowed(item, frozenset({"recall"}))
+            _check_item_allowed(item, guard)
         assert exc.value.code == ErrorCode.E_PROVIDER_REJECTED
 
 

@@ -4,14 +4,16 @@
 
 1. 建一个回合即删的临时目录（工作目录、代理的家目录与配置都放在里面）；
 2. 请求里有工具时开工具桥（``_mcp_bridge``）：代理以 stdio MCP 方式经中继调用这一回合的中立工具，
-   上限、取消与调用记录都在中立工具里；
+   执行、上限、取消与调用记录都在工具宿主（``tool_host.ToolHost``）里；
 3. 子类按各自的隔离办法备好启动参数（``_prepare``），起 ACP 子进程：``initialize`` → ``session/new`` →
    （指定了模型就）``session/set_config_option`` → ``session/prompt``；
 4. **结构化输出**：代理没有原生的 JSON Schema 约束，系统指令末尾附上 schema 与「只输出一个 JSON 对象」
    的要求（``fireside_llm.structured``）；回复取最后一次工具调用之后的文本，抽取并校验，不合规在同一会话里
    修复**一次**，再失败 ``E_MODEL_OUTPUT_INVALID``；
 5. **计量**：一次 run = 账本一条（``_shared.record_usage``），用量来源由子类决定；
-6. **隔离兜底**：流里出现不属于本回合工具的工具调用即中断（``E_PROVIDER_REJECTED``）；权限请求只放行本回合工具；
+6. **隔离兜底**（共用 ``_shared.ToolGuard``）：流里出现不属于本回合工具的工具调用即中断（``E_PROVIDER_REJECTED``）；
+   权限请求只放行本回合工具；本回合有工具而代理到第一次模型响应时还没要过工具列表 → 中断
+   （``E_PROVIDER_UNAVAILABLE``，D4）；子类要先等工具登记好的（OpenCode），等不到同样中断，不再不带工具照跑；
 7. **取消**：开始、等待回复时每 ``POLL`` 秒、修复前各检查一次；取消时发 ``session/cancel``，稍等后原样上抛；
 8. **转录**：合并后的更新序列（提示词、文本、思考、工具调用与结果、每回合的结束原因与用量）存 JSON，
    ``agents.keep_thinking`` 控制剔除思考片段。
@@ -38,17 +40,20 @@ from fireside_llm.types import Outcome
 from pydantic import BaseModel
 
 from fireside_agents.config import AgentsConfig
-from fireside_agents.loop import LoopCapture, LoopRequest, LoopResult
+from fireside_agents.loop import LoopCapture, LoopRequest, LoopResult, ToolNames
 from fireside_agents.loops._acp import PROTOCOL_VERSION, AcpConnection, AcpLaunch, JsonObject
 from fireside_agents.loops._mcp_bridge import McpBridge
 from fireside_agents.loops._shared import (
     Stopwatch,
+    ToolGuard,
     check_guards,
     model_for,
     output_invalid,
     record_usage,
+    tools_not_loaded,
     transcript_json,
 )
+from fireside_agents.tool_host import ToolHost
 
 if TYPE_CHECKING:
     from fireside_llm import Gateway
@@ -92,6 +97,7 @@ class AcpObservation:
     requests: int = 0
     tool_calls: int = 0
     rejected: str | None = None
+    unready: bool = False  # 模型已经响应，而宿主还没被拉过工具列表（就绪兜底，D4）
     usage: Usage | None = None  # 代理在 prompt 回复里报的用量（各回合相加）
     cost_usd: float | None = None  # 代理报的会话累计费用（美元）
     model_options: tuple[str | None, list[str]] | None = None  # 代理推送的最新模型选项（目录刷新后）
@@ -238,34 +244,45 @@ class _RunState:
     obs: AcpObservation = field(default_factory=AcpObservation)
 
 
-class _Gate:
-    """代理流的两道回调：观察更新（兼做隔离兜底），裁决权限请求（只放行本回合工具）。"""
+#: 模型响应的更新（出现即说明模型已经响应过一次，用于就绪兜底）。
+_RESPONSE_UPDATES = frozenset({"agent_message_chunk", "agent_thought_chunk", "tool_call"})
 
-    def __init__(
-        self, loop: AcpLoop, tools: frozenset[str], obs: AcpObservation, on_output: Callable[[str], None] | None = None
-    ) -> None:
-        self.loop = loop
-        self.tools = tools
+
+class _Gate:
+    """代理流的两道回调：观察更新（兼做隔离与就绪兜底），裁决权限请求（只放行本回合工具）。
+
+    回调跑在连接的读循环里，不在这里抛异常：违规记进观察，由等待回复的轮询（``check``）在下一个检查点抛出。
+    """
+
+    def __init__(self, guard: ToolGuard, obs: AcpObservation, on_output: Callable[[str], None] | None = None) -> None:
+        self.guard = guard
         self.obs = obs
         self.on_output = on_output
-
-    def own(self, title: str) -> bool:
-        return self.loop._tool_name(title) in self.tools  # noqa: SLF001 - 同一模块里的协作者
 
     def on_update(self, params: JsonObject) -> None:
         update = params.get("update")
         if not isinstance(update, dict):
             return
+        kind = update.get("sessionUpdate")
         title = str(update.get("title") or update.get("name") or "")
-        self.obs.observe(update, self.own(title) if update.get("sessionUpdate") == "tool_call" else None)
-        if self.on_output is not None and update.get("sessionUpdate") == "agent_message_chunk":
+        self.obs.observe(update, self.guard.admits(title) if kind == "tool_call" else None)
+        if kind in _RESPONSE_UPDATES and not self.guard.tools_ready():
+            self.obs.unready = True
+        if self.on_output is not None and kind == "agent_message_chunk":
             self.on_output(self.obs.final_text())
+
+    def check(self) -> None:
+        """越界在前（安全相关），就绪在后。"""
+        if self.obs.rejected is not None:
+            raise self.guard.rejection(self.obs.rejected)
+        if self.obs.unready:
+            raise tools_not_loaded(self.guard.provider, self.guard.title)
 
     def on_permission(self, params: JsonObject) -> JsonObject:
         raw = params.get("toolCall")
         call: JsonObject = raw if isinstance(raw, dict) else {}
         title = str(call.get("title") or call.get("name") or "")
-        allowed = self.own(title)
+        allowed = self.guard.admits(title)
         if not allowed and self.obs.rejected is None:
             self.obs.rejected = title or "?"
         wanted = "allow_once" if allowed else "reject_once"
@@ -277,11 +294,12 @@ class _Gate:
 
 
 class AcpLoop(ABC):
-    """ACP harness 的共用实现；子类给出名字、启动与隔离（``_prepare``）、工具名映射（``_tool_name``）。"""
+    """ACP harness 的共用实现；子类给出名字、启动与隔离（``_prepare``）、工具名映射（``tool_names``）。"""
 
     name: str
     title: str  # 界面与错误文案里的名字
     model_provider: str  # ``provider:model`` 覆盖 id 认的前缀
+    tool_names: ToolNames  # 代理流里的工具名 ↔ 规范名（22-tool-layer §3.4）
 
     def __init__(self, gateway: Gateway, *, config: AgentsConfig | None = None, command: str | None = None) -> None:
         self.gateway = gateway
@@ -293,10 +311,6 @@ class AcpLoop(ABC):
     async def _prepare(
         self, scratch: Path, request: LoopRequest[Any], instructions: str, bridge: McpBridge | None
     ) -> AcpPrepared: ...
-
-    @abstractmethod
-    def _tool_name(self, title: str) -> str | None:
-        """代理流里的工具名 → 本回合中立工具名（不是经工具桥来的 → None）。"""
 
     async def _collect(self, prepared: AcpPrepared, observation: AcpObservation) -> None:  # noqa: B027 - 可选钩子
         """进程退出后、临时目录删除前：子类从代理的私有数据里补用量等观察。"""
@@ -322,9 +336,17 @@ class AcpLoop(ABC):
         """开工具桥与代理进程，跑初次回合与至多一次修复回合，返回校验过的输出。"""
         schema = request.output_type.model_json_schema()
         instructions = f"{request.instructions}\n\n{schema_instruction(schema)}"
-        gate = _Gate(self, frozenset(t.name for t in request.tools), state.obs, request.on_output)
+        host = ToolHost.for_request(request)
+        guard = ToolGuard(
+            self.tool_names,
+            (t.name for t in host.tools),
+            provider=self.name,
+            title=self.title,
+            listed=host.listed if request.tools else None,
+        )
+        gate = _Gate(guard, state.obs, request.on_output)
         async with contextlib.AsyncExitStack() as stack:
-            bridge = await stack.enter_async_context(McpBridge(request.tools, request.deps)) if request.tools else None
+            bridge = await stack.enter_async_context(McpBridge(host)) if request.tools else None
             state.prepared = await self._prepare(scratch, request, instructions, bridge)
             conn = await stack.enter_async_context(
                 await AcpConnection.open(
@@ -338,14 +360,15 @@ class AcpLoop(ABC):
             session_id = await self._open_session(conn, request, state)
             if bridge is not None and state.prepared.wait_for_tools:
                 if not await bridge.wait_ready(TOOLS_READY_TIMEOUT):
-                    logger.warning("%s did not pick up the tool bridge in time; running without tools", self.name)
-            text = await self._turn(conn, session_id, request.prompt, request, state.obs)
+                    logger.warning("%s did not pick up the tool bridge in %.0fs", self.name, TOOLS_READY_TIMEOUT)
+                    raise tools_not_loaded(self.name, self.title)
+            text = await self._turn(conn, session_id, request.prompt, request, gate)
             parsed, errors = validate_output(text, request.output_type)
             if parsed is None:
                 state.repaired = True
                 logger.info("%s repairing output for %s", self.name, request.name)
                 request.deps.check_cancel()
-                text = await self._turn(conn, session_id, repair_message(errors, schema), request, state.obs)
+                text = await self._turn(conn, session_id, repair_message(errors, schema), request, gate)
                 parsed, again = validate_output(text, request.output_type)
                 if parsed is None:
                     messages = [f"{e['loc']}: {e['msg']}" for e in (*errors, *again)]
@@ -470,9 +493,10 @@ class AcpLoop(ABC):
         return obs.model_options or choices
 
     async def _turn(
-        self, conn: AcpConnection, session_id: str, prompt: str, request: LoopRequest[Any], obs: AcpObservation
+        self, conn: AcpConnection, session_id: str, prompt: str, request: LoopRequest[Any], gate: _Gate
     ) -> str:
-        """跑一个回合：等回复期间定时检查取消与隔离兜底；返回最后一次工具调用之后的回复文本。"""
+        """跑一个回合：等回复期间定时检查取消与工具兜底；返回最后一次工具调用之后的回复文本。"""
+        obs = gate.obs
         request.deps.check_cancel()
         obs.begin_turn(prompt)
         task = asyncio.ensure_future(
@@ -481,7 +505,7 @@ class AcpLoop(ABC):
         try:
             while True:
                 done, _ = await asyncio.wait({task}, timeout=POLL)
-                self._check_rejected(obs)
+                gate.check()
                 request.deps.check_cancel()
                 if done:
                     break
@@ -495,22 +519,13 @@ class AcpLoop(ABC):
             raise
         result = task.result()
         obs.end_turn(result)
-        self._check_rejected(obs)
+        gate.check()
         stop = result.get("stopReason")
         if stop == "cancelled":
             raise DomainError(ErrorCode.E_INTERRUPTED, f"{self.title} 中断了这一回合")
         if stop == "refusal":
             raise ProviderError(ErrorCode.E_PROVIDER_REJECTED, f"{self.title} 拒绝了这次请求", provider=self.name)
         return obs.final_text()
-
-    def _check_rejected(self, obs: AcpObservation) -> None:
-        if obs.rejected is not None:
-            raise ProviderError(
-                ErrorCode.E_PROVIDER_REJECTED,
-                f"{self.title} 试图使用未开放的内置能力，已中断",
-                provider=self.name,
-                tool=obs.rejected,
-            )
 
 
 __all__ = ["AcpLoop", "AcpObservation", "AcpPrepared", "model_choices"]

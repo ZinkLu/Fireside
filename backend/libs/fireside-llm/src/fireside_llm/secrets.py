@@ -24,7 +24,6 @@ ENV_ALIASES: dict[str, tuple[str, ...]] = {
     "anthropic": ("ANTHROPIC_API_KEY",),
     "openai": ("OPENAI_API_KEY",),
     "openrouter": ("OPENROUTER_API_KEY",),
-    "gemini": ("GEMINI_API_KEY",),  # 运行引擎 Antigravity（Gemini API）
     "stability": ("STABILITY_API_KEY",),
     "replicate": ("REPLICATE_API_TOKEN",),
     "elevenlabs": ("ELEVENLABS_API_KEY",),

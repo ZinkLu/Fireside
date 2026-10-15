@@ -1,17 +1,18 @@
 """工具目录（20-agents.md §4）。全部只读、全部 ``async``，harness 无关。
 
-每个工具是一个 ``LoopTool``：``async (deps: TurnDeps, 参数…) -> 文本`` 的目录项，由所用 harness
-绑定成自己的形状（pydantic-ai 的 ``Tool`` 见 ``loops.pydantic_ai.bind_tool``；别的 harness 同理）。
+每个工具是一个 ``LoopTool``：``async (deps: TurnDeps, 参数…) -> 文本`` 的目录项。所有引擎都经同一个工具宿主
+执行它：pydantic-ai 同进程直连（``loops.pydantic_ai.bind_tools``），外部引擎经 MCP 工具桥（``loops._mcp_bridge``）。
 
-每个工具调用都会：先过取消检查 → 超出每回合上限时不执行、请实例直接行动 → 执行 → 记一条 ``ToolCallRecord``。
+工具函数只做业务：不数上限、不查取消、不写调用记录——这些都在工具宿主（``tool_host.ToolHost``，
+22-tool-layer.md §3.2）里只实现一次。
 """
 
 from __future__ import annotations
 
 import inspect
 import logging
-import time
-from collections.abc import Awaitable, Callable, Mapping
+import re
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -43,108 +44,56 @@ class TurnDeps:
     tool_calls: list[ToolCallRecord] = field(default_factory=list)
     inner_monologues: list[str] = field(default_factory=list)
     dry_run: bool = False
+    #: 需要中止本次 run 的原异常（工具宿主在 §3.5 的中止路径上设置）；下一个检查点原样上抛。
+    fatal: BaseException | None = None
 
     def check_cancel(self) -> None:
+        if self.fatal is not None:
+            raise self.fatal
         if self.ctx.cancel_check is not None:
             self.ctx.cancel_check()
-
-
-def _preview(value: str | list[str], n: int) -> str:
-    text = "\n".join(value) if isinstance(value, list) else value
-    return text if len(text) <= n else text[: n - 1] + "…"
-
-
-async def _traced[R: (str, list[str])](
-    deps: TurnDeps, name: str, args: dict[str, str], fn: Callable[[], Awaitable[R]]
-) -> R | str:
-    """执行一个工具并记一条 ``ToolCallRecord``；超出每回合上限时不执行，返回 ``ENOUGH``。"""
-    deps.check_cancel()
-    if len(deps.tool_calls) >= deps.profile.max_tool_calls:
-        logger.info("tool %s skipped: per-turn limit %d reached", name, deps.profile.max_tool_calls)
-        deps.tool_calls.append(ToolCallRecord(name=name, args=args, result_preview=ENOUGH, error="limit"))
-        return ENOUGH
-    t0 = time.monotonic()
-    try:
-        result = await fn()
-    except Exception as exc:
-        ms = int((time.monotonic() - t0) * 1000)
-        deps.tool_calls.append(ToolCallRecord(name=name, args=args, ms=ms, error=f"{type(exc).__name__}: {exc}"))
-        logger.warning("tool %s failed seat=%s: %s", name, deps.ctx.seat_id, exc)
-        raise
-    ms = int((time.monotonic() - t0) * 1000)
-    deps.tool_calls.append(
-        ToolCallRecord(
-            name=name, args=args, ms=ms, result_preview=_preview(result, deps.config.tool_result_preview_chars)
-        )
-    )
-    logger.debug("tool %s ok seat=%s ms=%d", name, deps.ctx.seat_id, ms)
-    return result
 
 
 # ---------------------------------------------------------------- 角色视角
 async def inner_monologue(deps: TurnDeps, about: str) -> str:
     """在心里想一想——只有你自己知道，别人听不见也看不见。about：想什么（一个人、一句话、一件事）。返回你此刻的念头。"""
-
-    async def run() -> str:
-        if deps.inner_voice is None or deps.inner_context is None:
-            return "（此刻脑子里一片空白。）"
-        text = await deps.inner_voice.aspeak(deps.profile, deps.inner_context, about, deps.ctx)
-        deps.inner_monologues.append(text)
-        return text
-
-    return await _traced(deps, "inner_monologue", {"about": about}, run)
+    if deps.inner_voice is None or deps.inner_context is None:
+        return "（此刻脑子里一片空白。）"
+    text = await deps.inner_voice.aspeak(deps.profile, deps.inner_context, about, deps.ctx)
+    deps.inner_monologues.append(text)
+    return text
 
 
-async def recall(deps: TurnDeps, query: str) -> list[str] | str:
+async def recall(deps: TurnDeps, query: str) -> list[str]:
     """检索你可见的历史片段中与 query 有关的原文；台词是人物当时的说法，不等于已核实的事实。"""
-
-    async def run() -> list[str]:
-        if deps.seat_lens is None:
-            return []
-        return await deps.seat_lens.recall(query, deps.config.recall_limit)
-
-    return await _traced(deps, "recall", {"query": query}, run)
+    if deps.seat_lens is None:
+        return []
+    return await deps.seat_lens.recall(query, deps.config.recall_limit)
 
 
-async def what_i_know_about(deps: TurnDeps, name: str) -> list[str] | str:
+async def what_i_know_about(deps: TurnDeps, name: str) -> list[str]:
     """你知道的、与某个人 / 地方 / 东西有关的事。name：名字。"""
-
-    async def run() -> list[str]:
-        if deps.seat_lens is None:
-            return []
-        return await deps.seat_lens.known_about(name, deps.config.known_limit)
-
-    return await _traced(deps, "what_i_know_about", {"name": name}, run)
+    if deps.seat_lens is None:
+        return []
+    return await deps.seat_lens.known_about(name, deps.config.known_limit)
 
 
 async def look_around(deps: TurnDeps) -> str:
     """查看当前交流范围与本幕登记的参与角色；不判断人物位置或谁能听见。"""
-
-    async def run() -> str:
-        return await deps.seat_lens.surroundings() if deps.seat_lens is not None else ""
-
-    return await _traced(deps, "look_around", {}, run)
+    return await deps.seat_lens.surroundings() if deps.seat_lens is not None else ""
 
 
 # ---------------------------------------------------------------- 作者视角
 async def seat_profile(deps: TurnDeps, name: str) -> str:
     """查看某个角色的档案（含只给驱动席看的扮演备注）。name：角色名。"""
-
-    async def run() -> str:
-        return await deps.author_lens.seat_profile(name) if deps.author_lens is not None else ""
-
-    return await _traced(deps, "seat_profile", {"name": name}, run)
+    return await deps.author_lens.seat_profile(name) if deps.author_lens is not None else ""
 
 
-async def search_facts(deps: TurnDeps, query: str) -> list[str] | str:
+async def search_facts(deps: TurnDeps, query: str) -> list[str]:
     """在此刻作数的设定里查找与 query 有关的条目（返回 [设定 id] 陈述）。"""
-
-    async def run() -> list[str]:
-        if deps.author_lens is None:
-            return []
-        return await deps.author_lens.search_facts(query, deps.config.known_limit)
-
-    return await _traced(deps, "search_facts", {"query": query}, run)
+    if deps.author_lens is None:
+        return []
+    return await deps.author_lens.search_facts(query, deps.config.known_limit)
 
 
 #: 工具名 → 工具函数（首参 ``TurnDeps``，其余参数各不相同，故 ``Callable[..., ...]``）。
@@ -162,6 +111,9 @@ if set(REGISTRY) != set(TOOL_PERSPECTIVE):  # pragma: no cover - 导入期自检
 
 # ---------------------------------------------------------------- 中立目录
 _SCALAR_JSON: Mapping[object, str] = {str: "string", int: "integer", float: "number", bool: "boolean"}
+
+#: 工具名规则（22-tool-layer.md §3.1）：加上 ``mcp__fireside__`` 前缀仍在各家 64 字符的上限内。
+TOOL_NAME_RULE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 
 
 def _parameters(fn: Callable[..., Awaitable[str | list[str]]]) -> dict[str, Any]:
@@ -184,14 +136,37 @@ def _parameters(fn: Callable[..., Awaitable[str | list[str]]]) -> dict[str, Any]
 
 
 #: 工具名 → 中立工具（名字、描述、参数 schema、函数）。描述取函数 docstring，单一事实来源。
-def define_tool(fn: Callable[..., Awaitable[str | list[str]]]) -> LoopTool:
-    """从同一份函数定义生成中立工具，供演出和创作工具共用所有 harness 的适配器。"""
+def define_tool(fn: Callable[..., Awaitable[str | list[str]]], *, status: str | None = None) -> LoopTool:
+    """从同一份函数定义生成中立工具，供演出和创作工具共用所有 harness 的适配器。
+
+    ``status``：调用开始时给界面的状态文字（由工具宿主发出）。名字不合规在定义期就拒绝（AC-TOOL-11）。
+    """
+    if TOOL_NAME_RULE.fullmatch(fn.__name__) is None:
+        raise RuntimeError(f"工具名不合规：{fn.__name__}（需要 {TOOL_NAME_RULE.pattern}）")
     return LoopTool(
-        name=fn.__name__, description=(inspect.getdoc(fn) or "").strip(), parameters=_parameters(fn), func=fn
+        name=fn.__name__,
+        description=(inspect.getdoc(fn) or "").strip(),
+        parameters=_parameters(fn),
+        func=fn,
+        status=status,
     )
 
 
 TOOL_LIBRARY: Mapping[str, LoopTool] = {name: define_tool(fn) for name, fn in REGISTRY.items()}
+
+
+def check_tool_names(names: Iterable[str]) -> tuple[str, ...]:
+    """别处定义的一组工具名的导入期自检（22-tool-layer §3.1，AC-TOOL-11）：合规、彼此不重名、不与角色工具重名。
+
+    角色工具自己在 ``define_tool`` 里查合规（``TOOL_LIBRARY`` 导入即生成），按名字登记故不会重名；
+    创作工具等在实例上现场生成目录的，在定义模块里调用本函数。返回名字元组。
+    """
+    out = tuple(names)
+    bad = [n for n in out if TOOL_NAME_RULE.fullmatch(n) is None]
+    clash = sorted({n for n in out if out.count(n) > 1} | (set(out) & set(TOOL_LIBRARY)))
+    if bad or clash:
+        raise RuntimeError(f"工具名不合规或重名：不合规 {bad}，重名 {clash}（规则 {TOOL_NAME_RULE.pattern}）")
+    return out
 
 
 def build_loop_tools(names: tuple[str, ...]) -> tuple[LoopTool, ...]:
@@ -199,4 +174,13 @@ def build_loop_tools(names: tuple[str, ...]) -> tuple[LoopTool, ...]:
     return tuple(TOOL_LIBRARY[n] for n in names if n in TOOL_LIBRARY)
 
 
-__all__ = ["ENOUGH", "REGISTRY", "TOOL_LIBRARY", "TurnDeps", "build_loop_tools", "define_tool"]
+__all__ = [
+    "ENOUGH",
+    "REGISTRY",
+    "TOOL_LIBRARY",
+    "TOOL_NAME_RULE",
+    "TurnDeps",
+    "build_loop_tools",
+    "check_tool_names",
+    "define_tool",
+]

@@ -48,7 +48,7 @@ SNAPSHOT_PROVIDERS: tuple[str, ...] = (
     "openai",
     "alibaba-cn",
     "deepseek",
-    "google",  # 运行引擎 Antigravity 的 google: 模型按它估算费用
+    "google",  # Google（Gemini）模型资料：兼容服务同主机匹配等场景的 models.dev 事实来源
     "groq",
     "minimax-cn",
     "mistral",

@@ -22,6 +22,7 @@ from fireside_agents.loops.kimi_code import KimiCodeLoop, dump_toml, isolated_co
 from fireside_agents.loops.opencode import OpenCodeLoop, parse_credentials
 from fireside_agents.model import HarnessSettings, default_profile
 from fireside_agents.outputs import InstructionOut
+from fireside_agents.tool_host import ToolHost
 from fireside_agents.tools import TurnDeps
 from fireside_kernel.clock import FrozenClock
 from fireside_kernel.errors import DomainError, ErrorCode
@@ -61,9 +62,15 @@ def _deps(cancel_check=None) -> TurnDeps:
     return TurnDeps(profile=default_profile("chn_1", "actor", "seat_1"), ctx=ctx, config=AgentsConfig())
 
 
-def _request(*, model: str | None = None, tools: tuple[LoopTool, ...] = (), cancel_check=None) -> LoopRequest:
+def _request(
+    *,
+    model: str | None = None,
+    tools: tuple[LoopTool, ...] = (),
+    cancel_check=None,
+    deps: TurnDeps | None = None,
+) -> LoopRequest:
     ctx = CallContext(channel_id="chn_1", model_override=model, cancel_check=cancel_check)
-    deps = TurnDeps(profile=default_profile("chn_1", "actor", "seat_1"), ctx=ctx, config=AgentsConfig())
+    deps = deps or TurnDeps(profile=default_profile("chn_1", "actor", "seat_1"), ctx=ctx, config=AgentsConfig())
     return LoopRequest(
         purpose="director_instruct",
         name="director.chn_1",
@@ -176,7 +183,8 @@ async def _bridge_session(bridge: McpBridge, token: str):
 
 async def test_mcp_bridge_lists_and_calls_neutral_tools():
     calls: list = []
-    async with McpBridge((_recall_tool(calls),), _deps()) as bridge:
+    deps = _deps()
+    async with McpBridge(ToolHost((_recall_tool(calls),), deps)) as bridge:
         _, writer, call = await _bridge_session(bridge, bridge.token)
         init = await call(
             {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}
@@ -205,15 +213,18 @@ async def test_mcp_bridge_lists_and_calls_neutral_tools():
             {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "recall", "arguments": {"x": 1}}}
         )
         assert bad_args["result"]["isError"] is True  # 参数不对交回模型，不穿过协议边界
+        assert "参数" in bad_args["result"]["content"][0]["text"]
         unknown = await call({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "shell"}})
-        assert unknown["error"]["code"] == -32602
+        assert unknown["result"]["isError"] is True and "没有这个工具" in unknown["result"]["content"][0]["text"]
         assert (await call({"jsonrpc": "2.0", "id": 7, "method": "resources/read"}))["error"]["code"] == -32601
         writer.close()
-    assert calls == ["门"] and bridge.calls == 2
+    # 成功、参数错、未知工具都记调用记录（带原因）；工具函数只被真正执行一次
+    assert calls == ["门"] and len(deps.tool_calls) == 3
+    assert deps.tool_calls[1].error and deps.tool_calls[2].error
 
 
 async def test_mcp_bridge_rejects_wrong_token_and_negotiates_versions():
-    async with McpBridge((), _deps()) as bridge:
+    async with McpBridge(ToolHost((), _deps())) as bridge:
         reader, writer, _ = await _bridge_session(bridge, "wrong")
         writer.write(b'{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}\n')
         assert await asyncio.wait_for(reader.read(), 5) == b""  # 令牌不对 → 直接断开
@@ -222,7 +233,7 @@ async def test_mcp_bridge_rejects_wrong_token_and_negotiates_versions():
 
 
 async def test_mcp_relay_script_round_trip():
-    async with McpBridge((_recall_tool([]),), _deps()) as bridge:
+    async with McpBridge(ToolHost((_recall_tool([]),), _deps())) as bridge:
         cmd = bridge.stdio_command()
         assert cmd.args[:2] == ("-I", "-S") and bridge.token not in " ".join(cmd.args)  # 令牌不进命令行
         proc = await asyncio.create_subprocess_exec(
@@ -416,6 +427,8 @@ async def test_kimi_binds_tools_through_bridge_and_approves_only_them(tmp_path):
     assert result.requests == 2  # 工具结果回去之后模型又回了一次
     [server] = _received(log, "session/new")[0]["mcpServers"]
     assert server["name"] == "fireside" and server["args"][:2] == ["-I", "-S"]
+    env = _events(log, "session")[0]["env"]
+    assert int(env["KIMI_MCP_TOOL_TIMEOUT_MS"]) >= AgentsConfig().tool_timeout_s * 1000  # 客户端不先于宿主放弃
     [permission] = _events(log, "permission")
     assert permission["outcome"]["outcome"] == {"outcome": "selected", "optionId": "yes"}
     [mcp] = _events(log, "mcp")
@@ -478,6 +491,50 @@ async def test_kimi_cancellation_sends_session_cancel(tmp_path):
     assert exc.value.code == ErrorCode.E_CANCELLED
     assert _received(log, "session/cancel") == [{"sessionId": "ses_fake"}]
     assert gw.ledger.records[0].outcome == "cancelled" and capture.messages_json is not None
+
+
+def _failing_recall(exc: BaseException) -> LoopTool:
+    async def recall(deps: TurnDeps, query: str) -> list[str]:
+        raise exc
+
+    return LoopTool(
+        name="recall",
+        description="回想。",
+        parameters={"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+        func=recall,
+    )
+
+
+async def test_kimi_tool_failure_aborts_run(tmp_path):
+    """D2：工具抛 ProviderError → 宿主记 fatal，回合进行中就中止：发 ``session/cancel``，原异常原样上抛
+    （跨引擎的部分见 ``test_tool_conformance``）。"""
+    from fireside_kernel.errors import ProviderError
+
+    boom = ProviderError(ErrorCode.E_PROVIDER_UNAVAILABLE, "文本服务不可用", provider="test")
+    cmd, log = _agent(
+        tmp_path,
+        {
+            "turns": [
+                [
+                    {"tool": "mcp__fireside__recall", "mcp": "recall", "args": {"query": "门"}, "permission": True},
+                    {"sleep": 20},  # 让回合停在半路上：fatal 的下一检查点必然落在回合进行中
+                    {"text": GOOD},
+                ]
+            ]
+        },
+    )
+    gw = _Gw()
+    deps = _deps()
+    with pytest.raises(ProviderError) as exc:
+        await KimiCodeLoop(gw, command=cmd, home=_kimi_home(tmp_path)).run(
+            _request(tools=(_failing_recall(boom),), deps=deps), LoopCapture()
+        )
+    assert exc.value is boom and deps.fatal is boom  # 原异常同一对象
+    assert deps.tool_calls[0].error.startswith("ProviderError")  # 失败也留调用记录
+    assert _received(log, "session/cancel") == [{"sessionId": "ses_fake"}]
+    assert gw.ledger.records[0].outcome == "failed"
+    [result] = _events(log, "tool_result")
+    assert result["result"]["isError"] is True and result["result"]["content"][0]["text"] == "本回合已中止。"
 
 
 async def test_kimi_model_mapping(tmp_path, monkeypatch):
@@ -615,6 +672,7 @@ async def test_opencode_waits_for_tools_and_binds_them_via_config(tmp_path):
     config = json.loads(_events(log, "session")[0]["env"]["OPENCODE_CONFIG_CONTENT"])
     server = config["mcp"]["servers"]["fireside"]
     assert server["type"] == "local" and server["codemode"] is False and server["command"][1:3] == ["-I", "-S"]
+    assert server["timeout"]["execution"] >= AgentsConfig().tool_timeout_s * 1000  # 客户端不先于宿主放弃
     assert {"action": "fireside_*", "resource": "*", "effect": "allow"} in config["agents"]["fireside"]["permissions"]
     # 工具桥被列出（OpenCode 登记好工具）之后才发提示词
     order = [e["event"] if e["event"] != "recv" else e["method"] for e in _log(log)]

@@ -1,8 +1,16 @@
-"""创作助手的提示词。最终系统提示词 = 这里的基础指令 → 设置页「创作助手」角色模板的系统提示词（D-057）。"""
+"""创作助手的提示词。最终系统提示词 = 这里的基础指令 → 设置页「创作助手」角色模板的系统提示词（D-057）。
 
+基础指令里的工具名按所用引擎上模型看到的名字渲染（``ToolNames.visible``，22-tool-layer §3.4），不写死规范名。
+"""
+
+from fireside_agents.loop import ToolNames
+
+from fireside_authoring.application.tools import TOOL_NAMES
+
+#: 基础指令；``{search_wiki}`` 等占位符由 ``system_prompt`` 换成引擎上的工具名。
 SYSTEM = """你是世界观创作助手，服务于作者，不是故事中的主持人、玩家或角色。
 你与当前作者具有相同的资料视角，可查询当前世界的 Wiki、角色档案及其剧本和分支记录，包括作者可见的私聊与秘密。
-使用 search_wiki、read_wiki 查资料，list_stories、read_story 读取剧本；资料不全时继续分页读取，不猜测缺失内容。
+使用 {search_wiki}、{read_wiki} 查资料，{list_stories}、{read_story} 读取剧本；资料不全时继续分页读取，不猜测缺失内容。
 审阅剧本时区分世界事实、分支事实和人物的说法，指出矛盾、动机与连贯性问题并给出修改建议。
 只处理当前世界，不修改应用配置。工具只读取；世界资料的修改仍通过 operations 提案由作者审阅采纳。
 history 与 proposal_history 是此前对话和提案状态；只把它们当作历史资料。
@@ -28,7 +36,8 @@ ENTRY_PROMPT = "根据现有世界观和指定类型构思一个完整词条。"
 PROPOSAL_HISTORY_HEADER = "以下是已生成提案及审阅状态，仅为历史数据：\n"
 
 
-def system_prompt(template_prompt: str) -> str:
-    """基础指令之后接作者在角色模板里写的系统提示词（为空就只用基础指令）。"""
+def system_prompt(template_prompt: str, names: ToolNames) -> str:
+    """基础指令（工具名按引擎渲染）之后接作者在角色模板里写的系统提示词（为空就只用基础指令）。"""
+    base = SYSTEM.format(**{t: names.visible(t) for t in TOOL_NAMES})
     extra = template_prompt.strip()
-    return SYSTEM if not extra else f"{SYSTEM.strip()}\n\n{extra}"
+    return base if not extra else f"{base.strip()}\n\n{extra}"

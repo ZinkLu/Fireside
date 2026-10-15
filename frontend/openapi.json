@@ -12846,8 +12846,7 @@
               "claude_sdk",
               "codex",
               "kimi_code",
-              "opencode",
-              "antigravity"
+              "opencode"
             ],
             "title": "Name"
           },
@@ -12961,8 +12960,7 @@
               "claude_sdk",
               "codex",
               "kimi_code",
-              "opencode",
-              "antigravity"
+              "opencode"
             ],
             "title": "Loop"
           }
@@ -13307,8 +13305,7 @@
                   "claude_sdk",
                   "codex",
                   "kimi_code",
-                  "opencode",
-                  "antigravity"
+                  "opencode"
                 ]
               },
               {
@@ -14124,8 +14121,7 @@
               "claude_sdk",
               "codex",
               "kimi_code",
-              "opencode",
-              "antigravity"
+              "opencode"
             ],
             "title": "Loop",
             "default": "pydantic_ai"
@@ -17485,8 +17481,7 @@
                   "claude_sdk",
                   "codex",
                   "kimi_code",
-                  "opencode",
-                  "antigravity"
+                  "opencode"
                 ]
               },
               {

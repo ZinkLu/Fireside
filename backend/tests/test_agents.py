@@ -233,7 +233,7 @@ def test_templates_and_model_defaults(client, sample, monkeypatch):  # D-057：l
     }
     assert templates["actor"]["harness"]["spill"] and templates["actor"]["harness"]["compact"]
     loops = {item["name"]: item for item in client.get(f"{API}/agent-loops").json()}
-    assert set(loops) == {"pydantic_ai", "claude_sdk", "codex", "kimi_code", "opencode", "antigravity"}
+    assert set(loops) == {"pydantic_ai", "claude_sdk", "codex", "kimi_code", "opencode"}
     assert loops["pydantic_ai"]["available"] and loops["pydantic_ai"]["extra"] is None
     assert loops["claude_sdk"]["extra"] == "fireside-agents[claude]"
     assert (loops["kimi_code"]["command"], loops["opencode"]["command"]) == ("kimi", "opencode")
@@ -326,3 +326,35 @@ def test_global_agent_loop_switch(client, monkeypatch):
     refused = client.put(f"{API}/settings/agent-loop", json={"loop": "claude_sdk"})
     assert refused.status_code == 400 and c.config.agents.loop == "codex"  # 没装的引擎不收
     assert client.put(f"{API}/settings/agent-loop", json={"loop": "pydantic_ai"}).status_code == 200
+
+
+def test_stored_removed_agent_loop_falls_back_to_default(client, caplog):
+    """存量设置 agent_loop = antigravity（已移除的引擎）：读不出来当作没有，回到默认引擎并记 warning（AC-TOOL-12）。"""
+    import fireside_server.routers.agents as agents_router
+    from fireside_store import transaction_scope
+
+    c = client.container
+
+    async def write_raw():
+        async with transaction_scope():
+            await c.repos.settings.put(agents_router.AGENT_LOOP_KEY, {"loop": "antigravity"})
+
+    client.portal.call(write_raw)
+    assert c.config.agents.loop == "pydantic_ai"
+    with caplog.at_level("WARNING", logger="fireside_store.repos.settings"):
+        client.portal.call(agents_router.apply_agent_loop, c)
+    assert c.config.agents.loop == "pydantic_ai"  # 回退默认引擎
+    assert any("does not match" in r.getMessage() for r in caplog.records)
+
+
+def test_config_rejects_removed_agent_loop(tmp_path):
+    """config.yaml 写 agents.loop: antigravity（已移除的引擎）：启动即拒绝，报错点名这个名字（AC-TOOL-12）。"""
+    from fireside_kernel.errors import ValidationError
+    from fireside_server import load_settings
+
+    config = tmp_path / "config.yaml"
+    config.write_text("agents:\n  loop: antigravity\n", encoding="utf-8")
+    with pytest.raises(ValidationError) as ei:
+        load_settings([config], home=tmp_path)
+    detail = str(ei.value.details)
+    assert "agents.loop" in detail and "antigravity" in detail and "未知的运行引擎" in detail

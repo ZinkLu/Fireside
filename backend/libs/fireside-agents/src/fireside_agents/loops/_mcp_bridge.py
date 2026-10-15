@@ -7,8 +7,8 @@
 只实现工具所需的最小一组方法：``initialize``、``ping``、``tools/list``、``tools/call``，外加空的
 ``prompts/list``（OpenCode 在登记完工具之后才会来要提示词列表，正好用作「工具已就绪」的信号）与空的
 ``resources/list`` / ``resources/templates/list``（Codex 总会附带资源工具，模型问到时给空列表）。
-工具全部只读，经中立工具函数执行（每回合上限、取消检查与调用记录都在那里）；工具出错以
-``isError`` 结果交回模型，不让异常穿过协议边界。
+本层只做协议：执行、上限、取消、校验与调用记录都在工具宿主（``tool_host.ToolHost``）里；宿主判定要中止时
+交回一条「本回合已中止」的 ``isError``，不让异常穿过协议边界（原异常经 ``deps.fatal`` 在下一个检查点上抛）。
 """
 
 from __future__ import annotations
@@ -23,17 +23,10 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, Self
-
-from fireside_kernel.errors import DomainError
+from typing import Any, Self
 
 from fireside_agents.loops._mcp_relay import TOKEN_ENV
-
-if TYPE_CHECKING:
-    from collections.abc import Sequence
-
-    from fireside_agents.loop import LoopTool
-    from fireside_agents.tools import TurnDeps
+from fireside_agents.tool_host import ABORTED, ToolHost
 
 logger = logging.getLogger(__name__)
 
@@ -61,28 +54,26 @@ def negotiate(requested: object) -> str:
     return requested if isinstance(requested, str) and requested in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0]
 
 
-def _tool_text(result: str | list[str]) -> str:
-    return "\n".join(result) if isinstance(result, list) else result
-
-
 class McpBridge:
-    """一次 run 的工具桥（``async with`` 打开，退出即关端口、断开全部连接）。"""
+    """一次 run 的工具桥（``async with`` 打开，退出即关端口、断开全部连接）：MCP 协议层，执行归 ``host``。"""
 
-    def __init__(self, tools: Sequence[LoopTool], deps: TurnDeps) -> None:
-        self.tools = {t.name: t for t in tools}
-        self.deps = deps
+    def __init__(self, host: ToolHost) -> None:
+        self.host = host
         self.token = secrets.token_urlsafe(32)
         self.port = 0
-        self.listed = asyncio.Event()  # 有客户端要过工具列表
         self.prompts_listed = asyncio.Event()  # 有客户端要过提示词列表（OpenCode：工具已登记）
-        self.calls = 0
         self._server: asyncio.Server | None = None
         self._tasks: set[asyncio.Task[None]] = set()
+
+    @property
+    def listed(self) -> asyncio.Event:
+        """有客户端要过工具列表（与直连传输共用宿主上的同一个事件）。"""
+        return self.host.listed
 
     async def __aenter__(self) -> Self:
         self._server = await asyncio.start_server(self._serve, "127.0.0.1", 0, limit=_LINE_LIMIT)
         self.port = int(self._server.sockets[0].getsockname()[1])
-        logger.debug("mcp bridge listening on 127.0.0.1:%d with %d tool(s)", self.port, len(self.tools))
+        logger.debug("mcp bridge listening on 127.0.0.1:%d with %d tool(s)", self.port, len(self.host.tools))
         return self
 
     async def __aexit__(
@@ -191,11 +182,11 @@ class McpBridge:
         if method == "ping":
             return {}
         if method == "tools/list":
-            self.listed.set()
+            self.host.listed.set()
             return {
                 "tools": [
                     {"name": t.name, "description": t.description, "inputSchema": dict(t.parameters)}
-                    for t in self.tools.values()
+                    for t in self.host.tools
                 ]
             }
         if method == "prompts/list":
@@ -211,24 +202,15 @@ class McpBridge:
 
     async def _call(self, params: JsonObject) -> JsonObject:
         name = params.get("name")
-        tool = self.tools.get(name) if isinstance(name, str) else None
-        if tool is None:
-            raise _RpcError(-32602, f"unknown tool: {name}")
         raw = params.get("arguments")
         if raw is not None and not isinstance(raw, dict):
-            raise _RpcError(-32602, "arguments must be an object")
-        args: JsonObject = raw or {}
-        self.calls += 1
+            return _error_result("参数必须是一个对象")
         try:
-            text = _tool_text(await tool.func(self.deps, **args))
-        except TypeError as exc:
-            return _error_result(f"参数不对：{exc}")
-        except DomainError as exc:
-            return _error_result(exc.message or exc.code.value)
-        except Exception as exc:  # noqa: BLE001 - 工具出错交回模型，不穿过协议边界
-            logger.warning("bridged tool %s failed", tool.name, exc_info=True)
-            return _error_result(f"{type(exc).__name__}: {exc}")
-        return {"content": [{"type": "text", "text": text}], "isError": False}
+            reply = await self.host.call(name if isinstance(name, str) else "", raw or {})
+        except BaseException:  # noqa: BLE001 - 宿主判定中止：交回 isError，原异常经 deps.fatal 在下一个检查点上抛
+            logger.info("bridged tool %s aborted this run", name)
+            return _error_result(ABORTED)
+        return {"content": [{"type": "text", "text": reply.text}], "isError": reply.is_error}
 
 
 def _error_result(text: str) -> JsonObject:

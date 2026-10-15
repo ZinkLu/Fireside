@@ -34,6 +34,7 @@ from fireside_agents.model import (
 )
 from fireside_agents.monologue import InnerContext, InnerVoice
 from fireside_agents.ports import AuthorLens, ProfileSource, SeatLens, TraceSink
+from fireside_agents.tool_host import ToolHost, ToolReply
 from fireside_agents.tools import TurnDeps, build_loop_tools
 
 __all__ = [
@@ -68,6 +69,8 @@ __all__ = [
     "StateDigest",
     "StoryRole",
     "ToolCallRecord",
+    "ToolHost",
+    "ToolReply",
     "TraceSink",
     "TurnDeps",
     "TurnHints",

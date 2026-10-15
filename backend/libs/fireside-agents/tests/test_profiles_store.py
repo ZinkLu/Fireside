@@ -109,6 +109,25 @@ async def test_reset_profile(env):
             await (await env.load(AgentProfileService)).reset_profile(sd.channel_id, p.id)
 
 
+async def test_template_with_removed_engine_loop_reads_tolerantly(env, caplog):
+    """存量模板 loop = antigravity（已移除的引擎）：整份模板不被丢弃——模型与系统提示词照常生效，
+    loop 视为跟随全局并记 warning（AC-TOOL-12）。"""
+    import logging
+
+    from fireside_agents.application import AgentTemplateService
+
+    async with env.write() as r:
+        await env.repos.settings.put(
+            "agent_template:director",
+            {"role": "director", "loop": "antigravity", "model": "test:default", "system_prompt": "所有角色都说短句。"},
+        )
+    with caplog.at_level(logging.WARNING, logger="fireside_agents.model"):
+        t = await (await env.load(AgentTemplateService)).get_template("director")
+    assert t.loop is None  # 跟随全局
+    assert t.model == "test:default" and t.system_prompt == "所有角色都说短句。"  # 其余字段照常生效
+    assert any("antigravity" in r.getMessage() for r in caplog.records)
+
+
 async def test_profile_source_feeds_host(env):
     sd = await seed(env)
     seat = sd.seat_ids["李四"]

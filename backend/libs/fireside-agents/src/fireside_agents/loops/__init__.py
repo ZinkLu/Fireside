@@ -56,7 +56,7 @@ class LoopInfo:
     model_source: str | None = None
 
 
-#: 名字 → 元数据。内置实现随包发布；SDK 实现按需安装（uv sync --extra claude / --extra codex / --extra antigravity）；
+#: 名字 → 元数据。内置实现随包发布；SDK 实现按需安装（uv sync --extra claude / --extra codex）；
 #: 命令行实现只要本机装了对应的工具（Kimi Code / OpenCode 2.x）。
 KNOWN_LOOPS: Mapping[str, LoopInfo] = {
     "pydantic_ai": LoopInfo(
@@ -108,17 +108,6 @@ KNOWN_LOOPS: Mapping[str, LoopInfo] = {
         model_namespace="opencode",
         model_format="opencode:<提供方>/<模型>，如 opencode:deepseek/deepseek-v4-pro",
     ),
-    "antigravity": LoopInfo(
-        name="antigravity",
-        title="Antigravity",
-        description=("经 Antigravity SDK 运行，用 Gemini API 密钥；与本机的 Antigravity 配置隔离，角色工具照常可用。"),
-        extra="fireside-agents[antigravity]",
-        module="fireside_agents.loops.antigravity",
-        context_window=1_048_576,  # Gemini 3.x 各型号的输入窗口（1M）
-        model_namespace="google",
-        model_source="google",
-        model_format="google:<模型名>，如 google:gemini-3.8-flash",
-    ),
 }
 
 type _Maker = Callable[[Gateway, AgentsConfig, Sequence[Path]], AgentLoop]
@@ -155,12 +144,6 @@ def _make_opencode(gateway: Gateway, config: AgentsConfig, skill_roots: Sequence
     return OpenCodeLoop(gateway, config=config)
 
 
-def _make_antigravity(gateway: Gateway, config: AgentsConfig, skill_roots: Sequence[Path]) -> AgentLoop:
-    from fireside_agents.loops.antigravity import AntigravityLoop
-
-    return AntigravityLoop(gateway, config=config)
-
-
 #: 名字 → 构造。
 _MAKERS: Mapping[str, _Maker] = {
     "pydantic_ai": _make_pydantic_ai,
@@ -168,14 +151,12 @@ _MAKERS: Mapping[str, _Maker] = {
     "codex": _make_codex,
     "kimi_code": _make_kimi_code,
     "opencode": _make_opencode,
-    "antigravity": _make_antigravity,
 }
 
 #: SDK 实现 → 它的顶层模块（判断可选依赖装没装，只找不 import）。
 _EXTRA_MODULES: Mapping[str, str] = {
     "claude_sdk": "claude_agent_sdk",
     "codex": "openai_codex",
-    "antigravity": "google.antigravity",
 }
 
 
@@ -225,10 +206,6 @@ async def probe_loop(name: str, gateway: Gateway) -> LoopStatus:
         return await probe_auth(gateway)
     if name == "opencode":
         from fireside_agents.loops.opencode import probe_auth
-
-        return await probe_auth(gateway)
-    if name == "antigravity":
-        from fireside_agents.loops.antigravity import probe_auth
 
         return await probe_auth(gateway)
     router = gateway.router

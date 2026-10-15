@@ -12,21 +12,30 @@ import pytest
 from pydantic import BaseModel
 
 from fireside_agents import AgentHost, AgentsConfig, LoopCapture, LoopRequest, LoopResult
-from fireside_agents.contracts import SeatInfo
+from fireside_agents.contracts import SeatInfo, TurnHints
+from fireside_agents.loop import PrefixedToolNames
 from fireside_agents.loops import build_loop
 from fireside_agents.model import TOOL_PERSPECTIVE, default_profile, default_template
-from fireside_agents.outputs import InstructionOut
-from fireside_agents.loops.pydantic_ai import PydanticAiLoop, bind_tool
+from fireside_agents.outputs import InstructionOut, TurnOutput
+from fireside_agents.loops.pydantic_ai import PydanticAiLoop, bind_tools
+from fireside_agents.tool_host import ToolHost
 from fireside_agents.tools import TOOL_LIBRARY, TurnDeps, build_loop_tools
 from fireside_kernel.clock import FrozenClock
 from fireside_kernel.errors import DomainError, ErrorCode
 from fireside_llm import CallContext, Usage
 from pydantic import ValidationError as PydanticValidationError
-from pydantic_ai import Agent
-from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
-from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 # ---------------------------------------------------------------- 中立工具目录
+
+
+def _host(*tools, deps: TurnDeps | None = None) -> ToolHost:
+    if deps is None:
+        deps = TurnDeps(
+            profile=default_profile("chn_1", "actor", "seat_1"),
+            ctx=CallContext(channel_id="chn_1", seat_id="seat_1"),
+            config=AgentsConfig(),
+        )
+    return ToolHost(tools, deps)
 
 
 def test_tool_library_derives_schema_and_description():
@@ -56,56 +65,15 @@ def test_build_loop_tools_keeps_known_order_and_drops_unknown():
 # ---------------------------------------------------------------- pydantic-ai 绑定
 
 
-def test_bind_tool_preserves_schema_and_description():
+def test_bind_tools_preserves_schema_and_description():
     tool = TOOL_LIBRARY["recall"]
-    bound = bind_tool(tool)
+    host = _host(tool)
+    [bound] = bind_tools(host)
+    assert host.listed.is_set()  # 直连传输：绑定即已交付目录（就绪）
     fs = bound.function_schema
     assert bound.name == "recall"
     assert bound.description == tool.description  # 给模型的描述以中立目录为准
     assert dict(fs.json_schema) == dict(tool.parameters)
-
-
-class _Lens:
-    seat_id = "seat_1"
-    entity_id = "ent_1"
-    name = "张三"
-
-    async def recall(self, query, limit=6):
-        return [f"[关于{query}] 一条只有本席位可见的记忆"]
-
-    async def known_about(self, name, limit=8):
-        return []
-
-    async def surroundings(self):
-        return "门边。"
-
-    async def recent_inner(self, limit=3):
-        return []
-
-
-async def test_bound_tool_runs_neutral_function_with_deps():
-    """绑定后的工具真跑一次：deps 正确到达中立函数，调用被记进收集器。"""
-    deps = TurnDeps(
-        profile=default_profile("chn_1", "actor", "seat_1"),
-        ctx=CallContext(channel_id="chn_1", seat_id="seat_1"),
-        config=AgentsConfig(),
-        seat_lens=_Lens(),
-    )
-
-    def model(messages, info: AgentInfo) -> ModelResponse:
-        called = any(
-            p.tool_name == "recall" for m in messages for p in getattr(m, "parts", []) if hasattr(p, "tool_name")
-        )
-        if not called:
-            return ModelResponse(parts=[ToolCallPart(tool_name="recall", args={"query": "钥匙"})])
-        return ModelResponse(parts=[TextPart(content="好了")])
-
-    agent: Agent[TurnDeps, str] = Agent(FunctionModel(model), tools=[bind_tool(TOOL_LIBRARY["recall"])])
-    result = await agent.run("开始", deps=deps)
-    assert result.output == "好了"
-    assert [c.name for c in deps.tool_calls] == ["recall"]
-    assert deps.tool_calls[0].args == {"query": "钥匙"}
-    assert "只有本席位可见" in deps.tool_calls[0].result_preview
 
 
 # ---------------------------------------------------------------- 可替换性（中立的假 harness）
@@ -115,6 +83,7 @@ class ScriptedLoop:
     """假 harness：记录收到的请求，按脚本出结果或抛错；不经 pydantic-ai。"""
 
     name = "scripted"
+    tool_names = PrefixedToolNames()
 
     def __init__(self, behave: Callable[[LoopRequest[BaseModel], LoopCapture], Awaitable[LoopResult[BaseModel]]]):
         self.behave = behave
@@ -174,6 +143,54 @@ async def test_instance_runs_against_neutral_loop():
     assert (trace.requests, trace.tokens_in, trace.tokens_out, trace.cost_usd_micros) == (2, 120, 30, 45)
     assert trace.messages_json == '{"transcript":"…"}'
     assert trace.output == out.model_dump(mode="json")
+
+
+async def test_actor_prompt_names_tools_as_the_engine_shows_them():
+    """提示词里提到的工具名经 ``loop.tool_names.visible`` 渲染（22-tool-layer §3.4 第 4 条），不写死规范名。"""
+    out = TurnOutput(speech="嗯。")
+
+    async def behave(request, capture):
+        return LoopResult(output=out, requests=1, usage=None, messages_json=None)
+
+    loop = ScriptedLoop(behave)
+    loop.tool_names = PrefixedToolNames("mcp__fireside__")
+    host = AgentHost(_Gw(), loop=loop)
+    actor = await host.actor("chn_1", "seat_1")
+    seat = SeatInfo(seat_id="seat_1", entity_id="ent_1", name="张三")
+    await actor.take_turn("【本幕】门边。", seat, TurnHints(), CallContext(channel_id="chn_1", seat_id="seat_1"))
+    text = loop.seen[0].instructions
+    assert "先用 mcp__fireside__inner_monologue 在心里想一想" in text  # 缺省「按需」独白
+    for name in ("recall", "what_i_know_about", "look_around"):
+        assert f"用 mcp__fireside__{name}" in text
+    assert [t.name for t in loop.seen[0].tools] == ["inner_monologue", "recall", "what_i_know_about", "look_around"]
+
+
+async def test_actor_prompt_only_names_tools_in_this_turns_catalog():
+    """档案去掉了几件工具：提示词不再提它们（提到目录外的工具会诱使模型调用，外部引擎上越界即中断）。"""
+    from dataclasses import replace
+
+    from fireside_agents.model import MonologuePolicy
+
+    out = TurnOutput(speech="嗯。")
+
+    async def behave(request, capture):
+        return LoopResult(output=out, requests=1, usage=None, messages_json=None)
+
+    class _Profiles:
+        async def get(self, channel_id, role, seat_id=None):
+            base = default_profile(channel_id, role, seat_id)
+            return replace(base, tools=("recall",), monologue=MonologuePolicy(mode="off"))
+
+    loop = ScriptedLoop(behave)
+    loop.tool_names = PrefixedToolNames("mcp__fireside__")
+    actor = await AgentHost(_Gw(), profiles=_Profiles(), loop=loop).actor("chn_1", "seat_1")
+    seat = SeatInfo(seat_id="seat_1", entity_id="ent_1", name="张三")
+    await actor.take_turn("【本幕】门边。", seat, TurnHints(), CallContext(channel_id="chn_1", seat_id="seat_1"))
+    text = loop.seen[0].instructions
+    assert [t.name for t in loop.seen[0].tools] == ["recall"]
+    assert "需要时可以用 mcp__fireside__recall 回想。" in text
+    for absent in ("inner_monologue", "what_i_know_about", "look_around"):
+        assert absent not in text
 
 
 async def test_neutral_loop_failure_keeps_partial_observation():

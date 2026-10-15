@@ -5,7 +5,8 @@
 - ``log``：记录文件（一行一条 JSON）；
 - ``models``：``{"current": ..., "options": [...]}``，进 ``session/new`` 回复的 configOptions；
 - ``mcp``：``"acp"``（工具桥在 session/new 的 mcpServers 里，Kimi 的做法）或 ``"config"``（在
-  ``OPENCODE_CONFIG_CONTENT`` 里，OpenCode 的做法，会在回复 session/new 之后才异步连接）；
+  ``OPENCODE_CONFIG_CONTENT`` 里，OpenCode 的做法，会在回复 session/new 之后才异步连接）；``"none"``：
+  不连工具桥（模拟没加载工具的代理）；
 - ``refresh``：``{"after": 秒, "current": ..., "options": [...]}``，回复 session/new 之后推送新的模型选项；
 - ``turns``：每次 ``session/prompt`` 依次取一组步骤：``text`` / ``thought`` / ``tool``（经工具桥调用）/
   ``foreign``（冒出一个内置工具）/ ``permission``（发权限请求）/ ``sleep`` / ``usage``（回复里的用量）/
@@ -128,6 +129,7 @@ class Agent:
             "HOME",
             "KIMI_CODE_HOME",
             "KIMI_DISABLE_TELEMETRY",
+            "KIMI_MCP_TOOL_TIMEOUT_MS",
             "OPENCODE_DB",
             "OPENCODE_CONFIG_CONTENT",
             "OPENCODE_DISABLE_PROJECT_CONFIG",
@@ -254,7 +256,12 @@ class Agent:
                         "status": "pending",
                     },
                 )
-                await asyncio.sleep(1.5)
+                try:  # 像真代理：工具还在「执行」，客户端发 session/cancel 就收手
+                    await asyncio.wait_for(self.cancelled.wait(), 1.5)
+                    result = {"stopReason": "cancelled"}
+                    break
+                except TimeoutError:
+                    pass
             elif "sleep" in step:
                 try:
                     await asyncio.wait_for(self.cancelled.wait(), step["sleep"])

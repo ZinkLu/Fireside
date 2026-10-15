@@ -11,6 +11,7 @@ import asyncio
 import dataclasses
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -26,9 +27,11 @@ from fireside_llm.testing import TestProviderControl
 from fireside_llm.types import Outcome, UsageRecord
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Sequence
+    from collections.abc import Awaitable, Callable, Iterable, Sequence
 
     from fireside_llm import CallContext, Gateway, Usage
+
+    from fireside_agents.loop import ToolNames
 
 logger = logging.getLogger(__name__)
 
@@ -233,13 +236,114 @@ class Stopwatch:
         return int((time.monotonic() - self._t0) * 1000)
 
 
+# ------------------------------------------------------------ 工具（22-tool-layer §3.4）
+class ToolGuard:
+    """外部引擎共用的工具兜底：越界、就绪与步数，各引擎只负责把协议里看到的东西喂进来。
+
+    - **越界**：协议解析看到的每个工具调用都过 ``classify``：本回合目录里的工具 → 规范名；「允许出现」的
+      引擎自带工具 → None；其余一律中断（``E_PROVIDER_REJECTED``），不信任将来版本的缺省。
+      回调里不便抛异常的（ACP 的读循环）用 ``admits`` 判定、``rejection`` 造异常，在下一个检查点抛出。
+    - **就绪**（D4）：每次模型响应调 ``require_tools``——本回合有工具而宿主还没被拉过工具列表 → 引擎没加载
+      Fireside 的工具，中断（``E_PROVIDER_UNAVAILABLE``），不再不带工具照跑。
+    - **步数**：引擎没有对应配置时，按模型响应数兜底（``check_steps``，上限 ``max_tool_calls + 3``）。
+    """
+
+    def __init__(
+        self,
+        names: ToolNames,
+        own: Iterable[str],
+        *,
+        allowed: Iterable[str] = (),
+        provider: str,
+        title: str,
+        listed: asyncio.Event | None = None,
+    ) -> None:
+        self.names = names
+        self.own = frozenset(own)
+        self.allowed = frozenset(allowed)
+        self.provider = provider
+        self.title = title
+        self.listed = listed  # 宿主的「有客户端拉过工具列表」；None = 本回合不登记工具，不查就绪
+
+    def admits(self, reported: str) -> bool:
+        """是不是本回合的工具，或允许出现的引擎自带工具（不抛异常）。"""
+        name = self.names.canonical(reported)
+        return (name is not None and name in self.own) or reported in self.allowed
+
+    def rejection(self, reported: str) -> ProviderError:
+        return ProviderError(
+            ErrorCode.E_PROVIDER_REJECTED,
+            f"{self.title} 试图使用未开放的内置能力，已中断",
+            provider=self.provider,
+            tool=reported,
+        )
+
+    def classify(self, reported: str) -> str | None:
+        name = self.names.canonical(reported)
+        if name is not None and name in self.own:
+            return name
+        if reported in self.allowed:
+            return None
+        raise self.rejection(reported)
+
+    def tools_ready(self) -> bool:
+        return self.listed is None or self.listed.is_set()
+
+    def require_tools(self) -> None:
+        if not self.tools_ready():
+            raise tools_not_loaded(self.provider, self.title)
+
+    def check_steps(self, responses: int, max_tool_calls: int, *, model: str, purpose: str) -> None:
+        if responses > max_tool_calls + 3:
+            raise steps_exceeded(self.provider, model, purpose, max_tool_calls + 3)
+
+
+def tools_not_loaded(provider: str, title: str) -> ProviderError:
+    """就绪兜底（D4）：第一次模型响应到达时本回合有工具而宿主没被拉过工具列表。"""
+    return ProviderError(
+        ErrorCode.E_PROVIDER_UNAVAILABLE,
+        f"{title} 没有加载 Fireside 的工具，已中断",
+        provider=provider,
+    )
+
+
+def steps_exceeded(provider: str, model: str, purpose: str, limit: int) -> ProviderError:
+    """步数兜底：与内置引擎超出 ``request_limit`` 时同一个错误码与说法（``fireside_llm._pai``）。"""
+    return ProviderError(
+        ErrorCode.E_MODEL_OUTPUT_INVALID,
+        "没有在限定的步数内得到结果",
+        provider=provider,
+        model=model,
+        purpose=purpose,
+        errors=[f"模型响应超过 {limit} 次"],
+    )
+
+
+#: 客户端 MCP 工具超时相对宿主超时的余量（秒）：客户端先放弃会让宿主白写（§3.4 第 5 条）。
+CLIENT_TOOL_TIMEOUT_MARGIN_S = 30.0
+
+
+def client_tool_timeout_s(host_timeout_s: float) -> int:
+    """引擎客户端的单次工具超时（秒，向上取整）：宿主超时 + 余量。"""
+    return math.ceil(host_timeout_s + CLIENT_TOOL_TIMEOUT_MARGIN_S)
+
+
+def client_tool_timeout_ms(host_timeout_s: float) -> int:
+    """同上，毫秒（Claude Code 的 ``MCP_TOOL_TIMEOUT``、OpenCode 与 Kimi 的 server 配置都以毫秒计）。"""
+    return client_tool_timeout_s(host_timeout_s) * 1000
+
+
 __all__ = [
+    "CLIENT_TOOL_TIMEOUT_MARGIN_S",
     "CliOutput",
     "CliRunner",
     "LoopAuth",
     "LoopStatus",
     "Stopwatch",
+    "ToolGuard",
     "check_guards",
+    "client_tool_timeout_ms",
+    "client_tool_timeout_s",
     "dump_message",
     "find_cli",
     "model_for",
@@ -247,5 +351,7 @@ __all__ = [
     "parse_version",
     "record_usage",
     "run_cli",
+    "steps_exceeded",
+    "tools_not_loaded",
     "transcript_json",
 ]

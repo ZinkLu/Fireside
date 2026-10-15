@@ -194,14 +194,14 @@ def test_external_namespace_ids_are_known_but_not_callable() -> None:
 
 
 def test_external_namespace_with_models_dev_source_is_priced():
-    """登记了 models.dev 来源的命名空间（Antigravity 的 google:）：快照认得的模型带价格与窗口，认不得的照旧未知。"""
+    """登记了 models.dev 来源的命名空间（合成例子）：快照认得的模型带价格与窗口，认不得的照旧未知。"""
     cat = catalog(has_key=keys())
-    cat.allow_external("google", context_window=1_048_576, source="google")
-    spec = cat.require("google:gemini-3.8-flash")  # 随包快照收录了 google
-    assert (spec.provider, spec.auto, spec.price_known) == ("google", False, True)
+    cat.allow_external("synth", context_window=1_048_576, source="google")
+    spec = cat.require("synth:gemini-3.8-flash")  # 随包快照收录了 google
+    assert (spec.provider, spec.auto, spec.price_known) == ("synth", False, True)
     assert spec.info is not None and spec.info.source == "google" and spec.info.price_cache_read is not None
     assert spec.context_window > 0 and not cat.availability(spec).ok  # 网关仍调不了
-    unknown = cat.require("google:gemini-unknown")
+    unknown = cat.require("synth:gemini-unknown")
     assert (unknown.price_known, unknown.context_window) == (False, 1_048_576)
 
 

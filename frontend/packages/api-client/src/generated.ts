@@ -2678,7 +2678,7 @@ export interface components {
              * Name
              * @enum {string}
              */
-            name: "pydantic_ai" | "claude_sdk" | "codex" | "kimi_code" | "opencode" | "antigravity";
+            name: "pydantic_ai" | "claude_sdk" | "codex" | "kimi_code" | "opencode";
             /**
              * Ready
              * @description 此刻能不能跑：内置看文本服务有无可用模型，SDK 实现看本机登录 / API 密钥；null = 探测不出
@@ -2696,7 +2696,7 @@ export interface components {
              * Loop
              * @enum {string}
              */
-            loop: "pydantic_ai" | "claude_sdk" | "codex" | "kimi_code" | "opencode" | "antigravity";
+            loop: "pydantic_ai" | "claude_sdk" | "codex" | "kimi_code" | "opencode";
         };
         /** AgentProfileDto */
         AgentProfileDto: {
@@ -2812,7 +2812,7 @@ export interface components {
              * Loop
              * @description 跑工具循环的 harness；None = 跟全局配置 agents.loop
              */
-            loop?: ("pydantic_ai" | "claude_sdk" | "codex" | "kimi_code" | "opencode" | "antigravity") | null;
+            loop?: ("pydantic_ai" | "claude_sdk" | "codex" | "kimi_code" | "opencode") | null;
             /** Model */
             model: string | null;
             /**
@@ -3119,7 +3119,7 @@ export interface components {
              * @default pydantic_ai
              * @enum {string}
              */
-            loop: "pydantic_ai" | "claude_sdk" | "codex" | "kimi_code" | "opencode" | "antigravity";
+            loop: "pydantic_ai" | "claude_sdk" | "codex" | "kimi_code" | "opencode";
             /** Model */
             model?: string | null;
             /** Title */
@@ -4421,7 +4421,7 @@ export interface components {
         /** SessionIn */
         SessionIn: {
             /** Loop */
-            loop?: ("pydantic_ai" | "claude_sdk" | "codex" | "kimi_code" | "opencode" | "antigravity") | null;
+            loop?: ("pydantic_ai" | "claude_sdk" | "codex" | "kimi_code" | "opencode") | null;
             /**
              * Title
              * @default

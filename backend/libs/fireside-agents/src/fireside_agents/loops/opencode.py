@@ -21,7 +21,8 @@
   环境变量，配置里以 ``{env:…}`` 引用。OpenCode 账号登录（它自带的免费服务要用）同样不带进来，所以一把密钥都
   没有时不能跑。
 - **工具**：工具桥（``_mcp_bridge``）以 stdio MCP 服务器写进配置（``codemode: false``，直接出现在模型的工具列表里，
-  名字是 ``fireside_<工具>``）。OpenCode 在会话建好后才异步连接 MCP，所以发提示词前等工具桥收到列表请求。
+  名字是 ``fireside_<工具>``；``timeout.execution`` 不短于宿主的单次超时）。OpenCode 在会话建好后才异步连接 MCP，
+  所以发提示词前等工具桥收到列表请求，等不到就中断（不带工具照跑等于角色悄悄没有工具）。
 - **模型**：``opencode:<提供方>/<模型>`` 或裸的 ``<提供方>/<模型>``；没指定就问用户环境里的 OpenCode 此刻的默认
   （``opencode api model.default``），问不出由临时实例自选。OpenCode 随包的模型目录会过期（免费模型更替很快），
   要的模型不在临时实例的目录里时先等它在后台刷新完目录（``config_option_update``）。
@@ -42,10 +43,18 @@ from typing import TYPE_CHECKING, Any, override
 from fireside_kernel.errors import ErrorCode, ProviderError
 
 from fireside_agents.config import AgentsConfig
+from fireside_agents.loop import PrefixedToolNames
 from fireside_agents.loops._acp import AcpLaunch
 from fireside_agents.loops._acp_loop import AcpLoop, AcpPrepared
 from fireside_agents.loops._mcp_bridge import SERVER_NAME
-from fireside_agents.loops._shared import CliRunner, LoopStatus, find_cli, parse_version, run_cli
+from fireside_agents.loops._shared import (
+    CliRunner,
+    LoopStatus,
+    client_tool_timeout_ms,
+    find_cli,
+    parse_version,
+    run_cli,
+)
 
 if TYPE_CHECKING:
     from fireside_llm import Gateway
@@ -109,9 +118,15 @@ async def user_credentials(cli: str, *, runner: CliRunner = run_cli) -> tuple[di
 
 
 def isolated_config(
-    instructions: str, *, keys: dict[str, str], relay: tuple[str, ...] | None, max_steps: int
+    instructions: str,
+    *,
+    keys: dict[str, str],
+    relay: tuple[str, ...] | None,
+    max_steps: int,
+    tool_timeout_ms: int | None = None,
 ) -> dict[str, Any]:
-    """``OPENCODE_CONFIG_CONTENT`` 的内容（``keys``：提供方 id → 存密钥的环境变量名）。"""
+    """``OPENCODE_CONFIG_CONTENT`` 的内容（``keys``：提供方 id → 存密钥的环境变量名；``tool_timeout_ms``：
+    工具桥上单次工具调用的客户端超时，None = OpenCode 的缺省）。"""
     permissions: list[dict[str, str]] = [_DENY_ALL]
     if relay is not None:
         permissions.append({"action": f"{TOOL_PREFIX}*", "resource": "*", "effect": "allow"})
@@ -134,7 +149,10 @@ def isolated_config(
         "update": "disable",
     }
     if relay is not None:
-        config["mcp"] = {"servers": {SERVER_NAME: {"type": "local", "command": list(relay), "codemode": False}}}
+        server: dict[str, Any] = {"type": "local", "command": list(relay), "codemode": False}
+        if tool_timeout_ms is not None:
+            server["timeout"] = {"execution": tool_timeout_ms}
+        config["mcp"] = {"servers": {SERVER_NAME: server}}
     return config
 
 
@@ -193,6 +211,7 @@ class OpenCodeLoop(AcpLoop):
     name = "opencode"
     title = "OpenCode"
     model_provider = "opencode"
+    tool_names = PrefixedToolNames(TOOL_PREFIX)
 
     def __init__(
         self,
@@ -239,7 +258,13 @@ class OpenCodeLoop(AcpLoop):
             cmd = bridge.stdio_command()
             relay = (cmd.command, *cmd.args)
             env.update(cmd.env)  # 本地 MCP 服务器继承 OpenCode 的环境：令牌经它到中继
-        config = isolated_config(instructions, keys=key_env, relay=relay, max_steps=request.max_tool_calls + 3)
+        config = isolated_config(
+            instructions,
+            keys=key_env,
+            relay=relay,
+            max_steps=request.max_tool_calls + 3,
+            tool_timeout_ms=client_tool_timeout_ms(request.deps.config.tool_timeout_s),
+        )
         env.update({key_env[pid]: key for pid, key in keys.items()})
         env.update(
             {
@@ -258,10 +283,6 @@ class OpenCodeLoop(AcpLoop):
             wait_for_tools=bridge is not None,
             default_model=default,
         )
-
-    @override
-    def _tool_name(self, title: str) -> str | None:
-        return title.removeprefix(TOOL_PREFIX) if title.startswith(TOOL_PREFIX) else None
 
 
 def _make_dirs(*paths: Path) -> None:

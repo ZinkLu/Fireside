@@ -653,7 +653,7 @@ export interface Diagnostics {
 
 // ───────── agents（Agent 实例档案 / 试调用 / trace，作者专用）─────────
 export type AgentRole = "actor" | "director" | "narrator" | "summarizer" | "direction_assistant" | "driver" | "authoring_assistant";
-export type AgentLoopName = "pydantic_ai" | "claude_sdk" | "codex" | "kimi_code" | "opencode" | "antigravity";
+export type AgentLoopName = "pydantic_ai" | "claude_sdk" | "codex" | "kimi_code" | "opencode";
 export type MonologueMode = "off" | "on_demand" | "every_turn";
 export interface MonologuePolicy {
   mode: MonologueMode;

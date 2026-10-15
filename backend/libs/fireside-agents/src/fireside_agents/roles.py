@@ -61,6 +61,18 @@ class ActorInstance(AgentInstance):
             else f"你是{seat.name}。"
         )
         mono = self.profile.monologue.mode
+        tool = self.loop.tool_names.visible  # 提示词里的工具名按这台引擎上模型看到的写（22-tool-layer §3.4）
+        # 只提本回合目录里有的工具：档案可以去掉其中几件，提到没有的工具会诱使模型调用目录外的工具（外部引擎上即中断）
+        tools = set(self.agent.tools)
+        lookups = "、".join(
+            f"用 {tool(name)} {what}"
+            for name, what in (
+                ("recall", "回想"),
+                ("what_i_know_about", "想想你对某人某物知道什么"),
+                ("look_around", "看看四周"),
+            )
+            if name in tools
+        )
         return "\n".join(
             line
             for line in (
@@ -90,11 +102,11 @@ class ActorInstance(AgentInstance):
                 ),
                 "上一条是检定的结果，请承接它做出反应。" if hints.after_check_result else "",
                 (
-                    "开口之前，可以先用 inner_monologue 在心里想一想；那是只有你自己知道的念头，别人听不见。"
-                    if mono == "on_demand"
+                    f"开口之前，可以先用 {tool('inner_monologue')} 在心里想一想；那是只有你自己知道的念头，别人听不见。"
+                    if mono == "on_demand" and "inner_monologue" in tools
                     else ""
                 ),
-                "需要时可以用 recall 回想、用 what_i_know_about 想想你对某人某物知道什么、用 look_around 看看四周。",
+                f"需要时可以{lookups}。" if lookups else "",
             )
             if line
         )

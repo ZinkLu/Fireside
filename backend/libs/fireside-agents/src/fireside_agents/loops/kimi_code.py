@@ -16,7 +16,8 @@
   实际发给模型的请求已用本地假 OpenAI 兼容服务核对：系统指令只有我们的内容，工具只有工具桥里的这一回合工具，
   另附 Kimi 自己的一条日期提醒。
 - **工具**：工具桥（``_mcp_bridge``）经 ACP ``session/new`` 的 stdio MCP 服务器交给 Kimi，模型看到的名字是
-  ``mcp__fireside__<工具>``；Kimi 对 MCP 工具发权限请求，只放行这些名字。
+  ``mcp__fireside__<工具>``；Kimi 对 MCP 工具发权限请求，只放行这些名字。客户端的单次工具超时
+  （``KIMI_MCP_TOOL_TIMEOUT_MS``）设为不短于宿主的单次超时。
 - **模型**：``kimi:<别名>`` 或裸别名（Kimi 配置里 ``[models]`` 的键，如 ``kimi-code/k3``）；没指定就用用户
   Kimi Code 的 ``default_model``。
 - **计量**：ACP 不报逐回合的输入 / 输出用量；进程退出后读临时目录里会话的 ``wire.jsonl``（``usage.record``
@@ -43,10 +44,18 @@ from fireside_kernel.errors import ErrorCode, ProviderError
 from fireside_llm import Usage
 
 from fireside_agents.config import AgentsConfig
+from fireside_agents.loop import PrefixedToolNames
 from fireside_agents.loops._acp import AcpLaunch
 from fireside_agents.loops._acp_loop import AcpLoop, AcpObservation, AcpPrepared
 from fireside_agents.loops._mcp_bridge import SERVER_NAME
-from fireside_agents.loops._shared import CliRunner, LoopStatus, find_cli, parse_version, run_cli
+from fireside_agents.loops._shared import (
+    CliRunner,
+    LoopStatus,
+    client_tool_timeout_ms,
+    find_cli,
+    parse_version,
+    run_cli,
+)
 
 if TYPE_CHECKING:
     from fireside_llm import Gateway
@@ -236,6 +245,7 @@ class KimiCodeLoop(AcpLoop):
     name = "kimi_code"
     title = "Kimi Code"
     model_provider = "kimi"
+    tool_names = PrefixedToolNames(TOOL_PREFIX)
 
     def __init__(
         self,
@@ -277,6 +287,8 @@ class KimiCodeLoop(AcpLoop):
                 "KIMI_CODE_HOME": str(home),
                 "KIMI_DISABLE_TELEMETRY": "1",
                 "KIMI_CODE_WATCH": "0",
+                # 客户端的单次 MCP 工具超时（毫秒）：不短于宿主的单次超时（22 §3.4 第 5 条）。
+                "KIMI_MCP_TOOL_TIMEOUT_MS": str(client_tool_timeout_ms(request.deps.config.tool_timeout_s)),
             }
         )
         servers: list[dict[str, Any]] = []
@@ -293,10 +305,6 @@ class KimiCodeLoop(AcpLoop):
         return AcpPrepared(
             launch=AcpLaunch(argv=(self._cli(), "acp"), env=env, cwd=str(cwd)), mcp_servers=servers, home=home
         )
-
-    @override
-    def _tool_name(self, title: str) -> str | None:
-        return title.removeprefix(TOOL_PREFIX) if title.startswith(TOOL_PREFIX) else None
 
     @override
     async def _collect(self, prepared: AcpPrepared, observation: AcpObservation) -> None:

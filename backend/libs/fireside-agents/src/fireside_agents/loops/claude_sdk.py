@@ -2,16 +2,21 @@
 
 经 Claude Code CLI 跑工具循环：一次 ``run`` = 一次 ``query`` 会话（新会话，回合结束即弃，INV-2）。
 
-- **工具**：关闭 Claude Code 内置工具（``tools=[]``），中立目录 → 进程内 MCP 服务器
-  （``create_sdk_mcp_server`` + ``SdkMcpTool``），
-  只暴露这一回合的 ``LoopTool``，全部只读（INV-1 由中立工具自身保证）；``allowed_tools`` 只放行
-  这批 ``mcp__fireside__*``，``setting_sources=[]`` + ``strict_mcp_config`` 不加载本机的 Claude 设置。
+- **工具**：关闭 Claude Code 内置工具（``tools=[]``），中立目录经工具桥（``_mcp_bridge``，与 Codex /
+  Kimi Code / OpenCode 同一个）以 stdio MCP 服务器 ``fireside`` 登记（``McpStdioServerConfig``）；
+  ``allowed_tools`` 只放行这批 ``mcp__fireside__*``，``setting_sources=[]`` + ``strict_mcp_config``
+  不加载本机的 Claude 设置；关掉工具搜索（``ENABLE_TOOL_SEARCH=false``），工具直接出现在模型的工具列表里；
+  客户端的 MCP 工具超时（``MCP_TOOL_TIMEOUT``）不短于宿主的单次超时。执行、上限、取消与调用记录都在
+  工具宿主（``tool_host.ToolHost``）里。
+- **越界与就绪兜底**（22-tool-layer §3.4）：``AssistantMessage`` 里的每个 ``tool_use`` 块过共用守卫
+  （本回合工具或允许的 ``StructuredOutput`` 之外的立即中断）；第一段模型响应到达时本回合有工具而
+  宿主没被拉过工具列表 → 中断（``E_PROVIDER_UNAVAILABLE``）。
 - **结构化输出**：``output_format={"type": "json_schema", …}``（Claude Code 原生校验），
   ``ResultMessage.structured_output`` 直接取；缺失时回退解析 ``result`` 文本，仍不合规走**一次**
-  ``resume`` 修复（沿用既有「一次输出修复」语义），再失败则 ``E_MODEL_OUTPUT_INVALID``。
+  ``resume`` 修复（沿用既有「一次输出修复」语义，修复回合不带工具），再失败则 ``E_MODEL_OUTPUT_INVALID``。
 - **计量**：不走 ``Gateway.metered``（流量在 Claude Code 自己的客户端里），但同一条归因规则：
   一次 run = 账本一条（``_shared.record_usage``），认证沿用 Claude Code 自己的配置。
-- **取消**：检查点在开始、每条流消息与每次工具执行（中立工具自带）；取消时关掉流并原样上抛。
+- **取消**：检查点在开始、每条流消息与流结束后，工具执行由工具宿主检查；取消时关掉流并原样上抛。
 - **转录**：SDK 消息（dataclass）asdict 后存 JSON；``agents.keep_thinking`` 控制剔除 thinking 块。
 - 模型只认 ``anthropic:<名字>`` 或裸名（``model_for``），别的提供方前缀直接拒绝。
 - **登录探测**（``probe_auth``，设置页）：问 SDK 会用的那个 Claude Code（不转交网关密钥）
@@ -24,6 +29,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import importlib.util
 import json
 import logging
@@ -39,12 +45,15 @@ from pydantic import BaseModel
 from pydantic import ValidationError as PydanticValidationError
 
 from fireside_agents.config import AgentsConfig
-from fireside_agents.loop import LoopCapture, LoopRequest, LoopResult, LoopTool
+from fireside_agents.loop import LoopCapture, LoopRequest, LoopResult, PrefixedToolNames
+from fireside_agents.loops._mcp_bridge import McpBridge
 from fireside_agents.loops._shared import (
     CliRunner,
     LoopStatus,
     Stopwatch,
+    ToolGuard,
     check_guards,
+    client_tool_timeout_ms,
     dump_message,
     model_for,
     output_invalid,
@@ -52,17 +61,20 @@ from fireside_agents.loops._shared import (
     run_cli,
     transcript_json,
 )
+from fireside_agents.tool_host import ToolHost
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
     from fireside_llm import Gateway
 
-    from fireside_agents.tools import TurnDeps
-
 logger = logging.getLogger(__name__)
 
 MCP_SERVER = "fireside"
+#: 模型看到的工具名前缀：``mcp__fireside__<规范名>``。
+TOOL_PREFIX = f"mcp__{MCP_SERVER}__"
+#: 允许出现的引擎自带工具：结构化输出的 ``StructuredOutput``（``output_format`` 自带，关不掉）。
+_ENGINE_TOOLS = frozenset({"StructuredOutput"})
 #: Claude Code usage 字典里计入输入的键（缓存写 / 缓存读都算输入侧）。
 _INPUT_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 
@@ -71,29 +83,6 @@ def _claude_sdk() -> Any:
     import claude_agent_sdk
 
     return claude_agent_sdk
-
-
-def _handler(tool: LoopTool, deps: TurnDeps) -> Any:
-    """中立工具 → SDK MCP 工具的 handler：调中立函数，结果拼成文本内容块。"""
-
-    async def handler(args: dict[str, Any]) -> dict[str, Any]:
-        result = await tool.func(deps, **args)
-        text = "\n".join(result) if isinstance(result, list) else result
-        return {"content": [{"type": "text", "text": text}]}
-
-    return handler
-
-
-def _sdk_tools(sdk: Any, tools: tuple[LoopTool, ...], deps: TurnDeps) -> list[Any]:
-    return [
-        sdk.SdkMcpTool(
-            name=tool.name,
-            description=tool.description,
-            input_schema=dict(tool.parameters),
-            handler=_handler(tool, deps),
-        )
-        for tool in tools
-    ]
 
 
 def _usage_of(u: dict[str, Any] | None, cost_usd: float | None) -> Usage | None:
@@ -158,6 +147,7 @@ class ClaudeSdkLoop:
     """``loops`` 注册表里的 ``claude_sdk`` 实现；``query`` 参数供测试注入假会话。"""
 
     name = "claude_sdk"
+    tool_names = PrefixedToolNames(TOOL_PREFIX)
 
     def __init__(self, gateway: Gateway, *, config: AgentsConfig | None = None, query: Any = None) -> None:
         self.gateway = gateway
@@ -165,7 +155,9 @@ class ClaudeSdkLoop:
         self._query = query
 
     # ------------------------------------------------------------ 会话
-    def _options(self, request: LoopRequest[Any], schema: dict[str, Any], env: dict[str, str], tools: list[Any]) -> Any:
+    def _options(
+        self, request: LoopRequest[Any], schema: dict[str, Any], env: dict[str, str], bridge: McpBridge | None
+    ) -> Any:
         sdk = _claude_sdk()
         options = sdk.ClaudeAgentOptions(
             tools=[],
@@ -178,9 +170,17 @@ class ClaudeSdkLoop:
             include_partial_messages=request.on_output is not None,
             env=env,
         )
-        if tools:
-            options.mcp_servers = {MCP_SERVER: sdk.create_sdk_mcp_server(MCP_SERVER, tools=tools)}
-            options.allowed_tools = [f"mcp__{MCP_SERVER}__{t.name}" for t in request.tools]
+        if bridge is not None:
+            cmd = bridge.stdio_command()
+            options.mcp_servers = {
+                MCP_SERVER: {
+                    "type": "stdio",
+                    "command": cmd.command,
+                    "args": list(cmd.args),
+                    "env": dict(cmd.env),  # 令牌经这里交给中继（SDK 会把 env 传给子进程）
+                }
+            }
+            options.allowed_tools = [self.tool_names.visible(t.name) for t in bridge.host.tools]
         return options
 
     async def run[OutT: BaseModel](self, request: LoopRequest[OutT], capture: LoopCapture) -> LoopResult[OutT]:
@@ -188,10 +188,21 @@ class ClaudeSdkLoop:
         model = model_for(request.ctx.model_override, "anthropic", "Claude")
         query = self._query or _claude_sdk().query
         schema = request.output_type.model_json_schema()
-        env: dict[str, str] = {}
-        options = self._options(request, schema, env, _sdk_tools(_claude_sdk(), request.tools, request.deps))
-        if model:
-            options.model = model
+        env: dict[str, str] = {
+            # Claude Code 的 MCP 工具超时（毫秒）：默认约 28 小时，显式收到宿主超时 + 余量（§3.4 第 5 条）。
+            "MCP_TOOL_TIMEOUT": str(client_tool_timeout_ms(request.deps.config.tool_timeout_s)),
+            # 工具搜索缺省开启：MCP 工具会藏到 ToolSearch 后面，模型看到的就不是 mcp__fireside__*（22 §6 第 1 条）。
+            "ENABLE_TOOL_SEARCH": "false",
+        }
+        host = ToolHost.for_request(request)
+        guard = ToolGuard(
+            self.tool_names,
+            (t.name for t in host.tools),
+            allowed=_ENGINE_TOOLS,
+            provider="claude_sdk",
+            title="Claude Code",
+            listed=host.listed if request.tools else None,
+        )
 
         watch = Stopwatch()
         dumped: list[Any] = []
@@ -200,32 +211,42 @@ class ClaudeSdkLoop:
         output: OutT | None = None
         repaired = False
         try:
-            final = await self._session(query, options, request, capture, dumped)
-            self._check_final(final, model, request.purpose)
-            session_id = getattr(final, "session_id", None) if final is not None else None
-            try:
-                output = self._parse(final, request.output_type)
-            except (ValueError, PydanticValidationError) as exc:
-                if session_id is None:
-                    raise output_invalid("claude_sdk", model or "", request.purpose, [str(exc)]) from exc
-                repaired = True
-                logger.info("claude_sdk repairing output for %s", request.name)
-                fix = self._options(request, schema, env, [])  # 修复回合不再带工具
-                fix.resume = session_id
-                final = await self._session(
-                    query,
-                    fix,
-                    request,
-                    capture,
-                    dumped,
-                    feedback=f"刚才的输出不合规：{exc}\n请只输出符合要求的 JSON 对象，不要包裹代码块。",
-                )
+            async with contextlib.AsyncExitStack() as stack:  # 工具桥覆盖首回合与修复回合（修复不登记工具）
+                bridge = await stack.enter_async_context(McpBridge(host)) if request.tools else None
+                options = self._options(request, schema, env, bridge)
+                if model:
+                    options.model = model
+                final = await self._session(query, options, request, capture, dumped, guard=guard)
                 self._check_final(final, model, request.purpose)
+                session_id = getattr(final, "session_id", None) if final is not None else None
                 try:
                     output = self._parse(final, request.output_type)
-                except (ValueError, PydanticValidationError) as exc2:
-                    raise output_invalid("claude_sdk", model or "", request.purpose, [str(exc), str(exc2)]) from exc2
-            outcome = "repaired" if repaired else "ok"
+                except (ValueError, PydanticValidationError) as exc:
+                    if session_id is None:
+                        raise output_invalid("claude_sdk", model or "", request.purpose, [str(exc)]) from exc
+                    repaired = True
+                    logger.info("claude_sdk repairing output for %s", request.name)
+                    fix = self._options(request, schema, env, None)  # 修复回合不再带工具
+                    fix.resume = session_id
+                    if model:
+                        fix.model = model
+                    final = await self._session(
+                        query,
+                        fix,
+                        request,
+                        capture,
+                        dumped,
+                        guard=guard,
+                        feedback=f"刚才的输出不合规：{exc}\n请只输出符合要求的 JSON 对象，不要包裹代码块。",
+                    )
+                    self._check_final(final, model, request.purpose)
+                    try:
+                        output = self._parse(final, request.output_type)
+                    except (ValueError, PydanticValidationError) as exc2:
+                        raise output_invalid(
+                            "claude_sdk", model or "", request.purpose, [str(exc), str(exc2)]
+                        ) from exc2
+                outcome = "repaired" if repaired else "ok"
         finally:
             if (exc := sys.exc_info()[1]) is not None:
                 outcome = (
@@ -268,9 +289,15 @@ class ClaudeSdkLoop:
         capture: LoopCapture,
         dumped: list[Any],
         *,
+        guard: ToolGuard,
         feedback: str | None = None,
     ) -> Any:
-        """跑一段会话：取消检查逐条消息做、计数、流上用量与转录随时写进 capture（失败也留得住）。"""
+        """跑一段会话：取消检查逐条消息做、计数、流上用量与转录随时写进 capture（失败也留得住）。
+
+        每条 ``AssistantMessage`` 是第一/又一次模型响应：越界守卫逐个检查 ``tool_use`` 块；
+        本回合登记了工具而宿主还没被拉过工具列表 → 引擎没加载工具，中断（D4）。修复回合不登记工具，
+        首回合已经要过列表，就绪检查自然通过。
+        """
         request.deps.check_cancel()
         final: Any = None
         before_usage = capture.usage
@@ -286,11 +313,14 @@ class ClaudeSdkLoop:
                 dumped.append(dump_message(msg))
                 if type(msg).__name__ == "AssistantMessage":
                     capture.requests += 1
+                    _check_tool_blocks(msg, guard)
+                    guard.require_tools()
                     if (part := _usage_of(getattr(msg, "usage", None), None)) is not None:
                         partial_usage = _merge_usage(partial_usage, part)
                         capture.usage = _merge_usage(before_usage, partial_usage)
                 elif type(msg).__name__ == "ResultMessage":
                     final = msg
+            request.deps.check_cancel()  # 工具回调与消息流并行：宿主可能在流结束后才记下 fatal
         finally:
             close = getattr(stream, "aclose", None)
             if close is not None:
@@ -324,6 +354,13 @@ class ClaudeSdkLoop:
         raise ValueError("会话没有给出结构化输出")
 
 
+def _check_tool_blocks(msg: Any, guard: ToolGuard) -> None:  # noqa: ANN401 - SDK 的 AssistantMessage
+    """越界兜底（22 §3.4）：``AssistantMessage`` 里的每个 ``tool_use`` 块过守卫。"""
+    for block in getattr(msg, "content", None) or ():
+        if type(block).__name__ == "ToolUseBlock":
+            guard.classify(str(getattr(block, "name", "") or ""))
+
+
 def _stream_output(event: Any, partials: dict[int, str], request: LoopRequest[Any]) -> None:
     """只转发普通文本或结构化输出工具参数；思考与读取工具参数不能作为回复。"""
     if request.on_output is None or not isinstance(event, dict):
@@ -350,4 +387,4 @@ def _stream_output(event: Any, partials: dict[int, str], request: LoopRequest[An
                 request.on_output(partials[index])
 
 
-__all__ = ["ClaudeSdkLoop", "probe_auth"]
+__all__ = ["MCP_SERVER", "TOOL_PREFIX", "ClaudeSdkLoop", "probe_auth"]

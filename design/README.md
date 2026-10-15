@@ -49,7 +49,8 @@ design/
 │   ├── 18-mediagen.md                 生成媒体网关：图像 / 音频提供方适配、路由、账本、报价
 │   ├── 19-media.md                    素材库：存储、绑定、画风与生成作业
 │   ├── 20-agents.md                   Agent 模板、档案、工具与调用记录
-│   └── 21-authoring.md                世界创作会话、提案与联网检索
+│   ├── 21-authoring.md                世界创作会话、提案与联网检索
+│   └── 22-tool-layer.md               统一工具层：工具宿主、两种传输与引擎适配器（D-069）
 ├── 20-frontend/                       ← 前端（TypeScript pnpm workspace）
 │   ├── 00-monorepo.md                 workspace 布局、包清单、分层与边界校验、代码生成流水线
 │   ├── 01-architecture.md             应用分层（FSD）、状态与数据流、路由
@@ -103,6 +104,7 @@ design/
 - [信息架构](20-frontend/11-information-architecture.md)：书房与剧本侧栏、世界页与设置的模块地图，配置文案的命名规则与守护测试（D-063）。
 - [剧本外壳与舞台](20-frontend/12-story-shell-and-stage.md)：剧本侧栏与品牌位变形、故事主题的全局渐变、舞台的幕栏 / 单幕稿纸 / 创作坞 / 人物面板、浮层提示规则（D-068）。
 - [Authoring 后端](10-backend/21-authoring.md)：提案审阅、持久会话、权限与联网检索。
+- [统一工具层](10-backend/22-tool-layer.md)：工具只定义一次、只经一个工具宿主执行，五个运行引擎以同一机制接入；跨引擎一致性验收（D-069）。
 
 ## 当前状态与历史边界
 

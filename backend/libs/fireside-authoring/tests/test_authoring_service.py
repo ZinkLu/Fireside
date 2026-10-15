@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 from fireside_agents.application import AgentTemplateService
 from fireside_agents.host import AgentHost
-from fireside_agents.loop import LoopResult
+from fireside_agents.loop import LoopResult, PrefixedToolNames
 from fireside_authoring import AuthoringOutput, Citation, GenerationRequest, Operation, SearchCapabilities, WebSearch
 from fireside_authoring.application import AuthoringService
 from fireside_authoring.config import AuthoringConfig
@@ -26,6 +26,7 @@ class RecordingLoop:
         self.calls = []
 
     name = "pydantic_ai"
+    tool_names = PrefixedToolNames()
 
     async def run(self, request, capture):
         self.calls.append(
@@ -169,6 +170,72 @@ async def test_tools_read_full_profiles_and_branch_data_only_in_session_world(ct
     with pytest.raises(DomainError):
         await tools["read_story"].func(deps, s.channel_id, "branch_other")
     assert (await tools["search_wiki"].func(deps, "张三")).find(s.entity_ids["张三"]) >= 0
+
+
+async def test_prepare_reply_forwards_status_callback_to_the_loop_request(ctx):
+    """on_status 透传：服务自己的阶段提示与工具的状态文字（经 LoopRequest.on_tool_status → 工具宿主）共用同一回调。"""
+    env, s, loop, _, svc = ctx
+    async with transaction_scope():
+        session = await svc.create_session(s.world_id)
+    statuses: list[str] = []
+    await svc.prepare_reply(session.id, content="完善世界资料", on_status=statuses.append)
+    assert loop.request.on_tool_status is not None
+    assert statuses == ["正在读取世界资料…", "正在生成回复…"]
+    assert {t.name: t.status for t in loop.request.tools} == {
+        "search_wiki": "正在查找世界资料…",
+        "read_wiki": "正在阅读词条…",
+        "list_stories": "正在查看剧本列表…",
+        "read_story": "正在阅读剧本…",
+    }
+
+
+async def test_session_on_a_removed_engine_follows_the_default_engine(ctx, caplog):
+    """存量会话 loop = antigravity（D-069 移除的引擎）：列表与详情改报缺省引擎与模板型号，续聊照常（22 §4.2）。"""
+    import logging
+
+    from fireside_kernel.ids import new_authoring_session_id
+
+    env, s, loop, _, svc = ctx
+    templates = await env.load(AgentTemplateService)
+    async with transaction_scope():
+        await templates.update_template("authoring_assistant", model="test:default")
+        current = await svc.create_session(s.world_id)
+        stale = replace(current, id=new_authoring_session_id(), loop="antigravity", model="google:gemini-3.8-flash")
+        await env.repos.authoring_sessions.add(stale)
+    with caplog.at_level(logging.WARNING, logger="fireside_authoring.application.service"):
+        listed = {x.id: x for x in await svc.list_sessions(s.world_id)}
+        detail = (await svc.session_detail(stale.id)).session
+    assert (listed[stale.id].loop, listed[stale.id].model) == ("pydantic_ai", "test:default")
+    assert (detail.loop, detail.model) == ("pydantic_ai", "test:default")
+    assert listed[current.id] == current  # 引擎还在的会话原样返回
+    assert any("antigravity" in r.getMessage() for r in caplog.records)
+    prepared = await svc.prepare_reply(stale.id, content="世界里有什么？", mode="ask")
+    assert prepared.session.loop == "pydantic_ai" and loop.request.ctx.model_override == "test:default"
+
+
+async def test_authoring_tools_share_the_host_limit_and_naming_check(ctx):
+    """创作工具与角色工具共用宿主的每回合上限（AC-TOOL-05）；导入期自检的名字就是 library() 的名字（AC-TOOL-11）。"""
+    from fireside_agents.config import AgentsConfig
+    from fireside_agents.model import default_profile
+    from fireside_agents.tool_host import ToolHost
+    from fireside_agents.tools import ENOUGH, TurnDeps
+    from fireside_authoring.application.tools import TOOL_NAMES, AuthoringTools
+    from fireside_kernel.ids import ChannelId
+    from fireside_llm import CallContext
+
+    env, s, loop, _, svc = ctx
+    tools = AuthoringTools(world_id=s.world_id, sources=(), reader=svc.authoring_reader)
+    assert tuple(t.name for t in tools.library()) == TOOL_NAMES
+    deps = TurnDeps(
+        profile=replace(default_profile(ChannelId(""), "authoring_assistant"), max_tool_calls=1),
+        ctx=CallContext(world_id=s.world_id),
+        config=AgentsConfig(),
+    )
+    host = ToolHost(tools.library(), deps)
+    assert not (await host.call("search_wiki", {"query": ""})).is_error
+    reply = await host.call("list_stories", {})
+    assert reply.text == ENOUGH and not reply.is_error
+    assert [(r.name, r.error) for r in deps.tool_calls] == [("search_wiki", None), ("list_stories", "limit")]
 
 
 async def test_paged_tool_citations_keep_all_read_excerpts(ctx):

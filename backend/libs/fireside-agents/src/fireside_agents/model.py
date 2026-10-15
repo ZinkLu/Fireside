@@ -21,7 +21,7 @@ from typing import Any, Final, Literal, get_args
 
 from fireside_kernel.errors import ValidationError
 from fireside_kernel.ids import ActId, AgentProfileId, AgentTraceId, ChannelId, RunId, SeatId
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ Perspective = Literal["seat", "author"]
 TraceOutcome = Literal["ok", "failed", "cancelled"]
 
 #: 已登记的 agent loop harness（跑工具循环的第二公民）。名字 ↔ ``loops.KNOWN_LOOPS`` 由导入期自检守护。
-LoopName = Literal["pydantic_ai", "claude_sdk", "codex", "kimi_code", "opencode", "antigravity"]
+LoopName = Literal["pydantic_ai", "claude_sdk", "codex", "kimi_code", "opencode"]
 
 #: 工具名 → 视角。角色视角（seat）的工具只经 ``SeatLens`` 读；作者视角（author）的工具读全知数据。
 #: 两个集合不相交，且 actor 只能用 seat 视角的工具——INV-1 在工具层的构造保证（AC-AGT-06）。
@@ -167,6 +167,15 @@ class AgentTemplate(BaseModel):
     harness: HarnessSettings = Field(default_factory=HarnessSettings)
     version: int = 1
     updated_at: datetime | None = None
+
+    @field_validator("loop", mode="before")
+    @classmethod
+    def _tolerate_removed_loop(cls, v: object) -> object:
+        """存量模板里已移除的引擎名（如 antigravity）：视为跟随全局（None）并记 warning，不拖垮整份模板。"""
+        if isinstance(v, str) and v and v not in get_args(LoopName):
+            logger.warning("agent template loop %s 不是已知的运行引擎（可能已移除），视为跟随全局引擎", v)
+            return None
+        return v
 
     @property
     def settings_key(self) -> str:

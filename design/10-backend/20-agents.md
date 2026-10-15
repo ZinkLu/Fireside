@@ -7,7 +7,7 @@
 | **允许依赖** | `kernel`、`llm`（`Gateway.metered()` 会话提供计量过的 pydantic-ai `Model`）、第三方 `pydantic-ai-slim` 的核心（`pydantic_ai`；**不含** `pydantic_ai.models.anthropic/openai` 与 `pydantic_ai.providers`，那是 `llm` 的事）与 `pydantic-ai-harness`（都只在 `loops/pydantic_ai.py` 里 import；loop 契约与工具目录保持中立） |
 | **被依赖** | `rehearsal`（把实例的输出改写成领域对象并落事件）、`server`（档案的 REST、调试调用） |
 | **守护的不变式** | INV-1（工具只能经 `SeatLens` 读席位可见的东西；独白事件的受众只有本席位）、INV-2（**运行时实例无状态**：状态只在档案表与事件日志里，每回合重建）、INV-9（每次逻辑调用按业务上下文归因；工具循环聚合记账） |
-| **验收** | AC-AGT-01 ～ AC-AGT-13（§7） |
+| **验收** | AC-AGT-01 ～ AC-AGT-20（§7）；工具层的跨引擎验收见 [22](22-tool-layer.md) §7 |
 
 ## 1. 为什么要有这一层
 
@@ -95,7 +95,7 @@ AgentHost(gateway, profiles: ProfileSource, templates: TemplateSource, traces: T
   await host.actor(channel_id, seat_id)       → ActorInstance
   await host.director(channel_id)             → DirectorInstance
   await host.narrator(channel_id) / host.summarizer(...) / host.direction_assistant(...) / host.driver(...)
-  loop 缺省由 build_loop(config.loop, …) 构造（当前只有 pydantic-ai），可整体注入替换
+  loop 由 build_loop(模板 loop ∨ config.loop, …) 构造（五种实现，§3.2），可整体注入替换
 
 AgentInstance                         # 一次性对象：每次调用前由 host 按模板 + 档案构造，调用后丢弃（INV-2）
   agent: EffectiveAgent; loop: AgentLoop
@@ -109,8 +109,8 @@ AgentInstance                         # 一次性对象：每次调用前由 hos
 ```
 
 - **thinking 请求侧不开启**（`model_settings["thinking"] = False`，pydantic-ai harness 的行为）。模型若仍返回 `ThinkingPart`，按 `agents.keep_thinking`（缺省 `true`）保留在 trace 的消息里，供作者查看演出过程；**无论开关如何都不写入任何事件或上下文**（独白不靠 thinking，D-055）。
-- **工具调用上限**：pydantic-ai harness 用 `UsageLimits(request_limit=max_tool_calls + 3)`；超限时实例被要求直接给出结果（`end_strategy="early"`），不报错。别的 harness 自行选择等效机制，但每回合工具上限的语义不变（工具执行侧还有 `_traced` 的硬上限兜底）。
-- **取消**：`LoopRequest.ctx.cancel_check` 在每次模型请求前、每次工具执行前被调用（`RunCancelledError` 原样上抛）。
+- **工具调用上限**：每回合工具上限只在工具宿主里实现（`ToolHost`，§4）：超限的调用不执行，返回 `ENOUGH`（请实例直接行动），记 `error="limit"`。各引擎另有步数兜底，统一为 `max_tool_calls + 3` 次模型响应：pydantic-ai 用 `UsageLimits(request_limit=…)`，Claude 用 `max_turns`，Kimi Code 用 `max_steps_per_turn`，OpenCode 用 agent 的 `steps`，Codex 没有对应配置、按通知流里的模型响应数兜底；越线以 `E_MODEL_OUTPUT_INVALID`「没有在限定的步数内得到结果」失败（各引擎自己的步数限制按各自的报错）。
+- **取消**：`LoopRequest.ctx.cancel_check` 在每次模型请求前、每次工具执行前（工具宿主的第一步）被调用，原样上抛。工具宿主判定要中止时把原异常记进 `TurnDeps.fatal`，`check_cancel` 在下一个检查点原样抛出它（[22](22-tool-layer.md) §3.5）。
 - **一次实例调用 = 一次 loop `run`**（pydantic-ai harness 里是一次 `await Agent.run`），可能包含多次模型请求（工具循环、修复与压缩）；整个 metered 会话聚合为一条 `UsageRecord`。`AgentTrace.requests` 记录模型响应数；独白另开调用并单独记账。
 - trace 在 metered 退出结算后读取用量，成功、输出修复失败、工具异常和取消都保留已观察到的消费。首次请求前失败仍为零；没有收到供应商用量的情况不能据此认定实际免费。账本持久化失败沿用日志处理，保留原异常与 trace 中已观察用量。
 
@@ -142,44 +142,52 @@ AgentInstance                         # 一次性对象：每次调用前由 hos
 
 | 契约件 | 含义 |
 |---|---|
-| `AgentLoop`（Protocol） | `name: str`；`async run(request, capture) -> LoopResult`。成功返回 `LoopResult` 并把同一组观察值留在 `capture` 上；失败**原样上抛**（不包装、不覆盖原异常），抛出前把已观察到的值尽量填进 `capture`（trace 成败都写）。取消检查在每次模型请求前、每次工具执行前触发；工具全部只读；写事务里不得跑 loop |
-| `LoopRequest[OutT]` | 一次调用的全部输入：`purpose`（记账）、`name`、`prompt`、`instructions`（最终系统指令）、`output_type`（pydantic 输出模型）、`tools`（中立工具目录，§4）、`harness`（能力开关，各 harness 自行取用、不认识的项忽略）、`ctx`（模型覆盖已解析的调用上下文）、`deps`、`max_tool_calls` |
+| `AgentLoop`（Protocol） | `name: str`；`tool_names: ToolNames`（规范名 ↔ 模型看到的名字，提示词里提到工具名时用 `visible()` 渲染）；`async run(request, capture) -> LoopResult`。成功返回 `LoopResult` 并把同一组观察值留在 `capture` 上；失败**原样上抛**（不包装、不覆盖原异常），抛出前把已观察到的值尽量填进 `capture`（trace 成败都写）。取消检查在每次模型请求前、每次工具执行前触发；工具全部只读；写事务里不得跑 loop |
+| `LoopRequest[OutT]` | 一次调用的全部输入：`purpose`（记账）、`name`、`prompt`、`instructions`（最终系统指令）、`output_type`（pydantic 输出模型）、`tools`（中立工具目录，§4）、`harness`（能力开关，各 harness 自行取用、不认识的项忽略）、`ctx`（模型覆盖已解析的调用上下文）、`deps`、`max_tool_calls`、`max_tokens`、`on_output`（累计结构化输出的回调，只观察）、`on_tool_status`（工具调用开始时的状态文字，由工具宿主发出，供创作助手展示进度） |
 | `LoopResult[OutT]` | 成功路径的返回：`output`（结构化输出）、`requests`（模型响应数）、`usage`（tokens / 费用）、`messages_json`（转录，格式归 harness 所有，trace 只存不解析） |
 | `LoopCapture` | 失败路径的部分观察：`requests` / `usage` / `messages_json`，实例据此写失败 trace |
-| `LoopTool` | 中立工具：名字、描述（docstring 单一来源）、参数 JSON Schema、`async (deps, 参数…) -> 文本` 的函数；由 `TOOL_LIBRARY` / `build_loop_tools` 提供 |
+| `LoopTool` | 中立工具：名字（`^[a-z][a-z0-9_]{0,39}$`，导入期自检）、描述（docstring 单一来源）、参数 JSON Schema、`async (deps, 参数…) -> 文本或若干行` 的函数、可选的状态文字 `status`；角色工具由 `TOOL_LIBRARY` / `build_loop_tools` 提供，创作工具由 `fireside_authoring` 现场生成 |
+| `ToolHost` | 一次调用的工具宿主（`tool_host.py`）：所有引擎的唯一工具执行入口，校验、上限、取消、调用记录、结果文本与失败分类只在这里实现（§4，[22](22-tool-layer.md) §3.2） |
 
 - **计量**归 harness：一次 loop = 账本一条（INV-9）。内置实现走 `Gateway.metered`；别的 harness 走自己的账本路径，归因规则不变，用量经 `LoopResult` / `LoopCapture` 报回。
-- **注册与选择**：`build_loop(name, …)` 按名字构造（实现延迟 import），配置 `agents.loop` 选择（缺省 `pydantic_ai`，`Literal` 收紧；未知名字启动即拒绝）；角色模板的 `loop` 可覆盖全局选择，`AgentHost(loop=…)` 可整体注入测试实现。全局选择也可在设置页切换（`PUT /settings/agent-loop`）：写进设置表、改的是 `AgentHost` 共用的那份 `AgentsConfig`，所以下一次调用起生效；启动时存过的值覆盖配置文件。`GET /agent-loops` 返回可选项、安装状态、所需 extra、是否全局引擎，以及 `probe_loop` 的就绪探测（`LoopStatus`）：内置看网关此刻有无可用的缺省模型；Claude 问 SDK 会用的那个 Claude Code 命令行 `claude auth status`；Codex 问随包 CLI 的 `codex login status`；Kimi Code 看 `kimi --version`（≥ 2.0）与用户配置里默认模型的登录凭据；OpenCode 看 `opencode --version`（≥ 2.0）、`opencode auth export` 里能带进隔离环境的 API 密钥数与 `opencode api model.default`；Antigravity 看有没有 `gemini` 密钥。探测只读、不发模型请求，只取是否登录，不回传账号信息；命令行缺失、超时或输出认不出时报「探测不出」（`ready = null`）。驱动本机命令行的 harness 在注册表登记命令名与缺省安装位置（`LoopInfo.command` / `command_paths`），找不到命令行即视为未安装（`missing_requirement` 给出原因，设置页不可选、`build_loop` 拒绝）；自己解析模型名的 harness 登记命名空间（`LoopInfo.model_namespace`：`kimi` / `opencode` / `google`），组合根据此让网关目录放行 `kimi:…` / `opencode:…` / `google:…` 这类 id；登记了 models.dev 来源的（`LoopInfo.model_source`：`google`）目录按那里的价格与窗口给规格，harness 据此估算费用（`ModelCatalog.allow_external`：可填进 Agent 设置、窗口取注册表登记值，网关调用与报价照旧报不可用，与 Codex / Claude 无网关密钥时一致），设置页按 `LoopInfo.model_format` 提示写法。
-- **内置实现**（`loops/pydantic_ai.py`）：`Gateway.metered` 计量会话 + pydantic-ai `Agent` + `pydantic-ai-harness` 能力（§4.8）；中立工具经 `bind_tool` 重建 `RunContext` 首参签名后绑定成 pydantic-ai `Tool`（schema 与描述以中立目录为准）；转录用 `ModelMessagesTypeAdapter` 序列化（前端按 `kind/parts[].part_kind` 解析），`agents.keep_thinking` 控制思考片段取舍。包里只有本文件 import pydantic-ai / pydantic-ai-harness。
-- **Claude Agent SDK**（`loops/claude_sdk.py`，可选 extra `claude`）：关闭 Claude Code 内置工具，只把本回合的中立工具绑定为进程内 MCP 工具；结构化输出不合规时在同一 session 修复一次。SDK 的用量、费用与转录写入统一账本和 trace。
+- **注册与选择**：`build_loop(name, …)` 按名字构造（实现延迟 import），配置 `agents.loop` 选择（缺省 `pydantic_ai`，`Literal` 收紧；未知名字启动即拒绝）；角色模板的 `loop` 可覆盖全局选择，`AgentHost(loop=…)` 可整体注入测试实现。全局选择也可在设置页切换（`PUT /settings/agent-loop`）：写进设置表、改的是 `AgentHost` 共用的那份 `AgentsConfig`，所以下一次调用起生效；启动时存过的值覆盖配置文件。`GET /agent-loops` 返回可选项、安装状态、所需 extra、是否全局引擎，以及 `probe_loop` 的就绪探测（`LoopStatus`）：内置看网关此刻有无可用的缺省模型；Claude 问 SDK 会用的那个 Claude Code 命令行 `claude auth status`；Codex 问随包 CLI 的 `codex login status`；Kimi Code 看 `kimi --version`（≥ 2.0）与用户配置里默认模型的登录凭据；OpenCode 看 `opencode --version`（≥ 2.0）、`opencode auth export` 里能带进隔离环境的 API 密钥数与 `opencode api model.default`。探测只读、不发模型请求，只取是否登录，不回传账号信息；命令行缺失、超时或输出认不出时报「探测不出」（`ready = null`）。驱动本机命令行的 harness 在注册表登记命令名与缺省安装位置（`LoopInfo.command` / `command_paths`），找不到命令行即视为未安装（`missing_requirement` 给出原因，设置页不可选、`build_loop` 拒绝）；自己解析模型名的 harness 登记命名空间（`LoopInfo.model_namespace`：`kimi` / `opencode`），组合根据此让网关目录放行 `kimi:…` / `opencode:…` 这类 id；登记了 models.dev 来源的（`LoopInfo.model_source`）目录按那里的价格与窗口给规格，harness 据此估算费用（`ModelCatalog.allow_external`：可填进 Agent 设置、窗口取注册表登记值，网关调用与报价照旧报不可用，与 Codex / Claude 无网关密钥时一致），设置页按 `LoopInfo.model_format` 提示写法。
+- **内置实现**（`loops/pydantic_ai.py`）：`Gateway.metered` 计量会话 + pydantic-ai `Agent` + `pydantic-ai-harness` 能力（§4.8）；工具经直连传输接到工具宿主：`bind_tools(host)` 按目录用 `Tool.from_schema` 生成工具，函数体只调 `ToolHost.call`（schema 与描述以中立目录为准，参数由宿主校验，错误以普通结果文本交回）；转录用 `ModelMessagesTypeAdapter` 序列化（前端按 `kind/parts[].part_kind` 解析），`agents.keep_thinking` 控制思考片段取舍。包里只有本文件 import pydantic-ai / pydantic-ai-harness。
+- **Claude Agent SDK**（`loops/claude_sdk.py`，可选 extra `claude`）：关闭 Claude Code 内置工具（`tools=[]`），工具桥经 stdio 中继登记为 MCP 服务器 `fireside`（与 Codex / Kimi Code / OpenCode 同一个），`allowed_tools` 只放行本回合的 `mcp__fireside__*`，`setting_sources=[]` + `strict_mcp_config` 不加载本机设置；关掉工具搜索（`ENABLE_TOOL_SEARCH=false`，否则 MCP 工具会藏到搜索工具后面），`MCP_TOOL_TIMEOUT` 不短于宿主的单次超时。`AssistantMessage` 里的每个 `tool_use` 块过越界兜底（只认本回合工具与结构化输出的 `StructuredOutput`），本回合有工具而第一次模型响应时宿主还没被要过工具列表即中断。结构化输出不合规时在同一 session 修复一次（修复回合不登记工具）。SDK 的用量、费用与转录写入统一账本和 trace。
 - **Codex**（`loops/codex.py`，可选 extra `codex`）：每次调用使用一个 ephemeral thread、只读沙箱并拒绝审批请求。通知流只消费一次，同时收集取消、用量、最终条目与转录；结构化输出不合规时在同一 thread 修复一次。
-  - **工具**：角色工具经工具桥（`loops/_mcp_bridge.py`，与 ACP harness 同一个）提供：`thread_start(config=…)` 把它登记成 thread 级的 stdio MCP 服务器 `fireside`（令牌随 JSON-RPC 交给 app-server，不进命令行），`enabled_tools` 只列本回合工具，`default_tools_approval_mode = "approve"`（审批策略是 never，不放行的 MCP 调用一律失败）。模型看到命名空间工具 `mcp__fireside`，外加 Codex 只要配了 MCP 服务器就附带、关不掉的三个资源工具（`list_mcp_resources` / `list_mcp_resource_templates` / `read_mcp_resource`）：能连上的只有工具桥，桥对资源列表回空。用户的 Codex 配置里若也有叫 `fireside` 的 MCP 服务器，两份配置会合并，带工具的调用拒绝运行。
+  - **工具**：角色工具经工具桥（`loops/_mcp_bridge.py`，与 ACP harness 同一个）提供：`thread_start(config=…)` 把它登记成 thread 级的 stdio MCP 服务器 `fireside`（令牌随 JSON-RPC 交给 app-server，不进命令行），`enabled_tools` 只列本回合工具，`default_tools_approval_mode = "approve"`（审批策略是 never，不放行的 MCP 调用一律失败），`tool_timeout_sec` 不短于宿主的单次超时（Codex 缺省 60 秒）。模型看到命名空间工具 `mcp__fireside`（提示词里写作 `mcp__fireside.<工具>`），外加 Codex 只要配了 MCP 服务器就附带、关不掉的三个资源工具（`list_mcp_resources` / `list_mcp_resource_templates` / `read_mcp_resource`）：能连上的只有工具桥，桥对资源列表回空。用户的 Codex 配置里若也有叫 `fireside` 的 MCP 服务器，两份配置会合并，带工具的调用拒绝运行。
   - **计量**：用量取 `thread/tokenUsage/updated` 的 thread 累计值：`input_tokens` 已含缓存命中、`output_tokens` 已含推理（真实运行里 `total_tokens` 恒等于两者之和），不再另加；累计值每涨一次计一次模型响应（工具往返各一次）。实际用的模型开 thread 后经 `thread/read` 读回（没指定时由 Codex 自选，`model/rerouted` 改道后跟着换），账本记它；提供方是 `openai` 时按网关目录的价格估算费用（缓存命中按缓存读取价），目录不认识或价格未知 → `cost_unknown`。ChatGPT 登录下这是按 API 价格的估算，与 Claude Code 在订阅登录下报的费用同一口径。
   - **结构化输出**：Codex 以 OpenAI strict 模式发出 `output_schema`，pydantic 的原样 schema 会被 400 拒；发出前改写为 strict 形状（每个对象 `additionalProperties: false`、全部属性必填，去掉 `default` 与长度约束——长度仍由解析时的 pydantic 校验，不合规走修复）。转录不存流式增量通知（全文在 `item/completed` 里）。
   - **上下文预算**：SDK harness 不经网关，用自己的运行时与登录；rehearsal 的导演 / 演员窗口、报价估算与试演预览经 `AgentHost.context_model` 解析——目录认识所用模型就用目录窗口，否则用注册表 `LoopInfo.context_window`（Codex 272k、Claude 200k），不要求网关有可用模型。
   - **隔离（INV-1）**：Codex 缺省给模型 shell、看图、联网搜索、MCP、子代理、代码模式等内置能力，并把工作目录的 `AGENTS.md`、用户技能与钩子拼进上下文；只读沙箱仍可读整个文件系统（含数据库）。每次调用因此：在回合即删的空临时目录里运行；以进程级配置覆盖（`ISOLATION_OVERRIDES`）关掉内置工具与附加指令；逐个停用用户配置里的 MCP 服务器（`codex mcp list --json` 枚举，名字不能安全停用则拒绝运行）；按型号开启的能力（代码模式、子代理协作、`apply_patch`）改写模型目录后经 `model_catalog_json` 交回。沿用本机 Codex 登录（ChatGPT 登录不复制，避免刷新令牌失效）；Claude / Codex 均不再接收 Fireside 文本服务里的密钥。兜底：通知流出现消息 / 推理 / 压缩以外的条目即中断并以 `E_PROVIDER_REJECTED` 失败，只碰得到工具桥的 MCP 调用除外（本回合的桥上工具；不指定服务器或指向工具桥的资源工具）。实际发给模型的请求经本地假 Responses 服务核对：没有任何内置工具，工具只有 `mcp__fireside` 命名空间里的本回合工具与上述资源工具，输入只有系统指令与提示词。
 - **ACP harness**（`loops/_acp_loop.py` 骨架 + `loops/_acp.py` 客户端，Kimi Code 与 OpenCode 共用）：外部编码代理以 ACP（Agent Client Protocol，stdio 上一行一条的 JSON-RPC）子进程运行；一次调用 = 一个新会话上的初始回合与至多一次修复回合，进程、会话与临时目录随回合结束而弃（INV-2）。客户端不声明文件系统、终端与表单能力；子进程在自己的进程组里启动，关闭时先关 stdin，超时整组结束（代理自己起的私有服务与中继不留孤儿）。
   - **结构化输出**：代理没有原生的 JSON Schema 约束；系统指令末尾附 schema 与「只输出一个 JSON 对象」（`fireside_llm.structured`），回复取最后一次工具调用之后的文本，抽取并校验，不合规在同一会话修复一次，再失败 `E_MODEL_OUTPUT_INVALID`。
-  - **工具**：工具桥（`loops/_mcp_bridge.py`）在本进程开本机回环端口（随机端口 + 随机令牌，回合结束即关），实现 MCP 的最小子集（`initialize` / `ping` / `tools/list` / `tools/call`，外加空的 `prompts/list`、`resources/list` 与 `resources/templates/list`），只暴露本回合的中立工具；代理以 stdio MCP 方式启动标准库中继 `_mcp_relay.py`（`python -I -S`，令牌只经环境变量）。工具出错以 `isError` 结果交回模型。
-  - **隔离兜底**：流里出现不属于本回合工具的工具调用即中断并 `E_PROVIDER_REJECTED`；权限请求只放行本回合工具。代理回 JSON-RPC 错误（比如所选的服务已下线）转为 `E_PROVIDER_REJECTED`，原话带上。
+  - **工具**：工具桥（`loops/_mcp_bridge.py`）在本进程开本机回环端口（随机端口 + 随机令牌，回合结束即关），实现 MCP 的最小子集（`initialize` / `ping` / `tools/list` / `tools/call`，外加空的 `prompts/list`、`resources/list` 与 `resources/templates/list`），只暴露本回合的中立工具；代理以 stdio MCP 方式启动标准库中继 `_mcp_relay.py`（`python -I -S`，令牌只经环境变量）。执行、校验与失败语义都在工具宿主里：模型能改正的错以 `isError` 交回，需要中止时回「本回合已中止」，原异常在下一个检查点原样上抛（§4）。
+  - **隔离兜底**：流里出现不属于本回合工具的工具调用即中断并 `E_PROVIDER_REJECTED`；权限请求只放行本回合工具；本回合有工具而代理到第一次模型响应时还没要过工具列表即中断并 `E_PROVIDER_UNAVAILABLE`（不带工具照跑等于角色悄悄没有工具）。代理回 JSON-RPC 错误（比如所选的服务已下线）转为 `E_PROVIDER_REJECTED`，原话带上。
   - **取消与计量**：等回复期间每 0.5 秒检查取消，取消时发 `session/cancel` 并原样上抛；一次调用 = 账本一条，用量来源由各实现决定；转录是合并后的更新序列（提示词、文本、思考、工具调用与结果、每回合结束原因与用量），`agents.keep_thinking` 控制剔除思考条目。
   - **模型**：会话回复的模型选项里没有要的模型时，先等代理推送新选项（`config_option_update`，代理在后台刷新模型目录）至多 10 秒；指定的模型仍没有 → `E_VALIDATION` 并列出可选项。
-- **Kimi Code**（`loops/kimi_code.py`，需要本机 Kimi Code 2.x 的 `kimi` 命令行）：`kimi acp`。每次调用另起临时 `KIMI_CODE_HOME`（`HOME` 也指向临时目录）：`SYSTEM.md` = 最终系统指令（整体替换内置主提示词，不带 `AGENTS.md`、技能等占位）；`config.toml` 只从用户配置带走 `default_model` / `providers` / `models` / `thinking`，钩子、服务、权限、插件与技能目录一概不带，`[tools] enabled` 只放行工具桥（没有工具时即零工具），关遥测与文件监视；`credentials/` 与 `oauth/` 以符号链接指回用户目录（令牌刷新写回原处，不复制），`region` / `device_id` 复制；会改变隔离结果的 `KIMI_MODEL_*` 等环境变量去掉。工具桥经 `session/new` 的 stdio MCP 服务器交出，模型看到的名字是 `mcp__fireside__<工具>`。模型写 `kimi:<别名>`，没指定用用户的 `default_model`。ACP 不报逐回合用量：进程退出后读临时目录里会话的 `wire.jsonl`（`usage.record` 求和、`llm.request` 计数），费用未知。发给模型的请求经本地假 OpenAI 兼容服务核对：系统指令只有我们的内容，工具只有工具桥，另附 Kimi 的一条日期提醒。
-- **OpenCode**（`loops/opencode.py`，需要本机 OpenCode 2.x 的 `opencode` 命令行）：`opencode acp`（它在继承来的环境里起私有服务，不连用户的后台服务）。`HOME` 指向临时目录、去掉 `XDG_*_HOME` 与 `OPENCODE_*`，`OPENCODE_DB=:memory:`（会话不落盘，不进用户数据库），`OPENCODE_DISABLE_PROJECT_CONFIG`；配置整份经 `OPENCODE_CONFIG_CONTENT`：自定义主 agent `fireside`（`system` = 最终系统指令，权限先全部拒绝再只放行 `fireside_*`——被拒绝的内置工具不出现在工具列表里，`steps` = 工具上限 + 3），关掉生成标题的隐藏 agent（否则每会话多一次模型调用）、自动压缩、快照与更新检查；工具桥写成 `codemode: false` 的本地 MCP 服务器。OpenCode 在会话建好后才异步连接 MCP，发提示词前等工具桥收到提示词列表请求（它在登记完工具之后才要）再留 0.25 秒。凭据：`opencode auth export` 读出用户存的 API 密钥（只取 `key` 类型；OAuth 与 OpenCode 账号登录不带进来，刷新会轮换令牌），Fireside 的 anthropic / openai / openrouter 密钥在 OpenCode 没有同名凭据时补上；密钥只进子进程环境变量，配置里以 `{env:…}` 引用。模型写 `opencode:<提供方>/<模型>`；没指定用 `opencode api model.default` 问到的用户环境默认（它若要 OpenCode 账号登录则跑不了，设置页会提醒去指定）。OpenCode 随包的模型目录会过期（免费模型更替很快），所以不禁用目录刷新，也不读 v1 的 `models.json` 缓存。用量来自 ACP 结束回合的 `usage`，费用来自 `usage_update` 的会话累计金额（OpenCode 按目录计价）。发给模型的请求经本地假服务核对：系统指令是我们的内容后接 OpenCode 的模型名、日期与工作目录说明，工具只有工具桥。
+- **Kimi Code**（`loops/kimi_code.py`，需要本机 Kimi Code 2.x 的 `kimi` 命令行）：`kimi acp`。每次调用另起临时 `KIMI_CODE_HOME`（`HOME` 也指向临时目录）：`SYSTEM.md` = 最终系统指令（整体替换内置主提示词，不带 `AGENTS.md`、技能等占位）；`config.toml` 只从用户配置带走 `default_model` / `providers` / `models` / `thinking`，钩子、服务、权限、插件与技能目录一概不带，`[tools] enabled` 只放行工具桥（没有工具时即零工具），关遥测与文件监视；`credentials/` 与 `oauth/` 以符号链接指回用户目录（令牌刷新写回原处，不复制），`region` / `device_id` 复制；会改变隔离结果的 `KIMI_MODEL_*` 等环境变量去掉。工具桥经 `session/new` 的 stdio MCP 服务器交出，模型看到的名字是 `mcp__fireside__<工具>`，客户端工具超时（`KIMI_MCP_TOOL_TIMEOUT_MS`）不短于宿主的单次超时。模型写 `kimi:<别名>`，没指定用用户的 `default_model`。ACP 不报逐回合用量：进程退出后读临时目录里会话的 `wire.jsonl`（`usage.record` 求和、`llm.request` 计数），费用未知。发给模型的请求经本地假 OpenAI 兼容服务核对：系统指令只有我们的内容，工具只有工具桥，另附 Kimi 的一条日期提醒。
+- **OpenCode**（`loops/opencode.py`，需要本机 OpenCode 2.x 的 `opencode` 命令行）：`opencode acp`（它在继承来的环境里起私有服务，不连用户的后台服务）。`HOME` 指向临时目录、去掉 `XDG_*_HOME` 与 `OPENCODE_*`，`OPENCODE_DB=:memory:`（会话不落盘，不进用户数据库），`OPENCODE_DISABLE_PROJECT_CONFIG`；配置整份经 `OPENCODE_CONFIG_CONTENT`：自定义主 agent `fireside`（`system` = 最终系统指令，权限先全部拒绝再只放行 `fireside_*`——被拒绝的内置工具不出现在工具列表里，`steps` = 工具上限 + 3），关掉生成标题的隐藏 agent（否则每会话多一次模型调用）、自动压缩、快照与更新检查；工具桥写成 `codemode: false` 的本地 MCP 服务器（`timeout.execution` 不短于宿主的单次超时）。OpenCode 在会话建好后才异步连接 MCP，发提示词前等工具桥收到提示词列表请求（它在登记完工具之后才要）再留 0.25 秒；15 秒内等不到即中断（`E_PROVIDER_UNAVAILABLE`），不再不带工具照跑。凭据：`opencode auth export` 读出用户存的 API 密钥（只取 `key` 类型；OAuth 与 OpenCode 账号登录不带进来，刷新会轮换令牌），Fireside 的 anthropic / openai / openrouter 密钥在 OpenCode 没有同名凭据时补上；密钥只进子进程环境变量，配置里以 `{env:…}` 引用。模型写 `opencode:<提供方>/<模型>`；没指定用 `opencode api model.default` 问到的用户环境默认（它若要 OpenCode 账号登录则跑不了，设置页会提醒去指定）。OpenCode 随包的模型目录会过期（免费模型更替很快），所以不禁用目录刷新，也不读 v1 的 `models.json` 缓存。用量来自 ACP 结束回合的 `usage`，费用来自 `usage_update` 的会话累计金额（OpenCode 按目录计价）。发给模型的请求经本地假服务核对：系统指令是我们的内容后接 OpenCode 的模型名、日期与工作目录说明，工具只有工具桥。
   - **上下文预算**：与 Codex / Claude 同一规则（`AgentHost.context_model`）：注册表窗口 Kimi Code 262 144、OpenCode 128 000。
-- **Antigravity**（`loops/antigravity.py`，可选 extra `antigravity`，即 Google 的 `google-antigravity` Python SDK 与随包的 `localharness` 运行时）：一次调用 = 一个新会话上的初始回合与至多一次修复回合，运行时与临时目录随回合结束而弃（INV-2）。不经命令行：Antigravity 命令行（`agy`）没有 ACP，也只有 Google 账号登录，SDK 才是它的程序接口。
-  - **隔离（INV-1）**：运行时缺省给模型读写文件、shell、联网、生成图片、子代理等内置工具，数据目录缺省是与 Antigravity 编辑器共用的 `~/.gemini/antigravity`（里面有 brain 记录）。每次调用：`app_data_dir` / `save_dir` / 工作目录 / 运行时的 `HOME` 都指向回合即删的临时目录；`CustomSystemInstructions` 整体替换内置系统指令（最终系统指令后接一句「用 finish 交结果」）；内置工具只留交结构化结果的 `finish`、关掉子代理；策略先全部拒绝，再只放行本回合工具与 `finish`；不带技能、钩子、触发器与 MCP 服务器；`vertex=False`。兜底：步骤里出现本回合工具与 `finish` 以外的工具调用即中断并 `E_PROVIDER_REJECTED`（关掉的内置工具运行时本身也当未知工具拒绝）。发给模型的请求经本地假 Gemini 服务核对：工具只有 `finish` 与本回合工具，系统指令只有我们的内容（运行时包一层 `<System>`），用户消息外附运行时的一条本地时间。
-  - **工具**：中立工具以 SDK 的 `ToolWithSchema`（中立目录的 JSON Schema）在本进程里执行，与 Claude 的进程内 MCP 同一层次；运行时给每个工具附加的两个说明参数（`toolAction` / `toolSummary`）调用前去掉，这里另按 schema 只转交声明过的参数。
-  - **结构化输出**：`response_schema` 成为 `finish` 的参数 schema（以 `parametersJsonSchema` 发出，`$defs` / `anyOf` 原样可用），`FINISH` 步骤的 `structured_output` 直接取；没调 `finish` 时回退解析最后的文本，仍不合规在同一会话修复一次，再失败 `E_MODEL_OUTPUT_INVALID`。每次调用的模型调用上限 = (工具上限 + 3) × 2。
-  - **计量**：一次调用 = 账本一条。用量取会话累计（Gemini 口径：缓存命中含在 prompt 里，思考 token 另报）：输入 = prompt，输出 = candidates + thoughts；累计值每涨一次计一次模型调用。费用按网关目录 `google:<模型>` 的价格估算（models.dev，缓存命中按缓存读取价），目录不认识或价格未知 → `cost_unknown`。
-  - **登录与模型**：只用 Gemini API 密钥，取 `SecretsStore` 的 `gemini`（环境变量 `GEMINI_API_KEY` 或 `secrets.yaml`）；设置页的模型服务分区还没有它的输入框。模型写 `google:<模型名>` 或裸名，没指定用 SDK 的缺省（当前 `gemini-3.8-flash`）。运行时报错（密钥无效、配额用尽……）→ `E_PROVIDER_REJECTED` 带原话；配置不成立或没有密钥 → `E_PROVIDER_UNAVAILABLE`。
-  - **上下文预算**：与 Codex / Claude 同一规则；注册表窗口 1 048 576，目录认识所用模型时按目录。
-- **不变式不受影响**：INV-1（工具只经 `SeatLens` / `AuthorLens`）、INV-2（loop 无跨回合状态，外溢存储只活一回合）由中立工具与依赖构造保证，与 harness 无关。
+- **不变式不受影响**：INV-1（工具只经 `SeatLens` / `AuthorLens`）、INV-2（loop 与工具宿主无跨回合状态，外溢存储只活一回合）由工具函数与依赖构造保证，与 harness 无关。
 
 ## 4. 工具
 
-工具目录（`tools.py`）是 harness 中立的：每个工具是 `TOOL_LIBRARY` 里的一项 `LoopTool`
-（§3.2），由所用 harness 绑定成自己的形状（pydantic-ai 的绑定见 `loops.pydantic_ai.bind_tool`）。
+工具只定义一次、只经一个工具宿主执行，所有引擎以同一机制接入（D-069，细节与跨引擎验收见 [22-tool-layer.md](22-tool-layer.md)）：
+
+- **定义**：每个工具是一项 `LoopTool`（`define_tool` 从函数签名与 docstring 生成；角色工具在 `tools.py` 的 `TOOL_LIBRARY`，创作工具在 `fireside_authoring`）。工具函数只做业务：不数上限、不查取消、不写调用记录、不发状态文字。
+- **执行**：每次 loop 调用的工具宿主 `ToolHost.call` 是唯一执行入口，步骤顺序即契约：取消检查 → 认工具 → 按签名校验参数 → 每回合上限（超限返回 `ENOUGH`）→ 状态文字 → 带超时执行（`agents.tool_timeout_s`）→ 渲染结果（多行按换行拼接）并写 `ToolCallRecord` → 返回或中止。`AgentTrace.tool_calls` 只来自宿主，不从引擎的转录里解析。
+- **两种传输**：外部引擎经工具桥（本机回环端口 + 随机令牌 + 标准库 stdio 中继，MCP）连到宿主；pydantic-ai 同进程直连（`Tool.from_schema` 生成的工具，函数体只调宿主）。两种传输对同一组调用产出相同的模型可见文本与调用记录。
+- **引擎适配**：每个引擎只负责怎么登记、怎么解析它报上来的工具调用；名字映射是 `AgentLoop.tool_names`，提示词里提到工具名时经 `visible()` 渲染，且只提本回合目录里有的工具（提到目录外的工具会诱使模型调用，外部引擎上即越界中断）。外部引擎共用越界、就绪与步数三道兜底（`loops/_shared.py` 的 `ToolGuard`）。
+
+| 引擎 | 模型看到的名字（以 `recall` 为例） | 允许出现的引擎自带工具 |
+|---|---|---|
+| pydantic-ai | `recall` | 输出工具 `final_result`；harness 能力的 `load_capability`、`read_tool_result` |
+| Claude Code | `mcp__fireside__recall` | `StructuredOutput` |
+| Codex | 命名空间 `mcp__fireside` 下的 `recall` | 三个 MCP 资源工具，且只能指向工具桥 |
+| Kimi Code | `mcp__fireside__recall` | 无 |
+| OpenCode | `fireside_recall` | 无 |
+
+**失败语义**：未知工具、参数不合规、工具抛 `E_VALIDATION` / `E_NOT_FOUND` → 错误文字交回模型，回合继续，记录带原因；达到每回合上限 → `ENOUGH`，记 `error="limit"`；取消与其余一切（如独白调用文本服务失败的 `ProviderError`、单次超时、未预期的异常）→ 中止本次 run，原样上抛，trace 记 `cancelled` / `failed` 并带这条工具记录，rehearsal 按原事务规则回滚本 run 的事件。交回模型的错误文字不带出本席位可见范围以外的内容。
 
 ### 4.1 `SeatLens`（角色视角的读端口；`rehearsal` 用 `repos` 的只读查询实现（不开事务））
 
@@ -209,7 +217,7 @@ InnerVoice.speak(profile, seat_context_text, about, moment) → str
 - 工具返回独白文本给实例；同时把文本放进本回合的 `inner_monologues` 列表。
 - 长度约束在本次调用独占的输出模型中校验，不共享或缓存角色上限，JSON schema形状保持不变。超长结果进入网关既有一次输出修复，要求在原上限内重写完整念头；仍超长则以`E_MODEL_OUTPUT_INVALID`失败，保留两次请求的用量，不截取前缀冒充完整输出。长度按空白折叠后Python字符串的字符数计算，标点与保留的空格也计入；已有空文本返回`……`的行为保留，不改默认240字符或模型输出token额度。
 - 初始提示与修复反馈共用长度说明，明确标点、空格也计数；建议按`max_chars * 3 // 4`的篇幅规划，围绕当前最相关的一两个念头保留关键条件和不确定性，不必复述全部经过。该数值只是软目标，超过它但仍在`max_chars`内的完整文本正常返回，不额外调用模型。默认上限240时建议约180字符。
-- `on_demand`失败时演员调用记录及独白账本保留；`every_turn`的预先独白若失败，演员尚未启动，没有虚构的演员trace，失败独白账本仍保留。推演按原事务规则回滚本run事件，先前已有剧情不删除。长度合规只证明没有本地截字，不能保证模型改写保留全部语义。
+- `on_demand`失败时本次 run 失败（所有引擎一致，§4 失败语义），演员调用记录及独白账本保留；`every_turn`的预先独白若失败，演员尚未启动，没有虚构的演员trace，失败独白账本仍保留。推演按原事务规则回滚本run事件，先前已有剧情不删除。长度合规只证明没有本地截字，不能保证模型改写保留全部语义。
 - 独白区分可见动作、台词、导演指令与思考话题：`about` 和既有独白不是新增事件的证据。角色仍可猜测、误解、使用心理比喻并保留自己的信念；演员可以据念头决定下一步，但不能单凭念头重置已经发生的动作、人物位置或物件状态。两种独白模式都传入该规则，实际承接质量仍需真实演出验证。
 - `rehearsal` 在落本回合事件的同一个写事务里，**先**写 `inner_monologue` 事件（作者 = 本席位，受众 = 仅本席位），**再**写 speech / action。
 - `every_turn` 模式：回合开始前由实例先调用一次 `InnerVoice`（`about = "此刻"`），独白放进提示词与 `inner_monologues`，不再提供工具。
@@ -282,11 +290,12 @@ InnerVoice.speak(profile, seat_context_text, about, moment) → str
 | AC-AGT-11 | `$FIRESIDE_HOME/skills/common/x/SKILL.md` 与内置同名 | 只出现一次，以用户的为准；指令里只有名字与描述，正文要 `load_capability` |
 | AC-AGT-12 | actor 试调用或推演一回合后查看 trace 详情 | `context.sections` 按发给模型的上下文顺序列出区块（档案 / 我知道的 / 我以为 / 记忆 / 本幕），首区块文本与首条 user prompt 开头一致；思考片段与工具调用随消息可见 |
 | AC-AGT-13 | `AgentHost(loop=中立假实现)` 跑一次实例调用；再让假实现填 `LoopCapture` 后抛错 | 成功：输出与 trace 用 `LoopResult` 的 requests / usage / 转录；失败：原异常原样上抛，trace 仍带 capture 的部分观察。`build_loop` 对未知名字拒绝；`agents.loop` 只接受已登记的 harness |
-| AC-AGT-14 | Claude SDK / Codex 假会话分别跑成功、修复、取消与失败路径 | Claude 只暴露 Fireside MCP 工具；Codex 经工具桥拿到本回合工具（thread 级 stdio MCP，令牌只在环境变量里；假 Codex 经中继真调到中立工具），通知流只消费一次；两者均在每次模型请求前检查取消，合并同一 loop 的用量，只写一条账本并保留失败路径转录 |
+| AC-AGT-14 | Claude SDK / Codex 假会话分别跑成功、修复、取消与失败路径 | Claude 经工具桥的 stdio 中继只暴露本回合的 Fireside 工具（修复回合不登记）、工具搜索关闭；Codex 经工具桥拿到本回合工具（thread 级 stdio MCP，令牌只在环境变量里；假 Codex 经中继真调到中立工具），通知流只消费一次；两者均在每次模型请求前检查取消，合并同一 loop 的用量，只写一条账本并保留失败路径转录 |
 | AC-AGT-15 | Codex 假客户端 / 假 CLI：有密钥、无密钥两种启动；通知流出现命令执行条目、各种 MCP 调用条目（桥上 / 别的服务器 / 资源工具）；用户 MCP 里有 `fireside` | 有密钥：临时 `CODEX_HOME` + 密钥登录、不枚举用户 MCP；无密钥：用户 MCP 逐个停用，无法停用的名字拒绝运行；两者都带隔离覆盖与改写后的模型目录（按型号的工具字段全关），临时目录回合后删除；工具条目出现即中断并 `E_PROVIDER_REJECTED`，只放行本回合的桥上工具与不指定服务器或指向工具桥的资源工具；带工具时用户 MCP 有同名 `fireside` 拒绝运行，不带工具时照常停用 |
 | AC-AGT-16 | 网关没有任何可用模型，Agent 选 `codex` / `claude_sdk`；Codex 假会话收到的 `output_schema` | `context_model` 不经网关给出窗口（没配模型 → 注册表窗口，目录认识 → 目录窗口），经网关的 harness 照旧报不可用；发出的 schema 每个对象 `additionalProperties: false` 且全部属性必填 |
-| AC-AGT-17 | 工具桥：令牌对 / 错；`initialize`、`tools/list`、`prompts/list`、`resources/list`、`resources/templates/list`、`tools/call`（成功、参数错、未知工具）；经中继脚本往返 | 令牌错直接断开；协议版本按客户端所要协商；资源列表为空；只列本回合工具，调用走中立函数，参数错以 `isError` 结果交回，未知工具 `-32602`；令牌不进中继的命令行 |
+| AC-AGT-17 | 工具桥：令牌对 / 错；`initialize`、`tools/list`、`prompts/list`、`resources/list`、`resources/templates/list`、`tools/call`（成功、参数错、未知工具）；经中继脚本往返 | 令牌错直接断开；协议版本按客户端所要协商；资源列表为空；只列本回合工具，调用经工具宿主执行，参数错与未知工具以 `isError` 结果交回（宿主的错误文字），宿主判定中止时回「本回合已中止」；令牌不进中继的命令行 |
 | AC-AGT-18 | Kimi Code / OpenCode 假代理（`fake_acp_agent.py`，像真代理那样启动中继调用工具）：成功、修复、两次不合规、内置工具冒出、取消、指定 / 未知 / 外家模型 | Kimi：临时家目录的 `SYSTEM.md` 与只含模型段的 `config.toml`、凭据是指回用户目录的链接、用量取自 `wire.jsonl`、临时目录回合后删除；OpenCode：内存数据库、去掉用户的 `OPENCODE_*` / `XDG_*`、全部拒绝只放行工具桥、密钥只在环境变量里、等到工具登记好才发提示词、费用取自 `usage_update`；两者：修复在同一会话、不合规两次 `E_MODEL_OUTPUT_INVALID`、冒出内置工具即 `E_PROVIDER_REJECTED`、取消发 `session/cancel` 且账本记 `cancelled`、每次一条账本 |
 | AC-AGT-19 | OpenCode 默认模型不在临时实例的目录里；探测 | 等代理推送新选项后再切过去；默认等不到 → 用会话当前值，指定的等不到 → `E_VALIDATION`；探测：版本 < 2 不能跑，一把密钥都没有不能跑，默认要的登录带不进来时提醒在 Agent 设置里指定 |
 | AC-AGT-20 | Codex 计量：一次工具往返的两次累计用量推送（第二次带缓存命中）、同一值重复推送、改道、目录不认识的模型、非 `openai` 提供方、读不出 thread | 输入 / 输出取累计值（缓存与推理不重复计），模型响应数按累计值增长计；账本记 Codex 实际用的模型，按目录价格估算费用（缓存命中按缓存读取价）；改道后按新模型，目录不认识或提供方不是 `openai` → `cost_unknown`；读不出 thread 按指定的模型记 |
-| AC-AGT-21 | Antigravity 假 Agent（SDK 的真实 `Step` / `UsageMetadata`）：成功（工具 + `finish`）、文本回退、修复、两次不合规、冒出本回合以外的工具、取消、运行时报错 / 配置不成立、没有密钥、指定 / 外家 / 目录不认识的模型；工具包装；探测 | 配置：整体替换系统指令、内置工具只留 `finish`、子代理关掉、策略全部拒绝后只放行本回合工具与 `finish`、无技能 / 钩子 / MCP、`vertex=False`，数据 / 存档 / 工作目录 / HOME 在同一个回合目录里且回合后删除；用量按 Gemini 口径（输出 = candidates + thoughts），按目录价格估算（缓存命中按缓存读取价），模型响应数按累计值增长计；修复在同一会话且提示用 `finish`；冒出未开放的工具即 `E_PROVIDER_REJECTED` 并取消会话；取消发 `cancel` 且账本记 `cancelled`；运行时报错 → `E_PROVIDER_REJECTED`、配置不成立 / 没有密钥 → `E_PROVIDER_UNAVAILABLE`；工具包装只转交声明过的参数并经中立工具执行；每次一条账本 |
+
+工具层（工具宿主、两种传输、引擎适配与失败语义）的跨引擎验收见 [22](22-tool-layer.md) §7 的 AC-TOOL-01 ～ 13：五个引擎跑同一份目录与同一组调用，模型可见的结果文本与调用记录逐项相同（`fireside-agents/tests/test_tool_conformance.py`）。

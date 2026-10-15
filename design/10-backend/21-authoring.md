@@ -8,9 +8,9 @@
 
 ## 引擎与工具
 
-会话创建可传 `loop`，缺省取创作助手模板，再取全局 `agents.loop`。会话持久化 `loop` 和模板的 `model`，后续设置更改不切换已有会话的引擎。选择不同于模板的引擎时，使用该引擎自身的缺省型号。旧会话经 `0009_authoring_engine` 迁移为 `pydantic_ai`。
+会话创建可传 `loop`，缺省取创作助手模板，再取全局 `agents.loop`。会话持久化 `loop` 和模板的 `model`，后续设置更改不切换已有会话的引擎。选择不同于模板的引擎时，使用该引擎自身的缺省型号。旧会话经 `0009_authoring_engine` 迁移为 `pydantic_ai`。会话存的引擎已被移除（如 D-069 移除的 antigravity）时，列表、详情与续聊改用新会话的默认引擎与模板型号，库里旧值不改写。
 
-`application/tools.py` 只维护一份工具函数，`define_tool` 从函数签名生成 `LoopTool`。Pydantic AI 绑定为原生工具，Claude 绑定为进程内 MCP，Codex 经既有 MCP 桥注册；创作用例不依赖任何一家 SDK。
+`application/tools.py` 只维护一份工具函数，`define_tool` 从函数签名生成 `LoopTool`；调用开始时给界面的状态文字（如「正在查找世界资料…」）声明在工具定义上，由工具宿主经 `LoopRequest.on_tool_status` 发出。所有引擎经同一个工具宿主执行（[22-tool-layer.md](22-tool-layer.md)，D-069）：每回合上限、取消、参数校验与调用记录只在宿主里实现，工具函数只做业务；外部引擎（Claude Code / Codex / Kimi Code / OpenCode）经工具桥的 stdio 中继连到宿主，Pydantic AI 同进程直连。系统提示词里的工具名按所用引擎上模型看到的名字渲染；工具名在导入时自检（合规、不与角色工具重名）。工具抛 `E_VALIDATION`（资料不在当前世界中、读取位置为负）时错误文字交回模型、回复继续；取消与其余失败中止本次回复。创作用例不依赖任何一家 SDK。
 
 - `search_wiki(query, offset)`：按名称、别名和内容检索当前世界，每页 20 项。
 - `read_wiki(id, offset)`：分段读取完整角色档案和设定。

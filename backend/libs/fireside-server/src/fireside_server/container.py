@@ -56,7 +56,7 @@ logger = logging.getLogger(__name__)
 
 
 def _allow_harness_models(gateway: Gateway) -> None:
-    """外部 harness 自己解析的模型 id（``kimi:…`` / ``opencode:…`` / ``google:…``）登记给目录：设置页能填、
+    """外部 harness 自己解析的模型 id（``kimi:…`` / ``opencode:…``）登记给目录：设置页能填、
     预算按 harness 的窗口算；登记了 models.dev 来源的命名空间按那里的价格与窗口。"""
     from fireside_agents.loops import KNOWN_LOOPS
 

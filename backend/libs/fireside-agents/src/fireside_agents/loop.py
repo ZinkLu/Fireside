@@ -8,7 +8,7 @@ pydantic-ai、Claude Agent SDK、Codex、经 ACP 驱动的 Kimi Code 与 OpenCod
 本文件不 import pydantic-ai：
 
 - 工具是 ``LoopTool``（名字、描述、参数 JSON Schema、``async (deps, 参数…)`` 的函数），
-  各 harness 绑定成自己需要的形状（pydantic-ai 的 ``Tool``、Claude 的进程内 MCP 工具……）；
+  各 harness 接入同一个工具宿主（pydantic-ai 直连成 ``Tool``，外部引擎经 MCP 工具桥）；
 - 转录是 ``messages_json`` 字符串，格式归 harness 所有（pydantic-ai 是 ModelMessagesTypeAdapter
   的 JSON；别的 harness 用自己的），trace 只存不解析；
 - 计量（一次 loop = 账本一条，INV-9）由 harness 自己负责：内置实现走 ``Gateway.metered``，
@@ -29,16 +29,6 @@ from fireside_agents.model import HarnessSettings, LoopName
 if TYPE_CHECKING:
     from fireside_agents.tools import TurnDeps
 
-__all__ = [
-    "AgentLoop",
-    "LoopCapture",
-    "LoopName",
-    "LoopRequest",
-    "LoopResult",
-    "LoopTool",
-    "ToolFunc",
-]
-
 OutT = TypeVar("OutT", bound=BaseModel)
 
 #: 中立工具函数：首参是依赖，其余参数与 ``LoopTool.parameters`` 一一对应；返回文本或若干行文本。
@@ -53,6 +43,7 @@ class LoopTool:
     description: str
     parameters: Mapping[str, Any]  # 参数 JSON Schema（开放形状：工具参数的原样描述）
     func: ToolFunc
+    status: str | None = None  # 调用开始时给界面的状态文字（由工具宿主发出）
 
 
 @dataclass(frozen=True)
@@ -76,6 +67,8 @@ class LoopRequest(Generic[OutT]):
     max_tokens: int | None = None
     # 当前模型响应的累计结构化输出；不包含 thinking。回调只观察，不能写入领域状态。
     on_output: Callable[[str], None] | None = None
+    # 工具调用开始时的状态文字（工具声明了 status 才发，由工具宿主发出）；供创作助手展示进度。
+    on_tool_status: Callable[[str], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -97,6 +90,40 @@ class LoopCapture:
     messages_json: str | None = None
 
 
+class ToolNames(Protocol):
+    """引擎的工具名映射（22-tool-layer §3.4）：规范名 ↔ 模型看到的名字。
+
+    ``canonical`` 只负责解析名字形状（前缀是不是这台引擎的 Fireside 工具）；
+    「在不在本回合目录」由调用方（越界守卫）判定。
+    """
+
+    def visible(self, name: str) -> str:
+        """规范名 → 模型看到的名字（提示词里提到工具名时用它渲染，不写死规范名）。"""
+        ...
+
+    def canonical(self, reported: str) -> str | None:
+        """引擎报上来的名字 → 规范名；不是这台引擎的 Fireside 工具 → None。"""
+        ...
+
+
+@dataclass(frozen=True)
+class PrefixedToolNames:
+    """带前缀的映射：模型看到 ``<前缀><规范名>``（如 ``mcp__fireside__recall``、``fireside_recall``）。
+
+    空前缀（内置 pydantic-ai 直连）：模型看到的就是规范名。
+    """
+
+    prefix: str = ""
+
+    def visible(self, name: str) -> str:
+        return f"{self.prefix}{name}"
+
+    def canonical(self, reported: str) -> str | None:
+        if self.prefix and not reported.startswith(self.prefix):
+            return None
+        return reported.removeprefix(self.prefix)
+
+
 class AgentLoop(Protocol):
     """跑一次工具循环：结构化输出进，结构化输出出。
 
@@ -110,6 +137,11 @@ class AgentLoop(Protocol):
 
     name: str
 
+    @property
+    def tool_names(self) -> ToolNames:
+        """这台引擎上模型看到的工具名（22-tool-layer §3.4）；实现可以是类属性。"""
+        ...
+
     async def run[OutT: BaseModel](self, request: LoopRequest[OutT], capture: LoopCapture) -> LoopResult[OutT]: ...
 
 
@@ -120,5 +152,7 @@ __all__ = [
     "LoopRequest",
     "LoopResult",
     "LoopTool",
+    "PrefixedToolNames",
     "ToolFunc",
+    "ToolNames",
 ]

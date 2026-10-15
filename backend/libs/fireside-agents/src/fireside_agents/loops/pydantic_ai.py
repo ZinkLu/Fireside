@@ -25,7 +25,6 @@
 
 from __future__ import annotations
 
-import inspect
 import logging
 from collections.abc import AsyncIterable, Sequence
 from dataclasses import replace
@@ -58,8 +57,9 @@ from pydantic_ai_harness.tool_output_limits import Band, Spill, ToolOutputLimits
 
 from fireside_agents.config import AgentsConfig
 from fireside_agents.harness import SkillLibrary, skill_libraries
-from fireside_agents.loop import LoopCapture, LoopRequest, LoopResult, LoopTool
+from fireside_agents.loop import LoopCapture, LoopRequest, LoopResult, LoopTool, PrefixedToolNames
 from fireside_agents.model import HarnessSettings
+from fireside_agents.tool_host import ToolHost
 from fireside_agents.tools import TurnDeps
 
 logger = logging.getLogger(__name__)
@@ -158,35 +158,32 @@ def _strip_thinking(messages: list[ModelMessage]) -> list[ModelMessage]:
     return out
 
 
-def bind_tool(tool: LoopTool) -> Tool[TurnDeps]:
-    """中立工具 → pydantic-ai ``Tool``。
+def bind_tools(host: ToolHost) -> list[Tool[TurnDeps]]:
+    """中立目录 → pydantic-ai 工具（直连传输，22-tool-layer §3.3）：schema 原样来自目录，函数体只转给宿主。
 
-    pydantic-ai 从函数签名推导参数 schema，所以这里重建一个 ``RunContext`` 首参的签名
-    （其余参数原样保留），并同步 ``__annotations__``——``get_type_hints`` 不看 ``__signature__``。
+    ``Tool.from_schema`` 的工具 pydantic-ai 不再按 schema 校验参数——宿主按同一 schema 校验，错误文字与
+    MCP 传输逐字一致；错误（含上限的 ``ENOUGH``）以普通结果文本交回模型，不触发重试，所以宿主的每回合
+    上限先于 pydantic-ai 的重试上限生效。宿主判定中止的异常原样穿透 pydantic-ai。
     """
-    fn = tool.func
-    sig = inspect.signature(fn, eval_str=True)
-    neutral = list(sig.parameters.values())
-    params = [inspect.Parameter("ctx", inspect.Parameter.POSITIONAL_OR_KEYWORD, annotation=RunContext[TurnDeps])]
-    params.extend(neutral[1:])
-    annotations: dict[str, Any] = {
-        "ctx": RunContext[TurnDeps],
-        "return": sig.return_annotation,
-        **{p.name: p.annotation for p in neutral[1:]},
-    }
+    host.listed.set()  # 直连传输：绑定即已交付目录
 
-    async def bound(ctx: RunContext[TurnDeps], /, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - 签名重建的垫片：参数形状由中立目录的 schema 决定，这里只负责转发
-        return await fn(ctx.deps, *args, **kwargs)
+    def bind(tool: LoopTool) -> Tool[TurnDeps]:
+        async def call(**kwargs: Any) -> str:  # noqa: ANN401 - from_schema 的工具参数全走关键字，形状由目录的 schema 决定
+            reply = await host.call(tool.name, kwargs)
+            return reply.text
 
-    bound.__signature__ = inspect.Signature(params)  # type: ignore[misc]  函数没有这个声明槽位，运行时约定俗成
-    bound.__annotations__ = annotations
-    return Tool(bound, takes_ctx=True, name=tool.name, description=tool.description or None, max_retries=1)
+        return Tool.from_schema(
+            call, name=tool.name, description=tool.description or None, json_schema=dict(tool.parameters)
+        )
+
+    return [bind(t) for t in host.tools]
 
 
 class PydanticAiLoop:
     """``loop = "pydantic_ai"``：档案 + 能力现场组装 ``Agent``，一次调用一次 ``run``。"""
 
     name = "pydantic_ai"
+    tool_names = PrefixedToolNames()  # 直连传输：模型看到的就是规范名
 
     def __init__(
         self, gateway: Gateway, *, config: AgentsConfig | None = None, skill_roots: Sequence[Path] = ()
@@ -198,6 +195,7 @@ class PydanticAiLoop:
     async def run[OutT: BaseModel](self, request: LoopRequest[OutT], capture: LoopCapture) -> LoopResult[OutT]:
         ensure_outside_write_transaction(request.purpose)
         deps = request.deps
+        host = ToolHost.for_request(request)
         captured: list[ModelMessage] = []
         messages: list[ModelMessage] = []
         output: OutT | None = None
@@ -220,7 +218,7 @@ class PydanticAiLoop:
                         output_type=m.output_spec(request.output_type),
                         instructions=request.instructions,
                         deps_type=TurnDeps,
-                        tools=[bind_tool(t) for t in request.tools] if m.supports_tools else [],
+                        tools=bind_tools(host) if m.supports_tools else [],
                         capabilities=capabilities,
                         retries={"tools": 1, "output": 1},
                         end_strategy="early",
@@ -290,4 +288,11 @@ async def _stream_output(request: LoopRequest[Any], events: AsyncIterable[AgentS
                 request.on_output(part.args if isinstance(part.args, str) else part.args_as_json_str())
 
 
-__all__ = ["KEEP_TOOL_RESULTS", "SUMMARY_PROMPT", "PydanticAiLoop", "TurnSpillStore", "bind_tool", "build_capabilities"]
+__all__ = [
+    "KEEP_TOOL_RESULTS",
+    "SUMMARY_PROMPT",
+    "PydanticAiLoop",
+    "TurnSpillStore",
+    "bind_tools",
+    "build_capabilities",
+]

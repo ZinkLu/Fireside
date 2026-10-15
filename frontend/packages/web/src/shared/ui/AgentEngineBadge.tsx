@@ -1,6 +1,6 @@
 import type { AgentLoopName } from "@fireside/api-client";
 
-const NAMES: Record<AgentLoopName, string> = { pydantic_ai: "Pydantic AI", claude_sdk: "Claude", codex: "Codex", kimi_code: "Kimi Code", opencode: "OpenCode", antigravity: "Antigravity" };
+const NAMES: Record<AgentLoopName, string> = { pydantic_ai: "Pydantic AI", claude_sdk: "Claude", codex: "Codex", kimi_code: "Kimi Code", opencode: "OpenCode" };
 
 /** Small engine marks stay legible in both the drawer and the session list. */
 export function AgentEngineBadge({ loop }: { loop: AgentLoopName }) {

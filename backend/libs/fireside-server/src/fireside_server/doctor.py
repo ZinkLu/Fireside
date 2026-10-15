@@ -31,7 +31,6 @@ _LOOP_FIX = {
     "codex": "在终端运行 codex login，或配置 OpenAI API 密钥；也可在 设置 · Agent 换回内置引擎",
     "kimi_code": "在终端运行 kimi login（需要 Kimi Code 2.x）；也可在 设置 · Agent 换回内置引擎",
     "opencode": "在终端运行 opencode auth login 存一把 API 密钥（需要 OpenCode 2.x）；也可在 设置 · Agent 换回内置引擎",
-    "antigravity": "设置环境变量 GEMINI_API_KEY，或写进 secrets.yaml 的 gemini 项；也可在 设置 · Agent 换回内置引擎",
 }
 
 
