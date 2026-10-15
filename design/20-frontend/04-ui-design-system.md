@@ -21,7 +21,7 @@
 
 - Button、Dialog、Drawer、Menu、Collapsible、Tabs、Toggle、Field、Banner、Badge、Table/List。
 - TextInput、TextArea、NumberInput（经输入封装使用）、Select、Combobox、MultiCheck、Checkbox、RadioGroup、FilePicker、ColorInput、RangeInput、AudioPlayer。
-- Narration、Speech、Action、InnerThought、StageCue、PrivateInset。
+- Narration、Speech、Action、InnerThought、StageCue、PrivateInset；StreamingText（模型边写边显示的文字：逐字铺开、新字模糊带光晕淡入、渐变光标；节奏是纯函数 `advanceReveal`，钩子 `useStreamingReveal` 供不能拆字的 Markdown 用，D-070）。
 
 没有已导出的 TwoPlaneLayout、Tray、Rail、Page、Stack/Inline、TrackCanvas、FoldedRange、Stamp、Toast、Skeleton 或独立 Popover 公共 API。通知和确认在 Web 的 NoticeProvider/ConfirmationProvider，骨架在 QueryState，轨道图在 LinesPage。不要按早期 props 草图调用不存在的组件。
 
@@ -46,7 +46,7 @@ Web 的 `shared/ui` 收纳跨页面复用的组合：页面级搜索用 SearchFi
 
 舞台由剧本侧栏、48px 吸附幕栏、单幕稿纸和底部创作栏组成。幕目录经 portal 放进应用侧栏，StagePage 只持有一份分页模型。人物面板默认收起，开合按标签页记忆；≥1280px 时是右侧 320px 列，更窄时用 Drawer。人物与伏笔分为两个页签；从人物名打开时选中对应席位，关闭后归还焦点。
 
-稿纸 widget 位于 `web/src/widgets/stage/ScriptPaper.tsx`，由 ui 的 Narration/Speech/Action/InnerThought/StageCue/PrivateInset 排版。舞台用 `single-act`，只渲染所选幕；剧场保留 `all-acts` 的折叠行为。幕末提供相邻幕翻页，上一幕未加载时先取旧页。事件详情由「本幕操作」开启，携带 branch/act/event 深链。
+稿纸 widget 位于 `web/src/widgets/stage/ScriptPaper.tsx`，由 ui 的 Narration/Speech/Action/InnerThought/StageCue/PrivateInset 排版；一行的排版在 `ScriptLines.tsx`，落库的事件与正在写的块共用，后者的文字由 StreamingText 铺开（[12](12-story-shell-and-stage.md) §4.3）。舞台用 `single-act`，只渲染所选幕；剧场保留 `all-acts` 的折叠行为。幕末提供相邻幕翻页，上一幕未加载时先取旧页。事件详情由「本幕操作」开启，携带 branch/act/event 深链。
 
 ScenePlate 在舞台把场景图放在幕首上方，配乐和环境音放在场景行下，封面只用于书册；剧场保留原场景/封面的折叠展示。无挂载不占位，声音仍由用户播放。逐句配音控件绝对定位，桌面随悬停或聚焦显示，触屏轻点正文显示；播放中、生成中及失败常显，文字不重排。
 

@@ -47,8 +47,8 @@ export const qk = {
   /** 本地派生：run.awaiting_human / run.progress */
   awaiting: (channelId: string, asSeat: AsSeat) => ["awaiting", channelId, asSeat] as const,
   runProgress: (channelId: string, asSeat: AsSeat) => ["runProgress", channelId, asSeat] as const,
-  /** 本地派生：turn.draft（演员回合进行中的台词；落库的事件到达或 run 结束即移除） */
-  liveTurns: (channelId: string, asSeat: AsSeat) => ["liveTurns", channelId, asSeat] as const,
+  /** 本地派生：block.draft（模型正在写的稿纸块；落库的事件到达或 run 结束即移除） */
+  liveBlocks: (channelId: string, asSeat: AsSeat) => ["liveBlocks", channelId, asSeat] as const,
 };
 
 export interface AwaitingState {
@@ -63,13 +63,17 @@ export interface RunProgressState {
   round: number;
   seatId: string;
 }
-/** 进行中的演员回合：已经写出的台词与动作（累计全文），只供显示。 */
-export interface LiveTurnState {
-  turnId: string;
+/** 模型正在写的稿纸块：已经写出的全文（累计），只供显示。 */
+export interface LiveBlockState {
+  unitId: string;
+  blockId: string;
   runId: string;
   actId: string;
-  seatId: string;
+  kind: string;
+  /** null = 驱动席（旁白、幕前指令）。 */
+  authorSeatId: string | null;
+  recipientSeatId: string | null;
   subChannelId: string | null;
-  speech: string;
-  action: string;
+  subKind: string | null;
+  text: string;
 }

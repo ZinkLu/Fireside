@@ -5,7 +5,8 @@ import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react
 import { useEffect, useRef, useState } from "react";
 import { useClient } from "./client";
 import { useRealtime } from "./connection";
-import { qk, type LiveTurnState } from "./qk";
+import { qk, type LiveBlockState } from "./qk";
+import { markFresh } from "../ui/streamingReveal";
 
 import { applyStreamBatch, applyStreamEvent as bindEvent, clearStreamScope, replayRecent as replay, type BinderCallbacks } from "./streamCache";
 export type { BinderCallbacks } from "./streamCache";
@@ -44,7 +45,7 @@ export function useChannelStream(channelId: string, asSeat: AsSeat, cb: BinderCa
           if (oldest !== undefined) seen.delete(oldest);
         }
       }
-      if (e.type === "event.appended") { pending.push(e); frame ??= setTimeout(flush, 16); }
+      if (e.type === "event.appended") { markFresh([e.data.payload]); pending.push(e); frame ??= setTimeout(flush, 16); }
       else { flush(); applyStreamEvent(qc, channelId, asSeat, e, stableCb); }
     });
     const offCache = qc.getQueryCache().subscribe((ce) => {
@@ -65,7 +66,7 @@ export function useChannelStream(channelId: string, asSeat: AsSeat, cb: BinderCa
       pending = [];
       clearStreamScope(channelId, asSeat);
       // 进行中的台词只在订阅期间有效：离开或换视角后，回来时等下一帧补齐
-      if (qc.getQueryData<LiveTurnState[]>(qk.liveTurns(channelId, asSeat))?.length) qc.setQueryData(qk.liveTurns(channelId, asSeat), []);
+      if (qc.getQueryData<LiveBlockState[]>(qk.liveBlocks(channelId, asSeat))?.length) qc.setQueryData(qk.liveBlocks(channelId, asSeat), []);
     };
   }, [rt, client, channelId, asSeat, qc]);
   return state;

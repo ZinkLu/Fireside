@@ -7,7 +7,7 @@ import logging
 import os
 import random
 import threading
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncIterable, Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 from typing import Any, TypeVar
@@ -18,7 +18,7 @@ from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
 from fireside_kernel.repositories import TransactionScope
 from pydantic import BaseModel
 from pydantic_ai import Agent, ModelRetry, RunContext
-from pydantic_ai.messages import ModelResponse
+from pydantic_ai.messages import AgentStreamEvent, ModelResponse
 
 from fireside_llm._pai import Metering, split_messages
 from fireside_llm._pai import metered as _metered
@@ -43,6 +43,7 @@ from fireside_llm.retry import RetryPolicy, Sleep, default_sleep, delay_for, pau
 from fireside_llm.routing import Router, RoutingPolicy
 from fireside_llm.secrets import SecretsStore
 from fireside_llm.settings import ProviderSettingsService
+from fireside_llm.streaming import forward_output
 from fireside_llm.testing import TestProviderControl
 from fireside_llm.types import CallContext, Message, Quote, QuotePlan, Usage, UsageRecord
 
@@ -215,8 +216,12 @@ class Gateway:
         max_tokens: int | None = None,
         temperature: float | None = None,
         timeout_s: float | None = None,
+        on_output: Callable[[str], None] | None = None,
     ) -> tuple[Any, Usage]:
-        """一次无工具的模型调用（§4.1b）：一次性 pydantic-ai ``Agent``，输出校验失败修复一次。"""
+        """一次无工具的模型调用（§4.1b）：一次性 pydantic-ai ``Agent``，输出校验失败修复一次。
+
+        ``on_output`` 收到当前模型响应的累计输出（文本或结构化输出的原始 JSON，只观察）；传了就以流式请求模型。
+        """
         p = self._check_purpose(purpose)
         async with self.metered(
             p, ctx, output_model=output_schema, max_tokens=max_tokens, temperature=temperature, timeout_s=timeout_s
@@ -231,7 +236,17 @@ class Gateway:
             )
             if output_schema is None:
                 agent.output_validator(_require_complete_text)
-            result = await agent.run(prompt, message_history=history or None, model_settings=m.settings)
+
+            async def observe(_: RunContext[None], events: AsyncIterable[AgentStreamEvent]) -> None:
+                if on_output is not None:
+                    await forward_output(events, on_output)
+
+            result = await agent.run(
+                prompt,
+                message_history=history or None,
+                model_settings=m.settings,
+                event_stream_handler=observe if on_output is not None else None,
+            )
             output = result.output
         if m.usage is None:  # finish() 在会话退出时必然写入
             raise RuntimeError("metering session closed without usage")

@@ -1,16 +1,16 @@
-"""演员回合的实时草稿（07-rehearsal.md §4.3）：引擎的累计输出 → 台词与动作，内容变了才回调。"""
+"""模型边写边显示的草稿（D-070）：引擎 / 网关的累计输出 → 已经写出的文字，内容变了才回调。"""
 
 from fireside_agents.contracts import TurnDraft
-from fireside_agents.roles import turn_draft_projector
+from fireside_agents.drafts import TurnDrafter, text_projector
 
 
 def _feed(*chunks: str) -> list[TurnDraft]:
     seen: list[TurnDraft] = []
-    project = turn_draft_projector(seen.append)
+    drafter = TurnDrafter(seen.append)
     text = ""
     for chunk in chunks:
         text += chunk
-        project(text)
+        drafter.output(text)
     return seen
 
 
@@ -42,7 +42,33 @@ def test_other_tools_arguments_never_become_a_draft():
 
 def test_a_retry_restarts_from_the_new_response():
     seen: list[TurnDraft] = []
-    project = turn_draft_projector(seen.append)
-    project('{"speech": "第一版台词"')
-    project('{"speech": "第二')
+    drafter = TurnDrafter(seen.append)
+    drafter.output('{"speech": "第一版台词"')
+    drafter.output('{"speech": "第二')
     assert [d.speech for d in seen] == ["第一版台词", "第二"]
+
+
+def test_thoughts_stream_before_the_line_and_stay_in_the_draft():
+    seen: list[TurnDraft] = []
+    drafter = TurnDrafter(seen.append)
+    drafter.thought('{"text": "他')
+    drafter.thought('{"text": "他在撒谎"}')
+    drafter.thought_done("他在撒谎")
+    drafter.thought('{"text": "先稳住')
+    drafter.output('{"speech": "好')
+    assert [(d.inner, d.speech) for d in seen] == [
+        (("他",), ""),
+        (("他在撒谎",), ""),
+        (("他在撒谎", "先稳住"), ""),
+        (("他在撒谎", "先稳住"), "好"),
+    ]
+
+
+def test_single_field_outputs_project_their_own_field():
+    texts: list[str] = []
+    project = text_projector(texts.append, field="instruction")
+    for raw in ('{"instr', '{"instruction": "先看清', '{"instruction": "先看清退路"}'):
+        project(raw)
+    narration: list[str] = []
+    text_projector(narration.append)('{"text": "雾从港口漫上来')
+    assert texts == ["先看清", "先看清退路"] and narration == ["雾从港口漫上来"]

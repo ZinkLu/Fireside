@@ -31,6 +31,9 @@ export { Badge } from "./components/Badge";
 export { Table, List } from "./components/Table";
 export type { Column, TableProps } from "./components/Table";
 export { Narration, Speech, Action, InnerThought, StageCue, PrivateInset } from "./components/Script";
+export { StreamingText, type StreamingTextProps } from "./components/StreamingText";
+export { useStreamingReveal, usePrefersReducedMotion, type StreamingRevealOptions } from "./components/useStreamingReveal";
+export { advanceReveal, revealCut, DEFAULT_PACE, type RevealPace } from "./components/reveal";
 
 export { Checkbox } from "./components/Checkbox";
 export type { CheckboxProps } from "./components/Checkbox";

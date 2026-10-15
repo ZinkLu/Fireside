@@ -13,7 +13,7 @@ import asyncio
 import hashlib
 import logging
 import secrets
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -79,8 +79,9 @@ from fireside_rehearsal.domain.ports import (
     ActorAgent,
     ActRecordRepository,
     AdvanceTaskRepository,
+    BlockDraftSink,
     DirectorAgent,
-    LiveTurn,
+    LiveBlock,
     NarratorAgent,
     PostSummaryHook,
     RunRepository,
@@ -88,7 +89,7 @@ from fireside_rehearsal.domain.ports import (
     SeatInfo,
     StateDigest,
     SummaryAgent,
-    TurnDraftSink,
+    TurnDraft,
     TurnHints,
     TurnResult,
 )
@@ -504,7 +505,7 @@ class RunExecutor(BaseService):
     retrieval: Retrieval
     on_summary: PostSummaryHook
     actor: ActorAgent
-    turn_drafts: TurnDraftSink
+    block_drafts: BlockDraftSink
     director: DirectorAgent
     narrator: NarratorAgent
     summarizer: SummaryAgent
@@ -718,7 +719,7 @@ class RunExecutor(BaseService):
         public = await self.digest_service.public_digest(run.act_id, digest, fact_limit=self.config.digest_fact_limit)
         if not m.director_channel and m.direction_kind == "obstacle":
             self.coordinator.check(run.id)
-            text = await self.narrator.narrate("obstacle", d.text, public, self._ctx(ld, run))
+            text = await self._narrate(run, ld, "obstacle", d.text, public)
             await self._write(run, ld, "narration", Author.driver(), text, scope="main")
         if (
             open_with_narration(
@@ -729,8 +730,34 @@ class RunExecutor(BaseService):
             self.coordinator.check(run.id)
             scene = digest.scene
             hint = "；".join(d.hints) if d.hints else ""
-            text = await self.narrator.narrate("scene_opening", f"{scene}\n{hint}".strip(), public, self._ctx(ld, run))
+            text = await self._narrate(run, ld, "scene_opening", f"{scene}\n{hint}".strip(), public)
             await self._write(run, ld, "narration", Author.driver(), text, scope="main")
+
+    async def _narrate(self, run: Run, ld: _Loaded, kind: str, source_text: str, digest: StateDigest) -> str:
+        """旁白边写边显示（D-070）：写在主公屏上，受众与落库后的旁白相同。"""
+        unit = f"{run.id}:narration:{kind}"
+        block = LiveBlock(
+            unit_id=unit,
+            block_id="narration",
+            kind="narration",
+            channel_id=run.channel_id,
+            act_id=run.act_id,
+            run_id=run.id,
+            author_seat_id=None,
+            audience_seat_ids=await self.channel_event_service.audience_of(
+                self.cast_provider, channel_id=run.channel_id, act_id=run.act_id, kind="narration", author_seat_id=None
+            ),
+        )
+        try:
+            return await self.narrator.narrate(
+                kind,
+                source_text,
+                digest,
+                self._ctx(ld, run),
+                on_draft=lambda text: self.block_drafts.update(block, text),
+            )
+        finally:
+            self.block_drafts.end(unit)  # 写事务之前：草稿不会排在落库的事件之后
 
     async def _direct(
         self,
@@ -829,7 +856,30 @@ class RunExecutor(BaseService):
             )
             if remaining < 0:
                 logger.warning("director digest has no history room run=%s model=%s", run.id, spec.id)
-            note = await self.director.instruct(d, scoped, info, self._ctx(ld, run))
+            unit = f"{run.id}:direction:{round_number or 0}:{sid}"
+            # 指令写进 {驱动席, 收令者} 的导演子场次：受众就是这两个席位，与落库后的事件相同（INV-1）
+            note_block = LiveBlock(
+                unit_id=unit,
+                block_id="direction_note",
+                kind="direction_note",
+                channel_id=run.channel_id,
+                act_id=run.act_id,
+                run_id=run.id,
+                author_seat_id=None,
+                recipient_seat_id=sid,
+                sub_kind="director",
+                audience_seat_ids=tuple(sorted({ld.driver_seat.id, sid})),
+            )
+            try:
+                note = await self.director.instruct(
+                    d,
+                    scoped,
+                    info,
+                    self._ctx(ld, run),
+                    on_draft=lambda text, block=note_block: self.block_drafts.update(block, text),
+                )
+            finally:
+                self.block_drafts.end(unit)
             async with self.transaction():
                 sub = await self.channel_event_service.ensure_sub_channel(
                     self.cast_provider,
@@ -928,6 +978,43 @@ class RunExecutor(BaseService):
                 return
         await self._agent_turn(run, ld, phase, seat_id, after_check=after_check, pi=pi, rnd=rnd)
 
+    async def _turn_drafts(
+        self, run: Run, unit: str, seat_id: SeatId, sub_id: SubChannelId | None
+    ) -> Callable[[TurnDraft], None]:
+        """演员回合的草稿回调（D-070）：念头只给本席位，台词与动作给落库后同样的受众（调模型之前算好，INV-1）。"""
+
+        async def audience(kind: str) -> tuple[SeatId, ...]:
+            return await self.channel_event_service.audience_of(
+                self.cast_provider,
+                channel_id=run.channel_id,
+                act_id=run.act_id,
+                kind=kind,
+                author_seat_id=seat_id,
+                sub_channel_id=sub_id,
+            )
+
+        heard, alone = await audience("speech"), await audience("inner_monologue")
+
+        def show(draft: TurnDraft) -> None:
+            blocks = [(f"inner:{i}", "inner_monologue", text, alone) for i, text in enumerate(draft.inner)]
+            blocks += [(kind, kind, text, heard) for kind, text in (("speech", draft.speech), ("action", draft.action))]
+            for block_id, kind, text, seats in blocks:
+                if text:
+                    block = LiveBlock(
+                        unit_id=unit,
+                        block_id=block_id,
+                        kind=kind,
+                        channel_id=run.channel_id,
+                        act_id=run.act_id,
+                        run_id=run.id,
+                        author_seat_id=seat_id,
+                        sub_channel_id=sub_id,
+                        audience_seat_ids=seats,
+                    )
+                    self.block_drafts.update(block, text)
+
+        return show
+
     async def _agent_turn(
         self, run: Run, ld: _Loaded, phase: Phase, seat_id: SeatId, *, after_check: bool, pi: int, rnd: int
     ) -> None:
@@ -953,22 +1040,8 @@ class RunExecutor(BaseService):
             scope_label = f"与{'、'.join(others)}的私下谈话中"
         info = ld.infos[seat_id]
         sub_id = None if phase.scope == "main" else phase.scope
-        live = LiveTurn(
-            turn_id=f"{run.id}:{pi}:{rnd}:{seat_id}{':after-check' if after_check else ''}",
-            channel_id=run.channel_id,
-            act_id=run.act_id,
-            run_id=run.id,
-            seat_id=seat_id,
-            sub_channel_id=sub_id,
-            audience_seat_ids=await self.channel_event_service.audience_of(
-                self.cast_provider,
-                channel_id=run.channel_id,
-                act_id=run.act_id,
-                kind="speech",
-                author_seat_id=seat_id,
-                sub_channel_id=sub_id,
-            ),
-        )
+        unit = f"{run.id}:{pi}:{rnd}:{seat_id}{':after-check' if after_check else ''}"
+        show = await self._turn_drafts(run, unit, seat_id, sub_id)
         lens = RepoSeatLens(
             acts=self.acts,
             entities=self.entities,
@@ -998,13 +1071,13 @@ class RunExecutor(BaseService):
             present=present,
             entity_index=ents,
             lens=lens,
-            on_draft=lambda draft: self.turn_drafts.update(live, draft),
+            on_draft=show,
         )
         self.coordinator.check(run.id)
         try:
             out: TurnResult = await self.actor.take_turn(hctx, ld.infos[seat_id], hints, ctx)
         finally:
-            self.turn_drafts.end(live)  # 写事务之前：草稿不会排在落库的事件之后
+            self.block_drafts.end(unit)  # 写事务之前：草稿不会排在落库的事件之后
         self.coordinator.check(run.id)
         structured = await self._valid_triple(out.structured, ld.channel.world_id)
         check_result = False

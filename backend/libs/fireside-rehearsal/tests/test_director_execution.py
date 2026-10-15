@@ -23,7 +23,7 @@ class CapturingDirector:
     def __init__(self):
         self.calls: list[tuple[SeatId, StateDigest]] = []
 
-    async def instruct(self, direction, digest, seat, attribution):
+    async def instruct(self, direction, digest, seat, attribution, *, on_draft=None):
         self.calls.append((seat.seat_id, digest))
         return f"DIR-{seat.seat_id}"
 

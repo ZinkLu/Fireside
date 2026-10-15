@@ -131,7 +131,7 @@ class _BrokenVoice:
     def __init__(self, exc: BaseException) -> None:
         self.exc = exc
 
-    async def aspeak(self, profile, inner_context, about, ctx):
+    async def aspeak(self, profile, inner_context, about, ctx, *, on_output=None):
         raise self.exc
 
 

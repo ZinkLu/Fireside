@@ -1,4 +1,4 @@
-import { Banner, Button, Field, Select, TextArea } from "@fireside/ui";
+import { Banner, Button, Field, Select, TextArea, useStreamingReveal } from "@fireside/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import { type AgentLoopName } from "@fireside/api-client";
@@ -61,13 +61,35 @@ export function AuthoringEngine() {
   </div>;
 }
 
+/** 回复正文边写边显示：按到达的累计正文逐字铺开（与稿纸同一节奏），每长一点就通知外层跟随滚动。 */
+function StreamingReply({ content, onGrow }: { content: string; onGrow: () => void }) {
+  const { shown } = useStreamingReveal(content);
+  const grow = useRef(onGrow);
+  useEffect(() => { grow.current = onGrow; });
+  useEffect(() => { grow.current(); }, [shown]);
+  return <AuthoringContent content={content.slice(0, shown)} />;
+}
+
 /** Both surfaces render this view; all editable state and requests live in the provider. */
 export function AuthoringConversation({ withEngine = true }: { withEngine?: boolean }) {
   const workspace = useAuthoringWorkspace();
   const { target, detail, draft } = workspace;
   const messages = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
+  const autoTop = useRef<number | null>(null);
   const [showLatest, setShowLatest] = useState(false);
+  /** 回复逐字铺开时跟到最底；位置比上次自动滚到的地方靠上，说明用户往上翻了，就停下（不等滚动事件）。 */
+  const followReply = () => {
+    const node = messages.current;
+    if (!node || !stickToBottom.current) return;
+    if (autoTop.current !== null && node.scrollTop < autoTop.current - 2) {
+      stickToBottom.current = false;
+      setShowLatest(true);
+      return;
+    }
+    node.scrollTop = node.scrollHeight;
+    autoTop.current = node.scrollTop;
+  };
   useEffect(() => {
     stickToBottom.current = true;
   }, [target.sessionId]);
@@ -94,7 +116,7 @@ export function AuthoringConversation({ withEngine = true }: { withEngine?: bool
         return <article className={`authoring-message is-${message.role}`} key={message.id}><div className="authoring-message-role">{message.role === "user" ? "你" : "创作助手"}</div>{message.content.trim() !== proposal?.summary.trim() ? message.role === "user" ? <p className="authoring-preserve-lines">{message.content}</p> : <AuthoringContent content={message.content} /> : null}{proposal ? <ProposalReview key={proposal.id} proposal={proposal} compact /> : <AuthoringSources citations={message.citations} worldId={target.worldId} />}</article>;
       })}</QueryState> : <div className="authoring-chat-empty"><h2>{world?.name ?? "开始新会话"}</h2><p>{draft.mode === "ask" ? "查阅人物与设定，或检查剧本中的矛盾。回答会附上可用的资料来源。" : "想补充哪一部分？描述人物、设定或剧情，修改会先生成提案，由你审阅采纳。"}</p><div className="authoring-starters">{starters.map((starter) => <Button key={starter.label} className="button-ghost" disabled={workspace.busy || !knownWorld} onClick={() => { workspace.updateDraft({ content: starter.content }); messages.current?.parentElement?.querySelector<HTMLTextAreaElement>("textarea")?.focus(); }}>{starter.label}</Button>)}</div></div>}
       {workspace.pendingUserVisible ? <article className="authoring-message is-user is-pending"><div className="authoring-message-role">你</div><p className="authoring-preserve-lines">{workspace.sentContent}</p></article> : null}
-      {workspace.sendingHere || Boolean(workspace.sendError && workspace.streamingContent) ? <article className="authoring-message is-assistant is-streaming"><div className="authoring-message-role">创作助手</div>{workspace.streamingContent ? <AuthoringContent content={workspace.streamingContent} /> : null}<div className={`authoring-stream-status${workspace.sendError ? " is-error" : ""}`} role="status">{workspace.sendingHere ? <span className="authoring-stream-dots" aria-hidden="true"><i /><i /><i /></span> : null}{workspace.sendError ? "回复中断，已收到的内容保留在这里" : workspace.streamingStatus || "正在查阅资料…"}</div></article> : null}
+      {workspace.sendingHere || Boolean(workspace.sendError && workspace.streamingContent) ? <article className="authoring-message is-assistant is-streaming"><div className="authoring-message-role">创作助手</div>{workspace.streamingContent ? <StreamingReply content={workspace.streamingContent} onGrow={followReply} /> : null}<div className={`authoring-stream-status${workspace.sendError ? " is-error" : ""}`} role="status">{workspace.sendingHere ? <span className="authoring-stream-dots" aria-hidden="true"><i /><i /><i /></span> : null}{workspace.sendError ? "回复中断，已收到的内容保留在这里" : workspace.streamingStatus || "正在查阅资料…"}</div></article> : null}
     </div>
     {showLatest ? <div className="authoring-latest-row"><Button className="authoring-latest" onClick={() => { stickToBottom.current = true; if (messages.current) messages.current.scrollTop = messages.current.scrollHeight; setShowLatest(false); }}>查看最新回复<Icon name="arrow" size={13} /></Button></div> : null}
     <form className="authoring-composer" onSubmit={(event) => { event.preventDefault(); workspace.submit(); }}>

@@ -187,7 +187,7 @@ Connection（一条 WebSocket）                   # realtime.py
 
 创作助手回复（`authoring_replies.ReplyRegistry`）：`authoring.send` 经 `TaskRunner` 在后台跑 `prepare_reply → 写事务 save_reply`，与连接解耦；进度帧发到 `("authoring", session_id)`，`reply.answer` 不进缓冲（`durable=False`），其余进；回复状态在内存保留 `ring_ttl_s`，供订阅快照与 `GET /authoring/sessions/{id}` 的 `latest_reply` 重读；同一个 `reply_id` 只生成一次，同一段对话同时只跑一条。
 
-回合草稿（`turn_drafts.BroadcastTurnDrafts`，D-070）：rehearsal 的 `TurnDraftSink` 绑到这里。演员回合进行中，台词与动作的累计全文直接 `emit` 到 `("channel", channel_id)`，`durable=False`（不进缓冲、没有 id），可见性 `Audience(LiveTurn.audience_seat_ids)`——与这一回合落库的台词事件相同。同一回合两帧至少隔 `realtime.draft_interval_s`（缺省 0.06 秒），压着的那段由定时器补发；`end` 立即发出最后一段。它不经领域事件与映射队列，但 `end` 在写事务之前，所以同一回合的草稿总排在它的 `event.appended` 之前。
+块草稿（`block_drafts.BroadcastBlockDrafts`，D-070）：rehearsal 的 `BlockDraftSink` 绑到这里。模型正在写的每一块（演员的念头、台词、动作，旁白，幕前指令）以累计全文直接 `emit` 到 `("channel", channel_id)`，事件名 `block.draft`，`durable=False`（不进缓冲、没有 id），可见性 `Audience(LiveBlock.audience_seat_ids)`——与这一块落库后的事件相同。同一块两帧至少隔 `realtime.draft_interval_s`（缺省 0.06 秒），没变的全文不再发，压着的那段由定时器补发；`end(unit_id)` 立即发出这一组每块的最后一段。它不经领域事件与映射队列，但 `end` 在写事务之前，所以同一组的草稿总排在它的 `event.appended` 之前。
 
 领域事件 → 帧 → 可见性（与 `02-realtime.md` 逐行对应）：
 
@@ -207,7 +207,7 @@ Connection（一条 WebSocket）                   # realtime.py
 | ImportProgressed | `import.progress` | world | `AuthorOnly` |
 | VoiceLinesChanged | `voice.changed` | channel | `Audience`（各记录受众的并集）；角色视图 `reducer` 只留自己在受众里的记录 id |
 | （回复后台任务直接发） | `reply.status` / `reply.answer` / `reply.complete` / `reply.error` | authoring | `AuthorOnly` |
-| （演员回合进行中直接发） | `turn.draft` | channel | `Audience(LiveTurn.audience_seat_ids)`；不进缓冲 |
+| （模型写稿纸块时直接发） | `block.draft` | channel | `Audience(LiveBlock.audience_seat_ids)`；不进缓冲 |
 
 `filters.allows(rule, view)`：`Everyone→True`；`AuthorOnly→view.is_author`；`Audience(s)→view.is_author or view.effective_seat_id in s`；`SeatOrAuthor(x)→view.is_author or view.effective_seat_id == x`；`MembersOrAuthor(s)→同 Audience`；`Knowledge(k)→view.is_author or k.scope==common or view.effective_entity_id in k.known_by`。**这是 INV-1 在推送侧的唯一判定点**，单元测试穷举 6 规则 × 3 视图（T-SRV-05）。
 
@@ -386,7 +386,7 @@ sequenceDiagram
 | T-SRV-17 | C | schemathesis 全端点无 5xx、响应符合 schema（AC-SRV-01） |
 | T-SRV-18 | I | `GET /channels/{id}/compare` 响应头 `X-LLM-Calls: 0`（配合 AC-INS-03） |
 | T-SRV-19 | U | `operationId` 集合与 `openapi.py` 规范正则匹配；无重复 |
-| T-SRV-20 | I | 演员回合进行中收到 `turn.draft`：累计全文逐帧变长、没有续传 id，同一回合的台词事件随后到达且内容一致；同一回合按 `draft_interval_s` 节流、`end` 立即发出最后一段、受众即 `LiveTurn.audience_seat_ids`（D-070，`test_realtime.py`）；草稿受众与落库台词事件的受众相同（`fireside-rehearsal/tests/test_rehearsal.py`） |
+| T-SRV-20 | I | 模型写稿纸块时收到 `block.draft`：幕前指令、念头、台词各自累计全文逐帧变长、没有续传 id，同一块落库的事件随后到达且内容一致；同一块按 `draft_interval_s` 节流、没变不发、`end` 立即发出这一组最后一段、受众即 `LiveBlock.audience_seat_ids`（D-070，`test_realtime.py`）；每块草稿的受众与它落库后的事件相同，念头只给本席位（`fireside-rehearsal/tests/test_rehearsal.py`） |
 
 ## 本地基础设施与作品的当前装配
 

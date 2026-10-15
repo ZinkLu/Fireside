@@ -293,3 +293,19 @@ async def test_model_call_inside_write_transaction_is_refused(env, make_gateway)
             await gw.call(Purpose.summary, MSGS, ctx=ctx())
         with pytest.raises(RuntimeError, match="write transaction"):
             await gw.embed(["新文本"], ctx=ctx())
+
+
+class Thought(BaseModel):
+    text: str
+
+
+async def test_call_streams_cumulative_output_when_asked(env, make_gateway):  # D-070
+    """传了 on_output 就以流式请求：收到的是累计全文（结构化输出为原始 JSON），最后一段就是完整输出。"""
+    gw = make_gateway()
+    seen: list[str] = []
+    out, _ = await gw.call(Purpose.inner_monologue, MSGS, ctx=ctx(), output_schema=Thought, on_output=seen.append)
+    assert len(seen) >= 2 and all(later.startswith(earlier) for earlier, later in zip(seen, seen[1:], strict=False))
+    assert Thought.model_validate_json(seen[-1]) == out
+    plain: list[str] = []
+    text, _ = await gw.call(Purpose.actor_turn, MSGS, ctx=ctx(), on_output=plain.append)
+    assert plain and plain[-1] == text

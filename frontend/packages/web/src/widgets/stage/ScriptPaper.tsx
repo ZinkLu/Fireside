@@ -1,14 +1,18 @@
 import type { Event, ScreenView } from "@fireside/api-client";
 import { actDepthLabel, canSee, terms } from "@fireside/domain";
-import { Action, Button, Collapsible, InnerThought, Narration, PrivateInset, Speech, StageCue } from "@fireside/ui";
+import { Button, Collapsible, PrivateInset } from "@fireside/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { ScenePlate } from "./ScenePlate";
 import { VirtualEvents } from "./VirtualEvents";
 import { createAnnouncementThrottle } from "./announcementThrottle";
 import { useChannelScope } from "../../shared/view/channelScope";
-import { useLiveTurns } from "../../entities/channel";
-import type { LiveTurnState } from "../../shared/api/qk";
+import { useLiveBlocks, useSeats } from "../../entities/channel";
+import type { LiveBlockState } from "../../shared/api/qk";
+import { handoffFor, isFresh, useRevealing } from "../../shared/ui/streamingReveal";
+import { useFollowLatest } from "../../shared/ui/useFollowLatest";
+import { EventLine, LiveBlockLine, TypedText } from "./ScriptLines";
+import { authorSeatOf, lineText, sortBlocks } from "./scriptLineText";
 import { useStoryThemeSurface } from "../../features/themes/useStoryThemeSurface";
 import { ActVoiceActions, ScriptVoiceProvider, VoiceLineControl } from "../voice/ScriptVoice";
 import "../events/events.css";
@@ -38,67 +42,37 @@ function groupEvents(events: Event[]): Item[] {
   return items;
 }
 
-const unquote = (text: string) => text.replace(/^[“"「]|[”"」]$/g, "");
+export { EventLine } from "./ScriptLines";
 
-/** 进行中的演员回合：模型写到哪里显示到哪里，末尾一个光标；落库的事件到达后由它们替换。 */
-function LiveTurnLine({ turn, seatName }: { turn: LiveTurnState; seatName: (id: string) => string }) {
-  const who = seatName(turn.seatId);
-  const caret = <span className="script-live-caret" aria-hidden="true" />;
-  const lines = <div className="script-live-turn" aria-busy="true">
-    {turn.speech ? <div className="script-event script-event-speech"><Speech speaker={who}>{unquote(turn.speech)}{turn.action ? null : caret}</Speech></div> : null}
-    {turn.action ? <div className="script-event script-event-action"><Action actor={who}>{turn.action}{caret}</Action></div> : null}
-  </div>;
-  return turn.subChannelId ? <PrivateInset tone="private" label={terms.subChannel.private}>{lines}</PrivateInset> : lines;
-}
-
-export function EventLine({ e, seatName, onInspectSeat }: { e: Event; seatName: (id: string) => string; onInspectSeat?: (id: string, actId: string) => void }) {
-  const authorSeatId = "seat_id" in e.author ? e.author.seat_id : null;
-  const name = "seat_id" in e.author ? seatName(e.author.seat_id) : e.author.role === "driver" ? terms.narrator : "";
-  const who = authorSeatId && onInspectSeat ? <Button className="script-speaker-button" aria-label={`查看${name}的人物信息`} onClick={() => { onInspectSeat(authorSeatId, e.act_id); }}>{name}</Button> : name;
-  switch (e.kind) {
-    case "speech":
-      return <Speech speaker={who}>{unquote(e.content.text)}</Speech>;
-    case "action":
-      return <Action actor={who}>{e.content.text}</Action>;
-    case "inner_monologue":
-      return <InnerThought who={who} label={terms.innerThought}>{e.content.text}</InnerThought>;
-    case "narration":
-      return <Narration who={terms.narrator}>{e.content.text}</Narration>;
-    case "degraded_summary":
-    case "adjudication_result":
-    case "system":
-      return <StageCue>{e.content.text}</StageCue>;
-    default:
-      return (
-        <p>
-          <small>{who}</small> {e.content.text}
-        </p>
-      );
-  }
-}
+/** 正在写的块属于哪个分组：主公屏为空串；幕前指令归到「幕前指令」组；私下场次按子场次。 */
+const liveGroup = (block: LiveBlockState) => (block.kind === "direction_note" || block.subKind === "director" ? "director-notes" : block.subChannelId ?? "");
+const insetTone = (subKind: string) => (subKind === "ooc" ? "ooc" : subKind === "director" || subKind === "adjudication" ? "gm" : "private");
+/** 没有接力时也逐字铺开的行：演员席位（由 Agent 出演）写下的言行与念头。 */
+const TYPED_KINDS = new Set(["speech", "action", "inner_monologue"]);
 
 /** 稿纸：按幕分块，旧幕折叠，当前幕展开。 */
 export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActId, onInspectSeat, layout = "all-acts", toolbar, showEvents }: { layout?: "single-act" | "all-acts"; toolbar?: ReactNode; showEvents?: boolean; screen: ScreenView; seatName: (id: string) => string; footer?: ReactNode; selectedActId?: string | null; focusActId?: string | null; onInspectSeat?: (id: string, actId: string) => void }) {
   const { channelId, viewMode } = useChannelScope();
-  const liveTurns = useLiveTurns().data ?? [];
-  const liveLength = liveTurns.reduce((sum, turn) => sum + turn.speech.length + turn.action.length, 0);
+  const liveBlocks = (useLiveBlocks().data ?? []).filter((block) => liveGroup(block) !== "director-notes" || canSee(viewMode, "directorNotes"));
+  const seats = useSeats().data;
+  const agentSeats = useMemo(() => new Set((seats ?? []).filter((seat) => seat.occupant.kind === "agent").map((seat) => seat.id)), [seats]);
+  const revealing = useRevealing();
   const isAuthor = viewMode.kind === "author";
   const surface = useStoryThemeSurface();
   const [localInspectEvents, setInspectEvents] = useState(false);
   const inspectEvents = showEvents ?? localInspectEvents;
   const [selectedEvent, setSelectedEvent] = useState<string | null>(null);
   const focusedAct = useRef<string | null>(null);
-  const end = useRef<HTMLDivElement>(null);
-  const follow = useRef(true);
+  const [growth, setGrowth] = useState(0);
   const [announcement, setAnnouncement] = useState({ channelId, text: "" });
   const announcer = useRef<ReturnType<typeof createAnnouncementThrottle> | null>(null);
   const eventCount = screen.acts.reduce((sum, act) => sum + act.events.length, 0);
-  const observedEvents = useRef({ channelId, count: eventCount });
-  useEffect(() => {
-    const onScroll = () => { follow.current = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 96; };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => { window.removeEventListener("scroll", onScroll); };
-  }, []);
+  // 正在看的幕：舞台只显示选中的一幕（缺省最新一幕），剧场显示全部；跟随最新只看这些幕里的增长
+  const shownActs = layout === "single-act" ? screen.acts.filter((b, i) => (selectedActId ? b.act.id === selectedActId : i === screen.acts.length - 1)) : screen.acts;
+  const shownIds = shownActs.map((b) => b.act.id).join(",");
+  const shownCount = shownActs.reduce((sum, act) => sum + act.events.length, 0);
+  const writingHere = liveBlocks.some((block) => shownIds.split(",").includes(block.actId));
+  const observedShown = useRef({ shownIds, count: shownCount });
   useEffect(() => {
     const throttle = createAnnouncementThrottle((text) => { setAnnouncement({ channelId, text }); });
     announcer.current = throttle;
@@ -106,13 +80,15 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
   }, [channelId]);
   useEffect(() => {
     announcer.current?.update(`稿纸共有 ${String(eventCount)} 条记录`);
-    const previous = observedEvents.current;
-    observedEvents.current = { channelId, count: eventCount };
-    if (previous.channelId === channelId && eventCount > previous.count && !focusActId && follow.current) end.current?.scrollIntoView({ block: "end" });
-  }, [eventCount, focusActId, channelId]);
+  }, [eventCount, channelId]);
   useEffect(() => {
-    if (liveLength && !focusActId && follow.current) end.current?.scrollIntoView({ block: "end" });
-  }, [liveLength, focusActId]);
+    const previous = observedShown.current;
+    observedShown.current = { shownIds, count: shownCount };
+    if (previous.shownIds === shownIds && shownCount > previous.count) setGrowth((n) => n + 1);
+  }, [shownIds, shownCount]);
+  // 正在看的幕里有文字在写、在铺开，或刚落下新的一条：平滑跟到最底；用户往上翻就停，回到底部附近再跟。
+  // 用 ?act= 选中正在写的那一幕也照样跟；看历史幕时那里不会增长，不会被拉走。
+  useFollowLatest({ active: writingHere || revealing, pulse: growth, scope: `${channelId}:${shownIds}` });
   useEffect(() => {
     if (!focusActId) { focusedAct.current = null; return; }
     if (focusedAct.current === focusActId) return;
@@ -127,9 +103,15 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
   const renderEvent = (event: Event) => {
     const query = new URLSearchParams({ tab: "events", event: event.id, act: event.act_id });
     if (screen.branch_id) query.set("branch", screen.branch_id);
-    return <div className={`script-event script-event-${event.kind}${selectedEvent === event.id ? " is-selected" : ""}`} key={event.id} id={`event-${event.id}`} tabIndex={0}
+    // 实时到达的一条：接着写它的那一块显示到的位置铺开；没有接力时，Agent 写的言行念头从头铺开，其余淡入
+    const fresh = isFresh(event.id);
+    const text = lineText(event.kind, event.content.text);
+    const { first, from } = fresh ? handoffFor(event, text) : { first: null, from: null };
+    const seat = authorSeatOf(event);
+    const typed = from !== null ? from < text.length : fresh && TYPED_KINDS.has(event.kind) && seat !== null && agentSeats.has(seat);
+    return <div className={`script-event script-event-${event.kind}${selectedEvent === event.id ? " is-selected" : ""}${fresh && first === null ? " is-fresh" : ""}`} key={event.id} id={`event-${event.id}`} tabIndex={0}
       onClick={click => { if (window.matchMedia("(hover: none)").matches && !(click.target as HTMLElement).closest("a,button,input,textarea")) setSelectedEvent(selectedEvent === event.id ? null : event.id); }}>
-      <EventLine e={event} seatName={seatName} onInspectSeat={onInspectSeat} />
+      <EventLine e={event} seatName={seatName} onInspectSeat={onInspectSeat} body={typed ? <TypedText event={event} text={text} from={from ?? 0} /> : undefined} />
       <VoiceLineControl eventId={event.id} />
       {inspectEvents ? <div className="script-event-detail"><Link className="script-event-detail-link" to={`/channels/${channelId}/world?${query.toString()}`} aria-label={`查看第 ${String(event.seq)} 条事件的详情`}>事件详情</Link></div> : null}
     </div>;
@@ -145,24 +127,38 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
         const selected = selectedActId ? b.act.id === selectedActId : last;
         if (layout === "single-act" && !selected) return null;
         const head = `${actDepthLabel(b.act.depth)}${b.act.title ? `\u3000${b.act.title}` : ""}${b.act.status === "draft" ? "　进行中" : ""}`;
-        const live = liveTurns.filter((turn) => turn.actId === b.act.id);
+        const live = sortBlocks(liveBlocks.filter((block) => block.actId === b.act.id));
+        const items = groupEvents(b.events);
+        const liveIn = (group: string) => live.filter((block) => liveGroup(block) === group);
+        const renderLive = (blocks: LiveBlockState[]) => blocks.map((block) => <LiveBlockLine key={`${block.unitId}:${block.blockId}`} block={block} seatName={seatName} />);
+        const insets = new Set(items.flatMap((it) => (it.kind === "inset" ? [it.subId] : [])));
+        // 还没有落库事件的子场次（例如第一条幕前指令正在写）：先开一个分组放正在写的块
+        const virtual = b.events.length > 200;
+        const pending = [...new Set(live.map(liveGroup))].filter((group) => group !== "" && (virtual || !insets.has(group)));
         const body = (
           <div className="script-events">
             {b.events.length === 0 && live.length === 0 ? <p className="script-waiting">本幕暂无演出内容。</p> : null}
-            {b.events.length > 200 ? <VirtualEvents events={b.events.filter((event) => event.sub_channel?.kind !== "director" || canSee(viewMode, "directorNotes"))} follow={last && !focusActId} renderEvent={(event) => event.sub_channel_id ? <PrivateInset tone={event.sub_channel?.kind === "ooc" ? "ooc" : event.sub_channel?.kind === "director" ? "gm" : "private"} label={SUB_CHANNEL_LABELS[event.sub_channel?.kind ?? "private"] ?? terms.subChannel.private}>{renderEvent(event)}</PrivateInset> : renderEvent(event)} /> : groupEvents(b.events).map((it) =>
+            {virtual ? <VirtualEvents events={b.events.filter((event) => event.sub_channel?.kind !== "director" || canSee(viewMode, "directorNotes"))} follow={last} renderEvent={(event) => event.sub_channel_id ? <PrivateInset tone={insetTone(event.sub_channel?.kind ?? "private")} label={SUB_CHANNEL_LABELS[event.sub_channel?.kind ?? "private"] ?? terms.subChannel.private}>{renderEvent(event)}</PrivateInset> : renderEvent(event)} /> : items.map((it) =>
               it.kind === "event" ? (
                 renderEvent(it.event)
               ) : it.subKind === "director" && !canSee(viewMode, "directorNotes") ? null : (
                 <PrivateInset
                   key={it.subId}
-                  tone={it.subKind === "ooc" ? "ooc" : it.subKind === "director" || it.subKind === "adjudication" ? "gm" : "private"}
+                  tone={insetTone(it.subKind)}
                   label={`${SUB_CHANNEL_LABELS[it.subKind] ?? terms.subChannel.private}（${String(it.events.length)} 条）`}
+                  note={liveIn(it.subId).length ? <span className="script-inset-writing">正在写</span> : undefined}
                 >
                   {it.events.map(renderEvent)}
+                  {renderLive(liveIn(it.subId))}
                 </PrivateInset>
               ),
             )}
-            {live.map((turn) => <LiveTurnLine key={turn.turnId} turn={turn} seatName={seatName} />)}
+            {pending.map((group) => {
+              const blocks = liveIn(group);
+              const subKind = group === "director-notes" ? "director" : blocks[0]?.subKind ?? "private";
+              return <PrivateInset key={`live:${group}`} tone={insetTone(subKind)} label={SUB_CHANNEL_LABELS[subKind] ?? terms.subChannel.private} note={<span className="script-inset-writing">正在写</span>}>{renderLive(blocks)}</PrivateInset>;
+            })}
+            {renderLive(liveIn(""))}
           </div>
         );
         return (
@@ -181,7 +177,6 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
           </section>
         );
       })}
-      <div ref={end} />
       {footer}
     </article>
     </ScriptVoiceProvider>

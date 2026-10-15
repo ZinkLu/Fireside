@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING
 
@@ -200,13 +200,19 @@ class HostedActorAgent(_Hosted):
 
 class HostedDirectorAgent(_Hosted):
     async def instruct(
-        self, direction: Direction, digest: StateDigest, seat: SeatInfo, attribution: CallContext
+        self,
+        direction: Direction,
+        digest: StateDigest,
+        seat: SeatInfo,
+        attribution: CallContext,
+        *,
+        on_draft: Callable[[str], None] | None = None,
     ) -> str:
         inst = await self.host.director(self._channel_id(attribution))
         placeholders = "；".join(p.function for p in direction.placeholders)
         # 指令会进收令者的 context：工具按收令者收窄（INV-1）
         deps = self.host.deps(inst, attribution, author_lens=self._author_lens(attribution, recipient=seat))
-        return await inst.instruct(direction.text, placeholders, digest.director_text(), seat, deps)
+        return await inst.instruct(direction.text, placeholders, digest.director_text(), seat, deps, on_text=on_draft)
 
     async def pick_next(self, digest: StateDigest, candidates: Sequence[SeatInfo], attribution: CallContext) -> SeatId:
         if len(candidates) == 1:
@@ -222,9 +228,19 @@ class HostedDirectorAgent(_Hosted):
 
 
 class HostedNarratorAgent(_Hosted):
-    async def narrate(self, kind: str, source_text: str, digest: StateDigest, attribution: CallContext) -> str:
+    async def narrate(
+        self,
+        kind: str,
+        source_text: str,
+        digest: StateDigest,
+        attribution: CallContext,
+        *,
+        on_draft: Callable[[str], None] | None = None,
+    ) -> str:
         inst = await self.host.narrator(self._channel_id(attribution))
-        return await inst.narrate(kind, source_text, digest.as_text(), self.host.deps(inst, attribution))
+        return await inst.narrate(
+            kind, source_text, digest.as_text(), self.host.deps(inst, attribution), on_text=on_draft
+        )
 
 
 class HostedSummaryAgent(_Hosted):

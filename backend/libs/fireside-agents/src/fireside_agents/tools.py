@@ -19,6 +19,7 @@ from typing import Any
 from fireside_llm import CallContext
 
 from fireside_agents.config import AgentsConfig
+from fireside_agents.drafts import TurnDrafter
 from fireside_agents.loop import LoopTool
 from fireside_agents.model import TOOL_PERSPECTIVE, AgentProfile, ToolCallRecord, TraceContext
 from fireside_agents.monologue import InnerContext, InnerVoice
@@ -43,6 +44,7 @@ class TurnDeps:
     context: TraceContext | None = None  # 这次调用所用的上下文构建记录（未传入 = 不记录）
     tool_calls: list[ToolCallRecord] = field(default_factory=list)
     inner_monologues: list[str] = field(default_factory=list)
+    drafter: TurnDrafter | None = None  # 演员回合的实时草稿（D-070）；None = 不流式
     dry_run: bool = False
     #: 需要中止本次 run 的原异常（工具宿主在 §3.5 的中止路径上设置）；下一个检查点原样上抛。
     fatal: BaseException | None = None
@@ -59,8 +61,13 @@ async def inner_monologue(deps: TurnDeps, about: str) -> str:
     """在心里想一想——只有你自己知道，别人听不见也看不见。about：想什么（一个人、一句话、一件事）。返回你此刻的念头。"""
     if deps.inner_voice is None or deps.inner_context is None:
         return "（此刻脑子里一片空白。）"
-    text = await deps.inner_voice.aspeak(deps.profile, deps.inner_context, about, deps.ctx)
+    drafter = deps.drafter
+    text = await deps.inner_voice.aspeak(
+        deps.profile, deps.inner_context, about, deps.ctx, on_output=drafter.thought if drafter else None
+    )
     deps.inner_monologues.append(text)
+    if drafter is not None:
+        drafter.thought_done(text)
     return text
 
 

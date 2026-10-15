@@ -245,3 +245,5 @@ small.authoring-hint { display: block; }
 .agent-engine-badge { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; font-size: 12px; font-weight: 500; color: var(--fs-color-muted); }
 .agent-engine-badge.is-claude_sdk svg { color: #c37655; }
 .agent-engine-badge svg { flex-shrink: 0; }
+/* 回复边写边显示：正文逐字铺开，最后一两行向下渐隐，像墨迹还没干（D-070）。 */
+.authoring-message.is-streaming .authoring-content { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 2.2em), rgb(0 0 0 / 0.35)); mask-image: linear-gradient(to bottom, #000 calc(100% - 2.2em), rgb(0 0 0 / 0.35)); }

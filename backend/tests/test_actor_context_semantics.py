@@ -182,9 +182,10 @@ def test_registered_roster_is_not_physical_presence_in_actual_actor_inputs(
     monkeypatch.setattr(_pai, "TEST_MODEL_TOOL_PLAN", ("look_around", "inner_monologue"))
     inner_inputs = []
     original = _pai.MeteredModel.request
+    original_stream = _pai.MeteredModel.request_stream
 
-    async def capture_inner(self, messages, model_settings, params):
-        if self.metering.purpose == "inner_monologue" and self.metering.ctx.seat_id == actor["id"]:
+    def record_inner(model, messages):
+        if model.metering.purpose == "inner_monologue" and model.metering.ctx.seat_id == actor["id"]:
             inner_inputs.append(
                 "\n".join(
                     p.content
@@ -193,9 +194,18 @@ def test_registered_roster_is_not_physical_presence_in_actual_actor_inputs(
                     if p.part_kind == "user-prompt" and isinstance(p.content, str)
                 )
             )
+
+    async def capture_inner(self, messages, model_settings, params):
+        record_inner(self, messages)
         return await original(self, messages, model_settings, params)
 
+    def capture_inner_stream(self, messages, model_settings, params, run_context=None):
+        # 演出中的念头边写边显示（D-070），走流式请求
+        record_inner(self, messages)
+        return original_stream(self, messages, model_settings, params, run_context)
+
     monkeypatch.setattr(_pai.MeteredModel, "request", capture_inner)
+    monkeypatch.setattr(_pai.MeteredModel, "request_stream", capture_inner_stream)
     if entry == "preview":
         response = client.post(f"{API}/channels/{cid}/agents/invoke", json={"seat_id": actor["id"]})
         assert response.status_code == 200, response.text

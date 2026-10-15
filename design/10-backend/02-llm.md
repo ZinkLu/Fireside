@@ -134,9 +134,11 @@ class ProviderAdapter(Protocol):                       # 本包内四个实现�
 class Gateway(Protocol):
     async def call(self, purpose: Purpose, messages: Sequence[Message], *, ctx: CallContext,
                    output_schema: type[BaseModel] | None = None, max_tokens: int | None = None,
-                   temperature: float | None = None, timeout_s: float | None = None) -> tuple[Any, Usage]: ...
+                   temperature: float | None = None, timeout_s: float | None = None,
+                   on_output: Callable[[str], None] | None = None) -> tuple[Any, Usage]: ...
     #   output_schema 给出时返回 (schema 实例, usage)；否则返回 (str, usage)
-    def stream(self, purpose, messages, *, ctx) -> AsyncIterator[Delta]: ...   # 目前仅供未来 UI 用
+    #   on_output（D-070）：传了就以流式请求模型，每变一次收到当前响应的累计输出（文本，或结构化输出的原始 JSON），
+    #   只观察；与内置 loop 共用 fireside_llm.streaming.forward_output。返回值与计量不变。
     async def embed(self, texts: Sequence[str], *, ctx: CallContext) -> list[list[float]]: ...
     def resolve_model(self, purpose: Purpose, ctx: CallContext) -> ModelSpec: ...
     def estimate_tokens(self, text: str, model: str) -> int: ...                # 供 memory 做预算

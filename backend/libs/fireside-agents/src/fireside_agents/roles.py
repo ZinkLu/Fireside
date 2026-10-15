@@ -14,7 +14,8 @@ from collections.abc import Callable, Sequence
 from fireside_llm import CallContext, Gateway
 
 from fireside_agents.config import AgentsConfig
-from fireside_agents.contracts import SeatInfo, TurnDraft, TurnHints, participating_cast_text
+from fireside_agents.contracts import SeatInfo, TurnHints, participating_cast_text
+from fireside_agents.drafts import TurnDrafter, text_projector
 from fireside_agents.instance import AgentInstance, InstanceResult
 from fireside_agents.loop import AgentLoop
 from fireside_agents.model import AgentProfile, AgentTemplate, TraceContext
@@ -27,35 +28,12 @@ from fireside_agents.outputs import (
     PickOut,
     SuggestionsOut,
     SummaryOut,
-    TurnDraftOut,
     TurnOutput,
-    parse_partial,
 )
 from fireside_agents.ports import TraceSink
 from fireside_agents.tools import TurnDeps
 
 logger = logging.getLogger(__name__)
-
-
-def turn_draft_projector(on_draft: Callable[[TurnDraft], None]) -> Callable[[str], None]:
-    """把引擎的累计输出投影成台词与动作：内容变了才回调（不是 JSON、或还没写到这两个字段时不回调）。
-
-    重试时新的模型响应从头累计，草稿会变短再长回来；它只供显示，回合结果以完整验证后的输出为准。
-    """
-    last = TurnDraft()
-
-    def project(text: str) -> None:
-        nonlocal last
-        partial = parse_partial(text, TurnDraftOut)
-        if partial is None:
-            return
-        draft = TurnDraft(speech=partial.speech or "", action=partial.action or "")
-        if draft == last or not (draft.speech or draft.action):
-            return
-        last = draft
-        on_draft(draft)
-
-    return project
 
 
 class ActorInstance(AgentInstance):
@@ -154,9 +132,11 @@ class ActorInstance(AgentInstance):
             moment=moment,
             recent_inner=recent_inner,
         )
+        drafter = TurnDrafter(hints.on_draft) if hints.on_draft is not None else None
         deps = TurnDeps(
             profile=self.profile,
             ctx=ctx,
+            drafter=drafter,
             config=self.config,
             seat_lens=lens,
             inner_voice=self.inner_voice,
@@ -167,8 +147,12 @@ class ActorInstance(AgentInstance):
         pre_thought = ""
         if self.profile.monologue.mode == "every_turn":
             # 系统先替它想一次（AC-AGT-08）：不依赖模型会不会用工具
-            pre_thought = await self.inner_voice.aspeak(self.profile, inner_ctx, "此刻", ctx)
+            pre_thought = await self.inner_voice.aspeak(
+                self.profile, inner_ctx, "此刻", ctx, on_output=drafter.thought if drafter else None
+            )
             deps.inner_monologues.append(pre_thought)
+            if drafter is not None:
+                drafter.thought_done(pre_thought)
         prompt = "\n\n".join(
             part
             for part in (
@@ -185,7 +169,7 @@ class ActorInstance(AgentInstance):
             base_instructions=self._base(seat, hints),
             output_type=TurnOutput,
             deps=deps,
-            on_output=turn_draft_projector(hints.on_draft) if hints.on_draft is not None else None,
+            on_output=drafter.output if drafter is not None else None,
         )
 
 
@@ -202,13 +186,27 @@ class DirectorInstance(AgentInstance):
     )
 
     async def instruct(
-        self, direction_text: str, placeholders: str, digest_text: str, seat: SeatInfo, deps: TurnDeps
+        self,
+        direction_text: str,
+        placeholders: str,
+        digest_text: str,
+        seat: SeatInfo,
+        deps: TurnDeps,
+        *,
+        on_text: Callable[[str], None] | None = None,
     ) -> str:
+        """``on_text`` 收到指令已经写出的部分（草稿，D-070）。"""
         prompt = (
             f"本幕方向：{direction_text}\n占位：{placeholders or '无'}\n\n{digest_text}\n\n"
             f"这段指令给：{seat.name}（{seat.persona}）"
         )
-        res = await self.run(prompt=prompt, base_instructions=self.BASE, output_type=InstructionOut, deps=deps)
+        res = await self.run(
+            prompt=prompt,
+            base_instructions=self.BASE,
+            output_type=InstructionOut,
+            deps=deps,
+            on_output=text_projector(on_text, field="instruction") if on_text is not None else None,
+        )
         return res.output.instruction.strip() or f"这一幕里，{seat.name}按自己的想法行动。"
 
     async def pick_next(self, digest_text: str, candidates: Sequence[SeatInfo], deps: TurnDeps) -> str:
@@ -232,12 +230,22 @@ class NarratorInstance(AgentInstance):
         "interlude": "你是旁白。用一两句话承接刚才发生的事。",
     }
 
-    async def narrate(self, kind: str, source_text: str, digest_text: str, deps: TurnDeps) -> str:
+    async def narrate(
+        self,
+        kind: str,
+        source_text: str,
+        digest_text: str,
+        deps: TurnDeps,
+        *,
+        on_text: Callable[[str], None] | None = None,
+    ) -> str:
+        """``on_text`` 收到旁白已经写出的部分（草稿，D-070）。"""
         res = await self.run(
             prompt=f"{source_text}\n\n{digest_text}",
             base_instructions=self.BASES.get(kind, "你是旁白。"),
             output_type=NarrationOut,
             deps=deps,
+            on_output=text_projector(on_text) if on_text is not None else None,
         )
         return res.output.text.strip() or "（夜色渐深。）"
 
@@ -323,5 +331,4 @@ __all__ = [
     "DriverInstance",
     "NarratorInstance",
     "SummarizerInstance",
-    "turn_draft_projector",
 ]

@@ -141,33 +141,38 @@ test("voice status pushes invalidate the channel's voice lines instead of pollin
   client.clear();
 });
 
-const draft = (turn, speech, run = "r1", seat = "seat-a") => event("turn.draft", { turn_id: turn, seat_id: seat, sub_channel_id: null, speech, action: "" }, run);
-const spoken = (run = "r1", seat = "seat-a", kind = "speech") => event("event.appended", { id: `ev-${run}-${seat}-${kind}`, act_id: "act", run_id: run, seq: 1, kind, author: { seat_id: seat }, content: { text: "台词" } }, run);
-const live = (client, seat = "author") => client.getQueryData(qk.liveTurns("ch", seat)) ?? [];
-test("turn drafts grow in place and give way to the landed events", () => {
+const draft = (unit, block, kind, text, { run = "r1", seat = "seat-a" } = {}) => event("block.draft", { unit_id: unit, block_id: block, kind, author: seat ? { seat_id: seat } : { role: "driver" }, recipient_seat_id: null, sub_channel_id: null, sub_kind: null, text }, run);
+const landed = (kind, { run = "r1", seat = "seat-a", id = `ev-${run}-${seat}-${kind}` } = {}) => event("event.appended", { id, act_id: "act", run_id: run, seq: 1, kind, author: seat ? { seat_id: seat } : { role: "driver" }, content: { text: "台词" } }, run);
+const live = (client, seat = "author") => client.getQueryData(qk.liveBlocks("ch", seat)) ?? [];
+test("a block grows in place, its unit gives way to the landed events, and late frames stay gone", () => {
   const client = qc(); client.setQueryData(qk.screen("ch", "b", "author"), screen());
-  apply(client, draft("t1", "你先")); apply(client, draft("t1", "你先说吧"));
-  assert.deepEqual(live(client).map((turn) => [turn.turnId, turn.speech, turn.seatId, turn.actId]), [["t1", "你先说吧", "seat-a", "act"]]);
-  applyStreamBatch(client, "ch", "author", [spoken()], {}, ops);
+  apply(client, draft("u1", "inner:0", "inner_monologue", "他在")); apply(client, draft("u1", "speech", "speech", "你先")); apply(client, draft("u1", "speech", "speech", "你先说吧"));
+  assert.deepEqual(live(client).map((b) => [b.blockId, b.text, b.authorSeatId, b.actId]), [["inner:0", "他在", "seat-a", "act"], ["speech", "你先说吧", "seat-a", "act"]]);
+  applyStreamBatch(client, "ch", "author", [landed("inner_monologue"), landed("speech")], {}, ops);
   assert.deepEqual(live(client), []);
-  apply(client, draft("t1", "你先说吧。"));
-  assert.deepEqual(live(client), [], "a late frame of a landed turn stays gone"); client.clear();
+  apply(client, draft("u1", "speech", "speech", "你先说吧。"));
+  assert.deepEqual(live(client), [], "a late frame of a landed unit stays gone"); client.clear();
 });
-test("a run keeps one live turn; inner thoughts do not settle it; the run's end clears it", () => {
+test("a run keeps one unit; another seat's line or a driver note does not settle it; the run's end clears it", () => {
   const client = qc(); client.setQueryData(qk.screen("ch", "b", "author"), screen());
-  apply(client, draft("t1", "第一句")); apply(client, draft("t2", "第二句", "r1", "seat-b"));
-  assert.deepEqual(live(client).map((turn) => turn.turnId), ["t2"]);
-  applyStreamBatch(client, "ch", "author", [spoken("r1", "seat-b", "inner_monologue")], {}, ops);
-  assert.deepEqual(live(client).map((turn) => turn.turnId), ["t2"]);
+  apply(client, draft("u0", "narration", "narration", "雾起", { seat: null })); apply(client, draft("u1", "speech", "speech", "第一句"));
+  assert.deepEqual(live(client).map((b) => b.unitId), ["u1"], "a new unit replaces the run's previous one");
+  applyStreamBatch(client, "ch", "author", [landed("speech", { seat: "seat-b" }), landed("narration", { seat: null })], {}, ops);
+  assert.deepEqual(live(client).map((b) => b.unitId), ["u1"]);
   apply(client, event("run.cancelled", { id: "r1", act_id: "act", status: "cancelled" }));
   assert.deepEqual(live(client), []);
-  apply(client, draft("t3", "迟到的一帧"));
+  apply(client, draft("u2", "speech", "speech", "迟到的一帧"));
   assert.deepEqual(live(client), [], "a terminal run accepts no drafts"); client.clear();
 });
-test("resync drops drafts and each viewer keeps its own", () => {
-  const client = qc();
-  apply(client, draft("t1", "作者看到")); apply(client, draft("t1", "席位看到"), "seat");
-  assert.equal(live(client, "seat")[0].speech, "席位看到");
+test("driver-written blocks settle on their own kind; resync drops drafts; each viewer keeps its own", () => {
+  const client = qc(); client.setQueryData(qk.screen("ch", "b", "author"), screen());
+  apply(client, draft("d1", "direction_note", "direction_note", "先看清退路", { seat: null }));
+  applyStreamBatch(client, "ch", "author", [landed("narration", { seat: null })], {}, ops);
+  assert.equal(live(client).length, 1);
+  applyStreamBatch(client, "ch", "author", [landed("direction_note", { seat: null })], {}, ops);
+  assert.deepEqual(live(client), []);
+  apply(client, draft("u3", "speech", "speech", "作者看到")); apply(client, draft("u3", "speech", "speech", "席位看到"), "seat");
+  assert.equal(live(client, "seat")[0].text, "席位看到");
   apply(client, { type: "stream.resync", data: { reason: "evicted" } });
   assert.deepEqual(live(client), []); assert.equal(live(client, "seat").length, 1); client.clear();
 });

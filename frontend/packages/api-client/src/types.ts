@@ -1201,7 +1201,7 @@ export type StreamEvent =
   | { type: "run.progress"; data: Envelope<{ cursor: unknown; phase_scope: string; round: number; seat_id: SeatId | null }> }
   | { type: "run.awaiting_human"; data: Envelope<{ seat_id: SeatId; options: ("skip" | "let_agent")[] }> }
   | { type: "event.appended"; data: Envelope<Event> }
-  | { type: "turn.draft"; data: Envelope<TurnDraft> }
+  | { type: "block.draft"; data: Envelope<BlockDraft> }
   | { type: "subchannel.opened"; data: Envelope<SubChannel> }
   | { type: "subchannel.closed"; data: Envelope<{ sub_channel?: SubChannel; summary_event?: Event | null }> }
   | { type: "summary.ready"; data: Envelope<Summary> }
@@ -1216,13 +1216,20 @@ export type StreamEvent =
   | { type: "voice.changed"; data: Envelope<{ event_ids: EventId[] }> }
   | StreamResync;
 
-/** 演员回合进行中已经写出的台词与动作（累计全文，不是增量）；只供显示，落库的事件到达后作废。 */
-export interface TurnDraft {
-  turn_id: string;
-  seat_id: SeatId;
+/** 模型正在写的稿纸块（累计全文，不是增量）：落库后就是一条同 kind 的事件。只供显示，事件到达后作废。 */
+export interface BlockDraft {
+  /** 一次模型调用产出的一组块：一个演员回合、一段旁白或一条幕前指令。 */
+  unit_id: string;
+  /** 组内位置：inner:0、inner:1…、speech、action、narration、direction_note。 */
+  block_id: string;
+  kind: "speech" | "action" | "inner_monologue" | "narration" | "direction_note";
+  author: { seat_id: SeatId } | { role: "driver" };
+  /** 幕前指令写给谁。 */
+  recipient_seat_id: SeatId | null;
   sub_channel_id: SubChannelId | null;
-  speech: string;
-  action: string;
+  /** 还没开出来的子场次的种类（幕前指令为 director）。 */
+  sub_kind: string | null;
+  text: string;
 }
 
 /** 游标已不在服务端缓冲里（过期或重启）：客户端合成的事件，收到后须重新读取。 */

@@ -24,7 +24,7 @@ class CapturingDirector:
     def __init__(self):
         self.digests = []
 
-    async def instruct(self, direction, digest, seat, attribution):
+    async def instruct(self, direction, digest, seat, attribution, *, on_draft=None):
         self.digests.append(digest)
         return "续接前幕已经发生的事。"
 
@@ -45,7 +45,7 @@ async def test_hosted_director_receives_execution_context_with_recipient_scoped_
         digest = StateDigest(scene="公开场合", director_execution_context=execution_context)
         captured = []
 
-        async def capture_instruction(self, direction, placeholders, digest_text, recipient, deps):
+        async def capture_instruction(self, direction, placeholders, digest_text, recipient, deps, *, on_text=None):
             captured.append((direction, digest_text, recipient, deps.author_lens.recipient_entity_id))
             return "从自己可执行的意图行动。"
 

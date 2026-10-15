@@ -1,6 +1,6 @@
 # 02 · 实时连接契约（WebSocket）
 
-本页于 2026-10-14 对齐 `fireside_server/realtime.py`、`realtime_protocol.py`、`broadcaster.py`、`frame_mapping.py`、`authoring_replies.py`（2026-10-15 补 `turn_drafts.py`）与前端 `@fireside/api-client` 的 `realtime.ts` / `authoring.ts`、`web/src/shared/api/realtime.ts` / `streamCache.ts`。先列实际传输与恢复行为，再保留尚未完成的契约目标。原先的三条 SSE（剧本流、世界流、创作助手的 POST 流）已由这一条连接取代（D-067）。
+本页于 2026-10-14 对齐 `fireside_server/realtime.py`、`realtime_protocol.py`、`broadcaster.py`、`frame_mapping.py`、`authoring_replies.py`（2026-10-15 补 `block_drafts.py`）与前端 `@fireside/api-client` 的 `realtime.ts` / `authoring.ts`、`web/src/shared/api/realtime.ts` / `streamCache.ts`。先列实际传输与恢复行为，再保留尚未完成的契约目标。原先的三条 SSE（剧本流、世界流、创作助手的 POST 流）已由这一条连接取代（D-067）。
 
 ## 连接
 
@@ -63,7 +63,7 @@
 | `run.awaiting_human` | `{seat_id, options}` | 轮到人类席位；channel | 仅该席位或作者 |
 | `run.succeeded` / `run.failed` / `run.cancelled` | `Run`（failed 可含 `error`）；查不到时 `{id}` | channel | 收；移除 `plan`、`usage` |
 | `event.appended` | `Event` DTO | 事件写入；channel | 仅订阅席位在 `audience_seat_ids` 中；作者全收 |
-| `turn.draft` | `{turn_id, seat_id, sub_channel_id, speech, action}`：累计全文；**不进续传缓冲、没有 id** | 演员回合进行中；channel，外层带 `act_id` `run_id` | 与这一回合将落库的台词相同的受众；作者全收。见 §回合草稿 |
+| `block.draft` | `{unit_id, block_id, kind, author, recipient_seat_id, sub_channel_id, sub_kind, text}`：一块的累计全文；**不进续传缓冲、没有 id** | 模型正在写稿纸块（演员的念头、台词、动作，旁白，幕前指令）；channel，外层带 `act_id` `run_id` | 与这一块落库后的事件相同的受众；作者全收。见 §块草稿 |
 | `subchannel.opened` | `SubChannel`，不含事件 | channel | 成员或作者 |
 | `subchannel.closed` | `{sub_channel, summary_event}` | channel | 成员或摘要受众；非成员收到的 `sub_channel=null` |
 | `summary.ready` | `Summary`（记录不存在时 null） | channel | 不收 |
@@ -86,14 +86,20 @@
 
 `usage.updated` 当前使用节流：窗口内后续通知可能被跳过，不累计被跳过调用的金额，也没有窗口结束后的补发。消费者必须重新查询账本，不能把推送的 `cost_usd_micros` 逐条相加当作准确累计费用。世界级媒体用量也没有通过此 channel 通知完整覆盖。
 
-## 回合草稿
+## 块草稿
 
-演员回合进行中，模型写到哪里，稿纸就显示到哪里（D-070）。引擎的累计输出投影成台词与动作（`speech` / `action`，**累计全文，不是增量**），以 `turn.draft` 发到剧本话题：
+模型写到哪里，稿纸就显示到哪里（D-070）。每个由模型写、落库后成为一条事件的稿纸块，在写的过程中以 `block.draft` 发到剧本话题，载荷是**这一块的累计全文，不是增量**：
 
-- **受众**：调模型之前按这一回合将要落下的台词计算（与 `append_event` 同一条规则），作者全收；私下场次里只有成员看得到。内心独白不出草稿，落库后照常按受众推送。
-- **不是事实**：草稿只供显示，不落库、不进续传缓冲、不进任何角色的上下文；回合以完整验证后的输出为准（重试时草稿会变短再长回来）。断线期间漏掉的帧不补发，下一帧本身就是全文；回合结束后才连上的看不到草稿，只看到落库的事件。
-- **节奏**：同一回合两帧至少隔 `server.realtime.draft_interval_s`（缺省 0.06 秒），压着的那段由定时器补发；模型返回后、写事务之前发出最后一段。所以同一回合的草稿总排在它的 `event.appended` 之前。
-- **客户端**：一个 run 同时只显示一个回合（新回合的草稿替换旧的）；这一席位在这个 run 里的台词或动作 `event.appended` 到达即移除，之后同一 `turn_id` 的迟到帧忽略；run 结束（成败、取消）、弃稿、`resync` 时清空。
+| 来源 | `unit_id`（一次模型调用） | `block_id` / `kind` | 受众 |
+|---|---|---|---|
+| 演员回合 | 一个回合 | `inner:0`、`inner:1`…（`inner_monologue`，含每回合先想的一次与回合中经工具想的）、`speech`、`action` | 念头只给本席位；台词与动作给落库后同样的受众（主公屏为登记在场者 ∪ 驱动席，私下场次为成员） |
+| 旁白 | 一段旁白 | `narration` | 主公屏 |
+| 幕前指令 | 写给一个席位的一条 | `direction_note`，`recipient_seat_id` 为收令者，`sub_kind=director`（子场次可能还没开出来，`sub_channel_id` 为 null） | {驱动席, 收令者} |
+
+- **受众**：调模型之前按这一块将要落下的事件计算（与 `append_event` 同一条规则，INV-1），作者全收。`author` 为 `{seat_id}` 或 `{role: "driver"}`。
+- **不是事实**：草稿只供显示，不落库、不进续传缓冲、不进任何角色的上下文；结果以完整验证后的输出为准（重试时草稿会变短再长回来）。断线期间漏掉的帧不补发，下一帧本身就是全文；一组写完后才连上的看不到草稿，只看到落库的事件。
+- **节奏**：同一块两帧至少隔 `server.realtime.draft_interval_s`（缺省 0.06 秒），压着的那段由定时器补发；模型返回后、写事务之前发出这一组每块的最后一段。所以同一组的草稿总排在它的 `event.appended` 之前。
+- **客户端**：一个 run 同时只显示一组（新一组的块替换这个 run 的旧组，同一块原位更新）。这一组的事件落库即整组移除——演员块看同 run、同作者席位的念头、台词或动作；旁白与幕前指令看同 run、驱动席写的同 kind 事件；之后同一 `unit_id` 的迟到帧忽略。run 结束（成败、取消）、弃稿、`resync` 时清空。稿纸的显示方式见 [12](../20-frontend/12-story-shell-and-stage.md) §4.3。
 
 ## 创作助手回复
 
@@ -141,8 +147,8 @@
 
 | 事件 | 当前失效 / 补丁 |
 |---|---|
-| `event.appended` | 补丁已加载的 `screen(channel, branch, asSeat)`；没有命中可插入快照时失效 screen；失效 eventGraph，request 另失效 requests；台词或动作移除同 run 同席位的回合草稿 |
-| `turn.draft` | 写本地派生的 `liveTurns(channel, asSeat)`（每个 run 一条，按 `turn_id` 原位更新）；终态 run 与已落库回合的帧忽略。稿纸在对应幕末尾显示带光标的进行中台词 |
+| `event.appended` | 补丁已加载的 `screen(channel, branch, asSeat)`；没有命中可插入快照时失效 screen；失效 eventGraph，request 另失效 requests；移除写出这条事件的那一组块草稿；记为「新到」（首次出现时接着草稿铺开或淡入） |
+| `block.draft` | 写本地派生的 `liveBlocks(channel, asSeat)`（每个 run 一组，同一块原位更新）；终态 run 与已落库组的帧忽略。稿纸在对应位置逐字铺开正在写的块 |
 | `run.*` | 生命周期尝试合并 `act(id).runs`，缺 id/status 时失效；终态另失效 act 与 eventGraph；progress / awaiting 写独立状态缓存，并受 run 终态与同幕当前 run 身份检查约束 |
 | `summary.ready` `candidate.decided` `conflict.resolved` `reminder.raised` | 失效 act 与 conflicts |
 | `subchannel.opened` / `subchannel.closed` | 失效 act、subChannel；closed 的摘要可补入 screen，并失效 eventGraph |

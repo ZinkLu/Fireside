@@ -33,6 +33,7 @@ from typing import Any
 
 from fireside_llm import Gateway
 from fireside_llm._pai import Metering, ensure_outside_write_transaction
+from fireside_llm.streaming import forward_output
 from pydantic import BaseModel
 from pydantic_ai import Agent, RunContext, Tool, capture_run_messages
 from pydantic_ai.capabilities import AbstractCapability
@@ -41,13 +42,7 @@ from pydantic_ai.messages import (
     ModelMessage,
     ModelMessagesTypeAdapter,
     ModelResponse,
-    PartDeltaEvent,
-    PartStartEvent,
-    TextPart,
-    TextPartDelta,
     ThinkingPart,
-    ToolCallPart,
-    ToolCallPartDelta,
 )
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai.workspaces import LocalWorkspaceBackend
@@ -264,28 +259,8 @@ class PydanticAiLoop:
 
 
 async def _stream_output(request: LoopRequest[Any], events: AsyncIterable[AgentStreamEvent]) -> None:
-    parts: dict[int, TextPart | ToolCallPart] = {}
-    async for event in events:
-        request.deps.check_cancel()
-        if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart | ToolCallPart):
-            parts[event.index] = event.part
-        elif isinstance(event, PartDeltaEvent) and event.index in parts:
-            part = parts[event.index]
-            if isinstance(event.delta, TextPartDelta) and isinstance(part, TextPart):
-                parts[event.index] = event.delta.apply(part)
-            elif isinstance(event.delta, ToolCallPartDelta) and isinstance(part, ToolCallPart):
-                updated = event.delta.apply(part)
-                if isinstance(updated, ToolCallPart):
-                    parts[event.index] = updated
-        else:
-            continue
-        part = parts[event.index]
-        if request.on_output is not None:
-            if isinstance(part, TextPart):
-                request.on_output(part.content)
-            elif part.tool_name == "final_result":
-                # args_as_json_str 会把未闭合 JSON 包成 INVALID_JSON；增量必须保留原始字符串。
-                request.on_output(part.args if isinstance(part.args, str) else part.args_as_json_str())
+    if request.on_output is not None:
+        await forward_output(events, request.on_output, check=request.deps.check_cancel)
 
 
 __all__ = [

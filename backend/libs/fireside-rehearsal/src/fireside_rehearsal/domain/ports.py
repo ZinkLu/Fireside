@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, override
 
@@ -43,34 +43,49 @@ class ActorAgent(Protocol):
 
 
 @dataclass(frozen=True, kw_only=True)
-class LiveTurn:
-    """一个进行中的演员回合。受众按这一回合将要落下的台词计算（与落库后的事件相同，INV-1）。"""
+class LiveBlock:
+    """一个正在由模型写出的稿纸块，落库后就是一条事件（07-rehearsal.md §4.3，D-070）。
 
-    turn_id: str  # 回合标识：同一 run 里每回合不同；客户端据此替换同一回合的草稿
+    受众在调模型之前按它落库后的事件计算（与 ``append_event`` 同一条规则，INV-1）。
+    """
+
+    unit_id: str  # 一次模型调用产出的一组块：一个演员回合、一段旁白或一条幕前指令
+    block_id: str  # 组内位置：inner:0、inner:1…、speech、action、narration、direction_note
+    kind: str  # 落库后的事件 kind
     channel_id: ChannelId
     act_id: ActId
     run_id: RunId
-    seat_id: SeatId
-    sub_channel_id: SubChannelId | None
+    author_seat_id: SeatId | None  # None = 驱动席（旁白、幕前指令）
+    recipient_seat_id: SeatId | None = None  # 幕前指令写给谁
+    sub_channel_id: SubChannelId | None = None
+    sub_kind: str | None = None  # 还没开出来的子场次的种类（幕前指令为 director）
     audience_seat_ids: tuple[SeatId, ...]
 
 
-class TurnDraftSink(Protocol):
-    """回合进行中的累计台词与动作（07-rehearsal.md §4.3）：组合根绑到实时推送。
+class BlockDraftSink(Protocol):
+    """模型边写边显示的稿纸块：组合根绑到实时推送。
 
     只供显示——不落库、不进续传缓冲、不进任何角色的上下文。两个方法都在事件循环线程上同步调用，不得阻塞。
     """
 
-    def update(self, turn: LiveTurn, draft: TurnDraft) -> None: ...
+    def update(self, block: LiveBlock, text: str) -> None:
+        """这一块已经写出的全文（累计，不是增量）。"""
+        ...
 
-    def end(self, turn: LiveTurn) -> None:
-        """模型这一回合已经返回（成败都调，在写事务之前）：压着的最后一段立即发出，此后这一回合不再有草稿。"""
+    def end(self, unit_id: str) -> None:
+        """这次模型调用已经返回（成败都调，在写事务之前）：压着的最后一段立即发出，此后这一组不再有草稿。"""
         ...
 
 
 class DirectorAgent(Protocol):
     async def instruct(
-        self, direction: Direction, digest: StateDigest, seat: SeatInfo, attribution: CallContext
+        self,
+        direction: Direction,
+        digest: StateDigest,
+        seat: SeatInfo,
+        attribution: CallContext,
+        *,
+        on_draft: Callable[[str], None] | None = None,
     ) -> str: ...
     async def pick_next(
         self, digest: StateDigest, candidates: Sequence[SeatInfo], attribution: CallContext
@@ -78,7 +93,15 @@ class DirectorAgent(Protocol):
 
 
 class NarratorAgent(Protocol):
-    async def narrate(self, kind: str, source_text: str, digest: StateDigest, attribution: CallContext) -> str: ...
+    async def narrate(
+        self,
+        kind: str,
+        source_text: str,
+        digest: StateDigest,
+        attribution: CallContext,
+        *,
+        on_draft: Callable[[str], None] | None = None,
+    ) -> str: ...
 
 
 class SummaryAgent(Protocol):
@@ -190,8 +213,9 @@ __all__ = [
     "AdvanceTaskRepository",
     "DirectionAssistant",
     "DirectorAgent",
+    "BlockDraftSink",
     "DriverAgent",
-    "LiveTurn",
+    "LiveBlock",
     "NarratorAgent",
     "PostSummaryHook",
     "RehearsalRepos",
@@ -201,7 +225,6 @@ __all__ = [
     "StateDigest",
     "SummaryAgent",
     "TurnDraft",
-    "TurnDraftSink",
     "TurnHints",
     "TurnResult",
 ]

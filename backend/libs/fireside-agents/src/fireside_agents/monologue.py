@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from fireside_llm import CallContext, Gateway, Message
@@ -96,13 +97,23 @@ class InnerVoice:
         )
         return [Message("system", system), Message("user", user)]
 
-    async def aspeak(self, profile: AgentProfile, ic: InnerContext, about: str, ctx: CallContext) -> str:
+    async def aspeak(
+        self,
+        profile: AgentProfile,
+        ic: InnerContext,
+        about: str,
+        ctx: CallContext,
+        *,
+        on_output: Callable[[str], None] | None = None,
+    ) -> str:
+        """想一次。``on_output`` 收到这次调用的累计输出（``InnerMonologueOut`` 的 JSON），供回合草稿显示。"""
         out, _ = await self.gateway.call(
             PURPOSE,
             self._messages(profile, ic, about),
             ctx=ctx,
             output_schema=_bounded_inner_output(profile.monologue.max_chars),
             temperature=self.config.monologue_temperature,
+            on_output=on_output,
         )
         text = out.text or "……"
         logger.info("inner monologue seat=%s about=%r chars=%d", ctx.seat_id, about[:40], len(text))
