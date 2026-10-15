@@ -40,6 +40,9 @@ class RealtimeConfig(BaseModel):
     heartbeat_s: float = 20
     queue_max: int = Field(default=256, description="单条连接待发帧的上限；超出即断开，由客户端带游标重连")
     usage_coalesce_s: float = 1.0
+    draft_interval_s: float = Field(
+        default=0.06, ge=0, description="演员回合进行中的台词（turn.draft）同一回合两帧的最短间隔；0 = 每段都发"
+    )
     auth_timeout_s: float = Field(default=10, description="连接建立后多久内必须发来认证消息")
     max_subscriptions: int = Field(default=32, description="单条连接最多同时订阅的话题数")
     allowed_origins: list[str] = Field(

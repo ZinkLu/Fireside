@@ -254,6 +254,10 @@ class DriverAgent(Protocol):
     def propose_direction(self, kind: Literal['destination','obstacle'], digest: StateDigest) -> Direction: ...
 class TurnPolicy(Protocol):
     def next_seat(self, phase: Phase, cursor: Cursor, digest_or_none) -> SeatId | None: ...
+class TurnDraftSink(Protocol):                     # D-070：回合进行中的台词，组合根绑到实时推送
+    def update(self, turn: LiveTurn, draft: TurnDraft) -> None: ...   # 累计全文；在事件循环线程上同步调用
+    def end(self, turn: LiveTurn) -> None: ...                         # 模型返回后（成败都调）、写事务之前
+    # LiveTurn{turn_id, channel_id, act_id, run_id, seat_id, sub_channel_id, audience_seat_ids}
 ```
 
 ### 3.3 提供（application 用例）
@@ -363,7 +367,9 @@ execute(run):
         effective = AgentHost.effective(channel, 'actor', seat)
         model = AgentHost.context_model(effective, 'actor_turn', ctx, key_act=record.is_key_act)   # §4.5
         hctx = memory.hydrate(seat, act, upto_seq=channel.max_seq(act), budget(model), attribution+{seat})
-        out = ActorAgent.take_turn(hctx, scope=phase.scope, hints)       # 模型调用在写事务外
+        live = LiveTurn(run, seat, scope, audience=channel.audience_of('speech', scope, seat))   # 与落库台词同一受众
+        out = ActorAgent.take_turn(hctx, scope=phase.scope, hints{on_draft: TurnDraftSink.update(live, ·)})   # 模型调用在写事务外
+        finally: TurnDraftSink.end(live)                               # 写事务之前收尾，草稿不会排在事件之后
         tx (本回合短写事务):
             for (kind, text) in [('speech', out.speech), ('action', out.action)] if text:
                 channel.append_event(act, scope_sub_id(phase), kind, {seat_id: seat}, {text, structured: out.structured}, run_id)
@@ -399,6 +405,7 @@ rollback(run, code):
 要点：
 - **每回合一事务**：崩溃最多丢一回合，且恢复时按 `run_id` 整体回滚（`store`）。
 - **每回合重新 hydrate**（INV-2）；`upto_seq` 取当前幕最大 seq，保证角色看见本幕此前所有可见事件。
+- **回合草稿（D-070）**：演员回合进行中，引擎的累计输出经 `TurnHints.on_draft` 投影成台词与动作（`TurnDraft`，累计全文），交给 `TurnDraftSink`。受众在调模型之前按这一回合将要落下的台词计算（`ChannelEventService.audience_of`，与 `append_event` 同一条规则，INV-1）；内心独白不出草稿。草稿只供显示：不落库、不进续传缓冲、不进任何角色的上下文，回合结果仍以完整验证后的 `TurnOutput` 为准；回合失败或 run 回滚时草稿随之作废。`end` 在模型返回后、写事务之前调用，所以同一回合的草稿总排在它落库的事件之前。服务端实现见 [15](15-server.md) §4.7 与 [02-realtime](../30-contracts/02-realtime.md) §回合草稿。
 - 驱动席在 run 期间 `Narrate` 写入的事件带该 `run_id`，因此回滚语义是"回到开跑前"（AC-FE-STAGE-08 的文案依据）。
 - `TurnPolicy.round_robin`：按 `phase.seat_order` 顺序，一轮每席位一次。`director_picks`：每次由 `DirectorAgent.pick_next` 在未发言者中挑，一轮内每席位至多一次；总回合数 ≤ rounds × |seats|。
 

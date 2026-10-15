@@ -80,6 +80,7 @@ from fireside_rehearsal.domain.ports import (
     ActRecordRepository,
     AdvanceTaskRepository,
     DirectorAgent,
+    LiveTurn,
     NarratorAgent,
     PostSummaryHook,
     RunRepository,
@@ -87,6 +88,7 @@ from fireside_rehearsal.domain.ports import (
     SeatInfo,
     StateDigest,
     SummaryAgent,
+    TurnDraftSink,
     TurnHints,
     TurnResult,
 )
@@ -502,6 +504,7 @@ class RunExecutor(BaseService):
     retrieval: Retrieval
     on_summary: PostSummaryHook
     actor: ActorAgent
+    turn_drafts: TurnDraftSink
     director: DirectorAgent
     narrator: NarratorAgent
     summarizer: SummaryAgent
@@ -949,6 +952,23 @@ class RunExecutor(BaseService):
             others = [ld.infos[s].name for s in phase.seat_order if s != seat_id and s in ld.infos]
             scope_label = f"与{'、'.join(others)}的私下谈话中"
         info = ld.infos[seat_id]
+        sub_id = None if phase.scope == "main" else phase.scope
+        live = LiveTurn(
+            turn_id=f"{run.id}:{pi}:{rnd}:{seat_id}{':after-check' if after_check else ''}",
+            channel_id=run.channel_id,
+            act_id=run.act_id,
+            run_id=run.id,
+            seat_id=seat_id,
+            sub_channel_id=sub_id,
+            audience_seat_ids=await self.channel_event_service.audience_of(
+                self.cast_provider,
+                channel_id=run.channel_id,
+                act_id=run.act_id,
+                kind="speech",
+                author_seat_id=seat_id,
+                sub_channel_id=sub_id,
+            ),
+        )
         lens = RepoSeatLens(
             acts=self.acts,
             entities=self.entities,
@@ -978,14 +998,17 @@ class RunExecutor(BaseService):
             present=present,
             entity_index=ents,
             lens=lens,
+            on_draft=lambda draft: self.turn_drafts.update(live, draft),
         )
         self.coordinator.check(run.id)
-        out: TurnResult = await self.actor.take_turn(hctx, ld.infos[seat_id], hints, ctx)
+        try:
+            out: TurnResult = await self.actor.take_turn(hctx, ld.infos[seat_id], hints, ctx)
+        finally:
+            self.turn_drafts.end(live)  # 写事务之前：草稿不会排在落库的事件之后
         self.coordinator.check(run.id)
         structured = await self._valid_triple(out.structured, ld.channel.world_id)
         check_result = False
         async with self.transaction():
-            sub_id = None if phase.scope == "main" else phase.scope
             # 先写念头、再写言行（20-agents.md §4.2）；念头的受众只有本席位
             for thought in out.inner_monologues:
                 if thought.strip():

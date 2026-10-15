@@ -143,7 +143,7 @@ AgentInstance                         # 一次性对象：每次调用前由 hos
 | 契约件 | 含义 |
 |---|---|
 | `AgentLoop`（Protocol） | `name: str`；`tool_names: ToolNames`（规范名 ↔ 模型看到的名字，提示词里提到工具名时用 `visible()` 渲染）；`async run(request, capture) -> LoopResult`。成功返回 `LoopResult` 并把同一组观察值留在 `capture` 上；失败**原样上抛**（不包装、不覆盖原异常），抛出前把已观察到的值尽量填进 `capture`（trace 成败都写）。取消检查在每次模型请求前、每次工具执行前触发；工具全部只读；写事务里不得跑 loop |
-| `LoopRequest[OutT]` | 一次调用的全部输入：`purpose`（记账）、`name`、`prompt`、`instructions`（最终系统指令）、`output_type`（pydantic 输出模型）、`tools`（中立工具目录，§4）、`harness`（能力开关，各 harness 自行取用、不认识的项忽略）、`ctx`（模型覆盖已解析的调用上下文）、`deps`、`max_tool_calls`、`max_tokens`、`on_output`（累计结构化输出的回调，只观察）、`on_tool_status`（工具调用开始时的状态文字，由工具宿主发出，供创作助手展示进度） |
+| `LoopRequest[OutT]` | 一次调用的全部输入：`purpose`（记账）、`name`、`prompt`、`instructions`（最终系统指令）、`output_type`（pydantic 输出模型）、`tools`（中立工具目录，§4）、`harness`（能力开关，各 harness 自行取用、不认识的项忽略）、`ctx`（模型覆盖已解析的调用上下文）、`deps`、`max_tool_calls`、`max_tokens`、`on_output`（累计结构化输出的回调，只观察；创作助手投影 `answer`，演员回合经 `TurnHints.on_draft` 投影台词与动作，D-070）、`on_tool_status`（工具调用开始时的状态文字，由工具宿主发出，供创作助手展示进度） |
 | `LoopResult[OutT]` | 成功路径的返回：`output`（结构化输出）、`requests`（模型响应数）、`usage`（tokens / 费用）、`messages_json`（转录，格式归 harness 所有，trace 只存不解析） |
 | `LoopCapture` | 失败路径的部分观察：`requests` / `usage` / `messages_json`，实例据此写失败 trace |
 | `LoopTool` | 中立工具：名字（`^[a-z][a-z0-9_]{0,39}$`，导入期自检）、描述（docstring 单一来源）、参数 JSON Schema、`async (deps, 参数…) -> 文本或若干行` 的函数、可选的状态文字 `status`；角色工具由 `TOOL_LIBRARY` / `build_loop_tools` 提供，创作工具由 `fireside_authoring` 现场生成 |

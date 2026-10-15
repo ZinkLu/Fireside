@@ -16,18 +16,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
+from fireside_agents.outputs import parse_partial
 from fireside_authoring.domain.model import AuthoringMode, MessageResult
 from fireside_kernel.errors import DomainError, ErrorCode, PreconditionFailed, ValidationError
 from fireside_kernel.ids import AuthoringSessionId, EntityId
 from fireside_store import close_current_session, transaction_scope
 from pydantic import BaseModel, Field, TypeAdapter
-from pydantic import ValidationError as PydanticValidationError
 
 from fireside_server.broadcaster import AUTHOR_ONLY, Broadcaster, Topic
 
@@ -119,15 +118,8 @@ class ReplyStream:
         self.status_message = ""
 
     def output(self, text: str) -> None:
-        if text.lstrip().startswith("```"):
-            text = text[text.find("{") :]
-        # 部分提供方用 \\uXXXX 返回中文；一帧可能停在转义中间，只暂缓那个未完整的字符。
-        match = re.search(r"(?<!\\)(?:\\\\)*\\(?:u[0-9a-fA-F]{0,3})?$", text)
-        if match is not None:
-            text = text[: text.rfind("\\")]
-        try:
-            partial = TypeAdapter(_PartialAnswer).validate_json(text, experimental_allow_partial="trailing-strings")
-        except PydanticValidationError:
+        partial = parse_partial(text, _PartialAnswer)
+        if partial is None:
             return
         if partial.answer and partial.answer != self.answer:
             self.answer = partial.answer

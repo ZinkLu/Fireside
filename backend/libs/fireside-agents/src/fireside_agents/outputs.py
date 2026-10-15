@@ -6,7 +6,8 @@ import re
 from typing import Any, Literal, Self
 
 from fireside_kernel.ids import EventId, SeatId
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, TypeAdapter, model_validator
+from pydantic import ValidationError as PydanticValidationError
 
 PREDICATE_HINT = (
     "可用的关系词：located_in(位于) status_is(状态是) owns(拥有) related_to(关系是) knows(知道) believes(以为) "
@@ -172,6 +173,39 @@ class DirectionOut(BaseModel):
     granularity: Literal["intent", "scene"] = "intent"
 
 
+class TurnDraftOut(BaseModel):
+    """演员回合写到一半的输出：只投影台词与动作（实时显示用），其余字段等完整输出验证后再用。"""
+
+    speech: str | None = None
+    action: str | None = None
+
+
+# 停在转义中间的结尾（单个反斜杠，或 \u 后不足四位）：只暂缓那个未完整的字符。
+_DANGLING_ESCAPE = re.compile(r"(?<!\\)(?:\\\\)*\\(?:u[0-9a-fA-F]{0,3})?$")
+_PARTIAL_ADAPTERS: dict[type[BaseModel], TypeAdapter[Any]] = {}
+
+
+def parse_partial[M: BaseModel](text: str, model: type[M]) -> M | None:
+    """模型还没写完的结构化输出（累计文本）→ 已经写出的那部分；还不成形时返回 None。
+
+    部分提供方先包一层 ```json 围栏；也有的用 \\uXXXX 返回中文，一段累计文本可能停在转义中间。
+    只读字符串字段的前缀，不做业务校验：结果只能用于显示。
+    """
+    if text.lstrip().startswith("```"):
+        text = text[text.find("{") :]
+    match = _DANGLING_ESCAPE.search(text)
+    if match is not None:
+        text = text[: text.rfind("\\")]
+    adapter = _PARTIAL_ADAPTERS.get(model)
+    if adapter is None:
+        adapter = _PARTIAL_ADAPTERS[model] = TypeAdapter(model)
+    try:
+        parsed = adapter.validate_json(text, experimental_allow_partial="trailing-strings")
+    except PydanticValidationError:
+        return None
+    return parsed if isinstance(parsed, model) else None
+
+
 def triple_dict(t: TripleOut | None) -> dict[str, Any] | None:  # Triple.from_dict 的 JSON 形状
     """``TripleOut`` → ``Triple.from_dict`` 接受的字典；宾语缺失时返回 None。"""
     if t is None:
@@ -201,6 +235,8 @@ __all__ = [
     "SuggestionsOut",
     "SummaryOut",
     "TripleOut",
+    "TurnDraftOut",
     "TurnOutput",
+    "parse_partial",
     "triple_dict",
 ]

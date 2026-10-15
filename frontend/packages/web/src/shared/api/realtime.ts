@@ -5,7 +5,7 @@ import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react
 import { useEffect, useRef, useState } from "react";
 import { useClient } from "./client";
 import { useRealtime } from "./connection";
-import { qk } from "./qk";
+import { qk, type LiveTurnState } from "./qk";
 
 import { applyStreamBatch, applyStreamEvent as bindEvent, clearStreamScope, replayRecent as replay, type BinderCallbacks } from "./streamCache";
 export type { BinderCallbacks } from "./streamCache";
@@ -64,6 +64,8 @@ export function useChannelStream(channelId: string, asSeat: AsSeat, cb: BinderCa
       if (frame) clearTimeout(frame);
       pending = [];
       clearStreamScope(channelId, asSeat);
+      // 进行中的台词只在订阅期间有效：离开或换视角后，回来时等下一帧补齐
+      if (qc.getQueryData<LiveTurnState[]>(qk.liveTurns(channelId, asSeat))?.length) qc.setQueryData(qk.liveTurns(channelId, asSeat), []);
     };
   }, [rt, client, channelId, asSeat, qc]);
   return state;

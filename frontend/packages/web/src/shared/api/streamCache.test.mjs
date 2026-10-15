@@ -140,3 +140,34 @@ test("voice status pushes invalidate the channel's voice lines instead of pollin
   assert.equal(client.getQueryState([...qk.voiceLines("other"), "author", "act", "rev"]).isInvalidated, false);
   client.clear();
 });
+
+const draft = (turn, speech, run = "r1", seat = "seat-a") => event("turn.draft", { turn_id: turn, seat_id: seat, sub_channel_id: null, speech, action: "" }, run);
+const spoken = (run = "r1", seat = "seat-a", kind = "speech") => event("event.appended", { id: `ev-${run}-${seat}-${kind}`, act_id: "act", run_id: run, seq: 1, kind, author: { seat_id: seat }, content: { text: "台词" } }, run);
+const live = (client, seat = "author") => client.getQueryData(qk.liveTurns("ch", seat)) ?? [];
+test("turn drafts grow in place and give way to the landed events", () => {
+  const client = qc(); client.setQueryData(qk.screen("ch", "b", "author"), screen());
+  apply(client, draft("t1", "你先")); apply(client, draft("t1", "你先说吧"));
+  assert.deepEqual(live(client).map((turn) => [turn.turnId, turn.speech, turn.seatId, turn.actId]), [["t1", "你先说吧", "seat-a", "act"]]);
+  applyStreamBatch(client, "ch", "author", [spoken()], {}, ops);
+  assert.deepEqual(live(client), []);
+  apply(client, draft("t1", "你先说吧。"));
+  assert.deepEqual(live(client), [], "a late frame of a landed turn stays gone"); client.clear();
+});
+test("a run keeps one live turn; inner thoughts do not settle it; the run's end clears it", () => {
+  const client = qc(); client.setQueryData(qk.screen("ch", "b", "author"), screen());
+  apply(client, draft("t1", "第一句")); apply(client, draft("t2", "第二句", "r1", "seat-b"));
+  assert.deepEqual(live(client).map((turn) => turn.turnId), ["t2"]);
+  applyStreamBatch(client, "ch", "author", [spoken("r1", "seat-b", "inner_monologue")], {}, ops);
+  assert.deepEqual(live(client).map((turn) => turn.turnId), ["t2"]);
+  apply(client, event("run.cancelled", { id: "r1", act_id: "act", status: "cancelled" }));
+  assert.deepEqual(live(client), []);
+  apply(client, draft("t3", "迟到的一帧"));
+  assert.deepEqual(live(client), [], "a terminal run accepts no drafts"); client.clear();
+});
+test("resync drops drafts and each viewer keeps its own", () => {
+  const client = qc();
+  apply(client, draft("t1", "作者看到")); apply(client, draft("t1", "席位看到"), "seat");
+  assert.equal(live(client, "seat")[0].speech, "席位看到");
+  apply(client, { type: "stream.resync", data: { reason: "evicted" } });
+  assert.deepEqual(live(client), []); assert.equal(live(client, "seat").length, 1); client.clear();
+});

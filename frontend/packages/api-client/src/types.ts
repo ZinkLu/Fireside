@@ -1201,6 +1201,7 @@ export type StreamEvent =
   | { type: "run.progress"; data: Envelope<{ cursor: unknown; phase_scope: string; round: number; seat_id: SeatId | null }> }
   | { type: "run.awaiting_human"; data: Envelope<{ seat_id: SeatId; options: ("skip" | "let_agent")[] }> }
   | { type: "event.appended"; data: Envelope<Event> }
+  | { type: "turn.draft"; data: Envelope<TurnDraft> }
   | { type: "subchannel.opened"; data: Envelope<SubChannel> }
   | { type: "subchannel.closed"; data: Envelope<{ sub_channel?: SubChannel; summary_event?: Event | null }> }
   | { type: "summary.ready"; data: Envelope<Summary> }
@@ -1214,6 +1215,15 @@ export type StreamEvent =
   | { type: "generation.progress" | "generation.succeeded" | "generation.failed" | "generation.cancelled"; data: Envelope<Record<string, unknown>> }
   | { type: "voice.changed"; data: Envelope<{ event_ids: EventId[] }> }
   | StreamResync;
+
+/** 演员回合进行中已经写出的台词与动作（累计全文，不是增量）；只供显示，落库的事件到达后作废。 */
+export interface TurnDraft {
+  turn_id: string;
+  seat_id: SeatId;
+  sub_channel_id: SubChannelId | null;
+  speech: string;
+  action: string;
+}
 
 /** 游标已不在服务端缓冲里（过期或重启）：客户端合成的事件，收到后须重新读取。 */
 export interface StreamResync { type: "stream.resync"; data: { reason: "evicted" | "restarted" } & Partial<Envelope<never>> }

@@ -5,7 +5,7 @@ import type {
 import { actDepthLabel } from "@fireside/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useClient } from "../shared/api/client";
-import { qk, type AwaitingState, type RunProgressState } from "../shared/api/qk";
+import { qk, type AwaitingState, type LiveTurnState, type RunProgressState } from "../shared/api/qk";
 import { useChannelScope } from "../shared/view/channelScope";
 
 export function useMe() {
@@ -132,6 +132,12 @@ export function useAwaiting() {
 export function useRunProgress() {
   const { channelId, asSeat } = useChannelScope();
   return useQuery<RunProgressState | null>({ queryKey: qk.runProgress(channelId, asSeat), queryFn: () => null, staleTime: Infinity, gcTime: Infinity });
+}
+
+/** 进行中的演员回合（turn.draft 派生）：已经写出的台词与动作。 */
+export function useLiveTurns() {
+  const { channelId, asSeat } = useChannelScope();
+  return useQuery<LiveTurnState[]>({ queryKey: qk.liveTurns(channelId, asSeat), queryFn: () => [], staleTime: Infinity, gcTime: Infinity });
 }
 
 export function useAnnotations(channelId: string, enabled: boolean) {

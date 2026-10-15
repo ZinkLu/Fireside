@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Generic, TypeVar
@@ -73,7 +74,12 @@ class AgentInstance:
 
     # ------------------------------------------------------------ 运行
     def _request(
-        self, prompt: str, base_instructions: str, output_type: type[OutT], deps: TurnDeps
+        self,
+        prompt: str,
+        base_instructions: str,
+        output_type: type[OutT],
+        deps: TurnDeps,
+        on_output: Callable[[str], None] | None = None,
     ) -> LoopRequest[OutT]:
         return LoopRequest(
             purpose=self.purpose,
@@ -86,11 +92,19 @@ class AgentInstance:
             ctx=self.call_context(deps.ctx),
             deps=deps,
             max_tool_calls=self.profile.max_tool_calls,
+            on_output=on_output,
         )
 
     async def run(
-        self, *, prompt: str, base_instructions: str, output_type: type[OutT], deps: TurnDeps
+        self,
+        *,
+        prompt: str,
+        base_instructions: str,
+        output_type: type[OutT],
+        deps: TurnDeps,
+        on_output: Callable[[str], None] | None = None,
     ) -> InstanceResult[OutT]:
+        """跑一次 loop 并写 trace。``on_output`` 收到当前模型响应的累计输出（只观察，见 ``LoopRequest``）。"""
         started = self._now()
         capture = LoopCapture()
         result: LoopResult[OutT] | None = None
@@ -98,7 +112,9 @@ class AgentInstance:
         outcome = "failed"
         error: str | None = None
         try:
-            result = await self.loop.run(self._request(prompt, base_instructions, output_type, deps), capture)
+            result = await self.loop.run(
+                self._request(prompt, base_instructions, output_type, deps, on_output), capture
+            )
             output = result.output
             outcome = "ok"
         except DomainError as exc:

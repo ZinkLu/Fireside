@@ -21,7 +21,7 @@
 
 | 对象 | 字段 | 说明 |
 |---|---|---|
-| `ServerSettings` | `bind`(默认 `127.0.0.1`) `port`(8000) `token: str?` `static_dir` `max_upload_mb`(20，导入) `media_max_upload_mb`(50，素材；来自 `config.section("media")`) `debug` `realtime: {ring_size: 500, ring_ttl_s: 600, heartbeat_s: 20, queue_max: 256, auth_timeout_s: 10, max_subscriptions: 32, allowed_origins: []}` `tasks: {shutdown_grace_s: 5}` | 从 `config.section("server")` 构造（kernel §4.8）；`bind != loopback ∧ token is None` → 启动拒绝（AC-ACC-01） |
+| `ServerSettings` | `bind`(默认 `127.0.0.1`) `port`(8000) `token: str?` `static_dir` `max_upload_mb`(20，导入) `media_max_upload_mb`(50，素材；来自 `config.section("media")`) `debug` `realtime: {ring_size: 500, ring_ttl_s: 600, heartbeat_s: 20, queue_max: 256, auth_timeout_s: 10, max_subscriptions: 32, allowed_origins: [], draft_interval_s: 0.06}` `tasks: {shutdown_grace_s: 5}` | 从 `config.section("server")` 构造（kernel §4.8）；`bind != loopback ∧ token is None` → 启动拒绝（AC-ACC-01） |
 | `ViewContext` | `principal: Principal` `is_author: bool` `effective_seat_id: SeatId?` `effective_entity_id: EntityId?` `channel_id?` | 每请求一个；`fireside_access` 的 `ResolveView` 用例产出（见 §4.3） |
 | `Capabilities` | `can_run` `can_commit` `can_redo` `blockers: list[ErrorCode]` | 由 rehearsal 的 `ActPreconditions.check(act_id) -> list[DomainError]` 派生；**同一函数**在 `commit/runs/redo` 用例执行时抛出第一条（AC-SRV-02） |
 | `Problem` | `type` `title` `status` `detail` `code` `errors?` `trace_id` | RFC 9457；`type = "https://fireside.dev/errors/<code>"` |
@@ -187,6 +187,8 @@ Connection（一条 WebSocket）                   # realtime.py
 
 创作助手回复（`authoring_replies.ReplyRegistry`）：`authoring.send` 经 `TaskRunner` 在后台跑 `prepare_reply → 写事务 save_reply`，与连接解耦；进度帧发到 `("authoring", session_id)`，`reply.answer` 不进缓冲（`durable=False`），其余进；回复状态在内存保留 `ring_ttl_s`，供订阅快照与 `GET /authoring/sessions/{id}` 的 `latest_reply` 重读；同一个 `reply_id` 只生成一次，同一段对话同时只跑一条。
 
+回合草稿（`turn_drafts.BroadcastTurnDrafts`，D-070）：rehearsal 的 `TurnDraftSink` 绑到这里。演员回合进行中，台词与动作的累计全文直接 `emit` 到 `("channel", channel_id)`，`durable=False`（不进缓冲、没有 id），可见性 `Audience(LiveTurn.audience_seat_ids)`——与这一回合落库的台词事件相同。同一回合两帧至少隔 `realtime.draft_interval_s`（缺省 0.06 秒），压着的那段由定时器补发；`end` 立即发出最后一段。它不经领域事件与映射队列，但 `end` 在写事务之前，所以同一回合的草稿总排在它的 `event.appended` 之前。
+
 领域事件 → 帧 → 可见性（与 `02-realtime.md` 逐行对应）：
 
 | 领域事件 | 事件名 | topic | VisibilityRule / 裁剪 |
@@ -205,6 +207,7 @@ Connection（一条 WebSocket）                   # realtime.py
 | ImportProgressed | `import.progress` | world | `AuthorOnly` |
 | VoiceLinesChanged | `voice.changed` | channel | `Audience`（各记录受众的并集）；角色视图 `reducer` 只留自己在受众里的记录 id |
 | （回复后台任务直接发） | `reply.status` / `reply.answer` / `reply.complete` / `reply.error` | authoring | `AuthorOnly` |
+| （演员回合进行中直接发） | `turn.draft` | channel | `Audience(LiveTurn.audience_seat_ids)`；不进缓冲 |
 
 `filters.allows(rule, view)`：`Everyone→True`；`AuthorOnly→view.is_author`；`Audience(s)→view.is_author or view.effective_seat_id in s`；`SeatOrAuthor(x)→view.is_author or view.effective_seat_id == x`；`MembersOrAuthor(s)→同 Audience`；`Knowledge(k)→view.is_author or k.scope==common or view.effective_entity_id in k.known_by`。**这是 INV-1 在推送侧的唯一判定点**，单元测试穷举 6 规则 × 3 视图（T-SRV-05）。
 
@@ -383,6 +386,7 @@ sequenceDiagram
 | T-SRV-17 | C | schemathesis 全端点无 5xx、响应符合 schema（AC-SRV-01） |
 | T-SRV-18 | I | `GET /channels/{id}/compare` 响应头 `X-LLM-Calls: 0`（配合 AC-INS-03） |
 | T-SRV-19 | U | `operationId` 集合与 `openapi.py` 规范正则匹配；无重复 |
+| T-SRV-20 | I | 演员回合进行中收到 `turn.draft`：累计全文逐帧变长、没有续传 id，同一回合的台词事件随后到达且内容一致；同一回合按 `draft_interval_s` 节流、`end` 立即发出最后一段、受众即 `LiveTurn.audience_seat_ids`（D-070，`test_realtime.py`）；草稿受众与落库台词事件的受众相同（`fireside-rehearsal/tests/test_rehearsal.py`） |
 
 ## 本地基础设施与作品的当前装配
 

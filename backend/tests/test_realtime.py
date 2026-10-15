@@ -196,3 +196,91 @@ def test_voice_status_is_pushed_and_filtered_by_audience(client, realtime):
     }
     assert {public["id"], secret["id"]} <= author_ids
     assert public["id"] in outsider_ids and secret["id"] not in outsider_ids
+
+
+@pytest.fixture()
+def unthrottled(tmp_path, monkeypatch):
+    """回合草稿不节流（每段都发）的服务，便于逐帧断言。"""
+    monkeypatch.delenv("FIRESIDE_CONFIG", raising=False)
+    overrides = {
+        "model": "test",
+        "memory": {"prewarm": False},
+        "server": {"realtime": {"heartbeat_s": 0.2, "draft_interval_s": 0}},
+    }
+    with TestClient(create_app(load_settings([], home=tmp_path, overrides=overrides))) as c:
+        yield c
+
+
+def test_actor_lines_stream_as_drafts_before_their_events(unthrottled, connect_realtime):
+    """演员回合进行中推 turn.draft：累计全文、没有续传 id；同一回合的台词事件随后到达，内容与最后一帧一致。"""
+    sample = _install(unthrottled)
+    with connect_realtime(unthrottled) as rt:
+        assert rt.subscribe("channel", sample["channel_id"])["type"] == "subscribed"
+        unthrottled.post(f"{API}/acts/{sample['act_id']}/runs")
+        done = rt.until(lambda m: m["type"] == "event" and m["event"] in ("run.succeeded", "run.failed"), timeout=30)
+    assert done["event"] == "run.succeeded"
+    frames = rt.events()
+    drafts = [m for m in frames if m["event"] == "turn.draft"]
+    assert drafts and all("id" not in m for m in drafts)
+    first = drafts[0]["data"]
+    turn = [
+        i
+        for i, m in enumerate(frames)
+        if m["event"] == "turn.draft" and m["data"]["payload"]["turn_id"] == first["payload"]["turn_id"]
+    ]
+    texts = [frames[i]["data"]["payload"]["speech"] for i in turn]
+    assert len(texts) >= 2 and all(later.startswith(earlier) for earlier, later in zip(texts, texts[1:], strict=False))
+    assert first["run_id"] and first["act_id"] == sample["act_id"]
+    seat_id = first["payload"]["seat_id"]
+    landed = next(
+        i
+        for i, m in enumerate(frames)
+        if m["event"] == "event.appended"
+        and m["data"]["payload"]["kind"] == "speech"
+        and m["data"]["payload"]["author"].get("seat_id") == seat_id
+    )
+    assert landed > turn[-1]
+    assert frames[landed]["data"]["payload"]["content"]["text"] == texts[-1].strip()
+
+
+async def test_turn_drafts_are_paced_and_end_flushes_the_latest_text(monkeypatch):
+    """同一回合两帧至少隔 interval：中间的段合并，定时器补发最新一段；end 立即发出并忘掉这一回合。"""
+    import asyncio
+
+    from fireside_rehearsal.domain.ports import LiveTurn, TurnDraft
+    from fireside_server.broadcaster import Broadcaster
+    from fireside_server.turn_drafts import BroadcastTurnDrafts
+
+    sent = []
+    broadcaster = Broadcaster()
+    monkeypatch.setattr(broadcaster, "emit", lambda topic, name, data, vis, **kw: sent.append((topic, data, vis, kw)))
+    turn = LiveTurn(
+        turn_id="t1",
+        channel_id="chn_x",
+        act_id="act_x",
+        run_id="run_x",
+        seat_id="seat_a",
+        sub_channel_id="sub_x",
+        audience_seat_ids=("seat_a", "seat_b"),
+    )
+    drafts = BroadcastTurnDrafts(broadcaster, interval_s=0.05)
+    for text in ("一", "一二", "一二三"):
+        drafts.update(turn, TurnDraft(speech=text))
+    assert [d["payload"]["speech"] for _, d, _, _ in sent] == ["一"]
+    await asyncio.sleep(0.1)
+    assert [d["payload"]["speech"] for _, d, _, _ in sent] == ["一", "一二三"]
+    drafts.update(turn, TurnDraft(speech="一二三四"))
+    drafts.end(turn)
+    drafts.end(turn)
+    await asyncio.sleep(0.1)
+    assert [d["payload"]["speech"] for _, d, _, _ in sent] == ["一", "一二三", "一二三四"]
+    topic, data, vis, kw = sent[-1]
+    assert topic == ("channel", "chn_x") and kw == {"durable": False}
+    assert vis.kind == "audience" and vis.seats == frozenset({"seat_a", "seat_b"})
+    assert data["payload"] == {
+        "turn_id": "t1",
+        "seat_id": "seat_a",
+        "sub_channel_id": "sub_x",
+        "speech": "一二三四",
+        "action": "",
+    }

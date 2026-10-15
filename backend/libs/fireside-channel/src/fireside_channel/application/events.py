@@ -170,6 +170,25 @@ class ChannelEventService(BaseService):
             raise ValidationError("这段私下场次已经结束")
         return sub
 
+    async def audience_of(
+        self,
+        cast_provider: ActCastProvider,
+        *,
+        channel_id: ChannelId,
+        act_id: ActId,
+        kind: str,
+        author_seat_id: SeatId | None,
+        sub_channel_id: SubChannelId | None = None,
+    ) -> tuple[SeatId, ...]:
+        """一条内容此刻写下时的受众快照（只读，不校验可写）：与 ``append_event`` 用同一条规则（INV-1）。
+
+        回合进行中的实时文字按它推送，落库后的事件受众与它一致。
+        """
+        cast = await cast_provider.cast(act_id)
+        sub = await self._open_sub_for_write(act_id, sub_channel_id)
+        driver = await self.seats.driver_seat(channel_id)
+        return audience(kind, sub, cast, driver.id, author_seat_id)
+
     async def append_event(
         self,
         cast_provider: ActCastProvider,

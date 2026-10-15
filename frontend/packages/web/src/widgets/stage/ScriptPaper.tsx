@@ -7,6 +7,8 @@ import { ScenePlate } from "./ScenePlate";
 import { VirtualEvents } from "./VirtualEvents";
 import { createAnnouncementThrottle } from "./announcementThrottle";
 import { useChannelScope } from "../../shared/view/channelScope";
+import { useLiveTurns } from "../../entities/channel";
+import type { LiveTurnState } from "../../shared/api/qk";
 import { useStoryThemeSurface } from "../../features/themes/useStoryThemeSurface";
 import { ActVoiceActions, ScriptVoiceProvider, VoiceLineControl } from "../voice/ScriptVoice";
 import "../events/events.css";
@@ -36,13 +38,26 @@ function groupEvents(events: Event[]): Item[] {
   return items;
 }
 
+const unquote = (text: string) => text.replace(/^[“"「]|[”"」]$/g, "");
+
+/** 进行中的演员回合：模型写到哪里显示到哪里，末尾一个光标；落库的事件到达后由它们替换。 */
+function LiveTurnLine({ turn, seatName }: { turn: LiveTurnState; seatName: (id: string) => string }) {
+  const who = seatName(turn.seatId);
+  const caret = <span className="script-live-caret" aria-hidden="true" />;
+  const lines = <div className="script-live-turn" aria-busy="true">
+    {turn.speech ? <div className="script-event script-event-speech"><Speech speaker={who}>{unquote(turn.speech)}{turn.action ? null : caret}</Speech></div> : null}
+    {turn.action ? <div className="script-event script-event-action"><Action actor={who}>{turn.action}{caret}</Action></div> : null}
+  </div>;
+  return turn.subChannelId ? <PrivateInset tone="private" label={terms.subChannel.private}>{lines}</PrivateInset> : lines;
+}
+
 export function EventLine({ e, seatName, onInspectSeat }: { e: Event; seatName: (id: string) => string; onInspectSeat?: (id: string, actId: string) => void }) {
   const authorSeatId = "seat_id" in e.author ? e.author.seat_id : null;
   const name = "seat_id" in e.author ? seatName(e.author.seat_id) : e.author.role === "driver" ? terms.narrator : "";
   const who = authorSeatId && onInspectSeat ? <Button className="script-speaker-button" aria-label={`查看${name}的人物信息`} onClick={() => { onInspectSeat(authorSeatId, e.act_id); }}>{name}</Button> : name;
   switch (e.kind) {
     case "speech":
-      return <Speech speaker={who}>{e.content.text.replace(/^[“"「]|[”"」]$/g, "")}</Speech>;
+      return <Speech speaker={who}>{unquote(e.content.text)}</Speech>;
     case "action":
       return <Action actor={who}>{e.content.text}</Action>;
     case "inner_monologue":
@@ -65,6 +80,8 @@ export function EventLine({ e, seatName, onInspectSeat }: { e: Event; seatName: 
 /** 稿纸：按幕分块，旧幕折叠，当前幕展开。 */
 export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActId, onInspectSeat, layout = "all-acts", toolbar, showEvents }: { layout?: "single-act" | "all-acts"; toolbar?: ReactNode; showEvents?: boolean; screen: ScreenView; seatName: (id: string) => string; footer?: ReactNode; selectedActId?: string | null; focusActId?: string | null; onInspectSeat?: (id: string, actId: string) => void }) {
   const { channelId, viewMode } = useChannelScope();
+  const liveTurns = useLiveTurns().data ?? [];
+  const liveLength = liveTurns.reduce((sum, turn) => sum + turn.speech.length + turn.action.length, 0);
   const isAuthor = viewMode.kind === "author";
   const surface = useStoryThemeSurface();
   const [localInspectEvents, setInspectEvents] = useState(false);
@@ -93,6 +110,9 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
     observedEvents.current = { channelId, count: eventCount };
     if (previous.channelId === channelId && eventCount > previous.count && !focusActId && follow.current) end.current?.scrollIntoView({ block: "end" });
   }, [eventCount, focusActId, channelId]);
+  useEffect(() => {
+    if (liveLength && !focusActId && follow.current) end.current?.scrollIntoView({ block: "end" });
+  }, [liveLength, focusActId]);
   useEffect(() => {
     if (!focusActId) { focusedAct.current = null; return; }
     if (focusedAct.current === focusActId) return;
@@ -125,9 +145,10 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
         const selected = selectedActId ? b.act.id === selectedActId : last;
         if (layout === "single-act" && !selected) return null;
         const head = `${actDepthLabel(b.act.depth)}${b.act.title ? `\u3000${b.act.title}` : ""}${b.act.status === "draft" ? "　进行中" : ""}`;
+        const live = liveTurns.filter((turn) => turn.actId === b.act.id);
         const body = (
           <div className="script-events">
-            {b.events.length === 0 ? <p className="script-waiting">本幕暂无演出内容。</p> : null}
+            {b.events.length === 0 && live.length === 0 ? <p className="script-waiting">本幕暂无演出内容。</p> : null}
             {b.events.length > 200 ? <VirtualEvents events={b.events.filter((event) => event.sub_channel?.kind !== "director" || canSee(viewMode, "directorNotes"))} follow={last && !focusActId} renderEvent={(event) => event.sub_channel_id ? <PrivateInset tone={event.sub_channel?.kind === "ooc" ? "ooc" : event.sub_channel?.kind === "director" ? "gm" : "private"} label={SUB_CHANNEL_LABELS[event.sub_channel?.kind ?? "private"] ?? terms.subChannel.private}>{renderEvent(event)}</PrivateInset> : renderEvent(event)} /> : groupEvents(b.events).map((it) =>
               it.kind === "event" ? (
                 renderEvent(it.event)
@@ -141,6 +162,7 @@ export function ScriptPaper({ screen, seatName, footer, selectedActId, focusActI
                 </PrivateInset>
               ),
             )}
+            {live.map((turn) => <LiveTurnLine key={turn.turnId} turn={turn} seatName={seatName} />)}
           </div>
         );
         return (

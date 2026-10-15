@@ -43,6 +43,7 @@ from fireside_server.broadcaster import Broadcaster
 from fireside_server.config import FiresideConfig
 from fireside_server.frame_mapping import FrameMapper
 from fireside_server.tasks import TaskRunner
+from fireside_server.turn_drafts import BroadcastTurnDrafts
 
 if TYPE_CHECKING:
     from fireside_agents import AgentHost
@@ -163,6 +164,8 @@ class Container(ApplicationContainer):
         self.broadcaster.mapper = FrameMapper(self.repos, self.broadcaster, self._media_common).map
         # 创作助手回复在后台跑，断线不打断；状态在内存里保留与续传缓冲一样久
         self.replies = ReplyRegistry(self.broadcaster, keep_s=realtime.ring_ttl_s)
+        # 演员回合进行中的台词：节流后直接推送，不经领域事件（不落库、不进续传缓冲）
+        self.turn_drafts = BroadcastTurnDrafts(self.broadcaster, interval_s=realtime.draft_interval_s)
         self.bus.subscribe(DomainEvent, self.broadcaster.on_domain_event)
         self.bus.subscribe(ActOpened, self._on_act_opened)
         self.bus.subscribe(EventAppended, self._on_event_appended)
@@ -250,6 +253,7 @@ class Container(ApplicationContainer):
             NarratorAgent,
             PostSummaryHook,
             SummaryAgent,
+            TurnDraftSink,
         )
 
         from fireside_server.adapters import LexicalRetrieval, LlmSemanticJudge
@@ -274,6 +278,7 @@ class Container(ApplicationContainer):
         self.bind_instance(PostSummaryHook, self._post_act_reminders)
         self.bind_instance(ActOpenedHook, self._pre_act_reminders)
         self.bind_async(ActorAgent, lambda: self.load(HostedActorAgent))
+        self.bind_instance(TurnDraftSink, self.turn_drafts)
         self.bind_async(DirectorAgent, lambda: self.load(HostedDirectorAgent))
         self.bind_async(NarratorAgent, lambda: self.load(HostedNarratorAgent))
         self.bind_async(SummaryAgent, lambda: self.load(HostedSummaryAgent))

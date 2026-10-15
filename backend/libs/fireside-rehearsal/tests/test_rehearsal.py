@@ -26,6 +26,8 @@ from fireside_rehearsal.domain.ports import (
     NarratorAgent,
     PostSummaryHook,
     SummaryAgent as SummaryAgentPort,
+    TurnDraft,
+    TurnDraftSink,
     TurnResult,
 )
 from fireside_rehearsal.domain.rules import axis_values, default_plan, looks_like_dialogue, validate_summary
@@ -84,7 +86,24 @@ class Actor:
     async def take_turn(self, ctx, seat, hints, attribution):
         self.calls += 1
         self.contexts.setdefault(seat.seat_id, []).append(ctx.as_text())
-        return TurnResult(speech=f"LINE-{seat.name}-{self.calls}")
+        line = f"LINE-{seat.name}-{self.calls}"
+        if hints.on_draft is not None:  # 像引擎一样边写边报累计全文
+            hints.on_draft(TurnDraft(speech=line[:5]))
+            hints.on_draft(TurnDraft(speech=line))
+        return TurnResult(speech=line)
+
+
+class Drafts:
+    """回合草稿的记录替身：按调用顺序记下 update / end。"""
+
+    def __init__(self):
+        self.log = []
+
+    def update(self, turn, draft):
+        self.log.append(("update", turn, draft))
+
+    def end(self, turn):
+        self.log.append(("end", turn, None))
 
 
 class Director:
@@ -157,9 +176,14 @@ async def _env(tmp_path, summary_fail=False):
     c.bind_instance(TokenCounter, GatewayTokenCounter(gw))
     # Agent 端口
     agents = SimpleNamespace(
-        actor=Actor(), director=Director(), narrator=Narrator(), summary=SummaryAgent(summary_fail)
+        actor=Actor(),
+        director=Director(),
+        narrator=Narrator(),
+        summary=SummaryAgent(summary_fail),
+        drafts=Drafts(),
     )
     c.bind_instance(ActorAgent, agents.actor)
+    c.bind_instance(TurnDraftSink, agents.drafts)
     c.bind_instance(DirectorAgent, agents.director)
     c.bind_instance(NarratorAgent, agents.narrator)
     c.bind_instance(SummaryAgentPort, agents.summary)
@@ -185,6 +209,29 @@ async def rehearsal_env(tmp_path):
                 await env.container.dispose()
             finally:
                 await env.db.dispose()
+
+
+async def test_turn_drafts_reach_exactly_the_final_audience(rehearsal_env):
+    """回合进行中的台词：每回合先若干 update、最后一次 end；受众与落库的台词事件相同（INV-1，07 §4.3）。"""
+    env, s, agents = await rehearsal_env()
+    runs = await env.load(RunService)
+    ex = await env.load(RunExecutor)
+    async with env.write():
+        run = await runs.start_run(s.act_id)
+    done = await ex.execute(run.id)
+    assert done.status == "succeeded", done.error
+    turns = list(dict.fromkeys(turn.turn_id for _, turn, _ in agents.drafts.log))
+    assert len(turns) == agents.actor.calls == 6
+    async with env.read() as u:
+        speeches = {e.content.text: e for e in await u.events.by_acts([s.act_id]) if e.kind == "speech"}
+    for turn_id in turns:
+        log = [(op, turn, draft) for op, turn, draft in agents.drafts.log if turn.turn_id == turn_id]
+        assert [op for op, _, _ in log] == ["update", "update", "end"]
+        final = log[1][2].speech
+        event = speeches[final]
+        turn = log[0][1]
+        assert (turn.run_id, turn.seat_id, turn.act_id) == (run.id, event.author.seat_id, s.act_id)
+        assert turn.audience_seat_ids == event.audience_seat_ids
 
 
 async def test_direction_never_reaches_actors_and_hydrate_every_turn(rehearsal_env):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -86,6 +87,17 @@ class StateDigest:
 
 
 @dataclass(frozen=True, kw_only=True)
+class TurnDraft:
+    """回合进行中模型已经写出的台词与动作（累计全文，不是增量）。
+
+    只供界面实时显示：不落库、不进任何角色的上下文；回合的结果以完整验证后的输出为准。
+    """
+
+    speech: str = ""
+    action: str = ""
+
+
+@dataclass(frozen=True, kw_only=True)
 class TurnHints:
     is_key_act: bool = False
     persona_kind: str = "character"
@@ -98,6 +110,7 @@ class TurnHints:
     entity_index: list[str] = field(default_factory=list)
     lens: SeatLens | None = None  # 本席位的只读镜头（工具用）；None = 不提供需要读数据的工具
     dry_run: bool = False  # 试调用（20-agents.md §6）：只写 trace，不落事件
+    on_draft: Callable[[TurnDraft], None] | None = None  # 回合进行中的台词与动作（实时显示）；None = 不流式
 
 
-__all__ = ["SeatInfo", "StateDigest", "TurnHints", "participating_cast_text"]
+__all__ = ["SeatInfo", "StateDigest", "TurnDraft", "TurnHints", "participating_cast_text"]

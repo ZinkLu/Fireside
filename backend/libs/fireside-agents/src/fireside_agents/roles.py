@@ -9,12 +9,12 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from fireside_llm import CallContext, Gateway
 
 from fireside_agents.config import AgentsConfig
-from fireside_agents.contracts import SeatInfo, TurnHints, participating_cast_text
+from fireside_agents.contracts import SeatInfo, TurnDraft, TurnHints, participating_cast_text
 from fireside_agents.instance import AgentInstance, InstanceResult
 from fireside_agents.loop import AgentLoop
 from fireside_agents.model import AgentProfile, AgentTemplate, TraceContext
@@ -27,12 +27,35 @@ from fireside_agents.outputs import (
     PickOut,
     SuggestionsOut,
     SummaryOut,
+    TurnDraftOut,
     TurnOutput,
+    parse_partial,
 )
 from fireside_agents.ports import TraceSink
 from fireside_agents.tools import TurnDeps
 
 logger = logging.getLogger(__name__)
+
+
+def turn_draft_projector(on_draft: Callable[[TurnDraft], None]) -> Callable[[str], None]:
+    """把引擎的累计输出投影成台词与动作：内容变了才回调（不是 JSON、或还没写到这两个字段时不回调）。
+
+    重试时新的模型响应从头累计，草稿会变短再长回来；它只供显示，回合结果以完整验证后的输出为准。
+    """
+    last = TurnDraft()
+
+    def project(text: str) -> None:
+        nonlocal last
+        partial = parse_partial(text, TurnDraftOut)
+        if partial is None:
+            return
+        draft = TurnDraft(speech=partial.speech or "", action=partial.action or "")
+        if draft == last or not (draft.speech or draft.action):
+            return
+        last = draft
+        on_draft(draft)
+
+    return project
 
 
 class ActorInstance(AgentInstance):
@@ -158,7 +181,11 @@ class ActorInstance(AgentInstance):
             if part
         )
         return await self.run(
-            prompt=prompt, base_instructions=self._base(seat, hints), output_type=TurnOutput, deps=deps
+            prompt=prompt,
+            base_instructions=self._base(seat, hints),
+            output_type=TurnOutput,
+            deps=deps,
+            on_output=turn_draft_projector(hints.on_draft) if hints.on_draft is not None else None,
         )
 
 
@@ -296,4 +323,5 @@ __all__ = [
     "DriverInstance",
     "NarratorInstance",
     "SummarizerInstance",
+    "turn_draft_projector",
 ]

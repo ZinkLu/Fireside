@@ -1,7 +1,7 @@
 import type { AnyActDetail, Event, Run, ScreenView, StreamEvent } from "@fireside/api-client";
 import type { AsSeat } from "@fireside/domain";
 import type { QueryClient } from "@tanstack/react-query";
-import type { AwaitingState, qk as QueryKeys } from "./qk";
+import type { AwaitingState, LiveTurnState, qk as QueryKeys } from "./qk";
 
 const RANK: Record<Run["status"], number> = { queued: 0, running: 1, awaiting_human: 1, succeeded: 2, failed: 2, cancelled: 2 };
 
@@ -17,6 +17,8 @@ function mergeRun(detail: AnyActDetail | undefined, run: Run): AnyActDetail | un
 const recent = new Map<string, { event: Event; at: number }[]>();
 const terminal = new Map<string, Map<string, { status: Run["status"]; rolledBack: boolean }>>();
 const currentRuns = new Map<string, Map<string, string>>();
+/** 台词已经落库的回合：迟到的草稿帧不能再把它们显示回来。 */
+const settledTurns = new Map<string, Set<string>>();
 // Kernel run IDs are monotonic ULIDs: creation order survives delayed or replayed
 // realtime frames, whose timestamp describes mapping time rather than run creation.
 const RUN_ID = /^run_[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -30,6 +32,7 @@ export function clearStreamScope(channelId: string, asSeat: AsSeat) {
   recent.delete(scope);
   terminal.delete(scope);
   currentRuns.delete(scope);
+  settledTurns.delete(scope);
 }
 export function clearStreamAct(channelId: string, actId: string) {
   for (const [scope, events] of recent) {
@@ -72,6 +75,30 @@ function patchScreens(qc: QueryClient, channelId: string, asSeat: AsSeat, ev: Ev
   if (!hit) void qc.invalidateQueries({ queryKey: ["screen", channelId] });
 }
 
+function updateLiveTurns(qc: QueryClient, channelId: string, asSeat: AsSeat, ops: BinderOps, next: (turns: LiveTurnState[]) => LiveTurnState[]) {
+  const key = ops.qk.liveTurns(channelId, asSeat);
+  const turns = qc.getQueryData<LiveTurnState[]>(key) ?? [];
+  const updated = next(turns);
+  if (updated !== turns && (updated.length || turns.length)) qc.setQueryData(key, updated);
+}
+
+/** 台词或动作落库：这一席位在这个 run 里的草稿作废（同一回合的事件在一个事务里写下）。 */
+function settleLiveTurns(qc: QueryClient, channelId: string, asSeat: AsSeat, events: readonly Event[], ops: BinderOps) {
+  if (!qc.getQueryData<LiveTurnState[]>(ops.qk.liveTurns(channelId, asSeat))?.length) return;
+  const seatOf = (event: Event) => (event.kind === "speech" || event.kind === "action") && event.run_id && typeof event.author === "object" && "seat_id" in event.author ? `${event.run_id}\n${event.author.seat_id}` : null;
+  const landed = new Set(events.map(seatOf).filter((key) => key !== null));
+  if (!landed.size) return;
+  const scope = scopeKey(channelId, asSeat);
+  updateLiveTurns(qc, channelId, asSeat, ops, (turns) => {
+    const keep = turns.filter((turn) => !landed.has(`${turn.runId}\n${turn.seatId}`));
+    if (keep.length === turns.length) return turns;
+    const settled = settledTurns.get(scope) ?? new Set<string>();
+    for (const turn of turns) if (!keep.includes(turn)) settled.add(turn.turnId);
+    settledTurns.set(scope, settled);
+    return keep;
+  });
+}
+
 export interface BinderOps {
   qk: typeof QueryKeys;
   insertEventIntoScreen: (screen: ScreenView, event: Event) => ScreenView | null;
@@ -85,6 +112,7 @@ export interface BinderCallbacks {
 
 export function applyStreamBatch(qc: QueryClient, channelId: string, asSeat: AsSeat, events: StreamEvent[], cb: BinderCallbacks, ops: BinderOps) {
   const appended = events.filter((event) => event.type === "event.appended").map((event) => event.data.payload).filter((event) => remember(channelId, asSeat, event));
+  settleLiveTurns(qc, channelId, asSeat, appended, ops);
   if (appended.length) {
     const screens = qc.getQueriesData<ScreenView>({ queryKey: ["screen", channelId] });
     let hit = false;
@@ -137,6 +165,7 @@ export function applyStreamEvent(qc: QueryClient, channelId: string, asSeat: AsS
   const inv = (key: readonly unknown[]) => void qc.invalidateQueries({ queryKey: key });
   switch (e.type) {
     case "event.appended":
+      settleLiveTurns(qc, channelId, asSeat, [e.data.payload], ops);
       patchScreens(qc, channelId, asSeat, e.data.payload, ops);
       inv(["eventGraph", channelId]);
       if (e.data.payload.kind === "request") inv(qk.requests(e.data.payload.act_id));
@@ -164,6 +193,7 @@ export function applyStreamEvent(qc: QueryClient, channelId: string, asSeat: AsS
         else inv(["act", actId]);
       }
       if (e.type !== "run.started") {
+        updateLiveTurns(qc, channelId, asSeat, ops, (turns) => turns.some((turn) => turn.runId === runId) ? turns.filter((turn) => turn.runId !== runId) : turns);
         const awaiting = qc.getQueryData<AwaitingState | null>(qk.awaiting(channelId, asSeat));
         const progress = qc.getQueryData<{ runId?: string } | null>(qk.runProgress(channelId, asSeat));
         if (!awaiting || awaiting.runId === runId) qc.setQueryData(qk.awaiting(channelId, asSeat), null);
@@ -186,6 +216,14 @@ export function applyStreamEvent(qc: QueryClient, channelId: string, asSeat: AsS
       qc.setQueryData(qk.runProgress(channelId, asSeat), e.data.payload.seat_id ? { runId: env.run_id, actId: env.act_id, round: e.data.payload.round, seatId: e.data.payload.seat_id } : null);
       if (qc.getQueryData<AwaitingState | null>(qk.awaiting(channelId, asSeat))?.runId === env.run_id) qc.setQueryData(qk.awaiting(channelId, asSeat), null);
       break;
+    case "turn.draft": {
+      const turn = e.data.payload;
+      if (!env.run_id || !env.act_id || settledTurns.get(scope)?.has(turn.turn_id) || isTerminal(env.run_id, env.act_id) || !observeCurrentRun(env.run_id, env.act_id)) break;
+      const live: LiveTurnState = { turnId: turn.turn_id, runId: env.run_id, actId: env.act_id, seatId: turn.seat_id, subChannelId: turn.sub_channel_id, speech: turn.speech, action: turn.action };
+      // 一个 run 同时只有一个回合在写：新回合的草稿替换旧的
+      updateLiveTurns(qc, channelId, asSeat, ops, (turns) => [...turns.filter((item) => item.runId !== live.runId), live]);
+      break;
+    }
     case "run.awaiting_human": {
       if (!env.run_id || isTerminal(env.run_id, env.act_id) || !observeCurrentRun(env.run_id, env.act_id)) break;
       const a: AwaitingState = { runId: env.run_id ?? "", actId: env.act_id, seatId: e.data.payload.seat_id, options: e.data.payload.options };
@@ -218,7 +256,11 @@ export function applyStreamEvent(qc: QueryClient, channelId: string, asSeat: AsS
     case "act.committed":
     case "act.opened":
     case "act.discarded":
-      if (e.type === "act.discarded" && env.act_id) clearStreamAct(channelId, env.act_id);
+      if (e.type === "act.discarded" && env.act_id) {
+        const actId = env.act_id;
+        clearStreamAct(channelId, actId);
+        updateLiveTurns(qc, channelId, asSeat, ops, (turns) => turns.some((turn) => turn.actId === actId) ? turns.filter((turn) => turn.actId !== actId) : turns);
+      }
       inv(["screen", channelId]);
       inv(["eventGraph", channelId]);
       inv(qk.timeline(channelId));
@@ -275,6 +317,7 @@ export function applyStreamEvent(qc: QueryClient, channelId: string, asSeat: AsS
       inv(ops.qk.voiceLines(channelId));
       break;
     case "stream.resync":
+      updateLiveTurns(qc, channelId, asSeat, ops, () => []);
       void qc.invalidateQueries();
       break;
   }

@@ -60,6 +60,9 @@
 .script-act-actions .button-ghost { font-size:var(--fs-font-size-xs); padding-inline:var(--fs-space-2); }
 .script-act-actions .button-ghost[aria-pressed="true"] { color:var(--fs-color-accent); background:var(--fs-color-accent-soft); }
 .script-event-system,.script-event-degraded_summary { text-align:center; color:var(--fs-color-muted); font-size:var(--fs-font-size-sm); }
+/* 进行中的回合：模型写到哪里显示到哪里，末尾一个闪动的光标；落库的事件到达后整段替换。 */
+.script-live-caret { display:inline-block; width:2px; height:1em; margin-left:2px; vertical-align:-0.12em; background:var(--fs-color-accent); animation:script-live-caret 1s steps(1) infinite; }
+@keyframes script-live-caret { 50% { opacity:0; } }
 .script-waiting { font-family:var(--fs-font-ui); color:var(--fs-color-muted); font-size:var(--fs-font-size-md); text-align:center; padding:30px 5px; }
 .stage-composer { margin:0; padding:0; }
 .open-act-form,.direction-editor { border:0; padding:0; margin:0; min-width:0; }
@@ -224,7 +227,7 @@
  .theatre-seat-card button { flex-shrink:0; }
  .branch-advance > .toolbar { align-items:flex-start; }
 }
-@media (prefers-reduced-motion:reduce) { .creative-page button,.creative-page a,.creative-page .fs-collapsible-trigger { transition:none; } }
+@media (prefers-reduced-motion:reduce) { .creative-page button,.creative-page a,.creative-page .fs-collapsible-trigger { transition:none; } .script-live-caret { animation:none; } }
 
 .theatre-page { max-width:1140px; margin:0 auto; padding:42px var(--fs-space-8); }
 .theatre-page.theatre-playing { max-width:940px; }
