@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
+import { useFieldAria } from "./fieldContext";
 import "../styles/controls.css";
 
 export interface FilePickerProps {
@@ -12,6 +13,8 @@ export interface FilePickerProps {
 
 export function FilePicker({ label, hint, value, accept, disabled, onChange }: FilePickerProps) {
   const input = useRef<HTMLInputElement>(null);
+  // A button carries the Field description but not aria-invalid, which buttons do not support.
+  const describedBy = useFieldAria()["aria-describedby"];
   const [name, setName] = useState("");
   const selectedName = value === undefined ? name : value?.name ?? "";
   return <span className="fs-file-picker">
@@ -20,7 +23,7 @@ export function FilePicker({ label, hint, value, accept, disabled, onChange }: F
       if (file) { setName(file.name); onChange(file); }
       event.target.value = "";
     }} />
-    <button type="button" className="fs-file-trigger" aria-label={label} disabled={disabled} onClick={() => { input.current?.click(); }}>
+    <button type="button" className="fs-file-trigger" aria-describedby={describedBy} aria-label={label} disabled={disabled} onClick={() => { input.current?.click(); }}>
       <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v6h16v-6" /></svg>
       <span className="fs-file-copy"><strong>{selectedName || label}</strong>{hint ? <small>{hint}</small> : null}</span>
       <span className="fs-file-action">{selectedName ? "更换文件" : "选择文件"}</span>

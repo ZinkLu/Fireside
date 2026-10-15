@@ -1,4 +1,5 @@
-import { useId, type ReactNode } from "react";
+import { useId, useMemo, type ReactNode } from "react";
+import { FieldContext, type FieldAria } from "./fieldContext";
 
 export interface FieldProps {
   label: ReactNode;
@@ -12,15 +13,25 @@ export interface FieldProps {
   children: ReactNode;
 }
 
+/** Label, hint and error for one control; the control picks up the hint, error and invalid state via context. */
 export function Field({ label, hint, error, group = false, children }: FieldProps) {
-  const labelId = useId();
+  const id = useId();
+  const labelId = `${id}label`;
+  const hintId = hint ? `${id}hint` : undefined;
+  const errorId = error ? `${id}error` : undefined;
+  const describedBy = [hintId, errorId].filter((value) => value !== undefined).join(" ") || undefined;
+  const invalid = Boolean(error);
+  // In a group the description belongs to the group element, not to every option inside it.
+  const aria = useMemo<FieldAria>(() => (group ? { invalid } : { describedBy, invalid }), [group, describedBy, invalid]);
   return (
     <div className="fs-field">
-      {group
-        ? <div className="fs-field-group" role="group" aria-labelledby={labelId}><span id={labelId}>{label}</span>{children}</div>
-        : <label><span>{label}</span> {children}</label>}
-      {hint ? <div><small>{hint}</small></div> : null}
-      {error ? <div role="alert">{error}</div> : null}
+      <FieldContext.Provider value={aria}>
+        {group
+          ? <div className="fs-field-group" role="group" aria-labelledby={labelId} aria-describedby={describedBy}><span id={labelId}>{label}</span>{children}</div>
+          : <label><span>{label}</span> {children}</label>}
+      </FieldContext.Provider>
+      {hint ? <div id={hintId}><small>{hint}</small></div> : null}
+      {error ? <div id={errorId} role="alert">{error}</div> : null}
     </div>
   );
 }

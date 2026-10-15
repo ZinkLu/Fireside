@@ -1,4 +1,5 @@
 import { useRef, type ReactNode } from "react";
+import { useFieldAria } from "./fieldContext";
 import "../styles/controls.css";
 
 export interface RadioGroupProps<V extends string = string> {
@@ -13,9 +14,10 @@ export interface RadioGroupProps<V extends string = string> {
 /** One tab stop per group; arrow keys move focus and selection together. */
 export function RadioGroup<V extends string>({ value, options, onChange, className = "", optionClassName = "", "aria-label": ariaLabel }: RadioGroupProps<V>) {
   const group = useRef<HTMLDivElement>(null);
+  const aria = useFieldAria();
   const selected = options.some((option) => option.value === value && !option.disabled);
   const first = options.find((option) => !option.disabled)?.value;
-  return <div ref={group} className={`fs-radio-group ${className}`} role="radiogroup" aria-label={ariaLabel}>
+  return <div {...aria} ref={group} className={`fs-radio-group ${className}`} role="radiogroup" aria-label={ariaLabel}>
     {options.map((option) => <button key={option.value} type="button" role="radio" aria-checked={value === option.value} disabled={option.disabled} className={`fs-radio ${optionClassName}`} tabIndex={selected ? value === option.value ? 0 : -1 : first === option.value ? 0 : -1} onClick={() => { onChange(option.value); }} onKeyDown={(event) => {
       if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
       event.preventDefault();

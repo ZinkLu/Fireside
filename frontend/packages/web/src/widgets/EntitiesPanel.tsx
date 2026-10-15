@@ -10,6 +10,7 @@ import { QueryState } from "../shared/ui/QueryState";
 import { Icon } from "../shared/ui/Icon";
 import { SearchField } from "../shared/ui/SearchField";
 import { EntityWiki, EntityWikiAvatar } from "./wiki/EntityWiki";
+import { useWikiDraftIds } from "./wiki/wikiDrafts";
 import { useAuthoring } from "../features/authoring/context";
 import { SelectionAuthoring } from "../features/authoring/SelectionAuthoring";
 import "./wiki/entity-wiki.css";
@@ -68,6 +69,8 @@ function EntityIndex({ worldId, editable, branchId, channelId, asSeat = "author"
   };
   const [kind, setKind] = useState<EntityKind | "">("");
   const [search, setSearch] = useState("");
+  const drafts = useWikiDraftIds(worldId);
+  const unsaved = (entity: Entity) => editable && drafts.has(entity.id);
   const selectRelated = (id: string) => { setKind(""); setSearch(""); setSelectedId(id); };
   const activeEntities = (q.data ?? []).filter((e) => e.status !== "archived");
   const needle = search.trim().toLocaleLowerCase();
@@ -80,7 +83,7 @@ function EntityIndex({ worldId, editable, branchId, channelId, asSeat = "author"
       <div className="entity-wiki-kinds" role="group" aria-label="按档案类型筛选"><Button aria-pressed={!kind} onClick={() => { setKind(""); }}>全部 <span>{activeEntities.length}</span></Button>{KINDS.map((k) => <Button key={k.value} aria-pressed={kind === k.value} onClick={() => { setKind(k.value); }}>{k.label}<span>{activeEntities.filter((e) => e.kind === k.value).length}</span></Button>)}</div>
     </div>
     <div className="entity-wiki-mobile-controls">
-      <Select aria-label="当前档案" value={selected?.id ?? ""} options={visible.map((entity) => ({ value: entity.id, label: entity.name }))} placeholder={selected ? undefined : q.isPending ? "正在加载档案…" : "没有相符的档案"} disabled={!selected} onChange={setSelectedId} />
+      <Select aria-label="当前档案" value={selected?.id ?? ""} options={visible.map((entity) => ({ value: entity.id, label: unsaved(entity) ? `${entity.name}（未保存）` : entity.name }))} placeholder={selected ? undefined : q.isPending ? "正在加载档案…" : "没有相符的档案"} disabled={!selected} onChange={setSelectedId} />
       <Select<EntityKind | ""> aria-label="档案类型" value={kind} options={[{ value: "", label: `全部类型（${String(activeEntities.length)}）` }, ...KINDS.map((k) => ({ value: k.value, label: `${k.label}（${String(activeEntities.filter((entity) => entity.kind === k.value).length)}）` }))]} onChange={setKind} />
     </div>
     <QueryState q={q} loading="正在加载档案…">{() => {
@@ -88,7 +91,7 @@ function EntityIndex({ worldId, editable, branchId, channelId, asSeat = "author"
         <nav className="entity-wiki-index" aria-label="档案索引">
           <ul>{visible.map((entity) => <li key={entity.id}><Button type="button" aria-current={selected.id === entity.id ? "true" : undefined} onClick={() => { setSelectedId(entity.id); }}>
             <EntityWikiAvatar entity={entity} />
-            <span className="entity-wiki-index-copy"><span><strong>{entity.name}</strong><small>{terms.entityKind[entity.kind]}</small></span><span className="entity-wiki-index-summary">{(entity.summary?.trim() ?? "") || entity.aliases.join("、") || "暂无简介"}</span></span>
+            <span className="entity-wiki-index-copy"><span><strong>{entity.name}</strong>{unsaved(entity) ? <span className="entity-wiki-draft-mark">未保存</span> : null}<small>{terms.entityKind[entity.kind]}</small></span><span className="entity-wiki-index-summary">{(entity.summary?.trim() ?? "") || entity.aliases.join("、") || "暂无简介"}</span></span>
             <Icon className="entity-wiki-index-arrow" name="chevron" size={15} />
           </Button></li>)}</ul>
         </nav>

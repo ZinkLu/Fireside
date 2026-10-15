@@ -66,7 +66,8 @@ design/
 │   ├── 10-event-graph.md              事件图谱 Schema、探索算法、主题颜色与动效
 │   ├── 10-world-authoring.md          世界构建、小说导入、提案审阅与创作助手
 │   ├── 11-information-architecture.md 信息架构：功能模块的位置、分组与命名规则（模块登记表）
-│   └── 12-story-shell-and-stage.md     剧本侧栏、故事主题过渡与舞台重设计（D-068）
+│   ├── 12-story-shell-and-stage.md     剧本侧栏、故事主题过渡与舞台重设计（D-068）
+│   └── 13-frontend-audit.md            前端设计与交互审计、问题优先级与修复验收（2026-10-15）
 ├── 30-contracts/                      ← 前后端契约（契约先行）
 │   ├── 01-rest-api.md                 REST 资源与端点全表
 │   ├── 02-realtime.md                 实时连接（WebSocket）契约
@@ -103,6 +104,7 @@ design/
 - [世界观构建与创作助手](20-frontend/10-world-authoring.md)：空白世界、小说导入、词条 AI 编辑与全局对话。
 - [信息架构](20-frontend/11-information-architecture.md)：书房与剧本侧栏、世界页与设置的模块地图，配置文案的命名规则与守护测试（D-063）。
 - [剧本外壳与舞台](20-frontend/12-story-shell-and-stage.md)：剧本侧栏与品牌位变形、故事主题的全局渐变、舞台的幕栏 / 单幕稿纸 / 创作坞 / 人物面板、浮层提示规则（D-068）。
+- [前端设计与交互审计](20-frontend/13-frontend-audit.md)：基于 Anthropic frontend-design 的当前代码与浏览器审查，包含草稿保护、响应布局、表单语义及后续验收；五项均已实施（FE-A01–A05）。
 - [Authoring 后端](10-backend/21-authoring.md)：提案审阅、持久会话、权限与联网检索。
 - [统一工具层](10-backend/22-tool-layer.md)：工具只定义一次、只经一个工具宿主执行，五个运行引擎以同一机制接入；跨引擎一致性验收（D-069）。
 

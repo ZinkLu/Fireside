@@ -59,7 +59,7 @@ small.authoring-hint { display: block; }
 @media (max-width: 600px) { .authoring-proposal { padding: 20px 0 0; } .authoring-builder-heading h2 { flex-basis: 100%; } .authoring-review-controls { grid-template-columns: 1fr; } .authoring-builder-actions { width: 100%; justify-content: space-between; } }
 
 /* Conversation surfaces share the same reading and composing layout. */
-.workspace-content.is-assistant { height: 100dvh; flex: none; max-width: none; padding: 0; overflow: hidden; }
+.workspace-content.is-assistant { height: 100dvh; flex: none; max-width: none; padding: 0; overflow: hidden; container: assistant-page / inline-size; }
 .authoring-page { height: 100%; min-height: 0; display: grid; grid-template-columns: 192px minmax(0, 1fr); }
 .authoring-page-sidebar { min-width: 0; overflow-y: auto; padding: 16px 10px; border-right: 1px solid var(--fs-color-border); background: var(--fs-color-panel); }
 .authoring-page-sidebar .authoring-world-select { margin: 0 6px 12px; }
@@ -189,6 +189,24 @@ small.authoring-hint { display: block; }
 @media (max-width: 1100px) { .authoring-chat-header { padding-inline: 20px; gap: 12px; } .authoring-messages { padding: 24px 20px; } .authoring-composer { padding-inline: 18px; } }
 @media (max-width: 760px) {
   .workspace-content.is-assistant { height: calc(100dvh - 60px); padding: 0; }
+  .authoring-engine-choice { gap: 6px; }
+  .authoring-messages { padding: 20px 16px; gap: 24px; scrollbar-gutter: auto; }
+  .authoring-message.is-user { padding: 8px 12px; max-width: 90%; }
+  .authoring-composer { padding: 8px 10px 10px; gap: 6px; max-height: 60%; }
+  .authoring-composer-box { padding-inline: 7px; }
+  .authoring-composer-toolbar { gap: 6px; }
+  .authoring-send { width: 40px; padding: 10px; }
+  .authoring-send > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .authoring-composer-footer { display: none; }
+  .authoring-chat-empty { padding: 16px 0 4px; }
+  .authoring-chat-empty h2 { font-size: 22px; }
+  .authoring-starters { gap: 0 20px; }
+  .authoring-message .authoring-proposal.is-compact { padding: 14px; }
+  .authoring-latest { right: 16px; }
+}
+/* The page folds its session column into the top bar by its own width (FE-A02), not the viewport: a 768px window
+   with the app sidebar leaves ~568px, and two standing navigation columns would take half the screen. */
+@container assistant-page (max-width: 760px) {
   .authoring-page { display: flex; flex-direction: column; }
   .authoring-page-sidebar { flex-shrink: 0; border-right: 0; border-bottom: 1px solid var(--fs-color-border-soft); padding: 8px 12px; overflow: visible; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); align-items: start; gap: 8px; }
   .authoring-page-sidebar .authoring-world-select { padding: 0; margin: 0; border: 0; }
@@ -204,20 +222,6 @@ small.authoring-hint { display: block; }
   .authoring-chat-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .authoring-chat-header .authoring-engine-choice { grid-column: 1; }
   .authoring-chat-header > .authoring-header-action { grid-column: 2; }
-  .authoring-engine-choice { gap: 6px; }
-  .authoring-messages { padding: 20px 16px; gap: 24px; scrollbar-gutter: auto; }
-  .authoring-message.is-user { padding: 8px 12px; max-width: 90%; }
-  .authoring-composer { padding: 8px 10px 10px; gap: 6px; max-height: 60%; }
-  .authoring-composer-box { padding-inline: 7px; }
-  .authoring-composer-toolbar { gap: 6px; }
-  .authoring-send { width: 40px; padding: 10px; }
-  .authoring-send > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .authoring-composer-footer { display: none; }
-  .authoring-chat-empty { padding: 16px 0 4px; }
-  .authoring-chat-empty h2 { font-size: 22px; }
-  .authoring-starters { gap: 0 20px; }
-  .authoring-message .authoring-proposal.is-compact { padding: 14px; }
-  .authoring-latest { right: 16px; }
 }
 @media (max-width: 480px) {
   .authoring-drawer-toolbar > button { width: 40px; height: 40px; padding: 10px; }

@@ -28,6 +28,8 @@
 .library-book-detail > div > span { display: block; font-size: var(--fs-font-size-sm); }
 .library-book-detail small { display: flex; flex-wrap: wrap; gap: var(--fs-space-1) var(--fs-space-3); color: var(--fs-color-muted); font-size: var(--fs-font-size-xs); margin-top: var(--fs-space-1); }
 .library-book-detail .button { font-size: var(--fs-font-size-xs); min-height: 34px; padding: 6px 12px; }
+/* Touch and narrow screens get the shared hit size; the desktop card keeps its light button (FE-A05). */
+@media (pointer: coarse), (max-width: 760px) { .library-book-detail .button { min-height: var(--fs-touch-target); } }
 .library-documents { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--fs-space-5); }
 .library-document { position: relative; min-width: 0; background: var(--fs-color-surface); border: 1px solid var(--fs-color-border); border-radius: 2px; }
 .library-document::after { content: ""; position: absolute; top: -1px; right: -1px; width: 21px; height: 21px; background: linear-gradient(45deg, var(--fs-color-panel) 48%, var(--fs-color-border) 49%, var(--fs-color-border) 52%, var(--fs-color-bg) 53%); pointer-events: none; }

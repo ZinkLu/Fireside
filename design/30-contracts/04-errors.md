@@ -45,7 +45,7 @@ HTTP 响应体为 RFC 9457 problem+json，`code` 字段取下表；前端按 `co
 | `E_MEDIA_CONTENT_MISSING` | 404 | 素材记录存在但文件已丢失（`doctor` 可定位）| media / store |
 | `E_INTERNAL` | 500 | 未分类 | 全部 |
 
-**客户端本地错误**（不经网络，前端 `ApiError` 的补集，`C_` 前缀避免与服务端码混淆）：`C_NETWORK`（无法连接）、`C_TIMEOUT`、`C_PARSE`（响应不是合法 problem+json / JSON）。它们同样要有中文文案。
+**客户端本地错误**（不经网络，前端 `ApiError` 的补集，`C_` 前缀避免与服务端码混淆）：`C_NETWORK`（无法连接）、`C_TIMEOUT`、`C_PARSE`（响应不是合法 problem+json / JSON）、`C_DRAFT_OUTDATED`（本地编辑草稿的起点已过期：档案已在别处更新，前端不发写入请求）。它们同样要有中文文案。
 
 规则：
 - 同一错误码在所有端点含义一致；新增错误码必须登记于此并补前端文案。

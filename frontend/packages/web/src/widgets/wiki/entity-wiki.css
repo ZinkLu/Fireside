@@ -1,9 +1,14 @@
-.entity-wiki { min-width: 0; }
+/* Layout steps follow the panel's own width, not the viewport (FE-A02): with the app sidebar open, a 768px window
+   leaves only ~512px here, so the index folds into the entry selectors before the article gets cramped. */
+.entity-wiki { min-width: 0; container: entity-wiki / inline-size; }
 .entity-wiki-edit-actions { display: flex; flex-wrap: wrap; gap: 8px; align-self: flex-start; }
 .entity-wiki-edit-description { display: grid; gap: 12px; margin-block: 18px; }
 .entity-wiki-edit-description > button { justify-self: start; }
 .entity-wiki-edit-footer { padding-top: 20px; }
 .entity-wiki-field-note { font-size: 12px; line-height: 1.7; color: var(--fs-color-muted); }
+/* Unsaved drafts survive switching entries (FE-A01): the editor says it restored one, the index marks the entry. */
+.entity-wiki-draft-note { margin: 0; padding: 8px 12px; border-left: 3px solid var(--fs-color-warning); background: var(--fs-color-warning-soft); color: var(--fs-color-text); font-size: 13px; line-height: 1.6; }
+.entity-wiki-draft-mark { flex-shrink: 0; margin-right: auto; padding: 0 6px; border-radius: var(--fs-radius-pill); background: var(--fs-color-warning-soft); color: var(--fs-color-warning-text); font-size: 12px; font-weight: 500; line-height: 18px; white-space: nowrap; }
 .entity-wiki-identity .field { margin-bottom: 10px; }
 .wiki-content { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .wiki-content p { white-space: pre-wrap; margin: 0 0 10px; line-height: 1.8; }
@@ -109,7 +114,7 @@
 .entity-wiki-empty h3 { margin: 0 0 10px; font-size: 15px; }
 .entity-wiki-empty p { color: var(--fs-color-muted); font-size: 12px; margin-bottom: 16px; }
 .entity-wiki-empty button { margin-top: 8px; }
-@media (max-width: 1220px) {
+@container entity-wiki (max-width: 940px) {
   .entity-wiki-layout { grid-template-columns: 210px minmax(0, 1fr); gap: 16px; }
   .entity-wiki-body.has-relations { grid-template-columns: minmax(0, 1fr); }
   .entity-wiki-aside { border-left: 0; border-top: 1px solid var(--fs-color-border); padding: 24px 28px; }
@@ -118,7 +123,7 @@
   .entity-wiki-hero { padding: 20px 24px 0; }
   .entity-wiki-main { padding: 24px; }
 }
-@media (max-width: 900px) {
+@container entity-wiki (max-width: 650px) {
   .entity-wiki-layout { grid-template-columns: 190px minmax(0, 1fr); }
   .entity-wiki-index li > button { padding: 10px 7px; gap: 8px; }
   .entity-wiki-index .entity-wiki-avatar { flex-basis: 30px; width: 30px; height: 36px; font-size: 15px; }
@@ -128,7 +133,7 @@
   .entity-wiki-portrait { flex-basis: 64px; width: 64px; height: 78px; font-size: 33px; }
   .entity-wiki-contents { gap: 18px; }
 }
-@media (max-width: 680px) {
+@container entity-wiki (max-width: 639px) {
   .entity-wiki-toolbar { align-items: center; flex-wrap: nowrap; gap: 8px; margin-bottom: 8px; }
   .entity-wiki-toolbar > .entity-wiki-search { min-width: 0; }
   .entity-wiki-toolbar > .toolbar { flex-shrink: 0; }
@@ -150,7 +155,7 @@
   .entity-wiki-contents a { flex-shrink: 0; font-size: 13px; }
   .entity-wiki-relations { column-gap: 20px; }
 }
-@media (max-width: 400px) {
+@container entity-wiki (max-width: 360px) {
   .entity-wiki-relations { grid-template-columns: minmax(0, 1fr); }
   .entity-wiki-relations li:nth-child(2) { border-top: 1px solid var(--fs-color-border); padding-top: 15px; }
   .entity-wiki-contents { gap: 13px; }

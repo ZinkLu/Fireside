@@ -29,7 +29,7 @@
 
 Web 的 `shared/ui` 收纳跨页面复用的组合：页面级搜索用 SearchField，设置类分类导航用 SectionNav，离开应用的链接用 ExternalLink，删除/撤回类确认用 ConfirmButton 的 `danger`。新页面优先复用这些组合，不再手写相同结构。
 
-当前 Button 使用 HTML 按钮 props，附加 `cost?: string`、`loading?`、`disabledReason?`；主题类名由调用方传入。Field 默认以 label 包裹单个控件；选项组（MultiCheck、RadioGroup、组合选择器）传 `group`，改用 role=group 命名，避免点击标签文字时切换第一个选项。列表里每行各有操作时，加载状态按该行的请求参数判断，不让一次请求转动所有行的按钮。Dialog/Drawer 使用统一 ModalSurface。Tabs 使用 key/value/onChange，方向键、Home/End 切换。具体签名以组件导出类型为准，设计不再重复过时签名。
+当前 Button 使用 HTML 按钮 props，附加 `cost?: string`、`loading?`、`disabledReason?`；主题类名由调用方传入。Field 默认以 label 包裹单个控件；选项组（MultiCheck、RadioGroup、组合选择器）传 `group`，改用 role=group 命名，避免点击标签文字时切换第一个选项。Field 为提示与错误生成稳定 ID，经上下文交给内部控件：控件合并已有的 `aria-describedby`，字段有错误时设 `aria-invalid`，错误消失即清除；`group` 时说明挂在 role=group 上（[13](13-frontend-audit.md) FE-A03）。NumberInput 的增减按钮与 Combobox 的展开按钮只供指针使用，对辅助技术隐藏，不混进字段名称。列表里每行各有操作时，加载状态按该行的请求参数判断，不让一次请求转动所有行的按钮。Dialog/Drawer 使用统一 ModalSurface。Tabs 使用 key/value/onChange，方向键、Home/End 切换。具体签名以组件导出类型为准，设计不再重复过时签名。
 
 ## 3. 控件与文案规则
 
@@ -72,7 +72,8 @@ CharacterInspector 的独白仅从当前视角已经取得的本幕事件筛选�
 | 稿纸播报 | 独立 polite 状态区≤1次/2秒；本人回合使用 assertive/atomic | 时钟与浏览器回归已补；真实读屏软件组合仍需验证 |
 | 角色标识 | 剧本侧栏与手机顶栏的 ViewIndicator 提示视角 | 长文保留身份；全部模态叠层与窄屏视觉组合仍需验证 |
 | 动效 | 语义时长、reduced-motion 规则 | 避免正文逐字与图谱持续运动；逐页检查缩减动效 |
-| 触控 | 自绘控件与响应布局 | 保留主要操作约40×40命中区目标，未做全站自动门禁 |
+| 表单语义 | Field 的提示与错误经 `aria-describedby` 关联，有错误时 `aria-invalid`；浏览器回归覆盖 TextInput、NumberInput、Select、TextArea 与 group | 真实读屏软件仍需复核 |
+| 触控 | 共享命中尺寸 `--fs-touch-target`（40px）：图标按钮、`Menu` 触发按钮，首页「继续创作」在触屏与窄屏；320／390px 浏览器回归覆盖导航、继续创作、世界操作、新建剧本、编辑档案 | 其余控件以 `--fs-control-height`（默认 40px）为准，未做全站自动门禁 |
 
 ## 7. 打印
 

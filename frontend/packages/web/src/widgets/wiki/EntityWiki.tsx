@@ -81,6 +81,7 @@ export function EntityWiki({ entity, entities, branchId, channelId, asSeat, laye
         {draft ? <div className="entity-wiki-edit-actions"><Button disabled={editor.busy} onClick={editor.cancel}>取消编辑</Button><Button className="button-primary" disabled={!draft.name.trim() || editor.changedExternally || editor.archive.isPending} loading={editor.save.isPending} onClick={() => { editor.save.mutate(); }}>保存档案</Button></div> : editable && author ? <Button className="entity-wiki-edit" onClick={editor.begin}>{layer === "channel" ? "编辑基础档案" : "编辑档案"}</Button> : <span className="entity-wiki-readonly">只读</span>}
       </div>
       {draft ? <div className="entity-wiki-edit-description">
+        {editor.restored && !editor.changedExternally ? <p className="entity-wiki-draft-note" role="status">已恢复上次未保存的修改。保存后才会生效；取消编辑会丢弃这些修改。</p> : null}
         {editor.changedExternally ? <Banner tone="warning">这份档案已被更新。当前草稿仍可复制；取消编辑后可查看最新内容。</Banner> : null}
         {editor.save.isError ? <Banner tone="danger">{errorText(editor.save.error)}</Banner> : null}
         <Field label="简介"><TextArea value={draft.summary} onChange={(summary) => { editor.change({ summary }); }} rows={4} disabled={editor.busy} /></Field>

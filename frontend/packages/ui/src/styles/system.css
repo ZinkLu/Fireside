@@ -23,7 +23,9 @@ button[aria-busy="true"] { cursor: progress; }
 .button-danger, button.button-danger { color: var(--fs-color-danger); background: var(--fs-color-surface); border-color: var(--fs-color-danger-border); }
 .button-danger:hover:not(:disabled) { color: var(--fs-color-danger); background: var(--fs-color-danger-soft); border-color: var(--fs-color-danger); }
 .button-cost { font-size: var(--fs-font-size-xs); font-weight: var(--fs-font-weight-regular); opacity: .82; font-variant-numeric: tabular-nums; }
-.icon-button { width: 36px; padding: 7px; }
+/* One hit size for common touch controls (13-frontend-audit FE-A05); icons and visuals may stay lighter. */
+:root { --fs-touch-target: 40px; }
+.icon-button { width: var(--fs-touch-target); min-height: var(--fs-touch-target); padding: 7px; }
 .fs-disclosure-icon { flex-shrink: 0; transition: transform var(--fs-duration-fast) var(--fs-ease-standard); }
 [aria-expanded="true"] > .fs-disclosure-icon { transform: rotate(90deg); }
 :focus-visible { outline: 2px solid var(--fs-color-focus); outline-offset: 4px; }
@@ -157,7 +159,7 @@ td { overflow-wrap: anywhere; }
 @keyframes fs-drawer-enter { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: translateX(0); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 @media (max-width: 700px) { .page-header { flex-wrap: nowrap; gap: 12px; } .panel { padding: 19px; } .settings-layout { grid-template-columns: 1fr; } .settings-nav { flex-direction: row; flex-wrap: wrap; } .settings-nav-group { display: none; } th, td { padding: 10px; } }
-@media print { .app-sidebar, .workspace-bar, .channel-topbar, .notice-stack, button { display: none !important; } .app-body { margin: 0 !important; } .workspace-content { padding: 0 !important; } :root { color-scheme: light; } body, .app-shell { color: CanvasText; background: Canvas !important; } .workspace-content, .workspace-content * { color: CanvasText !important; background-color: Canvas !important; box-shadow: none !important; } }
+@media print { .app-sidebar, .workspace-bar, .notice-stack, button { display: none !important; } .app-body { margin: 0 !important; } .workspace-content { padding: 0 !important; } :root { color-scheme: light; } body, .app-shell { color: CanvasText; background: Canvas !important; } .workspace-content, .workspace-content * { color: CanvasText !important; background-color: Canvas !important; box-shadow: none !important; } }
 
 /* Status surfaces use stable semantic roles across every story palette. */
 [data-tone="info"] { background: var(--fs-color-info-soft); color: var(--fs-color-info); border-color: var(--fs-color-info-border); }

@@ -12,7 +12,7 @@ export const SERVER_ERROR_CODES = [
   "E_PUBLICATION_DUPLICATE", "E_PUBLICATION_WITHDRAWN", "E_INTERNAL",
 ] as const;
 export type ServerErrorCode = (typeof SERVER_ERROR_CODES)[number];
-export const CLIENT_ERROR_CODES = ["C_NETWORK", "C_TIMEOUT", "C_PARSE"] as const;
+export const CLIENT_ERROR_CODES = ["C_NETWORK", "C_TIMEOUT", "C_PARSE", "C_DRAFT_OUTDATED"] as const;
 export type ClientErrorCode = (typeof CLIENT_ERROR_CODES)[number];
 export type ErrorCode = ServerErrorCode | ClientErrorCode;
 

@@ -45,6 +45,7 @@ export const errorTexts: Record<string, string> = {
   C_NETWORK: "无法连接服务，请确认服务已启动",
   C_TIMEOUT: "请求超时，请重试",
   C_PARSE: "服务响应格式有误，请重试",
+  C_DRAFT_OUTDATED: "档案已在别处更新，这次没有保存。当前修改仍保留；取消编辑后可查看最新内容。",
 };
 
 export function errorText(e: unknown): string {
