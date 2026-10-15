@@ -6,7 +6,7 @@
 
 ## 文档与实现状态
 
-- [产品需求](docs/fireside_prd.md)、[原型与流程](docs/prototypes/README.md)说明产品目标与历史流程；本地作品、固定版本与独立取用已实现，现行边界见[发布契约](design/30-contracts/05-publications.md)。
+- [产品需求 v2.0](docs/fireside_prd.md)与[重构评审方案](design/40-delivery/07-product-refactor-plan.md)说明创作端优先、后端按需调整的目标与顺序，消费需求分开保留并后置，当前仅为评审文档；[v1.3 历史版](docs/fireside-prd-v1.3.md)和[原型与流程](docs/prototypes/README.md)保留原设计背景。已有本地作品、固定版本与独立取用的边界见[发布契约](design/30-contracts/05-publications.md)。
 - [模块设计](design/README.md)说明领域边界、契约与验收目标。
 - [实现状态与待办](design/40-delivery/06-implementation-audit.md)区分已落地能力、未完成项和已知问题。主要模块已存在，不等于全部设计验收完成。
 - [后端运行说明](backend/README.md)和[实现约定](backend/CONVENTIONS.md)说明当前配置、日志、存储与开发方式。

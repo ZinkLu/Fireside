@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **版本** | 持续维护的设计与实现说明；未完成的验收目标单独标识 |
-| **更新日期** | 2026-10-04 |
-| **性质** | 系统设计文档集。按 PRD v1.3 规划 P0 / P1 / P2；后续原型新增的本地作品发布、固定版本与取用流程见独立契约。MVP 只是其中的一个里程碑切片 |
-| **输入** | `docs/fireside_prd.md`（PRD v1.3）、`docs/adr/0001-分支模型.md`、`docs/fireside-prototype-v3.html`（界面原型 v3）、`docs/prototypes/coverage.html`（原型验收说明） |
+| **更新日期** | 2026-10-16 |
+| **性质** | 系统设计与现行契约基于 v1.3 逐步演进；v2.0 当前先评审创作端及必要后端调整，消费需求分开保留并后置，计划见 40/07。既有 P0 / P1 / P2 与 M0–M9 不等于新 R0–R5 |
+| **输入** | [主 PRD v2.0](../docs/fireside_prd.md)（新目标）、[PRD v1.3 历史版](../docs/fireside-prd-v1.3.md)（旧章节依据）、`docs/adr/0001-分支模型.md`、`docs/fireside-prototype-v3.html`、`docs/prototypes/coverage.html` |
 | **当前依据** | 初版从产品需求推导；现已结合当前 `backend/libs/`、`frontend/` 和后续设计决策同步。设计目标不等于实现完成，状态见 `40-delivery/06-implementation-audit.md` |
 
 > 本目录与 `docs/`（PRD、ADR、原型）以及 `backend/`、`frontend/`（代码）**互不混放**。
@@ -14,6 +14,8 @@
 ---
 
 ## 阅读顺序
+
+评审本轮产品重构时，先读[主 PRD v2.0](../docs/fireside_prd.md)、[产品体验总纲](../docs/fireside-product-experience.md)与[重构评审方案](40-delivery/07-product-refactor-plan.md)。下面是理解现有系统的顺序：
 
 1. **先读地基**：`00-foundation/01-scope.md` → `02-principles-and-invariants.md` → `03-domain-model.md` → `04-architecture.md`
 2. **再读契约**：`30-contracts/`——前后端的接缝，任何一方实施前都要对齐
@@ -25,6 +27,14 @@
 当前后端以 `backend/CONVENTIONS.md` 的异步 ORM/IoC/YAML 约定为准；D-053、D-056、D-057 已取代相关早期技术方案。前端主题以 `08-story-themes.md` 为准。标为“目标”“待实现”“待建设”的条目保留验收要求，不表示已经提供；示意端口不应直接当作当前包 API 调用。可运行的检查见[验证矩阵](40-delivery/03-verification-matrix.md)，已知差距见[实现状态](40-delivery/06-implementation-audit.md)。
 
 本地作品的 REST/DTO、权限与固定快照语义见[作品契约](30-contracts/05-publications.md)。
+
+[PRD v2.0](../docs/fireside_prd.md)记录当前创作端范围与后置保留的消费需求；[体验总纲](../docs/fireside-product-experience.md)说明创作台、编辑与试演任务及后续消费界面分工；[40/07](40-delivery/07-product-refactor-plan.md)给出源码差距、契约演进、迁移与调整后的 R0–R5 顺序。R1–R2 验收作者闭环，R3 分批改善创作工具与作者交付，R4／R5 后置。本轮仅更新评审文档，现行 API、权限和数据库在对应批次中变更。
+
+版本约定：本目录既有模块中未标版本的 `PRD §x.y`、附录和旧优先级均引用 [v1.3 历史版](../docs/fireside-prd-v1.3.md)。v2.0 使用新的章节与 AC-P2 编号，引用时显式标版本。旧需求未完成项不因归档自动删除，也不以此声称 v2.0 目标已经实现。
+
+[创作流程与 Agent 交互](../docs/fireside-workflow-redesign.md)细化种子、模组开局、人物演绎配置、独立试演、暂停与调用记录。
+
+配套的[Wiki 与创作助手](../docs/fireside-wiki-workspace-redesign.md)补充基础、模组、本局的编辑范围，原位写作、上下文助手与跨世界搜索关联，同样处于待评审状态。
 
 ## 文档地图
 
@@ -80,7 +90,8 @@ design/
     ├── 03-verification-matrix.md      不变式 × 验证手段；验收项 × 测试类型；本地门禁
     ├── 04-decisions.md                本设计的决策记录（D-xxx），含被否决的备选
     ├── 05-open-questions.md           待决问题、缺省假设与当前状态
-    └── 06-implementation-audit.md     当前实现差距与已知问题
+    ├── 06-implementation-audit.md     当前实现差距与已知问题
+    └── 07-product-refactor-plan.md    PRD v2.0 重构评审：前后端差距、契约、迁移与阶段
 ```
 
 ## 约定
@@ -88,18 +99,18 @@ design/
 | 约定 | 说明 |
 |---|---|
 | **语言** | 文档正文中文；代码标识符、包名、端点、字段名用英文 |
-| **编号** | 不变式 `INV-n`；设计决策 `D-nnn`；验收标准 `AC-<模块>-nn`；待决 `Q-nnn`；里程碑 `M0`–`M9` |
+| **编号** | 不变式 `INV-n`；设计决策 `D-nnn`；验收标准 `AC-<模块>-nn`；待决 `Q-nnn`；既有里程碑 `M0`–`M9`；v2.0 重构阶段 `R0`–`R5` 与产品验收 `AC-P2-nn` |
 | **图** | Mermaid（GitHub 可直接渲染） |
 | **接口写法** | 后端端口用 Python `Protocol` 片段，前端用 TypeScript 类型片段。它们是**签名约定**，不是可直接粘贴的实现 |
 | **必须 / 应当 / 可以** | RFC 2119 语义。"必须"违反即不通过验收 |
 | **模块文档结构** | 每篇模块文档固定七节：职责与边界 → 领域模型 → 端口（依赖什么 / 提供什么）→ 内部结构与算法 → 关键流程 → 失败与边界情况 → 验收与测试。便于评审时横向比对 |
-| **PRD 引用** | 写作 `PRD §x.y`；ADR 引用写作 `ADR-0001` |
+| **PRD 引用** | 新引用写明 `PRD v2.0 §x.y`；旧的裸 `PRD §x.y` 指向归档 v1.3；ADR 引用写作 `ADR-0001` |
 
 ## 本设计要回答的三个问题
 
 1. **可实施**：每个模块有清楚的职责边界、领域模型、对外端口与内部算法；包依赖是单向且可被工具机械校验的；接口契约在实施前已定。
 2. **可验收**：每个模块、每个里程碑都有编号的验收标准，用 Given / When / Then 写成可判定的语句。
-3. **可验证**：PRD 附录 C 的架构不变式全部被映射为具体的验证手段（属性测试、架构测试、数据库约束、契约测试、端到端脚本），见 `40-delivery/03-verification-matrix.md`。
+3. **可验证**：PRD v1.3 附录 C 的不变式映射见 `40-delivery/03-verification-matrix.md`；v2.0 新产品边界的验证建议见 `40-delivery/07-product-refactor-plan.md`，实施时纳入正式验证矩阵。
 
 - [世界观构建与创作助手](20-frontend/10-world-authoring.md)：空白世界、小说导入、词条 AI 编辑与全局对话。
 - [信息架构](20-frontend/11-information-architecture.md)：书房与剧本侧栏、世界页与设置的模块地图，配置文案的命名规则与守护测试（D-063）。
@@ -110,4 +121,4 @@ design/
 
 ## 当前状态与历史边界
 
-[40/06](40-delivery/06-implementation-audit.md)维护当前已完成项及剩余待办，[40/03](40-delivery/03-verification-matrix.md)维护可运行检查。已完成要求在模块文档和验收表中保留为回归标准；不再标作未实现。逐批实验记录与本机会话交接材料不属于设计文档；可复用的结论应整理为实现边界、测试或待办。
+[40/06](40-delivery/06-implementation-audit.md)维护已实现能力，[40/03](40-delivery/03-verification-matrix.md)维护可运行检查，[40/07](40-delivery/07-product-refactor-plan.md)维护本轮重构差距与建议。已完成要求保留为回归标准。逐批实验和本机会话材料不属于设计文档；可复用结论整理为边界、测试或待办。
