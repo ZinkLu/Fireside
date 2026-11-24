@@ -1,13 +1,16 @@
-import type { RuleDocumentSchema, TreeNode } from "@fireside/api-client";
+import type { DocumentDirectoryEntry, RuleDocumentSchema, TreeNode } from "@fireside/api-client";
 import { Button, Dialog, FileTree, Icon, Menu, QuickOpen, type FileTreeDrop, type FileTreeNode, type MenuItem, type QuickOpenItem } from "@fireside/ui";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { AuthoringDrawerBody } from "../../features/authoring/AuthoringProvider";
 import { useAuthoringHost } from "../../features/authoring/context";
-import { ancestorsOf, descendantsOf, docIconFor, folderPathOf, toFileTreeNodes, type WorkspaceDocSummary } from "../../entities/wiki/editorTypes";
+import { ancestorsOf, descendantsOf, docIconFor, folderPathOf, toFileTreeNodes } from "../../entities/wiki/editorTypes";
+import { useDocumentSearch } from "../../entities/world";
+import { errorText } from "../../shared/i18n/errors";
 import "./workspace-editor.css";
 
 export interface WorkspaceShellProps {
+  containerId: string;
   /** Sidebar title */
   title: string;
   /** Back link */
@@ -23,7 +26,7 @@ export interface WorkspaceShellProps {
   treeLabel: string;
   schema: RuleDocumentSchema;
   tree: readonly TreeNode[];
-  docs: readonly WorkspaceDocSummary[];
+  docs: readonly DocumentDirectoryEntry[];
   dirtyIds?: ReadonlySet<string>;
   openDocId: string | null;
   onOpenDoc: (id: string) => void;
@@ -39,6 +42,7 @@ export interface WorkspaceShellProps {
 
 /** Shared document workspace with file tree, editor and optional assistant. */
 export function WorkspaceShell({
+  containerId,
   title,
   backTo,
   backLabel,
@@ -64,13 +68,8 @@ export function WorkspaceShell({
   const host = useAuthoringHost();
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(openDocId);
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => {
-    const initial = new Set<string>();
-    for (const node of tree) {
-      if (node.kind === "folder" && node.parent_id === null) initial.add(node.id);
-    }
-    return initial;
-  });
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const [filesScroll, setFilesScroll] = useState<HTMLDivElement | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -113,12 +112,15 @@ export function WorkspaceShell({
     });
   };
 
-  // Expand the ancestor folders of the selected document.
-  const openAndReveal = (id: string) => {
-    setSelectedId(id);
-    onOpenDoc(id);
-    expand(...ancestorsOf(tree, id));
-  };
+  // Reveal changes from any entry point, including a restored URL, a wiki link or a moved file.
+  const ancestors = openDocId ? ancestorsOf(nodesById, openDocId) : [];
+  const path = JSON.stringify([openDocId, ...ancestors]);
+  const [revealedPath, setRevealedPath] = useState("");
+  if (path !== revealedPath) {
+    setRevealedPath(path);
+    setSelectedId(openDocId);
+    if (ancestors.length) expand(...ancestors);
+  }
 
   const targetFolder = (): string | null => {
     const current = effectiveSelectedId ? nodesById.get(effectiveSelectedId) : undefined;
@@ -157,25 +159,24 @@ export function WorkspaceShell({
     { key: "delete", label: "删除", danger: true, onSelect: () => { askDelete(node.id); } },
   ];
 
+  const term = paletteOpen ? query.trim().toLowerCase() : "";
+  const [debounced, setDebounced] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => { setDebounced(term); }, 180);
+    return () => { clearTimeout(timer); };
+  }, [term]);
+  const search = useDocumentSearch(containerId, term === debounced ? term : "");
   const quickOpenItems = useMemo<QuickOpenItem[]>(() => {
-    const itemOf = (doc: WorkspaceDocSummary, group: string, detail: string): QuickOpenItem => ({
-      id: doc.id,
-      label: doc.name || "未命名",
-      icon: docIconFor(doc, schema),
-      group,
-      detail,
-    });
-    const q = query.trim().toLowerCase();
-    if (!q) return docs.map((doc) => itemOf(doc, "文件", folderPathOf(tree, doc.id)));
-    const byName = docs.filter((doc) => doc.name.toLowerCase().includes(q));
-    const byBody = docs.filter((doc) => !byName.includes(doc)).flatMap((doc) => {
-      const text = [...doc.properties.map((p) => `${p.key} ${p.value}`), doc.body].join(" ");
-      const plain = text.replace(/[#*>\x60]/g, "").replace(/\s+/g, " ");
-      const at = plain.toLowerCase().indexOf(q);
-      return at < 0 ? [] : [itemOf(doc, "正文", `${at > 14 ? "…" : ""}${plain.slice(Math.max(0, at - 14), at + q.length + 26)}…`)];
-    });
-    return [...byName.map((doc) => itemOf(doc, "文件", folderPathOf(tree, doc.id))), ...byBody];
-  }, [docs, tree, query, schema]);
+    if (!paletteOpen) return [];
+    const items = docs.filter(doc => doc.name.toLowerCase().includes(term)).map(doc => ({
+      id: doc.id, label: doc.name, icon: docIconFor(doc, schema), group: "文件", detail: folderPathOf(nodesById, doc.id),
+    }));
+    for (const hit of search.data ?? []) {
+      const doc = docsById.get(hit.id);
+      if (doc) items.push({ id: doc.id, label: doc.name, icon: docIconFor(doc, schema), group: "正文", detail: hit.excerpt });
+    }
+    return items;
+  }, [paletteOpen, term, docs, docsById, nodesById, schema, search.data]);
 
   const deletingNode = deletingId ? nodesById.get(deletingId) : undefined;
   const deletingKids = deletingId ? descendantsOf(tree, deletingId) : [];
@@ -212,8 +213,9 @@ export function WorkspaceShell({
           </div>
         </div>
 
-        <div className="ed-files-scroll">
+        <div className="ed-files-scroll" ref={setFilesScroll}>
           <FileTree
+            scrollParent={filesScroll}
             label={treeLabel}
             nodes={fileTreeNodes}
             selectedId={effectiveSelectedId}
@@ -273,9 +275,12 @@ export function WorkspaceShell({
         placeholder="搜索文件和正文"
         query={query}
         onQueryChange={setQuery}
+        emptyText={search.error ? errorText(search.error) : term && (term !== debounced || search.isFetching) ? "正在搜索…" : "没有找到"}
         items={quickOpenItems}
         onPick={(id) => {
-          openAndReveal(id);
+          setSelectedId(id);
+          expand(...ancestorsOf(nodesById, id));
+          onOpenDoc(id);
           setPaletteOpen(false);
           setQuery("");
         }}

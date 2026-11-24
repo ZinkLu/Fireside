@@ -1,5 +1,5 @@
 import type {
-  DocProperty,
+  DocumentDirectoryEntry,
   DocumentTypeSchema,
   EditorDocType,
   Entity,
@@ -44,27 +44,12 @@ export function findDocTypeSchema(type: EditorDocType, schema: RuleDocumentSchem
   return schema.doc_types[0];
 }
 
-/** Document summary used in the file tree. */
-export interface WorkspaceDocSummary {
-  readonly id: string;
-  readonly name: string;
-  readonly type: EditorDocType;
-  readonly body: string;
-  readonly properties: readonly DocProperty[];
-}
-
-export function docIconFor(doc: Pick<WorkspaceDocSummary, "type" | "properties">, schema: RuleDocumentSchema): IconName {
-  return toIconName(findDocTypeSchema(doc.type, schema).icon);
+export function docIconFor(doc: DocumentDirectoryEntry, schema: RuleDocumentSchema): IconName {
+  return toIconName(findDocTypeSchema(doc.doc_type, schema).icon);
 }
 
 export function formatAttrValue(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value);
-}
-export function docSummaries(entities: readonly Entity[]): WorkspaceDocSummary[] {
-  return entities.map(entity => ({
-    id: entity.id, name: entity.name, type: entity.doc_type, body: entity.body_markdown,
-    properties: Object.entries(entity.attributes).map(([key, value]) => ({ key, value: formatAttrValue(value) })),
-  }));
 }
 
 function defaultFoldersFor(schema: RuleDocumentSchema): { id: string; name: string; type: EditorDocType }[] {
@@ -75,7 +60,7 @@ function defaultFoldersFor(schema: RuleDocumentSchema): { id: string; name: stri
 
 export function reconcileTree(
   saved: readonly TreeNode[],
-  docs: readonly WorkspaceDocSummary[],
+  docs: readonly DocumentDirectoryEntry[],
   schema: RuleDocumentSchema,
 ): TreeNode[] {
   const docIds = new Set(docs.map((doc) => doc.id));
@@ -83,11 +68,11 @@ export function reconcileTree(
 
   if (saved.length === 0) {
     const nodes: TreeNode[] = [];
-    const byType = new Map<EditorDocType, WorkspaceDocSummary[]>();
+    const byType = new Map<EditorDocType, DocumentDirectoryEntry[]>();
     for (const doc of docs) {
-      const list = byType.get(doc.type) ?? [];
+      const list = byType.get(doc.doc_type) ?? [];
       list.push(doc);
-      byType.set(doc.type, list);
+      byType.set(doc.doc_type, list);
     }
     const placed = new Set<string>();
     for (const folder of folders) {
@@ -127,7 +112,7 @@ export function reconcileTree(
 
   for (const doc of docs) {
     if (seen.has(doc.id)) continue;
-    const defaultFolder = folders.find((folder) => folder.type === doc.type);
+    const defaultFolder = folders.find((folder) => folder.type === doc.doc_type);
     const parentId = defaultFolder
       ? (folderIds.has(defaultFolder.id) ? defaultFolder.id : folderByName.get(normKey(defaultFolder.name)) ?? null)
       : null;
@@ -138,12 +123,12 @@ export function reconcileTree(
 
 export function inferNewDocType(
   tree: readonly TreeNode[],
-  docsById: ReadonlyMap<string, WorkspaceDocSummary>,
+  docsById: ReadonlyMap<string, DocumentDirectoryEntry>,
   parentId: string | null,
   schema: RuleDocumentSchema,
 ): EditorDocType {
   const siblingFile = tree.find((node) => node.kind === "file" && (node.parent_id ?? null) === parentId);
-  const siblingType = siblingFile ? docsById.get(siblingFile.id)?.type : undefined;
+  const siblingType = siblingFile ? docsById.get(siblingFile.id)?.doc_type : undefined;
   if (siblingType && schema.doc_types.some(type => type.key === siblingType)) return siblingType;
   if (parentId) {
     const folder = tree.find((node) => node.kind === "folder" && node.id === parentId);
@@ -160,7 +145,7 @@ export function inferNewDocType(
 
 export function toFileTreeNodes(
   tree: readonly TreeNode[],
-  docsById: ReadonlyMap<string, WorkspaceDocSummary>,
+  docsById: ReadonlyMap<string, DocumentDirectoryEntry>,
   schema: RuleDocumentSchema,
   dirtyIds?: ReadonlySet<string>,
 ): FileTreeNode[] {
@@ -192,8 +177,7 @@ export function applyTreeMove(tree: readonly TreeNode[], id: string, to: FileTre
   return rest;
 }
 
-export function ancestorsOf(tree: readonly TreeNode[], id: string): string[] {
-  const byId = new Map(tree.map((node) => [node.id, node]));
+export function ancestorsOf(byId: ReadonlyMap<string, TreeNode>, id: string): string[] {
   const ids: string[] = [];
   const guard = new Set<string>([id]);
   for (let current = byId.get(id); current?.parent_id; current = byId.get(current.parent_id)) {
@@ -218,17 +202,16 @@ export function descendantsOf(tree: readonly TreeNode[], id: string): TreeNode[]
   return result;
 }
 
-export function folderPathOf(tree: readonly TreeNode[], id: string): string {
-  const byId = new Map(tree.map((node) => [node.id, node]));
+export function folderPathOf(byId: ReadonlyMap<string, TreeNode>, id: string): string {
   const names: string[] = [];
-  for (const parentId of ancestorsOf(tree, id)) {
+  for (const parentId of ancestorsOf(byId, id)) {
     const folder = byId.get(parentId);
     if (folder?.name) names.unshift(folder.name);
   }
   return names.join(" / ");
 }
 
-export function uniqueEntityName(base: string, entities: readonly Entity[]): string {
+export function uniqueEntityName(base: string, entities: readonly Pick<Entity, "name" | "aliases">[]): string {
   const taken = new Set(
     entities
       .flatMap((item) => [item.name, ...item.aliases])

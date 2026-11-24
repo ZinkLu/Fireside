@@ -185,6 +185,10 @@ test("Existing games keep their frozen documents", async ({ page, request }) => 
 
 test("Sample rules supply document types, attributes and a working calculator", async ({ page, request }) => {
   const errors = watchErrors(page);
+  const bulkReads: string[] = [];
+  page.on("request", req => {
+    if (req.method() === "GET" && /\/worlds\/[^/]+\/entities$/.test(new URL(req.url()).pathname)) bulkReads.push(req.url());
+  });
   await sampleVersion(request);
 
   await page.goto("/rules");
@@ -193,6 +197,7 @@ test("Sample rules supply document types, attributes and a working calculator", 
   await page.getByRole("link", { name: /D&D SRD/ }).click();
   await page.waitForURL(/\/rules\/dnd5e_srd$/);
   await expect(page.getByRole("tree", { name: "规则文件" })).toBeVisible();
+  await page.getByRole("treeitem", {name: "Core Rules"}).click();
   await expect(page.getByRole("textbox", {name: "标题"})).toHaveValue("Core Rules");
   await page.locator('[data-wiki-target="D20 Tests"]').first().click({modifiers: ["ControlOrMeta"]});
   await expect(page.getByRole("textbox", {name: "标题"})).toHaveValue("D20 Tests");
@@ -203,6 +208,7 @@ test("Sample rules supply document types, attributes and a working calculator", 
   await sandbox.getByRole("combobox", { name: "样本文档" }).click();
   await page.getByRole("option", {name: "Aboleth", exact: true}).click();
   await sandbox.getByLabel("算式").fill("docs['Aboleth']['hp'] - 4");
+  expect(bulkReads).toEqual([]);
   await sandbox.getByRole("button", { name: "试跑", exact: true }).click();
   await expect(sandbox.getByLabel("试跑结果")).toHaveText("146");
 

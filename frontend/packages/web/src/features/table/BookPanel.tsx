@@ -25,11 +25,12 @@ function BookDocuments({ content }: { content: ModuleBook }) {
   const [query, setQuery] = useState("");
   const documents = useMemo(() => {
     const entries = new Map(content.entries.map(entry => [entry.id, entry]));
+    const nodes = new Map(content.file_tree.map(node => [node.id, node]));
     const ordered = new Set([...content.file_tree.filter(node => node.kind === "file").map(node => node.id), ...entries.keys()]);
     return Array.from(ordered).flatMap(id => {
       const entry = entries.get(id);
       if (!entry) return [];
-      const path = [folderPathOf(content.file_tree, id), entry.name].filter(Boolean).join(" / ");
+      const path = [folderPathOf(nodes, id), entry.name].filter(Boolean).join(" / ");
       const text = [path, ...entry.aliases, entry.summary, entry.body_markdown, JSON.stringify(entry.attributes)].join("\n");
       return [{ entry, path, text: text.toLowerCase() }];
     });

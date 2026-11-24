@@ -4,7 +4,7 @@ import { Banner, Button, Dialog, Field, Select, TextArea, TextInput } from "@fir
 import { useState } from "react";
 import { useParams } from "react-router";
 import { useRule } from "../entities/rules/api";
-import { useEntities, useWorld, useWorlds } from "../entities/world";
+import { useDocumentDirectory, useEntity, useWorld, useWorlds } from "../entities/world";
 import { useModules } from "../entities/modules/api";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
@@ -33,9 +33,10 @@ function Sandbox({rule, close}: {rule: RuleSystem; close: () => void}) {
     ...(worlds.data ?? []).filter(w => w.rules === rule.system).map(w => ({value: w.id, label: w.name})),
     ...(modules.data ?? []).filter(m => m.rules === rule.system).map(m => ({value: m.world_id, label: m.title}))];
   const [container, setContainer] = useState(rule.world_id);
-  const documents = useEntities(container);
+  const documents = useDocumentDirectory(container, { attributesFirst: true });
   const [selected, setSelected] = useState("");
-  const doc = documents.data?.find(d => d.id === selected) ?? documents.data?.find(d => Object.keys(d.attributes).length) ?? documents.data?.[0];
+  const sample = documents.data?.find(d => d.id === selected) ?? documents.data?.[0];
+  const doc = useEntity(sample?.id ?? null).data;
   const [mode, setMode] = useState<"calculate" | "ai-test">("calculate");
   const [code, setCode] = useState("");
   const [question, setQuestion] = useState("");
@@ -51,7 +52,7 @@ function Sandbox({rule, close}: {rule: RuleSystem; close: () => void}) {
   }, {onSuccess: setOutput, onError: () => true});
   return <Dialog open title="规则试跑" onClose={close} footer={<Button disabled={!doc || !(mode === "calculate" ? code.trim() : question.trim())} loading={run.isPending} onClick={() => { run.mutate(); }}>试跑</Button>}>
     <Field label="样本来源"><Select value={container} options={sources} onChange={setContainer} /></Field>
-    <Field label="样本文档"><Select value={doc?.id ?? ""} options={(documents.data ?? []).map(d => ({value:d.id, label:d.name}))} onChange={setSelected} /></Field>
+    <Field label="样本文档"><Select value={sample?.id ?? ""} options={(documents.data ?? []).map(d => ({value:d.id, label:d.name}))} onChange={setSelected} /></Field>
     {doc && <pre>{JSON.stringify(doc.attributes, null, 2)}</pre>}
     <Field label="试跑方式"><Select value={mode} onChange={setMode} options={[{value:"calculate",label:"计算器"},{value:"ai-test",label:"询问 AI"}]} /></Field>
     {mode === "calculate" ? <Field label="算式"><TextArea rows={5} value={code} onChange={setCode} /></Field> : <Field label="规则问题"><TextArea rows={4} value={question} onChange={setQuestion} /></Field>}

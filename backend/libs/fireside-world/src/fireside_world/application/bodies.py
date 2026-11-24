@@ -26,7 +26,7 @@ class WorldBodyService(BaseService):
 
     async def catalog_for(self, world_id: WorldId) -> LinkCatalog:
         world = await self.worlds.get(world_id)
-        entities = await self.entities.list(world_id)
+        entities = await self.entities.directory(world_id)
         return build_link_catalog(entities, world.file_tree if world else ())
 
     async def state(self, entity_id: EntityId) -> bytes:

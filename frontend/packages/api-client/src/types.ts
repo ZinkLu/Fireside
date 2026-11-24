@@ -22,6 +22,8 @@ export type WorldDetail = Schemas["WorldDetail"];
 export type WorldStats = Schemas["WorldStats"];
 export type TreeNode = Schemas["TreeNode"];
 export type Entity = Schemas["EntityOut"];
+export type DocumentDirectoryEntry = Schemas["DocumentDirectoryEntry"];
+export type DocumentSearchHit = Schemas["DocumentSearchHit"];
 export type EntityInput = Schemas["EntityIn"];
 export type EntityPatch = Schemas["EntityPatch"];
 

@@ -2,6 +2,8 @@ import io
 import json
 import zipfile
 
+from sqlalchemy import event
+
 API = "/api/v1"
 
 
@@ -38,6 +40,32 @@ def test_module_owns_a_world_and_lists_what_is_missing(client):
     refused = client.post(f"{API}/modules/{workspace['module']['id']}/versions", json={"label": "v1"})
     assert refused.status_code == 400
     assert client.get(f"{API}/worlds").json() == [], "Module containers are separate from worlds"
+
+
+def test_workspace_and_directory_do_not_select_body_columns(client):
+    workspace = create(client)
+    wid = workspace["world"]["id"]
+    directory = f"{API}/worlds/{wid}/document-directory"
+    first = character(client, wid, name="A")
+    sample = client.post(f"{API}/worlds/{wid}/entities", json={"name": "Z", "attributes": {"hp": 12}}).json()
+    statements = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    engine = client.container.db.engine.sync_engine
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        assert client.get(f"{API}/modules/{workspace['module']['id']}").json()["missing"] == [
+            "Choose a character for the cast"
+        ]
+        assert [doc["id"] for doc in client.get(directory).json()] == [first["id"], sample["id"]]
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+    sql = " ".join(statements)
+    assert "documents.name" in sql
+    assert all(column not in sql for column in ("body_markdown", "body_loro", "document_json", "attributes_json"))
+    assert client.get(directory, params={"attributes_first": True}).json()[0]["id"] == sample["id"]
 
 
 def test_stale_revision_cannot_overwrite(client):
@@ -130,10 +158,18 @@ def test_rules_schema_applies_to_bound_worlds_and_modules(client):
     copied = client.post(path + "/references", json=pin).json()
     assert copied["attributes"] == {"crew": 30} and copied["id"] != doc.json()["id"]
     assert not copied["source"]["overridden"]
+    container = f"{API}/worlds/{module['world']['id']}"
+    assert client.get(container + "/document-directory").json() == [
+        {key: copied[key] for key in ("id", "name", "doc_type", "aliases", "source")}
+    ]
+    search = container + "/document-search"
+    assert client.get(search, params={"q": "crew 30"}).json() == [{"id": copied["id"], "excerpt": "crew 30"}]
     assert client.post(path + "/references", json=pin).json()["id"] == copied["id"]
     client.patch(f"{API}/entities/{doc.json()['id']}", json={"attributes": {"crew": 90}})
     edited = client.patch(f"{API}/entities/{copied['id']}", json={"attributes": {"crew": 12}}).json()
     assert edited["source"]["overridden"] and edited["attributes"] == {"crew": 12}
+    assert client.get(search, params={"q": "crew 30"}).json() == []
+    assert client.get(search, params={"q": "crew 12"}).json()[0]["id"] == copied["id"]
     restored = client.post(path + f"/references/{copied['id']}/restore").json()
     assert not restored["source"]["overridden"] and restored["attributes"] == {"crew": 30}
     assert client.get(f"{API}/entities/{doc.json()['id']}").json()["attributes"] == {"crew": 90}

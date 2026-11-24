@@ -11,7 +11,7 @@ from fireside_kernel.ids import EntityId, ModuleId, ModuleVersionId, RuleSnapsho
 from pydantic import TypeAdapter
 
 from fireside_world.domain.library import WorldSource
-from fireside_world.domain.model import Entity, TreeNode, TreeNodeKind
+from fireside_world.domain.model import DocumentDirectoryEntry, Entity, TreeNode, TreeNodeKind
 
 CastRole = Literal["player", "npc"]
 
@@ -91,7 +91,7 @@ def content_fingerprint(content: ModuleContent) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
-def module_missing(module: Module, entities: tuple[Entity, ...]) -> tuple[str, ...]:
+def module_missing(module: Module, entities: Sequence[DocumentDirectoryEntry]) -> tuple[str, ...]:
     missing: list[str] = []
     active = {entity.id for entity in entities if entity.doc_type == "character"}
     if not active:

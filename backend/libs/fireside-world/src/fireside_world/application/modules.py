@@ -63,7 +63,6 @@ def _validate_seats(cast: tuple[ModuleCast, ...] | None, entities: tuple[Entity,
 class ModuleWorkspace:
     module: Module
     world: World
-    entities: tuple[Entity, ...]
     missing: tuple[str, ...]
     latest_version: ModuleVersionSummary | None
 
@@ -87,20 +86,19 @@ class ModuleService(BaseService):
     async def get(self, module_id: ModuleId) -> ModuleWorkspace:
         module = await self._module(module_id)
         world = await self.world_service.get_world(module.world_id)
-        entities = tuple(await self.entities.list(module.world_id))
+        missing, latest = await self.card(module)
         return ModuleWorkspace(
             module=module,
             world=world,
-            entities=entities,
-            missing=module_missing(module, entities),
-            latest_version=await self.module_versions.latest_summary(module_id),
+            missing=missing,
+            latest_version=latest,
         )
 
     async def list(self) -> tuple[Module, ...]:
         return tuple(await self.modules.list())
 
     async def card(self, module: Module) -> tuple[tuple[str, ...], ModuleVersionSummary | None]:
-        entities = tuple(await self.entities.list(module.world_id))
+        entities = await self.entities.directory(module.world_id)
         return module_missing(module, entities), await self.module_versions.latest_summary(module.id)
 
     async def _require_rule(self, rules: str) -> None:

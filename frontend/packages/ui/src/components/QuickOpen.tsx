@@ -40,6 +40,7 @@ function QuickOpenPanel({ onClose, query, onQueryChange, items, onPick, label, p
   const input = useRef<HTMLInputElement>(null);
   const listId = useId();
   const [active, setActive] = useState(0);
+  const [visibleCount, setVisibleCount] = useState(100);
   const current = Math.min(active, items.length - 1);
 
   useEffect(() => {
@@ -89,14 +90,19 @@ function QuickOpenPanel({ onClose, query, onQueryChange, items, onPick, label, p
             aria-activedescendant={items.length ? `${listId}-${String(current)}` : undefined}
             placeholder={placeholder}
             value={query}
-            onChange={(event) => { onQueryChange(event.target.value); setActive(0); }}
+            onChange={(event) => { onQueryChange(event.target.value); setActive(0); setVisibleCount(100); }}
             onKeyDown={keyDown}
           />
           <kbd className="fs-kbd">Esc</kbd>
         </div>
-        <ul id={listId} role="listbox" aria-label={label} className="fs-quick-open__list">
+        <ul id={listId} role="listbox" aria-label={label} className="fs-quick-open__list" onScroll={event => {
+          const list = event.currentTarget;
+          if (visibleCount < items.length && list.scrollTop + list.clientHeight >= list.scrollHeight - list.clientHeight) {
+            setVisibleCount(count => count + 100);
+          }
+        }}>
           {items.length === 0 ? <li role="presentation" className="fs-quick-open__empty">{emptyText}</li> : null}
-          {items.map((item, index) => {
+          {items.slice(0, Math.max(visibleCount, current + 1)).map((item, index) => {
             const previousGroup = index > 0 ? items[index - 1].group : undefined;
             return (
             <Fragment key={`${item.group ?? ""}:${item.id}`}>

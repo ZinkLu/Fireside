@@ -13,12 +13,12 @@ from fireside_kernel.ids import EntityId, WorldId, new_entity_id
 from fireside_kernel.text import normalize_name
 
 from fireside_world.domain.library import LibraryEntry
-from fireside_world.domain.model import DocumentSource, Entity, TreeNode
+from fireside_world.domain.model import DocumentDirectoryEntry, DocumentSource, Entity, TreeNode
 from fireside_world.domain.modules import document_paths
 from fireside_world.domain.ports import EntityRepository, ModuleRepository, WorldRepository
 
 
-def build_link_catalog(entities: Sequence[Entity], tree: Sequence[TreeNode]) -> LinkCatalog:
+def build_link_catalog(entities: Sequence[Entity | DocumentDirectoryEntry], tree: Sequence[TreeNode]) -> LinkCatalog:
     """Build a folder-aware link catalog for resolving and disambiguating wiki references."""
     folders = document_paths(tree)
     return LinkCatalog(
