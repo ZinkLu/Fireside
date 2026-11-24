@@ -1,5 +1,5 @@
 import { authoringStarters } from "./model";
-import { Banner, Button, Disclosure, Field, Select, TextArea, useStreamingReveal } from "@fireside/ui";
+import { Banner, Button, Disclosure, Select, TextArea, useStreamingReveal } from "@fireside/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import { isApiError, type AgentLoopName } from "@fireside/api-client";
@@ -10,46 +10,47 @@ import { AgentEngineBadge } from "../../shared/ui/AgentEngineBadge";
 import { errorText } from "../../shared/i18n/errors";
 import { Icon } from "../../shared/ui/Icon";
 import { QueryState } from "../../shared/ui/QueryState";
-import { useAuthoringDismiss, useAuthoringWorkspace } from "./context";
+import { useAuthoringWorkspace, type AuthoringScopeKind } from "./context";
 import { AuthoringSources, ProposalReview } from "./ProposalReview";
 import { WebResearchField } from "./WebResearchField";
 import { AuthoringContent } from "./AuthoringContent";
 import type { AuthoringMessage, AuthoringProposal } from "./types";
-import { useModules } from "../../entities/modules/api";
 import { WorldProposalHistory } from "./WorldProposalHistory";
 
-function AuthoringScopeSelect() {
-  const workspace = useAuthoringWorkspace();
-  const modules = useModules();
-  const target = workspace.target;
-  const value = target.moduleId ? `module:${target.moduleId}` : target.worldId ? `world:${target.worldId}` : "";
-  return <Field label="创作范围"><Select value={value} placeholder="选择世界或模组" disabled={workspace.busy} options={[
-    ...(workspace.worlds.data ?? []).map(world => ({ value: `world:${world.id}`, label: `世界 · ${world.name}` })),
-    ...(modules.data ?? []).map(module => ({ value: `module:${module.id}`, label: `模组 · ${module.title}` })),
-  ]} onChange={next => { if (next.startsWith("world:")) workspace.changeWorld(next.slice(6)); else if (next.startsWith("module:")) workspace.changeModule(next.slice(7)); }} /></Field>;
-}
+const SCOPE_LABELS: Record<AuthoringScopeKind, string> = { world: "世界", module: "模组", rule: "规则" };
+const SCOPE_ICONS = { world: "world", module: "module", rule: "dice" } as const;
 
-export function AuthoringWorldSelect() {
-  const workspace = useAuthoringWorkspace();
-  const dismiss = useAuthoringDismiss();
-  if (workspace.target.moduleId) return <div className="authoring-world-select"><AuthoringScopeSelect /><div><small>当前写入范围 · 本模组</small><strong>{workspace.module.data?.module.title ?? "正在读取模组…"}</strong></div><Link to={`/modules/${workspace.target.moduleId}`} onClick={dismiss}>打开模组</Link>{workspace.module.isError ? <Banner tone="danger">无法读取模组<Button onClick={() => { void workspace.module.refetch(); }}>重试</Button></Banner> : null}</div>;
-  return <div className="authoring-world-select"><AuthoringScopeSelect />{workspace.target.worldId ? <Link to={`/worlds/${workspace.target.worldId}?tab=entities`} onClick={dismiss}>打开世界</Link> : null}{workspace.worlds.isError ? <Banner tone="danger">{errorText(workspace.worlds.error)}<Button onClick={() => { void workspace.worlds.refetch(); }}>重试</Button></Banner> : null}</div>;
+function AuthoringContextSummary() {
+  const { context } = useAuthoringWorkspace();
+  if (!context) return null;
+  const scopeIcon = SCOPE_ICONS[context.scope];
+  return <div className="authoring-context-summary" aria-label="当前工作区">
+    <span className="authoring-context-scope">
+      <Icon name={scopeIcon} size={13} />
+      <span>{SCOPE_LABELS[context.scope]} · {context.workspaceTitle}</span>
+    </span>
+    <div className="authoring-context-doc">
+      <Icon name={context.document ? "file" : scopeIcon} size={14} />
+      <strong>{context.document ? context.document.name : "整个工作区"}</strong>
+      {context.document ? <span className="authoring-context-badge">当前文档</span> : null}
+    </div>
+  </div>;
 }
 
 export function AuthoringSessionSelect() {
   const workspace = useAuthoringWorkspace();
-  const hasTarget = Boolean(workspace.target.worldId) || Boolean(workspace.target.moduleId);
+  const hasTarget = Boolean(workspace.context && (workspace.target.worldId || workspace.target.moduleId));
   const loading = hasTarget && workspace.sessions.isPending;
   return <div className="authoring-session-bar"><Select aria-label="历史会话" value={workspace.target.sessionId ?? ""} placeholder={loading ? "正在读取会话…" : "新会话"} options={(workspace.sessions.data ?? []).map((session) => ({ value: session.id, label: session.title }))} disabled={workspace.busy || loading || !hasTarget} onChange={workspace.changeSession} /><Button disabled={workspace.busy || !hasTarget} onClick={workspace.newConversation}>新会话</Button>{workspace.sessions.isError ? <p className="authoring-session-error" role="alert">{errorText(workspace.sessions.error)}<Button loading={workspace.sessions.isFetching} onClick={() => { void workspace.sessions.refetch(); }}>重试</Button></p> : null}</div>;
 }
 
-/** Keep the current scope visible and expand history and settings on demand. */
+/** Show the active workspace and document automatically, and expand history and settings on demand. */
 export function AuthoringControls() {
   const workspace = useAuthoringWorkspace();
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
   return <div className="authoring-controls">
-    <div className="authoring-controls-bar"><AuthoringWorldSelect /><Button variant="ghost" className="authoring-options-toggle" aria-label="会话选项" title="历史会话与运行设置" aria-expanded={expanded} aria-controls={detailsId} onClick={() => { setExpanded(!expanded); }}><Icon name="clock" size={17} /></Button></div>
+    <div className="authoring-controls-bar"><AuthoringContextSummary /><Button variant="ghost" className="authoring-options-toggle" aria-label="会话选项" title="历史会话与运行设置" aria-expanded={expanded} aria-controls={detailsId} onClick={() => { setExpanded(!expanded); }}><Icon name="clock" size={17} /></Button></div>
     <div className="authoring-controls-details" id={detailsId} hidden={!expanded}><AuthoringSessionSelect /><AuthoringEngine />{expanded && (workspace.target.worldId || workspace.target.moduleId) ? <Disclosure className="authoring-world-proposals" label="历史提案"><WorldProposalHistory key={workspace.target.moduleId ?? workspace.target.worldId} target={workspace.target} /></Disclosure> : null}</div>
   </div>;
 }
@@ -112,10 +113,8 @@ export function AuthoringConversation({ withEngine = true }: { withEngine?: bool
   useEffect(() => {
     if (messages.current && stickToBottom.current) messages.current.scrollTop = messages.current.scrollHeight;
   }, [target.sessionId, detail.data?.messages.length, workspace.sendingHere, workspace.streamingContent, workspace.streamingStatus]);
-  const world = workspace.worlds.data?.find((item) => item.id === target.worldId);
-  const knownWorld = target.moduleId ? workspace.module.isSuccess : Boolean(world);
-  const hasTarget = Boolean(target.worldId) || Boolean(target.moduleId);
-  const title = target.moduleId ? workspace.module.data?.module.title : world?.name;
+  const hasTarget = Boolean(workspace.context && (target.worldId || target.moduleId));
+  const title = workspace.context?.document?.name ?? workspace.context?.workspaceTitle;
   // Keep the current reply in the same article when the cache replaces its draft with the saved message.
   const lastMessage = detail.data?.messages.at(-1);
   const savedReply = detail.isSuccess && !workspace.sessionMismatch && lastMessage?.role === "assistant" && lastMessage.id === workspace.completedMessageId ? lastMessage : undefined;
@@ -128,11 +127,11 @@ export function AuthoringConversation({ withEngine = true }: { withEngine?: bool
   return <div className="authoring-conversation">
     {withEngine ? <AuthoringEngine /> : null}
     <div ref={messages} className="authoring-messages" role="log" aria-label="创作助手会话" aria-live="polite" aria-busy={workspace.sendingHere} onScroll={() => { const node = messages.current; if (node) { stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 60; setShowLatest(!stickToBottom.current); } }}>
-      {!hasTarget ? <p className="authoring-hint">先选择一个世界或模组，再开始对话。</p> : !target.moduleId && workspace.worlds.isSuccess && !knownWorld ? <Banner tone="danger">找不到这个世界，请重新选择。</Banner> : workspace.sessionMismatch ? <Banner tone="danger">这段会话不属于当前创作范围。请重新选择或新建会话。</Banner> : target.sessionId ? <QueryState q={detail} loading="正在读取会话…">{(data) => data.messages.map((message) => {
+      {!hasTarget ? <p className="authoring-hint">正在读取当前工作区…</p> : workspace.sessionMismatch ? <Banner tone="danger">这段会话不属于当前工作区。请重新选择或新建会话。</Banner> : target.sessionId ? <QueryState q={detail} loading="正在读取会话…">{(data) => data.messages.map((message) => {
         if (message.id === savedReply?.id) return null;
         const proposal = data.proposals.find((item) => item.id === message.proposal_id);
         return <article className={`authoring-message is-${message.role}`} key={message.id}><div className="authoring-message-role">{message.role === "user" ? "你" : "创作助手"}</div>{message.content.trim() !== proposal?.summary.trim() ? message.role === "user" ? <p className="authoring-preserve-lines">{message.content}</p> : <AuthoringContent content={message.content} /> : null}{attachments(message, proposal)}</article>;
-      })}</QueryState> : <div className="authoring-chat-empty"><h2>{title ?? "开始新会话"}</h2><div className="authoring-starters">{starters.map((starter) => <Button key={starter.label} variant="ghost" disabled={workspace.busy || !knownWorld} onClick={() => { workspace.updateDraft({ content: starter.content }); messages.current?.parentElement?.querySelector<HTMLTextAreaElement>("textarea")?.focus(); }}>{starter.label}</Button>)}</div></div>}
+      })}</QueryState> : <div className="authoring-chat-empty"><h2>{title ?? "开始新会话"}</h2><div className="authoring-starters">{starters.map((starter) => <Button key={starter.label} variant="ghost" disabled={workspace.busy || !hasTarget} onClick={() => { workspace.updateDraft({ content: starter.content }); messages.current?.parentElement?.querySelector<HTMLTextAreaElement>("textarea")?.focus(); }}>{starter.label}</Button>)}</div></div>}
       {workspace.pendingUserVisible ? <article className="authoring-message is-user is-pending"><div className="authoring-message-role">你</div><p className="authoring-preserve-lines">{workspace.sentContent}</p></article> : null}
       {savedReply || workspace.sendingHere || Boolean(workspace.sendError && workspace.streamingContent) ? <article key={workspace.replyId} className={`authoring-message is-assistant${savedReply ? "" : " is-streaming"}`}>
         <div className="authoring-message-role">创作助手</div>
@@ -143,8 +142,7 @@ export function AuthoringConversation({ withEngine = true }: { withEngine?: bool
     {showLatest ? <div className="authoring-latest-row"><Button className="authoring-latest" onClick={() => { stickToBottom.current = true; if (messages.current) messages.current.scrollTop = messages.current.scrollHeight; setShowLatest(false); }}>查看最新回复<Icon name="arrow" size={13} /></Button></div> : null}
     <form className="authoring-composer" onSubmit={(event) => { event.preventDefault(); workspace.submit(); }}>
       <div className="authoring-composer-fields">
-        {draft.selectedText ? <div className="authoring-selection-context"><span>所选文字：{draft.selectedText}</span><Button aria-label="移除选中文字" disabled={workspace.busy} onClick={() => { workspace.updateDraft({ selectedText: undefined }); }}><Icon name="close" size={16} /></Button></div> : null}
-        {draft.entityId ? <small className="authoring-hint">本次完善当前词条。</small> : null}
+        {draft.selectedText ? <div className="authoring-selection-context"><span>所选文字：{draft.selectedText}</span><Button aria-label="移除选中文字" disabled={workspace.busy} onClick={() => { workspace.updateDraft({ selectedText: undefined, entityId: undefined }); }}><Icon name="close" size={16} /></Button></div> : null}
         {workspace.sendError ? <Banner tone="danger">{isApiError(workspace.sendError) && workspace.sendError.code === "E_CANCELLED" ? "已停止这次回复，输入与已收到文字仍保留，可调整后重新发送。" : errorText(workspace.sendError)}</Banner> : null}
         <div className="authoring-composer-box"><TextArea aria-label="向创作助手提问" value={draft.content} onChange={(content) => { workspace.updateDraft({ content }); }} rows={2} maxLength={12000} disabled={workspace.busy || workspace.sessionMismatch} placeholder={draft.mode === "ask" ? "查询人物、地点，或检查设定…" : "描述你想新建、补充或修改的内容…"} onKeyDown={(event) => { if (!event.nativeEvent.isComposing && (event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); workspace.submit(); } }} />
           <div className="authoring-composer-toolbar">

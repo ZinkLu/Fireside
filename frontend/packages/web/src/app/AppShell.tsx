@@ -7,7 +7,7 @@ import { AuthoringProvider } from "../features/authoring/AuthoringProvider";
 import { AgentOrb } from "../widgets/AgentOrb";
 import { APP_MODULES, appModuleOf, DOCUMENT_WORKSPACE_ROUTE_ID, WIDE_WINDOW_HANDLE } from "../shared/modules";
 
-function HearthNavigation() {
+function HearthNavigation({ showAssistant }: { showAssistant: boolean }) {
   const { pathname } = useLocation();
   const module = appModuleOf(pathname);
   const craft = module === "worlds" || module === "modules" || module === "rules";
@@ -15,12 +15,12 @@ function HearthNavigation() {
     <Link to={APP_MODULES.home.to} className="fs-nav__brand" aria-label="Fireside 炉边"><Icon name="flame" size={27} /><b>Fireside</b></Link>
     <Link className="fs-nav__item" to={APP_MODULES.home.to} aria-current={pathname === "/" || module === "play" ? "page" : undefined}><Icon name="flame" size={17} /><span>炉边</span></Link>
     <Link className="fs-nav__item" to={APP_MODULES.modules.to} aria-current={craft ? "page" : undefined}><Icon name="module" size={17} weight={craft ? "fill" : "regular"} /><span>创作</span></Link>
-    <span className="fs-nav__spacer" /><AgentOrb />
+    <span className="fs-nav__spacer" />{showAssistant ? <AgentOrb /> : null}
     <Link className="fs-nav__item" aria-current={module === "settings" ? "page" : undefined} to={APP_MODULES.settings.to}><Icon name={APP_MODULES.settings.icon} size={17} weight={module === "settings" ? "fill" : "regular"} /><span>{APP_MODULES.settings.label}</span></Link>
   </nav>;
 }
 
-/** Catalogs and document workspaces share the navigation and assistant provider. */
+/** Catalogs and document workspaces share the navigation; the assistant lives only in document workspaces. */
 export function AppShell() {
   const guest = useGuestSession();
   const { pathname } = useLocation();
@@ -37,9 +37,9 @@ export function AppShell() {
   }, []);
   if (guest) return <Navigate replace to={`/play/${guest.gameId}`} />;
   const workspaceClass = `workspace-content${pathname === "/" ? " hearth-workspace" : ""}${editor ? " studio-workspace-host" : ""}`;
-  return <><AuthoringProvider enabled inWorkspaceRoute={editor}><div className="fs-app app-shell hearth-shell">
+  return <><AuthoringProvider enabled={editor}><div className="fs-app app-shell hearth-shell">
     <a className="skip-link" href="#workspace">跳到内容</a>
-    <HearthNavigation />
+    <HearthNavigation showAssistant={editor} />
     <div className="app-body">
       <div id="workspace" className={workspaceClass} tabIndex={-1}>
         {catalog ? <div className="craft-destinations-wrap"><nav className="craft-destinations" aria-label="创作资料库">{[APP_MODULES.modules, APP_MODULES.worlds, APP_MODULES.rules].map((item) =>

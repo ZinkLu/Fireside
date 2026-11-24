@@ -46,6 +46,8 @@
 .hearth-shell .fs-nav__item[aria-current] { background: var(--bg-raised); border-color: var(--line); box-shadow: inset 0 1px 0 #ffffff10; }
 .hearth-shell .fs-nav__item[aria-current]::before { content: none; }
 .hearth-shell .fs-nav__item[aria-current] svg { color: var(--accent-ink); }
+.hearth-shell .fs-nav > .fs-nav__assistant.fs-btn[aria-expanded="true"] { background: var(--bg-raised); border-color: var(--line); color: var(--text); box-shadow: inset 0 1px 0 #ffffff10; }
+.hearth-shell .fs-nav > .fs-nav__assistant.fs-btn[aria-expanded="true"] svg { color: var(--accent-ink); }
 .hearth-shell .fs-nav__item:last-child { border-left: 1px solid var(--line); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; padding-left: var(--space-4); }
 .craft-destinations-wrap { max-width:var(--page-max); margin:0 auto; }
 .craft-destinations { display:inline-flex;align-items:center;gap:var(--space-1); padding:var(--space-1); margin:0 0 24px; background:var(--bg-panel); border:1px solid var(--line); border-radius:var(--radius-md); }

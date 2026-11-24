@@ -8,11 +8,13 @@ import {
   completeConversationTurn,
   conversationKey,
   draftForLaunch,
+  effectiveEntityId,
   emptyConversationDraft,
   moveConversationDraft,
   recoverConversationReply,
   sameConversation,
   targetBasePath,
+  targetForEditorContext,
 } from "./conversationState.ts";
 
 const draft = {
@@ -150,4 +152,21 @@ test("closing the drawer during a history read cannot let its late response eras
   await qc.query({ queryKey: key, queryFn: async () => saved });
   assert.deepEqual(qc.getQueryData(key).messages.map((message) => message.id), ["server-user", reply.message.id]);
   qc.clear();
+});
+
+test("editor context automatically derives world, module, and rule targets without manual scope selection", () => {
+  assert.deepEqual(targetForEditorContext(null), { worldId: "" });
+  assert.deepEqual(targetForEditorContext({ worldId: "wld_1" }), { worldId: "wld_1" });
+  assert.deepEqual(targetForEditorContext({ worldId: "wld_1" }, "ses_1"), { worldId: "wld_1", sessionId: "ses_1" });
+  assert.deepEqual(targetForEditorContext({ worldId: "wld_mod", moduleId: "mod_1" }), { worldId: "", moduleId: "mod_1" });
+  assert.deepEqual(targetForEditorContext({ worldId: "wld_mod", moduleId: "mod_1" }, "ses_2"), { worldId: "", moduleId: "mod_1", sessionId: "ses_2" });
+});
+
+test("effective entity follows the active document and respects pinned text selections", () => {
+  assert.equal(effectiveEntityId(emptyConversationDraft, "ent_1"), "ent_1");
+  assert.equal(effectiveEntityId(emptyConversationDraft, "ent_2"), "ent_2");
+  assert.equal(effectiveEntityId(emptyConversationDraft, undefined), undefined);
+  assert.equal(effectiveEntityId({ entityId: "ent_1", selectedText: "Old Harbor" }, "ent_2"), "ent_1");
+  assert.equal(effectiveEntityId({ entityId: undefined, selectedText: "Old Harbor" }, "ent_2"), "ent_2");
+  assert.equal(effectiveEntityId({ entityId: "ent_1", selectedText: undefined }, "ent_2"), "ent_2");
 });

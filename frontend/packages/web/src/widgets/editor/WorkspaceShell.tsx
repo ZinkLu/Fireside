@@ -1,9 +1,9 @@
 import type { RuleDocumentSchema, TreeNode } from "@fireside/api-client";
 import { Button, Dialog, FileTree, Icon, Menu, QuickOpen, type FileTreeDrop, type FileTreeNode, type MenuItem, type QuickOpenItem } from "@fireside/ui";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { AuthoringDrawerBody } from "../../features/authoring/AuthoringProvider";
-import { useAuthoringHost } from "../../features/authoring/context";
+import { useAuthoringHost, type AuthoringEditorContext } from "../../features/authoring/context";
 import { ancestorsOf, descendantsOf, docIconFor, folderPathOf, toFileTreeNodes, type WorkspaceDocSummary } from "../../entities/wiki/editorTypes";
 import "./workspace-editor.css";
 
@@ -33,11 +33,12 @@ export interface WorkspaceShellProps {
   onRenameNode: (id: string, name: string) => void;
   deleting: boolean;
   onDeleteNode: (id: string, descendantIds: readonly string[]) => void;
+  assistantContext?: AuthoringEditorContext;
   /** Document open in the editor */
   children: ReactNode;
 }
 
-/** Shared document workspace with file tree, editor and optional assistant. */
+/** Shared document workspace with file tree, editor and floating assistant overlay. */
 export function WorkspaceShell({
   title,
   backTo,
@@ -59,10 +60,12 @@ export function WorkspaceShell({
   onRenameNode,
   deleting,
   onDeleteNode,
+  assistantContext,
   children,
 }: WorkspaceShellProps) {
   const host = useAuthoringHost();
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const assistantRef = useRef<HTMLElement>(null);
   const [selectedId, setSelectedId] = useState<string | null>(openDocId);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => {
     const initial = new Set<string>();
@@ -85,6 +88,22 @@ export function WorkspaceShell({
   useEffect(() => {
     host.setHostState({ drawerOpen: assistantOpen, assistantVisible: assistantOpen });
   }, [host, assistantOpen]);
+
+  useEffect(() => {
+    host.setEditorContext(assistantContext ?? null);
+  }, [host, assistantContext]);
+
+  useEffect(() => () => {
+    host.setEditorContext(null);
+  }, [host]);
+
+  useEffect(() => {
+    if (!assistantOpen) return;
+    const panel = assistantRef.current;
+    if (panel && !panel.contains(document.activeElement)) {
+      panel.querySelector<HTMLTextAreaElement>("textarea")?.focus({ preventScroll: true });
+    }
+  }, [assistantOpen]);
 
   // Search files and document text with Ctrl+K or Ctrl+P.
   useEffect(() => {
@@ -184,7 +203,7 @@ export function WorkspaceShell({
     : (docsById.get(deletingId ?? "")?.name ?? "");
 
   return (
-    <div className={assistantOpen ? "ed-work has-assistant" : "ed-work"}>
+    <div className="ed-work">
       <aside className="ed-files" inert={deleting} aria-label={treeLabel}>
         <div className="ed-files-head">
           <div className="ed-files-row">
@@ -253,7 +272,17 @@ export function WorkspaceShell({
       </main>
 
       {assistantOpen ? (
-        <aside className="ed-assistant" aria-label="创作助手">
+        <aside
+          ref={assistantRef}
+          className="ed-assistant"
+          aria-label="创作助手"
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && !event.defaultPrevented && event.currentTarget.contains(event.target as Node)) {
+              event.preventDefault();
+              setAssistantOpen(false);
+            }
+          }}
+        >
           <div className="ed-assistant-head">
             <h2>创作助手</h2>
             <Button variant="ghost" size="sm" icon aria-label="收起创作助手" onClick={() => { setAssistantOpen(false); }}>
