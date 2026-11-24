@@ -80,12 +80,22 @@ test("Large workspaces load only opened files and restore their selection, scrol
     }
     await expect(page).toHaveURL(new RegExp(`doc=${logbook}$`));
     await expect(body.locator("p")).toHaveCount(paragraphs.length);
+    await expect(body).toBeFocused();
     await expect.poll(() => selection(page)).toEqual(saved);
     await expect.poll(async () => Math.abs(await main.evaluate(el => el.scrollTop) - scroll)).toBeLessThanOrEqual(1);
     await expect(active).toHaveAttribute("aria-selected", "true");
     await expect(active).toBeInViewport();
     for (const folder of ["Archives", "Harbor"]) await expect(page.getByRole("treeitem", { name: folder })).toHaveAttribute("aria-expanded", "true");
   }
+  // Continue from a collapsed caret after reloading without clicking the editor again.
+  await page.keyboard.press("ArrowLeft");
+  const caret = { ...saved, head: saved.anchor };
+  await expect.poll(() => selection(page)).toEqual(caret);
+  await page.reload();
+  await expect(body).toBeFocused();
+  await expect.poll(() => selection(page)).toEqual(caret);
+  await page.keyboard.type("X");
+  await expect(line).toHaveText("PXaragraph 47 in the hidden archive.");
   expect(new Set(details)).toEqual(new Set([logbook]));
   expect(new Set(sockets)).toEqual(new Set([logbook]));
 
