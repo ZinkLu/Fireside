@@ -12,16 +12,16 @@ async function openModuleMenu(page: Page, itemName: string) {
 }
 
 async function openProperties(page: Page) {
-  const drawer = page.getByRole("dialog", { name: "文档属性" });
-  if (!(await drawer.isVisible())) await page.getByRole("button", { name: /^属性/ }).click();
-  await expect(drawer).toBeVisible();
-  return drawer;
+  const panel = page.getByRole("region", { name: "文档属性" });
+  if (!(await panel.isVisible())) await page.locator(".ed-head").getByRole("button", { name: /属性/ }).click();
+  await expect(panel).toBeVisible();
+  return panel;
 }
 
 async function closeProperties(page: Page) {
-  const drawer = page.getByRole("dialog", { name: "文档属性" });
-  if (await drawer.isVisible()) await drawer.getByRole("button", { name: "收起" }).click();
-  await expect(drawer).toHaveCount(0);
+  const panel = page.getByRole("region", { name: "文档属性" });
+  if (await panel.isVisible()) await panel.getByRole("button", { name: "收起" }).click();
+  await expect(panel).toHaveCount(0);
 }
 
 async function selectDocType(page: Page, label: string) {
@@ -43,7 +43,7 @@ test("Create a world, link a character, freeze a module and start a game", async
   await expect(page.getByRole("textbox", { name: "标题" })).toHaveValue(/^Untitled/);
   await page.keyboard.press("Escape");
   await page.getByRole("textbox", { name: "标题" }).fill("雾港码头");
-  await expect(page.getByRole("button", { name: "正文", exact: true })).toBeVisible();
+  await expect(page.locator(".ed-head").getByRole("button", { name: /^正文\s*属性/ })).toBeVisible();
   const body = page.locator(".fs-document-content").first();
   await body.click();
   await page.keyboard.press("Control+End");
@@ -80,7 +80,7 @@ test("Create a world, link a character, freeze a module and start a game", async
   await expect(page.getByRole("textbox", { name: "标题" })).toHaveValue(/^Untitled/);
   await page.keyboard.press("Escape");
   await page.getByRole("textbox", { name: "标题" }).fill("灯灭之前");
-  await expect(page.getByRole("button", { name: "正文", exact: true })).toBeVisible();
+  await expect(page.locator(".ed-head").getByRole("button", { name: /^正文\s*属性/ })).toBeVisible();
   await page.locator(".fs-document-content").first().click();
   await page.keyboard.type("最后一班渡船还没靠岸。");
   await expect(page.getByRole("status").filter({ hasText: "已保存" })).toBeVisible();

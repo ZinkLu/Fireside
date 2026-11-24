@@ -20,7 +20,7 @@ test("Custom attributes round-trip without changing nested and falsy values", as
     name: "Old Ledger", doc_type: "item", attributes,
   } })).json() as Entity;
   await page.goto(`/worlds/${world.id}?doc=${item.id}`);
-  await page.getByRole("button", { name: /^属性/ }).click();
+  await page.locator(".ed-head").getByRole("button", { name: /属性/ }).click();
   await page.getByRole("button", { name: "添加自定义属性" }).click();
   await page.getByRole("textbox", { name: "新属性名" }).fill("custodian");
   await page.getByRole("textbox", { name: "新属性名" }).press("Tab");
@@ -31,7 +31,7 @@ test("Custom attributes round-trip without changing nested and falsy values", as
     ...attributes, "custodian": "阿澈",
   });
   await page.reload();
-  await page.getByRole("button", { name: /^属性/ }).click();
+  await page.locator(".ed-head").getByRole("button", { name: /属性/ }).click();
   await expect(page.getByRole("textbox", { name: "custodian的值" })).toHaveValue("阿澈");
   await page.getByRole("button", { name: "删除属性 custodian" }).click();
   await expect.poll(async () => (await readEntity(request, item.id)).attributes).toEqual({ ...attributes });
@@ -44,7 +44,7 @@ test("Reject invalid property names and restore cancelled renames", async ({ pag
   const setup = await request.patch(`${API}/entities/${entity.id}`, { data: { doc_type: "item", attributes: original } });
   expect(setup.ok()).toBe(true);
   await page.goto(`/worlds/${world.id}?doc=${entity.id}`);
-  await page.getByRole("button", { name: /^属性/ }).click();
+  await page.locator(".ed-head").getByRole("button", { name: /属性/ }).click();
   const name = page.getByRole("textbox", { name: "属性名", exact: true }).first();
   for (const invalid of ["clue", ""]) {
     await name.fill(invalid);
@@ -92,19 +92,19 @@ test("A referenced character can be overridden and restored in the module", asyn
   expect(response.ok()).toBe(true);
   const reference = await response.json() as Entity;
   await page.goto(`/modules/${created.module.id}?doc=${reference.id}`);
-  await page.getByRole("button", { name: /^属性/ }).click();
+  await page.locator(".ed-head").getByRole("button", { name: /属性/ }).click();
   const health = page.getByRole("textbox", { name: "health的值", exact: true });
   await expect(health).toHaveValue("40/40");
   await health.fill("32/40");
   await expect.poll(async () => (await readEntity(request, reference.id)).attributes).toEqual({ "health": "32/40" });
   await page.reload();
-  await page.getByRole("button", { name: /^属性/ }).click();
+  await page.locator(".ed-head").getByRole("button", { name: /属性/ }).click();
   await expect(health).toHaveValue("32/40");
   expect((await readEntity(request, entity.id)).attributes).toEqual({ "health": "40/40" });
-  await page.getByRole("dialog", { name: "文档属性" }).getByRole("button", { name: "收起" }).click();
+  await page.getByRole("region", { name: "文档属性" }).getByRole("button", { name: "收起" }).click();
   await page.getByRole("button", {name: "查看来源"}).click();
   await page.getByRole("button", {name: "恢复世界版本"}).click();
-  await page.getByRole("button", { name: /^属性/ }).click();
+  await page.locator(".ed-head").getByRole("button", { name: /属性/ }).click();
   await expect(health).toHaveValue("40/40");
 });
 
@@ -476,6 +476,7 @@ test("Imported underscore italics render directly in the editor and system field
   await expect(body.locator("em")).toHaveText(["Surprise.", "story", "斜体"]);
   await expect(body).toContainText("under_score");
   await expect(page.getByRole("radiogroup", { name: "正文模式" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "文档属性" })).toHaveCount(0);
   await expect(page.getByRole("dialog", { name: "文档属性" })).toHaveCount(0);
   await page.getByRole("button", { name: "别名", exact: true }).click();
   const aliasInput = page.getByRole("textbox", { name: "添加别名" });
@@ -523,5 +524,94 @@ test("Same-named documents in different folders bind by entityId and pasted Mark
   await expect(body.locator("strong")).toHaveText("暗礁");
   await expect(body.locator('[data-wiki-target="第一章/地图"]')).toHaveText("地图");
   await expect.poll(async () => (await readEntity(request, ch2Id)).body_markdown).toContain("## 航线记录");
+  expect(errors).toEqual([]);
+});
+
+test("Document properties open inline below a single tag trigger without an editor margin bar", async ({ page, request }) => {
+  const errors = watchErrors(page);
+  const created = await (await request.post(`${API}/modules`, {
+    data: { title: `Inline Props ${stamp()}` },
+  })).json() as { module: { id: string; world_id: string; revision: number } };
+  const characterRes = await request.post(`${API}/worlds/${created.module.world_id}/entities`, {
+    data: { name: "白小楼", doc_type: "character", attributes: { health: "40/40" } },
+  });
+  expect(characterRes.ok()).toBe(true);
+  const character = await characterRes.json() as Entity;
+  const seated = await request.patch(`${API}/modules/${created.module.id}`, {
+    data: { expected_revision: created.module.revision, cast: [{ entity_id: character.id, role: "player", goal: "" }] },
+  });
+  expect(seated.ok()).toBe(true);
+
+  await page.goto(`/modules/${created.module.id}?doc=${character.id}`);
+  const head = page.locator(".ed-head");
+  // No duplicate properties trigger in the header actions; only one unified trigger in the tag bar.
+  await expect(head.locator(".ed-title-actions").getByRole("button", { name: /属性/ })).toHaveCount(0);
+  const trigger = head.getByRole("button", { name: /属性/ });
+  await expect(trigger).toHaveCount(1);
+  await expect(trigger).toContainText("人物");
+  await expect(trigger).toContainText("玩家");
+  await expect(trigger).toContainText("属性");
+  await expect(trigger).toContainText("1");
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("region", { name: "文档属性" })).toHaveCount(0);
+
+  // Clicking the tag trigger expands properties directly below it instead of in a far-right drawer.
+  await trigger.click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("dialog", { name: "文档属性" })).toHaveCount(0);
+  const panel = page.getByRole("region", { name: "文档属性" });
+  await expect(panel).toBeVisible();
+  const [triggerBox, panelBox, bodyBox] = await Promise.all([
+    trigger.boundingBox(),
+    panel.boundingBox(),
+    page.getByRole("textbox", { name: "正文", exact: true }).boundingBox(),
+  ]);
+  expect(triggerBox).not.toBeNull();
+  expect(panelBox).not.toBeNull();
+  expect(bodyBox).not.toBeNull();
+  expect(panelBox!.y).toBeGreaterThanOrEqual(triggerBox!.y + triggerBox!.height);
+  expect(panelBox!.y - (triggerBox!.y + triggerBox!.height)).toBeLessThan(32);
+  expect(Math.abs(panelBox!.x - triggerBox!.x)).toBeLessThan(24);
+  expect(panelBox!.y + panelBox!.height).toBeLessThanOrEqual(bodyBox!.y);
+
+  // Editing seat & attributes inside the inline panel persists and updates the tag pill.
+  await panel.getByRole("combobox", { name: "入座" }).click();
+  await page.getByRole("option", { name: "NPC", exact: true }).click();
+  await expect(trigger).toContainText("NPC");
+  const health = panel.getByRole("textbox", { name: "health的值", exact: true });
+  await health.fill("35/40");
+  await expect.poll(async () => (await readEntity(request, character.id)).attributes).toEqual({ health: "35/40" });
+
+  // Clicking the trigger again collapses the inline panel.
+  await trigger.click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(panel).toHaveCount(0);
+
+  // Focusing the prose editor does not render the full-height vertical focus bar.
+  const body = page.getByRole("textbox", { name: "正文", exact: true });
+  await body.click();
+  await expect(body).toBeFocused();
+  const focusVisual = await page.evaluate(() => {
+    const surface = document.querySelector(".fs-document-surface");
+    const content = document.querySelector(".fs-document-content");
+    const before = surface ? getComputedStyle(surface, "::before") : null;
+    return {
+      beforeContent: before?.content ?? null,
+      beforeBorderLeft: before?.borderLeftWidth ?? null,
+      outlineStyle: content ? getComputedStyle(content).outlineStyle : null,
+    };
+  });
+  expect(focusVisual).toEqual({ beforeContent: "none", beforeBorderLeft: "0px", outlineStyle: "none" });
+
+  // Rule documents also keep a single inline properties trigger in the tag bar.
+  const system = `props_${stamp()}`;
+  const rule = await (await request.put(`${API}/rules/${system}`, { data: { title: `Rule ${system}`, doc_types: [] } })).json() as { world_id: string };
+  const ruleDoc = await (await request.post(`${API}/worlds/${rule.world_id}/entities`, { data: { name: "Core", doc_type: "text" } })).json() as Entity;
+  await page.goto(`/rules/${system}?doc=${ruleDoc.id}`);
+  await expect(page.locator(".ed-title-actions").getByRole("button", { name: /属性/ })).toHaveCount(0);
+  const ruleTrigger = page.locator(".ed-head").getByRole("button", { name: /属性/ });
+  await expect(ruleTrigger).toHaveCount(1);
+  await ruleTrigger.click();
+  await expect(page.getByRole("region", { name: "文档属性" })).toBeVisible();
   expect(errors).toEqual([]);
 });
