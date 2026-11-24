@@ -533,7 +533,10 @@ test("Document properties open inline below a single tag trigger without an edit
     data: { title: `Inline Props ${stamp()}` },
   })).json() as { module: { id: string; world_id: string; revision: number } };
   const characterRes = await request.post(`${API}/worlds/${created.module.world_id}/entities`, {
-    data: { name: "白小楼", doc_type: "character", attributes: { health: "40/40" } },
+    data: {
+      name: "白小楼", doc_type: "character", attributes: { health: "40/40" },
+      aliases: Array.from({ length: 15 }, (_, i) => `Another name ${String(i + 1)}`),
+    },
   });
   expect(characterRes.ok()).toBe(true);
   const character = await characterRes.json() as Entity;
@@ -581,6 +584,11 @@ test("Document properties open inline below a single tag trigger without an edit
   const health = panel.getByRole("textbox", { name: "health的值", exact: true });
   await health.fill("35/40");
   await expect.poll(async () => (await readEntity(request, character.id)).attributes).toEqual({ health: "35/40" });
+
+  await panel.getByRole("button", { name: "收起" }).press("Enter");
+  await expect(trigger).toBeFocused();
+  await trigger.press("Enter");
+  await expect(panel).toBeVisible();
 
   // Clicking the trigger again collapses the inline panel.
   await trigger.click();

@@ -3,7 +3,7 @@ import type { Entity, RuleDocumentSchema, DocProperty } from "@fireside/api-clie
 import { exportEntryMarkdown, seatInitial } from "@fireside/domain";
 import { Banner, Button, Dialog, DocumentEditor, Icon, Menu, TextInput, loroToMarkdown, type DocumentMention, type ResolvedDocumentMention } from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { findDocTypeSchema, formatAttrValue, toIconName, type SeatOption } from "../../entities/wiki/editorTypes";
 import { useAuthoring } from "../../features/authoring/context";
 import { useClient } from "../../shared/api/client";
@@ -54,6 +54,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
   const qc = useQueryClient();
   const [propsOpen, setPropsOpen] = useState(false);
   const propsPanelId = useId();
+  const propsTrigger = useRef<HTMLButtonElement>(null);
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [sourceOpen, setSourceOpen] = useState(false);
   const [pickProperty, setPickProperty] = useState<string | null>(null);
@@ -186,7 +187,8 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
           size="sm"
           className={`ed-meta-pill ed-props-toggle${propsOpen ? " is-open" : ""}`}
           aria-expanded={propsOpen}
-          aria-controls={propsPanelId}
+          ref={propsTrigger}
+          aria-controls={propsOpen ? propsPanelId : undefined}
           disabled={deleting}
           onClick={() => { setPropsOpen(open => !open); }}
         >
@@ -213,74 +215,76 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
           )}
           <Icon name="chevron" size={12} className="ed-props-chevron" />
         </Button>
-        {source && moduleId ? (
-          <span className="ed-meta-source">
-            <span className="ed-meta-pill is-static">{source.overridden ? "模组改写" : "引用自世界"}</span>
-            <Button variant="ghost" size="sm" onClick={() => { setSourceOpen(true); }}>查看来源</Button>
-          </span>
-        ) : null}
-        {aliases.map(alias => (
-          <span key={alias} className="ed-alias-chip">
-            <span>{alias}</span>
+        <div className="ed-meta-details">
+          {source && moduleId ? (
+            <span className="ed-meta-source">
+              <span className="ed-meta-pill is-static">{source.overridden ? "模组改写" : "引用自世界"}</span>
+              <Button variant="ghost" size="sm" onClick={() => { setSourceOpen(true); }}>查看来源</Button>
+            </span>
+          ) : null}
+          {aliases.map(alias => (
+            <span key={alias} className="ed-alias-chip">
+              <span>{alias}</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon
+                className="ed-alias-remove"
+                aria-label={`移除别名 ${alias}`}
+                disabled={disabled}
+                onClick={() => { commitAliases(aliases.filter(item => item !== alias)); }}
+              >
+                <Icon name="close" size={11} />
+              </Button>
+            </span>
+          ))}
+          {addingAlias ? (
+            <TextInput
+              className="ed-alias-input"
+              aria-label="添加别名"
+              placeholder="输入别名，回车添加"
+              autoFocus
+              value={aliasDraft}
+              disabled={disabled}
+              onChange={setAliasDraft}
+              onBlur={submitAliasDraft}
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === "Enter" || event.key === "," || event.key === "，" || event.key === "、") {
+                  event.preventDefault();
+                  submitAliasDraft();
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  setAliasDraft("");
+                  setAddingAlias(false);
+                }
+              }}
+            />
+          ) : (
             <Button
               variant="ghost"
               size="sm"
-              icon
-              className="ed-alias-remove"
-              aria-label={`移除别名 ${alias}`}
+              className="ed-meta-add"
               disabled={disabled}
-              onClick={() => { commitAliases(aliases.filter(item => item !== alias)); }}
+              onClick={() => { setAddingAlias(true); }}
             >
-              <Icon name="close" size={11} />
+              <Icon name="plus" size={12} />
+              <span>别名</span>
             </Button>
-          </span>
-        ))}
-        {addingAlias ? (
-          <TextInput
-            className="ed-alias-input"
-            aria-label="添加别名"
-            placeholder="输入别名，回车添加"
-            autoFocus
-            value={aliasDraft}
-            disabled={disabled}
-            onChange={setAliasDraft}
-            onBlur={submitAliasDraft}
-            onKeyDown={event => {
-              if (event.nativeEvent.isComposing) return;
-              if (event.key === "Enter" || event.key === "," || event.key === "，" || event.key === "、") {
-                event.preventDefault();
-                submitAliasDraft();
-              } else if (event.key === "Escape") {
-                event.preventDefault();
-                setAliasDraft("");
-                setAddingAlias(false);
-              }
-            }}
-          />
-        ) : (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="ed-meta-add"
-            disabled={disabled}
-            onClick={() => { setAddingAlias(true); }}
-          >
-            <Icon name="plus" size={12} />
-            <span>别名</span>
-          </Button>
-        )}
-        {!isRule && !isCharacter && !fields.summary && !addingSummary ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="ed-meta-add"
-            disabled={disabled}
-            onClick={() => { setAddingSummary(true); }}
-          >
-            <Icon name="plus" size={12} />
-            <span>简介</span>
-          </Button>
-        ) : null}
+          )}
+          {!isRule && !isCharacter && !fields.summary && !addingSummary ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="ed-meta-add"
+              disabled={disabled}
+              onClick={() => { setAddingSummary(true); }}
+            >
+              <Icon name="plus" size={12} />
+              <span>简介</span>
+            </Button>
+          ) : null}
+        </div>
       </div>
     </header>
 
@@ -288,7 +292,10 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
       <section id={propsPanelId} aria-label="文档属性" className="ed-props-panel">
         <div className="ed-props-panel-head">
           <span className="ed-props-panel-title">文档属性</span>
-          <Button variant="ghost" size="sm" onClick={() => { setPropsOpen(false); }}>收起</Button>
+          <Button variant="ghost" size="sm" onClick={() => {
+            setPropsOpen(false);
+            propsTrigger.current?.focus();
+          }}>收起</Button>
         </div>
         <SchemaProperties docType={fields.doc_type} schema={schema} disabled={disabled} scope={isRule ? "world" : scope} seat={seat} onSeatChange={onSeatChange}
           onPickDocument={moduleId && resolveMention ? setPickProperty : undefined}

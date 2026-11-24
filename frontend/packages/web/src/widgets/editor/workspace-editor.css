@@ -209,13 +209,22 @@
   color: var(--text-3);
   font: 500 11px/16px var(--font-sans);
 }
+/* When tags need another line, keep the trigger next to its inline panel. */
 .ed-meta-bar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: wrap-reverse;
   align-items: center;
   gap: 6px;
   min-height: 26px;
 }
+.ed-meta-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ed-props-toggle.fs-btn { flex: none; }
 .ed-meta-pill,
 .ed-meta-pill.fs-btn {
   display: inline-flex;
