@@ -13,7 +13,7 @@ export function AgentOrb() {
   return <Button
     variant="ghost"
     className="fs-nav__item fs-nav__assistant"
-    aria-label={`打开${label}`}
+    aria-label={`${open ? "关闭" : "打开"}${label}`}
     aria-expanded={open}
     title={`${label} · Ctrl / ⌘ Shift K`}
     onClick={() => { if (open) dismiss(); else openAssistant(); }}

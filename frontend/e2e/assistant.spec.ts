@@ -42,6 +42,11 @@ test("Assistant is hidden outside editor pages, overlays without squeezing, and 
   const editorMain = page.getByRole("main", { name: "文档" });
   const body = editorMain.getByRole("textbox", { name: "正文", exact: true });
   await expect(body).toBeVisible();
+  await body.focus();
+  await page.keyboard.press("Control+Shift+k");
+  await expect(page.getByRole("textbox", { name: "向创作助手提问" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(body).toBeFocused();
   const beforeMain = await editorMain.boundingBox();
   const beforeBody = await body.boundingBox();
 
@@ -70,5 +75,15 @@ test("Assistant is hidden outside editor pages, overlays without squeezing, and 
   await expect(panel.getByText(`Review the proposed addition to ${secondDoc}.`)).toBeVisible({ timeout: 20_000 });
   await expect(panel.getByText(`· ${secondDoc}`)).toBeVisible();
 
+  const row = page.getByRole("treeitem", { name: new RegExp(secondDoc) });
+  await row.focus();
+  await panel.getByRole("textbox", { name: "向创作助手提问" }).focus();
+  await page.keyboard.press("Escape");
+  await expect(row).toBeFocused();
+  await page.keyboard.press("Control+Shift+k");
+  await expect(panel).toBeVisible();
+  await row.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(row).toBeFocused();
   expect(errors).toEqual([]);
 });

@@ -1,5 +1,5 @@
 import type { RuleDocumentSchema, TreeNode } from "@fireside/api-client";
-import { Button, Dialog, FileTree, Icon, Menu, QuickOpen, type FileTreeDrop, type FileTreeNode, type MenuItem, type QuickOpenItem } from "@fireside/ui";
+import { Button, Dialog, FileTree, Icon, Menu, QuickOpen, useMediaQuery, type FileTreeDrop, type FileTreeNode, type MenuItem, type QuickOpenItem } from "@fireside/ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { AuthoringDrawerBody } from "../../features/authoring/AuthoringProvider";
@@ -66,6 +66,9 @@ export function WorkspaceShell({
   const host = useAuthoringHost();
   const [assistantOpen, setAssistantOpen] = useState(false);
   const assistantRef = useRef<HTMLElement>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const narrow = useMediaQuery("(max-width: 720px)");
+  const covered = assistantOpen && narrow;
   const [selectedId, setSelectedId] = useState<string | null>(openDocId);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => {
     const initial = new Set<string>();
@@ -81,7 +84,10 @@ export function WorkspaceShell({
 
   // Register the workspace as an assistant host for the toolbar and keyboard shortcut.
   useEffect(() => host.registerHost({
-    onOpen: () => { setAssistantOpen(true); },
+    onOpen: () => {
+      if (!assistantRef.current && document.activeElement instanceof HTMLElement) returnFocus.current = document.activeElement;
+      setAssistantOpen(true);
+    },
     onClose: () => { setAssistantOpen(false); },
   }), [host]);
 
@@ -98,12 +104,17 @@ export function WorkspaceShell({
   }, [host]);
 
   useEffect(() => {
-    if (!assistantOpen) return;
+    if (!assistantOpen) {
+      const previous = returnFocus.current;
+      returnFocus.current = null;
+      if (document.activeElement === document.body && previous?.isConnected) previous.focus({ preventScroll: true });
+      return;
+    }
     const panel = assistantRef.current;
     if (panel && !panel.contains(document.activeElement)) {
       panel.querySelector<HTMLTextAreaElement>("textarea")?.focus({ preventScroll: true });
     }
-  }, [assistantOpen]);
+  }, [assistantOpen, covered]);
 
   // Search files and document text with Ctrl+K or Ctrl+P.
   useEffect(() => {
@@ -203,8 +214,14 @@ export function WorkspaceShell({
     : (docsById.get(deletingId ?? "")?.name ?? "");
 
   return (
-    <div className="ed-work">
-      <aside className="ed-files" inert={deleting} aria-label={treeLabel}>
+    <div className="ed-work" onKeyDown={event => {
+      if (assistantOpen && event.key === "Escape" && !event.nativeEvent.isComposing && !event.defaultPrevented
+        && event.currentTarget.contains(event.target as Node)) {
+        event.preventDefault();
+        setAssistantOpen(false);
+      }
+    }}>
+      <aside className="ed-files" inert={deleting || covered} aria-label={treeLabel}>
         <div className="ed-files-head">
           <div className="ed-files-row">
             <Link className="ed-back-link" to={backTo} aria-label={backLabel} title={backLabel}>
@@ -267,7 +284,7 @@ export function WorkspaceShell({
         {footer ? <footer className="ed-files-foot">{footer}</footer> : null}
       </aside>
 
-      <main className="ed-main" aria-label="文档">
+      <main className="ed-main" inert={covered} aria-label="文档">
         {children}
       </main>
 
@@ -276,11 +293,9 @@ export function WorkspaceShell({
           ref={assistantRef}
           className="ed-assistant"
           aria-label="创作助手"
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && !event.defaultPrevented && event.currentTarget.contains(event.target as Node)) {
-              event.preventDefault();
-              setAssistantOpen(false);
-            }
+          onFocus={event => {
+            const previous = event.relatedTarget;
+            if (previous instanceof HTMLElement && !event.currentTarget.contains(previous)) returnFocus.current = previous;
           }}
         >
           <div className="ed-assistant-head">
