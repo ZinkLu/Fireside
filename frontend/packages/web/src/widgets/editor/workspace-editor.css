@@ -197,28 +197,34 @@
   color: var(--accent-ink);
   border-color: var(--accent-line);
 }
-.ed-props-trigger.fs-btn {
-  color: var(--text-2);
-}
 .ed-count-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 18px;
-  height: 18px;
+  min-width: 16px;
+  height: 16px;
   padding: 0 5px;
   border-radius: var(--radius-full);
-  background: var(--bg-raised);
+  background: var(--bg-chip);
   color: var(--text-3);
-  font: var(--type-caption);
+  font: 500 11px/16px var(--font-sans);
 }
+/* When tags need another line, keep the trigger next to its inline panel. */
 .ed-meta-bar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: wrap-reverse;
   align-items: center;
   gap: 6px;
   min-height: 26px;
 }
+.ed-meta-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ed-props-toggle.fs-btn { flex: none; }
 .ed-meta-pill,
 .ed-meta-pill.fs-btn {
   display: inline-flex;
@@ -238,18 +244,43 @@
   background: var(--bg-hover);
   color: var(--text);
 }
-.ed-meta-pill.fs-btn.is-accent {
+.ed-props-toggle.fs-btn[aria-expanded="true"] {
   border-color: var(--accent-line);
   background: var(--accent-soft);
   color: var(--accent-ink);
+}
+.ed-props-toggle.fs-btn[aria-expanded="true"] .ed-meta-pill-sub {
+  border-left-color: var(--accent-line);
+  color: var(--accent-ink);
+}
+.ed-props-toggle.fs-btn[aria-expanded="true"] .ed-count-badge {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: var(--accent-ink);
+}
+.ed-props-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ed-props-chevron {
+  color: var(--text-3);
+  transition: transform var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+}
+.ed-props-toggle.fs-btn[aria-expanded="true"] .ed-props-chevron {
+  color: var(--accent-ink);
+  transform: rotate(90deg);
 }
 .ed-meta-pill.is-static {
   cursor: default;
 }
 .ed-meta-pill-sub {
   color: var(--text-3);
-  padding-left: 4px;
+  padding-left: 5px;
   border-left: 1px solid var(--line);
+}
+.ed-meta-pill-sub.is-seat-active {
+  color: var(--accent-ink);
+  font-weight: 600;
 }
 .ed-meta-source {
   display: inline-flex;
@@ -305,11 +336,32 @@
   gap: var(--space-2);
   margin-top: var(--space-3);
 }
-.fs-drawer--right:has(.ed-props-panel) {
-  width: min(440px, 100%);
+.ed-props-panel {
+  margin-top: var(--space-3);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  animation: fs-enter var(--duration-fast) var(--ease-enter);
+}
+.ed-props-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0 0 var(--space-1) var(--space-2);
+  margin-bottom: var(--space-1);
+  border-bottom: 1px solid var(--line-subtle);
+}
+.ed-props-panel-title {
+  color: var(--text-3);
+  font: var(--type-caption);
 }
 .ed-props-panel .ed-props {
-  margin: 0 0 0 calc(-1 * var(--space-2));
+  margin: 0;
+}
+.ed-props-panel .ed-prop-actions-bar {
+  margin-left: 0;
 }
 .ed-avatar-section {
   display: grid;
@@ -390,7 +442,7 @@
 }
 .ed-stat-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
   gap: var(--space-2);
   padding: var(--space-1) var(--space-2);
 }
@@ -400,7 +452,7 @@
   padding: 4px 6px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--line);
-  background: var(--bg-panel);
+  background: var(--bg-raised);
 }
 .ed-stat-cell > span {
   font: var(--type-caption);
@@ -508,6 +560,9 @@
   }
   .ed-doc {
     padding: var(--space-4) var(--space-4) var(--space-8);
+  }
+  .ed-props-panel {
+    padding: var(--space-2);
   }
   .ed-title-line {
     flex-wrap: wrap;

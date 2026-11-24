@@ -1,10 +1,9 @@
 /* The document surface: rich editing and read-only reading share one stylesheet. */
 .fs-document-editor { position: relative; color: var(--text); min-width: 0; }
 /* Document prose uses serif type. Headings are bold and quotations use a calligraphic face. */
-.fs-document-content { min-height: 1.85em; padding: var(--space-2) 0 var(--space-6); outline: none; font: 400 16px/1.9 var(--font-story); overflow-wrap: anywhere; white-space: pre-wrap; }
-/* A margin rule locates keyboard focus without boxing in the writing surface. */
+.fs-document-content { min-height: 1.85em; padding: var(--space-2) 0 var(--space-6); outline: none; caret-color: var(--accent-ink); font: 400 16px/1.9 var(--font-story); overflow-wrap: anywhere; white-space: pre-wrap; }
+.fs-document-content:focus-visible { outline: none; }
 .fs-document-surface { position: relative; }
-.fs-document-surface:has(.fs-document-content[contenteditable="true"]:focus-visible)::before { content: ""; position: absolute; top: 8px; bottom: 24px; left: -10px; border-left: 2px solid var(--focus); pointer-events: none; }
 
 /* Format bar: one quiet frosted pill row above the text, kept in reach while a long page scrolls. */
 .fs-format-bar {
