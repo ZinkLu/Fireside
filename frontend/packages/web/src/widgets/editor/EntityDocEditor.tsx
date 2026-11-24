@@ -3,7 +3,7 @@ import type { Entity, RuleDocumentSchema, DocProperty } from "@fireside/api-clie
 import { exportEntryMarkdown, seatInitial } from "@fireside/domain";
 import { Banner, Button, Dialog, DocumentEditor, Icon, Menu, TextInput, loroToMarkdown, type DocumentMention, type ResolvedDocumentMention } from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { findDocTypeSchema, formatAttrValue, toIconName, type SeatOption } from "../../entities/wiki/editorTypes";
 import { useAuthoring } from "../../features/authoring/context";
 import { useClient } from "../../shared/api/client";
@@ -16,6 +16,7 @@ import { ResourceDocument } from "../../shared/world/WorldResources";
 import { AvatarPickerDialog } from "./AvatarPickerDialog";
 import { DocumentPropertyPicker } from "./DocumentPropertyPicker";
 import { useWikiEditor } from "./useWikiEditor";
+import { trackEditorPosition } from "./workspacePosition";
 import { SchemaProperties } from "./SchemaProperties";
 
 interface Props {
@@ -49,6 +50,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
   const editor = useWikiEditor(entity);
   const fields = editor.draft;
   const sync = useEntryCollaboration(entity.container_id, entity.id);
+  const onEditorMount = useMemo(() => trackEditorPosition(entity.container_id, entity.id), [entity.container_id, entity.id]);
   const client = useClient();
   const ask = useAuthoring();
   const qc = useQueryClient();
@@ -66,7 +68,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
   const isCharacter = fields.doc_type === "character";
   const showAvatar = !isRule && isCharacter;
   const showSummary = (!isRule && isCharacter) || Boolean(fields.summary) || addingSummary;
-  const source = (editor.snapshot.data ?? entity).source;
+  const source = entity.source;
   const avatar = useMediaUrl(showAvatar && fields.avatar_ref ? `/media/${fields.avatar_ref}/content` : null, true, { variant: "thumb" });
 
   const restore = useAction(() => client.POST<Entity>(`/modules/${String(moduleId)}/references/${entity.id}/restore`), {
@@ -81,7 +83,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
   const aliases = fields.aliases.split(/[,，、]/).map(item => item.trim()).filter(Boolean);
   const attrCount = Object.keys(fields.attributes).filter(key => !(isRule && key === "core")).length;
   const isCore = fields.attributes.core === true;
-  const disabled = !editor.ready || deleting;
+  const disabled = deleting;
 
   const commitAliases = (next: readonly string[]) => {
     editor.change({ aliases: next.join(", ") });
@@ -123,7 +125,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
   return <article className="ed-doc" onKeyDown={event => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
       event.preventDefault();
-      if (editor.dirty && !editor.busy && !editor.changedExternally && editor.ready && fields.name.trim()) editor.save.mutate();
+      if (editor.dirty && !editor.busy && !editor.changedExternally && fields.name.trim()) editor.save.mutate();
     }
   }}>
     <header className="ed-head">
@@ -312,7 +314,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
     ) : null}
 
     <div>
-      {sync.ready && <DocumentEditor key={entity.id} className="ed-body" label="正文"
+      {sync.ready && <DocumentEditor key={entity.id} className="ed-body" label="正文" onMount={onEditorMount}
         collaboration={{ doc: sync.doc, undoManager: sync.undoManager }} disabled={deleting}
         mentions={mentions.filter(m => m.id !== entity.id)} onMentionClick={onOpenDoc} resolveMention={resolveMention}
         selectionTools={{

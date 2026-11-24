@@ -1584,6 +1584,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/worlds/{world_id}/document-directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Document Directory */
+        get: operations["worlds_document_directory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/worlds/{world_id}/document-search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Document Search */
+        get: operations["worlds_document_search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/worlds/{world_id}/entities": {
         parameters: {
             query?: never;
@@ -2200,6 +2234,25 @@ export interface components {
             seat_id: string;
             /** Token */
             token: string;
+        };
+        /** DocumentDirectoryEntry */
+        DocumentDirectoryEntry: {
+            /** Aliases */
+            aliases: string[];
+            /** Doc Type */
+            doc_type: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            source: components["schemas"]["DocumentSource"] | null;
+        };
+        /** DocumentSearchHit */
+        DocumentSearchHit: {
+            /** Excerpt */
+            excerpt: string;
+            /** Id */
+            id: string;
         };
         /** DocumentSource */
         DocumentSource: {
@@ -7812,6 +7865,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthoringSession"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    worlds_document_directory: {
+        parameters: {
+            query?: {
+                attributes_first?: boolean;
+            };
+            header?: never;
+            path: {
+                world_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentDirectoryEntry"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    worlds_document_search: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path: {
+                world_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentSearchHit"][];
                 };
             };
             /** @description Validation Error */

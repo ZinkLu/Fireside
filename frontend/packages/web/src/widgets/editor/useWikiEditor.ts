@@ -1,5 +1,5 @@
 import { ApiError, type Entity, type EntityPatch } from "@fireside/api-client";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
 import { useClient } from "../../shared/api/client";
 import { qk } from "../../shared/api/qk";
@@ -44,11 +44,9 @@ export function useWikiEditor(entity: Entity) {
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const readLatest = () => client.GET<Entity>(`/entities/${entity.id}`);
   const queryKey = qk.entity(entity.id);
-  const snapshot = useQuery({ queryKey, queryFn: readLatest });
-  const latest = snapshot.data;
-  const initial = useMemo(() => fields(latest ?? entity), [latest, entity]);
+  const initial = useMemo(() => fields(entity), [entity]);
   const draft = stored ?? initial;
-  const changedExternally = Boolean(stored && latest && stored.fingerprint !== latest.fingerprint && draft.baseline !== initial.baseline);
+  const changedExternally = Boolean(stored && stored.fingerprint !== entity.fingerprint && draft.baseline !== initial.baseline);
   const invalidate = [["entities", entity.container_id], qk.worlds(), qk.world(entity.container_id), ["module"]];
   const mutationKey = ["wiki-entity-write", key];
   const save = useAction(async () => {
@@ -92,14 +90,12 @@ export function useWikiEditor(entity: Entity) {
     return true;
   } });
   useEffect(() => { continueSaving.current = () => { save.mutate(); }; });
-  const ready = snapshot.isSuccess && Boolean(latest);
-  useAutosave({ dirty: stored !== null, pending: save.isWorking, blocked: !ready || changedExternally || !draft.name.trim(), failed: save.isError, version: JSON.stringify(draft), save: () => { save.mutate(); } });
+  useAutosave({ dirty: stored !== null, pending: save.isWorking, blocked: changedExternally || !draft.name.trim(), failed: save.isError, version: JSON.stringify(draft), save: () => { save.mutate(); } });
   return {
-    draft, dirty: stored !== null, changedExternally, save, snapshot, ready,
+    draft, dirty: stored !== null, changedExternally, save,
     busy: save.isWorking,
-    cancel: () => { writeWikiDraft(key, null); save.reset(); void snapshot.refetch(); },
+    cancel: () => { writeWikiDraft(key, null); save.reset(); void qc.invalidateQueries({ queryKey }); },
     change: (patch: Partial<EntryFields>) => {
-      if (!ready) return;
       const current = readWikiDraft(key);
       const next = { ...(current ?? initial), ...patch };
       writeWikiDraft(key, content(next) === initial.baseline && !save.isWorking ? null : next);

@@ -13,7 +13,7 @@ from fireside_kernel.ids import EntityId, WorldId
 from fireside_store import close_current_session
 from fireside_world.application.inputs import EntityIn
 from fireside_world.domain.doc_schemas import RuleDocumentSchema
-from fireside_world.domain.model import TreeNode, World, WorldStats
+from fireside_world.domain.model import DocumentDirectoryEntry, DocumentSearchHit, TreeNode, World, WorldStats
 from fireside_world.domain.prose import own_knowledge
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
@@ -143,6 +143,20 @@ async def fork_world(
 ) -> World:
     async with write(c):
         return await worlds.fork_world(world_id, name=body.name)
+
+
+@router.get("/worlds/{world_id}/document-directory", operation_id="worlds_document_directory")
+async def document_directory(
+    world_id: WorldId, attributes_first: bool = False, c: Container = Depends(get_container)
+) -> list[DocumentDirectoryEntry]:
+    async with read(c) as u:
+        return list(await u.entities.directory(world_id, attributes_first=attributes_first))
+
+
+@router.get("/worlds/{world_id}/document-search", operation_id="worlds_document_search")
+async def document_search(world_id: WorldId, q: str, c: Container = Depends(get_container)) -> list[DocumentSearchHit]:
+    async with read(c) as u:
+        return list(await u.entities.search_text(world_id, q))
 
 
 @router.get("/worlds/{world_id}/entities", operation_id="worlds_entities")

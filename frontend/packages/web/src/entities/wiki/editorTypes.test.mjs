@@ -26,10 +26,10 @@ const RULE_SCHEMA = {
 
 
 const DOCS = [
-  { id: "doc_open", name: "First Night", type: "text", body: "A rainy night", properties: [] },
-  { id: "ent_vera", name: "Vera", type: "character", body: "Carries a [[Heavy Pistol]]", properties: [{ key: "Reflex", value: "7" }] },
-  { id: "ent_gun", name: "Heavy Pistol", type: "weapon", body: "3d6", properties: [{ key: "Range", value: "0-6m DV13" }] },
-  { id: "ent_note", name: "Notes", type: "text", body: "Ideas", properties: [] },
+  { id: "doc_open", name: "First Night", doc_type: "text" },
+  { id: "ent_vera", name: "Vera", doc_type: "character" },
+  { id: "ent_gun", name: "Heavy Pistol", doc_type: "weapon" },
+  { id: "ent_note", name: "Notes", doc_type: "text" },
 ];
 
 test("reconcileTree groups rule-defined doc types into folders", () => {
@@ -76,8 +76,9 @@ test("applyTreeMove moves files into folders and computes ancestors, descendants
   ];
   const moved = applyTreeMove(base, "doc_1", { parentId: "dir_b", beforeId: "doc_2" });
   assert.equal(moved.find((n) => n.id === "doc_1")?.parent_id, "dir_b");
-  assert.deepEqual(ancestorsOf(moved, "doc_1"), ["dir_b", "dir_a"]);
-  assert.equal(folderPathOf(moved, "doc_1"), "Act One / Clues");
+  const nodes = new Map(moved.map(node => [node.id, node]));
+  assert.deepEqual(ancestorsOf(nodes, "doc_1"), ["dir_b", "dir_a"]);
+  assert.equal(folderPathOf(nodes, "doc_1"), "Act One / Clues");
   assert.deepEqual(descendantsOf(moved, "dir_a").map((n) => n.id), ["dir_b", "doc_1", "doc_2"]);
 });
 

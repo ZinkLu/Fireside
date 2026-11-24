@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
 import { Menu, type MenuItem } from "./Menu";
 import "../styles/file-tree.css";
@@ -23,6 +24,8 @@ export interface FileTreeDrop {
 
 export interface FileTreeProps {
   label: string;
+  /** Limit large trees to the rows visible in this scrolling container. */
+  scrollParent?: HTMLElement | null;
   nodes: readonly FileTreeNode[];
   selectedId: string | null;
   expanded: ReadonlySet<string>;
@@ -74,8 +77,9 @@ function visibleRows(nodes: readonly FileTreeNode[], expanded: ReadonlySet<strin
 
 /** File tree with full-row selection, folding, drag and drop, and inline renaming. */
 export function FileTree({
-  label, nodes, selectedId, expanded, onSelect, onToggle, onMove, renamingId = null, onRename, onStartRename, actions, emptyText, className,
+  label, scrollParent, nodes, selectedId, expanded, onSelect, onToggle, onMove, renamingId = null, onRename, onStartRename, actions, emptyText, className,
 }: FileTreeProps) {
+  "use no memo";
   const rows = useMemo(() => visibleRows(nodes, expanded), [nodes, expanded]);
   const byId = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
   const list = useRef<HTMLUListElement>(null);
@@ -84,10 +88,42 @@ export function FileTree({
   const [dragId, setDragId] = useState<string | null>(null);
   const [drop, setDrop] = useState<DropPlace | null>(null);
   const focusId = focus?.base === selectedId && byId.has(focus.id) ? focus.id : selectedId ?? rows.at(0)?.node.id ?? null;
+  const indices = useMemo(() => new Map(rows.map((row, index) => [row.node.id, index])), [rows]);
+  const selectedIndex = indices.get(selectedId ?? "");
+  const virtual = scrollParent !== undefined && rows.length > 100;
+  const rangeExtractor = useCallback((range: Range) => {
+    const visible = new Set(defaultRangeExtractor(range));
+    // Keep the tab stop, drag source and inline rename field mounted while scrolling.
+    for (const id of [focusId, dragId, renamingId]) {
+      const index = id ? indices.get(id) : undefined;
+      if (index !== undefined) visible.add(index);
+    }
+    return [...visible].sort((a, b) => a - b);
+  }, [indices, focusId, dragId, renamingId]);
+  // Each render reads current measurements directly from the virtualizer.
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const virtualizer = useVirtualizer({
+    count: rows.length, enabled: virtual, getScrollElement: () => scrollParent ?? null,
+    estimateSize: () => 30, overscan: 6, rangeExtractor,
+    getItemKey: useCallback((index: number) => rows[index].node.id, [rows]),
+  });
+  useLayoutEffect(() => {
+    if (!scrollParent || !selectedId || selectedIndex === undefined) return;
+    if (virtual) virtualizer.scrollToIndex(selectedIndex, { align: "auto" });
+    else list.current?.querySelector(`[data-tree-id="${CSS.escape(selectedId)}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [scrollParent, selectedId, selectedIndex, virtual, virtualizer]);
 
   const focusRow = (id: string) => {
     setFocus({ id, base: selectedId });
-    list.current?.querySelector<HTMLElement>(`[data-tree-id="${CSS.escape(id)}"]`)?.focus();
+    const selector = `[data-tree-id="${CSS.escape(id)}"]`;
+    const row = list.current?.querySelector<HTMLElement>(selector);
+    if (row) row.focus();
+    else if (virtual) {
+      const index = indices.get(id);
+      if (index === undefined) return;
+      virtualizer.scrollToIndex(index, { align: "auto" });
+      requestAnimationFrame(() => { list.current?.querySelector<HTMLElement>(selector)?.focus(); });
+    }
   };
 
   const inside = (id: string, ancestorId: string) => {
@@ -178,7 +214,8 @@ export function FileTree({
       ref={list}
       role="tree"
       aria-label={label}
-      className={className ? `fs-file-tree ${className}` : "fs-file-tree"}
+      className={["fs-file-tree", virtual && "fs-file-tree--virtual", className].filter(Boolean).join(" ")}
+      style={virtual ? { height: virtualizer.getTotalSize() } : undefined}
       data-drop-root={drop?.id === null ? "" : undefined}
       onKeyDown={keyDown}
       onDragOver={(event) => {
@@ -190,7 +227,8 @@ export function FileTree({
       onDrop={dropHere}
     >
       {rows.length === 0 && emptyText ? <li role="none" className="fs-file-tree__empty">{emptyText}</li> : null}
-      {rows.map((row) => {
+      {(virtual ? virtualizer.getVirtualItems() : rows.map((_, index) => ({ index, start: 0 }))).map(({ index, start }) => {
+        const row = rows[index];
         const { node } = row;
         const folder = node.kind === "folder";
         const renaming = renamingId === node.id;
@@ -199,7 +237,8 @@ export function FileTree({
         const icon: IconName = folder ? (row.open ? "folder-open" : "folder") : node.icon ?? "file";
         const items = actions && !renaming ? actions(node) : [];
         return (
-          <li key={node.id} role="none" className={itemClass} style={{ "--fs-tree-depth": row.depth } as CSSProperties}>
+          <li key={node.id} role="none" className={itemClass} data-index={index} ref={virtual ? virtualizer.measureElement : undefined}
+            style={{ "--fs-tree-depth": row.depth, ...(virtual ? { top: start } : {}) } as CSSProperties}>
             <div
               role="treeitem"
               data-tree-id={node.id}

@@ -54,6 +54,21 @@ class DocumentSource:
 
 
 @dataclass(frozen=True, kw_only=True)
+class DocumentDirectoryEntry:
+    id: EntityId
+    name: str
+    doc_type: str
+    aliases: tuple[str, ...]
+    source: DocumentSource | None
+
+
+@dataclass(frozen=True, kw_only=True)
+class DocumentSearchHit:
+    id: EntityId
+    excerpt: str
+
+
+@dataclass(frozen=True, kw_only=True)
 class Entity:
     """A Markdown projection of a document in a rule, world or module container."""
 

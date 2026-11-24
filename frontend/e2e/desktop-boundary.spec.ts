@@ -12,6 +12,7 @@ test("Rule documents and the sandbox work on a narrow screen @consumer", async (
   await sampleVersion(request);
   await page.goto("/rules/dnd5e_srd");
   await expect(page.getByRole("tree", {name:"规则文件"})).toBeVisible();
+  await page.getByRole("treeitem", {name: "Core Rules"}).click();
   const title = page.getByRole("textbox", { name: "标题" });
   await expect(title).toBeInViewport({ ratio: 1 });
   await page.getByRole("button", { name: "打开创作助手" }).click();

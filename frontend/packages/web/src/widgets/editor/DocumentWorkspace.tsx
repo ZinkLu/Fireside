@@ -1,15 +1,17 @@
-import type { Entity, LibraryEntry, Module, RuleDocumentSchema, TreeNode } from "@fireside/api-client";
+import type { DocumentDirectoryEntry, Entity, LibraryEntry, Module, RuleDocumentSchema, TreeNode } from "@fireside/api-client";
 import { Banner, Button, Dialog, type DocumentMention, type MenuItem } from "@fireside/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
-import { useEntities } from "../../entities/world";
-import { applyTreeMove, docSummaries, folderPathOf, inferNewDocType, normKey, reconcileTree, seatOptionOf, uniqueEntityName, type SeatOption } from "../../entities/wiki/editorTypes";
+import { useDocumentDirectory, useEntity } from "../../entities/world";
+import { applyTreeMove, folderPathOf, inferNewDocType, normKey, reconcileTree, seatOptionOf, uniqueEntityName, type SeatOption } from "../../entities/wiki/editorTypes";
 import { useClient } from "../../shared/api/client";
 import { qk } from "../../shared/api/qk";
 import { useAction } from "../../shared/api/useAction";
 import { useWorldStream } from "../../shared/api/realtime";
 import { useWikiDraftIds, wikiDraftKey, wikiUpdates, writeWikiDraft } from "../../shared/drafts";
+import { readLastDocument, rememberDocument } from "./workspacePosition";
+import { QueryState } from "../../shared/ui/QueryState";
 import { errorText } from "../../shared/i18n/errors";
 import { APP_MODULES } from "../../shared/modules";
 import type { AuthoringEditorContext } from "../../features/authoring/context";
@@ -34,6 +36,9 @@ type Props = {
 );
 const catalogs = { world: APP_MODULES.worlds, module: APP_MODULES.modules, rule: APP_MODULES.rules };
 
+const emptyDirectory: DocumentDirectoryEntry[] = [];
+const resourceKey = (entry: {snapshot_id: string; document_id: string}) => entry.snapshot_id + "/" + entry.document_id;
+
 export function DocumentWorkspace({
   containerId, title, scope, schema, storedTree, menu, primaryAction, footer, notice, module, onSeat,
 }: Props) {
@@ -49,21 +54,33 @@ export function DocumentWorkspace({
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
   const [dialog, setDialog] = useState<"import" | "media" | "resources" | null>(params.has("import") ? "import" : null);
-  const documents = useEntities(containerId);
-  const docs = useMemo(() => docSummaries(documents.data ?? []), [documents.data]);
-  const byId = new Map(docs.map(doc => [doc.id, doc]));
+  const directory = useDocumentDirectory(containerId);
+  const docs = directory.data ?? emptyDirectory;
+  const byId = useMemo(() => new Map(docs.map(doc => [doc.id, doc])), [docs]);
   const dirtyIds = useWikiDraftIds(containerId);
-  const tree = reconcileTree(storedTree, docs, schema);
-  const requested = params.get("doc") ?? "";
-  const coreId = scope === "rule" ? documents.data?.find(doc => doc.attributes.core === true)?.id : undefined;
-  const activeId = byId.has(requested) ? requested : coreId ?? tree.find(node => node.kind === "file")?.id ?? null;
-  const current = documents.data?.find(doc => doc.id === activeId);
+  const tree = useMemo(() => reconcileTree(storedTree, docs, schema), [storedTree, docs, schema]);
+  const nodesById = useMemo(() => new Map(tree.map(node => [node.id, node])), [tree]);
+  const requested = params.get("doc");
+  const selected = requested ?? readLastDocument(containerId);
+  const activeDocument = selected ? byId.get(selected) : undefined;
+  const activeId = activeDocument?.id ?? null;
+  const entity = useEntity(activeId);
+  const current = entity.data;
+  useEffect(() => {
+    if (!activeId) return;
+    rememberDocument(containerId, activeId);
+    if (!requested) setParams(previous => {
+      const next = new URLSearchParams(previous);
+      next.set("doc", activeId);
+      return next;
+    }, {replace: true});
+  }, [containerId, activeId, requested, setParams]);
   const assistantContext: AuthoringEditorContext = {
     scope,
     worldId: containerId,
     moduleId,
     workspaceTitle: title,
-    document: current ? { id: current.id, name: current.name || "未命名" } : null,
+    document: activeDocument ? { id: activeDocument.id, name: activeDocument.name || "未命名" } : null,
   };
   const open = (id: string) => { setParams(previous => { const next = new URLSearchParams(previous); next.delete("import"); next.set("doc", id); return next; }, {replace: true}); };
   const invalidate = [qk.world(containerId), ["entities", containerId], ["module"], ["rule"]];
@@ -71,47 +88,38 @@ export function DocumentWorkspace({
   const resourcePath = `/modules/${String(moduleId)}/resources`;
   const catalog = useQuery({
     queryKey: ["module-resource-directory", moduleId, sources?.map(s => s.snapshot_id)],
-    enabled: Boolean(moduleId && sources?.length),
+    enabled: Boolean(moduleId && sources?.length && (activeId !== null || dialog === "resources")),
     queryFn: () => client.GET<LibraryEntry[]>(resourcePath),
   });
-  const resourceKey = (entry: {snapshot_id: string; document_id: string}) => entry.snapshot_id + "/" + entry.document_id;
-  const references = new Map((documents.data ?? []).flatMap(doc => doc.source ? [[resourceKey(doc.source), doc] as const] : []));
-  const external = new Map((catalog.data ?? []).filter(row => !references.has(resourceKey(row))).map(row => [resourceKey(row), row]));
-  const nameCounts = new Map<string, number>();
-  for (const doc of documents.data ?? []) {
-    const key = normKey(doc.name);
-    nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1);
-  }
-  const canonicalTargetFor = (doc: Entity) => {
-    const duplicated = (nameCounts.get(normKey(doc.name)) ?? 0) > 1;
-    if (!duplicated) return doc.name;
-    const folder = folderPathOf(tree, doc.id).split(" / ").filter(Boolean).join("/");
-    return folder ? `${folder}/${doc.name}` : doc.name;
-  };
-  const mentions: DocumentMention[] = [
-    ...(documents.data ?? []).map(doc => {
-      const folder = folderPathOf(tree, doc.id);
+  const references = useMemo(() => new Map(docs.flatMap(doc => doc.source ? [[resourceKey(doc.source), doc] as const] : [])), [docs]);
+  const external = useMemo(() => new Map((catalog.data ?? []).filter(row => !references.has(resourceKey(row))).map(row => [resourceKey(row), row])), [catalog.data, references]);
+  const { mentions, targets } = useMemo(() => {
+    const nameCounts = new Map<string, number>();
+    for (const doc of docs) {
+      const key = normKey(doc.name);
+      nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1);
+    }
+    const targets = new Map<string, string>();
+    const mentions: DocumentMention[] = docs.map(doc => {
       const duplicated = (nameCounts.get(normKey(doc.name)) ?? 0) > 1;
-      return {
-        id: doc.id,
-        label: doc.name,
-        aliases: doc.aliases,
-        docType: doc.doc_type,
-        local: true,
-        target: canonicalTargetFor(doc),
-        ...(duplicated && folder ? { detail: folder } : {}),
-      };
-    }),
-    ...Array.from(external, ([id, row]) => ({id, label: row.name, aliases: row.aliases, docType: row.doc_type,
-      local: false,
-      detail: sources?.find(source => source.snapshot_id === row.snapshot_id)?.name})),
-  ];
+      const folder = duplicated ? folderPathOf(nodesById, doc.id) : "";
+      const target = folder ? `${folder.split(" / ").join("/")}/${doc.name}` : doc.name;
+      targets.set(doc.id, target);
+      return { id: doc.id, label: doc.name, aliases: doc.aliases, docType: doc.doc_type, local: true, target,
+        ...(folder ? {detail: folder} : {}) };
+    });
+    for (const [id, row] of external) {
+      mentions.push({ id, label: row.name, aliases: row.aliases, docType: row.doc_type, local: false,
+        detail: sources?.find(source => source.snapshot_id === row.snapshot_id)?.name });
+    }
+    return { mentions, targets };
+  }, [docs, nodesById, external, sources]);
   const bind = useAction((row: LibraryEntry) => client.POST<Entity>(`/modules/${String(moduleId)}/references`, {
     body: {snapshot_id: row.snapshot_id, document_id: row.document_id},
   }), {invalidate});
-  const resolve = async (id: string): Promise<Entity | undefined> => {
+  const resolve = async (id: string) => {
     const row = external.get(id);
-    return row ? bind.mutateAsync(row).catch(() => undefined) : documents.data?.find(doc => doc.id === id);
+    return row ? bind.mutateAsync(row).catch(() => undefined) : byId.get(id);
   };
   const saveTree = (file_tree: TreeNode[]) => client.PATCH(`/worlds/${containerId}`, {body: {file_tree}});
   const create = async (parent_id: string | null) => {
@@ -119,7 +127,7 @@ export function DocumentWorkspace({
     await edit.mutateAsync(async () => {
       const doc_type = inferNewDocType(tree, byId, parent_id, schema);
       const siblingIds = new Set(tree.filter(node => node.kind === "file" && (node.parent_id ?? null) === parent_id).map(node => node.id));
-      const siblings = (documents.data ?? []).filter(doc => siblingIds.has(doc.id));
+      const siblings = docs.filter(doc => siblingIds.has(doc.id));
       created = await client.POST<Entity>(`/worlds/${containerId}/entities`, {body: {
         name: uniqueEntityName("Untitled", siblings), doc_type, ...(parent_id ? { parent_id } : {}),
       }});
@@ -145,12 +153,12 @@ export function DocumentWorkspace({
     a.href = url; a.download = `${title}.zip`; a.click(); window.setTimeout(() => { URL.revokeObjectURL(url); }, 1000);
   }); };
   return <>
-    <WorkspaceShell title={title} backTo={backTo} backLabel={`返回${label}`} menuLabel={`${label}操作`}
+    <WorkspaceShell containerId={containerId} title={title} backTo={backTo} backLabel={`返回${label}`} menuLabel={`${label}操作`}
       menuItems={[...menu, ...(sources?.length ? [{key: "resources", label: "引用世界资料…", onSelect: () => { setDialog("resources"); }}] : []), {key:"import",label:"导入 Markdown…",onSelect:() => { setDialog("import"); }},
         {key:"export",label:"导出为 Markdown",onSelect:exportZip},
         {key:"media",label:"素材库…",onSelect:() => { setDialog("media"); }}]}
       primaryAction={primaryAction} footer={footer} treeLabel={`${label}文件`} schema={schema} tree={tree} docs={docs}
-      dirtyIds={dirtyIds} openDocId={activeId} onOpenDoc={open} deleting={edit.isPending} onDeleteNode={remove} onCreateFile={create}
+      dirtyIds={dirtyIds} openDocId={activeId} onOpenDoc={open} deleting={edit.isPending || !directory.data} onDeleteNode={remove} onCreateFile={create}
       assistantContext={assistantContext}
       onMoveNode={(id, to) => { edit.mutate(async () => { await saveTree(applyTreeMove(tree, id, to)); }); }}
       onCreateFolder={parent_id => {
@@ -166,15 +174,20 @@ export function DocumentWorkspace({
       }); }}>
       {notice}
       {Boolean(edit.error) && <Banner tone="danger">{errorText(edit.error)}</Banner>}
-      {Boolean(documents.error) && <Banner tone="danger">{errorText(documents.error)}</Banner>}
+      {directory.data && directory.isError && <Banner tone="danger">{errorText(directory.error)} <Button onClick={() => { void directory.refetch(); }}>重新加载文件树</Button></Banner>}
+      {current && entity.isError && <Banner tone="danger">{errorText(entity.error)} <Button onClick={() => { void entity.refetch(); }}>重新加载文档</Button></Banner>}
       {current ? <EntityDocEditor key={current.id} entity={current} deleting={edit.isPending} schema={schema}
-        mentions={mentions} resolveMention={moduleId ? async id => {
-          const doc = await resolve(id);
-          return doc ? { id: doc.id, label: doc.name, target: canonicalTargetFor(doc) } : null;
-        } : undefined}
-        scope={scope} moduleId={moduleId} onOpenDoc={id => { if (external.has(id)) void resolve(id).then(doc => { if (doc) open(doc.id); }); else open(id); }} seat={module && seatOptionOf(module.cast, current.id)}
-        onSeatChange={onSeat ? choice => { onSeat(current.id, choice); } : undefined} onDelete={() => { remove(current.id, []); }} />
-        : <div className="ed-empty"><div className="ed-empty-inner"><h2>还没有文档</h2><Button onClick={() => { void create(null); }}>新建文档</Button></div></div>}
+          mentions={mentions} resolveMention={moduleId ? async id => {
+            const doc = await resolve(id);
+            return doc ? { id: doc.id, label: doc.name, target: targets.get(doc.id) ?? doc.name } : null;
+          } : undefined}
+          scope={scope} moduleId={moduleId} onOpenDoc={id => { if (external.has(id)) void resolve(id).then(doc => { if (doc) open(doc.id); }); else open(id); }} seat={module && seatOptionOf(module.cast, current.id)}
+          onSeatChange={onSeat ? choice => { onSeat(current.id, choice); } : undefined} onDelete={() => { remove(current.id, []); }} />
+        : !directory.data ? <QueryState q={directory} loading="正在加载文件树…">{() => null}</QueryState>
+        : activeId ? <QueryState q={entity} loading="正在打开文档…">{() => null}</QueryState>
+        : <div className="ed-empty"><div className="ed-empty-inner">{docs.length
+          ? <h2>选择文档开始编辑</h2>
+          : <><h2>还没有文档</h2><Button onClick={() => { void create(null); }}>新建文档</Button></>}</div></div>}
     </WorkspaceShell>
     {dialog === "import" && <MarkdownImportDialog worldId={containerId} onClose={() => { setDialog(null); }} />}
     {dialog === "resources" && sources && <Dialog open title="引用世界资料" onClose={() => { setDialog(null); }}>

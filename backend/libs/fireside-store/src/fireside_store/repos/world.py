@@ -2,13 +2,22 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Sequence
 from dataclasses import replace
 
 from fireside_docs.domain.collaboration import initial_body_state
 from fireside_kernel.ids import EntityId, WorldId
 from fireside_world.domain.library import LibraryEntry, WorldSnapshot
-from fireside_world.domain.model import Entity, World, WorldKind, WorldStats
+from fireside_world.domain.model import (
+    DocumentDirectoryEntry,
+    DocumentSearchHit,
+    DocumentSource,
+    Entity,
+    World,
+    WorldKind,
+    WorldStats,
+)
 from sqlalchemy import Select, and_, delete, func, insert, select, update
 
 from fireside_store.entities.world import (
@@ -228,6 +237,69 @@ class SqlEntityRepository(BaseEntityRepository[EntityEntity]):
             self._documents().where(EntityEntity.container_id == world_id).order_by(EntityEntity.name)
         )
         return tuple(row.to_domain(original) for row, original in rows)
+
+    async def directory(self, world_id: WorldId, *, attributes_first: bool = False) -> Sequence[DocumentDirectoryEntry]:
+        e = EntityEntity
+        columns = (e.id, e.name, e.doc_type, e.aliases, e.source_snapshot_id, e.source_document_id, e.overridden)
+        statement = select(*columns)
+        if attributes_first:
+            # The rule sandbox starts with an example that has attributes. Resolve pinned
+            # metadata only for that picker; ordinary file trees read just the local columns.
+            attributes = func.coalesce(
+                func.json_extract(SourceDocumentEntity.document, "$.attributes"), e.attributes, type_=e.attributes.type
+            )
+            statement = self._documents().with_only_columns(*columns).order_by((attributes != {}).desc())
+        rows = await self._execute(statement.where(e.container_id == world_id).order_by(e.name, e.id))
+        return [
+            DocumentDirectoryEntry(
+                id=eid,
+                name=name,
+                doc_type=kind,
+                aliases=aliases,
+                source=DocumentSource(snapshot_id=sid, document_id=did, overridden=overridden) if sid and did else None,
+            )
+            for eid, name, kind, aliases, sid, did, overridden in rows
+        ]
+
+    async def search_text(self, world_id: WorldId, query: str) -> Sequence[DocumentSearchHit]:
+        needle = query.strip().lower()
+        if not needle:
+            return []
+        original = SourceDocumentEntity.document
+        e = EntityEntity
+        statement = (
+            self._documents()
+            .with_only_columns(
+                e.id,
+                e.name,
+                func.coalesce(func.json_extract(original, "$.attributes"), e.attributes, type_=e.attributes.type),
+                func.coalesce(func.json_extract(original, "$.body_markdown"), e.body_markdown),
+            )
+            .where(e.container_id == world_id)
+            .order_by(e.name, e.id)
+        )
+        # The palette matches across Markdown emphasis and line breaks. Stream the effective
+        # projections in batches and retain only the matching snippets.
+        rows = await self._session.stream(statement.execution_options(yield_per=32))
+        hits: list[DocumentSearchHit] = []
+        try:
+            async for eid, name, attrs, body in rows:
+                if needle in name.lower():
+                    continue  # Names are already in the directory.
+                fields = [
+                    f"{k} {v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, separators=(',', ':'))}"
+                    for k, v in attrs.items()
+                ]
+                plain = " ".join(re.sub(r"[#*>`]", "", " ".join([*fields, body])).split())
+                at = plain.lower().find(needle)
+                if at >= 0:
+                    start = max(0, at - 14)
+                    end = at + min(100, len(needle)) + 26
+                    excerpt = ("…" if start else "") + plain[start:end] + ("…" if end < len(plain) else "")
+                    hits.append(DocumentSearchHit(id=eid, excerpt=excerpt))
+        finally:
+            await rows.close()
+        return hits
 
     async def delete(self, entity_id: EntityId) -> None:
         await self._delete_by_id(entity_id)

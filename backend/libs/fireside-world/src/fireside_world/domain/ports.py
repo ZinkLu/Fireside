@@ -10,7 +10,7 @@ from fireside_kernel.ids import EntityId, ModuleId, ModuleVersionId, WorldId
 from fireside_kernel.repositories import Repositories
 
 from fireside_world.domain.library import LibraryEntry, WorldSnapshot
-from fireside_world.domain.model import Entity, World, WorldKind, WorldStats
+from fireside_world.domain.model import DocumentDirectoryEntry, DocumentSearchHit, Entity, World, WorldKind, WorldStats
 from fireside_world.domain.modules import Module, ModuleVersion, ModuleVersionSummary
 from fireside_world.domain.rules import RuleSnapshotRepository
 
@@ -35,6 +35,10 @@ class EntityRepository(Protocol):
     async def add_public_documents(self, documents: Sequence[Entity]) -> None: ...
     async def save(self, entity: Entity) -> None: ...
     async def list(self, world_id: WorldId) -> Sequence[Entity]: ...
+    async def directory(
+        self, world_id: WorldId, *, attributes_first: bool = False
+    ) -> Sequence[DocumentDirectoryEntry]: ...
+    async def search_text(self, world_id: WorldId, query: str) -> Sequence[DocumentSearchHit]: ...
     async def delete(self, entity_id: EntityId) -> None: ...
 
 

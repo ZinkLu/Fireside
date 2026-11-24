@@ -2,7 +2,7 @@ import { isApiError } from "@fireside/api-client";
 import { Banner, Button, Checkbox, Collapsible, Dialog, DocumentEditor, Field, Select, Tag, TextArea, TextInput } from "@fireside/ui";
 import { useState } from "react";
 import { Link, useLocation } from "react-router";
-import { useEntities, useWorld } from "../../entities/world";
+import { useDocumentDirectory, useWorld } from "../../entities/world";
 import { useAction } from "../../shared/api/useAction";
 import { errorText } from "../../shared/i18n/errors";
 import { modulePath, worldEditorPath } from "../../shared/modules";
@@ -86,7 +86,7 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
   const [local, setLocal] = useState<AuthoringProposal | null>(null);
   const proposal = latestProposal(initial, local);
   const isRuleProposal = !proposal.module_id && context?.scope === "rule" && context.worldId === proposal.world_id;
-  const entries = useEntities(initial.world_id).data ?? [];
+  const entries = useDocumentDirectory(initial.world_id).data ?? [];
   const names = Object.fromEntries(entries.map((entity) => [entity.id, entity.name] as const));
   const apply = useAction(() => client.POST<AuthoringProposal>(`/authoring/proposals/${initial.id}/apply`, { body: { operation_indexes: picked, expected_revision: proposal.revision } }), {
     invalidate: targetChangeKeys(proposalTarget(initial)), successText: `所选内容已写入${isRuleProposal ? "规则" : scopeLabel(initial)}`, onSuccess: setLocal, onError: () => true,

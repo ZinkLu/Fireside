@@ -4,7 +4,7 @@ import type { EditorProps } from "@tiptap/pm/view";
 import Placeholder from "@tiptap/extension-placeholder";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { documentNode, type DocumentNode } from "@fireside/domain";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DocumentMarkdown, documentExtensions, documentFromMarkdown, shouldParsePastedMarkdown } from "./documentMarkdown";
 import { applySuggestion, suggestionAt, suggestionChoices, type DocumentMention, type SuggestionChoice, type Suggestion } from "./documentSuggestions";
 import { DocumentFormatBar, type DocumentFormatBarHandle } from "./DocumentFormatBar";
@@ -26,6 +26,8 @@ export interface DocumentEditorProps {
   onChange?: (value: string) => void;
   /** Native Loro CRDT binding for live collaborative documents. */
   collaboration?: DocumentCollaboration;
+  /** Attach view-local behavior once the initial document and its DOM are ready. */
+  onMount?: (editor: Editor) => (() => void) | undefined;
   label: string;
   placeholder?: string;
   readOnly?: boolean;
@@ -43,7 +45,7 @@ export interface DocumentEditorProps {
 
 /** One document surface for writing and reading, preserving the native document tree. */
 export function DocumentEditor({
-  value = "", onChange, collaboration, label, placeholder = "开始书写…", readOnly = false, disabled = false,
+  value = "", onChange, collaboration, onMount, label, placeholder = "开始书写…", readOnly = false, disabled = false,
   mentions = [], onMentionClick, onWikiLinkClick, resolveMention, selectionTools, className = "", "data-authoring-field": authoringField,
 }: DocumentEditorProps) {
   const id = useId();
@@ -233,6 +235,10 @@ export function DocumentEditor({
     onFocus({ editor: current }) { updateSuggestion(current); },
     onBlur() { setSuggestion(null); },
   }, [collaboration?.doc]);
+
+  useLayoutEffect(() => {
+    if (editor) return onMount?.(editor);
+  }, [editor, onMount]);
 
   useEffect(() => {
     editorInstance.current = editor;

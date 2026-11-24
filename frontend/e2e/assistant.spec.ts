@@ -30,14 +30,22 @@ test("Assistant is hidden outside editor pages, overlays without squeezing, and 
 
   const stamp = Date.now().toString(36);
   const world = await (await request.post("/api/v1/worlds", { data: { name: `Context ${stamp}` } })).json() as { id: string };
-  expect((await request.post(`/api/v1/worlds/${world.id}/entities`, { data: { name: "雾港码头", doc_type: "text" } })).ok()).toBe(true);
-  expect((await request.post(`/api/v1/worlds/${world.id}/entities`, { data: { name: "阿澈", doc_type: "character" } })).ok()).toBe(true);
+  const firstDoc = "雾港码头";
+  const secondDoc = "阿澈";
+  expect((await request.post(`/api/v1/worlds/${world.id}/entities`, { data: { name: firstDoc, doc_type: "text" } })).ok()).toBe(true);
+  expect((await request.post(`/api/v1/worlds/${world.id}/entities`, { data: { name: secondDoc, doc_type: "character" } })).ok()).toBe(true);
 
   await page.goto(`/worlds/${world.id}`);
+  await expect(page.getByRole("heading", { name: "选择文档开始编辑" })).toBeVisible();
+  const panel = page.getByRole("complementary", { name: "创作助手" });
+  await page.getByRole("button", { name: "打开创作助手" }).click();
+  await expect(panel.getByLabel("当前工作区").getByText("整个工作区", { exact: true })).toBeVisible();
+
+  const tree = page.getByRole("tree", { name: "世界文件" });
+  await tree.getByRole("treeitem", { name: firstDoc, exact: true }).click();
   const titleInput = page.getByRole("textbox", { name: "标题" });
-  await expect(titleInput).toHaveValue(/雾港码头|阿澈/);
-  const firstDoc = await titleInput.inputValue();
-  const secondDoc = firstDoc === "雾港码头" ? "阿澈" : "雾港码头";
+  await expect(titleInput).toHaveValue(firstDoc);
+  await panel.getByRole("button", { name: "收起创作助手" }).click();
 
   const editorMain = page.getByRole("main", { name: "文档" });
   const body = editorMain.getByRole("textbox", { name: "正文", exact: true });
@@ -51,7 +59,6 @@ test("Assistant is hidden outside editor pages, overlays without squeezing, and 
   const beforeBody = await body.boundingBox();
 
   await page.getByRole("button", { name: "打开创作助手" }).click();
-  const panel = page.getByRole("complementary", { name: "创作助手" });
   await expect(panel).toBeVisible();
   expect(await editorMain.boundingBox()).toEqual(beforeMain);
   expect(await body.boundingBox()).toEqual(beforeBody);
@@ -66,7 +73,8 @@ test("Assistant is hidden outside editor pages, overlays without squeezing, and 
   await expect(panel.getByText(`· ${firstDoc}`)).toBeVisible();
 
   // Switching documents in the tree updates assistant context automatically while overlay stays open.
-  await page.getByRole("tree", { name: "世界文件" }).getByRole("treeitem", { name: new RegExp(secondDoc) }).click();
+  const row = tree.getByRole("treeitem", { name: secondDoc, exact: true });
+  await row.click();
   await expect(titleInput).toHaveValue(secondDoc);
   await expect(panel.getByLabel("当前工作区").getByText(secondDoc, { exact: true })).toBeVisible();
 
@@ -75,7 +83,6 @@ test("Assistant is hidden outside editor pages, overlays without squeezing, and 
   await expect(panel.getByText(`Review the proposed addition to ${secondDoc}.`)).toBeVisible({ timeout: 20_000 });
   await expect(panel.getByText(`· ${secondDoc}`)).toBeVisible();
 
-  const row = page.getByRole("treeitem", { name: new RegExp(secondDoc) });
   await row.focus();
   await panel.getByRole("textbox", { name: "向创作助手提问" }).focus();
   await page.keyboard.press("Escape");
