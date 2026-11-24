@@ -10,16 +10,11 @@ const { followAuthoringReply, newReplyId, readAuthoringSessionAfterDisconnect, s
 const { createClient } = await import("./client.ts");
 const { ApiError } = await import("./errors.ts");
 
-// 守护的不变式（创作助手回复经实时连接、在服务端后台生成；后端见 fireside_server/authoring_replies.py）：
-// 1. 先订阅这段对话，再发 authoring.send：服务端按序处理，这条回复的帧不会漏；只认自己 reply_id 的帧。
-// 2. status / answer 交给调用方；complete 返回这一轮；error 以服务端的 code / detail 拒绝。
-// 3. 断线重连后的快照补齐累计正文；resync、空闲超时都先重读对话详情：服务端还在生成就接着等，否则按断线处理。
-// 4. 调用方中止只停止等待，不会让服务端停止生成。
 
-const input = { content: "检查人物关系", mode: "ask", web_search: false };
+const input = { content: "Review character relationships", mode: "ask", web_search: false };
 const result = {
-  session: { id: "session-1", world_id: "world-1", title: "检查人物关系", loop: "codex", created_at: "2026-10-14T00:00:00Z", updated_at: "2026-10-14T00:01:00Z" },
-  message: { id: "message-2", session_id: "session-1", role: "assistant", content: "人物关系清晰。", citations: [], created_at: "2026-10-14T00:01:00Z" },
+  session: { id: "session-1", world_id: "world-1", title: "Review character relationships", created_at: "2026-10-14T00:00:00Z", updated_at: "2026-10-14T00:01:00Z" },
+  message: { id: "message-2", session_id: "session-1", role: "assistant", content: "The relationships are clear.", citations: [], created_at: "2026-10-14T00:01:00Z" },
   proposal: null,
 };
 const state = (status, extra = {}) => ({ reply_id: "reply-1", status, content: input.content, status_message: "", answer: "", started_at: "2026-10-14T00:00:00Z", ...extra });
@@ -56,16 +51,16 @@ test("subscribes before sending, streams only its own reply, and resolves with t
   assert.deepEqual(rt.sent, [{ type: "authoring.send", reply_id: "reply-1", session_id: "session-1", message: input }]);
   rt.ack({ type: "accepted", reply_id: "reply-1", reply: state("running") });
   await tick();
-  rt.deliver(...frame("reply.status", { message: "正在读取资料…" }));
-  rt.deliver(...frame("reply.answer", { content: "别的回复" }, "reply-0"));
-  rt.deliver(...frame("reply.answer", { content: "人物" }));
-  rt.deliver(...frame("reply.answer", { content: "人物关系清晰。" }));
+  rt.deliver(...frame("reply.status", { message: "Reading documents…" }));
+  rt.deliver(...frame("reply.answer", { content: "Another reply" }, "reply-0"));
+  rt.deliver(...frame("reply.answer", { content: "The relationships" }));
+  rt.deliver(...frame("reply.answer", { content: "The relationships are clear." }));
   rt.deliver(...frame("reply.complete", result));
   assert.deepEqual(await pending, result);
   assert.deepEqual(received, [
-    { type: "status", message: "正在读取资料…" },
-    { type: "answer", content: "人物" },
-    { type: "answer", content: "人物关系清晰。" },
+    { type: "status", message: "Reading documents…" },
+    { type: "answer", content: "The relationships" },
+    { type: "answer", content: "The relationships are clear." },
   ]);
   assert.equal(rt.subs[0].closed, true);
 });
@@ -74,17 +69,17 @@ test("a server error keeps already delivered text and rejects with the server's 
   const rt = fakeRealtime();
   const received = [];
   const pending = streamAuthoringMessage(createClient(), rt, "session-1", input, (event) => { received.push(event); }, { replyId: "reply-1" });
-  rt.deliver(...frame("reply.answer", { content: "已经收到的部分正文" }));
-  rt.deliver(...frame("reply.error", { code: "E_PROVIDER_UNAVAILABLE", detail: "模型连接中断" }));
-  await assert.rejects(pending, { code: "E_PROVIDER_UNAVAILABLE", detail: "模型连接中断" });
-  assert.deepEqual(received, [{ type: "answer", content: "已经收到的部分正文" }]);
+  rt.deliver(...frame("reply.answer", { content: "Partial response already received" }));
+  rt.deliver(...frame("reply.error", { code: "E_PROVIDER_UNAVAILABLE", detail: "Provider disconnected" }));
+  await assert.rejects(pending, { code: "E_PROVIDER_UNAVAILABLE", detail: "Provider disconnected" });
+  assert.deepEqual(received, [{ type: "answer", content: "Partial response already received" }]);
   assert.equal(rt.sent.length, 1);
 });
 
 test("a refused send rejects with the server error", async () => {
   const rt = fakeRealtime();
   const pending = streamAuthoringMessage(createClient(), rt, "session-1", input, () => undefined, { replyId: "reply-1" });
-  rt.nack(new ApiError({ code: "E_AUTHORING_CONFLICT", status: 0, detail: "上一条回复还在生成，请稍候" }));
+  rt.nack(new ApiError({ code: "E_AUTHORING_CONFLICT", status: 0, detail: "A reply is already in progress." }));
   await assert.rejects(pending, { code: "E_AUTHORING_CONFLICT" });
 });
 
@@ -93,15 +88,15 @@ test("after reconnecting, the snapshot fills in the missed answer and a finished
   const received = [];
   const pending = followAuthoringReply(createClient(), rt, "session-1", "reply-1", (event) => { received.push(event); });
   assert.deepEqual(rt.sent, []);
-  rt.deliver("reply.snapshot", { session_id: "session-1", reply_id: "reply-1", payload: state("running", { status_message: "正在查资料…", answer: "断线期间写好的" }) });
+  rt.deliver("reply.snapshot", { session_id: "session-1", reply_id: "reply-1", payload: state("running", { status_message: "Searching documents…", answer: "Written while disconnected" }) });
   rt.deliver("reply.snapshot", { session_id: "session-1", reply_id: "reply-1", payload: state("succeeded", { result }) });
   assert.deepEqual(await pending, result);
-  assert.deepEqual(received, [{ type: "status", message: "正在查资料…" }, { type: "answer", content: "断线期间写好的" }]);
+  assert.deepEqual(received, [{ type: "status", message: "Searching documents…" }, { type: "answer", content: "Written while disconnected" }]);
 });
 
 test("a resync re-reads the session: still generating keeps waiting, gone rejects as a disconnect", async () => {
   const rt = fakeRealtime();
-  let latest = state("running", { answer: "还在写" });
+  let latest = state("running", { answer: "Still writing" });
   let reads = 0;
   const client = createClient({ fetch: async (url) => {
     reads += 1;
@@ -116,8 +111,8 @@ test("a resync re-reads the session: still generating keeps waiting, gone reject
   await tick();
   await tick();
   assert.equal(settled, false);
-  assert.deepEqual(received, [{ type: "answer", content: "还在写" }]);
-  latest = null; // 进程重启：服务端已不记得这条
+  assert.deepEqual(received, [{ type: "answer", content: "Still writing" }]);
+  latest = null;
   rt.deliver("stream.resync", { reason: "restarted" });
   await assert.rejects(pending, { code: "C_NETWORK" });
   assert.equal(reads, 2);
@@ -127,7 +122,6 @@ test("a snapshot of another reply after acceptance triggers a re-read instead of
   const rt = fakeRealtime();
   const client = createClient({ fetch: async () => Response.json({ session: result.session, messages: [], proposals: [], latest_reply: null }) });
   const pending = streamAuthoringMessage(client, rt, "session-1", input, () => undefined, { replyId: "reply-1" });
-  // 订阅确认时的快照（发送前）属于上一条回复：忽略
   rt.deliver("reply.snapshot", { session_id: "session-1", reply_id: "reply-0", payload: state("succeeded", { reply_id: "reply-0" }) });
   rt.ack({ type: "accepted", reply_id: "reply-1", reply: state("running") });
   await tick();
@@ -183,9 +177,9 @@ test("disconnect recovery stops after five seconds even if HTTP headers arrived 
 test("disconnect recovery reads a saved turn with the original identity and does not retry a failed read", async () => {
   const detail = { session: result.session, messages: [result.message], proposals: [], latest_reply: null };
   let calls = 0;
-  const client = createClient({ token: "test-token", asSeat: "seat-1", fetch: async (url, init) => {
+  const client = createClient({ token: "test-token", fetch: async (url, init) => {
     calls += 1;
-    assert.equal(url, "/api/v1/authoring/sessions/session%20%2F1?as_seat=seat-1");
+    assert.equal(url, "/api/v1/authoring/sessions/session%20%2F1");
     assert.equal(init.headers.Authorization, "Bearer test-token");
     return Response.json(detail);
   } });

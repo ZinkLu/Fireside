@@ -1,4 +1,4 @@
-"""金额：USD 微单位整数（05-cross-cutting.md §2，D-022）。"""
+"""Integer accounting in USD micros."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ USD = 1_000_000
 
 
 def cost_from_tokens(tokens: int, price_per_million: int | None) -> UsdMicros:
-    """``(tokens * price + 500_000) // 1_000_000``：四舍五入到微单位，整数运算。价格未知 → 0。"""
+    """Compute the charge using integer token counts and rates."""
     if not price_per_million or tokens <= 0:
         return UsdMicros(0)
     return UsdMicros((tokens * price_per_million + 500_000) // 1_000_000)

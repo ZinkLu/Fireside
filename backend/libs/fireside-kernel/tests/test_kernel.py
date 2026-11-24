@@ -1,3 +1,4 @@
+import logging
 import os
 import re
 from pathlib import Path
@@ -6,26 +7,27 @@ import pytest
 from fireside_kernel.config import load_config, load_config_dict
 from fireside_kernel.errors import HTTP_STATUS_BY_CODE, ErrorCode, ValidationError
 from fireside_kernel.events import BufferedCollector, DomainEvent, InProcessEventBus, SeatChanged
+from fireside_kernel.front_matter import normalize_newlines, split_front_matter
 from fireside_kernel.ids import new_id, parse_id
 from fireside_kernel.money import cost_from_tokens
-from fireside_kernel.text import act_no_zh, find_mentions, normalize_statement, statement_hash
+from fireside_kernel.text import normalize_name
 from pydantic import BaseModel
 
-DESIGN = Path(__file__).resolve().parents[4] / "design" / "30-contracts" / "04-errors.md"
+FRONTEND_ERRORS = Path(__file__).resolve().parents[4] / "frontend/packages/web/src/shared/i18n/errors.ts"
 
 
 def test_ids_monotonic_and_parse():
-    ids = [new_id("act") for _ in range(20000)]
+    ids = [new_id("gam") for _ in range(20000)]
     assert ids == sorted(ids) and len(set(ids)) == len(ids) and all(len(i) == 30 for i in ids)
-    assert parse_id(ids[0], "act") == ids[0]
+    assert parse_id(ids[0], "gam") == ids[0]
     with pytest.raises(ValidationError):
         parse_id(ids[0], "seat")
 
 
-def test_error_codes_match_contract():
-    text = DESIGN.read_text(encoding="utf-8")
-    documented = set(re.findall(r"^\| `(E_[A-Z_]+)` \|", text, re.M))
-    assert documented == {c.value for c in ErrorCode}
+def test_error_codes_have_http_status_and_frontend_copy():
+    text = FRONTEND_ERRORS.read_text(encoding="utf-8")
+    translated = set(re.findall(r"^\s+(E_[A-Z_]+):", text, re.M))
+    assert translated == {c.value for c in ErrorCode}
     assert set(HTTP_STATUS_BY_CODE) == set(ErrorCode)
 
 
@@ -34,19 +36,15 @@ def test_bus_isolates_subscriber_errors():
     got = []
     bus.subscribe(SeatChanged, lambda e: (_ for _ in ()).throw(RuntimeError("boom")))
     bus.subscribe(DomainEvent, got.append)
-    bus.publish([SeatChanged(channel_id="c", seat_id="s")])
+    bus.publish([SeatChanged(game_id="g", seat_id="s")])
     assert len(got) == 1
     col = BufferedCollector()
-    col.collect(SeatChanged(channel_id="c", seat_id="s"))
+    col.collect(SeatChanged(game_id="g", seat_id="s"))
     assert len(col.drain()) == 1 and len(col) == 0
 
 
 def test_text_tools():
-    assert normalize_statement("  Hello，世界。 ") == normalize_statement("hello,世界")
-    assert statement_hash("A。") == statement_hash("a")
-    m = find_mentions("张三丰与张师傅，Anna 不是 Ann", {"张三": "a", "张三丰": "b", "张师傅": "a", "Ann": "c"})
-    assert [x.entity_id for x in m] == ["b", "a", "c"]
-    assert [act_no_zh(n) for n in (1, 10, 12, 21)] == ["第一幕", "第十幕", "第十二幕", "第二十一幕"]
+    assert normalize_name(" M a r a ") == normalize_name("Mara") and normalize_name("ＡＢ") == normalize_name("ab")
     assert cost_from_tokens(1_000_000, 3_000_000) == 3_000_000 and cost_from_tokens(1, 1) == 0
 
 
@@ -75,3 +73,25 @@ def test_config_invalid_reports_key(tmp_path):
     with pytest.raises(ValidationError) as ei:
         load_config(_Root, [tmp_path])
     assert ei.value.details["errors"][0]["key"] == "server.port"
+
+
+def test_config_yaml_error_does_not_leak_secret_line(tmp_path, caplog):
+    secret = "sk-LEAK-SECRET-999"
+    (tmp_path / "a.yaml").write_text(f"api_key: [{secret}\n", encoding="utf-8")
+    with caplog.at_level(logging.ERROR), pytest.raises(ValidationError) as ei:
+        load_config_dict([tmp_path])
+    assert secret not in str(ei.value)
+    assert secret not in repr(ei.value.details)
+    assert secret not in caplog.text
+    assert ei.value.details["files"]
+
+
+def test_front_matter_split():
+    assert split_front_matter("a.md", "Body") == ({}, "Body")
+    text = normalize_newlines("\ufeff---\r\nname: A\r\n---\r\n\r\nBody")
+    assert split_front_matter("a.md", text) == ({"name": "A"}, "Body")
+    assert split_front_matter("a.md", "---\n---\n\n---\nBody") == ({}, "---\nBody")
+    with pytest.raises(ValidationError, match="a.md"):
+        split_front_matter("a.md", "---\nname: A\n")
+    with pytest.raises(ValidationError, match="key-value mapping"):
+        split_front_matter("a.md", "---\n- A\n---\n")

@@ -1,16 +1,41 @@
-"""world 的用例（Service）。import 本包即在 IoC 登记表里登记全部 Service（组合根靠它解析字符串注解）。"""
+"""Content services and types."""
 
-from fireside_world.application.entities import EntityService, NameTable
-from fireside_world.application.facts import FactService
-from fireside_world.application.queries import FactDetail, FactWithStatus, WorldQueryService
+from fireside_world.application.bodies import WorldBodyService
+from fireside_world.application.entities import EntityService, entity_fingerprint
+from fireside_world.application.inputs import EntityIn
+from fireside_world.application.markdown_import import (
+    EntryAction,
+    ImportPreview,
+    ImportResult,
+    MarkdownFile,
+    MarkdownImportService,
+)
+from fireside_world.application.module_packages import (
+    MAX_PACKAGE_BYTES,
+    ModulePackageService,
+    ParsedPackage,
+    package_filename,
+)
+from fireside_world.application.modules import ModuleService, ModuleWorkspace
+from fireside_world.application.rules import RuleService
 from fireside_world.application.worlds import WorldService
 
 __all__ = [
+    "EntityIn",
     "EntityService",
-    "FactDetail",
-    "FactService",
-    "FactWithStatus",
-    "NameTable",
-    "WorldQueryService",
+    "EntryAction",
+    "ImportPreview",
+    "ImportResult",
+    "MAX_PACKAGE_BYTES",
+    "MarkdownFile",
+    "MarkdownImportService",
+    "ModulePackageService",
+    "ModuleService",
+    "ModuleWorkspace",
+    "ParsedPackage",
+    "WorldBodyService",
+    "RuleService",
     "WorldService",
+    "entity_fingerprint",
+    "package_filename",
 ]

@@ -1,0 +1,100 @@
+/* Use a vertical section list on desktop and a horizontal strip on narrow screens. */
+.settings-nav { display: flex; flex-direction: column; align-items: stretch; min-width: 0; }
+.settings-nav-caption { display: none; }
+.settings-nav-items { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.settings-nav-group { padding: var(--space-4) var(--space-3) var(--space-1); color: var(--text-3); font: 700 11px/16px var(--font-sans); letter-spacing: .08em; text-transform: uppercase; }
+.settings-nav-group:first-child { padding-top: 0; }
+.settings-nav .settings-nav-items > .fs-btn {
+  position: relative;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  height: auto;
+  min-height: var(--size-control-md);
+  padding: 9px var(--space-3) 9px calc(var(--space-3) + 6px);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  text-align: left;
+  white-space: normal;
+  box-shadow: none;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard),
+    transform var(--duration-instant) var(--ease-standard);
+}
+.settings-nav .settings-nav-items > .fs-btn::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 9px;
+  bottom: 9px;
+  width: 2.5px;
+  border-radius: var(--radius-full);
+  background: var(--text-3);
+  opacity: 0;
+  transform: scaleY(0.35);
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    transform var(--duration-base) var(--ease-spring),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+.settings-nav .settings-nav-items > .fs-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.settings-nav .settings-nav-items > .fs-btn:hover::before {
+  opacity: 0.32;
+  transform: scaleY(0.55);
+}
+.settings-nav .settings-nav-items > .fs-btn:active {
+  transform: scale(0.992);
+}
+.settings-nav .settings-nav-items > .fs-btn strong {
+  font: 500 14px/20px var(--font-sans);
+  transition: color var(--duration-fast) var(--ease-standard);
+}
+.settings-nav .settings-nav-items > .fs-btn small {
+  color: var(--text-3);
+  font: 400 12px/18px var(--font-sans);
+  transition: color var(--duration-fast) var(--ease-standard);
+}
+.settings-nav .settings-nav-items > .fs-btn:hover small {
+  color: var(--text-2);
+}
+.settings-nav .settings-nav-items > .fs-btn[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.settings-nav .settings-nav-items > .fs-btn[aria-pressed="true"]::before {
+  opacity: 1;
+  transform: scaleY(1);
+  background: var(--accent);
+}
+.settings-nav .settings-nav-items > .fs-btn[aria-pressed="true"] strong { font-weight: 700; }
+.settings-nav .settings-nav-items > .fs-btn[aria-pressed="true"] small { color: var(--text-2); }
+
+@media (max-width: 700px) {
+  .settings-nav { gap: var(--space-1); }
+  .settings-nav-caption { display: block; color: var(--text-2); font-size: 12px; }
+  .settings-nav-items { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding-bottom: var(--space-1); }
+  .settings-nav .settings-nav-items > .fs-btn { flex: 0 0 auto; width: auto; min-height: 40px; padding: var(--space-2) var(--space-3); white-space: nowrap; }
+  .settings-nav .settings-nav-items > .fs-btn::before {
+    left: 10px;
+    right: 10px;
+    top: auto;
+    bottom: 3px;
+    width: auto;
+    height: 2px;
+    transform: scaleX(0.35);
+  }
+  .settings-nav .settings-nav-items > .fs-btn:hover::before { transform: scaleX(0.55); }
+  .settings-nav .settings-nav-items > .fs-btn[aria-pressed="true"]::before { transform: scaleX(1); }
+  .settings-nav-items > .settings-nav-group { display: none; }
+  .settings-nav-items > .fs-btn small { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+}

@@ -1,10 +1,5 @@
-// 流式文字的逐字铺开（StreamingText 与创作助手的回复共用）：显示位置追着已到达的全文走（reveal.ts），
-// 并记下哪些字刚出现、还在淡入。动作减弱（prefers-reduced-motion）时不铺开，文字到了就显示。
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { advanceReveal, revealCut } from "./reveal";
-
-/** 新出现的字淡入多久（与 streaming-text.css 的动画时长一致）。 */
-const FADE_MS = 560;
 
 const REDUCED = "(prefers-reduced-motion: reduce)";
 const subscribeMotion = (onChange: () => void) => {
@@ -20,54 +15,46 @@ export function usePrefersReducedMotion(): boolean {
 }
 
 export interface StreamingRevealOptions {
-  /** 从第几个字接着显示（接上另一处已经显示到的位置）；缺省从头。 */
+  /** Resume from an existing reveal position, or start at the beginning by default. */
   from?: number;
-  /** 每一帧显示到的位置：供接力与跟随滚动。 */
+  /** Report each frame's position for handoff and scroll tracking. */
   onProgress?: (shown: number, total: number) => void;
 }
 
-/** 逐字铺开的位置：``shown`` 是显示到第几个字，``fadeFrom`` 之后的字刚出现、还在淡入。 */
-export function useStreamingReveal(text: string, { from = 0, onProgress }: StreamingRevealOptions = {}): { shown: number; fadeFrom: number } {
+/** Keep the same clock and position across chunks of one message. */
+export function useStreamingReveal(text: string, { from = 0, onProgress }: StreamingRevealOptions = {}) {
   const reduced = usePrefersReducedMotion();
-  const start = Math.min(Math.max(from, 0), text.length);
+  const start = revealCut(text, Math.max(0, from));
   const position = useRef(start);
-  const shownRef = useRef(start);
-  const marks = useRef<{ at: number; from: number }[]>([]);
-  const textRef = useRef(text);
-  const progressRef = useRef(onProgress);
-  const [view, setView] = useState({ shown: start, fadeFrom: start });
-  useEffect(() => {
-    textRef.current = text;
-    progressRef.current = onProgress;
-  });
-  useEffect(() => {
-    if (reduced) {
-      position.current = shownRef.current = text.length;
-      marks.current = [];
-      progressRef.current?.(text.length, text.length);
-      return;
-    }
-    let frame = 0;
-    let last = performance.now();
-    const tick = (now: number) => {
-      const current = textRef.current;
-      position.current = advanceReveal(position.current, current.length, now - last);
-      last = now;
-      const previous = Math.min(shownRef.current, current.length);
-      const shown = revealCut(current, position.current);
-      if (shown > previous) marks.current.push({ at: now, from: previous });
-      marks.current = marks.current.filter((mark) => now - mark.at < FADE_MS && mark.from < shown);
-      const fadeFrom = marks.current[0]?.from ?? shown;
-      shownRef.current = shown;
-      setView((v) => (v.shown === shown && v.fadeFrom === fadeFrom ? v : { shown, fadeFrom }));
-      progressRef.current?.(shown, current.length);
-      frame = shown < current.length || marks.current.length ? requestAnimationFrame(tick) : 0;
-    };
-    frame = requestAnimationFrame(tick);
-    return () => { cancelAnimationFrame(frame); };
-  }, [text, reduced]);
-  if (reduced) return { shown: text.length, fadeFrom: text.length };
-  const shown = Math.min(view.shown, text.length);
-  return { shown, fadeFrom: Math.min(view.fadeFrom, shown) };
-}
+  const latest = useRef(text);
+  const progress = useRef(onProgress);
+  const [visible, setVisible] = useState(start);
+  const shown = reduced ? text.length : revealCut(text, visible);
+  if (shown !== visible) setVisible(shown);
+  const writing = shown < text.length;
 
+  useLayoutEffect(() => {
+    latest.current = text;
+    progress.current = onProgress;
+  }, [text, onProgress]);
+  useLayoutEffect(() => {
+    if (!writing) position.current = shown;
+    progress.current?.(shown, text.length);
+  }, [shown, text.length, writing]);
+
+  useEffect(() => {
+    if (!writing) return;
+    let last = performance.now();
+    let frame = requestAnimationFrame(function tick(now) {
+      const current = latest.current;
+      position.current = advanceReveal(position.current, current.length, now - last);
+      setVisible(revealCut(current, position.current));
+      last = now;
+      frame = requestAnimationFrame(tick);
+    });
+    return () => { cancelAnimationFrame(frame); };
+  }, [writing]);
+
+  // The whole visible prefix is settled ink, including for existing fadeFrom consumers.
+  return { shown, fadeFrom: shown };
+}

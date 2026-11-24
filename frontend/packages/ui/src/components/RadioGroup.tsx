@@ -1,6 +1,5 @@
 import { useRef, type ReactNode } from "react";
 import { useFieldAria } from "./fieldContext";
-import "../styles/controls.css";
 
 export interface RadioGroupProps<V extends string = string> {
   value: V | "";

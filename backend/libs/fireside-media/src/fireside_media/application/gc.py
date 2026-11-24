@@ -1,8 +1,4 @@
-"""孤儿清理与完整性检查（19-media.md §4.8，14-store.md §4.13 doctor 项）。
-
-建议在写事务内调用 ``gc_blobs``（持写锁，避免与并发上传竞争）；本用例不写库。
-BlobStore 是同步的本地文件 IO：整段扫描 / 删除 / 抽样重算放到线程里跑，不占事件循环。
-"""
+"""Garbage collection and integrity checking for stored media."""
 
 from __future__ import annotations
 
@@ -14,9 +10,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from fireside_ioc import BaseService
-from fireside_kernel.blobs import BlobRef, BlobStore
-
-from fireside_media.domain.ports import MediaAssetRepository
+from fireside_kernel.blobs import BlobRef, BlobReferenceRepository, BlobStore
 
 logger = logging.getLogger(__name__)
 
@@ -85,21 +79,21 @@ def _check(blobs: BlobStore, live: list[str], sample: int, rng: random.Random) -
             name="blobs_missing",
             status="fail" if missing else "ok",
             count=len(missing),
-            detail=f"{len(missing)} 个素材文件缺失",
+            detail=f"{len(missing)} missing asset files",
             refs=tuple(missing),
         ),
         IntegrityCheck(
             name="blobs_orphans",
             status="warn" if orphans else "ok",
             count=len(orphans),
-            detail=f"{len(orphans)} 个文件没有素材引用（可清理）",
+            detail=f"{len(orphans)} unreferenced files eligible for collection",
             refs=tuple(orphans),
         ),
         IntegrityCheck(
             name="blobs_integrity",
             status="fail" if corrupt else "ok",
             count=len(corrupt),
-            detail=f"抽查 {len(picked)} 个文件，{len(corrupt)} 个内容与摘要不符",
+            detail=f"Sampled {len(picked)} files, {len(corrupt)} digest mismatches",
             refs=tuple(corrupt),
         ),
     ]
@@ -110,21 +104,21 @@ def _check(blobs: BlobStore, live: list[str], sample: int, rng: random.Random) -
 
 
 class MediaGcService(BaseService):
-    """孤儿 blob 清理与素材文件完整性检查。"""
+    """Maintain the content-addressed media store."""
 
-    media_assets: MediaAssetRepository
+    blob_references: BlobReferenceRepository
     blobs: BlobStore
 
     async def gc_blobs(self, *, dry_run: bool = True) -> GcReport:
-        """live = 全部资产（active ∪ archived）的 blob_ref；不在其中的 blob 是孤儿。"""
-        live = set(await self.media_assets.blob_refs())
+        """Remove unreferenced blobs or report candidates in dry-run mode."""
+        live = set(await self.blob_references.live_refs())
         logger.info("gc_blobs start dry_run=%s live=%d", dry_run, len(live))
         return await asyncio.to_thread(_sweep, self.blobs, live, dry_run)
 
     async def integrity_check(self, *, sample: int = 20, rng: random.Random | None = None) -> list[IntegrityCheck]:
-        """只报数不删：缺失文件、孤儿文件、抽样重算 sha256。"""
-        live = await self.media_assets.blob_refs()
-        return await asyncio.to_thread(_check, self.blobs, list(live), sample, rng or random.Random())  # noqa: S311 - 抽样，不涉密码学
+        """Check referenced blobs and sample their content digests."""
+        live = await self.blob_references.live_refs()
+        return await asyncio.to_thread(_check, self.blobs, list(live), sample, rng or random.Random())  # noqa: S311 - Non-cryptographic sampling.
 
 
 __all__ = ["GcReport", "IntegrityCheck", "MediaGcService"]

@@ -1,10 +1,10 @@
-// 在途回复的本地记录（sessionStorage，按标签页）：服务端重启丢了这条回复时，刷新后把草稿还回输入框。
-// 仍在生成的回复不靠它恢复——对话详情的 latest_reply 会告诉页面接上哪一条。
+// Keep in-flight drafts in sessionStorage so the user can recover from a server restart.
+// Use latest_reply to reconnect to a response that is still running.
 import type { ConversationDraft } from "./conversationState";
 
 const KEY = "fireside.authoring.pending-reply.v1";
 
-export interface PendingReply { replyId: string; worldId: string; sessionId: string; draft: ConversationDraft }
+export interface PendingReply { replyId: string; worldId: string; moduleId?: string; sessionId: string; draft: ConversationDraft }
 
 export function savePendingReply(pending: PendingReply) {
   try {

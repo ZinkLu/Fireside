@@ -1,16 +1,10 @@
-"""``fireside`` 命令行（16-cli-and-samples.md §4.1）。
-
-CLI 子命令 = 用例的另一个入口（AC-CLI-04）：在同一进程内复用 ``fireside_server.Container``，不经 HTTP。
-每个子命令是同步的 typer 命令，命令体是一个 ``asyncio.run`` 跑完的协程（全异步栈，D-056）。
-本模块不配置 logging（由入口 / 使用者自行配置）。
-"""
+"""Local command-line application. Commands share the server's use cases."""
 
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
-import sys
 import time
 import webbrowser
 from collections.abc import AsyncGenerator, Coroutine
@@ -20,43 +14,37 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import typer
-from fireside_kernel.ids import ActId, ChannelId, RunId, SeatId, WorldId
+from fireside_kernel.ids import ModuleVersionId
 
 if TYPE_CHECKING:
-    from fireside_agents import AgentProfile, AgentTrace
-    from fireside_export import ExportKind
-    from fireside_import import ImportJob
-    from fireside_import.application.module_loader import LoadResult
     from fireside_media import GcReport, IntegrityCheck
-    from fireside_rehearsal.application.preview import TurnPreview
     from fireside_server import Container, FiresideConfig
-    from fireside_server.composition import InstalledSample
     from fireside_server.doctor import DoctorCheck
     from fireside_store import Database, MigrationReport
+    from fireside_store.entities.settings import SampleInstall
     from fireside_store.workspace_backup import WorkspaceBackup
-
-    from fireside_cli.bench import BenchMode
+    from fireside_world.domain.modules import ModuleVersion
 
 logger = logging.getLogger(__name__)
 
-app = typer.Typer(help="Fireside：本地优先的叙事推演工作台", no_args_is_help=True)
-db_app = typer.Typer(help="数据库：迁移 / 备份 / 恢复")
-export_app = typer.Typer(help="导出模组或剧本")
-import_app = typer.Typer(help="导入模组或规则书")
-media_app = typer.Typer(help="素材：清理与检查")
-openapi_app = typer.Typer(help="OpenAPI 文档")
-config_app = typer.Typer(help="配置")
-bench_app = typer.Typer(help="地基验证台（只给观测值）")
-agents_app = typer.Typer(help="Agent 档案：试调用、调用记录（20-agents.md）")
+app = typer.Typer(help="Fireside tabletop roleplaying", no_args_is_help=True)
+db_app = typer.Typer(help="Database maintenance")
+module_app = typer.Typer(help="Import and export modules")
+media_app = typer.Typer(help="Manage media assets")
+openapi_app = typer.Typer(help="OpenAPI document")
+config_app = typer.Typer(help="Configuration")
+agents_app = typer.Typer(help="Agent traces")
+rules_app = typer.Typer(help="Import rules")
+game_app = typer.Typer(help="Export a game replay")
 for sub, name in (
     (db_app, "db"),
-    (export_app, "export"),
-    (import_app, "import"),
+    (module_app, "module"),
     (media_app, "media"),
     (openapi_app, "openapi"),
     (config_app, "config"),
-    (bench_app, "bench"),
     (agents_app, "agents"),
+    (rules_app, "rules"),
+    (game_app, "game"),
 ):
     app.add_typer(sub, name=name)
 
@@ -74,9 +62,13 @@ state = _State()
 
 @app.callback()
 def main(
-    home: Path | None = typer.Option(None, "--home", envvar="FIRESIDE_HOME", help="数据目录（默认 ~/.fireside）"),
-    config: list[str] = typer.Option(None, "--config", "-c", help="YAML 配置文件或目录；可重复，后者覆盖前者"),
-    json_output: bool = typer.Option(False, "--json", help="机器可读输出"),
+    home: Path | None = typer.Option(
+        None, "--home", envvar="FIRESIDE_HOME", help="Data directory (default ~/.fireside)"
+    ),
+    config: list[str] = typer.Option(
+        None, "--config", "-c", help="YAML configuration file or directory. Later entries take precedence."
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Machine-readable output"),
 ) -> None:
     state.home = home
     state.config_paths = list(config) if config else None
@@ -99,9 +91,11 @@ def _container(**overrides: object) -> Container:
 
 
 @asynccontextmanager
-async def _started(**overrides: object) -> AsyncGenerator[Container, None]:
-    """构造容器 → 迁移 / 绑定数据库 / 启动恢复 → 命令体 → 关停。"""
-    c = _container(**overrides)
+async def _started(*, read_only: bool = False, **overrides: object) -> AsyncGenerator[Container, None]:
+    """Bind an existing read-only database or start the writer and guarantee resource cleanup."""
+    from fireside_server import Container
+
+    c = Container(_settings(**overrides), read_only=read_only)
     await c.start()
     try:
         yield c
@@ -110,7 +104,7 @@ async def _started(**overrides: object) -> AsyncGenerator[Container, None]:
 
 
 def _run(coro: Coroutine[Any, Any, T]) -> T:
-    """跑一个命令体；领域错误按退出码约定退出。"""
+    """Run an asynchronous command and translate domain failures to exit codes."""
     try:
         return asyncio.run(coro)
     except Exception as exc:  # noqa: BLE001
@@ -141,14 +135,14 @@ def _fail(exc: BaseException) -> None:
 # ------------------------------------------------------------------ serve / demo / doctor
 @app.command()
 def serve(
-    host: str | None = typer.Option(None, "--host", help="监听地址（默认 server.bind）"),
-    port: int | None = typer.Option(None, "--port", help="端口（默认 server.port）"),
-    open_browser: bool = typer.Option(False, "--open", help="启动后打开浏览器"),
-    open_url: str | None = typer.Option(None, "--open-url", help="启动后打开的路径"),
-    dev: bool = typer.Option(False, "--dev", help="开发模式：不托管静态资源"),
-    no_migrate: bool = typer.Option(False, "--no-migrate", help="不自动迁移"),
+    host: str | None = typer.Option(None, "--host", help="Listen address (default server.bind)"),
+    port: int | None = typer.Option(None, "--port", help="Port (default server.port)"),
+    open_browser: bool = typer.Option(False, "--open", help="Open the browser after startup"),
+    open_url: str | None = typer.Option(None, "--open-url", help="Path to open after startup"),
+    dev: bool = typer.Option(False, "--dev", help="Serve the API without static assets"),
+    no_migrate: bool = typer.Option(False, "--no-migrate", help="Disable automatic migration"),
 ) -> None:
-    """启动服务（单进程；workers=1，见 D-001）。"""
+    """Start a single-process Fireside server."""
     import uvicorn
     from fireside_server import create_app
     from fireside_server.config import write_template
@@ -166,6 +160,16 @@ def serve(
         cfg = _settings(**overrides)
         write_template(cfg.home_path)
         application = create_app(cfg)
+        # Validate the database before entering Uvicorn's startup loop.
+        pending = _database(cfg)[1].pending()
+        if pending and no_migrate:
+            # Refuse to start without the schema required by the server.
+            from fireside_kernel.errors import ValidationError
+
+            raise ValidationError(
+                "Pending migrations. Run fireside db migrate before starting with --no-migrate.",
+                {"pending": pending},
+            )
     except Exception as exc:  # noqa: BLE001
         _fail(exc)
         raise
@@ -173,7 +177,7 @@ def serve(
     if open_browser or open_url:
         try:
             webbrowser.open(url)
-        except Exception:  # noqa: BLE001 - 无桌面环境
+        except Exception:  # noqa: BLE001 - Headless clients may have no browser.
             typer.echo(url)
     typer.echo(f"Fireside → {url}")
     uvicorn.run(application, host=cfg.server.bind, port=cfg.server.port, workers=1, log_config=None)
@@ -181,49 +185,41 @@ def serve(
 
 @app.command()
 def demo(
-    name: str = typer.Option("gray-harbor", "--name"),
+    name: str = typer.Option("spring-pavilion", "--name"),
     no_open: bool = typer.Option(False, "--no-open"),
-    fresh: bool = typer.Option(False, "--fresh"),
 ) -> None:
-    """安装示例世界并启动；没有任何可用提供方时自动改用离线测试提供方（AC-CLI-03）。"""
-    from fireside_llm import CallContext
-    from fireside_server.composition import CompositionService
+    """Install a bundled adventure and open its lobby."""
+    from fireside_llm import CallContext, Purpose
+    from fireside_server.samples import install_play_sample
 
     use_test = False
     try:
-        _container().gateway.resolve_model("actor_turn", CallContext())
+        _container().gateway.resolve_model(Purpose.gm_turn.value, CallContext())
     except Exception:  # noqa: BLE001
-        typer.echo("没有可用的 API 密钥：使用离线测试提供方（占位演出）。配置 API 密钥或本地服务后即可正式推演。")
+        typer.echo("No available provider. Using the offline test provider for this demo.")
         use_test = True
 
-    async def body() -> tuple[InstalledSample, bool]:
-        async with _started(**({"model": "test"} if use_test else {})) as c:
-            return await (await c.load(CompositionService)).install_sample(name, fresh=fresh)
+    async def body() -> SampleInstall:
+        async with _started(model="test") if use_test else _started() as c:
+            return await install_play_sample(c, name)
 
-    ids, created = _run(body())
-    typer.echo(f"示例{'已安装' if created else '已存在'}：{asdict(ids)}")
+    installed = _run(body())
+    typer.echo(f"Sample installed: {installed.module_id}")
     if use_test:
         import os
 
         os.environ["FIRESIDE_MODEL"] = "test"
-    serve(
-        host=None,
-        port=None,
-        open_browser=not no_open,
-        open_url=f"/channels/{ids.channel_id}",
-        dev=False,
-        no_migrate=False,
-    )
+    serve(host=None, port=None, open_browser=not no_open, open_url="/play", dev=False, no_migrate=False)
 
 
 @app.command()
 def doctor() -> None:
-    """检查数据库、迁移、密钥、提供方、磁盘、素材文件、静态资源。任一失败退出码 3。"""
+    """Inspect database integrity, providers, disk space and media."""
     import fireside_server
     from fireside_server.doctor import run_checks
 
     async def body() -> list[DoctorCheck]:
-        async with _started() as c:
+        async with _started(read_only=True) as c:
             c.static_dir = (
                 Path(c.config.server.static_dir)
                 if c.config.server.static_dir
@@ -245,29 +241,40 @@ def doctor() -> None:
 # ------------------------------------------------------------------ config
 @config_app.command("show")
 def config_show() -> None:
-    """打印合并后的配置（YAML 多文件 + 环境变量 + 默认值；密钥不在其中）。"""
+    """Display the effective configuration with secrets masked."""
     from fireside_kernel.config import collect_config_files
 
     cfg = _settings()
     typer.echo("# files: " + ", ".join(str(p) for p in collect_config_files(state.config_paths, home=state.home)))
-    _out(cfg.model_dump(by_alias=True, mode="json"))
+    _out(_mask_secrets(cfg.model_dump(by_alias=True, mode="json")))
+
+
+_SECRET_KEYS = frozenset({"token", "api_key", "secret", "password"})
+
+
+def _mask_secrets(value: object) -> object:
+    if isinstance(value, dict):
+        return {k: ("***" if k in _SECRET_KEYS and v else _mask_secrets(v)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_mask_secrets(item) for item in value]
+    return value
 
 
 @config_app.command("init")
 def config_init() -> None:
-    """在数据目录写出 config.yaml 模板（已存在则不覆盖）。"""
+    """Create the configuration template if absent."""
     from fireside_server.config import write_template
 
     cfg = _settings()
     path = write_template(cfg.home_path)
-    typer.echo(str(path) if path else "config.yaml 已存在")
+    typer.echo(str(path) if path else "config.yaml already exists")
 
 
 # ------------------------------------------------------------------ db
-def _database() -> tuple[FiresideConfig, Database]:
+def _database(cfg: FiresideConfig | None = None) -> tuple[FiresideConfig, Database]:
     from fireside_store import Database
 
-    cfg = _settings()
+    cfg = cfg or _settings()
     return cfg, Database(cfg.storage.db_path or cfg.home_path / "fireside.db")
 
 
@@ -276,23 +283,28 @@ def db_migrate() -> None:
     _cfg, db = _database()
 
     async def body() -> MigrationReport:
+        from fireside_store.process_lock import DatabaseProcessLock
+
+        lock = DatabaseProcessLock(db.path)
         try:
+            await asyncio.to_thread(lock.acquire)  # Migrations acquire the same writer lock as the server.
             return await db.migrate()
         finally:
             await db.dispose()
+            lock.release()
 
     try:
         rep = asyncio.run(body())
     except Exception as exc:  # noqa: BLE001
-        typer.echo(f"迁移失败：{exc}", err=True)
+        typer.echo(f"Migration failed: {exc}", err=True)
         raise typer.Exit(EXIT_MIGRATION) from exc
-    _out({"applied": rep.applied, "backup": rep.backup, "stamped_legacy": rep.stamped_legacy})
+    _out({"applied": rep.applied, "backup": rep.backup})
 
 
 @db_app.command("backup")
 def db_backup(
     out: Path | None = typer.Option(None, "--out"),
-    with_blobs: bool = typer.Option(False, "--with-blobs", help="备份数据库、原素材和导入/导出产物"),
+    with_blobs: bool = typer.Option(False, "--with-blobs", help="Back up the database and original assets"),
 ) -> None:
     cfg, db = _database()
     extension = "zip" if with_blobs else "db"
@@ -307,26 +319,22 @@ def db_backup(
         finally:
             await db.dispose()
 
-    note = "含数据库、原素材、导入/导出产物与作品版本" if with_blobs else "素材在 blobs/ 目录，请一并复制"
+    note = (
+        "Includes the database and original assets" if with_blobs else "Copy the blobs directory alongside the database"
+    )
     _out({"backup": str(_run(body())), "note": note})
 
 
 def _workspace_backup(cfg: FiresideConfig, db: Database) -> WorkspaceBackup:
     from fireside_store.workspace_backup import WorkspaceBackup
 
-    return WorkspaceBackup(
-        db=db,
-        blobs=Path(cfg.storage.blobs_dir or cfg.home_path / "blobs"),
-        imports=Path(cfg.import_.imports_dir or cfg.home_path / "imports"),
-        exports=Path(cfg.export.exports_dir or cfg.home_path / "exports"),
-        publications=cfg.home_path / "publications",
-    )
+    return WorkspaceBackup(db=db, blobs=Path(cfg.storage.blobs_dir or cfg.home_path / "blobs"))
 
 
 @db_app.command("restore")
 def db_restore(file: Path, yes: bool = typer.Option(False, "--yes")) -> None:
     if not yes:
-        typer.echo("恢复会替换当前数据库（会先自动备份）。确认请加 --yes", err=True)
+        typer.echo("Restore replaces the database after backing it up. Pass --yes to confirm.", err=True)
         raise typer.Exit(EXIT_USAGE)
     cfg, db = _database()
 
@@ -348,109 +356,103 @@ def db_restore(file: Path, yes: bool = typer.Option(False, "--yes")) -> None:
             lock.release()
 
     _run(body())
-    typer.echo("已恢复")
+    typer.echo("Restored")
 
 
-# ------------------------------------------------------------------ export / import
-@export_app.command("module")
-def export_module(
-    world_id: str, format: str = typer.Option("json", "--format"), out: Path | None = typer.Option(None, "--out")
-) -> None:
-    _export("module", {"world_id": world_id}, format, out)
+@module_app.command("export")
+def module_export(version_id: str, out: Path | None = typer.Option(None, "--out")) -> None:
+    """Export a frozen module version and its referenced assets."""
+    from fireside_world.application import ModulePackageService
+
+    async def body() -> tuple[str, bytes]:
+        async with _started(read_only=True) as c:
+            return await (await c.load(ModulePackageService)).export(ModuleVersionId(version_id))
+
+    filename, data = _run(body())
+    target = out or Path(filename)
+    target.write_bytes(data)
+    _out({"out": str(target), "bytes": len(data)})
 
 
-@export_app.command("script")
-def export_script(
-    branch_id: str, format: str = typer.Option("json", "--format"), out: Path | None = typer.Option(None, "--out")
-) -> None:
-    _export("script", {"branch_id": branch_id}, format, out)
-
-
-def _export(kind: ExportKind, target: dict[str, str], fmt: str, out: Path | None) -> None:
-    from fireside_export import LlmProseGateway
-    from fireside_export.application import ExportService
+@module_app.command("import")
+def module_import(file: Path) -> None:
+    """Install a module package into this workspace."""
     from fireside_store import transaction_scope
+    from fireside_world.application import ModulePackageService
 
-    async def body() -> bytes:
+    async def body() -> ModuleVersion:
         async with _started() as c:
-            exports = await c.load(ExportService)
+            packages = await c.load(ModulePackageService)
+            parsed = await packages.prepare_import(await asyncio.to_thread(file.read_bytes))
             async with transaction_scope():
-                job = await exports.create_export(kind=kind, target=target, format=fmt)
-            if job.status != "ready":
-                job = await exports.render_export(job.id, prose=LlmProseGateway(c.gateway))
-            d = await exports.open_download(job.id)
-            return await asyncio.to_thread(d.stream.read)
+                return await packages.install(parsed)
 
-    data = _run(body())
-    if out:
-        out.write_bytes(data)
-        typer.echo(str(out))
-    else:
-        sys.stdout.buffer.write(data)
+    version = _run(body())
+    _out({"module_id": version.module_id, "version_id": version.id, "number": version.number})
 
 
-@import_app.command("module")
-def import_module(file: Path, into: str | None = typer.Option(None, "--into")) -> None:
-    from fireside_import.application import ModuleLoaderService
-    from fireside_media.application import MediaRestoreService
+# ------------------------------------------------------------------ media
+@rules_app.command("import")
+def rules_import(file: Path) -> None:
+    """Install Markdown rules and activate their immutable snapshot."""
     from fireside_store import transaction_scope
+    from fireside_world.application.rules import RuleService, parse_rule_zip
 
-    async def body() -> LoadResult:
+    async def body() -> dict[str, object]:
         async with _started() as c:
-            loader = await c.load(ModuleLoaderService)
-            restorer = (await c.load(MediaRestoreService)).restore_imported_asset
-            data = await asyncio.to_thread(file.read_bytes)
+            service = await c.load(RuleService)
+            package = await asyncio.to_thread(lambda: parse_rule_zip(file.read_bytes()))
             async with transaction_scope():
-                return await loader.load_module(
-                    data,
-                    filename=file.name,
-                    into_world_id=WorldId(into) if into else None,
-                    restorer=restorer,
-                    files=c.import_files,
-                )
+                rule = await service.install(package)
+            return {"system": rule.system, "title": rule.title, "active_snapshot_id": rule.active_snapshot_id}
 
-    res = _run(body())
-    _out({"world_id": res.world_id, "job_id": res.job.id, "status": res.job.status, "hint": res.hint})
+    _out(_run(body()))
 
 
-@import_app.command("rulebook")
-def import_rulebook(
-    file: Path,
-    world: str | None = typer.Option(None, "--world"),
-    accept_all: bool = typer.Option(False, "--accept-all"),
-    allow_pdf: bool = typer.Option(False, "--allow-pdf"),
+@game_app.command("export")
+def game_export(
+    game_id: str,
+    out: Path = typer.Option(Path("replay.json"), "--out"),
+    markdown: Path | None = typer.Option(
+        None, "--markdown", help="Markdown output path (defaults to the JSON filename with a .md suffix)"
+    ),
+    view: str = typer.Option("owner", "--view", help="owner / public / seat"),
+    seat: str | None = typer.Option(None, "--seat"),
 ) -> None:
-    from fireside_import.application import ImportReviewService, ImportRunnerService, RulebookImportService
-    from fireside_store import transaction_scope
+    """Export the visible game events as JSON and Markdown."""
+    from typing import cast
 
-    if allow_pdf:
-        typer.echo("提示：仅本次进程允许 PDF 导入。请只导入你有权使用的材料（PRD §12.4）。")
+    from fireside_kernel.errors import ValidationError
+    from fireside_kernel.ids import GameId, SeatId
+    from fireside_play.application.replays import ReplayService, ReplayView
 
-    async def body() -> ImportJob:
-        async with _started(**({"policy": {"import_allow_pdf": True}} if allow_pdf else {})) as c:
-            data = await asyncio.to_thread(file.read_bytes)
-            review = await c.load(ImportReviewService)
-            async with transaction_scope():
-                job = await (await c.load(RulebookImportService)).start_rulebook_import(
-                    data,
-                    filename=file.name,
-                    config=c.config.import_,
-                    into_world_id=WorldId(world) if world else None,
-                    pdf=c.pdf_extractor,
-                    files=c.import_files,
-                )
-            runner = await c.load(ImportRunnerService)
-            await runner.continue_import(job.id, (await c.importers()).get("rulebook"))
-            if accept_all:
-                async with transaction_scope():
-                    await review.accept_items(job.id, None)
-            return (await review.get_import(job.id)).job
+    async def body() -> dict[str, Any]:
+        if view not in ("owner", "public", "seat"):
+            raise ValidationError("Choose owner, public or seat as the replay view")
+        async with _started(read_only=True) as c:
+            return await (await c.load(ReplayService)).export(
+                GameId(game_id), view=cast("ReplayView", view), seat_id=SeatId(seat) if seat else None
+            )
 
-    job = _run(body())
-    _out({"job_id": job.id, "status": job.status, "world_id": job.world_id})
+    replay = _run(body())
+    md = markdown or out.with_suffix(".md")
+    if md.resolve() == out.resolve():
+        raise typer.BadParameter("Choose different paths for the Markdown and JSON files")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    md.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(replay, ensure_ascii=False, indent=2), encoding="utf-8")
+    md.write_text(ReplayService.markdown(replay), encoding="utf-8")
+    _out(
+        {
+            "json": str(out),
+            "markdown": str(md),
+            "events": len(replay["events"]),
+            "traces": replay["usage"]["trace_count"],
+            "ended": replay["completion"]["ended"],
+        }
+    )
 
 
-# ------------------------------------------------------------------ media / openapi
 @media_app.command("gc")
 def media_gc(dry_run: bool = typer.Option(True, "--dry-run/--no-dry-run")) -> None:
     from fireside_media.application import MediaGcService
@@ -471,7 +473,7 @@ def media_check() -> None:
     from fireside_media.application import MediaGcService
 
     async def body() -> list[IntegrityCheck]:
-        async with _started() as c:
+        async with _started(read_only=True) as c:
             return await (await c.load(MediaGcService)).integrity_check()
 
     _out([asdict(x) for x in _run(body())])
@@ -487,215 +489,22 @@ def openapi_export(out: Path = typer.Option(Path("openapi.json"), "--out")) -> N
 
 
 # ------------------------------------------------------------------ agents
-@agents_app.command("list")
-def agents_list(channel_id: str) -> None:
-    """列出一部剧本里每个 Agent 的有效档案。"""
-    from fireside_agents.application import AgentProfileService
-
-    async def body() -> list[AgentProfile]:
-        async with _started() as c:
-            return await (await c.load(AgentProfileService)).effective_profiles(ChannelId(channel_id))
-
-    _out(
-        [
-            {
-                "role": p.role,
-                "seat_id": p.seat_id,
-                "persisted": p.persisted,
-                "version": p.version,
-                "tools": list(p.effective_tools),
-                "monologue": p.monologue.mode,
-                "worldview": p.worldview,
-            }
-            for p in _run(body())
-        ]
-    )
-
-
-@agents_app.command("invoke")
-def agents_invoke(
-    channel_id: str,
-    seat: str = typer.Option(..., "--seat", help="角色席位 id"),
-    act: str | None = typer.Option(None, "--act", help="默认 = 正传草稿幕（没有则最新一幕）"),
-) -> None:
-    """试调用：让该席位在一幕上跑一回合，不落事件，只写调用记录。"""
-    from fireside_rehearsal.application import RehearsalPreviewService
-    from fireside_server.routers.agents import _default_act
-    from fireside_timeline.application import TimelineService
-
-    async def body() -> TurnPreview:
-        async with _started() as c:
-            act_id = (
-                ActId(act) if act else await _default_act(c.repos, await c.load(TimelineService), ChannelId(channel_id))
-            )
-            return await (await c.load(RehearsalPreviewService)).preview_turn(seat_id=SeatId(seat), act_id=act_id)
-
-    p = _run(body())
-    _out(
-        {
-            "act_id": p.act_id,
-            "inner_monologues": list(p.inner_monologues),
-            "speech": p.output.speech,
-            "action": p.output.action,
-            "tools": [t.to_dict() for t in p.trace.tool_calls],
-            "trace_id": p.trace.id,
-            "tokens": [p.trace.tokens_in, p.trace.tokens_out],
-        }
-    )
-
-
-@agents_app.command("traces")
-def agents_traces(
-    channel_id: str,
-    run: str | None = typer.Option(None, "--run"),
-    act: str | None = typer.Option(None, "--act"),
-    seat: str | None = typer.Option(None, "--seat"),
-    limit: int = typer.Option(20, "--limit"),
-) -> None:
-    """最近的调用记录（工具调用、内心独白、用量）。"""
-    from fireside_agents.application import AgentProfileService
-
-    async def body() -> list[AgentTrace]:
-        async with _started() as c:
-            return await (await c.load(AgentProfileService)).list_traces(
-                ChannelId(channel_id),
-                run_id=RunId(run) if run else None,
-                act_id=ActId(act) if act else None,
-                seat_id=SeatId(seat) if seat else None,
-                limit=limit,
-            )
-
-    _out(
-        [
-            {
-                "id": t.id,
-                "role": t.role,
-                "seat_id": t.seat_id,
-                "outcome": t.outcome,
-                "dry_run": t.dry_run,
-                "tools": [x.name for x in t.tool_calls],
-                "inner_monologues": list(t.inner_monologues),
-                "tokens": [t.tokens_in, t.tokens_out],
-                "started_at": t.started_at,
-            }
-            for t in _run(body())
-        ]
-    )
-
-
 @agents_app.command("prune")
-def agents_prune(days: int | None = typer.Option(None, "--days", help="默认 = agents.trace_retention_days")) -> None:
-    """清掉旧的调用记录（缓存与支撑类，可清空）。"""
-    from fireside_agents.application import AgentProfileService
+def agents_prune(
+    days: int | None = typer.Option(None, "--days", help="Defaults to agents.trace_retention_days"),
+) -> None:
+    """Prune agent traces older than the selected retention period."""
+    from fireside_agents.application import AgentTraceService
     from fireside_store import transaction_scope
 
     async def body() -> int:
         async with _started() as c:
-            profiles = await c.load(AgentProfileService)
+            traces = await c.load(AgentTraceService)
             async with transaction_scope():
-                return await profiles.prune_traces(days or c.config.agents.trace_retention_days)
+                return await traces.prune_traces(days or c.config.agents.trace_retention_days)
 
     _out({"pruned": _run(body())})
 
 
-# ------------------------------------------------------------------ bench
-@bench_app.command("foundation")
-def bench_foundation(
-    sample: str = typer.Option("gray-harbor", "--sample"),
-    acts: int = typer.Option(12, "--acts"),
-    fork_at: int = typer.Option(3, "--fork-at"),
-    axis: str = typer.Option("information", "--axis"),
-    budget_usd: float = typer.Option(5.0, "--budget-usd"),
-    out: Path = typer.Option(Path("bench-reports"), "--out"),
-    allow_test: bool = typer.Option(False, "--allow-test"),
-    continuity_guard: bool = typer.Option(
-        False, "--continuity-guard", help="开启物理连续性守卫（检查 + 至多重写一次）"
-    ),
-    yes: bool = typer.Option(False, "--yes"),
-) -> None:
-    """两线各推若干幕并对比：输出逐幕差异条数、早期设定被引用数等观测值（不给结论）。"""
-    from fireside_cli.bench import run_foundation
-
-    if (_settings().llm.model or "") == "test" and not allow_test:
-        typer.echo("bench 需要真实提供方；流水线自检请加 --allow-test", err=True)
-        raise typer.Exit(EXIT_USAGE)
-
-    async def body() -> dict[str, Any]:
-        async with _started() as c:
-            return await run_foundation(
-                c,
-                sample=sample,
-                acts=acts,
-                fork_at=fork_at,
-                budget_usd_micros=int(budget_usd * 1_000_000),
-                out_dir=out,
-                confirm=yes,
-                axis=axis,
-                continuity_guard=continuity_guard,
-            )
-
-    _out(_run(body()))
-
-
-def _single_bench(
-    mode: BenchMode, sample: str, acts: int, budget_usd: float, out: Path, allow_test: bool, yes: bool
-) -> None:
-    from fireside_cli.bench import run_bench
-
-    if (_settings().llm.model or "") == "test" and not allow_test:
-        typer.echo("bench 需要真实提供方；流水线自检请加 --allow-test", err=True)
-        raise typer.Exit(EXIT_USAGE)
-
-    async def body() -> dict[str, Any]:
-        async with _started() as c:
-            return await run_bench(
-                c,
-                mode=mode,
-                sample=sample,
-                acts=acts,
-                fork_at=0,
-                budget_usd_micros=int(budget_usd * 1_000_000),
-                out_dir=out,
-                confirm=yes,
-            )
-
-    _out(_run(body()))
-
-
-@bench_app.command("persona-drift")
-def bench_persona_drift(
-    sample: str = typer.Option("gray-harbor", "--sample"),
-    acts: int = typer.Option(12, "--acts"),
-    budget_usd: float = typer.Option(5.0, "--budget-usd"),
-    out: Path = typer.Option(Path("bench-reports"), "--out"),
-    allow_test: bool = typer.Option(False, "--allow-test"),
-    yes: bool = typer.Option(False, "--yes"),
-) -> None:
-    """固定方向序列的逐幕角色发言距离与原文。"""
-    _single_bench("persona-drift", sample, acts, budget_usd, out, allow_test, yes)
-
-
-@bench_app.command("context-growth")
-def bench_context_growth(
-    sample: str = typer.Option("gray-harbor", "--sample"),
-    acts: int = typer.Option(12, "--acts"),
-    budget_usd: float = typer.Option(5.0, "--budget-usd"),
-    out: Path = typer.Option(Path("bench-reports"), "--out"),
-    allow_test: bool = typer.Option(False, "--allow-test"),
-    yes: bool = typer.Option(False, "--yes"),
-) -> None:
-    """固定方向序列的输入规模、长文截断与可用窗口。"""
-    _single_bench("context-growth", sample, acts, budget_usd, out, allow_test, yes)
-
-
-@bench_app.command("hydration-fidelity")
-def bench_hydration_fidelity(
-    sample: str = typer.Option("gray-harbor", "--sample"),
-    acts: int = typer.Option(12, "--acts"),
-    budget_usd: float = typer.Option(5.0, "--budget-usd"),
-    out: Path = typer.Option(Path("bench-reports"), "--out"),
-    allow_test: bool = typer.Option(False, "--allow-test"),
-    yes: bool = typer.Option(False, "--yes"),
-) -> None:
-    """同一固定方向：逐回合增量恢复与完整可见对话的逐幕结构化状态对比。"""
-    _single_bench("hydration-fidelity", sample, acts, budget_usd, out, allow_test, yes)
+if __name__ == "__main__":
+    app()

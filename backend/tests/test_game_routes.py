@@ -1,0 +1,127 @@
+"""Exercise normal table HTTP entry points using a bundled adventure."""
+
+import time
+
+from fastapi.testclient import TestClient
+from fireside_server import create_app, load_settings
+
+from tests.conftest import settle
+
+API = "/api/v1"
+
+
+def install(client):
+    sample = client.post(f"{API}/play/samples/sunken-belfry")
+    assert sample.status_code == 201, sample.text
+    return sample.json()["module_version_id"]
+
+
+def open_game(client, version, *, human_gm=False, key="open"):
+    data = {"seats": [{"occupant": "me", "role": "gm"}] if human_gm else [], "client_key": key}
+    result = client.post(f"{API}/module-versions/{version}/games", json=data)
+    assert result.status_code == 201, result.text
+    return result.json()
+
+
+def test_spectator_and_controller_have_separate_permissions(client):
+    version = install(client)
+    assert install(client) == version
+    lobby = client.get(f"{API}/module-versions/{version}/lobby").json()
+    assert lobby["seats"] and all("body_markdown" not in s for s in lobby["seats"])
+    game = open_game(client, version)
+    gid = game["id"]
+    base = f"{API}/games/{gid}"
+    assert open_game(client, version)["id"] == gid
+    detail = settle(client, gid)
+    assert detail["error"] is None and detail["gm"]["plan"]
+    assert client.get(base + "/book").status_code == 200
+    assert client.post(base + "/narration", json={"text": "Forbidden."}).status_code == 403
+    events = client.get(base + "/events").json()["events"]
+    assert len([e for e in events if e["kind"] == "narration"]) == 1
+    client.post(base + "/continue")
+    assert settle(client, gid)["error"] is None
+    story = client.get(base + "/events").json()["events"]
+    assert sum(e["kind"] == "narration" for e in story) == 2
+    assert len([e for e in story if e["kind"] == "speech"]) == len(detail["pending_speakers"])
+    gm = next(s["id"] for s in detail["seats"] if s["role"] == "gm")
+    assert client.put(base + f"/seats/{gm}/occupant", json={"occupant": "me"}).json()["my_seat_id"] == gm
+    assert client.post(base + "/narration", json={"text": "Thunder."}).status_code == 200
+    assert client.post(base + "/pace", json={"pace": "paused"}).status_code == 200
+    assert client.post(base + "/posts", json={"kind": "ooc", "speech": "Tea?"}).status_code == 200
+    assert [e["text"] for e in client.get(base + "/events?channel=ooc").json()["events"]] == ["Tea?"]
+    assert all(e["kind"] != "ooc" for e in client.get(base + "/events").json()["events"])
+
+
+def test_human_gm_dice_retries_and_notebook_handoff(client):
+    version = install(client)
+    detail = open_game(client, version, human_gm=True)
+    base = f"{API}/games/{detail['id']}"
+    first = next(s for s in detail["seats"] if s["role"] == "player")
+    gm = detail["my_seat_id"]
+    roll = {"actor": "Scout", "formula": "2d20kh1+3", "target": 15, "secret": True, "client_key": "once"}
+    one = client.post(base + "/gm-rolls", json=roll)
+    two = client.post(base + "/gm-rolls", json=roll)
+    assert one.is_success and one.json()["id"] == two.json()["id"]
+    assert first["scene_group"] == "main"
+    assert client.post(
+        base + "/roll-requests", json={"seat_id": first["id"], "formula": "1d6", "reason": "Search"}
+    ).is_success
+    assert client.get(base).json()["pending_roll"] is None
+    notebook = {"markdown": "A free-form note."}
+    assert client.put(base + f"/seats/{gm}/note", json=notebook).is_success
+    back = client.put(base + f"/seats/{gm}/occupant", json={"occupant": "ai"})
+    assert back.json()["gm"]["notes"] == notebook["markdown"]
+    taken = client.put(base + f"/seats/{first['id']}/occupant", json={"occupant": "me"})
+    assert taken.json()["me"]["body_markdown"] and taken.json()["gm"] is None
+    events = client.get(base + "/events").json()["events"]
+    assert sum(e["detail"]["mechanics"].get("screen_roll", False) for e in events) == 1
+    assert all(e["detail"]["roll"] is None or not e["detail"]["roll"]["secret"] for e in events)
+    assert client.get(base + "/book").status_code == 403
+
+
+def test_auto_is_live_only_and_restart_reuses_persisted_sessions(tmp_path, monkeypatch):
+    monkeypatch.delenv("FIRESIDE_CONFIG", raising=False)
+    settings = load_settings([], home=tmp_path, overrides={"model": "test"})
+    with TestClient(create_app(settings), base_url="http://localhost") as client:
+        detail = open_game(client, install(client))
+        gid = detail["id"]
+        base = f"{API}/games/{gid}"
+        assert not settle(client, gid)["auto_advance"]
+        assert client.put(base + "/auto-advance", json={"enabled": True}).json()["auto_advance"]
+        deadline = time.monotonic() + 10
+        while sum(e["kind"] == "narration" for e in client.get(base + "/events").json()["events"]) < 2:
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+    with TestClient(create_app(settings), base_url="http://localhost") as client:
+        detail = client.get(base).json()
+        assert not detail["busy"] and not detail["auto_advance"]
+        assert client.post(base + "/continue").is_success
+        assert settle(client, gid)["error"] is None
+
+
+def test_view_stays_busy_for_visible_work_finishing_during_the_read(client, monkeypatch):
+    from fireside_play.application import GameService
+
+    gid = open_game(client, install(client))["id"]
+    detail = settle(client, gid)
+    base = f"{API}/games/{gid}"
+    first, other = [s["id"] for s in detail["seats"] if s["role"] == "player"][:2]
+    assert client.put(f"{base}/seats/{first}/occupant", json={"occupant": "me"}).status_code == 200
+    worker = client.container.games
+    running = {"actor": first}
+    original = GameService.view
+
+    async def finish_during_view(service, *args):
+        snapshot = await original(service, *args)
+        running["actor"] = None
+        return snapshot
+
+    monkeypatch.setattr(GameService, "view", finish_during_view)
+    monkeypatch.setattr(worker, "busy", lambda game: running["actor"] is not None)
+    monkeypatch.setattr(worker, "working_seat", lambda game: running["actor"])
+    response = client.get(base).json()
+    assert response["busy"] is True and response["working_seat_id"] == first
+    assert client.get(base).json()["busy"] is False
+    running["actor"] = other
+    response = client.get(base).json()
+    assert response["busy"] is False and response["working_seat_id"] is None

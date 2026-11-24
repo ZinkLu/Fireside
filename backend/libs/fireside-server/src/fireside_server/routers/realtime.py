@@ -1,4 +1,4 @@
-"""实时连接端点（30-contracts/02-realtime.md）：``/api/v1/ws``，一个浏览器标签页一条。"""
+"""WebSocket transport endpoints."""
 
 from __future__ import annotations
 

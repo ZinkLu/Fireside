@@ -1,11 +1,4 @@
-"""会话上下文（照 puzle-apps ``puzle_repository.contexts``）：会话放在 contextvar 里，仓储无状态。
-
-- ``setup_db(engine, bus=…, clock=…)`` 在启动时调用一次；
-- ``get_current_session()``：当前 asyncio 任务没有会话就新建一个（任务结束时自动关闭）；子任务不共享父任务的会话
-  （SQLAlchemy 的会话不能跨任务使用）；
-- 事务内的领域事件放在 ``_pending_events``，由 ``@transaction`` 在最外层提交成功后派发；
-- 只读路径不需要装饰器，也不开事务：逐语句自动提交，每条查询都看到最新已提交的数据（见 ``orm/engine.py``）。
-"""
+"""Task-local sessions, transaction nesting and post-commit hooks."""
 
 from __future__ import annotations
 
@@ -15,6 +8,7 @@ from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from dataclasses import replace
 
+import anyio
 from fireside_kernel.clock import Clock, SystemClock
 from fireside_kernel.events import DomainEvent, EventBus, InProcessEventBus
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
@@ -23,22 +17,24 @@ logger = logging.getLogger(__name__)
 
 PostCommitHook = Callable[[], Awaitable[None]]
 
+CLOSE_TIMEOUT_S = 5.0
+
 
 class DatabaseNotInitializedError(RuntimeError):
-    """``setup_db()`` 还没调用。"""
+    """The process database has not been bound."""
 
 
 _session_context: ContextVar[AsyncSession | None] = ContextVar("fireside_session", default=None)
-# 检测跨任务使用会话（SQLAlchemy 不允许）
+# SQLAlchemy sessions cannot be shared across tasks.
 _task_id_context: ContextVar[int | None] = ContextVar("fireside_session_task", default=None)
-# 嵌套事务深度：只有最外层提交
+# Only the outermost transaction commits.
 _transaction_depth: ContextVar[int] = ContextVar("fireside_transaction_depth", default=0)
 _post_commit_hooks: ContextVar[list[PostCommitHook] | None] = ContextVar("fireside_post_commit_hooks", default=None)
 _pending_events: ContextVar[list[DomainEvent] | None] = ContextVar("fireside_pending_events", default=None)
 
 
 class _Registry:
-    """进程级的数据库句柄（与 puzle-apps 一样是全局的：一个进程一个库）。"""
+    """Process database, event bus and clock."""
 
     engine: AsyncEngine | None = None
     session_maker: async_sessionmaker[AsyncSession] | None = None
@@ -50,7 +46,7 @@ _registry = _Registry()
 
 
 def setup_db(engine: AsyncEngine, *, bus: EventBus | None = None, clock: Clock | None = None) -> None:
-    """启动时调用一次。重复调用（例如测试里换库）会替换全局句柄。"""
+    """Bind the process to a database and a fresh session factory."""
     if _registry.engine is not None and _registry.engine is not engine:
         logger.info("database context re-initialized (previous engine replaced)")
     _registry.engine = engine
@@ -88,7 +84,7 @@ def _current_task_id() -> int | None:
 
 
 def get_current_session() -> AsyncSession:
-    """当前任务的会话；没有就新建（任务结束时自动关闭）。"""
+    """Reuse only a session created by the current task."""
     session = _session_context.get()
     task_id = _current_task_id()
     if session is None or _task_id_context.get() != task_id:
@@ -105,6 +101,7 @@ def get_current_session() -> AsyncSession:
                 if not loop.is_closed():
                     loop.create_task(created.close())
 
+            session.info["task_cleanup"] = _close
             task.add_done_callback(_close)
         _session_context.set(session)
         _task_id_context.set(task_id)
@@ -115,15 +112,22 @@ def get_current_session() -> AsyncSession:
 
 
 async def close_current_session() -> None:
-    """结束当前会话（每个 HTTP 请求结束时调用；长连接上的任务会跨多个请求）。"""
-    session = _session_context.get()
-    if session is not None:
-        await session.close()
+    """Release the connection even if the caller is cancelled."""
+    task = asyncio.current_task()
+    session = _session_context.get() if _task_id_context.get() == _current_task_id() else None
     _session_context.set(None)
     _task_id_context.set(None)
     _transaction_depth.set(0)
     _post_commit_hooks.set(None)
     _pending_events.set(None)
+    if session is not None:
+        callback = session.info.pop("task_cleanup", None)
+        if task is not None and callback is not None:
+            task.remove_done_callback(callback)
+        with anyio.move_on_after(CLOSE_TIMEOUT_S, shield=True) as scope:
+            await session.close()
+        if scope.cancelled_caught:
+            logger.warning("database session did not close within %.0fs", CLOSE_TIMEOUT_S)
 
 
 def in_transaction() -> bool:
@@ -131,7 +135,7 @@ def in_transaction() -> bool:
 
 
 def add_post_commit_hook(hook: PostCommitHook) -> None:
-    """登记一个提交成功后执行的钩子（必须身处 ``@transaction`` 内）。"""
+    """Register an asynchronous hook for a successful outer commit."""
     hooks = _post_commit_hooks.get()
     if hooks is None:
         raise RuntimeError("post-commit hooks require an active @transaction")
@@ -139,7 +143,7 @@ def add_post_commit_hook(hook: PostCommitHook) -> None:
 
 
 def collect_event(event: DomainEvent) -> None:
-    """收集领域事件：在事务内则提交后派发；不在事务内（只读路径不该产生事件）直接报错。"""
+    """Buffer the event in the current write transaction."""
     events = _pending_events.get()
     if events is None:
         raise RuntimeError(f"domain event {event.name} collected outside of a @transaction")

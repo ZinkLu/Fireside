@@ -1,4 +1,4 @@
-"""提供方 HTTP 公共工具：状态码分类、retry-after 解析、httpx 异常翻译。``mediagen`` 复用。"""
+"""HTTP transport and provider error classification."""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ def error_message(resp: httpx.Response) -> str:
 
 
 def raise_for_status(resp: httpx.Response, provider: str) -> None:
-    """按 02-llm.md §4.5 分类 HTTP 错误。2xx 直接返回。"""
+    """Translate an error response into a provider failure."""
     status = resp.status_code
     if 200 <= status < 300:
         return
@@ -75,7 +75,7 @@ def raise_for_status(resp: httpx.Response, provider: str) -> None:
 
 
 def guarded(provider: str, fn: Callable[[], T]) -> T:
-    """执行一次 HTTP 交互，把 httpx 异常翻译成提供方异常分类。"""
+    """Classify exceptions raised by the HTTP client."""
     try:
         return fn()
     except httpx.TimeoutException as exc:
@@ -84,7 +84,7 @@ def guarded(provider: str, fn: Callable[[], T]) -> T:
     except (httpx.ConnectError, httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError) as exc:
         logger.warning("provider %s unreachable: %s", provider, type(exc).__name__)
         raise ProviderTransient(provider, "unreachable", kind="unreachable") from exc
-    except httpx.HTTPError as exc:  # 其它传输错误
+    except httpx.HTTPError as exc:  # Other transport errors.
         logger.warning("provider %s http error: %s", provider, type(exc).__name__)
         raise ProviderUnavailable(provider, str(exc), reason="unreachable") from exc
 

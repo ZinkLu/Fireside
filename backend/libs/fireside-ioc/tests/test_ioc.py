@@ -8,7 +8,7 @@ from dependency_injector import containers
 from fireside_ioc import ApplicationContainer, BaseService
 
 if TYPE_CHECKING:
-    from tests_ioc_services import _LateService  # noqa: F401 - 只在类型层面出现
+    from tests_ioc_services import _LateService  # noqa: F401
 
 
 class Greeter(Protocol):
@@ -33,7 +33,7 @@ class _ChildService(BaseService):
 
 
 class _UsesLateService(BaseService):
-    late: _LateService  # 只在 TYPE_CHECKING 下 import：按类名从登记表解析
+    late: _LateService
 
 
 class _LateService(BaseService):
@@ -61,7 +61,7 @@ async def test_protocol_binding_and_service_dependency() -> None:
     child = await c.load(_ChildService)
     assert child.parent.hi() == "hello"
     assert child.note == "private"
-    assert await c.load(_ChildService) is child  # 单例
+    assert await c.load(_ChildService) is child
     assert await c.load(_ParentService) is child.parent
     await c.dispose()
 
@@ -74,7 +74,7 @@ async def test_type_checking_only_service_resolves_by_name() -> None:
 
 async def test_unbound_protocol_fails_loudly() -> None:
     c = ApplicationContainer()
-    with pytest.raises(LookupError, match="没有绑定实现|既不是 Service"):
+    with pytest.raises(LookupError, match="no bound implementation|neither a Service"):
         await c.load(_Unbound)
 
 
@@ -102,5 +102,5 @@ async def test_resource_binding_cleans_up() -> None:
 
 
 def test_duplicate_service_names_rejected() -> None:
-    with pytest.raises(TypeError, match="唯一"):
+    with pytest.raises(TypeError, match="must be unique"):
         type("_ParentService", (BaseService,), {"__module__": "elsewhere", "__annotations__": {}})

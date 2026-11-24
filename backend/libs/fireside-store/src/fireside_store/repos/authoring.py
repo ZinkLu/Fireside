@@ -1,13 +1,9 @@
-"""创作会话、消息与提案的 ORM 仓储，只返回领域对象。
-
-提案的状态变更是条件 UPDATE（仍是 pending 且版本号没变才写），并发的另一份改动不会被静默覆盖。
-读取带 ``populate_existing``：同一会话里先读后改再读时，拿到的是库里的最新值而不是身份映射里的旧对象。
-"""
+"""Persist authoring history and conditionally update proposals."""
 
 import logging
 
 from fireside_authoring.domain.model import AuthoringMessage, AuthoringSession, Proposal, ProposalStatus
-from fireside_kernel.ids import AuthoringProposalId, AuthoringSessionId, WorldId
+from fireside_kernel.ids import AuthoringProposalId, AuthoringSessionId, ModuleId, WorldId
 from sqlalchemy import select, update
 
 from fireside_store.entities.authoring import AuthoringMessageEntity, AuthoringProposalEntity, AuthoringSessionEntity
@@ -38,6 +34,15 @@ class SqlAuthoringSessionRepository(BaseEntityRepository[AuthoringSessionEntity]
 
     async def add(self, session: AuthoringSession) -> None:
         await self._add_entity(AuthoringSessionEntity.from_domain(session))
+
+    async def by_module(self, module_id: ModuleId) -> tuple[AuthoringSession, ...]:
+        rows = await self._execute(
+            select(AuthoringSessionEntity)
+            .where(AuthoringSessionEntity.module_id == module_id)
+            .order_by(AuthoringSessionEntity.updated_at.desc(), AuthoringSessionEntity.id.desc())
+            .execution_options(populate_existing=True)
+        )
+        return tuple(row.to_domain() for row in rows.scalars())
 
     async def save(self, session: AuthoringSession) -> None:
         await self._execute(

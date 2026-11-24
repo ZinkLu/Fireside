@@ -1,27 +1,20 @@
-"""Alembic 环境（14-store.md §4.8）。只用同步 sqlite3 驱动跑迁移；连接由 ``Database.migrate`` 经
-``config.attributes["connection"]`` 传入（程序化调用），命令行 ``alembic`` 直接用 ``sqlalchemy.url``。"""
+"""Run Alembic on the connection that owns the migration transaction."""
 
 from __future__ import annotations
 
 import logging
 
 from alembic import context
+from fireside_kernel.context import write_transaction
 from sqlalchemy import create_engine
 
-import fireside_store.entities  # noqa: F401 - 导入即登记全部实体到 Base.metadata
+import fireside_store.entities  # noqa: F401 - Importing registers all entities in Base.metadata.
 from fireside_store.orm.base import Base
-from fireside_store.orm.engine import install_sqlite_events, sqlite_url
+from fireside_store.orm.engine import foreign_key_problems, install_sqlite_events, sqlite_url
 
 logger = logging.getLogger("fireside_store.alembic")
 config = context.config
 target_metadata = Base.metadata
-
-
-def _include_object(obj: object, name: str | None, type_: str, reflected: bool, compare_to: object) -> bool:
-    # FTS 虚表及其影子表、旧迁移器的记录表不归 ORM 管
-    if type_ == "table" and name and ("_fts" in name or name == "schema_migrations"):
-        return False
-    return True
 
 
 def run_migrations_online() -> None:
@@ -30,8 +23,7 @@ def run_migrations_online() -> None:
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
-            include_object=_include_object,
-            render_as_batch=True,  # SQLite 改表走批量重建
+            render_as_batch=True,  # SQLite schema changes use Alembic batch table reconstruction.
         )
         with context.begin_transaction():
             context.run_migrations()
@@ -40,12 +32,18 @@ def run_migrations_online() -> None:
     url = sqlite_url(db, driver="pysqlite") if db else (config.get_main_option("sqlalchemy.url") or "")
     engine = create_engine(url)
     install_sqlite_events(engine)
-    with engine.connect() as conn:
-        context.configure(
-            connection=conn, target_metadata=target_metadata, include_object=_include_object, render_as_batch=True
-        )
-        with context.begin_transaction():
-            context.run_migrations()
+    token = write_transaction.set(True)
+    try:
+        with engine.begin() as conn:
+            context.configure(connection=conn, target_metadata=target_metadata, render_as_batch=True)
+            with context.begin_transaction():
+                context.run_migrations()
+            problems = foreign_key_problems(conn)
+            if problems:
+                raise RuntimeError(f"migration foreign_key_check failed: {problems[:10]}")
+    finally:
+        write_transaction.reset(token)
+        engine.dispose()
 
 
 if context.is_offline_mode():

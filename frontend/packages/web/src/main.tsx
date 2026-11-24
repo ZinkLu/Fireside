@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 
 import "@fireside/ui/src/styles/system.css";
 import "./app/shell.css";
+import "./app/hearth.css";
 
 import { App } from "./app/App";
 

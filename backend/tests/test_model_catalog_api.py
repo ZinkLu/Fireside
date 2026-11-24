@@ -1,4 +1,4 @@
-"""设置页的文字模型目录：models.dev 资料随 /models 返回，手动更新写进 $FIRESIDE_HOME 缓存（02-llm.md §4.2）。"""
+"""Model catalog endpoints and manual snapshot refresh."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ def test_models_carry_models_dev_info_and_auto_flag(client):
     sonnet = next(m for m in models if m["id"] == "anthropic:claude-sonnet-5-5")
     assert sonnet["auto"] is True and sonnet["tier"] == "standard" and sonnet["price_in"] > 0
     assert sonnet["info"]["name"] and sonnet["info"]["release_date"] and "tools" in sonnet["capabilities"]
-    assert any(m["auto"] is False and m["provider"] == "openai" for m in models)  # 其余 models.dev 模型：点名才用
+    assert any(m["auto"] is False and m["provider"] == "openai" for m in models)
     assert next(m for m in models if m["id"] == "test:default")["info"] is None
 
 

@@ -1,14 +1,14 @@
-// Agent 调用记录的消息解析（演出记录视图用，design/10-backend/20-agents.md §6）。
-// pydantic-ai 消息经 ModelMessagesTypeAdapter 序列化：{ kind, parts: [{ part_kind, content, … }] }。
-// 这里只做形状保守的读取：未知字段忽略，缺字段回退空值，绝不抛错。
+// Parse agent messages for the trace viewer.
+// ModelMessagesTypeAdapter serializes pydantic-ai messages as { kind, parts: [{ part_kind, content, … }] }.
+// Ignore unknown fields and use empty values for missing fields.
 
-/** 一段思考片段：来自第 messageIndex 条应答消息的 ThinkingPart。 */
+/** A ThinkingPart from the response at messageIndex. */
 export interface TraceThinking {
   messageIndex: number;
   content: string;
 }
 
-/** 时间线上的一个条目：一条消息的角色 + 各部分的友好摘要。 */
+/** A message role and summaries of its parts. */
 export interface TraceMessageView {
   index: number;
   role: "request" | "response";
@@ -31,7 +31,7 @@ function partsOf(message: Message): Message[] {
 function partText(part: Message): string {
   const content = asText(part.content);
   if (content) return content;
-  // 工具调用没有 content 字段：用工具名与参数摘要
+  // Tool calls supply a name and arguments in place of a content field.
   const tool = asText(part.tool_name);
   if (tool) {
     const args = part.args;
@@ -41,7 +41,7 @@ function partText(part: Message): string {
   return "";
 }
 
-/** 提取全部思考片段（按消息顺序）；消息为空或形状不符时返回空数组。 */
+/** Return thinking parts in message order, or an empty array if none are present. */
 export function thinkingSegments(messages: readonly Message[] | null | undefined): TraceThinking[] {
   const out: TraceThinking[] = [];
   toMessages(messages).forEach((message, messageIndex) => {
@@ -55,7 +55,7 @@ export function thinkingSegments(messages: readonly Message[] | null | undefined
   return out;
 }
 
-/** 消息时间线：每条消息 → 请求/应答 + 各部分摘要。 */
+/** Summarize the parts in each request and response. */
 export function messageTimeline(messages: readonly Message[] | null | undefined): TraceMessageView[] {
   return toMessages(messages).map((message, index) => ({
     index,

@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { boundaryChoice, matchChoice, moveChoice } from "./choiceNavigation";
 import { useFieldAria } from "./fieldContext";
+import { Icon } from "./Icon";
 import { useActiveChoice, useChoiceLabel, useChoicePopover } from "./useChoicePopover";
 import "./choice.css";
 
@@ -70,15 +71,15 @@ export function Select<V extends string>({ value, options, onChange, placeholder
       if (match >= 0) openAt(match);
     }
   };
-  return <span ref={containerRef} className={`fs-select${open ? " is-open" : ""}${className ? ` ${className}` : ""}`}>
-    <button {...rest} {...aria} ref={anchorRef} type="button" className="fs-select-trigger" role="combobox" aria-haspopup="listbox" aria-controls={listId} aria-expanded={open} aria-activedescendant={open && active >= 0 ? `${listId}-${String(active)}` : undefined} disabled={disabled} onKeyDown={keyDown} onClick={() => { if (open) close(); else openAt(); }}>
-      <span className={`fs-select-value${selected ? "" : " is-placeholder"}`}>{selected?.label ?? placeholder ?? "请选择"}</span>
-      <svg className="fs-choice-chevron" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+  return <span ref={containerRef} className={`fs-select-wrap${open ? " is-open" : ""}${className ? ` ${className}` : ""}`}>
+    <button {...rest} {...aria} ref={anchorRef} type="button" className="fs-input fs-select" role="combobox" aria-haspopup="listbox" aria-controls={listId} aria-expanded={open} aria-activedescendant={open && active >= 0 ? `${listId}-${String(active)}` : undefined} disabled={disabled} onKeyDown={keyDown} onClick={() => { if (open) close(); else openAt(); }}>
+      <span className={`fs-select__value${selected ? "" : " is-placeholder"}`}>{selected?.label ?? placeholder ?? "请选择"}</span>
+      <Icon name="chevron" size={14} />
     </button>
-    <div ref={popoverRef} id={listId} popover="manual" role="listbox" className="fs-choice-popover" aria-label={rest["aria-label"] ?? "选项"} onToggle={onToggle} onPointerDown={(event) => { event.preventDefault(); }}>
-      {items.length ? items.map((option, index) => <div key={option.value} id={`${listId}-${String(index)}`} role="option" aria-selected={option.value === value} aria-disabled={option.disabled === true ? true : undefined} data-choice-index={index} data-value={option.value} data-active={index === active || undefined} className="fs-choice-option" onPointerMove={() => { if (!option.disabled) setActive(index); }} onClick={(event) => { event.preventDefault(); commit(index); }}>
-        <span>{option.label}</span><svg className="fs-choice-check" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m3 8 3 3 7-7" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
-      </div>) : <p className="fs-choice-empty">暂无可选项</p>}
+    <div ref={popoverRef} id={listId} popover="manual" role="listbox" className="fs-menu" aria-label={rest["aria-label"] ?? "选项"} onToggle={onToggle} onPointerDown={(event) => { event.preventDefault(); }}>
+      {items.length ? items.map((option, index) => <div key={option.value} id={`${listId}-${String(index)}`} role="option" aria-selected={option.value === value} aria-disabled={option.disabled === true ? true : undefined} data-choice-index={index} data-value={option.value} data-active={index === active || undefined} className={`fs-menu__item${index === active ? " is-active" : ""}`} onPointerMove={() => { if (!option.disabled) setActive(index); }} onClick={(event) => { event.preventDefault(); commit(index); }}>
+        <span>{option.label}</span><span className="fs-menu__check" aria-hidden="true"><Icon name="check" size={15} weight="fill" /></span>
+      </div>) : <p className="fs-menu__empty">暂无可选项</p>}
     </div>
   </span>;
 }

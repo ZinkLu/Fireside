@@ -1,7 +1,51 @@
 .fs-number-input { display: inline-flex; align-items: stretch; position: relative; min-width: 0; max-width: 100%; }
-.fs-number-input > input[type="number"] { appearance: textfield; width: 100%; min-width: 0; padding-right: 36px; }
+.fs-number-input > input[type="number"] { appearance: textfield; width: 100%; min-width: 0; padding-right: 38px; }
 .fs-number-input > input::-webkit-inner-spin-button, .fs-number-input > input::-webkit-outer-spin-button { appearance: none; margin: 0; }
-.fs-number-actions { display: flex; flex-direction: column; position: absolute; right: 1px; top: 1px; bottom: 1px; width: 29px; border-left: 1px solid var(--fs-color-border); border-radius: 0 var(--fs-radius-md) var(--fs-radius-md) 0; overflow: hidden; }
-.fs-number-actions > button { border: 0; border-radius: 0; padding: 0; min-height: 0; flex: 1; line-height: 1; font-size: 12px; color: var(--fs-color-muted); background: transparent; }
-.fs-number-actions > button + button { border-top: 1px solid var(--fs-color-border); }
+.fs-number-actions {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  bottom: 1px;
+  width: 30px;
+  border-left: 1px solid var(--line);
+  border-radius: 0 calc(var(--radius-sm) - 1px) calc(var(--radius-sm) - 1px) 0;
+  overflow: hidden;
+  transition: border-color var(--duration-fast) var(--ease-standard);
+}
+.fs-number-input:hover .fs-number-actions { border-left-color: var(--line-strong); }
+.fs-number-actions > button.fs-btn {
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  flex: 1;
+  line-height: 1;
+  font-size: 12px;
+  color: var(--text-3);
+  background: transparent;
+  box-shadow: none;
+}
+.fs-number-actions > button.fs-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+  border-color: transparent;
+  box-shadow: none;
+}
+.fs-number-actions > button.fs-btn:active:not(:disabled) {
+  background: var(--bg-active);
+  transform: none;
+}
+.fs-number-actions > button.fs-btn:active:not(:disabled) svg {
+  transform: scale(0.86);
+}
+.fs-number-actions > button.fs-btn svg {
+  transition: transform var(--duration-instant) var(--ease-spring);
+}
+.fs-number-actions > button.fs-btn + button.fs-btn { border-top: 1px solid var(--line); }
 .fs-field .fs-number-input, .form-grid .fs-number-input { width: 100%; }

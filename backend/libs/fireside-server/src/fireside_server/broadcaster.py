@@ -1,10 +1,4 @@
-"""实时推送的广播器（15-server.md §4.7，30-contracts/02-realtime.md）。
-
-- 订阅总线：UoW 提交后收到领域事件 → 映射成 0..n 帧 → 写入 topic 的环形缓冲 → 推给订阅者。
-- 可见性只在 ``allows`` 一处判定（INV-1 在推送侧的唯一判定点）；``Frame.render`` 先判可见性再按观看者裁剪。
-- 订阅者属于某条 WebSocket 连接：帧交给连接的 ``FrameSink``，由连接自己的写任务渲染后发出。
-  跨线程推送用 ``loop.call_soon_threadsafe``。
-"""
+"""Deliver committed events to authorized subscribers in order."""
 
 from __future__ import annotations
 
@@ -13,66 +7,65 @@ import logging
 import threading
 import time
 from collections import deque
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal, NamedTuple, Protocol
 
 from fireside_kernel.events import DomainEvent
-from fireside_kernel.ids import EntityId, SeatId, new_id
+from fireside_kernel.ids import PrincipalId, SeatId, new_id
+from fireside_play.domain.model import EventVisibility
+from fireside_store.orm.session import close_current_session
 
 logger = logging.getLogger(__name__)
 
 
-# ------------------------------------------------------------------ 可见性规则
 @dataclass(frozen=True)
 class Visibility:
-    kind: str  # everyone | author_only | audience | seat_or_author | members_or_author | knowledge
+    kind: str  # everyone | signal | owner_only | seats
     seats: frozenset[str] = frozenset()
-    scope: str | None = None
-    known_by: frozenset[EntityId] = frozenset()
+    event: EventVisibility | None = None
 
 
 EVERYONE = Visibility("everyone")
-AUTHOR_ONLY = Visibility("author_only")
+OWNER_ONLY = Visibility("owner_only")
+#: The removal notification contains no game content and reaches the displaced guest.
+SIGNAL = Visibility("signal")
 
 
 @dataclass(frozen=True)
 class Viewer:
-    is_author: bool = True
+    """Subscription identity, updated when the principal changes seats."""
+
+    is_owner: bool = True
     seat_id: SeatId | None = None
-    entity_id: EntityId | None = None
+    principal_id: PrincipalId | None = None
 
 
-Topic = tuple[str, str]  # ("channel", id) | ("world", id) | ("authoring", session_id)
-#: 按观看者裁剪帧内容（例如席位看不到推演计划）；None = 原样下发。
-Reducer = Callable[[dict[str, Any], Viewer], dict[str, Any] | None]
+Topic = tuple[str, str]  # ("game", id) | ("world", id) | ("authoring", session_id)
 ResyncReason = Literal["evicted", "restarted"]
 
 
 class FrameSpec(NamedTuple):
-    """一条待发的帧：发到哪个话题、事件名、data、谁看得见、按观看者裁剪。"""
+    """A mapped frame with its destination and visibility rule."""
 
     topic: Topic
     name: str
     data: dict[str, Any]
     vis: Visibility
-    reducer: Reducer | None = None
 
 
 def allows(rule: Visibility, view: Viewer) -> bool:
+    if rule.kind == "signal":
+        return True
+    if not view.is_owner and view.seat_id is None:
+        return False  # A guest who loses their seat no longer receives content from this game.
+    if rule.event is not None:
+        return rule.event.visible_to(view.seat_id)
     if rule.kind == "everyone":
         return True
-    if view.is_author:
-        return True
-    if rule.kind == "author_only":
-        return False
-    if rule.kind in ("audience", "members_or_author"):
-        return view.seat_id in rule.seats
-    if rule.kind == "seat_or_author":
-        return view.seat_id in rule.seats
-    if rule.kind == "knowledge":
-        return rule.scope == "common" or (view.entity_id is not None and view.entity_id in rule.known_by)
-    return False
+    if rule.kind == "owner_only":
+        return view.is_owner
+    return view.seat_id in rule.seats if view.seat_id else view.is_owner
 
 
 @dataclass
@@ -83,15 +76,10 @@ class Frame:
     data: dict[str, Any]
     visibility: Visibility
     ts: float = field(default_factory=time.time)
-    reducer: Reducer | None = None
 
     def render(self, view: Viewer) -> dict[str, Any] | None:
-        """这位观看者收到的 data；None = 不该收到。"""
-        if not allows(self.visibility, view):
-            return None
-        if self.reducer is None:
-            return self.data
-        return self.reducer(self.data, view)
+        """Apply the current viewer's visibility rule before returning the payload."""
+        return self.data if allows(self.visibility, view) else None
 
 
 class _Ring:
@@ -113,7 +101,7 @@ class _Ring:
 
 
 class FrameSink(Protocol):
-    """订阅者所在的连接：``push`` 总在 ``loop`` 所在线程上调用。"""
+    """A connection-associated destination for authorized frames."""
 
     loop: asyncio.AbstractEventLoop
 
@@ -122,7 +110,7 @@ class FrameSink(Protocol):
 
 @dataclass(eq=False)
 class Subscription:
-    key: str  # 连接内的订阅号（客户端给的 ``sub``）
+    key: str  # Client-provided subscription identifier, scoped to one connection.
     topic: Topic
     view: Viewer
     sink: FrameSink
@@ -130,14 +118,14 @@ class Subscription:
 
 @dataclass(frozen=True)
 class Backlog:
-    """登记订阅时要先补发的帧；``resync`` 非空 = 游标已不在缓冲里，客户端须重新读取。"""
+    """Frames or a resync instruction for a reconnecting subscriber."""
 
     frames: tuple[Frame, ...] = ()
     resync: ResyncReason | None = None
 
 
 class Broadcaster:
-    """``mapper(evt) -> list[FrameSpec]`` 由 server 提供（需要查库补全 payload）。"""
+    """Map committed domain events and fan them out to subscribers."""
 
     def __init__(self, *, ring_size: int = 500, ring_ttl_s: float = 600, coalesce_s: float = 1.0) -> None:
         self.ring_size, self.ring_ttl, self.coalesce_s = ring_size, ring_ttl_s, coalesce_s
@@ -148,17 +136,16 @@ class Broadcaster:
         self.mapper: Callable[[DomainEvent], Awaitable[list[FrameSpec]]] | None = None
         self._inbox: asyncio.Queue[DomainEvent | None] | None = None
         self._worker: asyncio.Task[None] | None = None
-        self.boot_id = new_id("frm")  # 本进程的标识：重启后变化，客户端据此知道缓冲已清空
+        self.boot_id = new_id("frm")  # A new process ID signals that the in-memory resumption buffer was reset.
 
-    # -------------------------------------------------------------- 发布
     def on_domain_event(self, evt: DomainEvent) -> None:
-        """总线回调（同步，事务提交后调用）：只入队；映射要查库，由单个工作任务按序处理，保证帧的顺序。"""
+        """Queue committed domain events for ordered processing."""
         if self.mapper is None or self._inbox is None:
             return
         self._inbox.put_nowait(evt)
 
     async def start(self) -> None:
-        """在事件循环里启动映射工作任务（应用启动时调用）。"""
+        """Start the event mapper on the running event loop."""
         if self._worker is not None:
             return
         self._inbox = asyncio.Queue()
@@ -172,7 +159,7 @@ class Broadcaster:
         self._inbox = None
 
     async def drain(self) -> None:
-        """等已入队的领域事件都映射并发出（测试用）。"""
+        """Wait until all queued events have been mapped."""
         if self._inbox is not None:
             await self._inbox.join()
 
@@ -188,11 +175,14 @@ class Broadcaster:
                 if self.mapper is None:
                     continue
                 for f in await self.mapper(evt):
-                    self.emit(f.topic, f.name, f.data, f.vis, f.reducer)
-            except Exception:  # noqa: BLE001 - 广播失败不得影响已提交事务
+                    self.emit(f.topic, f.name, f.data, f.vis)
+            except Exception:  # noqa: BLE001 - Broadcast failure cannot invalidate a committed transaction.
                 logger.exception("frame mapping failed for event %s", getattr(evt, "name", evt))
             finally:
-                inbox.task_done()
+                try:
+                    await close_current_session()
+                finally:
+                    inbox.task_done()
 
     def emit(
         self,
@@ -200,22 +190,18 @@ class Broadcaster:
         name: str,
         data: dict[str, Any],
         vis: Visibility,
-        reducer: Reducer | None = None,
         *,
         coalesce: bool = False,
         durable: bool = True,
     ) -> None:
-        """发一帧。``durable=False`` 的帧只推给在线订阅者、不进续传缓冲、没有 id（例如助手回复的累计正文，
-        断线后由快照补齐）。"""
+        """Deliver a frame. Retain durable frames for cursor-based replay."""
         if coalesce:
             key = (topic, name)
             now = time.time()
             if now - self._last_emit.get(key, 0) < self.coalesce_s:
                 return
             self._last_emit[key] = now
-        frame = Frame(
-            id=new_id("frm") if durable else "", topic=topic, name=name, data=data, visibility=vis, reducer=reducer
-        )
+        frame = Frame(id=new_id("frm") if durable else "", topic=topic, name=name, data=data, visibility=vis)
         with self._lock:
             if durable:
                 self._rings.setdefault(topic, _Ring(self.ring_size, self.ring_ttl)).append(frame)
@@ -231,18 +217,17 @@ class Broadcaster:
     def _put(sub: Subscription, frame: Frame) -> None:
         try:
             sub.sink.loop.call_soon_threadsafe(sub.sink.push, sub, frame)
-        except RuntimeError:  # 事件循环已关闭
+        except RuntimeError:  # The event loop has already closed.
             pass
 
-    # -------------------------------------------------------------- 订阅
     def attach(self, sub: Subscription, cursor: str | None) -> Backlog:
-        """登记订阅并取补发帧。登记与取缓冲在同一把锁里：之后发出的帧只走实时推送，不会和补发重复。"""
+        """Capture the backlog and subscribe under one lock."""
         with self._lock:
             self._subs.setdefault(sub.topic, set()).add(sub)
             ring = self._rings.get(sub.topic)
             missed = ring.after(cursor) if (ring and cursor) else None
         logger.info(
-            "subscribe topic=%s author=%s seat=%s cursor=%s", sub.topic, sub.view.is_author, sub.view.seat_id, cursor
+            "subscribe topic=%s owner=%s seat=%s cursor=%s", sub.topic, sub.view.is_owner, sub.view.seat_id, cursor
         )
         if not cursor:
             return Backlog()
@@ -259,20 +244,27 @@ class Broadcaster:
                     del self._subs[sub.topic]
         logger.info("unsubscribe topic=%s", sub.topic)
 
-    def subscriber_count(self, topic: Topic) -> int:
+    def reseat(self, topic: Topic, holders: Mapping[PrincipalId, SeatId]) -> None:
+        """Update subscriptions when a principal's seat changes."""
         with self._lock:
-            return len(self._subs.get(topic, ()))
+            subs = tuple(self._subs.get(topic, ()))
+        for sub in subs:
+            principal = sub.view.principal_id
+            seat = holders.get(principal) if principal is not None else None
+            if seat != sub.view.seat_id:
+                logger.info("subscription reseated topic=%s principal=%s seat=%s", topic, principal, seat)
+                sub.view = replace(sub.view, seat_id=seat)
 
 
 __all__ = [
-    "AUTHOR_ONLY",
     "EVERYONE",
+    "OWNER_ONLY",
+    "SIGNAL",
     "Backlog",
     "Broadcaster",
     "Frame",
     "FrameSink",
     "FrameSpec",
-    "Reducer",
     "ResyncReason",
     "Subscription",
     "Topic",

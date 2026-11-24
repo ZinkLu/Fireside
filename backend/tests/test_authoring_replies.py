@@ -1,5 +1,4 @@
-"""创作助手回复经实时连接发起、在后台生成：进度先于模型完成送达；只在成功时原子保存整轮对话；
-断开连接不打断回复；断线或刷新后靠快照与重读恢复（30-contracts/02-realtime.md §创作助手回复）。"""
+"""Stream authoring replies, atomically save completed exchanges and recover on reconnect."""
 
 import asyncio
 import threading
@@ -15,11 +14,11 @@ API = "/api/v1"
 
 
 def new_session(client):
-    world = client.post(f"{API}/worlds", json={"name": "流式世界"}).json()
+    world = client.post(f"{API}/worlds", json={"name": "Streaming world"}).json()
     return client.post(f"{API}/worlds/{world['id']}/authoring/sessions", json={}).json()
 
 
-def send(rt, session_id, reply_id="reply-0001", content="帮我检查世界", **message):
+def send(rt, session_id, reply_id="reply-0001", content="Review the setting.", **message):
     rt.send(
         type="authoring.send",
         reply_id=reply_id,
@@ -58,10 +57,10 @@ def test_streams_partial_answer_then_commits_complete_result(client, realtime, m
 
     async def run(self, request, capture):
         assert not write_transaction.get()
-        request.on_output('{"answer":"先看')
-        request.on_output('{"answer":"先看世界，再看人物。","operations":[')
+        request.on_output('{"answer":"First')
+        request.on_output('{"answer":"First the setting, then the characters.","operations":[')
         return LoopResult(
-            output=request.output_type(answer="先看世界，再看人物。"),
+            output=request.output_type(answer="First the setting, then the characters."),
             requests=1,
             usage=None,
             messages_json=None,
@@ -74,10 +73,12 @@ def test_streams_partial_answer_then_commits_complete_result(client, realtime, m
         assert accepted["type"] == "accepted" and accepted["reply"]["status"] == "running"
         rt.until(finished("reply-0001"))
     frames = reply_frames(rt, "reply-0001")
-    assert [p["content"] for name, p in frames if name == "reply.answer"] == ["先看", "先看世界，再看人物。"]
+    assert [p["content"] for name, p in frames if name == "reply.answer"] == [
+        "First",
+        "First the setting, then the characters.",
+    ]
     assert frames[-1][0] == "reply.complete"
-    assert frames[-1][1]["message"]["content"] == "先看世界，再看人物。"
-    # 累计正文不进续传缓冲（没有 id）；状态与结果进（有 id）
+    assert frames[-1][1]["message"]["content"] == "First the setting, then the characters."
     assert all("id" not in m for m in rt.events("reply.answer"))
     assert all("id" in m for m in rt.events("reply.complete"))
     current = detail(client, session["id"])
@@ -89,16 +90,16 @@ def test_reply_error_does_not_save_partial_round(client, realtime, monkeypatch):
     session = new_session(client)
 
     async def run(self, request, capture):
-        request.on_output('{"answer":"还没有完成')
-        raise ValidationError("模型回复不可用")
+        request.on_output('{"answer":"Still writing')
+        raise ValidationError("Model reply unavailable")
 
     monkeypatch.setattr(PydanticAiLoop, "run", run)
     with realtime() as rt:
         rt.subscribe("authoring", session["id"])
-        send(rt, session["id"], content="检查")
+        send(rt, session["id"], content="Review")
         rt.until(finished("reply-0001"))
     frames = reply_frames(rt, "reply-0001")
-    assert frames[-1] == ("reply.error", {"code": "E_VALIDATION", "detail": "模型回复不可用"})
+    assert frames[-1] == ("reply.error", {"code": "E_VALIDATION", "detail": "Model reply unavailable"})
     assert not any(name == "reply.complete" for name, _ in frames)
     current = detail(client, session["id"])
     assert current["messages"] == []
@@ -110,7 +111,7 @@ def test_real_offline_provider_streams_and_records_one_usage(client, realtime):
     session = new_session(client)
     with realtime() as rt:
         rt.subscribe("authoring", session["id"])
-        send(rt, session["id"], content="介绍这个世界", mode="ask")
+        send(rt, session["id"], content="Describe this world.", mode="ask")
         rt.until(finished("reply-0001"))
     frames = reply_frames(rt, "reply-0001")
     assert frames[-1][0] == "reply.complete", frames
@@ -129,29 +130,28 @@ def test_unknown_session_is_rejected_on_the_message(client, realtime):
         refused = send(rt, "aus_missing")
         assert refused["type"] == "error" and refused["code"] == "E_NOT_FOUND"
         assert rt.subscribe("authoring", "aus_missing", sub="a")["code"] == "E_NOT_FOUND"
-        # 连接保持：之后的消息照常处理
         assert rt.subscribe("authoring", new_session(client)["id"], sub="b")["type"] == "subscribed"
 
 
 def test_partial_json_preserves_escapes_and_ignores_nonanswer_material():
     emitted = []
     stream = ReplyStream(lambda name, payload, durable: emitted.append((name, payload, durable)))
-    stream.output('{"thinking":"不应显示"}')
-    stream.output('{"tool":"read_wiki","arguments":{"answer":"不应显示"}}')
-    stream.output('{"answer":"引号：\\"你好\\"\\n第二行')
-    stream.output('{"answer":"引号：\\"你好\\"\\n第二行","operations":[{"action":')
-    assert emitted == [("reply.answer", {"content": '引号："你好"\n第二行'}, False)]
+    stream.output('{"thinking":"Hidden material"}')
+    stream.output('{"tool":"read_wiki","arguments":{"answer":"Hidden material"}}')
+    stream.output('{"answer":"Quote: \\"Hello\\"\\nSecond line')
+    stream.output('{"answer":"Quote: \\"Hello\\"\\nSecond line","operations":[{"action":')
+    assert emitted == [("reply.answer", {"content": 'Quote: "Hello"\nSecond line'}, False)]
 
 
 def _held_model(monkeypatch, release: threading.Event, calls: list[str]):
-    """第一段正文先出，然后等测试放行才完成。"""
+    """Emit an initial fragment, then wait for permission to complete."""
 
     async def run(self, request, capture):
         calls.append("run")
-        request.on_output('{"answer":"第一段')
+        request.on_output('{"answer":"First part')
         await asyncio.to_thread(release.wait, 10)
         return LoopResult(
-            output=request.output_type(answer="第一段，第二段。"), requests=1, usage=None, messages_json=None
+            output=request.output_type(answer="First part, second part."), requests=1, usage=None, messages_json=None
         )
 
     monkeypatch.setattr(PydanticAiLoop, "run", run)
@@ -163,21 +163,24 @@ def test_disconnect_does_not_cancel_reply_and_reconnect_gets_snapshot(client, re
     _held_model(monkeypatch, release, calls)
     with realtime() as rt:
         rt.subscribe("authoring", session["id"])
-        send(rt, session["id"], content="测试断线")
+        send(rt, session["id"], content="Simulate a disconnect.")
         rt.until(lambda m: m["type"] == "event" and m["event"] == "reply.answer")
-    # 断开后回复仍在生成；重读能看到累计正文
     running = detail(client, session["id"])["latest_reply"]
-    assert running["status"] == "running" and running["answer"] == "第一段" and running["content"] == "测试断线"
+    assert (
+        running["status"] == "running"
+        and running["answer"] == "First part"
+        and running["content"] == "Simulate a disconnect."
+    )
     with realtime() as rt:
         rt.subscribe("authoring", session["id"])
         snapshot = rt.until(lambda m: m["type"] == "event" and m["event"] == "reply.snapshot")
         assert "id" not in snapshot
         assert snapshot["data"]["payload"]["status"] == "running"
-        assert snapshot["data"]["payload"]["answer"] == "第一段"
+        assert snapshot["data"]["payload"]["answer"] == "First part"
         release.set()
         complete = rt.until(finished("reply-0001"))
     assert complete["event"] == "reply.complete"
-    assert complete["data"]["payload"]["message"]["content"] == "第一段，第二段。"
+    assert complete["data"]["payload"]["message"]["content"] == "First part, second part."
     assert [m["role"] for m in detail(client, session["id"])["messages"]] == ["user", "assistant"]
     assert calls == ["run"]
 
@@ -191,11 +194,10 @@ def test_reply_finishes_while_nobody_is_connected(client, realtime, monkeypatch)
     release.set()
     saved = wait_detail(client, session["id"], lambda d: len(d["messages"]) == 2)
     assert saved["latest_reply"]["status"] == "succeeded"
-    # 之后再订阅：快照里有完整结果，客户端不必另查
     with realtime() as rt:
         rt.subscribe("authoring", session["id"])
         snapshot = rt.until(lambda m: m["type"] == "event" and m["event"] == "reply.snapshot")
-    assert snapshot["data"]["payload"]["result"]["message"]["content"] == "第一段，第二段。"
+    assert snapshot["data"]["payload"]["result"]["message"]["content"] == "First part, second part."
 
 
 def test_resent_reply_id_is_acknowledged_without_generating_again(client, realtime, monkeypatch):
@@ -221,7 +223,7 @@ def test_cancel_stops_reply_and_saves_nothing(client, realtime, monkeypatch):
     cancelled = threading.Event()
 
     async def run(self, request, capture):
-        request.on_output('{"answer":"写到一半')
+        request.on_output('{"answer":"Halfway')
         try:
             await asyncio.Event().wait()
         except asyncio.CancelledError:
@@ -236,7 +238,26 @@ def test_cancel_stops_reply_and_saves_nothing(client, realtime, monkeypatch):
         rt.send(type="authoring.cancel", reply_id="reply-0001")
         stopped = rt.until(finished("reply-0001"))
     assert cancelled.wait(5)
-    assert stopped["data"]["payload"] == {"code": "E_CANCELLED", "detail": "已停止生成"}
+    assert stopped["data"]["payload"] == {"code": "E_CANCELLED", "detail": "Generation stopped"}
     current = detail(client, session["id"])
     assert current["messages"] == []
     assert current["latest_reply"]["status"] == "cancelled"
+
+
+def test_cancel_before_the_background_task_runs_still_ends_the_reply(client):
+    from fireside_server.authoring_replies import AuthoringMessageIn
+
+    session = new_session(client)
+    c = client.container
+
+    async def start_and_cancel():
+        c.replies.start(c, "reply-early", session["id"], AuthoringMessageIn(content="Review the setting."))
+        assert c.replies.cancel("reply-early")
+        await asyncio.sleep(0.05)
+
+    client.portal.call(start_and_cancel)
+    current = wait_detail(
+        client, session["id"], lambda d: (d.get("latest_reply") or {}).get("status") == "cancelled", timeout=3.0
+    )
+    assert current["latest_reply"]["error"]["code"] == "E_CANCELLED"
+    assert current["messages"] == []

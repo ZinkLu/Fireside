@@ -1,4 +1,4 @@
-"""第三方提供方协议：fireside.providers 入口返回 ProviderPlugin（或无参数工厂）。"""
+"""Discover model-provider plugins."""
 
 from __future__ import annotations
 
@@ -31,11 +31,7 @@ class ProviderContext:
 
 @dataclass(frozen=True, kw_only=True)
 class ProviderPlugin:
-    """模型工厂必须返回 pydantic-ai Model；网关的计量、限流与账本仍包裹每次请求。
-
-    工厂拥有的异步客户端可通过 metering._closers 注册收尾。adapter.list_models 只读目录，
-    不做付费补全；密钥名与 name 一致，离线提供方可用 local=True 的 ModelSpec。
-    """
+    """Registered provider metadata and model factory."""
 
     name: str
     adapter_factory: Callable[[ProviderContext], ProviderAdapter]
@@ -50,13 +46,13 @@ def discover_provider_plugins() -> dict[str, ProviderPlugin]:
             loaded = ep.load()
             plugin = loaded() if callable(loaded) and not isinstance(loaded, ProviderPlugin) else loaded
             if not isinstance(plugin, ProviderPlugin) or plugin.name != ep.name:
-                raise ValueError("入口必须返回同名 ProviderPlugin")
+                raise ValueError("Entry point must return a ProviderPlugin with the registered name")
             if plugin.name in {"anthropic", "openai", "test"} or ":" in plugin.name or not plugin.name:
-                raise ValueError("提供方名称与内建或配置端点冲突")
+                raise ValueError("Provider name conflicts with a built-in or configured endpoint")
             if plugin.name in plugins:
-                raise ValueError("提供方名称重复")
+                raise ValueError("Duplicate provider name")
             plugins[plugin.name] = plugin
             logger.info("provider plugin discovered: %s", plugin.name)
-        except Exception:  # noqa: BLE001 - 一个损坏插件不阻止其余提供方启动
+        except Exception:  # noqa: BLE001 - Keep other providers available when plugin loading fails.
             logger.exception("provider plugin could not be loaded: %s", ep.name)
     return plugins

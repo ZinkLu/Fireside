@@ -1,0 +1,84 @@
+/* Base resets, fonts, focus indicators, paper texture, and shared elements. */
+:root {
+  /* Apply a subtle grain to script pages and sidebars. */
+  --fs-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 .93 0 0 0 0 .85 0 0 0 .055 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { background: var(--bg-base); }
+body {
+  margin: 0; min-width: 320px; min-height: 100dvh;
+  background-color: var(--bg-base); background-image: var(--fs-grain); color: var(--text);
+  font: var(--type-body);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+button, a, input, textarea { -webkit-tap-highlight-color: transparent; }
+/* Prose links use the text color and a fine underline. */
+a { color: inherit; text-decoration: none; text-underline-offset: 3px; }
+a:hover { text-decoration: underline; }
+:where(p, small, dd, figcaption) a:not([class]) { color: var(--text); text-decoration: underline; text-decoration-color: var(--line-strong); }
+:where(p, small, dd, figcaption) a:not([class]):hover { text-decoration-color: currentColor; }
+::selection { background: var(--selection); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+h1[tabindex="-1"]:focus-visible, h2[tabindex="-1"]:focus-visible { outline: none; }
+input, textarea { caret-color: var(--accent-ink); }
+* { scrollbar-color: var(--line-strong) transparent; scrollbar-width: thin; }
+
+/* Headings use bold type and proportional punctuation spacing. */
+h1, h2, h3, h4, p { margin-top: 0; }
+h1, h2, h3 { color: var(--text); text-wrap: balance; overflow-wrap: anywhere; font-feature-settings: "palt"; }
+h1 { margin-bottom: var(--space-2); font: 700 30px/40px var(--font-display); letter-spacing: -0.01em; }
+h2 { margin-bottom: var(--space-3); font: 700 20px/28px var(--font-display); letter-spacing: -0.005em; }
+h3 { margin-bottom: var(--space-3); font: 700 16px/24px var(--font-display); }
+h4 { margin-bottom: var(--space-2); font: 700 14px/20px var(--font-sans); }
+p { margin-bottom: var(--space-3); }
+:where(p, li, dd, figcaption) { text-wrap: pretty; }
+small { color: var(--text-3); font-size: 12px; line-height: 18px; }
+hr { margin: var(--space-6) 0; border: 0; border-top: 1px solid var(--line); }
+code, pre, kbd, samp { font-family: var(--font-mono); font-size: .92em; }
+code { overflow-wrap: anywhere; }
+pre { max-width: 100%; overflow: auto; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-sunken); font-size: 13px; }
+fieldset { min-width: 0; margin: 0 0 var(--space-5); padding: 0; border: 0; }
+legend { margin-bottom: var(--space-3); padding: 0; font: 700 14px/20px var(--font-sans); }
+ul { padding-left: var(--space-5); }
+li { margin-bottom: var(--space-2); }
+blockquote { margin: var(--space-4) 0; padding: var(--space-1) 0 var(--space-1) var(--space-5); border-left: 1px solid var(--line-strong); color: var(--text-2); font-family: var(--font-kai); font-size: 15px; line-height: 26px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; font-variant-numeric: tabular-nums; }
+th { color: var(--text-3); font: 500 12px/18px var(--font-sans); letter-spacing: .04em; border-bottom: 1px solid var(--line-strong); }
+th, td { padding: 10px var(--space-4); border-bottom: 1px solid var(--line); vertical-align: top; }
+td { overflow-wrap: anywhere; }
+tbody tr { transition: background-color var(--duration-fast) var(--ease-standard); }
+tbody tr:hover { background: color-mix(in srgb, var(--text) 3.5%, transparent); }
+
+.sr-only, .fs-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.fs-icon { width: var(--size-icon-md); height: var(--size-icon-md); flex: none; display: inline-block; vertical-align: middle; }
+.fs-icon:not(.fs-icon--glyph):not(.fs-icon--custom) { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.fs-icon--glyph { fill: currentColor; stroke: none; }
+.fs-icon--sm { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+.fs-num { font-variant-numeric: tabular-nums; }
+.fs-kbd { display: inline-block; min-width: 18px; padding: 0 5px; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: var(--radius-xs); color: var(--text-2); font: 500 12px/15px var(--font-mono); text-align: center; }
+/* Diamond face of a d10 used beside checks. */
+.fs-kite { display: inline-block; flex: none; width: 8px; height: 10px; background: var(--text-3); clip-path: polygon(50% 0, 100% 40%, 50% 100%, 0 40%); }
+.fs-spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: fs-spin .7s linear infinite; }
+
+@keyframes fs-spin { to { transform: rotate(360deg); } }
+@keyframes fs-dot { 0%, 100% { opacity: .25; } 40% { opacity: 1; } }
+@keyframes fs-blink { 50% { opacity: 0; } }
+@keyframes fs-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fs-enter { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes fs-drawer-right { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes fs-drawer-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes fs-breathe { 50% { opacity: .5; } }
+/* A slow glow indicates the current user's turn. */
+@keyframes fs-flicker { 0%, 100% { opacity: 1; } 30% { opacity: .82; } 55% { opacity: .95; } 78% { opacity: .86; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; scroll-behavior: auto !important; }
+}
+@media print {
+  .fs-nav, .notice-stack, button { display: none !important; }
+  :root { color-scheme: light; }
+  body { color: CanvasText; background: Canvas !important; }
+}

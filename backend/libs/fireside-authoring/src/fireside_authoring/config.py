@@ -1,4 +1,4 @@
-"""创作模型的上下文与请求限制。"""
+"""Authoring request and context budgets."""
 
 from pydantic import BaseModel, Field
 

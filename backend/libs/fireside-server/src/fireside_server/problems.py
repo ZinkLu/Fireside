@@ -1,4 +1,4 @@
-"""RFC 9457 problem+json（05-cross-cutting.md §3，15-server.md §4.6）。"""
+"""RFC 9457 problem+json."""
 
 from __future__ import annotations
 
@@ -16,6 +16,21 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 logger = logging.getLogger(__name__)
 
 MEDIA_TYPE = "application/problem+json"
+
+_HTTP_CODES = {
+    404: ErrorCode.E_NOT_FOUND,
+    401: ErrorCode.E_AUTH_REQUIRED,
+    403: ErrorCode.E_VISIBILITY_DENIED,
+    413: ErrorCode.E_PAYLOAD_TOO_LARGE,
+    405: ErrorCode.E_VALIDATION,
+}
+
+
+def _unwrap(exc: BaseException | None) -> BaseException | None:
+    """Extract a domain exception from its wrapper."""
+    while isinstance(exc, BaseExceptionGroup) and len(exc.exceptions) == 1:
+        exc = exc.exceptions[0]
+    return exc
 
 
 def problem(
@@ -56,20 +71,30 @@ def install(app: FastAPI) -> None:
             {"path": ".".join(str(x) for x in e.get("loc", ())), "message": e.get("msg", "")} for e in exc.errors()
         ]
         logger.info("request validation failed: %s", errors)
-        return problem(ErrorCode.E_VALIDATION, "请求不合法", errors=errors)
+        return problem(ErrorCode.E_VALIDATION, "Invalid request", errors=errors)
 
     @app.exception_handler(StarletteHTTPException)
     async def _http(_: Request, exc: StarletteHTTPException) -> JSONResponse:
-        code = {
-            404: ErrorCode.E_NOT_FOUND,
-            401: ErrorCode.E_AUTH_REQUIRED,
-            403: ErrorCode.E_VISIBILITY_DENIED,
-            413: ErrorCode.E_PAYLOAD_TOO_LARGE,
-            405: ErrorCode.E_VALIDATION,
-        }.get(exc.status_code, ErrorCode.E_INTERNAL)
-        return problem(code, exc.detail, status=exc.status_code)
+        # Unwrap HTTPException through FastAPI body parsing and anyio exception groups.
+        inner = _unwrap(exc.__cause__)
+        if isinstance(inner, StarletteHTTPException):
+            exc = inner
+        return problem(_HTTP_CODES.get(exc.status_code, ErrorCode.E_INTERNAL), exc.detail, status=exc.status_code)
 
     @app.exception_handler(Exception)
     async def _unhandled(_: Request, exc: Exception) -> JSONResponse:
         logger.exception("unhandled error")
-        return problem(ErrorCode.E_INTERNAL, "服务内部错误")
+        return problem(ErrorCode.E_INTERNAL, "Internal server error")
+
+    @app.exception_handler(ExceptionGroup)
+    async def _group(request: Request, exc: ExceptionGroup) -> JSONResponse:
+        """Convert grouped request failures to a problem response."""
+        inner = _unwrap(exc)
+        if isinstance(inner, StarletteHTTPException):
+            return await _http(request, inner)
+        if isinstance(inner, DomainError):
+            return await _domain(request, inner)
+        if isinstance(inner, RequestValidationError):
+            return await _validation(request, inner)
+        logger.error("unhandled error group", exc_info=exc)
+        return problem(ErrorCode.E_INTERNAL, "Internal server error")

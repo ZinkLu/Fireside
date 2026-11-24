@@ -1,23 +1,20 @@
-"""创作会话、消息与待审阅提案（21-authoring.md）。与演出 Agent 的表互不相干。
-
-状态、版本、时间与角色都是列（带 CHECK）；只有提案的操作数组与引文这类嵌套结构是有类型的 JSON 列。
-"""
+"""Authoring sessions, reviewed operations and messages."""
 
 import logging
 from datetime import datetime
 from typing import Self
 
-from fireside_agents.model import LoopName
 from fireside_authoring.domain.model import (
     AuthoringMessage,
     AuthoringSession,
+    AuthoringTarget,
     Citation,
     MessageRole,
     Operation,
     Proposal,
     ProposalStatus,
 )
-from fireside_kernel.ids import AuthoringMessageId, AuthoringProposalId, AuthoringSessionId, WorldId
+from fireside_kernel.ids import AuthoringMessageId, AuthoringProposalId, AuthoringSessionId, ModuleId, WorldId
 from sqlalchemy import CheckConstraint, ForeignKey, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -32,21 +29,19 @@ class AuthoringSessionEntity(Base):
 
     id: Mapped[AuthoringSessionId] = mapped_column(primary_key=True)
     world_id: Mapped[WorldId] = mapped_column(ForeignKey("worlds.id", ondelete="CASCADE"), index=True)
+    module_id: Mapped[ModuleId | None] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     title: Mapped[str]
     created_at: Mapped[datetime]
     updated_at: Mapped[datetime]
-    loop: Mapped[LoopName] = mapped_column(Text, server_default="pydantic_ai")
-    model: Mapped[str | None]
 
     def to_domain(self) -> AuthoringSession:
         return AuthoringSession(
             id=self.id,
             world_id=self.world_id,
+            module_id=self.module_id,
             title=self.title,
             created_at=self.created_at,
             updated_at=self.updated_at,
-            loop=self.loop,
-            model=self.model,
         )
 
     @classmethod
@@ -54,11 +49,10 @@ class AuthoringSessionEntity(Base):
         return cls(
             id=value.id,
             world_id=value.world_id,
+            module_id=value.module_id,
             title=value.title,
             created_at=value.created_at,
             updated_at=value.updated_at,
-            loop=value.loop,
-            model=value.model,
         )
 
 
@@ -71,10 +65,13 @@ class AuthoringProposalEntity(Base):
         CheckConstraint("json_valid(citations_json)", name="citations_json"),
         CheckConstraint("json_valid(applied_operation_indexes_json)", name="applied_operation_indexes_json"),
         CheckConstraint("json_valid(result_ids_json)", name="result_ids_json"),
+        CheckConstraint("target_json IS NULL OR json_valid(target_json)", name="target_json"),
     )
 
     id: Mapped[AuthoringProposalId] = mapped_column(primary_key=True)
     world_id: Mapped[WorldId] = mapped_column(ForeignKey("worlds.id", ondelete="CASCADE"), index=True)
+    module_id: Mapped[ModuleId | None] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
+    target: Mapped[AuthoringTarget | None] = mapped_column("target_json", JsonOf(AuthoringTarget))
     session_id: Mapped[AuthoringSessionId | None] = mapped_column(
         ForeignKey("authoring_sessions.id", ondelete="CASCADE"), index=True
     )
@@ -95,6 +92,8 @@ class AuthoringProposalEntity(Base):
         return Proposal(
             id=self.id,
             world_id=self.world_id,
+            module_id=self.module_id,
+            target=self.target,
             session_id=self.session_id,
             status=self.status,
             summary=self.summary,
@@ -113,6 +112,8 @@ class AuthoringProposalEntity(Base):
         return cls(
             id=value.id,
             world_id=value.world_id,
+            module_id=value.module_id,
+            target=value.target,
             session_id=value.session_id,
             status=value.status,
             summary=value.summary,
@@ -132,6 +133,7 @@ class AuthoringMessageEntity(Base):
     __table_args__ = (
         CheckConstraint("role IN ('user','assistant')", name="role"),
         CheckConstraint("json_valid(citations_json)", name="citations_json"),
+        CheckConstraint("target_json IS NULL OR json_valid(target_json)", name="target_json"),
     )
 
     id: Mapped[AuthoringMessageId] = mapped_column(primary_key=True)
@@ -145,6 +147,7 @@ class AuthoringMessageEntity(Base):
     )
     citations: Mapped[tuple[Citation, ...]] = mapped_column("citations_json", JsonOf(tuple[Citation, ...]))
     created_at: Mapped[datetime]
+    target: Mapped[AuthoringTarget | None] = mapped_column("target_json", JsonOf(AuthoringTarget))
 
     def to_domain(self) -> AuthoringMessage:
         return AuthoringMessage(
@@ -155,6 +158,7 @@ class AuthoringMessageEntity(Base):
             proposal_id=self.proposal_id,
             citations=self.citations,
             created_at=self.created_at,
+            target=self.target,
         )
 
     @classmethod
@@ -167,4 +171,5 @@ class AuthoringMessageEntity(Base):
             proposal_id=value.proposal_id,
             citations=value.citations,
             created_at=value.created_at,
+            target=value.target,
         )

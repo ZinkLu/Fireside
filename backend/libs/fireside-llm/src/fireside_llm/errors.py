@@ -1,7 +1,4 @@
-"""提供方适配器内部使用的异常分类（02-llm.md §4.5），由网关翻译成 ``DomainError``。
-
-``mediagen`` 复用同一套分类。
-"""
+"""Classify provider failures and translate them to domain errors."""
 
 from __future__ import annotations
 
@@ -10,7 +7,7 @@ from fireside_kernel.redaction import Redactor
 
 
 class ProviderFailure(Exception):
-    """适配器抛出的基类。``message`` 在构造时已脱敏。"""
+    """Provider failure with diagnostic metadata."""
 
     def __init__(self, provider: str, message: str = "", *, status: int | None = None) -> None:
         self.provider = provider
@@ -20,7 +17,7 @@ class ProviderFailure(Exception):
 
 
 class ProviderTransient(ProviderFailure):
-    """可重试：超时、连接错误、408/409/425/429/5xx。"""
+    """A retryable provider failure."""
 
     def __init__(
         self,
@@ -29,7 +26,7 @@ class ProviderTransient(ProviderFailure):
         *,
         status: int | None = None,
         retry_after_s: float | None = None,
-        kind: str = "http",  # http | timeout | unreachable
+        kind: str = "http",  # http | timeout | unreachable | overload
     ) -> None:
         super().__init__(provider, message, status=status)
         self.retry_after_s = retry_after_s
@@ -37,7 +34,7 @@ class ProviderTransient(ProviderFailure):
 
 
 class ProviderRejected(ProviderFailure):
-    """不重试：400/401/403/404、内容策略拒绝。"""
+    """A non-retryable request rejection."""
 
     def __init__(self, provider: str, message: str = "", *, status: int | None = None, reason: str = "request") -> None:
         super().__init__(provider, message, status=status)
@@ -45,7 +42,7 @@ class ProviderRejected(ProviderFailure):
 
 
 class ProviderUnavailable(ProviderFailure):
-    """无 key / 端点不可达。"""
+    """The provider or its credentials are unavailable."""
 
     def __init__(self, provider: str, message: str = "", *, reason: str = "unreachable") -> None:
         super().__init__(provider, message)
@@ -53,11 +50,11 @@ class ProviderUnavailable(ProviderFailure):
 
 
 def to_domain_error(exc: ProviderFailure, *, model: str | None = None, **extra: object) -> ProviderError:
-    """把适配器异常翻译成对外的 ``ProviderError``（details 已脱敏）。"""
+    """Convert the provider failure to a public error."""
     if isinstance(exc, ProviderUnavailable):
         return ProviderError(
             ErrorCode.E_PROVIDER_UNAVAILABLE,
-            f"文本服务暂时不可用（{exc.provider}）",
+            f"Text provider unavailable ({exc.provider})",
             provider=exc.provider,
             model=model,
             reason=exc.reason,
@@ -65,10 +62,11 @@ def to_domain_error(exc: ProviderFailure, *, model: str | None = None, **extra: 
         )
     if isinstance(exc, ProviderTransient):
         if exc.status is None:
-            reason = "timeout" if exc.kind == "timeout" else "unreachable"
+            # Preserve the cause when retries are exhausted.
+            reason = {"timeout": "timeout", "overload": "overload"}.get(exc.kind, "unreachable")
             return ProviderError(
                 ErrorCode.E_PROVIDER_UNAVAILABLE,
-                f"文本服务暂时不可用（{exc.provider}）",
+                f"Text provider unavailable ({exc.provider})",
                 provider=exc.provider,
                 model=model,
                 reason=reason,
@@ -76,7 +74,7 @@ def to_domain_error(exc: ProviderFailure, *, model: str | None = None, **extra: 
             )
         return ProviderError(
             ErrorCode.E_PROVIDER_REJECTED,
-            f"文本服务拒绝了请求（{exc.provider}，{exc.status}）",
+            f"Text provider rejected the request ({exc.provider}, {exc.status})",
             provider=exc.provider,
             model=model,
             status=exc.status,
@@ -87,7 +85,9 @@ def to_domain_error(exc: ProviderFailure, *, model: str | None = None, **extra: 
     reason = getattr(exc, "reason", "request")
     return ProviderError(
         ErrorCode.E_PROVIDER_REJECTED,
-        "对方拒绝了这个请求" if reason == "content_policy" else f"文本服务拒绝了请求（{exc.provider}）",
+        "The provider rejected the request"
+        if reason == "content_policy"
+        else f"Text provider rejected the request ({exc.provider})",
         provider=exc.provider,
         model=model,
         status=exc.status,

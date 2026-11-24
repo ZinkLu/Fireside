@@ -1,15 +1,11 @@
-// problem+json → ApiError（30-contracts/04-errors.md）。C_* 为客户端本地码。
+// RFC 7807 error responses and local client errors.
 
 export const SERVER_ERROR_CODES = [
-  "E_VALIDATION", "E_NOT_FOUND", "E_VISIBILITY_DENIED", "E_AUTH_REQUIRED", "E_ACT_NOT_DRAFT",
-  "E_ACT_NOT_COMMITTED", "E_IMMUTABLE", "E_TIP_MOVED", "E_DRAFT_EXISTS", "E_RUN_ACTIVE",
-  "E_RUN_NOT_AWAITING", "E_SUMMARY_REQUIRED", "E_PERMISSION_MATRIX", "E_PARALLEL_LIMIT",
-  "E_SEAT_IN_USE", "E_CANDIDATE_DECIDED", "E_CONFLICT_RESOLVED", "E_FACT_NOT_CHANNEL_LAYER",
-  "E_PROVIDER_UNAVAILABLE", "E_PROVIDER_REJECTED", "E_MODEL_OUTPUT_INVALID", "E_BUDGET_EXCEEDED",
-  "E_INTERRUPTED", "E_CANCELLED", "E_IMPORT_POLICY", "E_IMPORT_INVALID", "E_EXPORT_FAILED",
-  "E_WORLD_IN_USE", "E_PAYLOAD_TOO_LARGE", "E_MEDIA_UNSUPPORTED", "E_MEDIA_IN_USE",
-  "E_MEDIA_POLICY", "E_MEDIA_CONTENT_MISSING", "E_STORAGE_LOCKED", "E_EXPORT_ACTIVE",
-  "E_PUBLICATION_DUPLICATE", "E_PUBLICATION_WITHDRAWN", "E_INTERNAL",
+  "E_VALIDATION", "E_NOT_FOUND", "E_VISIBILITY_DENIED", "E_AUTH_REQUIRED", "E_IMMUTABLE", "E_AUTHORING_CONFLICT",
+  "E_GAME_NOT_ACTIVE", "E_NOT_YOUR_TURN", "E_SEAT_IN_USE", "E_MODULE_IN_USE", "E_PROVIDER_UNAVAILABLE",
+  "E_PROVIDER_REJECTED", "E_MODEL_OUTPUT_INVALID", "E_BUDGET_EXCEEDED", "E_INTERRUPTED", "E_CANCELLED",
+  "E_STORAGE_LOCKED", "E_PAYLOAD_TOO_LARGE", "E_MEDIA_UNSUPPORTED", "E_MEDIA_IN_USE", "E_MEDIA_POLICY",
+  "E_MEDIA_CONTENT_MISSING", "E_INTERNAL",
 ] as const;
 export type ServerErrorCode = (typeof SERVER_ERROR_CODES)[number];
 export const CLIENT_ERROR_CODES = ["C_NETWORK", "C_TIMEOUT", "C_PARSE", "C_DRAFT_OUTDATED"] as const;
@@ -41,7 +37,7 @@ export class ApiError extends Error {
 
 export const isApiError = (e: unknown): e is ApiError => e instanceof ApiError;
 
-/** 把一个非 2xx 响应转成 ApiError。 */
+/** Decode the problem details from an unsuccessful HTTP response. */
 export async function errorFromResponse(res: Response): Promise<ApiError> {
   const type = res.headers.get("content-type") ?? "";
   if (type.includes("json")) {

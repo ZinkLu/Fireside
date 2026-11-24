@@ -1,17 +1,26 @@
 import { Checkbox } from "./Checkbox";
 
-export interface MultiCheckProps {
-  options: { value: string; label: string }[];
-  value: string[];
-  onChange: (value: string[]) => void;
+export interface MultiCheckProps<V extends string = string> {
+  options: readonly { value: V; label: string }[];
+  value: readonly V[];
+  onChange: (value: V[]) => void;
+  disabled?: boolean;
 }
 
-/** 多选勾选框组。放进 Field 时使用 `group`，避免标签文字切换第一个选项。 */
-export function MultiCheck({ options, value, onChange }: MultiCheckProps) {
+/** Use group when nested in Field so its label does not toggle the first option. */
+export function MultiCheck<V extends string = string>({ options, value, onChange, disabled = false }: MultiCheckProps<V>) {
   return (
     <span className="fs-multicheck">
       {options.map((o) => (
-        <Checkbox key={o.value} checked={value.includes(o.value)} label={o.label} onChange={(checked) => { onChange(checked ? [...value, o.value] : value.filter((v) => v !== o.value)); }} />
+        <Checkbox
+          key={o.value}
+          checked={value.includes(o.value)}
+          disabled={disabled}
+          label={o.label}
+          onChange={(checked) => {
+            onChange(checked ? [...value, o.value] : value.filter((v) => v !== o.value));
+          }}
+        />
       ))}
     </span>
   );

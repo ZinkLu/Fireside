@@ -1,11 +1,4 @@
-"""schema 驱动的通用生成器：为任意 pydantic 模型产出**合法**实例（test 提供方用）。
-
-策略（让下游校验温和降级）：
-- 字符串字段（含可选）尽量填短文本；名字像 id 的可选字符串留空（None）；
-- 可选的嵌套对象 / Literal / 数字留 None；有缺省值的非字符串字段沿用缺省；
-- 必填列表按 ``min_length`` 生成最少元素（通常为空）；必填嵌套模型递归生成；
-- Literal 取第一个值；Enum 取第一个成员；数字满足 ge/gt/le/lt 约束。
-"""
+"""Generate schema-conforming sample values for offline tests."""
 
 from __future__ import annotations
 
@@ -25,10 +18,10 @@ from pydantic import ValidationError as PydanticValidationError
 
 logger = logging.getLogger(__name__)
 
-TextFn = Callable[[str, int], str]  # (字段名, 序号) → 文本
+TextFn = Callable[[str, int], str]  # Map a field name and index to generated text.
 MAX_DEPTH = 6
 
-_DEFAULT_TEXTS = ("好的。", "他沉默了一会儿。", "雾气渐浓。", "先这样。", "暂无。")
+_DEFAULT_TEXTS = ("All right.", "He pauses to listen.", "The fog thickens.", "For now.", "None yet.")
 
 
 def _default_text(field: str, index: int) -> str:
@@ -47,7 +40,7 @@ def _constraints(metadata: Sequence[Any]) -> dict[str, Any]:
             v = getattr(m, attr, None)
             if v is not None:
                 out[attr] = v
-        inner = getattr(m, "metadata", None)  # pydantic FieldInfo 嵌套
+        inner = getattr(m, "metadata", None)  # Unwrap nested pydantic FieldInfo.
         if isinstance(inner, (list, tuple)):
             out.update(_constraints(inner))
     return out
@@ -99,17 +92,16 @@ class _Gen:
         self.counter = 0
 
     def text(self, field: str, cons: Mapping[str, Any]) -> str:
-        s = self.text_fn(field, self.counter) or "好"
+        s = self.text_fn(field, self.counter) or "OK"
         self.counter += 1
         max_len = cons.get("max_length")
         if max_len is not None:
             s = s[: max(int(max_len), 0)]
         min_len = cons.get("min_length")
         if min_len is not None and len(s) < int(min_len):
-            s = s + "。" * (int(min_len) - len(s))
+            s = s + "." * (int(min_len) - len(s))
         return s
 
-    # ------------------------------------------------------------ 值
     def value(self, tp: object, field: str, depth: int, cons: Mapping[str, Any] | None = None) -> object:
         tp, extra = _strip_annotated(tp)
         cons = {**(cons or {}), **extra}
@@ -128,7 +120,7 @@ class _Gen:
         return self._structured_value(base, origin, field, depth, cons)
 
     def _union_value(self, tp: object, field: str, depth: int, cons: Mapping[str, Any]) -> object:
-        """多选一的联合：取第一个生成得出来的分支。"""
+        """Choose a valid option from a union."""
         for arg in typing.get_args(tp):
             try:
                 return self.value(arg, field, depth, cons)
@@ -139,7 +131,7 @@ class _Gen:
     def _structured_value(
         self, base: object, origin: object, field: str, depth: int, cons: Mapping[str, Any]
     ) -> object:
-        """具体类与容器；认不出的具体类抛 ``TypeError``（联合分支据此跳过）。"""
+        """Generate a nested schema value."""
         if isinstance(base, type):
             found, val = self._class_value(base, field, depth, cons)
             if found:
@@ -153,7 +145,7 @@ class _Gen:
         return None
 
     def _class_value(self, base: type, field: str, depth: int, cons: Mapping[str, Any]) -> tuple[bool, object]:
-        """具体类（模型 / 枚举 / 标量 / 数据类 / TypedDict）→ (是否认得, 值)。"""
+        """Generate a value for a model class."""
         scalars: dict[type, Any] = {
             bool: False,
             bytes: "",
@@ -201,11 +193,10 @@ class _Gen:
         n = int(cons.get("min_length") or 0)
         return [self.value(item, field, depth + 1) for _ in range(n)]
 
-    # ------------------------------------------------------------ 结构
     def field_value(
         self, name: str, ann: object, metadata: Sequence[Any], required: bool, depth: int
     ) -> tuple[bool, object]:
-        """返回 (是否显式给值, 值)。"""
+        """Generate a deterministic value for a schema field."""
         tp, cons = _strip_annotated(ann)
         cons.update(_constraints(metadata))
         base, allows_none = _split_optional(tp)
@@ -242,7 +233,7 @@ def generate_data(model: type[BaseModel], text_fn: TextFn | None = None) -> dict
 
 
 def generate_instance(model: type[BaseModel], text_fn: TextFn | None = None) -> BaseModel:
-    """产出合法实例；字段策略导致不合法时依次退回：去掉可选文本 → 全部用缺省。"""
+    """Generate a reproducible response matching the supplied schema."""
     data = generate_data(model, text_fn)
     try:
         return model.model_validate(data)

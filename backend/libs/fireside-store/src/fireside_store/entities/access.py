@@ -1,10 +1,10 @@
-"""access 上下文的表：principals / sessions / invites。"""
+"""Persistent principals, invitations and guest sessions."""
 
 from datetime import datetime
 from typing import Self
 
 from fireside_access.domain.model import Invite, Principal, PrincipalKind, Session
-from fireside_kernel.ids import ChannelId, InviteId, PrincipalId, SeatId
+from fireside_kernel.ids import GameId, InviteId, PrincipalId, SeatId
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -52,13 +52,13 @@ class SessionEntity(Base):
     principal_id: Mapped[PrincipalId] = mapped_column(ForeignKey("principals.id"))
     expires_at: Mapped[datetime]
     created_at: Mapped[datetime]
-    bound_seat_id: Mapped[SeatId | None] = mapped_column(default=None)
+    game_id: Mapped[GameId | None] = mapped_column(ForeignKey("games.id", ondelete="CASCADE"), default=None)
 
     def to_domain(self) -> Session:
         return Session(
             token_hash=self.token_hash,
             principal_id=self.principal_id,
-            bound_seat_id=self.bound_seat_id,
+            game_id=self.game_id,
             expires_at=self.expires_at,
             created_at=self.created_at,
         )
@@ -70,7 +70,7 @@ class SessionEntity(Base):
             principal_id=s.principal_id,
             expires_at=s.expires_at,
             created_at=s.created_at,
-            bound_seat_id=s.bound_seat_id,
+            game_id=s.game_id,
         )
 
 
@@ -78,8 +78,8 @@ class InviteEntity(Base):
     __tablename__ = "invites"
 
     id: Mapped[InviteId] = mapped_column(primary_key=True)
-    channel_id: Mapped[ChannelId] = mapped_column(ForeignKey("channels.id"))
-    seat_id: Mapped[SeatId] = mapped_column(ForeignKey("seats.id"))
+    game_id: Mapped[GameId] = mapped_column(ForeignKey("games.id", ondelete="CASCADE"))
+    seat_id: Mapped[SeatId] = mapped_column(ForeignKey("seats.id", ondelete="CASCADE"))
     token_hash: Mapped[str] = mapped_column(unique=True)
     expires_at: Mapped[datetime]
     created_at: Mapped[datetime]
@@ -89,7 +89,7 @@ class InviteEntity(Base):
     def to_domain(self) -> Invite:
         return Invite(
             id=self.id,
-            channel_id=self.channel_id,
+            game_id=self.game_id,
             seat_id=self.seat_id,
             token_hash=self.token_hash,
             expires_at=self.expires_at,
@@ -102,7 +102,7 @@ class InviteEntity(Base):
     def from_domain(cls, i: Invite) -> Self:
         return cls(
             id=i.id,
-            channel_id=i.channel_id,
+            game_id=i.game_id,
             seat_id=i.seat_id,
             token_hash=i.token_hash,
             expires_at=i.expires_at,

@@ -1,15 +1,19 @@
 [project]
 name = "fireside-world"
 version = "0.2.0"
-description = "世界、实体、角色档案、设定（fact）、终止记录、图派生、谓词注册表"
+description = "Markdown documents, rules, worlds and versioned modules"
 requires-python = ">=3.12"
 dependencies = [
+    "fireside-docs",
     "fireside-ioc",
     "fireside-kernel",
     "pydantic>=2.9.0",
+    "markdown-it-py>=3.0.0",
+    "pyyaml>=6.0",
 ]
 
 [tool.uv.sources]
+fireside-docs = { workspace = true }
 fireside-ioc = { workspace = true }
 fireside-kernel = { workspace = true }
 

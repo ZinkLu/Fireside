@@ -1,7 +1,7 @@
 [project]
 name = "fireside-cli"
 version = "0.2.0"
-description = "命令行：serve / doctor / demo / export / import / db / media / openapi / bench"
+description = "Command-line interface for the Fireside workspace"
 requires-python = ">=3.12"
 dependencies = [
     "fireside-server",

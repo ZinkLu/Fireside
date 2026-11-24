@@ -1,4 +1,4 @@
-// 一个标签页一条实时连接（30-contracts/02-realtime.md）。身份（客人令牌）变了就换一条：同一标签页只有一个身份。
+// Keep one realtime connection per tab and replace it when the guest identity changes.
 import { createRealtime, realtimeUrl, type Realtime } from "@fireside/api-client";
 import { useClient } from "./client";
 
@@ -13,7 +13,7 @@ export function realtimeFor(baseUrl: string, token: string | undefined): Realtim
   return current.rt;
 }
 
-/** 当前标签页身份的实时连接（按需连上，所有订阅共用）。 */
+/** Lazily share one realtime connection for all subscriptions in this tab. */
 export function useRealtime(): Realtime {
   const client = useClient();
   return realtimeFor(client.options.baseUrl, client.options.token);

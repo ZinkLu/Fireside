@@ -1,0 +1,27 @@
+[project]
+name = "fireside-play"
+version = "0.2.0"
+description = "Tabletop sessions, seats, events, rules tools and game state"
+requires-python = ">=3.12"
+dependencies = [
+    "fireside-agents",
+    "fireside-ioc",
+    "fireside-kernel",
+    "fireside-llm",
+    "fireside-samples",
+    "fireside-world",
+    "pydantic>=2.9.0",
+    "pydantic-monty>=1.6.0",
+]
+
+[tool.uv.sources]
+fireside-agents = { workspace = true }
+fireside-ioc = { workspace = true }
+fireside-kernel = { workspace = true }
+fireside-llm = { workspace = true }
+fireside-samples = { workspace = true }
+fireside-world = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"

@@ -1,17 +1,10 @@
-"""列类型（14-store.md §4.2）：时间存 ISO-8601 UTC 文本，结构化列存 JSON 文本但在 Python 侧是**有类型的对象**。
-
-- ``UtcDateTime``：``datetime``（aware UTC）↔ ``"2026-10-02T06:30:17.428897Z"``。
-  文本可直接比较排序，触发器也按文本比较。
-- ``JsonOf(T)``：任意 pydantic 可校验的类型（frozen dataclass、BaseModel、``tuple[str, ...]``、``list[X]``）
-  ↔ JSON 文本。
-  实体字段因此是 ``Mapped[Scene | None]`` 而不是 ``Mapped[dict]``——字典只在数据库那一侧存在。
-"""
+"""SQLite types for UTC timestamps, flags and typed JSON."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 from functools import lru_cache
-from typing import Any, Generic, TypeVar, override
+from typing import Any, Generic, TypeVar, cast, override
 
 from pydantic import TypeAdapter
 from sqlalchemy import Dialect, Integer, Text
@@ -29,7 +22,7 @@ def from_iso(value: str) -> datetime:
 
 
 class UtcDateTime(TypeDecorator[datetime]):
-    """aware UTC ``datetime`` ↔ ISO 文本（带 ``Z``）。naive 时间一律拒绝。"""
+    """Serialize aware timestamps in UTC."""
 
     impl = Text
     cache_ok = True
@@ -50,7 +43,7 @@ class UtcDateTime(TypeDecorator[datetime]):
 
 
 class IntBool(TypeDecorator[bool]):
-    """``bool`` ↔ INTEGER 0/1（schema 里的布尔列都是带 ``CHECK (x IN (0,1))`` 的整数）。"""
+    """Represent Boolean values as SQLite integers."""
 
     impl = Integer
     cache_ok = True
@@ -66,12 +59,12 @@ class IntBool(TypeDecorator[bool]):
 
 @lru_cache(maxsize=512)
 def _adapter(tp: object) -> TypeAdapter[Any]:
-    """``tp`` 是类型表达式（类、``X | None``、``tuple[str, ...]`` 等），Python 尚无 TypeForm，故用 ``object``。"""
-    return TypeAdapter(tp)
+    """Reuse the Pydantic adapter for each stored type."""
+    return TypeAdapter(cast(Any, tp))
 
 
 class JsonOf(TypeDecorator[T], Generic[T]):
-    """有类型的 JSON 列：写入时按 ``tp`` 序列化，读出时按 ``tp`` 校验还原。"""
+    """Validate JSON at the SQL to domain boundary."""
 
     impl = Text
     cache_ok = True

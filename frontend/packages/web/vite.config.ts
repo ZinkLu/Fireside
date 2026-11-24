@@ -3,9 +3,18 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [react()],
+  resolve: {
+    alias: {
+      "loro-crdt": "loro-crdt/browser",
+    },
+  },
+  optimizeDeps: {
+    exclude: ["loro-crdt", "loro-crdt/browser"],
+  },
+  build: { license: true },
   server: {
     proxy: {
-      // 后端 uvicorn 默认 :8000；前缀 /api/v1。ws：实时连接 /api/v1/ws 也走代理（Host 保持不变，同源校验照常通过）
+      // Proxy the API and its WebSocket endpoint to the local server on port 8000.
       "/api": { target: "http://127.0.0.1:8000", ws: true },
     },
   },

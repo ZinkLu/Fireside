@@ -1,4 +1,4 @@
-"""SQLite 单服务进程锁。锁文件保持原位，OS 在退出或崩溃时释放持有锁。"""
+"""Exclusive process lock for database writers."""
 
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ class DatabaseProcessLock:
             handle.close()
             raise PreconditionFailed(
                 ErrorCode.E_STORAGE_LOCKED,
-                "已有服务在使用这个数据库，请先关闭该服务",
+                "Another writer is using this database",
                 {"database": str(self.database)},
             ) from exc
         handle.seek(0)

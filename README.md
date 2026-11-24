@@ -1,116 +1,71 @@
 # Fireside
 
-*Take your seat, let the story simmer.*
-
-本地运行的叙事推演工作台，支持世界设定、角色演出、平行线、TRPG 游玩、素材和导入导出。
-
-## 文档与实现状态
-
-- [产品需求 v2.0](docs/fireside_prd.md)与[重构评审方案](design/40-delivery/07-product-refactor-plan.md)说明创作端优先、后端按需调整的目标与顺序，消费需求分开保留并后置，当前仅为评审文档；[v1.3 历史版](docs/fireside-prd-v1.3.md)和[原型与流程](docs/prototypes/README.md)保留原设计背景。已有本地作品、固定版本与独立取用的边界见[发布契约](design/30-contracts/05-publications.md)。
-- [模块设计](design/README.md)说明领域边界、契约与验收目标。
-- [实现状态与待办](design/40-delivery/06-implementation-audit.md)区分已落地能力、未完成项和已知问题。主要模块已存在，不等于全部设计验收完成。
-- [后端运行说明](backend/README.md)和[实现约定](backend/CONVENTIONS.md)说明当前配置、日志、存储与开发方式。
-
-## 当前功能
-
-- **书房与世界**：世界/剧本书架、搜索、示例安装、新故事向导；空白世界起草、人物和事物档案、设定、关系图、事件图和素材管理。
-- **创作与游玩**：席位与稿纸、推演/总结/定稿、历史幕、平行线、故事对照、诊断、角色视图、邀请与剧场。
-- **创作助手**：`/assistant` 独立对话页，`Cmd/Ctrl + Shift + K` 打开；按世界保存会话。查询模式只读，修改通过可编辑、逐项采纳的提案写入 Base Wiki；采纳时校验世界与提案版本。词条编辑保留就地辅助。
-- **导入与导出**：模组/规则书/小说资料导入与审阅；剧本与模组导出、素材 bundle、Markdown/HTML 和浏览器打印。PDF解析与导出可选依赖已接通，需相应原生库与字体。
-- **作品交付**：本地作品目录、固定公开阅读版本、发布／撤回与独立取用；原世界后续变化不改写已发布快照。
-- **模型与主题**：服务、模型、Agent 模板与角色配置、用量、图声生成；浅色/深色/跟随系统，数据库中的故事主题快照、模板与微调。
-
-世界页空白时默认进入「起草与提案」，已有实体时默认进入档案。小说导入保存章节与原文出处，支持失败块续跑。联网补充默认使用 Wikipedia；配置 `authoring.web_search.provider=brave` 和 `FIRESIDE_PROVIDER_BRAVE_KEY` 可启用 Brave，联网请求仅发送单独填写的搜索词。
-
-相关设计：[世界观构建](design/20-frontend/10-world-authoring.md)、[Authoring 后端](design/10-backend/21-authoring.md)、[故事主题](design/20-frontend/08-story-themes.md)、[事件图谱](design/20-frontend/10-event-graph.md)。
-
-## 仓库结构
-
-```text
-backend/
-  libs/          当前 Python uv workspace，23 个包
-  tests/         跨包、HTTP、架构与流程测试
-  packages/      旧 MVP，不参与当前 workspace、检查或测试
-frontend/
-  packages/
-    api-client/  HTTP/WebSocket、OpenAPI 生成类型及兼容封装
-    domain/      术语、领域纯函数与图布局
-    theme/       主题规格与令牌
-    ui/          共享组件
-    web/         React 应用
-  openapi.json   当前服务端契约快照
-design/         模块设计、契约、验收目标与实现状态
-docs/           产品需求、决策、原型与故事示例
-```
-
-后端采用异步 SQLAlchemy、Alembic、IoC 服务注入；配置为 Dynaconf + YAML + Pydantic。前端采用 React Router、TanStack Query，视图与会话状态由 React 外部 store 和 sessionStorage 管理。OpenAPI 生成类型与类型化客户端、契约漂移检查和 Playwright 浏览器回归已接入 CI。
+Fireside 是本地运行的跑团工具。作者准备规则、世界和模组，真人与 AI 可以担任 GM、玩家或独立 NPC。玩家可邀请朋友入座，中途换手、分队、暂停和导出回放。
 
 ## 快速开始
 
-在两个终端分别运行：
+开发环境需要 Python 3.12 或更高版本、uv、Node 与 pnpm。在仓库根目录启动离线服务与前端：
 
 ```bash
-cd backend
-uv sync
-FIRESIDE_MODEL=test uv run fireside serve --port 8000
+FIRESIDE_MODEL=test scripts/dev.sh
 ```
+
+打开终端显示的前端地址，在「跑团」安装示例并安排座位。真实试玩可在设置中配置模型服务，也可用 `FIRESIDE_MODEL=提供方:模型` 强制指定整桌模型。未设置覆盖时，各 AI 座位可独立选择模型。默认工作区为 `~/.fireside`，开发时可将 `FIRESIDE_HOME` 指向已创建的独立目录。密钥放在环境变量或本机权限为 0600 的 `secrets.yaml`。
+
+## 内容与创作
+
+安装任一随包冒险会同时安装 D&D SRD 5.2.1 的结算规则和可独立编辑的公共资料世界。《沉钟礼拜堂》引用其中的法术和装备，《春风亭·雪夜刀》采用同一套规则，人物绝技与兵器由模组定义。[规则 Markdown](backend/libs/fireside-samples/src/fireside_samples/rules/dnd5e-srd/) · [公共资料世界](backend/libs/fireside-samples/src/fireside_samples/worlds/dnd5e-srd/) · [两部冒险](backend/libs/fireside-samples/src/fireside_samples/play/)
+
+已有的随包冒险在服务启动时升级。保持出厂内容的模组沿用原 ID 并新增版本，改编过的草稿单独保留。公共资料世界按条目升级出厂属性，作者编辑过的条目保留。旧牌桌继续使用开局时的版本。
+
+5e 规则首页按桌上情境链接到检定、战斗、施法、交涉等裁定过程。公共资料条目的属性来自原文的数值栏、表格与效果描述。在仓库根目录运行 `backend/.venv/bin/python backend/scripts/prepare_srd_catalog.py` 可校验属性及模组引用，加上 `--write` 可在修改 SRD 素材后重新生成。
+
+SRD 原著由 Wizards of the Coast LLC 以 CC BY 4.0 授权。随包资料采用 your5e 整理的英文 Markdown，保留详细条目与表格。[社区 Markdown 固定版本](https://github.com/your5e/5e-srd-markdown/tree/f1f5060fd975aa2ffc3e4b336560ded479934d80/dnd/521/markdown) · [来源与改编说明](backend/libs/fireside-samples/src/fireside_samples/rules/dnd5e-srd/Credits.md) · [官方 SRD](https://www.dndbeyond.com/srd)
+
+| 对象 | 编辑及发布方式 |
+|---|---|
+| 文档 | 同一容器内名称唯一。类型、别名、公开简介、头像与结构化属性独立于正文。人物的公开简介用于选座，人物正文交给其扮演者。 |
+| 正文 | 编辑器通过 WebSocket 交换 Loro 更新。创作助手采纳、Markdown 导入与改名换链也经同一个正文服务更新 Loro 文档，生成 Markdown 投影并通知在线编辑器。链接可写成 `[[名称]]` 或 `[[名称\|显示文字]]`。 |
+| 规则 | `rule.md` 声明标识、类型和属性 Schema。核心总纲进入 GM 指令，完整篇章按需通过全文检索与路径读取。保存时生成或复用对应的内容快照，并更新活跃指针。 |
+| 世界 | 保存公共文档与可复用实体，可绑定一套规则以采用其文档类型。世界的每个固定版本保留当时的正文、属性、目录和署名。 |
+| 模组 | 可绑定故事世界与多个公共资料世界，默认继承故事世界的规则。作者可以从世界资料、正文链接、人物的装备和法术栏引用条目，或直接新建本场文档。每个引用记录来源版本和文档 ID，改写落在模组内，可查看原文及恢复。 |
+| 创作助手 | 阅读当前目录、文档属性、简介及正文，提出创建或修改文档、组织目录等改动。作者可修改提案、选择部分操作并采纳。并发编辑产生冲突时保留作者的现有内容。 |
+
+[内容模型与包格式](backend/libs/fireside-world/src/fireside_world/domain/) · [创作助手](backend/libs/fireside-authoring/src/fireside_authoring/) · [Markdown 往返验证](backend/libs/fireside-world/tests/test_module_markdown.py)
+
+## 牌桌与回放
+
+- **发布与携带。** 导出的模组 ZIP 含模组 Markdown、引用、改写、头像和固定的规则与世界资料，可在空白工作区导入开局。
+- **开局。** 游戏绑定冻结的模组版本与规则快照。开局目录只列入模组文档与已引用条目。真人和 AI GM 可按需检索绑定的世界，读取时优先使用本模组的改写。入座人物的属性复制为本局初始状态。AI GM 读取开场等文档并写下本局计划，每个座位保有可编辑的私人笔记。
+- **推进。** 默认手动继续。GM 可以一次点名多位 AI，按序收齐发言。真人请掷时等待点击，AI 请掷由程序当场代掷。桌上成员可启用自动推进，服务重启后回到手动模式。
+- **裁定。** 真人与 AI GM 共享同一组领域动作。独立工具负责查文档、查规则、掷骰、请掷、确定性计算、状态更新、透露线索、私信、路人发言与转场。骰式可写为 `2d20kh1+3`，比较符与目标值分开填写。暗骰只向场景公告掷骰动作，真实结果留给 GM。
+- **视角。** 每条事件带序号与受众。场景事件按发生时的组员确定可见范围，换组后仍保留原有知识边界。私信仅对收件座位与 GM 可见。场外讨论有独立区域，暂停时也能聊天。
+- **接管。** 一个座位同时只有一个控制者。房主可以旁观和继续，接管 GM 后获得主持操作权。AI 续场从自己的持久化原生消息和可见事件游标恢复，模型上下文接近上限时按角色压缩。
+- **成本。** 模型网关记录请求及输入、输出、缓存读取量与估算费用。核算缓存时把缓存读取的输入量除以总输入量。首次请求、备团与各座位的后续轮次可分别检查。
+
+回放可导出公开、单座位或房主视角。以下命令可在运行着服务的工作区执行：
 
 ```bash
-cd frontend
-pnpm install
-pnpm dev
+fireside --home /path/to/workspace game export GAME_ID --view public --out public.json
+fireside --home /path/to/workspace module export VERSION_ID --out module.zip
+fireside --home /path/to/workspace media check
+fireside --home /path/to/workspace doctor
 ```
 
-打开 `http://localhost:5173`，从书房安装示例世界「灰港」，或新建世界和故事。`test` 模型返回确定性占位内容，用于体验和检查流程；正式创作在设置中配置文字模型。
+[运行状态机与工具](backend/libs/fireside-play/src/fireside_play/) · [模型网关](backend/libs/fireside-llm/src/fireside_llm/) · [前端牌桌](frontend/packages/web/src/features/table/)
 
-OpenRouter 可共用一把密钥生成图片和中文人声；模型选择、语音输入及费用估算规则见[后端接入说明](backend/README.md#openrouter-中文语音)。当前已验证功能与未完成的长程质量项见[当前状态与剩余待办](design/40-delivery/06-implementation-audit.md)。
+## 开发约定与检查
 
-源码开发使用上述两个进程。发行构建会将前端嵌入 `fireside-server` wheel，安装后用 `fireside serve --open` 即可运行完整界面，支持子路由刷新。在仓库根执行：
+后端是 uv workspace。领域包通过 Protocol 访问存储，`store` 提供仓储与 SQLite 版本迁移，`server` 组合依赖并提供 FastAPI 和 WebSocket。模型调用在写事务外执行。前端采用 pnpm workspace 与 `app → pages → widgets → features → entities → shared` 分层。产品、设计样稿与本地数据分别位于 `web`、`design` 与 `mock`。开发用标识、提示词、错误文字和常量使用英文，中文界面文案及其映射属于前端，作者的作品保留原文。
 
-```bash
-scripts/build_release.sh --out /tmp/fireside-wheels
-scripts/smoke_release.sh --wheels /tmp/fireside-wheels
-uv pip install --find-links /tmp/fireside-wheels fireside==0.2.0
-fireside serve --open
-```
+| 范围 | 命令 |
+|---|---|
+| 后端 | 根目录运行 `scripts/check_backend.sh`，在 `backend/` 运行 `.venv/bin/pytest -q` |
+| 前端 | 在 `frontend/` 运行 `pnpm typecheck`、`pnpm lint`、`pnpm test`、`pnpm build` |
+| API | 在 `frontend/` 运行 `pnpm gen:api`，提交生成契约并运行 `pnpm check:api` |
+| 浏览器 | 在 `frontend/` 运行 `pnpm test:e2e` |
+| 发行 | `scripts/build_release.sh --out DIRECTORY`，再运行 `scripts/smoke_release.sh --wheels DIRECTORY` |
 
-构建要求已安装 uv、pnpm 和前端依赖。构建与安装冒烟使用隔离临时目录；`--out` 指定保留的发行产物。也可用 `FIRESIDE_SERVER__STATIC_DIR` 指定自有静态目录。
+事件权限、局内状态、版本不可变、网关记账、幂等提交、界面词表和包内隐私分别由相应测试维护。日常开发从本页、源码与随包样例进入。指定的本机截图、回放和实验记录可保存在 Git 忽略的 `.data/`。
 
-可选安装 `fireside[pdf-import]` 并设置 `policy.import_allow_pdf: true` 后导入含文字的 PDF；扫描件需要先提取文字。`fireside[pdf]` 为 WeasyPrint 导出依赖，还需原生 Pango 与可显示中文的字体，见[官方安装说明](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html)。macOS 已有 Homebrew 原生库时可用 `DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib` 指定实际库目录。
-
-`fireside db backup --with-blobs --out /tmp/fireside-workspace.zip` 备份数据库、原素材、导入/导出产物与固定作品版本；`fireside db restore /tmp/fireside-workspace.zip --yes` 先验证完整性并备份当前数据后恢复。恢复保留目标安装的配置和密钥。同一数据库的第二个服务或恢复进程会被拒绝。
-
-数据和配置位置由 `FIRESIDE_HOME` 控制。邀请入口为 `/join/:token`，访客身份按标签页保存并锁定受邀席位。
-
-## 检查
-
-```bash
-cd backend
-uv run pytest -q
-uv run ruff check libs
-```
-
-```bash
-cd frontend
-pnpm typecheck
-pnpm lint
-pnpm build
-```
-
-后端类型检查在仓库根目录运行 `prek run pyrefly-backend --all-files`，由钩子向 Pyrefly 传入具体源文件；裸项目模式可能把 uv editable 源码排除，不能作为全量检查依据。
-
-前端已有回归测试在仓库根目录运行：
-
-```bash
-node --test $(rg --files frontend/packages -g '*.test.mjs')
-```
-
-`.github/workflows/verify.yml` 在 push / PR 执行后端测试、显式源文件类型检查、前端检查、生成契约漂移、桌面与移动浏览器流程以及发行包安装验证。运行浏览器检查前执行 `pnpm exec playwright install chromium`，之后 `pnpm test:e2e`；全部临时产物写入系统临时目录，可用 `FIRESIDE_TEST_ROOT` 指定仓库外路径。覆盖范围与外部环境验收见[验证矩阵](design/40-delivery/03-verification-matrix.md)。
-
-## 架构原则
-
-1. 不可见的信息不进入角色上下文。
-2. 角色记忆与事件持久化，运行时 Agent 每回合构造。
-3. 编剧与 TRPG 通过权限矩阵配置，不分成两套业务实现。
-4. 叙事资产为 fact 与 event，素材是附件。
-5. 设定归属按出处决定，费用由统一网关记账。
+[架构门禁](backend/tests/test_architecture.py) · [前端词表](frontend/packages/web/src/shared/i18n/glossary.json) · [数据库迁移](backend/libs/fireside-store/src/fireside_store/schema/versions/)

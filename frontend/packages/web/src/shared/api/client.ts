@@ -1,29 +1,26 @@
-import { createClient, type FiresideClient, type Me } from "@fireside/api-client";
+import { createClient, type FiresideClient } from "@fireside/api-client";
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { mediaCache } from "./mediaCache";
 
 const base = (import.meta.env.VITE_API_BASE as string | undefined) ?? "/api/v1";
-const GUEST_KEY = "fireside.guest-session.v1";
+const GUEST_KEY = "fireside.guest-session.v2";
+const OWNER_KEY = "fireside.owner-passphrase.v1";
 
+/** A guest identity belongs to one seat in one game and is stored in its browser tab. */
 export interface GuestSession {
   token: string;
   principalId: string;
+  gameId: string;
   seatId: string;
-  channelId: string | null;
-  entityId: string | null;
   displayName: string;
-  expiresAt: string;
 }
-export type GuestIdentity = Me;
 
 function loadGuestSession(): GuestSession | null {
   try {
     const value: unknown = JSON.parse(sessionStorage.getItem(GUEST_KEY) ?? "null");
     if (!value || typeof value !== "object") return null;
     const item = value as Partial<GuestSession>;
-    if (typeof item.token !== "string" || !item.token || typeof item.principalId !== "string" || typeof item.seatId !== "string" || !item.seatId || typeof item.displayName !== "string" || typeof item.expiresAt !== "string") return null;
-    if (item.channelId !== null && typeof item.channelId !== "string") return null;
-    if (item.entityId !== null && typeof item.entityId !== "string") return null;
+    if (![item.token, item.principalId, item.gameId, item.seatId, item.displayName].every((field) => typeof field === "string" && field)) return null;
     return item as GuestSession;
   } catch {
     return null;
@@ -41,28 +38,44 @@ export function useGuestSession() {
   return useSyncExternalStore(subscribeGuestSession, readGuestSession);
 }
 
-/** Probe before consuming a one-use invitation; never fall back to an author identity. */
-export function ensureGuestStorage() {
-  const probe = `${GUEST_KEY}.probe`;
-  try {
-    sessionStorage.setItem(probe, "ready");
-    sessionStorage.removeItem(probe);
-  } catch {
-    throw new Error("这个浏览器暂时无法保存访客身份，请允许站点存储后再接受邀请。");
-  }
-}
 export function saveGuestSession(next: GuestSession) {
   mediaCache.clear();
   sessionStorage.setItem(GUEST_KEY, JSON.stringify(next));
   guestSession = next;
   guestListeners.forEach((listener) => { listener(); });
 }
-
-export function clientForView(asSeat?: string, guest = readGuestSession()): FiresideClient {
-  return createClient({ baseUrl: base, token: guest?.token, asSeat: guest?.seatId ?? asSeat });
+/** Authenticate the owner when the server requires FIRESIDE_TOKEN. */
+function loadOwnerPassphrase(): string | null {
+  try {
+    const raw = localStorage.getItem(OWNER_KEY);
+    return raw && raw.length > 0 ? raw : null;
+  } catch {
+    return null;
+  }
+}
+let ownerPassphrase = loadOwnerPassphrase();
+const ownerListeners = new Set<() => void>();
+export const readOwnerPassphrase = () => ownerPassphrase;
+export function saveOwnerPassphrase(value: string) {
+  const next = value.trim() || null;
+  try {
+    if (next) localStorage.setItem(OWNER_KEY, next);
+    else localStorage.removeItem(OWNER_KEY);
+  } catch {
+    // 存储不可用时仍在本页生效。
+  }
+  ownerPassphrase = next;
+  ownerListeners.forEach((listener) => { listener(); });
+}
+export function useOwnerPassphrase() {
+  return useSyncExternalStore((listener) => { ownerListeners.add(listener); return () => { ownerListeners.delete(listener); }; }, readOwnerPassphrase);
 }
 
-/** The historical name is retained; every request resolves the current tab's identity. */
+export function clientForView(guest = readGuestSession()): FiresideClient {
+  return createClient({ baseUrl: base, token: guest?.token ?? ownerPassphrase ?? undefined });
+}
+
+/** Every request resolves the current tab's identity. */
 export const authorClient: FiresideClient = {
   get typed() { return clientForView().typed; },
   get options() { return clientForView().options; },
@@ -75,7 +88,6 @@ export const authorClient: FiresideClient = {
   blob: (path, init) => clientForView().blob(path, init),
   url: (path, query) => clientForView().url(path, query),
   authHeaders: () => clientForView().authHeaders(),
-  withAsSeat: (asSeat) => clientForView(asSeat),
 };
 
 export const ClientContext = createContext<FiresideClient>(authorClient);

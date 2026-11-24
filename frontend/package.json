@@ -4,9 +4,12 @@
   "version": "0.0.0",
   "scripts": {
     "dev": "pnpm --filter web dev",
+    "dev:design": "pnpm --filter @fireside/design dev",
     "build": "pnpm -r build",
+    "build:design": "pnpm --filter @fireside/design build",
     "typecheck": "pnpm -r typecheck",
     "preview": "pnpm --filter web preview",
+    "preview:design": "pnpm --filter @fireside/design preview",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "gen:api": "bash ../backend/scripts/export_contract.sh && node scripts/generate-api.mjs",

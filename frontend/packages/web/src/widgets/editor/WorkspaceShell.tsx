@@ -1,0 +1,307 @@
+import type { RuleDocumentSchema, TreeNode } from "@fireside/api-client";
+import { Button, Dialog, FileTree, Icon, Menu, QuickOpen, type FileTreeDrop, type FileTreeNode, type MenuItem, type QuickOpenItem } from "@fireside/ui";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Link } from "react-router";
+import { AuthoringDrawerBody } from "../../features/authoring/AuthoringProvider";
+import { useAuthoringHost } from "../../features/authoring/context";
+import { ancestorsOf, descendantsOf, docIconFor, folderPathOf, toFileTreeNodes, type WorkspaceDocSummary } from "../../entities/wiki/editorTypes";
+import "./workspace-editor.css";
+
+export interface WorkspaceShellProps {
+  /** Sidebar title */
+  title: string;
+  /** Back link */
+  backTo: string;
+  backLabel: string;
+  /** Title menu actions */
+  menuLabel: string;
+  menuItems: readonly MenuItem[];
+  /** Primary toolbar action */
+  primaryAction?: ReactNode;
+  /** Sidebar status text */
+  footer?: ReactNode;
+  treeLabel: string;
+  schema: RuleDocumentSchema;
+  tree: readonly TreeNode[];
+  docs: readonly WorkspaceDocSummary[];
+  dirtyIds?: ReadonlySet<string>;
+  openDocId: string | null;
+  onOpenDoc: (id: string) => void;
+  onMoveNode: (id: string, to: FileTreeDrop) => void;
+  onCreateFile: (parentId: string | null) => Promise<string | null> | string | null;
+  onCreateFolder: (parentId: string | null) => string;
+  onRenameNode: (id: string, name: string) => void;
+  deleting: boolean;
+  onDeleteNode: (id: string, descendantIds: readonly string[]) => void;
+  /** Document open in the editor */
+  children: ReactNode;
+}
+
+/** Shared document workspace with file tree, editor and optional assistant. */
+export function WorkspaceShell({
+  title,
+  backTo,
+  backLabel,
+  menuLabel,
+  menuItems,
+  primaryAction,
+  footer,
+  treeLabel,
+  schema,
+  tree,
+  docs,
+  dirtyIds,
+  openDocId,
+  onOpenDoc,
+  onMoveNode,
+  onCreateFile,
+  onCreateFolder,
+  onRenameNode,
+  deleting,
+  onDeleteNode,
+  children,
+}: WorkspaceShellProps) {
+  const host = useAuthoringHost();
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(openDocId);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => {
+    const initial = new Set<string>();
+    for (const node of tree) {
+      if (node.kind === "folder" && node.parent_id === null) initial.add(node.id);
+    }
+    return initial;
+  });
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  // Register the workspace as an assistant host for the toolbar and keyboard shortcut.
+  useEffect(() => host.registerHost({
+    onOpen: () => { setAssistantOpen(true); },
+    onClose: () => { setAssistantOpen(false); },
+  }), [host]);
+
+  useEffect(() => {
+    host.setHostState({ drawerOpen: assistantOpen, assistantVisible: assistantOpen });
+  }, [host, assistantOpen]);
+
+  // Search files and document text with Ctrl+K or Ctrl+P.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      const key = event.key.toLowerCase();
+      if (key !== "k" && key !== "p") return;
+      event.preventDefault();
+      setPaletteOpen(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("keydown", onKey); };
+  }, []);
+
+  const docsById = useMemo(() => new Map(docs.map((doc) => [doc.id, doc])), [docs]);
+  const nodesById = useMemo(() => new Map(tree.map((node) => [node.id, node])), [tree]);
+  const fileTreeNodes = useMemo(() => toFileTreeNodes(tree, docsById, schema, dirtyIds), [tree, docsById, schema, dirtyIds]);
+
+  const effectiveSelectedId = selectedId && nodesById.has(selectedId) ? selectedId : openDocId;
+
+  const expand = (...ids: (string | null | undefined)[]) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) if (id) next.add(id);
+      return next;
+    });
+  };
+
+  // Expand the ancestor folders of the selected document.
+  const openAndReveal = (id: string) => {
+    setSelectedId(id);
+    onOpenDoc(id);
+    expand(...ancestorsOf(tree, id));
+  };
+
+  const targetFolder = (): string | null => {
+    const current = effectiveSelectedId ? nodesById.get(effectiveSelectedId) : undefined;
+    if (!current) return null;
+    return current.kind === "folder" ? current.id : (current.parent_id ?? null);
+  };
+
+  const handleCreateFile = async (parentId: string | null = targetFolder()) => {
+    expand(parentId);
+    const createdId = await onCreateFile(parentId);
+    if (createdId) {
+      setSelectedId(createdId);
+      setRenamingId(createdId);
+    }
+  };
+
+  const handleCreateFolder = (parentId: string | null = targetFolder()) => {
+    const folderId = onCreateFolder(parentId);
+    expand(parentId, folderId);
+    setSelectedId(folderId);
+    setRenamingId(folderId);
+  };
+
+  const askDelete = (id: string) => {
+    const kids = descendantsOf(tree, id);
+    if (kids.length > 0) setDeletingId(id);
+    else onDeleteNode(id, []);
+  };
+
+  const rowActions = (node: FileTreeNode): MenuItem[] => [
+    ...(node.kind === "folder" ? [
+      { key: "file", label: "新建文档", onSelect: () => { void handleCreateFile(node.id); } },
+      { key: "folder", label: "新建文件夹", onSelect: () => { handleCreateFolder(node.id); } },
+    ] : []),
+    { key: "rename", label: "重命名", onSelect: () => { setRenamingId(node.id); } },
+    { key: "delete", label: "删除", danger: true, onSelect: () => { askDelete(node.id); } },
+  ];
+
+  const quickOpenItems = useMemo<QuickOpenItem[]>(() => {
+    const itemOf = (doc: WorkspaceDocSummary, group: string, detail: string): QuickOpenItem => ({
+      id: doc.id,
+      label: doc.name || "未命名",
+      icon: docIconFor(doc, schema),
+      group,
+      detail,
+    });
+    const q = query.trim().toLowerCase();
+    if (!q) return docs.map((doc) => itemOf(doc, "文件", folderPathOf(tree, doc.id)));
+    const byName = docs.filter((doc) => doc.name.toLowerCase().includes(q));
+    const byBody = docs.filter((doc) => !byName.includes(doc)).flatMap((doc) => {
+      const text = [...doc.properties.map((p) => `${p.key} ${p.value}`), doc.body].join(" ");
+      const plain = text.replace(/[#*>\x60]/g, "").replace(/\s+/g, " ");
+      const at = plain.toLowerCase().indexOf(q);
+      return at < 0 ? [] : [itemOf(doc, "正文", `${at > 14 ? "…" : ""}${plain.slice(Math.max(0, at - 14), at + q.length + 26)}…`)];
+    });
+    return [...byName.map((doc) => itemOf(doc, "文件", folderPathOf(tree, doc.id))), ...byBody];
+  }, [docs, tree, query, schema]);
+
+  const deletingNode = deletingId ? nodesById.get(deletingId) : undefined;
+  const deletingKids = deletingId ? descendantsOf(tree, deletingId) : [];
+  const deletingTitle = deletingNode?.kind === "folder"
+    ? deletingNode.name
+    : (docsById.get(deletingId ?? "")?.name ?? "");
+
+  return (
+    <div className={assistantOpen ? "ed-work has-assistant" : "ed-work"}>
+      <aside className="ed-files" inert={deleting} aria-label={treeLabel}>
+        <div className="ed-files-head">
+          <div className="ed-files-row">
+            <Link className="ed-back-link" to={backTo} aria-label={backLabel} title={backLabel}>
+              <Icon name="back" size={15} />
+            </Link>
+            <Menu label={menuLabel} className="ed-module-menu" items={[...menuItems]}>
+              <span className="ed-module-title" title={title}>{title}</span>
+              <Icon name="chevron" size={14} />
+            </Menu>
+            {primaryAction}
+          </div>
+          <div className="ed-files-row">
+            <Button variant="ghost" size="sm" className="ed-search" onClick={() => { setPaletteOpen(true); }}>
+              <Icon name="search" size={16} />
+              <span>搜索</span>
+              <kbd className="fs-kbd">Ctrl K</kbd>
+            </Button>
+            <Button variant="ghost" size="sm" icon aria-label="新建文档" title="新建文档" onClick={() => { void handleCreateFile(); }}>
+              <Icon name="file-new" size={16} />
+            </Button>
+            <Button variant="ghost" size="sm" icon aria-label="新建文件夹" title="新建文件夹" onClick={() => { handleCreateFolder(); }}>
+              <Icon name="new-folder" size={16} />
+            </Button>
+          </div>
+        </div>
+
+        <div className="ed-files-scroll">
+          <FileTree
+            label={treeLabel}
+            nodes={fileTreeNodes}
+            selectedId={effectiveSelectedId}
+            expanded={expanded}
+            onSelect={(id) => {
+              setSelectedId(id);
+              if (nodesById.get(id)?.kind === "file") onOpenDoc(id);
+            }}
+            onToggle={(id) => {
+              setExpanded((prev) => {
+                const next = new Set(prev);
+                if (next.has(id)) next.delete(id);
+                else next.add(id);
+                return next;
+              });
+            }}
+            onMove={(id, to) => {
+              expand(to.parentId);
+              onMoveNode(id, to);
+            }}
+            renamingId={renamingId}
+            onStartRename={setRenamingId}
+            onRename={(id, nextName) => {
+              setRenamingId(null);
+              if (nextName?.trim()) onRenameNode(id, nextName.trim());
+            }}
+            actions={rowActions}
+            emptyText="还没有文档"
+          />
+        </div>
+
+        {footer ? <footer className="ed-files-foot">{footer}</footer> : null}
+      </aside>
+
+      <main className="ed-main" aria-label="文档">
+        {children}
+      </main>
+
+      {assistantOpen ? (
+        <aside className="ed-assistant" aria-label="创作助手">
+          <div className="ed-assistant-head">
+            <h2>创作助手</h2>
+            <Button variant="ghost" size="sm" icon aria-label="收起创作助手" onClick={() => { setAssistantOpen(false); }}>
+              <Icon name="close" size={16} />
+            </Button>
+          </div>
+          <div className="ed-assistant-body">
+            <AuthoringDrawerBody />
+          </div>
+        </aside>
+      ) : null}
+
+      <QuickOpen
+        open={paletteOpen}
+        onClose={() => { setPaletteOpen(false); setQuery(""); }}
+        label="搜索文件和正文"
+        placeholder="搜索文件和正文"
+        query={query}
+        onQueryChange={setQuery}
+        items={quickOpenItems}
+        onPick={(id) => {
+          openAndReveal(id);
+          setPaletteOpen(false);
+          setQuery("");
+        }}
+      />
+
+      <Dialog
+        open={Boolean(deletingNode)}
+        title={`删除「${deletingTitle}」和里面的 ${String(deletingKids.length)} 项？`}
+        onClose={() => { setDeletingId(null); }}
+        footer={
+          <>
+            <Button onClick={() => { setDeletingId(null); }}>取消</Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                if (deletingId) onDeleteNode(deletingId, deletingKids.map((item) => item.id));
+                setDeletingId(null);
+              }}
+            >
+              删除
+            </Button>
+          </>
+        }
+      >
+        <p>文件夹里的所有子文件夹与文档都会一起删除。</p>
+      </Dialog>
+    </div>
+  );
+}

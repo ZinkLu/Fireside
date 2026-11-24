@@ -1,4 +1,4 @@
-"""真实 HTTP 检索适配边界：无网络副作用、凭据和来源验证。"""
+"""Search provider credentials, HTTP requests and returned sources."""
 
 import httpx
 import pytest
@@ -17,17 +17,17 @@ async def test_wikipedia_returns_real_safe_sources_and_only_sends_query():
             200,
             json={
                 "query": {
-                    "search": [{"title": "天空之城", "snippet": "<span class=searchmatch>天空</span> &amp; 城市"}]
+                    "search": [{"title": "City in the Sky", "snippet": "<span class=searchmatch>Sky</span> &amp; City"}]
                 }
             },
         )
 
     search = HttpWebSearch(WebSearchConfig(), InMemorySecretsStore(), transport=httpx.MockTransport(handle))
-    result = await search.search("天空之城")
+    result = await search.search("City in the Sky")
     assert len(result) == 1 and result[0].kind == "web"
     assert result[0].url.startswith("https://zh.wikipedia.org/wiki/")
-    assert result[0].excerpt == "天空 & 城市"
-    assert seen[0].url.params["srsearch"] == "天空之城"
+    assert result[0].excerpt == "Sky & City"
+    assert seen[0].url.params["srsearch"] == "City in the Sky"
     assert seen[0].content == b""
     assert "X-Subscription-Token" not in seen[0].headers
 
@@ -41,10 +41,14 @@ async def test_brave_secret_only_goes_to_fixed_provider_and_duplicates_filtered(
             json={
                 "web": {
                     "results": [
-                        {"title": "资料", "url": "https://example.com/source", "description": "设定说明"},
-                        {"title": "重复", "url": "https://example.com/source", "description": "重复设定"},
-                        {"title": "危险链接", "url": "javascript:alert(1)", "description": "无效"},
-                        {"title": "凭据链接", "url": "https://secret@example.com/source", "description": "无效"},
+                        {"title": "Reference", "url": "https://example.com/source", "description": "Setting details"},
+                        {"title": "Duplicate", "url": "https://example.com/source", "description": "Duplicate setting"},
+                        {"title": "Unsafe link", "url": "javascript:alert(1)", "description": "Invalid"},
+                        {
+                            "title": "Credentialed link",
+                            "url": "https://secret@example.com/source",
+                            "description": "Invalid",
+                        },
                     ]
                 }
             },
@@ -55,7 +59,7 @@ async def test_brave_secret_only_goes_to_fixed_provider_and_duplicates_filtered(
         InMemorySecretsStore({"brave": "test-search-key"}),
         transport=httpx.MockTransport(handle),
     )
-    result = await search.search("历史城市")
+    result = await search.search("Historic cities")
     assert len(result) == 1 and result[0].url == "https://example.com/source"
 
 
@@ -64,7 +68,7 @@ async def test_unavailable_search_does_not_fabricate_sources(config):
     search = HttpWebSearch(config, InMemorySecretsStore())
     assert not search.capabilities().available
     with pytest.raises(DomainError):
-        await search.search("世界名称")
+        await search.search("World name")
 
 
 @pytest.mark.parametrize("query", ["", " ", "x" * 301])
@@ -81,7 +85,7 @@ async def test_empty_or_malformed_search_is_explicit_failure(payload):
         transport=httpx.MockTransport(lambda req: httpx.Response(200, json=payload)),
     )
     with pytest.raises(DomainError):
-        await search.search("不存在的世界")
+        await search.search("Unknown world")
 
 
 async def test_network_failure_and_oversized_response_fail_cleanly():
@@ -94,4 +98,4 @@ async def test_network_failure_and_oversized_response_fail_cleanly():
             WebSearchConfig(), InMemorySecretsStore(), transport=httpx.MockTransport(lambda req: response)
         )
         with pytest.raises(ProviderError):
-            await search.search("资料")
+            await search.search("Reference")

@@ -1,16 +1,4 @@
-"""配置加载：Dynaconf + 多个 YAML 文件 + Pydantic 模型。
-
-分层（后者覆盖前者，嵌套字典按键合并）：
-
-1. 各 Pydantic 模型字段的缺省值；
-2. YAML 文件，按给定顺序依次合并：
-   - 显式传入 ``paths``，或环境变量 ``FIRESIDE_CONFIG``（以 ``,`` 或 ``os.pathsep`` 分隔）；
-   - 否则：``$FIRESIDE_HOME/config.yaml`` → ``$FIRESIDE_HOME/config.d/*.yaml`` → ``./config/*.yaml``；
-   - 目录内的 ``*.yaml`` / ``*.yml`` 按文件名排序（例如 ``00-base.yaml`` < ``10-local.yaml``）；
-3. 环境变量 ``FIRESIDE_<SECTION>__<KEY>``（双下划线表示嵌套，如 ``FIRESIDE_SERVER__PORT=9000``）。
-
-各包在自己的 ``config.py`` 里定义本包配置段的 Pydantic 模型；根模型由组合根（server）汇总。
-"""
+"""Layered YAML and environment configuration."""
 
 from __future__ import annotations
 
@@ -32,12 +20,12 @@ ENVVAR_PREFIX = "FIRESIDE"
 M = TypeVar("M", bound=BaseModel)
 
 _YAML_SUFFIXES = (".yaml", ".yml")
-# Dynaconf 会把构造参数也放进 to_dict()，这些不是业务配置
+# Dynaconf exposes its constructor options alongside application settings.
 _DYNACONF_OPTION_KEYS = frozenset({"load_dotenv", "environments", "merge_enabled", "envvar_prefix", "settings_files"})
 
 
 def fireside_home(home: str | Path | None = None) -> Path:
-    """数据目录：显式参数 > ``$FIRESIDE_HOME`` > ``~/.fireside``。"""
+    """Locate the application's data directory."""
     if home is not None:
         return Path(home).expanduser()
     env = os.environ.get("FIRESIDE_HOME")
@@ -56,7 +44,7 @@ def _expand(path: Path) -> list[Path]:
 
 
 def collect_config_files(paths: Sequence[str | Path] | None = None, *, home: str | Path | None = None) -> list[Path]:
-    """确定参与合并的 YAML 文件列表（顺序即覆盖顺序）。"""
+    """Collect configuration files in precedence order."""
     if paths is None:
         env = os.environ.get(f"{ENVVAR_PREFIX}_CONFIG")
         if env:
@@ -76,13 +64,35 @@ def collect_config_files(paths: Sequence[str | Path] | None = None, *, home: str
     return files
 
 
+def _parse_error_location(exc: BaseException) -> dict[str, object]:
+    """Extract the error position without including configuration values."""
+    seen: set[int] = set()
+    cur: BaseException | None = exc
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        mark = getattr(cur, "problem_mark", None) or getattr(cur, "context_mark", None)
+        if mark is not None:
+            loc: dict[str, object] = {}
+            if getattr(mark, "name", None):
+                loc["file"] = mark.name
+            line = getattr(mark, "line", None)
+            if line is not None:
+                loc["line"] = line + 1
+            column = getattr(mark, "column", None)
+            if column is not None:
+                loc["column"] = column + 1
+            return loc
+        cur = cur.__cause__ or cur.__context__
+    return {}
+
+
 def load_config_dict(
     paths: Sequence[str | Path] | None = None,
     *,
     home: str | Path | None = None,
     envvar_prefix: str = ENVVAR_PREFIX,
 ) -> dict[str, Any]:
-    """用 Dynaconf 合并 YAML 与环境变量，返回小写顶层键的字典。"""
+    """Merge the configuration sources into plain data."""
     files = collect_config_files(paths, home=home)
     logger.info("loading configuration from %s", [str(f) for f in files] or "env vars and defaults only")
     try:
@@ -94,9 +104,14 @@ def load_config_dict(
             load_dotenv=False,
         )
         raw = conf.to_dict()
-    except Exception as exc:  # noqa: BLE001 - 语法错误等统一转成 E_VALIDATION，便于 doctor 定位
-        logger.exception("configuration files could not be parsed")
-        raise ValidationError(f"配置文件无法解析：{exc}", {"files": [str(f) for f in files]}) from exc
+    except Exception as exc:  # noqa: BLE001 - Expose parse errors as validation errors in diagnostics.
+        # YAML exceptions may include entire source lines containing credentials.
+        location = _parse_error_location(exc)
+        logger.error("configuration files could not be parsed (%s) %s", type(exc).__name__, location)
+        raise ValidationError(
+            "Invalid YAML syntax. See details for the location.",
+            {"files": [str(f) for f in files], **location},
+        ) from exc
     data = {str(k).lower(): _lower_env_keys(v) for k, v in raw.items() if str(k).lower() not in _DYNACONF_OPTION_KEYS}
     logger.debug("configuration sections loaded: %s", sorted(data))
     return data
@@ -109,7 +124,7 @@ def load_config(
     home: str | Path | None = None,
     overrides: dict[str, Any] | None = None,
 ) -> M:
-    """加载并校验为 ``model``。``overrides`` 在最后深度合并（测试与 CLI 参数用）。"""
+    """Validate the merged configuration against the requested schema."""
     data = load_config_dict(paths, home=home)
     if overrides:
         data = deep_merge(data, overrides)
@@ -118,7 +133,7 @@ def load_config(
     except PydanticValidationError as exc:
         errors = [{"key": ".".join(str(x) for x in e["loc"]), "message": e["msg"]} for e in exc.errors()]
         logger.error("configuration validation failed: %s", errors)
-        raise ValidationError("配置不合法", {"errors": errors}) from exc
+        raise ValidationError("Invalid configuration", {"errors": errors}) from exc
     logger.info("configuration validated as %s", model.__name__)
     return cfg
 
@@ -128,7 +143,7 @@ def _lower_env_keys(value: dict[str, Any]) -> dict[str, Any]: ...
 @overload
 def _lower_env_keys(value: object) -> object: ...
 def _lower_env_keys(value: object) -> object:
-    """环境变量引入的新嵌套键会是全大写（如 FIRESIDE_SERVER__DEBUG → DEBUG）；配置键约定小写。"""
+    """Normalize environment-derived mapping keys."""
     if isinstance(value, dict):
         out: dict[str, Any] = {}
         for k, v in value.items():

@@ -1,9 +1,9 @@
-// 实时连接：一个标签页一条 WebSocket，多路复用全部订阅（30-contracts/02-realtime.md，20-frontend/02 §4.3）。
-// 按需连接；第一条消息认证；断线退避重连（1s,2s,4s…≤30s，±20% 抖动），重连后每个订阅带最后收到的帧 id 续传，
-// 补不齐时服务端回 resync；心跳看门狗；认证失败、来源不被允许、协议错误（4401/4403/4400）不重连。
+// Multiplex subscriptions in this tab over a single authenticated WebSocket.
+// Reconnect with exponential backoff and a cursor for each subscription.
+// The server requests a resync when its replay buffer cannot cover the gap.
 import { ApiError } from "./errors";
 import type { components } from "./generated";
-import type { ChannelId, SeatId, StreamEvent, WorldId, WorldStreamEvent } from "./types";
+import type { GameFrame, GameId, WorldFrame, WorldId } from "./types";
 
 type Schemas = components["schemas"];
 export type RealtimeTopic = Schemas["RealtimeTopic"];
@@ -16,7 +16,7 @@ export type ConnectionState = "idle" | "connecting" | "open" | "reconnecting" | 
 export type SubscriptionState = "connecting" | "open" | "reconnecting" | "closed";
 export interface StateInfo { attempt: number; gapMs?: number; error?: ApiError }
 
-/** 订阅收到的一条：服务端事件帧（``data.id`` 补上帧 id，供去重），或游标失效时合成的 ``stream.resync``。 */
+/** A server frame with its ID for deduplication, or a synthetic stream.resync. */
 export interface RealtimeDelivery {
   type: string;
   id?: string;
@@ -32,10 +32,10 @@ export interface Subscription {
 
 export interface Realtime {
   readonly state: ConnectionState;
-  /** 服务端进程标识：变了说明续传缓冲已清空。 */
+  /** A new server process ID invalidates the resumption buffer. */
   readonly bootId?: string;
-  subscribe(topic: RealtimeTopic, opts: { asSeat?: string; cursor?: string }, handler: (e: RealtimeDelivery) => void): Subscription;
-  /** 让创作助手回复：等到 accepted 或 error；未确认前断线，重连后自动重发（同一个 reply_id 不会重复生成）。 */
+  subscribe(topic: RealtimeTopic, opts: { cursor?: string }, handler: (e: RealtimeDelivery) => void): Subscription;
+  /** Retry unacknowledged sends with the same reply ID. The server deduplicates them. */
   sendReply(message: RealtimeAuthoringSend): Promise<RealtimeAccepted>;
   cancelReply(replyId: string): void;
   onState(cb: (s: ConnectionState) => void): () => void;
@@ -43,7 +43,7 @@ export interface Realtime {
 }
 
 export interface RealtimeOptions {
-  /** ws(s)://…/api/v1/ws；用 ``realtimeUrl`` 从 REST 的 baseUrl 推出。 */
+  /** WebSocket endpoint derived from the REST base URL. */
   url: string;
   token?: string;
   heartbeatTimeoutMs?: number;
@@ -52,7 +52,7 @@ export interface RealtimeOptions {
 
 const FATAL_CLOSE: Record<number, string> = { 4400: "E_VALIDATION", 4401: "E_AUTH_REQUIRED", 4403: "E_VISIBILITY_DENIED" };
 
-/** REST 的 baseUrl（可为相对路径 /api/v1）→ 实时连接地址。 */
+/** Resolve the WebSocket endpoint against the current page. */
 export function realtimeUrl(baseUrl: string, pageUrl: string): string {
   const url = new URL(`${baseUrl.replace(/\/$/, "")}/ws`, pageUrl);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
@@ -62,9 +62,8 @@ export function realtimeUrl(baseUrl: string, pageUrl: string): string {
 interface Entry {
   key: string;
   topic: RealtimeTopic;
-  asSeat?: string;
   cursor?: string;
-  /** 重连后的再订阅没有游标可带：断线期间的帧无从补发，确认后合成一次 resync 让调用方重读。 */
+  /** A reconnected subscription without a cursor must reread its state once subscribed. */
   blindResume: boolean;
   state: SubscriptionState;
   handler: (e: RealtimeDelivery) => void;
@@ -84,6 +83,8 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
   const hbTimeout = opts.heartbeatTimeoutMs ?? 45_000;
   const entries = new Map<string, Entry>();
   const pending = new Map<string, PendingReply>();
+  // After reconnect, send queued cancellations after their corresponding reply requests.
+  const cancels = new Set<string>();
   const listeners = new Set<(s: ConnectionState) => void>();
   let state: ConnectionState = "idle";
   let socket: WebSocket | undefined;
@@ -110,7 +111,7 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
   };
   const sendSubscribe = (entry: Entry, resuming = false) => {
     entry.blindResume = resuming && !entry.cursor;
-    send({ type: "subscribe", sub: entry.key, topic: entry.topic, as_seat: entry.asSeat ?? null, cursor: entry.cursor ?? null });
+    send({ type: "subscribe", sub: entry.key, topic: entry.topic, cursor: entry.cursor ?? null });
   };
 
   const stopTimers = () => {
@@ -158,6 +159,8 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
         setState("open");
         for (const entry of entries.values()) sendSubscribe(entry, resuming);
         for (const request of pending.values()) send(request.message);
+        for (const replyId of cancels) send({ type: "authoring.cancel", reply_id: replyId });
+        cancels.clear();
         attempt = 0;
         readyGap = gapMs;
         break;
@@ -210,7 +213,7 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
         break;
       }
       default:
-        break; // heartbeat：只刷新 lastDataAt
+        break;
     }
   };
 
@@ -252,7 +255,7 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
     get bootId() { return bootId; },
     subscribe(topic, subOpts, handler) {
       nextKey += 1;
-      const entry: Entry = { key: `s${String(nextKey)}`, topic, asSeat: subOpts.asSeat, cursor: subOpts.cursor, blindResume: false, state: "connecting", handler, listeners: new Set() };
+      const entry: Entry = { key: `s${String(nextKey)}`, topic, cursor: subOpts.cursor, blindResume: false, state: "connecting", handler, listeners: new Set() };
       if (closed) {
         entry.state = "closed";
       } else {
@@ -276,7 +279,7 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
       };
     },
     sendReply(message) {
-      if (closed) return Promise.reject(new ApiError({ code: "C_NETWORK", status: 0, detail: "实时连接已关闭" }));
+      if (closed) return Promise.reject(new ApiError({ code: "C_NETWORK", status: 0, detail: "The realtime connection is closed." }));
       return new Promise<RealtimeAccepted>((resolve, reject) => {
         pending.set(message.reply_id, { message, resolve, reject });
         ensureConnected();
@@ -284,7 +287,8 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
       });
     },
     cancelReply(replyId) {
-      send({ type: "authoring.cancel", reply_id: replyId });
+      if (socket?.readyState === 1 && state === "open") send({ type: "authoring.cancel", reply_id: replyId });
+      else if (!closed) { cancels.add(replyId); ensureConnected(); }
     },
     onState(cb) {
       listeners.add(cb);
@@ -300,18 +304,18 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
       setState("closed");
       for (const entry of entries.values()) setEntry(entry, "closed", { attempt });
       entries.clear();
-      for (const request of pending.values()) request.reject(new ApiError({ code: "C_NETWORK", status: 0, detail: "实时连接已关闭" }));
+      for (const request of pending.values()) request.reject(new ApiError({ code: "C_NETWORK", status: 0, detail: "The realtime connection is closed." }));
       pending.clear();
     },
   };
 }
 
-/** 剧本：channel 话题；``asSeat`` 是拥有者切换的角色视角（客人总以自己的席位订阅）。 */
-export function subscribe(rt: Realtime, channelId: ChannelId, opts: { asSeat?: SeatId; cursor?: string }, handler: (e: StreamEvent) => void): Subscription {
-  return rt.subscribe({ kind: "channel", id: channelId }, opts, (e) => { handler(e as unknown as StreamEvent); });
+/** Subscribe to game events, state changes and drafts visible to the authenticated principal. */
+export function subscribeGame(rt: Realtime, gameId: GameId, opts: { cursor?: string }, handler: (e: GameFrame) => void): Subscription {
+  return rt.subscribe({ kind: "game", id: gameId }, opts, (e) => { handler(e as unknown as GameFrame); });
 }
 
-/** 世界：world 话题（导入进度、设定、素材与生成）。 */
-export function subscribeWorld(rt: Realtime, worldId: WorldId, opts: { asSeat?: SeatId; cursor?: string }, handler: (e: WorldStreamEvent) => void): Subscription {
-  return rt.subscribe({ kind: "world", id: worldId }, opts, (e) => { handler(e as unknown as WorldStreamEvent); });
+/** Subscribe to changes in a document container. */
+export function subscribeWorld(rt: Realtime, worldId: WorldId, opts: { cursor?: string }, handler: (e: WorldFrame) => void): Subscription {
+  return rt.subscribe({ kind: "world", id: worldId }, opts, handler);
 }

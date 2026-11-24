@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# 打发行包：前端 typecheck + Vite 构建 → 嵌入 fireside-server/static → uv build 全 workspace wheel。
-# 用法：scripts/build_release.sh --out <目录>（产物为 *.whl，供 smoke_release.sh 验证）
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -9,18 +7,18 @@ while (( $# > 0 )); do
   case "$1" in
     --out)  out="${2:-}"; shift 2 ;;
     --out=*) out="${1#*=}"; shift ;;
-    *) echo "未知参数：$1（用法：$0 --out <目录>）" >&2; exit 2 ;;
+    *) echo "Unknown option $1 (usage: $0 --out DIRECTORY)" >&2; exit 2 ;;
   esac
 done
 if [[ -z "$out" ]]; then
-  echo "缺少 --out <目录>" >&2
+  echo "Missing --out DIRECTORY" >&2
   exit 2
 fi
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 
 for tool in pnpm uv rsync; do
-  command -v "$tool" >/dev/null 2>&1 || { echo "缺 ${tool}，请先安装" >&2; exit 1; }
+  command -v "$tool" >/dev/null 2>&1 || { echo "Missing required command: ${tool}" >&2; exit 1; }
 done
 
 tmp="${TMPDIR:-/tmp}"
@@ -28,23 +26,28 @@ tmp="${tmp%/}"
 stage="$(mktemp -d "$tmp/fireside-release-XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 
-echo "==> 前端 typecheck + Vite 构建"
+echo "Typecheck and build frontend"
 (cd "$root/frontend" && pnpm typecheck && pnpm --filter web exec vite build --outDir "$stage/static")
 
-echo "==> 复制后端到临时 staging（排除本地运行数据与虚拟环境）"
-# 排除项与原 Python 版一致：.venv / __pycache__ / 缓存 / build / dist / 旧 MVP packages / .env* / .data
+echo "Stage backend sources"
 rsync -a \
   --exclude .venv --exclude __pycache__ --exclude .pytest_cache --exclude .ruff_cache \
-  --exclude build --exclude dist --exclude packages --exclude '.env*' --exclude .data \
+  --exclude build --exclude dist --exclude '.env*' --exclude .data \
   "$root/backend/" "$stage/backend/"
 
-echo "==> 嵌入前端静态资源"
+samples_src="$stage/backend/libs/fireside-samples/src/fireside_samples"
+if [[ -e "$samples_src/play/night-at-the-opera" || -e "$samples_src/rules/cyberpunk-red" ]]; then
+  echo "Move private material out of the source distribution" >&2
+  exit 1
+fi
+
+echo "Embed frontend assets"
 static_dir="$stage/backend/libs/fireside-server/src/fireside_server/static"
 mkdir -p "$static_dir"
 cp -R "$stage/static/." "$static_dir/"
 
-echo "==> uv build（全部 workspace wheel）"
+echo "Build all workspace wheels"
 (cd "$stage/backend" && uv build --all-packages --wheel --out-dir "$out" --no-create-gitignore)
 
-echo "==> 产物："
+echo "Release wheels"
 ls -1 "$out"/*.whl

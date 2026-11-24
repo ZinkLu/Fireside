@@ -1,12 +1,4 @@
-"""异步引擎（aiosqlite）与 SQLite 的连接约定（14-store.md §4.1）。
-
-- 每个连接：WAL、``foreign_keys=ON``、``busy_timeout``、``recursive_triggers=ON``……（与旧实现相同）；
-- 事务由我们自己发 ``BEGIN``：驱动的隐式事务关掉（``isolation_level=None``），在引擎的 ``begin`` 事件里
-  写事务发 ``BEGIN IMMEDIATE``（一开始就拿写锁）；读路径**不开事务**（逐语句自动提交，每条查询都看到最新已提交
-  的数据——等价于 Postgres 的 READ COMMITTED）。读路径若也发 ``BEGIN``，WAL 下首条 SELECT 就会钉住快照，
-  长寿命的任务（广播器、推演、连推）在会话结束前都看不到别的任务提交的数据。
-  写意图来自 ``fireside_kernel.context.write_transaction``（``@transaction`` 设置）。
-"""
+"""Runtime and migration SQLite engine configuration."""
 
 from __future__ import annotations
 
@@ -16,7 +8,7 @@ from typing import Protocol
 
 from fireside_kernel.context import write_transaction
 from sqlalchemy import event
-from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.engine import URL, Connection, Engine
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 logger = logging.getLogger(__name__)
@@ -41,7 +33,7 @@ class _DbapiCursor(Protocol):
 
 
 class _SqliteDbapiConnection(Protocol):
-    """``sqlite3.Connection`` / aiosqlite 的同步适配连接里本模块用到的部分。"""
+    """Minimal interface shared by SQLite connection adapters."""
 
     isolation_level: str | None
 
@@ -49,7 +41,7 @@ class _SqliteDbapiConnection(Protocol):
 
 
 def _on_connect(dbapi_connection: _SqliteDbapiConnection, _record: object) -> None:
-    dbapi_connection.isolation_level = None  # 事务由 _on_begin 显式开启
+    dbapi_connection.isolation_level = None  # _on_begin explicitly starts the transaction.
     cursor = dbapi_connection.cursor()
     try:
         for pragma in PRAGMAS:
@@ -64,12 +56,21 @@ def _on_begin(conn: Connection) -> None:
 
 
 def install_sqlite_events(sync_engine: Engine) -> None:
-    """同步与异步引擎共用（迁移用同步引擎）。"""
+    """Configure foreign keys, transaction boundaries and busy handling."""
     event.listen(sync_engine, "connect", _on_connect)
     event.listen(sync_engine, "begin", _on_begin)
 
 
-def create_engine_for(path: str | Path, *, echo: bool = False) -> AsyncEngine:
+def foreign_key_problems(conn: Connection) -> list[tuple[object, ...]]:
+    return [tuple(row) for row in conn.exec_driver_sql("PRAGMA foreign_key_check")]
+
+
+def create_engine_for(path: str | Path, *, echo: bool = False, read_only: bool = False) -> AsyncEngine:
+    if read_only:
+        url = URL.create(
+            "sqlite+aiosqlite", database=Path(path).expanduser().resolve().as_uri(), query={"mode": "ro", "uri": "true"}
+        )
+        return create_async_engine(url, echo=echo)
     Path(path).expanduser().parent.mkdir(parents=True, exist_ok=True)
     engine = create_async_engine(sqlite_url(path), echo=echo, pool_pre_ping=False)
     install_sqlite_events(engine.sync_engine)
@@ -77,4 +78,10 @@ def create_engine_for(path: str | Path, *, echo: bool = False) -> AsyncEngine:
     return engine
 
 
-__all__ = ["PRAGMAS", "create_engine_for", "install_sqlite_events", "sqlite_url"]
+__all__ = [
+    "PRAGMAS",
+    "create_engine_for",
+    "foreign_key_problems",
+    "install_sqlite_events",
+    "sqlite_url",
+]

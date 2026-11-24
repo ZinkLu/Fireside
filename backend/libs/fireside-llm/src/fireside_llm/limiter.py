@@ -1,8 +1,4 @@
-"""每提供方并发上限（02-llm.md §4.4 e）：超出则排队等待，不丢弃。mediagen 复用（缺省 2）。
-
-异步信号量：等待名额时让出事件循环（同步信号量会把整个循环卡死——持有名额的那次调用也在同一个循环里等网络）。
-信号量在第一次使用时绑定到当前事件循环，所以一个网关只在一个事件循环里用（服务进程 / CLI 的 ``asyncio.run``）。
-"""
+"""Concurrency and request rate limits per provider."""
 
 from __future__ import annotations
 

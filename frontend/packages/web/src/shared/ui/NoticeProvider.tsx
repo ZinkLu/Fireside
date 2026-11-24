@@ -1,11 +1,13 @@
 import { Button } from "@fireside/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NoticeContext, type Notice, type Notify } from "./notice";
+import { useMediaQuery } from "./useMediaQuery";
 
 let seq = 0;
 const durations = { info: 4000, success: 4000, warning: 6000, danger: 8000 };
 
 function NoticeItem({ notice, close, remove }: { notice: Notice; close: (id: number) => void; remove: (id: number) => void }) {
+  const canHover = useMediaQuery("(hover: hover)");
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const clock = useRef({ notice, remaining: 0 });
@@ -24,7 +26,7 @@ function NoticeItem({ notice, close, remove }: { notice: Notice; close: (id: num
   }, [notice, hovered, focused, close, remove]);
   return <div className={`notice${notice.exiting ? " is-exiting" : ""}`} data-tone={notice.tone} data-notice-key={notice.options.key}
     role={notice.tone === "warning" || notice.tone === "danger" ? "alert" : "status"}
-    onMouseEnter={() => { setHovered(true); }} onMouseLeave={() => { setHovered(false); }}
+    onMouseEnter={() => { if (canHover) setHovered(true); }} onMouseLeave={() => { setHovered(false); }}
     onFocus={() => { setFocused(true); }} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}>
     {notice.options.key === "connection" && notice.tone === "warning" ? <span className="notice-spinner" aria-hidden="true" /> : null}
     <span className="notice-text">{notice.text}</span>

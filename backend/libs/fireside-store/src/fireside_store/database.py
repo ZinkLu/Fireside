@@ -1,9 +1,4 @@
-"""数据库句柄（14-store.md §4.1 / §4.8 / §4.12）：异步引擎 + Alembic 迁移 + 备份 / 恢复 / 体检 / 清缓存。
-
-- 运行期走异步引擎（aiosqlite），由 ``setup_db`` 交给会话上下文；
-- 迁移、备份、体检是维护操作：用同步 sqlite3 在线程里跑（``asyncio.to_thread``），不占事件循环；
-- 旧库（由旧迁移器建、带 ``schema_migrations`` 表）第一次遇到 Alembic 时：先用旧迁移器补齐到 0070，再 ``stamp`` 基线。
-"""
+"""SQLite database lifecycle, backup and validation."""
 
 from __future__ import annotations
 
@@ -13,6 +8,7 @@ import os
 import shutil
 import sqlite3
 import tempfile
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from importlib import resources
@@ -23,26 +19,31 @@ from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from fireside_kernel.clock import Clock
+from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import ValidationError
 from fireside_kernel.events import EventBus
 from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from fireside_store.orm.engine import PRAGMAS, create_engine_for, install_sqlite_events, sqlite_url
+from fireside_store.orm.engine import (
+    PRAGMAS,
+    create_engine_for,
+    foreign_key_problems,
+    install_sqlite_events,
+    sqlite_url,
+)
 from fireside_store.orm.session import setup_db
 
 logger = logging.getLogger(__name__)
 
-CACHE_TABLES: tuple[str, ...] = ("distill_cache", "monologue_cache", "embedding_cache", "derived_cache")
 BACKUPS_KEPT = 5
-BASELINE = "0001_baseline"
+DISPOSE_TIMEOUT_S = 5.0
 
 
 @dataclass
 class MigrationReport:
     applied: list[str] = field(default_factory=list)
     backup: str | None = None
-    stamped_legacy: bool = False
 
 
 def alembic_config(path: str | Path) -> Config:
@@ -53,30 +54,41 @@ def alembic_config(path: str | Path) -> Config:
 
 
 class Database:
-    """单文件 SQLite（WAL）。测试用 ``tmp_path`` 下的文件，不用内存库（异步多连接下内存库不可靠）。"""
+    """Own the database file and its asynchronous connection pool."""
 
-    def __init__(self, path: str | Path, *, echo: bool = False) -> None:
+    def __init__(self, path: str | Path, *, echo: bool = False, read_only: bool = False) -> None:
         self.path = Path(path).expanduser()
-        self.engine: AsyncEngine = create_engine_for(self.path, echo=echo)
+        self.read_only = read_only
+        self.engine: AsyncEngine = create_engine_for(self.path, echo=echo, read_only=read_only)
 
     def bind(self, *, bus: EventBus | None = None, clock: Clock | None = None) -> Database:
-        """把本库设为进程的当前库（会话上下文、事件总线、时钟）。"""
+        """Bind the database, event bus and clock to the active process."""
         setup_db(self.engine, bus=bus, clock=clock)
         return self
 
     async def dispose(self) -> None:
-        await self.engine.dispose()
+        """Close pooled connections within the shutdown deadline."""
+        try:
+            async with asyncio.timeout(DISPOSE_TIMEOUT_S):
+                await self.engine.dispose()
+        except TimeoutError:
+            logger.warning("database %s did not close within %.0fs", self.path, DISPOSE_TIMEOUT_S)
 
-    # ------------------------------------------------------------ 同步连接（维护操作）
     def _connect(self) -> sqlite3.Connection:
+        if self.read_only:
+            return sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
         conn = sqlite3.connect(self.path, isolation_level=None, timeout=5.0)
         conn.row_factory = sqlite3.Row
         for p in PRAGMAS:
             conn.execute(p)
         return conn
 
-    # ------------------------------------------------------------ 迁移
     def _current_revision(self) -> str | None:
+        if self.read_only:
+            with closing(self._connect()) as connection:
+                exists = connection.execute("SELECT 1 FROM sqlite_schema WHERE name = 'alembic_version'").fetchone()
+                row = connection.execute("SELECT version_num FROM alembic_version").fetchone() if exists else None
+            return row[0] if row else None
         engine = create_engine(sqlite_url(self.path, driver="pysqlite"))
         try:
             with engine.connect() as conn:
@@ -86,18 +98,6 @@ class Database:
 
     def _head(self) -> str | None:
         return ScriptDirectory.from_config(alembic_config(self.path)).get_current_head()
-
-    def _has_legacy_schema(self) -> bool:
-        if not self.path.exists():
-            return False
-        conn = self._connect()
-        try:
-            row = conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name='schema_migrations'"
-            ).fetchone()
-            return row is not None
-        finally:
-            conn.close()
 
     def pending(self) -> list[str]:
         head = self._head()
@@ -112,27 +112,27 @@ class Database:
         report = MigrationReport()
         existed = self.path.exists() and self.path.stat().st_size > 0
         cfg = alembic_config(self.path)
-        if self._has_legacy_schema() and self._current_revision() is None:
-            from fireside_store.legacy_migrations import upgrade_legacy
-
-            report.backup = str(self._backup_sync())
-            upgrade_legacy(self.path)
-            command.stamp(cfg, BASELINE)
-            report.stamped_legacy = True
-            logger.warning("legacy database detected; upgraded with the old runner and stamped %s", BASELINE)
         pending = self.pending()
         if not pending:
             logger.info("database schema up to date (%s)", self._current_revision())
             return report
-        if existed and report.backup is None:
-            report.backup = str(self._backup_sync())
+        if existed:
+            report.backup = str(self._pre_migration_backup_sync())
         engine = create_engine(sqlite_url(self.path, driver="pysqlite"))
         install_sqlite_events(engine)
+        # Apply all migrations in one write transaction so SQLite can roll back the schema and version together.
+        token = write_transaction.set(True)
         try:
             with engine.begin() as conn:
                 cfg.attributes["connection"] = conn
                 command.upgrade(cfg, "head")
+                problems = foreign_key_problems(conn)
+                if problems:
+                    raise ValidationError(
+                        "Foreign key check failed. Migration rolled back.", {"problems": problems[:10]}
+                    )
         finally:
+            write_transaction.reset(token)
             engine.dispose()
         report.applied = pending
         logger.info("migrations applied: %s", pending)
@@ -141,12 +141,23 @@ class Database:
     async def migrate(self) -> MigrationReport:
         return await asyncio.to_thread(self._migrate_sync)
 
-    # ------------------------------------------------------------ 维护
-    def _backup_sync(self, to: str | Path | None = None) -> Path:
+    def _pre_migration_backup_sync(self) -> Path:
+        """Retain the latest protective backup for the current revision."""
+        current = self._current_revision() or "unknown"
+        prefix = f"{self.path.name}.bak-pre-{current}-"
+        backup = self._backup_sync(prefix=prefix)
+        for old in self.path.parent.glob(prefix + "*"):
+            if old != backup:
+                logger.info("replacing stale pre-migration backup %s", old)
+                old.unlink(missing_ok=True)
+        return backup
+
+    def _backup_sync(self, to: str | Path | None = None, *, prefix: str | None = None) -> Path:
         ts = datetime.now(UTC).strftime("%Y%m%d%H%M%S%f")
-        target = Path(to) if to else Path(f"{self.path}.bak-{ts}")
+        name_prefix = prefix if prefix is not None else f"{self.path.name}.bak-"
+        target = Path(to) if to else self.path.parent / f"{name_prefix}{ts}"
         if target.resolve() == self.path.resolve():
-            raise ValidationError("备份文件不能是当前数据库")
+            raise ValidationError("Backup destination must differ from the active database")
         target.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".database-backup-", delete=False) as handle:
             temporary = Path(handle.name)
@@ -159,9 +170,14 @@ class Database:
             conn.close()
             temporary.unlink(missing_ok=True)
         logger.info("database backed up to %s", target)
-        if to is None:
+        if to is None and prefix is None:
             base = self.path
-            for old in sorted(base.parent.glob(base.name + ".bak-*"))[:-BACKUPS_KEPT]:
+            rotated = [
+                old
+                for old in base.parent.glob(base.name + ".bak-*")
+                if not old.name.startswith(base.name + ".bak-pre-")
+            ]
+            for old in sorted(rotated)[:-BACKUPS_KEPT]:
                 logger.info("pruning old backup %s", old)
                 old.unlink(missing_ok=True)
         return target
@@ -173,8 +189,8 @@ class Database:
         source = Path(source).expanduser().resolve()
         await asyncio.to_thread(self.validate_source, source)
         if source == self.path.resolve():
-            raise ValidationError("恢复文件不能是当前数据库")
-        await self.engine.dispose()
+            raise ValidationError("Restore source must differ from the active database")
+        await self.dispose()
 
         def _restore() -> None:
             if self.path.exists():
@@ -194,24 +210,24 @@ class Database:
         logger.info("database restored from %s", source)
 
     def validate_source(self, source: str | Path) -> None:
-        """只读验证源库；任何无效文件都在修改当前库之前拒绝。"""
+        """Validate integrity and schema revision before restoring a backup."""
         path = Path(source).expanduser().resolve()
         if not path.is_file():
-            raise ValidationError("备份数据库不存在")
+            raise ValidationError("Backup database not found")
         try:
             with sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True) as conn:
                 problems = [row[0] for row in conn.execute("PRAGMA integrity_check") if row[0] != "ok"]
                 problems.extend(f"foreign key: {tuple(row)}" for row in conn.execute("PRAGMA foreign_key_check"))
                 row = conn.execute("SELECT version_num FROM alembic_version").fetchone()
             if problems or row is None:
-                raise ValidationError("备份数据库完整性检查未通过")
+                raise ValidationError("Backup integrity check failed")
             script = ScriptDirectory.from_config(alembic_config(self.path))
             if script.get_revision(row[0]) is None:
-                raise ValidationError("备份数据库版本不受支持")
+                raise ValidationError("Unsupported backup revision")
         except ValidationError:
             raise
-        except Exception as exc:  # noqa: BLE001 - 不回显备份内容，只报告源库不可用
-            raise ValidationError("无法读取备份数据库，或其版本不受支持") from exc
+        except Exception as exc:  # noqa: BLE001 - Report an unavailable source database without exposing backup contents.
+            raise ValidationError("Unreadable or unsupported database backup") from exc
 
     def _integrity_sync(self) -> list[str]:
         conn = self._connect()
@@ -227,45 +243,5 @@ class Database:
     async def integrity_check(self) -> list[str]:
         return await asyncio.to_thread(self._integrity_sync)
 
-    def _clear_caches_sync(self) -> None:
-        conn = self._connect()
-        try:
-            conn.execute("BEGIN IMMEDIATE")
-            for t in CACHE_TABLES:
-                conn.execute(f"DELETE FROM {t}")  # noqa: S608 - 表名来自常量
-            conn.execute("COMMIT")
-        finally:
-            conn.close()
-        logger.info("derived caches cleared: %s", CACHE_TABLES)
 
-    async def clear_caches(self) -> None:
-        await asyncio.to_thread(self._clear_caches_sync)
-
-    async def checkpoint(self) -> None:
-        def _cp() -> None:
-            conn = self._connect()
-            try:
-                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            finally:
-                conn.close()
-
-        await asyncio.to_thread(_cp)
-
-    async def writable(self) -> bool:
-        def _probe() -> bool:
-            try:
-                conn = self._connect()
-                try:
-                    conn.execute("BEGIN IMMEDIATE")
-                    conn.execute("ROLLBACK")
-                finally:
-                    conn.close()
-                return True
-            except sqlite3.Error:
-                logger.warning("database %s is not writable", self.path, exc_info=True)
-                return False
-
-        return await asyncio.to_thread(_probe)
-
-
-__all__ = ["BASELINE", "CACHE_TABLES", "Database", "MigrationReport", "alembic_config"]
+__all__ = ["Database", "MigrationReport", "alembic_config"]

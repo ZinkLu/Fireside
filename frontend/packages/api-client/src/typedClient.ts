@@ -3,18 +3,15 @@ import type { ClientOptions } from "./client";
 import { ApiError, errorFromResponse } from "./errors";
 import type { paths } from "./generated";
 
-/** Schema-generated paths, bodies, parameters and responses with the shared view scope. */
+/** Schema-generated paths, bodies, parameters and responses. */
 export function createTypedClient(options: ClientOptions = {}) {
   const origin = typeof location === "undefined" ? "http://localhost" : location.origin;
   const base = new URL(options.baseUrl ?? "/api/v1", origin).href.replace(/\/api\/v1\/?$/, "");
   const client = createOpenApiClient<paths>({ baseUrl: base, fetch: options.fetch });
   client.use({
     onRequest({ request }) {
-      const url = new URL(request.url);
-      if (options.asSeat) url.searchParams.set("as_seat", options.asSeat);
-      const scoped = new Request(url, request);
-      if (options.token) scoped.headers.set("Authorization", `Bearer ${options.token}`);
-      return new Request(scoped, {
+      if (options.token) request.headers.set("Authorization", `Bearer ${options.token}`);
+      return new Request(request, {
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(options.timeoutMs ?? 30_000)]),
       });
     },

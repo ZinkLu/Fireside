@@ -1,88 +1,134 @@
-"""访问与视角（30-contracts/01-rest-api.md §12）。"""
+"""Owner and invite endpoints."""
 
 from __future__ import annotations
 
 import logging
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends, Request, Response
-from fireside_access import capabilities
-from fireside_kernel.ids import ChannelId, InviteId, SeatId
-from pydantic import BaseModel
+from fireside_access.domain.model import Principal
+from fireside_kernel.ids import GameId, InviteId, SeatId
+from fireside_kernel.net import hostname_of, is_loopback_name
+from pydantic import AwareDatetime, BaseModel, Field
 
 from fireside_server.container import Container
-from fireside_server.deps import (
-    View,
-    author_view,
-    get_container,
-    invite_service,
-    read,
-    view_dep,
-    view_resolver_service,
-    write,
-)
-from fireside_server.dto import j
+from fireside_server.deps import current_principal, get_container, invite_service, owner_only, write
 
 if TYPE_CHECKING:
-    from fireside_access.application import InviteService, ViewResolverService
+    from fireside_access.application import InviteService
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["access"])
 
 
+class MeOut(BaseModel):
+    principal: Principal
+    is_guest: bool
+    #: Guest credentials are bound to a single seat in one game.
+    game_id: GameId | None = None
+    seat_id: SeatId | None = None
+
+
 class InviteIn(BaseModel):
+    expires_in_days: int | None = Field(default=None, ge=1)
+
+
+class InviteOut(BaseModel):
+    """New invitation and its one-time claim URL."""
+
+    id: InviteId
+    game_id: GameId
     seat_id: SeatId
-    expires_in_days: int | None = None
+    url: str
+    expires_at: AwareDatetime
+
+
+class InviteStatusOut(BaseModel):
+    """Invitation status without the claim credential."""
+
+    id: InviteId
+    seat_id: SeatId
+    expires_at: AwareDatetime
+    created_at: AwareDatetime
+    claimed: bool
+
+
+def _invite_base_url(request: Request, c: Container) -> str | None:
+    """Select the public address used in an invitation URL."""
+    if c.config.access._base_url_explicit:
+        return None
+    host = request.headers.get("host")
+    if host and not is_loopback_name(hostname_of(host)):
+        return f"{request.url.scheme}://{host}"
+    return None
 
 
 class ClaimIn(BaseModel):
-    display_name: str
+    display_name: str = Field(min_length=1, max_length=80)
+
+
+class ClaimOut(BaseModel):
+    token: str
+    principal: Principal
+    game_id: GameId
+    seat_id: SeatId
 
 
 @router.get("/me", operation_id="access_me")
 async def me(
+    request: Request, c: Container = Depends(get_container), principal: Principal = Depends(current_principal)
+) -> MeOut:
+    if principal.is_owner:
+        return MeOut(principal=principal, is_guest=False)
+    session = getattr(request.state, "session", None)
+    game_id: GameId | None = session.game_id if session else None
+    seat = await c.repos.seats.for_principal(principal.id)
+    return MeOut(principal=principal, is_guest=True, game_id=game_id, seat_id=seat[0].id if seat else None)
+
+
+@router.post(
+    "/games/{game_id}/seats/{seat_id}/invites",
+    status_code=201,
+    operation_id="access_invite",
+    dependencies=[Depends(owner_only)],
+)
+async def create_invite(
+    game_id: GameId,
+    seat_id: SeatId,
+    body: InviteIn,
     request: Request,
     c: Container = Depends(get_container),
-    views: ViewResolverService = Depends(view_resolver_service),
-    view: View = Depends(view_dep),
-) -> dict[str, Any]:
-    principal = getattr(request.state, "principal", None)
-    if principal is None:
-        # 首次访问：创建隐含拥有者需要写事务；此后 /me 全程只读，不再拿写锁。
-        async with write(c):
-            principal = await views.ensure_owner()
-    async with read(c):
-        vc = await views.resolve_view(
-            principal=principal,
-            as_seat=view.seat_id if not view.is_author else None,
-            channel_id=view.channel_id,
-            session=getattr(request.state, "session", None),
-        )
-    return {
-        "principal": j(principal),
-        "view": "author" if view.is_author else "seat",
-        "channel_id": view.channel_id,
-        "seat_id": view.seat_id,
-        "entity_id": view.entity_id,
-        "is_guest": view.is_guest,
-        "capabilities": sorted(str(x.value if hasattr(x, "value") else x) for x in capabilities(vc)),
-    }
-
-
-@router.post("/channels/{channel_id}/invites", status_code=201, operation_id="access_invite")
-async def create_invite(
-    channel_id: ChannelId,
-    body: InviteIn,
-    c: Container = Depends(get_container),
     invites: InviteService = Depends(invite_service),
-    _: View = Depends(author_view),
-) -> dict[str, Any]:
+) -> InviteOut:
+    expires = timedelta(days=body.expires_in_days) if body.expires_in_days else None
     async with write(c):
-        inv, url = await invites.create(
-            channel_id, body.seat_id, timedelta(days=body.expires_in_days) if body.expires_in_days else None
+        invite, url = await invites.create(game_id, seat_id, expires, base_url=_invite_base_url(request, c))
+    return InviteOut(
+        id=invite.id, game_id=invite.game_id, seat_id=invite.seat_id, url=url, expires_at=invite.expires_at
+    )
+
+
+@router.get(
+    "/games/{game_id}/invites",
+    operation_id="access_invites",
+    dependencies=[Depends(owner_only)],
+)
+async def list_invites(
+    game_id: GameId,
+    invites: InviteService = Depends(invite_service),
+) -> list[InviteStatusOut]:
+    found = await invites.for_game(game_id)
+    return [
+        InviteStatusOut(
+            id=inv.id,
+            seat_id=inv.seat_id,
+            expires_at=inv.expires_at,
+            created_at=inv.created_at,
+            claimed=inv.claimed_by is not None,
         )
-    return {"invite": j(inv), "url": url}
+        for inv in found
+    ]
 
 
 @router.post("/invites/{token}/claim", operation_id="access_claim")
@@ -92,19 +138,18 @@ async def claim(
     request: Request,
     c: Container = Depends(get_container),
     invites: InviteService = Depends(invite_service),
-) -> dict[str, Any]:
+) -> ClaimOut:
     c.claim_limiter.check(request.client.host if request.client else "unknown")
     async with write(c):
-        res = await invites.claim(token, body.display_name)
-    return {"token": res.token, "principal": j(res.principal), "session": j(res.session)}
+        result = await invites.claim(token, body.display_name)
+    return ClaimOut(token=result.token, principal=result.principal, game_id=result.game_id, seat_id=result.seat_id)
 
 
-@router.delete("/invites/{invite_id}", status_code=204, operation_id="access_invite_delete")
+@router.delete(
+    "/invites/{invite_id}", status_code=204, operation_id="access_invite_delete", dependencies=[Depends(owner_only)]
+)
 async def revoke(
-    invite_id: InviteId,
-    c: Container = Depends(get_container),
-    invites: InviteService = Depends(invite_service),
-    _: View = Depends(author_view),
+    invite_id: InviteId, c: Container = Depends(get_container), invites: InviteService = Depends(invite_service)
 ) -> Response:
     async with write(c):
         await invites.revoke(invite_id)

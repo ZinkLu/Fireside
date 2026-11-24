@@ -1,4 +1,4 @@
-"""02-llm.md §4.2：models.dev 资料进目录——换算、分层、自动挑选范围、手动更新与缓存、兼容服务匹配。"""
+"""Model catalog conversion, selection, cache and compatible providers."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from fireside_llm.models.models_dev import (
 from fireside_llm.routing import Router, RoutingPolicy
 from fireside_llm.types import CallContext
 
-LATER = datetime(2027, 1, 1, tzinfo=UTC)  # 晚于随包快照
+LATER = datetime(2027, 1, 1, tzinfo=UTC)
 
 
 def dev_model(mid: str, **kw: object) -> dict[str, object]:
@@ -93,26 +93,22 @@ def keys(*providers: str):
     return lambda p: p in providers
 
 
-# ------------------------------------------------------------ 换算
 def test_conversion_prices_limits_and_capabilities() -> None:
     cat = catalog(data(), has_key=keys())
     spec = cat.require("anthropic:claude-new-6")
-    assert (spec.price_in, spec.price_out) == (3_000_000, 15_000_000)  # USD / 1M → 微单位
+    assert (spec.price_in, spec.price_out) == (3_000_000, 15_000_000)
     assert (spec.context_window, spec.max_output_tokens) == (400_000, 64_000)
     assert spec.capabilities == {"tools", "json_schema", "vision", "streaming"}
     assert spec.info is not None and spec.info.name == "CLAUDE-NEW-6" and spec.info.knowledge == "2026-03"
     assert spec.info.source == "anthropic" and not spec.local
     sonnet = cat.require("anthropic:claude-sonnet-5-5")
     assert sonnet.info is not None and sonnet.info.price_cache_read == 150_000
-    # 有单独输入上限：窗口不超过 输入 + 输出
     assert cat.require("openai:gpt-split").context_window == 272_000 + 64_000
     embed = cat.require("openai:text-embedding-9")
     assert embed.capabilities == {"embeddings"} and embed.max_output_tokens == 0
     assert (embed.price_in, embed.price_out) == (20_000, 0)
-    # 只产出图片的、重排的、坏条目不进文字目录
     ids = {s.id for s in cat.specs()}
     assert not ids & {"openai:gpt-image-9", "openai:rerank-1", "anthropic:broken"}
-    # 兼容服务的提供方不直接进目录（等发现时匹配）
     assert not any(s.id.startswith("deepseek") for s in cat.specs())
 
 
@@ -132,10 +128,9 @@ def test_bundled_snapshot_backs_every_curated_entry() -> None:
         if entry.provider == "test":
             continue
         provider, _, name = entry.id.partition(":")
-        assert name in snap.providers[provider].models, f"{entry.id} 不在 models.dev 快照里"
+        assert name in snap.providers[provider].models, f"{entry.id} is absent from the models.dev snapshot"
 
 
-# ------------------------------------------------------------ 分层与自动挑选
 def test_layers_curated_tier_then_config_override() -> None:
     overrides = {
         "anthropic:claude-new-6": ModelOverride(price_in=1),
@@ -143,15 +138,14 @@ def test_layers_curated_tier_then_config_override() -> None:
     }
     cat = catalog(data(), has_key=keys(), overrides=overrides)
     sonnet = cat.require("anthropic:claude-sonnet-5-5")
-    assert (
-        sonnet.tier == "standard" and sonnet.auto and sonnet.price_in == 1_500_000
-    )  # 档位来自精选，事实来自 models.dev
+    assert sonnet.tier == "standard" and sonnet.auto and sonnet.price_in == 1_500_000
     new = cat.require("anthropic:claude-new-6")
-    assert new.price_in == 1 and new.price_out == 15_000_000 and not new.auto  # 配置只改给出的字段
-    assert cat.require("openai:gpt-split").auto  # 配置给了档位 → 参与自动挑选
-    # 精选条目在前；models.dev 里没有的精选条目用 catalog.json 兜底
+    assert new.price_in == 1 and new.price_out == 15_000_000 and not new.auto
+    assert cat.require("openai:gpt-split").auto
     order = [s.id for s in cat.specs()]
-    assert order[0] == "anthropic:claude-opus-5-5" and order.index("anthropic:claude-new-6") > order.index("test:embed")
+    assert order[0] == "anthropic:claude-opus-5-5" and order.index("anthropic:claude-new-6") > order.index(
+        "test:default"
+    )
     fallback = cat.require("anthropic:claude-opus-5-5")
     assert fallback.auto and fallback.tier == "strong" and fallback.price_in is None and fallback.info is None
 
@@ -161,11 +155,8 @@ def test_auto_pick_only_considers_curated_models() -> None:
     router = Router(RoutingPolicy(), cat)
     effective = router.effective_defaults()
     assert effective.default == "anthropic:claude-sonnet-5-5"
-    assert effective.embed == "openai:text-embedding-3-small"  # 不会挑到 models.dev 补齐的 text-embedding-9
-    # 补齐的模型点名就能用
     router.set_defaults(ModelDefaults(default="anthropic:claude-new-6"))
-    assert router.resolve("narrator", CallContext()).id == "anthropic:claude-new-6"
-    # 只有补齐模型的提供方有钥匙：自动挑不出来，不会随手挑一个
+    assert router.resolve("gm_turn", CallContext()).id == "anthropic:claude-new-6"
     only = catalog(data(), has_key=keys("anthropic"))
     only._specs = {k: v for k, v in only._specs.items() if not (v.auto and v.provider == "anthropic")}
     assert Router(RoutingPolicy(), only).effective_defaults().default == ""
@@ -178,34 +169,31 @@ def test_ad_hoc_model_is_not_auto_picked() -> None:
 
 
 def test_external_namespace_ids_are_known_but_not_callable() -> None:
-    """外部 harness 自己解析的模型 id（kimi:… / opencode:…）：能填、窗口按 harness 登记，网关照旧调不了。"""
     from fireside_kernel.errors import DomainError, ErrorCode
 
     cat = catalog(has_key=keys("openai"))
     with pytest.raises(DomainError):
-        cat.require("kimi:kimi-code/k3")  # 没登记命名空间之前认不出
+        cat.require("kimi:kimi-code/k3")
     cat.allow_external("kimi", context_window=262_144)
     spec = cat.require("kimi:kimi-code/k3")
     assert (spec.provider, spec.context_window, spec.auto, spec.price_known) == ("kimi", 262_144, False, False)
     assert cat.get("kimi:kimi-code/k3") is spec and not cat.availability(spec).ok
-    with pytest.raises(DomainError) as exc:  # 报价 / 网关调用：不可用，而不是「认不出」
-        Router(RoutingPolicy(), cat).resolve("actor_turn", CallContext(model_override="kimi:kimi-code/k3"))
+    with pytest.raises(DomainError) as exc:
+        Router(RoutingPolicy(), cat).resolve("seat_turn", CallContext(model_override="kimi:kimi-code/k3"))
     assert exc.value.code == ErrorCode.E_PROVIDER_UNAVAILABLE
 
 
 def test_external_namespace_with_models_dev_source_is_priced():
-    """登记了 models.dev 来源的命名空间（合成例子）：快照认得的模型带价格与窗口，认不得的照旧未知。"""
     cat = catalog(has_key=keys())
     cat.allow_external("synth", context_window=1_048_576, source="google")
-    spec = cat.require("synth:gemini-3.8-flash")  # 随包快照收录了 google
+    spec = cat.require("synth:gemini-3.8-flash")
     assert (spec.provider, spec.auto, spec.price_known) == ("synth", False, True)
     assert spec.info is not None and spec.info.source == "google" and spec.info.price_cache_read is not None
-    assert spec.context_window > 0 and not cat.availability(spec).ok  # 网关仍调不了
+    assert spec.context_window > 0 and not cat.availability(spec).ok
     unknown = cat.require("synth:gemini-unknown")
     assert (unknown.price_known, unknown.context_window) == (False, 1_048_576)
 
 
-# ------------------------------------------------------------ 手动更新与缓存
 def models_dev_server(state: dict) -> httpx.MockTransport:
     def handler(req: httpx.Request) -> httpx.Response:
         state.setdefault("hits", []).append(str(req.url))
@@ -229,7 +217,6 @@ async def test_refresh_writes_cache_and_next_start_uses_it(tmp_path) -> None:
     assert status.origin == "cache" and status.fetched_at == LATER and status.models == len(cat.specs())
     assert cat.require("anthropic:claude-new-6").price_in == 3_000_000
     assert path.is_file() and not path.with_suffix(".tmp").exists()
-    # 下次启动：读缓存，不联网
     fresh = catalog(has_key=keys(), models_dev=ModelsDevStore(cache_path=path, transport=models_dev_server(state)))
     await fresh.refresh_availability()
     assert fresh.models_dev_status().origin == "cache" and fresh.get("anthropic:claude-new-6") is not None
@@ -242,7 +229,7 @@ async def test_cache_older_than_snapshot_is_ignored(tmp_path) -> None:
     cat = catalog(has_key=keys(), models_dev=ModelsDevStore(cache_path=path))
     await cat.load_models_dev_cache()
     assert cat.models_dev_status().origin == "snapshot"
-    path.write_text("{not json", encoding="utf-8")  # 坏文件也只是回到快照
+    path.write_text("{not json", encoding="utf-8")
     broken = catalog(has_key=keys(), models_dev=ModelsDevStore(cache_path=path))
     await broken.load_models_dev_cache()
     assert broken.models_dev_status().origin == "snapshot"
@@ -260,7 +247,6 @@ async def test_refresh_failure_keeps_catalog(tmp_path, flag: str, reason: str) -
     assert cat.specs() == before and cat.models_dev_status().origin == "snapshot" and not path.exists()
 
 
-# ------------------------------------------------------------ OpenAI 兼容服务
 def compat_server() -> httpx.MockTransport:
     def handler(req: httpx.Request) -> httpx.Response:
         assert req.url.path.endswith("/models")
@@ -281,14 +267,14 @@ async def test_cloud_compatible_endpoint_gets_models_dev_prices() -> None:
         CompatibleEndpoint(name="deepseek", base_url="http://127.0.0.1:8080/v1", context_window=8192),
     )
     await cat.refresh_availability()
-    cloud = cat.require("ds:deepseek-flash")  # 同主机匹配，名字不必一样
+    cloud = cat.require("ds:deepseek-flash")
     assert (cloud.price_in, cloud.price_out) == (150_000, 600_000) and not cloud.local and not cloud.free
     assert cloud.tier == "standard" and cloud.context_window == 400_000 and "local" not in cloud.capabilities
     assert cloud.info is not None and cloud.info.source == "deepseek"
-    assert "tools" not in cloud.capabilities  # 输出模式仍按服务配置
-    unknown = cat.require("ds:mystery-1")  # models.dev 不认识的：照旧
-    assert unknown.local and unknown.info is None
-    local = cat.require("deepseek:deepseek-flash")  # 本机地址：本地免费，哪怕名字对得上
+    assert "tools" not in cloud.capabilities
+    unknown = cat.require("ds:mystery-1")
+    assert not unknown.local and not unknown.free and not unknown.price_known and unknown.info is None
+    local = cat.require("deepseek:deepseek-flash")
     assert local.local and local.price_in == 0 and local.info is None
 
 
@@ -313,7 +299,28 @@ async def test_explicit_endpoint_limits_win_and_refresh_rematches() -> None:
         ("http://studio.local/v1", True),
         ("https://api.deepseek.com", False),
         ("https://8.8.8.8/v1", False),
+        ("http://[2001:4860:4860::8888]:8000/v1", False),
+        ("http://[fd00::12]:8000/v1", True),
+        ("http://[fe80::1]:8000/v1", True),
     ],
 )
 def test_local_url(url: str, local: bool) -> None:
     assert local_url(url) is local
+
+
+def test_stale_compatible_probe_failure_recovers_to_unverified() -> None:
+    from datetime import timedelta
+
+    from fireside_llm.models.catalog import Availability
+
+    cat = catalog(adapter_for=lambda p: object(), has_key=keys(), clock=FrozenClock(LATER), ttl_s=60)
+    provider = "openai_compatible:ds"
+    cat.set_availability(
+        provider, Availability(ok=False, detail="unreachable", checked_at=LATER - timedelta(seconds=61))
+    )
+    av = cat.provider_availability(provider)
+    assert av.ok and av.detail == "unverified"
+    cat.set_availability(
+        provider, Availability(ok=False, detail="unreachable", checked_at=LATER - timedelta(seconds=5))
+    )
+    assert not cat.provider_availability(provider).ok

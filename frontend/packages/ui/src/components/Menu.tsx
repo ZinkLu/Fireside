@@ -36,12 +36,12 @@ export function Menu({ label, items, children = "⋯", disabled, className }: Me
     }
     if (next >= 0) { event.preventDefault(); focusItem(next); }
   };
-  return <span ref={containerRef} className={`fs-menu${className ? ` ${className}` : ""}`}>
-    <button type="button" ref={anchorRef} className="fs-menu-trigger" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} aria-controls={listId} disabled={disabled}
+  return <span ref={containerRef} className={`fs-menu-trigger-wrap${className ? ` ${className}` : ""}`}>
+    <button type="button" ref={anchorRef} className={children === "⋯" ? "fs-btn fs-btn--ghost fs-btn--icon fs-menu-trigger" : "fs-btn fs-btn--ghost fs-menu-trigger fs-menu-trigger--text"} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} aria-controls={listId} disabled={disabled}
       onClick={() => { if (open) dismiss(); else showAt(boundaryChoice(items)); }}
       onKeyDown={event => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); showAt(boundaryChoice(items, event.key === "ArrowUp")); } }}>{children}</button>
-    <div ref={popoverRef} id={listId} popover="manual" role="menu" aria-label={label} className="fs-choice-popover fs-menu-panel" onToggle={onToggle} onKeyDown={keyDown}>
-      {items.map((item, index) => <button key={item.key} type="button" role="menuitem" tabIndex={-1} data-choice-index={index} disabled={item.disabled} className={item.danger ? "is-danger" : undefined}
+    <div ref={popoverRef} id={listId} popover="manual" role="menu" aria-label={label} className="fs-menu" onToggle={onToggle} onKeyDown={keyDown}>
+      {items.map((item, index) => <button key={item.key} type="button" role="menuitem" tabIndex={-1} data-choice-index={index} disabled={item.disabled} className={`fs-menu__item${item.danger ? " fs-menu__item--danger" : ""}`}
         onClick={() => { dismiss(); item.onSelect(); }}>{item.label}</button>)}
     </div>
   </span>;

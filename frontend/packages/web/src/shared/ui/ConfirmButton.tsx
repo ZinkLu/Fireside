@@ -16,7 +16,7 @@ export function ConfirmButton({ confirmation, onConfirm, confirmedLabel = "确�
     <Button {...props} onClick={() => { setOpen(true); }}>{children}</Button>
     <Dialog open={open} onClose={() => { setOpen(false); }} title={children} footer={<>
       <Button onClick={() => { setOpen(false); }}>取消</Button>
-      <Button className={danger ? "button-danger" : "button-primary"} onClick={() => { setOpen(false); onConfirm(); }}>{confirmedLabel}</Button>
+      <Button variant={danger ? "danger" : "primary"} onClick={() => { setOpen(false); onConfirm(); }}>{confirmedLabel}</Button>
     </>}>
       <p>{confirmation}</p>
     </Dialog>

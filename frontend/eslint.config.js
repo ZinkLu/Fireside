@@ -5,9 +5,8 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
-// 最严 ESLint（与 puzle-script-agent 同一套）：拦住"偷懒"的写法。
-// typescript-eslint 的 strictTypeChecked + stylisticTypeChecked（类型感知，依赖各包的 tsconfig），
-// 外加几条专门针对 ts-ignore / as any / == 等捷径的规则。
+import { fsd } from './scripts/fsd.mjs'
+
 export default defineConfig([
   globalIgnores(['**/dist', '**/node_modules', 'openapi.json', '**/generated.ts']),
   {
@@ -28,7 +27,6 @@ export default defineConfig([
       },
     },
     rules: {
-      // 逃生口必须写理由
       '@typescript-eslint/ban-ts-comment': ['error', {
         'ts-expect-error': 'allow-with-description',
         'ts-ignore': 'allow-with-description',
@@ -45,17 +43,22 @@ export default defineConfig([
     },
   },
   {
+    files: ['packages/web/src/**/*.{ts,tsx}'],
+    plugins: {fsd},
+    rules: {'fsd/imports':'error'},
+  },
+  {
     files: ['packages/web/src/**/*.tsx'],
     rules: {
       'no-restricted-syntax': [
         'error',
         {
           selector: 'JSXOpeningElement[name.type="JSXIdentifier"][name.name=/^(button|input|textarea|select|option|datalist|details|summary|dialog|audio)$/]',
-          message: '页面交互控件必须使用 @fireside/ui 组件；底层 HTML 控件只在组件库内部实现。',
+          message: 'Use @fireside/ui components for interactive controls.',
         },
         {
           selector: 'CallExpression[callee.object.name="window"][callee.property.name=/^(alert|confirm|prompt)$/]',
-          message: '请使用共享 Dialog 或 useConfirmation，保持主题和键盘行为一致。',
+          message: 'Use Dialog or useConfirmation to preserve themed and keyboard-accessible interactions.',
         },
       ],
     },

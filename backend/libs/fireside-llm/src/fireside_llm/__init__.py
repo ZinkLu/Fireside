@@ -1,7 +1,4 @@
-"""fireside-llm：模型网关：提供方适配、路由、受限输出、重试、账本、报价、密钥、嵌入（design/10-backend/02-llm.md）。
-
-全部同步。公开 API 见 ``__all__``；``_providers`` 是包内私有，只由 ``gateway`` 构造。
-"""
+"""Provider routing, metering and model discovery."""
 
 from fireside_llm.config import LlmConfig, ModelDefaults
 from fireside_llm.counters import llm_call_count
@@ -17,7 +14,6 @@ from fireside_llm.settings import ProviderSettingsService, ProviderSettingsUpdat
 from fireside_llm.types import (
     CallContext,
     Message,
-    ModalityAggregate,
     PurposeAggregate,
     Quote,
     QuoteItem,
@@ -36,7 +32,6 @@ __all__ = [
     "InMemorySecretsStore",
     "LlmConfig",
     "Message",
-    "ModalityAggregate",
     "ModelCatalog",
     "ModelSpec",
     "ProviderSettingsService",

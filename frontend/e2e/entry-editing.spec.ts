@@ -1,0 +1,527 @@
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { API, openGame, openPanel, sampleVersion, watchErrors } from "./helpers";
+
+const stamp = () => Date.now().toString(36);
+
+interface Entity {
+  id: string;
+  name: string;
+  attributes: Record<string, unknown>;
+  body_markdown: string;
+}
+
+const readEntity = async (request: APIRequestContext, id: string) => await (await request.get(`${API}/entities/${id}`)).json() as Entity;
+
+test("Custom attributes round-trip without changing nested and falsy values", async ({ page, request }) => {
+  const errors = watchErrors(page);
+  const world = await (await request.post(`${API}/worlds`, { data: { name: `Records ${stamp()}` } })).json() as { id: string };
+  const attributes = { "rumors": ["fire", "haunting"], "coordinates": { x: 3 }, "sealed": false, "year": 1200 };
+  const item = await (await request.post(`${API}/worlds/${world.id}/entities`, { data: {
+    name: "Old Ledger", doc_type: "item", attributes,
+  } })).json() as Entity;
+  await page.goto(`/worlds/${world.id}?doc=${item.id}`);
+  await page.getByRole("button", { name: /^属性/ }).click();
+  await page.getByRole("button", { name: "添加自定义属性" }).click();
+  await page.getByRole("textbox", { name: "新属性名" }).fill("custodian");
+  await page.getByRole("textbox", { name: "新属性名" }).press("Tab");
+  const newValue = page.getByRole("textbox", { name: "新属性值" });
+  await newValue.fill("阿澈");
+  await newValue.press("Enter");
+  await expect.poll(async () => (await readEntity(request, item.id)).attributes).toEqual({
+    ...attributes, "custodian": "阿澈",
+  });
+  await page.reload();
+  await page.getByRole("button", { name: /^属性/ }).click();
+  await expect(page.getByRole("textbox", { name: "custodian的值" })).toHaveValue("阿澈");
+  await page.getByRole("button", { name: "删除属性 custodian" }).click();
+  await expect.poll(async () => (await readEntity(request, item.id)).attributes).toEqual({ ...attributes });
+  expect(errors).toEqual([]);
+});
+
+test("Reject invalid property names and restore cancelled renames", async ({ page, request }) => {
+  const { world, entity } = await proseEntry(request, "记录");
+  const original = { "affiliation": "council", "clue": "brass key" };
+  const setup = await request.patch(`${API}/entities/${entity.id}`, { data: { doc_type: "item", attributes: original } });
+  expect(setup.ok()).toBe(true);
+  await page.goto(`/worlds/${world.id}?doc=${entity.id}`);
+  await page.getByRole("button", { name: /^属性/ }).click();
+  const name = page.getByRole("textbox", { name: "属性名", exact: true }).first();
+  for (const invalid of ["clue", ""]) {
+    await name.fill(invalid);
+    await name.press("Enter");
+    await expect(page.getByRole("alert")).toBeVisible();
+    await name.press("Escape");
+    await expect(name).toHaveValue("affiliation");
+    await expect(page.getByRole("textbox", { name: "affiliation的值" })).toHaveValue("council");
+  }
+  await name.fill("allegiance");
+  await name.press("Enter");
+  await expect.poll(async () => (await readEntity(request, entity.id)).attributes).toEqual({ "allegiance": "council", "clue": "brass key" });
+});
+
+test("Disable editing while a document deletion awaits confirmation", async ({ page, request }) => {
+  const { world, entity } = await proseEntry(request, "将要删除的文档");
+  const url = `${API}/entities/${entity.id}`;
+  await page.goto(`/worlds/${world.id}?doc=${entity.id}`);
+  await expect(page.getByRole("textbox", { name: "正文", exact: true })).toHaveText("将要删除的文档");
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route(`**${url}`, async route => {
+    if (route.request().method() === "DELETE") await pending;
+    await route.continue();
+  });
+  try {
+    await page.getByRole("button", { name: "文档操作" }).click();
+    await page.getByRole("menuitem", { name: "删除文档" }).click();
+    await expect(page.getByRole("textbox", { name: "标题" })).toBeDisabled();
+    await expect(page.getByRole("textbox", { name: "正文", exact: true })).toHaveAttribute("contenteditable", "false");
+    await expect(page.getByRole("toolbar", { name: "正文格式" }).getByRole("button", { name: "粗体" })).toBeDisabled();
+  } finally { release(); }
+  await expect.poll(async () => (await request.get(`${API}/entities/${entity.id}`)).status()).toBe(404);
+  await expect(page.getByRole("treeitem", { name: /灰港/ })).toHaveCount(0);
+});
+
+test("A referenced character can be overridden and restored in the module", async ({ page, request }) => {
+  const { world, entity } = await proseEntry(request, "阿澈在码头长大。");
+  const character = await request.patch(`${API}/entities/${entity.id}`, { data: { doc_type: "character", attributes: { "health": "40/40" } } });
+  expect(character.ok()).toBe(true);
+  const created = await (await request.post(`${API}/modules`, { data: { title: `Snowfall ${stamp()}`, source_world_id: world.id } })).json() as { module: { id: string; world_id: string } };
+  const rows = await (await request.get(`${API}/modules/${created.module.id}/resources`)).json() as {snapshot_id: string; document_id: string}[];
+  expect(await (await request.get(`${API}/worlds/${created.module.world_id}/entities`)).json()).toEqual([]);
+  const response = await request.post(`${API}/modules/${created.module.id}/references`, {data: rows[0]});
+  expect(response.ok()).toBe(true);
+  const reference = await response.json() as Entity;
+  await page.goto(`/modules/${created.module.id}?doc=${reference.id}`);
+  await page.getByRole("button", { name: /^属性/ }).click();
+  const health = page.getByRole("textbox", { name: "health的值", exact: true });
+  await expect(health).toHaveValue("40/40");
+  await health.fill("32/40");
+  await expect.poll(async () => (await readEntity(request, reference.id)).attributes).toEqual({ "health": "32/40" });
+  await page.reload();
+  await page.getByRole("button", { name: /^属性/ }).click();
+  await expect(health).toHaveValue("32/40");
+  expect((await readEntity(request, entity.id)).attributes).toEqual({ "health": "40/40" });
+  await page.getByRole("dialog", { name: "文档属性" }).getByRole("button", { name: "收起" }).click();
+  await page.getByRole("button", {name: "查看来源"}).click();
+  await page.getByRole("button", {name: "恢复世界版本"}).click();
+  await page.getByRole("button", { name: /^属性/ }).click();
+  await expect(health).toHaveValue("40/40");
+});
+
+/** Hold binary writes at the network boundary. Authentication and initial state still use the real server. */
+async function bodyWire(page: Page, id: string) {
+  let paused = false;
+  const writes: number[] = [];
+  let delayed: (() => void)[] = [];
+  await page.routeWebSocket(`**/entities/${id}/body`, socket => {
+    const server = socket.connectToServer();
+    const forward = (send: () => void) => { if (paused) delayed.push(send); else send(); };
+    socket.onMessage(message => {
+      if (typeof message === "string") { server.send(message); return; }
+      writes.push(message.length);
+      forward(() => server.send(message));
+    });
+    server.onMessage(message => { forward(() => socket.send(message)); });
+    socket.onClose(() => { delayed = []; server.close(); });
+  });
+  return {
+    writes,
+    pause() { paused = true; },
+    resume() { paused = false; delayed.splice(0).forEach(send => send()); },
+    reconnect() { paused = false; delayed = []; },
+  };
+}
+
+async function proseEntry(request: APIRequestContext, body: string) {
+  const world = await (await request.post(`${API}/worlds`, { data: { name: `Collaboration ${stamp()}` } })).json() as { id: string };
+  const imported = await request.post(`${API}/worlds/${world.id}/entries/markdown`, { data: { files: [{filename: "灰港.md", text: body}] } });
+  expect(imported.ok()).toBe(true);
+  const {created} = await imported.json() as {created: string[]};
+  const entity = await readEntity(request, created[0]);
+  return { world, entity };
+}
+
+/** Select a run of text inside one paragraph with the keyboard, the way an author does. */
+async function selectWithKeys(page: Page, paragraph: number, start: number, length: number) {
+  await page.locator(".fs-document-content > *").nth(paragraph).click();
+  await page.keyboard.press("Home");
+  for (let index = 0; index < start; index += 1) await page.keyboard.press("ArrowRight");
+  for (let index = 0; index < length; index += 1) await page.keyboard.press("Shift+ArrowRight");
+}
+
+const selectedText = (page: Page) => page.evaluate(() => getSelection()?.toString() ?? "");
+const editorFocused = (page: Page) => page.evaluate(() => document.activeElement?.classList.contains("fs-document-content") ?? false);
+
+test("Formatting preserves keyboard focus, selections, undo and serialized Markdown", async ({ page, request }) => {
+  const errors = watchErrors(page);
+  const { world, entity } = await proseEntry(request, "第一段写灰港。\n\n第二段写码头。");
+  await page.goto(`/worlds/${world.id}?doc=${entity.id}`);
+  const bar = page.getByRole("toolbar", { name: "正文格式" });
+  const body = page.locator(".fs-document-content");
+
+  await selectWithKeys(page, 0, 4, 2);
+  expect(await selectedText(page)).toBe("灰港");
+  // Right under the bar there is no room above the selection: its selection tools open below it instead of covering the bar.
+  const selection = page.getByRole("toolbar", { name: "选区操作" });
+  await expect(selection).toBeVisible();
+  await expect.poll(async () => {
+    const [tools, panel] = await Promise.all([bar.boundingBox(), selection.boundingBox()]);
+    return tools && panel ? panel.y - (tools.y + tools.height) : -1;
+  }).toBeGreaterThanOrEqual(0);
+
+  await bar.getByRole("button", { name: "粗体" }).click();
+  await expect(bar.getByRole("button", { name: "粗体" })).toHaveAttribute("aria-pressed", "true");
+  expect(await selectedText(page)).toBe("灰港");
+  expect(await editorFocused(page)).toBe(true);
+
+  // Keyboard only: Alt+F10 reaches the bar, arrows open and walk the style menu, and the keys are back in the text at once.
+  await page.keyboard.press("Alt+F10");
+  await expect(bar.getByRole("button", { name: "段落样式：正文" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menuitem", { name: "一级标题" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menuitem", { name: "二级标题" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  expect(await editorFocused(page)).toBe(true);
+  await expect(body.locator("h2")).toHaveText("第一段写灰港。");
+  await expect(body.locator("p")).toHaveText(["第二段写码头。"]);
+  await expect(bar.getByRole("button", { name: "段落样式：二级标题" })).toBeVisible();
+  expect(await selectedText(page)).toBe("灰港");
+
+  await page.keyboard.press("Control+Z");
+  await expect(body.locator("h2")).toHaveCount(0);
+  await expect(body.locator("strong")).toHaveText("灰港");
+  await page.keyboard.press("Control+Shift+Z");
+  await expect(body.locator("h2")).toHaveText("第一段写灰港。");
+
+  // Arrows move along the bar; Escape goes back to the text without changing anything.
+  await page.keyboard.press("Alt+F10");
+  await expect(bar.getByRole("button", { name: "段落样式：二级标题" })).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(bar.getByRole("button", { name: "粗体" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  expect(await editorFocused(page)).toBe(true);
+  expect(await selectedText(page)).toBe("灰港");
+  await expect(bar.getByRole("button", { name: "粗体" })).toHaveAttribute("aria-pressed", "true");
+
+  await expect.poll(async () => (await readEntity(request, entity.id)).body_markdown).toBe("## 第一段写**灰港**。\n\n第二段写码头。");
+  await page.reload();
+  await expect(page.locator(".fs-document-content h2 strong")).toHaveText("灰港");
+  expect(errors).toEqual([]);
+});
+
+test("Insert and edit tables with the toolbar and slash menu", async ({ page, request }) => {
+  const errors = watchErrors(page);
+  const { world, entity } = await proseEntry(request, "港口的规矩。\n\n末段。");
+  await page.goto(`/worlds/${world.id}?doc=${entity.id}`);
+  const bar = page.getByRole("toolbar", { name: "正文格式" });
+  const body = page.locator(".fs-document-content");
+  const tableAction = async (name: string) => {
+    await bar.getByRole("button", { name: "表格" }).click();
+    await page.getByRole("menuitem", { name }).click();
+  };
+
+  // A selection is never replaced: the table goes below the paragraph that holds it, and the keys are in its first cell at once.
+  await selectWithKeys(page, 0, 0, 2);
+  await tableAction("插入表格");
+  expect(await editorFocused(page)).toBe(true);
+  await expect(body.locator("> *")).toHaveCount(3);
+  await expect(body.locator("> p").first()).toHaveText("港口的规矩。");
+  await page.keyboard.type("名称");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("数值");
+  const table = body.locator("table");
+  const header = table.locator("tr").first().locator("th");
+  await expect(table.locator("tr")).toHaveCount(3);
+  // Row and column actions apply where the caret is.
+  await table.locator("tr").nth(1).locator("td").first().click();
+  await tableAction("在下方插入行");
+  await expect(table.locator("tr")).toHaveCount(4);
+  await tableAction("在右侧插入列");
+  await expect(header).toHaveCount(4);
+  await expect(header).toHaveText(["名称", "", "数值", ""]);
+  await table.locator("tr").nth(2).locator("td").nth(1).click();
+  await tableAction("删除所在列");
+  await expect(header).toHaveText(["名称", "数值", ""]);
+  await table.locator("tr").last().locator("td").first().click();
+  await tableAction("删除所在行");
+  await expect(table.locator("tr")).toHaveCount(3);
+  await expect(header).toHaveText(["名称", "数值", ""]);
+  // No table inside a table.
+  await bar.getByRole("button", { name: "表格" }).click();
+  await expect(page.getByRole("menuitem", { name: "插入表格" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  // A click moves the caret when the browser reports the new selection, a moment later; the menu shows when it has left the table.
+  await body.locator("> p").last().click();
+  await bar.getByRole("button", { name: "表格" }).click();
+  await expect(page.getByRole("menuitem", { name: "插入表格" })).toBeEnabled();
+  // Escape closes the menu; a second one gives the keys back to the text, at the end of the paragraph just clicked.
+  await page.keyboard.press("Escape");
+  await expect(bar.getByRole("button", { name: "表格" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  expect(await editorFocused(page)).toBe(true);
+
+  // The `/` menu replaces the empty line it was typed on.
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("/分隔线");
+  await page.keyboard.press("Enter");
+  await expect(body.locator("> hr")).toHaveCount(1);
+  await expect(body.locator("> *").last()).toHaveJSProperty("tagName", "P");
+
+  await expect.poll(async () => (await readEntity(request, entity.id)).body_markdown).toMatch(/^港口的规矩。\n{2,}\| 名称 +\| 数值 +\| +\|\n\| -+ \| -+ \| -+ \|\n(\| +\| +\| +\|\n){1}\| +\| +\| +\|\n{2,}末段。\n\n---/);
+  await page.reload();
+  await expect(page.locator(".fs-document-content table tr")).toHaveCount(3);
+  expect(errors).toEqual([]);
+});
+
+test("Typing and IME composition retain the caret during synchronization", async ({ page, request }) => {
+  const errors = watchErrors(page);
+  const { world, entity } = await proseEntry(request, "灯塔");
+  const wire = await bodyWire(page, entity.id);
+  await page.goto(`/worlds/${world.id}?doc=${entity.id}`);
+  const body = page.locator(".fs-document-content");
+  await body.click();
+  await page.keyboard.press("Control+End");
+
+  wire.pause();
+  await page.keyboard.type("在雾里");
+  await expect(page.getByText("保存中…", { exact: true })).toBeVisible();
+  await page.keyboard.type("只亮");
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.imeSetComposition", { text: "ban", selectionStart: 3, selectionEnd: 3 });
+  await cdp.send("Input.insertText", { text: "半边" });
+  wire.resume();
+  await page.keyboard.type("。");
+  await expect(body).toHaveText("灯塔在雾里只亮半边。");
+  await expect.poll(async () => (await readEntity(request, entity.id)).body_markdown).toBe("灯塔在雾里只亮半边。");
+  await page.keyboard.type("夜里");
+  await expect(body).toHaveText("灯塔在雾里只亮半边。夜里");
+  expect(errors).toEqual([]);
+});
+
+test("The GM reads frozen module and rule documents without editing controls", async ({ page, request }) => {
+  const versionId = await sampleVersion(request);
+  await openGame(page, versionId, { GM: "me" });
+  await openPanel(page, "模组");
+  await page.getByRole("searchbox", { name: "搜索模组文档" }).fill("人物 / 白小楼");
+  const entry = page.locator("details.book-entry").filter({ has: page.locator("summary", { hasText: "人物 / 白小楼" }) });
+  await entry.locator("summary").click();
+  await expect(entry.getByRole("textbox")).toHaveAttribute("aria-readonly", "true");
+  await expect(page.getByRole("toolbar", { name: "正文格式" })).toHaveCount(0);
+  await page.getByText("查阅规则文档", { exact: true }).click();
+  const rules = page.getByRole("textbox", { name: "规则正文" });
+  await rules.getByRole("link", { name: "D20 Tests", exact: true }).first().click();
+  await expect(rules.getByRole("heading", { name: "D20 Tests", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "返回规则首页" }).click();
+  await expect(rules.getByRole("heading", { name: "Core Rules" })).toBeVisible();
+  await page.getByLabel("查询内容").fill("attack");
+  await page.getByRole("button", { name: "查询", exact: true }).click();
+  await expect(page.locator("details[open]").filter({ has: page.getByLabel("查询内容") })).toContainText(/Playing the Game|Rules Glossary/);
+});
+
+test("Disconnected editors merge incremental changes without overwriting another author", async ({ browser, page, request }) => {
+  const padding = "无人改动的档案。".repeat(800);
+  const { world, entity } = await proseEntry(request, `灯塔\n\n码头\n\n${padding}`);
+  const wire = await bodyWire(page, entity.id);
+  const url = `/worlds/${world.id}?doc=${entity.id}`;
+  const peer = await browser.newPage();
+  try {
+    await page.goto(url);
+    await peer.goto(page.url());
+    const body = page.getByRole("textbox", { name: "正文", exact: true });
+    const other = peer.getByRole("textbox", { name: "正文", exact: true });
+    await expect(body.locator("p").nth(1)).toHaveText("码头");
+    await expect(other.locator("p").nth(1)).toHaveText("码头");
+    wire.pause();
+    await body.locator("p").first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText("亮了😀");
+    await other.locator("p").first().click();
+    await peer.keyboard.press("Home");
+    await peer.keyboard.insertText("旧");
+    await other.locator("p").nth(1).click();
+    await peer.keyboard.press("End");
+    await peer.keyboard.insertText("下雨");
+    await expect.poll(async () => (await readEntity(request, entity.id)).body_markdown.startsWith("旧灯塔\n\n码头下雨")).toBe(true);
+    wire.resume();
+    for (const editor of [body, other]) await expect(editor.locator("p").first()).toHaveText("旧灯塔亮了😀");
+    await expect(body.locator("p").nth(1)).toHaveText("码头下雨");
+    await expect.poll(async () => (await readEntity(request, entity.id)).body_markdown).toBe(`旧灯塔亮了😀\n\n码头下雨\n\n${padding}`);
+    expect(wire.writes.length).toBeGreaterThan(0);
+    expect(wire.writes.every(length => length < 1000)).toBe(true);
+    // Undo removes this author's insertion while preserving the other writer's text.
+    await body.locator("p").first().click();
+    await page.keyboard.press("Control+z");
+    await expect(other.locator("p").first()).toHaveText("旧灯塔");
+    await page.reload();
+    await expect(body.locator("p").first()).toHaveText("旧灯塔");
+  } finally { await peer.close(); }
+});
+
+test("Reload restores pending updates and preserves formatted wiki links", async ({ page, request }) => {
+  const { world, entity } = await proseEntry(request, "**[[码头]]**\n\n灯塔");
+  const wire = await bodyWire(page, entity.id);
+  const url = `/worlds/${world.id}?doc=${entity.id}`;
+  await page.goto(url);
+  const body = page.getByRole("textbox", { name: "正文", exact: true });
+  await expect(body.locator("strong [data-wiki-target]")).toHaveText("码头");
+  wire.pause();
+  await body.locator("p").nth(1).click();
+  await page.keyboard.press("End");
+  await page.keyboard.insertText("停电");
+  await expect(page.getByText("保存中…", { exact:true })).toBeVisible();
+  wire.reconnect();
+  await page.reload();
+  await expect(body.locator("p").nth(1)).toHaveText("灯塔停电");
+  await expect(body.locator("strong [data-wiki-target]")).toHaveText("码头");
+  await expect.poll(async () => (await readEntity(request, entity.id)).body_markdown).toBe("**[[码头]]**\n\n灯塔停电");
+});
+
+test("Editing an adjacent paragraph preserves imported Markdown images", async ({ page, request }) => {
+  const source = "# 港口\n\n旧地图\n\n![地图](map.png)\n\n灯塔";
+  const { world, entity } = await proseEntry(request, source);
+  await page.goto(`/worlds/${world.id}?doc=${entity.id}`);
+  const body = page.getByRole("textbox", { name: "正文", exact: true });
+  await expect(body.locator("pre")).toHaveText("![地图](map.png)");
+  await expect(body.locator("h1")).toHaveText("港口");
+  await body.locator("p").last().click();
+  await page.keyboard.press("End");
+  await page.keyboard.insertText("😀");
+  await expect.poll(async () => (await readEntity(request, entity.id)).body_markdown).toBe(source + "😀");
+});
+
+test("Concurrent replacements converge after reconnect and refresh", async ({ browser, page, request }) => {
+  const { world, entity } = await proseEntry(request, "旧地名");
+  const wire = await bodyWire(page, entity.id);
+  const peer = await browser.newPage();
+  try {
+    await page.goto(`/worlds/${world.id}?doc=${entity.id}`);
+    await peer.goto(page.url());
+    const body = page.getByRole("textbox", { name: "正文", exact: true });
+    const other = peer.getByRole("textbox", { name: "正文", exact: true });
+    await expect(body).toHaveText("旧地名");
+    await expect(other).toHaveText("旧地名");
+    wire.pause();
+    for (const [window, editor, text] of [[page, body, "灰港"], [peer, other, "雾港"]] as const) {
+      await editor.click();
+      await window.keyboard.press("Home");
+      await window.keyboard.press("Shift+End");
+      await window.keyboard.insertText(text);
+    }
+    await expect.poll(async () => (await readEntity(request, entity.id)).body_markdown).toBe("雾港");
+    wire.resume();
+    await expect(body).toHaveText(/^(灰港雾港|雾港灰港)$/);
+    const merged = await body.innerText();
+    await expect(other).toHaveText(merged);
+    await expect.poll(async () => (await readEntity(request, entity.id)).body_markdown).toBe(merged);
+    await peer.reload();
+    await expect(other).toHaveText(merged);
+  } finally { await peer.close(); }
+});
+
+test("Metadata retries submit only the fields changed by the author", async ({ browser, page, request }) => {
+  const { world, entity } = await proseEntry(request, "灯塔");
+  const peer = await browser.newPage();
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  try {
+    await page.goto(`/worlds/${world.id}?doc=${entity.id}`);
+    await peer.goto(page.url());
+    const body = peer.getByRole("textbox", { name: "正文", exact: true });
+    await expect(body).toHaveText("灯塔");
+    const patches: Record<string, unknown>[] = [];
+    await page.route(`**${API}/entities/${entity.id}`, async route => {
+      if (route.request().method() === "PATCH") {
+        patches.push(route.request().postDataJSON() as Record<string, unknown>);
+        if (patches.length === 1) await hold;
+      }
+      await route.continue();
+    });
+    await page.getByRole("textbox", { name: "标题" }).fill("旧塔");
+    await expect.poll(() => patches.length).toBe(1);
+    await body.click();
+    await peer.keyboard.press("End");
+    await peer.keyboard.insertText("亮了");
+    await expect.poll(async () => (await readEntity(request, entity.id)).body_markdown).toBe("灯塔亮了");
+    release();
+    await expect.poll(() => patches.length).toBe(2);
+    await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+    expect(patches.every(patch => !("body_document" in patch) && !("body_markdown" in patch))).toBe(true);
+    const saved = await (await request.get(`${API}/entities/${entity.id}`)).json();
+    expect(saved).toMatchObject({ body_markdown: "灯塔亮了", name: "旧塔" });
+  } finally { release(); await peer.close(); }
+});
+
+test("The GM can read an unlisted public creature at the table", async ({page, request}) => {
+  const sample = await (await request.post(`${API}/play/samples/sunken-belfry`)).json() as {module_version_id: string};
+  await openGame(page, sample.module_version_id, {GM: "me"});
+  const requests: string[] = [];
+  page.on("request", req => { if (req.url().includes("/world-documents")) requests.push(req.url()); });
+  await openPanel(page, "模组");
+  await expect(page.getByText("查阅世界资料", {exact:true})).toBeVisible();
+  expect(requests).toEqual([]);
+  await page.getByText("查阅世界资料", {exact:true}).click();
+  await page.getByLabel("搜索世界资料").fill("Aboleth");
+  await page.getByRole("button", {name:"搜索", exact:true}).click();
+  await page.getByRole("button", {name:/^Aboleth /}).click();
+  await expect(page.getByRole("textbox", {name:"资料正文"})).toContainText("Tentacle");
+});
+
+test("Imported underscore italics render directly in the editor and system fields stay inline", async ({ page, request }) => {
+  const errors = watchErrors(page);
+  const { world, entity } = await proseEntry(request, "_**Surprise.**_ A _story_, __bold__, （_斜体_）, and under_score.");
+  await page.goto(`/worlds/${world.id}?doc=${entity.id}`);
+  const body = page.getByRole("textbox", { name: "正文", exact: true });
+  await expect(body.locator("strong")).toHaveText(["Surprise.", "bold"]);
+  await expect(body.locator("em")).toHaveText(["Surprise.", "story", "斜体"]);
+  await expect(body).toContainText("under_score");
+  await expect(page.getByRole("radiogroup", { name: "正文模式" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "文档属性" })).toHaveCount(0);
+  await page.getByRole("button", { name: "别名", exact: true }).click();
+  const aliasInput = page.getByRole("textbox", { name: "添加别名" });
+  await aliasInput.fill("旧港");
+  await aliasInput.press("Enter");
+  await expect(page.getByText("旧港", { exact: true })).toBeVisible();
+  await expect.poll(async () => (await (await request.get(`${API}/entities/${entity.id}`)).json() as { aliases: string[] }).aliases).toEqual(["旧港"]);
+  expect(errors).toEqual([]);
+});
+
+test("Same-named documents in different folders bind by entityId and pasted Markdown parses into rich nodes", async ({ page, request }) => {
+  const errors = watchErrors(page);
+  const world = await (await request.post(`${API}/worlds`, { data: { name: "群岛" } })).json() as { id: string };
+  const imported = await (await request.post(`${API}/worlds/${world.id}/entries/markdown`, {
+    data: {
+      files: [
+        { filename: "第一章/地图.md", text: "北海礁石。" },
+        { filename: "第二章/地图.md", text: "南湾暗流。" },
+        { filename: "航海志.md", text: "参考 [[第一章/地图]] 与 [[第二章/地图|南图]]。" },
+      ],
+    },
+  })).json() as { created: string[] };
+  const [ch1Id, ch2Id, journalId] = imported.created;
+
+  await page.goto(`/worlds/${world.id}?doc=${journalId}`);
+  const body = page.getByRole("textbox", { name: "正文", exact: true });
+  await expect(body.locator(`[data-wiki-entity-id="${ch1Id}"]`)).toHaveText("地图");
+  await expect(body.locator(`[data-wiki-entity-id="${ch2Id}"]`)).toHaveText("南图");
+
+  // Ctrl+Click bound entityId link jumps straight to Chapter 2's Map even though Chapter 1 also has "地图".
+  await body.locator(`[data-wiki-entity-id="${ch2Id}"]`).click({ modifiers: ["Control"] });
+  await expect(page).toHaveURL(new RegExp(`doc=${ch2Id}`));
+  await expect(body).toContainText("南湾暗流。");
+
+  // Paste plain-text Markdown directly into the live Loro editor.
+  await body.click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await body.evaluate((el) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "## 航线记录\n\n注意 **暗礁** 与 [[第一章/地图]]。");
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await expect(body.locator("h2")).toHaveText("航线记录");
+  await expect(body.locator("strong")).toHaveText("暗礁");
+  await expect(body.locator('[data-wiki-target="第一章/地图"]')).toHaveText("地图");
+  await expect.poll(async () => (await readEntity(request, ch2Id)).body_markdown).toContain("## 航线记录");
+  expect(errors).toEqual([]);
+});

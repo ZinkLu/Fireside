@@ -1,7 +1,7 @@
-// glossary-exception: 模型目录只在全局设置的"模型选择"分区与模型选择框渲染（06-glossary §7 例外 1 / D-057）。
+// glossary-exception: Model terminology appears in model settings and the model selector.
 import type { ModelSpec } from "@fireside/api-client";
 
-/** 上下文 / 输出上限的读法：1_000_000 → "100 万"，128_000 → "12.8 万"，8_191 → "8,191"。 */
+/** Format token limits using localized ten-thousand units for large values. */
 export function formatTokenLimit(n: number | null | undefined): string {
   if (n === null || n === undefined || !Number.isFinite(n) || n <= 0) return "—";
   if (n < 10_000) return n.toLocaleString("en-US");
@@ -12,13 +12,13 @@ const CAPABILITY_LABELS: [capability: string, label: string][] = [
   ["tools", "工具调用"], ["json_schema", "结构化输出"], ["vision", "看图"], ["reasoning", "推理"], ["embeddings", "语义检索"],
 ];
 
-/** Fireside 实际会用到的能力（来自目录规格，不是 models.dev 的原始标记）。 */
+/** Capabilities used by Fireside, derived from the catalog specification. */
 export function modelCapabilityLabels(model: Pick<ModelSpec, "capabilities">): string[] {
   const caps = new Set(model.capabilities ?? []);
   return CAPABILITY_LABELS.filter(([cap]) => caps.has(cap)).map(([, label]) => label);
 }
 
-/** 每百万字符的价格，一行一项；未知价格不显示成免费。 */
+/** One price per million tokens per line. Preserve unknown prices. */
 export function modelPriceLines(model: Pick<ModelSpec, "price_in" | "price_out" | "local">, money: (micros: number) => string): string[] {
   const { price_in: input, price_out: output } = model;
   if (model.local === true || (input === 0 && output === 0)) return ["免费"];
@@ -35,12 +35,12 @@ export function modelStatusLabel(status: string | undefined): string {
 
 export interface ModelFilter {
   query: string;
-  provider: string; // "" = 全部
+  provider: string; // An empty string matches all models.
   onlyAvailable: boolean;
   showDeprecated: boolean;
 }
 
-/** 搜索名称 / id / 系列；已停用的默认收起，但参与自动挑选的总是显示。 */
+/** Search by name, ID, or family. Keep automatic candidates visible when deprecated models are collapsed. */
 export function filterModels<T extends ModelSpec>(models: readonly T[], filter: ModelFilter): T[] {
   const q = filter.query.trim().toLowerCase();
   return models.filter((m) => {
@@ -52,7 +52,7 @@ export function filterModels<T extends ModelSpec>(models: readonly T[], filter: 
   });
 }
 
-/** 参与自动挑选的在前（保持目录顺序），其余按提供方、发布日期新到旧排列。 */
+/** Keep automatic candidates in catalog order, then sort by provider and release date, newest first. */
 export function sortModels<T extends ModelSpec>(models: readonly T[]): T[] {
   const curated = models.filter((m) => m.auto !== false);
   const rest = models.filter((m) => m.auto === false).sort((a, b) =>

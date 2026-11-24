@@ -1,7 +1,4 @@
-"""联网检索适配器（``fireside_authoring.domain.ports.WebSearch`` 的 HTTP 实现，组合根绑定）。
-
-只向固定服务发送搜索词，不上传小说或 Wiki 全文；禁跟随重定向、限制响应大小、过滤非 HTTP(S) 与带凭据的 URL。
-"""
+"""External search adapters for the authoring assistant."""
 
 from __future__ import annotations
 
@@ -98,7 +95,7 @@ def _unique(candidates: list[Citation | None]) -> tuple[Citation, ...]:
 
 
 class HttpWebSearch:
-    """HTTP 只在适配层；测试可注入 MockTransport，不依赖外网。"""
+    """Search using only the separately entered query."""
 
     def __init__(
         self,
@@ -115,25 +112,25 @@ class HttpWebSearch:
         provider = self.config.provider
         if provider == "disabled":
             return SearchCapabilities(
-                provider=provider, available=False, label="联网检索", reason="本安装已关闭联网检索"
+                provider=provider, available=False, label="Web search", reason="Web search is disabled"
             )
         if provider == "brave":
             ready = self.secrets.has("brave")
             return SearchCapabilities(
                 provider=provider,
                 available=ready,
-                label="Brave 全网检索",
-                reason=None if ready else "请配置 FIRESIDE_PROVIDER_BRAVE_KEY 或 secrets.yaml 中的 brave 密钥",
+                label="Brave Search",
+                reason=None if ready else "Set FIRESIDE_PROVIDER_BRAVE_KEY or add a brave key to secrets.yaml",
             )
-        return SearchCapabilities(provider=provider, available=True, label="Wikipedia 百科检索")
+        return SearchCapabilities(provider=provider, available=True, label="Wikipedia search")
 
     async def search(self, query: str) -> tuple[Citation, ...]:
         query = query.strip()
         if not query or len(query) > 300:
-            raise ValidationError("请输入 1–300 个字符的搜索词；不会把小说或世界设定全文发给搜索服务")
+            raise ValidationError("Enter a search query between 1 and 300 characters")
         cap = self.capabilities()
         if not cap.available:
-            raise PreconditionFailed(ErrorCode.E_VALIDATION, cap.reason or "联网检索不可用")
+            raise PreconditionFailed(ErrorCode.E_VALIDATION, cap.reason or "Web search is unavailable")
         headers = {"Accept": "application/json", "User-Agent": "Fireside/0.2 (world-authoring; user-requested-search)"}
         if self.config.provider == "brave":
             url = "https://api.search.brave.com/res/v1/web/search"
@@ -186,12 +183,14 @@ class HttpWebSearch:
             logger.warning("authoring search failed provider=%s kind=%s", self.config.provider, type(exc).__name__)
             raise ProviderError(
                 ErrorCode.E_PROVIDER_UNAVAILABLE,
-                "联网检索失败，请重试或关闭联网检索后继续。尚未生成修改提案。",
+                "Web search failed. Retry or turn off web search.",
                 provider=self.config.provider,
                 reason="search_failed",
             ) from exc
         citations = _unique(candidates)
         if not citations:
-            raise PreconditionFailed(ErrorCode.E_VALIDATION, "没有找到可引用的联网资料，请调整搜索词或关闭联网检索")
+            raise PreconditionFailed(
+                ErrorCode.E_VALIDATION, "No sources found. Try a different query or disable web search."
+            )
         logger.info("authoring search complete provider=%s results=%d", self.config.provider, len(citations))
         return tuple(citations)

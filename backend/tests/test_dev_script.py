@@ -1,4 +1,4 @@
-"""开发入口只在显式要求时启用测试模型，不覆盖真实服务配置。"""
+"""The dev script preserves explicit model configuration."""
 
 import os
 import shutil
@@ -36,4 +36,4 @@ def test_dev_preserves_explicit_model_without_defaulting_to_test(tmp_path: Path,
     assert result.returncode == 0, result.stderr
     assert capture.read_text() == (model or "unset")
     if model == "test":
-        assert "不会生成真实 AI 回复" in result.stdout
+        assert "deterministic offline model" in result.stdout

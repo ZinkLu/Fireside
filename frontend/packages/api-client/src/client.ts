@@ -1,6 +1,4 @@
-// createClient：URL 组装（+ as_seat）、头、超时、problem+json → ApiError（20-frontend/02 §4.1）。
 import { ApiError, errorFromResponse } from "./errors";
-import type { SeatId } from "./types";
 import { createTypedClient } from "./typedClient";
 
 export type QueryValue = string | number | boolean | null | undefined;
@@ -9,7 +7,6 @@ export type Query = Record<string, QueryValue | QueryValue[]>;
 export interface ClientOptions {
   baseUrl?: string;
   token?: string;
-  asSeat?: SeatId;
   fetch?: typeof fetch;
   timeoutMs?: number;
 }
@@ -29,18 +26,17 @@ export interface FiresideClient {
   PUT<T = unknown>(path: string, init?: RequestInit_): Promise<T>;
   PATCH<T = unknown>(path: string, init?: RequestInit_): Promise<T>;
   DELETE<T = unknown>(path: string, init?: RequestInit_): Promise<T>;
-  /** multipart 上传 */
+  /** Upload multipart form data. */
   upload<T = unknown>(path: string, file: Blob, fields?: Record<string, string>, init?: { signal?: AbortSignal; fileField?: string }): Promise<T>;
-  /** 带鉴权 / as_seat 取二进制 */
+  /** Fetch an authenticated binary response. */
   blob(path: string, init?: { signal?: AbortSignal; query?: Query }): Promise<Blob>;
-  /** 拼出完整 URL（含 as_seat），供流与下载使用 */
+  /** Build a full URL for downloads. */
   url(path: string, query?: Query): string;
-  /** 头（Authorization） */
+  /** Headers for authenticated requests. */
   authHeaders(): Record<string, string>;
-  withAsSeat(asSeat: SeatId | undefined): FiresideClient;
 }
 
-/** 把 `/acts/{id}` 风格的路径参数替换掉。 */
+/** Substitute named path parameters. */
 export function path(template: string, params: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/g, (_, k: string) => encodeURIComponent(params[k] ?? ""));
 }
@@ -55,7 +51,6 @@ export function createClient(opts: ClientOptions = {}): FiresideClient {
       const vs = Array.isArray(v) ? v : [v];
       for (const x of vs) if (x !== undefined && x !== null && x !== "") params.append(k, String(x));
     }
-    if (options.asSeat) params.set("as_seat", options.asSeat);
     const qs = params.toString();
     return `${options.baseUrl}${p}${qs ? `?${qs}` : ""}`;
   };
@@ -64,7 +59,7 @@ export function createClient(opts: ClientOptions = {}): FiresideClient {
 
   async function send(method: string, p: string, init: RequestInit_ & { rawBody?: BodyInit } = {}): Promise<Response> {
     const ctrl = new AbortController();
-    // 用对象承载标记：catch 分支在 await 之后读取，避免控制流分析把它收窄成恒为 false。
+    // A mutable marker survives await and distinguishes the timeout from caller cancellation.
     const timeout = { hit: false };
     const timer = setTimeout(() => {
       timeout.hit = true;
@@ -132,7 +127,6 @@ export function createClient(opts: ClientOptions = {}): FiresideClient {
     },
     url,
     authHeaders,
-    withAsSeat: (asSeat) => createClient({ ...opts, asSeat }),
   };
   return client;
 }

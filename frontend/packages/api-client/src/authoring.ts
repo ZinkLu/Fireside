@@ -1,5 +1,5 @@
-// 创作助手回复（30-contracts/02-realtime.md §创作助手回复）：经实时连接发起，在服务端后台生成——断线不打断。
-// 进度走 authoring 话题；断线重连后靠订阅快照补齐累计正文；补不齐（resync、快照里没有这条）时重读对话详情。
+// The server continues generating replies independently of this connection.
+// Reconnect with the cumulative reply snapshot. A missing reply or a resync triggers a fresh conversation read.
 import { ApiError } from "./errors";
 import type { FiresideClient } from "./client";
 import type { components } from "./generated";
@@ -17,13 +17,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** 回复编号：重发同一条时不变，服务端据此去重。非安全上下文（局域网 http）也可用。 */
+/** Stable across retries, including plain HTTP on a LAN. */
 export function newReplyId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return `reply-${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** 断流后的只读确认最多等五秒，包括响应正文；失败时返回 undefined。 */
+/** Read the response and its body within five seconds when reconciling an interrupted stream. */
 export async function readAuthoringSessionAfterDisconnect(
   client: FiresideClient,
   sessionId: string,
@@ -52,13 +52,13 @@ export async function readAuthoringSessionAfterDisconnect(
 
 interface FollowOptions {
   signal?: AbortSignal;
-  /** 给出时先发送这条消息（authoring.send），再等它的回复。 */
+  /** Send this message before waiting for its reply. */
   send?: AuthoringMessageInput;
 }
 
-const disconnected = () => new ApiError({ code: "C_NETWORK", status: 0, detail: "回复连接已断开，请重试。" });
+const disconnected = () => new ApiError({ code: "C_NETWORK", status: 0, detail: "The reply connection closed before completion." });
 
-/** 等一条后台回复完成：status / answer 交给 onEvent，complete 返回这一轮对话，error 抛 ApiError。 */
+/** Forward progress and answer frames until the reply completes or fails. */
 function followReply(
   client: FiresideClient,
   rt: Realtime,
@@ -97,7 +97,7 @@ function followReply(
         fail(disconnected());
       }
     };
-    // 推送补不齐时重读：服务端还记得这条就接着等，否则按断线处理（由调用方再确认是否已保存）。
+    // Read the session to establish whether the server still has the reply when its snapshot is incomplete.
     const reread = async () => {
       const detail = await readAuthoringSessionAfterDisconnect(client, sessionId, options.signal);
       if (settled) return;
@@ -124,7 +124,7 @@ function followReply(
       const payload = isRecord(data.payload) ? data.payload : undefined;
       if (e.type === "reply.snapshot") {
         if (data.reply_id === replyId && payload) apply(payload as unknown as AuthoringReplyState);
-        else if (accepted) void reread(); // 服务端最近的回复不是这条：可能已过期或进程重启过
+        else if (accepted) void reread();
         return;
       }
       if (data.reply_id !== replyId || !payload) return;
@@ -143,7 +143,7 @@ function followReply(
     if (options.signal?.aborted) { onAbort(); return; }
     armIdle();
     if (options.send) {
-      // 订阅先于发送登记，服务端按序处理：这条回复的帧不会漏。
+      // Register the subscription before sending so the first reply frame cannot race the listener.
       rt.sendReply({ type: "authoring.send", reply_id: replyId, session_id: sessionId, message: options.send }).then((ack) => {
         accepted = true;
         apply(ack.reply);
@@ -152,7 +152,7 @@ function followReply(
   });
 }
 
-/** 发送一条消息并等回复；关闭页面或断线都不会打断服务端生成。 */
+/** Send a message and await the server-side reply. */
 export function streamAuthoringMessage(
   client: FiresideClient,
   rt: Realtime,
@@ -164,7 +164,7 @@ export function streamAuthoringMessage(
   return followReply(client, rt, sessionId, options.replyId ?? newReplyId(), onEvent, { signal: options.signal, send: body });
 }
 
-/** 接上一条已在生成的回复（刷新页面或换了标签页后，从对话详情的 latest_reply 得知）。 */
+/** Resume observing the latest reply from session detail after navigation. */
 export function followAuthoringReply(
   client: FiresideClient,
   rt: Realtime,
@@ -176,7 +176,7 @@ export function followAuthoringReply(
   return followReply(client, rt, sessionId, replyId, onEvent, { signal: options.signal });
 }
 
-/** 显式停止一条回复（断开连接从不停止它）。 */
+/** Explicitly cancel server generation. */
 export function cancelAuthoringReply(rt: Realtime, replyId: string): void {
   rt.cancelReply(replyId);
 }

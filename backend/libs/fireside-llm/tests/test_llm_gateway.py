@@ -1,18 +1,23 @@
-"""AC-LLM-02/03/04, T-LLM-09..13：test 提供方上的网关管线。"""
+"""Exercise gateway routing, accounting and retries with the offline provider."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Literal
 
 import pytest
 from fireside_kernel.errors import DomainError, ErrorCode
 from fireside_kernel.events import UsageRecorded
 from fireside_llm import CallContext, LlmConfig, Message, ModelDefaults, Purpose, QuoteItem, QuotePlan, UsageQuery
+from fireside_llm import _pai
 from fireside_llm.config import ModelOverride
 from fireside_llm.secrets import InMemorySecretsStore
 from fireside_llm.counters import llm_call_count
 from fireside_llm.testing import TestProviderControl
 from pydantic import BaseModel, Field
+from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
+from pydantic_ai.models import ModelRequestParameters
+from pydantic_ai.usage import RequestUsage
 
 
 class ActorTurn(BaseModel):
@@ -54,23 +59,21 @@ class Nested(BaseModel):
     tags: tuple[str, ...] = ()
 
 
-MSGS = [Message("system", "你是张三。"), Message("user", "李四问你：钥匙在哪？")]
+MSGS = [Message("system", "You are Mara."), Message("user", "Quinn asks where the key is.")]
 
 
 def ctx(**kw):
-    base = dict(
-        world_id="wld_1", channel_id="chn_1", branch_id="brn_1", act_id="act_1", run_id="run_1", seat_id="seat_1"
-    )
+    base = dict(world_id="wld_1", game_id="gam_1", job_id="job_1", seat_id="seat_1")
     base.update(kw)
     return CallContext(**base)
 
 
-async def test_deterministic_and_ledger(env, make_gateway, usage_rows):  # AC-LLM-03
+async def test_deterministic_and_ledger(env, make_gateway, usage_rows):
     gw = make_gateway()
-    a, ua = await gw.call(Purpose.actor_turn, MSGS, ctx=ctx())
-    b, _ = await gw.call("actor_turn", MSGS, ctx=ctx())
+    a, ua = await gw.call(Purpose.seat_turn, MSGS, ctx=ctx())
+    b, _ = await gw.call("seat_turn", MSGS, ctx=ctx())
     assert a == b and isinstance(a, str) and a
-    outs = {(await gw.call(Purpose.actor_turn, [Message("user", f"第{i}句")], ctx=ctx()))[0] for i in range(12)}
+    outs = {(await gw.call(Purpose.seat_turn, [Message("user", f"Prompt {i}")], ctx=ctx()))[0] for i in range(12)}
     assert len(outs) > 1
     assert ua.cost_usd_micros == 0 and ua.model == "test:default" and ua.tokens_in > 0
     rows = await usage_rows(env)
@@ -79,77 +82,68 @@ async def test_deterministic_and_ledger(env, make_gateway, usage_rows):  # AC-LL
     assert any(isinstance(e, UsageRecorded) for e in env.events)
 
 
-async def test_routing_hits_model_and_ledger_has_ctx(env, make_gateway, usage_rows):  # AC-LLM-02
+async def test_routing_hits_model_and_ledger_has_ctx(env, make_gateway, usage_rows):
     cfg = LlmConfig(
         models={"test:strong": ModelOverride(provider="test", tier="strong", price_in=1_000_000, price_out=2_000_000)},
     )
     gw = make_gateway(cfg)
     gw.router.set_defaults(ModelDefaults(default="test:strong", cheap="test:default"))
-    _, usage = await gw.call(Purpose.summary, MSGS, ctx=ctx())
+    _, usage = await gw.call(Purpose.gm_turn, MSGS, ctx=ctx())
     assert usage.model == "test:strong"
     assert usage.cost_usd_micros > 0
     rec = (await usage_rows(env))[0]
-    assert (rec.world_id, rec.channel_id, rec.branch_id, rec.act_id, rec.run_id, rec.seat_id) == (
-        "wld_1",
-        "chn_1",
-        "brn_1",
-        "act_1",
-        "run_1",
-        "seat_1",
-    )
-    assert rec.purpose == "summary" and rec.model == "test:strong" and rec.provider == "test"
-    _, u2 = await gw.call(Purpose.distill, MSGS, ctx=ctx())
+    assert (rec.world_id, rec.game_id, rec.job_id, rec.seat_id) == ("wld_1", "gam_1", "job_1", "seat_1")
+    assert rec.purpose == "gm_turn" and rec.model == "test:strong" and rec.provider == "test"
+    _, u2 = await gw.call(Purpose.summary_draft, MSGS, ctx=ctx())
     assert u2.model == "test:default"
 
 
 async def test_structured_actor_turn(make_gateway):
     gw = make_gateway()
-    out, _ = await gw.call(Purpose.actor_turn, MSGS, ctx=ctx(), output_schema=ActorTurn)
+    out, _ = await gw.call(Purpose.seat_turn, MSGS, ctx=ctx(), output_schema=ActorTurn)
     assert isinstance(out, ActorTurn)
     assert out.speech and out.action
     assert out.structured is None and out.request_sub_channel is None and out.check_request is None
-    again, _ = await gw.call(Purpose.actor_turn, MSGS, ctx=ctx(), output_schema=ActorTurn)
+    again, _ = await gw.call(Purpose.seat_turn, MSGS, ctx=ctx(), output_schema=ActorTurn)
     assert again == out
 
 
 async def test_generic_generator_nested(make_gateway):
     gw = make_gateway()
-    out, _ = await gw.call("rulebook_extract", MSGS, ctx=ctx(), output_schema=Nested)
+    out, _ = await gw.call("gm_turn", MSGS, ctx=ctx(), output_schema=Nested)
     assert isinstance(out, Nested)
     assert len(out.items) == 2 and out.primary.kind == "fact" and out.count == 3 and out.mode == "a"
     assert out.target_id is None and out.tags == ()
     assert 2 <= len(out.primary.statement) <= 40 and 0 < out.primary.weight <= 1
 
 
-async def test_repair_once_then_invalid(env, make_gateway, usage_rows):  # AC-LLM-04
+async def test_repair_once_then_invalid(env, make_gateway, usage_rows):
     gw = make_gateway()
     TestProviderControl.invalid_output_on_call(1)
-    out, usage = await gw.call(Purpose.summary, MSGS, ctx=ctx(), output_schema=ActorTurn)
+    out, usage = await gw.call(Purpose.summary_draft, MSGS, ctx=ctx(), output_schema=ActorTurn)
     assert isinstance(out, ActorTurn)
     assert (await usage_rows(env))[0].outcome == "repaired"
     TestProviderControl.reset()
     TestProviderControl.invalid_output_on_call(1, 2)
     result = None
     with pytest.raises(DomainError) as ei:
-        result = await gw.call(Purpose.summary, MSGS, ctx=ctx(), output_schema=ActorTurn)
+        result = await gw.call(Purpose.summary_draft, MSGS, ctx=ctx(), output_schema=ActorTurn)
     assert result is None
     assert ei.value.code == ErrorCode.E_MODEL_OUTPUT_INVALID and ei.value.details["errors"]
-    assert TestProviderControl.call_count() == 2  # 只修复一次
+    assert TestProviderControl.call_count() == 2
     outcomes = sorted(r.outcome for r in await usage_rows(env))
     assert outcomes == ["failed", "repaired"]
 
 
-async def test_forbid_all_calls(make_gateway):  # T-LLM-09
+async def test_forbid_all_calls(make_gateway):
     gw = make_gateway()
     TestProviderControl.forbid_all_calls()
     with pytest.raises(AssertionError):
-        await gw.call(Purpose.summary, MSGS, ctx=ctx())
-    with pytest.raises(AssertionError):
-        await gw.embed(["新文本"], ctx=ctx())
+        await gw.call(Purpose.summary_draft, MSGS, ctx=ctx())
     TestProviderControl.allow_all()
     llm_call_count.set(0)
     assert llm_call_count.get() == 0
-    await gw.call(Purpose.summary, MSGS, ctx=ctx())
+    await gw.call(Purpose.summary_draft, MSGS, ctx=ctx())
     assert llm_call_count.get() == 1
 
 
@@ -157,43 +151,73 @@ async def test_fail_injection_records_failed(env, make_gateway, usage_rows):
     gw = make_gateway()
     TestProviderControl.fail_on_call(1)
     with pytest.raises(DomainError) as ei:
-        await gw.call(Purpose.narrator, MSGS, ctx=ctx())
+        await gw.call(Purpose.gm_turn, MSGS, ctx=ctx())
     assert ei.value.code == ErrorCode.E_PROVIDER_UNAVAILABLE
     TestProviderControl.fail_on_call(2, code="transient")
-    text, _ = await gw.call(Purpose.narrator, MSGS, ctx=ctx())  # 重试后成功
+    text, _ = await gw.call(Purpose.gm_turn, MSGS, ctx=ctx())
     assert text and gw.sleeps
     assert [r.outcome for r in await usage_rows(env)].count("failed") == 1
 
 
-async def test_cancel_recorded(env, make_gateway, usage_rows):  # T-LLM-11
+async def test_cancel_recorded(env, make_gateway, usage_rows):
     gw = make_gateway()
     TestProviderControl.cancel_on_call(1)
     with pytest.raises(DomainError) as ei:
-        await gw.call(Purpose.actor_turn, MSGS, ctx=ctx())
+        await gw.call(Purpose.seat_turn, MSGS, ctx=ctx())
     assert ei.value.code == ErrorCode.E_CANCELLED
     assert (await usage_rows(env))[0].outcome == "cancelled"
 
 
-async def test_context_overflow(env, make_gateway):  # T-LLM-13
+async def test_context_overflow(env, make_gateway):
     gw = make_gateway()
     with pytest.raises(DomainError) as ei:
-        await gw.call(Purpose.summary, [Message("user", "字" * 600_000)], ctx=ctx())
+        await gw.call(
+            Purpose.summary_draft,
+            [Message("user", "x" * (4 * gw.resolve_model(Purpose.summary_draft, ctx()).context_window + 4))],
+            ctx=ctx(),
+        )
     assert ei.value.code == ErrorCode.E_VALIDATION and ei.value.details["reason"] == "context_overflow"
     assert TestProviderControl.call_count() == 0
 
 
-async def test_embedding_cache(env, make_gateway, usage_rows):  # T-LLM-12
+async def test_overflow_estimate_counts_instructions_once(make_gateway):
+    instructions = "Host this game and follow the module." * 600
+    messages = [
+        ModelRequest(parts=[UserPromptPart(content="Begin")], instructions=instructions),
+        ModelResponse(parts=[ToolCallPart(tool_name="rules_search", args={"q": "cover"}, tool_call_id="c1")]),
+        ModelRequest(
+            parts=[ToolReturnPart(tool_name="rules_search", content="Half cover +2", tool_call_id="c1")],
+            instructions=instructions,
+        ),
+    ]
+    once = _pai.estimate_tokens(instructions)
     gw = make_gateway()
-    v1 = await gw.embed(["雾中的港口", "黄铜钥匙", "雾中的港口"], ctx=ctx())
-    assert len(v1) == 3 and v1[0] == v1[2] and len(v1[0]) == 32
-    TestProviderControl.forbid_all_calls()  # 第二次全部命中缓存 → 0 次适配器调用
-    v2 = await gw.embed(["黄铜钥匙", "雾中的港口"], ctx=ctx())
-    assert v2 == [v1[1], v1[0]]
-    rows = await usage_rows(env, purpose="embed")
-    assert len(rows) == 1 and rows[0].modality == "embedding"
+    try:
+        async with gw.metered(Purpose.gm_turn, ctx()) as meter:
+            meter.spec = replace(meter.spec, context_window=int(once * 1.5) + meter.max_tokens)
+            meter.before_request(messages, ModelRequestParameters())
+            assert [m.role for m in meter.last_messages].count("system") == 1
+    finally:
+        gw.close()
 
 
-async def test_routing_rules(make_gateway):  # T-LLM-10（D-057：Agent 选的模型 > 强制模型 > 缺省槽位）
+async def test_cache_hits_count_when_only_prompt_cache_hit_tokens_is_sent(make_gateway):
+    gw = make_gateway()
+    try:
+        async with gw.metered(Purpose.gm_turn, ctx()) as meter:
+            bare = RequestUsage(input_tokens=1000, output_tokens=10, details={"prompt_cache_hit_tokens": 800})
+            both = RequestUsage(
+                input_tokens=1000, output_tokens=10, cache_read_tokens=600, details={"prompt_cache_hit_tokens": 600}
+            )
+            meter.after_response(ModelResponse(parts=[TextPart(content="OK")], usage=bare))
+            meter.after_response(ModelResponse(parts=[TextPart(content="OK")], usage=both))
+            meter.after_response(ModelResponse(parts=[TextPart(content="OK")], usage=RequestUsage(input_tokens=1000)))
+            assert meter.tokens_cache_read == 1400
+    finally:
+        gw.close()
+
+
+async def test_routing_rules(make_gateway):
     cfg = LlmConfig(
         models={
             "test:cheap": ModelOverride(provider="test", tier="cheap"),
@@ -202,110 +226,90 @@ async def test_routing_rules(make_gateway):  # T-LLM-10（D-057：Agent 选的�
     )
     gw = make_gateway(cfg)
     gw.router.set_defaults(ModelDefaults(default="test:default", cheap="test:cheap"))
-    assert gw.resolve_model(Purpose.actor_turn, ctx()).id == "test:default"
-    assert gw.resolve_model(Purpose.distill, ctx()).id == "test:cheap"  # 轻活走便宜槽位
-    assert gw.resolve_model(Purpose.actor_turn, ctx(is_key_act=True)).id == "test:default"  # 不再自动提升
-    assert gw.resolve_model(Purpose.distill, ctx(model_override="test:seat")).id == "test:seat"  # Agent 选的最优先
-    # 只配了缺省模型：轻活也用它
+    assert gw.resolve_model(Purpose.seat_turn, ctx()).id == "test:default"
+    assert gw.resolve_model(Purpose.summary_draft, ctx()).id == "test:cheap"
+    assert gw.resolve_model(Purpose.summary_draft, ctx(model_override="test:seat")).id == "test:seat"
     gw.router.set_defaults(ModelDefaults(default="test:default"))
-    assert gw.resolve_model(Purpose.classify_ooc, ctx()).id == "test:default"
-    # 什么都没配、也没有任何钥匙 → 明确的 E_PROVIDER_UNAVAILABLE
+    assert gw.resolve_model(Purpose.authoring_chat, ctx()).id == "test:default"
     gw.router.set_defaults(ModelDefaults())
     with pytest.raises(DomainError) as ei:
-        gw.resolve_model(Purpose.actor_turn, ctx())
+        gw.resolve_model(Purpose.seat_turn, ctx())
     assert ei.value.code.value == "E_PROVIDER_UNAVAILABLE"
 
 
 async def test_any_model_of_a_known_provider(make_gateway):
-    """目录里没有的模型 id：提供方认识就能用（价格未知）；有钥匙时自动挑选会从目录里挑。"""
     gw = make_gateway(LlmConfig(), secrets=InMemorySecretsStore({"anthropic": "sk-ant-abcdefgh"}))
-    spec = gw.resolve_model(Purpose.actor_turn, ctx(model_override="anthropic:claude-made-up-9"))
+    spec = gw.resolve_model(Purpose.seat_turn, ctx(model_override="anthropic:claude-made-up-9"))
     assert spec.id == "anthropic:claude-made-up-9" and not spec.price_known and "tools" in spec.capabilities
     auto = gw.router.effective_defaults()
     assert auto.default.startswith("anthropic:") and auto.cheap.startswith("anthropic:")
     with pytest.raises(DomainError):
-        gw.resolve_model(Purpose.actor_turn, ctx(model_override="nobody:model-x"))
-
-
-async def test_media_purpose_rejected(make_gateway):
-    gw = make_gateway()
-    with pytest.raises(DomainError):
-        await gw.call(Purpose.image_generate, MSGS, ctx=ctx())
+        gw.resolve_model(Purpose.seat_turn, ctx(model_override="nobody:model-x"))
 
 
 async def test_replay(tmp_path, make_gateway):
     p = tmp_path / "run.json"
     p.write_text(
-        '{"calls": [{"purpose": "actor_turn", "seat_id": "seat_1", "index": 0, "output": "回放第一句"},'
-        ' {"purpose": "actor_turn", "seat_id": "seat_1", "index": 1, "output": {"speech": "回放第二句"}}]}',
+        '{"calls": [{"purpose": "seat_turn", "seat_id": "seat_1", "index": 0, "output": "First recorded reply"},'
+        ' {"purpose": "seat_turn", "seat_id": "seat_1", "index": 1, "output": {"speech": "Second recorded reply"}}]}',
         encoding="utf-8",
     )
     gw = make_gateway(LlmConfig(model="test", test={"replay_path": str(p)}))
-    assert (await gw.call(Purpose.actor_turn, MSGS, ctx=ctx()))[0] == "回放第一句"
-    out, _ = await gw.call(Purpose.actor_turn, MSGS, ctx=ctx(), output_schema=ActorTurn)
-    assert out.speech == "回放第二句"
-    third, _ = await gw.call(Purpose.actor_turn, MSGS, ctx=ctx())  # 回放用尽 → 脚本
-    assert third and third not in ("回放第一句",)
+    assert (await gw.call(Purpose.seat_turn, MSGS, ctx=ctx()))[0] == "First recorded reply"
+    out, _ = await gw.call(Purpose.seat_turn, MSGS, ctx=ctx(), output_schema=ActorTurn)
+    assert out.speech == "Second recorded reply"
+    third, _ = await gw.call(Purpose.seat_turn, MSGS, ctx=ctx())
+    assert third and third not in ("First recorded reply",)
 
 
 async def test_env_model_switch(monkeypatch, make_gateway):
     monkeypatch.setenv("FIRESIDE_MODEL", "test")
     gw = make_gateway(LlmConfig())
-    assert gw.resolve_model(Purpose.summary, ctx()).id == "test:default"
+    assert gw.resolve_model(Purpose.summary_draft, ctx()).id == "test:default"
 
 
 async def test_keep_prompts(tmp_path, make_gateway):
     gw = make_gateway(LlmConfig(model="test", keep_prompts=True, prompts_dir=str(tmp_path)))
-    await gw.call(Purpose.summary, MSGS, ctx=ctx())
-    files = list((tmp_path / "run_1").glob("*.json"))
-    assert len(files) == 1 and "钥匙" in files[0].read_text(encoding="utf-8")
+    await gw.call(Purpose.summary_draft, MSGS, ctx=ctx())
+    files = list((tmp_path / "gam_1").glob("*.json"))
+    assert len(files) == 1 and "key" in files[0].read_text(encoding="utf-8")
 
 
-async def test_aggregate_by_purpose_and_modality(env, make_gateway):
+async def test_aggregate_by_purpose(env, make_gateway):
     gw = make_gateway()
-    await gw.call(Purpose.summary, MSGS, ctx=ctx())
-    await gw.call(Purpose.actor_turn, MSGS, ctx=ctx())
-    await gw.embed(["一句话"], ctx=ctx())
-    agg = await gw.ledger.aggregate(UsageQuery(channel_id="chn_1"))
-    assert agg.calls == 3
-    assert {p.purpose for p in agg.by_purpose} == {"summary", "actor_turn", "embed"}
-    assert {m.modality for m in agg.by_modality} == {"text", "embedding"}
-    run = await gw.ledger.sum_by_run("run_1")
-    assert run.calls == 3 and run.tokens_in == agg.tokens_in
+    await gw.call(Purpose.summary_draft, MSGS, ctx=ctx())
+    await gw.call(Purpose.seat_turn, MSGS, ctx=ctx())
+    agg = await gw.ledger.aggregate(UsageQuery(game_id="gam_1"))
+    assert agg.calls == 2
+    assert {p.purpose for p in agg.by_purpose} == {"summary_draft", "seat_turn"}
 
 
 async def test_call_on_read_path(env, make_gateway, usage_rows):
-    """memory.hydrate 在只读路径上调用网关：账本走自己的短写事务。"""
     gw = make_gateway()
     async with env.read() as u:
         await u.worlds.list()
-        await gw.call(Purpose.distill, MSGS, ctx=ctx())
-        await gw.embed(["只读事务里的嵌入"], ctx=ctx())
-        await gw.quote(QuotePlan(items=(QuoteItem(purpose="distill"),)), ctx())
-    assert len(await usage_rows(env)) == 2
+        await gw.call(Purpose.summary_draft, MSGS, ctx=ctx())
+        await gw.quote(QuotePlan(items=(QuoteItem(purpose="summary_draft"),)), ctx())
+    assert len(await usage_rows(env)) == 1
 
 
 async def test_model_call_inside_write_transaction_is_refused(env, make_gateway):
-    """CONVENTIONS §3：写事务持 SQLite 写锁，模型调用不得发生在写事务里。"""
     gw = make_gateway()
     async with env.write():
         with pytest.raises(RuntimeError, match="write transaction"):
-            await gw.call(Purpose.summary, MSGS, ctx=ctx())
-        with pytest.raises(RuntimeError, match="write transaction"):
-            await gw.embed(["新文本"], ctx=ctx())
+            await gw.call(Purpose.summary_draft, MSGS, ctx=ctx())
 
 
 class Thought(BaseModel):
     text: str
 
 
-async def test_call_streams_cumulative_output_when_asked(env, make_gateway):  # D-070
-    """传了 on_output 就以流式请求：收到的是累计全文（结构化输出为原始 JSON），最后一段就是完整输出。"""
+async def test_call_streams_cumulative_output_when_asked(env, make_gateway):
     gw = make_gateway()
     seen: list[str] = []
-    out, _ = await gw.call(Purpose.inner_monologue, MSGS, ctx=ctx(), output_schema=Thought, on_output=seen.append)
+    out, _ = await gw.call(Purpose.gm_turn, MSGS, ctx=ctx(), output_schema=Thought, on_output=seen.append)
     assert len(seen) >= 2 and all(later.startswith(earlier) for earlier, later in zip(seen, seen[1:], strict=False))
     assert Thought.model_validate_json(seen[-1]) == out
     plain: list[str] = []
-    text, _ = await gw.call(Purpose.actor_turn, MSGS, ctx=ctx(), on_output=plain.append)
+    text, _ = await gw.call(Purpose.seat_turn, MSGS, ctx=ctx(), on_output=plain.append)
     assert plain and plain[-1] == text

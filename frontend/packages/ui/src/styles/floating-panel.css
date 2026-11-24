@@ -1,0 +1,26 @@
+.fs-floating-panel {
+  position: fixed;
+  z-index: 35;
+  display: flex;
+  flex-direction: column;
+  width: min(560px, calc(100vw - 24px));
+  height: min(740px, calc(100dvh - 100px));
+  min-width: min(360px, calc(100vw - 24px));
+  min-height: 320px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  resize: both;
+  overflow: hidden;
+  background: var(--bg-overlay);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-dialog);
+  animation: fs-modal-rise var(--duration-base) var(--ease-enter);
+}
+.fs-floating-panel > header { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); flex-shrink: 0; }
+.fs-floating-panel > header h2 { margin: 0; margin-right: auto; font-size: 15px; }
+.fs-floating-drag { touch-action: none; cursor: move; }
+.fs-floating-content { flex: 1; min-height: 0; overflow: auto; }
+.fs-floating-panel.is-expanded { inset: 12px; width: auto; height: auto; max-width: none; max-height: none; resize: none; }
+.fs-floating-panel.is-docked { inset: 0 0 0 auto; width: var(--fs-floating-docked-width, min(440px, 34vw)); min-width: 0; height: auto; max-height: none; resize: none; border-block: 0; border-right: 0; border-radius: 0; box-shadow: none; }
+.fs-floating-panel.is-docked .fs-floating-drag { display: none; }

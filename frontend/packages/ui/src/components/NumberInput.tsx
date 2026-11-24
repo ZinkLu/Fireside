@@ -1,5 +1,6 @@
 import { useRef, type InputHTMLAttributes } from "react";
 import { Button } from "./Button";
+import { Icon } from "./Icon";
 import { useFieldAria } from "./fieldContext";
 import "../styles/number-input.css";
 
@@ -27,8 +28,15 @@ export function NumberInput({ value, onChange, className = "", disabled, readOnl
     }
   };
   return <span className={`fs-number-input ${className}`}>
-    <input {...props} {...aria} ref={input} type="number" inputMode="decimal" value={value} disabled={disabled} readOnly={readOnly} min={min} max={max} step={step} onChange={(event) => { onChange(event.target.value); }} />
+    <input {...props} {...aria} ref={input} type="number" inputMode="decimal" value={value} disabled={disabled} readOnly={readOnly} min={min} max={max} step={step} className="fs-input fs-input--mono" onChange={(event) => { onChange(event.target.value); }} />
     {/* Pointer helpers only: the spinbutton steps with arrow keys, and hidden buttons stay out of the Field label's name. */}
-    <span className="fs-number-actions" aria-hidden="true"><Button tabIndex={-1} aria-label="增加数值" disabled={disabled === true || readOnly === true || number >= upper} onClick={() => { change(1); }}><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg></Button><Button tabIndex={-1} aria-label="减少数值" disabled={disabled === true || readOnly === true || number <= lower} onClick={() => { change(-1); }}><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 8h10" /></svg></Button></span>
+    <span className="fs-number-actions" aria-hidden="true">
+      <Button tabIndex={-1} aria-label="增加数值" disabled={disabled === true || readOnly === true || number >= upper} onClick={() => { change(1); }}>
+        <Icon name="plus" size={12} />
+      </Button>
+      <Button tabIndex={-1} aria-label="减少数值" disabled={disabled === true || readOnly === true || number <= lower} onClick={() => { change(-1); }}>
+        <Icon name="minus" size={12} />
+      </Button>
+    </span>
   </span>;
 }

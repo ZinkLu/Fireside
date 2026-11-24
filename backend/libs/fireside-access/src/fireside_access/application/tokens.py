@@ -1,4 +1,4 @@
-"""令牌工具：sha256 哈希、常量时间比较、Bearer 解析。"""
+"""Credential digest, comparison and bearer-header helpers."""
 
 from __future__ import annotations
 

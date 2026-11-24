@@ -1,0 +1,74 @@
+/* Indent within the highlighted row. Selection matches the menu and quick-open background. */
+.fs-file-tree {
+  --fs-tree-indent: var(--space-4);
+  list-style: none;
+  margin: 0;
+  padding: var(--space-1) 0 var(--space-6);
+  min-height: 100%;
+  box-sizing: border-box;
+  color: var(--text-2);
+  font: var(--type-body);
+}
+.fs-file-tree[data-drop-root] { box-shadow: inset 0 0 0 1px var(--accent-line); background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.fs-file-tree__item { position: relative; margin: 0; }
+.fs-file-tree__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--size-control-sm);
+  padding: 0 calc(var(--size-control-sm) + var(--space-2)) 0 calc(var(--space-3) + var(--fs-tree-depth, 0) * var(--fs-tree-indent));
+  outline: none;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+}
+.fs-file-tree__row:hover { background: var(--bg-hover); color: var(--text); }
+.fs-file-tree__row[aria-selected="true"] { background: var(--bg-active); color: var(--text); }
+.fs-file-tree__row:focus-visible { box-shadow: inset 0 0 0 1.5px var(--focus); }
+.fs-file-tree__chevron { display: inline-grid; flex: none; place-items: center; width: var(--size-icon-sm); color: var(--text-3); transition: transform var(--duration-fast) var(--ease-standard); }
+.fs-file-tree__row[aria-expanded="true"] .fs-file-tree__chevron { transform: rotate(90deg); }
+.fs-file-tree__icon { flex: none; color: var(--text-3); }
+.fs-file-tree__row:hover .fs-file-tree__icon, .fs-file-tree__row[aria-selected="true"] .fs-file-tree__icon { color: var(--text-2); }
+.fs-file-tree__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fs-file-tree__badge { flex: none; color: var(--text-3); font: var(--type-caption); }
+
+/* Reveal row actions on hover, selection, or keyboard focus. */
+.fs-file-tree__more { position: absolute; top: 0; right: var(--space-1); opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
+.fs-file-tree__more .fs-menu-trigger.fs-btn--icon { width: var(--size-control-sm); height: var(--size-control-sm); color: var(--text-3); }
+.fs-file-tree__item:hover .fs-file-tree__more,
+.fs-file-tree__item:focus-within .fs-file-tree__more,
+.fs-file-tree__item:has(> [aria-selected="true"]) .fs-file-tree__more,
+.fs-file-tree__more:has([aria-expanded="true"]) { opacity: 1; }
+
+/* Outline a folder drop target. Mark an insertion point with a line. */
+.fs-file-tree__item.is-dragging > .fs-file-tree__row { opacity: .45; }
+.fs-file-tree__item.is-drop-into > .fs-file-tree__row { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 0 0 0 1px var(--accent-line); color: var(--text); }
+.fs-file-tree__item.is-drop-before::before,
+.fs-file-tree__item.is-drop-after::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  right: var(--space-2);
+  left: calc(var(--space-3) + var(--fs-tree-depth, 0) * var(--fs-tree-indent));
+  height: 2px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  pointer-events: none;
+}
+.fs-file-tree__item.is-drop-before::before { top: -1px; }
+.fs-file-tree__item.is-drop-after::after { bottom: -1px; }
+
+.fs-file-tree__rename {
+  flex: 1;
+  min-width: 0;
+  height: calc(var(--size-control-sm) - var(--space-2));
+  margin-left: calc(-1 * var(--space-1));
+  padding: 0 var(--space-1);
+  border: 1px solid var(--focus);
+  border-radius: var(--radius-xs);
+  background: var(--bg-field);
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+.fs-file-tree__empty { margin: 0; padding: var(--space-3) var(--space-4); color: var(--text-3); font: var(--type-caption); }

@@ -1,4 +1,4 @@
-"""MediaPolicy：魔数判定 mime 白名单、大小上限（19-media.md §4.1）。纯函数，不信任上传声明。"""
+"""Media admission policy and MIME checks."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ _MARKUP_MARKERS = (b"<svg", b"<?xml", b"<!doctype", b"<html", b"<head", b"<body"
 
 
 def sniff_mime(data: bytes) -> str | None:
-    """按魔数判定；不在白名单 → None。"""
+    """Identify the media format from its bytes."""
     head = data[:16]
     if head.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
@@ -44,12 +44,12 @@ def sniff_mime(data: bytes) -> str | None:
     if head.startswith(b"ID3"):
         return "audio/mpeg"
     if len(head) >= 2 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0 and (head[1] & 0x06) != 0:
-        return "audio/mpeg"  # MPEG audio frame sync（layer 位非保留值）
+        return "audio/mpeg"  # MPEG audio frame sync with a valid layer.
     return None
 
 
 def looks_like_markup(data: bytes) -> bool:
-    """SVG / HTML / XML：脚本注入面，明确不收。"""
+    """Detect web markup in an uploaded file."""
     head = data[:512].lstrip(b"\xef\xbb\xbf \t\r\n\x00").lower()
     return head.startswith(b"<") or any(head.startswith(m) for m in _MARKUP_MARKERS)
 
@@ -63,20 +63,20 @@ class MediaPolicy:
             logger.warning("upload rejected: size=%d > limit=%d", size, self.max_upload_bytes)
             raise DomainError(
                 ErrorCode.E_PAYLOAD_TOO_LARGE,
-                "文件太大了",
+                "File too large",
                 {"size_bytes": size, "limit_bytes": self.max_upload_bytes},
             )
 
     def check(self, data: bytes, *, declared_mime: str | None = None) -> str:
-        """校验大小与 mime 白名单，返回魔数判定的 mime。"""
+        """Validate size, MIME and content policy."""
         self.check_size(len(data))
         if not data:
-            raise DomainError(ErrorCode.E_MEDIA_UNSUPPORTED, "文件是空的", {"declared_mime": declared_mime})
+            raise DomainError(ErrorCode.E_MEDIA_UNSUPPORTED, "File is empty", {"declared_mime": declared_mime})
         if looks_like_markup(data):
             logger.warning("upload rejected: markup content (declared=%s)", declared_mime)
             raise DomainError(
                 ErrorCode.E_MEDIA_UNSUPPORTED,
-                "不支持这种文件（SVG / 网页文件不收）",
+                "SVG and HTML uploads are unsupported",
                 {"declared_mime": declared_mime, "reason": "markup"},
             )
         mime = sniff_mime(data)
@@ -84,7 +84,7 @@ class MediaPolicy:
             logger.warning("upload rejected: unknown magic (declared=%s) head=%r", declared_mime, data[:8])
             raise DomainError(
                 ErrorCode.E_MEDIA_UNSUPPORTED,
-                "不支持这种文件格式",
+                "Unsupported file format",
                 {"declared_mime": declared_mime, "allowed": sorted(ALLOWED_MIMES)},
             )
         if declared_mime and declared_mime != mime:

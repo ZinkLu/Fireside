@@ -1,4 +1,4 @@
-"""提供方设置（02-llm.md §3.2 ProviderSettingsService）：掩码视图、写端点与密钥、实测可用性。"""
+"""Read and update provider settings without exposing credentials."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import asyncio
 import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlparse
 
 from fireside_kernel.errors import ValidationError
 from pydantic import BaseModel, Field
@@ -60,10 +61,7 @@ class ProviderUpdate(BaseModel):
 
 
 class ProviderSettingsUpdate(BaseModel):
-    """PUT /settings/providers 的载荷：``{providers: {name: {base_url?, api_key?, clear_key?}}}``。
-
-    名字 ``openai_compatible:<n>`` 或 ``<n>``（已配置的兼容端点）可新增 / 修改兼容端点。
-    """
+    """Requested changes to provider settings."""
 
     providers: dict[str, ProviderUpdate] = Field(default_factory=dict)
 
@@ -123,14 +121,19 @@ class ProviderSettingsService:
                 self.config.providers.plugins.setdefault(name, ProviderEndpoint()).base_url = update.base_url
             return name
         if name == "test":
-            raise ValidationError("test 提供方没有可设置项", {"provider": name})
+            raise ValidationError("The test provider has no settings", {"provider": name})
         endpoint = self._compatible(name)
         if endpoint is None:
             if not update.base_url:
-                raise ValidationError("新的本地端点需要 base_url", {"provider": raw_name})
+                raise ValidationError("A new endpoint requires base_url", {"provider": raw_name})
             self.config.providers.compatible.append(CompatibleEndpoint(name=name, base_url=update.base_url))
         elif update.base_url is not None:
+            old_host = urlparse(endpoint.base_url).hostname
             endpoint.base_url = update.base_url
+            # Drop existing credentials on a host change to avoid forwarding secrets to a different endpoint.
+            # A key explicitly supplied with this update is written later.
+            if old_host != urlparse(update.base_url).hostname:
+                self.secrets.delete(name)
         return f"openai_compatible:{name}"
 
     def put(self, update: ProviderSettingsUpdate | dict[str, Any]) -> None:
@@ -156,7 +159,7 @@ class ProviderSettingsService:
         adapter = self.adapters(provider)
         if adapter is None:
             raise ValidationError(
-                f"未配置的模型提供方：{provider}", {"provider": provider, "reason": "unknown_provider"}
+                f"Unknown model provider: {provider}", {"provider": provider, "reason": "unknown_provider"}
             )
         av = await asyncio.to_thread(adapter.ping)
         if av.ok and provider.startswith("openai_compatible:"):

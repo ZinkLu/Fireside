@@ -1,101 +1,79 @@
-// 实时事件 → 查询缓存绑定（30-contracts/02-realtime.md 对应表）。
-import { subscribe, subscribeWorld, type StreamEvent, type SubscriptionState } from "@fireside/api-client";
-import { insertEventIntoScreen, insertEventsIntoScreen, removeRunEvents, type AsSeat } from "@fireside/domain";
-import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
+// Merge game event frames into the cache and invalidate related queries for other frames.
+import { subscribeGame, subscribeWorld, type GameDraft, type GameEvent, type GameWorking, type SubscriptionState } from "@fireside/api-client";
+import { isPrivateEvent, mergeEvents } from "@fireside/domain";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { useClient } from "./client";
 import { useRealtime } from "./connection";
-import { qk, type LiveBlockState } from "./qk";
-import { markFresh } from "../ui/streamingReveal";
+import { qk } from "./qk";
 
-import { applyStreamBatch, applyStreamEvent as bindEvent, clearStreamScope, replayRecent as replay, type BinderCallbacks } from "./streamCache";
-export type { BinderCallbacks } from "./streamCache";
-const ops = { qk, insertEventIntoScreen, insertEventsIntoScreen, removeRunEvents };
-export const applyStreamEvent = (qc: QueryClient, channelId: string, asSeat: AsSeat, event: StreamEvent, cb: BinderCallbacks) => { bindEvent(qc, channelId, asSeat, event, cb, ops); };
-export const replayRecent = (qc: QueryClient, key: readonly unknown[]) => { replay(qc, key, ops); };
+export interface GameStreamHandlers {
+  onEvent?: (event: GameEvent) => void;
+  onDraft?: (draft: GameDraft) => void;
+  onWorking?: (working: GameWorking) => void;
+  onKnowledgeChanged?: (seatId: string) => void;
+}
 
-/** 订阅剧本；(channelId, asSeat) 变化即重新订阅（同一条实时连接）。返回订阅状态。 */
-export function useChannelStream(channelId: string, asSeat: AsSeat, cb: BinderCallbacks): SubscriptionState {
-  const client = useClient();
+/** Debounce state refreshes when a GM turn delivers several frames together. */
+export function useGameStream(gameId: string, view: string, handlers: GameStreamHandlers = {}): SubscriptionState {
   const rt = useRealtime();
   const qc = useQueryClient();
   const [state, setState] = useState<SubscriptionState>("connecting");
-  const cbRef = useRef(cb);
+  const latest = useRef(handlers);
+  useEffect(() => { latest.current = handlers; });
   useEffect(() => {
-    cbRef.current = cb;
-  });
-  useEffect(() => {
-    const stableCb: BinderCallbacks = {
-      onSeatLost: (s) => cbRef.current.onSeatLost?.(s),
-      onRunFailed: (r) => cbRef.current.onRunFailed?.(r),
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refreshGame = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { void qc.invalidateQueries({ queryKey: qk.game(gameId) }); }, 160);
     };
-    const seen = new Set<string>();
-    const order: string[] = [];
-    let frame: ReturnType<typeof setTimeout> | undefined;
-    let pending: StreamEvent[] = [];
-    const flush = () => { if (frame) clearTimeout(frame); frame = undefined; const events = pending; pending = []; applyStreamBatch(qc, channelId, asSeat, events, stableCb, ops); };
-    const sub = subscribe(rt, channelId, { asSeat: client.options.asSeat }, (e) => {
-      const id = e.data.id;
-      if (id) {
-        if (seen.has(id)) return;
-        seen.add(id);
-        order.push(id);
-        if (order.length > 2000) {
-          const oldest = order.shift();
-          if (oldest !== undefined) seen.delete(oldest);
+    const sub = subscribeGame(rt, gameId, {}, (frame) => {
+      if (frame.type === "game.event") {
+        const event = frame.data.payload as GameEvent;
+        if (event.kind === "note") { refreshGame(); return; }
+        const key = event.kind === "ooc" ? qk.gameOoc(gameId, view) : isPrivateEvent(event) ? qk.gamePrivate(gameId, view) : qk.gameEvents(gameId, view);
+        qc.setQueryData<GameEvent[]>(key, (previous) => mergeEvents(previous ?? [], [event]));
+        latest.current.onEvent?.(event);
+        refreshGame();
+      } else if (frame.type === "game.updated" || frame.type === "seat.changed") refreshGame();
+      else if (frame.type === "knowledge.changed") {
+        void qc.invalidateQueries({ queryKey: ["gameKnowledge", gameId] });
+        latest.current.onKnowledgeChanged?.((frame.data.payload as { seat_id: string }).seat_id);
+      } else if (frame.type === "game.draft") latest.current.onDraft?.(frame.data.payload as GameDraft);
+      else if (frame.type === "game.working") latest.current.onWorking?.(frame.data.payload as GameWorking);
+      else if (frame.type === "stream.resync") {
+        void qc.invalidateQueries({ queryKey: qk.game(gameId) });
+        void qc.invalidateQueries({ queryKey: qk.gameEvents(gameId, view) });
+        void qc.invalidateQueries({ queryKey: qk.gamePrivate(gameId, view) });
+        void qc.invalidateQueries({ queryKey: qk.gameOoc(gameId, view) });
+        void qc.invalidateQueries({ queryKey: ["gameKnowledge", gameId] });
+      }
+    });
+    const off = sub.onState((next, info) => {
+      setState(next);
+      if (next === "open") {
+        // Events occurring between the first GET and subscription acknowledgement
+        // must be recovered even on the first connection or a short reconnect.
+        for (const key of [qk.gameEvents(gameId, view), qk.gamePrivate(gameId, view), qk.gameOoc(gameId, view)]) {
+          void qc.invalidateQueries({queryKey:key, exact:true});
         }
-      }
-      if (e.type === "event.appended") { markFresh([e.data.payload]); pending.push(e); frame ??= setTimeout(flush, 16); }
-      else { flush(); applyStreamEvent(qc, channelId, asSeat, e, stableCb); }
-    });
-    const offCache = qc.getQueryCache().subscribe((ce) => {
-      const key = ce.query.queryKey as QueryKey;
-      if (ce.type === "updated" && ce.action.type === "success" && key[0] === "screen" && key[1] === channelId && key[3] === asSeat) {
-        replayRecent(qc, key);
+        if (info?.gapMs) refreshGame();
       }
     });
-    const off = sub.onState((s, info) => {
-      setState(s);
-      if (s === "open" && info?.gapMs && info.gapMs > 8 * 60_000) void qc.invalidateQueries();
-    });
-    return () => {
-      off();
-      offCache();
-      sub.close();
-      if (frame) clearTimeout(frame);
-      pending = [];
-      clearStreamScope(channelId, asSeat);
-      // 进行中的台词只在订阅期间有效：离开或换视角后，回来时等下一帧补齐
-      if (qc.getQueryData<LiveBlockState[]>(qk.liveBlocks(channelId, asSeat))?.length) qc.setQueryData(qk.liveBlocks(channelId, asSeat), []);
-    };
-  }, [rt, client, channelId, asSeat, qc]);
+    return () => { off(); sub.close(); clearTimeout(timer); };
+  }, [rt, qc, gameId, view]);
   return state;
 }
 
-/** 订阅世界（素材、设定、生成、导入进度）→ 失效相应查询。 */
+/** Refresh assets after media changes. Refetch the world if event replay fails. */
 export function useWorldStream(worldId: string | undefined) {
-  const client = useClient();
   const rt = useRealtime();
   const qc = useQueryClient();
   useEffect(() => {
     if (!worldId) return;
-    const sub = subscribeWorld(rt, worldId, { asSeat: client.options.asSeat }, (e) => {
-      const inv = (key: readonly unknown[]) => void qc.invalidateQueries({ queryKey: key });
-      if (e.type.startsWith("media.")) inv(["media", worldId]);
-      else if (e.type === "binding.changed") {
-        inv(["bindings"]);
-        inv(["entities", worldId]);
-        inv(["eventGraph"]);
-      } else if (e.type.startsWith("generation.")) {
-        inv(["generations", worldId]);
-        if (e.type !== "generation.progress") inv(["media", worldId]);
-      } else if (e.type.startsWith("fact.")) {
-        inv(["facts", worldId]);
-        inv(["graph", worldId]);
-        inv(["fact"]);
-      } else if (e.type === "import.progress") inv(["import", e.data.payload.job_id]);
-      else if (e.type === "stream.resync") void qc.invalidateQueries();
+    const sub = subscribeWorld(rt, worldId, {}, (frame) => {
+      if (frame.type.startsWith("media.")) void qc.invalidateQueries({ queryKey: qk.media(worldId) });
+      else if (frame.type === "stream.resync") void qc.invalidateQueries();
     });
     return () => { sub.close(); };
-  }, [rt, client, qc, worldId]);
+  }, [rt, qc, worldId]);
 }

@@ -1,23 +1,19 @@
 [project]
 name = "fireside-authoring"
 version = "0.2.0"
-description = "世界观构建与作者创作助手"
+description = "Workspace authoring and reviewable proposals"
 requires-python = ">=3.12"
 dependencies = [
     "fireside-agents",
-    "fireside-channel",
     "fireside-ioc",
     "fireside-kernel",
     "fireside-llm",
     "fireside-world",
-    "fireside-timeline",
     "pydantic>=2.9.0",
 ]
 
 [tool.uv.sources]
 fireside-agents = { workspace = true }
-fireside-channel = { workspace = true }
-fireside-timeline = { workspace = true }
 fireside-ioc = { workspace = true }
 fireside-kernel = { workspace = true }
 fireside-llm = { workspace = true }

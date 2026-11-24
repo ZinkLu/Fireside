@@ -1,20 +1,4 @@
-# 基础配置：多个 YAML 按文件名顺序合并，后者覆盖前者（嵌套字典按键合并）。
-# 用法：fireside -c config.example serve   或   FIRESIDE_CONFIG=config.example fireside serve
+# Use fireside -c config.example serve. Files merge in filename order.
 server:
   bind: 127.0.0.1
   port: 8000
-policy:
-  parallel_limit: 2
-  quote_before_run: true
-llm:
-  routing:
-    tier_model:
-      strong: "anthropic:claude-opus-4-5"
-      standard: "anthropic:claude-sonnet-4-5"
-      cheap: "anthropic:claude-haiku-4-5"
-memory:
-  prewarm: true
-  history_recall_tokens: 2048  # 历史原文补充，只用上下文余量；0关闭，不增加检索模型调用
-  history_recall_limit: 12
-insight:
-  suspension_threshold: 5

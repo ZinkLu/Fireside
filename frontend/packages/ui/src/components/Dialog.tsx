@@ -8,9 +8,10 @@ export interface DialogProps {
   children?: ReactNode;
   footer?: ReactNode;
   closeLabel?: string;
+  wide?: boolean;
 }
 
 /** Themed modal surface with shared focus, Escape and background isolation. */
-export function Dialog({ open, title, onClose, children, footer, closeLabel = "关闭" }: DialogProps) {
-  return <ModalSurface open={open} title={title} onClose={onClose} footer={footer} closeLabel={closeLabel}>{children}</ModalSurface>;
+export function Dialog({ open, title, onClose, children, footer, closeLabel = "关闭", wide = false }: DialogProps) {
+  return <ModalSurface open={open} title={title} onClose={onClose} footer={footer} closeLabel={closeLabel} wide={wide}>{children}</ModalSurface>;
 }

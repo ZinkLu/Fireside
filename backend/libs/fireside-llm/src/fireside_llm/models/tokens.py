@@ -1,4 +1,4 @@
-"""token 估算（02-llm.md §4 models/tokens.py）：无 tokenizer 时用字符经验值。"""
+"""Estimate request sizes before sending them to a provider."""
 
 from __future__ import annotations
 
@@ -8,6 +8,10 @@ from typing import Any
 
 PER_MESSAGE_OVERHEAD = 4
 
+#: CJK prose typically uses 0.8 to 1.3 cl100k tokens per character.
+#: Use a conservative estimate for context limits and prices.
+CJK_TOKENS_PER_CHAR = 1.35
+
 
 def _is_cjk(ch: str) -> bool:
     o = ord(ch)
@@ -15,13 +19,12 @@ def _is_cjk(ch: str) -> bool:
 
 
 def estimate_tokens(text: str, model_id: str | None = None) -> int:
-    """含 CJK 时按 chars/2.5（经验值，偏保守），纯拉丁文按 chars/4。"""
+    """Estimate text tokens for a model."""
     if not text:
         return 0
     cjk = sum(1 for ch in text if _is_cjk(ch))
-    if cjk:
-        return max(1, math.ceil(len(text) / 2.5))
-    return max(1, math.ceil(len(text) / 4))
+    other = len(text) - cjk
+    return max(1, math.ceil(cjk * CJK_TOKENS_PER_CHAR + other / 4))
 
 
 def estimate_messages_tokens(messages: Sequence[Any], model_id: str | None = None) -> int:

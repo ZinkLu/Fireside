@@ -1,4 +1,4 @@
-"""未知费率必须在报价及账本汇总中区别于免费调用。"""
+"""Distinguish unknown prices from free calls."""
 
 from dataclasses import asdict
 from unittest.mock import AsyncMock, Mock
@@ -37,7 +37,7 @@ async def test_quote_preserves_unknown_price(price_in, price_out, local, provide
         Mock(resolve=Mock(return_value=spec)),
         Mock(recent_by_purpose=AsyncMock(return_value=[])),
     )
-    quote = await estimator.quote(QuotePlan(items=(QuoteItem(purpose="actor_turn"),)), CallContext())
+    quote = await estimator.quote(QuotePlan(items=(QuoteItem(purpose="seat_turn"),)), CallContext())
     assert quote.cost_unknown is unknown
     assert quote.calls[0].cost_unknown is unknown
     assert quote.total_usd_micros == subtotal
@@ -54,7 +54,9 @@ async def test_mixed_quote_keeps_known_subtotal_and_unknown_flag():
         Mock(recent_by_purpose=AsyncMock(return_value=[])),
     )
     quote = await estimator.quote(
-        QuotePlan(items=(QuoteItem(purpose="actor_turn", count=2), QuoteItem(purpose="summary")), parallel_factor=2),
+        QuotePlan(
+            items=(QuoteItem(purpose="seat_turn", count=2), QuoteItem(purpose="summary_draft")), parallel_factor=2
+        ),
         CallContext(),
     )
     assert quote.cost_unknown is True
@@ -67,29 +69,27 @@ async def test_empty_or_zero_count_quote_has_no_unknown_charge():
         Mock(resolve=Mock(return_value=ModelSpec(id="remote:model", provider="remote", tier=Tier.standard))),
         Mock(recent_by_purpose=AsyncMock(return_value=[])),
     )
-    for plan in [QuotePlan(), QuotePlan(items=(QuoteItem(purpose="actor_turn", count=0),))]:
+    for plan in [QuotePlan(), QuotePlan(items=(QuoteItem(purpose="seat_turn", count=0),))]:
         quote = await estimator.quote(plan, CallContext())
         assert quote.cost_unknown is False
         assert quote.total_usd_micros == 0
 
 
-async def test_channel_and_act_ledger_totals_preserve_unknown_price(env):
+async def test_game_ledger_totals_preserve_unknown_price(env):
     async with env.write() as u:
         for unknown, cost in [(True, 0), (False, 125_000)]:
             await u.usage.add(
                 UsageRecord(
                     id=new_usage_id(),
                     ts=env.clock.now(),
-                    purpose="actor_turn",
+                    purpose="seat_turn",
                     provider="remote",
-                    channel_id="chn_unknown",
-                    act_id="act_unknown",
+                    game_id="gam_unknown",
                     cost_usd_micros=cost,
                     cost_unknown=unknown,
                 )
             )
-    for query in [UsageQuery(channel_id="chn_unknown"), UsageQuery(channel_id="chn_unknown", act_id="act_unknown")]:
-        aggregate = await env.repos.usage.aggregate(query)
-        assert aggregate.cost_unknown is True
-        assert aggregate.cost_usd_micros == 125_000
-        assert aggregate.calls == 2
+    aggregate = await env.repos.usage.aggregate(UsageQuery(game_id="gam_unknown"))
+    assert aggregate.cost_unknown is True
+    assert aggregate.cost_usd_micros == 125_000
+    assert aggregate.calls == 2

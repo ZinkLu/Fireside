@@ -27,11 +27,11 @@ export function Field({ label, hint, error, group = false, children }: FieldProp
     <div className="fs-field">
       <FieldContext.Provider value={aria}>
         {group
-          ? <div className="fs-field-group" role="group" aria-labelledby={labelId} aria-describedby={describedBy}><span id={labelId}>{label}</span>{children}</div>
-          : <label><span>{label}</span> {children}</label>}
+          ? <div className="fs-field__group" role="group" aria-labelledby={labelId} aria-describedby={describedBy}><span id={labelId} className="fs-field__label">{label}</span>{children}</div>
+          : <label><span className="fs-field__label">{label}</span> {children}</label>}
       </FieldContext.Provider>
-      {hint ? <div id={hintId}><small>{hint}</small></div> : null}
-      {error ? <div id={errorId} role="alert">{error}</div> : null}
+      {hint ? <div id={hintId} className="fs-field__hint">{hint}</div> : null}
+      {error ? <div id={errorId} role="alert" className="fs-field__error">{error}</div> : null}
     </div>
   );
 }

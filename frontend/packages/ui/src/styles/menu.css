@@ -1,6 +1,16 @@
-.fs-menu { display: inline-flex; }
-.fs-menu-trigger { display: inline-grid; place-items: center; min-width: var(--fs-touch-target, 40px); min-height: var(--fs-touch-target, 40px); padding: 4px 10px; background: transparent; border: 0; font-size: 22px; }
-.fs-menu-panel { padding: 5px; width: max-content; }
-.fs-menu-panel > button { display: block; width: 100%; min-height: 40px; padding: 8px 14px; border: 0; background: transparent; text-align: left; font-size: var(--fs-font-size-sm); border-radius: var(--fs-radius-sm); }
-.fs-menu-panel > button:hover, .fs-menu-panel > button:focus-visible { background: var(--fs-color-accent-soft); color: var(--fs-color-accent); }
-.fs-menu-panel > button.is-danger { color: var(--fs-color-danger); }
+/* The overflow trigger uses a ghost button and the panel uses .fs-menu from overlays.css. */
+.fs-menu-trigger-wrap { display: inline-flex; }
+.fs-menu-trigger { height: var(--size-control-md); }
+.fs-menu-trigger.fs-btn--icon { display: inline-grid; place-items: center; width: var(--size-control-md); padding: 0; }
+/* Size labeled triggers to their contents. */
+.fs-menu-trigger--text { display: inline-flex; align-items: center; gap: var(--space-2); width: auto; padding: 0 var(--space-3); }
+.fs-menu-trigger .fs-icon { transition: transform var(--duration-base) var(--ease-spring), color var(--duration-fast) var(--ease-standard); }
+.fs-menu-trigger[aria-expanded="true"] {
+  background-color: var(--bg-raised-hover);
+  border-color: var(--line);
+  color: var(--text);
+}
+.fs-menu-trigger[aria-expanded="true"] .fs-icon {
+  transform: rotate(90deg);
+  color: var(--text);
+}

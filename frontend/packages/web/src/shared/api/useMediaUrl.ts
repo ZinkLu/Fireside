@@ -9,19 +9,18 @@ export function useMediaUrl(path: string | null, enabled = true, query?: Query):
   const client = useClient();
   const session = useGuestSession();
   const token = client.options.token;
-  const asSeat = client.options.asSeat;
   const queryKey = JSON.stringify(query ?? {});
   // A new identity also invalidates a revoked URL when a disabled request is enabled again.
-  const identity = useMemo(() => ({ client, session, token, asSeat, path, queryKey, enabled }), [client, session, token, asSeat, path, queryKey, enabled]);
+  const identity = useMemo(() => ({ client, session, token, path, queryKey, enabled }), [client, session, token, path, queryKey, enabled]);
   const [resource, setResource] = useState<{ identity: typeof identity; url?: string; error?: string } | null>(null);
 
   useEffect(() => {
-    const { client, token, asSeat, path, queryKey, enabled } = identity;
+    const { client, token, path, queryKey, enabled } = identity;
     if (!path || !enabled || !token) return;
     let active = true;
     // Serialize the caller-owned query to avoid restarting for a new inline object each render.
     const requestQuery = JSON.parse(queryKey) as Query;
-    const lease = mediaCache.acquire(JSON.stringify([client.options.baseUrl, token, asSeat, path, queryKey]), (signal) => client.blob(path, { signal, query: requestQuery }));
+    const lease = mediaCache.acquire(JSON.stringify([client.options.baseUrl, token, path, queryKey]), (signal) => client.blob(path, { signal, query: requestQuery }));
     void lease.promise.then((url) => { if (active) setResource({ identity, url }); }).catch((error: unknown) => { if (active) setResource({ identity, error: errorText(error) }); });
     return () => { active = false; lease.release(); };
   }, [identity]);

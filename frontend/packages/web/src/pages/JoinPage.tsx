@@ -1,58 +1,33 @@
-import type { Principal } from "@fireside/api-client";
+import type { ClaimOut } from "@fireside/api-client";
 import { isApiError } from "@fireside/api-client";
-import { Button, Field, TextInput } from "@fireside/ui";
-import { useQueryClient } from "@tanstack/react-query";
+import { Banner, Button, Field, MotionCard, MotionReveal, SurfaceTray, TextInput } from "@fireside/ui";
 import { useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router";
-import { authorClient, ensureGuestStorage, readGuestSession, saveGuestSession, useGuestSession, type GuestIdentity } from "../shared/api/client";
+import { useNavigate, useParams } from "react-router";
+import { useClient, saveGuestSession } from "../shared/api/client";
 import { useAction } from "../shared/api/useAction";
 import { errorText } from "../shared/i18n/errors";
-import "../widgets/stage/creative.css";
+import { Icon } from "../shared/ui/Icon";
+import "../shared/play.css";
 
-interface ClaimedInvite {
-  token: string;
-  principal: Principal;
-  session: { bound_seat_id: string | null; expires_at: string };
-}
-
-/** A one-use invitation is only consumed by an explicit, named join action. */
+/** An invited guest can choose a name and take a seat without registering. */
 export function JoinPage() {
   const { token = "" } = useParams();
-  const navigate = useNavigate();
-  const qc = useQueryClient();
-  const guest = useGuestSession();
+  const client = useClient();
+  const nav = useNavigate();
   const [name, setName] = useState("");
-  const join = useAction(async () => {
-    ensureGuestStorage();
-    if (!readGuestSession()) {
-      const claimed = await authorClient.POST<ClaimedInvite>(`/invites/${encodeURIComponent(token)}/claim`, { body: { display_name: name.trim() } });
-      if (!claimed.session.bound_seat_id || !claimed.token || claimed.principal.kind !== "guest") throw new Error("邀请已接受，但服务没有返回可用的角色席位。请联系邀请人。");
-      await qc.cancelQueries();
-      saveGuestSession({ token: claimed.token, principalId: claimed.principal.id, seatId: claimed.session.bound_seat_id, channelId: null, entityId: null, displayName: claimed.principal.display_name, expiresAt: claimed.session.expires_at });
-      qc.clear();
-    }
-    const identity = await authorClient.GET<GuestIdentity>("/me");
-    const session = readGuestSession();
-    if (!session || !identity.is_guest || !identity.channel_id || identity.seat_id !== session.seatId) throw new Error("还没能定位你的故事席位，请重试或联系邀请人。");
-    saveGuestSession({ ...session, channelId: identity.channel_id, entityId: identity.entity_id, displayName: identity.principal.display_name });
-    qc.setQueryData(["guestIdentity", session.principalId], identity);
-    return identity.channel_id;
-  }, {
-    onSuccess: (channelId) => { void navigate(`/theatre/${channelId}`, { replace: true }); },
+  const claim = useAction(() => client.POST<ClaimOut>(`/invites/${token}/claim`, { body: { display_name: name.trim() } }), {
+    onSuccess: (claimed) => {
+      saveGuestSession({ token: claimed.token, principalId: claimed.principal.id, gameId: claimed.game_id, seatId: claimed.seat_id, displayName: name.trim() });
+      void nav(`/play/${claimed.game_id}`, { replace: true });
+    },
     onError: () => true,
   });
-
-  if (guest?.channelId) return <Navigate replace to={`/theatre/${guest.channelId}`} />;
-  const message = join.error ? isApiError(join.error) && join.error.code === "E_NOT_FOUND" ? "这个邀请已过期、已被使用或已撤回。请邀请人重新发一份。" : join.error instanceof Error && !isApiError(join.error) ? join.error.message : errorText(join.error) : null;
-  return <main className="creative-page theatre-page">
-    <header className="page-header"><h1>接受邀请</h1></header>
-    <section className="panel">{guest ? <h2>邀请已接受</h2> : null}
-      <form onSubmit={(event) => { event.preventDefault(); if (guest || name.trim()) join.mutate(); }}>
-        {guest ? <p>昵称：{guest.displayName}</p> : <Field label="你的昵称" hint="最多 40 个字，可以和角色名字不同。"><TextInput value={name} onChange={setName} autoComplete="nickname" maxLength={40} autoFocus placeholder="输入昵称" required /></Field>}
-        {message ? <p role="alert">{message}</p> : null}
-        <Button type="submit" className="button-primary" loading={join.isPending} disabled={!guest && (!name.trim() || !token)}>{guest ? "进入剧场" : "接受邀请并进入剧场"}</Button>
-      </form>
-      <p className="muted">仅可使用受邀席位。访客身份保存在当前标签页，刷新可继续使用，不影响其他标签页的作者身份。</p>
-    </section>
-  </main>;
+  const invalid = isApiError(claim.error) && claim.error.code === "E_NOT_FOUND";
+  return <main className="join-page"><MotionReveal variant="dramatic" className="join-shell"><SurfaceTray><MotionCard interactive={false} className="join-card-surface"><form className="join-card" onSubmit={(event) => { event.preventDefault(); if (name.trim()) claim.mutate(); }}>
+    <span className="brand-mark" aria-hidden="true"><Icon name="flame" size={28} /></span>
+    <h1>入座</h1>
+    <Field label="你的名字"><TextInput autoFocus value={name} onChange={setName} maxLength={60} placeholder="你的名字" disabled={claim.isPending} /></Field>
+    {claim.error ? <Banner tone="danger">{invalid ? "这个邀请已经失效了，请向发给你的人要一个新的。" : errorText(claim.error)}</Banner> : null}
+    <Button variant="primary" type="submit" disabled={!name.trim()} loading={claim.isPending}>坐下</Button>
+  </form></MotionCard></SurfaceTray></MotionReveal></main>;
 }

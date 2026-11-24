@@ -2,19 +2,13 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
 
-// api-client 的 TS 源内相对导入不带扩展名（如 ./errors），按打包器的解析规则补 .ts。
+// Resolve extensionless TypeScript imports using bundler conventions.
 registerHooks({ resolve(specifier, context, nextResolve) {
   if (specifier.startsWith("./") && !/\.[a-z]+$/.test(specifier)) return nextResolve(`${specifier}.ts`, context);
   return nextResolve(specifier, context);
 } });
 const { createRealtime, realtimeUrl } = await import("./realtime.ts");
 
-// 守护的不变式（一个标签页一条 WebSocket；后端见 fireside_server/realtime.py）：
-// 1. 按需连接；第一条消息是 auth，ready 之后才发订阅；订阅带 as_seat。
-// 2. 有 id 的事件推进该订阅的游标（无 id 的不动）；断线后退避重连，每个订阅带游标重新订阅；resync 清掉游标；
-//    重连时没有游标可带的订阅（断线前没收到过帧）合成一次 resync，让调用方重读断线期间的变化。
-// 3. 4401 / 4403 / 4400 关闭不重连，订阅与在途请求都以错误结束；单个订阅的错误只关掉它自己。
-// 4. authoring.send 在确认前断线，重连后重发；心跳看门狗让静默的连接重连。
 
 class FakeSocket {
   static all = [];
@@ -52,19 +46,19 @@ test("connects on demand, authenticates first and subscribes only after ready", 
   const { rt, latest } = setup(t, { token: "guest-token" });
   assert.equal(FakeSocket.all.length, 0);
   const states = [];
-  const sub = rt.subscribe({ kind: "channel", id: "chn_1" }, { asSeat: "seat_1" }, () => undefined);
+  const sub = rt.subscribe({ kind: "game", id: "gam_1" }, {}, () => undefined);
   sub.onState((s) => { states.push(s); });
   const socket = latest();
   assert.equal(socket.url, "ws://fireside.test/api/v1/ws");
   socket.open();
   assert.deepEqual(socket.sent, [{ type: "auth", token: "guest-token" }]);
   socket.receive({ type: "ready", boot_id: "frm_boot" });
-  assert.deepEqual(socket.sent[1], { type: "subscribe", sub: "s1", topic: { kind: "channel", id: "chn_1" }, as_seat: "seat_1", cursor: null });
+  assert.deepEqual(socket.sent[1], { type: "subscribe", sub: "s1", topic: { kind: "game", id: "gam_1" }, cursor: null });
   socket.receive({ type: "subscribed", sub: "s1" });
   assert.equal(sub.state, "open");
   assert.deepEqual(states, ["open"]);
   assert.equal(rt.bootId, "frm_boot");
-  // 第二个订阅复用同一条连接，连接已就绪就立即发出
+  // An already-connected socket can register a second subscription immediately.
   rt.subscribe({ kind: "world", id: "wld_1" }, {}, () => undefined);
   assert.equal(FakeSocket.all.length, 1);
   assert.deepEqual(socket.sent.at(-1).topic, { kind: "world", id: "wld_1" });
@@ -73,11 +67,11 @@ test("connects on demand, authenticates first and subscribes only after ready", 
 test("events move the cursor, reconnect resubscribes with it, and resync clears it", (t) => {
   const { rt, ready, latest } = setup(t);
   const received = [];
-  const sub = rt.subscribe({ kind: "channel", id: "chn_1" }, {}, (e) => { received.push(e); });
+  const sub = rt.subscribe({ kind: "game", id: "gam_1" }, {}, (e) => { received.push(e); });
   const first = ready();
   first.receive({ type: "subscribed", sub: "s1" });
   first.receive({ type: "event", sub: "s1", id: "frm_1", event: "event.appended", data: { channel_id: "chn_1", payload: { id: "evt_1" } } });
-  first.receive({ type: "event", sub: "s1", event: "reply.answer", data: { payload: { content: "无 id" } } });
+  first.receive({ type: "event", sub: "s1", event: "reply.answer", data: { payload: { content: "no ID" } } });
   first.receive({ type: "event", sub: "other", id: "frm_x", event: "event.appended", data: {} });
   assert.deepEqual(received.map((e) => [e.type, e.id, e.data.id]), [["event.appended", "frm_1", "frm_1"], ["reply.answer", undefined, undefined]]);
   assert.equal(sub.lastEventId, "frm_1");
@@ -103,10 +97,10 @@ test("events move the cursor, reconnect resubscribes with it, and resync clears 
 test("a resubscription without a cursor reports a resync so the gap is re-read", (t) => {
   const { rt, ready, latest } = setup(t);
   const received = [];
-  rt.subscribe({ kind: "channel", id: "chn_1" }, {}, (e) => { received.push(e); });
+  rt.subscribe({ kind: "game", id: "gam_1" }, {}, (e) => { received.push(e); });
   const first = ready();
   first.receive({ type: "subscribed", sub: "s1" });
-  assert.deepEqual(received, []); // 首次订阅不算断线
+  assert.deepEqual(received, []);
   first.drop();
   t.mock.timers.tick(1300);
   const second = ready(latest());
@@ -117,9 +111,9 @@ test("a resubscription without a cursor reports a resync so the gap is re-read",
 test("authentication or origin refusal ends everything without reconnecting", (t) => {
   const { rt, latest } = setup(t);
   const errors = [];
-  const sub = rt.subscribe({ kind: "channel", id: "chn_1" }, {}, () => undefined);
+  const sub = rt.subscribe({ kind: "game", id: "gam_1" }, {}, () => undefined);
   sub.onState((s, info) => { if (s === "closed") errors.push(info.error.code); });
-  const reply = rt.sendReply({ type: "authoring.send", reply_id: "reply-0001", session_id: "aus_1", message: { content: "你好" } });
+  const reply = rt.sendReply({ type: "authoring.send", reply_id: "reply-0001", session_id: "aus_1", message: { content: "Hello" } });
   latest().open();
   latest().drop(4401, "auth");
   assert.deepEqual(errors, ["E_AUTH_REQUIRED"]);
@@ -131,12 +125,12 @@ test("authentication or origin refusal ends everything without reconnecting", (t
 
 test("an error for one subscription closes only that subscription", (t) => {
   const { rt, ready } = setup(t);
-  const denied = rt.subscribe({ kind: "channel", id: "chn_other" }, {}, () => undefined);
-  const own = rt.subscribe({ kind: "channel", id: "chn_own" }, {}, () => undefined);
+  const denied = rt.subscribe({ kind: "game", id: "gam_other" }, {}, () => undefined);
+  const own = rt.subscribe({ kind: "game", id: "gam_own" }, {}, () => undefined);
   let error;
   denied.onState((s, info) => { if (s === "closed") error = info.error; });
   const socket = ready();
-  socket.receive({ type: "error", sub: "s1", code: "E_VISIBILITY_DENIED", detail: "这部剧本不在你的视角里" });
+  socket.receive({ type: "error", sub: "s1", code: "E_VISIBILITY_DENIED", detail: "This game is outside the scope of this view." });
   socket.receive({ type: "subscribed", sub: "s2" });
   assert.equal(denied.state, "closed");
   assert.equal(error.code, "E_VISIBILITY_DENIED");
@@ -146,7 +140,7 @@ test("an error for one subscription closes only that subscription", (t) => {
 
 test("an unacknowledged reply request is resent after reconnecting and resolves once accepted", async (t) => {
   const { rt, ready, latest } = setup(t);
-  const message = { type: "authoring.send", reply_id: "reply-0001", session_id: "aus_1", message: { content: "你好" } };
+  const message = { type: "authoring.send", reply_id: "reply-0001", session_id: "aus_1", message: { content: "Hello" } };
   const accepted = rt.sendReply(message);
   const first = ready();
   assert.deepEqual(first.sent.at(-1), message);
@@ -191,4 +185,18 @@ test("the realtime URL follows the page origin and scheme", () => {
   assert.equal(realtimeUrl("/api/v1", "http://localhost:5173/channels/x"), "ws://localhost:5173/api/v1/ws");
   assert.equal(realtimeUrl("/api/v1/", "https://fireside.example/"), "wss://fireside.example/api/v1/ws");
   assert.equal(realtimeUrl("https://other.example/api/v1", "http://localhost/"), "wss://other.example/api/v1/ws");
+});
+
+test("a stop pressed before the connection is ready is sent after the pending message, not dropped", async (t) => {
+  const { rt, ready } = setup(t);
+  const message = { type: "authoring.send", reply_id: "reply-0002", session_id: "aus_1", message: { content: "Hello" } };
+  void rt.sendReply(message).catch(() => undefined);
+  rt.cancelReply("reply-0002");
+  const socket = ready();
+  const sent = socket.sent.filter((m) => m.type.startsWith("authoring."));
+  assert.deepEqual(sent, [message, { type: "authoring.cancel", reply_id: "reply-0002" }]);
+  socket.drop();
+  t.mock.timers.tick(1300);
+  const again = ready();
+  assert.deepEqual(again.sent.filter((m) => m.type === "authoring.cancel"), []);
 });

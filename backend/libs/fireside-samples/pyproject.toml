@@ -1,7 +1,7 @@
 [project]
 name = "fireside-samples"
 version = "0.2.0"
-description = "示例世界（交换文档）、首幕脚本、离线回放脚本"
+description = "Bundled Markdown adventures and rules"
 requires-python = ">=3.12"
 dependencies = [
     "fireside-kernel",

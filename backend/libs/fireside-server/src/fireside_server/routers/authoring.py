@@ -1,7 +1,4 @@
-"""作者专用的 Base Wiki 创作助手（21-authoring.md）。
-
-联网检索与模型调用都在用例里、事务外完成；路由只决定事务边界：生成 / 回复先算好，再在短写事务里落库。
-"""
+"""Reviewable authoring sessions and proposals."""
 
 from __future__ import annotations
 
@@ -10,7 +7,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends
-from fireside_agents.model import LoopName
 from fireside_authoring.domain.model import (
     AuthoringSession,
     MessageResult,
@@ -20,31 +16,27 @@ from fireside_authoring.domain.model import (
     SearchCapabilities,
     SessionDetail,
 )
-from fireside_kernel.ids import AuthoringProposalId, AuthoringSessionId, EntityId, WorldId
-from fireside_world.domain.model import EntityKind
+from fireside_kernel.ids import AuthoringProposalId, AuthoringSessionId, EntityId, ModuleId, WorldId
 from pydantic import BaseModel, Field
 
 from fireside_server.authoring_replies import AuthoringMessageIn, ReplyState, SearchIn
 from fireside_server.container import Container
-from fireside_server.deps import author_view, authoring_service, get_container, write
+from fireside_server.deps import authoring_service, get_container, owner_only, write
 
 if TYPE_CHECKING:
     from fireside_authoring.application import AuthoringService
 
 logger = logging.getLogger(__name__)
-router = APIRouter(tags=["authoring"], dependencies=[Depends(author_view)])
+router = APIRouter(tags=["authoring"], dependencies=[Depends(owner_only)])
 
 
 class SessionIn(BaseModel):
     title: str = Field(default="", max_length=120)
-    loop: LoopName | None = None
 
 
 class GenerateIn(SearchIn):
     prompt: str = Field(default="", max_length=20000)
-    kind: EntityKind | None = None
     entity_id: EntityId | None = None
-    context_entity_id: EntityId | None = None
     selected_text: str = Field(default="", max_length=2000)
 
 
@@ -64,11 +56,7 @@ class Capabilities(BaseModel):
 
 @dataclass(frozen=True, kw_only=True)
 class SessionDetailView(SessionDetail):
-    """对话详情，另带最近一次后台回复的状态（只在内存里保留约十分钟；进程重启后为空）。
-
-    回复由实时连接的 ``authoring.send`` 发起（30-contracts/02-realtime.md）；断线或刷新后靠它重读：
-    ``running`` → 继续订阅进度；``succeeded`` → 这一轮已在 ``messages`` 里；没有、又不在 ``messages`` 里 → 已中断。
-    """
+    """An authoring session with messages and proposed changes."""
 
     latest_reply: ReplyState | None = None
 
@@ -93,7 +81,7 @@ async def create_session(
     svc: AuthoringService = Depends(authoring_service),
 ) -> AuthoringSession:
     async with write(c):
-        return await svc.create_session(world_id, title=body.title, loop=body.loop)
+        return await svc.create_session(world_id, title=body.title)
 
 
 @router.get("/authoring/sessions/{session_id}", operation_id="authoring_sessions_get")
@@ -123,7 +111,6 @@ async def send_message(
         content=body.content,
         mode=body.mode,
         entity_id=body.entity_id,
-        context_entity_id=body.context_entity_id,
         selected_text=body.selected_text,
         web_search=body.web_search,
         search_query=body.search_query,
@@ -142,9 +129,7 @@ async def generate(
     prepared = await svc.generate(
         world_id,
         prompt=body.prompt,
-        kind=body.kind,
         entity_id=body.entity_id,
-        context_entity_id=body.context_entity_id,
         selected_text=body.selected_text,
         web_search=body.web_search,
         search_query=body.search_query,
@@ -205,3 +190,52 @@ async def get_proposal(
     proposal_id: AuthoringProposalId, svc: AuthoringService = Depends(authoring_service)
 ) -> Proposal:
     return await svc.get_proposal(proposal_id)
+
+
+@router.get("/modules/{module_id}/authoring/sessions", operation_id="authoring_module_sessions_list")
+async def module_sessions(
+    module_id: ModuleId, svc: AuthoringService = Depends(authoring_service)
+) -> tuple[AuthoringSession, ...]:
+    return await svc.list_module_sessions(module_id)
+
+
+@router.post(
+    "/modules/{module_id}/authoring/sessions", status_code=201, operation_id="authoring_module_sessions_create"
+)
+async def create_module_session(
+    module_id: ModuleId,
+    body: SessionIn,
+    c: Container = Depends(get_container),
+    svc: AuthoringService = Depends(authoring_service),
+) -> AuthoringSession:
+    async with write(c):
+        return await svc.create_session(None, module_id=module_id, title=body.title)
+
+
+@router.post("/modules/{module_id}/authoring/generate", status_code=201, operation_id="authoring_module_generate")
+async def generate_for_module(
+    module_id: ModuleId,
+    body: GenerateIn,
+    c: Container = Depends(get_container),
+    svc: AuthoringService = Depends(authoring_service),
+) -> Proposal:
+    prepared = await svc.generate(
+        None,
+        module_id=module_id,
+        prompt=body.prompt,
+        entity_id=body.entity_id,
+        selected_text=body.selected_text,
+        web_search=body.web_search,
+        search_query=body.search_query,
+    )
+    async with write(c):
+        return await svc.save_proposal(prepared)
+
+
+@router.get("/modules/{module_id}/authoring/proposals", operation_id="authoring_module_proposals_list")
+async def module_proposals(
+    module_id: ModuleId,
+    status: ProposalStatus | None = None,
+    svc: AuthoringService = Depends(authoring_service),
+) -> tuple[Proposal, ...]:
+    return await svc.list_module_proposals(module_id, status=status)

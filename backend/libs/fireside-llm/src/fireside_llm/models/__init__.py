@@ -1,4 +1,4 @@
-"""模型规格、目录与 token 估算。"""
+"""Model catalog types and discovery."""
 
 from fireside_llm.models.spec import Availability, ModelInfo, ModelSpec
 from fireside_llm.models.tokens import estimate_messages_tokens, estimate_tokens

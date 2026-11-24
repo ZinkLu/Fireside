@@ -14,12 +14,19 @@ test("small backlogs move at the minimum pace and never overshoot", () => {
   assert.ok(after > 0 && after <= 2);
   assert.equal(run(0, 2, 1000), 2);
 });
+test("regular four-character chunks keep the visible line within two chunks of the stream", () => {
+  let position = 0;
+  for (let received = 4; received <= 112; received += 4) {
+    for (let frame = 0; frame < 4; frame++) position = advanceReveal(position, received, 15);
+    assert.ok(received - Math.floor(position) <= 8);
+  }
+});
 test("a shrinking text (retry) snaps back and a hidden tab does not jump to the end", () => {
   assert.equal(advanceReveal(40, 12, 16), 12);
   assert.ok(advanceReveal(0, 500, 60_000) < 500, "one long frame is clamped");
 });
 test("the cut never splits a surrogate pair", () => {
-  const text = "雾😀起";
+  const text = "A😀B";
   assert.equal(revealCut(text, 2), 3);
   assert.equal(revealCut(text, 1.9), 1);
   assert.equal(revealCut(text, 99), text.length);

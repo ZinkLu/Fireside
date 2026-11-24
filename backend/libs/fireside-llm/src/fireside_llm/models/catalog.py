@@ -1,13 +1,4 @@
-"""模型目录（02-llm.md §4.2）：models.dev 资料 + 精选 catalog.json + 配置覆盖 + 本地端点发现 + 可用性缓存（60 秒）。
-
-层次（后者压前者）：
-
-1. models.dev：内建提供方（anthropic / openai）的全部文本模型——价格、上下文、能力、资料；不参与自动挑选；
-2. ``catalog.json`` 精选：给其中一部分定档位并纳入自动挑选；models.dev 没有的条目用这里写的事实兜底；
-3. 配置 ``llm.models``：逐项覆盖或新增。
-
-OpenAI 兼容服务发现的模型，服务地址对得上 models.dev 的某个云端提供方时补上价格与上限（不再按本地免费处理）。
-"""
+"""Merge curated, configured and discovered models."""
 
 from __future__ import annotations
 
@@ -49,26 +40,26 @@ KeyCheck = Callable[[str], bool]  # provider name → has key
 
 @runtime_checkable
 class ProviderLister(Protocol):
-    """``adapter_for`` 若同时能列出已配置的提供方（如 ``AdapterRegistry``），刷新时用它补全本地端点。"""
+    """Provider interface for listing supported models."""
 
     def providers(self) -> list[str]: ...
 
 
 @runtime_checkable
 class EndpointLookup(Protocol):
-    """``adapter_for`` 若能给出兼容服务的配置（如 ``AdapterRegistry``），发现的模型按服务地址匹配 models.dev。"""
+    """Look up configured provider endpoints."""
 
     def compatible_endpoint(self, provider: str) -> CompatibleEndpoint | None: ...
 
 
 @dataclass(frozen=True, kw_only=True)
 class ModelsDevStatus:
-    """目录里 models.dev 资料的来历（设置页展示）。"""
+    """Provenance and age of the external catalog."""
 
-    origin: str  # snapshot（随发行版）| cache（手动更新过）
+    origin: str  # Bundled snapshot or manually refreshed cache.
     fetched_at: datetime | None
     url: str
-    models: int  # 目录里的模型数
+    models: int  # Number of models in the catalog.
 
 
 @lru_cache(maxsize=1)
@@ -108,17 +99,17 @@ def apply_override(base: ModelSpec | None, model_id: str, ov: ModelOverride) -> 
         max_output_tokens=ov.max_output_tokens or base.max_output_tokens,
         model_name=ov.model_name or base.model_name,
         local=ov.local if ov.local is not None else base.local,
-        auto=base.auto or ov.tier is not None,  # 配置里给了档位 = 愿意让它参与自动挑选
+        auto=base.auto or ov.tier is not None,  # Explicitly configured tiers opt into automatic selection.
     )
 
 
-#: 目录外的模型 id 可以直接用的提供方（OpenAI 兼容端点的模型由发现机制登记）。
+#: Providers that accept model IDs outside the catalog. Compatible endpoints use discovery.
 AD_HOC_PROVIDERS: frozenset[str] = frozenset({"anthropic", "openai"})
 
 
 @dataclass(frozen=True, kw_only=True)
 class _External:
-    """外部 harness 登记的模型命名空间：缺省窗口，以及可选的 models.dev 资料来源。"""
+    """Metadata from an external catalog."""
 
     context_window: int
     source: str | None = None
@@ -144,18 +135,20 @@ class ModelCatalog:
         self._dev: ModelsDevData = bundled_snapshot()
         self._specs: dict[str, ModelSpec] = self._build_specs()
         self._discovered: dict[str, ModelSpec] = {}
-        self._discovered_raw: dict[str, list[ModelSpec]] = {}  # 兼容服务 → 发现时的原始规格（换资料后重新匹配）
+        # Retain the discovered specs to rematch when the catalog changes.
+        self._discovered_raw: dict[str, list[ModelSpec]] = {}
         self._adapter_for = adapter_for
         self._has_key = has_key
         self.clock = clock or SystemClock()
         self.ttl_s = ttl_s
         self._avail: dict[str, Availability] = {}  # provider → availability
-        self._external: dict[str, _External] = {}  # 外部 harness 自己解析的模型命名空间 → 窗口与资料来源
+        # Model namespaces resolved by external harnesses, with context windows and sources.
+        self._external: dict[str, _External] = {}
         self._lock = threading.RLock()
         logger.info("model catalog %s loaded with %d built-in/configured model(s)", self.version, len(self._specs))
 
     def _build_specs(self) -> dict[str, ModelSpec]:
-        """精选条目在前（按 catalog.json 顺序，自动挑选按这个顺序找），其余 models.dev 模型在后。"""
+        """Construct the merged catalog in precedence order."""
         dev = {s.id: s for s in builtin_specs(self._dev)}
         specs: dict[str, ModelSpec] = {}
         for entry in self._curated:
@@ -186,7 +179,7 @@ class ModelCatalog:
         logger.info("model catalog now uses models.dev %s data (%d model(s))", data.origin, len(self._specs))
 
     async def load_models_dev_cache(self) -> None:
-        """启动时读一次 ``$FIRESIDE_HOME`` 里手动更新过的缓存（比快照新才用）。只读本地文件，不联网。"""
+        """Load a local catalog snapshot."""
         if self._cache_checked or self._store is None:
             return
         self._cache_checked = True
@@ -195,16 +188,18 @@ class ModelCatalog:
             self._apply_models_dev(data)
 
     async def refresh_models_dev(self) -> ModelsDevStatus:
-        """设置页"从 models.dev 更新"：拉取、写缓存、重建目录。失败时目录保持不变。"""
+        """Refresh external catalog metadata."""
         if self._store is None:
-            raise ValidationError("这个目录没有配置 models.dev 来源", {"reason": "models_dev_disabled"})
+            raise ValidationError(
+                "No models.dev source is configured for this catalog", {"reason": "models_dev_disabled"}
+            )
         try:
             data = await asyncio.to_thread(self._store.fetch, self.clock.now())
         except (ProviderFailure, ValueError) as exc:
             logger.warning("models.dev refresh failed: %s", exc)
             raise ProviderError(
                 ErrorCode.E_PROVIDER_UNAVAILABLE,
-                "暂时没能从 models.dev 更新，目录保持不变",
+                "Could not refresh the models.dev catalog",
                 provider=SOURCE_NAME,
                 reason="unreachable" if isinstance(exc, ProviderFailure) else "invalid_data",
             ) from exc
@@ -213,10 +208,7 @@ class ModelCatalog:
         return self.models_dev_status()
 
     def _enrich(self, provider: str, spec: ModelSpec) -> ModelSpec:
-        """兼容服务发现的模型：服务地址对得上 models.dev 的云端提供方时，补价格、上限与资料（不再按本地免费）。
-
-        能力仍按服务配置（``json_schema`` / ``embeddings`` / ``llm.models``），不自动打开工具等输出模式。
-        """
+        """Fill missing model metadata from matched sources."""
         endpoint = (
             self._adapter_for.compatible_endpoint(provider) if isinstance(self._adapter_for, EndpointLookup) else None
         )
@@ -241,26 +233,20 @@ class ModelCatalog:
             )
         return spec
 
-    # ------------------------------------------------------------ 规格
     def get(self, model_id: str) -> ModelSpec | None:
         with self._lock:
             return self._specs.get(model_id) or self._discovered.get(model_id)
 
     def require(self, model_id: str) -> ModelSpec:
-        """目录里的规格；目录里没有、但提供方认识的模型按"价格未知"临时登记（用户可以选任意模型，D-057）。"""
+        """Resolve a known model or raise a validation error."""
         spec = self.get(model_id) or self._ad_hoc(model_id)
         if spec is None:
             logger.warning("unknown model id requested: %s", model_id)
-            raise ValidationError(f"认不出这一项：{model_id}", {"reason": "unknown_model", "model": model_id})
+            raise ValidationError(f"Unknown item: {model_id}", {"reason": "unknown_model", "model": model_id})
         return spec
 
     def allow_external(self, namespace: str, *, context_window: int, source: str | None = None) -> None:
-        """登记一个由外部 harness 自己解析的模型命名空间（如 ``kimi:``、``opencode:``、``google:``）。
-
-        这类 id 不再报「认不出」：按网关调不了的模型临时登记（提供方即命名空间，可用性恒为 ``unknown_provider``，
-        所以网关调用照旧报不可用），窗口取该 harness 登记的值、价格未知。给了 ``source``（models.dev 的提供方 id，
-        如 ``google``）时，那里认得的文本模型改用 models.dev 的价格、窗口与资料，harness 据此估算费用。
-        """
+        """Make a named external model available for selection."""
         with self._lock:
             self._external[namespace] = _External(context_window=context_window, source=source)
 
@@ -293,7 +279,7 @@ class ModelCatalog:
             provider=provider,
             tier=Tier.standard,
             capabilities=frozenset({"tools", "json_schema", "streaming"}),
-            auto=False,  # 用户点名用的，不参与自动挑选
+            auto=False,  # Explicit selections do not enter the automatic pool.
         )
         logger.info("model %s is not in the catalog; using it with unknown price and default limits", model_id)
         self.register(spec)
@@ -310,7 +296,6 @@ class ModelCatalog:
     def local_specs(self) -> list[ModelSpec]:
         return [s for s in self.specs() if s.tier == Tier.local or s.local]
 
-    # ------------------------------------------------------------ 可用性
     def _fresh(self, av: Availability | None) -> bool:
         if av is None or av.checked_at is None:
             return False
@@ -343,12 +328,13 @@ class ModelCatalog:
         elif provider == "test":
             av = Availability(ok=True, latency_ms=0, detail="ok", checked_at=now)
         elif provider.startswith("openai_compatible:"):
-            # 热路径不打网络（会卡住事件循环）：没探测过就按"未验证、可用"处理，真正的探测在 refresh_availability()
-            if cached is not None:
+            # Keep the hot path free of network calls. refresh_availability performs probes.
+            # Once a failed probe expires, allow the endpoint to be tried again on the next refresh.
+            if cached is not None and cached.ok:
                 return cached
             av = Availability(ok=True, detail="unverified", checked_at=None)
         else:
-            # 云端提供方：热路径不打网络，只看 key；ProviderSettingsService.test() 才真正 ping
+            # Cloud providers check for credentials here. ProviderSettingsService.test performs the network probe.
             av = (
                 Availability(ok=True, detail="unverified", checked_at=now)
                 if self._has_key(provider)
@@ -363,15 +349,8 @@ class ModelCatalog:
     def availability(self, spec: ModelSpec) -> Availability:
         return self.provider_availability(spec.provider)
 
-    def is_available(self, model_id: str) -> bool:
-        spec = self.get(model_id)
-        return spec is not None and self.availability(spec).ok
-
     async def refresh_availability(self, providers: list[str] | None = None) -> None:
-        """清缓存、对本地端点做模型发现并探测（网络操作在线程里跑）。启动时与 ``/settings/models/refresh`` 调用。
-
-        首次调用顺带读入手动更新过的 models.dev 缓存（只读本地文件）。
-        """
+        """Refresh provider availability without blocking the event loop."""
         await self.load_models_dev_cache()
         self.invalidate()
         names = providers or sorted({s.provider for s in self.specs()} | set(self._known_compatible()))
@@ -412,6 +391,6 @@ class ModelCatalog:
         logger.info("discovered %d model(s) on %s", len(specs), provider)
         return enriched
 
-    # 放在类末尾：方法名 ``list`` 会遮住类体里后续注解中的内置 ``list``
+    # Keep this method last so its name does not shadow list in type annotations.
     def list(self) -> list[tuple[ModelSpec, Availability]]:
         return [(s, self.availability(s)) for s in self.specs()]

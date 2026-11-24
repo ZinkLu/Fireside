@@ -1,4 +1,4 @@
-"""DeepSeek Chat Completions 的实际出站字段；全部通过 MockTransport，不访问外网。"""
+"""Verify DeepSeek request fields using a mock HTTP transport."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from typing import Literal
 
 import httpx
 import pytest
-from fireside_agents.outputs import SummaryOut, TripleOut, TurnOutput
 from fireside_kernel.errors import ErrorCode, ProviderError
 from fireside_kernel.errors import ValidationError as DomainValidationError
 from fireside_llm import CallContext, InMemorySecretsStore, LlmConfig, Message, Purpose
@@ -20,7 +19,17 @@ from pydantic_ai.exceptions import UserError
 
 
 class Reply(BaseModel):
-    speech: str
+    speech: str = Field(max_length=240)
+
+
+class SearchHit(BaseModel):
+    path: str
+    excerpt: str
+
+
+class SearchReply(BaseModel):
+    selected: SearchHit | None = None
+    results: list[SearchHit]
 
 
 def tool_response(model: str, name: str, arguments: dict, call_id: str) -> dict:
@@ -95,27 +104,29 @@ async def test_deepseek_wire_fields_on_every_tool_round(make_gateway, model_name
         if len(requests) == 1:
             return httpx.Response(200, json=tool_response(model_name, "lookup_setting", {}, "lookup-1"))
         result_tool = next(t["function"]["name"] for t in body["tools"] if t["function"]["name"] != "lookup_setting")
-        return httpx.Response(200, json=tool_response(model_name, result_tool, {"speech": "门已锁。"}, "reply-1"))
+        return httpx.Response(
+            200, json=tool_response(model_name, result_tool, {"speech": "The door is locked."}, "reply-1")
+        )
 
     def lookup_setting() -> str:
         tool_calls.append("lookup_setting")
-        return "门已锁。"
+        return "The door is locked."
 
     gateway = compatible_gateway(make_gateway, base_url, model_name, handler)
     async with gateway.metered(
-        Purpose.actor_turn, CallContext(channel_id="chn_1"), output_model=Reply, max_tokens=257
+        Purpose.seat_turn, CallContext(game_id="gam_1"), output_model=Reply, max_tokens=257
     ) as metering:
         agent = Agent(metering.model, output_type=metering.output_spec(Reply), tools=[lookup_setting])
         settings = {
             **metering.settings,
             "extra_body": {"client_tag": "preserved", "thinking": {"type": "enabled"}},
         }
-        result = await agent.run("检查门的状态并回答。", model_settings=settings)
+        result = await agent.run("Check the door and report its condition.", model_settings=settings)
 
-    assert result.output == Reply(speech="门已锁。")
+    assert result.output == Reply(speech="The door is locked.")
     assert tool_calls == ["lookup_setting"]
     assert len(requests) == 2
-    assert settings["extra_body"]["thinking"] == {"type": "enabled"}  # 不修改调用方的字典
+    assert settings["extra_body"]["thinking"] == {"type": "enabled"}
     for request, body in requests:
         assert str(request.url) == f"{base_url}/chat/completions"
         assert request.headers["authorization"] == "Bearer dummy-deepseek-test-key"
@@ -140,6 +151,40 @@ def schema_nodes(value):
             yield from schema_nodes(child)
 
 
+async def test_deepseek_native_schema_setting_still_uses_supported_tool_protocol(make_gateway):
+    requests = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        tool = body["tools"][0]["function"]["name"]
+        return httpx.Response(
+            200, json=tool_response("deepseek-flash", tool, {"speech": "The door is locked."}, "reply")
+        )
+
+    model_id = "custom-cloud:deepseek-flash"
+    config = LlmConfig(
+        model=model_id,
+        providers=ProvidersConfig(
+            compatible=[
+                CompatibleEndpoint(name="custom-cloud", base_url="https://api.deepseek.com/v1", json_schema=True)
+            ]
+        ),
+        models={model_id: ModelOverride(provider="openai_compatible:custom-cloud", capabilities=["json_schema"])},
+    )
+    gateway = make_gateway(
+        config,
+        secrets=InMemorySecretsStore({"custom-cloud": "dummy-deepseek-test-key"}),
+        transport=httpx.MockTransport(handler),
+    )
+    async with gateway.metered(Purpose.gm_turn, CallContext(), output_model=Reply) as metering:
+        assert metering.supports_tools
+        agent = Agent(metering.model, output_type=metering.output_spec(Reply))
+        result = await agent.run("Check the door.", model_settings=metering.settings)
+    assert result.output.speech == "The door is locked."
+    assert len(requests) == 1 and "response_format" not in requests[0]
+
+
 def assert_beta_schema(schema):
     for node in schema_nodes(schema):
         assert not {"minLength", "maxLength", "minItems", "maxItems", "default", "const"}.intersection(node)
@@ -152,21 +197,11 @@ def assert_beta_schema(schema):
 
 
 @pytest.mark.parametrize("base_url", ["https://api.deepseek.com/beta", "https://api.deepseek.com/beta/"])
-@pytest.mark.parametrize("schema", [TurnOutput, SummaryOut])
-async def test_deepseek_beta_all_tools_strict_with_production_nested_schemas(make_gateway, base_url, schema):
+async def test_deepseek_beta_all_tools_strict_with_nested_output(make_gateway, base_url):
+    schema = SearchReply
     requests, tool_calls = [], []
     original_schema = schema.model_json_schema()
-    triple = {"subject": "ent_1", "predicate": "holds", "object": None, "object_literal": "钥匙", "qualifier": None}
-    result_args = (
-        {"speech": "门已锁。", "action": None, "structured": triple, "request_sub_channel": None, "check_request": None}
-        if schema is TurnOutput
-        else {
-            "achievement": [],
-            "deviations": [],
-            "facts_invoked": [],
-            "candidates": [{"statement": "门已锁。", "structured": triple, "gate1_reason": "", "source_event_ids": []}],
-        }
-    )
+    result_args = {"selected": None, "results": [{"path": "Gate", "excerpt": "The gate is locked."}]}
 
     def handler(request):
         body = json.loads(request.content)
@@ -178,7 +213,7 @@ async def test_deepseek_beta_all_tools_strict_with_production_nested_schemas(mak
                     "deepseek-flash",
                     "lookup_setting",
                     {
-                        "query": "门",
+                        "query": "door",
                         "kind": "known",
                         "value": 1,
                         "selected": None,
@@ -191,23 +226,23 @@ async def test_deepseek_beta_all_tools_strict_with_production_nested_schemas(mak
         return httpx.Response(200, json=tool_response("deepseek-flash", name, result_args, "reply-1"))
 
     def lookup_setting(
-        query: str, kind: Literal["known"], value: str | int | bool, selected: TripleOut | None = None, limit: int = 2
+        query: str, kind: Literal["known"], value: str | int | bool, selected: SearchHit | None = None, limit: int = 2
     ) -> str:
         tool_calls.append((query, kind, value, selected, limit))
-        return "门已锁。"
+        return "The door is locked."
 
     gateway = compatible_gateway(make_gateway, base_url, "deepseek-flash", handler)
     async with gateway.metered(
-        Purpose.actor_turn, CallContext(channel_id="chn_1"), output_model=schema, max_tokens=257
+        Purpose.seat_turn, CallContext(game_id="gam_1"), output_model=schema, max_tokens=257
     ) as metering:
         # Even explicit per-tool opt-outs cannot produce a mixed strict/non-strict beta request.
         agent = Agent(
             metering.model, output_type=ToolOutput(schema, strict=False), tools=[Tool(lookup_setting, strict=False)]
         )
-        result = await agent.run("检查门的状态并回答。", model_settings=metering.settings)
+        result = await agent.run("Check the door and report its condition.", model_settings=metering.settings)
 
     assert result.output == schema.model_validate(result_args)
-    assert tool_calls == [("门", "known", 1, None, 2)]
+    assert tool_calls == [("door", "known", 1, None, 2)]
     assert len(requests) == 2
     assert schema.model_json_schema() == original_schema
     for request, body in requests:
@@ -225,35 +260,30 @@ async def test_deepseek_beta_all_tools_strict_with_production_nested_schemas(mak
         assert {case["type"] for case in lookup["value"]["anyOf"]} == {"string", "integer", "boolean"}
         assert {"type": "null"} in lookup["selected"]["anyOf"]
         final_schema = functions["final_result"]["parameters"]
-        if schema is TurnOutput:
-            structured = final_schema["properties"]["structured"]
-            assert [case["type"] for case in structured["anyOf"]] == ["object", "null"]
-            assert set(structured["anyOf"][0]["properties"]) == set(TripleOut.model_fields)
-            assert "maxLength=1200" in final_schema["properties"]["speech"]["anyOf"][0]["description"]
-        else:
-            candidate = final_schema["properties"]["candidates"]["items"]
-            assert candidate["type"] == "object"
-            assert [case["type"] for case in candidate["properties"]["structured"]["anyOf"]] == ["object", "null"]
+        assert final_schema["properties"]["results"]["items"]["type"] == "object"
+        selected = final_schema["properties"]["selected"]["anyOf"]
+        assert [case["type"] for case in selected] == ["object", "null"]
+        assert set(selected[0]["properties"]) == set(SearchHit.model_fields)
 
 
 async def run_beta_schema_tool(make_gateway, schema, requests, *, context_window=None):
     def handler(request):
         body = json.loads(request.content)
         requests.append(body)
-        return httpx.Response(200, json=tool_response("deepseek-flash", "final_result", {"speech": "好。"}, "reply-1"))
+        return httpx.Response(200, json=tool_response("deepseek-flash", "final_result", {"speech": "Okay."}, "reply-1"))
 
     def inspect_value(**kwargs) -> str:
-        return "好。"
+        return "Okay."
 
     gateway = compatible_gateway(
         make_gateway, "https://api.deepseek.com/beta", "deepseek-flash", handler, context_window=context_window
     )
     tool = Tool.from_schema(inspect_value, "inspect_value", "Inspect supplied value", schema)
     async with gateway.metered(
-        Purpose.actor_turn, CallContext(channel_id="chn_1"), output_model=Reply, max_tokens=1
+        Purpose.seat_turn, CallContext(game_id="gam_1"), output_model=Reply, max_tokens=1
     ) as metering:
         agent = Agent(metering.model, output_type=metering.output_spec(Reply), tools=[tool])
-        return await agent.run("回答。", model_settings=metering.settings)
+        return await agent.run("Answer.", model_settings=metering.settings)
 
 
 async def test_deepseek_beta_ref_site_annotations_and_constraints_survive_sdk_inlining(make_gateway):
@@ -299,14 +329,14 @@ async def test_deepseek_beta_ref_site_title_annotation_is_not_a_constraint_confl
         body = json.loads(request.content)
         bodies.append(body)
         return httpx.Response(
-            200, json=tool_response("deepseek-flash", "final_result", {"child": {"name": "张三"}}, "reply-1")
+            200, json=tool_response("deepseek-flash", "final_result", {"child": {"name": "Mara"}}, "reply-1")
         )
 
     gateway = compatible_gateway(make_gateway, "https://api.deepseek.com/beta", "deepseek-flash", handler)
     output, _ = await gateway.call(
-        Purpose.actor_turn, [Message("user", "回答。")], ctx=CallContext(channel_id="chn_1"), output_schema=TitledReply
+        Purpose.seat_turn, [Message("user", "Answer.")], ctx=CallContext(game_id="gam_1"), output_schema=TitledReply
     )
-    assert output == TitledReply(child=TitledChild(name="张三"))
+    assert output == TitledReply(child=TitledChild(name="Mara"))
     schema = bodies[0]["tools"][0]["function"]["parameters"]
     assert_beta_schema(schema)
     assert schema["properties"]["child"]["type"] == "object"
@@ -363,9 +393,9 @@ async def test_deepseek_beta_recursive_output_root_ref_stops_before_http(make_ga
     gateway = compatible_gateway(make_gateway, "https://api.deepseek.com/beta", "deepseek-flash", handler)
     with pytest.raises(UserError, match="recursive"):
         await gateway.call(
-            Purpose.actor_turn,
-            [Message("user", "回答。")],
-            ctx=CallContext(channel_id="chn_1"),
+            Purpose.seat_turn,
+            [Message("user", "Answer.")],
+            ctx=CallContext(game_id="gam_1"),
             output_schema=RecursiveReply,
         )
     assert not requests
@@ -379,7 +409,7 @@ async def test_deepseek_beta_context_limit_counts_expanded_repeated_refs_before_
             "Item": {
                 "type": "object",
                 "properties": {
-                    "name": {"type": "string", "description": "引用内的必要说明。" * 100},
+                    "name": {"type": "string", "description": "Required explanation inside the quote." * 100},
                 },
                 "required": ["name"],
             }
@@ -423,13 +453,13 @@ async def test_deepseek_beta_unsupported_array_bounds_keep_local_validation(make
     def handler(request):
         body = json.loads(request.content)
         bodies.append(body)
-        return httpx.Response(200, json=tool_response("deepseek-flash", "final_result", {"names": ["张三"]}, "reply-1"))
+        return httpx.Response(200, json=tool_response("deepseek-flash", "final_result", {"names": ["Mara"]}, "reply-1"))
 
     gateway = compatible_gateway(make_gateway, "https://api.deepseek.com/beta", "deepseek-flash", handler)
     result, _ = await gateway.call(
-        Purpose.actor_turn, [Message("user", "回答。")], ctx=CallContext(channel_id="chn_1"), output_schema=BoundedReply
+        Purpose.seat_turn, [Message("user", "Answer.")], ctx=CallContext(game_id="gam_1"), output_schema=BoundedReply
     )
-    assert result == BoundedReply(names=["张三"])
+    assert result == BoundedReply(names=["Mara"])
     parameters = bodies[0]["tools"][0]["function"]["parameters"]
     assert_beta_schema(parameters)
     assert "minItems=1" in parameters["properties"]["names"]["description"]
@@ -437,9 +467,9 @@ async def test_deepseek_beta_unsupported_array_bounds_keep_local_validation(make
     with pytest.raises(ValidationError):
         BoundedReply(names=[])
     with pytest.raises(ValidationError):
-        BoundedReply(names=["张三", "李四", "王五"])
+        BoundedReply(names=["Mara", "Quinn", "Oren"])
     with pytest.raises(ValidationError):
-        TurnOutput(speech="长" * 1201)
+        Reply(speech="x" * 241)
 
 
 class DynamicMappingReply(BaseModel):
@@ -456,9 +486,9 @@ async def test_deepseek_beta_rejects_dynamic_mapping_before_http(make_gateway):
     gateway = compatible_gateway(make_gateway, "https://api.deepseek.com/beta", "deepseek-flash", handler)
     with pytest.raises(UserError, match="cannot represent this schema"):
         await gateway.call(
-            Purpose.actor_turn,
-            [Message("user", "回答。")],
-            ctx=CallContext(channel_id="chn_1"),
+            Purpose.seat_turn,
+            [Message("user", "Answer.")],
+            ctx=CallContext(game_id="gam_1"),
             output_schema=DynamicMappingReply,
         )
     assert requests == []
@@ -470,16 +500,7 @@ async def test_deepseek_beta_still_rejects_multiple_structured_objects_after_one
     def handler(request):
         body = json.loads(request.content)
         bodies.append(body)
-        arguments = {
-            "speech": "好。",
-            "action": None,
-            "structured": [
-                {"subject": "ent_1", "predicate": "holds", "object_literal": "钥匙"},
-                {"subject": "ent_2", "predicate": "holds", "object_literal": "灯"},
-            ],
-            "request_sub_channel": None,
-            "check_request": None,
-        }
+        arguments = {"selected": ["invalid"], "results": []}
         return httpx.Response(
             200, json=tool_response("deepseek-flash", "final_result", arguments, f"reply-{len(bodies)}")
         )
@@ -487,10 +508,10 @@ async def test_deepseek_beta_still_rejects_multiple_structured_objects_after_one
     gateway = compatible_gateway(make_gateway, "https://api.deepseek.com/beta", "deepseek-flash", handler)
     with pytest.raises(ProviderError) as caught:
         await gateway.call(
-            Purpose.actor_turn,
-            [Message("user", "回答。")],
-            ctx=CallContext(channel_id="chn_1"),
-            output_schema=TurnOutput,
+            Purpose.seat_turn,
+            [Message("user", "Answer.")],
+            ctx=CallContext(game_id="gam_1"),
+            output_schema=SearchReply,
         )
     assert caught.value.code == ErrorCode.E_MODEL_OUTPUT_INVALID
     assert len(bodies) == 2
@@ -506,18 +527,18 @@ async def test_other_compatible_hosts_keep_openai_wire_fields(make_gateway, host
         body = json.loads(request.content)
         bodies.append(body)
         name = body["tools"][0]["function"]["name"]
-        return httpx.Response(200, json=tool_response(body["model"], name, {"speech": "好。"}, "reply-1"))
+        return httpx.Response(200, json=tool_response(body["model"], name, {"speech": "Okay."}, "reply-1"))
 
     gateway = compatible_gateway(make_gateway, f"https://{host}{path}", "deepseek-flash", handler)
     result, _ = await gateway.call(
-        Purpose.actor_turn,
-        [Message("user", "回答。")],
-        ctx=CallContext(channel_id="chn_1"),
+        Purpose.seat_turn,
+        [Message("user", "Answer.")],
+        ctx=CallContext(game_id="gam_1"),
         output_schema=Reply,
         max_tokens=257,
     )
 
-    assert result == Reply(speech="好。")
+    assert result == Reply(speech="Okay.")
     assert len(bodies) == 1
     assert bodies[0]["max_completion_tokens"] == 257
     assert "max_tokens" not in bodies[0]

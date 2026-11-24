@@ -1,4 +1,4 @@
-"""创作助手的联网资料检索配置；密钥交给 SecretsStore。"""
+"""Configuration for author-requested web search."""
 
 from typing import Literal
 

@@ -1,14 +1,4 @@
-"""pydantic-ai 桥（02-llm.md §4.1b，D-053）。
-
-文本补全一律经 pydantic-ai 的模型类发出；网关保留路由、账本、限流、重试与密钥：
-
-- ``build_raw_model``：本包内唯一构造提供方模型的地方（anthropic / openai / openai 兼容 / 离线 test）；
-- ``Metering``：一次**逻辑调用**的计量会话（``Gateway.call`` 一次，或 agents 包里一个实例的一回合，
-  含其中的工具循环）：调用计数、取消检查、上下文超窗兜底、限流、重试、账本一条、留档；
-- ``MeteredModel``：把以上逻辑挂到 pydantic-ai ``Model.request`` 上的包装；强制 ``thinking=False``。
-
-``pydantic_ai.models.anthropic/openai`` 与 ``pydantic_ai.providers`` 只允许在这里 import（架构测试守护）。
-"""
+"""Construct provider models and meter all requests in a logical call."""
 
 from __future__ import annotations
 
@@ -19,7 +9,7 @@ import time
 from collections.abc import AsyncGenerator, Callable, Coroutine, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, TypeVar, overload, override
+from typing import TYPE_CHECKING, Any, TypeVar, cast, overload, override
 from urllib.parse import urlparse
 
 import httpx
@@ -28,30 +18,34 @@ import pydantic_ai
 from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import DomainError, ErrorCode, ProviderError, ValidationError
 from fireside_kernel.ids import new_usage_id
-from fireside_kernel.money import cost_from_tokens
 from pydantic import BaseModel
 from pydantic_ai import RunContext
+from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.exceptions import (
     ContentFilterError,
     ModelAPIError,
     ModelHTTPError,
+    ModelTimeoutError,
     UnexpectedModelBehavior,
     UsageLimitExceeded,
     UserError,
 )
 from pydantic_ai.messages import (
+    CapabilityPart,
+    CompactionPart,
     ModelMessage,
     ModelRequest,
     ModelResponse,
-    RetryPromptPart,
+    RetryFeedbackPart,
     SystemPromptPart,
     TextPart,
     ThinkingPart,
     ToolCallPart,
     ToolReturnPart,
     UserPromptPart,
+    is_retry,
 )
-from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
+from pydantic_ai.models import Model, ModelRequestContext, ModelRequestParameters, StreamedResponse
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.models.wrapper import WrapperModel
@@ -62,7 +56,7 @@ from pydantic_ai.usage import RequestUsage
 
 from fireside_llm import counters
 from fireside_llm._providers.base import CompletionRequest
-from fireside_llm._providers.test import TestAdapter, digest
+from fireside_llm._providers.test import TestAdapter
 from fireside_llm.errors import (
     ProviderFailure,
     ProviderRejected,
@@ -81,19 +75,40 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# 服务进程自己管 stderr；不要 pydantic-ai 的首次运行横幅
-pydantic_ai.BANNER_ENABLED = False  # pyrefly: ignore[bad-assignment]  上游把开关声明成 `= True`，推断为 Literal[True]
+# The application manages stderr, including on first launch.
+pydantic_ai.BANNER_ENABLED = False  # pyrefly: ignore[bad-assignment]  # Upstream infers Literal[True].
 
 T = TypeVar("T")
 
 _TRANSIENT_STATUS = frozenset({408, 409, 425, 429})
-#: 离线 test 模型在工具循环里会主动调用的工具（确定性地各调一次），其余工具不碰。
-TEST_MODEL_TOOL_PLAN: tuple[str, ...] = ("inner_monologue",)
+# Classify rate limits, overloaded services and HTML error pages wrapped as model output errors.
+_TRANSIENT_OUTPUT_MARKERS = (
+    "insufficient_system_resource",
+    "system is busy",
+    "server is busy",
+    "overloaded",
+    "rate limit",
+    "too many requests",
+    "service unavailable",
+    "internal server error",
+    "bad gateway",
+    "gateway timeout",
+    "expected json data",
+    "<html",
+    "<!doctype",
+)
 
 
-# ---------------------------------------------------------------- 消息互转
+def _output_failure(text: str, provider: str) -> ProviderFailure | None:
+    """Classify a malformed response that actually contains a provider failure."""
+    lowered = text.lower()
+    if any(marker in lowered for marker in _TRANSIENT_OUTPUT_MARKERS):
+        return ProviderTransient(provider, text[:300], kind="overload")
+    return None
+
+
 def flatten(messages: Sequence[ModelMessage], instructions: str | None = None) -> list[Message]:
-    """pydantic-ai 消息 → 本包 ``Message``（计数、留档、离线模型的哈希种子）。不含 tool_call_id 等随机量。"""
+    """Flatten model traffic for accounting and diagnostics."""
     out: list[Message] = []
     if instructions:
         out.append(Message("system", instructions))
@@ -107,6 +122,18 @@ def flatten(messages: Sequence[ModelMessage], instructions: str | None = None) -
     return out
 
 
+def _current_instructions(messages: Sequence[ModelMessage]) -> str | None:
+    """Return the instructions used on the current request."""
+    for msg in reversed(messages):
+        if isinstance(msg, ModelRequest) and msg.instructions:
+            return msg.instructions
+    return None
+
+
+def _retry_text(part: ToolReturnPart | RetryFeedbackPart) -> str:
+    return part.model_response() if isinstance(part, RetryFeedbackPart) else part.model_response_str()
+
+
 def _flatten_request_part(part: object) -> Message | None:
     if isinstance(part, SystemPromptPart):
         return Message("system", part.content)
@@ -114,9 +141,16 @@ def _flatten_request_part(part: object) -> Message | None:
         content = part.content if isinstance(part.content, str) else str(part.content)
         return Message("user", content)
     if isinstance(part, ToolReturnPart):
-        return Message("user", f"[{part.tool_name}] {part.model_response_str()}")
-    if isinstance(part, RetryPromptPart):
+        prefix = f"retry:{part.tool_name}" if part.outcome == "retried" else part.tool_name
+        return Message("user", f"[{prefix}] {part.model_response_str()}")
+    if isinstance(part, RetryFeedbackPart):
         return Message("user", f"[retry] {part.model_response()}")
+    if isinstance(part, CompactionPart):
+        return Message("user", f"[summary] {part.content}") if part.content else None
+    if isinstance(part, CapabilityPart):
+        content = part.model_content()
+        text = content if isinstance(content, str) else str(content)
+        return Message("user", f"[{part.kind or 'capability'}] {text}") if text else None
     return None
 
 
@@ -129,7 +163,7 @@ def _flatten_response_part(part: object) -> Message | None:
 
 
 def split_messages(messages: Sequence[Message]) -> tuple[str | None, str | None, list[ModelMessage]]:
-    """本包 ``Message`` 列表 → (instructions, 最后一条 user 提示, 之前的历史)。"""
+    """Separate system instructions, the latest prompt and prior history."""
     system = [m.content for m in messages if m.role == "system"]
     rest = [m for m in messages if m.role != "system"]
     prompt: str | None = None
@@ -146,7 +180,7 @@ def split_messages(messages: Sequence[Message]) -> tuple[str | None, str | None,
 
 
 def response_text(resp: ModelResponse) -> str:
-    """一条响应的可读文本（留档用）：文本段 + 工具调用参数；thinking 一律不要。"""
+    """Extract plain response text."""
     parts: list[str] = []
     for p in resp.parts:
         if isinstance(p, TextPart):
@@ -156,7 +190,6 @@ def response_text(resp: ModelResponse) -> str:
     return "\n".join(parts)
 
 
-# ---------------------------------------------------------------- 输出模式
 @overload
 def output_spec[T: BaseModel](schema: type[T], spec: ModelSpec) -> OutputSpec[T]: ...
 @overload
@@ -164,7 +197,7 @@ def output_spec(schema: None, spec: ModelSpec) -> OutputSpec[str]: ...
 @overload
 def output_spec[T: BaseModel](schema: type[T] | None, spec: ModelSpec) -> OutputSpec[T] | OutputSpec[str]: ...
 def output_spec[T: BaseModel](schema: type[T] | None, spec: ModelSpec) -> OutputSpec[T] | OutputSpec[str]:
-    """按模型能力选输出模式：OpenAI 系 + json_schema → 原生；有 tools → 工具；否则 → 提示词 + 后校验。"""
+    """Select the structured output mechanism supported by the model."""
     if schema is None:
         return str
     caps = spec.capabilities
@@ -181,13 +214,14 @@ def supports_tools(spec: ModelSpec) -> bool:
     return "tools" in spec.capabilities
 
 
-# ---------------------------------------------------------------- 异常分类
 def classify(exc: BaseException, provider: str) -> ProviderFailure | None:
-    """pydantic-ai / SDK / 传输层异常 → 本包的三类；不认识的返回 None（原样上抛）。"""
+    """Classify a provider exception for retry and reporting."""
     if isinstance(exc, ProviderFailure):
         return exc
     if isinstance(exc, ContentFilterError):
         return ProviderRejected(provider, str(exc), reason="content_policy")
+    if isinstance(exc, UnexpectedModelBehavior):
+        return _output_failure(str(exc), provider)  # Retry transient provider errors that surfaced as schema errors.
     if isinstance(exc, ModelHTTPError):
         status = exc.status_code
         body = exc.body
@@ -198,7 +232,11 @@ def classify(exc: BaseException, provider: str) -> ProviderFailure | None:
         return ProviderRejected(provider, message, status=status, reason=reason)
     if isinstance(exc, ModelAPIError):
         text = str(exc)
-        kind = "timeout" if "timeout" in text.lower() or "timed out" in text.lower() else "unreachable"
+        kind = (
+            "timeout"
+            if isinstance(exc, ModelTimeoutError) or "timeout" in text.lower() or "timed out" in text.lower()
+            else "unreachable"
+        )
         return ProviderTransient(provider, text, kind=kind)
     if isinstance(exc, httpx2.TimeoutException | httpx.TimeoutException):
         return ProviderTransient(provider, str(exc), kind="timeout")
@@ -211,10 +249,9 @@ def _retry_after(exc: ModelHTTPError) -> float | None:
     return exc.retry_after
 
 
-# ---------------------------------------------------------------- 计量会话
 @dataclass
 class Metering:
-    """一次逻辑调用。``model`` 交给 pydantic-ai；``finish`` 写一条账本记录。"""
+    """Accumulate usage across every request in a logical call."""
 
     gateway: Gateway
     purpose: Purpose
@@ -228,15 +265,36 @@ class Metering:
     model: Model = field(init=False)
     tokens_in: int = 0
     tokens_out: int = 0
+    tokens_cache_read: int = 0
     requests: int = 0
     repaired: bool = False
-    checked_window: bool = False
+    in_repair: bool = False
     last_messages: list[Message] = field(default_factory=list)
     outputs: list[str] = field(default_factory=list)
     retry_notes: list[str] = field(default_factory=list)
     started: float = field(default_factory=time.monotonic)
     usage: Usage | None = None
+    _observed_request: bool = False
     _closers: list[Callable[[], Coroutine[Any, Any, None]]] = field(default_factory=list)
+
+    @property
+    def capability(self) -> AbstractCapability[Any]:
+        """Observe validation retries before the next provider request."""
+        return _MeteringObserver(self)
+
+    def observe_request(self, messages: Sequence[ModelMessage]) -> None:
+        self._observed_request = True
+        self._record_retries(messages)
+
+    def _record_retries(self, messages: Sequence[ModelMessage]) -> None:
+        last = messages[-1] if messages else None
+        retries: list[ToolReturnPart | RetryFeedbackPart] = (
+            [p for p in last.parts if is_retry(p)] if isinstance(last, ModelRequest) else []
+        )
+        self.in_repair = bool(retries)
+        if retries:
+            self.repaired = True
+            self.retry_notes.extend(_retry_text(p) for p in retries)
 
     @property
     def settings(self) -> ModelSettings:
@@ -252,26 +310,25 @@ class Metering:
     @overload
     def output_spec[T: BaseModel](self, schema: type[T] | None) -> OutputSpec[T] | OutputSpec[str]: ...
     def output_spec[T: BaseModel](self, schema: type[T] | None) -> OutputSpec[T] | OutputSpec[str]:
+        # DeepSeek Chat emits structured output through tools even when the endpoint advertises JSON Schema.
+        if schema is not None and self.model.system == "deepseek":
+            return ToolOutput(schema)
         return output_spec(schema, self.spec)
 
     @property
     def supports_tools(self) -> bool:
-        return supports_tools(self.spec)
+        return self.model.system == "deepseek" or supports_tools(self.spec)
 
-    # -- MeteredModel 回调
     def before_request(self, messages: list[ModelMessage], params: ModelRequestParameters) -> None:
         cancel = self.ctx.cancel_check
         if cancel is not None:
             cancel()
-        flat = flatten(messages)
+        # Only the latest instructions are sent, though every historical request stores a copy.
+        # Count those instructions once to avoid premature overflow on tool or repair rounds.
+        flat = flatten(messages, _current_instructions(messages))
         self.last_messages = flat
-        if any(isinstance(p, RetryPromptPart) for m in messages[-1:] if isinstance(m, ModelRequest) for p in m.parts):
-            self.repaired = True
-            self.retry_notes.extend(
-                p.model_response()
-                for p in messages[-1].parts  # type: ignore[union-attr]
-                if isinstance(p, RetryPromptPart)
-            )
+        if not self._observed_request:
+            self._record_retries(messages)
         tool_tokens = sum(
             estimate_tokens(json.dumps(t.parameters_json_schema, ensure_ascii=False))
             for t in (*params.function_tools, *params.output_tools)
@@ -287,7 +344,7 @@ class Metering:
                 self.spec.context_window,
             )
             raise ValidationError(
-                "这一轮内容太长，超出了服务的可用范围",
+                "The request exceeds the model context window",
                 {
                     "reason": "context_overflow",
                     "est_in": est_in,
@@ -297,9 +354,15 @@ class Metering:
             )
 
     def after_response(self, resp: ModelResponse) -> None:
+        self._observed_request = False
+        self.in_repair = False
         self.requests += 1
         self.tokens_in += resp.usage.input_tokens or 0
         self.tokens_out += resp.usage.output_tokens or 0
+        # Some compatible endpoints only include DeepSeek's prompt_cache_hit_tokens field.
+        # Read it from the provider details to bill cached input at the correct rate.
+        usage = resp.usage
+        self.tokens_cache_read += usage.cache_read_tokens or usage.details.get("prompt_cache_hit_tokens", 0)
         if any(isinstance(p, ThinkingPart) for p in resp.parts):
             logger.info("model returned thinking parts for %s; they are dropped (thinking is disabled)", self.purpose)
         self.outputs.append(response_text(resp))
@@ -310,10 +373,12 @@ class Metering:
         attempt = 0
         while True:
             try:
-                return await fn()
+                # Release the concurrency slot during backoff so other requests can proceed.
+                async with gw.limiter.slot(self.spec.provider):
+                    return await fn()
             except DomainError:
                 raise
-            except Exception as exc:  # noqa: BLE001 - 分类后决定重试或翻译
+            except Exception as exc:  # noqa: BLE001 - Classify provider exceptions before retry or translation.
                 failure = classify(exc, self.spec.provider)
                 if failure is None:
                     raise
@@ -336,14 +401,14 @@ class Metering:
                 logger.warning("llm call #%d failed: %s", self.n, failure)
                 raise to_domain_error(failure, model=self.spec.id, purpose=self.purpose.value) from exc
 
-    # -- 收尾
     async def finish(self, outcome: Outcome) -> Usage:
         latency_ms = int((time.monotonic() - self.started) * 1000)
         spec = self.spec
-        cost = cost_from_tokens(self.tokens_in, spec.price_in) + cost_from_tokens(self.tokens_out, spec.price_out)
+        cost = spec.call_cost(self.tokens_in, self.tokens_out, self.tokens_cache_read)
         usage = Usage(
             tokens_in=self.tokens_in,
             tokens_out=self.tokens_out,
+            tokens_cache_read=self.tokens_cache_read,
             cost_usd_micros=cost,
             model=spec.id,
             latency_ms=latency_ms,
@@ -359,19 +424,14 @@ class Metering:
             provider=spec.provider,
             model=spec.id,
             outcome=outcome,
-            modality="text",
             tokens_in=self.tokens_in,
             tokens_out=self.tokens_out,
-            units=self.tokens_in + self.tokens_out,
-            unit_kind="tokens",
+            tokens_cache_read=self.tokens_cache_read,
             cost_usd_micros=cost,
             cost_unknown=usage.cost_unknown,
             latency_ms=latency_ms,
             world_id=ctx.world_id,
-            channel_id=ctx.channel_id,
-            branch_id=ctx.branch_id,
-            act_id=ctx.act_id,
-            run_id=ctx.run_id,
+            game_id=ctx.game_id,
             seat_id=ctx.seat_id,
             job_id=ctx.job_id,
             trace_id=ctx.trace_id or trace_id_var.get(),
@@ -381,7 +441,7 @@ class Metering:
             await asyncio.to_thread(self.gateway._keep_prompt, rec, self.last_messages, self.outputs)
         self.usage = usage
         logger.info(
-            "llm call #%d done purpose=%s model=%s outcome=%s requests=%d tokens=%d/%d",
+            "llm call #%d done purpose=%s model=%s outcome=%s requests=%d tokens=%d/%d cache_read=%d",
             self.n,
             self.purpose,
             spec.id,
@@ -389,6 +449,7 @@ class Metering:
             self.requests,
             self.tokens_in,
             self.tokens_out,
+            self.tokens_cache_read,
         )
         return usage
 
@@ -400,15 +461,51 @@ class Metering:
                 logger.debug("closing http client failed", exc_info=True)
 
 
+class _MeteringObserver(AbstractCapability[Any]):
+    """Capture retries before pydantic-ai transforms the repair message."""
+
+    def __init__(self, metering: Metering) -> None:
+        self._metering = metering
+
+    @override
+    async def before_model_request(
+        self, ctx: RunContext[Any], request_context: ModelRequestContext
+    ) -> ModelRequestContext:
+        self._metering.observe_request(request_context.messages)
+        return request_context
+
+
 @dataclass(init=False)
 class MeteredModel(WrapperModel):
-    """每次请求：取消检查 → 超窗兜底 → 限流 → 重试 → 计量。thinking 强制关闭。"""
+    """Apply cancellation, context limits, provider settings, retries and usage accounting."""
 
     metering: Metering
 
     def __init__(self, wrapped: Model, metering: Metering) -> None:
         super().__init__(wrapped)
         self.metering = metering
+
+    def _request_settings(self, supplied: ModelSettings | None) -> ModelSettings:
+        from pydantic_ai.models.anthropic import AnthropicModelSettings
+        from pydantic_ai.models.openai import OpenAIChatModelSettings
+
+        settings: ModelSettings = {**(supplied or {}), "thinking": False}
+        ctx = self.metering.ctx
+        if ctx.game_id and ctx.seat_id:
+            if self.metering.spec.provider == "anthropic":
+                anthropic = cast(AnthropicModelSettings, settings)
+                anthropic["anthropic_cache_instructions"] = True
+                anthropic["anthropic_cache_tool_definitions"] = True
+                anthropic["anthropic_cache_messages"] = True
+            elif self.metering.spec.provider == "openai" or self.metering.spec.provider.startswith(
+                "openai_compatible:"
+            ):
+                openai = cast(OpenAIChatModelSettings, settings)
+                openai["openai_prompt_cache_key"] = f"{ctx.game_id}:{ctx.seat_id}"
+        if self.wrapped.system == "deepseek":
+            extra = settings.get("extra_body")
+            settings["extra_body"] = {**(extra if isinstance(extra, dict) else {}), "thinking": {"type": "disabled"}}
+        return settings
 
     @override
     async def request(
@@ -422,16 +519,8 @@ class MeteredModel(WrapperModel):
             # Inlining repeats referenced definitions; account for the exact outgoing tool schemas.
             model_request_parameters = self.wrapped.customize_request_parameters(model_request_parameters)
         m.before_request(messages, model_request_parameters)
-        settings: ModelSettings = {**(model_settings or {}), "thinking": False}
-        if self.wrapped.system == "deepseek":
-            # DeepSeek uses this body field, not OpenAI's reasoning_effort, to disable thinking.
-            extra_body = settings.get("extra_body")
-            settings["extra_body"] = {
-                **(extra_body if isinstance(extra_body, dict) else {}),
-                "thinking": {"type": "disabled"},
-            }
-        async with m.gateway.limiter.slot(m.spec.provider):
-            resp = await m.with_retry(lambda: self.wrapped.request(messages, settings, model_request_parameters))
+        settings = self._request_settings(model_settings)
+        resp = await m.with_retry(lambda: self.wrapped.request(messages, settings, model_request_parameters))
         m.after_response(resp)
         return resp
 
@@ -448,15 +537,9 @@ class MeteredModel(WrapperModel):
         if isinstance(self.wrapped, _DeepSeekBetaChatModel):
             model_request_parameters = self.wrapped.customize_request_parameters(model_request_parameters)
         m.before_request(messages, model_request_parameters)
-        settings: ModelSettings = {**(model_settings or {}), "thinking": False}
-        if self.wrapped.system == "deepseek":
-            extra_body = settings.get("extra_body")
-            settings["extra_body"] = {
-                **(extra_body if isinstance(extra_body, dict) else {}),
-                "thinking": {"type": "disabled"},
-            }
-        async with m.gateway.limiter.slot(m.spec.provider), AsyncExitStack() as stack:
-            # 只重试打开流；首个增量之后不得重试，否则会重复输出与计费。
+        settings = self._request_settings(model_settings)
+        async with AsyncExitStack() as stack:
+            # Retry only while opening the stream. Replaying an emitted chunk duplicates output and cost.
             stream = await m.with_retry(
                 lambda: stack.enter_async_context(
                     self.wrapped.request_stream(messages, settings, model_request_parameters, run_context)
@@ -468,9 +551,23 @@ class MeteredModel(WrapperModel):
                 m.after_response(stream.get())
 
 
-# ---------------------------------------------------------------- 离线 test 模型
+def _offline_tool_call(text: str, info: AgentInfo) -> ToolCallPart | None:
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    tool, arguments = parsed.get("tool_name"), parsed.get("arguments")
+    if isinstance(tool, str) and isinstance(arguments, dict) and any(t.name == tool for t in info.function_tools):
+        return ToolCallPart(tool_name=tool, args=arguments)
+    if info.output_tools:
+        return ToolCallPart(tool_name=info.output_tools[0].name, args=text)
+    return None
+
+
 class _TestModelFunction:
-    """离线、确定性：工具计划里的工具各调一次，然后用 ``TestAdapter`` 产出最终输出（故障注入同源）。"""
+    """Deterministic function model for the offline provider."""
 
     def __init__(self, metering: Metering) -> None:
         self.m = metering
@@ -479,27 +576,9 @@ class _TestModelFunction:
     def __call__(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         m = self.m
         flat = flatten(messages, info.instructions)
-        called = {
-            p.tool_name
-            for msg in messages
-            if isinstance(msg, ModelRequest)
-            for p in msg.parts
-            if isinstance(p, ToolReturnPart)
-        }
-        plan = [t for t in info.function_tools if t.name in TEST_MODEL_TOOL_PLAN and t.name not in called]
-        if plan:
-            seed = digest(flat)
-            tool = plan[0]
-            args = _args_for(tool.parameters_json_schema, seed)
-            logger.debug("test model calls tool %s args=%s", tool.name, args)
-            return ModelResponse(
-                parts=[ToolCallPart(tool_name=tool.name, args=args)],
-                usage=RequestUsage(input_tokens=estimate_messages_tokens(flat), output_tokens=8),
-                model_name=m.spec.id,
-            )
         structured = bool(info.output_tools) or info.model_request_parameters.output_object is not None
         last = messages[-1] if messages else None
-        repair = isinstance(last, ModelRequest) and any(isinstance(p, RetryPromptPart) for p in last.parts)
+        repair = m.in_repair or (isinstance(last, ModelRequest) and any(is_retry(p) for p in last.parts))
         req = CompletionRequest(
             spec=m.spec,
             messages=tuple(flat),
@@ -515,17 +594,9 @@ class _TestModelFunction:
         )
         res = self.adapter.complete(req)
         usage = RequestUsage(input_tokens=res.tokens_in, output_tokens=res.tokens_out)
-        if info.output_tools:
-            try:
-                parsed = json.loads(res.text)
-            except ValueError:
-                parsed = None
-            if isinstance(parsed, dict):
-                return ModelResponse(
-                    parts=[ToolCallPart(tool_name=info.output_tools[0].name, args=res.text)],
-                    usage=usage,
-                    model_name=m.spec.id,
-                )
+        part = _offline_tool_call(res.text, info)
+        if part is not None:
+            return ModelResponse(parts=[part], usage=usage, model_name=m.spec.id)
         return ModelResponse(parts=[TextPart(content=res.text)], usage=usage, model_name=m.spec.id)
 
     async def stream(
@@ -543,24 +614,8 @@ class _TestModelFunction:
                     yield {index: DeltaToolCall(json_args=args[offset : offset + 12])}
 
 
-def _args_for(schema: dict[str, Any], seed: int) -> dict[str, Any]:
-    """按参数 schema 造确定性参数：必填字符串给一个短语，整数给 1，其余省略。"""
-    out: dict[str, Any] = {}
-    props = schema.get("properties", {}) or {}
-    for name in schema.get("required", []) or []:
-        kind = (props.get(name) or {}).get("type")
-        if kind == "string":
-            out[name] = ("此刻", "眼前这个人", "刚才那句话")[seed % 3]
-        elif kind == "integer":
-            out[name] = 1
-        elif kind == "boolean":
-            out[name] = False
-    return out
-
-
-# ---------------------------------------------------------------- 提供方模型构造
 class _DeepSeekBetaJsonSchemaTransformer(OpenAIJsonSchemaTransformer):
-    """Beta strict 的结构约束；长度限制留作提示，仍由原始 Pydantic 模型校验。"""
+    """Adapt tool schemas to the constraints of the DeepSeek beta endpoint."""
 
     def __init__(self, schema: dict[str, Any], *, strict: bool | None = None) -> None:
         super().__init__(schema, strict=strict)
@@ -571,7 +626,7 @@ class _DeepSeekBetaJsonSchemaTransformer(OpenAIJsonSchemaTransformer):
     @override
     def _walk_def(self, key: str, siblings: dict[str, Any]) -> dict[str, Any]:
         definition = self.defs.get(key)
-        if definition is None:
+        if not isinstance(definition, dict):
             raise UserError("DeepSeek beta strict cannot resolve this local schema reference")
         conflicts = {name for name in siblings if name in definition and siblings[name] != definition[name]}
         # Titles are annotations discarded by the SDK; a field title cannot conflict with a constraint.
@@ -619,7 +674,7 @@ class _DeepSeekBetaJsonSchemaTransformer(OpenAIJsonSchemaTransformer):
 
 
 class _DeepSeekBetaChatModel(OpenAIChatModel):
-    """显式 beta 端点要求普通工具及输出工具全部 strict，不能逐工具退回非 strict。"""
+    """Send the exact normalized schemas used for request budgeting."""
 
     @override
     def customize_request_parameters(self, model_request_parameters: ModelRequestParameters) -> ModelRequestParameters:
@@ -632,7 +687,7 @@ class _DeepSeekBetaChatModel(OpenAIChatModel):
 
 
 class SyncTransportBridge(httpx2.AsyncBaseTransport):
-    """把同步 ``httpx`` 传输（测试里的 MockTransport）桥成 ``httpx2`` 异步传输。仅供注入使用。"""
+    """Bridge synchronous mock transports into the asynchronous SDK."""
 
     def __init__(self, transport: httpx.BaseTransport) -> None:
         self.transport = transport
@@ -657,8 +712,55 @@ def _client(timeout_s: float, transport: httpx.BaseTransport | None) -> httpx2.A
     return httpx2.AsyncClient(timeout=timeout_s)
 
 
+def _build_openai_model(gateway: Gateway, m: Metering, provider: str) -> Model:
+    """Build the provider's chat model and bind its HTTP client lifetime to the call."""
+    from openai import AsyncOpenAI
+    from pydantic_ai.providers.openai import OpenAIProvider
+
+    spec = m.spec
+    cfg = gateway.config.providers
+    transport = gateway.adapters.transport
+    if provider == "openai":
+        key = gateway.secrets.get("openai")
+        if not key:
+            raise ProviderUnavailable("openai", "missing api key", reason="missing_key")
+        base_url = cfg.openai.base_url or None
+        timeout_s = cfg.openai.timeout_s
+    else:
+        name = provider.partition(":")[2]
+        ep = next((c for c in cfg.compatible if c.name == name), None)
+        if ep is None:
+            raise ProviderUnavailable(provider, "unknown endpoint", reason="unknown_provider")
+        key = gateway.secrets.get(name) or "local"
+        base_url, timeout_s = ep.base_url, ep.timeout_s
+    http = _client(timeout_s, transport)
+    m._closers.append(http.aclose)
+    oa = AsyncOpenAI(api_key=key, base_url=base_url, http_client=http, max_retries=0)
+    if provider.startswith("openai_compatible:"):
+        # Keep OpenAI organization and project headers off third-party compatible hosts.
+        oa.organization = None
+        oa.project = None
+    if provider.startswith("openai_compatible:") and urlparse(base_url or "").hostname == "api.deepseek.com":
+        from pydantic_ai.profiles.openai import OpenAIModelProfile
+        from pydantic_ai.providers.deepseek import DeepSeekProvider
+
+        endpoint = urlparse(base_url or "")
+        beta = endpoint.scheme == "https" and endpoint.path.rstrip("/") == "/beta"
+        model_class = _DeepSeekBetaChatModel if beta else OpenAIChatModel
+        profile = OpenAIModelProfile(
+            json_schema_transformer=_DeepSeekBetaJsonSchemaTransformer if beta else OpenAIJsonSchemaTransformer,
+            openai_chat_supports_max_completion_tokens=False,
+            openai_supports_strict_tool_definition=beta,
+            # MeteredModel supplies DeepSeek's explicit thinking switch on every request.
+            supports_thinking=False,
+            thinking_enabled_by_default=False,
+        )
+        return model_class(spec.api_model, provider=DeepSeekProvider(openai_client=oa), profile=profile)
+    return OpenAIChatModel(spec.api_model, provider=OpenAIProvider(openai_client=oa))
+
+
 def build_raw_model(gateway: Gateway, m: Metering) -> Model:
-    """按 ``ModelSpec`` 构造 pydantic-ai 模型（每次逻辑调用一个，HTTP 客户端在会话结束时关闭）。"""
+    """Construct a provider model for one metering session."""
     spec = m.spec
     provider = spec.provider
     cfg = gateway.config.providers
@@ -679,54 +781,34 @@ def build_raw_model(gateway: Gateway, m: Metering) -> Model:
         client = AsyncAnthropic(api_key=key, base_url=cfg.anthropic.base_url or None, http_client=http, max_retries=0)
         return AnthropicModel(spec.api_model, provider=AnthropicProvider(anthropic_client=client))
     if provider == "openai" or provider.startswith("openai_compatible:"):
-        from openai import AsyncOpenAI
-        from pydantic_ai.providers.openai import OpenAIProvider
-
-        if provider == "openai":
-            key = gateway.secrets.get("openai")
-            if not key:
-                raise ProviderUnavailable("openai", "missing api key", reason="missing_key")
-            base_url = cfg.openai.base_url or None
-            timeout_s = cfg.openai.timeout_s
-        else:
-            name = provider.partition(":")[2]
-            ep = next((c for c in cfg.compatible if c.name == name), None)
-            if ep is None:
-                raise ProviderUnavailable(provider, "unknown endpoint", reason="unknown_provider")
-            key = gateway.secrets.get(name) or "local"
-            base_url, timeout_s = ep.base_url, ep.timeout_s
-        http = _client(timeout_s, transport)
-        m._closers.append(http.aclose)
-        oa = AsyncOpenAI(api_key=key, base_url=base_url, http_client=http, max_retries=0)
-        if provider.startswith("openai_compatible:") and urlparse(base_url or "").hostname == "api.deepseek.com":
-            from pydantic_ai.profiles.openai import OpenAIModelProfile
-            from pydantic_ai.providers.deepseek import DeepSeekProvider
-
-            endpoint = urlparse(base_url or "")
-            beta = endpoint.scheme == "https" and endpoint.path.rstrip("/") == "/beta"
-            model_class = _DeepSeekBetaChatModel if beta else OpenAIChatModel
-            profile = OpenAIModelProfile(
-                json_schema_transformer=_DeepSeekBetaJsonSchemaTransformer if beta else OpenAIJsonSchemaTransformer,
-                openai_chat_supports_max_completion_tokens=False,
-                openai_supports_strict_tool_definition=beta,
-                # MeteredModel supplies DeepSeek's explicit thinking switch on every request.
-                supports_thinking=False,
-                thinking_enabled_by_default=False,
-            )
-            return model_class(
-                spec.api_model,
-                provider=DeepSeekProvider(openai_client=oa),
-                profile=profile,
-            )
-        return OpenAIChatModel(spec.api_model, provider=OpenAIProvider(openai_client=oa))
+        return _build_openai_model(gateway, m, provider)
     plugin = gateway.adapters.plugins.get(provider)
     if plugin is not None:
         return plugin.model_factory(gateway.adapters.plugin_context, spec, m)
     raise ProviderError(
         ErrorCode.E_PROVIDER_UNAVAILABLE,
-        f"未配置的提供方：{provider}",
+        f"Provider is not configured: {provider}",
         provider=provider,
         reason="unknown_provider",
+    )
+
+
+def _invalid_output_error(
+    exc: UnexpectedModelBehavior, m: Metering, spec: ModelSpec, purpose: Purpose
+) -> ProviderError:
+    """Report transport failures separately from schema validation failures."""
+    failure = _output_failure(" ".join([*m.retry_notes, str(exc)]), spec.provider)
+    if failure is not None:
+        logger.warning("provider %s output failure reclassified: %s", spec.provider, str(exc)[:200])
+        return to_domain_error(failure, model=spec.id, purpose=purpose.value)
+    logger.error("model output invalid for %s after repair: %s", purpose, exc)
+    return ProviderError(
+        ErrorCode.E_MODEL_OUTPUT_INVALID,
+        "The response did not match the required structure",
+        provider=spec.provider,
+        model=spec.id,
+        purpose=purpose.value,
+        errors=[*m.retry_notes, str(exc)][-10:],
     )
 
 
@@ -741,9 +823,9 @@ async def metered(
     temperature: float | None = None,
     timeout_s: float | None = None,
 ) -> AsyncGenerator[Metering]:
-    """一次逻辑调用的计量会话（见模块文档）。会话内抛出的异常被翻译成 ``DomainError``；账本一定写一条。"""
+    """Account for a logical model call, including retries and cancellation."""
     ensure_outside_write_transaction(purpose.value)
-    n = counters.bump()  # 无论成败都计数
+    n = counters.bump()  # Count both failed and successful calls.
     spec = gateway.router.resolve(purpose, ctx)
     out_tokens = max_tokens or min(
         spec.max_output_tokens or gateway.config.limits.default_max_output_tokens,
@@ -761,39 +843,44 @@ async def metered(
         n=n,
     )
     logger.info(
-        "llm call #%d purpose=%s model=%s schema=%s run=%s act=%s seat=%s",
+        "llm call #%d purpose=%s model=%s schema=%s game=%s seat=%s",
         n,
         purpose,
         spec.id,
         output_model.__name__ if output_model else None,
-        ctx.run_id,
-        ctx.act_id,
+        ctx.game_id,
         ctx.seat_id,
     )
     outcome: Outcome = "failed"
+    # The total deadline covers tools, queues, retries and backoff.
+    # Keep it at least as long as the individual request timeout.
+    round_budget = max(gateway.config.deadline_s, m.timeout_s)
+    deadline = asyncio.timeout(round_budget)
     try:
         try:
             m.model = MeteredModel(build_raw_model(gateway, m), m)
         except ProviderFailure as exc:
             raise to_domain_error(exc, model=spec.id, purpose=purpose.value) from exc
-        yield m
+        # Streaming heartbeats reset read timeouts, so a separate deadline bounds the full call.
+        async with deadline:
+            yield m
         outcome = "repaired" if m.repaired else "ok"
-    except UnexpectedModelBehavior as exc:
-        logger.error("model output invalid for %s after repair: %s", purpose, exc)
-        errors = [*m.retry_notes, str(exc)][-10:]
-        raise ProviderError(
-            ErrorCode.E_MODEL_OUTPUT_INVALID,
-            "返回的内容不符合要求的结构",
-            provider=spec.provider,
+    except TimeoutError as exc:
+        if not deadline.expired():
+            raise
+        logger.warning("llm call #%d exceeded %.1fs total deadline", n, round_budget)
+        raise to_domain_error(
+            ProviderTransient(spec.provider, "model turn deadline exceeded", kind="timeout"),
             model=spec.id,
             purpose=purpose.value,
-            errors=errors,
         ) from exc
+    except UnexpectedModelBehavior as exc:
+        raise _invalid_output_error(exc, m, spec, purpose) from exc
     except UsageLimitExceeded as exc:
         logger.warning("usage limit exceeded for %s: %s", purpose, exc)
         raise ProviderError(
             ErrorCode.E_MODEL_OUTPUT_INVALID,
-            "没有在限定的步数内得到结果",
+            "The model did not finish within the allowed steps",
             provider=spec.provider,
             model=spec.id,
             purpose=purpose.value,
@@ -815,7 +902,7 @@ async def metered(
 
 
 def ensure_outside_write_transaction(what: str) -> None:
-    """模型调用不得发生在写事务里（CONVENTIONS §3）：写事务持有 SQLite 写锁，模型一跑就是几十秒。"""
+    """Prevent inference from holding the SQLite write lock."""
     if write_transaction.get():
         raise RuntimeError(f"model call ({what}) inside a write transaction; precompute it before @transaction")
 

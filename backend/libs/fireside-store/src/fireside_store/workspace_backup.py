@@ -1,8 +1,4 @@
-"""工作空间归档：数据库在线快照 + 原素材 + 导入/导出源产物 + 校验清单。
-
-恢复先在系统临时目录完整验证，再在目标各目录旁准备替换内容；替换失败回滚所有已替换路径。
-调用方必须持有 DatabaseProcessLock，确保恢复期间没有服务或并行恢复。
-"""
+"""Back up and restore a workspace with a verified manifest."""
 
 from __future__ import annotations
 
@@ -14,22 +10,17 @@ import shutil
 import tempfile
 import uuid
 import zipfile
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
-from fireside_export.domain.job import ExportJob
-from fireside_import.domain.job import ImportJob
 from fireside_kernel.errors import DomainError, ValidationError
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import create_engine, inspect, select
+from sqlalchemy import Connection, create_engine, select
 
 from fireside_store.database import Database
 from fireside_store.entities.media import MediaAssetEntity
-from fireside_store.entities.publication import WorkVersionEntity
-from fireside_store.entities.transfer import ExportEntity, ImportEntity
 from fireside_store.orm.engine import sqlite_url
 
 logger = logging.getLogger(__name__)
@@ -73,84 +64,41 @@ def _safe_archive_path(value: str) -> PurePosixPath:
         or ".." in path.parts
         or path.as_posix() != value
     ):
-        raise ValidationError("备份包包含不合法路径")
-    if value != _DATABASE and path.parts[0] not in {"blobs", "imports", "exports", "publications"}:
-        raise ValidationError("备份包包含不支持的文件")
+        raise ValidationError("Invalid path in backup")
+    if value != _DATABASE and path.parts[0] != "blobs":
+        raise ValidationError("Unsupported entry in backup")
     return path
+
+
+def _blob_references(conn: Connection) -> list[tuple[str, int]]:
+    return [(ref, size) for ref, size in conn.execute(select(MediaAssetEntity.blob_ref, MediaAssetEntity.size_bytes))]
 
 
 @dataclass(frozen=True, kw_only=True)
 class WorkspaceBackup:
     db: Database
     blobs: Path
-    exports: Path
-    imports: Path
-    publications: Path | None = None
-
-    @property
-    def publication_root(self) -> Path:
-        return self.publications or self.db.path.parent / "publications"
-
-    @staticmethod
-    def _require_file(staging: Path, root: str, ref: str) -> Path:
-        path = PurePosixPath(ref)
-        target = staging / root / path
-        if (
-            "\\" in ref
-            or len(path.parts) != 2
-            or any(part in (".", "..") for part in path.parts)
-            or path.is_absolute()
-            or not target.is_file()
-        ):
-            raise ValidationError("备份中的原件或产物缺失", {"path": f"{root}/{ref}"})
-        return target
 
     def _validate_staged(self, staging: Path) -> None:
         self.db.validate_source(staging / _DATABASE)
         engine = create_engine(sqlite_url(staging / _DATABASE, driver="pysqlite"))
         try:
             with engine.connect() as conn:
-                refs = conn.execute(select(MediaAssetEntity.blob_ref, MediaAssetEntity.size_bytes)).all()
-                imports = conn.execute(select(ImportEntity.data)).scalars().all()
-                exports = conn.execute(select(ExportEntity.data)).scalars().all()
-                versions = (
-                    conn.execute(select(WorkVersionEntity.data)).scalars().all()
-                    if inspect(conn).has_table("work_versions")
-                    else []
-                )
+                refs = _blob_references(conn)
         finally:
             engine.dispose()
-        for version in versions:
-            for ref in (version.document_ref, version.bundle_ref, version.reading_ref):
-                self._require_file(staging, "publications", ref)
-        self._validate_originals(staging, imports, exports)
         for ref, expected_size in refs:
             if not isinstance(ref, str) or len(ref) != 64 or any(c not in "0123456789abcdef" for c in ref):
-                raise ValidationError("备份数据库中的素材标识不正确")
+                raise ValidationError("Invalid asset reference in backup database")
             blob = staging / "blobs" / "sha256" / ref[:2] / ref[2:4] / ref
             if not blob.is_file() or blob.stat().st_size != expected_size or _digest(blob) != ref:
-                raise ValidationError("备份素材缺失或内容校验未通过", {"blob_ref": ref})
-
-    def _validate_originals(self, staging: Path, imports: Sequence[ImportJob], exports: Sequence[ExportJob]) -> None:
-        for job in imports:
-            if job.source.stored_ref:
-                original = self._require_file(staging, "imports", job.source.stored_ref)
-                if original.stat().st_size != job.source.size_bytes or _digest(original) != job.source.sha256:
-                    raise ValidationError("备份导入原件与数据库记录不一致")
-        for job in exports:
-            for ref in (job.document_ref, job.artifact_ref):
-                if ref:
-                    self._require_file(staging, "exports", ref)
-            if job.artifact_ref and job.artifact:
-                artifact = self._require_file(staging, "exports", job.artifact_ref)
-                if artifact.stat().st_size != job.artifact.size_bytes:
-                    raise ValidationError("备份导出产物与数据库记录不一致")
+                raise ValidationError("Backup asset is missing or failed verification", {"blob_ref": ref})
 
     def _pack(self, staging: Path, target: Path) -> Path:
         files: list[BackupFile] = []
         for path in sorted(staging.rglob("*")):
             if path.is_symlink():
-                raise ValidationError("工作空间包含符号链接，无法打包")
+                raise ValidationError("Cannot package symbolic links")
             if path.is_file():
                 files.append(
                     BackupFile(
@@ -158,7 +106,7 @@ class WorkspaceBackup:
                     )
                 )
         if sum(item.size for item in files) > _MAX_ARCHIVE_BYTES:
-            raise ValidationError("工作空间备份超过 10 GB，请先整理产物")
+            raise ValidationError("Workspace backup exceeds 10 GB")
         manifest = BackupManifest(created_at=datetime.now(UTC), files=tuple(files))
         target.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".workspace-backup-", delete=False) as handle:
@@ -178,37 +126,32 @@ class WorkspaceBackup:
     def _copy_tree(source: Path, target: Path) -> None:
         if source.exists():
             if source.is_symlink() or any(path.is_symlink() for path in source.rglob("*")):
-                raise ValidationError("工作空间包含符号链接，无法打包")
+                raise ValidationError("Cannot package symbolic links")
             shutil.copytree(source, target, dirs_exist_ok=True)
         else:
             target.mkdir(parents=True, exist_ok=True)
 
     async def backup(self, target: str | Path) -> Path:
         target = Path(target).expanduser().resolve()
-        if target == self.db.path.resolve() or any(
-            root.resolve() in target.parents for root in (self.blobs, self.exports, self.imports, self.publication_root)
-        ):
-            raise ValidationError("备份文件不能放在数据库或素材/产物目录内")
+        if target == self.db.path.resolve() or any(self.blobs.resolve() == parent for parent in target.parents):
+            raise ValidationError("Store backups outside the database and asset directories")
         with tempfile.TemporaryDirectory(prefix="fireside-workspace-", dir=tempfile.gettempdir()) as directory:
             staging = Path(directory)
             (staging / "database").mkdir()
             await self.db.backup(staging / _DATABASE)
             await asyncio.to_thread(self._copy_tree, self.blobs / "sha256", staging / "blobs" / "sha256")
-            await asyncio.to_thread(self._copy_tree, self.exports, staging / "exports")
-            await asyncio.to_thread(self._copy_tree, self.imports, staging / "imports")
-            await asyncio.to_thread(self._copy_tree, self.publication_root, staging / "publications")
             await asyncio.to_thread(self._validate_staged, staging)
             return await asyncio.to_thread(self._pack, staging, target)
 
-    def _unpack(self, source: Path, staging: Path) -> None:  # noqa: C901 - 恢复边界在一个上下文中校验完整归档
+    def _unpack(self, source: Path, staging: Path) -> None:  # noqa: C901 - Validate the complete archive within the restore boundary.
         try:
             with zipfile.ZipFile(source) as archive:
                 infos = archive.infolist()
                 names = [info.filename for info in infos]
                 if len(names) != len(set(names)) or _MANIFEST not in names:
-                    raise ValidationError("备份包缺少清单或包含重复文件")
+                    raise ValidationError("Missing backup manifest or duplicate entries")
                 if archive.getinfo(_MANIFEST).file_size > 4 * _CHUNK:
-                    raise ValidationError("备份清单过大")
+                    raise ValidationError("Backup manifest too large")
                 manifest = BackupManifest.model_validate_json(archive.read(_MANIFEST))
                 listed = {item.path: item for item in manifest.files}
                 if (
@@ -216,9 +159,9 @@ class WorkspaceBackup:
                     or set(names) != set(listed) | {_MANIFEST}
                     or _DATABASE not in listed
                 ):
-                    raise ValidationError("备份清单与文件不一致")
+                    raise ValidationError("Backup contents do not match the manifest")
                 if sum(item.size for item in listed.values()) > _MAX_ARCHIVE_BYTES:
-                    raise ValidationError("备份解压后超过 10 GB")
+                    raise ValidationError("Expanded backup exceeds 10 GB")
                 for name, item in listed.items():
                     relative = _safe_archive_path(name)
                     info = archive.getinfo(name)
@@ -227,7 +170,7 @@ class WorkspaceBackup:
                         or (info.external_attr >> 16) & 0o170000 == 0o120000
                         or info.file_size != item.size
                     ):
-                        raise ValidationError("备份文件类型或大小不正确")
+                        raise ValidationError("Invalid backup file type or size")
                     target = staging / relative
                     target.parent.mkdir(parents=True, exist_ok=True)
                     hasher = hashlib.sha256()
@@ -236,28 +179,25 @@ class WorkspaceBackup:
                         for chunk in iter(lambda: input_file.read(_CHUNK), b""):
                             size += len(chunk)
                             if size > item.size:
-                                raise ValidationError("备份文件大小超过清单")
+                                raise ValidationError("Backup file exceeds its declared size")
                             hasher.update(chunk)
                             output_file.write(chunk)
                     if size != item.size or hasher.hexdigest() != item.sha256:
-                        raise ValidationError("备份文件内容校验未通过", {"path": name})
+                        raise ValidationError("Backup checksum mismatch", {"path": name})
                     if relative.parts[0] == "blobs" and (
                         relative.parts[:2] != ("blobs", "sha256") or relative.name != item.sha256
                     ):
-                        raise ValidationError("备份素材内容标识不正确")
+                        raise ValidationError("Invalid content identifier in backup")
             self._validate_staged(staging)
         except DomainError:
             raise
-        except Exception as exc:  # noqa: BLE001 - 所有坏包在更改目标前拒绝
-            raise ValidationError("无法读取工作空间备份包") from exc
+        except Exception as exc:  # noqa: BLE001 - Reject invalid archives before changing destination files.
+            raise ValidationError("Could not read workspace backup") from exc
 
     def _replace(self, staging: Path) -> None:
         identifier = uuid.uuid4().hex
         destinations = [
             (staging / "blobs", self.blobs),
-            (staging / "exports", self.exports),
-            (staging / "imports", self.imports),
-            (staging / "publications", self.publication_root),
             (staging / _DATABASE, self.db.path),
         ]
         prepared: list[tuple[Path, Path, Path]] = []

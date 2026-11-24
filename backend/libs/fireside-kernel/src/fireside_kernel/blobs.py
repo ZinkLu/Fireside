@@ -1,4 +1,4 @@
-"""二进制内容寻址存储端口（19-media.md §2.6，D-043）。实现在 fireside-store（LocalFsBlobStore）。"""
+"""Content-addressed file storage contracts."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, NewType, Protocol
 
-BlobRef = NewType("BlobRef", str)  # sha256 hex（64 字符）
+BlobRef = NewType("BlobRef", str)  # SHA-256 hex digest.
 
 
 @dataclass(frozen=True)
@@ -29,3 +29,9 @@ class BlobStore(Protocol):
     def put_derived(self, ref: BlobRef, variant: str, data: bytes, mime: str) -> None: ...
     def open_derived(self, ref: BlobRef, variant: str) -> bytes | None: ...
     def clear_derived(self) -> None: ...
+
+
+class BlobReferenceRepository(Protocol):
+    """Enumerate the blob references retained by persistent records."""
+
+    async def live_refs(self) -> tuple[str, ...]: ...

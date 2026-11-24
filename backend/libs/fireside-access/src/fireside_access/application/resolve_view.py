@@ -1,47 +1,59 @@
-"""你是谁、坐在哪个席位看（13-access.md §4.1）。"""
+"""Resolve a principal and its seat in a game."""
 
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
+from typing import TYPE_CHECKING
 
-from fireside_channel.domain.ports import SeatRepository
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
-from fireside_kernel.errors import NotFound, ValidationError, VisibilityDenied
-from fireside_kernel.ids import ChannelId, SeatId, new_principal_id
+from fireside_kernel.errors import VisibilityDenied
+from fireside_kernel.ids import GameId, new_principal_id
+from fireside_kernel.repositories import TransactionScope
+from fireside_play.domain.model import Seat
 
 from fireside_access.application.tokens import constant_time_eq, hash_token, parse_bearer
-from fireside_access.domain.model import Authenticated, AuthRequired, Principal, Session, ViewContext, ViewKind
+from fireside_access.domain.model import Authenticated, AuthRequired, Principal
 from fireside_access.domain.ports import PrincipalRepository, SessionRepository
+
+if TYPE_CHECKING:
+    from fireside_play.application.games import GameService
 
 logger = logging.getLogger(__name__)
 
 
 class ViewResolverService(BaseService):
-    """你是谁、坐在哪个席位看。"""
-
     clock: Clock
     principals: PrincipalRepository
-    seats: SeatRepository
     sessions: SessionRepository
+    game_service: GameService
+    transaction: TransactionScope
 
     async def ensure_owner(self) -> Principal:
-        """单机缺省的隐含拥有者；首次调用时创建。"""
+        """Create the local owner on first access."""
         p = await self.principals.get_owner()
         if p is not None:
             return p
-        p = Principal(id=new_principal_id(), kind="owner", display_name="拥有者", created_at=self.clock.now())
-        await self.principals.add(p)
-        logger.info("owner principal created id=%s", p.id)
-        return p
+        async with self.transaction():
+            p = await self.principals.get_owner()
+            if p is not None:
+                return p
+            p = Principal(id=new_principal_id(), kind="owner", display_name="Owner", created_at=self.clock.now())
+            await self.principals.add(p)
+            logger.info("owner principal created id=%s", p.id)
+            return p
+
+    async def update_owner_profile(self, display_name: str, avatar_ref: str | None) -> None:
+        owner = await self.ensure_owner()
+        await self.principals.save(
+            replace(owner, display_name=display_name or owner.display_name, avatar_ref=avatar_ref)
+        )
 
     async def authenticate(
         self, *, authorization: str | None, remote_is_loopback: bool, token: str | None
     ) -> Authenticated:
-        """回环且未配置口令 → owner；Bearer == 口令（常量时间）→ owner；
-
-        否则按会话哈希找客人；都不是 → E_AUTH_REQUIRED。
-        """
+        """Resolve a local owner, verify the owner credential or match a guest session digest."""
         bearer = parse_bearer(authorization)
         if bearer is None:
             if remote_is_loopback and not token:
@@ -60,54 +72,11 @@ class ViewResolverService(BaseService):
             raise AuthRequired()
         return Authenticated(principal=p, session=session)
 
-    async def resolve_view(
-        self,
-        *,
-        principal: Principal,
-        as_seat: SeatId | None,
-        channel_id: ChannelId | None,
-        session: Session | None = None,
-    ) -> ViewContext:
-        """owner：无 as_seat → 作者视图；有 → 校验席位属于该剧本（否则 E_NOT_FOUND）、非驱动席（E_VALIDATION）。
-
-        guest：忽略 as_seat，强制绑定席位；剧本不匹配 / 席位已不归此人 → E_VISIBILITY_DENIED。
-        """
-        if principal.kind == "guest":
-            sess = session or await self.sessions.latest_for_principal(principal.id)
-            bound = sess.bound_seat_id if sess else None
-            if as_seat and as_seat != bound:
-                logger.debug("guest %s requested as_seat=%s; ignored (bound=%s)", principal.id, as_seat, bound)
-            if not bound:
-                raise VisibilityDenied("这个身份没有可用的席位")
-            seat = await self.seats.get(bound)
-            if seat is None:
-                raise NotFound("seat", bound)
-            if channel_id and seat.channel_id != channel_id:
-                raise VisibilityDenied("这部剧本不在你的视角里", {"channel_id": channel_id})
-            occ = seat.occupant
-            if occ.kind != "human" or occ.principal_id != principal.id:
-                raise VisibilityDenied("这个席位已经不由你来坐了", {"seat_id": seat.id})
-            return ViewContext(
-                principal=principal,
-                channel_id=seat.channel_id,
-                view=ViewKind.seat,
-                effective_seat_id=seat.id,
-                entity_id=seat.entity_id,
-                is_guest=True,
-            )
-        if not as_seat:
-            return ViewContext(principal=principal, channel_id=channel_id, view=ViewKind.author)
-        seat = await self.seats.get(as_seat)
-        if seat is None or (channel_id is not None and seat.channel_id != channel_id):
-            raise NotFound("seat", as_seat)
-        if seat.role == "driver":
-            raise ValidationError("驱动席不是角色视角", {"seat_id": as_seat})
-        logger.debug("owner view as seat=%s channel=%s", seat.id, seat.channel_id)
-        return ViewContext(
-            principal=principal,
-            channel_id=seat.channel_id,
-            view=ViewKind.seat,
-            effective_seat_id=seat.id,
-            entity_id=seat.entity_id,
-            is_guest=False,
-        )
+    async def seat_for(self, principal: Principal, game_id: GameId) -> Seat | None:
+        """Find the seat controlled by this principal. An unseated owner may observe."""
+        await self.game_service.game(game_id)
+        seat = await self.game_service.seat_of(game_id, principal.id)
+        if seat is None and not principal.is_owner:
+            logger.info("guest %s denied game %s", principal.id, game_id)
+            raise VisibilityDenied("You cannot view this game", {"game_id": game_id})
+        return seat

@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { filterModels, formatTokenLimit, modelCapabilityLabels, modelPriceLines, modelProviders, modelStatusLabel, sortModels } from "./models.ts";
 
-// 守护的不变式（文字模型目录，design/10-backend/02-llm.md §4.2）：
-// 1. 价格未知不显示成免费；本地 / 双零才是免费；嵌入模型只报输入价。
-// 2. 参与自动挑选的模型排在前面且保持目录顺序；已停用的默认收起，但参与自动挑选的不收。
+// Model catalog behavior
+// Only local or explicitly zero-priced models are free. Embedding models show only an input price.
+// Automatic candidates keep catalog order and stay visible even when deprecated models are collapsed.
 
 const money = (micros) => `$${(micros / 1_000_000).toFixed(2)}`;
 const model = (id, extra = {}) => ({ id, provider: id.split(":")[0], tier: "standard", ...extra });
 
-test("limits read in 万 above ten thousand", () => {
+test("large token limits use the Chinese ten-thousand unit", () => {
   assert.equal(formatTokenLimit(1_000_000), "100 万");
   assert.equal(formatTokenLimit(1_050_000), "105 万");
   assert.equal(formatTokenLimit(128_000), "12.8 万");

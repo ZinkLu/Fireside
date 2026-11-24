@@ -1,4 +1,4 @@
-"""架构门禁（00-monorepo.md §2、02-principles-and-invariants.md）：依赖单向、领域不做 IO、模式只在预设表、表分类、无评分字段。"""
+"""Package dependencies, domain isolation, database classification and public contracts."""
 
 import ast
 import json
@@ -11,53 +11,22 @@ LAYERS = [
     {"fireside_cli"},
     {"fireside_server"},
     {"fireside_store"},
-    {"fireside_rehearsal", "fireside_export", "fireside_import", "fireside_media", "fireside_authoring"},
-    {
-        "fireside_memory",
-        "fireside_agents",
-        "fireside_curation",
-        "fireside_insight",
-        "fireside_adjudication",
-        "fireside_access",
-        "fireside_mediagen",
-        "fireside_cn_providers",
-    },
-    {"fireside_world", "fireside_timeline", "fireside_channel", "fireside_llm", "fireside_samples", "fireside_theme"},
+    {"fireside_access", "fireside_authoring", "fireside_media"},
+    {"fireside_play"},
+    {"fireside_agents"},
+    {"fireside_world", "fireside_llm", "fireside_samples"},
+    {"fireside_docs"},
     {"fireside_kernel"},
+    {"fireside_ioc"},
 ]
-# 设计图中允许的同层 / 跨层特例（04-architecture.md §3）
-ALLOWED_EXTRA = {
-    ("fireside_rehearsal", "fireside_memory"),
-    ("fireside_rehearsal", "fireside_curation"),
-    ("fireside_rehearsal", "fireside_insight"),
-    ("fireside_rehearsal", "fireside_adjudication"),
-    ("fireside_media", "fireside_mediagen"),
-    ("fireside_mediagen", "fireside_llm"),
-    ("fireside_memory", "fireside_llm"),
-    ("fireside_import", "fireside_llm"),
-    ("fireside_export", "fireside_llm"),
-    ("fireside_media", "fireside_llm"),
-    ("fireside_rehearsal", "fireside_llm"),
-    ("fireside_rehearsal", "fireside_agents"),
-    ("fireside_agents", "fireside_llm"),
-    # 媒体提供方插件包是 mediagen 的适配层扩展（fireside.media_providers 入口）
-    ("fireside_cn_providers", "fireside_mediagen"),
-}
+ALLOWED_EXTRA: set[tuple[str, str]] = set()
 DOMAIN = [
     "fireside_authoring",
+    "fireside_docs",
     "fireside_world",
-    "fireside_theme",
-    "fireside_timeline",
-    "fireside_channel",
-    "fireside_memory",
     "fireside_agents",
-    "fireside_rehearsal",
-    "fireside_curation",
-    "fireside_insight",
-    "fireside_export",
-    "fireside_import",
+    "fireside_play",
     "fireside_media",
-    "fireside_adjudication",
     "fireside_access",
 ]
 IO_FORBIDDEN = {
@@ -102,6 +71,7 @@ def test_layers_are_one_way():
     bad = []
     for pkg in _all_packages():
         mine = _layer(pkg)
+        assert mine is not None, f"Unclassified package: {pkg}"
         for f, mod in _imports(pkg):
             if not mod.startswith("fireside_") or mod == pkg:
                 continue
@@ -119,11 +89,21 @@ def test_domain_packages_do_no_io():
     assert not bad, "\n".join(bad)
 
 
+def test_loro_confined_to_docs():
+    bad = [
+        f"{f.relative_to(LIBS)}: {mod}"
+        for pkg in _all_packages()
+        if pkg != "fireside_docs"
+        for f, mod in _imports(pkg)
+        if mod in {"loro", "pycrdt"}
+    ]
+    assert not bad, "\n".join(bad)
+
+
 def test_only_gateways_talk_to_providers():
     bad = []
     for pkg in _all_packages():
-        # fireside_cn_providers 是 fireside.media_providers 插件包，本身就是提供方适配层
-        if pkg in ("fireside_llm", "fireside_mediagen", "fireside_cn_providers"):
+        if pkg == "fireside_llm":
             continue
         for f, mod in _imports(pkg):
             if mod in {"anthropic", "openai", "replicate", "elevenlabs", "stability_sdk"}:
@@ -134,7 +114,6 @@ def test_only_gateways_talk_to_providers():
 
 
 def test_pydantic_ai_provider_modules_only_in_llm():
-    """D-053：pydantic-ai 的提供方模型 / provider 只在 fireside_llm 里构造；agents 只用核心（Agent / Tool / 消息）。"""
     forbidden = ("pydantic_ai.models.anthropic", "pydantic_ai.models.openai", "pydantic_ai.providers")
     bad = []
     for pkg in _all_packages():
@@ -153,9 +132,6 @@ def test_pydantic_ai_provider_modules_only_in_llm():
 
 
 def test_agents_harness_imports_confined_to_default_impl():
-    """harness 是第二公民：fireside_agents 里 import pydantic-ai / pydantic-ai-harness 的只有
-    pydantic-ai 实现（loops/pydantic_ai.py）；契约（loop.py）、注册表（loops/__init__.py）、工具目录
-    （tools.py）与技能发现（harness.py）保持中立。"""
     allowed = {"pydantic_ai.py"}
     root = next(LIBS.glob("*/src/fireside_agents"))
     bad = []
@@ -175,52 +151,20 @@ def test_agents_harness_imports_confined_to_default_impl():
 
 
 def test_agents_sdk_imports_confined_to_loop_impls():
-    """SDK harness 的第三方包只在自己的实现模块里 import（延迟到调用时也要被看见）：claude_agent_sdk
-    只在 loops/claude_sdk.py，openai_codex 只在 loops/codex.py。"""
-    allowed = {"claude_sdk.py": "claude_agent_sdk", "codex.py": "openai_codex"}
     root = next(LIBS.glob("*/src/fireside_agents"))
     bad = []
     for f in root.rglob("*.py"):
-        allowed_pkgs = {v for k, v in allowed.items() if f.name == k and f.parent.name == "loops"}
         for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
             names = []
             if isinstance(node, ast.Import):
                 names = [a.name for a in node.names]
             elif isinstance(node, ast.ImportFrom) and node.module:
                 names = [node.module]
-            bad.extend(
-                f"{f.relative_to(LIBS)}: {n}"
-                for n in names
-                if n in ("claude_agent_sdk", "openai_codex") and n not in allowed_pkgs
-            )
-    assert not bad, "\n".join(bad)
-
-
-def test_mode_literals_only_in_presets():
-    """INV-3：编剧 / 跑团的差别只出现在预设表（以及 server DTO 与示例数据）。"""
-    allowed = (
-        "permissions/presets.py",
-        "fireside_server/",
-        "fireside_samples/",
-        "/tests/",
-        "fireside_import/application/script.py",
-        "fireside_export/",
-        "fireside_store/testing.py",
-    )
-    bad = []
-    for f in LIBS.rglob("*.py"):
-        rel = str(f)
-        if any(a in rel for a in allowed):
-            continue
-        text = f.read_text(encoding="utf-8")
-        for lit in ('"trpg"', "'trpg'", '"screenwriter"', "'screenwriter'"):
-            if lit in text:
-                bad.append(f"{f.relative_to(LIBS)}: {lit}")
+            bad.extend(f"{f.relative_to(LIBS)}: {n}" for n in names if n in ("claude_agent_sdk", "openai_codex"))
     assert not bad, "\n".join(bad)
 
 
 async def test_tables_are_classified(tmp_path):
-    """INV-4（V-4a）：资产表只有五张；其余表都被显式归类。出现未分类的新表即失败。"""
     import sqlite3
     from contextlib import closing
 
@@ -232,59 +176,36 @@ async def test_tables_are_classified(tmp_path):
     with closing(sqlite3.connect(tmp_path / "fireside.db")) as conn:
         names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")]
     tables = {n for n in names if not n.startswith("sqlite_") and "_fts" not in n}
-    assets = {"facts", "fact_knowledge", "fact_terminations", "events", "event_audience"}
-    structure = {
+    content = {
         "worlds",
-        "entities",
-        "character_profiles",
-        "channels",
-        "seats",
-        "sub_channels",
-        "sub_channel_members",
-        "timelines",
-        "acts",
-        "branches",
-        "act_records",
-        "runs",
-        "advance_tasks",
+        "world_snapshots",
+        "world_snapshot_documents",
+        "documents",
+        "document_body_updates",
+        "modules",
+        "module_versions",
+        "media_assets",
+        "rules",
+        "rule_snapshots",
     }
-    metadata = {"fact_candidates", "conflicts", "reminders", "annotations", "fact_references", "agent_profiles"}
-    ledger_cache = {"llm_usage", "distill_cache", "monologue_cache", "embedding_cache", "derived_cache", "agent_traces"}
+    play = {"games", "seats", "game_events", "game_knowledge", "game_state", "seat_agent_sessions"}
+    ledger = {"llm_usage", "agent_traces"}
     jobs_access = {
         "authoring_sessions",
         "authoring_messages",
         "authoring_proposals",
-        "exports",
-        "works",
-        "work_versions",
-        "imports",
-        "import_items",
-        "import_chunks",
         "principals",
         "sessions",
         "invites",
         "settings",
         "sample_installs",
-        "schema_migrations",
         "alembic_version",
-        "_purge_worlds",
     }
-    media = {
-        "media_assets",
-        "media_bindings",
-        "media_binding_knowledge",
-        "media_style_presets",
-        "media_generations",
-        "media_voice_profiles",
-        "media_voice_lines",
-    }
-    themes = {"theme_templates", "story_themes"}
-    classified = assets | structure | metadata | ledger_cache | jobs_access | media | themes
-    assert tables - classified == set(), f"unclassified tables: {tables - classified}"
+    classified = content | play | ledger | jobs_access
+    assert tables == classified, f"unclassified: {tables - classified}; gone: {classified - tables}"
 
 
 def test_openapi_has_no_score_fields(client):
-    """INV-8（V-8b）：任何响应 schema 字段名不含 score / rating / grade / rank / quality。"""
     doc = client.get("/api/v1/openapi.json").json()
     bad = []
     pat = re.compile(r"score|rating|grade|rank|quality", re.I)
@@ -304,3 +225,109 @@ def test_openapi_has_no_score_fields(client):
     ops = [op.get("operationId") for p in doc["paths"].values() for op in p.values() if isinstance(op, dict)]
     assert len(ops) == len(set(ops)), "duplicate operationId"
     json.dumps(doc)
+
+
+def test_server_defines_no_services():
+    root = next(LIBS.glob("*/src/fireside_server"))
+    bad = []
+    for f in sorted(root.rglob("*.py")):
+        for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.ClassDef):
+                continue
+            for base in node.bases:
+                name = base.id if isinstance(base, ast.Name) else base.attr if isinstance(base, ast.Attribute) else None
+                if name == "BaseService":
+                    bad.append(f"{f.name}: {node.name}")
+    assert not bad, "BaseService belongs in a domain package: \n" + "\n".join(bad)
+
+
+def _repos_write_violations(
+    source: str,
+    *,
+    allowed_call: str | None = None,
+    write_methods: frozenset[str] = frozenset({"add", "save", "update", "delete", "put", "put_model"}),
+) -> list[str]:
+    """Find write calls on repository chains, including aliases of the repository set."""
+
+    tree = ast.parse(source)
+    aliases = {"repos"}
+    repository_types = {"SqlRepositories", "Repositories"}
+
+    def on_repos(receiver: ast.expr) -> bool:
+        if isinstance(receiver, ast.Name):
+            return receiver.id in aliases
+        if isinstance(receiver, ast.Attribute):
+            return receiver.attr == "repos" or on_repos(receiver.value)
+        return False
+
+    assignments = [node for node in ast.walk(tree) if isinstance(node, (ast.Assign, ast.AnnAssign))]
+    for node in ast.walk(tree):
+        if isinstance(node, ast.arg) and node.annotation:
+            annotation = ast.unparse(node.annotation).strip("'\"").split(".")[-1]
+            if annotation in repository_types or annotation.endswith(("Repository", "Repos")):
+                aliases.add(node.arg)
+        if isinstance(node, ast.withitem) and isinstance(node.optional_vars, ast.Name):
+            expression = node.context_expr
+            if isinstance(expression, ast.Call) and ast.unparse(expression.func).split(".")[-1] in {"write", "read"}:
+                aliases.add(node.optional_vars.id)
+    while True:
+        previous_count = len(aliases)
+        for node in assignments:
+            if node.value and on_repos(node.value):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                aliases.update(t.id for t in targets if isinstance(t, ast.Name))
+            if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                if ast.unparse(node.annotation).strip("'\"").endswith(("Repository", "Repositories", "Repos")):
+                    aliases.add(node.target.id)
+        if len(aliases) == previous_count:
+            break
+
+    bad: list[str] = []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+            continue
+        if node.func.attr in write_methods and on_repos(node.func.value) and ast.unparse(node.func) != allowed_call:
+            bad.append(f"line {node.lineno}: .{node.func.attr}()")
+    return bad
+
+
+def test_server_does_not_write_repositories():
+    """Domain services own content writes. Sample installation may record its install receipt."""
+    root = next(LIBS.glob("*/src/fireside_server"))
+    bad = []
+    for f in sorted(root.rglob("*.py")):
+        source = f.read_text(encoding="utf-8")
+        allowed = "c.repos.sample_installs.add" if f.name == "samples.py" else None
+        bad.extend(f"{f.relative_to(LIBS)}: {v}" for v in _repos_write_violations(source, allowed_call=allowed))
+    assert not bad, "Server writes must go through a domain service: \n" + "\n".join(bad)
+
+
+def test_repository_write_guard_catches_real_violations():
+    violations = _repos_write_violations(
+        "\n".join(
+            [
+                "await self.repos.worlds.add(world)",
+                "await c.repos.game_events.delete(event_id)",
+                "async with write(c) as repos: await repos.modules.save(draft)",
+                "await self.repos.add(x)",
+                "async with write(c) as arbitrary: await arbitrary.save(obj)",
+                "alias = c.repos.modules",
+                "await alias.update(obj)",
+                "async def persist(writer: ModuleRepository): await writer.save(obj)",
+                "async with write(c) as arbitrary: await arbitrary.settings.put_model(key, value)",
+            ]
+        )
+    )
+    assert len(violations) == 8, violations
+    clean = _repos_write_violations(
+        "\n".join(
+            [
+                "await self.registry.specs()",
+                "await u.seats.for_game(ids)",
+                "await svc.prepare_update(m)",
+                "repos_count = 3",
+                "c.gateway.settings.put(update)",
+            ]
+        )
+    )
+    assert clean == [], clean

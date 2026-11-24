@@ -1,1 +1,1 @@
-"""世界观构建的审阅模型与仓储端口。"""
+"""Authoring domain contracts."""

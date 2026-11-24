@@ -1,57 +1,43 @@
-"""内置缺省 harness：pydantic-ai Agent + pydantic-ai-harness 能力（20-agents.md §3.2 / §4.8）。
-
-一次 ``run`` = ``Gateway.metered`` 计量会话里的一次 ``Agent.run``：工具循环、输出修复、自动压缩
-都算这一条账（INV-9）。中立契约见 ``loop.py``；本文件是它在 pydantic-ai 上的实现，与 ``harness.py``
-（技能目录发现，中立）配套。包里 import pydantic-ai / pydantic-ai-harness 的只有本文件（架构测试守护）。
-
-- 请求侧不开启 thinking（``MeteredModel`` 强制）；模型仍返回的思考片段按 ``agents.keep_thinking``
-  （缺省开）保留在转录里，但绝不进入事件或上下文（AC-AGT-05）；
-- 转录用 pydantic-ai 的 ``ModelMessagesTypeAdapter`` 序列化（前端按 ``kind/parts[].part_kind`` 解析）；
-  别的 harness 用自己的格式，trace 只存不解析；
-- 失败原样上抛，抛出前把已观察到的请求数、用量与转录填进 ``LoopCapture``。
-
-能力构建（``build_capabilities``）每回合一次，挂到该回合的 ``Agent(capabilities=...)`` 上：
-
-- **技能**（``Skills``）：``harness.skill_libraries`` 发现的 ``SKILL.md``。模型先只看到名字与描述，
-  需要时用 ``load_capability`` 加载正文——技能正文不常驻上下文；
-- **工具结果外溢**（``ToolOutputLimits`` + ``Spill``）：超长的工具结果只留预览与句柄，模型用
-  ``read_tool_result`` 按需回读。外溢存储**只活在这一回合的内存里**（``TurnSpillStore``）：不落盘，
-  也不跨回合、跨席位（角色视图里查到的东西不能被别的席位读回，INV-1）；
-- **自动压缩**（``TieredCompaction``）：上下文逼近窗口时先清旧的工具结果（内心独白除外），仍超再摘要。
-  窗口取模型目录里的值；摘要调用走本回合的计量模型，记在同一条账本里。
-
-跨回合的上下文管理仍归 memory 的 hydration（每回合从头组装提示词），这里只兜住一回合之内的工具循环。
-"""
+"Native pydantic-ai tool loop, streaming and history compaction."
 
 from __future__ import annotations
 
+import inspect
 import logging
-from collections.abc import AsyncIterable, Sequence
+from collections.abc import AsyncIterable, Callable
 from dataclasses import replace
-from pathlib import Path
-from typing import Any
+from typing import Any, cast, override
 
 from fireside_llm import Gateway
 from fireside_llm._pai import Metering, ensure_outside_write_transaction
+from fireside_llm.models.tokens import estimate_tokens
 from fireside_llm.streaming import forward_output
 from pydantic import BaseModel
-from pydantic_ai import Agent, RunContext, Tool, capture_run_messages
+from pydantic_ai import Agent, ModelRetry, RunContext, Tool, ToolOutput, capture_run_messages
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.messages import (
     AgentStreamEvent,
+    CompactionPart,
     ModelMessage,
     ModelMessagesTypeAdapter,
+    ModelRequest,
     ModelResponse,
+    TextPart,
     ThinkingPart,
+    ToolCallPart,
 )
 from pydantic_ai.usage import UsageLimits
-from pydantic_ai.workspaces import LocalWorkspaceBackend
-from pydantic_ai_harness.compaction import ClearToolResults, SummarizingCompaction, TieredCompaction
-from pydantic_ai_harness.skills import Skills
-from pydantic_ai_harness.tool_output_limits import Band, Spill, ToolOutputLimits, Truncate
+from pydantic_ai_harness.compaction import ClearToolResults, SummarizingCompaction, TieredCompaction, compact_now
+from pydantic_ai_harness.tool_output_limits import (
+    GREP_TOOL_NAME,
+    READ_TOOL_NAME,
+    Band,
+    Spill,
+    ToolOutputLimits,
+    Truncate,
+)
 
 from fireside_agents.config import AgentsConfig
-from fireside_agents.harness import SkillLibrary, skill_libraries
 from fireside_agents.loop import LoopCapture, LoopRequest, LoopResult, LoopTool, PrefixedToolNames
 from fireside_agents.model import HarnessSettings
 from fireside_agents.tool_host import ToolHost
@@ -59,22 +45,10 @@ from fireside_agents.tools import TurnDeps
 
 logger = logging.getLogger(__name__)
 
-#: 压缩时不清的工具结果：内心独白是这个角色此刻的念头，清掉等于失忆。
-KEEP_TOOL_RESULTS = frozenset({"inner_monologue"})
+_SPILL_TOOLS: frozenset[str] = frozenset({READ_TOOL_NAME, GREP_TOOL_NAME})
 
-SUMMARY_PROMPT = """你在为一位正在演戏的角色整理"刚才这一回合里发生了什么"。下面这段对话会被你的摘要替换，
-所以摘要必须带上继续演下去所需的一切。只用中文，按下面的小标题写，没有内容的小标题可以省略：
-
-## 场面
-此刻在哪、谁在场、局面如何。
-
-## 已知
-这一回合里查到、想起、确认过的事（人名、物件、设定 id 原样保留）。
-
-## 念头与打算
-角色此刻的想法和接下来想做什么。
-
-只输出摘要本身，不要开场白，不要代码块。
+SUMMARY_PROMPT = """Summarize the ongoing session for its controller. Retain concrete decisions, unresolved actions,
+rules and names in the language of the table. {focus}
 
 <messages>
 {messages}
@@ -82,10 +56,13 @@ SUMMARY_PROMPT = """你在为一位正在演戏的角色整理"刚才这一回�
 
 
 class TurnSpillStore:
-    """一回合的外溢存储（``OverflowStore`` 协议）：内存字典，回合结束即丢弃。"""
+    "Keep spilled results available for the duration of the turn."
 
     def __init__(self) -> None:
         self._data: dict[str, bytes] = {}
+
+    def __bool__(self) -> bool:
+        return bool(self._data)
 
     async def write(self, key: str, data: bytes) -> str:
         self._data[key] = data
@@ -99,52 +76,77 @@ class TurnSpillStore:
             raise FileNotFoundError(handle) from None
 
 
-def _skills(lib: SkillLibrary, only: tuple[str, ...] | None) -> Skills | None:
-    backend = LocalWorkspaceBackend(lib.root)
-    if only is None:
-        return Skills(lib.libraries, exclude=sorted(lib.shadowed) or None, workspace=backend)
-    picked = sorted(n for n in only if n in lib.names)
-    return Skills(lib.libraries, include=picked, workspace=backend) if picked else None
+class SessionSummary(SummarizingCompaction[TurnDeps]):
+    """Restore the seat's exact durable records alongside the native history summary."""
+
+    @override
+    async def compact(self, messages: list[ModelMessage], ctx: RunContext[TurnDeps]) -> list[ModelMessage]:
+        compacted = await super().compact(messages, ctx)
+        if compacted == messages or not ctx.deps or not ctx.deps.private_records:
+            return compacted
+        records = await ctx.deps.private_records()
+        if records:
+            for index, message in enumerate(compacted):
+                if isinstance(message, ModelRequest) and any(isinstance(p, CompactionPart) for p in message.parts):
+                    parts = [
+                        replace(p, content=f"{p.content}\n\nCurrent private records\n{records}")
+                        if isinstance(p, CompactionPart) and p.content
+                        else p
+                        for p in message.parts
+                    ]
+                    compacted[index] = replace(message, parts=parts)
+                    break
+        return compacted
+
+
+def _summarizer(
+    config: HarnessSettings, tokenizer: Callable[[str], int] | None, role: str
+) -> SummarizingCompaction[TurnDeps]:
+    return SessionSummary(
+        keep_messages=config.compact_keep_messages,
+        summary_prompt=SUMMARY_PROMPT.replace(
+            "{focus}",
+            "Track who knows each secret and preserve rulings."
+            if role == "gm"
+            else "Track your own witnessed events, beliefs, alliances and intentions.",
+        ),
+        tokenizer=tokenizer,
+    )
 
 
 def build_capabilities(
     config: HarnessSettings,
     *,
-    role: str,
-    skill_roots: Sequence[Path],
     context_window: int,
     supports_tools: bool,
+    has_tools: bool = True,
+    spill_store: TurnSpillStore | None = None,
+    tokenizer: Callable[[str], int] | None = estimate_tokens,
+    role: str = "gm",
 ) -> list[AbstractCapability[TurnDeps]]:
-    """这一回合的 harness 能力。模型不支持工具调用时只剩压缩（技能与回读都要靠工具）。"""
+    "Configure spill and compaction for the selected model's real context window."
     caps: list[AbstractCapability[TurnDeps]] = []
-    if supports_tools and config.skills:
-        for lib in skill_libraries(skill_roots, role):
-            skills = _skills(lib, config.skill_names)
-            if skills is not None:
-                caps.append(skills)
-    if supports_tools and config.spill:
+    if supports_tools and has_tools and config.spill:
         spill = Spill(preview_chars=config.spill_preview_chars, then=Truncate(max_chars=config.spill_over_chars))
-        caps.append(ToolOutputLimits(bands=[Band(over=config.spill_over_chars, action=spill)], store=TurnSpillStore()))
+        store = spill_store if spill_store is not None else TurnSpillStore()
+        caps.append(ToolOutputLimits(bands=[Band(over=config.spill_over_chars, action=spill)], store=store))
     if config.compact:
         caps.append(
             TieredCompaction(
                 tiers=[
-                    ClearToolResults(
-                        max_tokens=1, keep_pairs=config.compact_keep_tool_pairs, exclude_tools=KEEP_TOOL_RESULTS
-                    ),
-                    SummarizingCompaction(
-                        max_messages=1, keep_messages=config.compact_keep_messages, summary_prompt=SUMMARY_PROMPT
-                    ),
+                    ClearToolResults(keep_pairs=config.compact_keep_tool_pairs, tokenizer=tokenizer),
+                    _summarizer(config, tokenizer, role),
                 ],
                 target_fraction=config.compact_target_fraction,
                 context_window=context_window,
+                tokenizer=tokenizer,
             )
         )
     return caps
 
 
 def _strip_thinking(messages: list[ModelMessage]) -> list[ModelMessage]:
-    """thinking 关闭保存时，把 ThinkingPart 从将要入库的消息里剔除（事件路径永不接触 thinking）。"""
+    "Remove private reasoning from a stored trace."
     out: list[ModelMessage] = []
     for m in messages:
         if isinstance(m, ModelResponse) and any(isinstance(p, ThinkingPart) for p in m.parts):
@@ -153,41 +155,77 @@ def _strip_thinking(messages: list[ModelMessage]) -> list[ModelMessage]:
     return out
 
 
-def bind_tools(host: ToolHost) -> list[Tool[TurnDeps]]:
-    """中立目录 → pydantic-ai 工具（直连传输，22-tool-layer §3.3）：schema 原样来自目录，函数体只转给宿主。
+def _portable(messages: list[ModelMessage]) -> list[ModelMessage]:
+    portable: list[ModelMessage] = []
+    for message in messages:
+        if isinstance(message, ModelResponse):
+            parts = [
+                replace(p, id=None, provider_name=None, provider_details=None)
+                for p in message.parts
+                if isinstance(p, (TextPart, ToolCallPart))
+            ]
+            if not parts:
+                continue
+            message = replace(
+                message,
+                parts=parts,
+                provider_name=None,
+                provider_url=None,
+                canonical_system=None,
+                failed_attempts=[],
+                provider_details=None,
+                provider_response_id=None,
+            )
+        portable.append(message)
+    return portable
 
-    ``Tool.from_schema`` 的工具 pydantic-ai 不再按 schema 校验参数——宿主按同一 schema 校验，错误文字与
-    MCP 传输逐字一致；错误（含上限的 ``ENOUGH``）以普通结果文本交回模型，不触发重试，所以宿主的每回合
-    上限先于 pydantic-ai 的重试上限生效。宿主判定中止的异常原样穿透 pydantic-ai。
-    """
-    host.listed.set()  # 直连传输：绑定即已交付目录
+
+def bind_tools(host: ToolHost) -> list[Tool[TurnDeps]]:
+    "Bind the turn's tools to the pydantic-ai agent."
 
     def bind(tool: LoopTool) -> Tool[TurnDeps]:
-        async def call(**kwargs: Any) -> str:  # noqa: ANN401 - from_schema 的工具参数全走关键字，形状由目录的 schema 决定
+        async def call(**kwargs: object) -> str:
             reply = await host.call(tool.name, kwargs)
             return reply.text
 
         return Tool.from_schema(
-            call, name=tool.name, description=tool.description or None, json_schema=dict(tool.parameters)
+            call,
+            name=tool.name,
+            description=tool.description or None,
+            json_schema=dict(tool.parameters),
+            sequential=True,
         )
 
-    return [bind(t) for t in host.tools]
+    return [bind(t) for t in host.tools if not t.terminal]
+
+
+def terminal_output(host: ToolHost, tool: LoopTool) -> ToolOutput[str]:
+    """A successful terminal tool returns the run result without a further model request."""
+
+    async def submit(**kwargs: object) -> str:
+        reply = await host.call(tool.name, kwargs)
+        if reply.is_error:
+            raise ModelRetry(reply.text)
+        return reply.text
+
+    signature = inspect.signature(tool.func, eval_str=True)
+    params = list(signature.parameters.values())[1:]
+    vars(submit)["__signature__"] = signature.replace(parameters=params, return_annotation=str)
+    submit.__annotations__ = {p.name: p.annotation for p in params} | {"return": str}
+    return ToolOutput(submit, name=tool.name, description=tool.description, sequential=True)
 
 
 class PydanticAiLoop:
-    """``loop = "pydantic_ai"``：档案 + 能力现场组装 ``Agent``，一次调用一次 ``run``。"""
+    "Run a metered tool loop through the model gateway."
 
     name = "pydantic_ai"
-    tool_names = PrefixedToolNames()  # 直连传输：模型看到的就是规范名
+    tool_names = PrefixedToolNames()
 
-    def __init__(
-        self, gateway: Gateway, *, config: AgentsConfig | None = None, skill_roots: Sequence[Path] = ()
-    ) -> None:
+    def __init__(self, gateway: Gateway, *, config: AgentsConfig | None = None) -> None:
         self.gateway = gateway
         self.config = config or AgentsConfig()
-        self.skill_roots = tuple(skill_roots)
 
-    async def run[OutT: BaseModel](self, request: LoopRequest[OutT], capture: LoopCapture) -> LoopResult[OutT]:
+    async def run[OutT: BaseModel | str](self, request: LoopRequest[OutT], capture: LoopCapture) -> LoopResult[OutT]:
         ensure_outside_write_transaction(request.purpose)
         deps = request.deps
         host = ToolHost.for_request(request)
@@ -196,37 +234,66 @@ class PydanticAiLoop:
         output: OutT | None = None
         meter: Metering | None = None
         try:
+            schema = request.output_type if issubclass(request.output_type, BaseModel) else None
             with capture_run_messages() as captured:
                 async with self.gateway.metered(
-                    request.purpose, request.ctx, output_model=request.output_type, max_tokens=request.max_tokens
+                    request.purpose, request.ctx, output_model=schema, max_tokens=request.max_tokens
                 ) as m:
                     meter = m
+                    has_tools = bool(request.tools) and request.max_tool_calls > 0
+                    spill_store = TurnSpillStore() if m.supports_tools and has_tools and request.harness.spill else None
                     capabilities = build_capabilities(
                         request.harness,
-                        role=deps.profile.role,
-                        skill_roots=self.skill_roots,
                         context_window=m.spec.context_window,
                         supports_tools=m.supports_tools,
+                        has_tools=has_tools,
+                        spill_store=spill_store,
+                        role=deps.role,
                     )
+                    terminal = [terminal_output(host, t) for t in host.tools if t.terminal and m.supports_tools]
                     agent: Agent[TurnDeps, OutT] = Agent(
                         m.model,
-                        output_type=m.output_spec(request.output_type),
+                        output_type=cast(Any, [str, *terminal] if terminal else m.output_spec(schema)),
                         instructions=request.instructions,
                         deps_type=TurnDeps,
-                        tools=bind_tools(host) if m.supports_tools else [],
-                        capabilities=capabilities,
+                        tools=bind_tools(host) if (m.supports_tools and has_tools) else [],
+                        capabilities=[m.capability, *capabilities],
                         retries={"tools": 1, "output": 1},
-                        end_strategy="early",
+                        end_strategy="exhaustive",
                         name=request.name,
                     )
+                    if deps.completion_check is not None:
+                        check = deps.completion_check
+
+                        @agent.output_validator
+                        async def verify_completion(output: OutT) -> OutT:
+                            if feedback := await check():
+                                raise ModelRetry(feedback)
+                            return output
+
                     limits = UsageLimits(request_limit=request.max_tool_calls + 3)
 
                     async def observe(_: RunContext[TurnDeps], events: AsyncIterable[AgentStreamEvent]) -> None:
                         await _stream_output(request, events)
 
+                    history = (
+                        ModelMessagesTypeAdapter.validate_json(request.history_json) if request.history_json else []
+                    )
+                    if request.previous_model and request.previous_model != m.spec.id:
+                        history = _portable(history)
+                    if history and request.compact:
+                        history = await compact_now(
+                            _summarizer(request.harness, estimate_tokens, deps.role),
+                            history,
+                            model=m.model,
+                            deps=deps,
+                            conversation_id=request.name,
+                            tokenizer=estimate_tokens,
+                        )
                     result = await agent.run(
                         request.prompt,
                         deps=deps,
+                        message_history=history,
                         model_settings=m.settings,
                         usage_limits=limits,
                         event_stream_handler=observe if request.on_output is not None else None,
@@ -234,26 +301,29 @@ class PydanticAiLoop:
                     output = result.output
                     messages = result.all_messages()
         finally:
-            # metered 的退出过程在成败两条路径都会结算；此处已退出上下文，不能只在成功时读取用量。
+            # The meter records usage on exit, including failed requests.
             if meter is not None:
                 capture.usage = meter.usage
             seen = messages or list(captured)
-            capture.requests = sum(1 for msg in seen if isinstance(msg, ModelResponse))
+            capture.requests = meter.requests if meter else 0
             capture.messages_json = self._serialize(seen)
-        if output is None:  # pragma: no cover - 成功路径必有输出；失败路径上面已经抛出
+        if output is None:  # pragma: no cover - failure is raised above
             raise RuntimeError(f"loop {self.name} finished without output")
         return LoopResult(
-            output=output, requests=capture.requests, usage=capture.usage, messages_json=capture.messages_json
+            output=output,
+            requests=capture.requests,
+            usage=capture.usage,
+            messages_json=capture.messages_json,
+            session_json=ModelMessagesTypeAdapter.dump_json(messages).decode() if request.ctx.seat_id else None,
         )
 
-    # ------------------------------------------------------------ 转录
     def _serialize(self, messages: list[ModelMessage]) -> str | None:
         if not self.config.keep_messages or not messages:
             return None
         try:
             kept = messages if self.config.keep_thinking else _strip_thinking(messages)
             return ModelMessagesTypeAdapter.dump_json(kept).decode("utf-8")
-        except Exception:  # noqa: BLE001 - 序列化失败不影响调用
+        except Exception:  # noqa: BLE001 - trace serialization is best effort
             logger.warning("could not serialize agent messages for trace", exc_info=True)
             return None
 
@@ -264,7 +334,6 @@ async def _stream_output(request: LoopRequest[Any], events: AsyncIterable[AgentS
 
 
 __all__ = [
-    "KEEP_TOOL_RESULTS",
     "SUMMARY_PROMPT",
     "PydanticAiLoop",
     "TurnSpillStore",

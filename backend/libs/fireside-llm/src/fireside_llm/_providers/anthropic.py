@@ -1,15 +1,14 @@
-"""Anthropic Messages API 适配器（httpx；补全走 pydantic-ai，这里只做 ping / list_models / embed）。"""
+"""Probe the Anthropic endpoint and credentials."""
 
 from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Sequence
 from datetime import UTC, datetime
 
 import httpx
 
-from fireside_llm._providers.base import EmbeddingResult, KeyFn
+from fireside_llm._providers.base import KeyFn
 from fireside_llm.config import ProviderEndpoint
 from fireside_llm.errors import ProviderFailure, ProviderRejected, ProviderUnavailable
 from fireside_llm.http import guarded, make_client, raise_for_status
@@ -39,9 +38,6 @@ class AnthropicAdapter:
             "anthropic-version": self.endpoint.api_version or "2023-06-01",
             "content-type": "application/json",
         }
-
-    def embed(self, spec: ModelSpec, texts: Sequence[str], *, timeout_s: float) -> EmbeddingResult:
-        raise ProviderRejected(self.name, "embeddings not supported by anthropic", status=400)
 
     def ping(self) -> Availability:
         now = datetime.now(UTC)

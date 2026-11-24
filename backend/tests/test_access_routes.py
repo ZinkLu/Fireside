@@ -1,73 +1,75 @@
-"""邀请领取到席位入口，以及作者工作区列表的 HTTP 权限边界。"""
-
-import pytest
+"""Invitation revocation, reissuing links and occupied seats."""
 
 API = "/api/v1"
+SAMPLE = "spring-pavilion"
 
 
-@pytest.fixture()
-def invited(client):
-    sample = client.post(f"{API}/samples/gray-harbor/install").json()
-    seats = client.get(f"{API}/channels/{sample['channel_id']}/seats").json()
-    characters = [seat for seat in seats if seat["role"] == "character"]
-    invite = client.post(f"{API}/channels/{sample['channel_id']}/invites", json={"seat_id": characters[0]["id"]})
-    assert invite.status_code == 201, invite.text
-    invite_token = invite.json()["url"].rsplit("/", 1)[-1]
-    claim = client.post(f"{API}/invites/{invite_token}/claim", json={"display_name": "来访的朋友"})
-    assert claim.status_code == 200, claim.text
-    claimed = claim.json()
-    assert claimed["session"]["bound_seat_id"] == characters[0]["id"]
-    return sample, characters, {"Authorization": f"Bearer {claimed['token']}"}
+def open_with_open_seat(client):
+    version = client.post(f"{API}/play/samples/{SAMPLE}").json()["module_version_id"]
+    lobby = client.get(f"{API}/module-versions/{version}/lobby").json()
+    seats = [
+        {"entity_id": seat["entity_id"], "occupant": "me" if i == 0 else "open" if i == 1 else "ai"}
+        for i, seat in enumerate(lobby["seats"])
+    ]
+    detail = client.post(f"{API}/module-versions/{version}/games", json={"seats": seats}).json()
+    seat = next(s for s in detail["seats"] if s["waiting_for_player"])
+    return detail, seat
 
 
-def test_claimed_guest_me_points_to_bound_channel_and_seat(client, invited):
-    sample, characters, headers = invited
-    response = client.get(f"{API}/me", headers=headers)
-    assert response.status_code == 200, response.text
-    me = response.json()
-    assert me["view"] == "seat"
-    assert me["is_guest"] is True
-    assert me["principal"]["kind"] == "guest"
-    assert me["channel_id"] == sample["channel_id"]
-    assert me["seat_id"] == characters[0]["id"]
-    assert me["entity_id"] == characters[0]["entity_id"]
-    # 客人不能通过 as_seat 参数改变 /me 的入口目的地。
-    alternate = client.get(f"{API}/me", params={"as_seat": characters[1]["id"]}, headers=headers)
-    assert alternate.status_code == 200
-    assert alternate.json()["seat_id"] == characters[0]["id"]
-    assert alternate.json()["channel_id"] == sample["channel_id"]
-    # 列表限制不能阻断邀请指定的剧本入口。
-    assert client.get(f"{API}/channels/{sample['channel_id']}", headers=headers).status_code == 200
-    assert client.get(f"{API}/channels/{sample['channel_id']}/screen", headers=headers).status_code == 200
+def invite(client, gid, seat_id):
+    response = client.post(f"{API}/games/{gid}/seats/{seat_id}/invites", json={})
+    assert response.status_code == 201, response.text
+    return response.json()
 
 
-@pytest.mark.parametrize("path", ["/worlds", "/channels"])
-def test_guest_cannot_enumerate_author_workspace(client, invited, path):
-    sample, characters, headers = invited
-    for params in ({}, {"world": sample["world_id"], "include_archived": True, "as_seat": characters[1]["id"]}):
-        response = client.get(f"{API}{path}", params=params, headers=headers)
-        assert response.status_code == 403, response.text
-        assert response.json()["code"] == "E_VISIBILITY_DENIED"
+def claim(client, url, name="Friend"):
+    token = url.rsplit("/", 1)[-1]
+    return client.post(f"{API}/invites/{token}/claim", json={"display_name": name})
 
 
-@pytest.mark.parametrize("path", ["/worlds", "/channels"])
-def test_owner_in_seat_view_cannot_enumerate_author_workspace(client, invited, path):
-    _, characters, _ = invited
-    response = client.get(f"{API}{path}", params={"as_seat": characters[1]["id"]})
-    assert response.status_code == 403, response.text
-    assert response.json()["code"] == "E_VISIBILITY_DENIED"
+def test_invite_can_be_listed_and_revoked(client):
+    detail, seat = open_with_open_seat(client)
+    gid = detail["id"]
+    inv = invite(client, gid, seat["id"])
+    listed = client.get(f"{API}/games/{gid}/invites")
+    assert listed.status_code == 200, listed.text
+    assert [i["id"] for i in listed.json()] == [inv["id"]]
+    assert listed.json()[0]["claimed"] is False
+    assert "url" not in listed.json()[0] and "token" not in listed.text
+    assert client.delete(f"{API}/invites/{inv['id']}").status_code == 204
+    assert client.get(f"{API}/games/{gid}/invites").json() == []
+    assert claim(client, inv["url"]).status_code == 404, "A revoked invitation cannot claim a seat"
 
 
-def test_author_workspace_remains_available_after_invite(client, invited):
-    sample, characters, _ = invited
-    world = client.post(f"{API}/worlds", json={"name": "作者自己的另一个世界"}).json()
-    worlds = client.get(f"{API}/worlds")
-    assert worlds.status_code == 200
-    assert {sample["world_id"], world["id"]} <= {row["id"] for row in worlds.json()}
-    channels = client.get(f"{API}/channels", params={"world": sample["world_id"]})
-    assert channels.status_code == 200
-    assert sample["channel_id"] in {row["id"] for row in channels.json()}
-    author = client.get(f"{API}/me").json()
-    assert author["view"] == "author" and author["channel_id"] is None
-    seat_view = client.get(f"{API}/me", params={"as_seat": characters[1]["id"]}).json()
-    assert seat_view["view"] == "seat" and seat_view["channel_id"] == sample["channel_id"]
+def test_reissuing_an_invite_voids_the_old_link(client):
+    detail, seat = open_with_open_seat(client)
+    gid = detail["id"]
+    first = invite(client, gid, seat["id"])
+    second = invite(client, gid, seat["id"])
+    assert claim(client, first["url"], "Old link").status_code == 404
+    claimed = claim(client, second["url"], "New link")
+    assert claimed.status_code == 200, claimed.text
+    assert claimed.json()["seat_id"] == seat["id"]
+
+
+def test_claim_cannot_take_an_occupied_seat(client):
+    detail, seat = open_with_open_seat(client)
+    gid = detail["id"]
+    first = invite(client, gid, seat["id"])
+    guest1 = claim(client, first["url"], "First friend")
+    assert guest1.status_code == 200, guest1.text
+    headers1 = {"Authorization": "Bearer " + guest1.json()["token"]}
+    third = invite(client, gid, seat["id"])
+    refused = claim(client, third["url"], "Late friend")
+    assert refused.status_code == 409 and refused.json()["code"] == "E_SEAT_IN_USE"
+    me = client.get(f"{API}/me", headers=headers1)
+    assert me.status_code == 200 and me.json()["seat_id"] == seat["id"]
+    assert client.get(f"{API}/games/{gid}", headers=headers1).status_code == 200
+    assert client.get(f"{API}/games/{gid}/invites", headers=headers1).status_code == 403
+    assert client.delete(f"{API}/invites/{third['id']}", headers=headers1).status_code == 403
+
+
+def test_claim_still_works_without_login(client):
+    detail, seat = open_with_open_seat(client)
+    inv = invite(client, detail["id"], seat["id"])
+    assert claim(client, inv["url"]).status_code == 200

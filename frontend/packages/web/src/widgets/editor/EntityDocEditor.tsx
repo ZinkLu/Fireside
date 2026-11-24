@@ -1,0 +1,354 @@
+import { documentLabel } from "../../shared/i18n/documentLabels";
+import type { Entity, RuleDocumentSchema, DocProperty } from "@fireside/api-client";
+import { exportEntryMarkdown, seatInitial } from "@fireside/domain";
+import { Banner, Button, Dialog, DocumentEditor, Drawer, Icon, Menu, TextInput, loroToMarkdown, type DocumentMention, type ResolvedDocumentMention } from "@fireside/ui";
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { findDocTypeSchema, formatAttrValue, toIconName, type SeatOption } from "../../entities/wiki/editorTypes";
+import { useAuthoring } from "../../features/authoring/context";
+import { useClient } from "../../shared/api/client";
+import { useMediaUrl } from "../../shared/api/useMediaUrl";
+import { errorText } from "../../shared/i18n/errors";
+import { useEntryCollaboration } from "./useEntryCollaboration";
+import { qk } from "../../shared/api/qk";
+import { useAction } from "../../shared/api/useAction";
+import { ResourceDocument } from "../../shared/world/WorldResources";
+import { AvatarPickerDialog } from "./AvatarPickerDialog";
+import { DocumentPropertyPicker } from "./DocumentPropertyPicker";
+import { useWikiEditor } from "./useWikiEditor";
+import { SchemaProperties } from "./SchemaProperties";
+
+interface Props {
+  entity: Entity;
+  schema: RuleDocumentSchema;
+  mentions: readonly DocumentMention[];
+  moduleId?: string;
+  resolveMention?: (id: string) => Promise<ResolvedDocumentMention | null>;
+  scope: "module" | "world" | "rule";
+  seat?: SeatOption;
+  onSeatChange?: (seat: SeatOption) => void;
+  onOpenDoc: (id: string) => void;
+  deleting: boolean;
+  onDelete: () => void;
+}
+
+function attribute(value: string, kind?: string): unknown {
+  if (kind === "number" && value.trim() && Number.isFinite(Number(value))) return Number(value);
+  if (kind === "boolean") return value === "true";
+  if (kind === "text" || kind === "select") return value;
+  try { return JSON.parse(value) as unknown; } catch { return value; }
+}
+
+const SEAT_LABELS: Readonly<Record<SeatOption, string>> = {
+  none: "不入座",
+  player: "玩家",
+  npc: "NPC",
+};
+
+export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMention, scope, seat, onSeatChange, onOpenDoc, deleting, onDelete}: Props) {
+  const editor = useWikiEditor(entity);
+  const fields = editor.draft;
+  const sync = useEntryCollaboration(entity.container_id, entity.id);
+  const client = useClient();
+  const ask = useAuthoring();
+  const qc = useQueryClient();
+  const [propsOpen, setPropsOpen] = useState(false);
+  const [avatarOpen, setAvatarOpen] = useState(false);
+  const [sourceOpen, setSourceOpen] = useState(false);
+  const [pickProperty, setPickProperty] = useState<string | null>(null);
+  const [addingAlias, setAddingAlias] = useState(false);
+  const [aliasDraft, setAliasDraft] = useState("");
+  const [addingSummary, setAddingSummary] = useState(false);
+
+  const isRule = scope === "rule";
+  const isCharacter = fields.doc_type === "character";
+  const showAvatar = !isRule && isCharacter;
+  const showSummary = (!isRule && isCharacter) || Boolean(fields.summary) || addingSummary;
+  const source = (editor.snapshot.data ?? entity).source;
+  const avatar = useMediaUrl(showAvatar && fields.avatar_ref ? `/media/${fields.avatar_ref}/content` : null, true, { variant: "thumb" });
+
+  const restore = useAction(() => client.POST<Entity>(`/modules/${String(moduleId)}/references/${entity.id}/restore`), {
+    invalidate: [["entities", entity.container_id], ["module"]],
+    onSuccess: doc => { qc.setQueryData(qk.entity(doc.id), doc); setSourceOpen(false); },
+  });
+
+  const props: DocProperty[] = Object.entries(fields.attributes).map(([key, value]) => ({key, value: formatAttrValue(value)}));
+  const type = schema.doc_types.find(t => t.key === fields.doc_type);
+  const typeSchema = findDocTypeSchema(fields.doc_type, schema);
+  const typeLabel = documentLabel(typeSchema.key === fields.doc_type ? typeSchema.label : fields.doc_type);
+  const aliases = fields.aliases.split(/[,，、]/).map(item => item.trim()).filter(Boolean);
+  const attrCount = Object.keys(fields.attributes).filter(key => !(isRule && key === "core")).length;
+  const isCore = fields.attributes.core === true;
+  const disabled = !editor.ready || deleting;
+
+  const commitAliases = (next: readonly string[]) => {
+    editor.change({ aliases: next.join(", ") });
+  };
+  const submitAliasDraft = () => {
+    const incoming = aliasDraft.split(/[,，、]/).map(item => item.trim()).filter(Boolean);
+    if (incoming.length > 0) {
+      const seen = new Set(aliases.map(item => item.toLocaleLowerCase()));
+      const merged = [...aliases];
+      for (const item of incoming) {
+        const norm = item.toLocaleLowerCase();
+        if (!seen.has(norm)) {
+          seen.add(norm);
+          merged.push(item);
+        }
+      }
+      commitAliases(merged);
+    }
+    setAliasDraft("");
+    setAddingAlias(false);
+  };
+
+  const saveProperties = (rows: DocProperty[], rename?: {from: string; to: string}) => {
+    const attributes = Object.fromEntries(rows.map(({key, value}) => {
+      const previous = fields.attributes[rename?.to === key ? rename.from : key];
+      const property = type?.properties.find(p => p.key === key || p.aliases.includes(key));
+      return [key, previous !== undefined && formatAttrValue(previous) === value ? previous : attribute(value, property?.kind)];
+    }));
+    editor.change({attributes});
+  };
+  const exportMarkdown = () => {
+    const text = exportEntryMarkdown({...fields, body_markdown: loroToMarkdown(sync.doc)});
+    const url = URL.createObjectURL(new Blob([text], {type: "text/markdown;charset=utf-8"}));
+    const a = document.createElement("a");
+    a.href = url; a.download = `${fields.name.replace(/[/\\]/g, "-")}.md`; a.click();
+    window.setTimeout(() => { URL.revokeObjectURL(url); }, 1000);
+  };
+
+  return <article className="ed-doc" onKeyDown={event => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      if (editor.dirty && !editor.busy && !editor.changedExternally && editor.ready && fields.name.trim()) editor.save.mutate();
+    }
+  }}>
+    <header className="ed-head">
+      <div className="ed-title-row">
+        {showAvatar ? (
+          <Button
+            variant="ghost"
+            className="ed-avatar-btn"
+            aria-label={fields.avatar_ref ? "更换头像" : "设置头像"}
+            title={fields.avatar_ref ? "更换头像" : "设置头像"}
+            disabled={disabled}
+            onClick={() => { setAvatarOpen(true); }}
+          >
+            <span className={`fs-avatar fs-avatar--lg${fields.avatar_ref ? "" : " fs-avatar--empty"}`}>
+              {avatar.url ? <img src={avatar.url} alt="" /> : <span className="fs-avatar__char" aria-hidden="true">{seatInitial(fields.name)}</span>}
+            </span>
+          </Button>
+        ) : null}
+        <div className="ed-title-main">
+          <div className="ed-title-line">
+            <TextInput className="ed-title" aria-label="标题" placeholder="未命名" value={fields.name} disabled={disabled} onChange={name => { editor.change({name}); }} />
+            <div className="ed-title-actions">
+              <span className="ed-saved" role="status">{sync.disconnected ? "正在重新连接" : !sync.ready ? "正在同步正文…" : sync.dirty || editor.dirty ? "保存中…" : "已保存"}</span>
+              {isRule ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="ed-core-toggle"
+                  aria-pressed={isCore}
+                  disabled={disabled}
+                  onClick={() => { editor.change({attributes: {...fields.attributes, core: !isCore}}); }}
+                >
+                  <Icon name="bookmark" size={14} weight={isCore ? "fill" : "regular"} />
+                  <span>核心总纲</span>
+                </Button>
+              ) : null}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="ed-props-trigger"
+                aria-expanded={propsOpen}
+                disabled={deleting}
+                onClick={() => { setPropsOpen(true); }}
+              >
+                <Icon name="sliders" size={14} />
+                <span>属性</span>
+                {attrCount > 0 ? <span className="ed-count-badge">{attrCount}</span> : null}
+              </Button>
+              <Menu label="文档操作" items={[
+                {key: "export", label: "导出 Markdown", disabled: !sync.ready, onSelect: exportMarkdown},
+                {key: "delete", label: "删除文档", danger: true, disabled: deleting, onSelect: onDelete},
+              ]} />
+            </div>
+          </div>
+          {showSummary ? (
+            <TextInput
+              className="ed-summary"
+              aria-label="公开简介"
+              autoFocus={addingSummary && !fields.summary}
+              placeholder={isCharacter ? "选座时公开的一句话简介…" : "一句话简介…"}
+              value={fields.summary}
+              disabled={disabled}
+              onChange={summary => { editor.change({summary}); }}
+              onBlur={() => { if (!fields.summary.trim()) setAddingSummary(false); }}
+            />
+          ) : null}
+        </div>
+      </div>
+
+      <div className="ed-meta-bar">
+        {!isRule ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ed-meta-pill"
+            disabled={deleting}
+            onClick={() => { setPropsOpen(true); }}
+          >
+            <Icon name={toIconName(typeSchema.icon)} size={13} />
+            <span>{typeLabel}</span>
+            {typeSchema.from_rule && schema.system ? <span className="ed-meta-pill-sub">{schema.title}</span> : null}
+          </Button>
+        ) : null}
+        {scope === "module" && isCharacter && seat ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className={`ed-meta-pill${seat !== "none" ? " is-accent" : ""}`}
+            disabled={deleting}
+            onClick={() => { setPropsOpen(true); }}
+          >
+            <Icon name="user" size={13} />
+            <span>{SEAT_LABELS[seat]}</span>
+          </Button>
+        ) : null}
+        {source && moduleId ? (
+          <span className="ed-meta-source">
+            <span className="ed-meta-pill is-static">{source.overridden ? "模组改写" : "引用自世界"}</span>
+            <Button variant="ghost" size="sm" onClick={() => { setSourceOpen(true); }}>查看来源</Button>
+          </span>
+        ) : null}
+        {aliases.map(alias => (
+          <span key={alias} className="ed-alias-chip">
+            <span>{alias}</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              icon
+              className="ed-alias-remove"
+              aria-label={`移除别名 ${alias}`}
+              disabled={disabled}
+              onClick={() => { commitAliases(aliases.filter(item => item !== alias)); }}
+            >
+              <Icon name="close" size={11} />
+            </Button>
+          </span>
+        ))}
+        {addingAlias ? (
+          <TextInput
+            className="ed-alias-input"
+            aria-label="添加别名"
+            placeholder="输入别名，回车添加"
+            autoFocus
+            value={aliasDraft}
+            disabled={disabled}
+            onChange={setAliasDraft}
+            onBlur={submitAliasDraft}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "Enter" || event.key === "," || event.key === "，" || event.key === "、") {
+                event.preventDefault();
+                submitAliasDraft();
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                setAliasDraft("");
+                setAddingAlias(false);
+              }
+            }}
+          />
+        ) : (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ed-meta-add"
+            disabled={disabled}
+            onClick={() => { setAddingAlias(true); }}
+          >
+            <Icon name="plus" size={12} />
+            <span>别名</span>
+          </Button>
+        )}
+        {!isRule && !isCharacter && !fields.summary && !addingSummary ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ed-meta-add"
+            disabled={disabled}
+            onClick={() => { setAddingSummary(true); }}
+          >
+            <Icon name="plus" size={12} />
+            <span>简介</span>
+          </Button>
+        ) : null}
+      </div>
+    </header>
+
+    {editor.changedExternally || Boolean(editor.save.error) ? (
+      <div className="ed-notices">
+        {editor.changedExternally && <Banner tone="warning">文档属性已在别处更新。<Button onClick={editor.cancel}>载入最新属性</Button></Banner>}
+        {Boolean(editor.save.error) && <Banner tone="danger">{errorText(editor.save.error)} <Button onClick={() => { editor.save.mutate(); }}>重试</Button></Banner>}
+      </div>
+    ) : null}
+
+    <div>
+      {sync.ready && <DocumentEditor key={entity.id} className="ed-body" label="正文"
+        collaboration={{ doc: sync.doc, undoManager: sync.undoManager }} disabled={deleting}
+        mentions={mentions.filter(m => m.id !== entity.id)} onMentionClick={onOpenDoc} resolveMention={resolveMention}
+        selectionTools={{
+          entryKinds: schema.doc_types.map(t => ({value: t.key, label: documentLabel(t.label)})),
+          onCreateEntry: async (name, doc_type) => {
+            const doc = await client.POST<Entity>(`/worlds/${entity.container_id}/entities`, {body: {name, doc_type}});
+            await qc.invalidateQueries({queryKey: ["entities", entity.container_id]});
+            return {id: doc.id, label: doc.name};
+          },
+          onAskSelection: selectedText => { ask({surface: "drawer", worldId: entity.container_id, moduleId, entityId: entity.id, selectedText,
+            mode: "ask", prompt: "Discuss this passage using the current documents."}); },
+        }} />}
+    </div>
+
+    <Drawer open={propsOpen} side="right" title="文档属性" onClose={() => { setPropsOpen(false); }}>
+      <div className="ed-props-panel">
+        <SchemaProperties docType={fields.doc_type} schema={schema} disabled={disabled} scope={isRule ? "world" : scope} seat={seat} onSeatChange={onSeatChange}
+          onPickDocument={moduleId && resolveMention ? setPickProperty : undefined}
+          properties={props} onPropertiesChange={saveProperties} seatPending={entity.doc_type !== "character"}
+          onTypeChange={doc_type => { if (seat && seat !== "none" && doc_type !== "character") onSeatChange?.("none"); editor.change({doc_type}); }} />
+      </div>
+    </Drawer>
+
+    {avatarOpen && showAvatar ? (
+      <AvatarPickerDialog
+        worldId={entity.container_id}
+        current={fields.avatar_ref}
+        characterName={fields.name}
+        onSelect={avatar_ref => { editor.change({avatar_ref}); }}
+        onClose={() => { setAvatarOpen(false); }}
+      />
+    ) : null}
+
+    {sourceOpen && source && moduleId ? (
+      <Dialog open title="固定版本的世界原文" onClose={() => { setSourceOpen(false); }}
+        footer={source.overridden && <Button disabled={editor.dirty || editor.busy || sync.dirty} loading={restore.isPending} onClick={() => { restore.mutate(); }}>恢复世界版本</Button>}>
+        <ResourceDocument base={`/modules/${moduleId}/resources`} entry={source} />
+      </Dialog>
+    ) : null}
+
+    {pickProperty && resolveMention ? (
+      <DocumentPropertyPicker property={pickProperty} mentions={mentions} resolve={async id => {
+        const resolved = await resolveMention(id);
+        return typeof resolved === "string" ? resolved : resolved?.label ?? null;
+      }}
+        onClose={() => { setPickProperty(null); }} onChoose={name => {
+          const previous = editor.draft.attributes[pickProperty];
+          const values: unknown[] = Array.isArray(previous) ? previous : previous ? [previous] : [];
+          const link = `[[${name}]]`;
+          if (!values.includes(link)) editor.change({attributes: {...editor.draft.attributes, [pickProperty]: [...values, link]}});
+          setPickProperty(null);
+        }} />
+    ) : null}
+  </article>;
+}

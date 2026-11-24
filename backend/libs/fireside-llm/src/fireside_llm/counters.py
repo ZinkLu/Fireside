@@ -1,8 +1,4 @@
-"""每请求模型调用计数器（X-LLM-Calls）。server 中间件 ``set(0)``，网关每次逻辑调用 ``bump()``。
-
-值放在上下文变量里的**可变格子**中：网关的同步入口用 ``asyncio.run`` 跑协程，协程拿到的是上下文的副本，
-格子是同一个，所以协程里的计数对调用方可见。对外保持 ``ContextVar[int]`` 的 ``get / set / reset`` 形状。
-"""
+"""Request-scoped model call counters."""
 
 from __future__ import annotations
 

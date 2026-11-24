@@ -1,18 +1,7 @@
-"""models.dev 模型资料（02-llm.md §4.2）：解析、精简、快照与手动更新。
-
-models.dev（https://models.dev）是开源的模型资料库：价格（USD / 每 1M token）、上下文与输出上限、能力标记、
-发布日期与知识截止。目录把它当事实来源：
-
-- 发行版附一份精简快照 ``models_dev.json``（只收常用提供方，离线可用；``scripts/update_models_snapshot.sh`` 重新生成）；
-- 设置页"从 models.dev 更新"时才联网：一次公开 GET，不带任何用户数据。结果精简后写到
-  ``$FIRESIDE_HOME/cache/models-dev.json``，比快照新就用它。
-
-本模块的函数都可能阻塞（读写文件 / 网络），异步调用方用 ``asyncio.to_thread``。
-"""
+"""Parse and store the models.dev catalog."""
 
 from __future__ import annotations
 
-import ipaddress
 import json
 import logging
 import os
@@ -28,6 +17,7 @@ import httpx
 from fireside_kernel.clock import iso, parse_iso
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from fireside_llm.config import is_local_url
 from fireside_llm.http import guarded, raise_for_status
 from fireside_llm.models.spec import ModelInfo, ModelSpec
 from fireside_llm.purposes import Tier
@@ -38,17 +28,17 @@ MODELS_DEV_URL = "https://models.dev/api.json"
 SNAPSHOT_FILE = "models_dev.json"
 SOURCE_NAME = "models.dev"
 
-#: Fireside 内建提供方 → models.dev 的提供方 id。
+#: Map built-in providers to their models.dev identifiers.
 BUILTIN_SOURCES: Mapping[str, str] = {"anthropic": "anthropic", "openai": "openai"}
 
-#: 快照收录的提供方：内建两家，加上常被当作 OpenAI 兼容服务接入的云端提供方与外部运行引擎的模型来源。
-#: 其余提供方手动更新一次后可匹配。
+#: The bundled snapshot covers built-in providers and common compatible endpoints and external harnesses.
+#: Refresh the catalog to include additional providers.
 SNAPSHOT_PROVIDERS: tuple[str, ...] = (
     "anthropic",
     "openai",
     "alibaba-cn",
     "deepseek",
-    "google",  # Google（Gemini）模型资料：兼容服务同主机匹配等场景的 models.dev 事实来源
+    "google",  # Gemini pricing and capabilities also match compatible endpoints on the same host.
     "groq",
     "minimax-cn",
     "mistral",
@@ -60,7 +50,6 @@ SNAPSHOT_PROVIDERS: tuple[str, ...] = (
 )
 
 
-# ------------------------------------------------------------ 线上格式（只取用得到的字段）
 class _Wire(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True)
 
@@ -87,7 +76,7 @@ class DevModel(_Wire):
     id: str
     name: str | None = None
     family: str | None = None
-    type: str | None = None  # 空 = 对话；embedding | reranking
+    type: str | None = None  # Empty denotes chat. Other categories include embedding and reranking.
     attachment: bool | None = None
     reasoning: bool | None = None
     tool_call: bool | None = None
@@ -105,7 +94,7 @@ class DevModel(_Wire):
 class DevProvider(_Wire):
     id: str
     name: str | None = None
-    api: str | None = None  # OpenAI 兼容服务的地址；内建提供方没有
+    api: str | None = None  # Compatible endpoint URL, absent for built-in providers.
     doc: str | None = None
     models: dict[str, DevModel] = Field(default_factory=dict)
 
@@ -121,11 +110,10 @@ class ModelsDevData:
         return sum(len(p.models) for p in self.providers.values())
 
 
-# ------------------------------------------------------------ 解析与精简
 def parse_providers(raw: object) -> dict[str, DevProvider]:
-    """``{provider_id: {name, api, doc, models: {model_id: {...}}}}`` → 提供方表。坏条目跳过，不拖垮整份数据。"""
+    """Extract provider records from the catalog."""
     if not isinstance(raw, Mapping):
-        raise ValueError("models.dev 数据不是对象")
+        raise ValueError("Expected a models.dev data object")
     out: dict[str, DevProvider] = {}
     skipped = 0
     for pid, praw in raw.items():
@@ -151,9 +139,9 @@ def parse_providers(raw: object) -> dict[str, DevProvider]:
 
 
 def parse_document(raw: object, *, origin: str) -> ModelsDevData:
-    """快照 / 缓存文件 → 数据。文件格式见 ``dump_document``。"""
+    """Validate the external document."""
     if not isinstance(raw, Mapping):
-        raise ValueError("models.dev 快照不是对象")
+        raise ValueError("Expected a models.dev snapshot object")
     fetched = raw.get("fetched_at")
     return ModelsDevData(
         providers=parse_providers(raw.get("providers", {})),
@@ -163,7 +151,7 @@ def parse_document(raw: object, *, origin: str) -> ModelsDevData:
 
 
 def dump_document(data: ModelsDevData, *, url: str = MODELS_DEV_URL) -> str:
-    """精简后的快照 / 缓存文本：一行一个模型，便于审阅快照更新的差异。"""
+    """Serialize a validated catalog snapshot."""
 
     def compact(value: object) -> str:
         return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
@@ -190,9 +178,8 @@ def bundled_snapshot() -> ModelsDevData:
     return data
 
 
-# ------------------------------------------------------------ 换算成目录规格
 def text_model(m: DevModel) -> bool:
-    """文字网关用得上的：对话或嵌入，且只产出文字（画图 / 语音模型交给 mediagen）。"""
+    """Recognize a text-capable model."""
     if m.type == "reranking":
         return False
     output = set(m.modalities.output) if m.modalities else set()
@@ -210,7 +197,7 @@ def _micros(usd_per_million: float | None) -> int | None:
 def _context_window(m: DevModel) -> int:
     lim = m.limit or DevLimit()
     window = lim.context or 0
-    if lim.input and lim.output:  # 有单独的输入上限：窗口不超过 输入 + 输出
+    if lim.input and lim.output:  # An explicit input limit caps the total window at input plus output.
         window = min(window, lim.input + lim.output) if window else lim.input + lim.output
     return window or 128_000
 
@@ -237,7 +224,7 @@ def model_info(m: DevModel, *, source: str) -> ModelInfo:
 
 
 def to_spec(m: DevModel, *, model_id: str, provider: str, source: str) -> ModelSpec:
-    """models.dev 条目 → 目录规格。档位一律 standard、不参与自动挑选；精选目录再改。"""
+    """Build a model specification from external metadata."""
     embed = embedding_model(m)
     caps: set[str] = {"embeddings"} if embed else {"streaming"}
     if not embed:
@@ -269,7 +256,7 @@ def to_spec(m: DevModel, *, model_id: str, provider: str, source: str) -> ModelS
 
 
 def builtin_specs(data: ModelsDevData) -> list[ModelSpec]:
-    """内建提供方（anthropic / openai）在 models.dev 里的全部文本模型。"""
+    """Load bundled model specifications."""
     out: list[ModelSpec] = []
     for provider, source in BUILTIN_SOURCES.items():
         dev = data.providers.get(source)
@@ -279,23 +266,13 @@ def builtin_specs(data: ModelsDevData) -> list[ModelSpec]:
     return out
 
 
-# ------------------------------------------------------------ OpenAI 兼容服务的匹配
 def local_url(url: str) -> bool:
-    host = (urlparse(url).hostname or "").lower()
-    if "." not in host or host.endswith((".localhost", ".local", ".lan", ".internal")):
-        return True  # 单段主机名（localhost、局域网机器名）与内网域名
-    try:
-        ip = ipaddress.ip_address(host.strip("[]"))
-    except ValueError:
-        return False
-    return ip.is_loopback or ip.is_private or ip.is_link_local
+    """Identify an endpoint running locally."""
+    return is_local_url(url)
 
 
 def match_sources(data: ModelsDevData, *, endpoint_name: str, base_url: str) -> list[DevProvider]:
-    """兼容服务对应的 models.dev 提供方：服务地址同主机优先（同名的排前面），没有再按名称。
-
-    本机 / 内网地址不匹配：本地跑的模型按免费处理。
-    """
+    """Match candidate provider IDs to the configured endpoint."""
     if local_url(base_url):
         return []
     host = (urlparse(base_url).hostname or "").lower()
@@ -306,9 +283,8 @@ def match_sources(data: ModelsDevData, *, endpoint_name: str, base_url: str) -> 
     return [named] if named else []
 
 
-# ------------------------------------------------------------ 缓存与手动拉取
 class ModelsDevStore:
-    """快照 + ``$FIRESIDE_HOME/cache/models-dev.json`` + 手动拉取。"""
+    """Persist and refresh the external catalog."""
 
     def __init__(
         self,
@@ -324,7 +300,7 @@ class ModelsDevStore:
         self.transport = transport
 
     def load(self) -> ModelsDevData:
-        """快照与缓存里较新的一份；缓存读不了就用快照。"""
+        """Load the active cache or bundled snapshot."""
         snapshot = bundled_snapshot()
         cached = self._read_cache()
         if cached is None or cached.fetched_at is None:
@@ -346,14 +322,14 @@ class ModelsDevStore:
         return data
 
     def fetch(self, now: datetime) -> ModelsDevData:
-        """拉取最新数据并写缓存。网络 / HTTP 失败抛 ``ProviderFailure``；数据认不出抛 ``ValueError``。"""
+        """Fetch the external catalog with a bounded response size."""
         with httpx.Client(timeout=self.timeout_s, transport=self.transport, follow_redirects=True) as client:
             resp = guarded(SOURCE_NAME, lambda: client.get(self.url, headers={"accept": "application/json"}))
             raise_for_status(resp, SOURCE_NAME)
             raw = resp.json()
         providers = parse_providers(raw)
         if not any(providers.get(s) and providers[s].models for s in BUILTIN_SOURCES.values()):
-            raise ValueError("models.dev 返回的数据里没有 Anthropic / OpenAI 的模型")
+            raise ValueError("The catalog contains no Anthropic or OpenAI models")
         data = ModelsDevData(providers=providers, fetched_at=now, origin="cache")
         self._write_cache(data)
         logger.info("models.dev fetched: %d provider(s), %d model(s)", len(providers), data.model_count)
@@ -372,7 +348,7 @@ class ModelsDevStore:
 
 
 def write_snapshot(path: Path | None = None, *, now: datetime, url: str = MODELS_DEV_URL) -> ModelsDevData:
-    """重新生成随发行版附带的快照（``scripts/update_models_snapshot.sh``）。只收 ``SNAPSHOT_PROVIDERS``。"""
+    """Atomically replace the cached catalog."""
     full = ModelsDevStore(cache_path=None, url=url).fetch(now)
     kept = {
         pid: p.model_copy(update={"models": {k: m for k, m in p.models.items() if text_model(m)}})

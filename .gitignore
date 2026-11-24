@@ -29,9 +29,15 @@ node_modules/
 .data/
 logs/
 
+# ---- 私有版权资料：绝不进仓库（本地放 .data/private-samples，由 FIRESIDE_PRIVATE_SAMPLES 指向） ----
+backend/libs/fireside-samples/src/fireside_samples/play/night-at-the-opera/
+backend/libs/fireside-samples/src/fireside_samples/rules/cyberpunk-red.rules.json
+
 # ---- Temporary agent/browser review artifacts ----
 /.artifacts/
-/docs/reviews/
 
 # ---- Evidence (local test/verification artifacts) ----
 /evidence/
+
+# ---- 本地实验产物与回放数据（只在本机使用，不进仓库） ----
+/temp/

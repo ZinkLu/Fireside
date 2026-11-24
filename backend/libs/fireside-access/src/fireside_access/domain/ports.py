@@ -1,16 +1,13 @@
-"""access 端口（13-access.md §3.1）。``fireside_store.SqlRepositories`` 结构化地满足 ``AccessRepos``。
-
-仓储方法一律 ``async``，返回领域对象（CONVENTIONS v2 §3 / §4）。
-"""
+"""Repository contracts for access control."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from datetime import datetime
-from typing import Protocol
+from typing import Any, Protocol
 
-from fireside_channel.domain.ports import ChannelRepos
-from fireside_kernel.ids import ChannelId, InviteId, PrincipalId
+from fireside_kernel.ids import GameId, InviteId, PrincipalId, SeatId
+from fireside_kernel.repositories import Repositories
+from pydantic import BaseModel
 
 from fireside_access.domain.model import Invite, Principal, Session
 
@@ -27,7 +24,7 @@ class SessionRepository(Protocol):
     async def add(self, s: Session) -> None: ...
     async def delete(self, token_hash: str) -> None: ...
     async def delete_expired(self, now: datetime) -> int: ...
-    async def latest_for_principal(self, principal_id: PrincipalId) -> Session | None: ...
+    async def delete_for_principal(self, principal_id: PrincipalId) -> int: ...
 
 
 class InviteRepository(Protocol):
@@ -36,13 +33,20 @@ class InviteRepository(Protocol):
     async def get_by_token_hash(self, h: str) -> Invite | None: ...
     async def mark_claimed(
         self, invite_id: InviteId, by: PrincipalId, at: datetime
-    ) -> bool: ...  # 条件更新：claimed_by IS NULL
+    ) -> bool: ...  # Claim only if claimed_by remains NULL.
     async def delete(self, invite_id: InviteId) -> bool: ...
-    async def list_for_channel(self, channel_id: ChannelId) -> Sequence[Invite]: ...
+    async def for_game(self, game_id: GameId) -> list[Invite]: ...
+    async def delete_unclaimed_for_seat(self, game_id: GameId, seat_id: SeatId) -> int: ...
 
 
-class AccessRepos(ChannelRepos, Protocol):
-    """access 自己的仓储 + channel 的（席位校验、改占用者）。"""
+class WorkspaceSettingsRepository(Protocol):
+    async def get(self, key: str, default: dict[str, Any] | None = None) -> dict[str, Any] | None: ...
+    async def put_model(self, key: str, value: BaseModel) -> None: ...
+
+
+class AccessRepos(Repositories, Protocol):
+    @property
+    def settings(self) -> WorkspaceSettingsRepository: ...
 
     @property
     def principals(self) -> PrincipalRepository: ...

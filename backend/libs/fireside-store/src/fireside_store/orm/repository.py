@@ -1,11 +1,4 @@
-"""仓储基类（照 puzle-apps ``BaseRepository`` / ``BaseEntityRepository[T]``）。
-
-- 仓储无状态，会话从上下文取（``get_current_session()``），所以仓储实例可以是进程级单例；
-- ``class FactRepository(BaseEntityRepository[FactEntity])``：元类从泛型参数里取出实体类，放到 ``entity_class``；
-- 提供通用的按 id 取 / 批量取 / 保存 / 删除；具体查询写在子类里，返回**领域对象**（实体经 ``to_domain()`` 转换），
-  领域包看不见 ORM。
-- 所有写操作经 ``_flush()``：数据库异常（触发器、约束）当场翻译成 ``DomainError``，用例可以就地捕获。
-"""
+"""Base operations for asynchronous SQL repositories."""
 
 from __future__ import annotations
 
@@ -25,13 +18,13 @@ from sqlalchemy.sql.selectable import TypedReturnsRows
 logger = logging.getLogger(__name__)
 
 E = TypeVar("E", bound=Base)
-# 与 ``AsyncSession.execute`` 的 params 形状一致：单组或多组绑定参数。
+# AsyncSession.execute accepts one binding set or a sequence of sets.
 type _Params = Mapping[str, object] | Sequence[Mapping[str, object]] | None
 Ts = TypeVarTuple("Ts")
 
 
 class BaseRepository:
-    """所有仓储的根：拿当前会话、执行语句并翻译异常。"""
+    """Run statements in the current task's session."""
 
     @property
     def _session(self) -> AsyncSession:
@@ -55,7 +48,7 @@ class BaseRepository:
 
     @staticmethod
     def _columns(entity_cls: type[Base], **attrs: object) -> dict[str, object]:
-        """实体属性名 → 列名（JSON 列的属性名去掉了 ``_json`` 后缀）。方言级 ``INSERT … ON CONFLICT`` 只认列名。"""
+        """Select the required columns for this query."""
         mapper = sa_inspect(entity_cls)
         out: dict[str, object] = {}
         for key, value in attrs.items():
@@ -71,7 +64,7 @@ class BaseRepository:
 
 
 class MetaRepository(type):
-    """强制子类声明实体：``class XRepository(BaseEntityRepository[XEntity])``。"""
+    """Common operations for mapped entities."""
 
     def __new__(mcs, name: str, bases: tuple[type, ...], dct: dict[str, Any]) -> MetaRepository:
         if name in {"BaseEntityRepository"} or dct.get("__abstract__"):
@@ -103,7 +96,7 @@ class BaseEntityRepository(BaseRepository, Generic[E], metaclass=MetaRepository)
 
     @property
     def _entity(self) -> type[E]:
-        """``entity_class`` 的泛型视图（ClassVar 不能带类型变量，元类保证它就是 ``E``）。"""
+        """Read a mapped entity by primary key."""
         return cast("type[E]", self.entity_class)
 
     async def _get_entity(self, entity_id: str) -> E | None:
@@ -117,11 +110,7 @@ class BaseEntityRepository(BaseRepository, Generic[E], metaclass=MetaRepository)
         return list(result.scalars().all())
 
     async def _add_entity(self, entity: E) -> E:
-        """用 ORM 版 ``INSERT`` 语句写入（不经工作单元 flush）。
-
-        这样触发器 / 约束报错只让这一条语句失败，事务仍可继续——和 SQLite 的语句级回滚语义一致，
-        用例可以就地捕获 ``DomainError`` 后继续写（例如"申请私下场次被拒就只记日志"）。
-        """
+        """Insert a mapped entity into the current transaction."""
         mapper = sa_inspect(type(entity))
         values = {
             attr.columns[0].name: getattr(entity, attr.key)

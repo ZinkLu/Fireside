@@ -1,22 +1,16 @@
 [project]
 name = "fireside-agents"
 version = "0.2.0"
-description = "Agent 实例：持久化档案 + pydantic-ai 组装、工具、内心独白、调用记录（design/10-backend/20-agents.md）"
+description = "Role templates, model loops, tools and execution traces"
 requires-python = ">=3.12"
 dependencies = [
     "fireside-ioc",
     "fireside-kernel",
     "fireside-llm",
     "pydantic>=2.9.0",
-    "pydantic-ai-harness[skills]==0.53.0",
-    "pydantic-ai-slim>=1.0.0",
-    "pyyaml>=6.0.2",
+    "pydantic-ai-harness==0.71.0",
+    "pydantic-ai-slim>=2.71.0",
 ]
-
-[project.optional-dependencies]
-# 可替换的 agent loop harness（第二公民）：按需安装，未安装时选择该 loop 会在启动/调用时被拒绝
-claude = ["claude-agent-sdk>=0.2.140"]
-codex = ["openai-codex>=0.162.0"]
 
 [tool.uv.sources]
 fireside-ioc = { workspace = true }

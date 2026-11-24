@@ -1,40 +1,26 @@
-// Agent 实例档案与调用记录（作者专用，design/10-backend/20-agents.md §6）。
-import type { AgentLoopDto, AgentProfile, AgentTemplateDto, AgentTrace, AgentTraceQuery, AgentTraceSummary } from "@fireside/api-client";
+// Owner-only engine, template and trace queries.
+import type { AgentLoop, AgentTemplate, AgentTrace, AgentTraceSummary } from "@fireside/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
-import { useChannelScope } from "../shared/view/channelScope";
 
-/** 每个角色 / 席位的有效档案（persisted=false 为缺省档案）。 */
-export function useAgentProfiles(channelId: string) {
-  const c = useClient();
-  const { viewMode } = useChannelScope();
-  return useQuery({
-    queryKey: qk.agents(channelId),
-    queryFn: () => c.GET<AgentProfile[]>(`/channels/${channelId}/agents`),
-    enabled: viewMode.kind === "author",
-  });
-}
-
-/** 已登记的运行引擎及当前安装状态。 */
+/** Registered engines and their installation status. */
 export function useAgentLoops() {
   const c = useClient();
-  return useQuery({ queryKey: qk.agentLoops(), queryFn: () => c.GET<AgentLoopDto[]>("/agent-loops") });
+  return useQuery({ queryKey: qk.agentLoops(), queryFn: () => c.GET<AgentLoop[]>("/agent-loops") });
 }
 
-/** 全局角色模板：每个角色一份（模型、命门幕模型、系统提示词、缺省工具、运行引擎、harness）。 */
+/** One global template per seat role. */
 export function useAgentTemplates() {
   const c = useClient();
-  return useQuery({ queryKey: qk.agentTemplates(), queryFn: () => c.GET<AgentTemplateDto[]>("/agent-templates") });
+  return useQuery({ queryKey: qk.agentTemplates(), queryFn: () => c.GET<AgentTemplate[]>("/agent-templates") });
 }
 
-export function useAgentTraces(channelId: string, params: AgentTraceQuery = {}) {
+export function useAgentTraces(gameId: string, seatId?: string, limit = 50) {
   const c = useClient();
-  const { viewMode } = useChannelScope();
   return useQuery({
-    queryKey: qk.agentTraces(channelId, { ...params }),
-    queryFn: () => c.GET<AgentTraceSummary[]>(`/channels/${channelId}/agent-traces`, { query: { ...params } }),
-    enabled: viewMode.kind === "author",
+    queryKey: [...qk.agentTraces(gameId, seatId), limit],
+    queryFn: () => c.GET<AgentTraceSummary[]>(`/games/${gameId}/agent-traces`, { query: { seat_id: seatId, limit } }),
   });
 }
 

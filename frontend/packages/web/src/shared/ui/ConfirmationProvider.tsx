@@ -22,5 +22,5 @@ export function ConfirmationProvider({ children }: { children: ReactNode }) {
     pending.current.delete(active);
     setRequests((current) => current.slice(1));
   };
-  return <ConfirmationContext value={confirm}>{children}<Dialog open={Boolean(active)} title={active?.title} onClose={() => { answer(false); }} footer={<><Button onClick={() => { answer(false); }}>取消</Button><Button className="button-primary" onClick={() => { answer(true); }}>{active?.confirmLabel ?? "确认继续"}</Button></>}><p>{active?.message}</p></Dialog></ConfirmationContext>;
+  return <ConfirmationContext value={confirm}>{children}<Dialog open={Boolean(active)} title={active?.title} onClose={() => { answer(false); }} footer={<><Button onClick={() => { answer(false); }}>取消</Button><Button variant="primary" onClick={() => { answer(true); }}>{active?.confirmLabel ?? "确认继续"}</Button></>}><p>{active?.message}</p></Dialog></ConfirmationContext>;
 }

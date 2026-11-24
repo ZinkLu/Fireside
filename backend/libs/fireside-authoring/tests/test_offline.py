@@ -1,46 +1,63 @@
-"""离线 test 模型的创作应答：读真实上下文、输出可校验的提案，关系谓词只从请求给的谓词表里挑。"""
+"""Deterministic drafts and citations from the offline authoring model."""
 
 from fireside_authoring import AuthoringOutput, Citation, GenerationRequest
-from fireside_authoring.application.prompts import ENTRY_PROMPT, FRAMEWORK_PROMPT
+from fireside_authoring.application.prompts import ENTRY_PROMPT
+from fireside_authoring.domain.model import AuthoringTarget
 from fireside_authoring.offline import install, respond
 from fireside_llm import Message, Purpose
 from fireside_llm.testing import TestProviderControl
 
 
-def _messages(**request) -> list[Message]:
-    body = GenerationRequest(world_id="wld_1", world_name="北境", **request).model_dump_json()
+def _messages(*, module_id=None, entity_id=None, **request) -> list[Message]:
+    target = AuthoringTarget(
+        world_id="wld_1", module_id=module_id, name="Northlands", revision="r", entity_id=entity_id
+    )
+    body = GenerationRequest(target=target, **request).model_dump_json()
     return [
-        Message(role="system", content="系统"),
-        Message(role="user", content="历史里的纯文本"),
+        Message(role="system", content="System"),
+        Message(role="user", content="A previous plain-text message."),
         Message(role="user", content=body),
     ]
 
 
-def test_framework_uses_only_offered_predicates():
-    world = Citation(kind="world", id="wld_1", label="北境", excerpt="冬季漫长。")
-    out = AuthoringOutput.model_validate_json(
-        respond(_messages(mode="edit", prompt=FRAMEWORK_PROMPT, sources=(world,), predicates=("allied_with",)), 7)
-    )
-    actions = [op.action for op in out.operations]
-    assert actions.count("update_world") == 1 and actions.count("create_entity") == 2
-    relation = next(op for op in out.operations if op.subject)
-    assert relation.predicate == "allied_with"
-    without = AuthoringOutput.model_validate_json(respond(_messages(mode="edit", prompt=FRAMEWORK_PROMPT), 7))
-    assert not any(op.subject for op in without.operations)  # 没有可用谓词就不写关系三元组
-
-
-def test_entry_and_ask_are_deterministic():
-    edit = _messages(mode="edit", prompt=ENTRY_PROMPT, kind="character")
+def test_new_character_has_a_deterministic_draft():
+    edit = _messages(mode="edit", prompt=ENTRY_PROMPT)
     assert respond(edit, 3) == respond(edit, 3)
     entry = AuthoringOutput.model_validate_json(respond(edit, 3))
-    assert entry.operations[0].action == "create_entity" and entry.operations[0].profile is not None
-    ask = AuthoringOutput.model_validate_json(respond(_messages(mode="ask", prompt="有什么？"), 3))
-    assert ask.operations == () and "还没有词条" in ask.answer
+    created = entry.operations[0]
+    assert created.action == "create_entity" and created.doc_type == "character"
+    assert created.name in created.body_markdown
+    assert "missing clue" in created.body_markdown
+
+
+def test_ask_lists_sources_and_proposes_nothing():
+    world = Citation(kind="entity", id="ent_1", label="Lighthouse", excerpt="By the sea.")
+    ask = AuthoringOutput.model_validate_json(
+        respond(_messages(mode="ask", prompt="What is here?", sources=(world,)), 3)
+    )
+    assert ask.operations == () and "Lighthouse" in ask.answer and ask.citation_ids == ("ent_1",)
+
+
+def test_target_entity_keeps_its_body():
+    prose = "The original text refers to [[Harbor]]."
+    source = Citation(kind="entity", id="ent_1", label="Lighthouse", excerpt="Type: text\nBody:\n" + prose)
+    out = AuthoringOutput.model_validate_json(
+        respond(_messages(mode="edit", prompt="Expand this.", entity_id="ent_1", sources=(source,)), 3)
+    )
+    assert out.operations[0].action == "update_entity" and out.operations[0].body_markdown.startswith(prose)
+
+
+def test_module_target_drafts_the_opening():
+    out = AuthoringOutput.model_validate_json(
+        respond(_messages(mode="edit", prompt="Opening scene", module_id="mod_1"), 3)
+    )
+    assert out.operations[0].action == "create_entity" and out.operations[0].doc_type == "text"
+    assert out.operations[0].name == "First Meeting" and out.operations[0].body_markdown
 
 
 def test_install_registers_both_authoring_purposes():
     install()
     assert TestProviderControl.responder(Purpose.authoring_chat) is respond
     assert TestProviderControl.responder(Purpose.authoring_generate) is respond
-    TestProviderControl.reset()  # 复位不清除装好的应答器
+    TestProviderControl.reset()
     assert TestProviderControl.responder(Purpose.authoring_generate) is respond

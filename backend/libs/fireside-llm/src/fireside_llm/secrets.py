@@ -1,4 +1,4 @@
-"""密钥管理（02-llm.md §4.9）：``$FIRESIDE_HOME/secrets.yaml``（0600）+ 环境变量；``mask()``；登记脱敏。"""
+"""Read credentials and register them for redaction."""
 
 from __future__ import annotations
 
@@ -19,23 +19,16 @@ logger = logging.getLogger(__name__)
 SECRETS_FILE = "secrets.yaml"
 MASK_DOTS = "····"
 
-# 提供方名 → 识别的环境变量（优先于文件）。mediagen 的提供方也登记在这里，SecretsStore 共用。
+# Recognized provider-specific environment variables take precedence over the file.
 ENV_ALIASES: dict[str, tuple[str, ...]] = {
     "anthropic": ("ANTHROPIC_API_KEY",),
     "openai": ("OPENAI_API_KEY",),
     "openrouter": ("OPENROUTER_API_KEY",),
-    "stability": ("STABILITY_API_KEY",),
-    "replicate": ("REPLICATE_API_TOKEN",),
-    "elevenlabs": ("ELEVENLABS_API_KEY",),
-    # fireside-cn-providers 插件（doubao 走通用 FIRESIDE_PROVIDER_DOUBAO_KEY，无需别名）
-    "dashscope": ("DASHSCOPE_API_KEY",),
-    "minimax": ("MINIMAX_API_KEY",),
-    "ark": ("ARK_API_KEY",),
 }
 
 
 def mask(key: str | None) -> str:
-    """``key[:3] + "····" + key[-4:]``；长度 < 8 全掩；空 → 空串。"""
+    """Mask a credential for display."""
     if not key:
         return ""
     if len(key) < 8:
@@ -48,30 +41,29 @@ def env_var_for(name: str) -> str:
 
 
 class SecretsStore:
-    """读：环境变量优先，其次 secrets.yaml 的 ``providers:`` 段。写：只写文件（0600）。
+    """Read environment credentials before the local secrets file. Save keys with mode 0600."""
 
-    每次读到的密钥都登记到 ``Redactor``，日志与错误 details 中不会出现明文（AC-LLM-07）。
-    """
+    persistent = True  # The gateway stores cache files alongside these workspace settings.
 
-    persistent = True  # ``home`` 是真实的数据目录（网关的缓存文件也放这里）
-
-    def __init__(self, home: str | Path | None = None, *, env: Mapping[str, str] | None = None) -> None:
+    def __init__(
+        self, home: str | Path | None = None, *, env: Mapping[str, str] | None = None, read_only: bool = False
+    ) -> None:
         if home is None:
             from fireside_kernel.config import fireside_home
 
             home = fireside_home()
         self.home = Path(home).expanduser()
+        self.read_only = read_only
         self.path = self.home / SECRETS_FILE
         self._env = env if env is not None else os.environ
         self._lock = threading.Lock()
 
-    # ------------------------------------------------------------ 文件
     def _read_file(self) -> dict[str, str]:
         if not self.path.exists():
             return {}
         try:
             mode = stat.S_IMODE(self.path.stat().st_mode)
-            if mode & 0o077:
+            if mode & 0o077 and not self.read_only:
                 logger.warning("secrets file %s has permissive mode %o; tightening to 0600", self.path, mode)
                 os.chmod(self.path, 0o600)
         except OSError:
@@ -90,6 +82,8 @@ class SecretsStore:
         return out
 
     def _write_file(self, providers: Mapping[str, str]) -> None:
+        if self.read_only:
+            raise PermissionError("This credentials store is read-only")
         self.home.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".yaml.tmp")
         text = yaml.safe_dump({"providers": dict(sorted(providers.items()))}, allow_unicode=True, sort_keys=True)
@@ -110,7 +104,7 @@ class SecretsStore:
         return (*ENV_ALIASES.get(name, ()), env_var_for(name))
 
     def source(self, name: str) -> str | None:
-        """``env`` | ``file`` | None。"""
+        """``env`` | ``file`` | None."""
         for var in self.env_names(name):
             if self._env.get(var):
                 return "env"
@@ -166,7 +160,7 @@ class SecretsStore:
 
 
 class InMemorySecretsStore(SecretsStore):
-    """测试 / 无文件环境用：只在内存里保存。"""
+    """Non-persistent credential store for tests."""
 
     persistent = False
 

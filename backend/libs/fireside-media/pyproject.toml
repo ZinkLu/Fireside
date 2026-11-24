@@ -1,14 +1,12 @@
 [project]
 name = "fireside-media"
 version = "0.2.0"
-description = "素材库：图片 / 音频资产、绑定槽位、画风、生成作业、描述组装"
+description = "Image and audio asset library"
 requires-python = ">=3.12"
 dependencies = [
     "fireside-ioc",
     "fireside-kernel",
     "fireside-world",
-    "fireside-llm",
-    "fireside-mediagen",
     "pydantic>=2.9.0",
 ]
 
@@ -16,8 +14,6 @@ dependencies = [
 fireside-ioc = { workspace = true }
 fireside-kernel = { workspace = true }
 fireside-world = { workspace = true }
-fireside-llm = { workspace = true }
-fireside-mediagen = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.8.17,<0.13.0"]

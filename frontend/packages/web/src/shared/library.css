@@ -1,0 +1,71 @@
+/* Shared layout for the dashboard, game library and world index. */
+.study-page .study-header { gap: var(--space-5); margin-bottom: var(--space-6); }
+.study-page .study-header h1 { margin: 0; }
+.study-page .library-intro { margin: var(--space-2) 0 0; color: var(--text-2); font: 400 15px/24px var(--font-kai); }
+.study-page .study-header .toolbar { margin: 0; align-self: center; }
+.study-page .library-search-row { margin-bottom: 28px; }
+.study-page .section-heading { align-items: baseline; margin: 0 0 var(--space-4); }
+.study-page .section-heading h2 { font: 700 20px/28px var(--font-story); letter-spacing: .04em; }
+.home-section { margin-top: 44px; }
+
+/* Align actions to the lower right of cards in the same row. */
+.module-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: var(--space-5); align-items: stretch; }
+.module-card-scope { display: flex; height: 100%; }
+.module-card-scope > .fs-module { width: 100%; }
+.module-grid .fs-module__body { flex: 1; min-width: 0; }
+.module-grid .fs-module__kicker { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.module-grid .fs-module__title { overflow-wrap: anywhere; text-wrap: balance; }
+.module-grid .fs-module__foot { flex-wrap: wrap; justify-content: flex-end; margin-top: auto; padding-top: var(--space-2); }
+.module-grid .fs-module__foot small { min-width: 0; }
+.module-card-note { display: -webkit-box; margin: 0; overflow: hidden; color: var(--text-3); font: 400 12px/18px var(--font-sans); overflow-wrap: anywhere; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+/* Game list rows */
+.game-rows { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.game-row { display: flex; align-items: center; gap: var(--space-4); margin: 0; padding: 12px var(--space-4); }
+.game-row-main { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; color: var(--text); }
+.game-row-main:hover { color: var(--text); text-decoration: none; }
+.game-row-main:hover strong { color: var(--accent-ink); }
+.game-row-main strong { flex: 0 1 auto; min-width: 0; overflow: hidden; font: 700 17px/26px var(--font-story); letter-spacing: .02em; text-overflow: ellipsis; white-space: nowrap; transition: color var(--duration-fast) var(--ease-standard); }
+.game-row-main small { flex: none; color: var(--text-3); font: 400 13px/20px var(--font-sans); white-space: nowrap; }
+.game-row.is-ended .game-row-main strong { color: var(--text-2); }
+@media (max-width: 860px) {
+  .game-row-main strong { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .game-row-main small { white-space: normal; }
+}
+
+/* Dashboard authoring links */
+.home-craft-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--space-4); }
+.home-craft-links > a { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-4); padding: 18px var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-raised); box-shadow: var(--shadow-card); color: var(--text); }
+.home-craft-links > a > :is(strong, span) { grid-column: 2; }
+.home-craft-links > a::after { content: "→"; grid-column: 3; grid-row: 1 / span 2; color: var(--text-3); font: 400 16px/1 var(--font-sans); transition: transform var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
+.home-craft-links > a:hover { border-color: var(--line-strong); color: var(--text); text-decoration: none; }
+.home-craft-links > a:hover::after { color: var(--text); transform: translateX(3px); }
+.home-craft-links svg { grid-column: 1; grid-row: 1 / span 2; width: 22px; height: 22px; color: var(--text-3); }
+.home-craft-links strong { font: 700 17px/26px var(--font-story); letter-spacing: .04em; }
+.home-craft-links span { color: var(--text-3); font: 400 14px/22px var(--font-kai); }
+
+/* World index cards */
+.library-documents { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5); }
+.library-document { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--bg-raised); }
+.library-document-content { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: var(--space-5); padding: var(--space-6); color: var(--text); }
+.library-document-content:hover { background-image: linear-gradient(var(--bg-hover), var(--bg-hover)); color: var(--text); }
+.library-document-content:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.library-cover { display: grid; place-items: center; width: 56px; height: 72px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-panel); color: var(--text-3); }
+.library-document-kind { display: block; color: var(--text-2); font-size: 12px; margin-bottom: var(--space-1); }
+.library-document-copy h3 { margin: 0; font: 700 18px/26px var(--font-sans); overflow-wrap: anywhere; }
+.library-document-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: var(--space-2); color: var(--text-2); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.library-document-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2) var(--space-3); border-top: 1px solid var(--line); margin-inline: var(--space-6); padding-block: var(--space-3); }
+.library-document-stats { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); color: var(--text-2); font-size: 12px; }
+
+@media (max-width: 1120px) { .library-documents { grid-template-columns: 1fr; } }
+@media (max-width: 760px) {
+  .study-page .study-header { align-items: flex-start; }
+  .study-page .study-header .toolbar { flex-shrink: 0; }
+  .study-page .library-intro { max-width: 32ch; }
+}
+@media (max-width: 430px) {
+  .study-page .study-header { flex-wrap: wrap; }
+  .study-page .library-search-row { margin-bottom: var(--space-5); }
+  .library-document-content { padding: var(--space-5); gap: var(--space-4); }
+  .library-document-footer { margin-inline: var(--space-5); }
+}

@@ -1,4 +1,4 @@
-"""分页游标（05-cross-cutting.md §12）。游标 = 末项 id 的 URL-safe base64。"""
+"""Opaque cursors and keyset pagination."""
 
 from __future__ import annotations
 
@@ -28,14 +28,14 @@ def decode_cursor(cursor: str | None, expected_prefix: str | None = None) -> str
         pad = "=" * (-len(cursor) % 4)
         value = base64.urlsafe_b64decode(cursor + pad).decode("utf-8")
     except Exception as exc:  # noqa: BLE001
-        raise ValidationError("游标格式不正确", {"cursor": cursor}) from exc
+        raise ValidationError("Invalid cursor", {"cursor": cursor}) from exc
     if expected_prefix and not value.startswith(expected_prefix + "_"):
-        raise ValidationError("游标与资源类型不符", {"cursor": cursor, "expected_prefix": expected_prefix})
+        raise ValidationError("Cursor resource type mismatch", {"cursor": cursor, "expected_prefix": expected_prefix})
     return value
 
 
 def paginate(items: list[T], limit: int, id_of) -> Page[T]:  # type: ignore[no-untyped-def]
-    """``items`` 已按 id 升序且多取了一条时，截断并给出下一页游标。"""
+    """Return a page and the cursor for subsequent records."""
     if len(items) > limit:
         page = items[:limit]
         return Page(items=tuple(page), next_cursor=encode_cursor(id_of(page[-1])))

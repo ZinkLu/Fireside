@@ -1,104 +1,49 @@
-"""ORM 实体：按上下文分模块，与迁移后的最终 schema 一一对应；导入本包即得到完整的 ``Base.metadata``。"""
+"""Import all mapped entities to populate the SQLAlchemy metadata."""
 
 from fireside_store.entities.access import InviteEntity, PrincipalEntity, SessionEntity
-from fireside_store.entities.agents import AgentProfileEntity, AgentTraceEntity
+from fireside_store.entities.agents import AgentTraceEntity
 from fireside_store.entities.authoring import AuthoringMessageEntity, AuthoringProposalEntity, AuthoringSessionEntity
-from fireside_store.entities.caches import DerivedCacheEntity, DistillCacheEntity, MonologueCacheEntity
-from fireside_store.entities.channel import (
-    ChannelEntity,
-    EventAudienceEntity,
-    EventEntity,
+from fireside_store.entities.games import (
+    GameEntity,
+    GameEventEntity,
+    GameKnowledgeEntity,
+    GameStateEntity,
+    SeatAgentSessionEntity,
     SeatEntity,
-    SubChannelEntity,
-    SubChannelMemberEntity,
 )
-from fireside_store.entities.curation import AnnotationEntity, ConflictEntity, FactCandidateEntity
-from fireside_store.entities.insight import ReminderData, ReminderEntity
-from fireside_store.entities.llm import EmbeddingCacheEntity, LlmUsageEntity
-from fireside_store.entities.media import (
-    MediaAssetData,
-    MediaAssetEntity,
-    MediaBindingEntity,
-    MediaBindingKnowledgeEntity,
-    MediaGenerationEntity,
-    MediaStylePresetEntity,
-    MediaVoiceLineEntity,
-    MediaVoiceProfileEntity,
-)
-from fireside_store.entities.publication import WorkEntity, WorkVersionEntity
-from fireside_store.entities.rehearsal import ActRecordEntity, AdvanceTaskEntity, RunEntity
+from fireside_store.entities.llm import LlmUsageEntity
+from fireside_store.entities.media import MediaAssetData, MediaAssetEntity
+from fireside_store.entities.modules import ModuleEntity, ModuleVersionEntity
+from fireside_store.entities.rules import RuleEntity, RuleSnapshotEntity
 from fireside_store.entities.settings import SampleInstallEntity, SettingEntity
-from fireside_store.entities.theme import StoryThemeEntity, ThemeTemplateEntity
-from fireside_store.entities.timeline import ActEntity, BranchEntity, TimelineEntity
-from fireside_store.entities.transfer import ExportEntity, ImportChunkEntity, ImportEntity, ImportItemEntity
-from fireside_store.entities.world import (
-    CharacterProfileEntity,
-    EntityEntity,
-    FactEntity,
-    FactKnowledgeEntity,
-    FactReferenceEntity,
-    FactTerminationEntity,
-    PurgeWorldEntity,
-    WorldEntity,
-)
+from fireside_store.entities.world import DocumentBodyUpdateEntity, EntityEntity, WorldEntity
 from fireside_store.orm.base import Base
 
 __all__ = [
+    "AgentTraceEntity",
     "AuthoringMessageEntity",
     "AuthoringProposalEntity",
     "AuthoringSessionEntity",
-    "ActEntity",
-    "ActRecordEntity",
-    "AdvanceTaskEntity",
-    "AgentProfileEntity",
-    "AgentTraceEntity",
-    "AnnotationEntity",
     "Base",
-    "BranchEntity",
-    "ChannelEntity",
-    "CharacterProfileEntity",
-    "ConflictEntity",
-    "DerivedCacheEntity",
-    "DistillCacheEntity",
-    "EmbeddingCacheEntity",
+    "DocumentBodyUpdateEntity",
     "EntityEntity",
-    "EventAudienceEntity",
-    "EventEntity",
-    "ExportEntity",
-    "FactCandidateEntity",
-    "FactEntity",
-    "FactKnowledgeEntity",
-    "FactReferenceEntity",
-    "FactTerminationEntity",
-    "ImportChunkEntity",
-    "ImportEntity",
-    "ImportItemEntity",
+    "GameEntity",
+    "GameEventEntity",
+    "GameKnowledgeEntity",
+    "GameStateEntity",
     "InviteEntity",
     "LlmUsageEntity",
     "MediaAssetData",
     "MediaAssetEntity",
-    "MediaBindingEntity",
-    "MediaBindingKnowledgeEntity",
-    "MediaGenerationEntity",
-    "MediaStylePresetEntity",
-    "MediaVoiceLineEntity",
-    "MediaVoiceProfileEntity",
-    "MonologueCacheEntity",
+    "ModuleEntity",
+    "ModuleVersionEntity",
     "PrincipalEntity",
-    "PurgeWorldEntity",
-    "ReminderData",
-    "ReminderEntity",
-    "RunEntity",
+    "RuleEntity",
+    "RuleSnapshotEntity",
     "SampleInstallEntity",
     "SeatEntity",
+    "SeatAgentSessionEntity",
     "SessionEntity",
     "SettingEntity",
-    "SubChannelEntity",
-    "SubChannelMemberEntity",
-    "StoryThemeEntity",
-    "ThemeTemplateEntity",
-    "TimelineEntity",
     "WorldEntity",
-    "WorkEntity",
-    "WorkVersionEntity",
 ]

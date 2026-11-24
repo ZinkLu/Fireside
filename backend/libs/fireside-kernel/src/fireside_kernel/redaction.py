@@ -1,14 +1,8 @@
-"""密钥脱敏（10-backend/01-kernel.md §4.9，AC-LLM-07）。
-
-本包**不配置**任何 logging handler：日志由应用入口自行配置。这里只提供一个可选的
-``RedactingFilter``，入口可以把它挂到自己的 handler 上，让已登记的密钥字面值在输出前被替换为 ``••••``。
-"""
+"""Redact registered secrets from logs and error details."""
 
 from __future__ import annotations
 
-import logging
 import threading
-from typing import override
 
 MASK = "••••"
 
@@ -43,18 +37,3 @@ class Redactor:
         if isinstance(value, (list, tuple)):
             return type(value)(cls.redact_obj(v) for v in value)
         return value
-
-
-class RedactingFilter(logging.Filter):
-    """把格式化后的消息中已登记的密钥替换掉。挂在 handler 上使用。"""
-
-    @override
-    def filter(self, record: logging.LogRecord) -> bool:
-        try:
-            msg = record.getMessage()
-        except Exception:  # noqa: BLE001
-            return True
-        red = Redactor.redact(msg)
-        if red != msg:
-            record.msg, record.args = red, None
-        return True

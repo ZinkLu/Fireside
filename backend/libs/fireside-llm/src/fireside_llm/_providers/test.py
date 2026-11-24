@@ -1,18 +1,10 @@
-"""离线、确定性的 ``test`` 提供方（02-llm.md §4.8）。
-
-- 无 schema：按用途从内置脚本中选一条，索引 = ``sha256(消息全文) % len``；
-- 有 schema：schema 驱动的通用生成器产出合法实例，字符串字段按字段名取脚本文本（同样由哈希决定）；
-- 回放模式优先（按 ``(purpose, seat_id, run 内序号)`` 查表），找不到回退到脚本；
-- 故障注入见 ``fireside_llm.testing.TestProviderControl``；
-- 用量按字符估算，价格 0。
-"""
+"""Deterministic offline model responses and fault injection."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import logging
-import math
 import time
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -22,7 +14,7 @@ from typing import Any
 
 from fireside_kernel.errors import DomainError, ErrorCode
 
-from fireside_llm._providers.base import CompletionRequest, CompletionResult, EmbeddingResult
+from fireside_llm._providers.base import CompletionRequest, CompletionResult
 from fireside_llm.errors import ProviderRejected, ProviderTransient, ProviderUnavailable
 from fireside_llm.models.spec import Availability, ModelSpec
 from fireside_llm.models.tokens import estimate_messages_tokens, estimate_tokens
@@ -31,20 +23,14 @@ from fireside_llm.testing import TestProviderControl
 
 logger = logging.getLogger(__name__)
 
-INVALID_OUTPUT = "（这不是 JSON）{"
-EMBED_DIM = 32
+INVALID_OUTPUT = "(invalid JSON){"
 
 _FIELD_POOLS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("speech", "line", "dialog", "utter", "say", "quote"), "speech"),
     (("action", "gesture", "behavior", "behaviour"), "action"),
-    (("narrat", "scene", "description", "describe"), "@narrator"),
-    (("summary", "recap", "synopsis"), "@summary"),
-    (("instruct", "direction", "guidance", "note_to"), "@director_instruct"),
-    (("monologue", "thought", "inner", "belief"), "@monologue"),
+    (("narrat", "scene", "description", "describe"), "@gm_turn"),
     (("reason", "rationale", "explanation", "why", "evidence"), "reason"),
     (("title", "name", "label", "headline"), "title"),
-    (("statement", "fact", "claim"), "statement"),
-    (("prompt",), "@media_prompt"),
     (("text", "content", "body", "output", "result", "prose", "message"), "@self"),
 )
 
@@ -100,7 +86,7 @@ class TestAdapter:
                 "purpose": purpose,
                 "model": req.spec.id,
                 "seat_id": req.ctx.seat_id,
-                "run_id": req.ctx.run_id,
+                "game_id": req.ctx.game_id,
                 "repair": req.repair,
                 "schema": req.schema_name,
             }
@@ -109,7 +95,7 @@ class TestAdapter:
         if latency:
             time.sleep(latency / 1000)
         if cancel:
-            raise DomainError(ErrorCode.E_CANCELLED, "调用已取消（测试注入）", {"call": n})
+            raise DomainError(ErrorCode.E_CANCELLED, "Call cancelled by the test provider", {"call": n})
         if fail_code:
             self._raise(fail_code, n)
         tokens_in = estimate_messages_tokens(req.messages)
@@ -139,7 +125,7 @@ class TestAdapter:
 
     def _output(self, req: CompletionRequest) -> str:
         purpose = req.purpose.value
-        hit, replayed = TestProviderControl.replay_lookup(purpose, req.ctx.seat_id, req.ctx.run_id)
+        hit, replayed = TestProviderControl.replay_lookup(purpose, req.ctx.seat_id, req.ctx.game_id)
         if hit:
             text = replayed if isinstance(replayed, str) else json.dumps(replayed, ensure_ascii=False)
             logger.debug("test provider replay hit for %s", purpose)
@@ -154,16 +140,6 @@ class TestAdapter:
         instance = generate_instance(req.output_model, lambda field, i: _field_text(purpose, seed, field, i))
         return instance.model_dump_json(by_alias=True)
 
-    def embed(self, spec: ModelSpec, texts: Sequence[str], *, timeout_s: float) -> EmbeddingResult:
-        TestProviderControl.check_allowed()
-        fail, latency = TestProviderControl._next_embed()
-        if latency:
-            time.sleep(latency / 1000)
-        if fail:
-            self._raise(fail, -1)
-        vectors = [embed_vector(t) for t in texts]
-        return EmbeddingResult(vectors=vectors, tokens_in=sum(estimate_tokens(t) for t in texts))
-
     def ping(self) -> Availability:
         return Availability(ok=True, latency_ms=0, detail="ok", checked_at=datetime.now(UTC))
 
@@ -172,16 +148,3 @@ class TestAdapter:
 
     def close(self) -> None:
         return None
-
-
-def embed_vector(text: str, dim: int = EMBED_DIM) -> list[float]:
-    """确定性单位向量：sha256 展开。"""
-    out: list[float] = []
-    counter = 0
-    while len(out) < dim:
-        block = hashlib.sha256(f"{counter}:{text}".encode()).digest()
-        out.extend((b - 127.5) / 127.5 for b in block)
-        counter += 1
-    vec = out[:dim]
-    norm = math.sqrt(sum(v * v for v in vec)) or 1.0
-    return [v / norm for v in vec]

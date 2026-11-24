@@ -1,16 +1,15 @@
-"""OpenAI 适配器（httpx；补全走 pydantic-ai，这里只做 ping / list_models / embed）。OpenAI 兼容端点继承它。"""
+"""Probe OpenAI-compatible endpoints."""
 
 from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
 import httpx
 
-from fireside_llm._providers.base import EmbeddingResult, KeyFn
+from fireside_llm._providers.base import KeyFn
 from fireside_llm.config import ProviderEndpoint
 from fireside_llm.errors import ProviderFailure, ProviderRejected, ProviderUnavailable
 from fireside_llm.http import guarded, make_client, raise_for_status
@@ -48,21 +47,7 @@ class OpenAIAdapter:
         return {"authorization": f"Bearer {key}", "content-type": "application/json"}
 
     def _url(self, path: str) -> str:
-        return path.lstrip("/")  # 相对 base_url（base_url 已含 /v1）
-
-    def embed(self, spec: ModelSpec, texts: Sequence[str], *, timeout_s: float) -> EmbeddingResult:
-        headers = self._headers()
-        body = {"model": spec.api_model, "input": list(texts)}
-        resp = guarded(
-            self.name, lambda: self.client.post(self._url("/embeddings"), json=body, headers=headers, timeout=timeout_s)
-        )
-        raise_for_status(resp, self.name)
-        data = resp.json()
-        items = sorted(data.get("data", []), key=lambda d: d.get("index", 0))
-        usage = data.get("usage") or {}
-        return EmbeddingResult(
-            vectors=[list(map(float, d["embedding"])) for d in items], tokens_in=int(usage.get("prompt_tokens", 0))
-        )
+        return path.lstrip("/")  # The base URL already includes /v1.
 
     def _get_models(self) -> list[dict[str, Any]]:
         headers = self._headers()

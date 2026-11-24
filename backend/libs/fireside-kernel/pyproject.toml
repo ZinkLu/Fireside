@@ -1,7 +1,7 @@
 [project]
 name = "fireside-kernel"
 version = "0.2.0"
-description = "共享内核：标识符、时钟、错误、领域事件、文本工具、金额、配置（Dynaconf + YAML + Pydantic）"
+description = "Identifiers, errors, events, clocks and configuration"
 requires-python = ">=3.12"
 dependencies = [
     "dynaconf>=3.2.6",

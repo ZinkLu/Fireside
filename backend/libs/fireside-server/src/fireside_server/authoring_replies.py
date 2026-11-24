@@ -1,16 +1,4 @@
-"""创作助手回复：后台任务与断线恢复（21-authoring.md，30-contracts/02-realtime.md §创作助手回复）。
-
-回复由浏览器经实时连接发起（``authoring.send``），但在服务端后台任务里跑：连接断开不会打断它，只有显式
-``authoring.cancel`` 或进程退出才会停。
-
-- 进度帧发到 ``("authoring", session_id)`` 话题：``reply.status`` / ``reply.complete`` / ``reply.error`` 进续传缓冲；
-  ``reply.answer``（累计正文，变化很频繁）只推给在线订阅者，断线后由订阅时的 ``reply.snapshot`` 补齐；
-- 最近的回复状态留在内存，保留 ``server.realtime.ring_ttl_s``，供重读（``GET /authoring/sessions/{id}`` 的
-  ``latest_reply``）与订阅快照使用；
-- 同一个 ``reply_id`` 再发只回确认，不会再生成一次；同一段对话同时只跑一条回复。
-
-进程重启后内存状态丢失：客户端重读时既没有在跑的回复、也没有已存的消息，即判定为中断。
-"""
+"""Stream and retain authoring replies across client reconnects."""
 
 from __future__ import annotations
 
@@ -21,14 +9,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
-from fireside_agents.outputs import parse_partial
+from fireside_agents.drafts import parse_partial
 from fireside_authoring.domain.model import AuthoringMode, MessageResult
 from fireside_kernel.errors import DomainError, ErrorCode, PreconditionFailed, ValidationError
 from fireside_kernel.ids import AuthoringSessionId, EntityId
 from fireside_store import close_current_session, transaction_scope
 from pydantic import BaseModel, Field, TypeAdapter
 
-from fireside_server.broadcaster import AUTHOR_ONLY, Broadcaster, Topic
+from fireside_server.broadcaster import OWNER_ONLY, Broadcaster, Topic
 
 if TYPE_CHECKING:
     from fireside_server.container import Container
@@ -37,7 +25,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 ReplyStatus = Literal["running", "succeeded", "failed", "cancelled"]
-#: 回复 id 由客户端生成（重发同一条时不变），服务端据此去重。
+#: Clients reuse the same reply ID when retrying an authoring message.
 REPLY_ID_PATTERN = r"^[A-Za-z0-9_-]{8,64}$"
 
 
@@ -50,7 +38,6 @@ class AuthoringMessageIn(SearchIn):
     content: str = Field(min_length=1, max_length=20000)
     mode: AuthoringMode = "edit"
     entity_id: EntityId | None = None
-    context_entity_id: EntityId | None = None
     selected_text: str = Field(default="", max_length=2000)
 
 
@@ -60,15 +47,15 @@ class ReplyError(BaseModel):
 
 
 class ReplyState(BaseModel):
-    """一条后台回复此刻的状态。只在内存里，保留约十分钟；进程重启后没有。"""
+    """Snapshot of a reply in progress or its terminal outcome."""
 
     reply_id: str
     status: ReplyStatus
-    content: str = Field(description="这次发出的内容；成功后才与回复一起写入对话")
+    content: str = Field(description="User message saved with a successful reply")
     status_message: str = ""
-    answer: str = Field(default="", description="已生成的正文（累计快照）")
+    answer: str = Field(default="", description="Accumulated reply text")
     error: ReplyError | None = None
-    result: MessageResult | None = Field(default=None, description="成功时写入的这一轮对话")
+    result: MessageResult | None = Field(default=None, description="Completed conversation turn")
     started_at: datetime
     ended_at: datetime | None = None
 
@@ -105,12 +92,12 @@ class _Reply:
         )
 
 
-#: (帧名, payload, 是否进续传缓冲)
+#: Frame name, payload and whether to retain it for resumption.
 Emit = Callable[[str, dict[str, Any], bool], None]
 
 
 class ReplyStream:
-    """原生模型增量只投影 answer 字段；提案必须完整验证并落库才交给浏览器。"""
+    """Accumulate the reply and publish updates to its subscribers."""
 
     def __init__(self, emit: Emit) -> None:
         self.emit = emit
@@ -135,7 +122,7 @@ def _ts() -> str:
 
 
 class ReplyRegistry:
-    """进程内的回复登记表；所有方法都在事件循环线程上调用。"""
+    """Track replies by client key until the reconnect window expires."""
 
     def __init__(self, broadcaster: Broadcaster, *, keep_s: float) -> None:
         self.broadcaster, self.keep_s = broadcaster, keep_s
@@ -148,7 +135,7 @@ class ReplyRegistry:
                 del self._replies[reply_id]
 
     def latest(self, session_id: AuthoringSessionId) -> ReplyState | None:
-        """这段对话最近一次后台回复（登记顺序最后的那条）。"""
+        """Get the latest observable state of a reply."""
         self._prune()
         found = [r for r in self._replies.values() if r.session_id == session_id]
         return found[-1].state() if found else None
@@ -156,17 +143,17 @@ class ReplyRegistry:
     def start(
         self, c: Container, reply_id: str, session_id: AuthoringSessionId, body: AuthoringMessageIn
     ) -> ReplyState:
-        """登记并在后台开始生成；同一个 ``reply_id`` 已登记过就原样返回（不再生成）。"""
+        """Start or reattach to the requested reply."""
         self._prune()
         existing = self._replies.get(reply_id)
         if existing is not None:
             if existing.session_id != session_id:
-                raise ValidationError("这个回复编号已用于另一段对话", {"reply_id": reply_id})
+                raise ValidationError("Reply ID belongs to a different session", {"reply_id": reply_id})
             logger.info("authoring reply resent reply=%s status=%s", reply_id, existing.status)
             return existing.state()
         if any(r.session_id == session_id and r.status == "running" for r in self._replies.values()):
             raise PreconditionFailed(
-                ErrorCode.E_AUTHORING_CONFLICT, "上一条回复还在生成，请稍候", {"session_id": session_id}
+                ErrorCode.E_AUTHORING_CONFLICT, "A reply is already in progress", {"session_id": session_id}
             )
         reply = _Reply(reply_id=reply_id, session_id=session_id, content=body.content, started_at=datetime.now(UTC))
         self._replies[reply_id] = reply
@@ -184,23 +171,28 @@ class ReplyRegistry:
         return reply.state()
 
     def cancel(self, reply_id: str) -> bool:
-        """显式停止；断开连接从不调用它。已结束的回复返回 False。"""
+        """Cancel the running reply."""
         reply = self._replies.get(reply_id)
         if reply is None or reply.status != "running" or reply.handle is None or reply.handle.task is None:
             return False
         reply.handle.task.cancel()
+        # Cancellation may arrive before _run starts, so the task callback must publish a terminal state.
+        reply.handle.task.add_done_callback(lambda _task: self._stopped_if_running(reply))
         logger.info("authoring reply cancel requested reply=%s", reply_id)
         return True
+
+    def _stopped_if_running(self, reply: _Reply) -> None:
+        if reply.status == "running":
+            self._finish(reply, "cancelled", error=ReplyError(code=ErrorCode.E_CANCELLED, detail="Generation stopped"))
 
     def owns(self, reply_id: str) -> AuthoringSessionId | None:
         reply = self._replies.get(reply_id)
         return reply.session_id if reply else None
 
-    # -------------------------------------------------------------- 执行
     def _emit(self, reply: _Reply, name: str, payload: dict[str, Any] | None, *, durable: bool = True) -> None:
         topic: Topic = ("authoring", reply.session_id)
         data = {"ts": _ts(), "session_id": reply.session_id, "reply_id": reply.reply_id, "payload": payload}
-        self.broadcaster.emit(topic, name, data, AUTHOR_ONLY, durable=durable)
+        self.broadcaster.emit(topic, name, data, OWNER_ONLY, durable=durable)
 
     def _finish(
         self,
@@ -235,14 +227,13 @@ class ReplyRegistry:
                 content=body.content,
                 mode=body.mode,
                 entity_id=body.entity_id,
-                context_entity_id=body.context_entity_id,
                 selected_text=body.selected_text,
                 web_search=body.web_search,
                 search_query=body.search_query,
                 on_output=stream.output,
                 on_status=stream.status,
             )
-            stream.status("正在保存回复…")
+            stream.status("Saving reply")
             async with transaction_scope():
                 result = await svc.save_reply(prepared)
             self._finish(reply, "succeeded", result=result)
@@ -250,14 +241,18 @@ class ReplyRegistry:
             self._finish(reply, "failed", error=ReplyError(code=exc.code, detail=exc.message))
         except TimeoutError:
             self._finish(
-                reply, "failed", error=ReplyError(code=ErrorCode.E_PROVIDER_UNAVAILABLE, detail="回复超时，请重试")
+                reply,
+                "failed",
+                error=ReplyError(code=ErrorCode.E_PROVIDER_UNAVAILABLE, detail="Reply timed out. Retry the request."),
             )
         except asyncio.CancelledError:
-            self._finish(reply, "cancelled", error=ReplyError(code=ErrorCode.E_CANCELLED, detail="已停止生成"))
+            self._finish(reply, "cancelled", error=ReplyError(code=ErrorCode.E_CANCELLED, detail="Generation stopped"))
             raise
-        except Exception:  # noqa: BLE001 - 后台任务只能用帧报告失败，不泄漏内部异常。
+        except Exception:  # noqa: BLE001 - Report failure through a frame without exposing internal errors.
             logger.exception("authoring reply failed reply=%s session=%s", reply.reply_id, reply.session_id)
-            self._finish(reply, "failed", error=ReplyError(code=ErrorCode.E_INTERNAL, detail="回复生成失败，请重试"))
+            self._finish(
+                reply, "failed", error=ReplyError(code=ErrorCode.E_INTERNAL, detail="Reply failed. Retry the request.")
+            )
         finally:
             await close_current_session()
 

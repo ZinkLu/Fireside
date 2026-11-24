@@ -6,21 +6,21 @@ import { useNotify } from "./notice";
 export type SaveState = "idle" | "saving" | "saved" | "error";
 
 export interface AutoSaveOptions<D> {
-  /** 保存成功（或失败）后失效的查询键，让服务端的值回流。 */
+  /** Invalidate these query keys after a save to refresh the server value. */
   invalidate?: QueryKey[];
-  /** 不合法的草稿只留在界面上（字段自己显示错误），不发请求。 */
+  /** Keep invalid drafts local so fields can display their errors. */
   valid?: (draft: D) => boolean;
-  /** 打字停顿多久后保存（毫秒）。 */
+  /** Debounce interval in milliseconds. */
   delay?: number;
 }
 
 export interface AutoSave<D> {
   value: D;
-  /** 连续输入：先改草稿，停顿或离开输入区后再保存。 */
+  /** Update the draft on each keystroke and save after a pause or blur. */
   edit: (next: D) => void;
-  /** 开关、选项等一次性选择：立刻保存。 */
+  /** Save discrete choices immediately. */
   commit: (next: D) => void;
-  /** 有未保存的改动就马上保存（离开输入区时调用）。 */
+  /** Flush unsaved changes when the input loses focus. */
   flush: () => void;
   state: SaveState;
 }
@@ -35,11 +35,7 @@ interface Run<D> {
   timer: ReturnType<typeof setTimeout> | null;
 }
 
-/**
- * 设置表单的自动保存：草稿取自 source；改动按顺序逐个保存，不并发、不乱序。
- * 有未保存或保存中的改动时不拿服务端刷新覆盖草稿，免得吞掉正在输入的内容；保存失败退回服务端的值。
- * source 须是稳定引用（查询结果本身，或 useMemo 过的派生草稿），否则每次渲染都会被当成新值。
- */
+/** Save drafts sequentially. Preserve local edits during a refetch, restore the server value on failure, and pass a stable source reference. */
 export function useAutoSave<D>(source: D, save: (draft: D) => Promise<unknown>, { invalidate = [], valid, delay = 800 }: AutoSaveOptions<D> = {}): AutoSave<D> {
   const qc = useQueryClient();
   const notify = useNotify();
@@ -122,7 +118,7 @@ export function useAutoSave<D>(source: D, save: (draft: D) => Promise<unknown>, 
     flush();
   }, [flush]);
 
-  // 离开页面或切走分区时，把还在等停顿的改动存掉。
+  // Flush a pending change before navigating away.
   useEffect(() => {
     const r = run.current;
     return () => { if (r.timer) flush(); };
@@ -131,6 +127,4 @@ export function useAutoSave<D>(source: D, save: (draft: D) => Promise<unknown>, 
   return { value, edit, commit, flush, state };
 }
 
-/** 一个分区里有几份各自保存的数据时，合成一个状态显示。 */
-export const mergeSaveStates = (...states: SaveState[]): SaveState =>
-  states.includes("saving") ? "saving" : states.includes("error") ? "error" : states.includes("saved") ? "saved" : "idle";
+/** Combine the save status of independently edited sections. */

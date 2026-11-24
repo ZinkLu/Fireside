@@ -1,0 +1,16 @@
+/* One property per row. Reveal its input outline on hover or focus. */
+.fs-props { display: grid; }
+.fs-props__row { display: grid; grid-template-columns: minmax(96px, 128px) minmax(0, 1fr) var(--size-control-sm); align-items: center; min-height: var(--size-control-md); column-gap: var(--space-2); }
+.fs-props__name { min-width: 0; color: var(--text-3); font: var(--type-body); }
+.fs-props__label { display: block; padding-inline: var(--space-2); }
+.fs-props__value { min-width: 0; color: var(--text); font: var(--type-body); }
+.fs-props__actions { display: inline-grid; place-items: center; opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
+.fs-props__row:hover .fs-props__actions, .fs-props__row:focus-within .fs-props__actions { opacity: 1; }
+.fs-props__actions .fs-btn--icon { color: var(--text-3); }
+
+.fs-props .fs-input { min-height: var(--size-control-sm); padding: var(--space-1) var(--space-2); border-color: transparent; background: transparent; box-shadow: none; font: var(--type-body); }
+.fs-props .fs-input:hover:not(:disabled) { border-color: transparent; background: var(--bg-hover); }
+.fs-props .fs-input:focus, .fs-props .fs-input:focus-visible, .fs-props .fs-select[aria-expanded="true"] { border-color: var(--focus); background: var(--bg-field); box-shadow: inset 0 0 0 1px var(--focus); }
+.fs-props__name .fs-input { color: var(--text-3); }
+.fs-props .fs-select-wrap, .fs-props .fs-select { width: auto; }
+.fs-props .fs-check { min-height: var(--size-control-sm); padding-inline: var(--space-2); }

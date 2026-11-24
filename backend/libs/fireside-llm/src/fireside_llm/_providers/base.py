@@ -1,8 +1,8 @@
-"""适配器协议与请求 / 结果值对象。"""
+"""Provider discovery and availability contracts."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -27,7 +27,8 @@ class CompletionRequest:
     json_schema: dict[str, Any] | None = None
     schema_name: str | None = None
     output_model: type[BaseModel] | None = None
-    native_schema: bool = False  # True → 用提供方原生结构化能力；False → 提示词里已附 schema
+    # Use native structured output when supported. Otherwise the prompt contains the schema.
+    native_schema: bool = False
     attempt: int = 0
     repair: bool = False
 
@@ -41,27 +42,13 @@ class CompletionResult:
     finish_reason: str | None = None
 
 
-@dataclass(frozen=True, kw_only=True)
-class EmbeddingResult:
-    vectors: list[list[float]]
-    tokens_in: int = 0
-
-
 class ProviderAdapter(Protocol):
-    """可用性探测、模型发现与嵌入。文本补全走 pydantic-ai（``fireside_llm._pai``，D-053）。"""
+    """Probe availability and list models supplied by an endpoint."""
 
     name: str
-
-    def embed(self, spec: ModelSpec, texts: Sequence[str], *, timeout_s: float) -> EmbeddingResult: ...
 
     def ping(self) -> Availability: ...
 
     def list_models(self) -> list[ModelSpec]: ...
 
     def close(self) -> None: ...
-
-
-def split_system(messages: Sequence[Message]) -> tuple[str, list[Message]]:
-    system = "\n\n".join(m.content for m in messages if m.role == "system")
-    rest = [m for m in messages if m.role != "system"]
-    return system, rest

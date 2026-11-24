@@ -1,174 +1,260 @@
-"""实体与角色档案（03-world.md §4.5）：名字在活跃实体间唯一；归档不删行。"""
+"""Document metadata, folder-scoped naming, entityId links and explicit public summaries."""
 
 from __future__ import annotations
 
-import logging
-from dataclasses import replace
-from typing import Any
+import hashlib
+import json
+from collections.abc import Sequence
+from dataclasses import asdict, replace
+from typing import TYPE_CHECKING
 
+from fireside_docs.domain.document import bind_document_links, rename_document_links
+from fireside_docs.domain.wiki_grammar import attribute_targets, rename_attribute_links
 from fireside_ioc import BaseService
-from fireside_kernel.clock import Clock
-from fireside_kernel.errors import NotFound, ValidationError
+from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
 from fireside_kernel.ids import EntityId, WorldId, new_entity_id
-from fireside_kernel.text import find_mentions, normalize_name
+from fireside_kernel.text import normalize_name
+from pydantic import JsonValue
 
-from fireside_world.domain.model import CharacterProfile, Entity, EntityKind, ProfilePatch
-from fireside_world.domain.ports import EntityRepository, WorldRepository
+from fireside_world.application.references import WorldReferenceService, build_link_catalog, validate_names
+from fireside_world.domain.doc_schemas import DocumentTypeSchema, RuleDocumentSchema, base_world_schema
+from fireside_world.domain.model import Entity, TreeNode
+from fireside_world.domain.modules import document_paths
+from fireside_world.domain.ports import EntityRepository, ModuleRepository, WorldRepository
+from fireside_world.domain.rules import RuleSnapshotRepository
 
-logger = logging.getLogger(__name__)
+if TYPE_CHECKING:
+    from fireside_world.application.bodies import WorldBodyService
 
 
-def _build_profile(entity_id: EntityId, patch: ProfilePatch, base: CharacterProfile | None = None) -> CharacterProfile:
-    cur = base or CharacterProfile(entity_id=entity_id)
-    changes = {k: v for k, v in vars(patch).items() if v is not None}
-    return replace(cur, **changes)
-
-
-class NameTable:
-    """``MentionIndex``：全部实体（含归档）的 name ∪ aliases → entity_id；零 LLM 最长匹配。"""
-
-    def __init__(self, entities: list[Entity], *, min_len: int = 2) -> None:
-        self.lexicon: dict[str, EntityId] = {}
-        self.min_len = min_len
-        for e in entities:
-            for s in (e.name, *e.aliases):
-                if s and len(s) >= min_len:
-                    self.lexicon.setdefault(s, e.id)
-
-    def find(self, text: str) -> set[EntityId]:
-        return {m.entity_id for m in find_mentions(text, self.lexicon, min_len=self.min_len)}
+def entity_fingerprint(entity: Entity) -> str:
+    return hashlib.sha256(json.dumps(asdict(entity), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
 class EntityService(BaseService):
-    """实体与角色档案的用例。"""
-
     worlds: WorldRepository
     entities: EntityRepository
-    clock: Clock
+    modules: ModuleRepository
+    rule_snapshots: RuleSnapshotRepository
+    bodies: WorldBodyService
+    references: WorldReferenceService
+
+    async def document_schema(self, world_id: WorldId) -> RuleDocumentSchema:
+        world = await self.worlds.get(world_id)
+        if world is None:
+            raise NotFound("world", world_id)
+        if world.kind == "rule":
+            return base_world_schema()
+        module = await self.modules.by_world(world_id) if world.kind == "module" else None
+        return await self.rule_snapshots.document_schema(module.rules if module else world.rules)
 
     async def get_entity(self, entity_id: EntityId) -> Entity:
-        e = await self.entities.get(entity_id)
-        if e is None:
-            raise NotFound("entity", entity_id)
-        return e
+        entity = await self.entities.get(entity_id)
+        if entity is None:
+            raise NotFound("document", entity_id)
+        return entity
 
     async def list_entities(
-        self,
-        world_id: WorldId,
-        *,
-        kind: EntityKind | None = None,
-        q: str | None = None,
-        include_archived: bool = False,
+        self, world_id: WorldId, *, doc_type: str | None = None, q: str | None = None
     ) -> list[Entity]:
-        items = list(await self.entities.list(world_id, kind=kind, include_archived=include_archived))
-        if q:
-            nq = normalize_name(q)
-            items = [
-                e for e in items if nq in normalize_name(e.name) or any(nq in normalize_name(a) for a in e.aliases)
-            ]
-        return items
+        query = normalize_name(q or "")
+        return [
+            e
+            for e in await self.entities.list(world_id)
+            if (not doc_type or e.doc_type == doc_type)
+            and any(query in normalize_name(name) for name in (e.name, *e.aliases))
+        ]
 
-    async def _check_names(self, world_id: WorldId, names: list[str], exclude: str | None) -> None:
-        wanted = {normalize_name(n): n for n in names if n.strip()}
-        if len(wanted) != len([n for n in names if n.strip()]):
-            raise ValidationError("名字与别名不能重复", {"names": names})
-        for other in await self.entities.list(world_id):
-            if other.id == exclude or other.status != "active":
-                continue
-            for surface in (other.name, *other.aliases):
-                if normalize_name(surface) in wanted:
-                    raise ValidationError(
-                        f"名字「{surface}」已被另一个实体使用", {"conflict_entity_id": other.id, "name": surface}
-                    )
+    async def _validate(
+        self, entity: Entity, *, tree: tuple[TreeNode, ...] = (), parent_id: str | None = None
+    ) -> DocumentTypeSchema:
+        validate_names(entity, await self.entities.list(entity.container_id), tree=tree, parent_id=parent_id)
+        definition = (await self.document_schema(entity.container_id)).doc_type(entity.doc_type)
+        if definition is None and entity.source:
+            original = await self.worlds.source_document(entity.source.snapshot_id, entity.source.document_id)
+            if original and original.doc_type == entity.doc_type:
+                return DocumentTypeSchema(key=entity.doc_type, label=entity.doc_type)
+        if definition is None:
+            raise ValidationError("Unknown document type", {"doc_type": entity.doc_type})
+        return definition
 
     async def create_entity(
         self,
         world_id: WorldId,
         *,
-        kind: EntityKind,
         name: str,
-        aliases: list[str] | tuple[str, ...] = (),
+        doc_type: str = "text",
+        aliases: tuple[str, ...] | list[str] = (),
         summary: str = "",
-        attributes: dict[str, Any] | None = None,
-        profile: ProfilePatch | None = None,
+        attributes: dict[str, JsonValue] | None = None,
+        avatar_ref: str | None = None,
+        body_markdown: str | None = None,
+        parent_id: str | None = None,
+        resolve_links: bool = True,
     ) -> Entity:
-        if await self.worlds.get(world_id) is None:
+        world = await self.worlds.get(world_id)
+        if world is None:
             raise NotFound("world", world_id)
-        if not name.strip():
-            raise ValidationError("实体需要一个名字")
-        aliases = tuple(a.strip() for a in aliases if a and a.strip())
-        await self._check_names(world_id, [name.strip(), *aliases], exclude=None)
-        eid = new_entity_id()
-        prof = None
-        if kind == "character":
-            prof = _build_profile(eid, profile or ProfilePatch())
-        elif profile is not None and not profile.is_empty():
-            raise ValidationError("只有人物可以有档案", {"kind": kind})
-        now = self.clock.now()
-        e = Entity(
-            id=eid,
-            world_id=world_id,
-            kind=kind,
+        if parent_id is not None and not any(n.kind == "folder" and n.id == parent_id for n in world.file_tree):
+            raise ValidationError("Unknown parent folder", {"parent_id": parent_id})
+
+        entity = Entity(
+            id=new_entity_id(),
+            container_id=world_id,
             name=name.strip(),
-            aliases=aliases,
+            doc_type=doc_type,
+            aliases=tuple(a.strip() for a in aliases),
             summary=summary,
             attributes=dict(attributes or {}),
-            profile=prof,
-            created_at=now,
-            updated_at=now,
+            avatar_ref=avatar_ref,
         )
-        await self.entities.add(e)
-        logger.info("entity created id=%s world=%s kind=%s name=%r", e.id, world_id, kind, e.name)
-        return e
+        definition = await self._validate(entity, tree=world.file_tree, parent_id=parent_id)
+        defaults = {prop.key: prop.default_value() for prop in definition.properties if prop.default.strip()}
+        entity = replace(entity, attributes=defaults | entity.attributes)
+        if body_markdown is None:
+            body_markdown = definition.body_template
+
+        await self.entities.add(entity)
+        updated_tree = (*world.file_tree, TreeNode(id=entity.id, kind="file", parent_id=parent_id))
+        await self.worlds.save(replace(world, file_tree=updated_tree))
+        edit = await self.bodies.replace(entity, body_markdown, resolve_links=resolve_links, bind_links=True)
+        if resolve_links:
+            await self.references.resolve(world_id, attribute_targets(entity.attributes))
+        await self.rule_snapshots.refresh(world_id)
+        return replace(entity, body_markdown=edit.markdown)
+
+    async def restore_source(self, entity_id: EntityId) -> Entity:
+        entity = await self.get_entity(entity_id)
+        source = entity.source
+        if not source:
+            raise ValidationError("Document has no world source")
+        original = await self.worlds.source_document(source.snapshot_id, source.document_id)
+        if original is None:
+            raise NotFound("world document", source.document_id)
+        world = await self.worlds.get(entity.container_id)
+        restored = replace(
+            original,
+            id=entity.id,
+            container_id=entity.container_id,
+            name=entity.name,
+            aliases=entity.aliases,
+            source=replace(source, overridden=False),
+        )
+        await self._validate(restored, tree=world.file_tree if world else ())
+        await self.bodies.replace(entity, original.body_markdown, resolve_links=False)
+        await self.entities.save(restored)
+        if restored.doc_type != "character" and entity.doc_type == "character":
+            await self._remove_cast(entity)
+        return restored
 
     async def update_entity(
         self,
         entity_id: EntityId,
         *,
         name: str | None = None,
-        aliases: list[str] | None = None,
+        doc_type: str | None = None,
+        aliases: tuple[str, ...] | list[str] | None = None,
         summary: str | None = None,
-        attributes: dict[str, Any] | None = None,
-        profile: ProfilePatch | None = None,
+        attributes: dict[str, JsonValue] | None = None,
         avatar_ref: str | None = None,
         clear_avatar: bool = False,
+        expected_fingerprint: str | None = None,
+        body_markdown: str | None = None,
+        resolve_links: bool = True,
     ) -> Entity:
-        e = await self.get_entity(entity_id)
-        new_name = name.strip() if name is not None else e.name
-        new_aliases = tuple(a.strip() for a in aliases if a.strip()) if aliases is not None else e.aliases
-        if name is not None or aliases is not None:
-            await self._check_names(e.world_id, [new_name, *new_aliases], exclude=e.id)
-        prof = e.profile
-        if profile is not None:
-            if e.kind != "character":
-                raise ValidationError("只有人物可以有档案")
-            prof = _build_profile(e.id, profile, base=e.profile)
-        e = replace(
-            e,
-            name=new_name,
-            aliases=new_aliases,
-            summary=summary if summary is not None else e.summary,
-            attributes=dict(attributes) if attributes is not None else e.attributes,
-            profile=prof,
-            avatar_ref=None if clear_avatar else (avatar_ref if avatar_ref is not None else e.avatar_ref),
-            updated_at=self.clock.now(),
+        entity = await self.get_entity(entity_id)
+        if expected_fingerprint and entity_fingerprint(entity) != expected_fingerprint:
+            raise PreconditionFailed(ErrorCode.E_AUTHORING_CONFLICT, "Document changed since review")
+        world = await self.worlds.get(entity.container_id)
+        tree = world.file_tree if world else ()
+        before_entities = await self.entities.list(entity.container_id)
+        updated = replace(
+            entity,
+            name=name.strip() if name is not None else entity.name,
+            doc_type=doc_type or entity.doc_type,
+            aliases=tuple(aliases) if aliases is not None else entity.aliases,
+            summary=summary if summary is not None else entity.summary,
+            attributes=attributes if attributes is not None else entity.attributes,
+            avatar_ref=None if clear_avatar else avatar_ref if avatar_ref is not None else entity.avatar_ref,
         )
-        await self.entities.save(e)
-        logger.info("entity updated id=%s", entity_id)
-        return e
+        if entity.source and updated != entity:
+            updated = replace(updated, source=replace(entity.source, overridden=True))
+        await self._validate(updated, tree=tree)
+        await self.entities.save(updated)
+        if body_markdown is not None:
+            await self.bodies.replace(updated, body_markdown, resolve_links=resolve_links, bind_links=True)
+        if resolve_links and attributes is not None:
+            await self.references.resolve(
+                entity.container_id, set(attribute_targets(attributes)) - set(attribute_targets(entity.attributes))
+            )
+        if updated.name != entity.name:
+            await self._propagate_rename(entity, updated, before_entities, tree)
+        if updated.doc_type != "character" and entity.doc_type == "character":
+            await self._remove_cast(entity)
+        await self.rule_snapshots.refresh(entity.container_id)
+        return await self.get_entity(entity.id)
 
-    async def archive_entity(self, entity_id: EntityId) -> Entity:
-        e = await self.get_entity(entity_id)
-        if e.status == "archived":
-            return e
-        e = replace(e, status="archived", updated_at=self.clock.now())
-        await self.entities.save(e)
-        logger.info("entity archived id=%s", entity_id)
-        return e
+    async def _propagate_rename(
+        self,
+        previous: Entity,
+        updated: Entity,
+        before_entities: Sequence[Entity],
+        tree: tuple[TreeNode, ...],
+    ) -> None:
+        after_entities = await self.entities.list(previous.container_id)
+        catalog = build_link_catalog(after_entities, tree)
+        folders = document_paths(tree)
+        prev_folder = folders.get(previous.id, ())
+        previous_path = "/".join((*prev_folder, previous.name))
+        unique_previous = (
+            sum(1 for e in before_entities if normalize_name(e.name) == normalize_name(previous.name)) == 1
+        )
+        new_target = catalog.canonical_target(updated.id) or updated.name
 
-    async def is_active_character(self, world_id: WorldId, entity_id: EntityId) -> bool:
-        e = await self.entities.get(entity_id)
-        return bool(e and e.world_id == world_id and e.kind == "character" and e.status == "active")
+        for other in after_entities:
+            if unique_previous:
+                renamed_attrs = {
+                    k: rename_attribute_links(v, previous.name, new_target) for k, v in other.attributes.items()
+                }
+                if renamed_attrs != other.attributes:
+                    source = replace(other.source, overridden=True) if other.source else None
+                    await self.entities.save(replace(other, attributes=renamed_attrs, source=source))
+            if other.source and not other.source.overridden:
+                continue
+            other_folder = folders.get(other.id, ())
+            await self.bodies.transform(
+                other.id,
+                lambda doc_tree, f=other_folder: bind_document_links(
+                    rename_document_links(
+                        doc_tree,
+                        previous.name,
+                        updated.name,
+                        entity_id=updated.id,
+                        new_target=new_target,
+                        previous_path=previous_path,
+                        unique_previous=unique_previous,
+                    ),
+                    catalog,
+                    current_folder=f,
+                ),
+                catalog=catalog,
+            )
 
-    async def mention_index(self, world_id: WorldId, *, min_len: int = 2) -> NameTable:
-        return NameTable(list(await self.entities.list(world_id, include_archived=True)), min_len=min_len)
+    async def _remove_cast(self, entity: Entity) -> None:
+        module = await self.modules.by_world(entity.container_id)
+        if module and any(seat.entity_id == entity.id for seat in module.cast):
+            await self.modules.save(
+                replace(
+                    module, cast=tuple(s for s in module.cast if s.entity_id != entity.id), revision=module.revision + 1
+                )
+            )
+
+    async def delete_entity(self, entity_id: EntityId) -> None:
+        entity = await self.get_entity(entity_id)
+        await self._remove_cast(entity)
+        world = await self.worlds.get(entity.container_id)
+        if world is None:
+            raise NotFound("world", entity.container_id)
+        await self.worlds.save(replace(world, file_tree=tuple(n for n in world.file_tree if n.id != entity_id)))
+        await self.entities.delete(entity_id)
+        await self.rule_snapshots.refresh(entity.container_id)

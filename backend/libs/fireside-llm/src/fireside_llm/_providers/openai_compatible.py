@@ -1,9 +1,4 @@
-"""OpenAI 兼容端点（Ollama ``/v1``、LM Studio、vLLM、llama.cpp server）。
-
-- key 可选；
-- ``list_models`` 通过 ``GET /models`` 发现模型，登记为 ``tier=local``、价格 0；
-- 无 json_schema 能力时由网关走"提示词 + 后校验 + 修复"路径。
-"""
+"""Discover configured or locally hosted chat models."""
 
 from __future__ import annotations
 
@@ -45,22 +40,22 @@ class OpenAICompatibleAdapter(OpenAIAdapter):
         self.compat = endpoint
 
     def spec_for(self, model: str) -> ModelSpec:
-        caps = {"local"}
+        # Local endpoints have zero cost. Preserve unknown remote prices until a catalog provides them.
+        is_local = self.compat.is_local()
+        caps = {"local"} if is_local else set()
         if self.compat.json_schema:
             caps.add("json_schema")
-        if self.compat.embeddings:
-            caps.add("embeddings")
         return ModelSpec(
             id=compatible_model_id(self.compat.name, model),
             provider=self.name,
-            tier=Tier.local,
+            tier=Tier.local if is_local else Tier.standard,
             context_window=self.compat.context_window,
-            price_in=0,
-            price_out=0,
+            price_in=0 if is_local else None,
+            price_out=0 if is_local else None,
             capabilities=frozenset(caps),
             max_output_tokens=self.compat.max_output_tokens,
             model_name=model,
-            local=True,
+            local=is_local,
         )
 
     @override

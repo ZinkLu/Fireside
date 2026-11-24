@@ -1,8 +1,4 @@
-"""图像 / 音频探测（``fireside_media.domain.ports.ImageProbe`` / ``AudioProbe`` 的实现）。
-
-- ``PillowImageProbe``：尺寸、缩略图（WebP）、去 EXIF / XMP / GPS（重新编码，保持方向）。
-- ``SimpleAudioProbe``：mime 按魔数；时长 wav 用标准库 ``wave``，flac / mp3 / ogg 尽力而为。
-"""
+"""Inspect image and audio content and derive previews."""
 
 from __future__ import annotations
 
@@ -33,14 +29,14 @@ class PillowImageProbe:
             im.load()
         except Exception as exc:  # noqa: BLE001
             logger.warning("image decode failed: %s", exc)
-            raise DomainError(ErrorCode.E_MEDIA_UNSUPPORTED, "这张图片无法读取", {"reason": "decode"}) from exc
+            raise DomainError(ErrorCode.E_MEDIA_UNSUPPORTED, "Could not read the image", {"reason": "decode"}) from exc
         return im
 
     def probe(self, data: bytes) -> tuple[str, int, int]:
         im = self._open(data)
         mime = _FORMAT_MIME.get(im.format or "")
         if mime is None:
-            raise DomainError(ErrorCode.E_MEDIA_UNSUPPORTED, "不支持这种图片格式", {"format": im.format})
+            raise DomainError(ErrorCode.E_MEDIA_UNSUPPORTED, "Unsupported image format", {"format": im.format})
         w, h = im.size
         logger.debug("image probe %s %dx%d", mime, w, h)
         return mime, w, h
@@ -61,7 +57,7 @@ class PillowImageProbe:
         return out, "image/webp"
 
     def _save_options(self, fmt: str) -> dict[str, object]:
-        """静态图重新编码的参数：JPEG 有损重压，WEBP / PNG 保持无损。"""
+        """Select output options for the requested image format."""
         if fmt == "JPEG":
             return {"quality": self.jpeg_quality, "optimize": True}
         if fmt == "WEBP":
@@ -71,13 +67,13 @@ class PillowImageProbe:
         return {}
 
     def strip_metadata(self, data: bytes) -> bytes:
-        """重新编码去掉 EXIF / XMP / 文本块（含 GPS）；JPEG 先按 EXIF 方向转正。动图保留全部帧。"""
+        """Remove embedded metadata before storing the image."""
         from PIL import Image, ImageOps  # noqa: PLC0415
 
         im = self._open(data)
         fmt = im.format
         if fmt not in _FORMAT_MIME:
-            raise DomainError(ErrorCode.E_MEDIA_UNSUPPORTED, "不支持这种图片格式", {"format": fmt})
+            raise DomainError(ErrorCode.E_MEDIA_UNSUPPORTED, "Unsupported image format", {"format": fmt})
         buf = io.BytesIO()
         if getattr(im, "is_animated", False):
             frames: list[Image.Image] = []
@@ -125,7 +121,7 @@ def _wav_ms(data: bytes) -> int | None:
 
 
 def _flac_ms(data: bytes) -> int | None:
-    # STREAMINFO 紧跟在 "fLaC" 后的首个 metadata block
+    # STREAMINFO is the first metadata block after the fLaC marker.
     if len(data) < 4 + 4 + 34:
         return None
     info = data[8 : 8 + 34]
@@ -140,7 +136,7 @@ _MP3_LOW_BITRATES = (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 16
 
 
 def _mp3_tag_size(data: bytes, off: int) -> int | None:
-    """仅跳过帧边界上的完整 ID3 标签；None 表示标签损坏。"""
+    """Read the size of a leading ID3 tag."""
     if data[off : off + 3] == b"TAG":
         return 128 if off + 128 <= len(data) else None
     if data[off : off + 3] != b"ID3":
@@ -164,14 +160,14 @@ def _mp3_tag_size(data: bytes, off: int) -> int | None:
 
 
 def _mp3_frame(data: bytes, off: int) -> tuple[int, int, int, int] | None:
-    """返回 Layer III 的 (帧字节数, 采样率, 样本数, Xing 偏移)。不解码音频。"""
+    """Decode an MPEG audio frame header."""
     if off + 4 > len(data):
         return None
     h = int.from_bytes(data[off : off + 4], "big")
     version, layer = (h >> 19) & 3, (h >> 17) & 3
     bitrate_index, rate_index = (h >> 12) & 15, (h >> 10) & 3
     if h >> 21 != 0x7FF or version == 1 or layer != 1 or bitrate_index in (0, 15) or rate_index == 3:
-        return None  # 包括无法从单帧确定长度的 free-format
+        return None  # Free-format streams may need multiple frames to establish length.
     rate = (44100, 48000, 32000)[rate_index] // {3: 1, 2: 2, 0: 4}[version]
     samples = 1152 if version == 3 else 576
     kbps = (_MP3_BITRATES if version == 3 else _MP3_LOW_BITRATES)[bitrate_index]
@@ -184,7 +180,7 @@ def _mp3_frame(data: bytes, off: int) -> tuple[int, int, int, int] | None:
 
 
 def _mp3_info_frame(frame: bytes, xing_offset: int) -> bool | None:
-    """信息帧不播放；只识别规定偏移，且检查字段完整性，不信任总帧数。"""
+    """Read duration metadata from an information frame."""
     if frame[xing_offset : xing_offset + 4] in (b"Xing", b"Info"):
         if len(frame) < xing_offset + 8:
             return None
@@ -200,12 +196,7 @@ def _mp3_info_frame(frame: bytes, xing_offset: int) -> bool | None:
 
 
 def _mp3_ms(data: bytes) -> int | None:
-    """完整帧流的编码时长（CBR / VBR / 拼接流），不扣 gapless 延迟与填充。
-
-    首个 Xing 的总帧数不代表整个拼接文件；按首帧码率估算也不适用于 VBR。
-    帧布局参照 FFmpeg libavformat/mp3dec.c 与 Mutagen mp3/MPEGFrame。
-    遇到坏帧、截断或不认识的尾部直接保留未知，不重新同步后报一个偏短的时长。
-    """
+    """Compute the audio duration in milliseconds."""
     off = 0
     samples_by_rate: dict[int, int] = {}
     audio_frames = 0
@@ -253,11 +244,11 @@ class SimpleAudioProbe:
     def probe(self, data: bytes) -> tuple[str, int | None]:
         mime = _audio_mime(data)
         if mime is None:
-            raise DomainError(ErrorCode.E_MEDIA_UNSUPPORTED, "不支持这种音频格式", {"reason": "magic"})
+            raise DomainError(ErrorCode.E_MEDIA_UNSUPPORTED, "Unsupported audio format", {"reason": "magic"})
         fn = {"audio/wav": _wav_ms, "audio/flac": _flac_ms, "audio/mpeg": _mp3_ms, "audio/ogg": _ogg_ms}[mime]
         try:
             ms = fn(data)
-        except Exception as exc:  # noqa: BLE001 - 尽力而为
+        except Exception as exc:  # noqa: BLE001 - Metadata probing is best effort.
             logger.warning("audio duration probe failed (%s): %s", mime, exc)
             ms = None
         logger.debug("audio probe %s duration_ms=%s", mime, ms)

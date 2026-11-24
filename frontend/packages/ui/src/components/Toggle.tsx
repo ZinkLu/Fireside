@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { useFieldAria } from "./fieldContext";
-import "../styles/controls.css";
 
 export interface ToggleProps {
   checked: boolean;
@@ -8,16 +7,16 @@ export interface ToggleProps {
   label?: ReactNode;
   description?: ReactNode;
   disabled?: boolean;
-  /** 被约束关死 */
+  /** Disabled by a constraint. */
   locked?: boolean;
 }
 
 export function Toggle({ checked, onChange, label, description, disabled, locked }: ToggleProps) {
   const aria = useFieldAria();
   return (
-    <button {...aria} type="button" className="fs-toggle" role="switch" aria-checked={checked} disabled={disabled === true || locked === true} onClick={() => { onChange(!checked); }}>
-      <span className="fs-switch-track" aria-hidden="true"><span /></span>
-      <span className="fs-switch-copy">{label}{description ? <small>{description}</small> : null}</span>
+    <button {...aria} type="button" className="fs-switch" role="switch" aria-checked={checked} disabled={disabled === true || locked === true} onClick={() => { onChange(!checked); }}>
+      <span className="fs-switch__track" aria-hidden="true" />
+      <span className="fs-switch__copy">{label}{description ? <small>{description}</small> : null}</span>
     </button>
   );
 }

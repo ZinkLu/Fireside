@@ -1,23 +1,14 @@
 [project]
 name = "fireside"
 version = "0.2.0"
-description = "Fireside 元包：依赖全部子包（design/10-backend/00-monorepo.md）。"
-requires-python = ">=3.12"
+description = "Local tabletop roleplaying workspace"
+requires-python = ">=3.12,<3.15"
 dependencies = [
     "fireside-cli",
 ]
 
-[project.optional-dependencies]
-pdf-import = ["fireside-import[pdf]"]
-pdf = ["fireside-export[pdf]"]
-vector = ["fireside-store[vector]"]
-claude = ["fireside-agents[claude]"]
-codex = ["fireside-agents[codex]"]
-
 [tool.uv.sources]
 fireside-cli = { workspace = true }
-fireside-import = { workspace = true }
-fireside-export = { workspace = true }
 fireside-store = { workspace = true }
 fireside-agents = { workspace = true }
 
@@ -28,7 +19,6 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 module-name = "fireside"
 
-# 全部 23 个包位于 libs/；旧 MVP 包（packages/）不再是 workspace 成员。
 [tool.uv.workspace]
 members = ["libs/*"]
 
@@ -45,7 +35,6 @@ dev = [
 
 # ---- ruff ----
 [tool.ruff]
-# 工作区跑 Python 3.12+；不写的话 ruff 按 3.9 推断，会误报 3.11+ 的内置。
 target-version = "py312"
 exclude = [
     ".git",
@@ -54,7 +43,6 @@ exclude = [
     "build",
     "dist",
     "node_modules",
-    "packages",
 ]
 line-length = 120
 indent-width = 4
@@ -67,23 +55,13 @@ docstring-code-format = true
 
 [tool.ruff.lint]
 select = ["A", "ANN401", "B", "C", "E", "F", "N", "S", "T", "W", "I", "UP"]
-# 领域模型与 API 载荷统一用 `id` / `type` 作为字段名，与数据库列和前端 payload 对齐。
 ignore = ["A001", "A002", "A003", "A005", "B008", "N818", "UP040", "UP046", "UP047"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["ALL"]
 "**/migrations/**" = ["ALL"]
 "**/scripts/**" = ["ALL"]
-# CLI 入口：print / echo 就是界面
 "**/fireside_cli/**" = ["T201"]
-# bench_continuity 内嵌逐字 vendor 的研究冻结契约（长行 prompt、assert 校验、zip/复杂度不可改写）
-"**/fireside_cli/bench_continuity.py" = ["E501", "S101", "B905", "C901"]
-# SDK harness 的边界层：第三方 SDK 对象按鸭子类型传递（可选依赖、延迟 import，类型层不能依赖它），
-# Any 是这道边界的一部分；进入中立契约（LoopRequest/LoopResult）后仍是强类型
-"**/fireside_agents/loops/claude_sdk.py" = ["ANN401"]
-"**/fireside_agents/loops/codex.py" = ["ANN401"]
-"**/fireside_agents/loops/_shared.py" = ["ANN401"]
-
 [tool.pytest.ini_options]
 testpaths = ["libs", "tests"]
 python_files = ["test_*.py"]
@@ -91,11 +69,8 @@ addopts = "--import-mode=importlib -p no:cacheprovider"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
-# pyrefly — 与 puzle-script-agent 同一套最严配置：拦住"偷懒"的写法。
-# warn 级别一律致命（min-severity = "warn"），缺省关闭的检查在 [tool.pyrefly.errors] 里显式打开。
 [tool.pyrefly]
 python-version = "3.12"
-# uv workspace 的 editable 安装会在 venv 里留 .pth 指回 libs/*/src；关掉启发式，否则源码被当成 site-packages 排除。
 project-includes = ["./libs"]
 disable-project-excludes-heuristics = true
 python-interpreter-path = ".venv/bin/python3"
@@ -106,24 +81,18 @@ project-excludes = [
     "**/migrations",
     "**/build",
     "**/dist",
-    # bench_continuity：逐字 vendor 的研究冻结契约（见 [tool.ruff] 同名豁免注释），不参与类型检查
-    "**/fireside_cli/bench_continuity.py",
 ]
 min-severity = "warn"
 
 [tool.pyrefly.errors]
-# 缺注解（缺省关闭）
 unannotated-parameter = true
 unannotated-return = true
 unannotated-attribute = true
-# 禁止隐式 Any
 implicit-any = true
-# 覆盖 / 类卫生
 missing-override-decorator = true
 implicitly-defined-attribute = true
 implicit-abstract-class = true
 not-required-key-access = true
 open-unpacking = true
-# 过期的忽略注释 / 存根
 unused-ignore = true
 missing-source = true

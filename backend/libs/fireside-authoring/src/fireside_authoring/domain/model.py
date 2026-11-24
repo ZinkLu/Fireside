@@ -1,94 +1,88 @@
-"""审阅提案是不可变快照；模型不能直接调用写入操作。"""
+"""Reviewable changes, sessions and citations."""
 
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from fireside_agents.model import LoopName
-from fireside_kernel.ids import AuthoringMessageId, AuthoringProposalId, AuthoringSessionId, EntityId, FactId, WorldId
+from fireside_kernel.ids import (
+    AuthoringMessageId,
+    AuthoringProposalId,
+    AuthoringSessionId,
+    EntityId,
+    ModuleId,
+    WorldId,
+)
 from fireside_llm import Message
-from fireside_world.domain.model import Entity, EntityKind, Fact, World
-from pydantic import BaseModel, ConfigDict, Field
+from fireside_world.domain.model import Entity, TreeNode, World
+from fireside_world.domain.modules import Module
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 AuthoringMode = Literal["ask", "edit"]
 MessageRole = Literal["user", "assistant"]
 ProposalStatus = Literal["pending", "applied", "rejected"]
+EXCERPT_TRUNCATED = "\n\n[Excerpt truncated. Continue with read_wiki.]"
+
+
+class AuthoringTarget(BaseModel):
+    """Capture the target at submission so navigation cannot retarget a reply."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    world_id: WorldId
+    module_id: ModuleId | None = None
+    name: str
+    revision: str
+    entity_id: EntityId | None = None
+    selected_text: str = ""
 
 
 class Citation(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
-    kind: Literal["world", "entity", "fact", "web", "document", "story"]
+    kind: Literal["world", "module", "entity", "web"]
     id: str
     label: str
     excerpt: str
     url: str | None = None
 
 
-class ProfileDraft(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    persona: str | None = None
-    voice: str | None = None
-    motivation: str | None = None
-    initial_beliefs: tuple[str, ...] | None = None
-    play_notes: str | None = None
-
-
-class KnowledgeDraft(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    scope: Literal["common", "secret"] = "common"
-    known_by: tuple[EntityId, ...] = ()
-
-
 class BeforeState(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     name: str | None = None
+    body_markdown: str | None = None
+    doc_type: str | None = None
     summary: str | None = None
+    attributes: dict[str, JsonValue] | None = None
     aliases: tuple[str, ...] | None = None
-    profile: ProfileDraft | None = None
-    statement: str | None = None
     description: str | None = None
-    knowledge: KnowledgeDraft | None = None
+    file_tree: tuple[TreeNode, ...] | None = None
 
 
-class Operation(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    action: Literal["create_entity", "update_entity", "create_fact", "revise_fact", "update_world"]
+class DraftOperation(BeforeState):
+    """A proposed change within the current container."""
+
+    action: Literal["create_entity", "update_entity", "update_world", "update_module", "replace_tree"]
     entity_id: EntityId | None = None
-    fact_id: FactId | None = None
-    kind: EntityKind | None = None
-    name: str | None = Field(default=None, max_length=200)
-    summary: str | None = Field(default=None, max_length=20000)
-    aliases: tuple[str, ...] | None = None
-    profile: ProfileDraft | None = None
-    statement: str | None = Field(default=None, max_length=20000)
-    subject: str | None = None
-    predicate: str | None = None
-    object: str | None = None
-    description: str | None = Field(default=None, max_length=20000)
+
+
+class Operation(DraftOperation):
     before: BeforeState | None = None
-    knowledge: KnowledgeDraft | None = None
 
 
 class GenerationRequest(BaseModel):
-    """发给模型的创作请求：最后一条 user 消息就是它的 JSON。资料只来自服务端快照与可信检索。"""
+    """Source-grounded request sent to the authoring model."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
-    world_id: WorldId
-    world_name: str
+    target: AuthoringTarget
     mode: AuthoringMode
     prompt: str
-    entity_id: EntityId | None = None
-    context_entity_id: EntityId | None = None
-    kind: EntityKind | None = None
-    selected_text: str = ""
     sources: tuple[Citation, ...] = ()
-    predicates: tuple[str, ...] = ()
     history: tuple[Message, ...] = ()
     proposal_history: str = ""
+    document_types: dict[str, tuple[str, ...]] = Field(default_factory=dict)
+    file_tree: tuple[TreeNode, ...] = ()
 
 
 class SearchCapabilities(BaseModel):
-    """联网检索是否可用（设置页与创作面板据此显示开关）。"""
+    """Search provider availability and display metadata."""
 
     model_config = ConfigDict(frozen=True)
     provider: str
@@ -98,11 +92,11 @@ class SearchCapabilities(BaseModel):
 
 
 class AuthoringOutput(BaseModel):
-    """仅候选内容；引用只能取自服务端给出的资料。"""
+    """Proposed operations and the source IDs supporting the answer."""
 
     model_config = ConfigDict(extra="forbid")
     answer: str = Field(min_length=1, max_length=30000)
-    operations: tuple[Operation, ...] = Field(default=(), max_length=30)
+    operations: tuple[DraftOperation, ...] = Field(default=(), max_length=30)
     citation_ids: tuple[str, ...] = ()
 
 
@@ -113,8 +107,7 @@ class AuthoringSession:
     title: str
     created_at: datetime
     updated_at: datetime
-    loop: LoopName = "pydantic_ai"
-    model: str | None = None
+    module_id: ModuleId | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -126,6 +119,7 @@ class AuthoringMessage:
     proposal_id: AuthoringProposalId | None = None
     citations: tuple[Citation, ...] = ()
     created_at: datetime
+    target: AuthoringTarget | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -143,6 +137,8 @@ class Proposal:
     applied_operation_indexes: tuple[int, ...] = ()
     result_ids: tuple[str, ...] = ()
     revision: int = 0
+    module_id: ModuleId | None = None
+    target: AuthoringTarget | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -167,11 +163,22 @@ class PreparedReply:
     proposal: Proposal | None
     citations: tuple[Citation, ...]
     last_message_id: AuthoringMessageId | None
+    target: AuthoringTarget | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
-class WorldSnapshot:
+class Snapshot:
+    """Current world or module workspace and its revision."""
+
     world: World
     entities: tuple[Entity, ...]
-    facts: tuple[Fact, ...]
     revision: str
+    module: Module | None = None
+
+    @property
+    def name(self) -> str:
+        return self.module.title if self.module else self.world.name
+
+    @property
+    def description(self) -> str:
+        return self.module.seed if self.module else self.world.description
