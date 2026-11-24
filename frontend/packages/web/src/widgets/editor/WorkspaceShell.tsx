@@ -1,9 +1,9 @@
 import type { DocumentDirectoryEntry, RuleDocumentSchema, TreeNode } from "@fireside/api-client";
-import { Button, Dialog, FileTree, Icon, Menu, QuickOpen, type FileTreeDrop, type FileTreeNode, type MenuItem, type QuickOpenItem } from "@fireside/ui";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Button, Dialog, FileTree, Icon, Menu, QuickOpen, useMediaQuery, type FileTreeDrop, type FileTreeNode, type MenuItem, type QuickOpenItem } from "@fireside/ui";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { AuthoringDrawerBody } from "../../features/authoring/AuthoringProvider";
-import { useAuthoringHost } from "../../features/authoring/context";
+import { useAuthoringHost, type AuthoringEditorContext } from "../../features/authoring/context";
 import { ancestorsOf, descendantsOf, docIconFor, folderPathOf, toFileTreeNodes } from "../../entities/wiki/editorTypes";
 import { useDocumentSearch } from "../../entities/world";
 import { errorText } from "../../shared/i18n/errors";
@@ -36,11 +36,12 @@ export interface WorkspaceShellProps {
   onRenameNode: (id: string, name: string) => void;
   deleting: boolean;
   onDeleteNode: (id: string, descendantIds: readonly string[]) => void;
+  assistantContext?: AuthoringEditorContext;
   /** Document open in the editor */
   children: ReactNode;
 }
 
-/** Shared document workspace with file tree, editor and optional assistant. */
+/** Shared document workspace with file tree, editor and floating assistant overlay. */
 export function WorkspaceShell({
   containerId,
   title,
@@ -63,10 +64,15 @@ export function WorkspaceShell({
   onRenameNode,
   deleting,
   onDeleteNode,
+  assistantContext,
   children,
 }: WorkspaceShellProps) {
   const host = useAuthoringHost();
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const assistantRef = useRef<HTMLElement>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const narrow = useMediaQuery("(max-width: 720px)");
+  const covered = assistantOpen && narrow;
   const [selectedId, setSelectedId] = useState<string | null>(openDocId);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [filesScroll, setFilesScroll] = useState<HTMLDivElement | null>(null);
@@ -77,13 +83,38 @@ export function WorkspaceShell({
 
   // Register the workspace as an assistant host for the toolbar and keyboard shortcut.
   useEffect(() => host.registerHost({
-    onOpen: () => { setAssistantOpen(true); },
+    onOpen: () => {
+      if (!assistantRef.current && document.activeElement instanceof HTMLElement) returnFocus.current = document.activeElement;
+      setAssistantOpen(true);
+    },
     onClose: () => { setAssistantOpen(false); },
   }), [host]);
 
-  useEffect(() => {
+  // Update the toolbar and shortcut before focus returns from the closing overlay.
+  useLayoutEffect(() => {
     host.setHostState({ drawerOpen: assistantOpen, assistantVisible: assistantOpen });
   }, [host, assistantOpen]);
+
+  useEffect(() => {
+    host.setEditorContext(assistantContext ?? null);
+  }, [host, assistantContext]);
+
+  useEffect(() => () => {
+    host.setEditorContext(null);
+  }, [host]);
+
+  useEffect(() => {
+    if (!assistantOpen) {
+      const previous = returnFocus.current;
+      returnFocus.current = null;
+      if (document.activeElement === document.body && previous?.isConnected) previous.focus({ preventScroll: true });
+      return;
+    }
+    const panel = assistantRef.current;
+    if (panel && !panel.contains(document.activeElement)) {
+      panel.querySelector<HTMLTextAreaElement>("textarea")?.focus({ preventScroll: true });
+    }
+  }, [assistantOpen, covered]);
 
   // Search files and document text with Ctrl+K or Ctrl+P.
   useEffect(() => {
@@ -185,8 +216,14 @@ export function WorkspaceShell({
     : (docsById.get(deletingId ?? "")?.name ?? "");
 
   return (
-    <div className={assistantOpen ? "ed-work has-assistant" : "ed-work"}>
-      <aside className="ed-files" inert={deleting} aria-label={treeLabel}>
+    <div className="ed-work" onKeyDown={event => {
+      if (assistantOpen && event.key === "Escape" && !event.nativeEvent.isComposing && !event.defaultPrevented
+        && event.currentTarget.contains(event.target as Node)) {
+        event.preventDefault();
+        setAssistantOpen(false);
+      }
+    }}>
+      <aside className="ed-files" inert={deleting || covered} aria-label={treeLabel}>
         <div className="ed-files-head">
           <div className="ed-files-row">
             <Link className="ed-back-link" to={backTo} aria-label={backLabel} title={backLabel}>
@@ -250,12 +287,20 @@ export function WorkspaceShell({
         {footer ? <footer className="ed-files-foot">{footer}</footer> : null}
       </aside>
 
-      <main className="ed-main" aria-label="文档">
+      <main className="ed-main" inert={covered} aria-label="文档">
         {children}
       </main>
 
       {assistantOpen ? (
-        <aside className="ed-assistant" aria-label="创作助手">
+        <aside
+          ref={assistantRef}
+          className="ed-assistant"
+          aria-label="创作助手"
+          onFocus={event => {
+            const previous = event.relatedTarget;
+            if (previous instanceof HTMLElement && !event.currentTarget.contains(previous)) returnFocus.current = previous;
+          }}
+        >
           <div className="ed-assistant-head">
             <h2>创作助手</h2>
             <Button variant="ghost" size="sm" icon aria-label="收起创作助手" onClick={() => { setAssistantOpen(false); }}>

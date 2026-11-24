@@ -18,6 +18,16 @@ export const targetBasePath = (target: ConversationTarget) => target.moduleId ? 
 export const sessionTarget = (session: Pick<AuthoringSession, "id" | "world_id" | "module_id">): ConversationTarget => session.module_id ? { worldId: "", moduleId: session.module_id, sessionId: session.id } : { worldId: session.world_id, sessionId: session.id };
 export const belongsToTarget = (session: Pick<AuthoringSession, "id" | "world_id" | "module_id"> | undefined, target: ConversationTarget) => Boolean(session && scopeKey(sessionTarget(session)) === scopeKey(target));
 export const sameConversation = (left: ConversationTarget, right: ConversationTarget) => conversationKey(left) === conversationKey(right);
+/** Derive the assistant conversation target from the active editing workspace. */
+export function targetForEditorContext(context: { worldId: string; moduleId?: string } | null, sessionId?: string): ConversationTarget {
+  if (!context) return { worldId: "" };
+  const scope: ConversationTarget = context.moduleId ? { worldId: "", moduleId: context.moduleId } : { worldId: context.worldId };
+  return sessionId ? { ...scope, sessionId } : scope;
+}
+/** Follow the currently open document unless an explicit text selection pins its source document. */
+export function effectiveEntityId(draft: Pick<ConversationDraft, "entityId" | "selectedText">, activeDocumentId?: string): string | undefined {
+  return draft.selectedText ? (draft.entityId ?? activeDocumentId) : activeDocumentId;
+}
 export function draftForLaunch(previous: ConversationDraft, launch: AuthoringLaunch): ConversationDraft {
   if (launch.prompt === undefined && launch.selectedText === undefined && launch.entityId === undefined) return { ...previous, mode: launch.mode ?? previous.mode };
   return { ...previous, content: launch.prompt ?? previous.content, mode: launch.mode ?? previous.mode, selectedText: launch.selectedText, entityId: launch.entityId };

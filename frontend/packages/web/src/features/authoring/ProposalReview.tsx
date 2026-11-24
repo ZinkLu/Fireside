@@ -1,7 +1,7 @@
 import { isApiError } from "@fireside/api-client";
 import { Banner, Button, Checkbox, Collapsible, Dialog, DocumentEditor, Field, Select, Tag, TextArea, TextInput } from "@fireside/ui";
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { useDocumentDirectory, useWorld } from "../../entities/world";
 import { useAction } from "../../shared/api/useAction";
 import { errorText } from "../../shared/i18n/errors";
@@ -11,16 +11,21 @@ import { EntryAttributes } from "./EntryAttributes";
 import { useModule } from "../../entities/modules/api";
 import { AuthoringContent } from "./AuthoringContent";
 import { useAuthoringClient, targetChangeKeys } from "./api";
-import { useAuthoring, useAuthoringDismiss } from "./context";
+import { useAuthoring, useAuthoringDismiss, useAuthoringWorkspace } from "./context";
 import { latestProposal, operationChanges, operationLabels, proposalPrompt, safeCitationUrl } from "./model";
 import type { AuthoringCitation, AuthoringOperation, AuthoringProposal } from "./types";
 
 export function AuthoringSources({ citations, worldId, moduleId }: { citations: AuthoringCitation[]; worldId: string | null; moduleId?: string | null }) {
   const dismiss = useAuthoringDismiss();
+  const { context } = useAuthoringWorkspace();
+  const { pathname } = useLocation();
   if (!citations.length) return null;
-  const entryPath = (id: string) => moduleId
-    ? modulePath(moduleId, new URLSearchParams({ doc: id }).toString())
-    : worldEditorPath(worldId ?? "", new URLSearchParams({ doc: id }).toString());
+  const entryPath = (id: string) => {
+    const query = new URLSearchParams({ doc: id }).toString();
+    if (moduleId) return modulePath(moduleId, query);
+    if (context?.scope === "rule" && context.worldId === worldId) return `${pathname}?${query}`;
+    return worldEditorPath(worldId ?? "", query);
+  };
   return <Collapsible className="authoring-reference" summary={`参考资料（${String(citations.length)}）`}><ul className="authoring-sources">{citations.map((source, index) => {
     const url = safeCitationUrl(source.url);
     return <li key={`${source.kind}-${source.id}-${String(index)}`}>
@@ -75,14 +80,16 @@ function ProposalEditor({ proposal, onClose, onSaved }: { proposal: AuthoringPro
 export function ProposalReview({ proposal: initial, compact = false }: { proposal: AuthoringProposal; compact?: boolean }) {
   const client = useAuthoringClient();
   const openAssistant = useAuthoring();
+  const { context } = useAuthoringWorkspace();
   const [picked, setPicked] = useState(() => initial.operations.map((_, index) => index));
   const [editing, setEditing] = useState(false);
   const [local, setLocal] = useState<AuthoringProposal | null>(null);
   const proposal = latestProposal(initial, local);
+  const isRuleProposal = !proposal.module_id && context?.scope === "rule" && context.worldId === proposal.world_id;
   const entries = useDocumentDirectory(initial.world_id).data ?? [];
   const names = Object.fromEntries(entries.map((entity) => [entity.id, entity.name] as const));
   const apply = useAction(() => client.POST<AuthoringProposal>(`/authoring/proposals/${initial.id}/apply`, { body: { operation_indexes: picked, expected_revision: proposal.revision } }), {
-    invalidate: targetChangeKeys(proposalTarget(initial)), successText: `所选内容已写入${scopeLabel(initial)}`, onSuccess: setLocal, onError: () => true,
+    invalidate: targetChangeKeys(proposalTarget(initial)), successText: `所选内容已写入${isRuleProposal ? "规则" : scopeLabel(initial)}`, onSuccess: setLocal, onError: () => true,
   });
   const reject = useAction(() => client.POST<AuthoringProposal>(`/authoring/proposals/${initial.id}/reject`), {
     invalidate: targetChangeKeys(proposalTarget(initial)), successText: "提案已拒绝", onSuccess: setLocal, onError: () => true,
@@ -96,7 +103,7 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
   const conflict = isApiError(error) && error.status === 409;
   return <section className={`authoring-proposal${compact ? " is-compact" : ""}`} aria-label="审阅 AI 变更提案">
     <div className="authoring-proposal-heading"><h3>变更提案</h3><Tag tone={proposal.status === "applied" ? "success" : proposal.status === "rejected" ? "danger" : "warning"}>{{ pending: "待审阅", applied: "已处理", rejected: "已拒绝" }[proposal.status]}</Tag></div>
-    {proposal.target ? <p className="authoring-hint">写入目标：{proposal.module_id ? `本模组「${proposal.target.name}」` : `世界「${proposal.target.name}」`}</p> : null}
+    {proposal.target ? <p className="authoring-hint">写入目标：{proposal.module_id ? `本模组「${proposal.target.name}」` : isRuleProposal ? `规则「${proposal.target.name}」` : `世界「${proposal.target.name}」`}</p> : null}
     <AuthoringContent content={proposal.summary} />
     {proposal.operations.length ? <div className="authoring-operations">{proposal.operations.map((operation, index) => {
       const accepted = proposal.applied_operation_indexes.includes(index);

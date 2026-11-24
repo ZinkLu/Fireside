@@ -1,15 +1,22 @@
 import { createContext, useContext } from "react";
-import type { WorldDetail } from "@fireside/api-client";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { AuthoringDetail, AuthoringLaunch, AuthoringSession } from "./types";
 import type { ConversationDraft, ConversationTarget } from "./conversationState";
-import type { ModuleWorkspace } from "@fireside/api-client";
+
+export type AuthoringScopeKind = "world" | "module" | "rule";
+
+export interface AuthoringEditorContext {
+  scope: AuthoringScopeKind;
+  worldId: string;
+  moduleId?: string;
+  workspaceTitle: string;
+  document: { id: string; name: string } | null;
+}
 
 export const AuthoringContext = createContext<(launch?: AuthoringLaunch) => void>(() => undefined);
 export const useAuthoring = () => useContext(AuthoringContext);
 export const AuthoringDismissContext = createContext<() => void>(() => undefined);
 export const useAuthoringDismiss = () => useContext(AuthoringDismissContext);
-/** Whether the assistant or unified right inspector occupies a side column beside the current page. */
 
 export interface AuthoringHostCallbacks {
   onOpen: () => void;
@@ -19,20 +26,22 @@ export interface AuthoringHostCallbacks {
 export interface AuthoringHostBridge {
   registerHost: (callbacks: AuthoringHostCallbacks) => () => void;
   setHostState: (state: { drawerOpen: boolean; assistantVisible: boolean }) => void;
+  setEditorContext: (context: AuthoringEditorContext | null) => void;
 }
 
 const NOOP_HOST: AuthoringHostBridge = {
   registerHost: () => () => undefined,
   setHostState: () => undefined,
+  setEditorContext: () => undefined,
 };
 export const AuthoringHostContext = createContext<AuthoringHostBridge>(NOOP_HOST);
 export const useAuthoringHost = () => useContext(AuthoringHostContext);
 
 export interface AuthoringWorkspace {
   enabled: boolean;
+  open: boolean;
+  context: AuthoringEditorContext | null;
   target: ConversationTarget;
-  worlds: UseQueryResult<WorldDetail[]>;
-  module: UseQueryResult<ModuleWorkspace>;
   sessions: UseQueryResult<AuthoringSession[]>;
   detail: UseQueryResult<AuthoringDetail>;
   draft: ConversationDraft;
@@ -52,8 +61,6 @@ export interface AuthoringWorkspace {
   stop: () => void;
   canStop: boolean;
   stopping: boolean;
-  changeWorld: (id: string) => void;
-  changeModule: (id: string) => void;
   changeSession: (id: string) => void;
   newConversation: () => void;
   showPage: () => void;

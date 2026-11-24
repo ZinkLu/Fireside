@@ -1,9 +1,9 @@
 import { documentLabel } from "../../shared/i18n/documentLabels";
 import type { Entity, RuleDocumentSchema, DocProperty } from "@fireside/api-client";
 import { exportEntryMarkdown, seatInitial } from "@fireside/domain";
-import { Banner, Button, Dialog, DocumentEditor, Drawer, Icon, Menu, TextInput, loroToMarkdown, type DocumentMention, type ResolvedDocumentMention } from "@fireside/ui";
+import { Banner, Button, Dialog, DocumentEditor, Icon, Menu, TextInput, loroToMarkdown, type DocumentMention, type ResolvedDocumentMention } from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { findDocTypeSchema, formatAttrValue, toIconName, type SeatOption } from "../../entities/wiki/editorTypes";
 import { useAuthoring } from "../../features/authoring/context";
 import { useClient } from "../../shared/api/client";
@@ -55,6 +55,8 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
   const ask = useAuthoring();
   const qc = useQueryClient();
   const [propsOpen, setPropsOpen] = useState(false);
+  const propsPanelId = useId();
+  const propsTrigger = useRef<HTMLButtonElement>(null);
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [sourceOpen, setSourceOpen] = useState(false);
   const [pickProperty, setPickProperty] = useState<string | null>(null);
@@ -160,18 +162,6 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
                   <span>核心总纲</span>
                 </Button>
               ) : null}
-              <Button
-                variant="ghost"
-                size="sm"
-                className="ed-props-trigger"
-                aria-expanded={propsOpen}
-                disabled={deleting}
-                onClick={() => { setPropsOpen(true); }}
-              >
-                <Icon name="sliders" size={14} />
-                <span>属性</span>
-                {attrCount > 0 ? <span className="ed-count-badge">{attrCount}</span> : null}
-              </Button>
               <Menu label="文档操作" items={[
                 {key: "export", label: "导出 Markdown", disabled: !sync.ready, onSelect: exportMarkdown},
                 {key: "delete", label: "删除文档", danger: true, disabled: deleting, onSelect: onDelete},
@@ -194,101 +184,127 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
       </div>
 
       <div className="ed-meta-bar">
-        {!isRule ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="ed-meta-pill"
-            disabled={deleting}
-            onClick={() => { setPropsOpen(true); }}
-          >
-            <Icon name={toIconName(typeSchema.icon)} size={13} />
-            <span>{typeLabel}</span>
-            {typeSchema.from_rule && schema.system ? <span className="ed-meta-pill-sub">{schema.title}</span> : null}
-          </Button>
-        ) : null}
-        {scope === "module" && isCharacter && seat ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className={`ed-meta-pill${seat !== "none" ? " is-accent" : ""}`}
-            disabled={deleting}
-            onClick={() => { setPropsOpen(true); }}
-          >
-            <Icon name="user" size={13} />
-            <span>{SEAT_LABELS[seat]}</span>
-          </Button>
-        ) : null}
-        {source && moduleId ? (
-          <span className="ed-meta-source">
-            <span className="ed-meta-pill is-static">{source.overridden ? "模组改写" : "引用自世界"}</span>
-            <Button variant="ghost" size="sm" onClick={() => { setSourceOpen(true); }}>查看来源</Button>
-          </span>
-        ) : null}
-        {aliases.map(alias => (
-          <span key={alias} className="ed-alias-chip">
-            <span>{alias}</span>
+        <Button
+          variant="ghost"
+          size="sm"
+          className={`ed-meta-pill ed-props-toggle${propsOpen ? " is-open" : ""}`}
+          aria-expanded={propsOpen}
+          ref={propsTrigger}
+          aria-controls={propsOpen ? propsPanelId : undefined}
+          disabled={deleting}
+          onClick={() => { setPropsOpen(open => !open); }}
+        >
+          {!isRule ? (
+            <>
+              <Icon name={toIconName(typeSchema.icon)} size={13} />
+              <span>{typeLabel}</span>
+              {scope === "module" && isCharacter && seat ? (
+                <span className={`ed-meta-pill-sub${seat !== "none" ? " is-seat-active" : ""}`}>
+                  {SEAT_LABELS[seat]}
+                </span>
+              ) : null}
+              <span className="ed-meta-pill-sub ed-props-label">
+                <span>属性</span>
+                {attrCount > 0 ? <span className="ed-count-badge">{attrCount}</span> : null}
+              </span>
+            </>
+          ) : (
+            <>
+              <Icon name="sliders" size={13} />
+              <span>属性</span>
+              {attrCount > 0 ? <span className="ed-count-badge">{attrCount}</span> : null}
+            </>
+          )}
+          <Icon name="chevron" size={12} className="ed-props-chevron" />
+        </Button>
+        <div className="ed-meta-details">
+          {source && moduleId ? (
+            <span className="ed-meta-source">
+              <span className="ed-meta-pill is-static">{source.overridden ? "模组改写" : "引用自世界"}</span>
+              <Button variant="ghost" size="sm" onClick={() => { setSourceOpen(true); }}>查看来源</Button>
+            </span>
+          ) : null}
+          {aliases.map(alias => (
+            <span key={alias} className="ed-alias-chip">
+              <span>{alias}</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon
+                className="ed-alias-remove"
+                aria-label={`移除别名 ${alias}`}
+                disabled={disabled}
+                onClick={() => { commitAliases(aliases.filter(item => item !== alias)); }}
+              >
+                <Icon name="close" size={11} />
+              </Button>
+            </span>
+          ))}
+          {addingAlias ? (
+            <TextInput
+              className="ed-alias-input"
+              aria-label="添加别名"
+              placeholder="输入别名，回车添加"
+              autoFocus
+              value={aliasDraft}
+              disabled={disabled}
+              onChange={setAliasDraft}
+              onBlur={submitAliasDraft}
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === "Enter" || event.key === "," || event.key === "，" || event.key === "、") {
+                  event.preventDefault();
+                  submitAliasDraft();
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  setAliasDraft("");
+                  setAddingAlias(false);
+                }
+              }}
+            />
+          ) : (
             <Button
               variant="ghost"
               size="sm"
-              icon
-              className="ed-alias-remove"
-              aria-label={`移除别名 ${alias}`}
+              className="ed-meta-add"
               disabled={disabled}
-              onClick={() => { commitAliases(aliases.filter(item => item !== alias)); }}
+              onClick={() => { setAddingAlias(true); }}
             >
-              <Icon name="close" size={11} />
+              <Icon name="plus" size={12} />
+              <span>别名</span>
             </Button>
-          </span>
-        ))}
-        {addingAlias ? (
-          <TextInput
-            className="ed-alias-input"
-            aria-label="添加别名"
-            placeholder="输入别名，回车添加"
-            autoFocus
-            value={aliasDraft}
-            disabled={disabled}
-            onChange={setAliasDraft}
-            onBlur={submitAliasDraft}
-            onKeyDown={event => {
-              if (event.nativeEvent.isComposing) return;
-              if (event.key === "Enter" || event.key === "," || event.key === "，" || event.key === "、") {
-                event.preventDefault();
-                submitAliasDraft();
-              } else if (event.key === "Escape") {
-                event.preventDefault();
-                setAliasDraft("");
-                setAddingAlias(false);
-              }
-            }}
-          />
-        ) : (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="ed-meta-add"
-            disabled={disabled}
-            onClick={() => { setAddingAlias(true); }}
-          >
-            <Icon name="plus" size={12} />
-            <span>别名</span>
-          </Button>
-        )}
-        {!isRule && !isCharacter && !fields.summary && !addingSummary ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="ed-meta-add"
-            disabled={disabled}
-            onClick={() => { setAddingSummary(true); }}
-          >
-            <Icon name="plus" size={12} />
-            <span>简介</span>
-          </Button>
-        ) : null}
+          )}
+          {!isRule && !isCharacter && !fields.summary && !addingSummary ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="ed-meta-add"
+              disabled={disabled}
+              onClick={() => { setAddingSummary(true); }}
+            >
+              <Icon name="plus" size={12} />
+              <span>简介</span>
+            </Button>
+          ) : null}
+        </div>
       </div>
     </header>
+
+    {propsOpen ? (
+      <section id={propsPanelId} aria-label="文档属性" className="ed-props-panel">
+        <div className="ed-props-panel-head">
+          <span className="ed-props-panel-title">文档属性</span>
+          <Button variant="ghost" size="sm" onClick={() => {
+            setPropsOpen(false);
+            propsTrigger.current?.focus();
+          }}>收起</Button>
+        </div>
+        <SchemaProperties docType={fields.doc_type} schema={schema} disabled={disabled} scope={isRule ? "world" : scope} seat={seat} onSeatChange={onSeatChange}
+          onPickDocument={moduleId && resolveMention ? setPickProperty : undefined}
+          properties={props} onPropertiesChange={saveProperties} seatPending={entity.doc_type !== "character"}
+          onTypeChange={doc_type => { if (seat && seat !== "none" && doc_type !== "character") onSeatChange?.("none"); editor.change({doc_type}); }} />
+      </section>
+    ) : null}
 
     {editor.changedExternally || Boolean(editor.save.error) ? (
       <div className="ed-notices">
@@ -312,15 +328,6 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
             mode: "ask", prompt: "Discuss this passage using the current documents."}); },
         }} />}
     </div>
-
-    <Drawer open={propsOpen} side="right" title="文档属性" onClose={() => { setPropsOpen(false); }}>
-      <div className="ed-props-panel">
-        <SchemaProperties docType={fields.doc_type} schema={schema} disabled={disabled} scope={isRule ? "world" : scope} seat={seat} onSeatChange={onSeatChange}
-          onPickDocument={moduleId && resolveMention ? setPickProperty : undefined}
-          properties={props} onPropertiesChange={saveProperties} seatPending={entity.doc_type !== "character"}
-          onTypeChange={doc_type => { if (seat && seat !== "none" && doc_type !== "character") onSeatChange?.("none"); editor.change({doc_type}); }} />
-      </div>
-    </Drawer>
 
     {avatarOpen && showAvatar ? (
       <AvatarPickerDialog
