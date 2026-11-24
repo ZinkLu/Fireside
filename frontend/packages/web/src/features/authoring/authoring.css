@@ -1,7 +1,4 @@
 .authoring-proposal-heading, .authoring-operation-heading, .authoring-session-bar, .authoring-composer-footer { display: flex; align-items: center; gap: var(--space-2); }
-.authoring-world-select { border-bottom: 1px solid var(--line); padding-bottom: var(--space-3); margin-bottom: 16px; }
-.authoring-world-select .fs-field { margin-bottom: 0; }
-.authoring-world-select > a { display: inline-block; margin-top: 8px; font-size: 12px; }
 .authoring-session-bar { margin-bottom: 16px; flex-wrap: wrap; }
 .authoring-session-bar > :first-child { flex: 1; min-width: 0; }
 .authoring-session-bar > button { flex-shrink: 0; }
@@ -41,12 +38,15 @@ small.authoring-hint { display: block; }
 
 /* Expand history and configuration on demand. */
 .authoring-controls { flex-shrink: 0; max-height: 45%; overflow-y: auto; border-bottom: 1px solid var(--line); padding: 10px var(--space-4); }
-.authoring-controls-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-2); }
-.authoring-controls .authoring-world-select { margin: 0; padding: 0; border: 0; min-width: 0; }
-.authoring-controls .authoring-world-select > a { display: none; }
-.authoring-controls .authoring-world-select label { font-size: 0; gap: 0; }
-.authoring-controls .authoring-world-select > div:not(.fs-field) { display: grid; gap: var(--space-1); padding-top: var(--space-2); }
-.authoring-controls .authoring-world-select small { color: var(--text-2); font-size: 12px; line-height: 1.6; }
+.authoring-controls-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
+.authoring-context-summary { min-width: 0; display: grid; gap: 3px; }
+.authoring-context-scope { display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: var(--text-3); font-size: 12px; line-height: 1.4; }
+.authoring-context-scope > svg { flex: none; }
+.authoring-context-scope > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.authoring-context-doc { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text); font-size: 13.5px; line-height: 1.4; }
+.authoring-context-doc > svg { flex: none; color: var(--accent-ink); }
+.authoring-context-doc > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.authoring-context-badge { flex: none; padding: 1px 7px; border-radius: var(--radius-full); border: 1px solid var(--accent-line); background: var(--accent-soft); color: var(--accent-ink); font-size: 11px; line-height: 1.5; font-weight: 500; }
 .authoring-controls .fs-select { min-height: 34px; padding: 6px var(--space-2); font-size: 13px; }
 .authoring-options-toggle { width: 34px; min-height: 34px; padding: var(--space-2); color: var(--text-2); border-color: transparent; }
 .authoring-options-toggle[aria-expanded="true"] { background: var(--bg-raised); color: var(--text); }
@@ -150,14 +150,14 @@ small.authoring-hint { display: block; }
 .authoring-composer-footer { justify-content: flex-end; gap: var(--space-3); padding: 0 var(--space-1); }
 .authoring-composer-footer small { color: var(--text-2); font-size: 13px; }
 .authoring-shortcut { flex-shrink: 0; }
-.authoring-drawer-workspace { height: 100%; min-height: 0; display: flex; flex-direction: column; background: var(--bg-base); }
+.authoring-drawer-workspace { height: 100%; min-height: 0; display: flex; flex-direction: column; background: transparent; }
 .fs-drawer:has(.authoring-drawer-workspace) > .fs-drawer__body { flex: 1; overflow: hidden; padding: 0; }
-/* The conversation owns scrolling in both floating and docked panels. */
+/* The conversation owns scrolling in the assistant overlay. */
 .fs-floating-panel:has(.authoring-drawer-workspace) > .fs-floating-content { display: flex; flex-direction: column; overflow: hidden; }
 .fs-floating-content > .authoring-drawer-workspace { flex: 1; height: auto; }
 
 .authoring-drawer-workspace .authoring-messages { padding: var(--space-5) var(--space-4); }
-.authoring-drawer-workspace .authoring-composer { padding: 10px var(--space-3); }
+.authoring-drawer-workspace .authoring-composer { padding: 10px var(--space-3); background: transparent; border-top: 1px solid var(--line); }
 .authoring-drawer-workspace .authoring-composer-footer { display: none; }
 @media (max-width: 1100px) {  .authoring-messages { padding: var(--space-6) var(--space-5); } .authoring-composer { padding-inline: 18px; } }
 @media (max-width: 760px) {

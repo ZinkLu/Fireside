@@ -17,6 +17,9 @@ test("Rule documents and the sandbox work on a narrow screen @consumer", async (
   await page.getByRole("button", { name: "打开创作助手" }).click();
   const close = page.getByRole("button", { name: "收起创作助手" });
   await expect(close).toBeInViewport({ ratio: 1 });
+  await close.focus();
+  await page.keyboard.press("Shift+Tab");
+  expect(await page.locator(".ed-main :focus, .ed-files :focus").count()).toBe(0);
   await close.click();
   await expect(title).toHaveValue("Core Rules");
   await page.getByRole("button", {name:"规则试跑"}).click();

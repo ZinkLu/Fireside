@@ -31,11 +31,14 @@ test("World, module and rule catalogs open the same document layout", async ({ p
     { catalog: "/modules", label: "模组", container: module.module.world_id, docType: "text" },
     { catalog: "/rules", label: "规则", container: rule.world_id, docType: "text" },
   ];
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "打开创作助手" })).toHaveCount(0);
   const layouts = [];
   for (const { catalog, label, container, docType } of entries) {
     const created = await request.post(`${API}/worlds/${container}/entities`, { data: { name: "Opening", doc_type: docType } });
     expect(created.ok()).toBe(true);
     await page.goto(catalog);
+    await expect(page.getByRole("button", { name: "打开创作助手" })).toHaveCount(0);
     await page.getByRole("link").filter({ has: page.getByRole("heading", { name: title, exact: true }) }).click();
     await expect(page).toHaveTitle(`${title} · ${label} · Fireside`);
     await expect(page.getByRole("tree", { name: `${label}文件` }).getByRole("treeitem", { name: /Opening/ })).toBeVisible();
@@ -51,12 +54,17 @@ test("World, module and rule catalogs open the same document layout", async ({ p
     expect(closed.column.y + closed.column.height).toBe(viewport.height);
 
     await page.getByRole("button", { name: "打开创作助手" }).click();
+    await expect.poll(async () => {
+      const box = await bounds(panel);
+      return box.x + box.width;
+    }).toBeLessThanOrEqual(viewport.width);
     const aside = await bounds(panel);
     const opened = await workspaceLayout(page, `${label}文件`);
-    expect(opened.files).toEqual(closed.files);
-    expect(opened.column.x + opened.column.width).toBe(aside.x);
-    expect(aside.x + aside.width).toBe(viewport.width);
+    expect(opened).toEqual(closed);
+    expect(aside.x).toBeGreaterThanOrEqual(closed.files.width);
+    expect(aside.x + aside.width).toBeGreaterThan(viewport.width - 32);
     await panel.getByRole("button", { name: "收起创作助手" }).click();
+    await expect(panel).toHaveCount(0);
     expect(await workspaceLayout(page, `${label}文件`)).toEqual(closed);
     layouts.push({ closed, opened });
 

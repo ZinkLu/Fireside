@@ -12,6 +12,7 @@ import { useWorldStream } from "../../shared/api/realtime";
 import { useWikiDraftIds, wikiDraftKey, wikiUpdates, writeWikiDraft } from "../../shared/drafts";
 import { errorText } from "../../shared/i18n/errors";
 import { APP_MODULES } from "../../shared/modules";
+import type { AuthoringEditorContext } from "../../features/authoring/context";
 import { MediaPanel } from "./MediaPanel";
 import { MarkdownImportDialog } from "./MarkdownImportDialog";
 import { EntityDocEditor } from "./EntityDocEditor";
@@ -57,6 +58,13 @@ export function DocumentWorkspace({
   const coreId = scope === "rule" ? documents.data?.find(doc => doc.attributes.core === true)?.id : undefined;
   const activeId = byId.has(requested) ? requested : coreId ?? tree.find(node => node.kind === "file")?.id ?? null;
   const current = documents.data?.find(doc => doc.id === activeId);
+  const assistantContext: AuthoringEditorContext = {
+    scope,
+    worldId: containerId,
+    moduleId,
+    workspaceTitle: title,
+    document: current ? { id: current.id, name: current.name || "未命名" } : null,
+  };
   const open = (id: string) => { setParams(previous => { const next = new URLSearchParams(previous); next.delete("import"); next.set("doc", id); return next; }, {replace: true}); };
   const invalidate = [qk.world(containerId), ["entities", containerId], ["module"], ["rule"]];
   const edit = useAction((run: () => Promise<void>) => run(), {invalidate, onError: () => true});
@@ -143,6 +151,7 @@ export function DocumentWorkspace({
         {key:"media",label:"素材库…",onSelect:() => { setDialog("media"); }}]}
       primaryAction={primaryAction} footer={footer} treeLabel={`${label}文件`} schema={schema} tree={tree} docs={docs}
       dirtyIds={dirtyIds} openDocId={activeId} onOpenDoc={open} deleting={edit.isPending} onDeleteNode={remove} onCreateFile={create}
+      assistantContext={assistantContext}
       onMoveNode={(id, to) => { edit.mutate(async () => { await saveTree(applyTreeMove(tree, id, to)); }); }}
       onCreateFolder={parent_id => {
         const id = crypto.randomUUID();
