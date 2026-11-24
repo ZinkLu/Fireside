@@ -5,6 +5,7 @@ import { createBrowserRouter, Outlet, RouterProvider, ScrollRestoration } from "
 import { HomePage } from "../pages/HomePage";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { ClientProvider } from "../shared/api/ClientProvider";
+import { DOCUMENT_WORKSPACE_ROUTE_ID, WIDE_WINDOW_HANDLE } from "../shared/modules";
 import { NoticeProvider } from "../shared/ui/NoticeProvider";
 import { ConfirmationProvider } from "../shared/ui/ConfirmationProvider";
 import { AppShell } from "./AppShell";
@@ -39,11 +40,16 @@ const router = createBrowserRouter([{ element: <><ScrollRestoration /><Outlet />
     children: [
       { path: "/", element: <HomePage /> },
       { path: "/worlds", element: <WorldsPage /> },
-      { path: "/worlds/:worldId", element: <WorldPage /> },
       { path: "/modules", element: <ModulesPage /> },
-      { path: "/modules/:moduleId", element: <ModulePage /> },
       { path: "/rules", element: <RulesPage /> },
-      { path: "/rules/:system", element: <RulePage /> },
+      {
+        id: DOCUMENT_WORKSPACE_ROUTE_ID,
+        children: [
+          { path: "/worlds/:worldId", element: <WorldPage />, handle: WIDE_WINDOW_HANDLE },
+          { path: "/modules/:moduleId", element: <ModulePage />, handle: WIDE_WINDOW_HANDLE },
+          { path: "/rules/:system", element: <RulePage /> },
+        ],
+      },
       { path: "/play", element: <PlayPage /> },
       { path: "/play/new/:versionId", element: <LobbyPage /> },
       { path: "/settings", element: <GlobalSettingsPage /> },

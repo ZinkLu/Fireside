@@ -1,11 +1,11 @@
 import { Suspense, useEffect, useState } from "react";
-import { Link, Navigate, Outlet, useLocation } from "react-router";
+import { Link, Navigate, Outlet, useLocation, useMatches } from "react-router";
 import { InteractionBoundary, MotionReveal } from "@fireside/ui";
 import { Icon } from "../shared/ui/Icon";
 import { useGuestSession } from "../shared/api/client";
 import { AuthoringProvider } from "../features/authoring/AuthoringProvider";
 import { AgentOrb } from "../widgets/AgentOrb";
-import { APP_MODULES, appModuleOf } from "../shared/modules";
+import { APP_MODULES, appModuleOf, DOCUMENT_WORKSPACE_ROUTE_ID, WIDE_WINDOW_HANDLE } from "../shared/modules";
 
 function HearthNavigation() {
   const { pathname } = useLocation();
@@ -20,12 +20,14 @@ function HearthNavigation() {
   </nav>;
 }
 
-/** Authoring uses the desktop shell. The table and invite routes have their own responsive layouts. */
+/** Catalogs and document workspaces share the navigation and assistant provider. */
 export function AppShell() {
   const guest = useGuestSession();
   const { pathname } = useLocation();
   const catalog = pathname === APP_MODULES.worlds.to || pathname === APP_MODULES.modules.to || pathname === APP_MODULES.rules.to;
-  const editor = pathname.startsWith("/worlds/") || pathname.startsWith("/modules/");
+  const matches = useMatches();
+  const editor = matches.some(match => match.id === DOCUMENT_WORKSPACE_ROUTE_ID);
+  const requiresWideWindow = matches.some(match => match.handle === WIDE_WINDOW_HANDLE);
   const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 1023px)").matches);
   useEffect(() => {
     const media = window.matchMedia("(max-width: 1023px)");
@@ -35,7 +37,7 @@ export function AppShell() {
   }, []);
   if (guest) return <Navigate replace to={`/play/${guest.gameId}`} />;
   const workspaceClass = `workspace-content${pathname === "/" ? " hearth-workspace" : ""}${editor ? " studio-workspace-host" : ""}`;
-  return <><AuthoringProvider enabled><div className="fs-app app-shell hearth-shell">
+  return <><AuthoringProvider enabled inWorkspaceRoute={editor}><div className="fs-app app-shell hearth-shell">
     <a className="skip-link" href="#workspace">跳到内容</a>
     <HearthNavigation />
     <div className="app-body">
@@ -51,6 +53,6 @@ export function AppShell() {
       </div>
     </div>
   </div></AuthoringProvider>
-    {compact && editor ? <InteractionBoundary label="请放宽窗口"><main className="editor-window-notice"><Icon name="book" size={28} /><h1>请放宽窗口</h1><p>写世界和模组需要更宽的屏幕，请把窗口拉宽或换到电脑上。牌桌在手机上可以直接用。</p></main></InteractionBoundary> : null}
+    {compact && requiresWideWindow ? <InteractionBoundary label="请放宽窗口"><main className="editor-window-notice"><Icon name="book" size={28} /><h1>请放宽窗口</h1><p>写世界和模组需要更宽的屏幕，请把窗口拉宽或换到电脑上。牌桌在手机上可以直接用。</p></main></InteractionBoundary> : null}
   </>;
 }

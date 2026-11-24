@@ -12,6 +12,13 @@ test("Rule documents and the sandbox work on a narrow screen @consumer", async (
   await sampleVersion(request);
   await page.goto("/rules/dnd5e_srd");
   await expect(page.getByRole("tree", {name:"规则文件"})).toBeVisible();
+  const title = page.getByRole("textbox", { name: "标题" });
+  await expect(title).toBeInViewport({ ratio: 1 });
+  await page.getByRole("button", { name: "打开创作助手" }).click();
+  const close = page.getByRole("button", { name: "收起创作助手" });
+  await expect(close).toBeInViewport({ ratio: 1 });
+  await close.click();
+  await expect(title).toHaveValue("Core Rules");
   await page.getByRole("button", {name:"规则试跑"}).click();
   const sandbox = page.getByRole("dialog", {name:"规则试跑"});
   await sandbox.getByLabel("算式").fill("result = 12");

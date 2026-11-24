@@ -32,6 +32,9 @@ export const APP_MODULES = {
 } as const satisfies Record<string, AppModule>;
 export type AppModuleKey = keyof typeof APP_MODULES;
 
+export const DOCUMENT_WORKSPACE_ROUTE_ID = "document-workspace";
+export const WIDE_WINDOW_HANDLE = "requires-wide-window";
+
 /** Resolve the selected module for the current pathname. */
 export function appModuleOf(pathname: string): AppModuleKey {
   if (pathname === "/worlds" || pathname.startsWith("/worlds/")) return "worlds";

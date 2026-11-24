@@ -2,7 +2,7 @@ import type { ModuleCast, ModulePatch, ModuleVersion, ModuleWorkspace } from "@f
 import { formatWhen } from "@fireside/domain";
 import { Banner, Button, Dialog, Field, Icon, Select, TextArea, TextInput, ThemeScope, type MenuItem } from "@fireside/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ruleOptions, useRules } from "../entities/rules/api";
 import type { SeatOption } from "../entities/wiki/editorTypes";
@@ -18,7 +18,7 @@ import { WorldBindings } from "../features/modules/WorldBindings";
 import { useWorlds } from "../entities/world";
 import { DocumentWorkspace } from "../widgets/editor/DocumentWorkspace";
 
-type ActiveDialog = "info" | "versions" | "import" | "delete" | null;
+type ActiveDialog = "info" | "versions" | "delete" | null;
 
 function ModuleVersionsDialog({
   open,
@@ -156,11 +156,6 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
   const [libraries, setLibraries] = useState<string[]>([]);
   const moduleTheme = useModuleTheme([module.id, module.world_id]);
 
-  useEffect(() => {
-    document.title = `${module.title} · ${APP_MODULES.modules.label} · Fireside`;
-    return () => { document.title = "Fireside"; };
-  }, [module.title]);
-
   // Serialize module edits and conversions to use the latest revision.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const enqueueModule = <T,>(run: (latest: ModuleWorkspace) => Promise<T>): Promise<T> => {
@@ -228,10 +223,10 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
 
   return (
     <>
-      <DocumentWorkspace scope="module" containerId={module.world_id} moduleId={module.id} sources={module.sources} cast={module.cast} onSeat={handleSeatChange}
+      <DocumentWorkspace scope="module" containerId={module.world_id} module={module} onSeat={handleSeatChange}
         title={module.title}
-        backTo={APP_MODULES.modules.to}
         menu={menuItems}
+        notice={moduleSaveError && dialog !== "info" && <Banner tone="danger">{moduleSaveError}</Banner>}
         primaryAction={
           latest_version ? (
             <Link className="fs-btn fs-btn--sm" to={`/play/new/${latest_version.id}`}>
@@ -250,7 +245,6 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
           </>
         }
         schema={ruleSchema} storedTree={world.file_tree} />
-      {moduleSaveError && dialog !== "info" && <Banner tone="danger">{moduleSaveError}</Banner>}
       <Dialog
         open={dialog === "info"}
         title="模组信息与主题色"

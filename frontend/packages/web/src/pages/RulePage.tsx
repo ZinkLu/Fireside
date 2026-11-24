@@ -65,7 +65,7 @@ function RuleWorkspace({rule}: {rule: RuleSystem}) {
   const [dialog, setDialog] = useState<"schema" | "sandbox" | null>(null);
   return <QueryState q={world}>{container => <>
     <DocumentWorkspace containerId={container.id} storedTree={container.file_tree} schema={container.rule_schema} title={rule.title}
-      backTo="/rules" scope="rule" menu={[{key:"schema",label:"编辑文档类型…",onSelect:() => { setDialog("schema"); }}]}
+      scope="rule" menu={[{key:"schema",label:"编辑文档类型…",onSelect:() => { setDialog("schema"); }}]}
       primaryAction={<Button size="sm" onClick={() => { setDialog("sandbox"); }}>规则试跑</Button>} />
     {dialog === "schema" && <SchemaDialog rule={rule} close={() => { setDialog(null); }} />}
     {dialog === "sandbox" && <Sandbox rule={rule} close={() => { setDialog(null); }} />}
