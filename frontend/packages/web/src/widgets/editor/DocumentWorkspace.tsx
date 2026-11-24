@@ -1,7 +1,7 @@
-import type { Entity, LibraryEntry, WorldSource, ModuleCast, RuleDocumentSchema, TreeNode } from "@fireside/api-client";
+import type { Entity, LibraryEntry, Module, RuleDocumentSchema, TreeNode } from "@fireside/api-client";
 import { Banner, Button, Dialog, type DocumentMention, type MenuItem } from "@fireside/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { useEntities } from "../../entities/world";
 import { applyTreeMove, docSummaries, folderPathOf, inferNewDocType, normKey, reconcileTree, seatOptionOf, uniqueEntityName, type SeatOption } from "../../entities/wiki/editorTypes";
@@ -11,29 +11,38 @@ import { useAction } from "../../shared/api/useAction";
 import { useWorldStream } from "../../shared/api/realtime";
 import { useWikiDraftIds, wikiDraftKey, wikiUpdates, writeWikiDraft } from "../../shared/drafts";
 import { errorText } from "../../shared/i18n/errors";
+import { APP_MODULES } from "../../shared/modules";
 import { MediaPanel } from "./MediaPanel";
 import { MarkdownImportDialog } from "./MarkdownImportDialog";
 import { EntityDocEditor } from "./EntityDocEditor";
 import { WorldResources } from "../../shared/world/WorldResources";
 import { WorkspaceShell } from "./WorkspaceShell";
 
-interface Props {
+type Props = {
   containerId: string;
   title: string;
-  scope: "world" | "module" | "rule";
-  backTo: string;
   schema: RuleDocumentSchema;
   storedTree: TreeNode[];
   menu: MenuItem[];
   primaryAction?: ReactNode;
   footer?: ReactNode;
-  moduleId?: string;
-  sources?: WorldSource[];
-  cast?: ModuleCast[];
-  onSeat?: (id: string, seat: SeatOption) => void;
-}
-const labels = {world: "世界", module: "模组", rule: "规则"};
-export function DocumentWorkspace({containerId, title, scope, schema, backTo, storedTree, menu, primaryAction, footer, moduleId, sources, cast, onSeat}: Props) {
+  notice?: ReactNode;
+} & (
+  | { scope: "world" | "rule"; module?: never; onSeat?: never }
+  | { scope: "module"; module: Pick<Module, "id" | "sources" | "cast">; onSeat: (id: string, seat: SeatOption) => void }
+);
+const catalogs = { world: APP_MODULES.worlds, module: APP_MODULES.modules, rule: APP_MODULES.rules };
+
+export function DocumentWorkspace({
+  containerId, title, scope, schema, storedTree, menu, primaryAction, footer, notice, module, onSeat,
+}: Props) {
+  const { label, to: backTo } = catalogs[scope];
+  const moduleId = module?.id;
+  const sources = module?.sources;
+  useEffect(() => {
+    document.title = `${title} · ${label} · Fireside`;
+    return () => { document.title = "Fireside"; };
+  }, [title, label]);
   useWorldStream(containerId);
   const client = useClient();
   const qc = useQueryClient();
@@ -128,11 +137,11 @@ export function DocumentWorkspace({containerId, title, scope, schema, backTo, st
     a.href = url; a.download = `${title}.zip`; a.click(); window.setTimeout(() => { URL.revokeObjectURL(url); }, 1000);
   }); };
   return <>
-    <WorkspaceShell title={title} backTo={backTo} backLabel={`返回${labels[scope]}`} menuLabel={`${labels[scope]}操作`}
+    <WorkspaceShell title={title} backTo={backTo} backLabel={`返回${label}`} menuLabel={`${label}操作`}
       menuItems={[...menu, ...(sources?.length ? [{key: "resources", label: "引用世界资料…", onSelect: () => { setDialog("resources"); }}] : []), {key:"import",label:"导入 Markdown…",onSelect:() => { setDialog("import"); }},
         {key:"export",label:"导出为 Markdown",onSelect:exportZip},
         {key:"media",label:"素材库…",onSelect:() => { setDialog("media"); }}]}
-      primaryAction={primaryAction} footer={footer} treeLabel={`${labels[scope]}文件`} schema={schema} tree={tree} docs={docs}
+      primaryAction={primaryAction} footer={footer} treeLabel={`${label}文件`} schema={schema} tree={tree} docs={docs}
       dirtyIds={dirtyIds} openDocId={activeId} onOpenDoc={open} deleting={edit.isPending} onDeleteNode={remove} onCreateFile={create}
       onMoveNode={(id, to) => { edit.mutate(async () => { await saveTree(applyTreeMove(tree, id, to)); }); }}
       onCreateFolder={parent_id => {
@@ -146,6 +155,7 @@ export function DocumentWorkspace({containerId, title, scope, schema, backTo, st
           qc.setQueryData(qk.entity(id), entity);
         } else await saveTree(tree.map(node => node.id === id ? {...node, name} : node));
       }); }}>
+      {notice}
       {Boolean(edit.error) && <Banner tone="danger">{errorText(edit.error)}</Banner>}
       {Boolean(documents.error) && <Banner tone="danger">{errorText(documents.error)}</Banner>}
       {current ? <EntityDocEditor key={current.id} entity={current} deleting={edit.isPending} schema={schema}
@@ -153,7 +163,7 @@ export function DocumentWorkspace({containerId, title, scope, schema, backTo, st
           const doc = await resolve(id);
           return doc ? { id: doc.id, label: doc.name, target: canonicalTargetFor(doc) } : null;
         } : undefined}
-        scope={scope} moduleId={moduleId} onOpenDoc={id => { if (external.has(id)) void resolve(id).then(doc => { if (doc) open(doc.id); }); else open(id); }} seat={seatOptionOf(cast ?? [], current.id)}
+        scope={scope} moduleId={moduleId} onOpenDoc={id => { if (external.has(id)) void resolve(id).then(doc => { if (doc) open(doc.id); }); else open(id); }} seat={module && seatOptionOf(module.cast, current.id)}
         onSeatChange={onSeat ? choice => { onSeat(current.id, choice); } : undefined} onDelete={() => { remove(current.id, []); }} />
         : <div className="ed-empty"><div className="ed-empty-inner"><h2>还没有文档</h2><Button onClick={() => { void create(null); }}>新建文档</Button></div></div>}
     </WorkspaceShell>

@@ -1,7 +1,7 @@
 import type { WorldDetail, WorldWorkspace } from "@fireside/api-client";
 import { Banner, Button, Dialog, Field, Select, TextArea, TextInput, type MenuItem } from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { useWorld } from "../entities/world";
 import { ruleOptions, useRules } from "../entities/rules/api";
@@ -13,7 +13,7 @@ import { APP_MODULES } from "../shared/modules";
 import { QueryState } from "../shared/ui/QueryState";
 import { DocumentWorkspace } from "../widgets/editor/DocumentWorkspace";
 
-type WorldDialog = "info" | "import" | "media" | "fork" | "delete" | null;
+type WorldDialog = "info" | "fork" | "delete" | null;
 
 function WorldEditorContent({ world }: { world: WorldWorkspace }) {
   const worldId = world.id;
@@ -26,13 +26,6 @@ function WorldEditorContent({ world }: { world: WorldWorkspace }) {
   const [infoName, setInfoName] = useState(world.name);
   const [infoDesc, setInfoDesc] = useState(world.description);
   const [forkName, setForkName] = useState("");
-
-
-
-  useEffect(() => {
-    document.title = `${world.name} · ${APP_MODULES.worlds.label} · Fireside`;
-    return () => { document.title = "Fireside"; };
-  }, [world.name]);
 
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const patchWorld = (body: { name?: string; description?: string; rules?: string }) => {
@@ -86,7 +79,7 @@ function WorldEditorContent({ world }: { world: WorldWorkspace }) {
   return (
     <>
       <DocumentWorkspace scope="world" containerId={worldId} title={world.name} storedTree={world.file_tree}
-        schema={world.rule_schema} backTo={APP_MODULES.worlds.to} menu={menuItems} />
+        schema={world.rule_schema} menu={menuItems} />
       <Dialog
         open={dialog === "info"}
         title="世界信息"

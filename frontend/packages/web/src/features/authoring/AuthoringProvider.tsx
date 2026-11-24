@@ -49,7 +49,7 @@ export function AuthoringDrawerBody() {
 }
 
 /** Keep drafts and the one active network request above both presentation surfaces. */
-export function AuthoringProvider({ children, enabled }: { children: ReactNode; enabled: boolean }) {
+export function AuthoringProvider({ children, enabled, inWorkspaceRoute }: { children: ReactNode; enabled: boolean; inWorkspaceRoute: boolean }) {
   const location = useLocation();
   const worldMatch = useMatch("/worlds/:worldId");
   const moduleMatch = useMatch("/modules/:moduleId");
@@ -248,7 +248,6 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
     newConversation: () => { if (send.isPending) return; const next = { ...target, sessionId: undefined }; setDrafts((previous) => ({ ...previous, [conversationKey(next)]: emptyConversationDraft })); moveTo(next); },
     showPage: showDrawer, showDrawer,
   };
-  const inWorkspaceRoute = Boolean(worldMatch ?? moduleMatch);
   const floatingDocked = enabled && drawerOpen && !hasHost && !inWorkspaceRoute;
   useEffect(() => {
     document.documentElement.classList.toggle("assistant-docked", floatingDocked);
