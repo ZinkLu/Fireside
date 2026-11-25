@@ -25,19 +25,24 @@ function toMessages(messages: readonly Message[] | null | undefined): Message[] 
 
 function partsOf(message: Message): Message[] {
   const raw = message.parts;
+
   return Array.isArray(raw) ? (raw.filter((p) => typeof p === "object" && p !== null) as Message[]) : [];
 }
 
 function partText(part: Message): string {
   const content = asText(part.content);
+
   if (content) return content;
   // Tool calls supply a name and arguments in place of a content field.
   const tool = asText(part.tool_name);
+
   if (tool) {
     const args = part.args;
     const brief = typeof args === "string" ? args : args === undefined || args === null ? "" : JSON.stringify(args);
+
     return `${tool} ${brief}`.trim();
   }
+
   return "";
 }
 
@@ -48,10 +53,12 @@ export function thinkingSegments(messages: readonly Message[] | null | undefined
     for (const part of partsOf(message)) {
       if (part.part_kind === "thinking") {
         const content = asText(part.content);
+
         if (content) out.push({ messageIndex, content });
       }
     }
   });
+
   return out;
 }
 

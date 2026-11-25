@@ -14,6 +14,8 @@ export function exportEntryMarkdown(entry: ExportableEntry): string {
     aliases: entry.aliases.split(/[,，、]/).map(alias => alias.trim()).filter(Boolean),
     attributes: entry.attributes, ...(entry.avatar_ref ? {avatar_ref: entry.avatar_ref} : {}),
   };
+
   const frontMatter = Object.entries(metadata).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n");
+
   return `---\n${frontMatter}\n---\n\n${entry.body_markdown}\n`;
 }

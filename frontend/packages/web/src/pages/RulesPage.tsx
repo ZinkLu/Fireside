@@ -28,6 +28,7 @@ function RuleStudioCard({
 }) {
   const { theme } = useModuleTheme([item.system]);
   const ruleTypes = item.doc_types.filter((docType) => docType.key !== "text");
+
   const typePreview = ruleTypes
     .map((docType) => docType.label)
     .join(" · ");
@@ -78,9 +79,11 @@ export function RulesPage() {
 
   const moduleCounts = useMemo(() => {
     const counts = new Map<string, number>();
+
     for (const mod of modules.data ?? []) {
       if (mod.rules) counts.set(mod.rules, (counts.get(mod.rules) ?? 0) + 1);
     }
+
     return counts;
   }, [modules.data]);
 
@@ -116,6 +119,7 @@ export function RulesPage() {
   );
 
   const query = search.trim().toLocaleLowerCase();
+
   const shown = query
     ? systems.filter((item) => `${item.title} ${item.system}`.toLocaleLowerCase().includes(query))
     : systems;

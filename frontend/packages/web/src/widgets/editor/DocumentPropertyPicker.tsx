@@ -11,8 +11,10 @@ export function DocumentPropertyPicker({property, mentions, resolve, onChoose, o
   const [visible, setVisible] = useState(40);
   const [pending, setPending] = useState(false);
   const types = property === "prepared_spells" ? ["spell"] : ["item", "weapon", "armor"];
+
   const matches = mentions.filter(m => m.docType && types.includes(m.docType) &&
     [m.label, ...(m.aliases ?? [])].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+
   return <Dialog open title={`引用${documentLabel(property)}`} onClose={onClose}>
     <SearchField label="查找文档" placeholder="名称或别名" value={query} onChange={value => { setQuery(value); setVisible(40); }} />
     <div className="world-resource-list">{matches.slice(0, visible).map(m => <Button key={m.id} disabled={pending} onClick={() => {

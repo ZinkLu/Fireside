@@ -13,13 +13,16 @@ async function openModuleMenu(page: Page, itemName: string) {
 
 async function openProperties(page: Page) {
   const panel = page.getByRole("region", { name: "文档属性" });
+
   if (!(await panel.isVisible())) await page.locator(".ed-head").getByRole("button", { name: /属性/ }).click();
   await expect(panel).toBeVisible();
+
   return panel;
 }
 
 async function closeProperties(page: Page) {
   const panel = page.getByRole("region", { name: "文档属性" });
+
   if (await panel.isVisible()) await panel.getByRole("button", { name: "收起" }).click();
   await expect(panel).toHaveCount(0);
 }
@@ -134,10 +137,12 @@ test("Export and import a playable module", async ({ page, request }) => {
   const lobby = await (await request.get(`/api/v1/module-versions/${versionId}/lobby`)).json() as { version: { module_id: string } };
   await page.goto(`/modules/${lobby.version.module_id}`);
   await openModuleMenu(page, "版本与开局…");
+
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: "导出模组包" }).first().click(),
   ]);
+
   const zip = join(mkdtempSync(join(tmpdir(), "fireside-pkg-")), "package.zip");
   await download.saveAs(zip);
 
@@ -160,12 +165,15 @@ test("Existing games keep their frozen documents", async ({ page, request }) => 
   const versionId = await sampleVersion(request);
   const url = await openGame(page, versionId, { GM: "me" });
   const gameId = new URL(url).pathname.split("/").at(-1)!;
+
   const lobby = await (await request.get(`/api/v1/module-versions/${versionId}/lobby`)).json() as {
     version: { module_id: string };
   };
+
   const book = async () => await (await request.get(`/api/v1/games/${gameId}/book`)).json() as {
     entries: { id: string; name: string; body_markdown: string }[];
   };
+
   const frozen = (await book()).entries.find(entry => entry.name === "白小楼")!;
   await page.goto(`/modules/${lobby.version.module_id}?doc=${frozen.id}`);
   await expect(page.getByRole("textbox", { name: "标题" })).toHaveValue(frozen.name);
@@ -176,6 +184,7 @@ test("Existing games keep their frozen documents", async ({ page, request }) => 
   await page.keyboard.type(edit);
   await expect.poll(async () => {
     const draft = await (await request.get(`/api/v1/entities/${frozen.id}`)).json() as { body_markdown: string };
+
     return draft.body_markdown;
   }).toContain(edit);
 

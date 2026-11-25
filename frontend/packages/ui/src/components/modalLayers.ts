@@ -5,15 +5,20 @@ let overflowBefore = "";
 
 function syncBackground() {
   const top = boundaries.at(-1) ?? stack.at(-1);
+
   if (!top) {
     for (const [element, inert] of inertBefore) element.inert = inert;
     inertBefore.clear();
     document.body.style.overflow = overflowBefore;
+
     return;
   }
+
   document.body.style.overflow = "hidden";
+
   for (const element of document.body.children) {
     if (!(element instanceof HTMLElement) || element.tagName === "SCRIPT" || element.tagName === "STYLE") continue;
+
     if (!inertBefore.has(element)) inertBefore.set(element, element.inert);
     element.inert = !element.contains(top);
   }
@@ -25,8 +30,10 @@ export function registerModalLayer(element: HTMLElement, boundary = false): () =
   const layers = boundary ? boundaries : stack;
   layers.push(element);
   syncBackground();
+
   return () => {
     const index = layers.indexOf(element);
+
     if (index >= 0) layers.splice(index, 1);
     syncBackground();
   };

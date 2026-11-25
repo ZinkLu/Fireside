@@ -18,9 +18,12 @@ export interface GuestSession {
 function loadGuestSession(): GuestSession | null {
   try {
     const value: unknown = JSON.parse(sessionStorage.getItem(GUEST_KEY) ?? "null");
+
     if (!value || typeof value !== "object") return null;
     const item = value as Partial<GuestSession>;
+
     if (![item.token, item.principalId, item.gameId, item.seatId, item.displayName].every((field) => typeof field === "string" && field)) return null;
+
     return item as GuestSession;
   } catch {
     return null;
@@ -30,10 +33,13 @@ function loadGuestSession(): GuestSession | null {
 let guestSession = loadGuestSession();
 const guestListeners = new Set<() => void>();
 export const readGuestSession = () => guestSession;
+
 export function subscribeGuestSession(listener: () => void) {
   guestListeners.add(listener);
+
   return () => { guestListeners.delete(listener); };
 }
+
 export function useGuestSession() {
   return useSyncExternalStore(subscribeGuestSession, readGuestSession);
 }
@@ -44,31 +50,40 @@ export function saveGuestSession(next: GuestSession) {
   guestSession = next;
   guestListeners.forEach((listener) => { listener(); });
 }
+
 /** Authenticate the owner when the server requires FIRESIDE_TOKEN. */
 function loadOwnerPassphrase(): string | null {
   try {
     const raw = localStorage.getItem(OWNER_KEY);
+
     return raw && raw.length > 0 ? raw : null;
   } catch {
     return null;
   }
 }
+
 let ownerPassphrase = loadOwnerPassphrase();
 const ownerListeners = new Set<() => void>();
 export const readOwnerPassphrase = () => ownerPassphrase;
+
 export function saveOwnerPassphrase(value: string) {
   const next = value.trim() || null;
+
   try {
     if (next) localStorage.setItem(OWNER_KEY, next);
     else localStorage.removeItem(OWNER_KEY);
   } catch {
     // 存储不可用时仍在本页生效。
   }
+
   ownerPassphrase = next;
   ownerListeners.forEach((listener) => { listener(); });
 }
+
 export function useOwnerPassphrase() {
-  return useSyncExternalStore((listener) => { ownerListeners.add(listener); return () => { ownerListeners.delete(listener); }; }, readOwnerPassphrase);
+  return useSyncExternalStore((listener) => { ownerListeners.add(listener);
+
+ return () => { ownerListeners.delete(listener); }; }, readOwnerPassphrase);
 }
 
 export function clientForView(guest = readGuestSession()): FiresideClient {

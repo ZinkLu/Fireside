@@ -37,11 +37,13 @@ function ModuleVersionsDialog({
   const [label, setLabel] = useState("");
   const [exportingId, setExportingId] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+
   const query = useQuery({
     queryKey: qk.moduleVersions(module.id),
     queryFn: () => client.GET<ModuleVersion[]>(`/modules/${module.id}/versions`),
     enabled: open,
   });
+
   const save = useAction(
     () => client.POST<ModuleVersion>(`/modules/${module.id}/versions`, { body: { label: label.trim() } }),
     {
@@ -51,9 +53,11 @@ function ModuleVersionsDialog({
       onError: () => true,
     },
   );
+
   const downloadPackage = async (version: ModuleVersion) => {
     setExportingId(version.id);
     setExportError(null);
+
     try {
       const blob = await client.blob(`/module-versions/${version.id}/package`);
       const url = URL.createObjectURL(blob);
@@ -68,7 +72,9 @@ function ModuleVersionsDialog({
       setExportingId(null);
     }
   };
+
   const reason = dirty || saving ? "修改正在保存，请稍候" : missing.length ? `开局前还需要：${missing.join("、")}` : undefined;
+
   return (
     <Dialog
       open={open}
@@ -158,11 +164,13 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
 
   // Serialize module edits and conversions to use the latest revision.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+
   const enqueueModule = <T,>(run: (latest: ModuleWorkspace) => Promise<T>): Promise<T> => {
     const next = queue.current.then(async () => {
       const latest = qc.getQueryData<ModuleWorkspace>(qk.module(module.id)) ?? workspace;
       setModuleSaving(true);
       setModuleSaveError(null);
+
       try {
         return await run(latest);
       } catch (error) {
@@ -173,7 +181,9 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
         setModuleSaving(false);
       }
     });
+
     queue.current = next.then(() => undefined, () => undefined);
+
     return next;
   };
 
@@ -182,9 +192,11 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
       const updated = await client.PATCH<ModuleWorkspace>(`/modules/${module.id}`, {
         body: { expected_revision: latest.module.revision, ...build(latest) },
       });
+
       qc.setQueryData(qk.module(module.id), updated);
       void qc.invalidateQueries({ queryKey: qk.modules() });
       void qc.invalidateQueries({ queryKey: qk.playLibrary() });
+
       return updated;
     });
 
@@ -198,9 +210,11 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
   const handleSeatChange = (entityId: string, nextSeat: SeatOption) => {
     void patchModule((latest) => {
       const rest = latest.module.cast.filter((member) => member.entity_id !== entityId);
+
       const nextCast: ModuleCast[] = nextSeat === "none"
         ? rest
         : [...rest, { entity_id: entityId, role: nextSeat, goal: "" }];
+
       return { cast: nextCast };
     });
   };
@@ -347,6 +361,7 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
 export function ModulePage() {
   const { moduleId = "" } = useParams();
   const query = useModule(moduleId);
+
   return (
     <QueryState q={query}>
       {(workspace) => <ModuleEditorContent key={workspace.module.id} workspace={workspace} />}

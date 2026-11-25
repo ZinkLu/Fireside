@@ -16,17 +16,21 @@ export function useMediaUrl(path: string | null, enabled = true, query?: Query):
 
   useEffect(() => {
     const { client, token, path, queryKey, enabled } = identity;
+
     if (!path || !enabled || !token) return;
     let active = true;
     // Serialize the caller-owned query to avoid restarting for a new inline object each render.
     const requestQuery = JSON.parse(queryKey) as Query;
     const lease = mediaCache.acquire(JSON.stringify([client.options.baseUrl, token, path, queryKey]), (signal) => client.blob(path, { signal, query: requestQuery }));
     void lease.promise.then((url) => { if (active) setResource({ identity, url }); }).catch((error: unknown) => { if (active) setResource({ identity, error: errorText(error) }); });
+
     return () => { active = false; lease.release(); };
   }, [identity]);
 
   if (!path || !enabled) return { url: undefined, isLoading: false, error: undefined };
+
   if (!token) return { url: client.url(path, query), isLoading: false, error: undefined };
   const current = resource?.identity === identity ? resource : null;
+
   return { url: current?.url, isLoading: current === null, error: current?.error };
 }

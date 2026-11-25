@@ -39,6 +39,7 @@ export function GameRow({
   className,
 }: GameRowProps) {
   const ended = status === "ended";
+
   const classes = [
     "fs-game-row",
     "fs-motion-card",

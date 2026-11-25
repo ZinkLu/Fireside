@@ -43,8 +43,10 @@ export function useAutoSave<D>(source: D, save: (draft: D) => Promise<unknown>, 
   const [prevSource, setPrevSource] = useState(source);
   const [busy, setBusy] = useState(false);
   const [state, setState] = useState<SaveState>("idle");
+
   if (!Object.is(source, prevSource)) {
     setPrevSource(source);
+
     if (!busy) setValue(source);
   }
 
@@ -53,6 +55,7 @@ export function useAutoSave<D>(source: D, save: (draft: D) => Promise<unknown>, 
   const run = useRef<Run<D>>({ value: source, saved: source, queued: null, inFlight: false, timer: null });
   useEffect(() => {
     const r = run.current;
+
     if (!r.inFlight && !r.queued && !r.timer && same(r.value, r.saved)) {
       r.value = source;
       r.saved = source;
@@ -61,13 +64,17 @@ export function useAutoSave<D>(source: D, save: (draft: D) => Promise<unknown>, 
 
   const drain = useCallback(async () => {
     const r = run.current;
+
     if (r.inFlight) return;
+
     while (r.queued) {
       const next = r.queued.value;
       r.queued = null;
+
       if (same(next, r.saved)) continue;
       r.inFlight = true;
       setState("saving");
+
       try {
         await live.current.save(next);
         r.saved = next;
@@ -86,18 +93,24 @@ export function useAutoSave<D>(source: D, save: (draft: D) => Promise<unknown>, 
         live.current.invalidate.forEach((key) => void qc.invalidateQueries({ queryKey: key }));
       }
     }
+
     if (!r.timer && same(r.value, r.saved)) setBusy(false);
   }, [qc, notify]);
 
   const flush = useCallback(() => {
     const r = run.current;
+
     if (r.timer) clearTimeout(r.timer);
     r.timer = null;
+
     if (live.current.valid && !live.current.valid(r.value)) return;
+
     if (!r.inFlight && same(r.value, r.saved)) {
       setBusy(false);
+
       return;
     }
+
     r.queued = { value: r.value };
     void drain();
   }, [drain]);
@@ -107,6 +120,7 @@ export function useAutoSave<D>(source: D, save: (draft: D) => Promise<unknown>, 
     r.value = next;
     setValue(next);
     setBusy(true);
+
     if (r.timer) clearTimeout(r.timer);
     r.timer = setTimeout(() => { r.timer = null; flush(); }, delay);
   }, [delay, flush]);
@@ -121,6 +135,7 @@ export function useAutoSave<D>(source: D, save: (draft: D) => Promise<unknown>, 
   // Flush a pending change before navigating away.
   useEffect(() => {
     const r = run.current;
+
     return () => { if (r.timer) flush(); };
   }, [flush]);
 

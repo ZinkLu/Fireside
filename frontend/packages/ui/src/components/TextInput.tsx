@@ -9,8 +9,10 @@ export interface TextInputProps extends Omit<InputHTMLAttributes<HTMLInputElemen
 
 export function TextInput({ value, onChange, type = "text", className = "", ...rest }: TextInputProps) {
   const aria = useFieldAria(rest["aria-describedby"], rest["aria-invalid"]);
+
   // NumberInput merges the Field description itself.
   if (type === "number") return <NumberInput {...rest} value={value} onChange={onChange} className={className} />;
+
   if (type === "color") {
     return (
       <input
@@ -23,5 +25,6 @@ export function TextInput({ value, onChange, type = "text", className = "", ...r
       />
     );
   }
+
   return <input type={type} value={value} onChange={(e) => { onChange(e.target.value); }} className={className ? `fs-input ${className}` : "fs-input"} {...rest} {...aria} />;
 }

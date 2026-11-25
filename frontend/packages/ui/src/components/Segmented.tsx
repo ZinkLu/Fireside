@@ -35,18 +35,24 @@ export function Segmented<V extends string>({ value, options, onChange, classNam
 
   useEffect(() => {
     const raf = requestAnimationFrame(() => { setReady(true); });
+
     return () => { cancelAnimationFrame(raf); };
   }, []);
 
   useLayoutEffect(() => {
     const container = group.current;
+
     if (!container) return;
+
     const measure = () => {
       const checked = container.querySelector<HTMLButtonElement>('[role="radio"][aria-checked="true"]');
+
       if (!checked) {
         setThumb(null);
+
         return;
       }
+
       const next: ThumbBox = {
         x: checked.offsetLeft,
         y: checked.offsetTop,
@@ -54,15 +60,18 @@ export function Segmented<V extends string>({ value, options, onChange, classNam
         height: checked.offsetHeight,
         you: Boolean(activeOption?.you),
       };
+
       setThumb((prev) =>
         prev?.x === next.x && prev.y === next.y && prev.width === next.width && prev.height === next.height && prev.you === next.you
           ? prev
           : next,
       );
     };
+
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(container);
+
     return () => {
       observer.disconnect();
     };
@@ -71,10 +80,12 @@ export function Segmented<V extends string>({ value, options, onChange, classNam
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, current: V) => {
     const at = enabled.findIndex((option) => option.value === current);
     let next: number | undefined;
+
     if (event.key === "Home") next = 0;
     else if (event.key === "End") next = enabled.length - 1;
     else if (STEP[event.key] !== undefined) next = (at + (STEP[event.key] ?? 0) + enabled.length) % enabled.length;
     const target = next === undefined ? undefined : enabled.at(next);
+
     if (!target) return;
     event.preventDefault();
     onChange(target.value);

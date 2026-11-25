@@ -29,6 +29,7 @@ export const APP_MODULES = {
   assistant: { label: "创作助手", description: "和 AI 一起搭建世界、起草设定", to: "/worlds", icon: "quill", navigation: false, routes: [] },
   settings: { label: "设置", description: "模型服务、Agent、个人偏好与数据", to: "/settings", icon: "settings", routes: ["/settings"], page: "pages/settings/GlobalSettingsPage.tsx" },
 } as const satisfies Record<string, AppModule>;
+
 export type AppModuleKey = keyof typeof APP_MODULES;
 
 export const DOCUMENT_WORKSPACE_ROUTE_ID = "document-workspace";
@@ -38,9 +39,13 @@ export const VIEWPORT_FIT_HANDLE = "viewport-fit";
 /** Resolve the selected module for the current pathname. */
 export function appModuleOf(pathname: string): AppModuleKey {
   if (pathname === "/worlds" || pathname.startsWith("/worlds/")) return "worlds";
+
   if (pathname === "/modules" || pathname.startsWith("/modules/")) return "modules";
+
   if (pathname === "/rules" || pathname.startsWith("/rules/")) return "rules";
+
   if (pathname === "/settings") return "settings";
+
   return "home";
 }
 
@@ -71,6 +76,7 @@ export const GLOBAL_SETTINGS_SECTIONS = {
   usage: { label: "用量与花费", description: "调用次数与费用", group: "通用" },
   data: { label: "数据与维护", description: "检查与清理", group: "通用" },
 } as const satisfies Record<string, SettingsSection>;
+
 export type GlobalSettingsKey = keyof typeof GLOBAL_SETTINGS_SECTIONS;
 
 /** Build settings navigation in registry order. */

@@ -4,6 +4,7 @@ import type { GameDetail } from "@fireside/api-client";
 export function gameViewKey(game?: GameDetail): string {
   if (!game) return "loading";
   const seat = game.seats.find(s => s.id === game.my_seat_id);
+
   return JSON.stringify([game.my_seat_id, seat?.scene_group, Boolean(game.gm)]);
 }
 

@@ -39,6 +39,7 @@ export function Avatar({
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const showImage = tone !== "gm" && Boolean(src) && failedSrc !== src;
   const fallback = tone === "gm" ? "GM" : (initial ?? (name.trim().slice(0, 1) || "?"));
+
   const classes = [
     "fs-avatar",
     `fs-avatar--${size}`,

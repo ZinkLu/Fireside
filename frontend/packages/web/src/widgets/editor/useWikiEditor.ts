@@ -12,11 +12,13 @@ type EntryFields = Omit<WikiDraft, "baseline" | "fingerprint">;
 function content(entry: EntryFields) {
   return JSON.stringify([entry.name, entry.doc_type, entry.aliases, entry.summary, entry.avatar_ref, entry.attributes]);
 }
+
 function fields(entity: Entity): WikiDraft {
   const entry: EntryFields = {
     name: entity.name, doc_type: entity.doc_type, aliases: entity.aliases.join(", "),
     summary: entity.summary, avatar_ref: entity.avatar_ref, attributes: entity.attributes,
   };
+
   return {...entry, baseline: content(entry), fingerprint: entity.fingerprint};
 }
 
@@ -41,7 +43,9 @@ export function useWikiEditor(entity: Entity) {
   const stored = useWikiDraft(key);
   const mounted = useRef(false);
   const continueSaving = useRef<() => void>(() => undefined);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => { mounted.current = true;
+
+ return () => { mounted.current = false; }; }, []);
   const readLatest = () => client.GET<Entity>(`/entities/${entity.id}`);
   const queryKey = qk.entity(entity.id);
   const initial = useMemo(() => fields(entity), [entity]);
@@ -49,10 +53,13 @@ export function useWikiEditor(entity: Entity) {
   const changedExternally = Boolean(stored && stored.fingerprint !== entity.fingerprint && draft.baseline !== initial.baseline);
   const invalidate = [["entities", entity.container_id], qk.worlds(), qk.world(entity.container_id), ["module"]];
   const mutationKey = ["wiki-entity-write", key];
+
   const save = useAction(async () => {
     const current = readWikiDraft(key);
     const outdated = () => new ApiError({ code: "C_DRAFT_OUTDATED", status: 0 });
+
     if (!current) throw outdated();
+
     const write = async () => {
       const before = await readLatest();
       const saved = fields(before);
@@ -61,25 +68,32 @@ export function useWikiEditor(entity: Entity) {
         qc.setQueryData(queryKey, before);
         throw outdated();
       }
+
       const updated = await client.PATCH<Entity>(`/entities/${entity.id}`, { body: changes(current, saved) });
+
       return { submitted: current, updated };
     };
+
     try { return await write(); }
     catch (error) {
       // A body update can land between the GET and the metadata PATCH. Recheck
       // the draft against the fresh snapshot before retrying its changed fields.
       if (!(error instanceof ApiError) || error.code !== "E_AUTHORING_CONFLICT") throw error;
+
       return write();
     }
   }, { mutationKey, onSuccess: ({ submitted, updated }) => {
     const current = readWikiDraft(key);
+
     if (current === submitted) writeWikiDraft(key, null);
     else if (current) {
       const saved = fields(updated);
       writeWikiDraft(key, { ...current, fingerprint: saved.fingerprint, baseline: saved.baseline });
     }
+
     qc.setQueryData(queryKey, updated);
     invalidate.forEach(queryKey => { void qc.invalidateQueries({ queryKey }); });
+
     // A navigation may unmount the editor while a write is in flight; finish its newer draft too.
     if (!mounted.current && current !== submitted && current) queueMicrotask(() => { continueSaving.current(); });
   }, onError: (error) => {
@@ -87,10 +101,13 @@ export function useWikiEditor(entity: Entity) {
       void qc.invalidateQueries({ queryKey });
       void qc.invalidateQueries({ queryKey: ["entities", entity.container_id] });
     }
+
     return true;
   } });
+
   useEffect(() => { continueSaving.current = () => { save.mutate(); }; });
   useAutosave({ dirty: stored !== null, pending: save.isWorking, blocked: changedExternally || !draft.name.trim(), failed: save.isError, version: JSON.stringify(draft), save: () => { save.mutate(); } });
+
   return {
     draft, dirty: stored !== null, changedExternally, save,
     busy: save.isWorking,
@@ -99,6 +116,7 @@ export function useWikiEditor(entity: Entity) {
       const current = readWikiDraft(key);
       const next = { ...(current ?? initial), ...patch };
       writeWikiDraft(key, content(next) === initial.baseline && !save.isWorking ? null : next);
+
       if (save.isError) save.reset();
     },
   };

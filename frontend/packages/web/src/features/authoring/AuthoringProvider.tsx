@@ -15,10 +15,13 @@ import "./authoring.css";
 
 // Remember the selected conversation per workspace scope in this tab. Conversation data lives on the server.
 const SESSIONS_KEY = "fireside:assistant-sessions";
+
 function loadSessionsByScope(): Record<string, string> {
   try {
     const value: unknown = JSON.parse(sessionStorage.getItem(SESSIONS_KEY) ?? "null");
+
     if (!value || typeof value !== "object") return {};
+
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === "string" && Boolean(entry[1])),
     );
@@ -27,15 +30,19 @@ function loadSessionsByScope(): Record<string, string> {
 
 /** Attach to a reply already being generated without resubmitting the request. */
 interface SendRequest { target: ConversationTarget; draft: ConversationDraft; attach?: string }
+
 interface StreamingReply { content: string; status: string; completedMessageId?: string }
 
 /** Restore the draft if a server restart interrupted a reply before it was saved. */
 function lostDraft(detail: AuthoringDetail | undefined): ConversationDraft {
   const pending = loadPendingReply();
+
   if (!detail || pending?.sessionId !== detail.session.id) return emptyConversationDraft;
   const latest = detail.latest_reply?.reply_id === pending.replyId ? detail.latest_reply : undefined;
+
   if (latest?.status === "running" || latest?.status === "succeeded") return emptyConversationDraft;
   const saved = detail.messages.some((message) => message.role === "user" && message.content === pending.draft.content.trim());
+
   return saved ? emptyConversationDraft : pending.draft;
 }
 
@@ -70,16 +77,20 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
   const contextWorldId = editorContext?.worldId ?? "";
   const contextModuleId = editorContext?.moduleId;
   const hasContext = Boolean(editorContext);
+
   const baseTarget = useMemo<ConversationTarget>(
     () => (hasContext ? targetForEditorContext({ worldId: contextWorldId, moduleId: contextModuleId }) : { worldId: "" }),
     [hasContext, contextWorldId, contextModuleId],
   );
+
   const currentScopeKey = scopeKey(baseTarget);
   const rememberedSessionId = hasContext ? sessionsByScope[currentScopeKey] : undefined;
+
   const target = useMemo<ConversationTarget>(
     () => (rememberedSessionId ? { ...baseTarget, sessionId: rememberedSessionId } : baseTarget),
     [baseTarget, rememberedSessionId],
   );
+
   const active = enabled && hasHost && hostState.assistantVisible;
   const key = conversationKey(target);
   const sessions = useAuthoringSessions(target, active);
@@ -96,8 +107,10 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
     setSessionsByScope((previous) => {
       if (!sessionId) {
         if (!Object.hasOwn(previous, id)) return previous;
+
         return Object.fromEntries(Object.entries(previous).filter(([k]) => k !== id));
       }
+
       return previous[id] === sessionId ? previous : { ...previous, [id]: sessionId };
     });
   }, []);
@@ -105,8 +118,10 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
   const send = useAction(async (request: SendRequest): Promise<AuthoringReply> => {
     let nextTarget = request.target;
     let initialDetail: AuthoringDetail;
+
     if (nextTarget.sessionId) {
       initialDetail = await client.GET<AuthoringDetail>(`/authoring/sessions/${nextTarget.sessionId}`);
+
       if (!request.attach && !belongsToTarget(initialDetail.session, nextTarget)) throw new ApiError({ code: "E_VALIDATION", status: 400, detail: "The selected conversation belongs to a different authoring scope." });
     } else {
       const session = await client.POST<AuthoringSession>(`${targetBasePath(nextTarget)}/authoring/sessions`, { body: { title: request.draft.content.trim().slice(0, 60) } });
@@ -117,33 +132,44 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
       setScopeSession(nextTarget, session.id);
       await qc.invalidateQueries({ queryKey: authoringKeys.sessions(scopeKey(nextTarget)) });
     }
+
     const sessionId = initialDetail.session.id;
     qc.setQueryData(authoringKeys.session(sessionId), initialDetail);
     const value = request.draft;
     const controller = new AbortController();
     streamController.current = controller;
+
     const onEvent = (event: AuthoringStreamEvent) => {
       setStreaming((previous) => event.type === "answer" ? { ...previous, content: event.content } : { ...previous, status: formatAuthoringStatus(event) });
     };
+
     try {
-      if (request.attach) { setActiveReplyId(request.attach); return await followAuthoringReply(client, rt, sessionId, request.attach, onEvent, { signal: controller.signal }); }
+      if (request.attach) { setActiveReplyId(request.attach);
+
+ return await followAuthoringReply(client, rt, sessionId, request.attach, onEvent, { signal: controller.signal }); }
+
       const replyId = newReplyId();
       setActiveReplyId(replyId); setStopRequested(false);
       followed.current.add(replyId);
       savePendingReply({ replyId, ...nextTarget, sessionId, draft: value });
+
       const body = {
         content: value.content.trim(), mode: value.mode, selected_text: value.selectedText ?? "", entity_id: value.entityId, web_search: value.webSearch, search_query: value.webSearch ? value.searchQuery.trim() : "",
       };
+
       return await streamAuthoringMessage(client, rt, sessionId, body, onEvent, { signal: controller.signal, replyId });
     } catch (error) {
       if (error instanceof ApiError && (error.code === "C_NETWORK" || error.code === "C_TIMEOUT")) {
         const saved = await readAuthoringSessionAfterDisconnect(client, sessionId, controller.signal);
         const recovered = saved && recoverConversationReply(initialDetail, saved, value.content);
+
         if (recovered) {
           qc.setQueryData(authoringKeys.session(sessionId), saved);
+
           return recovered;
         }
       }
+
       throw error;
     } finally {
       if (streamController.current === controller) streamController.current = null;
@@ -152,6 +178,7 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
     invalidate: (result) => targetChangeKeys(sessionTarget(result.session)),
     onSuccess: async (result, request) => {
       const pending = loadPendingReply();
+
       if (pending?.sessionId === result.session.id) clearPendingReply(pending.replyId);
       setStreaming((previous) => ({ ...previous, completedMessageId: result.message.id }));
       await cacheCompletedConversation(qc, authoringKeys.session(result.session.id), result, request.draft.content);
@@ -159,12 +186,16 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
       setDrafts((previous) => ({ ...previous, [completedKey]: { ...clearSourceContext(previous[completedKey] ?? emptyConversationDraft), content: "" } }));
       requestLock.current = false;
     },
-    onError: () => { requestLock.current = false; void qc.invalidateQueries({ queryKey: ["authoring-session"] }); return true; },
+    onError: () => { requestLock.current = false; void qc.invalidateQueries({ queryKey: ["authoring-session"] });
+
+ return true; },
   });
+
   const latestReply = detail.data?.latest_reply;
   // Reattach to an active reply after a reload or tab switch.
   useEffect(() => {
     if (!active || send.isPending || requestLock.current || !target.sessionId || latestReply?.status !== "running") return;
+
     if (followed.current.has(latestReply.reply_id)) return;
     followed.current.add(latestReply.reply_id);
     requestLock.current = true;
@@ -183,30 +214,40 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
     send.mutate({ target, draft: { ...emptyConversationDraft, content: latestReply.content }, attach: latestReply.reply_id });
   }, [active, send, target, latestReply]);
   const updateDraft = (patch: Partial<ConversationDraft>) => { setDrafts((previous) => ({ ...previous, [key]: { ...(previous[key] ?? draft), ...patch } })); };
+
   const showDrawer = () => {
     if (enabled && hostCallbacks.current) hostCallbacks.current.onOpen();
   };
+
   const dismiss = useCallback(() => {
     hostCallbacks.current?.onClose();
   }, []);
+
   const openAssistant = useCallback((launch: AuthoringLaunch = {}) => {
     if (!enabled || !hostCallbacks.current) return;
+
     if (!send.isPending) {
       const next: ConversationTarget = launch.sessionId ? { ...baseTarget, sessionId: launch.sessionId } : target;
+
       if (launch.sessionId) setScopeSession(baseTarget, launch.sessionId);
+
       if (launch.prompt !== undefined || launch.selectedText !== undefined || launch.entityId !== undefined || launch.mode !== undefined) {
         setDrafts((all) => {
           const nextKey = conversationKey(next);
           const old = all[nextKey] ?? emptyConversationDraft;
+
           return { ...all, [nextKey]: draftForLaunch(old, launch) };
         });
       }
     }
+
     hostCallbacks.current.onOpen();
   }, [enabled, send.isPending, baseTarget, target, setScopeSession, setDrafts]);
+
   const registerHost = useCallback((callbacks: AuthoringHostCallbacks) => {
     hostCallbacks.current = callbacks;
     setHasHost(true);
+
     return () => {
       if (hostCallbacks.current === callbacks) {
         hostCallbacks.current = null;
@@ -215,13 +256,17 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
       }
     };
   }, []);
+
   const updateHostState = useCallback((next: { drawerOpen: boolean; assistantVisible: boolean }) => {
     setHostState((prev) => (prev.drawerOpen === next.drawerOpen && prev.assistantVisible === next.assistantVisible ? prev : next));
   }, []);
+
   const updateEditorContext = useCallback((next: AuthoringEditorContext | null) => {
     setEditorContext((prev) => {
       if (prev === next) return prev;
+
       if (!prev || !next) return next;
+
       if (
         prev.scope === next.scope
         && prev.worldId === next.worldId
@@ -230,23 +275,30 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
         && prev.document?.id === next.document?.id
         && prev.document?.name === next.document?.name
       ) return prev;
+
       return next;
     });
   }, []);
+
   const hostBridge = useMemo<AuthoringHostBridge>(
     () => ({ registerHost, setHostState: updateHostState, setEditorContext: updateEditorContext }),
     [registerHost, updateHostState, updateEditorContext],
   );
+
   useEffect(() => {
     if (!enabled || !hasHost) return;
+
     const shortcut = (event: KeyboardEvent) => {
       if (!event.isComposing && (event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "k") {
         event.preventDefault();
+
         if (hostState.assistantVisible) dismiss();
         else openAssistant();
       }
     };
+
     window.addEventListener("keydown", shortcut);
+
     return () => { window.removeEventListener("keydown", shortcut); };
   }, [enabled, hasHost, hostState.assistantVisible, dismiss, openAssistant]);
   const hasTarget = hasContext && (Boolean(target.moduleId) || Boolean(target.worldId));
@@ -255,6 +307,7 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
   const requestHere = Boolean(requestTarget && sameConversation(requestTarget, target));
   const completedHere = Boolean(streaming.completedMessageId && detail.data?.messages.some((message) => message.id === streaming.completedMessageId));
   const sendingHere = requestHere && send.isPending && !completedHere;
+
   const workspace: AuthoringWorkspace = {
     replyId: requestHere ? activeReplyId : undefined,
     completedMessageId: requestHere ? streaming.completedMessageId : undefined,
@@ -273,5 +326,6 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
     newConversation: () => { if (send.isPending) return; const next = { ...baseTarget, sessionId: undefined }; setDrafts((previous) => ({ ...previous, [conversationKey(next)]: emptyConversationDraft })); setScopeSession(baseTarget, undefined); },
     showPage: showDrawer, showDrawer,
   };
+
   return <AuthoringHostContext value={hostBridge}><AuthoringContext value={openAssistant}><AuthoringDismissContext value={dismiss}><AuthoringWorkspaceContext value={workspace}>{children}</AuthoringWorkspaceContext></AuthoringDismissContext></AuthoringContext></AuthoringHostContext>;
 }

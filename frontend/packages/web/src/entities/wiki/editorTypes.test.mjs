@@ -13,6 +13,7 @@ import {
 const TEXT = { key: "text", label: "Text", icon: "file", default_folder: "", aliases: [], properties: [] };
 const CHARACTER = { ...TEXT, key: "character", label: "Characters", default_folder: "Characters" };
 const ITEM = { ...TEXT, key: "item", label: "Item" };
+
 const RULE_SCHEMA = {
   system: "test_rules",
   title: "Test rules",
@@ -53,6 +54,7 @@ test("reconcileTree preserves custom folders, drops deleted files, and appends n
     { id: "ent_vera", kind: "file", name: "", parent_id: "dir_clues" },
     { id: "ent_gone", kind: "file", name: "", parent_id: "dir_clues" },
   ];
+
   const tree = reconcileTree(saved, DOCS, RULE_SCHEMA);
   assert(tree.some((n) => n.id === "dir_clues" && n.name === "Clues"));
   assert(!tree.some((n) => n.id === "ent_gone"));
@@ -74,6 +76,7 @@ test("applyTreeMove moves files into folders and computes ancestors, descendants
     { id: "doc_1", kind: "file", name: "", parent_id: null },
     { id: "doc_2", kind: "file", name: "", parent_id: "dir_b" },
   ];
+
   const moved = applyTreeMove(base, "doc_1", { parentId: "dir_b", beforeId: "doc_2" });
   assert.equal(moved.find((n) => n.id === "doc_1")?.parent_id, "dir_b");
   const nodes = new Map(moved.map(node => [node.id, node]));
@@ -87,5 +90,6 @@ test("uniqueEntityName avoids collisions with existing names and aliases", () =>
     { name: "Untitled", aliases: ["Draft"] },
     { name: "Untitled 2", aliases: [] },
   ];
+
   assert.equal(uniqueEntityName("Untitled", entities), "Untitled 3");
 });

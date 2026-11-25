@@ -7,6 +7,7 @@ import { SeatAvatar } from "./CastList";
 
 export function StateList({ items }: { items: readonly StateItem[] }) {
   if (!items.length) return <p className="fs-field__hint">GM 还没记下什么。</p>;
+
   return <dl className="fs-facts">{items.map((item) => <div key={item.key} className={typeof item.value === "number" ? "is-num" : undefined}><dt>{item.key}</dt><dd>{typeof item.value === "string" ? item.value : JSON.stringify(item.value)}</dd></div>)}</dl>;
 }
 

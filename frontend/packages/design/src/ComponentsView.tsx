@@ -171,43 +171,54 @@ export function ComponentsView() {
 
   useEffect(() => {
     if (!launchPreview) return;
+
     if (launchPreview.phase === "expanding") {
       const timer = window.setTimeout(() => {
         setLaunchPreview((prev) => (prev ? { ...prev, phase: "revealing" } : null));
       }, LAUNCH_TRANSITION_TIMING.expandMs + LAUNCH_TRANSITION_TIMING.settleMs);
+
       return () => { window.clearTimeout(timer); };
     }
+
     if (launchPreview.phase === "revealing") {
       const timer = window.setTimeout(() => { setLaunchPreview(null); }, LAUNCH_TRANSITION_TIMING.revealMs);
+
       return () => { window.clearTimeout(timer); };
     }
   }, [launchPreview]);
 
   useEffect(() => {
     if (window.location.hash !== "#icons") return;
+
     const frame = requestAnimationFrame(() => {
       void document.fonts.ready.then(() => {
         if (window.location.hash === "#icons") document.getElementById("icons")?.scrollIntoView();
       });
     });
+
     return () => { cancelAnimationFrame(frame); };
   }, []);
 
   useEffect(() => {
     let idx = 0;
     let timer = 0;
+
     const feedNext = () => {
       if (idx >= STREAM_CHUNKS.length) {
         setStreamFeeding(false);
+
         return;
       }
+
       const chunk = STREAM_CHUNKS[idx];
       idx += 1;
       setStreamText((prev) => prev + chunk);
       const pause = /[。——]/.test(chunk) ? 260 : /[，]/.test(chunk) ? 160 : 95;
       timer = window.setTimeout(feedNext, pause);
     };
+
     timer = window.setTimeout(feedNext, 60);
+
     return () => { window.clearTimeout(timer); };
   }, [streamKey]);
 
@@ -842,12 +853,15 @@ export function ComponentsView() {
                   onChange={(next) => {
                     if (next === "me") {
                       setPickMine(pickFocus);
+
                       if (pickFocus !== "gm" && pickOpen === pickFocus) setPickOpen(null);
                     } else if (next === "open" && pickFocus !== "gm") {
                       setPickOpen(pickFocus);
+
                       if (pickMine === pickFocus) setPickMine(null);
                     } else {
                       if (pickMine === pickFocus) setPickMine(null);
+
                       if (pickFocus !== "gm" && pickOpen === pickFocus) setPickOpen(null);
                     }
                   }}

@@ -13,12 +13,14 @@ export interface DocumentFormatBarHandle {
 
 const LEVELS = ["一", "二", "三", "四", "五", "六"] as const;
 const BLOCKS: readonly DocumentCommandId[] = ["paragraph", "heading1", "heading2", "heading3"];
+
 /** Pressing a tool must not take focus or the selection away from the text. */
 const keep = (event: MouseEvent) => { event.preventDefault(); };
 
 function formatState(editor: Editor) {
   const level = [1, 2, 3, 4, 5, 6].find((value) => editor.isActive("heading", { level: value }));
   const can = () => editor.can();
+
   return {
     block:level ? `${LEVELS[level - 1]}级标题` : editor.isActive("codeBlock") ? "代码" : "正文",
     canParagraph: can().setParagraph(),
@@ -57,12 +59,15 @@ export function DocumentFormatBar({ editor, disabled, ref }: {
   // Roving focus: one tab stop for the whole bar, arrow keys move inside it.
   const current = useRef(0);
   const controls = () => [...(bar.current?.querySelectorAll<HTMLButtonElement>("button:not([role='menuitem'])") ?? [])];
+
   const settle = (items: HTMLButtonElement[]) => {
     const enabled = items.filter((item) => !item.disabled);
     const chosen = items.at(current.current);
+
     if ((!chosen || chosen.disabled) && enabled.length) current.current = items.indexOf(enabled[0]);
     items.forEach((item, index) => { item.tabIndex = index === current.current ? 0 : -1; });
   };
+
   useLayoutEffect(() => { settle(controls()); });
   useImperativeHandle(ref, () => ({
     focus: () => { const items = controls(); settle(items); items.at(current.current)?.focus(); },
@@ -73,16 +78,21 @@ export function DocumentFormatBar({ editor, disabled, ref }: {
   const off = disabled;
   // The keys go back to the text before the action, not a frame later: a key pressed in between would land on the bar.
   const toText = () => { if (!editor.view.hasFocus()) editor.view.focus(); };
+
   const act = (command: () => void) => () => {
     toText();
     command();
   };
+
   const run = (id: DocumentCommandId) => act(() => { documentCommand(id).run(editor); });
+
   const tool = (key: string, label: string, title: string, pressed: boolean | undefined, enabled: boolean, onClick: () => void, glyph: ReactNode) =>
     <Button key={key} className="fs-format-tool" aria-label={label} title={title} aria-pressed={pressed} disabled={off || !enabled} onMouseDown={keep} onClick={onClick}>{glyph}</Button>;
+
   const blockItems: MenuItem[] = BLOCKS.map((id) => ({
     key: id, label: documentCommand(id).label, onSelect: run(id), disabled: id === "paragraph" ? !state.canParagraph : !state.canHeading,
   }));
+
   const tableItems: MenuItem[] = [
     { key: "insert", label: "插入表格", onSelect: run("table"), disabled: !state.canTable },
     { key: "row-before", label: "在上方插入行", onSelect: act(() => { editor.chain().focus().addRowBefore().run(); }), disabled: !state.canAddRow },
@@ -96,12 +106,17 @@ export function DocumentFormatBar({ editor, disabled, ref }: {
 
   const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing || !(event.target instanceof Element) || event.target.closest("[role='menu']")) return;
-    if (event.key === "Escape") { event.preventDefault(); toText(); return; }
+
+    if (event.key === "Escape") { event.preventDefault(); toText();
+
+ return; }
+
     const items = controls();
     const enabled = items.filter((item) => !item.disabled);
     const at = enabled.findIndex((item) => item === document.activeElement);
     const moves: Partial<Record<string, number>> = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: enabled.length - 1 };
     const next = moves[event.key];
+
     if (next === undefined || !enabled.length) return;
     event.preventDefault();
     const target = enabled[(next + enabled.length) % enabled.length];
@@ -115,6 +130,7 @@ export function DocumentFormatBar({ editor, disabled, ref }: {
       const focused: EventTarget = event.target;
       const items = controls();
       const index = items.findIndex((item) => item === focused);
+
       if (index >= 0) { current.current = index; settle(items); }
     }}>
     <Menu className="fs-format-menu" label={`段落样式：${state.block}`} items={blockItems} disabled={off}>{state.block}<span className="fs-format-chevron" aria-hidden="true" /></Menu>

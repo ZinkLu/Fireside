@@ -4,19 +4,23 @@ import { test } from "node:test";
 
 registerHooks({ resolve(specifier, context, nextResolve) {
   if (specifier.startsWith("./") && !/\.[a-z]+$/.test(specifier)) return nextResolve(`${specifier}.ts`, context);
+
   return nextResolve(specifier, context);
 } });
+
 const { followAuthoringReply, newReplyId, readAuthoringSessionAfterDisconnect, streamAuthoringMessage } = await import("./authoring.ts");
 const { createClient } = await import("./client.ts");
 const { ApiError } = await import("./errors.ts");
 
 
 const input = { content: "Review character relationships", mode: "ask", web_search: false };
+
 const result = {
   session: { id: "session-1", world_id: "world-1", title: "Review character relationships", created_at: "2026-10-14T00:00:00Z", updated_at: "2026-10-14T00:01:00Z" },
   message: { id: "message-2", session_id: "session-1", role: "assistant", content: "The relationships are clear.", citations: [], created_at: "2026-10-14T00:01:00Z" },
   proposal: null,
 };
+
 const state = (status, extra = {}) => ({ reply_id: "reply-1", status, content: input.content, status_message: "", answer: "", started_at: "2026-10-14T00:00:00Z", ...extra });
 
 function fakeRealtime() {
@@ -25,20 +29,27 @@ function fakeRealtime() {
     sent: [],
     subscribe(topic, _opts, handler) {
       const sub = { topic, handler, state: "open", closed: false, listeners: new Set(),
-        onState(cb) { sub.listeners.add(cb); return () => sub.listeners.delete(cb); },
+        onState(cb) { sub.listeners.add(cb);
+
+ return () => sub.listeners.delete(cb); },
         close() { sub.closed = true; } };
+
       rt.subs.push(sub);
+
       return sub;
     },
     sendReply(message) {
       rt.sent.push(message);
+
       return new Promise((resolve, reject) => { rt.ack = resolve; rt.nack = reject; });
     },
     cancelReply(replyId) { rt.sent.push({ type: "authoring.cancel", reply_id: replyId }); },
     deliver(type, data) { rt.subs.at(-1).handler({ type, data }); },
   };
+
   return rt;
 }
+
 const frame = (type, payload, replyId = "reply-1") => [type, { session_id: "session-1", reply_id: replyId, payload }];
 const tick = () => new Promise((resolve) => { setImmediate(resolve); });
 
@@ -110,11 +121,14 @@ test("a resync re-reads the session: still generating keeps waiting, gone reject
   const rt = fakeRealtime();
   let latest = state("running", { answer: "Still writing" });
   let reads = 0;
+
   const client = createClient({ fetch: async (url) => {
     reads += 1;
     assert.equal(url, "/api/v1/authoring/sessions/session-1");
+
     return Response.json({ session: result.session, messages: [], proposals: [], latest_reply: latest });
   } });
+
   const received = [];
   let settled = false;
   const pending = followAuthoringReply(client, rt, "session-1", "reply-1", (event) => { received.push(event); });
@@ -163,6 +177,7 @@ test("caller abort only stops waiting; the server keeps generating", async () =>
 test("a closed realtime subscription rejects with its error", async () => {
   const rt = fakeRealtime();
   const pending = followAuthoringReply(createClient(), rt, "session-1", "reply-1", () => undefined);
+
   for (const cb of rt.subs[0].listeners) cb("closed", { attempt: 0, error: new ApiError({ code: "E_VISIBILITY_DENIED", status: 0 }) });
   await assert.rejects(pending, { code: "E_VISIBILITY_DENIED" });
 });
@@ -170,15 +185,18 @@ test("a closed realtime subscription rejects with its error", async () => {
 test("reply ids are unique and usable outside secure contexts", () => {
   const ids = new Set(Array.from({ length: 50 }, () => newReplyId()));
   assert.equal(ids.size, 50);
+
   for (const id of ids) assert.match(id, /^reply-[0-9a-f]{32}$/);
 });
 
 test("disconnect recovery stops after five seconds even if HTTP headers arrived but the JSON body stalls", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let aborted = false;
+
   const client = createClient({ timeoutMs: 180_000, fetch: async (_, init) => new Response(new ReadableStream({ start(controller) {
     init.signal.addEventListener("abort", () => { aborted = true; controller.error(new DOMException("Aborted", "AbortError")); }, { once: true });
   } }), { headers: { "content-type": "application/json" } }) });
+
   const read = readAuthoringSessionAfterDisconnect(client, "session-1");
   await Promise.resolve();
   t.mock.timers.tick(5000);
@@ -189,12 +207,15 @@ test("disconnect recovery stops after five seconds even if HTTP headers arrived 
 test("disconnect recovery reads a saved turn with the original identity and does not retry a failed read", async () => {
   const detail = { session: result.session, messages: [result.message], proposals: [], latest_reply: null };
   let calls = 0;
+
   const client = createClient({ token: "test-token", fetch: async (url, init) => {
     calls += 1;
     assert.equal(url, "/api/v1/authoring/sessions/session%20%2F1");
     assert.equal(init.headers.Authorization, "Bearer test-token");
+
     return Response.json(detail);
   } });
+
   assert.deepEqual(await readAuthoringSessionAfterDisconnect(client, "session /1"), detail);
   assert.equal(calls, 1);
   const failed = createClient({ fetch: async () => { calls += 1; throw new TypeError("Network unavailable"); } });

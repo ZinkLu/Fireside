@@ -17,6 +17,7 @@ export function Collapsible({ summary, children, open: controlledOpen, onOpenCha
   const [internalOpen, setInternalOpen] = useState(defaultOpen);
   const open = controlledOpen ?? internalOpen;
   const id = useId();
+
   return (
     <section className={`fs-collapsible ${className}`} data-open={open ? "true" : "false"}>
       <Button className="fs-collapsible-trigger" aria-expanded={open} aria-controls={id} onClick={() => {

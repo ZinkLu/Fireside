@@ -54,18 +54,23 @@ export function KeyName({ name, label, validate, disabled, onRename }: {
   const [draft, setDraft] = useState<string | null>(null);
   const problemId = useId();
   const problem = draft === null ? null : validate(draft);
+
   const finish = () => {
     // An empty or taken name is dropped: the row keeps its name and value.
     if (draft !== null && !problem && draft.trim() !== name) onRename(name, draft);
     setDraft(null);
   };
+
   return <>
     <TextInput value={draft ?? name} aria-label={label} disabled={disabled}
       aria-invalid={problem ? true : undefined} aria-describedby={problem ? problemId : undefined}
       onChange={setDraft} onBlur={finish}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;
-        if (event.key === "Enter") { event.preventDefault(); if (!problem) finish(); }
+
+        if (event.key === "Enter") { event.preventDefault();
+
+ if (!problem) finish(); }
         else if (event.key === "Escape" && draft !== null) { event.preventDefault(); setDraft(null); }
       }} />
     {problem ? <p id={problemId} className="key-value-problem" role="alert">{problem}</p> : null}
@@ -87,6 +92,7 @@ export function KeyValueTable<V>({ label, noun, record, onChange, disabled = fal
   const newNameId = useId();
   useLayoutEffect(() => {
     const index = focusRow.current;
+
     if (index === null) return;
     focusRow.current = null;
     const rows = table.current?.querySelectorAll<HTMLElement>("tbody > tr");
@@ -95,15 +101,21 @@ export function KeyValueTable<V>({ label, noun, record, onChange, disabled = fal
   });
 
   const seen = new Set<string>();
+
   const rows = Object.entries(record).map(([name, value], index) => {
     let key = carried.get(name) ?? `=${name}`;
+
     // Only an outside change that reuses a renamed row's old name can repeat a key; fall back to the position.
     if (seen.has(key)) key = `${key}#${String(index)}`;
     seen.add(key);
+
     return { name, value, key };
   });
+
   const carry = (update: (map: Map<string, string>) => void) => {
-    setCarried((previous) => { const next = new Map(previous); update(next); return next; });
+    setCarried((previous) => { const next = new Map(previous); update(next);
+
+ return next; });
   };
 
   if (!onChange) {
@@ -119,18 +131,22 @@ export function KeyValueTable<V>({ label, noun, record, onChange, disabled = fal
 
   const rename = (from: string, to: string) => {
     const next = renameKey(record, from, to);
+
     if (!next) return;
     carry((map) => { map.set(to.trim(), map.get(from) ?? `=${from}`); map.delete(from); });
     onChange(next);
   };
+
   const remove = (name: string, index: number) => {
     carry((map) => { map.delete(name); });
     focusRow.current = index;
     onChange(withoutKey(record, name));
   };
+
   const nameProblem = newName.trim() ? keyNameProblem(record, newName, noun) : null;
   const valueProblem = addition.value.ready ? null : addition.value.problem;
   const canAdd = !disabled && Boolean(newName.trim()) && !nameProblem && addition.value.ready;
+
   const add = () => {
     if (!canAdd || !addition.value.ready) return;
     const name = newName.trim();
@@ -141,6 +157,7 @@ export function KeyValueTable<V>({ label, noun, record, onChange, disabled = fal
     // Ready for the next one.
     document.getElementById(newNameId)?.focus();
   };
+
   const newValueLabel = `新${noun}的值`;
 
   return <table ref={table} className="key-value-table" aria-label={label}>
@@ -162,6 +179,7 @@ export function KeyValueTable<V>({ label, noun, record, onChange, disabled = fal
           onKeyDown={(event) => {
             if (!pressedEnter(event)) return;
             event.preventDefault();
+
             if (newName.trim() && !nameProblem) table.current?.querySelector<HTMLElement>("[data-new-value] input, [data-new-value] button")?.focus();
           }} />
         {nameProblem ? <p id={problemId} className="key-value-problem" role="alert">{nameProblem}</p> : null}

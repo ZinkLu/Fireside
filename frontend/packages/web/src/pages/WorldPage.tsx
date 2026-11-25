@@ -28,14 +28,18 @@ function WorldEditorContent({ world }: { world: WorldWorkspace }) {
   const [forkName, setForkName] = useState("");
 
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+
   const patchWorld = (body: { name?: string; description?: string; rules?: string }) => {
     const run = queue.current.then(async () => {
       const updated = await client.PATCH<WorldDetail>(`/worlds/${worldId}`, { body });
       qc.setQueryData<WorldDetail>(qk.world(worldId), (prev) => (prev ? { ...prev, ...updated } : updated));
       void qc.invalidateQueries({ queryKey: qk.worlds() });
+
       return updated;
     });
+
     queue.current = run.then(() => undefined, () => undefined);
+
     return run;
   };
 
@@ -154,6 +158,7 @@ function WorldEditorContent({ world }: { world: WorldWorkspace }) {
 export function WorldPage() {
   const { worldId = "" } = useParams();
   const world = useWorld(worldId);
+
   return (
     <QueryState q={world}>
       {(detail) => <WorldEditorContent key={detail.id} world={detail} />}

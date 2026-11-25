@@ -56,21 +56,27 @@ type DropPlace = { id: string; place: "before" | "after" | "into" } | { id: null
 
 function visibleRows(nodes: readonly FileTreeNode[], expanded: ReadonlySet<string>): Row[] {
   const children = new Map<string | null, FileTreeNode[]>();
+
   for (const node of nodes) {
     const list = children.get(node.parentId) ?? [];
     list.push(node);
     children.set(node.parentId, list);
   }
+
   const rows: Row[] = [];
+
   const walk = (parentId: string | null, depth: number) => {
     const list = children.get(parentId) ?? [];
     list.forEach((node, index) => {
       const open = node.kind === "folder" && expanded.has(node.id);
       rows.push({ node, depth, open, position: index + 1, siblings: list.length });
+
       if (open) walk(node.id, depth + 1);
     });
   };
+
   walk(null, 0);
+
   return rows;
 }
 
@@ -90,15 +96,20 @@ export function FileTree({
   const indices = useMemo(() => new Map(rows.map((row, index) => [row.node.id, index])), [rows]);
   const selectedIndex = indices.get(selectedId ?? "");
   const virtual = scrollParent !== undefined && rows.length > 100;
+
   const rangeExtractor = useCallback((range: Range) => {
     const visible = new Set(defaultRangeExtractor(range));
+
     // Keep the tab stop, drag source and inline rename field mounted while scrolling.
     for (const id of [focusId, dragId, renamingId]) {
       const index = id ? indices.get(id) : undefined;
+
       if (index !== undefined) visible.add(index);
     }
+
     return [...visible].sort((a, b) => a - b);
   }, [indices, focusId, dragId, renamingId]);
+
   // Each render reads current measurements directly from the virtualizer.
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
@@ -106,8 +117,10 @@ export function FileTree({
     estimateSize: () => 30, overscan: 6, rangeExtractor,
     getItemKey: useCallback((index: number) => rows[index].node.id, [rows]),
   });
+
   useLayoutEffect(() => {
     if (!scrollParent || !selectedId || selectedIndex === undefined) return;
+
     if (virtual) virtualizer.scrollToIndex(selectedIndex, { align: "auto" });
     else list.current?.querySelector(`[data-tree-id="${CSS.escape(selectedId)}"]`)?.scrollIntoView({ block: "nearest" });
   }, [scrollParent, selectedId, selectedIndex, virtual, virtualizer]);
@@ -116,9 +129,11 @@ export function FileTree({
     setFocus({ id, base: selectedId });
     const selector = `[data-tree-id="${CSS.escape(id)}"]`;
     const row = list.current?.querySelector<HTMLElement>(selector);
+
     if (row) row.focus();
     else if (virtual) {
       const index = indices.get(id);
+
       if (index === undefined) return;
       virtualizer.scrollToIndex(index, { align: "auto" });
       requestAnimationFrame(() => { list.current?.querySelector<HTMLElement>(selector)?.focus(); });
@@ -129,6 +144,7 @@ export function FileTree({
     for (let current = byId.get(id); current; current = current.parentId ? byId.get(current.parentId) : undefined) {
       if (current.id === ancestorId) return true;
     }
+
     return false;
   };
 
@@ -141,11 +157,15 @@ export function FileTree({
     if (renamingId !== null || event.target instanceof HTMLInputElement) return;
     const index = rows.findIndex((row) => row.node.id === focusId);
     const row = rows.at(index);
+
     if (!row) return;
+
     const step = (to: number) => {
       const next = rows.at(Math.max(0, Math.min(rows.length - 1, to)));
+
       if (next) focusRow(next.node.id);
     };
+
     switch (event.key) {
       case "ArrowDown": step(index + 1); break;
       case "ArrowUp": step(index - 1); break;
@@ -153,6 +173,7 @@ export function FileTree({
       case "End": step(rows.length - 1); break;
       case "ArrowRight":
         if (row.node.kind !== "folder") return;
+
         if (row.open) step(index + 1);
         else onToggle(row.node.id);
         break;
@@ -171,6 +192,7 @@ export function FileTree({
       default:
         return;
     }
+
     event.preventDefault();
   };
 
@@ -179,23 +201,31 @@ export function FileTree({
   const dragOver = (event: DragEvent<HTMLElement>, row: Row) => {
     if (!dragId || !onMove) return;
     event.stopPropagation();
-    if (inside(row.node.id, dragId)) { setDrop(null); return; }
+
+    if (inside(row.node.id, dragId)) { setDrop(null);
+
+ return; }
+
     event.preventDefault();
     const box = event.currentTarget.getBoundingClientRect();
     const y = (event.clientY - box.top) / box.height;
+
     const place = row.node.kind === "folder"
       ? y < 0.25 ? "before" : y > 0.75 && !row.open ? "after" : "into"
       : y < 0.5 ? "before" : "after";
+
     if (drop?.id !== row.node.id || drop.place !== place) setDrop({ id: row.node.id, place });
   };
 
   const dropHere = (event: DragEvent<HTMLElement>) => {
     event.preventDefault();
     event.stopPropagation();
+
     if (dragId && drop && onMove) {
       if (drop.id === null) onMove(dragId, { parentId: null, beforeId: null });
       else {
         const target = byId.get(drop.id);
+
         if (target && drop.place === "into") onMove(dragId, { parentId: target.id, beforeId: null });
         else if (target && drop.place === "before") onMove(dragId, { parentId: target.parentId, beforeId: target.id });
         else if (target) {
@@ -205,6 +235,7 @@ export function FileTree({
         }
       }
     }
+
     endDrag();
   };
 
@@ -220,6 +251,7 @@ export function FileTree({
       onDragOver={(event) => {
         if (!dragId || !onMove) return;
         event.preventDefault();
+
         if (drop?.id !== null) setDrop({ id: null, place: "into" });
       }}
       onDragLeave={(event) => { if (event.target === event.currentTarget) setDrop(null); }}
@@ -235,6 +267,7 @@ export function FileTree({
         const itemClass = ["fs-file-tree__item", place ? `is-drop-${place}` : "", dragId === node.id ? "is-dragging" : ""].filter(Boolean).join(" ");
         const icon: IconName = folder ? (row.open ? "folder-open" : "folder") : node.icon ?? "file";
         const items = actions && !renaming ? actions(node) : [];
+
         return (
           <li key={node.id} role="none" className={itemClass} data-index={index} ref={virtual ? virtualizer.measureElement : undefined}
             style={{ "--fs-tree-depth": row.depth, ...(virtual ? { top: start } : {}) } as CSSProperties}>
@@ -282,11 +315,13 @@ function RenameField({ initial, onDone }: { initial: string; onDone: (name: stri
     input.current?.focus();
     input.current?.select();
   }, []);
+
   const finish = (name: string | null) => {
     if (finished.current) return;
     finished.current = true;
     onDone(name);
   };
+
   return (
     <input
       ref={input}
@@ -297,8 +332,11 @@ function RenameField({ initial, onDone }: { initial: string; onDone: (name: stri
       onClick={(event) => { event.stopPropagation(); }}
       onKeyDown={(event) => {
         event.stopPropagation();
+
         if (event.nativeEvent.isComposing) return;
+
         if (event.key === "Enter") { event.preventDefault(); finish(value.trim() || null); }
+
         if (event.key === "Escape") { event.preventDefault(); finish(null); }
       }}
       onBlur={() => { finish(value.trim() || null); }}

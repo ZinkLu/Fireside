@@ -22,14 +22,20 @@ export function useGameStream(gameId: string, view: string, handlers: GameStream
   useEffect(() => { latest.current = handlers; });
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+
     const refreshGame = () => {
       clearTimeout(timer);
       timer = setTimeout(() => { void qc.invalidateQueries({ queryKey: qk.game(gameId) }); }, 160);
     };
+
     const sub = subscribeGame(rt, gameId, {}, (frame) => {
       if (frame.type === "game.event") {
         const event = frame.data.payload as GameEvent;
-        if (event.kind === "note") { refreshGame(); return; }
+
+        if (event.kind === "note") { refreshGame();
+
+ return; }
+
         const key = event.kind === "ooc" ? qk.gameOoc(gameId, view) : isPrivateEvent(event) ? qk.gamePrivate(gameId, view) : qk.gameEvents(gameId, view);
         qc.setQueryData<GameEvent[]>(key, (previous) => mergeEvents(previous ?? [], [event]));
         latest.current.onEvent?.(event);
@@ -48,19 +54,24 @@ export function useGameStream(gameId: string, view: string, handlers: GameStream
         void qc.invalidateQueries({ queryKey: ["gameKnowledge", gameId] });
       }
     });
+
     const off = sub.onState((next, info) => {
       setState(next);
+
       if (next === "open") {
         // Events occurring between the first GET and subscription acknowledgement
         // must be recovered even on the first connection or a short reconnect.
         for (const key of [qk.gameEvents(gameId, view), qk.gamePrivate(gameId, view), qk.gameOoc(gameId, view)]) {
           void qc.invalidateQueries({queryKey:key, exact:true});
         }
+
         if (info?.gapMs) refreshGame();
       }
     });
+
     return () => { off(); sub.close(); clearTimeout(timer); };
   }, [rt, qc, gameId, view]);
+
   return state;
 }
 
@@ -70,10 +81,12 @@ export function useWorldStream(worldId: string | undefined) {
   const qc = useQueryClient();
   useEffect(() => {
     if (!worldId) return;
+
     const sub = subscribeWorld(rt, worldId, {}, (frame) => {
       if (frame.type.startsWith("media.")) void qc.invalidateQueries({ queryKey: qk.media(worldId) });
       else if (frame.type === "stream.resync") void qc.invalidateQueries();
     });
+
     return () => { sub.close(); };
   }, [rt, qc, worldId]);
 }

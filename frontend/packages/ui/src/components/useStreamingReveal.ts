@@ -2,12 +2,15 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { advanceReveal, revealCut } from "./reveal";
 
 const REDUCED = "(prefers-reduced-motion: reduce)";
+
 const subscribeMotion = (onChange: () => void) => {
   if (typeof window === "undefined" || !("matchMedia" in window)) return () => undefined;
   const query = window.matchMedia(REDUCED);
   query.addEventListener("change", onChange);
+
   return () => { query.removeEventListener("change", onChange); };
 };
+
 const reducedMotion = () => typeof window !== "undefined" && "matchMedia" in window && window.matchMedia(REDUCED).matches;
 
 export function usePrefersReducedMotion(): boolean {
@@ -30,6 +33,7 @@ export function useStreamingReveal(text: string, { from = 0, onProgress }: Strea
   const progress = useRef(onProgress);
   const [visible, setVisible] = useState(start);
   const shown = reduced ? text.length : revealCut(text, visible);
+
   if (shown !== visible) setVisible(shown);
   const writing = shown < text.length;
 
@@ -45,6 +49,7 @@ export function useStreamingReveal(text: string, { from = 0, onProgress }: Strea
   useEffect(() => {
     if (!writing) return;
     let last = performance.now();
+
     let frame = requestAnimationFrame(function tick(now) {
       const current = latest.current;
       position.current = advanceReveal(position.current, current.length, now - last);
@@ -52,6 +57,7 @@ export function useStreamingReveal(text: string, { from = 0, onProgress }: Strea
       last = now;
       frame = requestAnimationFrame(tick);
     });
+
     return () => { cancelAnimationFrame(frame); };
   }, [writing]);
 

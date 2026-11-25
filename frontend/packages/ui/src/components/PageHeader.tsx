@@ -38,6 +38,7 @@ export interface SectionHeaderProps {
 /** Section heading with optional count/hint and right-aligned link or button. */
 export function SectionHeader({ title, meta, actions, level = 2, className }: SectionHeaderProps) {
   const Heading = level === 3 ? "h3" : "h2";
+
   return (
     <div className={className ? `fs-section-head ${className}` : "fs-section-head"}>
       <div className="fs-section-head__title">

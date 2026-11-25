@@ -44,11 +44,14 @@ function QuickOpenPanel({ onClose, query, onQueryChange, items, onPick, label, p
 
   useEffect(() => {
     const element = panel.current;
+
     if (!element) return;
     const release = registerModalLayer(element);
     input.current?.focus();
+
     return () => {
       release();
+
       if (previous?.isConnected && !previous.closest("[inert]")) previous.focus({ preventScroll: true });
     };
   }, [previous]);
@@ -59,10 +62,12 @@ function QuickOpenPanel({ onClose, query, onQueryChange, items, onPick, label, p
 
   const keyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
+
     if (event.key === "ArrowDown") setActive(Math.min(current + 1, items.length - 1));
     else if (event.key === "ArrowUp") setActive(Math.max(current - 1, 0));
     else if (event.key === "Enter") {
       const item = items.at(current);
+
       if (item) onPick(item.id);
     } else if (event.key === "Escape") onClose();
     else return;
@@ -96,6 +101,7 @@ function QuickOpenPanel({ onClose, query, onQueryChange, items, onPick, label, p
         </div>
         <ul id={listId} role="listbox" aria-label={label} className="fs-quick-open__list" onScroll={event => {
           const list = event.currentTarget;
+
           if (visibleCount < items.length && list.scrollTop + list.clientHeight >= list.scrollHeight - list.clientHeight) {
             setVisibleCount(count => count + 100);
           }
@@ -103,6 +109,7 @@ function QuickOpenPanel({ onClose, query, onQueryChange, items, onPick, label, p
           {items.length === 0 ? <li role="presentation" className="fs-quick-open__empty">{emptyText}</li> : null}
           {items.slice(0, Math.max(visibleCount, current + 1)).map((item, index) => {
             const previousGroup = index > 0 ? items[index - 1].group : undefined;
+
             return (
             <Fragment key={`${item.group ?? ""}:${item.id}`}>
               {item.group && item.group !== previousGroup

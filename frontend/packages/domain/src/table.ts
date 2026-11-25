@@ -14,7 +14,9 @@ export function isPrivateEvent(event: Pick<GameEvent, "kind">): boolean {
 /** Merge by sequence number. Live frames and refetches can overlap or arrive out of order. */
 export function mergeEvents(current: readonly GameEvent[], incoming: readonly GameEvent[]): GameEvent[] {
   const bySeq = new Map(current.map((event) => [event.seq, event]));
+
   for (const event of incoming) bySeq.set(event.seq, event);
+
   return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
 }
 
@@ -36,7 +38,9 @@ export function speakerOf(seats: readonly Pick<SeatPublic, "id" | "name">[], eve
 /** Group consecutive lines by speaker. NPC changes and out-of-character remarks start new groups. */
 export function continuesAuthor(previous: GameEvent | undefined, event: GameEvent): boolean {
   if (previous === undefined || previous.author_seat_id !== event.author_seat_id) return false;
+
   if (previous.detail.voice !== event.detail.voice) return false;
+
   return ["speech", "action"].includes(previous.kind) && ["speech", "action"].includes(event.kind);
 }
 
@@ -49,6 +53,7 @@ export interface SeatChoice {
 /** Default to an AI GM and a human in the first player seat. With no player seats, the human runs the game. */
 export function defaultSeatChoices(seats: readonly Pick<LobbySeat, "entity_id" | "role">[]): SeatChoice[] {
   const mine = seats.find((seat) => seat.role === "player")?.entity_id ?? null;
+
   return [
     { entity_id: null, occupant: mine === null ? "me" : "ai" },
     ...seats.map((seat): SeatChoice => ({ entity_id: seat.entity_id, occupant: seat.entity_id === mine ? "me" : "ai" })),
@@ -59,6 +64,7 @@ export function defaultSeatChoices(seats: readonly Pick<LobbySeat, "entity_id" |
 export function chooseOccupant(choices: readonly SeatChoice[], entityId: string | null, occupant: SeatOccupant): SeatChoice[] {
   return choices.map((choice) => {
     if (choice.entity_id === entityId) return { ...choice, occupant };
+
     return occupant === "me" && choice.occupant === "me" ? { ...choice, occupant: "ai" } : choice;
   });
 }

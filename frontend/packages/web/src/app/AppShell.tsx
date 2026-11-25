@@ -11,6 +11,7 @@ function HearthNavigation({ showAssistant }: { showAssistant: boolean }) {
   const { pathname } = useLocation();
   const module = appModuleOf(pathname);
   const craft = module === "worlds" || module === "modules" || module === "rules";
+
   return <nav className="fs-nav" aria-label="主导航">
     <Link to={APP_MODULES.home.to} className="fs-nav__brand" aria-label="Fireside 大厅"><Icon name="flame" size={27} /><b>Fireside</b></Link>
     <Link className="fs-nav__item" to={APP_MODULES.home.to} aria-current={module === "home" ? "page" : undefined}><Icon name={APP_MODULES.home.icon} size={17} weight={module === "home" ? "fill" : "regular"} /><span>{APP_MODULES.home.label}</span></Link>
@@ -33,11 +34,15 @@ export function AppShell() {
   useEffect(() => {
     const media = window.matchMedia("(max-width: 1023px)");
     const update = () => { setCompact(media.matches); };
+
     media.addEventListener("change", update);
+
     return () => { media.removeEventListener("change", update); };
   }, []);
+
   if (guest) return <Navigate replace to={`/play/${guest.gameId}`} />;
   const workspaceClass = `workspace-content${pathname === "/" ? " hearth-workspace" : ""}${editor ? " studio-workspace-host" : ""}${viewportFit ? " viewport-fit-host" : ""}`;
+
   return <><AuthoringProvider enabled={editor}><div className="fs-app app-shell hearth-shell">
     <a className="skip-link" href="#workspace">跳到内容</a>
     <HearthNavigation showAssistant={editor} />

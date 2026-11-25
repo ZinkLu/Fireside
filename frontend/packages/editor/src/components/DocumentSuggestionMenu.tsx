@@ -16,6 +16,7 @@ export function DocumentSuggestionMenu({ id, suggestion, choices, active, onActi
   const themeStyle = useContext(ThemeStyleContext);
   const activeOption = useRef<HTMLButtonElement>(null);
   useEffect(() => { activeOption.current?.scrollIntoView({ block: "nearest" }); }, [active]);
+
   return createPortal(
     <div className="fs-document-menu" style={{ ...themeStyle, left: suggestion.left, top: suggestion.top }} role="listbox" aria-label={title} id={`${id}-menu`}>
       <div className="fs-document-menu-caption">{title}<span>↑↓ 选择 · ↵ 确认 · Esc 关闭</span></div>

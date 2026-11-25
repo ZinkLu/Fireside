@@ -11,12 +11,14 @@ function NumberValue({ value, label, disabled, onChange }: { value: number; labe
   const [draft, setDraft] = useState<string | null>(null);
   const hintId = useId();
   const invalid = draft !== null && parseAttributeNumber(draft) === null;
+
   return <>
     <TextInput inputMode="decimal" value={draft ?? String(value)} aria-label={label} disabled={disabled}
       aria-invalid={invalid ? true : undefined} aria-describedby={invalid ? hintId : undefined}
       onChange={(next) => {
         setDraft(next);
         const parsed = parseAttributeNumber(next);
+
         if (parsed !== null && parsed !== value) onChange(parsed);
       }}
       onBlur={() => { setDraft(null); }} />
@@ -27,8 +29,11 @@ function NumberValue({ value, label, disabled, onChange }: { value: number; labe
 /** Text, numbers and yes/no change in place with their own control; other JSON values are kept exactly as they are. */
 function AttributeValue({ value, label, disabled, onChange }: KeyValueCell<unknown>) {
   if (typeof value === "string") return <TextInput value={value} aria-label={label} disabled={disabled} onChange={onChange} />;
+
   if (typeof value === "number") return <NumberValue value={value} label={label} disabled={disabled} onChange={onChange} />;
+
   if (typeof value === "boolean") return <Checkbox checked={value} aria-label={label} label={value ? "是" : "否"} disabled={disabled} onChange={onChange} />;
+
   return <code className="key-value-fixed" title="这个值在这里保持原样，可以改名或移除">{attributeText(value)}</code>;
 }
 
@@ -42,9 +47,11 @@ export function EntryAttributes({ attributes, onChange, disabled }: {
   const [text, setText] = useState("");
   const [checked, setChecked] = useState(false);
   const number = parseAttributeNumber(text);
+
   const value = shape === "text" ? { ready: true as const, value: text }
     : shape === "boolean" ? { ready: true as const, value: checked }
       : number === null ? { ready: false as const, problem: text.trim() ? NUMBER_HINT : null } : { ready: true as const, value: number };
+
   return <KeyValueTable<unknown> label="属性" noun="属性" record={attributes} onChange={onChange} disabled={disabled}
     kind={{ header: "类型", of: (current) => attributeShapeLabels[attributeShape(current)] }}
     renderValue={(cell) => <AttributeValue {...cell} />}

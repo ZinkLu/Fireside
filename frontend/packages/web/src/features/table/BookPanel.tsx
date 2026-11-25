@@ -13,6 +13,7 @@ import { MarkdownText } from "./KnowledgePanel";
 
 function Entry({ entry, path }: { entry: ModuleBookEntry; path: string }) {
   const attributes = Object.entries(entry.attributes);
+
   return <Disclosure lazy className="book-entry" label={path}>
     <small>{entry.doc_type}</small>
     {entry.summary ? <p>{entry.summary}</p> : null}
@@ -24,19 +25,25 @@ function Entry({ entry, path }: { entry: ModuleBookEntry; path: string }) {
 
 function BookDocuments({ content }: { content: ModuleBook }) {
   const [query, setQuery] = useState("");
+
   const documents = useMemo(() => {
     const entries = new Map(content.entries.map(entry => [entry.id, entry]));
     const nodes = new Map(content.file_tree.map(node => [node.id, node]));
     const ordered = new Set([...content.file_tree.filter(node => node.kind === "file").map(node => node.id), ...entries.keys()]);
+
     return Array.from(ordered).flatMap(id => {
       const entry = entries.get(id);
+
       if (!entry) return [];
       const path = [folderPathOf(nodes, id), entry.name].filter(Boolean).join(" / ");
       const text = [path, ...entry.aliases, entry.summary, entry.body_markdown, JSON.stringify(entry.attributes)].join("\n");
+
       return [{ entry, path, text: text.toLowerCase() }];
     });
   }, [content]);
+
   const matches = documents.filter(doc => doc.text.includes(query.trim().toLowerCase()));
+
   return <section><h3 className="fs-col__title">模组文档</h3>
     <SearchField label="搜索模组文档" placeholder="搜索路径、正文或属性" value={query} onChange={setQuery} />
     {matches.map(({ entry, path }) => <Entry key={entry.id} entry={entry} path={path} />)}
@@ -51,19 +58,23 @@ function RuleLookup({ gameId, core }: { gameId: string; core: string }) {
   const [mode, setMode] = useState<Lookup>("search");
   const [text, setText] = useState("");
   const [request, setRequest] = useState<{ mode: Lookup; text: string }>();
+
   const result = useQuery({
     queryKey: ["gameRuleLookup", gameId, request],
     enabled: Boolean(request),
     queryFn: ({ signal }) => {
       if (!request) throw new Error("No query supplied");
       const search = request.mode === "search";
+
       return client.GET<{ text: string }>(`/games/${gameId}/rules/${search ? "search" : "read"}`, {
         signal, query: search ? { q: request.text } : { path: request.text },
       });
     },
   });
+
   const readRule = (title: string) => { setRequest({ mode: "path", text: title }); };
   const ruleDocument = (markdown: string) => <DocumentEditor label="规则正文" value={markdown} onChange={() => undefined} readOnly onWikiLinkClick={readRule} />;
+
   return <Disclosure lazy label="查阅规则文档">
     <form onSubmit={event => { event.preventDefault(); setRequest({ mode, text: text.trim() }); }}>
       <Segmented aria-label="查询方式" value={mode} onChange={setMode} options={[
@@ -81,6 +92,7 @@ function RuleLookup({ gameId, core }: { gameId: string; core: string }) {
 
 export function BookPanel({ game }: { game: GameDetail }) {
   const book = useGameBook(game, true);
+
   return <div className="book-panel"><QueryState q={book}>{content => <>
     <BookDocuments content={content} />
     {content.world_sources.length > 0 && <Disclosure lazy label="查阅世界资料"><WorldResources base={`/games/${game.id}/world-documents`} sources={content.world_sources} /></Disclosure>}

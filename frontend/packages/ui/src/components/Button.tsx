@@ -21,6 +21,7 @@ export function Button({ variant, size, icon, cost, loading, disabledReason, dis
   const isDisabled = disabled === true || loading === true || Boolean(disabledReason);
   const classes = ["fs-btn", variant ? `fs-btn--${variant}` : undefined, size ? `fs-btn--${size}` : undefined, icon ? "fs-btn--icon" : undefined, className].filter(Boolean).join(" ");
   const label = <>{children}{cost ? <span className="fs-btn__cost">{cost}</span> : null}</>;
+
   return (
     <><button type={type} disabled={isDisabled} title={disabledReason ?? title} aria-busy={loading ? true : undefined} className={classes} {...rest} aria-describedby={[rest["aria-describedby"], disabledReason ? reasonId : undefined].filter(Boolean).join(" ") || undefined}>
       {loading ? <><span className="fs-btn__pending-label">{label}</span><span className="fs-spinner" aria-hidden="true" /></> : label}

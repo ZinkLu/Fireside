@@ -4,8 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const root = process.env.FIRESIDE_TEST_ROOT ?? mkdtempSync(join(tmpdir(), "fireside-e2e-"));
+
 process.env.FIRESIDE_TEST_ROOT = root;
+
 const port = Number(process.env.FIRESIDE_TEST_PORT ?? 18765);
+
 export default defineConfig({
   testDir: "./e2e",
   outputDir: join(root, "results"),

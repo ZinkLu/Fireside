@@ -10,24 +10,30 @@ const kinds: {value:PropertyKind; label:string}[] = [
 
 function newKey(prefix: string, keys: string[]) {
   let index = 1;
+
   while (keys.includes(`${prefix}_${String(index)}`)) index++;
+
   return `${prefix}_${String(index)}`;
 }
 
 export function RuleSchemaEditor({types, change}: {types:DocumentTypeSchema[]; change:(types:DocumentTypeSchema[]) => void}) {
   const [index, select] = useState(0);
   const type = types.at(index);
+
   function update(patch: Partial<DocumentTypeSchema>) {
     change(types.map((item, i) => i === index ? {...item, ...patch} : item));
   }
+
   function property(i: number, patch: Partial<PropertySchema>) {
     if (type) update({properties:type.properties.map((p,j) => i === j ? {...p,...patch} : p)});
   }
+
   function addType() {
     const key = newKey("type", types.map(t => t.key));
     change([...types, {key, label:key, description:"", icon:"file", aliases:[], default_folder:"", body_template:"", from_rule:true, properties:[]}]);
     select(types.length);
   }
+
   return <div className="rule-schema-editor">
     <div className="toolbar">
       <Field label="文档类型"><Select value={String(index)} onChange={v => { select(Number(v)); }} options={types.map((t,i) => ({value:String(i), label:documentLabel(t.label || t.key)}))} /></Field>

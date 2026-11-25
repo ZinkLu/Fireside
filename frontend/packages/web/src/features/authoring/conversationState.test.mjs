@@ -34,6 +34,7 @@ test("draft identity separates worlds, sessions and new conversations even for d
     { worldId: "other", sessionId: "b:c" },
     { worldId: "a" },
   ];
+
   assert.equal(new Set(targets.map(conversationKey)).size, targets.length);
   assert.equal(sameConversation({ worldId: "a" }, { worldId: "a", sessionId: "" }), true);
   assert.equal(sameConversation(targets[0], targets[3]), false);
@@ -62,11 +63,13 @@ test("creating a persisted session moves the unsent draft and context without ov
   const foreign = { worldId: "world-b" };
   const historyDraft = { ...emptyConversationDraft, content: "Draft from an earlier conversation" };
   const foreignDraft = { ...emptyConversationDraft, content: "Another world" };
+
   const source = {
     [conversationKey(unsaved)]: draft,
     [conversationKey(historical)]: historyDraft,
     [conversationKey(foreign)]: foreignDraft,
   };
+
   const moved = moveConversationDraft(source, unsaved, saved);
   assert.deepEqual(moved[conversationKey(saved)], draft);
   assert.equal(Object.hasOwn(moved, conversationKey(unsaved)), false);

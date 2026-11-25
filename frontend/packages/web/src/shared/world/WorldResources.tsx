@@ -11,6 +11,7 @@ export function ResourceDocument({base, entry}: {base: string; entry: {snapshot_
   const client = useClient();
   const path = `${base}/${entry.snapshot_id}/${entry.document_id}`;
   const document = useQuery({queryKey: ["world-resource", path], queryFn: () => client.GET<SourceDocument>(path)});
+
   return <QueryState q={document}>{doc => <>
     <h3>{doc.name}</h3>
     {doc.aliases.length > 0 && <small>{doc.aliases.join(" · ")}</small>}
@@ -28,10 +29,12 @@ export function WorldResources({base, sources, onReference, busy}: {
   const [query, setQuery] = useState("");
   const [visible, setVisible] = useState(40);
   const [selected, setSelected] = useState<LibraryEntry | null>(null);
+
   const matches = useQuery({
     queryKey: ["world-resources", base, query],
     queryFn: ({signal}) => client.GET<LibraryEntry[]>(base, {query: {q: query}, signal}),
   });
+
   return <div className="stack">
     <form onSubmit={event => { event.preventDefault(); setQuery(input.trim()); setVisible(40); setSelected(null); }}>
       <Field label="搜索世界资料"><TextInput value={input} onChange={setInput} placeholder="输入名称、别名或正文关键词" /></Field>

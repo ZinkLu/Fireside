@@ -21,11 +21,14 @@ export function MotionReveal({
   ...rest
 }: MotionRevealProps) {
   const clamped = Math.max(0, Math.min(8, delayIndex));
+
   const mergedStyle: CSSProperties = {
     ...style,
     "--fs-stagger-i": clamped,
   } as CSSProperties;
+
   const classes = ["fs-motion-reveal", `fs-motion-${variant}`, className].filter(Boolean).join(" ");
+
   return (
     <div className={classes} style={mergedStyle} {...rest}>
       {children}
@@ -53,6 +56,7 @@ export function SurfaceTray({
   ]
     .filter(Boolean)
     .join(" ");
+
   return (
     <div className={classes} {...rest}>
       {children}
@@ -88,6 +92,7 @@ export function MotionCard({
   ]
     .filter(Boolean)
     .join(" ");
+
   return (
     <div className={classes} {...rest}>
       {children}
@@ -119,6 +124,7 @@ export function ThemeScope({
   const variables = useMemo(() => theme ? { ...inherited, ...moduleThemeVariables(theme) } : inherited, [inherited, theme]);
 
   const classes = ["fs-theme-scope", smooth ? "is-smooth" : undefined, fill ? "is-fill" : undefined, className].filter(Boolean).join(" ");
+
   return (
     <ThemeStyleContext.Provider value={variables}>
       <div data-module-theme={theme?.id} className={classes} style={{ ...style, ...variables }} {...rest}>

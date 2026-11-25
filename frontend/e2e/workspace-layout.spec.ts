@@ -3,6 +3,7 @@ import { API } from "./helpers";
 
 async function bounds(locator: Locator) {
   await expect(locator).toBeVisible();
+
   return (await locator.boundingBox())!;
 }
 
@@ -15,25 +16,31 @@ async function workspaceLayout(page: Page, treeLabel: string) {
   const rightGutter = column.x + column.width - body.x - body.width;
   expect(leftGutter).toBeGreaterThan(0);
   expect(rightGutter).toBeCloseTo(leftGutter, 0);
+
   return { files, column, bodyLeft: body.x, bodyWidth: body.width };
 }
 
 test("World, module and rule catalogs open the same document layout", async ({ page, request }) => {
   const system = `layout_${Date.now().toString(36)}`;
   const title = `Workspace ${system}`;
+
   const rule = await (await request.put(`${API}/rules/${system}`, { data: {
     title, doc_types: [{ key: "event", label: "Event" }],
   } })).json() as { world_id: string };
+
   const world = await (await request.post(`${API}/worlds`, { data: { name: title, rules: system } })).json() as { id: string };
   const module = await (await request.post(`${API}/modules`, { data: { title } })).json() as { module: { world_id: string } };
+
   const entries = [
     { catalog: "/worlds", label: "世界", container: world.id, docType: "event" },
     { catalog: "/modules", label: "模组", container: module.module.world_id, docType: "text" },
     { catalog: "/rules", label: "规则", container: rule.world_id, docType: "text" },
   ];
+
   await page.goto("/");
   await expect(page.getByRole("button", { name: "打开创作助手" })).toHaveCount(0);
   const layouts = [];
+
   for (const { catalog, label, container, docType } of entries) {
     const created = await request.post(`${API}/worlds/${container}/entities`, { data: { name: "Opening", doc_type: docType } });
     expect(created.ok()).toBe(true);
@@ -57,6 +64,7 @@ test("World, module and rule catalogs open the same document layout", async ({ p
     await page.getByRole("button", { name: "打开创作助手" }).click();
     await expect.poll(async () => {
       const box = await bounds(panel);
+
       return box.x + box.width;
     }).toBeLessThanOrEqual(viewport.width);
     const aside = await bounds(panel);
@@ -73,6 +81,7 @@ test("World, module and rule catalogs open the same document layout", async ({ p
     await expect(page.getByRole("navigation", { name: "工坊资料库" })).toBeVisible();
     expect(new URL(page.url()).pathname).toBe(catalog);
   }
+
   expect(layouts[1]).toEqual(layouts[0]);
   expect(layouts[2]).toEqual(layouts[0]);
 });

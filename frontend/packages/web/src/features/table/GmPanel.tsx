@@ -37,12 +37,14 @@ function RevealDialog({ game, seat, onClose }: { game: GameDetail; seat: SeatDet
   const client = useClient();
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
+
   const reveal = useAction(() => client.POST(`/games/${game.id}/reveals`, { body: { seat_id: seat.seat_id, title: title.trim(), text: text.trim() } }), {
     invalidate: [qk.gameKnowledge(game.id, seat.seat_id), qk.gamePrivate(game.id), qk.game(game.id)],
     successText: "已透露",
     onSuccess: onClose,
     onError: () => true,
   });
+
   return (
     <Dialog open onClose={onClose} title={`透露给${seat.name}`} footer={<Button variant="primary" disabled={!title.trim() || !text.trim()} loading={reveal.isPending} onClick={() => { reveal.mutate(); }}>透露</Button>}>
       <Field label="标题"><TextInput autoFocus value={title} onChange={setTitle} maxLength={80} /></Field>
@@ -57,6 +59,7 @@ function RollDialog({ game, seat, onClose }: { game: GameDetail; seat: SeatDetai
   const [target, setTarget] = useState("");
   const [formula, setFormula] = useState("");
   const [comparator, setComparator] = useState<">=" | "<=" | ">" | "<">(">=");
+
   const request = useGameAction<undefined>(game.id, "roll-requests", () => ({
     seat_id: seat.seat_id,
     reason: reason.trim(),
@@ -64,6 +67,7 @@ function RollDialog({ game, seat, onClose }: { game: GameDetail; seat: SeatDetai
     comparator,
     formula: formula.trim(),
   }), { onDone: onClose });
+
   return (
     <Dialog open onClose={onClose} title={`请${seat.name}掷骰`} footer={<Button variant="primary" disabled={!formula.trim() || !reason.trim()} loading={request.isPending} onClick={() => { request.mutate(undefined); }}>发出请求</Button>}>
       <Field label="为了什么"><TextInput autoFocus value={reason} onChange={setReason} maxLength={200} placeholder="例如：撬开侧门" /></Field>
@@ -86,6 +90,7 @@ function RollDialog({ game, seat, onClose }: { game: GameDetail; seat: SeatDetai
 
 function parseStateValue(raw: string): unknown {
   if (!raw.trim()) return null;
+
   try { return JSON.parse(raw) as unknown; } catch { return raw; }
 }
 
@@ -93,6 +98,7 @@ function StateDialog({ game, seat, onClose }: { game: GameDetail; seat: SeatDeta
   const [key, setKey] = useState("");
   const [value, setValue] = useState("");
   const write = useGameAction<undefined>(game.id, "state", () => ({ seat_id: seat?.seat_id ?? null, key: key.trim(), value: parseStateValue(value) }), { onDone: onClose });
+
   return (
     <Dialog open onClose={onClose} title={seat ? `记录${seat.name}的状态` : "记录本局状态"} footer={<Button variant="primary" disabled={!key.trim()} loading={write.isPending} onClick={() => { write.mutate(undefined); }}>记录</Button>}>
       <Field label="名称"><TextInput autoFocus value={key} onChange={setKey} maxLength={80} placeholder="体力" /></Field>
@@ -108,6 +114,7 @@ function GmSeatRow({ game, seat, onOpen }: { game: GameDetail; seat: SeatDetail;
   const call = useGameAction<undefined>(game.id, "call", () => ({ seat_ids: [seat.seat_id] }));
   const away = !pub?.scene_group;
   const color = seatColorOf(game.seats, seat.seat_id);
+
   return (
     <SeatCard
       compact
@@ -144,6 +151,7 @@ function SceneForm({ game }: { game: GameDetail }) {
   const [time, setTime] = useState("");
   const save = useGameAction<undefined>(game.id, "scene", () => ({ group: group.trim(), title: title.trim() || undefined, time: time.trim() || undefined, members: members ?? undefined }));
   const selected = members ?? game.seats.filter((seat) => seat.role !== "gm" && seat.scene_group === group).map((seat) => seat.id);
+
   return (
     <div className="gm-scene-form">
       <Field label="分队"><TextInput value={group} onChange={(value) => { setGroup(value); setMembers(null); }} /></Field>
@@ -174,14 +182,18 @@ export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly Sea
   const live = game.status === "active" && game.me?.role === "gm";
   const client = useClient();
   const [plan, setPlan] = useState<string | null>(null);
+
   const savePlan = useAction(() => client.PUT(`/games/${game.id}/gm-notes`, { body: { plan } }), {
     invalidate: [qk.game(game.id)],
     onSuccess: () => { setPlan(null); },
   });
+
   const gm = game.seats.find((seat) => seat.role === "gm");
+
   const takeover = useAction(() => client.PUT(`/games/${game.id}/seats/${gm?.id ?? ""}/occupant`, { body: { occupant: "me" } }), {
     invalidate: [qk.game(game.id)],
   });
+
   const pace = useGameAction<GamePace>(game.id, "pace", (value) => ({ pace: value }));
   const end = useGameAction<undefined>(game.id, "end", () => ({}), { successText: "这一局结束了" });
   const others = seats.filter((seat) => seat.role !== "gm");

@@ -10,6 +10,7 @@ export interface SelectOption<V extends string = string> {
   label: string;
   disabled?: boolean;
 }
+
 export interface SelectProps<V extends string = string> {
   value: V | "";
   options: SelectOption<V>[];
@@ -28,8 +29,10 @@ export function Select<V extends string>({ value, options, onChange, placeholder
   const { containerRef, anchorRef, popoverRef, listId, open, show, close, onToggle } = useChoicePopover<HTMLButtonElement>(disabled);
   const [active, setActive] = useState(-1);
   const typeahead = useRef({ text: "", at: 0 });
+
   const items: SelectOption<V | "">[] = placeholder !== undefined && !options.some((option) => option.value === "")
     ? [{ value: "", label: placeholder }, ...options] : options;
+
   const selectedIndex = items.findIndex((option) => option.value === value);
   const selected = selectedIndex >= 0 ? items.at(selectedIndex) : undefined;
   useChoiceLabel(anchorRef, rest["aria-label"], rest["aria-labelledby"]);
@@ -37,19 +40,24 @@ export function Select<V extends string>({ value, options, onChange, placeholder
   const aria = useFieldAria(rest["aria-describedby"], rest["aria-invalid"]);
   const initial = selectedIndex >= 0 && !selected?.disabled ? selectedIndex : boundaryChoice(items);
   const openAt = (index = initial) => { setActive(index); show(); };
+
   const commit = (index: number) => {
     const option = index >= 0 ? items.at(index) : undefined;
+
     if (!option || option.disabled) return;
     // The existing Select API permits an empty placeholder value for callers that opt into it.
     onChange(option.value as V);
     close();
     anchorRef.current?.focus({ preventScroll: true });
   };
+
   const keyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.nativeEvent.isComposing || event.altKey && event.key !== "ArrowDown") return;
+
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       typeahead.current.text = "";
+
       if (open) setActive(moveChoice(items, active, event.key === "ArrowDown" ? 1 : -1));
       else openAt(initial >= 0 ? initial : boundaryChoice(items, event.key === "ArrowUp"));
     } else if (event.key === "Home" || event.key === "End") {
@@ -57,6 +65,7 @@ export function Select<V extends string>({ value, options, onChange, placeholder
       openAt(boundaryChoice(items, event.key === "End"));
     } else if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
+
       if (open) commit(active); else openAt();
     } else if (event.key === "Tab") {
       if (open) { if (active >= 0) commit(active); else close(); }
@@ -68,9 +77,11 @@ export function Select<V extends string>({ value, options, onChange, placeholder
       const text = repeated ? event.key : previous + event.key;
       typeahead.current = { text, at: now };
       const match = matchChoice(items, text, text.length === 1 ? active : active - 1);
+
       if (match >= 0) openAt(match);
     }
   };
+
   return <span ref={containerRef} className={`fs-select-wrap${open ? " is-open" : ""}${className ? ` ${className}` : ""}`}>
     <button {...rest} {...aria} ref={anchorRef} type="button" className="fs-input fs-select" role="combobox" aria-haspopup="listbox" aria-controls={listId} aria-expanded={open} aria-activedescendant={open && active >= 0 ? `${listId}-${String(active)}` : undefined} disabled={disabled} onKeyDown={keyDown} onClick={() => { if (open) close(); else openAt(); }}>
       <span className={`fs-select__value${selected ? "" : " is-placeholder"}`}>{selected?.label ?? placeholder ?? "请选择"}</span>

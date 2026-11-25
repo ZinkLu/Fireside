@@ -46,9 +46,11 @@ type RenderItem =
 /** Display consecutive core ability attributes in a compact grid. */
 function groupSchemaProps(props: readonly PropertySchema[]): RenderItem[] {
   const out: RenderItem[] = [];
+
   for (const prop of props) {
     if (prop.group === "abilities") {
       const last = out.at(-1);
+
       if (last?.kind === "stat-grid") {
         last.props.push(prop);
       } else {
@@ -58,19 +60,25 @@ function groupSchemaProps(props: readonly PropertySchema[]): RenderItem[] {
       out.push({ kind: "single", prop });
     }
   }
+
   return out;
 }
 
 function parseInput(kind: PropertySchema["kind"], text: string): {value: string} | {problem: string} {
   if (!text.trim()) return {value: ""};
+
   if (kind === "number") return Number.isFinite(Number(text)) ? {value: String(Number(text))} : {problem: "请输入数值"};
+
   if (kind !== "list" && kind !== "object") return {value: text};
+
   try {
     const value: unknown = JSON.parse(text);
+
     if (kind === "list" ? Array.isArray(value) : value !== null && typeof value === "object" && !Array.isArray(value)) {
       return {value: JSON.stringify(value)};
     }
   } catch { /* Keep incomplete JSON in the input until it can be committed. */ }
+
   return {problem: kind === "list" ? "请输入 JSON 列表" : "请输入 JSON 对象"};
 }
 
@@ -79,6 +87,7 @@ function PropertyInput({prop, value, disabled, change}: {
 }) {
   const [pending, setPending] = useState<{baseline: string; text: string; problem?: string} | null>(null);
   const draft = pending?.baseline === value ? pending : null;
+
   return <>
     <TextInput aria-label={documentLabel(prop.key)} placeholder={prop.hint || "空"}
       inputMode={prop.kind === "number" ? "decimal" : undefined} disabled={disabled}
@@ -86,6 +95,7 @@ function PropertyInput({prop, value, disabled, change}: {
       onBlur={() => { if (!draft?.problem) setPending(null); }}
       onChange={text => {
         const parsed = parseInput(prop.kind, text);
+
         if ("problem" in parsed) setPending({baseline: value, text, problem: parsed.problem});
         else {
           setPending({baseline: parsed.value, text});
@@ -114,40 +124,50 @@ export function SchemaProperties({
 
   const typeSchema = useMemo(() => {
     const definition = findDocTypeSchema(docType, schema);
+
     return definition.key === docType || !docType ? definition : {...definition, key: docType, label: documentLabel(docType)};
   }, [docType, schema]);
+
   const availableTypes = useMemo(
     () => schema.doc_types.some(dt => dt.key === typeSchema.key) ? schema.doc_types : [...schema.doc_types, typeSchema],
     [schema, typeSchema],
   );
+
   const groupedProps = useMemo(() => groupSchemaProps(typeSchema.properties), [typeSchema.properties]);
 
   // Use suggested names for display and preserve existing attribute keys when saving.
   const { schemaValues, storedKeys, customSaved } = useMemo(() => {
     const values = new Map<string, string>();
     const keys = new Map<string, string>();
+
     for (const spec of typeSchema.properties) {
       const row = properties.find(prop => prop.key === spec.key)
         ?? properties.find(prop => matchesSchemaProp(prop.key, spec));
+
       if (row) {
         values.set(spec.key, row.value);
         keys.set(spec.key, row.key);
       }
     }
+
     const used = new Set(keys.values());
+
     return { schemaValues: values, storedKeys: keys, customSaved: properties.filter(prop => !used.has(prop.key)) };
   }, [properties, typeSchema.properties]);
 
   const emitCombined = (nextSchemaValues: Map<string, string>, nextCustom: readonly DocProperty[], rename?: { from: string; to: string }) => {
     const out = Array.from(nextSchemaValues, ([key, value]) => ({ key: storedKeys.get(key) ?? key, value }));
+
     for (const extra of nextCustom) {
       if (extra.key.trim()) out.push({ key: extra.key.trim(), value: extra.value });
     }
+
     onPropertiesChange(out, rename);
   };
 
   const setSchemaProp = (key: string, value: string) => {
     const next = new Map(schemaValues);
+
     if (value.trim()) next.set(key, value);
     else next.delete(key);
     emitCombined(next, customSaved);
@@ -165,12 +185,17 @@ export function SchemaProperties({
 
   const nameProblem = (key: string, current?: string) => {
     const name = normKey(key);
+
     if (!name) return "属性名称不能为空";
+
     if (customSaved.some(row => row.key !== current && normKey(row.key) === name)
       || typeSchema.properties.some(prop => matchesSchemaProp(name, prop))) return `已有名为「${key.trim()}」的属性`;
+
     return null;
   };
+
   const removePending = (id: string) => { setPendingRows(rows => rows.filter(row => row.id !== id)); };
+
   const commitPending = (row: CustomPropRow) => {
     if (nameProblem(row.key)) return;
     removePending(row.id);
@@ -194,11 +219,13 @@ export function SchemaProperties({
 
     if (prop.kind === "select") {
       const hasCustomVal = val.trim() !== "" && !prop.options.includes(val);
+
       const options = [
         { value: "", label: "未选择" },
         ...(hasCustomVal ? [{ value: val, label: val }] : []),
         ...prop.options.map((opt) => ({ value: opt, label: opt })),
       ];
+
       return (
         <Select<string>
           aria-label={documentLabel(prop.key)}
@@ -268,6 +295,7 @@ export function SchemaProperties({
 
           const prop = item.prop;
           const val = schemaValues.get(prop.key) ?? "";
+
           return (
             <PropertyRow
               key={prop.key}
@@ -329,7 +357,9 @@ export function SchemaProperties({
             onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) commitPending(row); }}
             onKeyDown={event => {
               if (event.nativeEvent.isComposing) return;
+
               if (event.key === "Enter") { event.preventDefault(); commitPending(row); }
+
               if (event.key === "Escape") { event.preventDefault(); removePending(row.id); }
             }}
             name={

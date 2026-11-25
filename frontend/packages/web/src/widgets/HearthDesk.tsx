@@ -14,6 +14,7 @@ import { readingSpans } from "../shared/ui/readingMarkdown";
 
 function titleParts(title: string) {
   const parts = title.split(/\s*·\s*/);
+
   return { series: parts.length > 1 ? parts.slice(0, -1).join(" · ") : "", name: parts[parts.length - 1] };
 }
 
@@ -25,6 +26,7 @@ function nonEmpty(value: string | null | undefined): string | undefined {
 function noteTasks(notes: string) {
   const tasks = [...notes.matchAll(/^\s*[-*+]\s+\[([ xX])\]\s+(.+)$/gm)]
     .map((match) => ({ done: match[1] !== " ", text: readingSpans(match[2]).map((span) => span.text).join("").trim() }));
+
   return [...tasks.filter((task) => !task.done), ...tasks.filter((task) => task.done)];
 }
 
@@ -140,6 +142,7 @@ export function OpeningPoster({ library }: { library: Library }) {
 
   const parts = titleParts(name);
   const blurb = nonEmpty(readyModule?.seed) ?? sample?.description ?? "";
+
   const action = readyModule?.latest_version && !readyModule.missing.length ? (
     <Link className="fs-btn fs-btn--primary fs-btn--lg" to={`/play/new/${readyModule.latest_version.id}`}>
       选角开局

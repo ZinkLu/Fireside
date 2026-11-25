@@ -5,132 +5,222 @@ import type { components } from "./generated";
 type Schemas = components["schemas"];
 
 export type WorldId = string;
+
 export type EntityId = string;
+
 export type ModuleId = string;
+
 export type ModuleVersionId = string;
+
 export type GameId = string;
+
 export type SeatId = string;
+
 export type MediaId = string;
 
 // Worlds and documents
 export type WorldSource = Schemas["WorldSource"];
+
 export type LibraryEntry = Schemas["LibraryEntry"];
+
 export type SourceDocument = Schemas["Entity"];
+
 export type World = Schemas["World"];
+
 export type WorldWorkspace = Schemas["WorldWorkspaceOut"];
+
 export type WorldDetail = Schemas["WorldDetail"];
+
 export type WorldStats = Schemas["WorldStats"];
+
 export type TreeNode = Schemas["TreeNode"];
+
 export type Entity = Schemas["EntityOut"];
+
 export type DocumentDirectoryEntry = Schemas["DocumentDirectoryEntry"];
+
 export type DocumentSearchHit = Schemas["DocumentSearchHit"];
+
 export type EntityInput = Schemas["EntityIn"];
+
 export type EntityPatch = Schemas["EntityPatch"];
 
 export type KnowledgePage = Schemas["KnowledgePageOut"];
+
 export type MarkdownImportPreview = Schemas["MarkdownImportPreviewOut"];
+
 export type MarkdownImportResult = Schemas["MarkdownImportOut"];
+
 export type MarkdownFile = Schemas["MarkdownFileIn"];
 
 // Modules
 export type Module = Schemas["Module"];
+
 export type ModuleWorkspace = Schemas["ModuleWorkspaceOut"];
+
 export type ModulePatch = Schemas["ModulePatch"];
+
 export type ModuleCast = Schemas["ModuleCast"];
+
 export interface DocProperty { key: string; value: string }
+
 export type EditorDocType = string;
+
 export type PropertySchema = Schemas["PropertySchema"];
+
 export type PropertyKind = PropertySchema["kind"];
+
 export type DocumentTypeSchema = Schemas["DocumentTypeSchema"];
+
 export type RuleDocumentSchema = Schemas["RuleDocumentSchema"];
+
 export type RuleSystem = Schemas["Rule"];
+
 export type RuleCalcIn = Schemas["RuleCalcIn"];
+
 export type RuleCalcOut = Schemas["RuleCalcOut"];
+
 export type RuleAiTestIn = Schemas["RuleAiTestIn"];
+
 export type RuleAiTestOut = Schemas["RuleAiTestOut"];
+
 export type ModuleVersion = Schemas["ModuleVersionOut"];
+
 export type ModuleBook = Schemas["ModuleBookOut"];
+
 export type ModuleBookEntry = Schemas["BookEntryOut"];
 
 // Games
 export type Library = Schemas["LibraryOut"];
+
 export type ModuleCard = Schemas["ModuleCardOut"];
+
 export type GameSummary = Schemas["GameSummary"];
+
 export type Sample = Schemas["SampleOut"];
+
 export type Lobby = Schemas["LobbyOut"];
+
 export type LobbySeat = Schemas["LobbySeatOut"];
+
 export type SeatPlan = Schemas["SeatPlanIn"];
+
 export type SeatRole = LobbySeat["role"];
+
 export type SeatOccupant = NonNullable<SeatPlan["occupant"]>;
+
 export type GameDetail = Schemas["GameDetail"];
+
 export type GamePace = GameDetail["pace"];
+
 export type GameEvent = Schemas["GameEvent"];
+
 export type GameEventKind = GameEvent["kind"];
+
 export type EventPage = Schemas["EventPage"];
+
 export type SeatPublic = Schemas["SeatPublic"];
+
 export type SeatDetail = Schemas["SeatDetail"];
+
 export type StateItem = Schemas["StateItem"];
+
 export type GmDesk = Schemas["GmDesk"];
+
 export type WhisperThread = Schemas["WhisperThread"];
+
 export type KnowledgeBook = Schemas["KnowledgeBook"];
+
 export type KnowledgeEntry = Schemas["KnowledgeEntry"];
+
 export type InviteOut = Schemas["InviteOut"];
+
 export type ClaimOut = Schemas["ClaimOut"];
+
 export type Principal = Schemas["Principal"];
+
 export type Me = Schemas["MeOut"];
 
 // Authoring
 export type AuthoringSession = Schemas["AuthoringSession"];
+
 export type AuthoringMessage = Schemas["AuthoringMessage"];
+
 export type AuthoringTarget = Schemas["AuthoringTarget"];
+
 export type Citation = Schemas["Citation"];
+
 export type Proposal = Schemas["Proposal"];
+
 export type ProposalOperation = Schemas["Operation"];
+
 export type ProposalConflict = Schemas["OperationConflict"];
+
 export type ProposalResolution = Schemas["OperationResolution"];
+
 export type ProposalBefore = Schemas["BeforeState"];
+
 export type AuthoringCapabilities = Schemas["Capabilities"];
 
 // ───────── Agent ─────────
 export type AgentLoop = Schemas["AgentLoopDto"];
+
 export type AgentLoopName = AgentLoop["name"];
+
 export type AgentRole = Schemas["AgentTemplateDto"]["role"];
+
 export type AgentTemplate = Schemas["AgentTemplateDto"];
+
 export type AgentTemplateInput = Schemas["AgentTemplateIn"];
+
 export type AgentTrace = Schemas["AgentTraceDto"];
+
 export type AgentTraceSummary = Schemas["AgentTraceSummaryDto"];
+
 export type HarnessSettings = Schemas["HarnessSettings"];
+
 export type HarnessSettingsInput = Schemas["HarnessSettingsIn"];
+
 export type ToolCall = Schemas["ToolCallDto"];
 
 // Settings
 export type ModelDefaults = Schemas["ModelDefaults"];
+
 export type ModelDefaultsOut = Schemas["ModelDefaultsOut"];
+
 export type ModelCatalog = Schemas["ModelCatalogOut"];
+
 export type Preferences = Schemas["PreferencesConfig"];
+
 export type Policy = Schemas["PolicyOut"];
+
 export type GcReport = Schemas["GcReport"];
+
 export type MediaReferences = Schemas["References"];
 
 export interface Health {
   status: string;
   version?: string;
 }
+
 export interface DoctorCheck {
   name: string;
   ok: boolean;
   detail: string;
   fix_hint?: string | null;
 }
+
 export interface DoctorReport {
   checks: DoctorCheck[];
 }
+
 export interface Availability {
   ok: boolean;
   latency_ms?: number | null;
   detail?: string | null;
   checked_at?: string;
 }
+
 export interface ModelInfo {
   name: string;
   family: string;
@@ -149,6 +239,7 @@ export interface ModelInfo {
   /** Provider ID in the models.dev catalog. */
   source: string;
 }
+
 export interface ModelSpec {
   id: string;
   provider: string;
@@ -166,6 +257,7 @@ export interface ModelSpec {
   info?: ModelInfo | null;
   availability?: Availability | null;
 }
+
 export interface ProviderView {
   name: string;
   kind?: string;
@@ -175,20 +267,24 @@ export interface ProviderView {
   has_key: boolean;
   availability?: Availability | null;
 }
+
 export interface ProvidersView {
   providers: ProviderView[];
 }
+
 export interface ProviderInput {
   name: string;
   base_url?: string;
   api_key?: string;
   clear_key?: boolean;
 }
+
 export interface ProviderTestResult {
   ok: boolean;
   latency_ms?: number | null;
   detail?: string | null;
 }
+
 export interface UsageRecord {
   id: string;
   game_id?: string | null;
@@ -201,6 +297,7 @@ export interface UsageRecord {
   cost_unknown?: boolean;
   created_at?: string;
 }
+
 export interface UsageAggregate {
   calls: number;
   tokens_in: number;
@@ -214,6 +311,7 @@ export interface UsageAggregate {
 
 // Media
 export type MediaRole = "portrait" | "scene" | "cover" | "bgm" | "ambience" | "sfx" | "voice" | "reference" | "other";
+
 export interface MediaAsset {
   id: MediaId;
   world_id: WorldId | null;
@@ -235,6 +333,7 @@ export interface MediaAsset {
   thumb_url?: string;
   created?: boolean;
 }
+
 export interface Page<T> {
   items: T[];
   next_cursor?: string | null;
@@ -246,11 +345,13 @@ export interface GameDraft {
   field: string;
   text: string;
 }
+
 export interface GameWorking {
   busy: boolean;
   seat_id: string | null;
   error: string | null;
 }
+
 /** Frame payloads depend on the topic. Frames without IDs are transient. */
 export interface FrameData {
   id?: string;
@@ -259,12 +360,15 @@ export interface FrameData {
   payload?: unknown;
   reason?: string;
 }
+
 export type GameFrameType = "game.event" | "game.updated" | "seat.changed" | "knowledge.changed" | "usage.updated" | "game.draft" | "game.working" | "stream.resync";
+
 export interface GameFrame {
   type: GameFrameType;
   id?: string;
   data: FrameData;
 }
+
 export interface WorldFrame {
   type: string;
   id?: string;

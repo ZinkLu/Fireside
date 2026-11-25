@@ -21,13 +21,17 @@ test("HTML and unsafe URL syntax remain text, while generated anchor comments ar
 test("a streaming table commits its layout once, when the delimiter line closes", () => {
   const prefix = "Scene cast\n\n";
   const rule = "| Characters | Role |\n| --- | :---: |";
+
   for (let cut = 1; cut <= rule.length; cut++) {
     assert.deepEqual(readingBlocks(prefix + rule.slice(0, cut), true), [{ kind: "paragraph", text: "Scene cast" }]);
   }
+
   const row = "\n| Vera | Broker |";
+
   for (let cut = 1; cut <= row.length; cut++) {
     assert.equal(readingBlocks(prefix + rule + row.slice(0, cut), true)[1].kind, "table");
   }
+
   assert.equal(readingBlocks(rule)[0].kind, "table");
   assert.deepEqual(readingBlocks("| Plain text"), [{ kind: "paragraph", text: "| Plain text" }]);
   assert.equal(readingBlocks("Read A | B", true)[0].text, "Read A | B");

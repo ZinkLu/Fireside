@@ -17,9 +17,12 @@ export function savePendingReply(pending: PendingReply) {
 export function loadPendingReply(): PendingReply | null {
   try {
     const value: unknown = JSON.parse(sessionStorage.getItem(KEY) ?? "null");
+
     if (!value || typeof value !== "object") return null;
     const item = value as Partial<PendingReply>;
+
     if (typeof item.replyId !== "string" || typeof item.worldId !== "string" || typeof item.sessionId !== "string" || !item.draft || typeof item.draft.content !== "string") return null;
+
     return item as PendingReply;
   } catch {
     return null;

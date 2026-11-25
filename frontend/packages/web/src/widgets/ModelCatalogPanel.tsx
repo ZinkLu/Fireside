@@ -16,6 +16,7 @@ const TIER_LABELS: Partial<Record<string, string>> = { strong: "高能力", stan
 
 function availabilityLabel(m: ModelSpec): string {
   if (m.availability?.ok === true) return "可用";
+
   return m.availability?.detail === "missing_key" ? "缺少 API 密钥" : "暂不可用";
 }
 
@@ -23,6 +24,7 @@ function ModelName({ m }: { m: ModelSpec }) {
   const status = modelStatusLabel(m.info?.status);
   const name = m.info?.name;
   const dates = [m.info?.release_date ? `发布 ${m.info.release_date}` : "", m.info?.knowledge ? `知识截至 ${m.info.knowledge}` : ""].filter(Boolean).join(" · ");
+
   return <>
     <div className="model-catalog-name">
       <strong>{name ?? m.id}</strong>
@@ -37,6 +39,7 @@ function ModelName({ m }: { m: ModelSpec }) {
 function sourceLine(origin: "snapshot" | "cache", fetchedAt: string | null): string {
   if (!fetchedAt) return "资料来自 models.dev";
   const at = new Date(fetchedAt);
+
   return origin === "cache"
     ? `资料来自 models.dev · 更新于 ${at.toLocaleString("zh-CN", { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}`
     : `资料来自 models.dev · 随版本附带（${at.toLocaleDateString("zh-CN")}）`;
@@ -52,11 +55,13 @@ export function ModelCatalogPanel() {
   const [provider, setProvider] = useState("");
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [showDeprecated, setShowDeprecated] = useState(false);
+
   const refresh = useAction(() => c.POST("/settings/model-catalog/refresh"), {
     invalidate: [qk.models(), qk.settings("model-catalog"), qk.settings("model-defaults")],
     successText: "模型资料已更新",
     onError: () => true, // 下方横幅说明原因，不另弹通知
   });
+
   return <section className="panel model-catalog">
     <div className="section-heading">
       <div><h2>{GLOBAL_SETTINGS_SECTIONS.catalog.label}</h2><small className="muted">{catalog.data ? sourceLine(catalog.data.origin, catalog.data.fetched_at ?? null) : "models.dev"}</small></div>
@@ -65,6 +70,7 @@ export function ModelCatalogPanel() {
     {refresh.isError ? <Banner tone="danger">暂时没能从 models.dev 更新，目录保持不变。请检查网络后重试。</Banner> : null}
     <QueryState q={models}>{(all) => {
       const rows = sortModels(filterModels(all, { query, provider, onlyAvailable, showDeprecated }));
+
       return <>
         <div className="toolbar model-catalog-filters">
           <SearchField value={query} onChange={setQuery} label="搜索模型" placeholder="搜索名称或 id" />

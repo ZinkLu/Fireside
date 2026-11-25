@@ -26,11 +26,13 @@ function enableInspection(canvas: HTMLCanvasElement, rotate: (pitch: number, yaw
   let y = 0;
   let pitch = 0;
   let yaw = 0;
+
   function reset() {
     pointer = null;
     pitch = yaw = 0;
     rotate(0, 0);
   }
+
   canvas.addEventListener("pointerdown", event => {
     if (event.button !== 0 || pointer !== null) return;
     pointer = event.pointerId;
@@ -53,12 +55,14 @@ function enableInspection(canvas: HTMLCanvasElement, rotate: (pitch: number, yaw
       case "ArrowDown": pitch += 0.38; break;
       default: return;
     }
+
     event.preventDefault();
     rotate(pitch, yaw);
   }, opts);
   canvas.addEventListener("keyup", event => {
     if (event.key.startsWith("Arrow")) reset();
   }, opts);
+
   return () => {
     events.abort();
     canvas.removeAttribute("tabindex");
@@ -95,15 +99,19 @@ export function drawDie(
   let pitch = 0;
   let yaw = 0;
   const label = `D${String(sides)}，${String(value)} 点`;
+
   function announce(message: string) {
     if (canvas.getAttribute("aria-hidden") !== "true") canvas.setAttribute("aria-label", message);
   }
+
   function finish() {
     moving = false;
     announce(label);
+
     if (rolling && !reduced.matches) canvas.classList.add("fs-motion-settle");
     onSettled?.();
   }
+
   function render(now: number) {
     frame = 0;
     const t = moving && !reduced.matches ? Math.min(1, (now - start) / ROLL_DURATION_MS) : 1;
@@ -112,46 +120,61 @@ export function drawDie(
     view.yaw = yaw + drift * 10.7;
     view.twist = drift * 2.8;
     view.lift = Math.sin(t * Math.PI) * 0.12;
+
     if (ctx && paint) {
       const drawn = paint(ctx, view);
+
       if (!drawn) ctx.clearRect(0, 0, canvas.width, canvas.height);
       canvas.style.backgroundImage = drawn ? "none" : fallback;
     }
+
     if (t < 1 && paint) schedule();
+
     if (t === 1 && moving) finish();
   }
+
   function schedule() {
     if (!frame && !stopped) frame = requestAnimationFrame(render);
   }
+
   function resize(width: number) {
     const pixels = Math.max(1, Math.min(640, Math.round(width * Math.min(devicePixelRatio, 2))));
+
     if (pixels !== canvas.width) canvas.width = canvas.height = pixels;
     schedule();
   }
+
   resize(canvas.clientWidth);
   const observer = new ResizeObserver(entries => { resize(entries[0].contentRect.width); });
   observer.observe(canvas);
+
   const theme = new MutationObserver(() => {
     view.accent = readAccent();
     schedule();
   });
+
   theme.observe(canvas.closest(".fs-theme-scope") ?? document.documentElement, { attributes: true, attributeFilter: ["style", "data-theme"] });
   announce(moving ? `D${String(sides)} 正在滚动` : label);
   // The table's presentation clock starts with the event, including on a cold asset load.
   const timer = moving ? window.setTimeout(schedule, ROLL_DURATION_MS + 1) : undefined;
+
   if (!moving) onSettled?.();
 
   if (ctx) {
     void import("./diceScene").then(module => stopped ? undefined : module.getDiceStudio()).then(studio => {
       if (stopped || !studio) return;
       paint = studio;
+
       if (inspectable) {
         endInspection = enableInspection(canvas, (x, y) => { pitch = x; yaw = y; schedule(); });
       }
+
       schedule();
     }).catch(() => { /* The baked pose also works without WebGL or a model download. */ });
   }
+
   reduced.addEventListener("change", schedule);
+
   return () => {
     stopped = true;
     cancelAnimationFrame(frame);

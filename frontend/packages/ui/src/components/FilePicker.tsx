@@ -20,11 +20,14 @@ export function FilePicker({ label, hint, value, accept, disabled, onChange, mul
   const describedBy = useFieldAria()["aria-describedby"];
   const [name, setName] = useState("");
   const selectedName = value === undefined ? name : value?.name ?? "";
+
   return <span className="fs-file-picker">
     <input ref={input} type="file" hidden tabIndex={-1} aria-hidden="true" accept={accept} multiple={multiple} disabled={disabled} onChange={(event) => {
       const files = Array.from(event.target.files ?? []);
       const file = files.at(0);
+
       if (file) { setName(files.length > 1 ? `${file.name} 等 ${String(files.length)} 个文件` : file.name); onChange(file); onFiles?.(files); }
+
       event.target.value = "";
     }} />
     <button type="button" className="fs-file-trigger" aria-describedby={describedBy} aria-label={label} disabled={disabled} onClick={() => { input.current?.click(); }}>

@@ -34,15 +34,22 @@ export function AuthoringSources({ citations, worldId, moduleId }: { citations: 
   const dismiss = useAuthoringDismiss();
   const { context } = useAuthoringWorkspace();
   const { pathname } = useLocation();
+
   if (!citations.length) return null;
+
   const entryPath = (id: string) => {
     const query = new URLSearchParams({ doc: id }).toString();
+
     if (moduleId) return modulePath(moduleId, query);
+
     if (context?.scope === "rule" && context.worldId === worldId) return `${pathname}?${query}`;
+
     return worldEditorPath(worldId ?? "", query);
   };
+
   return <Collapsible className="authoring-reference" summary={`参考资料（${String(citations.length)}）`}><ul className="authoring-sources">{citations.map((source, index) => {
     const url = safeCitationUrl(source.url);
+
     return <li key={`${source.kind}-${source.id}-${String(index)}`}>
       {url ? <ExternalLink href={url}>{source.label}</ExternalLink> : source.kind === "entity" ? <Link onClick={dismiss} to={entryPath(source.id)}>{source.label}</Link> : <span>{source.label}</span>}
       {source.excerpt ? <blockquote>{source.excerpt}</blockquote> : null}
@@ -65,6 +72,7 @@ function ProposalEditor({ proposal, onClose, onSaved }: { proposal: AuthoringPro
   const [operations, setOperations] = useState(proposal.operations);
   const patch = (index: number, update: Partial<AuthoringOperation>) => { setOperations((current) => current.map((operation, i) => i === index ? { ...operation, ...update } : operation)); };
   const save = useAction(() => client.PATCH<AuthoringProposal>(`/authoring/proposals/${proposal.id}`, { body: { operations, expected_revision: proposal.revision } }), { invalidate: targetChangeKeys(proposalTarget(proposal)), onSuccess: onSaved, onError: () => true });
+
   return <Dialog open onClose={() => { if (!save.isPending) onClose(); }} title="编辑变更提案" footer={<><Button onClick={onClose} disabled={save.isPending}>取消</Button><Button variant="primary" loading={save.isPending} onClick={() => { save.mutate(); }}>保存提案</Button></>}>
     <div className="world-form">{operations.map((operation, index) => <section className="authoring-edit-operation" key={index}><h3>{operationLabels[operation.action]}</h3>
       {operation.file_tree && <fieldset><legend>文档树</legend>
@@ -115,16 +123,19 @@ function ConflictThreeWayReview({
 }) {
   const [manualSeed, setManualSeed] = useState(0);
   const conflict = operation.conflict;
+
   if (!conflict) return null;
   const rows = conflictFields(conflict, names);
   const basePaneLabel = conflict.reason === "missing_baseline" ? "基准版本（记录不可用，仅显示提案前内容）" : "基准版本";
   const canUseProposal = conflict.reason !== "entity_deleted" && conflict.reason !== "missing_parent" && !(operation.action === "create_entity" && conflict.reason === "name_conflict");
   const canManual = conflict.reason !== "entity_deleted" && conflict.reason !== "missing_parent";
   const currentDraft = draft ?? initialManualDraft(operation, "theirs");
+
   const loadPreset = (source: "theirs" | "ours") => {
     onDraftChange(initialManualDraft(operation, source));
     setManualSeed((n) => n + 1);
   };
+
   return <div className="authoring-conflict-review" role="region" aria-label="冲突复核">
     <div className="authoring-conflict-header">
       <Tag tone="warning">需复核冲突</Tag>
@@ -189,6 +200,7 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
   const isRuleProposal = !proposal.module_id && context?.scope === "rule" && context.worldId === proposal.world_id;
   const entries = useDocumentDirectory(initial.world_id).data ?? [];
   const names = Object.fromEntries(entries.map((entity) => [entity.id, entity.name] as const));
+
   const apply = useAction(
     (vars: { operation_indexes: number[]; resolutions?: AuthoringResolution[] }) =>
       client.POST<AuthoringProposal>(`/authoring/proposals/${initial.id}/apply`, {
@@ -202,6 +214,7 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
       invalidate: targetChangeKeys(proposalTarget(initial)),
       onSuccess: (saved) => {
         setLocal(saved);
+
         if (saved.status === "applied") {
           setChoices({});
           setManualDrafts({});
@@ -219,14 +232,17 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
       onError: () => true,
     },
   );
+
   const reject = useAction(() => client.POST<AuthoringProposal>(`/authoring/proposals/${initial.id}/reject`), {
     invalidate: targetChangeKeys(proposalTarget(initial)), successText: "提案已拒绝", onSuccess: setLocal, onError: () => true,
   });
+
   const reload = useAction(() => client.GET<AuthoringProposal>(`/authoring/proposals/${initial.id}`), {
     invalidate: targetChangeKeys(proposalTarget(initial)),
     onSuccess: (latest) => { setLocal(latest); setChoices({}); setManualDrafts({}); apply.reset(); reject.reset(); },
     onError: () => true,
   });
+
   const pending = proposal.status === "pending";
   const busy = apply.isPending || reject.isPending || reload.isPending;
   const error = apply.error ?? reject.error ?? reload.error;
@@ -237,13 +253,16 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
 
   const submitApply = () => {
     const resolutions: AuthoringResolution[] = [];
+
     for (const idx of pickedConflicts) {
       const choice = choices[idx];
       const opConflict = proposal.operations[idx]?.conflict;
+
       if (choice && opConflict) {
         resolutions.push(buildResolutionPayload(idx, choice, opConflict, manualDrafts[idx]));
       }
     }
+
     apply.mutate({ operation_indexes: picked, resolutions });
   };
 
@@ -256,6 +275,7 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
       const accepted = proposal.applied_operation_indexes.includes(index);
       const title = operation.name ?? operation.before?.name ?? (operation.entity_id ? names[operation.entity_id] : undefined);
       const isConflictOp = pending && operation.merge_status === "needs_review" && Boolean(operation.conflict);
+
       return <article className={`authoring-operation${isConflictOp ? " is-conflict" : ""}`} key={index}>
         <div className="authoring-operation-heading"><Checkbox checked={pending ? picked.includes(index) : accepted} disabled={!pending || busy} onChange={(checked) => { setPicked(checked ? [...picked, index] : picked.filter((item) => item !== index)); }} label={<><strong>{operationLabels[operation.action]}</strong>{title ? <span> · {title}</span> : null}</>} />{!pending ? <small>{proposal.status === "rejected" ? "已拒绝" : accepted ? "已采纳" : "已略过"}</small> : operation.merge_status === "clean" ? <small>无冲突</small> : null}</div>
         {isConflictOp ? <ConflictThreeWayReview
@@ -268,6 +288,7 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
           busy={busy}
           onChoice={(next) => {
             setChoices((prev) => ({ ...prev, [index]: next }));
+
             if (next === "manual" && !manualDrafts[index]) {
               setManualDrafts((prev) => ({ ...prev, [index]: initialManualDraft(operation, "theirs") }));
             }

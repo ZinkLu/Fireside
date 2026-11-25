@@ -11,6 +11,7 @@ export function useChoicePopover<T extends HTMLElement>(disabled = false) {
   const position = useCallback(() => {
     const anchor = anchorRef.current;
     const panel = popoverRef.current;
+
     if (!anchor || !panel) return;
     const viewport = window.visualViewport;
     const viewportLeft = viewport?.offsetLeft ?? 0;
@@ -18,10 +19,13 @@ export function useChoicePopover<T extends HTMLElement>(disabled = false) {
     const viewportWidth = viewport?.width ?? window.innerWidth;
     const viewportHeight = viewport?.height ?? window.innerHeight;
     const rect = anchor.getBoundingClientRect();
+
     if (rect.bottom < viewportTop || rect.top > viewportTop + viewportHeight) {
       if (panel.matches(":popover-open")) panel.hidePopover();
+
       return;
     }
+
     const margin = 8;
     const gap = 6;
     panel.style.minWidth = `${String(Math.min(rect.width, viewportWidth - margin * 2))}px`;
@@ -42,12 +46,16 @@ export function useChoicePopover<T extends HTMLElement>(disabled = false) {
 
   const close = useCallback(() => {
     const panel = popoverRef.current;
+
     if (panel?.matches(":popover-open")) panel.hidePopover();
     setOpen(false);
   }, []);
+
   const show = useCallback(() => {
     const panel = popoverRef.current;
+
     if (disabled || !panel) return;
+
     if (!panel.matches(":popover-open")) panel.showPopover();
     position();
     setOpen(true);
@@ -58,12 +66,14 @@ export function useChoicePopover<T extends HTMLElement>(disabled = false) {
     const contains = (target: EventTarget | null) => target instanceof Node && (containerRef.current?.contains(target) ?? false);
     const pointerDown = (event: PointerEvent) => { if (!contains(event.target)) close(); };
     const focusIn = (event: FocusEvent) => { if (!contains(event.target)) close(); };
+
     const keyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing) return;
       event.preventDefault();
       event.stopPropagation();
       close();
     };
+
     document.addEventListener("pointerdown", pointerDown, true);
     document.addEventListener("focusin", focusIn, true);
     document.addEventListener("keydown", keyDown, true);
@@ -72,8 +82,11 @@ export function useChoicePopover<T extends HTMLElement>(disabled = false) {
     window.visualViewport?.addEventListener("resize", position);
     window.visualViewport?.addEventListener("scroll", position);
     const observer = new ResizeObserver(position);
+
     if (anchorRef.current) observer.observe(anchorRef.current);
+
     if (popoverRef.current) observer.observe(popoverRef.current);
+
     return () => {
       document.removeEventListener("pointerdown", pointerDown, true);
       document.removeEventListener("focusin", focusIn, true);
@@ -91,6 +104,7 @@ export function useChoicePopover<T extends HTMLElement>(disabled = false) {
   }, [disabled]);
 
   const onToggle = () => { setOpen(popoverRef.current?.matches(":popover-open") ?? false); };
+
   return { containerRef, anchorRef, popoverRef, listId, open, show, close, onToggle };
 }
 
@@ -99,12 +113,16 @@ export function useChoiceLabel<T extends HTMLElement>(ref: RefObject<T | null>, 
   const id = useId();
   useLayoutEffect(() => {
     const control = ref.current;
+
     if (!control || explicitLabel || explicitLabelledBy) return;
     const label = control.closest("label");
     const text = label?.querySelector(":scope > span");
+
     if (!(text instanceof HTMLElement)) return;
+
     if (!text.id) text.id = `${id}-label`;
     control.setAttribute("aria-labelledby", text.id);
+
     return () => { if (control.getAttribute("aria-labelledby") === text.id) control.removeAttribute("aria-labelledby"); };
   }, [ref, explicitLabel, explicitLabelledBy, id]);
 }

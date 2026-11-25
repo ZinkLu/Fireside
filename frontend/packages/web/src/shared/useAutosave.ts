@@ -17,10 +17,12 @@ export function useAutosave(options: AutosaveOptions) {
   useEffect(() => {
     if (!dirty || pending || blocked || failed) return;
     const timer = window.setTimeout(() => { latest.current.save(); }, 650);
+
     return () => { window.clearTimeout(timer); };
   }, [dirty, pending, blocked, failed, version]);
   useEffect(() => () => {
     const current = latest.current;
+
     if (current.dirty && !current.pending && !current.blocked && !current.failed) current.save();
   }, []);
 }

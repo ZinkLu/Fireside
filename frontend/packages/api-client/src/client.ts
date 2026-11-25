@@ -2,6 +2,7 @@ import { ApiError, errorFromResponse } from "./errors";
 import { createTypedClient } from "./typedClient";
 
 export type QueryValue = string | number | boolean | null | undefined;
+
 export type Query = Record<string, QueryValue | QueryValue[]>;
 
 export interface ClientOptions {
@@ -47,11 +48,15 @@ export function createClient(opts: ClientOptions = {}): FiresideClient {
 
   const url = (p: string, query?: Query): string => {
     const params = new URLSearchParams();
+
     for (const [k, v] of Object.entries(query ?? {})) {
       const vs = Array.isArray(v) ? v : [v];
+
       for (const x of vs) if (x !== undefined && x !== null && x !== "") params.append(k, String(x));
     }
+
     const qs = params.toString();
+
     return `${options.baseUrl}${p}${qs ? `?${qs}` : ""}`;
   };
 
@@ -61,26 +66,34 @@ export function createClient(opts: ClientOptions = {}): FiresideClient {
     const ctrl = new AbortController();
     // A mutable marker survives await and distinguishes the timeout from caller cancellation.
     const timeout = { hit: false };
+
     const timer = setTimeout(() => {
       timeout.hit = true;
       ctrl.abort();
     }, options.timeoutMs);
+
     const onAbort = () => { ctrl.abort(); };
+
     init.signal?.addEventListener("abort", onAbort);
+
     const headers: Record<string, string> = {
       Accept: "application/json, application/problem+json",
       ...authHeaders(),
       ...init.headers,
     };
+
     let body: BodyInit | undefined = init.rawBody;
+
     if (init.body !== undefined) {
       headers["Content-Type"] = "application/json";
       body = JSON.stringify(init.body);
     }
+
     try {
       return await doFetch(url(p, init.query), { method, headers, body, signal: ctrl.signal });
     } catch (e) {
       if (timeout.hit) throw new ApiError({ code: "C_TIMEOUT", status: 0 });
+
       if (init.signal?.aborted) throw e;
       throw new ApiError({ code: "C_NETWORK", status: 0, detail: e instanceof Error ? e.message : undefined });
     } finally {
@@ -91,9 +104,12 @@ export function createClient(opts: ClientOptions = {}): FiresideClient {
 
   async function json<T>(res: Response): Promise<T> {
     if (!res.ok) throw await errorFromResponse(res);
+
     if (res.status === 204) return undefined as T;
     const text = await res.text();
+
     if (!text) return undefined as T;
+
     try {
       return JSON.parse(text) as T;
     } catch {
@@ -117,16 +133,21 @@ export function createClient(opts: ClientOptions = {}): FiresideClient {
     async upload<T>(p: string, file: Blob, fields?: Record<string, string>, init?: { signal?: AbortSignal; fileField?: string }) {
       const fd = new FormData();
       fd.append(init?.fileField ?? "file", file);
+
       for (const [k, v] of Object.entries(fields ?? {})) if (v !== "") fd.append(k, v);
+
       return json<T>(await send("POST", p, { rawBody: fd, signal: init?.signal }));
     },
     async blob(p: string, init?: { signal?: AbortSignal; query?: Query }) {
       const res = await send("GET", p, { signal: init?.signal, query: init?.query, headers: { Accept: "*/*" } });
+
       if (!res.ok) throw await errorFromResponse(res);
+
       return res.blob();
     },
     url,
     authHeaders,
   };
+
   return client;
 }

@@ -9,6 +9,7 @@ import { useAction } from "../shared/api/useAction";
 export function useGlobalAgentLoop() {
   const c = useClient();
   const qc = useQueryClient();
+
   return useAction((loop: AgentLoopName) => c.PUT<AgentLoop[]>("/settings/agent-loop", { body: { loop } }), {
     onSuccess: (loops) => { qc.setQueryData(qk.agentLoops(), loops); },
     successText: (loops) => `Agent 改用${loops.find((item) => item.active)?.title ?? "所选引擎"}运行`,
@@ -19,6 +20,7 @@ export function useGlobalAgentLoop() {
 export function useAgentTemplateMutations(role: AgentRole) {
   const c = useClient();
   const invalidate = [qk.agentTemplates()];
+
   return {
     save: useAction((body: AgentTemplateInput) => c.PUT<AgentTemplate>(`/agent-templates/${role}`, { body }), {
       invalidate,

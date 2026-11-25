@@ -13,6 +13,7 @@ export interface ToggleProps {
 
 export function Toggle({ checked, onChange, label, description, disabled, locked }: ToggleProps) {
   const aria = useFieldAria();
+
   return (
     <button {...aria} type="button" className="fs-switch" role="switch" aria-checked={checked} disabled={disabled === true || locked === true} onClick={() => { onChange(!checked); }}>
       <span className="fs-switch__track" aria-hidden="true" />

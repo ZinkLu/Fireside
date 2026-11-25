@@ -22,18 +22,24 @@ export function SectionNav<K extends string>({ label, items, value, onChange }: 
   const entries = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const list = entries.current;
+
     if (!list) return;
+
     const revealSelection = () => {
       const selected = list.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+
       if (!selected || list.scrollWidth <= list.clientWidth) return;
       const itemBox = selected.getBoundingClientRect();
       const listBox = list.getBoundingClientRect();
+
       if (itemBox.left < listBox.left) list.scrollLeft += itemBox.left - listBox.left;
       else if (itemBox.right > listBox.right) list.scrollLeft += itemBox.right - listBox.right;
     };
+
     revealSelection();
     const observer = new ResizeObserver(revealSelection);
     observer.observe(list);
+
     return () => {
       observer.disconnect();
     };

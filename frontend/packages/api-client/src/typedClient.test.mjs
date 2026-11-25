@@ -4,18 +4,25 @@ import { test } from "node:test";
 
 registerHooks({ resolve(specifier, context, nextResolve) {
   if (specifier.startsWith("./") && !/\.[a-z]+$/.test(specifier)) return nextResolve(`${specifier}.ts`, context);
+
   return nextResolve(specifier, context);
 } });
+
 const { createTypedClient } = await import("./typedClient.ts");
 
 test("generated requests preserve proxy prefix, encoded parameters and token", async () => {
   let sent;
+
   const client = createTypedClient({ baseUrl: "http://localhost/proxy/api/v1", token: "guest",
-    fetch: async (request) => { sent = request; return Response.json({ events: [], has_more: false }); },
+    fetch: async (request) => { sent = request;
+
+ return Response.json({ events: [], has_more: false }); },
   });
+
   const result = await client.GET("/api/v1/games/{game_id}/events", { params: {
     path: { game_id: "game/with slash" }, query: { limit: 6 },
   } });
+
   assert.deepEqual(result.data, { events: [], has_more: false });
   const url = new URL(sent.url);
   assert.equal(url.pathname, "/proxy/api/v1/games/game%2Fwith%20slash/events");

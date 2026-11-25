@@ -17,6 +17,7 @@ const ICON_NAME: Readonly<Record<NonNullable<BannerProps["tone"]>, IconName>> = 
 
 export function Banner({ tone = "info", children, action }: BannerProps) {
   const extra = tone === "muted" ? "fs-banner--muted" : tone === "info" ? "" : `fs-banner--${tone}`;
+
   return (
     <div role={tone === "danger" ? "alert" : "status"} className={extra ? `fs-banner ${extra}` : "fs-banner"}>
       <Icon name={ICON_NAME[tone]} size={18} weight="fill" />

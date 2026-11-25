@@ -11,6 +11,7 @@ export function createTypedClient(options: ClientOptions = {}) {
   client.use({
     onRequest({ request }) {
       if (options.token) request.headers.set("Authorization", `Bearer ${options.token}`);
+
       return new Request(request, {
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(options.timeoutMs ?? 30_000)]),
       });
@@ -23,10 +24,13 @@ export function createTypedClient(options: ClientOptions = {}) {
         if (request.signal.reason instanceof DOMException && request.signal.reason.name === "TimeoutError") {
           return new ApiError({ code: "C_TIMEOUT", status: 0 });
         }
+
         return error instanceof Error ? error : new DOMException("Aborted", "AbortError");
       }
+
       return new ApiError({ code: "C_NETWORK", status: 0, detail: error instanceof Error ? error.message : undefined });
     },
   });
+
   return client;
 }

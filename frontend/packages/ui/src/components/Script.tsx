@@ -6,6 +6,7 @@ const seatStyle = (seat?: string): CSSProperties | undefined => seat ? { "--seat
 
 export function Narration({ children, who }: { children?: ReactNode; who?: ReactNode }) {
   if (who) return <div className="fs-narration fs-narration--block"><span className="fs-narration__by">{who}</span><p>{children}</p></div>;
+
   return <div className="fs-narration"><p>{children}</p></div>;
 }
 

@@ -5,8 +5,10 @@ import { test } from "node:test";
 // Resolve extensionless TypeScript imports using bundler conventions.
 registerHooks({ resolve(specifier, context, nextResolve) {
   if (specifier.startsWith("./") && !/\.[a-z]+$/.test(specifier)) return nextResolve(`${specifier}.ts`, context);
+
   return nextResolve(specifier, context);
 } });
+
 const { createRealtime, realtimeUrl } = await import("./realtime.ts");
 
 
@@ -34,11 +36,14 @@ function setup(t, options = {}) {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
   FakeSocket.all = [];
   const rt = createRealtime({ url: "ws://fireside.test/api/v1/ws", WebSocket: FakeSocket, ...options });
+
   const ready = (socket = FakeSocket.all.at(-1)) => {
     socket.open();
     socket.receive({ type: "ready", boot_id: "frm_boot" });
+
     return socket;
   };
+
   return { rt, ready, latest: () => FakeSocket.all.at(-1) };
 }
 
@@ -120,6 +125,7 @@ test("authentication or origin refusal ends everything without reconnecting", (t
   assert.equal(rt.state, "closed");
   t.mock.timers.tick(60_000);
   assert.equal(FakeSocket.all.length, 1);
+
   return assert.rejects(reply, { code: "E_AUTH_REQUIRED" });
 });
 

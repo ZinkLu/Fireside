@@ -108,10 +108,14 @@ export function WorkspaceShell({
     if (!assistantOpen) {
       const previous = returnFocus.current;
       returnFocus.current = null;
+
       if (document.activeElement === document.body && previous?.isConnected) previous.focus({ preventScroll: true });
+
       return;
     }
+
     const panel = assistantRef.current;
+
     if (panel && !panel.contains(document.activeElement)) {
       panel.querySelector<HTMLTextAreaElement>("textarea")?.focus({ preventScroll: true });
     }
@@ -122,11 +126,14 @@ export function WorkspaceShell({
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
       const key = event.key.toLowerCase();
+
       if (key !== "k" && key !== "p") return;
       event.preventDefault();
       setPaletteOpen(true);
     };
+
     window.addEventListener("keydown", onKey);
+
     return () => { window.removeEventListener("keydown", onKey); };
   }, []);
 
@@ -139,7 +146,9 @@ export function WorkspaceShell({
   const expand = (...ids: (string | null | undefined)[]) => {
     setExpanded((prev) => {
       const next = new Set(prev);
+
       for (const id of ids) if (id) next.add(id);
+
       return next;
     });
   };
@@ -148,21 +157,26 @@ export function WorkspaceShell({
   const ancestors = openDocId ? ancestorsOf(nodesById, openDocId) : [];
   const path = JSON.stringify([openDocId, ...ancestors]);
   const [revealedPath, setRevealedPath] = useState("");
+
   if (path !== revealedPath) {
     setRevealedPath(path);
     setSelectedId(openDocId);
+
     if (ancestors.length) expand(...ancestors);
   }
 
   const targetFolder = (): string | null => {
     const current = effectiveSelectedId ? nodesById.get(effectiveSelectedId) : undefined;
+
     if (!current) return null;
+
     return current.kind === "folder" ? current.id : (current.parent_id ?? null);
   };
 
   const handleCreateFile = async (parentId: string | null = targetFolder()) => {
     expand(parentId);
     const createdId = await onCreateFile(parentId);
+
     if (createdId) {
       setSelectedId(createdId);
       setRenamingId(createdId);
@@ -178,6 +192,7 @@ export function WorkspaceShell({
 
   const askDelete = (id: string) => {
     const kids = descendantsOf(tree, id);
+
     if (kids.length > 0) setDeletingId(id);
     else onDeleteNode(id, []);
   };
@@ -195,23 +210,30 @@ export function WorkspaceShell({
   const [debounced, setDebounced] = useState("");
   useEffect(() => {
     const timer = setTimeout(() => { setDebounced(term); }, 180);
+
     return () => { clearTimeout(timer); };
   }, [term]);
   const search = useDocumentSearch(containerId, term === debounced ? term : "");
+
   const quickOpenItems = useMemo<QuickOpenItem[]>(() => {
     if (!paletteOpen) return [];
+
     const items = docs.filter(doc => doc.name.toLowerCase().includes(term)).map(doc => ({
       id: doc.id, label: doc.name, icon: docIconFor(doc, schema), group: "文件", detail: folderPathOf(nodesById, doc.id),
     }));
+
     for (const hit of search.data ?? []) {
       const doc = docsById.get(hit.id);
+
       if (doc) items.push({ id: doc.id, label: doc.name, icon: docIconFor(doc, schema), group: "正文", detail: hit.excerpt });
     }
+
     return items;
   }, [paletteOpen, term, docs, docsById, nodesById, schema, search.data]);
 
   const deletingNode = deletingId ? nodesById.get(deletingId) : undefined;
   const deletingKids = deletingId ? descendantsOf(tree, deletingId) : [];
+
   const deletingTitle = deletingNode?.kind === "folder"
     ? deletingNode.name
     : (docsById.get(deletingId ?? "")?.name ?? "");
@@ -260,13 +282,16 @@ export function WorkspaceShell({
             expanded={expanded}
             onSelect={(id) => {
               setSelectedId(id);
+
               if (nodesById.get(id)?.kind === "file") onOpenDoc(id);
             }}
             onToggle={(id) => {
               setExpanded((prev) => {
                 const next = new Set(prev);
+
                 if (next.has(id)) next.delete(id);
                 else next.add(id);
+
                 return next;
               });
             }}
@@ -278,6 +303,7 @@ export function WorkspaceShell({
             onStartRename={setRenamingId}
             onRename={(id, nextName) => {
               setRenamingId(null);
+
               if (nextName?.trim()) onRenameNode(id, nextName.trim());
             }}
             actions={rowActions}
@@ -299,6 +325,7 @@ export function WorkspaceShell({
           aria-label="创作助手"
           onFocus={event => {
             const previous = event.relatedTarget;
+
             if (previous instanceof HTMLElement && !event.currentTarget.contains(previous)) returnFocus.current = previous;
           }}
         >

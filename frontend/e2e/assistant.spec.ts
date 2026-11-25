@@ -20,10 +20,12 @@ test("Authoring proposals change the document tree only after approval", async (
 
 test("Assistant is hidden outside editor pages, overlays without squeezing, and follows the active document", async ({ page, request }) => {
   const errors = watchErrors(page);
+
   for (const route of ["/", "/worlds", "/modules", "/rules", "/settings"]) {
     await page.goto(route);
     await expect(page.getByRole("button", { name: "打开创作助手" })).toHaveCount(0);
   }
+
   await page.goto("/");
   await page.keyboard.press("Control+Shift+K");
   await expect(page.getByRole("complementary", { name: "创作助手" })).toHaveCount(0);
@@ -97,6 +99,7 @@ test("Assistant is hidden outside editor pages, overlays without squeezing, and 
 
 test("Strict strategy shows conflict banner on concurrent edits while merge strategy merges disjoint edits cleanly", async ({ page, request }) => {
   const errors = watchErrors(page);
+
   try {
     expect((await request.post("/__test/control", { data: { authoring_context_strategy: "progressive", authoring_apply_strategy: "strict" } })).ok()).toBe(true);
     const stamp = Date.now().toString(36);
@@ -155,6 +158,7 @@ test("Strict strategy shows conflict banner on concurrent edits while merge stra
 
 test("Merge strategy shows three-way conflict review UI for same-paragraph edits and resolves via manual edit", async ({ page, request }) => {
   const errors = watchErrors(page);
+
   try {
     expect((await request.post("/__test/control", { data: { authoring_context_strategy: "progressive", authoring_apply_strategy: "merge" } })).ok()).toBe(true);
     const stamp = Date.now().toString(36);
@@ -262,6 +266,7 @@ test("Merge strategy shows three-way conflict review UI for same-paragraph edits
 
 test("Merge strategy use_proposal resolution preserves concurrent edits in non-conflicting paragraphs", async ({ page, request }) => {
   const errors = watchErrors(page);
+
   try {
     expect((await request.post("/__test/control", { data: { authoring_context_strategy: "progressive", authoring_apply_strategy: "merge" } })).ok()).toBe(true);
     const stamp = Date.now().toString(36);
@@ -327,6 +332,7 @@ test("Merge strategy use_proposal resolution preserves concurrent edits in non-c
 
 test("Static strategy override generates and applies proposals without regression", async ({ page, request }) => {
   const errors = watchErrors(page);
+
   try {
     expect((await request.post("/__test/control", { data: { authoring_context_strategy: "static", authoring_apply_strategy: "strict" } })).ok()).toBe(true);
     const stamp = Date.now().toString(36);
@@ -360,6 +366,7 @@ test("Static strategy override generates and applies proposals without regressio
 
 test("Default progressive strategy shows localized Chinese status frames and applies a targeted proposal on SRD 1,169-doc world", async ({ page, request }) => {
   const errors = watchErrors(page);
+
   try {
     expect((await request.post("/api/v1/play/samples/sunken-belfry")).ok()).toBe(true);
     const worlds = await (await request.get("/api/v1/worlds")).json() as { id: string; rules: string }[];
@@ -397,6 +404,7 @@ test("Default progressive strategy shows localized Chinese status frames and app
 
 test("Reloading mid-reply preserves localized status with document name across reconnect", async ({ page, request }) => {
   const errors = watchErrors(page);
+
   try {
     const stamp = Date.now().toString(36);
     const world = await (await request.post("/api/v1/worlds", { data: { name: `ReconnectDoc ${stamp}` } })).json() as { id: string };

@@ -43,6 +43,7 @@ test("curated models lead in catalog order; the rest sort by provider then newes
     model("anthropic:pick-a", { auto: true }),
     model("anthropic:extra", { auto: false, info: { release_date: "2025-01-01" } }),
   ];
+
   assert.deepEqual(sortModels(models).map((m) => m.id), ["anthropic:pick-b", "anthropic:pick-a", "anthropic:extra", "openai:new", "openai:old"]);
   assert.deepEqual(modelProviders(models), ["anthropic", "openai"]);
 });
@@ -53,6 +54,7 @@ test("filters search names, hide deprecated extras, and keep curated ones", () =
     model("openai:gpt-old", { auto: false, info: { name: "GPT Old", status: "deprecated" }, availability: { ok: false } }),
     model("openai:gpt-new", { auto: false, info: { name: "GPT New", family: "gpt-sol" }, availability: { ok: false } }),
   ];
+
   const all = { query: "", provider: "", onlyAvailable: false, showDeprecated: false };
   assert.deepEqual(filterModels(models, all).map((m) => m.id), ["anthropic:claude-x", "openai:gpt-new"]);
   assert.equal(filterModels(models, { ...all, showDeprecated: true }).length, 3);

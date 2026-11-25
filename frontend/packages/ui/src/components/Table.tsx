@@ -5,6 +5,7 @@ export interface Column<T> {
   header: ReactNode;
   render: (row: T) => ReactNode;
 }
+
 export interface TableProps<T> {
   columns: Column<T>[];
   rows: T[];
@@ -14,6 +15,7 @@ export interface TableProps<T> {
 
 export function Table<T>({ columns, rows, rowKey, empty }: TableProps<T>) {
   if (rows.length === 0 && empty) return <p>{empty}</p>;
+
   return (
     <div className="fs-table-wrap"><table>
       <thead>
@@ -38,6 +40,7 @@ export function Table<T>({ columns, rows, rowKey, empty }: TableProps<T>) {
 
 export function List<T>({ items, render, itemKey, empty }: { items: T[]; render: (item: T) => ReactNode; itemKey: (item: T) => string; empty?: ReactNode }) {
   if (items.length === 0) return empty ? <p>{empty}</p> : null;
+
   return (
     <ul className="fs-list">
       {items.map((i) => (

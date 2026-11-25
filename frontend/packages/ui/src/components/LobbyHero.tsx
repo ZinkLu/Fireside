@@ -67,6 +67,7 @@ export interface HeroCalloutProps {
 /** Bottom status / roll callout card inside LobbyHero's aside rail. */
 export function HeroCallout({ icon, label, title, urgent = false, trailing, className }: HeroCalloutProps) {
   const classes = ["fs-hero-callout", urgent ? "is-urgent" : undefined, className].filter(Boolean).join(" ");
+
   return (
     <span className={classes}>
       <span className="fs-hero-callout__icon">

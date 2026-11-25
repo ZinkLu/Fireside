@@ -17,6 +17,7 @@ import "../shared/studio-desk.css";
 function WorldStudioCard({ world, index }: { world: WorldDetail; index: number }) {
   const description = markdownPreview(world.description);
   const { theme } = useModuleTheme([world.id]);
+
   return (
     <MotionReveal variant="rise" delayIndex={index}>
       <ThemeScope theme={theme} className="studio-module-scope">
@@ -54,6 +55,7 @@ export function WorldsPage() {
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
   const query = search.trim().toLocaleLowerCase();
+
   return (
     <main className="studio-desk-page module-list-page">
       <header className="studio-desk-header">
@@ -75,6 +77,7 @@ export function WorldsPage() {
         const shown = query
           ? items.filter((world) => `${world.name} ${markdownPreview(world.description)}`.toLocaleLowerCase().includes(query))
           : items;
+
         if (shown.length) {
           return (
             <div className="studio-module-grid">
@@ -82,7 +85,9 @@ export function WorldsPage() {
             </div>
           );
         }
+
         if (query) return <EmptyState icon="search" title="没有匹配的世界" actions={<Button onClick={() => { setSearch(""); }}>清空搜索</Button>} />;
+
         return <EmptyState icon="world" title="还没有世界" actions={<Button onClick={() => { setCreating(true); }}><Icon name="plus" size={16} />新建世界</Button>} />;
       }}</QueryState>
       {creating ? <NewWorldDialog onClose={() => { setCreating(false); }} /> : null}

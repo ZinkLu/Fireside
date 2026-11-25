@@ -36,29 +36,41 @@ function MountedModalSurface({ title, onClose, children, footer, closeLabel = "å
   useEffect(() => { close.current = onClose; }, [onClose]);
   useEffect(() => {
     const element = ref.current;
+
     if (!element) return;
     const release = registerModalLayer(element);
+
     const focusable = () => [...element.querySelectorAll<HTMLElement>('a[href], button, input, textarea, select, [tabindex]')]
       .filter((item) => !item.matches(':disabled, [tabindex="-1"], [hidden]') && item.getClientRects().length > 0);
+
     const initial = document.activeElement instanceof HTMLElement && element.contains(document.activeElement)
       ? document.activeElement
       : initialFocus.current ?? element.querySelector<HTMLElement>('[autofocus], [data-autofocus]') ?? focusable().at(0) ?? element;
+
     initialFocus.current = initial;
+
     if (isTopModalLayer(element)) initial.focus({ preventScroll: true });
+
     const keydown = (event: KeyboardEvent) => {
       if (!isTopModalLayer(element) || event.defaultPrevented) return;
+
       if (event.key === "Escape") { event.preventDefault(); close.current(); }
+
       if (event.key !== "Tab") return;
       const items = focusable();
       const first = items.at(0) ?? element;
       const last = items.at(-1) ?? element;
+
       if (event.shiftKey && (document.activeElement === first || !element.contains(document.activeElement))) { event.preventDefault(); last.focus(); }
       else if (!event.shiftKey && (document.activeElement === last || !element.contains(document.activeElement))) { event.preventDefault(); first.focus(); }
     };
+
     document.addEventListener("keydown", keydown);
+
     return () => {
       document.removeEventListener("keydown", keydown);
       release();
+
       if (previous?.isConnected && !previous.closest("[inert]")) previous.focus({ preventScroll: true });
     };
   }, [previous]);
@@ -72,6 +84,7 @@ function MountedModalSurface({ title, onClose, children, footer, closeLabel = "å
         onClick={(event) => {
           const pressed = backdropPress.current;
           backdropPress.current = false;
+
           if (pressed && event.target === event.currentTarget && isTopModalLayer(ref.current)) onClose();
         }}
       >
@@ -89,6 +102,7 @@ function MountedModalSurface({ title, onClose, children, footer, closeLabel = "å
       onClick={(event) => {
         const pressed = backdropPress.current;
         backdropPress.current = false;
+
         if (pressed && event.target === event.currentTarget && isTopModalLayer(ref.current)) onClose();
       }}
     >

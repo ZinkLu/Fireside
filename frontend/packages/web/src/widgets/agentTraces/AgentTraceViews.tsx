@@ -29,6 +29,7 @@ export function ToolCallList({ calls }: { calls: ToolCall[] }) {
 
 function Thinking({ messages }: { messages?: AgentTrace["messages"] }) {
   const segments = thinkingSegments(messages);
+
   return segments.length ? (
     <div className="stack trace-thinking">
       {segments.map((s, i) => (
@@ -45,6 +46,7 @@ function Thinking({ messages }: { messages?: AgentTrace["messages"] }) {
 
 function MessageTimeline({ messages }: { messages?: AgentTrace["messages"] }) {
   const timeline = messageTimeline(messages);
+
   return (
     <ol className="trace-timeline">
       {timeline.map((m) => (
@@ -66,13 +68,16 @@ function MessageTimeline({ messages }: { messages?: AgentTrace["messages"] }) {
 /** Display the engine and model recorded by the call. */
 function TraceConfig({ trace }: { trace: AgentTrace }) {
   const loops = useAgentLoops().data ?? [];
+
   if (!trace.loop) return <p className="muted">运行引擎与型号：这条记录没有保存。</p>;
   const engine = loops.find((loop) => loop.name === trace.loop)?.title ?? trace.loop;
+
   return <p className="trace-config">运行引擎：{engine} · 配置型号：{trace.requested_model ?? "由引擎或默认设置选择"} · 实际型号：{trace.model ?? "未回报"}{trace.cost_unknown ? " · 费用无法按目录计价" : ""}</p>;
 }
 
 export function TraceDetail({ id }: { id: string }) {
   const q = useAgentTrace(id);
+
   return (
     <QueryState q={q}>
       {(t) => (
@@ -103,10 +108,12 @@ export function TraceList({ gameId, seatName, seatId }: { gameId: string; seatNa
   const [limit, setLimit] = useState(50);
   const q = useAgentTraces(gameId, seatId, limit);
   const [open, setOpen] = useState<string | null>(null);
+
   return <div className="trace-list">
     <div className="toolbar"><Button loading={q.isFetching} onClick={() => { void q.refetch(); }}>刷新记录</Button><Select aria-label="筛选角色" value={role} placeholder="所有角色" options={(Object.keys(terms.agentRole) as AgentRole[]).map((r) => ({ value: r, label: terms.agentRole[r] }))} onChange={(r) => { setRole(r); setLimit(50); setOpen(null); }} /></div>
     <QueryState q={q}>{(items) => {
       const visible = items.filter((t) => !role || t.role === role);
+
       return <>
         {visible.length ? <div className="stack">{visible.map((t) => <article key={t.id} className="review-item">
           <div className="section-heading"><div><strong>{t.seat_id ? seatName(t.seat_id) : terms.agentRole[t.role]}</strong><p className="muted">{new Date(t.started_at).toLocaleString("zh-CN")}{t.seat_id ? ` · ${terms.agentRole[t.role]}` : ""}</p></div><div className="toolbar"><Tag>{{ ok: "已完成", failed: "未完成", cancelled: "已取消" }[t.outcome]}</Tag><Button aria-expanded={open === t.id} onClick={() => { setOpen(open === t.id ? null : t.id); }}>{open === t.id ? "收起过程" : "查看过程"}</Button></div></div>

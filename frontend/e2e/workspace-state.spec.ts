@@ -4,6 +4,7 @@ import { API } from "./helpers";
 function selection(page: Page) {
   return page.evaluate(() => {
     const range = window.getSelection();
+
     return { paragraph: range?.anchorNode?.textContent, anchor: range?.anchorOffset, head: range?.focusOffset };
   });
 }
@@ -13,22 +14,27 @@ test("Large workspaces load only opened files and restore their selection, scrol
   const world = await (await request.post(`${API}/worlds`, { data: { name } })).json() as { id: string };
   const path = `/worlds/${world.id}`;
   const paragraphs = Array.from({ length: 90 }, (_, i) => `Paragraph ${i} in the hidden archive.`);
+
   const imported = await request.post(`${API}${path}/entries/markdown`, { data: { files: [
     ...Array.from({ length: 125 }, (_, i) => ({ filename: `Map ${i}.md`, text: `Unopened body ${i}` })),
     { filename: "Archives/Harbor/Logbook.md", text: paragraphs.join("\n\n") },
   ] } });
+
   expect(imported.ok()).toBe(true);
   const { created } = await imported.json() as { created: string[] };
   const logbook = created.at(-1)!;
   const details: string[] = [], sockets: string[] = [], bulk: string[] = [];
   page.on("request", req => {
     const pathname = new URL(req.url()).pathname;
+
     if (pathname === API + path + "/entities") bulk.push(pathname);
     const id = pathname.match(/\/entities\/([^/]+)$/)?.[1];
+
     if (id) details.push(id);
   });
   page.on("websocket", ws => {
     const id = new URL(ws.url()).pathname.match(/\/entities\/([^/]+)\/body$/)?.[1];
+
     if (id) sockets.push(id);
   });
 
@@ -78,6 +84,7 @@ test("Large workspaces load only opened files and restore their selection, scrol
       await page.getByRole("link", { name: "返回世界" }).click();
       await page.getByRole("link").filter({ has: page.getByRole("heading", { name, exact: true }) }).click();
     }
+
     await expect(page).toHaveURL(new RegExp(`doc=${logbook}$`));
     await expect(body.locator("p")).toHaveCount(paragraphs.length);
     await expect(body).toBeFocused();
@@ -85,8 +92,10 @@ test("Large workspaces load only opened files and restore their selection, scrol
     await expect.poll(async () => Math.abs(await main.evaluate(el => el.scrollTop) - scroll)).toBeLessThanOrEqual(1);
     await expect(active).toHaveAttribute("aria-selected", "true");
     await expect(active).toBeInViewport();
+
     for (const folder of ["Archives", "Harbor"]) await expect(page.getByRole("treeitem", { name: folder })).toHaveAttribute("aria-expanded", "true");
   }
+
   // Continue from a collapsed caret after reloading without clicking the editor again.
   await page.keyboard.press("ArrowLeft");
   const caret = { ...saved, head: saved.anchor };
@@ -116,9 +125,11 @@ test("Large workspaces load only opened files and restore their selection, scrol
 test("Switching files during a slow open keeps the latest document selected", async ({ page, request }) => {
   const world = await (await request.post(`${API}/worlds`, { data: { name: "Two maps" } })).json() as { id: string };
   const path = `/worlds/${world.id}`;
+
   const imported = await request.post(`${API}${path}/entries/markdown`, { data: { files: [
     { filename: "North.md", text: "Northern coast" }, { filename: "South.md", text: "Southern reef" },
   ] } });
+
   const { created: [north, south] } = await imported.json() as { created: string[] };
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
@@ -128,10 +139,12 @@ test("Switching files during a slow open keeps the latest document selected", as
   await page.getByRole("treeitem", { name: "North" }).click();
   await loading;
   const body = page.getByRole("textbox", { name: "正文", exact: true });
+
   try {
     await page.getByRole("treeitem", { name: "South" }).click();
     await expect(body).toHaveText("Southern reef");
   } finally { release(); }
+
   await page.goto(path);
   await expect(body).toHaveText("Southern reef");
   await expect(page).toHaveURL(new RegExp(`doc=${south}$`));

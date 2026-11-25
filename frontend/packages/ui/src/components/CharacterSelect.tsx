@@ -120,6 +120,7 @@ export interface CharacterSpotlightProps {
 
 function isSwipeIgnoredTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
+
   return Boolean(target.closest('button, a, input, textarea, select, [role="radiogroup"]'));
 }
 
@@ -131,6 +132,7 @@ function CrestGeometry({ variant }: { variant: CrestVariant }) {
       </span>
     );
   }
+
   if (variant === "hex") {
     return (
       <span className="fs-spotlight__orbit fs-spotlight__orbit--hex">
@@ -141,6 +143,7 @@ function CrestGeometry({ variant }: { variant: CrestVariant }) {
       </span>
     );
   }
+
   if (variant === "compass") {
     return (
       <span className="fs-spotlight__orbit fs-spotlight__orbit--compass">
@@ -153,6 +156,7 @@ function CrestGeometry({ variant }: { variant: CrestVariant }) {
       </span>
     );
   }
+
   return <span className="fs-spotlight__orbit fs-spotlight__orbit--ring" />;
 }
 
@@ -189,8 +193,10 @@ export function CharacterSpotlight({
   const onTouchStart = (event: TouchEvent<HTMLElement>) => {
     if (!canSwipe || event.touches.length !== 1 || isSwipeIgnoredTarget(event.target)) {
       swipeRef.current = null;
+
       return;
     }
+
     const touch = event.touches[0];
     swipeRef.current = { x: touch.clientX, y: touch.clientY, time: Date.now() };
   };
@@ -198,12 +204,15 @@ export function CharacterSpotlight({
   const onTouchEnd = (event: TouchEvent<HTMLElement>) => {
     const start = swipeRef.current;
     swipeRef.current = null;
+
     if (!start || event.changedTouches.length !== 1) return;
     const touch = event.changedTouches[0];
     const dx = touch.clientX - start.x;
     const dy = touch.clientY - start.y;
     const dt = Date.now() - start.time;
+
     if (dt > 700 || Math.abs(dx) < 44 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+
     if (dx < 0) onNext?.();
     else onPrev?.();
   };
@@ -424,9 +433,11 @@ export function LaunchBar({
 
   const handleStart = () => {
     const rect = crestRef.current?.getBoundingClientRect();
+
     const origin: LaunchOrigin | undefined = rect && rect.width > 0
       ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, size: rect.width }
       : undefined;
+
     onStart(origin);
   };
 

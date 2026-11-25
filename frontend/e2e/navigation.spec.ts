@@ -6,6 +6,7 @@ test("Main navigation and deep links survive reload", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "主导航" });
   const library = page.getByRole("navigation", { name: "工坊资料库" });
+
   for (const [link, heading, path] of [
     [nav.getByRole("link", { name: "工坊", exact: true }), "模组", "/modules"],
     [library.getByRole("link", { name: "世界", exact: true }), "世界", "/worlds"],
@@ -19,6 +20,7 @@ test("Main navigation and deep links survive reload", async ({ page }) => {
     await expect(page.getByRole("heading", { name: heading, level: 1 })).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`${path}$`));
   }
+
   await page.goto("/play");
   await expect(page.getByRole("heading", { name: "大厅", level: 1 })).toBeVisible();
   await expect(page).toHaveURL(/\/$/);

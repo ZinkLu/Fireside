@@ -6,14 +6,21 @@ import type { components } from "./generated";
 import type { GameFrame, GameId, WorldFrame, WorldId } from "./types";
 
 type Schemas = components["schemas"];
+
 export type RealtimeTopic = Schemas["RealtimeTopic"];
+
 export type RealtimeServerMessage = Schemas["RealtimeServerMessage"];
+
 export type RealtimeClientMessage = Schemas["RealtimeClientMessage"];
+
 export type RealtimeAccepted = Schemas["RealtimeAccepted"];
+
 export type RealtimeAuthoringSend = Schemas["RealtimeAuthoringSend"];
 
 export type ConnectionState = "idle" | "connecting" | "open" | "reconnecting" | "closed";
+
 export type SubscriptionState = "connecting" | "open" | "reconnecting" | "closed";
+
 export interface StateInfo { attempt: number; gapMs?: number; error?: ApiError }
 
 /** A server frame with its ID for deduplication, or a synthetic stream.resync. */
@@ -56,6 +63,7 @@ const FATAL_CLOSE: Record<number, string> = { 4400: "E_VALIDATION", 4401: "E_AUT
 export function realtimeUrl(baseUrl: string, pageUrl: string): string {
   const url = new URL(`${baseUrl.replace(/\/$/, "")}/ws`, pageUrl);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+
   return url.toString();
 }
 
@@ -102,13 +110,16 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
     state = next;
     listeners.forEach((cb) => { cb(next); });
   };
+
   const setEntry = (entry: Entry, next: SubscriptionState, info?: StateInfo) => {
     entry.state = next;
     entry.listeners.forEach((cb) => { cb(next, info); });
   };
+
   const send = (message: RealtimeClientMessage) => {
     if (socket?.readyState === 1 && state === "open") socket.send(JSON.stringify(message));
   };
+
   const sendSubscribe = (entry: Entry, resuming = false) => {
     entry.blindResume = resuming && !entry.cursor;
     send({ type: "subscribe", sub: entry.key, topic: entry.topic, cursor: entry.cursor ?? null });
@@ -117,6 +128,7 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
   const stopTimers = () => {
     clearTimeout(retryTimer);
     retryTimer = undefined;
+
     if (watchdog) clearInterval(watchdog);
     watchdog = undefined;
   };
@@ -125,8 +137,10 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
     closed = true;
     stopTimers();
     setState("closed");
+
     for (const entry of entries.values()) setEntry(entry, "closed", { attempt, error });
     entries.clear();
+
     for (const request of pending.values()) request.reject(error);
     pending.clear();
   };
@@ -135,6 +149,7 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
     if (closed || retryTimer) return;
     attempt += 1;
     setState("reconnecting");
+
     for (const entry of entries.values()) setEntry(entry, "reconnecting", { attempt });
     const base = Math.min(30_000, 1000 * 2 ** (attempt - 1));
     retryTimer = setTimeout(() => { retryTimer = undefined; connect(); }, base * (0.8 + Math.random() * 0.4));
@@ -143,13 +158,16 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
   const onMessage = (raw: unknown) => {
     lastDataAt = Date.now();
     let message: unknown;
+
     try {
       message = JSON.parse(String(raw));
     } catch {
       return;
     }
+
     if (!isRecord(message)) return;
     const msg = message as RealtimeServerMessage;
+
     switch (msg.type) {
       case "ready": {
         bootId = msg.boot_id;
@@ -157,61 +175,80 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
         const resuming = lostAt !== undefined;
         lostAt = undefined;
         setState("open");
+
         for (const entry of entries.values()) sendSubscribe(entry, resuming);
+
         for (const request of pending.values()) send(request.message);
+
         for (const replyId of cancels) send({ type: "authoring.cancel", reply_id: replyId });
         cancels.clear();
         attempt = 0;
         readyGap = gapMs;
         break;
       }
+
       case "subscribed": {
         const entry = entries.get(msg.sub);
+
         if (!entry) break;
         setEntry(entry, "open", { attempt: 0, gapMs: readyGap });
+
         if (entry.blindResume) {
           entry.blindResume = false;
           entry.handler({ type: "stream.resync", data: { reason: "evicted" } });
         }
+
         break;
       }
+
       case "event": {
         const entry = entries.get(msg.sub);
+
         if (!entry) break;
         const data = isRecord(msg.data) ? { ...msg.data } : {};
+
         if (msg.id) {
           entry.cursor = msg.id;
           data.id = msg.id;
         }
+
         entry.handler({ type: msg.event, id: msg.id ?? undefined, data });
         break;
       }
+
       case "resync": {
         const entry = entries.get(msg.sub);
+
         if (!entry) break;
         entry.cursor = undefined;
         entry.handler({ type: "stream.resync", data: { reason: msg.reason } });
         break;
       }
+
       case "accepted": {
         const request = pending.get(msg.reply_id);
         pending.delete(msg.reply_id);
         request?.resolve(msg);
         break;
       }
+
       case "error": {
         const error = new ApiError({ code: msg.code, status: 0, detail: msg.detail });
+
         if (msg.sub) {
           const entry = entries.get(msg.sub);
           entries.delete(msg.sub);
+
           if (entry) setEntry(entry, "closed", { attempt, error });
         } else if (msg.reply_id) {
           const request = pending.get(msg.reply_id);
           pending.delete(msg.reply_id);
           request?.reject(error);
         }
+
         break;
       }
+
       default:
         break;
     }
@@ -219,6 +256,7 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
 
   function connect() {
     if (closed) return;
+
     if (state !== "reconnecting") setState("connecting");
     const ws = new Socket(opts.url);
     socket = ws;
@@ -228,19 +266,26 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
       lastDataAt = Date.now();
       ws.send(JSON.stringify({ type: "auth", token: opts.token ?? null }));
     };
+
     ws.onmessage = (event: MessageEvent) => { if (socket === ws) onMessage(event.data); };
+
     ws.onclose = (event: CloseEvent) => {
       if (socket !== ws) return;
       socket = undefined;
+
       if (closed) return;
       const fatal = FATAL_CLOSE[event.code];
+
       if (fatal) {
         fail(new ApiError({ code: fatal, status: 0, detail: event.reason || undefined }));
+
         return;
       }
+
       lostAt ??= Date.now();
       scheduleReconnect();
     };
+
     watchdog ??= setInterval(() => {
       if (state === "open" && Date.now() - lastDataAt > hbTimeout) socket?.close();
     }, 5000);
@@ -256,6 +301,7 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
     subscribe(topic, subOpts, handler) {
       nextKey += 1;
       const entry: Entry = { key: `s${String(nextKey)}`, topic, cursor: subOpts.cursor, blindResume: false, state: "connecting", handler, listeners: new Set() };
+
       if (closed) {
         entry.state = "closed";
       } else {
@@ -263,11 +309,13 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
         ensureConnected();
         sendSubscribe(entry);
       }
+
       return {
         get state() { return entry.state; },
         get lastEventId() { return entry.cursor; },
         onState(cb) {
           entry.listeners.add(cb);
+
           return () => entry.listeners.delete(cb);
         },
         close() {
@@ -280,6 +328,7 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
     },
     sendReply(message) {
       if (closed) return Promise.reject(new ApiError({ code: "C_NETWORK", status: 0, detail: "The realtime connection is closed." }));
+
       return new Promise<RealtimeAccepted>((resolve, reject) => {
         pending.set(message.reply_id, { message, resolve, reject });
         ensureConnected();
@@ -292,6 +341,7 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
     },
     onState(cb) {
       listeners.add(cb);
+
       return () => listeners.delete(cb);
     },
     close() {
@@ -302,8 +352,10 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
       socket = undefined;
       ws?.close();
       setState("closed");
+
       for (const entry of entries.values()) setEntry(entry, "closed", { attempt });
       entries.clear();
+
       for (const request of pending.values()) request.reject(new ApiError({ code: "C_NETWORK", status: 0, detail: "The realtime connection is closed." }));
       pending.clear();
     },

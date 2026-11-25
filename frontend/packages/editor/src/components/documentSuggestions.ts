@@ -15,7 +15,9 @@ export interface DocumentMention {
 }
 
 export type DocumentCommandId = "paragraph" | "heading1" | "heading2" | "heading3" | "bullet" | "number" | "quote" | "divider" | "table";
+
 interface Command { id: DocumentCommandId; label: string; detail: string; icon: string; terms: string; run: (editor: Editor) => void }
+
 /** One set of block commands for the `/` menu and the format bar. */
 export const documentCommands: readonly Command[] = [
   { id: "paragraph", label: "正文", detail: "普通段落", icon: "T", terms: "text paragraph", run: (editor) => { editor.chain().focus().setParagraph().run(); } },
@@ -31,11 +33,14 @@ export const documentCommands: readonly Command[] = [
 
 export function documentCommand(id: DocumentCommandId): Command {
   const command = documentCommands.find((item) => item.id === id);
+
   if (!command) throw new Error(`Unknown document command: ${id}`);
+
   return command;
 }
 
 export interface Suggestion { kind: "command" | "mention"; from: number; to: number; query: string; left: number; top: number }
+
 export interface SuggestionChoice { id: string; label: string; detail: string; icon: string; target?: string; local?: boolean }
 
 /** An open `/` or `@` menu at the caret, positioned below it and kept inside the viewport. */
@@ -49,8 +54,10 @@ export function suggestionAt(editor: Editor): Suggestion | null {
   const mention = /(?:^|[^a-zA-Z0-9_])@([^@\n]*)$/.exec(before);
   const brackets = /\[\[([^[\]\n]*)$/.exec(before);
   const query = brackets?.[1] ?? mention?.[1] ?? command?.[1];
+
   if (query === undefined || query.length > 40) return null;
   const coords = editor.view.coordsAtPos(from);
+
   return {
     kind: brackets || mention ? "mention" : "command", from: from - query.length - (brackets ? 2 : 1), to: from, query,
     left: Math.max(12, Math.min(coords.left, window.innerWidth - 316)),
@@ -60,13 +67,17 @@ export function suggestionAt(editor: Editor): Suggestion | null {
 
 export function suggestionChoices(suggestion: Suggestion, mentions: readonly DocumentMention[]): readonly SuggestionChoice[] {
   const query = suggestion.query.trim().toLocaleLowerCase();
+
   if (suggestion.kind === "command") {
     return documentCommands.filter(command => `${command.label} ${command.detail} ${command.terms}`.toLocaleLowerCase().includes(query));
   }
+
   const matches = mentions.flatMap(mention => {
     const names = [mention.label, ...(mention.aliases ?? []), ...(mention.target ? [mention.target] : [])].map(name => name.toLocaleLowerCase());
+
     return names.some(name => name.includes(query)) ? [{mention, rank: names.includes(query) ? 0 : 1}] : [];
   });
+
   return matches.sort((a, b) => a.rank - b.rank).slice(0, 8).map(({mention}) => ({
     ...mention, detail: mention.detail ?? "链接到词条", icon: "@",
   }));
@@ -76,8 +87,10 @@ export function applySuggestion(editor: Editor, suggestion: Suggestion, choice: 
   if (suggestion.kind === "command") {
     editor.chain().focus().deleteRange({ from: suggestion.from, to: suggestion.to }).run();
     documentCommands.find((command) => command.id === choice.id)?.run(editor);
+
     return;
   }
+
   const target = choice.target ?? choice.label;
   const entityId = choice.local ? choice.id : null;
   editor.chain().focus().insertContentAt({ from: suggestion.from, to: suggestion.to }, [

@@ -11,15 +11,20 @@ export function InteractionBoundary({ label, children }: { label: string; childr
   const [previous] = useState(() => document.activeElement instanceof HTMLElement ? document.activeElement : null);
   useLayoutEffect(() => {
     const element = ref.current;
+
     if (!element) return;
     const release = registerModalLayer(element, true);
     element.focus({ preventScroll: true });
+
     const keydown = (event: KeyboardEvent) => {
       // Hidden dialogs and global shortcuts must not react while the workspace is blocked.
       event.stopImmediatePropagation();
+
       if (event.key === "Tab") event.preventDefault();
     };
+
     window.addEventListener("keydown", keydown, true);
+
     return () => {
       window.removeEventListener("keydown", keydown, true);
       release();
@@ -29,5 +34,6 @@ export function InteractionBoundary({ label, children }: { label: string; childr
       });
     };
   }, [previous]);
+
   return createPortal(<div ref={ref} className="fs-interaction-boundary" style={themeStyle} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1}>{children}</div>, document.body);
 }

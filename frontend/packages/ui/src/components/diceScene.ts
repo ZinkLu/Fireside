@@ -16,6 +16,7 @@ export function restingRotation(frame: FaceFrame) {
   const normal = new Vector3(...frame.normal);
   const up = new Vector3(...frame.up);
   const right = new Vector3().crossVectors(up, normal);
+
   // The camera is on +Z with +Y up. Invert the face basis to align both the face and its numeral.
   return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(right, up, normal)).normalize().invert();
 }
@@ -33,8 +34,10 @@ export interface DieView {
 async function createStudio() {
   const surface = document.createElement("canvas");
   const context = surface.getContext("webgl2", { alpha: true, antialias: true, powerPreference: "low-power" });
+
   if (!context) return undefined;
   const renderer = new WebGLRenderer({ canvas: surface, context });
+
   try {
     const { scene: asset } = await new GLTFLoader().loadAsync(modelUrl);
     const scene = new Scene();
@@ -51,12 +54,15 @@ async function createStudio() {
 
     const models = new Map(([6, 10, 20] as const).map(sides => {
       const mesh = asset.getObjectByName(`D${String(sides)}`);
+
       if (!mesh) throw new Error(`Missing D${String(sides)} in dice model`);
       mesh.position.set(0, 0, 0);
       mesh.visible = false;
       const faces = mesh.userData.faces as FaceFrame[];
+
       return [sides, { mesh, poses: faces.map(restingRotation) }] as const;
     }));
+
     let enamel: MeshStandardMaterial | undefined;
     asset.traverse(child => {
       if (child instanceof Mesh && child.material instanceof MeshStandardMaterial && child.material.map) {
@@ -72,8 +78,10 @@ async function createStudio() {
     return (ctx: CanvasRenderingContext2D, view: DieView) => {
       const model = models.get(view.sides);
       const pose = model?.poses[view.value - 1];
+
       if (!model || !pose || renderer.getContext().isContextLost()) return false;
       const size = ctx.canvas.width;
+
       if (surface.width < size || surface.height < size) renderer.setSize(size, size, false);
       renderer.setViewport(0, 0, size, size);
       renderer.setScissor(0, 0, size, size);
@@ -85,6 +93,7 @@ async function createStudio() {
       model.mesh.visible = false;
       ctx.clearRect(0, 0, size, size);
       ctx.drawImage(surface, 0, surface.height - size, size, size, 0, 0, size, size);
+
       return true;
     };
   } catch (error) {
@@ -101,5 +110,6 @@ export function getDiceStudio() {
     studio = undefined;
     throw error;
   });
+
   return studio;
 }

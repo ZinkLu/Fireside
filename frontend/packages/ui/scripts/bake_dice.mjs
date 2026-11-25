@@ -6,10 +6,12 @@ import { chromium } from "@playwright/test";
 const origin = process.argv[2] ?? "http://127.0.0.1:5174";
 const scene = fileURLToPath(new URL("../src/components/diceScene.ts", import.meta.url));
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+
 try {
   const page = await browser.newPage();
   await page.route("**/bake-dice.html", route => route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Dice</title>" }));
   await page.goto(new URL("/bake-dice.html", origin).href);
+
   const images = await page.evaluate(async scene => {
     const { getDiceStudio } = await import(scene);
     const paint = await getDiceStudio();
@@ -20,14 +22,17 @@ try {
     const destination = atlas.getContext("2d");
     const ctx = tile.getContext("2d");
     let cell = 0;
+
     for (const sides of [6, 10, 20]) {
       for (let value = 1; value <= sides; value++, cell++) {
         if (!paint(ctx, { sides, value, pitch: 0, yaw: 0, twist: 0, lift: 0, accent: "#f0a85b" })) {
           throw new Error("Could not render D" + sides + " face " + value);
         }
+
         destination.drawImage(tile, cell % 6 * tile.width, Math.floor(cell / 6) * tile.height);
       }
     }
+
     const preview = document.createElement("canvas");
     preview.width = 900;
     preview.height = 320;
@@ -41,6 +46,7 @@ try {
     ctxPreview.textAlign = "center";
     ctxPreview.fillStyle = "#e4d4bc";
     tile.width = tile.height = 480;
+
     for (const [index, sides] of [6, 10, 20].entries()) {
       paint(ctx, { sides, value: sides, pitch: 0, yaw: 0, twist: 0, lift: 0, accent: "#f0a85b" });
       ctxPreview.save();
@@ -51,8 +57,10 @@ try {
       ctxPreview.restore();
       ctxPreview.fillText("D" + sides, index * 300 + 150, 296);
     }
+
     return [atlas, preview].map(canvas => canvas.toDataURL("image/webp", 0.94).split(",")[1]);
   }, "/@fs" + scene);
+
   for (const [i, file] of ["faces.webp", "preview.webp"].entries()) {
     await writeFile(new URL("../src/assets/dice/" + file, import.meta.url), Buffer.from(images[i], "base64"));
   }

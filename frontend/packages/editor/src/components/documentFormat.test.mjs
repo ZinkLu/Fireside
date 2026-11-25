@@ -11,7 +11,9 @@ const paragraph = (text) => text ? { type: "paragraph", content: [{ type: "text"
 const list = { type: "bulletList", content: [{ type: "listItem", content: [paragraph("Item")] }] };
 const page = schema.nodeFromJSON({ type: "doc", content: [paragraph("First paragraph about the harbor"), list, paragraph(""), { type: "horizontalRule" }, paragraph("Last paragraph")] });
 const starts = [];
+
 page.forEach((_node, offset) => { starts.push(offset); });
+
 const end = (index) => starts[index] + page.child(index).nodeSize;
 const at = (selection) => blockInsertion(EditorState.create({ doc: page, selection }));
 

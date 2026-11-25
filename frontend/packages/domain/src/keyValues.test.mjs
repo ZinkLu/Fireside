@@ -34,6 +34,7 @@ test("name problems are reported after trimming, and the row's own name is not a
 
 test("names that exist on every JavaScript object are ordinary names", () => {
   const empty = {};
+
   for (const name of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
     assert.equal(keyNameProblem(empty, name, "数值"), null, name);
     const added = withKeyValue(empty, name, "1d6");
@@ -42,6 +43,7 @@ test("names that exist on every JavaScript object are ordinary names", () => {
     assert.deepEqual(JSON.parse(JSON.stringify(added)), JSON.parse(`{${JSON.stringify(name)}:"1d6"}`));
     assert.equal(keyNameProblem(added, name, "数值"), `已有名为「${name}」的数值`);
   }
+
   assert.equal(Object.prototype.polluted, undefined);
   // A record read from JSON may already carry these names as its own keys.
   const stored = JSON.parse('{"__proto__": {"polluted": true}, "hp": "40/40"}');
@@ -71,6 +73,7 @@ test("stat values stay free text", () => {
   const stats = { "hp": "40/40" };
   const next = withKeyValue(withKeyValue(stats, "damage", "1d6"), "item", "key");
   assert.deepEqual(next, { "hp": "40/40", "damage": "1d6", "item": "key" });
+
   for (const value of Object.values(next)) assert.equal(typeof value, "string");
 });
 
@@ -78,6 +81,7 @@ test("a typed number is accepted only once it is a finite number", () => {
   for (const pending of ["", " ", "-", "+", ".", "-.", "1e", "1e-", "--1", "1.2.3", "1,000", "0x10", "Infinity", "NaN", "1e400", "十二", "12abc"]) {
     assert.equal(parseAttributeNumber(pending), null, JSON.stringify(pending));
   }
+
   assert.equal(parseAttributeNumber("12"), 12);
   assert.equal(parseAttributeNumber(" -3.5 "), -3.5);
   assert.equal(parseAttributeNumber("1."), 1);

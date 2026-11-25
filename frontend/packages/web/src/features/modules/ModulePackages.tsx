@@ -12,9 +12,11 @@ export function ModulePackageImport() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
+
   const upload = useAction((chosen: File) => client.upload<ModuleWorkspace>("/modules/import", chosen), {
     invalidate: [qk.modules(), qk.playLibrary()], onSuccess: (workspace) => { void navigate(`/modules/${workspace.module.id}`); }, onError: () => true,
   });
+
   return <>
     <Button onClick={() => { setOpen(true); }}>导入模组包</Button>
     <Dialog open={open} onClose={() => { if (!upload.isPending) setOpen(false); }} title="导入模组包" footer={<Button variant="primary" disabled={!file} loading={upload.isPending} onClick={() => { if (file) upload.mutate(file); }}>导入为新模组</Button>}>

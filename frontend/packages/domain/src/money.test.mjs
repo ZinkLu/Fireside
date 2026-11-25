@@ -6,6 +6,7 @@ import { test } from "node:test";
 registerHooks({ resolve(specifier, context, nextResolve) {
   return nextResolve(specifier === "./terms" ? `${specifier}.ts` : specifier, context);
 } });
+
 const { formatMoney, formatUsageCost } = await import("./money.ts");
 const prefs = { currency: "CNY", fx_rate: 7 };
 

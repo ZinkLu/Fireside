@@ -22,22 +22,27 @@ const stores = new Map<string, (value: unknown) => boolean>();
 
 function loadAll(): Map<string, Map<string, unknown>> {
   const out = new Map<string, Map<string, unknown>>();
+
   try {
     for (const storageKey of stores.keys()) {
       const value: unknown = JSON.parse(sessionStorage.getItem(storageKey) ?? "{}");
       const validate = stores.get(storageKey);
+
       if (value && typeof value === "object" && validate) {
         // Discard malformed stored data before constructing an editor draft.
         const store = new Map<string, unknown>();
+
         for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
           if (validate(entry)) store.set(key, entry);
         }
+
         out.set(storageKey, store);
       }
     }
   } catch {
     // 读不出来的键按空处理；内存草稿仍可用
   }
+
   return out;
 }
 
@@ -46,6 +51,7 @@ let guarded = false;
 
 function reload() {
   entries = loadAll();
+
   // Restore the unload warning immediately if this tab already has drafts.
   if (anyDraft()) guardUnload();
   listeners.forEach((listener) => { listener(); });
@@ -65,22 +71,27 @@ function guardUnload() {
 function storageOf<T>(storageKey: string, isValue: (value: unknown) => value is T) {
   const fresh = !stores.has(storageKey);
   stores.set(storageKey, isValue);
+
   if (fresh) reload();
+
   return {
     read(key: string): T | null {
       return (entries.get(storageKey)?.get(key) as T | undefined) ?? null;
     },
     write(key: string, value: T | null): void {
       const store = new Map(entries.get(storageKey) ?? []);
+
       if (value) store.set(key, value);
       else store.delete(key);
       entries = new Map(entries);
       entries.set(storageKey, store);
+
       try {
         sessionStorage.setItem(storageKey, JSON.stringify(Object.fromEntries(store)));
       } catch {
         // 存不下只失去刷新后的恢复；本标签页里切换条目照样保留
       }
+
       if (store.size) guardUnload();
       listeners.forEach((listener) => { listener(); });
     },
@@ -95,6 +106,7 @@ function storageOf<T>(storageKey: string, isValue: (value: unknown) => value is 
 
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
+
   return () => { listeners.delete(listener); };
 };
 
@@ -104,6 +116,7 @@ const wikiIdentity = () => readGuestSession()?.principalId ?? "author";
 function isWikiDraft(value: unknown): value is WikiDraft {
   if (!value || typeof value !== "object") return false;
   const { baseline, fingerprint, name, doc_type, aliases, summary, attributes, avatar_ref } = value as Record<string, unknown>;
+
   return [baseline, fingerprint, name, doc_type, aliases, summary].every(field => typeof field === "string")
     && (avatar_ref === null || typeof avatar_ref === "string")
     && attributes !== null && typeof attributes === "object" && !Array.isArray(attributes);
@@ -117,9 +130,11 @@ export const wikiDraftKey = (worldId: string, entityId: string) => `${wikiIdenti
 export const readWikiDraft = (key: string) => wikiStore.read(key);
 export const writeWikiDraft = (key: string, draft: WikiDraft | null) => { wikiStore.write(key, draft); };
 export const useWikiDraft = (key: string) => wikiStore.useEntry(key);
+
 /** Identify entries with unsaved drafts for their list badges. */
 export function useWikiDraftIds(worldId: string): ReadonlySet<string> {
   useSyncExternalStore(subscribe, () => entries);
   const prefix = `${wikiIdentity()}:${worldId}:`;
+
   return new Set([...wikiStore.idsUnderPrefix(prefix), ...wikiUpdates.idsUnderPrefix(prefix)]);
 }

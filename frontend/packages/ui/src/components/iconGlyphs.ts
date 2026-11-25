@@ -189,6 +189,7 @@ const glyphs = {
 } as const;
 
 export type GlyphName = keyof typeof glyphs;
+
 export const glyphNames = Object.keys(glyphs) as readonly GlyphName[];
 
 export function isGlyphName(name: string): name is GlyphName {

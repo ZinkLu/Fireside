@@ -17,6 +17,7 @@ export function advanceReveal(shown: number, target: number, dtMs: number, pace:
   if (target <= shown) return target;
   const backlog = target - shown;
   const cps = Math.min(pace.maxCps, Math.max(pace.minCps, (backlog * 1000) / pace.catchUpMs));
+
   // Limit the first animation frame after a background tab resumes.
   return Math.min(target, shown + (cps * Math.min(Math.max(dtMs, 0), 100)) / 1000);
 }
@@ -24,9 +25,12 @@ export function advanceReveal(shown: number, target: number, dtMs: number, pace:
 /** Round to a renderable position without splitting a UTF-16 surrogate pair. */
 export function revealCut(text: string, shown: number): number {
   let n = Math.min(Math.floor(shown), text.length);
+
   if (n > 0 && n < text.length) {
     const code = text.charCodeAt(n - 1);
+
     if (code >= 0xd800 && code <= 0xdbff) n += 1;
   }
+
   return n;
 }

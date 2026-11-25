@@ -11,6 +11,7 @@ import type { PanelKey } from "./panels";
 
 export function PanelBody({ panel, game, me, seen }: { panel: PanelKey; game: GameDetail; me: SeatDetail | null; seen: ReadonlySet<string> }) {
   const seats = game.gm?.seats ?? [];
+
   switch (panel) {
     case "ooc": return <DiscussionPanel game={game} />;
     case "note": return <NotePanel game={game} seat={me ?? seats.find(s => s.role === "gm")} />;

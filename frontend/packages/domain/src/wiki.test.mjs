@@ -6,18 +6,22 @@ const entries = [
   { id: "ent_1", container_id: "wld_1", name: "Port Élan", aliases: ["Old Harbor"] },
   { id: "ent_2", container_id: "wld_2", name: "Otherworld", aliases: [] },
 ];
+
 test("Wiki links are explicit, render aliases and Markdown links, and leave code and plain matches alone", () => {
   const parts = wikiSpans("Port Élan [[Port Élan|Harbor]] [Old Harbor](wiki:ent_1) `[[Port Élan]]` **Background** \\[[Port Élan]]");
   assert.equal(parts.filter((p) => p.kind === "link").length, 2);
   assert.deepEqual(parts[1], { kind: "link", target: "wiki:Port Élan", text: "Harbor" });
   assert.ok(parts.some((p) => p.kind === "code" && p.text === "[[Port Élan]]"));
 });
+
 test("Wiki resolution respects world, visibility, ambiguous names, invalid encodings and safe URL schemes", () => {
   for (const target of ["wiki:Port Élan", "wiki:Old Harbor", "wiki:Port%20%C3%89lan"]) assert.deepEqual(resolveWikiLink(target, "wld_1", entries), { kind: "entry", id: "ent_1" });
+
   for (const target of ["wiki:ent_1", "/worlds/wld_1?entity=ent_1", "wiki:ent_2", "wiki:Old Town", "wiki:%", "wiki:", "/worlds/wld_2?entity=ent_1", "javascript:alert(1)", "data:text/html,test", "//example.org"]) assert.deepEqual(resolveWikiLink(target, "wld_1", entries), { kind: "missing" });
   assert.equal(resolveWikiLink("wiki:Port Élan", "wld_1", [...entries, { ...entries[0], id: "duplicate" }]).kind, "missing");
   assert.equal(resolveWikiLink("https://example.org/wiki", "wld_1", entries).kind, "external");
 });
+
 test("Selection action remains beside the pointer and inside narrow and wide screens", () => {
   for (const [width, height] of [[390, 844], [1280, 800]]) for (const [x, y] of [[0, 0], [width, height], [width / 2, height / 2]]) {
     const p = selectionActionPosition(x, y, width, height);

@@ -5,11 +5,13 @@ import { useEffect, useState } from "react";
 import { Button, TextInput } from "@fireside/ui";
 
 export interface EntryKindOption { value: string; label: string }
+
 export interface SelectionTools {
   entryKinds?: readonly EntryKindOption[];
   onCreateEntry?: (name: string, kind: string) => Promise<{ id: string; label: string }>;
   onAskSelection?: (text: string) => void;
 }
+
 interface EntryDraft {
   from: number;
   to: number;
@@ -25,27 +27,36 @@ export function SelectionBubble({ editor, entryKinds = [], onCreateEntry, onAskS
 }) {
   const selected = useEditorState({ editor, selector: ({ editor: current }) => {
     const { from, to } = current.state.selection;
+
     return current.state.doc.textBetween(from, to, "\n").trim();
   } });
+
   const [draft, setDraft] = useState<EntryDraft | null>(null);
   const canCreate = Boolean(onCreateEntry && entryKinds.length && selected && selected.length <= 40 && !/[\n[\]{}]/.test(selected));
   useEffect(() => {
     const moved = () => { setDraft(null); };
+
     editor.on("selectionUpdate", moved);
+
     return () => { editor.off("selectionUpdate", moved); };
   }, [editor]);
 
   const close = () => { setDraft(null); editor.commands.focus(); };
+
   const submit = async () => {
     if (!draft?.name.trim() || draft.busy || !onCreateEntry) return;
     setDraft({ ...draft, busy: true, error: undefined });
+
     try {
       const entry = await onCreateEntry(draft.name.trim(), draft.kind);
+
       if (editor.isDestroyed) return;
       const { from, to } = editor.state.selection;
+
       if (from === draft.from && to === draft.to && editor.state.doc.textBetween(from, to, "\n").trim() === selected) {
         editor.chain().focus().insertContentAt({from, to}, {type: "wikiReference", attrs: {target: entry.label}, content: [{type: "text", text: selected}]}).run();
       }
+
       setDraft(null);
     } catch (error) {
       setDraft({ ...draft, busy: false, error: error instanceof Error ? error.message : "没有建立词条，请重试。" });
@@ -55,11 +66,13 @@ export function SelectionBubble({ editor, entryKinds = [], onCreateEntry, onAskS
   return <BubbleMenu editor={editor} className="fs-selection-bubble"
     options={{ placement: "top", offset: 10, shift: { padding: 12 }, inline: true, flip: () => {
       const y = keepBelow() + 4;
+
       return { crossAxis: false, boundary: { x: 0, y, width: window.innerWidth, height: Math.max(0, window.innerHeight - y) } };
     } }}
     shouldShow={({ editor: current, state, from, to }) => {
       if (!current.isEditable || current.isActive("codeBlock") || current.isActive("code")) return false;
       const text = state.doc.textBetween(from, to, "\n").trim();
+
       return Boolean(text && (onAskSelection !== undefined || (onCreateEntry && entryKinds.length && text.length <= 40 && !/[\n[\]{}]/.test(text))));
     }}>
     <div className="fs-selection-bubble-panel" role="toolbar" aria-label="选区操作"

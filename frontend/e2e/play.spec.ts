@@ -105,11 +105,14 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
 
   await friend.goto("/worlds");
   await friend.waitForURL(/\/play\/gam_/);
+
   const denied = await friend.evaluate(async () => {
     const session = Object.values({ ...sessionStorage }).find((value) => value.includes("token"));
     const token = session ? (JSON.parse(session) as { token: string }).token : "";
+
     return (await fetch("/api/v1/worlds", { headers: { Authorization: `Bearer ${token}` } })).status;
   });
+
   expect(denied).toBe(403);
 
   await friend.getByRole("textbox", { name: "白小楼说" }).fill("我去看看后院的门闩。");
@@ -142,9 +145,11 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
   await friend.getByRole("button", { name: /^掷 / }).click();
   await expect(story(friend).locator(".table-roll, [class*=roll]").filter({ hasText: "察看门闩" }).first()).toBeVisible();
   const gameId = new URL(friend.url()).pathname.split("/").at(-1);
+
   const record = await (await request.get(`${API}/games/${gameId}/events`)).json() as {
     events: { detail: { roll?: { reason: string; dice: number[] } } }[];
   };
+
   const roll = record.events.find(event => event.detail.roll?.reason === "察看门闩")?.detail.roll;
   expect(roll?.dice).toHaveLength(1);
   await expect(story(friend).getByRole("img", { name: `D8，${String(roll?.dice[0])} 点` })).toBeVisible();
@@ -178,10 +183,12 @@ test("Page back from the latest story records to older events", async ({ page, r
   const versionId = await sampleVersion(request);
   const url = await openGame(page, versionId, { GM: "me" });
   const gameId = url.split("/").at(-1) ?? "";
+
   for (let index = 0; index < 505; index += 1) {
     const posted = await request.post(`${API}/games/${gameId}/narration`, { data: { text: `第 ${String(index)} 段。`, client_key: `line-${String(index)}` } });
     expect(posted.ok()).toBe(true);
   }
+
   await page.reload();
   await expect(story(page).getByText("第 504 段。")).toBeVisible();
   await expect(story(page).getByText("第 0 段。", { exact: true })).toBeHidden();
@@ -193,13 +200,16 @@ test("Page back from the latest story records to older events", async ({ page, r
 test("Split parties see their own scene, secret rolls and out-of-character discussion @consumer", async ({ page: friend, browser, request }) => {
   const version = await sampleVersion(request);
   const host = await browser.newPage(DESKTOP);
+
   try {
     const url = await openGame(host, version, {GM: "me", "白小楼": "open"});
     const id = new URL(url).pathname.split("/").at(-1)!;
+
     const action = async (route: string, body: object) => {
       const response = await request.post(`${API}/games/${id}/${route}`, {data: body});
       expect(response.ok(), await response.text()).toBe(true);
     };
+
     await openPanel(host, "座位");
     await seatRow(host, "白小楼").getByRole("button", {name:"邀请朋友"}).click();
     await friend.goto(await host.getByLabel("邀请链接").inputValue());

@@ -19,14 +19,17 @@ import {
 
 test("source links only allow HTTP and HTTPS navigation", () => {
   assert.equal(safeCitationUrl("https://example.com/source?q=chapter"), "https://example.com/source?q=chapter");
+
   for (const value of ["javascript:alert(1)", "data:text/html,hi", "file:///etc/passwd", "//example.com", "invalid", null]) assert.equal(safeCitationUrl(value), undefined);
 });
+
 test("selection creation accepts a short trimmed phrase and rejects full passages", () => {
   assert.equal(validSelection("  Gray Tower Council \n"), "Gray Tower Council");
   assert.equal(validSelection(" \n "), "");
   assert.equal(validSelection("字".repeat(160)), "字".repeat(160));
   assert.equal(validSelection("字".repeat(161)), "");
 });
+
 test("empty text is shown as a real clearing change but omitted nulls do not erase fields", () => {
   assert.deepEqual(operationChanges({ action: "update_entity", name: "", description: null, before: { name: "Old name", description: "Keep this" } }), [{ key: "name", label: "名称", before: "Old name", after: "" }]);
 });
@@ -37,6 +40,7 @@ test("follow-up prompt carries reviewed changes without API JSON or snapshot dat
   assert.match(prompt, /summary: cautious/);
   assert.doesNotMatch(prompt, /entity_id|ent-private-id|before|impatient|\{|\}/);
 });
+
 test("server revisions supersede cached local proposal edits", () => {
   const initial = { id: "p1", revision: 2, status: "pending" };
   assert.equal(latestProposal(initial, { id: "p1", revision: 1, status: "pending" }), initial);
@@ -65,6 +69,7 @@ test("conflict helpers format three-way fields, tree paths, manual drafts and pa
     theirs: { body_markdown: "Author para" },
     current_fingerprint: "fp_123",
   };
+
   assert.match(conflictReasonLabel("body_conflict"), /修改/);
   assert.match(conflictReasonLabel("missing_baseline"), /不可用/);
   const rows = conflictFields(conflict);
@@ -86,6 +91,7 @@ test("conflict helpers format three-way fields, tree paths, manual drafts and pa
       op,
     ],
   };
+
   assert.equal(hasReviewConflicts(proposal), true);
   assert.deepEqual(splitPickedOperations(proposal, [0, 1]), { clean: [0], conflicts: [1] });
 
@@ -93,6 +99,7 @@ test("conflict helpers format three-way fields, tree paths, manual drafts and pa
     [{ id: "fld_1", kind: "folder", name: "Orders", parent_id: null }, { id: "ent_1", kind: "file", name: "", parent_id: "fld_1" }],
     { ent_1: "Sage" },
   );
+
   assert.match(treeText, /\[文件夹\] Orders/);
   assert.match(treeText, /Orders\/Sage/);
 });

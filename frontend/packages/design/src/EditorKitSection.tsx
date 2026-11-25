@@ -20,12 +20,15 @@ const SAMPLE_TREE: readonly FileTreeNode[] = [
 
 function moveNode(nodes: readonly FileTreeNode[], id: string, to: FileTreeDrop): FileTreeNode[] {
   const node = nodes.find((item) => item.id === id);
+
   if (!node) return [...nodes];
   const rest = nodes.filter((item) => item.id !== id);
   const moved = { ...node, parentId: to.parentId };
   const at = to.beforeId ? rest.findIndex((item) => item.id === to.beforeId) : -1;
+
   if (at >= 0) rest.splice(at, 0, moved);
   else rest.push(moved);
+
   return rest;
 }
 
@@ -42,6 +45,7 @@ export function EditorKitSection() {
 
   const results = useMemo<QuickOpenItem[]>(() => {
     const q = query.trim();
+
     return nodes
       .filter((node) => node.kind === "file" && (!q || node.name.includes(q)))
       .map((node) => ({ id: node.id, label: node.name, icon: node.icon, detail: nodes.find((item) => item.id === node.parentId)?.name, group: "文件" }));
@@ -50,8 +54,10 @@ export function EditorKitSection() {
   const toggle = (id: string) => {
     setExpanded((prev) => {
       const next = new Set(prev);
+
       if (next.has(id)) next.delete(id);
       else next.add(id);
+
       return next;
     });
   };
@@ -78,6 +84,7 @@ export function EditorKitSection() {
               onStartRename={setRenaming}
               onRename={(id, name) => {
                 setRenaming(null);
+
                 if (name) setNodes((prev) => prev.map((node) => (node.id === id ? { ...node, name } : node)));
               }}
               actions={(node) => [

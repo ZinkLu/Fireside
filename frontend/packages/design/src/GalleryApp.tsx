@@ -9,8 +9,11 @@ type GalleryTab = "components" | "tokens" | "spec";
 
 function tabFromHash(): GalleryTab {
   const hash = window.location.hash.replace(/^#\/?/, "");
+
   if (hash === "tokens") return "tokens";
+
   if (hash === "spec") return "spec";
+
   return "components";
 }
 
@@ -22,7 +25,9 @@ export function GalleryApp() {
 
   useEffect(() => {
     const onHash = () => { setTabState(tabFromHash()); };
+
     window.addEventListener("hashchange", onHash);
+
     return () => { window.removeEventListener("hashchange", onHash); };
   }, []);
 

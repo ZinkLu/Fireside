@@ -21,6 +21,7 @@ function AvatarOption({ asset, selected, disabled, onPick }: {
   onPick: () => void;
 }) {
   const { url } = useMediaUrl(`/media/${asset.id}/content`, true, { variant: "thumb" });
+
   return (
     <Button
       variant="ghost"
@@ -40,10 +41,12 @@ function AvatarOption({ asset, selected, disabled, onPick }: {
 /** Visual portrait picker with direct upload and media library selection. */
 export function AvatarPickerDialog({ worldId, current, characterName, onSelect, onClose }: AvatarPickerDialogProps) {
   const client = useClient();
+
   const media = useQuery({
     queryKey: ["media", worldId, "document-avatars"],
     queryFn: () => client.GET<Page<MediaAsset>>(`/worlds/${worldId}/media`, { query: { kind: "image", limit: 100 } }),
   });
+
   const upload = useAction(
     (file: File) => client.upload<MediaAsset>(`/worlds/${worldId}/media`, file, {
       title: characterName.trim() || file.name.replace(/\.[^.]+$/, ""),
@@ -58,6 +61,7 @@ export function AvatarPickerDialog({ worldId, current, characterName, onSelect, 
       onError: () => true,
     },
   );
+
   const items = media.data?.items ?? [];
 
   return (

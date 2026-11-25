@@ -5,6 +5,7 @@ import { errorText } from "../../shared/i18n/errors";
 import { useGameAction } from "./api";
 
 const titles = { "npc-lines": "扮演路人", calculate: "本局计算器", "gm-rolls": "主持掷骰" };
+
 type Tool = keyof typeof titles;
 
 function ToolDialog({ game, tool, close }: { game: GameDetail; tool: Tool; close: () => void }) {
@@ -17,11 +18,15 @@ function ToolDialog({ game, tool, close }: { game: GameDetail; tool: Tool; close
   const [target, setTarget] = useState("");
   const [comparator, setComparator] = useState(">=");
   const [secret, setSecret] = useState(false);
+
   const submit = useGameAction(game.id, tool, () => {
     if (tool === "npc-lines") return { name: actor, speech: text, action, client_key: key };
+
     if (tool === "calculate") return { code: text, reason, client_key: key };
+
     return { actor, formula: text, reason, group, secret, target: target.trim() ? Number(target) : null, comparator, client_key: key };
   }, { onDone: close });
+
   return (
     <Dialog
       open
@@ -55,6 +60,7 @@ function ToolDialog({ game, tool, close }: { game: GameDetail; tool: Tool; close
 
 export function GmTools({ game }: { game: GameDetail }) {
   const [tool, setTool] = useState<Tool>();
+
   return (
     <PanelSection title="桌上操作">
       <ActionRow>

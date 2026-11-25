@@ -10,6 +10,7 @@ import { useModuleTheme } from "../shared/moduleTheme";
 /** Game library list row powered by @fireside/ui GameRow. */
 export function GameRow({ game, featured = false, menu, index = 0 }: { game: GameSummary; featured?: boolean; menu?: ReactNode; index?: number }) {
   const ended = game.status === "ended";
+
   return (
     <UiGameRow
       index={index}
@@ -36,6 +37,7 @@ export function AdventureCard({ module, index = 0 }: { module: ApiModuleCard; in
   const version = module.latest_version;
   const startTo = version ? `/play/new/${version.id}` : undefined;
   const { theme } = useModuleTheme([module.id]);
+
   return (
     <MotionReveal variant="rise" delayIndex={index}>
       <ThemeScope theme={theme} className="module-card-scope">
@@ -63,6 +65,7 @@ export function AdventureCard({ module, index = 0 }: { module: ApiModuleCard; in
 /** Sample module card using the unified ModuleCard component. */
 export function SampleCard({ sample, primary = false, index = 0 }: { sample: Sample; primary?: boolean; index?: number }) {
   const { theme } = useModuleTheme([sample.name]);
+
   return (
     <MotionReveal variant="rise" delayIndex={index}>
       <ThemeScope theme={theme} className="module-card-scope">

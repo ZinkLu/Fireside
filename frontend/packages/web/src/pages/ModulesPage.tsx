@@ -23,6 +23,7 @@ function ModuleStudioCard({ module, worldName, index }: { module: Module; worldN
   const rulesQuery = useRules();
   const ruleName = ruleLabel(rulesQuery.data, module.rules);
   const { theme } = useModuleTheme([module.id, module.world_id]);
+
   return (
     <MotionReveal variant="rise" delayIndex={index}>
       <ThemeScope theme={theme} className="studio-module-scope">
@@ -76,6 +77,7 @@ export function ModulesPage() {
   const [chosenRule, setRules] = useState<string | null>(params.get("rules"));
   const [libraries, setLibraries] = useState<string[]>([]);
   const rules = chosenRule ?? worlds.data?.find(world => world.id === base)?.rules ?? "";
+
   const create = useAction(
     () => client.POST<ModuleWorkspace>("/modules", { body: { title: title.trim(), seed, source_world_id: base || null, library_world_ids: libraries.filter(id => id !== base), ...(chosenRule === null ? {} : {rules: chosenRule}) } }),
     {
@@ -84,8 +86,10 @@ export function ModulesPage() {
       onError: () => true,
     },
   );
+
   const worldNames = new Map((worlds.data ?? []).map((w) => [w.id, w.name]));
   const query = search.trim().toLocaleLowerCase();
+
   return <main className="studio-desk-page module-list-page">
     <header className="studio-desk-header">
       <div>
@@ -103,12 +107,15 @@ export function ModulesPage() {
     ) : null}
     <QueryState q={modules}>{(items) => {
       const shown = query ? items.filter((item) => `${item.title} ${item.seed} ${ruleLabel(rulesQuery.data, item.rules)}`.toLocaleLowerCase().includes(query)) : items;
+
       if (shown.length) {
         return <div className="studio-module-grid">
           {shown.map((module, i) => <ModuleStudioCard key={module.id} module={module} index={i} worldName={module.source_world_id ? worldNames.get(module.source_world_id) : undefined} />)}
         </div>;
       }
+
       if (query) return <EmptyState icon="search" title="没有匹配的模组" actions={<Button onClick={() => { setSearch(""); }}>清空搜索</Button>} />;
+
       return <EmptyState icon="module" title="还没有模组" actions={<Button onClick={() => { setOpen(true); }}>新建模组</Button>} />;
     }}</QueryState>
     <Dialog open={open} onClose={() => { if (!create.isPending) { setOpen(false); setParams({}); } }} title="新建模组" footer={<Button variant="primary" loading={create.isPending} disabled={!title.trim()} onClick={() => { create.mutate(); }}>创建模组</Button>}>

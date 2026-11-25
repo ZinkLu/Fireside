@@ -13,11 +13,13 @@ import { SeatAvatar } from "./CastList";
 import { seatColorOf } from "./seatColor";
 
 const seatOccupants = (seat: SeatPublic): SeatOccupant[] => seat.role === "gm" ? ["ai", "me"] : ["ai", "me", "open"];
+
 const occupantMenuLabel = (seat: SeatPublic, occupant: SeatOccupant) =>
   occupant === "ai" ? "交给 AI" : occupant === "open" ? "留给朋友" : seat.role === "gm" ? "由我担任" : "由我扮演";
 
 function occupantText(seat: SeatPublic) {
   if (seat.waiting_for_player) return "等朋友入座";
+
   return seat.occupant_kind === "ai" ? occupantLabels.ai : seat.occupant_name || "朋友";
 }
 
@@ -27,16 +29,20 @@ function SeatRow({ game, seat }: { game: GameDetail; seat: SeatPublic }) {
   const notify = useNotify();
   const [link, setLink] = useState("");
   const [editingModel, setEditingModel] = useState(false);
+
   const assign = useAction((occupant: SeatOccupant) => client.PUT<GameDetail>(`/games/${game.id}/seats/${seat.id}/occupant`, { body: { occupant } }), {
     onSuccess: (updated) => { qc.setQueryData(qk.game(game.id), updated); },
     successText: "已换人",
     onError: () => true,
   });
+
   const invite = useAction(() => client.POST<InviteOut>(`/games/${game.id}/seats/${seat.id}/invites`, { body: {} }), {
     onSuccess: (out) => { setLink(new URL(new URL(out.url, window.location.origin).pathname, window.location.origin).href); },
     onError: () => true,
   });
+
   const [model, setModel] = useState(seat.model_id ?? "");
+
   const updateModel = useAction(() => client.PUT(`/games/${game.id}/seats/${seat.id}/model`, { body: { model_id: model.trim() || null } }), {
     invalidate: [qk.game(game.id)],
     successText: "已更新模型",
@@ -51,6 +57,7 @@ function SeatRow({ game, seat }: { game: GameDetail; seat: SeatPublic }) {
   const copy = () => { void navigator.clipboard.writeText(link).then(() => { notify("已复制邀请链接", "success"); }); };
 
   const secondaryItems: ReactNode[] = [];
+
   if (live && seat.occupant_kind === "ai") {
     secondaryItems.push(
       editingModel ? (
@@ -82,6 +89,7 @@ function SeatRow({ game, seat }: { game: GameDetail; seat: SeatPublic }) {
       ),
     );
   }
+
   if (link) {
     secondaryItems.push(
       <div key="invite" className="fs-invite">
@@ -90,6 +98,7 @@ function SeatRow({ game, seat }: { game: GameDetail; seat: SeatPublic }) {
       </div>,
     );
   }
+
   if (error) {
     secondaryItems.push(<Banner key="error" tone="danger">{errorText(error)}</Banner>);
   }

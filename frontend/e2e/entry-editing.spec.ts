@@ -16,9 +16,11 @@ test("Custom attributes round-trip without changing nested and falsy values", as
   const errors = watchErrors(page);
   const world = await (await request.post(`${API}/worlds`, { data: { name: `Records ${stamp()}` } })).json() as { id: string };
   const attributes = { "rumors": ["fire", "haunting"], "coordinates": { x: 3 }, "sealed": false, "year": 1200 };
+
   const item = await (await request.post(`${API}/worlds/${world.id}/entities`, { data: {
     name: "Old Ledger", doc_type: "item", attributes,
   } })).json() as Entity;
+
   await page.goto(`/worlds/${world.id}?doc=${item.id}`);
   await page.locator(".ed-head").getByRole("button", { name: /属性/ }).click();
   await page.getByRole("button", { name: "添加自定义属性" }).click();
@@ -46,6 +48,7 @@ test("Reject invalid property names and restore cancelled renames", async ({ pag
   await page.goto(`/worlds/${world.id}?doc=${entity.id}`);
   await page.locator(".ed-head").getByRole("button", { name: /属性/ }).click();
   const name = page.getByRole("textbox", { name: "属性名", exact: true }).first();
+
   for (const invalid of ["clue", ""]) {
     await name.fill(invalid);
     await name.press("Enter");
@@ -54,6 +57,7 @@ test("Reject invalid property names and restore cancelled renames", async ({ pag
     await expect(name).toHaveValue("affiliation");
     await expect(page.getByRole("textbox", { name: "affiliation的值" })).toHaveValue("council");
   }
+
   await name.fill("allegiance");
   await name.press("Enter");
   await expect.poll(async () => (await readEntity(request, entity.id)).attributes).toEqual({ "allegiance": "council", "clue": "brass key" });
@@ -70,6 +74,7 @@ test("Disable editing while a document deletion awaits confirmation", async ({ p
     if (route.request().method() === "DELETE") await pending;
     await route.continue();
   });
+
   try {
     await page.getByRole("button", { name: "文档操作" }).click();
     await page.getByRole("menuitem", { name: "删除文档" }).click();
@@ -77,6 +82,7 @@ test("Disable editing while a document deletion awaits confirmation", async ({ p
     await expect(page.getByRole("textbox", { name: "正文", exact: true })).toHaveAttribute("contenteditable", "false");
     await expect(page.getByRole("toolbar", { name: "正文格式" }).getByRole("button", { name: "粗体" })).toBeDisabled();
   } finally { release(); }
+
   await expect.poll(async () => (await request.get(`${API}/entities/${entity.id}`)).status()).toBe(404);
   await expect(page.getByRole("treeitem", { name: /灰港/ })).toHaveCount(0);
 });
@@ -116,14 +122,19 @@ async function bodyWire(page: Page, id: string) {
   await page.routeWebSocket(`**/entities/${id}/body`, socket => {
     const server = socket.connectToServer();
     const forward = (send: () => void) => { if (paused) delayed.push(send); else send(); };
+
     socket.onMessage(message => {
-      if (typeof message === "string") { server.send(message); return; }
+      if (typeof message === "string") { server.send(message);
+
+ return; }
+
       writes.push(message.length);
       forward(() => server.send(message));
     });
     server.onMessage(message => { forward(() => socket.send(message)); });
     socket.onClose(() => { delayed = []; server.close(); });
   });
+
   return {
     writes,
     pause() { paused = true; },
@@ -138,6 +149,7 @@ async function proseEntry(request: APIRequestContext, body: string) {
   expect(imported.ok()).toBe(true);
   const {created} = await imported.json() as {created: string[]};
   const entity = await readEntity(request, created[0]);
+
   return { world, entity };
 }
 
@@ -145,7 +157,9 @@ async function proseEntry(request: APIRequestContext, body: string) {
 async function selectWithKeys(page: Page, paragraph: number, start: number, length: number) {
   await page.locator(".fs-document-content > *").nth(paragraph).click();
   await page.keyboard.press("Home");
+
   for (let index = 0; index < start; index += 1) await page.keyboard.press("ArrowRight");
+
   for (let index = 0; index < length; index += 1) await page.keyboard.press("Shift+ArrowRight");
 }
 
@@ -166,6 +180,7 @@ test("Formatting preserves keyboard focus, selections, undo and serialized Markd
   await expect(selection).toBeVisible();
   await expect.poll(async () => {
     const [tools, panel] = await Promise.all([bar.boundingBox(), selection.boundingBox()]);
+
     return tools && panel ? panel.y - (tools.y + tools.height) : -1;
   }).toBeGreaterThanOrEqual(0);
 
@@ -216,6 +231,7 @@ test("Insert and edit tables with the toolbar and slash menu", async ({ page, re
   await page.goto(`/worlds/${world.id}?doc=${entity.id}`);
   const bar = page.getByRole("toolbar", { name: "正文格式" });
   const body = page.locator(".fs-document-content");
+
   const tableAction = async (name: string) => {
     await bar.getByRole("button", { name: "表格" }).click();
     await page.getByRole("menuitem", { name }).click();
@@ -325,6 +341,7 @@ test("Disconnected editors merge incremental changes without overwriting another
   const wire = await bodyWire(page, entity.id);
   const url = `/worlds/${world.id}?doc=${entity.id}`;
   const peer = await browser.newPage();
+
   try {
     await page.goto(url);
     await peer.goto(page.url());
@@ -344,6 +361,7 @@ test("Disconnected editors merge incremental changes without overwriting another
     await peer.keyboard.insertText("下雨");
     await expect.poll(async () => (await readEntity(request, entity.id)).body_markdown.startsWith("旧灯塔\n\n码头下雨")).toBe(true);
     wire.resume();
+
     for (const editor of [body, other]) await expect(editor.locator("p").first()).toHaveText("旧灯塔亮了😀");
     await expect(body.locator("p").nth(1)).toHaveText("码头下雨");
     await expect.poll(async () => (await readEntity(request, entity.id)).body_markdown).toBe(`旧灯塔亮了😀\n\n码头下雨\n\n${padding}`);
@@ -394,6 +412,7 @@ test("Concurrent replacements converge after reconnect and refresh", async ({ br
   const { world, entity } = await proseEntry(request, "旧地名");
   const wire = await bodyWire(page, entity.id);
   const peer = await browser.newPage();
+
   try {
     await page.goto(`/worlds/${world.id}?doc=${entity.id}`);
     await peer.goto(page.url());
@@ -402,12 +421,14 @@ test("Concurrent replacements converge after reconnect and refresh", async ({ br
     await expect(body).toHaveText("旧地名");
     await expect(other).toHaveText("旧地名");
     wire.pause();
+
     for (const [window, editor, text] of [[page, body, "灰港"], [peer, other, "雾港"]] as const) {
       await editor.click();
       await window.keyboard.press("Home");
       await window.keyboard.press("Shift+End");
       await window.keyboard.insertText(text);
     }
+
     await expect.poll(async () => (await readEntity(request, entity.id)).body_markdown).toBe("雾港");
     wire.resume();
     await expect(body).toHaveText(/^(灰港雾港|雾港灰港)$/);
@@ -424,6 +445,7 @@ test("Metadata retries submit only the fields changed by the author", async ({ b
   const peer = await browser.newPage();
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
+
   try {
     await page.goto(`/worlds/${world.id}?doc=${entity.id}`);
     await peer.goto(page.url());
@@ -433,8 +455,10 @@ test("Metadata retries submit only the fields changed by the author", async ({ b
     await page.route(`**${API}/entities/${entity.id}`, async route => {
       if (route.request().method() === "PATCH") {
         patches.push(route.request().postDataJSON() as Record<string, unknown>);
+
         if (patches.length === 1) await hold;
       }
+
       await route.continue();
     });
     await page.getByRole("textbox", { name: "标题" }).fill("旧塔");
@@ -490,6 +514,7 @@ test("Imported underscore italics render directly in the editor and system field
 test("Same-named documents in different folders bind by entityId and pasted Markdown parses into rich nodes", async ({ page, request }) => {
   const errors = watchErrors(page);
   const world = await (await request.post(`${API}/worlds`, { data: { name: "群岛" } })).json() as { id: string };
+
   const imported = await (await request.post(`${API}/worlds/${world.id}/entries/markdown`, {
     data: {
       files: [
@@ -499,6 +524,7 @@ test("Same-named documents in different folders bind by entityId and pasted Mark
       ],
     },
   })).json() as { created: string[] };
+
   const [ch1Id, ch2Id, journalId] = imported.created;
 
   await page.goto(`/worlds/${world.id}?doc=${journalId}`);
@@ -529,20 +555,25 @@ test("Same-named documents in different folders bind by entityId and pasted Mark
 
 test("Document properties open inline below a single tag trigger without an editor margin bar", async ({ page, request }) => {
   const errors = watchErrors(page);
+
   const created = await (await request.post(`${API}/modules`, {
     data: { title: `Inline Props ${stamp()}` },
   })).json() as { module: { id: string; world_id: string; revision: number } };
+
   const characterRes = await request.post(`${API}/worlds/${created.module.world_id}/entities`, {
     data: {
       name: "白小楼", doc_type: "character", attributes: { health: "40/40" },
       aliases: Array.from({ length: 15 }, (_, i) => `Another name ${String(i + 1)}`),
     },
   });
+
   expect(characterRes.ok()).toBe(true);
   const character = await characterRes.json() as Entity;
+
   const seated = await request.patch(`${API}/modules/${created.module.id}`, {
     data: { expected_revision: created.module.revision, cast: [{ entity_id: character.id, role: "player", goal: "" }] },
   });
+
   expect(seated.ok()).toBe(true);
 
   await page.goto(`/modules/${created.module.id}?doc=${character.id}`);
@@ -564,11 +595,13 @@ test("Document properties open inline below a single tag trigger without an edit
   await expect(page.getByRole("dialog", { name: "文档属性" })).toHaveCount(0);
   const panel = page.getByRole("region", { name: "文档属性" });
   await expect(panel).toBeVisible();
+
   const [triggerBox, panelBox, bodyBox] = await Promise.all([
     trigger.boundingBox(),
     panel.boundingBox(),
     page.getByRole("textbox", { name: "正文", exact: true }).boundingBox(),
   ]);
+
   expect(triggerBox).not.toBeNull();
   expect(panelBox).not.toBeNull();
   expect(bodyBox).not.toBeNull();
@@ -599,16 +632,19 @@ test("Document properties open inline below a single tag trigger without an edit
   const body = page.getByRole("textbox", { name: "正文", exact: true });
   await body.click();
   await expect(body).toBeFocused();
+
   const focusVisual = await page.evaluate(() => {
     const surface = document.querySelector(".fs-document-surface");
     const content = document.querySelector(".fs-document-content");
     const before = surface ? getComputedStyle(surface, "::before") : null;
+
     return {
       beforeContent: before?.content ?? null,
       beforeBorderLeft: before?.borderLeftWidth ?? null,
       outlineStyle: content ? getComputedStyle(content).outlineStyle : null,
     };
   });
+
   expect(focusVisual).toEqual({ beforeContent: "none", beforeBorderLeft: "0px", outlineStyle: "none" });
 
   // Rule documents also keep a single inline properties trigger in the tag bar.

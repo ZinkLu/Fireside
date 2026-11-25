@@ -5,5 +5,6 @@ import { clientForView, ClientContext, useGuestSession } from "./client";
 export function ClientProvider({ children }: { children: ReactNode }) {
   const guest = useGuestSession();
   const client = useMemo(() => clientForView(guest), [guest]);
+
   return <ClientContext.Provider value={client}>{children}</ClientContext.Provider>;
 }

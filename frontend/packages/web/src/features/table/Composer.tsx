@@ -11,12 +11,14 @@ const newKey = () => crypto.randomUUID().replaceAll("-", "");
 /** Reuse the request key if the same submission is retried. */
 function useClientKey() {
   const key = useRef(newKey());
+
   return { current: () => key.current, next: () => { key.current = newKey(); } };
 }
 
 function sendOnEnter(send: () => void) {
   return (event: KeyboardEvent) => {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+
     if (window.matchMedia("(pointer: coarse)").matches) return;
     event.preventDefault();
     send();
@@ -27,14 +29,17 @@ export function PlayerComposer({ game }: { game: GameDetail }) {
   const [speech, setSpeech] = useState("");
   const [action, setAction] = useState("");
   const clientKey = useClientKey();
+
   const post = useGameAction<undefined>(game.id, "posts", () => ({ speech: speech.trim(), action: action.trim(), client_key: clientKey.current() }), {
     onDone: () => { setSpeech(""); setAction(""); clientKey.next(); },
   });
+
   const empty = !speech.trim() && !action.trim();
   const send = () => { if (!empty && !post.isPending) post.mutate(undefined); };
   const name = game.me?.name ?? "";
   const mineTurn = game.pending_speakers.includes(game.my_seat_id ?? "");
   const seat = seatColorOf(game.seats, game.my_seat_id);
+
   // Show the actor, dialogue and action together.
   return <form className={`fs-composer${mineTurn ? " is-turn" : ""}`} aria-label="发言" style={seat ? { "--seat": seat } as CSSProperties : undefined} onSubmit={(event) => { event.preventDefault(); send(); }}>
     {post.error ? <Banner tone="danger">{errorText(post.error)}</Banner> : null}
@@ -54,10 +59,13 @@ export function GmComposer({ game }: { game: GameDetail }) {
   const [text, setText] = useState("");
   const clientKey = useClientKey();
   const [group, setGroup] = useState(game.scene_group ?? "main");
+
   const narrate = useGameAction<undefined>(game.id, "narration", () => ({ group, text: text.trim(), client_key: clientKey.current() }), {
     onDone: () => { setText(""); clientKey.next(); },
   });
+
   const send = () => { if (text.trim() && !narrate.isPending) narrate.mutate(undefined); };
+
   return <form className="fs-composer fs-composer--gm" aria-label="GM 发言" onSubmit={(event) => { event.preventDefault(); send(); }}>
     {narrate.error ? <Banner tone="danger">{errorText(narrate.error)}</Banner> : null}
     <div className="fs-composer__box">
@@ -78,6 +86,7 @@ export function RollPrompt({ game, seatId, request, who, waiting }: { game: Game
   const mine = seatId === game.my_seat_id;
   const need = typeof target === "number" ? `结果 ${request.comparator} ${String(target)} 成功` : "";
   const label = waiting ? `等${who}掷骰` : mine ? "轮到你掷骰" : `${who}的检定`;
+
   return <section className={`fs-roll-prompt${waiting ? " fs-roll-prompt--waiting" : mine ? " is-mine" : " fs-roll-prompt--gm"}`} aria-label={label}>
     <div className="fs-roll-prompt__die"><Icon name="d10" size={38} /></div>
     <div>

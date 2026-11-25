@@ -19,6 +19,7 @@ function Reveal({ text, from }: { text: string; from?: number }) {
 
 function Verdict({ roll }: { roll: RollOutcome }) {
   if (roll.success === undefined || roll.success === null) return null;
+
   return roll.success ? <span className="fs-verdict is-success">成功</span> : <span className="fs-verdict is-fail">失败</span>;
 }
 
@@ -29,6 +30,7 @@ function Need({ roll }: { roll: RollOutcome }) {
 /** Inline roll card for narrow layouts. */
 function RollInline({ roll, name, seat, liveCheck }: { roll: RollOutcome; name: string; seat?: string; liveCheck?: boolean }) {
   const reduced = useReducedMotion();
+
   return <p className="fs-roll fs-roll--inline" style={seatStyle(seat)}>
     <DiceCheck roll={roll} moving={!!liveCheck && !reduced} />
     {roll.secret && <span className="fs-verdict is-hidden">暗骰</span>}
@@ -45,9 +47,13 @@ function SceneCue({ event }: { event: GameEvent }) {
 
 function CalcCue({ event, seats }: { event: GameEvent; seats: readonly SeatPublic[] }) {
   const mechanics = event.detail.mechanics;
+
   if (typeof mechanics?.controller_changed === "string") return <StageCue>{seatNameOf(seats, mechanics.controller_changed)}的座位已换人。</StageCue>;
+
   if (mechanics?.screen_roll) return <StageCue>GM 在帷幕后掷了骰。</StageCue>;
+
   if (typeof mechanics?.code !== "string") return <StageCue>{event.text}</StageCue>;
+
   return <Collapsible className="fs-calc-cue" summary={typeof mechanics.reason === "string" && mechanics.reason ? mechanics.reason : "计算记录"}>
     <pre>{mechanics.code}</pre>
     <pre>{JSON.stringify(mechanics.result, null, 2)}</pre>
@@ -57,12 +63,14 @@ function CalcCue({ event, seats }: { event: GameEvent; seats: readonly SeatPubli
 /** Compare numeric values to determine the direction of a change. */
 function StateLine({ event }: { event: GameEvent }) {
   const change = event.detail.state;
+
   if (!change) return <StageCue>{event.text}</StageCue>;
   const owner = change.seat_name ? `${change.seat_name}的` : "";
   const prev = Number(change.previous);
   const next = Number(change.value);
   const numeric = typeof change.previous === "number" && typeof change.value === "number";
   const direction = numeric ? next > prev ? " fs-state--up" : next < prev ? " fs-state--down" : "" : "";
+
   return <p className={`fs-state${direction}`}>
     <span>{owner}{change.key}</span>
     {change.previous !== null ? <span className="fs-state__from">{typeof change.previous === "string" ? change.previous : JSON.stringify(change.previous)}</span> : null}
@@ -74,6 +82,7 @@ function StateLine({ event }: { event: GameEvent }) {
 export const EventLine = memo(function EventLine({ event, previous, seats, from, liveCheck }: LineProps) {
   const seat = seatColorOf(seats, event.author_seat_id);
   const speaker = continuesAuthor(previous, event) ? undefined : speakerOf(seats, event);
+
   switch (event.kind) {
     case "narration": return <Narration><Reveal text={event.text} from={from} /></Narration>;
     case "speech": return <Speech speaker={speaker} seat={seat}><Reveal text={event.text} from={from} /></Speech>;
@@ -89,7 +98,10 @@ export function DraftLine({ draft, seats, onProgress }: { draft: GameDraft; seat
   const name = seatNameOf(seats, draft.seat_id);
   const seat = seatColorOf(seats, draft.seat_id);
   const text = <StreamingText text={draft.text} live onProgress={onProgress} />;
+
   if (draft.field === "narration") return <Narration>{text}</Narration>;
+
   if (draft.field === "action") return <Action actor={name} seat={seat}>{text}</Action>;
+
   return <Speech speaker={name} seat={seat}>{text}</Speech>;
 }

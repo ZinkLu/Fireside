@@ -22,6 +22,7 @@ test("both wiki syntaxes and explicit labels round-trip without changing identit
 
 test("wiki names and labels retain literal symbols without HTML encoding or Markdown escapes", () => {
   const manager = createDocumentMarkdown();
+
   for (const original of [
     "[[AT&T]]", "[[A|A & B]]", "[[A&B|A < B > C]]", "[[A&B|_star_*~ `code` \\\\ [label | end]]",
     "[[A&lt;B]]", "[[A|A &amp; B]]", "[[under_score]]", "[[a*b|*label*]]",
@@ -35,6 +36,7 @@ test("wiki names and labels retain literal symbols without HTML encoding or Mark
 
 test("ordinary prose matches the existing reader's literal entity and punctuation semantics", () => {
   const manager = createDocumentMarkdown();
+
   for (const original of [
     "A & B", "2 < 3 > 1", "A &amp; B &lt; C", "under_score and \\_literal\\_ and ~~literal~~",
     "plain | pipe", "literal \\[brackets\\] and \\\\ slash", "FIRESIDELITERAL38Z & text",
@@ -43,6 +45,7 @@ test("ordinary prose matches the existing reader's literal entity and punctuatio
     const parsed = manager.parse(original);
     const saved = manager.serialize(parsed);
     assert.deepEqual(manager.parse(saved), parsed);
+
     if (!original.startsWith("~~~")) assert.equal(saved, original);
   }
 });
@@ -79,6 +82,7 @@ test("unsupported embedded content needs a lossless source block", () => {
     "<script>alert('x')</script>", "Keep <!-- private anchor --> text",
     "![Map](map.png)", "- [x] Found", "[Reference]: https://example.com",
   ]) assert.equal(documentNeedsSource(content), true, content);
+
   for (const content of ["Plain text", "Inline `<!-- code -->`", "```\n<img src='x'>\n```", "\\[text\\]"]) {
     assert.equal(documentNeedsSource(content), false, content);
   }
@@ -86,6 +90,7 @@ test("unsupported embedded content needs a lossless source block", () => {
 
 test("one unsupported block does not prevent editing the surrounding rich document", () => {
   const manager = createDocumentMarkdown();
+
   for (const block of ["![Map](map.png)", "<aside>Preserve original HTML</aside>", "- [x] Found\n- [ ] Not found"]) {
     const source = `# Greyport\n\nAn **introduction** to [[Lighthouse]].\n\n${block}\n\nAn *editable* final paragraph.`;
     const parsed = documentFromMarkdown(source);
@@ -137,6 +142,7 @@ test("shouldParsePastedMarkdown detects Markdown syntax while ignoring ordinary 
     "| A | B |\n| - | - |\n| 1 | 2 |",
     "```ts\nconst x = 1;\n```",
   ]) assert.equal(shouldParsePastedMarkdown(sample), true, sample);
+
   for (const plain of [
     "Ordinary sentence with under_score and 2 * 3 = 6.",
     "https://example.com/a_b?x=1",

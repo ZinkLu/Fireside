@@ -16,6 +16,7 @@ export function useAction<V = void, R = unknown>(fn: (vars: V) => Promise<R>, op
   const qc = useQueryClient();
   const notify = useNotify();
   const sharedPending = useIsMutating({ mutationKey: opts.mutationKey, exact: true, predicate: () => opts.mutationKey !== undefined });
+
   const mutation = useMutation<R, unknown, V>({
     mutationKey: opts.mutationKey,
     scope: opts.scope,
@@ -23,6 +24,7 @@ export function useAction<V = void, R = unknown>(fn: (vars: V) => Promise<R>, op
     onSuccess: async (res, vars) => {
       const keys = typeof opts.invalidate === "function" ? opts.invalidate(res, vars) : opts.invalidate ?? [];
       keys.forEach((k) => void qc.invalidateQueries({ queryKey: k }));
+
       if (opts.successText) notify(typeof opts.successText === "function" ? opts.successText(res) : opts.successText, "success");
       await opts.onSuccess?.(res, vars);
     },
@@ -31,6 +33,7 @@ export function useAction<V = void, R = unknown>(fn: (vars: V) => Promise<R>, op
       notify(errorText(e), "danger");
     },
   });
+
   // Keep isPending as TanStack’s local discriminant: a remounted observer has no variables.
   return { ...mutation, isWorking: mutation.isPending || Boolean(opts.mutationKey && sharedPending) };
 }

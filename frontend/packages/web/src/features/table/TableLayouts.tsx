@@ -61,7 +61,9 @@ function asideTab(ctx: TableCtx, key: AsideKey): ReactNode {
 /** Available drawer pages for the current viewport. */
 function sheetKeys(ctx: TableCtx): AsideKey[] {
   const keys: AsideKey[] = [];
+
   if (ctx.narrow) keys.push("scene");
+
   return [...keys, ...ctx.panels];
 }
 
@@ -79,6 +81,7 @@ function FeedLines({ ctx, events, scroller }: { ctx: TableCtx; events: GameEvent
     {ctx.earlier.available ? <div className="fs-feed__earlier"><Button variant="ghost" size="sm" loading={ctx.earlier.load.isPending} onClick={() => { ctx.earlier.load.mutate(); }}>查看更早的记录</Button></div> : null}
     {events.map((event, index) => {
       const fresh = event.seq > opened && event.author_seat_id !== game.my_seat_id;
+
       return <EventLine key={event.id} event={event} liveCheck={event.kind === "roll" && event.seq > opened && event.seq === events.at(-1)?.seq} previous={events[index - 1]} seats={game.seats} mine={game.my_seat_id} from={fresh ? shown[event.author_seat_id ?? ""] ?? 0 : undefined} />;
     })}
     {drafts.map((draft) => <DraftLine key={`${draft.seat_id}:${draft.field}`} draft={draft} seats={game.seats} onProgress={(next) => { setShown((previous) => previous[draft.seat_id] === next ? previous : { ...previous, [draft.seat_id]: next }); }} />)}
@@ -93,6 +96,7 @@ function Feed({ ctx, scroller }: { ctx: TableCtx; scroller: RefObject<HTMLElemen
 function SceneInfo({ ctx }: { ctx: TableCtx }) {
   const { game } = ctx;
   const visibleSeats = game.seats.filter((seat) => seat.scene_group !== null || seat.role === "gm" || game.gm);
+
   return (
     <div className="fs-col__pad table-panel-stack">
       <div className="fs-scene">
@@ -110,6 +114,7 @@ function SceneInfo({ ctx }: { ctx: TableCtx }) {
 /** An individual scene, transcript or reference page. */
 function AsideBody({ ctx, page }: { ctx: TableCtx; page: AsideKey }) {
   if (page === "scene") return <SceneInfo ctx={ctx} />;
+
   return <div className="fs-col__pad"><PanelBody panel={page} game={ctx.game} me={ctx.me} seen={ctx.seen} /></div>;
 }
 
@@ -117,11 +122,13 @@ function AsideBody({ ctx, page }: { ctx: TableCtx; page: AsideKey }) {
 function BackLink({ ctx, large = false }: { ctx: TableCtx; large?: boolean }) {
   if (ctx.isGuest) return <span className="fs-topbar__brand" aria-hidden="true"><Icon name="flame" size={20} /></span>;
   const label = `返回${APP_MODULES.home.label}`;
+
   return <Link className={`fs-btn fs-btn--ghost fs-btn--icon${large ? " fs-btn--lg" : ""}`} to={APP_MODULES.home.to} aria-label={label} title={label}><Icon name="back" size={20} /></Link>;
 }
 
 function ConnectionBadge({ ctx }: { ctx: TableCtx }) {
   if (ctx.connection === "open") return null;
+
   return <span className="fs-chip fs-chip--warn" role="status">{ctx.connection === "connecting" ? "正在连接…" : "连接中断，正在重连…"}</span>;
 }
 
@@ -130,6 +137,7 @@ function SheetButtons({ ctx }: { ctx: TableCtx }) {
   return <span className="fs-topbar__sheets" role="group" aria-label="这一局的资料">{sheetKeys(ctx).map((key) => {
     const unread = isPanelKey(key) && Boolean(ctx.unread[key]);
     const label = asideLabel(key);
+
     return <Button key={key} variant="ghost" icon aria-label={unread ? `${label}，有新内容` : label} title={label} aria-pressed={ctx.sheet === key} onClick={() => { ctx.openSheet(key); }}>
       <Icon name={asideIcon(key)} size={20} />{unread ? <UnreadDot whisper={key === "whispers"} /> : null}
     </Button>;
@@ -138,6 +146,7 @@ function SheetButtons({ ctx }: { ctx: TableCtx }) {
 
 function TopBar({ ctx, children }: { ctx: TableCtx; children?: ReactNode }) {
   const [themeOpen, setThemeOpen] = useState(false);
+
   return <header className="fs-topbar">
     <BackLink ctx={ctx} />
     <h1 className="fs-topbar__title">{ctx.game.title}</h1>
@@ -183,12 +192,14 @@ function TopBar({ ctx, children }: { ctx: TableCtx; children?: ReactNode }) {
 /** Scene and cast sidebar */
 function SceneSide({ ctx }: { ctx: TableCtx }) {
   if (ctx.narrow) return null;
+
   return <aside className="fs-col fs-col--side" aria-label="场景与在场人物"><div className="fs-col__scroll"><SceneInfo ctx={ctx} /></div></aside>;
 }
 
 /** Reference tabs */
 function Aside({ ctx }: { ctx: TableCtx }) {
   if (ctx.compact) return null;
+
   return <aside className="fs-col fs-col--aside" aria-label="这一局的资料">
     <Tabs panel value={ctx.panel} items={ctx.panels.map(key => ({ key, label: asideTab(ctx, key) }))} onChange={ctx.open}>
       <AsideBody ctx={ctx} page={ctx.panel} />
@@ -199,7 +210,9 @@ function Aside({ ctx }: { ctx: TableCtx }) {
 /** Use the same reference pages in the mobile drawer. */
 function SheetDrawer({ ctx }: { ctx: TableCtx }) {
   const sheet = ctx.sheet;
+
   if (!sheet) return null;
+
   return <Drawer open side="right" title="这一局的资料" closeLabel="关闭资料" onClose={ctx.closeSheet}>
     <Tabs panel value={sheet} items={sheetKeys(ctx).map((key) => ({ key, label: asideTab(ctx, key) }))} onChange={ctx.openSheet}>
       <AsideBody ctx={ctx} page={sheet} />
@@ -212,6 +225,7 @@ function SheetDrawer({ ctx }: { ctx: TableCtx }) {
 /** Desktop transcript with scene and reference sidebars. */
 function ColumnsLayout({ ctx }: { ctx: TableCtx }) {
   const scroller = useRef<HTMLDivElement>(null);
+
   return <div className="fs-table fs-table--columns">
     <SceneSide ctx={ctx} />
     <section className="fs-col fs-col--main" aria-label="故事">
@@ -232,6 +246,7 @@ export function TableLayout({ ctx }: { ctx: TableCtx }) {
 export function PhoneLayout({ ctx }: { ctx: TableCtx }) {
   const scroller = useRef<HTMLDivElement>(null);
   const { game, sheet } = ctx;
+
   return <div className="fs-phone">
     <header className="fs-phone__top">
       <BackLink ctx={ctx} large />

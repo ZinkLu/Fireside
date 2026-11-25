@@ -23,6 +23,7 @@ export function Field({ label, hint, error, group = false, children }: FieldProp
   const invalid = Boolean(error);
   // In a group the description belongs to the group element, not to every option inside it.
   const aria = useMemo<FieldAria>(() => (group ? { invalid } : { describedBy, invalid }), [group, describedBy, invalid]);
+
   return (
     <div className="fs-field">
       <FieldContext.Provider value={aria}>

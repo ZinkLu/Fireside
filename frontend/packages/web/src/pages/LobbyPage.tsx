@@ -64,7 +64,9 @@ function seatToken(no: number): string | undefined {
 
 function seatAliases(seat: LobbySeat): string[] {
   const raw: unknown = seat.aliases;
+
   if (!Array.isArray(raw)) return [];
+
   return raw
     .filter((item): item is string => typeof item === "string")
     .map((item) => item.trim())
@@ -79,11 +81,13 @@ function seatContextNote(entry: SeatEntry, occupant: SeatOccupant): { icon: Icon
   if (occupant === "open") {
     return { icon: "link", text: "开局后在「座位」创建邀请链接" };
   }
+
   if (entry.role === "gm") {
     return occupant === "me"
       ? { icon: "book", text: "开局后可查看完整模组资料并推进剧情" }
       : { icon: "spark", text: "由 AI 主持推进剧情与裁定检定，局中随时可接管" };
   }
+
   return occupant === "me"
     ? { icon: "spark", text: "开局后即可查看该角色的完整人物文档" }
     : { icon: "spark", text: "由 AI 按人物设定自动扮演，局中随时可接管" };
@@ -92,7 +96,9 @@ function seatContextNote(entry: SeatEntry, occupant: SeatOccupant): { icon: Icon
 function isInteractiveShortcutBlocked(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
+
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable) return true;
+
   return Boolean(target.closest('[role="radiogroup"]'));
 }
 
@@ -107,6 +113,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
 
   const { gmEntry, playerEntries, pickEntries } = useMemo(() => {
     const players = seats.filter((seat) => seat.role === "player");
+
     const gm: SeatEntry = {
       key: "gm",
       entityId: null,
@@ -119,6 +126,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
       seatColor: "var(--brass)",
       crestVariant: "compass",
     };
+
     const playable: SeatEntry[] = players.map((seat, index) => ({
       key: seat.entity_id,
       entityId: seat.entity_id,
@@ -131,14 +139,17 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
       seatColor: seatToken(index + 1),
       crestVariant: PLAYER_CRESTS[index % PLAYER_CRESTS.length],
     }));
+
     // Main champion-pick selector shows GM and playable characters only; NPCs stay behind the scenes as AI.
     const pick: SeatEntry[] = [gm, ...playable];
+
     return { gmEntry: gm, playerEntries: playable, pickEntries: pick };
   }, [seats]);
 
   const [focusedKey, setFocusedKey] = useState<string>(() => {
     const initialMine = choices.find((choice) => choice.occupant === "me");
     const candidate = initialMine ? (initialMine.entity_id ?? "gm") : (playerEntries.at(0)?.key ?? "gm");
+
     return pickEntries.some((entry) => entry.key === candidate) ? candidate : (playerEntries.at(0)?.key ?? "gm");
   });
 
@@ -147,19 +158,24 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
     setFocusedKey((current) => {
       const idx = pickEntries.findIndex((entry) => entry.key === current);
       const startIdx = idx >= 0 ? idx : 0;
+
       return pickEntries[(startIdx + delta + pickEntries.length) % pickEntries.length].key;
     });
   }, [pickEntries]);
 
   useEffect(() => {
     if (premiseOpen || pickEntries.length <= 1) return;
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (isInteractiveShortcutBlocked(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
+
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       event.preventDefault();
       stepFocus(event.key === "ArrowRight" ? 1 : -1);
     };
+
     window.addEventListener("keydown", onKeyDown);
+
     return () => { window.removeEventListener("keydown", onKeyDown); };
   }, [pickEntries.length, premiseOpen, stepFocus]);
 
@@ -179,6 +195,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
     },
     onError: () => {
       launchTransition.cancel();
+
       return true;
     },
   });
@@ -188,6 +205,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
 
   const choose = (entry: SeatEntry, occupant: SeatOccupant) => {
     setChoices((current) => chooseOccupant(current, entry.entityId, occupant));
+
     if (pickEntries.some((item) => item.key === entry.key)) setFocusedKey(entry.key);
   };
 
@@ -195,11 +213,13 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
   const focused = pickEntries[focusedIndex] ?? gmEntry;
   const focusedOccupant = occupantOf(focused.entityId);
   const focusedPlayerIndex = playerEntries.findIndex((entry) => entry.key === focused.key);
+
   const spotlightCounter = focused.role === "gm"
     ? "GM"
     : playerEntries.length > 0
       ? `${String(focusedPlayerIndex + 1)} / ${String(playerEntries.length)}`
       : undefined;
+
   const note = seatContextNote(focused, focusedOccupant);
 
   const { url: focusedPortrait } = useMediaUrl(
@@ -219,8 +239,10 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
   const mineHeadline = mineEntry
     ? (mineEntry.role === "gm" ? "你担任 GM" : `你扮演 ${mineEntry.name}`)
     : "旁观模式 · 未选角色";
+
   const launchTone: "ready" | "warn" = mineEntry ? "ready" : "warn";
   const companionUnit = mineEntry?.role === "player" ? "位 AI 同伴" : "位 AI 角色";
+
   const launchMeta = [
     gmOccupant === "ai" ? "AI 主持" : "",
     aiPlayerCount > 0 ? `${String(aiPlayerCount)} ${companionUnit}` : "",
@@ -230,6 +252,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
   const renderPip = (entry: SeatEntry) => {
     const occ = occupantOf(entry.entityId);
     const active = focused.key === entry.key;
+
     return (
       <LineupPip
         key={entry.key}
@@ -353,5 +376,6 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
 export function LobbyPage() {
   const { versionId = "" } = useParams();
   const lobby = useLobby(versionId);
+
   return <QueryState q={lobby}>{(value) => <Lobby versionId={versionId} lobby={value} />}</QueryState>;
 }

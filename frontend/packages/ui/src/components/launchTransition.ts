@@ -27,6 +27,7 @@ export function launchTransitionVars(origin: LaunchOrigin): CSSProperties {
   const maxRadius = Math.ceil(Math.hypot(farX, farY)) + 24;
   const startRadius = Math.max(12, Math.round((origin.size || 30) / 2));
   const diskBase = 512;
+
   return {
     "--origin-x": `${String(Math.round(origin.x))}px`,
     "--origin-y": `${String(Math.round(origin.y))}px`,

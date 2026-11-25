@@ -5,6 +5,7 @@ import "./choice.css";
 import "../styles/menu.css";
 
 export interface MenuItem { key: string; label: string; onSelect: () => void; disabled?: boolean; danger?: boolean }
+
 export interface MenuProps { label: string; items: readonly MenuItem[]; children?: ReactNode; disabled?: boolean; className?: string }
 
 /** A keyboard menu kept in its theme scope; the popover top layer escapes clipping. */
@@ -14,28 +15,38 @@ export function Menu({ label, items, children = "⋯", disabled, className }: Me
   const focusItem = (index: number) => { popoverRef.current?.querySelector<HTMLElement>(`[data-choice-index="${String(index)}"]`)?.focus(); };
   const showAt = (index: number) => { show(); requestAnimationFrame(() => { focusItem(index); }); };
   const dismiss = () => { close(); anchorRef.current?.focus({ preventScroll: true }); };
+
   useEffect(() => {
     if (!open) return;
     const panel = popoverRef.current;
     const anchor = anchorRef.current;
+
     return () => { if (panel?.contains(document.activeElement)) anchor?.focus({ preventScroll: true }); };
   }, [open, anchorRef, popoverRef]);
+
   const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return;
     const current = Number((document.activeElement as HTMLElement | null)?.dataset.choiceIndex ?? -1);
     let next = -1;
+
     if (event.key === "ArrowDown" || event.key === "ArrowUp") next = moveChoice(items, current, event.key === "ArrowDown" ? 1 : -1);
     else if (event.key === "Home" || event.key === "End") next = boundaryChoice(items, event.key === "End");
-    else if (event.key === "Escape") { event.preventDefault(); dismiss(); return; }
-    else if (event.key === "Tab") { close(); return; }
+    else if (event.key === "Escape") { event.preventDefault(); dismiss();
+
+ return; }
+    else if (event.key === "Tab") { close();
+
+ return; }
     else if (event.key.length === 1 && event.key !== " " && !event.ctrlKey && !event.metaKey && !event.altKey) {
       const previous = Date.now() - typeahead.current.at < 700 ? typeahead.current.text : "";
       const text = previous === event.key ? event.key : previous + event.key;
       typeahead.current = { text, at: Date.now() };
       next = matchChoice(items, text, current);
     }
+
     if (next >= 0) { event.preventDefault(); focusItem(next); }
   };
+
   return <span ref={containerRef} className={`fs-menu-trigger-wrap${className ? ` ${className}` : ""}`}>
     <button type="button" ref={anchorRef} className={children === "⋯" ? "fs-btn fs-btn--ghost fs-btn--icon fs-menu-trigger" : "fs-btn fs-btn--ghost fs-menu-trigger fs-menu-trigger--text"} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} aria-controls={listId} disabled={disabled}
       onClick={() => { if (open) dismiss(); else showAt(boundaryChoice(items)); }}

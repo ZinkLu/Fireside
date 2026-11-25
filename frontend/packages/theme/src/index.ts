@@ -67,6 +67,7 @@ function rgbOf(hex: string): [number, number, number] {
 
 function toHex(r: number, g: number, b: number): string {
   const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+
   return `#${clamp(r)}${clamp(g)}${clamp(b)}`;
 }
 
@@ -74,6 +75,7 @@ function mixHex(a: string, b: string, ratioB: number): string {
   const [ar, ag, ab] = rgbOf(a);
   const [br, bg, bb] = rgbOf(b);
   const t = Math.max(0, Math.min(1, ratioB));
+
   return toHex(ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t);
 }
 
@@ -81,14 +83,17 @@ function mixHex(a: string, b: string, ratioB: number): string {
 export function relativeLuminance(hex: string): number {
   const [r, g, b] = rgbOf(hex).map((channel) => {
     const c = channel / 255;
+
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   });
+
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
 /** Contrast ratio between two six-digit hex colors. */
 export function contrastRatio(a: string, b: string): number {
   const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
+
   return (hi + 0.05) / (lo + 0.05);
 }
 
@@ -123,6 +128,7 @@ function deriveTintedSurfaces(tintHex: string): CuratedSurfaceRamp {
     chip: "#262626",
     stageGround: "#090909",
   };
+
   const bgSunken = mixHex(neutral.sunken, tintHex, 0.015);
   const bgBase = mixHex(neutral.base, tintHex, 0.024);
   const bgField = mixHex(neutral.field, tintHex, 0.03);
@@ -134,15 +140,20 @@ function deriveTintedSurfaces(tintHex: string): CuratedSurfaceRamp {
   const stageGround = mixHex(neutral.stageGround, tintHex, 0.02);
 
   let text3 = mixHex("#929292", tintHex, 0.06);
+
   for (let step = 0; step < 8 && contrastRatio(text3, bgOverlay) < 4.8; step++) {
     text3 = mixHex(text3, "#ffffff", 0.08);
   }
+
   let lineControl = mixHex("#727272", tintHex, 0.06);
+
   for (let step = 0; step < 8 && contrastRatio(lineControl, bgRaisedHover) < 3.2; step++) {
     lineControl = mixHex(lineControl, "#ffffff", 0.08);
   }
+
   const text = mixHex("#f2f2f2", tintHex, 0.03);
   const text2 = mixHex("#b7b7b7", tintHex, 0.05);
+
   return {
     bgSunken,
     bgBase,
@@ -170,11 +181,13 @@ export function deriveAccentPalette(rawHex: string, baseDark?: string): ModuleTh
   const safeBase = baseDark && HEX6.test(baseDark) ? baseDark.toLowerCase() : surfaces.bgBase;
 
   let accent = raw;
+
   for (let step = 0; step < 8 && relativeLuminance(accent) < 0.24; step++) {
     accent = mixHex(accent, "#ffffff", 0.16);
   }
 
   let accentInk = mixHex(accent, "#fffaf0", 0.16);
+
   for (let step = 0; step < 10 && contrastRatio(accentInk, surfaces.bgOverlay) < 4.7; step++) {
     accentInk = mixHex(accentInk, "#ffffff", 0.14);
   }
@@ -188,6 +201,7 @@ export function deriveAccentPalette(rawHex: string, baseDark?: string): ModuleTh
   const accentLine = `${accent}42`;
   const fire = mixHex(accent, "#ffffff", 0.08);
   let brass = mixHex(accentInk, "#d8c3a5", 0.35);
+
   for (let step = 0; step < 8 && contrastRatio(brass, surfaces.bgOverlay) < 4.7; step++) {
     brass = mixHex(brass, "#ffffff", 0.12);
   }
@@ -385,6 +399,7 @@ export const MODULE_THEME_PRESETS: readonly ModuleThemeSpec[] = [
 
 export function findModuleTheme(id: string | null | undefined): ModuleThemeSpec {
   if (!id) return FIRESIDE_THEME;
+
   return MODULE_THEME_PRESETS.find((preset) => preset.id === id) ?? FIRESIDE_THEME;
 }
 
@@ -428,13 +443,17 @@ const scopedEffects: ThemeVariables = Object.fromEntries(tokens.shadow.tokens
 /** Convert module theme colors to CSS variables for a container or root element. */
 export function moduleThemeVariables(theme: ModuleThemeSpec): ThemeVariables {
   const vars: ThemeVariables = { ...scopedEffects };
+
   for (const [field, cssVar] of COLOR_VAR_MAP) {
     const value = theme.colors[field];
+
     if (typeof value === "string" && isValidHex(value)) {
       vars[cssVar] = value;
     }
   }
+
   if (vars["--accent-line"]) vars["--selection"] = vars["--accent-line"];
+
   return vars;
 }
 
@@ -453,11 +472,14 @@ const appliedByElement = new WeakMap<HTMLElement, AppliedState>();
 /** Apply CSS variables to a container. Idempotent cleanup supports nested scopes and out-of-order unmounting. */
 export function applyVariables(element: HTMLElement, variables: ThemeVariables): () => void {
   let state = appliedByElement.get(element);
+
   if (!state) {
     state = { original: new Map(), layers: [] };
     appliedByElement.set(element, state);
   }
+
   const layer: AppliedLayer = { id: Symbol("fireside-theme"), variables };
+
   for (const [key, value] of Object.entries(variables)) {
     if (!state.original.has(key)) {
       state.original.set(key, {
@@ -465,25 +487,33 @@ export function applyVariables(element: HTMLElement, variables: ThemeVariables):
         priority: element.style.getPropertyPriority(key),
       });
     }
+
     element.style.setProperty(key, value);
   }
+
   state.layers.push(layer);
 
   return () => {
     const current = appliedByElement.get(element);
+
     if (!current) return;
     const idx = current.layers.findIndex((item) => item.id === layer.id);
+
     if (idx < 0) return;
     current.layers.splice(idx, 1);
+
     for (const [key, orig] of current.original) {
       let nextValue: string | undefined;
+
       for (let i = current.layers.length - 1; i >= 0; i--) {
         const layerVars = current.layers[i].variables;
+
         if (key in layerVars) {
           nextValue = layerVars[key as `--${string}`];
           break;
         }
       }
+
       if (nextValue !== undefined) {
         element.style.setProperty(key, nextValue);
       } else if (orig.value) {
@@ -492,6 +522,7 @@ export function applyVariables(element: HTMLElement, variables: ThemeVariables):
         element.style.removeProperty(key);
       }
     }
+
     if (current.layers.length === 0) {
       appliedByElement.delete(element);
     }

@@ -12,6 +12,7 @@ test("replacement targets the selected occurrence and rejects any changed source
 
 test("UTF-16 selection preserves full emoji and rejects split or empty ranges", () => {
   assert.deepEqual(captureTextSelection("A🌙B", 1, 3), { text: "A🌙B", start: 1, end: 3 });
+
   for (const [start, end] of [[1, 2], [2, 3], [-1, 2], [2, 2], [0, 5]]) assert.equal(captureTextSelection("A🌙B", start, end), null);
   assert.equal(captureTextSelection(" \n ", 0, 3), null);
 });

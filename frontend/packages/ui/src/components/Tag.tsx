@@ -14,5 +14,6 @@ const TONE_CLASS: Readonly<Record<string, string>> = {
 
 export function Tag({ children, tone = "muted" }: TagProps) {
   const extra = TONE_CLASS[tone];
+
   return <span className={extra ? `fs-tag ${extra}` : "fs-tag"}>{children}</span>;
 }

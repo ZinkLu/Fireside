@@ -24,8 +24,10 @@ type Section = GlobalSettingsKey;
 interface PreferencesDraft extends Omit<Preferences, "fx_rate" | "theme"> {
   fxRate: string;
 }
+
 const prefsDraft = (prefs: Preferences): PreferencesDraft => {
   const { fx_rate, ...rest } = prefs;
+
   return {
     display_name: rest.display_name,
     avatar_ref: rest.avatar_ref,
@@ -34,17 +36,21 @@ const prefsDraft = (prefs: Preferences): PreferencesDraft => {
     fxRate: String(fx_rate),
   };
 };
+
 const validRate = (v: string) => v.trim() !== "" && Number.isFinite(Number(v)) && Number(v) > 0;
 
 function PreferencesForm({ prefs }: { prefs: Preferences }) {
   const c = useClient();
   const source = useMemo(() => prefsDraft(prefs), [prefs]);
+
   const auto = useAutoSave(source, ({ fxRate, ...rest }: PreferencesDraft) => c.PUT("/settings/preferences", { body: { ...rest, theme: "dark", fx_rate: Number(fxRate) } }), {
     invalidate: [qk.settings("preferences"), qk.me()],
     valid: (d) => validRate(d.fxRate),
   });
+
   const p = auto.value;
   const upload = useAction((file: File) => c.upload<{ id: string }>("/media", file, { title: "个人头像" }), { onSuccess: (asset) => { auto.commit({ ...p, avatar_ref: asset.id }); } });
+
   return <section className="panel" onBlur={auto.flush}>
     <div className="section-heading"><h2>{GLOBAL_SETTINGS_SECTIONS.appearance.label}</h2><SaveStatus state={upload.isPending ? "saving" : auto.state} /></div>
     <div className="form-grid">
@@ -62,6 +68,7 @@ function PreferencesForm({ prefs }: { prefs: Preferences }) {
 
 function AppearanceSection() {
   const q = usePreferences();
+
   return <QueryState q={q}>{(prefs) => <PreferencesForm prefs={prefs} />}</QueryState>;
 }
 
@@ -79,6 +86,7 @@ function UsageSection() {
   const [period, setPeriod] = useState("month");
   const q = useGlobalUsage(period);
   const { money, usageCost } = useMoney();
+
   return <section className="panel"><div className="section-heading"><div><h2>{GLOBAL_SETTINGS_SECTIONS.usage.label}</h2></div><Select aria-label="用量统计时段" value={period} options={[{ value: "month", label: "本月" }, { value: "week", label: "最近七天" }, { value: "all", label: "全部时间" }]} onChange={setPeriod} /></div><QueryState q={q}>{(usage) => <><dl className="summary-list"><div><dt>累计花费</dt><dd>{usageCost(usage)}{usage.cost_unknown ? <small> · 部分服务价格未知</small> : null}</dd></div><div><dt>服务调用</dt><dd>{usage.calls.toLocaleString()} 次</dd></div><div><dt>文本用量</dt><dd>{(usage.tokens_in + usage.tokens_out).toLocaleString()} 词元</dd></div></dl><h3>按用途</h3><Table rows={usage.by_purpose ?? []} rowKey={(row) => row.purpose} empty="暂无调用记录。" columns={[{ key: "purpose", header: "用途", render: (row) => USAGE_PURPOSE_LABELS[row.purpose] ?? row.purpose }, { key: "calls", header: "调用次数", render: (row) => row.calls }, { key: "cost", header: usage.cost_unknown ? "已知费用" : "花费", render: (row) => money(row.cost_usd_micros) }]} /></>}</QueryState></section>;
 }
 
@@ -89,6 +97,7 @@ function DataSection() {
   const [gc, setGc] = useState<{ orphans: number; freed_bytes: number } | null>(null);
   const dry = useAction(() => c.POST<{ scanned: number; orphans: number; freed_bytes: number }>("/media/gc", { body: { dry_run: true } }), { onSuccess: setGc });
   const run = useAction(() => c.POST("/media/gc", { body: { dry_run: false } }), { onSuccess: () => { setGc(null); }, successText: "已清理" });
+
   return <section className="panel">
     <h2>{GLOBAL_SETTINGS_SECTIONS.data.label}</h2>
     <div className="toolbar"><Button loading={doctor.isFetching} onClick={() => { if (check) void doctor.refetch(); else setCheck(true); }}>检查数据状态</Button><Button loading={dry.isPending} onClick={() => { dry.mutate(); }}>查找未使用的素材</Button></div>
@@ -98,6 +107,7 @@ function DataSection() {
 }
 
 const SECTION_ITEMS = sectionItems(GLOBAL_SETTINGS_SECTIONS);
+
 /** Type checking requires content for every registered section. */
 const SECTION_VIEWS: Record<Section, () => ReactNode> = {
   services: ServicesSection, models: ModelsSection, catalog: ModelCatalogPanel, agents: AgentsSection,
@@ -108,5 +118,6 @@ export function GlobalSettingsPage() {
   const [params, setParams] = useSearchParams();
   const section = SECTION_ITEMS.find((s) => s.key === params.get("section"))?.key ?? "services";
   const SectionView = SECTION_VIEWS[section];
+
   return <main className="page global-settings-page"><header className="page-header"><div><h1>{APP_MODULES.settings.label}</h1></div></header><div className="settings-layout"><SectionNav label="设置分区" items={SECTION_ITEMS} value={section} onChange={(key) => { setParams({ section: key }); }} /><div className="settings-content"><MotionReveal key={section} variant="fade"><SectionView /></MotionReveal></div></div></main>;
 }

@@ -25,6 +25,7 @@ function prefersReducedMotion(): boolean {
 /** Persists a pure-CSS concentric circular curtain wipe across route changes from Lobby to Table. */
 export function LaunchTransitionProvider({ children }: { children: ReactNode }) {
   const [transition, setTransition] = useState<ActiveTransition | null>(null);
+
   const stateRef = useRef<{
     active: boolean;
     expanded: boolean;
@@ -39,17 +40,21 @@ export function LaunchTransitionProvider({ children }: { children: ReactNode }) 
 
   const finishAndReveal = useCallback((onNavigate: () => void) => {
     onNavigate();
+
     // Wait briefly behind the solid obsidian cover so the incoming Table route finishes mounting before the concentric reveal begins.
     const settleTimer = window.setTimeout(() => {
       setTransition((current) => (current ? { ...current, phase: "revealing" } : null));
+
       const clearTimer = window.setTimeout(() => {
         stateRef.current.active = false;
         stateRef.current.expanded = false;
         stateRef.current.pendingNav = null;
         setTransition(null);
       }, REVEAL_MS);
+
       stateRef.current.timers.push(clearTimer);
     }, SETTLE_AFTER_NAV_MS);
+
     stateRef.current.timers.push(settleTimer);
   }, []);
 
@@ -63,18 +68,22 @@ export function LaunchTransitionProvider({ children }: { children: ReactNode }) 
 
   const begin = useCallback((origin?: LaunchOrigin, theme?: ModuleThemeSpec) => {
     clearTimers();
+
     if (prefersReducedMotion()) {
       stateRef.current.active = false;
       stateRef.current.expanded = false;
       stateRef.current.pendingNav = null;
       setTransition(null);
+
       return;
     }
+
     const resolvedOrigin: LaunchOrigin = origin ?? {
       x: window.innerWidth / 2,
       y: window.innerHeight / 2,
       size: 30,
     };
+
     stateRef.current.active = true;
     stateRef.current.expanded = false;
     stateRef.current.pendingNav = null;
@@ -83,6 +92,7 @@ export function LaunchTransitionProvider({ children }: { children: ReactNode }) 
     const expandTimer = window.setTimeout(() => {
       stateRef.current.expanded = true;
       const queued = stateRef.current.pendingNav;
+
       if (queued) {
         stateRef.current.pendingNav = null;
         finishAndReveal(queued);
@@ -90,18 +100,23 @@ export function LaunchTransitionProvider({ children }: { children: ReactNode }) 
         setTransition((current) => (current ? { ...current, phase: "holding" } : null));
       }
     }, EXPAND_MS);
+
     stateRef.current.timers.push(expandTimer);
   }, [clearTimers, finishAndReveal]);
 
   const complete = useCallback((onNavigate: () => void) => {
     if (!stateRef.current.active) {
       onNavigate();
+
       return;
     }
+
     if (!stateRef.current.expanded) {
       stateRef.current.pendingNav = onNavigate;
+
       return;
     }
+
     finishAndReveal(onNavigate);
   }, [finishAndReveal]);
 
@@ -109,10 +124,12 @@ export function LaunchTransitionProvider({ children }: { children: ReactNode }) 
 
   const value = useMemo<LaunchTransitionApi>(() => ({ begin, complete, cancel }), [begin, complete, cancel]);
   const revealing = transition?.phase === "revealing";
+
   const revealStyle = useMemo(
     () => (revealing ? launchTransitionVars(transition.origin) : undefined),
     [revealing, transition],
   );
+
   const backdrop = revealing ? (
     transition.theme ? (
       <ThemeScope theme={transition.theme}>

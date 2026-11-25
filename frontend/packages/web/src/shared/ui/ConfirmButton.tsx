@@ -12,6 +12,7 @@ interface ConfirmButtonProps extends Omit<ButtonProps, "onClick"> {
 /** A consistent keyboard-accessible confirmation for changes that replace existing work. */
 export function ConfirmButton({ confirmation, onConfirm, confirmedLabel = "确认继续", danger = false, children, ...props }: ConfirmButtonProps) {
   const [open, setOpen] = useState(false);
+
   return <>
     <Button {...props} onClick={() => { setOpen(true); }}>{children}</Button>
     <Dialog open={open} onClose={() => { setOpen(false); }} title={children} footer={<>

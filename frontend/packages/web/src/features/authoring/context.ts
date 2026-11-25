@@ -34,6 +34,7 @@ const NOOP_HOST: AuthoringHostBridge = {
   setHostState: () => undefined,
   setEditorContext: () => undefined,
 };
+
 export const AuthoringHostContext = createContext<AuthoringHostBridge>(NOOP_HOST);
 export const useAuthoringHost = () => useContext(AuthoringHostContext);
 
@@ -66,9 +67,13 @@ export interface AuthoringWorkspace {
   showPage: () => void;
   showDrawer: () => void;
 }
+
 export const AuthoringWorkspaceContext = createContext<AuthoringWorkspace | null>(null);
+
 export function useAuthoringWorkspace() {
   const workspace = useContext(AuthoringWorkspaceContext);
+
   if (!workspace) throw new Error("AuthoringWorkspace must be used within AuthoringProvider");
+
   return workspace;
 }

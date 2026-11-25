@@ -11,6 +11,7 @@ export interface StreamingTextProps extends StreamingRevealOptions {
 export function StreamingText({ text, live = false, from, onProgress }: StreamingTextProps) {
   const { shown } = useStreamingReveal(text, { from, onProgress });
   const writing = live || shown < text.length;
+
   return (
     <span className={`fs-stream${writing ? " is-writing" : ""}`}>
       {text.slice(0, shown)}

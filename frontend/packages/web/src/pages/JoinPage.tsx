@@ -14,6 +14,7 @@ export function JoinPage() {
   const client = useClient();
   const nav = useNavigate();
   const [name, setName] = useState("");
+
   const claim = useAction(() => client.POST<ClaimOut>(`/invites/${token}/claim`, { body: { display_name: name.trim() } }), {
     onSuccess: (claimed) => {
       saveGuestSession({ token: claimed.token, principalId: claimed.principal.id, gameId: claimed.game_id, seatId: claimed.seat_id, displayName: name.trim() });
@@ -21,12 +22,16 @@ export function JoinPage() {
     },
     onError: () => true,
   });
+
   const invalid = isApiError(claim.error) && claim.error.code === "E_NOT_FOUND";
+
   return (
     <main className="join-page">
       <MotionReveal variant="dramatic" className="join-shell">
         <MotionCard interactive={false} className="join-card-surface">
-          <form className="join-card" onSubmit={(event) => { event.preventDefault(); if (name.trim()) claim.mutate(); }}>
+          <form className="join-card" onSubmit={(event) => { event.preventDefault();
+
+ if (name.trim()) claim.mutate(); }}>
             <span className="brand-mark" aria-hidden="true"><Icon name="flame" size={28} /></span>
             <h1>加入对局</h1>
             <Field label="你的名字">

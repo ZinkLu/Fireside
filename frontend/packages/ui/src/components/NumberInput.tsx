@@ -15,9 +15,12 @@ export function NumberInput({ value, onChange, className = "", disabled, readOnl
   const lower = min === undefined ? -Infinity : Number(min);
   const upper = max === undefined ? Infinity : Number(max);
   const number = value === "" ? NaN : Number(value);
+
   const change = (direction: number) => {
     const element = input.current;
+
     if (!element) return;
+
     if (step === "any") {
       const next = Math.min(upper, Math.max(lower, (Number.isFinite(number) ? number : 0) + direction));
       onChange(String(Number(next.toFixed(10))));
@@ -27,6 +30,7 @@ export function NumberInput({ value, onChange, className = "", disabled, readOnl
       onChange(element.value);
     }
   };
+
   return <span className={`fs-number-input ${className}`}>
     <input {...props} {...aria} ref={input} type="number" inputMode="decimal" value={value} disabled={disabled} readOnly={readOnly} min={min} max={max} step={step} className="fs-input fs-input--mono" onChange={(event) => { onChange(event.target.value); }} />
     {/* Pointer helpers only: the spinbutton steps with arrow keys, and hidden buttons stay out of the Field label's name. */}

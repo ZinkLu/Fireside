@@ -20,7 +20,9 @@ export function DieCanvas({ sides, value, rolling = false, replayKey, size, clas
   useEffect(() => {
     if (ref.current) return drawDie(ref.current, sides, value, rolling, undefined, inspectable);
   }, [sides, value, rolling, replayKey, inspectable]);
+
   if (!Number.isInteger(value) || value < 1 || value > sides) return <span className={className}>{value}</span>;
+
   return (
     <canvas
       ref={ref}

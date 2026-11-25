@@ -17,6 +17,7 @@ export function HomePage() {
   const client = useClient();
   const [search, setSearch] = useState("");
   const [deleting, setDeleting] = useState<GameSummary | null>(null);
+
   const remove = useAction((game: GameSummary) => client.DELETE(`/games/${game.id}`), {
     invalidate: [qk.playLibrary()],
     successText: "这一局已删除",
@@ -49,13 +50,17 @@ export function HomePage() {
           const others = current ? data.games.filter((g) => g.id !== current.id) : data.games;
           const availableSamples = data.samples.filter((s) => !s.module_version_id);
           const adventureCount = data.modules.length + availableSamples.length;
+
           const shownModules = query
             ? data.modules.filter((m) => `${m.title} ${m.seed}`.toLocaleLowerCase().includes(query))
             : data.modules;
+
           const shownSamples = query
             ? availableSamples.filter((s) => `${s.title} ${s.description} ${s.name}`.toLocaleLowerCase().includes(query))
             : availableSamples;
+
           const shownCount = shownModules.length + shownSamples.length;
+
           return (
             <>
               <PageHeader

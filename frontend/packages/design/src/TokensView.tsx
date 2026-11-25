@@ -38,14 +38,18 @@ type MotionLabStyle = CSSProperties & {
 
 function parseCubicBezier(value: string): readonly [number, number, number, number] | null {
   const match = /cubic-bezier\(\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)\s*\)/.exec(value);
+
   if (!match) return null;
   const nums = [Number(match[1]), Number(match[2]), Number(match[3]), Number(match[4])] as const;
+
   if (nums.some((n) => Number.isNaN(n))) return null;
+
   return nums;
 }
 
 function EasingSparkline({ value }: { readonly value: string }) {
   const pts = parseCubicBezier(value);
+
   if (!pts) return null;
   const [x1, y1, x2, y2] = pts;
   const x0 = 4;
@@ -100,19 +104,24 @@ const COLOR_SECTIONS: readonly { readonly title: string; readonly match: (name: 
 const SURFACE_NAMES: Record<string, string> = {
   "bg-base": "画布", "bg-panel": "托盘", "bg-raised": "卡片", "bg-overlay": "浮层",
 };
+
 const THEME_ACCENT_NAMES: Record<string, string> = {
   accent: "主操作", fire: "氛围光", brass: "细节色",
 };
+
 const PRESET_BAR_TOKENS = ["bg-base", "bg-panel", "bg-raised", "bg-overlay", "accent", "fire", "brass"] as const;
+
 const CONTRAST_BACKGROUNDS: Record<string, string> = {
   text: "bg-raised", "text-2": "bg-raised", "text-3": "bg-raised", "accent-ink": "bg-raised", brass: "bg-raised",
   "on-accent": "accent", "on-inverse": "bg-inverse", "line-control": "bg-raised",
   success: "success-soft", warning: "warning-soft", danger: "danger-soft", private: "private-soft",
   "paper-ink": "paper", "paper-dim": "paper",
 };
+
 const SPACING_ROLES: Record<string, string> = {
   "space-1": "图文", "space-2": "同行", "space-3": "字段", "space-4": "卡片", "space-6": "分组", "space-8": "章节",
 };
+
 const CORNER_ROLES: Record<string, string> = {
   "radius-xs": "小标记", "radius-sm": "控件", "radius-md": "卡片", "radius-lg": "弹层",
 };
@@ -141,9 +150,11 @@ export function TokensView({
 
   useEffect(() => {
     if (!motionLoop || !canAnimate) return;
+
     const id = window.setInterval(() => {
       setMotionRunKey((k) => k + 1);
     }, durationMs + 950);
+
     return () => {
       window.clearInterval(id);
     };
@@ -153,6 +164,7 @@ export function TokensView({
     if (reducedMotion && !forceMotion) {
       setForceMotion(true);
     }
+
     setMotionRunKey((k) => k + 1);
   };
 
@@ -160,6 +172,7 @@ export function TokensView({
     if (reducedMotion && !forceMotion) {
       setForceMotion(true);
     }
+
     setStaggerKey((k) => k + 1);
   };
 
@@ -227,6 +240,7 @@ export function TokensView({
         <div className="wb-preset-switcher" role="group" aria-label="切换预设主题预览">
           {MODULE_THEME_PRESETS.map((preset) => {
             const active = preset.id === theme.id;
+
             return (
               <ThemeScope key={preset.id} theme={preset}>
                 <button
@@ -292,6 +306,7 @@ export function TokensView({
               {COLOR_TOKENS.filter(({ name }) => section.match(name)).map((token) => {
                 const hex = colors[token.name];
                 const backdrop = CONTRAST_BACKGROUNDS[token.name];
+
                 return (
                   <div key={token.name} className="wb-token-card">
                     <div className="wb-token-preview" style={{ background: `var(--${token.name})` }} />

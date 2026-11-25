@@ -12,6 +12,7 @@ test("merging keeps one event per sequence number, in order, whatever order fram
 
 test("whispers and reveals stay out of the public narrative", () => {
   for (const kind of ["whisper", "reveal"]) assert.equal(isPrivateEvent({ kind }), true);
+
   for (const kind of ["narration", "speech", "action", "roll", "state", "scene", "system"]) assert.equal(isPrivateEvent({ kind }), false);
 });
 

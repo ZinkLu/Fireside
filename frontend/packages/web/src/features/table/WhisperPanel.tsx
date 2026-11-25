@@ -11,6 +11,7 @@ import { QueryState } from "../../shared/ui/QueryState";
 
 function Thread({ messages, mine }: { messages: readonly GameEvent[]; mine: (event: GameEvent) => boolean }) {
   if (!messages.length) return <p className="table-empty-hint">暂无私信</p>;
+
   return (
     <ul className="fs-whisper__list">
       {messages.map((event) => (
@@ -34,13 +35,17 @@ function WhisperInput({ game, seatId, placeholder }: { game: GameDetail; seatId?
   const qc = useQueryClient();
   const [text, setText] = useState("");
   const key = useRef(crypto.randomUUID().replaceAll("-", ""));
+
   const send = useAction(() => client.POST(`/games/${game.id}/whispers`, { body: { seat_id: seatId, text: text.trim(), client_key: key.current } }), {
     invalidate: [qk.gamePrivate(game.id)],
     onSuccess: () => { setText(""); key.current = crypto.randomUUID().replaceAll("-", ""); void qc.invalidateQueries({ queryKey: qk.game(game.id) }); },
     onError: () => true,
   });
+
   return (
-    <form className="fs-whisper__input" onSubmit={(event) => { event.preventDefault(); if (text.trim()) send.mutate(); }}>
+    <form className="fs-whisper__input" onSubmit={(event) => { event.preventDefault();
+
+ if (text.trim()) send.mutate(); }}>
       {send.error ? <Banner tone="danger">{errorText(send.error)}</Banner> : null}
       <TextArea aria-label="私信内容" rows={2} value={text} onChange={setText} maxLength={2000} placeholder={placeholder} />
       <Button variant="primary" size="sm" type="submit" disabled={!text.trim()} loading={send.isPending}>发送</Button>
@@ -51,6 +56,7 @@ function WhisperInput({ game, seatId, placeholder }: { game: GameDetail; seatId?
 export function PlayerWhispers({ game }: { game: GameDetail }) {
   const events = useGamePrivate(game.id, gameViewKey(game));
   const live = game.status === "active";
+
   return (
     <div className="fs-whisper">
       <QueryState q={events}>{(items) => <Thread messages={items} mine={(event) => event.author_seat_id === game.my_seat_id} />}</QueryState>
@@ -66,6 +72,7 @@ export function GmWhispers({ game, seats }: { game: GameDetail; seats: readonly 
   const seatId = chosen || (threads.find((thread) => thread.awaiting_gm)?.seat_id ?? threads.at(0)?.seat_id ?? others.at(0)?.seat_id ?? "");
   const thread = threads.find((item) => item.seat_id === seatId);
   const label = (seat: SeatDetail) => `${seat.name}${threads.find((item) => item.seat_id === seat.seat_id)?.awaiting_gm ? " · 等回复" : ""}`;
+
   return (
     <div className="fs-whisper">
       <div className="fs-whisper__head"><Icon name="mail" size={16} />私信</div>

@@ -15,12 +15,14 @@ export function DiscussionPanel({ game }: { game: GameDetail }) {
   const client = useClient();
   const key = useRef(crypto.randomUUID());
   const [message, setMessage] = useState("");
+
   const send = useAction(() => client.POST(`/games/${game.id}/posts`, {
     body: { kind: "ooc", speech: message.trim(), client_key: key.current },
   }), {
     invalidate: [qk.gameOoc(game.id)],
     onSuccess: () => { setMessage(""); key.current = crypto.randomUUID(); },
   });
+
   return (
     <section className="fs-whisper" aria-label="场外讨论">
       <QueryState q={messages}>
@@ -40,7 +42,9 @@ export function DiscussionPanel({ game }: { game: GameDetail }) {
         )}
       </QueryState>
       {game.status === "active" && (
-        <form className="fs-whisper__input" onSubmit={(event) => { event.preventDefault(); if (message.trim()) send.mutate(); }}>
+        <form className="fs-whisper__input" onSubmit={(event) => { event.preventDefault();
+
+ if (message.trim()) send.mutate(); }}>
           <TextArea rows={2} aria-label="场外消息" placeholder="说点场外话…" value={message} onChange={setMessage} />
           <Button variant="primary" size="sm" type="submit" loading={send.isPending} disabled={!message.trim()}>发送</Button>
         </form>
@@ -55,12 +59,15 @@ export function NotePanel({ game, seat }: { game: GameDetail; seat?: SeatDetail 
   const gm = game.seats.find((s) => s.role === "gm");
   const id = seat?.seat_id ?? (game.gm ? gm?.id : undefined);
   const note = seat?.note ?? game.gm?.notes ?? "";
+
   const save = useAction(() => client.PUT(`/games/${game.id}/seats/${id ?? ""}/note`, { body: { markdown: draft } }), {
     invalidate: [qk.game(game.id)],
     onSuccess: () => { setDraft(null); },
   });
+
   if (!id) return null;
   const canEdit = game.my_seat_id === id && game.status === "active";
+
   return (
     <PanelSection
       title={id === gm?.id ? "主持记录" : "自由笔记本"}

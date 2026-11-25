@@ -10,6 +10,7 @@ export function AgentOrb() {
   const dismiss = useAuthoringDismiss();
   const { open } = useAuthoringWorkspace();
   const { label, icon } = APP_MODULES.assistant;
+
   return <Button
     variant="ghost"
     className="fs-nav__item fs-nav__assistant"

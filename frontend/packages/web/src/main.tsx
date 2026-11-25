@@ -8,6 +8,7 @@ import "./app/hearth.css";
 import { App } from "./app/App";
 
 const rootEl = document.getElementById("root");
+
 if (!rootEl) throw new Error("missing #root element");
 
 createRoot(rootEl).render(

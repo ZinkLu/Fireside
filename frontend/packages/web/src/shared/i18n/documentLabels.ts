@@ -25,6 +25,7 @@ const labels: Record<string, string> = {
   prerequisite: "先决条件", repeatable: "可重复选择", primary_ability: "主要属性", hit_die: "生命骰",
   ability_scores: "可提升属性", feat: "专长", hazard_type: "危害类别与等级", trigger: "触发条件",
 };
+
 export function documentLabel(value: string) {
   return labels[value] ?? value;
 }

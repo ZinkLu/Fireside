@@ -36,8 +36,11 @@ interface Props {
 
 function attribute(value: string, kind?: string): unknown {
   if (kind === "number" && value.trim() && Number.isFinite(Number(value))) return Number(value);
+
   if (kind === "boolean") return value === "true";
+
   if (kind === "text" || kind === "select") return value;
+
   try { return JSON.parse(value) as unknown; } catch { return value; }
 }
 
@@ -89,20 +92,26 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
   const commitAliases = (next: readonly string[]) => {
     editor.change({ aliases: next.join(", ") });
   };
+
   const submitAliasDraft = () => {
     const incoming = aliasDraft.split(/[,，、]/).map(item => item.trim()).filter(Boolean);
+
     if (incoming.length > 0) {
       const seen = new Set(aliases.map(item => item.toLocaleLowerCase()));
       const merged = [...aliases];
+
       for (const item of incoming) {
         const norm = item.toLocaleLowerCase();
+
         if (!seen.has(norm)) {
           seen.add(norm);
           merged.push(item);
         }
       }
+
       commitAliases(merged);
     }
+
     setAliasDraft("");
     setAddingAlias(false);
   };
@@ -111,10 +120,13 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
     const attributes = Object.fromEntries(rows.map(({key, value}) => {
       const previous = fields.attributes[rename?.to === key ? rename.from : key];
       const property = type?.properties.find(p => p.key === key || p.aliases.includes(key));
+
       return [key, previous !== undefined && formatAttrValue(previous) === value ? previous : attribute(value, property?.kind)];
     }));
+
     editor.change({attributes});
   };
+
   const exportMarkdown = () => {
     const text = exportEntryMarkdown({...fields, body_markdown: loroToMarkdown(sync.doc)});
     const url = URL.createObjectURL(new Blob([text], {type: "text/markdown;charset=utf-8"}));
@@ -126,6 +138,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
   return <article className="ed-doc" onKeyDown={event => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
       event.preventDefault();
+
       if (editor.dirty && !editor.busy && !editor.changedExternally && fields.name.trim()) editor.save.mutate();
     }
   }}>
@@ -253,6 +266,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
               onBlur={submitAliasDraft}
               onKeyDown={event => {
                 if (event.nativeEvent.isComposing) return;
+
                 if (event.key === "Enter" || event.key === "," || event.key === "，" || event.key === "、") {
                   event.preventDefault();
                   submitAliasDraft();
@@ -323,6 +337,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
           onCreateEntry: async (name, doc_type) => {
             const doc = await client.POST<Entity>(`/worlds/${entity.container_id}/entities`, {body: {name, doc_type}});
             await qc.invalidateQueries({queryKey: ["entities", entity.container_id]});
+
             return {id: doc.id, label: doc.name};
           },
           onAskSelection: selectedText => { ask({surface: "drawer", worldId: entity.container_id, moduleId, entityId: entity.id, selectedText,
@@ -350,12 +365,14 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
     {pickProperty && resolveMention ? (
       <DocumentPropertyPicker property={pickProperty} mentions={mentions} resolve={async id => {
         const resolved = await resolveMention(id);
+
         return typeof resolved === "string" ? resolved : resolved?.label ?? null;
       }}
         onClose={() => { setPickProperty(null); }} onChoose={name => {
           const previous = editor.draft.attributes[pickProperty];
           const values: unknown[] = Array.isArray(previous) ? previous : previous ? [previous] : [];
           const link = `[[${name}]]`;
+
           if (!values.includes(link)) editor.change({attributes: {...editor.draft.attributes, [pickProperty]: [...values, link]}});
           setPickProperty(null);
         }} />

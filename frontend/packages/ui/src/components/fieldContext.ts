@@ -18,5 +18,6 @@ export const FieldContext = createContext<FieldAria>({ invalid: false });
 export function useFieldAria(describedBy?: string, invalid?: AriaInvalid): { "aria-describedby"?: string; "aria-invalid"?: AriaInvalid } {
   const field = useContext(FieldContext);
   const ids = [describedBy, field.describedBy].filter((id) => id !== undefined && id !== "").join(" ");
+
   return { "aria-describedby": ids || undefined, "aria-invalid": field.invalid ? true : invalid };
 }
