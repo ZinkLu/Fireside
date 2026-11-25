@@ -18,6 +18,9 @@ export type SeatId = string;
 
 export type MediaId = string;
 
+/** HTTP header map for a single request; fetch normalizes header names. */
+export type HeaderMap = Record<string, string>;
+
 // Worlds and documents
 export type WorldSource = Schemas["WorldSource"];
 

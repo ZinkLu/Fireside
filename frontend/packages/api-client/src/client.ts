@@ -1,5 +1,6 @@
 import { ApiError, errorFromResponse } from "./errors";
 import { createTypedClient } from "./typedClient";
+import type { HeaderMap } from "./types";
 
 export type QueryValue = string | number | boolean | null | undefined;
 
@@ -76,7 +77,7 @@ export function createClient(opts: ClientOptions = {}): FiresideClient {
 
     init.signal?.addEventListener("abort", onAbort);
 
-    const headers: Record<string, string> = {
+    const headers: HeaderMap = {
       Accept: "application/json, application/problem+json",
       ...authHeaders(),
       ...init.headers,
@@ -105,12 +106,23 @@ export function createClient(opts: ClientOptions = {}): FiresideClient {
   async function json<T>(res: Response): Promise<T> {
     if (!res.ok) throw await errorFromResponse(res);
 
-    if (res.status === 204) return undefined as T;
+    if (res.status === 204) {
+      // SAFETY: A 204 carries no body; call sites for endpoints that answer 204 instantiate T
+      // with a generated response type that admits an absent body, so undefined is that value.
+      return undefined as T;
+    }
+
     const text = await res.text();
 
-    if (!text) return undefined as T;
+    if (!text) {
+      // SAFETY: An empty body is the server's "no content" representation for endpoints whose
+      // generated response type admits an absent body, the same contract as the 204 case above.
+      return undefined as T;
+    }
 
     try {
+      // SAFETY: json<T> is this package's HTTP decoding boundary; every call site fixes T with
+      // the generated response schema for its path, and text is that schema's JSON payload.
       return JSON.parse(text) as T;
     } catch {
       throw new ApiError({ code: "C_PARSE", status: res.status });

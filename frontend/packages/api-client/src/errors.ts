@@ -41,13 +41,22 @@ export class ApiError extends Error {
 
 export const isApiError = (e: unknown): e is ApiError => e instanceof ApiError;
 
+/** RFC 7807 problem details carried by unsuccessful JSON responses. */
+interface ProblemBody {
+  code?: string;
+  detail?: string;
+  errors?: FieldError[];
+}
+
 /** Decode the problem details from an unsuccessful HTTP response. */
 export async function errorFromResponse(res: Response): Promise<ApiError> {
   const type = res.headers.get("content-type") ?? "";
 
   if (type.includes("json")) {
     try {
-      const body = (await res.json()) as { code?: string; detail?: string; errors?: FieldError[] };
+      // SAFETY: The response advertises JSON (content-type checked above) and the server's error
+      // contract is RFC 7807 problem details; absent fields fall back to the defaults below.
+      const body = (await res.json()) as ProblemBody;
 
       return new ApiError({
         code: body.code ?? (res.status === 401 ? "E_AUTH_REQUIRED" : "E_INTERNAL"),

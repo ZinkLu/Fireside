@@ -3,6 +3,7 @@
 // The server requests a resync when its replay buffer cannot cover the gap.
 import { ApiError } from "./errors";
 import type { components } from "./generated";
+import type { JsonObject } from "./json";
 import type { GameFrame, GameId, WorldFrame, WorldId } from "./types";
 
 type Schemas = components["schemas"];
@@ -27,7 +28,7 @@ export interface StateInfo { attempt: number; gapMs?: number; error?: ApiError }
 export interface RealtimeDelivery {
   type: string;
   id?: string;
-  data: Record<string, unknown>;
+  data: JsonObject;
 }
 
 export interface Subscription {
@@ -57,7 +58,12 @@ export interface RealtimeOptions {
   WebSocket?: new (url: string) => WebSocket;
 }
 
-const FATAL_CLOSE: Record<number, string> = { 4400: "E_VALIDATION", 4401: "E_AUTH_REQUIRED", 4403: "E_VISIBILITY_DENIED" };
+/** Fatal WebSocket close codes whose ApiError code the backend contract fixes. */
+const FATAL_CLOSE = new Map<number, string>([
+  [4400, "E_VALIDATION"],
+  [4401, "E_AUTH_REQUIRED"],
+  [4403, "E_VISIBILITY_DENIED"],
+]);
 
 /** Resolve the WebSocket endpoint against the current page. */
 export function realtimeUrl(baseUrl: string, pageUrl: string): string {
@@ -84,7 +90,7 @@ interface PendingReply {
   reject: (error: ApiError) => void;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
+const isRecord = (value: unknown): value is JsonObject => value !== null && typeof value === "object" && !Array.isArray(value);
 
 export function createRealtime(opts: RealtimeOptions): Realtime {
   const Socket = opts.WebSocket ?? WebSocket;
@@ -155,17 +161,22 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
     retryTimer = setTimeout(() => { retryTimer = undefined; connect(); }, base * (0.8 + Math.random() * 0.4));
   };
 
-  const onMessage = (raw: unknown) => {
+  // The server sends text frames only; every frame is one serialized RealtimeServerMessage.
+  const onMessage = (raw: string) => {
     lastDataAt = Date.now();
     let message: unknown;
 
     try {
-      message = JSON.parse(String(raw));
+      message = JSON.parse(raw);
     } catch {
       return;
     }
 
     if (!isRecord(message)) return;
+
+    // SAFETY: isRecord verified the decoded frame is a JSON object; this socket only carries
+    // RealtimeServerMessage frames serialized by the server (backend realtime schema), and the
+    // switch below ignores any frame whose discriminator does not match.
     const msg = message as RealtimeServerMessage;
 
     switch (msg.type) {
@@ -267,14 +278,14 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
       ws.send(JSON.stringify({ type: "auth", token: opts.token ?? null }));
     };
 
-    ws.onmessage = (event: MessageEvent) => { if (socket === ws) onMessage(event.data); };
+    ws.onmessage = (event: MessageEvent<string>) => { if (socket === ws) onMessage(event.data); };
 
     ws.onclose = (event: CloseEvent) => {
       if (socket !== ws) return;
       socket = undefined;
 
       if (closed) return;
-      const fatal = FATAL_CLOSE[event.code];
+      const fatal = FATAL_CLOSE.get(event.code);
 
       if (fatal) {
         fail(new ApiError({ code: fatal, status: 0, detail: event.reason || undefined }));
@@ -364,7 +375,11 @@ export function createRealtime(opts: RealtimeOptions): Realtime {
 
 /** Subscribe to game events, state changes and drafts visible to the authenticated principal. */
 export function subscribeGame(rt: Realtime, gameId: GameId, opts: { cursor?: string }, handler: (e: GameFrame) => void): Subscription {
-  return rt.subscribe({ kind: "game", id: gameId }, opts, (e) => { handler(e as unknown as GameFrame); });
+  return rt.subscribe({ kind: "game", id: gameId }, opts, (e) => {
+    // SAFETY: On game topics the server emits GameFrameType event names with FrameData payloads
+    // (backend realtime schema); the realtime transport types every delivery generically.
+    handler(e as GameFrame);
+  });
 }
 
 /** Subscribe to changes in a document container. */

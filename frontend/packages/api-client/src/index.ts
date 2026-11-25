@@ -6,6 +6,8 @@ export type { paths, components, operations } from "./generated";
 
 export type { ClientOptions, FiresideClient, Query, RequestInit_ } from "./client";
 
+export type { JsonObject, JsonValue } from "./json";
+
 export { ApiError, isApiError, SERVER_ERROR_CODES, CLIENT_ERROR_CODES } from "./errors";
 
 export type { ErrorCode, ServerErrorCode, ClientErrorCode, FieldError } from "./errors";

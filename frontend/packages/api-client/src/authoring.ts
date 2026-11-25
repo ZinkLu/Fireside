@@ -1,8 +1,10 @@
 // The server continues generating replies independently of this connection.
 // Reconnect with the cumulative reply snapshot. A missing reply or a resync triggers a fresh conversation read.
 import { ApiError } from "./errors";
+import { isJsonObject, isJsonString } from "./json";
 import type { FiresideClient } from "./client";
 import type { components } from "./generated";
+import type { JsonValue } from "./json";
 import type { Realtime, RealtimeDelivery } from "./realtime";
 
 export type AuthoringMessageInput = components["schemas"]["AuthoringMessageIn"];
@@ -17,12 +19,8 @@ export type AuthoringStreamEvent =
   | { type: "status"; message: string; code?: string; args?: Record<string, string> }
   | { type: "answer"; content: string };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function parseStatusArgs(value: unknown): Record<string, string> | undefined {
-  if (!isRecord(value)) return undefined;
+function parseStatusArgs(value: JsonValue): Record<string, string> | undefined {
+  if (!isJsonObject(value)) return undefined;
   const entries = Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string");
 
   return entries.length > 0 ? Object.fromEntries(entries) : undefined;
@@ -57,6 +55,8 @@ export async function readAuthoringSessionAfterDisconnect(
 
     if (!response.ok) return undefined;
 
+    // SAFETY: A successful GET /authoring/sessions/{id} (response.ok checked above) answers with the
+    // generated SessionDetailView schema, so the decoded JSON body has that contract.
     return await response.json() as AuthoringSessionDetail;
   } catch {
     return undefined;
@@ -100,7 +100,7 @@ function followReply(
       settle();
     };
 
-    const fail = (error: unknown) => { finish(() => { reject(error instanceof Error ? error : new Error(String(error))); }); };
+    const fail = (cause: unknown) => { finish(() => { reject(cause instanceof Error ? cause : new Error(String(cause))); }); };
 
     const status = (message: string, code?: string, args?: Record<string, string>) => {
       if (!message && !code) return;
@@ -108,7 +108,12 @@ function followReply(
 
       if (key === lastStatus) return;
       lastStatus = key;
-      onEvent({ type: "status", message, ...(code ? { code } : {}), ...(args ? { args } : {}) });
+      const event: AuthoringStreamEvent = { type: "status", message };
+
+      if (code) event.code = code;
+
+      if (args) event.args = args;
+      onEvent(event);
     };
 
     const answer = (content: string) => { if (content && content !== lastAnswer) { lastAnswer = content; onEvent({ type: "answer", content }); } };
@@ -167,11 +172,14 @@ function followReply(
       }
 
       const data = e.data;
-      const payload = isRecord(data.payload) ? data.payload : undefined;
+      const payload = isJsonObject(data.payload) ? data.payload : undefined;
 
       if (e.type === "reply.snapshot") {
-        if (data.reply_id === replyId && payload) apply(payload as unknown as AuthoringReplyState);
-        else if (accepted) void reread();
+        if (data.reply_id === replyId && payload) {
+          // SAFETY: payload arrives in a reply.snapshot realtime frame; the server serializes the
+          // generated ReplyState schema (backend contract) into it, and reply_id was matched above.
+          apply(payload as AuthoringReplyState);
+        } else if (accepted) void reread();
 
         return;
       }
@@ -179,17 +187,23 @@ function followReply(
       if (data.reply_id !== replyId || !payload) return;
       armIdle();
 
-      if (e.type === "reply.status" && (typeof payload.message === "string" || typeof payload.code === "string")) {
+      if (e.type === "reply.status" && (isJsonString(payload.message) || isJsonString(payload.code))) {
         status(
-          typeof payload.message === "string" ? payload.message : "",
-          typeof payload.code === "string" ? payload.code : undefined,
+          isJsonString(payload.message) ? payload.message : "",
+          isJsonString(payload.code) ? payload.code : undefined,
           parseStatusArgs(payload.args),
         );
       }
-      else if (e.type === "reply.answer" && typeof payload.content === "string") answer(payload.content);
-      else if (e.type === "reply.complete") finish(() => { resolve(payload as unknown as AuthoringMessageResult); });
+      else if (e.type === "reply.answer" && isJsonString(payload.content)) answer(payload.content);
+      else if (e.type === "reply.complete") {
+        finish(() => {
+          // SAFETY: payload arrives in a reply.complete realtime frame; the server serializes the
+          // generated MessageResult schema (backend contract) into it, and reply_id was matched above.
+          resolve(payload as AuthoringMessageResult);
+        });
+      }
       else if (e.type === "reply.error") {
-        fail(new ApiError({ code: typeof payload.code === "string" ? payload.code : "E_INTERNAL", status: 0, detail: typeof payload.detail === "string" ? payload.detail : undefined }));
+        fail(new ApiError({ code: isJsonString(payload.code) ? payload.code : "E_INTERNAL", status: 0, detail: isJsonString(payload.detail) ? payload.detail : undefined }));
       }
     };
 
