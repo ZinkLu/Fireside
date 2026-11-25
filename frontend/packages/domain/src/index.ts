@@ -4,6 +4,10 @@ export { formatWhen } from "./dates";
 
 export { documentNode, type DocumentNode } from "./document";
 
+export { isBoolean, isJsonObject, isJsonValue, isNumber, isString } from "./json";
+
+export type { JsonObject, JsonValue } from "./json";
+
 export { exportEntryMarkdown } from "./entryMarkdownExport";
 
 export { terms } from "./terms";
@@ -14,7 +18,7 @@ export type { MoneyPrefs } from "./money";
 
 export { thinkingSegments, messageTimeline } from "./agentTrace";
 
-export type { TraceThinking, TraceMessageView } from "./agentTrace";
+export type { TraceMessage, TraceThinking, TraceMessageView } from "./agentTrace";
 
 export { filterModels, formatTokenLimit, modelCapabilityLabels, modelPriceLines, modelProviders, modelStatusLabel, sortModels } from "./models";
 

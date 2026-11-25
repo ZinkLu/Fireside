@@ -74,7 +74,7 @@ test("stat values stay free text", () => {
   const next = withKeyValue(withKeyValue(stats, "damage", "1d6"), "item", "key");
   assert.deepEqual(next, { "hp": "40/40", "damage": "1d6", "item": "key" });
 
-  for (const value of Object.values(next)) assert.equal(typeof value, "string");
+  for (const value of Object.values(next)) assert.equal(attributeKind(value), "text");
 });
 
 test("a typed number is accepted only once it is a finite number", () => {

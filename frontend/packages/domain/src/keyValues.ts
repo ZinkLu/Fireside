@@ -4,8 +4,16 @@
  * names such as `constructor` or `__proto__` are ordinary names, never inherited or prototype writes.
  */
 
+import type { JsonValue } from "./json";
+
+// JSON discriminators stay local: node --test imports this module directly, and
+// directly tested modules keep runtime self-containment (type-only imports only).
+const isString = (value: JsonValue | undefined): value is string => typeof value === "string";
+const isNumber = (value: JsonValue | undefined): value is number => typeof value === "number";
+const isBoolean = (value: JsonValue | undefined): value is boolean => typeof value === "boolean";
+
 /** Why a name cannot be used, or null. `current` is the name of the row being renamed. */
-export function keyNameProblem(record: Readonly<Record<string, unknown>>, name: string, noun: string, current: string | null = null): string | null {
+export function keyNameProblem<V>(record: Readonly<Record<string, V>>, name: string, noun: string, current: string | null = null): string | null {
   const clean = name.trim();
 
   if (!clean) return `${noun}名称不能为空`;
@@ -46,12 +54,12 @@ export const attributeKindLabels: Readonly<Record<AttributeKind, string>> = {
   text: "文本", number: "数字", boolean: "是/否", empty: "空值", list: "列表", object: "对象",
 };
 
-export function attributeKind(value: unknown): AttributeKind {
-  if (typeof value === "string") return "text";
+export function attributeKind(value: JsonValue | undefined): AttributeKind {
+  if (isString(value)) return "text";
 
-  if (typeof value === "number") return "number";
+  if (isNumber(value)) return "number";
 
-  if (typeof value === "boolean") return "boolean";
+  if (isBoolean(value)) return "boolean";
 
   if (Array.isArray(value)) return "list";
 
@@ -59,16 +67,14 @@ export function attributeKind(value: unknown): AttributeKind {
 }
 
 export function isEditableAttribute(value: unknown): value is string | number | boolean {
-  const kind = attributeKind(value);
-
-  return kind === "text" || kind === "number" || kind === "boolean";
+  return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
 }
 
 /** Read-only text for any attribute value. */
-export function attributeText(value: unknown): string {
-  if (typeof value === "string") return value;
+export function attributeText(value: JsonValue | undefined): string {
+  if (isString(value)) return value;
 
-  if (typeof value === "boolean") return value ? "是" : "否";
+  if (isBoolean(value)) return value ? "是" : "否";
 
   return value === undefined ? "" : JSON.stringify(value);
 }

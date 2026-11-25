@@ -1,38 +1,67 @@
+import type { JsonObject, JsonValue } from "./json";
+
+// JSON discriminators stay local: node --test imports this module directly (see keyValues.ts).
+const isString = (value: JsonValue | undefined): value is string => typeof value === "string";
+const isJsonObject = (value: JsonValue | undefined): value is JsonObject => typeof value === "object" && value !== null && !Array.isArray(value);
+
 /** Editor document JSON. Node attributes are extension-owned, open JSON objects. */
 export interface DocumentNode {
   type: string;
   text?: string;
-  attrs?: Record<string, unknown>;
+  attrs?: JsonObject;
   content?: DocumentNode[];
-  marks?: { type: string; attrs?: Record<string, unknown> }[];
+  marks?: DocumentMark[];
+}
+
+/** A mark on a document node, with its optional extension-owned attrs. */
+export interface DocumentMark {
+  type: string;
+  attrs?: JsonObject;
 }
 
 /** Normalize nullable API fields and reject malformed drafts before they reach the editor. */
-export function documentNode(value: unknown): DocumentNode | null {
-  if (!value || typeof value !== "object" || !("type" in value) || typeof value.type !== "string") return null;
-  const source = value as Record<string, unknown>;
+export function documentNode(value: JsonValue): DocumentNode | null {
+  if (!isJsonObject(value) || !isString(value.type)) return null;
   const result: DocumentNode = { type: value.type };
 
-  if (typeof source.text === "string") result.text = source.text;
+  if (isString(value.text)) result.text = value.text;
 
-  if (source.attrs && typeof source.attrs === "object" && !Array.isArray(source.attrs) && Object.keys(source.attrs).length) {
-    result.attrs = Object.fromEntries(Object.entries(source.attrs).sort(([left], [right]) => left.localeCompare(right)));
+  if (isJsonObject(value.attrs) && Object.keys(value.attrs).length) {
+    result.attrs = Object.fromEntries(Object.entries(value.attrs).sort(([left], [right]) => left.localeCompare(right)));
   }
 
-  if (Array.isArray(source.content)) {
-    const content = source.content.map(documentNode);
+  if (Array.isArray(value.content)) {
+    const content: DocumentNode[] = [];
 
-    if (content.some(child => child === null)) return null;
+    for (const raw of value.content) {
+      const child = documentNode(raw);
 
-    if (content.length) result.content = content.filter(child => child !== null);
+      if (child === null) return null;
+      content.push(child);
+    }
+
+    if (content.length) result.content = content;
   }
 
-  if (Array.isArray(source.marks)) {
-    const marks = source.marks.map(documentNode);
+  if (Array.isArray(value.marks)) {
+    const marks: DocumentNode[] = [];
 
-    if (marks.some(mark => mark === null)) return null;
+    for (const raw of value.marks) {
+      const mark = documentNode(raw);
 
-    if (marks.length) result.marks = marks.filter(mark => mark !== null).map(({ type, attrs }) => ({ type, ...(attrs ? { attrs } : {}) }));
+      if (mark === null) return null;
+      marks.push(mark);
+    }
+
+    if (marks.length) {
+      result.marks = marks.map(({ type, attrs }) => {
+        const entry: DocumentMark = { type };
+
+        if (attrs) entry.attrs = attrs;
+
+        return entry;
+      });
+    }
   }
 
   return result;

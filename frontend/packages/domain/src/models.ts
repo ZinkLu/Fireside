@@ -18,7 +18,7 @@ const CAPABILITY_LABELS: [capability: string, label: string][] = [
 export function modelCapabilityLabels(model: Pick<ModelSpec, "capabilities">): string[] {
   const caps = new Set(model.capabilities ?? []);
 
-  return CAPABILITY_LABELS.filter(([cap]) => caps.has(cap)).map(([, label]) => label);
+  return CAPABILITY_LABELS.flatMap(([cap, label]) => (caps.has(cap) ? [label] : []));
 }
 
 /** One price per million tokens per line. Preserve unknown prices. */

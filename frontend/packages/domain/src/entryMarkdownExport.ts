@@ -1,3 +1,5 @@
+import type { JsonObject } from "./json";
+
 interface ExportableEntry {
   name: string;
   doc_type: string;
@@ -5,15 +7,27 @@ interface ExportableEntry {
   summary: string;
   avatar_ref: string | null;
   body_markdown: string;
-  attributes: Record<string, unknown>;
+  attributes: JsonObject;
+}
+
+/** YAML front matter fields; `avatar_ref` is written only when the entry has a portrait. */
+interface EntryFrontMatter {
+  name: string;
+  type: string;
+  summary: string;
+  aliases: string[];
+  attributes: JsonObject;
+  avatar_ref?: string;
 }
 
 export function exportEntryMarkdown(entry: ExportableEntry): string {
-  const metadata = {
+  const metadata: EntryFrontMatter = {
     name: entry.name, type: entry.doc_type, summary: entry.summary,
     aliases: entry.aliases.split(/[,，、]/).map(alias => alias.trim()).filter(Boolean),
-    attributes: entry.attributes, ...(entry.avatar_ref ? {avatar_ref: entry.avatar_ref} : {}),
+    attributes: entry.attributes,
   };
+
+  if (entry.avatar_ref) metadata.avatar_ref = entry.avatar_ref;
 
   const frontMatter = Object.entries(metadata).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n");
 

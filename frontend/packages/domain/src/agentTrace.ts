@@ -1,6 +1,11 @@
 // Parse agent messages for the trace viewer.
 // ModelMessagesTypeAdapter serializes pydantic-ai messages as { kind, parts: [{ part_kind, content, … }] }.
 // Ignore unknown fields and use empty values for missing fields.
+import type { JsonObject, JsonValue } from "./json";
+
+// JSON discriminators stay local: node --test imports this module directly (see keyValues.ts).
+const isString = (value: JsonValue | undefined): value is string => typeof value === "string";
+const isJsonObject = (value: JsonValue | undefined): value is JsonObject => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** A ThinkingPart from the response at messageIndex. */
 export interface TraceThinking {
@@ -15,21 +20,22 @@ export interface TraceMessageView {
   parts: { kind: string; text: string }[];
 }
 
-type Message = Record<string, unknown>;
+/** One serialized pydantic-ai message or message part. */
+export type TraceMessage = JsonObject;
 
-const asText = (v: unknown): string => (typeof v === "string" ? v : "");
+const asText = (value: JsonValue | undefined): string => (isString(value) ? value : "");
 
-function toMessages(messages: readonly Message[] | null | undefined): Message[] {
-  return Array.isArray(messages) ? (messages as Message[]) : [];
+function toMessages(messages: readonly TraceMessage[] | null | undefined): readonly TraceMessage[] {
+  return messages ?? [];
 }
 
-function partsOf(message: Message): Message[] {
+function partsOf(message: TraceMessage): TraceMessage[] {
   const raw = message.parts;
 
-  return Array.isArray(raw) ? (raw.filter((p) => typeof p === "object" && p !== null) as Message[]) : [];
+  return Array.isArray(raw) ? raw.filter(isJsonObject) : [];
 }
 
-function partText(part: Message): string {
+function partText(part: TraceMessage): string {
   const content = asText(part.content);
 
   if (content) return content;
@@ -38,7 +44,7 @@ function partText(part: Message): string {
 
   if (tool) {
     const args = part.args;
-    const brief = typeof args === "string" ? args : args === undefined || args === null ? "" : JSON.stringify(args);
+    const brief = isString(args) ? args : args === undefined || args === null ? "" : JSON.stringify(args);
 
     return `${tool} ${brief}`.trim();
   }
@@ -47,7 +53,7 @@ function partText(part: Message): string {
 }
 
 /** Return thinking parts in message order, or an empty array if none are present. */
-export function thinkingSegments(messages: readonly Message[] | null | undefined): TraceThinking[] {
+export function thinkingSegments(messages: readonly TraceMessage[] | null | undefined): TraceThinking[] {
   const out: TraceThinking[] = [];
   toMessages(messages).forEach((message, messageIndex) => {
     for (const part of partsOf(message)) {
@@ -63,7 +69,7 @@ export function thinkingSegments(messages: readonly Message[] | null | undefined
 }
 
 /** Summarize the parts in each request and response. */
-export function messageTimeline(messages: readonly Message[] | null | undefined): TraceMessageView[] {
+export function messageTimeline(messages: readonly TraceMessage[] | null | undefined): TraceMessageView[] {
   return toMessages(messages).map((message, index) => ({
     index,
     role: message.kind === "response" ? "response" : "request",

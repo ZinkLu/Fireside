@@ -1,6 +1,6 @@
 import type { Preferences, UsageAggregate } from "@fireside/api-client";
 
-const SYMBOLS: Partial<Record<string, string>> = { CNY: "¥", USD: "$", EUR: "€", JPY: "¥", GBP: "£" };
+const CURRENCY_SYMBOLS = [["CNY", "¥"], ["USD", "$"], ["EUR", "€"], ["JPY", "¥"], ["GBP", "£"]] as const;
 
 export type MoneyPrefs = Partial<Pick<Preferences, "currency" | "fx_rate">>;
 
@@ -22,7 +22,7 @@ export function formatMoney(usdMicros: number, prefs: MoneyPrefs = {}): string {
   const digits = currency === "JPY" ? 0 : 2;
   const factor = 10 ** digits;
   const amount = Math.round((micros / 1_000_000) * fx * factor + Number.EPSILON) / factor;
-  const sym = SYMBOLS[currency];
+  const sym = CURRENCY_SYMBOLS.find(([code]) => code === currency)?.[1];
 
   if (micros > 0 && amount === 0) return `${prefix}<${sym ?? `${currency} `}${(1 / factor).toFixed(digits)}`;
   const num = amount.toFixed(digits);
