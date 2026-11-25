@@ -43,6 +43,12 @@ export interface Suggestion { kind: "command" | "mention"; from: number; to: num
 
 export interface SuggestionChoice { id: string; label: string; detail: string; icon: string; target?: string; local?: boolean }
 
+/** Node attrs of an inserted wiki reference; `entityId` is omitted for external targets. */
+interface WikiReferenceAttrs {
+  target: string;
+  entityId?: string;
+}
+
 /** An open `/` or `@` menu at the caret, positioned below it and kept inside the viewport. */
 export function suggestionAt(editor: Editor): Suggestion | null {
   if (!editor.isEditable || !editor.isFocused || editor.view.composing || !editor.state.selection.empty || editor.isActive("codeBlock") || editor.isActive("code")) return null;
@@ -93,8 +99,11 @@ export function applySuggestion(editor: Editor, suggestion: Suggestion, choice: 
 
   const target = choice.target ?? choice.label;
   const entityId = choice.local ? choice.id : null;
+  const attrs: WikiReferenceAttrs = { target };
+
+  if (entityId) attrs.entityId = entityId;
   editor.chain().focus().insertContentAt({ from: suggestion.from, to: suggestion.to }, [
-    { type: "wikiReference", attrs: { target, ...(entityId ? { entityId } : {}) }, content: [{ type: "text", text: choice.label }] },
+    { type: "wikiReference", attrs, content: [{ type: "text", text: choice.label }] },
     { type: "text", text: " " },
   ]).run();
 }

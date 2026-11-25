@@ -117,8 +117,8 @@ export function DocumentFormatBar({ editor, disabled, ref }: {
     const items = controls();
     const enabled = items.filter((item) => !item.disabled);
     const at = enabled.findIndex((item) => item === document.activeElement);
-    const moves: Partial<Record<string, number>> = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: enabled.length - 1 };
-    const next = moves[event.key];
+    const moves = new Map<string, number>([["ArrowRight", at + 1], ["ArrowLeft", at - 1], ["Home", 0], ["End", enabled.length - 1]]);
+    const next = moves.get(event.key);
 
     if (next === undefined || !enabled.length) return;
     event.preventDefault();

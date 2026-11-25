@@ -1,12 +1,18 @@
 import type { Editor, JSONContent } from "@tiptap/core";
 import { Selection, type EditorState } from "@tiptap/pm/state";
 
+/** The document range an inserted block occupies. */
+interface BlockInsertionRange {
+  from: number;
+  to: number;
+}
+
 /**
  * Where a block inserted from the toolbar or the `/` menu goes: in place of an empty top-level paragraph,
  * otherwise right below the top-level block that holds the selection. Selected text is never replaced
  * and no paragraph is split.
  */
-export function blockInsertion(state: EditorState): { from: number; to: number } {
+export function blockInsertion(state: EditorState): BlockInsertionRange {
   const { $to } = state.selection;
 
   if ($to.depth === 0) return { from: $to.pos, to: $to.pos };

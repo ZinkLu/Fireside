@@ -22,6 +22,34 @@ export type { EntryKindOption, SelectionTools } from "./SelectionBubble";
 
 export type ResolvedDocumentMention = string | { id: string; label: string; target?: string };
 
+/** Whether a resolved mention came back as a plain label instead of a local entity record. */
+function isResolvedLabel(resolved: ResolvedDocumentMention): resolved is string {
+  return typeof resolved === "string";
+}
+
+/** ARIA attributes of the editor surface, rebuilt from the current field state. */
+function documentAttributes(
+  label: string,
+  editable: boolean,
+  disabled: boolean,
+  authoringField: string | undefined,
+  describedBy: string | undefined,
+  invalid: ReturnType<typeof useFieldAria>["aria-invalid"],
+): NonNullable<EditorProps["attributes"]> {
+  const attributes: NonNullable<EditorProps["attributes"]> = {
+    class: "fs-document-content", role: "textbox", "aria-label": label, "aria-multiline": "true",
+    "aria-readonly": String(!editable), "aria-disabled": String(disabled), "data-document-editor": "",
+  };
+
+  if (authoringField) attributes["data-authoring-field"] = authoringField;
+
+  if (describedBy) attributes["aria-describedby"] = describedBy;
+
+  if (invalid) attributes["aria-invalid"] = "true";
+
+  return attributes;
+}
+
 export interface DocumentEditorProps {
   /** Standalone Markdown content (omit when using native `collaboration`). */
   value?: string;
@@ -99,7 +127,7 @@ export function DocumentEditor({
     void latest.current.resolveMention(choice.id).then(resolved => {
       if (!resolved || editor.isDestroyed || before !== editor.state.doc || editor.state.selection.from !== menu.to) return;
 
-      if (typeof resolved === "string") {
+      if (isResolvedLabel(resolved)) {
         applySuggestion(editor, menu, { ...choice, label: resolved, target: resolved });
       } else {
         applySuggestion(editor, menu, {
@@ -129,13 +157,7 @@ export function DocumentEditor({
   const invalid = aria["aria-invalid"];
 
   const editorProps = useMemo<EditorProps>(() => ({
-    attributes: {
-      class: "fs-document-content", role: "textbox", "aria-label": label, "aria-multiline": "true",
-      "aria-readonly": String(!editable), "aria-disabled": String(disabled), "data-document-editor": "",
-      ...(authoringField ? { "data-authoring-field": authoringField } : {}),
-      ...(describedBy ? { "aria-describedby": describedBy } : {}),
-      ...(invalid ? { "aria-invalid": "true" } : {}),
-    },
+    attributes: documentAttributes(label, editable, disabled, authoringField, describedBy, invalid),
     handleKeyDown(view, event) {
       const current = editorInstance.current;
 

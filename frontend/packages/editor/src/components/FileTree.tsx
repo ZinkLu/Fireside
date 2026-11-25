@@ -3,6 +3,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Icon, Menu, type IconName, type MenuItem } from "@fireside/ui";
 import "../styles/file-tree.css";
 
+/** Row style: the custom property indents nested rows; virtual rows also pin their top offset. */
+interface TreeItemStyle extends CSSProperties {
+  "--fs-tree-depth": number;
+}
+
 export interface FileTreeNode {
   id: string;
   name: string;
@@ -269,10 +274,13 @@ export function FileTree({
         const itemClass = ["fs-file-tree__item", place ? `is-drop-${place}` : "", dragId === node.id ? "is-dragging" : ""].filter(Boolean).join(" ");
         const icon: IconName = folder ? (row.open ? "folder-open" : "folder") : node.icon ?? "file";
         const items = actions && !renaming ? actions(node) : [];
+        const itemStyle: TreeItemStyle = { "--fs-tree-depth": row.depth };
+
+        if (virtual) itemStyle.top = start;
 
         return (
           <li key={node.id} role="none" className={itemClass} data-index={index} ref={virtual ? virtualizer.measureElement : undefined}
-            style={{ "--fs-tree-depth": row.depth, ...(virtual ? { top: start } : {}) } as CSSProperties}>
+            style={itemStyle}>
             <div
               role="treeitem"
               data-tree-id={node.id}

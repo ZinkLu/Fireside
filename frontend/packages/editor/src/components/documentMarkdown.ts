@@ -1,8 +1,28 @@
 import { Node, type JSONContent } from "@tiptap/core";
 import { Markdown, MarkdownManager } from "@tiptap/markdown";
 import { TableKit } from "@tiptap/extension-table";
-import StarterKit from "@tiptap/starter-kit";
+import StarterKit, { type StarterKitOptions } from "@tiptap/starter-kit";
 import { documentNode, type DocumentNode } from "@fireside/domain/document";
+import type { JsonObject, JsonValue } from "@fireside/domain";
+
+/** Decode boundary values that tiptap and ProseMirror type loosely (`attrs` are `any`). */
+function isStringValue(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+/** Same check for values already typed as JsonValue, so no evidence is widened to unknown. */
+function isJsonString(value: JsonValue): value is string {
+  return typeof value === "string";
+}
+
+/** Anchor attributes rendered for a wiki reference, in DOM output order. */
+interface WikiLinkAttrs {
+  href: string;
+  "data-wiki-target": string;
+  "data-wiki-entity-id"?: string;
+  class?: string;
+  title?: string;
+}
 
 function defaultWikiLabel(target: string): string {
   const slash = target.lastIndexOf("/");
@@ -30,20 +50,19 @@ const WikiReference = Node.create({
   renderHTML({ node }) {
     const target: unknown = node.attrs.target;
     const entityId: unknown = node.attrs.entityId;
-    const name = typeof target === "string" ? target : "";
-    const boundId = typeof entityId === "string" && entityId ? entityId : null;
+    const name = isStringValue(target) ? target : "";
+    const boundId = isStringValue(entityId) && entityId ? entityId : null;
 
-    return [
-      "a",
-      {
-        href: `wiki:${encodeURIComponent(boundId ?? name)}`,
-        "data-wiki-target": name,
-        ...(boundId ? { "data-wiki-entity-id": boundId } : {}),
-        class: "fs-document-wiki-reference",
-        title: "编辑时按住 Ctrl 或 ⌘ 点击打开词条",
-      },
-      0,
-    ];
+    const attrs: WikiLinkAttrs = {
+      href: `wiki:${encodeURIComponent(boundId ?? name)}`,
+      "data-wiki-target": name,
+    };
+
+    if (boundId) attrs["data-wiki-entity-id"] = boundId;
+    attrs.class = "fs-document-wiki-reference";
+    attrs.title = "编辑时按住 Ctrl 或 ⌘ 点击打开词条";
+
+    return ["a", attrs, 0];
   },
   markdownTokenizer: {
     name: "wikiReference",
@@ -62,9 +81,11 @@ const WikiReference = Node.create({
     },
   },
   parseMarkdown(token) {
+    const rawTarget: unknown = token.target;
+
     return {
       type: "wikiReference",
-      attrs: { target: typeof token.target === "string" ? token.target : "" },
+      attrs: { target: isStringValue(rawTarget) ? rawTarget : "" },
       content: [{ type: "text", text: token.text ?? "" }],
     };
   },
@@ -73,7 +94,7 @@ const WikiReference = Node.create({
     // Wiki labels are literal text in the shared backend/frontend grammar.
     // Running them through Markdown's inline encoder changes both names and labels.
     const text = (node.content ?? []).map((child) => child.text ?? "").join("");
-    const target = typeof rawTarget === "string" && rawTarget ? rawTarget : text;
+    const target = isStringValue(rawTarget) && rawTarget ? rawTarget : text;
     let markdown = !text || target === text || defaultWikiLabel(target) === text ? `[[${target}]]` : `[[${target}|${text}]]`;
 
     for (const mark of [...(node.marks ?? [])].reverse()) {
@@ -96,37 +117,52 @@ const SourceBlock = Node.create({
   renderHTML({ node }) {
     const markdown: unknown = node.attrs.markdown;
 
-    return ["pre", { "data-source-document": "", class: "fs-document-imported" }, typeof markdown === "string" ? markdown : ""];
+    return ["pre", { "data-source-document": "", class: "fs-document-imported" }, isStringValue(markdown) ? markdown : ""];
   },
-  renderMarkdown(node) { return typeof node.attrs?.markdown === "string" ? node.attrs.markdown : ""; },
+  renderMarkdown(node) {
+    const markdown: unknown = node.attrs?.markdown;
+
+    return isStringValue(markdown) ? markdown : "";
+  },
 });
 
 export function documentExtensions(options: { history?: boolean } = {}) {
+  const starter: Partial<StarterKitOptions> = {
+    // Underlining has no portable Markdown representation.
+    underline: false,
+    strike: false,
+    trailingNode: false,
+    codeBlock: { exitOnTripleEnter: false, exitOnArrowDown: false },
+    link: {
+      openOnClick: false,
+      autolink: false,
+      protocols: ["wiki"],
+      isAllowedUri: (url) => /^(https?:\/\/|wiki:)/i.test(url),
+    },
+  };
+
+  if (options.history === false) starter.undoRedo = false;
+
   return [
-    StarterKit.configure({
-      // Underlining has no portable Markdown representation.
-      underline: false,
-      strike: false,
-      trailingNode: false,
-      ...(options.history === false ? { undoRedo: false } : {}),
-      codeBlock: { exitOnTripleEnter: false, exitOnArrowDown: false },
-      link: {
-        openOnClick: false,
-        autolink: false,
-        protocols: ["wiki"],
-        isAllowedUri: (url) => /^(https?:\/\/|wiki:)/i.test(url),
-      },
-    }),
+    StarterKit.configure(starter),
     TableKit.configure({ table: { resizable: false } }),
     WikiReference,
     SourceBlock,
   ];
 }
 
-function mapAttributes(attributes: Record<string, unknown> | undefined, replace: (text: string) => string) {
-  return attributes ? Object.fromEntries(Object.entries(attributes).map(([key, value]) => [key,
-    typeof value === "string" ? replace(value) : Array.isArray(value) ? value.map((item: unknown) => typeof item === "string" ? replace(item) : item) : value,
-  ])) : attributes;
+function mapAttributeValue(value: JsonValue, replace: (text: string) => string): JsonValue {
+  if (isJsonString(value)) return replace(value);
+
+  if (Array.isArray(value)) return value.map((item) => (isJsonString(item) ? replace(item) : item));
+
+  return value;
+}
+
+function mapAttributes(attributes: JsonObject | undefined, replace: (text: string) => string): JsonObject | undefined {
+  if (!attributes) return attributes;
+
+  return Object.fromEntries(Object.entries(attributes).map(([key, value]) => [key, mapAttributeValue(value, replace)]));
 }
 
 /** Tiptap parses enclosing marks onto the label; ProseMirror stores them on the inline node. */
@@ -152,13 +188,23 @@ function mapDocumentText(
     || node.type === "wikiReference"
     || Boolean(node.marks?.some((mark) => mark.type === "code"));
 
-  return {
-    ...node,
-    ...(node.text === undefined ? {} : { text: (literal ? replaceAttr : replaceText)(node.text) }),
-    ...(node.attrs ? { attrs: mapAttributes(node.attrs, replaceAttr) } : {}),
-    ...(node.marks ? { marks: node.marks.map((mark) => ({ ...mark, ...(mark.attrs ? { attrs: mapAttributes(mark.attrs, replaceAttr) } : {}) })) } : {}),
-    ...(node.content ? { content: node.content.map((child) => mapDocumentText(child, replaceText, replaceAttr, literal)) } : {}),
-  };
+  const mapped: JSONContent = { ...node };
+
+  if (node.text !== undefined) mapped.text = (literal ? replaceAttr : replaceText)(node.text);
+
+  if (node.attrs) mapped.attrs = mapAttributes(node.attrs, replaceAttr);
+
+  if (node.marks) {
+    mapped.marks = node.marks.map((mark) => {
+      if (!mark.attrs) return { ...mark };
+
+      return { ...mark, attrs: mapAttributes(mark.attrs, replaceAttr) };
+    });
+  }
+
+  if (node.content) mapped.content = node.content.map((child) => mapDocumentText(child, replaceText, replaceAttr, literal));
+
+  return mapped;
 }
 
 /** Protect literal characters from CommonMark's HTML entity, tilde, and intraword underscore rules. */
@@ -246,7 +292,7 @@ export const DocumentMarkdown = Markdown.extend({
     this.editor.getMarkdown = () => manager.serialize(this.editor.getJSON());
     const content = this.editor.options.content;
 
-    if (this.editor.options.contentType === "markdown" && typeof content === "string") {
+    if (this.editor.options.contentType === "markdown" && isStringValue(content)) {
       const parsed = documentFromMarkdown(content);
 
       if (parsed.content?.length) this.editor.options.content = parsed;

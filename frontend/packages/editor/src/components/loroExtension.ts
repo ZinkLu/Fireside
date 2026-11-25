@@ -2,27 +2,34 @@ import { Extension } from "@tiptap/core";
 import type { Mark, Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
-import type { DocumentNode } from "@fireside/domain/document";
+import type { DocumentMark, DocumentNode } from "@fireside/domain/document";
+import type { JsonObject, JsonValue } from "@fireside/domain";
 import {
+  LoroDoc,
   LoroList,
   LoroMap,
   LoroText,
+  UndoManager,
   type ContainerID,
   type Cursor,
-  type LoroDoc,
-  type UndoManager,
   type Value,
 } from "loro-crdt";
 
 const ROOT_DOC_KEY = "doc";
 const LOCAL_ORIGIN = "pm-local";
 const ALLOWED_MARKS = new Set(["bold", "italic", "code", "link"]);
-const MARK_ORDER: Record<string, number> = { bold: 0, italic: 1, code: 2, link: 3 };
 const ALLOWED_HREF = /^(https?:\/\/|wiki:)/i;
+const MARK_ORDER = new Map<string, number>([["bold", 0], ["italic", 1], ["code", 2], ["link", 3]]);
 
-type AnyLoroMap = LoroMap;
+type AnyLoroMap = LoroMap<JsonObject>;
 
 type AnyLoroList = LoroList;
+
+/** One child entry of a Loro children list, decoded from the raw container value. */
+type LoroChild =
+  | { kind: "text"; container: LoroText }
+  | { kind: "map"; container: AnyLoroMap }
+  | { kind: "other" };
 
 export interface DocumentCollaboration {
   doc: LoroDoc;
@@ -42,9 +49,17 @@ export function configureLoroDoc(doc: LoroDoc): void {
 // LoroDoc -> DocumentNode / Markdown reader (matches backend fireside_docs)
 // ---------------------------------------------------------------------------
 
-interface DocumentMark {
-  type: string;
-  attrs?: Record<string, unknown>;
+// JSON boundary decoders: Loro hands back raw JSON values, so every structural read goes through a guard.
+function isStringValue(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isNumberValue(value: unknown): value is number {
+  return typeof value === "number";
+}
+
+function isRecordValue(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Uint8Array);
 }
 
 function isLoroMap(value: unknown): value is AnyLoroMap {
@@ -55,6 +70,24 @@ function isLoroList(value: unknown): value is AnyLoroList {
   return value instanceof LoroList;
 }
 
+/** Decode one entry of a Loro children list into a typed child slot. */
+function readChild(children: AnyLoroList, index: number): LoroChild {
+  const value = children.get(index);
+
+  if (value instanceof LoroText) return { kind: "text", container: value };
+
+  if (isLoroMap(value)) return { kind: "map", container: value };
+
+  return { kind: "other" };
+}
+
+function readRootMap(doc: LoroDoc): AnyLoroMap {
+  // SAFETY: node maps are written only by this module (JSON scalars, JSON mark arrays, attribute maps and
+  // children lists), and every container-valued key is decoded via isLoroMap/isLoroList before use, so
+  // reading the document root as LoroMap<JsonObject> never bypasses a runtime guard.
+  return doc.getMap(ROOT_DOC_KEY) as AnyLoroMap;
+}
+
 function sortMarks(marks: DocumentMark[]): DocumentMark[] {
   const byType = new Map<string, DocumentMark>();
 
@@ -62,7 +95,7 @@ function sortMarks(marks: DocumentMark[]): DocumentMark[] {
     if (ALLOWED_MARKS.has(mark.type)) byType.set(mark.type, mark);
   }
 
-  return [...byType.values()].sort((a, b) => (MARK_ORDER[a.type] ?? 99) - (MARK_ORDER[b.type] ?? 99));
+  return [...byType.values()].sort((a, b) => (MARK_ORDER.get(a.type) ?? 99) - (MARK_ORDER.get(b.type) ?? 99));
 }
 
 function marksEqual(a: readonly DocumentMark[] | undefined, b: readonly DocumentMark[] | undefined): boolean {
@@ -80,7 +113,7 @@ function marksEqual(a: readonly DocumentMark[] | undefined, b: readonly Document
   return true;
 }
 
-function marksFromDeltaAttrs(attrs: Record<string, unknown> | undefined): DocumentMark[] {
+function marksFromDeltaAttrs(attrs: Record<string, Value> | undefined): DocumentMark[] {
   if (!attrs) return [];
   const marks: DocumentMark[] = [];
 
@@ -88,10 +121,10 @@ function marksFromDeltaAttrs(attrs: Record<string, unknown> | undefined): Docume
     if (val === null || val === undefined || val === false || !ALLOWED_MARKS.has(key)) continue;
 
     if (key === "link") {
-      const href = typeof val === "string"
+      const href = isStringValue(val)
         ? val
-        : typeof val === "object" && "href" in val && typeof (val as Record<string, unknown>).href === "string"
-          ? String((val as Record<string, unknown>).href)
+        : isRecordValue(val) && isStringValue(val.href)
+          ? val.href
           : null;
 
       if (href && ALLOWED_HREF.test(href)) marks.push({ type: "link", attrs: { href } });
@@ -103,22 +136,19 @@ function marksFromDeltaAttrs(attrs: Record<string, unknown> | undefined): Docume
   return sortMarks(marks);
 }
 
-function marksFromInlineList(raw: unknown): DocumentMark[] {
+function marksFromInlineList(raw: JsonValue): DocumentMark[] {
   if (!Array.isArray(raw)) return [];
   const marks: DocumentMark[] = [];
 
   for (const item of raw) {
-    if (!item || typeof item !== "object" || !("type" in item)) continue;
-    const type = (item as Record<string, unknown>).type;
+    if (!isRecordValue(item) || !("type" in item)) continue;
+    const type = item.type;
 
-    if (typeof type !== "string" || !ALLOWED_MARKS.has(type)) continue;
+    if (!isStringValue(type) || !ALLOWED_MARKS.has(type)) continue;
 
     if (type === "link") {
-      const attrs = (item as Record<string, unknown>).attrs;
-
-      const href = attrs && typeof attrs === "object" && "href" in attrs && typeof (attrs as Record<string, unknown>).href === "string"
-        ? String((attrs as Record<string, unknown>).href)
-        : null;
+      const attrs = item.attrs;
+      const href = isRecordValue(attrs) && isStringValue(attrs.href) ? attrs.href : null;
 
       if (href && ALLOWED_HREF.test(href)) marks.push({ type: "link", attrs: { href } });
     } else {
@@ -133,14 +163,17 @@ function readTextContainer(textContainer: LoroText, stripMarks: boolean): Docume
   const nodes: DocumentNode[] = [];
 
   for (const delta of textContainer.toDelta()) {
-    if (typeof delta.insert !== "string" || !delta.insert.length) continue;
+    if (!delta.insert?.length) continue;
     const marks = stripMarks ? [] : marksFromDeltaAttrs(delta.attributes);
     const prev = nodes.at(-1);
 
     if (prev && marksEqual(prev.marks, marks)) {
       prev.text = (prev.text ?? "") + delta.insert;
     } else {
-      nodes.push({ type: "text", text: delta.insert, ...(marks.length ? { marks } : {}) });
+      const textNode: DocumentNode = { type: "text", text: delta.insert };
+
+      if (marks.length) textNode.marks = marks;
+      nodes.push(textNode);
     }
   }
 
@@ -149,13 +182,15 @@ function readTextContainer(textContainer: LoroText, stripMarks: boolean): Docume
 
 function readLoroMapNode(nodeMap: AnyLoroMap): DocumentNode {
   const rawName = nodeMap.get("nodeName");
-  const type = typeof rawName === "string" && rawName ? rawName : "paragraph";
+  const type = isStringValue(rawName) && rawName ? rawName : "paragraph";
 
   const attrsContainer = nodeMap.get("attributes");
-  let attrs: Record<string, unknown> | undefined;
+  let attrs: JsonObject | undefined;
 
   if (isLoroMap(attrsContainer)) {
-    const raw = attrsContainer.toJSON() as Record<string, unknown>;
+    // SAFETY: attribute maps only ever hold JSON scalars written by syncAttrs, so Loro's toJSON
+    // returns them as a plain JSON object.
+    const raw = attrsContainer.toJSON() as JsonObject;
     const cleaned = Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== null && value !== undefined));
 
     if (Object.keys(cleaned).length > 0) attrs = cleaned;
@@ -170,12 +205,12 @@ function readLoroMapNode(nodeMap: AnyLoroMap): DocumentNode {
     const stripMarks = type === "codeBlock" || type === "wikiReference";
 
     for (let i = 0; i < children.length; i++) {
-      const child: unknown = children.get(i);
+      const child = readChild(children, i);
 
-      if (child instanceof LoroText) {
-        content.push(...readTextContainer(child, stripMarks));
-      } else if (isLoroMap(child)) {
-        content.push(readLoroMapNode(child));
+      if (child.kind === "text") {
+        content.push(...readTextContainer(child.container, stripMarks));
+      } else if (child.kind === "map") {
+        content.push(readLoroMapNode(child.container));
       }
     }
   }
@@ -184,18 +219,21 @@ function readLoroMapNode(nodeMap: AnyLoroMap): DocumentNode {
     content.push({ type: "paragraph" });
   }
 
-  return {
-    type,
-    ...(attrs ? { attrs } : {}),
-    ...(content.length ? { content } : {}),
-    ...(marks.length ? { marks } : {}),
-  };
+  const result: DocumentNode = { type };
+
+  if (attrs) result.attrs = attrs;
+
+  if (content.length) result.content = content;
+
+  if (marks.length) result.marks = marks;
+
+  return result;
 }
 
 export function loroToDocumentNode(doc: LoroDoc): DocumentNode {
-  const root = doc.getMap(ROOT_DOC_KEY);
+  const root = readRootMap(doc);
 
-  if (typeof root.get("nodeName") !== "string") {
+  if (!isStringValue(root.get("nodeName"))) {
     return { type: "doc", content: [{ type: "paragraph" }] };
   }
 
@@ -224,46 +262,46 @@ interface NodeSlot {
 
 type ChildSlot = TextSlot | NodeSlot;
 
-function normalizeNodeAttrs(type: string, raw: Record<string, unknown> | undefined): Record<string, Value> {
+function normalizeNodeAttrs(type: string, raw: JsonObject | undefined): JsonObject {
   if (!raw) return type === "heading" ? { level: 1 } : {};
-  const cleaned: Record<string, Value> = {};
+  const cleaned: JsonObject = {};
 
   for (const [key, value] of Object.entries(raw)) {
     if (value === null || value === undefined) continue;
-    cleaned[key] = value as Value;
+    cleaned[key] = value;
   }
 
   if (type === "heading") {
-    const level = typeof cleaned.level === "number" && cleaned.level >= 1 && cleaned.level <= 6 ? cleaned.level : 1;
+    const level = isNumberValue(cleaned.level) && cleaned.level >= 1 && cleaned.level <= 6 ? cleaned.level : 1;
 
     return { level };
   }
 
   if (type === "orderedList") {
-    return typeof cleaned.start === "number" && cleaned.start !== 1 ? { start: cleaned.start } : {};
+    return isNumberValue(cleaned.start) && cleaned.start !== 1 ? { start: cleaned.start } : {};
   }
 
   if (type === "codeBlock") {
-    return typeof cleaned.language === "string" && cleaned.language ? { language: cleaned.language } : {};
+    return isStringValue(cleaned.language) && cleaned.language ? { language: cleaned.language } : {};
   }
 
   if (type === "wikiReference") {
-    const target = typeof cleaned.target === "string" ? cleaned.target : "";
-    const entityId = typeof cleaned.entityId === "string" && cleaned.entityId.trim() ? cleaned.entityId.trim() : "";
+    const target = isStringValue(cleaned.target) ? cleaned.target : "";
+    const entityId = isStringValue(cleaned.entityId) && cleaned.entityId.trim() ? cleaned.entityId.trim() : "";
 
     return entityId ? { entityId, target } : { target };
   }
 
   if (type === "sourceBlock") {
-    return { markdown: typeof cleaned.markdown === "string" ? cleaned.markdown : "" };
+    return { markdown: isStringValue(cleaned.markdown) ? cleaned.markdown : "" };
   }
 
   if (type === "tableHeader" || type === "tableCell") {
-    const out: Record<string, Value> = {};
+    const out: JsonObject = {};
 
-    if (typeof cleaned.colspan === "number" && cleaned.colspan > 1) out.colspan = cleaned.colspan;
+    if (isNumberValue(cleaned.colspan) && cleaned.colspan > 1) out.colspan = cleaned.colspan;
 
-    if (typeof cleaned.rowspan === "number" && cleaned.rowspan > 1) out.rowspan = cleaned.rowspan;
+    if (isNumberValue(cleaned.rowspan) && cleaned.rowspan > 1) out.rowspan = cleaned.rowspan;
 
     return out;
   }
@@ -275,7 +313,8 @@ function pmMarkToDocMark(mark: Mark): DocumentMark | null {
   if (!ALLOWED_MARKS.has(mark.type.name)) return null;
 
   if (mark.type.name === "link") {
-    const href = typeof mark.attrs.href === "string" ? mark.attrs.href : "";
+    const rawHref: unknown = mark.attrs.href;
+    const href = isStringValue(rawHref) ? rawHref : "";
 
     return ALLOWED_HREF.test(href) ? { type: "link", attrs: { href } } : null;
   }
@@ -286,8 +325,11 @@ function pmMarkToDocMark(mark: Mark): DocumentMark | null {
 function pmNodeToDocumentNode(node: ProseMirrorNode): DocumentNode {
   if (node.isText) {
     const marks = sortMarks(node.marks.map(pmMarkToDocMark).filter((m): m is DocumentMark => m !== null));
+    const textNode: DocumentNode = { type: "text", text: node.text ?? "" };
 
-    return { type: "text", text: node.text ?? "", ...(marks.length ? { marks } : {}) };
+    if (marks.length) textNode.marks = marks;
+
+    return textNode;
   }
 
   const attrs = normalizeNodeAttrs(node.type.name, node.attrs);
@@ -300,12 +342,15 @@ function pmNodeToDocumentNode(node: ProseMirrorNode): DocumentNode {
     ? sortMarks(node.marks.map(pmMarkToDocMark).filter((m): m is DocumentMark => m !== null))
     : [];
 
-  return {
-    type: node.type.name,
-    ...(Object.keys(attrs).length ? { attrs } : {}),
-    ...(content.length ? { content } : {}),
-    ...(marks.length ? { marks } : {}),
-  };
+  const result: DocumentNode = { type: node.type.name };
+
+  if (Object.keys(attrs).length) result.attrs = attrs;
+
+  if (content.length) result.content = content;
+
+  if (marks.length) result.marks = marks;
+
+  return result;
 }
 
 function groupChildSlots(nodes: readonly DocumentNode[] | undefined): ChildSlot[] {
@@ -384,7 +429,11 @@ function applyMarkSpans(container: LoroText, segments: readonly TextSegment[]): 
 
 function syncTextContainer(container: LoroText, slot: TextSlot, stripMarks: boolean): void {
   applyTextDiff(container, container.toString(), slot.text);
-  const desired = stripMarks ? slot.segments.map((s) => ({ text: s.text, marks: [] as DocumentMark[] })) : slot.segments;
+
+  const desired: readonly TextSegment[] = stripMarks
+    ? slot.segments.map((s) => ({ text: s.text, marks: [] }))
+    : slot.segments;
+
   const existing = readTextContainer(container, false);
 
   if (textSegmentsEqual(existing, desired) || !slot.text.length) return;
@@ -413,7 +462,7 @@ function ensureMapContainer(parent: AnyLoroMap, key: string): AnyLoroMap {
 
   if (isLoroMap(existing)) return existing;
 
-  return parent.setContainer(key, new LoroMap<Record<string, unknown>>());
+  return parent.setContainer(key, new LoroMap<JsonObject>());
 }
 
 function ensureListContainer(parent: AnyLoroMap, key: string): AnyLoroList {
@@ -427,9 +476,12 @@ function ensureListContainer(parent: AnyLoroMap, key: string): AnyLoroList {
 function syncAttrs(nodeMap: AnyLoroMap, node: DocumentNode): void {
   const target = normalizeNodeAttrs(node.type, node.attrs);
   const attrsMap = ensureMapContainer(nodeMap, "attributes");
+  // SAFETY: syncAttrs only stores JSON attribute values in this map, so Loro's toJSON returns
+  // exactly the live attribute keys as a plain JSON object.
+  const currentAttrs = attrsMap.toJSON() as JsonObject;
 
-  for (const key of attrsMap.keys()) {
-    if (typeof key === "string" && !(key in target)) attrsMap.delete(key);
+  for (const key of Object.keys(currentAttrs)) {
+    if (!(key in target)) attrsMap.delete(key);
   }
 
   for (const [key, value] of Object.entries(target)) {
@@ -444,29 +496,32 @@ function syncInlineMarks(nodeMap: AnyLoroMap, node: DocumentNode): void {
     const desired = sortMarks(node.marks);
 
     if (JSON.stringify(nodeMap.get("marks")) !== JSON.stringify(desired)) {
-      nodeMap.set("marks", desired as unknown as Value);
+      nodeMap.set("marks", desired);
     }
   } else if (nodeMap.get("marks") !== undefined) {
     nodeMap.delete("marks");
   }
 }
 
-function childMatchesSlot(existing: unknown, slot: ChildSlot): boolean {
-  if (slot.kind === "text") return existing instanceof LoroText;
+function childMatchesSlot(existing: LoroChild, slot: ChildSlot): boolean {
+  if (slot.kind === "text") return existing.kind === "text";
 
-  return isLoroMap(existing) && existing.get("nodeName") === slot.node.type;
+  return existing.kind === "map" && existing.container.get("nodeName") === slot.node.type;
 }
 
-function childEqualsSlot(existing: unknown, slot: ChildSlot, stripMarks: boolean): boolean {
+function childEqualsSlot(existing: LoroChild, slot: ChildSlot, stripMarks: boolean): boolean {
   if (slot.kind === "text") {
-    if (!(existing instanceof LoroText)) return false;
-    const desired = stripMarks ? slot.segments.map((s) => ({ text: s.text, marks: [] as DocumentMark[] })) : slot.segments;
+    if (existing.kind !== "text") return false;
 
-    return textSegmentsEqual(readTextContainer(existing, false), desired);
+    const desired: readonly TextSegment[] = stripMarks
+      ? slot.segments.map((s) => ({ text: s.text, marks: [] }))
+      : slot.segments;
+
+    return textSegmentsEqual(readTextContainer(existing.container, false), desired);
   }
 
-  if (isLoroMap(existing) && existing.get("nodeName") === slot.node.type) {
-    return JSON.stringify(readLoroMapNode(existing)) === JSON.stringify(slot.node);
+  if (existing.kind === "map" && existing.container.get("nodeName") === slot.node.type) {
+    return JSON.stringify(readLoroMapNode(existing.container)) === JSON.stringify(slot.node);
   }
 
   return false;
@@ -481,9 +536,9 @@ function syncMapNode(nodeMap: AnyLoroMap, node: DocumentNode): void {
   const slots = groupChildSlots(node.content);
   const children = ensureListContainer(nodeMap, "children");
 
-  const existing: unknown[] = [];
+  const existing: LoroChild[] = [];
 
-  for (let i = 0; i < children.length; i++) existing.push(children.get(i));
+  for (let i = 0; i < children.length; i++) existing.push(readChild(children, i));
 
   let prefix = 0;
   const limit = Math.min(existing.length, slots.length);
@@ -505,10 +560,10 @@ function syncMapNode(nodeMap: AnyLoroMap, node: DocumentNode): void {
     const slot = slots[prefix + matched];
     const current = existing[prefix + matched];
 
-    if (slot.kind === "text" && current instanceof LoroText) {
-      syncTextContainer(current, slot, stripMarks);
-    } else if (slot.kind === "node" && isLoroMap(current)) {
-      syncMapNode(current, slot.node);
+    if (slot.kind === "text" && current.kind === "text") {
+      syncTextContainer(current.container, slot, stripMarks);
+    } else if (slot.kind === "node" && current.kind === "map") {
+      syncMapNode(current.container, slot.node);
     }
 
     matched++;
@@ -525,14 +580,14 @@ function syncMapNode(nodeMap: AnyLoroMap, node: DocumentNode): void {
       const text = children.insertContainer(i, new LoroText());
       writeNewTextContainer(text, slot, stripMarks);
     } else {
-      const childMap = children.insertContainer(i, new LoroMap<Record<string, unknown>>());
+      const childMap = children.insertContainer(i, new LoroMap<JsonObject>());
       syncMapNode(childMap, slot.node);
     }
   }
 }
 
 export function syncDocumentNodeToLoro(doc: LoroDoc, node: DocumentNode, origin = LOCAL_ORIGIN): void {
-  syncMapNode(doc.getMap(ROOT_DOC_KEY), node);
+  syncMapNode(readRootMap(doc), node);
   doc.commit({ origin });
 }
 
@@ -607,7 +662,7 @@ function collectMappings(pmNode: ProseMirrorNode, loroMap: AnyLoroMap, contentSt
 
 function pmPosToCursor(doc: LoroDoc, pmDoc: ProseMirrorNode, pos: number): Cursor | null {
   const mappings: PosMapping[] = [];
-  collectMappings(pmDoc, doc.getMap(ROOT_DOC_KEY), 0, mappings);
+  collectMappings(pmDoc, readRootMap(doc), 0, mappings);
 
   for (const m of mappings) {
     if (m.kind === "text" && pos >= m.pmStart && pos <= m.pmEnd) {
@@ -631,7 +686,7 @@ function cursorToPmPos(doc: LoroDoc, pmDoc: ProseMirrorNode, cursor: Cursor | nu
   if (!resolved) return Math.min(fallback, maxPos);
   const targetId = (resolved.update ?? cursor).containerId();
   const mappings: PosMapping[] = [];
-  collectMappings(pmDoc, doc.getMap(ROOT_DOC_KEY), 0, mappings);
+  collectMappings(pmDoc, readRootMap(doc), 0, mappings);
 
   for (const m of mappings) {
     if (m.containerId === targetId) {
@@ -659,17 +714,19 @@ interface LoroPluginState {
   editKind: EditKind;
 }
 
-function classifyTransaction(steps: readonly { toJSON(): unknown }[]): EditKind {
+interface StepJson {
+  stepType?: string;
+  from?: number;
+  to?: number;
+  slice?: { openStart?: number; openEnd?: number; content?: { type?: string }[] };
+}
+
+function classifyTransaction(steps: readonly { toJSON(): StepJson }[]): EditKind {
   if (!steps.length) return "other";
   let kind: EditKind | null = null;
 
   for (const step of steps) {
-    const raw = step.toJSON() as {
-      stepType?: string;
-      from?: number;
-      to?: number;
-      slice?: { openStart?: number; openEnd?: number; content?: { type?: string }[] };
-    };
+    const raw = step.toJSON();
 
     if (raw.stepType !== "replace") return "other";
     const open = (raw.slice?.openStart ?? 0) > 0 || (raw.slice?.openEnd ?? 0) > 0;
@@ -723,10 +780,11 @@ export const LoroCollaboration = Extension.create<DocumentCollaboration>({
   name: "loroCollaboration",
 
   addOptions() {
-    return {
-      doc: undefined as unknown as LoroDoc,
-      undoManager: undefined as unknown as UndoManager,
-    };
+    // Placeholders that keep the required-options contract; DocumentEditor always replaces both
+    // through configure(collaboration) before the extension touches them.
+    const doc = new LoroDoc();
+
+    return { doc, undoManager: new UndoManager(doc, {}) };
   },
 
   addKeyboardShortcuts() {
@@ -803,6 +861,8 @@ export const LoroCollaboration = Extension.create<DocumentCollaboration>({
         state: {
           init: () => ({ fromLoro: false, editKind: "other" }),
           apply: (tr) => {
+            // SAFETY: meta for loroPluginKey is only written in this file via
+            // setMeta(loroPluginKey, { fromLoro } satisfies LoroPluginMeta).
             const meta = tr.getMeta(loroPluginKey) as LoroPluginMeta | undefined;
             const fromLoro = Boolean(meta?.fromLoro);
 

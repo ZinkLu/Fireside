@@ -15,12 +15,19 @@ function writeStorage(key: string, value: string): void {
   try { localStorage.setItem(key, value); } catch { /* Editing still works without storage. */ }
 }
 
+function isStoredPosition(value: unknown): value is Position {
+  if (!(value instanceof Object)) return false;
+
+  if (!("anchor" in value) || !("head" in value) || !("scrollTop" in value)) return false;
+
+  return Number.isSafeInteger(value.anchor) && Number.isSafeInteger(value.head) && Number.isFinite(value.scrollTop);
+}
+
 function readPosition(key: string): Position | null {
   try {
-    const saved = JSON.parse(readStorage(key) ?? "null") as Position | null;
+    const parsed: unknown = JSON.parse(readStorage(key) ?? "null");
 
-    return saved && Number.isSafeInteger(saved.anchor) && Number.isSafeInteger(saved.head) && Number.isFinite(saved.scrollTop)
-      ? saved : null;
+    return isStoredPosition(parsed) ? parsed : null;
   } catch { return null; }
 }
 
