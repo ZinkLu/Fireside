@@ -8,10 +8,12 @@ import hashlib
 import json
 import logging
 from collections.abc import Callable
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from fireside_agents.host import AgentHost
+from fireside_agents.instance import AgentInstance
 from fireside_agents.tools import ToolOutputBudget
 from fireside_docs.domain.collaboration import initial_body_state
 from fireside_docs.domain.document import (
@@ -20,7 +22,7 @@ from fireside_docs.domain.document import (
     document_from_markdown,
     remap_document_entity_ids,
 )
-from fireside_docs.domain.fork import DocumentFork
+from fireside_docs.domain.fork import DocumentFork, current_frontiers
 from fireside_docs.domain.ports import DocumentBodyRepository
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
@@ -36,6 +38,7 @@ from fireside_kernel.ids import (
     new_authoring_session_id,
 )
 from fireside_llm import CallContext
+from fireside_world.application.entities import entity_fingerprint
 from fireside_world.application.references import build_link_catalog
 from fireside_world.domain.doc_schemas import RuleDocumentSchema
 from fireside_world.domain.model import TreeNode
@@ -46,6 +49,7 @@ from fireside_authoring.application.context import progressive_context, static_c
 from fireside_authoring.application.merge import PlannedOperation, plan_merge, reconcile_file_tree, replay_tree_ops
 from fireside_authoring.application.prompts import ENTRY_PROMPT, FRAMEWORK_PROMPT, system_prompt
 from fireside_authoring.application.staging import StagingArea, StagingLimits
+from fireside_authoring.application.status import StatusCallback, emit_status, tool_status_adapter
 from fireside_authoring.application.tools import AuthoringTools
 from fireside_authoring.application.workspace import ReadLedger, WorkspaceView
 from fireside_authoring.config import AuthoringConfig
@@ -75,6 +79,7 @@ from fireside_authoring.domain.ports import (
     AuthoringSessionRepository,
     WebSearch,
 )
+from fireside_authoring.domain.validation import validate_operations
 
 if TYPE_CHECKING:
     from fireside_world.application import EntityService, ModuleService, WorldService
@@ -83,46 +88,35 @@ logger = logging.getLogger(__name__)
 
 # Authoring role in the template registry.
 TEMPLATE_ROLE = "authoring_assistant"
+PROGRESSIVE_EDIT_MAX_TOOL_CALLS = 40
+DEFAULT_MAX_TOOL_CALLS = 12
+STATIC_PROMPT_RESERVE_CHARS = 2000
+
+
+class ContextStrategy(StrEnum):
+    """Effective context strategy for one generation request."""
+
+    PROGRESSIVE = "progressive"
+    STATIC = "static"
+    STATIC_FALLBACK = "static(fallback)"
+
+    @property
+    def is_progressive(self) -> bool:
+        return self is ContextStrategy.PROGRESSIVE
+
+    @property
+    def tools_available(self) -> bool:
+        return self is not ContextStrategy.STATIC_FALLBACK
+
+
+@dataclass(frozen=True, kw_only=True)
+class _ResolvedStrategy:
+    strategy: ContextStrategy
+    ctx: CallContext
 
 
 def _conflict(message: str) -> PreconditionFailed:
     return PreconditionFailed(ErrorCode.E_AUTHORING_CONFLICT, message)
-
-
-def _validate(
-    snapshot: Snapshot,
-    operations: tuple[Operation, ...],
-    *,
-    allow_deleted_entities: bool = False,
-) -> None:
-    document_ids = {doc.id for doc in snapshot.entities}
-    fields_by_action = {
-        "create_entity": {"name", "body_markdown", "doc_type", "summary", "attributes", "aliases"},
-        "update_entity": {"entity_id", "name", "body_markdown", "doc_type", "summary", "attributes", "aliases"},
-        "update_world": {"name", "description"},
-        "update_module": {"name", "description"},
-        "replace_tree": {"file_tree"},
-    }
-    for op in operations:
-        fields = set(op.model_dump(exclude_none=True)) - {"action", "before", "merge_status", "conflict"}
-        if unused := fields - fields_by_action[op.action]:
-            raise ValidationError(
-                "Unexpected fields for this operation", {"action": op.action, "fields": sorted(unused)}
-            )
-        if op.name is not None and not op.name.strip():
-            raise ValidationError("A name cannot be blank")
-        if op.action == "create_entity" and not op.name:
-            raise ValidationError("A new document needs a name")
-        if op.action == "update_entity" and not allow_deleted_entities and op.entity_id not in document_ids:
-            raise ValidationError("The document is outside the current workspace")
-        if op.action == "update_entity" and fields == {"entity_id"}:
-            raise ValidationError("The document edit is empty")
-        if op.action == "replace_tree" and op.file_tree is None:
-            raise ValidationError("A tree edit requires file_tree")
-        if op.action in ("update_world", "update_module"):
-            expected = "update_module" if snapshot.module else "update_world"
-            if op.action != expected or (op.name is None and op.description is None):
-                raise ValidationError("Invalid workspace metadata edit")
 
 
 def _check_reviewable(proposal: Proposal, expected_revision: int | None) -> None:
@@ -341,6 +335,182 @@ class AuthoringService(BaseService):
             )
             return None
 
+    def _resolve_strategy(
+        self,
+        instance: AgentInstance,
+        purpose: str,
+        target: AuthoringTarget,
+    ) -> _ResolvedStrategy:
+        ctx = CallContext(world_id=target.world_id)
+        if self.config.context_strategy == "progressive":
+            model = self.agent_host.context_model(instance.template, purpose, ctx)
+            ctx = replace(ctx, model_override=model.id)
+            if not instance.gateway.supports_tools(model):
+                return _ResolvedStrategy(strategy=ContextStrategy.STATIC_FALLBACK, ctx=ctx)
+            return _ResolvedStrategy(strategy=ContextStrategy.PROGRESSIVE, ctx=ctx)
+        return _ResolvedStrategy(strategy=ContextStrategy.STATIC, ctx=ctx)
+
+    @staticmethod
+    def _resolve_citations(
+        snapshot: Snapshot,
+        ledger: ReadLedger,
+        citation_ids: tuple[str, ...],
+    ) -> tuple[Citation, ...]:
+        if set(citation_ids) - ledger.entries.keys():
+            logger.warning("authoring ignored unknown model citations world=%s", snapshot.world.id)
+        return ledger.citations(citation_ids)
+
+    async def _run_progressive(
+        self,
+        instance: AgentInstance,
+        resolved: _ResolvedStrategy,
+        snapshot: Snapshot,
+        *,
+        schema: RuleDocumentSchema,
+        view: WorkspaceView,
+        ledger: ReadLedger,
+        budget: ToolOutputBudget,
+        system: str,
+        prompt: str,
+        mode: AuthoringMode,
+        target: AuthoringTarget,
+        sources: tuple[Citation, ...],
+        history: tuple[AuthoringMessage, ...],
+        session_id: AuthoringSessionId | None,
+        on_output: Callable[[str], None] | None,
+        on_status: StatusCallback | None,
+    ) -> tuple[AuthoringOutput, tuple[Citation, ...], Proposal | None]:
+        progressive_edit = mode == "edit"
+        context = progressive_context(
+            view, ledger, target, prompt, mode, sources, history[-self.config.max_history_messages :], schema
+        )
+        staging = (
+            StagingArea(
+                view=view,
+                schema=schema,
+                load_body=self.document_bodies.load_body,
+                reply_origin=f"authoring:{session_id or 'generate'}",
+            )
+            if progressive_edit
+            else None
+        )
+        tools = AuthoringTools(view=view, ledger=ledger, budget=budget, staging=staging, on_status=on_status)
+        logger.info(
+            "authoring generate world=%s mode=%s context_strategy=%s brief_chars=%d",
+            snapshot.world.id,
+            mode,
+            resolved.strategy.value,
+            len(context.prompt),
+        )
+        emit_status(on_status, "generating_reply")
+        trace_context: dict[str, str | int] = {
+            "context_strategy": resolved.strategy.value,
+            "brief_chars": len(context.prompt),
+            "history_chars": sum(len(m.content) for m in context.history),
+        }
+        timeout_s = self.config.progressive_edit_timeout_s if progressive_edit else self.config.timeout_s
+        async with asyncio.timeout(timeout_s):
+            prog_run = await instance.run(
+                prompt=context.prompt,
+                history=context.history,
+                trace_context=trace_context,
+                output_budget=budget,
+                instructions=system,
+                output_type=AuthoringAnswer,
+                ctx=resolved.ctx,
+                tools=tools.library(edit=progressive_edit),
+                max_tool_calls=PROGRESSIVE_EDIT_MAX_TOOL_CALLS if progressive_edit else DEFAULT_MAX_TOOL_CALLS,
+                max_tokens=self.config.max_output_tokens,
+                on_output=on_output,
+                on_tool_status=tool_status_adapter(on_status),
+                completion_check=staging.completion_check(ledger) if staging is not None else None,
+            )
+        answer = prog_run.output
+        citations = self._resolve_citations(snapshot, ledger, answer.citation_ids)
+        proposal = self._compile_staged_proposal(
+            staging,
+            snapshot,
+            answer=answer.answer,
+            target=target,
+            citations=citations,
+            session_id=session_id,
+        )
+        return AuthoringOutput(answer=answer.answer, citation_ids=answer.citation_ids), citations, proposal
+
+    async def _run_static(
+        self,
+        instance: AgentInstance,
+        resolved: _ResolvedStrategy,
+        snapshot: Snapshot,
+        *,
+        schema: RuleDocumentSchema,
+        captured: tuple[Proposal, ...],
+        view: WorkspaceView,
+        ledger: ReadLedger,
+        budget: ToolOutputBudget,
+        system: str,
+        prompt: str,
+        mode: AuthoringMode,
+        target: AuthoringTarget,
+        sources: tuple[Citation, ...],
+        history: tuple[AuthoringMessage, ...],
+        session_id: AuthoringSessionId | None,
+        on_output: Callable[[str], None] | None,
+        on_status: StatusCallback | None,
+    ) -> tuple[AuthoringOutput, tuple[Citation, ...], Proposal | None]:
+        # max_context_chars applies only to the static / static(fallback) prefilled context path.
+        prompt_limit = (
+            self.config.max_context_chars - len(instance.template.instructions(system)) - STATIC_PROMPT_RESERVE_CHARS
+        )
+        context = static_context(
+            snapshot,
+            ledger,
+            target,
+            prompt,
+            mode,
+            sources,
+            history,
+            captured if session_id is not None else (),
+            schema,
+            prompt_limit,
+            self.config.max_history_messages,
+        )
+        tools = AuthoringTools(view=view, ledger=ledger, budget=budget, on_status=on_status)
+        logger.info(
+            "authoring generate world=%s mode=%s context_strategy=%s brief_chars=%d",
+            snapshot.world.id,
+            mode,
+            resolved.strategy.value,
+            len(context.prompt),
+        )
+        emit_status(on_status, "generating_reply")
+        trace_context: dict[str, str | int] = {
+            "context_strategy": resolved.strategy.value,
+            "brief_chars": len(context.prompt),
+            "history_chars": sum(len(m.content) for m in context.history),
+        }
+        async with asyncio.timeout(self.config.timeout_s):
+            static_run = await instance.run(
+                prompt=context.prompt,
+                history=context.history,
+                trace_context=trace_context,
+                output_budget=budget,
+                instructions=system,
+                output_type=AuthoringOutput,
+                ctx=resolved.ctx,
+                tools=tools.library(legacy=True) if resolved.strategy.tools_available else (),
+                max_tool_calls=DEFAULT_MAX_TOOL_CALLS,
+                max_tokens=self.config.max_output_tokens,
+                on_output=on_output,
+                on_tool_status=tool_status_adapter(on_status),
+            )
+        result = static_run.output
+        if mode == "ask":
+            result = result.model_copy(update={"operations": ()})
+        citations = self._resolve_citations(snapshot, ledger, result.citation_ids)
+        proposal = self._proposal(snapshot, result, target, citations, session_id) if result.operations else None
+        return result, citations, proposal
+
     async def _generate(
         self,
         snapshot: Snapshot,
@@ -355,140 +525,62 @@ class AuthoringService(BaseService):
         history: tuple[AuthoringMessage, ...] = (),
         session_id: AuthoringSessionId | None = None,
         on_output: Callable[[str], None] | None = None,
-        on_status: Callable[[str], None] | None = None,
-        on_status_detail: Callable[[str, str, dict[str, str]], None] | None = None,
+        on_status: StatusCallback | None = None,
     ) -> tuple[AuthoringOutput, tuple[Citation, ...], Proposal | None]:
         purpose = "authoring_chat" if mode == "ask" else "authoring_generate"
         instance = await self.agent_host.instance(TEMPLATE_ROLE, purpose)
-        ctx = CallContext(world_id=target.world_id)
-        strategy: str = self.config.context_strategy
-        if strategy == "progressive":
-            model = self.agent_host.context_model(instance.template, purpose, ctx)
-            ctx = replace(ctx, model_override=model.id)
-            if not instance.gateway.supports_tools(model):
-                strategy = "static(fallback)"
-        progressive = strategy == "progressive"
-        progressive_edit = progressive and mode == "edit"
+        resolved = self._resolve_strategy(instance, purpose, target)
         system = system_prompt(
             instance.loop.tool_names,
             module=snapshot.module is not None,
-            progressive=progressive,
-            tools_available=strategy != "static(fallback)",
+            progressive=resolved.strategy.is_progressive,
+            tools_available=resolved.strategy.tools_available,
             mode=mode,
         )
         view = WorkspaceView(snapshot, captured, archived=archived, load_archived=self.authoring_proposals.get)
         ledger = ReadLedger()
-        if progressive:
-            context = progressive_context(
-                view, ledger, target, prompt, mode, sources, history[-self.config.max_history_messages :], schema
-            )
-        else:
-            # max_context_chars applies only to the static / static(fallback) prefilled context path.
-            prompt_limit = self.config.max_context_chars - len(instance.template.instructions(system)) - 2000
-            context = static_context(
-                snapshot,
-                ledger,
-                target,
-                prompt,
-                mode,
-                sources,
-                history,
-                captured if session_id is not None else (),
-                schema,
-                prompt_limit,
-                self.config.max_history_messages,
-            )
         budget = ToolOutputBudget(
             page_chars=min(self.config.tool_page_chars, instance.template.harness.spill_over_chars - 1),
             remaining=self.config.tool_output_chars,
         )
-        staging = (
-            StagingArea(
-                view=view,
+        if resolved.strategy.is_progressive:
+            return await self._run_progressive(
+                instance,
+                resolved,
+                snapshot,
                 schema=schema,
-                load_body=self.document_bodies.load_body,
-                reply_origin=f"authoring:{session_id or 'generate'}",
+                view=view,
+                ledger=ledger,
+                budget=budget,
+                system=system,
+                prompt=prompt,
+                mode=mode,
+                target=target,
+                sources=sources,
+                history=history,
+                session_id=session_id,
+                on_output=on_output,
+                on_status=on_status,
             )
-            if progressive_edit
-            else None
-        )
-        tools = AuthoringTools(
+        return await self._run_static(
+            instance,
+            resolved,
+            snapshot,
+            schema=schema,
+            captured=captured,
             view=view,
             ledger=ledger,
             budget=budget,
-            staging=staging,
-            on_status_detail=on_status_detail,
+            system=system,
+            prompt=prompt,
+            mode=mode,
+            target=target,
+            sources=sources,
+            history=history,
+            session_id=session_id,
+            on_output=on_output,
+            on_status=on_status,
         )
-        logger.info(
-            "authoring generate world=%s mode=%s context_strategy=%s brief_chars=%d",
-            snapshot.world.id,
-            mode,
-            strategy,
-            len(context.prompt),
-        )
-        if on_status is not None:
-            on_status("Generating reply")
-        trace_context: dict[str, str | int] = {
-            "context_strategy": strategy,
-            "brief_chars": len(context.prompt),
-            "history_chars": sum(len(m.content) for m in context.history),
-        }
-        async with asyncio.timeout(
-            self.config.progressive_edit_timeout_s if progressive_edit else self.config.timeout_s
-        ):
-            if progressive:
-                prog_run = await instance.run(
-                    prompt=context.prompt,
-                    history=context.history,
-                    trace_context=trace_context,
-                    output_budget=budget,
-                    instructions=system,
-                    output_type=AuthoringAnswer,
-                    ctx=ctx,
-                    tools=tools.library(edit=progressive_edit),
-                    max_tool_calls=40 if progressive_edit else 12,
-                    max_tokens=self.config.max_output_tokens,
-                    on_output=on_output,
-                    on_tool_status=on_status,
-                    completion_check=staging.completion_check(ledger) if staging is not None else None,
-                )
-                answer = prog_run.output
-                if set(answer.citation_ids) - ledger.entries.keys():
-                    logger.warning("authoring ignored unknown model citations world=%s", snapshot.world.id)
-                citations = ledger.citations(answer.citation_ids)
-                proposal = self._compile_staged_proposal(
-                    staging,
-                    snapshot,
-                    answer=answer.answer,
-                    target=target,
-                    citations=citations,
-                    session_id=session_id,
-                )
-                output = AuthoringOutput(answer=answer.answer, citation_ids=answer.citation_ids)
-                return output, citations, proposal
-
-            static_run = await instance.run(
-                prompt=context.prompt,
-                history=context.history,
-                trace_context=trace_context,
-                output_budget=budget,
-                instructions=system,
-                output_type=AuthoringOutput,
-                ctx=ctx,
-                tools=tools.library(legacy=True) if strategy != "static(fallback)" else (),
-                max_tool_calls=12,
-                max_tokens=self.config.max_output_tokens,
-                on_output=on_output,
-                on_tool_status=on_status,
-            )
-        result = static_run.output
-        if mode == "ask":
-            result = result.model_copy(update={"operations": ()})
-        if set(result.citation_ids) - ledger.entries.keys():
-            logger.warning("authoring ignored unknown model citations world=%s", snapshot.world.id)
-        citations = ledger.citations(result.citation_ids)
-        proposal = self._proposal(snapshot, result, target, citations, session_id) if result.operations else None
-        return result, citations, proposal
 
     @staticmethod
     def _target(snapshot: Snapshot, entity_id: EntityId | None, selected_text: str) -> AuthoringTarget:
@@ -516,7 +608,7 @@ class AuthoringService(BaseService):
             Operation(**op.model_dump(include=set(DraftOperation.model_fields)), before=_before(snapshot, op))
             for op in output.operations
         )
-        _validate(snapshot, operations)
+        validate_operations(snapshot, operations)
         return Proposal(
             id=new_authoring_proposal_id(),
             world_id=snapshot.world.id,
@@ -577,21 +669,19 @@ class AuthoringService(BaseService):
         web_search: bool = False,
         search_query: str = "",
         on_output: Callable[[str], None] | None = None,
-        on_status: Callable[[str], None] | None = None,
-        on_status_detail: Callable[[str, str, dict[str, str]], None] | None = None,
+        on_status: StatusCallback | None = None,
     ) -> PreparedReply:
         """Prepare a reply and proposed edits before opening the write transaction."""
         if not content.strip():
             raise ValidationError("Enter a question or editing request")
         session = await self.get_session(session_id)
-        if on_status is not None:
-            on_status("Reading workspace")
+        emit_status(on_status, "reading_workspace")
         snapshot, schema, captured, archived, history = await self._capture_workspace(
             session.world_id, session.module_id, session_id
         )
         target = self._target(snapshot, entity_id, selected_text)
-        if web_search and on_status is not None:
-            on_status("Searching sources")
+        if web_search:
+            emit_status(on_status, "searching_sources")
         sources = await self._sources(web_search=web_search, search_query=search_query)
         output, citations, proposal = await self._generate(
             snapshot,
@@ -606,7 +696,6 @@ class AuthoringService(BaseService):
             session_id=session_id,
             on_output=on_output,
             on_status=on_status,
-            on_status_detail=on_status_detail,
         )
         return PreparedReply(
             session=session,
@@ -705,7 +794,7 @@ class AuthoringService(BaseService):
         if snapshot.revision != proposal.base_revision:
             raise _conflict("The workspace changed. Generate and review a fresh proposal.")
         _check_dependencies(proposal, indexes)
-        _validate(snapshot, tuple(proposal.operations[i] for i in indexes))
+        validate_operations(snapshot, tuple(proposal.operations[i] for i in indexes))
         applied = replace(
             proposal,
             status="applied",
@@ -725,7 +814,7 @@ class AuthoringService(BaseService):
         indexes: tuple[int, ...],
         resolutions: tuple[OperationResolution, ...],
     ) -> Proposal:
-        _validate(snapshot, tuple(proposal.operations[i] for i in indexes), allow_deleted_entities=True)
+        validate_operations(snapshot, tuple(proposal.operations[i] for i in indexes), allow_deleted=True)
         plans = await plan_merge(
             proposal,
             snapshot,
@@ -761,7 +850,7 @@ class AuthoringService(BaseService):
         effective_indexes = tuple(i for i in indexes if plans[i].status != "skip")
         if effective_indexes:
             _check_dependencies(proposal, effective_indexes)
-            _validate(snapshot, tuple(proposal.operations[i] for i in effective_indexes))
+            validate_operations(snapshot, tuple(proposal.operations[i] for i in effective_indexes))
         result_ids = (
             await self._apply_merge_operations(proposal, snapshot, effective_indexes, plans)
             if effective_indexes
@@ -805,6 +894,69 @@ class AuthoringService(BaseService):
                 return frozenset()
         return frozenset()
 
+    async def _verify_pending_guards(
+        self,
+        remaining_ops: list[tuple[int, Operation]],
+        expected_frontiers: dict[EntityId, bytes],
+        expected_fingerprints: dict[EntityId, str],
+    ) -> None:
+        """Verify live frontiers/fingerprints for pending updates before a rename propagates across documents."""
+        checked: set[EntityId] = set()
+        for _, pending_op in remaining_ops:
+            if pending_op.action != "update_entity" or pending_op.entity_id is None or pending_op.entity_id in checked:
+                continue
+            eid = pending_op.entity_id
+            checked.add(eid)
+            if eid in expected_frontiers:
+                stored = await self.document_bodies.load_body(eid)
+                entity = await self.entities.get(eid)
+                if stored is None or entity is None:
+                    raise _conflict("The document changed while merging. Retry applying the proposal.")
+                fallback = (
+                    pending_op.before.body_markdown
+                    if pending_op.before is not None and pending_op.before.body_markdown is not None
+                    else entity.body_markdown
+                )
+                live_frontiers = current_frontiers(stored.snapshot, stored.updates, markdown_fallback=fallback)
+                if live_frontiers != expected_frontiers[eid]:
+                    raise _conflict("The document changed while merging. Retry applying the proposal.")
+            if eid in expected_fingerprints:
+                entity = await self.entities.get(eid)
+                if entity is None or entity_fingerprint(entity) != expected_fingerprints[eid]:
+                    raise _conflict("Document changed since review")
+
+    async def _refresh_mutated_guards(
+        self,
+        mutated_ids: set[EntityId],
+        remaining_ops: list[tuple[int, Operation]],
+        expected_frontiers: dict[EntityId, bytes],
+        expected_fingerprints: dict[EntityId, str],
+    ) -> None:
+        """Advance expected TOCTOU guards to the post-mutation state for docs touched earlier in this batch."""
+        pending_by_id = {
+            op.entity_id: op for _, op in remaining_ops if op.action == "update_entity" and op.entity_id is not None
+        }
+        for eid in mutated_ids:
+            pending_op = pending_by_id.get(eid)
+            if pending_op is None:
+                continue
+            if eid in expected_frontiers:
+                stored = await self.document_bodies.load_body(eid)
+                entity = await self.entities.get(eid)
+                if stored is not None and entity is not None:
+                    fallback = (
+                        pending_op.before.body_markdown
+                        if pending_op.before is not None and pending_op.before.body_markdown is not None
+                        else entity.body_markdown
+                    )
+                    expected_frontiers[eid] = current_frontiers(
+                        stored.snapshot, stored.updates, markdown_fallback=fallback
+                    )
+            if eid in expected_fingerprints:
+                entity = await self.entities.get(eid)
+                if entity is not None:
+                    expected_fingerprints[eid] = entity_fingerprint(entity)
+
     async def _apply_merge_single_update(
         self,
         proposal: Proposal,
@@ -813,7 +965,8 @@ class AuthoringService(BaseService):
         plan: PlannedOperation,
         temp_id_map: dict[str, EntityId],
         *,
-        guard_toctou: bool = True,
+        expected_frontiers: bytes | None = None,
+        expected_fingerprint: str | None = None,
         rename_affected: set[EntityId] | None = None,
     ) -> str | None:
         if op.action == "update_entity" and op.entity_id is not None:
@@ -827,7 +980,7 @@ class AuthoringService(BaseService):
                     op.entity_id,
                     plan.body_delta,
                     markdown_fallback=fallback,
-                    expected_frontiers=plan.expected_body_frontiers if guard_toctou else None,
+                    expected_frontiers=expected_frontiers,
                 )
                 if temp_id_map and op.depends_on and any(dep in temp_id_map for dep in op.depends_on):
                     live_world = await self.world_service.get_world(proposal.world_id)
@@ -863,7 +1016,7 @@ class AuthoringService(BaseService):
                     attributes=plan.attributes,
                     body_markdown=plan.body_markdown if plan.body_mode == "replace" else None,
                     aliases=list(plan.aliases) if plan.aliases is not None else None,
-                    expected_fingerprint=plan.expected_fingerprint if guard_toctou else None,
+                    expected_fingerprint=expected_fingerprint,
                     rename_affected=track_rename,
                 )
                 return entity.id
@@ -954,6 +1107,23 @@ class AuthoringService(BaseService):
                 has_creation_deps = True
         return created_count, has_creation_deps
 
+    @staticmethod
+    def _initial_merge_guards(
+        selected_ops: list[tuple[int, Operation]],
+        plans: dict[int, PlannedOperation],
+    ) -> tuple[dict[EntityId, bytes], dict[EntityId, str]]:
+        expected_frontiers: dict[EntityId, bytes] = {}
+        expected_fingerprints: dict[EntityId, str] = {}
+        for index, op in selected_ops:
+            if op.action != "update_entity" or op.entity_id is None:
+                continue
+            plan = plans[index]
+            if plan.expected_body_frontiers is not None and op.entity_id not in expected_frontiers:
+                expected_frontiers[op.entity_id] = plan.expected_body_frontiers
+            if plan.expected_fingerprint is not None and op.entity_id not in expected_fingerprints:
+                expected_fingerprints[op.entity_id] = plan.expected_fingerprint
+        return expected_frontiers, expected_fingerprints
+
     async def _apply_merge_operations(
         self,
         proposal: Proposal,
@@ -970,24 +1140,33 @@ class AuthoringService(BaseService):
             proposal, selected_ops, plans, results, temp_id_map
         )
 
-        # Only relax TOCTOU guards for documents actually mutated by an earlier operation in this
-        # batch (including rename link/attribute propagation), keeping full protection for unrelated docs.
-        relaxed_toctou_ids: set[EntityId] = set()
-        for index, op in selected_ops:
+        # Maintain active TOCTOU guards across the batch: verify pending guards before any rename
+        # propagates, then advance guards to the post-mutation state for docs touched by this batch.
+        expected_frontiers, expected_fingerprints = self._initial_merge_guards(selected_ops, plans)
+
+        for pos, (index, op) in enumerate(selected_ops):
             plan = plans[index]
-            guard = op.entity_id not in relaxed_toctou_ids if op.entity_id is not None else True
+            remaining = selected_ops[pos + 1 :]
+            if op.action == "update_entity" and plan.name is not None and remaining:
+                await self._verify_pending_guards(remaining, expected_frontiers, expected_fingerprints)
+            mutated_ids: set[EntityId] = set()
             if result := await self._apply_merge_single_update(
                 proposal,
                 snapshot,
                 op,
                 plan,
                 temp_id_map,
-                guard_toctou=guard,
-                rename_affected=relaxed_toctou_ids,
+                expected_frontiers=expected_frontiers.get(op.entity_id) if op.entity_id is not None else None,
+                expected_fingerprint=expected_fingerprints.get(op.entity_id) if op.entity_id is not None else None,
+                rename_affected=mutated_ids,
             ):
                 results[index] = result
                 if op.action == "update_entity" and op.entity_id is not None:
-                    relaxed_toctou_ids.add(op.entity_id)
+                    mutated_ids.add(op.entity_id)
+                if mutated_ids and remaining:
+                    await self._refresh_mutated_guards(
+                        mutated_ids, remaining, expected_frontiers, expected_fingerprints
+                    )
 
         for index, op in selected_ops:
             if op.action == "replace_tree":
@@ -1187,7 +1366,7 @@ class AuthoringService(BaseService):
                     }
                 )
             )
-        _validate(snapshot, tuple(edited))
+        validate_operations(snapshot, tuple(edited))
         updated = replace(proposal, operations=tuple(edited), revision=proposal.revision + 1)
         if not await self.authoring_proposals.update_pending(updated, expected_revision=expected_revision):
             raise _conflict("The proposal changed. Refresh before editing.")

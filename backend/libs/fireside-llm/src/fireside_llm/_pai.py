@@ -68,6 +68,7 @@ from fireside_llm.models.spec import ModelSpec
 from fireside_llm.models.tokens import estimate_messages_tokens, estimate_tokens
 from fireside_llm.purposes import Purpose
 from fireside_llm.retry import delay_for, pause, retry_schedule
+from fireside_llm.testing import TestProviderControl
 from fireside_llm.types import CallContext, Message, Outcome, Usage, UsageRecord
 
 if TYPE_CHECKING:
@@ -574,7 +575,7 @@ class _TestModelFunction:
         self.m = metering
         self.adapter = TestAdapter()
 
-    def __call__(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+    def __call__(self, messages: list[ModelMessage], info: AgentInfo, *, apply_latency: bool = True) -> ModelResponse:
         m = self.m
         flat = flatten(messages, info.instructions)
         structured = bool(info.output_tools) or info.model_request_parameters.output_object is not None
@@ -593,7 +594,7 @@ class _TestModelFunction:
             native_schema=True,
             repair=repair,
         )
-        res = self.adapter.complete(req)
+        res = self.adapter.complete(req, apply_latency=apply_latency)
         usage = RequestUsage(input_tokens=res.tokens_in, output_tokens=res.tokens_out)
         part = _offline_tool_call(res.text, info)
         if part is not None:
@@ -603,7 +604,10 @@ class _TestModelFunction:
     async def stream(
         self, messages: list[ModelMessage], info: AgentInfo
     ) -> AsyncGenerator[str | dict[int, DeltaToolCall]]:
-        response = self(messages, info)
+        delay_ms = TestProviderControl.current_latency_ms()
+        if delay_ms > 0:
+            await asyncio.sleep(delay_ms / 1000)
+        response = self(messages, info, apply_latency=False)
         for index, part in enumerate(response.parts):
             if isinstance(part, TextPart):
                 for offset in range(0, len(part.content), 12):

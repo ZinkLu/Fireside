@@ -26,6 +26,7 @@ MergeStatus = Literal["clean", "needs_review"]
 ConflictResolutionChoice = Literal["use_proposal", "keep_current", "manual"]
 # Static fallback marker used only when static_context clips prefilled excerpts to max_context_chars.
 EXCERPT_TRUNCATED = "\n\n[Excerpt truncated. Continue with read_wiki.]"
+MAX_PROPOSAL_OPERATIONS = 30
 
 
 class AuthoringTarget(BaseModel):
@@ -181,7 +182,7 @@ class AuthoringOutput(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     answer: str = Field(min_length=1, max_length=30000)
-    operations: tuple[DraftOperation, ...] = Field(default=(), max_length=30)
+    operations: tuple[DraftOperation, ...] = Field(default=(), max_length=MAX_PROPOSAL_OPERATIONS)
     citation_ids: tuple[str, ...] = ()
 
 

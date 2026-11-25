@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from fireside_kernel.errors import ValidationError
@@ -772,21 +772,35 @@ def document_markdown(doc: DocumentNode, *, catalog: LinkCatalog | None = None) 
 
 
 def bind_document_links(
-    node: DocumentNode, catalog: LinkCatalog, *, current_folder: tuple[str, ...] = ()
+    node: DocumentNode,
+    catalog: LinkCatalog,
+    *,
+    current_folder: tuple[str, ...] = (),
+    only_entity_ids: Collection[str] | None = None,
 ) -> DocumentNode:
     """Bind unresolved wikiReference nodes to entityIds and refresh disambiguated targets."""
     if node.type == "wikiReference":
-        return _bind_wiki_node(node, catalog, current_folder)
+        return _bind_wiki_node(node, catalog, current_folder, only_entity_ids)
     if not node.content:
         return node
-    new_children = tuple(bind_document_links(child, catalog, current_folder=current_folder) for child in node.content)
+    new_children = tuple(
+        bind_document_links(child, catalog, current_folder=current_folder, only_entity_ids=only_entity_ids)
+        for child in node.content
+    )
     return node if new_children == node.content else replace(node, content=new_children)
 
 
-def _bind_wiki_node(node: DocumentNode, catalog: LinkCatalog, current_folder: tuple[str, ...]) -> DocumentNode:
+def _bind_wiki_node(
+    node: DocumentNode,
+    catalog: LinkCatalog,
+    current_folder: tuple[str, ...],
+    only_entity_ids: Collection[str] | None = None,
+) -> DocumentNode:
     target = str(node.attr("target", ""))
     entity_id = node.attr("entityId")
     if isinstance(entity_id, str) and entity_id:
+        if only_entity_ids is not None and entity_id not in only_entity_ids:
+            return node
         canonical = catalog.canonical_target(entity_id)
         if canonical is None:
             return node
@@ -794,6 +808,8 @@ def _bind_wiki_node(node: DocumentNode, catalog: LinkCatalog, current_folder: tu
         return node if new_attrs == node.attrs else replace(node, attrs=new_attrs)
     matched = catalog.resolve(target, current_folder=current_folder)
     if matched is None:
+        return node
+    if only_entity_ids is not None and matched.entity_id not in only_entity_ids:
         return node
     canonical = catalog.canonical_target(matched.entity_id) or matched.name
     return replace(node, attrs=_wiki_attrs(canonical, matched.entity_id))

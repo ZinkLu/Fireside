@@ -169,7 +169,17 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
     followed.current.add(latestReply.reply_id);
     requestLock.current = true;
     setRequestTarget(target);
-    setStreaming({ content: latestReply.answer, status: latestReply.status_message ? formatAuthoringStatus({ message: latestReply.status_message }) : "创作助手正在回复…" });
+    const hasStatus = Boolean(latestReply.status_code) || Boolean(latestReply.status_message);
+    setStreaming({
+      content: latestReply.answer,
+      status: hasStatus
+        ? formatAuthoringStatus({
+            message: latestReply.status_message,
+            code: latestReply.status_code ?? undefined,
+            args: latestReply.status_args ?? undefined,
+          })
+        : "创作助手正在回复…",
+    });
     send.mutate({ target, draft: { ...emptyConversationDraft, content: latestReply.content }, attach: latestReply.reply_id });
   }, [active, send, target, latestReply]);
   const updateDraft = (patch: Partial<ConversationDraft>) => { setDrafts((previous) => ({ ...previous, [key]: { ...(previous[key] ?? draft), ...patch } })); };

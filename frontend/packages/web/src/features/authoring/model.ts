@@ -28,27 +28,9 @@ const CONFLICT_REASON_LABELS: Record<string, string> = {
   missing_baseline: "文档基准记录不可用（无法自动比对），请核对内容或重新生成",
 };
 
-const STATUS_CODE_BY_MESSAGE: Record<string, string> = {
-  "Reading workspace": "reading_workspace",
-  "Searching sources": "searching_sources",
-  "Finding documents": "finding_documents",
-  "Reading document": "reading_document",
-  "Reading proposal": "reading_proposal",
-  "Editing document": "editing_document",
-  "Creating document": "creating_document",
-  "Updating document": "updating_document",
-  "Organizing directory": "organizing_directory",
-  "Updating workspace": "updating_workspace",
-  "Reviewing changes": "reviewing_changes",
-  "Discarding changes": "discarding_changes",
-  "Generating reply": "generating_reply",
-  "Saving reply": "saving_reply",
-};
-
 export function formatAuthoringStatus(status: { message: string; code?: string; args?: Record<string, string> }): string {
-  const code = status.code ?? STATUS_CODE_BY_MESSAGE[status.message];
   const name = (status.args?.name ?? "").trim();
-  switch (code) {
+  switch (status.code) {
     case "reading_workspace": return "正在读取工作区…";
     case "searching_sources": return "正在检索外部资料…";
     case "finding_documents": return "正在查找文档…";

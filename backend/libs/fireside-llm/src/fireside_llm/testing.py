@@ -172,6 +172,11 @@ class TestProviderControl:
             return list(cls._state.history)
 
     @classmethod
+    def current_latency_ms(cls) -> int:
+        with cls._lock:
+            return cls._state.latency_ms
+
+    @classmethod
     def _next_call(cls, info: dict[str, Any]) -> tuple[int, str | None, bool, bool, int]:
         """Advance the injected call counter."""
         with cls._lock:

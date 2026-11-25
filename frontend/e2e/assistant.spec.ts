@@ -394,3 +394,40 @@ test("Default progressive strategy shows localized Chinese status frames and app
     await request.post("/__test/control", { data: {} });
   }
 });
+
+test("Reloading mid-reply preserves localized status with document name across reconnect", async ({ page, request }) => {
+  const errors = watchErrors(page);
+  try {
+    const stamp = Date.now().toString(36);
+    const world = await (await request.post("/api/v1/worlds", { data: { name: `ReconnectDoc ${stamp}` } })).json() as { id: string };
+    const doc = await (await request.post(`/api/v1/worlds/${world.id}/entities`, { data: { name: "星盘阁", doc_type: "text" } })).json() as { id: string };
+
+    // Add enough latency so the reply remains in-flight across a full page reload after reading/editing the document.
+    expect((await request.post("/__test/control", { data: { latency_ms: 2500, authoring_context_strategy: "progressive", authoring_apply_strategy: "strict" } })).ok()).toBe(true);
+    await page.goto(`/worlds/${world.id}?doc=${doc.id}`);
+    await expect(page.getByRole("textbox", { name: "标题" })).toHaveValue("星盘阁");
+
+    const panel = page.getByRole("complementary", { name: "创作助手" });
+    await page.getByRole("button", { name: "打开创作助手" }).click();
+    await panel.getByPlaceholder(/描述你想新建/).fill("Expand the observatory entry.");
+    await panel.getByRole("button", { name: "发送" }).click();
+
+    // Wait until a document-scoped status with 《星盘阁》 is active on the server.
+    const status = panel.locator(".authoring-stream-status");
+    await expect(status).toContainText(/正在(?:阅读|修改)《星盘阁》…/, { timeout: 15_000 });
+
+    // Reload the page mid-reply and reopen the assistant once workspace host is mounted.
+    await page.reload();
+    await expect(page.getByRole("textbox", { name: "标题" })).toHaveValue("星盘阁");
+    await page.getByRole("button", { name: "打开创作助手" }).click();
+    const reconnectedPanel = page.getByRole("complementary", { name: "创作助手" });
+    await expect(reconnectedPanel.locator(".authoring-stream-status")).toContainText(/正在(?:阅读|修改)《星盘阁》…/, { timeout: 10_000 });
+
+    // Reply completes cleanly after reattaching.
+    const applyBtn = reconnectedPanel.getByRole("button", { name: /^采纳所选/ });
+    await expect(applyBtn).toBeVisible({ timeout: 25_000 });
+    expect(errors).toEqual([]);
+  } finally {
+    await request.post("/__test/control", { data: {} });
+  }
+});

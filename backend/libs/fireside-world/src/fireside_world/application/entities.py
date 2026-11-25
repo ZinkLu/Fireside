@@ -213,6 +213,8 @@ class EntityService(BaseService):
             sum(1 for e in before_entities if normalize_name(e.name) == normalize_name(previous.name)) == 1
         )
         new_target = catalog.canonical_target(updated.id) or updated.name
+        impacted_names = {normalize_name(previous.name), normalize_name(updated.name)}
+        impacted_ids = {e.id for e in after_entities if e.id == updated.id or normalize_name(e.name) in impacted_names}
         affected: set[EntityId] = set()
 
         for other in after_entities:
@@ -243,6 +245,7 @@ class EntityService(BaseService):
                     ),
                     catalog,
                     current_folder=f,
+                    only_entity_ids=impacted_ids,
                 )
                 if next_tree != doc_tree:
                     body_mutated = True

@@ -83,15 +83,27 @@ test("a refused send rejects with the server error", async () => {
   await assert.rejects(pending, { code: "E_AUTHORING_CONFLICT" });
 });
 
-test("after reconnecting, the snapshot fills in the missed answer and a finished snapshot resolves", async () => {
+test("after reconnecting, the snapshot fills in the missed answer, status code/args, and a finished snapshot resolves", async () => {
   const rt = fakeRealtime();
   const received = [];
   const pending = followAuthoringReply(createClient(), rt, "session-1", "reply-1", (event) => { received.push(event); });
   assert.deepEqual(rt.sent, []);
-  rt.deliver("reply.snapshot", { session_id: "session-1", reply_id: "reply-1", payload: state("running", { status_message: "Searching documents…", answer: "Written while disconnected" }) });
+  rt.deliver("reply.snapshot", {
+    session_id: "session-1",
+    reply_id: "reply-1",
+    payload: state("running", {
+      status_message: "Editing document",
+      status_code: "editing_document",
+      status_args: { name: "Sage" },
+      answer: "Written while disconnected",
+    }),
+  });
   rt.deliver("reply.snapshot", { session_id: "session-1", reply_id: "reply-1", payload: state("succeeded", { result }) });
   assert.deepEqual(await pending, result);
-  assert.deepEqual(received, [{ type: "status", message: "Searching documents…" }, { type: "answer", content: "Written while disconnected" }]);
+  assert.deepEqual(received, [
+    { type: "status", message: "Editing document", code: "editing_document", args: { name: "Sage" } },
+    { type: "answer", content: "Written while disconnected" },
+  ]);
 });
 
 test("a resync re-reads the session: still generating keeps waiting, gone rejects as a disconnect", async () => {

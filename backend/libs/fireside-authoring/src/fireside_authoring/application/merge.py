@@ -10,11 +10,8 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import Literal
 
 from fireside_docs.domain.document import LinkCatalog
-from fireside_docs.domain.fork import (
-    analyze_body_merge,
-    resolve_body_merge_ours,
-    three_way_merge_markdown_ours,
-)
+from fireside_docs.domain.fork import analyze_body_merge, resolve_body_merge_ours
+from fireside_docs.domain.markdown_merge import three_way_merge_markdown_ours
 from fireside_docs.domain.ports import StoredBody
 from fireside_kernel.errors import ValidationError
 from fireside_kernel.ids import EntityId
@@ -212,31 +209,39 @@ def _merge_entity_attributes_into(
         clean_fields["attributes"] = merged_attrs
 
 
-def _resolve_conflicting_body_ours(
-    stored: StoredBody | None,
-    *,
-    base_bytes: bytes,
-    delta_bytes: bytes,
+BodyResolutionSource = Literal["crdt", "markdown_fallback", "ours_only"]
+
+
+def resolve_body_ours(
     base_md: str | None,
     ours_md: str,
     theirs_md: str,
-    catalog: LinkCatalog,
-    fallback: str,
-) -> str:
-    """Resolve conflicting Loro containers in favor of ours while preserving non-conflicting live edits."""
-    resolved = resolve_body_merge_ours(
-        stored.snapshot if stored else b"",
-        stored.updates if stored else (),
-        base_bytes,
-        delta_bytes,
-        catalog=catalog,
-        markdown_fallback=fallback,
-    )
-    if resolved is not None:
-        return resolved[1]
+    *,
+    stored: StoredBody | None = None,
+    base_bytes: bytes | None = None,
+    delta_bytes: bytes | None = None,
+    catalog: LinkCatalog | None = None,
+    fallback: str | None = None,
+) -> tuple[str, BodyResolutionSource]:
+    """Resolve a conflicting body in favor of ours while preserving non-conflicting live edits.
+
+    Tries Loro container-level resolution when base/delta bytes are supplied, then falls back
+    to block-level three-way Markdown merge when a base projection exists, and finally to ours_md.
+    """
+    if base_bytes is not None and delta_bytes is not None:
+        resolved = resolve_body_merge_ours(
+            stored.snapshot if stored else b"",
+            stored.updates if stored else (),
+            base_bytes,
+            delta_bytes,
+            catalog=catalog,
+            markdown_fallback=fallback,
+        )
+        if resolved is not None:
+            return resolved[1], "crdt"
     if base_md is not None:
-        return three_way_merge_markdown_ours(base_md, ours_md, theirs_md)
-    return ours_md
+        return three_way_merge_markdown_ours(base_md, ours_md, theirs_md), "markdown_fallback"
+    return ours_md, "ours_only"
 
 
 async def _merge_entity_body(
@@ -274,16 +279,16 @@ async def _merge_entity_body(
                 live_frontiers=body_result.live_frontiers,
             )
         resolved_ours_md = (
-            _resolve_conflicting_body_ours(
-                stored,
+            resolve_body_ours(
+                body_result.base_markdown or base_md,
+                body_result.ours_markdown or op.body_markdown,
+                body_result.theirs_markdown,
+                stored=stored,
                 base_bytes=base_bytes,
                 delta_bytes=delta_bytes,
-                base_md=body_result.base_markdown or base_md,
-                ours_md=body_result.ours_markdown or op.body_markdown,
-                theirs_md=body_result.theirs_markdown,
                 catalog=catalog,
                 fallback=fallback,
-            )
+            )[0]
             if resolve_ours
             else None
         )
@@ -300,11 +305,7 @@ async def _merge_entity_body(
         return _BodyPlanOutcome(
             clean_mode="replace", base_md=base_md, ours_md=op.body_markdown, theirs_md=live.body_markdown
         )
-    resolved_ours_md = (
-        three_way_merge_markdown_ours(base_md, op.body_markdown, live.body_markdown)
-        if resolve_ours and base_md is not None
-        else None
-    )
+    resolved_ours_md = resolve_body_ours(base_md, op.body_markdown, live.body_markdown)[0] if resolve_ours else None
     return _BodyPlanOutcome(
         conflict_reason="body_conflict",
         base_md=base_md,
@@ -1160,4 +1161,11 @@ async def plan_merge(
     return plans
 
 
-__all__ = ["PlannedOperation", "plan_merge", "reconcile_file_tree", "replay_tree_ops"]
+__all__ = [
+    "BodyResolutionSource",
+    "PlannedOperation",
+    "plan_merge",
+    "reconcile_file_tree",
+    "replay_tree_ops",
+    "resolve_body_ours",
+]
