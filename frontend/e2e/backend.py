@@ -2,6 +2,7 @@
 
 import argparse
 from pathlib import Path
+from typing import Literal
 
 import uvicorn
 from fireside_llm.testing import TestProviderControl
@@ -12,6 +13,8 @@ from pydantic import BaseModel, Field
 class FaultControl(BaseModel):
     latency_ms: int = Field(default=0, ge=0, le=5000)
     fail_on_call: list[int] = Field(default_factory=list)
+    authoring_context_strategy: Literal["static", "progressive"] | None = None
+    authoring_apply_strategy: Literal["strict", "merge"] | None = None
 
 
 parser = argparse.ArgumentParser()
@@ -29,6 +32,8 @@ async def control(body: FaultControl) -> dict[str, bool]:
     TestProviderControl.reset()
     TestProviderControl.latency(body.latency_ms)
     TestProviderControl.fail_on_call(*body.fail_on_call)
+    app.state.container.config.authoring.context_strategy = body.authoring_context_strategy or "static"
+    app.state.container.config.authoring.apply_strategy = body.authoring_apply_strategy or "strict"
     return {"ok": True}
 
 

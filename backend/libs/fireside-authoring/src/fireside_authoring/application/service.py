@@ -13,7 +13,13 @@ from typing import TYPE_CHECKING
 
 from fireside_agents.host import AgentHost
 from fireside_agents.tools import ToolOutputBudget
-from fireside_docs.domain.document import bind_document_links, document_from_markdown
+from fireside_docs.domain.collaboration import initial_body_state
+from fireside_docs.domain.document import (
+    LinkCatalog,
+    bind_document_links,
+    document_from_markdown,
+    remap_document_entity_ids,
+)
 from fireside_docs.domain.fork import DocumentFork
 from fireside_docs.domain.ports import DocumentBodyRepository
 from fireside_ioc import BaseService
@@ -37,6 +43,7 @@ from fireside_world.domain.modules import Module, document_paths
 from fireside_world.domain.ports import EntityRepository, ModuleRepository
 
 from fireside_authoring.application.context import progressive_context, static_context
+from fireside_authoring.application.merge import PlannedOperation, plan_merge, reconcile_file_tree, replay_tree_ops
 from fireside_authoring.application.prompts import ENTRY_PROMPT, FRAMEWORK_PROMPT, system_prompt
 from fireside_authoring.application.staging import StagingArea, StagingLimits
 from fireside_authoring.application.tools import AuthoringTools
@@ -54,6 +61,7 @@ from fireside_authoring.domain.model import (
     DraftOperation,
     MessageResult,
     Operation,
+    OperationResolution,
     PreparedReply,
     Proposal,
     ProposalStatus,
@@ -81,7 +89,12 @@ def _conflict(message: str) -> PreconditionFailed:
     return PreconditionFailed(ErrorCode.E_AUTHORING_CONFLICT, message)
 
 
-def _validate(snapshot: Snapshot, operations: tuple[Operation, ...]) -> None:
+def _validate(
+    snapshot: Snapshot,
+    operations: tuple[Operation, ...],
+    *,
+    allow_deleted_entities: bool = False,
+) -> None:
     document_ids = {doc.id for doc in snapshot.entities}
     fields_by_action = {
         "create_entity": {"name", "body_markdown", "doc_type", "summary", "attributes", "aliases"},
@@ -91,7 +104,7 @@ def _validate(snapshot: Snapshot, operations: tuple[Operation, ...]) -> None:
         "replace_tree": {"file_tree"},
     }
     for op in operations:
-        fields = set(op.model_dump(exclude_none=True)) - {"action", "before"}
+        fields = set(op.model_dump(exclude_none=True)) - {"action", "before", "merge_status", "conflict"}
         if unused := fields - fields_by_action[op.action]:
             raise ValidationError(
                 "Unexpected fields for this operation", {"action": op.action, "fields": sorted(unused)}
@@ -100,7 +113,7 @@ def _validate(snapshot: Snapshot, operations: tuple[Operation, ...]) -> None:
             raise ValidationError("A name cannot be blank")
         if op.action == "create_entity" and not op.name:
             raise ValidationError("A new document needs a name")
-        if op.action == "update_entity" and op.entity_id not in document_ids:
+        if op.action == "update_entity" and not allow_deleted_entities and op.entity_id not in document_ids:
             raise ValidationError("The document is outside the current workspace")
         if op.action == "update_entity" and fields == {"entity_id"}:
             raise ValidationError("The document edit is empty")
@@ -299,6 +312,35 @@ class AuthoringService(BaseService):
             raise ValidationError("Enter a search query to use web search")
         return await self.web_search.search(search_query)
 
+    def _compile_staged_proposal(
+        self,
+        staging: StagingArea | None,
+        snapshot: Snapshot,
+        *,
+        answer: str,
+        target: AuthoringTarget,
+        citations: tuple[Citation, ...],
+        session_id: AuthoringSessionId | None,
+    ) -> Proposal | None:
+        if staging is None or not staging.has_changes():
+            return None
+        try:
+            return staging.to_proposal(
+                snapshot,
+                answer=answer,
+                target=target,
+                citations=citations,
+                session_id=session_id,
+                created_at=self.clock.now(),
+            )
+        except ValidationError as exc:
+            logger.warning(
+                "authoring staged proposal failed validation; returning answer without proposal world=%s: %s",
+                snapshot.world.id,
+                exc.message,
+            )
+            return None
+
     async def _generate(
         self,
         snapshot: Snapshot,
@@ -406,17 +448,13 @@ class AuthoringService(BaseService):
                 if set(answer.citation_ids) - ledger.entries.keys():
                     logger.warning("authoring ignored unknown model citations world=%s", snapshot.world.id)
                 citations = ledger.citations(answer.citation_ids)
-                proposal = (
-                    staging.to_proposal(
-                        snapshot,
-                        answer=answer.answer,
-                        target=target,
-                        citations=citations,
-                        session_id=session_id,
-                        created_at=self.clock.now(),
-                    )
-                    if staging is not None and staging.has_changes()
-                    else None
+                proposal = self._compile_staged_proposal(
+                    staging,
+                    snapshot,
+                    answer=answer.answer,
+                    target=target,
+                    citations=citations,
+                    session_id=session_id,
                 )
                 output = AuthoringOutput(answer=answer.answer, citation_ids=answer.citation_ids)
                 return output, citations, proposal
@@ -644,15 +682,18 @@ class AuthoringService(BaseService):
         *,
         operation_indexes: tuple[int, ...] | None = None,
         expected_revision: int | None = None,
+        resolutions: tuple[OperationResolution, ...] = (),
     ) -> Proposal:
         proposal = await self.get_proposal(proposal_id)
         if proposal.status == "applied":
             return proposal
         _check_reviewable(proposal, expected_revision)
         snapshot = await self.snapshot(proposal.world_id, proposal.module_id)
+        indexes = _selected_indexes(proposal, operation_indexes)
+        if self.config.apply_strategy == "merge":
+            return await self._apply_merge(proposal, snapshot, indexes, resolutions)
         if snapshot.revision != proposal.base_revision:
             raise _conflict("The workspace changed. Generate and review a fresh proposal.")
-        indexes = _selected_indexes(proposal, operation_indexes)
         _check_dependencies(proposal, indexes)
         _validate(snapshot, tuple(proposal.operations[i] for i in indexes))
         applied = replace(
@@ -667,9 +708,74 @@ class AuthoringService(BaseService):
         logger.info("authoring proposal applied proposal=%s operations=%s", applied.id, indexes)
         return applied
 
+    async def _apply_merge(
+        self,
+        proposal: Proposal,
+        snapshot: Snapshot,
+        indexes: tuple[int, ...],
+        resolutions: tuple[OperationResolution, ...],
+    ) -> Proposal:
+        _validate(snapshot, tuple(proposal.operations[i] for i in indexes), allow_deleted_entities=True)
+        plans = await plan_merge(
+            proposal,
+            snapshot,
+            indexes,
+            load_body=self.document_bodies.load_body,
+            resolutions=resolutions,
+        )
+        has_conflicts = any(plans[i].status == "needs_review" for i in indexes)
+        if has_conflicts:
+            annotated: list[Operation] = []
+            for idx, op in enumerate(proposal.operations):
+                plan = plans.get(idx)
+                if plan is None:
+                    annotated.append(op.model_copy(update={"merge_status": None, "conflict": None}))
+                elif plan.status == "needs_review":
+                    annotated.append(op.model_copy(update={"merge_status": "needs_review", "conflict": plan.conflict}))
+                else:
+                    annotated.append(op.model_copy(update={"merge_status": "clean", "conflict": None}))
+            pending_review = replace(
+                proposal,
+                operations=tuple(annotated),
+                revision=proposal.revision + 1,
+            )
+            if not await self.authoring_proposals.update_pending(pending_review, expected_revision=proposal.revision):
+                raise _conflict("Another editor processed this proposal. Refresh to see the result.")
+            logger.info(
+                "authoring proposal needs conflict review proposal=%s conflicts=%s",
+                pending_review.id,
+                [i for i in indexes if plans[i].status == "needs_review"],
+            )
+            return pending_review
+
+        effective_indexes = tuple(i for i in indexes if plans[i].status != "skip")
+        if effective_indexes:
+            _check_dependencies(proposal, effective_indexes)
+            _validate(snapshot, tuple(proposal.operations[i] for i in effective_indexes))
+        result_ids = (
+            await self._apply_merge_operations(proposal, snapshot, effective_indexes, plans)
+            if effective_indexes
+            else ()
+        )
+        cleaned_ops = tuple(
+            op.model_copy(update={"merge_status": None, "conflict": None}) for op in proposal.operations
+        )
+        applied = replace(
+            proposal,
+            status="applied",
+            operations=cleaned_ops,
+            resolved_at=self.clock.now(),
+            applied_operation_indexes=effective_indexes,
+            result_ids=result_ids,
+        )
+        if not await self.authoring_proposals.update_pending(applied, expected_revision=proposal.revision):
+            raise _conflict("Another editor processed this proposal. Refresh to see the result.")
+        logger.info("authoring proposal merged proposal=%s operations=%s", applied.id, effective_indexes)
+        return applied
+
     async def _seed_new_folders(
         self, proposal: Proposal, snapshot: Snapshot, selected_ops: list[tuple[int, Operation]]
-    ) -> None:
+    ) -> frozenset[str]:
         existing_folders = {n.id for n in snapshot.world.file_tree if n.kind == "folder"}
         needed = {
             op.parent_id
@@ -677,7 +783,7 @@ class AuthoringService(BaseService):
             if op.action == "create_entity" and op.parent_id and op.parent_id not in existing_folders
         }
         if not needed:
-            return
+            return frozenset()
         for _, op in selected_ops:
             if op.action == "replace_tree" and op.file_tree is not None:
                 new_folders = tuple(n for n in op.file_tree if n.kind == "folder" and n.id not in existing_folders)
@@ -685,7 +791,192 @@ class AuthoringService(BaseService):
                     await self.world_service.update_world(
                         proposal.world_id, file_tree=(*snapshot.world.file_tree, *new_folders)
                     )
-                return
+                    return frozenset(n.id for n in new_folders)
+                return frozenset()
+        return frozenset()
+
+    async def _apply_merge_single_update(
+        self,
+        proposal: Proposal,
+        snapshot: Snapshot,
+        op: Operation,
+        plan: PlannedOperation,
+        temp_id_map: dict[str, EntityId],
+        *,
+        guard_toctou: bool = True,
+    ) -> str | None:
+        if op.action == "update_entity" and op.entity_id is not None:
+            has_fields = any(
+                v is not None for v in (plan.name, plan.doc_type, plan.summary, plan.aliases, plan.attributes)
+            )
+            if plan.body_mode == "delta" and plan.body_delta is not None:
+                fallback = op.before.body_markdown if op.before is not None else None
+                await self.world_service.bodies.apply(
+                    op.entity_id,
+                    plan.body_delta,
+                    markdown_fallback=fallback,
+                    expected_frontiers=plan.expected_body_frontiers if guard_toctou else None,
+                )
+                if temp_id_map and op.depends_on and any(dep in temp_id_map for dep in op.depends_on):
+                    live_world = await self.world_service.get_world(proposal.world_id)
+                    live_entities = await self.entities.list(proposal.world_id)
+                    catalog = build_link_catalog(live_entities, live_world.file_tree)
+                    folder = document_paths(live_world.file_tree).get(op.entity_id, ())
+                    remap = {k: str(v) for k, v in temp_id_map.items()}
+                    await self.world_service.bodies.transform(
+                        op.entity_id,
+                        lambda tree, f=folder, r=remap, c=catalog: bind_document_links(
+                            remap_document_entity_ids(tree, r), c, current_folder=f
+                        ),
+                        catalog=catalog,
+                    )
+                if has_fields:
+                    await self.entity_service.update_entity(
+                        op.entity_id,
+                        name=plan.name,
+                        doc_type=plan.doc_type,
+                        summary=plan.summary,
+                        attributes=plan.attributes,
+                        body_markdown=None,
+                        aliases=list(plan.aliases) if plan.aliases is not None else None,
+                    )
+                return op.entity_id
+            if has_fields or plan.body_mode == "replace":
+                entity = await self.entity_service.update_entity(
+                    op.entity_id,
+                    name=plan.name,
+                    doc_type=plan.doc_type,
+                    summary=plan.summary,
+                    attributes=plan.attributes,
+                    body_markdown=plan.body_markdown if plan.body_mode == "replace" else None,
+                    aliases=list(plan.aliases) if plan.aliases is not None else None,
+                    expected_fingerprint=plan.expected_fingerprint if guard_toctou else None,
+                )
+                return entity.id
+            return op.entity_id
+        if op.action == "update_world":
+            if plan.name is not None or plan.description is not None:
+                world = await self.world_service.update_world(
+                    proposal.world_id, name=plan.name, description=plan.description
+                )
+                return world.id
+            return proposal.world_id
+        if op.action == "update_module" and snapshot.module is not None:
+            if plan.name is not None or plan.description is not None:
+                current = await self.module_service.get(snapshot.module.id)
+                await self.module_service.update(
+                    snapshot.module.id,
+                    expected_revision=current.module.revision,
+                    title=plan.name,
+                    seed=plan.description,
+                )
+            return snapshot.module.id
+        return None
+
+    async def _apply_merge_tree(
+        self,
+        proposal: Proposal,
+        op: Operation,
+        plan: PlannedOperation,
+        temp_id_map: dict[str, EntityId],
+        seeded_folder_ids: frozenset[str],
+    ) -> str:
+        live_world = await self.world_service.get_world(proposal.world_id)
+        live_entities = await self.entities.list(proposal.world_id)
+        if plan.tree_mode == "replay" and op.tree_ops:
+            base_tree = op.before.file_tree if op.before and op.before.file_tree is not None else ()
+            replayed, conflicts = replay_tree_ops(
+                op.tree_ops,
+                base_tree=base_tree,
+                live_tree=live_world.file_tree,
+                live_entities=live_entities,
+                temp_id_map={k: str(v) for k, v in temp_id_map.items()},
+                seeded_folder_ids=seeded_folder_ids,
+            )
+            if conflicts or replayed is None:
+                raise _conflict(" ".join(conflicts) or "The directory tree changed concurrently.")
+            await self.world_service.update_world(proposal.world_id, file_tree=replayed)
+            return proposal.world_id
+        if plan.tree_mode == "replace" and plan.resolved_tree is not None:
+            reconciled = reconcile_file_tree(
+                plan.resolved_tree,
+                live_tree=live_world.file_tree,
+                live_entities=live_entities,
+                temp_id_map=temp_id_map,
+            )
+            await self.world_service.update_world(proposal.world_id, file_tree=reconciled)
+            return proposal.world_id
+        return proposal.world_id
+
+    async def _apply_merge_creations(
+        self,
+        proposal: Proposal,
+        selected_ops: list[tuple[int, Operation]],
+        plans: dict[int, PlannedOperation],
+        results: dict[int, str],
+        temp_id_map: dict[str, EntityId],
+    ) -> tuple[int, bool]:
+        created_count = 0
+        has_creation_deps = False
+        for index, op in selected_ops:
+            if op.action != "create_entity":
+                continue
+            plan = plans[index]
+            entity = await self.entity_service.create_entity(
+                proposal.world_id,
+                name=plan.name if plan.name is not None else (op.name or ""),
+                aliases=plan.aliases if plan.aliases is not None else (op.aliases or ()),
+                doc_type=plan.doc_type if plan.doc_type is not None else (op.doc_type or "text"),
+                summary=plan.summary if plan.summary is not None else (op.summary or ""),
+                attributes=plan.attributes if plan.attributes is not None else (op.attributes or {}),
+                body_markdown=plan.body_markdown if plan.body_markdown is not None else (op.body_markdown or ""),
+                parent_id=op.parent_id,
+            )
+            results[index] = entity.id
+            created_count += 1
+            if op.temp_id:
+                temp_id_map[op.temp_id] = entity.id
+            if op.depends_on:
+                has_creation_deps = True
+        return created_count, has_creation_deps
+
+    async def _apply_merge_operations(
+        self,
+        proposal: Proposal,
+        snapshot: Snapshot,
+        indexes: tuple[int, ...],
+        plans: dict[int, PlannedOperation],
+    ) -> tuple[str, ...]:
+        results: dict[int, str] = {}
+        temp_id_map: dict[str, EntityId] = {}
+        selected_ops = [(index, proposal.operations[index]) for index in indexes]
+        seeded_folders = await self._seed_new_folders(proposal, snapshot, selected_ops)
+
+        created_count, has_creation_deps = await self._apply_merge_creations(
+            proposal, selected_ops, plans, results, temp_id_map
+        )
+
+        prior_rename = False
+        for index, op in selected_ops:
+            plan = plans[index]
+            if result := await self._apply_merge_single_update(
+                proposal, snapshot, op, plan, temp_id_map, guard_toctou=not prior_rename
+            ):
+                results[index] = result
+            if op.action == "update_entity" and plan.name is not None:
+                prior_rename = True
+
+        for index, op in selected_ops:
+            if op.action == "replace_tree":
+                results[index] = await self._apply_merge_tree(proposal, op, plans[index], temp_id_map, seeded_folders)
+
+        has_replace_update_dep = any(
+            op.action == "update_entity" and plans[idx].body_mode == "replace" and bool(op.depends_on)
+            for idx, op in selected_ops
+        )
+        if (created_count > 1 and has_creation_deps) or (created_count > 0 and has_replace_update_dep):
+            await self.world_service.bodies.sync_container_links(proposal.world_id)
+        return tuple(results[index] for index in indexes)
 
     async def _apply_single_update(self, proposal: Proposal, snapshot: Snapshot, op: Operation) -> str | None:
         if op.action == "update_entity" and op.entity_id is not None:
@@ -765,9 +1056,74 @@ class AuthoringService(BaseService):
             await self.world_service.bodies.sync_container_links(proposal.world_id)
         return tuple(results[index] for index in indexes)
 
+    async def _recompute_edited_body_update(
+        self,
+        proposal: Proposal,
+        original: Operation,
+        revised: Operation,
+        snapshot: Snapshot,
+        catalog: LinkCatalog,
+        folders: dict[str, tuple[str, ...]],
+    ) -> str | None:
+        """Recompute incremental Loro body_update from the saved body_base when an author edits a proposal.
+
+        Note: if an existing document has an empty Loro body record matching its base markdown, this helper
+        lazily persists the deterministic seed snapshot via save_snapshot so fork_at(body_base) can replay
+        the author's revision during this PATCH transaction.
+        """
+        if not (
+            revised.action == "update_entity"
+            and revised.entity_id is not None
+            and original.body_base is not None
+            and revised.body_markdown is not None
+            and revised.body_markdown != original.body_markdown
+        ):
+            return original.body_update
+        entity = next((e for e in snapshot.entities if e.id == revised.entity_id), None)
+        fallback_md = (
+            original.before.body_markdown
+            if original.before is not None and original.before.body_markdown is not None
+            else (entity.body_markdown if entity is not None else "")
+        )
+        stored = await self.document_bodies.load_body(revised.entity_id)
+        if stored is not None and not stored.snapshot and not stored.updates:
+            seed_md = entity.body_markdown if entity is not None else fallback_md
+            if seed_md == fallback_md:
+                await self.document_bodies.save_snapshot(revised.entity_id, initial_body_state(seed_md), seed_md)
+                stored = await self.document_bodies.load_body(revised.entity_id)
+        tree = bind_document_links(
+            document_from_markdown(revised.body_markdown),
+            catalog,
+            current_folder=folders.get(revised.entity_id, ()),
+        )
+        try:
+            delta = DocumentFork.from_base_and_replace(
+                stored.snapshot if stored else b"",
+                stored.updates if stored else (),
+                base64.b64decode(original.body_base),
+                tree,
+                origin=f"authoring:proposal:{proposal.id}",
+                message="author proposal edit",
+                markdown_fallback=fallback_md,
+            )
+        except ValidationError as exc:
+            if "baseline" in exc.message.lower() or "frontiers" in exc.message.lower():
+                raise _conflict(
+                    "The document body baseline is unavailable. Generate and review a fresh proposal."
+                ) from exc
+            raise
+        if len(delta) > StagingLimits().max_body_update_bytes:
+            raise ValidationError("Edited proposal body delta exceeds the 1 MB limit.")
+        return base64.b64encode(delta).decode("ascii")
+
     async def update_proposal(
         self, proposal_id: AuthoringProposalId, *, operations: tuple[Operation, ...], expected_revision: int
     ) -> Proposal:
+        """Save author edits to a pending proposal, recomputing incremental body deltas when applicable.
+
+        Under strict apply_strategy, rejects edits if the workspace revision drifted; under merge strategy,
+        unrelated workspace edits are allowed and per-document conflict detection runs at apply time.
+        """
         proposal = await self.get_proposal(proposal_id)
         if proposal.status != "pending":
             raise _conflict("Only pending proposals can be edited")
@@ -776,7 +1132,7 @@ class AuthoringService(BaseService):
         if len(operations) != len(proposal.operations):
             raise ValidationError("Regenerate the proposal to add or remove operations")
         snapshot = await self.snapshot(proposal.world_id, proposal.module_id)
-        if snapshot.revision != proposal.base_revision:
+        if self.config.apply_strategy == "strict" and snapshot.revision != proposal.base_revision:
             raise _conflict("The workspace changed. Generate and review a fresh proposal.")
         catalog = build_link_catalog(snapshot.entities, snapshot.world.file_tree)
         folders = document_paths(snapshot.world.file_tree)
@@ -784,31 +1140,9 @@ class AuthoringService(BaseService):
         for original, revised in zip(proposal.operations, operations, strict=True):
             if (original.action, original.entity_id) != (revised.action, revised.entity_id):
                 raise ValidationError("An edit cannot change the operation type or target")
-            body_update = original.body_update
-            if (
-                revised.action == "update_entity"
-                and revised.entity_id is not None
-                and original.body_base is not None
-                and revised.body_markdown is not None
-                and revised.body_markdown != original.body_markdown
-            ):
-                stored = await self.document_bodies.load_body(revised.entity_id)
-                tree = bind_document_links(
-                    document_from_markdown(revised.body_markdown),
-                    catalog,
-                    current_folder=folders.get(revised.entity_id, ()),
-                )
-                delta = DocumentFork.from_base_and_replace(
-                    stored.snapshot if stored else b"",
-                    stored.updates if stored else (),
-                    base64.b64decode(original.body_base),
-                    tree,
-                    origin=f"authoring:proposal:{proposal.id}",
-                    message="author proposal edit",
-                )
-                if len(delta) > StagingLimits().max_body_update_bytes:
-                    raise ValidationError("Edited proposal body delta exceeds the 1 MB limit.")
-                body_update = base64.b64encode(delta).decode("ascii")
+            body_update = await self._recompute_edited_body_update(
+                proposal, original, revised, snapshot, catalog, folders
+            )
             tree_ops = (
                 None
                 if revised.action == "replace_tree" and revised.file_tree != original.file_tree
@@ -818,6 +1152,8 @@ class AuthoringService(BaseService):
                 revised.model_copy(
                     update={
                         "before": original.before,
+                        "merge_status": None,
+                        "conflict": None,
                         "body_base": original.body_base,
                         "body_update": body_update,
                         "tree_ops": tree_ops,

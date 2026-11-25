@@ -11,6 +11,7 @@ from fireside_authoring.domain.model import (
     AuthoringSession,
     MessageResult,
     Operation,
+    OperationResolution,
     Proposal,
     ProposalStatus,
     SearchCapabilities,
@@ -43,6 +44,7 @@ class GenerateIn(SearchIn):
 class ApplyIn(BaseModel):
     expected_revision: int | None = Field(default=None, ge=0)
     operation_indexes: tuple[int, ...] | None = None
+    resolutions: tuple[OperationResolution, ...] | None = None
 
 
 class ProposalPatch(BaseModel):
@@ -163,6 +165,7 @@ async def apply_proposal(
             proposal_id,
             operation_indexes=body.operation_indexes if body else None,
             expected_revision=body.expected_revision if body else None,
+            resolutions=(body.resolutions or ()) if body else (),
         )
 
 

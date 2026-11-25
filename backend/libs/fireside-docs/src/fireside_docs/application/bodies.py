@@ -6,7 +6,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from fireside_ioc import BaseService
-from fireside_kernel.errors import NotFound
+from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed
 from fireside_kernel.events import EventCollector
 from fireside_kernel.ids import EntityId
 
@@ -61,11 +61,43 @@ class DocumentBodyService(BaseService):
             raise NotFound("document", entity_id)
         return read_document(open_body(stored.snapshot, stored.updates))
 
-    async def apply(self, entity_id: EntityId, update: bytes, *, catalog: LinkCatalog | None = None) -> BodyEdit:
+    async def apply(
+        self,
+        entity_id: EntityId,
+        update: bytes,
+        *,
+        catalog: LinkCatalog | None = None,
+        markdown_fallback: str | None = None,
+        expected_frontiers: bytes | None = None,
+    ) -> BodyEdit:
         stored = await self.document_bodies.load_body(entity_id)
         if stored is None:
             raise NotFound("document", entity_id)
+        if not stored.snapshot and not stored.updates:
+            doc = open_body()
+            if markdown_fallback:
+                doc.peer_id = 1
+                write_document(doc, document_from_markdown(markdown_fallback))
+            if expected_frontiers is not None and doc.oplog_frontiers.encode() != expected_frontiers:
+                raise PreconditionFailed(
+                    ErrorCode.E_AUTHORING_CONFLICT, "The document changed while merging. Retry applying the proposal."
+                )
+            previous = document_markdown(read_document(doc), catalog=catalog) if catalog else project(doc)
+            apply_update(doc, update)
+            markdown = document_markdown(read_document(doc), catalog=catalog) if catalog else project(doc)
+            full_snapshot = export_snapshot(doc)
+            await self.document_bodies.save_snapshot(entity_id, full_snapshot, markdown)
+            self.events.collect(BodyChanged(entity_id=entity_id, update=full_snapshot))
+            return BodyEdit(
+                previous=previous,
+                markdown=markdown,
+                added_targets=frozenset(targets(markdown)) - frozenset(targets(previous)),
+            )
         doc = open_body(stored.snapshot, stored.updates)
+        if expected_frontiers is not None and doc.oplog_frontiers.encode() != expected_frontiers:
+            raise PreconditionFailed(
+                ErrorCode.E_AUTHORING_CONFLICT, "The document changed while merging. Retry applying the proposal."
+            )
         previous = document_markdown(read_document(doc), catalog=catalog) if catalog else project(doc)
         apply_update(doc, update)
         markdown = document_markdown(read_document(doc), catalog=catalog) if catalog else project(doc)

@@ -462,7 +462,7 @@ _FIELDS_BY_ACTION = {
 
 
 def _validate_one_operation(snapshot: Snapshot, document_ids: set[EntityId], op: Operation) -> None:
-    fields = set(op.model_dump(exclude_none=True)) - {"action", "before"}
+    fields = set(op.model_dump(exclude_none=True)) - {"action", "before", "merge_status", "conflict"}
     if unused := fields - _FIELDS_BY_ACTION[op.action]:
         raise ValidationError("Unexpected fields for this operation", {"action": op.action, "fields": sorted(unused)})
     if op.name is not None and not op.name.strip():
@@ -849,6 +849,15 @@ class StagingArea:
             total += 1
         return total
 
+    def _charge_write_call(self) -> None:
+        """Consume one write call from the per-turn budget, including calls that later fail validation."""
+        if self.write_calls >= self.limits.max_write_calls:
+            raise ValidationError(
+                f"Write call limit ({self.limits.max_write_calls}) reached for this reply. "
+                "Call view_changes to inspect staged edits and finish your answer."
+            )
+        self.write_calls += 1
+
     def _begin_write(
         self,
         doc_key: str | None = None,
@@ -858,11 +867,6 @@ class StagingArea:
         adding_tree: bool = False,
         adding_workspace: bool = False,
     ) -> None:
-        if self.write_calls >= self.limits.max_write_calls:
-            raise ValidationError(
-                f"Write call limit ({self.limits.max_write_calls}) reached for this reply. "
-                "Call view_changes to inspect staged edits and finish your answer."
-            )
         if doc_key is not None and doc_key in self._locked_docs:
             raise ValidationError(
                 f'Writes to "{self._effective_name(doc_key)}" are locked after '
@@ -870,6 +874,7 @@ class StagingArea:
             )
         if adding_creation and len(self.creations) >= self.limits.max_created:
             raise ValidationError(f"Creation limit ({self.limits.max_created} new documents per reply) reached.")
+        max_ops = min(self.limits.max_documents, 30)
         if (
             self._staged_operation_count(
                 adding_existing_doc=adding_existing_doc,
@@ -877,13 +882,12 @@ class StagingArea:
                 adding_tree=adding_tree,
                 adding_workspace=adding_workspace,
             )
-            > self.limits.max_documents
+            > max_ops
         ):
             raise ValidationError(
-                f"Staged change limit ({self.limits.max_documents} operations per reply) reached. "
+                f"Staged change limit ({max_ops} operations per reply) reached. "
                 "Finish with the current staged edits or discard_changes on unneeded documents."
             )
-        self.write_calls += 1
 
     def _record_failure(self, doc_key: str, exc: ValidationError) -> ValidationError:
         count = self._failures[doc_key] + 1
@@ -979,20 +983,45 @@ class StagingArea:
 
         canonical_md = fork.project(catalog)
         linked_temps, unresolved = _extract_wiki_links(last_tree)
-        self.staged_chars += added_chars
         if doc.is_new:
             created = self.creations[doc.key]
+            prev_ver = created.version
             created.current_markdown = canonical_md
             created.version += 1
             created.linked_temp_ids = linked_temps
+            try:
+                self._validate_current_staging()
+            except BaseException:
+                prev_tree = bind_document_links(
+                    document_from_markdown(previous_md), catalog, current_folder=doc.folder_parts
+                )
+                fork.commit_tree(prev_tree, origin=self.reply_origin, message=f"{tool_name}:rollback")
+                created.current_markdown = previous_md
+                created.version = prev_ver
+                created.linked_temp_ids = previous_links
+                raise
         else:
             body = self.bodies[EntityId(doc.key)]
+            prev_dirty, prev_ver = body.dirty, body.version
             body.current_markdown = canonical_md
             body.dirty = canonical_md != body.base_markdown
             body.version += 1
             body.linked_temp_ids = linked_temps if body.dirty else previous_links
+            try:
+                self._validate_current_staging()
+            except BaseException:
+                prev_tree = bind_document_links(
+                    document_from_markdown(previous_md), catalog, current_folder=doc.folder_parts
+                )
+                fork.commit_tree(prev_tree, origin=self.reply_origin, message=f"{tool_name}:rollback")
+                body.current_markdown = previous_md
+                body.dirty = prev_dirty
+                body.version = prev_ver
+                body.linked_temp_ids = previous_links
+                raise
             if body.dirty:
                 self._clean_fork_order.pop(EntityId(doc.key), None)
+        self.staged_chars += added_chars
         return canonical_md, unresolved
 
     def _parse_and_bind(self, markdown: str, doc_folder: tuple[str, ...]) -> DocumentNode:
@@ -1081,6 +1110,7 @@ class StagingArea:
         ledger: ReadLedger,
         page_limit: int,
     ) -> str:
+        self._charge_write_call()
         if not edits or len(edits) > self.limits.max_edits_per_call:
             raise ValidationError(f"Provide between 1 and {self.limits.max_edits_per_call} edits.")
         doc = await self.load_document(doc_ref)
@@ -1132,6 +1162,7 @@ class StagingArea:
         ledger: ReadLedger,
         page_limit: int,
     ) -> str:
+        self._charge_write_call()
         doc = await self.load_document(doc_ref)
         self._begin_write(doc.key, adding_existing_doc=None if doc.is_new else EntityId(doc.key))
 
@@ -1217,6 +1248,7 @@ class StagingArea:
         ledger: ReadLedger,
         page_limit: int,
     ) -> str:
+        self._charge_write_call()
         doc = await self.load_document(doc_ref)
         self._begin_write(doc.key, adding_existing_doc=None if doc.is_new else EntityId(doc.key))
 
@@ -1275,6 +1307,7 @@ class StagingArea:
         ledger: ReadLedger,
         page_limit: int,
     ) -> str:
+        self._charge_write_call()
         self._begin_write(adding_creation=True)
         if len(content) > self.limits.max_single_write_chars:
             raise ValidationError(
@@ -1326,6 +1359,7 @@ class StagingArea:
             linked_temps.discard(temp_id)
             creation.current_markdown = canonical_md
             creation.linked_temp_ids = linked_temps
+            self._validate_current_staging()
         except BaseException:
             self.creations.pop(temp_id, None)
             self.tree_nodes.pop()
@@ -1406,6 +1440,7 @@ class StagingArea:
         ledger: ReadLedger,
         page_limit: int,
     ) -> str:
+        self._charge_write_call()
         if all(value is None for value in (name, doc_type, summary, aliases, attributes)):
             raise ValidationError("Supply at least one field to update (name, doc_type, summary, aliases, attributes).")
         doc_key = self.resolve_document_key(doc_ref)
@@ -1436,6 +1471,22 @@ class StagingArea:
             parent_id = None if (not current_parent or current_parent == idx.unfiled) else current_parent
             if name is not None:
                 self._check_unique_name_in_folder(clean_name, parent_id, exclude_doc_key=doc.key, index=idx)
+            prev_created = (
+                (
+                    self.creations[doc.key].name,
+                    self.creations[doc.key].doc_type,
+                    self.creations[doc.key].summary,
+                    self.creations[doc.key].aliases,
+                    dict(self.creations[doc.key].attributes),
+                )
+                if doc.is_new
+                else None
+            )
+            prev_existing = (
+                replace(self.fields[EntityId(doc.key)])
+                if (not doc.is_new and EntityId(doc.key) in self.fields)
+                else None
+            )
             self._apply_staged_fields(
                 doc,
                 clean_name=clean_name,
@@ -1451,6 +1502,23 @@ class StagingArea:
                     attributes is not None,
                 ),
             )
+            try:
+                self._validate_current_staging()
+            except BaseException:
+                if prev_created is not None:
+                    created = self.creations[doc.key]
+                    (
+                        created.name,
+                        created.doc_type,
+                        created.summary,
+                        created.aliases,
+                        created.attributes,
+                    ) = prev_created
+                elif prev_existing is None:
+                    self.fields.pop(EntityId(doc.key), None)
+                else:
+                    self.fields[EntityId(doc.key)] = prev_existing
+                raise
             self.staged_chars += added
             self._record_success(doc.key)
             updated = self._build_document(doc.key)
@@ -1559,6 +1627,29 @@ class StagingArea:
             resolved_items.append((node_id, kind))
         return resolved_items, seen_in_move
 
+    def _resolve_before_anchor(
+        self,
+        before_ref: str | None,
+        dest_id: str,
+        seen_in_move: set[str],
+        idx: _TreeIndex,
+        node_by_id: dict[str, TreeNode],
+        prefix: str,
+    ) -> str | None:
+        if not before_ref:
+            return None
+        b_id, _ = self._resolve_tree_item(before_ref, idx)
+        if b_id in seen_in_move:
+            raise ValidationError(f"{prefix}Cannot place an item before itself.")
+        if idx.parents.get(b_id, "") != dest_id:
+            raise ValidationError(f'{prefix}before target "{before_ref}" is not in the destination folder.')
+        if b_id not in node_by_id:
+            raise ValidationError(
+                f'{prefix}before target "{before_ref}" is not filed in the destination folder. '
+                "Move it into the folder first or omit before."
+            )
+        return b_id
+
     def _tree_move(self, state: _TreeBatchState, item: TreeOperationInput, idx: _TreeIndex, prefix: str) -> None:
         if not item.items:
             raise ValidationError(f"{prefix}move requires a non-empty items list.")
@@ -1571,16 +1662,8 @@ class StagingArea:
         resolved_items, seen_in_move = self._resolve_move_items(state, item.items, idx, prefix)
         self._check_move_targets(resolved_items, seen_in_move, dest_id, idx, prefix)
 
-        before_id: str | None = None
-        if item.before:
-            b_id, _ = self._resolve_tree_item(item.before, idx)
-            if b_id in seen_in_move:
-                raise ValidationError(f"{prefix}Cannot place an item before itself.")
-            if idx.parents.get(b_id, "") != dest_id:
-                raise ValidationError(f'{prefix}before target "{item.before}" is not in the destination folder.')
-            before_id = b_id
-
         node_by_id = {n.id: n for n in state.nodes}
+        before_id = self._resolve_before_anchor(item.before, dest_id, seen_in_move, idx, node_by_id, prefix)
         moved_nodes: list[TreeNode] = []
         for node_id, kind in resolved_items:
             old_parent = idx.parents.get(node_id, "")
@@ -1594,7 +1677,12 @@ class StagingArea:
             )
         state.nodes = [n for n in state.nodes if n.id not in seen_in_move]
         if before_id is not None:
-            insert_at = next(i for i, n in enumerate(state.nodes) if n.id == before_id)
+            insert_at = next((i for i, n in enumerate(state.nodes) if n.id == before_id), None)
+            if insert_at is None:
+                raise ValidationError(
+                    f'{prefix}before target "{item.before}" is not filed in the destination folder. '
+                    "Move it into the folder first or omit before."
+                )
             state.nodes[insert_at:insert_at] = moved_nodes
         else:
             state.nodes.extend(moved_nodes)
@@ -1690,6 +1778,7 @@ class StagingArea:
         ledger: ReadLedger,
         page_limit: int,
     ) -> str:
+        self._charge_write_call()
         if not operations:
             raise ValidationError("Supply at least one tree operation.")
         if len(self.tree_ops) + len(operations) > self.limits.max_tree_ops:
@@ -1712,12 +1801,28 @@ class StagingArea:
             prefix = f"Tree op #{step}: " if len(operations) > 1 else ""
             handlers[item.op](state, item, self._tree_index(state.nodes), prefix)
 
+        prev_nodes = list(self.tree_nodes)
+        prev_counter = self._new_folder_counter
+        prev_new_folders = dict(self.new_folder_real_ids)
+        prev_ops_len = len(self.tree_ops)
+        prev_depends = set(self.tree_depends_on)
+        prev_referenced = set(self.tree_referenced_existing)
         self.tree_nodes = state.nodes
         self._new_folder_counter = state.folder_counter
         self.new_folder_real_ids = state.new_folders
         self.tree_ops.extend(state.ops)
         self.tree_depends_on.update(state.depends_on)
         self.tree_referenced_existing.update(state.referenced_existing)
+        try:
+            self._validate_current_staging()
+        except BaseException:
+            self.tree_nodes = prev_nodes
+            self._new_folder_counter = prev_counter
+            self.new_folder_real_ids = prev_new_folders
+            del self.tree_ops[prev_ops_len:]
+            self.tree_depends_on = prev_depends
+            self.tree_referenced_existing = prev_referenced
+            raise
         final_idx = self._tree_index()
         for temp_id, created in self.creations.items():
             parent = final_idx.parents.get(temp_id, "")
@@ -1760,6 +1865,7 @@ class StagingArea:
         description: str | None = None,
         page_limit: int,
     ) -> str:
+        self._charge_write_call()
         if name is None and description is None:
             raise ValidationError("Supply name and/or description to update workspace fields.")
         self._begin_write(adding_workspace=True)
@@ -1773,6 +1879,7 @@ class StagingArea:
         added = (len(name) if name is not None else 0) + (len(description) if description is not None else 0)
         self._check_staged_chars(added)
 
+        prev_workspace_fields = dict(self.workspace_fields)
         snapshot = self.view.snapshot
         if name is not None:
             if name == snapshot.name:
@@ -1784,6 +1891,11 @@ class StagingArea:
                 self.workspace_fields.pop("description", None)
             else:
                 self.workspace_fields["description"] = description
+        try:
+            self._validate_current_staging()
+        except BaseException:
+            self.workspace_fields = prev_workspace_fields
+            raise
         self.staged_chars += added
         kind = "module" if snapshot.module else "world"
         card: dict[str, object] = {
@@ -1953,7 +2065,7 @@ class StagingArea:
         )
 
     def completion_check(self, ledger: ReadLedger) -> Callable[[], Awaitable[str | None]]:
-        """Belt-and-suspenders check verifying read-before-write and seen-node invariants."""
+        """Belt-and-suspenders check verifying read-before-write, seen-node and proposal compilation invariants."""
 
         async def verify() -> str | None:
             for eid, body in self.bodies.items():
@@ -1973,6 +2085,15 @@ class StagingArea:
                     return (
                         f'Tree operation referenced unseen node "{node_id}". '
                         "Inspect folders with list_folder or find_documents first."
+                    )
+            if self.has_changes():
+                try:
+                    ops = self.compile_operations(self.view.snapshot)
+                    _validate_compiled_operations(self.view.snapshot, ops)
+                except ValidationError as exc:
+                    return (
+                        f"Staged proposal validation failed: {exc.message} "
+                        "Inspect staged edits with view_changes and fix or discard_changes on the affected document."
                     )
             return None
 
@@ -2071,17 +2192,8 @@ class StagingArea:
             )
         return ops
 
-    def to_proposal(
-        self,
-        snapshot: Snapshot,
-        *,
-        answer: str,
-        target: AuthoringTarget,
-        citations: tuple[Citation, ...],
-        session_id: AuthoringSessionId | None,
-        created_at: datetime,
-    ) -> Proposal:
-        """Compile all staged changes into a standard Proposal with server-only CRDT/tree metadata."""
+    def compile_operations(self, snapshot: Snapshot) -> tuple[Operation, ...]:
+        """Compile all staged changes into reviewable Operation objects with server-only CRDT/tree metadata."""
         operations: list[Operation] = [*self._compile_creation_ops(), *self._compile_update_ops()]
         if self.workspace_fields:
             if snapshot.module is not None:
@@ -2113,7 +2225,25 @@ class StagingArea:
                     provides=tuple(sorted(self.new_folder_real_ids)) or None,
                 )
             )
-        ops_tuple = tuple(operations)
+        return tuple(operations)
+
+    def _validate_current_staging(self) -> None:
+        """Immediately compile and validate current staged changes so invalid edits fail inside the tool call."""
+        ops = self.compile_operations(self.view.snapshot)
+        _validate_compiled_operations(self.view.snapshot, ops)
+
+    def to_proposal(
+        self,
+        snapshot: Snapshot,
+        *,
+        answer: str,
+        target: AuthoringTarget,
+        citations: tuple[Citation, ...],
+        session_id: AuthoringSessionId | None,
+        created_at: datetime,
+    ) -> Proposal:
+        """Compile all staged changes into a standard Proposal with server-only CRDT/tree metadata."""
+        ops_tuple = self.compile_operations(snapshot)
         _validate_compiled_operations(snapshot, ops_tuple)
         return Proposal(
             id=new_authoring_proposal_id(),

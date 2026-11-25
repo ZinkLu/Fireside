@@ -335,3 +335,25 @@ async def test_output_budget_caps_oversized_error_to_page_chars_without_draining
     reply = await host.call("huge_error", {})
     assert reply.is_error and len(reply.text) == 500
     assert budget.remaining == 500
+
+
+async def test_failed_calls_count_toward_per_turn_call_budget_and_halt_error_loops():
+    async def bad_tool(deps: TurnDeps) -> str:
+        """Always fail with a domain validation error."""
+        raise ValidationError("Invalid edit request")
+
+    deps = _deps(max_tool_calls=3)
+    host = _host(RECALL, define_tool(bad_tool), deps=deps)
+
+    # 3 distinct failures consume the entire per-turn call budget.
+    r1 = await host.call("unknown_tool", {})
+    r2 = await host.call("recall", {"wrong": 1})
+    r3 = await host.call("bad_tool", {})
+    assert r1.is_error and r2.is_error and r3.is_error
+    assert len(deps.tool_calls) == 3
+
+    # Once the per-turn call budget is spent, every non-terminal call returns ENOUGH (even unknown or bad args).
+    for name, args in (("unknown_tool", {}), ("recall", {"wrong": 1}), ("recall", {"query": "door"})):
+        reply = await host.call(name, args)
+        assert not reply.is_error and reply.text == ENOUGH
+        assert deps.tool_calls[-1].error == "limit"

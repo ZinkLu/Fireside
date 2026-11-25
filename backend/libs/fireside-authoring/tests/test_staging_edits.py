@@ -503,3 +503,86 @@ async def test_write_tools_and_view_changes_never_exceed_page_budget(page_chars)
     await ok(host, "view_changes")
     await ok(host, "view_changes", doc=doc.id)
     await ok(host, "discard_changes", doc=doc.id)
+
+
+# ---------------------------------------------------------------------------
+# PR #14 review fixes: items 1, 3, 4
+# ---------------------------------------------------------------------------
+
+
+async def test_tree_move_before_unfiled_or_missing_node_raises_validation_error():
+    from fireside_authoring.application.staging import TreeOperationInput, _TreeBatchState
+    from fireside_kernel.errors import ValidationError
+
+    filed = make_entity("ent_f", "Filed")
+    unfiled = make_entity("ent_u", "Unfiled")
+    # Only `filed` is in the persisted tree; `unfiled` is placed in the virtual __unfiled__ folder.
+    tree = (TreeNode(id=filed.id, kind="file", parent_id=None),)
+    host, staging, ledger, _, _ = build_harness([filed, unfiled], tree)
+    await ok(host, "list_folder")
+    await ok(host, "list_folder", folder="__unfiled__")
+
+    # Attempting to place `filed` before `unfiled` in root must return a clean ValidationError, never StopIteration.
+    msg = await err(
+        host,
+        "edit_tree",
+        operations=[{"op": "move", "items": [filed.id], "to": "", "before": unfiled.id}],
+    )
+    assert "before target" in msg
+
+    # Even if an index maps a before target to dest_id while it is absent from state.nodes, _tree_move raises ValidationError.
+    state = _TreeBatchState(
+        nodes=[TreeNode(id=filed.id, kind="file", parent_id=None)], folder_counter=0, new_folders={}, ledger=ledger
+    )
+    idx = staging._tree_index(state.nodes)
+    idx.parents[unfiled.id] = ""
+    with pytest.raises(ValidationError, match="not filed"):
+        staging._tree_move(state, TreeOperationInput(op="move", items=[filed.id], to="", before=unfiled.id), idx, "")
+
+
+async def test_failed_write_calls_consume_write_call_budget():
+    doc = make_entity("ent_b", "BudgetDoc", "Single line.")
+    host, staging, _, _, _ = build_harness([doc], limits=StagingLimits(max_write_calls=3))
+
+    # Three failing write calls (bad doc ref, empty field update, empty tree ops) consume all 3 write calls.
+    await err(host, "edit_document", doc="ent_nonexistent", old_string="a", new_string="b")
+    await err(host, "set_document_fields", doc=doc.id)
+    await err(host, "edit_tree", operations=[])
+    assert staging.write_calls == 3
+
+    # The fourth write attempt is rejected by the write-call budget.
+    blocked = await err(host, "create_document", name="Overflow")
+    assert "Write call limit (3)" in blocked
+
+
+async def test_immediate_validation_caps_operations_at_30_and_completion_check_catches_invalid_compile():
+    docs = [make_entity(f"ent_{i}", f"Doc {i}", f"Body {i}.") for i in range(32)]
+    # Even if limits.max_documents is configured above 30, immediate staging enforces the 30-operation cap.
+    host, staging, ledger, _, _ = build_harness(
+        docs, limits=StagingLimits(max_documents=35, max_write_calls=60), calls=100
+    )
+    for i in range(30):
+        await ok(host, "read_document", doc=docs[i].id)
+        await ok(host, "edit_document", doc=docs[i].id, old_string=f"Body {i}.", new_string=f"Edited {i}.")
+    await ok(host, "read_document", doc=docs[30].id)
+    cap_err = await err(host, "edit_document", doc=docs[30].id, old_string="Body 30.", new_string="Edited 30.")
+    assert "30 operations" in cap_err
+    assert await staging.completion_check(ledger)() is None
+
+    # If staged state ever becomes invalid for compilation, completion_check returns actionable retry feedback.
+    from fireside_authoring.application.staging import StagedCreation
+    from fireside_docs.domain.fork import DocumentFork
+
+    staging.creations["new:bad"] = StagedCreation(
+        temp_id="new:bad",
+        name="   ",
+        doc_type="text",
+        summary="",
+        aliases=(),
+        attributes={},
+        folder_id=None,
+        fork=DocumentFork.empty(),
+        current_markdown="",
+    )
+    feedback = await staging.completion_check(ledger)()
+    assert feedback is not None and "Staged proposal validation failed" in feedback

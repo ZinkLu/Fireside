@@ -6289,6 +6289,20 @@
               }
             ],
             "title": "Operation Indexes"
+          },
+          "resolutions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OperationResolution"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolutions"
           }
         },
         "type": "object",
@@ -9732,6 +9746,31 @@
                 "type": "null"
               }
             ]
+          },
+          "merge_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "clean",
+                  "needs_review"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merge Status"
+          },
+          "conflict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OperationConflict"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -9740,6 +9779,209 @@
           "action"
         ],
         "title": "Operation"
+      },
+      "OperationConflict": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "default": ""
+          },
+          "conflicting_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Conflicting Fields",
+            "default": []
+          },
+          "base": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BeforeState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ours": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BeforeState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "theirs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BeforeState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "current_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Fingerprint"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "OperationConflict",
+        "description": "Three-way conflict details attached when an operation needs author review before applying."
+      },
+      "OperationResolution": {
+        "properties": {
+          "operation_index": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Operation Index"
+          },
+          "choice": {
+            "type": "string",
+            "enum": [
+              "use_proposal",
+              "keep_current",
+              "manual"
+            ],
+            "title": "Choice"
+          },
+          "expected_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Fingerprint"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "body_markdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body Markdown"
+          },
+          "doc_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Type"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "attributes": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attributes"
+          },
+          "aliases": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aliases"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "file_tree": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TreeNode"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Tree"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation_index",
+          "choice"
+        ],
+        "title": "OperationResolution",
+        "description": "Per-operation author decision supplied when retrying apply after conflict review."
       },
       "Origin": {
         "properties": {
