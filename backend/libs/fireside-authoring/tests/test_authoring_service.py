@@ -226,6 +226,8 @@ async def test_author_can_review_and_apply_a_folder_move(ctx):
         answer="Move the tavern", operations=(Operation(action="replace_tree", file_tree=tree),)
     )
     proposal = await service.generate(seeded.world_id, prompt="Group locations")
+    request = GenerationRequest.model_validate_json(loop.request.prompt)
+    assert request.file_tree == original and not request.file_tree_truncated
     async with transaction_scope():
         await service.save_proposal(proposal)
         await service.apply(proposal.id)

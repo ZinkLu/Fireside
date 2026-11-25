@@ -101,49 +101,62 @@ def _head(snapshot: Snapshot, limit: int) -> Citation:
     )
 
 
-def _context(
-    snapshot: Snapshot,
-    query: str,
-    entity_id: EntityId | None,
-    sources: tuple[Citation, ...],
-    budget: int,
-    *,
-    complete_target: bool = False,
-) -> tuple[Citation, ...]:
-    """Prioritize the selected document. Other sources remain available through paged tools."""
-    tokens = set(re.findall(r"[\w]+", query.lower()))
-    tokens.update(query[i : i + 2] for i in range(max(0, len(query) - 1)) if query[i : i + 2].strip())
-    candidates = sorted(
-        _citations(snapshot),
-        key=lambda c: (c.id == entity_id, sum(t in (c.label + c.excerpt).lower() for t in tokens)),
-        reverse=True,
-    )
-    head = _head(snapshot, min(12000, budget // 4))
-    result = [head]
-    ordered = [*(c for c in candidates if c.id == entity_id), *sources, *(c for c in candidates if c.id != entity_id)]
-    remaining = budget - len(head.model_dump_json())
-    for citation in ordered:
-        if complete_target and citation.kind == "entity" and citation.id == entity_id:
-            size = len(citation.model_dump_json()) + 40
-            if size > remaining:
-                raise ValidationError("The document exceeds the available authoring context")
-            result.append(citation)
-            remaining -= size
-            continue
-        if remaining <= 0:
-            break
-        overhead = len(citation.model_copy(update={"excerpt": ""}).model_dump_json()) + 40
-        if remaining <= overhead:
-            continue
-        limit = min(remaining - overhead, 12000)
+def _fit_file_tree(request: GenerationRequest, limit: int) -> GenerationRequest:
+    """Keep the full directory when it fits, then prefer folders and the selected file."""
+    if not request.file_tree or len(request.model_dump_json(exclude_defaults=True)) <= limit:
+        return request
+    outline = tuple(node for node in request.file_tree if node.kind == "folder" or node.id == request.target.entity_id)
+    request = request.model_copy(update={"file_tree": outline, "file_tree_truncated": True})
+    if len(request.model_dump_json(exclude_defaults=True)) > limit:
+        request = request.model_copy(update={"file_tree": ()})
+    return request
+
+
+def _fit_citation(citation: Citation, budget: int) -> Citation | None:
+    overhead = len(citation.model_copy(update={"excerpt": ""}).model_dump_json())
+    limit = min(12000, budget - overhead)
+    while limit >= 0:
         excerpt = citation.excerpt
         if len(excerpt) > limit:
             if limit <= len(EXCERPT_TRUNCATED):
-                continue
+                return None
             excerpt = excerpt[: limit - len(EXCERPT_TRUNCATED)] + EXCERPT_TRUNCATED
         clipped = citation.model_copy(update={"excerpt": excerpt})
-        result.append(clipped)
-        remaining -= len(clipped.model_dump_json()) + 40
+        if len(clipped.model_dump_json()) <= budget:
+            return clipped
+        # JSON escaping can make the excerpt longer on the wire.
+        limit = len(excerpt) // 2
+    return None
+
+
+def _context(
+    snapshot: Snapshot,
+    request: GenerationRequest,
+    documents: tuple[Citation, ...],
+    sources: tuple[Citation, ...],
+    budget: int,
+) -> tuple[Citation, ...]:
+    """Prioritize the selected document. Other sources remain available through paged tools."""
+    query = request.prompt + request.target.selected_text
+    entity_id = request.target.entity_id
+    tokens = set(re.findall(r"[\w]+", query.lower()))
+    tokens.update(query[i : i + 2] for i in range(max(0, len(query) - 1)) if query[i : i + 2].strip())
+
+    def relevance(citation: Citation) -> int:
+        text = (citation.label + citation.excerpt).lower()
+        return sum(token in text for token in tokens)
+
+    head = _head(snapshot, max(0, min(12000, budget // 4)))
+    selected = (c for c in documents if c.id == entity_id)
+    others = sorted((c for c in documents if c.id != entity_id), key=relevance, reverse=True)
+    result: list[Citation] = []
+    for citation in (head, *selected, *sources, *others):
+        if citation in request.sources:
+            # The full edit target was budgeted before the directory, history and excerpts.
+            result.append(citation)
+        elif clipped := _fit_citation(citation, budget - 40):
+            result.append(clipped)
+            budget -= len(clipped.model_dump_json()) + 40
     return tuple(result)
 
 
@@ -334,39 +347,39 @@ class AuthoringService(BaseService):
         instance = await self.agent_host.instance(TEMPLATE_ROLE, purpose)
         system = system_prompt(instance.loop.tool_names, module=snapshot.module is not None)
         schema = await self.entity_service.document_schema(snapshot.world.id)
+        documents = _citations(snapshot)
         request = GenerationRequest(
             target=target,
             mode=mode,
             prompt=prompt,
+            sources=tuple(c for c in documents if c.id == target.entity_id) if mode == "edit" else (),
             document_types={spec.key: tuple(prop.key for prop in spec.properties) for spec in schema.doc_types},
             file_tree=snapshot.world.file_tree,
         )
-        budget = (
-            self.config.max_context_chars - len(system) - len(request.model_dump_json(exclude_defaults=True)) - 2000
-        )
-        if budget < 1000:
+        prompt_limit = self.config.max_context_chars - len(instance.template.instructions(system)) - 2000
+        # Leave room for sources and recent turns when choosing how much of the directory to send.
+        request = _fit_file_tree(request, prompt_limit - 1000)
+        budget = prompt_limit - len(request.model_dump_json(exclude_defaults=True))
+        if budget < 0:
+            if request.sources:
+                raise ValidationError("The document exceeds the available authoring context")
             raise ValidationError("The request exceeds the authoring context budget")
         history_messages: list[Message] = []
         history_budget = budget // 4
         for item in reversed(history[-self.config.max_history_messages :]):
-            content = item.content[:8000]
-            if len(content) > history_budget:
+            message = Message(role=item.role, content=item.content[:8000])
+            size = len(json.dumps(asdict(message), ensure_ascii=False))
+            if size > history_budget:
                 break
-            history_messages.insert(0, Message(role=item.role, content=content))
-            history_budget -= len(content)
+            history_messages.insert(0, message)
+            history_budget -= size
         state = TypeAdapter(tuple[Proposal, ...]).dump_json(proposals[-5:]).decode() if proposals else ""
         state = state[: budget // 4]
+        request = request.model_copy(update={"history": tuple(history_messages), "proposal_history": state})
         citations = _context(
-            snapshot,
-            prompt + target.selected_text,
-            target.entity_id,
-            sources,
-            budget - len(state) - sum(len(m.content) for m in history_messages),
-            complete_target=mode == "edit" and target.entity_id is not None,
+            snapshot, request, documents, sources, prompt_limit - len(request.model_dump_json(exclude_defaults=True))
         )
-        request = request.model_copy(
-            update={"sources": citations, "history": tuple(history_messages), "proposal_history": state}
-        )
+        request = request.model_copy(update={"sources": citations})
         logger.info(
             "authoring generate world=%s mode=%s sources=%d model=%s",
             snapshot.world.id,
@@ -374,7 +387,7 @@ class AuthoringService(BaseService):
             len(citations),
             instance.template.model or "default",
         )
-        tools = AuthoringTools(sources=_citations(snapshot))
+        tools = AuthoringTools(sources=documents)
         if on_status is not None:
             on_status("Generating reply")
         async with asyncio.timeout(self.config.timeout_s):

@@ -3,6 +3,8 @@
 import pytest
 from fireside_agents.loop import LoopResult
 from fireside_agents.loops.pydantic_ai import PydanticAiLoop
+from fireside_authoring.config import AuthoringConfig
+from fireside_docs import document_from_markdown
 from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
 from fireside_llm import Message
@@ -102,6 +104,37 @@ def test_test_provider_generates_reviewable_entry_and_apply_is_idempotent(client
     repeated = apply(client, proposal["id"])
     assert repeated.status_code == 200 and repeated.json()["status"] == "applied"
     assert entities(client, w["id"]) == after
+
+
+def test_srd_world_generates_workspace_and_document_proposals_within_default_budget(client, monkeypatch):
+    run = PydanticAiLoop.run
+
+    async def check_prompt(self, request, capture):
+        assert len(request.instructions) + len(request.prompt) <= AuthoringConfig().max_context_chars
+        return await run(self, request, capture)
+
+    monkeypatch.setattr(PydanticAiLoop, "run", check_prompt)
+    assert client.post(f"{API}/play/samples/sunken-belfry").status_code == 201
+    wid = next(w["id"] for w in client.get(f"{API}/worlds").json() if w["rules"] == "dnd5e_srd")
+    path = f"{API}/worlds/{wid}"
+    directory = client.get(f"{path}/document-directory").json()
+    sage = next(doc["id"] for doc in directory if doc["name"] == "Sage")
+    original = client.get(f"{API}/entities/{sage}").json()["body_markdown"]
+
+    proposal = generate(client, wid, prompt="Create a character document.")
+    assert proposal["status"] == "pending" and proposal["operations"][0]["action"] == "create_entity"
+    sid = session(client, wid)["id"]
+    reply = client.post(
+        f"{API}/authoring/sessions/{sid}/messages", json={"content": "Expand this background.", "entity_id": sage}
+    )
+    assert reply.status_code == 200, reply.text
+    edit = reply.json()["proposal"]
+    op = edit["operations"][0]
+    assert op["entity_id"] == sage and op["body_markdown"].startswith(original)
+    assert {p["id"] for p in client.get(f"{path}/authoring/proposals").json()} == {proposal["id"], edit["id"]}
+    assert apply(client, edit["id"]).status_code == 200
+    saved = client.get(f"{API}/entities/{sage}").json()["body_markdown"]
+    assert document_from_markdown(saved) == document_from_markdown(op["body_markdown"])
 
 
 def test_body_is_only_written_after_review_and_wiki_links_survive(client, scripted):

@@ -17,5 +17,6 @@ when editing a body. Link documents by [[name]] or [[name|label]]. Use the suppl
 structured values in attributes, and write the publicly visible seat description in summary. Character bodies
 are private to their controllers. Put GM-only information in a separate document.
 Use replace_tree with the full tree to create folders and move documents. Preserve IDs of existing nodes.
+When file_tree_truncated is true, use the wiki tools to find documents and skip replace_tree.
 Use update_module or update_world for workspace metadata. Keep openings, scenes and clues in ordinary documents.
 Only the author's acceptance applies your proposed changes."""
