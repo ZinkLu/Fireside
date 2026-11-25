@@ -1,4 +1,4 @@
-"""Paged reads from the snapshot captured for one authoring request."""
+"""Paged reads and staged interactive edits for one authoring request."""
 
 from __future__ import annotations
 
@@ -12,7 +12,15 @@ from fireside_agents.loop import LoopTool
 from fireside_agents.tools import ToolOutputBudget, TurnDeps, check_tool_names, define_tool
 from fireside_kernel.errors import ValidationError
 from fireside_world.domain.model import Entity
+from pydantic import JsonValue
 
+from fireside_authoring.application.staging import (
+    StagedDocument,
+    StagingArea,
+    TextEdit,
+    TreeOperationInput,
+    outline_from_markdown,
+)
 from fireside_authoring.application.workspace import (
     ReadLedger,
     ReadRange,
@@ -100,8 +108,10 @@ def _diff(op: Operation) -> str:
     return "\n".join(chunks)
 
 
-def _snippets(entity: Entity, patterns: Sequence[re.Pattern[str]]) -> Iterator[Row]:
-    for field, text in (("body", entity.body_markdown), ("attributes", compact(entity.attributes))):
+def _snippets_from_text(
+    body_markdown: str, attributes: dict[str, JsonValue], patterns: Sequence[re.Pattern[str]]
+) -> Iterator[Row]:
+    for field, text in (("body", body_markdown), ("attributes", compact(attributes))):
         for number, line in enumerate(text.split("\n"), start=1):
             positions = [m.start() for pattern in patterns if (m := pattern.search(line))]
             if positions:
@@ -109,22 +119,100 @@ def _snippets(entity: Entity, patterns: Sequence[re.Pattern[str]]) -> Iterator[R
                 yield {"field": field, "line": number, "column": start, "text": line[start : start + 160]}
 
 
+def _collect_snippets(
+    body_markdown: str,
+    attributes: dict[str, JsonValue],
+    patterns: Sequence[re.Pattern[str]],
+    record: Row,
+    size: int,
+) -> list[Row]:
+    snippets: list[Row] = []
+    record["snippets"] = snippets
+    for snippet in _snippets_from_text(body_markdown, attributes, patterns):
+        room = size - len(compact(record)) - len(compact({**snippet, "text": ""})) - 2
+        if room < 8:
+            break
+        snippet["text"] = _prefix(snippet["text"], room)
+        snippets.append(snippet)
+        if len(snippets) == 3:
+            break
+    return snippets
+
+
+def _collect_body_page(
+    lines: list[str],
+    start_line: int,
+    start_column: int,
+    max_lines: int,
+    remaining: int,
+    parts: list[str],
+) -> tuple[list[str], int, int, int]:
+    """Append numbered line fragments up to `remaining` chars and return (seen, next_line, next_col, last_col)."""
+    number, column = start_line, start_column
+    seen: list[str] = []
+    last_column = column
+    while number <= len(lines) and len(seen) < max_lines:
+        prefix = f"{number}\t"
+        line = lines[number - 1]
+        room = remaining - len(prefix) - 1
+        if room <= 0 or (seen and len(line) - column > room):
+            break
+        fragment = line[column : column + room]
+        seen.append(fragment)
+        parts.append(prefix + fragment)
+        last_column = column + len(fragment)
+        if last_column < len(line):
+            parts[-1] += CONTINUED
+            column = last_column
+            break
+        remaining -= len(parts[-1]) + 1
+        number, column = number + 1, 0
+    return seen, number, column, last_column
+
+
 @dataclass(kw_only=True)
 class AuthoringTools:
     view: WorkspaceView
     ledger: ReadLedger
     budget: ToolOutputBudget
+    staging: StagingArea | None = None
+
+    def _require_staging(self) -> StagingArea:
+        if self.staging is None:
+            raise ValidationError("Editing tools are unavailable in this mode.")
+        return self.staging
 
     async def list_folder(self, deps: TurnDeps, folder: str = "", offset: int = 0) -> str:
         """List one level by folder ID or path. An empty folder is the root. __unfiled__ holds unplaced files."""
-        children = self.view.children.get(self.view.folder(folder), [])
+        staging = self.staging
+        if staging is not None:
+            resolved, children, idx = staging.list_folder_children(folder)
+            if resolved:
+                self.ledger.mark_seen(resolved)
+
+            def staged_row(key: str, size: int) -> Row:
+                if key in idx.folders:
+                    return fit_metadata(staging.folder_card(key, idx), size)
+                doc = staging._build_document(key, index=idx)
+                return fit_metadata({"kind": "file", **staging.document_card(doc)}, size)
+
+            page = _page(children, offset, 100, self.budget.page_limit, staged_row)
+            self.ledger.mark_seen(*(item["id"] for item in page["items"] if isinstance(item.get("id"), str)))
+            return compact(page)
+
+        resolved = self.view.folder(folder)
+        if resolved:
+            self.ledger.mark_seen(resolved)
+        children = self.view.children.get(resolved, [])
 
         def row(key: str, size: int) -> Row:
             if key in self.view.folders:
                 return fit_metadata(self.view.folder_card(key), size)
             return fit_metadata({"kind": "file", **self.view.card(self.view.entities[key])}, size)
 
-        return compact(_page(children, offset, 100, self.budget.page_limit, row))
+        page = _page(children, offset, 100, self.budget.page_limit, row)
+        self.ledger.mark_seen(*(item["id"] for item in page["items"] if isinstance(item.get("id"), str)))
+        return compact(page)
 
     async def find_documents(
         self, deps: TurnDeps, query: str = "", doc_type: str = "", folder: str = "", offset: int = 0
@@ -133,14 +221,66 @@ class AuthoringTools:
         needle = query.strip().casefold()
         if not any((needle, doc_type, folder)):
             raise ValidationError("Supply a query, doc_type or folder, or browse with list_folder.")
+        staging = self.staging
+        if staging is not None:
+            staged_items = [
+                d
+                for d in staging.iter_documents(doc_type, folder)
+                if any(needle in name.casefold() for name in (d.name, *d.aliases))
+            ]
+            page = _page(
+                staged_items,
+                offset,
+                30,
+                self.budget.page_limit,
+                lambda d, size: fit_metadata(staging.document_card(d), size),
+            )
+            self.ledger.mark_seen(*(item["id"] for item in page["items"] if isinstance(item.get("id"), str)))
+            return compact(page)
+
         items = [
             e
             for e in self.view.documents(doc_type, folder)
             if any(needle in name.casefold() for name in (e.name, *e.aliases))
         ]
-        return compact(
-            _page(items, offset, 30, self.budget.page_limit, lambda e, size: fit_metadata(self.view.card(e), size))
-        )
+        page = _page(items, offset, 30, self.budget.page_limit, lambda e, size: fit_metadata(self.view.card(e), size))
+        self.ledger.mark_seen(*(item["id"] for item in page["items"] if isinstance(item.get("id"), str)))
+        return compact(page)
+
+    def _search_staged(
+        self,
+        staging: StagingArea,
+        patterns: Sequence[re.Pattern[str]],
+        doc_type: str,
+        folder: str,
+        offset: int,
+    ) -> str:
+        def matches(doc: StagedDocument) -> bool:
+            attrs = compact(doc.attributes) if doc.attributes else ""
+            return all(p.search(doc.body_markdown) or p.search(attrs) for p in patterns)
+
+        staged_items = [d for d in staging.iter_documents(doc_type, folder) if matches(d)]
+
+        def row(d: StagedDocument, size: int) -> Row:
+            record = fit_metadata({"id": d.key, "name": clip(d.name, 80), "path": clip(d.path, 140)}, size // 2)
+            record["snippets"] = _collect_snippets(d.body_markdown, d.attributes, patterns, record, size)
+            return record
+
+        page = _page(staged_items, offset, 15, self.budget.page_limit, row, last_offset=150)
+        by_key = {d.key: d for d in staged_items}
+        for item in page["items"]:
+            doc_id = item["id"]
+            self.ledger.mark_seen(doc_id)
+            doc = by_key.get(doc_id)
+            if doc is None or doc.is_new or doc.base_entity is None:
+                continue
+            for hit in item["snippets"]:
+                line, column, text = hit["line"], hit["column"], hit["text"]
+                span = ReadRange(line, column, line, column + len(text), field=hit["field"])
+                # Keep citations grounded in the base projection rather than AI-authored text.
+                excerpt = doc.base_markdown[:200] if doc.staged else text
+                self.ledger.document(doc.base_entity, excerpt, span)
+        return compact(page)
 
     async def search_text(
         self, deps: TurnDeps, query: str, doc_type: str = "", folder: str = "", offset: int = 0
@@ -150,6 +290,8 @@ class AuthoringTools:
         if not words or offset < 0 or offset > 150:
             raise ValidationError("Supply search terms and an offset between 0 and 150.")
         patterns = [re.compile(re.escape(word), re.IGNORECASE) for word in dict.fromkeys(words)]
+        if self.staging is not None:
+            return self._search_staged(self.staging, patterns, doc_type, folder, offset)
 
         def matches(entity: Entity) -> bool:
             attrs = compact(entity.attributes) if entity.attributes else ""
@@ -161,81 +303,146 @@ class AuthoringTools:
             record = fit_metadata(
                 {"id": e.id, "name": clip(e.name, 80), "path": clip(self.view.path(e), 140)}, size // 2
             )
-            snippets: list[Row] = []
-            record["snippets"] = snippets
-            for snippet in _snippets(e, patterns):
-                room = size - len(compact(record)) - len(compact({**snippet, "text": ""})) - 2
-                if room < 8:
-                    break
-                snippet["text"] = _prefix(snippet["text"], room)
-                snippets.append(snippet)
-                if len(snippets) == 3:
-                    break
+            record["snippets"] = _collect_snippets(e.body_markdown, e.attributes, patterns, record, size)
             return record
 
         page = _page(items, offset, 15, self.budget.page_limit, row, last_offset=150)
         for item in page["items"]:
+            self.ledger.mark_seen(item["id"])
             for hit in item["snippets"]:
                 line, column, text = hit["line"], hit["column"], hit["text"]
                 span = ReadRange(line, column, line, column + len(text), field=hit["field"])
                 self.ledger.document(self.view.entities[item["id"]], text, span)
         return compact(page)
 
+    async def _load_read_target(
+        self, doc: str
+    ) -> tuple[
+        str,
+        str,
+        dict[str, object],
+        tuple[str, ...],
+        dict[str, JsonValue],
+        list[dict[str, object]],
+        Entity | None,
+        bool,
+        str,
+    ]:
+        if self.staging is not None:
+            staged_doc = await self.staging.load_document(doc)
+            return (
+                staged_doc.key,
+                staged_doc.body_markdown,
+                self.staging.document_card(staged_doc),
+                staged_doc.aliases,
+                staged_doc.attributes,
+                outline_from_markdown(staged_doc.body_markdown),
+                staged_doc.base_entity,
+                not staged_doc.staged,
+                staged_doc.base_markdown,
+            )
+        e = self.view.document(doc)
+        return (
+            e.id,
+            e.body_markdown,
+            self.view.card(e),
+            e.aliases,
+            e.attributes,
+            outline(e),
+            e,
+            True,
+            e.body_markdown,
+        )
+
+    def _build_read_header(
+        self,
+        doc_key: str,
+        card: dict[str, object],
+        aliases: tuple[str, ...],
+        attributes: dict[str, JsonValue],
+        doc_outline: list[dict[str, object]],
+        limit: int,
+    ) -> tuple[str, dict[str, JsonValue] | None]:
+        header: dict[str, object] = {
+            **card,
+            "aliases": [clip(a, 80) for a in aliases[:20]],
+            "attributes": attributes,
+            "outline": limited_items(doc_outline, limit // 5),
+        }
+        header_chars = limit // 2
+        if len(compact(attributes)) > header_chars // 2:
+            # Keep complete values when possible. search_text can still locate text inside large attributes.
+            header["attributes"] = dict(limited_items(attributes.items(), header_chars // 2))
+            header["truncated"] = True
+        fitted = fit_metadata(header, header_chars)
+        attrs_out = fitted.get("attributes")
+        disclosed_attrs = attrs_out if isinstance(attrs_out, dict) and attrs_out else None
+        self.ledger.mark_header_read(doc_key)
+        return compact(fitted), disclosed_attrs
+
     async def read_document(
         self, deps: TurnDeps, doc: str, start_line: int = 1, max_lines: int = 200, start_column: int = 0
     ) -> str:
         """Read numbered Markdown by document ID, path or unique name. Follow the returned line and column cursor."""
-        e = self.view.document(doc)
-        lines: list[str] = e.body_markdown.split("\n") if e.body_markdown else []
+        (
+            doc_key,
+            body_markdown,
+            card,
+            aliases,
+            attributes,
+            doc_outline,
+            base_entity,
+            is_base_view,
+            base_markdown,
+        ) = await self._load_read_target(doc)
+        lines: list[str] = body_markdown.split("\n") if body_markdown else []
         if not 1 <= start_line <= max(1, len(lines)) or max_lines < 1 or start_column < 0:
             raise ValidationError("Use a valid one-based start_line, positive max_lines and nonnegative start_column.")
         if start_column and (not lines or start_column >= len(lines[start_line - 1])):
             raise ValidationError("The column is beyond the requested line.")
         limit = self.budget.page_limit
         parts: list[str] = []
+        disclosed_attrs: dict[str, JsonValue] | None = None
         if start_line == 1 and start_column == 0:
-            header = {
-                **self.view.card(e),
-                "aliases": [clip(a, 80) for a in e.aliases[:20]],
-                "attributes": e.attributes,
-                "outline": limited_items(outline(e), limit // 5),
-            }
-            header_chars = limit // 2
-            if len(compact(e.attributes)) > header_chars // 2:
-                # Keep complete values when possible. search_text can still locate text inside large attributes.
-                header["attributes"] = dict(limited_items(e.attributes.items(), header_chars // 2))
-                header["truncated"] = True
-            parts.append(compact(fit_metadata(header, header_chars)))
-
-        # Reserve the navigation line and continuation marker. A long physical line keeps its number across pages.
-        remaining = limit - sum(len(part) + 1 for part in parts) - 80
-        number, column = start_line, start_column
-        seen: list[str] = []
-        last_column = column
-        while number <= len(lines) and len(seen) < min(max_lines, 200):
-            prefix = f"{number}\t"
-            line = lines[number - 1]
-            room = remaining - len(prefix) - 1
-            if room <= 0 or (seen and len(line) - column > room):
-                break
-            fragment = line[column : column + room]
-            seen.append(fragment)
-            parts.append(prefix + fragment)
-            last_column = column + len(fragment)
-            if last_column < len(line):
-                parts[-1] += CONTINUED
-                column = last_column
-                break
-            remaining -= len(parts[-1]) + 1
-            number, column = number + 1, 0
-        if seen:
-            self.ledger.document(
-                e, "\n".join(seen), ReadRange(start_line, start_column, start_line + len(seen) - 1, last_column)
+            header_json, disclosed_attrs = self._build_read_header(
+                doc_key, card, aliases, attributes, doc_outline, limit
             )
-        if number <= len(lines):
-            parts.append(f"Continue at start_line={number} start_column={column}")
-        else:
-            parts.append("End of document")
+            parts.append(header_json)
+
+        self.ledger.mark_seen(doc_key)
+        self.ledger.docs_read.add(doc_key)
+
+        seen, number, column, last_column = _collect_body_page(
+            lines,
+            start_line,
+            start_column,
+            min(max_lines, 200),
+            limit - sum(len(part) + 1 for part in parts) - 80,
+            parts,
+        )
+        if lines and number <= len(lines) and (number, column) == (start_line, start_column):
+            raise RuntimeError("read_document cursor did not advance within the page budget")
+
+        if seen:
+            self.ledger.record_body_lines(doc_key, start_line, start_column, seen, is_base=is_base_view)
+            if base_entity is not None:
+                excerpt = "\n".join(seen) if is_base_view else base_markdown[:200]
+                self.ledger.document(
+                    base_entity,
+                    excerpt,
+                    ReadRange(start_line, start_column, start_line + len(seen) - 1, last_column),
+                )
+        if disclosed_attrs and base_entity is not None:
+            attrs_text = compact(base_entity.attributes if not is_base_view else disclosed_attrs)
+            if attrs_text:
+                self.ledger.document(
+                    base_entity,
+                    attrs_text,
+                    ReadRange(1, 0, 1, len(attrs_text), field="attributes"),
+                )
+        parts.append(
+            f"Continue at start_line={number} start_column={column}" if number <= len(lines) else "End of document"
+        )
         return "\n".join(parts)
 
     async def get_proposal(self, deps: TurnDeps, id: str, offset: int = 0) -> str:
@@ -250,6 +457,118 @@ class AuthoringTools:
             return change
 
         return compact(_page(proposal.operations, offset, 30, limit, row, header=header))
+
+    # ------------------------------------------------------------------
+    # Staging write tools (progressive edit mode only)
+    # ------------------------------------------------------------------
+
+    async def edit_document(
+        self,
+        deps: TurnDeps,
+        doc: str,
+        old_string: str | None = None,
+        new_string: str | None = None,
+        replace_all: bool = False,
+        edits: list[TextEdit] | None = None,
+    ) -> str:
+        """Replace exact anchored text in a staged document. Supply old_string/new_string or an atomic edits list."""
+        staging = self._require_staging()
+        if edits is not None:
+            if old_string is not None or new_string is not None:
+                raise ValidationError("Supply either old_string/new_string or edits, not both.")
+            batch = [e if isinstance(e, TextEdit) else TextEdit.model_validate(e) for e in edits]
+        else:
+            if old_string is None or new_string is None:
+                raise ValidationError("Supply old_string and new_string, or an edits list.")
+            batch = [TextEdit(old_string=old_string, new_string=new_string, replace_all=replace_all)]
+        return await staging.edit_document(doc, batch, ledger=self.ledger, page_limit=self.budget.page_limit)
+
+    async def insert_text(self, deps: TurnDeps, doc: str, text: str, position: str = "end") -> str:
+        """Insert Markdown at start, end, after_heading:<h>, before_heading:<h>, or end_of_section:<h>."""
+        staging = self._require_staging()
+        return await staging.insert_text(doc, text, position, ledger=self.ledger, page_limit=self.budget.page_limit)
+
+    async def write_document(self, deps: TurnDeps, doc: str, content: str) -> str:
+        """Replace the full body of a newly created or short (<=8,000 chars, fully read) document."""
+        staging = self._require_staging()
+        return await staging.write_document(doc, content, ledger=self.ledger, page_limit=self.budget.page_limit)
+
+    async def create_document(
+        self,
+        deps: TurnDeps,
+        name: str,
+        doc_type: str = "text",
+        content: str = "",
+        folder: str = "",
+        summary: str = "",
+        aliases: list[str] | None = None,
+        attributes: dict[str, JsonValue] | None = None,
+    ) -> str:
+        """Create a staged document and return its temporary ID (new:N) for follow-up edits or links."""
+        staging = self._require_staging()
+        return staging.create_document(
+            name=name,
+            doc_type=doc_type,
+            content=content,
+            folder=folder,
+            summary=summary,
+            aliases=aliases or (),
+            attributes=attributes,
+            ledger=self.ledger,
+            page_limit=self.budget.page_limit,
+        )
+
+    async def set_document_fields(
+        self,
+        deps: TurnDeps,
+        doc: str,
+        name: str | None = None,
+        doc_type: str | None = None,
+        summary: str | None = None,
+        aliases: list[str] | None = None,
+        attributes: dict[str, JsonValue] | None = None,
+    ) -> str:
+        """Update document metadata or merge-patch attributes (set a key to null to remove it)."""
+        staging = self._require_staging()
+        return staging.set_document_fields(
+            doc,
+            name=name,
+            doc_type=doc_type,
+            summary=summary,
+            aliases=aliases,
+            attributes=attributes,
+            ledger=self.ledger,
+            page_limit=self.budget.page_limit,
+        )
+
+    async def edit_tree(self, deps: TurnDeps, operations: list[TreeOperationInput]) -> str:
+        """Atomically create, rename or delete empty folders and move inspected items in the staged directory."""
+        staging = self._require_staging()
+        parsed = [
+            op if isinstance(op, TreeOperationInput) else TreeOperationInput.model_validate(op) for op in operations
+        ]
+        return staging.edit_tree(parsed, ledger=self.ledger, page_limit=self.budget.page_limit)
+
+    async def set_workspace_fields(
+        self, deps: TurnDeps, name: str | None = None, description: str | None = None
+    ) -> str:
+        """Stage changes to the current world or module name and description."""
+        staging = self._require_staging()
+        return staging.set_workspace_fields(name=name, description=description, page_limit=self.budget.page_limit)
+
+    async def view_changes(self, deps: TurnDeps, doc: str = "", offset: int = 0) -> str:
+        """Review all staged changes or inspect a paged unified diff for one staged document."""
+        staging = self._require_staging()
+        return staging.view_changes(doc, offset=offset, page_limit=self.budget.page_limit)
+
+    async def discard_changes(self, deps: TurnDeps, doc: str) -> str:
+        """Discard all staged changes for one document and restore its base state."""
+        staging = self._require_staging()
+        return staging.discard_changes(doc, ledger=self.ledger)
+
+    # ------------------------------------------------------------------
+    # Legacy static compatibility tools
+    # ------------------------------------------------------------------
 
     async def search_wiki(self, deps: TurnDeps, query: str = "", offset: int = 0) -> str:
         """Compatibility search for static prompts. Offset counts results."""
@@ -302,21 +621,36 @@ class AuthoringTools:
         more = f"Continue at offset={end}." if end < len(source) else "End of document."
         return compact({**packet, "excerpt": excerpt}) + "\n" + more
 
-    def library(self, *, legacy: bool = False) -> tuple[LoopTool, ...]:
-        tools = (
+    def library(self, *, legacy: bool = False, edit: bool = False) -> tuple[LoopTool, ...]:
+        tools: list[LoopTool] = [
             define_tool(self.list_folder, status="Finding documents"),
             define_tool(self.find_documents, status="Finding documents"),
             define_tool(self.search_text, status="Finding documents"),
             define_tool(self.read_document, status="Reading document"),
             define_tool(self.get_proposal, status="Reading proposal"),
-        )
-        if legacy:
-            return (
-                *tools,
-                define_tool(self.search_wiki, status="Finding documents"),
-                define_tool(self.read_wiki, status="Reading document"),
+        ]
+        if edit:
+            tools.extend(
+                (
+                    define_tool(self.edit_document, status="Editing document"),
+                    define_tool(self.insert_text, status="Editing document"),
+                    define_tool(self.write_document, status="Editing document"),
+                    define_tool(self.create_document, status="Creating document"),
+                    define_tool(self.set_document_fields, status="Updating document"),
+                    define_tool(self.edit_tree, status="Organizing directory"),
+                    define_tool(self.set_workspace_fields, status="Updating workspace"),
+                    define_tool(self.view_changes, status="Reviewing changes"),
+                    define_tool(self.discard_changes, status="Discarding changes"),
+                )
             )
-        return tools
+        if legacy:
+            tools.extend(
+                (
+                    define_tool(self.search_wiki, status="Finding documents"),
+                    define_tool(self.read_wiki, status="Reading document"),
+                )
+            )
+        return tuple(tools)
 
 
 TOOL_NAMES = check_tool_names(
@@ -327,6 +661,15 @@ TOOL_NAMES = check_tool_names(
         AuthoringTools.search_text,
         AuthoringTools.read_document,
         AuthoringTools.get_proposal,
+        AuthoringTools.edit_document,
+        AuthoringTools.insert_text,
+        AuthoringTools.write_document,
+        AuthoringTools.create_document,
+        AuthoringTools.set_document_fields,
+        AuthoringTools.edit_tree,
+        AuthoringTools.set_workspace_fields,
+        AuthoringTools.view_changes,
+        AuthoringTools.discard_changes,
         AuthoringTools.search_wiki,
         AuthoringTools.read_wiki,
     )

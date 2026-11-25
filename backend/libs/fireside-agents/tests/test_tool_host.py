@@ -276,3 +276,62 @@ def test_check_tool_names_rejects_bad_names_and_duplicates():
 def test_host_refuses_a_catalog_with_duplicate_names():
     with pytest.raises(RuntimeError, match="[Dd]uplicate"):
         ToolHost((RECALL, RECALL), _deps())
+
+
+async def test_output_budget_never_truncates_repeated_enough_or_errors_to_empty():
+    from fireside_agents.tools import ToolOutputBudget
+
+    async def big_page(deps: TurnDeps) -> str:
+        """Return a data page sized to consume nearly the whole budget."""
+        return "a" * 450
+
+    async def bad_edit(deps: TurnDeps) -> str:
+        """Return an actionable validation error."""
+        raise ValidationError("Anchor not found; copy verbatim text.")
+
+    budget = ToolOutputBudget(page_chars=500, remaining=600)
+    deps = TurnDeps(
+        role="authoring_assistant",
+        ctx=CallContext(),
+        config=AgentsConfig(),
+        max_tool_calls=10,
+        output_budget=budget,
+    )
+    host = ToolHost((define_tool(big_page), define_tool(bad_edit)), deps)
+
+    # Errors are never charged against the data budget and stay intact.
+    err = await host.call("bad_edit", {})
+    assert err.is_error and err.text == "Anchor not found; copy verbatim text."
+    assert budget.remaining == 600
+
+    # Consume almost the whole budget with one valid data page.
+    ok = await host.call("big_page", {})
+    assert not ok.is_error and len(ok.text) == 450
+    assert budget.remaining == 150
+
+    # First, second, and third calls after exhaustion all receive the complete ENOUGH notice (never "").
+    for _ in range(3):
+        notice = await host.call("big_page", {})
+        assert notice.text == ENOUGH and not notice.is_error
+    assert budget.remaining == 150
+
+
+async def test_output_budget_caps_oversized_error_to_page_chars_without_draining_budget():
+    from fireside_agents.tools import ToolOutputBudget
+
+    async def huge_error(deps: TurnDeps) -> str:
+        """Raise an overly long validation error."""
+        raise ValidationError("x" * 1000)
+
+    budget = ToolOutputBudget(page_chars=500, remaining=500)
+    deps = TurnDeps(
+        role="authoring_assistant",
+        ctx=CallContext(),
+        config=AgentsConfig(),
+        max_tool_calls=5,
+        output_budget=budget,
+    )
+    host = ToolHost((define_tool(huge_error),), deps)
+    reply = await host.call("huge_error", {})
+    assert reply.is_error and len(reply.text) == 500
+    assert budget.remaining == 500

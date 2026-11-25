@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal, override
 
 from fireside_kernel.ids import (
     AuthoringMessageId,
@@ -15,7 +15,9 @@ from fireside_kernel.ids import (
 from fireside_llm import Message
 from fireside_world.domain.model import Entity, TreeNode, World
 from fireside_world.domain.modules import Module
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, GetJsonSchemaHandler, JsonValue
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import core_schema
 
 AuthoringMode = Literal["ask", "edit"]
 MessageRole = Literal["user", "assistant"]
@@ -63,8 +65,43 @@ class DraftOperation(BeforeState):
     entity_id: EntityId | None = None
 
 
+_SERVER_ONLY_OPERATION_FIELDS = frozenset(
+    {"body_base", "body_update", "tree_ops", "temp_id", "parent_id", "depends_on", "provides"}
+)
+
+
 class Operation(DraftOperation):
     before: BeforeState | None = None
+    # Server-only staging metadata persisted in operations_json and omitted from the HTTP contract.
+    body_base: str | None = Field(default=None, exclude=True)
+    body_update: str | None = Field(default=None, exclude=True)
+    tree_ops: tuple[dict[str, JsonValue], ...] | None = Field(default=None, exclude=True)
+    temp_id: str | None = Field(default=None, exclude=True)
+    parent_id: str | None = Field(default=None, exclude=True)
+    depends_on: tuple[str, ...] | None = Field(default=None, exclude=True)
+    provides: tuple[str, ...] | None = Field(default=None, exclude=True)
+
+    @classmethod
+    @override
+    def __get_pydantic_json_schema__(
+        cls, core_schema_obj: core_schema.CoreSchema, handler: GetJsonSchemaHandler
+    ) -> JsonSchemaValue:
+        schema = handler(core_schema_obj)
+        resolved = handler.resolve_ref_schema(schema)
+        props = resolved.get("properties")
+        if isinstance(props, dict):
+            for key in _SERVER_ONLY_OPERATION_FIELDS:
+                props.pop(key, None)
+        return schema
+
+    def to_storage_dict(self) -> dict[str, Any]:
+        """Serialize public fields plus non-null server-only staging metadata for SQLite storage."""
+        data: dict[str, Any] = self.model_dump(mode="json")
+        for key in _SERVER_ONLY_OPERATION_FIELDS:
+            value = getattr(self, key)
+            if value is not None:
+                data[key] = list(value) if isinstance(value, tuple) else value
+        return data
 
 
 class GenerationRequest(BaseModel):
@@ -90,6 +127,14 @@ class SearchCapabilities(BaseModel):
     available: bool
     label: str
     reason: str | None = None
+
+
+class AuthoringAnswer(BaseModel):
+    """Final assistant response and supporting source IDs when edits are staged via tools."""
+
+    model_config = ConfigDict(extra="forbid")
+    answer: str = Field(min_length=1, max_length=30000)
+    citation_ids: tuple[str, ...] = ()
 
 
 class AuthoringOutput(BaseModel):

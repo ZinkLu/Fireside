@@ -198,11 +198,19 @@ def progressive_context(
     history: tuple[AuthoringMessage, ...],
     schema: RuleDocumentSchema,
 ) -> ModelContext:
+    """Build a fixed-size progressive brief.
+
+    Note: unlike static standalone generate(), progressive mode intentionally includes workspace-scoped
+    recent_proposals for both session replies and standalone generate() calls so the assistant stays aware
+    of recent pending or resolved proposals in the same world or module.
+    """
     snapshot = view.snapshot
     workspace = _head(snapshot, 1500)
     ledger.record(workspace)
     types, truncated = _type_table(schema)
     root_folders = (view.folder_card(key) for key in view.children.get("", []) if key in view.folders)
+    top_folders = limited_items(islice(root_folders, 40), 3500)
+    ledger.mark_seen(*(item["id"] for item in top_folders if isinstance(item.get("id"), str)))
     brief: dict[str, object] = {
         "mode": mode,
         "prompt": prompt,
@@ -213,13 +221,14 @@ def progressive_context(
             "description": workspace.excerpt,
             "description_truncated": len(snapshot.description) > 1500,
             "stats": {"documents": len(view.entities), "folders": len(view.folders) - int(view.unfiled is not None)},
-            "top_folders": limited_items(islice(root_folders, 40), 3500),
+            "top_folders": top_folders,
             "document_types": types,
             "document_types_truncated": truncated,
         },
     }
     if target.entity_id is not None:
         entity = view.entities[target.entity_id]
+        ledger.mark_seen(entity.id)
         card = view.card(entity)
         card["summary"] = clip(entity.summary, 300)
         card["outline"] = limited_items(outline(entity), 3000)
@@ -250,4 +259,9 @@ def progressive_context(
     turns = history[-12:]
     consulted = dict.fromkeys(clip(c.label, 120) for m in reversed(turns) for c in m.citations if c.kind == "entity")
     brief["consulted"] = limited_items(islice(consulted, 20), 1500)
+    if mode == "edit":
+        brief["editing"] = {
+            "staging": True,
+            "limits": {"tool_calls": 40, "write_calls": 30, "documents": 30, "created": 10},
+        }
     return ModelContext(compact(brief), tuple(Message(m.role, m.content[:4000]) for m in turns))

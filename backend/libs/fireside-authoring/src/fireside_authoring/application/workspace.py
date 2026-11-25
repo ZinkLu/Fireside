@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 import re
 from collections import Counter, defaultdict
-from collections.abc import Awaitable, Callable, Iterable, Iterator
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -210,6 +211,37 @@ class WorkspaceView:
         }
 
 
+def _merge_intervals(intervals: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:
+    ordered = sorted(intervals)
+    if not ordered:
+        return []
+    merged: list[tuple[int, int]] = [ordered[0]]
+    for start, end in ordered[1:]:
+        prev_start, prev_end = merged[-1]
+        if start <= prev_end:
+            merged[-1] = (prev_start, max(prev_end, end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _copy_coverage(coverage: dict[int, list[tuple[int, int]]]) -> dict[int, list[tuple[int, int]]]:
+    return {line: list(spans) for line, spans in coverage.items()}
+
+
+def _line_offsets(body: str) -> list[tuple[int, int, int]]:
+    """Return (start_offset, end_offset, length) for each 1-based line in body."""
+    lines = body.split("\n")
+    offsets: list[tuple[int, int, int]] = []
+    pos = 0
+    last = len(lines) - 1
+    for idx, text in enumerate(lines):
+        end = pos + len(text) + (1 if idx < last else 0)
+        offsets.append((pos, end, len(text)))
+        pos = end
+    return offsets
+
+
 @dataclass(frozen=True)
 class ReadRange:
     """One-based line numbers and zero-based, half-open columns in the base projection."""
@@ -230,6 +262,11 @@ class ReadEntry:
 class ReadLedger:
     def __init__(self) -> None:
         self.entries: dict[str, ReadEntry] = {}
+        self.headers_read: set[str] = set()
+        self.docs_read: set[str] = set()
+        self.seen_nodes: set[str] = set()
+        self._body_coverage: dict[str, dict[int, list[tuple[int, int]]]] = {}
+        self._base_body_coverage: dict[str, dict[int, list[tuple[int, int]]]] = {}
 
     def record(self, source: Citation, span: ReadRange | None = None) -> None:
         entry = self.entries.get(source.id)
@@ -248,3 +285,144 @@ class ReadLedger:
     def citations(self, ids: tuple[str, ...]) -> tuple[Citation, ...]:
         allowed = set(ids)
         return tuple(e.citation for key, e in self.entries.items() if key in allowed or e.citation.kind == "web")
+
+    def mark_seen(self, *node_ids: str) -> None:
+        for node_id in node_ids:
+            if node_id:
+                self.seen_nodes.add(node_id)
+
+    def has_seen(self, node_id: str) -> bool:
+        return node_id in self.seen_nodes
+
+    def mark_header_read(self, doc_key: str) -> None:
+        self.headers_read.add(doc_key)
+        self.docs_read.add(doc_key)
+
+    def has_read_header(self, doc_key: str) -> bool:
+        return doc_key in self.headers_read
+
+    def has_read_document(self, doc_key: str) -> bool:
+        return doc_key in self.docs_read
+
+    def record_body_lines(
+        self,
+        doc_key: str,
+        start_line: int,
+        start_column: int,
+        fragments: Sequence[str],
+        *,
+        is_base: bool = True,
+    ) -> None:
+        """Record 1-based line and column coverage disclosed to the model."""
+        self.docs_read.add(doc_key)
+        cov = self._body_coverage.setdefault(doc_key, {})
+        base_cov = self._base_body_coverage.setdefault(doc_key, {}) if is_base else None
+        for offset, fragment in enumerate(fragments):
+            line_no = start_line + offset
+            col_start = start_column if offset == 0 else 0
+            span = (col_start, col_start + len(fragment))
+            cov[line_no] = _merge_intervals([*cov.get(line_no, ()), span])
+            if base_cov is not None:
+                base_cov[line_no] = _merge_intervals([*base_cov.get(line_no, ()), span])
+
+    def mark_all_read(self, doc_key: str, body: str, *, is_base: bool = False) -> None:
+        """Mark the entire document body and header as read (e.g. newly created or rewritten)."""
+        self.headers_read.add(doc_key)
+        self.docs_read.add(doc_key)
+        cov: dict[int, list[tuple[int, int]]] = {}
+        if body:
+            for line_no, text in enumerate(body.split("\n"), start=1):
+                cov[line_no] = [(0, len(text))]
+        self._body_coverage[doc_key] = cov
+        if is_base:
+            self._base_body_coverage[doc_key] = _copy_coverage(cov)
+
+    def mark_lines_read(self, doc_key: str, body: str, start_line: int, end_line: int) -> None:
+        """Mark an inclusive 1-based line window (e.g. echoed edit snippet) as fully read."""
+        if not body:
+            return
+        lines = body.split("\n")
+        cov = self._body_coverage.setdefault(doc_key, {})
+        for line_no in range(max(1, start_line), min(len(lines), end_line) + 1):
+            cov[line_no] = [(0, len(lines[line_no - 1]))]
+
+    def unread_span(self, doc_key: str, body: str, start_offset: int, end_offset: int) -> tuple[int, int] | None:
+        """Return (first_unread_line, last_unread_line) in [start_offset, end_offset), or None if covered."""
+        if not body or start_offset >= end_offset:
+            return None
+        cov = self._body_coverage.get(doc_key, {})
+        unread: list[int] = []
+        for idx, (line_start, line_end, line_len) in enumerate(_line_offsets(body)):
+            if end_offset <= line_start:
+                break
+            if start_offset >= line_end:
+                continue
+            line_no = idx + 1
+            req_start = max(0, start_offset - line_start)
+            req_end = min(line_len, end_offset - line_start)
+            spans = cov.get(line_no, ())
+            if req_start == req_end:
+                covered = bool(spans)
+            else:
+                covered = any(a <= req_start and b >= req_end for a, b in spans)
+            if not covered:
+                unread.append(line_no)
+        return (unread[0], unread[-1]) if unread else None
+
+    def first_unread_line(self, doc_key: str, body: str) -> int | None:
+        if not body:
+            return None if doc_key in self.docs_read else 1
+        span = self.unread_span(doc_key, body, 0, len(body))
+        return span[0] if span is not None else None
+
+    def has_read_full_document(self, doc_key: str, body: str) -> bool:
+        return self.first_unread_line(doc_key, body) is None
+
+    def shift_after_edit(
+        self,
+        doc_key: str,
+        old_body: str,
+        new_body: str,
+        *,
+        echoed_lines: tuple[int, int] | None = None,
+    ) -> None:
+        """Translate existing read coverage across an edit and mark newly written and echoed lines read."""
+        old_lines = old_body.split("\n") if old_body else []
+        new_lines = new_body.split("\n") if new_body else []
+        old_cov = self._body_coverage.get(doc_key, {})
+        new_cov: dict[int, list[tuple[int, int]]] = {}
+        matcher = difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False)
+        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+            if tag == "equal":
+                for offset in range(i2 - i1):
+                    prev = old_cov.get(i1 + offset + 1)
+                    if prev:
+                        new_cov[j1 + offset + 1] = list(prev)
+            elif tag in ("replace", "insert"):
+                for j in range(j1, j2):
+                    new_cov[j + 1] = [(0, len(new_lines[j]))]
+        self._body_coverage[doc_key] = new_cov
+        if echoed_lines is not None:
+            self.mark_lines_read(doc_key, new_body, echoed_lines[0], echoed_lines[1])
+
+    def restore_base_coverage(self, doc_key: str) -> None:
+        """Restore read coverage to what was read from the base projection after discard_changes."""
+        base = self._base_body_coverage.get(doc_key)
+        if base is not None:
+            self._body_coverage[doc_key] = _copy_coverage(base)
+        else:
+            self._body_coverage.pop(doc_key, None)
+
+    def discard_new_doc(self, doc_key: str) -> None:
+        self._body_coverage.pop(doc_key, None)
+        self._base_body_coverage.pop(doc_key, None)
+        self.headers_read.discard(doc_key)
+        self.docs_read.discard(doc_key)
+        self.seen_nodes.discard(doc_key)
+
+    def snapshot_coverage(self, doc_key: str) -> dict[int, list[tuple[int, int]]]:
+        """Return a detached copy of a document's current read coverage for atomic multi-edit checks."""
+        return _copy_coverage(self._body_coverage.get(doc_key, {}))
+
+    def restore_coverage(self, doc_key: str, saved: dict[int, list[tuple[int, int]]]) -> None:
+        self._body_coverage[doc_key] = saved
