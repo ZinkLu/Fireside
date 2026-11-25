@@ -22,6 +22,19 @@ ENOUGH = "The tool budget is exhausted. Finish this response."
 
 
 @dataclass
+class ToolOutputBudget:
+    """Character limits shared by page builders and the tool host for one request."""
+
+    page_chars: int
+    remaining: int
+
+    @property
+    def page_limit(self) -> int:
+        # Keep enough room for the first exhaustion notice after the last data page.
+        return min(self.page_chars, self.remaining - len(ENOUGH))
+
+
+@dataclass
 class TurnDeps:
     "Dependencies and observations scoped to one turn."
 
@@ -30,6 +43,7 @@ class TurnDeps:
     config: AgentsConfig
     max_tool_calls: int = 4
     tool_calls: list[ToolCallRecord] = field(default_factory=list)
+    output_budget: ToolOutputBudget | None = None
     # The next checkpoint re-raises the failure recorded by the tool host.
     fatal: BaseException | None = None
     private_records: Callable[[], Awaitable[str]] | None = None

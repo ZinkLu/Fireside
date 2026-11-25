@@ -4,6 +4,8 @@ import asyncio
 import threading
 import time
 
+import pytest
+
 from fireside_agents.loop import LoopResult
 from fireside_agents.loops.pydantic_ai import PydanticAiLoop
 from fireside_kernel.context import write_transaction
@@ -11,6 +13,9 @@ from fireside_kernel.errors import ValidationError
 from fireside_server.authoring_replies import ReplyStream
 
 API = "/api/v1"
+
+
+pytestmark = pytest.mark.usefixtures("authoring_strategy")
 
 
 def new_session(client):

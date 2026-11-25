@@ -10,14 +10,14 @@ from typing import Generic, TypeVar
 
 from fireside_kernel.errors import DomainError, ErrorCode
 from fireside_kernel.ids import new_agent_trace_id
-from fireside_llm import CallContext, Gateway, Usage
+from fireside_llm import CallContext, Gateway, Message, Usage
 from pydantic import BaseModel
 
 from fireside_agents.config import AgentsConfig
 from fireside_agents.loop import AgentLoop, LoopCapture, LoopRequest, LoopResult, LoopTool
 from fireside_agents.model import AgentRole, AgentTemplate, AgentTrace, TraceOutcome, default_template
 from fireside_agents.ports import TraceSink
-from fireside_agents.tools import TurnDeps
+from fireside_agents.tools import ToolOutputBudget, TurnDeps
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +67,9 @@ class AgentInstance:
         on_tool_status: Callable[[str], None] | None = None,
         max_tokens: int | None = None,
         history_json: str | None = None,
+        history: tuple[Message, ...] = (),
+        output_budget: ToolOutputBudget | None = None,
+        trace_context: dict[str, str | int] | None = None,
         previous_model: str | None = None,
         compact: bool = False,
         private_records: Callable[[], Awaitable[str]] | None = None,
@@ -83,6 +86,7 @@ class AgentInstance:
             ctx=ctx,
             config=self.config,
             max_tool_calls=max_tool_calls,
+            output_budget=output_budget,
             private_records=private_records,
             completion_check=completion_check,
         )
@@ -99,6 +103,7 @@ class AgentInstance:
             max_tool_calls=max_tool_calls,
             max_tokens=max_tokens,
             history_json=history_json,
+            history=history,
             previous_model=previous_model,
             compact=compact,
             on_output=on_output,
@@ -132,6 +137,8 @@ class AgentInstance:
                 messages_json=observed.messages_json,
                 error=error,
             )
+            if trace_context is not None:
+                trace = replace(trace, output={**(trace.output or {}), "_context": trace_context})
             await self._record(trace)
         if output is None:  # pragma: no cover - failure is raised above
             raise RuntimeError(f"agent {self.role} finished without output")

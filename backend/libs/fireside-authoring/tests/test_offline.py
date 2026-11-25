@@ -39,7 +39,7 @@ def test_ask_lists_sources_and_proposes_nothing():
 
 
 def test_target_entity_keeps_its_body():
-    prose = "The original text refers to [[Harbor]]."
+    prose = "    Indented code\n\nThe original text refers to [[Harbor]]."
     source = Citation(kind="entity", id="ent_1", label="Lighthouse", excerpt="Type: text\nBody:\n" + prose)
     out = AuthoringOutput.model_validate_json(
         respond(_messages(mode="edit", prompt="Expand this.", entity_id="ent_1", sources=(source,)), 3)

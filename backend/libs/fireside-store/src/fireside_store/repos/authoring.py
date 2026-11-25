@@ -97,6 +97,30 @@ class SqlAuthoringProposalRepository(BaseEntityRepository[AuthoringProposalEntit
         )
         return tuple(row.to_domain() for row in rows.scalars())
 
+    async def read_history(
+        self, world_id: WorldId, module_id: ModuleId | None, session_id: AuthoringSessionId | None
+    ) -> tuple[tuple[Proposal, ...], frozenset[AuthoringProposalId]]:
+        t = AuthoringProposalEntity
+        scope = select(t.id, t.status).where(t.world_id == world_id, t.module_id == module_id)
+        if session_id is not None:
+            scope = scope.where(t.session_id == session_id)
+        index = (await self._execute(scope.order_by(t.id))).all()
+        # A terminal proposal is immutable. Only recent summaries and proposals that can still change
+        # need their operations materialized at submission. Older terminal diffs can be loaded on demand.
+        recent = {key for key, _ in index[-5:]}
+        captured_ids = [key for key, status in index if key in recent or status == "pending"]
+        archived = frozenset(key for key, status in index if key not in recent and status != "pending")
+        captured: list[Proposal] = []
+        for start in range(0, len(captured_ids), 500):
+            rows = await self._execute(
+                select(t)
+                .where(t.id.in_(captured_ids[start : start + 500]))
+                .order_by(t.id)
+                .execution_options(populate_existing=True)
+            )
+            captured.extend(row.to_domain() for row in rows.scalars())
+        return tuple(captured), archived
+
     async def add(self, proposal: Proposal) -> None:
         await self._add_entity(AuthoringProposalEntity.from_domain(proposal))
 

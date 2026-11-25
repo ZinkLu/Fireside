@@ -9,7 +9,7 @@ from dataclasses import replace
 from typing import Any, cast, override
 
 from fireside_llm import Gateway
-from fireside_llm._pai import Metering, ensure_outside_write_transaction
+from fireside_llm._pai import Metering, ensure_outside_write_transaction, native_history
 from fireside_llm.models.tokens import estimate_tokens
 from fireside_llm.streaming import forward_output
 from pydantic import BaseModel
@@ -279,6 +279,7 @@ class PydanticAiLoop:
                     history = (
                         ModelMessagesTypeAdapter.validate_json(request.history_json) if request.history_json else []
                     )
+                    history.extend(native_history(request.history))
                     if request.previous_model and request.previous_model != m.spec.id:
                         history = _portable(history)
                     if history and request.compact:
