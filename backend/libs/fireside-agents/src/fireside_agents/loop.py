@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeAlias, TypeVar
 
-from fireside_llm import CallContext, Usage
+from fireside_llm import CallContext, Message, Usage
 from pydantic import BaseModel
 
 from fireside_agents.model import HarnessSettings, LoopName
@@ -47,6 +47,7 @@ class LoopRequest(Generic[OutT]):
     deps: TurnDeps
     max_tool_calls: int
     history_json: str | None = None
+    history: tuple[Message, ...] = ()
     previous_model: str | None = None
     compact: bool = False
     max_tokens: int | None = None

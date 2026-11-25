@@ -84,3 +84,9 @@ def realtime(client):
 def connect_realtime():
     """Open an authenticated websocket against any test client."""
     return open_realtime
+
+
+@pytest.fixture(params=("static", "progressive"))
+def authoring_strategy(client, request):
+    client.container.config.authoring.context_strategy = request.param
+    return request.param

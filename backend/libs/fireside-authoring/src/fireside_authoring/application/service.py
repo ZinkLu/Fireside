@@ -6,12 +6,12 @@ import asyncio
 import hashlib
 import json
 import logging
-import re
 from collections.abc import Callable
 from dataclasses import asdict, replace
 from typing import TYPE_CHECKING
 
 from fireside_agents.host import AgentHost
+from fireside_agents.tools import ToolOutputBudget
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
@@ -25,17 +25,16 @@ from fireside_kernel.ids import (
     new_authoring_proposal_id,
     new_authoring_session_id,
 )
-from fireside_llm import CallContext, Message
-from fireside_world.domain.model import Entity
+from fireside_llm import CallContext
 from fireside_world.domain.modules import Module
 from fireside_world.domain.ports import EntityRepository, ModuleRepository
-from pydantic import TypeAdapter
 
+from fireside_authoring.application.context import progressive_context, static_context
 from fireside_authoring.application.prompts import ENTRY_PROMPT, FRAMEWORK_PROMPT, system_prompt
 from fireside_authoring.application.tools import AuthoringTools
+from fireside_authoring.application.workspace import ReadLedger, WorkspaceView
 from fireside_authoring.config import AuthoringConfig
 from fireside_authoring.domain.model import (
-    EXCERPT_TRUNCATED,
     AuthoringMessage,
     AuthoringMode,
     AuthoringOutput,
@@ -44,7 +43,6 @@ from fireside_authoring.domain.model import (
     BeforeState,
     Citation,
     DraftOperation,
-    GenerationRequest,
     MessageResult,
     Operation,
     PreparedReply,
@@ -68,96 +66,10 @@ logger = logging.getLogger(__name__)
 
 # Authoring role in the template registry.
 TEMPLATE_ROLE = "authoring_assistant"
-_MAX_TOOL_CALLS = 12
 
 
 def _conflict(message: str) -> PreconditionFailed:
     return PreconditionFailed(ErrorCode.E_AUTHORING_CONFLICT, message)
-
-
-def _entity_excerpt(entity: Entity) -> str:
-    metadata = {
-        "type": entity.doc_type,
-        "aliases": entity.aliases,
-        "summary": entity.summary,
-        "attributes": entity.attributes,
-    }
-    return json.dumps(metadata, ensure_ascii=False, sort_keys=True) + "\nBody:\n" + entity.body_markdown
-
-
-def _citations(snapshot: Snapshot) -> tuple[Citation, ...]:
-    return tuple(
-        Citation(kind="entity", id=entity.id, label=entity.name, excerpt=_entity_excerpt(entity))
-        for entity in snapshot.entities
-    )
-
-
-def _head(snapshot: Snapshot, limit: int) -> Citation:
-    return Citation(
-        kind="module" if snapshot.module else "world",
-        id=snapshot.module.id if snapshot.module else snapshot.world.id,
-        label=snapshot.name,
-        excerpt=snapshot.description[:limit],
-    )
-
-
-def _fit_file_tree(request: GenerationRequest, limit: int) -> GenerationRequest:
-    """Keep the full directory when it fits, then prefer folders and the selected file."""
-    if not request.file_tree or len(request.model_dump_json(exclude_defaults=True)) <= limit:
-        return request
-    outline = tuple(node for node in request.file_tree if node.kind == "folder" or node.id == request.target.entity_id)
-    request = request.model_copy(update={"file_tree": outline, "file_tree_truncated": True})
-    if len(request.model_dump_json(exclude_defaults=True)) > limit:
-        request = request.model_copy(update={"file_tree": ()})
-    return request
-
-
-def _fit_citation(citation: Citation, budget: int) -> Citation | None:
-    overhead = len(citation.model_copy(update={"excerpt": ""}).model_dump_json())
-    limit = min(12000, budget - overhead)
-    while limit >= 0:
-        excerpt = citation.excerpt
-        if len(excerpt) > limit:
-            if limit <= len(EXCERPT_TRUNCATED):
-                return None
-            excerpt = excerpt[: limit - len(EXCERPT_TRUNCATED)] + EXCERPT_TRUNCATED
-        clipped = citation.model_copy(update={"excerpt": excerpt})
-        if len(clipped.model_dump_json()) <= budget:
-            return clipped
-        # JSON escaping can make the excerpt longer on the wire.
-        limit = len(excerpt) // 2
-    return None
-
-
-def _context(
-    snapshot: Snapshot,
-    request: GenerationRequest,
-    documents: tuple[Citation, ...],
-    sources: tuple[Citation, ...],
-    budget: int,
-) -> tuple[Citation, ...]:
-    """Prioritize the selected document. Other sources remain available through paged tools."""
-    query = request.prompt + request.target.selected_text
-    entity_id = request.target.entity_id
-    tokens = set(re.findall(r"[\w]+", query.lower()))
-    tokens.update(query[i : i + 2] for i in range(max(0, len(query) - 1)) if query[i : i + 2].strip())
-
-    def relevance(citation: Citation) -> int:
-        text = (citation.label + citation.excerpt).lower()
-        return sum(token in text for token in tokens)
-
-    head = _head(snapshot, max(0, min(12000, budget // 4)))
-    selected = (c for c in documents if c.id == entity_id)
-    others = sorted((c for c in documents if c.id != entity_id), key=relevance, reverse=True)
-    result: list[Citation] = []
-    for citation in (head, *selected, *sources, *others):
-        if citation in request.sources:
-            # The full edit target was budgeted before the directory, history and excerpts.
-            result.append(citation)
-        elif clipped := _fit_citation(citation, budget - 40):
-            result.append(clipped)
-            budget -= len(clipped.model_dump_json()) + 40
-    return tuple(result)
 
 
 def _validate(snapshot: Snapshot, operations: tuple[Operation, ...]) -> None:
@@ -339,65 +251,83 @@ class AuthoringService(BaseService):
         target: AuthoringTarget,
         sources: tuple[Citation, ...],
         history: tuple[AuthoringMessage, ...] = (),
-        proposals: tuple[Proposal, ...] = (),
+        proposals: tuple[Proposal, ...] | None = None,
         on_output: Callable[[str], None] | None = None,
         on_status: Callable[[str], None] | None = None,
     ) -> tuple[AuthoringOutput, tuple[Citation, ...]]:
         purpose = "authoring_chat" if mode == "ask" else "authoring_generate"
         instance = await self.agent_host.instance(TEMPLATE_ROLE, purpose)
-        system = system_prompt(instance.loop.tool_names, module=snapshot.module is not None)
+        ctx = CallContext(world_id=target.world_id)
+        strategy: str = self.config.context_strategy
+        if strategy == "progressive":
+            model = self.agent_host.context_model(instance.template, purpose, ctx)
+            ctx = replace(ctx, model_override=model.id)
+            if not instance.gateway.supports_tools(model):
+                strategy = "static(fallback)"
+        progressive = strategy == "progressive"
+        system = system_prompt(
+            instance.loop.tool_names,
+            module=snapshot.module is not None,
+            progressive=progressive,
+            tools_available=strategy != "static(fallback)",
+        )
         schema = await self.entity_service.document_schema(snapshot.world.id)
-        documents = _citations(snapshot)
-        request = GenerationRequest(
-            target=target,
-            mode=mode,
-            prompt=prompt,
-            sources=tuple(c for c in documents if c.id == target.entity_id) if mode == "edit" else (),
-            document_types={spec.key: tuple(prop.key for prop in spec.properties) for spec in schema.doc_types},
-            file_tree=snapshot.world.file_tree,
+        if proposals is None and progressive:
+            recent = await self.authoring_proposals.by_world(target.world_id, limit=5)
+            proposals = tuple(p for p in reversed(recent) if p.module_id == target.module_id)
+        view = WorkspaceView(snapshot, proposals or ())
+        ledger = ReadLedger()
+        if progressive:
+            context = progressive_context(
+                view, ledger, target, prompt, mode, sources, history[-self.config.max_history_messages :], schema
+            )
+        else:
+            prompt_limit = self.config.max_context_chars - len(instance.template.instructions(system)) - 2000
+            context = static_context(
+                snapshot,
+                ledger,
+                target,
+                prompt,
+                mode,
+                sources,
+                history,
+                proposals or (),
+                schema,
+                prompt_limit,
+                self.config.max_history_messages,
+            )
+        budget = ToolOutputBudget(
+            page_chars=min(self.config.tool_page_chars, instance.template.harness.spill_over_chars - 1),
+            remaining=self.config.tool_output_chars,
         )
-        prompt_limit = self.config.max_context_chars - len(instance.template.instructions(system)) - 2000
-        # Leave room for sources and recent turns when choosing how much of the directory to send.
-        request = _fit_file_tree(request, prompt_limit - 1000)
-        budget = prompt_limit - len(request.model_dump_json(exclude_defaults=True))
-        if budget < 0:
-            if request.sources:
-                raise ValidationError("The document exceeds the available authoring context")
-            raise ValidationError("The request exceeds the authoring context budget")
-        history_messages: list[Message] = []
-        history_budget = budget // 4
-        for item in reversed(history[-self.config.max_history_messages :]):
-            message = Message(role=item.role, content=item.content[:8000])
-            size = len(json.dumps(asdict(message), ensure_ascii=False))
-            if size > history_budget:
-                break
-            history_messages.insert(0, message)
-            history_budget -= size
-        state = TypeAdapter(tuple[Proposal, ...]).dump_json(proposals[-5:]).decode() if proposals else ""
-        state = state[: budget // 4]
-        request = request.model_copy(update={"history": tuple(history_messages), "proposal_history": state})
-        citations = _context(
-            snapshot, request, documents, sources, prompt_limit - len(request.model_dump_json(exclude_defaults=True))
-        )
-        request = request.model_copy(update={"sources": citations})
+        tools = AuthoringTools(view=view, ledger=ledger, budget=budget)
         logger.info(
-            "authoring generate world=%s mode=%s sources=%d model=%s",
+            "authoring generate world=%s mode=%s context_strategy=%s brief_chars=%d",
             snapshot.world.id,
             mode,
-            len(citations),
-            instance.template.model or "default",
+            strategy,
+            len(context.prompt),
         )
-        tools = AuthoringTools(sources=documents)
         if on_status is not None:
             on_status("Generating reply")
-        async with asyncio.timeout(self.config.timeout_s):
+        progressive_edit = progressive and mode == "edit"
+        async with asyncio.timeout(
+            self.config.progressive_edit_timeout_s if progressive_edit else self.config.timeout_s
+        ):
             run = await instance.run(
-                prompt=request.model_dump_json(exclude_defaults=True),
+                prompt=context.prompt,
+                history=context.history,
+                trace_context={
+                    "context_strategy": strategy,
+                    "brief_chars": len(context.prompt),
+                    "history_chars": sum(len(m.content) for m in context.history),
+                },
+                output_budget=budget,
                 instructions=system,
                 output_type=AuthoringOutput,
-                ctx=CallContext(world_id=target.world_id),
-                tools=tools.library(),
-                max_tool_calls=_MAX_TOOL_CALLS,
+                ctx=ctx,
+                tools=tools.library(legacy=not progressive) if strategy != "static(fallback)" else (),
+                max_tool_calls=40 if progressive_edit else 12,
                 max_tokens=self.config.max_output_tokens,
                 on_output=on_output,
                 on_tool_status=on_status,
@@ -405,13 +335,9 @@ class AuthoringService(BaseService):
         result = run.output
         if mode == "ask":
             result = result.model_copy(update={"operations": ()})
-        # Authorize citations only for sources supplied by the server or read through a tool.
-        available = {(c.id, c.excerpt): c for c in (*citations, *tools.seen)}
-        allowed = set(result.citation_ids)
-        used = tuple(c for c in available.values() if c.id in allowed or c.kind == "web")
-        if allowed - {c.id for c in available.values()}:
+        if set(result.citation_ids) - ledger.entries.keys():
             logger.warning("authoring ignored unknown model citations world=%s", snapshot.world.id)
-        return result, used
+        return result, ledger.citations(result.citation_ids)
 
     @staticmethod
     def _target(snapshot: Snapshot, entity_id: EntityId | None, selected_text: str) -> AuthoringTarget:
@@ -472,7 +398,11 @@ class AuthoringService(BaseService):
         sources = await self._sources(web_search=web_search, search_query=search_query)
         default_prompt = FRAMEWORK_PROMPT if entity_id is None and not selected_text else ENTRY_PROMPT
         output, citations = await self._generate(
-            snapshot, prompt=prompt.strip() or default_prompt, mode="edit", target=target, sources=sources
+            snapshot,
+            prompt=prompt.strip() or default_prompt,
+            mode="edit",
+            target=target,
+            sources=sources,
         )
         if not output.operations:
             raise ValidationError("No applicable edits were proposed. Revise the request and retry.")

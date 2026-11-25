@@ -170,13 +170,18 @@ def split_messages(messages: Sequence[Message]) -> tuple[str | None, str | None,
     if rest and rest[-1].role == "user":
         prompt = rest[-1].content
         rest = rest[:-1]
+    return ("\n\n".join(system) or None), prompt, native_history(rest)
+
+
+def native_history(messages: Sequence[Message]) -> list[ModelMessage]:
+    """Project prior conversation turns into their native model roles."""
     history: list[ModelMessage] = []
-    for m in rest:
+    for m in messages:
         if m.role == "assistant":
             history.append(ModelResponse(parts=[TextPart(content=m.content)]))
         else:
             history.append(ModelRequest(parts=[UserPromptPart(content=m.content)]))
-    return ("\n\n".join(system) or None), prompt, history
+    return history
 
 
 def response_text(resp: ModelResponse) -> str:
@@ -208,10 +213,6 @@ def output_spec[T: BaseModel](schema: type[T] | None, spec: ModelSpec) -> Output
     if "tools" in caps:
         return ToolOutput(schema)
     return PromptedOutput(schema)
-
-
-def supports_tools(spec: ModelSpec) -> bool:
-    return "tools" in spec.capabilities
 
 
 def classify(exc: BaseException, provider: str) -> ProviderFailure | None:
@@ -317,7 +318,7 @@ class Metering:
 
     @property
     def supports_tools(self) -> bool:
-        return self.model.system == "deepseek" or supports_tools(self.spec)
+        return self.gateway.supports_tools(self.spec)
 
     def before_request(self, messages: list[ModelMessage], params: ModelRequestParameters) -> None:
         cancel = self.ctx.cancel_check
@@ -914,5 +915,4 @@ __all__ = [
     "metered",
     "output_spec",
     "split_messages",
-    "supports_tools",
 ]

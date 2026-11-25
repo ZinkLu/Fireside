@@ -76,6 +76,7 @@ class ToolCallRecord:
     name: str
     args: dict[str, Any] = field(default_factory=dict)
     result_preview: str = ""
+    result_chars: int = 0
     ms: int = 0
     error: str | None = None
 
@@ -84,6 +85,7 @@ class ToolCallRecord:
             "name": self.name,
             "args": self.args,
             "result_preview": self.result_preview,
+            "result_chars": self.result_chars,
             "ms": self.ms,
             "error": self.error,
         }

@@ -7,7 +7,7 @@ import inspect
 import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from fireside_kernel.errors import DomainError, ErrorCode
@@ -84,27 +84,44 @@ class ToolHost:
         "Build a tool host for this request."
         return cls(request.tools, request.deps, on_status=request.on_tool_status)
 
+    def _reply(self, text: str, record: ToolCallRecord, *, is_error: bool = False) -> ToolReply:
+        budget = self.deps.output_budget
+        if budget is not None:
+            if record.error is not None:
+                text = text[: min(budget.page_chars, budget.remaining)]
+            elif len(text) > budget.page_limit:
+                # A successful read has already recorded evidence. Never silently truncate that evidence.
+                raise RuntimeError(f"Tool {record.name} exceeded its page budget")
+            budget.remaining -= len(text)
+        self.deps.tool_calls.append(
+            replace(
+                record,
+                result_chars=len(text),
+                result_preview="" if is_error else _preview(text, self.deps.config.tool_result_preview_chars),
+            )
+        )
+        return ToolReply(text, is_error=is_error)
+
     async def call(self, name: str, arguments: Mapping[str, object]) -> ToolReply:
         "Validate the arguments, run the tool and record its outcome."
         deps = self.deps
         deps.check_cancel()
+        if deps.output_budget and deps.output_budget.page_limit < 400:
+            return self._reply(ENOUGH, ToolCallRecord(name=name, args=dict(arguments), error="limit"))
         tool = self._by_name.get(name)
         if tool is None:  # 2
             text = f"Unknown tool: {name}"
             logger.warning("tool host: unknown tool %s seat=%s", name, deps.ctx.seat_id)
-            deps.tool_calls.append(ToolCallRecord(name=name, args=dict(arguments), error=text))
-            return ToolReply(text, is_error=True)
+            return self._reply(text, ToolCallRecord(name=name, args=dict(arguments), error=text), is_error=True)
         try:  # 3
             validated = self._validators[name].model_validate(dict(arguments)).model_dump()
         except PydanticValidationError as exc:
             text = _invalid_arguments(name, exc)
             logger.info("tool %s rejected bad arguments seat=%s: %s", name, deps.ctx.seat_id, text)
-            deps.tool_calls.append(ToolCallRecord(name=name, args=dict(arguments), error=text))
-            return ToolReply(text, is_error=True)
+            return self._reply(text, ToolCallRecord(name=name, args=dict(arguments), error=text), is_error=True)
         if not tool.terminal and len(deps.tool_calls) >= deps.max_tool_calls:  # 4
             logger.info("tool %s skipped: per-turn limit %d reached", name, deps.max_tool_calls)
-            deps.tool_calls.append(ToolCallRecord(name=name, args=validated, result_preview=ENOUGH, error="limit"))
-            return ToolReply(ENOUGH, is_error=False)
+            return self._reply(ENOUGH, ToolCallRecord(name=name, args=validated, error="limit"))
         if tool.status is not None and self.on_status is not None:  # 5
             self.on_status(tool.status)
         t0 = time.monotonic()  # 6
@@ -112,24 +129,18 @@ class ToolHost:
             result = await asyncio.wait_for(tool.func(deps, **validated), timeout=deps.config.tool_timeout_s)
         except BaseException as exc:  # noqa: BLE001 - propagate fatal errors and cancellation
             ms = int((time.monotonic() - t0) * 1000)  # 7
-            deps.tool_calls.append(
-                ToolCallRecord(name=name, args=validated, ms=ms, error=f"{type(exc).__name__}: {exc}")
-            )
+            record = ToolCallRecord(name=name, args=validated, ms=ms, error=f"{type(exc).__name__}: {exc}")
             if isinstance(exc, DomainError) and exc.code in _TO_MODEL:
                 logger.info("tool %s rejected seat=%s: %s", name, deps.ctx.seat_id, exc.message)
-                return ToolReply(exc.message, is_error=True)
+                return self._reply(exc.message, record, is_error=True)
+            deps.tool_calls.append(record)
             logger.warning("tool %s aborts this run seat=%s: %s", name, deps.ctx.seat_id, exc)
             deps.fatal = exc  # 8
             raise
         ms = int((time.monotonic() - t0) * 1000)  # 7
         text = "\n".join(result) if isinstance(result, list) else result
-        deps.tool_calls.append(
-            ToolCallRecord(
-                name=name, args=validated, ms=ms, result_preview=_preview(text, deps.config.tool_result_preview_chars)
-            )
-        )
         logger.debug("tool %s ok seat=%s ms=%d", name, deps.ctx.seat_id, ms)
-        return ToolReply(text, is_error=False)  # 8
+        return self._reply(text, ToolCallRecord(name=name, args=validated, ms=ms))
 
 
 __all__ = ["ToolHost", "ToolReply"]

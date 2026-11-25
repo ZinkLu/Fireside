@@ -11,6 +11,7 @@ from collections.abc import AsyncIterable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 from typing import Any, TypeVar
+from urllib.parse import urlparse
 
 import httpx
 from fireside_kernel.clock import Clock, iso
@@ -188,6 +189,15 @@ class Gateway:
 
     def resolve_model(self, purpose: Purpose | str, ctx: CallContext) -> ModelSpec:
         return self.router.resolve(purpose, ctx)
+
+    def supports_tools(self, spec: ModelSpec) -> bool:
+        """Match the tool capability of the selected provider before constructing a prompt."""
+        if "tools" in spec.capabilities:
+            return True
+        return any(
+            compatible_provider_name(ep.name) == spec.provider and urlparse(ep.base_url).hostname == "api.deepseek.com"
+            for ep in self.config.providers.compatible
+        )
 
     def estimate_tokens(self, text: str, model_id: str | None = None) -> int:
         return estimate_tokens(text, model_id)

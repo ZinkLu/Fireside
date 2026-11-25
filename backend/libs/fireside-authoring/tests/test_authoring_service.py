@@ -1,5 +1,6 @@
 """Authoring service tests for search, templates, proposals and conditional updates."""
 
+import json
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -65,7 +66,11 @@ async def ctx(tmp_path):
     env.container.bind_instance(
         AgentHost,
         AgentHost(
-            SimpleNamespace(clock=env.clock),
+            SimpleNamespace(
+                clock=env.clock,
+                resolve_model=lambda purpose, ctx: SimpleNamespace(id="test:default"),
+                supports_tools=lambda spec: True,
+            ),
             loop=gateway,
             templates=await env.load(RepoTemplateSource),
             traces=await env.load(RepoTraceSink),
@@ -80,8 +85,10 @@ async def ctx(tmp_path):
         await env.db.dispose()
 
 
-async def test_web_search_goes_through_the_injected_port_and_needs_an_explicit_query(ctx):
+@pytest.mark.parametrize("strategy", ["static", "progressive"])
+async def test_web_search_goes_through_the_injected_port_and_needs_an_explicit_query(ctx, strategy):
     env, s, gateway, search, svc = ctx
+    svc.config.context_strategy = strategy
     with pytest.raises(DomainError):
         await svc.generate(s.world_id, prompt="Add a lighthouse.", web_search=True, search_query="  ")
     assert search.queries == [] and gateway.calls == []
@@ -89,9 +96,12 @@ async def test_web_search_goes_through_the_injected_port_and_needs_an_explicit_q
         s.world_id, prompt="Add a lighthouse.", web_search=True, search_query="lighthouse history"
     )
     assert search.queries == ["lighthouse history"]
-    request = GenerationRequest.model_validate_json(gateway.calls[0][1][-1].content)
-    assert any(c.id == "web_1" for c in request.sources)
+    payload = json.loads(gateway.calls[0][1][-1].content)
+    sources = payload["web_results"] if strategy == "progressive" else payload["sources"]
+    assert any(c["id"] == "web_1" for c in sources)
     assert any(c.kind == "web" for c in proposal.citations)
+    await svc.generate(s.world_id, prompt="Search the web for lighthouse records.")
+    assert search.queries == ["lighthouse history"]
     assert svc.capabilities().provider == "fake"
 
 
@@ -165,12 +175,17 @@ async def test_prepare_reply_forwards_status_callback_to_the_loop_request(ctx):
     assert loop.request.on_tool_status is not None
     assert statuses == ["Reading workspace", "Generating reply"]
     assert {t.name: t.status for t in loop.request.tools} == {
+        "list_folder": "Finding documents",
+        "find_documents": "Finding documents",
+        "search_text": "Finding documents",
+        "read_document": "Reading document",
+        "get_proposal": "Reading proposal",
         "search_wiki": "Finding documents",
         "read_wiki": "Reading document",
     }
 
 
-async def test_paged_tool_citations_keep_all_read_excerpts(ctx):
+async def test_paged_tool_citations_keep_one_short_excerpt_per_document(ctx):
     env, s, loop, _, svc = ctx
     from fireside_world.application import EntityService
 
@@ -195,8 +210,8 @@ async def test_paged_tool_citations_keep_all_read_excerpts(ctx):
     async with transaction_scope():
         session = await svc.create_session(s.world_id)
     result = await svc.prepare_reply(session.id, content="Read the entire chronicle.", mode="ask")
-    assert any("Beginning" in c.excerpt for c in result.citations)
-    assert any("End" in c.excerpt for c in result.citations)
+    [citation] = result.citations
+    assert citation.id == large.id and citation.excerpt == large.body_markdown[:200]
 
 
 async def test_body_target_over_context_capacity_is_rejected_before_model_call(ctx):
