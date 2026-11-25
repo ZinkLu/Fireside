@@ -35,8 +35,11 @@ export interface ModuleThemeColors {
   readonly stageMuted?: string;
 }
 
+/** One JSON value inside a creator's theme extension payload. */
+export type ModuleThemeValue = string | number | boolean | null | undefined | ModuleThemeValue[] | { readonly [key: string]: ModuleThemeValue };
+
 /** Reserved creator extensions for fonts, paper textures, and component slots. */
-export type ModuleThemeExtensions = Readonly<Record<string, unknown>>;
+export type ModuleThemeExtensions = Readonly<Record<string, ModuleThemeValue>>;
 
 /** Serializable theme data bound to a module or game. */
 export interface ModuleThemeSpec {
@@ -447,7 +450,7 @@ export function moduleThemeVariables(theme: ModuleThemeSpec): ThemeVariables {
   for (const [field, cssVar] of COLOR_VAR_MAP) {
     const value = theme.colors[field];
 
-    if (typeof value === "string" && isValidHex(value)) {
+    if (value !== undefined && isValidHex(value)) {
       vars[cssVar] = value;
     }
   }
@@ -509,6 +512,8 @@ export function applyVariables(element: HTMLElement, variables: ThemeVariables):
         const layerVars = current.layers[i].variables;
 
         if (key in layerVars) {
+          // SAFETY: `original` keys are recorded from Object.entries(variables) where
+          // variables is ThemeVariables, so every key is a `--`-prefixed custom property name.
           nextValue = layerVars[key as `--${string}`];
           break;
         }

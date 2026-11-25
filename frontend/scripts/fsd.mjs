@@ -22,7 +22,7 @@ export const fsd = {
         function check(node) {
           const path = node.source?.value;
 
-          if (typeof path !== "string" || !path.startsWith(".")) return;
+          if (!path || !path.startsWith(".")) return;
           const to = location(resolve(dirname(context.filename), path));
 
           if (to.rank > current.rank) context.report({node, messageId:"direction"});

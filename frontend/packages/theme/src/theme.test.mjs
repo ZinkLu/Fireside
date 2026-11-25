@@ -133,6 +133,6 @@ test("only the dark palette ships", () => {
   assert.deepEqual(tokens.color.themes.map(({ id }) => id), ["night"]);
 
   for (const token of [...tokens.color.tokens, ...tokens.shadow.tokens]) {
-    if (typeof token.value === "object") assert.deepEqual(Object.keys(token.value), ["night"], token.name);
+    if (token.value instanceof Object) assert.deepEqual(Object.keys(token.value), ["night"], token.name);
   }
 });

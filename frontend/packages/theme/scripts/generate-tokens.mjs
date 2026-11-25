@@ -13,7 +13,7 @@ export async function renderTokens() {
 
   const root = [
     `  color-scheme: dark;`,
-    ...themed.map((token) => line(token.name, typeof token.value === "string" ? token.value : token.value.night)),
+    ...themed.map((token) => line(token.name, token.value.night ?? token.value)),
     ...plain.map((token) => line(token.name, token.value)),
     ...Object.entries(tokens.type.families).map(([name, value]) => line(`font-${name}`, value)),
     ...tokens.type.groups.flatMap(({ family, styles }) => styles.map((style) =>
