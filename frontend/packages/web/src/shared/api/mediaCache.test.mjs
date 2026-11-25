@@ -5,9 +5,11 @@ import { createMediaCache } from "./mediaCache.ts";
 test("simultaneous previews share a download and retain active URLs", async () => {
   const cache = createMediaCache(1), blob = new Blob(["image"]); let calls = 0;
 
-  const fetcher = async () => { calls++;
+  const fetcher = async () => {
+    calls++;
 
- return blob; };
+    return blob;
+  };
 
   const a = cache.acquire("seat-a:media", fetcher), b = cache.acquire("seat-a:media", fetcher);
   assert.equal(await a.promise, await b.promise); assert.equal(calls, 1);
@@ -17,11 +19,16 @@ test("simultaneous previews share a download and retain active URLs", async () =
 test("LRU bounds idle resources, and a new identity has separate bytes", async () => {
   const cache = createMediaCache(2, 8); let calls = 0;
 
-  for (const key of ["owner:x", "seat:x", "seat:y"]) { const lease = cache.acquire(key, async () => { calls++;
+  for (const key of ["owner:x", "seat:x", "seat:y"]) {
+    const lease = cache.acquire(key, async () => {
+      calls++;
 
- return new Blob(["1234"]); });
+      return new Blob(["1234"]);
+    });
 
- await lease.promise; lease.release(); }
+    await lease.promise;
+    lease.release();
+  }
 
   assert.equal(calls, 3); assert.equal(cache.size(), 2); cache.clear(); assert.equal(cache.size(), 0);
 });

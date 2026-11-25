@@ -81,9 +81,11 @@ export function saveOwnerPassphrase(value: string) {
 }
 
 export function useOwnerPassphrase() {
-  return useSyncExternalStore((listener) => { ownerListeners.add(listener);
+  return useSyncExternalStore((listener) => {
+    ownerListeners.add(listener);
 
- return () => { ownerListeners.delete(listener); }; }, readOwnerPassphrase);
+    return () => { ownerListeners.delete(listener); };
+  }, readOwnerPassphrase);
 }
 
 export function clientForView(guest = readGuestSession()): FiresideClient {

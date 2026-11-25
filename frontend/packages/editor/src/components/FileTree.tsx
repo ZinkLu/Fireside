@@ -202,9 +202,11 @@ export function FileTree({
     if (!dragId || !onMove) return;
     event.stopPropagation();
 
-    if (inside(row.node.id, dragId)) { setDrop(null);
+    if (inside(row.node.id, dragId)) {
+      setDrop(null);
 
- return; }
+      return;
+    }
 
     event.preventDefault();
     const box = event.currentTarget.getBoundingClientRect();

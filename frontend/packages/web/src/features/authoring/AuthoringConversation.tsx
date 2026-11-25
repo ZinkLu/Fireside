@@ -141,9 +141,11 @@ export function AuthoringConversation({ withEngine = true }: { withEngine?: bool
 
   return <div className="authoring-conversation">
     {withEngine ? <AuthoringEngine /> : null}
-    <div ref={messages} className="authoring-messages" role="log" aria-label="创作助手会话" aria-live="polite" aria-busy={workspace.sendingHere} onScroll={() => { const node = messages.current;
+    <div ref={messages} className="authoring-messages" role="log" aria-label="创作助手会话" aria-live="polite" aria-busy={workspace.sendingHere} onScroll={() => {
+      const node = messages.current;
 
- if (node) { stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 60; setShowLatest(!stickToBottom.current); } }}>
+      if (node) { stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 60; setShowLatest(!stickToBottom.current); }
+    }}>
       {!hasTarget ? <p className="authoring-hint">正在读取当前工作区…</p> : workspace.sessionMismatch ? <Banner tone="danger">这段会话不属于当前工作区。请重新选择或新建会话。</Banner> : target.sessionId ? <QueryState q={detail} loading="正在读取会话…">{(data) => data.messages.map((message) => {
         if (message.id === savedReply?.id) return null;
         const proposal = data.proposals.find((item) => item.id === message.proposal_id);
@@ -157,9 +159,12 @@ export function AuthoringConversation({ withEngine = true }: { withEngine?: bool
         {savedReply ? attachments(savedReply, savedProposal) : <div className={`authoring-stream-status${workspace.sendError ? " is-error" : ""}`} role="status">{workspace.sendingHere ? <span className="authoring-stream-dots" aria-hidden="true"><i /><i /><i /></span> : null}{workspace.sendError ? "回复中断，已收到的内容保留在这里" : workspace.streamingStatus || "正在查阅资料…"}</div>}
       </article> : null}
     </div>
-    {showLatest ? <div className="authoring-latest-row"><Button className="authoring-latest" onClick={() => { stickToBottom.current = true;
+    {showLatest ? <div className="authoring-latest-row"><Button className="authoring-latest" onClick={() => {
+      stickToBottom.current = true;
 
- if (messages.current) messages.current.scrollTop = messages.current.scrollHeight; setShowLatest(false); }}>查看最新回复<Icon name="arrow" size={13} /></Button></div> : null}
+      if (messages.current) messages.current.scrollTop = messages.current.scrollHeight;
+      setShowLatest(false);
+    }}>查看最新回复<Icon name="arrow" size={13} /></Button></div> : null}
     <form className="authoring-composer" onSubmit={(event) => { event.preventDefault(); workspace.submit(); }}>
       <div className="authoring-composer-fields">
         {draft.selectedText ? <div className="authoring-selection-context"><span>所选文字：{draft.selectedText}</span><Button aria-label="移除选中文字" disabled={workspace.busy} onClick={() => { workspace.updateDraft({ selectedText: undefined, entityId: undefined }); }}><Icon name="close" size={16} /></Button></div> : null}

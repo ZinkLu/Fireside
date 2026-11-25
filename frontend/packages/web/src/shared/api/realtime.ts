@@ -32,9 +32,11 @@ export function useGameStream(gameId: string, view: string, handlers: GameStream
       if (frame.type === "game.event") {
         const event = frame.data.payload as GameEvent;
 
-        if (event.kind === "note") { refreshGame();
+        if (event.kind === "note") {
+          refreshGame();
 
- return; }
+          return;
+        }
 
         const key = event.kind === "ooc" ? qk.gameOoc(gameId, view) : isPrivateEvent(event) ? qk.gamePrivate(gameId, view) : qk.gameEvents(gameId, view);
         qc.setQueryData<GameEvent[]>(key, (previous) => mergeEvents(previous ?? [], [event]));

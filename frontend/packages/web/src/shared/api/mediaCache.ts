@@ -4,9 +4,12 @@ interface Entry { controller: AbortController; promise: Promise<string>; url?: s
 export function createMediaCache(maxEntries = 32, maxBytes = 64 * 1024 * 1024) {
   const entries = new Map<string, Entry>();
 
-  const remove = (key: string, entry: Entry) => { if (entries.get(key) === entry) entries.delete(key); entry.controller.abort();
+  const remove = (key: string, entry: Entry) => {
+    if (entries.get(key) === entry) entries.delete(key);
+    entry.controller.abort();
 
- if (entry.url) URL.revokeObjectURL(entry.url); };
+    if (entry.url) URL.revokeObjectURL(entry.url);
+  };
 
   const trim = () => {
     let bytes = [...entries.values()].reduce((sum, entry) => sum + entry.size, 0);
@@ -27,9 +30,11 @@ export function createMediaCache(maxEntries = 32, maxBytes = 64 * 1024 * 1024) {
         const next: Entry = { controller, promise: Promise.resolve(""), size: 0, refs: 0, used: Date.now() };
         next.promise = fetchBlob(controller.signal).then((blob) => {
           if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
-          next.url = URL.createObjectURL(blob); next.size = blob.size; trim();
+          next.url = URL.createObjectURL(blob);
+          next.size = blob.size;
+          trim();
 
- return next.url;
+          return next.url;
         }).catch((error: unknown) => { if (entries.get(key) === next) entries.delete(key); throw error; });
         entry = next; entries.set(key, next);
       }
@@ -38,9 +43,14 @@ export function createMediaCache(maxEntries = 32, maxBytes = 64 * 1024 * 1024) {
       const current = entry;
       let released = false;
 
-      return { promise: entry.promise, release: () => { if (released) return; released = true; current.refs--; current.used = Date.now();
+      return { promise: entry.promise, release: () => {
+        if (released) return;
+        released = true;
+        current.refs--;
+        current.used = Date.now();
 
- if (!current.refs && !current.url) remove(key, current); else trim(); } };
+        if (!current.refs && !current.url) remove(key, current); else trim();
+      } };
     },
     clear() { for (const [key, entry] of entries) remove(key, entry); },
     size: () => entries.size,

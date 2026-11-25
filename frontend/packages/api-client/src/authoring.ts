@@ -133,9 +133,11 @@ function followReply(
 
       if (settled) return;
 
-      if (!detail) { fail(new ApiError({ code: "C_TIMEOUT", status: 0 }));
+      if (!detail) {
+        fail(new ApiError({ code: "C_TIMEOUT", status: 0 }));
 
- return; }
+        return;
+      }
 
       if (detail.latest_reply?.reply_id === replyId) {
         apply(detail.latest_reply);
@@ -158,9 +160,11 @@ function followReply(
     const handle = (e: RealtimeDelivery) => {
       if (settled) return;
 
-      if (e.type === "stream.resync") { void reread();
+      if (e.type === "stream.resync") {
+        void reread();
 
- return; }
+        return;
+      }
 
       const data = e.data;
       const payload = isRecord(data.payload) ? data.payload : undefined;
@@ -192,15 +196,19 @@ function followReply(
     const subscription = rt.subscribe({ kind: "authoring", id: sessionId }, {}, handle);
     subscription.onState((s, info) => { if (s === "closed") fail(info?.error ?? disconnected()); });
 
-    if (subscription.state === "closed") { fail(disconnected());
+    if (subscription.state === "closed") {
+      fail(disconnected());
 
- return; }
+      return;
+    }
 
     options.signal?.addEventListener("abort", onAbort, { once: true });
 
-    if (options.signal?.aborted) { onAbort();
+    if (options.signal?.aborted) {
+      onAbort();
 
- return; }
+      return;
+    }
 
     armIdle();
 

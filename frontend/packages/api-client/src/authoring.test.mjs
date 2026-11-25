@@ -29,9 +29,11 @@ function fakeRealtime() {
     sent: [],
     subscribe(topic, _opts, handler) {
       const sub = { topic, handler, state: "open", closed: false, listeners: new Set(),
-        onState(cb) { sub.listeners.add(cb);
+        onState(cb) {
+          sub.listeners.add(cb);
 
- return () => sub.listeners.delete(cb); },
+          return () => sub.listeners.delete(cb);
+        },
         close() { sub.closed = true; } };
 
       rt.subs.push(sub);

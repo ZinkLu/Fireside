@@ -68,9 +68,11 @@ export function KeyName({ name, label, validate, disabled, onRename }: {
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;
 
-        if (event.key === "Enter") { event.preventDefault();
+        if (event.key === "Enter") {
+          event.preventDefault();
 
- if (!problem) finish(); }
+          if (!problem) finish();
+        }
         else if (event.key === "Escape" && draft !== null) { event.preventDefault(); setDraft(null); }
       }} />
     {problem ? <p id={problemId} className="key-value-problem" role="alert">{problem}</p> : null}
@@ -113,9 +115,12 @@ export function KeyValueTable<V>({ label, noun, record, onChange, disabled = fal
   });
 
   const carry = (update: (map: Map<string, string>) => void) => {
-    setCarried((previous) => { const next = new Map(previous); update(next);
+    setCarried((previous) => {
+      const next = new Map(previous);
+      update(next);
 
- return next; });
+      return next;
+    });
   };
 
   if (!onChange) {

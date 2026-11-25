@@ -29,9 +29,11 @@ export function JoinPage() {
     <main className="join-page">
       <MotionReveal variant="dramatic" className="join-shell">
         <MotionCard interactive={false} className="join-card-surface">
-          <form className="join-card" onSubmit={(event) => { event.preventDefault();
+          <form className="join-card" onSubmit={(event) => {
+            event.preventDefault();
 
- if (name.trim()) claim.mutate(); }}>
+            if (name.trim()) claim.mutate();
+          }}>
             <span className="brand-mark" aria-hidden="true"><Icon name="flame" size={28} /></span>
             <h1>加入对局</h1>
             <Field label="你的名字">

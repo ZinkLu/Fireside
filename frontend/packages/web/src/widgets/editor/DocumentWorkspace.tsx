@@ -89,9 +89,15 @@ export function DocumentWorkspace({
     document: activeDocument ? { id: activeDocument.id, name: activeDocument.name || "未命名" } : null,
   };
 
-  const open = (id: string) => { setParams(previous => { const next = new URLSearchParams(previous); next.delete("import"); next.set("doc", id);
+  const open = (id: string) => {
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+      next.delete("import");
+      next.set("doc", id);
 
- return next; }, {replace: true}); };
+      return next;
+    }, {replace: true});
+  };
 
   const invalidate = [qk.world(containerId), ["entities", containerId], ["module"], ["rule"]];
   const edit = useAction((run: () => Promise<void>) => run(), {invalidate, onError: () => true});

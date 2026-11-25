@@ -144,9 +144,11 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
     };
 
     try {
-      if (request.attach) { setActiveReplyId(request.attach);
+      if (request.attach) {
+        setActiveReplyId(request.attach);
 
- return await followAuthoringReply(client, rt, sessionId, request.attach, onEvent, { signal: controller.signal }); }
+        return await followAuthoringReply(client, rt, sessionId, request.attach, onEvent, { signal: controller.signal });
+      }
 
       const replyId = newReplyId();
       setActiveReplyId(replyId); setStopRequested(false);
@@ -186,9 +188,12 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
       setDrafts((previous) => ({ ...previous, [completedKey]: { ...clearSourceContext(previous[completedKey] ?? emptyConversationDraft), content: "" } }));
       requestLock.current = false;
     },
-    onError: () => { requestLock.current = false; void qc.invalidateQueries({ queryKey: ["authoring-session"] });
+    onError: () => {
+      requestLock.current = false;
+      void qc.invalidateQueries({ queryKey: ["authoring-session"] });
 
- return true; },
+      return true;
+    },
   });
 
   const latestReply = detail.data?.latest_reply;

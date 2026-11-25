@@ -14,9 +14,11 @@ test("generated requests preserve proxy prefix, encoded parameters and token", a
   let sent;
 
   const client = createTypedClient({ baseUrl: "http://localhost/proxy/api/v1", token: "guest",
-    fetch: async (request) => { sent = request;
+    fetch: async (request) => {
+      sent = request;
 
- return Response.json({ events: [], has_more: false }); },
+      return Response.json({ events: [], has_more: false });
+    },
   });
 
   const result = await client.GET("/api/v1/games/{game_id}/events", { params: {

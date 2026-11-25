@@ -31,12 +31,17 @@ export function Menu({ label, items, children = "⋯", disabled, className }: Me
 
     if (event.key === "ArrowDown" || event.key === "ArrowUp") next = moveChoice(items, current, event.key === "ArrowDown" ? 1 : -1);
     else if (event.key === "Home" || event.key === "End") next = boundaryChoice(items, event.key === "End");
-    else if (event.key === "Escape") { event.preventDefault(); dismiss();
+    else if (event.key === "Escape") {
+      event.preventDefault();
+      dismiss();
 
- return; }
-    else if (event.key === "Tab") { close();
+      return;
+    }
+    else if (event.key === "Tab") {
+      close();
 
- return; }
+      return;
+    }
     else if (event.key.length === 1 && event.key !== " " && !event.ctrlKey && !event.metaKey && !event.altKey) {
       const previous = Date.now() - typeahead.current.at < 700 ? typeahead.current.text : "";
       const text = previous === event.key ? event.key : previous + event.key;

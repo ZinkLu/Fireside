@@ -107,9 +107,12 @@ export function DocumentFormatBar({ editor, disabled, ref }: {
   const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing || !(event.target instanceof Element) || event.target.closest("[role='menu']")) return;
 
-    if (event.key === "Escape") { event.preventDefault(); toText();
+    if (event.key === "Escape") {
+      event.preventDefault();
+      toText();
 
- return; }
+      return;
+    }
 
     const items = controls();
     const enabled = items.filter((item) => !item.disabled);

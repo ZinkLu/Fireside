@@ -89,9 +89,11 @@ export function useFollowLatest({ container, active, pulse, enabled = true, view
     const tick = (now: number) => {
       const el = container.current;
 
-      if (!el) { frame.current = 0;
+      if (!el) {
+        frame.current = 0;
 
- return; }
+        return;
+      }
 
       // An upward movement from the previous automatic position indicates manual scrolling. onScroll resumes following near the bottom.
       if (lastTop.current !== null && el.scrollTop < lastTop.current - 2) following.current = false;

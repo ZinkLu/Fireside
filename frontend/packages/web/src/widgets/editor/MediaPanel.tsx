@@ -52,9 +52,11 @@ function UploadDialog({ worldId, onClose }: { worldId: string; onClose: () => vo
   });
 
   return <Dialog open onClose={() => { controller.current?.abort(); onClose(); }} title="上传素材" footer={<Button variant="primary" disabled={!file} loading={upload.isPending} onClick={() => { if (file) upload.mutate(file); }}>上传素材</Button>}>
-    <div className="world-form">{upload.isPending ? <div role="status"><label htmlFor="media-upload-progress">上传进度 {progress}%</label><progress id="media-upload-progress" max={100} value={progress} /></div> : null}<FilePicker label="选择图片或音频文件" value={file} hint={file ? sizeText(file.size) : "支持图片与音频"} accept="image/*,audio/*" disabled={upload.isPending} onChange={(next) => { setFile(next);
+    <div className="world-form">{upload.isPending ? <div role="status"><label htmlFor="media-upload-progress">上传进度 {progress}%</label><progress id="media-upload-progress" max={100} value={progress} /></div> : null}<FilePicker label="选择图片或音频文件" value={file} hint={file ? sizeText(file.size) : "支持图片与音频"} accept="image/*,audio/*" disabled={upload.isPending} onChange={(next) => {
+        setFile(next);
 
- if (next && !title) setTitle(next.name.replace(/\.[^.]+$/, "")); }} />
+        if (next && !title) setTitle(next.name.replace(/\.[^.]+$/, ""));
+      }} />
       <div className="form-grid"><Field label="素材标题"><TextInput value={title} onChange={setTitle} placeholder="输入素材标题" /></Field><Field label="用途"><Select value={role} options={ROLES} onChange={setRole} /></Field></div><Field label="来源与授权说明（选填）"><TextInput value={license} onChange={setLicense} placeholder="作者、来源或允许使用的范围" /></Field>
     </div>
   </Dialog>;

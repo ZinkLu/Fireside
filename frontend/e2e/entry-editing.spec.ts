@@ -124,9 +124,11 @@ async function bodyWire(page: Page, id: string) {
     const forward = (send: () => void) => { if (paused) delayed.push(send); else send(); };
 
     socket.onMessage(message => {
-      if (typeof message === "string") { server.send(message);
+      if (typeof message === "string") {
+        server.send(message);
 
- return; }
+        return;
+      }
 
       writes.push(message.length);
       forward(() => server.send(message));

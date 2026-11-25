@@ -30,7 +30,7 @@ export function uploadWithProgress<T>(client: FiresideClient, path: string, file
           const code = response && typeof response === "object" && "code" in response && typeof response.code === "string" ? response.code : xhr.status === 401 ? "E_AUTH_REQUIRED" : "E_INTERNAL";
           reject(new UploadFailure(code, xhr.status));
 
- return;
+          return;
         }
 
         onProgress(100); resolve(response as T);
@@ -45,9 +45,11 @@ export function uploadWithProgress<T>(client: FiresideClient, path: string, file
 
     signal.addEventListener("abort", abort);
 
-    if (signal.aborted) { abort();
+    if (signal.aborted) {
+      abort();
 
- return; }
+      return;
+    }
 
     const body = new FormData(); body.append("file", file);
 

@@ -53,9 +53,11 @@ export function FloatingPanel({ title, children, onClose, actions, expanded = fa
       drag.current = { x: event.clientX, y: event.clientY, ...position };
     }} onPointerMove={event => {
       if (drag.current) setPosition(constrain({ left: drag.current.left + event.clientX - drag.current.x, top: drag.current.top + event.clientY - drag.current.y }));
-    }} onPointerUp={event => { drag.current = null;
+    }} onPointerUp={event => {
+      drag.current = null;
 
- if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }} onPointerCancel={() => { drag.current = null; }} onKeyDown={event => {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    }} onPointerCancel={() => { drag.current = null; }} onKeyDown={event => {
       const step = event.shiftKey ? 40 : 10;
       const offset = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key];
 

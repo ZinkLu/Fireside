@@ -75,9 +75,11 @@ export function DocumentEditor({
   const updateSuggestion = useCallback((current: Editor) => {
     const next = suggestionAt(current);
 
-    if (next && dismissed.current === `${String(next.from)}:${next.query}`) { setSuggestion(null);
+    if (next && dismissed.current === `${String(next.from)}:${next.query}`) {
+      setSuggestion(null);
 
- return; }
+      return;
+    }
 
     setSuggestion(next);
     setActive(0);
@@ -139,9 +141,11 @@ export function DocumentEditor({
 
       if (event.isComposing || view.composing || event.key === "Process" || !current) return false;
 
-      if (event.altKey && event.key === "F10" && formatBar.current) { formatBar.current.focus();
+      if (event.altKey && event.key === "F10" && formatBar.current) {
+        formatBar.current.focus();
 
- return true; }
+        return true;
+      }
 
       const menu = suggestionAt(current);
 
@@ -319,9 +323,11 @@ export function DocumentEditor({
 
     if (!next || serialized === latestDocument.current) return;
 
-    if (serialized === JSON.stringify(documentNode(editor.getJSON()))) { latestDocument.current = serialized;
+    if (serialized === JSON.stringify(documentNode(editor.getJSON()))) {
+      latestDocument.current = serialized;
 
- return; }
+      return;
+    }
 
     const frame = requestAnimationFrame(() => {
       if (editor.isDestroyed || latestValue.current !== value) return;

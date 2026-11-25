@@ -42,9 +42,11 @@ export function DiscussionPanel({ game }: { game: GameDetail }) {
         )}
       </QueryState>
       {game.status === "active" && (
-        <form className="fs-whisper__input" onSubmit={(event) => { event.preventDefault();
+        <form className="fs-whisper__input" onSubmit={(event) => {
+          event.preventDefault();
 
- if (message.trim()) send.mutate(); }}>
+          if (message.trim()) send.mutate();
+        }}>
           <TextArea rows={2} aria-label="场外消息" placeholder="说点场外话…" value={message} onChange={setMessage} />
           <Button variant="primary" size="sm" type="submit" loading={send.isPending} disabled={!message.trim()}>发送</Button>
         </form>

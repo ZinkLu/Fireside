@@ -43,9 +43,11 @@ export function useWikiEditor(entity: Entity) {
   const stored = useWikiDraft(key);
   const mounted = useRef(false);
   const continueSaving = useRef<() => void>(() => undefined);
-  useEffect(() => { mounted.current = true;
+  useEffect(() => {
+    mounted.current = true;
 
- return () => { mounted.current = false; }; }, []);
+    return () => { mounted.current = false; };
+  }, []);
   const readLatest = () => client.GET<Entity>(`/entities/${entity.id}`);
   const queryKey = qk.entity(entity.id);
   const initial = useMemo(() => fields(entity), [entity]);

@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { advanceReveal, DEFAULT_PACE, revealCut } from "./reveal.ts";
 
-const run = (shown, target, ms, step = 16) => { let at = shown;
+const run = (shown, target, ms, step = 16) => {
+  let at = shown;
 
- for (let t = 0; t < ms; t += step) at = advanceReveal(at, target, step);
+  for (let t = 0; t < ms; t += step) at = advanceReveal(at, target, step);
 
- return at; };
+  return at;
+};
 
 test("a big chunk unrolls over about the catch-up time instead of appearing at once", () => {
   assert.ok(advanceReveal(0, 300, 16) < 10, "one frame shows only a few characters");

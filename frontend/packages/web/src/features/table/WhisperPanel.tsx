@@ -43,9 +43,11 @@ function WhisperInput({ game, seatId, placeholder }: { game: GameDetail; seatId?
   });
 
   return (
-    <form className="fs-whisper__input" onSubmit={(event) => { event.preventDefault();
+    <form className="fs-whisper__input" onSubmit={(event) => {
+      event.preventDefault();
 
- if (text.trim()) send.mutate(); }}>
+      if (text.trim()) send.mutate();
+    }}>
       {send.error ? <Banner tone="danger">{errorText(send.error)}</Banner> : null}
       <TextArea aria-label="私信内容" rows={2} value={text} onChange={setText} maxLength={2000} placeholder={placeholder} />
       <Button variant="primary" size="sm" type="submit" disabled={!text.trim()} loading={send.isPending}>发送</Button>
