@@ -79,6 +79,7 @@ class GenerationRequest(BaseModel):
     proposal_history: str = ""
     document_types: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     file_tree: tuple[TreeNode, ...] = ()
+    file_tree_truncated: bool = False
 
 
 class SearchCapabilities(BaseModel):
