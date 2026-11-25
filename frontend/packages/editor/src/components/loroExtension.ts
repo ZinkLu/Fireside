@@ -496,7 +496,7 @@ function syncInlineMarks(nodeMap: AnyLoroMap, node: DocumentNode): void {
     const desired = sortMarks(node.marks);
 
     if (JSON.stringify(nodeMap.get("marks")) !== JSON.stringify(desired)) {
-      nodeMap.set("marks", desired);
+      nodeMap.set("marks", desired.map(({ type, attrs }) => (attrs ? { type, attrs } : { type })));
     }
   } else if (nodeMap.get("marks") !== undefined) {
     nodeMap.delete("marks");

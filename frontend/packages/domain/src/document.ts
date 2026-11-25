@@ -4,23 +4,20 @@ import type { JsonObject, JsonValue } from "./json";
 const isString = (value: JsonValue): value is string => typeof value === "string";
 const isJsonObject = (value: JsonValue): value is JsonObject => typeof value === "object" && value !== null && !Array.isArray(value);
 
-/**
- * Editor document JSON. Node attributes are extension-owned, open JSON objects.
- * Type aliases (not interfaces) so normalized nodes stay assignable to JsonValue.
- */
-export type DocumentNode = {
+/** Editor document JSON. Node attributes are extension-owned, open JSON objects. */
+export interface DocumentNode {
   type: string;
   text?: string;
   attrs?: JsonObject;
   content?: DocumentNode[];
   marks?: DocumentMark[];
-};
+}
 
 /** A mark on a document node, with its optional extension-owned attrs. */
-export type DocumentMark = {
+export interface DocumentMark {
   type: string;
   attrs?: JsonObject;
-};
+}
 
 /** Normalize nullable API fields and reject malformed drafts before they reach the editor. */
 export function documentNode(value: JsonValue): DocumentNode | null {

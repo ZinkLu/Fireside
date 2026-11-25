@@ -340,10 +340,10 @@ export function DocumentEditor({
   useEffect(() => {
     if (!editor || collaboration || value === latestValue.current) return;
     latestValue.current = value;
-    const next = documentNode(documentFromMarkdown(value));
+    const next = documentFromMarkdown(value);
     const serialized = JSON.stringify(next);
 
-    if (!next || serialized === latestDocument.current) return;
+    if (serialized === latestDocument.current) return;
 
     if (serialized === JSON.stringify(documentNode(editor.getJSON()))) {
       latestDocument.current = serialized;
