@@ -1,4 +1,5 @@
 import { ApiError, type Entity, type EntityPatch } from "@fireside/api-client";
+import type { JsonObject } from "@fireside/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
 import { useClient } from "../../shared/api/client";
@@ -9,6 +10,13 @@ import { useAutosave } from "../../shared/useAutosave";
 
 type EntryFields = Omit<WikiDraft, "baseline" | "fingerprint">;
 
+/** Re-type the entity's attributes: the generated contract erases its JsonValue schema to unknown. */
+function attributeRecord(value: Entity["attributes"]): JsonObject {
+  // SAFETY: EntityOut.attributes is server JSON per the generated schema, which erases the
+  // JsonValue contract to unknown; the cast restores it without copying the record.
+  return value as JsonObject;
+}
+
 function content(entry: EntryFields) {
   return JSON.stringify([entry.name, entry.doc_type, entry.aliases, entry.summary, entry.avatar_ref, entry.attributes]);
 }
@@ -16,23 +24,31 @@ function content(entry: EntryFields) {
 function fields(entity: Entity): WikiDraft {
   const entry: EntryFields = {
     name: entity.name, doc_type: entity.doc_type, aliases: entity.aliases.join(", "),
-    summary: entity.summary, avatar_ref: entity.avatar_ref, attributes: entity.attributes,
+    summary: entity.summary, avatar_ref: entity.avatar_ref, attributes: attributeRecord(entity.attributes),
   };
 
   return {...entry, baseline: content(entry), fingerprint: entity.fingerprint};
 }
 
 function changes(current: WikiDraft, saved: WikiDraft): EntityPatch {
-  return {
+  const patch: EntityPatch = {
     clear_avatar: current.avatar_ref !== saved.avatar_ref && current.avatar_ref === null,
     expected_fingerprint: saved.fingerprint,
-    ...(current.name !== saved.name ? {name: current.name.trim()} : {}),
-    ...(current.doc_type !== saved.doc_type ? {doc_type: current.doc_type} : {}),
-    ...(current.summary !== saved.summary ? {summary: current.summary} : {}),
-    ...(current.avatar_ref !== saved.avatar_ref ? {avatar_ref: current.avatar_ref} : {}),
-    ...(current.aliases !== saved.aliases ? {aliases: current.aliases.split(/[,，、]/).map(s => s.trim()).filter(Boolean)} : {}),
-    ...(JSON.stringify(current.attributes) !== JSON.stringify(saved.attributes) ? {attributes: current.attributes} : {}),
   };
+
+  if (current.name !== saved.name) patch.name = current.name.trim();
+
+  if (current.doc_type !== saved.doc_type) patch.doc_type = current.doc_type;
+
+  if (current.summary !== saved.summary) patch.summary = current.summary;
+
+  if (current.avatar_ref !== saved.avatar_ref) patch.avatar_ref = current.avatar_ref;
+
+  if (current.aliases !== saved.aliases) patch.aliases = current.aliases.split(/[,，、]/).map(s => s.trim()).filter(Boolean);
+
+  if (JSON.stringify(current.attributes) !== JSON.stringify(saved.attributes)) patch.attributes = current.attributes;
+
+  return patch;
 }
 
 /** Recoverable local drafts, serialized automatic writes, and optimistic conflict protection. */

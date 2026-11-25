@@ -1,4 +1,4 @@
-import type { DocumentDirectoryEntry, Entity, LibraryEntry, Module, RuleDocumentSchema, TreeNode } from "@fireside/api-client";
+import type { DocumentDirectoryEntry, EditorDocType, Entity, LibraryEntry, Module, RuleDocumentSchema, TreeNode } from "@fireside/api-client";
 import type { DocumentMention } from "@fireside/editor";
 import { Banner, Button, Dialog, type MenuItem } from "@fireside/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -37,6 +37,13 @@ type Props = {
 );
 
 const catalogs = { world: APP_MODULES.worlds, module: APP_MODULES.modules, rule: APP_MODULES.rules };
+
+/** Entity creation payload; parent_id is sent only when placing into a folder. */
+interface EntityCreateBody {
+  name: string;
+  doc_type: EditorDocType;
+  parent_id?: string | null;
+}
 
 const emptyDirectory: DocumentDirectoryEntry[] = [];
 const resourceKey = (entry: {snapshot_id: string; document_id: string}) => entry.snapshot_id + "/" + entry.document_id;
@@ -127,9 +134,11 @@ export function DocumentWorkspace({
       const folder = duplicated ? folderPathOf(nodesById, doc.id) : "";
       const target = folder ? `${folder.split(" / ").join("/")}/${doc.name}` : doc.name;
       targets.set(doc.id, target);
+      const mention: DocumentMention = { id: doc.id, label: doc.name, aliases: doc.aliases, docType: doc.doc_type, local: true, target };
 
-      return { id: doc.id, label: doc.name, aliases: doc.aliases, docType: doc.doc_type, local: true, target,
-        ...(folder ? {detail: folder} : {}) };
+      if (folder) mention.detail = folder;
+
+      return mention;
     });
 
     for (const [id, row] of external) {
@@ -158,9 +167,10 @@ export function DocumentWorkspace({
       const doc_type = inferNewDocType(tree, byId, parent_id, schema);
       const siblingIds = new Set(tree.filter(node => node.kind === "file" && (node.parent_id ?? null) === parent_id).map(node => node.id));
       const siblings = docs.filter(doc => siblingIds.has(doc.id));
-      created = await client.POST<Entity>(`/worlds/${containerId}/entities`, {body: {
-        name: uniqueEntityName("Untitled", siblings), doc_type, ...(parent_id ? { parent_id } : {}),
-      }});
+      const body: EntityCreateBody = { name: uniqueEntityName("Untitled", siblings), doc_type };
+
+      if (parent_id) body.parent_id = parent_id;
+      created = await client.POST<Entity>(`/worlds/${containerId}/entities`, { body });
       await saveTree([...tree, {id: created.id, name: "", kind: "file", parent_id}]);
       open(created.id);
     }).catch(() => undefined);

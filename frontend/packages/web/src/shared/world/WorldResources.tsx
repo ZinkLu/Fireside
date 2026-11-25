@@ -1,4 +1,5 @@
 import type { LibraryEntry, SourceDocument, WorldSource } from "@fireside/api-client";
+import { isString } from "@fireside/domain";
 import { DocumentEditor } from "@fireside/editor";
 import { Button, Field, TextInput } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -16,7 +17,7 @@ export function ResourceDocument({base, entry}: {base: string; entry: {snapshot_
     <h3>{doc.name}</h3>
     {doc.aliases.length > 0 && <small>{doc.aliases.join(" · ")}</small>}
     {doc.summary && <p>{doc.summary}</p>}
-    {Object.entries(doc.attributes ?? {}).map(([key, value]) => <div key={key}>{documentLabel(key)} {typeof value === "string" ? value : JSON.stringify(value)}</div>)}
+    {Object.entries(doc.attributes ?? {}).map(([key, value]) => <div key={key}>{documentLabel(key)} {isString(value) ? value : JSON.stringify(value)}</div>)}
     <DocumentEditor readOnly label="资料正文" value={doc.body_markdown} onChange={() => undefined} />
   </>}</QueryState>;
 }

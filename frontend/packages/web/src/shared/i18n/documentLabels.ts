@@ -1,4 +1,5 @@
-const labels: Record<string, string> = {
+// Localized document field labels keyed by attribute or property name.
+const labels = new Map(Object.entries({
   Creature: "生物", Feat: "专长", Species: "种族", Class: "职业", inventory: "随身装备", prepared_spells: "已准备法术",
   Text: "正文", Character: "人物", Item: "物件", Weapon: "武器", Armor: "护甲", Spell: "法术",
   skill_modifiers: "技能调整值", expertise: "专精", tool_proficiencies: "工具熟练项", skill_conditions: "技能适用条件",
@@ -24,8 +25,8 @@ const labels: Record<string, string> = {
   requires_attunement: "需要同调", attunement_requirement: "同调条件", feat_category: "专长类别",
   prerequisite: "先决条件", repeatable: "可重复选择", primary_ability: "主要属性", hit_die: "生命骰",
   ability_scores: "可提升属性", feat: "专长", hazard_type: "危害类别与等级", trigger: "触发条件",
-};
+} satisfies Record<string, string>));
 
 export function documentLabel(value: string) {
-  return labels[value] ?? value;
+  return labels.get(value) ?? value;
 }

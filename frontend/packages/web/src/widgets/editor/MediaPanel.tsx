@@ -13,7 +13,7 @@ import { ExternalLink } from "../../shared/ui/ExternalLink";
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { Icon } from "../../shared/ui/Icon";
 
-const PROV: Record<string, string> = { uploaded: "上传的", generated: "生成的", imported: "导入的", sample: "自带的" };
+const PROV: Readonly<Record<MediaAsset["provenance"]["kind"], string>> = { uploaded: "上传的", generated: "生成的", imported: "导入的", sample: "自带的" };
 
 const ROLES = [
   ["portrait", "人物画像"], ["scene", "场景图"], ["cover", "封面"], ["bgm", "配乐"], ["ambience", "环境音"],
@@ -91,6 +91,9 @@ function MediaDetail({ worldId, asset, onClose }: { worldId: string; asset: Medi
   </Dialog>;
 }
 
+/** react-query infers the page-param type from this seed value; the media cursor starts absent. */
+const FIRST_CURSOR: string | undefined = undefined;
+
 export function MediaPanel({ worldId }: { worldId: string }) {
   const c = useClient();
   const [filter, setFilter] = useState<"" | "image" | "audio">("");
@@ -98,7 +101,7 @@ export function MediaPanel({ worldId }: { worldId: string }) {
   const [uploading, setUploading] = useState(false);
   const [detail, setDetail] = useState<MediaAsset | null>(null);
 
-  const q = useInfiniteQuery({ queryKey: [...qk.media(worldId), "library", filter, search], initialPageParam: undefined as string | undefined,
+  const q = useInfiniteQuery({ queryKey: [...qk.media(worldId), "library", filter, search], initialPageParam: FIRST_CURSOR,
     queryFn: ({ pageParam }) => c.GET<Page<MediaAsset>>(`/worlds/${worldId}/media`, { query: { status: "active", kind: filter || undefined, q: search || undefined, cursor: pageParam, limit: 30 } }), getNextPageParam: (page) => page.next_cursor ?? undefined });
 
   const items = q.data?.pages.flatMap((p) => p.items) ?? [];

@@ -1,6 +1,6 @@
 import { documentLabel } from "../../shared/i18n/documentLabels";
 import type { Entity, RuleDocumentSchema, DocProperty } from "@fireside/api-client";
-import { exportEntryMarkdown, seatInitial } from "@fireside/domain";
+import { exportEntryMarkdown, seatInitial, type JsonValue } from "@fireside/domain";
 import { DocumentEditor, loroToMarkdown, type DocumentMention, type ResolvedDocumentMention } from "@fireside/editor";
 import { Banner, Button, Dialog, Icon, Menu, TextInput } from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -34,14 +34,25 @@ interface Props {
   onDelete: () => void;
 }
 
-function attribute(value: string, kind?: string): unknown {
+/** Decode an edited property text into the JSON value stored in the attributes contract. */
+function attribute(value: string, kind?: string): JsonValue {
   if (kind === "number" && value.trim() && Number.isFinite(Number(value))) return Number(value);
 
   if (kind === "boolean") return value === "true";
 
   if (kind === "text" || kind === "select") return value;
 
-  try { return JSON.parse(value) as unknown; } catch { return value; }
+  try {
+    // SAFETY: JSON.parse returns exactly the JSON encoding of the authored text, which the attributes contract stores verbatim.
+    return JSON.parse(value) as JsonValue;
+  } catch {
+    return value;
+  }
+}
+
+/** A resolved mention may be a bare label string or a rich mention record. */
+function isMentionLabel(resolved: ResolvedDocumentMention | null): resolved is string {
+  return typeof resolved === "string";
 }
 
 const SEAT_LABELS: Readonly<Record<SeatOption, string>> = {
@@ -366,11 +377,11 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
       <DocumentPropertyPicker property={pickProperty} mentions={mentions} resolve={async id => {
         const resolved = await resolveMention(id);
 
-        return typeof resolved === "string" ? resolved : resolved?.label ?? null;
+        return isMentionLabel(resolved) ? resolved : resolved?.label ?? null;
       }}
         onClose={() => { setPickProperty(null); }} onChoose={name => {
           const previous = editor.draft.attributes[pickProperty];
-          const values: unknown[] = Array.isArray(previous) ? previous : previous ? [previous] : [];
+          const values: JsonValue[] = Array.isArray(previous) ? previous : previous ? [previous] : [];
           const link = `[[${name}]]`;
 
           if (!values.includes(link)) editor.change({attributes: {...editor.draft.attributes, [pickProperty]: [...values, link]}});

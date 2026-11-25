@@ -1,5 +1,6 @@
 import { documentLabel } from "../../shared/i18n/documentLabels";
 import type { GameDetail, ModuleBook, ModuleBookEntry } from "@fireside/api-client";
+import type { JsonObject } from "@fireside/domain";
 import { DocumentEditor } from "@fireside/editor";
 import { Button, Disclosure, Field, SearchField, Segmented, TextInput } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -11,8 +12,15 @@ import { QueryState } from "../../shared/ui/QueryState";
 import { WorldResources } from "../../shared/world/WorldResources";
 import { MarkdownText } from "./KnowledgePanel";
 
+/** Re-type a book entry's attributes: the generated contract erases its JsonValue schema to unknown. */
+function attributeRecord(value: ModuleBookEntry["attributes"]): JsonObject {
+  // SAFETY: BookEntryOut.attributes is server JSON per the generated schema, which erases
+  // the JsonValue contract to unknown; the cast restores it without copying the record.
+  return value as JsonObject;
+}
+
 function Entry({ entry, path }: { entry: ModuleBookEntry; path: string }) {
-  const attributes = Object.entries(entry.attributes);
+  const attributes = Object.entries(attributeRecord(entry.attributes));
 
   return <Disclosure lazy className="book-entry" label={path}>
     <small>{entry.doc_type}</small>

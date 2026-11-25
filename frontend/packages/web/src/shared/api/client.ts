@@ -1,7 +1,9 @@
 import { createClient, type FiresideClient } from "@fireside/api-client";
+import { isJsonObject, type JsonValue } from "@fireside/domain";
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { mediaCache } from "./mediaCache";
 
+// SAFETY: Vite inlines every VITE_-prefixed env value as a string at build time; undefined covers the unset variable.
 const base = (import.meta.env.VITE_API_BASE as string | undefined) ?? "/api/v1";
 const GUEST_KEY = "fireside.guest-session.v2";
 const OWNER_KEY = "fireside.owner-passphrase.v1";
@@ -15,16 +17,21 @@ export interface GuestSession {
   displayName: string;
 }
 
+/** A stored guest-session field; empty strings count as missing. */
+function isFilledString(field: JsonValue): field is string {
+  return typeof field === "string" && field.length > 0;
+}
+
 function loadGuestSession(): GuestSession | null {
   try {
     const value: unknown = JSON.parse(sessionStorage.getItem(GUEST_KEY) ?? "null");
 
-    if (!value || typeof value !== "object") return null;
-    const item = value as Partial<GuestSession>;
+    if (!isJsonObject(value)) return null;
+    const { token, principalId, gameId, seatId, displayName } = value;
 
-    if (![item.token, item.principalId, item.gameId, item.seatId, item.displayName].every((field) => typeof field === "string" && field)) return null;
+    if (!isFilledString(token) || !isFilledString(principalId) || !isFilledString(gameId) || !isFilledString(seatId) || !isFilledString(displayName)) return null;
 
-    return item as GuestSession;
+    return { token, principalId, gameId, seatId, displayName };
   } catch {
     return null;
   }

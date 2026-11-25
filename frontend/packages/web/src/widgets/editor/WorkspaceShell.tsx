@@ -241,7 +241,7 @@ export function WorkspaceShell({
   return (
     <div className="ed-work" onKeyDown={event => {
       if (assistantOpen && event.key === "Escape" && !event.nativeEvent.isComposing && !event.defaultPrevented
-        && event.currentTarget.contains(event.target as Node)) {
+        && event.target instanceof Node && event.currentTarget.contains(event.target)) {
         event.preventDefault();
         setAssistantOpen(false);
       }

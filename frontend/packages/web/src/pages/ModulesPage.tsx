@@ -19,6 +19,15 @@ import { SearchField } from "../shared/ui/SearchField";
 import "../features/modules/modules.css";
 import "../shared/studio-desk.css";
 
+/** Module creation payload; rules is sent only when a rule system is chosen. */
+interface ModuleCreateBody {
+  title: string;
+  seed: string;
+  source_world_id: string | null;
+  library_world_ids: string[];
+  rules?: string | null;
+}
+
 function ModuleStudioCard({ module, worldName, index }: { module: Module; worldName?: string; index: number }) {
   const rulesQuery = useRules();
   const ruleName = ruleLabel(rulesQuery.data, module.rules);
@@ -79,7 +88,13 @@ export function ModulesPage() {
   const rules = chosenRule ?? worlds.data?.find(world => world.id === base)?.rules ?? "";
 
   const create = useAction(
-    () => client.POST<ModuleWorkspace>("/modules", { body: { title: title.trim(), seed, source_world_id: base || null, library_world_ids: libraries.filter(id => id !== base), ...(chosenRule === null ? {} : {rules: chosenRule}) } }),
+    () => {
+      const body: ModuleCreateBody = { title: title.trim(), seed, source_world_id: base || null, library_world_ids: libraries.filter(id => id !== base) };
+
+      if (chosenRule !== null) body.rules = chosenRule;
+
+      return client.POST<ModuleWorkspace>("/modules", { body });
+    },
     {
       invalidate: [qk.modules()],
       onSuccess: (workspace) => { void nav(`/modules/${workspace.module.id}`); },

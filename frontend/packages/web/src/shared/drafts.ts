@@ -1,5 +1,6 @@
 // Index sessionStorage drafts by tab identity and editing scope.
 // Retain drafts on refresh and navigation. Confirm before closing a tab with unsaved changes.
+import { isJsonObject, isString, type JsonObject, type JsonValue } from "@fireside/domain";
 import { useSyncExternalStore } from "react";
 
 import { readGuestSession } from "./api/client";
@@ -13,12 +14,12 @@ export interface WikiDraft {
   /** Explicit summary supplied by the author. */
   summary: string;
   avatar_ref: string | null;
-  attributes: Record<string, unknown>;
+  attributes: JsonObject;
 }
 
 // Session storage for drafts
 const listeners = new Set<() => void>();
-const stores = new Map<string, (value: unknown) => boolean>();
+const stores = new Map<string, (value: JsonValue) => boolean>();
 
 function loadAll(): Map<string, Map<string, unknown>> {
   const out = new Map<string, Map<string, unknown>>();
@@ -28,11 +29,11 @@ function loadAll(): Map<string, Map<string, unknown>> {
       const value: unknown = JSON.parse(sessionStorage.getItem(storageKey) ?? "{}");
       const validate = stores.get(storageKey);
 
-      if (value && typeof value === "object" && validate) {
+      if (isJsonObject(value) && validate) {
         // Discard malformed stored data before constructing an editor draft.
         const store = new Map<string, unknown>();
 
-        for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+        for (const [key, entry] of Object.entries(value)) {
           if (validate(entry)) store.set(key, entry);
         }
 
@@ -76,6 +77,7 @@ function storageOf<T>(storageKey: string, isValue: (value: unknown) => value is 
 
   return {
     read(key: string): T | null {
+      // SAFETY: every entry in this store passed the `isValue` guard for T at load or write time.
       return (entries.get(storageKey)?.get(key) as T | undefined) ?? null;
     },
     write(key: string, value: T | null): void {
@@ -99,7 +101,7 @@ function storageOf<T>(storageKey: string, isValue: (value: unknown) => value is 
       return useSyncExternalStore(subscribe, () => this.read(key));
     },
     idsUnderPrefix(prefix: string): Set<string> {
-      return new Set([...(entries.get(storageKey)?.keys() ?? [])].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length)));
+      return new Set([...(entries.get(storageKey)?.keys() ?? [])].flatMap((key) => key.startsWith(prefix) ? [key.slice(prefix.length)] : []));
     },
   };
 }
@@ -114,12 +116,12 @@ const subscribe = (listener: () => void) => {
 const wikiIdentity = () => readGuestSession()?.principalId ?? "author";
 
 function isWikiDraft(value: unknown): value is WikiDraft {
-  if (!value || typeof value !== "object") return false;
-  const { baseline, fingerprint, name, doc_type, aliases, summary, attributes, avatar_ref } = value as Record<string, unknown>;
+  if (!isJsonObject(value)) return false;
+  const { baseline, fingerprint, name, doc_type, aliases, summary, attributes, avatar_ref } = value;
 
-  return [baseline, fingerprint, name, doc_type, aliases, summary].every(field => typeof field === "string")
-    && (avatar_ref === null || typeof avatar_ref === "string")
-    && attributes !== null && typeof attributes === "object" && !Array.isArray(attributes);
+  return [baseline, fingerprint, name, doc_type, aliases, summary].every(isString)
+    && (avatar_ref === null || isString(avatar_ref))
+    && isJsonObject(attributes);
 }
 
 const wikiStore = storageOf("fireside.document-metadata", isWikiDraft);

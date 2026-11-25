@@ -1,5 +1,5 @@
 import type { GameDraft, GameEvent, SeatPublic } from "@fireside/api-client";
-import { continuesAuthor, seatNameOf, speakerOf } from "@fireside/domain";
+import { continuesAuthor, isNumber, isString, seatNameOf, speakerOf } from "@fireside/domain";
 import { Action, Collapsible, Narration, Speech, StageCue, StreamingText, useReducedMotion } from "@fireside/ui";
 import { memo, type CSSProperties } from "react";
 import { Icon } from "../../shared/ui/Icon";
@@ -10,7 +10,11 @@ type RollOutcome = NonNullable<GameEvent["detail"]["roll"]>;
 
 interface LineProps { event: GameEvent; previous?: GameEvent; seats: readonly SeatPublic[]; mine: string | null; from?: number; liveCheck?: boolean }
 
-const seatStyle = (seat?: string): CSSProperties | undefined => seat ? { "--seat": seat } as CSSProperties : undefined;
+interface SeatStyle extends CSSProperties {
+  "--seat": string;
+}
+
+const seatStyle = (seat?: string): SeatStyle | undefined => seat ? { "--seat": seat } : undefined;
 
 /** Animate new content after the streamed draft and render existing history immediately. */
 function Reveal({ text, from }: { text: string; from?: number }) {
@@ -24,7 +28,7 @@ function Verdict({ roll }: { roll: RollOutcome }) {
 }
 
 function Need({ roll }: { roll: RollOutcome }) {
-  return typeof roll.target === "number" ? <span className="fs-roll__need">需要 {roll.comparator} {roll.target}</span> : null;
+  return roll.target !== null && roll.target !== undefined ? <span className="fs-roll__need">需要 {roll.comparator} {roll.target}</span> : null;
 }
 
 /** Inline roll card for narrow layouts. */
@@ -48,13 +52,13 @@ function SceneCue({ event }: { event: GameEvent }) {
 function CalcCue({ event, seats }: { event: GameEvent; seats: readonly SeatPublic[] }) {
   const mechanics = event.detail.mechanics;
 
-  if (typeof mechanics?.controller_changed === "string") return <StageCue>{seatNameOf(seats, mechanics.controller_changed)}的座位已换人。</StageCue>;
+  if (isString(mechanics?.controller_changed)) return <StageCue>{seatNameOf(seats, mechanics.controller_changed)}的座位已换人。</StageCue>;
 
   if (mechanics?.screen_roll) return <StageCue>GM 在帷幕后掷了骰。</StageCue>;
 
-  if (typeof mechanics?.code !== "string") return <StageCue>{event.text}</StageCue>;
+  if (!isString(mechanics?.code)) return <StageCue>{event.text}</StageCue>;
 
-  return <Collapsible className="fs-calc-cue" summary={typeof mechanics.reason === "string" && mechanics.reason ? mechanics.reason : "计算记录"}>
+  return <Collapsible className="fs-calc-cue" summary={isString(mechanics.reason) && mechanics.reason ? mechanics.reason : "计算记录"}>
     <pre>{mechanics.code}</pre>
     <pre>{JSON.stringify(mechanics.result, null, 2)}</pre>
   </Collapsible>;
@@ -68,14 +72,14 @@ function StateLine({ event }: { event: GameEvent }) {
   const owner = change.seat_name ? `${change.seat_name}的` : "";
   const prev = Number(change.previous);
   const next = Number(change.value);
-  const numeric = typeof change.previous === "number" && typeof change.value === "number";
+  const numeric = isNumber(change.previous) && isNumber(change.value);
   const direction = numeric ? next > prev ? " fs-state--up" : next < prev ? " fs-state--down" : "" : "";
 
   return <p className={`fs-state${direction}`}>
     <span>{owner}{change.key}</span>
-    {change.previous !== null ? <span className="fs-state__from">{typeof change.previous === "string" ? change.previous : JSON.stringify(change.previous)}</span> : null}
+    {change.previous !== null ? <span className="fs-state__from">{isString(change.previous) ? change.previous : JSON.stringify(change.previous)}</span> : null}
     {change.previous !== null ? <Icon name="arrow" size={14} /> : null}
-    <span className="fs-state__to">{change.value === null ? "已清除" : typeof change.value === "string" ? change.value : JSON.stringify(change.value)}</span>
+    <span className="fs-state__to">{change.value === null ? "已清除" : isString(change.value) ? change.value : JSON.stringify(change.value)}</span>
   </p>;
 }
 

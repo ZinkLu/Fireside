@@ -61,6 +61,7 @@ function ToolDialog({ game, tool, close }: { game: GameDetail; tool: Tool; close
 export function GmTools({ game }: { game: GameDetail }) {
   const [tool, setTool] = useState<Tool>();
 
+  // SAFETY: Object.keys enumerates exactly the keys of the closed `titles` literal above, so every key is a Tool.
   return (
     <PanelSection title="桌上操作">
       <ActionRow>

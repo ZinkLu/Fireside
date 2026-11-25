@@ -35,7 +35,7 @@ export function createMediaCache(maxEntries = 32, maxBytes = 64 * 1024 * 1024) {
           trim();
 
           return next.url;
-        }).catch((error: unknown) => { if (entries.get(key) === next) entries.delete(key); throw error; });
+        }).catch((cause: unknown) => { if (entries.get(key) === next) entries.delete(key); throw cause; });
         entry = next; entries.set(key, next);
       }
 

@@ -6,6 +6,14 @@ export class UploadFailure extends Error {
   constructor(code: string, status: number) { super(code); this.code = code; this.status = status; }
 }
 
+/** An error response body carrying the server's machine-readable problem code. */
+interface FailureBody { code: string }
+
+// Local guard: node --test imports this module directly, so no runtime imports are allowed.
+function isFailureBody(value: unknown): value is FailureBody {
+  return value !== null && typeof value === "object" && "code" in value && typeof value.code === "string";
+}
+
 /** XHR provides upload progress while preserving the same URL, seat and credentials as REST. */
 export function uploadWithProgress<T>(client: FiresideClient, path: string, file: Blob, fields: Record<string, string>, onProgress: (percent: number) => void, signal: AbortSignal, makeRequest = () => new XMLHttpRequest()): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -27,13 +35,15 @@ export function uploadWithProgress<T>(client: FiresideClient, path: string, file
         const response: unknown = JSON.parse(xhr.responseText);
 
         if (xhr.status < 200 || xhr.status >= 300) {
-          const code = response && typeof response === "object" && "code" in response && typeof response.code === "string" ? response.code : xhr.status === 401 ? "E_AUTH_REQUIRED" : "E_INTERNAL";
+          const code = isFailureBody(response) ? response.code : xhr.status === 401 ? "E_AUTH_REQUIRED" : "E_INTERNAL";
           reject(new UploadFailure(code, xhr.status));
 
           return;
         }
 
-        onProgress(100); resolve(response as T);
+        onProgress(100);
+        // SAFETY: `T` is the caller's declared response contract for this endpoint; the parsed JSON body is forwarded unchanged.
+        resolve(response as T);
       } catch { reject(new UploadFailure("C_PARSE", xhr.status)); }
     };
 

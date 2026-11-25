@@ -1,13 +1,18 @@
 // Trace details include model messages, reasoning and tool invocations.
 import type { AgentRole, AgentTrace, ToolCall } from "@fireside/api-client";
-import { messageTimeline, terms, thinkingSegments } from "@fireside/domain";
+import { isJsonObject, isJsonValue, messageTimeline, terms, thinkingSegments, type JsonValue, type TraceMessage } from "@fireside/domain";
 import { Tag, Button, Collapsible, List, Select } from "@fireside/ui";
 import { useState } from "react";
 import { useAgentLoops, useAgentTrace, useAgentTraces } from "../../entities/agents";
 import { QueryState } from "../../shared/ui/QueryState";
 import "./agentTraces.css";
 
-const json = (v: unknown) => JSON.stringify(v, null, 2);
+const json = (v: JsonValue) => JSON.stringify(v, null, 2);
+
+/** Decode raw API trace messages (open records of unknown) into the domain TraceMessage contract. */
+function traceMessages(messages: AgentTrace["messages"]): TraceMessage[] {
+  return (messages ?? []).filter(isJsonObject);
+}
 
 export function ToolCallList({ calls }: { calls: ToolCall[] }) {
   return (
@@ -19,7 +24,7 @@ export function ToolCallList({ calls }: { calls: ToolCall[] }) {
         <>
           {t.name}{t.ms ? ` · ${String(t.ms)}ms` : ""}
           {t.error ? ` · 出错：${t.error}` : ""}
-          <Collapsible summary="调用参数"><pre>{json(t.args ?? {})}</pre></Collapsible>
+          <Collapsible summary="调用参数"><pre>{json(isJsonValue(t.args) ? t.args : {})}</pre></Collapsible>
           {t.result_preview ? <pre>{t.result_preview}</pre> : null}
         </>
       )}
@@ -28,7 +33,7 @@ export function ToolCallList({ calls }: { calls: ToolCall[] }) {
 }
 
 function Thinking({ messages }: { messages?: AgentTrace["messages"] }) {
-  const segments = thinkingSegments(messages);
+  const segments = thinkingSegments(traceMessages(messages));
 
   return segments.length ? (
     <div className="stack trace-thinking">
@@ -45,7 +50,7 @@ function Thinking({ messages }: { messages?: AgentTrace["messages"] }) {
 }
 
 function MessageTimeline({ messages }: { messages?: AgentTrace["messages"] }) {
-  const timeline = messageTimeline(messages);
+  const timeline = messageTimeline(traceMessages(messages));
 
   return (
     <ol className="trace-timeline">
@@ -93,10 +98,10 @@ export function TraceDetail({ id }: { id: string }) {
             <>
               <h4>消息往返</h4>
               <MessageTimeline messages={t.messages} />
-              <Collapsible summary={<>完整消息（{t.messages.length} 条）</>}><pre>{json(t.messages)}</pre></Collapsible>
+              <Collapsible summary={<>完整消息（{t.messages.length} 条）</>}><pre>{json(traceMessages(t.messages))}</pre></Collapsible>
             </>
           ) : null}
-          <Collapsible summary="完整输出"><pre>{json(t.output ?? null)}</pre></Collapsible>
+          <Collapsible summary="完整输出"><pre>{json(isJsonValue(t.output) ? t.output : null)}</pre></Collapsible>
         </div>
       )}
     </QueryState>
@@ -109,6 +114,7 @@ export function TraceList({ gameId, seatName, seatId }: { gameId: string; seatNa
   const q = useAgentTraces(gameId, seatId, limit);
   const [open, setOpen] = useState<string | null>(null);
 
+  // SAFETY: Object.keys enumerates exactly the keys of the closed `terms.agentRole` literal, whose keys are the AgentRole enum members.
   return <div className="trace-list">
     <div className="toolbar"><Button loading={q.isFetching} onClick={() => { void q.refetch(); }}>刷新记录</Button><Select aria-label="筛选角色" value={role} placeholder="所有角色" options={(Object.keys(terms.agentRole) as AgentRole[]).map((r) => ({ value: r, label: terms.agentRole[r] }))} onChange={(r) => { setRole(r); setLimit(50); setOpen(null); }} /></div>
     <QueryState q={q}>{(items) => {

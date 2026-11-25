@@ -1,5 +1,6 @@
 import { documentLabel } from "../../shared/i18n/documentLabels";
 import type { DocProperty, EditorDocType, PropertySchema, RuleDocumentSchema } from "@fireside/api-client";
+import { isJsonObject } from "@fireside/domain";
 import { PropertyList, PropertyRow } from "@fireside/editor";
 import { Button, Checkbox, Icon, Select, TextInput } from "@fireside/ui";
 import { KeyName } from "../../shared/ui/KeyValueTable";
@@ -74,7 +75,7 @@ function parseInput(kind: PropertySchema["kind"], text: string): {value: string}
   try {
     const value: unknown = JSON.parse(text);
 
-    if (kind === "list" ? Array.isArray(value) : value !== null && typeof value === "object" && !Array.isArray(value)) {
+    if (kind === "list" ? Array.isArray(value) : isJsonObject(value)) {
       return {value: JSON.stringify(value)};
     }
   } catch { /* Keep incomplete JSON in the input until it can be committed. */ }

@@ -80,6 +80,7 @@ export const GLOBAL_SETTINGS_SECTIONS = {
 export type GlobalSettingsKey = keyof typeof GLOBAL_SETTINGS_SECTIONS;
 
 /** Build settings navigation in registry order. */
+// SAFETY: Object.keys enumerates exactly the declared K keys of the exhaustive `sections` record.
 export const sectionItems = <K extends string>(sections: Record<K, SettingsSection>) =>
   (Object.keys(sections) as K[]).map((key) => ({ key, label: sections[key].label, description: sections[key].description, group: sections[key].group }));
 

@@ -80,6 +80,7 @@ interface ColorTokenEntry {
   readonly usage: string;
 }
 
+// SAFETY: tokens.json is the theme package's build-time contract; every color token entry carries name, value.night and usage.
 const COLOR_TOKENS = tokensData.color.tokens as readonly ColorTokenEntry[];
 
 const COLOR_SECTIONS: readonly { readonly title: string; readonly match: (name: string) => boolean }[] = [
@@ -101,30 +102,32 @@ const COLOR_SECTIONS: readonly { readonly title: string; readonly match: (name: 
   },
 ];
 
-const SURFACE_NAMES: Record<string, string> = {
+const SURFACE_NAMES = {
   "bg-base": "画布", "bg-panel": "托盘", "bg-raised": "卡片", "bg-overlay": "浮层",
-};
+} satisfies Readonly<Record<string, string>>;
 
-const THEME_ACCENT_NAMES: Record<string, string> = {
+const THEME_ACCENT_NAMES = {
   accent: "主操作", fire: "氛围光", brass: "细节色",
-};
+} satisfies Readonly<Record<string, string>>;
 
 const PRESET_BAR_TOKENS = ["bg-base", "bg-panel", "bg-raised", "bg-overlay", "accent", "fire", "brass"] as const;
 
-const CONTRAST_BACKGROUNDS: Record<string, string> = {
+// The background token each foreground token is contrasted against.
+const CONTRAST_BACKGROUNDS = new Map(Object.entries({
   text: "bg-raised", "text-2": "bg-raised", "text-3": "bg-raised", "accent-ink": "bg-raised", brass: "bg-raised",
   "on-accent": "accent", "on-inverse": "bg-inverse", "line-control": "bg-raised",
   success: "success-soft", warning: "warning-soft", danger: "danger-soft", private: "private-soft",
   "paper-ink": "paper", "paper-dim": "paper",
-};
+} satisfies Record<string, string>));
 
-const SPACING_ROLES: Record<string, string> = {
+// Role labels for the spacing and corner tokens shown in the scales below.
+const SPACING_ROLES = new Map(Object.entries({
   "space-1": "图文", "space-2": "同行", "space-3": "字段", "space-4": "卡片", "space-6": "分组", "space-8": "章节",
-};
+} satisfies Record<string, string>));
 
-const CORNER_ROLES: Record<string, string> = {
+const CORNER_ROLES = new Map(Object.entries({
   "radius-xs": "小标记", "radius-sm": "控件", "radius-md": "卡片", "radius-lg": "弹层",
-};
+} satisfies Record<string, string>));
 
 export function TokensView({
   theme,
@@ -276,10 +279,10 @@ export function TokensView({
         <section className="wb-token-group">
           <h2>常用间距</h2>
           <div className="wb-spacing-scale">
-            {tokensData.spacing.tokens.filter(({ name }) => name in SPACING_ROLES).map(({ name, value }) => (
+            {tokensData.spacing.tokens.filter(({ name }) => SPACING_ROLES.has(name)).map(({ name, value }) => (
               <div key={name} title={`--${name}`}>
                 <i aria-hidden="true" style={{ height: `var(--${name})` }} />
-                <code>{value}</code><small>{SPACING_ROLES[name]}</small>
+                <code>{value}</code><small>{SPACING_ROLES.get(name)}</small>
               </div>
             ))}
           </div>
@@ -287,10 +290,10 @@ export function TokensView({
         <section className="wb-token-group">
           <h2>常用圆角</h2>
           <div className="wb-corner-scale">
-            {tokensData.radius.tokens.filter(({ name }) => name in CORNER_ROLES).map(({ name, value }) => (
+            {tokensData.radius.tokens.filter(({ name }) => CORNER_ROLES.has(name)).map(({ name, value }) => (
               <div key={name} title={`--${name}`}>
                 <i aria-hidden="true" style={{ borderRadius: `var(--${name})` }} />
-                <code>{value}</code><small>{CORNER_ROLES[name]}</small>
+                <code>{value}</code><small>{CORNER_ROLES.get(name)}</small>
               </div>
             ))}
           </div>
@@ -305,7 +308,7 @@ export function TokensView({
             <div className="wb-swatch-grid">
               {COLOR_TOKENS.filter(({ name }) => section.match(name)).map((token) => {
                 const hex = colors[token.name];
-                const backdrop = CONTRAST_BACKGROUNDS[token.name];
+                const backdrop = CONTRAST_BACKGROUNDS.get(token.name);
 
                 return (
                   <div key={token.name} className="wb-token-card">

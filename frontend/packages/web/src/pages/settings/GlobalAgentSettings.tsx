@@ -18,7 +18,13 @@ import { useAutoSave } from "../../shared/ui/useAutoSave";
 const BUILTIN: AgentLoopName = "pydantic_ai";
 const isBuiltin = (name: string | undefined): boolean => name === BUILTIN;
 
-function engineBadge(loop: AgentLoop): { tone: "success" | "warning" | "muted"; text: string } {
+/** Availability badge shown next to an engine choice. */
+interface EngineBadge {
+  tone: "success" | "warning" | "muted";
+  text: string;
+}
+
+function engineBadge(loop: AgentLoop): EngineBadge {
   if (!loop.available) return { tone: "muted", text: "未安装" };
 
   if (loop.ready === true) return { tone: "success", text: "可用" };
@@ -76,6 +82,7 @@ interface TemplateDraft {
   nums: Record<HarnessNumKey, string>;
 }
 
+// SAFETY: Object.fromEntries is fed exactly the HARNESS_NUMS keys with String() values, so the record covers every HarnessNumKey.
 const templateDraft = (t: AgentTemplate): TemplateDraft => ({
   loop: t.loop ?? "",
   model: t.model ?? "",
@@ -94,6 +101,7 @@ const numError = (d: TemplateDraft, key: HarnessNumKey) => {
 
 const templateValid = (d: TemplateDraft) => HARNESS_NUMS.every(({ key }) => !numError(d, key));
 
+// SAFETY: Object.fromEntries is fed exactly the HARNESS_NUMS keys with Number() values, matching Pick<HarnessSettings, HarnessNumKey>'s numeric fields.
 const templateBody = (d: TemplateDraft): AgentTemplateInput => ({
   loop: d.loop,
   model: d.model.trim(),
@@ -136,9 +144,9 @@ function TemplateEditor({ t, loops }: { t: AgentTemplate; loops: AgentLoop[] }) 
       <div className="stack">
         <Toggle checked={d.spill} onChange={(spill) => { auto.commit({ ...d, spill }); }} label={terms.harness.spill} />
         <Toggle checked={d.compact} onChange={(compact) => { auto.commit({ ...d, compact }); }} label={terms.harness.compact} />
-        <div className="form-grid">{HARNESS_NUMS.filter((x) => flags[x.on]).map((x) => <Field key={x.key} label={x.label} hint={x.hint} error={numError(d, x.key)}>
+        <div className="form-grid">{HARNESS_NUMS.flatMap((x) => flags[x.on] ? [<Field key={x.key} label={x.label} hint={x.hint} error={numError(d, x.key)}>
           <TextInput type="number" step={x.step} value={d.nums[x.key]} onChange={(v) => { auto.edit({ ...d, nums: { ...d.nums, [x.key]: v } }); }} />
-        </Field>)}</div>
+        </Field>] : [])}</div>
       </div>
     </Collapsible> : null}
     <div className="toolbar">

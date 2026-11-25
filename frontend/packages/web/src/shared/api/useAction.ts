@@ -7,7 +7,7 @@ export interface ActionOptions<V, R> {
   scope?: { id: string };
   invalidate?: QueryKey[] | ((res: R, vars: V) => QueryKey[]);
   onSuccess?: (res: R, vars: V) => void | Promise<void>;
-  onError?: (e: unknown, vars: V) => boolean | undefined; // Return true if the caller already handled the error.
+  onError?: (cause: unknown, vars: V) => boolean | undefined; // Return true if the caller already handled the error.
   successText?: string | ((res: R) => string);
 }
 
@@ -22,15 +22,15 @@ export function useAction<V = void, R = unknown>(fn: (vars: V) => Promise<R>, op
     scope: opts.scope,
     mutationFn: fn,
     onSuccess: async (res, vars) => {
-      const keys = typeof opts.invalidate === "function" ? opts.invalidate(res, vars) : opts.invalidate ?? [];
+      const keys = opts.invalidate instanceof Function ? opts.invalidate(res, vars) : opts.invalidate ?? [];
       keys.forEach((k) => void qc.invalidateQueries({ queryKey: k }));
 
-      if (opts.successText) notify(typeof opts.successText === "function" ? opts.successText(res) : opts.successText, "success");
+      if (opts.successText) notify(opts.successText instanceof Function ? opts.successText(res) : opts.successText, "success");
       await opts.onSuccess?.(res, vars);
     },
-    onError: (e, vars) => {
-      if (opts.onError?.(e, vars)) return;
-      notify(errorText(e), "danger");
+    onError: (cause, vars) => {
+      if (opts.onError?.(cause, vars)) return;
+      notify(errorText(cause), "danger");
     },
   });
 

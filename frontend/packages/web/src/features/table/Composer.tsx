@@ -8,6 +8,10 @@ import { seatColorOf } from "./seatColor";
 
 const newKey = () => crypto.randomUUID().replaceAll("-", "");
 
+interface SeatStyle extends CSSProperties {
+  "--seat": string;
+}
+
 /** Reuse the request key if the same submission is retried. */
 function useClientKey() {
   const key = useRef(newKey());
@@ -39,9 +43,10 @@ export function PlayerComposer({ game }: { game: GameDetail }) {
   const name = game.me?.name ?? "";
   const mineTurn = game.pending_speakers.includes(game.my_seat_id ?? "");
   const seat = seatColorOf(game.seats, game.my_seat_id);
+  const formStyle: SeatStyle | undefined = seat ? { "--seat": seat } : undefined;
 
   // Show the actor, dialogue and action together.
-  return <form className={`fs-composer${mineTurn ? " is-turn" : ""}`} aria-label="发言" style={seat ? { "--seat": seat } as CSSProperties : undefined} onSubmit={(event) => { event.preventDefault(); send(); }}>
+  return <form className={`fs-composer${mineTurn ? " is-turn" : ""}`} aria-label="发言" style={formStyle} onSubmit={(event) => { event.preventDefault(); send(); }}>
     {post.error ? <Banner tone="danger">{errorText(post.error)}</Banner> : null}
     <div className="fs-composer__box">
       <p className="fs-composer__who" aria-hidden="true">{name}{mineTurn ? <span className="fs-composer__turn">轮到你</span> : null}</p>
@@ -84,7 +89,7 @@ export function RollPrompt({ game, seatId, request, who, waiting }: { game: Game
   const key = useClientKey();
   const roll = useGameAction<undefined>(game.id, "rolls", () => ({seat_id: seatId, client_key: key.current()}), {onDone: key.next});
   const mine = seatId === game.my_seat_id;
-  const need = typeof target === "number" ? `结果 ${request.comparator} ${String(target)} 成功` : "";
+  const need = target !== null && target !== undefined ? `结果 ${request.comparator} ${String(target)} 成功` : "";
   const label = waiting ? `等${who}掷骰` : mine ? "轮到你掷骰" : `${who}的检定`;
 
   return <section className={`fs-roll-prompt${waiting ? " fs-roll-prompt--waiting" : mine ? " is-mine" : " fs-roll-prompt--gm"}`} aria-label={label}>

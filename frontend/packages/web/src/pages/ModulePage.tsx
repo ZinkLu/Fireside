@@ -271,13 +271,13 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
               disabled={!infoTitle.trim()}
               loading={moduleSaving}
               onClick={() => {
-                void patchModule(() => ({
-                  title: infoTitle.trim(),
-                  seed: infoSeed,
-                  ...(libraries.join() !== module.sources.filter(s => s.world_id !== module.source_world_id).map(s => s.world_id).join()
-                    ? {library_world_ids: libraries} : {}),
-                  ...(infoRules !== module.rules ? { rules: infoRules } : {}),
-                })).then(() => { setDialog(null); }).catch(() => undefined);
+                const patch: Omit<ModulePatch, "expected_revision"> = { title: infoTitle.trim(), seed: infoSeed };
+
+                if (libraries.join() !== module.sources.filter(s => s.world_id !== module.source_world_id).map(s => s.world_id).join()) patch.library_world_ids = libraries;
+
+                if (infoRules !== module.rules) patch.rules = infoRules;
+
+                void patchModule(() => patch).then(() => { setDialog(null); }).catch(() => undefined);
               }}
             >
               保存

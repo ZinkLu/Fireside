@@ -1,7 +1,7 @@
 import { isApiError } from "@fireside/api-client";
 
 // Map server and client error codes to localized interface messages.
-export const errorTexts: Record<string, string> = {
+export const errorTexts = {
   E_VALIDATION: "填写的内容不合格式，请检查后再试",
   E_NOT_FOUND: "找不到这项内容，可能已被移走",
   E_VISIBILITY_DENIED: "你没有权限查看这项内容",
@@ -29,12 +29,17 @@ export const errorTexts: Record<string, string> = {
   C_TIMEOUT: "请求超时，请重试",
   C_PARSE: "服务响应格式有误，请重试",
   C_DRAFT_OUTDATED: "内容已在别处更新，这次没有保存。当前修改仍保留；取消编辑后可查看最新内容。",
-};
+} satisfies Record<string, string>;
 
-export function errorText(e: unknown): string {
-  if (isApiError(e)) {
-    const base = errorTexts[e.code] ?? errorTexts.E_INTERNAL;
-    const fields = e.errors?.map((f) => `${f.path}: ${f.message}`).join("；");
+/** Read an own key of the error text map; server error codes are arbitrary strings. */
+function lookupErrorText(texts: Record<string, string>, code: string): string | undefined {
+  return Object.hasOwn(texts, code) ? texts[code] : undefined;
+}
+
+export function errorText(cause: unknown): string {
+  if (isApiError(cause)) {
+    const base = lookupErrorText(errorTexts, cause.code) ?? errorTexts.E_INTERNAL;
+    const fields = cause.errors?.map((f) => `${f.path}: ${f.message}`).join("；");
 
     return fields ? `${base}（${fields}）` : base;
   }

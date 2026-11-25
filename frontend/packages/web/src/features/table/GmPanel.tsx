@@ -1,5 +1,5 @@
 import type { GameDetail, GamePace, SeatDetail } from "@fireside/api-client";
-import { paceLabels, seatRoleLabels } from "@fireside/domain";
+import { paceLabels, seatRoleLabels, type JsonValue } from "@fireside/domain";
 import {
   ActionRow,
   Banner,
@@ -88,10 +88,16 @@ function RollDialog({ game, seat, onClose }: { game: GameDetail; seat: SeatDetai
   );
 }
 
-function parseStateValue(raw: string): unknown {
+/** Decode free-form state input: empty clears, JSON literals keep their type, anything else stays text. */
+function parseStateValue(raw: string): JsonValue {
   if (!raw.trim()) return null;
 
-  try { return JSON.parse(raw) as unknown; } catch { return raw; }
+  try {
+    // SAFETY: JSON.parse returns exactly the JSON encoding of the author's input, which the state endpoint stores verbatim.
+    return JSON.parse(raw) as JsonValue;
+  } catch {
+    return raw;
+  }
 }
 
 function StateDialog({ game, seat, onClose }: { game: GameDetail; seat: SeatDetail | null; onClose: () => void }) {
@@ -199,6 +205,7 @@ export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly Sea
   const others = seats.filter((seat) => seat.role !== "gm");
   const close = () => { setDialog(null); };
 
+  // SAFETY: Object.keys enumerates exactly the keys of the exhaustive `paceLabels: Readonly<Record<GamePace, string>>` contract from @fireside/domain.
   return (
     <div className="table-panel-stack">
       {game.status === "active" && game.my_seat_id === null && gm ? (

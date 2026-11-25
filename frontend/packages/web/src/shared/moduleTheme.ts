@@ -18,7 +18,12 @@ type ThemeStoreMap = Partial<Record<string, StoredThemeChoice>>;
 const listeners = new Set<() => void>();
 const EMPTY_STORE: ThemeStoreMap = {};
 let cachedRaw: string | null = null;
-let cachedMap: ThemeStoreMap = EMPTY_STORE;
+let cachedMap = EMPTY_STORE;
+
+/** A plain JSON record; theme choices are only ever stored keyed by module or world id. */
+function isStoredRecord(value: unknown): value is ThemeStoreMap {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
 
 function readStore(): ThemeStoreMap {
   if (typeof window === "undefined") return {};
@@ -37,7 +42,7 @@ function readStore(): ThemeStoreMap {
 
     const parsed: unknown = JSON.parse(raw);
 
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    if (isStoredRecord(parsed)) {
       cachedMap = parsed;
 
       return cachedMap;
@@ -121,14 +126,17 @@ export function setModuleThemeCustomColor(keys: readonly (string | null | undefi
   writeStore(next);
 }
 
-export function useModuleTheme(
-  keys: readonly (string | null | undefined)[],
-): {
+/** The resolved module theme plus the setters bound to this component's keys. */
+export interface ModuleThemeApi {
   theme: ModuleThemeSpec;
   presets: readonly ModuleThemeSpec[];
   setPreset: (presetId: string) => void;
   setCustomColor: (hex: string) => void;
-} {
+}
+
+export function useModuleTheme(
+  keys: readonly (string | null | undefined)[],
+): ModuleThemeApi {
   const store = useSyncExternalStore(subscribe, readStore, () => EMPTY_STORE);
   let theme: ModuleThemeSpec | null = null;
 

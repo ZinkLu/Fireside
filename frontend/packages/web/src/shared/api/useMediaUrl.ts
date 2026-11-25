@@ -4,8 +4,15 @@ import { mediaCache } from "./mediaCache";
 import { errorText } from "../i18n/errors";
 import { useClient, useGuestSession } from "./client";
 
+/** Resolved media URL state for one asset path. */
+export interface MediaUrlState {
+  url: string | undefined;
+  isLoading: boolean;
+  error: string | undefined;
+}
+
 /** Media elements cannot attach Bearer headers. Keep authenticated bytes in a short-lived blob URL. */
-export function useMediaUrl(path: string | null, enabled = true, query?: Query): { url: string | undefined; isLoading: boolean; error: string | undefined } {
+export function useMediaUrl(path: string | null, enabled = true, query?: Query): MediaUrlState {
   const client = useClient();
   const session = useGuestSession();
   const token = client.options.token;
@@ -20,9 +27,10 @@ export function useMediaUrl(path: string | null, enabled = true, query?: Query):
     if (!path || !enabled || !token) return;
     let active = true;
     // Serialize the caller-owned query to avoid restarting for a new inline object each render.
+    // SAFETY: queryKey is JSON.stringify of the caller's Query captured above, so parsing it restores exactly that Query.
     const requestQuery = JSON.parse(queryKey) as Query;
     const lease = mediaCache.acquire(JSON.stringify([client.options.baseUrl, token, path, queryKey]), (signal) => client.blob(path, { signal, query: requestQuery }));
-    void lease.promise.then((url) => { if (active) setResource({ identity, url }); }).catch((error: unknown) => { if (active) setResource({ identity, error: errorText(error) }); });
+    void lease.promise.then((url) => { if (active) setResource({ identity, url }); }).catch((cause: unknown) => { if (active) setResource({ identity, error: errorText(cause) }); });
 
     return () => { active = false; lease.release(); };
   }, [identity]);

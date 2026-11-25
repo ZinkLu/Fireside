@@ -8,12 +8,13 @@ import type {
   RuleDocumentSchema,
   TreeNode,
 } from "@fireside/api-client";
+import type { JsonValue } from "@fireside/domain";
 import type { FileTreeDrop, FileTreeNode } from "@fireside/editor";
 import type { IconName } from "@fireside/ui";
 
 export type SeatOption = "none" | "player" | "npc";
 
-const VALID_ICONS: ReadonlySet<IconName> = new Set([
+const VALID_ICONS: ReadonlySet<string> = new Set<IconName>([
   "home", "world", "book", "module", "quill", "archive", "plus", "minus", "search",
   "arrow", "external", "upload", "download", "settings", "branch", "spark", "chevron",
   "back", "clock", "menu", "close", "check", "check-circle", "leaf", "play", "pause",
@@ -29,7 +30,10 @@ export function normKey(raw: string): string {
 }
 
 export function toIconName(raw: string | undefined, fallback: IconName = "file"): IconName {
-  if (raw && VALID_ICONS.has(raw as IconName)) return raw as IconName;
+  if (raw !== undefined && VALID_ICONS.has(raw)) {
+    // SAFETY: VALID_ICONS is built from literal IconName strings only, so membership proves raw is an IconName.
+    return raw as IconName;
+  }
 
   return fallback;
 }
@@ -53,8 +57,13 @@ export function docIconFor(doc: DocumentDirectoryEntry, schema: RuleDocumentSche
   return toIconName(findDocTypeSchema(doc.doc_type, schema).icon);
 }
 
-export function formatAttrValue(value: unknown): string {
-  return typeof value === "string" ? value : JSON.stringify(value);
+// Local guard: node --test imports this module directly, so runtime imports are not allowed.
+function isText(value: JsonValue): value is string {
+  return typeof value === "string";
+}
+
+export function formatAttrValue(value: JsonValue): string {
+  return isText(value) ? value : JSON.stringify(value);
 }
 
 function defaultFoldersFor(schema: RuleDocumentSchema): { id: string; name: string; type: EditorDocType }[] {
@@ -103,10 +112,10 @@ export function reconcileTree(
     return nodes;
   }
 
-  const folderIds = new Set(saved.filter((node) => node.kind === "folder").map((node) => node.id));
+  const folderIds = new Set(saved.flatMap((node) => node.kind === "folder" ? [node.id] : []));
 
   const folderByName = new Map(
-    saved.filter((node) => node.kind === "folder").map((node) => [normKey(node.name), node.id]),
+    saved.flatMap((node): [string, string][] => node.kind === "folder" ? [[normKey(node.name), node.id]] : []),
   );
 
   const seen = new Set<string>();

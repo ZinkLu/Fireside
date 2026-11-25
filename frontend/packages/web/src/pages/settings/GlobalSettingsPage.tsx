@@ -72,7 +72,8 @@ function AppearanceSection() {
   return <QueryState q={q}>{(prefs) => <PreferencesForm prefs={prefs} />}</QueryState>;
 }
 
-const USAGE_PURPOSE_LABELS: Record<string, string> = {
+// Usage labels keyed by the server's open purpose identifiers.
+const USAGE_PURPOSE_LABELS = new Map(Object.entries({
   authoring_chat: "创作对话",
   authoring_generate: "生成创作提案",
   gm_turn: "GM 回应",
@@ -80,14 +81,14 @@ const USAGE_PURPOSE_LABELS: Record<string, string> = {
   seat_turn: "AI 座位发言",
   wiki_rewrite: "改写词条文字",
   summary_draft: "起草词条简介",
-};
+} satisfies Record<string, string>));
 
 function UsageSection() {
   const [period, setPeriod] = useState("month");
   const q = useGlobalUsage(period);
   const { money, usageCost } = useMoney();
 
-  return <section className="panel"><div className="section-heading"><div><h2>{GLOBAL_SETTINGS_SECTIONS.usage.label}</h2></div><Select aria-label="用量统计时段" value={period} options={[{ value: "month", label: "本月" }, { value: "week", label: "最近七天" }, { value: "all", label: "全部时间" }]} onChange={setPeriod} /></div><QueryState q={q}>{(usage) => <><dl className="summary-list"><div><dt>累计花费</dt><dd>{usageCost(usage)}{usage.cost_unknown ? <small> · 部分服务价格未知</small> : null}</dd></div><div><dt>服务调用</dt><dd>{usage.calls.toLocaleString()} 次</dd></div><div><dt>文本用量</dt><dd>{(usage.tokens_in + usage.tokens_out).toLocaleString()} 词元</dd></div></dl><h3>按用途</h3><Table rows={usage.by_purpose ?? []} rowKey={(row) => row.purpose} empty="暂无调用记录。" columns={[{ key: "purpose", header: "用途", render: (row) => USAGE_PURPOSE_LABELS[row.purpose] ?? row.purpose }, { key: "calls", header: "调用次数", render: (row) => row.calls }, { key: "cost", header: usage.cost_unknown ? "已知费用" : "花费", render: (row) => money(row.cost_usd_micros) }]} /></>}</QueryState></section>;
+  return <section className="panel"><div className="section-heading"><div><h2>{GLOBAL_SETTINGS_SECTIONS.usage.label}</h2></div><Select aria-label="用量统计时段" value={period} options={[{ value: "month", label: "本月" }, { value: "week", label: "最近七天" }, { value: "all", label: "全部时间" }]} onChange={setPeriod} /></div><QueryState q={q}>{(usage) => <><dl className="summary-list"><div><dt>累计花费</dt><dd>{usageCost(usage)}{usage.cost_unknown ? <small> · 部分服务价格未知</small> : null}</dd></div><div><dt>服务调用</dt><dd>{usage.calls.toLocaleString()} 次</dd></div><div><dt>文本用量</dt><dd>{(usage.tokens_in + usage.tokens_out).toLocaleString()} 词元</dd></div></dl><h3>按用途</h3><Table rows={usage.by_purpose ?? []} rowKey={(row) => row.purpose} empty="暂无调用记录。" columns={[{ key: "purpose", header: "用途", render: (row) => USAGE_PURPOSE_LABELS.get(row.purpose) ?? row.purpose }, { key: "calls", header: "调用次数", render: (row) => row.calls }, { key: "cost", header: usage.cost_unknown ? "已知费用" : "花费", render: (row) => money(row.cost_usd_micros) }]} /></>}</QueryState></section>;
 }
 
 function DataSection() {

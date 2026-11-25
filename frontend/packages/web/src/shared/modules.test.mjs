@@ -19,7 +19,11 @@ const UNLISTED_ROUTES = {
 };
 
 function routes() {
-  return [...read("app/App.tsx").matchAll(/path: "([^"]+)"/g)].map((m) => m[1]).filter((p) => p.startsWith("/") || p === "*");
+  return [...read("app/App.tsx").matchAll(/path: "([^"]+)"/g)].flatMap((m) => {
+    const p = m[1];
+
+    return p.startsWith("/") || p === "*" ? [p] : [];
+  });
 }
 
 test("Every App.tsx route belongs to a sidebar module or has a documented reason for exclusion", () => {

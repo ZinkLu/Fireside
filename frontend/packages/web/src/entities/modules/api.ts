@@ -6,12 +6,12 @@ import { errorText } from "../../shared/i18n/errors";
 
 export type { ModuleWorkspace };
 
-export function moduleError(error: unknown): string {
-  if (isApiError(error) && error.code === "E_AUTHORING_CONFLICT") return "模组已有新的修改，这次没有保存。当前输入仍保留，请核对最新内容；需要重新读取时可在文档操作中放弃未保存修改。";
+export function moduleError(cause: unknown): string {
+  if (isApiError(cause) && cause.code === "E_AUTHORING_CONFLICT") return "模组已有新的修改，这次没有保存。当前输入仍保留，请核对最新内容；需要重新读取时可在文档操作中放弃未保存修改。";
 
-  if (isApiError(error) && error.code === "E_VALIDATION") return error.detail ?? errorText(error);
+  if (isApiError(cause) && cause.code === "E_VALIDATION") return cause.detail ?? errorText(cause);
 
-  return errorText(error);
+  return errorText(cause);
 }
 
 export function useModules() {

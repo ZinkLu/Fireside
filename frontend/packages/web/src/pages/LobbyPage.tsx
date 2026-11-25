@@ -77,7 +77,13 @@ function roleBadgeText(entry: SeatEntry): string {
   return entry.role === "gm" ? "讲述与裁定" : "可选角色";
 }
 
-function seatContextNote(entry: SeatEntry, occupant: SeatOccupant): { icon: IconName; text: string } {
+/** Icon and one-line note explaining what a seat choice unlocks. */
+interface SeatContextNote {
+  icon: IconName;
+  text: string;
+}
+
+function seatContextNote(entry: SeatEntry, occupant: SeatOccupant): SeatContextNote {
   if (occupant === "open") {
     return { icon: "link", text: "开局后在「座位」创建邀请链接" };
   }

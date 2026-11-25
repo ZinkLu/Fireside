@@ -12,7 +12,7 @@ import { QueryState } from "../shared/ui/QueryState";
 import { SearchField } from "../shared/ui/SearchField";
 import { GLOBAL_SETTINGS_SECTIONS } from "../shared/modules";
 
-const TIER_LABELS: Partial<Record<string, string>> = { strong: "高能力", standard: "标准", cheap: "经济", local: "本地" };
+const TIER_LABELS: Readonly<Record<ModelSpec["tier"], string>> = { strong: "高能力", standard: "标准", cheap: "经济", local: "本地" };
 
 function availabilityLabel(m: ModelSpec): string {
   if (m.availability?.ok === true) return "可用";
@@ -28,7 +28,7 @@ function ModelName({ m }: { m: ModelSpec }) {
   return <>
     <div className="model-catalog-name">
       <strong>{name ?? m.id}</strong>
-      {m.auto !== false ? <Tag>自动挑选 · {TIER_LABELS[m.tier] ?? m.tier}</Tag> : null}
+      {m.auto !== false ? <Tag>自动挑选 · {TIER_LABELS[m.tier]}</Tag> : null}
       {status ? <Tag tone={m.info?.status === "deprecated" ? "warning" : "info"}>{status}</Tag> : null}
     </div>
     {name ? <code className="model-catalog-id">{m.id}</code> : null}
@@ -85,7 +85,7 @@ export function ModelCatalogPanel() {
             { key: "id", header: "模型", render: (m) => <ModelName m={m} /> },
             { key: "p", header: "提供方", render: (m) => m.provider },
             { key: "limit", header: "上下文 / 输出", render: (m) => `${formatTokenLimit(m.context_window)} / ${formatTokenLimit(m.max_output_tokens)}` },
-            { key: "price", header: "价格（每百万词元）", render: (m) => <>{modelPriceLines(m, money).map((line) => <span key={line} className="model-catalog-line">{line}</span>)}{typeof m.info?.price_cache_read === "number" ? <small className="muted model-catalog-sub">缓存读取 {money(m.info.price_cache_read)}</small> : null}</> },
+            { key: "price", header: "价格（每百万词元）", render: (m) => <>{modelPriceLines(m, money).map((line) => <span key={line} className="model-catalog-line">{line}</span>)}{m.info?.price_cache_read !== null && m.info?.price_cache_read !== undefined ? <small className="muted model-catalog-sub">缓存读取 {money(m.info.price_cache_read)}</small> : null}</> },
             { key: "caps", header: "能力", render: (m) => <span className="model-catalog-caps">{modelCapabilityLabels(m).join(" · ") || "—"}</span> },
             { key: "a", header: "连接状态", render: (m) => <Tag tone={m.availability?.ok === true ? "success" : "muted"}>{availabilityLabel(m)}</Tag> },
           ]} />
