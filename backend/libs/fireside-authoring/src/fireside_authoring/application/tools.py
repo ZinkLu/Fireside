@@ -240,9 +240,7 @@ class AuthoringTools:
 
     async def get_proposal(self, deps: TurnDeps, id: str, offset: int = 0) -> str:
         """Inspect a proposal in this request's history. Page through changes with offset and next_offset."""
-        proposal = self.view.proposals.get(id)
-        if proposal is None:
-            raise ValidationError("The proposal is outside this request's history.")
+        proposal = await self.view.proposal(id)
         limit = self.budget.page_limit
         header = fit_metadata({"id": id, "status": proposal.status, "summary": clip(proposal.summary, 300)}, limit // 3)
 

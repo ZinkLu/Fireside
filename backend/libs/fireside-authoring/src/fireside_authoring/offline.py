@@ -72,7 +72,7 @@ def _draft(
                 DraftOperation(
                     action="update_entity",
                     entity_id=target,
-                    body_markdown=f"{body}\n\nLocal residents remember the incident.".strip(),
+                    body_markdown=(body + "\n\n" if body else "") + "Local residents remember the incident.",
                 ),
             ),
             citation_ids=citations,

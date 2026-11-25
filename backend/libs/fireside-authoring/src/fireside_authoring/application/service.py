@@ -251,7 +251,7 @@ class AuthoringService(BaseService):
         target: AuthoringTarget,
         sources: tuple[Citation, ...],
         history: tuple[AuthoringMessage, ...] = (),
-        proposals: tuple[Proposal, ...] | None = None,
+        session_id: AuthoringSessionId | None = None,
         on_output: Callable[[str], None] | None = None,
         on_status: Callable[[str], None] | None = None,
     ) -> tuple[AuthoringOutput, tuple[Citation, ...]]:
@@ -272,10 +272,8 @@ class AuthoringService(BaseService):
             tools_available=strategy != "static(fallback)",
         )
         schema = await self.entity_service.document_schema(snapshot.world.id)
-        if proposals is None and progressive:
-            recent = await self.authoring_proposals.by_world(target.world_id, limit=5)
-            proposals = tuple(p for p in reversed(recent) if p.module_id == target.module_id)
-        view = WorkspaceView(snapshot, proposals or ())
+        captured, archived = await self.authoring_proposals.read_history(target.world_id, target.module_id, session_id)
+        view = WorkspaceView(snapshot, captured, archived=archived, load_archived=self.authoring_proposals.get)
         ledger = ReadLedger()
         if progressive:
             context = progressive_context(
@@ -291,7 +289,7 @@ class AuthoringService(BaseService):
                 mode,
                 sources,
                 history,
-                proposals or (),
+                captured if session_id is not None else (),
                 schema,
                 prompt_limit,
                 self.config.max_history_messages,
@@ -440,7 +438,7 @@ class AuthoringService(BaseService):
             target=target,
             sources=sources,
             history=history,
-            proposals=await self.authoring_proposals.by_session(session_id),
+            session_id=session_id,
             on_output=on_output,
             on_status=on_status,
         )

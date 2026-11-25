@@ -234,7 +234,6 @@ def progressive_context(
         brief["web_results"] = results
         for citation in web[: len(results)]:
             ledger.record(citation)
-    recent = islice(reversed(view.proposals.values()), 5)
     brief["recent_proposals"] = limited_items(
         (
             {
@@ -244,7 +243,7 @@ def progressive_context(
                 "operation_count": len(p.operations),
                 "changes": limited_items((change_card(op) for op in p.operations), 700),
             }
-            for p in recent
+            for p in reversed(view.recent_proposals)
         ),
         4500,
     )

@@ -635,3 +635,24 @@ def test_small_harness_spill_threshold_preserves_visible_read_evidence(client):
     [cite] = result.json()["message"]["citations"]
     assert cite["id"] == doc["id"] and len(cite["excerpt"]) <= 200
     assert cite["excerpt"] in shown
+
+
+def test_standalone_reads_prior_proposals_beyond_the_recent_summaries(client, scripted):
+    w = world(client)
+    other = world(client, "Another workspace")
+    scripted["operations"] = [create_op("Foreign proposal")]
+    foreign = generate(client, other["id"])
+    proposals = []
+    for n in range(7):
+        scripted["operations"] = [create_op(f"Location {n}", body_markdown=f"Original draft {n}")]
+        proposals.append(generate(client, w["id"]))
+    assert client.post(f"{API}/authoring/proposals/{proposals[0]['id']}/reject").status_code == 200
+    scripted["reads"] = [("get_proposal", {"id": p["id"]}) for p in (proposals[0], proposals[1], foreign)]
+    generate(client, w["id"], prompt="Check both earlier drafts before adding the new location.")
+    request = scripted["calls"][-1]
+    assert "Original draft 0" not in request["messages"][-1].content
+    archived, pending, outside = request["reads"]
+    assert not archived.is_error and json.loads(archived.text)["status"] == "rejected"
+    assert "+Original draft 0" in archived.text
+    assert not pending.is_error and "+Original draft 1" in pending.text
+    assert outside.is_error

@@ -34,6 +34,12 @@ class AuthoringProposalRepository(Protocol):
     async def by_world(
         self, world_id: WorldId, *, status: ProposalStatus | None = None, limit: int = 100
     ) -> tuple[Proposal, ...]: ...
+    async def read_history(
+        self, world_id: WorldId, module_id: ModuleId | None, session_id: AuthoringSessionId | None
+    ) -> tuple[tuple[Proposal, ...], frozenset[AuthoringProposalId]]:
+        """Capture mutable and recent proposals, plus the IDs of older immutable proposals in scope."""
+        ...
+
     async def add(self, proposal: Proposal) -> None: ...
     async def update_pending(self, proposal: Proposal, *, expected_revision: int) -> bool:
         """Update only a pending proposal at the expected revision."""

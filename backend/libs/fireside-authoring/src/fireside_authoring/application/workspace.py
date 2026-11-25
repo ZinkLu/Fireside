@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Awaitable, Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Literal
 
 from fireside_kernel.errors import ValidationError
+from fireside_kernel.ids import AuthoringProposalId
 from fireside_kernel.text import normalize_name
 from fireside_world.domain.model import Entity, TreeNode
 from fireside_world.domain.modules import document_paths
@@ -91,10 +92,20 @@ def legacy_excerpt(entity: Entity) -> str:
 class WorkspaceView:
     """Resolve all tool reads against the workspace and proposal history captured at submission."""
 
-    def __init__(self, snapshot: Snapshot, proposals: tuple[Proposal, ...] = ()) -> None:
+    def __init__(
+        self,
+        snapshot: Snapshot,
+        proposals: tuple[Proposal, ...] = (),
+        *,
+        archived: frozenset[AuthoringProposalId] = frozenset(),
+        load_archived: Callable[[AuthoringProposalId], Awaitable[Proposal | None]] | None = None,
+    ) -> None:
+        self._archived = archived
+        self._load_archived = load_archived
         self.snapshot = snapshot
         self.entities: dict[str, Entity] = {e.id: e for e in snapshot.entities}
-        self.proposals: dict[str, Proposal] = {p.id: p for p in proposals}
+        self.recent_proposals = proposals[-5:]
+        self._proposals: dict[str, Proposal] = {p.id: p for p in proposals}
         tree = snapshot.world.file_tree
         self.folders: dict[str, TreeNode] = {n.id: n for n in tree if n.kind == "folder"}
         self.folder_paths = {i: "/".join(parts) for i, parts in document_paths(tree, kind="folder").items()}
@@ -127,6 +138,17 @@ class WorkspaceView:
                     visited.add(parent)
                     counts[parent] += 1
                     parent = self.parents.get(parent)
+
+    async def proposal(self, key: str) -> Proposal:
+        found = self._proposals.get(key)
+        proposal_id = AuthoringProposalId(key)
+        if found is None and proposal_id in self._archived and self._load_archived is not None:
+            found = await self._load_archived(proposal_id)
+            if found is not None:
+                self._proposals[key] = found
+        if found is None:
+            raise ValidationError("The proposal is outside this request's history.")
+        return found
 
     def folder(self, ref: str) -> str:
         if ref in self.folders:
