@@ -98,7 +98,7 @@ function followReply(
     const answer = (content: string) => { if (content && content !== lastAnswer) { lastAnswer = content; onEvent({ type: "answer", content }); } };
     const apply = (state: AuthoringReplyState) => {
       if (state.status === "running") {
-        status(state.status_message);
+        status(state.status_message, state.status_code ?? undefined, state.status_args ?? undefined);
         answer(state.answer);
       } else if (state.status === "succeeded" && state.result) {
         const result = state.result;

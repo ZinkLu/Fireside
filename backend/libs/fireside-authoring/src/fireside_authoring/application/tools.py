@@ -21,6 +21,7 @@ from fireside_authoring.application.staging import (
     TreeOperationInput,
     outline_from_markdown,
 )
+from fireside_authoring.application.status import StatusCallback, emit_status, status_message
 from fireside_authoring.application.workspace import (
     ReadLedger,
     ReadRange,
@@ -176,7 +177,7 @@ class AuthoringTools:
     ledger: ReadLedger
     budget: ToolOutputBudget
     staging: StagingArea | None = None
-    on_status_detail: Callable[[str, str, dict[str, str]], None] | None = None
+    on_status: StatusCallback | None = None
 
     def _require_staging(self) -> StagingArea:
         if self.staging is None:
@@ -192,12 +193,12 @@ class AuthoringTools:
         except ValidationError:
             return None
 
-    def _emit_doc_status(self, message: str, code: str, doc: str) -> None:
-        if self.on_status_detail is None:
+    def _emit_doc_status(self, code: str, doc: str) -> None:
+        if self.on_status is None:
             return
         name = self._resolve_doc_name(doc)
         if name:
-            self.on_status_detail(message, code, {"name": name})
+            emit_status(self.on_status, code, {"name": name})
 
     async def list_folder(self, deps: TurnDeps, folder: str = "", offset: int = 0) -> str:
         """List one level by folder ID or path. An empty folder is the root. __unfiled__ holds unplaced files."""
@@ -412,8 +413,8 @@ class AuthoringTools:
             is_base_view,
             base_markdown,
         ) = await self._load_read_target(doc)
-        if self.on_status_detail is not None and isinstance(card.get("name"), str) and card["name"]:
-            self.on_status_detail("Reading document", "reading_document", {"name": clip(card["name"], 80)})
+        if self.on_status is not None and isinstance(card.get("name"), str) and card["name"]:
+            emit_status(self.on_status, "reading_document", {"name": clip(card["name"], 80)})
         lines: list[str] = body_markdown.split("\n") if body_markdown else []
         if not 1 <= start_line <= max(1, len(lines)) or max_lines < 1 or start_column < 0:
             raise ValidationError("Use a valid one-based start_line, positive max_lines and nonnegative start_column.")
@@ -492,7 +493,7 @@ class AuthoringTools:
     ) -> str:
         """Replace exact anchored text in a staged document. Supply old_string/new_string or an atomic edits list."""
         staging = self._require_staging()
-        self._emit_doc_status("Editing document", "editing_document", doc)
+        self._emit_doc_status("editing_document", doc)
         if edits is not None:
             if old_string is not None or new_string is not None:
                 raise ValidationError("Supply either old_string/new_string or edits, not both.")
@@ -506,13 +507,13 @@ class AuthoringTools:
     async def insert_text(self, deps: TurnDeps, doc: str, text: str, position: str = "end") -> str:
         """Insert Markdown at start, end, after_heading:<h>, before_heading:<h>, or end_of_section:<h>."""
         staging = self._require_staging()
-        self._emit_doc_status("Editing document", "editing_document", doc)
+        self._emit_doc_status("editing_document", doc)
         return await staging.insert_text(doc, text, position, ledger=self.ledger, page_limit=self.budget.page_limit)
 
     async def write_document(self, deps: TurnDeps, doc: str, content: str) -> str:
         """Replace the full body of a newly created or short (<=8,000 chars, fully read) document."""
         staging = self._require_staging()
-        self._emit_doc_status("Editing document", "editing_document", doc)
+        self._emit_doc_status("editing_document", doc)
         return await staging.write_document(doc, content, ledger=self.ledger, page_limit=self.budget.page_limit)
 
     async def create_document(
@@ -528,8 +529,8 @@ class AuthoringTools:
     ) -> str:
         """Create a staged document and return its temporary ID (new:N) for follow-up edits or links."""
         staging = self._require_staging()
-        if self.on_status_detail is not None and name.strip():
-            self.on_status_detail("Creating document", "creating_document", {"name": clip(name.strip(), 80)})
+        if self.on_status is not None and name.strip():
+            emit_status(self.on_status, "creating_document", {"name": clip(name.strip(), 80)})
         return staging.create_document(
             name=name,
             doc_type=doc_type,
@@ -554,7 +555,7 @@ class AuthoringTools:
     ) -> str:
         """Update document metadata or merge-patch attributes (set a key to null to remove it)."""
         staging = self._require_staging()
-        self._emit_doc_status("Updating document", "updating_document", doc)
+        self._emit_doc_status("updating_document", doc)
         return staging.set_document_fields(
             doc,
             name=name,
@@ -585,13 +586,13 @@ class AuthoringTools:
         """Review all staged changes or inspect a paged unified diff for one staged document."""
         staging = self._require_staging()
         if doc:
-            self._emit_doc_status("Reviewing changes", "reviewing_changes", doc)
+            self._emit_doc_status("reviewing_changes", doc)
         return staging.view_changes(doc, offset=offset, page_limit=self.budget.page_limit)
 
     async def discard_changes(self, deps: TurnDeps, doc: str) -> str:
         """Discard all staged changes for one document and restore its base state."""
         staging = self._require_staging()
-        self._emit_doc_status("Discarding changes", "discarding_changes", doc)
+        self._emit_doc_status("discarding_changes", doc)
         return staging.discard_changes(doc, ledger=self.ledger)
 
     # ------------------------------------------------------------------
@@ -652,31 +653,31 @@ class AuthoringTools:
 
     def library(self, *, legacy: bool = False, edit: bool = False) -> tuple[LoopTool, ...]:
         tools: list[LoopTool] = [
-            define_tool(self.list_folder, status="Finding documents"),
-            define_tool(self.find_documents, status="Finding documents"),
-            define_tool(self.search_text, status="Finding documents"),
-            define_tool(self.read_document, status="Reading document"),
-            define_tool(self.get_proposal, status="Reading proposal"),
+            define_tool(self.list_folder, status=status_message("finding_documents")),
+            define_tool(self.find_documents, status=status_message("finding_documents")),
+            define_tool(self.search_text, status=status_message("finding_documents")),
+            define_tool(self.read_document, status=status_message("reading_document")),
+            define_tool(self.get_proposal, status=status_message("reading_proposal")),
         ]
         if edit:
             tools.extend(
                 (
-                    define_tool(self.edit_document, status="Editing document"),
-                    define_tool(self.insert_text, status="Editing document"),
-                    define_tool(self.write_document, status="Editing document"),
-                    define_tool(self.create_document, status="Creating document"),
-                    define_tool(self.set_document_fields, status="Updating document"),
-                    define_tool(self.edit_tree, status="Organizing directory"),
-                    define_tool(self.set_workspace_fields, status="Updating workspace"),
-                    define_tool(self.view_changes, status="Reviewing changes"),
-                    define_tool(self.discard_changes, status="Discarding changes"),
+                    define_tool(self.edit_document, status=status_message("editing_document")),
+                    define_tool(self.insert_text, status=status_message("editing_document")),
+                    define_tool(self.write_document, status=status_message("editing_document")),
+                    define_tool(self.create_document, status=status_message("creating_document")),
+                    define_tool(self.set_document_fields, status=status_message("updating_document")),
+                    define_tool(self.edit_tree, status=status_message("organizing_directory")),
+                    define_tool(self.set_workspace_fields, status=status_message("updating_workspace")),
+                    define_tool(self.view_changes, status=status_message("reviewing_changes")),
+                    define_tool(self.discard_changes, status=status_message("discarding_changes")),
                 )
             )
         if legacy:
             tools.extend(
                 (
-                    define_tool(self.search_wiki, status="Finding documents"),
-                    define_tool(self.read_wiki, status="Reading document"),
+                    define_tool(self.search_wiki, status=status_message("finding_documents")),
+                    define_tool(self.read_wiki, status=status_message("reading_document")),
                 )
             )
         return tuple(tools)

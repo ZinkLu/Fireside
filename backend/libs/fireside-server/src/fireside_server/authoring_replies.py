@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 from fireside_agents.drafts import parse_partial
+from fireside_authoring.application.status import status_message
 from fireside_authoring.domain.model import AuthoringMode, MessageResult
 from fireside_kernel.errors import DomainError, ErrorCode, PreconditionFailed, ValidationError
 from fireside_kernel.ids import AuthoringSessionId, EntityId
@@ -53,6 +54,8 @@ class ReplyState(BaseModel):
     status: ReplyStatus
     content: str = Field(description="User message saved with a successful reply")
     status_message: str = ""
+    status_code: str | None = None
+    status_args: dict[str, str] | None = None
     answer: str = Field(default="", description="Accumulated reply text")
     error: ReplyError | None = None
     result: MessageResult | None = Field(default=None, description="Completed conversation turn")
@@ -72,6 +75,8 @@ class _Reply:
     started_at: datetime
     status: ReplyStatus = "running"
     status_message: str = ""
+    status_code: str | None = None
+    status_args: dict[str, str] | None = None
     answer: str = ""
     error: ReplyError | None = None
     result: MessageResult | None = None
@@ -84,6 +89,8 @@ class _Reply:
             status=self.status,
             content=self.content,
             status_message=self.status_message,
+            status_code=self.status_code,
+            status_args=dict(self.status_args) if self.status_args else None,
             answer=self.answer,
             error=self.error,
             result=self.result,
@@ -95,23 +102,6 @@ class _Reply:
 #: Frame name, payload and whether to retain it for resumption.
 Emit = Callable[[str, dict[str, Any], bool], None]
 
-_STATUS_CODES: dict[str, str] = {
-    "Reading workspace": "reading_workspace",
-    "Searching sources": "searching_sources",
-    "Finding documents": "finding_documents",
-    "Reading document": "reading_document",
-    "Reading proposal": "reading_proposal",
-    "Editing document": "editing_document",
-    "Creating document": "creating_document",
-    "Updating document": "updating_document",
-    "Organizing directory": "organizing_directory",
-    "Updating workspace": "updating_workspace",
-    "Reviewing changes": "reviewing_changes",
-    "Discarding changes": "discarding_changes",
-    "Generating reply": "generating_reply",
-    "Saving reply": "saving_reply",
-}
-
 
 class ReplyStream:
     """Accumulate the reply and publish updates to its subscribers."""
@@ -120,6 +110,8 @@ class ReplyStream:
         self.emit = emit
         self.answer = ""
         self.status_message = ""
+        self.status_code: str | None = None
+        self.status_args: dict[str, str] | None = None
 
     def output(self, text: str) -> None:
         partial = parse_partial(text, _PartialAnswer)
@@ -129,18 +121,16 @@ class ReplyStream:
             self.answer = partial.answer
             self.emit("reply.answer", {"content": partial.answer}, False)
 
-    def status(self, message: str, *, code: str | None = None, args: dict[str, str] | None = None) -> None:
+    def status(self, message: str, code: str = "", args: dict[str, str] | None = None) -> None:
         self.status_message = message
-        resolved_code = code or _STATUS_CODES.get(message)
+        self.status_code = code or None
+        self.status_args = dict(args) if args else None
         payload: dict[str, Any] = {"message": message}
-        if resolved_code is not None:
-            payload["code"] = resolved_code
+        if code:
+            payload["code"] = code
         if args:
             payload["args"] = dict(args)
         self.emit("reply.status", payload, True)
-
-    def status_detail(self, message: str, code: str, args: dict[str, str]) -> None:
-        self.status(message, code=code, args=args)
 
 
 def _ts() -> str:
@@ -243,6 +233,10 @@ class ReplyRegistry:
                 reply.answer = payload["content"]
             elif name == "reply.status":
                 reply.status_message = payload["message"]
+                code = payload.get("code")
+                reply.status_code = code if isinstance(code, str) and code else None
+                raw_args = payload.get("args")
+                reply.status_args = dict(raw_args) if isinstance(raw_args, dict) and raw_args else None
             self._emit(reply, name, payload, durable=durable)
 
         stream = ReplyStream(emit)
@@ -258,9 +252,8 @@ class ReplyRegistry:
                 search_query=body.search_query,
                 on_output=stream.output,
                 on_status=stream.status,
-                on_status_detail=stream.status_detail,
             )
-            stream.status("Saving reply")
+            stream.status(status_message("saving_reply"), "saving_reply")
             async with transaction_scope():
                 result = await svc.save_reply(prepared)
             self._finish(reply, "succeeded", result=result)

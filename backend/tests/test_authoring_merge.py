@@ -952,3 +952,88 @@ def test_merge_apply_rename_only_relaxes_toctou_for_rename_affected_documents(cl
     assert raced2.status_code == 409 and raced2.json()["code"] == "E_AUTHORING_CONFLICT"
     assert get_entity(client, doc_a["id"])["name"] == "NewGuild"
     assert get_entity(client, doc_c["id"])["summary"] == ""
+
+
+def test_merge_apply_rename_keeps_toctou_for_unrelated_unbound_links_and_rename_affected_docs(
+    client, staged, monkeypatch
+):
+    from fireside_docs.domain.collaboration import initial_body_state
+
+    client.container.config.authoring.apply_strategy = "merge"
+    w = world(client)
+    doc_a = entity(client, w["id"], "OldGuild", body_markdown="Guild charter.")
+    doc_b = entity(
+        client,
+        w["id"],
+        "Referrer",
+        body_markdown="Allied with [[OldGuild]].\n\nSecond paragraph.",
+    )
+    # Create Unrelated with an UNBOUND wikiReference [[OtherTarget]] before OtherTarget exists.
+    doc_c = entity(
+        client,
+        w["id"],
+        "Unrelated",
+        body_markdown="Mentions [[OtherTarget]].\n\nPara 2.",
+    )
+    # Create OtherTarget afterwards without running sync_container_links on doc_c so [[OtherTarget]] stays unbound.
+    entity(client, w["id"], "OtherTarget", body_markdown="Target body.")
+
+    # Force doc_c's stored Loro snapshot to contain the unbound wikiReference (no entityId attr).
+    async def _seed_unbound():
+        await client.container.repos.document_bodies.save_snapshot(
+            doc_c["id"],
+            initial_body_state("Mentions [[OtherTarget]].\n\nPara 2."),
+            "Mentions [[OtherTarget]].\n\nPara 2.",
+        )
+
+    client.portal.call(_seed_unbound)
+
+    staged["writes"] = [
+        ("read_document", {"doc": doc_a["id"], "start_line": 1}),
+        ("read_document", {"doc": doc_b["id"]}),
+        ("read_document", {"doc": doc_c["id"]}),
+        ("set_document_fields", {"doc": doc_a["id"], "name": "NewGuild"}),
+        ("edit_document", {"doc": doc_b["id"], "old_string": "Second paragraph.", "new_string": "Second revised."}),
+        ("edit_document", {"doc": doc_c["id"], "old_string": "Para 2.", "new_string": "Para 2 revised."}),
+    ]
+    prop = generate(client, w["id"], prompt="Rename OldGuild and update Referrer and Unrelated.")
+
+    # 1. Renaming OldGuild must NOT rebind [[OtherTarget]] in Unrelated or relax Unrelated's TOCTOU guard!
+    orig_body_apply = WorldBodyService.apply
+    raced_c = False
+
+    async def race_doc_c(self, entity_id, update, **kwargs):
+        nonlocal raced_c
+        if not raced_c and entity_id == doc_c["id"]:
+            raced_c = True
+            await self.docs.replace(entity_id, "Mentions [[OtherTarget]].\n\nPara 2 concurrent race.")
+        return await orig_body_apply(self, entity_id, update, **kwargs)
+
+    monkeypatch.setattr(WorldBodyService, "apply", race_doc_c)
+    res_c = apply_proposal(client, prop["id"])
+    assert res_c.status_code == 409 and res_c.json()["code"] == "E_AUTHORING_CONFLICT"
+    assert get_entity(client, doc_a["id"])["name"] == "OldGuild"
+
+    # 2. Even on rename-affected DocB, a concurrent race AFTER rename propagation is STILL caught (409)!
+    raced_b = False
+
+    async def race_doc_b(self, entity_id, update, **kwargs):
+        nonlocal raced_b
+        if not raced_b and entity_id == doc_b["id"]:
+            raced_b = True
+            await self.docs.replace(entity_id, "Allied with [[NewGuild]].\n\nSecond paragraph concurrent race.")
+        return await orig_body_apply(self, entity_id, update, **kwargs)
+
+    monkeypatch.setattr(WorldBodyService, "apply", race_doc_b)
+    res_b = apply_proposal(client, prop["id"])
+    assert res_b.status_code == 409 and res_b.json()["code"] == "E_AUTHORING_CONFLICT"
+    assert get_entity(client, doc_a["id"])["name"] == "OldGuild"
+
+    # 3. Without any race, applying succeeds cleanly with all TOCTOU guards enforced.
+    monkeypatch.setattr(WorldBodyService, "apply", orig_body_apply)
+    applied = apply_proposal(client, prop["id"])
+    assert applied.status_code == 200, applied.text
+    assert get_entity(client, doc_a["id"])["name"] == "NewGuild"
+    assert "[[NewGuild]]" in get_entity(client, doc_b["id"])["body_markdown"]
+    assert "Second revised." in get_entity(client, doc_b["id"])["body_markdown"]
+    assert "Para 2 revised." in get_entity(client, doc_c["id"])["body_markdown"]

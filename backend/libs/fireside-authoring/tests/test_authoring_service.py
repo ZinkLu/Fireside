@@ -215,10 +215,17 @@ async def test_prepare_reply_forwards_status_callback_to_the_loop_request(ctx):
     env, s, loop, _, svc = ctx
     async with transaction_scope():
         session = await svc.create_session(s.world_id)
-    statuses: list[str] = []
-    await svc.prepare_reply(session.id, content="Develop the setting.", on_status=statuses.append)
+    statuses: list[tuple[str, str, dict[str, str]]] = []
+    await svc.prepare_reply(
+        session.id, content="Develop the setting.", on_status=lambda msg, code, args: statuses.append((msg, code, args))
+    )
     assert loop.request.on_tool_status is not None
-    assert statuses == ["Reading workspace", "Generating reply", "Creating document"]
+    assert statuses == [
+        ("Reading workspace", "reading_workspace", {}),
+        ("Generating reply", "generating_reply", {}),
+        ("Creating document", "creating_document", {}),
+        ("Creating document", "creating_document", {"name": "Lighthouse"}),
+    ]
     assert {t.name: t.status for t in loop.request.tools} == {
         "list_folder": "Finding documents",
         "find_documents": "Finding documents",
@@ -237,7 +244,9 @@ async def test_prepare_reply_forwards_status_callback_to_the_loop_request(ctx):
     }
 
     svc.config.context_strategy = "static"
-    await svc.prepare_reply(session.id, content="Develop the setting.", on_status=statuses.append)
+    await svc.prepare_reply(
+        session.id, content="Develop the setting.", on_status=lambda msg, code, args: statuses.append((msg, code, args))
+    )
     assert {t.name: t.status for t in loop.request.tools} == {
         "list_folder": "Finding documents",
         "find_documents": "Finding documents",

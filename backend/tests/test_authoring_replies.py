@@ -287,3 +287,66 @@ def test_reply_status_frames_carry_codes_and_document_args_with_message_compat(c
     if authoring_strategy == "progressive":
         assert any(p.get("code") == "reading_document" and p.get("args") == {"name": "Sage"} for p in statuses)
         assert any(p.get("code") == "editing_document" and p.get("args") == {"name": "Sage"} for p in statuses)
+
+
+def test_reconnect_snapshot_and_session_detail_preserve_status_code_and_doc_args(client, realtime, monkeypatch):
+    from fireside_agents.tool_host import ToolHost
+
+    client.container.config.authoring.context_strategy = "progressive"
+    world = client.post(f"{API}/worlds", json={"name": "Reconnect status world"}).json()
+    doc = client.post(
+        f"{API}/worlds/{world['id']}/entities",
+        json={"name": "Sage", "doc_type": "text"},
+    ).json()
+    session = client.post(f"{API}/worlds/{world['id']}/authoring/sessions", json={}).json()
+    release = threading.Event()
+
+    async def held_edit_run(self, request, capture):
+        host = ToolHost.for_request(request)
+        await host.call("read_document", {"doc": doc["id"]})
+        await host.call("insert_text", {"doc": doc["id"], "text": "New lore.", "position": "end"})
+        await asyncio.to_thread(release.wait, 10)
+        return LoopResult(
+            output=request.output_type(answer="Edited Sage."),
+            requests=1,
+            usage=None,
+            messages_json=None,
+        )
+
+    monkeypatch.setattr(PydanticAiLoop, "run", held_edit_run)
+    with realtime() as rt:
+        rt.subscribe("authoring", session["id"])
+        send(rt, session["id"], content="Edit Sage.", mode="edit", entity_id=doc["id"])
+        rt.until(
+            lambda m: (
+                m["type"] == "event"
+                and m["event"] == "reply.status"
+                and m["data"]["payload"].get("code") == "editing_document"
+                and m["data"]["payload"].get("args") == {"name": "Sage"}
+            )
+        )
+
+    # HTTP session detail preserves status_code and status_args after disconnect.
+    running = detail(client, session["id"])["latest_reply"]
+    assert running["status"] == "running"
+    assert running["status_message"] == "Editing document"
+    assert running["status_code"] == "editing_document"
+    assert running["status_args"] == {"name": "Sage"}
+
+    # WebSocket reconnect snapshot also preserves status_code and status_args.
+    with realtime() as rt:
+        rt.subscribe("authoring", session["id"])
+        snapshot = rt.until(lambda m: m["type"] == "event" and m["event"] == "reply.snapshot")
+        snap_payload = snapshot["data"]["payload"]
+        assert snap_payload["status"] == "running"
+        assert snap_payload["status_message"] == "Editing document"
+        assert snap_payload["status_code"] == "editing_document"
+        assert snap_payload["status_args"] == {"name": "Sage"}
+        release.set()
+        complete = rt.until(finished("reply-0001"))
+    assert complete["event"] == "reply.complete"
+    # Final status ("saving_reply") clears stale document args.
+    after = detail(client, session["id"])["latest_reply"]
+    assert after["status"] == "succeeded"
+    assert after["status_code"] == "saving_reply"
+    assert after["status_args"] is None

@@ -78,7 +78,7 @@ class TestAdapter:
     __test__ = False
     name = "test"
 
-    def complete(self, req: CompletionRequest) -> CompletionResult:
+    def complete(self, req: CompletionRequest, *, apply_latency: bool = True) -> CompletionResult:
         TestProviderControl.check_allowed()
         purpose = req.purpose.value
         n, fail_code, invalid, cancel, latency = TestProviderControl._next_call(
@@ -92,7 +92,7 @@ class TestAdapter:
             }
         )
         logger.debug("test provider call #%d purpose=%s schema=%s repair=%s", n, purpose, req.schema_name, req.repair)
-        if latency:
+        if apply_latency and latency:
             time.sleep(latency / 1000)
         if cancel:
             raise DomainError(ErrorCode.E_CANCELLED, "Call cancelled by the test provider", {"call": n})

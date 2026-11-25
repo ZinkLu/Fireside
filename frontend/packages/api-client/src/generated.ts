@@ -3907,6 +3907,12 @@ export interface components {
              * @enum {string}
              */
             status: "running" | "succeeded" | "failed" | "cancelled";
+            /** Status Args */
+            status_args?: {
+                [key: string]: string;
+            } | null;
+            /** Status Code */
+            status_code?: string | null;
             /**
              * Status Message
              * @default
