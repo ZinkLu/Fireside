@@ -93,7 +93,13 @@ def test_only_counts_grow_in_the_brief_for_10_1000_and_20000_documents():
         )
         assert [(m.role, m.content) for m in context.history] == [(m.role, m.content[:4000]) for m in history[-12:]]
         assert list(ledger.entries) == [WORLD.id]
-    assert max(sizes) < 1000 and max(sizes) - min(sizes) < 10
+        assert brief["editing"] == {
+            "staging": True,
+            "limits": {"tool_calls": 40, "write_calls": 30, "documents": 30, "created": 10},
+        }
+        ask_ctx = progressive_context(view(docs), ReadLedger(), selected, "Summarize.", "ask", (), history, SCHEMA)
+        assert "editing" not in json.loads(ask_ctx.prompt)
+    assert max(sizes) < 1200 and max(sizes) - min(sizes) < 10
 
 
 async def test_directory_paths_unfiled_filtering_and_ambiguous_names_are_metadata_only():
@@ -220,3 +226,106 @@ async def test_budget_exhaustion_and_paged_proposal_diffs_never_grant_document_c
     tools, _ = host(view([e]), calls=1)
     assert (await tools.call("get_proposal", {"id": proposal.id})).is_error
     assert await call(tools, "read_document", doc=e.id) == ENOUGH
+
+
+async def test_header_only_attributes_are_recorded_in_ledger_and_citable():
+    # Document with empty body and structured attributes (e.g. a character stat block).
+    stat_block = entity("ent_stats", "Aboleth", "", attributes={"hp": 135, "ac": 17, "cr": "10"})
+    empty_doc = entity("ent_empty", "Blank Sheet", "", attributes={})
+    tools, ledger = host(view([stat_block, empty_doc]))
+
+    out = await call(tools, "read_document", doc=stat_block.id)
+    assert '"hp":135' in out
+    assert stat_block.id in ledger.entries
+    assert any(r.field == "attributes" for r in ledger.entries[stat_block.id].ranges)
+    [cite] = ledger.citations((stat_block.id,))
+    assert cite.id == stat_block.id and "135" in cite.excerpt
+
+    # Empty body with empty attributes still marks header_read, without granting a spurious body citation.
+    await call(tools, "read_document", doc=empty_doc.id)
+    assert ledger.has_read_header(empty_doc.id)
+    assert empty_doc.id not in ledger.entries
+
+
+async def test_minimum_page_limit_always_advances_read_document_cursor():
+    cjk_a, cjk_b, cjk_c = chr(0x6807), chr(0x9898), chr(0x6E2F)
+    nasty_body = f"# {cjk_a}{cjk_b}\n" + (f'"\\{cjk_a}{cjk_c}🙂\t' * 250) + f"\n{cjk_b}{cjk_c}"
+    doc = entity(
+        "ent_min",
+        f"{cjk_a}{cjk_b}{cjk_c}" * 20,
+        nasty_body,
+        aliases=tuple(f"{cjk_a}{i}" for i in range(20)),
+        summary=f"{cjk_b}{cjk_c}" * 100,
+        attributes={f"k{i}": f'{cjk_c}"\\' * 30 for i in range(15)},
+    )
+    tools, _ = host(view([doc]), page=400, total=200000, calls=200)
+    cursor = (1, 0)
+    recovered: dict[int, str] = {}
+    steps = 0
+    while True:
+        steps += 1
+        assert steps < 150
+        text = await call(tools, "read_document", doc=doc.id, start_line=cursor[0], start_column=cursor[1])
+        rows = text.split("\n")
+        if cursor == (1, 0):
+            rows.pop(0)
+        for row in rows[:-1]:
+            num, content = row.split("\t", 1)
+            recovered[int(num)] = recovered.get(int(num), "") + content.removesuffix(CONTINUED)
+        if rows[-1] == "End of document":
+            break
+        match = re.fullmatch(r"Continue at start_line=(\d+) start_column=(\d+)", rows[-1])
+        assert match is not None, rows[-1]
+        next_cursor = (int(match[1]), int(match[2]))
+        assert next_cursor > cursor, f"cursor did not advance: {cursor} -> {next_cursor}"
+        cursor = next_cursor
+    assert "\n".join(recovered.values()) == nasty_body
+
+
+@pytest.mark.parametrize("page_chars", [400, 401, 450, 500, 650, 1200, 6000])
+async def test_all_read_tools_never_exceed_page_budget_with_cjk_and_escapes(page_chars):
+    harbor, fog, sec, hit, old = chr(0x6E2F), chr(0x96FE), chr(0x8282), chr(0x547D), chr(0x65E7)
+    tricky = f'{harbor}"\\\t\r\b\f🙂'
+    docs = [
+        entity(
+            f"ent_{i}",
+            f"{fog}{harbor}{tricky}{i}" * 4,
+            f"# {sec}{i}\n\n" + (tricky * 120) + f"\n{hit}{harbor} {i}\n" + (harbor * 300),
+            aliases=(f"{sec}{tricky}{i}",),
+            summary=tricky * 40,
+            attributes={"note": tricky * 50, "tag": f"{hit}{harbor}{i}"},
+        )
+        for i in range(25)
+    ]
+    folders = (
+        TreeNode(id="fld_cjk", kind="folder", name=f"{fog}{sec}" + tricky * 6),
+        *(TreeNode(id=d.id, kind="file", parent_id="fld_cjk") for d in docs),
+    )
+    ops = tuple(
+        Operation(
+            action="update_entity",
+            entity_id=docs[i].id,
+            body_markdown=tricky * 400,
+            before=BeforeState(name=docs[i].name, body_markdown=f"{old}{sec}" * 300),
+        )
+        for i in range(5)
+    )
+    prop = Proposal(
+        id="prop_stress",
+        world_id=WORLD.id,
+        session_id=None,
+        status="pending",
+        summary=tricky * 60,
+        operations=ops,
+        citations=(),
+        base_revision="base",
+        created_at=NOW,
+    )
+    tools, _ = host(view(docs, folders, proposals=(prop,)), page=page_chars, total=500000, calls=100)
+    await call(tools, "list_folder")
+    await call(tools, "list_folder", folder="fld_cjk")
+    await call(tools, "find_documents", query=f"{fog}{harbor}")
+    await call(tools, "search_text", query=f"{hit}{harbor}")
+    await call(tools, "read_document", doc=docs[0].id)
+    await call(tools, "read_document", doc=docs[0].id, start_line=3, start_column=10)
+    await call(tools, "get_proposal", id=prop.id)

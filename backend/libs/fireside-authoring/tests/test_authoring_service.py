@@ -8,7 +8,16 @@ import pytest
 from fireside_agents.application import AgentTemplateService, RepoTemplateSource, RepoTraceSink
 from fireside_agents.host import AgentHost
 from fireside_agents.loop import LoopResult, PrefixedToolNames
-from fireside_authoring import AuthoringOutput, Citation, GenerationRequest, Operation, SearchCapabilities, WebSearch
+from fireside_agents.tool_host import ToolHost
+from fireside_authoring import (
+    AuthoringAnswer,
+    AuthoringOutput,
+    Citation,
+    GenerationRequest,
+    Operation,
+    SearchCapabilities,
+    WebSearch,
+)
 from fireside_authoring.application import AuthoringService
 from fireside_authoring.config import AuthoringConfig
 from fireside_kernel.errors import DomainError
@@ -38,6 +47,25 @@ class RecordingLoop:
             )
         )
         self.request = request
+        if request.output_type is AuthoringAnswer:
+            host = ToolHost.for_request(request)
+            if any(t.name == "create_document" for t in request.tools):
+                for op in self.output.operations:
+                    if op.action == "create_entity" and op.name:
+                        await host.call(
+                            "create_document",
+                            {
+                                "name": op.name,
+                                "doc_type": op.doc_type or "text",
+                                "content": op.body_markdown or "",
+                            },
+                        )
+            return LoopResult(
+                output=AuthoringAnswer(answer=self.output.answer, citation_ids=self.output.citation_ids),
+                requests=1,
+                usage=None,
+                messages_json=None,
+            )
         return LoopResult(output=self.output, requests=1, usage=None, messages_json=None)
 
 

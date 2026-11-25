@@ -88,11 +88,14 @@ class ToolHost:
         budget = self.deps.output_budget
         if budget is not None:
             if record.error is not None:
-                text = text[: min(budget.page_chars, budget.remaining)]
-            elif len(text) > budget.page_limit:
-                # A successful read has already recorded evidence. Never silently truncate that evidence.
-                raise RuntimeError(f"Tool {record.name} exceeded its page budget")
-            budget.remaining -= len(text)
+                # Exhaustion notices and actionable tool errors are capped to one page,
+                # never clipped to empty text and never charged against the data budget.
+                text = text[: budget.page_chars]
+            else:
+                if len(text) > budget.page_limit:
+                    # A successful read has already recorded evidence. Never silently truncate that evidence.
+                    raise RuntimeError(f"Tool {record.name} exceeded its page budget")
+                budget.remaining -= len(text)
         self.deps.tool_calls.append(
             replace(
                 record,

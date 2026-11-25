@@ -3,11 +3,12 @@
 import json
 
 import pytest
-from fireside_agents.tool_host import ToolHost
 from fireside_agents.loop import LoopResult
 from fireside_agents.loops.pydantic_ai import PydanticAiLoop
+from fireside_agents.tool_host import ToolHost
 from fireside_authoring.config import AuthoringConfig
-from fireside_docs import document_from_markdown
+from fireside_authoring.domain.model import AuthoringAnswer
+from fireside_docs import document_from_markdown, document_markdown
 from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
 from fireside_llm import Message
@@ -78,6 +79,42 @@ def reset_test_model():
     TestProviderControl.reset()
 
 
+async def _stage_legacy_operations(host: ToolHost, operations: list[dict], *, has_write_tools: bool) -> None:
+    """Translate legacy scripted operations into real staging tool calls for dual-strategy HTTP tests."""
+    if not has_write_tools:
+        return
+    for op in operations:
+        action = op["action"]
+        if action == "create_entity":
+            args = {
+                "name": op["name"],
+                "doc_type": op.get("doc_type") or "text",
+                "content": op.get("body_markdown") or "",
+            }
+            for key in ("summary", "aliases", "attributes"):
+                if op.get(key) is not None:
+                    args[key] = op[key]
+            await host.call("create_document", args)
+        elif action == "update_entity":
+            doc_id = op["entity_id"]
+            read = await host.call("read_document", {"doc": doc_id})
+            if read.is_error:
+                continue
+            if op.get("body_markdown") is not None:
+                await host.call("write_document", {"doc": doc_id, "content": op["body_markdown"]})
+            field_args = {
+                key: op[key]
+                for key in ("name", "doc_type", "summary", "aliases", "attributes")
+                if op.get(key) is not None
+            }
+            if field_args:
+                await host.call("set_document_fields", {"doc": doc_id, **field_args})
+        elif action in ("update_world", "update_module"):
+            args = {key: op[key] for key in ("name", "description") if op.get(key) is not None}
+            if args:
+                await host.call("set_workspace_fields", args)
+
+
 @pytest.fixture()
 def scripted(client, monkeypatch):
     state = {"answer": "Review the proposed changes.", "operations": [], "citation_ids": [], "calls": []}
@@ -90,12 +127,29 @@ def scripted(client, monkeypatch):
             Message(role="user", content=request.prompt),
         ]
         host = ToolHost.for_request(request)
+        tool_names = {t.name for t in request.tools}
         reads = [await host.call(name, args) for name, args in state.get("reads", ())]
-        state["calls"].append({"purpose": request.purpose, "messages": messages, "ctx": request.ctx, "reads": reads})
-        payload = {key: state[key] for key in ("answer", "operations", "citation_ids")}
-        return LoopResult(
-            output=request.output_type.model_validate(payload), requests=1, usage=None, messages_json=None
+        writes = [await host.call(name, args) for name, args in state.get("writes", ())]
+        if request.output_type is AuthoringAnswer and not state.get("writes"):
+            await _stage_legacy_operations(
+                host, state.get("operations", ()), has_write_tools="edit_document" in tool_names
+            )
+        state["calls"].append(
+            {
+                "purpose": request.purpose,
+                "messages": messages,
+                "ctx": request.ctx,
+                "reads": reads,
+                "writes": writes,
+                "tools": tool_names,
+            }
         )
+        if request.output_type is AuthoringAnswer:
+            output = AuthoringAnswer(answer=state["answer"], citation_ids=tuple(state["citation_ids"]))
+        else:
+            payload = {key: state[key] for key in ("answer", "operations", "citation_ids")}
+            output = request.output_type.model_validate(payload)
+        return LoopResult(output=output, requests=1, usage=None, messages_json=None)
 
     monkeypatch.setattr(PydanticAiLoop, "run", run)
     return state
@@ -120,21 +174,36 @@ def test_srd_world_generates_workspace_and_document_proposals_within_default_bud
     client, monkeypatch, authoring_strategy
 ):
     run = PydanticAiLoop.run
+    observed_tool_arg_chars: list[int] = []
 
     async def check_prompt(self, request, capture):
         assert len(request.instructions) + len(request.prompt) <= AuthoringConfig().max_context_chars
         if authoring_strategy == "progressive":
             assert len(request.prompt) < 8000
-            assert json.loads(request.prompt)["workspace"]["stats"]["documents"] == 1169
-            assert not {"file_tree", "sources", "history", "proposal_history"}.intersection(json.loads(request.prompt))
+            brief = json.loads(request.prompt)
+            assert brief["workspace"]["stats"]["documents"] == 1169
+            assert not {"file_tree", "sources", "history", "proposal_history"}.intersection(brief)
+            assert request.output_type is AuthoringAnswer
             assert {t.name for t in request.tools} == {
                 "list_folder",
                 "find_documents",
                 "read_document",
                 "search_text",
                 "get_proposal",
+                "edit_document",
+                "insert_text",
+                "write_document",
+                "create_document",
+                "set_document_fields",
+                "edit_tree",
+                "set_workspace_fields",
+                "view_changes",
+                "discard_changes",
             }
-        return await run(self, request, capture)
+        result = await run(self, request, capture)
+        if authoring_strategy == "progressive":
+            observed_tool_arg_chars.append(sum(len(json.dumps(c.args)) for c in request.deps.tool_calls))
+        return result
 
     monkeypatch.setattr(PydanticAiLoop, "run", check_prompt)
     assert client.post(f"{API}/play/samples/sunken-belfry").status_code == 201
@@ -149,6 +218,7 @@ def test_srd_world_generates_workspace_and_document_proposals_within_default_bud
     assert response.status_code == 201, response.text
     proposal = response.json()
     assert proposal["status"] == "pending" and proposal["operations"][0]["action"] == "create_entity"
+    assert "body_base" not in proposal["operations"][0] and "body_update" not in proposal["operations"][0]
     sid = session(client, wid)["id"]
     reply = client.post(
         f"{API}/authoring/sessions/{sid}/messages", json={"content": "Expand this background.", "entity_id": sage}
@@ -156,24 +226,30 @@ def test_srd_world_generates_workspace_and_document_proposals_within_default_bud
     assert reply.status_code == 200, reply.text
     edit = reply.json()["proposal"]
     op = edit["operations"][0]
-    assert op["entity_id"] == sage and op["body_markdown"].startswith(original)
+    expected_prefix = (
+        document_markdown(document_from_markdown(original)) if authoring_strategy == "progressive" else original
+    )
+    assert op["entity_id"] == sage and op["body_markdown"].startswith(expected_prefix)
+    assert "body_base" not in op and "body_update" not in op
     assert {p["id"] for p in client.get(f"{path}/authoring/proposals").json()} == {proposal["id"], edit["id"]}
     assert apply(client, edit["id"]).status_code == 200
     saved = client.get(f"{API}/entities/{sage}").json()["body_markdown"]
     assert document_from_markdown(saved) == document_from_markdown(op["body_markdown"])
     if authoring_strategy == "progressive":
-        # The real Warlock exceeds this static budget. Read every page before returning a complete replacement.
+        # The real Warlock exceeds this static budget. Targeted staging tools only pass the delta, not the 23.6k body.
         client.container.config.authoring.max_context_chars = 4000
         warlock = next(doc["id"] for doc in directory if doc["name"] == "Warlock")
         original = client.get(f"{API}/entities/{warlock}").json()["body_markdown"]
+        canonical_warlock = document_markdown(document_from_markdown(original))
         assert len(original) > 20000
         response = client.post(
             f"{path}/authoring/generate", json={"prompt": "Expand the ending.", "entity_id": warlock}
         )
         assert response.status_code == 201, response.text
         edit = response.json()
-        assert edit["operations"][0]["body_markdown"].startswith(original)
-        assert [c["excerpt"] for c in edit["citations"] if c["id"] == warlock] == [original[:200]]
+        assert edit["operations"][0]["body_markdown"].startswith(canonical_warlock)
+        assert [c["excerpt"] for c in edit["citations"] if c["id"] == warlock] == [canonical_warlock[:200]]
+        assert observed_tool_arg_chars[-1] < 1000
 
 
 def test_body_is_only_written_after_review_and_wiki_links_survive(client, scripted, authoring_strategy):
@@ -597,7 +673,7 @@ def test_model_without_tools_uses_static_context_and_records_the_effective_strat
     assert detail["output"]["_context"]["brief_chars"] > 0
 
 
-def test_small_harness_spill_threshold_preserves_visible_read_evidence(client):
+def test_small_harness_spill_threshold_preserves_visible_read_evidence(client, authoring_strategy):
     response = client.put(
         f"{API}/agent-templates/authoring_assistant",
         json={"harness": {"spill_over_chars": 500, "spill_preview_chars": 100}},
@@ -608,9 +684,9 @@ def test_small_harness_spill_threshold_preserves_visible_read_evidence(client):
     doc = entity(client, w["id"], "Chronicle", body_markdown=original)
     # Drive the real harness with a deliberately curious test responder. Its second request inspects what
     # actually survived the spill capability instead of trusting the application's tool return value.
-    from fireside_authoring import AuthoringOutput
-    from fireside_llm import Purpose
+    from fireside_authoring import AuthoringAnswer, AuthoringOutput
     from fireside_authoring.offline import respond
+    from fireside_llm import Purpose
 
     page = []
 
@@ -621,7 +697,8 @@ def test_small_harness_spill_threshold_preserves_visible_read_evidence(client):
         if not returned:
             return json.dumps({"tool_name": "read_document", "arguments": {"doc": doc["id"]}})
         page.append(returned[-1])
-        return AuthoringOutput(answer="Read the first page.", citation_ids=(doc["id"],)).model_dump_json()
+        model_cls = AuthoringAnswer if authoring_strategy == "progressive" else AuthoringOutput
+        return model_cls(answer="Read the first page.", citation_ids=(doc["id"],)).model_dump_json()
 
     sid = session(client, w["id"])["id"]
     TestProviderControl.register_responder(Purpose.authoring_chat, reader)
@@ -656,3 +733,172 @@ def test_standalone_reads_prior_proposals_beyond_the_recent_summaries(client, sc
     assert "+Original draft 0" in archived.text
     assert not pending.is_error and "+Original draft 1" in pending.text
     assert outside.is_error
+
+
+def test_progressive_ask_mode_exposes_no_write_tools(client, scripted, authoring_strategy):
+    if authoring_strategy != "progressive":
+        return
+    w = world(client)
+    s = session(client, w["id"])
+    response = client.post(
+        f"{API}/authoring/sessions/{s['id']}/messages",
+        json={"content": "Summarize the world.", "mode": "ask"},
+    )
+    assert response.status_code == 200, response.text
+    assert scripted["calls"][-1]["tools"] == {
+        "list_folder",
+        "find_documents",
+        "search_text",
+        "read_document",
+        "get_proposal",
+    }
+
+
+def test_progressive_read_before_write_and_anchor_retry_then_patch_recomputes_delta(
+    client, scripted, authoring_strategy
+):
+    import base64
+    from fireside_docs.domain.fork import import_update_and_project
+
+    if authoring_strategy != "progressive":
+        return
+    w = world(client)
+    doc = entity(client, w["id"], "Sage", body_markdown="# Sage\n\nA scholar of sealed scrolls.")
+    scripted["writes"] = [
+        # 1. Edit before reading -> rejected with unread hint.
+        ("edit_document", {"doc": doc["id"], "old_string": "sealed scrolls", "new_string": "forbidden scrolls"}),
+        # 2. Read the document.
+        ("read_document", {"doc": doc["id"]}),
+        # 3. Wrong anchor -> rejected with closest match hint.
+        ("edit_document", {"doc": doc["id"], "old_string": "sealed  SCROLLS", "new_string": "forbidden scrolls"}),
+        # 4. Exact anchor -> succeeds!
+        ("edit_document", {"doc": doc["id"], "old_string": "sealed scrolls", "new_string": "forbidden scrolls"}),
+    ]
+    proposal = generate(client, w["id"], entity_id=doc["id"], prompt="Revise Sage.")
+    replies = scripted["calls"][-1]["writes"]
+    assert replies[0].is_error and "not been read" in replies[0].text
+    assert not replies[1].is_error
+    assert replies[2].is_error and "Closest matches:" in replies[2].text
+    assert not replies[3].is_error and "1 replacement" in replies[3].text
+
+    # HTTP payload omits server-only fields, while SQLite persists body_base & body_update.
+    http_op = proposal["operations"][0]
+    assert "body_base" not in http_op and "body_update" not in http_op
+    stored_prop = client.portal.call(client.container.repos.authoring_proposals.get, proposal["id"])
+    stored_op = stored_prop.operations[0]
+    assert stored_op.body_base is not None and stored_op.body_update is not None
+    stored_body = client.portal.call(client.container.repos.document_bodies.load_body, doc["id"])
+    assert (
+        import_update_and_project(stored_body.snapshot, stored_body.updates, base64.b64decode(stored_op.body_update))
+        == "# Sage\n\nA scholar of forbidden scrolls."
+    )
+
+    # Author edits the pending proposal -> server recomputes body_update from the saved base frontiers.
+    edited = {**http_op, "body_markdown": "# Sage\n\nA scholar of harbor charts."}
+    patched = client.patch(
+        f"{API}/authoring/proposals/{proposal['id']}",
+        json={"operations": [edited], "expected_revision": proposal["revision"]},
+    )
+    assert patched.status_code == 200, patched.text
+    assert "body_base" not in patched.json()["operations"][0]
+    reloaded = client.portal.call(client.container.repos.authoring_proposals.get, proposal["id"])
+    assert reloaded.operations[0].body_base == stored_op.body_base
+    assert reloaded.operations[0].body_update != stored_op.body_update
+    assert (
+        import_update_and_project(
+            stored_body.snapshot, stored_body.updates, base64.b64decode(reloaded.operations[0].body_update)
+        )
+        == "# Sage\n\nA scholar of harbor charts."
+    )
+
+    # Apply pushes through live editor and updates body.
+    assert apply(client, proposal["id"], {"expected_revision": patched.json()["revision"]}).status_code == 200
+    assert client.get(f"{API}/entities/{doc['id']}").json()["body_markdown"] == "# Sage\n\nA scholar of harbor charts."
+
+
+def test_progressive_edit_tree_and_partial_apply_dependencies_and_b1_conflict(client, scripted, authoring_strategy):
+    if authoring_strategy != "progressive":
+        return
+    w = world(client)
+    a = entity(client, w["id"], "Alpha", body_markdown="Intro.")
+    b = entity(client, w["id"], "Beta", body_markdown="Other doc.")
+    c = entity(client, w["id"], "Gamma", body_markdown="Third doc.")
+
+    # 1. Create a new doc (new:1), link Alpha to it, create a folder and move new:1 + Alpha + Gamma into it.
+    scripted["writes"] = [
+        ("list_folder", {}),
+        ("read_document", {"doc": a["id"]}),
+        ("create_document", {"name": "Arcane Order", "doc_type": "text", "content": "Secret guild."}),
+        ("insert_text", {"doc": a["id"], "text": "See [[Arcane Order]].", "position": "end"}),
+        (
+            "edit_tree",
+            {
+                "operations": [
+                    {"op": "create_folder", "name": "Orders", "parent": ""},
+                    {"op": "move", "items": ["new:1", a["id"], c["id"]], "to": "new_folder:1"},
+                ]
+            },
+        ),
+    ]
+    proposal = generate(client, w["id"], prompt="Organize orders and link Arcane Order.")
+    assert all(not r.is_error for r in scripted["calls"][-1]["writes"])
+    ops = proposal["operations"]
+    assert [op["action"] for op in ops] == ["create_entity", "update_entity", "replace_tree"]
+    assert "tree_ops" not in ops[2] and "temp_id" not in ops[0]
+
+    # Partial apply selecting ONLY update_entity (depends on new:1) without create_entity fails with 400.
+    bad_edit = apply(client, proposal["id"], {"operation_indexes": [1]})
+    assert bad_edit.status_code == 400, bad_edit.text
+
+    # Partial apply selecting ONLY replace_tree (depends on new:1) without create_entity fails with 400.
+    bad_tree = apply(client, proposal["id"], {"operation_indexes": [2]})
+    assert bad_tree.status_code == 400, bad_tree.text
+
+    # Selecting all 3 applies cleanly, creates Orders folder, places Arcane Order + Alpha + Gamma inside it!
+    applied = apply(client, proposal["id"], {"operation_indexes": [0, 1, 2]})
+    assert applied.status_code == 200, applied.text
+    world_after = client.get(f"{API}/worlds/{w['id']}").json()
+    folders = {n["id"]: n["name"] for n in world_after["file_tree"] if n["kind"] == "folder"}
+    orders_id = next(fid for fid, name in folders.items() if name == "Orders")
+    all_docs = {d["name"]: d["id"] for d in entities(client, w["id"])}
+    assert "Arcane Order" in all_docs
+    parents = {n["id"]: n["parent_id"] for n in world_after["file_tree"] if n["kind"] == "file"}
+    assert parents[all_docs["Arcane Order"]] == orders_id
+    assert parents[a["id"]] == orders_id
+    assert parents[c["id"]] == orders_id
+    assert parents[b["id"]] is None
+
+    # B1 strict conflict: proposal edits Alpha, author concurrently edits Beta -> 409 conflict!
+    scripted["writes"] = [
+        ("read_document", {"doc": a["id"]}),
+        ("edit_document", {"doc": a["id"], "old_string": "Intro.", "new_string": "Updated intro."}),
+    ]
+    prop2 = generate(client, w["id"], entity_id=a["id"], prompt="Edit Alpha.")
+    edit_body(client, b["id"], "Author edited another document.")
+    conflict = apply(client, prop2["id"])
+    assert conflict.status_code == 409 and conflict.json()["code"] == "E_AUTHORING_CONFLICT"
+
+
+def test_progressive_error_mid_turn_discards_staging_and_leaves_live_doc_untouched(
+    client, monkeypatch, authoring_strategy
+):
+    if authoring_strategy != "progressive":
+        return
+    w = world(client)
+    doc = entity(client, w["id"], "Watchtower", body_markdown="Original stones.")
+
+    async def fail_after_stage(self, request, capture):
+        host = ToolHost.for_request(request)
+        assert not (await host.call("read_document", {"doc": doc["id"]})).is_error
+        assert not (
+            await host.call(
+                "edit_document", {"doc": doc["id"], "old_string": "Original stones.", "new_string": "Broken."}
+            )
+        ).is_error
+        raise ProviderError(ErrorCode.E_PROVIDER_UNAVAILABLE, "Dropped mid-turn", provider="test")
+
+    monkeypatch.setattr(PydanticAiLoop, "run", fail_after_stage)
+    res = client.post(f"{API}/worlds/{w['id']}/authoring/generate", json={"entity_id": doc["id"], "prompt": "Edit."})
+    assert res.status_code >= 400
+    assert client.get(f"{API}/entities/{doc['id']}").json()["body_markdown"] == "Original stones."
+    assert client.get(f"{API}/worlds/{w['id']}/authoring/proposals").json() == []

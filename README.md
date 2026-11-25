@@ -31,7 +31,7 @@ SRD 原著由 Wizards of the Coast LLC 以 CC BY 4.0 授权。随包资料采用
 | 模组 | 可绑定故事世界与多个公共资料世界，默认继承故事世界的规则。作者可以从世界资料、正文链接、人物的装备和法术栏引用条目，或直接新建本场文档。每个引用记录来源版本和文档 ID，改写落在模组内，可查看原文及恢复。 |
 | 创作助手 | 阅读当前目录、文档属性、简介及正文，提出创建或修改文档、组织目录等改动。作者可修改提案、选择部分操作并采纳。并发编辑产生冲突时保留作者的现有内容。 |
 
-创作助手的 `authoring.context_strategy` 默认为 `static`。在 `config.yaml` 的 `authoring` 节将 `context_strategy` 设为 `progressive`，或启动时设置 `FIRESIDE_AUTHORING__CONTEXT_STRATEGY=progressive`，助手会先接收工作区概览，再按需分页读取资料。不支持工具的模型会自动使用静态上下文。
+创作助手的 `authoring.context_strategy` 默认为 `static`。在 `config.yaml` 的 `authoring` 节将 `context_strategy` 设为 `progressive`，或启动时设置 `FIRESIDE_AUTHORING__CONTEXT_STRATEGY=progressive`，助手会先接收固定大小的工作区概览，再按需分页读取资料，并在 `edit` 模式下通过暂存区（基于文档基准版本的 Loro fork）上的交互式写工具逐步编辑，结束后编译为可审阅提案（`ask` 模式仅暴露只读工具；无会话的 `generate` 同样按当前工作区作用域读取近期提案摘要）。不支持工具的模型会自动回退到静态上下文。
 
 [内容模型与包格式](backend/libs/fireside-world/src/fireside_world/domain/) · [创作助手](backend/libs/fireside-authoring/src/fireside_authoring/) · [Markdown 往返验证](backend/libs/fireside-world/tests/test_module_markdown.py)
 

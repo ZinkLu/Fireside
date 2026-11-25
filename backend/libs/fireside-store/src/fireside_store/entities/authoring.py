@@ -1,8 +1,9 @@
 """Authoring sessions, reviewed operations and messages."""
 
+import json
 import logging
 from datetime import datetime
-from typing import Self
+from typing import Any, Self, override
 
 from fireside_authoring.domain.model import (
     AuthoringMessage,
@@ -15,13 +16,36 @@ from fireside_authoring.domain.model import (
     ProposalStatus,
 )
 from fireside_kernel.ids import AuthoringMessageId, AuthoringProposalId, AuthoringSessionId, ModuleId, WorldId
-from sqlalchemy import CheckConstraint, ForeignKey, Text
+from pydantic import TypeAdapter
+from sqlalchemy import CheckConstraint, Dialect, ForeignKey, Text
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import TypeDecorator
 
 from fireside_store.orm.base import Base
 from fireside_store.orm.types import JsonOf
 
 logger = logging.getLogger(__name__)
+
+_OPERATIONS_ADAPTER = TypeAdapter(tuple[Operation, ...])
+
+
+class _StoredOperations(TypeDecorator[tuple[Operation, ...]]):
+    """Persist Operation objects with their server-only staging metadata in operations_json."""
+
+    impl = Text
+    cache_ok = True
+
+    @override
+    def process_bind_param(self, value: tuple[Operation, ...] | None, dialect: Dialect) -> str | None:
+        if value is None:
+            return None
+        return json.dumps([op.to_storage_dict() for op in value], ensure_ascii=False)
+
+    @override
+    def process_result_value(self, value: Any, dialect: Dialect) -> tuple[Operation, ...] | None:
+        if value is None:
+            return None
+        return _OPERATIONS_ADAPTER.validate_json(value)
 
 
 class AuthoringSessionEntity(Base):
@@ -77,7 +101,7 @@ class AuthoringProposalEntity(Base):
     )
     status: Mapped[ProposalStatus] = mapped_column(Text)
     summary: Mapped[str]
-    operations: Mapped[tuple[Operation, ...]] = mapped_column("operations_json", JsonOf(tuple[Operation, ...]))
+    operations: Mapped[tuple[Operation, ...]] = mapped_column("operations_json", _StoredOperations())
     citations: Mapped[tuple[Citation, ...]] = mapped_column("citations_json", JsonOf(tuple[Citation, ...]))
     base_revision: Mapped[str]
     revision: Mapped[int]

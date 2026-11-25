@@ -365,6 +365,7 @@ version = "0.2.0"
 source = { editable = "libs/fireside-authoring" }
 dependencies = [
     { name = "fireside-agents" },
+    { name = "fireside-docs" },
     { name = "fireside-ioc" },
     { name = "fireside-kernel" },
     { name = "fireside-llm" },
@@ -375,6 +376,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "fireside-agents", editable = "libs/fireside-agents" },
+    { name = "fireside-docs", editable = "libs/fireside-docs" },
     { name = "fireside-ioc", editable = "libs/fireside-ioc" },
     { name = "fireside-kernel", editable = "libs/fireside-kernel" },
     { name = "fireside-llm", editable = "libs/fireside-llm" },

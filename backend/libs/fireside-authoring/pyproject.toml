@@ -5,6 +5,7 @@ description = "Workspace authoring and reviewable proposals"
 requires-python = ">=3.12"
 dependencies = [
     "fireside-agents",
+    "fireside-docs",
     "fireside-ioc",
     "fireside-kernel",
     "fireside-llm",
@@ -14,6 +15,7 @@ dependencies = [
 
 [tool.uv.sources]
 fireside-agents = { workspace = true }
+fireside-docs = { workspace = true }
 fireside-ioc = { workspace = true }
 fireside-kernel = { workspace = true }
 fireside-llm = { workspace = true }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import logging
@@ -12,6 +13,9 @@ from typing import TYPE_CHECKING
 
 from fireside_agents.host import AgentHost
 from fireside_agents.tools import ToolOutputBudget
+from fireside_docs.domain.document import bind_document_links, document_from_markdown
+from fireside_docs.domain.fork import DocumentFork
+from fireside_docs.domain.ports import DocumentBodyRepository
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
@@ -26,15 +30,20 @@ from fireside_kernel.ids import (
     new_authoring_session_id,
 )
 from fireside_llm import CallContext
-from fireside_world.domain.modules import Module
+from fireside_world.application.references import build_link_catalog
+from fireside_world.domain.doc_schemas import RuleDocumentSchema
+from fireside_world.domain.model import TreeNode
+from fireside_world.domain.modules import Module, document_paths
 from fireside_world.domain.ports import EntityRepository, ModuleRepository
 
 from fireside_authoring.application.context import progressive_context, static_context
 from fireside_authoring.application.prompts import ENTRY_PROMPT, FRAMEWORK_PROMPT, system_prompt
+from fireside_authoring.application.staging import StagingArea, StagingLimits
 from fireside_authoring.application.tools import AuthoringTools
 from fireside_authoring.application.workspace import ReadLedger, WorkspaceView
 from fireside_authoring.config import AuthoringConfig
 from fireside_authoring.domain.model import (
+    AuthoringAnswer,
     AuthoringMessage,
     AuthoringMode,
     AuthoringOutput,
@@ -120,6 +129,37 @@ def _selected_indexes(proposal: Proposal, operation_indexes: tuple[int, ...] | N
     return indexes
 
 
+def _check_dependencies(proposal: Proposal, indexes: tuple[int, ...]) -> None:
+    """Ensure every dependency of a selected operation is also selected for partial apply."""
+    providers: dict[str, int] = {}
+    for idx, op in enumerate(proposal.operations):
+        if op.temp_id:
+            providers[op.temp_id] = idx
+        for provided in op.provides or ():
+            providers[provided] = idx
+    selected = set(indexes)
+    missing_indexes: set[int] = set()
+    missing_deps: list[str] = []
+    for idx in indexes:
+        op = proposal.operations[idx]
+        for dep in op.depends_on or ():
+            provider_idx = providers.get(dep)
+            if provider_idx is not None and provider_idx not in selected:
+                missing_indexes.add(provider_idx)
+                if dep not in missing_deps:
+                    missing_deps.append(dep)
+    if missing_indexes:
+        descriptions: list[str] = []
+        for idx in sorted(missing_indexes):
+            dep_op = proposal.operations[idx]
+            label = dep_op.name or dep_op.action
+            descriptions.append(f"#{idx + 1} ({dep_op.action}: {label})")
+        raise ValidationError(
+            "Selected operations depend on unselected items. Also select: " + ", ".join(descriptions),
+            {"missing_indexes": sorted(missing_indexes), "missing_dependencies": missing_deps},
+        )
+
+
 def _before(snapshot: Snapshot, op: DraftOperation) -> BeforeState | None:
     if op.action == "update_entity":
         entity = next((e for e in snapshot.entities if e.id == op.entity_id), None)
@@ -149,6 +189,7 @@ class AuthoringService(BaseService):
     authoring_sessions: AuthoringSessionRepository
     authoring_messages: AuthoringMessageRepository
     authoring_proposals: AuthoringProposalRepository
+    document_bodies: DocumentBodyRepository
     entities: EntityRepository
     modules: ModuleRepository
     clock: Clock
@@ -179,6 +220,22 @@ class AuthoringService(BaseService):
         return Snapshot(
             world=world, entities=entities, module=module, revision=hashlib.sha256(payload.encode()).hexdigest()
         )
+
+    async def _capture_workspace(
+        self, world_id: WorldId, module_id: ModuleId | None, session_id: AuthoringSessionId | None
+    ) -> tuple[
+        Snapshot,
+        RuleDocumentSchema,
+        tuple[Proposal, ...],
+        frozenset[AuthoringProposalId],
+        tuple[AuthoringMessage, ...],
+    ]:
+        """Read workspace state, schema, scoped proposals and session history together in one read view."""
+        snapshot = await self.snapshot(world_id, module_id)
+        schema = await self.entity_service.document_schema(world_id)
+        captured, archived = await self.authoring_proposals.read_history(world_id, module_id, session_id)
+        history = await self.authoring_messages.by_session(session_id) if session_id is not None else ()
+        return snapshot, schema, captured, archived, history
 
     async def _target_of(self, world_id: WorldId | None, module_id: ModuleId | None) -> tuple[WorldId, ModuleId | None]:
         """Resolve an authoring session to its world and optional module."""
@@ -246,6 +303,9 @@ class AuthoringService(BaseService):
         self,
         snapshot: Snapshot,
         *,
+        schema: RuleDocumentSchema,
+        captured: tuple[Proposal, ...],
+        archived: frozenset[AuthoringProposalId],
         prompt: str,
         mode: AuthoringMode,
         target: AuthoringTarget,
@@ -254,7 +314,7 @@ class AuthoringService(BaseService):
         session_id: AuthoringSessionId | None = None,
         on_output: Callable[[str], None] | None = None,
         on_status: Callable[[str], None] | None = None,
-    ) -> tuple[AuthoringOutput, tuple[Citation, ...]]:
+    ) -> tuple[AuthoringOutput, tuple[Citation, ...], Proposal | None]:
         purpose = "authoring_chat" if mode == "ask" else "authoring_generate"
         instance = await self.agent_host.instance(TEMPLATE_ROLE, purpose)
         ctx = CallContext(world_id=target.world_id)
@@ -265,14 +325,14 @@ class AuthoringService(BaseService):
             if not instance.gateway.supports_tools(model):
                 strategy = "static(fallback)"
         progressive = strategy == "progressive"
+        progressive_edit = progressive and mode == "edit"
         system = system_prompt(
             instance.loop.tool_names,
             module=snapshot.module is not None,
             progressive=progressive,
             tools_available=strategy != "static(fallback)",
+            mode=mode,
         )
-        schema = await self.entity_service.document_schema(snapshot.world.id)
-        captured, archived = await self.authoring_proposals.read_history(target.world_id, target.module_id, session_id)
         view = WorkspaceView(snapshot, captured, archived=archived, load_archived=self.authoring_proposals.get)
         ledger = ReadLedger()
         if progressive:
@@ -298,7 +358,17 @@ class AuthoringService(BaseService):
             page_chars=min(self.config.tool_page_chars, instance.template.harness.spill_over_chars - 1),
             remaining=self.config.tool_output_chars,
         )
-        tools = AuthoringTools(view=view, ledger=ledger, budget=budget)
+        staging = (
+            StagingArea(
+                view=view,
+                schema=schema,
+                load_body=self.document_bodies.load_body,
+                reply_origin=f"authoring:{session_id or 'generate'}",
+            )
+            if progressive_edit
+            else None
+        )
+        tools = AuthoringTools(view=view, ledger=ledger, budget=budget, staging=staging)
         logger.info(
             "authoring generate world=%s mode=%s context_strategy=%s brief_chars=%d",
             snapshot.world.id,
@@ -308,34 +378,71 @@ class AuthoringService(BaseService):
         )
         if on_status is not None:
             on_status("Generating reply")
-        progressive_edit = progressive and mode == "edit"
+        trace_context: dict[str, str | int] = {
+            "context_strategy": strategy,
+            "brief_chars": len(context.prompt),
+            "history_chars": sum(len(m.content) for m in context.history),
+        }
         async with asyncio.timeout(
             self.config.progressive_edit_timeout_s if progressive_edit else self.config.timeout_s
         ):
-            run = await instance.run(
+            if progressive:
+                prog_run = await instance.run(
+                    prompt=context.prompt,
+                    history=context.history,
+                    trace_context=trace_context,
+                    output_budget=budget,
+                    instructions=system,
+                    output_type=AuthoringAnswer,
+                    ctx=ctx,
+                    tools=tools.library(edit=progressive_edit),
+                    max_tool_calls=40 if progressive_edit else 12,
+                    max_tokens=self.config.max_output_tokens,
+                    on_output=on_output,
+                    on_tool_status=on_status,
+                    completion_check=staging.completion_check(ledger) if staging is not None else None,
+                )
+                answer = prog_run.output
+                if set(answer.citation_ids) - ledger.entries.keys():
+                    logger.warning("authoring ignored unknown model citations world=%s", snapshot.world.id)
+                citations = ledger.citations(answer.citation_ids)
+                proposal = (
+                    staging.to_proposal(
+                        snapshot,
+                        answer=answer.answer,
+                        target=target,
+                        citations=citations,
+                        session_id=session_id,
+                        created_at=self.clock.now(),
+                    )
+                    if staging is not None and staging.has_changes()
+                    else None
+                )
+                output = AuthoringOutput(answer=answer.answer, citation_ids=answer.citation_ids)
+                return output, citations, proposal
+
+            static_run = await instance.run(
                 prompt=context.prompt,
                 history=context.history,
-                trace_context={
-                    "context_strategy": strategy,
-                    "brief_chars": len(context.prompt),
-                    "history_chars": sum(len(m.content) for m in context.history),
-                },
+                trace_context=trace_context,
                 output_budget=budget,
                 instructions=system,
                 output_type=AuthoringOutput,
                 ctx=ctx,
-                tools=tools.library(legacy=not progressive) if strategy != "static(fallback)" else (),
-                max_tool_calls=40 if progressive_edit else 12,
+                tools=tools.library(legacy=True) if strategy != "static(fallback)" else (),
+                max_tool_calls=12,
                 max_tokens=self.config.max_output_tokens,
                 on_output=on_output,
                 on_tool_status=on_status,
             )
-        result = run.output
+        result = static_run.output
         if mode == "ask":
             result = result.model_copy(update={"operations": ()})
         if set(result.citation_ids) - ledger.entries.keys():
             logger.warning("authoring ignored unknown model citations world=%s", snapshot.world.id)
-        return result, ledger.citations(result.citation_ids)
+        citations = ledger.citations(result.citation_ids)
+        proposal = self._proposal(snapshot, result, target, citations, session_id) if result.operations else None
+        return result, citations, proposal
 
     @staticmethod
     def _target(snapshot: Snapshot, entity_id: EntityId | None, selected_text: str) -> AuthoringTarget:
@@ -389,22 +496,29 @@ class AuthoringService(BaseService):
         search_query: str = "",
         module_id: ModuleId | None = None,
     ) -> Proposal:
-        """Draft a proposal against the current revision. The caller persists it separately."""
+        """Draft a proposal against the current revision. The caller persists it separately.
+
+        Under progressive strategy, standalone generate() sees workspace-scoped recent proposals in
+        its brief and get_proposal history (unlike static standalone generate(), which omits them).
+        """
         target_world, target_module = await self._target_of(world_id, module_id)
-        snapshot = await self.snapshot(target_world, target_module)
+        snapshot, schema, captured, archived, _ = await self._capture_workspace(target_world, target_module, None)
         target = self._target(snapshot, entity_id, selected_text)
         sources = await self._sources(web_search=web_search, search_query=search_query)
         default_prompt = FRAMEWORK_PROMPT if entity_id is None and not selected_text else ENTRY_PROMPT
-        output, citations = await self._generate(
+        _, _, proposal = await self._generate(
             snapshot,
+            schema=schema,
+            captured=captured,
+            archived=archived,
             prompt=prompt.strip() or default_prompt,
             mode="edit",
             target=target,
             sources=sources,
         )
-        if not output.operations:
+        if proposal is None:
             raise ValidationError("No applicable edits were proposed. Revise the request and retry.")
-        return self._proposal(snapshot, output, target, citations, None)
+        return proposal
 
     async def prepare_reply(
         self,
@@ -425,14 +539,18 @@ class AuthoringService(BaseService):
         session = await self.get_session(session_id)
         if on_status is not None:
             on_status("Reading workspace")
-        snapshot = await self.snapshot(session.world_id, session.module_id)
+        snapshot, schema, captured, archived, history = await self._capture_workspace(
+            session.world_id, session.module_id, session_id
+        )
         target = self._target(snapshot, entity_id, selected_text)
         if web_search and on_status is not None:
             on_status("Searching sources")
         sources = await self._sources(web_search=web_search, search_query=search_query)
-        history = await self.authoring_messages.by_session(session_id)
-        output, citations = await self._generate(
+        output, citations, proposal = await self._generate(
             snapshot,
+            schema=schema,
+            captured=captured,
+            archived=archived,
             prompt=content,
             mode=mode,
             target=target,
@@ -442,7 +560,6 @@ class AuthoringService(BaseService):
             on_output=on_output,
             on_status=on_status,
         )
-        proposal = self._proposal(snapshot, output, target, citations, session.id) if output.operations else None
         return PreparedReply(
             session=session,
             content=content,
@@ -536,6 +653,7 @@ class AuthoringService(BaseService):
         if snapshot.revision != proposal.base_revision:
             raise _conflict("The workspace changed. Generate and review a fresh proposal.")
         indexes = _selected_indexes(proposal, operation_indexes)
+        _check_dependencies(proposal, indexes)
         _validate(snapshot, tuple(proposal.operations[i] for i in indexes))
         applied = replace(
             proposal,
@@ -549,49 +667,102 @@ class AuthoringService(BaseService):
         logger.info("authoring proposal applied proposal=%s operations=%s", applied.id, indexes)
         return applied
 
+    async def _seed_new_folders(
+        self, proposal: Proposal, snapshot: Snapshot, selected_ops: list[tuple[int, Operation]]
+    ) -> None:
+        existing_folders = {n.id for n in snapshot.world.file_tree if n.kind == "folder"}
+        needed = {
+            op.parent_id
+            for _, op in selected_ops
+            if op.action == "create_entity" and op.parent_id and op.parent_id not in existing_folders
+        }
+        if not needed:
+            return
+        for _, op in selected_ops:
+            if op.action == "replace_tree" and op.file_tree is not None:
+                new_folders = tuple(n for n in op.file_tree if n.kind == "folder" and n.id not in existing_folders)
+                if new_folders:
+                    await self.world_service.update_world(
+                        proposal.world_id, file_tree=(*snapshot.world.file_tree, *new_folders)
+                    )
+                return
+
+    async def _apply_single_update(self, proposal: Proposal, snapshot: Snapshot, op: Operation) -> str | None:
+        if op.action == "update_entity" and op.entity_id is not None:
+            entity = await self.entity_service.update_entity(
+                op.entity_id,
+                name=op.name,
+                doc_type=op.doc_type,
+                summary=op.summary,
+                attributes=op.attributes,
+                body_markdown=op.body_markdown,
+                aliases=list(op.aliases) if op.aliases is not None else None,
+            )
+            return entity.id
+        if op.action == "update_world":
+            world = await self.world_service.update_world(proposal.world_id, name=op.name, description=op.description)
+            return world.id
+        if op.action == "update_module" and snapshot.module is not None:
+            current = await self.module_service.get(snapshot.module.id)
+            await self.module_service.update(
+                snapshot.module.id, expected_revision=current.module.revision, title=op.name, seed=op.description
+            )
+            return snapshot.module.id
+        return None
+
+    async def _apply_replace_tree(self, proposal: Proposal, op: Operation, temp_id_map: dict[str, EntityId]) -> str:
+        resolved_nodes: list[TreeNode] = []
+        for node in op.file_tree or ():
+            if node.kind == "file" and node.id.startswith("new:"):
+                mapped = temp_id_map.get(node.id)
+                if mapped is not None:
+                    resolved_nodes.append(replace(node, id=mapped))
+            else:
+                resolved_nodes.append(node)
+        await self.world_service.update_world(proposal.world_id, file_tree=tuple(resolved_nodes))
+        return proposal.world_id
+
     async def _apply_operations(
         self, proposal: Proposal, snapshot: Snapshot, indexes: tuple[int, ...]
     ) -> tuple[str, ...]:
-        """Apply the selected operations and return their IDs in review order."""
+        """Apply selected operations in dependency order and return their IDs in review order."""
         results: dict[int, str] = {}
-        for index in indexes:
-            op = proposal.operations[index]
-            if op.action == "create_entity":
-                entity = await self.entity_service.create_entity(
-                    proposal.world_id,
-                    name=op.name or "",
-                    aliases=op.aliases or (),
-                    doc_type=op.doc_type or "text",
-                    summary=op.summary or "",
-                    attributes=op.attributes or {},
-                    body_markdown=op.body_markdown or "",
-                )
-                results[index] = entity.id
-            elif op.action == "update_entity" and op.entity_id is not None:
-                entity = await self.entity_service.update_entity(
-                    op.entity_id,
-                    name=op.name,
-                    doc_type=op.doc_type,
-                    summary=op.summary,
-                    attributes=op.attributes,
-                    body_markdown=op.body_markdown,
-                    aliases=list(op.aliases) if op.aliases is not None else None,
-                )
-                results[index] = entity.id
-            elif op.action == "update_world":
-                world = await self.world_service.update_world(
-                    proposal.world_id, name=op.name, description=op.description
-                )
-                results[index] = world.id
-            elif op.action == "replace_tree":
-                await self.world_service.update_world(proposal.world_id, file_tree=op.file_tree)
-                results[index] = proposal.world_id
-            elif op.action == "update_module" and snapshot.module is not None:
-                current = await self.module_service.get(snapshot.module.id)
-                await self.module_service.update(
-                    snapshot.module.id, expected_revision=current.module.revision, title=op.name, seed=op.description
-                )
-                results[index] = snapshot.module.id
+        temp_id_map: dict[str, EntityId] = {}
+        selected_ops = [(index, proposal.operations[index]) for index in indexes]
+        await self._seed_new_folders(proposal, snapshot, selected_ops)
+
+        created_count = 0
+        has_creation_deps = False
+        for index, op in selected_ops:
+            if op.action != "create_entity":
+                continue
+            entity = await self.entity_service.create_entity(
+                proposal.world_id,
+                name=op.name or "",
+                aliases=op.aliases or (),
+                doc_type=op.doc_type or "text",
+                summary=op.summary or "",
+                attributes=op.attributes or {},
+                body_markdown=op.body_markdown or "",
+                parent_id=op.parent_id,
+            )
+            results[index] = entity.id
+            created_count += 1
+            if op.temp_id:
+                temp_id_map[op.temp_id] = entity.id
+            if op.depends_on:
+                has_creation_deps = True
+
+        for index, op in selected_ops:
+            if result := await self._apply_single_update(proposal, snapshot, op):
+                results[index] = result
+
+        for index, op in selected_ops:
+            if op.action == "replace_tree" and op.file_tree is not None:
+                results[index] = await self._apply_replace_tree(proposal, op, temp_id_map)
+
+        if created_count > 1 and has_creation_deps:
+            await self.world_service.bodies.sync_container_links(proposal.world_id)
         return tuple(results[index] for index in indexes)
 
     async def update_proposal(
@@ -604,14 +775,59 @@ class AuthoringService(BaseService):
             raise _conflict("The proposal changed. Refresh before editing.")
         if len(operations) != len(proposal.operations):
             raise ValidationError("Regenerate the proposal to add or remove operations")
+        snapshot = await self.snapshot(proposal.world_id, proposal.module_id)
+        if snapshot.revision != proposal.base_revision:
+            raise _conflict("The workspace changed. Generate and review a fresh proposal.")
+        catalog = build_link_catalog(snapshot.entities, snapshot.world.file_tree)
+        folders = document_paths(snapshot.world.file_tree)
         edited: list[Operation] = []
         for original, revised in zip(proposal.operations, operations, strict=True):
             if (original.action, original.entity_id) != (revised.action, revised.entity_id):
                 raise ValidationError("An edit cannot change the operation type or target")
-            edited.append(revised.model_copy(update={"before": original.before}))
-        snapshot = await self.snapshot(proposal.world_id, proposal.module_id)
-        if snapshot.revision != proposal.base_revision:
-            raise _conflict("The workspace changed. Generate and review a fresh proposal.")
+            body_update = original.body_update
+            if (
+                revised.action == "update_entity"
+                and revised.entity_id is not None
+                and original.body_base is not None
+                and revised.body_markdown is not None
+                and revised.body_markdown != original.body_markdown
+            ):
+                stored = await self.document_bodies.load_body(revised.entity_id)
+                tree = bind_document_links(
+                    document_from_markdown(revised.body_markdown),
+                    catalog,
+                    current_folder=folders.get(revised.entity_id, ()),
+                )
+                delta = DocumentFork.from_base_and_replace(
+                    stored.snapshot if stored else b"",
+                    stored.updates if stored else (),
+                    base64.b64decode(original.body_base),
+                    tree,
+                    origin=f"authoring:proposal:{proposal.id}",
+                    message="author proposal edit",
+                )
+                if len(delta) > StagingLimits().max_body_update_bytes:
+                    raise ValidationError("Edited proposal body delta exceeds the 1 MB limit.")
+                body_update = base64.b64encode(delta).decode("ascii")
+            tree_ops = (
+                None
+                if revised.action == "replace_tree" and revised.file_tree != original.file_tree
+                else original.tree_ops
+            )
+            edited.append(
+                revised.model_copy(
+                    update={
+                        "before": original.before,
+                        "body_base": original.body_base,
+                        "body_update": body_update,
+                        "tree_ops": tree_ops,
+                        "temp_id": original.temp_id,
+                        "parent_id": original.parent_id,
+                        "depends_on": original.depends_on,
+                        "provides": original.provides,
+                    }
+                )
+            )
         _validate(snapshot, tuple(edited))
         updated = replace(proposal, operations=tuple(edited), revision=proposal.revision + 1)
         if not await self.authoring_proposals.update_pending(updated, expected_revision=expected_revision):

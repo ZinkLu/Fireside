@@ -1,6 +1,7 @@
 """Reviewable authoring proposals and conversation history."""
 
 from fireside_authoring.domain.model import (
+    AuthoringAnswer,
     AuthoringMessage,
     AuthoringMode,
     AuthoringOutput,
@@ -25,6 +26,7 @@ from fireside_authoring.domain.ports import (
 )
 
 __all__ = [
+    "AuthoringAnswer",
     "AuthoringMessage",
     "AuthoringMessageRepository",
     "AuthoringMode",

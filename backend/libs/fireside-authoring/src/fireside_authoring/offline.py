@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 from collections.abc import Sequence
 from typing import Literal
 
@@ -13,13 +12,21 @@ from fireside_llm import Message, Purpose
 from fireside_llm.testing import TestProviderControl
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
-from fireside_authoring.application.tools import CONTINUED
-from fireside_authoring.domain.model import AuthoringMode, AuthoringOutput, Citation, DraftOperation, GenerationRequest
+from fireside_authoring.domain.model import (
+    AuthoringAnswer,
+    AuthoringMode,
+    AuthoringOutput,
+    Citation,
+    DraftOperation,
+    GenerationRequest,
+)
 
 logger = logging.getLogger(__name__)
 
 _NOTICE = " This is an offline test response."
 _NAMES = ("The Ranger", "Border Post", "Star Chart Fragment", "Council of Archivists", "The Pact")
+_DRAFT_SENTENCE = "Local residents recall the incident."
+_FINAL_SENTENCE = "Local residents remember the incident."
 
 
 class _Workspace(BaseModel):
@@ -72,7 +79,7 @@ def _draft(
                 DraftOperation(
                     action="update_entity",
                     entity_id=target,
-                    body_markdown=(body + "\n\n" if body else "") + "Local residents remember the incident.",
+                    body_markdown=(body + "\n\n" if body else "") + _FINAL_SENTENCE,
                 ),
             ),
             citation_ids=citations,
@@ -96,6 +103,11 @@ def _draft(
     return output.model_dump_json(exclude_none=True)
 
 
+def _answer(text: str, sources: tuple[Citation, ...]) -> str:
+    citations = tuple(source.id for source in sources[:4])
+    return AuthoringAnswer(answer=text + _NOTICE, citation_ids=citations).model_dump_json()
+
+
 def _name(taken: set[str], seed: int) -> str:
     fresh = [name for name in _NAMES if name not in taken]
     return fresh[seed % len(fresh)] if fresh else f"{_NAMES[seed % len(_NAMES)]} {seed % 100}"
@@ -105,31 +117,27 @@ def _call(tool: str, **arguments: object) -> str:
     return json.dumps({"tool_name": tool, "arguments": arguments})
 
 
-def _read_target(brief: _Brief, target: _Target, returns: Sequence[str], sources: tuple[Citation, ...]) -> str:
-    pages = [text.removeprefix("[read_document] ") for text in returns if text.startswith("[read_document] ")]
-    if not pages:
+def _progressive_target(brief: _Brief, target: _Target, returns: Sequence[str], sources: tuple[Citation, ...]) -> str:
+    read_pages = [text.removeprefix("[read_document] ") for text in returns if text.startswith("[read_document] ")]
+    if not read_pages:
         return _call("read_document", doc=target.id)
-    footer = pages[-1].rsplit("\n", 1)[-1]
-    cursor = re.fullmatch(r"Continue at start_line=(\d+) start_column=(\d+)", footer)
-    if brief.mode == "edit" and cursor:
-        return _call("read_document", doc=target.id, start_line=int(cursor[1]), start_column=int(cursor[2]))
-    lines: dict[int, str] = {}
-    for page in pages:
-        rows = page.split("\n")
-        for row in rows[:-1]:
-            number, tab, text = row.partition("\t")
-            if tab and number.isdecimal():
-                if row == rows[-2] and not rows[-1].endswith("start_column=0") and rows[-1].startswith("Continue"):
-                    text = text.removesuffix(CONTINUED)
-                lines[int(number)] = lines.get(int(number), "") + text
-    body = "\n".join(lines.values())
-    if brief.mode == "edit" and (footer != "End of document" or len(body) != target.body_chars):
-        return AuthoringOutput(answer="The original could not be read completely." + _NOTICE).model_dump_json()
-    if body:
-        sources = (*sources, Citation(id=target.id, kind="entity", label=target.name, excerpt=body[:200]))
-    return _draft(
-        brief.mode, brief.workspace.name, brief.workspace.kind == "module", target.name, sources, target.id, body
-    )
+    if target.body_chars > 0:
+        sources = (*sources, Citation(id=target.id, kind="entity", label=target.name, excerpt=""))
+    if brief.mode == "ask":
+        names = ", ".join(source.label for source in sources[:4]) or "no sources"
+        return _answer(f"Workspace sources: {names}.", sources)
+    inserted = any(text.startswith("[insert_text] ") for text in returns)
+    if not inserted:
+        return _call("insert_text", doc=target.id, text=_DRAFT_SENTENCE, position="end")
+    edited = any(text.startswith("[edit_document] ") for text in returns)
+    if not edited:
+        return _call(
+            "edit_document",
+            doc=target.id,
+            old_string=_DRAFT_SENTENCE,
+            new_string=_FINAL_SENTENCE,
+        )
+    return _answer(f"Review the proposed addition to {target.name}.", sources)
 
 
 def _ask_workspace(brief: _Brief, returns: Sequence[str], sources: tuple[Citation, ...]) -> str:
@@ -148,19 +156,25 @@ def _ask_workspace(brief: _Brief, returns: Sequence[str], sources: tuple[Citatio
                         excerpt=item["snippets"][0]["text"],
                     ),
                 )
-    return _draft(brief.mode, brief.workspace.name, brief.workspace.kind == "module", "", sources)
+    names = ", ".join(source.label for source in sources[:4]) or "no sources"
+    return _answer(f"Workspace sources: {names}.", sources)
 
 
-def _progressive(brief: _Brief, messages: Sequence[Message], seed: int) -> str:
+def _progressive_create(brief: _Brief, messages: Sequence[Message], returns: Sequence[str], seed: int) -> str:
     w = brief.workspace
-    sources = (Citation(id=w.id, label=w.name, kind=w.kind, excerpt=w.description), *brief.web_results)
-    returns = [m.content for m in messages if m.role == "user"]
-    if brief.target is not None:
-        return _read_target(brief, brief.target, returns, sources)
     module = w.kind == "module"
-    if brief.mode == "ask":
-        return _ask_workspace(brief, returns, sources)
-    # Query the actual catalog to avoid creating an existing name. Metadata stays out of the citations.
+    sources = (Citation(id=w.id, label=w.name, kind=w.kind, excerpt=w.description), *brief.web_results)
+    created_name: str | None = None
+    for message in messages:
+        if message.content.startswith("[call create_document] "):
+            created_name = json.loads(message.content.removeprefix("[call create_document] "))["name"]
+    if created_name is not None and any(text.startswith("[create_document] ") for text in returns):
+        answer = (
+            f"Review the proposed opening for {w.name}." if module else f"Review the proposed document {created_name}."
+        )
+        return _answer(answer, sources)
+
+    # Query the actual catalog to avoid creating an existing name. Metadata stays out of citations.
     taken: set[str] = set()
     checked: set[str] = set()
     for message in messages:
@@ -178,7 +192,23 @@ def _progressive(brief: _Brief, messages: Sequence[Message], seed: int) -> str:
         name = _name(taken, seed)
     if name not in checked:
         return _call("find_documents", query=name)
-    return _draft(brief.mode, w.name, module, name, sources)
+    content = (
+        "A disputed report brings the party together. Each witness has a different account."
+        if module
+        else f"{name} has traveled this region for years in search of a missing clue."
+    )
+    return _call("create_document", name=name, doc_type="text" if module else "character", content=content)
+
+
+def _progressive(brief: _Brief, messages: Sequence[Message], seed: int) -> str:
+    w = brief.workspace
+    sources = (Citation(id=w.id, label=w.name, kind=w.kind, excerpt=w.description), *brief.web_results)
+    returns = [m.content for m in messages if m.role == "user"]
+    if brief.target is not None:
+        return _progressive_target(brief, brief.target, returns, sources)
+    if brief.mode == "ask":
+        return _ask_workspace(brief, returns, sources)
+    return _progressive_create(brief, messages, returns, seed)
 
 
 def respond(messages: Sequence[Message], seed: int) -> str:
