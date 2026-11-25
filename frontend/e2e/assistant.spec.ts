@@ -259,3 +259,68 @@ test("Merge strategy shows three-way conflict review UI for same-paragraph edits
     await request.post("/__test/control", { data: {} });
   }
 });
+
+test("Merge strategy use_proposal resolution preserves concurrent edits in non-conflicting paragraphs", async ({ page, request }) => {
+  const errors = watchErrors(page);
+  try {
+    expect((await request.post("/__test/control", { data: { authoring_context_strategy: "progressive", authoring_apply_strategy: "merge" } })).ok()).toBe(true);
+    const stamp = Date.now().toString(36);
+    const world = await (await request.post("/api/v1/worlds", { data: { name: `UseProposalMerge ${stamp}` } })).json() as { id: string };
+    const doc = await (await request.post(`/api/v1/worlds/${world.id}/entities`, { data: { name: "观星塔", doc_type: "text" } })).json() as { id: string };
+
+    await page.goto(`/worlds/${world.id}?doc=${doc.id}`);
+    const body = page.getByRole("main", { name: "文档" }).getByRole("textbox", { name: "正文", exact: true });
+    await expect(body).toBeVisible();
+    await body.click();
+    await page.keyboard.type("First paragraph about harbor maps.");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Second paragraph about bronze bells.");
+    await expect.poll(async () => ((await (await request.get(`/api/v1/entities/${doc.id}`)).json()) as { body_markdown: string }).body_markdown).toContain("bronze bells");
+
+    const panel = page.getByRole("complementary", { name: "创作助手" });
+    await page.getByRole("button", { name: "打开创作助手" }).click();
+    await panel.getByPlaceholder(/描述你想新建/).fill("Revise the second paragraph.");
+    await panel.getByRole("button", { name: "发送" }).click();
+    const applyBtn = panel.getByRole("button", { name: /^采纳所选/ });
+    await expect(applyBtn).toBeVisible({ timeout: 20_000 });
+
+    // Edit proposal in UI so ONLY the second paragraph changes (first paragraph stays identical to base).
+    await panel.getByRole("button", { name: "编辑提案" }).click();
+    const dialog = page.getByRole("dialog", { name: "编辑变更提案" });
+    const propBody = dialog.getByRole("textbox", { name: "提案正文", exact: true });
+    await expect(propBody).toBeVisible();
+    await propBody.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("First paragraph about harbor maps.");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Second paragraph about silver bells.");
+    await dialog.getByRole("button", { name: "保存提案" }).click();
+    await expect(dialog).toHaveCount(0);
+
+    // Concurrently edit BOTH paragraphs in the live editor (Para 1 non-conflicting, Para 2 conflicting).
+    await body.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("First paragraph about celestial maps.");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Second paragraph about iron bells.");
+    await expect.poll(async () => ((await (await request.get(`/api/v1/entities/${doc.id}`)).json()) as { body_markdown: string }).body_markdown).toContain("iron bells");
+
+    // Click Apply -> triggers three-way conflict review; choose "采用提案版" and confirm.
+    await applyBtn.click();
+    const conflictRegion = panel.getByRole("region", { name: "冲突复核" });
+    await expect(conflictRegion).toBeVisible();
+    await conflictRegion.getByRole("button", { name: "采用提案版" }).click();
+    await panel.getByRole("button", { name: "确认冲突处理并采纳" }).click();
+    await expect(panel.getByText("已采纳").first()).toBeVisible();
+    await expect(conflictRegion).toHaveCount(0);
+
+    // Non-conflicting human edit in Para 1 MUST survive, while conflicting Para 2 takes proposal version!
+    const finalDoc = await (await request.get(`/api/v1/entities/${doc.id}`)).json() as { body_markdown: string };
+    expect(finalDoc.body_markdown).toContain("First paragraph about celestial maps.");
+    expect(finalDoc.body_markdown).toContain("Second paragraph about silver bells.");
+    expect(finalDoc.body_markdown).not.toContain("iron bells");
+    expect(errors).toEqual([]);
+  } finally {
+    await request.post("/__test/control", { data: {} });
+  }
+});

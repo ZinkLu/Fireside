@@ -25,7 +25,7 @@ const CONFLICT_REASON_LABELS: Record<string, string> = {
   entity_deleted: "目标文档已被删除",
   name_conflict: "目标位置已存在同名文档",
   missing_parent: "目标文件夹已被删除",
-  missing_baseline: "文档基准版本已变化，请确认内容或重新生成",
+  missing_baseline: "文档基准记录不可用（无法自动比对），请核对内容或重新生成",
 };
 
 export const operationLabels: Record<AuthoringOperation["action"], string> = {

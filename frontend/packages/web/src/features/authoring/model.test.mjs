@@ -65,6 +65,7 @@ test("conflict helpers format three-way fields, tree paths, manual drafts and pa
     current_fingerprint: "fp_123",
   };
   assert.match(conflictReasonLabel("body_conflict"), /修改/);
+  assert.match(conflictReasonLabel("missing_baseline"), /不可用/);
   const rows = conflictFields(conflict);
   assert.deepEqual(rows, [{ key: "body_markdown", label: "正文", base: "Base para", ours: "AI para", theirs: "Author para" }]);
 

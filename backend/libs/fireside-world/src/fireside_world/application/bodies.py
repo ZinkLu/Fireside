@@ -32,7 +32,14 @@ class WorldBodyService(BaseService):
     async def state(self, entity_id: EntityId) -> bytes:
         return await self.docs.state(entity_id)
 
-    async def apply(self, entity_id: EntityId, update: bytes, *, markdown_fallback: str | None = None) -> None:
+    async def apply(
+        self,
+        entity_id: EntityId,
+        update: bytes,
+        *,
+        markdown_fallback: str | None = None,
+        expected_frontiers: bytes | None = None,
+    ) -> None:
         entity = await self.entities.get(entity_id)
         if entity is None:
             raise NotFound("document", entity_id)
@@ -42,6 +49,7 @@ class WorldBodyService(BaseService):
             update,
             catalog=catalog,
             markdown_fallback=entity.body_markdown if markdown_fallback is None else markdown_fallback,
+            expected_frontiers=expected_frontiers,
         )
         if edit.added_targets:
             await self.references.resolve(entity.container_id, edit.added_targets)

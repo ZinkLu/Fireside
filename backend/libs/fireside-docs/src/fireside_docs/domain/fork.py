@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import secrets
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from typing import Literal
 
 import loro
@@ -20,14 +21,20 @@ from fireside_docs.domain.collaboration import (
     write_document,
 )
 from fireside_docs.domain.document import (
+    ALLOWED_MARKS,
+    ALLOWED_NODES,
+    DocumentMark,
     DocumentNode,
     LinkCatalog,
+    _normalize_attrs,
+    _normalize_marks,
     document_from_markdown,
     document_markdown,
     validate_document,
 )
 
 _INLINE_LIST_NODES = frozenset({"paragraph", "heading", "codeBlock", "wikiReference"})
+_NON_EMPTY_CONTAINER_NODES = frozenset({"doc", "blockquote", "listItem", "tableHeader", "tableCell"})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -41,6 +48,7 @@ class BodyMergeResult:
     merged_markdown: str | None = None
     conflicting_containers: tuple[str, ...] = ()
     reason: str | None = None
+    live_frontiers: bytes = b""
 
 
 def _configure_styles(doc: loro.LoroDoc) -> None:
@@ -258,7 +266,13 @@ def _overlapping_list_conflicts(
     ai_diff: Sequence[tuple[loro.ContainerID, loro.Diff]],
     human_diff: Sequence[tuple[loro.ContainerID, loro.Diff]],
 ) -> list[str]:
-    """Detect concurrent block replacements or overlapping delete/insert edits on the same LoroList."""
+    """Detect concurrent block replacements or overlapping delete/insert edits on the same LoroList.
+
+    Pure concurrent insertions at the same block-list slot (no deletions on either side) are intentionally
+    allowed to merge via CRDT because Loro keeps both whole blocks intact without interleaving text inside
+    either block. Overlapping inline edits inside the same paragraph/heading are handled separately via
+    `base_inline_lists` and `LoroText` overlap detection.
+    """
     ai_lists = {str(cid): d for cid, d in ai_diff if isinstance(d, loro.Diff.List)}
     human_lists = {str(cid): d for cid, d in human_diff if isinstance(d, loro.Diff.List)}
     conflicts: list[str] = []
@@ -272,6 +286,402 @@ def _overlapping_list_conflicts(
     return conflicts
 
 
+def _map_get_val(container: loro.LoroMap, key: str) -> loro.LoroValue:
+    entry = container.get(key)
+    return entry.value if isinstance(entry, loro.ValueOrContainer.Value) else None
+
+
+def _map_get_sub(container: loro.LoroMap, key: str) -> loro.Container | None:
+    entry = container.get(key)
+    return entry.container if isinstance(entry, loro.ValueOrContainer.Container) else None
+
+
+def _index_containers_and_subtrees(doc: loro.LoroDoc) -> tuple[dict[str, loro.Container], dict[str, set[str]]]:
+    """Index all reachable containers by ID and collect each node map's descendant container IDs."""
+    by_id: dict[str, loro.Container] = {}
+    subtrees: dict[str, set[str]] = {}
+
+    def walk_map(node_map: loro.LoroMap) -> set[str]:
+        mid = str(node_map.id)
+        by_id[mid] = node_map
+        desc: set[str] = {mid}
+        attrs = _map_get_sub(node_map, "attributes")
+        if isinstance(attrs, loro.LoroMap):
+            aid = str(attrs.id)
+            by_id[aid] = attrs
+            desc.add(aid)
+        children = _map_get_sub(node_map, "children")
+        if isinstance(children, loro.LoroList):
+            lid = str(children.id)
+            by_id[lid] = children
+            desc.add(lid)
+            for idx in range(len(children)):
+                item = children.get(idx)
+                if not isinstance(item, loro.ValueOrContainer.Container):
+                    continue
+                child = item.container
+                if isinstance(child, loro.LoroText):
+                    tid = str(child.id)
+                    by_id[tid] = child
+                    desc.add(tid)
+                elif isinstance(child, loro.LoroMap):
+                    desc.update(walk_map(child))
+        subtrees[mid] = desc
+        return desc
+
+    walk_map(doc.get_map(ROOT_DOC_KEY))
+    return by_id, subtrees
+
+
+def _read_text_container(text_container: loro.LoroText) -> list[DocumentNode]:
+    nodes: list[DocumentNode] = []
+    for delta in text_container.to_delta():
+        if not isinstance(delta, loro.TextDelta.Insert) or not delta.insert:
+            continue
+        marks_list: list[DocumentMark] = []
+        for key, val in (delta.attributes or {}).items():
+            if val is None or val is False or key not in ALLOWED_MARKS:
+                continue
+            if key == "link":
+                href = val.get("href") if isinstance(val, Mapping) else val if isinstance(val, str) else None
+                if isinstance(href, str):
+                    try:
+                        marks_list.append(DocumentMark.from_dict({"type": "link", "attrs": {"href": href}}))
+                    except ValidationError:
+                        continue
+            else:
+                marks_list.append(DocumentMark(type=key))
+        marks = _normalize_marks(marks_list)
+        if nodes and nodes[-1].marks == marks:
+            nodes[-1] = DocumentNode(type="text", text=(nodes[-1].text or "") + delta.insert, marks=marks)
+        else:
+            nodes.append(DocumentNode(type="text", text=delta.insert, marks=marks))
+    return nodes
+
+
+def _read_wiki_marks(raw: object) -> tuple[DocumentMark, ...]:
+    if not isinstance(raw, list):
+        return ()
+    marks: list[DocumentMark] = []
+    for item in raw:
+        if isinstance(item, Mapping):
+            try:
+                marks.append(DocumentMark.from_dict(item))
+            except ValidationError:
+                continue
+    return _normalize_marks(marks)
+
+
+def _read_plain_map(node_map: loro.LoroMap) -> DocumentNode:
+    node_name = _map_get_val(node_map, "nodeName")
+    if not isinstance(node_name, str) or node_name not in ALLOWED_NODES:
+        raise ValidationError(f"Invalid Loro document nodeName: {node_name!r}")
+    attrs_sub = _map_get_sub(node_map, "attributes")
+    deep_attrs = attrs_sub.get_deep_value() if isinstance(attrs_sub, loro.LoroMap) else None
+    attrs = _normalize_attrs(node_name, deep_attrs if isinstance(deep_attrs, Mapping) else None)
+    marks = _read_wiki_marks(_map_get_val(node_map, "marks")) if node_name == "wikiReference" else ()
+    children: list[DocumentNode] = []
+    children_sub = _map_get_sub(node_map, "children")
+    if isinstance(children_sub, loro.LoroList):
+        for idx in range(len(children_sub)):
+            item = children_sub.get(idx)
+            if not isinstance(item, loro.ValueOrContainer.Container):
+                continue
+            child = item.container
+            if isinstance(child, loro.LoroText):
+                t_nodes = _read_text_container(child)
+                if node_name in ("codeBlock", "wikiReference"):
+                    t_nodes = [DocumentNode(type="text", text=n.text or "") for n in t_nodes]
+                children.extend(t_nodes)
+            elif isinstance(child, loro.LoroMap):
+                children.append(_read_plain_map(child))
+    if not children and node_name in _NON_EMPTY_CONTAINER_NODES:
+        children = [DocumentNode(type="paragraph")]
+    return DocumentNode(type=node_name, attrs=attrs, content=tuple(children), marks=marks)
+
+
+def _list_child_ids(container: loro.LoroList) -> list[str]:
+    out: list[str] = []
+    for idx in range(len(container)):
+        item = container.get(idx)
+        if isinstance(item, loro.ValueOrContainer.Container):
+            out.append(str(item.container.id))
+    return out
+
+
+def _sequence_hunks(base_seq: Sequence[str], target_seq: Sequence[str]) -> list[tuple[int, int, tuple[str, ...]]]:
+    hunks: list[tuple[int, int, tuple[str, ...]]] = []
+    for tag, i1, i2, j1, j2 in SequenceMatcher(None, base_seq, target_seq, autojunk=False).get_opcodes():
+        if tag == "equal":
+            continue
+        if tag == "replace" and (i2 - i1) > 1 and (j2 - j1) > 1:
+            paired = min(i2 - i1, j2 - j1)
+            for k in range(paired - 1):
+                hunks.append((i1 + k, i1 + k + 1, (target_seq[j1 + k],)))
+            hunks.append((i1 + paired - 1, i2, tuple(target_seq[j1 + paired - 1 : j2])))
+        else:
+            hunks.append((i1, i2, tuple(target_seq[j1:j2])))
+    return hunks
+
+
+def _hunks_overlap(a: tuple[int, int, tuple[str, ...]], b: tuple[int, int, tuple[str, ...]]) -> bool:
+    a1, a2, _ = a
+    b1, b2, _ = b
+    if a1 == a2 and b1 == b2:
+        return False
+    if a1 == a2:
+        return b1 <= a1 < b2
+    if b1 == b2:
+        return a1 <= b1 < a2
+    return max(a1, b1) < min(a2, b2)
+
+
+def _merge_three_way_hunks(
+    base_seq: Sequence[str],
+    ours_seq: Sequence[str],
+    live_seq: Sequence[str],
+    *,
+    ai_touched_items: set[str] | None = None,
+) -> list[tuple[str, Literal["merged", "ours", "live"]]]:
+    """Three-way merge of ordered sequences where `ours` wins overlapping hunks and non-overlapping `live` wins."""
+    ours_hunks = _sequence_hunks(base_seq, ours_seq)
+    live_hunks = _sequence_hunks(base_seq, live_seq)
+    touched = ai_touched_items or set()
+
+    # Classify each hunk as overlapping (with at least one deletion conflict) or disjoint.
+    ours_overlaps = [any(_hunks_overlap(oh, lh) for lh in live_hunks) for oh in ours_hunks]
+    live_overlaps = [any(_hunks_overlap(oh, lh) for oh in ours_hunks) for lh in live_hunks]
+
+    # Build non-overlapping actions keyed by start index in base_seq.
+    events: list[tuple[int, int, Literal["ours", "live"], tuple[str, ...]]] = []
+    for oh, is_ov in zip(ours_hunks, ours_overlaps, strict=True):
+        _ = is_ov
+        events.append((oh[0], oh[1], "ours", oh[2]))
+    for lh, is_ov in zip(live_hunks, live_overlaps, strict=True):
+        if is_ov:
+            continue
+        li1, li2, l_ins = lh
+        # Edit-vs-delete: if live deleted any base item modified by AI, prefer ours for those items.
+        ai_edited_deleted = tuple(b_id for b_id in base_seq[li1:li2] if b_id in touched)
+        if ai_edited_deleted:
+            events.append((li1, li2, "ours", ai_edited_deleted))
+        else:
+            events.append((li1, li2, "live", l_ins))
+
+    events.sort(key=lambda e: (e[0], e[1], 0 if e[2] == "live" else 1))
+    result: list[tuple[str, Literal["merged", "ours", "live"]]] = []
+    pos = 0
+    for start, end, source, inserted in events:
+        if start < pos:
+            continue
+        while pos < start:
+            result.append((base_seq[pos], "merged"))
+            pos += 1
+        for item in inserted:
+            result.append((item, source))
+        pos = max(pos, end)
+    while pos < len(base_seq):
+        result.append((base_seq[pos], "merged"))
+        pos += 1
+    return result
+
+
+@dataclass(frozen=True)
+class _OursResolver:
+    ai_touched: set[str]
+    human_touched: set[str]
+    base_by_id: dict[str, loro.Container]
+    base_subtrees: dict[str, set[str]]
+    ours_by_id: dict[str, loro.Container]
+    live_by_id: dict[str, loro.Container]
+    merged_by_id: dict[str, loro.Container]
+
+    def _both_touched(self, cid: str) -> bool:
+        return cid in self.ai_touched and cid in self.human_touched
+
+    def _inline_list_conflicted(self, node_map_id: str, list_id: str) -> bool:
+        if self._both_touched(list_id):
+            return True
+        desc = self.base_subtrees.get(node_map_id, ())
+        if list_id in self.human_touched and any(
+            cid in self.ai_touched and (cid in self.human_touched or cid not in self.live_by_id) for cid in desc
+        ):
+            return True
+        return list_id in self.ai_touched and any(
+            cid in self.human_touched and (cid in self.ai_touched or cid not in self.ours_by_id) for cid in desc
+        )
+
+    def _read_inline_children(
+        self, node_map_id: str, children_list: loro.LoroList, node_name: str
+    ) -> list[DocumentNode]:
+        lcid = str(children_list.id)
+        if self._inline_list_conflicted(node_map_id, lcid):
+            ours_list = self.ours_by_id.get(lcid)
+            if isinstance(ours_list, loro.LoroList):
+                return self._read_plain_children(ours_list, node_name)
+        children: list[DocumentNode] = []
+        for idx in range(len(children_list)):
+            item = children_list.get(idx)
+            if not isinstance(item, loro.ValueOrContainer.Container):
+                continue
+            child = item.container
+            if isinstance(child, loro.LoroText):
+                tcid = str(child.id)
+                ours_text = self.ours_by_id.get(tcid)
+                src = ours_text if (self._both_touched(tcid) and isinstance(ours_text, loro.LoroText)) else child
+                t_nodes = _read_text_container(src)
+                if node_name in ("codeBlock", "wikiReference"):
+                    t_nodes = [DocumentNode(type="text", text=n.text or "") for n in t_nodes]
+                children.extend(t_nodes)
+            elif isinstance(child, loro.LoroMap):
+                children.append(self.resolve_map(child))
+        return children
+
+    def _read_plain_children(self, children_list: loro.LoroList, node_name: str) -> list[DocumentNode]:
+        children: list[DocumentNode] = []
+        for idx in range(len(children_list)):
+            item = children_list.get(idx)
+            if not isinstance(item, loro.ValueOrContainer.Container):
+                continue
+            child = item.container
+            if isinstance(child, loro.LoroText):
+                t_nodes = _read_text_container(child)
+                if node_name in ("codeBlock", "wikiReference"):
+                    t_nodes = [DocumentNode(type="text", text=n.text or "") for n in t_nodes]
+                children.extend(t_nodes)
+            elif isinstance(child, loro.LoroMap):
+                children.append(_read_plain_map(child))
+        return children
+
+    def _resolve_block_node(self, cid: str, source: Literal["merged", "ours", "live"]) -> DocumentNode | None:
+        if source == "ours":
+            sub = self.ours_by_id.get(cid)
+            return _read_plain_map(sub) if isinstance(sub, loro.LoroMap) else None
+        if source == "live":
+            sub = self.live_by_id.get(cid)
+            return _read_plain_map(sub) if isinstance(sub, loro.LoroMap) else None
+        sub = self.merged_by_id.get(cid)
+        if isinstance(sub, loro.LoroMap):
+            return self.resolve_map(sub)
+        fallback = self.ours_by_id.get(cid) or self.base_by_id.get(cid)
+        return _read_plain_map(fallback) if isinstance(fallback, loro.LoroMap) else None
+
+    def _read_block_children(self, children_list: loro.LoroList) -> list[DocumentNode]:
+        lcid = str(children_list.id)
+        base_list = self.base_by_id.get(lcid)
+        ours_list = self.ours_by_id.get(lcid)
+        live_list = self.live_by_id.get(lcid)
+        if not (
+            isinstance(base_list, loro.LoroList)
+            and isinstance(ours_list, loro.LoroList)
+            and isinstance(live_list, loro.LoroList)
+        ):
+            return [
+                self.resolve_map(item.container)
+                for idx in range(len(children_list))
+                if isinstance(item := children_list.get(idx), loro.ValueOrContainer.Container)
+                and isinstance(item.container, loro.LoroMap)
+            ]
+        base_ids = _list_child_ids(base_list)
+        ours_ids = _list_child_ids(ours_list)
+        live_ids = _list_child_ids(live_list)
+        ai_touched_blocks = {bid for bid in base_ids if (self.base_subtrees.get(bid, {bid}) & self.ai_touched)}
+        chosen = _merge_three_way_hunks(base_ids, ours_ids, live_ids, ai_touched_items=ai_touched_blocks)
+        nodes: list[DocumentNode] = []
+        for cid, source in chosen:
+            if (resolved := self._resolve_block_node(cid, source)) is not None:
+                nodes.append(resolved)
+        return nodes
+
+    def resolve_map(self, node_map: loro.LoroMap) -> DocumentNode:
+        mid = str(node_map.id)
+        ours_map = self.ours_by_id.get(mid)
+        meta_src = ours_map if (self._both_touched(mid) and isinstance(ours_map, loro.LoroMap)) else node_map
+        node_name = _map_get_val(meta_src, "nodeName")
+        if not isinstance(node_name, str) or node_name not in ALLOWED_NODES:
+            raise ValidationError(f"Invalid Loro document nodeName: {node_name!r}")
+
+        attrs_sub = _map_get_sub(node_map, "attributes")
+        if isinstance(attrs_sub, loro.LoroMap):
+            aid = str(attrs_sub.id)
+            ours_attrs = self.ours_by_id.get(aid)
+            attrs_src = ours_attrs if (self._both_touched(aid) and isinstance(ours_attrs, loro.LoroMap)) else attrs_sub
+            deep_attrs = attrs_src.get_deep_value()
+        else:
+            deep_attrs = None
+        attrs = _normalize_attrs(node_name, deep_attrs if isinstance(deep_attrs, Mapping) else None)
+        marks = _read_wiki_marks(_map_get_val(meta_src, "marks")) if node_name == "wikiReference" else ()
+
+        children_sub = _map_get_sub(node_map, "children")
+        children: list[DocumentNode] = []
+        if isinstance(children_sub, loro.LoroList):
+            children = (
+                self._read_inline_children(mid, children_sub, node_name)
+                if node_name in _INLINE_LIST_NODES
+                else self._read_block_children(children_sub)
+            )
+        if not children and node_name in _NON_EMPTY_CONTAINER_NODES:
+            children = [DocumentNode(type="paragraph")]
+        return DocumentNode(type=node_name, attrs=attrs, content=tuple(children), marks=marks)
+
+
+def resolve_body_merge_ours(
+    snapshot: bytes,
+    updates: Sequence[bytes],
+    base_frontiers: bytes,
+    delta: bytes,
+    *,
+    catalog: LinkCatalog | None = None,
+    markdown_fallback: str | None = None,
+) -> tuple[DocumentNode, str] | None:
+    """Resolve conflicting containers in favor of the proposal while keeping all non-conflicting live edits."""
+    live = _open_stored_or_fallback(snapshot, updates, markdown_fallback=markdown_fallback)
+    try:
+        base_f = _decode_frontiers(base_frontiers)
+    except ValidationError:
+        return None
+    if live.frontiers_to_vv(base_f) is None:
+        return None
+
+    base_doc = live.fork_at(base_f)
+    _configure_styles(base_doc)
+    ours_doc = live.fork_at(base_f)
+    _configure_styles(ours_doc)
+    if delta:
+        apply_update(ours_doc, delta)
+    merged_doc = open_body(export_snapshot(live))
+    if delta:
+        apply_update(merged_doc, delta)
+
+    ai_touched = {str(cid) for cid, _ in ours_doc.diff(base_f, ours_doc.oplog_frontiers).get_diff()}
+    human_touched = {str(cid) for cid, _ in live.diff(base_f, live.oplog_frontiers).get_diff()}
+    base_by_id, base_subtrees = _index_containers_and_subtrees(base_doc)
+    ours_by_id, _ = _index_containers_and_subtrees(ours_doc)
+    live_by_id, _ = _index_containers_and_subtrees(live)
+    merged_by_id, _ = _index_containers_and_subtrees(merged_doc)
+
+    resolver = _OursResolver(
+        ai_touched=ai_touched,
+        human_touched=human_touched,
+        base_by_id=base_by_id,
+        base_subtrees=base_subtrees,
+        ours_by_id=ours_by_id,
+        live_by_id=live_by_id,
+        merged_by_id=merged_by_id,
+    )
+    resolved_tree = validate_document(resolver.resolve_map(merged_doc.get_map(ROOT_DOC_KEY)))
+    return resolved_tree, document_markdown(resolved_tree, catalog=catalog)
+
+
+def three_way_merge_markdown_ours(base_markdown: str, ours_markdown: str, theirs_markdown: str) -> str:
+    """Paragraph-level 3-way fallback for proposals without Loro deltas: ours wins overlaps, theirs wins elsewhere."""
+    base_blocks = base_markdown.split("\n\n") if base_markdown else []
+    ours_blocks = ours_markdown.split("\n\n") if ours_markdown else []
+    theirs_blocks = theirs_markdown.split("\n\n") if theirs_markdown else []
+    chosen = _merge_three_way_hunks(base_blocks, ours_blocks, theirs_blocks)
+    return "\n\n".join(text for text, _ in chosen)
+
+
 def analyze_body_merge(
     snapshot: bytes,
     updates: Sequence[bytes],
@@ -283,6 +693,7 @@ def analyze_body_merge(
 ) -> BodyMergeResult:
     """Detect container-level conflicts between a live document and a staged Loro delta since base_frontiers."""
     live = _open_stored_or_fallback(snapshot, updates, markdown_fallback=markdown_fallback)
+    live_frontiers = live.oplog_frontiers.encode()
     theirs_md = document_markdown(read_document(live), catalog=catalog)
     try:
         base_f = _decode_frontiers(base_frontiers)
@@ -293,6 +704,7 @@ def analyze_body_merge(
             ours_markdown="",
             theirs_markdown=theirs_md,
             reason="missing_baseline",
+            live_frontiers=live_frontiers,
         )
     if live.frontiers_to_vv(base_f) is None:
         return BodyMergeResult(
@@ -301,6 +713,7 @@ def analyze_body_merge(
             ours_markdown="",
             theirs_markdown=theirs_md,
             reason="missing_baseline",
+            live_frontiers=live_frontiers,
         )
 
     base_doc = live.fork_at(base_f)
@@ -322,6 +735,7 @@ def analyze_body_merge(
             ours_markdown=ours_md,
             theirs_markdown=theirs_md,
             merged_markdown=ours_md,
+            live_frontiers=live_frontiers,
         )
     if not ai_diff:
         return BodyMergeResult(
@@ -330,6 +744,7 @@ def analyze_body_merge(
             ours_markdown=ours_md,
             theirs_markdown=theirs_md,
             merged_markdown=theirs_md,
+            live_frontiers=live_frontiers,
         )
 
     base_reachable, base_inline_lists = _collect_reachable_containers(base_doc)
@@ -359,6 +774,7 @@ def analyze_body_merge(
             theirs_markdown=theirs_md,
             conflicting_containers=conflicting,
             reason="overlapping_container" if (overlap or list_overlap) else "deleted_container",
+            live_frontiers=live_frontiers,
         )
 
     merged_doc = open_body(export_snapshot(live))
@@ -373,6 +789,7 @@ def analyze_body_merge(
             ours_markdown=ours_md,
             theirs_markdown=theirs_md,
             reason="invalid_merged_structure",
+            live_frontiers=live_frontiers,
         )
     merged_md = document_markdown(merged_tree, catalog=catalog)
     return BodyMergeResult(
@@ -381,6 +798,7 @@ def analyze_body_merge(
         ours_markdown=ours_md,
         theirs_markdown=theirs_md,
         merged_markdown=merged_md,
+        live_frontiers=live_frontiers,
     )
 
 
@@ -399,4 +817,6 @@ __all__ = [
     "analyze_body_merge",
     "changed_containers_since",
     "import_update_and_project",
+    "resolve_body_merge_ours",
+    "three_way_merge_markdown_ours",
 ]

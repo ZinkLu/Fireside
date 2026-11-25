@@ -116,6 +116,7 @@ function ConflictThreeWayReview({
   const conflict = operation.conflict;
   if (!conflict) return null;
   const rows = conflictFields(conflict, names);
+  const basePaneLabel = conflict.reason === "missing_baseline" ? "基准版本（记录不可用，仅显示提案前内容）" : "基准版本";
   const canUseProposal = conflict.reason !== "entity_deleted" && conflict.reason !== "missing_parent" && !(operation.action === "create_entity" && conflict.reason === "name_conflict");
   const canManual = conflict.reason !== "entity_deleted" && conflict.reason !== "missing_parent";
   const currentDraft = draft ?? initialManualDraft(operation, "theirs");
@@ -132,7 +133,7 @@ function ConflictThreeWayReview({
       <span className="authoring-conflict-field-label">{row.label}</span>
       <div className="authoring-conflict-grid">
         <div className="authoring-conflict-pane is-base">
-          <small>基准版本</small>
+          <small>{basePaneLabel}</small>
           {row.key === "body_markdown" && row.base ? <ProposalProse value={row.base} /> : <p>{row.base || "（无基准内容）"}</p>}
         </div>
         <div className="authoring-conflict-pane is-ours">

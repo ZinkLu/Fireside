@@ -621,3 +621,250 @@ def test_srd_1169_progressive_edit_concurrent_human_edit_and_merge_apply_e2e(cli
     assert "(Author concurrent note)" in sage_after
     assert "Local residents remember the incident." in sage_after
     assert "Author note on Acolyte." in get_entity(client, acolyte_id)["body_markdown"]
+
+
+def test_use_proposal_conflict_resolution_preserves_non_conflicting_concurrent_edits(client, staged):
+    client.container.config.authoring.apply_strategy = "merge"
+    w = world(client)
+    base_md = "# Sage\n\nPara A about old maps.\n\nPara B about sealed scrolls.\n\nPara C about quiet towers."
+    doc = entity(client, w["id"], "Sage", body_markdown=base_md)
+
+    # Proposal modifies only Para B.
+    staged["writes"] = [
+        ("read_document", {"doc": doc["id"]}),
+        ("edit_document", {"doc": doc["id"], "old_string": "sealed scrolls", "new_string": "forbidden scrolls"}),
+    ]
+    prop = generate(client, w["id"], entity_id=doc["id"], prompt="Revise Para B.")
+
+    # Human concurrently edits Para A (non-conflicting), Para B (conflicting), AND appends Para D (non-conflicting).
+    human_md = (
+        "# Sage\n\nPara A about harbor charts.\n\nPara B about dusty scrolls.\n\n"
+        "Para C about quiet towers.\n\nPara D added by author."
+    )
+    edit_body(client, doc["id"], human_md)
+
+    flagged = apply_proposal(client, prop["id"], {"expected_revision": prop["revision"]}).json()
+    assert flagged["status"] == "pending"
+    assert flagged["operations"][0]["merge_status"] == "needs_review"
+    fp = flagged["operations"][0]["conflict"]["current_fingerprint"]
+
+    # Choose use_proposal -> Para B takes proposal version, while human edits in Para A and Para D MUST survive!
+    resolved = apply_proposal(
+        client,
+        prop["id"],
+        {
+            "expected_revision": flagged["revision"],
+            "resolutions": [{"operation_index": 0, "choice": "use_proposal", "expected_fingerprint": fp}],
+        },
+    )
+    assert resolved.status_code == 200, resolved.text
+    assert resolved.json()["status"] == "applied"
+    final_md = get_entity(client, doc["id"])["body_markdown"]
+    assert "Para A about harbor charts." in final_md
+    assert "Para B about forbidden scrolls." in final_md
+    assert "dusty scrolls" not in final_md
+    assert "Para C about quiet towers." in final_md
+    assert "Para D added by author." in final_md
+
+    # Static fallback proposal (no body_base/body_update) with use_proposal also preserves non-conflicting paragraphs.
+    from fireside_authoring.application import AuthoringService
+    from fireside_authoring.domain.model import BeforeState, Operation, Proposal
+    from fireside_kernel.ids import new_authoring_proposal_id
+    from fireside_store.orm.transaction import transaction_scope
+
+    edit_body(client, doc["id"], base_md)
+    static_prop_id = new_authoring_proposal_id()
+    static_op = Operation(
+        action="update_entity",
+        entity_id=doc["id"],
+        body_markdown=base_md.replace("sealed scrolls", "static proposal scrolls"),
+        before=BeforeState(name="Sage", body_markdown=base_md),
+    )
+
+    async def save_static():
+        async with transaction_scope():
+            svc = await client.container.load(AuthoringService)
+            snap = await svc.snapshot(w["id"])
+            await client.container.repos.authoring_proposals.add(
+                Proposal(
+                    id=static_prop_id,
+                    world_id=w["id"],
+                    module_id=None,
+                    target=None,
+                    session_id=None,
+                    status="pending",
+                    summary="Static body edit",
+                    operations=(static_op,),
+                    citations=(),
+                    base_revision=snap.revision,
+                    created_at=client.container.clock.now(),
+                )
+            )
+
+    client.portal.call(save_static)
+    edit_body(
+        client, doc["id"], base_md.replace("old maps", "author static maps").replace("sealed scrolls", "author B")
+    )
+    static_flagged = apply_proposal(client, static_prop_id).json()
+    assert static_flagged["status"] == "pending" and static_flagged["operations"][0]["merge_status"] == "needs_review"
+    static_done = apply_proposal(
+        client,
+        static_prop_id,
+        {
+            "expected_revision": static_flagged["revision"],
+            "resolutions": [{"operation_index": 0, "choice": "use_proposal"}],
+        },
+    )
+    assert static_done.status_code == 200, static_done.text
+    static_final = get_entity(client, doc["id"])["body_markdown"]
+    assert "author static maps" in static_final
+    assert "static proposal scrolls" in static_final
+    assert "author B" not in static_final
+
+
+def test_merge_apply_toctou_frontiers_mismatch_returns_conflict_without_interleaving(client, staged, monkeypatch):
+    client.container.config.authoring.apply_strategy = "merge"
+    w = world(client)
+    doc = entity(client, w["id"], "Tower", body_markdown="Para A base.\n\nPara B base.")
+
+    staged["writes"] = [
+        ("read_document", {"doc": doc["id"]}),
+        ("edit_document", {"doc": doc["id"], "old_string": "Para A base.", "new_string": "Para A proposal."}),
+    ]
+    prop = generate(client, w["id"], entity_id=doc["id"], prompt="Edit Para A.")
+
+    # Inject a concurrent write directly into the live Loro document AFTER plan_merge finishes, right before apply!
+    orig_apply = WorldBodyService.apply
+    injected = False
+
+    async def race_apply(self, entity_id, update, **kwargs):
+        nonlocal injected
+        if not injected and entity_id == doc["id"]:
+            injected = True
+            await self.docs.replace(entity_id, "Para A concurrent race.\n\nPara B base.")
+        return await orig_apply(self, entity_id, update, **kwargs)
+
+    monkeypatch.setattr(WorldBodyService, "apply", race_apply)
+
+    raced = apply_proposal(client, prop["id"])
+    assert raced.status_code == 409, raced.text
+    assert raced.json()["code"] == "E_AUTHORING_CONFLICT"
+    # Transaction rolled back cleanly: proposal stays pending and body was NOT interleaved!
+    reloaded = client.get(f"{API}/authoring/proposals/{prop['id']}").json()
+    assert reloaded["status"] == "pending"
+    assert "Para A proposal." not in get_entity(client, doc["id"])["body_markdown"]
+
+
+def test_merge_apply_validates_malformed_operations_like_strict_mode(client):
+    from fireside_authoring.application import AuthoringService
+    from fireside_authoring.domain.model import Operation, Proposal
+    from fireside_kernel.ids import new_authoring_proposal_id
+    from fireside_store.orm.transaction import transaction_scope
+
+    client.container.config.authoring.apply_strategy = "merge"
+    w = world(client)
+    doc = entity(client, w["id"], "Guard", body_markdown="Base body.")
+
+    bad_module_prop = new_authoring_proposal_id()
+    bad_name_prop = new_authoring_proposal_id()
+
+    async def seed_malformed():
+        async with transaction_scope():
+            svc = await client.container.load(AuthoringService)
+            snap = await svc.snapshot(w["id"])
+            await client.container.repos.authoring_proposals.add(
+                Proposal(
+                    id=bad_module_prop,
+                    world_id=w["id"],
+                    module_id=None,
+                    target=None,
+                    session_id=None,
+                    status="pending",
+                    summary="Malformed module op on world",
+                    operations=(Operation(action="update_module", name="Wrong scope"),),
+                    citations=(),
+                    base_revision=snap.revision,
+                    created_at=client.container.clock.now(),
+                )
+            )
+            await client.container.repos.authoring_proposals.add(
+                Proposal(
+                    id=bad_name_prop,
+                    world_id=w["id"],
+                    module_id=None,
+                    target=None,
+                    session_id=None,
+                    status="pending",
+                    summary="Blank name",
+                    operations=(Operation(action="update_entity", entity_id=doc["id"], name="   "),),
+                    citations=(),
+                    base_revision=snap.revision,
+                    created_at=client.container.clock.now(),
+                )
+            )
+
+    client.portal.call(seed_malformed)
+    res1 = apply_proposal(client, bad_module_prop)
+    assert res1.status_code == 400, res1.text
+    res2 = apply_proposal(client, bad_name_prop)
+    assert res2.status_code == 400, res2.text
+
+
+def test_use_proposal_with_single_created_entity_binds_wiki_reference_to_real_id(client, staged):
+    from fireside_docs.domain.collaboration import read_document
+
+    client.container.config.authoring.apply_strategy = "merge"
+    w = world(client)
+    alpha = entity(client, w["id"], "Alpha", body_markdown="Para A original.\n\nPara B mentions old guild.")
+
+    staged["writes"] = [
+        ("read_document", {"doc": alpha["id"]}),
+        ("create_document", {"name": "Arcane Order", "doc_type": "text", "content": "Hidden guild."}),
+        (
+            "edit_document",
+            {"doc": alpha["id"], "old_string": "old guild", "new_string": "[[Arcane Order]]"},
+        ),
+    ]
+    prop = generate(client, w["id"], prompt="Create Arcane Order and link in Para B.")
+    ops = prop["operations"]
+    idx_update = next(i for i, op in enumerate(ops) if op["action"] == "update_entity")
+
+    # Concurrently edit BOTH Para A (non-conflicting) and Para B (conflicting).
+    edit_body(client, alpha["id"], "Para A human revised.\n\nPara B mentions northern guild.")
+
+    flagged = apply_proposal(client, prop["id"]).json()
+    assert flagged["status"] == "pending"
+    assert flagged["operations"][idx_update]["merge_status"] == "needs_review"
+    fp = flagged["operations"][idx_update]["conflict"]["current_fingerprint"]
+
+    resolved = apply_proposal(
+        client,
+        prop["id"],
+        {
+            "expected_revision": flagged["revision"],
+            "resolutions": [{"operation_index": idx_update, "choice": "use_proposal", "expected_fingerprint": fp}],
+        },
+    )
+    assert resolved.status_code == 200, resolved.text
+    assert resolved.json()["status"] == "applied"
+
+    all_docs = {d["name"]: d["id"] for d in entities(client, w["id"])}
+    order_id = all_docs["Arcane Order"]
+    alpha_md = get_entity(client, alpha["id"])["body_markdown"]
+    assert "Para A human revised." in alpha_md
+    assert "[[Arcane Order]]" in alpha_md
+    assert "northern guild" not in alpha_md
+
+    stored = client.portal.call(client.container.repos.document_bodies.load_body, alpha["id"])
+    assert stored is not None
+    ast = read_document(open_body(stored.snapshot, stored.updates))
+    wiki_ids: list[object] = []
+
+    def walk(node):
+        if node.type == "wikiReference":
+            wiki_ids.append(node.attr("entityId"))
+        for child in node.content:
+            walk(child)
+
+    walk(ast)
+    assert wiki_ids == [order_id]

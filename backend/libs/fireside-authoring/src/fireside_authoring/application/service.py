@@ -89,7 +89,12 @@ def _conflict(message: str) -> PreconditionFailed:
     return PreconditionFailed(ErrorCode.E_AUTHORING_CONFLICT, message)
 
 
-def _validate(snapshot: Snapshot, operations: tuple[Operation, ...]) -> None:
+def _validate(
+    snapshot: Snapshot,
+    operations: tuple[Operation, ...],
+    *,
+    allow_deleted_entities: bool = False,
+) -> None:
     document_ids = {doc.id for doc in snapshot.entities}
     fields_by_action = {
         "create_entity": {"name", "body_markdown", "doc_type", "summary", "attributes", "aliases"},
@@ -108,7 +113,7 @@ def _validate(snapshot: Snapshot, operations: tuple[Operation, ...]) -> None:
             raise ValidationError("A name cannot be blank")
         if op.action == "create_entity" and not op.name:
             raise ValidationError("A new document needs a name")
-        if op.action == "update_entity" and op.entity_id not in document_ids:
+        if op.action == "update_entity" and not allow_deleted_entities and op.entity_id not in document_ids:
             raise ValidationError("The document is outside the current workspace")
         if op.action == "update_entity" and fields == {"entity_id"}:
             raise ValidationError("The document edit is empty")
@@ -710,6 +715,7 @@ class AuthoringService(BaseService):
         indexes: tuple[int, ...],
         resolutions: tuple[OperationResolution, ...],
     ) -> Proposal:
+        _validate(snapshot, tuple(proposal.operations[i] for i in indexes), allow_deleted_entities=True)
         plans = await plan_merge(
             proposal,
             snapshot,
@@ -745,6 +751,7 @@ class AuthoringService(BaseService):
         effective_indexes = tuple(i for i in indexes if plans[i].status != "skip")
         if effective_indexes:
             _check_dependencies(proposal, effective_indexes)
+            _validate(snapshot, tuple(proposal.operations[i] for i in effective_indexes))
         result_ids = (
             await self._apply_merge_operations(proposal, snapshot, effective_indexes, plans)
             if effective_indexes
@@ -795,6 +802,8 @@ class AuthoringService(BaseService):
         op: Operation,
         plan: PlannedOperation,
         temp_id_map: dict[str, EntityId],
+        *,
+        guard_toctou: bool = True,
     ) -> str | None:
         if op.action == "update_entity" and op.entity_id is not None:
             has_fields = any(
@@ -802,7 +811,12 @@ class AuthoringService(BaseService):
             )
             if plan.body_mode == "delta" and plan.body_delta is not None:
                 fallback = op.before.body_markdown if op.before is not None else None
-                await self.world_service.bodies.apply(op.entity_id, plan.body_delta, markdown_fallback=fallback)
+                await self.world_service.bodies.apply(
+                    op.entity_id,
+                    plan.body_delta,
+                    markdown_fallback=fallback,
+                    expected_frontiers=plan.expected_body_frontiers if guard_toctou else None,
+                )
                 if temp_id_map and op.depends_on and any(dep in temp_id_map for dep in op.depends_on):
                     live_world = await self.world_service.get_world(proposal.world_id)
                     live_entities = await self.entities.list(proposal.world_id)
@@ -836,6 +850,7 @@ class AuthoringService(BaseService):
                     attributes=plan.attributes,
                     body_markdown=plan.body_markdown if plan.body_mode == "replace" else None,
                     aliases=list(plan.aliases) if plan.aliases is not None else None,
+                    expected_fingerprint=plan.expected_fingerprint if guard_toctou else None,
                 )
                 return entity.id
             return op.entity_id
@@ -893,18 +908,14 @@ class AuthoringService(BaseService):
             return proposal.world_id
         return proposal.world_id
 
-    async def _apply_merge_operations(
+    async def _apply_merge_creations(
         self,
         proposal: Proposal,
-        snapshot: Snapshot,
-        indexes: tuple[int, ...],
+        selected_ops: list[tuple[int, Operation]],
         plans: dict[int, PlannedOperation],
-    ) -> tuple[str, ...]:
-        results: dict[int, str] = {}
-        temp_id_map: dict[str, EntityId] = {}
-        selected_ops = [(index, proposal.operations[index]) for index in indexes]
-        seeded_folders = await self._seed_new_folders(proposal, snapshot, selected_ops)
-
+        results: dict[int, str],
+        temp_id_map: dict[str, EntityId],
+    ) -> tuple[int, bool]:
         created_count = 0
         has_creation_deps = False
         for index, op in selected_ops:
@@ -927,16 +938,43 @@ class AuthoringService(BaseService):
                 temp_id_map[op.temp_id] = entity.id
             if op.depends_on:
                 has_creation_deps = True
+        return created_count, has_creation_deps
 
+    async def _apply_merge_operations(
+        self,
+        proposal: Proposal,
+        snapshot: Snapshot,
+        indexes: tuple[int, ...],
+        plans: dict[int, PlannedOperation],
+    ) -> tuple[str, ...]:
+        results: dict[int, str] = {}
+        temp_id_map: dict[str, EntityId] = {}
+        selected_ops = [(index, proposal.operations[index]) for index in indexes]
+        seeded_folders = await self._seed_new_folders(proposal, snapshot, selected_ops)
+
+        created_count, has_creation_deps = await self._apply_merge_creations(
+            proposal, selected_ops, plans, results, temp_id_map
+        )
+
+        prior_rename = False
         for index, op in selected_ops:
-            if result := await self._apply_merge_single_update(proposal, snapshot, op, plans[index], temp_id_map):
+            plan = plans[index]
+            if result := await self._apply_merge_single_update(
+                proposal, snapshot, op, plan, temp_id_map, guard_toctou=not prior_rename
+            ):
                 results[index] = result
+            if op.action == "update_entity" and plan.name is not None:
+                prior_rename = True
 
         for index, op in selected_ops:
             if op.action == "replace_tree":
                 results[index] = await self._apply_merge_tree(proposal, op, plans[index], temp_id_map, seeded_folders)
 
-        if created_count > 1 and has_creation_deps:
+        has_replace_update_dep = any(
+            op.action == "update_entity" and plans[idx].body_mode == "replace" and bool(op.depends_on)
+            for idx, op in selected_ops
+        )
+        if (created_count > 1 and has_creation_deps) or (created_count > 0 and has_replace_update_dep):
             await self.world_service.bodies.sync_container_links(proposal.world_id)
         return tuple(results[index] for index in indexes)
 
@@ -1027,6 +1065,12 @@ class AuthoringService(BaseService):
         catalog: LinkCatalog,
         folders: dict[str, tuple[str, ...]],
     ) -> str | None:
+        """Recompute incremental Loro body_update from the saved body_base when an author edits a proposal.
+
+        Note: if an existing document has an empty Loro body record matching its base markdown, this helper
+        lazily persists the deterministic seed snapshot via save_snapshot so fork_at(body_base) can replay
+        the author's revision during this PATCH transaction.
+        """
         if not (
             revised.action == "update_entity"
             and revised.entity_id is not None
@@ -1075,6 +1119,11 @@ class AuthoringService(BaseService):
     async def update_proposal(
         self, proposal_id: AuthoringProposalId, *, operations: tuple[Operation, ...], expected_revision: int
     ) -> Proposal:
+        """Save author edits to a pending proposal, recomputing incremental body deltas when applicable.
+
+        Under strict apply_strategy, rejects edits if the workspace revision drifted; under merge strategy,
+        unrelated workspace edits are allowed and per-document conflict detection runs at apply time.
+        """
         proposal = await self.get_proposal(proposal_id)
         if proposal.status != "pending":
             raise _conflict("Only pending proposals can be edited")

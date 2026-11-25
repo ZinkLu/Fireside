@@ -16,6 +16,8 @@ from fireside_docs.domain.fork import (
     analyze_body_merge,
     changed_containers_since,
     import_update_and_project,
+    resolve_body_merge_ours,
+    three_way_merge_markdown_ours,
 )
 from fireside_kernel.errors import ValidationError
 
@@ -329,3 +331,134 @@ def test_from_base_and_replace_supports_empty_stored_body_fallback_and_actionabl
             foreign_frontiers,
             document_from_markdown(revised_md),
         )
+
+
+def test_resolve_body_merge_ours_preserves_non_conflicting_human_edits_and_takes_ours_on_conflicts():
+    snap = _seed_snapshot()
+
+    # 1. Same-LoroText conflict on Para B + non-conflicting human edit on Para A & appended Para D.
+    fork1 = DocumentFork.from_stored(snap)
+    fork1.commit_tree(
+        document_from_markdown(BASE_DOC.replace("sealed scrolls", "forbidden scrolls")),
+        origin="authoring:ours1",
+    )
+    live1 = open_body(snap)
+    live1.peer_id = 42
+    write_document(
+        live1,
+        document_from_markdown(
+            BASE_DOC.replace("old maps", "harbor charts").replace("sealed scrolls", "dusty scrolls")
+            + "\n\nPara D added by human."
+        ),
+    )
+    resolved1 = resolve_body_merge_ours(export_snapshot(live1), (), fork1.base_frontiers, fork1.export_delta())
+    assert resolved1 is not None
+    _, md1 = resolved1
+    assert "Para A about harbor charts." in md1
+    assert "Para B about forbidden scrolls." in md1
+    assert "dusty scrolls" not in md1
+    assert "Para C about quiet towers." in md1
+    assert "Para D added by human." in md1
+
+    # 2. Short-paragraph replace-vs-replace on Para B + human edit on Para A.
+    short_base = "# Title\n\nPara A stays shared.\n\nOld B."
+    short_snap = _seed_snapshot(short_base)
+    fork2 = DocumentFork.from_stored(short_snap)
+    fork2.commit_tree(
+        document_from_markdown("# Title\n\nPara A stays shared.\n\nCompletely rewritten AI B."),
+        origin="authoring:ours2",
+    )
+    live2 = open_body(short_snap)
+    live2.peer_id = 42
+    write_document(
+        live2,
+        document_from_markdown("# Title\n\nPara A edited by human.\n\nCompletely rewritten human B."),
+    )
+    res2_check = analyze_body_merge(export_snapshot(live2), (), fork2.base_frontiers, fork2.export_delta())
+    assert res2_check.status == "conflict"
+    resolved2 = resolve_body_merge_ours(export_snapshot(live2), (), fork2.base_frontiers, fork2.export_delta())
+    assert resolved2 is not None
+    _, md2 = resolved2
+    assert "Para A edited by human." in md2
+    assert "Completely rewritten AI B." in md2
+    assert "Completely rewritten human B." not in md2
+
+    # 3. Edit-vs-delete: human deletes Para B and edits Para A while AI edits Para B -> Para A kept, Para B restored.
+    fork3 = DocumentFork.from_stored(snap)
+    fork3.commit_tree(
+        document_from_markdown(BASE_DOC.replace("sealed scrolls", "arcane scrolls")),
+        origin="authoring:ours3",
+    )
+    live3 = open_body(snap)
+    live3.peer_id = 42
+    write_document(
+        live3,
+        document_from_markdown(
+            BASE_DOC.replace("old maps", "starred maps").replace("\n\nPara B about sealed scrolls.", "")
+        ),
+    )
+    resolved3 = resolve_body_merge_ours(export_snapshot(live3), (), fork3.base_frontiers, fork3.export_delta())
+    assert resolved3 is not None
+    _, md3 = resolved3
+    assert "Para A about starred maps." in md3
+    assert "Para B about arcane scrolls." in md3
+
+    # 4. Delete-vs-edit: AI deletes Para B while human edits Para A and Para B -> Para A kept, Para B deleted.
+    fork4 = DocumentFork.from_stored(snap)
+    fork4.commit_tree(
+        document_from_markdown(BASE_DOC.replace("\n\nPara B about sealed scrolls.", "")),
+        origin="authoring:ours4",
+    )
+    live4 = open_body(snap)
+    live4.peer_id = 42
+    write_document(
+        live4,
+        document_from_markdown(BASE_DOC.replace("old maps", "coastal maps").replace("sealed scrolls", "dusty scrolls")),
+    )
+    resolved4 = resolve_body_merge_ours(export_snapshot(live4), (), fork4.base_frontiers, fork4.export_delta())
+    assert resolved4 is not None
+    _, md4 = resolved4
+    assert "Para A about coastal maps." in md4
+    assert "Para B" not in md4 and "dusty scrolls" not in md4
+
+    # 5. Heading LoroMap level conflict + concurrent human appended paragraph -> AI heading level + human paragraph.
+    fork5 = DocumentFork.from_stored(snap)
+    fork5.commit_tree(document_from_markdown(BASE_DOC.replace("# Sage", "## Sage")), origin="authoring:ours5")
+    live5 = open_body(snap)
+    live5.peer_id = 42
+    write_document(
+        live5,
+        document_from_markdown(BASE_DOC.replace("# Sage", "### Sage") + "\n\nHuman epilogue."),
+    )
+    resolved5 = resolve_body_merge_ours(export_snapshot(live5), (), fork5.base_frontiers, fork5.export_delta())
+    assert resolved5 is not None
+    _, md5 = resolved5
+    assert md5.startswith("## Sage")
+    assert "Human epilogue." in md5
+
+
+def test_three_way_merge_markdown_ours_preserves_non_conflicting_paragraphs():
+    base = "Para A base.\n\nPara B base.\n\nPara C base."
+    ours = "Para A base.\n\nPara B proposal.\n\nPara C base."
+    theirs = "Para A human.\n\nPara B human.\n\nPara C base.\n\nPara D human."
+    merged = three_way_merge_markdown_ours(base, ours, theirs)
+    assert merged == "Para A human.\n\nPara B proposal.\n\nPara C base.\n\nPara D human."
+
+
+def test_analyze_body_merge_pure_same_slot_block_insertions_preserve_both_blocks_cleanly():
+    snap = _seed_snapshot()
+    fork = DocumentFork.from_stored(snap)
+    fork.commit_tree(
+        document_from_markdown(BASE_DOC + "\n\nAI appended paragraph."),
+        origin="authoring:slot",
+    )
+    live = open_body(snap)
+    live.peer_id = 42
+    write_document(live, document_from_markdown(BASE_DOC + "\n\nHuman appended paragraph."))
+
+    res = analyze_body_merge(export_snapshot(live), (), fork.base_frontiers, fork.export_delta())
+    assert res.status == "clean"
+    assert res.merged_markdown is not None
+    assert "AI appended paragraph." in res.merged_markdown
+    assert "Human appended paragraph." in res.merged_markdown
+    assert res.live_frontiers

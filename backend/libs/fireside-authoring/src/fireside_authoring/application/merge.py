@@ -10,7 +10,11 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import Literal
 
 from fireside_docs.domain.document import LinkCatalog
-from fireside_docs.domain.fork import analyze_body_merge
+from fireside_docs.domain.fork import (
+    analyze_body_merge,
+    resolve_body_merge_ours,
+    three_way_merge_markdown_ours,
+)
 from fireside_docs.domain.ports import StoredBody
 from fireside_kernel.errors import ValidationError
 from fireside_kernel.ids import EntityId
@@ -49,6 +53,8 @@ class PlannedOperation:
     body_mode: Literal["none", "delta", "replace"] = "none"
     body_delta: bytes | None = None
     body_markdown: str | None = None
+    expected_body_frontiers: bytes | None = None
+    expected_fingerprint: str | None = None
     tree_mode: Literal["none", "replay", "replace"] = "none"
     resolved_tree: tuple[TreeNode, ...] | None = None
 
@@ -62,6 +68,8 @@ class _BodyPlanOutcome:
     ours_md: str | None = None
     theirs_md: str | None = None
     detail: str | None = None
+    live_frontiers: bytes | None = None
+    resolved_ours_md: str | None = None
 
 
 def _hash_payload(payload: object) -> str:
@@ -204,11 +212,40 @@ def _merge_entity_attributes_into(
         clean_fields["attributes"] = merged_attrs
 
 
+def _resolve_conflicting_body_ours(
+    stored: StoredBody | None,
+    *,
+    base_bytes: bytes,
+    delta_bytes: bytes,
+    base_md: str | None,
+    ours_md: str,
+    theirs_md: str,
+    catalog: LinkCatalog,
+    fallback: str,
+) -> str:
+    """Resolve conflicting Loro containers in favor of ours while preserving non-conflicting live edits."""
+    resolved = resolve_body_merge_ours(
+        stored.snapshot if stored else b"",
+        stored.updates if stored else (),
+        base_bytes,
+        delta_bytes,
+        catalog=catalog,
+        markdown_fallback=fallback,
+    )
+    if resolved is not None:
+        return resolved[1]
+    if base_md is not None:
+        return three_way_merge_markdown_ours(base_md, ours_md, theirs_md)
+    return ours_md
+
+
 async def _merge_entity_body(
     op: Operation,
     live: Entity,
     catalog: LinkCatalog,
     load_body: BodyLoader,
+    *,
+    resolve_ours: bool = False,
 ) -> _BodyPlanOutcome:
     before = op.before
     base_md = before.body_markdown if before is not None else None
@@ -216,12 +253,13 @@ async def _merge_entity_body(
         return _BodyPlanOutcome(base_md=base_md, ours_md=None, theirs_md=live.body_markdown)
     if op.body_base is not None and op.body_update is not None:
         stored = await load_body(live.id)
+        base_bytes = base64.b64decode(op.body_base)
         delta_bytes = base64.b64decode(op.body_update)
         fallback = base_md if base_md is not None else live.body_markdown
         body_result = analyze_body_merge(
             stored.snapshot if stored else b"",
             stored.updates if stored else (),
-            base64.b64decode(op.body_base),
+            base_bytes,
             delta_bytes,
             catalog=catalog,
             markdown_fallback=fallback,
@@ -233,24 +271,47 @@ async def _merge_entity_body(
                 base_md=body_result.base_markdown,
                 ours_md=body_result.ours_markdown,
                 theirs_md=body_result.theirs_markdown,
+                live_frontiers=body_result.live_frontiers,
             )
+        resolved_ours_md = (
+            _resolve_conflicting_body_ours(
+                stored,
+                base_bytes=base_bytes,
+                delta_bytes=delta_bytes,
+                base_md=body_result.base_markdown or base_md,
+                ours_md=body_result.ours_markdown or op.body_markdown,
+                theirs_md=body_result.theirs_markdown,
+                catalog=catalog,
+                fallback=fallback,
+            )
+            if resolve_ours
+            else None
+        )
         return _BodyPlanOutcome(
             conflict_reason=body_result.reason or "body_conflict",
             base_md=body_result.base_markdown if body_result.base_markdown or base_md is None else base_md,
             ours_md=body_result.ours_markdown or op.body_markdown,
             theirs_md=body_result.theirs_markdown,
             detail="Both the proposal and the live document modified the same body section.",
+            live_frontiers=body_result.live_frontiers,
+            resolved_ours_md=resolved_ours_md,
         )
     if (before is not None and live.body_markdown == before.body_markdown) or live.body_markdown == op.body_markdown:
         return _BodyPlanOutcome(
             clean_mode="replace", base_md=base_md, ours_md=op.body_markdown, theirs_md=live.body_markdown
         )
+    resolved_ours_md = (
+        three_way_merge_markdown_ours(base_md, op.body_markdown, live.body_markdown)
+        if resolve_ours and base_md is not None
+        else None
+    )
     return _BodyPlanOutcome(
         conflict_reason="body_conflict",
         base_md=base_md,
         ours_md=op.body_markdown,
         theirs_md=live.body_markdown,
         detail="The document body changed concurrently and cannot be merged automatically.",
+        resolved_ours_md=resolved_ours_md,
     )
 
 
@@ -274,7 +335,8 @@ def _resolve_update_body(
 ) -> tuple[Literal["none", "delta", "replace"], bytes | None, str | None]:
     if res.choice == "use_proposal":
         if "body_markdown" in conflict_set:
-            return ("replace" if op.body_markdown is not None else "none"), None, op.body_markdown
+            resolved_md = body.resolved_ours_md if body.resolved_ours_md is not None else op.body_markdown
+            return ("replace" if resolved_md is not None else "none"), None, resolved_md
         return body.clean_mode, body.delta, (op.body_markdown if body.clean_mode == "replace" else None)
     if res.body_markdown is not None:
         return "replace", None, res.body_markdown
@@ -290,11 +352,14 @@ def _apply_update_resolution(
     clean_fields: Mapping[str, object],
     conflicting_fields: Sequence[str],
     body: _BodyPlanOutcome,
+    current_fingerprint: str,
 ) -> PlannedOperation:
     if res.choice == "keep_current":
         return PlannedOperation(index=res.operation_index, status="skip")
     conflict_set = set(conflicting_fields)
     body_mode, body_delta, body_md = _resolve_update_body(op, res, conflict_set, body)
+    expected_frontiers = body.live_frontiers if body_mode == "delta" else None
+    expected_fp = current_fingerprint if body_mode != "delta" else None
     if res.choice == "use_proposal":
         return PlannedOperation(
             index=res.operation_index,
@@ -307,6 +372,8 @@ def _apply_update_resolution(
             body_mode=body_mode,
             body_delta=body_delta,
             body_markdown=body_md,
+            expected_body_frontiers=expected_frontiers,
+            expected_fingerprint=expected_fp,
         )
     if res.name is not None and not res.name.strip():
         raise ValidationError("A name cannot be blank")
@@ -328,6 +395,8 @@ def _apply_update_resolution(
         body_mode=body_mode,
         body_delta=body_delta,
         body_markdown=body_md,
+        expected_body_frontiers=expected_frontiers,
+        expected_fingerprint=expected_fp,
     )
 
 
@@ -429,7 +498,9 @@ async def _plan_update_entity(
     fp = entity_fingerprint(live)
     active_res = None if (res is not None and res.expected_fingerprint and res.expected_fingerprint != fp) else res
     clean_fields, conflicting, details = _merge_entity_fields(op, live, snapshot, parents)
-    body = await _merge_entity_body(op, live, catalog, load_body)
+    body = await _merge_entity_body(
+        op, live, catalog, load_body, resolve_ours=active_res is not None and active_res.choice == "use_proposal"
+    )
     if body.conflict_reason is not None:
         conflicting.append("body_markdown")
         if body.detail:
@@ -449,6 +520,8 @@ async def _plan_update_entity(
             body_mode=body.clean_mode,
             body_delta=body.delta,
             body_markdown=op.body_markdown if body.clean_mode == "replace" else None,
+            expected_body_frontiers=body.live_frontiers if body.clean_mode == "delta" else None,
+            expected_fingerprint=fp if body.clean_mode != "delta" else None,
         )
 
     if active_res is None:
@@ -458,7 +531,12 @@ async def _plan_update_entity(
             conflict=_build_update_conflict(op, live, fp, conflicting, details, body),
         )
     resolved = _apply_update_resolution(
-        op, active_res, clean_fields=clean_fields, conflicting_fields=conflicting, body=body
+        op,
+        active_res,
+        clean_fields=clean_fields,
+        conflicting_fields=conflicting,
+        body=body,
+        current_fingerprint=fp,
     )
     if resolved.status == "clean" and resolved.name is not None:
         colliding = _name_collides_in_folder(
