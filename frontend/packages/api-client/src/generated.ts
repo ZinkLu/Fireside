@@ -2957,6 +2957,11 @@ export interface components {
         };
         /** LobbySeatOut */
         LobbySeatOut: {
+            /**
+             * Aliases
+             * @default []
+             */
+            aliases: string[];
             /** Avatar Ref */
             avatar_ref: string | null;
             /** Entity Id */

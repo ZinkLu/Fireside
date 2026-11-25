@@ -12,6 +12,7 @@ import {
   Checkbox,
   Collapsible,
   Combobox,
+  D20Emblem,
   Dialog,
   DieCanvas,
   DieIcon,
@@ -29,7 +30,10 @@ import {
   HeroCastItem,
   HeroCastList,
   Icon,
+  LAUNCH_TRANSITION_TIMING,
   LaunchBar,
+  LaunchTransitionOverlay,
+  launchTransitionVars,
   LineupDivider,
   LineupPip,
   List,
@@ -63,6 +67,8 @@ import {
   Toggle,
   type IconName,
   type IconWeight,
+  type LaunchOrigin,
+  type LaunchTransitionPhase,
 } from "@fireside/ui";
 import { glyphNames } from "@fireside/ui/glyphs";
 import { useEffect, useState } from "react";
@@ -145,8 +151,8 @@ export function ComponentsView() {
   const [multiTags, setMultiTags] = useState<string[]>(["cyberpunk", "mystery"]);
   const [enabled, setEnabled] = useState(true);
   const [owner, setOwner] = useState<"me" | "ai" | "friend">("me");
-  const [pickFocus, setPickFocus] = useState<"c1" | "c2">("c1");
-  const [pickMine, setPickMine] = useState<"c1" | "c2" | null>("c1");
+  const [pickFocus, setPickFocus] = useState<"gm" | "c1" | "c2">("c1");
+  const [pickMine, setPickMine] = useState<"gm" | "c1" | "c2" | null>("c1");
   const [pickOpen, setPickOpen] = useState<"c1" | "c2" | null>(null);
   const [secondToggle, setSecondToggle] = useState(false);
   const [focusDemo, setFocusDemo] = useState(false);
@@ -161,6 +167,21 @@ export function ComponentsView() {
   const [streamText, setStreamText] = useState("");
   const [streamFeeding, setStreamFeeding] = useState(true);
   const [dieReplay, setDieReplay] = useState(1);
+  const [launchPreview, setLaunchPreview] = useState<{ phase: LaunchTransitionPhase; origin: LaunchOrigin } | null>(null);
+
+  useEffect(() => {
+    if (!launchPreview) return;
+    if (launchPreview.phase === "expanding") {
+      const timer = window.setTimeout(() => {
+        setLaunchPreview((prev) => (prev ? { ...prev, phase: "revealing" } : null));
+      }, LAUNCH_TRANSITION_TIMING.expandMs + LAUNCH_TRANSITION_TIMING.settleMs);
+      return () => { window.clearTimeout(timer); };
+    }
+    if (launchPreview.phase === "revealing") {
+      const timer = window.setTimeout(() => { setLaunchPreview(null); }, LAUNCH_TRANSITION_TIMING.revealMs);
+      return () => { window.clearTimeout(timer); };
+    }
+  }, [launchPreview]);
 
   useEffect(() => {
     if (window.location.hash !== "#icons") return;
@@ -197,7 +218,12 @@ export function ComponentsView() {
   };
 
   return (
-    <div className="wb-spec-stack">
+    <>
+      {launchPreview?.phase === "revealing" ? <div className="fs-launch-backdrop" aria-hidden="true" /> : null}
+      <div
+        className={launchPreview?.phase === "revealing" ? "wb-spec-stack fs-launch-host is-revealing" : "wb-spec-stack"}
+        style={launchPreview?.phase === "revealing" ? launchTransitionVars(launchPreview.origin) : undefined}
+      >
       <div className="wb-section-head">
         <div>
           <h1>组件库</h1>
@@ -755,52 +781,74 @@ export function ComponentsView() {
             back={<Button size="sm" variant="ghost"><Icon name="back" size={14} />大厅</Button>}
             title="春风亭·雪夜刀"
             actions={
-              <>
-                <Button size="sm" variant="ghost"><Icon name="book" size={14} />故事背景</Button>
-                <Button size="sm" variant="ghost"><Icon name="sliders" size={14} />房间设置</Button>
-              </>
+              <Button size="sm" variant="ghost"><Icon name="book" size={14} />故事背景</Button>
             }
           />
           <CharacterSelectStage
-            seatColor={pickFocus === "c1" ? "var(--seat-1)" : "var(--seat-2)"}
+            seatColor={pickFocus === "gm" ? "var(--brass)" : pickFocus === "c1" ? "var(--seat-1)" : "var(--seat-2)"}
             picked={pickMine === pickFocus}
           >
             <CharacterSpotlight
               characterKey={pickFocus}
-              emblem={pickFocus === "c1" ? "柳" : "白"}
-              seatColor={pickFocus === "c1" ? "var(--seat-1)" : "var(--seat-2)"}
-              roleLabel="可选角色"
-              counter={pickFocus === "c1" ? "1 / 2" : "2 / 2"}
+              emblem={pickFocus === "gm" ? "GM" : pickFocus === "c1" ? "柳" : "白"}
+              emblemIcon={pickFocus === "gm" ? "quill" : undefined}
+              crestVariant={pickFocus === "gm" ? "compass" : pickFocus === "c1" ? "ring" : "diamond"}
+              seatColor={pickFocus === "gm" ? "var(--brass)" : pickFocus === "c1" ? "var(--seat-1)" : "var(--seat-2)"}
+              roleLabel={pickFocus === "gm" ? "讲述与裁定" : "可选角色"}
+              counter={pickFocus === "gm" ? "GM" : pickFocus === "c1" ? "1 / 2" : "2 / 2"}
+              onPrev={() => { setPickFocus(pickFocus === "gm" ? "c2" : pickFocus === "c1" ? "gm" : "c1"); }}
+              onNext={() => { setPickFocus(pickFocus === "gm" ? "c1" : pickFocus === "c1" ? "c2" : "gm"); }}
               picked={pickMine === pickFocus}
-              name={pickFocus === "c1" ? "柳残阳" : "白小楼"}
+              name={pickFocus === "gm" ? "GM" : pickFocus === "c1" ? "柳残阳" : "白小楼"}
+              subtitle={pickFocus === "gm" ? undefined : pickFocus === "c1" ? "落魄刀客 · 旧刀" : "年轻剑客 · 问天剑"}
               description={
-                pickFocus === "c1"
-                  ? "落魄刀客，刀柄上刻着一个「活」字。雪夜停在春风亭，本只想避过风雪，却撞见了旧案。"
-                  : "提着半盏油灯的年轻账房，袖中藏着一页被雨渍晕开的账单。"
+                pickFocus === "gm"
+                  ? "讲述故事流转，演绎各方人物并裁定检定。"
+                  : pickFocus === "c1"
+                    ? "落魄刀客，刀柄上刻着一个「活」字。雪夜停在春风亭，本只想避过风雪，却撞见了旧案。"
+                    : "提着半盏油灯的年轻账房，袖中藏着一页被雨渍晕开的账单。"
               }
-              noteIcon="link"
-              note={pickOpen === pickFocus ? "开局后在「座位」创建邀请链接" : undefined}
+              noteIcon={pickFocus === "gm" ? (pickMine === "gm" ? "book" : "spark") : pickOpen === pickFocus ? "link" : "spark"}
+              note={
+                pickFocus === "gm"
+                  ? pickMine === "gm"
+                    ? "开局后可查看完整模组资料并推进剧情"
+                    : "由 AI 主持推进剧情与裁定检定，局中随时可接管"
+                  : pickOpen === pickFocus
+                    ? "开局后在「座位」创建邀请链接"
+                    : pickMine === pickFocus
+                      ? "开局后即可查看该角色的完整人物文档"
+                      : "由 AI 按人物设定自动扮演，局中随时可接管"
+              }
               control={
                 <Segmented
+                  key={pickFocus}
                   aria-label="选角示例由谁来"
                   size="lg"
                   block
-                  value={pickMine === pickFocus ? "me" : pickOpen === pickFocus ? "open" : "ai"}
-                  options={[
-                    { value: "ai", label: "AI 扮演" },
-                    { value: "me", label: "由我扮演", you: true },
-                    { value: "open", label: "留给朋友" },
-                  ]}
+                  value={pickMine === pickFocus ? "me" : pickFocus !== "gm" && pickOpen === pickFocus ? "open" : "ai"}
+                  options={
+                    pickFocus === "gm"
+                      ? [
+                          { value: "ai", label: "AI 主持" },
+                          { value: "me", label: "由我担任", you: true },
+                        ]
+                      : [
+                          { value: "ai", label: "AI 扮演" },
+                          { value: "me", label: "由我扮演", you: true },
+                          { value: "open", label: "留给朋友" },
+                        ]
+                  }
                   onChange={(next) => {
                     if (next === "me") {
                       setPickMine(pickFocus);
-                      if (pickOpen === pickFocus) setPickOpen(null);
-                    } else if (next === "open") {
+                      if (pickFocus !== "gm" && pickOpen === pickFocus) setPickOpen(null);
+                    } else if (next === "open" && pickFocus !== "gm") {
                       setPickOpen(pickFocus);
                       if (pickMine === pickFocus) setPickMine(null);
                     } else {
                       if (pickMine === pickFocus) setPickMine(null);
-                      if (pickOpen === pickFocus) setPickOpen(null);
+                      if (pickFocus !== "gm" && pickOpen === pickFocus) setPickOpen(null);
                     }
                   }}
                 />
@@ -809,12 +857,34 @@ export function ComponentsView() {
 
             <LaunchBar
               lineupLabel="切换人物"
-              headline={pickMine === "c1" ? "你扮演 柳残阳" : pickMine === "c2" ? "你扮演 白小楼" : "旁观模式 · 尚未选择角色"}
+              headline={
+                pickMine === "gm"
+                  ? "你担任 GM"
+                  : pickMine === "c1"
+                    ? "你扮演 柳残阳"
+                    : pickMine === "c2"
+                      ? "你扮演 白小楼"
+                      : "旁观模式 · 未选角色"
+              }
               tone={pickMine ? "ready" : "warn"}
-              meta="2 位可选角色"
+              meta={
+                pickMine === "gm"
+                  ? "2 位 AI 角色"
+                  : pickMine
+                    ? "AI 主持 · 1 位 AI 同伴"
+                    : "AI 主持 · 2 位 AI 角色"
+              }
               lineup={
                 <>
-                  <LineupPip label="查看 GM" name="GM" onClick={() => { setPickFocus("c1"); }}>
+                  <LineupPip
+                    label="查看 GM"
+                    name="GM"
+                    seatColor="var(--brass)"
+                    active={pickFocus === "gm"}
+                    ringTone={pickMine === "gm" ? "accent" : "default"}
+                    badge={pickMine === "gm" ? "你" : undefined}
+                    onClick={() => { setPickFocus("gm"); }}
+                  >
                     <Avatar name="GM" tone="gm" size="md" shape="circle" />
                   </LineupPip>
                   <LineupDivider />
@@ -845,7 +915,12 @@ export function ComponentsView() {
                 </>
               }
               startLabel="开始这一局"
-              onStart={() => undefined}
+              onStart={(origin) => {
+                setLaunchPreview({
+                  phase: "expanding",
+                  origin: origin ?? { x: window.innerWidth / 2, y: window.innerHeight / 2, size: 30 },
+                });
+              }}
             />
           </CharacterSelectStage>
         </MotionCard>
@@ -937,8 +1012,34 @@ export function ComponentsView() {
                 </div>
               </div>
             </div>
+            <div
+              className="wb-row"
+              style={{
+                justifyContent: "space-between",
+                paddingTop: "var(--space-3)",
+                borderTop: "1px solid var(--line-subtle)",
+              }}
+            >
+              <small style={{ color: "var(--text-2)" }}>
+                纯 CSS 3D 呼吸徽章（<code>D20Emblem</code>）
+              </small>
+              <div className="wb-row" style={{ gap: "var(--space-3)" }}>
+                <span className="wb-row" style={{ gap: "var(--space-1)" }}>
+                  <D20Emblem framed hoverable size={22} />
+                  <small style={{ color: "var(--text-3)" }}>悬停呼吸</small>
+                </span>
+                <span className="wb-row" style={{ gap: "var(--space-1)" }}>
+                  <D20Emblem framed breathing size={22} />
+                  <small style={{ color: "var(--text-3)" }}>持续呼吸</small>
+                </span>
+                <span className="wb-row" style={{ gap: "var(--space-1)" }}>
+                  <D20Emblem framed busy size={22} />
+                  <small style={{ color: "var(--text-3)" }}>加载旋转</small>
+                </span>
+              </div>
+            </div>
             <small style={{ color: "var(--text-3)" }}>
-              支持鼠标按住拖拽查看每一面，松手自动复位；同时提供 <code>DieIcon</code> 轻量内联图标。
+              支持鼠标按住拖拽查看每一面，松手自动复位；同时提供 <code>DieIcon</code> 内联图标与 <code>D20Emblem</code> 纯 CSS 立体徽章。
             </small>
           </MotionCard>
         </div>
@@ -1108,6 +1209,10 @@ export function ComponentsView() {
           </div>
         </FloatingPanel>
       )}
-    </div>
+      </div>
+      {launchPreview?.phase === "expanding" ? (
+        <LaunchTransitionOverlay phase="expanding" origin={launchPreview.origin} />
+      ) : null}
+    </>
   );
 }

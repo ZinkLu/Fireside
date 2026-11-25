@@ -187,6 +187,7 @@ class LibraryOut(BaseModel):
 class LobbySeatOut(BaseModel):
     entity_id: EntityId
     name: str
+    aliases: tuple[str, ...] = ()
     summary: str
     role: SeatRole
     goal: str
@@ -289,6 +290,7 @@ async def lobby(
             LobbySeatOut(
                 entity_id=entity.id,
                 name=entity.name,
+                aliases=entity.aliases,
                 summary=entity.summary,
                 role=member.role,
                 goal="",

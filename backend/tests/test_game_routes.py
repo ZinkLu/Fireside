@@ -28,6 +28,7 @@ def test_spectator_and_controller_have_separate_permissions(client):
     assert install(client) == version
     lobby = client.get(f"{API}/module-versions/{version}/lobby").json()
     assert lobby["seats"] and all("body_markdown" not in s for s in lobby["seats"])
+    assert {s["name"]: s["aliases"] for s in lobby["seats"]}["艾琳"] == ["艾琳·灰袍", "人类法师"]
     game = open_game(client, version)
     gid = game["id"]
     base = f"{API}/games/{gid}"

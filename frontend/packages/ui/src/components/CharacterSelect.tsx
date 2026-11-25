@@ -1,5 +1,7 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from "react";
+import { D20Emblem } from "./D20Emblem";
 import { Icon, type IconName } from "./Icon";
+import type { LaunchOrigin } from "./launchTransition";
 
 export interface CharacterSelectProps {
   /** Compact room header rendered above the stage. */
@@ -49,24 +51,20 @@ export interface CharacterSelectStageProps {
   seatColor?: string;
   /** Highlight border when the showcased seat is claimed by the player. */
   picked?: boolean;
-  /** Play a one-shot lock-in bloom pulse on the stage frame. */
-  bloom?: boolean;
   children: ReactNode;
   className?: string;
 }
 
-/** Pairs CharacterSpotlight and LaunchBar so the launch dock can float over the portrait on small screens. */
+/** Pairs CharacterSpotlight and LaunchBar so the launch dock can dock over the portrait on small screens. */
 export function CharacterSelectStage({
   seatColor,
   picked = false,
-  bloom = false,
   children,
   className,
 }: CharacterSelectStageProps) {
   const classes = [
     "fs-pick-stage",
     picked ? "is-picked" : undefined,
-    bloom ? "is-bloom" : undefined,
     className,
   ].filter(Boolean).join(" ");
 
@@ -80,6 +78,8 @@ export function CharacterSelectStage({
   );
 }
 
+export type CrestVariant = "ring" | "diamond" | "hex" | "compass";
+
 export interface CharacterSpotlightProps {
   /** Key identifying the focused character; changing it replays the entrance motion. */
   characterKey: string;
@@ -87,39 +87,92 @@ export interface CharacterSpotlightProps {
   portraitSrc?: string | null;
   /** Fallback emblem character (for example surname initial or "GM") when no portrait is present. */
   emblem?: string;
+  /** Optional icon rendered inside the central crest medallion when no portrait is present. */
+  emblemIcon?: IconName;
+  /** Subtle geometric frame style for the no-portrait crest showcase. */
+  crestVariant?: CrestVariant;
   /** Signature seat color driving the ambient spotlight aura. */
   seatColor?: string;
-  /** Role badge shown over the visual showcase. */
+  /** Role badge shown in the spotlight eyebrow. */
   roleLabel: ReactNode;
-  /** Optional position indicator (for example "2 / 4") shown opposite the character name. */
+  /** Optional position indicator (for example "1 / 3") shown in the top stepper. */
   counter?: ReactNode;
+  /** Optional previous/next navigation handlers for stepping through seats directly from the spotlight. */
+  onPrev?: () => void;
+  onNext?: () => void;
+  prevLabel?: string;
+  nextLabel?: string;
   /** Whether the focused seat is currently locked in by the player. */
   picked?: boolean;
-  /** Play a celebratory lock-in bloom pulse when newly claimed. */
-  bloom?: boolean;
   name: ReactNode;
+  /** Optional public subtitle or epithets (for example character aliases) shown beneath the name. */
+  subtitle?: ReactNode;
   /** Primary character summary shown with reading typography. */
   description?: ReactNode;
   /** Optional icon shown beside the contextual note. */
   noteIcon?: IconName;
-  /** Quiet contextual note below the bio. */
+  /** Quiet contextual note below the assignment control. */
   note?: ReactNode;
-  /** Fixed-position assignment control pinned at the bottom of the hero body. */
+  /** Assignment control anchored inside the dossier block. */
   control?: ReactNode;
   className?: string;
 }
 
-/** Fixed-geometry full-width hero with portrait/emblem showcase and stable bottom pick control. */
+function isSwipeIgnoredTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  return Boolean(target.closest('button, a, input, textarea, select, [role="radiogroup"]'));
+}
+
+function CrestGeometry({ variant }: { variant: CrestVariant }) {
+  if (variant === "diamond") {
+    return (
+      <span className="fs-spotlight__orbit fs-spotlight__orbit--diamond">
+        <span className="fs-spotlight__orbit-frame" />
+      </span>
+    );
+  }
+  if (variant === "hex") {
+    return (
+      <span className="fs-spotlight__orbit fs-spotlight__orbit--hex">
+        <svg className="fs-spotlight__orbit-svg" viewBox="0 0 260 260" fill="none">
+          <polygon points="130,10 234,70 234,190 130,250 26,190 26,70" className="fs-spotlight__orbit-outer" />
+          <polygon points="130,36 211,83 211,177 130,224 49,177 49,83" className="fs-spotlight__orbit-inner" />
+        </svg>
+      </span>
+    );
+  }
+  if (variant === "compass") {
+    return (
+      <span className="fs-spotlight__orbit fs-spotlight__orbit--compass">
+        <svg className="fs-spotlight__orbit-svg" viewBox="0 0 260 260" fill="none">
+          <circle cx="130" cy="130" r="118" className="fs-spotlight__orbit-dash" />
+          <circle cx="130" cy="130" r="96" className="fs-spotlight__orbit-outer" />
+          <path d="M130 6V24M130 236V254M6 130H24M236 130H254" className="fs-spotlight__orbit-ticks" />
+          <polygon points="130,24 134,34 130,38 126,34" className="fs-spotlight__orbit-cardinal" />
+        </svg>
+      </span>
+    );
+  }
+  return <span className="fs-spotlight__orbit fs-spotlight__orbit--ring" />;
+}
+
+/** Fixed-geometry full-width hero with seamless portrait/crest showcase, swipe switching, and centered dossier. */
 export function CharacterSpotlight({
   characterKey,
   portraitSrc,
   emblem,
+  emblemIcon,
+  crestVariant = "ring",
   seatColor,
   roleLabel,
   counter,
+  onPrev,
+  onNext,
+  prevLabel = "上一位",
+  nextLabel = "下一位",
   picked = false,
-  bloom = false,
   name,
+  subtitle,
   description,
   noteIcon = "spark",
   note,
@@ -127,13 +180,41 @@ export function CharacterSpotlight({
   className,
 }: CharacterSpotlightProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const swipeRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const showPortrait = Boolean(portraitSrc) && failedSrc !== portraitSrc;
   const watermark = emblem ?? (typeof name === "string" ? name.trim().slice(0, 1) || "?" : "?");
+  const showPager = Boolean(counter) || Boolean(onPrev) || Boolean(onNext);
+  const canSwipe = Boolean(onPrev ?? onNext);
+
+  const onTouchStart = (event: TouchEvent<HTMLElement>) => {
+    if (!canSwipe || event.touches.length !== 1 || isSwipeIgnoredTarget(event.target)) {
+      swipeRef.current = null;
+      return;
+    }
+    const touch = event.touches[0];
+    swipeRef.current = { x: touch.clientX, y: touch.clientY, time: Date.now() };
+  };
+
+  const onTouchEnd = (event: TouchEvent<HTMLElement>) => {
+    const start = swipeRef.current;
+    swipeRef.current = null;
+    if (!start || event.changedTouches.length !== 1) return;
+    const touch = event.changedTouches[0];
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    const dt = Date.now() - start.time;
+    if (dt > 700 || Math.abs(dx) < 44 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+    if (dx < 0) onNext?.();
+    else onPrev?.();
+  };
+
+  const onTouchCancel = () => {
+    swipeRef.current = null;
+  };
 
   const classes = [
     "fs-spotlight",
     picked ? "is-picked" : undefined,
-    bloom ? "is-bloom" : undefined,
     showPortrait ? "has-portrait" : undefined,
     className,
   ].filter(Boolean).join(" ");
@@ -143,6 +224,9 @@ export function CharacterSpotlight({
       className={classes}
       style={seatColor ? ({ "--spotlight-color": seatColor } as CSSProperties) : undefined}
       aria-live="polite"
+      onTouchStart={canSwipe ? onTouchStart : undefined}
+      onTouchEnd={canSwipe ? onTouchEnd : undefined}
+      onTouchCancel={canSwipe ? onTouchCancel : undefined}
     >
       <div className="fs-spotlight__visual" key={`art-${characterKey}`}>
         {showPortrait && portraitSrc ? (
@@ -154,35 +238,85 @@ export function CharacterSpotlight({
           />
         ) : (
           <div className="fs-spotlight__crest" aria-hidden="true">
+            <CrestGeometry variant={crestVariant} />
             <span className="fs-spotlight__watermark">{watermark}</span>
             <span className="fs-spotlight__medallion">
               <span className="fs-spotlight__medallion-ring" />
-              <span className="fs-spotlight__medallion-char">{watermark}</span>
+              {emblemIcon ? (
+                <Icon name={emblemIcon} size={40} className="fs-spotlight__medallion-icon" />
+              ) : (
+                <span className="fs-spotlight__medallion-char">{watermark}</span>
+              )}
             </span>
           </div>
         )}
         <div className="fs-spotlight__scrim" aria-hidden="true" />
-        <div className="fs-spotlight__top">
-          <span className="fs-spotlight__role">{roleLabel}</span>
-        </div>
       </div>
 
       <div className="fs-spotlight__body">
-        <div className="fs-spotlight__copy" key={`copy-${characterKey}`}>
-          <div className="fs-spotlight__head">
-            <span className="fs-spotlight__bar" aria-hidden="true" />
-            <h2 className="fs-spotlight__name">{name}</h2>
-            {counter ? <span className="fs-spotlight__counter">{counter}</span> : null}
+        <div className="fs-spotlight__bar-top">
+          <div className="fs-spotlight__eyebrow">
+            <span className="fs-spotlight__eyebrow-role">{roleLabel}</span>
           </div>
-          {description ? <p className="fs-spotlight__desc">{description}</p> : null}
-          {note ? (
-            <div className="fs-spotlight__note">
-              <Icon name={noteIcon} size={15} />
-              <span>{note}</span>
+          {showPager ? (
+            <div className="fs-spotlight__pager">
+              {onPrev ? (
+                <button
+                  type="button"
+                  className="fs-spotlight__nav"
+                  aria-label={prevLabel}
+                  title={prevLabel}
+                  onClick={onPrev}
+                >
+                  <Icon name="back" size={14} />
+                </button>
+              ) : null}
+              {counter ? <span className="fs-spotlight__counter">{counter}</span> : null}
+              {onNext ? (
+                <button
+                  type="button"
+                  className="fs-spotlight__nav"
+                  aria-label={nextLabel}
+                  title={nextLabel}
+                  onClick={onNext}
+                >
+                  <Icon name="chevron" size={14} />
+                </button>
+              ) : null}
             </div>
           ) : null}
         </div>
-        {control ? <div className="fs-spotlight__foot">{control}</div> : null}
+
+        <div className="fs-spotlight__dossier">
+          <div className="fs-spotlight__copy" key={`copy-${characterKey}`}>
+            <div className="fs-spotlight__title-group">
+              <div className="fs-spotlight__head">
+                <span className="fs-spotlight__bar" aria-hidden="true" />
+                <h2 className="fs-spotlight__name">{name}</h2>
+              </div>
+              {subtitle ? <p className="fs-spotlight__subtitle">{subtitle}</p> : null}
+            </div>
+            <p className={description ? "fs-spotlight__desc" : "fs-spotlight__desc is-empty"}>
+              {description ?? "\u00a0"}
+            </p>
+          </div>
+
+          {control ? (
+            <div className="fs-spotlight__foot">
+              {control}
+              <div className={note ? "fs-spotlight__note" : "fs-spotlight__note is-empty"}>
+                {note ? (
+                  <>
+                    <Icon name={noteIcon} size={14} />
+                    <span>{note}</span>
+                  </>
+                ) : (
+                  <span aria-hidden="true">&nbsp;</span>
+                )}
+              </div>
+            </div>
+          ) : null}
+        </div>
       </div>
     </section>
   );
@@ -268,7 +402,7 @@ export interface LaunchBarProps {
   startLabel: string;
   startDisabled?: boolean;
   startLoading?: boolean;
-  onStart: () => void;
+  onStart: (origin?: LaunchOrigin) => void;
   className?: string;
 }
 
@@ -286,7 +420,18 @@ export function LaunchBar({
   onStart,
   className,
 }: LaunchBarProps) {
+  const crestRef = useRef<HTMLSpanElement>(null);
+
+  const handleStart = () => {
+    const rect = crestRef.current?.getBoundingClientRect();
+    const origin: LaunchOrigin | undefined = rect && rect.width > 0
+      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, size: rect.width }
+      : undefined;
+    onStart(origin);
+  };
+
   const classes = ["fs-launch-bar", tone !== "ready" ? `is-${tone}` : undefined, className].filter(Boolean).join(" ");
+
   return (
     <div className={classes}>
       {error ? <div className="fs-launch-bar__error">{error}</div> : null}
@@ -303,16 +448,23 @@ export function LaunchBar({
           </div>
           <button
             type="button"
-            className="fs-launch-btn"
+            className="fs-launch-btn fs-d20-trigger"
             disabled={startDisabled || startLoading}
             aria-busy={startLoading || undefined}
-            onClick={onStart}
+            onClick={handleStart}
           >
-            <span className={startLoading ? "fs-btn__pending-label" : "fs-launch-btn__label"}>
-              <Icon name="dices" size={18} weight="fill" />
-              <span>{startLabel}</span>
+            <span className="fs-launch-btn__content">
+              <D20Emblem
+                ref={crestRef}
+                framed
+                busy={startLoading}
+                disabled={startDisabled && !startLoading}
+              />
+              <span className="fs-launch-btn__text">{startLabel}</span>
+              <span className="fs-launch-btn__arrow" aria-hidden="true">
+                <Icon name="arrow" size={15} />
+              </span>
             </span>
-            {startLoading ? <span className="fs-spinner" aria-hidden="true" /> : null}
           </button>
         </div>
       </div>

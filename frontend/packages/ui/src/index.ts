@@ -75,9 +75,21 @@ export {
   type CharacterSelectProps,
   type CharacterSelectStageProps,
   type CharacterSpotlightProps,
+  type CrestVariant,
   type LaunchBarProps,
   type LineupPipProps,
 } from "./components/CharacterSelect";
+export { D20Emblem, type D20EmblemProps } from "./components/D20Emblem";
+export {
+  LaunchTransitionOverlay,
+  type LaunchTransitionOverlayProps,
+} from "./components/LaunchTransitionOverlay";
+export {
+  LAUNCH_TRANSITION_TIMING,
+  launchTransitionVars,
+  type LaunchOrigin,
+  type LaunchTransitionPhase,
+} from "./components/launchTransition";
 export { PanelSection, ActionRow, type PanelSectionProps, type ActionRowProps } from "./components/PanelSection";
 export { Icon, type IconName, type IconProps, type IconWeight } from "./components/Icon";
 export { EmptyState, type EmptyStateProps } from "./components/EmptyState";

@@ -8687,6 +8687,14 @@
             "type": "string",
             "title": "Name"
           },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Aliases",
+            "default": []
+          },
           "summary": {
             "type": "string",
             "title": "Summary"

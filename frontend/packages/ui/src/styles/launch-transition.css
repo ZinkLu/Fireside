@@ -1,0 +1,90 @@
+/* Pure-CSS concentric circular scene transition: GPU-scaled obsidian disk + concentric clip-path reveal. */
+
+@keyframes fs-curtain-disk-expand {
+  0% {
+    transform: translate3d(var(--origin-x, 50vw), var(--origin-y, 50vh), 0) translate(-50%, -50%) scale3d(var(--disk-start, 0.06), var(--disk-start, 0.06), 1);
+  }
+  100% {
+    transform: translate3d(var(--origin-x, 50vw), var(--origin-y, 50vh), 0) translate(-50%, -50%) scale3d(var(--disk-end, 5.5), var(--disk-end, 5.5), 1);
+  }
+}
+
+@keyframes fs-curtain-reveal-circle {
+  0% {
+    clip-path: circle(0px at var(--origin-x, 50vw) var(--origin-y, 50vh));
+  }
+  100% {
+    clip-path: circle(var(--max-radius, 1600px) at var(--origin-x, 50vw) var(--origin-y, 50vh));
+  }
+}
+
+@keyframes fs-curtain-hold-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.fs-launch-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background: color-mix(in srgb, var(--bg-sunken) 55%, #000000);
+  pointer-events: none;
+}
+
+.fs-launch-host {
+  min-height: 100dvh;
+}
+
+.fs-launch-host.is-revealing {
+  position: relative;
+  z-index: 1;
+  animation: fs-curtain-reveal-circle var(--launch-reveal-ms, 560ms) cubic-bezier(0.35, 0, 0.15, 1) both;
+  will-change: clip-path;
+}
+
+.fs-launch-curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  overflow: hidden;
+  pointer-events: all;
+}
+
+.fs-launch-curtain__disk {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 512px;
+  height: 512px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--bg-sunken) 55%, #000000);
+  transform: translate3d(var(--origin-x, 50vw), var(--origin-y, 50vh), 0) translate(-50%, -50%) scale3d(var(--disk-end, 5.5), var(--disk-end, 5.5), 1);
+  will-change: transform;
+}
+
+.fs-launch-curtain.is-expanding .fs-launch-curtain__disk {
+  animation: fs-curtain-disk-expand var(--launch-expand-ms, 480ms) cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.fs-launch-curtain__hold {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  color: var(--text-3);
+  font: var(--type-label);
+  letter-spacing: 0.08em;
+  animation: fs-curtain-hold-in 260ms var(--ease-enter) 180ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-launch-curtain__disk,
+  .fs-launch-curtain__hold,
+  .fs-launch-host.is-revealing {
+    animation: none !important;
+  }
+}
