@@ -4,8 +4,8 @@
 import type { JsonObject, JsonValue } from "./json";
 
 // JSON discriminators stay local: node --test imports this module directly (see keyValues.ts).
-const isString = (value: JsonValue | undefined): value is string => typeof value === "string";
-const isJsonObject = (value: JsonValue | undefined): value is JsonObject => typeof value === "object" && value !== null && !Array.isArray(value);
+const isString = (value: JsonValue): value is string => typeof value === "string";
+const isJsonObject = (value: JsonValue): value is JsonObject => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** A ThinkingPart from the response at messageIndex. */
 export interface TraceThinking {
@@ -23,7 +23,7 @@ export interface TraceMessageView {
 /** One serialized pydantic-ai message or message part. */
 export type TraceMessage = JsonObject;
 
-const asText = (value: JsonValue | undefined): string => (isString(value) ? value : "");
+const asText = (value: JsonValue): string => (isString(value) ? value : "");
 
 function toMessages(messages: readonly TraceMessage[] | null | undefined): readonly TraceMessage[] {
   return messages ?? [];

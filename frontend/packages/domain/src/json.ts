@@ -9,8 +9,12 @@ export interface JsonObject {
   [key: string]: JsonValue;
 }
 
-/** Any JSON value, matching what the server serializes and `JSON.parse` returns. */
-export type JsonValue = string | number | boolean | null | JsonValue[] | JsonObject;
+/**
+ * Any JSON value, matching what the server serializes and `JSON.parse` returns.
+ * `undefined` is included because editor/attribute objects carry optional and
+ * absent keys; like JSON.stringify, exports drop them.
+ */
+export type JsonValue = string | number | boolean | null | undefined | JsonValue[] | JsonObject;
 
 export function isString(value: unknown): value is string {
   return typeof value === "string";

@@ -8,9 +8,9 @@ import type { JsonValue } from "./json";
 
 // JSON discriminators stay local: node --test imports this module directly, and
 // directly tested modules keep runtime self-containment (type-only imports only).
-const isString = (value: JsonValue | undefined): value is string => typeof value === "string";
-const isNumber = (value: JsonValue | undefined): value is number => typeof value === "number";
-const isBoolean = (value: JsonValue | undefined): value is boolean => typeof value === "boolean";
+const isString = (value: JsonValue): value is string => typeof value === "string";
+const isNumber = (value: JsonValue): value is number => typeof value === "number";
+const isBoolean = (value: JsonValue): value is boolean => typeof value === "boolean";
 
 /** Why a name cannot be used, or null. `current` is the name of the row being renamed. */
 export function keyNameProblem<V>(record: Readonly<Record<string, V>>, name: string, noun: string, current: string | null = null): string | null {
@@ -54,7 +54,7 @@ export const attributeKindLabels: Readonly<Record<AttributeKind, string>> = {
   text: "文本", number: "数字", boolean: "是/否", empty: "空值", list: "列表", object: "对象",
 };
 
-export function attributeKind(value: JsonValue | undefined): AttributeKind {
+export function attributeKind(value: JsonValue): AttributeKind {
   if (isString(value)) return "text";
 
   if (isNumber(value)) return "number";
@@ -71,7 +71,7 @@ export function isEditableAttribute(value: unknown): value is string | number | 
 }
 
 /** Read-only text for any attribute value. */
-export function attributeText(value: JsonValue | undefined): string {
+export function attributeText(value: JsonValue): string {
   if (isString(value)) return value;
 
   if (isBoolean(value)) return value ? "是" : "否";
