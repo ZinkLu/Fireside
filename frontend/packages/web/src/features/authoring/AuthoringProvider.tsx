@@ -1,4 +1,5 @@
 import { ApiError, cancelAuthoringReply, followAuthoringReply, newReplyId, readAuthoringSessionAfterDisconnect, streamAuthoringMessage, type AuthoringStreamEvent } from "@fireside/api-client";
+import { isJsonObject } from "@fireside/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRealtime } from "../../shared/api/connection";
@@ -20,10 +21,10 @@ function loadSessionsByScope(): Record<string, string> {
   try {
     const value: unknown = JSON.parse(sessionStorage.getItem(SESSIONS_KEY) ?? "null");
 
-    if (!value || typeof value !== "object") return {};
+    if (!isJsonObject(value)) return {};
 
     return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === "string" && Boolean(entry[1])),
+      Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string" && Boolean(entry[1])),
     );
   } catch { return {}; }
 }

@@ -1,12 +1,22 @@
+import type { JsonObject } from "@fireside/domain";
 import type { ConversationDraft } from "./conversationState";
 
 type DraftStorage = Pick<Storage, "getItem" | "setItem">;
 
 const storageKey = (identity: string) => `fireside.authoring.drafts.v2:${identity}`;
 
+// The JSON object discriminator stays local: node --test imports this module directly,
+// and directly tested modules keep runtime self-containment (type-only imports only).
+function isJsonObjectValue(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function isDraft(value: unknown): value is ConversationDraft {
   if (!value || typeof value !== "object") return false;
-  const draft = value as Record<string, unknown>;
+
+  // SAFETY: value just passed the non-null object check, and every required field is
+  // re-validated below before the record is accepted as a draft.
+  const draft = value as Partial<ConversationDraft>;
 
   return typeof draft.content === "string" && (draft.mode === "ask" || draft.mode === "edit") && typeof draft.webSearch === "boolean" && typeof draft.searchQuery === "string";
 }
@@ -16,9 +26,14 @@ export function loadConversationDrafts(identity: string, storage: DraftStorage =
   try {
     const data: unknown = JSON.parse(storage.getItem(storageKey(identity)) ?? "{}");
 
-    if (!data || typeof data !== "object") return {};
+    if (!isJsonObjectValue(data)) return {};
+    const entries: [string, ConversationDraft][] = [];
 
-    return Object.fromEntries(Object.entries(data).filter((entry): entry is [string, ConversationDraft] => isDraft(entry[1])));
+    for (const [key, candidate] of Object.entries(data)) {
+      if (isDraft(candidate)) entries.push([key, candidate]);
+    }
+
+    return Object.fromEntries(entries);
   } catch { return {}; }
 }
 

@@ -14,7 +14,7 @@ export function useConversationDrafts(enabled: boolean): [Drafts, Dispatch<SetSt
 
   const update = useCallback<Dispatch<SetStateAction<Drafts>>>((value) => {
     if (!enabled) return;
-    setByIdentity(previous => ({ ...previous, [identity]: typeof value === "function" ? value(previous[identity] ?? loadConversationDrafts(identity)) : value }));
+    setByIdentity(previous => ({ ...previous, [identity]: value instanceof Function ? value(previous[identity] ?? loadConversationDrafts(identity)) : value }));
   }, [enabled, identity]);
 
   useEffect(() => { if (enabled) saveConversationDrafts(identity, drafts); }, [enabled, identity, drafts]);

@@ -1,4 +1,4 @@
-import { attributeKind, attributeKindLabels, attributeText, parseAttributeNumber, type EditableAttributeKind } from "@fireside/domain";
+import { attributeKind, attributeKindLabels, attributeText, isBoolean, isNumber, isString, parseAttributeNumber, type EditableAttributeKind, type JsonObject, type JsonValue } from "@fireside/domain";
 import { Checkbox, Select, TextInput } from "@fireside/ui";
 import { useId, useState } from "react";
 import { KeyValueTable, type KeyValueCell } from "../../shared/ui/KeyValueTable";
@@ -27,20 +27,20 @@ function NumberValue({ value, label, disabled, onChange }: { value: number; labe
 }
 
 /** Text, numbers and yes/no change in place with their own control; other JSON values are kept exactly as they are. */
-function AttributeValue({ value, label, disabled, onChange }: KeyValueCell<unknown>) {
-  if (typeof value === "string") return <TextInput value={value} aria-label={label} disabled={disabled} onChange={onChange} />;
+function AttributeValue({ value, label, disabled, onChange }: KeyValueCell<JsonValue>) {
+  if (isString(value)) return <TextInput value={value} aria-label={label} disabled={disabled} onChange={onChange} />;
 
-  if (typeof value === "number") return <NumberValue value={value} label={label} disabled={disabled} onChange={onChange} />;
+  if (isNumber(value)) return <NumberValue value={value} label={label} disabled={disabled} onChange={onChange} />;
 
-  if (typeof value === "boolean") return <Checkbox checked={value} aria-label={label} label={value ? "是" : "否"} disabled={disabled} onChange={onChange} />;
+  if (isBoolean(value)) return <Checkbox checked={value} aria-label={label} label={value ? "是" : "否"} disabled={disabled} onChange={onChange} />;
 
   return <code className="key-value-fixed" title="这个值在这里保持原样，可以改名或移除">{attributeText(value)}</code>;
 }
 
 /** Author metadata lives in the open attributes object; values keep their JSON type. */
 export function EntryAttributes({ attributes, onChange, disabled }: {
-  attributes: Record<string, unknown>;
-  onChange: ((attributes: Record<string, unknown>) => void) | null;
+  attributes: JsonObject;
+  onChange: ((attributes: JsonObject) => void) | null;
   disabled: boolean;
 }) {
   const [kind, setKind] = useState<EditableAttributeKind>("text");
@@ -52,7 +52,7 @@ export function EntryAttributes({ attributes, onChange, disabled }: {
     : kind === "boolean" ? { ready: true as const, value: checked }
       : number === null ? { ready: false as const, problem: text.trim() ? NUMBER_HINT : null } : { ready: true as const, value: number };
 
-  return <KeyValueTable<unknown> label="属性" noun="属性" record={attributes} onChange={onChange} disabled={disabled}
+  return <KeyValueTable<JsonValue> label="属性" noun="属性" record={attributes} onChange={onChange} disabled={disabled}
     kind={{ header: "类型", of: (current) => attributeKindLabels[attributeKind(current)] }}
     renderValue={(cell) => <AttributeValue {...cell} />}
     displayValue={attributeText}

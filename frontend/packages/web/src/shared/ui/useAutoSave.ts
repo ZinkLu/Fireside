@@ -25,7 +25,7 @@ export interface AutoSave<D> {
   state: SaveState;
 }
 
-const same = (a: unknown, b: unknown) => Object.is(a, b) || JSON.stringify(a) === JSON.stringify(b);
+const same = <T>(a: T, b: T): boolean => Object.is(a, b) || JSON.stringify(a) === JSON.stringify(b);
 
 interface Run<D> {
   value: D;
@@ -36,7 +36,7 @@ interface Run<D> {
 }
 
 /** Save drafts sequentially. Preserve local edits during a refetch, restore the server value on failure, and pass a stable source reference. */
-export function useAutoSave<D>(source: D, save: (draft: D) => Promise<unknown>, { invalidate = [], valid, delay = 800 }: AutoSaveOptions<D> = {}): AutoSave<D> {
+export function useAutoSave<D, R>(source: D, save: (draft: D) => Promise<R>, { invalidate = [], valid, delay = 800 }: AutoSaveOptions<D> = {}): AutoSave<D> {
   const qc = useQueryClient();
   const notify = useNotify();
   const [value, setValue] = useState(source);

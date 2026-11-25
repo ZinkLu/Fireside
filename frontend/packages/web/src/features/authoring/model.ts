@@ -1,5 +1,13 @@
 import type { TreeNode } from "@fireside/api-client";
+import type { JsonObject, JsonValue } from "@fireside/domain";
 import type { AuthoringConflict, AuthoringOperation, AuthoringProposal, AuthoringResolution, ConflictChoice } from "./types";
+
+// JSON discriminators stay local: node --test imports this module directly, and
+// directly tested modules keep runtime self-containment (type-only imports only).
+const isStringValue = (value: JsonValue): value is string => typeof value === "string";
+const isNumberValue = (value: JsonValue): value is number => typeof value === "number";
+const isBooleanValue = (value: JsonValue): value is boolean => typeof value === "boolean";
+const isJsonObjectValue = (value: JsonValue): value is JsonObject => typeof value === "object" && value !== null && !Array.isArray(value);
 
 export const authoringStarters = {
   ask: [
@@ -12,12 +20,12 @@ export const authoringStarters = {
   ],
 } as const;
 
-const FIELD_LABELS: Record<string, string> = {
+const FIELD_LABELS = {
   name: "名称", doc_type: "文档类型", aliases: "别名", description: "世界简介", body_markdown: "正文", attributes: "属性",
   summary: "公开简介", title: "标题", seed: "模组简介", file_tree: "文档树",
-};
+} satisfies Record<string, string>;
 
-const CONFLICT_REASON_LABELS: Record<string, string> = {
+const CONFLICT_REASON_LABELS = {
   body_conflict: "同一段落或正文区域双方均有修改",
   field_conflict: "同一字段双方均有修改",
   body_and_field_conflict: "正文与字段双方均有修改",
@@ -26,7 +34,14 @@ const CONFLICT_REASON_LABELS: Record<string, string> = {
   name_conflict: "目标位置已存在同名文档",
   missing_parent: "目标文件夹已被删除",
   missing_baseline: "文档基准记录不可用（无法自动比对），请核对内容或重新生成",
-};
+} satisfies Record<string, string>;
+
+const DOC_TYPE_LABELS = { text: "正文", character: "人物", item: "物件" } satisfies Record<string, string>;
+
+/** Read an own key of a label map; open JSON keys are arbitrary, so the prototype never answers. */
+function lookupLabel(labels: Record<string, string>, key: string): string | undefined {
+  return Object.hasOwn(labels, key) ? labels[key] : undefined;
+}
 
 export function formatAuthoringStatus(status: { message: string; code?: string; args?: Record<string, string> }): string {
   const name = (status.args?.name ?? "").trim();
@@ -54,16 +69,16 @@ export const operationLabels: Record<AuthoringOperation["action"], string> = {
   replace_tree: "调整文档树", create_entity: "新建文档", update_entity: "修改文档", update_world: "修改世界介绍", update_module: "修改模组",
 };
 
-function printable(value: unknown, translated = true): string {
+function printable(value: JsonValue, translated = true): string {
   if (value === null || value === undefined) return "";
 
-  if (typeof value === "string") return value;
+  if (isStringValue(value)) return value;
 
   if (Array.isArray(value)) return value.map(item => printable(item, translated)).join("\n");
 
-  if (typeof value === "object") return Object.entries(value).filter(([, entry]) => entry !== null && entry !== undefined).map(([key, entry]) => `${translated ? FIELD_LABELS[key] ?? key : key}: ${printable(entry, translated)}`).join("\n");
+  if (isJsonObjectValue(value)) return Object.entries(value).filter(([, entry]) => entry !== null && entry !== undefined).map(([key, entry]) => `${translated ? lookupLabel(FIELD_LABELS, key) ?? key : key}: ${printable(entry, translated)}`).join("\n");
 
-  return typeof value === "number" || typeof value === "boolean" || typeof value === "bigint" ? String(value) : "";
+  return isNumberValue(value) || isBooleanValue(value) ? String(value) : "";
 }
 
 export function formatTreeNodes(nodes: readonly TreeNode[] | null | undefined, names: Record<string, string> = {}): string {
@@ -96,7 +111,7 @@ export function formatTreeNodes(nodes: readonly TreeNode[] | null | undefined, n
 }
 
 export function conflictReasonLabel(reason: string): string {
-  return CONFLICT_REASON_LABELS[reason] ?? "该项与当前内容存在冲突，需手动确认";
+  return lookupLabel(CONFLICT_REASON_LABELS, reason) ?? "该项与当前内容存在冲突，需手动确认";
 }
 
 export interface ConflictFieldView {
@@ -107,35 +122,54 @@ export interface ConflictFieldView {
   theirs: string;
 }
 
+/** Read one FIELD_LABELS key from a conflict state; the generated type has no index signature. */
+function beforeStateField(state: AuthoringConflict["base"], key: string): JsonValue {
+  if (state === null || state === undefined) return undefined;
+
+  // SAFETY: conflict states are server JSON per the generated schema, which erases the
+  // JsonValue contract to unknown; the cast restores it for a single field read.
+  const fields = state as JsonObject;
+
+  return fields[key];
+}
+
+/** Read one FIELD_LABELS key from an operation; the generated type has no index signature. */
+function operationField(operation: AuthoringOperation, key: string): JsonValue {
+  // SAFETY: operations are server JSON per the generated schema, which erases the
+  // JsonValue contract to unknown; the cast restores it for a single field read.
+  const fields = operation as JsonObject;
+
+  return fields[key];
+}
+
 export function conflictFields(conflict: AuthoringConflict, names: Record<string, string> = {}): ConflictFieldView[] {
   const keys = conflict.conflicting_fields.length
     ? conflict.conflicting_fields
     : Object.keys(FIELD_LABELS).filter(
-      key => conflict.base?.[key as keyof typeof conflict.base] !== undefined
-        || conflict.ours?.[key as keyof typeof conflict.ours] !== undefined
-        || conflict.theirs?.[key as keyof typeof conflict.theirs] !== undefined,
+      key => beforeStateField(conflict.base, key) !== undefined
+        || beforeStateField(conflict.ours, key) !== undefined
+        || beforeStateField(conflict.theirs, key) !== undefined,
     );
 
   const describe = (key: string, state: AuthoringConflict["base"]): string => {
-    if (!state) return "";
-    const value = state[key as keyof typeof state] as unknown;
+    if (key === "file_tree") {
+      const tree = state?.file_tree;
+
+      return tree ? formatTreeNodes(tree, names) : "";
+    }
+
+    const value = beforeStateField(state, key);
 
     if (value === null || value === undefined) return "";
 
-    if (key === "file_tree" && Array.isArray(value)) return formatTreeNodes(value as TreeNode[], names);
-
-    if (key === "doc_type" && typeof value === "string") {
-      const labels: Record<string, string> = { text: "正文", character: "人物", item: "物件" };
-
-      return labels[value] ?? value;
-    }
+    if (key === "doc_type" && isStringValue(value)) return lookupLabel(DOC_TYPE_LABELS, value) ?? value;
 
     return printable(value);
   };
 
   return keys.map(key => ({
     key,
-    label: FIELD_LABELS[key] ?? key,
+    label: lookupLabel(FIELD_LABELS, key) ?? key,
     base: describe(key, conflict.base),
     ours: describe(key, conflict.ours),
     theirs: describe(key, conflict.theirs),
@@ -148,7 +182,7 @@ export interface ManualConflictDraft {
   summary?: string;
   description?: string;
   aliases?: string[];
-  attributes?: Record<string, unknown>;
+  attributes?: JsonObject;
   body_markdown?: string;
   file_tree?: TreeNode[];
 }
@@ -163,31 +197,31 @@ export function initialManualDraft(operation: AuthoringOperation, source: "their
   if (fields.has("body_markdown") || operation.body_markdown !== undefined && operation.body_markdown !== null) {
     const val = preferred?.body_markdown ?? fallback?.body_markdown ?? operation.body_markdown;
 
-    if (typeof val === "string") draft.body_markdown = val;
+    if (isStringValue(val)) draft.body_markdown = val;
   }
 
   if (fields.has("name")) {
     const val = preferred?.name ?? fallback?.name ?? operation.name;
 
-    if (typeof val === "string") draft.name = val;
+    if (isStringValue(val)) draft.name = val;
   }
 
   if (fields.has("doc_type")) {
     const val = preferred?.doc_type ?? fallback?.doc_type ?? operation.doc_type;
 
-    if (typeof val === "string") draft.doc_type = val;
+    if (isStringValue(val)) draft.doc_type = val;
   }
 
   if (fields.has("summary")) {
     const val = preferred?.summary ?? fallback?.summary ?? operation.summary;
 
-    if (typeof val === "string") draft.summary = val;
+    if (isStringValue(val)) draft.summary = val;
   }
 
   if (fields.has("description")) {
     const val = preferred?.description ?? fallback?.description ?? operation.description;
 
-    if (typeof val === "string") draft.description = val;
+    if (isStringValue(val)) draft.description = val;
   }
 
   if (fields.has("aliases")) {
@@ -199,7 +233,11 @@ export function initialManualDraft(operation: AuthoringOperation, source: "their
   if (fields.has("attributes")) {
     const val = preferred?.attributes ?? fallback?.attributes ?? operation.attributes;
 
-    if (val && typeof val === "object") draft.attributes = { ...val };
+    if (val instanceof Object) {
+      // SAFETY: the generated schema erases the JsonValue attribute values to unknown;
+      // the record is server JSON, so the cast restores the domain JsonObject contract.
+      draft.attributes = { ...(val as JsonObject) };
+    }
   }
 
   if (fields.has("file_tree")) {
@@ -225,17 +263,17 @@ export function buildResolutionPayload(
 
   if (choice !== "manual" || !draft) return base;
 
-  return {
-    ...base,
-    ...(draft.name !== undefined ? { name: draft.name } : {}),
-    ...(draft.doc_type !== undefined ? { doc_type: draft.doc_type } : {}),
-    ...(draft.summary !== undefined ? { summary: draft.summary } : {}),
-    ...(draft.description !== undefined ? { description: draft.description } : {}),
-    ...(draft.aliases !== undefined ? { aliases: draft.aliases } : {}),
-    ...(draft.attributes !== undefined ? { attributes: draft.attributes } : {}),
-    ...(draft.body_markdown !== undefined ? { body_markdown: draft.body_markdown } : {}),
-    ...(draft.file_tree !== undefined ? { file_tree: draft.file_tree } : {}),
-  };
+  // Optional draft fields are added only when present: an omitted key and an
+  // explicit undefined mean different things to the apply endpoint.
+  const manualFields = ["name", "doc_type", "summary", "description", "aliases", "attributes", "body_markdown", "file_tree"] as const;
+
+  for (const field of manualFields) {
+    const value = draft[field];
+
+    if (value !== undefined) Object.assign(base, { [field]: value });
+  }
+
+  return base;
 }
 
 export function hasReviewConflicts(proposal: AuthoringProposal): boolean {
@@ -255,21 +293,22 @@ export function splitPickedOperations(proposal: AuthoringProposal, picked: reado
 }
 
 export function operationChanges(operation: AuthoringOperation) {
-  return Object.keys(FIELD_LABELS).filter((key) => Object.hasOwn(operation, key) && operation[key as keyof AuthoringOperation] !== undefined && operation[key as keyof AuthoringOperation] !== null).map((key) => {
-    const value = operation[key as keyof AuthoringOperation];
-    const before = operation.before?.[key as keyof NonNullable<AuthoringOperation["before"]>] as unknown;
+  return Object.keys(FIELD_LABELS).filter((key) => {
+    if (!Object.hasOwn(operation, key)) return false;
+    const value = operationField(operation, key);
 
-    const describe = (item: unknown) => {
-      if (key === "doc_type" && typeof item === "string") {
-        const labels: Record<string, string> = { text: "正文", character: "人物", item: "物件" };
+    return value !== undefined && value !== null;
+  }).map((key) => {
+    const value = operationField(operation, key);
+    const before = beforeStateField(operation.before, key);
 
-        return labels[item] ?? item;
-      }
+    const describe = (item: JsonValue): string => {
+      if (key === "doc_type" && isStringValue(item)) return lookupLabel(DOC_TYPE_LABELS, item) ?? item;
 
       return printable(item);
     };
 
-    return { key, label: FIELD_LABELS[key], before: describe(before), after: describe(value) };
+    return { key, label: lookupLabel(FIELD_LABELS, key) ?? key, before: describe(before), after: describe(value) };
   }).filter((change) => change.before !== change.after);
 }
 
@@ -287,7 +326,7 @@ export function proposalPrompt(proposal: AuthoringProposal, names: Record<string
   return `${proposal.summary}\n${proposal.operations.map((operation, index) => {
     const name = operation.name ?? operation.before?.name ?? (operation.entity_id ? names[operation.entity_id] : undefined);
 
-    return `${String(index + 1)}. ${operation.action}${name ? ` · ${name}` : ""}\n${operationChanges(operation).map(change => `${change.key}: ${printable(operation[change.key as keyof AuthoringOperation], false)}`).join("\n")}`;
+    return `${String(index + 1)}. ${operation.action}${name ? ` · ${name}` : ""}\n${operationChanges(operation).map(change => `${change.key}: ${printable(operationField(operation, change.key), false)}`).join("\n")}`;
   }).join("\n\n")}`;
 }
 

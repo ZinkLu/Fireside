@@ -1,4 +1,5 @@
 import { isApiError } from "@fireside/api-client";
+import type { JsonObject } from "@fireside/domain";
 import { DocumentEditor } from "@fireside/editor";
 import { Banner, Button, Checkbox, Collapsible, Dialog, Field, Select, Tag, TextArea, TextInput } from "@fireside/ui";
 import { useState } from "react";
@@ -60,6 +61,20 @@ export function AuthoringSources({ citations, worldId, moduleId }: { citations: 
 const proposalTarget = (proposal: AuthoringProposal) => proposal.module_id ? { worldId: "", moduleId: proposal.module_id } : { worldId: proposal.world_id };
 const scopeLabel = (proposal: AuthoringProposal) => proposal.module_id ? "本模组" : "世界";
 
+/** Re-type a generated attributes record: the contract erases its JsonValue schema to unknown. */
+function attributeRecord(value: NonNullable<AuthoringOperation["attributes"]>): JsonObject {
+  // SAFETY: Operation.attributes is server JSON per the generated schema, which erases
+  // the JsonValue contract to unknown; the cast restores it without copying the record.
+  return value as JsonObject;
+}
+
+/** Apply request body; `resolutions` is present only when conflicts were reviewed. */
+interface ApplyProposalBody {
+  operation_indexes: number[];
+  expected_revision: number;
+  resolutions?: AuthoringResolution[];
+}
+
 function ProposalProse({ value }: { value: string }) {
   return <DocumentEditor label="提案正文预览" value={value} onChange={() => undefined} readOnly />;
 }
@@ -92,7 +107,7 @@ function ProposalEditor({ proposal, onClose, onSaved }: { proposal: AuthoringPro
           }} />
       </Field> : null}
       {operation.summary !== null && operation.summary !== undefined && <Field label="公开简介"><TextArea value={operation.summary} onChange={summary => { patch(index, {summary}); }} /></Field>}
-      {operation.attributes ? <fieldset><legend>属性</legend><EntryAttributes attributes={operation.attributes} onChange={attributes => { patch(index, { attributes }); }} disabled={save.isPending} /></fieldset> : null}
+      {operation.attributes ? <fieldset><legend>属性</legend><EntryAttributes attributes={attributeRecord(operation.attributes)} onChange={attributes => { patch(index, { attributes }); }} disabled={save.isPending} /></fieldset> : null}
       {operation.body_markdown !== undefined && operation.body_markdown !== null ? <DocumentEditor label="提案正文" value={operation.body_markdown} onChange={body_markdown => { patch(index, { body_markdown }); }} disabled={save.isPending} /> : null}
       {operation.description !== undefined && operation.description !== null ? <Field label="世界简介"><TextArea value={operation.description} onChange={(description) => { patch(index, { description }); }} rows={4} /></Field> : null}
       {operation.aliases ? <Field label="别名"><TextInput value={operation.aliases.join("、")} onChange={(value) => { patch(index, { aliases: value.split(/[、,，\n]/).map((alias) => alias.trim()).filter(Boolean) }); }} /></Field> : null}
@@ -202,14 +217,16 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
   const names = Object.fromEntries(entries.map((entity) => [entity.id, entity.name] as const));
 
   const apply = useAction(
-    (vars: { operation_indexes: number[]; resolutions?: AuthoringResolution[] }) =>
-      client.POST<AuthoringProposal>(`/authoring/proposals/${initial.id}/apply`, {
-        body: {
-          operation_indexes: vars.operation_indexes,
-          expected_revision: proposal.revision,
-          ...(vars.resolutions?.length ? { resolutions: vars.resolutions } : {}),
-        },
-      }),
+    (vars: { operation_indexes: number[]; resolutions?: AuthoringResolution[] }) => {
+      const body: ApplyProposalBody = {
+        operation_indexes: vars.operation_indexes,
+        expected_revision: proposal.revision,
+      };
+
+      if (vars.resolutions?.length) body.resolutions = vars.resolutions;
+
+      return client.POST<AuthoringProposal>(`/authoring/proposals/${initial.id}/apply`, { body });
+    },
     {
       invalidate: targetChangeKeys(proposalTarget(initial)),
       onSuccess: (saved) => {
