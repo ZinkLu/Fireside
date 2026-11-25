@@ -2003,6 +2003,8 @@ export interface components {
             expected_revision?: number | null;
             /** Operation Indexes */
             operation_indexes?: number[] | null;
+            /** Resolutions */
+            resolutions?: components["schemas"]["OperationResolution"][] | null;
         };
         /** AuthoringMessage */
         AuthoringMessage: {
@@ -3318,6 +3320,7 @@ export interface components {
             before?: components["schemas"]["BeforeState"] | null;
             /** Body Markdown */
             body_markdown?: string | null;
+            conflict?: components["schemas"]["OperationConflict"] | null;
             /** Description */
             description?: string | null;
             /** Doc Type */
@@ -3326,8 +3329,66 @@ export interface components {
             entity_id?: string | null;
             /** File Tree */
             file_tree?: components["schemas"]["TreeNode"][] | null;
+            /** Merge Status */
+            merge_status?: ("clean" | "needs_review") | null;
             /** Name */
             name?: string | null;
+            /** Summary */
+            summary?: string | null;
+        };
+        /**
+         * OperationConflict
+         * @description Three-way conflict details attached when an operation needs author review before applying.
+         */
+        OperationConflict: {
+            base?: components["schemas"]["BeforeState"] | null;
+            /**
+             * Conflicting Fields
+             * @default []
+             */
+            conflicting_fields: string[];
+            /** Current Fingerprint */
+            current_fingerprint?: string | null;
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            ours?: components["schemas"]["BeforeState"] | null;
+            /** Reason */
+            reason: string;
+            theirs?: components["schemas"]["BeforeState"] | null;
+        };
+        /**
+         * OperationResolution
+         * @description Per-operation author decision supplied when retrying apply after conflict review.
+         */
+        OperationResolution: {
+            /** Aliases */
+            aliases?: string[] | null;
+            /** Attributes */
+            attributes?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /** Body Markdown */
+            body_markdown?: string | null;
+            /**
+             * Choice
+             * @enum {string}
+             */
+            choice: "use_proposal" | "keep_current" | "manual";
+            /** Description */
+            description?: string | null;
+            /** Doc Type */
+            doc_type?: string | null;
+            /** Expected Fingerprint */
+            expected_fingerprint?: string | null;
+            /** File Tree */
+            file_tree?: components["schemas"]["TreeNode"][] | null;
+            /** Name */
+            name?: string | null;
+            /** Operation Index */
+            operation_index: number;
             /** Summary */
             summary?: string | null;
         };

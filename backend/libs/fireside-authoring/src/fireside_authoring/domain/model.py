@@ -22,6 +22,8 @@ from pydantic_core import core_schema
 AuthoringMode = Literal["ask", "edit"]
 MessageRole = Literal["user", "assistant"]
 ProposalStatus = Literal["pending", "applied", "rejected"]
+MergeStatus = Literal["clean", "needs_review"]
+ConflictResolutionChoice = Literal["use_proposal", "keep_current", "manual"]
 EXCERPT_TRUNCATED = "\n\n[Excerpt truncated. Continue with read_wiki.]"
 
 
@@ -70,8 +72,40 @@ _SERVER_ONLY_OPERATION_FIELDS = frozenset(
 )
 
 
+class OperationConflict(BaseModel):
+    """Three-way conflict details attached when an operation needs author review before applying."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    reason: str
+    detail: str = ""
+    conflicting_fields: tuple[str, ...] = ()
+    base: BeforeState | None = None
+    ours: BeforeState | None = None
+    theirs: BeforeState | None = None
+    current_fingerprint: str | None = None
+
+
+class OperationResolution(BaseModel):
+    """Per-operation author decision supplied when retrying apply after conflict review."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    operation_index: int = Field(ge=0)
+    choice: ConflictResolutionChoice
+    expected_fingerprint: str | None = None
+    name: str | None = None
+    body_markdown: str | None = None
+    doc_type: str | None = None
+    summary: str | None = None
+    attributes: dict[str, JsonValue] | None = None
+    aliases: tuple[str, ...] | None = None
+    description: str | None = None
+    file_tree: tuple[TreeNode, ...] | None = None
+
+
 class Operation(DraftOperation):
     before: BeforeState | None = None
+    merge_status: MergeStatus | None = None
+    conflict: OperationConflict | None = None
     # Server-only staging metadata persisted in operations_json and omitted from the HTTP contract.
     body_base: str | None = Field(default=None, exclude=True)
     body_update: str | None = Field(default=None, exclude=True)

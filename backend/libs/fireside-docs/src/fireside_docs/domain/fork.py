@@ -1,14 +1,17 @@
-"""Loro document forks for isolated staging edits and incremental update export."""
+"""Loro document forks for isolated staging edits, incremental deltas and 3-way container merge."""
 
 from __future__ import annotations
 
 import secrets
 from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Literal
 
 import loro
 from fireside_kernel.errors import ValidationError
 
 from fireside_docs.domain.collaboration import (
+    ROOT_DOC_KEY,
     apply_update,
     export_snapshot,
     export_updates,
@@ -23,6 +26,21 @@ from fireside_docs.domain.document import (
     document_markdown,
     validate_document,
 )
+
+_INLINE_LIST_NODES = frozenset({"paragraph", "heading", "codeBlock", "wikiReference"})
+
+
+@dataclass(frozen=True, kw_only=True)
+class BodyMergeResult:
+    """Result of three-way CRDT body analysis against a live collaborative document."""
+
+    status: Literal["clean", "conflict"]
+    base_markdown: str
+    ours_markdown: str
+    theirs_markdown: str
+    merged_markdown: str | None = None
+    conflicting_containers: tuple[str, ...] = ()
+    reason: str | None = None
 
 
 def _configure_styles(doc: loro.LoroDoc) -> None:
@@ -52,8 +70,62 @@ def _decode_frontiers(encoded: bytes) -> loro.Frontiers:
 def _frontiers_to_vv(doc: loro.LoroDoc, frontiers: loro.Frontiers) -> loro.VersionVector:
     vv = doc.frontiers_to_vv(frontiers)
     if vv is None:
-        raise ValidationError("Document frontiers are not present in the oplog")
+        raise ValidationError(
+            "Document body baseline is unavailable in stored history. Refresh or regenerate the proposal."
+        )
     return vv
+
+
+def _open_stored_or_fallback(
+    snapshot: bytes = b"",
+    updates: Sequence[bytes] = (),
+    *,
+    markdown_fallback: str | None = None,
+) -> loro.LoroDoc:
+    if snapshot or updates:
+        return open_body(snapshot, updates)
+    live = open_body()
+    if markdown_fallback:
+        live.peer_id = 1
+        write_document(live, document_from_markdown(markdown_fallback))
+    return live
+
+
+def _collect_reachable_containers(doc: loro.LoroDoc) -> tuple[set[str], set[str]]:
+    """Return (all_reachable_container_ids, inline_textblock_children_list_ids) under the root doc map."""
+    reachable: set[str] = set()
+    inline_lists: set[str] = set()
+
+    def walk_map(node_map: loro.LoroMap) -> None:
+        reachable.add(str(node_map.id))
+        node_name_entry = node_map.get("nodeName")
+        node_name = node_name_entry.value if isinstance(node_name_entry, loro.ValueOrContainer.Value) else None
+
+        attrs_entry = node_map.get("attributes")
+        if isinstance(attrs_entry, loro.ValueOrContainer.Container) and isinstance(attrs_entry.container, loro.LoroMap):
+            reachable.add(str(attrs_entry.container.id))
+
+        children_entry = node_map.get("children")
+        if isinstance(children_entry, loro.ValueOrContainer.Container) and isinstance(
+            children_entry.container, loro.LoroList
+        ):
+            children_list = children_entry.container
+            list_id = str(children_list.id)
+            reachable.add(list_id)
+            if isinstance(node_name, str) and node_name in _INLINE_LIST_NODES:
+                inline_lists.add(list_id)
+            for idx in range(len(children_list)):
+                item = children_list.get(idx)
+                if not isinstance(item, loro.ValueOrContainer.Container):
+                    continue
+                child = item.container
+                if isinstance(child, loro.LoroText):
+                    reachable.add(str(child.id))
+                elif isinstance(child, loro.LoroMap):
+                    walk_map(child)
+
+    walk_map(doc.get_map(ROOT_DOC_KEY))
+    return reachable, inline_lists
 
 
 class DocumentFork:
@@ -85,13 +157,7 @@ class DocumentFork:
         markdown_fallback: str | None = None,
     ) -> DocumentFork:
         """Fork a live document at its current oplog frontiers."""
-        if snapshot or updates:
-            live = open_body(snapshot, updates)
-        else:
-            live = open_body()
-            if markdown_fallback:
-                live.peer_id = 1
-                write_document(live, document_from_markdown(markdown_fallback))
+        live = _open_stored_or_fallback(snapshot, updates, markdown_fallback=markdown_fallback)
         frontiers = live.oplog_frontiers
         base_bytes = frontiers.encode()
         base_vv = _frontiers_to_vv(live, frontiers)
@@ -117,9 +183,10 @@ class DocumentFork:
         *,
         origin: str = "authoring:edit",
         message: str = "author proposal edit",
+        markdown_fallback: str | None = None,
     ) -> bytes:
         """Re-fork at saved base frontiers, sync the revised AST and export the Loro delta."""
-        live = open_body(snapshot, updates)
+        live = _open_stored_or_fallback(snapshot, updates, markdown_fallback=markdown_fallback)
         frontiers = _decode_frontiers(base_frontiers)
         base_vv = _frontiers_to_vv(live, frontiers)
         fork = live.fork_at(frontiers)
@@ -171,6 +238,152 @@ def changed_containers_since(snapshot: bytes, updates: Sequence[bytes], base_fro
     return frozenset(str(cid) for cid, _ in doc.diff(base, head).get_diff())
 
 
+def _list_diff_positions(diff: loro.Diff.List) -> tuple[set[int], set[int]]:
+    """Return (deleted_base_indices, insert_base_slots) for one LoroList diff."""
+    pos = 0
+    deleted: set[int] = set()
+    inserts: set[int] = set()
+    for item in diff.diff:
+        if isinstance(item, loro.ListDiffItem.Retain):
+            pos += item.retain
+        elif isinstance(item, loro.ListDiffItem.Delete):
+            deleted.update(range(pos, pos + item.delete))
+            pos += item.delete
+        elif isinstance(item, loro.ListDiffItem.Insert):
+            inserts.add(pos)
+    return deleted, inserts
+
+
+def _overlapping_list_conflicts(
+    ai_diff: Sequence[tuple[loro.ContainerID, loro.Diff]],
+    human_diff: Sequence[tuple[loro.ContainerID, loro.Diff]],
+) -> list[str]:
+    """Detect concurrent block replacements or overlapping delete/insert edits on the same LoroList."""
+    ai_lists = {str(cid): d for cid, d in ai_diff if isinstance(d, loro.Diff.List)}
+    human_lists = {str(cid): d for cid, d in human_diff if isinstance(d, loro.Diff.List)}
+    conflicts: list[str] = []
+    for cid in sorted(ai_lists.keys() & human_lists.keys()):
+        ai_del, ai_ins = _list_diff_positions(ai_lists[cid])
+        h_del, h_ins = _list_diff_positions(human_lists[cid])
+        if (ai_del & h_del) and (ai_ins or h_ins):
+            conflicts.append(cid)
+        elif (ai_del & h_ins) or (h_del & ai_ins):
+            conflicts.append(cid)
+    return conflicts
+
+
+def analyze_body_merge(
+    snapshot: bytes,
+    updates: Sequence[bytes],
+    base_frontiers: bytes,
+    delta: bytes,
+    *,
+    catalog: LinkCatalog | None = None,
+    markdown_fallback: str | None = None,
+) -> BodyMergeResult:
+    """Detect container-level conflicts between a live document and a staged Loro delta since base_frontiers."""
+    live = _open_stored_or_fallback(snapshot, updates, markdown_fallback=markdown_fallback)
+    theirs_md = document_markdown(read_document(live), catalog=catalog)
+    try:
+        base_f = _decode_frontiers(base_frontiers)
+    except ValidationError:
+        return BodyMergeResult(
+            status="conflict",
+            base_markdown=markdown_fallback or "",
+            ours_markdown="",
+            theirs_markdown=theirs_md,
+            reason="missing_baseline",
+        )
+    if live.frontiers_to_vv(base_f) is None:
+        return BodyMergeResult(
+            status="conflict",
+            base_markdown=markdown_fallback or "",
+            ours_markdown="",
+            theirs_markdown=theirs_md,
+            reason="missing_baseline",
+        )
+
+    base_doc = live.fork_at(base_f)
+    _configure_styles(base_doc)
+    base_md = document_markdown(read_document(base_doc), catalog=catalog)
+
+    ours_doc = live.fork_at(base_f)
+    _configure_styles(ours_doc)
+    if delta:
+        apply_update(ours_doc, delta)
+    ours_md = document_markdown(read_document(ours_doc), catalog=catalog)
+
+    ai_diff = ours_doc.diff(base_f, ours_doc.oplog_frontiers).get_diff()
+    human_diff = live.diff(base_f, live.oplog_frontiers).get_diff()
+    if not human_diff:
+        return BodyMergeResult(
+            status="clean",
+            base_markdown=base_md,
+            ours_markdown=ours_md,
+            theirs_markdown=theirs_md,
+            merged_markdown=ours_md,
+        )
+    if not ai_diff:
+        return BodyMergeResult(
+            status="clean",
+            base_markdown=base_md,
+            ours_markdown=ours_md,
+            theirs_markdown=theirs_md,
+            merged_markdown=theirs_md,
+        )
+
+    base_reachable, base_inline_lists = _collect_reachable_containers(base_doc)
+    ours_reachable, _ = _collect_reachable_containers(ours_doc)
+    live_reachable, _ = _collect_reachable_containers(live)
+
+    def sensitive_ids(diff_items: Sequence[tuple[loro.ContainerID, loro.Diff]]) -> set[str]:
+        return {
+            str(cid)
+            for cid, d in diff_items
+            if isinstance(d, (loro.Diff.Text, loro.Diff.Map))
+            or (isinstance(d, loro.Diff.List) and str(cid) in base_inline_lists)
+        }
+
+    overlap = sorted(sensitive_ids(ai_diff) & sensitive_ids(human_diff))
+    list_overlap = _overlapping_list_conflicts(ai_diff, human_diff)
+    ai_base_touched = {str(cid) for cid, _ in ai_diff if str(cid) in base_reachable}
+    human_base_touched = {str(cid) for cid, _ in human_diff if str(cid) in base_reachable}
+    deleted_by_ai = sorted(cid for cid in human_base_touched if cid not in ours_reachable)
+    deleted_by_human = sorted(cid for cid in ai_base_touched if cid not in live_reachable)
+    conflicting = tuple(dict.fromkeys((*overlap, *list_overlap, *deleted_by_ai, *deleted_by_human)))
+    if conflicting:
+        return BodyMergeResult(
+            status="conflict",
+            base_markdown=base_md,
+            ours_markdown=ours_md,
+            theirs_markdown=theirs_md,
+            conflicting_containers=conflicting,
+            reason="overlapping_container" if (overlap or list_overlap) else "deleted_container",
+        )
+
+    merged_doc = open_body(export_snapshot(live))
+    if delta:
+        apply_update(merged_doc, delta)
+    try:
+        merged_tree = read_document(merged_doc)
+    except ValidationError:
+        return BodyMergeResult(
+            status="conflict",
+            base_markdown=base_md,
+            ours_markdown=ours_md,
+            theirs_markdown=theirs_md,
+            reason="invalid_merged_structure",
+        )
+    merged_md = document_markdown(merged_tree, catalog=catalog)
+    return BodyMergeResult(
+        status="clean",
+        base_markdown=base_md,
+        ours_markdown=ours_md,
+        theirs_markdown=theirs_md,
+        merged_markdown=merged_md,
+    )
+
+
 def import_update_and_project(
     snapshot: bytes, updates: Sequence[bytes], delta: bytes, *, catalog: LinkCatalog | None = None
 ) -> str:
@@ -180,4 +393,10 @@ def import_update_and_project(
     return document_markdown(read_document(doc), catalog=catalog)
 
 
-__all__ = ["DocumentFork", "changed_containers_since", "import_update_and_project"]
+__all__ = [
+    "BodyMergeResult",
+    "DocumentFork",
+    "analyze_body_merge",
+    "changed_containers_since",
+    "import_update_and_project",
+]

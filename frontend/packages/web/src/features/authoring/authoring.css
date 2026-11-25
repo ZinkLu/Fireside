@@ -31,6 +31,22 @@ small.authoring-hint { display: block; }
 .authoring-diff-after { background: var(--success-soft); border-left-color: var(--success-line); }
 .authoring-diff small { font-size: 12px; color: var(--text-2); }
 .authoring-diff p { margin: 4px 0 0; font-size: 14px; line-height: 1.8; }
+.authoring-conflict-review { display: grid; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--warning-line, var(--line-strong)); border-radius: var(--radius-md); background: var(--bg-panel); }
+.authoring-conflict-header { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.authoring-conflict-reason { font-size: 13px; color: var(--text-2); }
+.authoring-conflict-field { display: grid; gap: var(--space-2); }
+.authoring-conflict-field-label { font-size: 13px; font-weight: 500; color: var(--text-2); }
+.authoring-conflict-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-2); }
+.authoring-proposal.is-compact .authoring-conflict-grid { grid-template-columns: 1fr; }
+.authoring-conflict-pane { padding: 9px var(--space-3); border: 1px solid var(--line); border-left-width: 3px; border-radius: var(--radius-sm); background: var(--bg-raised); min-width: 0; }
+.authoring-conflict-pane.is-base { border-left-color: var(--line-strong); }
+.authoring-conflict-pane.is-ours { background: var(--success-soft); border-left-color: var(--success-line); }
+.authoring-conflict-pane.is-theirs { background: var(--accent-soft); border-left-color: var(--accent-line); }
+.authoring-conflict-pane small { display: block; font-size: 12px; font-weight: 500; color: var(--text-2); margin-bottom: 4px; }
+.authoring-conflict-pane p { margin: 0; font-size: 14px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+.authoring-conflict-choices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.authoring-conflict-manual { display: grid; gap: var(--space-3); padding-top: var(--space-2); border-top: 1px solid var(--line); }
+.authoring-conflict-presets { margin: 0; }
 .authoring-sources { padding-left: var(--space-5); display: grid; gap: var(--space-3); font-size: 14px; }
 .authoring-sources blockquote { margin: 6px 0; color: var(--text-2); border-left: 1px solid var(--line); padding-left: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 

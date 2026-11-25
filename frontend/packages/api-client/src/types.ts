@@ -86,6 +86,8 @@ export type AuthoringTarget = Schemas["AuthoringTarget"];
 export type Citation = Schemas["Citation"];
 export type Proposal = Schemas["Proposal"];
 export type ProposalOperation = Schemas["Operation"];
+export type ProposalConflict = Schemas["OperationConflict"];
+export type ProposalResolution = Schemas["OperationResolution"];
 export type ProposalBefore = Schemas["BeforeState"];
 export type AuthoringCapabilities = Schemas["Capabilities"];
 

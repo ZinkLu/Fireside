@@ -9,6 +9,7 @@ from fireside_authoring.web_config import WebSearchConfig
 
 class AuthoringConfig(BaseModel):
     context_strategy: Literal["static", "progressive"] = "static"
+    apply_strategy: Literal["strict", "merge"] = "strict"
     tool_page_chars: int = Field(default=6000, ge=500, le=6000)
     tool_output_chars: int = Field(default=180000, ge=1000, le=180000)
     max_context_chars: int = Field(default=60000, ge=4000, le=200000)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from fireside_docs.domain.collaboration import (
     apply_update,
     export_snapshot,
@@ -12,9 +13,11 @@ from fireside_docs.domain.collaboration import (
 from fireside_docs.domain.document import document_from_markdown
 from fireside_docs.domain.fork import (
     DocumentFork,
+    analyze_body_merge,
     changed_containers_since,
     import_update_and_project,
 )
+from fireside_kernel.errors import ValidationError
 
 BASE_DOC = "# Sage\n\nPara A about old maps.\n\nPara B about sealed scrolls.\n\nPara C about quiet towers."
 
@@ -197,3 +200,132 @@ def test_merge_scenario_6_disjoint_paragraph_edits_have_no_text_container_overla
     human_containers = changed_containers_since(human_snap, (), base_frontiers)
     assert ai_containers and human_containers
     assert not (ai_containers & human_containers)
+
+
+# ---------------------------------------------------------------------------
+# B2 analyze_body_merge & empty stored body fallback (PR #14 review item 2)
+# ---------------------------------------------------------------------------
+
+
+def test_analyze_body_merge_disjoint_paragraphs_and_insertions_merge_cleanly():
+    snap = _seed_snapshot()
+    fork = DocumentFork.from_stored(snap)
+    base_f = fork.base_frontiers
+    fork.commit_tree(
+        document_from_markdown(BASE_DOC.replace("old maps", "star charts")),
+        origin="authoring:m1",
+    )
+    ai_delta = fork.export_delta()
+
+    live = open_body(snap)
+    live.peer_id = 42
+    write_document(live, document_from_markdown(BASE_DOC.replace("quiet towers", "stone towers")))
+    result = analyze_body_merge(export_snapshot(live), (), base_f, ai_delta)
+    assert result.status == "clean"
+    assert result.merged_markdown is not None
+    assert "star charts" in result.merged_markdown and "stone towers" in result.merged_markdown
+
+    # Disjoint block insertions (AI inserts between A and B, human appends at end).
+    fork2 = DocumentFork.from_stored(snap)
+    fork2.commit_tree(
+        document_from_markdown(BASE_DOC.replace("Para B", "New para N.\n\nPara B")),
+        origin="authoring:m2",
+    )
+    live2 = open_body(snap)
+    live2.peer_id = 42
+    write_document(live2, document_from_markdown(BASE_DOC + "\n\nHuman appendix."))
+    result2 = analyze_body_merge(export_snapshot(live2), (), fork2.base_frontiers, fork2.export_delta())
+    assert result2.status == "clean"
+    assert result2.merged_markdown is not None
+    assert "New para N." in result2.merged_markdown and "Human appendix." in result2.merged_markdown
+
+
+def test_analyze_body_merge_same_text_and_same_map_containers_conflict_without_interleaving():
+    snap = _seed_snapshot()
+
+    # Same LoroText container edited on both sides.
+    fork_text = DocumentFork.from_stored(snap)
+    fork_text.commit_tree(
+        document_from_markdown(BASE_DOC.replace("sealed scrolls", "forbidden scrolls")),
+        origin="authoring:c1",
+    )
+    live_text = open_body(snap)
+    live_text.peer_id = 42
+    write_document(live_text, document_from_markdown(BASE_DOC.replace("sealed scrolls", "dusty scrolls")))
+    res_text = analyze_body_merge(export_snapshot(live_text), (), fork_text.base_frontiers, fork_text.export_delta())
+    assert res_text.status == "conflict"
+    assert res_text.reason == "overlapping_container"
+    assert res_text.merged_markdown is None
+    assert res_text.conflicting_containers
+    assert "sealed scrolls" in res_text.base_markdown
+    assert "forbidden scrolls" in res_text.ours_markdown
+    assert "dusty scrolls" in res_text.theirs_markdown
+
+    # Same LoroMap container modified on both sides (heading level attribute).
+    fork_map = DocumentFork.from_stored(snap)
+    fork_map.commit_tree(document_from_markdown(BASE_DOC.replace("# Sage", "## Sage")), origin="authoring:c2")
+    live_map = open_body(snap)
+    live_map.peer_id = 42
+    write_document(live_map, document_from_markdown(BASE_DOC.replace("# Sage", "### Sage")))
+    res_map = analyze_body_merge(export_snapshot(live_map), (), fork_map.base_frontiers, fork_map.export_delta())
+    assert res_map.status == "conflict"
+    assert res_map.reason == "overlapping_container"
+    assert res_map.ours_markdown.startswith("## Sage")
+    assert res_map.theirs_markdown.startswith("### Sage")
+
+
+def test_analyze_body_merge_delete_vs_edit_and_edit_vs_delete_detect_conflict():
+    snap = _seed_snapshot()
+
+    # AI deletes Para B while human edits Para B.
+    fork_del = DocumentFork.from_stored(snap)
+    fork_del.commit_tree(
+        document_from_markdown(BASE_DOC.replace("\n\nPara B about sealed scrolls.", "")),
+        origin="authoring:d1",
+    )
+    live_edit = open_body(snap)
+    live_edit.peer_id = 42
+    write_document(live_edit, document_from_markdown(BASE_DOC.replace("sealed scrolls", "dusty scrolls")))
+    res1 = analyze_body_merge(export_snapshot(live_edit), (), fork_del.base_frontiers, fork_del.export_delta())
+    assert res1.status == "conflict"
+    assert res1.reason == "deleted_container"
+
+    # Human deletes Para B while AI edits Para B.
+    fork_edit = DocumentFork.from_stored(snap)
+    fork_edit.commit_tree(
+        document_from_markdown(BASE_DOC.replace("sealed scrolls", "forbidden scrolls")),
+        origin="authoring:d2",
+    )
+    live_del = open_body(snap)
+    live_del.peer_id = 42
+    write_document(live_del, document_from_markdown(BASE_DOC.replace("\n\nPara B about sealed scrolls.", "")))
+    res2 = analyze_body_merge(export_snapshot(live_del), (), fork_edit.base_frontiers, fork_edit.export_delta())
+    assert res2.status == "conflict"
+    assert res2.reason == "deleted_container"
+
+
+def test_from_base_and_replace_supports_empty_stored_body_fallback_and_actionable_missing_frontiers():
+    fork = DocumentFork.from_stored(b"", (), markdown_fallback=BASE_DOC)
+    revised_md = BASE_DOC.replace("old maps", "new charts")
+    recomputed = DocumentFork.from_base_and_replace(
+        b"",
+        (),
+        fork.base_frontiers,
+        document_from_markdown(revised_md),
+        markdown_fallback=BASE_DOC,
+    )
+    # Applying the recomputed delta onto a peer-1 baseline snapshot produces the exact revised Markdown.
+    assert import_update_and_project(_seed_snapshot(BASE_DOC), (), recomputed) == revised_md
+
+    # Frontiers from an unrelated document history produce an actionable error rather than a raw oplog error.
+    foreign = open_body()
+    foreign.peer_id = 999
+    write_document(foreign, document_from_markdown("Unrelated history."))
+    foreign_frontiers = foreign.oplog_frontiers.encode()
+    with pytest.raises(ValidationError, match="baseline.*regenerate"):
+        DocumentFork.from_base_and_replace(
+            _seed_snapshot(BASE_DOC),
+            (),
+            foreign_frontiers,
+            document_from_markdown(revised_md),
+        )

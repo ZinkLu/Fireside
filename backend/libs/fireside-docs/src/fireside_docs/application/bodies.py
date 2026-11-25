@@ -61,10 +61,33 @@ class DocumentBodyService(BaseService):
             raise NotFound("document", entity_id)
         return read_document(open_body(stored.snapshot, stored.updates))
 
-    async def apply(self, entity_id: EntityId, update: bytes, *, catalog: LinkCatalog | None = None) -> BodyEdit:
+    async def apply(
+        self,
+        entity_id: EntityId,
+        update: bytes,
+        *,
+        catalog: LinkCatalog | None = None,
+        markdown_fallback: str | None = None,
+    ) -> BodyEdit:
         stored = await self.document_bodies.load_body(entity_id)
         if stored is None:
             raise NotFound("document", entity_id)
+        if not stored.snapshot and not stored.updates:
+            doc = open_body()
+            if markdown_fallback:
+                doc.peer_id = 1
+                write_document(doc, document_from_markdown(markdown_fallback))
+            previous = document_markdown(read_document(doc), catalog=catalog) if catalog else project(doc)
+            apply_update(doc, update)
+            markdown = document_markdown(read_document(doc), catalog=catalog) if catalog else project(doc)
+            full_snapshot = export_snapshot(doc)
+            await self.document_bodies.save_snapshot(entity_id, full_snapshot, markdown)
+            self.events.collect(BodyChanged(entity_id=entity_id, update=full_snapshot))
+            return BodyEdit(
+                previous=previous,
+                markdown=markdown,
+                added_targets=frozenset(targets(markdown)) - frozenset(targets(previous)),
+            )
         doc = open_body(stored.snapshot, stored.updates)
         previous = document_markdown(read_document(doc), catalog=catalog) if catalog else project(doc)
         apply_update(doc, update)

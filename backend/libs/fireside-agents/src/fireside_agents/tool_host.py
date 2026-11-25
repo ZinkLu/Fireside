@@ -112,19 +112,19 @@ class ToolHost:
         if deps.output_budget and deps.output_budget.page_limit < 400:
             return self._reply(ENOUGH, ToolCallRecord(name=name, args=dict(arguments), error="limit"))
         tool = self._by_name.get(name)
-        if tool is None:  # 2
+        if (tool is None or not tool.terminal) and len(deps.tool_calls) >= deps.max_tool_calls:  # 2
+            logger.info("tool %s skipped: per-turn limit %d reached", name, deps.max_tool_calls)
+            return self._reply(ENOUGH, ToolCallRecord(name=name, args=dict(arguments), error="limit"))
+        if tool is None:  # 3
             text = f"Unknown tool: {name}"
             logger.warning("tool host: unknown tool %s seat=%s", name, deps.ctx.seat_id)
             return self._reply(text, ToolCallRecord(name=name, args=dict(arguments), error=text), is_error=True)
-        try:  # 3
+        try:  # 4
             validated = self._validators[name].model_validate(dict(arguments)).model_dump()
         except PydanticValidationError as exc:
             text = _invalid_arguments(name, exc)
             logger.info("tool %s rejected bad arguments seat=%s: %s", name, deps.ctx.seat_id, text)
             return self._reply(text, ToolCallRecord(name=name, args=dict(arguments), error=text), is_error=True)
-        if not tool.terminal and len(deps.tool_calls) >= deps.max_tool_calls:  # 4
-            logger.info("tool %s skipped: per-turn limit %d reached", name, deps.max_tool_calls)
-            return self._reply(ENOUGH, ToolCallRecord(name=name, args=validated, error="limit"))
         if tool.status is not None and self.on_status is not None:  # 5
             self.on_status(tool.status)
         t0 = time.monotonic()  # 6
