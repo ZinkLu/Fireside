@@ -1,11 +1,11 @@
 import { isApiError } from "@fireside/api-client";
 import { lazy, Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createBrowserRouter, Outlet, RouterProvider, ScrollRestoration } from "react-router";
+import { createBrowserRouter, Navigate, Outlet, RouterProvider, ScrollRestoration } from "react-router";
 import { HomePage } from "../pages/HomePage";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { ClientProvider } from "../shared/api/ClientProvider";
-import { DOCUMENT_WORKSPACE_ROUTE_ID, WIDE_WINDOW_HANDLE } from "../shared/modules";
+import { DOCUMENT_WORKSPACE_ROUTE_ID, VIEWPORT_FIT_HANDLE, WIDE_WINDOW_HANDLE } from "../shared/modules";
 import { NoticeProvider } from "../shared/ui/NoticeProvider";
 import { ConfirmationProvider } from "../shared/ui/ConfirmationProvider";
 import { AppShell } from "./AppShell";
@@ -17,7 +17,6 @@ const ModulesPage = lazy(() => import("../pages/ModulesPage").then((m) => ({ def
 const ModulePage = lazy(() => import("../pages/ModulePage").then((m) => ({ default: m.ModulePage })));
 const RulesPage = lazy(() => import("../pages/RulesPage").then((m) => ({ default: m.RulesPage })));
 const RulePage = lazy(() => import("../pages/RulePage").then((m) => ({ default: m.RulePage })));
-const PlayPage = lazy(() => import("../pages/PlayPage").then((m) => ({ default: m.PlayPage })));
 const LobbyPage = lazy(() => import("../pages/LobbyPage").then((m) => ({ default: m.LobbyPage })));
 const TablePage = lazy(() => import("../pages/TablePage").then((m) => ({ default: m.TablePage })));
 const JoinPage = lazy(() => import("../pages/JoinPage").then((m) => ({ default: m.JoinPage })));
@@ -50,8 +49,8 @@ const router = createBrowserRouter([{ element: <><ScrollRestoration /><Outlet />
           { path: "/rules/:system", element: <RulePage /> },
         ],
       },
-      { path: "/play", element: <PlayPage /> },
-      { path: "/play/new/:versionId", element: <LobbyPage /> },
+      { path: "/play", element: <Navigate replace to="/" /> },
+      { path: "/play/new/:versionId", element: <LobbyPage />, handle: VIEWPORT_FIT_HANDLE },
       { path: "/settings", element: <GlobalSettingsPage /> },
       { path: "*", element: <NotFoundPage /> },
     ],

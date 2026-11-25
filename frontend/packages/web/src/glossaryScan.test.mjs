@@ -45,6 +45,7 @@ function* chunks(file, source) {
 const scanRoots = [
   join(repoRoot, "frontend", "packages", "web", "src"),
   join(repoRoot, "frontend", "packages", "ui", "src"),
+  join(repoRoot, "frontend", "packages", "editor", "src"),
   join(repoRoot, "frontend", "packages", "domain", "src"),
   join(repoRoot, "frontend", "packages", "design", "src"),
 ];

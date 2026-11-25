@@ -1,5 +1,6 @@
 import type { DocumentDirectoryEntry, Entity, LibraryEntry, Module, RuleDocumentSchema, TreeNode } from "@fireside/api-client";
-import { Banner, Button, Dialog, type DocumentMention, type MenuItem } from "@fireside/ui";
+import type { DocumentMention } from "@fireside/editor";
+import { Banner, Button, Dialog, type MenuItem } from "@fireside/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";

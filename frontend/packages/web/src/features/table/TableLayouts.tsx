@@ -1,7 +1,7 @@
 import type { GameDetail, GameDraft, GameEvent, SeatDetail } from "@fireside/api-client";
 import { paceLabels, seatNameOf } from "@fireside/domain";
 import type { ModuleThemeSpec } from "@fireside/theme";
-import { Button, Drawer, Tabs, TextInput, useFollowLatest } from "@fireside/ui";
+import { Button, Drawer, PanelSection, Tabs, TextInput, useFollowLatest } from "@fireside/ui";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router";
@@ -92,14 +92,19 @@ function Feed({ ctx, scroller }: { ctx: TableCtx; scroller: RefObject<HTMLElemen
 
 function SceneInfo({ ctx }: { ctx: TableCtx }) {
   const { game } = ctx;
-  return <>
-    <div className="fs-col__section"><div className="fs-scene">
-      <p className="fs-scene__eyebrow">{statusText(game)}</p>
-      <h2 className="fs-scene__title">{game.scene_title}</h2>
-      {game.scene_time ? <p className="fs-scene__meta">{game.scene_time}</p> : null}
-    </div></div>
-    <div className="fs-col__section"><h3 className="fs-col__title">在场</h3><CastList game={game} thinking={ctx.thinking} /></div>
-  </>;
+  const visibleSeats = game.seats.filter((seat) => seat.scene_group !== null || seat.role === "gm" || game.gm);
+  return (
+    <div className="fs-col__pad table-panel-stack">
+      <div className="fs-scene">
+        <p className="fs-scene__eyebrow">{statusText(game)}</p>
+        <h2 className="fs-scene__title">{game.scene_title}</h2>
+        {game.scene_time ? <p className="fs-scene__meta">{game.scene_time}</p> : null}
+      </div>
+      <PanelSection title="在场" meta={visibleSeats.length}>
+        <CastList game={game} thinking={ctx.thinking} />
+      </PanelSection>
+    </div>
+  );
 }
 
 /** An individual scene, transcript or reference page. */
@@ -111,8 +116,8 @@ function AsideBody({ ctx, page }: { ctx: TableCtx; page: AsideKey }) {
 /** Invited guests stay at their table. Owners may return to the library. */
 function BackLink({ ctx, large = false }: { ctx: TableCtx; large?: boolean }) {
   if (ctx.isGuest) return <span className="fs-topbar__brand" aria-hidden="true"><Icon name="flame" size={20} /></span>;
-  const label = `返回${APP_MODULES.play.label}`;
-  return <Link className={`fs-btn fs-btn--ghost fs-btn--icon${large ? " fs-btn--lg" : ""}`} to={APP_MODULES.play.to} aria-label={label} title={label}><Icon name="back" size={20} /></Link>;
+  const label = `返回${APP_MODULES.home.label}`;
+  return <Link className={`fs-btn fs-btn--ghost fs-btn--icon${large ? " fs-btn--lg" : ""}`} to={APP_MODULES.home.to} aria-label={label} title={label}><Icon name="back" size={20} /></Link>;
 }
 
 function ConnectionBadge({ ctx }: { ctx: TableCtx }) {

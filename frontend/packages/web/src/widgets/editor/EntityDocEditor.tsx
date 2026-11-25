@@ -1,7 +1,8 @@
 import { documentLabel } from "../../shared/i18n/documentLabels";
 import type { Entity, RuleDocumentSchema, DocProperty } from "@fireside/api-client";
 import { exportEntryMarkdown, seatInitial } from "@fireside/domain";
-import { Banner, Button, Dialog, DocumentEditor, Icon, Menu, TextInput, loroToMarkdown, type DocumentMention, type ResolvedDocumentMention } from "@fireside/ui";
+import { DocumentEditor, loroToMarkdown, type DocumentMention, type ResolvedDocumentMention } from "@fireside/editor";
+import { Banner, Button, Dialog, Icon, Menu, TextInput } from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useMemo, useRef, useState } from "react";
 import { findDocTypeSchema, formatAttrValue, toIconName, type SeatOption } from "../../entities/wiki/editorTypes";

@@ -1,42 +1,79 @@
 // glossary-exception: Seat assignments include model configuration.
 import type { GameDetail, Lobby as LobbyData, LobbySeat, SeatOccupant } from "@fireside/api-client";
-import { chooseOccupant, defaultSeatChoices, occupantLabels, seatPlans, seatRoleLabels, type SeatChoice } from "@fireside/domain";
-import { Banner, Button, MotionCard, MotionReveal, Segmented, SurfaceTray, Tag, TextInput, ThemeScope } from "@fireside/ui";
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { chooseOccupant, defaultSeatChoices, seatInitial, seatPlans, seatRoleLabels, type SeatChoice } from "@fireside/domain";
+import {
+  Banner,
+  Button,
+  CharacterSelect,
+  CharacterSelectHeader,
+  CharacterSelectStage,
+  CharacterSpotlight,
+  Dialog,
+  Drawer,
+  Field,
+  Icon,
+  LaunchBar,
+  LineupDivider,
+  LineupPip,
+  PanelSection,
+  SeatCard,
+  SeatList,
+  Segmented,
+  Tag,
+  TextInput,
+  ThemeScope,
+} from "@fireside/ui";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useLobby } from "../entities/play";
+import { ModelInput } from "../features/ModelInput";
+import { SeatAvatar } from "../features/table/CastList";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
+import { useMediaUrl } from "../shared/api/useMediaUrl";
 import { errorText } from "../shared/i18n/errors";
 import { APP_MODULES } from "../shared/modules";
 import { useModuleTheme } from "../shared/moduleTheme";
-import { Icon } from "../shared/ui/Icon";
 import { QueryState } from "../shared/ui/QueryState";
-import { SeatAvatar } from "../features/table/CastList";
 import "../shared/play.css";
 
-const OCCUPANTS: readonly SeatOccupant[] = ["ai", "me", "open"];
-const GM_OCCUPANTS: readonly SeatOccupant[] = ["ai", "me"];
-const occupantOptions = (values: readonly SeatOccupant[]) => values.map((value) => ({ value, label: occupantLabels[value], you: value === "me" }));
-
-/** Show the character, goal, controller and invitation status for each seat. */
-function SeatCard({ no, name, label, summary, model, onModel, avatarRef, role, occupant, values, onChange }: {
-  no: number; name: string; label: string; summary?: string; model: string; onModel: (value: string) => void; avatarRef: string | null; role: LobbySeat["role"];
-  occupant: SeatOccupant; values: readonly SeatOccupant[]; onChange: (occupant: SeatOccupant) => void;
-}) {
-  const about = [label, summary].filter(Boolean).join(" · ");
-  return <li className={`fs-seatcard fs-motion-card${occupant === "me" ? " is-you is-ember" : ""}`} style={no ? { "--seat": `var(--seat-${String(no)})` } as CSSProperties : undefined}>
-    <SeatAvatar seat={{ name, avatar_ref: avatarRef, role }} size="lg" />
-    <div className="fs-seatcard__who"><b>{name}{occupant === "me" ? <Tag tone="you">你</Tag> : null}</b>{about ? <small>{about}</small> : null}</div>
-    {occupant === "ai" && <TextInput aria-label={`${name}的模型`} value={model} onChange={onModel} placeholder="默认模型" />}
-    <Segmented aria-label={`${name}由谁来`} value={occupant} options={occupantOptions(values)} onChange={onChange} />
-    {occupant === "open" ? <div className="fs-seatcard__state"><span className="fs-status is-wait"><i />开局后在「座位」里发邀请链接</span></div> : null}
-  </li>;
+interface SeatEntry {
+  key: string;
+  entityId: string | null;
+  no: number;
+  name: string;
+  role: LobbySeat["role"];
+  roleLabel: string;
+  summary: string;
+  avatarRef: string | null;
+  seatColor?: string;
 }
 
-function Check({ tone = "ok", children }: { tone?: "ok" | "warn" | "block"; children: ReactNode }) {
-  return <li className={tone === "ok" ? undefined : `is-${tone}`}><Icon name={tone === "ok" ? "check" : "alert"} size={16} /><span>{children}</span></li>;
+const PLAYER_OPTIONS: { value: SeatOccupant; label: string; you?: boolean }[] = [
+  { value: "ai", label: "AI 扮演" },
+  { value: "me", label: "由我扮演", you: true },
+  { value: "open", label: "留给朋友" },
+];
+
+const GM_OPTIONS: { value: SeatOccupant; label: string; you?: boolean }[] = [
+  { value: "ai", label: "AI 主持" },
+  { value: "me", label: "由我担任", you: true },
+];
+
+function seatToken(no: number): string | undefined {
+  return no > 0 ? `var(--seat-${String(((no - 1) % 8) + 1)})` : undefined;
+}
+
+function roleBadgeText(entry: SeatEntry): string {
+  return entry.role === "gm" ? "GM" : "可选角色";
+}
+
+function isInteractiveShortcutBlocked(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable) return true;
+  return Boolean(target.closest('[role="radiogroup"]'));
 }
 
 function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
@@ -46,77 +83,327 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
   const [title, setTitle] = useState(moduleTitle);
   const [choices, setChoices] = useState<SeatChoice[]>(() => defaultSeatChoices(seats));
   const [models, setModels] = useState<Partial<Record<string, string>>>({});
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [premiseOpen, setPremiseOpen] = useState(false);
+  const [bloomTarget, setBloomTarget] = useState<string | null>(null);
   const [clientKey] = useState(() => crypto.randomUUID());
-  const start = useAction(() => client.POST<GameDetail>(`/module-versions/${versionId}/games`, { body: { title: title.trim(), client_key: clientKey, seats: seatPlans(choices).map(s => ({...s, model_id:s.occupant === "ai" ? models[s.entity_id ?? "gm"]?.trim() ?? null : null})) } }), {
-    invalidate: [qk.playLibrary()], onSuccess: (game) => { void nav(`/play/${game.id}`); }, onError: () => true,
+
+  const { gmEntry, playerEntries, pickEntries, allEntries } = useMemo(() => {
+    const players = seats.filter((seat) => seat.role === "player");
+    const npcs = seats.filter((seat) => seat.role === "npc");
+    const gm: SeatEntry = {
+      key: "gm",
+      entityId: null,
+      no: 0,
+      name: "GM",
+      role: "gm",
+      roleLabel: "讲述与裁定",
+      summary: "讲述故事流转，演绎各方人物并裁定检定。",
+      avatarRef: null,
+    };
+    const playable: SeatEntry[] = players.map((seat, index) => ({
+      key: seat.entity_id,
+      entityId: seat.entity_id,
+      no: index + 1,
+      name: seat.name,
+      role: seat.role,
+      roleLabel: seatRoleLabels[seat.role],
+      summary: seat.summary,
+      avatarRef: seat.avatar_ref,
+      seatColor: seatToken(index + 1),
+    }));
+    const npcList: SeatEntry[] = npcs.map((seat, index) => ({
+      key: seat.entity_id,
+      entityId: seat.entity_id,
+      no: players.length + index + 1,
+      name: seat.name,
+      role: seat.role,
+      roleLabel: seatRoleLabels[seat.role],
+      summary: seat.summary,
+      avatarRef: seat.avatar_ref,
+      seatColor: seatToken(players.length + index + 1),
+    }));
+    // Main champion-pick selector shows GM and playable characters only; NPCs stay behind the scenes as AI.
+    const pick: SeatEntry[] = [gm, ...playable];
+    return { gmEntry: gm, playerEntries: playable, pickEntries: pick, allEntries: [...pick, ...npcList] };
+  }, [seats]);
+
+  const [focusedKey, setFocusedKey] = useState<string>(() => {
+    const initialMine = choices.find((choice) => choice.occupant === "me");
+    const candidate = initialMine ? (initialMine.entity_id ?? "gm") : (playerEntries.at(0)?.key ?? "gm");
+    return pickEntries.some((entry) => entry.key === candidate) ? candidate : (playerEntries.at(0)?.key ?? "gm");
   });
-  const occupantOf = (entityId: string | null) => choices.find((choice) => choice.entity_id === entityId)?.occupant ?? "ai";
-  const choose = (entityId: string | null, occupant: SeatOccupant) => { setChoices((current) => chooseOccupant(current, entityId, occupant)); };
-  const players = seats.filter((seat) => seat.role === "player");
-  const npcs = seats.filter((seat) => seat.role === "npc");
+
+  useEffect(() => {
+    if (!bloomTarget) return;
+    const timer = window.setTimeout(() => { setBloomTarget(null); }, 760);
+    return () => { window.clearTimeout(timer); };
+  }, [bloomTarget]);
+
+  useEffect(() => {
+    if (settingsOpen || premiseOpen || pickEntries.length <= 1) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isInteractiveShortcutBlocked(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      setFocusedKey((current) => {
+        const idx = pickEntries.findIndex((entry) => entry.key === current);
+        const startIdx = idx >= 0 ? idx : 0;
+        const delta = event.key === "ArrowRight" ? 1 : -1;
+        return pickEntries[(startIdx + delta + pickEntries.length) % pickEntries.length].key;
+      });
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => { window.removeEventListener("keydown", onKeyDown); };
+  }, [pickEntries, premiseOpen, settingsOpen]);
+
+  const start = useAction(() => client.POST<GameDetail>(`/module-versions/${versionId}/games`, {
+    body: {
+      title: title.trim(),
+      client_key: clientKey,
+      seats: seatPlans(choices).map((s) => ({
+        ...s,
+        model_id: s.occupant === "ai" ? (models[s.entity_id ?? "gm"]?.trim() ?? null) : null,
+      })),
+    },
+  }), {
+    invalidate: [qk.playLibrary()],
+    onSuccess: (game) => { void nav(`/play/${game.id}`); },
+    onError: () => true,
+  });
+
+  const occupantOf = (entityId: string | null) =>
+    choices.find((choice) => choice.entity_id === entityId)?.occupant ?? "ai";
+
+  const choose = (entry: SeatEntry, occupant: SeatOccupant) => {
+    setChoices((current) => chooseOccupant(current, entry.entityId, occupant));
+    if (pickEntries.some((item) => item.key === entry.key)) setFocusedKey(entry.key);
+    if (occupant === "me") setBloomTarget(entry.key);
+  };
+
+  const focusedIndex = Math.max(0, pickEntries.findIndex((entry) => entry.key === focusedKey));
+  const focused = pickEntries[focusedIndex] ?? gmEntry;
+  const focusedOccupant = occupantOf(focused.entityId);
+  const { url: focusedPortrait } = useMediaUrl(
+    focused.avatarRef ? `/media/${focused.avatarRef}/content` : null,
+    focused.role !== "gm",
+  );
+
   const mine = choices.find((choice) => choice.occupant === "me");
-  const mineName = mine ? mine.entity_id === null ? "GM" : seats.find((seat) => seat.entity_id === mine.entity_id)?.name ?? "" : null;
-  const openSeats = choices.filter((choice) => choice.occupant === "open").length;
+  const mineEntry = mine ? allEntries.find((entry) => entry.entityId === mine.entity_id) : undefined;
+  const openPlayerCount = playerEntries.filter((entry) => occupantOf(entry.entityId) === "open").length;
+  const aiPlayableCount = pickEntries.filter((entry) => occupantOf(entry.entityId) === "ai").length;
+  const aiSeatsAll = allEntries.filter((entry) => occupantOf(entry.entityId) === "ai");
+  const customModelCount = aiSeatsAll.filter((entry) => Boolean(models[entry.key]?.trim())).length;
+  const hasCustomSettings = customModelCount > 0 || title.trim() !== moduleTitle.trim();
+
   const intro = seed.trim();
   const { theme } = useModuleTheme([version.module_id, versionId]);
-  const card = (seat: LobbySeat, no: number) => <SeatCard key={seat.entity_id} no={no} name={seat.name} label={seatRoleLabels[seat.role]} summary={seat.summary} model={models[seat.entity_id] ?? ""} onModel={model => { setModels(prev => ({...prev, [seat.entity_id]:model})); }} avatarRef={seat.avatar_ref} role={seat.role} occupant={occupantOf(seat.entity_id)} values={OCCUPANTS} onChange={(occupant) => { choose(seat.entity_id, occupant); }} />;
-  const summary = [`${String(players.length + 1)} 个`, mineName ? `你坐${mineName}` : "你还没选座位", openSeats ? `${String(openSeats)} 个留给朋友` : ""].filter(Boolean).join(" · ");
-  return <ThemeScope theme={theme} className="fs-lobby-scope"><main className="fs-lobby">
-    <MotionReveal variant="dramatic">
-      <header className="fs-lobby__hero">
-        <div className="fs-lobby__heroinner">
-          <p className="fs-lobby__crumb">
-            <Link to={APP_MODULES.play.to}>{APP_MODULES.play.label}</Link> / 开一局 · 版本 {version.number}
-            <Tag tone="accent">{theme.name}</Tag>
-          </p>
-          <h1 className="fs-lobby__title">{moduleTitle}</h1>
-          {intro ? <p className="fs-lobby__sub">{intro}</p> : null}
-        </div>
-      </header>
-    </MotionReveal>
-    <div className="fs-lobby__wrap">
-      <MotionReveal variant="rise" delayIndex={1} className="fs-lobby__main">
-        <section>
-          <h2 className="fs-lobby__h">座位<small>{summary}</small></h2>
-          <SurfaceTray density="compact">
-            <ul className="fs-party fs-party--tray" aria-label="座位">
-              <SeatCard no={0} name="GM" label="讲述与裁定" model={models.gm ?? ""} onModel={model => { setModels(prev => ({...prev, gm:model})); }} avatarRef={null} role="gm" occupant={occupantOf(null)} values={GM_OCCUPANTS} onChange={(occupant) => { choose(null, occupant); }} />
-              {players.map((seat, index) => card(seat, index + 1))}
-            </ul>
-          </SurfaceTray>
-        </section>
-        {npcs.length ? <section>
-          <h2 className="fs-lobby__h">NPC</h2>
-          <SurfaceTray density="compact">
-            <ul className="fs-party fs-party--tray" aria-label="NPC 座位">{npcs.map((seat, index) => card(seat, players.length + index + 1))}</ul>
-          </SurfaceTray>
-        </section> : null}
-        <section>
-          <h2 className="fs-lobby__h">桌规</h2>
-          <SurfaceTray density="compact">
-            <MotionCard interactive={false} className="fs-rules fs-rules--card">
-              <div className="fs-rules__row"><label htmlFor="lobby-name">这一局的名字</label><div><TextInput id="lobby-name" value={title} onChange={setTitle} maxLength={200} disabled={start.isPending} /></div></div>
-            </MotionCard>
-          </SurfaceTray>
-        </section>
-      </MotionReveal>
-      <MotionReveal variant="rise" delayIndex={2}>
-        <SurfaceTray className="fs-lobby__side-tray">
-          <aside className="fs-lobby__side fs-lobby__side--card" aria-label="开局前">
-            <h2 className="fs-lobby__h fs-lobby__h--flush">开局前</h2>
-            <ul className="fs-checklist">
-              {mineName ? <Check>你坐{mineName}</Check> : <Check tone="warn">你没有坐下，会以房主身份旁观这一局。</Check>}
-              {openSeats ? <Check tone="warn">{openSeats} 个座位留给朋友，开局后在「座位」里发邀请链接。</Check> : null}
-              {!title.trim() ? <Check tone="block">给这一局起个名字。</Check> : null}
-            </ul>
-            {start.error ? <Banner tone="danger">{errorText(start.error)}</Banner> : null}
-            <Button variant="primary" size="lg" className="fs-btn--block" disabled={!title.trim()} loading={start.isPending} onClick={() => { start.mutate(); }}>开始这一局</Button>
-            <Link className="fs-btn fs-btn--ghost fs-btn--sm fs-lobby__back" to={APP_MODULES.play.to}>换一个模组</Link>
-          </aside>
-        </SurfaceTray>
-      </MotionReveal>
-    </div>
-  </main></ThemeScope>;
+
+  const mineHeadline = !title.trim()
+    ? "请先在房间设置中填写对局名称"
+    : mineEntry
+      ? (mineEntry.role === "gm" ? "你担任 GM" : `你扮演 ${mineEntry.name}`)
+      : "旁观模式 · 尚未选择角色";
+  const launchTone: "ready" | "warn" | "block" = !title.trim() ? "block" : mineEntry ? "ready" : "warn";
+  const launchMeta = [
+    playerEntries.length > 0 ? `${String(playerEntries.length)} 位可选角色` : "",
+    aiPlayableCount > 0 ? `${String(aiPlayableCount)} 位 AI` : "",
+    openPlayerCount > 0 ? `${String(openPlayerCount)} 位留给朋友` : "",
+  ].filter(Boolean).join(" · ");
+
+  const renderPip = (entry: SeatEntry) => {
+    const occ = occupantOf(entry.entityId);
+    const active = focused.key === entry.key;
+    return (
+      <LineupPip
+        key={entry.key}
+        label={`查看 ${entry.name}`}
+        name={entry.name}
+        seatColor={entry.seatColor}
+        active={active}
+        ringTone={occ === "me" ? "accent" : occ === "open" ? "dashed" : "default"}
+        badge={occ === "me" ? "你" : occ === "open" ? "空" : undefined}
+        badgeTone={occ === "open" ? "muted" : "accent"}
+        onClick={() => { setFocusedKey(entry.key); }}
+      >
+        <SeatAvatar
+          seat={{ name: entry.name, avatar_ref: entry.avatarRef, role: entry.role }}
+          color={entry.seatColor}
+          size="md"
+          shape="circle"
+          away={occ === "open"}
+        />
+      </LineupPip>
+    );
+  };
+
+  return (
+    <ThemeScope theme={theme} fill>
+      <CharacterSelect
+        header={
+          <CharacterSelectHeader
+            back={
+              <Link className="fs-btn fs-btn--ghost fs-btn--sm" to={APP_MODULES.home.to}>
+                <Icon name="back" size={14} />
+                <span>{APP_MODULES.home.label}</span>
+              </Link>
+            }
+            title={moduleTitle}
+            badge={title.trim() && title.trim() !== moduleTitle.trim() ? <Tag tone="outline">{title.trim()}</Tag> : undefined}
+            actions={
+              <>
+                {intro ? (
+                  <Button size="sm" variant="ghost" onClick={() => { setPremiseOpen(true); }}>
+                    <Icon name="book" size={14} />
+                    <span>故事背景</span>
+                  </Button>
+                ) : null}
+                <Button
+                  size="sm"
+                  variant={hasCustomSettings ? undefined : "ghost"}
+                  onClick={() => { setSettingsOpen(true); }}
+                >
+                  <Icon name="sliders" size={14} />
+                  <span>房间设置</span>
+                </Button>
+              </>
+            }
+          />
+        }
+      >
+        <CharacterSelectStage
+          seatColor={focused.seatColor}
+          picked={focusedOccupant === "me"}
+          bloom={bloomTarget === focused.key}
+        >
+          <CharacterSpotlight
+            characterKey={focused.key}
+            portraitSrc={focusedPortrait}
+            emblem={focused.role === "gm" ? "GM" : seatInitial(focused.name)}
+            seatColor={focused.seatColor}
+            roleLabel={roleBadgeText(focused)}
+            counter={pickEntries.length > 1 ? `${String(focusedIndex + 1)} / ${String(pickEntries.length)}` : undefined}
+            picked={focusedOccupant === "me"}
+            bloom={bloomTarget === focused.key}
+            name={focused.name}
+            description={focused.summary || undefined}
+            noteIcon="link"
+            note={focusedOccupant === "open" ? "开局后在「座位」创建邀请链接" : undefined}
+            control={
+              <Segmented
+                key={focused.role === "gm" ? "gm" : "player"}
+                aria-label={`${focused.name}由谁来`}
+                size="lg"
+                block
+                value={focusedOccupant}
+                options={focused.role === "gm" ? GM_OPTIONS : PLAYER_OPTIONS}
+                onChange={(value) => { choose(focused, value); }}
+              />
+            }
+          />
+
+          <LaunchBar
+            lineupLabel="切换人物"
+            tone={launchTone}
+            headline={mineHeadline}
+            meta={launchMeta}
+            error={start.error ? <Banner tone="danger">{errorText(start.error)}</Banner> : undefined}
+            lineup={
+              <>
+                {renderPip(gmEntry)}
+                {playerEntries.length > 0 ? <LineupDivider /> : null}
+                {playerEntries.map(renderPip)}
+              </>
+            }
+            startLabel="开始这一局"
+            startDisabled={!title.trim()}
+            startLoading={start.isPending}
+            onStart={() => { start.mutate(); }}
+          />
+        </CharacterSelectStage>
+
+        {intro ? (
+          <Dialog
+            open={premiseOpen}
+            title={`关于「${moduleTitle}」`}
+            onClose={() => { setPremiseOpen(false); }}
+            footer={<Button variant="primary" onClick={() => { setPremiseOpen(false); }}>知道了</Button>}
+          >
+            <p className="lobby-premise-copy">{intro}</p>
+          </Dialog>
+        ) : null}
+
+        <Drawer
+          open={settingsOpen}
+          side="right"
+          title="房间设置"
+          onClose={() => { setSettingsOpen(false); }}
+        >
+          <div className="stack">
+            <PanelSection title="基本设置">
+              <Field label="对局名称">
+                <TextInput
+                  id="lobby-name"
+                  value={title}
+                  onChange={setTitle}
+                  maxLength={200}
+                  disabled={start.isPending}
+                />
+              </Field>
+            </PanelSection>
+
+            <PanelSection title="AI 角色模型" meta={customModelCount > 0 ? `已指定 ${String(customModelCount)} 项` : undefined}>
+              {aiSeatsAll.length > 0 ? (
+                <SeatList aria-label="AI 座位模型配置">
+                  {aiSeatsAll.map((entry) => {
+                    const value = models[entry.key] ?? "";
+                    return (
+                      <SeatCard
+                        key={entry.key}
+                        compact
+                        seatColor={entry.seatColor}
+                        avatar={
+                          <SeatAvatar
+                            seat={{ name: entry.name, avatar_ref: entry.avatarRef, role: entry.role }}
+                            color={entry.seatColor}
+                            size="sm"
+                          />
+                        }
+                        name={entry.name}
+                        badge={<Tag tone="outline">{entry.role === "gm" ? "GM" : entry.roleLabel}</Tag>}
+                        control={
+                          value.trim() ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => { setModels((prev) => ({ ...prev, [entry.key]: "" })); }}
+                            >
+                              恢复默认
+                            </Button>
+                          ) : undefined
+                        }
+                        secondary={
+                          <ModelInput
+                            aria-label={`${entry.name}的模型`}
+                            value={value}
+                            onChange={(next) => { setModels((prev) => ({ ...prev, [entry.key]: next })); }}
+                            placeholder="留空则使用默认模型，例如 openai:gpt-5"
+                          />
+                        }
+                      />
+                    );
+                  })}
+                </SeatList>
+              ) : (
+                <p className="muted" style={{ margin: 0 }}>当前没有由 AI 扮演的座位。</p>
+              )}
+            </PanelSection>
+          </div>
+        </Drawer>
+      </CharacterSelect>
+    </ThemeScope>
+  );
 }
 
 export function LobbyPage() {

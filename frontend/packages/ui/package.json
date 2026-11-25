@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./glyphs": "./src/components/iconGlyphs.ts",
     "./motion": "./src/motion/index.tsx",
+    "./primitives": "./src/primitives.ts",
     "./styles.css": "./src/styles/system.css",
     "./src/styles/*": "./src/styles/*"
   },
@@ -37,15 +38,6 @@
     "@fontsource/noto-sans-sc": "^5.2.8",
     "@fontsource/noto-serif-sc": "~5.2.9",
     "@mingcute/icons": "^3.1.0",
-    "@tanstack/react-virtual": "^3.14.28",
-    "@tiptap/core": "^3.35.0",
-    "@tiptap/extension-placeholder": "^3.35.0",
-    "@tiptap/extension-table": "^3.35.0",
-    "@tiptap/markdown": "^3.35.0",
-    "@tiptap/pm": "^3.35.0",
-    "@tiptap/react": "^3.35.0",
-    "@tiptap/starter-kit": "^3.35.0",
-    "loro-crdt": "^1.19.0",
     "three": "^0.187.0"
   }
 }

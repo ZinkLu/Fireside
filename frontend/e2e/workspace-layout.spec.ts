@@ -70,7 +70,7 @@ test("World, module and rule catalogs open the same document layout", async ({ p
     layouts.push({ closed, opened });
 
     await page.getByRole("link", { name: `返回${label}` }).click();
-    await expect(page.getByRole("navigation", { name: "创作资料库" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "工坊资料库" })).toBeVisible();
     expect(new URL(page.url()).pathname).toBe(catalog);
   }
   expect(layouts[1]).toEqual(layouts[0]);

@@ -1,6 +1,6 @@
 import type { GameDetail, SeatDetail } from "@fireside/api-client";
 import { seatNameOf } from "@fireside/domain";
-import { Banner, Button, TextArea } from "@fireside/ui";
+import { ActionRow, Banner, Button, PanelSection, TextArea } from "@fireside/ui";
 import { useRef, useState } from "react";
 import { useGameOoc } from "../../entities/play";
 import { useClient } from "../../shared/api/client";
@@ -21,34 +21,67 @@ export function DiscussionPanel({ game }: { game: GameDetail }) {
     invalidate: [qk.gameOoc(game.id)],
     onSuccess: () => { setMessage(""); key.current = crypto.randomUUID(); },
   });
-  return <section className="fs-whisper" aria-label="场外讨论">
-    <QueryState q={messages}>{items => <ul className="fs-whisper__list">{items.map(event =>
-      <li className="fs-whisper__msg" key={event.id}><small>{event.author_seat_id ? seatNameOf(game.seats, event.author_seat_id) : "房主"}</small><p>{event.text}</p></li>)}</ul>}</QueryState>
-    {game.status === "active" && <form className="fs-whisper__input" onSubmit={event => { event.preventDefault(); if (message.trim()) send.mutate(); }}>
-      <TextArea rows={2} aria-label="场外消息" value={message} onChange={setMessage} />
-      <Button type="submit" loading={send.isPending} disabled={!message.trim()}>发送</Button>
-    </form>}
-  </section>;
+  return (
+    <section className="fs-whisper" aria-label="场外讨论">
+      <QueryState q={messages}>
+        {(items) => (
+          items.length ? (
+            <ul className="fs-whisper__list">
+              {items.map((event) => (
+                <li className="fs-whisper__msg" key={event.id}>
+                  <small>{event.author_seat_id ? seatNameOf(game.seats, event.author_seat_id) : "房主"}</small>
+                  <p>{event.text}</p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="table-empty-hint">暂无场外讨论，暂停时也可以在这里商量。</p>
+          )
+        )}
+      </QueryState>
+      {game.status === "active" && (
+        <form className="fs-whisper__input" onSubmit={(event) => { event.preventDefault(); if (message.trim()) send.mutate(); }}>
+          <TextArea rows={2} aria-label="场外消息" placeholder="说点场外话…" value={message} onChange={setMessage} />
+          <Button variant="primary" size="sm" type="submit" loading={send.isPending} disabled={!message.trim()}>发送</Button>
+        </form>
+      )}
+    </section>
+  );
 }
 
 export function NotePanel({ game, seat }: { game: GameDetail; seat?: SeatDetail }) {
   const client = useClient();
   const [draft, setDraft] = useState<string | null>(null);
-  const gm = game.seats.find(s => s.role === "gm");
+  const gm = game.seats.find((s) => s.role === "gm");
   const id = seat?.seat_id ?? (game.gm ? gm?.id : undefined);
   const note = seat?.note ?? game.gm?.notes ?? "";
-  const save = useAction(() => client.PUT(`/games/${game.id}/seats/${id ?? ""}/note`, { body: { markdown: draft } }),
-    { invalidate: [qk.game(game.id)], onSuccess: () => { setDraft(null); } });
+  const save = useAction(() => client.PUT(`/games/${game.id}/seats/${id ?? ""}/note`, { body: { markdown: draft } }), {
+    invalidate: [qk.game(game.id)],
+    onSuccess: () => { setDraft(null); },
+  });
   if (!id) return null;
-  return <section><h3 className="fs-col__title">{id === gm?.id ? "主持记录" : "自由笔记本"}</h3>
-    {draft === null ? <>
-      <MarkdownText text={note || "暂无笔记"} />
-      {game.my_seat_id === id && game.status === "active" && <Button onClick={() => { setDraft(note); }}>编辑笔记</Button>}
-    </> : <>
-      <TextArea aria-label="笔记正文" rows={10} value={draft} onChange={setDraft} />
-      {Boolean(save.error) && <Banner tone="danger">{errorText(save.error)}</Banner>}
-      <Button onClick={() => { setDraft(null); }}>取消</Button>
-      <Button variant="primary" loading={save.isPending} onClick={() => { save.mutate(); }}>保存笔记</Button>
-    </>}
-  </section>;
+  const canEdit = game.my_seat_id === id && game.status === "active";
+  return (
+    <PanelSection
+      title={id === gm?.id ? "主持记录" : "自由笔记本"}
+      actions={canEdit && draft === null ? <Button variant="ghost" size="sm" onClick={() => { setDraft(note); }}>编辑笔记</Button> : undefined}
+    >
+      {draft === null ? (
+        note.trim() ? (
+          <div className="gm-note-card"><MarkdownText text={note} /></div>
+        ) : (
+          <p className="table-empty-hint">暂无笔记</p>
+        )
+      ) : (
+        <>
+          <TextArea aria-label="笔记正文" rows={10} value={draft} onChange={setDraft} />
+          {Boolean(save.error) && <Banner tone="danger">{errorText(save.error)}</Banner>}
+          <ActionRow align="end">
+            <Button size="sm" onClick={() => { setDraft(null); }}>取消</Button>
+            <Button size="sm" variant="primary" loading={save.isPending} onClick={() => { save.mutate(); }}>保存笔记</Button>
+          </ActionRow>
+        </>
+      )}
+    </PanelSection>
+  );
 }

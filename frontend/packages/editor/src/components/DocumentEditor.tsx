@@ -1,0 +1,305 @@
+import type { AnyExtension, Editor } from "@tiptap/core";
+import { Slice } from "@tiptap/pm/model";
+import type { EditorProps } from "@tiptap/pm/view";
+import Placeholder from "@tiptap/extension-placeholder";
+import { EditorContent, useEditor } from "@tiptap/react";
+import { documentNode, type DocumentNode } from "@fireside/domain";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { DocumentMarkdown, documentExtensions, documentFromMarkdown, shouldParsePastedMarkdown } from "./documentMarkdown";
+import { applySuggestion, suggestionAt, suggestionChoices, type DocumentMention, type SuggestionChoice, type Suggestion } from "./documentSuggestions";
+import { DocumentFormatBar, type DocumentFormatBarHandle } from "./DocumentFormatBar";
+import { DocumentSuggestionMenu } from "./DocumentSuggestionMenu";
+import { LoroCollaboration, loroToDocumentNode, type DocumentCollaboration } from "./loroExtension";
+import { SelectionBubble, type SelectionTools } from "./SelectionBubble";
+import { useFieldAria } from "@fireside/ui/primitives";
+import "../styles/document-editor.css";
+
+export type { DocumentMention } from "./documentSuggestions";
+export type { DocumentCollaboration } from "./loroExtension";
+export type { EntryKindOption, SelectionTools } from "./SelectionBubble";
+
+export type ResolvedDocumentMention = string | { id: string; label: string; target?: string };
+
+export interface DocumentEditorProps {
+  /** Standalone Markdown content (omit when using native `collaboration`). */
+  value?: string;
+  onChange?: (value: string) => void;
+  /** Native Loro CRDT binding for live collaborative documents. */
+  collaboration?: DocumentCollaboration;
+  /** Attach view-local behavior once the initial document and its DOM are ready. */
+  onMount?: (editor: Editor) => (() => void) | undefined;
+  label: string;
+  placeholder?: string;
+  readOnly?: boolean;
+  disabled?: boolean;
+  /** Entries that `@` can link to and that links open. */
+  mentions?: readonly DocumentMention[];
+  resolveMention?: (id: string) => Promise<ResolvedDocumentMention | null>;
+  onMentionClick?: (id: string) => void;
+  /** Open a wiki link by title when the document directory is loaded on demand. */
+  onWikiLinkClick?: (title: string) => void;
+  selectionTools?: SelectionTools;
+  className?: string;
+  "data-authoring-field"?: string;
+}
+
+/** One document surface for writing and reading, preserving the native document tree. */
+export function DocumentEditor({
+  value = "", onChange, collaboration, onMount, label, placeholder = "开始书写…", readOnly = false, disabled = false,
+  mentions = [], onMentionClick, onWikiLinkClick, resolveMention, selectionTools, className = "", "data-authoring-field": authoringField,
+}: DocumentEditorProps) {
+  const id = useId();
+  const aria = useFieldAria();
+  const [initialDocument] = useState<DocumentNode | null>(() =>
+    collaboration ? loroToDocumentNode(collaboration.doc) : documentFromMarkdown(value),
+  );
+  const editable = !readOnly && !disabled;
+  const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
+  const [active, setActive] = useState(0);
+  const formatBar = useRef<DocumentFormatBarHandle>(null);
+  const latest = useRef({ value, onChange, collaboration, mentions, onMentionClick, onWikiLinkClick, resolveMention });
+  const latestValue = useRef(value);
+  const latestDocument = useRef(JSON.stringify(initialDocument));
+  const dismissed = useRef("");
+  const activeRef = useRef(0);
+  useEffect(() => {
+    latest.current = { value, onChange, collaboration, mentions, onMentionClick, onWikiLinkClick, resolveMention };
+  }, [value, onChange, collaboration, mentions, onMentionClick, onWikiLinkClick, resolveMention]);
+
+  const editorInstance = useRef<Editor | null>(null);
+  const updateSuggestion = useCallback((current: Editor) => {
+    const next = suggestionAt(current);
+    if (next && dismissed.current === `${String(next.from)}:${next.query}`) { setSuggestion(null); return; }
+    setSuggestion(next);
+    setActive(0);
+    activeRef.current = 0;
+  }, []);
+  const choose = useCallback((editor: Editor, menu: Suggestion, choice: SuggestionChoice) => {
+    setSuggestion(null);
+    if (menu.kind === "command" || choice.local || !latest.current.resolveMention) {
+      applySuggestion(editor, menu, choice);
+      return;
+    }
+    const before = editor.state.doc;
+    void latest.current.resolveMention(choice.id).then(resolved => {
+      if (!resolved || editor.isDestroyed || before !== editor.state.doc || editor.state.selection.from !== menu.to) return;
+      if (typeof resolved === "string") {
+        applySuggestion(editor, menu, { ...choice, label: resolved, target: resolved });
+      } else {
+        applySuggestion(editor, menu, {
+          ...choice,
+          id: resolved.id,
+          label: resolved.label,
+          target: resolved.target ?? resolved.label,
+          local: true,
+        });
+      }
+    });
+  }, []);
+  const extensions = useMemo<AnyExtension[]>(() => {
+    const base: AnyExtension[] = [
+      ...documentExtensions({ history: !collaboration }),
+      DocumentMarkdown,
+      Placeholder.configure({ placeholder }),
+    ];
+    if (collaboration) base.push(LoroCollaboration.configure(collaboration));
+    return base;
+  }, [collaboration, placeholder]);
+  const describedBy = aria["aria-describedby"];
+  const invalid = aria["aria-invalid"];
+  const editorProps = useMemo<EditorProps>(() => ({
+    attributes: {
+      class: "fs-document-content", role: "textbox", "aria-label": label, "aria-multiline": "true",
+      "aria-readonly": String(!editable), "aria-disabled": String(disabled), "data-document-editor": "",
+      ...(authoringField ? { "data-authoring-field": authoringField } : {}),
+      ...(describedBy ? { "aria-describedby": describedBy } : {}),
+      ...(invalid ? { "aria-invalid": "true" } : {}),
+    },
+    handleKeyDown(view, event) {
+      const current = editorInstance.current;
+      if (event.isComposing || view.composing || event.key === "Process" || !current) return false;
+      if (event.altKey && event.key === "F10" && formatBar.current) { formatBar.current.focus(); return true; }
+      const menu = suggestionAt(current);
+      if (!menu || dismissed.current === `${String(menu.from)}:${menu.query}`) return false;
+      const items = suggestionChoices(menu, latest.current.mentions);
+      if (event.key === "Escape") {
+        dismissed.current = `${String(menu.from)}:${menu.query}`;
+        setSuggestion(null);
+        return true;
+      }
+      if ((event.key === "ArrowUp" || event.key === "ArrowDown") && items.length) {
+        const next = (activeRef.current + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+        activeRef.current = next;
+        setActive(next);
+        return true;
+      }
+      if ((event.key === "Enter" || event.key === "Tab") && items.length) {
+        setSuggestion(null);
+        choose(current, menu, items[Math.min(activeRef.current, items.length - 1)]);
+        return true;
+      }
+      return false;
+    },
+    handlePaste(view, event) {
+      if (!view.editable || !event.clipboardData) return false;
+      const { $from } = view.state.selection;
+      if ($from.parent.type.name === "codeBlock" || $from.marks().some((mark) => mark.type.name === "code")) return false;
+      const html = event.clipboardData.getData("text/html");
+      if (html && /<(h[1-6]|strong|b|em|i|ul|ol|li|table|blockquote|pre|code|a)\b/i.test(html)) return false;
+      const text = event.clipboardData.getData("text/plain");
+      if (!shouldParsePastedMarkdown(text)) return false;
+      try {
+        const parsed = documentFromMarkdown(text);
+        const docNode = view.state.schema.nodeFromJSON(parsed);
+        const slice = docNode.childCount === 1 && docNode.firstChild?.type.name === "paragraph"
+          ? new Slice(docNode.firstChild.content, 0, 0)
+          : new Slice(docNode.content, 0, 0);
+        view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView());
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    handleDOMEvents: {
+      click(view, event) {
+        const element = event.target instanceof Element ? event.target.closest("[data-wiki-target], a") : null;
+        if (!element) return false;
+        const wikiLink = element.hasAttribute("data-wiki-target") || element.getAttribute("href")?.startsWith("wiki:");
+        // The DOM click handler also receives keyboard activation. Never let internal
+        // wiki links launch the browser's external protocol handler.
+        if (wikiLink) event.preventDefault();
+        if (view.editable && !event.metaKey && !event.ctrlKey) return false;
+        const boundEntityId = element.getAttribute("data-wiki-entity-id");
+        if (boundEntityId && latest.current.onMentionClick) {
+          event.preventDefault();
+          latest.current.onMentionClick(boundEntityId);
+          return true;
+        }
+        const rawTarget = element.getAttribute("data-wiki-target") ?? element.getAttribute("href")?.replace(/^wiki:/, "");
+        if (!rawTarget) return false;
+        let target = rawTarget;
+        try { target = decodeURIComponent(rawTarget); } catch { /* A malformed target remains unresolved. */ }
+        if (wikiLink && latest.current.onWikiLinkClick) {
+          latest.current.onWikiLinkClick(target);
+          return true;
+        }
+        const byPath = latest.current.mentions.find((entry) => entry.target === target);
+        if (byPath && latest.current.onMentionClick) {
+          event.preventDefault();
+          latest.current.onMentionClick(byPath.id);
+          return true;
+        }
+        const byName = latest.current.mentions.filter((entry) => entry.label === target || entry.aliases?.includes(target));
+        const local = byName.filter(entry => entry.local ?? !entry.detail);
+        const mention = local.length === 1 ? local[0] : (byName.length === 1 ? byName[0] : undefined);
+        if (mention && latest.current.onMentionClick) {
+          event.preventDefault();
+          latest.current.onMentionClick(mention.id);
+          return true;
+        }
+        if (/^https?:\/\//i.test(target)) {
+          event.preventDefault();
+          window.open(target, "_blank", "noopener,noreferrer");
+          return true;
+        }
+        return false;
+      },
+      compositionend() {
+        // The final input transaction arrives after compositionend.
+        queueMicrotask(() => {
+          const current = editorInstance.current;
+          if (current && !current.isDestroyed) updateSuggestion(current);
+        });
+        return false;
+      },
+    },
+  }), [authoringField, describedBy, disabled, editable, invalid, label, updateSuggestion, choose]);
+  const editor = useEditor({
+    extensions,
+    content: initialDocument,
+    editable,
+    immediatelyRender: false,
+    shouldRerenderOnTransaction: false,
+    editorProps,
+    onUpdate({ editor: current }) {
+      if (!latest.current.collaboration && latest.current.onChange) {
+        const next = current.getMarkdown();
+        latestValue.current = next;
+        latestDocument.current = JSON.stringify(documentNode(current.getJSON()));
+        latest.current.onChange(next);
+      }
+      dismissed.current = "";
+      updateSuggestion(current);
+    },
+    onSelectionUpdate({ editor: current }) { updateSuggestion(current); },
+    onFocus({ editor: current }) { updateSuggestion(current); },
+    onBlur() { setSuggestion(null); },
+  }, [collaboration?.doc]);
+
+  useLayoutEffect(() => {
+    if (editor) return onMount?.(editor);
+  }, [editor, onMount]);
+
+  useEffect(() => {
+    editorInstance.current = editor;
+    if (!editor) return;
+    editor.setEditable(editable, false);
+    editor.view.dom.setAttribute("aria-readonly", String(!editable));
+    editor.view.dom.setAttribute("aria-disabled", String(disabled));
+  }, [editor, editable, disabled]);
+  // Standalone Markdown mode only: coalesce external prop changes without disrupting collaborative Loro docs.
+  useEffect(() => {
+    if (!editor || collaboration || value === latestValue.current) return;
+    latestValue.current = value;
+    const next = documentNode(documentFromMarkdown(value));
+    const serialized = JSON.stringify(next);
+    if (!next || serialized === latestDocument.current) return;
+    if (serialized === JSON.stringify(documentNode(editor.getJSON()))) { latestDocument.current = serialized; return; }
+    const frame = requestAnimationFrame(() => {
+      if (editor.isDestroyed || latestValue.current !== value) return;
+      latestDocument.current = serialized;
+      if (serialized !== JSON.stringify(documentNode(editor.getJSON()))) editor.commands.setContent(next, { emitUpdate: false });
+    });
+    return () => { cancelAnimationFrame(frame); };
+  }, [editor, collaboration, value]);
+
+  useEffect(() => {
+    if (!editor) return;
+    const dom = editor.view.dom;
+    const open = Boolean(suggestion && editable);
+    const setAttribute = (name: string, val: string) => { if (dom.getAttribute(name) !== val) dom.setAttribute(name, val); };
+    const removeAttribute = (name: string) => { if (dom.hasAttribute(name)) dom.removeAttribute(name); };
+    setAttribute("aria-autocomplete", "list");
+    setAttribute("aria-expanded", String(open));
+    if (open && suggestion) {
+      setAttribute("aria-controls", `${id}-menu`);
+      if (suggestionChoices(suggestion, mentions).length > 0) setAttribute("aria-activedescendant", `${id}-option-${String(active)}`);
+      else removeAttribute("aria-activedescendant");
+    } else {
+      removeAttribute("aria-controls");
+      removeAttribute("aria-activedescendant");
+    }
+  }, [editor, suggestion, active, id, editable, mentions]);
+  useEffect(() => {
+    if (!suggestion) return;
+    const close = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest(".fs-document-menu")) return;
+      setSuggestion(null);
+    };
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", close, true);
+    return () => { window.removeEventListener("resize", close); window.removeEventListener("scroll", close, true); };
+  }, [suggestion]);
+
+  return <div className={`fs-document-editor${readOnly ? " is-readonly" : ""}${disabled ? " is-disabled" : ""}${className ? ` ${className}` : ""}`}>
+    {/* Reading has no tools; a disabled editor keeps the bar in place with every tool off. */}
+    {editor && !readOnly ? <DocumentFormatBar ref={formatBar} editor={editor} disabled={disabled} /> : null}
+    <EditorContent editor={editor} className="fs-document-surface" />
+    {/* Mounted for the editor's lifetime: registering the bubble's plugin later would reset a caret the author just moved. */}
+    {editor && selectionTools ? <SelectionBubble editor={editor} {...selectionTools}
+      keepBelow={() => formatBar.current?.bottom() ?? 0} /> : null}
+    {editor && suggestion && editable ? <DocumentSuggestionMenu id={id} suggestion={suggestion} choices={suggestionChoices(suggestion, mentions)} active={active}
+      onActive={(index) => { setActive(index); activeRef.current = index; }}
+      onChoose={(choice) => { choose(editor, suggestion, choice); }} /> : null}
+  </div>;
+}

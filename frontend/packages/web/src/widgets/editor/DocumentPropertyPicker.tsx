@@ -1,4 +1,5 @@
-import { Button, Dialog, SearchField, type DocumentMention } from "@fireside/ui";
+import type { DocumentMention } from "@fireside/editor";
+import { Button, Dialog, SearchField } from "@fireside/ui";
 import { useState } from "react";
 import { documentLabel } from "../../shared/i18n/documentLabels";
 

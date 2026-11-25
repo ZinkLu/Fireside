@@ -30,10 +30,10 @@
 .fs-col--aside > .fs-tabset { flex: 1; }
 .fs-col--aside .fs-tabpanel, .fs-drawer__body > .fs-tabset > .fs-tabpanel { display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain; }
 .fs-col__scroll { flex: 1; min-height: 0; overflow: auto; }
-.fs-col__section { padding: var(--space-6) var(--space-6); }
-.fs-col__section + .fs-col__section { padding-top: var(--space-6); border-top: 1px solid var(--line); }
-.fs-col__title { margin: 0 0 12px; color: var(--text-3); font: 500 12px/18px var(--font-sans); letter-spacing: .12em; }
-.fs-col__pad { padding: var(--space-6) var(--space-6) var(--space-7); }
+.fs-col__section { padding: var(--space-5); }
+.fs-col__section + .fs-col__section { padding-top: var(--space-5); border-top: 1px solid var(--line); }
+.fs-col__title { margin: 0 0 var(--space-3); color: var(--text-3); font: 600 12px/18px var(--font-sans); letter-spacing: .08em; }
+.fs-col__pad { padding: var(--space-4) var(--space-5) var(--space-6); }
 
 /* Table toolbar */
 .fs-topbar { display: flex; flex: none; align-items: center; gap: var(--space-3); height: 54px; padding: 0 var(--space-4) 0 var(--space-2); box-sizing: border-box; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg-panel) 88%, transparent); backdrop-filter: blur(12px); }
@@ -126,11 +126,11 @@
 .fs-lobby__crumb { margin: 0; color: var(--text-3); font: 500 12px/18px var(--font-sans); letter-spacing: .08em; }
 .fs-lobby__crumb a { color: inherit; text-decoration: none; }
 .fs-lobby__crumb a:hover { color: var(--text); text-decoration: underline; }
-.fs-lobby__title { margin: 0; color: var(--text); font: 900 44px/56px var(--font-story); letter-spacing: .04em; font-feature-settings: "palt"; }
-.fs-lobby__sub { margin: 4px 0 0; color: var(--text-2); font: 400 17px/32px var(--font-kai); }
-.fs-lobby__wrap { display: grid; grid-template-columns: minmax(0, 1fr) 288px; align-items: start; gap: var(--space-12); max-width: 1240px; margin: 0 auto; padding: var(--space-7) var(--space-12) var(--space-16); box-sizing: border-box; }
-.fs-lobby__main { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
-.fs-lobby__h { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); margin: 0 0 12px; color: var(--text); font: 700 20px/28px var(--font-story); letter-spacing: .04em; }
+.fs-lobby__title { margin: 0; color: var(--text); font: 700 clamp(26px, 3vw, 34px)/1.25 var(--font-display); letter-spacing: -.01em; font-feature-settings: "palt"; }
+.fs-lobby__sub { margin: 4px 0 0; color: var(--text-2); font: 400 15px/26px var(--font-sans); }
+.fs-lobby__wrap { display: grid; grid-template-columns: minmax(0, 1fr) 296px; align-items: start; gap: var(--space-8); max-width: 1240px; margin: 0 auto; padding: var(--space-6) var(--space-12) var(--space-16); box-sizing: border-box; }
+.fs-lobby__main { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
+.fs-lobby__h { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); margin: 0 0 var(--space-3); color: var(--text); font: 700 18px/26px var(--font-display); letter-spacing: .01em; }
 .fs-lobby__h small { color: var(--text-3); font: 400 13px/20px var(--font-sans); letter-spacing: 0; }
 .fs-lobby__h--flush { margin: 0; }
 .fs-lobby__back { align-self: flex-start; }
@@ -146,7 +146,7 @@
 .fs-phone:has(.fs-composer.is-turn, .fs-roll-prompt.is-mine)::after { background: radial-gradient(95% 85% at 50% 110%, color-mix(in srgb, var(--fire) var(--fire-turn), transparent), transparent 74%); }
 .fs-phone__top { display: grid; flex: none; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; justify-items: center; height: 54px; padding: 0 var(--space-1); border-bottom: 1px solid var(--line); }
 .fs-phone__title { min-width: 0; max-width: 100%; text-align: center; }
-.fs-phone__title h1 { margin: 0; overflow: hidden; color: var(--text); font: 900 16px/22px var(--font-story); letter-spacing: .04em; text-overflow: ellipsis; white-space: nowrap; }
+.fs-phone__title h1 { margin: 0; overflow: hidden; color: var(--text); font: 700 16px/22px var(--font-display); letter-spacing: .01em; text-overflow: ellipsis; white-space: nowrap; }
 .fs-phone__title small { display: block; overflow: hidden; color: var(--text-3); font: 400 11px/14px var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }
 .fs-phone > .fs-chip { align-self: center; margin-top: 8px; }
 .fs-phone__feed { flex: 1; min-height: 0; overflow: auto; padding: var(--space-6) var(--space-4) var(--space-4); -webkit-mask-image: linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 20px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 20px), transparent); }

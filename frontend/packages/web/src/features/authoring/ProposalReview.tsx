@@ -1,5 +1,6 @@
 import { isApiError } from "@fireside/api-client";
-import { Banner, Button, Checkbox, Collapsible, Dialog, DocumentEditor, Field, Select, Tag, TextArea, TextInput } from "@fireside/ui";
+import { DocumentEditor } from "@fireside/editor";
+import { Banner, Button, Checkbox, Collapsible, Dialog, Field, Select, Tag, TextArea, TextInput } from "@fireside/ui";
 import { useState } from "react";
 import { Link, useLocation } from "react-router";
 import { useDocumentDirectory, useWorld } from "../../entities/world";

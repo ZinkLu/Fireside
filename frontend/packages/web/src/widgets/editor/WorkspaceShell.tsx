@@ -1,5 +1,6 @@
 import type { DocumentDirectoryEntry, RuleDocumentSchema, TreeNode } from "@fireside/api-client";
-import { Button, Dialog, FileTree, Icon, Menu, QuickOpen, useMediaQuery, type FileTreeDrop, type FileTreeNode, type MenuItem, type QuickOpenItem } from "@fireside/ui";
+import { FileTree, QuickOpen, type FileTreeDrop, type FileTreeNode, type QuickOpenItem } from "@fireside/editor";
+import { Button, Dialog, Icon, Menu, useMediaQuery, type MenuItem } from "@fireside/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { AuthoringDrawerBody } from "../../features/authoring/AuthoringProvider";

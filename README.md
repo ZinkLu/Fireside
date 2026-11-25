@@ -58,7 +58,7 @@ fireside --home /path/to/workspace doctor
 
 ## 开发约定与检查
 
-后端是 uv workspace。领域包通过 Protocol 访问存储，`store` 提供仓储与 SQLite 版本迁移，`server` 组合依赖并提供 FastAPI 和 WebSocket。模型调用在写事务外执行。前端采用 pnpm workspace 与 `app → pages → widgets → features → entities → shared` 分层。产品、设计样稿与本地数据分别位于 `web`、`design` 与 `mock`。开发用标识、提示词、错误文字和常量使用英文，中文界面文案及其映射属于前端，作者的作品保留原文。
+后端是 uv workspace。领域包通过 Protocol 访问存储，`store` 提供仓储与 SQLite 版本迁移，`server` 组合依赖并提供 FastAPI 和 WebSocket。模型调用在写事务外执行。前端采用 pnpm workspace 与 `app → pages → widgets → features → entities → shared` 分层。产品、组件画廊、基础组件与文档编辑套件分别位于 `web`、`design`、`ui` 与 `editor`。开发用标识、提示词、错误文字和常量使用英文，中文界面文案及其映射属于前端，作者的作品保留原文。
 
 | 范围 | 命令 |
 |---|---|

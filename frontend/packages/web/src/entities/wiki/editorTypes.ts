@@ -8,7 +8,8 @@ import type {
   RuleDocumentSchema,
   TreeNode,
 } from "@fireside/api-client";
-import type { FileTreeDrop, FileTreeNode, IconName } from "@fireside/ui";
+import type { FileTreeDrop, FileTreeNode } from "@fireside/editor";
+import type { IconName } from "@fireside/ui";
 
 export type SeatOption = "none" | "player" | "npc";
 

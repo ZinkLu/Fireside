@@ -1,0 +1,125 @@
+import type { CSSProperties, ReactNode } from "react";
+
+/** List container for GameRow items. */
+export function GameList({ children, className }: { children: ReactNode; className?: string }) {
+  return <ul className={className ? `fs-game-list ${className}` : "fs-game-list"}>{children}</ul>;
+}
+
+/** Responsive card grid for ModuleCard items. */
+export function ModuleGrid({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={className ? `fs-module-grid ${className}` : "fs-module-grid"}>{children}</div>;
+}
+
+export interface GameRowProps {
+  /** Clickable title or link element. */
+  title: ReactNode;
+  /** Compact metadata line (seats, GM mode, event count, updated time). */
+  meta?: ReactNode;
+  status?: "active" | "ended";
+  /** Optional leading icon or avatar. */
+  leading?: ReactNode;
+  /** Primary action link/button on the right. */
+  action?: ReactNode;
+  /** Optional overflow menu beside the action. */
+  menu?: ReactNode;
+  /** Optional stagger index for list reveal. */
+  index?: number;
+  className?: string;
+}
+
+/** Unified session row for active and ended games inside a SurfaceTray or list. */
+export function GameRow({
+  title,
+  meta,
+  status = "active",
+  leading,
+  action,
+  menu,
+  index,
+  className,
+}: GameRowProps) {
+  const ended = status === "ended";
+  const classes = [
+    "fs-game-row",
+    "fs-motion-card",
+    "is-interactive",
+    index !== undefined ? "fs-motion-rise" : undefined,
+    ended ? "is-ended" : undefined,
+    className,
+  ].filter(Boolean).join(" ");
+
+  const style = index !== undefined
+    ? { "--fs-stagger-i": Math.max(0, Math.min(8, index)) } as CSSProperties
+    : undefined;
+
+  return (
+    <li className={classes} style={style}>
+      {leading ? (
+        <div className="fs-game-row__leading">{leading}</div>
+      ) : (
+        <span className={ended ? "fs-game-row__dot is-ended" : "fs-game-row__dot"} aria-hidden="true" />
+      )}
+      <div className="fs-game-row__body">
+        <div className="fs-game-row__title">{title}</div>
+        {meta ? <div className="fs-game-row__meta">{meta}</div> : null}
+      </div>
+      {action || menu ? (
+        <div className="fs-game-row__actions">
+          {action}
+          {menu}
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+export interface ModuleCardProps {
+  /** Subtle top eyebrow text (for example version or "示例模组"). */
+  kicker?: ReactNode;
+  /** Optional warning or status tag in the header. */
+  badge?: ReactNode;
+  title: ReactNode;
+  description?: ReactNode;
+  /** Muted secondary note (for example license notice or requirements). */
+  note?: ReactNode;
+  /** Left-side footer metadata. */
+  footerMeta?: ReactNode;
+  /** Right-side footer actions. */
+  actions?: ReactNode;
+  className?: string;
+}
+
+/** Unified adventure card with a subtle theme-tinted crest instead of an empty cover box. */
+export function ModuleCard({
+  kicker,
+  badge,
+  title,
+  description,
+  note,
+  footerMeta,
+  actions,
+  className,
+}: ModuleCardProps) {
+  return (
+    <article className={className ? `fs-module-card ${className}` : "fs-module-card"}>
+      <div className="fs-module-card__crest" aria-hidden="true" />
+      <div className="fs-module-card__body">
+        {kicker || badge ? (
+          <div className="fs-module-card__kicker">
+            {kicker ? <span className="fs-module-card__kicker-text">{kicker}</span> : null}
+            {badge}
+          </div>
+        ) : null}
+        <h3 className="fs-module-card__title">{title}</h3>
+        {description ? <p className="fs-module-card__blurb">{description}</p> : null}
+        {note ? <p className="fs-module-card__note">{note}</p> : null}
+        {footerMeta || actions ? (
+          <footer className="fs-module-card__foot">
+            {footerMeta ? <small className="fs-module-card__meta">{footerMeta}</small> : null}
+            {actions ? <div className="fs-module-card__actions">{actions}</div> : null}
+          </footer>
+        ) : null}
+      </div>
+    </article>
+  );
+}

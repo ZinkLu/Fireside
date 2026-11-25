@@ -12,6 +12,7 @@ const { APP_MODULES, GLOBAL_SETTINGS_SECTIONS, appModuleOf } = await import("./m
 
 /** Document the reason for each route excluded from navigation. */
 const UNLISTED_ROUTES = {
+  "/play": "Redirects to the game lobby",
   "/join/:token": "Invitation landing page",
   "/play/:gameId": "The GM and players share a standalone table outside the main navigation",
   "*": "Page not found",
@@ -41,8 +42,8 @@ test("Breadcrumbs and active navigation items resolve to the registered module",
   assert.equal(appModuleOf("/modules/m1"), "modules");
   assert.equal(appModuleOf("/rules"), "rules");
   assert.equal(appModuleOf("/rules/dnd5e_srd"), "rules");
-  assert.equal(appModuleOf("/play"), "play");
-  assert.equal(appModuleOf("/play/new/v1"), "play");
+  assert.equal(appModuleOf("/play"), "home");
+  assert.equal(appModuleOf("/play/new/v1"), "home");
   assert.equal(appModuleOf("/settings"), "settings");
 });
 

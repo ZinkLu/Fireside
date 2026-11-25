@@ -1,5 +1,6 @@
 import type { LibraryEntry, SourceDocument, WorldSource } from "@fireside/api-client";
-import { Button, DocumentEditor, Field, TextInput } from "@fireside/ui";
+import { DocumentEditor } from "@fireside/editor";
+import { Button, Field, TextInput } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useClient } from "../api/client";

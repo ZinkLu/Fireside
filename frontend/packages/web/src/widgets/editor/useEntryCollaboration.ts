@@ -1,5 +1,5 @@
 import type { FiresideClient } from "@fireside/api-client";
-import { configureLoroDoc } from "@fireside/ui";
+import { configureLoroDoc } from "@fireside/editor";
 import { useQueryClient } from "@tanstack/react-query";
 import { LoroDoc, UndoManager } from "loro-crdt";
 import { useMemo, useSyncExternalStore } from "react";

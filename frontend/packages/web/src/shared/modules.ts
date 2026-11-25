@@ -22,11 +22,10 @@ export interface AppModule extends ModuleSpec {
 }
 
 export const APP_MODULES = {
-  home: { label: "我的牌桌", description: "继续进行中的一局，打开世界与模组", to: "/", icon: "home", routes: ["/"], page: "pages/HomePage.tsx" },
+  home: { label: "大厅", description: "继续进行中的对局，挑选冒险开新局", to: "/", icon: "dices", routes: ["/", "/play/new/:versionId"], page: "pages/HomePage.tsx" },
   worlds: { label: "世界", description: "人物、地点、物件与事件，写成一份可翻阅的资料", to: "/worlds", icon: "world", routes: ["/worlds", "/worlds/:worldId"], page: "pages/WorldsPage.tsx" },
   modules: { label: "模组", description: "整理文档、安排入座人物，保存版本后开局", to: "/modules", icon: "module", routes: ["/modules", "/modules/:moduleId"], page: "pages/ModulesPage.tsx" },
   rules: { label: "规则", description: "新建或导入规则资料：规则正文、文档类型与检定沙盒", to: "/rules", icon: "dice", routes: ["/rules", "/rules/:system"], page: "pages/RulesPage.tsx" },
-  play: { label: "跑团", description: "拿一个模组开一局，和朋友或 AI 同桌游玩", to: "/play", icon: "play", routes: ["/play", "/play/new/:versionId"], page: "pages/PlayPage.tsx" },
   assistant: { label: "创作助手", description: "和 AI 一起搭建世界、起草设定", to: "/worlds", icon: "quill", navigation: false, routes: [] },
   settings: { label: "设置", description: "模型服务、Agent、个人偏好与数据", to: "/settings", icon: "settings", routes: ["/settings"], page: "pages/settings/GlobalSettingsPage.tsx" },
 } as const satisfies Record<string, AppModule>;
@@ -34,13 +33,13 @@ export type AppModuleKey = keyof typeof APP_MODULES;
 
 export const DOCUMENT_WORKSPACE_ROUTE_ID = "document-workspace";
 export const WIDE_WINDOW_HANDLE = "requires-wide-window";
+export const VIEWPORT_FIT_HANDLE = "viewport-fit";
 
 /** Resolve the selected module for the current pathname. */
 export function appModuleOf(pathname: string): AppModuleKey {
   if (pathname === "/worlds" || pathname.startsWith("/worlds/")) return "worlds";
   if (pathname === "/modules" || pathname.startsWith("/modules/")) return "modules";
   if (pathname === "/rules" || pathname.startsWith("/rules/")) return "rules";
-  if (pathname === "/play" || pathname.startsWith("/play/")) return "play";
   if (pathname === "/settings") return "settings";
   return "home";
 }

@@ -3,7 +3,7 @@
 .page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-6); margin-bottom: var(--space-7, 28px); }
 .page-header > :first-child { min-width: 0; }
 .page-header > :is(a, button, .toolbar, .fs-select-wrap) { flex-shrink: 0; }
-.page-header h1 { margin-bottom: var(--space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 clamp(26px, 2.8vw, 34px)/1.25 var(--font-display); letter-spacing: .02em; }
+.page-header h1 { margin-bottom: var(--space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 clamp(24px, 2.5vw, 30px)/1.25 var(--font-display); letter-spacing: -0.01em; }
 
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin: var(--space-8) 0 18px; }
 .section-heading h2, .section-heading h3, .section-heading p { margin-bottom: 0; }

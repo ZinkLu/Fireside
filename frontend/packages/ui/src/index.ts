@@ -45,22 +45,40 @@ export { Menu, type MenuProps, type MenuItem } from "./components/Menu";
 export { Disclosure } from "./components/Disclosure";
 export { FloatingPanel } from "./components/FloatingPanel";
 export { InteractionBoundary } from "./components/InteractionBoundary";
-export { FileTree, type FileTreeDrop, type FileTreeNode, type FileTreeProps } from "./components/FileTree";
-export { PropertyList, PropertyRow, type PropertyListProps, type PropertyRowProps } from "./components/PropertyList";
-export { QuickOpen, type QuickOpenItem, type QuickOpenProps } from "./components/QuickOpen";
-export {
-  DocumentEditor,
-  type DocumentCollaboration,
-  type DocumentEditorProps,
-  type DocumentMention,
-  type ResolvedDocumentMention,
-  type SelectionTools,
-  type EntryKindOption,
-} from "./components/DocumentEditor";
-export { configureLoroDoc, loroToDocumentNode } from "./components/loroExtension";
-export { loroToMarkdown } from "./components/loroMarkdown";
 
 // Icons, structural components, and the 3D dice canvas.
+export { Avatar, type AvatarProps } from "./components/Avatar";
+export { PageHeader, SectionHeader, type PageHeaderProps, type SectionHeaderProps } from "./components/PageHeader";
+export {
+  HeroBlock,
+  HeroCallout,
+  HeroCastItem,
+  HeroCastList,
+  HeroChecklist,
+  LobbyHero,
+  type HeroBlockProps,
+  type HeroCalloutProps,
+  type HeroChecklistItem,
+  type LobbyHeroProps,
+} from "./components/LobbyHero";
+export { GameList, GameRow, ModuleCard, ModuleGrid, type GameRowProps, type ModuleCardProps } from "./components/LobbyCards";
+export { SeatCard, SeatList, type SeatCardProps } from "./components/SeatCard";
+export {
+  CharacterSelect,
+  CharacterSelectHeader,
+  CharacterSelectStage,
+  CharacterSpotlight,
+  LaunchBar,
+  LineupDivider,
+  LineupPip,
+  type CharacterSelectHeaderProps,
+  type CharacterSelectProps,
+  type CharacterSelectStageProps,
+  type CharacterSpotlightProps,
+  type LaunchBarProps,
+  type LineupPipProps,
+} from "./components/CharacterSelect";
+export { PanelSection, ActionRow, type PanelSectionProps, type ActionRowProps } from "./components/PanelSection";
 export { Icon, type IconName, type IconProps, type IconWeight } from "./components/Icon";
 export { EmptyState, type EmptyStateProps } from "./components/EmptyState";
 export { SearchField, type SearchFieldProps } from "./components/SearchField";

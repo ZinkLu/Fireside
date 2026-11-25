@@ -13,6 +13,7 @@ import CheckRegular from "@mingcute/icons/core-regular/check";
 import CloseRegular from "@mingcute/icons/core-regular/close";
 import CopyRegular from "@mingcute/icons/core-regular/copy";
 import Delete2Regular from "@mingcute/icons/core-regular/delete-2";
+import DicesRegular from "@mingcute/icons/core-regular/dices";
 import DownloadRegular from "@mingcute/icons/core-regular/download";
 import Earth3Regular from "@mingcute/icons/core-regular/earth-3";
 import EyeRegular from "@mingcute/icons/core-regular/eye";
@@ -73,6 +74,7 @@ import CheckFilled from "@mingcute/icons/core-filled/check";
 import CloseFilled from "@mingcute/icons/core-filled/close";
 import CopyFilled from "@mingcute/icons/core-filled/copy";
 import Delete2Filled from "@mingcute/icons/core-filled/delete-2";
+import DicesFilled from "@mingcute/icons/core-filled/dices";
 import DownloadFilled from "@mingcute/icons/core-filled/download";
 import Earth3Filled from "@mingcute/icons/core-filled/earth-3";
 import EyeFilled from "@mingcute/icons/core-filled/eye";
@@ -124,6 +126,7 @@ import Flag1Filled from "@mingcute/icons/core-filled/flag-1";
 
 const glyphs = {
   home: [Home4Regular, Home4Filled],
+  dices: [DicesRegular, DicesFilled],
   world: [Earth3Regular, Earth3Filled],
   book: [BookOpenTextRegular, BookOpenTextFilled],
   module: [GridRegular, GridFilled],

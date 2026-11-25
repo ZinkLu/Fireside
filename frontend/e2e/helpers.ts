@@ -16,14 +16,17 @@ export async function sampleVersion(request: APIRequestContext): Promise<string>
   return installed.module_version_id;
 }
 
-const seatChoiceLabels = {me:"我", ai:"AI", open:"留给朋友"} as const;
-export type Seating = Record<string, keyof typeof seatChoiceLabels>;
+const playerChoiceLabels = { me: "由我扮演", ai: "AI 扮演", open: "留给朋友" } as const;
+const gmChoiceLabels = { me: "由我担任", ai: "AI 主持", open: "留给朋友" } as const;
+export type Seating = Record<string, keyof typeof playerChoiceLabels>;
 
 export async function openGame(page: Page, versionId: string, seating: Seating = {}): Promise<string> {
   await page.goto(`/play/new/${versionId}`);
   await expect(page.getByRole("button", { name: "开始这一局" })).toBeVisible();
   for (const [seat, choice] of Object.entries(seating)) {
-    await page.getByRole("radiogroup", { name: `${seat}由谁来` }).getByRole("radio", { name: seatChoiceLabels[choice], exact: true }).click();
+    await page.getByRole("button", { name: `查看 ${seat}`, exact: true }).click();
+    const labels = seat === "GM" ? gmChoiceLabels : playerChoiceLabels;
+    await page.getByRole("radiogroup", { name: `${seat}由谁来` }).getByRole("radio", { name: labels[choice], exact: true }).click();
   }
   await page.getByRole("button", { name: "开始这一局" }).click();
   await page.waitForURL(/\/play\/gam_/);

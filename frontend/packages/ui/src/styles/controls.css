@@ -160,8 +160,11 @@
 .fs-seg__opt.is-you[aria-checked="true"] { color: var(--on-accent); font-weight: 700; }
 .fs-seg:not(.has-thumb) .fs-seg__opt.is-you[aria-checked="true"] { background: var(--accent); }
 .fs-seg__opt:disabled { opacity: .4; }
+.fs-seg--lg { padding: 4px; border-radius: var(--radius-md); }
+.fs-seg--lg .fs-seg__thumb { border-radius: var(--radius-sm); }
+.fs-seg--lg .fs-seg__opt { height: 38px; padding: 0 var(--space-4); border-radius: var(--radius-sm); font-size: 14px; }
 .fs-seg--block { display: flex; width: 100%; }
-.fs-seg--block .fs-seg__opt { flex: 1 1 auto; min-width: 0; padding: 0 var(--space-1); }
+.fs-seg--block .fs-seg__opt { flex: 1 1 0; min-width: 0; padding: 0 var(--space-2); }
 
 /* The whole option row is clickable, including its description. */
 .fs-radio-group { display: grid; gap: var(--space-2); }

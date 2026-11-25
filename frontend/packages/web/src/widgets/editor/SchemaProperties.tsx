@@ -1,6 +1,7 @@
 import { documentLabel } from "../../shared/i18n/documentLabels";
 import type { DocProperty, EditorDocType, PropertySchema, RuleDocumentSchema } from "@fireside/api-client";
-import { Button, Checkbox, Icon, PropertyList, PropertyRow, Select, TextInput } from "@fireside/ui";
+import { PropertyList, PropertyRow } from "@fireside/editor";
+import { Button, Checkbox, Icon, Select, TextInput } from "@fireside/ui";
 import { KeyName } from "../../shared/ui/KeyValueTable";
 import { useMemo, useState } from "react";
 import {

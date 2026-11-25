@@ -1,6 +1,7 @@
 import { documentLabel } from "../../shared/i18n/documentLabels";
 import type { GameDetail, ModuleBook, ModuleBookEntry } from "@fireside/api-client";
-import { Button, Disclosure, DocumentEditor, Field, SearchField, Segmented, TextInput } from "@fireside/ui";
+import { DocumentEditor } from "@fireside/editor";
+import { Button, Disclosure, Field, SearchField, Segmented, TextInput } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useGameBook } from "../../entities/play";

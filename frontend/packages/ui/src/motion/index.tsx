@@ -100,6 +100,8 @@ export interface ThemeScopeProps extends HTMLAttributes<HTMLDivElement> {
   theme: ModuleThemeSpec | null | undefined;
   /** Animate theme color changes. */
   smooth?: boolean;
+  /** Stretch as a flex column to fill a fixed-viewport parent. */
+  fill?: boolean;
   children?: ReactNode;
 }
 
@@ -107,6 +109,7 @@ export interface ThemeScopeProps extends HTMLAttributes<HTMLDivElement> {
 export function ThemeScope({
   theme,
   smooth = true,
+  fill = false,
   className,
   style,
   children,
@@ -115,7 +118,7 @@ export function ThemeScope({
   const inherited = useContext(ThemeStyleContext);
   const variables = useMemo(() => theme ? { ...inherited, ...moduleThemeVariables(theme) } : inherited, [inherited, theme]);
 
-  const classes = ["fs-theme-scope", smooth ? "is-smooth" : undefined, className].filter(Boolean).join(" ");
+  const classes = ["fs-theme-scope", smooth ? "is-smooth" : undefined, fill ? "is-fill" : undefined, className].filter(Boolean).join(" ");
   return (
     <ThemeStyleContext.Provider value={variables}>
       <div data-module-theme={theme?.id} className={classes} style={{ ...style, ...variables }} {...rest}>

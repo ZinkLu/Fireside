@@ -7,6 +7,8 @@ export interface SegmentedProps<V extends string = string> {
   onChange: (value: V) => void;
   "aria-label": string;
   className?: string;
+  /** Control height preset. Defaults to "md". */
+  size?: "md" | "lg";
   /** Split the available width equally among options. */
   block?: boolean;
 }
@@ -22,7 +24,7 @@ interface ThumbBox {
 }
 
 /** Segmented radio group with a sliding indicator and an accent for the current user's option. */
-export function Segmented<V extends string>({ value, options, onChange, className = "", block = false, "aria-label": ariaLabel }: SegmentedProps<V>) {
+export function Segmented<V extends string>({ value, options, onChange, className = "", size = "md", block = false, "aria-label": ariaLabel }: SegmentedProps<V>) {
   const group = useRef<HTMLDivElement>(null);
   const [thumb, setThumb] = useState<ThumbBox | null>(null);
   const [ready, setReady] = useState(false);
@@ -64,7 +66,7 @@ export function Segmented<V extends string>({ value, options, onChange, classNam
     return () => {
       observer.disconnect();
     };
-  }, [value, options.length, block, activeOption?.you]);
+  }, [value, options.length, block, size, activeOption?.you]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, current: V) => {
     const at = enabled.findIndex((option) => option.value === current);
@@ -83,7 +85,7 @@ export function Segmented<V extends string>({ value, options, onChange, classNam
     <div
       {...aria}
       ref={group}
-      className={`fs-seg${block ? " fs-seg--block" : ""}${thumb ? " has-thumb" : ""}${className ? ` ${className}` : ""}`}
+      className={`fs-seg${size === "lg" ? " fs-seg--lg" : ""}${block ? " fs-seg--block" : ""}${thumb ? " has-thumb" : ""}${className ? ` ${className}` : ""}`}
       role="radiogroup"
       aria-label={ariaLabel}
     >
