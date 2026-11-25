@@ -59,7 +59,7 @@ export function CurrentGame({ summary, module, menu }: { summary: GameSummary; m
                   seat={seat}
                   color={seatColorOf(game?.seats ?? [], seat.id)}
                   size="md"
-                  shape="circle"
+                  circle
                   turn={Boolean(game?.pending_speakers.includes(seat.id) && seat.id === game.my_seat_id)}
                   up={Boolean(game?.pending_speakers.includes(seat.id) && seat.id !== game.my_seat_id)}
                 />

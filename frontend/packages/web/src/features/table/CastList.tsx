@@ -7,11 +7,11 @@ import { seatColorOf } from "./seatColor";
 interface AvatarSeat { name: string; avatar_ref: string | null; role: SeatPublic["role"] }
 
 /** Resolve the character portrait media URL and render the shared @fireside/ui Avatar. */
-export function SeatAvatar({ seat, color, size = "md", shape = "rounded", turn, up, away }: {
+export function SeatAvatar({ seat, color, size = "md", circle, turn, up, away }: {
   seat: AvatarSeat;
   color?: string;
   size?: "xs" | "sm" | "md" | "lg" | "xl";
-  shape?: "rounded" | "circle";
+  circle?: boolean;
   turn?: boolean;
   up?: boolean;
   away?: boolean;
@@ -24,7 +24,7 @@ export function SeatAvatar({ seat, color, size = "md", shape = "rounded", turn, 
       src={url}
       initial={seatInitial(seat.name)}
       size={size}
-      shape={shape}
+      circle={circle}
       tone={seat.role === "gm" ? "gm" : "seat"}
       seatColor={color}
       turn={turn}

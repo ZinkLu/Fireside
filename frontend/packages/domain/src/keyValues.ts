@@ -36,17 +36,17 @@ export function renameKey<V>(record: Readonly<Record<string, V>>, from: string, 
   return Object.fromEntries(Object.entries(record).map(([name, value]) => [name === from ? clean : name, value]));
 }
 
-/** The JSON shape of an attribute value. Text stays text even when it reads like a number or a yes/no. */
-export type AttributeShape = "text" | "number" | "boolean" | "empty" | "list" | "object";
+/** The JSON kind of an attribute value. Text stays text even when it reads like a number or a yes/no. */
+export type AttributeKind = "text" | "number" | "boolean" | "empty" | "list" | "object";
 
-/** The shapes an author edits in place; the others are kept as they are. */
-export type EditableAttributeShape = Extract<AttributeShape, "text" | "number" | "boolean">;
+/** The kinds an author edits in place; the others are kept as they are. */
+export type EditableAttributeKind = Extract<AttributeKind, "text" | "number" | "boolean">;
 
-export const attributeShapeLabels: Readonly<Record<AttributeShape, string>> = {
+export const attributeKindLabels: Readonly<Record<AttributeKind, string>> = {
   text: "文本", number: "数字", boolean: "是/否", empty: "空值", list: "列表", object: "对象",
 };
 
-export function attributeShape(value: unknown): AttributeShape {
+export function attributeKind(value: unknown): AttributeKind {
   if (typeof value === "string") return "text";
 
   if (typeof value === "number") return "number";
@@ -59,9 +59,9 @@ export function attributeShape(value: unknown): AttributeShape {
 }
 
 export function isEditableAttribute(value: unknown): value is string | number | boolean {
-  const shape = attributeShape(value);
+  const kind = attributeKind(value);
 
-  return shape === "text" || shape === "number" || shape === "boolean";
+  return kind === "text" || kind === "number" || kind === "boolean";
 }
 
 /** Read-only text for any attribute value. */

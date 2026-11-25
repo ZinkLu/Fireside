@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attributeShape, attributeText, keyNameProblem, parseAttributeNumber, renameKey, withKeyValue, withoutKey } from "./keyValues.ts";
+import { attributeKind, attributeText, keyNameProblem, parseAttributeNumber, renameKey, withKeyValue, withoutKey } from "./keyValues.ts";
 
 const saved = () => ({ "type": "Tavern", "population": 1200, "appeared": false, "rumors": ["fire", "haunting"], "position": { x: 3, y: -1 }, "notes": null });
 
@@ -93,14 +93,14 @@ test("a typed number is accepted only once it is a finite number", () => {
   assert.ok(Object.is(parseAttributeNumber("-0"), 0));
 });
 
-test("value shapes are read from JSON types, never guessed from text", () => {
-  assert.equal(attributeShape("12"), "text");
-  assert.equal(attributeShape("true"), "text");
-  assert.equal(attributeShape(12), "number");
-  assert.equal(attributeShape(false), "boolean");
-  assert.equal(attributeShape(null), "empty");
-  assert.equal(attributeShape(["a"]), "list");
-  assert.equal(attributeShape({ a: 1 }), "object");
+test("value kinds are read from JSON types, never guessed from text", () => {
+  assert.equal(attributeKind("12"), "text");
+  assert.equal(attributeKind("true"), "text");
+  assert.equal(attributeKind(12), "number");
+  assert.equal(attributeKind(false), "boolean");
+  assert.equal(attributeKind(null), "empty");
+  assert.equal(attributeKind(["a"]), "list");
+  assert.equal(attributeKind({ a: 1 }), "object");
   assert.equal(attributeText(true), "是");
   assert.equal(attributeText(["fire", "haunting"]), '["fire","haunting"]');
   assert.equal(attributeText(null), "null");

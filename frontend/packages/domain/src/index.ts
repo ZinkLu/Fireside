@@ -24,9 +24,9 @@ export { markdownPreview, wikiSpans, resolveWikiLink, selectionActionPosition, t
 
 export { captureTextSelection, replaceTextSelection, type TextSelection } from "./selection";
 
-export { attributeShape, attributeShapeLabels, attributeText, isEditableAttribute, keyNameProblem, parseAttributeNumber, renameKey, withKeyValue, withoutKey } from "./keyValues";
+export { attributeKind, attributeKindLabels, attributeText, isEditableAttribute, keyNameProblem, parseAttributeNumber, renameKey, withKeyValue, withoutKey } from "./keyValues";
 
-export type { AttributeShape, EditableAttributeShape } from "./keyValues";
+export type { AttributeKind, EditableAttributeKind } from "./keyValues";
 
 export { chooseOccupant, continuesAuthor, defaultSeatChoices, isPrivateEvent, knowledgeSourceLabels, mergeEvents, occupantLabels, paceLabels, seatInitial, seatNameOf, seatPlans, seatRoleLabels, speakerOf } from "./table";
 

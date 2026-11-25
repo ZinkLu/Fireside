@@ -722,9 +722,9 @@ export function ComponentsView() {
               <>
                 <HeroBlock title="在场人物" meta={3}>
                   <HeroCastList>
-                    <HeroCastItem name="柳残阳" avatar={<Avatar name="柳残阳" shape="circle" seatColor="var(--seat-1)" turn />} />
-                    <HeroCastItem name="白小楼" avatar={<Avatar name="白小楼" shape="circle" seatColor="var(--seat-2)" />} />
-                    <HeroCastItem name="苏晚晴" avatar={<Avatar name="苏晚晴" shape="circle" seatColor="var(--seat-3)" />} />
+                    <HeroCastItem name="柳残阳" avatar={<Avatar name="柳残阳" circle seatColor="var(--seat-1)" turn />} />
+                    <HeroCastItem name="白小楼" avatar={<Avatar name="白小楼" circle seatColor="var(--seat-2)" />} />
+                    <HeroCastItem name="苏晚晴" avatar={<Avatar name="苏晚晴" circle seatColor="var(--seat-3)" />} />
                   </HeroCastList>
                 </HeroBlock>
                 <HeroCallout icon="d10" label="待检定 · D&D 5e" title="察看后院门闩" urgent />
@@ -740,7 +740,7 @@ export function ComponentsView() {
               <Avatar name="GM" tone="gm" />
               <Avatar name="柳残阳" seatColor="var(--seat-1)" turn />
               <Avatar name="白小楼" seatColor="var(--seat-2)" up />
-              <Avatar name="苏晚晴" seatColor="var(--seat-3)" shape="circle" online />
+              <Avatar name="苏晚晴" seatColor="var(--seat-3)" circle online />
               <Avatar name="哑仆" seatColor="var(--seat-4)" away />
             </div>
             <SeatList>
@@ -899,7 +899,7 @@ export function ComponentsView() {
                     badge={pickMine === "gm" ? "你" : undefined}
                     onClick={() => { setPickFocus("gm"); }}
                   >
-                    <Avatar name="GM" tone="gm" size="md" shape="circle" />
+                    <Avatar name="GM" tone="gm" size="md" circle />
                   </LineupPip>
                   <LineupDivider />
                   <LineupPip
@@ -912,7 +912,7 @@ export function ComponentsView() {
                     badgeTone={pickOpen === "c1" ? "muted" : "accent"}
                     onClick={() => { setPickFocus("c1"); }}
                   >
-                    <Avatar name="柳残阳" seatColor="var(--seat-1)" size="md" shape="circle" away={pickOpen === "c1"} />
+                    <Avatar name="柳残阳" seatColor="var(--seat-1)" size="md" circle away={pickOpen === "c1"} />
                   </LineupPip>
                   <LineupPip
                     label="查看白小楼"
@@ -924,7 +924,7 @@ export function ComponentsView() {
                     badgeTone={pickOpen === "c2" ? "muted" : "accent"}
                     onClick={() => { setPickFocus("c2"); }}
                   >
-                    <Avatar name="白小楼" seatColor="var(--seat-2)" size="md" shape="circle" away={pickOpen === "c2"} />
+                    <Avatar name="白小楼" seatColor="var(--seat-2)" size="md" circle away={pickOpen === "c2"} />
                   </LineupPip>
                 </>
               }

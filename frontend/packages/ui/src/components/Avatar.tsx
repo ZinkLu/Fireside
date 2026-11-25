@@ -6,7 +6,7 @@ export interface AvatarProps {
   /** Override the fallback character when no portrait image is shown. */
   initial?: string;
   size?: "xs" | "sm" | "md" | "lg" | "xl";
-  shape?: "rounded" | "circle";
+  circle?: boolean;
   tone?: "seat" | "gm" | "empty";
   /** CSS color value (for example `var(--seat-1)`) applied to `--seat`. */
   seatColor?: string;
@@ -27,7 +27,7 @@ export function Avatar({
   src,
   initial,
   size = "md",
-  shape = "rounded",
+  circle = false,
   tone = "seat",
   seatColor,
   turn = false,
@@ -43,7 +43,7 @@ export function Avatar({
   const classes = [
     "fs-avatar",
     `fs-avatar--${size}`,
-    shape === "circle" ? "fs-avatar--circle" : undefined,
+    circle ? "fs-avatar--circle" : undefined,
     tone === "gm" ? "fs-avatar--gm" : tone === "empty" ? "fs-avatar--empty" : undefined,
     turn ? "is-turn" : up ? "is-up" : undefined,
     away ? "is-away" : undefined,

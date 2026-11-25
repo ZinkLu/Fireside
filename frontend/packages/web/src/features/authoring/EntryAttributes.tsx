@@ -1,9 +1,9 @@
-import { attributeShape, attributeShapeLabels, attributeText, parseAttributeNumber, type EditableAttributeShape } from "@fireside/domain";
+import { attributeKind, attributeKindLabels, attributeText, parseAttributeNumber, type EditableAttributeKind } from "@fireside/domain";
 import { Checkbox, Select, TextInput } from "@fireside/ui";
 import { useId, useState } from "react";
 import { KeyValueTable, type KeyValueCell } from "../../shared/ui/KeyValueTable";
 
-const NEW_SHAPES = (["text", "number", "boolean"] as const).map((value) => ({ value, label: attributeShapeLabels[value] }));
+const NEW_KINDS = (["text", "number", "boolean"] as const).map((value) => ({ value, label: attributeKindLabels[value] }));
 const NUMBER_HINT = "填写数字，例如 12 或 -3.5";
 
 /** Partial input such as "-" or "1." stays in the field; only a finite number is stored, and leaving restores the stored one. */
@@ -43,26 +43,26 @@ export function EntryAttributes({ attributes, onChange, disabled }: {
   onChange: ((attributes: Record<string, unknown>) => void) | null;
   disabled: boolean;
 }) {
-  const [shape, setShape] = useState<EditableAttributeShape>("text");
+  const [kind, setKind] = useState<EditableAttributeKind>("text");
   const [text, setText] = useState("");
   const [checked, setChecked] = useState(false);
   const number = parseAttributeNumber(text);
 
-  const value = shape === "text" ? { ready: true as const, value: text }
-    : shape === "boolean" ? { ready: true as const, value: checked }
+  const value = kind === "text" ? { ready: true as const, value: text }
+    : kind === "boolean" ? { ready: true as const, value: checked }
       : number === null ? { ready: false as const, problem: text.trim() ? NUMBER_HINT : null } : { ready: true as const, value: number };
 
   return <KeyValueTable<unknown> label="属性" noun="属性" record={attributes} onChange={onChange} disabled={disabled}
-    kind={{ header: "类型", of: (current) => attributeShapeLabels[attributeShape(current)] }}
+    kind={{ header: "类型", of: (current) => attributeKindLabels[attributeKind(current)] }}
     renderValue={(cell) => <AttributeValue {...cell} />}
     displayValue={attributeText}
     namePlaceholder="名称，如 阵营"
     addition={{
-      kind: <Select<EditableAttributeShape> aria-label="新属性的类型" value={shape} options={NEW_SHAPES} disabled={disabled} onChange={setShape} />,
-      render: (control) => shape === "boolean"
+      kind: <Select<EditableAttributeKind> aria-label="新属性的类型" value={kind} options={NEW_KINDS} disabled={disabled} onChange={setKind} />,
+      render: (control) => kind === "boolean"
         ? <Checkbox checked={checked} aria-label={control.label} label={checked ? "是" : "否"} disabled={control.disabled} onChange={setChecked} />
-        : <TextInput value={text} aria-label={control.label} disabled={control.disabled} placeholder={shape === "number" ? "数字" : "值"}
-          inputMode={shape === "number" ? "decimal" : undefined} aria-invalid={!value.ready && value.problem ? true : undefined}
+        : <TextInput value={text} aria-label={control.label} disabled={control.disabled} placeholder={kind === "number" ? "数字" : "值"}
+          inputMode={kind === "number" ? "decimal" : undefined} aria-invalid={!value.ready && value.problem ? true : undefined}
           onChange={setText} onKeyDown={control.onKeyDown} />,
       value,
       reset: () => { setText(""); setChecked(false); },

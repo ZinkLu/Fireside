@@ -269,7 +269,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
           seat={{ name: entry.name, avatar_ref: entry.avatarRef, role: entry.role }}
           color={entry.role === "gm" ? undefined : entry.seatColor}
           size="md"
-          shape="circle"
+          circle
           away={occ === "open"}
         />
       </LineupPip>
