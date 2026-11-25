@@ -756,13 +756,9 @@ class StagingArea:
             if body is not None and not body.dirty:
                 body.fork = None
 
-    def _is_doc_dirty(self, doc_key: str) -> bool:
-        if doc_key in self.creations:
-            return True
-        entity_id = EntityId(doc_key)
-        body = self.bodies.get(entity_id)
-        fields = self.fields.get(entity_id)
-        return bool((body and body.dirty) or (fields and not fields.is_empty()))
+    def document_name(self, doc_key: str) -> str:
+        """Return the current effective title of a staged or existing document key."""
+        return self._effective_name(doc_key)
 
     def _build_document(self, doc_key: str, *, index: _TreeIndex | None = None) -> StagedDocument:
         idx = index or self._tree_index()

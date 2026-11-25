@@ -81,6 +81,7 @@ def selection(body: str, text: str) -> dict[str, object]:
 
 
 def legacy_excerpt(entity: Entity) -> str:
+    """Static fallback and legacy search_wiki/read_wiki excerpt serialization."""
     metadata = {
         "type": entity.doc_type,
         "aliases": entity.aliases,
@@ -374,9 +375,6 @@ class ReadLedger:
             return None if doc_key in self.docs_read else 1
         span = self.unread_span(doc_key, body, 0, len(body))
         return span[0] if span is not None else None
-
-    def has_read_full_document(self, doc_key: str, body: str) -> bool:
-        return self.first_unread_line(doc_key, body) is None
 
     def shift_after_edit(
         self,

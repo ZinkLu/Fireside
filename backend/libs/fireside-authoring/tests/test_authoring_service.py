@@ -96,7 +96,7 @@ async def ctx(tmp_path):
         AgentHost(
             SimpleNamespace(
                 clock=env.clock,
-                resolve_model=lambda purpose, ctx: SimpleNamespace(id="test:default"),
+                resolve_model=lambda purpose, ctx: SimpleNamespace(id=ctx.model_override or "test:default"),
                 supports_tools=lambda spec: True,
             ),
             loop=gateway,
@@ -183,15 +183,32 @@ async def test_session_picks_up_the_current_model(ctx):
     assert loop.request.ctx.model_override == "anthropic:second"
 
 
+def test_default_authoring_config_uses_progressive_context_and_strict_apply():
+    cfg = AuthoringConfig()
+    assert cfg.context_strategy == "progressive"
+    assert cfg.apply_strategy == "strict"
+
+
 async def test_tools_read_full_documents_only_in_the_session_target(ctx):
     env, s, loop, _, svc = ctx
     await svc.generate(s.world_id, prompt="Review the character documents.")
     tools = {t.name: t for t in loop.request.tools}
     deps = loop.request.deps
-    assert "brass key" in await tools["read_wiki"].func(deps, s.entity_ids["Mara"])
+    assert "read_wiki" not in tools and "search_wiki" not in tools
+    assert "brass key" in await tools["read_document"].func(deps, s.entity_ids["Mara"])
     with pytest.raises(DomainError):
-        await tools["read_wiki"].func(deps, "ent_other_world")
-    assert (await tools["search_wiki"].func(deps, "Mara")).find(s.entity_ids["Mara"]) >= 0
+        await tools["read_document"].func(deps, "ent_other_world")
+    assert (await tools["find_documents"].func(deps, "Mara")).find(s.entity_ids["Mara"]) >= 0
+
+    # Legacy static aliases remain available when explicitly configured for static mode (§3.7).
+    svc.config.context_strategy = "static"
+    await svc.generate(s.world_id, prompt="Review the character documents.")
+    static_tools = {t.name: t for t in loop.request.tools}
+    static_deps = loop.request.deps
+    assert "brass key" in await static_tools["read_wiki"].func(static_deps, s.entity_ids["Mara"])
+    with pytest.raises(DomainError):
+        await static_tools["read_wiki"].func(static_deps, "ent_other_world")
+    assert (await static_tools["search_wiki"].func(static_deps, "Mara")).find(s.entity_ids["Mara"]) >= 0
 
 
 async def test_prepare_reply_forwards_status_callback_to_the_loop_request(ctx):
@@ -201,7 +218,26 @@ async def test_prepare_reply_forwards_status_callback_to_the_loop_request(ctx):
     statuses: list[str] = []
     await svc.prepare_reply(session.id, content="Develop the setting.", on_status=statuses.append)
     assert loop.request.on_tool_status is not None
-    assert statuses == ["Reading workspace", "Generating reply"]
+    assert statuses == ["Reading workspace", "Generating reply", "Creating document"]
+    assert {t.name: t.status for t in loop.request.tools} == {
+        "list_folder": "Finding documents",
+        "find_documents": "Finding documents",
+        "search_text": "Finding documents",
+        "read_document": "Reading document",
+        "get_proposal": "Reading proposal",
+        "edit_document": "Editing document",
+        "insert_text": "Editing document",
+        "write_document": "Editing document",
+        "create_document": "Creating document",
+        "set_document_fields": "Updating document",
+        "edit_tree": "Organizing directory",
+        "set_workspace_fields": "Updating workspace",
+        "view_changes": "Reviewing changes",
+        "discard_changes": "Discarding changes",
+    }
+
+    svc.config.context_strategy = "static"
+    await svc.prepare_reply(session.id, content="Develop the setting.", on_status=statuses.append)
     assert {t.name: t.status for t in loop.request.tools} == {
         "list_folder": "Finding documents",
         "find_documents": "Finding documents",
@@ -217,6 +253,7 @@ async def test_paged_tool_citations_keep_one_short_excerpt_per_document(ctx):
     env, s, loop, _, svc = ctx
     from fireside_world.application import EntityService
 
+    svc.config.context_strategy = "static"
     async with transaction_scope():
         large = await (await env.load(EntityService)).create_entity(
             s.world_id, name="Chronicle", body_markdown="Beginning" + "A" * 12500 + "End"
@@ -242,7 +279,7 @@ async def test_paged_tool_citations_keep_one_short_excerpt_per_document(ctx):
     assert citation.id == large.id and citation.excerpt == large.body_markdown[:200]
 
 
-async def test_body_target_over_context_capacity_is_rejected_before_model_call(ctx):
+async def test_max_context_chars_bounds_static_only_and_not_progressive(ctx):
     env, seeded, loop, _, service = ctx
     from fireside_world.application import EntityService
 
@@ -250,6 +287,17 @@ async def test_body_target_over_context_capacity_is_rejected_before_model_call(c
         entity = await (await env.load(EntityService)).create_entity(
             seeded.world_id, name="Complete chronicle", body_markdown="Full text" * 16000
         )
+
+    # Progressive (default) is NOT bounded by max_context_chars even when set to the minimum 4,000.
+    service.config.max_context_chars = 4000
+    proposal = await service.generate(seeded.world_id, entity_id=entity.id, prompt="Edit the ending.")
+    assert proposal.operations and len(loop.calls) == 1
+    assert len(loop.request.prompt) < 4000
+
+    # Static fallback still enforces max_context_chars before invoking the model.
+    loop.calls.clear()
+    service.config.context_strategy = "static"
+    service.config.max_context_chars = 60000
     with pytest.raises(DomainError, match="exceeds the available authoring context"):
         await service.generate(seeded.world_id, entity_id=entity.id, prompt="Edit the ending.")
     assert not loop.calls
@@ -259,6 +307,7 @@ async def test_author_can_review_and_apply_a_folder_move(ctx):
     from fireside_world.domain.model import TreeNode
 
     env, seeded, loop, _, service = ctx
+    service.config.context_strategy = "static"
     doc_id = seeded.entity_ids["Tavern"]
     original = (await service.snapshot(seeded.world_id)).world.file_tree
     tree = (
@@ -275,3 +324,45 @@ async def test_author_can_review_and_apply_a_folder_move(ctx):
         await service.save_proposal(proposal)
         await service.apply(proposal.id)
     assert tree == (await service.snapshot(seeded.world_id)).world.file_tree
+
+
+async def test_static_fallback_retains_directory_and_excerpt_fitting_when_tools_unsupported(ctx):
+    from fireside_world.application import EntityService, WorldService
+    from fireside_world.domain.model import TreeNode
+
+    env, seeded, loop, _, service = ctx
+    # Keep default progressive strategy; disable tool support on the gateway to trigger static(fallback).
+    assert service.config.context_strategy == "progressive"
+    service.agent_host.gateway.supports_tools = lambda spec: False  # type: ignore[attr-defined]
+
+    # Small workspace: full file_tree preserved, no tools bound, prefilled sources present.
+    proposal = await service.generate(seeded.world_id, prompt="Add a lighthouse.")
+    assert proposal.operations
+    assert loop.request.tools == ()
+    assert loop.request.output_type is AuthoringOutput
+    small_req = GenerationRequest.model_validate_json(loop.request.prompt)
+    assert small_req.file_tree and not small_req.file_tree_truncated
+    assert any(s.id == seeded.entity_ids["Mara"] for s in small_req.sources)
+
+    # Large directory exceeding static fallback budget: _fit_file_tree truncates cleanly without 400.
+    entity_svc = await env.load(EntityService)
+    world_svc = await env.load(WorldService)
+    async with transaction_scope():
+        extra_nodes = list((await world_svc.get_world(seeded.world_id)).file_tree)
+        for idx in range(45):
+            created = await entity_svc.create_entity(
+                seeded.world_id, name=f"Archive Entry {idx}", body_markdown="Lore excerpt " * 120
+            )
+            extra_nodes.append(TreeNode(id=created.id, kind="file"))
+        # Deduplicate tree nodes while preserving order.
+        seen_ids: set[str] = set()
+        deduped = tuple(n for n in extra_nodes if not (n.id in seen_ids or seen_ids.add(n.id)))
+        await world_svc.update_world(seeded.world_id, file_tree=deduped)
+
+    service.config.max_context_chars = 6000
+    fallback_proposal = await service.generate(seeded.world_id, prompt="Add a lighthouse.")
+    assert fallback_proposal.operations
+    assert loop.request.tools == ()
+    large_req = GenerationRequest.model_validate_json(loop.request.prompt)
+    assert large_req.file_tree_truncated is True
+    assert len(loop.request.prompt) <= service.config.max_context_chars

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import secrets
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -673,11 +674,140 @@ def resolve_body_merge_ours(
     return resolved_tree, document_markdown(resolved_tree, catalog=catalog)
 
 
+_FENCE_OPEN_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
+_LIST_ITEM_RE = re.compile(r"^([ \t]*)([-+*]|\d{1,9}[.)])([ \t]+|$)")
+
+
+def _leading_columns(line: str) -> int:
+    cols = 0
+    for ch in line:
+        if ch == " ":
+            cols += 1
+        elif ch == "\t":
+            cols += 4 - (cols % 4)
+        else:
+            break
+    return cols
+
+
+def _match_fence_open(line: str, *, max_indent: int | None) -> tuple[str, int] | None:
+    if max_indent is not None and _leading_columns(line) > max_indent:
+        return None
+    match = _FENCE_OPEN_RE.match(line)
+    if match is None:
+        return None
+    fence, info = match.group(1), match.group(2)
+    if fence[0] == "`" and "`" in info:
+        return None
+    return fence[0], len(fence)
+
+
+def _is_fence_close(line: str, char: str, length: int, *, max_indent: int | None) -> bool:
+    if max_indent is not None and _leading_columns(line) > max_indent:
+        return False
+    stripped = line.strip(" \t")
+    return len(stripped) >= length and set(stripped) == {char}
+
+
+def _list_content_indent(line: str) -> int | None:
+    match = _LIST_ITEM_RE.match(line)
+    if match is None:
+        return None
+    indent_str, marker, space = match.group(1), match.group(2), match.group(3)
+    leading = _leading_columns(indent_str)
+    if leading > 3:
+        return None
+    after_marker = leading + len(marker)
+    cols = after_marker
+    for ch in space:
+        if ch == " ":
+            cols += 1
+        elif ch == "\t":
+            cols += 4 - (cols % 4)
+    space_cols = cols - after_marker
+    # CommonMark caps blank/over-indented list marker spacing to one column.
+    if space_cols == 0 or space_cols >= 5:
+        space_cols = 1
+    return after_marker + space_cols
+
+
+def _next_non_blank_indices(lines: Sequence[str]) -> list[int]:
+    n = len(lines)
+    indices = [n] * n
+    upcoming = n
+    for idx in range(n - 1, -1, -1):
+        if lines[idx].strip():
+            upcoming = idx
+        indices[idx] = upcoming
+    return indices
+
+
+def _advance_list_indent(line: str, *, has_current: bool, list_indent: int | None) -> int | None:
+    if not has_current:
+        return _list_content_indent(line)
+    if list_indent is not None and _leading_columns(line) < list_indent:
+        updated = _list_content_indent(line)
+        if updated is not None:
+            return updated
+    return list_indent
+
+
+def _split_markdown_blocks(markdown: str) -> list[str]:
+    """Split Markdown on block-separating blank lines without tearing fenced code blocks or list continuations.
+
+    Boundaries:
+    - Backtick (```+) and tilde (~~~+) fenced code blocks stay atomic across any internal blank lines,
+      including fences indented inside list items.
+    - Indented list-item continuations (multi-paragraph list items, nested lists, or indented code blocks
+      whose leading indentation meets the item's CommonMark content column) remain attached to their item.
+    - Sibling top-level loose list items separated by blank lines still split into separate blocks so
+      concurrent edits to distinct loose items merge independently.
+    - Top-level 4-space indented code blocks (not emitted by canonical Fireside Markdown) still split on
+      blank lines.
+    """
+    if not markdown:
+        return []
+    lines = markdown.split("\n")
+    n = len(lines)
+    next_non_blank = _next_non_blank_indices(lines)
+
+    blocks: list[str] = []
+    current: list[str] = []
+    fence: tuple[str, int] | None = None
+    list_indent: int | None = None
+
+    for idx, line in enumerate(lines):
+        max_indent = None if list_indent is not None else 3
+        if fence is not None:
+            current.append(line)
+            if _is_fence_close(line, fence[0], fence[1], max_indent=max_indent):
+                fence = None
+            continue
+
+        if current and line == "" and idx < n - 1:
+            nxt = next_non_blank[idx]
+            if list_indent is not None and nxt < n and _leading_columns(lines[nxt]) >= list_indent:
+                current.append(line)
+                continue
+            blocks.append("\n".join(current))
+            current = []
+            list_indent = None
+            continue
+
+        list_indent = _advance_list_indent(line, has_current=bool(current), list_indent=list_indent)
+        fence = _match_fence_open(line, max_indent=None if list_indent is not None else 3)
+        current.append(line)
+
+    if current:
+        blocks.append("\n".join(current))
+    return blocks
+
+
 def three_way_merge_markdown_ours(base_markdown: str, ours_markdown: str, theirs_markdown: str) -> str:
-    """Paragraph-level 3-way fallback for proposals without Loro deltas: ours wins overlaps, theirs wins elsewhere."""
-    base_blocks = base_markdown.split("\n\n") if base_markdown else []
-    ours_blocks = ours_markdown.split("\n\n") if ours_markdown else []
-    theirs_blocks = theirs_markdown.split("\n\n") if theirs_markdown else []
+    """Block-level 3-way fallback for proposals without Loro deltas: ours wins overlaps, theirs wins elsewhere."""
+    base_blocks = _split_markdown_blocks(base_markdown)
+    ours_blocks = _split_markdown_blocks(ours_markdown)
+    theirs_blocks = _split_markdown_blocks(theirs_markdown)
     chosen = _merge_three_way_hunks(base_blocks, ours_blocks, theirs_blocks)
     return "\n\n".join(text for text, _ in chosen)
 

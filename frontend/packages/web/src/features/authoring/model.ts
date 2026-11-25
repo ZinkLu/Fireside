@@ -28,6 +28,45 @@ const CONFLICT_REASON_LABELS: Record<string, string> = {
   missing_baseline: "文档基准记录不可用（无法自动比对），请核对内容或重新生成",
 };
 
+const STATUS_CODE_BY_MESSAGE: Record<string, string> = {
+  "Reading workspace": "reading_workspace",
+  "Searching sources": "searching_sources",
+  "Finding documents": "finding_documents",
+  "Reading document": "reading_document",
+  "Reading proposal": "reading_proposal",
+  "Editing document": "editing_document",
+  "Creating document": "creating_document",
+  "Updating document": "updating_document",
+  "Organizing directory": "organizing_directory",
+  "Updating workspace": "updating_workspace",
+  "Reviewing changes": "reviewing_changes",
+  "Discarding changes": "discarding_changes",
+  "Generating reply": "generating_reply",
+  "Saving reply": "saving_reply",
+};
+
+export function formatAuthoringStatus(status: { message: string; code?: string; args?: Record<string, string> }): string {
+  const code = status.code ?? STATUS_CODE_BY_MESSAGE[status.message];
+  const name = (status.args?.name ?? "").trim();
+  switch (code) {
+    case "reading_workspace": return "正在读取工作区…";
+    case "searching_sources": return "正在检索外部资料…";
+    case "finding_documents": return "正在查找文档…";
+    case "reading_document": return name ? `正在阅读《${name}》…` : "正在阅读文档…";
+    case "reading_proposal": return "正在查阅历史提案…";
+    case "editing_document": return name ? `正在修改《${name}》…` : "正在修改文档…";
+    case "creating_document": return name ? `正在起草《${name}》…` : "正在起草新文档…";
+    case "updating_document": return name ? `正在更新《${name}》属性…` : "正在更新文档属性…";
+    case "organizing_directory": return "正在整理目录结构…";
+    case "updating_workspace": return "正在更新工作区信息…";
+    case "reviewing_changes": return name ? `正在核对《${name}》改动…` : "正在核对改动内容…";
+    case "discarding_changes": return name ? `正在撤销《${name}》暂存改动…` : "正在撤销暂存改动…";
+    case "generating_reply": return "正在整理回复…";
+    case "saving_reply": return "正在保存回复…";
+    default: return status.message;
+  }
+}
+
 export const operationLabels: Record<AuthoringOperation["action"], string> = {
   replace_tree: "调整文档树", create_entity: "新建文档", update_entity: "修改文档", update_world: "修改世界介绍", update_module: "修改模组",
 };

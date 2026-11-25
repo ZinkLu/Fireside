@@ -32,7 +32,7 @@ async def control(body: FaultControl) -> dict[str, bool]:
     TestProviderControl.reset()
     TestProviderControl.latency(body.latency_ms)
     TestProviderControl.fail_on_call(*body.fail_on_call)
-    app.state.container.config.authoring.context_strategy = body.authoring_context_strategy or "static"
+    app.state.container.config.authoring.context_strategy = body.authoring_context_strategy or "progressive"
     app.state.container.config.authoring.apply_strategy = body.authoring_apply_strategy or "strict"
     return {"ok": True}
 

@@ -189,3 +189,20 @@ test("disconnect recovery reads a saved turn with the original identity and does
   assert.equal(await readAuthoringSessionAfterDisconnect(failed, "session-1"), undefined);
   assert.equal(calls, 2);
 });
+
+test("status frames forward structured code and args alongside backward-compatible message", async () => {
+  const rt = fakeRealtime();
+  const received = [];
+  const pending = streamAuthoringMessage(createClient(), rt, "session-1", input, (event) => { received.push(event); }, { replyId: "reply-1" });
+  rt.ack({ type: "accepted", reply_id: "reply-1", reply: state("running") });
+  await tick();
+  rt.deliver(...frame("reply.status", { message: "Editing document", code: "editing_document" }));
+  rt.deliver(...frame("reply.status", { message: "Editing document", code: "editing_document", args: { name: "Sage" } }));
+  rt.deliver(...frame("reply.status", { message: "Editing document", code: "editing_document", args: { name: "Sage" } }));
+  rt.deliver(...frame("reply.complete", result));
+  await pending;
+  assert.deepEqual(received, [
+    { type: "status", message: "Editing document", code: "editing_document" },
+    { type: "status", message: "Editing document", code: "editing_document", args: { name: "Sage" } },
+  ]);
+});

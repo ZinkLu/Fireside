@@ -176,11 +176,28 @@ class AuthoringTools:
     ledger: ReadLedger
     budget: ToolOutputBudget
     staging: StagingArea | None = None
+    on_status_detail: Callable[[str, str, dict[str, str]], None] | None = None
 
     def _require_staging(self) -> StagingArea:
         if self.staging is None:
             raise ValidationError("Editing tools are unavailable in this mode.")
         return self.staging
+
+    def _resolve_doc_name(self, doc: str) -> str | None:
+        try:
+            if self.staging is not None:
+                key = self.staging.resolve_document_key(doc)
+                return clip(self.staging.document_name(key), 80)
+            return clip(self.view.document(doc).name, 80)
+        except ValidationError:
+            return None
+
+    def _emit_doc_status(self, message: str, code: str, doc: str) -> None:
+        if self.on_status_detail is None:
+            return
+        name = self._resolve_doc_name(doc)
+        if name:
+            self.on_status_detail(message, code, {"name": name})
 
     async def list_folder(self, deps: TurnDeps, folder: str = "", offset: int = 0) -> str:
         """List one level by folder ID or path. An empty folder is the root. __unfiled__ holds unplaced files."""
@@ -395,6 +412,8 @@ class AuthoringTools:
             is_base_view,
             base_markdown,
         ) = await self._load_read_target(doc)
+        if self.on_status_detail is not None and isinstance(card.get("name"), str) and card["name"]:
+            self.on_status_detail("Reading document", "reading_document", {"name": clip(card["name"], 80)})
         lines: list[str] = body_markdown.split("\n") if body_markdown else []
         if not 1 <= start_line <= max(1, len(lines)) or max_lines < 1 or start_column < 0:
             raise ValidationError("Use a valid one-based start_line, positive max_lines and nonnegative start_column.")
@@ -473,6 +492,7 @@ class AuthoringTools:
     ) -> str:
         """Replace exact anchored text in a staged document. Supply old_string/new_string or an atomic edits list."""
         staging = self._require_staging()
+        self._emit_doc_status("Editing document", "editing_document", doc)
         if edits is not None:
             if old_string is not None or new_string is not None:
                 raise ValidationError("Supply either old_string/new_string or edits, not both.")
@@ -486,11 +506,13 @@ class AuthoringTools:
     async def insert_text(self, deps: TurnDeps, doc: str, text: str, position: str = "end") -> str:
         """Insert Markdown at start, end, after_heading:<h>, before_heading:<h>, or end_of_section:<h>."""
         staging = self._require_staging()
+        self._emit_doc_status("Editing document", "editing_document", doc)
         return await staging.insert_text(doc, text, position, ledger=self.ledger, page_limit=self.budget.page_limit)
 
     async def write_document(self, deps: TurnDeps, doc: str, content: str) -> str:
         """Replace the full body of a newly created or short (<=8,000 chars, fully read) document."""
         staging = self._require_staging()
+        self._emit_doc_status("Editing document", "editing_document", doc)
         return await staging.write_document(doc, content, ledger=self.ledger, page_limit=self.budget.page_limit)
 
     async def create_document(
@@ -506,6 +528,8 @@ class AuthoringTools:
     ) -> str:
         """Create a staged document and return its temporary ID (new:N) for follow-up edits or links."""
         staging = self._require_staging()
+        if self.on_status_detail is not None and name.strip():
+            self.on_status_detail("Creating document", "creating_document", {"name": clip(name.strip(), 80)})
         return staging.create_document(
             name=name,
             doc_type=doc_type,
@@ -530,6 +554,7 @@ class AuthoringTools:
     ) -> str:
         """Update document metadata or merge-patch attributes (set a key to null to remove it)."""
         staging = self._require_staging()
+        self._emit_doc_status("Updating document", "updating_document", doc)
         return staging.set_document_fields(
             doc,
             name=name,
@@ -559,15 +584,19 @@ class AuthoringTools:
     async def view_changes(self, deps: TurnDeps, doc: str = "", offset: int = 0) -> str:
         """Review all staged changes or inspect a paged unified diff for one staged document."""
         staging = self._require_staging()
+        if doc:
+            self._emit_doc_status("Reviewing changes", "reviewing_changes", doc)
         return staging.view_changes(doc, offset=offset, page_limit=self.budget.page_limit)
 
     async def discard_changes(self, deps: TurnDeps, doc: str) -> str:
         """Discard all staged changes for one document and restore its base state."""
         staging = self._require_staging()
+        self._emit_doc_status("Discarding changes", "discarding_changes", doc)
         return staging.discard_changes(doc, ledger=self.ledger)
 
     # ------------------------------------------------------------------
-    # Legacy static compatibility tools
+    # Legacy static compatibility tools (retained per design §3.7 for
+    # explicit context_strategy="static"; never exposed in progressive mode).
     # ------------------------------------------------------------------
 
     async def search_wiki(self, deps: TurnDeps, query: str = "", offset: int = 0) -> str:

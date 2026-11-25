@@ -445,6 +445,56 @@ def test_three_way_merge_markdown_ours_preserves_non_conflicting_paragraphs():
     assert merged == "Para A human.\n\nPara B proposal.\n\nPara C base.\n\nPara D human."
 
 
+def test_three_way_merge_markdown_ours_keeps_fenced_code_blocks_atomic_across_blank_lines():
+    # Backtick fenced code block with internal blank lines: concurrent edit to code + unrelated paragraph.
+    base = "Intro base.\n\n```python\ndef roll():\n    total = 1\n\n    return total\n```\n\nOutro base."
+    ours = "Intro base.\n\n```python\ndef roll():\n    total = 2\n\n    return total + 1\n```\n\nOutro base."
+    theirs = "Intro human.\n\n```python\ndef roll():\n    total = 1\n\n    return total\n```\n\nOutro human."
+    merged = three_way_merge_markdown_ours(base, ours, theirs)
+    assert merged == (
+        "Intro human.\n\n```python\ndef roll():\n    total = 2\n\n    return total + 1\n```\n\nOutro human."
+    )
+
+    # Both sides edit different halves of the SAME fenced code block across its blank line:
+    # the entire fenced block resolves atomically to ours (never interleaving half-human / half-proposal code).
+    theirs_conflict = "Intro human.\n\n```python\ndef roll():\n    total = 99\n\n    return total\n```\n\nOutro base."
+    merged_conflict = three_way_merge_markdown_ours(base, ours, theirs_conflict)
+    assert merged_conflict == (
+        "Intro human.\n\n```python\ndef roll():\n    total = 2\n\n    return total + 1\n```\n\nOutro base."
+    )
+
+    # Tilde fence and 4-backtick fence containing triple backticks with internal blank lines.
+    tilde_base = "Lead.\n\n~~~txt\nline 1\n\nline 2\n~~~\n\n````md\n```py\nx = 1\n\ny = 2\n```\n````\n\nTail."
+    tilde_ours = tilde_base.replace("line 2", "line 2 ai").replace("y = 2", "y = 20")
+    tilde_theirs = tilde_base.replace("Lead.", "Lead human.").replace("line 1", "line 1 human")
+    tilde_merged = three_way_merge_markdown_ours(tilde_base, tilde_ours, tilde_theirs)
+    assert "Lead human." in tilde_merged
+    assert "~~~txt\nline 1\n\nline 2 ai\n~~~" in tilde_merged
+    assert "````md\n```py\nx = 1\n\ny = 20\n```\n````" in tilde_merged
+    assert "line 1 human" not in tilde_merged
+
+
+def test_three_way_merge_markdown_ours_preserves_list_continuations_and_merges_loose_siblings():
+    # Multi-paragraph list item with nested fenced code block stays atomic; sibling loose item merges independently.
+    base = "- Step 1\n\n  Detail for step 1.\n\n  ```py\n  a = 1\n\n  b = 2\n  ```\n\n- Step 2\n\n- Step 3"
+    ours = base.replace("b = 2", "b = 20")
+    theirs = base.replace("- Step 2", "- Step 2 human").replace("Detail for step 1.", "Detail human.")
+    merged = three_way_merge_markdown_ours(base, ours, theirs)
+    # Step 1 conflicted as one atomic item -> takes ours cleanly; sibling Step 2 preserves human edit!
+    assert "Detail for step 1." in merged
+    assert "Detail human." not in merged
+    assert "  ```py\n  a = 1\n\n  b = 20\n  ```" in merged
+    assert "- Step 2 human" in merged
+    assert "- Step 3" in merged
+
+    # Nested list inside an outer item followed by an outer continuation paragraph stays atomic.
+    nested_base = "- Outer\n  - Inner\n\n  Outer continuation.\n\nAfter."
+    nested_ours = nested_base.replace("Outer continuation.", "Outer ai.")
+    nested_theirs = nested_base.replace("- Outer", "- Outer human").replace("After.", "After human.")
+    nested_merged = three_way_merge_markdown_ours(nested_base, nested_ours, nested_theirs)
+    assert nested_merged == "- Outer\n  - Inner\n\n  Outer ai.\n\nAfter human."
+
+
 def test_analyze_body_merge_pure_same_slot_block_insertions_preserve_both_blocks_cleanly():
     snap = _seed_snapshot()
     fork = DocumentFork.from_stored(snap)
