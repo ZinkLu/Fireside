@@ -31,6 +31,13 @@ repos:
         language: system
         files: ^frontend/packages/.*\.(ts|tsx|js|jsx)$
 
+      - id: frontend-oxlint
+        name: frontend · oxlint (anti-slop)
+        entry: bash -c 'cd frontend && exec pnpm exec oxlint "${@/#frontend\//}"' --
+        language: system
+        files: ^frontend/.*\.(ts|tsx|js|mjs)$
+        exclude: ^(frontend/scripts/oxlint/anti-slop/|frontend/packages/api-client/src/generated\.ts$)
+
       - id: frontend-tsc
         name: frontend · tsc -b (all packages)
         entry: bash -c 'cd frontend && exec pnpm --silent -r typecheck'

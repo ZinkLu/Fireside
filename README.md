@@ -63,11 +63,11 @@ fireside --home /path/to/workspace doctor
 | 范围 | 命令 |
 |---|---|
 | 后端 | 根目录运行 `scripts/check_backend.sh`，在 `backend/` 运行 `.venv/bin/pytest -q` |
-| 前端 | 在 `frontend/` 运行 `pnpm typecheck`、`pnpm lint`、`pnpm test`、`pnpm build` |
+| 前端 | 在 `frontend/` 运行 `pnpm typecheck`、`pnpm lint`、`pnpm lint:ox`、`pnpm test`、`pnpm build` |
 | API | 在 `frontend/` 运行 `pnpm gen:api`，提交生成契约并运行 `pnpm check:api` |
 | 浏览器 | 在 `frontend/` 运行 `pnpm test:e2e` |
 | 发行 | `scripts/build_release.sh --out DIRECTORY`，再运行 `scripts/smoke_release.sh --wheels DIRECTORY` |
 
-事件权限、局内状态、版本不可变、网关记账、幂等提交、界面词表和包内隐私分别由相应测试维护。日常开发从本页、源码与随包样例进入。指定的本机截图、回放和实验记录可保存在 Git 忽略的 `.data/`。
+`pnpm lint:ox` 运行 vendored anti-slop 规则集（Oxlint JS 插件，[溯源与配置偏差](frontend/scripts/oxlint/anti-slop/UPSTREAM.md)）：开放 JSON 契约用 `@fireside/domain` 的 `JsonValue`/`JsonObject` 与边界守卫，类型断言须附 `SAFETY:` 注释。事件权限、局内状态、版本不可变、网关记账、幂等提交、界面词表和包内隐私分别由相应测试维护。日常开发从本页、源码与随包样例进入。指定的本机截图、回放和实验记录可保存在 Git 忽略的 `.data/`。
 
 [架构门禁](backend/tests/test_architecture.py) · [前端词表](frontend/packages/web/src/shared/i18n/glossary.json) · [数据库迁移](backend/libs/fireside-store/src/fireside_store/schema/versions/)
