@@ -7,6 +7,7 @@ import { authoringKeys, targetChangeKeys, useAuthoringClient, useAuthoringSessio
 import { AuthoringContext, AuthoringDismissContext, AuthoringHostContext, AuthoringWorkspaceContext, type AuthoringEditorContext, type AuthoringHostBridge, type AuthoringHostCallbacks, type AuthoringWorkspace } from "./context";
 import { AuthoringConversation, AuthoringControls } from "./AuthoringConversation";
 import { belongsToTarget, cacheCompletedConversation, clearSourceContext, conversationKey, draftForLaunch, effectiveEntityId, emptyConversationDraft, moveConversationDraft, recoverConversationReply, sameConversation, scopeKey, sessionTarget, targetBasePath, targetForEditorContext, type ConversationDraft, type ConversationTarget } from "./conversationState";
+import { formatAuthoringStatus } from "./model";
 import type { AuthoringDetail, AuthoringLaunch, AuthoringReply, AuthoringSession } from "./types";
 import { clearPendingReply, loadPendingReply, savePendingReply } from "./pendingReply";
 import { useConversationDrafts } from "./useConversationDrafts";
@@ -122,7 +123,7 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
     const controller = new AbortController();
     streamController.current = controller;
     const onEvent = (event: AuthoringStreamEvent) => {
-      setStreaming((previous) => event.type === "answer" ? { ...previous, content: event.content } : { ...previous, status: event.message });
+      setStreaming((previous) => event.type === "answer" ? { ...previous, content: event.content } : { ...previous, status: formatAuthoringStatus(event) });
     };
     try {
       if (request.attach) { setActiveReplyId(request.attach); return await followAuthoringReply(client, rt, sessionId, request.attach, onEvent, { signal: controller.signal }); }
@@ -168,7 +169,7 @@ export function AuthoringProvider({ children, enabled }: { children: ReactNode; 
     followed.current.add(latestReply.reply_id);
     requestLock.current = true;
     setRequestTarget(target);
-    setStreaming({ content: latestReply.answer, status: latestReply.status_message || "创作助手正在回复…" });
+    setStreaming({ content: latestReply.answer, status: latestReply.status_message ? formatAuthoringStatus({ message: latestReply.status_message }) : "创作助手正在回复…" });
     send.mutate({ target, draft: { ...emptyConversationDraft, content: latestReply.content }, attach: latestReply.reply_id });
   }, [active, send, target, latestReply]);
   const updateDraft = (patch: Partial<ConversationDraft>) => { setDrafts((previous) => ({ ...previous, [key]: { ...(previous[key] ?? draft), ...patch } })); };

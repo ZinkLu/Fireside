@@ -10,11 +10,17 @@ export type AuthoringMessageResult = components["schemas"]["MessageResult"];
 export type AuthoringSessionDetail = components["schemas"]["SessionDetailView"];
 export type AuthoringReplyState = components["schemas"]["ReplyState"];
 export type AuthoringStreamEvent =
-  | { type: "status"; message: string }
+  | { type: "status"; message: string; code?: string; args?: Record<string, string> }
   | { type: "answer"; content: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function parseStatusArgs(value: unknown): Record<string, string> | undefined {
+  if (!isRecord(value)) return undefined;
+  const entries = Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string");
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
 /** Stable across retries, including plain HTTP on a LAN. */
@@ -82,7 +88,13 @@ function followReply(
       settle();
     };
     const fail = (error: unknown) => { finish(() => { reject(error instanceof Error ? error : new Error(String(error))); }); };
-    const status = (message: string) => { if (message && message !== lastStatus) { lastStatus = message; onEvent({ type: "status", message }); } };
+    const status = (message: string, code?: string, args?: Record<string, string>) => {
+      if (!message && !code) return;
+      const key = JSON.stringify([message, code ?? "", args ?? null]);
+      if (key === lastStatus) return;
+      lastStatus = key;
+      onEvent({ type: "status", message, ...(code ? { code } : {}), ...(args ? { args } : {}) });
+    };
     const answer = (content: string) => { if (content && content !== lastAnswer) { lastAnswer = content; onEvent({ type: "answer", content }); } };
     const apply = (state: AuthoringReplyState) => {
       if (state.status === "running") {
@@ -129,7 +141,13 @@ function followReply(
       }
       if (data.reply_id !== replyId || !payload) return;
       armIdle();
-      if (e.type === "reply.status" && typeof payload.message === "string") status(payload.message);
+      if (e.type === "reply.status" && (typeof payload.message === "string" || typeof payload.code === "string")) {
+        status(
+          typeof payload.message === "string" ? payload.message : "",
+          typeof payload.code === "string" ? payload.code : undefined,
+          parseStatusArgs(payload.args),
+        );
+      }
       else if (e.type === "reply.answer" && typeof payload.content === "string") answer(payload.content);
       else if (e.type === "reply.complete") finish(() => { resolve(payload as unknown as AuthoringMessageResult); });
       else if (e.type === "reply.error") {

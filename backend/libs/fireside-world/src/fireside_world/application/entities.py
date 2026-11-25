@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from dataclasses import asdict, replace
 from typing import TYPE_CHECKING
 
-from fireside_docs.domain.document import bind_document_links, rename_document_links
+from fireside_docs.domain.document import DocumentNode, bind_document_links, rename_document_links
 from fireside_docs.domain.wiki_grammar import attribute_targets, rename_attribute_links
 from fireside_ioc import BaseService
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
@@ -161,6 +161,7 @@ class EntityService(BaseService):
         expected_fingerprint: str | None = None,
         body_markdown: str | None = None,
         resolve_links: bool = True,
+        rename_affected: set[EntityId] | None = None,
     ) -> Entity:
         entity = await self.get_entity(entity_id)
         if expected_fingerprint and entity_fingerprint(entity) != expected_fingerprint:
@@ -188,7 +189,9 @@ class EntityService(BaseService):
                 entity.container_id, set(attribute_targets(attributes)) - set(attribute_targets(entity.attributes))
             )
         if updated.name != entity.name:
-            await self._propagate_rename(entity, updated, before_entities, tree)
+            propagated = await self._propagate_rename(entity, updated, before_entities, tree)
+            if rename_affected is not None:
+                rename_affected.update(propagated)
         if updated.doc_type != "character" and entity.doc_type == "character":
             await self._remove_cast(entity)
         await self.rule_snapshots.refresh(entity.container_id)
@@ -200,7 +203,7 @@ class EntityService(BaseService):
         updated: Entity,
         before_entities: Sequence[Entity],
         tree: tuple[TreeNode, ...],
-    ) -> None:
+    ) -> set[EntityId]:
         after_entities = await self.entities.list(previous.container_id)
         catalog = build_link_catalog(after_entities, tree)
         folders = document_paths(tree)
@@ -210,6 +213,7 @@ class EntityService(BaseService):
             sum(1 for e in before_entities if normalize_name(e.name) == normalize_name(previous.name)) == 1
         )
         new_target = catalog.canonical_target(updated.id) or updated.name
+        affected: set[EntityId] = set()
 
         for other in after_entities:
             if unique_previous:
@@ -219,12 +223,15 @@ class EntityService(BaseService):
                 if renamed_attrs != other.attributes:
                     source = replace(other.source, overridden=True) if other.source else None
                     await self.entities.save(replace(other, attributes=renamed_attrs, source=source))
+                    affected.add(other.id)
             if other.source and not other.source.overridden:
                 continue
             other_folder = folders.get(other.id, ())
-            await self.bodies.transform(
-                other.id,
-                lambda doc_tree, f=other_folder: bind_document_links(
+            body_mutated = False
+
+            def _rewrite_links(doc_tree: DocumentNode, f: tuple[str, ...] = other_folder) -> DocumentNode:
+                nonlocal body_mutated
+                next_tree = bind_document_links(
                     rename_document_links(
                         doc_tree,
                         previous.name,
@@ -236,9 +243,15 @@ class EntityService(BaseService):
                     ),
                     catalog,
                     current_folder=f,
-                ),
-                catalog=catalog,
-            )
+                )
+                if next_tree != doc_tree:
+                    body_mutated = True
+                return next_tree
+
+            await self.bodies.transform(other.id, _rewrite_links, catalog=catalog)
+            if body_mutated:
+                affected.add(other.id)
+        return affected
 
     async def _remove_cast(self, entity: Entity) -> None:
         module = await self.modules.by_world(entity.container_id)

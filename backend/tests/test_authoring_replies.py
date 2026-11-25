@@ -266,3 +266,24 @@ def test_cancel_before_the_background_task_runs_still_ends_the_reply(client):
     )
     assert current["latest_reply"]["error"]["code"] == "E_CANCELLED"
     assert current["messages"] == []
+
+
+def test_reply_status_frames_carry_codes_and_document_args_with_message_compat(client, realtime, authoring_strategy):
+    world = client.post(f"{API}/worlds", json={"name": "Status world"}).json()
+    doc = client.post(
+        f"{API}/worlds/{world['id']}/entities",
+        json={"name": "Sage", "doc_type": "text"},
+    ).json()
+    session = client.post(f"{API}/worlds/{world['id']}/authoring/sessions", json={}).json()
+    with realtime() as rt:
+        rt.subscribe("authoring", session["id"])
+        send(rt, session["id"], content="Expand Sage.", mode="edit", entity_id=doc["id"])
+        rt.until(finished("reply-0001"))
+    statuses = [payload for name, payload in reply_frames(rt, "reply-0001") if name == "reply.status"]
+    assert statuses
+    assert all(isinstance(p.get("message"), str) and p["message"] for p in statuses)
+    codes = [p.get("code") for p in statuses]
+    assert "reading_workspace" in codes and "generating_reply" in codes and "saving_reply" in codes
+    if authoring_strategy == "progressive":
+        assert any(p.get("code") == "reading_document" and p.get("args") == {"name": "Sage"} for p in statuses)
+        assert any(p.get("code") == "editing_document" and p.get("args") == {"name": "Sage"} for p in statuses)

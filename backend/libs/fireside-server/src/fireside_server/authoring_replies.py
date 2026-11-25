@@ -95,6 +95,23 @@ class _Reply:
 #: Frame name, payload and whether to retain it for resumption.
 Emit = Callable[[str, dict[str, Any], bool], None]
 
+_STATUS_CODES: dict[str, str] = {
+    "Reading workspace": "reading_workspace",
+    "Searching sources": "searching_sources",
+    "Finding documents": "finding_documents",
+    "Reading document": "reading_document",
+    "Reading proposal": "reading_proposal",
+    "Editing document": "editing_document",
+    "Creating document": "creating_document",
+    "Updating document": "updating_document",
+    "Organizing directory": "organizing_directory",
+    "Updating workspace": "updating_workspace",
+    "Reviewing changes": "reviewing_changes",
+    "Discarding changes": "discarding_changes",
+    "Generating reply": "generating_reply",
+    "Saving reply": "saving_reply",
+}
+
 
 class ReplyStream:
     """Accumulate the reply and publish updates to its subscribers."""
@@ -112,9 +129,18 @@ class ReplyStream:
             self.answer = partial.answer
             self.emit("reply.answer", {"content": partial.answer}, False)
 
-    def status(self, message: str) -> None:
+    def status(self, message: str, *, code: str | None = None, args: dict[str, str] | None = None) -> None:
         self.status_message = message
-        self.emit("reply.status", {"message": message}, True)
+        resolved_code = code or _STATUS_CODES.get(message)
+        payload: dict[str, Any] = {"message": message}
+        if resolved_code is not None:
+            payload["code"] = resolved_code
+        if args:
+            payload["args"] = dict(args)
+        self.emit("reply.status", payload, True)
+
+    def status_detail(self, message: str, code: str, args: dict[str, str]) -> None:
+        self.status(message, code=code, args=args)
 
 
 def _ts() -> str:
@@ -232,6 +258,7 @@ class ReplyRegistry:
                 search_query=body.search_query,
                 on_output=stream.output,
                 on_status=stream.status,
+                on_status_detail=stream.status_detail,
             )
             stream.status("Saving reply")
             async with transaction_scope():

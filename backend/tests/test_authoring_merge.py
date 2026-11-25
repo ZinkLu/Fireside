@@ -868,3 +868,87 @@ def test_use_proposal_with_single_created_entity_binds_wiki_reference_to_real_id
 
     walk(ast)
     assert wiki_ids == [order_id]
+
+
+def test_merge_apply_rename_only_relaxes_toctou_for_rename_affected_documents(client, staged, monkeypatch):
+    from fireside_world.application import EntityService
+
+    client.container.config.authoring.apply_strategy = "merge"
+    w = world(client)
+    doc_a = entity(client, w["id"], "OldGuild", body_markdown="Guild charter.")
+    doc_b = entity(
+        client,
+        w["id"],
+        "Referrer",
+        body_markdown="Allied with [[OldGuild]].\n\nSecond paragraph.",
+    )
+    doc_c = entity(client, w["id"], "Unrelated", body_markdown="Para 1.\n\nPara 2.")
+
+    # Proposal: 1) rename DocA -> NewGuild, 2) edit DocB (links to OldGuild), 3) edit DocC (unrelated).
+    staged["writes"] = [
+        ("read_document", {"doc": doc_a["id"], "start_line": 1}),
+        ("read_document", {"doc": doc_b["id"]}),
+        ("read_document", {"doc": doc_c["id"]}),
+        ("set_document_fields", {"doc": doc_a["id"], "name": "NewGuild"}),
+        ("edit_document", {"doc": doc_b["id"], "old_string": "Second paragraph.", "new_string": "Second revised."}),
+        ("edit_document", {"doc": doc_c["id"], "old_string": "Para 2.", "new_string": "Para 2 revised."}),
+    ]
+    prop = generate(client, w["id"], prompt="Rename OldGuild and update Referrer and Unrelated.")
+
+    # 1. Inject a concurrent Loro write on UNRELATED DocC right before DocC's delta apply.
+    # Because DocC was NOT affected by DocA's rename propagation, its TOCTOU guard MUST still fire (409)!
+    orig_body_apply = WorldBodyService.apply
+    raced_delta = False
+
+    async def race_unrelated_delta(self, entity_id, update, **kwargs):
+        nonlocal raced_delta
+        if not raced_delta and entity_id == doc_c["id"]:
+            raced_delta = True
+            await self.docs.replace(entity_id, "Para 1.\n\nPara 2 concurrent race.")
+        return await orig_body_apply(self, entity_id, update, **kwargs)
+
+    monkeypatch.setattr(WorldBodyService, "apply", race_unrelated_delta)
+    raced = apply_proposal(client, prop["id"])
+    assert raced.status_code == 409 and raced.json()["code"] == "E_AUTHORING_CONFLICT"
+    # Whole transaction rolled back: DocA kept its old name, DocB kept [[OldGuild]], proposal stayed pending.
+    assert get_entity(client, doc_a["id"])["name"] == "OldGuild"
+    assert "[[OldGuild]]" in get_entity(client, doc_b["id"])["body_markdown"]
+    assert client.get(f"{API}/authoring/proposals/{prop['id']}").json()["status"] == "pending"
+
+    # 2. Without the race on DocC, apply succeeds: DocB's TOCTOU was relaxed because rename propagated to it,
+    # keeping both [[NewGuild]] and DocB's body delta, while DocC applies cleanly with its guard intact.
+    monkeypatch.setattr(WorldBodyService, "apply", orig_body_apply)
+    applied = apply_proposal(client, prop["id"])
+    assert applied.status_code == 200, applied.text
+    assert applied.json()["status"] == "applied"
+    assert get_entity(client, doc_a["id"])["name"] == "NewGuild"
+    doc_b_after = get_entity(client, doc_b["id"])["body_markdown"]
+    assert "[[NewGuild]]" in doc_b_after and "Second revised." in doc_b_after
+    assert "Para 2 revised." in get_entity(client, doc_c["id"])["body_markdown"]
+
+    # 3. Same scoped TOCTOU guarantee on replace/field update path (expected_fingerprint) for an unrelated doc.
+    staged["writes"] = [
+        ("read_document", {"doc": doc_a["id"], "start_line": 1}),
+        ("read_document", {"doc": doc_c["id"], "start_line": 1}),
+        ("set_document_fields", {"doc": doc_a["id"], "name": "FinalGuild"}),
+        ("set_document_fields", {"doc": doc_c["id"], "summary": "AI summary"}),
+    ]
+    prop_fp = generate(client, w["id"], prompt="Rename again and update unrelated summary.")
+
+    orig_update_entity = EntityService.update_entity
+    raced_fp = False
+
+    async def race_unrelated_fingerprint(self, entity_id, **kwargs):
+        nonlocal raced_fp
+        if not raced_fp and entity_id == doc_c["id"]:
+            raced_fp = True
+            current = await self.entities.get(entity_id)
+            assert current is not None
+            await self.entities.save(replace(current, summary="Concurrent live summary"))
+        return await orig_update_entity(self, entity_id, **kwargs)
+
+    monkeypatch.setattr(EntityService, "update_entity", race_unrelated_fingerprint)
+    raced2 = apply_proposal(client, prop_fp["id"])
+    assert raced2.status_code == 409 and raced2.json()["code"] == "E_AUTHORING_CONFLICT"
+    assert get_entity(client, doc_a["id"])["name"] == "NewGuild"
+    assert get_entity(client, doc_c["id"])["summary"] == ""

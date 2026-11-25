@@ -324,3 +324,73 @@ test("Merge strategy use_proposal resolution preserves concurrent edits in non-c
     await request.post("/__test/control", { data: {} });
   }
 });
+
+test("Static strategy override generates and applies proposals without regression", async ({ page, request }) => {
+  const errors = watchErrors(page);
+  try {
+    expect((await request.post("/__test/control", { data: { authoring_context_strategy: "static", authoring_apply_strategy: "strict" } })).ok()).toBe(true);
+    const stamp = Date.now().toString(36);
+    const world = await (await request.post("/api/v1/worlds", { data: { name: `StaticOverride ${stamp}` } })).json() as { id: string };
+    const doc = await (await request.post(`/api/v1/worlds/${world.id}/entities`, { data: { name: "旧港灯塔", doc_type: "text" } })).json() as { id: string };
+
+    await page.goto(`/worlds/${world.id}?doc=${doc.id}`);
+    const body = page.getByRole("main", { name: "文档" }).getByRole("textbox", { name: "正文", exact: true });
+    await expect(body).toBeVisible();
+    await body.click();
+    await page.keyboard.type("The static lantern shines through fog.");
+    await expect.poll(async () => ((await (await request.get(`/api/v1/entities/${doc.id}`)).json()) as { body_markdown: string }).body_markdown).toContain("static lantern");
+
+    const panel = page.getByRole("complementary", { name: "创作助手" });
+    await page.getByRole("button", { name: "打开创作助手" }).click();
+    await panel.getByPlaceholder(/描述你想新建/).fill("Expand the lantern entry.");
+    await panel.getByRole("button", { name: "发送" }).click();
+    const applyBtn = panel.getByRole("button", { name: /^采纳所选/ });
+    await expect(applyBtn).toBeVisible({ timeout: 20_000 });
+    await applyBtn.click();
+    await expect(panel.getByText("已采纳").first()).toBeVisible();
+
+    const updated = await (await request.get(`/api/v1/entities/${doc.id}`)).json() as { body_markdown: string };
+    expect(updated.body_markdown).toContain("The static lantern shines through fog.");
+    expect(updated.body_markdown).toContain("Local residents remember the incident.");
+    expect(errors).toEqual([]);
+  } finally {
+    await request.post("/__test/control", { data: {} });
+  }
+});
+
+test("Default progressive strategy shows localized Chinese status frames and applies a targeted proposal on SRD 1,169-doc world", async ({ page, request }) => {
+  const errors = watchErrors(page);
+  try {
+    expect((await request.post("/api/v1/play/samples/sunken-belfry")).ok()).toBe(true);
+    const worlds = await (await request.get("/api/v1/worlds")).json() as { id: string; rules: string }[];
+    const srd = worlds.find((w) => w.rules === "dnd5e_srd")!;
+    const directory = await (await request.get(`/api/v1/worlds/${srd.id}/document-directory`)).json() as { id: string; name: string }[];
+    expect(directory.length).toBe(1169);
+    const sage = directory.find((d) => d.name === "Sage")!;
+
+    // Keep default progressive + strict strategy; add mild latency so streaming status frames stay observable.
+    expect((await request.post("/__test/control", { data: { latency_ms: 350 } })).ok()).toBe(true);
+    await page.goto(`/worlds/${srd.id}?doc=${sage.id}`);
+    await expect(page.getByRole("textbox", { name: "标题" })).toHaveValue("Sage");
+
+    const panel = page.getByRole("complementary", { name: "创作助手" });
+    await page.getByRole("button", { name: "打开创作助手" }).click();
+    await panel.getByPlaceholder(/描述你想新建/).fill("Expand the Sage background.");
+    await panel.getByRole("button", { name: "发送" }).click();
+
+    const status = panel.getByRole("status");
+    await expect(status).toContainText(/正在(?:读取工作区|阅读《Sage》|修改《Sage》|整理回复|保存回复|连接创作助手)/, { timeout: 10_000 });
+    await expect(status).not.toContainText(/Editing document|Reading document|Reading workspace/);
+
+    const applyBtn = panel.getByRole("button", { name: /^采纳所选/ });
+    await expect(applyBtn).toBeVisible({ timeout: 25_000 });
+    await applyBtn.click();
+    await expect(panel.getByText("已采纳").first()).toBeVisible();
+
+    const updated = await (await request.get(`/api/v1/entities/${sage.id}`)).json() as { body_markdown: string };
+    expect(updated.body_markdown).toContain("Local residents remember the incident.");
+    expect(errors).toEqual([]);
+  } finally {
+    await request.post("/__test/control", { data: {} });
+  }
+});

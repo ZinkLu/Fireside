@@ -356,6 +356,7 @@ class AuthoringService(BaseService):
         session_id: AuthoringSessionId | None = None,
         on_output: Callable[[str], None] | None = None,
         on_status: Callable[[str], None] | None = None,
+        on_status_detail: Callable[[str, str, dict[str, str]], None] | None = None,
     ) -> tuple[AuthoringOutput, tuple[Citation, ...], Proposal | None]:
         purpose = "authoring_chat" if mode == "ask" else "authoring_generate"
         instance = await self.agent_host.instance(TEMPLATE_ROLE, purpose)
@@ -382,6 +383,7 @@ class AuthoringService(BaseService):
                 view, ledger, target, prompt, mode, sources, history[-self.config.max_history_messages :], schema
             )
         else:
+            # max_context_chars applies only to the static / static(fallback) prefilled context path.
             prompt_limit = self.config.max_context_chars - len(instance.template.instructions(system)) - 2000
             context = static_context(
                 snapshot,
@@ -410,7 +412,13 @@ class AuthoringService(BaseService):
             if progressive_edit
             else None
         )
-        tools = AuthoringTools(view=view, ledger=ledger, budget=budget, staging=staging)
+        tools = AuthoringTools(
+            view=view,
+            ledger=ledger,
+            budget=budget,
+            staging=staging,
+            on_status_detail=on_status_detail,
+        )
         logger.info(
             "authoring generate world=%s mode=%s context_strategy=%s brief_chars=%d",
             snapshot.world.id,
@@ -570,6 +578,7 @@ class AuthoringService(BaseService):
         search_query: str = "",
         on_output: Callable[[str], None] | None = None,
         on_status: Callable[[str], None] | None = None,
+        on_status_detail: Callable[[str, str, dict[str, str]], None] | None = None,
     ) -> PreparedReply:
         """Prepare a reply and proposed edits before opening the write transaction."""
         if not content.strip():
@@ -597,6 +606,7 @@ class AuthoringService(BaseService):
             session_id=session_id,
             on_output=on_output,
             on_status=on_status,
+            on_status_detail=on_status_detail,
         )
         return PreparedReply(
             session=session,
@@ -804,11 +814,13 @@ class AuthoringService(BaseService):
         temp_id_map: dict[str, EntityId],
         *,
         guard_toctou: bool = True,
+        rename_affected: set[EntityId] | None = None,
     ) -> str | None:
         if op.action == "update_entity" and op.entity_id is not None:
             has_fields = any(
                 v is not None for v in (plan.name, plan.doc_type, plan.summary, plan.aliases, plan.attributes)
             )
+            track_rename = rename_affected if plan.name is not None else None
             if plan.body_mode == "delta" and plan.body_delta is not None:
                 fallback = op.before.body_markdown if op.before is not None else None
                 await self.world_service.bodies.apply(
@@ -839,6 +851,7 @@ class AuthoringService(BaseService):
                         attributes=plan.attributes,
                         body_markdown=None,
                         aliases=list(plan.aliases) if plan.aliases is not None else None,
+                        rename_affected=track_rename,
                     )
                 return op.entity_id
             if has_fields or plan.body_mode == "replace":
@@ -851,6 +864,7 @@ class AuthoringService(BaseService):
                     body_markdown=plan.body_markdown if plan.body_mode == "replace" else None,
                     aliases=list(plan.aliases) if plan.aliases is not None else None,
                     expected_fingerprint=plan.expected_fingerprint if guard_toctou else None,
+                    rename_affected=track_rename,
                 )
                 return entity.id
             return op.entity_id
@@ -956,15 +970,24 @@ class AuthoringService(BaseService):
             proposal, selected_ops, plans, results, temp_id_map
         )
 
-        prior_rename = False
+        # Only relax TOCTOU guards for documents actually mutated by an earlier operation in this
+        # batch (including rename link/attribute propagation), keeping full protection for unrelated docs.
+        relaxed_toctou_ids: set[EntityId] = set()
         for index, op in selected_ops:
             plan = plans[index]
+            guard = op.entity_id not in relaxed_toctou_ids if op.entity_id is not None else True
             if result := await self._apply_merge_single_update(
-                proposal, snapshot, op, plan, temp_id_map, guard_toctou=not prior_rename
+                proposal,
+                snapshot,
+                op,
+                plan,
+                temp_id_map,
+                guard_toctou=guard,
+                rename_affected=relaxed_toctou_ids,
             ):
                 results[index] = result
-            if op.action == "update_entity" and plan.name is not None:
-                prior_rename = True
+                if op.action == "update_entity" and op.entity_id is not None:
+                    relaxed_toctou_ids.add(op.entity_id)
 
         for index, op in selected_ops:
             if op.action == "replace_tree":

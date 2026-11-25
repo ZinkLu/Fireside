@@ -5,6 +5,7 @@ import {
   buildResolutionPayload,
   conflictFields,
   conflictReasonLabel,
+  formatAuthoringStatus,
   formatTreeNodes,
   hasReviewConflicts,
   initialManualDraft,
@@ -94,4 +95,12 @@ test("conflict helpers format three-way fields, tree paths, manual drafts and pa
   );
   assert.match(treeText, /\[文件夹\] Orders/);
   assert.match(treeText, /Orders\/Sage/);
+});
+
+test("status formatter localizes structured codes with document args and English fallback messages", () => {
+  assert.equal(formatAuthoringStatus({ message: "Editing document", code: "editing_document", args: { name: "Sage" } }), "正在修改《Sage》…");
+  assert.equal(formatAuthoringStatus({ message: "Reading document", code: "reading_document", args: { name: "Warlock" } }), "正在阅读《Warlock》…");
+  assert.equal(formatAuthoringStatus({ message: "Reading document", code: "reading_document" }), "正在阅读文档…");
+  assert.equal(formatAuthoringStatus({ message: "Organizing directory" }), "正在整理目录结构…");
+  assert.equal(formatAuthoringStatus({ message: "正在连接创作助手…" }), "正在连接创作助手…");
 });

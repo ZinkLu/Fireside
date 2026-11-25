@@ -24,6 +24,7 @@ MessageRole = Literal["user", "assistant"]
 ProposalStatus = Literal["pending", "applied", "rejected"]
 MergeStatus = Literal["clean", "needs_review"]
 ConflictResolutionChoice = Literal["use_proposal", "keep_current", "manual"]
+# Static fallback marker used only when static_context clips prefilled excerpts to max_context_chars.
 EXCERPT_TRUNCATED = "\n\n[Excerpt truncated. Continue with read_wiki.]"
 
 
@@ -139,7 +140,10 @@ class Operation(DraftOperation):
 
 
 class GenerationRequest(BaseModel):
-    """Source-grounded request sent to the authoring model."""
+    """Static fallback payload sent when context_strategy='static' or supports_tools=False.
+
+    Progressive requests build a fixed-size brief instead and never serialize file_tree or prefilled sources.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     target: AuthoringTarget
@@ -149,6 +153,7 @@ class GenerationRequest(BaseModel):
     history: tuple[Message, ...] = ()
     proposal_history: str = ""
     document_types: dict[str, tuple[str, ...]] = Field(default_factory=dict)
+    # Retained strictly for the static fallback path (used by _fit_file_tree and static replace_tree prompts).
     file_tree: tuple[TreeNode, ...] = ()
     file_tree_truncated: bool = False
 
