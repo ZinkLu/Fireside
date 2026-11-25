@@ -1,5 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
+import type { JsonObject } from "@fireside/domain";
 import { API } from "./helpers";
+
+interface WorldRef {
+  id: string;
+}
+
+interface MarkdownImport {
+  created: string[];
+}
 
 function selection(page: Page) {
   return page.evaluate(() => {
@@ -11,7 +20,7 @@ function selection(page: Page) {
 
 test("Large workspaces load only opened files and restore their selection, scroll and tree path", async ({ page, request }) => {
   const name = `Atlas ${Date.now().toString(36)}`;
-  const world = await (await request.post(`${API}/worlds`, { data: { name } })).json() as { id: string };
+  const world: WorldRef = await (await request.post(`${API}/worlds`, { data: { name } })).json();
   const path = `/worlds/${world.id}`;
   const paragraphs = Array.from({ length: 90 }, (_, i) => `Paragraph ${i} in the hidden archive.`);
 
@@ -21,7 +30,7 @@ test("Large workspaces load only opened files and restore their selection, scrol
   ] } });
 
   expect(imported.ok()).toBe(true);
-  const { created } = await imported.json() as { created: string[] };
+  const { created }: MarkdownImport = await imported.json();
   const logbook = created.at(-1)!;
   const details: string[] = [], sockets: string[] = [], bulk: string[] = [];
   page.on("request", req => {
@@ -40,7 +49,7 @@ test("Large workspaces load only opened files and restore their selection, scrol
 
   const directory = page.waitForResponse(res => res.url().endsWith(path + "/document-directory"));
   await page.goto(path);
-  const rows = await (await directory).json() as Record<string, unknown>[];
+  const rows: JsonObject[] = await (await directory).json();
   expect(rows).toHaveLength(created.length);
   expect(rows.every(row => Object.keys(row).sort().join() === "aliases,doc_type,id,name,source")).toBe(true);
   await expect(page.getByRole("heading", { name: "选择文档开始编辑" })).toBeVisible();
@@ -123,14 +132,14 @@ test("Large workspaces load only opened files and restore their selection, scrol
 });
 
 test("Switching files during a slow open keeps the latest document selected", async ({ page, request }) => {
-  const world = await (await request.post(`${API}/worlds`, { data: { name: "Two maps" } })).json() as { id: string };
+  const world: WorldRef = await (await request.post(`${API}/worlds`, { data: { name: "Two maps" } })).json();
   const path = `/worlds/${world.id}`;
 
   const imported = await request.post(`${API}${path}/entries/markdown`, { data: { files: [
     { filename: "North.md", text: "Northern coast" }, { filename: "South.md", text: "Southern reef" },
   ] } });
 
-  const { created: [north, south] } = await imported.json() as { created: string[] };
+  const { created: [north, south] }: MarkdownImport = await imported.json();
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
   await page.route(`**/entities/${north}`, async route => { await hold; await route.continue(); });

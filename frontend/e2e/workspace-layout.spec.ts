@@ -1,6 +1,18 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { API } from "./helpers";
 
+interface RuleRef {
+  world_id: string;
+}
+
+interface WorldRef {
+  id: string;
+}
+
+interface ModuleRef {
+  module: { world_id: string };
+}
+
 async function bounds(locator: Locator) {
   await expect(locator).toBeVisible();
 
@@ -24,12 +36,12 @@ test("World, module and rule catalogs open the same document layout", async ({ p
   const system = `layout_${Date.now().toString(36)}`;
   const title = `Workspace ${system}`;
 
-  const rule = await (await request.put(`${API}/rules/${system}`, { data: {
+  const rule: RuleRef = await (await request.put(`${API}/rules/${system}`, { data: {
     title, doc_types: [{ key: "event", label: "Event" }],
-  } })).json() as { world_id: string };
+  } })).json();
 
-  const world = await (await request.post(`${API}/worlds`, { data: { name: title, rules: system } })).json() as { id: string };
-  const module = await (await request.post(`${API}/modules`, { data: { title } })).json() as { module: { world_id: string } };
+  const world: WorldRef = await (await request.post(`${API}/worlds`, { data: { name: title, rules: system } })).json();
+  const module: ModuleRef = await (await request.post(`${API}/modules`, { data: { title } })).json();
 
   const entries = [
     { catalog: "/worlds", label: "世界", container: world.id, docType: "event" },

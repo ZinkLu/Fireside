@@ -13,10 +13,15 @@ export interface CheckboxProps {
   className?: string;
 }
 
+/** True when a ReactNode is bare text, so it can serve as the accessible label. */
+function isPlainString(node: ReactNode): node is string {
+  return typeof node === "string";
+}
+
 export function Checkbox({ checked, onChange, label, description, indeterminate = false, disabled, className = "", "aria-label": ariaLabel }: CheckboxProps) {
   const aria = useFieldAria();
 
-  return <button {...aria} type="button" role="checkbox" aria-checked={indeterminate ? "mixed" : checked} aria-label={ariaLabel ?? (typeof label === "string" ? label : undefined)} disabled={disabled} className={className ? `fs-check ${className}` : "fs-check"} onClick={() => { onChange(indeterminate || !checked); }}>
+  return <button {...aria} type="button" role="checkbox" aria-checked={indeterminate ? "mixed" : checked} aria-label={ariaLabel ?? (isPlainString(label) ? label : undefined)} disabled={disabled} className={className ? `fs-check ${className}` : "fs-check"} onClick={() => { onChange(indeterminate || !checked); }}>
     <span className="fs-check__box" aria-hidden="true">
       {(indeterminate || checked) && <Icon name={indeterminate ? "minus" : "check"} size={12} />}
     </span>

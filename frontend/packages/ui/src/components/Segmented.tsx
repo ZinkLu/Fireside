@@ -13,7 +13,13 @@ export interface SegmentedProps<V extends string = string> {
   block?: boolean;
 }
 
-const STEP: Partial<Record<string, number>> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+type ArrowKey = "ArrowRight" | "ArrowDown" | "ArrowLeft" | "ArrowUp";
+
+const STEP: Record<ArrowKey, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+
+function isArrowKey(key: string): key is ArrowKey {
+  return key === "ArrowRight" || key === "ArrowDown" || key === "ArrowLeft" || key === "ArrowUp";
+}
 
 interface ThumbBox {
   readonly x: number;
@@ -83,7 +89,7 @@ export function Segmented<V extends string>({ value, options, onChange, classNam
 
     if (event.key === "Home") next = 0;
     else if (event.key === "End") next = enabled.length - 1;
-    else if (STEP[event.key] !== undefined) next = (at + (STEP[event.key] ?? 0) + enabled.length) % enabled.length;
+    else if (isArrowKey(event.key)) next = (at + STEP[event.key] + enabled.length) % enabled.length;
     const target = next === undefined ? undefined : enabled.at(next);
 
     if (!target) return;

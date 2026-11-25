@@ -2,7 +2,11 @@
 // The caller supplies the speaker color through --seat.
 import type { CSSProperties, ReactNode } from "react";
 
-const seatStyle = (seat?: string): CSSProperties | undefined => seat ? { "--seat": seat } as CSSProperties : undefined;
+interface SeatStyle extends CSSProperties {
+  "--seat": string;
+}
+
+const seatStyle = (seat?: string): SeatStyle | undefined => seat ? { "--seat": seat } : undefined;
 
 export function Narration({ children, who }: { children?: ReactNode; who?: ReactNode }) {
   if (who) return <div className="fs-narration fs-narration--block"><span className="fs-narration__by">{who}</span><p>{children}</p></div>;

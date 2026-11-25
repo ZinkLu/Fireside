@@ -3,6 +3,14 @@ import { D20Emblem } from "./D20Emblem";
 import { Icon, type IconName } from "./Icon";
 import type { LaunchOrigin } from "./launchTransition";
 
+interface SpotlightStyle extends CSSProperties {
+  "--spotlight-color": string;
+}
+
+interface PipStyle extends CSSProperties {
+  "--pip-color": string;
+}
+
 export interface CharacterSelectProps {
   /** Compact room header rendered above the stage. */
   header?: ReactNode;
@@ -68,10 +76,12 @@ export function CharacterSelectStage({
     className,
   ].filter(Boolean).join(" ");
 
+  const stageStyle: SpotlightStyle | undefined = seatColor ? { "--spotlight-color": seatColor } : undefined;
+
   return (
     <div
       className={classes}
-      style={seatColor ? ({ "--spotlight-color": seatColor } as CSSProperties) : undefined}
+      style={stageStyle}
     >
       {children}
     </div>
@@ -122,6 +132,11 @@ function isSwipeIgnoredTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
 
   return Boolean(target.closest('button, a, input, textarea, select, [role="radiogroup"]'));
+}
+
+/** True when a ReactNode is bare text, so its first character can serve as the watermark. */
+function isPlainString(node: ReactNode): node is string {
+  return typeof node === "string";
 }
 
 function CrestGeometry({ variant }: { variant: CrestVariant }) {
@@ -186,7 +201,7 @@ export function CharacterSpotlight({
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const swipeRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const showPortrait = Boolean(portraitSrc) && failedSrc !== portraitSrc;
-  const watermark = emblem ?? (typeof name === "string" ? name.trim().slice(0, 1) || "?" : "?");
+  const watermark = emblem ?? (isPlainString(name) ? name.trim().slice(0, 1) || "?" : "?");
   const showPager = Boolean(counter) || Boolean(onPrev) || Boolean(onNext);
   const canSwipe = Boolean(onPrev ?? onNext);
 
@@ -228,10 +243,12 @@ export function CharacterSpotlight({
     className,
   ].filter(Boolean).join(" ");
 
+  const spotlightStyle: SpotlightStyle | undefined = seatColor ? { "--spotlight-color": seatColor } : undefined;
+
   return (
     <section
       className={classes}
-      style={seatColor ? ({ "--spotlight-color": seatColor } as CSSProperties) : undefined}
+      style={spotlightStyle}
       aria-live="polite"
       onTouchStart={canSwipe ? onTouchStart : undefined}
       onTouchEnd={canSwipe ? onTouchEnd : undefined}
@@ -367,11 +384,13 @@ export function LineupPip({
     ringTone === "accent" ? "is-picked" : ringTone === "dashed" ? "is-open" : undefined,
   ].filter(Boolean).join(" ");
 
+  const pipStyle: PipStyle | undefined = seatColor ? { "--pip-color": seatColor } : undefined;
+
   return (
     <button
       type="button"
       className={classes}
-      style={seatColor ? ({ "--pip-color": seatColor } as CSSProperties) : undefined}
+      style={pipStyle}
       aria-label={label}
       aria-pressed={active}
       onClick={onClick}

@@ -6,6 +6,44 @@ import { openGame, sampleVersion, watchErrors } from "./helpers";
 
 const stamp = () => Date.now().toString(36);
 
+interface WorldRef {
+  id: string;
+}
+
+interface EntityRef {
+  id: string;
+}
+
+interface EntityMarkdown {
+  body_markdown: string;
+}
+
+interface LobbyRef {
+  version: { module_id: string };
+}
+
+interface GameBook {
+  entries: { id: string; name: string; body_markdown: string }[];
+}
+
+interface WorldSummary {
+  id: string;
+  name: string;
+}
+
+interface RulesModuleRef {
+  module: { id: string; world_id: string; rules: string };
+}
+
+interface EquipmentEntity {
+  attributes: { inventory?: string[] };
+}
+
+interface ModuleDocSummary {
+  name: string;
+  source?: { overridden: boolean };
+}
+
 async function openModuleMenu(page: Page, itemName: string) {
   await page.getByRole("button", { name: "模组操作" }).click();
   await page.getByRole("menuitem", { name: itemName }).click();
@@ -116,7 +154,7 @@ test("Create a world, link a character, freeze a module and start a game", async
 
 test("Preview Markdown imports before adding them to the tree", async ({ page, request }) => {
   const errors = watchErrors(page);
-  const world = await (await request.post("/api/v1/worlds", { data: { name: `Import ${stamp()}` } })).json() as { id: string };
+  const world: WorldRef = await (await request.post("/api/v1/worlds", { data: { name: `Import ${stamp()}` } })).json();
   await page.goto(`/worlds/${world.id}`);
   await page.getByRole("button", { name: "世界操作" }).click();
   await page.getByRole("menuitem", { name: "导入 Markdown…" }).click();
@@ -134,7 +172,7 @@ test("Preview Markdown imports before adding them to the tree", async ({ page, r
 test("Export and import a playable module", async ({ page, request }) => {
   const errors = watchErrors(page);
   const versionId = await sampleVersion(request);
-  const lobby = await (await request.get(`/api/v1/module-versions/${versionId}/lobby`)).json() as { version: { module_id: string } };
+  const lobby: LobbyRef = await (await request.get(`/api/v1/module-versions/${versionId}/lobby`)).json();
   await page.goto(`/modules/${lobby.version.module_id}`);
   await openModuleMenu(page, "版本与开局…");
 
@@ -166,13 +204,8 @@ test("Existing games keep their frozen documents", async ({ page, request }) => 
   const url = await openGame(page, versionId, { GM: "me" });
   const gameId = new URL(url).pathname.split("/").at(-1)!;
 
-  const lobby = await (await request.get(`/api/v1/module-versions/${versionId}/lobby`)).json() as {
-    version: { module_id: string };
-  };
-
-  const book = async () => await (await request.get(`/api/v1/games/${gameId}/book`)).json() as {
-    entries: { id: string; name: string; body_markdown: string }[];
-  };
+  const lobby: LobbyRef = await (await request.get(`/api/v1/module-versions/${versionId}/lobby`)).json();
+  const book = async (): Promise<GameBook> => await (await request.get(`/api/v1/games/${gameId}/book`)).json();
 
   const frozen = (await book()).entries.find(entry => entry.name === "白小楼")!;
   await page.goto(`/modules/${lobby.version.module_id}?doc=${frozen.id}`);
@@ -183,7 +216,7 @@ test("Existing games keep their frozen documents", async ({ page, request }) => 
   const edit = `（修订${stamp()}）`;
   await page.keyboard.type(edit);
   await expect.poll(async () => {
-    const draft = await (await request.get(`/api/v1/entities/${frozen.id}`)).json() as { body_markdown: string };
+    const draft: EntityMarkdown = await (await request.get(`/api/v1/entities/${frozen.id}`)).json();
 
     return draft.body_markdown;
   }).toContain(edit);
@@ -265,12 +298,12 @@ test("Sample rules supply document types, attributes and a working calculator", 
 test("Reference a public spell from Markdown and equipment from a character sheet", async ({page, request}) => {
   const errors = watchErrors(page);
   await sampleVersion(request);
-  const worlds = await (await request.get("/api/v1/worlds")).json() as {id: string; name: string}[];
+  const worlds: WorldSummary[] = await (await request.get("/api/v1/worlds")).json();
   const library = worlds.find(w => w.name.includes("SRD"))!;
-  const module = await (await request.post("/api/v1/modules", {data: {title: "Overlay " + stamp(), source_world_id: library.id}})).json() as {module: {id: string; world_id: string; rules: string}};
+  const module: RulesModuleRef = await (await request.post("/api/v1/modules", {data: {title: "Overlay " + stamp(), source_world_id: library.id}})).json();
   expect(module.module.rules).toBe("dnd5e_srd");
   const path = `/api/v1/worlds/${module.module.world_id}/entities`;
-  const player = await (await request.post(path, {data: {name: "Ada", doc_type: "character"}})).json() as {id: string};
+  const player: EntityRef = await (await request.post(path, {data: {name: "Ada", doc_type: "character"}})).json();
   await page.goto(`/modules/${module.module.id}?doc=${player.id}`);
   const body = page.getByRole("textbox", {name: "正文", exact: true});
   await body.click();
@@ -283,8 +316,12 @@ test("Reference a public spell from Markdown and equipment from a character shee
   const picker = page.getByRole("dialog", {name:"引用随身装备"});
   await picker.getByRole("textbox", {name:"查找文档"}).or(picker.getByRole("searchbox", {name:"查找文档"})).fill("治疗药水");
   await picker.getByRole("button", {name: /Potion of Healing/}).click();
-  await expect.poll(async () => (await (await request.get(`/api/v1/entities/${player.id}`)).json() as {attributes: Record<string, unknown>}).attributes.inventory).toEqual(["[[Potion of Healing]]"]);
-  const docs = await (await request.get(path)).json() as {name: string; source?: {overridden: boolean}}[];
+  await expect.poll(async () => {
+    const current: EquipmentEntity = await (await request.get(`/api/v1/entities/${player.id}`)).json();
+
+    return current.attributes.inventory;
+  }).toEqual(["[[Potion of Healing]]"]);
+  const docs: ModuleDocSummary[] = await (await request.get(path)).json();
   expect(docs.map(d => d.name).sort()).toEqual(["Ada","Potion of Healing","Shield"]);
   expect(docs.find(d => d.name === "Shield")?.source?.overridden).toBe(false);
   expect(errors).toEqual([]);

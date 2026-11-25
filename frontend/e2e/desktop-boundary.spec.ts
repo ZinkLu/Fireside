@@ -1,8 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { API, sampleVersion } from "./helpers";
 
+interface WorldRef {
+  id: string;
+}
+
 test("A narrow authoring window explains the required width @consumer", async ({ page, request }) => {
-  const world = await (await request.post(`${API}/worlds`, { data: { name: `Narrow window ${Date.now().toString(36)}` } })).json() as { id: string };
+  const world: WorldRef = await (await request.post(`${API}/worlds`, { data: { name: `Narrow window ${Date.now().toString(36)}` } })).json();
   await page.goto(`/worlds/${world.id}`);
   await expect(page.getByRole("heading", { name: "请放宽窗口" })).toBeVisible();
   await expect(page.getByText("牌桌在手机上可以直接用。")).toBeVisible();

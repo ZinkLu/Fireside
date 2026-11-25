@@ -8,13 +8,13 @@ interface Sample { name: string; module_version_id: string | null }
 interface Library { samples: Sample[] }
 
 export async function sampleVersion(request: APIRequestContext): Promise<string> {
-  const library = await (await request.get(`${API}/play/library`)).json() as Library;
+  const library: Library = await (await request.get(`${API}/play/library`)).json();
   const sample = library.samples.find(item => item.name === "spring-pavilion");
 
   if (!sample) throw new Error("The Spring Pavilion test sample is missing.");
 
   if (sample.module_version_id) return sample.module_version_id;
-  const installed = await (await request.post(`${API}/play/samples/${sample.name}`)).json() as Sample;
+  const installed: Sample = await (await request.post(`${API}/play/samples/${sample.name}`)).json();
 
   if (!installed.module_version_id) throw new Error("The installed sample has no module version.");
 

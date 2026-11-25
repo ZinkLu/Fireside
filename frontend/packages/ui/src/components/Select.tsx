@@ -46,6 +46,7 @@ export function Select<V extends string>({ value, options, onChange, placeholder
 
     if (!option || option.disabled) return;
     // The existing Select API permits an empty placeholder value for callers that opt into it.
+    // SAFETY: option is SelectOption<V | "">; the only value outside V is the synthesized "" placeholder entry, which callers opted into through the placeholder prop.
     onChange(option.value as V);
     close();
     anchorRef.current?.focus({ preventScroll: true });

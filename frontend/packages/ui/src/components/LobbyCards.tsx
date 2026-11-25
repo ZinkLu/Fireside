@@ -1,5 +1,9 @@
 import type { CSSProperties, ReactNode } from "react";
 
+interface StaggerStyle extends CSSProperties {
+  "--fs-stagger-i": number;
+}
+
 /** List container for GameRow items. */
 export function GameList({ children, className }: { children: ReactNode; className?: string }) {
   return <ul className={className ? `fs-game-list ${className}` : "fs-game-list"}>{children}</ul>;
@@ -49,8 +53,8 @@ export function GameRow({
     className,
   ].filter(Boolean).join(" ");
 
-  const style = index !== undefined
-    ? { "--fs-stagger-i": Math.max(0, Math.min(8, index)) } as CSSProperties
+  const style: StaggerStyle | undefined = index !== undefined
+    ? { "--fs-stagger-i": Math.max(0, Math.min(8, index)) }
     : undefined;
 
   return (

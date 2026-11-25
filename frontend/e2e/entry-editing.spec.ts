@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import type { JsonObject } from "@fireside/domain";
 import { API, openGame, openPanel, sampleVersion, watchErrors } from "./helpers";
 
 const stamp = () => Date.now().toString(36);
@@ -6,20 +7,49 @@ const stamp = () => Date.now().toString(36);
 interface Entity {
   id: string;
   name: string;
-  attributes: Record<string, unknown>;
+  attributes: JsonObject;
   body_markdown: string;
 }
 
-const readEntity = async (request: APIRequestContext, id: string) => await (await request.get(`${API}/entities/${id}`)).json() as Entity;
+interface WorldRef {
+  id: string;
+}
+
+interface MarkdownImport {
+  created: string[];
+}
+
+interface CreatedModule {
+  module: { id: string; world_id: string; revision: number };
+}
+
+interface ModuleResource {
+  snapshot_id: string;
+  document_id: string;
+}
+
+interface SampleInstall {
+  module_version_id: string;
+}
+
+interface EntityAliases {
+  aliases: string[];
+}
+
+interface RuleRef {
+  world_id: string;
+}
+
+const readEntity = async (request: APIRequestContext, id: string): Promise<Entity> => await (await request.get(`${API}/entities/${id}`)).json();
 
 test("Custom attributes round-trip without changing nested and falsy values", async ({ page, request }) => {
   const errors = watchErrors(page);
-  const world = await (await request.post(`${API}/worlds`, { data: { name: `Records ${stamp()}` } })).json() as { id: string };
+  const world: WorldRef = await (await request.post(`${API}/worlds`, { data: { name: `Records ${stamp()}` } })).json();
   const attributes = { "rumors": ["fire", "haunting"], "coordinates": { x: 3 }, "sealed": false, "year": 1200 };
 
-  const item = await (await request.post(`${API}/worlds/${world.id}/entities`, { data: {
+  const item: Entity = await (await request.post(`${API}/worlds/${world.id}/entities`, { data: {
     name: "Old Ledger", doc_type: "item", attributes,
-  } })).json() as Entity;
+  } })).json();
 
   await page.goto(`/worlds/${world.id}?doc=${item.id}`);
   await page.locator(".ed-head").getByRole("button", { name: /属性/ }).click();
@@ -91,12 +121,12 @@ test("A referenced character can be overridden and restored in the module", asyn
   const { world, entity } = await proseEntry(request, "阿澈在码头长大。");
   const character = await request.patch(`${API}/entities/${entity.id}`, { data: { doc_type: "character", attributes: { "health": "40/40" } } });
   expect(character.ok()).toBe(true);
-  const created = await (await request.post(`${API}/modules`, { data: { title: `Snowfall ${stamp()}`, source_world_id: world.id } })).json() as { module: { id: string; world_id: string } };
-  const rows = await (await request.get(`${API}/modules/${created.module.id}/resources`)).json() as {snapshot_id: string; document_id: string}[];
+  const created: CreatedModule = await (await request.post(`${API}/modules`, { data: { title: `Snowfall ${stamp()}`, source_world_id: world.id } })).json();
+  const rows: ModuleResource[] = await (await request.get(`${API}/modules/${created.module.id}/resources`)).json();
   expect(await (await request.get(`${API}/worlds/${created.module.world_id}/entities`)).json()).toEqual([]);
   const response = await request.post(`${API}/modules/${created.module.id}/references`, {data: rows[0]});
   expect(response.ok()).toBe(true);
-  const reference = await response.json() as Entity;
+  const reference: Entity = await response.json();
   await page.goto(`/modules/${created.module.id}?doc=${reference.id}`);
   await page.locator(".ed-head").getByRole("button", { name: /属性/ }).click();
   const health = page.getByRole("textbox", { name: "health的值", exact: true });
@@ -114,6 +144,11 @@ test("A referenced character can be overridden and restored in the module", asyn
   await expect(health).toHaveValue("40/40");
 });
 
+/** Playwright delivers client text frames as string and binary frames as Buffer. */
+function isTextFrame(message: string | Buffer): message is string {
+  return typeof message === "string";
+}
+
 /** Hold binary writes at the network boundary. Authentication and initial state still use the real server. */
 async function bodyWire(page: Page, id: string) {
   let paused = false;
@@ -124,7 +159,7 @@ async function bodyWire(page: Page, id: string) {
     const forward = (send: () => void) => { if (paused) delayed.push(send); else send(); };
 
     socket.onMessage(message => {
-      if (typeof message === "string") {
+      if (isTextFrame(message)) {
         server.send(message);
 
         return;
@@ -146,10 +181,10 @@ async function bodyWire(page: Page, id: string) {
 }
 
 async function proseEntry(request: APIRequestContext, body: string) {
-  const world = await (await request.post(`${API}/worlds`, { data: { name: `Collaboration ${stamp()}` } })).json() as { id: string };
+  const world: WorldRef = await (await request.post(`${API}/worlds`, { data: { name: `Collaboration ${stamp()}` } })).json();
   const imported = await request.post(`${API}/worlds/${world.id}/entries/markdown`, { data: { files: [{filename: "灰港.md", text: body}] } });
   expect(imported.ok()).toBe(true);
-  const {created} = await imported.json() as {created: string[]};
+  const { created }: MarkdownImport = await imported.json();
   const entity = await readEntity(request, created[0]);
 
   return { world, entity };
@@ -453,10 +488,10 @@ test("Metadata retries submit only the fields changed by the author", async ({ b
     await peer.goto(page.url());
     const body = peer.getByRole("textbox", { name: "正文", exact: true });
     await expect(body).toHaveText("灯塔");
-    const patches: Record<string, unknown>[] = [];
+    const patches: JsonObject[] = [];
     await page.route(`**${API}/entities/${entity.id}`, async route => {
       if (route.request().method() === "PATCH") {
-        patches.push(route.request().postDataJSON() as Record<string, unknown>);
+        patches.push(route.request().postDataJSON());
 
         if (patches.length === 1) await hold;
       }
@@ -479,7 +514,7 @@ test("Metadata retries submit only the fields changed by the author", async ({ b
 });
 
 test("The GM can read an unlisted public creature at the table", async ({page, request}) => {
-  const sample = await (await request.post(`${API}/play/samples/sunken-belfry`)).json() as {module_version_id: string};
+  const sample: SampleInstall = await (await request.post(`${API}/play/samples/sunken-belfry`)).json();
   await openGame(page, sample.module_version_id, {GM: "me"});
   const requests: string[] = [];
   page.on("request", req => { if (req.url().includes("/world-documents")) requests.push(req.url()); });
@@ -509,15 +544,19 @@ test("Imported underscore italics render directly in the editor and system field
   await aliasInput.fill("旧港");
   await aliasInput.press("Enter");
   await expect(page.getByText("旧港", { exact: true })).toBeVisible();
-  await expect.poll(async () => (await (await request.get(`${API}/entities/${entity.id}`)).json() as { aliases: string[] }).aliases).toEqual(["旧港"]);
+  await expect.poll(async () => {
+    const current: EntityAliases = await (await request.get(`${API}/entities/${entity.id}`)).json();
+
+    return current.aliases;
+  }).toEqual(["旧港"]);
   expect(errors).toEqual([]);
 });
 
 test("Same-named documents in different folders bind by entityId and pasted Markdown parses into rich nodes", async ({ page, request }) => {
   const errors = watchErrors(page);
-  const world = await (await request.post(`${API}/worlds`, { data: { name: "群岛" } })).json() as { id: string };
+  const world: WorldRef = await (await request.post(`${API}/worlds`, { data: { name: "群岛" } })).json();
 
-  const imported = await (await request.post(`${API}/worlds/${world.id}/entries/markdown`, {
+  const imported: MarkdownImport = await (await request.post(`${API}/worlds/${world.id}/entries/markdown`, {
     data: {
       files: [
         { filename: "第一章/地图.md", text: "北海礁石。" },
@@ -525,7 +564,7 @@ test("Same-named documents in different folders bind by entityId and pasted Mark
         { filename: "航海志.md", text: "参考 [[第一章/地图]] 与 [[第二章/地图|南图]]。" },
       ],
     },
-  })).json() as { created: string[] };
+  })).json();
 
   const [ch1Id, ch2Id, journalId] = imported.created;
 
@@ -558,9 +597,9 @@ test("Same-named documents in different folders bind by entityId and pasted Mark
 test("Document properties open inline below a single tag trigger without an editor margin bar", async ({ page, request }) => {
   const errors = watchErrors(page);
 
-  const created = await (await request.post(`${API}/modules`, {
+  const created: CreatedModule = await (await request.post(`${API}/modules`, {
     data: { title: `Inline Props ${stamp()}` },
-  })).json() as { module: { id: string; world_id: string; revision: number } };
+  })).json();
 
   const characterRes = await request.post(`${API}/worlds/${created.module.world_id}/entities`, {
     data: {
@@ -570,7 +609,7 @@ test("Document properties open inline below a single tag trigger without an edit
   });
 
   expect(characterRes.ok()).toBe(true);
-  const character = await characterRes.json() as Entity;
+  const character: Entity = await characterRes.json();
 
   const seated = await request.patch(`${API}/modules/${created.module.id}`, {
     data: { expected_revision: created.module.revision, cast: [{ entity_id: character.id, role: "player", goal: "" }] },
@@ -651,8 +690,8 @@ test("Document properties open inline below a single tag trigger without an edit
 
   // Rule documents also keep a single inline properties trigger in the tag bar.
   const system = `props_${stamp()}`;
-  const rule = await (await request.put(`${API}/rules/${system}`, { data: { title: `Rule ${system}`, doc_types: [] } })).json() as { world_id: string };
-  const ruleDoc = await (await request.post(`${API}/worlds/${rule.world_id}/entities`, { data: { name: "Core", doc_type: "text" } })).json() as Entity;
+  const rule: RuleRef = await (await request.put(`${API}/rules/${system}`, { data: { title: `Rule ${system}`, doc_types: [] } })).json();
+  const ruleDoc: Entity = await (await request.post(`${API}/worlds/${rule.world_id}/entities`, { data: { name: "Core", doc_type: "text" } })).json();
   await page.goto(`/rules/${system}?doc=${ruleDoc.id}`);
   await expect(page.locator(".ed-title-actions").getByRole("button", { name: /属性/ })).toHaveCount(0);
   const ruleTrigger = page.locator(".ed-head").getByRole("button", { name: /属性/ });

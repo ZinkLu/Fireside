@@ -2,6 +2,10 @@ import { moduleThemeVariables, type ModuleThemeSpec } from "@fireside/theme";
 import { useContext, useMemo, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
 import { ThemeStyleContext } from "./themeContext";
 
+interface StaggerStyle extends CSSProperties {
+  "--fs-stagger-i": number;
+}
+
 export type MotionRevealVariant = "blur" | "rise" | "fade" | "settle" | "dramatic";
 
 export interface MotionRevealProps extends HTMLAttributes<HTMLDivElement> {
@@ -22,10 +26,10 @@ export function MotionReveal({
 }: MotionRevealProps) {
   const clamped = Math.max(0, Math.min(8, delayIndex));
 
-  const mergedStyle: CSSProperties = {
+  const mergedStyle: StaggerStyle = {
     ...style,
     "--fs-stagger-i": clamped,
-  } as CSSProperties;
+  };
 
   const classes = ["fs-motion-reveal", `fs-motion-${variant}`, className].filter(Boolean).join(" ");
 

@@ -12,10 +12,16 @@ export interface FieldAria {
   invalid: boolean;
 }
 
+/** Aria attributes a control spreads onto itself, merged from the surrounding Field. */
+export interface FieldAriaAttributes {
+  "aria-describedby"?: string;
+  "aria-invalid"?: AriaInvalid;
+}
+
 export const FieldContext = createContext<FieldAria>({ invalid: false });
 
 /** The control's own description and invalid state merged with those of the surrounding Field. */
-export function useFieldAria(describedBy?: string, invalid?: AriaInvalid): { "aria-describedby"?: string; "aria-invalid"?: AriaInvalid } {
+export function useFieldAria(describedBy?: string, invalid?: AriaInvalid): FieldAriaAttributes {
   const field = useContext(FieldContext);
   const ids = [describedBy, field.describedBy].filter((id) => id !== undefined && id !== "").join(" ");
 

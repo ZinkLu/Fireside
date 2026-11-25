@@ -58,6 +58,7 @@ async function createStudio() {
       if (!mesh) throw new Error(`Missing D${String(sides)} in dice model`);
       mesh.position.set(0, 0, 0);
       mesh.visible = false;
+      // SAFETY: The bundled fireside-dice.glb stores each die's face bases in glTF node extras, which three.js surfaces as userData.faces; diceModel.test.mjs asserts one { normal, up } frame per face for D6/D10/D20.
       const faces = mesh.userData.faces as FaceFrame[];
 
       return [sides, { mesh, poses: faces.map(restingRotation) }] as const;
@@ -106,9 +107,9 @@ async function createStudio() {
 let studio: ReturnType<typeof createStudio> | undefined;
 
 export function getDiceStudio() {
-  studio ??= createStudio().catch((error: unknown) => {
+  studio ??= createStudio().catch((cause: unknown) => {
     studio = undefined;
-    throw error;
+    throw cause;
   });
 
   return studio;

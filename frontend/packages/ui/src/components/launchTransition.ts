@@ -11,6 +11,18 @@ export interface LaunchOrigin {
 
 export type LaunchTransitionPhase = "expanding" | "holding" | "revealing";
 
+/** CSS custom properties that drive the concentric-circle launch transition. */
+export interface LaunchTransitionStyle extends CSSProperties {
+  "--origin-x": string;
+  "--origin-y": string;
+  "--origin-radius": string;
+  "--max-radius": string;
+  "--disk-start": string;
+  "--disk-end": string;
+  "--launch-expand-ms": string;
+  "--launch-reveal-ms": string;
+}
+
 /** Single source of truth for the concentric two-circle scene transition timings (in ms). */
 export const LAUNCH_TRANSITION_TIMING = {
   expandMs: 480,
@@ -19,7 +31,7 @@ export const LAUNCH_TRANSITION_TIMING = {
 } as const;
 
 /** Compute concentric circle geometry and synchronized CSS duration variables for a transition origin. */
-export function launchTransitionVars(origin: LaunchOrigin): CSSProperties {
+export function launchTransitionVars(origin: LaunchOrigin): LaunchTransitionStyle {
   const vw = typeof window === "undefined" ? 1440 : window.innerWidth;
   const vh = typeof window === "undefined" ? 900 : window.innerHeight;
   const farX = Math.max(origin.x, vw - origin.x);
@@ -37,5 +49,5 @@ export function launchTransitionVars(origin: LaunchOrigin): CSSProperties {
     "--disk-end": String((maxRadius * 2) / diskBase),
     "--launch-expand-ms": `${String(LAUNCH_TRANSITION_TIMING.expandMs)}ms`,
     "--launch-reveal-ms": `${String(LAUNCH_TRANSITION_TIMING.revealMs)}ms`,
-  } as CSSProperties;
+  };
 }

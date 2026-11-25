@@ -26,7 +26,8 @@ export function Menu({ label, items, children = "⋯", disabled, className }: Me
 
   const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return;
-    const current = Number((document.activeElement as HTMLElement | null)?.dataset.choiceIndex ?? -1);
+    const active = document.activeElement;
+    const current = active instanceof HTMLElement ? Number(active.dataset.choiceIndex ?? -1) : -1;
     let next = -1;
 
     if (event.key === "ArrowDown" || event.key === "ArrowUp") next = moveChoice(items, current, event.key === "ArrowDown" ? 1 : -1);

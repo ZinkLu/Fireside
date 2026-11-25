@@ -1,5 +1,9 @@
 import type { CSSProperties, ReactNode } from "react";
 
+interface SeatStyle extends CSSProperties {
+  "--seat": string;
+}
+
 /** List container for SeatCard items. */
 export function SeatList({ children, "aria-label": ariaLabel, className }: { children: ReactNode; "aria-label"?: string; className?: string }) {
   return <ul className={className ? `fs-seat-list ${className}` : "fs-seat-list"} aria-label={ariaLabel}>{children}</ul>;
@@ -49,10 +53,12 @@ export function SeatCard({
     className,
   ].filter(Boolean).join(" ");
 
+  const seatStyle: SeatStyle | undefined = seatColor ? { "--seat": seatColor } : undefined;
+
   return (
     <li
       className={classes}
-      style={seatColor ? { "--seat": seatColor } as CSSProperties : undefined}
+      style={seatStyle}
     >
       <div className="fs-seat-card__top">
         <div className="fs-seat-card__avatar">{avatar}</div>

@@ -1,5 +1,10 @@
 import type { CSSProperties, Ref } from "react";
 
+interface D20SizeStyle extends CSSProperties {
+  "--d20-size": string;
+  "--d20-socket-size": string;
+}
+
 export interface D20EmblemProps {
   /** Optional ref to measure the emblem's viewport geometry (for example as a transition origin). */
   ref?: Ref<HTMLSpanElement>;
@@ -41,12 +46,12 @@ export function D20Emblem({
     className,
   ].filter(Boolean).join(" ");
 
-  const mergedStyle: CSSProperties | undefined = size !== undefined
+  const mergedStyle: D20SizeStyle | CSSProperties | undefined = size !== undefined
     ? {
         "--d20-size": `${String(size)}px`,
         "--d20-socket-size": `${String(Math.round(size * 1.5))}px`,
         ...style,
-      } as CSSProperties
+      }
     : style;
 
   return (

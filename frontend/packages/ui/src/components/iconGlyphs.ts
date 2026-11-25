@@ -190,6 +190,7 @@ const glyphs = {
 
 export type GlyphName = keyof typeof glyphs;
 
+// SAFETY: Object.keys of the closed `glyphs` literal above yields exactly its declared keys, so every entry is a GlyphName.
 export const glyphNames = Object.keys(glyphs) as readonly GlyphName[];
 
 export function isGlyphName(name: string): name is GlyphName {

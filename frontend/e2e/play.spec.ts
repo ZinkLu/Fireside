@@ -1,5 +1,18 @@
 import { expect, test, type Page } from "@playwright/test";
+import type { JsonObject } from "@fireside/domain";
 import { API, closePanel, DESKTOP, openGame, openPanel, sampleVersion, watchErrors } from "./helpers";
+
+interface SessionPayload {
+  token: string;
+}
+
+interface GameEvents {
+  events: { detail: { roll?: { reason: string; dice: number[] } } }[];
+}
+
+interface GameSeats {
+  seats: { id: string; name: string }[];
+}
 
 const story = (page: Page) => page.getByRole("region", { name: "这一局的记录" });
 const seatRow = (page: Page, name: string) => page.locator(".table-seat").filter({ hasText: name });
@@ -108,7 +121,8 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
 
   const denied = await friend.evaluate(async () => {
     const session = Object.values({ ...sessionStorage }).find((value) => value.includes("token"));
-    const token = session ? (JSON.parse(session) as { token: string }).token : "";
+    const stored: SessionPayload | null = session ? JSON.parse(session) : null;
+    const token = stored ? stored.token : "";
 
     return (await fetch("/api/v1/worlds", { headers: { Authorization: `Bearer ${token}` } })).status;
   });
@@ -146,9 +160,7 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
   await expect(story(friend).locator(".table-roll, [class*=roll]").filter({ hasText: "察看门闩" }).first()).toBeVisible();
   const gameId = new URL(friend.url()).pathname.split("/").at(-1);
 
-  const record = await (await request.get(`${API}/games/${gameId}/events`)).json() as {
-    events: { detail: { roll?: { reason: string; dice: number[] } } }[];
-  };
+  const record: GameEvents = await (await request.get(`${API}/games/${gameId}/events`)).json();
 
   const roll = record.events.find(event => event.detail.roll?.reason === "察看门闩")?.detail.roll;
   expect(roll?.dice).toHaveLength(1);
@@ -205,7 +217,7 @@ test("Split parties see their own scene, secret rolls and out-of-character discu
     const url = await openGame(host, version, {GM: "me", "白小楼": "open"});
     const id = new URL(url).pathname.split("/").at(-1)!;
 
-    const action = async (route: string, body: object) => {
+    const action = async (route: string, body: JsonObject) => {
       const response = await request.post(`${API}/games/${id}/${route}`, {data: body});
       expect(response.ok(), await response.text()).toBe(true);
     };
@@ -216,7 +228,7 @@ test("Split parties see their own scene, secret rolls and out-of-character discu
     await friend.getByLabel("你的名字").fill("阿晴");
     await friend.getByRole("button", { name: "加入对局" }).click();
     await friend.waitForURL(/\/play\/gam_/);
-    const game = await (await request.get(`${API}/games/${id}`)).json() as {seats:{id:string;name:string}[]};
+    const game: GameSeats = await (await request.get(`${API}/games/${id}`)).json();
     const group = "lighthouse";
     await action("scene", {group, title:"灯塔", members:[game.seats.find(s => s.name === "白小楼")!.id]});
     await action("narration", {group:"main", text:"庭院的雪封住了窗台。"});

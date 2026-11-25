@@ -1,5 +1,9 @@
 import { useState, type CSSProperties } from "react";
 
+interface SeatStyle extends CSSProperties {
+  "--seat": string;
+}
+
 export interface AvatarProps {
   name: string;
   src?: string | null;
@@ -50,10 +54,12 @@ export function Avatar({
     className,
   ].filter(Boolean).join(" ");
 
+  const seatStyle: SeatStyle | undefined = seatColor ? { "--seat": seatColor } : undefined;
+
   return (
     <span
       className={classes}
-      style={seatColor ? { "--seat": seatColor } as CSSProperties : undefined}
+      style={seatStyle}
       role="img"
       aria-label={name}
     >
