@@ -2,7 +2,7 @@ import { isApiError } from "@fireside/api-client";
 import type { JsonObject } from "@fireside/domain";
 import { DocumentEditor } from "@fireside/editor";
 import { Banner, Button, Checkbox, Collapsible, Dialog, Field, Select, Tag, TextArea, TextInput } from "@fireside/ui";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { useDocumentDirectory, useWorld } from "../../entities/world";
 import { useAction } from "../../shared/api/useAction";
@@ -29,6 +29,14 @@ import {
   splitPickedOperations,
   type ManualConflictDraft,
 } from "./model";
+import {
+  buildThreeWayDiff,
+  buildTwoWayDiff,
+  circledNumber,
+  type DiffSplitMode,
+  type InlineDiffSpan,
+  type PaneDiffSpan,
+} from "./textDiff";
 import type { AuthoringCitation, AuthoringOperation, AuthoringProposal, AuthoringResolution, ConflictChoice } from "./types";
 
 export function AuthoringSources({ citations, worldId, moduleId }: { citations: AuthoringCitation[]; worldId: string | null; moduleId?: string | null }) {
@@ -60,6 +68,7 @@ export function AuthoringSources({ citations, worldId, moduleId }: { citations: 
 
 const proposalTarget = (proposal: AuthoringProposal) => proposal.module_id ? { worldId: "", moduleId: proposal.module_id } : { worldId: proposal.world_id };
 const scopeLabel = (proposal: AuthoringProposal) => proposal.module_id ? "本模组" : "世界";
+const fieldSplitMode = (key: string): DiffSplitMode => key === "file_tree" || key === "attributes" || key === "aliases" ? "lines" : "prose";
 
 /** Re-type a generated attributes record: the contract erases its JsonValue schema to unknown. */
 function attributeRecord(value: NonNullable<AuthoringOperation["attributes"]>): JsonObject {
@@ -75,8 +84,70 @@ interface ApplyProposalBody {
   resolutions?: AuthoringResolution[];
 }
 
-function ProposalProse({ value }: { value: string }) {
-  return <DocumentEditor label="提案正文预览" value={value} onChange={() => undefined} readOnly />;
+function renderInlineSpans(spans: readonly (InlineDiffSpan | PaneDiffSpan)[]) {
+  return spans.map((span, index) => {
+    if (span.kind === "removed") return <del key={index} className="authoring-del">{span.text}</del>;
+
+    if (span.kind === "added") return <ins key={index} className="authoring-ins">{span.text}</ins>;
+
+    return <span key={index}>{span.text}</span>;
+  });
+}
+
+function CollapsedUnchanged({ paragraphs, mode }: { paragraphs: readonly string[]; mode: DiffSplitMode }) {
+  const [open, setOpen] = useState(false);
+  const unit = mode === "lines" ? "行" : "段";
+
+  return <div className={`authoring-fold${open ? " is-open" : ""}`}>
+    <Button variant="ghost" size="sm" className="authoring-fold-toggle" aria-expanded={open} onClick={() => { setOpen((prev) => !prev); }}>
+      {open ? `收起 ${String(paragraphs.length)} ${unit}未改动内容` : `展开 ${String(paragraphs.length)} ${unit}未改动内容`}
+    </Button>
+    {open ? <div className={`authoring-fold-body${mode === "lines" ? " is-lines" : ""}`}>
+      {paragraphs.map((text, index) => <p key={index}>{text}</p>)}
+    </div> : null}
+  </div>;
+}
+
+function TwoWayFieldComparison({
+  fieldKey,
+  before,
+  after,
+}: {
+  fieldKey: string;
+  before: string;
+  after: string;
+}) {
+  const mode = fieldSplitMode(fieldKey);
+
+  if (!before && after) {
+    return fieldKey === "body_markdown"
+      ? <div className="authoring-paper-prose"><AuthoringContent content={after} /></div>
+      : <p className={`authoring-paper-value${mode === "lines" ? " is-lines" : ""}`}>{after}</p>;
+  }
+
+  if (before && !after) {
+    return <p className={`authoring-diff-paragraph is-removed${mode === "lines" ? " is-lines" : ""}`}>
+      <del className="authoring-del">{before}</del>
+    </p>;
+  }
+
+  const items = buildTwoWayDiff(before, after, mode);
+
+  return <div className={`authoring-diff-flow${mode === "lines" ? " is-lines" : ""}`}>
+    {items.map((item, idx) => {
+      if (item.kind === "collapsed") return <CollapsedUnchanged key={idx} paragraphs={item.paragraphs} mode={mode} />;
+
+      if (item.kind === "added") {
+        return <p key={idx} className="authoring-diff-paragraph is-added"><ins className="authoring-ins">{item.after}</ins></p>;
+      }
+
+      if (item.kind === "removed") {
+        return <p key={idx} className="authoring-diff-paragraph is-removed"><del className="authoring-del">{item.before}</del></p>;
+      }
+
+      return <p key={idx} className="authoring-diff-paragraph is-modified">{renderInlineSpans(item.spans)}</p>;
+    })}
+  </div>;
 }
 
 function ProposalEditor({ proposal, onClose, onSaved }: { proposal: AuthoringProposal; onClose: () => void; onSaved: (proposal: AuthoringProposal) => void }) {
@@ -152,36 +223,65 @@ function ConflictThreeWayReview({
   };
 
   return <div className="authoring-conflict-review" role="region" aria-label="冲突复核">
-    <div className="authoring-conflict-header">
-      <Tag tone="warning">需复核冲突</Tag>
-      <span className="authoring-conflict-reason">{conflictReasonLabel(conflict.reason)}</span>
-    </div>
-    {rows.map((row) => <div key={row.key} className="authoring-conflict-field">
-      <span className="authoring-conflict-field-label">{row.label}</span>
-      <div className="authoring-conflict-grid">
-        <div className="authoring-conflict-pane is-base">
-          <small>{basePaneLabel}</small>
-          {row.key === "body_markdown" && row.base ? <ProposalProse value={row.base} /> : <p>{row.base || "（无基准内容）"}</p>}
-        </div>
-        <div className="authoring-conflict-pane is-ours">
-          <small>提案版本</small>
-          {row.key === "body_markdown" && row.ours ? <ProposalProse value={row.ours} /> : <p>{row.ours || "（清空）"}</p>}
-        </div>
-        <div className="authoring-conflict-pane is-theirs">
-          <small>当前文档</small>
-          {row.key === "body_markdown" && row.theirs ? <ProposalProse value={row.theirs} /> : <p>{row.theirs || "（空）"}</p>}
-        </div>
+    <div className="authoring-conflict-toolbar">
+      <div className="authoring-conflict-header">
+        <Tag tone="warning">需复核冲突</Tag>
+        <span className="authoring-conflict-reason">{conflictReasonLabel(conflict.reason)}</span>
       </div>
-    </div>)}
-    <div className="authoring-conflict-choices" role="group" aria-label="冲突处理方式">
-      <Button variant={choice === "use_proposal" ? "primary" : undefined} aria-pressed={choice === "use_proposal"} disabled={!canUseProposal || busy} onClick={() => { onChoice("use_proposal"); }}>采用提案版</Button>
-      <Button variant={choice === "keep_current" ? "primary" : undefined} aria-pressed={choice === "keep_current"} disabled={busy} onClick={() => { onChoice("keep_current"); }}>保留现版</Button>
-      <Button variant={choice === "manual" ? "primary" : undefined} aria-pressed={choice === "manual"} disabled={!canManual || busy} onClick={() => { onChoice("manual"); }}>手动编辑后采纳</Button>
+      <div className="authoring-conflict-choices" role="group" aria-label="冲突处理方式">
+        <Button size="sm" variant={choice === "use_proposal" ? "primary" : undefined} aria-pressed={choice === "use_proposal"} disabled={!canUseProposal || busy} onClick={() => { onChoice("use_proposal"); }}>采用提案版</Button>
+        <Button size="sm" variant={choice === "keep_current" ? "primary" : undefined} aria-pressed={choice === "keep_current"} disabled={busy} onClick={() => { onChoice("keep_current"); }}>保留现版</Button>
+        <Button size="sm" variant={choice === "manual" ? "primary" : undefined} aria-pressed={choice === "manual"} disabled={!canManual || busy} onClick={() => { onChoice("manual"); }}>手动编辑后采纳</Button>
+      </div>
     </div>
+
+    {rows.map((row) => {
+      const mode = fieldSplitMode(row.key);
+      const items = buildThreeWayDiff(row.base, row.ours, row.theirs, mode);
+
+      return <div key={row.key} className="authoring-conflict-field">
+        <span className="authoring-conflict-field-label">{row.label}</span>
+        <div className="authoring-conflict-colheads">
+          <span className="authoring-conflict-colhead is-base">{basePaneLabel}</span>
+          <span className="authoring-conflict-colhead is-ours">提案版本</span>
+          <span className="authoring-conflict-colhead is-theirs">当前文档</span>
+        </div>
+        <div className="authoring-conflict-rows">
+          {items.length ? items.map((item, itemIdx) => {
+            if (item.kind === "collapsed") {
+              return <CollapsedUnchanged key={itemIdx} paragraphs={item.paragraphs} mode={mode} />;
+            }
+
+            return <div key={itemIdx} className={`authoring-conflict-grid is-status-${item.status}${mode === "lines" ? " is-lines" : ""}`}>
+              <div className="authoring-conflict-pane is-base" data-label="基准版本">
+                {item.baseSpans.length
+                  ? <p>{renderInlineSpans(item.baseSpans)}</p>
+                  : <p className="authoring-pane-empty">{row.base ? "（本段新增）" : "（无基准内容）"}</p>}
+              </div>
+              <div className="authoring-conflict-pane is-ours" data-label="提案版本">
+                {item.oursSpans.length
+                  ? <p>{renderInlineSpans(item.oursSpans)}</p>
+                  : <p className="authoring-pane-empty">{row.ours ? "（本段已删除）" : "（清空）"}</p>}
+              </div>
+              <div className="authoring-conflict-pane is-theirs" data-label="当前文档">
+                {item.theirsSpans.length
+                  ? <p>{renderInlineSpans(item.theirsSpans)}</p>
+                  : <p className="authoring-pane-empty">{row.theirs ? "（本段已删除）" : "（空）"}</p>}
+              </div>
+            </div>;
+          }) : <div className="authoring-conflict-grid">
+            <div className="authoring-conflict-pane is-base" data-label="基准版本"><p className="authoring-pane-empty">（无基准内容）</p></div>
+            <div className="authoring-conflict-pane is-ours" data-label="提案版本"><p className="authoring-pane-empty">（清空）</p></div>
+            <div className="authoring-conflict-pane is-theirs" data-label="当前文档"><p className="authoring-pane-empty">（空）</p></div>
+          </div>}
+        </div>
+      </div>;
+    })}
+
     {choice === "manual" ? <div className="authoring-conflict-manual">
       <div className="toolbar authoring-conflict-presets">
-        <Button disabled={busy} onClick={() => { loadPreset("theirs"); }}>载入当前文档</Button>
-        <Button disabled={busy} onClick={() => { loadPreset("ours"); }}>载入提案版本</Button>
+        <Button size="sm" disabled={busy} onClick={() => { loadPreset("theirs"); }}>载入当前文档</Button>
+        <Button size="sm" disabled={busy} onClick={() => { loadPreset("ours"); }}>载入提案版本</Button>
       </div>
       {currentDraft.name !== undefined ? <Field label="名称"><TextInput value={currentDraft.name} onChange={(name) => { onDraftChange({ ...currentDraft, name }); }} maxLength={120} disabled={busy} /></Field> : null}
       {currentDraft.summary !== undefined ? <Field label="公开简介"><TextArea value={currentDraft.summary} onChange={(summary) => { onDraftChange({ ...currentDraft, summary }); }} disabled={busy} /></Field> : null}
@@ -208,9 +308,11 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
   const { context } = useAuthoringWorkspace();
   const [picked, setPicked] = useState(() => initial.operations.map((_, index) => index));
   const [editing, setEditing] = useState(false);
+  const [wide, setWide] = useState(false);
   const [local, setLocal] = useState<AuthoringProposal | null>(null);
   const [choices, setChoices] = useState<Partial<Record<number, ConflictChoice>>>({});
   const [manualDrafts, setManualDrafts] = useState<Partial<Record<number, ManualConflictDraft>>>({});
+  const sectionRef = useRef<HTMLElement>(null);
   const proposal = latestProposal(initial, local);
   const isRuleProposal = !proposal.module_id && context?.scope === "rule" && context.worldId === proposal.world_id;
   const entries = useDocumentDirectory(initial.world_id).data ?? [];
@@ -235,6 +337,7 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
         if (saved.status === "applied") {
           setChoices({});
           setManualDrafts({});
+          setWide(false);
           notify(
             saved.applied_operation_indexes.length
               ? `所选内容已写入${isRuleProposal ? "规则" : scopeLabel(initial)}`
@@ -251,7 +354,7 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
   );
 
   const reject = useAction(() => client.POST<AuthoringProposal>(`/authoring/proposals/${initial.id}/reject`), {
-    invalidate: targetChangeKeys(proposalTarget(initial)), successText: "提案已拒绝", onSuccess: setLocal, onError: () => true,
+    invalidate: targetChangeKeys(proposalTarget(initial)), successText: "提案已拒绝", onSuccess: (saved) => { setLocal(saved); setWide(false); }, onError: () => true,
   });
 
   const reload = useAction(() => client.GET<AuthoringProposal>(`/authoring/proposals/${initial.id}`), {
@@ -268,6 +371,17 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
   const { clean: pickedClean, conflicts: pickedConflicts } = splitPickedOperations(proposal, picked);
   const allPickedConflictsResolved = pickedConflicts.every((idx) => Boolean(choices[idx]));
 
+  const prevNeedsReview = useRef(needsReview);
+  useEffect(() => {
+    if (!prevNeedsReview.current && needsReview) {
+      const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const target = sectionRef.current?.querySelector(".authoring-conflict-review") ?? sectionRef.current;
+      target?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+    }
+
+    prevNeedsReview.current = needsReview;
+  }, [needsReview]);
+
   const submitApply = () => {
     const resolutions: AuthoringResolution[] = [];
 
@@ -283,8 +397,22 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
     apply.mutate({ operation_indexes: picked, resolutions });
   };
 
-  return <section className={`authoring-proposal${compact ? " is-compact" : ""}`} aria-label="审阅 AI 变更提案">
-    <div className="authoring-proposal-heading"><h3>变更提案</h3><Tag tone={proposal.status === "applied" ? "success" : proposal.status === "rejected" ? "danger" : "warning"}>{{ pending: needsReview ? "需复核冲突" : "待审阅", applied: "已处理", rejected: "已拒绝" }[proposal.status]}</Tag></div>
+  const sectionClasses = [
+    "authoring-proposal",
+    compact ? "is-compact" : "",
+    pending ? "is-pending" : "",
+    needsReview ? "has-conflict" : "",
+    pending && wide ? "is-wide" : "",
+  ].filter(Boolean).join(" ");
+
+  return <section ref={sectionRef} className={sectionClasses} aria-label="审阅 AI 变更提案">
+    <div className="authoring-proposal-heading">
+      <h3>变更提案</h3>
+      <div className="authoring-proposal-heading-meta">
+        {pending && !needsReview ? <Button variant="ghost" size="sm" className="authoring-wide-toggle" aria-pressed={wide} onClick={() => { setWide((prev) => !prev); }}>{wide ? "收起宽幅" : "宽幅审阅"}</Button> : null}
+        <Tag tone={proposal.status === "applied" ? "success" : proposal.status === "rejected" ? "danger" : "warning"}>{{ pending: needsReview ? "需复核冲突" : "待审阅", applied: "已处理", rejected: "已拒绝" }[proposal.status]}</Tag>
+      </div>
+    </div>
     {proposal.target ? <p className="authoring-hint">写入目标：{proposal.module_id ? `本模组「${proposal.target.name}」` : isRuleProposal ? `规则「${proposal.target.name}」` : `世界「${proposal.target.name}」`}</p> : null}
     <AuthoringContent content={proposal.summary} />
     {needsReview ? <Banner tone="warning">部分改动与当前内容存在冲突，尚未写入。请逐项选择处理方式后继续采纳，或仅采纳无冲突项。</Banner> : null}
@@ -292,9 +420,25 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
       const accepted = proposal.applied_operation_indexes.includes(index);
       const title = operation.name ?? operation.before?.name ?? (operation.entity_id ? names[operation.entity_id] : undefined);
       const isConflictOp = pending && operation.merge_status === "needs_review" && Boolean(operation.conflict);
+      const changes = isConflictOp ? [] : operationChanges(operation);
+      const isPureAddition = !isConflictOp && (operation.action === "create_entity" || (changes.length > 0 && changes.every((change) => !change.before)));
 
-      return <article className={`authoring-operation${isConflictOp ? " is-conflict" : ""}`} key={index}>
-        <div className="authoring-operation-heading"><Checkbox checked={pending ? picked.includes(index) : accepted} disabled={!pending || busy} onChange={(checked) => { setPicked(checked ? [...picked, index] : picked.filter((item) => item !== index)); }} label={<><strong>{operationLabels[operation.action]}</strong>{title ? <span> · {title}</span> : null}</>} />{!pending ? <small>{proposal.status === "rejected" ? "已拒绝" : accepted ? "已采纳" : "已略过"}</small> : operation.merge_status === "clean" ? <small>无冲突</small> : null}</div>
+      return <article className={`authoring-operation${isConflictOp ? " is-conflict" : ""}${isPureAddition ? " is-addition" : ""}`} key={index}>
+        <div className="authoring-operation-heading">
+          <div className="authoring-operation-title">
+            <span className="authoring-op-num" aria-hidden="true">{circledNumber(index)}</span>
+            <Checkbox checked={pending ? picked.includes(index) : accepted} disabled={!pending || busy} onChange={(checked) => { setPicked(checked ? [...picked, index] : picked.filter((item) => item !== index)); }} label={<><strong>{operationLabels[operation.action]}</strong>{title ? <span> · {title}</span> : null}</>} />
+          </div>
+          {!pending
+            ? <small className="authoring-op-status">{proposal.status === "rejected" ? "已拒绝" : accepted ? "已采纳" : "已略过"}</small>
+            : isConflictOp
+              ? <span className="authoring-op-badge is-conflict">需复核</span>
+              : isPureAddition
+                ? <span className="authoring-op-badge is-addition">新增内容</span>
+                : operation.merge_status === "clean"
+                  ? <small className="authoring-op-status">无冲突</small>
+                  : <span className="authoring-op-badge">修订</span>}
+        </div>
         {isConflictOp ? <ConflictThreeWayReview
           operation={operation}
           index={index}
@@ -311,19 +455,26 @@ export function ProposalReview({ proposal: initial, compact = false }: { proposa
             }
           }}
           onDraftChange={(next) => { setManualDrafts((prev) => ({ ...prev, [index]: next })); }}
-        /> : <div className="authoring-diff">{operationChanges(operation).map((change) => <div key={change.key} className="authoring-diff-field"><span>{change.label}</span>{change.before ? <div className="authoring-diff-before"><small>原内容</small>{change.key === "body_markdown" ? <ProposalProse value={change.before} /> : <p>{change.before}</p>}</div> : null}<div className="authoring-diff-after"><small>{change.before ? "修改后" : "新增内容"}</small>{change.key === "body_markdown" && change.after ? <ProposalProse value={change.after} /> : <p>{change.after || "（清空）"}</p>}</div></div>)}</div>}
+        /> : <div className="authoring-diff">{changes.map((change) => <div key={change.key} className="authoring-diff-field">
+          <div className="authoring-diff-field-head">
+            <span className="authoring-diff-label">{change.label}</span>
+            {!isPureAddition && !change.before && change.after ? <small className="authoring-diff-field-tag">新增</small> : null}
+            {change.before && !change.after ? <small className="authoring-diff-field-tag is-removed">已清空</small> : null}
+          </div>
+          <TwoWayFieldComparison fieldKey={change.key} before={change.before} after={change.after} />
+        </div>)}</div>}
       </article>;
     })}</div> : <p className="authoring-hint">这次没有生成变更。</p>}
     <AuthoringSources citations={proposal.citations} worldId={proposal.world_id} moduleId={proposal.module_id} />
     {error ? <Banner tone="danger">{conflict ? "目标资料或提案已发生变化，本次没有写入。请检查最新提案，或基于最新资料重新生成。" : errorText(error)}{conflict ? <div className="toolbar"><Button loading={reload.isPending} onClick={() => { reload.mutate(); }}>加载最新提案</Button><Button onClick={() => { openAssistant({ ...proposalTarget(proposal), prompt: `Regenerate this proposal using the current documents:\n${proposalPrompt(proposal, names)}`, mode: "edit" }); }}>重新生成提案</Button></div> : null}</Banner> : null}
     {pending ? <div className="toolbar authoring-proposal-actions">
-      <Button variant="primary" disabled={!picked.length || busy || conflict || (pickedConflicts.length > 0 && !allPickedConflictsResolved)} loading={apply.isPending} onClick={submitApply}>
+      <Button size="sm" variant="primary" disabled={!picked.length || busy || conflict || (pickedConflicts.length > 0 && !allPickedConflictsResolved)} loading={apply.isPending} onClick={submitApply}>
         {pickedConflicts.length > 0 ? "确认冲突处理并采纳" : `采纳所选 ${String(picked.length)} 项`}
       </Button>
-      {pickedConflicts.length > 0 && pickedClean.length > 0 ? <Button disabled={busy || conflict} loading={apply.isPending} onClick={() => { apply.mutate({ operation_indexes: pickedClean }); }}>仅采纳无冲突 {pickedClean.length} 项</Button> : null}
-      <Button disabled={busy || conflict} onClick={() => { setEditing(true); }}>编辑提案</Button>
-      <Button disabled={busy} onClick={() => { openAssistant({ ...proposalTarget(proposal), mode: "edit", prompt: `Revise this proposal:\n${proposalPrompt(proposal, names)}\nRequested changes:` }); }}>继续调整</Button>
-      <Button disabled={busy} loading={reject.isPending} onClick={() => { reject.mutate(); }}>拒绝提案</Button>
+      {pickedConflicts.length > 0 && pickedClean.length > 0 ? <Button size="sm" disabled={busy || conflict} loading={apply.isPending} onClick={() => { apply.mutate({ operation_indexes: pickedClean }); }}>仅采纳无冲突 {pickedClean.length} 项</Button> : null}
+      <Button size="sm" disabled={busy || conflict} onClick={() => { setEditing(true); }}>编辑提案</Button>
+      <Button size="sm" disabled={busy} onClick={() => { openAssistant({ ...proposalTarget(proposal), mode: "edit", prompt: `Revise this proposal:\n${proposalPrompt(proposal, names)}\nRequested changes:` }); }}>继续调整</Button>
+      <Button size="sm" disabled={busy} loading={reject.isPending} onClick={() => { reject.mutate(); }}>拒绝提案</Button>
     </div> : null}
     {editing ? <ProposalEditor proposal={proposal} onClose={() => { setEditing(false); }} onSaved={(saved) => { setLocal(saved); setChoices({}); setManualDrafts({}); setEditing(false); }} /> : null}
   </section>;

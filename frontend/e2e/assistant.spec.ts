@@ -1,6 +1,10 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { watchErrors } from "./helpers";
 
+interface RuleRef {
+  world_id: string;
+}
+
 interface WorldRef {
   id: string;
 }
@@ -462,6 +466,169 @@ test("Reloading mid-reply preserves localized status with document name across r
     // Reply completes cleanly after reattaching.
     const applyBtn = reconnectedPanel.getByRole("button", { name: /^采纳所选/ });
     await expect(applyBtn).toBeVisible({ timeout: 25_000 });
+    expect(errors).toEqual([]);
+  } finally {
+    await request.post("/__test/control", { data: {} });
+  }
+});
+
+test("Proposal review renders paper surface, vermilion numerals, word-level diffs, collapsed unchanged passages, wide side-by-side conflicts, and narrow 420px resolution", async ({ page, request }, testInfo) => {
+  const errors = watchErrors(page);
+
+  try {
+    expect((await request.post("/__test/control", { data: { authoring_context_strategy: "progressive", authoring_apply_strategy: "merge" } })).ok()).toBe(true);
+    const stamp = Date.now().toString(36);
+    const world: WorldRef = await (await request.post("/api/v1/worlds", { data: { name: `ReviewUX ${stamp}` } })).json();
+
+    // 1. Create-entity proposal: paper surface, vermilion ①, single deduplicated "新增内容" badge, no --danger-soft.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/worlds/${world.id}`);
+    await expect(page.getByRole("heading", { name: "第一页还空着。" })).toBeVisible();
+    await page.getByRole("button", { name: "打开创作助手" }).click();
+    const panel = page.getByRole("complementary", { name: "创作助手" });
+    await panel.getByPlaceholder(/描述你想新建/).fill("Create a new character card.");
+    await panel.getByRole("button", { name: "发送" }).click();
+    await expect(panel.getByRole("button", { name: /^采纳所选/ })).toBeVisible({ timeout: 20_000 });
+
+    const createCard = panel.locator(".authoring-operation").first();
+    await expect(createCard.locator(".authoring-op-num")).toHaveText("①");
+    await expect(createCard.getByText("新增内容", { exact: true })).toHaveCount(1);
+    const createBg = await createCard.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(createBg).toBe("rgb(236, 227, 207)");
+    await panel.getByRole("button", { name: "拒绝提案" }).click();
+    await expect(panel.getByText("已拒绝").first()).toBeVisible();
+
+    // 2. Multi-paragraph rule document (works down to 390px/420px without wide-window gate): unchanged passages collapsed by default, word-level inline diff, wide 3-way conflict.
+    const ruleSystem = `review_${stamp}`;
+    const ruleRes = await request.put(`/api/v1/rules/${ruleSystem}`, { data: { title: `ReviewRule ${stamp}`, doc_types: [{ key: "event", label: "Event" }] } });
+    expect(ruleRes.ok()).toBe(true);
+    const rule: RuleRef = await ruleRes.json();
+    const docRes = await request.post(`/api/v1/worlds/${rule.world_id}/entities`, { data: { name: "潮汐钟楼", doc_type: "text" } });
+    expect(docRes.ok()).toBe(true);
+    const doc: EntityRef = await docRes.json();
+    await page.goto(`/rules/${ruleSystem}?doc=${doc.id}`);
+    const body = page.getByRole("main", { name: "文档" }).getByRole("textbox", { name: "正文", exact: true });
+    await expect(body).toBeVisible();
+    await body.click();
+    await page.keyboard.type("Opening harbor paragraph stays untouched.");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Second lantern paragraph also stays untouched.");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Old bronze bell rings at dusk.");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Closing tide paragraph stays untouched.");
+    await expect.poll(() => readMarkdown(request, doc.id)).toContain("Closing tide paragraph");
+
+    await page.getByRole("button", { name: "打开创作助手" }).click();
+    await panel.getByPlaceholder(/描述你想新建/).fill("Revise the bell paragraph.");
+    await panel.getByRole("button", { name: "发送" }).click();
+    const applyBtn = panel.getByRole("button", { name: /^采纳所选/ });
+    await expect(applyBtn).toBeVisible({ timeout: 20_000 });
+
+    // Edit proposal so only the third paragraph changes.
+    await panel.getByRole("button", { name: "编辑提案" }).click();
+    const dialog = page.getByRole("dialog", { name: "编辑变更提案" });
+    const propBody = dialog.getByRole("textbox", { name: "提案正文", exact: true });
+    await propBody.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("Opening harbor paragraph stays untouched.");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Second lantern paragraph also stays untouched.");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Silver enchanted bell rings at dusk.");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Closing tide paragraph stays untouched.");
+    await dialog.getByRole("button", { name: "保存提案" }).click();
+    await expect(dialog).toHaveCount(0);
+
+    // Normal proposal review: unchanged paragraphs collapsed by default; word-level marks highlight changed words; no --danger-soft blocks.
+    const opCard = panel.locator(".authoring-operation").first();
+    const foldTwo = opCard.getByRole("button", { name: "展开 2 段未改动内容" });
+    await expect(foldTwo).toBeVisible();
+    await expect(opCard.getByText("Opening harbor paragraph stays untouched.")).toHaveCount(0);
+    await foldTwo.click();
+    await expect(opCard.getByText("Opening harbor paragraph stays untouched.")).toBeVisible();
+    await opCard.getByRole("button", { name: "收起 2 段未改动内容" }).click();
+    await expect(opCard.locator("del.authoring-del").first()).toContainText("Old bronze");
+    await expect(opCard.locator("ins.authoring-ins").first()).toContainText("Silver enchanted");
+    await page.screenshot({ path: testInfo.outputPath("normal-paper-1440.png") });
+
+    const hasDangerSoftBlock = await panel.locator(".authoring-operation *").evaluateAll((els) =>
+      els.some((el) => getComputedStyle(el).backgroundColor === "rgb(43, 21, 20)"),
+    );
+
+    expect(hasDangerSoftBlock).toBe(false);
+
+    // Concurrently edit the third paragraph in the live document to trigger a three-way conflict.
+    await body.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("Opening harbor paragraph stays untouched.");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Second lantern paragraph also stays untouched.");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Cracked iron bell rings at dusk.");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Closing tide paragraph stays untouched.");
+    await expect.poll(() => readMarkdown(request, doc.id)).toContain("Cracked iron bell");
+
+    await applyBtn.click();
+    const conflictRegion = panel.getByRole("region", { name: "冲突复核" });
+    await expect(conflictRegion).toBeVisible();
+
+    // 1440px wide side-by-side conflict: panel borrows editor width, 3 panes in a row, unchanged collapsed, all verdict buttons in viewport.
+    await expect.poll(async () => (await panel.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(900);
+    await expect(conflictRegion.getByRole("button", { name: "展开 2 段未改动内容" })).toBeVisible();
+    await expect(conflictRegion.getByRole("button", { name: "展开 1 段未改动内容" })).toBeVisible();
+    await expect(conflictRegion.locator(".authoring-conflict-pane.is-base del.authoring-del")).toContainText("Old bronze");
+    await expect(conflictRegion.locator(".authoring-conflict-pane.is-ours ins.authoring-ins")).toContainText("Silver enchanted");
+    await expect(conflictRegion.locator(".authoring-conflict-pane.is-theirs ins.authoring-ins")).toContainText("Cracked iron");
+
+    const baseBox = (await conflictRegion.locator(".authoring-conflict-pane.is-base").first().boundingBox())!;
+    const oursBox = (await conflictRegion.locator(".authoring-conflict-pane.is-ours").first().boundingBox())!;
+    const theirsBox = (await conflictRegion.locator(".authoring-conflict-pane.is-theirs").first().boundingBox())!;
+    expect(Math.abs(baseBox.y - oursBox.y)).toBeLessThanOrEqual(4);
+    expect(Math.abs(oursBox.y - theirsBox.y)).toBeLessThanOrEqual(4);
+    expect(baseBox.x).toBeLessThan(oursBox.x);
+    expect(oursBox.x).toBeLessThan(theirsBox.x);
+
+    const assertButtonsInViewport = async (viewportHeight: number, viewportWidth: number) => {
+      for (const name of ["采用提案版", "保留现版", "手动编辑后采纳", "确认冲突处理并采纳"]) {
+        const btn = panel.getByRole("button", { name });
+        await expect(btn).toBeVisible();
+        const box = (await btn.boundingBox())!;
+        expect(box.y, `${name} top within viewport`).toBeGreaterThanOrEqual(0);
+        expect(box.y + box.height, `${name} bottom within viewport`).toBeLessThanOrEqual(viewportHeight + 1);
+        expect(box.x, `${name} left within viewport`).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width, `${name} right within viewport`).toBeLessThanOrEqual(viewportWidth + 1);
+      }
+
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow).toBeLessThanOrEqual(1);
+    };
+
+    await assertButtonsInViewport(900, 1440);
+    await page.screenshot({ path: testInfo.outputPath("conflict-1440.png") });
+
+    // 1100px medium viewport check.
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await assertButtonsInViewport(800, 1100);
+
+    // 390px mobile + prefers-reduced-motion check.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(panel).toHaveCSS("transition-duration", "0s");
+    await assertButtonsInViewport(844, 390);
+
+    // 420px narrow screen: complete conflict resolution cleanly.
+    await page.setViewportSize({ width: 420, height: 800 });
+    await assertButtonsInViewport(800, 420);
+    await page.screenshot({ path: testInfo.outputPath("conflict-420.png") });
+    await conflictRegion.getByRole("button", { name: "采用提案版" }).click();
+    await panel.getByRole("button", { name: "确认冲突处理并采纳" }).click();
+    await expect(panel.getByText("已采纳").first()).toBeVisible();
+    const resolvedDoc: EntityMarkdown = await (await request.get(`/api/v1/entities/${doc.id}`)).json();
+    expect(resolvedDoc.body_markdown).toContain("Silver enchanted bell rings at dusk.");
+    expect(resolvedDoc.body_markdown).toContain("Opening harbor paragraph stays untouched.");
     expect(errors).toEqual([]);
   } finally {
     await request.post("/__test/control", { data: {} });
