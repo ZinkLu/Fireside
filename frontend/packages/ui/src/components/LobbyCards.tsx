@@ -27,6 +27,8 @@ export interface GameRowProps {
   action?: ReactNode;
   /** Optional overflow menu beside the action. */
   menu?: ReactNode;
+  /** Wrap the title and metadata in a single link for a compact navigation row. */
+  renderMenuLink?: (body: ReactNode) => ReactNode;
   /** Optional stagger index for list reveal. */
   index?: number;
   className?: string;
@@ -40,6 +42,7 @@ export function GameRow({
   leading,
   action,
   menu,
+  renderMenuLink,
   index,
   className,
 }: GameRowProps) {
@@ -47,8 +50,7 @@ export function GameRow({
 
   const classes = [
     "fs-game-row",
-    "fs-motion-card",
-    "is-interactive",
+    renderMenuLink ? "fs-game-row--menu" : "fs-motion-card is-interactive",
     index !== undefined ? "fs-motion-rise" : undefined,
     ended ? "is-ended" : undefined,
     className,
@@ -58,17 +60,21 @@ export function GameRow({
     ? { "--fs-stagger-i": Math.max(0, Math.min(8, index)) }
     : undefined;
 
+  const body = (
+    <div className="fs-game-row__body">
+      <div className="fs-game-row__title">{title}</div>
+      {meta ? <div className="fs-game-row__meta">{meta}</div> : null}
+    </div>
+  );
+
   return (
     <li className={classes} style={style}>
       {leading ? (
         <div className="fs-game-row__leading">{leading}</div>
-      ) : (
+      ) : !renderMenuLink && (
         <span className={ended ? "fs-game-row__dot is-ended" : "fs-game-row__dot"} aria-hidden="true" />
       )}
-      <div className="fs-game-row__body">
-        <div className="fs-game-row__title">{title}</div>
-        {meta ? <div className="fs-game-row__meta">{meta}</div> : null}
-      </div>
+      {renderMenuLink ? renderMenuLink(body) : body}
       {action || menu ? (
         <div className="fs-game-row__actions">
           {action}

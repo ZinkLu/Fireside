@@ -448,6 +448,21 @@
   flex: none;
 }
 
+.fs-game-row--menu {
+  gap: 0;
+  padding: 0;
+  border-radius: var(--radius-sm);
+}
+.fs-game-row--menu:is(:hover, :focus-within) { background: var(--bg-hover); }
+.fs-game-row--menu > a {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2);
+  border-radius: inherit;
+}
+.fs-game-row--menu .fs-game-row__title { font: var(--type-label); }
+.fs-game-row--menu .fs-game-row__meta { font: var(--type-caption); }
+
 /* Unified game-lobby adventure card */
 .fs-module-grid {
   display: grid;
