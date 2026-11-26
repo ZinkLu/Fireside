@@ -1,5 +1,5 @@
 import type { GameDetail, GameDraft, GameEvent, SeatDetail } from "@fireside/api-client";
-import { paceLabels, seatNameOf } from "@fireside/domain";
+import { paceLabels, presentSeatCount, seatNameOf } from "@fireside/domain";
 import type { ModuleThemeSpec } from "@fireside/theme";
 import { Button, Drawer, FollowLatestCue, PanelSection, preventOrphanMiddleDot, Tabs, TextInput, useFollowLatest } from "@fireside/ui";
 import type { UseQueryResult } from "@tanstack/react-query";
@@ -116,7 +116,6 @@ function DockFollow({ ctx, follow }: { ctx: TableCtx; follow: TableFollow }) {
 
 function SceneInfo({ ctx }: { ctx: TableCtx }) {
   const { game } = ctx;
-  const visibleSeats = game.seats.filter((seat) => seat.scene_group !== null || seat.role === "gm" || game.gm);
 
   return (
     <div className="fs-col__pad table-panel-stack">
@@ -125,7 +124,7 @@ function SceneInfo({ ctx }: { ctx: TableCtx }) {
         <h2 className="fs-scene__title">{preventOrphanMiddleDot(game.scene_title)}</h2>
         {game.scene_time ? <p className="fs-scene__meta">{game.scene_time}</p> : null}
       </div>
-      <PanelSection title="在场" meta={visibleSeats.length}>
+      <PanelSection title="在场" meta={presentSeatCount(game.seats, game.scene_group)}>
         <CastList game={game} thinking={ctx.thinking} />
       </PanelSection>
     </div>
