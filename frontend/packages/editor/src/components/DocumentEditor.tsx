@@ -10,6 +10,7 @@ import { applySuggestion, suggestionAt, suggestionChoices, type DocumentMention,
 import { DocumentFormatBar, type DocumentFormatBarHandle } from "./DocumentFormatBar";
 import { DocumentSuggestionMenu } from "./DocumentSuggestionMenu";
 import { LoroCollaboration, loroToDocumentNode, type DocumentCollaboration } from "./loroExtension";
+import { detectProseMeasure, isDuplicateLeadingH1, type ProseMeasure } from "./readingMode";
 import { SelectionBubble, type SelectionTools } from "./SelectionBubble";
 import { useFieldAria } from "@fireside/ui/primitives";
 import "../styles/document-editor.css";
@@ -21,6 +22,11 @@ export type { DocumentCollaboration } from "./loroExtension";
 export type { EntryKindOption, SelectionTools } from "./SelectionBubble";
 
 export type ResolvedDocumentMention = string | { id: string; label: string; target?: string };
+
+interface ReadingPresentation {
+  foldLeadingH1: boolean;
+  measure: ProseMeasure;
+}
 
 /** Whether a resolved mention came back as a plain label instead of a local entity record. */
 function isResolvedLabel(resolved: ResolvedDocumentMention): resolved is string {
@@ -59,6 +65,8 @@ export interface DocumentEditorProps {
   /** Attach view-local behavior once the initial document and its DOM are ready. */
   onMount?: (editor: Editor) => (() => void) | undefined;
   label: string;
+  /** External document title; when matched by a leading H1, the duplicate heading is folded. */
+  documentTitle?: string;
   placeholder?: string;
   readOnly?: boolean;
   disabled?: boolean;
@@ -75,7 +83,7 @@ export interface DocumentEditorProps {
 
 /** One document surface for writing and reading, preserving the native document tree. */
 export function DocumentEditor({
-  value = "", onChange, collaboration, onMount, label, placeholder = "开始书写…", readOnly = false, disabled = false,
+  value = "", onChange, collaboration, onMount, label, documentTitle, placeholder = "开始书写…", readOnly = false, disabled = false,
   mentions = [], onMentionClick, onWikiLinkClick, resolveMention, selectionTools, className = "", "data-authoring-field": authoringField,
 }: DocumentEditorProps) {
   const id = useId();
@@ -395,7 +403,58 @@ export function DocumentEditor({
     return () => { window.removeEventListener("resize", close); window.removeEventListener("scroll", close, true); };
   }, [suggestion]);
 
-  return <div className={`fs-document-editor${readOnly ? " is-readonly" : ""}${disabled ? " is-disabled" : ""}${className ? ` ${className}` : ""}`}>
+  const [readingPresentation, setReadingPresentation] = useState<ReadingPresentation>(() => ({
+    foldLeadingH1: false,
+    measure: detectProseMeasure(value),
+  }));
+
+  useLayoutEffect(() => {
+    const compute = (): ReadingPresentation => {
+      if (!editor || editor.isDestroyed) {
+        return { foldLeadingH1: false, measure: detectProseMeasure(value) };
+      }
+
+      const doc = editor.state.doc;
+      const first = doc.firstChild;
+      const isLeadingH1 = first?.type.name === "heading" && first.attrs.level === 1;
+      const matchesTitle = isLeadingH1 ? isDuplicateLeadingH1(first.textContent, documentTitle) : false;
+      const caretInFirst = Boolean(first && editor.isFocused && editor.state.selection.from <= first.nodeSize);
+
+      return {
+        foldLeadingH1: matchesTitle && (readOnly || !caretInFirst),
+        measure: detectProseMeasure(doc.textContent),
+      };
+    };
+
+    const sync = () => {
+      const next = compute();
+      setReadingPresentation((prev) =>
+        prev.foldLeadingH1 === next.foldLeadingH1 && prev.measure === next.measure ? prev : next,
+      );
+    };
+
+    sync();
+
+    if (!editor) return;
+    editor.on("transaction", sync);
+    editor.on("focus", sync);
+    editor.on("blur", sync);
+    editor.on("selectionUpdate", sync);
+
+    return () => {
+      editor.off("transaction", sync);
+      editor.off("focus", sync);
+      editor.off("blur", sync);
+      editor.off("selectionUpdate", sync);
+    };
+  }, [editor, documentTitle, readOnly, value]);
+
+  const { foldLeadingH1, measure } = readingPresentation;
+
+  return <div
+    data-measure={measure}
+    className={`fs-document-editor${readOnly ? " is-readonly" : ""}${disabled ? " is-disabled" : ""}${foldLeadingH1 ? " has-folded-h1" : ""}${className ? ` ${className}` : ""}`}
+  >
     {/* Reading has no tools; a disabled editor keeps the bar in place with every tool off. */}
     {editor && !readOnly ? <DocumentFormatBar ref={formatBar} editor={editor} disabled={disabled} /> : null}
     <EditorContent editor={editor} className="fs-document-surface" />

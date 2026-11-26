@@ -32,7 +32,7 @@ export function SelectionBubble({ editor, entryKinds = [], onCreateEntry, onAskS
   } });
 
   const [draft, setDraft] = useState<EntryDraft | null>(null);
-  const canCreate = Boolean(onCreateEntry && entryKinds.length && selected && selected.length <= 40 && !/[\n[\]{}]/.test(selected));
+  const canCreate = Boolean(editor.isEditable && onCreateEntry && entryKinds.length && selected && selected.length <= 40 && !/[\n[\]{}]/.test(selected));
   useEffect(() => {
     const moved = () => { setDraft(null); };
 
@@ -70,10 +70,14 @@ export function SelectionBubble({ editor, entryKinds = [], onCreateEntry, onAskS
       return { crossAxis: false, boundary: { x: 0, y, width: window.innerWidth, height: Math.max(0, window.innerHeight - y) } };
     } }}
     shouldShow={({ editor: current, state, from, to }) => {
-      if (!current.isEditable || current.isActive("codeBlock") || current.isActive("code")) return false;
+      if (current.isActive("codeBlock") || current.isActive("code")) return false;
       const text = state.doc.textBetween(from, to, "\n").trim();
 
-      return Boolean(text && (onAskSelection !== undefined || (onCreateEntry && entryKinds.length && text.length <= 40 && !/[\n[\]{}]/.test(text))));
+      if (!text) return false;
+
+      if (onAskSelection !== undefined) return true;
+
+      return Boolean(current.isEditable && onCreateEntry && entryKinds.length && text.length <= 40 && !/[\n[\]{}]/.test(text));
     }}>
     <div className="fs-selection-bubble-panel" role="toolbar" aria-label="选区操作"
       onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); close(); } }}>

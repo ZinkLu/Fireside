@@ -135,7 +135,7 @@ function ModuleVersionsDialog({
                 ))}
               </ul>
             ) : (
-              <p className="muted" style={{ margin: 0 }}>还没有保存过版本。</p>
+              <p className="muted" style={{ margin: 0 }}>尚未定稿。写好开场与入座人物后，保存第一版即可开局。</p>
             )
           }
         </QueryState>

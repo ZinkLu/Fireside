@@ -1,4 +1,4 @@
-import type { GameDetail, GameDraft, GameWorking } from "@fireside/api-client";
+import type { GameDetail, GameDraft, GameEvent, GameWorking, KnowledgeEntry } from "@fireside/api-client";
 import { isApiError } from "@fireside/api-client";
 import { isPrivateEvent, seatNameOf } from "@fireside/domain";
 import { Banner, Button, Dialog, ThemeScope } from "@fireside/ui";
@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Navigate, useParams } from "react-router";
 import { useGame, useGameEvents, useGameKnowledge } from "../entities/play";
 import { GmComposer, PlayerComposer, RollPrompt } from "../features/table/Composer";
+import { EndedSummary } from "../features/table/EndedSummary";
 import { useEarlierEvents, useGameAction } from "../features/table/api";
 import { TableLayout, PhoneLayout, type TableCtx } from "../features/table/TableLayouts";
 import { useIsPhone } from "../features/table/useIsPhone";
@@ -23,14 +24,24 @@ import { useMediaQuery } from "../shared/ui/useMediaQuery";
 import { TraceList } from "../widgets/agentTraces/AgentTraceViews";
 import "../shared/play.css";
 
-function TurnStatus({ game }: { game: GameDetail }) {
+function TurnStatus({
+  game,
+  events,
+  knowledge,
+  isGuest,
+}: {
+  game: GameDetail;
+  events: readonly GameEvent[];
+  knowledge?: readonly KnowledgeEntry[];
+  isGuest: boolean;
+}) {
   const resume = useGameAction<undefined>(game.id, "continue", () => ({}));
   const client = useClient();
   const auto = useAction(() => client.PUT<GameDetail>(`/games/${game.id}/auto-advance`, {body: {enabled: !game.auto_advance}}), {invalidate: [qk.game(game.id)]});
   const live = game.status === "active";
 
-  // End-of-game view
-  if (!live) return <div className="fs-turn"><div className="fs-ended"><span className="fs-ended__mark" aria-hidden="true">终</span><strong>这一局结束了</strong><p>记录都留着，可以回看。</p></div></div>;
+  // End-of-game recap view
+  if (!live) return <EndedSummary game={game} events={events} knowledge={knowledge} isGuest={isGuest} />;
   const speakers = game.pace === "turns" ? game.pending_speakers.filter((id) => id !== game.my_seat_id).map((id) => seatNameOf(game.seats, id)) : [];
   const hints = [game.pace === "paused" ? "GM 暂停了这一局" : "", speakers.length ? `等${speakers.join("、")}开口` : ""].filter(Boolean);
 
@@ -117,7 +128,7 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
   const live = game.status === "active";
   const earlier = useEarlierEvents(game.id, gameViewKey(game), events.data?.at(0)?.seq ?? 1);
   const canPost = live && game.my_seat_id !== null && game.me?.role !== "gm";
-  const turnStatus = <TurnStatus game={game} />;
+  const turnStatus = <TurnStatus game={game} events={events.data ?? []} knowledge={myKnowledge.data?.entries} isGuest={isGuest} />;
   const composer = canPost ? <PlayerComposer game={game} /> : live && game.me?.role === "gm" ? <GmComposer game={game} /> : null;
 
   // The roller receives the action and other seats see a waiting state.

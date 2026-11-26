@@ -159,15 +159,19 @@ export function RulesPage() {
         </div>
       ) : query ? (
         <EmptyState
+          tone="quiet"
           icon="search"
-          title="没有匹配的规则"
-          actions={<Button onClick={() => { setSearch(""); }}>清空搜索</Button>}
+          title="找不到相符的规则。"
+          hint="换个关键词试试，或清空筛选查看全部规则。"
+          action={<Button onClick={() => { setSearch(""); }}>清空搜索</Button>}
         />
       ) : (
         <EmptyState
+          tone="invite"
           icon="dice"
-          title="还没有规则"
-          actions={<Button onClick={() => { createRule.reset(); setCreating(true); }}>新建规则</Button>}
+          title="桌边还没有定下规矩。"
+          hint="导入现成规则包，或亲手写下第一套检定方式与文档类型。"
+          action={<Button variant="primary" onClick={() => { createRule.reset(); setCreating(true); }}><Icon name="plus" size={16} />新建规则</Button>}
         />
       )}
 

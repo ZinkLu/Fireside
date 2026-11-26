@@ -6,7 +6,7 @@ test("Settings sections open and persist changes automatically", async ({ page }
   await page.goto("/settings");
   const nav = page.getByRole("navigation", { name: "设置分区" });
 
-  for (const [section, heading] of [["模型服务", "模型服务"], ["模型分配", "模型分配"], ["模型目录", "模型目录"], ["Agent", "运行引擎"], ["用量与花费", "用量与花费"], ["数据与维护", "数据与维护"], ["个人偏好", "个人偏好"]] as const) {
+  for (const [section, heading] of [["模型服务", "模型服务"], ["模型分配", "模型分配"], ["模型目录", "模型目录"], ["Agent", "运行引擎"], ["用量与花费", "用量与花费"], ["安全", "安全"], ["数据与维护", "数据与维护"], ["个人偏好", "个人偏好"]] as const) {
     await nav.getByRole("button", { name: new RegExp(`^${section}`) }).or(nav.getByRole("link", { name: new RegExp(`^${section}`) })).click();
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
   }

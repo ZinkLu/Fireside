@@ -27,6 +27,8 @@ interface Props {
   moduleId?: string;
   resolveMention?: (id: string) => Promise<ResolvedDocumentMention | null>;
   scope: "module" | "world" | "rule";
+  /** Open reference/SRD documents in reading mode by default (format toolbar hidden, selection tools kept). */
+  defaultReadOnly?: boolean;
   seat?: SeatOption;
   onSeatChange?: (seat: SeatOption) => void;
   onOpenDoc: (id: string) => void;
@@ -61,7 +63,7 @@ const SEAT_LABELS: Readonly<Record<SeatOption, string>> = {
   npc: "NPC",
 };
 
-export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMention, scope, seat, onSeatChange, onOpenDoc, deleting, onDelete}: Props) {
+export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMention, scope, defaultReadOnly = false, seat, onSeatChange, onOpenDoc, deleting, onDelete}: Props) {
   const editor = useWikiEditor(entity);
   const fields = editor.draft;
   const sync = useEntryCollaboration(entity.container_id, entity.id);
@@ -69,6 +71,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
   const client = useClient();
   const ask = useAuthoring();
   const qc = useQueryClient();
+  const [readingMode, setReadingMode] = useState(() => defaultReadOnly || Boolean(entity.source && !entity.source.overridden));
   const [propsOpen, setPropsOpen] = useState(false);
   const propsPanelId = useId();
   const propsTrigger = useRef<HTMLButtonElement>(null);
@@ -171,9 +174,20 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
         ) : null}
         <div className="ed-title-main">
           <div className="ed-title-line">
-            <TextInput className="ed-title" aria-label="标题" placeholder="未命名" value={fields.name} disabled={disabled} onChange={name => { editor.change({name}); }} />
+            <TextInput className="ed-title" aria-label="标题" placeholder="未命名" value={fields.name} readOnly={readingMode} disabled={disabled} onChange={name => { if (!readingMode) editor.change({name}); }} />
             <div className="ed-title-actions">
               <span className="ed-saved" role="status">{sync.disconnected ? "正在重新连接" : !sync.ready ? "正在同步正文…" : sync.dirty || editor.dirty ? "保存中…" : "已保存"}</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="ed-read-toggle"
+                aria-pressed={readingMode}
+                disabled={disabled}
+                onClick={() => { setReadingMode((prev) => !prev); }}
+              >
+                <Icon name={readingMode ? "edit" : "book"} size={14} />
+                <span>{readingMode ? "编辑" : "阅读"}</span>
+              </Button>
               {isRule ? (
                 <Button
                   variant="ghost"
@@ -340,7 +354,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
     ) : null}
 
     <div>
-      {sync.ready && <DocumentEditor key={entity.id} className="ed-body" label="正文" onMount={onEditorMount}
+      {sync.ready && <DocumentEditor key={entity.id} className="ed-body" label="正文" documentTitle={fields.name} readOnly={readingMode} onMount={onEditorMount}
         collaboration={{ doc: sync.doc, undoManager: sync.undoManager }} disabled={deleting}
         mentions={mentions.filter(m => m.id !== entity.id)} onMentionClick={onOpenDoc} resolveMention={resolveMention}
         selectionTools={{

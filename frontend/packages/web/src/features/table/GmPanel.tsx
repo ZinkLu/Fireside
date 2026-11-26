@@ -7,6 +7,7 @@ import {
   Checkbox,
   Collapsible,
   Dialog,
+  EmptyState,
   Field,
   Menu,
   PanelSection,
@@ -249,7 +250,13 @@ export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly Sea
           game.gm?.plan.trim() ? (
             <div className="gm-note-card"><MarkdownText text={game.gm.plan} /></div>
           ) : (
-            <p className="table-empty-hint">暂无本局计划</p>
+            <EmptyState
+              tone="quiet"
+              icon="quill"
+              title="本局脉络尚未落笔。"
+              hint="记下暗线、节拍与伏笔，只有 GM 看得见。"
+              action={live ? <Button size="sm" onClick={() => { setPlan(game.gm?.plan ?? ""); }}>写下计划</Button> : undefined}
+            />
           )
         ) : (
           <>

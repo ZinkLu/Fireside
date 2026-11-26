@@ -6,6 +6,9 @@ import "./app/shell.css";
 import "./app/hearth.css";
 
 import { App } from "./app/App";
+import { initReadingPrefs } from "./shared/readingPrefs";
+
+initReadingPrefs();
 
 const rootEl = document.getElementById("root");
 

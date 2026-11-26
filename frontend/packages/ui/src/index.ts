@@ -148,7 +148,7 @@ export { PanelSection, ActionRow, type PanelSectionProps, type ActionRowProps } 
 
 export { Icon, type IconName, type IconProps, type IconWeight } from "./components/Icon";
 
-export { EmptyState, type EmptyStateProps } from "./components/EmptyState";
+export { EmptyState, type EmptyStateProps, type EmptyStateTone } from "./components/EmptyState";
 
 export { SearchField, type SearchFieldProps } from "./components/SearchField";
 

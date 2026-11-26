@@ -1,6 +1,6 @@
 import type { GameDetail, SeatDetail } from "@fireside/api-client";
 import { seatNameOf } from "@fireside/domain";
-import { ActionRow, Banner, Button, PanelSection, TextArea } from "@fireside/ui";
+import { ActionRow, Banner, Button, EmptyState, PanelSection, TextArea } from "@fireside/ui";
 import { useRef, useState } from "react";
 import { useGameOoc } from "../../entities/play";
 import { useClient } from "../../shared/api/client";
@@ -37,7 +37,11 @@ export function DiscussionPanel({ game }: { game: GameDetail }) {
               ))}
             </ul>
           ) : (
-            <p className="table-empty-hint">暂无场外讨论，暂停时也可以在这里商量。</p>
+            <EmptyState
+              tone="quiet"
+              icon="users"
+              title="剧情外的话在这里聊，暂停时也能发送。"
+            />
           )
         )}
       </QueryState>
@@ -47,7 +51,7 @@ export function DiscussionPanel({ game }: { game: GameDetail }) {
 
           if (message.trim()) send.mutate();
         }}>
-          <TextArea rows={2} aria-label="场外消息" placeholder="说点场外话…" value={message} onChange={setMessage} />
+          <TextArea rows={2} aria-label="场外消息" placeholder="桌边闲聊，角色听不见" value={message} onChange={setMessage} />
           <Button variant="primary" size="sm" type="submit" loading={send.isPending} disabled={!message.trim()}>发送</Button>
         </form>
       )}
@@ -79,7 +83,12 @@ export function NotePanel({ game, seat }: { game: GameDetail; seat?: SeatDetail 
         note.trim() ? (
           <div className="gm-note-card"><MarkdownText text={note} /></div>
         ) : (
-          <p className="table-empty-hint">暂无笔记</p>
+          <div className="fs-note-paper-empty">
+            <p className="fs-note-paper-empty__prompt">{id === gm?.id ? "桌上的记事还空着。" : "你还记得什么？"}</p>
+            {canEdit ? (
+              <Button size="sm" variant="primary" onClick={() => { setDraft(note); }}>提笔</Button>
+            ) : null}
+          </div>
         )
       ) : (
         <>

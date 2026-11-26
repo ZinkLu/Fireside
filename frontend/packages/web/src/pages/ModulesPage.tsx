@@ -129,9 +129,27 @@ export function ModulesPage() {
         </div>;
       }
 
-      if (query) return <EmptyState icon="search" title="没有匹配的模组" actions={<Button onClick={() => { setSearch(""); }}>清空搜索</Button>} />;
+      if (query) {
+        return (
+          <EmptyState
+            tone="quiet"
+            icon="search"
+            title="找不到相符的模组。"
+            hint="换个关键词试试，或清空筛选查看全部模组。"
+            action={<Button onClick={() => { setSearch(""); }}>清空搜索</Button>}
+          />
+        );
+      }
 
-      return <EmptyState icon="module" title="还没有模组" actions={<Button onClick={() => { setOpen(true); }}>新建模组</Button>} />;
+      return (
+        <EmptyState
+          tone="invite"
+          icon="module"
+          title="还没有模组。先写一场只有一页的开场。"
+          hint="一个场景、两位人物，就足够围着炉火讲完第一夜。"
+          action={<Button variant="primary" onClick={() => { create.reset(); setOpen(true); }}><Icon name="plus" size={16} />新建模组</Button>}
+        />
+      );
     }}</QueryState>
     <Dialog open={open} onClose={() => { if (!create.isPending) { setOpen(false); setParams({}); } }} title="新建模组" footer={<Button variant="primary" loading={create.isPending} disabled={!title.trim()} onClick={() => { create.mutate(); }}>创建模组</Button>}>
       <div className="stack">

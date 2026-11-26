@@ -86,9 +86,27 @@ export function WorldsPage() {
           );
         }
 
-        if (query) return <EmptyState icon="search" title="没有匹配的世界" actions={<Button onClick={() => { setSearch(""); }}>清空搜索</Button>} />;
+        if (query) {
+          return (
+            <EmptyState
+              tone="quiet"
+              icon="search"
+              title="找不到相符的世界。"
+              hint="换个关键词试试，或清空筛选查看全部世界。"
+              action={<Button onClick={() => { setSearch(""); }}>清空搜索</Button>}
+            />
+          );
+        }
 
-        return <EmptyState icon="world" title="还没有世界" actions={<Button onClick={() => { setCreating(true); }}><Icon name="plus" size={16} />新建世界</Button>} />;
+        return (
+          <EmptyState
+            tone="invite"
+            icon="world"
+            title="一片尚未命名的天地。"
+            hint="记下城邦、人物与旧事，之后每部模组都能随时引用。"
+            action={<Button variant="primary" onClick={() => { setCreating(true); }}><Icon name="plus" size={16} />新建世界</Button>}
+          />
+        );
       }}</QueryState>
       {creating ? <NewWorldDialog onClose={() => { setCreating(false); }} /> : null}
     </main>

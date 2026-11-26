@@ -70,7 +70,7 @@ export function SampleCard({ sample, primary = false, index = 0 }: { sample: Sam
     <MotionReveal variant="rise" delayIndex={index}>
       <ThemeScope theme={theme} className="module-card-scope">
         <ModuleCard
-          kicker="随包示例"
+          kicker="示例模组"
           title={sample.title}
           description={sample.description}
           note={sample.license_note || undefined}

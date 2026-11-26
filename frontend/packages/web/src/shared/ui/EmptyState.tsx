@@ -1,1 +1,1 @@
-export { EmptyState, type EmptyStateProps } from "@fireside/ui";
+export { EmptyState, type EmptyStateProps, type EmptyStateTone } from "@fireside/ui";

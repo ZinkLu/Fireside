@@ -103,7 +103,7 @@ export function AvatarPickerDialog({ worldId, current, characterName, onSelect, 
             </div>
           </div>
         ) : media.isSuccess ? (
-          <p className="muted" style={{ margin: 0 }}>素材库里还没有图片，可以直接上传。</p>
+          <p className="muted" style={{ margin: 0 }}>画册里还没有肖像，可以直接上传一张。</p>
         ) : null}
       </div>
     </Dialog>

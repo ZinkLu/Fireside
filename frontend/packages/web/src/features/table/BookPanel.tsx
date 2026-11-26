@@ -27,7 +27,7 @@ function Entry({ entry, path }: { entry: ModuleBookEntry; path: string }) {
     {entry.summary ? <p>{entry.summary}</p> : null}
     {attributes.length ? <dl className="fs-facts">{attributes.map(([key, value]) =>
       <div key={key}><dt>{documentLabel(key)}</dt><dd>{formatAttrValue(value)}</dd></div>)}</dl> : null}
-    <DocumentEditor label={`${entry.name}的正文`} value={entry.body_markdown} onChange={() => undefined} readOnly />
+    <DocumentEditor label={`${entry.name}的正文`} documentTitle={entry.name} value={entry.body_markdown} onChange={() => undefined} readOnly />
   </Disclosure>;
 }
 
@@ -55,7 +55,7 @@ function BookDocuments({ content }: { content: ModuleBook }) {
   return <section><h3 className="fs-col__title">模组文档</h3>
     <SearchField label="搜索模组文档" placeholder="搜索路径、正文或属性" value={query} onChange={setQuery} />
     {matches.map(({ entry, path }) => <Entry key={entry.id} entry={entry} path={path} />)}
-    {!matches.length ? <p className="fs-field__hint">{query ? "没有匹配的文档。" : "没有文档。"}</p> : null}
+    {!matches.length ? <p className="fs-field__hint">{query ? "没有匹配的文档。" : "这份模组里还没有可翻阅的文档。"}</p> : null}
   </section>;
 }
 

@@ -126,7 +126,19 @@ export function AuthoringConversation({ withEngine = true }: { withEngine?: bool
     if (messages.current && stickToBottom.current) messages.current.scrollTop = messages.current.scrollHeight;
   }, [target.sessionId, detail.data?.messages.length, workspace.sendingHere, workspace.streamingContent, workspace.streamingStatus]);
   const hasTarget = Boolean(workspace.context && (target.worldId || target.moduleId));
-  const title = workspace.context?.document?.name ?? workspace.context?.workspaceTitle;
+  const docName = workspace.context?.document?.name;
+  const workspaceTitle = workspace.context?.workspaceTitle;
+
+  const emptyGreeting = docName
+    ? `正在翻阅《${docName}》，想从哪开始？`
+    : workspaceTitle
+      ? `正在整理《${workspaceTitle}》，想从哪开始？`
+      : "想从哪开始？";
+
+  const emptyHint = draft.mode === "ask"
+    ? "可以追问设定细节，或核查人物与线索的前后一致。"
+    : "描述你想新建、补充或修改的内容，我会整理成提案交你审阅。";
+
   // Keep the current reply in the same article when the cache replaces its draft with the saved message.
   const lastMessage = detail.data?.messages.at(-1);
   const savedReply = detail.isSuccess && !workspace.sessionMismatch && lastMessage?.role === "assistant" && lastMessage.id === workspace.completedMessageId ? lastMessage : undefined;
@@ -141,23 +153,48 @@ export function AuthoringConversation({ withEngine = true }: { withEngine?: bool
 
   return <div className="authoring-conversation">
     {withEngine ? <AuthoringEngine /> : null}
-    <div ref={messages} className="authoring-messages" role="log" aria-label="创作助手会话" aria-live="polite" aria-busy={workspace.sendingHere} onScroll={() => {
-      const node = messages.current;
+    <div className="authoring-messages-shell">
+      <div ref={messages} className="authoring-messages" role="log" aria-label="创作助手会话" aria-live="polite" aria-busy={workspace.sendingHere} onScroll={() => {
+        const node = messages.current;
 
-      if (node) { stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 60; setShowLatest(!stickToBottom.current); }
-    }}>
-      {!hasTarget ? <p className="authoring-hint">正在读取当前工作区…</p> : workspace.sessionMismatch ? <Banner tone="danger">这段会话不属于当前工作区。请重新选择或新建会话。</Banner> : target.sessionId ? <QueryState q={detail} loading="正在读取会话…">{(data) => data.messages.map((message) => {
-        if (message.id === savedReply?.id) return null;
-        const proposal = data.proposals.find((item) => item.id === message.proposal_id);
+        if (node) { stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 60; setShowLatest(!stickToBottom.current); }
+      }}>
+        {!hasTarget ? <p className="authoring-hint">正在读取当前工作区…</p> : workspace.sessionMismatch ? <Banner tone="danger">这段会话不属于当前工作区。请重新选择或新建会话。</Banner> : target.sessionId ? (workspace.sendingHere && detail.isPending ? null : <QueryState q={detail} loading="正在读取会话…">{(data) => data.messages.map((message) => {
+          if (message.id === savedReply?.id) return null;
+          const proposal = data.proposals.find((item) => item.id === message.proposal_id);
 
-        return <article className={`authoring-message is-${message.role}`} key={message.id}><div className="authoring-message-role">{message.role === "user" ? "你" : "创作助手"}</div>{message.content.trim() !== proposal?.summary.trim() ? message.role === "user" ? <p className="authoring-preserve-lines">{message.content}</p> : <AuthoringContent content={message.content} /> : null}{attachments(message, proposal)}</article>;
-      })}</QueryState> : <div className="authoring-chat-empty"><h2>{title ?? "开始新会话"}</h2><div className="authoring-starters">{starters.map((starter) => <Button key={starter.label} variant="ghost" disabled={workspace.busy || !hasTarget} onClick={() => { workspace.updateDraft({ content: starter.content }); messages.current?.parentElement?.querySelector<HTMLTextAreaElement>("textarea")?.focus(); }}>{starter.label}</Button>)}</div></div>}
-      {workspace.pendingUserVisible ? <article className="authoring-message is-user is-pending"><div className="authoring-message-role">你</div><p className="authoring-preserve-lines">{workspace.sentContent}</p></article> : null}
-      {savedReply || workspace.sendingHere || Boolean(workspace.sendError && workspace.streamingContent) ? <article key={workspace.replyId} className={`authoring-message is-assistant${savedReply ? "" : " is-streaming"}`}>
-        <div className="authoring-message-role">创作助手</div>
-        {replyContent ? <StreamingReply content={replyContent} live={workspace.sendingHere} saved={Boolean(savedReply)} onGrow={followReply} /> : null}
-        {savedReply ? attachments(savedReply, savedProposal) : <div className={`authoring-stream-status${workspace.sendError ? " is-error" : ""}`} role="status">{workspace.sendingHere ? <span className="authoring-stream-dots" aria-hidden="true"><i /><i /><i /></span> : null}{workspace.sendError ? "回复中断，已收到的内容保留在这里" : workspace.streamingStatus || "正在查阅资料…"}</div>}
-      </article> : null}
+          return <article className={`authoring-message is-${message.role}`} key={message.id}><div className="authoring-message-role">{message.role === "user" ? "你" : "创作助手"}</div>{message.content.trim() !== proposal?.summary.trim() ? message.role === "user" ? <p className="authoring-preserve-lines">{message.content}</p> : <AuthoringContent content={message.content} /> : null}{attachments(message, proposal)}</article>;
+        })}</QueryState>) : (
+          <div className="authoring-chat-empty">
+            <span className="authoring-chat-empty__icon" aria-hidden="true"><Icon name="spark" size={20} /></span>
+            <h2>{emptyGreeting}</h2>
+            <p className="authoring-chat-empty__hint">{emptyHint}</p>
+            <div className="authoring-starters">
+              {starters.map((starter) => (
+                <Button
+                  key={starter.label}
+                  variant="ghost"
+                  size="sm"
+                  className="authoring-starter-chip"
+                  disabled={workspace.busy || !hasTarget}
+                  onClick={() => {
+                    workspace.updateDraft({ content: starter.content });
+                    messages.current?.closest(".authoring-conversation")?.querySelector<HTMLTextAreaElement>("textarea")?.focus();
+                  }}
+                >
+                  {starter.label}
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
+        {workspace.pendingUserVisible ? <article className="authoring-message is-user is-pending"><div className="authoring-message-role">你</div><p className="authoring-preserve-lines">{workspace.sentContent}</p></article> : null}
+        {savedReply || workspace.sendingHere || Boolean(workspace.sendError && workspace.streamingContent) ? <article key={workspace.replyId} className={`authoring-message is-assistant${savedReply ? "" : " is-streaming"}`}>
+          <div className="authoring-message-role">创作助手</div>
+          {replyContent ? <StreamingReply content={replyContent} live={workspace.sendingHere} saved={Boolean(savedReply)} onGrow={followReply} /> : null}
+          {savedReply ? attachments(savedReply, savedProposal) : <div className={`authoring-stream-status${workspace.sendError ? " is-error" : ""}`} role="status">{workspace.sendingHere ? <span className="authoring-stream-dots" aria-hidden="true"><i /><i /><i /></span> : null}{workspace.sendError ? "回复中断，已收到的内容保留在这里" : workspace.streamingStatus || "正在查阅资料…"}</div>}
+        </article> : null}
+      </div>
     </div>
     {showLatest ? <div className="authoring-latest-row"><Button className="authoring-latest" onClick={() => {
       stickToBottom.current = true;

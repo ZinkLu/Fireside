@@ -44,3 +44,47 @@
 .editor-window-notice { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: var(--space-3); padding: var(--space-8); background: var(--bg-raised); color: var(--text); text-align: center; }
 .editor-window-notice h1 { margin: 0; font-size: 22px; }
 .editor-window-notice p { margin: 0; color: var(--text-2); font-size: 14px; }
+
+/* Root-level reading typography preferences compatible with both current tokens and #18 webfont tokens. */
+:root {
+  --fs-story-serif-stack: "Noto Serif SC", "Source Serif 4", "Songti SC", "STSong", "Noto Serif CJK SC", Georgia, serif;
+}
+:root[data-story-font="serif"] {
+  --font-story: var(--font-story-serif, var(--fs-story-serif-stack));
+}
+:root[data-story-font="sans"] {
+  --font-story: var(--font-sans);
+}
+:root[data-read-size="sm"] {
+  --type-read: 400 15px/28px var(--font-story);
+  --type-read-sm: 400 14px/24px var(--font-story);
+}
+:root[data-read-size="lg"] {
+  --type-read: 400 18.5px/34px var(--font-story);
+  --type-read-sm: 400 17px/30px var(--font-story);
+}
+
+/* First-run hearth setup hint beneath the home hero card. */
+.hearth-setup-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent-soft) 58%, var(--bg-panel));
+  color: var(--accent-ink);
+  font: var(--type-label);
+  text-decoration: none;
+  transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+}
+.hearth-setup-hint:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  text-decoration: none;
+}
+.hearth-setup-hint .fs-icon {
+  color: var(--fire);
+}
