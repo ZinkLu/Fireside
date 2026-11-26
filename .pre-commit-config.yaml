@@ -1,4 +1,7 @@
 # Install with uv tool install prek and prek install. Run all checks with prek run --all-files.
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.15.11
@@ -44,3 +47,34 @@ repos:
         language: system
         pass_filenames: false
         files: ^frontend/packages/.*\.(ts|tsx)$
+
+      # Test tiers (scripts/test.sh). pre-commit runs unit tests and the @smoke browser regressions;
+      # pre-push runs the integration tests selected by changed paths. CI/on demand: scripts/test.sh full.
+      - id: frontend-unit
+        name: tests · frontend unit (node --test)
+        entry: scripts/test.sh frontend-unit
+        language: system
+        pass_filenames: false
+        files: ^frontend/packages/
+
+      - id: backend-unit
+        name: tests · backend unit (libs + static gates)
+        entry: scripts/test.sh backend-unit
+        language: system
+        pass_filenames: false
+        files: ^backend/
+
+      - id: integration-smoke
+        name: tests · @smoke browser regressions
+        entry: scripts/test.sh smoke
+        language: system
+        pass_filenames: false
+        files: ^(frontend/(packages|e2e)/|backend/(libs|src)/)
+
+      - id: integration-changed
+        name: tests · integration selected by changed paths
+        entry: scripts/test.sh integration
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

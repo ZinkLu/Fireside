@@ -11,7 +11,7 @@ test.afterEach(async ({ page, request }) => {
   await request.delete(`${API}/games/${gameId}`);
 });
 
-test("Procedural covers render themed seals and bounded grain without artwork", async ({ page, request }) => {
+test("Procedural covers render themed seals and bounded grain without artwork @smoke", async ({ page, request }) => {
   await sampleVersion(request);
   await page.goto("/");
 

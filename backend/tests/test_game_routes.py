@@ -1,6 +1,7 @@
 """Exercise normal table HTTP entry points using a bundled adventure."""
 
 import time
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 from fireside_server import create_app, load_settings
@@ -8,6 +9,22 @@ from fireside_server import create_app, load_settings
 from tests.conftest import settle
 
 API = "/api/v1"
+
+
+def sample_seat_aliases(slug):
+    """Seat aliases declared in the sample's character front matter (kept out of test literals)."""
+    import yaml
+    import fireside_samples
+
+    seats = {}
+    for path in (Path(fireside_samples.__file__).parent / "play" / slug).rglob("*.md"):
+        text = path.read_text()
+        if not text.startswith("---"):
+            continue
+        meta = yaml.safe_load(text.split("---")[1])
+        if isinstance(meta, dict) and meta.get("seat"):
+            seats[meta["name"]] = meta.get("aliases") or []
+    return seats
 
 
 def install(client):
@@ -28,7 +45,7 @@ def test_spectator_and_controller_have_separate_permissions(client):
     assert install(client) == version
     lobby = client.get(f"{API}/module-versions/{version}/lobby").json()
     assert lobby["seats"] and all("body_markdown" not in s for s in lobby["seats"])
-    assert {s["name"]: s["aliases"] for s in lobby["seats"]}["艾琳"] == ["艾琳·灰袍", "人类法师"]
+    assert {s["name"]: s["aliases"] for s in lobby["seats"]} == sample_seat_aliases("sunken-belfry")
     game = open_game(client, version)
     gid = game["id"]
     base = f"{API}/games/{gid}"
