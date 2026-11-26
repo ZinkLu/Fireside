@@ -1,7 +1,6 @@
 import type { GameSummary, ModuleCard as ApiModuleCard, Sample } from "@fireside/api-client";
 import { formatWhen } from "@fireside/domain";
-import { Banner, Button, Dialog, GameRow as UiGameRow, Menu, ModuleCard, MotionReveal, Tag, ThemeScope } from "@fireside/ui";
-import type { ReactNode } from "react";
+import { Banner, Button, Dialog, Disclosure, GameList, Menu, ModuleCard, MotionReveal, Tag, ThemeScope, useMediaQuery } from "@fireside/ui";
 import { Link } from "react-router";
 import { SampleAction } from "../features/installSample";
 import { useClient } from "../shared/api/client";
@@ -57,28 +56,25 @@ export function GameDeleteDialog({ game, onClose }: { game: GameSummary; onClose
   );
 }
 
-/** Game library list row powered by @fireside/ui GameRow. */
-export function GameRow({ game, featured = false, menu, index = 0 }: { game: GameSummary; featured?: boolean; menu?: ReactNode; index?: number }) {
-  const ended = game.status === "ended";
+export function RecentGamesMenu({ games, onDelete }: { games: GameSummary[]; onDelete: (game: GameSummary) => void }) {
+  const wide = useMediaQuery("(min-width: 901px)");
 
   return (
-    <UiGameRow
-      index={index}
-      status={ended ? "ended" : "active"}
-      title={<Link to={`/play/${game.id}`}>{game.title}</Link>}
-      meta={
-        <>
-          {ended ? "已结束 · " : "进行中 · "}
-          {game.seats} 个座位 · {game.gm_kind === "ai" ? "AI 主持" : "真人主持"} · <span className="fs-num">{game.events}</span> 条记录 · {formatWhen(game.updated_at)}
-        </>
-      }
-      action={
-        <Link className={`fs-btn fs-btn--sm${featured ? " fs-btn--primary" : ""}`} to={`/play/${game.id}`}>
-          {ended ? "回看" : featured ? "继续这一局" : "继续"}
-        </Link>
-      }
-      menu={menu}
-    />
+    <nav className="lobby-recent" aria-labelledby="lobby-recent-title">
+      <Disclosure label={<span id="lobby-recent-title">最近对局</span>} defaultOpen={wide}>
+        <GameList className="lobby-recent__list">
+          {games.map(game => (
+            <li key={game.id}>
+              <Link to={`/play/${encodeURIComponent(game.id)}`} title={game.title} className="lobby-recent__link">
+                <span>{game.title}</span>
+                <small>{game.status === "ended" ? "回看" : "继续"} · {formatWhen(game.updated_at)}</small>
+              </Link>
+              <GameActionMenu game={game} onDelete={onDelete} />
+            </li>
+          ))}
+        </GameList>
+      </Disclosure>
+    </nav>
   );
 }
 

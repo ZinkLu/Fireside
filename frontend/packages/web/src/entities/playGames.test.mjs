@@ -13,16 +13,16 @@ test("sortRecentGames orders by updated_at descending and keeps tie order", () =
   assert.deepEqual(sorted.map((game) => game.id), ["g2", "g3", "g4", "g1"]);
 });
 
-test("selectLobbyGames picks only the most recently updated active game while keeping all games in recent", () => {
-  const { recent, active, current } = selectLobbyGames([
+test("selectLobbyGames excludes the featured game from recent, even when an ended game is newer", () => {
+  const { recent, activeCount, current } = selectLobbyGames([
     { id: "ended-newest", status: "ended", updated_at: "2026-11-26T05:00:00Z" },
     { id: "active-older", status: "active", updated_at: "2026-11-26T02:00:00Z" },
     { id: "active-newer", status: "active", updated_at: "2026-11-26T04:00:00Z" },
   ]);
 
   assert.equal(current?.id, "active-newer");
-  assert.deepEqual(active.map((game) => game.id), ["active-newer", "active-older"]);
-  assert.deepEqual(recent.map((game) => game.id), ["ended-newest", "active-newer", "active-older"]);
+  assert.equal(activeCount, 2);
+  assert.deepEqual(recent.map((game) => game.id), ["ended-newest", "active-older"]);
 });
 
 test("selectLobbyGames returns no current game when only ended games or no games exist", () => {
@@ -32,11 +32,11 @@ test("selectLobbyGames returns no current game when only ended games or no games
   ]);
 
   assert.equal(endedOnly.current, undefined);
-  assert.deepEqual(endedOnly.active, []);
+  assert.equal(endedOnly.activeCount, 0);
   assert.deepEqual(endedOnly.recent.map((game) => game.id), ["ended-2", "ended-1"]);
 
   const empty = selectLobbyGames([]);
   assert.equal(empty.current, undefined);
-  assert.deepEqual(empty.active, []);
+  assert.equal(empty.activeCount, 0);
   assert.deepEqual(empty.recent, []);
 });

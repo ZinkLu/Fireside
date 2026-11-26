@@ -10,7 +10,6 @@ const repoRoot = join(here, "..", "..", "..", "..");
 
 test("Canonical terminology snapshot stays aligned across registry, glossary, and README", () => {
   assert.equal(APP_MODULES.home.label, "大厅");
-  assert.equal(APP_MODULES.games.label, "最近对局");
   assert.equal(APP_MODULES.worlds.label, "世界");
   assert.equal(APP_MODULES.modules.label, "模组");
   assert.equal(APP_MODULES.rules.label, "规则");

@@ -118,6 +118,8 @@ export function ModuleCard({
         className="fs-module-card__cover"
         title={coverTitle}
         seed={coverSeed}
+        showSeal={false}
+        showSpine={false}
       />
       <div className="fs-module-card__body">
         {kicker || badge ? (

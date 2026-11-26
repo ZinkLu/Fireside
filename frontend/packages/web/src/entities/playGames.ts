@@ -11,14 +11,15 @@ export function sortRecentGames<T extends Pick<GameSummary, "updated_at">>(games
   return [...games].sort((a, b) => timestampOf(b.updated_at) - timestampOf(a.updated_at));
 }
 
-/** Select active games sorted by most recently updated, plus the single featured active game for the lobby. */
+/** Feature the latest active game and keep every other game in recency order. */
 export function selectLobbyGames<T extends Pick<GameSummary, "status" | "updated_at">>(games: readonly T[]) {
-  const recent = sortRecentGames(games);
-  const active = recent.filter((game) => game.status === "active");
+  const sorted = sortRecentGames(games);
+  const active = sorted.filter((game) => game.status === "active");
+  const current = active.at(0);
 
   return {
-    recent,
-    active,
-    current: active.at(0),
+    current,
+    activeCount: active.length,
+    recent: sorted.filter((game) => game !== current),
   };
 }
