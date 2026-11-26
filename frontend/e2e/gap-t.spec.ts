@@ -80,8 +80,7 @@ test("Reduced motion keeps hearth and GM waiting static and skips the launch cur
   await expect(waiting.locator(".gap-t-thinking__line")).toHaveCSS("animation-name", "none");
   await expect(waiting.locator(".fs-thinking__dots i").first()).toHaveCSS("animation-name", "none");
 
-  await expect(page.locator(".gap-t-scene-time")).toBeVisible();
-  await expect(page.locator(".gap-t-scene-time__label")).toHaveText("雪夜 · 三更");
+  await expect(page.locator(".fs-scene__meta")).toHaveText("雪夜 · 三更");
 });
 
 test("Normal motion expands one themed fire ring before entering the table", async ({ page, request }) => {

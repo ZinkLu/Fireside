@@ -10,7 +10,6 @@ import { Icon } from "../../shared/ui/Icon";
 import { QueryState } from "../../shared/ui/QueryState";
 import { CastList } from "./CastList";
 import { GmWaiting } from "./GmWaiting";
-import { SceneTimeWidget } from "./SceneTimeWidget";
 import { asideIcon, asideLabel, isPanelKey, PANEL_LABELS, type AsideKey, type PanelKey } from "./panels";
 import { PanelBody } from "./panelBody";
 import { DraftLine, EventLine,  } from "./StoryFeed";
@@ -124,8 +123,8 @@ function SceneInfo({ ctx }: { ctx: TableCtx }) {
       <div className="fs-scene">
         <p className="fs-scene__eyebrow">{statusText(game)}</p>
         <h2 className="fs-scene__title">{preventOrphanMiddleDot(game.scene_title)}</h2>
+        {game.scene_time ? <p className="fs-scene__meta">{game.scene_time}</p> : null}
       </div>
-      {game.scene_time ? <SceneTimeWidget time={game.scene_time} /> : null}
       <PanelSection title="在场" meta={visibleSeats.length}>
         <CastList game={game} thinking={ctx.thinking} />
       </PanelSection>
