@@ -524,6 +524,22 @@
   box-shadow: var(--shadow-dialog);
   overflow: hidden;
   animation: fs-drawer-right var(--duration-base) var(--ease-enter);
+  transition: width var(--duration-base) var(--ease-standard);
+}
+@media (min-width: 1280px) {
+  .ed-assistant:has(.authoring-proposal.is-pending) {
+    width: min(540px, calc((100% - var(--layout-sidebar)) / 2 - var(--space-5)));
+  }
+  .ed-assistant:has(.authoring-proposal.has-conflict),
+  .ed-assistant:has(.authoring-proposal.is-wide) {
+    width: min(1080px, calc(100% - var(--layout-sidebar) - var(--space-6)));
+  }
+}
+@media (min-width: 721px) and (max-width: 1279px) {
+  .ed-assistant:has(.authoring-proposal.has-conflict),
+  .ed-assistant:has(.authoring-proposal.is-wide) {
+    width: min(860px, calc(100% - var(--layout-sidebar) - var(--space-6)));
+  }
 }
 .ed-assistant-head {
   display: flex;
@@ -551,6 +567,7 @@
 @media (prefers-reduced-motion: reduce) {
   .ed-assistant {
     animation: none;
+    transition: none;
   }
 }
 @media (max-width: 720px) {
