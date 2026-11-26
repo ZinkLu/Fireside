@@ -1,11 +1,61 @@
 import type { GameSummary, ModuleCard as ApiModuleCard, Sample } from "@fireside/api-client";
 import { formatWhen } from "@fireside/domain";
-import { GameRow as UiGameRow, ModuleCard, MotionReveal, Tag, ThemeScope } from "@fireside/ui";
+import { Banner, Button, Dialog, GameRow as UiGameRow, Menu, ModuleCard, MotionReveal, Tag, ThemeScope } from "@fireside/ui";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { SampleAction } from "../features/installSample";
+import { useClient } from "../shared/api/client";
+import { qk } from "../shared/api/qk";
+import { useAction } from "../shared/api/useAction";
+import { errorText } from "../shared/i18n/errors";
 import { modulePath } from "../shared/modules";
 import { useModuleTheme } from "../shared/moduleTheme";
+
+/** Overflow action menu for a game card or row. */
+export function GameActionMenu({ game, onDelete }: { game: GameSummary; onDelete: (game: GameSummary) => void }) {
+  return (
+    <Menu
+      label={`${game.title}的操作`}
+      items={[
+        {
+          key: "delete",
+          label: "删除这一局",
+          danger: true,
+          onSelect: () => { onDelete(game); },
+        },
+      ]}
+    />
+  );
+}
+
+/** Confirmation dialog for deleting a game session. Mount only while open so error state resets per game. */
+export function GameDeleteDialog({ game, onClose }: { game: GameSummary; onClose: () => void }) {
+  const client = useClient();
+
+  const remove = useAction((target: GameSummary) => client.DELETE(`/games/${target.id}`), {
+    invalidate: [qk.playLibrary()],
+    successText: "这一局已删除",
+    onSuccess: onClose,
+    onError: () => true,
+  });
+
+  return (
+    <Dialog
+      open
+      onClose={() => { if (!remove.isPending) onClose(); }}
+      title={`删除「${game.title}」？`}
+      footer={
+        <>
+          <Button disabled={remove.isPending} onClick={onClose}>保留</Button>
+          <Button variant="danger" loading={remove.isPending} onClick={() => { remove.mutate(game); }}>确认删除</Button>
+        </>
+      }
+    >
+      <p>这一局的记录和每个人的「我所知」都会删除，无法找回。模组不受影响。</p>
+      {remove.error ? <Banner tone="danger">{errorText(remove.error)}</Banner> : null}
+    </Dialog>
+  );
+}
 
 /** Game library list row powered by @fireside/ui GameRow. */
 export function GameRow({ game, featured = false, menu, index = 0 }: { game: GameSummary; featured?: boolean; menu?: ReactNode; index?: number }) {
@@ -18,7 +68,7 @@ export function GameRow({ game, featured = false, menu, index = 0 }: { game: Gam
       title={<Link to={`/play/${game.id}`}>{game.title}</Link>}
       meta={
         <>
-          {ended ? "已结束 · " : ""}
+          {ended ? "已结束 · " : "进行中 · "}
           {game.seats} 个座位 · {game.gm_kind === "ai" ? "AI 主持" : "真人主持"} · <span className="fs-num">{game.events}</span> 条记录 · {formatWhen(game.updated_at)}
         </>
       }

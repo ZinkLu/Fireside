@@ -7,6 +7,18 @@
   margin-top: var(--space-10);
 }
 
+.home-section--lead {
+  margin-top: 0;
+}
+
+.fs-page-head + .hearth-setup-hint {
+  margin-top: 0;
+}
+
+.hearth-setup-hint + .home-section--lead {
+  margin-top: var(--space-6);
+}
+
 .module-card-scope {
   display: flex;
   height: 100%;

@@ -57,7 +57,7 @@ RULES='
 ^frontend/packages/(ui|theme|domain|api-client)/;;all
 ^frontend/packages/web/src/(app|shared|entities|widgets)/;;all
 ^frontend/packages/web/(index\.html|vite\.config\.ts|package\.json)$;;all
-^frontend/packages/web/src/(features/table|pages/(Table|Lobby|Join|Home)Page);;e2e/play.spec.ts e2e/experience.spec.ts e2e/experience-layout.spec.ts e2e/ui-batch2.spec.ts e2e/gap-t.spec.ts e2e/desktop-boundary.spec.ts
+^frontend/packages/web/src/(features/table|pages/(Table|Lobby|Join|Home|RecentGames)Page);;e2e/play.spec.ts e2e/experience.spec.ts e2e/experience-layout.spec.ts e2e/ui-batch2.spec.ts e2e/gap-t.spec.ts e2e/navigation.spec.ts e2e/lobby-recent-games.spec.ts e2e/desktop-boundary.spec.ts
 ^frontend/packages/(editor/|web/src/features/authoring);;e2e/entry-editing.spec.ts e2e/assistant.spec.ts e2e/authoring.spec.ts
 ^frontend/packages/web/src/(features/(modules|installSample)|pages/(Module|World|Rule)s?Page);;e2e/authoring.spec.ts e2e/entry-editing.spec.ts e2e/workspace-layout.spec.ts e2e/workspace-state.spec.ts e2e/navigation.spec.ts e2e/desktop-boundary.spec.ts
 ^frontend/packages/web/src/(pages/settings|features/Model);;e2e/settings.spec.ts e2e/ui-batch2.spec.ts

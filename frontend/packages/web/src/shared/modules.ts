@@ -22,7 +22,8 @@ export interface AppModule extends ModuleSpec {
 }
 
 export const APP_MODULES = {
-  home: { label: "炉边", description: "继续进行中的对局，挑选冒险开新局", to: "/", icon: "dices", routes: ["/", "/play/new/:versionId"], page: "pages/HomePage.tsx" },
+  home: { label: "大厅", description: "继续进行中的对局，挑选冒险开新局", to: "/", icon: "dices", routes: ["/", "/play/new/:versionId"], page: "pages/HomePage.tsx" },
+  games: { label: "最近对局", description: "查看进行中与已结束的对局", to: "/games", icon: "clock", routes: ["/games"], page: "pages/RecentGamesPage.tsx" },
   worlds: { label: "世界", description: "人物、地点、物件与事件，写成一份可翻阅的资料", to: "/worlds", icon: "world", routes: ["/worlds", "/worlds/:worldId"], page: "pages/WorldsPage.tsx" },
   modules: { label: "模组", description: "整理文档、安排入座人物，保存版本后开局", to: "/modules", icon: "module", routes: ["/modules", "/modules/:moduleId"], page: "pages/ModulesPage.tsx" },
   rules: { label: "规则", description: "新建或导入规则资料：规则正文、文档类型与检定沙盒", to: "/rules", icon: "dice", routes: ["/rules", "/rules/:system"], page: "pages/RulesPage.tsx" },
@@ -38,6 +39,8 @@ export const VIEWPORT_FIT_HANDLE = "viewport-fit";
 
 /** Resolve the selected module for the current pathname. */
 export function appModuleOf(pathname: string): AppModuleKey {
+  if (pathname === "/games" || pathname.startsWith("/games/")) return "games";
+
   if (pathname === "/worlds" || pathname.startsWith("/worlds/")) return "worlds";
 
   if (pathname === "/modules" || pathname.startsWith("/modules/")) return "modules";

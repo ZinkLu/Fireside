@@ -290,7 +290,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
             back={
               <Link className="fs-btn fs-btn--ghost fs-btn--sm" to={APP_MODULES.home.to}>
                 <Icon name="back" size={14} />
-                <span>{APP_MODULES.home.label}</span>
+                <span>{`返回${APP_MODULES.home.label}`}</span>
               </Link>
             }
             title={moduleTitle}

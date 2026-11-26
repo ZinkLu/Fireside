@@ -145,6 +145,8 @@ export function LobbyHero({
           title={coverTitle}
           seed={coverTitle}
           variant="hero"
+          showSeal={false}
+          showSpine={false}
         />
       )}
 

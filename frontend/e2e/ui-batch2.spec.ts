@@ -15,7 +15,7 @@ test("Settings onboarding, provider cards, usage KPIs, switch contrast, and live
   const errors = watchErrors(page);
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "炉边", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "大厅", level: 1 })).toBeVisible();
   const setupLink = page.getByRole("link", { name: /炉火未生：配置模型后 AI 才能主持/ });
   await expect(setupLink).toBeVisible();
   await setupLink.click();
@@ -195,7 +195,7 @@ test("Responsive layouts at 1440, 1100, and 390px and reduced-motion stay clean 
   ]) {
     await page.setViewportSize(viewport);
 
-    for (const route of ["/", "/settings?section=services", "/settings?section=usage", "/settings?section=appearance", "/no-such-page"]) {
+    for (const route of ["/", "/games", "/settings?section=services", "/settings?section=usage", "/settings?section=appearance", "/no-such-page"]) {
       await page.goto(route);
       await expect(page.locator("main")).toBeVisible();
 

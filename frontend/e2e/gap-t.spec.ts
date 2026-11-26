@@ -49,12 +49,13 @@ test("Procedural covers render themed seals and bounded grain without artwork @s
 test("Reduced motion keeps hearth and GM waiting static and skips the launch curtain", async ({ page, request }) => {
   await page.emulateMedia(REDUCED);
   const versionId = await sampleVersion(request);
-  await page.goto("/");
-  await expect(page.locator(".fs-procedural-cover__hearth").first()).toHaveCSS("animation-name", "none");
 
   const url = await openGame(page, versionId, { "白小楼": "me" });
   await expect(page.locator(".fs-launch-curtain")).toHaveCount(0);
   const gameId = url.split("/").at(-1) ?? "";
+
+  await page.goto("/");
+  await expect(page.locator(".fs-procedural-cover__hearth").first()).toHaveCSS("animation-name", "none");
 
   await page.route(`**/api/v1/games/${gameId}`, async (route) => {
     const response = await route.fetch();
@@ -72,7 +73,7 @@ test("Reduced motion keeps hearth and GM waiting static and skips the launch cur
       },
     });
   });
-  await page.reload();
+  await page.goto(url);
 
   const waiting = page.getByRole("status").filter({ hasText: "GM 正在铺陈…" });
   await expect(waiting).toBeVisible();
