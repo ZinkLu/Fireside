@@ -20,6 +20,11 @@ export function mergeEvents(current: readonly GameEvent[], incoming: readonly Ga
   return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
 }
 
+/** Count members in the current scene, independently of which seats the viewer may inspect. */
+export function presentSeatCount(seats: readonly Pick<SeatPublic, "role" | "scene_group">[], sceneGroup: string | null): number {
+  return seats.filter(seat => seat.role === "gm" || seat.scene_group === sceneGroup).length;
+}
+
 /** Use a generic speaker label for NPCs who have not been introduced. */
 export function seatNameOf(seats: readonly Pick<SeatPublic, "id" | "name">[], seatId: string | null | undefined): string {
   return seats.find((seat) => seat.id === seatId)?.name ?? "有人";

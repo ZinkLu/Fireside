@@ -11,11 +11,13 @@ interface GameEvents {
 }
 
 interface GameSeats {
-  seats: { id: string; name: string }[];
+  scene_group: string | null;
+  seats: { id: string; name: string; role: "gm" | "player" | "npc"; scene_group: string | null }[];
 }
 
 const story = (page: Page) => page.getByRole("region", { name: "这一局的记录" });
 const seatRow = (page: Page, name: string) => page.locator(".table-seat").filter({ hasText: name });
+const presentSection = (page: Page) => page.locator(".fs-panel-section").filter({ has: page.getByRole("heading", { name: "在场", exact: true }) });
 
 test("Install a sample to play with AI, write a note and whisper to the GM", async ({ page }) => {
   const errors = watchErrors(page);
@@ -256,4 +258,44 @@ test("Split parties see their own scene, secret rolls and out-of-character discu
     await expect(friend.getByText("暂停时可以商量规则吗？")).toBeVisible();
     await expect(story(host).getByText("暂停时可以商量规则吗？")).toHaveCount(0);
   } finally { await host.close(); }
+});
+
+test("Players and an observing owner count only present scene members @consumer", async ({ page: player, browser, request }) => {
+  const versionId = await sampleVersion(request);
+  const hostContext = await browser.newContext(DESKTOP);
+  const host = await hostContext.newPage();
+
+  try {
+    const url = await openGame(host, versionId, { GM: "ai", "柳残阳": "ai", "苏晚晴": "ai", "白小楼": "open" });
+    const gameId = new URL(url).pathname.split("/").at(-1)!;
+    await openPanel(host, "座位");
+    await seatRow(host, "白小楼").getByRole("button", { name: "邀请朋友" }).click();
+    await player.goto(await host.getByLabel("邀请链接").inputValue());
+    await player.getByLabel("你的名字").fill("同局玩家");
+    await player.getByRole("button", { name: "加入对局" }).click();
+    await player.waitForURL(new RegExp(`/play/${gameId}$`));
+    await expect(player.getByRole("textbox", { name: "白小楼说" })).toBeVisible();
+
+    const game: GameSeats = await (await request.get(`${API}/games/${gameId}`)).json();
+    const present = game.seats.filter(seat => seat.role === "gm" || seat.scene_group === game.scene_group).length;
+    expect(game.seats).toHaveLength(8);
+    expect(present).toBe(4);
+    expect(game.seats.filter(seat => seat.role === "npc" && seat.scene_group === null)).toHaveLength(4);
+
+    const hostCast = presentSection(host);
+    await expect(hostCast.locator(".fs-panel-section__meta")).toHaveText("4");
+    await expect(hostCast.locator(".fs-cast__row")).toHaveCount(8);
+    await expect(hostCast.locator(".fs-cast__row.is-away")).toHaveCount(4);
+
+    const sceneButton = player.getByRole("button", { name: "场景与在场人物", exact: true });
+
+    if (await sceneButton.isVisible()) await sceneButton.click();
+
+    const playerCast = presentSection(player);
+    await expect(playerCast.locator(".fs-panel-section__meta")).toHaveText("4");
+    await expect(playerCast.locator(".fs-cast__row")).toHaveCount(4);
+    await expect(playerCast.locator(".fs-cast__row.is-away")).toHaveCount(0);
+  } finally {
+    await hostContext.close();
+  }
 });

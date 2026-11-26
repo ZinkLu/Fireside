@@ -32,6 +32,6 @@ export { attributeKind, attributeKindLabels, attributeText, isEditableAttribute,
 
 export type { AttributeKind, EditableAttributeKind } from "./keyValues";
 
-export { chooseOccupant, continuesAuthor, defaultSeatChoices, isPrivateEvent, knowledgeSourceLabels, mergeEvents, occupantLabels, paceLabels, seatInitial, seatNameOf, seatPlans, seatRoleLabels, speakerOf } from "./table";
+export { chooseOccupant, continuesAuthor, defaultSeatChoices, isPrivateEvent, knowledgeSourceLabels, mergeEvents, occupantLabels, paceLabels, presentSeatCount, seatInitial, seatNameOf, seatPlans, seatRoleLabels, speakerOf } from "./table";
 
 export type { SeatChoice } from "./table";
