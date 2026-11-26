@@ -1,4 +1,4 @@
-import { Banner, Button, Dialog, Field, MotionReveal, Select, TextArea, TextInput, ThemeScope } from "@fireside/ui";
+import { Banner, Button, Dialog, Field, MotionReveal, ProceduralCover, Select, TextArea, TextInput, ThemeScope } from "@fireside/ui";
 import type { Module, ModuleWorkspace } from "@fireside/api-client";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
@@ -37,7 +37,7 @@ function ModuleStudioCard({ module, worldName, index }: { module: Module; worldN
     <MotionReveal variant="rise" delayIndex={index}>
       <ThemeScope theme={theme} className="studio-module-scope">
         <Link className="module-card studio-module-card fs-motion-card is-interactive" to={`/modules/${module.id}`}>
-          <div className="studio-module-cover">
+          <ProceduralCover className="studio-module-cover" title={module.title} seed={module.id} variant="studio">
             <div className="studio-cover-chips">
               <span className="studio-chip-glass">
                 <i className="studio-theme-dot" aria-hidden="true" />
@@ -54,7 +54,7 @@ function ModuleStudioCard({ module, worldName, index }: { module: Module; worldN
                 </span>
               ) : null}
             </div>
-          </div>
+          </ProceduralCover>
           <div className="studio-module-body">
             <h2 className="studio-module-title">{module.title}</h2>
             {module.seed ? <p className="studio-module-seed">{module.seed}</p> : null}

@@ -99,6 +99,7 @@ export function CurrentGame({ summary, module, menu }: { summary: GameSummary; m
           meta={<><Icon name="clock" size={14} /><span>{timeLabel}</span>{menu}</>}
           eyebrow={parts.series || undefined}
           title={game?.scene_title ? titleParts(game.scene_title).name : parts.name}
+          coverTitle={summary.title}
           subtitle={
             <>
               <Icon name="world" size={14} />
@@ -164,6 +165,7 @@ export function OpeningPoster({ library }: { library: Library }) {
           status={readyModule ? "准备就绪" : "示例模组"}
           eyebrow={parts.series || undefined}
           title={parts.name}
+          coverTitle={name}
           subtitle="挑选角色，与 AI 或朋友一起开团"
           excerpt={blurb}
           action={action}

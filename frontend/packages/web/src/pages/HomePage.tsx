@@ -44,7 +44,7 @@ export function HomePage() {
   const query = search.trim().toLocaleLowerCase();
 
   return (
-    <main className="lobby-page">
+    <main className="lobby-page gap-t-home">
       <QueryState q={library}>
         {(data) => {
           const active = data.games.filter((g) => g.status === "active");

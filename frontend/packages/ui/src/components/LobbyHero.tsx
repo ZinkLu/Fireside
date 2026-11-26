@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
+import { ProceduralCover } from "./ProceduralCover";
 
 export interface HeroBlockProps {
   title: ReactNode;
@@ -93,6 +94,8 @@ export interface LobbyHeroProps {
   eyebrow?: ReactNode;
   /** Main scene or adventure title. */
   title: ReactNode;
+  /** Plain title for the fallback cover seal when title contains markup. */
+  coverTitle: string;
   /** Secondary subtitle line under the title. */
   subtitle?: ReactNode;
   /** Latest line of dialogue, narration or opening blurb. */
@@ -115,6 +118,7 @@ export function LobbyHero({
   meta,
   eyebrow,
   title,
+  coverTitle,
   subtitle,
   excerpt,
   excerptSpeaker,
@@ -135,7 +139,14 @@ export function LobbyHero({
         <div className="fs-lobby-hero__art" aria-hidden="true">
           <img src={backdropSrc} alt="" />
         </div>
-      ) : null}
+      ) : (
+        <ProceduralCover
+          className="fs-lobby-hero__procedural"
+          title={coverTitle}
+          seed={coverTitle}
+          variant="hero"
+        />
+      )}
 
       <div className="fs-lobby-hero__main">
         {status || meta ? (

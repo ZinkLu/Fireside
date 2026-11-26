@@ -1,6 +1,6 @@
 import type { WorldDetail } from "@fireside/api-client";
 import { markdownPreview } from "@fireside/domain";
-import { Button, MotionReveal, ThemeScope } from "@fireside/ui";
+import { Button, MotionReveal, ProceduralCover, ThemeScope } from "@fireside/ui";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useWorlds } from "../entities/world";
@@ -22,7 +22,7 @@ function WorldStudioCard({ world, index }: { world: WorldDetail; index: number }
     <MotionReveal variant="rise" delayIndex={index}>
       <ThemeScope theme={theme} className="studio-module-scope">
         <Link className="module-card studio-module-card fs-motion-card is-interactive" to={`/worlds/${world.id}`}>
-          <div className="studio-module-cover">
+          <ProceduralCover className="studio-module-cover" title={world.name} seed={world.id} variant="studio">
             <div className="studio-cover-chips">
               <span className="studio-chip-glass">
                 <i className="studio-theme-dot" aria-hidden="true" />
@@ -33,7 +33,7 @@ function WorldStudioCard({ world, index }: { world: WorldDetail; index: number }
                 世界
               </span>
             </div>
-          </div>
+          </ProceduralCover>
           <div className="studio-module-body">
             <h2 className="studio-module-title">{world.name}</h2>
             {description ? <p className="studio-module-seed">{description}</p> : null}

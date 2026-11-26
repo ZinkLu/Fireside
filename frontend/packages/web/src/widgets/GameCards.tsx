@@ -45,6 +45,8 @@ export function AdventureCard({ module, index = 0 }: { module: ApiModuleCard; in
           kicker={version ? `第 ${String(version.number)} 版 · ${formatWhen(version.created_at)}` : "尚未发布版本"}
           badge={!version && module.missing.length > 0 ? <Tag tone="warning">还缺：{module.missing.join("、")}</Tag> : null}
           title={module.title}
+          coverTitle={module.title}
+          coverSeed={module.id}
           description={module.seed || undefined}
           actions={
             startTo ? (
@@ -72,6 +74,8 @@ export function SampleCard({ sample, primary = false, index = 0 }: { sample: Sam
         <ModuleCard
           kicker="示例模组"
           title={sample.title}
+          coverTitle={sample.title}
+          coverSeed={sample.name}
           description={sample.description}
           note={sample.license_note || undefined}
           actions={<SampleAction sample={sample} primary={primary} />}

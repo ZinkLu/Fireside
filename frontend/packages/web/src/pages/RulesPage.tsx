@@ -1,5 +1,5 @@
 import type { RuleSystem } from "@fireside/api-client";
-import { Banner, Button, Dialog, Field, FilePicker, MotionReveal, TextInput, ThemeScope } from "@fireside/ui";
+import { Banner, Button, Dialog, Field, FilePicker, MotionReveal, ProceduralCover, TextInput, ThemeScope } from "@fireside/ui";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useRules } from "../entities/rules/api";
@@ -37,14 +37,14 @@ function RuleStudioCard({
     <MotionReveal variant="rise" delayIndex={index}>
       <ThemeScope theme={theme} className="studio-module-scope">
         <Link className="module-card studio-module-card fs-motion-card is-interactive" to={rulePath(item.system)}>
-          <div className="studio-module-cover">
+          <ProceduralCover className="studio-module-cover" title={item.title} seed={item.system} variant="studio">
             <div className="studio-cover-chips">
               <span className="studio-chip-glass">
                 <Icon name="dice" size={12} />
                 {item.system}
               </span>
             </div>
-          </div>
+          </ProceduralCover>
           <div className="studio-module-body">
             <h2 className="studio-module-title">{item.title}</h2>
             {typePreview ? <p className="studio-module-seed">{typePreview}</p> : null}

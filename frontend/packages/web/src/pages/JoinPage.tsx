@@ -6,6 +6,7 @@ import { useNavigate, useParams } from "react-router";
 import { saveGuestSession, useClient } from "../shared/api/client";
 import { useAction } from "../shared/api/useAction";
 import { errorText } from "../shared/i18n/errors";
+import { useLaunchTransition } from "../shared/ui/launchTransition";
 import "../shared/play.css";
 
 /** An invited guest can choose a name and take a seat without registering. */
@@ -13,14 +14,19 @@ export function JoinPage() {
   const { token = "" } = useParams();
   const client = useClient();
   const nav = useNavigate();
+  const launchTransition = useLaunchTransition();
   const [name, setName] = useState("");
 
   const claim = useAction(() => client.POST<ClaimOut>(`/invites/${token}/claim`, { body: { display_name: name.trim() } }), {
     onSuccess: (claimed) => {
       saveGuestSession({ token: claimed.token, principalId: claimed.principal.id, gameId: claimed.game_id, seatId: claimed.seat_id, displayName: name.trim() });
-      void nav(`/play/${claimed.game_id}`, { replace: true });
+      launchTransition.complete(() => { void nav(`/play/${claimed.game_id}`, { replace: true }); });
     },
-    onError: () => true,
+    onError: () => {
+      launchTransition.cancel();
+
+      return true;
+    },
   });
 
   const invalid = isApiError(claim.error) && claim.error.code === "E_NOT_FOUND";
@@ -32,7 +38,10 @@ export function JoinPage() {
           <form className="join-card" onSubmit={(event) => {
             event.preventDefault();
 
-            if (name.trim()) claim.mutate();
+            if (name.trim()) {
+              launchTransition.begin();
+              claim.mutate();
+            }
           }}>
             <span className="brand-mark" aria-hidden="true"><Icon name="flame" size={28} /></span>
             <h1>加入对局</h1>

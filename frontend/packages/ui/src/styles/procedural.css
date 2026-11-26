@@ -1,0 +1,187 @@
+/* 过渡期方案，美术资源到位后替换：A/B/C 程序化封面、颗粒与首页炉火。 */
+
+:root {
+  --fs-paper-fibers:
+    repeating-linear-gradient(7deg, color-mix(in srgb, var(--paper-ink) 2.5%, transparent) 0 1px, transparent 1px 6px),
+    repeating-linear-gradient(93deg, color-mix(in srgb, var(--paper-ink) 1.8%, transparent) 0 1px, transparent 1px 9px);
+}
+
+.fs-procedural-cover {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  flex: none;
+  border-bottom: 1px solid var(--line);
+  background:
+    radial-gradient(ellipse 72% 120% at var(--gap-t-cover-fire-x) 0%, color-mix(in srgb, var(--gap-t-cover-fire) 24%, transparent), transparent 68%),
+    linear-gradient(var(--gap-t-cover-angle), color-mix(in srgb, var(--gap-t-cover-accent) var(--gap-t-cover-weight), var(--gap-t-cover-panel)), var(--gap-t-cover-ground) 82%);
+}
+
+.fs-procedural-cover--card {
+  min-height: 108px;
+}
+
+.fs-procedural-cover--studio {
+  min-height: 122px;
+}
+
+.fs-procedural-cover__spine {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 2;
+  width: 3px;
+  background: linear-gradient(180deg, var(--gap-t-cover-fire), var(--gap-t-cover-accent) 52%, transparent);
+  opacity: 0.76;
+}
+
+.fs-procedural-texture {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  opacity: 0.025;
+  mix-blend-mode: soft-light;
+  pointer-events: none;
+}
+
+.fs-procedural-seal {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 58px;
+  height: 58px;
+  border: 1px solid color-mix(in srgb, var(--gap-t-seal-ink) 58%, transparent);
+  border-radius: var(--radius-full);
+  background:
+    radial-gradient(circle at 32% 24%, color-mix(in srgb, var(--gap-t-seal-color) 78%, var(--gap-t-cover-panel, var(--bg-panel))), var(--gap-t-seal-color));
+  box-shadow:
+    inset 0 0 0 3px color-mix(in srgb, var(--gap-t-cover-ground, var(--bg-sunken)) 24%, transparent),
+    0 8px 24px color-mix(in srgb, var(--gap-t-cover-ground, var(--bg-sunken)) 42%, transparent);
+  color: var(--gap-t-seal-ink);
+  font: 700 27px/1 var(--font-display);
+  text-align: center;
+  transform: rotate(var(--gap-t-seal-turn, 0deg));
+}
+
+.fs-procedural-seal::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border: 1px solid color-mix(in srgb, var(--gap-t-seal-ink) 34%, transparent);
+  border-radius: inherit;
+}
+
+.fs-procedural-cover > .fs-procedural-seal {
+  position: absolute;
+  right: var(--space-4);
+  bottom: var(--space-3);
+  z-index: 2;
+}
+
+.fs-procedural-cover__hover,
+.fs-procedural-cover__hearth {
+  position: absolute;
+  pointer-events: none;
+}
+
+.fs-procedural-cover__hover {
+  inset: 0;
+  z-index: 1;
+  background: radial-gradient(ellipse 70% 90% at 50% 100%, color-mix(in srgb, var(--gap-t-cover-fire) 24%, transparent), transparent 72%);
+  opacity: 0;
+  transition: opacity var(--duration-base) var(--ease-standard);
+}
+
+.fs-procedural-cover__hearth {
+  z-index: 0;
+  right: -8%;
+  bottom: -120%;
+  width: 52%;
+  height: 220%;
+  border-radius: var(--radius-full);
+  background: radial-gradient(ellipse, color-mix(in srgb, var(--gap-t-cover-fire) 24%, transparent), transparent 68%);
+  opacity: 0.46;
+}
+
+@keyframes gap-t-hearth-breathe {
+  0%, 100% { opacity: 0.34; }
+  50% { opacity: 0.62; }
+}
+
+.gap-t-home .fs-procedural-cover__hearth {
+  animation: gap-t-hearth-breathe 8s var(--ease-standard) infinite;
+  will-change: opacity;
+}
+
+.gap-t-home .fs-lobby-hero:hover .fs-procedural-cover__hover,
+.gap-t-home .fs-module-card:hover .fs-procedural-cover__hover {
+  opacity: 0.72;
+}
+
+.fs-lobby-hero__procedural {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  height: 100%;
+  border: 0;
+  border-radius: inherit;
+}
+
+.fs-lobby-hero:has(.fs-lobby-hero__procedural) .fs-lobby-hero__main,
+.fs-lobby-hero:has(.fs-lobby-hero__procedural) .fs-lobby-hero__aside {
+  position: relative;
+  z-index: 1;
+}
+
+.fs-procedural-cover--hero > .fs-procedural-seal {
+  top: 50%;
+  right: 8%;
+  bottom: auto;
+  width: clamp(96px, 12vw, 152px);
+  height: clamp(96px, 12vw, 152px);
+  font-size: clamp(42px, 5vw, 68px);
+  opacity: 0.32;
+  transform: translateY(-50%) rotate(var(--gap-t-seal-turn, 0deg));
+}
+
+.fs-lobby-hero.has-aside .fs-procedural-cover--hero > .fs-procedural-seal {
+  right: 36%;
+}
+
+.fs-procedural-paper {
+  border-color: var(--paper-line);
+  background-color: var(--paper);
+  background-image: var(--fs-paper-fibers);
+  box-shadow: var(--shadow-paper);
+  color: var(--paper-ink);
+}
+
+@media (max-width: 900px) {
+  .fs-lobby-hero.has-aside .fs-procedural-cover--hero > .fs-procedural-seal {
+    right: 8%;
+  }
+}
+
+@media (max-width: 640px) {
+  .fs-procedural-cover--hero > .fs-procedural-seal {
+    right: var(--space-4);
+    width: 88px;
+    height: 88px;
+    font-size: 38px;
+    opacity: 0.24;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-procedural-cover__hearth {
+    animation: none !important;
+    opacity: 0.46;
+    will-change: auto;
+  }
+
+  .fs-procedural-cover__hover {
+    transition: none !important;
+  }
+}

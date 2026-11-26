@@ -715,6 +715,7 @@ export function ComponentsView() {
             meta={<><Icon name="clock" size={13} />雪夜三更</>}
             eyebrow="春风亭"
             title="雪夜大堂"
+            coverTitle="春风亭·雪夜刀"
             subtitle={<><Icon name="world" size={14} /><span>春风亭·雪夜刀</span><span>·</span><span>AI 主持</span></>}
             excerptSpeaker="柳残阳"
             excerpt="「先把门关上，让他把这幅炭画画完。」"
@@ -772,6 +773,7 @@ export function ComponentsView() {
                 <ModuleCard
                   kicker="第 2 版 · 今天"
                   title="春风亭·雪夜刀"
+                  coverTitle="春风亭·雪夜刀"
                   description="暴雪封亭之夜，哑仆撞开大门，带进半张炭画与一桩旧案。"
                   actions={<><Button size="sm" variant="ghost">查看</Button><Button size="sm">开一局</Button></>}
                 />
