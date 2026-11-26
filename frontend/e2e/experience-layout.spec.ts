@@ -53,3 +53,279 @@ for (const viewport of viewports) {
     await page.screenshot({ path: testInfo.outputPath(`table-${String(viewport.width)}.png`), fullPage: true });
   });
 }
+
+interface LobbySeatPayload {
+  role: string;
+  avatar_ref: string | null;
+}
+
+interface LobbyPayload {
+  seats: LobbySeatPayload[];
+}
+
+interface BoxMetrics {
+  cx: number;
+  cy: number;
+  width: number;
+  height: number;
+}
+
+function makePortraitSvg(width: number, height: number, fill: string): string {
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${String(width)}" height="${String(height)}" viewBox="0 0 ${String(width)} ${String(height)}">`,
+    `<rect width="${String(width)}" height="${String(height)}" fill="${fill}" />`,
+    `<circle cx="${String(width / 2)}" cy="${String(height / 2)}" r="${String(Math.min(width, height) * 0.25)}" fill="#ffd27d" />`,
+    "</svg>",
+  ].join("");
+}
+
+function expectCentered(a: BoxMetrics, b: BoxMetrics, label: string) {
+  expect(Math.abs(a.cx - b.cx), `${label} horizontal offset`).toBeLessThanOrEqual(1);
+  expect(Math.abs(a.cy - b.cy), `${label} vertical offset`).toBeLessThanOrEqual(1);
+}
+
+test("Character select aligns avatars and frames across crest variants, portrait ratios and viewports", async ({ page, request }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const versionId = await sampleVersion(request);
+  await page.goto(`/play/new/${versionId}`);
+  await expect(page.getByRole("button", { name: "开始这一局" })).toBeVisible();
+
+  const crestCases = [
+    { name: "GM", variant: "compass" },
+    { name: "柳残阳", variant: "ring" },
+    { name: "苏晚晴", variant: "diamond" },
+    { name: "白小楼", variant: "hex" },
+  ] as const;
+
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 1280, height: 800 },
+    { width: 900, height: 800 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport);
+
+    for (const entry of crestCases) {
+      await page.getByRole("button", { name: `查看 ${entry.name}`, exact: true }).click();
+      await expect(page.locator(`.fs-spotlight__orbit--${entry.variant}`)).toBeVisible();
+
+      const metrics = await page.evaluate(() => {
+        const box = (element: Element | null): BoxMetrics | null => {
+          if (!element) return null;
+          const rect = element.getBoundingClientRect();
+
+          return { cx: rect.x + rect.width / 2, cy: rect.y + rect.height / 2, width: rect.width, height: rect.height };
+        };
+
+        const svg = document.querySelector(".fs-spotlight__orbit-svg");
+        let svgGraphics: BoxMetrics | null = null;
+
+        if (svg) {
+          let minX = Infinity;
+          let minY = Infinity;
+          let maxX = -Infinity;
+          let maxY = -Infinity;
+
+          for (const child of svg.children) {
+            const rect = child.getBoundingClientRect();
+            minX = Math.min(minX, rect.left);
+            minY = Math.min(minY, rect.top);
+            maxX = Math.max(maxX, rect.right);
+            maxY = Math.max(maxY, rect.bottom);
+          }
+
+          svgGraphics = { cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, width: maxX - minX, height: maxY - minY };
+        }
+
+        const pips = [...document.querySelectorAll(".fs-launch-bar__pip")].map((pip) => ({
+          ring: box(pip.querySelector(".fs-launch-bar__pip-ring")),
+          avatar: box(pip.querySelector(".fs-avatar")),
+        }));
+
+        return {
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          medallion: box(document.querySelector(".fs-spotlight__medallion")),
+          medallionRing: box(document.querySelector(".fs-spotlight__medallion-ring")),
+          orbit: box(document.querySelector(".fs-spotlight__orbit")),
+          orbitFrame: box(document.querySelector(".fs-spotlight__orbit-frame")),
+          orbitSvg: box(svg),
+          svgGraphics,
+          watermark: box(document.querySelector(".fs-spotlight__watermark")),
+          pips,
+        };
+      });
+
+      const prefix = `${String(viewport.width)}px ${entry.name} (${entry.variant})`;
+      expect(metrics.overflow, `${prefix} overflow`).toBeLessThanOrEqual(1);
+      expect(metrics.medallion).not.toBeNull();
+      expect(metrics.medallionRing).not.toBeNull();
+      expect(metrics.orbit).not.toBeNull();
+      expect(metrics.watermark).not.toBeNull();
+
+      if (metrics.medallion && metrics.medallionRing && metrics.orbit && metrics.watermark) {
+        expectCentered(metrics.medallion, metrics.orbit, `${prefix} medallion vs orbit`);
+        expectCentered(metrics.medallion, metrics.medallionRing, `${prefix} medallion vs ring`);
+        expectCentered(metrics.medallion, metrics.watermark, `${prefix} medallion vs watermark`);
+
+        if (metrics.orbitFrame) {
+          expectCentered(metrics.medallion, metrics.orbitFrame, `${prefix} medallion vs diamond frame`);
+        }
+
+        if (metrics.orbitSvg && metrics.svgGraphics) {
+          expect(Math.abs(metrics.orbitSvg.width - metrics.orbitSvg.height), `${prefix} svg square`).toBeLessThanOrEqual(1);
+          expectCentered(metrics.medallion, metrics.orbitSvg, `${prefix} medallion vs svg box`);
+          expectCentered(metrics.medallion, metrics.svgGraphics, `${prefix} medallion vs svg graphics`);
+        }
+      }
+
+      for (const pip of metrics.pips) {
+        expect(pip.ring).not.toBeNull();
+        expect(pip.avatar).not.toBeNull();
+
+        if (pip.ring && pip.avatar) expectCentered(pip.avatar, pip.ring, `${prefix} lineup pip`);
+      }
+    }
+  }
+
+  // Verify landscape and portrait images plus broken-portrait fallback on desktop and narrow screens.
+  await page.route(`**/api/v1/module-versions/${versionId}/lobby`, async (route) => {
+    const response = await route.fetch();
+    const payload: LobbyPayload = await response.json();
+    const players: LobbySeatPayload[] = [];
+
+    for (const seat of payload.seats) {
+      if (seat.role === "player") players.push(seat);
+    }
+
+    const avatarRefs = ["med_test_landscape", "med_test_portrait", "med_test_missing"];
+
+    for (const [index, ref] of avatarRefs.entries()) {
+      if (players[index]) players[index].avatar_ref = ref;
+    }
+
+    await route.fulfill({ response, json: payload });
+  });
+
+  await page.route("**/api/v1/media/med_test_landscape/content*", async (route) => {
+    await route.fulfill({ status: 200, contentType: "image/svg+xml", body: makePortraitSvg(800, 450, "#2b4560") });
+  });
+
+  await page.route("**/api/v1/media/med_test_portrait/content*", async (route) => {
+    await route.fulfill({ status: 200, contentType: "image/svg+xml", body: makePortraitSvg(450, 800, "#5a2d43") });
+  });
+
+  await page.route("**/api/v1/media/med_test_missing/content*", async (route) => {
+    await route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: { code: "E_NOT_FOUND", message: "missing" } }) });
+  });
+
+  await page.goto(`/play/new/${versionId}`);
+  await expect(page.getByRole("button", { name: "开始这一局" })).toBeVisible();
+
+  for (const viewport of [
+    { width: 1280, height: 800 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport);
+
+    for (const sample of [
+      { name: "柳残阳", ratio: 800 / 450 },
+      { name: "苏晚晴", ratio: 450 / 800 },
+    ]) {
+      await page.getByRole("button", { name: `查看 ${sample.name}`, exact: true }).click();
+      const portrait = page.locator(".fs-spotlight__portrait");
+      await expect(portrait).toBeVisible();
+      await expect.poll(() => portrait.evaluate((el) => el instanceof HTMLImageElement && el.complete && el.naturalWidth > 0)).toBe(true);
+
+      const imageMetrics = await page.evaluate(() => {
+        const box = (element: Element | null): BoxMetrics | null => {
+          if (!element) return null;
+          const rect = element.getBoundingClientRect();
+
+          return { cx: rect.x + rect.width / 2, cy: rect.y + rect.height / 2, width: rect.width, height: rect.height };
+        };
+
+        const img = document.querySelector(".fs-spotlight__portrait");
+        const style = img ? getComputedStyle(img) : null;
+        const loaded = img instanceof HTMLImageElement ? { w: img.naturalWidth, h: img.naturalHeight } : null;
+
+        const pipImages = [...document.querySelectorAll(".fs-launch-bar__pip")].map((pip) => {
+          const avImg = pip.querySelector(".fs-avatar > img");
+
+          return {
+            ring: box(pip.querySelector(".fs-launch-bar__pip-ring")),
+            avatar: box(pip.querySelector(".fs-avatar")),
+            image: box(avImg),
+            fit: avImg ? getComputedStyle(avImg).objectFit : null,
+          };
+        });
+
+        return {
+          visual: box(document.querySelector(".fs-spotlight__visual")),
+          portrait: box(img),
+          fit: style?.objectFit ?? null,
+          position: style?.objectPosition ?? null,
+          loaded,
+          pipImages,
+        };
+      });
+
+      expect(imageMetrics.visual).not.toBeNull();
+      expect(imageMetrics.portrait).not.toBeNull();
+      expect(imageMetrics.fit).toBe("cover");
+      expect(imageMetrics.position).toBe("50% 18%");
+      expect(imageMetrics.loaded).not.toBeNull();
+
+      if (imageMetrics.visual && imageMetrics.portrait && imageMetrics.loaded) {
+        expectCentered(imageMetrics.portrait, imageMetrics.visual, `${String(viewport.width)}px ${sample.name} portrait`);
+        expect(Math.abs(imageMetrics.loaded.w / imageMetrics.loaded.h - sample.ratio)).toBeLessThan(0.02);
+      }
+
+      for (const pip of imageMetrics.pipImages) {
+        if (pip.ring && pip.avatar) expectCentered(pip.avatar, pip.ring, `${String(viewport.width)}px pip ring`);
+
+        if (pip.avatar && pip.image) {
+          expectCentered(pip.image, pip.avatar, `${String(viewport.width)}px pip img`);
+          expect(pip.fit).toBe("cover");
+        }
+      }
+    }
+
+    // Broken portrait falls back to centered hex crest.
+    await page.getByRole("button", { name: "查看 白小楼", exact: true }).click();
+    await expect(page.locator(".fs-spotlight__orbit--hex")).toBeVisible();
+
+    const fallback = await page.evaluate(() => {
+      const box = (element: Element | null): BoxMetrics | null => {
+        if (!element) return null;
+        const rect = element.getBoundingClientRect();
+
+        return { cx: rect.x + rect.width / 2, cy: rect.y + rect.height / 2, width: rect.width, height: rect.height };
+      };
+
+      return {
+        medallion: box(document.querySelector(".fs-spotlight__medallion")),
+        orbitSvg: box(document.querySelector(".fs-spotlight__orbit-svg")),
+      };
+    });
+
+    expect(fallback.medallion).not.toBeNull();
+    expect(fallback.orbitSvg).not.toBeNull();
+
+    if (fallback.medallion && fallback.orbitSvg) {
+      expectCentered(fallback.medallion, fallback.orbitSvg, `${String(viewport.width)}px fallback hex`);
+    }
+  }
+
+  // Confirm role selection and start-game flow.
+  await page.unrouteAll();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole("button", { name: "查看 白小楼", exact: true }).click();
+  await page.getByRole("radiogroup", { name: "白小楼由谁来" }).getByRole("radio", { name: "由我扮演", exact: true }).click();
+  await expect(page.locator(".fs-launch-bar__headline")).toHaveText("你扮演 白小楼");
+  await page.getByRole("button", { name: "开始这一局" }).click();
+  await page.waitForURL(/\/play\/gam_/);
+  await expect(page.getByRole("textbox", { name: "白小楼说" })).toBeVisible();
+  const gameId = /\/play\/(gam_[^/]+)$/u.exec(page.url())?.[1];
+
+  if (gameId) await request.delete(`${API}/games/${gameId}`);
+});
