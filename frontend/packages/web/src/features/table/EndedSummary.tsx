@@ -40,7 +40,9 @@ export function EndedSummary({
   return (
     <div className="fs-turn">
       <section className="fs-ended fs-ended--recap" aria-label="本局小结">
-        <Seal char="终" tone="brass" className="fs-ended__mark" />
+        <span className="fs-ended__mark" aria-hidden="true">
+          <Seal char="终" tone="brass" />
+        </span>
         <strong>这一局结束了</strong>
         <p>记录都留着，可以慢慢回看。</p>
 
