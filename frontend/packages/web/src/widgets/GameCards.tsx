@@ -1,6 +1,6 @@
 import type { GameSummary, ModuleCard as ApiModuleCard, Sample } from "@fireside/api-client";
 import { formatWhen } from "@fireside/domain";
-import { Banner, Button, Dialog, Disclosure, GameList, Menu, ModuleCard, MotionReveal, Tag, ThemeScope, useMediaQuery } from "@fireside/ui";
+import { Banner, Button, Dialog, Disclosure, GameList, GameRow, Menu, ModuleCard, MotionReveal, Tag, ThemeScope, useMediaQuery } from "@fireside/ui";
 import { Link } from "react-router";
 import { SampleAction } from "../features/installSample";
 import { useClient } from "../shared/api/client";
@@ -64,13 +64,14 @@ export function RecentGamesMenu({ games, onDelete }: { games: GameSummary[]; onD
       <Disclosure label={<span id="lobby-recent-title">最近对局</span>} defaultOpen={wide}>
         <GameList className="lobby-recent__list">
           {games.map(game => (
-            <li key={game.id}>
-              <Link to={`/play/${encodeURIComponent(game.id)}`} title={game.title} className="lobby-recent__link">
-                <span>{game.title}</span>
-                <small>{game.status === "ended" ? "回看" : "继续"} · {formatWhen(game.updated_at)}</small>
-              </Link>
-              <GameActionMenu game={game} onDelete={onDelete} />
-            </li>
+            <GameRow
+              key={game.id}
+              status={game.status}
+              title={game.title}
+              meta={`${game.status === "ended" ? "回看" : "继续"} · ${formatWhen(game.updated_at)}`}
+              renderMenuLink={body => <Link to={`/play/${encodeURIComponent(game.id)}`} title={game.title}>{body}</Link>}
+              menu={<GameActionMenu game={game} onDelete={onDelete} />}
+            />
           ))}
         </GameList>
       </Disclosure>

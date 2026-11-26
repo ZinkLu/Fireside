@@ -142,7 +142,7 @@ test("The lobby features the latest active game and puts all other games in its 
   await expect(page).toHaveURL(new RegExp(`/play/${older}$`));
   await page.getByRole("link", { name: "返回大厅" }).click();
   await page.setViewportSize(viewports[0]);
-  await menu.getByRole("link", { name: /渡口往事/ }).click();
+  await menu.getByRole("link", { name: /渡口往事/ }).getByText(/回看/).click();
   await expect(page).toHaveURL(new RegExp(`/play/${ended}$`));
   await expect(page.getByText("这一局结束了").first()).toBeVisible();
   await page.getByRole("link", { name: "返回大厅" }).click();

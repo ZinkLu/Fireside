@@ -19,36 +19,6 @@
   padding: var(--space-1);
 }
 
-.lobby-recent__list li {
-  display: flex;
-  align-items: center;
-  border-radius: var(--radius-sm);
-}
-
-.lobby-recent__list li:is(:hover, :focus-within) {
-  background: var(--bg-hover);
-}
-
-.lobby-recent__link {
-  display: grid;
-  flex: 1;
-  min-width: 0;
-  padding: var(--space-2);
-  border-radius: var(--radius-sm);
-  font: var(--type-label);
-}
-
-.lobby-recent__link span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.lobby-recent__link small {
-  color: var(--text-3);
-  font: var(--type-caption);
-}
-
 @media (min-width: 901px) {
   .hearth-workspace > .route-motion-host:has(.lobby-recent) {
     width: 100%;

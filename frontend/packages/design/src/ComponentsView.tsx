@@ -768,6 +768,16 @@ export function ComponentsView() {
                 <GameRow status="ended" title="雪夜残局" meta="已结束 · 3 个座位 · 真人主持 · 92 条记录" action={<Button size="sm">回看</Button>} />
               </GameList>
             </SurfaceTray>
+            <Disclosure label="最近对局" defaultOpen>
+              <GameList>
+                <GameRow
+                  title="春风亭后院"
+                  status="ended"
+                  meta="回看 · 昨天"
+                  renderMenuLink={body => <a href="#table-transcript">{body}</a>}
+                />
+              </GameList>
+            </Disclosure>
             <ModuleGrid>
               <ThemeScope theme={MODULE_THEME_PRESETS[0]}>
                 <ModuleCard
@@ -950,7 +960,7 @@ export function ComponentsView() {
           <small>Script · StreamingText · DieCanvas / DieIcon · DocumentEditor</small>
         </header>
         <div className="wb-comp-grid">
-          <MotionCard interactive={false} className="wb-comp-card">
+          <MotionCard interactive={false} className="wb-comp-card" id="table-transcript">
             <div className="wb-row" style={{ justifyContent: "space-between" }}>
               <h3>叙事排版与流式文字</h3>
               <div className="wb-row" style={{ gap: "var(--space-1)" }}>
