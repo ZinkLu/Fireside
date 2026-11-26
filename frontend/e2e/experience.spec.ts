@@ -18,12 +18,14 @@ test("Public, threshold and secret GM rolls render in two live windows without r
   const versionId = await sampleVersion(request);
   const hostContext = await browser.newContext(DESKTOP);
   const host = await hostContext.newPage();
+
   try {
     await openGame(host, versionId, { GM: "me", "白小楼": "open" });
     await joinFriend(host, friend);
     const hostErrors = watchErrors(host);
     const friendErrors = watchErrors(friend);
     const navigations: string[] = [];
+
     for (const page of [host, friend]) page.on("framenavigated", frame => {
       if (frame === page.mainFrame()) navigations.push(frame.url());
     });
@@ -35,7 +37,9 @@ test("Public, threshold and secret GM rolls render in two live windows without r
       await dialog.getByLabel("署名").fill("守灯人");
       await dialog.getByLabel("骰式", { exact: true }).fill("1d20");
       await dialog.getByLabel("原因").fill(reason);
+
       if (target !== undefined) await dialog.getByLabel("门槛（可选）").fill(String(target));
+
       if (secret) await dialog.getByRole("checkbox", { name: "暗骰" }).check();
       await dialog.getByRole("button", { name: "提交" }).click();
       await expect(dialog).toHaveCount(0);
@@ -55,6 +59,7 @@ test("Public, threshold and secret GM rolls render in two live windows without r
     await expect(story(host).locator(".fs-roll").filter({ hasText: "袖中暗器" })).toBeVisible();
     await expect(story(friend).getByText("GM 在帷幕后掷了骰。")).toBeVisible();
     await expect(story(friend).getByText("袖中暗器")).toHaveCount(0);
+
     for (const canvas of await story(friend).locator(".fs-roll--card canvas").all()) {
       expect((await canvas.boundingBox())?.width).toBeLessThanOrEqual(50);
     }
@@ -77,6 +82,7 @@ test("The theme palette receives pointer events above the story mask", async ({ 
   expect(await swatch.evaluate(element => {
     const bounds = element.getBoundingClientRect();
     const hit = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+
     return hit === element || Boolean(hit && element.contains(hit));
   })).toBe(true);
   await swatch.click();
@@ -87,10 +93,12 @@ test("The latest cue counts discrete records, returns to the bottom and resets",
   const versionId = await sampleVersion(request);
   const url = await openGame(page, versionId, { GM: "me" });
   const gameId = url.split("/").at(-1)!;
+
   const narrate = async (text: string) => {
     const response = await request.post(`${API}/games/${gameId}/narration`, { data: { text, client_key: `follow-${text}` } });
     expect(response.ok()).toBe(true);
   };
+
   for (let index = 0; index < 36; index += 1) await narrate(`铺底-${String(index)}-${"雪落无声。".repeat(8)}`);
   const scroller = story(page);
   await expect(scroller.getByText(/铺底-35-/)).toBeVisible();
@@ -122,12 +130,15 @@ test("Speech and action with paired punctuation do not get a second wrapper", as
   const action = story(page).locator(".fs-line--action").filter({ hasText: "（握紧刀柄）" });
   await expect(speech).toBeVisible();
   await expect(action).toBeVisible();
+
   for (const line of [speech, action]) {
     await expect(line).toHaveClass(/is-quoted/);
+
     const wrappers = await line.locator(".fs-line__text").evaluate(element => ({
       before: getComputedStyle(element, "::before").content,
       after: getComputedStyle(element, "::after").content,
     }));
+
     expect(wrappers).toEqual({ before: "none", after: "none" });
   }
 });
@@ -149,14 +160,17 @@ test("Typography assets, two-line scene cues and the single primary action are l
 
   const typography = await narration.evaluate(element => {
     const style = getComputedStyle(element);
+
     return { family: style.fontFamily, size: style.fontSize, line: style.lineHeight };
   });
+
   expect(typography.family.startsWith('"Source Serif 4", "Noto Serif SC"')).toBe(true);
   expect(typography.size).toBe("17px");
   expect(typography.line).toBe("32px");
   expect(await scene.locator(".fs-scene-cue__title").evaluate(element => getComputedStyle(element).fontFamily.startsWith('"Source Serif 4", "Noto Serif SC"'))).toBe(true);
   expect(await scene.locator(".fs-scene-cue__meta").evaluate(element => getComputedStyle(element).fontFamily.startsWith('"LXGW WenKai Screen"'))).toBe(true);
   const resources = await page.evaluate(() => performance.getEntriesByType("resource").map(entry => entry.name));
+
   for (const asset of ["source-serif-4-latin", "noto-serif-sc-common-400", "noto-serif-sc-common-900", "lxgw-wenkai-screen-common"]) {
     expect(resources.some(name => name.includes(asset)), asset).toBe(true);
   }

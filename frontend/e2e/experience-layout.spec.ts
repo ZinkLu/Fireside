@@ -13,17 +13,21 @@ for (const viewport of viewports) {
     const versionId = await sampleVersion(request);
     const url = await openGame(page, versionId, { GM: "me" });
     const gameId = url.split("/").at(-1)!;
+
     const roll = async (index: number) => {
       const response = await request.post(`${API}/games/${gameId}/gm-rolls`, { data: {
         group: "main", actor: "守灯人", formula: "1d20", reason: `三宽度检定 ${String(index)}`, target: 13, secret: false, client_key: `layout-${String(viewport.width)}-${String(index)}`,
       } });
+
       expect(response.ok()).toBe(true);
     };
+
     await roll(1);
     const cards = page.locator(".fs-roll--card");
     await expect(cards.filter({ hasText: "三宽度检定 1" })).toBeVisible();
 
     const sheetButton = page.getByRole("button", { name: /^座位/ }).first();
+
     if (await sheetButton.isVisible()) await sheetButton.click();
     else await openPanel(page, "座位");
     const name = page.locator(".table-seat").filter({ hasText: "柳残阳" }).locator(".fs-seat__who b");

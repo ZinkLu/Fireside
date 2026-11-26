@@ -11,11 +11,10 @@ from fontTools.merge import Merger
 from fontTools.ttLib import TTFont
 
 PACKAGE = Path(__file__).resolve().parents[1]
-DESIGN = PACKAGE.parent / "design"
 SOURCE = PACKAGE / "node_modules" / "@fontpkg" / "glow-sans-sc"
 NOTO = PACKAGE / "node_modules" / "@fontsource" / "noto-serif-sc" / "files"
-LXGW = DESIGN / "node_modules" / "lxgw-wenkai-screen-webfont" / "files"
-SOURCE_SERIF = DESIGN / "node_modules" / "@fontsource-variable" / "source-serif-4" / "files"
+LXGW = PACKAGE / "node_modules" / "lxgw-wenkai-screen-webfont" / "files"
+SOURCE_SERIF = PACKAGE / "node_modules" / "@fontsource-variable" / "source-serif-4" / "files"
 OUTPUT = PACKAGE / "src" / "assets" / "fonts"
 
 

@@ -121,6 +121,7 @@ export function AuthoringConversation({ withEngine = true }: { withEngine?: bool
     : <AuthoringSources citations={message.citations} worldId={target.worldId} moduleId={target.moduleId} />;
 
   const starters = authoringStarters[draft.mode];
+
   const follow = useFollowLatest({
     container: messages,
     active: workspace.sendingHere,
@@ -128,6 +129,7 @@ export function AuthoringConversation({ withEngine = true }: { withEngine?: bool
     itemPulse: detail.data?.messages.length,
     viewKey: target.sessionId ?? "new",
   });
+
   const { jumpToLatest } = follow;
   useEffect(() => {
     if (workspace.sendingHere) jumpToLatest();

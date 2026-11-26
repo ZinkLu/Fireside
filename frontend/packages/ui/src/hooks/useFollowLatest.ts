@@ -10,6 +10,7 @@ const positionOf = (el: HTMLElement): FollowScrollPosition => ({
   clientHeight: el.clientHeight,
   scrollHeight: el.scrollHeight,
 });
+
 const jumpToBottom = (el: HTMLElement) => { el.scrollTop = el.scrollHeight; };
 
 interface FollowLatestOptions {
@@ -42,6 +43,7 @@ export function useFollowLatest({ container, active, pulse, itemPulse, enabled =
     readItemPulse.current = lastItemPulse.current;
     setAwayState({ ...latest.current, value: false });
     setUnreadState({ ...latest.current, value: 0 });
+
     if (container.current) jumpToBottom(container.current);
   });
 
@@ -52,6 +54,7 @@ export function useFollowLatest({ container, active, pulse, itemPulse, enabled =
     lastPulse.current = null;
     lastItemPulse.current = itemPulse;
     readItemPulse.current = itemPulse;
+
     if (enabled && container.current) jumpToBottom(container.current);
   }, [container, enabled, viewKey]); // eslint-disable-line react-hooks/exhaustive-deps -- A view change resets its reading cursor.
 
@@ -73,10 +76,12 @@ export function useFollowLatest({ container, active, pulse, itemPulse, enabled =
     const el = container.current;
 
     if (!el || !enabled) return;
+
     const update = (next: boolean) => {
       following.current = next;
       setAwayState({ enabled, viewKey, value: !next });
     };
+
     const stop = () => { update(false); };
     const onWheel = (event: WheelEvent) => { if (event.deltaY < 0) stop(); };
     const onKey = (event: KeyboardEvent) => { if (["ArrowUp", "PageUp", "Home"].includes(event.key)) stop(); };
@@ -88,10 +93,13 @@ export function useFollowLatest({ container, active, pulse, itemPulse, enabled =
 
       if (touchY !== null && y !== undefined && y > touchY + 4) stop();
     };
+
     let previous = positionOf(el);
+
     const onScroll = () => {
       const current = positionOf(el);
       const intent = followScrollIntent(previous, current, NEAR_BOTTOM_PX);
+
       if (intent === "follow") update(true);
       else if (intent === "away") update(false);
       previous = current;
@@ -128,12 +136,18 @@ export function useFollowLatest({ container, active, pulse, itemPulse, enabled =
 
     const tick = (now: number) => {
       const el = container.current;
-      if (!el) { frame.current = 0; return; }
+
+      if (!el) { frame.current = 0;
+
+ return; }
+
       const current = positionOf(el);
+
       if (lastPosition.current && followScrollIntent(lastPosition.current, current, NEAR_BOTTOM_PX) === "away") {
         following.current = false;
         setAwayState({ enabled, viewKey, value: true });
       }
+
       if (following.current && current.gap > 0.5) el.scrollTop += Math.max(1, current.gap * 0.16);
       lastPosition.current = following.current ? positionOf(el) : null;
       frame.current = running.current || now < until.current ? requestAnimationFrame(tick) : 0;
@@ -143,5 +157,6 @@ export function useFollowLatest({ container, active, pulse, itemPulse, enabled =
   }, [container, active, pulse, enabled, viewKey]);
 
   const unread = unreadState.enabled === enabled && unreadState.viewKey === viewKey ? unreadState.value : 0;
+
   return { away, unread, jumpToLatest };
 }

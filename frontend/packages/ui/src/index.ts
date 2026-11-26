@@ -62,6 +62,7 @@ export type { Column, TableProps } from "./components/Table";
 export { Narration, Speech, Action, StageCue } from "./components/Script";
 
 export { hasScriptWrapper, preventOrphanMiddleDot } from "./components/scriptText";
+
 export { StreamingText, type StreamingTextProps } from "./components/StreamingText";
 
 export { useStreamingReveal } from "./components/useStreamingReveal";
@@ -91,7 +92,9 @@ export { Disclosure } from "./components/Disclosure";
 export { FloatingPanel } from "./components/FloatingPanel";
 
 export { InteractionBoundary } from "./components/InteractionBoundary";
+
 export { FollowLatestCue, type FollowLatestCueProps } from "./components/FollowLatestCue";
+
 export { Seal, type SealProps } from "./components/Seal";
 
 // Icons, structural components, and the 3D dice canvas.

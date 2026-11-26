@@ -26,12 +26,14 @@ function Verdict({ roll }: { roll: RollOutcome }) {
   const critical = /d20/i.test(roll.formula) && (roll.success && roll.dice.includes(20) || !roll.success && roll.dice.includes(1));
   const label = critical ? roll.success ? "大成功" : "大失败" : roll.success ? "成功" : "失败";
   const char = critical ? roll.success ? "大吉" : "大凶" : roll.success ? "成" : "败";
+
   return <Seal char={char} tone={critical ? roll.success ? "success" : "danger" : "seat"} label={label} />;
 }
 
 function Need({ roll }: { roll: RollOutcome }) {
   if (!isNumber(roll.target)) return null;
   const condition = roll.comparator === ">=" ? `${String(roll.target)} 或以上` : roll.comparator === "<=" ? `${String(roll.target)} 或以下` : roll.comparator === ">" ? `大于 ${String(roll.target)}` : `小于 ${String(roll.target)}`;
+
   return <span className="fs-roll__need">掷出 {condition}即成功</span>;
 }
 
@@ -56,6 +58,7 @@ function SceneCue({ event }: { event: GameEvent }) {
   const separator = event.text.lastIndexOf(", ");
   const title = separator > 0 ? event.text.slice(0, separator) : event.text;
   const meta = separator > 0 ? event.text.slice(separator + 2) : "";
+
   return <h2 className="fs-scene-cue">{meta ? <span className="fs-scene-cue__meta">{meta}</span> : null}<span className="fs-scene-cue__title">{preventOrphanMiddleDot(title)}</span></h2>;
 }
 
@@ -63,8 +66,11 @@ function CalcCue({ event }: { event: GameEvent }) {
   const mechanics = event.detail.mechanics;
 
   if (isString(mechanics?.controller_changed) || mechanics?.requested_roll) return null;
+
   if (mechanics?.screen_roll) return <StageCue>GM 在帷幕后掷了骰。</StageCue>;
+
   if (event.kind === "system") return null;
+
   if (!isString(mechanics?.code)) return <StageCue>{event.text}</StageCue>;
 
   return <Collapsible className="fs-calc-cue" summary={isString(mechanics.reason) && mechanics.reason ? mechanics.reason : "计算记录"}>
@@ -113,6 +119,8 @@ export function DraftLine({ draft, seats, onProgress }: { draft: GameDraft; seat
   const text = <StreamingText text={draft.text} live onProgress={onProgress} />;
 
   if (draft.field === "narration") return <Narration>{text}</Narration>;
+
   if (draft.field === "action") return <Action actor={name} seat={seat} quoted={hasScriptWrapper(draft.text, "action")}>{text}</Action>;
+
   return <Speech speaker={name} seat={seat} quoted={hasScriptWrapper(draft.text, "speech")}>{text}</Speech>;
 }

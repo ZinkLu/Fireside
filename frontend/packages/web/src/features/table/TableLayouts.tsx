@@ -98,6 +98,7 @@ type TableFollow = ReturnType<typeof useFollowLatest>;
 function useTableFollow(ctx: TableCtx, scroller: RefObject<HTMLElement | null>) {
   const itemPulse = ctx.events.data?.at(-1)?.seq ?? 0;
   const draftPulse = ctx.drafts.reduce((sum, draft) => sum + draft.text.length, 0);
+
   return useFollowLatest({
     container: scroller,
     active: ctx.drafts.length > 0 || Boolean(ctx.thinking),
@@ -110,6 +111,7 @@ function useTableFollow(ctx: TableCtx, scroller: RefObject<HTMLElement | null>) 
 function DockFollow({ ctx, follow }: { ctx: TableCtx; follow: TableFollow }) {
   const mine = ctx.game.my_seat_id;
   const attention = Boolean(mine && (ctx.game.pending_roll?.seat_id === mine || ctx.game.pending_speakers.includes(mine)));
+
   return <FollowLatestCue away={follow.away} unread={follow.unread} attention={attention} className="fs-latest-cue--dock" onJump={follow.jumpToLatest} />;
 }
 
@@ -246,6 +248,7 @@ function SheetDrawer({ ctx }: { ctx: TableCtx }) {
 function ColumnsLayout({ ctx }: { ctx: TableCtx }) {
   const scroller = useRef<HTMLDivElement>(null);
   const follow = useTableFollow(ctx, scroller);
+
   return <div className="fs-table fs-table--columns">
     <SceneSide ctx={ctx} />
     <section className="fs-col fs-col--main" aria-label="故事">

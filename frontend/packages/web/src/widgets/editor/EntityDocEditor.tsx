@@ -105,14 +105,19 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
   const bodyRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const body = bodyRef.current;
+
     if (!body) return;
+
     const hideDuplicateTitle = () => {
       const heading = body.querySelector<HTMLElement>(".fs-document-content > h1:first-child");
+
       if (heading) heading.hidden = heading.textContent.trim() === fields.name.trim();
     };
+
     hideDuplicateTitle();
     const observer = new MutationObserver(hideDuplicateTitle);
     observer.observe(body, { childList: true, subtree: true, characterData: true });
+
     return () => { observer.disconnect(); };
   }, [fields.name]);
 

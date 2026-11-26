@@ -30,11 +30,13 @@ export function AppShell() {
   const editor = matches.some(match => match.id === DOCUMENT_WORKSPACE_ROUTE_ID);
   const viewportFit = matches.some(match => match.handle === VIEWPORT_FIT_HANDLE);
   const requiresWideWindow = matches.some(match => match.handle === WIDE_WINDOW_HANDLE);
+
   const wideWindowBack = pathname.startsWith(APP_MODULES.modules.to)
     ? { to: APP_MODULES.modules.to, label: "返回模组列表" }
     : pathname.startsWith(APP_MODULES.worlds.to)
       ? { to: APP_MODULES.worlds.to, label: "返回世界列表" }
       : { to: APP_MODULES.rules.to, label: "返回规则列表" };
+
   const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 1023px)").matches);
   useEffect(() => {
     const media = window.matchMedia("(max-width: 1023px)");
