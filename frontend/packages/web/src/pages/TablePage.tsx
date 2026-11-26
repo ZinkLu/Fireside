@@ -44,6 +44,9 @@ function TurnStatus({
   if (!live) return <EndedSummary game={game} events={events} knowledge={knowledge} isGuest={isGuest} />;
   const speakers = game.pace === "turns" ? game.pending_speakers.filter((id) => id !== game.my_seat_id).map((id) => seatNameOf(game.seats, id)) : [];
   const hints = [game.pace === "paused" ? "GM 暂停了这一局" : "", speakers.length ? `等${speakers.join("、")}开口` : ""].filter(Boolean);
+  const rollAction = Boolean(game.pending_roll && (game.pending_roll.seat_id === game.my_seat_id || game.me?.role === "gm"));
+  const speechAction = game.me?.role === "gm" ? !game.busy && !game.pending_roll : game.pending_speakers.includes(game.my_seat_id ?? "") && game.pending_roll?.seat_id !== game.my_seat_id;
+  const primaryElsewhere = rollAction || speechAction;
 
   return <div className="fs-turn">
     {game.error ? <Banner tone="danger">没能接着往下写：{game.error}</Banner> : null}
@@ -51,8 +54,8 @@ function TurnStatus({
     <div className="fs-turn__row">
       {hints.length ? <p className="fs-turn__hint">{hints.join("；")}</p> : null}
       <div className="fs-turn__actions">
-        <Button variant="primary" size="sm" disabled={game.busy || game.pace === "paused"} loading={resume.isPending} onClick={() => { resume.mutate(undefined); }}>继续</Button>
-        <Button size="sm" aria-pressed={game.auto_advance} loading={auto.isPending} onClick={() => { auto.mutate(); }}>自动推进</Button>
+        <Button variant={primaryElsewhere ? undefined : "primary"} size="sm" disabled={game.busy || game.pace === "paused"} loading={resume.isPending} onClick={() => { resume.mutate(undefined); }}>继续</Button>
+        <Button size="sm" className="fs-auto-toggle" aria-pressed={game.auto_advance} loading={auto.isPending} onClick={() => { auto.mutate(); }}><span className="fs-auto-toggle__track" aria-hidden="true"><span /></span>自动推进</Button>
       </div>
     </div>
   </div>;
@@ -136,7 +139,7 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
 
   const rollPrompt = roll ? <RollPrompt game={game} seatId={roll.seat_id} request={roll}
     who={roll.seat_id === game.my_seat_id ? "你" : seatNameOf(game.seats, roll.seat_id)}
-    waiting={roll.seat_id !== game.my_seat_id} /> : null;
+    waiting={roll.seat_id !== game.my_seat_id && game.me?.role !== "gm"} /> : null;
 
   const ctx: TableCtx = {
     game, isGuest, compact, narrow, panels, panel, open, sheet, openSheet, closeSheet,

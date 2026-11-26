@@ -127,7 +127,7 @@ function ModuleVersionsDialog({
                       >
                         导出模组包
                       </Button>
-                      <Link className="fs-btn fs-btn--sm fs-btn--primary" to={`/play/new/${version.id}`} onClick={onClose}>
+                      <Link className="fs-btn fs-btn--sm" to={`/play/new/${version.id}`} onClick={onClose}>
                         开一局
                       </Link>
                     </div>

@@ -92,6 +92,7 @@ export { FloatingPanel } from "./components/FloatingPanel";
 
 export { InteractionBoundary } from "./components/InteractionBoundary";
 export { FollowLatestCue, type FollowLatestCueProps } from "./components/FollowLatestCue";
+export { Seal, type SealProps } from "./components/Seal";
 
 // Icons, structural components, and the 3D dice canvas.
 export { Avatar, type AvatarProps } from "./components/Avatar";

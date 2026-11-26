@@ -77,6 +77,7 @@ export function NotePanel({ game, seat }: { game: GameDetail; seat?: SeatDetail 
   return (
     <PanelSection
       title={id === gm?.id ? "主持记录" : "自由笔记本"}
+      className={id === gm?.id ? undefined : "fs-note-paper"}
       actions={canEdit && draft === null ? <Button variant="ghost" size="sm" onClick={() => { setDraft(note); }}>编辑笔记</Button> : undefined}
     >
       {draft === null ? (

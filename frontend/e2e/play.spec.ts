@@ -48,6 +48,7 @@ test("Install a sample to play with AI, write a note and whisper to the GM", asy
   await page.getByLabel("笔记正文").fill("后院门从里面闩着。");
   await page.getByRole("button", {name:"保存笔记"}).click();
   await expect(page.getByText("后院门从里面闩着。")).toBeVisible();
+  await expect(page.locator(".fs-note-paper")).toHaveCSS("color", "rgb(42, 34, 22)");
 
   await openPanel(page, "私信");
   await page.getByLabel("私信内容").fill("我能看一眼桌上的刀鞘吗？");
@@ -173,6 +174,9 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
   await host.getByRole("button", { name: "透露", exact: true }).click();
   await openPanel(friend, "我所知");
   await expect(friend.getByRole("heading", { name: "窗台无雪" })).toBeVisible();
+  const revealed = friend.locator(".fs-know__item.is-revealed").filter({ hasText: "窗台无雪" });
+  await expect(revealed).toBeVisible();
+  await expect(revealed.locator("p").first()).toHaveCSS("color", "rgb(42, 34, 22)");
   await closePanel(friend);
 
   await openPanel(host, "座位");
@@ -185,6 +189,7 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
   await host.getByRole("button", { name: "结束这一局" }).last().click();
   await expect(host.getByRole("textbox", { name: "GM 说" })).toHaveCount(0);
   await expect(host.getByRole("heading", { name: "这一局结束了" }).or(host.getByText("这一局结束了").first())).toBeVisible();
+  await expect(host.locator(".fs-ended--recap .fs-ended__mark")).toHaveText("终");
 
   expect(hostErrors).toEqual([]);
   expect(friendErrors.filter((line) => !/40[13] GET .*\/games\//.test(line))).toEqual([]);

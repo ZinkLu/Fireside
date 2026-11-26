@@ -34,10 +34,12 @@
     "@fireside/theme": "workspace:*",
     "@fontpkg/glow-sans-sc": "0.93.2",
     "@fontsource-variable/rubik": "^5.3.0",
+    "@fontsource-variable/source-serif-4": "5.3.1",
     "@fontsource/maple-mono": "^5.3.0",
     "@fontsource/noto-sans-sc": "^5.2.8",
     "@fontsource/noto-serif-sc": "~5.2.9",
     "@mingcute/icons": "^3.1.0",
+    "lxgw-wenkai-screen-webfont": "1.7.0",
     "three": "^0.187.0"
   }
 }

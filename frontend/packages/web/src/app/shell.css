@@ -47,7 +47,7 @@
 
 /* Root-level reading typography preferences compatible with both current tokens and #18 webfont tokens. */
 :root {
-  --fs-story-serif-stack: "Noto Serif SC", "Source Serif 4", "Songti SC", "STSong", "Noto Serif CJK SC", Georgia, serif;
+  --fs-story-serif-stack: "Source Serif 4", "Noto Serif SC", "Songti SC", "STSong", "Noto Serif CJK SC", Georgia, serif;
 }
 :root[data-story-font="serif"] {
   --font-story: var(--font-story-serif, var(--fs-story-serif-stack));

@@ -49,11 +49,15 @@ test("Public, threshold and secret GM rolls render in two live windows without r
     await expect(story(host).locator(".fs-roll").filter({ hasText: "破开门闩" })).toBeVisible();
     await expect(story(friend).locator(".fs-roll").filter({ hasText: "破开门闩" })).toBeVisible();
     await expect(story(friend).getByText(/掷出 13 或以上即成功/)).toBeVisible();
+    await expect(story(friend).locator(".fs-roll--card").filter({ hasText: "破开门闩" }).getByRole("img", { name: /成功|失败/ })).toBeVisible();
 
     await gmRoll("袖中暗器", undefined, true);
     await expect(story(host).locator(".fs-roll").filter({ hasText: "袖中暗器" })).toBeVisible();
     await expect(story(friend).getByText("GM 在帷幕后掷了骰。")).toBeVisible();
     await expect(story(friend).getByText("袖中暗器")).toHaveCount(0);
+    for (const canvas of await story(friend).locator(".fs-roll--card canvas").all()) {
+      expect((await canvas.boundingBox())?.width).toBeLessThanOrEqual(50);
+    }
 
     expect(navigations).toEqual([]);
     expect(hostErrors).toEqual([]);
@@ -126,4 +130,42 @@ test("Speech and action with paired punctuation do not get a second wrapper", as
     }));
     expect(wrappers).toEqual({ before: "none", after: "none" });
   }
+});
+
+test("Typography assets, two-line scene cues and the single primary action are live", async ({ page, request }) => {
+  const versionId = await sampleVersion(request);
+  const url = await openGame(page, versionId, { GM: "me" });
+  const gameId = url.split("/").at(-1)!;
+  const narrationResponse = await request.post(`${API}/games/${gameId}/narration`, { data: { group: "main", text: "雪落在灯塔外的石阶上。", client_key: "narration-typography" } });
+  expect(narrationResponse.ok()).toBe(true);
+  const response = await request.post(`${API}/games/${gameId}/scene`, { data: { group: "main", title: "Act II · 灯塔", time: "子时", client_key: "scene-typography" } });
+  expect(response.ok()).toBe(true);
+  const scene = story(page).locator(".fs-scene-cue").filter({ hasText: "Act II" });
+  await expect(scene.locator(".fs-scene-cue__meta")).toHaveText("子时");
+  await expect(scene.locator(".fs-scene-cue__title")).toHaveText("Act II · 灯塔");
+  const narration = story(page).locator(".fs-narration").first();
+  await expect(narration).toBeVisible();
+  await page.evaluate(async () => { await document.fonts.ready; });
+
+  const typography = await narration.evaluate(element => {
+    const style = getComputedStyle(element);
+    return { family: style.fontFamily, size: style.fontSize, line: style.lineHeight };
+  });
+  expect(typography.family.startsWith('"Source Serif 4", "Noto Serif SC"')).toBe(true);
+  expect(typography.size).toBe("17px");
+  expect(typography.line).toBe("32px");
+  expect(await scene.locator(".fs-scene-cue__title").evaluate(element => getComputedStyle(element).fontFamily.startsWith('"Source Serif 4", "Noto Serif SC"'))).toBe(true);
+  expect(await scene.locator(".fs-scene-cue__meta").evaluate(element => getComputedStyle(element).fontFamily.startsWith('"LXGW WenKai Screen"'))).toBe(true);
+  const resources = await page.evaluate(() => performance.getEntriesByType("resource").map(entry => entry.name));
+  for (const asset of ["source-serif-4-latin", "noto-serif-sc-common-400", "noto-serif-sc-common-900", "lxgw-wenkai-screen-common"]) {
+    expect(resources.some(name => name.includes(asset)), asset).toBe(true);
+  }
+
+  await expect(page.locator(".fs-dock .fs-btn--primary")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "发送", exact: true })).toHaveClass(/fs-btn--primary/);
+  await expect(page.getByRole("button", { name: "继续", exact: true })).not.toHaveClass(/fs-btn--primary/);
+  const auto = page.getByRole("button", { name: "自动推进", exact: true });
+  await expect(auto).toHaveAttribute("aria-pressed", "false");
+  await auto.click();
+  await expect(auto).toHaveAttribute("aria-pressed", "true");
 });

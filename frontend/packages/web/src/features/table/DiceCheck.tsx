@@ -10,7 +10,7 @@ function facesOf(roll: Roll) {
   return { sides, faces: roll.dice };
 }
 
-export function DiceCheck({ roll, moving, inspectable = false, captionFaces = false }: { roll: Roll; moving: boolean; inspectable?: boolean; captionFaces?: boolean }) {
+export function DiceCheck({ roll, moving, inspectable = false, captionFaces = false, size }: { roll: Roll; moving: boolean; inspectable?: boolean; captionFaces?: boolean; size?: number }) {
   const { sides, faces } = facesOf(roll);
 
   return <span className="fs-performance__dice" data-count={faces.length}>
@@ -19,7 +19,7 @@ export function DiceCheck({ roll, moving, inspectable = false, captionFaces = fa
         return <span key={i} className="fs-performance__number" role="img" aria-label={sides ? `D${String(sides)}，${String(value)} 点` : `骰面 ${String(value)} 点`}>{value}</span>;
       }
 
-      const die = <DieCanvas key={i} sides={sides} value={value} rolling={moving} inspectable={inspectable} />;
+      const die = <DieCanvas key={i} sides={sides} value={value} rolling={moving} inspectable={inspectable} size={size} />;
 
       return captionFaces ? <span key={i} className="fs-roll__die-term">{die}<small aria-hidden="true">{value}</small></span> : die;
     })
