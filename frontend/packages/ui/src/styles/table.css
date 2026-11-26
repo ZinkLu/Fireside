@@ -257,9 +257,6 @@
 .fs-tray > .fs-seats > .fs-seat { padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--bg-raised); box-shadow: var(--shadow-card); }
 .fs-tray > .fs-seats > .fs-seat + .fs-seat { border-top: 1px solid var(--line); }
 .fs-seat > .fs-avatar { grid-area: av; }
-.fs-seat__who { grid-area: who; min-width: 0; }
-.fs-seat__who b { display: flex; align-items: center; gap: var(--space-2); overflow: hidden; color: var(--text); font: 700 15px/22px var(--font-story); text-overflow: ellipsis; white-space: nowrap; word-break: keep-all; }
-.fs-seat__who small { display: block; color: var(--text-3); font: var(--type-caption); }
 .fs-seat > form { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .fs-seat > form .fs-input { flex: 1 1 140px; min-width: 0; }
 .fs-seat__pick { grid-area: pick; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1); }
