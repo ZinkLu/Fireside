@@ -30,7 +30,7 @@ for (const viewport of viewports) {
 
     if (await sheetButton.isVisible()) await sheetButton.click();
     else await openPanel(page, "座位");
-    const name = page.locator(".table-seat").filter({ hasText: "柳残阳" }).locator(".fs-seat__who b");
+    const name = page.locator(".table-seat").filter({ hasText: "柳残阳" }).locator(".fs-seat-card__name strong");
     await expect(name).toBeVisible();
     await expect(name).toHaveCSS("white-space", "nowrap");
     expect((await name.boundingBox())?.height).toBeLessThanOrEqual(24);

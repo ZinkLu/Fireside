@@ -9,7 +9,7 @@ async function joinFriend(host: Page, friend: Page) {
   await row.getByRole("button", { name: "邀请朋友" }).click();
   await friend.goto(await host.getByLabel("邀请链接").inputValue());
   await friend.getByLabel("你的名字").fill("小林");
-  await friend.getByRole("button", { name: "坐下" }).click();
+  await friend.getByRole("button", { name: "加入对局" }).click();
   await friend.waitForURL(/\/play\/gam_/);
   await expect(friend.getByRole("textbox", { name: "白小楼说" })).toBeVisible();
 }

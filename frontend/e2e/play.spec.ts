@@ -21,7 +21,8 @@ test("Install a sample to play with AI, write a note and whisper to the GM", asy
   const errors = watchErrors(page);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "全部冒险", exact: true })).toBeVisible();
-  const card = page.getByRole("article").filter({ hasText: "春风亭·雪夜刀" }).first();
+  const cardAction = page.getByRole("button", { name: "安装并开一局" }).or(page.getByRole("link", { name: "开一局", exact: true }));
+  const card = page.getByRole("article").filter({ hasText: "春风亭·雪夜刀" }).filter({ has: cardAction }).first();
   await card.getByRole("button", { name: "安装并开一局" }).or(card.getByRole("link", { name: "开一局" })).click();
   await page.waitForURL(/\/play\/new\//);
   await page.getByRole("button", { name: "查看 白小楼", exact: true }).click();
