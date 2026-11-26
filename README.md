@@ -82,6 +82,7 @@ fireside --home /path/to/workspace doctor
 | 前端 | 在 `frontend/` 运行 `pnpm typecheck`、`pnpm lint`、`pnpm lint:ox`、`pnpm test`、`pnpm build` |
 | API | 在 `frontend/` 运行 `pnpm gen:api`，提交生成契约并运行 `pnpm check:api` |
 | 浏览器 | 在 `frontend/` 运行 `pnpm test:e2e` |
+| 测试分层 | `scripts/test.sh fast`（单元 + `@smoke` 浏览器回归，pre-commit 运行，约 1–1.5 分钟）；`scripts/test.sh integration [BASE]`（按改动路径选择后端 HTTP/WebSocket 与浏览器 spec，pre-push 运行，规则见脚本 `RULES`）；`scripts/test.sh full`（全量，CI/按需）。`prek install` 同时安装 pre-commit 与 pre-push |
 | 发行 | `scripts/build_release.sh --out DIRECTORY`，再运行 `scripts/smoke_release.sh --wheels DIRECTORY` |
 
 `pnpm lint:ox` 运行 vendored anti-slop 规则集（Oxlint JS 插件，[溯源与配置偏差](frontend/scripts/oxlint/anti-slop/UPSTREAM.md)）：开放 JSON 契约用 `@fireside/domain` 的 `JsonValue`/`JsonObject` 与边界守卫，类型断言须附 `SAFETY:` 注释。事件权限、局内状态、版本不可变、网关记账、幂等提交、界面词表和包内隐私分别由相应测试维护。日常开发从本页、源码与随包样例进入。指定的本机截图、回放和实验记录可保存在 Git 忽略的 `.data/`。

@@ -31,6 +31,7 @@ dev = [
     "pytest-asyncio>=1.0.0",
     "types-pyyaml>=6.0.12.20260906",
     "types-jsonschema>=4.26.0.20260518",
+    "pytest-xdist>=3.6",
 ]
 
 # ---- ruff ----
@@ -65,7 +66,7 @@ ignore = ["A001", "A002", "A003", "A005", "B008", "N818", "UP040", "UP046", "UP0
 [tool.pytest.ini_options]
 testpaths = ["libs", "tests"]
 python_files = ["test_*.py"]
-addopts = "--import-mode=importlib -p no:cacheprovider"
+addopts = "--import-mode=importlib -p no:cacheprovider -n auto --dist worksteal"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 

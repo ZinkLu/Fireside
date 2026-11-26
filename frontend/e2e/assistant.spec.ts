@@ -292,7 +292,7 @@ test("Merge strategy shows three-way conflict review UI for same-paragraph edits
   }
 });
 
-test("Merge strategy use_proposal resolution preserves concurrent edits in non-conflicting paragraphs", async ({ page, request }) => {
+test("Merge strategy use_proposal resolution preserves concurrent edits in non-conflicting paragraphs @smoke", async ({ page, request }) => {
   const errors = watchErrors(page);
 
   try {

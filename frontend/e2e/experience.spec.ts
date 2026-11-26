@@ -14,7 +14,7 @@ async function joinFriend(host: Page, friend: Page) {
   await expect(friend.getByRole("textbox", { name: "白小楼说" })).toBeVisible();
 }
 
-test("Public, threshold and secret GM rolls render in two live windows without reload", async ({ page: friend, browser, request }) => {
+test("Public, threshold and secret GM rolls render in two live windows without reload @smoke", async ({ page: friend, browser, request }) => {
   const versionId = await sampleVersion(request);
   const hostContext = await browser.newContext(DESKTOP);
   const host = await hostContext.newPage();
@@ -72,7 +72,7 @@ test("Public, threshold and secret GM rolls render in two live windows without r
   }
 });
 
-test("The theme palette receives pointer events above the story mask", async ({ page, request }) => {
+test("The theme palette receives pointer events above the story mask @smoke", async ({ page, request }) => {
   const versionId = await sampleVersion(request);
   await openGame(page, versionId, { GM: "me" });
   await page.getByTitle("切换牌桌主题色").click();
@@ -89,7 +89,7 @@ test("The theme palette receives pointer events above the story mask", async ({ 
   await expect(swatch).toHaveAttribute("aria-pressed", "true");
 });
 
-test("The latest cue counts discrete records, returns to the bottom and resets", async ({ page, request }) => {
+test("The latest cue counts discrete records, returns to the bottom and resets @smoke", async ({ page, request }) => {
   const versionId = await sampleVersion(request);
   const url = await openGame(page, versionId, { GM: "me" });
   const gameId = url.split("/").at(-1)!;
@@ -120,7 +120,7 @@ test("The latest cue counts discrete records, returns to the bottom and resets",
   await expect(page.getByRole("button", { name: "1 条新内容，回到最新", exact: true })).toBeVisible();
 });
 
-test("Speech and action with paired punctuation do not get a second wrapper", async ({ page, request }) => {
+test("Speech and action with paired punctuation do not get a second wrapper @smoke", async ({ page, request }) => {
   const versionId = await sampleVersion(request);
   await openGame(page, versionId, { "白小楼": "me" });
   await page.getByRole("textbox", { name: "白小楼说" }).fill("「不要回头。」");

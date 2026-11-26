@@ -411,6 +411,8 @@ def test_world_deletion_cascades_authoring_state(client, scripted):
     assert apply(client, proposal["id"]).status_code == 404
 
 
+# Permission gates reject guests before any context strategy runs; one strategy is enough.
+@pytest.mark.parametrize("authoring_strategy", ["static"], indirect=True)
 def test_guest_cannot_reach_authoring_routes(client, scripted):
     version = client.post(f"{API}/play/samples/spring-pavilion").json()["module_version_id"]
     lobby = client.get(f"{API}/module-versions/{version}/lobby").json()
@@ -573,6 +575,7 @@ def test_module_assistant_applies_opening_as_a_text_document(client):
     assert [(e["name"], e["doc_type"]) for e in entities(client, opened["world"]["id"])] == [("First Meeting", "text")]
 
 
+@pytest.mark.parametrize("authoring_strategy", ["static"], indirect=True)
 def test_written_config_template_can_be_loaded_on_next_start(tmp_path, monkeypatch):
     from fireside_server.config import load_settings, write_template
 
@@ -735,6 +738,7 @@ def test_standalone_reads_prior_proposals_beyond_the_recent_summaries(client, sc
     assert outside.is_error
 
 
+@pytest.mark.parametrize("authoring_strategy", ["progressive"], indirect=True)
 def test_progressive_ask_mode_exposes_no_write_tools(client, scripted, authoring_strategy):
     if authoring_strategy != "progressive":
         return
@@ -754,6 +758,7 @@ def test_progressive_ask_mode_exposes_no_write_tools(client, scripted, authoring
     }
 
 
+@pytest.mark.parametrize("authoring_strategy", ["progressive"], indirect=True)
 def test_progressive_read_before_write_and_anchor_retry_then_patch_recomputes_delta(
     client, scripted, authoring_strategy
 ):
@@ -816,6 +821,7 @@ def test_progressive_read_before_write_and_anchor_retry_then_patch_recomputes_de
     assert client.get(f"{API}/entities/{doc['id']}").json()["body_markdown"] == "# Sage\n\nA scholar of harbor charts."
 
 
+@pytest.mark.parametrize("authoring_strategy", ["progressive"], indirect=True)
 def test_progressive_edit_tree_and_partial_apply_dependencies_and_b1_conflict(client, scripted, authoring_strategy):
     if authoring_strategy != "progressive":
         return
@@ -879,6 +885,7 @@ def test_progressive_edit_tree_and_partial_apply_dependencies_and_b1_conflict(cl
     assert conflict.status_code == 409 and conflict.json()["code"] == "E_AUTHORING_CONFLICT"
 
 
+@pytest.mark.parametrize("authoring_strategy", ["progressive"], indirect=True)
 def test_progressive_error_mid_turn_discards_staging_and_leaves_live_doc_untouched(
     client, monkeypatch, authoring_strategy
 ):
