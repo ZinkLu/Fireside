@@ -22,12 +22,12 @@ export interface AppModule extends ModuleSpec {
 }
 
 export const APP_MODULES = {
-  home: { label: "大厅", description: "继续进行中的对局，挑选冒险开新局", to: "/", icon: "dices", routes: ["/", "/play/new/:versionId"], page: "pages/HomePage.tsx" },
+  home: { label: "炉边", description: "继续进行中的对局，挑选冒险开新局", to: "/", icon: "dices", routes: ["/", "/play/new/:versionId"], page: "pages/HomePage.tsx" },
   worlds: { label: "世界", description: "人物、地点、物件与事件，写成一份可翻阅的资料", to: "/worlds", icon: "world", routes: ["/worlds", "/worlds/:worldId"], page: "pages/WorldsPage.tsx" },
   modules: { label: "模组", description: "整理文档、安排入座人物，保存版本后开局", to: "/modules", icon: "module", routes: ["/modules", "/modules/:moduleId"], page: "pages/ModulesPage.tsx" },
   rules: { label: "规则", description: "新建或导入规则资料：规则正文、文档类型与检定沙盒", to: "/rules", icon: "dice", routes: ["/rules", "/rules/:system"], page: "pages/RulesPage.tsx" },
   assistant: { label: "创作助手", description: "和 AI 一起搭建世界、起草设定", to: "/worlds", icon: "quill", navigation: false, routes: [] },
-  settings: { label: "设置", description: "模型服务、Agent、个人偏好与数据", to: "/settings", icon: "settings", routes: ["/settings"], page: "pages/settings/GlobalSettingsPage.tsx" },
+  settings: { label: "设置", description: "模型服务、智能体、个人偏好与数据", to: "/settings", icon: "settings", routes: ["/settings"], page: "pages/settings/GlobalSettingsPage.tsx" },
 } as const satisfies Record<string, AppModule>;
 
 export type AppModuleKey = keyof typeof APP_MODULES;
@@ -68,12 +68,13 @@ export interface SettingsSection extends ModuleSpec {
 }
 
 export const GLOBAL_SETTINGS_SECTIONS = {
-  services: { label: "模型服务", description: "服务地址与 API 密钥", group: "模型与 Agent" },
-  models: { label: "模型分配", description: "各类任务默认用哪个模型", group: "模型与 Agent" },
-  catalog: { label: "模型目录", description: "文本模型的价格、上下文与能力", group: "模型与 Agent" },
-  agents: { label: "Agent", description: "运行引擎与 Agent 模板", group: "模型与 Agent" },
-  appearance: { label: "个人偏好", description: "名称、头像、货币与语言", group: "通用" },
-  usage: { label: "用量与花费", description: "调用次数与费用", group: "通用" },
+  services: { label: "模型服务", description: "服务地址与 API 密钥", group: "模型与智能体" },
+  models: { label: "模型分配", description: "各类任务默认用哪个模型", group: "模型与智能体" },
+  catalog: { label: "模型目录", description: "文本模型的价格、上下文与能力", group: "模型与智能体" },
+  agents: { label: "Agent", description: "运行引擎与模板配置", group: "模型与智能体" },
+  appearance: { label: "个人偏好", description: "名称、头像、字体与货币", group: "通用" },
+  usage: { label: "用量与花费", description: "调用次数、趋势与费用", group: "通用" },
+  security: { label: "安全", description: "房主访问口令", group: "通用" },
   data: { label: "数据与维护", description: "检查与清理", group: "通用" },
 } as const satisfies Record<string, SettingsSection>;
 

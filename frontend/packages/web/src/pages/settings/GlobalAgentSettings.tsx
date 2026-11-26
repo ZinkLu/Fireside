@@ -175,7 +175,7 @@ function TemplatesPanel() {
           />
         </div>
         <QueryState q={loops}>{(available) => <MotionReveal key={active.role} variant="fade"><TemplateEditor t={active} loops={available} /></MotionReveal>}</QueryState>
-      </> : <EmptyState icon="spark" title="暂时没有可配置的 Agent 模板" />;
+      </> : <EmptyState tone="quiet" icon="spark" title="此刻没有可调整的智能体模板。" hint="配置好模型服务后，各角色的模板会出现在这里。" />;
     }}</QueryState>
   </div>;
 }

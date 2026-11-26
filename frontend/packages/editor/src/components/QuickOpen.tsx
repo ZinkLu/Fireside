@@ -2,6 +2,7 @@ import { Fragment, useContext, useEffect, useId, useRef, useState, type Keyboard
 import { createPortal } from "react-dom";
 import { Icon, type IconName } from "@fireside/ui";
 import { isTopModalLayer, registerModalLayer, ThemeStyleContext } from "@fireside/ui/primitives";
+import { splitHighlight } from "./quickOpenHighlight";
 import "../styles/quick-open.css";
 
 export interface QuickOpenItem {
@@ -25,6 +26,20 @@ export interface QuickOpenProps {
   label: string;
   placeholder?: string;
   emptyText?: ReactNode;
+}
+
+function Highlighted({ text, query }: { text: string; query: string }) {
+  const spans = splitHighlight(text, query);
+
+  return (
+    <>
+      {spans.map((span, idx) => (
+        span.hit
+          ? <mark key={idx} className="fs-quick-open__match">{span.text}</mark>
+          : <Fragment key={idx}>{span.text}</Fragment>
+      ))}
+    </>
+  );
 }
 
 /** Filter as the user types. Arrow keys select, Enter opens, and Escape closes. */
@@ -125,13 +140,20 @@ function QuickOpenPanel({ onClose, query, onQueryChange, items, onPick, label, p
                 onClick={() => { onPick(item.id); }}
               >
                 {item.icon ? <Icon name={item.icon} size={16} /> : null}
-                <span className="fs-quick-open__label">{item.label}</span>
-                {item.detail ? <span className="fs-quick-open__detail">{item.detail}</span> : null}
+                <span className="fs-quick-open__label"><Highlighted text={item.label} query={query} /></span>
+                {item.detail ? <span className="fs-quick-open__detail"><Highlighted text={item.detail} query={query} /></span> : null}
               </li>
             </Fragment>
             );
           })}
         </ul>
+        <footer className="fs-quick-open__foot" aria-hidden="true">
+          <span><kbd className="fs-kbd">↑</kbd><kbd className="fs-kbd">↓</kbd> 移动</span>
+          <span className="fs-quick-open__sep">·</span>
+          <span><kbd className="fs-kbd">↵</kbd> 打开</span>
+          <span className="fs-quick-open__sep">·</span>
+          <span><kbd className="fs-kbd">Esc</kbd> 关闭</span>
+        </footer>
       </div>
     </div>,
     document.body,

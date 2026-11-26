@@ -11,6 +11,7 @@ import { useAction } from "../shared/api/useAction";
 import { QueryState } from "../shared/ui/QueryState";
 import { SearchField } from "../shared/ui/SearchField";
 import { GLOBAL_SETTINGS_SECTIONS } from "../shared/modules";
+import { providerDisplayName } from "../entities/settings/providerFormat";
 
 const TIER_LABELS: Readonly<Record<ModelSpec["tier"], string>> = { strong: "高能力", standard: "标准", cheap: "经济", local: "本地" };
 
@@ -74,7 +75,7 @@ export function ModelCatalogPanel() {
       return <>
         <div className="toolbar model-catalog-filters">
           <SearchField value={query} onChange={setQuery} label="搜索模型" placeholder="搜索名称或 id" />
-          <Select aria-label="按提供方筛选" value={provider} placeholder="全部提供方" options={modelProviders(all).map((p) => ({ value: p, label: p }))} onChange={setProvider} />
+          <Select aria-label="按提供方筛选" value={provider} placeholder="全部提供方" options={modelProviders(all).map((p) => ({ value: p, label: providerDisplayName(p) }))} onChange={setProvider} />
           <div className="model-catalog-toggles">
             <Toggle checked={onlyAvailable} onChange={setOnlyAvailable} label="只看可用" />
             <Toggle checked={showDeprecated} onChange={setShowDeprecated} label="显示已停用" />
@@ -83,7 +84,7 @@ export function ModelCatalogPanel() {
         <div className="model-catalog-table">
           <Table rows={rows} rowKey={(m) => m.id} empty={all.length ? "没有符合条件的模型。" : "尚未发现可用模型，请先在「模型服务」里配置文本服务。"} columns={[
             { key: "id", header: "模型", render: (m) => <ModelName m={m} /> },
-            { key: "p", header: "提供方", render: (m) => m.provider },
+            { key: "p", header: "提供方", render: (m) => providerDisplayName(m.provider) },
             { key: "limit", header: "上下文 / 输出", render: (m) => `${formatTokenLimit(m.context_window)} / ${formatTokenLimit(m.max_output_tokens)}` },
             { key: "price", header: "价格（每百万词元）", render: (m) => <>{modelPriceLines(m, money).map((line) => <span key={line} className="model-catalog-line">{line}</span>)}{m.info?.price_cache_read !== null && m.info?.price_cache_read !== undefined ? <small className="muted model-catalog-sub">缓存读取 {money(m.info.price_cache_read)}</small> : null}</> },
             { key: "caps", header: "能力", render: (m) => <span className="model-catalog-caps">{modelCapabilityLabels(m).join(" · ") || "—"}</span> },

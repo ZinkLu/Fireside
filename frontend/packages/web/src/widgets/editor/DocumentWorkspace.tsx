@@ -1,6 +1,6 @@
 import type { DocumentDirectoryEntry, EditorDocType, Entity, LibraryEntry, Module, RuleDocumentSchema, TreeNode } from "@fireside/api-client";
 import type { DocumentMention } from "@fireside/editor";
-import { Banner, Button, Dialog, type MenuItem } from "@fireside/ui";
+import { Banner, Button, Dialog, EmptyState, type MenuItem } from "@fireside/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
@@ -31,6 +31,7 @@ type Props = {
   primaryAction?: ReactNode;
   footer?: ReactNode;
   notice?: ReactNode;
+  defaultReadOnly?: boolean;
 } & (
   | { scope: "world" | "rule"; module?: never; onSeat?: never }
   | { scope: "module"; module: Pick<Module, "id" | "sources" | "cast">; onSeat: (id: string, seat: SeatOption) => void }
@@ -49,7 +50,7 @@ const emptyDirectory: DocumentDirectoryEntry[] = [];
 const resourceKey = (entry: {snapshot_id: string; document_id: string}) => entry.snapshot_id + "/" + entry.document_id;
 
 export function DocumentWorkspace({
-  containerId, title, scope, schema, storedTree, menu, primaryAction, footer, notice, module, onSeat,
+  containerId, title, scope, schema, storedTree, menu, primaryAction, footer, notice, defaultReadOnly = false, module, onSeat,
 }: Props) {
   const { label, to: backTo } = catalogs[scope];
   const moduleId = module?.id;
@@ -222,7 +223,7 @@ export function DocumentWorkspace({
       {Boolean(edit.error) && <Banner tone="danger">{errorText(edit.error)}</Banner>}
       {directory.data && directory.isError && <Banner tone="danger">{errorText(directory.error)} <Button onClick={() => { void directory.refetch(); }}>重新加载文件树</Button></Banner>}
       {current && entity.isError && <Banner tone="danger">{errorText(entity.error)} <Button onClick={() => { void entity.refetch(); }}>重新加载文档</Button></Banner>}
-      {current ? <EntityDocEditor key={current.id} entity={current} deleting={edit.isPending} schema={schema}
+      {current ? <EntityDocEditor key={current.id} entity={current} deleting={edit.isPending} schema={schema} defaultReadOnly={defaultReadOnly}
           mentions={mentions} resolveMention={moduleId ? async id => {
             const doc = await resolve(id);
 
@@ -234,7 +235,13 @@ export function DocumentWorkspace({
         : activeId ? <QueryState q={entity} loading="正在打开文档…">{() => null}</QueryState>
         : <div className="ed-empty"><div className="ed-empty-inner">{docs.length
           ? <h2>选择文档开始编辑</h2>
-          : <><h2>还没有文档</h2><Button onClick={() => { void create(null); }}>新建文档</Button></>}</div></div>}
+          : <EmptyState
+              tone="invite"
+              icon="file"
+              title="第一页还空着。"
+              hint="写下一个人物、一处地点，或一段开场。"
+              action={<Button variant="primary" onClick={() => { void create(null); }}>新建文档</Button>}
+            />}</div></div>}
     </WorkspaceShell>
     {dialog === "import" && <MarkdownImportDialog worldId={containerId} onClose={() => { setDialog(null); }} />}
     {dialog === "resources" && sources && <Dialog open title="引用世界资料" onClose={() => { setDialog(null); }}>

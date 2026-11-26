@@ -31,7 +31,7 @@ export function WorldProposalHistory({ target }: { target: ConversationTarget })
         <Field label="提案状态"><Select value={status} onChange={next => { setStatus(next); setSelectedId(""); }} options={[{ value: "pending", label: `待审阅 · ${String(pending.length)}` }, { value: "resolved", label: `已处理 · ${String(resolved.length)}` }]} /></Field>
         {selected ? <Field label="选择提案"><Select value={selected.id} onChange={setSelectedId} options={visible.map(proposal => ({ value: proposal.id, label: proposalLabel(proposal) }))} /></Field> : null}
       </div>
-      {selected ? <ProposalReview key={selected.id} proposal={selected} compact /> : <p className="authoring-hint">{status === "pending" ? "暂无待审阅提案。" : "暂无已处理提案。"}</p>}
+      {selected ? <ProposalReview key={selected.id} proposal={selected} compact /> : <p className="authoring-hint">{status === "pending" ? "此刻没有待审阅的改动提案。" : "还没有审阅过的历史提案。"}</p>}
     </div>;
   }}</QueryState>;
 }

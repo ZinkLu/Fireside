@@ -1,6 +1,6 @@
 import { RuleSchemaEditor } from "../widgets/editor/RuleSchemaEditor";
 import type { RuleAiTestOut, RuleCalcOut, RuleSystem } from "@fireside/api-client";
-import { Banner, Button, Dialog, Field, Select, TextArea, TextInput } from "@fireside/ui";
+import { Banner, Button, Dialog, Disclosure, Field, Select, TextArea, TextInput } from "@fireside/ui";
 import { useState } from "react";
 import { useParams } from "react-router";
 import { useRule } from "../entities/rules/api";
@@ -59,12 +59,56 @@ function Sandbox({rule, close}: {rule: RuleSystem; close: () => void}) {
     return response.error || JSON.stringify(response.result, null, 2);
   }, {onSuccess: setOutput, onError: () => true});
 
-  return <Dialog open title="规则试跑" onClose={close} footer={<Button disabled={!doc || !(mode === "calculate" ? code.trim() : question.trim())} loading={run.isPending} onClick={() => { run.mutate(); }}>试跑</Button>}>
+  const attrEntries = doc ? Object.entries(doc.attributes) : [];
+  const docNameLiteral = sample ? sample.name.replaceAll("\\", "\\\\").replaceAll("'", "\\'") : "角色名";
+  const docExpr = `docs['${docNameLiteral}']`;
+
+  const formulaPresets = [
+    { label: "属性调整值", code: `(${docExpr}.get('str', 10) - 10) // 2` },
+    { label: "生命扣减", code: `${docExpr}.get('hp', 10) - 4` },
+    { label: "难度比较", code: `15 >= ${docExpr}.get('ac', 12)` },
+    { label: "查看全部属性", code: `list(${docExpr}.keys())` },
+  ];
+
+  return <Dialog open title="规则试跑" onClose={close} footer={<Button variant="primary" disabled={!doc || !(mode === "calculate" ? code.trim() : question.trim())} loading={run.isPending} onClick={() => { run.mutate(); }}>试跑</Button>}>
     <Field label="样本来源"><Select value={container} options={sources} onChange={setContainer} /></Field>
     <Field label="样本文档"><Select value={sample?.id ?? ""} options={(documents.data ?? []).map(d => ({value:d.id, label:d.name}))} onChange={setSelected} /></Field>
-    {doc && <pre>{JSON.stringify(doc.attributes, null, 2)}</pre>}
+    {doc ? (
+      <Disclosure
+        key={doc.id}
+        className="rule-sandbox-attrs"
+        label={attrEntries.length > 0 ? `样本文档属性（${String(attrEntries.length)} 项）` : "样本文档属性"}
+        defaultOpen={attrEntries.length > 1}
+      >
+        {attrEntries.length > 0 ? (
+          <pre>{JSON.stringify(doc.attributes, null, 2)}</pre>
+        ) : (
+          <p className="muted">这篇样本文档没有附带结构化属性。</p>
+        )}
+      </Disclosure>
+    ) : null}
     <Field label="试跑方式"><Select value={mode} onChange={setMode} options={[{value:"calculate",label:"计算器"},{value:"ai-test",label:"询问 AI"}]} /></Field>
-    {mode === "calculate" ? <Field label="算式"><TextArea rows={5} value={code} onChange={setCode} /></Field> : <Field label="规则问题"><TextArea rows={4} value={question} onChange={setQuestion} /></Field>}
+    {mode === "calculate" ? (
+      <>
+        <Field label="算式" hint="可用 docs['文档名']['属性'] 读取数值，或点下方快捷模板填入。">
+          <TextArea
+            rows={5}
+            value={code}
+            onChange={setCode}
+            placeholder={`例如：${docExpr}.get('hp', 10) - 4 或 (${docExpr}.get('str', 10) - 10) // 2`}
+          />
+        </Field>
+        <div className="rule-sandbox-presets" role="group" aria-label="常用检定快捷模板">
+          {formulaPresets.map((preset) => (
+            <Button key={preset.label} type="button" size="sm" variant="ghost" className="rule-sandbox-preset" onClick={() => { setCode(preset.code); }}>
+              {preset.label}
+            </Button>
+          ))}
+        </div>
+      </>
+    ) : (
+      <Field label="规则问题"><TextArea rows={4} value={question} onChange={setQuestion} placeholder="例如：在劣势下进行力量豁免该如何结算？" /></Field>
+    )}
     {Boolean(run.error) && <Banner tone="danger">{errorText(run.error)}</Banner>}
     {output && <pre aria-label="试跑结果">{output}</pre>}
   </Dialog>;
@@ -76,6 +120,7 @@ function RuleWorkspace({rule}: {rule: RuleSystem}) {
 
   return <QueryState q={world}>{container => <>
     <DocumentWorkspace containerId={container.id} storedTree={container.file_tree} schema={container.rule_schema} title={rule.title}
+      defaultReadOnly={container.origin?.kind === "sample" || Boolean(container.license_note)}
       scope="rule" menu={[{key:"schema",label:"编辑文档类型…",onSelect:() => { setDialog("schema"); }}]}
       primaryAction={<Button size="sm" onClick={() => { setDialog("sandbox"); }}>规则试跑</Button>} />
     {dialog === "schema" && <SchemaDialog rule={rule} close={() => { setDialog(null); }} />}

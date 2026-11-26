@@ -686,3 +686,36 @@
   max-height: 70vh;
   overflow: auto;
 }
+
+/* Rule sandbox attributes disclosure and preset formula chips */
+.rule-sandbox-attrs {
+  margin-bottom: var(--space-4);
+}
+.rule-sandbox-attrs pre {
+  margin: var(--space-1) 0 0;
+  max-height: 220px;
+}
+.rule-sandbox-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.rule-sandbox-preset.fs-btn {
+  height: 26px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-full);
+  background: var(--bg-raised);
+  color: var(--text-2);
+  font: var(--type-caption);
+}
+.rule-sandbox-preset.fs-btn:hover:not(:disabled) {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.ed-read-toggle.fs-btn[aria-pressed="true"] {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}

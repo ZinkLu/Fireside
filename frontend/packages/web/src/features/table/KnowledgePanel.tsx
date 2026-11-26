@@ -1,6 +1,6 @@
 import type { GameDetail } from "@fireside/api-client";
 import { knowledgeSourceLabels } from "@fireside/domain";
-import { Icon, PanelSection, Tag } from "@fireside/ui";
+import { EmptyState, Icon, PanelSection, Tag } from "@fireside/ui";
 import { createElement, type ReactNode } from "react";
 import { useGameKnowledge } from "../../entities/play";
 import { QueryState } from "../../shared/ui/QueryState";
@@ -53,7 +53,16 @@ export function KnowledgePanel({ game, seatId, seen }: { game: GameDetail; seatI
   return (
     <QueryState q={book}>
       {({ entries }) => {
-        if (!entries.length) return <p className="table-empty-hint">尚无已知线索。</p>;
+        if (!entries.length) {
+          return (
+            <EmptyState
+              tone="quiet"
+              icon="book"
+              title="还没有人递给你线索。"
+              hint="GM 透露、搜查所得、他人告知都会出现在这里。"
+            />
+          );
+        }
 
         return (
           <div className="table-panel-stack">

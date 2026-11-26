@@ -1,5 +1,5 @@
 import type { GameDetail, GameEvent, SeatDetail } from "@fireside/api-client";
-import { Banner, Button, Icon, Select, TextArea } from "@fireside/ui";
+import { Banner, Button, EmptyState, Icon, Select, TextArea } from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useGamePrivate } from "../../entities/play";
@@ -10,7 +10,16 @@ import { errorText } from "../../shared/i18n/errors";
 import { QueryState } from "../../shared/ui/QueryState";
 
 function Thread({ messages, mine }: { messages: readonly GameEvent[]; mine: (event: GameEvent) => boolean }) {
-  if (!messages.length) return <p className="table-empty-hint">暂无私信</p>;
+  if (!messages.length) {
+    return (
+      <EmptyState
+        tone="quiet"
+        icon="mail"
+        title="还没有悄悄话。"
+        hint="私下递给 GM 的消息，或者 GM 悄悄告诉你的事会留在这里。"
+      />
+    );
+  }
 
   return (
     <ul className="fs-whisper__list">

@@ -10,7 +10,7 @@ Fireside 是本地运行的跑团工具。作者准备规则、世界和模组�
 FIRESIDE_MODEL=test scripts/dev.sh
 ```
 
-打开终端显示的前端地址，在「跑团」安装示例并安排座位。真实试玩可在设置中配置模型服务，也可用 `FIRESIDE_MODEL=提供方:模型` 强制指定整桌模型。未设置覆盖时，各 AI 座位可独立选择模型。默认工作区为 `~/.fireside`，开发时可将 `FIRESIDE_HOME` 指向已创建的独立目录。密钥放在环境变量或本机权限为 0600 的 `secrets.yaml`。
+打开终端显示的前端地址，在「炉边」安装示例模组并安排座位。真实试玩可在设置中配置模型服务，也可用 `FIRESIDE_MODEL=提供方:模型` 强制指定整桌模型。未设置覆盖时，各 AI 座位可独立选择模型。默认工作区为 `~/.fireside`，开发时可将 `FIRESIDE_HOME` 指向已创建的独立目录。密钥放在环境变量或本机权限为 0600 的 `secrets.yaml`。
 
 ## 内容与创作
 
@@ -55,6 +55,22 @@ fireside --home /path/to/workspace doctor
 ```
 
 [运行状态机与工具](backend/libs/fireside-play/src/fireside_play/) · [模型网关](backend/libs/fireside-llm/src/fireside_llm/) · [前端牌桌](frontend/packages/web/src/features/table/)
+
+## 界面术语
+
+前端展示层统一使用以下术语，避免混用旧称或工程内部名词（后端键名与 API 契约保持不变，例如 `Sample`）：
+
+| 概念 | 前端统一用词 | 停用旧词 |
+|---|---|---|
+| 主入口与对局主页 | 炉边 | 大厅、我的牌桌、我的局、书房 |
+| 创作工作区 | 工坊（含模组、世界、规则） | 剧本、Wiki |
+| 主持方式 | AI 主持 / 真人主持 | AI 当 GM / 人当 GM、主持人 |
+| 随包内置模组 | 示例模组 | 随包样例、随包示例、内置样例 |
+| 牌桌与座位 | 牌桌、一局、座位、GM、玩家、NPC | 舞台、牌局、席位、演员 |
+| 玩家面板 | 我所知、自由笔记本、场外讨论、私信 | 主持笔记（玩家侧） |
+| 空态措辞 | 叙事化引导语 + 单一主操作 | 暂无 X、还没有 + 数据名词 |
+
+界面词表与回归扫描由 [glossary.json](frontend/packages/web/src/shared/i18n/glossary.json) 和 [glossaryScan.test.mjs](frontend/packages/web/src/glossaryScan.test.mjs) 维护。
 
 ## 开发约定与检查
 

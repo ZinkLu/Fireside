@@ -307,7 +307,7 @@ export function WorkspaceShell({
               if (nextName?.trim()) onRenameNode(id, nextName.trim());
             }}
             actions={rowActions}
-            emptyText="还没有文档"
+            emptyText="目录还是空的"
           />
         </div>
 

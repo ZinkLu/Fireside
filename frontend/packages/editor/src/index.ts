@@ -20,3 +20,7 @@ export { FileTree, type FileTreeDrop, type FileTreeNode, type FileTreeProps } fr
 export { PropertyList, PropertyRow, type PropertyListProps, type PropertyRowProps } from "./components/PropertyList";
 
 export { QuickOpen, type QuickOpenItem, type QuickOpenProps } from "./components/QuickOpen";
+
+export { splitHighlight, type HighlightSpan } from "./components/quickOpenHighlight";
+
+export { detectProseMeasure, isDuplicateLeadingH1, normalizeHeadingTitle, type ProseMeasure } from "./components/readingMode";

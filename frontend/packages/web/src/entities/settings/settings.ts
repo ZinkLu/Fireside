@@ -65,7 +65,7 @@ export function useModels() {
 export function useGlobalUsage(period = "month") {
   const c = useClient();
 
-  return useQuery({ queryKey: qk.usageGlobal(period), queryFn: () => c.GET<UsageAggregate>("/usage", { query: { period } }) });
+  return useQuery({ queryKey: qk.usageGlobal(period), queryFn: () => c.GET<UsageAggregate>("/usage", { query: { period, limit: 500 } }) });
 }
 
 export function useDoctor(enabled: boolean) {

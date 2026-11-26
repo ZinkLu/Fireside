@@ -18,7 +18,7 @@ export function ResourceDocument({base, entry}: {base: string; entry: {snapshot_
     {doc.aliases.length > 0 && <small>{doc.aliases.join(" · ")}</small>}
     {doc.summary && <p>{doc.summary}</p>}
     {Object.entries(doc.attributes ?? {}).map(([key, value]) => <div key={key}>{documentLabel(key)} {isString(value) ? value : JSON.stringify(value)}</div>)}
-    <DocumentEditor readOnly label="资料正文" value={doc.body_markdown} onChange={() => undefined} />
+    <DocumentEditor readOnly documentTitle={doc.name} label="资料正文" value={doc.body_markdown} onChange={() => undefined} />
   </>}</QueryState>;
 }
 

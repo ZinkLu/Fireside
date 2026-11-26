@@ -131,12 +131,12 @@ export function OpeningPoster({ library }: { library: Library }) {
   if (!name) {
     return (
       <EmptyState
+        tone="invite"
         icon="flame"
-        title="还没有开过局"
-        actions={<Link className="fs-btn fs-btn--primary" to={APP_MODULES.modules.to}>去准备模组</Link>}
-      >
-        先在工坊里整理一份模组，或导入随包示例，就可以邀请朋友与 AI 同桌跑团。
-      </EmptyState>
+        title="炉火正待点燃。"
+        hint="先在工坊里整理一部模组，或装入示例模组，就能邀人同桌开局。"
+        action={<Link className="fs-btn fs-btn--primary" to={APP_MODULES.modules.to}>去准备模组</Link>}
+      />
     );
   }
 
@@ -161,7 +161,7 @@ export function OpeningPoster({ library }: { library: Library }) {
     <ThemeScope theme={theme}>
       <MotionReveal variant="dramatic">
         <LobbyHero
-          status={readyModule ? "准备就绪" : "随包示例"}
+          status={readyModule ? "准备就绪" : "示例模组"}
           eyebrow={parts.series || undefined}
           title={parts.name}
           subtitle="挑选角色，与 AI 或朋友一起开团"

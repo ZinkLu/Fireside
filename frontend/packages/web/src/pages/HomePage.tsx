@@ -1,7 +1,9 @@
 import type { GameSummary } from "@fireside/api-client";
 import { Banner, Button, Dialog, EmptyState, GameList, Menu, ModuleGrid, PageHeader, SearchField, SectionHeader, SurfaceTray } from "@fireside/ui";
 import { useState } from "react";
+import { Link } from "react-router";
 import { usePlayLibrary } from "../entities/play";
+import { ModelSetupCallout } from "../features/ModelSetupCallout";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
@@ -78,6 +80,8 @@ export function HomePage() {
                 <OpeningPoster library={data} />
               )}
 
+              <ModelSetupCallout />
+
               {others.length > 0 ? (
                 <section className="home-section" aria-label="其他对局">
                   <SectionHeader title="其他对局" meta={`${String(others.length)} 局`} />
@@ -117,14 +121,20 @@ export function HomePage() {
                   </ModuleGrid>
                 ) : query ? (
                   <EmptyState
+                    tone="quiet"
                     icon="search"
-                    title="没有匹配的冒险"
-                    actions={<Button onClick={() => { setSearch(""); }}>清空搜索</Button>}
-                  >
-                    换个关键词试试，或清空搜索查看全部冒险。
-                  </EmptyState>
+                    title="找不到相符的冒险。"
+                    hint="换个关键词试试，或清空搜索查看全部冒险。"
+                    action={<Button onClick={() => { setSearch(""); }}>清空搜索</Button>}
+                  />
                 ) : (
-                  <p className="muted">还没有可开局的冒险，去工坊新建或导入一部模组吧。</p>
+                  <EmptyState
+                    tone="invite"
+                    icon="module"
+                    title="书架上还是空的。"
+                    hint="去工坊写一部模组，或导入现成的模组包，就能从这里开局。"
+                    action={<Link className="fs-btn fs-btn--primary" to={APP_MODULES.modules.to}>前往工坊</Link>}
+                  />
                 )}
               </section>
             </>

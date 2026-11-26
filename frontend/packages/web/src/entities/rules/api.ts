@@ -37,6 +37,6 @@ export function ruleOptions(rules: readonly RuleSystem[] | undefined, current = 
   const options = [{ value: "", label: "不绑规则" }, ...(rules ?? []).map((item) => ({ value: item.system, label: item.title }))];
 
   return current && !options.some((item) => item.value === current)
-    ? [...options, { value: current, label: `${current}（还没有规则资料）` }]
+    ? [...options, { value: current, label: `${current}（尚未导入规则资料）` }]
     : options;
 }

@@ -13,7 +13,7 @@ function HearthNavigation({ showAssistant }: { showAssistant: boolean }) {
   const craft = module === "worlds" || module === "modules" || module === "rules";
 
   return <nav className="fs-nav" aria-label="主导航">
-    <Link to={APP_MODULES.home.to} className="fs-nav__brand" aria-label="Fireside 大厅"><Icon name="flame" size={27} /><b>Fireside</b></Link>
+    <Link to={APP_MODULES.home.to} className="fs-nav__brand" aria-label={`Fireside ${APP_MODULES.home.label}`}><Icon name="flame" size={27} /><b>Fireside</b></Link>
     <Link className="fs-nav__item" to={APP_MODULES.home.to} aria-current={module === "home" ? "page" : undefined}><Icon name={APP_MODULES.home.icon} size={17} weight={module === "home" ? "fill" : "regular"} /><span>{APP_MODULES.home.label}</span></Link>
     <Link className="fs-nav__item" to={APP_MODULES.modules.to} aria-current={craft ? "page" : undefined}><Icon name="module" size={17} weight={craft ? "fill" : "regular"} /><span>工坊</span></Link>
     <span className="fs-nav__spacer" />{showAssistant ? <AgentOrb /> : null}

@@ -325,17 +325,18 @@ export function ComponentsView() {
           <MotionCard interactive={false} className="wb-comp-card">
             <h3>空状态（EmptyState）</h3>
             <EmptyState
+              tone="invite"
               icon="book"
-              title="还没有收藏的模组"
-              actions={
-                <>
-                  <Button variant="primary" size="sm">逛模组馆</Button>
-                  <Button size="sm">创建世界</Button>
-                </>
-              }
-            >
-              从内置样例开一局，或者在创作工坊写下你的第一个世界设定。
-            </EmptyState>
+              title="书架上还空着。"
+              hint="从示例模组开一局，或者在工坊写下你的第一个世界。"
+              action={<Button variant="primary" size="sm">前往工坊</Button>}
+            />
+            <EmptyState
+              tone="quiet"
+              icon="mail"
+              title="还没有悄悄话。"
+              hint="只有你与 GM 能看到这里的消息。"
+            />
           </MotionCard>
         </div>
       </section>
@@ -696,16 +697,16 @@ export function ComponentsView() {
         </div>
       </section>
 
-      {/* 08 · 游戏大厅与跑团界面组件 */}
+      {/* 08 · 炉边与跑团界面组件 */}
       <section className="wb-spec-section">
         <header className="wb-spec-head">
-          <h2>游戏大厅与跑团座位组件</h2>
+          <h2>炉边与跑团座位组件</h2>
           <small>PageHeader · LobbyHero · GameRow · ModuleCard · Avatar · SeatCard · PanelSection</small>
         </header>
 
         <MotionCard interactive={false} className="wb-comp-card">
           <PageHeader
-            title="大厅"
+            title="炉边"
             meta="2 局进行中"
           />
           <LobbyHero
@@ -789,7 +790,7 @@ export function ComponentsView() {
         <MotionCard interactive={false} className="wb-comp-card">
           <SectionHeader title="选角开局组件" meta="CharacterSelect · CharacterSpotlight · LaunchBar" level={3} />
           <CharacterSelectHeader
-            back={<Button size="sm" variant="ghost"><Icon name="back" size={14} />大厅</Button>}
+            back={<Button size="sm" variant="ghost"><Icon name="back" size={14} />炉边</Button>}
             title="春风亭·雪夜刀"
             actions={
               <Button size="sm" variant="ghost"><Icon name="book" size={14} />故事背景</Button>

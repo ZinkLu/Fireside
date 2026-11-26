@@ -2,7 +2,7 @@
 .settings-nav { display: flex; flex-direction: column; align-items: stretch; min-width: 0; }
 .settings-nav-caption { display: none; }
 .settings-nav-items { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.settings-nav-group { padding: var(--space-4) var(--space-3) var(--space-1); color: var(--text-3); font: 700 11px/16px var(--font-sans); letter-spacing: .08em; text-transform: uppercase; }
+.settings-nav-group { padding: var(--space-4) var(--space-3) var(--space-1); color: var(--text-3); font: 700 11px/16px var(--font-sans); letter-spacing: 0; text-transform: none; }
 .settings-nav-group:first-child { padding-top: 0; }
 .settings-nav .settings-nav-items > .fs-btn {
   position: relative;

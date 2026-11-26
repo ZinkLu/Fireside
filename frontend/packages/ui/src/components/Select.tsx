@@ -91,7 +91,7 @@ export function Select<V extends string>({ value, options, onChange, placeholder
     <div ref={popoverRef} id={listId} popover="manual" role="listbox" className="fs-menu" aria-label={rest["aria-label"] ?? "选项"} onToggle={onToggle} onPointerDown={(event) => { event.preventDefault(); }}>
       {items.length ? items.map((option, index) => <div key={option.value} id={`${listId}-${String(index)}`} role="option" aria-selected={option.value === value} aria-disabled={option.disabled === true ? true : undefined} data-choice-index={index} data-value={option.value} data-active={index === active || undefined} className={`fs-menu__item${index === active ? " is-active" : ""}`} onPointerMove={() => { if (!option.disabled) setActive(index); }} onClick={(event) => { event.preventDefault(); commit(index); }}>
         <span>{option.label}</span><span className="fs-menu__check" aria-hidden="true"><Icon name="check" size={15} weight="fill" /></span>
-      </div>) : <p className="fs-menu__empty">暂无可选项</p>}
+      </div>) : <p className="fs-menu__empty">没有可选内容</p>}
     </div>
   </span>;
 }
