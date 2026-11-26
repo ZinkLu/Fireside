@@ -111,6 +111,14 @@ export {
 
 export { GameList, GameRow, ModuleCard, ModuleGrid, type GameRowProps, type ModuleCardProps } from "./components/LobbyCards";
 
+export { ProceduralCover, type ProceduralCoverProps, type ProceduralCoverVariant } from "./components/ProceduralCover";
+
+export { ProceduralSeal, type ProceduralSealProps } from "./components/ProceduralSeal";
+
+export { ProceduralTexture } from "./components/ProceduralTexture";
+
+export { proceduralCoverVariables, sealInitial, type ProceduralCoverStyle } from "./components/proceduralCover";
+
 export { SeatCard, SeatList, type SeatCardProps } from "./components/SeatCard";
 
 export {

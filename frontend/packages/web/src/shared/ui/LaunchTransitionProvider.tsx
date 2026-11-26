@@ -22,7 +22,7 @@ function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** Persists a pure-CSS concentric circular curtain wipe across route changes from Lobby to Table. */
+/** Persists a pure-CSS concentric curtain and fire ring across route changes from Lobby to Table. */
 export function LaunchTransitionProvider({ children }: { children: ReactNode }) {
   const [transition, setTransition] = useState<ActiveTransition | null>(null);
 
@@ -133,7 +133,7 @@ export function LaunchTransitionProvider({ children }: { children: ReactNode }) 
   const backdrop = revealing ? (
     transition.theme ? (
       <ThemeScope theme={transition.theme}>
-        <div className="fs-launch-backdrop" aria-hidden="true" />
+        <div className="fs-launch-backdrop" style={revealStyle} aria-hidden="true" />
       </ThemeScope>
     ) : (
       <div className="fs-launch-backdrop" aria-hidden="true" />

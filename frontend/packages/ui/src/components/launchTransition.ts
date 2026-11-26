@@ -25,9 +25,9 @@ export interface LaunchTransitionStyle extends CSSProperties {
 
 /** Single source of truth for the concentric two-circle scene transition timings (in ms). */
 export const LAUNCH_TRANSITION_TIMING = {
-  expandMs: 480,
-  settleMs: 160,
-  revealMs: 560,
+  expandMs: 360,
+  settleMs: 100,
+  revealMs: 420,
 } as const;
 
 /** Compute concentric circle geometry and synchronized CSS duration variables for a transition origin. */

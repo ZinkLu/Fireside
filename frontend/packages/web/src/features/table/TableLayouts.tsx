@@ -9,6 +9,8 @@ import { APP_MODULES } from "../../shared/modules";
 import { Icon } from "../../shared/ui/Icon";
 import { QueryState } from "../../shared/ui/QueryState";
 import { CastList } from "./CastList";
+import { GmWaiting } from "./GmWaiting";
+import { SceneTimeWidget } from "./SceneTimeWidget";
 import { asideIcon, asideLabel, isPanelKey, PANEL_LABELS, type AsideKey, type PanelKey } from "./panels";
 import { PanelBody } from "./panelBody";
 import { DraftLine, EventLine,  } from "./StoryFeed";
@@ -85,7 +87,7 @@ function FeedLines({ ctx, events, scroller }: { ctx: TableCtx; events: GameEvent
       return <EventLine key={event.id} event={event} liveCheck={event.kind === "roll" && event.seq > opened && event.seq === events.at(-1)?.seq} previous={events[index - 1]} seats={game.seats} mine={game.my_seat_id} from={fresh ? shown[event.author_seat_id ?? ""] ?? 0 : undefined} />;
     })}
     {drafts.map((draft) => <DraftLine key={`${draft.seat_id}:${draft.field}`} draft={draft} seats={game.seats} onProgress={(next) => { setShown((previous) => previous[draft.seat_id] === next ? previous : { ...previous, [draft.seat_id]: next }); }} />)}
-    {thinking && !drafts.some((draft) => draft.seat_id === thinking) ? <p className="fs-thinking fs-thinking--line" role="status">{seatNameOf(game.seats, thinking)}正在想<span className="fs-thinking__dots" aria-hidden="true"><i /><i /><i /></span></p> : null}
+    {thinking && !drafts.some((draft) => draft.seat_id === thinking) ? <GmWaiting name={seatNameOf(game.seats, thinking)} gm={game.seats.find((seat) => seat.id === thinking)?.role === "gm"} /> : null}
   </>;
 }
 
@@ -102,8 +104,8 @@ function SceneInfo({ ctx }: { ctx: TableCtx }) {
       <div className="fs-scene">
         <p className="fs-scene__eyebrow">{statusText(game)}</p>
         <h2 className="fs-scene__title">{game.scene_title}</h2>
-        {game.scene_time ? <p className="fs-scene__meta">{game.scene_time}</p> : null}
       </div>
+      {game.scene_time ? <SceneTimeWidget time={game.scene_time} /> : null}
       <PanelSection title="在场" meta={visibleSeats.length}>
         <CastList game={game} thinking={ctx.thinking} />
       </PanelSection>

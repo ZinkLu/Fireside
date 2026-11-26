@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
+import { ProceduralCover } from "./ProceduralCover";
 
 interface StaggerStyle extends CSSProperties {
   "--fs-stagger-i": number;
@@ -84,6 +85,10 @@ export interface ModuleCardProps {
   /** Optional warning or status tag in the header. */
   badge?: ReactNode;
   title: ReactNode;
+  /** Plain title used by the procedural cover when the displayed title is a React node. */
+  coverTitle: string;
+  /** Stable module or sample identifier for deterministic cover variation. */
+  coverSeed?: string;
   description?: ReactNode;
   /** Muted secondary note (for example license notice or requirements). */
   note?: ReactNode;
@@ -94,11 +99,13 @@ export interface ModuleCardProps {
   className?: string;
 }
 
-/** Unified adventure card with a subtle theme-tinted crest instead of an empty cover box. */
+/** Unified adventure card with a theme-derived procedural cover. */
 export function ModuleCard({
   kicker,
   badge,
   title,
+  coverTitle,
+  coverSeed,
   description,
   note,
   footerMeta,
@@ -107,7 +114,11 @@ export function ModuleCard({
 }: ModuleCardProps) {
   return (
     <article className={className ? `fs-module-card ${className}` : "fs-module-card"}>
-      <div className="fs-module-card__crest" aria-hidden="true" />
+      <ProceduralCover
+        className="fs-module-card__cover"
+        title={coverTitle}
+        seed={coverSeed}
+      />
       <div className="fs-module-card__body">
         {kicker || badge ? (
           <div className="fs-module-card__kicker">
