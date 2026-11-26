@@ -9,6 +9,7 @@ import { DocumentMarkdown, documentExtensions, documentFromMarkdown, shouldParse
 import { applySuggestion, suggestionAt, suggestionChoices, type DocumentMention, type SuggestionChoice, type Suggestion } from "./documentSuggestions";
 import { DocumentFormatBar, type DocumentFormatBarHandle } from "./DocumentFormatBar";
 import { DocumentSuggestionMenu } from "./DocumentSuggestionMenu";
+import { duplicateDocumentTitle, refreshDocumentTitle } from "./duplicateDocumentTitle";
 import { LoroCollaboration, loroToDocumentNode, type DocumentCollaboration } from "./loroExtension";
 import { detectProseMeasure, isDuplicateLeadingH1, type ProseMeasure } from "./readingMode";
 import { SelectionBubble, type SelectionTools } from "./SelectionBubble";
@@ -97,14 +98,14 @@ export function DocumentEditor({
   const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
   const [active, setActive] = useState(0);
   const formatBar = useRef<DocumentFormatBarHandle>(null);
-  const latest = useRef({ value, onChange, collaboration, mentions, onMentionClick, onWikiLinkClick, resolveMention });
+  const latest = useRef({ value, onChange, collaboration, documentTitle, mentions, onMentionClick, onWikiLinkClick, resolveMention });
   const latestValue = useRef(value);
   const latestDocument = useRef(JSON.stringify(initialDocument));
   const dismissed = useRef("");
   const activeRef = useRef(0);
   useEffect(() => {
-    latest.current = { value, onChange, collaboration, mentions, onMentionClick, onWikiLinkClick, resolveMention };
-  }, [value, onChange, collaboration, mentions, onMentionClick, onWikiLinkClick, resolveMention]);
+    latest.current = { value, onChange, collaboration, documentTitle, mentions, onMentionClick, onWikiLinkClick, resolveMention };
+  }, [value, onChange, collaboration, documentTitle, mentions, onMentionClick, onWikiLinkClick, resolveMention]);
 
   const editorInstance = useRef<Editor | null>(null);
 
@@ -154,6 +155,7 @@ export function DocumentEditor({
       ...documentExtensions({ history: !collaboration }),
       DocumentMarkdown,
       Placeholder.configure({ placeholder }),
+      duplicateDocumentTitle(),
     ];
 
     if (collaboration) base.push(LoroCollaboration.configure(collaboration));
@@ -450,6 +452,11 @@ export function DocumentEditor({
   }, [editor, documentTitle, readOnly, value]);
 
   const { foldLeadingH1, measure } = readingPresentation;
+
+  useLayoutEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    refreshDocumentTitle(editor, foldLeadingH1);
+  }, [editor, foldLeadingH1]);
 
   return <div
     data-measure={measure}

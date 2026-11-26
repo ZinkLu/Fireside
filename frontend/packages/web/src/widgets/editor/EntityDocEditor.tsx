@@ -4,7 +4,7 @@ import { exportEntryMarkdown, seatInitial, type JsonValue } from "@fireside/doma
 import { DocumentEditor, loroToMarkdown, type DocumentMention, type ResolvedDocumentMention } from "@fireside/editor";
 import { Banner, Button, Dialog, Icon, Menu, TextInput } from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { findDocTypeSchema, formatAttrValue, toIconName, type SeatOption } from "../../entities/wiki/editorTypes";
 import { useAuthoring } from "../../features/authoring/context";
 import { useClient } from "../../shared/api/client";
@@ -102,24 +102,6 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
   const attrCount = Object.keys(fields.attributes).filter(key => !(isRule && key === "core")).length;
   const isCore = fields.attributes.core === true;
   const disabled = deleting;
-  const bodyRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const body = bodyRef.current;
-
-    if (!body) return;
-
-    const hideDuplicateTitle = () => {
-      const heading = body.querySelector<HTMLElement>(".fs-document-content > h1:first-child");
-
-      if (heading) heading.hidden = heading.textContent.trim() === fields.name.trim();
-    };
-
-    hideDuplicateTitle();
-    const observer = new MutationObserver(hideDuplicateTitle);
-    observer.observe(body, { childList: true, subtree: true, characterData: true });
-
-    return () => { observer.disconnect(); };
-  }, [fields.name]);
 
   const commitAliases = (next: readonly string[]) => {
     editor.change({ aliases: next.join(", ") });
@@ -371,7 +353,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
       </div>
     ) : null}
 
-    <div ref={bodyRef}>
+    <div>
       {sync.ready && <DocumentEditor key={entity.id} className="ed-body" label="正文" documentTitle={fields.name} readOnly={readingMode} onMount={onEditorMount}
         collaboration={{ doc: sync.doc, undoManager: sync.undoManager }} disabled={deleting}
         mentions={mentions.filter(m => m.id !== entity.id)} onMentionClick={onOpenDoc} resolveMention={resolveMention}
