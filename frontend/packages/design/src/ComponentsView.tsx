@@ -697,16 +697,16 @@ export function ComponentsView() {
         </div>
       </section>
 
-      {/* 08 · 炉边与跑团界面组件 */}
+      {/* 08 · 大厅与跑团界面组件 */}
       <section className="wb-spec-section">
         <header className="wb-spec-head">
-          <h2>炉边与跑团座位组件</h2>
+          <h2>大厅与跑团座位组件</h2>
           <small>PageHeader · LobbyHero · GameRow · ModuleCard · Avatar · SeatCard · PanelSection</small>
         </header>
 
         <MotionCard interactive={false} className="wb-comp-card">
           <PageHeader
-            title="炉边"
+            title="大厅"
             meta="2 局进行中"
           />
           <LobbyHero
@@ -792,7 +792,7 @@ export function ComponentsView() {
         <MotionCard interactive={false} className="wb-comp-card">
           <SectionHeader title="选角开局组件" meta="CharacterSelect · CharacterSpotlight · LaunchBar" level={3} />
           <CharacterSelectHeader
-            back={<Button size="sm" variant="ghost"><Icon name="back" size={14} />炉边</Button>}
+            back={<Button size="sm" variant="ghost"><Icon name="back" size={14} />返回大厅</Button>}
             title="春风亭·雪夜刀"
             actions={
               <Button size="sm" variant="ghost"><Icon name="book" size={14} />故事背景</Button>

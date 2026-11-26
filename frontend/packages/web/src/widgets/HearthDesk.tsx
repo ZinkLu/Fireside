@@ -1,14 +1,12 @@
-import type { GameSummary, Library, ModuleCard } from "@fireside/api-client";
+import type { GameSummary, ModuleCard } from "@fireside/api-client";
 import { formatWhen, speakerOf } from "@fireside/domain";
-import { EmptyState, HeroBlock, HeroCallout, HeroCastItem, HeroCastList, HeroChecklist, Icon, LobbyHero, MotionReveal, ThemeScope } from "@fireside/ui";
+import { HeroBlock, HeroCallout, HeroCastItem, HeroCastList, HeroChecklist, Icon, LobbyHero, MotionReveal, ThemeScope } from "@fireside/ui";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useGame, useGameEvents } from "../entities/play";
-import { SampleAction } from "../features/installSample";
 import { SeatAvatar } from "../features/table/CastList";
 import { seatColorOf } from "../features/table/seatColor";
 import { gameViewKey } from "../shared/api/qk";
-import { APP_MODULES } from "../shared/modules";
 import { useModuleTheme } from "../shared/moduleTheme";
 import { readingSpans } from "../shared/ui/readingMarkdown";
 
@@ -117,58 +115,6 @@ export function CurrentGame({ summary, module, menu }: { summary: GameSummary; m
             </Link>
           }
           aside={aside}
-        />
-      </MotionReveal>
-    </ThemeScope>
-  );
-}
-
-export function OpeningPoster({ library }: { library: Library }) {
-  const readyModule = library.modules.find((item) => item.latest_version && !item.missing.length) ?? library.modules.at(0);
-  const sample = library.samples.at(0);
-  const name = readyModule?.title ?? sample?.title;
-  const { theme } = useModuleTheme([readyModule?.id, sample?.name]);
-
-  if (!name) {
-    return (
-      <EmptyState
-        tone="invite"
-        icon="flame"
-        title="炉火正待点燃。"
-        hint="先在工坊里整理一部模组，或装入示例模组，就能邀人同桌开局。"
-        action={<Link className="fs-btn fs-btn--primary" to={APP_MODULES.modules.to}>去准备模组</Link>}
-      />
-    );
-  }
-
-  const parts = titleParts(name);
-  const blurb = nonEmpty(readyModule?.seed) ?? sample?.description ?? "";
-
-  const action = readyModule?.latest_version && !readyModule.missing.length ? (
-    <Link className="fs-btn fs-btn--primary fs-btn--lg" to={`/play/new/${readyModule.latest_version.id}`}>
-      选角开局
-      <Icon name="arrow" size={16} />
-    </Link>
-  ) : !readyModule && sample ? (
-    <SampleAction sample={sample} primary />
-  ) : (
-    <Link className="fs-btn fs-btn--primary fs-btn--lg" to={APP_MODULES.modules.to}>
-      去工坊准备模组
-      <Icon name="arrow" size={16} />
-    </Link>
-  );
-
-  return (
-    <ThemeScope theme={theme}>
-      <MotionReveal variant="dramatic">
-        <LobbyHero
-          status={readyModule ? "准备就绪" : "示例模组"}
-          eyebrow={parts.series || undefined}
-          title={parts.name}
-          coverTitle={name}
-          subtitle="挑选角色，与 AI 或朋友一起开团"
-          excerpt={blurb}
-          action={action}
         />
       </MotionReveal>
     </ThemeScope>

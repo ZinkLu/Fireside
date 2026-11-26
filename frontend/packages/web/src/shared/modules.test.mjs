@@ -43,6 +43,7 @@ test("Every App.tsx route belongs to a sidebar module or has a documented reason
 
 test("Breadcrumbs and active navigation items resolve to the registered module", () => {
   assert.equal(appModuleOf("/"), "home");
+  assert.equal(appModuleOf("/games"), "games");
   assert.equal(appModuleOf("/worlds"), "worlds");
   assert.equal(appModuleOf("/worlds/w1"), "worlds");
   assert.equal(appModuleOf("/modules/m1"), "modules");

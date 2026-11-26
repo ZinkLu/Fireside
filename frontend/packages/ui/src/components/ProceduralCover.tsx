@@ -10,6 +10,10 @@ export interface ProceduralCoverProps extends Omit<HTMLAttributes<HTMLDivElement
   title: string;
   seed?: string;
   variant?: ProceduralCoverVariant;
+  /** Whether to render the decorative circular initial seal. Defaults to true. */
+  showSeal?: boolean;
+  /** Whether to render the decorative left-edge highlight spine. Defaults to true. */
+  showSpine?: boolean;
 }
 
 /** 过渡期方案，美术资源到位后替换：主题派生暗调渐变、局部噪点与首字章封面。 */
@@ -17,6 +21,8 @@ export function ProceduralCover({
   title,
   seed,
   variant = "card",
+  showSeal = true,
+  showSpine = true,
   className,
   style,
   children,
@@ -33,11 +39,11 @@ export function ProceduralCover({
       data-cover-variant={variant}
       data-cover-title={title}
     >
-      <span className="fs-procedural-cover__spine" aria-hidden="true" />
+      {showSpine ? <span className="fs-procedural-cover__spine" aria-hidden="true" /> : null}
       <ProceduralTexture />
       <span className="fs-procedural-cover__hover" aria-hidden="true" />
       {variant === "hero" ? <span className="fs-procedural-cover__hearth" aria-hidden="true" /> : null}
-      <ProceduralSeal title={title} />
+      {showSeal ? <ProceduralSeal title={title} /> : null}
       {children}
     </div>
   );
