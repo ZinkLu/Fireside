@@ -1,6 +1,8 @@
 // Narration, dialogue, action, and scene cues. CSS supplies quotation marks and parentheses.
 // The caller supplies the speaker color through --seat.
 import type { CSSProperties, ReactNode } from "react";
+import { isString } from "@fireside/domain";
+import { hasScriptWrapper } from "./scriptText";
 
 interface SeatStyle extends CSSProperties {
   "--seat": string;
@@ -14,9 +16,11 @@ export function Narration({ children, who }: { children?: ReactNode; who?: React
   return <div className="fs-narration"><p>{children}</p></div>;
 }
 
-export function Speech({ speaker, children, note, seat }: { speaker?: ReactNode; children?: ReactNode; note?: ReactNode; seat?: string }) {
+export function Speech({ speaker, children, note, seat, quoted }: { speaker?: ReactNode; children?: ReactNode; note?: ReactNode; seat?: string; quoted?: boolean }) {
+  const wrapped = quoted ?? (isString(children) && hasScriptWrapper(children, "speech"));
+
   return (
-    <p className="fs-line fs-line--speech" style={seatStyle(seat)}>
+    <p className={`fs-line fs-line--speech${wrapped ? " is-quoted" : ""}`} style={seatStyle(seat)}>
       {speaker ? <span className="fs-line__who">{speaker}</span> : null}
       <span className="fs-line__text">{children}</span>
       {note ? <span className="fs-line__note">{note}</span> : null}
@@ -24,9 +28,11 @@ export function Speech({ speaker, children, note, seat }: { speaker?: ReactNode;
   );
 }
 
-export function Action({ actor, children, seat }: { actor?: ReactNode; children?: ReactNode; seat?: string }) {
+export function Action({ actor, children, seat, quoted }: { actor?: ReactNode; children?: ReactNode; seat?: string; quoted?: boolean }) {
+  const wrapped = quoted ?? (isString(children) && hasScriptWrapper(children, "action"));
+
   return (
-    <p className="fs-line fs-line--action" style={seatStyle(seat)}>
+    <p className={`fs-line fs-line--action${wrapped ? " is-quoted" : ""}`} style={seatStyle(seat)}>
       {actor ? <span className="fs-line__who">{actor}</span> : null}
       <span className="fs-line__text">{children}</span>
     </p>

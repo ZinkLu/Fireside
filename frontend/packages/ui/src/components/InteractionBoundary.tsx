@@ -14,13 +14,29 @@ export function InteractionBoundary({ label, children }: { label: string; childr
 
     if (!element) return;
     const release = registerModalLayer(element, true);
-    element.focus({ preventScroll: true });
+    const focusable = () => Array.from(element.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'));
+    const initial = focusable();
+
+    if (initial.length) initial[0].focus({ preventScroll: true });
+    else element.focus({ preventScroll: true });
 
     const keydown = (event: KeyboardEvent) => {
       // Hidden dialogs and global shortcuts must not react while the workspace is blocked.
       event.stopImmediatePropagation();
 
-      if (event.key === "Tab") event.preventDefault();
+      if (event.key !== "Tab") return;
+      const items = focusable();
+
+      if (!items.length) { event.preventDefault(); element.focus();
+
+ return; }
+
+      const firstItem = items[0];
+      const lastItem = items[items.length - 1];
+      const active = document.activeElement;
+
+      if (event.shiftKey && (active === firstItem || active === element)) { event.preventDefault(); lastItem.focus(); }
+      else if (!event.shiftKey && (active === lastItem || active === element)) { event.preventDefault(); firstItem.focus(); }
     };
 
     window.addEventListener("keydown", keydown, true);

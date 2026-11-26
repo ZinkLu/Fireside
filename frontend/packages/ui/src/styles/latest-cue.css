@@ -1,0 +1,16 @@
+.fs-latest-cue {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-height: 36px; padding: 0 var(--space-4); border: 1px solid color-mix(in srgb, var(--brass) 55%, var(--line));
+  border-radius: var(--radius-full); background: color-mix(in srgb, var(--bg-overlay) 94%, transparent);
+  color: var(--brass); box-shadow: var(--shadow-pop); backdrop-filter: blur(12px);
+  font: 600 13px/20px var(--font-sans); white-space: nowrap; cursor: pointer;
+}
+.fs-latest-cue:hover { border-color: var(--brass); background: var(--bg-overlay); color: var(--text); }
+.fs-latest-cue .fs-icon { width: 14px; height: 14px; transform: rotate(90deg); }
+.fs-latest-cue--dock { position: absolute; left: 50%; bottom: calc(100% - 4px); z-index: 5; transform: translateX(-50%); }
+.fs-latest-cue--dock:active { transform: translateX(-50%); }
+.authoring-latest-row > .fs-latest-cue { position: absolute; right: 24px; bottom: 12px; z-index: 1; }
+@media (max-width: 760px) {
+  .fs-latest-cue { min-height: 40px; }
+  .authoring-latest-row > .fs-latest-cue { right: 16px; }
+}

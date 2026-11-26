@@ -1,5 +1,5 @@
 import { authoringStarters } from "./model";
-import { Banner, Button, Disclosure, Select, TextArea, useStreamingReveal } from "@fireside/ui";
+import { Banner, Button, Disclosure, FollowLatestCue, Select, TextArea, useFollowLatest, useStreamingReveal } from "@fireside/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import { isApiError, type AgentLoopName } from "@fireside/api-client";
@@ -81,7 +81,7 @@ export function AuthoringEngine() {
 }
 
 /** Reveal the accumulated reply progressively and notify the scrolling container. */
-function StreamingReply({ content, live, saved, onGrow }: { content: string; live: boolean; saved: boolean; onGrow: () => void }) {
+function StreamingReply({ content, live, saved, onGrow }: { content: string; live: boolean; saved: boolean; onGrow: (shown: number) => void }) {
   const { shown } = useStreamingReveal(content, { from: saved ? content.length : 0, onProgress: onGrow });
 
   return <AuthoringContent content={content.slice(0, shown)} streaming={live || shown < content.length} />;
@@ -92,39 +92,10 @@ export function AuthoringConversation({ withEngine = true }: { withEngine?: bool
   const workspace = useAuthoringWorkspace();
   const { target, detail, draft } = workspace;
   const messages = useRef<HTMLDivElement>(null);
-  const stickToBottom = useRef(true);
-  const autoTop = useRef<{ top: number; height: number } | null>(null);
-  const [showLatest, setShowLatest] = useState(false);
+  const [revealPulse, setRevealPulse] = useState(0);
   const [optionsOpen, setOptionsOpen] = useState(draft.webSearch);
   const optionsId = useId();
 
-  /** Follow new text until the reader scrolls up. A larger panel can change scrollTop without a user scroll. */
-  const followReply = () => {
-    const node = messages.current;
-
-    if (!node || !stickToBottom.current) return;
-    const last = autoTop.current;
-
-    if (last !== null && node.clientHeight === last.height && node.scrollTop < last.top - 2) {
-      stickToBottom.current = false;
-      setShowLatest(true);
-
-      return;
-    }
-
-    node.scrollTop = node.scrollHeight;
-    autoTop.current = { top: node.scrollTop, height: node.clientHeight };
-  };
-
-  useEffect(() => {
-    stickToBottom.current = true;
-  }, [target.sessionId]);
-  useEffect(() => {
-    if (workspace.sendingHere) stickToBottom.current = true;
-  }, [workspace.sendingHere]);
-  useEffect(() => {
-    if (messages.current && stickToBottom.current) messages.current.scrollTop = messages.current.scrollHeight;
-  }, [target.sessionId, detail.data?.messages.length, workspace.sendingHere, workspace.streamingContent, workspace.streamingStatus]);
   const hasTarget = Boolean(workspace.context && (target.worldId || target.moduleId));
   const docName = workspace.context?.document?.name;
   const workspaceTitle = workspace.context?.workspaceTitle;
@@ -151,14 +122,23 @@ export function AuthoringConversation({ withEngine = true }: { withEngine?: bool
 
   const starters = authoringStarters[draft.mode];
 
+  const follow = useFollowLatest({
+    container: messages,
+    active: workspace.sendingHere,
+    pulse: (detail.data?.messages.length ?? 0) + workspace.streamingContent.length + (savedReply?.content.length ?? 0) + revealPulse,
+    itemPulse: detail.data?.messages.length,
+    viewKey: target.sessionId ?? "new",
+  });
+
+  const { jumpToLatest } = follow;
+  useEffect(() => {
+    if (workspace.sendingHere) jumpToLatest();
+  }, [workspace.sendingHere, jumpToLatest]);
+
   return <div className="authoring-conversation">
     {withEngine ? <AuthoringEngine /> : null}
     <div className="authoring-messages-shell">
-      <div ref={messages} className="authoring-messages" role="log" aria-label="创作助手会话" aria-live="polite" aria-busy={workspace.sendingHere} onScroll={() => {
-        const node = messages.current;
-
-        if (node) { stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 60; setShowLatest(!stickToBottom.current); }
-      }}>
+      <div ref={messages} className="authoring-messages" role="log" aria-label="创作助手会话" aria-live="polite" aria-busy={workspace.sendingHere}>
         {!hasTarget ? <p className="authoring-hint">正在读取当前工作区…</p> : workspace.sessionMismatch ? <Banner tone="danger">这段会话不属于当前工作区。请重新选择或新建会话。</Banner> : target.sessionId ? (workspace.sendingHere && detail.isPending ? null : <QueryState q={detail} loading="正在读取会话…">{(data) => data.messages.map((message) => {
           if (message.id === savedReply?.id) return null;
           const proposal = data.proposals.find((item) => item.id === message.proposal_id);
@@ -191,17 +171,12 @@ export function AuthoringConversation({ withEngine = true }: { withEngine?: bool
         {workspace.pendingUserVisible ? <article className="authoring-message is-user is-pending"><div className="authoring-message-role">你</div><p className="authoring-preserve-lines">{workspace.sentContent}</p></article> : null}
         {savedReply || workspace.sendingHere || Boolean(workspace.sendError && workspace.streamingContent) ? <article key={workspace.replyId} className={`authoring-message is-assistant${savedReply ? "" : " is-streaming"}`}>
           <div className="authoring-message-role">创作助手</div>
-          {replyContent ? <StreamingReply content={replyContent} live={workspace.sendingHere} saved={Boolean(savedReply)} onGrow={followReply} /> : null}
+          {replyContent ? <StreamingReply content={replyContent} live={workspace.sendingHere} saved={Boolean(savedReply)} onGrow={setRevealPulse} /> : null}
           {savedReply ? attachments(savedReply, savedProposal) : <div className={`authoring-stream-status${workspace.sendError ? " is-error" : ""}`} role="status">{workspace.sendingHere ? <span className="authoring-stream-dots" aria-hidden="true"><i /><i /><i /></span> : null}{workspace.sendError ? "回复中断，已收到的内容保留在这里" : workspace.streamingStatus || "正在查阅资料…"}</div>}
         </article> : null}
       </div>
     </div>
-    {showLatest ? <div className="authoring-latest-row"><Button className="authoring-latest" onClick={() => {
-      stickToBottom.current = true;
-
-      if (messages.current) messages.current.scrollTop = messages.current.scrollHeight;
-      setShowLatest(false);
-    }}>查看最新回复<Icon name="arrow" size={13} /></Button></div> : null}
+    {follow.away ? <div className="authoring-latest-row"><FollowLatestCue away={follow.away} label="查看最新回复" onJump={follow.jumpToLatest} /></div> : null}
     <form className="authoring-composer" onSubmit={(event) => { event.preventDefault(); workspace.submit(); }}>
       <div className="authoring-composer-fields">
         {draft.selectedText ? <div className="authoring-selection-context"><span>所选文字：{draft.selectedText}</span><Button aria-label="移除选中文字" disabled={workspace.busy} onClick={() => { workspace.updateDraft({ selectedText: undefined, entityId: undefined }); }}><Icon name="close" size={16} /></Button></div> : null}

@@ -1,4 +1,5 @@
 import type { GameDetail } from "@fireside/api-client";
+import { isNumber } from "@fireside/domain";
 import { Banner, Button, TextArea, TextInput } from "@fireside/ui";
 import { useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { errorText } from "../../shared/i18n/errors";
@@ -54,7 +55,7 @@ export function PlayerComposer({ game }: { game: GameDetail }) {
       <div className="fs-composer__row">
         <span className="fs-composer__do" aria-hidden="true">动作</span>
         <TextInput className="fs-composer__action" aria-label={`${name}做`} value={action} onChange={setAction} onKeyDown={sendOnEnter(send)} maxLength={2000} placeholder="（做点什么，可选）" />
-        <Button className="fs-composer__send" variant={mineTurn ? "primary" : undefined} icon type="submit" aria-label="发送" title="发送（Enter）" disabled={empty} loading={post.isPending}><Icon name="send" size={16} /></Button>
+        <Button className="fs-composer__send" variant={mineTurn && game.pending_roll?.seat_id !== game.my_seat_id ? "primary" : undefined} icon type="submit" aria-label="发送" title="发送（Enter）" disabled={empty} loading={post.isPending}><Icon name="send" size={16} /></Button>
       </div>
     </div>
   </form>;
@@ -77,7 +78,7 @@ export function GmComposer({ game }: { game: GameDetail }) {
       <TextInput aria-label="目标分队" value={group} onChange={setGroup} />
       <TextArea className="fs-composer__speech" aria-label="GM 说" rows={2} value={text} onChange={setText} onKeyDown={sendOnEnter(send)} maxLength={2000} placeholder="描述发生了什么，或回应玩家的行动…" />
       <div className="fs-composer__row fs-composer__row--end">
-        <Button className="fs-composer__send" icon type="submit" aria-label="发送" title="发送（Enter）" disabled={!text.trim()} loading={narrate.isPending}><Icon name="send" size={16} /></Button>
+        <Button className="fs-composer__send" variant={!game.busy && !game.pending_roll ? "primary" : undefined} icon type="submit" aria-label="发送" title="发送（Enter）" disabled={!text.trim()} loading={narrate.isPending}><Icon name="send" size={16} /></Button>
       </div>
     </div>
   </form>;
@@ -89,7 +90,8 @@ export function RollPrompt({ game, seatId, request, who, waiting }: { game: Game
   const key = useClientKey();
   const roll = useGameAction<undefined>(game.id, "rolls", () => ({seat_id: seatId, client_key: key.current()}), {onDone: key.next});
   const mine = seatId === game.my_seat_id;
-  const need = target !== null && target !== undefined ? `结果 ${request.comparator} ${String(target)} 成功` : "";
+  const condition = isNumber(target) ? request.comparator === ">=" ? `${String(target)} 或以上` : request.comparator === "<=" ? `${String(target)} 或以下` : request.comparator === ">" ? `大于 ${String(target)}` : `小于 ${String(target)}` : "";
+  const need = condition ? `掷出 ${condition}即成功` : "";
   const label = waiting ? `等${who}掷骰` : mine ? "轮到你掷骰" : `${who}的检定`;
 
   return <section className={`fs-roll-prompt${waiting ? " fs-roll-prompt--waiting" : mine ? " is-mine" : " fs-roll-prompt--gm"}`} aria-label={label}>
@@ -100,6 +102,6 @@ export function RollPrompt({ game, seatId, request, who, waiting }: { game: Game
       <p className="fs-roll-prompt__math">{formula}{need ? ` · ${need}` : ""}</p>
     </div>
     {waiting ? <span className="fs-thinking">等{who}掷骰<span className="fs-thinking__dots" aria-hidden="true"><i /><i /><i /></span></span>
-      : <div className="fs-roll-prompt__act"><Button variant={mine ? "primary" : undefined} size="lg" loading={roll.isPending} onClick={() => { roll.mutate(undefined); }}><Icon name="d10" size={16} />掷 {formula}</Button>{roll.error ? <Banner tone="danger">{errorText(roll.error)}</Banner> : null}</div>}
+      : <div className="fs-roll-prompt__act"><Button variant={mine || game.me?.role === "gm" ? "primary" : undefined} size="lg" loading={roll.isPending} onClick={() => { roll.mutate(undefined); }}><Icon name="d10" size={16} />掷 {formula}</Button>{roll.error ? <Banner tone="danger">{errorText(roll.error)}</Banner> : null}</div>}
   </section>;
 }

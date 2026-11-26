@@ -11,9 +11,15 @@ export function useGameAction<V = void>(gameId: string, path: string, body: (var
   const client = useClient();
   const qc = useQueryClient();
 
-  return useAction((vars: V) => client.POST<GameDetail>(`/games/${gameId}/${path}`, { body: body(vars) }), {
+  return useAction((vars: V) => client.POST<GameDetail | GameEvent>(`/games/${gameId}/${path}`, { body: body(vars) }), {
     successText: options.successText,
-    onSuccess: (game) => { qc.setQueryData(qk.game(gameId), game); options.onDone?.(); },
+    onSuccess: (result) => {
+      if ("seq" in result) {
+        qc.setQueriesData<GameEvent[]>({ queryKey: qk.gameEvents(gameId) }, (current) => current ? mergeEvents(current, [result]) : current);
+        void qc.invalidateQueries({ queryKey: qk.game(gameId) });
+      } else qc.setQueryData(qk.game(gameId), result);
+      options.onDone?.();
+    },
     onError: () => true,
   });
 }
