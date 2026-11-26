@@ -60,8 +60,14 @@ test("World, module and rule catalogs open the same document layout", async ({ p
     await expect(page.getByRole("button", { name: "打开创作助手" })).toHaveCount(0);
     await page.getByRole("link").filter({ has: page.getByRole("heading", { name: title, exact: true }) }).click();
     await expect(page).toHaveTitle(`${title} · ${label} · Fireside`);
-    await expect(page.getByRole("heading", { name: "选择文档开始编辑" })).toBeVisible();
-    await page.getByRole("tree", { name: `${label}文件` }).getByRole("treeitem", { name: /Opening/ }).click();
+
+    if (label === "规则") {
+      await expect(page.getByRole("textbox", { name: "标题" })).toHaveValue("Opening");
+    } else {
+      await expect(page.getByRole("region", { name: "工作区扉页" })).toBeVisible();
+      await page.getByRole("tree", { name: `${label}文件` }).getByRole("treeitem", { name: /Opening/ }).click();
+    }
+
     const panel = page.getByRole("complementary", { name: "创作助手" });
     await expect(panel).toHaveCount(0);
     const closed = await workspaceLayout(page, `${label}文件`);

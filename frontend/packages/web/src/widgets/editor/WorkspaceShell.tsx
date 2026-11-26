@@ -39,6 +39,9 @@ export interface WorkspaceShellProps {
   deleting: boolean;
   onDeleteNode: (id: string, descendantIds: readonly string[]) => void;
   assistantContext?: AuthoringEditorContext;
+  /** Optional controlled quick-open search state (allows cover page actions to trigger search). */
+  searchOpen?: boolean;
+  onSearchOpenChange?: (open: boolean) => void;
   /** Document open in the editor */
   children: ReactNode;
 }
@@ -67,6 +70,8 @@ export function WorkspaceShell({
   deleting,
   onDeleteNode,
   assistantContext,
+  searchOpen,
+  onSearchOpenChange,
   children,
 }: WorkspaceShellProps) {
   const host = useAuthoringHost();
@@ -79,7 +84,14 @@ export function WorkspaceShell({
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [filesScroll, setFilesScroll] = useState<HTMLDivElement | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [internalPaletteOpen, setInternalPaletteOpen] = useState(false);
+  const paletteOpen = searchOpen ?? internalPaletteOpen;
+
+  const setPaletteOpen = (next: boolean) => {
+    setInternalPaletteOpen(next);
+    onSearchOpenChange?.(next);
+  };
+
   const [query, setQuery] = useState("");
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -130,13 +142,14 @@ export function WorkspaceShell({
 
       if (key !== "k" && key !== "p") return;
       event.preventDefault();
-      setPaletteOpen(true);
+      setInternalPaletteOpen(true);
+      onSearchOpenChange?.(true);
     };
 
     window.addEventListener("keydown", onKey);
 
     return () => { window.removeEventListener("keydown", onKey); };
-  }, []);
+  }, [onSearchOpenChange]);
 
   const docsById = useMemo(() => new Map(docs.map((doc) => [doc.id, doc])), [docs]);
   const nodesById = useMemo(() => new Map(tree.map((node) => [node.id, node])), [tree]);

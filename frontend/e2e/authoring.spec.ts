@@ -237,7 +237,7 @@ test("Sample rules supply document types, attributes and a working calculator", 
   await expect(page.getByRole("link", { name: /D&D SRD/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /赛博朋克 RED/ })).toHaveCount(0);
   await page.getByRole("link", { name: /D&D SRD/ }).click();
-  await page.waitForURL(/\/rules\/dnd5e_srd$/);
+  await page.waitForURL(/\/rules\/dnd5e_srd(\?|$)/);
   await expect(page.getByRole("tree", { name: "规则文件" })).toBeVisible();
   await page.getByRole("treeitem", {name: "Core Rules"}).click();
   await expect(page.getByRole("textbox", {name: "标题"})).toHaveValue("Core Rules");
