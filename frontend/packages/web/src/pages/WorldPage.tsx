@@ -82,7 +82,7 @@ function WorldEditorContent({ world }: { world: WorldWorkspace }) {
 
   return (
     <>
-      <DocumentWorkspace scope="world" containerId={worldId} title={world.name} storedTree={world.file_tree}
+      <DocumentWorkspace scope="world" containerId={worldId} title={world.name} description={world.description} storedTree={world.file_tree}
         defaultReadOnly={world.origin?.kind === "sample" || Boolean(world.license_note)}
         schema={world.rule_schema} menu={menuItems} />
       <Dialog

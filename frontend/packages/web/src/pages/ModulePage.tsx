@@ -239,24 +239,34 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
     <>
       <DocumentWorkspace scope="module" containerId={module.world_id} module={module} onSeat={handleSeatChange}
         title={module.title}
+        description={module.seed}
         menu={menuItems}
         notice={moduleSaveError && dialog !== "info" && <Banner tone="danger">{moduleSaveError}</Banner>}
         primaryAction={
-          latest_version ? (
-            <Link className="fs-btn fs-btn--sm" to={`/play/new/${latest_version.id}`}>
-              <Icon name="play" size={14} />试玩
-            </Link>
-          ) : (
-            <Button size="sm" onClick={() => { setDialog("versions"); }}>
-              <Icon name="play" size={14} />开局
+          <div className="ed-play-cluster">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="ed-version-pill"
+              aria-label={latest_version ? `第 ${String(latest_version.number)} 版，查看版本与开局` : "未保存版本，查看版本与开局"}
+              title={latest_version ? `第 ${String(latest_version.number)} 版 · 版本与开局` : "未保存版本 · 版本与开局"}
+              onClick={() => { setDialog("versions"); }}
+            >
+              {latest_version ? `v${String(latest_version.number)}` : "草稿"}
             </Button>
-          )
+            {latest_version ? (
+              <Link className="fs-btn fs-btn--sm" to={`/play/new/${latest_version.id}`}>
+                <Icon name="play" size={14} />试玩
+              </Link>
+            ) : (
+              <Button size="sm" onClick={() => { setDialog("versions"); }}>
+                <Icon name="play" size={14} />开局
+              </Button>
+            )}
+          </div>
         }
         footer={
-          <>
-            <span>{module.rules ? ruleSchema.title || module.rules : "不绑规则"}</span>
-            <span>{latest_version ? `第 ${String(latest_version.number)} 版` : "未保存版本"}</span>
-          </>
+          <span>{module.rules ? ruleSchema.title || module.rules : "不绑规则"}</span>
         }
         schema={ruleSchema} storedTree={world.file_tree} />
       <Dialog

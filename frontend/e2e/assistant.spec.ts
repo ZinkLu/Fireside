@@ -70,7 +70,8 @@ test("Assistant is hidden outside editor pages, overlays without squeezing, and 
   expect((await request.post(`/api/v1/worlds/${world.id}/entities`, { data: { name: secondDoc, doc_type: "character" } })).ok()).toBe(true);
 
   await page.goto(`/worlds/${world.id}`);
-  await expect(page.getByRole("heading", { name: "选择文档开始编辑" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "工作区扉页" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: `Context ${stamp}` })).toBeVisible();
   const panel = page.getByRole("complementary", { name: "创作助手" });
   await page.getByRole("button", { name: "打开创作助手" }).click();
   await expect(panel.getByLabel("当前工作区").getByText("整个工作区", { exact: true })).toBeVisible();

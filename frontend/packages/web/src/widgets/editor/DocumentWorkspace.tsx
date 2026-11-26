@@ -1,6 +1,6 @@
-import type { DocumentDirectoryEntry, EditorDocType, Entity, LibraryEntry, Module, RuleDocumentSchema, TreeNode } from "@fireside/api-client";
+import type { DocumentDirectoryEntry, EditorDocType, Entity, LibraryEntry, Module, RuleDocumentSchema, RuleSystem, TreeNode } from "@fireside/api-client";
 import type { DocumentMention } from "@fireside/editor";
-import { Banner, Button, Dialog, EmptyState, type MenuItem } from "@fireside/ui";
+import { Banner, Button, Dialog, type MenuItem } from "@fireside/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
@@ -12,6 +12,8 @@ import { useAction } from "../../shared/api/useAction";
 import { useWorldStream } from "../../shared/api/realtime";
 import { useWikiDraftIds, wikiDraftKey, wikiUpdates, writeWikiDraft } from "../../shared/drafts";
 import { readLastDocument, rememberDocument } from "./workspacePosition";
+import { firstReadableDocument, resolveRuleDefaultDocumentId, resolveRuleInitialDocument, ruleVersionPositionKey } from "./workspaceCover";
+import { WorkspaceCover } from "./WorkspaceCover";
 import { QueryState } from "../../shared/ui/QueryState";
 import { errorText } from "../../shared/i18n/errors";
 import { APP_MODULES } from "../../shared/modules";
@@ -25,6 +27,7 @@ import { WorkspaceShell } from "./WorkspaceShell";
 type Props = {
   containerId: string;
   title: string;
+  description?: string;
   schema: RuleDocumentSchema;
   storedTree: TreeNode[];
   menu: MenuItem[];
@@ -33,8 +36,9 @@ type Props = {
   notice?: ReactNode;
   defaultReadOnly?: boolean;
 } & (
-  | { scope: "world" | "rule"; module?: never; onSeat?: never }
-  | { scope: "module"; module: Pick<Module, "id" | "sources" | "cast">; onSeat: (id: string, seat: SeatOption) => void }
+  | { scope: "world"; rule?: never; module?: never; onSeat?: never }
+  | { scope: "rule"; rule?: Pick<RuleSystem, "system" | "world_id" | "active_snapshot_id">; module?: never; onSeat?: never }
+  | { scope: "module"; rule?: never; module: Pick<Module, "id" | "sources" | "cast">; onSeat: (id: string, seat: SeatOption) => void }
 );
 
 const catalogs = { world: APP_MODULES.worlds, module: APP_MODULES.modules, rule: APP_MODULES.rules };
@@ -50,7 +54,7 @@ const emptyDirectory: DocumentDirectoryEntry[] = [];
 const resourceKey = (entry: {snapshot_id: string; document_id: string}) => entry.snapshot_id + "/" + entry.document_id;
 
 export function DocumentWorkspace({
-  containerId, title, scope, schema, storedTree, menu, primaryAction, footer, notice, defaultReadOnly = false, module, onSeat,
+  containerId, title, description, scope, schema, storedTree, menu, primaryAction, footer, notice, defaultReadOnly = false, rule, module, onSeat,
 }: Props) {
   const { label, to: backTo } = catalogs[scope];
   const moduleId = module?.id;
@@ -65,29 +69,60 @@ export function DocumentWorkspace({
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
   const [dialog, setDialog] = useState<"import" | "media" | "resources" | null>(params.has("import") ? "import" : null);
+  const [searchOpen, setSearchOpen] = useState(false);
   const directory = useDocumentDirectory(containerId);
   const docs = directory.data ?? emptyDirectory;
   const byId = useMemo(() => new Map(docs.map(doc => [doc.id, doc])), [docs]);
   const dirtyIds = useWikiDraftIds(containerId);
   const tree = useMemo(() => reconcileTree(storedTree, docs, schema), [storedTree, docs, schema]);
   const nodesById = useMemo(() => new Map(tree.map(node => [node.id, node])), [tree]);
+  const positionKey = scope === "rule" ? ruleVersionPositionKey(containerId, rule?.active_snapshot_id) : containerId;
+  const coverRequested = params.has("cover") && !params.has("doc");
   const requested = params.get("doc");
-  const selected = requested ?? readLastDocument(containerId);
-  const activeDocument = selected ? byId.get(selected) : undefined;
+  const lastReadId = readLastDocument(positionKey);
+  const lastValidDoc = lastReadId ? byId.get(lastReadId) ?? null : null;
+  const defaultDocumentId = scope === "rule" ? resolveRuleDefaultDocumentId(rule) : null;
+
+  const ruleSelection = useMemo(
+    () => (scope === "rule" ? resolveRuleInitialDocument({ requestedDocId: requested, lastReadDocId: lastReadId, defaultDocumentId, tree, docs }) : null),
+    [scope, requested, lastReadId, defaultDocumentId, tree, docs],
+  );
+
+  const coverStartDoc = useMemo(() => {
+    if (scope === "rule") {
+      const target = resolveRuleInitialDocument({ requestedDocId: null, lastReadDocId: lastReadId, defaultDocumentId, tree, docs });
+
+      return target ? byId.get(target.id) ?? null : null;
+    }
+
+    return firstReadableDocument(tree, docs);
+  }, [scope, lastReadId, defaultDocumentId, tree, docs, byId]);
+
+  const activeDocument = coverRequested
+    ? undefined
+    : scope === "rule"
+      ? (ruleSelection ? byId.get(ruleSelection.id) : undefined)
+      : (() => {
+          const selected = requested ?? lastReadId;
+
+          return selected ? byId.get(selected) : undefined;
+        })();
+
   const activeId = activeDocument?.id ?? null;
   const entity = useEntity(activeId);
   const current = entity.data;
   useEffect(() => {
     if (!activeId) return;
-    rememberDocument(containerId, activeId);
+    rememberDocument(positionKey, activeId);
 
-    if (!requested) setParams(previous => {
+    if (requested !== activeId) setParams(previous => {
       const next = new URLSearchParams(previous);
+      next.delete("cover");
       next.set("doc", activeId);
 
       return next;
     }, {replace: true});
-  }, [containerId, activeId, requested, setParams]);
+  }, [positionKey, activeId, requested, setParams]);
 
   const assistantContext: AuthoringEditorContext = {
     scope,
@@ -101,7 +136,19 @@ export function DocumentWorkspace({
     setParams(previous => {
       const next = new URLSearchParams(previous);
       next.delete("import");
+      next.delete("cover");
       next.set("doc", id);
+
+      return next;
+    }, {replace: true});
+  };
+
+  const openCover = () => {
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+      next.delete("doc");
+      next.delete("import");
+      next.set("cover", "1");
 
       return next;
     }, {replace: true});
@@ -200,12 +247,14 @@ export function DocumentWorkspace({
 
   return <>
     <WorkspaceShell containerId={containerId} title={title} backTo={backTo} backLabel={`返回${label}`} menuLabel={`${label}操作`}
-      menuItems={[...menu, ...(sources?.length ? [{key: "resources", label: "引用世界资料…", onSelect: () => { setDialog("resources"); }}] : []), {key:"import",label:"导入 Markdown…",onSelect:() => { setDialog("import"); }},
+      menuItems={[{ key: "cover", label: "工作区扉页", onSelect: openCover }, ...menu, ...(sources?.length ? [{key: "resources", label: "引用世界资料…", onSelect: () => { setDialog("resources"); }}] : []), {key:"import",label:"导入 Markdown…",onSelect:() => { setDialog("import"); }},
         {key:"export",label:"导出为 Markdown",onSelect:exportZip},
         {key:"media",label:"素材库…",onSelect:() => { setDialog("media"); }}]}
       primaryAction={primaryAction} footer={footer} treeLabel={`${label}文件`} schema={schema} tree={tree} docs={docs}
       dirtyIds={dirtyIds} openDocId={activeId} onOpenDoc={open} deleting={edit.isPending || !directory.data} onDeleteNode={remove} onCreateFile={create}
       assistantContext={assistantContext}
+      searchOpen={searchOpen}
+      onSearchOpenChange={setSearchOpen}
       onMoveNode={(id, to) => { edit.mutate(async () => { await saveTree(applyTreeMove(tree, id, to)); }); }}
       onCreateFolder={parent_id => {
         const id = crypto.randomUUID();
@@ -233,15 +282,20 @@ export function DocumentWorkspace({
           onSeatChange={onSeat ? choice => { onSeat(current.id, choice); } : undefined} onDelete={() => { remove(current.id, []); }} />
         : !directory.data ? <QueryState q={directory} loading="正在加载文件树…">{() => null}</QueryState>
         : activeId ? <QueryState q={entity} loading="正在打开文档…">{() => null}</QueryState>
-        : <div className="ed-empty"><div className="ed-empty-inner">{docs.length
-          ? <h2>选择文档开始编辑</h2>
-          : <EmptyState
-              tone="invite"
-              icon="file"
-              title="第一页还空着。"
-              hint="写下一个人物、一处地点，或一段开场。"
-              action={<Button variant="primary" onClick={() => { void create(null); }}>新建文档</Button>}
-            />}</div></div>}
+        : <WorkspaceCover
+            scope={scope}
+            title={title}
+            description={description}
+            docs={docs}
+            tree={tree}
+            schema={schema}
+            castCount={module?.cast.length ?? 0}
+            startDoc={coverStartDoc}
+            lastDoc={lastValidDoc}
+            onOpenDoc={open}
+            onOpenSearch={() => { setSearchOpen(true); }}
+            onCreateFile={() => { void create(null); }}
+          />}
     </WorkspaceShell>
     {dialog === "import" && <MarkdownImportDialog worldId={containerId} onClose={() => { setDialog(null); }} />}
     {dialog === "resources" && sources && <Dialog open title="引用世界资料" onClose={() => { setDialog(null); }}>

@@ -120,6 +120,8 @@ function RuleWorkspace({rule}: {rule: RuleSystem}) {
 
   return <QueryState q={world}>{container => <>
     <DocumentWorkspace containerId={container.id} storedTree={container.file_tree} schema={container.rule_schema} title={rule.title}
+      description={container.description}
+      rule={rule}
       defaultReadOnly={container.origin?.kind === "sample" || Boolean(container.license_note)}
       scope="rule" menu={[{key:"schema",label:"编辑文档类型…",onSelect:() => { setDialog("schema"); }}]}
       primaryAction={<Button size="sm" onClick={() => { setDialog("sandbox"); }}>规则试跑</Button>} />
