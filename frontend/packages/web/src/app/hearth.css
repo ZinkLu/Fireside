@@ -104,6 +104,21 @@
   color: var(--accent-ink);
 }
 
+.hearth-shell .fs-nav__item:last-child {
+  margin-left: var(--space-2);
+  padding-left: var(--space-4);
+}
+
+.hearth-shell .fs-nav__item:last-child::after {
+  content: "";
+  position: absolute;
+  left: -5px;
+  top: 9px;
+  bottom: 9px;
+  width: 1px;
+  background: var(--line);
+}
+
 .craft-destinations-wrap {
   max-width: var(--page-max);
   margin: 0 auto;

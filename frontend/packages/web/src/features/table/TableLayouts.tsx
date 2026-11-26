@@ -1,7 +1,7 @@
 import type { GameDetail, GameDraft, GameEvent, SeatDetail } from "@fireside/api-client";
 import { paceLabels, seatNameOf } from "@fireside/domain";
 import type { ModuleThemeSpec } from "@fireside/theme";
-import { Button, Drawer, PanelSection, Tabs, TextInput, useFollowLatest } from "@fireside/ui";
+import { Button, Drawer, FollowLatestCue, PanelSection, preventOrphanMiddleDot, Tabs, TextInput, useFollowLatest } from "@fireside/ui";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router";
@@ -72,12 +72,10 @@ function sheetKeys(ctx: TableCtx): AsideKey[] {
 // Transcript
 
 /** Show existing history immediately. Follow new content while the reader is at the end. */
-function FeedLines({ ctx, events, scroller }: { ctx: TableCtx; events: GameEvent[]; scroller: RefObject<HTMLElement | null> }) {
+function FeedLines({ ctx, events }: { ctx: TableCtx; events: GameEvent[] }) {
   const { game, drafts, thinking } = ctx;
   const [opened] = useState(() => events.at(-1)?.seq ?? 0);
   const [shown, setShown] = useState<Record<string, number>>({});
-  const progress = Object.values(shown).reduce((sum, value) => sum + value, 0);
-  useFollowLatest({ container: scroller, active: drafts.length > 0 || Boolean(thinking), pulse: (events.at(-1)?.seq ?? 0) + progress + (game.pending_roll ? 1 : 0) });
 
   return <>
     {ctx.earlier.available ? <div className="fs-feed__earlier"><Button variant="ghost" size="sm" loading={ctx.earlier.load.isPending} onClick={() => { ctx.earlier.load.mutate(); }}>查看更早的记录</Button></div> : null}
@@ -91,8 +89,28 @@ function FeedLines({ ctx, events, scroller }: { ctx: TableCtx; events: GameEvent
   </>;
 }
 
-function Feed({ ctx, scroller }: { ctx: TableCtx; scroller: RefObject<HTMLElement | null> }) {
-  return <QueryState q={ctx.events}>{(events) => <FeedLines ctx={ctx} events={events} scroller={scroller} />}</QueryState>;
+function Feed({ ctx }: { ctx: TableCtx }) {
+  return <QueryState q={ctx.events}>{(events) => <FeedLines ctx={ctx} events={events} />}</QueryState>;
+}
+
+type TableFollow = ReturnType<typeof useFollowLatest>;
+
+function useTableFollow(ctx: TableCtx, scroller: RefObject<HTMLElement | null>) {
+  const itemPulse = ctx.events.data?.at(-1)?.seq ?? 0;
+  const draftPulse = ctx.drafts.reduce((sum, draft) => sum + draft.text.length, 0);
+  return useFollowLatest({
+    container: scroller,
+    active: ctx.drafts.length > 0 || Boolean(ctx.thinking),
+    pulse: itemPulse + draftPulse + (ctx.thinking ? 1 : 0) + (ctx.game.pending_roll ? 1 : 0),
+    itemPulse,
+    viewKey: ctx.game.id,
+  });
+}
+
+function DockFollow({ ctx, follow }: { ctx: TableCtx; follow: TableFollow }) {
+  const mine = ctx.game.my_seat_id;
+  const attention = Boolean(mine && (ctx.game.pending_roll?.seat_id === mine || ctx.game.pending_speakers.includes(mine)));
+  return <FollowLatestCue away={follow.away} unread={follow.unread} attention={attention} className="fs-latest-cue--dock" onJump={follow.jumpToLatest} />;
 }
 
 function SceneInfo({ ctx }: { ctx: TableCtx }) {
@@ -103,7 +121,7 @@ function SceneInfo({ ctx }: { ctx: TableCtx }) {
     <div className="fs-col__pad table-panel-stack">
       <div className="fs-scene">
         <p className="fs-scene__eyebrow">{statusText(game)}</p>
-        <h2 className="fs-scene__title">{game.scene_title}</h2>
+        <h2 className="fs-scene__title">{preventOrphanMiddleDot(game.scene_title)}</h2>
       </div>
       {game.scene_time ? <SceneTimeWidget time={game.scene_time} /> : null}
       <PanelSection title="在场" meta={visibleSeats.length}>
@@ -227,13 +245,13 @@ function SheetDrawer({ ctx }: { ctx: TableCtx }) {
 /** Desktop transcript with scene and reference sidebars. */
 function ColumnsLayout({ ctx }: { ctx: TableCtx }) {
   const scroller = useRef<HTMLDivElement>(null);
-
+  const follow = useTableFollow(ctx, scroller);
   return <div className="fs-table fs-table--columns">
     <SceneSide ctx={ctx} />
     <section className="fs-col fs-col--main" aria-label="故事">
       <TopBar ctx={ctx} />
-      <div ref={scroller} className="fs-read" role="region" aria-label="这一局的记录" tabIndex={-1}><div className="fs-read__col table-feed" aria-live="polite"><Feed ctx={ctx} scroller={scroller} /></div></div>
-      <div className="fs-dock"><div className="fs-dock__col">{ctx.rollPrompt}{ctx.turnStatus}{ctx.composer}</div></div>
+      <div ref={scroller} className="fs-read" role="region" aria-label="这一局的记录" tabIndex={-1}><div className="fs-read__col table-feed" aria-live="polite"><Feed ctx={ctx} /></div></div>
+      <div className="fs-dock"><DockFollow ctx={ctx} follow={follow} /><div className="fs-dock__col">{ctx.rollPrompt}{ctx.turnStatus}{ctx.composer}</div></div>
     </section>
     <Aside ctx={ctx} />
   </div>;
@@ -247,17 +265,18 @@ export function TableLayout({ ctx }: { ctx: TableCtx }) {
 /** Mobile table with transcript, composer and reference drawers. */
 export function PhoneLayout({ ctx }: { ctx: TableCtx }) {
   const scroller = useRef<HTMLDivElement>(null);
+  const follow = useTableFollow(ctx, scroller);
   const { game, sheet } = ctx;
 
   return <div className="fs-phone">
     <header className="fs-phone__top">
       <BackLink ctx={ctx} large />
-      <div className="fs-phone__title"><h1>{game.scene_title}</h1><small>{game.title} · {statusText(game)}</small></div>
+      <div className="fs-phone__title"><h1>{preventOrphanMiddleDot(game.scene_title)}</h1><small>{preventOrphanMiddleDot(`${game.title} · ${statusText(game)}`)}</small></div>
       <Button variant="ghost" icon size="lg" aria-label="场景与在场人物" title="场景与在场人物" onClick={() => { ctx.openSheet("scene"); }}><Icon name="users" size={20} /></Button>
     </header>
     <ConnectionBadge ctx={ctx} />
-    <div ref={scroller} className="fs-phone__feed" role="region" aria-label="这一局的记录" tabIndex={-1}><div className="fs-phone__col table-feed" aria-live="polite"><Feed ctx={ctx} scroller={scroller} /></div></div>
-    <div className="fs-phone__dock">{ctx.rollPrompt}{ctx.turnStatus}{ctx.composer}</div>
+    <div ref={scroller} className="fs-phone__feed" role="region" aria-label="这一局的记录" tabIndex={-1}><div className="fs-phone__col table-feed" aria-live="polite"><Feed ctx={ctx} /></div></div>
+    <div className="fs-phone__dock"><DockFollow ctx={ctx} follow={follow} />{ctx.rollPrompt}{ctx.turnStatus}{ctx.composer}</div>
     <nav className="fs-tabbar" aria-label="这一局的资料">{ctx.panels.map((key) => <Button key={key} variant="ghost" className="fs-tabbar__item" aria-pressed={sheet === key} onClick={() => { ctx.openSheet(key); }}>
       <Icon name={asideIcon(key)} size={20} /><span>{PANEL_LABELS[key]}</span>{ctx.unread[key] ? <UnreadDot whisper={key === "whispers"} /> : null}
     </Button>)}</nav>

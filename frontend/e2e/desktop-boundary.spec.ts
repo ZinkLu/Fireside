@@ -10,6 +10,16 @@ test("A narrow authoring window explains the required width @consumer", async ({
   await page.goto(`/worlds/${world.id}`);
   await expect(page.getByRole("heading", { name: "请放宽窗口" })).toBeVisible();
   await expect(page.getByText("牌桌在手机上可以直接用。")).toBeVisible();
+  const back = page.getByRole("link", { name: "返回世界列表" });
+  await expect(back).toBeVisible();
+  await expect(back).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(back).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(back).toBeFocused();
+  await back.click();
+  await page.waitForURL(/\/worlds$/);
+  await expect(page.getByRole("heading", { name: "请放宽窗口" })).toHaveCount(0);
 });
 
 test("Rule documents and the sandbox work on a narrow screen @consumer", async ({ page, request }) => {

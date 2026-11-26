@@ -1,6 +1,6 @@
 import type { GameDraft, GameEvent, SeatPublic } from "@fireside/api-client";
 import { continuesAuthor, isNumber, isString, seatNameOf, speakerOf } from "@fireside/domain";
-import { Action, Collapsible, Narration, Speech, StageCue, StreamingText, useReducedMotion } from "@fireside/ui";
+import { Action, Collapsible, hasScriptWrapper, Narration, Speech, StageCue, StreamingText, useReducedMotion } from "@fireside/ui";
 import { memo, type CSSProperties } from "react";
 import { Icon } from "../../shared/ui/Icon";
 import { DiceCheck } from "./DiceCheck";
@@ -28,7 +28,9 @@ function Verdict({ roll }: { roll: RollOutcome }) {
 }
 
 function Need({ roll }: { roll: RollOutcome }) {
-  return roll.target !== null && roll.target !== undefined ? <span className="fs-roll__need">需要 {roll.comparator} {roll.target}</span> : null;
+  if (!isNumber(roll.target)) return null;
+  const condition = roll.comparator === ">=" ? `${String(roll.target)} 或以上` : roll.comparator === "<=" ? `${String(roll.target)} 或以下` : roll.comparator === ">" ? `大于 ${String(roll.target)}` : `小于 ${String(roll.target)}`;
+  return <span className="fs-roll__need">掷出 {condition}即成功</span>;
 }
 
 /** Inline roll card for narrow layouts. */
@@ -49,13 +51,12 @@ function SceneCue({ event }: { event: GameEvent }) {
   return <h2 className="fs-scene-cue"><span className="fs-scene-cue__title">{event.text}</span></h2>;
 }
 
-function CalcCue({ event, seats }: { event: GameEvent; seats: readonly SeatPublic[] }) {
+function CalcCue({ event }: { event: GameEvent }) {
   const mechanics = event.detail.mechanics;
 
-  if (isString(mechanics?.controller_changed)) return <StageCue>{seatNameOf(seats, mechanics.controller_changed)}的座位已换人。</StageCue>;
-
+  if (isString(mechanics?.controller_changed) || mechanics?.requested_roll) return null;
   if (mechanics?.screen_roll) return <StageCue>GM 在帷幕后掷了骰。</StageCue>;
-
+  if (event.kind === "system") return null;
   if (!isString(mechanics?.code)) return <StageCue>{event.text}</StageCue>;
 
   return <Collapsible className="fs-calc-cue" summary={isString(mechanics.reason) && mechanics.reason ? mechanics.reason : "计算记录"}>
@@ -89,12 +90,12 @@ export const EventLine = memo(function EventLine({ event, previous, seats, from,
 
   switch (event.kind) {
     case "narration": return <Narration><Reveal text={event.text} from={from} /></Narration>;
-    case "speech": return <Speech speaker={speaker} seat={seat}><Reveal text={event.text} from={from} /></Speech>;
-    case "action": return <Action actor={speaker} seat={seat}><Reveal text={event.text} from={from} /></Action>;
+    case "speech": return <Speech speaker={speaker} seat={seat} quoted={hasScriptWrapper(event.text, "speech")}><Reveal text={event.text} from={from} /></Speech>;
+    case "action": return <Action actor={speaker} seat={seat} quoted={hasScriptWrapper(event.text, "action")}><Reveal text={event.text} from={from} /></Action>;
     case "roll": return event.detail.roll ? <RollInline liveCheck={liveCheck} roll={event.detail.roll} name={event.detail.roll.actor || seatNameOf(seats, event.author_seat_id)} seat={seat} /> : <StageCue>{event.text}</StageCue>;
     case "scene": return <SceneCue event={event} />;
     case "state": return <StateLine event={event} />;
-    default: return <CalcCue event={event} seats={seats} />;
+    default: return <CalcCue event={event} />;
   }
 });
 
@@ -104,8 +105,6 @@ export function DraftLine({ draft, seats, onProgress }: { draft: GameDraft; seat
   const text = <StreamingText text={draft.text} live onProgress={onProgress} />;
 
   if (draft.field === "narration") return <Narration>{text}</Narration>;
-
-  if (draft.field === "action") return <Action actor={name} seat={seat}>{text}</Action>;
-
-  return <Speech speaker={name} seat={seat}>{text}</Speech>;
+  if (draft.field === "action") return <Action actor={name} seat={seat} quoted={hasScriptWrapper(draft.text, "action")}>{text}</Action>;
+  return <Speech speaker={name} seat={seat} quoted={hasScriptWrapper(draft.text, "speech")}>{text}</Speech>;
 }

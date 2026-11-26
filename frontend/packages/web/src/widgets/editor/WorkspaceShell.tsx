@@ -3,6 +3,7 @@ import { FileTree, QuickOpen, type FileTreeDrop, type FileTreeNode, type QuickOp
 import { Button, Dialog, Icon, Menu, useMediaQuery, type MenuItem } from "@fireside/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
+import { markdownPreview } from "@fireside/domain";
 import { AuthoringDrawerBody } from "../../features/authoring/AuthoringProvider";
 import { useAuthoringHost, type AuthoringEditorContext } from "../../features/authoring/context";
 import { ancestorsOf, descendantsOf, docIconFor, folderPathOf, toFileTreeNodes } from "../../entities/wiki/editorTypes";
@@ -225,7 +226,7 @@ export function WorkspaceShell({
     for (const hit of search.data ?? []) {
       const doc = docsById.get(hit.id);
 
-      if (doc) items.push({ id: doc.id, label: doc.name, icon: docIconFor(doc, schema), group: "正文", detail: hit.excerpt });
+      if (doc) items.push({ id: doc.id, label: doc.name, icon: docIconFor(doc, schema), group: "正文", detail: markdownPreview(hit.excerpt) });
     }
 
     return items;

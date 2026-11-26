@@ -36,7 +36,7 @@
 .fs-col__pad { padding: var(--space-4) var(--space-5) var(--space-6); }
 
 /* Table toolbar */
-.fs-topbar { display: flex; flex: none; align-items: center; gap: var(--space-3); height: 54px; padding: 0 var(--space-4) 0 var(--space-2); box-sizing: border-box; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg-panel) 88%, transparent); backdrop-filter: blur(12px); }
+.fs-topbar { position: relative; z-index: 2; display: flex; flex: none; align-items: center; gap: var(--space-3); height: 54px; padding: 0 var(--space-4) 0 var(--space-2); box-sizing: border-box; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg-panel) 88%, transparent); backdrop-filter: blur(12px); }
 .fs-topbar__brand { display: grid; flex: none; place-items: center; width: 36px; height: 36px; color: var(--accent); }
 .fs-topbar__title { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; color: var(--text); font: 700 16px/22px var(--font-story); letter-spacing: .02em; text-overflow: ellipsis; white-space: nowrap; }
 .fs-topbar__meta { color: var(--text-3); font: 400 12px/18px var(--font-sans); }
@@ -153,7 +153,7 @@
 .fs-phone__col { display: flex; flex-direction: column; gap: var(--space-3); }
 .fs-phone__col .fs-narration, .fs-phone__col .fs-line { font-size: 16px; line-height: 29px; }
 .fs-phone__col .fs-line__who { line-height: 29px; }
-.fs-phone__dock { display: flex; flex: none; flex-direction: column; gap: var(--space-2); max-height: 60%; overflow: auto; padding: var(--space-2) var(--space-4) var(--space-3); }
+.fs-phone__dock { position: relative; display: flex; flex: none; flex-direction: column; gap: var(--space-2); max-height: 60%; overflow: auto; padding: var(--space-2) var(--space-4) var(--space-3); }
 .fs-phone__dock .fs-roll-prompt { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-4) var(--space-4) var(--space-4) var(--space-4); }
 .fs-phone__dock .fs-roll-prompt__act { align-items: stretch; }
 .fs-phone__dock .fs-roll-prompt__act .fs-btn { width: 100%; }

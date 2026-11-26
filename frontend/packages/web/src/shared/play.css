@@ -58,7 +58,7 @@
 .fs-turn__hint { flex: 1; min-width: 0; margin: 0; color: var(--text-3); font: 400 13.5px/20px var(--font-sans); }
 .fs-turn__hint::before { content: "〔"; }
 .fs-turn__hint::after { content: "〕"; }
-.fs-turn__actions { display: flex; flex: none; gap: var(--space-2); }
+.fs-turn__actions { display: flex; flex: none; align-items: center; gap: var(--space-2); }
 .fs-turn__actions .fs-btn--ghost { color: var(--text-3); }
 .fs-turn__actions .fs-btn--ghost:hover { color: var(--text); }
 
