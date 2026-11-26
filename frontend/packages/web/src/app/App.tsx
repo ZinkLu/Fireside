@@ -12,7 +12,6 @@ import { LaunchTransitionProvider } from "../shared/ui/LaunchTransitionProvider"
 import { AppShell } from "./AppShell";
 import { RouteError } from "./RouteError";
 
-const RecentGamesPage = lazy(() => import("../pages/RecentGamesPage").then((m) => ({ default: m.RecentGamesPage })));
 const WorldsPage = lazy(() => import("../pages/WorldsPage").then((m) => ({ default: m.WorldsPage })));
 const WorldPage = lazy(() => import("../pages/WorldPage").then((m) => ({ default: m.WorldPage })));
 const ModulesPage = lazy(() => import("../pages/ModulesPage").then((m) => ({ default: m.ModulesPage })));
@@ -40,7 +39,7 @@ const router = createBrowserRouter([{ element: <><ScrollRestoration /><Outlet />
     errorElement: <RouteError />,
     children: [
       { path: "/", element: <HomePage /> },
-      { path: "/games", element: <RecentGamesPage /> },
+      { path: "/games", element: <Navigate replace to="/" /> },
       { path: "/worlds", element: <WorldsPage /> },
       { path: "/modules", element: <ModulesPage /> },
       { path: "/rules", element: <RulesPage /> },

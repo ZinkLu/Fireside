@@ -13,7 +13,8 @@
   font: 700 calc(var(--size) * .48)/1 var(--font-story);
   transition: box-shadow var(--duration-base) var(--ease-standard);
 }
-.fs-avatar__char { transform: translateY(-.03em); }
+/* Center the fallback using the font's metrics, including when CJK glyphs use a different font. */
+.fs-avatar__char { line-height: normal; text-box: trim-both text; }
 .fs-avatar > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .fs-avatar--xs { --size: var(--size-avatar-xs); }
 .fs-avatar--sm { --size: var(--size-avatar-sm); }

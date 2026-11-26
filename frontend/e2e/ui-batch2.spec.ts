@@ -195,7 +195,7 @@ test("Responsive layouts at 1440, 1100, and 390px and reduced-motion stay clean 
   ]) {
     await page.setViewportSize(viewport);
 
-    for (const route of ["/", "/games", "/settings?section=services", "/settings?section=usage", "/settings?section=appearance", "/no-such-page"]) {
+    for (const route of ["/", "/settings?section=services", "/settings?section=usage", "/settings?section=appearance", "/no-such-page"]) {
       await page.goto(route);
       await expect(page.locator("main")).toBeVisible();
 

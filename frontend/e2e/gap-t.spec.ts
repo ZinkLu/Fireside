@@ -11,14 +11,14 @@ test.afterEach(async ({ page, request }) => {
   await request.delete(`${API}/games/${gameId}`);
 });
 
-test("Procedural covers render themed seals and bounded grain without artwork @smoke", async ({ page, request }) => {
+test("Lobby adventure covers keep their themed gradient and bounded grain @smoke", async ({ page, request }) => {
   await sampleVersion(request);
   await page.goto("/");
 
   const card = page.locator(".fs-module-card").filter({ hasText: "春风亭·雪夜刀" }).first();
   const cover = card.locator(".fs-procedural-cover");
   await expect(cover).toBeVisible();
-  await expect(cover.locator(".fs-procedural-seal")).toHaveText("春");
+  await expect(page.locator(".fs-module-card .fs-procedural-seal, .fs-module-card .fs-procedural-cover__spine")).toHaveCount(0);
   await expect(cover.locator("img")).toHaveCount(0);
   await expect(cover.locator("feTurbulence")).toHaveCount(1);
   await expect(cover.locator(".fs-procedural-texture")).toHaveCSS("opacity", "0.025");
