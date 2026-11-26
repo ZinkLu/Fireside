@@ -231,6 +231,8 @@
 
 .fs-spotlight__orbit {
   position: absolute;
+  inset: 0;
+  margin: auto;
   width: clamp(216px, 27dvh, 276px);
   height: clamp(216px, 27dvh, 276px);
   pointer-events: none;
@@ -286,15 +288,13 @@
   transform: rotate(45deg);
 }
 
-.fs-spotlight__orbit--hex,
-.fs-spotlight__orbit--compass {
-  display: grid;
-  place-items: center;
-}
-
 .fs-spotlight__orbit-svg {
+  position: absolute;
+  inset: -6%;
+  display: block;
   width: 112%;
   height: 112%;
+  margin: auto;
   overflow: visible;
 }
 
@@ -327,8 +327,9 @@
 .fs-spotlight__watermark {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   color: color-mix(in srgb, var(--spotlight-color) 52%, var(--text));
   opacity: 0.065;
   font: 700 clamp(188px, 19vw, 258px)/1 var(--font-display);
@@ -674,6 +675,8 @@
 .fs-launch-bar__pip-ring {
   position: relative;
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 2px;
   border-radius: var(--radius-full);
   border: 1.5px solid transparent;
@@ -939,7 +942,8 @@
   .fs-pick-stage .fs-spotlight__crest {
     height: 46%;
     align-self: start;
-    padding: var(--space-5) var(--space-4) 0;
+    margin-top: var(--space-2);
+    padding: 0 var(--space-4);
   }
   .fs-pick-stage .fs-spotlight__orbit {
     width: 176px;
