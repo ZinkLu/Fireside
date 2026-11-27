@@ -7,7 +7,6 @@ from collections.abc import Iterable, Sequence
 from dataclasses import replace
 
 from fireside_kernel.errors import DomainError, ErrorCode, NotFound
-from fireside_kernel.ids import MediaAssetId, WorldId
 from fireside_kernel.paging import Page, decode_cursor, paginate
 from sqlalchemy import ColumnElement, Select, func, literal_column, or_, select, text, update
 
@@ -17,6 +16,7 @@ from fireside.store.entities.media import MediaAssetData, MediaAssetEntity
 from fireside.store.entities.world import EntityEntity
 from fireside.store.orm.repository import BaseEntityRepository
 from fireside.store.orm.session import get_clock
+from fireside_models.ids import MediaAssetId, WorldId
 from fireside_models.media import MediaAsset, MediaRole, MediaStatus, References
 
 logger = logging.getLogger(__name__)

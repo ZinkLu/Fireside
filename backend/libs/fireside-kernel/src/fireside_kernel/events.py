@@ -1,4 +1,4 @@
-"""Domain events published after transaction commit."""
+"""Domain events published after transaction commit, and their collection and delivery."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, ClassVar, Protocol, TypeVar
 
-from fireside_kernel.ids import GameEventId, GameId, MediaAssetId, SeatId, WorldId, new_id
+from fireside_kernel.ids import new_id
 
 logger = logging.getLogger(__name__)
 
@@ -23,70 +23,6 @@ class DomainEvent:
 
 E = TypeVar("E", bound=DomainEvent)
 Unsubscribe = Callable[[], None]
-
-
-@dataclass(frozen=True, kw_only=True)
-class GameEventAppended(DomainEvent):
-    """A durable game event was appended."""
-
-    name: ClassVar[str] = "game.event"
-    game_id: GameId
-    game_event_id: GameEventId
-    seq: int
-
-
-@dataclass(frozen=True, kw_only=True)
-class GameUpdated(DomainEvent):
-    """Game metadata changed."""
-
-    name: ClassVar[str] = "game.updated"
-    game_id: GameId
-
-
-@dataclass(frozen=True, kw_only=True)
-class SeatChanged(DomainEvent):
-    name: ClassVar[str] = "seat.changed"
-    game_id: GameId
-    seat_id: SeatId
-
-
-@dataclass(frozen=True, kw_only=True)
-class KnowledgeChanged(DomainEvent):
-    """The knowledge visible to a seat changed."""
-
-    name: ClassVar[str] = "knowledge.changed"
-    game_id: GameId
-    seat_id: SeatId
-
-
-@dataclass(frozen=True, kw_only=True)
-class UsageRecorded(DomainEvent):
-    name: ClassVar[str] = "usage.updated"
-    cost_usd_micros: int
-    world_id: WorldId | None = None
-    game_id: GameId | None = None
-    job_id: str | None = None
-
-
-@dataclass(frozen=True, kw_only=True)
-class MediaAssetCreated(DomainEvent):
-    name: ClassVar[str] = "media.created"
-    world_id: WorldId | None
-    asset_id: MediaAssetId
-
-
-@dataclass(frozen=True, kw_only=True)
-class MediaAssetUpdated(DomainEvent):
-    name: ClassVar[str] = "media.updated"
-    world_id: WorldId | None
-    asset_id: MediaAssetId
-
-
-@dataclass(frozen=True, kw_only=True)
-class MediaAssetArchived(DomainEvent):
-    name: ClassVar[str] = "media.archived"
-    world_id: WorldId | None
-    asset_id: MediaAssetId
 
 
 class EventCollector(Protocol):

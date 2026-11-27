@@ -9,11 +9,11 @@ from dataclasses import replace
 from fireside_docs.document import DocumentLinkTarget, LinkCatalog
 from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound, ValidationError
-from fireside_kernel.ids import EntityId, WorldId, new_entity_id
 from fireside_kernel.text import normalize_name
 
 from fireside.store.repos.modules import SqlModuleRepository
 from fireside.store.repos.world import SqlEntityRepository, SqlWorldRepository
+from fireside_models.ids import EntityId, WorldId, new_entity_id
 from fireside_models.world import DocumentDirectoryEntry, DocumentSource, Entity, LibraryEntry, TreeNode, document_paths
 
 

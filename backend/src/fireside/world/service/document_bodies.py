@@ -6,7 +6,6 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from fireside_docs.collaboration import (
-    BodyChanged,
     apply_update,
     export_snapshot,
     export_updates,
@@ -27,9 +26,10 @@ from fireside_docs.wiki_grammar import targets
 from fireside_ioc import BaseService
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed
 from fireside_kernel.events import EventCollector
-from fireside_kernel.ids import EntityId
 
 from fireside.store.repos.docs import SqlDocumentBodyRepository
+from fireside_models.events import BodyChanged
+from fireside_models.ids import EntityId
 
 COMPACT_THRESHOLD = 64
 

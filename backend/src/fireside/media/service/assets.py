@@ -12,8 +12,7 @@ from fireside_ioc import BaseService
 from fireside_kernel.blobs import BlobRef, BlobStore
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import DomainError, ErrorCode, Immutable, NotFound, PreconditionFailed, ValidationError
-from fireside_kernel.events import EventCollector, MediaAssetArchived, MediaAssetCreated, MediaAssetUpdated
-from fireside_kernel.ids import MediaAssetId, WorldId, new_media_asset_id
+from fireside_kernel.events import EventCollector
 from fireside_kernel.paging import Page
 
 from fireside.media.config import MediaConfig
@@ -21,6 +20,8 @@ from fireside.media.policy import IMAGE_MIMES, MediaPolicy, check_role_for_kind,
 from fireside.media.probes import AudioProbe, ImageProbe
 from fireside.store.repos.media import SqlMediaAssetRepository
 from fireside.store.repos.world import SqlWorldRepository
+from fireside_models.events import MediaAssetArchived, MediaAssetCreated, MediaAssetUpdated
+from fireside_models.ids import MediaAssetId, WorldId, new_media_asset_id
 from fireside_models.media import (
     MUTABLE_FIELDS,
     ContentHandle,

@@ -11,8 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar
 
-from fireside_kernel.ids import GameId, SeatId
-
+from fireside_models.ids import GameId, SeatId
 from fireside_models.llm import Message
 
 logger = logging.getLogger(__name__)

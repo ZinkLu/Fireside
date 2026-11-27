@@ -7,12 +7,13 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from fireside_kernel import events as ev
-from fireside_kernel.ids import GameId, WorldId
+from fireside_kernel.events import DomainEvent
 
 from fireside.server.broadcaster import EVERYONE, OWNER_ONLY, SIGNAL, Broadcaster, FrameSpec, Topic, Visibility
 from fireside.server.dto import j
 from fireside.store.repositories import SqlRepositories
+from fireside_models import events as ev
+from fireside_models.ids import GameId, WorldId
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,7 @@ class FrameMapper:
 
     def __init__(self, repos: SqlRepositories, broadcaster: Broadcaster) -> None:
         self.repos, self.broadcaster = repos, broadcaster
-        self._handlers: dict[type[ev.DomainEvent], _Handler] = {
+        self._handlers: dict[type[DomainEvent], _Handler] = {
             ev.GameEventAppended: self._game_event,
             ev.GameUpdated: self._game_updated,
             ev.SeatChanged: self._seat_changed,
@@ -48,7 +49,7 @@ class FrameMapper:
             ev.MediaAssetArchived: self._media_asset_changed,
         }
 
-    async def map(self, e: ev.DomainEvent) -> list[FrameSpec]:
+    async def map(self, e: DomainEvent) -> list[FrameSpec]:
         handler = self._handlers.get(type(e))
         return await handler(e) if handler is not None else []
 

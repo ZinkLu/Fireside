@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import logging
 
-from fireside_kernel.events import UsageRecorded
-from fireside_kernel.ids import GameId
 from fireside_kernel.repositories import TransactionScope
 
 from fireside.store.repositories import SqlRepositories
+from fireside_models.events import UsageRecorded
+from fireside_models.ids import GameId
 from fireside_models.llm import UsageAggregate, UsageQuery, UsageRecord
 
 logger = logging.getLogger(__name__)

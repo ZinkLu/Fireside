@@ -17,7 +17,6 @@ import httpx2
 import pydantic_ai
 from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import DomainError, ErrorCode, ProviderError, ValidationError
-from fireside_kernel.ids import new_usage_id
 from pydantic import BaseModel
 from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability
@@ -67,6 +66,7 @@ from fireside.llm.errors import (
 from fireside.llm.models.tokens import estimate_messages_tokens, estimate_tokens
 from fireside.llm.retry import delay_for, pause, retry_schedule
 from fireside.llm.testing import TestProviderControl
+from fireside_models.ids import new_usage_id
 from fireside_models.llm import CallContext, Message, ModelSpec, Outcome, Purpose, Usage, UsageRecord
 
 if TYPE_CHECKING:

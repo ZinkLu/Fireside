@@ -5,11 +5,11 @@ from __future__ import annotations
 from dataclasses import asdict, fields
 from typing import Any
 
-from fireside_kernel.ids import EntityId, WorldId
 from pydantic import BaseModel, JsonValue
 
 from fireside.store.codec import to_jsonable
 from fireside.world.service.entities import entity_fingerprint
+from fireside_models.ids import EntityId, WorldId
 from fireside_models.world import DocumentSource, Entity
 
 

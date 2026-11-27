@@ -6,7 +6,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
-from fireside_kernel.ids import (
+from pydantic import JsonValue
+
+from fireside_models.ids import (
     EntityId,
     GameEventId,
     GameId,
@@ -17,7 +19,6 @@ from fireside_kernel.ids import (
     RuleSnapshotId,
     SeatId,
 )
-from pydantic import JsonValue
 
 SeatRole = Literal["gm", "player", "npc"]
 OccupantKind = Literal["ai", "human"]

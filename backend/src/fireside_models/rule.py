@@ -11,11 +11,11 @@ from typing import Literal
 
 from fireside_docs.wiki_grammar import link_target
 from fireside_kernel.errors import ValidationError
-from fireside_kernel.ids import RuleSnapshotId, WorldId
 from fireside_kernel.text import normalize_name
 from pydantic import JsonValue, TypeAdapter
 from pydantic import ValidationError as InputError
 
+from fireside_models.ids import RuleSnapshotId, WorldId
 from fireside_models.world import Entity, TreeNode, document_paths
 
 RULE_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{1,63}$")

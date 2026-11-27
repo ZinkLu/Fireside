@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 
 from fireside_ioc import BaseService
 from fireside_kernel.errors import ValidationError
-from fireside_kernel.ids import GameId, SeatId
 from fireside_kernel.repositories import TransactionScope
 
 from fireside.agents.host import AgentHost
@@ -17,6 +16,7 @@ from fireside.play.config import PlayConfig
 from fireside.play.prompts import GM_BASE, GM_PREP_BASE, SEAT_BASE
 from fireside.play.service.agent_tools import TurnTools, document_index
 from fireside.store.repos.games import SqlSeatAgentSessionRepository
+from fireside_models.ids import GameId, SeatId
 from fireside_models.llm import CallContext, Purpose
 from fireside_models.module import ModuleContent
 from fireside_models.play import EventVisibility, GameEvent, Seat, SeatAgentSession

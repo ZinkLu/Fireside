@@ -3,8 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from fireside_kernel.ids import EntityId, WorldId, new_entity_id
-
+from fireside_models.ids import EntityId, WorldId, new_entity_id
 from fireside_models.module import ModuleCast
 from fireside_models.world import Entity, TreeNode
 

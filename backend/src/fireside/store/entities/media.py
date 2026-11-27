@@ -4,12 +4,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Self
 
-from fireside_kernel.ids import MediaAssetId, WorldId
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fireside.store.orm.base import Base
 from fireside.store.orm.types import JsonOf
+from fireside_models.ids import MediaAssetId, WorldId
 from fireside_models.media import MediaAsset, MediaKind, MediaProvenance, MediaProvenanceKind, MediaRole, MediaStatus
 
 

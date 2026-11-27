@@ -7,7 +7,6 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from fireside_kernel.errors import ValidationError
-from fireside_kernel.ids import GameEventId, GameId, KnowledgeId, ModuleId, PrincipalId, SeatId
 from fireside_kernel.paging import Page, decode_cursor, paginate
 from sqlalchemy import ColumnElement, delete, func, select, tuple_, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -21,6 +20,7 @@ from fireside.store.entities.games import (
     SeatEntity,
 )
 from fireside.store.orm.repository import BaseEntityRepository
+from fireside_models.ids import GameEventId, GameId, KnowledgeId, ModuleId, PrincipalId, SeatId
 from fireside_models.play import (
     EventKind,
     Game,

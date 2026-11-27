@@ -8,7 +8,6 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from fireside_kernel.errors import DomainError
-from fireside_kernel.ids import GameId, SeatId
 
 from fireside.play.service.games import GameService
 from fireside.play.service.table import TableService
@@ -17,6 +16,7 @@ from fireside.server.broadcaster import Broadcaster, Visibility
 from fireside.server.frame_mapping import envelope, game_topic
 from fireside.store.orm.session import close_current_session
 from fireside.store.orm.transaction import transaction_scope
+from fireside_models.ids import GameId, SeatId
 from fireside_models.play import EventVisibility
 
 if TYPE_CHECKING:

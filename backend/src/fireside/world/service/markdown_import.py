@@ -16,12 +16,12 @@ from typing import TYPE_CHECKING
 from fireside_docs.wiki_grammar import attribute_targets, targets
 from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound, ValidationError
-from fireside_kernel.ids import EntityId, WorldId
 from fireside_kernel.text import normalize_name
 
 from fireside.store.repos.world import SqlEntityRepository, SqlWorldRepository
 from fireside.world.markdown.entry import MAX_FILES, EntryFile, entry_file_text, parse_entry_file
 from fireside.world.markdown.module import add_folder
+from fireside_models.ids import EntityId, WorldId
 from fireside_models.world import (
     Entity,
     EntryAction,

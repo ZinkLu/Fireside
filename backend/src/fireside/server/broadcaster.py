@@ -12,9 +12,10 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Literal, NamedTuple, Protocol
 
 from fireside_kernel.events import DomainEvent
-from fireside_kernel.ids import PrincipalId, SeatId, new_id
+from fireside_kernel.ids import new_id
 
 from fireside.store.orm.session import close_current_session
+from fireside_models.ids import PrincipalId, SeatId
 from fireside_models.play import EventVisibility
 
 logger = logging.getLogger(__name__)

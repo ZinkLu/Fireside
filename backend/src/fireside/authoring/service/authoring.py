@@ -18,16 +18,6 @@ from fireside_docs.fork import DocumentFork, current_frontiers
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
-from fireside_kernel.ids import (
-    AuthoringProposalId,
-    AuthoringSessionId,
-    EntityId,
-    ModuleId,
-    WorldId,
-    new_authoring_message_id,
-    new_authoring_proposal_id,
-    new_authoring_session_id,
-)
 
 from fireside.agents.host import AgentHost
 from fireside.agents.instance import AgentInstance
@@ -71,6 +61,16 @@ from fireside_models.authoring import (
     SearchCapabilities,
     SessionDetail,
     Snapshot,
+)
+from fireside_models.ids import (
+    AuthoringProposalId,
+    AuthoringSessionId,
+    EntityId,
+    ModuleId,
+    WorldId,
+    new_authoring_message_id,
+    new_authoring_proposal_id,
+    new_authoring_session_id,
 )
 from fireside_models.llm import CallContext
 from fireside_models.module import Module

@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 import pytest
 from fireside.agents.host import AgentHost
-from fireside_kernel.ids import EntityId, GameId, SeatId
+from fireside_models.ids import EntityId, GameId, SeatId
 from fireside.llm.secrets import InMemorySecretsStore
 from fireside.llm.config import LlmConfig
 from fireside.llm.gateway import build_gateway

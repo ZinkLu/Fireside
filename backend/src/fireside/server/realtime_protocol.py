@@ -5,11 +5,11 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 
 from fireside_kernel.errors import ErrorCode
-from fireside_kernel.ids import AuthoringSessionId
 from pydantic import BaseModel, Field, RootModel
 from pydantic.json_schema import models_json_schema
 
 from fireside.server.authoring_replies import REPLY_ID_PATTERN, AuthoringMessageIn, ReplyState
+from fireside_models.ids import AuthoringSessionId
 
 #: Clients choose subscription identifiers per connection.
 SUB_PATTERN = r"^[A-Za-z0-9_.:-]{1,64}$"

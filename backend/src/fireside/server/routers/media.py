@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any, Literal
 from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fireside_kernel.errors import ErrorCode, PreconditionFailed, VisibilityDenied
-from fireside_kernel.ids import GameId, MediaAssetId, WorldId
 from pydantic import BaseModel, Field
 
 from fireside.server.container import Container
@@ -23,6 +22,7 @@ from fireside.server.deps import (
 )
 from fireside.server.dto import j
 from fireside_models.access import Principal
+from fireside_models.ids import GameId, MediaAssetId, WorldId
 from fireside_models.media import GcReport, MediaAsset, References
 
 if TYPE_CHECKING:

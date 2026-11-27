@@ -11,8 +11,7 @@ from typing import TYPE_CHECKING, overload
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, PreconditionFailed, ValidationError
-from fireside_kernel.events import EventCollector, GameEventAppended, GameUpdated, KnowledgeChanged, SeatChanged
-from fireside_kernel.ids import GameId, SeatId, new_game_event_id, new_knowledge_id
+from fireside_kernel.events import EventCollector
 from pydantic import JsonValue, TypeAdapter
 
 from fireside.play.calculator import run_calculation
@@ -25,6 +24,8 @@ from fireside.store.repos.games import (
     SqlKnowledgeRepository,
     SqlSeatRepository,
 )
+from fireside_models.events import GameEventAppended, GameUpdated, KnowledgeChanged, SeatChanged
+from fireside_models.ids import GameId, SeatId, new_game_event_id, new_knowledge_id
 from fireside_models.play import (
     CalcResult,
     EventDetail,

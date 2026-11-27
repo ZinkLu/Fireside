@@ -7,8 +7,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Final, Literal, get_args
 
-from fireside_kernel.ids import AgentTraceId, GameId, SeatId
 from pydantic import BaseModel, ConfigDict, Field
+
+from fireside_models.ids import AgentTraceId, GameId, SeatId
 
 logger = logging.getLogger(__name__)
 

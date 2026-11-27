@@ -10,13 +10,12 @@ from typing import Any
 
 from fireside_kernel.errors import ValidationError
 from fireside_kernel.front_matter import normalize_newlines, split_front_matter
-from fireside_kernel.ids import EntityId, RuleSnapshotId, WorldId
 from fireside_kernel.text import normalize_name
 from pydantic import TypeAdapter
 from pydantic import ValidationError as InputError
 
 from fireside.world.markdown.entry import entry_front_matter, file_text, parse_entry_file
-from fireside_models.ids import stable_id
+from fireside_models.ids import EntityId, RuleSnapshotId, WorldId, stable_id
 from fireside_models.module import ModuleCast, ModuleContent
 from fireside_models.rule import RuleDocumentSchema, check_rule_id
 from fireside_models.world import Entity, TreeNode, WorldSource, document_paths

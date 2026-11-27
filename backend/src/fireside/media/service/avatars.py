@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING
 
 from fireside_ioc import BaseService
 from fireside_kernel.blobs import BlobRef, BlobStore
-from fireside_kernel.ids import MediaAssetId
 
 from fireside.store.repos.media import SqlMediaAssetRepository
+from fireside_models.ids import MediaAssetId
 from fireside_models.media import AvatarFile
 
 if TYPE_CHECKING:

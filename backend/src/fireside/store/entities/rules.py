@@ -1,11 +1,11 @@
 from datetime import datetime
 
-from fireside_kernel.ids import RuleSnapshotId, WorldId
 from sqlalchemy import ForeignKey, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fireside.store.orm.base import Base
 from fireside.store.orm.types import JsonOf
+from fireside_models.ids import RuleSnapshotId, WorldId
 from fireside_models.rule import DocumentTypeSchema, Rule, RuleSnapshot
 
 

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from fireside_kernel.ids import GameId, InviteId, PrincipalId, SeatId
+from fireside_models.ids import GameId, InviteId, PrincipalId, SeatId
 
 PrincipalKind = Literal["owner", "guest"]
 

@@ -3,12 +3,12 @@
 from datetime import datetime
 from typing import Self
 
-from fireside_kernel.ids import GameId, InviteId, PrincipalId, SeatId
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fireside.store.orm.base import Base
 from fireside_models.access import Invite, Principal, PrincipalKind, Session
+from fireside_models.ids import GameId, InviteId, PrincipalId, SeatId
 
 
 class PrincipalEntity(Base):

@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound, ValidationError
-from fireside_kernel.ids import EntityId, GameId
 
 from fireside.store.repos.games import SqlGameRepository
 from fireside.store.repos.modules import SqlModuleVersionRepository
 from fireside.store.repos.rules import SqlRuleRepository
 from fireside.store.repos.world import SqlWorldRepository
+from fireside_models.ids import EntityId, GameId
 from fireside_models.module import ModuleContent
 from fireside_models.rule import RuleSnapshot
 from fireside_models.world import Entity, LibraryEntry

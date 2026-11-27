@@ -6,8 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from fireside_kernel.ids import EntityId, ModuleId, ModuleVersionId, RuleSnapshotId, WorldId
-
+from fireside_models.ids import EntityId, ModuleId, ModuleVersionId, RuleSnapshotId, WorldId
 from fireside_models.world import Entity, TreeNode, World, WorldSource
 
 CastRole = Literal["player", "npc"]

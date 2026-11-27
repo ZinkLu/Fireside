@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from fireside_kernel.ids import ModuleId, ModuleVersionId
+from fireside_models.ids import ModuleId, ModuleVersionId
 
 
 @dataclass(frozen=True, kw_only=True)

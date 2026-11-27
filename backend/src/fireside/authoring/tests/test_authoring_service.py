@@ -22,7 +22,7 @@ from fireside.authoring.web_search import WebSearch
 from fireside.authoring.service.authoring import AuthoringService
 from fireside.authoring.config import AuthoringConfig
 from fireside_kernel.errors import DomainError
-from fireside_kernel.ids import new_authoring_proposal_id
+from fireside_models.ids import new_authoring_proposal_id
 from fireside_models.llm import Message
 from fireside.store.orm.transaction import transaction_scope
 from fireside.store.orm.session import close_current_session

@@ -15,12 +15,9 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-from typing import ClassVar
 
 import loro
 from fireside_kernel.errors import ValidationError
-from fireside_kernel.events import DomainEvent
-from fireside_kernel.ids import EntityId
 from pydantic import JsonValue
 
 from fireside_docs.document import (
@@ -37,13 +34,6 @@ from fireside_docs.document import (
 )
 
 ROOT_DOC_KEY = "doc"
-
-
-@dataclass(frozen=True, kw_only=True)
-class BodyChanged(DomainEvent):
-    name: ClassVar[str] = "document.body"
-    entity_id: EntityId
-    update: bytes
 
 
 def _configure_text_styles(doc: loro.LoroDoc) -> None:
@@ -847,7 +837,6 @@ def initial_body_state(markdown: str) -> bytes:
 
 __all__ = [
     "ROOT_DOC_KEY",
-    "BodyChanged",
     "apply_update",
     "export_snapshot",
     "export_updates",

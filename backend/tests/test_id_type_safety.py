@@ -11,7 +11,7 @@ def test_cross_resource_ids_are_static_errors(tmp_path):
     source = tmp_path / "id_contract.py"
     source.write_text("""
 from datetime import UTC, datetime
-from fireside_kernel.ids import AgentTraceId, EntityId, PrincipalId, SeatId, new_entity_id, new_game_id, new_invite_id, new_module_id, new_principal_id, new_seat_id, new_world_id
+from fireside_models.ids import AgentTraceId, EntityId, PrincipalId, SeatId, new_entity_id, new_game_id, new_invite_id, new_module_id, new_principal_id, new_seat_id, new_world_id
 from fireside.module.service import ModuleService
 from fireside.play.service import GameService, TableService
 from fireside.server.routers.agents import AgentTraceSummaryDto

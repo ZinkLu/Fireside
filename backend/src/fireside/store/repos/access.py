@@ -5,12 +5,12 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 
-from fireside_kernel.ids import GameId, InviteId, PrincipalId, SeatId
 from sqlalchemy import delete, select, update
 
 from fireside.store.entities.access import InviteEntity, PrincipalEntity, SessionEntity
 from fireside.store.orm.repository import BaseEntityRepository
 from fireside_models.access import Invite, Principal, Session
+from fireside_models.ids import GameId, InviteId, PrincipalId, SeatId
 
 logger = logging.getLogger(__name__)
 

@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import typer
-from fireside_kernel.ids import ModuleVersionId
+
+from fireside_models.ids import ModuleVersionId
 
 if TYPE_CHECKING:
     from fireside.server.config import FiresideConfig
@@ -425,9 +426,9 @@ def game_export(
     from typing import cast
 
     from fireside_kernel.errors import ValidationError
-    from fireside_kernel.ids import GameId, SeatId
 
     from fireside.play.service.replays import ReplayService
+    from fireside_models.ids import GameId, SeatId
     from fireside_models.play import ReplayView
 
     async def body() -> dict[str, Any]:

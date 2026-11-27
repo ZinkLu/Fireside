@@ -10,7 +10,6 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 from fireside_kernel.errors import ErrorCode, ProviderError
-from fireside_kernel.ids import GameId, SeatId, WorldId
 from pydantic import BaseModel, Field
 
 from fireside.access.config import PreferencesConfig
@@ -20,6 +19,7 @@ from fireside.server.config import save_provider_settings
 from fireside.server.container import Container
 from fireside.server.deps import get_container, owner_only, read, write
 from fireside.server.dto import j
+from fireside_models.ids import GameId, SeatId, WorldId
 from fireside_models.llm import ProviderUpdate, UsageQuery, UsageRecord
 
 logger = logging.getLogger(__name__)

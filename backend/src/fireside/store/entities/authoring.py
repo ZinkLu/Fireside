@@ -5,7 +5,6 @@ import logging
 from datetime import datetime
 from typing import Any, Self, override
 
-from fireside_kernel.ids import AuthoringMessageId, AuthoringProposalId, AuthoringSessionId, ModuleId, WorldId
 from pydantic import TypeAdapter
 from sqlalchemy import CheckConstraint, Dialect, ForeignKey, Text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -23,6 +22,7 @@ from fireside_models.authoring import (
     Proposal,
     ProposalStatus,
 )
+from fireside_models.ids import AuthoringMessageId, AuthoringProposalId, AuthoringSessionId, ModuleId, WorldId
 
 logger = logging.getLogger(__name__)
 

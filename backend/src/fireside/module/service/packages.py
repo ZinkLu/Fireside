@@ -13,8 +13,6 @@ from typing import TYPE_CHECKING
 from fireside_ioc import BaseService
 from fireside_kernel.errors import ValidationError
 from fireside_kernel.front_matter import split_front_matter
-from fireside_kernel.ids import EntityId, ModuleVersionId, RuleSnapshotId
-from fireside_kernel.upload_limits import MODULE_PACKAGE_BYTES
 from pydantic import TypeAdapter
 
 from fireside.module.avatars import AvatarFiles
@@ -29,7 +27,8 @@ from fireside.world.markdown.module import (
     parse_module_sources,
 )
 from fireside.world.service.worlds import validate_tree
-from fireside_models.ids import stable_id
+from fireside_models.ids import EntityId, ModuleVersionId, RuleSnapshotId, stable_id
+from fireside_models.limits import MODULE_PACKAGE_BYTES
 from fireside_models.media import AvatarFile
 from fireside_models.module import ModuleContent, ModuleVersion
 from fireside_models.rule import RuleDocumentSchema, RuleSnapshot, resolve_rule_schema, rule_fingerprint

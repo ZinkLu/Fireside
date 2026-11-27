@@ -9,13 +9,13 @@ from typing import TYPE_CHECKING
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import VisibilityDenied
-from fireside_kernel.ids import GameId, new_principal_id
 from fireside_kernel.repositories import TransactionScope
 
 from fireside.access.errors import AuthRequired
 from fireside.access.tokens import constant_time_eq, hash_token, parse_bearer
 from fireside.store.repos.access import SqlPrincipalRepository, SqlSessionRepository
 from fireside_models.access import Authenticated, Principal
+from fireside_models.ids import GameId, new_principal_id
 from fireside_models.play import Seat
 
 if TYPE_CHECKING:

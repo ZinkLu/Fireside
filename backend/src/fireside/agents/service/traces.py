@@ -9,11 +9,11 @@ from datetime import timedelta
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import NotFound
-from fireside_kernel.ids import AgentTraceId, GameId, SeatId
 from fireside_kernel.repositories import TransactionScope
 
 from fireside.store.repos.agents import SqlAgentTraceRepository
 from fireside_models.agents import AgentTrace
+from fireside_models.ids import AgentTraceId, GameId, SeatId
 
 logger = logging.getLogger(__name__)
 

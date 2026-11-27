@@ -8,7 +8,6 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Response, UploadFile
 from fireside_kernel.errors import NotFound, ValidationError
-from fireside_kernel.ids import EntityId, ModuleId, ModuleVersionId, WorldId
 from pydantic import AwareDatetime, BaseModel, Field
 
 from fireside.module.service.packages import MAX_PACKAGE_BYTES
@@ -24,6 +23,7 @@ from fireside.server.deps import (
     write,
 )
 from fireside.server.dto import EntityOut
+from fireside_models.ids import EntityId, ModuleId, ModuleVersionId, WorldId
 from fireside_models.module import Module, ModuleCast, ModuleVersion, ModuleVersionSummary, ModuleWorkspace
 from fireside_models.rule import RuleDocumentSchema
 from fireside_models.world import LibraryEntry, TreeNode, World

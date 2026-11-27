@@ -9,16 +9,6 @@ from typing import TYPE_CHECKING, Literal
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
-from fireside_kernel.ids import (
-    GameId,
-    ModuleId,
-    ModuleVersionId,
-    PrincipalId,
-    SeatId,
-    new_game_id,
-    new_knowledge_id,
-    new_seat_id,
-)
 
 from fireside.store.repos.games import (
     SqlGameEventRepository,
@@ -29,6 +19,16 @@ from fireside.store.repos.games import (
     SqlSeatRepository,
 )
 from fireside.store.repos.rules import SqlRuleRepository
+from fireside_models.ids import (
+    GameId,
+    ModuleId,
+    ModuleVersionId,
+    PrincipalId,
+    SeatId,
+    new_game_id,
+    new_knowledge_id,
+    new_seat_id,
+)
 from fireside_models.module import ModuleVersion
 from fireside_models.play import (
     EventKind,

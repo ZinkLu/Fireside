@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal, get_args
 
-from fireside_kernel.ids import EntityId, MediaAssetId, ModuleVersionId, PrincipalId, SeatId, WorldId
+from fireside_models.ids import EntityId, MediaAssetId, ModuleVersionId, PrincipalId, SeatId, WorldId
 
 logger = logging.getLogger(__name__)
 

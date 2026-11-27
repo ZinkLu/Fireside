@@ -9,12 +9,12 @@ from typing import TYPE_CHECKING
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
-from fireside_kernel.ids import GameId, InviteId, PrincipalId, SeatId, new_invite_id, new_principal_id
 
 from fireside.access.config import AccessConfig
 from fireside.access.tokens import constant_time_eq, hash_token, new_token
 from fireside.store.repos.access import SqlInviteRepository, SqlPrincipalRepository, SqlSessionRepository
 from fireside_models.access import ClaimedSession, Invite, Principal, Session
+from fireside_models.ids import GameId, InviteId, PrincipalId, SeatId, new_invite_id, new_principal_id
 from fireside_models.play import Occupant
 
 if TYPE_CHECKING:

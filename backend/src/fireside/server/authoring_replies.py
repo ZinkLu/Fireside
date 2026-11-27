@@ -10,7 +10,6 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 from fireside_kernel.errors import DomainError, ErrorCode, PreconditionFailed, ValidationError
-from fireside_kernel.ids import AuthoringSessionId, EntityId
 from pydantic import BaseModel, Field, TypeAdapter
 
 from fireside.agents.drafts import parse_partial
@@ -19,6 +18,7 @@ from fireside.server.broadcaster import OWNER_ONLY, Broadcaster, Topic
 from fireside.store.orm.session import close_current_session
 from fireside.store.orm.transaction import transaction_scope
 from fireside_models.authoring import AuthoringMode, MessageResult
+from fireside_models.ids import AuthoringSessionId, EntityId
 
 if TYPE_CHECKING:
     from fireside.server.container import Container

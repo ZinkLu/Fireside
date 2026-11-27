@@ -7,7 +7,6 @@ import logging
 from collections.abc import Sequence
 from typing import Literal
 
-from fireside_kernel.ids import EntityId
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from fireside.llm.testing import TestProviderControl
@@ -19,6 +18,7 @@ from fireside_models.authoring import (
     DraftOperation,
     GenerationRequest,
 )
+from fireside_models.ids import EntityId
 from fireside_models.llm import Message, Purpose
 
 logger = logging.getLogger(__name__)

@@ -54,7 +54,8 @@ IO_FORBIDDEN = {
 }
 #: Business modules use the store only through its repositories; sessions, engines and files stay behind them.
 STORE_PUBLIC = {"fireside.store.repos", "fireside.store.repositories"}
-#: Pure derivations that define persisted identifiers, fingerprints and schemas; they ship with the shared models.
+#: Pure derivations that define persisted identifiers, fingerprints and schemas; they ship with the shared models,
+#: as do the typed identifier constructors new_<kind>_id in fireside_models/ids.py.
 MODEL_FUNCTIONS = {
     "base_world_schema",
     "check_rule_id",
@@ -260,18 +261,27 @@ def test_models_are_pure_data():
         for node in ast.parse(f.read_text(encoding="utf-8")).body:
             if isinstance(node, ast.ClassDef) and _base_names(node) & {"Protocol", "BaseService"}:
                 bad.append(f"{_rel(f)}: {node.name} is an interface or service")
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name not in MODEL_FUNCTIONS:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not (
+                node.name in MODEL_FUNCTIONS or (f.name == "ids.py" and re.fullmatch(r"new_[a-z_]+_id", node.name))
+            ):
                 bad.append(f"{_rel(f)}: function {node.name} is not a whitelisted derivation")
     assert not bad, "\n".join(bad)
 
 
 def test_libs_are_business_free():
-    bad = [
-        f"{_rel(f)}: {module}"
-        for f, module in _imports(list(LIBS.glob("*/src/**/*.py")))
-        if _matches(module, {"fireside", "fireside_models"})
-    ]
-    assert not bad, "Libraries under libs/ must not depend on Fireside business code:\n" + "\n".join(bad)
+    files = sorted(LIBS.glob("*/src/**/*.py"))
+    bad = [f"{_rel(f)}: {module}" for f, module in _imports(files) if _matches(module, {"fireside", "fireside_models"})]
+    for f in files:
+        for node in ast.parse(f.read_text(encoding="utf-8")).body:
+            # Business vocabulary lives in fireside_models: resource identifier types and business events.
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
+                callee = ast.unparse(node.value.func)
+                names = [t.id for t in node.targets if isinstance(t, ast.Name)]
+                if callee.endswith("NewType") and any(name.endswith("Id") for name in names):
+                    bad.append(f"{_rel(f)}: identifier type {', '.join(names)}")
+            if isinstance(node, ast.ClassDef) and "DomainEvent" in _base_names(node):
+                bad.append(f"{_rel(f)}: business event {node.name}")
+    assert not bad, "Libraries under libs/ must not depend on or define Fireside business code:\n" + "\n".join(bad)
 
 
 async def test_tables_are_classified(tmp_path):

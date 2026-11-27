@@ -2,13 +2,13 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Self
 
-from fireside_kernel.ids import EntityId, WorldId
 from pydantic import JsonValue
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fireside.store.orm.base import Base
 from fireside.store.orm.types import JsonOf
+from fireside_models.ids import EntityId, WorldId
 from fireside_models.world import DocumentSource, Entity, Origin, OriginKind, TreeNode, World, WorldEdition, WorldKind
 
 

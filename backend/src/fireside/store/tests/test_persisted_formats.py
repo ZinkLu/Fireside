@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from fireside_models.agents import ToolCallRecord
-from fireside_kernel.ids import EntityId, RuleSnapshotId, SeatId, WorldId
+from fireside_models.ids import EntityId, RuleSnapshotId, SeatId, WorldId
 from fireside_models.media import MediaProvenance
 from fireside_models.play import EventDetail, EventVisibility, PendingRoll, RollOutcome, Scene, StateChange
 from fireside.world.service.entities import entity_fingerprint

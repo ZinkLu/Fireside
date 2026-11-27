@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any, cast
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import NotFound, ValidationError
-from fireside_kernel.ids import GameId, SeatId
 
 from fireside.store.repos.agents import SqlAgentTraceRepository
 from fireside.store.repos.games import (
@@ -24,6 +23,7 @@ from fireside.store.repos.games import (
 )
 from fireside.store.repos.rules import SqlRuleRepository
 from fireside_models.agents import AgentTrace
+from fireside_models.ids import GameId, SeatId
 from fireside_models.play import GameEvent, ReplayView, Seat
 
 if TYPE_CHECKING:

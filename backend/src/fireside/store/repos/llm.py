@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import logging
 
-from fireside_kernel.ids import GameId, UsageId
 from sqlalchemy import ColumnElement, and_, func, select, true
 
 from fireside.store.entities.llm import LlmUsageEntity
 from fireside.store.orm.repository import BaseEntityRepository
+from fireside_models.ids import GameId, UsageId
 from fireside_models.llm import PurposeAggregate, UsageAggregate, UsageQuery, UsageRecord
 
 logger = logging.getLogger(__name__)

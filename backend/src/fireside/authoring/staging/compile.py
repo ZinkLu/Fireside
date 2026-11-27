@@ -8,13 +8,13 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from fireside_kernel.errors import ValidationError
-from fireside_kernel.ids import AuthoringSessionId, EntityId, new_authoring_proposal_id
 from pydantic import JsonValue
 
 from fireside.authoring.staging.tree import TreeIndex
 from fireside.authoring.validation import validate_operations
 from fireside.authoring.workspace import ReadLedger, clip, compact, limited_items
 from fireside_models.authoring import AuthoringTarget, BeforeState, Citation, Operation, Proposal, Snapshot
+from fireside_models.ids import AuthoringSessionId, EntityId, new_authoring_proposal_id
 from fireside_models.world import Entity, TreeNode
 
 if TYPE_CHECKING:

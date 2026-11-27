@@ -17,7 +17,6 @@ from fireside_docs.document import (
 )
 from fireside_docs.fork import DocumentFork
 from fireside_kernel.errors import ValidationError
-from fireside_kernel.ids import AuthoringSessionId, EntityId
 from pydantic import JsonValue
 
 from fireside.authoring.staging.compile import (
@@ -61,6 +60,7 @@ from fireside.authoring.staging.tree import (
 from fireside.authoring.validation import validate_operations
 from fireside.authoring.workspace import ReadLedger, WorkspaceView, clip, compact, fit_metadata
 from fireside_models.authoring import MAX_PROPOSAL_OPERATIONS, AuthoringTarget, Citation, Operation, Proposal, Snapshot
+from fireside_models.ids import AuthoringSessionId, EntityId
 from fireside_models.rule import DocumentTypeSchema, RuleDocumentSchema
 from fireside_models.world import Entity, StoredBody, TreeNode
 

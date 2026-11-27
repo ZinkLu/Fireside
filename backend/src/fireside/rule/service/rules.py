@@ -13,8 +13,6 @@ from fireside_docs.document import document_from_markdown, document_markdown
 from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound, ValidationError
 from fireside_kernel.front_matter import split_front_matter
-from fireside_kernel.ids import RuleSnapshotId, WorldId, new_entity_id
-from fireside_kernel.upload_limits import RULE_PACKAGE_BYTES
 from pydantic import TypeAdapter
 from pydantic import ValidationError as InputError
 
@@ -24,7 +22,8 @@ from fireside.world.copy import copy_world_content, remap_file_tree
 from fireside.world.markdown.entry import EntryFile, parse_entry_file
 from fireside.world.markdown.module import add_folder
 from fireside.world.markdown.world import folder_documents
-from fireside_models.ids import stable_id
+from fireside_models.ids import RuleSnapshotId, WorldId, new_entity_id, stable_id
+from fireside_models.limits import RULE_PACKAGE_BYTES
 from fireside_models.rule import DocumentTypeSchema, Rule, RuleDocument, RuleSnapshot, check_rule_id, rule_fingerprint
 from fireside_models.world import Entity, TreeNode, document_paths
 

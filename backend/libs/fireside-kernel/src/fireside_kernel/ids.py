@@ -1,59 +1,33 @@
-"""Typed resource identifiers and monotonic ULIDs."""
+"""Prefixed resource identifiers built on monotonic ULIDs."""
 
 from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 import time
-from typing import Final, NewType
+from collections.abc import Mapping
+from typing import Final
 
 from fireside_kernel.errors import ErrorCode, ValidationError
 
 logger = logging.getLogger(__name__)
 
-WorldId = NewType("WorldId", str)
-ModuleId = NewType("ModuleId", str)
-ModuleVersionId = NewType("ModuleVersionId", str)
-GameId = NewType("GameId", str)
-GameEventId = NewType("GameEventId", str)
-KnowledgeId = NewType("KnowledgeId", str)
-EntityId = NewType("EntityId", str)
-SeatId = NewType("SeatId", str)
-UsageId = NewType("UsageId", str)
-PrincipalId = NewType("PrincipalId", str)
-InviteId = NewType("InviteId", str)
-MediaAssetId = NewType("MediaAssetId", str)
-TaskId = NewType("TaskId", str)
-AgentTraceId = NewType("AgentTraceId", str)
-AuthoringSessionId = NewType("AuthoringSessionId", str)
-AuthoringMessageId = NewType("AuthoringMessageId", str)
-AuthoringProposalId = NewType("AuthoringProposalId", str)
-RuleSnapshotId = NewType("RuleSnapshotId", str)
+# Prefixes of the identifier kinds in use. The kernel owns only domain event IDs; applications register theirs.
+_PREFIXES: dict[str, str] = {"dev": "DomainEvent"}
+_PREFIX_FORMAT: Final = re.compile(r"^[a-z]{2,8}$")
 
-# Only persistent entity types expose their prefixes.
-PREFIXES: Final[dict[str, str]] = {
-    "wld": "World",
-    "mod": "Module",
-    "mvr": "ModuleVersion",
-    "gam": "Game",
-    "gev": "GameEvent",
-    "gkn": "KnowledgeEntry",
-    "ent": "Entity",
-    "seat": "Seat",
-    "use": "UsageRecord",
-    "prn": "Principal",
-    "inv": "Invite",
-    "med": "MediaAsset",
-    "aus": "AuthoringSession",
-    "aum": "AuthoringMessage",
-    "aup": "AuthoringProposal",
-    "tsk": "Task",
-    "agt": "AgentTrace",
-    "rsn": "RuleSnapshot",
-    "dev": "DomainEvent",
-    "frm": "RealtimeFrame",
-}
+
+def register_prefixes(prefixes: Mapping[str, str]) -> None:
+    """Register identifier prefixes by resource kind; registering the same pair again has no effect."""
+    for prefix, kind in prefixes.items():
+        if not _PREFIX_FORMAT.fullmatch(prefix):
+            raise ValueError(f"invalid id prefix: {prefix!r}")
+        existing = _PREFIXES.setdefault(prefix, kind)
+        if existing != kind:
+            raise ValueError(f"id prefix {prefix!r} is already registered for {existing}")
+
 
 _CROCKFORD: Final[str] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 _ULID_LEN: Final[int] = 26
@@ -91,7 +65,7 @@ _generator = _MonotonicUlid()
 
 def new_id(prefix: str) -> str:
     """Create a prefixed resource identifier."""
-    if prefix not in PREFIXES:
+    if prefix not in _PREFIXES:
         raise ValueError(f"unknown id prefix: {prefix!r}")
     return f"{prefix}_{_generator.next()}"
 
@@ -106,71 +80,3 @@ def parse_id(value: str, expected_prefix: str) -> str:
             details={"expected_prefix": expected_prefix, "value": value, "code": ErrorCode.E_VALIDATION.value},
         )
     return value
-
-
-def new_world_id() -> WorldId:
-    return WorldId(new_id("wld"))
-
-
-def new_module_id() -> ModuleId:
-    return ModuleId(new_id("mod"))
-
-
-def new_module_version_id() -> ModuleVersionId:
-    return ModuleVersionId(new_id("mvr"))
-
-
-def new_game_id() -> GameId:
-    return GameId(new_id("gam"))
-
-
-def new_game_event_id() -> GameEventId:
-    return GameEventId(new_id("gev"))
-
-
-def new_knowledge_id() -> KnowledgeId:
-    return KnowledgeId(new_id("gkn"))
-
-
-def new_entity_id() -> EntityId:
-    return EntityId(new_id("ent"))
-
-
-def new_seat_id() -> SeatId:
-    return SeatId(new_id("seat"))
-
-
-def new_usage_id() -> UsageId:
-    return UsageId(new_id("use"))
-
-
-def new_principal_id() -> PrincipalId:
-    return PrincipalId(new_id("prn"))
-
-
-def new_invite_id() -> InviteId:
-    return InviteId(new_id("inv"))
-
-
-def new_media_asset_id() -> MediaAssetId:
-    return MediaAssetId(new_id("med"))
-
-
-def new_task_id() -> TaskId:
-    return TaskId(new_id("tsk"))
-
-
-def new_agent_trace_id() -> AgentTraceId:
-    return AgentTraceId(new_id("agt"))
-
-
-def new_authoring_session_id() -> AuthoringSessionId:
-    return AuthoringSessionId(new_id("aus"))
-
-
-def new_authoring_message_id() -> AuthoringMessageId:
-    return AuthoringMessageId(new_id("aum"))
-
-
-def new_authoring_proposal_id() -> AuthoringProposalId:
-    return AuthoringProposalId(new_id("aup"))

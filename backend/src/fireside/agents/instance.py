@@ -9,7 +9,6 @@ from datetime import datetime
 from typing import Generic, TypeVar
 
 from fireside_kernel.errors import DomainError, ErrorCode
-from fireside_kernel.ids import new_agent_trace_id
 from pydantic import BaseModel
 
 from fireside.agents.config import AgentsConfig
@@ -19,6 +18,7 @@ from fireside.agents.sources import TraceSink
 from fireside.agents.tools import ToolOutputBudget, TurnDeps
 from fireside.llm.gateway import Gateway
 from fireside_models.agents import AgentRole, AgentTemplate, AgentTrace, TraceOutcome
+from fireside_models.ids import new_agent_trace_id
 from fireside_models.llm import CallContext, Message, Usage
 
 logger = logging.getLogger(__name__)

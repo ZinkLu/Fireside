@@ -3,12 +3,12 @@
 from datetime import datetime
 from typing import Any
 
-from fireside_kernel.ids import ModuleId, ModuleVersionId
 from sqlalchemy import CheckConstraint, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fireside.store.orm.base import Base
 from fireside.store.orm.types import JsonOf
+from fireside_models.ids import ModuleId, ModuleVersionId
 from fireside_models.samples import SampleInstall
 
 

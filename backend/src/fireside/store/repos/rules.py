@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
-from fireside_kernel.ids import RuleSnapshotId, WorldId
 from sqlalchemy import insert, select, text, update
 from sqlalchemy.dialects.sqlite import insert as upsert
 
@@ -13,7 +12,7 @@ from fireside.store.entities.rules import RuleEntity, RuleSnapshotEntity
 from fireside.store.entities.world import EntityEntity, WorldEntity
 from fireside.store.orm.repository import BaseRepository
 from fireside.store.orm.session import get_clock
-from fireside_models.ids import stable_id
+from fireside_models.ids import RuleSnapshotId, WorldId, stable_id
 from fireside_models.rule import (
     Rule,
     RuleDocument,

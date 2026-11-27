@@ -2,12 +2,12 @@
 
 from collections.abc import Sequence
 
-from fireside_kernel.ids import ModuleId, ModuleVersionId, WorldId
 from sqlalchemy import select, update
 from sqlalchemy.orm import load_only
 
 from fireside.store.entities.modules import ModuleEntity, ModuleVersionEntity
 from fireside.store.orm.repository import BaseEntityRepository
+from fireside_models.ids import ModuleId, ModuleVersionId, WorldId
 from fireside_models.module import Module, ModuleVersion, ModuleVersionSummary
 
 

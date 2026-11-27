@@ -4,18 +4,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, override
 
-from fireside_kernel.ids import (
-    AuthoringMessageId,
-    AuthoringProposalId,
-    AuthoringSessionId,
-    EntityId,
-    ModuleId,
-    WorldId,
-)
 from pydantic import BaseModel, ConfigDict, Field, GetJsonSchemaHandler, JsonValue
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import core_schema
 
+from fireside_models.ids import AuthoringMessageId, AuthoringProposalId, AuthoringSessionId, EntityId, ModuleId, WorldId
 from fireside_models.llm import Message
 from fireside_models.module import Module
 from fireside_models.world import Entity, TreeNode, World

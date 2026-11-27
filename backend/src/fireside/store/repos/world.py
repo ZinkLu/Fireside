@@ -7,7 +7,6 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from fireside_docs.collaboration import initial_body_state
-from fireside_kernel.ids import EntityId, WorldId
 from sqlalchemy import Select, and_, delete, func, insert, select, update
 
 from fireside.store.entities.world import (
@@ -18,6 +17,7 @@ from fireside.store.entities.world import (
     WorldSnapshotEntity,
 )
 from fireside.store.orm.repository import BaseEntityRepository
+from fireside_models.ids import EntityId, WorldId
 from fireside_models.world import (
     DocumentDirectoryEntry,
     DocumentSearchHit,

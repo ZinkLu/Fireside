@@ -3,7 +3,13 @@
 from datetime import datetime
 from typing import Self
 
-from fireside_kernel.ids import (
+from pydantic import JsonValue
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, UniqueConstraint, text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from fireside.store.orm.base import Base
+from fireside.store.orm.types import JsonOf
+from fireside_models.ids import (
     EntityId,
     GameEventId,
     GameId,
@@ -14,12 +20,6 @@ from fireside_kernel.ids import (
     RuleSnapshotId,
     SeatId,
 )
-from pydantic import JsonValue
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, UniqueConstraint, text
-from sqlalchemy.orm import Mapped, mapped_column
-
-from fireside.store.orm.base import Base
-from fireside.store.orm.types import JsonOf
 from fireside_models.play import (
     EventDetail,
     EventKind,

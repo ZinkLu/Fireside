@@ -10,7 +10,7 @@ from pathlib import Path
 from fireside_ioc import ApplicationContainer, BaseService
 from fireside_kernel.clock import FrozenClock
 from fireside_kernel.events import DomainEvent, InProcessEventBus
-from fireside_kernel.ids import EntityId, ModuleId, ModuleVersionId, WorldId
+from fireside_models.ids import EntityId, ModuleId, ModuleVersionId, WorldId
 from sqlalchemy.exc import SQLAlchemyError
 
 from fireside.server import bindings

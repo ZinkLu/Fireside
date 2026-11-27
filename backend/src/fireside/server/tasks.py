@@ -10,7 +10,8 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from fireside_kernel.errors import DomainError, ErrorCode
-from fireside_kernel.ids import TaskId, new_task_id
+
+from fireside_models.ids import TaskId, new_task_id
 
 logger = logging.getLogger(__name__)
 

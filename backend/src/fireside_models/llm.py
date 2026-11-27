@@ -8,10 +8,22 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any, Final, Literal
 
-from fireside_kernel.attribution import ModelAttribution
-from fireside_kernel.ids import GameId, SeatId, UsageId, WorldId
 from fireside_kernel.money import cost_from_tokens
 from pydantic import BaseModel, Field
+
+from fireside_models.ids import AgentTraceId, GameId, SeatId, UsageId, WorldId
+
+
+@dataclass(frozen=True, kw_only=True)
+class ModelAttribution:
+    """Attribute model usage to the originating game, seat or workspace."""
+
+    world_id: WorldId | None = None
+    game_id: GameId | None = None
+    seat_id: SeatId | None = None
+    job_id: str | None = None
+    trace_id: AgentTraceId | None = None
+
 
 Role = Literal["system", "user", "assistant"]
 Outcome = Literal["ok", "repaired", "failed", "cancelled"]

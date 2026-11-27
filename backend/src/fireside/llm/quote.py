@@ -7,12 +7,12 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Final
 
-from fireside_kernel.ids import GameId
 from fireside_kernel.money import cost_from_tokens
 
 from fireside.llm.ledger import UsageLedger
 from fireside.llm.purposes import as_purpose
 from fireside.llm.routing import Router
+from fireside_models.ids import GameId
 from fireside_models.llm import CallContext, Purpose, Quote, QuoteLine, QuotePlan, UsageRecord
 
 logger = logging.getLogger(__name__)

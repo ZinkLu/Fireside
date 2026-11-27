@@ -5,11 +5,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends, Response
-from fireside_kernel.ids import EntityId, WorldId
 from pydantic import BaseModel, Field
 
 from fireside.server.container import Container
 from fireside.server.deps import get_container, markdown_import_service, owner_only, read, write
+from fireside_models.ids import EntityId, WorldId
 from fireside_models.world import EntryAction, MarkdownFile
 
 if TYPE_CHECKING:

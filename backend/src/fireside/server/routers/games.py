@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
 from fireside_kernel.errors import ValidationError, VisibilityDenied
-from fireside_kernel.ids import EntityId, GameId, ModuleId, ModuleVersionId, SeatId
 from pydantic import BaseModel, Field, JsonValue
 
 from fireside.play.calculator import MAX_CALC_CODE_CHARS
@@ -36,6 +35,7 @@ from fireside.server.routers.modules import ModuleVersionOut
 from fireside.server.samples import SAMPLE_VERSION, install_play_sample
 from fireside.store.orm.session import close_current_session
 from fireside_models.access import Principal
+from fireside_models.ids import EntityId, GameId, ModuleId, ModuleVersionId, SeatId
 from fireside_models.play import (
     EventPage,
     GameEvent,

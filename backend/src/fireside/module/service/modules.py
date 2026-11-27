@@ -7,7 +7,14 @@ from typing import TYPE_CHECKING
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
-from fireside_kernel.ids import (
+
+from fireside.module.content import content_fingerprint, module_missing
+from fireside.store.repos.media import SqlMediaAssetRepository
+from fireside.store.repos.modules import SqlModuleRepository, SqlModuleVersionRepository
+from fireside.store.repos.rules import SqlRuleRepository
+from fireside.store.repos.world import SqlEntityRepository, SqlWorldRepository
+from fireside.world.copy import copy_world_content, remap_cast, remap_file_tree
+from fireside_models.ids import (
     EntityId,
     ModuleId,
     ModuleVersionId,
@@ -17,13 +24,6 @@ from fireside_kernel.ids import (
     new_module_id,
     new_module_version_id,
 )
-
-from fireside.module.content import content_fingerprint, module_missing
-from fireside.store.repos.media import SqlMediaAssetRepository
-from fireside.store.repos.modules import SqlModuleRepository, SqlModuleVersionRepository
-from fireside.store.repos.rules import SqlRuleRepository
-from fireside.store.repos.world import SqlEntityRepository, SqlWorldRepository
-from fireside.world.copy import copy_world_content, remap_cast, remap_file_tree
 from fireside_models.module import (
     Module,
     ModuleCast,

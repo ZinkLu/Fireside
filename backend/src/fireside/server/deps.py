@@ -9,12 +9,12 @@ from typing import TYPE_CHECKING
 
 from fastapi import Depends, Request
 from fireside_kernel.errors import VisibilityDenied
-from fireside_kernel.ids import GameId
 from fireside_kernel.net import is_loopback_name
 
 from fireside.access.errors import AuthRequired
 from fireside.store.orm.transaction import transaction_scope
 from fireside.store.repositories import SqlRepositories
+from fireside_models.ids import GameId
 
 if TYPE_CHECKING:
     from fireside.access.service.invites import InviteService

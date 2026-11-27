@@ -7,7 +7,7 @@ from typing import Literal
 
 import pytest
 from fireside_kernel.errors import DomainError, ErrorCode
-from fireside_kernel.events import UsageRecorded
+from fireside_models.events import UsageRecorded
 from fireside_models.llm import CallContext, Message, Purpose, QuoteItem, QuotePlan, UsageQuery
 from fireside.llm.config import LlmConfig, ModelDefaults
 from fireside.llm import _pai

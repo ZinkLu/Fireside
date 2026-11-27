@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any, Literal, Self
 
 from fastapi import APIRouter, Depends, Query
 from fireside_kernel.errors import ValidationError, VisibilityDenied
-from fireside_kernel.ids import AgentTraceId, GameId, SeatId
 from pydantic import BaseModel, ConfigDict, Field
 
 from fireside.access.service.workspace import WorkspaceSettingsService
@@ -27,6 +26,7 @@ from fireside.server.deps import (
     write,
 )
 from fireside_models.agents import AgentRole, AgentTemplate, AgentTrace, HarnessSettings, LoopAuth, LoopName
+from fireside_models.ids import AgentTraceId, GameId, SeatId
 
 if TYPE_CHECKING:
     from fireside.agents.service.templates import AgentTemplateService

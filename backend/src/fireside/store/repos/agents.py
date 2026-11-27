@@ -6,12 +6,12 @@ import logging
 from collections.abc import Sequence
 from datetime import datetime
 
-from fireside_kernel.ids import AgentTraceId, GameId, SeatId
 from sqlalchemy import ColumnElement, and_, delete, select, true
 
 from fireside.store.entities.agents import AgentTraceEntity
 from fireside.store.orm.repository import BaseEntityRepository
 from fireside_models.agents import AgentTrace
+from fireside_models.ids import AgentTraceId, GameId, SeatId
 
 logger = logging.getLogger(__name__)
 

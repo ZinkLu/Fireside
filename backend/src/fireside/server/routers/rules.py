@@ -8,8 +8,6 @@ from dataclasses import asdict
 
 from fastapi import APIRouter, Depends, File, UploadFile
 from fireside_kernel.errors import NotFound
-from fireside_kernel.ids import EntityId
-from fireside_kernel.upload_limits import RULE_PACKAGE_BYTES
 from pydantic import BaseModel, Field, JsonValue
 
 from fireside.agents.tools import TurnDeps, define_tool
@@ -17,6 +15,8 @@ from fireside.play.calculator import run_calculation
 from fireside.rule.service.rules import RuleService, parse_rule_zip
 from fireside.server.container import Container
 from fireside.server.deps import get_container, owner_only, write
+from fireside_models.ids import EntityId
+from fireside_models.limits import RULE_PACKAGE_BYTES
 from fireside_models.llm import CallContext, Purpose
 from fireside_models.play import CalcResult
 from fireside_models.rule import DocumentTypeSchema, Rule

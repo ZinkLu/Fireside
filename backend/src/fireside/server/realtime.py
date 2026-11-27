@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import WebSocket, WebSocketDisconnect
 from fireside_kernel.errors import DomainError, ErrorCode, NotFound, ValidationError, VisibilityDenied
-from fireside_kernel.ids import AuthoringSessionId, GameId, WorldId
 from pydantic import BaseModel
 from pydantic import ValidationError as PydanticValidationError
 
@@ -35,6 +34,7 @@ from fireside.server.realtime_protocol import (
     RealtimeUnsubscribe,
 )
 from fireside.store.orm.session import close_current_session
+from fireside_models.ids import AuthoringSessionId, GameId, WorldId
 
 if TYPE_CHECKING:
     from fireside.server.container import Container

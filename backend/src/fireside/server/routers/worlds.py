@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Literal
 
 from fastapi import APIRouter, Depends, Response, WebSocket, WebSocketDisconnect
 from fireside_kernel.errors import DomainError, NotFound, ValidationError
-from fireside_kernel.ids import EntityId, WorldId
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from fireside.server.container import Container
@@ -19,6 +18,7 @@ from fireside.server.guards import host_allowed, origin_allowed
 from fireside.server.realtime_protocol import RealtimeAuth
 from fireside.store.orm.session import close_current_session
 from fireside.world.prose import own_knowledge
+from fireside_models.ids import EntityId, WorldId
 from fireside_models.rule import RuleDocumentSchema
 from fireside_models.world import DocumentDirectoryEntry, DocumentSearchHit, EntityIn, TreeNode, World, WorldStats
 
@@ -282,9 +282,8 @@ async def _authenticate_document_socket(ws: WebSocket, c: Container) -> bool:
 
 @body_router.websocket("/entities/{entity_id}/body")
 async def document_socket(ws: WebSocket, entity_id: EntityId) -> None:
-    from fireside_docs.collaboration import BodyChanged
-
     from fireside.world.service.bodies import WorldBodyService
+    from fireside_models.events import BodyChanged
 
     c: Container = ws.app.state.container
     if not await _authenticate_document_socket(ws, c):

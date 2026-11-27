@@ -10,8 +10,9 @@ from datetime import datetime
 from functools import cached_property
 from typing import Literal
 
-from fireside_kernel.ids import EntityId, WorldId
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
+
+from fireside_models.ids import EntityId, WorldId
 
 OriginKind = Literal["blank", "sample", "imported", "forked"]
 WorldKind = Literal["world", "module", "rule"]

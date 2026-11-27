@@ -3,12 +3,12 @@
 from datetime import datetime
 from typing import Self
 
-from fireside_kernel.ids import GameId, SeatId, UsageId, WorldId
 from sqlalchemy import CheckConstraint, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fireside.store.orm.base import Base
 from fireside.store.orm.types import IntBool
+from fireside_models.ids import GameId, SeatId, UsageId, WorldId
 from fireside_models.llm import Outcome, UsageRecord
 
 

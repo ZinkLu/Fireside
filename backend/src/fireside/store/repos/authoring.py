@@ -2,12 +2,12 @@
 
 import logging
 
-from fireside_kernel.ids import AuthoringProposalId, AuthoringSessionId, ModuleId, WorldId
 from sqlalchemy import select, update
 
 from fireside.store.entities.authoring import AuthoringMessageEntity, AuthoringProposalEntity, AuthoringSessionEntity
 from fireside.store.orm.repository import BaseEntityRepository
 from fireside_models.authoring import AuthoringMessage, AuthoringSession, Proposal, ProposalStatus
+from fireside_models.ids import AuthoringProposalId, AuthoringSessionId, ModuleId, WorldId
 
 logger = logging.getLogger(__name__)
 

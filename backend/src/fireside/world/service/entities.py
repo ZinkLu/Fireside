@@ -12,7 +12,6 @@ from fireside_docs.document import DocumentNode, bind_document_links, rename_doc
 from fireside_docs.wiki_grammar import attribute_targets, rename_attribute_links
 from fireside_ioc import BaseService
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
-from fireside_kernel.ids import EntityId, WorldId, new_entity_id
 from fireside_kernel.text import normalize_name
 from pydantic import JsonValue
 
@@ -20,6 +19,7 @@ from fireside.store.repos.modules import SqlModuleRepository
 from fireside.store.repos.rules import SqlRuleRepository
 from fireside.store.repos.world import SqlEntityRepository, SqlWorldRepository
 from fireside.world.service.references import WorldReferenceService, build_link_catalog, validate_names
+from fireside_models.ids import EntityId, WorldId, new_entity_id
 from fireside_models.rule import DocumentTypeSchema, RuleDocumentSchema, base_world_schema
 from fireside_models.world import Entity, TreeNode, document_paths
 

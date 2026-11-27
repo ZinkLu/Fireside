@@ -4,7 +4,7 @@ from dataclasses import asdict
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from fireside_kernel.ids import new_usage_id
+from fireside_models.ids import new_usage_id
 from fireside_models.llm import ModelSpec
 from fireside_models.llm import Tier
 from fireside.llm.quote import QuoteEstimator

@@ -7,12 +7,12 @@ from collections.abc import Callable, Mapping
 from fireside_docs.document import DocumentNode, LinkCatalog, bind_document_links, document_from_markdown
 from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound
-from fireside_kernel.ids import EntityId, WorldId
 
 from fireside.store.repos.rules import SqlRuleRepository
 from fireside.store.repos.world import SqlEntityRepository, SqlWorldRepository
 from fireside.world.service.document_bodies import BodyEdit, DocumentBodyService
 from fireside.world.service.references import WorldReferenceService, build_link_catalog
+from fireside_models.ids import EntityId, WorldId
 from fireside_models.world import Entity, document_paths
 
 
