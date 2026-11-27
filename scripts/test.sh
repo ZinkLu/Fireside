@@ -14,23 +14,25 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 pnpm_cmd=(pnpm)
 command -v pnpm >/dev/null || pnpm_cmd=(npx -y pnpm@11.15.1)
 
-# Backend tests that need no app container: architecture, copy and id gates.
-BACKEND_STATIC_GATES=(tests/test_architecture.py tests/test_user_copy_glossary.py tests/test_id_type_safety.py)
+# Backend tests that need no app container: architecture, copy, id and toolchain gates.
+BACKEND_STATIC_GATES=(tests/test_architecture.py tests/test_user_copy_glossary.py tests/test_id_type_safety.py
+  tests/test_toolchain.py)
 
 frontend_unit() { (cd "$root/frontend" && "${pnpm_cmd[@]}" --silent test:unit); }
-backend_unit() { (cd "$root/backend" && .venv/bin/pytest -q src libs "${BACKEND_STATIC_GATES[@]}"); }
+# Backend tests run in the project environment synced to uv.lock (.venv, or $UV_PROJECT_ENVIRONMENT).
+backend_pytest() { (cd "$root/backend" && uv run --locked pytest "$@"); }
+backend_unit() { backend_pytest -q src libs "${BACKEND_STATIC_GATES[@]}"; }
 smoke() { (cd "$root/frontend" && "${pnpm_cmd[@]}" --silent test:e2e:smoke); }
 
 backend_integration() {
   # Arguments: test files under backend/tests, or "all".
   (( $# )) || return 0
-  cd "$root/backend"
   if [[ "$1" == all ]]; then
     local ignores=()
     for gate in "${BACKEND_STATIC_GATES[@]}"; do ignores+=(--ignore="$gate"); done
-    .venv/bin/pytest -q tests "${ignores[@]}"
+    backend_pytest -q tests "${ignores[@]}"
   else
-    .venv/bin/pytest -q "$@"
+    backend_pytest -q "$@"
   fi
 }
 
@@ -97,6 +99,6 @@ case "${1:-fast}" in
   smoke) smoke ;;
   fast) frontend_unit; backend_unit; smoke ;;
   integration) integration "${2:-}" ;;
-  full) frontend_unit; (cd "$root/backend" && .venv/bin/pytest -q); browser all ;;
+  full) frontend_unit; backend_pytest -q; browser all ;;
   *) echo "usage: scripts/test.sh [unit|smoke|fast|integration [BASE]|full]" >&2; exit 2 ;;
 esac

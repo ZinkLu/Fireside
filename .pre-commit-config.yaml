@@ -3,31 +3,37 @@ default_install_hook_types: [pre-commit, pre-push]
 default_stages: [pre-commit]
 
 repos:
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.15.11
-    hooks:
-      - id: ruff-format
-        alias: ruff-format-backend
-        args: [--config, backend/pyproject.toml]
-        files: ^backend/.*\.py$
-
-      - id: ruff-check
-        alias: ruff-backend
-        args: [--config, backend/pyproject.toml, --fix]
-        files: ^backend/.*\.py$
-
-  - repo: https://github.com/facebook/pyrefly-pre-commit
-    rev: 1.0.0
-    hooks:
-      - id: pyrefly-check
-        alias: pyrefly-backend
-        pass_filenames: true
-        args: [--config, backend/pyproject.toml]
-        files: ^backend/(src|libs)/.*\.py$
-        exclude: ^backend/.*/(tests|migrations|schema/versions|scripts)/.*\.py$
-
   - repo: local
     hooks:
+      # Ruff and Pyrefly are the versions pinned in backend/pyproject.toml and locked in backend/uv.lock, run from the
+      # same project environment as scripts/check_backend.sh. Never add a separately pinned hook repository for them;
+      # see "Toolchain" in backend/AGENTS.md.
+      # Ruff finds backend/pyproject.toml itself and resolves its relative paths (src, exclude) against backend/, as the
+      # script does; --config would resolve them against the repository root and misclassify first-party imports.
+      # The format hook also covers the Python code blocks in Markdown files, which Ruff formats since 0.16.
+      - id: ruff-format-backend
+        name: backend · ruff format
+        entry: uv run --project backend --locked ruff format --force-exclude
+        language: system
+        files: ^backend/.*\.(py|pyi|ipynb|md)$
+        require_serial: true
+
+      - id: ruff-backend
+        name: backend · ruff check --fix
+        entry: uv run --project backend --locked ruff check --force-exclude --fix
+        language: system
+        files: ^backend/.*\.(py|pyi|ipynb)$
+        require_serial: true
+
+      - id: pyrefly-backend
+        name: backend · pyrefly check
+        entry: uv run --project backend --locked pyrefly check --config backend/pyproject.toml
+        language: system
+        files: ^backend/(src|libs)/.*\.py$
+        exclude: ^backend/.*/(tests|migrations|schema/versions|scripts)/.*\.py$
+        require_serial: true
+        stages: [pre-commit, pre-merge-commit, pre-push, manual]
+
       - id: frontend-eslint
         name: frontend · eslint --fix
         entry: bash -c 'cd frontend && exec pnpm exec eslint --fix "${@/#frontend\//}"' --
@@ -62,7 +68,8 @@ repos:
         entry: scripts/test.sh backend-unit
         language: system
         pass_filenames: false
-        files: ^backend/
+        # The toolchain gate also reads this file and the backend check scripts.
+        files: ^(backend/|\.pre-commit-config\.yaml$|scripts/(check_backend|test)\.sh$)
 
       - id: integration-smoke
         name: tests · @smoke browser regressions

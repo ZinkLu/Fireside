@@ -118,7 +118,30 @@ Changing the database schema: add an Alembic revision under `src/fireside/store/
 | Scope | Command |
 |---|---|
 | Static checks | `scripts/check_backend.sh` from the repository root (Ruff format and lint; Pyrefly over every production file in `src/` and `libs/*/src/`) |
-| Tests | `.venv/bin/pytest -q` in `backend/` |
-| Architecture gate | `.venv/bin/pytest -q tests/test_architecture.py` in `backend/` |
+| Tests | `uv run --locked pytest -q` in `backend/` |
+| Architecture gate | `uv run --locked pytest -q tests/test_architecture.py` in `backend/` |
+| Toolchain gate | `uv run --locked pytest -q tests/test_toolchain.py` in `backend/` |
 | API contract | `backend/scripts/export_contract.sh --check` |
 | Packaging | `scripts/build_release.sh --out DIRECTORY`, then `scripts/smoke_release.sh --wheels DIRECTORY` |
+
+## Toolchain
+
+Ruff and Pyrefly have one version source: the exact pins `ruff==…` and `pyrefly==…` in the `dev` dependency group of `pyproject.toml`, resolved in `uv.lock`. `required-version` in `[tool.ruff]` and `[tool.pyrefly]` repeats each pin, so a binary of any other version (bundled with an editor, installed globally or run through `uvx`) stops with an error instead of reporting different results. `tests/test_toolchain.py` keeps the pins, the lock, `required-version` and the running environment identical, and keeps the hooks and scripts on the locked tools.
+
+| Entry point | How it gets Ruff and Pyrefly |
+|---|---|
+| `scripts/check_backend.sh` | `uv run --locked ruff …` and `uv run --locked pyrefly …` in `backend/` |
+| pre-commit hooks `ruff-format-backend`, `ruff-backend`, `pyrefly-backend` | Local hooks running `uv run --project backend --locked …` from the repository root; there is no separately pinned hook repository. Ruff finds `backend/pyproject.toml` by itself, because `--config` would resolve its relative paths against the repository root and sort first-party imports differently from the script; Pyrefly gets `--config backend/pyproject.toml` |
+| `scripts/test.sh`, including the `backend-unit` and `integration-changed` hooks | `uv run --locked pytest …` in `backend/`; the type gate `tests/test_id_type_safety.py` then runs `python -m pyrefly` with `--python-interpreter-path` set to the interpreter running pytest |
+| Editors | The binaries of the selected project environment; `required-version` rejects a bundled binary of another version |
+
+`uv run --locked` refuses a `uv.lock` that no longer matches `pyproject.toml`, syncs the project environment to the lock, and exports it as `VIRTUAL_ENV`. The project environment is `backend/.venv` unless `UV_PROJECT_ENVIRONMENT` names another directory, and nothing depends on where it lives: `[tool.pyrefly]` names no interpreter, so Pyrefly takes the environment from `--python-interpreter-path`, else the active `VIRTUAL_ENV`, else a `.venv` next to `pyproject.toml`. The hooks and scripts therefore need `uv` on `PATH`.
+
+Since Ruff 0.16, `ruff format` also formats Python code blocks in Markdown files; the `ruff-format-backend` hook covers Markdown under `backend/` so that it agrees with `scripts/check_backend.sh`.
+
+To upgrade Ruff or Pyrefly:
+
+1. Change the pin in the `dev` group and the matching `required-version`, then run `uv lock` in `backend/`. A general `uv lock --upgrade` leaves both tools where they are.
+2. Run `scripts/check_backend.sh`, `prek run --all-files ruff-format-backend ruff-backend pyrefly-backend` and `uv run --locked pytest -q` in `backend/`; each syncs the environment to the new lock first.
+3. Fix each new diagnostic in the code. Do not widen `ignore`, `per-file-ignores`, `exclude` or `project-excludes`, narrow the hooks or skip tests to make the upgrade pass. Disable or reconfigure a rule only as a deliberate decision, with its reason in the PR; an inline suppression names the specific false positive, as the existing ones do.
+4. Commit the pins, `uv.lock` and the fixes in one PR that lists the new diagnostics and how each was handled.

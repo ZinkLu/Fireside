@@ -45,12 +45,18 @@ async def incorrect(worlds: WorldService, modules: ModuleService, games: GameSer
     await SqlInviteRepository().mark_claimed(new_invite_id(), new_world_id(), datetime.now(UTC))
     await worlds.get_world(trace.id)
 """)
+    # Run the locked Pyrefly installed in the environment running this test, and resolve imports from that same
+    # environment, wherever it lives (backend/.venv, $UV_PROJECT_ENVIRONMENT or any other venv).
     result = subprocess.run(
         [
-            str(Path(sys.executable).with_name("pyrefly")),
+            sys.executable,
+            "-m",
+            "pyrefly",
             "check",
             "--config",
             str(backend / "pyproject.toml"),
+            "--python-interpreter-path",
+            sys.executable,
             "--output-format",
             "json",
             str(source),
