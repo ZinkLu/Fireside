@@ -15,20 +15,11 @@ from typing import Any, Protocol, runtime_checkable
 
 from fireside_kernel.clock import Clock, SystemClock
 from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
+from fireside_llmkit.errors import ProviderFailure
+from fireside_llmkit.models_dev import MODELS_DEV_URL, SOURCE_NAME, ModelsDevData, text_model
 
 from fireside.llm.config import CompatibleEndpoint, ModelOverride
-from fireside.llm.errors import ProviderFailure
-from fireside.llm.models.models_dev import (
-    MODELS_DEV_URL,
-    SOURCE_NAME,
-    ModelsDevData,
-    ModelsDevStore,
-    builtin_specs,
-    bundled_snapshot,
-    match_sources,
-    text_model,
-    to_spec,
-)
+from fireside.llm.models.models_dev import ModelsDevStore, builtin_specs, bundled_snapshot, match_sources, to_spec
 from fireside_models.llm import Availability, ModelSpec, Tier
 
 logger = logging.getLogger(__name__)

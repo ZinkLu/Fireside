@@ -11,6 +11,7 @@ members = [
     "fireside-files",
     "fireside-ioc",
     "fireside-kernel",
+    "fireside-llmkit",
     "fireside-websearch",
 ]
 
@@ -301,6 +302,7 @@ dependencies = [
     { name = "fireside-files" },
     { name = "fireside-ioc" },
     { name = "fireside-kernel" },
+    { name = "fireside-llmkit" },
     { name = "fireside-websearch" },
     { name = "greenlet" },
     { name = "httpx" },
@@ -339,6 +341,7 @@ requires-dist = [
     { name = "fireside-files", editable = "libs/fireside-files" },
     { name = "fireside-ioc", editable = "libs/fireside-ioc" },
     { name = "fireside-kernel", editable = "libs/fireside-kernel" },
+    { name = "fireside-llmkit", editable = "libs/fireside-llmkit" },
     { name = "fireside-websearch", editable = "libs/fireside-websearch" },
     { name = "greenlet", specifier = ">=3.2.4" },
     { name = "httpx", specifier = ">=0.27.0" },
@@ -445,6 +448,27 @@ requires-dist = [
     { name = "dynaconf", specifier = ">=3.2.6" },
     { name = "pydantic", specifier = ">=2.9.0" },
     { name = "pyyaml", specifier = ">=6.0" },
+]
+
+[[package]]
+name = "fireside-llmkit"
+version = "0.2.0"
+source = { editable = "libs/fireside-llmkit" }
+dependencies = [
+    { name = "fireside-kernel" },
+    { name = "httpx" },
+    { name = "httpx2" },
+    { name = "pydantic" },
+    { name = "pydantic-ai-slim", extra = ["anthropic", "openai"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fireside-kernel", editable = "libs/fireside-kernel" },
+    { name = "httpx", specifier = ">=0.27.0" },
+    { name = "httpx2", specifier = ">=2.7" },
+    { name = "pydantic", specifier = ">=2.9.0" },
+    { name = "pydantic-ai-slim", extras = ["anthropic", "openai"], specifier = ">=2.71.0" },
 ]
 
 [[package]]

@@ -288,20 +288,6 @@ async def test_compatible_endpoint_does_not_send_env_org_headers(env, make_gatew
         assert "openai-organization" not in headers and "openai-project" not in headers
 
 
-def test_classify_reclassifies_overload_and_html_output_errors():
-    from pydantic_ai.exceptions import UnexpectedModelBehavior
-
-    from fireside.llm._pai import classify
-    from fireside.llm.errors import ProviderTransient
-
-    overload = UnexpectedModelBehavior("Invalid response: insufficient_system_resource, please retry later")
-    assert isinstance(classify(overload, "deepseek"), ProviderTransient)
-    html = UnexpectedModelBehavior("Invalid response from openai chat completions endpoint, expected JSON data")
-    assert isinstance(classify(html, "openai_compatible:x"), ProviderTransient)
-    genuine = UnexpectedModelBehavior("choices.0.finish_reason: Input should be 'stop', 'length', 'content_filter'")
-    assert classify(genuine, "x") is None
-
-
 async def test_retry_after_honored_and_capped(make_gateway):
     n = {"i": 0}
 
@@ -345,10 +331,9 @@ async def test_rejected_no_retry_and_redacted(make_gateway):
     assert key not in json.dumps(ei.value.details, ensure_ascii=False)
 
 
-def test_flatten_and_classify_v2_71_parts_and_timeout():
+def test_flatten_v2_71_parts():
     from dataclasses import dataclass
 
-    from pydantic_ai.exceptions import ModelTimeoutError
     from pydantic_ai.messages import (
         CompactionPart,
         InstructionCapabilityPart,
@@ -360,8 +345,7 @@ def test_flatten_and_classify_v2_71_parts_and_timeout():
         ToolReturnPart,
     )
 
-    from fireside.llm._pai import classify, flatten
-    from fireside.llm.errors import ProviderTransient
+    from fireside.llm._pai import flatten
 
     @dataclass(repr=False, kw_only=True)
     class NotePart(InstructionCapabilityPart, namespace="test"):
@@ -380,10 +364,6 @@ def test_flatten_and_classify_v2_71_parts_and_timeout():
     assert any("[retry]" in t and "Supply the missing field." in t for t in texts)
     assert any("[retry:recall]" in t and "Invalid arguments" in t for t in texts)
     assert any("One step remains." in t for t in texts)
-
-    timeout = ModelTimeoutError(model_name="m", message="upstream read failed")
-    classified = classify(timeout, "openai")
-    assert isinstance(classified, ProviderTransient) and classified.kind == "timeout"
 
 
 async def test_anthropic_caches_static_instructions_tools_and_table_history(make_gateway):

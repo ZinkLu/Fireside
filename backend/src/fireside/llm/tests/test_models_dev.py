@@ -4,26 +4,20 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+from importlib import resources
 
 import httpx
 import pytest
 from fireside_kernel.clock import FrozenClock
 from fireside_kernel.errors import DomainError, ErrorCode
+from fireside_llmkit.models_dev import MODELS_DEV_URL, ModelsDevData, dump_document, parse_document, parse_providers
 from fireside.llm.secrets import InMemorySecretsStore
 from fireside.llm.config import LlmConfig, ModelDefaults
 from fireside.llm.config import CompatibleEndpoint, ModelOverride, ProvidersConfig
 from fireside.llm.gateway import AdapterRegistry
+from fireside.llm.models import models_dev
 from fireside.llm.models.catalog import ModelCatalog, builtin_catalog
-from fireside.llm.models.models_dev import (
-    MODELS_DEV_URL,
-    ModelsDevData,
-    ModelsDevStore,
-    bundled_snapshot,
-    dump_document,
-    local_url,
-    parse_document,
-    parse_providers,
-)
+from fireside.llm.models.models_dev import SNAPSHOT_FILE, ModelsDevStore, bundled_snapshot, local_url
 from fireside.llm.routing import Router, RoutingPolicy
 from fireside_models.llm import CallContext
 
@@ -119,6 +113,28 @@ def test_document_round_trip() -> None:
     assert again.fetched_at == LATER and again.model_count == original.model_count
     assert again.providers["deepseek"].api == "https://api.deepseek.com"
     assert again.providers["openai"].models["gpt-split"] == original.providers["openai"].models["gpt-split"]
+
+
+def test_bundled_snapshot_is_stored_in_the_document_format() -> None:
+    text = (resources.files("fireside.llm.models") / SNAPSHOT_FILE).read_text(encoding="utf-8")
+    assert dump_document(bundled_snapshot(), url=json.loads(text)["source"]) == text
+
+
+def test_snapshot_refresh_keeps_the_text_models_of_snapshot_providers(tmp_path, monkeypatch) -> None:
+    fetched = []
+
+    def fetch_catalog(url: str, **kw: object):
+        fetched.append(url)
+        return parse_providers({**API, "unlisted": {"id": "unlisted", "models": {"x-1": dev_model("x-1")}}})
+
+    monkeypatch.setattr(models_dev, "fetch_catalog", fetch_catalog)
+    target = tmp_path / "models_dev.json"
+    target.write_text("previous", encoding="utf-8")
+    snap = models_dev.write_snapshot(target, now=LATER)
+    assert fetched == [MODELS_DEV_URL] and (snap.origin, snap.fetched_at) == ("snapshot", LATER)
+    assert sorted(snap.providers) == ["anthropic", "deepseek", "openai"]
+    assert sorted(snap.providers["openai"].models) == ["gpt-split", "text-embedding-3-small", "text-embedding-9"]
+    assert target.read_text(encoding="utf-8") == dump_document(snap) and list(tmp_path.iterdir()) == [target]
 
 
 def test_bundled_snapshot_backs_every_curated_entry() -> None:

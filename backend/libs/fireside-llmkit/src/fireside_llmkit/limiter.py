@@ -1,4 +1,4 @@
-"""Concurrency and request rate limits per provider."""
+"""Per-provider concurrency limits."""
 
 from __future__ import annotations
 

@@ -11,12 +11,14 @@ from collections.abc import AsyncIterable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 from typing import Any, TypeVar
-from urllib.parse import urlparse
 
 import httpx
 from fireside_kernel.clock import Clock, iso
 from fireside_kernel.errors import ErrorCode, ProviderError
 from fireside_kernel.repositories import TransactionScope
+from fireside_llmkit.deepseek import is_deepseek_url
+from fireside_llmkit.limiter import ProviderLimiter
+from fireside_llmkit.retry import RetryPolicy, Sleep, default_sleep
 from pydantic import BaseModel
 from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.messages import AgentStreamEvent, ModelResponse
@@ -30,13 +32,11 @@ from fireside.llm._providers.openai_compatible import OpenAICompatibleAdapter, c
 from fireside.llm._providers.test import TestAdapter
 from fireside.llm.config import CompatibleEndpoint, LlmConfig
 from fireside.llm.ledger import UsageLedger
-from fireside.llm.limiter import ProviderLimiter
 from fireside.llm.models.catalog import ModelCatalog
 from fireside.llm.models.models_dev import ModelsDevStore
 from fireside.llm.models.tokens import estimate_tokens
 from fireside.llm.purposes import as_purpose
 from fireside.llm.quote import QuoteEstimator
-from fireside.llm.retry import RetryPolicy, Sleep, default_sleep
 from fireside.llm.routing import Router, RoutingPolicy
 from fireside.llm.secrets import SecretsStore
 from fireside.llm.settings import ProviderSettingsService
@@ -194,7 +194,7 @@ class Gateway:
         if "tools" in spec.capabilities:
             return True
         return any(
-            compatible_provider_name(ep.name) == spec.provider and urlparse(ep.base_url).hostname == "api.deepseek.com"
+            compatible_provider_name(ep.name) == spec.provider and is_deepseek_url(ep.base_url)
             for ep in self.config.providers.compatible
         )
 

@@ -51,7 +51,7 @@ RULES='
 ^backend/src/fireside_models/;all;
 ^backend/tests/(conftest\.py|support/);all;
 ^backend/src/fireside/(play|access)/;tests/test_game_routes.py tests/test_realtime.py tests/test_access_routes.py tests/test_server_guards.py;e2e/play.spec.ts e2e/experience.spec.ts e2e/ui-batch2.spec.ts
-^backend/src/fireside/(authoring|agents|llm)/;tests/test_authoring.py tests/test_authoring_defaults.py tests/test_authoring_merge.py tests/test_authoring_replies.py tests/test_authoring_search.py tests/test_model_catalog_api.py tests/test_settings.py;e2e/assistant.spec.ts
+^backend/(src/fireside/(authoring|agents|llm)|libs/fireside-llmkit)/;tests/test_authoring.py tests/test_authoring_defaults.py tests/test_authoring_merge.py tests/test_authoring_replies.py tests/test_authoring_search.py tests/test_model_catalog_api.py tests/test_settings.py;e2e/assistant.spec.ts
 ^backend/libs/fireside-docs/;tests/test_authoring.py tests/test_authoring_merge.py tests/test_worlds_routes.py;e2e/entry-editing.spec.ts e2e/assistant.spec.ts
 ^backend/libs/fireside-files/;tests/test_workspace_backup.py tests/test_doctor.py tests/test_server_guards.py;
 ^backend/libs/fireside-websearch/;tests/test_authoring_search.py;

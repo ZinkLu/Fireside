@@ -13,9 +13,9 @@ from importlib import resources
 from typing import Any
 
 from fireside_kernel.errors import DomainError, ErrorCode
+from fireside_llmkit.errors import ProviderRejected, ProviderTransient, ProviderUnavailable
 
 from fireside.llm._providers.base import CompletionRequest, CompletionResult
-from fireside.llm.errors import ProviderRejected, ProviderTransient, ProviderUnavailable
 from fireside.llm.models.tokens import estimate_messages_tokens, estimate_tokens
 from fireside.llm.schema_gen import generate_instance
 from fireside.llm.testing import TestProviderControl

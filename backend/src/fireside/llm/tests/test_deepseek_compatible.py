@@ -10,6 +10,7 @@ import httpx
 import pytest
 from fireside_kernel.errors import ErrorCode, ProviderError
 from fireside_kernel.errors import ValidationError as DomainValidationError
+from fireside_llmkit.deepseek import DeepSeekBetaJsonSchemaTransformer
 from fireside_models.llm import CallContext, Message, Purpose
 from fireside.llm.secrets import InMemorySecretsStore
 from fireside.llm.config import LlmConfig
@@ -312,7 +313,7 @@ async def test_deepseek_beta_ref_site_annotations_and_constraints_survive_sdk_in
     assert other["type"] == "string" and other["pattern"] == code["pattern"]
     assert "reference site" not in other["description"] and "maxLength=5" not in other["description"]
     assert schema == original
-    assert _pai._DeepSeekBetaJsonSchemaTransformer(parameters, strict=True).walk() == parameters
+    assert DeepSeekBetaJsonSchemaTransformer(parameters, strict=True).walk() == parameters
 
 
 class TitledChild(BaseModel):
@@ -421,7 +422,7 @@ async def test_deepseek_beta_context_limit_counts_expanded_repeated_refs_before_
         },
     }
     original = deepcopy(schema)
-    expanded = _pai._DeepSeekBetaJsonSchemaTransformer(schema, strict=True).walk()
+    expanded = DeepSeekBetaJsonSchemaTransformer(schema, strict=True).walk()
     raw_tokens = _pai.estimate_tokens(json.dumps(schema, ensure_ascii=False))
     expanded_tokens = _pai.estimate_tokens(json.dumps(expanded, ensure_ascii=False))
     window = (raw_tokens + expanded_tokens) // 2
