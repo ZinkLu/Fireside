@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Test tiers. See README "开发约定与检查".
-#   unit                 frontend node tests + backend libs/*/tests and static gates (no server, no browser)
+#   unit                 frontend node tests + backend unit tests under src/ and libs/ and static gates (no server, no browser)
 #   frontend-unit, backend-unit   one half of unit
 #   smoke                the @smoke browser regressions (desktop only)
 #   fast                 unit + smoke; what pre-commit runs
@@ -18,7 +18,7 @@ command -v pnpm >/dev/null || pnpm_cmd=(npx -y pnpm@11.15.1)
 BACKEND_STATIC_GATES=(tests/test_architecture.py tests/test_user_copy_glossary.py tests/test_id_type_safety.py)
 
 frontend_unit() { (cd "$root/frontend" && "${pnpm_cmd[@]}" --silent test:unit); }
-backend_unit() { (cd "$root/backend" && .venv/bin/pytest -q libs "${BACKEND_STATIC_GATES[@]}"); }
+backend_unit() { (cd "$root/backend" && .venv/bin/pytest -q src libs "${BACKEND_STATIC_GATES[@]}"); }
 smoke() { (cd "$root/frontend" && "${pnpm_cmd[@]}" --silent test:e2e:smoke); }
 
 backend_integration() {
@@ -44,13 +44,14 @@ browser() {
 # Path rules for conditional integration runs. Each line: <path regex>;<backend tests or all>;<browser specs or all>
 RULES='
 ^backend/(pyproject\.toml|uv\.lock)$;all;all
-^backend/libs/fireside-(server|kernel|ioc|cli)/;all;
-^backend/src/;all;
-^backend/tests/conftest\.py$;all;
-^backend/libs/fireside-(play|access)/;tests/test_game_routes.py tests/test_realtime.py tests/test_access_routes.py tests/test_server_guards.py;e2e/play.spec.ts e2e/experience.spec.ts e2e/ui-batch2.spec.ts
-^backend/libs/fireside-(authoring|agents|llm)/;tests/test_authoring.py tests/test_authoring_defaults.py tests/test_authoring_merge.py tests/test_authoring_replies.py tests/test_authoring_search.py tests/test_model_catalog_api.py tests/test_settings.py;e2e/assistant.spec.ts
+^backend/(src/fireside/(server|cli)|libs/fireside-(kernel|ioc))/;all;
+^backend/src/fireside/[^/]+$;all;
+^backend/src/fireside_models/;all;
+^backend/tests/(conftest\.py|support/);all;
+^backend/src/fireside/(play|access)/;tests/test_game_routes.py tests/test_realtime.py tests/test_access_routes.py tests/test_server_guards.py;e2e/play.spec.ts e2e/experience.spec.ts e2e/ui-batch2.spec.ts
+^backend/src/fireside/(authoring|agents|llm)/;tests/test_authoring.py tests/test_authoring_defaults.py tests/test_authoring_merge.py tests/test_authoring_replies.py tests/test_authoring_search.py tests/test_model_catalog_api.py tests/test_settings.py;e2e/assistant.spec.ts
 ^backend/libs/fireside-docs/;tests/test_authoring.py tests/test_authoring_merge.py tests/test_worlds_routes.py;e2e/entry-editing.spec.ts e2e/assistant.spec.ts
-^backend/libs/fireside-(store|world|samples|media)/;tests/test_workspace_backup.py tests/test_world_overlays.py tests/test_original_sample.py tests/test_sample_folders.py tests/test_worlds_routes.py tests/test_modules_routes.py tests/test_rules_restart.py tests/test_doctor.py;e2e/authoring.spec.ts e2e/workspace-state.spec.ts e2e/workspace-layout.spec.ts e2e/gap-t.spec.ts
+^backend/src/fireside/(store|world|rule|module|samples|media)/;tests/test_workspace_backup.py tests/test_world_overlays.py tests/test_original_sample.py tests/test_sample_folders.py tests/test_worlds_routes.py tests/test_modules_routes.py tests/test_rules_restart.py tests/test_doctor.py;e2e/authoring.spec.ts e2e/workspace-state.spec.ts e2e/workspace-layout.spec.ts e2e/gap-t.spec.ts
 ^scripts/dev\.sh$;tests/test_dev_script.py;
 ^frontend/(package\.json|pnpm-lock\.yaml|playwright\.config\.ts)$;;all
 ^frontend/e2e/(helpers\.ts|server\.mjs|backend\.py)$;;all

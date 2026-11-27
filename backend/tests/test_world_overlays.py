@@ -123,12 +123,12 @@ def test_sample_upgrade_preserves_published_games_and_custom_drafts(tmp_path):
 
 def test_v3_upgrade_refreshes_factory_entries_and_keeps_edited_entries_and_pinned_games(tmp_path, monkeypatch):
     from fireside_kernel.front_matter import split_front_matter
-    from fireside_samples import load_play_sample, load_rule_folder, load_world_folder
-    from fireside_server import samples
-    from fireside_world.application.rules import bundled_rule_snapshot, parse_rule_folder
-    from fireside_world.domain.entry_markdown import file_text
-    from fireside_world.domain.module_markdown import parse_module_files
-    from fireside_world.domain.world_markdown import parse_world_folder
+    from fireside.samples.play import load_play_sample, load_rule_folder, load_world_folder
+    from fireside.server import samples
+    from fireside.rule.service.rules import bundled_rule_snapshot, parse_rule_folder
+    from fireside.world.markdown.entry import file_text
+    from fireside.world.markdown.module import parse_module_files
+    from fireside.world.markdown.world import parse_world_folder
 
     sample = load_play_sample("sunken-belfry")
     old_rules = [

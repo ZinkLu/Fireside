@@ -1,10 +1,10 @@
 import pytest
-from fireside_docs.domain.wiki_grammar import targets
-from fireside_samples import load_play_sample, load_rule_folder, load_world_folder
-from fireside_world.application.rules import bundled_rule_snapshot, parse_rule_folder
-from fireside_world.domain.doc_schemas import resolve_rule_schema
-from fireside_world.domain.module_markdown import module_files, parse_module_files
-from fireside_world.domain.world_markdown import parse_world_folder
+from fireside_docs.wiki_grammar import targets
+from fireside.samples.play import load_play_sample, load_rule_folder, load_world_folder
+from fireside.rule.service.rules import bundled_rule_snapshot, parse_rule_folder
+from fireside_models.rule import resolve_rule_schema
+from fireside.world.markdown.module import module_files, parse_module_files
+from fireside.world.markdown.world import parse_world_folder
 
 
 @pytest.mark.parametrize("name", ["spring-pavilion", "sunken-belfry"])
@@ -78,11 +78,11 @@ def test_srd_catalog_regenerates_from_its_markdown():
 def test_module_manifest_preserves_empty_folders_and_document_order():
     from dataclasses import replace
 
-    from fireside_world.domain.model import TreeNode
+    from fireside_models.world import TreeNode
 
     source = parse_module_files([("module.md", "---\ntitle: Test\n---\n"), ("Cast/Mara.md", "Hello")]).content
     empty = TreeNode(kind="folder", id="empty", name="Empty folder")
-    content = replace(source, file_tree=(source.file_tree[1], empty, source.file_tree[0]))
+    content = source.model_copy(update={"file_tree": (source.file_tree[1], empty, source.file_tree[0])})
     decoded = parse_module_files(module_files(content)).content
     assert [(n.kind, n.name) for n in decoded.file_tree] == [(n.kind, n.name) for n in content.file_tree]
     assert decoded.file_tree[0].parent_id == decoded.file_tree[2].id

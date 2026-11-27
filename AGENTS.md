@@ -1,24 +1,27 @@
 # Fireside — agent and contributor guide
 
-This is the single technical document for Fireside. [README.md](README.md) is the product introduction; read it for what the product is, then read this file and the source, bundled samples and tests the change touches.
+This is the main technical document for Fireside; [backend/AGENTS.md](backend/AGENTS.md) adds the backend's structure and dependency rules. [README.md](README.md) is the product introduction; read it for what the product is, then read these files and the source, bundled samples and tests the change touches.
 
 ## Language rule
 
 - Commit messages are in English with an imperative subject line. This applies to every commit from now on; existing Chinese history is not rewritten.
 - Documents (READMEs, this file, anything new) are in English. A Simplified Chinese translation is allowed only as an explicit `*.zh-CN.md` companion of an English original; `README.zh-CN.md` mirrors `README.md` section for section and is updated in the same commit.
 - Development identifiers, prompts, error strings and constants are in English.
-- Carve-outs that stay Chinese and must not be translated: bundled sample content under `backend/libs/fireside-samples/` (the author's work) and user-facing UI copy (Chinese by product design, guarded by the glossary tests below).
+- Carve-outs that stay Chinese and must not be translated: bundled sample content under `backend/src/fireside/samples/` (the author's work) and user-facing UI copy (Chinese by product design, guarded by the glossary tests below).
 
 ## Architecture
 
 ### Backend
 
 - `backend/` is a uv workspace.
-- Domain packages reach storage only through Protocols.
-- `store` owns the repositories and the SQLite schema migrations (`backend/libs/fireside-store/src/fireside_store/schema/versions/`).
+  - The root `fireside` distribution ships the application (`src/fireside/`, one package per business module) and the shared Pydantic models (`src/fireside_models/`).
+  - `libs/` holds the business-free libraries `fireside-ioc`, `fireside-kernel` and `fireside-docs`.
+- Business services reach storage only through the concrete `Sql*` repositories of `store`.
+- `store` owns the repositories and the SQLite schema migrations (`backend/src/fireside/store/schema/versions/`).
 - `server` composes the dependencies and serves FastAPI and WebSocket.
 - Model calls happen outside write transactions.
-- The architecture gate is `backend/tests/test_architecture.py`.
+- Unit tests sit next to the code in each package's `tests/`; integration tests live in `backend/tests/`.
+- The architecture gate is `backend/tests/test_architecture.py`. [backend/AGENTS.md](backend/AGENTS.md) describes the layers, the shared-model rules and the test layout.
 
 ### Frontend
 
@@ -78,7 +81,7 @@ Event permissions, in-game state, version immutability, gateway accounting, idem
 
 ## Content and packaging invariants
 
-- Installing any bundled adventure also installs the D&D SRD 5.2.1 resolution rules and an independently editable public-reference world. Bundled content lives in `backend/libs/fireside-samples/`; its CC BY 4.0 attribution is `rules/dnd5e-srd/Credits.md` and must stay visible from the README.
+- Installing any bundled adventure also installs the D&D SRD 5.2.1 resolution rules and an independently editable public-reference world. Bundled content lives in `backend/src/fireside/samples/`; its CC BY 4.0 attribution is `rules/dnd5e-srd/Credits.md` and must stay visible from the README.
 - Bundled adventures upgrade on service start: factory modules keep their ID and gain a new version; adapted drafts are kept separately.
 - Public-domain worlds upgrade factory entries attribute by attribute; author-edited entries are preserved.
 - Existing tables keep the version they opened with.

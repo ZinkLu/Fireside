@@ -1,0 +1,304 @@
+"""Immutable game facts and seat-local runtime data."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import Field, JsonValue
+
+from fireside_models.base import FrozenModel
+from fireside_models.ids import (
+    EntityId,
+    GameEventId,
+    GameId,
+    KnowledgeId,
+    ModuleId,
+    ModuleVersionId,
+    PrincipalId,
+    RuleSnapshotId,
+    SeatId,
+)
+
+SeatRole = Literal["gm", "player", "npc"]
+OccupantKind = Literal["ai", "human"]
+GameStatus = Literal["active", "ended"]
+GamePace = Literal["free", "turns", "paused"]
+EventKind = Literal[
+    "narration",
+    "speech",
+    "action",
+    "roll",
+    "state",
+    "scene",
+    "whisper",
+    "reveal",
+    "system",
+    "ooc",
+    "note",
+    "calculation",
+]
+KnowledgeSource = Literal["self", "revealed"]
+RollComparator = Literal[">=", "<=", ">", "<"]
+
+
+class Occupant(FrozenModel):
+    kind: OccupantKind = "ai"
+    principal_id: PrincipalId | None = None
+    display_name: str = ""
+
+
+class Seat(FrozenModel):
+    id: SeatId
+    game_id: GameId
+    role: SeatRole
+    name: str
+    aliases: tuple[str, ...] = ()
+    entity_id: EntityId | None = None
+    avatar_ref: str | None = None
+    summary: str = ""
+    body_markdown: str = ""
+    note: str = ""
+    model_id: str | None = None
+    goal: str = ""
+    occupant: Occupant = Occupant()
+    scene_group: str | None = "main"
+    sort_order: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+    @property
+    def is_ai(self) -> bool:
+        return self.occupant.kind == "ai"
+
+
+class PendingRoll(FrozenModel):
+    seat_id: SeatId
+    formula: str
+    reason: str = ""
+    comparator: RollComparator = ">="
+    target: int | None = None
+
+
+class Scene(FrozenModel):
+    title: str = ""
+    time: str = ""
+
+
+class Game(FrozenModel):
+    id: GameId
+    module_id: ModuleId
+    module_version_id: ModuleVersionId
+    title: str
+    rules: str = ""
+    rule_snapshot_id: RuleSnapshotId | None = None
+    status: GameStatus = "active"
+    pace: GamePace = "free"
+    scene_group: str = "main"
+    scenes: dict[str, Scene] = Field(default_factory=lambda: {"main": Scene()})
+    pending_roll: PendingRoll | None = None
+    pending_speakers: tuple[SeatId, ...] = ()
+    plan: str = ""
+    client_key: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class RollOutcome(FrozenModel):
+    formula: str
+    value: int
+    reason: str = ""
+    target: int | None = None
+    success: bool | None = None
+    secret: bool = False
+    actor: str = ""
+    dice: tuple[int, ...] = ()
+    comparator: RollComparator = ">="
+
+
+class StateChange(FrozenModel):
+    key: str
+    value: JsonValue
+    previous: JsonValue = None
+    seat_id: SeatId | None = None
+    seat_name: str = ""
+
+
+class EventDetail(FrozenModel):
+    roll: RollOutcome | None = None
+    state: StateChange | None = None
+    whisper_seat_id: SeatId | None = None
+    knowledge_title: str | None = None
+    mechanics: dict[str, JsonValue] = Field(default_factory=dict)
+    voice: str = ""
+    shared: tuple[SeatId, ...] = ()
+
+
+class EventVisibility(FrozenModel):
+    kind: Literal["scene", "seats", "gm_only", "ooc"]
+    group: str | None = None
+    seat_ids: tuple[SeatId, ...] = ()
+
+    def visible_to(self, viewer: SeatId | None) -> bool:
+        """The recipient snapshot preserves information boundaries across scene changes."""
+        return viewer is None or self.kind == "ooc" or viewer in self.seat_ids
+
+
+class GameEvent(FrozenModel):
+    id: GameEventId
+    game_id: GameId
+    seq: int
+    kind: EventKind
+    visibility: EventVisibility
+    text: str = ""
+    author_seat_id: SeatId | None = None
+    detail: EventDetail = EventDetail()
+    client_key: str | None = None
+    created_at: datetime
+
+
+class KnowledgeEntry(FrozenModel):
+    id: KnowledgeId
+    game_id: GameId
+    seat_id: SeatId
+    title: str
+    source: KnowledgeSource
+    text: str
+    entity_id: EntityId | None = None
+    client_key: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class StateItem(FrozenModel):
+    game_id: GameId
+    seat_id: SeatId | None
+    key: str
+    value: JsonValue
+    updated_at: datetime
+
+
+class SeatAgentSession(FrozenModel):
+    seat_id: SeatId
+    model_id: str
+    last_synced_seq: int
+    messages_json: str
+
+
+class SeatPlan(FrozenModel):
+    entity_id: EntityId | None = None
+    role: SeatRole | None = None
+    occupant: Occupant = Field(default_factory=Occupant)
+    model_id: str | None = None
+
+
+StepKind = Literal["none", "roll", "gm", "seat"]
+
+
+class Step(FrozenModel):
+    kind: StepKind = "none"
+    seat_id: SeatId | None = None
+
+
+class GameSummary(FrozenModel):
+    id: GameId
+    module_id: ModuleId
+    title: str
+    status: GameStatus
+    seats: int
+    events: int
+    gm_kind: OccupantKind
+    created_at: datetime
+    updated_at: datetime
+
+
+class GamePage(FrozenModel):
+    items: tuple[GameSummary, ...]
+    next_cursor: str | None
+
+
+class SeatPublic(FrozenModel):
+    """Identity and controller of a visible seat."""
+
+    id: SeatId
+    role: SeatRole
+    name: str
+    avatar_ref: str | None
+    occupant_kind: OccupantKind
+    occupant_name: str
+    waiting_for_player: bool
+    scene_group: str | None
+    model_id: str | None
+
+
+class SeatDetail(FrozenModel):
+    """Character details available to the controller and GM."""
+
+    seat_id: SeatId
+    name: str
+    role: SeatRole
+    entity_id: EntityId | None
+    summary: str
+    body_markdown: str
+    note: str
+    goal: str
+    state: tuple[StateItem, ...]
+
+
+class WhisperThread(FrozenModel):
+    seat_id: SeatId
+    messages: tuple[GameEvent, ...]
+    awaiting_gm: bool
+
+
+class GmDesk(FrozenModel):
+    """The GM desk shared by human and AI controllers."""
+
+    seats: tuple[SeatDetail, ...]
+    game_state: tuple[StateItem, ...]
+    threads: tuple[WhisperThread, ...]
+    notes: str = ""
+    plan: str = ""
+
+
+class GameView(FrozenModel):
+    id: GameId
+    module_id: ModuleId
+    module_version_id: ModuleVersionId
+    title: str
+    rules_name: str
+    status: GameStatus
+    pace: GamePace
+    scene_group: str | None
+    scene_title: str
+    scene_time: str
+    pending_roll: PendingRoll | None
+    pending_speakers: tuple[SeatId, ...]
+    seats: tuple[SeatPublic, ...]
+    my_seat_id: SeatId | None
+    me: SeatDetail | None
+    gm: GmDesk | None
+    last_seq: int
+    has_pending_work: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class EventPage(FrozenModel):
+    events: tuple[GameEvent, ...]
+    has_more: bool
+
+
+class KnowledgeBook(FrozenModel):
+    seat_id: SeatId
+    entries: tuple[KnowledgeEntry, ...]
+
+
+class CalcResult(FrozenModel):
+    code: str
+    reason: str = ""
+    result: JsonValue = None
+    error: str = ""
+
+
+ReplayView = Literal["owner", "public", "seat"]

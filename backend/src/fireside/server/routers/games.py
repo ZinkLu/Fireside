@@ -1,0 +1,1042 @@
+"""HTTP table actions and role-filtered views."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Literal
+
+from fastapi import APIRouter, Depends, Query, Response
+from fireside_kernel.errors import ValidationError, VisibilityDenied
+from pydantic import BaseModel, Field, JsonValue
+
+from fireside.play.calculator import MAX_CALC_CODE_CHARS
+from fireside.play.service.games import gm_seat
+from fireside.play.service.table import user_key
+from fireside.samples.play import list_play_samples
+from fireside.server.container import Container
+from fireside.server.deps import (
+    current_principal,
+    game_service,
+    get_container,
+    module_service,
+    owner_only,
+    read,
+    rule_tool_service,
+    seat_of,
+    table_service,
+    write,
+)
+from fireside.server.dto import extended
+from fireside.server.routers.modules import ModuleVersionOut
+from fireside.server.samples import SAMPLE_VERSION, install_play_sample
+from fireside.store.orm.session import close_current_session
+from fireside_models.access import Principal
+from fireside_models.ids import EntityId, GameId, ModuleId, ModuleVersionId, SeatId
+from fireside_models.play import (
+    EventPage,
+    GameEvent,
+    GamePace,
+    GamePage,
+    GameSummary,
+    GameView,
+    KnowledgeBook,
+    KnowledgeEntry,
+    Occupant,
+    RollComparator,
+    Seat,
+    SeatPlan,
+    SeatRole,
+)
+from fireside_models.world import Entity, LibraryEntry, TreeNode, WorldSource
+
+if TYPE_CHECKING:
+    from fireside.module.service.modules import ModuleService
+    from fireside.play.service.games import GameService
+    from fireside.play.service.rule_tools import RuleToolService
+    from fireside.play.service.table import TableService
+
+logger = logging.getLogger(__name__)
+router = APIRouter(tags=["games"])
+
+
+class GameDetail(GameView):
+    """Game state visible to this viewer and its current worker status."""
+
+    auto_advance: bool
+    busy: bool
+    #: AI seat currently running.
+    working_seat_id: SeatId | None
+    #: Previous AI turn error. Continuing retries that turn.
+    error: str | None
+
+
+@dataclass(frozen=True)
+class TableView:
+    principal: Principal
+    seat: Seat | None
+
+    @property
+    def is_gm(self) -> bool:
+        return self.seat is None or self.seat.role == "gm"
+
+    def require_gm(self) -> None:
+        if self.seat is None or self.seat.role != "gm":
+            raise VisibilityDenied("The human GM controls this action.")
+
+    def require_inspection(self) -> None:
+        if not self.is_gm:
+            raise VisibilityDenied("Only the GM and observing owner can inspect this material.")
+
+    @asynccontextmanager
+    async def write(self, c: Container, game_id: GameId, *, advance: bool = False) -> AsyncGenerator[None, None]:
+        async with write(c):
+            current = await seat_of(c, self.principal, game_id)
+            if (current.id if current else None) != (self.seat.id if self.seat else None):
+                raise VisibilityDenied("The seat controller changed.")
+            before = await c.repos.game_events.last_seq(game_id) if advance else None
+            yield
+            advanced = before is not None and await c.repos.game_events.last_seq(game_id) > before
+        if advanced:
+            c.games.kick(game_id)
+
+    def own_seat(self) -> Seat:
+        if self.seat is None:
+            raise ValidationError("Take a seat first.")
+        return self.seat
+
+    def target(self, seat_id: SeatId | None) -> SeatId:
+        """Resolve the permitted target seat."""
+        if self.is_gm:
+            if seat_id is None:
+                raise ValidationError("Select a seat.")
+            return seat_id
+        own = self.own_seat()
+        if seat_id is not None and seat_id != own.id:
+            raise VisibilityDenied("You control only your own seat.")
+        return own.id
+
+
+async def table_view(
+    game_id: GameId, c: Container = Depends(get_container), principal: Principal = Depends(current_principal)
+) -> TableView:
+    return TableView(principal, await seat_of(c, principal, game_id))
+
+
+@dataclass(frozen=True)
+class _WorkerActivity:
+    busy: bool
+    actor: SeatId | None
+
+    @classmethod
+    def sample(cls, c: Container, game_id: GameId) -> _WorkerActivity:
+        return cls(c.games.busy(game_id), c.games.working_seat(game_id))
+
+    def visible_to(self, seat: Seat | None) -> bool:
+        return self.busy and (seat is None or seat.role == "gm" or self.actor == seat.id)
+
+
+async def _detail(c: Container, games: GameService, game_id: GameId, principal: Principal) -> GameDetail:
+    # A dependency may have opened a read snapshot before the worker committed. Resolve both
+    # controller and view from a fresh snapshot bracketed by synchronous worker observations.
+    await close_current_session()
+    before = _WorkerActivity.sample(c, game_id)
+    seat = await seat_of(c, principal, game_id)
+    view = await games.view(game_id, seat)
+    after = _WorkerActivity.sample(c, game_id)
+    active = next((activity for activity in (after, before) if activity.visible_to(seat)), None)
+    return extended(
+        GameDetail,
+        view,
+        auto_advance=c.games.auto(game_id),
+        busy=active is not None,
+        working_seat_id=active.actor if active else None,
+        error=c.games.error(game_id) if seat is None or seat.role == "gm" else None,
+    )
+
+
+async def _kicked(c: Container, games: GameService, game_id: GameId, table: TableView) -> GameDetail:
+    """Advance one beat and return the updated view."""
+    c.games.kick(game_id)
+    return await _detail(c, games, game_id, table.principal)
+
+
+class ModuleCardOut(BaseModel):
+    id: ModuleId
+    title: str
+    seed: str
+    #: Requirements remaining before a playable version can be saved.
+    missing: tuple[str, ...]
+    latest_version: ModuleVersionOut | None
+
+
+class SampleOut(BaseModel):
+    name: str
+    title: str
+    description: str
+    license_note: str
+    module_id: ModuleId | None
+    module_version_id: ModuleVersionId | None
+
+
+class LibraryOut(BaseModel):
+    modules: list[ModuleCardOut]
+    games: GamePage
+    current_game: GameSummary | None
+    active_game_count: int
+    samples: list[SampleOut]
+
+
+class LobbySeatOut(BaseModel):
+    entity_id: EntityId
+    name: str
+    aliases: tuple[str, ...] = ()
+    summary: str
+    role: SeatRole
+    goal: str
+    avatar_ref: str | None
+
+
+class LobbyOut(BaseModel):
+    version: ModuleVersionOut
+    title: str
+    seed: str
+    seats: list[LobbySeatOut]
+
+
+class SeatPlanIn(BaseModel):
+    """Set the controller and optional model for a seat."""
+
+    entity_id: EntityId | None = None
+    role: SeatRole | None = None
+    occupant: Literal["ai", "me", "open"] = "ai"
+    model_id: str | None = None
+
+
+class GameIn(BaseModel):
+    title: str = Field(default="", max_length=200)
+    seats: list[SeatPlanIn] = Field(default_factory=list)
+    client_key: str | None = Field(default=None, max_length=64, description="Idempotency key for game creation.")
+
+
+@router.get("/play/library", operation_id="play_library", dependencies=[Depends(owner_only)])
+async def library(
+    c: Container = Depends(get_container),
+    modules: ModuleService = Depends(module_service),
+    games: GameService = Depends(game_service),
+) -> LibraryOut:
+    specs = await asyncio.to_thread(list_play_samples)
+    async with read(c) as u:
+        cards: list[ModuleCardOut] = []
+        for module in await modules.list():
+            # Cards load summary fields without reading every frozen version.
+            missing, latest = await modules.card(module)
+            cards.append(
+                ModuleCardOut(
+                    id=module.id,
+                    title=module.title,
+                    seed=module.seed,
+                    missing=missing,
+                    latest_version=ModuleVersionOut.of(latest) if latest else None,
+                )
+            )
+        samples: list[SampleOut] = []
+        for spec in specs:
+            installed = await u.sample_installs.find(spec.name)
+            if installed and installed.version != SAMPLE_VERSION:
+                installed = None
+            samples.append(
+                SampleOut(
+                    name=spec.name,
+                    title=spec.title,
+                    description=spec.description,
+                    license_note=spec.license_note,
+                    module_id=installed.module_id if installed else None,
+                    module_version_id=installed.module_version_id if installed else None,
+                )
+            )
+        current = await games.current()
+        return LibraryOut(
+            modules=cards,
+            samples=samples,
+            current_game=current,
+            active_game_count=await games.active_count(),
+            games=await games.list(exclude_game_id=current.id if current else None),
+        )
+
+
+@router.post("/play/samples/{name}", status_code=201, operation_id="play_install_sample")
+async def install_sample(
+    name: str, c: Container = Depends(get_container), _: Principal = Depends(owner_only)
+) -> SampleOut:
+    installed = await install_play_sample(c, name)
+    spec = next(spec for spec in await asyncio.to_thread(list_play_samples) if spec.name == name)
+    return SampleOut(
+        name=spec.name,
+        title=spec.title,
+        description=spec.description,
+        license_note=spec.license_note,
+        module_id=installed.module_id,
+        module_version_id=installed.module_version_id,
+    )
+
+
+@router.get("/module-versions/{version_id}/lobby", operation_id="play_lobby", dependencies=[Depends(owner_only)])
+async def lobby(
+    version_id: ModuleVersionId,
+    c: Container = Depends(get_container),
+    modules: ModuleService = Depends(module_service),
+) -> LobbyOut:
+    """Present public character summaries before a game starts."""
+    async with read(c):
+        version = await modules.version(version_id)
+    content = version.content
+    seats: list[LobbySeatOut] = []
+    for member in content.cast:
+        entity = content.entity(member.entity_id)
+        if entity is None or entity.doc_type != "character":
+            continue
+        seats.append(
+            LobbySeatOut(
+                entity_id=entity.id,
+                name=entity.name,
+                aliases=entity.aliases,
+                summary=entity.summary,
+                role=member.role,
+                goal="",
+                avatar_ref=entity.avatar_ref,
+            )
+        )
+    return LobbyOut(
+        version=ModuleVersionOut.of(version),
+        title=content.title,
+        seed=content.seed,
+        seats=seats,
+    )
+
+
+def _plans(body: GameIn, principal: Principal) -> list[SeatPlan]:
+    if sum(1 for seat in body.seats if seat.occupant == "me") > 1:
+        raise ValidationError("A person can occupy one seat per game.")
+    return [
+        SeatPlan(
+            entity_id=seat.entity_id,
+            role=seat.role,
+            model_id=seat.model_id,
+            occupant=_occupant(seat.occupant, principal),
+        )
+        for seat in body.seats
+    ]
+
+
+def _occupant(kind: Literal["ai", "me", "open"], principal: Principal) -> Occupant:
+    if kind == "me":
+        return Occupant(kind="human", principal_id=principal.id, display_name=principal.display_name)
+    return Occupant(kind="human") if kind == "open" else Occupant()
+
+
+@router.post("/module-versions/{version_id}/games", status_code=201, operation_id="play_open")
+async def open_game(
+    version_id: ModuleVersionId,
+    body: GameIn,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    principal: Principal = Depends(owner_only),
+) -> GameDetail:
+    key = user_key(principal.id, body.client_key, f"open:{version_id}")
+    async with write(c):
+        existing = await c.repos.games.by_client_key(key) if key else None
+        game = await games.open(
+            version_id,
+            title=body.title,
+            plans=_plans(body, principal),
+            client_key=key,
+        )
+    if existing is None:
+        c.games.kick(game.id)
+    return await _detail(c, games, game.id, principal)
+
+
+@router.get("/games", operation_id="games_list", dependencies=[Depends(owner_only)])
+async def list_games(
+    cursor: str | None = Query(default=None, max_length=512),
+    limit: int = Query(default=20, ge=1, le=100),
+    exclude_game_id: GameId | None = None,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+) -> GamePage:
+    async with read(c):
+        return await games.list(cursor=cursor, limit=limit, exclude_game_id=exclude_game_id)
+
+
+@router.get("/games/{game_id}", operation_id="games_get")
+async def get_game(
+    game_id: GameId,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    principal: Principal = Depends(current_principal),
+) -> GameDetail:
+    return await _detail(c, games, game_id, principal)
+
+
+@router.delete("/games/{game_id}", status_code=204, operation_id="games_delete", dependencies=[Depends(owner_only)])
+async def delete_game(
+    game_id: GameId, c: Container = Depends(get_container), games: GameService = Depends(game_service)
+) -> Response:
+    async with write(c):
+        await games.delete(game_id)
+    return Response(status_code=204)
+
+
+@router.get("/games/{game_id}/events", operation_id="games_events")
+async def list_events(
+    game_id: GameId,
+    after_seq: int = Query(default=0, ge=0),
+    before_seq: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=200, ge=1, le=500),
+    channel: Literal["story", "private", "ooc"] = "story",
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    table: TableView = Depends(table_view),
+) -> EventPage:
+    async with read(c):
+        return await games.events(
+            game_id, table.seat, after_seq=after_seq, before_seq=before_seq, limit=limit, channel=channel
+        )
+
+
+@router.get("/games/{game_id}/knowledge", operation_id="games_knowledge")
+async def knowledge(
+    game_id: GameId,
+    seat_id: SeatId | None = None,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    table: TableView = Depends(table_view),
+) -> KnowledgeBook:
+    async with read(c):
+        return await games.book(game_id, table.target(seat_id))
+
+
+class PostIn(BaseModel):
+    speech: str = Field(default="", max_length=2000)
+    action: str = Field(default="", max_length=2000)
+    kind: Literal["story", "ooc"] = "story"
+    client_key: str | None = Field(default=None, max_length=64)
+
+
+class WhisperIn(BaseModel):
+    seat_id: SeatId | None = None
+    text: str = Field(min_length=1, max_length=2000)
+    client_key: str | None = Field(default=None, max_length=64)
+
+
+class RollIn(BaseModel):
+    seat_id: SeatId | None = None
+    client_key: str | None = Field(default=None, max_length=64)
+
+
+@router.post("/games/{game_id}/posts", operation_id="games_post")
+async def post(
+    game_id: GameId,
+    body: PostIn,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    tables: TableService = Depends(table_service),
+    table: TableView = Depends(table_view),
+) -> GameDetail:
+    async with table.write(c, game_id, advance=body.kind == "story"):
+        if body.kind == "ooc":
+            await tables.table_talk(
+                game_id,
+                body.speech,
+                sender=table.seat.id if table.seat else None,
+                client_key=user_key(table.principal.id, body.client_key, "ooc"),
+            )
+        else:
+            seat = table.own_seat()
+            await tables.post(
+                game_id,
+                seat.id,
+                speech=body.speech,
+                action=body.action,
+                client_key=user_key(seat.id, body.client_key, "post"),
+            )
+    return await _detail(c, games, game_id, table.principal)
+
+
+@router.post("/games/{game_id}/whispers", operation_id="games_whisper")
+async def whisper(
+    game_id: GameId,
+    body: WhisperIn,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    tables: TableService = Depends(table_service),
+    table: TableView = Depends(table_view),
+) -> GameEvent:
+    """Send a private message to the target seat."""
+    seat_id = table.target(body.seat_id)
+    table.own_seat()
+    sender = gm_seat(await c.repos.seats.for_game(game_id)).id if table.is_gm else seat_id
+    async with table.write(c, game_id, advance=True):
+        event = await tables.whisper(
+            game_id, seat_id, body.text, sender=sender, client_key=user_key(sender, body.client_key, "whisper")
+        )
+    return event
+
+
+@router.post("/games/{game_id}/rolls", operation_id="games_roll")
+async def roll(
+    game_id: GameId,
+    body: RollIn,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    tables: TableService = Depends(table_service),
+    table: TableView = Depends(table_view),
+) -> GameDetail:
+    async with table.write(c, game_id, advance=True):
+        roller = table.own_seat().id
+        if body.seat_id is not None and body.seat_id != roller:
+            raise VisibilityDenied("Only the roller can fulfill this request.")
+        await tables.roll(game_id, roller, client_key=user_key(roller, body.client_key, "roll"))
+    return await _detail(c, games, game_id, table.principal)
+
+
+@router.post("/games/{game_id}/continue", operation_id="games_continue")
+async def resume(
+    game_id: GameId,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    table: TableView = Depends(table_view),
+) -> GameDetail:
+    """Resume a paused game."""
+    c.games.kick(game_id, force=True)
+    return await _detail(c, games, game_id, table.principal)
+
+
+# ------------------------------------------------------------------ GM
+class NarrationIn(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    group: str | None = None
+    client_key: str | None = Field(default=None, max_length=64)
+
+
+class NpcLineIn(BaseModel):
+    """Speech and action for an unseated character."""
+
+    name: str = Field(min_length=1, max_length=24)
+    speech: str = Field(default="", max_length=2000)
+    action: str = Field(default="", max_length=2000)
+    client_key: str | None = Field(default=None, max_length=64)
+
+
+class SceneIn(BaseModel):
+    group: str = Field(default="main", min_length=1, max_length=80)
+    title: str | None = None
+    time: str | None = None
+    members: list[SeatId] | None = None
+    client_key: str | None = Field(default=None, max_length=64)
+
+
+class PaceIn(BaseModel):
+    pace: GamePace
+
+
+class CallIn(BaseModel):
+    seat_ids: list[SeatId] = Field(min_length=1, max_length=20)
+
+
+class RollRequestIn(BaseModel):
+    seat_id: SeatId
+    reason: str = Field(min_length=1, max_length=500)
+    formula: str = Field(min_length=1, max_length=80)
+    comparator: RollComparator = ">="
+    target: int | None = None
+    client_key: str | None = Field(default=None, max_length=64)
+
+
+class RevealIn(BaseModel):
+    seat_id: SeatId
+    also: list[SeatId] = Field(default_factory=list, max_length=8, description="Other seats receiving the same clue.")
+    title: str = Field(min_length=1, max_length=80)
+    text: str = Field(min_length=1, max_length=2000)
+    client_key: str | None = Field(default=None, max_length=64)
+
+
+class StateIn(BaseModel):
+    """A requested change to game-local state."""
+
+    seat_id: SeatId | None = None
+    key: str = Field(min_length=1, max_length=80)
+    value: JsonValue
+
+
+class GmNotesIn(BaseModel):
+    """Updated GM notes."""
+
+    notes: str | None = Field(default=None, max_length=8000)
+    plan: str | None = Field(default=None, max_length=8000)
+
+
+class OccupantIn(BaseModel):
+    occupant: Literal["ai", "me", "open"]
+
+
+class BookEntryOut(BaseModel):
+    doc_type: str
+    attributes: dict[str, JsonValue]
+    id: EntityId
+    name: str
+    aliases: tuple[str, ...]
+    summary: str
+    body_markdown: str
+
+
+class ModuleBookOut(BaseModel):
+    """Module documents available to the GM."""
+
+    title: str
+    seed: str
+    entries: list[BookEntryOut]
+    file_tree: tuple[TreeNode, ...]
+    core_markdown: str
+    world_sources: tuple[WorldSource, ...]
+    has_rule_snapshot: bool
+
+
+@router.post("/games/{game_id}/narration", operation_id="games_narrate")
+async def narrate(
+    game_id: GameId,
+    body: NarrationIn,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    tables: TableService = Depends(table_service),
+    table: TableView = Depends(table_view),
+) -> GameDetail:
+    table.require_gm()
+    gm_id = gm_seat(await c.repos.seats.for_game(game_id)).id
+    async with table.write(c, game_id, advance=True):
+        await tables.narrate(
+            game_id, body.text, group=body.group, client_key=user_key(gm_id, body.client_key, "narrate")
+        )
+    return await _detail(c, games, game_id, table.principal)
+
+
+@router.post("/games/{game_id}/npc-lines", operation_id="games_npc_line")
+async def npc_line(
+    game_id: GameId,
+    body: NpcLineIn,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    tables: TableService = Depends(table_service),
+    table: TableView = Depends(table_view),
+) -> GameDetail:
+    table.require_gm()
+    gm_id = gm_seat(await c.repos.seats.for_game(game_id)).id
+    async with table.write(c, game_id, advance=True):
+        await tables.speak_as(
+            game_id,
+            body.name,
+            speech=body.speech,
+            action=body.action,
+            client_key=user_key(gm_id, body.client_key, "npc"),
+        )
+    return await _detail(c, games, game_id, table.principal)
+
+
+@router.post("/games/{game_id}/scene", operation_id="games_scene")
+async def set_scene(
+    game_id: GameId,
+    body: SceneIn,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    tables: TableService = Depends(table_service),
+    table: TableView = Depends(table_view),
+) -> GameDetail:
+    table.require_gm()
+    gm_id = gm_seat(await c.repos.seats.for_game(game_id)).id
+    async with table.write(c, game_id):
+        await tables.set_scene(
+            game_id,
+            group=body.group,
+            title=body.title,
+            time=body.time,
+            members=body.members,
+            client_key=user_key(gm_id, body.client_key, "scene"),
+        )
+    return await _detail(c, games, game_id, table.principal)
+
+
+@router.post("/games/{game_id}/pace", operation_id="games_pace")
+async def set_pace(
+    game_id: GameId,
+    body: PaceIn,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    tables: TableService = Depends(table_service),
+    table: TableView = Depends(table_view),
+) -> GameDetail:
+    table.require_gm()
+    async with table.write(c, game_id):
+        await tables.set_pace(game_id, body.pace)
+    return await _kicked(c, games, game_id, table)
+
+
+@router.post("/games/{game_id}/call", operation_id="games_call")
+async def call_on(
+    game_id: GameId,
+    body: CallIn,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    tables: TableService = Depends(table_service),
+    table: TableView = Depends(table_view),
+) -> GameDetail:
+    table.require_gm()
+    async with table.write(c, game_id):
+        await tables.call_on(game_id, body.seat_ids)
+    return await _kicked(c, games, game_id, table)
+
+
+@router.post("/games/{game_id}/roll-requests", operation_id="games_request_roll")
+async def request_roll(
+    game_id: GameId,
+    body: RollRequestIn,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    tables: TableService = Depends(table_service),
+    table: TableView = Depends(table_view),
+) -> GameDetail:
+    table.require_gm()
+    gm_id = gm_seat(await c.repos.seats.for_game(game_id)).id
+    async with table.write(c, game_id, advance=True):
+        await tables.request_roll(
+            game_id,
+            body.seat_id,
+            body.reason,
+            target=body.target,
+            formula=body.formula,
+            comparator=body.comparator,
+            client_key=user_key(gm_id, body.client_key, "roll-request"),
+        )
+    return await _detail(c, games, game_id, table.principal)
+
+
+@router.delete("/games/{game_id}/roll-requests", operation_id="games_cancel_roll")
+async def cancel_roll(
+    game_id: GameId,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    tables: TableService = Depends(table_service),
+    table: TableView = Depends(table_view),
+) -> GameDetail:
+    """Cancel an outstanding roll request."""
+    table.require_gm()
+    async with table.write(c, game_id):
+        await tables.cancel_roll(game_id)
+    return await _detail(c, games, game_id, table.principal)
+
+
+@router.post("/games/{game_id}/reveals", status_code=201, operation_id="games_reveal")
+async def reveal(
+    game_id: GameId,
+    body: RevealIn,
+    c: Container = Depends(get_container),
+    tables: TableService = Depends(table_service),
+    table: TableView = Depends(table_view),
+) -> KnowledgeEntry:
+    table.require_gm()
+    gm_id = gm_seat(await c.repos.seats.for_game(game_id)).id
+    async with table.write(c, game_id, advance=True):
+        entry = await tables.reveal(
+            game_id,
+            body.seat_id,
+            body.title,
+            body.text,
+            also=body.also,
+            client_key=user_key(gm_id, body.client_key, "reveal"),
+        )
+    return entry
+
+
+@router.post("/games/{game_id}/state", operation_id="games_state")
+async def set_state(
+    game_id: GameId,
+    body: StateIn,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    tables: TableService = Depends(table_service),
+    table: TableView = Depends(table_view),
+) -> GameDetail:
+    table.require_gm()
+    async with table.write(c, game_id):
+        await tables.set_state(game_id, body.seat_id, body.key, body.value)
+    return await _detail(c, games, game_id, table.principal)
+
+
+@router.put("/games/{game_id}/gm-notes", operation_id="games_gm_notes")
+async def save_gm_notes(
+    game_id: GameId,
+    body: GmNotesIn,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    tables: TableService = Depends(table_service),
+    table: TableView = Depends(table_view),
+) -> GameDetail:
+    """Save the GM's private notes."""
+    table.require_gm()
+    async with table.write(c, game_id):
+        await tables.write_gm_notes(game_id, notes=body.notes, plan=body.plan)
+    return await _detail(c, games, game_id, table.principal)
+
+
+@router.post("/games/{game_id}/end", operation_id="games_end")
+async def end_game(
+    game_id: GameId,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    tables: TableService = Depends(table_service),
+    table: TableView = Depends(table_view),
+) -> GameDetail:
+    table.require_gm()
+    async with table.write(c, game_id):
+        await tables.end(game_id)
+    return await _detail(c, games, game_id, table.principal)
+
+
+@router.get("/games/{game_id}/book", operation_id="games_book")
+async def module_book(
+    game_id: GameId,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    table: TableView = Depends(table_view),
+    rules: RuleToolService = Depends(rule_tool_service),
+) -> ModuleBookOut:
+    table.require_inspection()
+    async with read(c):
+        game = await games.game(game_id)
+        content = (await games.version(game)).content
+        snapshot = await rules.snapshot(game_id) if game.rule_snapshot_id else None
+    return ModuleBookOut(
+        file_tree=content.file_tree,
+        core_markdown=snapshot.core_markdown if snapshot else "",
+        world_sources=content.sources,
+        has_rule_snapshot=snapshot is not None,
+        title=content.title,
+        seed=content.seed,
+        entries=[
+            BookEntryOut(
+                doc_type=e.doc_type,
+                attributes=e.attributes,
+                id=e.id,
+                name=e.name,
+                aliases=e.aliases,
+                summary=e.summary,
+                body_markdown=e.body_markdown,
+            )
+            for e in content.entities
+        ],
+    )
+
+
+@router.get("/games/{game_id}/world-documents", operation_id="game_search_world")
+async def search_world_documents(
+    game_id: GameId,
+    q: str,
+    c: Container = Depends(get_container),
+    table: TableView = Depends(table_view),
+    rules: RuleToolService = Depends(rule_tool_service),
+) -> list[LibraryEntry]:
+    table.require_inspection()
+    async with read(c):
+        return await rules.search_world(game_id, q)
+
+
+@router.get("/games/{game_id}/world-documents/{snapshot_id}/{document_id}", operation_id="game_read_world")
+async def read_world_document(
+    game_id: GameId,
+    snapshot_id: str,
+    document_id: EntityId,
+    c: Container = Depends(get_container),
+    table: TableView = Depends(table_view),
+    rules: RuleToolService = Depends(rule_tool_service),
+) -> Entity:
+    table.require_inspection()
+    async with read(c):
+        return await rules.read_world(game_id, snapshot_id, document_id)
+
+
+class RuleTextOut(BaseModel):
+    text: str
+
+
+class CalculateIn(BaseModel):
+    code: str = Field(min_length=1, max_length=MAX_CALC_CODE_CHARS)
+    reason: str = Field(default="", max_length=200)
+    secret: bool = True
+    client_key: str = Field(min_length=1, max_length=64)
+
+
+@router.post("/games/{game_id}/calculate", operation_id="games_calculate")
+async def calculate(
+    game_id: GameId,
+    body: CalculateIn,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    tables: TableService = Depends(table_service),
+    table: TableView = Depends(table_view),
+) -> GameDetail:
+    """Evaluate a deterministic calculation."""
+    table.require_gm()
+    key = user_key(table.principal.id, body.client_key, "calculate")
+    async with read(c) as repos:
+        if await repos.game_events.by_client_key(game_id, key) is not None:
+            return await _detail(c, games, game_id, table.principal)
+        result, seq = await tables.prepare_calculation(game_id, body.code, body.reason)
+    async with table.write(c, game_id, advance=True):
+        await tables.record_calculation(game_id, result, client_key=key, expected_seq=seq, secret=body.secret)
+    return await _detail(c, games, game_id, table.principal)
+
+
+@router.get("/games/{game_id}/rules/search", operation_id="games_rules_search")
+async def rules_search(
+    game_id: GameId,
+    q: str = Query(min_length=1, max_length=200),
+    c: Container = Depends(get_container),
+    rules: RuleToolService = Depends(rule_tool_service),
+    table: TableView = Depends(table_view),
+) -> RuleTextOut:
+    """Search the bound rules."""
+    table.require_inspection()
+    async with read(c):
+        return RuleTextOut(text=await rules.search(game_id, q))
+
+
+@router.get("/games/{game_id}/rules/read", operation_id="games_rules_read")
+async def rules_read(
+    game_id: GameId,
+    path: str = Query(min_length=1, max_length=1024),
+    c: Container = Depends(get_container),
+    rules: RuleToolService = Depends(rule_tool_service),
+    table: TableView = Depends(table_view),
+) -> RuleTextOut:
+    """Read a document in the bound rules."""
+    table.require_inspection()
+    async with read(c):
+        return RuleTextOut(text=await rules.read(game_id, path))
+
+
+@router.put("/games/{game_id}/seats/{seat_id}/occupant", operation_id="games_assign")
+async def assign_seat(
+    game_id: GameId,
+    seat_id: SeatId,
+    body: OccupantIn,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    tables: TableService = Depends(table_service),
+    principal: Principal = Depends(owner_only),
+) -> GameDetail:
+    """Assign a single controller to this seat."""
+    occupant = _occupant(body.occupant, principal)
+    previous = await c.repos.seats.get(seat_id)
+    async with write(c):
+        await tables.assign(game_id, seat_id, occupant)
+        before = previous.occupant.principal_id if previous else None
+        if before is not None and before != occupant.principal_id:
+            from fireside.access.service.invites import InviteService
+
+            await (await c.load(InviteService)).revoke_sessions(before)
+    return await _detail(c, games, game_id, principal)
+
+
+class AutoIn(BaseModel):
+    enabled: bool
+
+
+@router.put("/games/{game_id}/auto-advance", operation_id="games_auto_advance")
+async def auto_advance(
+    game_id: GameId,
+    body: AutoIn,
+    table: TableView = Depends(table_view),
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+) -> GameDetail:
+    c.games.set_auto(game_id, body.enabled)
+    return await _detail(c, games, game_id, table.principal)
+
+
+class ModelIn(BaseModel):
+    model_id: str | None
+
+
+@router.put("/games/{game_id}/seats/{seat_id}/model", operation_id="games_seat_model")
+async def set_model(
+    game_id: GameId,
+    seat_id: SeatId,
+    body: ModelIn,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    tables: TableService = Depends(table_service),
+    table: TableView = Depends(table_view),
+) -> GameDetail:
+    if not table.principal.is_owner:
+        table.require_gm()
+    async with table.write(c, game_id):
+        await tables.set_model(game_id, seat_id, body.model_id)
+    return await _detail(c, games, game_id, table.principal)
+
+
+class NotebookIn(BaseModel):
+    markdown: str = Field(max_length=32000)
+
+
+@router.put("/games/{game_id}/seats/{seat_id}/note", operation_id="games_seat_note")
+async def write_seat_note(
+    game_id: GameId,
+    seat_id: SeatId,
+    body: NotebookIn,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+    tables: TableService = Depends(table_service),
+    table: TableView = Depends(table_view),
+) -> GameDetail:
+    if table.own_seat().id != seat_id:
+        raise VisibilityDenied("Only the seat controller can edit this notebook.")
+    async with table.write(c, game_id):
+        await tables.write_note(game_id, seat_id, body.markdown)
+    return await _detail(c, games, game_id, table.principal)
+
+
+class GmRollIn(BaseModel):
+    actor: str = Field(min_length=1, max_length=100)
+    formula: str = Field(min_length=1, max_length=80)
+    comparator: RollComparator = ">="
+    target: int | None = None
+    secret: bool = False
+    reason: str = ""
+    group: str | None = None
+    client_key: str | None = None
+
+
+@router.post("/games/{game_id}/gm-rolls", operation_id="games_gm_roll")
+async def gm_roll(
+    game_id: GameId,
+    body: GmRollIn,
+    c: Container = Depends(get_container),
+    tables: TableService = Depends(table_service),
+    table: TableView = Depends(table_view),
+) -> GameEvent:
+    table.require_gm()
+    async with table.write(c, game_id):
+        return await tables.gm_roll(
+            game_id,
+            body.actor,
+            body.reason,
+            formula=body.formula,
+            comparator=body.comparator,
+            target=body.target,
+            secret=body.secret,
+            group=body.group,
+            client_key=user_key(table.principal.id, body.client_key, "gm-roll"),
+        )

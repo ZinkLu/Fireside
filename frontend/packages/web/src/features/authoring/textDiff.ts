@@ -37,7 +37,7 @@ export type ThreeWayDiffItem =
   | { kind: "collapsed"; paragraphs: string[] }
   | ThreeWayDiffRow;
 
-// Constants mirrored from backend fireside_docs/domain/collaboration.py (PR #13).
+// Constants mirrored from backend fireside_docs/collaboration.py (PR #13).
 const MAX_FINGERPRINT_CHARS = 4096;
 const EXACT_SCORE_BASE = 10_000;
 const EXACT_LEN_BONUS_MAX = 50;

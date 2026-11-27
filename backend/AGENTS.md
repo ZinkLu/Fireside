@@ -1,0 +1,120 @@
+# Backend — structure and dependency rules
+
+Read the [root AGENTS.md](../AGENTS.md) first. This file describes how `backend/` is organized and the rules that `tests/test_architecture.py` enforces.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `src/fireside/<module>/` | A business module: rules, codecs, configuration, errors, seam protocols, offline responders, prompt resources, and its services in `service/` |
+| `src/fireside/store/` | Persistence: ORM entities, `Sql*Repository` classes, Alembic migrations (`schema/versions/`), blob files, backups and the process lock |
+| `src/fireside/server/` | FastAPI and WebSocket hosting: routers, HTTP DTOs, the realtime protocol, guards, background workers and the composition root (`container.py`, `bindings.py`) |
+| `src/fireside/cli/` | The `fireside` command line |
+| `src/fireside_models/` | Shared models: Pydantic data types, typed IDs, business events and whitelisted derivations |
+| `libs/fireside-ioc/` | Dependency injection (`BaseService`, the application container) |
+| `libs/fireside-kernel/` | Business-free mechanisms: errors, prefixed IDs, domain events, clock, configuration, request context, transaction and blob protocols, paging, and front-matter, money, network, redaction and text helpers |
+| `libs/fireside-docs/` | The document engine: Loro collaboration, the ProseMirror AST and the wiki link grammar |
+| `tests/` | Integration tests, the architecture and contract gates, and shared test helpers in `tests/support/` |
+
+The business modules are `access`, `agents`, `authoring`, `llm`, `media`, `module`, `play`, `rule`, `samples` and `world`.
+
+The root `fireside` distribution ships both the `fireside` and the `fireside_models` packages (`module-name` in `[tool.uv.build-backend]`). Each library under `libs/` is a separate workspace member and wheel. Wheels contain no `tests/` directory (`wheel-exclude`); `scripts/smoke_release.sh` checks this.
+
+## Dependency direction
+
+The import units are the package root `fireside`, each `fireside.<module>`, `fireside_models` and each library. A unit imports only units in lower layers, and units in the same layer do not import each other. Layers, highest first:
+
+1. `fireside`
+2. `fireside.cli`
+3. `fireside.server`
+4. `fireside.access`
+5. `fireside.authoring`, `fireside.play`
+6. `fireside.module`, `fireside.media`
+7. `fireside.rule`
+8. `fireside.world`, `fireside.agents`, `fireside.samples`
+9. `fireside.llm`
+10. `fireside.store`
+11. `fireside_models`
+12. `fireside_docs`
+13. `fireside_kernel`
+14. `fireside_ioc`
+
+Further rules:
+
+- Business code reaches storage only through the concrete repositories. Services depend on `Sql*Repository` classes from `fireside.store.repos.<area>` and on `fireside.store.repositories.SqlRepositories`; nothing else in `store` is public to business modules.
+- Only `store` imports SQLAlchemy, Alembic and aiosqlite, and `store` imports no business module: it depends only on `fireside_models` and the libraries.
+- The domain modules `world`, `rule`, `module`, `authoring`, `play`, `media`, `access` and `agents` (together with `fireside_models` and `fireside_docs`) import no IO library and not `fireside.server`. Model provider SDKs stay inside `llm`; agent loop SDKs stay inside `agents/loops/`.
+- Model calls happen outside write transactions.
+- To break an import cycle, extract the shared part into a module of the business that owns it, or into `libs/` when it carries no Fireside business. Never import upwards, and never add a catch-all `common` or `utils` layer.
+- There are no layer-named directories: no `application/`, `domain/` or `protocol(s)/`.
+
+## Modules and services
+
+- `BaseService` subclasses live only in `fireside/<module>/service/`. `SERVICE_PACKAGES` in `fireside.server.bindings` imports these packages so that the container registers the services.
+- Code in a module outside `service/` does not import that module's `service/` package.
+- A seam protocol (a `Protocol` that another part implements, such as `TemplateSource`, `Dice` or `WebSearch`) lives in the module that consumes it, not in `fireside_models`.
+- `fireside.server.bindings` binds every repository that `SqlRepositories` exposes, plus the clock, transaction scope, event collector, dice and play defaults. A new repository only needs a typed `SqlRepositories` member.
+- The server defines no services and does not write to repositories itself.
+
+## Shared models: `fireside_models`
+
+A type belongs in `fireside_models` when at least one of these holds:
+
+- `store` reads or writes it.
+- It is the input, output or view of a public service method.
+- Another module, `store`, `server` or `cli` refers to it by name.
+- It is the payload of a business event.
+
+It stays in its module when it is a `*Config` class, a working type used only inside the module, or a type that holds callables or runtime resources.
+
+`test_models_are_pure_data` enforces these rules:
+
+- Models are Pydantic models; `dataclasses` are not used.
+  - Immutable values derive from `fireside_models.base.FrozenModel`: frozen, constructed by keyword, compared and hashed by field, and type-checked against the exact field types, while runtime validation stays in Pydantic's lax mode.
+  - Request and output payloads that need their own configuration derive from `BaseModel`.
+- Copy with `model.model_copy(update={...})` (unknown fields raise `TypeError`) and convert with `model.model_dump()`.
+- Imports are limited to the standard library, `pydantic`, `fireside_kernel`, `fireside_docs` and `fireside_models`. Models define no `Protocol`, no `BaseService` and do no IO.
+- The only top-level functions are the typed ID constructors `new_<kind>_id` and the pure derivations that define persisted identifiers, fingerprints and schemas (`MODEL_FUNCTIONS` in the gate).
+- `fireside_models.ids` holds the ID types and the prefix table, which it registers with the kernel on import. Prefixes are persisted: never change an existing one.
+- `fireside_models.events` holds the business events. Their names are part of the realtime contract.
+
+## Libraries
+
+Libraries under `libs/` carry no Fireside business:
+
+- They never import `fireside` or `fireside_models`.
+- They define no business ID types and no business events.
+- Loro stays inside `fireside_docs`.
+
+## Tests
+
+- Unit tests sit next to the code: `src/fireside/<module>/tests/`, `src/fireside_models/tests/` and `libs/<library>/tests/`.
+- Integration tests stay in `tests/`. This covers HTTP, WebSocket and cross-module flows, the architecture gate, and the persisted-format and contract snapshots.
+- Shared helpers live in `tests/support/`. Any test imports them as `tests.support.<name>`, because pytest puts `backend/` on the path.
+- pytest runs with `--import-mode=importlib`, so test file names may repeat across directories.
+- When moving tests, compare the `pytest --collect-only -q` counts before and after; the count must not shrink.
+
+## Checklists
+
+Adding a business module:
+
+1. Create `src/fireside/<module>/`, with `service/` if it has services and `tests/` for its unit tests.
+2. Place `fireside.<module>` in a layer of `LAYERS` in `tests/test_architecture.py`, and add it to `DOMAIN` if it does no IO.
+3. Add its service package to `SERVICE_PACKAGES`.
+4. Add its path to the matching rule in `RULES` in `scripts/test.sh`.
+
+Adding a repository: implement `Sql<Name>Repository` in `src/fireside/store/repos/`, expose it as a typed `SqlRepositories` member, and add any new table to `test_tables_are_classified`.
+
+Adding an ID kind: add the `NewType`, its prefix in `PREFIXES` and `new_<kind>_id` to `src/fireside_models/ids.py`.
+
+Changing the database schema: add an Alembic revision under `src/fireside/store/schema/versions/`.
+
+## Checks
+
+| Scope | Command |
+|---|---|
+| Static checks | `scripts/check_backend.sh` from the repository root (Ruff format and lint; Pyrefly over every production file in `src/` and `libs/*/src/`) |
+| Tests | `.venv/bin/pytest -q` in `backend/` |
+| Architecture gate | `.venv/bin/pytest -q tests/test_architecture.py` in `backend/` |
+| API contract | `backend/scripts/export_contract.sh --check` |
+| Packaging | `scripts/build_release.sh --out DIRECTORY`, then `scripts/smoke_release.sh --wheels DIRECTORY` |

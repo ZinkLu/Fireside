@@ -23,7 +23,7 @@ repos:
         alias: pyrefly-backend
         pass_filenames: true
         args: [--config, backend/pyproject.toml]
-        files: ^backend/libs/.*\.py$
+        files: ^backend/(src|libs)/.*\.py$
         exclude: ^backend/.*/(tests|migrations|schema/versions|scripts)/.*\.py$
 
   - repo: local
@@ -58,7 +58,7 @@ repos:
         files: ^frontend/packages/
 
       - id: backend-unit
-        name: tests · backend unit (libs + static gates)
+        name: tests · backend unit (src + libs + static gates)
         entry: scripts/test.sh backend-unit
         language: system
         pass_filenames: false

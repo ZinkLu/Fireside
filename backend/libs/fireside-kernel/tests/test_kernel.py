@@ -2,13 +2,14 @@ import logging
 import os
 import re
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 from fireside_kernel.config import load_config, load_config_dict
 from fireside_kernel.errors import HTTP_STATUS_BY_CODE, ErrorCode, ValidationError
-from fireside_kernel.events import BufferedCollector, DomainEvent, InProcessEventBus, SeatChanged
+from fireside_kernel.events import BufferedCollector, DomainEvent, InProcessEventBus
 from fireside_kernel.front_matter import normalize_newlines, split_front_matter
-from fireside_kernel.ids import new_id, parse_id
+from fireside_kernel.ids import new_id, parse_id, register_prefixes
 from fireside_kernel.money import cost_from_tokens
 from fireside_kernel.text import normalize_name
 from pydantic import BaseModel
@@ -16,12 +17,30 @@ from pydantic import BaseModel
 FRONTEND_ERRORS = Path(__file__).resolve().parents[4] / "frontend/packages/web/src/shared/i18n/errors.ts"
 
 
+class _Changed(DomainEvent):
+    name: ClassVar[str] = "test.changed"
+    key: str
+
+
 def test_ids_monotonic_and_parse():
+    register_prefixes({"gam": "Game"})
     ids = [new_id("gam") for _ in range(20000)]
     assert ids == sorted(ids) and len(set(ids)) == len(ids) and all(len(i) == 30 for i in ids)
     assert parse_id(ids[0], "gam") == ids[0]
     with pytest.raises(ValidationError):
         parse_id(ids[0], "seat")
+
+
+def test_id_prefixes_must_be_registered_once_per_kind():
+    with pytest.raises(ValueError, match="unknown id prefix"):
+        new_id("unregistered")
+    register_prefixes({"tst": "Test"})
+    register_prefixes({"tst": "Test"})
+    assert new_id("tst").startswith("tst_")
+    with pytest.raises(ValueError, match="already registered"):
+        register_prefixes({"tst": "Other"})
+    with pytest.raises(ValueError, match="invalid id prefix"):
+        register_prefixes({"Bad_Prefix": "Bad"})
 
 
 def test_error_codes_have_http_status_and_frontend_copy():
@@ -34,12 +53,12 @@ def test_error_codes_have_http_status_and_frontend_copy():
 def test_bus_isolates_subscriber_errors():
     bus = InProcessEventBus()
     got = []
-    bus.subscribe(SeatChanged, lambda e: (_ for _ in ()).throw(RuntimeError("boom")))
+    bus.subscribe(_Changed, lambda e: (_ for _ in ()).throw(RuntimeError("boom")))
     bus.subscribe(DomainEvent, got.append)
-    bus.publish([SeatChanged(game_id="g", seat_id="s")])
+    bus.publish([_Changed(key="s")])
     assert len(got) == 1
     col = BufferedCollector()
-    col.collect(SeatChanged(game_id="g", seat_id="s"))
+    col.collect(_Changed(key="s"))
     assert len(col.drain()) == 1 and len(col) == 0
 
 

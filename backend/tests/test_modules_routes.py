@@ -176,7 +176,7 @@ def test_rules_schema_applies_to_bound_worlds_and_modules(client):
 
 
 def test_document_creation_applies_typed_defaults_and_seeds_collaborative_body(client):
-    from fireside_docs.domain.collaboration import open_body, project
+    from fireside_docs.collaboration import open_body, project
 
     schema = {
         "title": "Ships",

@@ -3,16 +3,16 @@
 import json
 
 import pytest
-from fireside_agents.loop import LoopResult
-from fireside_agents.loops.pydantic_ai import PydanticAiLoop
-from fireside_agents.tool_host import ToolHost
-from fireside_authoring.config import AuthoringConfig
-from fireside_authoring.domain.model import AuthoringAnswer
+from fireside.agents.loop import LoopResult
+from fireside.agents.loops.pydantic_ai import PydanticAiLoop
+from fireside.agents.tool_host import ToolHost
+from fireside.authoring.config import AuthoringConfig
+from fireside_models.authoring import AuthoringAnswer
 from fireside_docs import document_from_markdown, document_markdown
 from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
-from fireside_llm import Message
-from fireside_llm.testing import TestProviderControl
+from fireside_models.llm import Message
+from fireside.llm.testing import TestProviderControl
 
 API = "/api/v1"
 pytestmark = pytest.mark.usefixtures("authoring_strategy")
@@ -37,7 +37,7 @@ WS_HEADERS = {"host": "localhost", "origin": "http://localhost"}
 
 
 def edit_body(client, entity_id, body):
-    from fireside_docs.domain.collaboration import export_updates, open_body, replace_markdown
+    from fireside_docs.collaboration import export_updates, open_body, replace_markdown
 
     with client.websocket_connect(f"{API}/entities/{entity_id}/body", headers=WS_HEADERS) as ws:
         ws.send_json({"type": "auth"})
@@ -372,7 +372,7 @@ def test_foreign_selected_entity_is_rejected_before_model_call(client, scripted)
 
 
 def test_failed_apply_rolls_back_earlier_operations(client, scripted, monkeypatch):
-    from fireside_world.application import EntityService
+    from fireside.world.service.entities import EntityService
 
     w = world(client)
     scripted["operations"] = [create_op("Fog Tower"), create_op("Old Bridge")]
@@ -577,7 +577,7 @@ def test_module_assistant_applies_opening_as_a_text_document(client):
 
 @pytest.mark.parametrize("authoring_strategy", ["static"], indirect=True)
 def test_written_config_template_can_be_loaded_on_next_start(tmp_path, monkeypatch):
-    from fireside_server.config import load_settings, write_template
+    from fireside.server.config import load_settings, write_template
 
     monkeypatch.delenv("FIRESIDE_CONFIG", raising=False)
     target = write_template(tmp_path)
@@ -589,7 +589,7 @@ def test_written_config_template_can_be_loaded_on_next_start(tmp_path, monkeypat
 
 
 def test_reviewed_proposal_and_live_editor_share_the_same_document(client, scripted):
-    from fireside_docs.domain.collaboration import apply_update, export_updates, open_body, project, replace_markdown
+    from fireside_docs.collaboration import apply_update, export_updates, open_body, project, replace_markdown
 
     w = world(client)
     item = entity(client, w["id"], body_markdown="Old lighthouse")
@@ -647,11 +647,13 @@ def test_model_without_tools_uses_static_context_and_records_the_effective_strat
     client, authoring_strategy, monkeypatch
 ):
     from dataclasses import replace
-    from fireside_agents.instance import AgentInstance
+    from fireside.agents.instance import AgentInstance
 
     router = client.container.gateway.router
     resolve = router.resolve
-    monkeypatch.setattr(router, "resolve", lambda *args: replace(resolve(*args), capabilities=frozenset()))
+    monkeypatch.setattr(
+        router, "resolve", lambda *args: resolve(*args).model_copy(update={"capabilities": frozenset()})
+    )
     traces = []
     record = AgentInstance._record
 
@@ -687,9 +689,9 @@ def test_small_harness_spill_threshold_preserves_visible_read_evidence(client, a
     doc = entity(client, w["id"], "Chronicle", body_markdown=original)
     # Drive the real harness with a deliberately curious test responder. Its second request inspects what
     # actually survived the spill capability instead of trusting the application's tool return value.
-    from fireside_authoring import AuthoringAnswer, AuthoringOutput
-    from fireside_authoring.offline import respond
-    from fireside_llm import Purpose
+    from fireside_models.authoring import AuthoringAnswer, AuthoringOutput
+    from fireside.authoring.offline import respond
+    from fireside_models.llm import Purpose
 
     page = []
 
@@ -763,7 +765,7 @@ def test_progressive_read_before_write_and_anchor_retry_then_patch_recomputes_de
     client, scripted, authoring_strategy
 ):
     import base64
-    from fireside_docs.domain.fork import import_update_and_project
+    from fireside_docs.fork import import_update_and_project
 
     if authoring_strategy != "progressive":
         return

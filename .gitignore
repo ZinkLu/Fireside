@@ -30,8 +30,8 @@ node_modules/
 logs/
 
 # ---- 私有版权资料：绝不进仓库（本地放 .data/private-samples，由 FIRESIDE_PRIVATE_SAMPLES 指向） ----
-backend/libs/fireside-samples/src/fireside_samples/play/night-at-the-opera/
-backend/libs/fireside-samples/src/fireside_samples/rules/cyberpunk-red.rules.json
+backend/src/fireside/samples/play/night-at-the-opera/
+backend/src/fireside/samples/rules/cyberpunk-red.rules.json
 
 # ---- Temporary agent/browser review artifacts ----
 /.artifacts/

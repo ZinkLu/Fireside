@@ -2,8 +2,9 @@
 
 import pytest
 from fastapi.testclient import TestClient
-from fireside_cli.main import _mask_secrets
-from fireside_server import create_app, load_settings
+from fireside.cli.main import _mask_secrets
+from fireside.server.app import create_app
+from fireside.server.config import load_settings
 
 API = "/api/v1"
 _TEST_SETTINGS = {"model": "test", "server": {"realtime": {"heartbeat_s": 0.2}}}
@@ -158,7 +159,7 @@ def test_lan_bind_allows_ip_hosts_and_websocket(tmp_path):
 
 
 def test_invite_url_follows_request_host(tmp_path, monkeypatch):
-    monkeypatch.setattr("fireside_server.config.lan_address", lambda: "10.0.0.7")
+    monkeypatch.setattr("fireside.server.config.lan_address", lambda: "10.0.0.7")
     overrides = {**_TEST_SETTINGS, "server": {"bind": "0.0.0.0"}, "access": {"token": "t"}}  # noqa: S104
     cfg = load_settings([], home=tmp_path, overrides=overrides)
     assert cfg.access.public_base_url == "http://10.0.0.7:8000"

@@ -2,10 +2,10 @@
 
 import httpx
 import pytest
-from fireside_authoring.web_config import WebSearchConfig
+from fireside.authoring.config import WebSearchConfig
 from fireside_kernel.errors import DomainError, ProviderError
-from fireside_llm.secrets import InMemorySecretsStore
-from fireside_server.authoring_search import HttpWebSearch
+from fireside.llm.secrets import InMemorySecretsStore
+from fireside.server.authoring_search import HttpWebSearch
 
 
 async def test_wikipedia_returns_real_safe_sources_and_only_sends_query():

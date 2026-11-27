@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import loro
-from fireside_docs.domain.collaboration import (
+from fireside_docs.collaboration import (
     ROOT_DOC_KEY,
     _apply_text_diff,
     apply_update,
@@ -13,7 +13,7 @@ from fireside_docs.domain.collaboration import (
     replace_markdown,
     write_document,
 )
-from fireside_docs.domain.document import (
+from fireside_docs.document import (
     DocumentLinkTarget,
     LinkCatalog,
     bind_document_links,

@@ -4,7 +4,8 @@ import time
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from fireside_server import create_app, load_settings
+from fireside.server.app import create_app
+from fireside.server.config import load_settings
 
 from tests.conftest import settle
 
@@ -14,10 +15,10 @@ API = "/api/v1"
 def sample_seat_aliases(slug):
     """Seat aliases declared in the sample's character front matter (kept out of test literals)."""
     import yaml
-    import fireside_samples
+    import fireside.samples
 
     seats = {}
-    for path in (Path(fireside_samples.__file__).parent / "play" / slug).rglob("*.md"):
+    for path in (Path(fireside.samples.__file__).parent / "play" / slug).rglob("*.md"):
         text = path.read_text()
         if not text.startswith("---"):
             continue
@@ -118,7 +119,7 @@ def test_auto_is_live_only_and_restart_reuses_persisted_sessions(tmp_path, monke
 
 
 def test_view_stays_busy_for_visible_work_finishing_during_the_read(client, monkeypatch):
-    from fireside_play.application import GameService
+    from fireside.play.service.games import GameService
 
     gid = open_game(client, install(client))["id"]
     detail = settle(client, gid)

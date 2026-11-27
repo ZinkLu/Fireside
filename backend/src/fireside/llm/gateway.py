@@ -1,0 +1,374 @@
+"""Model gateway and provider adapter registry."""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import random
+import threading
+from collections.abc import AsyncIterable, Callable, Sequence
+from contextlib import AbstractAsyncContextManager
+from pathlib import Path
+from typing import Any, TypeVar
+from urllib.parse import urlparse
+
+import httpx
+from fireside_kernel.clock import Clock, iso
+from fireside_kernel.errors import ErrorCode, ProviderError
+from fireside_kernel.repositories import TransactionScope
+from pydantic import BaseModel
+from pydantic_ai import Agent, ModelRetry, RunContext
+from pydantic_ai.messages import AgentStreamEvent, ModelResponse
+
+from fireside.llm._pai import Metering, split_messages
+from fireside.llm._pai import metered as _metered
+from fireside.llm._providers.anthropic import AnthropicAdapter
+from fireside.llm._providers.base import ProviderAdapter
+from fireside.llm._providers.openai import OpenAIAdapter
+from fireside.llm._providers.openai_compatible import OpenAICompatibleAdapter, compatible_provider_name
+from fireside.llm._providers.test import TestAdapter
+from fireside.llm.config import CompatibleEndpoint, LlmConfig
+from fireside.llm.ledger import UsageLedger
+from fireside.llm.limiter import ProviderLimiter
+from fireside.llm.models.catalog import ModelCatalog
+from fireside.llm.models.models_dev import ModelsDevStore
+from fireside.llm.models.tokens import estimate_tokens
+from fireside.llm.purposes import as_purpose
+from fireside.llm.quote import QuoteEstimator
+from fireside.llm.retry import RetryPolicy, Sleep, default_sleep
+from fireside.llm.routing import Router, RoutingPolicy
+from fireside.llm.secrets import SecretsStore
+from fireside.llm.settings import ProviderSettingsService
+from fireside.llm.streaming import forward_output
+from fireside.llm.testing import TestProviderControl
+from fireside.store.repositories import SqlRepositories
+from fireside_models.llm import CallContext, Message, ModelSpec, Purpose, Quote, QuotePlan, Usage, UsageRecord
+
+logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
+
+
+def _require_complete_text(ctx: RunContext[None], output: str) -> str:
+    """Reject an incomplete or truncated response."""
+    last = ctx.messages[-1] if ctx.messages else None
+    if isinstance(last, ModelResponse):
+        if last.finish_reason == "length":
+            raise ModelRetry(
+                "The output exceeded the length limit. Return a shorter complete answer within the same limit."
+            )
+        if last.finish_reason == "content_filter":
+            # The SDK raises ContentFilterError only on empty output. Detect partially filtered responses as well.
+            raise ProviderError(
+                ErrorCode.E_PROVIDER_REJECTED, "The provider rejected the request", reason="content_policy"
+            )
+    return output
+
+
+class AdapterRegistry:
+    """Own provider adapters and their client resources."""
+
+    def __init__(
+        self, config: LlmConfig, secrets: SecretsStore, *, transport: httpx.BaseTransport | None = None
+    ) -> None:
+        self.config = config
+        self.secrets = secrets
+        self.transport = transport
+        from fireside.llm.providers import ProviderContext, discover_provider_plugins
+
+        self.plugin_context = ProviderContext(config=config, secrets=secrets, transport=transport)
+        self.plugins = discover_provider_plugins() if config.load_entry_points else {}
+        self._adapters: dict[str, ProviderAdapter] = {}
+        self._lock = threading.Lock()
+
+    def providers(self) -> list[str]:
+        return [
+            "anthropic",
+            "openai",
+            "test",
+            *(compatible_provider_name(c.name) for c in self.config.providers.compatible),
+            *self.plugins,
+        ]
+
+    def compatible_endpoint(self, provider: str) -> CompatibleEndpoint | None:
+        if not provider.startswith("openai_compatible:"):
+            return None
+        name = provider.partition(":")[2]
+        return next((ep for ep in self.config.providers.compatible if ep.name == name), None)
+
+    def has_key(self, provider: str) -> bool:
+        plugin = self.plugins.get(provider)
+        return (plugin is not None and not plugin.requires_key) or self.secrets.has(provider)
+
+    def _build(self, provider: str) -> ProviderAdapter | None:
+        if provider == "test":
+            return TestAdapter()
+        if provider == "anthropic":
+            return AnthropicAdapter(
+                self.config.providers.anthropic, lambda: self.secrets.get("anthropic"), transport=self.transport
+            )
+        if provider == "openai":
+            return OpenAIAdapter(
+                self.config.providers.openai, lambda: self.secrets.get("openai"), transport=self.transport
+            )
+        endpoint = self.compatible_endpoint(provider)
+        if endpoint is not None:
+            return OpenAICompatibleAdapter(
+                endpoint, lambda n=endpoint.name: self.secrets.get(n), transport=self.transport
+            )
+        plugin = self.plugins.get(provider)
+        return plugin.adapter_factory(self.plugin_context) if plugin is not None else None
+
+    def __call__(self, provider: str) -> ProviderAdapter | None:
+        with self._lock:
+            adapter = self._adapters.get(provider)
+            if adapter is None:
+                adapter = self._build(provider)
+                if adapter is not None:
+                    self._adapters[provider] = adapter
+                    logger.debug("adapter constructed for provider %s", provider)
+            return adapter
+
+    def invalidate(self, provider: str | None = None) -> None:
+        with self._lock:
+            names = [provider] if provider else list(self._adapters)
+            for n in names:
+                a = self._adapters.pop(n, None)
+                if a is not None:
+                    try:
+                        a.close()
+                    except Exception:  # noqa: BLE001
+                        logger.debug("adapter close failed for %s", n)
+
+    def close(self) -> None:
+        self.invalidate()
+
+
+class Gateway:
+    """Route, execute and meter model calls."""
+
+    def __init__(
+        self,
+        config: LlmConfig,
+        *,
+        repos: SqlRepositories,
+        transaction: TransactionScope,
+        clock: Clock,
+        secrets: SecretsStore,
+        adapters: AdapterRegistry,
+        catalog: ModelCatalog,
+        router: Router,
+        ledger: UsageLedger,
+        sleep: Sleep = default_sleep,
+        rng: random.Random | None = None,
+    ) -> None:
+        self.config = config
+        self.repos = repos
+        self.transaction = transaction
+        self.clock = clock
+        self.secrets = secrets
+        self.adapters = adapters
+        self.catalog = catalog
+        self.router = router
+        self.ledger = ledger
+        self.sleep = sleep
+        self.rng = rng or random.Random()  # noqa: S311 - Retry jitter only.
+        self.retry_policy = RetryPolicy(**config.retry.model_dump())
+        per_provider = {
+            "anthropic": config.providers.anthropic.max_concurrency,
+            "openai": config.providers.openai.max_concurrency,
+        }
+        per_provider.update({compatible_provider_name(c.name): c.max_concurrency for c in config.providers.compatible})
+        self.limiter = ProviderLimiter(
+            config.limits.per_provider_concurrency, {k: v for k, v in per_provider.items() if v}
+        )
+        self.quoter = QuoteEstimator(router, ledger)
+        self.settings = ProviderSettingsService(config, secrets=secrets, catalog=catalog, adapters=adapters)
+
+    def resolve_model(self, purpose: Purpose | str, ctx: CallContext) -> ModelSpec:
+        return self.router.resolve(purpose, ctx)
+
+    def supports_tools(self, spec: ModelSpec) -> bool:
+        """Match the tool capability of the selected provider before constructing a prompt."""
+        if "tools" in spec.capabilities:
+            return True
+        return any(
+            compatible_provider_name(ep.name) == spec.provider and urlparse(ep.base_url).hostname == "api.deepseek.com"
+            for ep in self.config.providers.compatible
+        )
+
+    def estimate_tokens(self, text: str, model_id: str | None = None) -> int:
+        return estimate_tokens(text, model_id)
+
+    async def quote(self, plan: QuotePlan, ctx: CallContext) -> Quote:
+        return await self.quoter.quote(plan, ctx)
+
+    async def call(
+        self,
+        purpose: Purpose | str,
+        messages: Sequence[Message],
+        *,
+        ctx: CallContext,
+        output_schema: type[BaseModel] | None = None,
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        timeout_s: float | None = None,
+        on_output: Callable[[str], None] | None = None,
+    ) -> tuple[Any, Usage]:
+        """Run a text or structured request and return its accounted usage."""
+        p = self._check_purpose(purpose)
+        async with self.metered(
+            p, ctx, output_model=output_schema, max_tokens=max_tokens, temperature=temperature, timeout_s=timeout_s
+        ) as m:
+            instructions, prompt, history = split_messages(messages)
+            agent: Agent[None, Any] = Agent(
+                m.model,
+                output_type=m.output_spec(output_schema),
+                instructions=instructions,
+                capabilities=[m.capability],
+                retries={"tools": 0, "output": 1},
+                name=f"gateway.{p.value}",
+            )
+            if output_schema is None:
+                agent.output_validator(_require_complete_text)
+
+            async def observe(_: RunContext[None], events: AsyncIterable[AgentStreamEvent]) -> None:
+                if on_output is not None:
+                    await forward_output(events, on_output)
+
+            result = await agent.run(
+                prompt,
+                message_history=history or None,
+                model_settings=m.settings,
+                event_stream_handler=observe if on_output is not None else None,
+            )
+            output = result.output
+        if m.usage is None:  # Exiting the session records usage via finish().
+            raise RuntimeError("metering session closed without usage")
+        return output, m.usage
+
+    def metered(
+        self,
+        purpose: Purpose | str,
+        ctx: CallContext,
+        *,
+        output_model: type[BaseModel] | None = None,
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        timeout_s: float | None = None,
+    ) -> AbstractAsyncContextManager[Metering]:
+        """Open a metering session for a complete tool loop."""
+        p = self._check_purpose(purpose)
+        return _metered(
+            self, p, ctx, output_model=output_model, max_tokens=max_tokens, temperature=temperature, timeout_s=timeout_s
+        )
+
+    def _check_purpose(self, purpose: Purpose | str) -> Purpose:
+        p = as_purpose(purpose)
+        TestProviderControl.check_allowed()
+        return p
+
+    def _adapter(self, provider: str) -> ProviderAdapter:
+        adapter = self.adapters(provider)
+        if adapter is None:
+            raise ProviderError(
+                ErrorCode.E_PROVIDER_UNAVAILABLE,
+                f"Provider is not configured: {provider}",
+                provider=provider,
+                reason="unknown_provider",
+            )
+        return adapter
+
+    def _keep_prompt(self, rec: UsageRecord, msgs: Sequence[Message], outputs: list[str]) -> None:
+        try:
+            base = Path(self.config.prompts_dir) if self.config.prompts_dir else self.secrets.home / "logs" / "prompts"
+            folder = base / (rec.game_id or "_no_game")
+            folder.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "id": rec.id,
+                "ts": iso(rec.ts),
+                "purpose": str(rec.purpose),
+                "model": rec.model,
+                "outcome": rec.outcome,
+                "messages": [{"role": m.role, "content": m.content} for m in msgs],
+                "outputs": outputs,
+            }
+            (folder / f"{rec.id}.json").write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+        except OSError:
+            logger.exception("could not keep prompt archive for %s", rec.id)
+
+    def close(self) -> None:
+        self.adapters.close()
+
+
+def build_gateway(
+    config: LlmConfig,
+    *,
+    repos: SqlRepositories,
+    transaction: TransactionScope,
+    clock: Clock,
+    secrets: SecretsStore,
+    transport: httpx.BaseTransport | None = None,
+    sleep: Sleep | None = None,
+    rng: random.Random | None = None,
+) -> Gateway:
+    """Assemble a configured gateway with injected persistence and credentials."""
+    env_model = os.environ.get("FIRESIDE_MODEL")
+    if env_model and not config.model:
+        logger.info("FIRESIDE_MODEL=%s applied to llm.model", env_model)
+        config = config.model_copy(update={"model": env_model})
+    adapters = AdapterRegistry(config, secrets, transport=transport)
+    dev = config.models_dev
+    catalog = ModelCatalog(
+        config.models,
+        adapter_for=adapters,
+        has_key=adapters.has_key,
+        clock=clock,
+        ttl_s=config.limits.availability_ttl_s,
+        models_dev=ModelsDevStore(
+            cache_path=Path(dev.cache_path)
+            if dev.cache_path
+            else (secrets.home / "cache" / "models-dev.json" if secrets.persistent else None),
+            url=dev.url,
+            timeout_s=dev.timeout_s,
+            transport=transport,
+        ),
+    )
+    for name in adapters.plugins:
+        try:
+            adapter = adapters(name)
+            specs: list[ModelSpec] = adapter.list_models() if adapter is not None else []
+            if any(spec.provider != name or not spec.id.startswith(f"{name}:") for spec in specs):
+                raise ValueError("Plugin models must use their own provider name and model prefix")
+            for spec in specs:
+                catalog.register(spec)
+        except Exception:  # noqa: BLE001 - A broken provider plugin must not prevent other providers from loading.
+            logger.exception("plugin model discovery failed: %s", name)
+    router = Router(RoutingPolicy.from_config(config), catalog)
+    ledger = UsageLedger(repos, transaction)
+    if config.test.replay_path:
+        TestProviderControl.load_replay(config.test.replay_path)
+    gw = Gateway(
+        config,
+        repos=repos,
+        transaction=transaction,
+        clock=clock,
+        secrets=secrets,
+        adapters=adapters,
+        catalog=catalog,
+        router=router,
+        ledger=ledger,
+        sleep=sleep or default_sleep,
+        rng=rng,
+    )
+    logger.info(
+        "llm gateway built: model=%s test_mode=%s compatible_endpoints=%d",
+        config.model,
+        config.test_mode,
+        len(config.providers.compatible),
+    )
+    return gw
+
+
+__all__ = ["AdapterRegistry", "Gateway", "build_gateway"]

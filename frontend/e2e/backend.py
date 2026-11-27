@@ -5,9 +5,11 @@ from pathlib import Path
 from typing import Literal
 
 import uvicorn
-from fireside_llm.testing import TestProviderControl
-from fireside_server import create_app, load_settings
 from pydantic import BaseModel, Field
+
+from fireside.llm.testing import TestProviderControl
+from fireside.server.app import create_app
+from fireside.server.config import load_settings
 
 
 class FaultControl(BaseModel):
