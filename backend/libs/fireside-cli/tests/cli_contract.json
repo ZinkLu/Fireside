@@ -1,0 +1,712 @@
+{
+  "exit_codes": {
+    "EXIT_BUDGET": 6,
+    "EXIT_DOCTOR": 3,
+    "EXIT_FAILURE": 1,
+    "EXIT_MIGRATION": 5,
+    "EXIT_OK": 0,
+    "EXIT_PROVIDER": 4,
+    "EXIT_USAGE": 2
+  },
+  "app": {
+    "help": "Fireside tabletop roleplaying",
+    "short_help": null,
+    "hidden": false,
+    "no_args_is_help": true,
+    "params": [
+      {
+        "name": "home",
+        "kind": "TyperOption",
+        "opts": [
+          "--home"
+        ],
+        "secondary_opts": [],
+        "type": "path",
+        "required": false,
+        "default": null,
+        "multiple": false,
+        "nargs": 1,
+        "envvar": "FIRESIDE_HOME",
+        "help": "Data directory (default ~/.fireside)",
+        "is_flag": false,
+        "hidden": false
+      },
+      {
+        "name": "config",
+        "kind": "TyperOption",
+        "opts": [
+          "--config",
+          "-c"
+        ],
+        "secondary_opts": [],
+        "type": "str",
+        "required": false,
+        "default": null,
+        "multiple": true,
+        "nargs": 1,
+        "envvar": null,
+        "help": "YAML configuration file or directory. Later entries take precedence.",
+        "is_flag": false,
+        "hidden": false
+      },
+      {
+        "name": "json_output",
+        "kind": "TyperOption",
+        "opts": [
+          "--json"
+        ],
+        "secondary_opts": [],
+        "type": "boolean",
+        "required": false,
+        "default": false,
+        "multiple": false,
+        "nargs": 1,
+        "envvar": null,
+        "help": "Machine-readable output",
+        "is_flag": true,
+        "hidden": false
+      },
+      {
+        "name": "install_completion",
+        "kind": "TyperOption",
+        "opts": [
+          "--install-completion"
+        ],
+        "secondary_opts": [],
+        "type": "boolean",
+        "required": false,
+        "default": null,
+        "multiple": false,
+        "nargs": 1,
+        "envvar": null,
+        "help": "Install completion for the current shell.",
+        "is_flag": true,
+        "hidden": false
+      },
+      {
+        "name": "show_completion",
+        "kind": "TyperOption",
+        "opts": [
+          "--show-completion"
+        ],
+        "secondary_opts": [],
+        "type": "boolean",
+        "required": false,
+        "default": null,
+        "multiple": false,
+        "nargs": 1,
+        "envvar": null,
+        "help": "Show completion for the current shell, to copy it or customize the installation.",
+        "is_flag": true,
+        "hidden": false
+      }
+    ],
+    "commands": {
+      "agents": {
+        "help": "Agent traces",
+        "short_help": null,
+        "hidden": false,
+        "no_args_is_help": false,
+        "params": [],
+        "commands": {
+          "prune": {
+            "help": "Prune agent traces older than the selected retention period.",
+            "short_help": null,
+            "hidden": false,
+            "no_args_is_help": false,
+            "params": [
+              {
+                "name": "days",
+                "kind": "TyperOption",
+                "opts": [
+                  "--days"
+                ],
+                "secondary_opts": [],
+                "type": "int",
+                "required": false,
+                "default": null,
+                "multiple": false,
+                "nargs": 1,
+                "envvar": null,
+                "help": "Defaults to agents.trace_retention_days",
+                "is_flag": false,
+                "hidden": false
+              }
+            ]
+          }
+        }
+      },
+      "config": {
+        "help": "Configuration",
+        "short_help": null,
+        "hidden": false,
+        "no_args_is_help": false,
+        "params": [],
+        "commands": {
+          "init": {
+            "help": "Create the configuration template if absent.",
+            "short_help": null,
+            "hidden": false,
+            "no_args_is_help": false,
+            "params": []
+          },
+          "show": {
+            "help": "Display the effective configuration with secrets masked.",
+            "short_help": null,
+            "hidden": false,
+            "no_args_is_help": false,
+            "params": []
+          }
+        }
+      },
+      "db": {
+        "help": "Database maintenance",
+        "short_help": null,
+        "hidden": false,
+        "no_args_is_help": false,
+        "params": [],
+        "commands": {
+          "backup": {
+            "help": null,
+            "short_help": null,
+            "hidden": false,
+            "no_args_is_help": false,
+            "params": [
+              {
+                "name": "out",
+                "kind": "TyperOption",
+                "opts": [
+                  "--out"
+                ],
+                "secondary_opts": [],
+                "type": "path",
+                "required": false,
+                "default": null,
+                "multiple": false,
+                "nargs": 1,
+                "envvar": null,
+                "help": null,
+                "is_flag": false,
+                "hidden": false
+              },
+              {
+                "name": "with_blobs",
+                "kind": "TyperOption",
+                "opts": [
+                  "--with-blobs"
+                ],
+                "secondary_opts": [],
+                "type": "boolean",
+                "required": false,
+                "default": false,
+                "multiple": false,
+                "nargs": 1,
+                "envvar": null,
+                "help": "Back up the database and original assets",
+                "is_flag": true,
+                "hidden": false
+              }
+            ]
+          },
+          "migrate": {
+            "help": null,
+            "short_help": null,
+            "hidden": false,
+            "no_args_is_help": false,
+            "params": []
+          },
+          "restore": {
+            "help": null,
+            "short_help": null,
+            "hidden": false,
+            "no_args_is_help": false,
+            "params": [
+              {
+                "name": "file",
+                "kind": "TyperArgument",
+                "opts": [
+                  "file"
+                ],
+                "secondary_opts": [],
+                "type": "path",
+                "required": true,
+                "default": null,
+                "multiple": false,
+                "nargs": 1,
+                "envvar": null,
+                "help": null,
+                "is_flag": false,
+                "hidden": false
+              },
+              {
+                "name": "yes",
+                "kind": "TyperOption",
+                "opts": [
+                  "--yes"
+                ],
+                "secondary_opts": [],
+                "type": "boolean",
+                "required": false,
+                "default": false,
+                "multiple": false,
+                "nargs": 1,
+                "envvar": null,
+                "help": null,
+                "is_flag": true,
+                "hidden": false
+              }
+            ]
+          }
+        }
+      },
+      "demo": {
+        "help": "Install a bundled adventure and open its lobby.",
+        "short_help": null,
+        "hidden": false,
+        "no_args_is_help": false,
+        "params": [
+          {
+            "name": "name",
+            "kind": "TyperOption",
+            "opts": [
+              "--name"
+            ],
+            "secondary_opts": [],
+            "type": "str",
+            "required": false,
+            "default": "spring-pavilion",
+            "multiple": false,
+            "nargs": 1,
+            "envvar": null,
+            "help": null,
+            "is_flag": false,
+            "hidden": false
+          },
+          {
+            "name": "no_open",
+            "kind": "TyperOption",
+            "opts": [
+              "--no-open"
+            ],
+            "secondary_opts": [],
+            "type": "boolean",
+            "required": false,
+            "default": false,
+            "multiple": false,
+            "nargs": 1,
+            "envvar": null,
+            "help": null,
+            "is_flag": true,
+            "hidden": false
+          }
+        ]
+      },
+      "doctor": {
+        "help": "Inspect database integrity, providers, disk space and media.",
+        "short_help": null,
+        "hidden": false,
+        "no_args_is_help": false,
+        "params": []
+      },
+      "game": {
+        "help": "Export a game replay",
+        "short_help": null,
+        "hidden": false,
+        "no_args_is_help": false,
+        "params": [],
+        "commands": {
+          "export": {
+            "help": "Export the visible game events as JSON and Markdown.",
+            "short_help": null,
+            "hidden": false,
+            "no_args_is_help": false,
+            "params": [
+              {
+                "name": "game_id",
+                "kind": "TyperArgument",
+                "opts": [
+                  "game_id"
+                ],
+                "secondary_opts": [],
+                "type": "str",
+                "required": true,
+                "default": null,
+                "multiple": false,
+                "nargs": 1,
+                "envvar": null,
+                "help": null,
+                "is_flag": false,
+                "hidden": false
+              },
+              {
+                "name": "out",
+                "kind": "TyperOption",
+                "opts": [
+                  "--out"
+                ],
+                "secondary_opts": [],
+                "type": "path",
+                "required": false,
+                "default": "replay.json",
+                "multiple": false,
+                "nargs": 1,
+                "envvar": null,
+                "help": null,
+                "is_flag": false,
+                "hidden": false
+              },
+              {
+                "name": "markdown",
+                "kind": "TyperOption",
+                "opts": [
+                  "--markdown"
+                ],
+                "secondary_opts": [],
+                "type": "path",
+                "required": false,
+                "default": null,
+                "multiple": false,
+                "nargs": 1,
+                "envvar": null,
+                "help": "Markdown output path (defaults to the JSON filename with a .md suffix)",
+                "is_flag": false,
+                "hidden": false
+              },
+              {
+                "name": "view",
+                "kind": "TyperOption",
+                "opts": [
+                  "--view"
+                ],
+                "secondary_opts": [],
+                "type": "str",
+                "required": false,
+                "default": "owner",
+                "multiple": false,
+                "nargs": 1,
+                "envvar": null,
+                "help": "owner / public / seat",
+                "is_flag": false,
+                "hidden": false
+              },
+              {
+                "name": "seat",
+                "kind": "TyperOption",
+                "opts": [
+                  "--seat"
+                ],
+                "secondary_opts": [],
+                "type": "str",
+                "required": false,
+                "default": null,
+                "multiple": false,
+                "nargs": 1,
+                "envvar": null,
+                "help": null,
+                "is_flag": false,
+                "hidden": false
+              }
+            ]
+          }
+        }
+      },
+      "media": {
+        "help": "Manage media assets",
+        "short_help": null,
+        "hidden": false,
+        "no_args_is_help": false,
+        "params": [],
+        "commands": {
+          "check": {
+            "help": null,
+            "short_help": null,
+            "hidden": false,
+            "no_args_is_help": false,
+            "params": []
+          },
+          "gc": {
+            "help": null,
+            "short_help": null,
+            "hidden": false,
+            "no_args_is_help": false,
+            "params": [
+              {
+                "name": "dry_run",
+                "kind": "TyperOption",
+                "opts": [
+                  "--dry-run"
+                ],
+                "secondary_opts": [
+                  "--no-dry-run"
+                ],
+                "type": "boolean",
+                "required": false,
+                "default": true,
+                "multiple": false,
+                "nargs": 1,
+                "envvar": null,
+                "help": null,
+                "is_flag": true,
+                "hidden": false
+              }
+            ]
+          }
+        }
+      },
+      "module": {
+        "help": "Import and export modules",
+        "short_help": null,
+        "hidden": false,
+        "no_args_is_help": false,
+        "params": [],
+        "commands": {
+          "export": {
+            "help": "Export a frozen module version and its referenced assets.",
+            "short_help": null,
+            "hidden": false,
+            "no_args_is_help": false,
+            "params": [
+              {
+                "name": "version_id",
+                "kind": "TyperArgument",
+                "opts": [
+                  "version_id"
+                ],
+                "secondary_opts": [],
+                "type": "str",
+                "required": true,
+                "default": null,
+                "multiple": false,
+                "nargs": 1,
+                "envvar": null,
+                "help": null,
+                "is_flag": false,
+                "hidden": false
+              },
+              {
+                "name": "out",
+                "kind": "TyperOption",
+                "opts": [
+                  "--out"
+                ],
+                "secondary_opts": [],
+                "type": "path",
+                "required": false,
+                "default": null,
+                "multiple": false,
+                "nargs": 1,
+                "envvar": null,
+                "help": null,
+                "is_flag": false,
+                "hidden": false
+              }
+            ]
+          },
+          "import": {
+            "help": "Install a module package into this workspace.",
+            "short_help": null,
+            "hidden": false,
+            "no_args_is_help": false,
+            "params": [
+              {
+                "name": "file",
+                "kind": "TyperArgument",
+                "opts": [
+                  "file"
+                ],
+                "secondary_opts": [],
+                "type": "path",
+                "required": true,
+                "default": null,
+                "multiple": false,
+                "nargs": 1,
+                "envvar": null,
+                "help": null,
+                "is_flag": false,
+                "hidden": false
+              }
+            ]
+          }
+        }
+      },
+      "openapi": {
+        "help": "OpenAPI document",
+        "short_help": null,
+        "hidden": false,
+        "no_args_is_help": false,
+        "params": [],
+        "commands": {
+          "export": {
+            "help": null,
+            "short_help": null,
+            "hidden": false,
+            "no_args_is_help": false,
+            "params": [
+              {
+                "name": "out",
+                "kind": "TyperOption",
+                "opts": [
+                  "--out"
+                ],
+                "secondary_opts": [],
+                "type": "path",
+                "required": false,
+                "default": "openapi.json",
+                "multiple": false,
+                "nargs": 1,
+                "envvar": null,
+                "help": null,
+                "is_flag": false,
+                "hidden": false
+              }
+            ]
+          }
+        }
+      },
+      "rules": {
+        "help": "Import rules",
+        "short_help": null,
+        "hidden": false,
+        "no_args_is_help": false,
+        "params": [],
+        "commands": {
+          "import": {
+            "help": "Install Markdown rules and activate their immutable snapshot.",
+            "short_help": null,
+            "hidden": false,
+            "no_args_is_help": false,
+            "params": [
+              {
+                "name": "file",
+                "kind": "TyperArgument",
+                "opts": [
+                  "file"
+                ],
+                "secondary_opts": [],
+                "type": "path",
+                "required": true,
+                "default": null,
+                "multiple": false,
+                "nargs": 1,
+                "envvar": null,
+                "help": null,
+                "is_flag": false,
+                "hidden": false
+              }
+            ]
+          }
+        }
+      },
+      "serve": {
+        "help": "Start a single-process Fireside server.",
+        "short_help": null,
+        "hidden": false,
+        "no_args_is_help": false,
+        "params": [
+          {
+            "name": "host",
+            "kind": "TyperOption",
+            "opts": [
+              "--host"
+            ],
+            "secondary_opts": [],
+            "type": "str",
+            "required": false,
+            "default": null,
+            "multiple": false,
+            "nargs": 1,
+            "envvar": null,
+            "help": "Listen address (default server.bind)",
+            "is_flag": false,
+            "hidden": false
+          },
+          {
+            "name": "port",
+            "kind": "TyperOption",
+            "opts": [
+              "--port"
+            ],
+            "secondary_opts": [],
+            "type": "int",
+            "required": false,
+            "default": null,
+            "multiple": false,
+            "nargs": 1,
+            "envvar": null,
+            "help": "Port (default server.port)",
+            "is_flag": false,
+            "hidden": false
+          },
+          {
+            "name": "open_browser",
+            "kind": "TyperOption",
+            "opts": [
+              "--open"
+            ],
+            "secondary_opts": [],
+            "type": "boolean",
+            "required": false,
+            "default": false,
+            "multiple": false,
+            "nargs": 1,
+            "envvar": null,
+            "help": "Open the browser after startup",
+            "is_flag": true,
+            "hidden": false
+          },
+          {
+            "name": "open_url",
+            "kind": "TyperOption",
+            "opts": [
+              "--open-url"
+            ],
+            "secondary_opts": [],
+            "type": "str",
+            "required": false,
+            "default": null,
+            "multiple": false,
+            "nargs": 1,
+            "envvar": null,
+            "help": "Path to open after startup",
+            "is_flag": false,
+            "hidden": false
+          },
+          {
+            "name": "dev",
+            "kind": "TyperOption",
+            "opts": [
+              "--dev"
+            ],
+            "secondary_opts": [],
+            "type": "boolean",
+            "required": false,
+            "default": false,
+            "multiple": false,
+            "nargs": 1,
+            "envvar": null,
+            "help": "Serve the API without static assets",
+            "is_flag": true,
+            "hidden": false
+          },
+          {
+            "name": "no_migrate",
+            "kind": "TyperOption",
+            "opts": [
+              "--no-migrate"
+            ],
+            "secondary_opts": [],
+            "type": "boolean",
+            "required": false,
+            "default": false,
+            "multiple": false,
+            "nargs": 1,
+            "envvar": null,
+            "help": "Disable automatic migration",
+            "is_flag": true,
+            "hidden": false
+          }
+        ]
+      }
+    }
+  }
+}

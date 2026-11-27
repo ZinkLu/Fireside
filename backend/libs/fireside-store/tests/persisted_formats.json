@@ -1,0 +1,113 @@
+{
+  "stable_id": [
+    "dir_13AVY48H224YS4JJPTTR6MF49B",
+    "rsn_2SM2V0ZSH042G62V8YS9R3YD0T"
+  ],
+  "document_paths": {
+    "ent_01J0000000000000000000000C": [
+      "Places",
+      "Inns"
+    ],
+    "ent_01J0000000000000000000000B": []
+  },
+  "folder_paths": {
+    "dir_A": [
+      "Places"
+    ],
+    "dir_B": [
+      "Places",
+      "Inns"
+    ]
+  },
+  "world_snapshot_binding": {
+    "world_id": "wld_01J0000000000000000000000A",
+    "name": "Harbor",
+    "snapshot_id": "fecd176a67a9931a1f11473a5d8672c0bbacf4b7cf35c5806069965d31e37af6"
+  },
+  "rule_fingerprint": "aeb005555713c2899a4ed1d5c1f679d1de544792cfbad3546c49c7eecdad0930",
+  "content_fingerprint": "b12bd28ffef280d7024d7044ec016172892a0cae3292c067e19323cebfd233c6",
+  "entity_fingerprint": [
+    "c0ff39be6a3b77ebbe341359f7fb5eb6f6fad77bd60a4148f1605c4d69be39d3",
+    "80576822e2b3b4083124a8c807fe95fa5c5597612fe22fe363145476c9b6cc45"
+  ],
+  "resolved_rule_schema": {
+    "system": "dnd5e",
+    "title": "D&D",
+    "doc_types": [
+      {
+        "key": "text",
+        "label": "Text",
+        "icon": "file",
+        "description": "",
+        "from_rule": false,
+        "default_folder": "",
+        "aliases": [],
+        "properties": [],
+        "body_template": ""
+      },
+      {
+        "key": "character",
+        "label": "Character",
+        "icon": "user",
+        "description": "",
+        "from_rule": false,
+        "default_folder": "",
+        "aliases": [],
+        "properties": [],
+        "body_template": ""
+      },
+      {
+        "key": "spell",
+        "label": "Spell",
+        "icon": "wand",
+        "description": "Arcane effects",
+        "from_rule": true,
+        "default_folder": "Spells",
+        "aliases": [
+          "magic"
+        ],
+        "properties": [
+          {
+            "key": "level",
+            "hint": "Spell level",
+            "kind": "number",
+            "default": "1",
+            "options": [],
+            "group": "Core",
+            "aliases": []
+          },
+          {
+            "key": "school",
+            "hint": "",
+            "kind": "select",
+            "default": "",
+            "options": [
+              "evocation",
+              "illusion"
+            ],
+            "group": "",
+            "aliases": []
+          }
+        ],
+        "body_template": "## Effect"
+      }
+    ]
+  },
+  "columns": {
+    "event_detail": "{\"roll\":{\"formula\":\"1d20+3\",\"value\":17,\"reason\":\"Spot\",\"target\":15,\"success\":true,\"secret\":false,\"actor\":\"Mara\",\"dice\":[14],\"comparator\":\">=\"},\"state\":{\"key\":\"hp\",\"value\":7,\"previous\":10,\"seat_id\":\"seat_01J0000000000000000000000F\",\"seat_name\":\"Mara\"},\"whisper_seat_id\":\"seat_01J0000000000000000000000F\",\"knowledge_title\":\"Key\",\"mechanics\":{\"dc\":15,\"adv\":false},\"voice\":\"calm\",\"shared\":[\"seat_01J0000000000000000000000F\"]}",
+    "event_detail_default": "{\"roll\":null,\"state\":null,\"whisper_seat_id\":null,\"knowledge_title\":null,\"mechanics\":{},\"voice\":\"\",\"shared\":[]}",
+    "event_visibility": "{\"kind\":\"seats\",\"group\":\"main\",\"seat_ids\":[\"seat_01J0000000000000000000000F\"]}",
+    "scenes": "{\"main\":{\"title\":\"Docks\",\"time\":\"Night\"},\"b\":{\"title\":\"\",\"time\":\"\"}}",
+    "pending_roll": "{\"seat_id\":\"seat_01J0000000000000000000000F\",\"formula\":\"1d20\",\"reason\":\"r\",\"comparator\":\"<=\",\"target\":12}",
+    "media_provenance": "{\"kind\":\"uploaded\",\"license_note\":\"mine\"}",
+    "tool_calls": "[{\"name\":\"roll\",\"args\":{\"f\":\"1d20\"},\"result_preview\":\"17\",\"result_chars\":2,\"ms\":5,\"error\":null}]",
+    "module_cast": "[{\"entity_id\":\"ent_01J0000000000000000000000B\",\"role\":\"player\",\"goal\":\"\"},{\"entity_id\":\"ent_01J0000000000000000000000C\",\"role\":\"npc\",\"goal\":\"Guard the key\"}]",
+    "module_sources": "[{\"world_id\":\"wld_01J0000000000000000000000A\",\"name\":\"Harbor\",\"snapshot_id\":\"abc\"}]",
+    "module_content": "{\"title\":\"The Midnight Letter\",\"seed\":\"Fog rolls in.\",\"rules\":\"dnd5e\",\"rule_snapshot_id\":\"rsn_01J0000000000000000000000E\",\"source_world_id\":\"wld_01J0000000000000000000000A\",\"sources\":[{\"world_id\":\"wld_01J0000000000000000000000A\",\"name\":\"Harbor\",\"snapshot_id\":\"abc\"}],\"cast\":[{\"entity_id\":\"ent_01J0000000000000000000000B\",\"role\":\"player\",\"goal\":\"\"},{\"entity_id\":\"ent_01J0000000000000000000000C\",\"role\":\"npc\",\"goal\":\"Guard the key\"}],\"world_name\":\"Harbor\",\"world_description\":\"A foggy port\",\"license_note\":null,\"entities\":[{\"id\":\"ent_01J0000000000000000000000B\",\"container_id\":\"wld_01J0000000000000000000000A\",\"name\":\"Mara Vey\",\"doc_type\":\"character\",\"aliases\":[\"Mara\",\"M\u00e1ra\"],\"summary\":\"Harbor watch officer\",\"avatar_ref\":\"med_01J0000000000000000000000D\",\"attributes\":{\"hp\":10,\"speed\":7.5,\"brave\":true,\"tags\":[\"watch\",\"harbor\"],\"stats\":{\"str\":12,\"note\":null}},\"body_markdown\":\"# Mara\\n\\nKeeps the [[Inn]] key.\",\"source\":{\"snapshot_id\":\"snap\",\"document_id\":\"ent_01J0000000000000000000000C\",\"overridden\":true}},{\"id\":\"ent_01J0000000000000000000000C\",\"container_id\":\"wld_01J0000000000000000000000A\",\"name\":\"Inn\",\"doc_type\":\"text\",\"aliases\":[],\"summary\":\"\",\"avatar_ref\":null,\"attributes\":{},\"body_markdown\":\"Warm fire.\",\"source\":null}],\"file_tree\":[{\"id\":\"dir_A\",\"kind\":\"folder\",\"name\":\"Places\",\"parent_id\":null},{\"id\":\"dir_B\",\"kind\":\"folder\",\"name\":\"Inns\",\"parent_id\":\"dir_A\"},{\"id\":\"ent_01J0000000000000000000000C\",\"kind\":\"file\",\"name\":\"\",\"parent_id\":\"dir_B\"},{\"id\":\"ent_01J0000000000000000000000B\",\"kind\":\"file\",\"name\":\"\",\"parent_id\":null}]}",
+    "file_tree": "[{\"id\":\"dir_A\",\"kind\":\"folder\",\"name\":\"Places\",\"parent_id\":null},{\"id\":\"dir_B\",\"kind\":\"folder\",\"name\":\"Inns\",\"parent_id\":\"dir_A\"},{\"id\":\"ent_01J0000000000000000000000C\",\"kind\":\"file\",\"name\":\"\",\"parent_id\":\"dir_B\"},{\"id\":\"ent_01J0000000000000000000000B\",\"kind\":\"file\",\"name\":\"\",\"parent_id\":null}]",
+    "world_edition": "{\"world_id\":\"wld_01J0000000000000000000000A\",\"name\":\"Harbor\",\"rules\":\"dnd5e\",\"description\":\"A foggy port\",\"license_note\":\"CC BY 4.0\",\"file_tree\":[{\"id\":\"dir_A\",\"kind\":\"folder\",\"name\":\"Places\",\"parent_id\":null},{\"id\":\"dir_B\",\"kind\":\"folder\",\"name\":\"Inns\",\"parent_id\":\"dir_A\"},{\"id\":\"ent_01J0000000000000000000000C\",\"kind\":\"file\",\"name\":\"\",\"parent_id\":\"dir_B\"},{\"id\":\"ent_01J0000000000000000000000B\",\"kind\":\"file\",\"name\":\"\",\"parent_id\":null}]}",
+    "entity": "{\"id\":\"ent_01J0000000000000000000000B\",\"container_id\":\"wld_01J0000000000000000000000A\",\"name\":\"Mara Vey\",\"doc_type\":\"character\",\"aliases\":[\"Mara\",\"M\u00e1ra\"],\"summary\":\"Harbor watch officer\",\"avatar_ref\":\"med_01J0000000000000000000000D\",\"attributes\":{\"hp\":10,\"speed\":7.5,\"brave\":true,\"tags\":[\"watch\",\"harbor\"],\"stats\":{\"str\":12,\"note\":null}},\"body_markdown\":\"# Mara\\n\\nKeeps the [[Inn]] key.\",\"source\":{\"snapshot_id\":\"snap\",\"document_id\":\"ent_01J0000000000000000000000C\",\"overridden\":true}}",
+    "rule_snapshot": "{\"id\":\"rsn_01J0000000000000000000000E\",\"system\":\"dnd5e\",\"title\":\"D&D 5e\",\"fingerprint\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"doc_types\":[{\"key\":\"spell\",\"label\":\"Spell\",\"icon\":\"wand\",\"description\":\"Arcane effects\",\"from_rule\":false,\"default_folder\":\"Spells\",\"aliases\":[\"magic\"],\"properties\":[{\"key\":\"level\",\"hint\":\"Spell level\",\"kind\":\"number\",\"default\":\"1\",\"options\":[],\"group\":\"Core\",\"aliases\":[]},{\"key\":\"school\",\"hint\":\"\",\"kind\":\"select\",\"default\":\"\",\"options\":[\"evocation\",\"illusion\"],\"group\":\"\",\"aliases\":[]}],\"body_template\":\"## Effect\"}],\"file_tree\":[{\"id\":\"dir_S\",\"kind\":\"folder\",\"name\":\"Spells\",\"parent_id\":null},{\"id\":\"ent_01J0000000000000000000000C\",\"kind\":\"file\",\"name\":\"\",\"parent_id\":\"dir_S\"}],\"documents\":[{\"id\":\"ent_01J0000000000000000000000C\",\"container_id\":\"wld_01J0000000000000000000000A\",\"name\":\"Fireball\",\"doc_type\":\"spell\",\"aliases\":[\"Fire Ball\"],\"summary\":\"\",\"avatar_ref\":null,\"attributes\":{\"level\":3,\"school\":\"evocation\",\"core\":true},\"body_markdown\":\"Deals fire damage.\",\"source\":null,\"path\":\"Spells/Fireball\"}]}",
+    "doc_types": "[{\"key\":\"spell\",\"label\":\"Spell\",\"icon\":\"wand\",\"description\":\"Arcane effects\",\"from_rule\":false,\"default_folder\":\"Spells\",\"aliases\":[\"magic\"],\"properties\":[{\"key\":\"level\",\"hint\":\"Spell level\",\"kind\":\"number\",\"default\":\"1\",\"options\":[],\"group\":\"Core\",\"aliases\":[]},{\"key\":\"school\",\"hint\":\"\",\"kind\":\"select\",\"default\":\"\",\"options\":[\"evocation\",\"illusion\"],\"group\":\"\",\"aliases\":[]}],\"body_template\":\"## Effect\"}]"
+  }
+}
