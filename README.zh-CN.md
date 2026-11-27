@@ -34,4 +34,4 @@ FIRESIDE_MODEL=test scripts/dev.sh
 
 ## 参与开发
 
-技术约束、架构与开发约定见 [AGENTS.md](AGENTS.md)。
+技术约束、架构与开发约定见 [AGENTS.md](AGENTS.md)；后端的结构与依赖规则见 [backend/AGENTS.md](backend/AGENTS.md)。

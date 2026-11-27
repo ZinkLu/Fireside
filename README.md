@@ -34,4 +34,4 @@ The bundled D&D SRD 5.2.1 content is by Wizards of the Coast LLC and licensed un
 
 ## For contributors
 
-Technical constraints, architecture and conventions live in [AGENTS.md](AGENTS.md).
+Technical constraints, architecture and conventions live in [AGENTS.md](AGENTS.md); the backend's structure and dependency rules are in [backend/AGENTS.md](backend/AGENTS.md).

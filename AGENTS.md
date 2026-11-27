@@ -1,6 +1,6 @@
 # Fireside — agent and contributor guide
 
-This is the single technical document for Fireside. [README.md](README.md) is the product introduction; read it for what the product is, then read this file and the source, bundled samples and tests the change touches.
+This is the main technical document for Fireside; [backend/AGENTS.md](backend/AGENTS.md) adds the backend's structure and dependency rules. [README.md](README.md) is the product introduction; read it for what the product is, then read these files and the source, bundled samples and tests the change touches.
 
 ## Language rule
 
@@ -14,11 +14,14 @@ This is the single technical document for Fireside. [README.md](README.md) is th
 ### Backend
 
 - `backend/` is a uv workspace.
-- Domain packages reach storage only through Protocols.
+  - The root `fireside` distribution ships the application (`src/fireside/`, one package per business module) and the shared Pydantic models (`src/fireside_models/`).
+  - `libs/` holds the business-free libraries `fireside-ioc`, `fireside-kernel` and `fireside-docs`.
+- Business services reach storage only through the concrete `Sql*` repositories of `store`.
 - `store` owns the repositories and the SQLite schema migrations (`backend/src/fireside/store/schema/versions/`).
 - `server` composes the dependencies and serves FastAPI and WebSocket.
 - Model calls happen outside write transactions.
-- The architecture gate is `backend/tests/test_architecture.py`.
+- Unit tests sit next to the code in each package's `tests/`; integration tests live in `backend/tests/`.
+- The architecture gate is `backend/tests/test_architecture.py`. [backend/AGENTS.md](backend/AGENTS.md) describes the layers, the shared-model rules and the test layout.
 
 ### Frontend
 
