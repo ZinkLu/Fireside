@@ -1,6 +1,6 @@
-import type { EventPage, GameDetail, GameEvent, KnowledgeBook, Library, Lobby, ModuleBook } from "@fireside/api-client";
+import type { EventPage, GameDetail, GameEvent, GamePage, KnowledgeBook, Library, Lobby, ModuleBook } from "@fireside/api-client";
 import { mergeEvents } from "@fireside/domain";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useClient } from "../shared/api/client";
 import { gameViewKey, qk } from "../shared/api/qk";
 
@@ -9,6 +9,25 @@ export function usePlayLibrary() {
   const c = useClient();
 
   return useQuery({ queryKey: qk.playLibrary(), queryFn: ({ signal }) => c.GET<Library>("/play/library", { signal }) });
+}
+
+const FIRST_GAME_CURSOR: string | null = null;
+
+/** Seed the first page from the lobby, then fetch older games only when requested. */
+export function useRecentGames(firstPage: GamePage, updatedAt: number, currentId?: string) {
+  const c = useClient();
+
+  return useInfiniteQuery({
+    queryKey: qk.recentGames(currentId),
+    initialPageParam: FIRST_GAME_CURSOR,
+    initialData: { pages: [firstPage], pageParams: [FIRST_GAME_CURSOR] },
+    initialDataUpdatedAt: updatedAt,
+    staleTime: 30_000,
+    queryFn: ({ pageParam, signal }) => c.GET<GamePage>("/games", {
+      signal, query: { cursor: pageParam ?? undefined, exclude_game_id: currentId },
+    }),
+    getNextPageParam: page => page.next_cursor ?? undefined,
+  });
 }
 
 export function useLobby(versionId: string) {

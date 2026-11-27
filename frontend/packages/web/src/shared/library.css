@@ -19,6 +19,13 @@
   padding: var(--space-1);
 }
 
+.lobby-recent__more {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+  padding: var(--space-1);
+}
+
 @media (max-width: 900px) {
   .lobby-recent__list {
     max-height: min(50dvh, 18rem);

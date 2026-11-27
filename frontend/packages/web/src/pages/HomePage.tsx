@@ -3,7 +3,6 @@ import { Button, EmptyState, ModuleGrid, PageHeader, SearchField, SectionHeader 
 import { useState } from "react";
 import { Link } from "react-router";
 import { usePlayLibrary } from "../entities/play";
-import { selectLobbyGames } from "../entities/playGames";
 import { ModelSetupCallout } from "../features/ModelSetupCallout";
 import { APP_MODULES } from "../shared/modules";
 import { QueryState } from "../shared/ui/QueryState";
@@ -22,7 +21,7 @@ export function HomePage() {
     <main className="lobby-page gap-t-home">
       <QueryState q={library}>
         {(data) => {
-          const { activeCount, current, recent } = selectLobbyGames(data.games);
+          const { current_game: current, active_game_count: activeCount } = data;
           const availableSamples = data.samples.filter((s) => !s.module_version_id);
           const adventureCount = data.modules.length + availableSamples.length;
 
@@ -43,7 +42,9 @@ export function HomePage() {
                 meta={activeCount > 0 ? `${String(activeCount)} 局进行中` : undefined}
               />
 
-              {recent.length > 0 ? <RecentGamesMenu games={recent} onDelete={setDeleting} /> : null}
+              {data.games.items.length > 0 ? (
+                <RecentGamesMenu firstPage={data.games} updatedAt={library.dataUpdatedAt} currentId={current?.id} onDelete={setDeleting} />
+              ) : null}
               {current ? (
                 <div className="lobby-current">
                   <CurrentGame

@@ -8,12 +8,24 @@ interface GameRef {
 }
 
 async function clearGames(request: APIRequestContext) {
-  const games: GameRef[] = await (await request.get(`${API}/games`)).json();
+  let cursor: string | null = null;
 
-  for (const game of games) {
-    const res = await request.delete(`${API}/games/${game.id}`);
-    expect(res.ok()).toBe(true);
-  }
+  do {
+    const params = new URLSearchParams({ limit: "100" });
+
+    if (cursor) params.set("cursor", cursor);
+
+    const page: { items: GameRef[]; next_cursor: string | null } = await (await request.get(`${API}/games`, {
+      params,
+    })).json();
+
+    for (const game of page.items) {
+      const res = await request.delete(`${API}/games/${game.id}`);
+      expect(res.ok()).toBe(true);
+    }
+
+    cursor = page.next_cursor;
+  } while (cursor);
 }
 
 async function createHumanGmGame(request: APIRequestContext, versionId: string, title: string, playerId?: string): Promise<string> {
@@ -82,6 +94,82 @@ async function expectCenteredInitial(avatar: Locator, initial: string) {
 test.beforeEach(async ({ request }) => {
   await clearGames(request);
 });
+
+for (const viewport of viewports) {
+  test(`Recent games load older pages on scroll and reveal scrollbars at ${String(viewport.width)}px`, async ({ page, request }) => {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const errors = watchErrors(page, [/503 GET .*\/api\/v1\/games\?/]);
+    const versionId = await sampleVersion(request);
+    const olderActive = await createHumanGmGame(request, versionId, "较早的进行中对局");
+    const current = await createHumanGmGame(request, versionId, "当前对局");
+
+    for (let i = 0; i < 23; i++) {
+      const id = await createHumanGmGame(request, versionId, `往事${String(i + 1)}`);
+      expect((await request.post(`${API}/games/${id}/end`)).ok()).toBe(true);
+    }
+
+    const calls: URL[] = [];
+    let failNextPage = true;
+    await page.route(/\/api\/v1\/games\?/, async route => {
+      calls.push(new URL(route.request().url()));
+
+      if (failNextPage) {
+        await route.fulfill({ status: 503, json: { code: "E_UNAVAILABLE", message: "Temporarily unavailable" } });
+      } else await route.continue();
+    });
+
+    await page.goto("/");
+    const menu = page.getByRole("navigation", { name: "最近对局" });
+    const entries = menu.getByRole("link");
+    const hero = page.locator(".lobby-current .fs-lobby-hero");
+    await expect(hero.getByRole("link", { name: "继续这一局" })).toHaveAttribute("href", `/play/${current}`);
+    await expect(page.locator(".fs-page-head")).toContainText("2 局进行中");
+    expect(calls).toEqual([]);
+
+    if (viewport.width < 901) await menu.locator("summary").click();
+    await expect(entries).toHaveCount(20);
+    const body = viewport.width > 900 ? menu.locator(".fs-panel-section__body") : menu.locator(".lobby-recent__list");
+    const workspace = page.locator("#workspace");
+    const transparent = "rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)";
+    await page.mouse.move(0, 0);
+    await expect(body).toHaveCSS("scrollbar-color", transparent);
+    await expect(workspace).toHaveCSS("scrollbar-color", transparent);
+    const widthBefore = (await body.boundingBox())!.width;
+    await body.hover();
+    await expect(body).not.toHaveCSS("scrollbar-color", transparent);
+    await expect(workspace).toHaveCSS("scrollbar-color", transparent);
+    expect((await body.boundingBox())!.width).toBe(widthBefore);
+
+    if (viewport.width > 900) {
+      await hero.hover();
+      await expect(workspace).not.toHaveCSS("scrollbar-color", transparent);
+      await expect(body).toHaveCSS("scrollbar-color", transparent);
+    }
+
+    await body.hover();
+    await page.mouse.wheel(0, 4000);
+    await expect(menu.getByRole("alert")).toContainText("暂时无法读取更早的对局");
+    await expect(entries).toHaveCount(20);
+    expect(calls.every(url => url.searchParams.get("cursor") && url.searchParams.get("exclude_game_id") === current)).toBe(true);
+    failNextPage = false;
+    await menu.getByRole("button", { name: "重试加载" }).click();
+    await expect(entries).toHaveCount(24);
+    await expect(menu.getByRole("button", { name: "更多对局" })).toHaveCount(0);
+    const hrefs = await entries.evaluateAll(links => links.map(link => link.getAttribute("href")));
+    expect(new Set(hrefs).size).toBe(24);
+    expect(hrefs).not.toContain(`/play/${current}`);
+    expect(hrefs.at(-1)).toBe(`/play/${olderActive}`);
+
+    await menu.getByRole("button", { name: "较早的进行中对局的操作" }).click();
+    await page.getByRole("menuitem", { name: "删除这一局" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "确认删除" }).click();
+    await expect(entries).toHaveCount(23);
+    await expect(page.locator(".fs-page-head")).toContainText("1 局进行中");
+    await expect(menu.getByRole("link", { name: /较早的进行中对局/ })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}
 
 test.afterEach(async ({ page, request }) => {
   await page.goto("about:blank");

@@ -2609,6 +2609,13 @@ export interface components {
              */
             title: string;
         };
+        /** GamePage */
+        GamePage: {
+            /** Items */
+            items: components["schemas"]["GameSummary"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /** GameSummary */
         GameSummary: {
             /**
@@ -2938,8 +2945,10 @@ export interface components {
         };
         /** LibraryOut */
         LibraryOut: {
-            /** Games */
-            games: components["schemas"]["GameSummary"][];
+            /** Active Game Count */
+            active_game_count: number;
+            current_game: components["schemas"]["GameSummary"] | null;
+            games: components["schemas"]["GamePage"];
             /** Modules */
             modules: components["schemas"]["ModuleCardOut"][];
             /** Samples */
@@ -4994,7 +5003,11 @@ export interface operations {
     };
     games_list: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string | null;
+                exclude_game_id?: string | null;
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5007,7 +5020,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["GameSummary"][];
+                    "application/json": components["schemas"]["GamePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

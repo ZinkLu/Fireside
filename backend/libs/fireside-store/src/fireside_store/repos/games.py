@@ -4,10 +4,22 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from datetime import UTC, datetime
 
+from fireside_kernel.errors import ValidationError
 from fireside_kernel.ids import GameEventId, GameId, KnowledgeId, ModuleId, PrincipalId, SeatId
-from fireside_play.domain.model import EventKind, Game, GameEvent, KnowledgeEntry, Seat, SeatAgentSession, StateItem
-from sqlalchemy import ColumnElement, delete, func, select, update
+from fireside_kernel.paging import Page, decode_cursor, paginate
+from fireside_play.domain.model import (
+    EventKind,
+    Game,
+    GameEvent,
+    GameStatus,
+    KnowledgeEntry,
+    Seat,
+    SeatAgentSession,
+    StateItem,
+)
+from sqlalchemy import ColumnElement, delete, func, select, tuple_, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from fireside_store.entities.games import (
@@ -21,6 +33,11 @@ from fireside_store.entities.games import (
 from fireside_store.orm.repository import BaseEntityRepository
 
 logger = logging.getLogger(__name__)
+
+
+def _recent_key(game: Game) -> str:
+    """Keep the sort boundary usable after its game is updated or deleted."""
+    return f"{game.id}|{game.updated_at.isoformat()}"
 
 
 class SqlGameRepository(BaseEntityRepository[GameEntity]):
@@ -53,13 +70,40 @@ class SqlGameRepository(BaseEntityRepository[GameEntity]):
             .execution_options(synchronize_session=False)
         )
 
-    async def list(self) -> Sequence[Game]:
-        rows = await self._execute(
-            select(GameEntity)
-            .order_by(GameEntity.updated_at.desc(), GameEntity.id.desc())
-            .execution_options(populate_existing=True)
+    async def list(
+        self,
+        *,
+        cursor: str | None = None,
+        limit: int = 20,
+        exclude_game_id: GameId | None = None,
+        status: GameStatus | None = None,
+    ) -> Page[Game]:
+        query = select(GameEntity).order_by(GameEntity.updated_at.desc(), GameEntity.id.desc())
+        if exclude_game_id is not None:
+            query = query.where(GameEntity.id != exclude_game_id)
+        if status is not None:
+            query = query.where(GameEntity.status == status)
+        if after := decode_cursor(cursor, "gam"):
+            try:
+                last_id, timestamp = after.split("|", 1)
+                updated_at = datetime.fromisoformat(timestamp)
+                if updated_at.tzinfo is None:
+                    raise ValueError("Cursor timestamp must include a timezone")
+                updated_at = updated_at.astimezone(UTC)
+            except (ValueError, OverflowError) as exc:
+                raise ValidationError("Invalid game cursor") from exc
+            query = query.where(tuple_(GameEntity.updated_at, GameEntity.id) < (updated_at, last_id))
+        rows = await self._execute(query.limit(limit + 1).execution_options(populate_existing=True))
+        return paginate(
+            [row.to_domain() for row in rows.scalars()],
+            limit,
+            _recent_key,
         )
-        return tuple(row.to_domain() for row in rows.scalars())
+
+    async def count_active(self) -> int:
+        return (
+            await self._execute(select(func.count()).select_from(GameEntity).where(GameEntity.status == "active"))
+        ).scalar_one()
 
     async def delete(self, game_id: GameId) -> None:
         await self._execute(delete(GameEntity).where(GameEntity.id == game_id))
