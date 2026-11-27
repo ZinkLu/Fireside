@@ -1,5 +1,110 @@
-# Fireside 项目上下文
+# Fireside — agent and contributor guide
 
-从[根 README](README.md)了解当前设计、术语与检查命令，再读取本次修改涉及的源码、随包样例和测试。
+This is the single technical document for Fireside. [README.md](README.md) is the product introduction; read it for what the product is, then read this file and the source, bundled samples and tests the change touches.
 
-`.data/` 中的本机素材、运行记录与归档不作为开发设计输入。仅在任务涉及指定素材、验证记录或历史复盘时读取相应文件。
+## Language rule
+
+- Commit messages are in English with an imperative subject line. This applies to every commit from now on; existing Chinese history is not rewritten.
+- Documents (READMEs, this file, anything new) are in English. A Simplified Chinese translation is allowed only as an explicit `*.zh-CN.md` companion of an English original; `README.zh-CN.md` mirrors `README.md` section for section and is updated in the same commit.
+- Development identifiers, prompts, error strings and constants are in English.
+- Carve-outs that stay Chinese and must not be translated: bundled sample content under `backend/libs/fireside-samples/` (the author's work) and user-facing UI copy (Chinese by product design, guarded by the glossary tests below).
+
+## Architecture
+
+### Backend
+
+- `backend/` is a uv workspace.
+- Domain packages reach storage only through Protocols.
+- `store` owns the repositories and the SQLite schema migrations (`backend/libs/fireside-store/src/fireside_store/schema/versions/`).
+- `server` composes the dependencies and serves FastAPI and WebSocket.
+- Model calls happen outside write transactions.
+- The architecture gate is `backend/tests/test_architecture.py`.
+
+### Frontend
+
+- `frontend/` is a pnpm workspace layered `app → pages → widgets → features → entities → shared`.
+- Packages: `web` (the product), `design` (the component gallery), `ui` (base components), `editor` (the document editing kit).
+
+## UI terminology
+
+The frontend presentation layer uses these terms only; do not mix in retired words or internal engineering names. Backend key names and the API contract keep their existing identifiers (for example `Sample`).
+
+| Concept | Frontend term | Retired terms |
+|---|---|---|
+| Brand name | 炉边 (top-bar wordmark: Fireside) | — |
+| Main entry and game home | 大厅, 返回大厅, 最近对局 | 炉边 (as a home entry or back action), 我的牌桌, 我的局, 书房 |
+| Authoring workspace | 工坊 (modules, worlds, rules) | 剧本, Wiki |
+| Hosting mode | AI 主持 / 真人主持 | AI 当 GM / 人当 GM, 主持人 |
+| Bundled modules | 示例模组 | 随包样例, 随包示例, 内置样例 |
+| Table and seats | 牌桌, 一局, 座位, GM, 玩家, NPC | 舞台, 牌局, 席位, 演员 |
+| Player panel | 我所知, 自由笔记本, 场外讨论, 私信 | 主持笔记 (on the player side) |
+| Empty states | Narrative prompt plus a single primary action | 暂无 X, 还没有 + data noun |
+
+Enforcement: `frontend/packages/web/src/shared/i18n/glossary.json` (the glossary) and `frontend/packages/web/src/glossaryScan.test.mjs` (the regression scan).
+
+## Checks
+
+| Scope | Command |
+|---|---|
+| Backend | `scripts/check_backend.sh` from the repository root; `.venv/bin/pytest -q` in `backend/` (i.e. `backend/.venv/bin/pytest -q`) |
+| Frontend | In `frontend/`: `pnpm typecheck`, `pnpm lint`, `pnpm lint:ox`, `pnpm test`, `pnpm build` |
+| API contract | In `frontend/`: `pnpm gen:api`, commit the generated contract, then `pnpm check:api` |
+| Browser | In `frontend/`: `pnpm test:e2e` |
+| Release | `scripts/build_release.sh --out DIRECTORY`, then `scripts/smoke_release.sh --wheels DIRECTORY` |
+| SRD catalog | `backend/.venv/bin/python backend/scripts/prepare_srd_catalog.py` validates SRD attributes and module references; add `--write` to regenerate after editing SRD material |
+
+### Test tiers
+
+- `scripts/test.sh fast` — unit tests plus `@smoke` browser regressions; runs as the pre-commit hook (about 1–1.5 minutes).
+- `scripts/test.sh integration [BASE]` — backend HTTP/WebSocket and browser specs selected by changed paths; runs as the pre-push hook; the selection rules are in the script's `RULES`.
+- `scripts/test.sh full` — everything; CI or on demand.
+- `prek install` installs both the pre-commit and the pre-push hooks.
+
+### Anti-slop lint rules
+
+`pnpm lint:ox` runs the vendored anti-slop rule set (an Oxlint JS plugin; provenance and configuration deviations in `frontend/scripts/oxlint/anti-slop/UPSTREAM.md`):
+
+- Open JSON contracts use `JsonValue` / `JsonObject` from `@fireside/domain` together with boundary guards.
+- Every type assertion needs a `SAFETY:` comment.
+
+Event permissions, in-game state, version immutability, gateway accounting, idempotent submission, the UI glossary and package privacy are each guarded by their own tests.
+
+## Authoring assistant configuration
+
+- `authoring.context_strategy` defaults to `progressive`: the assistant receives a fixed-size workspace overview, reads material on demand in pages, and in `edit` mode edits step by step through interactive write tools on a staging area (a Loro fork from the documents' base version), compiled at the end into a reviewable proposal. `ask` mode exposes read-only tools only; session-less `generate` reads recent proposal summaries within the current workspace scope.
+- Models without tool support fall back automatically to the static context (traced as `static(fallback)`). To force the static context, set `authoring.context_strategy: static` in `config.yaml` or start with `FIRESIDE_AUTHORING__CONTEXT_STRATEGY=static`.
+- `authoring.max_context_chars` applies only to the static and fallback paths; it does not limit `progressive`.
+- `authoring.apply_strategy` defaults to `strict` (strict check against the whole workspace revision). `merge` is opt-in (`authoring.apply_strategy: merge` or `FIRESIDE_AUTHORING__APPLY_STRATEGY=merge`): applying merges Loro deltas and directory intent operations per document and container; when both sides changed the same container, field or directory node, the item is marked `needs_review` and shown as a three-way comparison for item-by-item resolution.
+
+## Content and packaging invariants
+
+- Installing any bundled adventure also installs the D&D SRD 5.2.1 resolution rules and an independently editable public-reference world. Bundled content lives in `backend/libs/fireside-samples/`; its CC BY 4.0 attribution is `rules/dnd5e-srd/Credits.md` and must stay visible from the README.
+- Bundled adventures upgrade on service start: factory modules keep their ID and gain a new version; adapted drafts are kept separately.
+- Public-domain worlds upgrade factory entries attribute by attribute; author-edited entries are preserved.
+- Existing tables keep the version they opened with.
+- A game binds a frozen module version and a rule snapshot.
+- Documents are unique by name within a container. Body text is exchanged as Loro updates over WebSocket; assistant applies, Markdown import and rename-relinking go through the same body service. Links are `[[Name]]` or `[[Name|display text]]`.
+- Module references record the source version and document ID; rewrites live inside the module and can be compared with and restored to the original.
+- An exported module ZIP carries the module Markdown, references, rewrites, avatars and the pinned rule and world material, and can be imported into an empty workspace.
+- Every event carries a sequence number and an audience. Scene events are scoped to the team members present when they happened; private messages are visible only to the recipient seat and the GM.
+- A seat has exactly one controller at a time.
+- The model gateway records requests, input, output, cache-read tokens and estimated cost; cache accounting treats cache-read input over total input.
+
+Replay and maintenance CLI, run against a workspace:
+
+```bash
+fireside --home /path/to/workspace game export GAME_ID --view public --out public.json
+fireside --home /path/to/workspace module export VERSION_ID --out module.zip
+fireside --home /path/to/workspace media check
+fireside --home /path/to/workspace doctor
+```
+
+## Runtime, workspace and secrets
+
+- The default workspace is `~/.fireside`; during development point `FIRESIDE_HOME` at a separate, already-created directory.
+- `FIRESIDE_MODEL=provider:model` forces one model for the whole table (`FIRESIDE_MODEL=test` runs offline). Without an override, each AI seat chooses its own model.
+- Secrets go in environment variables or a local `secrets.yaml` with mode `0600`. Never commit them.
+
+## Local material: `.data/`
+
+`.data/` is git-ignored local material (screenshots, replays, experiment logs, archives). It is **not** a design input; read it only when a task names that material, a verification record or a historical review.
