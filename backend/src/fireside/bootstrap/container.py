@@ -23,7 +23,7 @@ from fireside.store.database import Database
 from fireside.store.orm.session import close_current_session
 from fireside.store.orm.transaction import transaction_scope
 from fireside.store.process_lock import DatabaseProcessLock
-from fireside.store.repositories import SqlRepositories
+from fireside.store.repositories import Repositories
 
 if TYPE_CHECKING:
     from fireside.agents.host import AgentHost
@@ -48,7 +48,7 @@ class Container(ApplicationContainer):
         self.db_path = config.storage.db_path or str(self.home / "fireside.db")
         self.db = cast("Database", ov.get(Database) or Database(self.db_path, read_only=read_only))
         self.process_lock = DatabaseProcessLock(self.db.path)
-        self.repos = SqlRepositories(self.clock)
+        self.repos = Repositories(self.clock)
         self.transaction = transaction_scope
         self._started = False
 

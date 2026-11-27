@@ -35,7 +35,7 @@ def _where(q: UsageQuery) -> ColumnElement[bool]:
     return and_(true(), *conds)
 
 
-class SqlUsageRepository(BaseEntityRepository[LlmUsageEntity]):
+class UsageRepository(BaseEntityRepository[LlmUsageEntity]):
     async def add(self, rec: UsageRecord) -> None:
         await self._add_entity(LlmUsageEntity.from_domain(rec))
         logger.debug("usage %s inserted (purpose=%s outcome=%s)", rec.id, rec.purpose, rec.outcome)
@@ -90,4 +90,4 @@ class SqlUsageRepository(BaseEntityRepository[LlmUsageEntity]):
         return e.to_domain() if e else None
 
 
-__all__ = ["SqlUsageRepository"]
+__all__ = ["UsageRepository"]

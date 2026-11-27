@@ -12,7 +12,7 @@ from fireside_models.ids import AuthoringProposalId, AuthoringSessionId, ModuleI
 logger = logging.getLogger(__name__)
 
 
-class SqlAuthoringSessionRepository(BaseEntityRepository[AuthoringSessionEntity]):
+class AuthoringSessionRepository(BaseEntityRepository[AuthoringSessionEntity]):
     async def get(self, session_id: AuthoringSessionId) -> AuthoringSession | None:
         row = (
             await self._execute(
@@ -52,7 +52,7 @@ class SqlAuthoringSessionRepository(BaseEntityRepository[AuthoringSessionEntity]
         )
 
 
-class SqlAuthoringMessageRepository(BaseEntityRepository[AuthoringMessageEntity]):
+class AuthoringMessageRepository(BaseEntityRepository[AuthoringMessageEntity]):
     async def by_session(self, session_id: AuthoringSessionId) -> tuple[AuthoringMessage, ...]:
         rows = await self._execute(
             select(AuthoringMessageEntity)
@@ -66,7 +66,7 @@ class SqlAuthoringMessageRepository(BaseEntityRepository[AuthoringMessageEntity]
         await self._add_entity(AuthoringMessageEntity.from_domain(message))
 
 
-class SqlAuthoringProposalRepository(BaseEntityRepository[AuthoringProposalEntity]):
+class AuthoringProposalRepository(BaseEntityRepository[AuthoringProposalEntity]):
     async def get(self, proposal_id: AuthoringProposalId) -> Proposal | None:
         row = (
             await self._execute(

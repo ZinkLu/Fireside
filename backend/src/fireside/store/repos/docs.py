@@ -8,13 +8,13 @@ from sqlalchemy import delete, func, insert, select, update
 
 from fireside.store.entities.world import DocumentBodyUpdateEntity, EntityEntity
 from fireside.store.orm.repository import BaseRepository
-from fireside.store.repos.world import SqlEntityRepository
+from fireside.store.repos.world import EntityRepository
 from fireside_models.ids import EntityId
 from fireside_models.world import StoredBody
 
 
-class SqlDocumentBodyRepository(BaseRepository):
-    def __init__(self, entities: SqlEntityRepository) -> None:
+class DocumentBodyRepository(BaseRepository):
+    def __init__(self, entities: EntityRepository) -> None:
         self._entities = entities
 
     async def load_body(self, entity_id: EntityId) -> StoredBody | None:
@@ -79,4 +79,4 @@ class SqlDocumentBodyRepository(BaseRepository):
         await self._execute(delete(DocumentBodyUpdateEntity).where(DocumentBodyUpdateEntity.entity_id == entity_id))
 
 
-__all__ = ["SqlDocumentBodyRepository"]
+__all__ = ["DocumentBodyRepository"]

@@ -16,7 +16,7 @@ This is the main technical document for Fireside; [backend/AGENTS.md](backend/AG
 - `backend/` is a uv workspace.
   - The root `fireside` distribution ships the application (`src/fireside/`, one package per business module) and the shared Pydantic models (`src/fireside_models/`).
   - `libs/` holds the business-free libraries `fireside-ioc`, `fireside-kernel`, `fireside-docs`, `fireside-files`, `fireside-llmkit`, `fireside-websearch`, `fireside-dice` and `fireside-calc`.
-- Business services reach storage only through the concrete `Sql*` repositories of `store`.
+- Business services reach storage only through the concrete repositories of `store`: the `<Name>Repository` classes and the `Repositories` set that holds them.
 - `store` owns the repositories and the SQLite schema migrations (`backend/src/fireside/store/schema/versions/`).
 - `bootstrap` is the composition root: it loads the configuration and assembles the repositories, services and infrastructure adapters.
 - `server` (FastAPI and WebSocket) and `cli` are peer hosts on top of `bootstrap`; the CLI imports the server only to launch it.

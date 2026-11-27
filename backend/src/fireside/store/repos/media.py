@@ -36,7 +36,7 @@ def _contains_ci(expr: ColumnElement[str], q: str) -> ColumnElement[bool]:
 
 
 # ====================================================================== assets
-class SqlMediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
+class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
     async def _assets(self, stmt: Select[MediaAssetEntity]) -> builtins.list[MediaAsset]:
         """Load fresh asset rows and convert them to domain values."""
         rows = await self._execute(stmt.execution_options(populate_existing=True))
@@ -213,4 +213,4 @@ class SqlMediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
         return paginate(items, limit, _asset_id)
 
 
-__all__ = ["SqlMediaAssetRepository"]
+__all__ = ["MediaAssetRepository"]

@@ -10,6 +10,7 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parents[1]
 SRC = BACKEND / "src"
 LIBS = BACKEND / "libs"
+ROOT = BACKEND.parent
 
 # Import layers, highest first. A unit imports only units in lower layers; units in one layer do not import each other.
 # Units are the business modules `fireside.<module>`, the shared `fireside_models` and each library under libs/.
@@ -103,6 +104,9 @@ LLMKIT_DEPENDENCIES = {
 }
 #: The provider SDKs and the HTTP client under them; their clients are built only in fireside_llmkit.
 PROVIDER_SDKS = {"anthropic", "openai", "httpx2"}
+#: Repository classes are named after what they store. The retired names carried the storage technology as a
+#: prefix, Sql<Name>Repository for each repository and Sql before Repositories for the set that holds them.
+RETIRED_REPOSITORY_NAME = re.compile(r"\bSql\w*Repositor(?:y|ies)\b")
 
 
 def _rel(path: Path) -> str:
@@ -209,6 +213,28 @@ def test_store_imports_no_business_modules():
         if _matches(module, {"fireside"}) and not _matches(module, {"fireside.store"})
     ]
     assert not bad, "The store persists shared models only:\n" + "\n".join(bad)
+
+
+def test_repositories_carry_no_sql_prefix():
+    """Each repository is a <Name>Repository class of fireside.store.repos, and no code, test or guide names the
+    retired Sql-prefixed classes, so neither the classes nor stale imports, aliases or references come back."""
+    from fireside.bootstrap.bindings import repository_types
+
+    bad = [
+        f"Repositories.{member} returns {cls.__module__}.{cls.__qualname__}"
+        for member, cls in repository_types().items()
+        if not cls.__module__.startswith("fireside.store.repos.")
+        or not re.fullmatch(r"[A-Z][A-Za-z]*Repository", cls.__name__)
+        or cls.__name__.startswith("Sql")
+    ]
+    python = [*SRC.rglob("*.py"), *LIBS.rglob("*.py"), *(BACKEND / "tests").rglob("*.py")]
+    files = [*python, *(BACKEND / "scripts").rglob("*.py"), *BACKEND.glob("*.md"), *ROOT.glob("*.md")]
+    for f in sorted(f for f in files if "__pycache__" not in f.parts):
+        for lineno, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            bad.extend(f"{f.relative_to(ROOT)}:{lineno}: {name}" for name in RETIRED_REPOSITORY_NAME.findall(line))
+    assert not bad, (
+        "Repositories are <Name>Repository classes of fireside.store.repos, with no Sql prefix:\n" + "\n".join(bad)
+    )
 
 
 def test_loro_confined_to_docs():
@@ -500,7 +526,7 @@ def _repos_write_violations(
 
     tree = ast.parse(source)
     aliases = {"repos"}
-    repository_types = {"SqlRepositories", "Repositories"}
+    repository_types = {"Repositories"}
 
     def on_repos(receiver: ast.expr) -> bool:
         if isinstance(receiver, ast.Name):

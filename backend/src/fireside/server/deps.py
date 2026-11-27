@@ -13,7 +13,7 @@ from fireside_kernel.net import is_loopback_name
 
 from fireside.access.errors import AuthRequired
 from fireside.store.orm.transaction import transaction_scope
-from fireside.store.repositories import SqlRepositories
+from fireside.store.repositories import Repositories
 from fireside_models.ids import GameId
 
 if TYPE_CHECKING:
@@ -117,14 +117,14 @@ async def seat_of(c: ServerContainer, principal: Principal, game_id: GameId) -> 
 
 
 @asynccontextmanager
-async def write(c: ServerContainer) -> AsyncGenerator[SqlRepositories, None]:
+async def write(c: ServerContainer) -> AsyncGenerator[Repositories, None]:
     """Open a short write transaction."""
     async with transaction_scope():
         yield c.repos
 
 
 @asynccontextmanager
-async def read(c: ServerContainer) -> AsyncGenerator[SqlRepositories, None]:
+async def read(c: ServerContainer) -> AsyncGenerator[Repositories, None]:
     """Scope database reads to the request."""
     yield c.repos
 

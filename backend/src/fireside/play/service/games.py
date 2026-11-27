@@ -11,14 +11,14 @@ from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
 
 from fireside.store.repos.games import (
-    SqlGameEventRepository,
-    SqlGameRepository,
-    SqlGameStateRepository,
-    SqlKnowledgeRepository,
-    SqlSeatAgentSessionRepository,
-    SqlSeatRepository,
+    GameEventRepository,
+    GameRepository,
+    GameStateRepository,
+    KnowledgeRepository,
+    SeatAgentSessionRepository,
+    SeatRepository,
 )
-from fireside.store.repos.rules import SqlRuleRepository
+from fireside.store.repos.rules import RuleRepository
 from fireside_models.ids import (
     GameId,
     ModuleId,
@@ -62,14 +62,14 @@ def gm_seat(seats: Sequence[Seat]) -> Seat:
 
 class GameService(BaseService):
     clock: Clock
-    games: SqlGameRepository
-    seats: SqlSeatRepository
-    game_events: SqlGameEventRepository
-    game_knowledge: SqlKnowledgeRepository
-    game_state: SqlGameStateRepository
+    games: GameRepository
+    seats: SeatRepository
+    game_events: GameEventRepository
+    game_knowledge: KnowledgeRepository
+    game_state: GameStateRepository
     module_service: ModuleService
-    rule_snapshots: SqlRuleRepository
-    seat_agent_sessions: SqlSeatAgentSessionRepository
+    rule_snapshots: RuleRepository
+    seat_agent_sessions: SeatAgentSessionRepository
 
     async def open(
         self,

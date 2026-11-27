@@ -27,7 +27,7 @@ from fireside_ioc import BaseService
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed
 from fireside_kernel.events import EventCollector
 
-from fireside.store.repos.docs import SqlDocumentBodyRepository
+from fireside.store.repos.docs import DocumentBodyRepository
 from fireside_models.events import BodyChanged
 from fireside_models.ids import EntityId
 
@@ -42,7 +42,7 @@ class BodyEdit:
 
 
 class DocumentBodyService(BaseService):
-    document_bodies: SqlDocumentBodyRepository
+    document_bodies: DocumentBodyRepository
     events: EventCollector
 
     async def state(self, entity_id: EntityId) -> bytes:

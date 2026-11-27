@@ -8,8 +8,8 @@ from fireside_docs.document import DocumentNode, LinkCatalog, bind_document_link
 from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound
 
-from fireside.store.repos.rules import SqlRuleRepository
-from fireside.store.repos.world import SqlEntityRepository, SqlWorldRepository
+from fireside.store.repos.rules import RuleRepository
+from fireside.store.repos.world import EntityRepository, WorldRepository
 from fireside.world.service.document_bodies import BodyEdit, DocumentBodyService
 from fireside.world.service.references import WorldReferenceService, build_link_catalog
 from fireside_models.ids import EntityId, WorldId
@@ -18,10 +18,10 @@ from fireside_models.world import Entity, document_paths
 
 class WorldBodyService(BaseService):
     docs: DocumentBodyService
-    worlds: SqlWorldRepository
-    entities: SqlEntityRepository
+    worlds: WorldRepository
+    entities: EntityRepository
     references: WorldReferenceService
-    rule_snapshots: SqlRuleRepository
+    rule_snapshots: RuleRepository
 
     async def catalog_for(self, world_id: WorldId) -> LinkCatalog:
         world = await self.worlds.get(world_id)

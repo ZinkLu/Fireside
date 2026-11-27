@@ -1,4 +1,4 @@
-"""Bind the SQL repositories, kernel services and play defaults that business services depend on."""
+"""Bind the repositories, kernel services and play defaults that business services depend on."""
 
 from __future__ import annotations
 
@@ -9,30 +9,31 @@ import pkgutil
 from datetime import datetime
 from typing import TYPE_CHECKING, get_type_hints
 
+import fireside_kernel.blobs
+import fireside_kernel.repositories
 from fireside_dice import Dice, SystemDice
-from fireside_kernel.blobs import BlobReferenceRepository
 from fireside_kernel.clock import Clock
 from fireside_kernel.events import EventCollector
-from fireside_kernel.repositories import Repositories, TransactionScope
+from fireside_kernel.repositories import TransactionScope
 
 import fireside.store.repos
 from fireside.play.config import PlayConfig
 from fireside.store.orm.transaction import transaction_scope
-from fireside.store.repositories import SqlRepositories
+from fireside.store.repositories import Repositories
 
 if TYPE_CHECKING:
     from fireside_ioc import ApplicationContainer
 
 logger = logging.getLogger(__name__)
 
-#: Handle these SqlRepositories members separately from repository bindings.
+#: Handle these Repositories members separately from repository bindings.
 _KERNEL_MEMBERS = frozenset({"clock", "collect"})
 
 
 class _ContextClock:
     """Read the current database clock through the repository context."""
 
-    def __init__(self, repos: SqlRepositories) -> None:
+    def __init__(self, repos: Repositories) -> None:
         self._repos = repos
 
     def now(self) -> datetime:
@@ -40,7 +41,7 @@ class _ContextClock:
 
 
 def _repository_namespace() -> dict[str, object]:
-    """Names visible to the SqlRepositories annotations, which import their classes only for type checking."""
+    """Names visible to the Repositories annotations, which import their classes only for type checking."""
     namespace: dict[str, object] = {}
     for info in pkgutil.iter_modules(fireside.store.repos.__path__, "fireside.store.repos."):
         namespace.update(vars(importlib.import_module(info.name)))
@@ -48,16 +49,16 @@ def _repository_namespace() -> dict[str, object]:
 
 
 def repository_types() -> dict[str, type]:
-    """Map each SqlRepositories member to the concrete repository class it returns."""
+    """Map each Repositories member to the concrete repository class it returns."""
     namespace = _repository_namespace()
     out: dict[str, type] = {}
-    for name, member in vars(SqlRepositories).items():
+    for name, member in vars(Repositories).items():
         getter = getattr(member, "fget", None) or getattr(member, "func", None)
         if name in _KERNEL_MEMBERS or getter is None:
             continue
         repo_type = get_type_hints(getter, localns=namespace).get("return")
         if not inspect.isclass(repo_type):
-            raise TypeError(f"SqlRepositories.{name} must return a class, got {repo_type!r}")
+            raise TypeError(f"Repositories.{name} must return a class, got {repo_type!r}")
         out[name] = repo_type
     return out
 
@@ -82,7 +83,7 @@ def register_services() -> None:
         importlib.import_module(name)
 
 
-def install(container: ApplicationContainer, repos: SqlRepositories) -> None:
+def install(container: ApplicationContainer, repos: Repositories) -> None:
     """Register repository, transaction, clock, event and play dependencies."""
     bound: dict[type, str] = {}
     for attr, repo_type in repository_types().items():
@@ -91,9 +92,10 @@ def install(container: ApplicationContainer, repos: SqlRepositories) -> None:
             raise TypeError(f"Duplicate binding for {repo_type.__qualname__}: repos.{prev} and repos.{attr}")
         container.bind_instance(repo_type, getattr(repos, attr))
         bound[repo_type] = attr
-    container.bind_instance(BlobReferenceRepository, repos.blob_references)
+    # The store's repositories also implement the kernel protocols of the same names.
+    container.bind_instance(fireside_kernel.blobs.BlobReferenceRepository, repos.blob_references)
+    container.bind_instance(fireside_kernel.repositories.Repositories, repos)
     container.bind_instance(Repositories, repos)
-    container.bind_instance(SqlRepositories, repos)
     container.bind_instance(EventCollector, repos)
     container.bind_instance(Clock, _ContextClock(repos))
     container.bind_instance(TransactionScope, transaction_scope)

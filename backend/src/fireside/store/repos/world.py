@@ -33,7 +33,7 @@ from fireside_models.world import (
 logger = logging.getLogger(__name__)
 
 
-class SqlWorldRepository(BaseEntityRepository[WorldEntity]):
+class WorldRepository(BaseEntityRepository[WorldEntity]):
     async def get(self, world_id: WorldId) -> World | None:
         row = (
             await self._execute(
@@ -159,7 +159,7 @@ class SqlWorldRepository(BaseEntityRepository[WorldEntity]):
         return tuple(e.to_domain() for e in rows.scalars())
 
 
-class SqlEntityRepository(BaseEntityRepository[EntityEntity]):
+class EntityRepository(BaseEntityRepository[EntityEntity]):
     def _documents(self) -> Select[EntityEntity, Entity]:
         return (
             select(EntityEntity, SourceDocumentEntity.document)

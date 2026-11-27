@@ -7,7 +7,7 @@ import logging
 
 from fireside_kernel.repositories import TransactionScope
 
-from fireside.store.repositories import SqlRepositories
+from fireside.store.repositories import Repositories
 from fireside_models.events import UsageRecorded
 from fireside_models.ids import GameId
 from fireside_models.llm import UsageAggregate, UsageQuery, UsageRecord
@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 class UsageLedger:
-    def __init__(self, repos: SqlRepositories, transaction: TransactionScope) -> None:
+    def __init__(self, repos: Repositories, transaction: TransactionScope) -> None:
         self.repos = repos
         self.transaction = transaction
 

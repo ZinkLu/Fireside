@@ -16,8 +16,8 @@ from fireside_kernel.front_matter import split_front_matter
 from pydantic import TypeAdapter
 
 from fireside.module.avatars import AvatarFiles
-from fireside.store.repos.rules import SqlRuleRepository
-from fireside.store.repos.world import SqlWorldRepository
+from fireside.store.repos.rules import RuleRepository
+from fireside.store.repos.world import WorldRepository
 from fireside.world.markdown.entry import file_text
 from fireside.world.markdown.module import (
     MODULE_FILE,
@@ -202,9 +202,9 @@ def _world_dependencies(
 class ModulePackageService(BaseService):
     module_service: ModuleService
     avatars: AvatarFiles
-    worlds: SqlWorldRepository
+    worlds: WorldRepository
     rule_service: RuleService
-    rule_snapshots: SqlRuleRepository
+    rule_snapshots: RuleRepository
 
     async def export(self, version_id: ModuleVersionId) -> tuple[str, bytes]:
         version = await self.module_service.version(version_id)

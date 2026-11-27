@@ -42,7 +42,7 @@ from fireside.llm.secrets import SecretsStore
 from fireside.llm.settings import ProviderSettingsService
 from fireside.llm.streaming import forward_output
 from fireside.llm.testing import TestProviderControl
-from fireside.store.repositories import SqlRepositories
+from fireside.store.repositories import Repositories
 from fireside_models.llm import CallContext, Message, ModelSpec, Purpose, Quote, QuotePlan, Usage, UsageRecord
 
 logger = logging.getLogger(__name__)
@@ -152,7 +152,7 @@ class Gateway:
         self,
         config: LlmConfig,
         *,
-        repos: SqlRepositories,
+        repos: Repositories,
         transaction: TransactionScope,
         clock: Clock,
         secrets: SecretsStore,
@@ -305,7 +305,7 @@ class Gateway:
 def build_gateway(
     config: LlmConfig,
     *,
-    repos: SqlRepositories,
+    repos: Repositories,
     transaction: TransactionScope,
     clock: Clock,
     secrets: SecretsStore,

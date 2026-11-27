@@ -19,7 +19,7 @@ def _rowcount(result: object) -> int:
     return int(getattr(result, "rowcount", 0) or 0)
 
 
-class SqlPrincipalRepository(BaseEntityRepository[PrincipalEntity]):
+class PrincipalRepository(BaseEntityRepository[PrincipalEntity]):
     async def get_owner(self) -> Principal | None:
         rows = await self._execute(select(PrincipalEntity).where(PrincipalEntity.kind == "owner").limit(1))
         e = rows.scalars().first()
@@ -41,7 +41,7 @@ class SqlPrincipalRepository(BaseEntityRepository[PrincipalEntity]):
         )
 
 
-class SqlSessionRepository(BaseEntityRepository[SessionEntity]):
+class SessionRepository(BaseEntityRepository[SessionEntity]):
     async def get_by_token_hash(self, h: str) -> Session | None:
         e = await self._get_entity(h)
         return e.to_domain() if e else None
@@ -66,7 +66,7 @@ class SqlSessionRepository(BaseEntityRepository[SessionEntity]):
         return n
 
 
-class SqlInviteRepository(BaseEntityRepository[InviteEntity]):
+class InviteRepository(BaseEntityRepository[InviteEntity]):
     async def add(self, inv: Invite) -> None:
         await self._add_entity(InviteEntity.from_domain(inv))
         logger.debug("invite added id=%s game=%s seat=%s", inv.id, inv.game_id, inv.seat_id)
@@ -112,4 +112,4 @@ class SqlInviteRepository(BaseEntityRepository[InviteEntity]):
         return _rowcount(result)
 
 
-__all__ = ["SqlInviteRepository", "SqlPrincipalRepository", "SqlSessionRepository"]
+__all__ = ["InviteRepository", "PrincipalRepository", "SessionRepository"]

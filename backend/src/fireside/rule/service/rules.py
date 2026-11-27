@@ -16,8 +16,8 @@ from fireside_kernel.front_matter import split_front_matter
 from pydantic import TypeAdapter
 from pydantic import ValidationError as InputError
 
-from fireside.store.repos.rules import SqlRuleRepository
-from fireside.store.repos.world import SqlEntityRepository
+from fireside.store.repos.rules import RuleRepository
+from fireside.store.repos.world import EntityRepository
 from fireside.world.copy import copy_world_content, remap_file_tree
 from fireside.world.markdown.entry import EntryFile, parse_entry_file
 from fireside.world.markdown.module import add_folder
@@ -108,8 +108,8 @@ def parse_rule_zip(raw: bytes) -> RuleFolder:
 
 
 class RuleService(BaseService):
-    rule_snapshots: SqlRuleRepository
-    entities: SqlEntityRepository
+    rule_snapshots: RuleRepository
+    entities: EntityRepository
     world_service: WorldService
 
     async def get(self, system: str) -> Rule:

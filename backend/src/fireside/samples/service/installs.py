@@ -12,8 +12,8 @@ from fireside_kernel.repositories import TransactionScope
 from fireside.module.service.modules import ModuleService
 from fireside.rule.service.rules import RuleService, bundled_rule_snapshot, parse_rule_folder
 from fireside.samples.play import load_play_sample, load_rule_folder, load_world_folder
-from fireside.store.repos.rules import SqlRuleRepository
-from fireside.store.repos.settings import SqlSampleInstallRepository
+from fireside.store.repos.rules import RuleRepository
+from fireside.store.repos.settings import SampleInstallRepository
 from fireside.world.markdown.module import parse_module_files
 from fireside.world.markdown.world import parse_world_folder
 from fireside.world.service.worlds import WorldService
@@ -38,8 +38,8 @@ _UPGRADE_FROM = frozenset({"2", "3"})
 class SampleService(BaseService):
     """Install bundled adventures and keep factory installations on the current sample version."""
 
-    sample_installs: SqlSampleInstallRepository
-    rule_snapshots: SqlRuleRepository
+    sample_installs: SampleInstallRepository
+    rule_snapshots: RuleRepository
     rule_service: RuleService
     world_service: WorldService
     module_service: ModuleService

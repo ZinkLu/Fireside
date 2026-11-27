@@ -15,13 +15,13 @@ from fireside_models.ids import AgentTraceId, EntityId, PrincipalId, SeatId, new
 from fireside.module.service import ModuleService
 from fireside.play.service import GameService, TableService
 from fireside.server.routers.agents import AgentTraceSummaryDto
-from fireside.store.repos.access import SqlInviteRepository
-from fireside.store.repos.games import SqlGameEventRepository
+from fireside.store.repos.access import InviteRepository
+from fireside.store.repos.games import GameEventRepository
 from fireside.world.service import WorldService
 from fireside_models.access import Invite
 from fireside_models.media import References
 
-async def correct(worlds: WorldService, modules: ModuleService, games: GameService, table: TableService, events: SqlGameEventRepository, invite: Invite, trace: AgentTraceSummaryDto, invites: SqlInviteRepository) -> None:
+async def correct(worlds: WorldService, modules: ModuleService, games: GameService, table: TableService, events: GameEventRepository, invite: Invite, trace: AgentTraceSummaryDto, invites: InviteRepository) -> None:
     await worlds.get_world(new_world_id())
     await modules.get(new_module_id())
     await games.game(new_game_id())
@@ -32,7 +32,7 @@ async def correct(worlds: WorldService, modules: ModuleService, games: GameServi
     trace_id: AgentTraceId = trace.id
     await invites.mark_claimed(new_invite_id(), new_principal_id(), datetime.now(UTC))
 
-async def incorrect(worlds: WorldService, modules: ModuleService, games: GameService, table: TableService, events: SqlGameEventRepository, invites: SqlInviteRepository, trace: AgentTraceSummaryDto) -> None:
+async def incorrect(worlds: WorldService, modules: ModuleService, games: GameService, table: TableService, events: GameEventRepository, invites: InviteRepository, trace: AgentTraceSummaryDto) -> None:
     await worlds.get_world(new_game_id())
     await modules.get(new_world_id())
     await games.game(new_seat_id())
@@ -42,7 +42,7 @@ async def incorrect(worlds: WorldService, modules: ModuleService, games: GameSer
     References(entity_avatar_ids=(new_seat_id(),))
     Invite(id=new_invite_id(), game_id=new_world_id(), seat_id=new_seat_id(), token_hash="hash", expires_at=datetime.now(UTC), created_at=datetime.now(UTC))
     await invites.mark_claimed(new_invite_id(), new_entity_id(), datetime.now(UTC))
-    await SqlInviteRepository().mark_claimed(new_invite_id(), new_world_id(), datetime.now(UTC))
+    await InviteRepository().mark_claimed(new_invite_id(), new_world_id(), datetime.now(UTC))
     await worlds.get_world(trace.id)
 """)
     # Run the locked Pyrefly installed in the environment running this test, and resolve imports from that same

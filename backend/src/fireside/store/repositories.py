@@ -12,34 +12,34 @@ from fireside_kernel.events import DomainEvent
 from fireside.store.orm.session import collect_event, get_clock
 
 if TYPE_CHECKING:
-    from fireside.store.repos.access import SqlInviteRepository, SqlPrincipalRepository, SqlSessionRepository
-    from fireside.store.repos.agents import SqlAgentTraceRepository
+    from fireside.store.repos.access import InviteRepository, PrincipalRepository, SessionRepository
+    from fireside.store.repos.agents import AgentTraceRepository
     from fireside.store.repos.authoring import (
-        SqlAuthoringMessageRepository,
-        SqlAuthoringProposalRepository,
-        SqlAuthoringSessionRepository,
+        AuthoringMessageRepository,
+        AuthoringProposalRepository,
+        AuthoringSessionRepository,
     )
-    from fireside.store.repos.blob_references import SqlBlobReferenceRepository
-    from fireside.store.repos.docs import SqlDocumentBodyRepository
+    from fireside.store.repos.blob_references import BlobReferenceRepository
+    from fireside.store.repos.docs import DocumentBodyRepository
     from fireside.store.repos.games import (
-        SqlGameEventRepository,
-        SqlGameRepository,
-        SqlGameStateRepository,
-        SqlKnowledgeRepository,
-        SqlSeatAgentSessionRepository,
-        SqlSeatRepository,
+        GameEventRepository,
+        GameRepository,
+        GameStateRepository,
+        KnowledgeRepository,
+        SeatAgentSessionRepository,
+        SeatRepository,
     )
-    from fireside.store.repos.llm import SqlUsageRepository
-    from fireside.store.repos.media import SqlMediaAssetRepository
-    from fireside.store.repos.modules import SqlModuleRepository, SqlModuleVersionRepository
-    from fireside.store.repos.rules import SqlRuleRepository
-    from fireside.store.repos.settings import SqlSampleInstallRepository, SqlSettingsRepository
-    from fireside.store.repos.world import SqlEntityRepository, SqlWorldRepository
+    from fireside.store.repos.llm import UsageRepository
+    from fireside.store.repos.media import MediaAssetRepository
+    from fireside.store.repos.modules import ModuleRepository, ModuleVersionRepository
+    from fireside.store.repos.rules import RuleRepository
+    from fireside.store.repos.settings import SampleInstallRepository, SettingsRepository
+    from fireside.store.repos.world import EntityRepository, WorldRepository
 
 logger = logging.getLogger(__name__)
 
 
-class SqlRepositories:
+class Repositories:
     """Stateless repository implementations sharing a clock and session context."""
 
     def __init__(self, clock: Clock | None = None) -> None:
@@ -54,156 +54,156 @@ class SqlRepositories:
 
     # ---- world
     @cached_property
-    def worlds(self) -> SqlWorldRepository:
-        from fireside.store.repos.world import SqlWorldRepository
+    def worlds(self) -> WorldRepository:
+        from fireside.store.repos.world import WorldRepository
 
-        return SqlWorldRepository()
-
-    @cached_property
-    def entities(self) -> SqlEntityRepository:
-        from fireside.store.repos.world import SqlEntityRepository
-
-        return SqlEntityRepository()
+        return WorldRepository()
 
     @cached_property
-    def document_bodies(self) -> SqlDocumentBodyRepository:
-        from fireside.store.repos.docs import SqlDocumentBodyRepository
+    def entities(self) -> EntityRepository:
+        from fireside.store.repos.world import EntityRepository
 
-        return SqlDocumentBodyRepository(self.entities)
+        return EntityRepository()
+
+    @cached_property
+    def document_bodies(self) -> DocumentBodyRepository:
+        from fireside.store.repos.docs import DocumentBodyRepository
+
+        return DocumentBodyRepository(self.entities)
 
     # ---- modules
     @cached_property
-    def modules(self) -> SqlModuleRepository:
-        from fireside.store.repos.modules import SqlModuleRepository
+    def modules(self) -> ModuleRepository:
+        from fireside.store.repos.modules import ModuleRepository
 
-        return SqlModuleRepository()
+        return ModuleRepository()
 
     @cached_property
-    def module_versions(self) -> SqlModuleVersionRepository:
-        from fireside.store.repos.modules import SqlModuleVersionRepository
+    def module_versions(self) -> ModuleVersionRepository:
+        from fireside.store.repos.modules import ModuleVersionRepository
 
-        return SqlModuleVersionRepository()
+        return ModuleVersionRepository()
 
     # ---- play
     @cached_property
-    def games(self) -> SqlGameRepository:
-        from fireside.store.repos.games import SqlGameRepository
+    def games(self) -> GameRepository:
+        from fireside.store.repos.games import GameRepository
 
-        return SqlGameRepository()
-
-    @cached_property
-    def seats(self) -> SqlSeatRepository:
-        from fireside.store.repos.games import SqlSeatRepository
-
-        return SqlSeatRepository()
+        return GameRepository()
 
     @cached_property
-    def game_events(self) -> SqlGameEventRepository:
-        from fireside.store.repos.games import SqlGameEventRepository
+    def seats(self) -> SeatRepository:
+        from fireside.store.repos.games import SeatRepository
 
-        return SqlGameEventRepository()
-
-    @cached_property
-    def game_knowledge(self) -> SqlKnowledgeRepository:
-        from fireside.store.repos.games import SqlKnowledgeRepository
-
-        return SqlKnowledgeRepository()
+        return SeatRepository()
 
     @cached_property
-    def game_state(self) -> SqlGameStateRepository:
-        from fireside.store.repos.games import SqlGameStateRepository
+    def game_events(self) -> GameEventRepository:
+        from fireside.store.repos.games import GameEventRepository
 
-        return SqlGameStateRepository()
-
-    @cached_property
-    def seat_agent_sessions(self) -> SqlSeatAgentSessionRepository:
-        from fireside.store.repos.games import SqlSeatAgentSessionRepository
-
-        return SqlSeatAgentSessionRepository()
+        return GameEventRepository()
 
     @cached_property
-    def rule_snapshots(self) -> SqlRuleRepository:
-        from fireside.store.repos.rules import SqlRuleRepository
+    def game_knowledge(self) -> KnowledgeRepository:
+        from fireside.store.repos.games import KnowledgeRepository
 
-        return SqlRuleRepository()
+        return KnowledgeRepository()
+
+    @cached_property
+    def game_state(self) -> GameStateRepository:
+        from fireside.store.repos.games import GameStateRepository
+
+        return GameStateRepository()
+
+    @cached_property
+    def seat_agent_sessions(self) -> SeatAgentSessionRepository:
+        from fireside.store.repos.games import SeatAgentSessionRepository
+
+        return SeatAgentSessionRepository()
+
+    @cached_property
+    def rule_snapshots(self) -> RuleRepository:
+        from fireside.store.repos.rules import RuleRepository
+
+        return RuleRepository()
 
     # ---- authoring
     @cached_property
-    def authoring_sessions(self) -> SqlAuthoringSessionRepository:
-        from fireside.store.repos.authoring import SqlAuthoringSessionRepository
+    def authoring_sessions(self) -> AuthoringSessionRepository:
+        from fireside.store.repos.authoring import AuthoringSessionRepository
 
-        return SqlAuthoringSessionRepository()
-
-    @cached_property
-    def authoring_messages(self) -> SqlAuthoringMessageRepository:
-        from fireside.store.repos.authoring import SqlAuthoringMessageRepository
-
-        return SqlAuthoringMessageRepository()
+        return AuthoringSessionRepository()
 
     @cached_property
-    def authoring_proposals(self) -> SqlAuthoringProposalRepository:
-        from fireside.store.repos.authoring import SqlAuthoringProposalRepository
+    def authoring_messages(self) -> AuthoringMessageRepository:
+        from fireside.store.repos.authoring import AuthoringMessageRepository
 
-        return SqlAuthoringProposalRepository()
+        return AuthoringMessageRepository()
+
+    @cached_property
+    def authoring_proposals(self) -> AuthoringProposalRepository:
+        from fireside.store.repos.authoring import AuthoringProposalRepository
+
+        return AuthoringProposalRepository()
 
     # ---- llm
     @cached_property
-    def usage(self) -> SqlUsageRepository:
-        from fireside.store.repos.llm import SqlUsageRepository
+    def usage(self) -> UsageRepository:
+        from fireside.store.repos.llm import UsageRepository
 
-        return SqlUsageRepository()
+        return UsageRepository()
 
     # ---- media
     @cached_property
-    def media_assets(self) -> SqlMediaAssetRepository:
-        from fireside.store.repos.media import SqlMediaAssetRepository
+    def media_assets(self) -> MediaAssetRepository:
+        from fireside.store.repos.media import MediaAssetRepository
 
-        return SqlMediaAssetRepository()
+        return MediaAssetRepository()
 
     @cached_property
-    def blob_references(self) -> SqlBlobReferenceRepository:
-        from fireside.store.repos.blob_references import SqlBlobReferenceRepository
+    def blob_references(self) -> BlobReferenceRepository:
+        from fireside.store.repos.blob_references import BlobReferenceRepository
 
-        return SqlBlobReferenceRepository()
+        return BlobReferenceRepository()
 
     # ---- access
     @cached_property
-    def principals(self) -> SqlPrincipalRepository:
-        from fireside.store.repos.access import SqlPrincipalRepository
+    def principals(self) -> PrincipalRepository:
+        from fireside.store.repos.access import PrincipalRepository
 
-        return SqlPrincipalRepository()
-
-    @cached_property
-    def sessions(self) -> SqlSessionRepository:
-        from fireside.store.repos.access import SqlSessionRepository
-
-        return SqlSessionRepository()
+        return PrincipalRepository()
 
     @cached_property
-    def invites(self) -> SqlInviteRepository:
-        from fireside.store.repos.access import SqlInviteRepository
+    def sessions(self) -> SessionRepository:
+        from fireside.store.repos.access import SessionRepository
 
-        return SqlInviteRepository()
+        return SessionRepository()
+
+    @cached_property
+    def invites(self) -> InviteRepository:
+        from fireside.store.repos.access import InviteRepository
+
+        return InviteRepository()
 
     # ---- agents
     @cached_property
-    def agent_traces(self) -> SqlAgentTraceRepository:
-        from fireside.store.repos.agents import SqlAgentTraceRepository
+    def agent_traces(self) -> AgentTraceRepository:
+        from fireside.store.repos.agents import AgentTraceRepository
 
-        return SqlAgentTraceRepository()
+        return AgentTraceRepository()
 
     # ---- settings
     @cached_property
-    def settings(self) -> SqlSettingsRepository:
-        from fireside.store.repos.settings import SqlSettingsRepository
+    def settings(self) -> SettingsRepository:
+        from fireside.store.repos.settings import SettingsRepository
 
-        return SqlSettingsRepository()
+        return SettingsRepository()
 
     @cached_property
-    def sample_installs(self) -> SqlSampleInstallRepository:
-        from fireside.store.repos.settings import SqlSampleInstallRepository
+    def sample_installs(self) -> SampleInstallRepository:
+        from fireside.store.repos.settings import SampleInstallRepository
 
-        return SqlSampleInstallRepository()
+        return SampleInstallRepository()
 
 
-__all__ = ["SqlRepositories"]
+__all__ = ["Repositories"]

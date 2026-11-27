@@ -18,11 +18,11 @@ from fireside.play.calculator import run_calculation
 from fireside.play.dice import parse_formula, roll_check
 from fireside.play.service.games import gm_seat
 from fireside.store.repos.games import (
-    SqlGameEventRepository,
-    SqlGameRepository,
-    SqlGameStateRepository,
-    SqlKnowledgeRepository,
-    SqlSeatRepository,
+    GameEventRepository,
+    GameRepository,
+    GameStateRepository,
+    KnowledgeRepository,
+    SeatRepository,
 )
 from fireside_models.events import GameEventAppended, GameUpdated, KnowledgeChanged, SeatChanged
 from fireside_models.ids import GameId, SeatId, new_game_event_id, new_knowledge_id
@@ -66,11 +66,11 @@ def _text(value: str, limit: int = 32000) -> str:
 class TableService(BaseService):
     clock: Clock
     collector: EventCollector
-    games: SqlGameRepository
-    seats: SqlSeatRepository
-    game_events: SqlGameEventRepository
-    game_knowledge: SqlKnowledgeRepository
-    game_state: SqlGameStateRepository
+    games: GameRepository
+    seats: SeatRepository
+    game_events: GameEventRepository
+    game_knowledge: KnowledgeRepository
+    game_state: GameStateRepository
     dice: Dice
     game_service: GameService
 
