@@ -11,7 +11,7 @@ from fireside_models.ids import ModuleId, ModuleVersionId, WorldId
 from fireside_models.module import Module, ModuleVersion, ModuleVersionSummary
 
 
-class SqlModuleRepository(BaseEntityRepository[ModuleEntity]):
+class ModuleRepository(BaseEntityRepository[ModuleEntity]):
     async def get(self, module_id: ModuleId) -> Module | None:
         row = (
             await self._execute(
@@ -60,7 +60,7 @@ class SqlModuleRepository(BaseEntityRepository[ModuleEntity]):
         await self._delete_by_id(module_id)
 
 
-class SqlModuleVersionRepository(BaseEntityRepository[ModuleVersionEntity]):
+class ModuleVersionRepository(BaseEntityRepository[ModuleVersionEntity]):
     async def add(self, version: ModuleVersion) -> None:
         await self._add_entity(ModuleVersionEntity.from_domain(version))
 
@@ -127,4 +127,4 @@ class SqlModuleVersionRepository(BaseEntityRepository[ModuleVersionEntity]):
         return row.to_summary() if row else None
 
 
-__all__ = ["SqlModuleRepository", "SqlModuleVersionRepository"]
+__all__ = ["ModuleRepository", "ModuleVersionRepository"]

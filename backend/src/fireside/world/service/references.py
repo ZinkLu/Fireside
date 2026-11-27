@@ -10,8 +10,8 @@ from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound, ValidationError
 from fireside_kernel.text import normalize_name
 
-from fireside.store.repos.modules import SqlModuleRepository
-from fireside.store.repos.world import SqlEntityRepository, SqlWorldRepository
+from fireside.store.repos.modules import ModuleRepository
+from fireside.store.repos.world import EntityRepository, WorldRepository
 from fireside_models.ids import EntityId, WorldId, new_entity_id
 from fireside_models.world import DocumentDirectoryEntry, DocumentSource, Entity, LibraryEntry, TreeNode, document_paths
 
@@ -60,9 +60,9 @@ def validate_names(
 
 
 class WorldReferenceService(BaseService):
-    worlds: SqlWorldRepository
-    entities: SqlEntityRepository
-    modules: SqlModuleRepository
+    worlds: WorldRepository
+    entities: EntityRepository
+    modules: ModuleRepository
 
     async def bind(self, world_id: WorldId, snapshot_id: str, document_id: EntityId, name: str = "") -> Entity:
         module = await self.modules.by_world(world_id)

@@ -8,10 +8,10 @@ from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
 
 from fireside.module.content import content_fingerprint, module_missing
-from fireside.store.repos.media import SqlMediaAssetRepository
-from fireside.store.repos.modules import SqlModuleRepository, SqlModuleVersionRepository
-from fireside.store.repos.rules import SqlRuleRepository
-from fireside.store.repos.world import SqlEntityRepository, SqlWorldRepository
+from fireside.store.repos.media import MediaAssetRepository
+from fireside.store.repos.modules import ModuleRepository, ModuleVersionRepository
+from fireside.store.repos.rules import RuleRepository
+from fireside.store.repos.world import EntityRepository, WorldRepository
 from fireside.world.copy import copy_world_content, remap_cast, remap_file_tree
 from fireside_models.ids import (
     EntityId,
@@ -55,13 +55,13 @@ def _validate_seats(cast: tuple[ModuleCast, ...] | None, entities: tuple[Entity,
 
 class ModuleService(BaseService):
     clock: Clock
-    worlds: SqlWorldRepository
-    entities: SqlEntityRepository
-    modules: SqlModuleRepository
-    module_versions: SqlModuleVersionRepository
+    worlds: WorldRepository
+    entities: EntityRepository
+    modules: ModuleRepository
+    module_versions: ModuleVersionRepository
     world_service: WorldService
-    rule_snapshots: SqlRuleRepository
-    media_references: SqlMediaAssetRepository
+    rule_snapshots: RuleRepository
+    media_references: MediaAssetRepository
 
     async def _module(self, module_id: ModuleId) -> Module:
         module = await self.modules.get(module_id)

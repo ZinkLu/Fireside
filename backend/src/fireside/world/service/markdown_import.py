@@ -17,7 +17,7 @@ from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound, ValidationError
 from fireside_kernel.text import normalize_name
 
-from fireside.store.repos.world import SqlEntityRepository, SqlWorldRepository
+from fireside.store.repos.world import EntityRepository, WorldRepository
 from fireside.world.markdown.entry import MAX_FILES, EntryFile, entry_file_text, parse_entry_file
 from fireside.world.markdown.module import add_folder
 from fireside_models.ids import EntityId, WorldId
@@ -62,8 +62,8 @@ def parse_files(files: Sequence[MarkdownFile]) -> tuple[EntryFile, ...]:
 
 
 class MarkdownImportService(BaseService):
-    worlds: SqlWorldRepository
-    entities: SqlEntityRepository
+    worlds: WorldRepository
+    entities: EntityRepository
     entity_service: EntityService
     world_service: WorldService
 

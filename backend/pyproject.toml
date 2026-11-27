@@ -62,7 +62,7 @@ dev = [
     # The only version source for Ruff and Pyrefly: scripts, pre-commit hooks and tests all run these locked
     # binaries, and required-version below rejects any other binary. Upgrade as in backend/AGENTS.md ("Toolchain").
     "ruff==0.16.4",
-    "pyrefly==1.3.2",
+    "pyrefly==1.5.0",
     "pytest-asyncio>=1.0.0",
     "types-pyyaml>=6.0.12.20260906",
     "types-jsonschema>=4.26.0.20260518",
@@ -111,7 +111,7 @@ asyncio_default_fixture_loop_scope = "function"
 
 [tool.pyrefly]
 # Matches the dev-group pin, so an editor-bundled or globally installed Pyrefly of another version stops with an error.
-required-version = "==1.3.2"
+required-version = "==1.5.0"
 # No interpreter or site-package path here: Pyrefly resolves third-party imports from the environment that runs it
 # (--python-interpreter-path, else the active VIRTUAL_ENV that `uv run` exports, else backend/.venv), so the checks
 # do not depend on where that environment lives.

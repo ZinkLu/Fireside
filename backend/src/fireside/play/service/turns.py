@@ -14,7 +14,7 @@ from fireside.agents.host import AgentHost
 from fireside.play.config import PlayConfig
 from fireside.play.prompts import GM_BASE, GM_PREP_BASE, SEAT_BASE
 from fireside.play.service.agent_tools import TurnTools, document_index
-from fireside.store.repos.games import SqlSeatAgentSessionRepository
+from fireside.store.repos.games import SeatAgentSessionRepository
 from fireside_models.ids import GameId, SeatId
 from fireside_models.llm import CallContext, Purpose
 from fireside_models.module import ModuleContent
@@ -50,7 +50,7 @@ def event_message(event: GameEvent, names: dict[SeatId, str]) -> dict[str, objec
 class TurnService(BaseService):
     agent_host: AgentHost
     transaction: TransactionScope
-    seat_agent_sessions: SqlSeatAgentSessionRepository
+    seat_agent_sessions: SeatAgentSessionRepository
     game_service: GameService
     table_service: TableService
     rule_tool_service: RuleToolService

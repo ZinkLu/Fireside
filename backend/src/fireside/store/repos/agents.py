@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 TRACE_LIST_MAX = 500
 
 
-class SqlAgentTraceRepository(BaseEntityRepository[AgentTraceEntity]):
+class AgentTraceRepository(BaseEntityRepository[AgentTraceEntity]):
     async def add(self, trace: AgentTrace) -> None:
         await self._add_entity(AgentTraceEntity.from_domain(trace))
         logger.debug("agent trace %s inserted (role=%s outcome=%s)", trace.id, trace.role, trace.outcome)
@@ -57,4 +57,4 @@ class SqlAgentTraceRepository(BaseEntityRepository[AgentTraceEntity]):
         return n
 
 
-__all__ = ["SqlAgentTraceRepository"]
+__all__ = ["AgentTraceRepository"]

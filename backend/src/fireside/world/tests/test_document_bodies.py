@@ -17,7 +17,7 @@ from fireside_kernel.errors import NotFound
 from fireside_kernel.events import DomainEvent, EventCollector
 from fireside_models.ids import EntityId
 
-from fireside.store.repos.docs import SqlDocumentBodyRepository
+from fireside.store.repos.docs import DocumentBodyRepository
 from fireside.world.service.document_bodies import COMPACT_THRESHOLD, DocumentBodyService
 from fireside_models.world import StoredBody
 
@@ -57,7 +57,7 @@ async def test_body_service_incremental_updates_and_compaction() -> None:
     repo = _MemoryBodies({eid: (initial_body_state("See [[Old]]"), "See [[Old]]")})
     events = _Events()
     container = ApplicationContainer()
-    container.bind_instance(SqlDocumentBodyRepository, repo)
+    container.bind_instance(DocumentBodyRepository, repo)
     container.bind_instance(EventCollector, events)
     service = await container.load(DocumentBodyService)
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import logging
 from collections.abc import Iterable, Sequence
 
@@ -35,8 +36,8 @@ def _contains_ci(expr: ColumnElement[str], q: str) -> ColumnElement[bool]:
 
 
 # ====================================================================== assets
-class SqlMediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
-    async def _assets(self, stmt: Select[MediaAssetEntity]) -> list[MediaAsset]:
+class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
+    async def _assets(self, stmt: Select[MediaAssetEntity]) -> builtins.list[MediaAsset]:
         """Load fresh asset rows and convert them to domain values."""
         rows = await self._execute(stmt.execution_options(populate_existing=True))
         return [e.to_domain() for e in rows.scalars()]
@@ -212,4 +213,4 @@ class SqlMediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
         return paginate(items, limit, _asset_id)
 
 
-__all__ = ["SqlMediaAssetRepository"]
+__all__ = ["MediaAssetRepository"]

@@ -18,14 +18,14 @@ from fireside.store.database import Database
 from fireside.store.orm.errors import translate_db_error
 from fireside.store.orm.session import close_current_session, get_current_session
 from fireside.store.orm.transaction import transaction_scope
-from fireside.store.repositories import SqlRepositories
+from fireside.store.repositories import Repositories
 from fireside_models.module import ModuleCast
 
 
 @dataclass
 class Env:
     db: Database
-    repos: SqlRepositories
+    repos: Repositories
     clock: FrozenClock
     bus: InProcessEventBus
     container: ApplicationContainer
@@ -36,7 +36,7 @@ class Env:
         return await self.container.load(cls)
 
     @asynccontextmanager
-    async def write(self) -> AsyncGenerator[SqlRepositories]:
+    async def write(self) -> AsyncGenerator[Repositories]:
         """Open a test write transaction."""
         async with transaction_scope():
             yield self.repos
@@ -51,7 +51,7 @@ class Env:
             raise translate_db_error(exc) from exc
 
     @asynccontextmanager
-    async def read(self) -> AsyncGenerator[SqlRepositories]:
+    async def read(self) -> AsyncGenerator[Repositories]:
         """Close the read session after the test operation."""
         try:
             yield self.repos
@@ -65,7 +65,7 @@ async def make_env(tmp_path: Path, *, name: str = "fireside.db") -> Env:
     clock = FrozenClock()
     bus = InProcessEventBus()
     db.bind(bus=bus, clock=clock)
-    repos = SqlRepositories(clock)
+    repos = Repositories(clock)
     container = ApplicationContainer()
     bindings.install(container, repos)
     env = Env(db=db, repos=repos, clock=clock, bus=bus, container=container)

@@ -25,7 +25,7 @@ from fireside_models.rule import (
 from fireside_models.world import document_paths
 
 
-class SqlRuleRepository(BaseRepository):
+class RuleRepository(BaseRepository):
     async def get(self, snapshot_id: RuleSnapshotId) -> RuleSnapshot | None:
         return (
             await self._execute(select(RuleSnapshotEntity.content).where(RuleSnapshotEntity.id == snapshot_id))

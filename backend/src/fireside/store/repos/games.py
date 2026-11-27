@@ -40,7 +40,7 @@ def _recent_key(game: Game) -> str:
     return f"{game.id}|{game.updated_at.isoformat()}"
 
 
-class SqlGameRepository(BaseEntityRepository[GameEntity]):
+class GameRepository(BaseEntityRepository[GameEntity]):
     async def get(self, game_id: GameId) -> Game | None:
         row = (
             await self._execute(
@@ -121,7 +121,7 @@ class SqlGameRepository(BaseEntityRepository[GameEntity]):
         return row.to_domain() if row else None
 
 
-class SqlSeatRepository(BaseEntityRepository[SeatEntity]):
+class SeatRepository(BaseEntityRepository[SeatEntity]):
     async def get(self, seat_id: SeatId) -> Seat | None:
         row = (
             await self._execute(
@@ -167,7 +167,7 @@ class SqlSeatRepository(BaseEntityRepository[SeatEntity]):
         return tuple(row.to_domain() for row in rows.scalars())
 
 
-class SqlGameEventRepository(BaseEntityRepository[GameEventEntity]):
+class GameEventRepository(BaseEntityRepository[GameEventEntity]):
     async def add(self, event: GameEvent) -> None:
         await self._add_entity(GameEventEntity.from_domain(event))
 
@@ -212,7 +212,7 @@ class SqlGameEventRepository(BaseEntityRepository[GameEventEntity]):
         return visible if limit is None else visible[-limit:]
 
 
-class SqlKnowledgeRepository(BaseEntityRepository[GameKnowledgeEntity]):
+class KnowledgeRepository(BaseEntityRepository[GameKnowledgeEntity]):
     async def get(self, entry_id: KnowledgeId) -> KnowledgeEntry | None:
         row = (
             await self._execute(
@@ -246,7 +246,7 @@ class SqlKnowledgeRepository(BaseEntityRepository[GameKnowledgeEntity]):
         return row.to_domain() if row else None
 
 
-class SqlGameStateRepository(BaseEntityRepository[GameStateEntity]):
+class GameStateRepository(BaseEntityRepository[GameStateEntity]):
     async def for_game(self, game_id: GameId) -> Sequence[StateItem]:
         rows = await self._execute(
             select(GameStateEntity)
@@ -289,7 +289,7 @@ class SqlGameStateRepository(BaseEntityRepository[GameStateEntity]):
         await self._execute(delete(s).where(s.game_id == game_id, s.seat_key == (seat_id or ""), s.key == key))
 
 
-class SqlSeatAgentSessionRepository(BaseEntityRepository[SeatAgentSessionEntity]):
+class SeatAgentSessionRepository(BaseEntityRepository[SeatAgentSessionEntity]):
     async def get(self, seat_id: SeatId) -> SeatAgentSession | None:
         row = (
             await self._execute(

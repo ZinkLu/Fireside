@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from fireside_ioc import BaseService
 from fireside_kernel.blobs import BlobRef, BlobStore
 
-from fireside.store.repos.media import SqlMediaAssetRepository
+from fireside.store.repos.media import MediaAssetRepository
 from fireside_models.ids import MediaAssetId
 from fireside_models.media import AvatarFile
 
@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 class MediaAvatarFiles(BaseService):
-    media_assets: SqlMediaAssetRepository
+    media_assets: MediaAssetRepository
     blobs: BlobStore
     media_asset_service: MediaAssetService
 

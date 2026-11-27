@@ -11,7 +11,7 @@ from fireside_kernel.events import DomainEvent
 
 from fireside.server.broadcaster import EVERYONE, OWNER_ONLY, SIGNAL, Broadcaster, FrameSpec, Topic, Visibility
 from fireside.server.dto import j
-from fireside.store.repositories import SqlRepositories
+from fireside.store.repositories import Repositories
 from fireside_models import events as ev
 from fireside_models.ids import GameId, WorldId
 
@@ -36,7 +36,7 @@ def _world(world_id: WorldId) -> Topic:
 class FrameMapper:
     """Look up committed event data and build frames for the relevant topics."""
 
-    def __init__(self, repos: SqlRepositories, broadcaster: Broadcaster) -> None:
+    def __init__(self, repos: Repositories, broadcaster: Broadcaster) -> None:
         self.repos, self.broadcaster = repos, broadcaster
         self._handlers: dict[type[DomainEvent], _Handler] = {
             ev.GameEventAppended: self._game_event,

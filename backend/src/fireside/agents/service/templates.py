@@ -11,7 +11,7 @@ from fireside_kernel.errors import ValidationError
 from pydantic import ValidationError as PydanticValidationError
 
 from fireside.agents.defaults import default_template
-from fireside.store.repos.settings import SqlSettingsRepository
+from fireside.store.repos.settings import SettingsRepository
 from fireside_models.agents import ROLES, AgentRole, AgentTemplate, HarnessSettings, template_key
 
 logger = logging.getLogger(__name__)
@@ -39,7 +39,7 @@ def _harness_patch(v: object) -> dict[str, object]:
 class AgentTemplateService(BaseService):
     "Read and update role templates."
 
-    settings: SqlSettingsRepository
+    settings: SettingsRepository
     clock: Clock
 
     async def get_template(self, role: str) -> AgentTemplate:
@@ -93,7 +93,7 @@ class AgentTemplateService(BaseService):
 class RepoTemplateSource(BaseService):
     "Read the current template whenever the host creates an instance."
 
-    settings: SqlSettingsRepository
+    settings: SettingsRepository
 
     async def get(self, role: str) -> AgentTemplate | None:
         return await self.settings.get_model(template_key(role), AgentTemplate)

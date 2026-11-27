@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import builtins
 import json
 import logging
 import re
@@ -32,7 +33,7 @@ from fireside_models.world import (
 logger = logging.getLogger(__name__)
 
 
-class SqlWorldRepository(BaseEntityRepository[WorldEntity]):
+class WorldRepository(BaseEntityRepository[WorldEntity]):
     async def get(self, world_id: WorldId) -> World | None:
         row = (
             await self._execute(
@@ -103,7 +104,9 @@ class SqlWorldRepository(BaseEntityRepository[WorldEntity]):
         row = await self._session.get(SourceDocumentEntity, (snapshot_id, document_id))
         return row.document if row else None
 
-    async def search_sources(self, ids: Sequence[str], query: str, limit: int | None = None) -> list[LibraryEntry]:
+    async def search_sources(
+        self, ids: Sequence[str], query: str, limit: int | None = None
+    ) -> builtins.list[LibraryEntry]:
         if not ids:
             return []
         doc = SourceDocumentEntity.document
@@ -156,7 +159,7 @@ class SqlWorldRepository(BaseEntityRepository[WorldEntity]):
         return tuple(e.to_domain() for e in rows.scalars())
 
 
-class SqlEntityRepository(BaseEntityRepository[EntityEntity]):
+class EntityRepository(BaseEntityRepository[EntityEntity]):
     def _documents(self) -> Select[EntityEntity, Entity]:
         return (
             select(EntityEntity, SourceDocumentEntity.document)

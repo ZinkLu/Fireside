@@ -7,7 +7,7 @@ Read the [root AGENTS.md](../AGENTS.md) first. This file describes how `backend/
 | Path | Contents |
 |---|---|
 | `src/fireside/<module>/` | A business module: rules, codecs, configuration, errors, seam protocols, offline responders, prompt resources, and its services in `service/` |
-| `src/fireside/store/` | Persistence: ORM entities, `Sql*Repository` classes, Alembic migrations (`schema/versions/`), workspace backups and the process lock |
+| `src/fireside/store/` | Persistence: ORM entities, the `<Name>Repository` classes and the `Repositories` set, Alembic migrations (`schema/versions/`), workspace backups and the process lock |
 | `src/fireside/bootstrap/` | The composition root: configuration (`config.py`), repository and service bindings (`bindings.py`), the application container (`container.py`), infrastructure adapters such as the authoring web search adapter (`web_search.py`) and the workspace health checks (`doctor.py`) |
 | `src/fireside/server/` | FastAPI and WebSocket hosting: routers, HTTP DTOs, the realtime protocol, guards and the server runtime (`container.py`) |
 | `src/fireside/cli/` | The `fireside` command line |
@@ -48,7 +48,7 @@ The import units are the package root `fireside`, each `fireside.<module>`, `fir
 Further rules:
 
 - `fireside.cli` and `fireside.server` are peer hosts. Both obtain configuration, repositories and services from `fireside.bootstrap`; the only import between them is the CLI launching the HTTP server through `fireside.server.app` (`serve`, `demo` and `openapi export`).
-- Business code reaches storage only through the concrete repositories. Services depend on `Sql*Repository` classes from `fireside.store.repos.<area>` and on `fireside.store.repositories.SqlRepositories`; nothing else in `store` is public to business modules.
+- Business code reaches storage only through the concrete repositories. Services depend on the `<Name>Repository` classes from `fireside.store.repos.<area>` and on `fireside.store.repositories.Repositories`; nothing else in `store` is public to business modules. Repository classes are named after what they store, with no implementation prefix such as `Sql`.
 - Only `store` imports SQLAlchemy, Alembic and aiosqlite, and `store` imports no business module: it depends only on `fireside_models` and the libraries.
 - The domain modules `world`, `rule`, `module`, `authoring`, `play`, `media`, `access` and `agents` (together with `fireside_models` and `fireside_docs`) import no IO library and not `fireside.server`. Only `llm` and `fireside_llmkit` reach model providers: no other unit imports a model provider SDK or `fireside_llmkit`, and only `fireside_llmkit` imports the Anthropic and OpenAI SDKs and their `httpx2` client. Agent loop SDKs stay inside `agents/loops/`. Only `llm`, `fireside_llmkit` (model providers) and `fireside_websearch` (search providers) import `httpx`.
 - Model calls happen outside write transactions.
@@ -60,7 +60,7 @@ Further rules:
 - `BaseService` subclasses live only in `fireside/<module>/service/`. `SERVICE_PACKAGES` in `fireside.bootstrap.bindings` lists every one of these packages and imports them so that the container registers the services.
 - Code in a module outside `service/` does not import that module's `service/` package.
 - A seam protocol (a `Protocol` that another part implements, such as `TemplateSource`, `Dice` or `WebSearch`) lives in the module that consumes it, not in `fireside_models`.
-- `fireside.bootstrap.bindings` binds every repository that `SqlRepositories` exposes, plus the clock, transaction scope, event collector, dice and play defaults. A new repository only needs a typed `SqlRepositories` member.
+- `fireside.bootstrap.bindings` binds every repository that `Repositories` exposes, plus the clock, transaction scope, event collector, dice and play defaults. A new repository only needs a typed `Repositories` member. `Repositories` and `BlobReferenceRepository` also implement the kernel protocols of the same names, `fireside_kernel.repositories.Repositories` and `fireside_kernel.blobs.BlobReferenceRepository` (used by media garbage collection); the bindings bind each protocol to the same object and name it by module.
 - `fireside.bootstrap.container.Container` is the application every host builds on: the database and its writer lock, the repositories, the model gateway, blob storage, media probes and the infrastructure adapters that services need, such as the `WebSearch` client.
 - Components that exist only while the HTTP server runs belong to `fireside.server.container.ServerContainer`: the task runner, the broadcaster and its frame mapper, the game worker, the authoring reply registry and the request limiters. They depend on the application container, never the reverse.
 - The hosts and `fireside.bootstrap` define no services and do not write to repositories. Business orchestration that writes, such as installing and upgrading bundled samples (`SampleService`), is a service of its module.
@@ -130,7 +130,7 @@ Adding a library:
 3. Place `fireside_<name>` in a layer of `LAYERS`; in the lowest layer, also list its third-party imports in `STANDALONE_LIBRARIES`.
 4. Add its path to `RULES` in `scripts/test.sh`, with the integration tests and browser specs of the features that use it.
 
-Adding a repository: implement `Sql<Name>Repository` in `src/fireside/store/repos/`, expose it as a typed `SqlRepositories` member, and add any new table to `test_tables_are_classified`.
+Adding a repository: implement `<Name>Repository` in `src/fireside/store/repos/`, expose it as a typed `Repositories` member, and add any new table to `test_tables_are_classified`.
 
 Adding an ID kind: add the `NewType`, its prefix in `PREFIXES` and `new_<kind>_id` to `src/fireside_models/ids.py`.
 
@@ -158,7 +158,7 @@ Ruff and Pyrefly have one version source: the exact pins `ruff==…` and `pyrefl
 | `scripts/test.sh`, including the `backend-unit` and `integration-changed` hooks | `uv run --locked pytest …` in `backend/`; the type gate `tests/test_id_type_safety.py` then runs `python -m pyrefly` with `--python-interpreter-path` set to the interpreter running pytest |
 | Editors | The binaries of the selected project environment; `required-version` rejects a bundled binary of another version |
 
-`uv run --locked` refuses a `uv.lock` that no longer matches `pyproject.toml`, syncs the project environment to the lock, and exports it as `VIRTUAL_ENV`. The project environment is `backend/.venv` unless `UV_PROJECT_ENVIRONMENT` names another directory, and nothing depends on where it lives: `[tool.pyrefly]` names no interpreter, so Pyrefly takes the environment from `--python-interpreter-path`, else the active `VIRTUAL_ENV`, else a `.venv` next to `pyproject.toml`. The hooks and scripts therefore need `uv` on `PATH`.
+`uv run --locked` refuses a `uv.lock` that no longer matches `pyproject.toml`, syncs the project environment to the lock, and exports it as `VIRTUAL_ENV`. The project environment is `backend/.venv` unless `UV_PROJECT_ENVIRONMENT` names another directory, and nothing depends on where it lives: `[tool.pyrefly]` selects no interpreter and sets no site packages path (`tests/test_toolchain.py` rejects every such setting, since one would take precedence over the active environment), so Pyrefly takes the environment from `--python-interpreter-path`, else the active `VIRTUAL_ENV`, else a `.venv` next to `pyproject.toml`. The hooks and scripts therefore need `uv` on `PATH`.
 
 Since Ruff 0.16, `ruff format` also formats Python code blocks in Markdown files; the `ruff-format-backend` hook covers Markdown under `backend/` so that it agrees with `scripts/check_backend.sh`.
 

@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 M = TypeVar("M", bound=BaseModel)
 
 
-class SqlSettingsRepository(BaseEntityRepository[SettingEntity]):
+class SettingsRepository(BaseEntityRepository[SettingEntity]):
     """Read and write typed settings."""
 
     async def get(self, key: str, default: dict[str, Any] | None = None) -> dict[str, Any] | None:
@@ -61,7 +61,7 @@ class SqlSettingsRepository(BaseEntityRepository[SettingEntity]):
         return removed
 
 
-class SqlSampleInstallRepository(BaseEntityRepository[SampleInstallEntity]):
+class SampleInstallRepository(BaseEntityRepository[SampleInstallEntity]):
     """Track installed samples by name."""
 
     async def find(self, name: str) -> SampleInstall | None:
@@ -85,4 +85,4 @@ class SqlSampleInstallRepository(BaseEntityRepository[SampleInstallEntity]):
         )
 
 
-__all__ = ["SqlSampleInstallRepository", "SqlSettingsRepository"]
+__all__ = ["SampleInstallRepository", "SettingsRepository"]
