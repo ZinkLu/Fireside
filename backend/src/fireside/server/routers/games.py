@@ -17,7 +17,7 @@ from fireside.play.calculator import MAX_CALC_CODE_CHARS
 from fireside.play.service.games import gm_seat
 from fireside.play.service.table import user_key
 from fireside.samples.play import list_play_samples
-from fireside.server.container import Container
+from fireside.server.container import ServerContainer
 from fireside.server.deps import (
     current_principal,
     game_service,
@@ -26,13 +26,13 @@ from fireside.server.deps import (
     owner_only,
     read,
     rule_tool_service,
+    sample_service,
     seat_of,
     table_service,
     write,
 )
 from fireside.server.dto import extended
 from fireside.server.routers.modules import ModuleVersionOut
-from fireside.server.samples import SAMPLE_VERSION, install_play_sample
 from fireside.store.orm.session import close_current_session
 from fireside_models.access import Principal
 from fireside_models.ids import EntityId, GameId, ModuleId, ModuleVersionId, SeatId
@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from fireside.play.service.games import GameService
     from fireside.play.service.rule_tools import RuleToolService
     from fireside.play.service.table import TableService
+    from fireside.samples.service.installs import SampleService
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["games"])
@@ -92,7 +93,7 @@ class TableView:
             raise VisibilityDenied("Only the GM and observing owner can inspect this material.")
 
     @asynccontextmanager
-    async def write(self, c: Container, game_id: GameId, *, advance: bool = False) -> AsyncGenerator[None, None]:
+    async def write(self, c: ServerContainer, game_id: GameId, *, advance: bool = False) -> AsyncGenerator[None, None]:
         async with write(c):
             current = await seat_of(c, self.principal, game_id)
             if (current.id if current else None) != (self.seat.id if self.seat else None):
@@ -121,7 +122,7 @@ class TableView:
 
 
 async def table_view(
-    game_id: GameId, c: Container = Depends(get_container), principal: Principal = Depends(current_principal)
+    game_id: GameId, c: ServerContainer = Depends(get_container), principal: Principal = Depends(current_principal)
 ) -> TableView:
     return TableView(principal, await seat_of(c, principal, game_id))
 
@@ -132,14 +133,14 @@ class _WorkerActivity:
     actor: SeatId | None
 
     @classmethod
-    def sample(cls, c: Container, game_id: GameId) -> _WorkerActivity:
+    def sample(cls, c: ServerContainer, game_id: GameId) -> _WorkerActivity:
         return cls(c.games.busy(game_id), c.games.working_seat(game_id))
 
     def visible_to(self, seat: Seat | None) -> bool:
         return self.busy and (seat is None or seat.role == "gm" or self.actor == seat.id)
 
 
-async def _detail(c: Container, games: GameService, game_id: GameId, principal: Principal) -> GameDetail:
+async def _detail(c: ServerContainer, games: GameService, game_id: GameId, principal: Principal) -> GameDetail:
     # A dependency may have opened a read snapshot before the worker committed. Resolve both
     # controller and view from a fresh snapshot bracketed by synchronous worker observations.
     await close_current_session()
@@ -158,7 +159,7 @@ async def _detail(c: Container, games: GameService, game_id: GameId, principal: 
     )
 
 
-async def _kicked(c: Container, games: GameService, game_id: GameId, table: TableView) -> GameDetail:
+async def _kicked(c: ServerContainer, games: GameService, game_id: GameId, table: TableView) -> GameDetail:
     """Advance one beat and return the updated view."""
     c.games.kick(game_id)
     return await _detail(c, games, game_id, table.principal)
@@ -224,12 +225,13 @@ class GameIn(BaseModel):
 
 @router.get("/play/library", operation_id="play_library", dependencies=[Depends(owner_only)])
 async def library(
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     modules: ModuleService = Depends(module_service),
     games: GameService = Depends(game_service),
+    sample_svc: SampleService = Depends(sample_service),
 ) -> LibraryOut:
     specs = await asyncio.to_thread(list_play_samples)
-    async with read(c) as u:
+    async with read(c):
         cards: list[ModuleCardOut] = []
         for module in await modules.list():
             # Cards load summary fields without reading every frozen version.
@@ -245,9 +247,7 @@ async def library(
             )
         samples: list[SampleOut] = []
         for spec in specs:
-            installed = await u.sample_installs.find(spec.name)
-            if installed and installed.version != SAMPLE_VERSION:
-                installed = None
+            installed = await sample_svc.current(spec.name)
             samples.append(
                 SampleOut(
                     name=spec.name,
@@ -270,9 +270,9 @@ async def library(
 
 @router.post("/play/samples/{name}", status_code=201, operation_id="play_install_sample")
 async def install_sample(
-    name: str, c: Container = Depends(get_container), _: Principal = Depends(owner_only)
+    name: str, sample_svc: SampleService = Depends(sample_service), _: Principal = Depends(owner_only)
 ) -> SampleOut:
-    installed = await install_play_sample(c, name)
+    installed = await sample_svc.install(name)
     spec = next(spec for spec in await asyncio.to_thread(list_play_samples) if spec.name == name)
     return SampleOut(
         name=spec.name,
@@ -287,7 +287,7 @@ async def install_sample(
 @router.get("/module-versions/{version_id}/lobby", operation_id="play_lobby", dependencies=[Depends(owner_only)])
 async def lobby(
     version_id: ModuleVersionId,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     modules: ModuleService = Depends(module_service),
 ) -> LobbyOut:
     """Present public character summaries before a game starts."""
@@ -342,7 +342,7 @@ def _occupant(kind: Literal["ai", "me", "open"], principal: Principal) -> Occupa
 async def open_game(
     version_id: ModuleVersionId,
     body: GameIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     principal: Principal = Depends(owner_only),
 ) -> GameDetail:
@@ -365,7 +365,7 @@ async def list_games(
     cursor: str | None = Query(default=None, max_length=512),
     limit: int = Query(default=20, ge=1, le=100),
     exclude_game_id: GameId | None = None,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
 ) -> GamePage:
     async with read(c):
@@ -375,7 +375,7 @@ async def list_games(
 @router.get("/games/{game_id}", operation_id="games_get")
 async def get_game(
     game_id: GameId,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     principal: Principal = Depends(current_principal),
 ) -> GameDetail:
@@ -384,7 +384,7 @@ async def get_game(
 
 @router.delete("/games/{game_id}", status_code=204, operation_id="games_delete", dependencies=[Depends(owner_only)])
 async def delete_game(
-    game_id: GameId, c: Container = Depends(get_container), games: GameService = Depends(game_service)
+    game_id: GameId, c: ServerContainer = Depends(get_container), games: GameService = Depends(game_service)
 ) -> Response:
     async with write(c):
         await games.delete(game_id)
@@ -398,7 +398,7 @@ async def list_events(
     before_seq: int | None = Query(default=None, ge=1),
     limit: int = Query(default=200, ge=1, le=500),
     channel: Literal["story", "private", "ooc"] = "story",
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     table: TableView = Depends(table_view),
 ) -> EventPage:
@@ -412,7 +412,7 @@ async def list_events(
 async def knowledge(
     game_id: GameId,
     seat_id: SeatId | None = None,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     table: TableView = Depends(table_view),
 ) -> KnowledgeBook:
@@ -442,7 +442,7 @@ class RollIn(BaseModel):
 async def post(
     game_id: GameId,
     body: PostIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
@@ -471,7 +471,7 @@ async def post(
 async def whisper(
     game_id: GameId,
     body: WhisperIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
@@ -491,7 +491,7 @@ async def whisper(
 async def roll(
     game_id: GameId,
     body: RollIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
@@ -507,7 +507,7 @@ async def roll(
 @router.post("/games/{game_id}/continue", operation_id="games_continue")
 async def resume(
     game_id: GameId,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     table: TableView = Depends(table_view),
 ) -> GameDetail:
@@ -610,7 +610,7 @@ class ModuleBookOut(BaseModel):
 async def narrate(
     game_id: GameId,
     body: NarrationIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
@@ -628,7 +628,7 @@ async def narrate(
 async def npc_line(
     game_id: GameId,
     body: NpcLineIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
@@ -650,7 +650,7 @@ async def npc_line(
 async def set_scene(
     game_id: GameId,
     body: SceneIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
@@ -673,7 +673,7 @@ async def set_scene(
 async def set_pace(
     game_id: GameId,
     body: PaceIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
@@ -688,7 +688,7 @@ async def set_pace(
 async def call_on(
     game_id: GameId,
     body: CallIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
@@ -703,7 +703,7 @@ async def call_on(
 async def request_roll(
     game_id: GameId,
     body: RollRequestIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
@@ -726,7 +726,7 @@ async def request_roll(
 @router.delete("/games/{game_id}/roll-requests", operation_id="games_cancel_roll")
 async def cancel_roll(
     game_id: GameId,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
@@ -742,7 +742,7 @@ async def cancel_roll(
 async def reveal(
     game_id: GameId,
     body: RevealIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
 ) -> KnowledgeEntry:
@@ -764,7 +764,7 @@ async def reveal(
 async def set_state(
     game_id: GameId,
     body: StateIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
@@ -779,7 +779,7 @@ async def set_state(
 async def save_gm_notes(
     game_id: GameId,
     body: GmNotesIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
@@ -794,7 +794,7 @@ async def save_gm_notes(
 @router.post("/games/{game_id}/end", operation_id="games_end")
 async def end_game(
     game_id: GameId,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
@@ -808,7 +808,7 @@ async def end_game(
 @router.get("/games/{game_id}/book", operation_id="games_book")
 async def module_book(
     game_id: GameId,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     table: TableView = Depends(table_view),
     rules: RuleToolService = Depends(rule_tool_service),
@@ -844,7 +844,7 @@ async def module_book(
 async def search_world_documents(
     game_id: GameId,
     q: str,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     table: TableView = Depends(table_view),
     rules: RuleToolService = Depends(rule_tool_service),
 ) -> list[LibraryEntry]:
@@ -858,7 +858,7 @@ async def read_world_document(
     game_id: GameId,
     snapshot_id: str,
     document_id: EntityId,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     table: TableView = Depends(table_view),
     rules: RuleToolService = Depends(rule_tool_service),
 ) -> Entity:
@@ -882,7 +882,7 @@ class CalculateIn(BaseModel):
 async def calculate(
     game_id: GameId,
     body: CalculateIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
@@ -903,7 +903,7 @@ async def calculate(
 async def rules_search(
     game_id: GameId,
     q: str = Query(min_length=1, max_length=200),
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     rules: RuleToolService = Depends(rule_tool_service),
     table: TableView = Depends(table_view),
 ) -> RuleTextOut:
@@ -917,7 +917,7 @@ async def rules_search(
 async def rules_read(
     game_id: GameId,
     path: str = Query(min_length=1, max_length=1024),
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     rules: RuleToolService = Depends(rule_tool_service),
     table: TableView = Depends(table_view),
 ) -> RuleTextOut:
@@ -932,7 +932,7 @@ async def assign_seat(
     game_id: GameId,
     seat_id: SeatId,
     body: OccupantIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     tables: TableService = Depends(table_service),
     principal: Principal = Depends(owner_only),
@@ -959,7 +959,7 @@ async def auto_advance(
     game_id: GameId,
     body: AutoIn,
     table: TableView = Depends(table_view),
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
 ) -> GameDetail:
     c.games.set_auto(game_id, body.enabled)
@@ -975,7 +975,7 @@ async def set_model(
     game_id: GameId,
     seat_id: SeatId,
     body: ModelIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
@@ -996,7 +996,7 @@ async def write_seat_note(
     game_id: GameId,
     seat_id: SeatId,
     body: NotebookIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     games: GameService = Depends(game_service),
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
@@ -1023,7 +1023,7 @@ class GmRollIn(BaseModel):
 async def gm_roll(
     game_id: GameId,
     body: GmRollIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
 ) -> GameEvent:

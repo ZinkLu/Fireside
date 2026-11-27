@@ -1,4 +1,4 @@
-"""Server and workspace configuration."""
+"""Application configuration: workspace, storage, module settings and the HTTP server section."""
 
 from __future__ import annotations
 
@@ -20,6 +20,9 @@ from fireside.media.config import MediaConfig
 from fireside.play.config import PlayConfig
 
 logger = logging.getLogger(__name__)
+
+#: Release builds copy the frontend into the HTTP server package (scripts/build_release.sh).
+BUNDLED_STATIC_DIR = Path(__file__).parent.parent / "server" / "static"
 
 
 class RealtimeConfig(BaseModel):
@@ -73,6 +76,11 @@ class ServerConfig(BaseModel):
     @classmethod
     def _token_as_text(cls, value: object) -> object:
         return str(value) if isinstance(value, (int, float)) else value
+
+    @property
+    def static_path(self) -> Path:
+        """The configured frontend build directory, or the one bundled with the server."""
+        return Path(self.static_dir) if self.static_dir else BUNDLED_STATIC_DIR
 
 
 class DebugConfig(BaseModel):

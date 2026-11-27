@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from fireside.server.authoring_replies import AuthoringMessageIn, ReplyState, SearchIn
-from fireside.server.container import Container
+from fireside.server.container import ServerContainer
 from fireside.server.deps import authoring_service, get_container, owner_only, write
 from fireside_models.authoring import (
     AuthoringSession,
@@ -77,7 +77,7 @@ async def sessions(
 async def create_session(
     world_id: WorldId,
     body: SessionIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     svc: AuthoringService = Depends(authoring_service),
 ) -> AuthoringSession:
     async with write(c):
@@ -87,7 +87,7 @@ async def create_session(
 @router.get("/authoring/sessions/{session_id}", operation_id="authoring_sessions_get")
 async def session_detail(
     session_id: AuthoringSessionId,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     svc: AuthoringService = Depends(authoring_service),
 ) -> SessionDetailView:
     detail = await svc.session_detail(session_id)
@@ -103,7 +103,7 @@ async def session_detail(
 async def send_message(
     session_id: AuthoringSessionId,
     body: AuthoringMessageIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     svc: AuthoringService = Depends(authoring_service),
 ) -> MessageResult:
     prepared = await svc.prepare_reply(
@@ -123,7 +123,7 @@ async def send_message(
 async def generate(
     world_id: WorldId,
     body: GenerateIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     svc: AuthoringService = Depends(authoring_service),
 ) -> Proposal:
     prepared = await svc.generate(
@@ -142,7 +142,7 @@ async def generate(
 async def update_proposal(
     proposal_id: AuthoringProposalId,
     body: ProposalPatch,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     svc: AuthoringService = Depends(authoring_service),
 ) -> Proposal:
     async with write(c):
@@ -155,7 +155,7 @@ async def update_proposal(
 async def apply_proposal(
     proposal_id: AuthoringProposalId,
     body: ApplyIn | None = None,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     svc: AuthoringService = Depends(authoring_service),
 ) -> Proposal:
     async with write(c):
@@ -170,7 +170,7 @@ async def apply_proposal(
 @router.post("/authoring/proposals/{proposal_id}/reject", operation_id="authoring_proposals_reject")
 async def reject_proposal(
     proposal_id: AuthoringProposalId,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     svc: AuthoringService = Depends(authoring_service),
 ) -> Proposal:
     async with write(c):
@@ -206,7 +206,7 @@ async def module_sessions(
 async def create_module_session(
     module_id: ModuleId,
     body: SessionIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     svc: AuthoringService = Depends(authoring_service),
 ) -> AuthoringSession:
     async with write(c):
@@ -217,7 +217,7 @@ async def create_module_session(
 async def generate_for_module(
     module_id: ModuleId,
     body: GenerateIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     svc: AuthoringService = Depends(authoring_service),
 ) -> Proposal:
     prepared = await svc.generate(

@@ -21,10 +21,11 @@ from starlette.exceptions import HTTPException
 from starlette.types import Message
 
 from fireside.access.startup_guard import startup_guard
+from fireside.bootstrap.config import FiresideConfig, load_settings
 from fireside.llm.counters import llm_call_count
+from fireside.samples.service.installs import SampleService
 from fireside.server import problems
-from fireside.server.config import FiresideConfig, load_settings
-from fireside.server.container import Container
+from fireside.server.container import ServerContainer
 from fireside.server.deps import AuthRateLimited, authenticate, write
 from fireside.server.guards import host_allowed, request_origin_ok
 from fireside.server.problems import problem
@@ -43,7 +44,6 @@ from fireside.server.routers import (
     settings,
     worlds,
 )
-from fireside.server.samples import upgrade_installed_samples
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +53,7 @@ _UNAUTH_PATHS = ("/api/v1/health",)
 _CLAIM_PATH = re.compile(r"^/api/v1/invites/[^/]+/claim$")
 
 
-async def _apply_persisted_settings(c: Container) -> None:
+async def _apply_persisted_settings(c: ServerContainer) -> None:
     """Apply saved settings to the running gateway and agent host."""
     from fireside.server.routers.agents import apply_agent_loop
     from fireside.server.routers.settings import apply_model_defaults
@@ -62,7 +62,7 @@ async def _apply_persisted_settings(c: Container) -> None:
     await apply_agent_loop(c)
 
 
-async def _purge_sessions(c: Container) -> None:
+async def _purge_sessions(c: ServerContainer) -> None:
     """Purge expired guest sessions in a short transaction."""
     from fireside.access.service.invites import InviteService
 
@@ -73,7 +73,7 @@ async def _purge_sessions(c: Container) -> None:
         logger.exception("session purge failed")
 
 
-async def _purge_sessions_daily(c: Container) -> None:
+async def _purge_sessions_daily(c: ServerContainer) -> None:
     while True:
         await asyncio.sleep(24 * 3600)
         await _purge_sessions(c)
@@ -82,20 +82,20 @@ async def _purge_sessions_daily(c: Container) -> None:
 def create_app(
     config: FiresideConfig | None = None,
     *,
-    container: Container | None = None,
+    container: ServerContainer | None = None,
     overrides: Mapping[type, object] | None = None,
 ) -> FastAPI:
     config = config or (container.config if container else load_settings())
     # Refuse to listen beyond loopback without credentials.
     startup_guard(config.server.bind, config.access.token or config.server.token)
-    c = container or Container(config, overrides=overrides)
-    static_dir = Path(config.server.static_dir) if config.server.static_dir else Path(__file__).parent / "static"
+    c = container or ServerContainer(config, overrides=overrides)
+    static_dir = config.server.static_path
     c.static_dir = static_dir if static_dir.exists() else None
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
         await c.start()
-        await upgrade_installed_samples(c)
+        await (await c.load(SampleService)).upgrade_installed()
         await _apply_persisted_settings(c)
         await _purge_sessions(c)
         purge_task = asyncio.create_task(_purge_sessions_daily(c), name="fireside-session-purge")
@@ -144,7 +144,7 @@ def _install_realtime_contract(app: FastAPI) -> None:
 class _RequestPipeline:
     """Apply request authentication, size limits and response headers."""
 
-    def __init__(self, c: Container, config: FiresideConfig) -> None:
+    def __init__(self, c: ServerContainer, config: FiresideConfig) -> None:
         self.c, self.config = c, config
 
     async def __call__(self, request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:

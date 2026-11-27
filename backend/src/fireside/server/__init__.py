@@ -1,1 +1,1 @@
-"""HTTP server and application composition."""
+"""HTTP and WebSocket host of the application composed by fireside.bootstrap."""

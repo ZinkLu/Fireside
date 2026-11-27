@@ -11,7 +11,7 @@ from fireside_kernel.errors import NotFound, ValidationError
 from pydantic import AwareDatetime, BaseModel, Field
 
 from fireside.module.service.packages import MAX_PACKAGE_BYTES
-from fireside.server.container import Container
+from fireside.server.container import ServerContainer
 from fireside.server.deps import (
     entity_service,
     game_service,
@@ -105,7 +105,7 @@ class ModuleWorkspaceOut(BaseModel):
 
 @router.get("/modules", operation_id="modules_list")
 async def list_modules(
-    c: Container = Depends(get_container), modules: ModuleService = Depends(module_service)
+    c: ServerContainer = Depends(get_container), modules: ModuleService = Depends(module_service)
 ) -> list[Module]:
     async with read(c):
         return list(await modules.list())
@@ -113,7 +113,7 @@ async def list_modules(
 
 @router.post("/modules", status_code=201, operation_id="modules_create")
 async def create_module(
-    body: ModuleIn, c: Container = Depends(get_container), modules: ModuleService = Depends(module_service)
+    body: ModuleIn, c: ServerContainer = Depends(get_container), modules: ModuleService = Depends(module_service)
 ) -> ModuleWorkspaceOut:
     async with write(c):
         workspace = await modules.create(
@@ -129,7 +129,7 @@ async def create_module(
 
 @router.get("/modules/{module_id}", operation_id="modules_get")
 async def get_module(
-    module_id: ModuleId, c: Container = Depends(get_container), modules: ModuleService = Depends(module_service)
+    module_id: ModuleId, c: ServerContainer = Depends(get_container), modules: ModuleService = Depends(module_service)
 ) -> ModuleWorkspaceOut:
     async with read(c):
         workspace = await modules.get(module_id)
@@ -141,7 +141,7 @@ async def get_module(
 async def update_module(
     module_id: ModuleId,
     body: ModulePatch,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     modules: ModuleService = Depends(module_service),
 ) -> ModuleWorkspaceOut:
     async with write(c):
@@ -162,7 +162,7 @@ async def update_module(
 @router.delete("/modules/{module_id}", status_code=204, operation_id="modules_delete")
 async def delete_module(
     module_id: ModuleId,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     modules: ModuleService = Depends(module_service),
     games: GameService = Depends(game_service),
 ) -> Response:
@@ -174,7 +174,7 @@ async def delete_module(
 
 @router.get("/modules/{module_id}/versions", operation_id="modules_versions")
 async def list_versions(
-    module_id: ModuleId, c: Container = Depends(get_container), modules: ModuleService = Depends(module_service)
+    module_id: ModuleId, c: ServerContainer = Depends(get_container), modules: ModuleService = Depends(module_service)
 ) -> list[ModuleVersionOut]:
     async with read(c):
         return [ModuleVersionOut.of(version) for version in await modules.versions(module_id)]
@@ -184,7 +184,7 @@ async def list_versions(
 async def save_version(
     module_id: ModuleId,
     body: VersionIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     modules: ModuleService = Depends(module_service),
 ) -> ModuleVersionOut:
     """Freeze the current content and bound rules."""
@@ -195,7 +195,7 @@ async def save_version(
 @router.get("/module-versions/{version_id}/package", operation_id="modules_export_package")
 async def export_package(
     version_id: ModuleVersionId,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     packages: ModulePackageService = Depends(module_package_service),
 ) -> Response:
     async with read(c):
@@ -210,7 +210,7 @@ async def export_package(
 @router.post("/modules/import", status_code=201, operation_id="modules_import_package")
 async def import_package(
     file: UploadFile = File(...),
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     packages: ModulePackageService = Depends(module_package_service),
     modules: ModuleService = Depends(module_service),
 ) -> ModuleWorkspaceOut:
@@ -234,7 +234,7 @@ class ReferenceIn(BaseModel):
 
 @router.get("/modules/{module_id}/resources", operation_id="module_world_resources")
 async def module_resources(
-    module_id: ModuleId, q: str = "", c: Container = Depends(get_container)
+    module_id: ModuleId, q: str = "", c: ServerContainer = Depends(get_container)
 ) -> list[LibraryEntry]:
     async with read(c):
         module = await c.repos.modules.get(module_id)
@@ -245,7 +245,7 @@ async def module_resources(
 
 @router.get("/modules/{module_id}/resources/{snapshot_id}/{document_id}", operation_id="module_source_document")
 async def source_document(
-    module_id: ModuleId, snapshot_id: str, document_id: EntityId, c: Container = Depends(get_container)
+    module_id: ModuleId, snapshot_id: str, document_id: EntityId, c: ServerContainer = Depends(get_container)
 ) -> EntityOut:
     async with read(c):
         module = await c.repos.modules.get(module_id)
@@ -260,7 +260,7 @@ async def source_document(
 async def reference_document(
     module_id: ModuleId,
     body: ReferenceIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     entities: EntityService = Depends(entity_service),
 ) -> EntityOut:
     async with write(c):
@@ -276,7 +276,7 @@ async def reference_document(
 async def restore_document(
     module_id: ModuleId,
     document_id: EntityId,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     entities: EntityService = Depends(entity_service),
 ) -> EntityOut:
     async with write(c):

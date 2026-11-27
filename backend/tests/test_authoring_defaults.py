@@ -9,7 +9,7 @@ from fireside.agents.instance import AgentInstance
 from fireside.agents.loops.pydantic_ai import PydanticAiLoop
 from fireside_models.authoring import AuthoringAnswer
 from fireside_docs import document_from_markdown, document_markdown
-from fireside.server.config import load_settings
+from fireside.bootstrap.config import load_settings
 
 API = "/api/v1"
 

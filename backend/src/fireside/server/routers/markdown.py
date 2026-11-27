@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, Field
 
-from fireside.server.container import Container
+from fireside.server.container import ServerContainer
 from fireside.server.deps import get_container, markdown_import_service, owner_only, read, write
 from fireside_models.ids import EntityId, WorldId
 from fireside_models.world import EntryAction, MarkdownFile
@@ -56,7 +56,7 @@ def _files(body: MarkdownImportIn) -> list[MarkdownFile]:
 async def preview_markdown_import(
     world_id: WorldId,
     body: MarkdownImportIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     importer: MarkdownImportService = Depends(markdown_import_service),
 ) -> MarkdownImportPreviewOut:
     async with read(c):
@@ -70,7 +70,7 @@ async def preview_markdown_import(
 async def commit_markdown_import(
     world_id: WorldId,
     body: MarkdownImportCommitIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     importer: MarkdownImportService = Depends(markdown_import_service),
 ) -> MarkdownImportOut:
     async with write(c):
@@ -85,7 +85,7 @@ async def commit_markdown_import(
 @router.get("/worlds/{world_id}/entries/markdown.zip", operation_id="markdown_export")
 async def export_markdown(
     world_id: WorldId,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     importer: MarkdownImportService = Depends(markdown_import_service),
 ) -> Response:
     async with read(c):

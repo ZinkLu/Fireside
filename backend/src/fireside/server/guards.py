@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 from fireside_kernel.net import LOOPBACK_NAMES, hostname_of, is_ip_literal
 
-from fireside.server.config import FiresideConfig
+from fireside.bootstrap.config import FiresideConfig
 
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 

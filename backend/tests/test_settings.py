@@ -7,7 +7,7 @@ import pytest
 from fireside_models.agents import LoopStatus
 from fireside_kernel.errors import ValidationError
 from fireside_models.llm import Availability
-from fireside.server.config import load_settings
+from fireside.bootstrap.config import load_settings
 
 API = "/api/v1"
 PROVIDERS = f"{API}/settings/providers"

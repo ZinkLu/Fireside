@@ -14,13 +14,14 @@ LIBS = BACKEND / "libs"
 # Units are the business modules `fireside.<module>`, the shared `fireside_models` and each library under libs/.
 LAYERS = [
     {"fireside"},
-    {"fireside.cli"},
-    {"fireside.server"},
+    # Peer hosts: both reach the application only through the composition root below.
+    {"fireside.cli", "fireside.server"},
+    {"fireside.bootstrap"},
     {"fireside.access"},
-    {"fireside.authoring", "fireside.play"},
+    {"fireside.authoring", "fireside.play", "fireside.samples"},
     {"fireside.module", "fireside.media"},
     {"fireside.rule"},
-    {"fireside.world", "fireside.agents", "fireside.samples"},
+    {"fireside.world", "fireside.agents"},
     {"fireside.llm"},
     {"fireside.store"},
     {"fireside_models"},
@@ -54,6 +55,10 @@ IO_FORBIDDEN = {
 }
 #: Business modules use the store only through its repositories; sessions, engines and files stay behind them.
 STORE_PUBLIC = {"fireside.store.repos", "fireside.store.repositories"}
+#: The only import between the peer hosts: `serve`, `demo` and `openapi export` launch the HTTP server.
+HOST_LAUNCH = {"fireside.cli": {"fireside.server.app"}}
+#: The composition root and the hosts: they define no services and never write to repositories.
+HOSTS = ("fireside.bootstrap", "fireside.cli", "fireside.server")
 #: Pure derivations that define persisted identifiers, fingerprints and schemas; they ship with the shared models,
 #: as do the typed identifier constructors new_<kind>_id in fireside_models/ids.py.
 MODEL_FUNCTIONS = {
@@ -148,7 +153,7 @@ def test_layers_are_one_way():
     bad = []
     for f, module in _imports(_source_files()):
         mine, target = _unit(f), _target(module)
-        if target is None or target == mine:
+        if target is None or target == mine or _matches(module, HOST_LAUNCH.get(mine, set())):
             continue
         if _layer(target) <= _layer(mine):
             bad.append(f"{_rel(f)}: {mine} → {target} ({module})")
@@ -185,7 +190,7 @@ def test_only_gateways_talk_to_providers():
     for f, module in _imports([f for f in _source_files() if _unit(f) != "fireside.llm"]):
         if _matches(module, {"anthropic", "openai", "replicate", "elevenlabs", "stability_sdk"}):
             bad.append(f"{_rel(f)}: {module}")
-        if _matches(module, {"httpx"}) and _unit(f) not in ("fireside.server", "fireside.cli"):
+        if _matches(module, {"httpx"}) and _unit(f) != "fireside.bootstrap":
             bad.append(f"{_rel(f)}: httpx")
     assert not bad, "\n".join(bad)
 
@@ -349,19 +354,26 @@ def test_openapi_has_no_score_fields(client):
     json.dumps(doc)
 
 
-def test_server_defines_no_services():
+def test_hosts_define_no_services():
     bad = []
-    for f in _files("fireside.server"):
+    for f in _files(*HOSTS):
         for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
             if isinstance(node, ast.ClassDef) and "BaseService" in _base_names(node):
-                bad.append(f"{f.name}: {node.name}")
+                bad.append(f"{_rel(f)}: {node.name}")
     assert not bad, "BaseService belongs in a business module: \n" + "\n".join(bad)
+
+
+def test_service_packages_are_registered():
+    """The composition root imports every business service package, so each service can be loaded by any host."""
+    from fireside.bootstrap.bindings import SERVICE_PACKAGES
+
+    found = {f"fireside.{init.parent.parent.name}.service" for init in (SRC / "fireside").glob("*/service/__init__.py")}
+    assert set(SERVICE_PACKAGES) == found
 
 
 def _repos_write_violations(
     source: str,
     *,
-    allowed_call: str | None = None,
     write_methods: frozenset[str] = frozenset({"add", "save", "update", "delete", "put", "put_model"}),
 ) -> list[str]:
     """Find write calls on repository chains, including aliases of the repository set."""
@@ -403,19 +415,17 @@ def _repos_write_violations(
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
             continue
-        if node.func.attr in write_methods and on_repos(node.func.value) and ast.unparse(node.func) != allowed_call:
+        if node.func.attr in write_methods and on_repos(node.func.value):
             bad.append(f"line {node.lineno}: .{node.func.attr}()")
     return bad
 
 
-def test_server_does_not_write_repositories():
-    """Business services own content writes. Sample installation may record its install receipt."""
+def test_hosts_do_not_write_repositories():
+    """Business services own every write, including the sample installation record."""
     bad = []
-    for f in _files("fireside.server"):
-        source = f.read_text(encoding="utf-8")
-        allowed = "c.repos.sample_installs.add" if f.name == "samples.py" else None
-        bad.extend(f"{_rel(f)}: {v}" for v in _repos_write_violations(source, allowed_call=allowed))
-    assert not bad, "Server writes must go through a business service: \n" + "\n".join(bad)
+    for f in _files(*HOSTS):
+        bad.extend(f"{_rel(f)}: {v}" for v in _repos_write_violations(f.read_text(encoding="utf-8")))
+    assert not bad, "Writes must go through a business service: \n" + "\n".join(bad)
 
 
 def test_repository_write_guard_catches_real_violations():

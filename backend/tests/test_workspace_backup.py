@@ -11,9 +11,9 @@ import zipfile
 import pytest
 from fireside_kernel.errors import DomainError
 from fireside.media.service.assets import MediaAssetService
-from fireside.server.container import Container
-from fireside.server.config import load_settings
-from fireside.server.samples import install_play_sample
+from fireside.bootstrap.container import Container
+from fireside.bootstrap.config import load_settings
+from fireside.samples.service.installs import SampleService
 from fireside.store.database import Database
 from fireside.store.orm.transaction import transaction_scope
 from fireside.store.orm.session import close_current_session
@@ -30,7 +30,7 @@ async def saved_workspace(tmp_path):
     c = Container(load_settings([], home=tmp_path / "source", overrides=SETTINGS))
     await c.start()
     try:
-        installed = await install_play_sample(c, SAMPLE)
+        installed = await (await c.load(SampleService)).install(SAMPLE)
         module = await c.repos.modules.get(installed.module_id)
         image = io.BytesIO()
         Image.new("RGB", (6, 7)).save(image, format="PNG")

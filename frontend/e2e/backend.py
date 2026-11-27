@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from fireside.llm.testing import TestProviderControl
 from fireside.server.app import create_app
-from fireside.server.config import load_settings
+from fireside.bootstrap.config import load_settings
 
 
 class FaultControl(BaseModel):

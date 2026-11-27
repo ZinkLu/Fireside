@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fireside_kernel.errors import ErrorCode, PreconditionFailed, VisibilityDenied
 from pydantic import BaseModel, Field
 
-from fireside.server.container import Container
+from fireside.server.container import ServerContainer
 from fireside.server.deps import (
     current_principal,
     get_container,
@@ -57,7 +57,7 @@ async def list_media(
     q: str | None = None,
     limit: int = Query(default=50, ge=1, le=500),
     cursor: str | None = None,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     assets: MediaAssetService = Depends(media_asset_service),
 ) -> dict[str, Any]:
     async with read(c):
@@ -66,7 +66,7 @@ async def list_media(
 
 
 async def _upload(
-    c: Container,
+    c: ServerContainer,
     assets: MediaAssetService,
     world_id: WorldId | None,
     file: UploadFile,
@@ -94,7 +94,7 @@ async def upload_world_media(
     file: UploadFile = File(...),
     role: str | None = Form(None),
     title: str | None = Form(None),
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     assets: MediaAssetService = Depends(media_asset_service),
 ) -> JSONResponse:
     return await _upload(c, assets, world_id, file, role, title)
@@ -105,7 +105,7 @@ async def upload_global_media(
     file: UploadFile = File(...),
     role: str = Form("portrait", description="Global assets for profile images"),
     title: str | None = Form(None),
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     assets: MediaAssetService = Depends(media_asset_service),
 ) -> JSONResponse:
     return await _upload(c, assets, None, file, role, title)
@@ -113,7 +113,7 @@ async def upload_global_media(
 
 @router.post("/media/gc", operation_id="media_gc", dependencies=[Depends(owner_only)])
 async def media_gc(
-    dry_run: bool = True, c: Container = Depends(get_container), gc: MediaGcService = Depends(media_gc_service)
+    dry_run: bool = True, c: ServerContainer = Depends(get_container), gc: MediaGcService = Depends(media_gc_service)
 ) -> GcReport:
     async with write(c):
         return await gc.gc_blobs(dry_run=dry_run)
@@ -122,7 +122,7 @@ async def media_gc(
 @router.get("/media/{asset_id}", operation_id="media_get", dependencies=[Depends(owner_only)])
 async def get_media(
     asset_id: MediaAssetId,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     assets: MediaAssetService = Depends(media_asset_service),
 ) -> dict[str, Any]:
     async with read(c):
@@ -133,7 +133,7 @@ async def get_media(
 async def update_media(
     asset_id: MediaAssetId,
     body: MediaPatch,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     assets: MediaAssetService = Depends(media_asset_service),
 ) -> dict[str, Any]:
     async with write(c):
@@ -144,7 +144,7 @@ async def update_media(
 async def delete_media(
     asset_id: MediaAssetId,
     purge: bool = False,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     assets: MediaAssetService = Depends(media_asset_service),
 ) -> Response:
     async with write(c):
@@ -155,7 +155,7 @@ async def delete_media(
     return Response(status_code=204)
 
 
-async def _may_read(c: Container, request: Request, principal: Principal, asset_id: MediaAssetId) -> None:
+async def _may_read(c: ServerContainer, request: Request, principal: Principal, asset_id: MediaAssetId) -> None:
     """Verify that the caller may access the referenced media."""
     if principal.is_owner:
         return
@@ -172,7 +172,7 @@ async def media_content(
     asset_id: MediaAssetId,
     request: Request,
     variant: Literal["thumb", "medium"] | None = None,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     assets: MediaAssetService = Depends(media_asset_service),
     principal: Principal = Depends(current_principal),
 ) -> Response:
@@ -192,7 +192,7 @@ async def media_content(
 @router.get("/media/{asset_id}/references", operation_id="media_references", dependencies=[Depends(owner_only)])
 async def media_references(
     asset_id: MediaAssetId,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     assets: MediaAssetService = Depends(media_asset_service),
 ) -> References:
     async with read(c):

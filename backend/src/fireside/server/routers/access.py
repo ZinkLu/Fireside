@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from fireside_kernel.net import hostname_of, is_loopback_name
 from pydantic import AwareDatetime, BaseModel, Field
 
-from fireside.server.container import Container
+from fireside.server.container import ServerContainer
 from fireside.server.deps import current_principal, get_container, invite_service, owner_only, write
 from fireside_models.access import Principal
 from fireside_models.ids import GameId, InviteId, SeatId
@@ -54,7 +54,7 @@ class InviteStatusOut(BaseModel):
     claimed: bool
 
 
-def _invite_base_url(request: Request, c: Container) -> str | None:
+def _invite_base_url(request: Request, c: ServerContainer) -> str | None:
     """Select the public address used in an invitation URL."""
     if c.config.access._base_url_explicit:
         return None
@@ -77,7 +77,7 @@ class ClaimOut(BaseModel):
 
 @router.get("/me", operation_id="access_me")
 async def me(
-    request: Request, c: Container = Depends(get_container), principal: Principal = Depends(current_principal)
+    request: Request, c: ServerContainer = Depends(get_container), principal: Principal = Depends(current_principal)
 ) -> MeOut:
     if principal.is_owner:
         return MeOut(principal=principal, is_guest=False)
@@ -98,7 +98,7 @@ async def create_invite(
     seat_id: SeatId,
     body: InviteIn,
     request: Request,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     invites: InviteService = Depends(invite_service),
 ) -> InviteOut:
     expires = timedelta(days=body.expires_in_days) if body.expires_in_days else None
@@ -136,7 +136,7 @@ async def claim(
     token: str,
     body: ClaimIn,
     request: Request,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     invites: InviteService = Depends(invite_service),
 ) -> ClaimOut:
     c.claim_limiter.check(request.client.host if request.client else "unknown")
@@ -149,7 +149,7 @@ async def claim(
     "/invites/{invite_id}", status_code=204, operation_id="access_invite_delete", dependencies=[Depends(owner_only)]
 )
 async def revoke(
-    invite_id: InviteId, c: Container = Depends(get_container), invites: InviteService = Depends(invite_service)
+    invite_id: InviteId, c: ServerContainer = Depends(get_container), invites: InviteService = Depends(invite_service)
 ) -> Response:
     async with write(c):
         await invites.revoke(invite_id)

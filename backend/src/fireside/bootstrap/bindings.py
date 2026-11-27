@@ -72,6 +72,7 @@ SERVICE_PACKAGES = (
     "fireside.access.service",
     "fireside.agents.service",
     "fireside.media.service",
+    "fireside.samples.service",
 )
 
 
