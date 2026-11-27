@@ -4,13 +4,17 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root/backend"
 
-if [[ ! -x .venv/bin/ruff || ! -x .venv/bin/pyrefly ]]; then
-  echo "Run uv sync in backend/ to install the checks" >&2
+if ! command -v uv >/dev/null; then
+  echo "Install uv to run the backend checks: https://docs.astral.sh/uv/" >&2
   exit 1
 fi
+# Ruff and Pyrefly are the versions pinned in pyproject.toml and locked in uv.lock ("Toolchain" in backend/AGENTS.md).
+# uv run --locked rejects a stale uv.lock, syncs the project environment (.venv, or $UV_PROJECT_ENVIRONMENT) to it,
+# and exports that environment as VIRTUAL_ENV, from which Pyrefly resolves third-party imports.
+locked() { uv run --locked "$@"; }
 
-.venv/bin/ruff format --check .
-.venv/bin/ruff check .
+locked ruff format --check .
+locked ruff check .
 
 # Pyrefly checks every production module: business code under src/ and the libraries under libs/*/src/.
 # Unit tests and Alembic revisions are excluded, as in [tool.pyrefly] project-excludes.
@@ -36,5 +40,6 @@ if [[ -n "$missing" ]]; then
   echo "$missing" >&2
   exit 1
 fi
-.venv/bin/pyrefly check --config pyproject.toml "${sources[@]}"
-echo "Backend static checks passed (${#sources[@]} Python files across src and libs)"
+locked pyrefly check --config pyproject.toml "${sources[@]}"
+echo "Backend static checks passed (${#sources[@]} Python files across src and libs;" \
+  "$(locked ruff --version), $(locked pyrefly --version))"

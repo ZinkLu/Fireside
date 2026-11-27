@@ -50,7 +50,7 @@ Enforcement: `frontend/packages/web/src/shared/i18n/glossary.json` (the glossary
 
 | Scope | Command |
 |---|---|
-| Backend | `scripts/check_backend.sh` from the repository root; `.venv/bin/pytest -q` in `backend/` (i.e. `backend/.venv/bin/pytest -q`) |
+| Backend | `scripts/check_backend.sh` from the repository root; `uv run --locked pytest -q` in `backend/`. Ruff and Pyrefly versions come only from `backend/uv.lock`; see Toolchain in [backend/AGENTS.md](backend/AGENTS.md#toolchain) |
 | Frontend | In `frontend/`: `pnpm typecheck`, `pnpm lint`, `pnpm lint:ox`, `pnpm test`, `pnpm build` |
 | API contract | In `frontend/`: `pnpm gen:api`, commit the generated contract, then `pnpm check:api` |
 | Browser | In `frontend/`: `pnpm test:e2e` |
@@ -62,7 +62,7 @@ Enforcement: `frontend/packages/web/src/shared/i18n/glossary.json` (the glossary
 - `scripts/test.sh fast` — unit tests plus `@smoke` browser regressions; runs as the pre-commit hook (about 1–1.5 minutes).
 - `scripts/test.sh integration [BASE]` — backend HTTP/WebSocket and browser specs selected by changed paths; runs as the pre-push hook; the selection rules are in the script's `RULES`.
 - `scripts/test.sh full` — everything; CI or on demand.
-- `prek install` installs both the pre-commit and the pre-push hooks.
+- `prek install` installs both the pre-commit and the pre-push hooks. The backend hooks and test tiers run through `uv run --locked`, so they need `uv` on `PATH` but not an existing `backend/.venv`.
 
 ### Anti-slop lint rules
 
