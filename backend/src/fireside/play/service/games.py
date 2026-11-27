@@ -20,15 +20,15 @@ from fireside_kernel.ids import (
     new_seat_id,
 )
 
-from fireside.play.repo import (
-    GameEventRepository,
-    GameRepository,
-    GameStateRepository,
-    KnowledgeRepository,
-    SeatAgentSessionRepository,
-    SeatRepository,
+from fireside.store.repos.games import (
+    SqlGameEventRepository,
+    SqlGameRepository,
+    SqlGameStateRepository,
+    SqlKnowledgeRepository,
+    SqlSeatAgentSessionRepository,
+    SqlSeatRepository,
 )
-from fireside.world.repo import RuleSnapshotRepository
+from fireside.store.repos.rules import SqlRuleRepository
 from fireside_models.module import ModuleVersion
 from fireside_models.play import (
     EventKind,
@@ -62,14 +62,14 @@ def gm_seat(seats: Sequence[Seat]) -> Seat:
 
 class GameService(BaseService):
     clock: Clock
-    games: GameRepository
-    seats: SeatRepository
-    game_events: GameEventRepository
-    game_knowledge: KnowledgeRepository
-    game_state: GameStateRepository
+    games: SqlGameRepository
+    seats: SqlSeatRepository
+    game_events: SqlGameEventRepository
+    game_knowledge: SqlKnowledgeRepository
+    game_state: SqlGameStateRepository
     module_service: ModuleService
-    rule_snapshots: RuleSnapshotRepository
-    seat_agent_sessions: SeatAgentSessionRepository
+    rule_snapshots: SqlRuleRepository
+    seat_agent_sessions: SqlSeatAgentSessionRepository
 
     async def open(
         self,

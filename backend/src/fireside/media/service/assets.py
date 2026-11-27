@@ -19,8 +19,8 @@ from fireside_kernel.paging import Page
 from fireside.media.config import MediaConfig
 from fireside.media.policy import IMAGE_MIMES, MediaPolicy, check_role_for_kind, default_role, kind_of_mime
 from fireside.media.probes import AudioProbe, ImageProbe
-from fireside.media.repo import MediaAssetRepository
-from fireside.world.repo import WorldRepository
+from fireside.store.repos.media import SqlMediaAssetRepository
+from fireside.store.repos.world import SqlWorldRepository
 from fireside_models.media import (
     MUTABLE_FIELDS,
     ContentHandle,
@@ -110,8 +110,8 @@ class MediaAssetService(BaseService):
 
     clock: Clock
     collector: EventCollector
-    media_assets: MediaAssetRepository
-    worlds: WorldRepository
+    media_assets: SqlMediaAssetRepository
+    worlds: SqlWorldRepository
     blobs: BlobStore
     image_probe: ImageProbe
     audio_probe: AudioProbe

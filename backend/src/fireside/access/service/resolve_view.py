@@ -13,8 +13,8 @@ from fireside_kernel.ids import GameId, new_principal_id
 from fireside_kernel.repositories import TransactionScope
 
 from fireside.access.errors import AuthRequired
-from fireside.access.repo import PrincipalRepository, SessionRepository
 from fireside.access.tokens import constant_time_eq, hash_token, parse_bearer
+from fireside.store.repos.access import SqlPrincipalRepository, SqlSessionRepository
 from fireside_models.access import Authenticated, Principal
 from fireside_models.play import Seat
 
@@ -26,8 +26,8 @@ logger = logging.getLogger(__name__)
 
 class ViewResolverService(BaseService):
     clock: Clock
-    principals: PrincipalRepository
-    sessions: SessionRepository
+    principals: SqlPrincipalRepository
+    sessions: SqlSessionRepository
     game_service: GameService
     transaction: TransactionScope
 

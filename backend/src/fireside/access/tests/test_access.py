@@ -16,7 +16,7 @@ from fireside_kernel.ids import GameId, SeatId
 from fireside.play.service.games import GameService
 from fireside.play.service.table import TableService
 from fireside_models.play import Occupant
-from fireside.store.testing import Env, Seeded, make_env, seed
+from tests.support.env import Env, Seeded, make_env, seed
 from fireside.access.config import AccessConfig
 from fireside.access.service.invites import InviteService
 from fireside.access.service.resolve_view import ViewResolverService

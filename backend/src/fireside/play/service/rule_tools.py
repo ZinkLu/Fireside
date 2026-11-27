@@ -6,18 +6,20 @@ from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound, ValidationError
 from fireside_kernel.ids import EntityId, GameId
 
-from fireside.play.repo import GameRepository
-from fireside.world.repo import ModuleVersionRepository, RuleSnapshotRepository, WorldRepository
+from fireside.store.repos.games import SqlGameRepository
+from fireside.store.repos.modules import SqlModuleVersionRepository
+from fireside.store.repos.rules import SqlRuleRepository
+from fireside.store.repos.world import SqlWorldRepository
 from fireside_models.module import ModuleContent
 from fireside_models.rule import RuleSnapshot
 from fireside_models.world import Entity, LibraryEntry
 
 
 class RuleToolService(BaseService):
-    games: GameRepository
-    module_versions: ModuleVersionRepository
-    worlds: WorldRepository
-    rule_snapshots: RuleSnapshotRepository
+    games: SqlGameRepository
+    module_versions: SqlModuleVersionRepository
+    worlds: SqlWorldRepository
+    rule_snapshots: SqlRuleRepository
 
     async def snapshot(self, game_id: GameId) -> RuleSnapshot:
         game = await self.games.get(game_id)

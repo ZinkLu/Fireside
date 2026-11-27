@@ -13,8 +13,10 @@ from fireside_kernel.errors import NotFound, ValidationError
 from fireside_kernel.ids import WorldId, new_world_id
 from fireside_kernel.text import normalize_name
 
+from fireside.store.repos.media import SqlMediaAssetRepository
+from fireside.store.repos.rules import SqlRuleRepository
+from fireside.store.repos.world import SqlEntityRepository, SqlWorldRepository
 from fireside.world.copy import WorldCopy, copy_world_content, remap_file_tree
-from fireside.world.repo import ContainerMediaReferences, EntityRepository, RuleSnapshotRepository, WorldRepository
 from fireside.world.service.references import build_link_catalog
 from fireside_models.rule import check_rule_id
 from fireside_models.world import Entity, Origin, TreeNode, World, WorldEdition, WorldKind, WorldSnapshot, WorldSource
@@ -26,12 +28,12 @@ logger = logging.getLogger(__name__)
 
 
 class WorldService(BaseService):
-    rule_snapshots: RuleSnapshotRepository
+    rule_snapshots: SqlRuleRepository
     bodies: WorldBodyService
-    media_references: ContainerMediaReferences
+    media_references: SqlMediaAssetRepository
     clock: Clock
-    entities: EntityRepository
-    worlds: WorldRepository
+    entities: SqlEntityRepository
+    worlds: SqlWorldRepository
 
     async def get_world(self, world_id: WorldId) -> World:
         world = await self.worlds.get(world_id)

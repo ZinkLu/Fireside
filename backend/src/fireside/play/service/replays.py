@@ -14,15 +14,15 @@ from fireside_kernel.clock import Clock
 from fireside_kernel.errors import NotFound, ValidationError
 from fireside_kernel.ids import GameId, SeatId
 
-from fireside.agents.repo import AgentTraceRepository
-from fireside.play.repo import (
-    GameEventRepository,
-    GameRepository,
-    GameStateRepository,
-    KnowledgeRepository,
-    SeatRepository,
+from fireside.store.repos.agents import SqlAgentTraceRepository
+from fireside.store.repos.games import (
+    SqlGameEventRepository,
+    SqlGameRepository,
+    SqlGameStateRepository,
+    SqlKnowledgeRepository,
+    SqlSeatRepository,
 )
-from fireside.world.repo import RuleSnapshotRepository
+from fireside.store.repos.rules import SqlRuleRepository
 from fireside_models.agents import AgentTrace
 from fireside_models.play import GameEvent, ReplayView, Seat
 
@@ -90,13 +90,13 @@ class ReplayService(BaseService):
     """Local owner entry point for exporting recorded play."""
 
     clock: Clock
-    games: GameRepository
-    seats: SeatRepository
-    game_events: GameEventRepository
-    game_state: GameStateRepository
-    game_knowledge: KnowledgeRepository
-    rule_snapshots: RuleSnapshotRepository
-    agent_traces: AgentTraceRepository
+    games: SqlGameRepository
+    seats: SqlSeatRepository
+    game_events: SqlGameEventRepository
+    game_state: SqlGameStateRepository
+    game_knowledge: SqlKnowledgeRepository
+    rule_snapshots: SqlRuleRepository
+    agent_traces: SqlAgentTraceRepository
     module_service: ModuleService
 
     async def export(

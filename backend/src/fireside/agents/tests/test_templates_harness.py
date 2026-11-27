@@ -13,7 +13,7 @@ from fireside.agents.tool_host import ToolHost
 from fireside.agents.tools import TurnDeps, define_tool
 from fireside_kernel.errors import DomainError
 from fireside_models.llm import CallContext
-from fireside.store.testing import make_env
+from tests.support.env import make_env
 from pydantic_ai import Agent
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel

@@ -13,7 +13,7 @@ from fireside.llm.config import LlmConfig
 from fireside.llm.gateway import build_gateway
 from fireside.store.orm.session import close_current_session
 from fireside.store.orm.transaction import transaction_scope
-from fireside.store.testing import make_env
+from tests.support.env import make_env
 from pydantic import BaseModel
 from pydantic_ai import Agent, capture_run_messages
 from pydantic_ai.messages import ModelResponse, RetryFeedbackPart, is_retry

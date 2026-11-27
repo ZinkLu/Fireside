@@ -17,14 +17,14 @@ from pydantic import JsonValue, TypeAdapter
 
 from fireside.play.calculator import run_calculation
 from fireside.play.dice import Dice, parse_formula, roll_check
-from fireside.play.repo import (
-    GameEventRepository,
-    GameRepository,
-    GameStateRepository,
-    KnowledgeRepository,
-    SeatRepository,
-)
 from fireside.play.service.games import gm_seat
+from fireside.store.repos.games import (
+    SqlGameEventRepository,
+    SqlGameRepository,
+    SqlGameStateRepository,
+    SqlKnowledgeRepository,
+    SqlSeatRepository,
+)
 from fireside_models.play import (
     CalcResult,
     EventDetail,
@@ -65,11 +65,11 @@ def _text(value: str, limit: int = 32000) -> str:
 class TableService(BaseService):
     clock: Clock
     collector: EventCollector
-    games: GameRepository
-    seats: SeatRepository
-    game_events: GameEventRepository
-    game_knowledge: KnowledgeRepository
-    game_state: GameStateRepository
+    games: SqlGameRepository
+    seats: SqlSeatRepository
+    game_events: SqlGameEventRepository
+    game_knowledge: SqlKnowledgeRepository
+    game_state: SqlGameStateRepository
     dice: Dice
     game_service: GameService
 

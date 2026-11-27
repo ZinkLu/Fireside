@@ -20,7 +20,7 @@ from fireside.media.probes import AudioProbe, ImageProbe
 from fireside.store.files.blobs import LocalFsBlobStore
 from fireside.store.files.probes import PillowImageProbe, SimpleAudioProbe
 from fireside.store.orm.transaction import transaction_scope
-from fireside.store.testing import make_env, seed
+from tests.support.env import make_env, seed
 from fireside.world.service.entities import EntityService
 
 

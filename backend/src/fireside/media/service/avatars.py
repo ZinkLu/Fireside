@@ -10,7 +10,7 @@ from fireside_ioc import BaseService
 from fireside_kernel.blobs import BlobRef, BlobStore
 from fireside_kernel.ids import MediaAssetId
 
-from fireside.media.repo import MediaAssetRepository
+from fireside.store.repos.media import SqlMediaAssetRepository
 from fireside_models.media import AvatarFile
 
 if TYPE_CHECKING:
@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 class MediaAvatarFiles(BaseService):
-    media_assets: MediaAssetRepository
+    media_assets: SqlMediaAssetRepository
     blobs: BlobStore
     media_asset_service: MediaAssetService
 

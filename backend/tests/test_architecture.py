@@ -16,13 +16,13 @@ LAYERS = [
     {"fireside"},
     {"fireside.cli"},
     {"fireside.server"},
-    {"fireside.store"},
     {"fireside.access"},
     {"fireside.authoring", "fireside.play"},
     {"fireside.module", "fireside.media"},
     {"fireside.rule"},
     {"fireside.world", "fireside.agents", "fireside.samples"},
     {"fireside.llm"},
+    {"fireside.store"},
     {"fireside_models"},
     {"fireside_docs"},
     {"fireside_kernel"},
@@ -50,9 +50,10 @@ IO_FORBIDDEN = {
     "openai",
     "fastapi",
     "PIL",
-    "fireside.store",
     "fireside.server",
 }
+#: Business modules use the store only through its repositories; sessions, engines and files stay behind them.
+STORE_PUBLIC = {"fireside.store.repos", "fireside.store.repositories"}
 #: Pure derivations that define persisted identifiers, fingerprints and schemas; they ship with the shared models.
 MODEL_FUNCTIONS = {
     "base_world_schema",
@@ -154,8 +155,22 @@ def test_layers_are_one_way():
 
 
 def test_domain_packages_do_no_io():
-    bad = [f"{_rel(f)}: {module}" for f, module in _imports(_files(*DOMAIN)) if _matches(module, IO_FORBIDDEN)]
+    bad = [
+        f"{_rel(f)}: {module}"
+        for f, module in _imports(_files(*DOMAIN))
+        if _matches(module, IO_FORBIDDEN)
+        or (_matches(module, {"fireside.store"}) and not _matches(module, STORE_PUBLIC))
+    ]
     assert not bad, "\n".join(bad)
+
+
+def test_store_imports_no_business_modules():
+    bad = [
+        f"{_rel(f)}: {module}"
+        for f, module in _imports(_files("fireside.store"))
+        if _matches(module, {"fireside"}) and not _matches(module, {"fireside.store"})
+    ]
+    assert not bad, "The store persists shared models only:\n" + "\n".join(bad)
 
 
 def test_loro_confined_to_docs():

@@ -19,13 +19,13 @@ from fireside_kernel.events import DomainEvent, InProcessEventBus
 
 from fireside.llm.gateway import Gateway, build_gateway
 from fireside.llm.secrets import SecretsStore
+from fireside.server import bindings
 from fireside.server.authoring_replies import ReplyRegistry
 from fireside.server.broadcaster import Broadcaster
 from fireside.server.config import FiresideConfig
 from fireside.server.frame_mapping import FrameMapper
 from fireside.server.game_worker import GameDrafts, GameWorker
 from fireside.server.tasks import TaskRunner
-from fireside.store import bindings
 from fireside.store.database import Database
 from fireside.store.files.blobs import LocalFsBlobStore
 from fireside.store.files.probes import PillowImageProbe, SimpleAudioProbe

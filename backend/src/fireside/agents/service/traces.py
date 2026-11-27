@@ -12,14 +12,14 @@ from fireside_kernel.errors import NotFound
 from fireside_kernel.ids import AgentTraceId, GameId, SeatId
 from fireside_kernel.repositories import TransactionScope
 
-from fireside.agents.repo import AgentTraceRepository
+from fireside.store.repos.agents import SqlAgentTraceRepository
 from fireside_models.agents import AgentTrace
 
 logger = logging.getLogger(__name__)
 
 
 class AgentTraceService(BaseService):
-    agent_traces: AgentTraceRepository
+    agent_traces: SqlAgentTraceRepository
     clock: Clock
 
     async def list_traces(
@@ -42,7 +42,7 @@ class AgentTraceService(BaseService):
 class RepoTraceSink(BaseService):
     "Record each trace in a short transaction after the model call."
 
-    agent_traces: AgentTraceRepository
+    agent_traces: SqlAgentTraceRepository
     transaction: TransactionScope
 
     async def record(self, trace: AgentTrace) -> None:

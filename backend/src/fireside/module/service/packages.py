@@ -18,6 +18,8 @@ from fireside_kernel.upload_limits import MODULE_PACKAGE_BYTES
 from pydantic import TypeAdapter
 
 from fireside.module.avatars import AvatarFiles
+from fireside.store.repos.rules import SqlRuleRepository
+from fireside.store.repos.world import SqlWorldRepository
 from fireside.world.markdown.entry import file_text
 from fireside.world.markdown.module import (
     MODULE_FILE,
@@ -26,7 +28,6 @@ from fireside.world.markdown.module import (
     module_sources,
     parse_module_sources,
 )
-from fireside.world.repo import RuleSnapshotRepository, WorldRepository
 from fireside.world.service.worlds import validate_tree
 from fireside_models.ids import stable_id
 from fireside_models.media import AvatarFile
@@ -200,9 +201,9 @@ def _world_dependencies(
 class ModulePackageService(BaseService):
     module_service: ModuleService
     avatars: AvatarFiles
-    worlds: WorldRepository
+    worlds: SqlWorldRepository
     rule_service: RuleService
-    rule_snapshots: RuleSnapshotRepository
+    rule_snapshots: SqlRuleRepository
 
     async def export(self, version_id: ModuleVersionId) -> tuple[str, bytes]:
         version = await self.module_service.version(version_id)

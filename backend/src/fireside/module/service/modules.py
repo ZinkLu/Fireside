@@ -19,15 +19,11 @@ from fireside_kernel.ids import (
 )
 
 from fireside.module.content import content_fingerprint, module_missing
+from fireside.store.repos.media import SqlMediaAssetRepository
+from fireside.store.repos.modules import SqlModuleRepository, SqlModuleVersionRepository
+from fireside.store.repos.rules import SqlRuleRepository
+from fireside.store.repos.world import SqlEntityRepository, SqlWorldRepository
 from fireside.world.copy import copy_world_content, remap_cast, remap_file_tree
-from fireside.world.repo import (
-    ContainerMediaReferences,
-    EntityRepository,
-    ModuleRepository,
-    ModuleVersionRepository,
-    RuleSnapshotRepository,
-    WorldRepository,
-)
 from fireside_models.module import (
     Module,
     ModuleCast,
@@ -60,13 +56,13 @@ def _validate_seats(cast: tuple[ModuleCast, ...] | None, entities: tuple[Entity,
 
 class ModuleService(BaseService):
     clock: Clock
-    worlds: WorldRepository
-    entities: EntityRepository
-    modules: ModuleRepository
-    module_versions: ModuleVersionRepository
+    worlds: SqlWorldRepository
+    entities: SqlEntityRepository
+    modules: SqlModuleRepository
+    module_versions: SqlModuleVersionRepository
     world_service: WorldService
-    rule_snapshots: RuleSnapshotRepository
-    media_references: ContainerMediaReferences
+    rule_snapshots: SqlRuleRepository
+    media_references: SqlMediaAssetRepository
 
     async def _module(self, module_id: ModuleId) -> Module:
         module = await self.modules.get(module_id)

@@ -26,7 +26,7 @@ from fireside_kernel.ids import new_authoring_proposal_id
 from fireside_models.llm import Message
 from fireside.store.orm.transaction import transaction_scope
 from fireside.store.orm.session import close_current_session
-from fireside.store.testing import make_env, seed
+from tests.support.env import make_env, seed
 
 
 class RecordingLoop:

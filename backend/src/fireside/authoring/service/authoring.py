@@ -33,7 +33,6 @@ from fireside.agents.host import AgentHost
 from fireside.agents.instance import AgentInstance
 from fireside.agents.tools import ToolOutputBudget
 from fireside.authoring.config import AuthoringConfig
-from fireside.authoring.repo import AuthoringMessageRepository, AuthoringProposalRepository, AuthoringSessionRepository
 from fireside.authoring.service.context import progressive_context, static_context
 from fireside.authoring.service.merge import PlannedOperation, plan_merge, reconcile_file_tree, replay_tree_ops
 from fireside.authoring.service.prompts import ENTRY_PROMPT, FRAMEWORK_PROMPT, system_prompt
@@ -43,7 +42,14 @@ from fireside.authoring.status import StatusCallback, emit_status, tool_status_a
 from fireside.authoring.validation import validate_operations
 from fireside.authoring.web_search import WebSearch
 from fireside.authoring.workspace import ReadLedger, WorkspaceView
-from fireside.world.repo import DocumentBodyRepository, EntityRepository, ModuleRepository
+from fireside.store.repos.authoring import (
+    SqlAuthoringMessageRepository,
+    SqlAuthoringProposalRepository,
+    SqlAuthoringSessionRepository,
+)
+from fireside.store.repos.docs import SqlDocumentBodyRepository
+from fireside.store.repos.modules import SqlModuleRepository
+from fireside.store.repos.world import SqlEntityRepository
 from fireside.world.service.entities import entity_fingerprint
 from fireside.world.service.references import build_link_catalog
 from fireside_models.authoring import (
@@ -185,12 +191,12 @@ def _before(snapshot: Snapshot, op: DraftOperation) -> BeforeState | None:
 class AuthoringService(BaseService):
     """Generate and review document edits against a workspace snapshot."""
 
-    authoring_sessions: AuthoringSessionRepository
-    authoring_messages: AuthoringMessageRepository
-    authoring_proposals: AuthoringProposalRepository
-    document_bodies: DocumentBodyRepository
-    entities: EntityRepository
-    modules: ModuleRepository
+    authoring_sessions: SqlAuthoringSessionRepository
+    authoring_messages: SqlAuthoringMessageRepository
+    authoring_proposals: SqlAuthoringProposalRepository
+    document_bodies: SqlDocumentBodyRepository
+    entities: SqlEntityRepository
+    modules: SqlModuleRepository
     clock: Clock
     agent_host: AgentHost
     config: AuthoringConfig

@@ -12,8 +12,8 @@ from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, Vali
 from fireside_kernel.ids import GameId, InviteId, PrincipalId, SeatId, new_invite_id, new_principal_id
 
 from fireside.access.config import AccessConfig
-from fireside.access.repo import InviteRepository, PrincipalRepository, SessionRepository
 from fireside.access.tokens import constant_time_eq, hash_token, new_token
+from fireside.store.repos.access import SqlInviteRepository, SqlPrincipalRepository, SqlSessionRepository
 from fireside_models.access import ClaimedSession, Invite, Principal, Session
 from fireside_models.play import Occupant
 
@@ -29,9 +29,9 @@ class InviteService(BaseService):
 
     config: AccessConfig
     clock: Clock
-    invites: InviteRepository
-    principals: PrincipalRepository
-    sessions: SessionRepository
+    invites: SqlInviteRepository
+    principals: SqlPrincipalRepository
+    sessions: SqlSessionRepository
     game_service: GameService
     table_service: TableService
 

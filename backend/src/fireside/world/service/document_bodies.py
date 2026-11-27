@@ -29,7 +29,7 @@ from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed
 from fireside_kernel.events import EventCollector
 from fireside_kernel.ids import EntityId
 
-from fireside.world.repo import DocumentBodyRepository
+from fireside.store.repos.docs import SqlDocumentBodyRepository
 
 COMPACT_THRESHOLD = 64
 
@@ -42,7 +42,7 @@ class BodyEdit:
 
 
 class DocumentBodyService(BaseService):
-    document_bodies: DocumentBodyRepository
+    document_bodies: SqlDocumentBodyRepository
     events: EventCollector
 
     async def state(self, entity_id: EntityId) -> bytes:

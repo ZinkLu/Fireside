@@ -36,13 +36,13 @@ from fireside.llm.models.models_dev import ModelsDevStore
 from fireside.llm.models.tokens import estimate_tokens
 from fireside.llm.purposes import as_purpose
 from fireside.llm.quote import QuoteEstimator
-from fireside.llm.repo import LlmRepos
 from fireside.llm.retry import RetryPolicy, Sleep, default_sleep
 from fireside.llm.routing import Router, RoutingPolicy
 from fireside.llm.secrets import SecretsStore
 from fireside.llm.settings import ProviderSettingsService
 from fireside.llm.streaming import forward_output
 from fireside.llm.testing import TestProviderControl
+from fireside.store.repositories import SqlRepositories
 from fireside_models.llm import CallContext, Message, ModelSpec, Purpose, Quote, QuotePlan, Usage, UsageRecord
 
 logger = logging.getLogger(__name__)
@@ -152,7 +152,7 @@ class Gateway:
         self,
         config: LlmConfig,
         *,
-        repos: LlmRepos,
+        repos: SqlRepositories,
         transaction: TransactionScope,
         clock: Clock,
         secrets: SecretsStore,
@@ -305,7 +305,7 @@ class Gateway:
 def build_gateway(
     config: LlmConfig,
     *,
-    repos: LlmRepos,
+    repos: SqlRepositories,
     transaction: TransactionScope,
     clock: Clock,
     secrets: SecretsStore,

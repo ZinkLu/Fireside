@@ -12,17 +12,16 @@ def test_cross_resource_ids_are_static_errors(tmp_path):
     source.write_text("""
 from datetime import UTC, datetime
 from fireside_kernel.ids import AgentTraceId, EntityId, PrincipalId, SeatId, new_entity_id, new_game_id, new_invite_id, new_module_id, new_principal_id, new_seat_id, new_world_id
-from fireside.access.repo import InviteRepository
 from fireside.module.service import ModuleService
-from fireside.play.repo import GameEventRepository
 from fireside.play.service import GameService, TableService
 from fireside.server.routers.agents import AgentTraceSummaryDto
 from fireside.store.repos.access import SqlInviteRepository
+from fireside.store.repos.games import SqlGameEventRepository
 from fireside.world.service import WorldService
 from fireside_models.access import Invite
 from fireside_models.media import References
 
-async def correct(worlds: WorldService, modules: ModuleService, games: GameService, table: TableService, events: GameEventRepository, invite: Invite, trace: AgentTraceSummaryDto, invites: InviteRepository) -> None:
+async def correct(worlds: WorldService, modules: ModuleService, games: GameService, table: TableService, events: SqlGameEventRepository, invite: Invite, trace: AgentTraceSummaryDto, invites: SqlInviteRepository) -> None:
     await worlds.get_world(new_world_id())
     await modules.get(new_module_id())
     await games.game(new_game_id())
@@ -33,7 +32,7 @@ async def correct(worlds: WorldService, modules: ModuleService, games: GameServi
     trace_id: AgentTraceId = trace.id
     await invites.mark_claimed(new_invite_id(), new_principal_id(), datetime.now(UTC))
 
-async def incorrect(worlds: WorldService, modules: ModuleService, games: GameService, table: TableService, events: GameEventRepository, invites: InviteRepository, trace: AgentTraceSummaryDto) -> None:
+async def incorrect(worlds: WorldService, modules: ModuleService, games: GameService, table: TableService, events: SqlGameEventRepository, invites: SqlInviteRepository, trace: AgentTraceSummaryDto) -> None:
     await worlds.get_world(new_game_id())
     await modules.get(new_world_id())
     await games.game(new_seat_id())

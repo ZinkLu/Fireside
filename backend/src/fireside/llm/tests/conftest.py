@@ -11,7 +11,7 @@ from fireside.llm.gateway import build_gateway
 from fireside.llm.counters import llm_call_count
 from fireside.llm.testing import TestProviderControl
 from fireside.store.orm.transaction import transaction_scope
-from fireside.store.testing import Env, make_env
+from tests.support.env import Env, make_env
 
 
 @pytest.fixture(autouse=True)

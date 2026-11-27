@@ -6,7 +6,7 @@ from fireside_kernel.errors import ValidationError
 from fireside.play.service.replays import ReplayService
 from fireside.play.calculator import run_calculation
 from fireside.play.dice import parse_formula, roll_check
-from fireside.store.testing import SECRET
+from tests.support.env import SECRET
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 
 from collections import deque

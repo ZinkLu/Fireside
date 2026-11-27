@@ -16,7 +16,9 @@ from fireside_kernel.ids import EntityId, WorldId, new_entity_id
 from fireside_kernel.text import normalize_name
 from pydantic import JsonValue
 
-from fireside.world.repo import EntityRepository, ModuleRepository, RuleSnapshotRepository, WorldRepository
+from fireside.store.repos.modules import SqlModuleRepository
+from fireside.store.repos.rules import SqlRuleRepository
+from fireside.store.repos.world import SqlEntityRepository, SqlWorldRepository
 from fireside.world.service.references import WorldReferenceService, build_link_catalog, validate_names
 from fireside_models.rule import DocumentTypeSchema, RuleDocumentSchema, base_world_schema
 from fireside_models.world import Entity, TreeNode, document_paths
@@ -30,10 +32,10 @@ def entity_fingerprint(entity: Entity) -> str:
 
 
 class EntityService(BaseService):
-    worlds: WorldRepository
-    entities: EntityRepository
-    modules: ModuleRepository
-    rule_snapshots: RuleSnapshotRepository
+    worlds: SqlWorldRepository
+    entities: SqlEntityRepository
+    modules: SqlModuleRepository
+    rule_snapshots: SqlRuleRepository
     bodies: WorldBodyService
     references: WorldReferenceService
 

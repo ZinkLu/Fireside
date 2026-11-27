@@ -10,7 +10,7 @@ import pytest
 from fireside.store.orm.session import close_current_session, get_current_session
 from fireside.store.orm.transaction import transaction_scope
 from fireside.store.database import Database
-from fireside.store.testing import make_env
+from tests.support.env import make_env
 from sqlalchemy import text
 
 

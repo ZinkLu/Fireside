@@ -10,14 +10,14 @@ from pydantic import BaseModel
 from pydantic import ValidationError as ModelValidationError
 
 from fireside.access.config import PreferencesConfig
-from fireside.access.repo import WorkspaceSettingsRepository
+from fireside.store.repos.settings import SqlSettingsRepository
 
 if TYPE_CHECKING:
     from fireside.access.service.resolve_view import ViewResolverService
 
 
 class WorkspaceSettingsService(BaseService):
-    settings: WorkspaceSettingsRepository
+    settings: SqlSettingsRepository
     views: ViewResolverService
 
     async def save(self, key: str, setting: BaseModel) -> None:
