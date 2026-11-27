@@ -44,15 +44,16 @@ export function HomePage() {
               />
 
               {recent.length > 0 ? <RecentGamesMenu games={recent} onDelete={setDeleting} /> : null}
-              <div className="lobby-content">
-                {current ? (
+              {current ? (
+                <div className="lobby-current">
                   <CurrentGame
                     summary={current}
                     module={data.modules.find((m) => m.id === current.module_id)}
                     menu={<GameActionMenu game={current} onDelete={setDeleting} />}
                   />
-                ) : null}
-
+                </div>
+              ) : null}
+              <div className="lobby-content">
                 <ModelSetupCallout />
 
                 <section className={current ? "home-section" : "home-section home-section--lead"} aria-label="全部冒险">

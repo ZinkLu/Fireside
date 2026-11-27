@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 /** Keep the menu in its theme scope while the Popover top layer escapes clipping and modal boundaries. */
-export function useChoicePopover<T extends HTMLElement>(disabled = false) {
+export function useChoicePopover<T extends HTMLElement>(disabled = false, side: "bottom" | "right" = "bottom") {
   const containerRef = useRef<HTMLSpanElement>(null);
   const anchorRef = useRef<T>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -28,8 +28,22 @@ export function useChoicePopover<T extends HTMLElement>(disabled = false) {
 
     const margin = 8;
     const gap = 6;
-    panel.style.minWidth = `${String(Math.min(rect.width, viewportWidth - margin * 2))}px`;
+    panel.style.minWidth = side === "right" ? "0px" : `${String(Math.min(rect.width, viewportWidth - margin * 2))}px`;
     panel.style.maxWidth = `${String(Math.min(460, viewportWidth - margin * 2))}px`;
+
+    if (side === "right") {
+      panel.style.maxHeight = `${String(viewportHeight - margin * 2)}px`;
+      const size = panel.getBoundingClientRect();
+      const right = rect.right + gap;
+      const fitsRight = right + size.width <= viewportLeft + viewportWidth - margin;
+      const left = fitsRight ? right : rect.left - size.width - gap;
+      panel.style.left = `${String(Math.max(viewportLeft + margin, left))}px`;
+      panel.style.top = `${String(Math.max(viewportTop + margin, Math.min(rect.top, viewportTop + viewportHeight - size.height - margin)))}px`;
+      panel.dataset.placement = fitsRight ? "right" : "left";
+
+      return;
+    }
+
     const below = viewportTop + viewportHeight - rect.bottom - gap - margin;
     const above = rect.top - viewportTop - gap - margin;
     const desired = Math.min(panel.scrollHeight + 2, 320);
@@ -42,7 +56,7 @@ export function useChoicePopover<T extends HTMLElement>(disabled = false) {
     panel.style.left = `${String(left)}px`;
     panel.style.top = `${String(top)}px`;
     panel.dataset.placement = upwards ? "above" : "below";
-  }, []);
+  }, [side]);
 
   const close = useCallback(() => {
     const panel = popoverRef.current;

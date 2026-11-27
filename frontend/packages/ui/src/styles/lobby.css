@@ -241,6 +241,26 @@
   min-width: 0;
 }
 
+.fs-lobby-hero--compact.has-aside { grid-template-columns: minmax(0, 1fr); }
+.fs-lobby-hero--compact .fs-lobby-hero__main {
+  min-height: 0;
+  padding: var(--space-4);
+  gap: var(--space-3);
+}
+.fs-lobby-hero--compact .fs-lobby-hero__title {
+  font-size: 20px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.fs-lobby-hero--compact .fs-lobby-hero__aside {
+  padding: var(--space-4);
+  border-left: 0;
+  border-top: 1px solid var(--line);
+}
+.fs-lobby-hero--compact .fs-lobby-hero__excerpt p {
+  -webkit-line-clamp: 3;
+}
+
 /* Integrated hero aside blocks */
 .fs-hero-block {
   display: grid;
@@ -453,12 +473,23 @@
   padding: 0;
   border-radius: var(--radius-sm);
 }
-.fs-game-row--menu:is(:hover, :focus-within) { background: var(--bg-hover); }
-.fs-game-row--menu > a {
+.fs-game-row--menu > .fs-hover-card {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+.fs-game-row--menu > a,
+.fs-game-row--menu > .fs-hover-card > a {
   flex: 1;
   min-width: 0;
   padding: var(--space-2);
-  border-radius: inherit;
+  border-radius: var(--radius-sm);
+  text-decoration: none;
+}
+.fs-game-row--menu > a:is(:hover, :focus-visible),
+.fs-game-row--menu > .fs-hover-card > a:is(:hover, :focus-visible) {
+  background: var(--bg-hover);
+  text-decoration: none;
 }
 .fs-game-row--menu .fs-game-row__title { font: var(--type-label); }
 .fs-game-row--menu .fs-game-row__meta { font: var(--type-caption); }
@@ -725,6 +756,19 @@
   display: grid;
   gap: var(--space-3);
   min-width: 0;
+}
+
+.fs-panel-section--scroll {
+  height: 100%;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.fs-panel-section--scroll > .fs-panel-section__body {
+  min-height: 0;
+  align-content: start;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 .fs-action-row {

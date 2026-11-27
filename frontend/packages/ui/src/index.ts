@@ -89,6 +89,8 @@ export { Menu, type MenuProps, type MenuItem } from "./components/Menu";
 
 export { Disclosure } from "./components/Disclosure";
 
+export { HoverCard, type HoverCardProps } from "./components/HoverCard";
+
 export { FloatingPanel } from "./components/FloatingPanel";
 
 export { InteractionBoundary } from "./components/InteractionBoundary";
