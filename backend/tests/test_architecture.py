@@ -4,6 +4,7 @@ import ast
 import json
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -25,7 +26,7 @@ LAYERS = [
     {"fireside.llm"},
     {"fireside.store"},
     {"fireside_models"},
-    {"fireside_docs"},
+    {"fireside_docs", "fireside_websearch"},
     {"fireside_kernel"},
     {"fireside_ioc"},
 ]
@@ -59,6 +60,10 @@ STORE_PUBLIC = {"fireside.store.repos", "fireside.store.repositories"}
 HOST_LAUNCH = {"fireside.cli": {"fireside.server.app"}}
 #: The composition root and the hosts: they define no services and never write to repositories.
 HOSTS = ("fireside.bootstrap", "fireside.cli", "fireside.server")
+#: The only units that import httpx: the model provider clients in fireside.llm and the search provider clients.
+HTTP_CLIENTS = {"fireside.llm", "fireside_websearch"}
+#: The standalone web search client library, reusable outside Fireside.
+WEB_SEARCH_LIB = LIBS / "fireside-websearch"
 #: Pure derivations that define persisted identifiers, fingerprints and schemas; they ship with the shared models,
 #: as do the typed identifier constructors new_<kind>_id in fireside_models/ids.py.
 MODEL_FUNCTIONS = {
@@ -190,9 +195,28 @@ def test_only_gateways_talk_to_providers():
     for f, module in _imports([f for f in _source_files() if _unit(f) != "fireside.llm"]):
         if _matches(module, {"anthropic", "openai", "replicate", "elevenlabs", "stability_sdk"}):
             bad.append(f"{_rel(f)}: {module}")
-        if _matches(module, {"httpx"}) and _unit(f) != "fireside.bootstrap":
+        if _matches(module, {"httpx"}) and _unit(f) not in HTTP_CLIENTS:
             bad.append(f"{_rel(f)}: httpx")
     assert not bad, "\n".join(bad)
+
+
+def test_web_search_client_is_standalone():
+    """fireside_websearch installs and runs without Fireside: it imports only the standard library and the
+    third-party packages it declares, and declares no Fireside distribution. The authoring search adapter in
+    bootstrap keeps the business side and reaches the providers only through it (see the httpx rule above)."""
+    project = tomllib.loads((WEB_SEARCH_LIB / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    declared = {re.match(r"[A-Za-z0-9._-]+", dep).group(0).lower().replace("-", "_") for dep in project["dependencies"]}
+    bad = [
+        f"{_rel(WEB_SEARCH_LIB)}/pyproject.toml: depends on {dep}"
+        for dep in sorted(declared)
+        if dep.startswith("fireside")
+    ]
+    for f, module in _imports(_files("fireside_websearch")):
+        head = module.split(".")[0]
+        if head != "fireside_websearch" and head not in declared and head not in sys.stdlib_module_names:
+            bad.append(f"{_rel(f)}: imports {module}")
+    assert _files("fireside_websearch"), "No fireside_websearch sources found"
+    assert not bad, "The web search client must stay standalone:\n" + "\n".join(bad)
 
 
 def test_pydantic_ai_provider_modules_only_in_llm():

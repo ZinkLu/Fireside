@@ -8,13 +8,14 @@ Read the [root AGENTS.md](../AGENTS.md) first. This file describes how `backend/
 |---|---|
 | `src/fireside/<module>/` | A business module: rules, codecs, configuration, errors, seam protocols, offline responders, prompt resources, and its services in `service/` |
 | `src/fireside/store/` | Persistence: ORM entities, `Sql*Repository` classes, Alembic migrations (`schema/versions/`), blob files, backups and the process lock |
-| `src/fireside/bootstrap/` | The composition root: configuration (`config.py`), repository and service bindings (`bindings.py`), the application container (`container.py`), infrastructure adapters such as the web search client (`web_search.py`) and the workspace health checks (`doctor.py`) |
+| `src/fireside/bootstrap/` | The composition root: configuration (`config.py`), repository and service bindings (`bindings.py`), the application container (`container.py`), infrastructure adapters such as the authoring web search adapter (`web_search.py`) and the workspace health checks (`doctor.py`) |
 | `src/fireside/server/` | FastAPI and WebSocket hosting: routers, HTTP DTOs, the realtime protocol, guards and the server runtime (`container.py`) |
 | `src/fireside/cli/` | The `fireside` command line |
 | `src/fireside_models/` | Shared models: Pydantic data types, typed IDs, business events and whitelisted derivations |
 | `libs/fireside-ioc/` | Dependency injection (`BaseService`, the application container) |
 | `libs/fireside-kernel/` | Business-free mechanisms: errors, prefixed IDs, domain events, clock, configuration, request context, transaction and blob protocols, paging, and front-matter, money, network, redaction and text helpers |
 | `libs/fireside-docs/` | The document engine: Loro collaboration, the ProseMirror AST and the wiki link grammar |
+| `libs/fireside-websearch/` | Web search API clients for Brave Search and Wikipedia: bounded JSON requests, `SearchError` failures and plain-text results with safe links |
 | `tests/` | Integration tests, the architecture and contract gates, and shared test helpers in `tests/support/` |
 
 The business modules are `access`, `agents`, `authoring`, `llm`, `media`, `module`, `play`, `rule`, `samples` and `world`.
@@ -36,7 +37,7 @@ The import units are the package root `fireside`, each `fireside.<module>`, `fir
 9. `fireside.llm`
 10. `fireside.store`
 11. `fireside_models`
-12. `fireside_docs`
+12. `fireside_docs`, `fireside_websearch`
 13. `fireside_kernel`
 14. `fireside_ioc`
 
@@ -45,7 +46,7 @@ Further rules:
 - `fireside.cli` and `fireside.server` are peer hosts. Both obtain configuration, repositories and services from `fireside.bootstrap`; the only import between them is the CLI launching the HTTP server through `fireside.server.app` (`serve`, `demo` and `openapi export`).
 - Business code reaches storage only through the concrete repositories. Services depend on `Sql*Repository` classes from `fireside.store.repos.<area>` and on `fireside.store.repositories.SqlRepositories`; nothing else in `store` is public to business modules.
 - Only `store` imports SQLAlchemy, Alembic and aiosqlite, and `store` imports no business module: it depends only on `fireside_models` and the libraries.
-- The domain modules `world`, `rule`, `module`, `authoring`, `play`, `media`, `access` and `agents` (together with `fireside_models` and `fireside_docs`) import no IO library and not `fireside.server`. Model provider SDKs stay inside `llm`; agent loop SDKs stay inside `agents/loops/`.
+- The domain modules `world`, `rule`, `module`, `authoring`, `play`, `media`, `access` and `agents` (together with `fireside_models` and `fireside_docs`) import no IO library and not `fireside.server`. Model provider SDKs stay inside `llm`; agent loop SDKs stay inside `agents/loops/`. Only `llm` (model providers) and `fireside_websearch` (search providers) import `httpx`.
 - Model calls happen outside write transactions.
 - To break an import cycle, extract the shared part into a module of the business that owns it, or into `libs/` when it carries no Fireside business. Never import upwards, and never add a catch-all `common` or `utils` layer.
 - There are no layer-named directories: no `application/`, `domain/` or `protocol(s)/`.
@@ -89,6 +90,7 @@ Libraries under `libs/` carry no Fireside business:
 - They never import `fireside` or `fireside_models`.
 - They define no business ID types and no business events.
 - Loro stays inside `fireside_docs`.
+- `fireside_websearch` imports only the standard library and the third-party packages it declares, and declares no Fireside distribution, so it installs and runs on its own. The authoring search semantics (provider choice, credentials, availability, query rules, citations and error codes) stay in the adapter `fireside.bootstrap.web_search`.
 
 ## Tests
 

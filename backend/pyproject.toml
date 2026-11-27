@@ -7,6 +7,7 @@ dependencies = [
     "fireside-docs",
     "fireside-ioc",
     "fireside-kernel",
+    "fireside-websearch",
     "aiosqlite>=0.21.0",
     "alembic>=1.16.5",
     "anyio>=4.0.0",
@@ -33,6 +34,7 @@ fireside = "fireside.cli.main:app"
 fireside-docs = { workspace = true }
 fireside-ioc = { workspace = true }
 fireside-kernel = { workspace = true }
+fireside-websearch = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.8.17,<0.13.0"]

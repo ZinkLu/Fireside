@@ -53,6 +53,7 @@ RULES='
 ^backend/src/fireside/(play|access)/;tests/test_game_routes.py tests/test_realtime.py tests/test_access_routes.py tests/test_server_guards.py;e2e/play.spec.ts e2e/experience.spec.ts e2e/ui-batch2.spec.ts
 ^backend/src/fireside/(authoring|agents|llm)/;tests/test_authoring.py tests/test_authoring_defaults.py tests/test_authoring_merge.py tests/test_authoring_replies.py tests/test_authoring_search.py tests/test_model_catalog_api.py tests/test_settings.py;e2e/assistant.spec.ts
 ^backend/libs/fireside-docs/;tests/test_authoring.py tests/test_authoring_merge.py tests/test_worlds_routes.py;e2e/entry-editing.spec.ts e2e/assistant.spec.ts
+^backend/libs/fireside-websearch/;tests/test_authoring_search.py;
 ^backend/src/fireside/(store|world|rule|module|samples|media)/;tests/test_workspace_backup.py tests/test_world_overlays.py tests/test_original_sample.py tests/test_sample_folders.py tests/test_worlds_routes.py tests/test_modules_routes.py tests/test_rules_restart.py tests/test_doctor.py;e2e/authoring.spec.ts e2e/workspace-state.spec.ts e2e/workspace-layout.spec.ts e2e/gap-t.spec.ts
 ^scripts/dev\.sh$;tests/test_dev_script.py;
 ^frontend/(package\.json|pnpm-lock\.yaml|playwright\.config\.ts)$;;all

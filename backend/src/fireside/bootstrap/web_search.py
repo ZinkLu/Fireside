@@ -1,87 +1,34 @@
-"""External search adapters for the authoring assistant."""
+"""Author-requested web search: provider choice, credentials, availability, query rules and citations.
+
+The HTTP calls to the search providers belong to the business-free ``fireside_websearch`` clients.
+"""
 
 from __future__ import annotations
 
 import hashlib
 import logging
-from html.parser import HTMLParser
-from typing import override
-from urllib.parse import quote, urlsplit
 
-import httpx
 from fireside_kernel.errors import ErrorCode, PreconditionFailed, ProviderError, ValidationError
-from pydantic import BaseModel, Field
-from pydantic import ValidationError as SchemaError
+from fireside_websearch import BraveSearch, SearchError, SearchHit, Transport, WikipediaSearch
 
 from fireside.authoring.config import WebSearchConfig
 from fireside.llm.secrets import SecretsStore
 from fireside_models.authoring import Citation, SearchCapabilities
 
 logger = logging.getLogger(__name__)
-MAX_RESPONSE_BYTES = 1_000_000
+USER_AGENT = "Fireside/0.2 (world-authoring; user-requested-search)"
 
 
-class _BraveResult(BaseModel):
-    title: str
-    url: str
-    description: str | None = None
-
-
-class _BraveWeb(BaseModel):
-    results: list[_BraveResult] = Field(default_factory=list)
-
-
-class _BraveResponse(BaseModel):
-    web: _BraveWeb = Field(default_factory=_BraveWeb)
-
-
-class _WikiResult(BaseModel):
-    title: str
-    snippet: str = ""
-
-
-class _WikiQuery(BaseModel):
-    search: list[_WikiResult]
-
-
-class _WikiResponse(BaseModel):
-    query: _WikiQuery
-
-
-class _PlainText(HTMLParser):
-    parts: list[str]
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.parts = []
-
-    @override
-    def handle_data(self, data: str) -> None:
-        self.parts.append(data)
-
-
-def _plain(text: str) -> str:
-    parser = _PlainText()
-    parser.feed(text)
-    return " ".join("".join(parser.parts).split())
-
-
-def _citation(title: str, url: str, excerpt: str) -> Citation | None:
-    try:
-        parsed = urlsplit(url)
-    except ValueError:
-        return None
-    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
-        return None
-    body = _plain(excerpt)[:1200]
-    if not body:
+def _citation(hit: SearchHit) -> Citation | None:
+    excerpt = hit.snippet[:1200]
+    if not excerpt:
         return None
     return Citation(
         kind="web",
-        id="web_" + hashlib.sha256(url.encode()).hexdigest()[:20],
-        label=_plain(title)[:200],
-        url=url,
-        excerpt=body,
+        id="web_" + hashlib.sha256(hit.url.encode()).hexdigest()[:20],
+        label=hit.title[:200],
+        url=hit.url,
+        excerpt=excerpt,
     )
 
 
@@ -103,7 +50,7 @@ class HttpWebSearch:
         config: WebSearchConfig,
         secrets: SecretsStore,
         *,
-        transport: httpx.AsyncBaseTransport | None = None,
+        transport: Transport | None = None,
     ) -> None:
         self.config = config
         self.secrets = secrets
@@ -125,6 +72,18 @@ class HttpWebSearch:
             )
         return SearchCapabilities(provider=provider, available=True, label="Wikipedia search")
 
+    def _client(self) -> BraveSearch | WikipediaSearch:
+        if self.config.provider == "brave":
+            return BraveSearch(
+                self.secrets.get("brave") or "",
+                user_agent=USER_AGENT,
+                timeout_s=self.config.timeout_s,
+                transport=self.transport,
+            )
+        return WikipediaSearch(
+            self.config.language, user_agent=USER_AGENT, timeout_s=self.config.timeout_s, transport=self.transport
+        )
+
     async def search(self, query: str) -> tuple[Citation, ...]:
         query = query.strip()
         if not query or len(query) > 300:
@@ -132,66 +91,22 @@ class HttpWebSearch:
         cap = self.capabilities()
         if not cap.available:
             raise PreconditionFailed(ErrorCode.E_VALIDATION, cap.reason or "Web search is unavailable")
-        headers = {"Accept": "application/json", "User-Agent": "Fireside/0.2 (world-authoring; user-requested-search)"}
-        if self.config.provider == "brave":
-            url = "https://api.search.brave.com/res/v1/web/search"
-            headers["X-Subscription-Token"] = self.secrets.get("brave") or ""
-            params = {"q": query, "count": str(self.config.max_results)}
-        else:
-            url = f"https://{self.config.language}.wikipedia.org/w/api.php"
-            params = {
-                "action": "query",
-                "format": "json",
-                "list": "search",
-                "srsearch": query,
-                "srlimit": str(self.config.max_results),
-                "srprop": "snippet",
-            }
+        client = self._client()
         logger.info("authoring search provider=%s chars=%d", self.config.provider, len(query))
         try:
-            async with (
-                httpx.AsyncClient(
-                    timeout=self.config.timeout_s,
-                    transport=self.transport,
-                    follow_redirects=False,
-                ) as client,
-                client.stream("GET", url, params=params, headers=headers) as response,
-            ):
-                response.raise_for_status()
-                data = bytearray()
-                async for chunk in response.aiter_bytes():
-                    data.extend(chunk)
-                    if len(data) > MAX_RESPONSE_BYTES:
-                        raise ValueError("search response too large")
-            if self.config.provider == "brave":
-                result = _BraveResponse.model_validate_json(bytes(data))
-                candidates = [
-                    _citation(item.title, item.url, item.description or "")
-                    for item in result.web.results[: self.config.max_results]
-                ]
-            else:
-                wiki = _WikiResponse.model_validate_json(bytes(data))
-                candidates = [
-                    _citation(
-                        item.title,
-                        f"https://{self.config.language}.wikipedia.org/wiki/"
-                        + quote(item.title.replace(" ", "_"), safe=""),
-                        item.snippet,
-                    )
-                    for item in wiki.query.search[: self.config.max_results]
-                ]
-        except (httpx.HTTPError, SchemaError, ValueError) as exc:
-            logger.warning("authoring search failed provider=%s kind=%s", self.config.provider, type(exc).__name__)
+            hits = await client.search(query, count=self.config.max_results)
+        except SearchError as exc:  # Its message carries no URL, query or key.
+            logger.warning("authoring search failed provider=%s kind=%s detail=%s", self.config.provider, exc.kind, exc)
             raise ProviderError(
                 ErrorCode.E_PROVIDER_UNAVAILABLE,
                 "Web search failed. Retry or turn off web search.",
                 provider=self.config.provider,
                 reason="search_failed",
             ) from exc
-        citations = _unique(candidates)
+        citations = _unique([_citation(hit) for hit in hits])
         if not citations:
             raise PreconditionFailed(
                 ErrorCode.E_VALIDATION, "No sources found. Try a different query or disable web search."
             )
         logger.info("authoring search complete provider=%s results=%d", self.config.provider, len(citations))
-        return tuple(citations)
+        return citations
