@@ -1,7 +1,10 @@
 import type { GameSummary, ModuleCard as ApiModuleCard, Sample } from "@fireside/api-client";
 import { formatWhen } from "@fireside/domain";
-import { Banner, Button, Dialog, Disclosure, GameList, GameRow, Menu, ModuleCard, MotionReveal, Tag, ThemeScope, useMediaQuery } from "@fireside/ui";
+import { Banner, Button, Dialog, Disclosure, GameList, GameRow, HeroBlock, HeroCastItem, HeroCastList, HoverCard, LobbyHero, Menu, ModuleCard, MotionReveal, PanelSection, Tag, ThemeScope, useMediaQuery } from "@fireside/ui";
 import { Link } from "react-router";
+import { useGame } from "../entities/play";
+import { SeatAvatar } from "../features/table/CastList";
+import { seatColorOf } from "../features/table/seatColor";
 import { SampleAction } from "../features/installSample";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
@@ -14,6 +17,7 @@ import { useModuleTheme } from "../shared/moduleTheme";
 export function GameActionMenu({ game, onDelete }: { game: GameSummary; onDelete: (game: GameSummary) => void }) {
   return (
     <Menu
+      quiet
       label={`${game.title}的操作`}
       items={[
         {
@@ -56,25 +60,72 @@ export function GameDeleteDialog({ game, onClose }: { game: GameSummary; onClose
   );
 }
 
+/** A small, on-demand view of the same game and visible cast used by the lobby hero. */
+function GamePreview({ summary }: { summary: GameSummary }) {
+  const detail = useGame(summary.id);
+  const game = detail.data;
+  const cast = game?.seats.filter(seat => seat.scene_group && seat.role !== "gm") ?? [];
+  const { theme } = useModuleTheme([summary.id, summary.module_id]);
+
+  return (
+    <ThemeScope theme={theme}>
+      <LobbyHero
+        compact
+        live={summary.status === "active"}
+        status={summary.status === "ended" ? "已结束" : "进行中"}
+        meta={formatWhen(summary.updated_at)}
+        title={summary.title}
+        coverTitle={summary.title}
+        subtitle={game?.scene_title}
+        excerptSpeaker="本局进度"
+        excerpt={`${String(summary.events)} 条记录 · ${summary.gm_kind === "ai" ? "AI 主持" : "真人主持"}`}
+        aside={
+          <HeroBlock title="在场人物" meta={game ? cast.length : undefined}>
+            {detail.isPending ? <small role="status">正在读取人物…</small> : detail.isError ? <small>人物资料暂时无法读取。</small> : cast.length > 0 ? (
+              <HeroCastList>
+                {cast.map(seat => (
+                  <HeroCastItem
+                    key={seat.id}
+                    name={seat.name}
+                    avatar={<SeatAvatar seat={seat} color={seatColorOf(game?.seats ?? [], seat.id)} circle />}
+                  />
+                ))}
+              </HeroCastList>
+            ) : <small>这一幕还未有人物登场。</small>}
+          </HeroBlock>
+        }
+      />
+    </ThemeScope>
+  );
+}
+
 export function RecentGamesMenu({ games, onDelete }: { games: GameSummary[]; onDelete: (game: GameSummary) => void }) {
   const wide = useMediaQuery("(min-width: 901px)");
 
+  const list = (
+    <GameList className="lobby-recent__list">
+      {games.map(game => (
+        <GameRow
+          key={game.id}
+          status={game.status}
+          title={game.title}
+          meta={`${game.status === "ended" ? "回看" : "继续"} · ${formatWhen(game.updated_at)}`}
+          renderMenuLink={body => (
+            <HoverCard content={() => <GamePreview summary={game} />}>
+              {trigger => <Link {...trigger} to={`/play/${encodeURIComponent(game.id)}`}>{body}</Link>}
+            </HoverCard>
+          )}
+          menu={<GameActionMenu game={game} onDelete={onDelete} />}
+        />
+      ))}
+    </GameList>
+  );
+
   return (
-    <nav className="lobby-recent" aria-labelledby="lobby-recent-title">
-      <Disclosure label={<span id="lobby-recent-title">最近对局</span>} defaultOpen={wide}>
-        <GameList className="lobby-recent__list">
-          {games.map(game => (
-            <GameRow
-              key={game.id}
-              status={game.status}
-              title={game.title}
-              meta={`${game.status === "ended" ? "回看" : "继续"} · ${formatWhen(game.updated_at)}`}
-              renderMenuLink={body => <Link to={`/play/${encodeURIComponent(game.id)}`} title={game.title}>{body}</Link>}
-              menu={<GameActionMenu game={game} onDelete={onDelete} />}
-            />
-          ))}
-        </GameList>
-      </Disclosure>
+    <nav className="lobby-recent" aria-label="最近对局">
+      {wide
+        ? <PanelSection title="最近对局" scroll>{list}</PanelSection>
+        : <Disclosure label="最近对局">{list}</Disclosure>}
     </nav>
   );
 }

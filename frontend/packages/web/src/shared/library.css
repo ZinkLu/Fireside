@@ -1,5 +1,6 @@
 /* Shared page spacing for the lobby view. Core cards and grids live in @fireside/ui. */
 .lobby-page,
+.lobby-current,
 .lobby-content {
   min-width: 0;
 }
@@ -14,9 +15,16 @@
 }
 
 .lobby-recent__list {
-  max-height: min(50dvh, 28rem);
-  overflow-y: auto;
+  align-content: start;
   padding: var(--space-1);
+}
+
+@media (max-width: 900px) {
+  .lobby-recent__list {
+    max-height: min(50dvh, 18rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
 }
 
 @media (min-width: 901px) {
@@ -34,12 +42,23 @@
   }
 
   .lobby-page > .fs-page-head { grid-area: heading; }
+  .lobby-page:has(.lobby-current) {
+    grid-template-areas: ". heading ." "recent current ." ". content .";
+  }
+  .lobby-current { grid-area: current; }
   .lobby-content { grid-area: content; }
   .lobby-recent {
     grid-area: recent;
     justify-self: end;
     width: var(--menu-width);
+    height: min(50dvh, 18rem);
+    min-height: 0;
     margin: 0 var(--desk-gap) 0 0;
+  }
+  .lobby-page:has(.lobby-current) .lobby-recent {
+    contain: size;
+    align-self: stretch;
+    height: auto;
   }
 }
 
@@ -51,7 +70,7 @@
   margin-top: 0;
 }
 
-.lobby-content > .hearth-setup-hint:first-child {
+.lobby-page:not(:has(.lobby-current)) .lobby-content > .hearth-setup-hint:first-child {
   margin-top: 0;
 }
 

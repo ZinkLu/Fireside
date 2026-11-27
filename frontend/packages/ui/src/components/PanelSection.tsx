@@ -7,6 +7,8 @@ export interface PanelSectionProps {
   /** Optional action buttons aligned to the right of the header. */
   actions?: ReactNode;
   tone?: "default" | "private";
+  /** Fill the available height and scroll the body beneath its fixed header. */
+  scroll?: boolean;
   /** Accessible label for the `<section>` landmark. */
   "aria-label"?: string;
   className?: string;
@@ -19,6 +21,7 @@ export function PanelSection({
   meta,
   actions,
   tone = "default",
+  scroll = false,
   "aria-label": ariaLabel,
   className,
   children,
@@ -26,6 +29,7 @@ export function PanelSection({
   const classes = [
     "fs-panel-section",
     tone === "private" ? "fs-panel-section--private" : undefined,
+    scroll ? "fs-panel-section--scroll" : undefined,
     className,
   ].filter(Boolean).join(" ");
 

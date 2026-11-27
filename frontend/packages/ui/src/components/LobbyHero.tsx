@@ -108,6 +108,8 @@ export interface LobbyHeroProps {
   backdropSrc?: string | null;
   /** Optional integrated right-hand summary panel (cast strip, goals, pending roll). */
   aside?: ReactNode;
+  /** Small, stacked summary for a hover preview or narrow card. */
+  compact?: boolean;
   className?: string;
 }
 
@@ -125,11 +127,13 @@ export function LobbyHero({
   action,
   backdropSrc,
   aside,
+  compact = false,
   className,
 }: LobbyHeroProps) {
   const classes = [
     "fs-lobby-hero",
     aside ? "has-aside" : undefined,
+    compact ? "fs-lobby-hero--compact" : undefined,
     className,
   ].filter(Boolean).join(" ");
 

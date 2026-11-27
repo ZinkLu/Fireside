@@ -102,7 +102,7 @@ test("The lobby features the latest active game and puts all other games in its 
   expect((await request.post(`${API}/games/${current}/scene`, { data: { group: "main", title: "灯下" } })).ok()).toBe(true);
   expect((await request.post(`${API}/games/${ended}/end`)).ok()).toBe(true);
 
-  const hero = page.locator(".fs-lobby-hero");
+  const hero = page.locator(".lobby-current .fs-lobby-hero");
   const menu = page.getByRole("navigation", { name: "最近对局" });
   const entries = menu.getByRole("link");
   const adventures = page.getByRole("region", { name: "全部冒险" });
@@ -190,4 +190,97 @@ test("The recent menu appears only when the lobby has another game to open", asy
   await page.goto(`/play/new/${versionId}`);
   await page.getByRole("link", { name: "返回大厅" }).click();
   await expect(page).toHaveURL(/\/$/);
+});
+
+test("Recent games stay within the featured card and preview a game on demand", async ({ page, request }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const errors = watchErrors(page);
+  const versionId = await sampleVersion(request);
+  const lobby: { seats: { name: string; entity_id: string }[] } = await (await request.get(`${API}/module-versions/${versionId}/lobby`)).json();
+  const player = lobby.seats.find(seat => seat.name === "柳残阳")!;
+  const older: string[] = [];
+
+  for (let i = 1; i <= 5; i++) {
+    older.push(await createHumanGmGame(request, versionId, `往事${String(i)}`, player.entity_id));
+  }
+
+  const previewId = older[4];
+  expect((await request.post(`${API}/games/${previewId}/scene`, { data: { group: "main", title: "客栈门前" } })).ok()).toBe(true);
+  expect((await request.post(`${API}/games/${previewId}/end`)).ok()).toBe(true);
+  const current = await createHumanGmGame(request, versionId, "当前对局", player.entity_id);
+  const requested: string[] = [];
+  page.on("request", req => {
+    if (older.some(id => new URL(req.url()).pathname === `${API}/games/${id}`)) requested.push(req.url());
+  });
+
+  const hero = page.locator(".lobby-current .fs-lobby-hero");
+  const menu = page.getByRole("navigation", { name: "最近对局" });
+  const entries = menu.getByRole("link");
+
+  for (const width of [1440, 1024]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+    await expect(hero.getByRole("link", { name: "继续这一局" })).toHaveAttribute("href", `/play/${current}`);
+    await expect(entries).toHaveCount(5);
+    const heroBox = (await hero.boundingBox())!;
+    const menuBox = (await menu.boundingBox())!;
+    const headingBox = (await menu.getByRole("heading", { name: "最近对局" }).boundingBox())!;
+    expect(Math.abs(menuBox.y - heroBox.y)).toBeLessThan(1);
+    expect(Math.abs(headingBox.y - heroBox.y)).toBeLessThan(1);
+    expect(Math.abs(menuBox.y + menuBox.height - heroBox.y - heroBox.height)).toBeLessThan(1);
+
+    const body = menu.locator(".fs-panel-section__body");
+    expect(await body.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+  }
+
+  expect(requested).toEqual([]);
+  const target = entries.first();
+  await target.hover();
+  await expect(target).toHaveCSS("text-decoration-line", "none");
+  const preview = page.getByRole("tooltip");
+  await expect(preview).toBeVisible();
+  await expect(preview.getByRole("heading", { name: "往事5" })).toBeVisible();
+  await expect(preview).toContainText("客栈门前");
+  await expect(preview).toContainText("已结束");
+  await expect(preview).toContainText(/\d+ 条记录/);
+  await expect(preview.getByRole("img", { name: "柳残阳" })).toBeVisible();
+  expect(requested.length).toBeGreaterThan(0);
+  expect(requested.every(url => url.endsWith(`/games/${previewId}`))).toBe(true);
+  await preview.hover();
+  await page.keyboard.press("Escape");
+  await expect(preview).toBeHidden();
+
+  const more = menu.getByRole("button", { name: "往事5的操作" });
+  await more.hover();
+  await expect(more).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(more).toHaveCSS("box-shadow", "none");
+  await more.click();
+  await expect(page.getByRole("menuitem", { name: "删除这一局" })).toBeVisible();
+  await expect(preview).toBeHidden();
+  await page.keyboard.press("Escape");
+
+  await target.focus();
+  await expect(preview).toBeVisible();
+  await menu.locator(".fs-panel-section__body").evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await page.keyboard.press("Escape");
+  await expect(preview).toBeHidden();
+  await menu.locator(".fs-panel-section__body").evaluate(el => { el.scrollTop = 0; });
+  await entries.last().focus();
+  await expect(entries.last()).toBeInViewport();
+  await expect(page.getByRole("tooltip")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.goto("/");
+  await menu.locator("summary").click();
+  await target.hover();
+  await expect(preview.getByRole("img", { name: "柳残阳" })).toBeVisible();
+  expect((await preview.boundingBox())!.width).toBeLessThanOrEqual(360);
+  await page.keyboard.press("Escape");
+  await entries.last().focus();
+  await expect(entries.last()).toBeInViewport();
+  await expect(page.getByRole("tooltip")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`/play/${older[0]}$`));
+  expect(errors).toEqual([]);
 });

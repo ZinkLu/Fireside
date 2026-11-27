@@ -29,6 +29,7 @@ import {
   HeroCallout,
   HeroCastItem,
   HeroCastList,
+  HoverCard,
   Icon,
   LAUNCH_TRANSITION_TIMING,
   LaunchBar,
@@ -768,16 +769,37 @@ export function ComponentsView() {
                 <GameRow status="ended" title="雪夜残局" meta="已结束 · 3 个座位 · 真人主持 · 92 条记录" action={<Button size="sm">回看</Button>} />
               </GameList>
             </SurfaceTray>
-            <Disclosure label="最近对局" defaultOpen>
-              <GameList>
-                <GameRow
-                  title="春风亭后院"
-                  status="ended"
-                  meta="回看 · 昨天"
-                  renderMenuLink={body => <a href="#table-transcript">{body}</a>}
-                />
-              </GameList>
-            </Disclosure>
+            <div style={{ height: 220 }}>
+              <PanelSection title="最近对局" scroll>
+                <GameList>
+                  {["春风亭后院", "雪夜渡口", "古寺钟声", "山间茶棚", "雨中客栈"].map(title => (
+                    <GameRow
+                      key={title}
+                      title={title}
+                      status="ended"
+                      meta="回看 · 昨天"
+                      renderMenuLink={body => (
+                        <HoverCard content={() => (
+                          <LobbyHero
+                            compact
+                            status="已结束"
+                            title={title}
+                            coverTitle={title}
+                            subtitle="灯下"
+                            excerptSpeaker="本局进度"
+                            excerpt="38 条记录 · AI 主持"
+                            aside={<HeroBlock title="在场人物" meta={1}><HeroCastList><HeroCastItem name="柳残阳" avatar={<Avatar name="柳残阳" circle />} /></HeroCastList></HeroBlock>}
+                          />
+                        )}>
+                          {trigger => <a {...trigger} href="#table-transcript">{body}</a>}
+                        </HoverCard>
+                      )}
+                      menu={<Menu quiet label={`${title}的操作`} items={[{ key: "review", label: "回看", onSelect: () => { document.getElementById("table-transcript")?.scrollIntoView(); } }]} />}
+                    />
+                  ))}
+                </GameList>
+              </PanelSection>
+            </div>
             <ModuleGrid>
               <ThemeScope theme={MODULE_THEME_PRESETS[0]}>
                 <ModuleCard
