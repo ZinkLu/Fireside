@@ -7,6 +7,7 @@ import json
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, overload
 
+from fireside_dice import Dice
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, PreconditionFailed, ValidationError
@@ -14,7 +15,7 @@ from fireside_kernel.events import EventCollector
 from pydantic import JsonValue, TypeAdapter
 
 from fireside.play.calculator import run_calculation
-from fireside.play.dice import Dice, parse_formula, roll_check
+from fireside.play.dice import parse_formula, roll_check
 from fireside.play.service.games import gm_seat
 from fireside.store.repos.games import (
     SqlGameEventRepository,

@@ -7,9 +7,10 @@ library (#49). A change to any of them changes what GMs, players and AI seats se
 import secrets
 
 import pytest
+from fireside_dice import SystemDice
 from fireside_kernel.errors import ValidationError
 
-from fireside.play.dice import SystemDice, parse_formula, roll_check
+from fireside.play.dice import parse_formula, roll_check
 from fireside_models.play import RollOutcome
 
 FORMULA = "Supply a dice formula such as 2d6+3 or 2d20kh1."

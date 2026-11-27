@@ -156,6 +156,12 @@ def test_memory_limit_is_32_mib():
     assert re.fullmatch(r"MemoryError: memory limit exceeded: \d+ bytes > 33554432 bytes", error), error
 
 
+def test_recursion_limit_is_100_frames():
+    countdown = "def f(n):\n    return 0 if n == 0 else f(n - 1)\nf({})"
+    assert calc(countdown.format(99)).result == 0
+    assert calc(countdown.format(100)).error == "RecursionError: maximum recursion depth exceeded"
+
+
 def test_time_limit_is_three_seconds():
     error = calc("while True:\n    pass").error
     assert re.fullmatch(r"TimeoutError: feed time limit exceeded: [\d.]+s > 3s", error), error

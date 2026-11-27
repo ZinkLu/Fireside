@@ -10,10 +10,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
+from fireside_calc import MAX_CODE_CHARS
 from fireside_kernel.errors import ValidationError, VisibilityDenied
 from pydantic import BaseModel, Field, JsonValue
 
-from fireside.play.calculator import MAX_CALC_CODE_CHARS
 from fireside.play.service.games import gm_seat
 from fireside.play.service.table import user_key
 from fireside.samples.play import list_play_samples
@@ -872,7 +872,7 @@ class RuleTextOut(BaseModel):
 
 
 class CalculateIn(BaseModel):
-    code: str = Field(min_length=1, max_length=MAX_CALC_CODE_CHARS)
+    code: str = Field(min_length=1, max_length=MAX_CODE_CHARS)
     reason: str = Field(default="", max_length=200)
     secret: bool = True
     client_key: str = Field(min_length=1, max_length=64)
