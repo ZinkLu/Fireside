@@ -2931,17 +2931,70 @@
         ],
         "summary": "List Games",
         "operationId": "games_list",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 512
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "exclude_game_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Exclude Game Id"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/GameSummary"
-                  },
-                  "type": "array",
-                  "title": "Response Games List"
+                  "$ref": "#/components/schemas/GamePage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -7903,6 +7956,34 @@
         "type": "object",
         "title": "GameIn"
       },
+      "GamePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GameSummary"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "GamePage"
+      },
       "GameSummary": {
         "properties": {
           "id": {
@@ -8625,11 +8706,21 @@
             "title": "Modules"
           },
           "games": {
-            "items": {
-              "$ref": "#/components/schemas/GameSummary"
-            },
-            "type": "array",
-            "title": "Games"
+            "$ref": "#/components/schemas/GamePage"
+          },
+          "current_game": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GameSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "active_game_count": {
+            "type": "integer",
+            "title": "Active Game Count"
           },
           "samples": {
             "items": {
@@ -8643,6 +8734,8 @@
         "required": [
           "modules",
           "games",
+          "current_game",
+          "active_game_count",
           "samples"
         ],
         "title": "LibraryOut"

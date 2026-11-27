@@ -100,6 +100,8 @@ export type ModuleCard = Schemas["ModuleCardOut"];
 
 export type GameSummary = Schemas["GameSummary"];
 
+export type GamePage = Schemas["GamePage"];
+
 export type Sample = Schemas["SampleOut"];
 
 export type Lobby = Schemas["LobbyOut"];

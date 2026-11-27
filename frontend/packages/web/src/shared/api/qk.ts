@@ -30,6 +30,7 @@ export const qk = {
   settings: (section: "providers" | "model-defaults" | "model-catalog" | "preferences" | "policy") => ["settings", section] as const,
   doctor: () => ["doctor"] as const,
   playLibrary: () => ["playLibrary"] as const,
+  recentGames: (currentId?: string) => ["playLibrary", "recent", currentId ?? "all"] as const,
   lobby: (versionId: string) => ["lobby", versionId] as const,
   game: (id: string) => ["game", id] as const,
   gameEvents: (id: string, view?: string) => view ? ["gameEvents", id, view] as const : ["gameEvents", id] as const,

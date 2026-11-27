@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import Protocol
 
 from fireside_kernel.ids import GameEventId, GameId, KnowledgeId, ModuleId, PrincipalId, SeatId
+from fireside_kernel.paging import Page
 from fireside_kernel.repositories import Repositories
 from fireside_world.domain.rules import RuleSnapshotRepository
 
@@ -13,6 +14,7 @@ from fireside_play.domain.model import (
     EventKind,
     Game,
     GameEvent,
+    GameStatus,
     KnowledgeEntry,
     Seat,
     SeatAgentSession,
@@ -24,7 +26,15 @@ class GameRepository(Protocol):
     async def get(self, game_id: GameId) -> Game | None: ...
     async def add(self, game: Game) -> None: ...
     async def save(self, game: Game) -> None: ...
-    async def list(self) -> Sequence[Game]: ...
+    async def list(
+        self,
+        *,
+        cursor: str | None = None,
+        limit: int = 20,
+        exclude_game_id: GameId | None = None,
+        status: GameStatus | None = None,
+    ) -> Page[Game]: ...
+    async def count_active(self) -> int: ...
     async def delete(self, game_id: GameId) -> None: ...
     async def for_module(self, module_id: ModuleId) -> Sequence[Game]: ...
     async def by_client_key(self, client_key: str) -> Game | None: ...

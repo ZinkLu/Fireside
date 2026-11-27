@@ -1,8 +1,10 @@
-import type { GameSummary, ModuleCard as ApiModuleCard, Sample } from "@fireside/api-client";
+import type { GamePage, GameSummary, ModuleCard as ApiModuleCard, Sample } from "@fireside/api-client";
 import { formatWhen } from "@fireside/domain";
 import { Banner, Button, Dialog, Disclosure, GameList, GameRow, HeroBlock, HeroCastItem, HeroCastList, HoverCard, LobbyHero, Menu, ModuleCard, MotionReveal, PanelSection, Tag, ThemeScope, useMediaQuery } from "@fireside/ui";
+import { useEffect, useRef } from "react";
 import { Link } from "react-router";
-import { useGame } from "../entities/play";
+import { useGame, useRecentGames } from "../entities/play";
+import { mergeRecentGames } from "../entities/playGames";
 import { SeatAvatar } from "../features/table/CastList";
 import { seatColorOf } from "../features/table/seatColor";
 import { SampleAction } from "../features/installSample";
@@ -99,11 +101,29 @@ function GamePreview({ summary }: { summary: GameSummary }) {
   );
 }
 
-export function RecentGamesMenu({ games, onDelete }: { games: GameSummary[]; onDelete: (game: GameSummary) => void }) {
+export function RecentGamesMenu({ firstPage, updatedAt, currentId, onDelete }: {
+  firstPage: GamePage; updatedAt: number; currentId?: string; onDelete: (game: GameSummary) => void;
+}) {
   const wide = useMediaQuery("(min-width: 901px)");
+  const recent = useRecentGames(firstPage, updatedAt, currentId);
+  const games = mergeRecentGames(recent.data.pages);
+  const loadMore = useRef<HTMLLIElement>(null);
+  const { hasNextPage, isFetching, isError, fetchNextPage } = recent;
+
+  useEffect(() => {
+    if (!hasNextPage || isFetching || isError || !loadMore.current) return;
+
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) void fetchNextPage();
+    });
+
+    observer.observe(loadMore.current);
+
+    return () => { observer.disconnect(); };
+  }, [hasNextPage, isFetching, isError, fetchNextPage, wide]);
 
   const list = (
-    <GameList className="lobby-recent__list">
+    <GameList className={`lobby-recent__list${wide ? "" : " fs-scroll-reveal"}`}>
       {games.map(game => (
         <GameRow
           key={game.id}
@@ -118,6 +138,14 @@ export function RecentGamesMenu({ games, onDelete }: { games: GameSummary[]; onD
           menu={<GameActionMenu game={game} onDelete={onDelete} />}
         />
       ))}
+      {hasNextPage ? (
+        <li ref={loadMore} className="lobby-recent__more">
+          {isError ? <small role="alert">暂时无法读取更早的对局。</small> : null}
+          <Button variant="ghost" size="sm" loading={isFetching} onClick={() => { void fetchNextPage(); }}>
+            {isError ? "重试加载" : "更多对局"}
+          </Button>
+        </li>
+      ) : null}
     </GameList>
   );
 

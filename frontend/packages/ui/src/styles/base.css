@@ -27,6 +27,17 @@ h1[tabindex="-1"]:focus-visible, h2[tabindex="-1"]:focus-visible { outline: none
 input, textarea { caret-color: var(--accent-ink); }
 * { scrollbar-color: var(--line-strong) transparent; scrollbar-width: thin; }
 
+/* Reveal each scroll region without changing the space reserved for its scrollbar. */
+@media (hover: hover) and (forced-colors: none) {
+  .fs-scroll-reveal { scrollbar-color: transparent transparent; }
+  .fs-scroll-reveal:is(:hover, :focus-visible, :has(:focus-visible)) {
+    scrollbar-color: var(--line-strong) transparent;
+  }
+  .fs-scroll-reveal:has(.fs-scroll-reveal:hover) {
+    scrollbar-color: transparent transparent;
+  }
+}
+
 /* Headings use bold type and proportional punctuation spacing. */
 h1, h2, h3, h4, p { margin-top: 0; }
 h1, h2, h3 { color: var(--text); text-wrap: balance; overflow-wrap: anywhere; font-feature-settings: "palt"; }

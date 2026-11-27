@@ -48,7 +48,7 @@ export function AppShell() {
   }, []);
 
   if (guest) return <Navigate replace to={`/play/${guest.gameId}`} />;
-  const workspaceClass = `workspace-content${pathname === "/" ? " hearth-workspace" : ""}${editor ? " studio-workspace-host" : ""}${viewportFit ? " viewport-fit-host" : ""}`;
+  const workspaceClass = `workspace-content${pathname === "/" ? " hearth-workspace fs-scroll-reveal" : ""}${editor ? " studio-workspace-host" : ""}${viewportFit ? " viewport-fit-host" : ""}`;
 
   return <><AuthoringProvider enabled={editor}><div className="fs-app app-shell hearth-shell">
     <a className="skip-link" href="#workspace">跳到内容</a>

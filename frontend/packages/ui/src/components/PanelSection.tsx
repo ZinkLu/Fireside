@@ -44,7 +44,7 @@ export function PanelSection({
           {actions ? <div className="fs-panel-section__actions">{actions}</div> : null}
         </header>
       ) : null}
-      <div className="fs-panel-section__body">{children}</div>
+      <div className={`fs-panel-section__body${scroll ? " fs-scroll-reveal" : ""}`}>{children}</div>
     </section>
   );
 }

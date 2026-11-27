@@ -33,6 +33,7 @@ from fireside_play.domain.ports import (
 )
 from fireside_play.domain.views import (
     EventPage,
+    GamePage,
     GameSummary,
     GameView,
     GmDesk,
@@ -172,24 +173,36 @@ class GameService(BaseService):
     async def version(self, game: Game) -> ModuleVersion:
         return await self.module_service.version(game.module_version_id)
 
-    async def list(self) -> tuple[GameSummary, ...]:
-        out: list[GameSummary] = []
-        for game in await self.games.list():
-            seats = await self.seats.for_game(game.id)
-            out.append(
-                GameSummary(
-                    id=game.id,
-                    module_id=game.module_id,
-                    title=game.title,
-                    status=game.status,
-                    seats=len(seats),
-                    events=await self.game_events.last_seq(game.id),
-                    gm_kind=gm_seat(seats).occupant.kind,
-                    created_at=game.created_at,
-                    updated_at=game.updated_at,
-                )
-            )
-        return tuple(out)
+    async def _summary(self, game: Game) -> GameSummary:
+        seats = await self.seats.for_game(game.id)
+        return GameSummary(
+            id=game.id,
+            module_id=game.module_id,
+            title=game.title,
+            status=game.status,
+            seats=len(seats),
+            events=await self.game_events.last_seq(game.id),
+            gm_kind=gm_seat(seats).occupant.kind,
+            created_at=game.created_at,
+            updated_at=game.updated_at,
+        )
+
+    async def list(
+        self,
+        *,
+        cursor: str | None = None,
+        limit: int = 20,
+        exclude_game_id: GameId | None = None,
+    ) -> GamePage:
+        page = await self.games.list(cursor=cursor, limit=limit, exclude_game_id=exclude_game_id)
+        return GamePage(items=tuple([await self._summary(game) for game in page.items]), next_cursor=page.next_cursor)
+
+    async def current(self) -> GameSummary | None:
+        page = await self.games.list(status="active", limit=1)
+        return await self._summary(page.items[0]) if page.items else None
+
+    async def active_count(self) -> int:
+        return await self.games.count_active()
 
     async def delete(self, game_id: GameId) -> None:
         await self.game(game_id)

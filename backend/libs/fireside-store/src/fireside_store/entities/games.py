@@ -49,6 +49,8 @@ class GameEntity(Base):
         CheckConstraint("json_valid(pending_speakers_json)", name="pending_speakers_json"),
         CheckConstraint("pending_roll_json IS NULL OR json_valid(pending_roll_json)", name="pending_roll_json"),
         Index("idx_games_module", "module_id"),
+        Index("idx_games_recent", "updated_at", "id"),
+        Index("idx_games_status_recent", "status", "updated_at", "id"),
         Index("uq_games_client_key", "client_key", unique=True),
     )
 

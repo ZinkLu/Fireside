@@ -33,6 +33,12 @@ class GameSummary:
 
 
 @dataclass(frozen=True, kw_only=True)
+class GamePage:
+    items: tuple[GameSummary, ...]
+    next_cursor: str | None
+
+
+@dataclass(frozen=True, kw_only=True)
 class SeatPublic:
     """Identity and controller of a visible seat."""
 
@@ -118,6 +124,7 @@ class KnowledgeBook:
 
 __all__ = [
     "EventPage",
+    "GamePage",
     "GameSummary",
     "GameView",
     "GmDesk",

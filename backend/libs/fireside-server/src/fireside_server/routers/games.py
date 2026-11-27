@@ -26,7 +26,7 @@ from fireside_play.domain.model import (
     SeatPlan,
     SeatRole,
 )
-from fireside_play.domain.views import EventPage, GameSummary, GameView, KnowledgeBook
+from fireside_play.domain.views import EventPage, GamePage, GameSummary, GameView, KnowledgeBook
 from fireside_samples import list_play_samples
 from fireside_store import close_current_session
 from fireside_world.domain.library import LibraryEntry, WorldSource
@@ -180,7 +180,9 @@ class SampleOut(BaseModel):
 
 class LibraryOut(BaseModel):
     modules: list[ModuleCardOut]
-    games: list[GameSummary]
+    games: GamePage
+    current_game: GameSummary | None
+    active_game_count: int
     samples: list[SampleOut]
 
 
@@ -252,7 +254,14 @@ async def library(
                     module_version_id=installed.module_version_id if installed else None,
                 )
             )
-        return LibraryOut(modules=cards, games=list(await games.list()), samples=samples)
+        current = await games.current()
+        return LibraryOut(
+            modules=cards,
+            samples=samples,
+            current_game=current,
+            active_game_count=await games.active_count(),
+            games=await games.list(exclude_game_id=current.id if current else None),
+        )
 
 
 @router.post("/play/samples/{name}", status_code=201, operation_id="play_install_sample")
@@ -349,10 +358,14 @@ async def open_game(
 
 @router.get("/games", operation_id="games_list", dependencies=[Depends(owner_only)])
 async def list_games(
-    c: Container = Depends(get_container), games: GameService = Depends(game_service)
-) -> list[GameSummary]:
+    cursor: str | None = Query(default=None, max_length=512),
+    limit: int = Query(default=20, ge=1, le=100),
+    exclude_game_id: GameId | None = None,
+    c: Container = Depends(get_container),
+    games: GameService = Depends(game_service),
+) -> GamePage:
     async with read(c):
-        return list(await games.list())
+        return await games.list(cursor=cursor, limit=limit, exclude_game_id=exclude_game_id)
 
 
 @router.get("/games/{game_id}", operation_id="games_get")
