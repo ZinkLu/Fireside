@@ -8,6 +8,7 @@ members = [
     "fireside-docs",
     "fireside-ioc",
     "fireside-kernel",
+    "fireside-websearch",
 ]
 
 [[package]]
@@ -294,6 +295,7 @@ dependencies = [
     { name = "fireside-docs" },
     { name = "fireside-ioc" },
     { name = "fireside-kernel" },
+    { name = "fireside-websearch" },
     { name = "greenlet" },
     { name = "httpx" },
     { name = "markdown-it-py" },
@@ -330,6 +332,7 @@ requires-dist = [
     { name = "fireside-docs", editable = "libs/fireside-docs" },
     { name = "fireside-ioc", editable = "libs/fireside-ioc" },
     { name = "fireside-kernel", editable = "libs/fireside-kernel" },
+    { name = "fireside-websearch", editable = "libs/fireside-websearch" },
     { name = "greenlet", specifier = ">=3.2.4" },
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "markdown-it-py", specifier = ">=3.0.0" },
@@ -402,6 +405,21 @@ requires-dist = [
     { name = "dynaconf", specifier = ">=3.2.6" },
     { name = "pydantic", specifier = ">=2.9.0" },
     { name = "pyyaml", specifier = ">=6.0" },
+]
+
+[[package]]
+name = "fireside-websearch"
+version = "0.2.0"
+source = { editable = "libs/fireside-websearch" }
+dependencies = [
+    { name = "httpx" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx", specifier = ">=0.27.0" },
+    { name = "pydantic", specifier = ">=2.9.0" },
 ]
 
 [[package]]
