@@ -8,7 +8,7 @@ import { APP_MODULES, GLOBAL_SETTINGS_SECTIONS } from "./shared/modules.ts";
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..", "..", "..", "..");
 
-test("Canonical terminology snapshot stays aligned across registry, glossary, and README", () => {
+test("Canonical terminology snapshot stays aligned across registry, glossary, and AGENTS.md", () => {
   assert.equal(APP_MODULES.home.label, "大厅");
   assert.equal(APP_MODULES.worlds.label, "世界");
   assert.equal(APP_MODULES.modules.label, "模组");
@@ -33,8 +33,10 @@ test("Canonical terminology snapshot stays aligned across registry, glossary, an
   assert.equal(glossary.retired["我的局"], "大厅");
   assert.equal(glossary.retired["书房"], "大厅");
 
-  const readme = readFileSync(join(repoRoot, "README.md"), "utf8");
-  assert.match(readme, /^## 界面术语/m);
+  // The glossary of record lives in AGENTS.md (moved from README.md in #46);
+  // glossary.json and glossaryScan.test.mjs remain the UI-side enforcement.
+  const readme = readFileSync(join(repoRoot, "AGENTS.md"), "utf8");
+  assert.match(readme, /^## UI terminology/m);
   assert.ok(readme.includes("AI 主持 / 真人主持"));
   assert.ok(readme.includes("示例模组"));
   assert.ok(readme.includes("炉边"));
