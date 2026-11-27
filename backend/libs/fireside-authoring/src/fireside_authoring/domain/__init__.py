@@ -1,1 +1,0 @@
-"""Authoring domain contracts."""

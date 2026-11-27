@@ -1,0 +1,116 @@
+"""Bind application repository protocols to their SQL implementations."""
+
+from __future__ import annotations
+
+import inspect
+import logging
+from datetime import datetime
+from typing import TYPE_CHECKING, get_type_hints
+
+from fireside_kernel.clock import Clock
+from fireside_kernel.events import EventCollector
+from fireside_kernel.repositories import Repositories, TransactionScope
+
+from fireside.store.orm.transaction import transaction_scope
+from fireside.store.repositories import SqlRepositories
+
+if TYPE_CHECKING:
+    from fireside_ioc import ApplicationContainer
+
+logger = logging.getLogger(__name__)
+
+#: Handle these Repositories members separately from repository bindings.
+_KERNEL_MEMBERS = frozenset({"clock", "collect"})
+
+
+class _ContextClock:
+    """Read the current database clock through the repository context."""
+
+    def __init__(self, repos: SqlRepositories) -> None:
+        self._repos = repos
+
+    def now(self) -> datetime:
+        return self._repos.clock.now()
+
+
+def _aggregates() -> list[type]:
+    from fireside.access.repo import AccessRepos
+    from fireside.agents.repo import AgentsRepos
+    from fireside.authoring.repo import AuthoringRepos
+    from fireside.llm.repo import LlmRepos
+    from fireside.media.repo import MediaRepos
+    from fireside.play.repo import PlayRepos
+    from fireside.world.repo import DocsRepos, WorldRepos
+
+    return [AuthoringRepos, DocsRepos, WorldRepos, PlayRepos, AccessRepos, MediaRepos, LlmRepos, AgentsRepos]
+
+
+def repository_protocols(aggregate: type) -> dict[str, type]:
+    """Discover repository types declared on the aggregate protocol."""
+    out: dict[str, type] = {}
+    for klass in reversed(aggregate.__mro__):
+        for name, member in vars(klass).items():
+            if name in _KERNEL_MEMBERS or not isinstance(member, property) or member.fget is None:
+                continue
+            proto = get_type_hints(member.fget).get("return")
+            if not inspect.isclass(proto):
+                raise TypeError(f"{aggregate.__qualname__}.{name} must return a type, got {proto!r}")
+            out[name] = proto
+    return out
+
+
+#: Import application modules to register their service classes with IoC.
+SERVICE_PACKAGES = (
+    "fireside.authoring.service",
+    "fireside.world.service",
+    "fireside.rule.service",
+    "fireside.module.service",
+    "fireside.play.service",
+    "fireside.access.service",
+    "fireside.agents.service",
+    "fireside.media.service",
+)
+
+
+def register_services() -> None:
+    """Import application services before resolving annotated service dependencies."""
+    import importlib
+
+    for name in SERVICE_PACKAGES:
+        importlib.import_module(name)
+
+
+def _bind_play_defaults(container: ApplicationContainer) -> None:
+    from fireside.play.config import PlayConfig
+    from fireside.play.dice import Dice, SystemDice
+
+    container.bind_instance(Dice, SystemDice())
+    container.bind_instance(PlayConfig, PlayConfig())
+
+
+def install(container: ApplicationContainer, repos: SqlRepositories) -> None:
+    """Register repository, transaction, clock and event dependencies."""
+    from fireside.world.repo import ContainerMediaReferences
+
+    container.bind_instance(ContainerMediaReferences, repos.media_assets)
+    bound: dict[type, str] = {}
+    for aggregate in _aggregates():
+        container.bind_instance(aggregate, repos)
+        for attr, proto in repository_protocols(aggregate).items():
+            prev = bound.get(proto)
+            if prev is not None and prev != attr:
+                raise TypeError(f"Duplicate binding for {proto.__qualname__}: repos.{prev} and repos.{attr}")
+            if prev is None:
+                container.bind_instance(proto, getattr(repos, attr))
+                bound[proto] = attr
+    container.bind_instance(Repositories, repos)
+    container.bind_instance(SqlRepositories, repos)
+    container.bind_instance(EventCollector, repos)
+    container.bind_instance(Clock, _ContextClock(repos))
+    container.bind_instance(TransactionScope, transaction_scope)
+    _bind_play_defaults(container)
+    register_services()
+    logger.debug("store bindings installed: %d repository protocols", len(bound))
+
+
+__all__ = ["SERVICE_PACKAGES", "install", "register_services", "repository_protocols"]

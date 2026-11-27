@@ -5,11 +5,11 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 
-from fireside_agents.instance import AgentInstance
-from fireside_agents.loops.pydantic_ai import PydanticAiLoop
-from fireside_authoring.domain.model import AuthoringAnswer
+from fireside.agents.instance import AgentInstance
+from fireside.agents.loops.pydantic_ai import PydanticAiLoop
+from fireside_models.authoring import AuthoringAnswer
 from fireside_docs import document_from_markdown, document_markdown
-from fireside_server import load_settings
+from fireside.server.config import load_settings
 
 API = "/api/v1"
 

@@ -30,7 +30,7 @@ Open the frontend address printed in the terminal, install a sample module from 
 
 ## Credits
 
-The bundled D&D SRD 5.2.1 content is by Wizards of the Coast LLC and licensed under CC BY 4.0; see [Credits.md](backend/libs/fireside-samples/src/fireside_samples/rules/dnd5e-srd/Credits.md) for sources and adaptations.
+The bundled D&D SRD 5.2.1 content is by Wizards of the Coast LLC and licensed under CC BY 4.0; see [Credits.md](backend/src/fireside/samples/rules/dnd5e-srd/Credits.md) for sources and adaptations.
 
 ## For contributors
 

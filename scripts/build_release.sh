@@ -35,14 +35,14 @@ rsync -a \
   --exclude build --exclude dist --exclude '.env*' --exclude .data \
   "$root/backend/" "$stage/backend/"
 
-samples_src="$stage/backend/libs/fireside-samples/src/fireside_samples"
+samples_src="$stage/backend/src/fireside/samples"
 if [[ -e "$samples_src/play/night-at-the-opera" || -e "$samples_src/rules/cyberpunk-red" ]]; then
   echo "Move private material out of the source distribution" >&2
   exit 1
 fi
 
 echo "Embed frontend assets"
-static_dir="$stage/backend/libs/fireside-server/src/fireside_server/static"
+static_dir="$stage/backend/src/fireside/server/static"
 mkdir -p "$static_dir"
 cp -R "$stage/static/." "$static_dir/"
 

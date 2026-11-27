@@ -5,7 +5,8 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from fireside_server import create_app, load_settings
+from fireside.server.app import create_app
+from fireside.server.config import load_settings
 
 _TEST_SETTINGS = {"model": "test", "server": {"realtime": {"heartbeat_s": 0.2}}}
 

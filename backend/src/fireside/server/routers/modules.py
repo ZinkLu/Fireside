@@ -1,0 +1,287 @@
+"""Module workspaces and immutable versions."""
+
+from __future__ import annotations
+
+import logging
+from typing import TYPE_CHECKING
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, File, Response, UploadFile
+from fireside_kernel.errors import NotFound, ValidationError
+from fireside_kernel.ids import EntityId, ModuleId, ModuleVersionId, WorldId
+from pydantic import AwareDatetime, BaseModel, Field
+
+from fireside.module.service.packages import MAX_PACKAGE_BYTES
+from fireside.server.container import Container
+from fireside.server.deps import (
+    entity_service,
+    game_service,
+    get_container,
+    module_package_service,
+    module_service,
+    owner_only,
+    read,
+    write,
+)
+from fireside.server.dto import EntityOut
+from fireside_models.module import Module, ModuleCast, ModuleVersion, ModuleVersionSummary, ModuleWorkspace
+from fireside_models.rule import RuleDocumentSchema
+from fireside_models.world import LibraryEntry, TreeNode, World
+
+if TYPE_CHECKING:
+    from fireside.module.service.modules import ModuleService
+    from fireside.module.service.packages import ModulePackageService
+    from fireside.play.service.games import GameService
+    from fireside.world.service.entities import EntityService
+
+logger = logging.getLogger(__name__)
+router = APIRouter(tags=["modules"], dependencies=[Depends(owner_only)])
+
+
+class ModuleIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    seed: str = ""
+    source_world_id: WorldId | None = None
+    library_world_ids: tuple[WorldId, ...] = ()
+    rules: str | None = Field(default=None, description="Optional rule system identifier")
+
+
+class ModulePatch(BaseModel):
+    expected_revision: int = Field(ge=1)
+    library_world_ids: tuple[WorldId, ...] | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    seed: str | None = None
+    rules: str | None = Field(default=None, description="Rule system identifier; an empty value removes the binding")
+    cast: list[ModuleCast] | None = None
+    file_tree: list[TreeNode] | None = None
+
+
+class VersionIn(BaseModel):
+    label: str = Field(default="", max_length=200)
+
+
+class ModuleVersionOut(BaseModel):
+    """A saved module revision."""
+
+    id: ModuleVersionId
+    module_id: ModuleId
+    number: int
+    label: str
+    fingerprint: str
+    created_at: AwareDatetime
+
+    @classmethod
+    def of(cls, version: ModuleVersion | ModuleVersionSummary) -> ModuleVersionOut:
+        return cls(
+            id=version.id,
+            module_id=version.module_id,
+            number=version.number,
+            label=version.label,
+            fingerprint=version.fingerprint,
+            created_at=version.created_at,
+        )
+
+
+class ModuleWorkspaceOut(BaseModel):
+    module: Module
+    world: World
+    #: Document types and attributes provided by the module's rule system.
+    rule_schema: RuleDocumentSchema
+    #: Unmet requirements for opening a game.
+    missing: tuple[str, ...]
+    latest_version: ModuleVersionOut | None
+
+    @classmethod
+    def of(cls, workspace: ModuleWorkspace, rule_schema: RuleDocumentSchema) -> ModuleWorkspaceOut:
+        latest = workspace.latest_version
+        return cls(
+            module=workspace.module,
+            world=workspace.world,
+            rule_schema=rule_schema,
+            missing=workspace.missing,
+            latest_version=ModuleVersionOut.of(latest) if latest else None,
+        )
+
+
+@router.get("/modules", operation_id="modules_list")
+async def list_modules(
+    c: Container = Depends(get_container), modules: ModuleService = Depends(module_service)
+) -> list[Module]:
+    async with read(c):
+        return list(await modules.list())
+
+
+@router.post("/modules", status_code=201, operation_id="modules_create")
+async def create_module(
+    body: ModuleIn, c: Container = Depends(get_container), modules: ModuleService = Depends(module_service)
+) -> ModuleWorkspaceOut:
+    async with write(c):
+        workspace = await modules.create(
+            title=body.title,
+            source_world_id=body.source_world_id,
+            seed=body.seed,
+            rules=body.rules,
+            library_world_ids=body.library_world_ids,
+        )
+        schema = await c.repos.rule_snapshots.document_schema(workspace.module.rules)
+    return ModuleWorkspaceOut.of(workspace, schema)
+
+
+@router.get("/modules/{module_id}", operation_id="modules_get")
+async def get_module(
+    module_id: ModuleId, c: Container = Depends(get_container), modules: ModuleService = Depends(module_service)
+) -> ModuleWorkspaceOut:
+    async with read(c):
+        workspace = await modules.get(module_id)
+        schema = await c.repos.rule_snapshots.document_schema(workspace.module.rules)
+        return ModuleWorkspaceOut.of(workspace, schema)
+
+
+@router.patch("/modules/{module_id}", operation_id="modules_update")
+async def update_module(
+    module_id: ModuleId,
+    body: ModulePatch,
+    c: Container = Depends(get_container),
+    modules: ModuleService = Depends(module_service),
+) -> ModuleWorkspaceOut:
+    async with write(c):
+        workspace = await modules.update(
+            module_id,
+            expected_revision=body.expected_revision,
+            title=body.title,
+            seed=body.seed,
+            rules=body.rules,
+            library_world_ids=body.library_world_ids,
+            cast=tuple(body.cast) if body.cast is not None else None,
+            file_tree=tuple(body.file_tree) if body.file_tree is not None else None,
+        )
+        schema = await c.repos.rule_snapshots.document_schema(workspace.module.rules)
+    return ModuleWorkspaceOut.of(workspace, schema)
+
+
+@router.delete("/modules/{module_id}", status_code=204, operation_id="modules_delete")
+async def delete_module(
+    module_id: ModuleId,
+    c: Container = Depends(get_container),
+    modules: ModuleService = Depends(module_service),
+    games: GameService = Depends(game_service),
+) -> Response:
+    async with write(c):
+        await games.ensure_module_unused(module_id)
+        await modules.delete(module_id)
+    return Response(status_code=204)
+
+
+@router.get("/modules/{module_id}/versions", operation_id="modules_versions")
+async def list_versions(
+    module_id: ModuleId, c: Container = Depends(get_container), modules: ModuleService = Depends(module_service)
+) -> list[ModuleVersionOut]:
+    async with read(c):
+        return [ModuleVersionOut.of(version) for version in await modules.versions(module_id)]
+
+
+@router.post("/modules/{module_id}/versions", status_code=201, operation_id="modules_save_version")
+async def save_version(
+    module_id: ModuleId,
+    body: VersionIn,
+    c: Container = Depends(get_container),
+    modules: ModuleService = Depends(module_service),
+) -> ModuleVersionOut:
+    """Freeze the current content and bound rules."""
+    async with write(c):
+        return ModuleVersionOut.of(await modules.save_version(module_id, label=body.label))
+
+
+@router.get("/module-versions/{version_id}/package", operation_id="modules_export_package")
+async def export_package(
+    version_id: ModuleVersionId,
+    c: Container = Depends(get_container),
+    packages: ModulePackageService = Depends(module_package_service),
+) -> Response:
+    async with read(c):
+        filename, data = await packages.export(version_id)
+    return Response(
+        data,
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
+    )
+
+
+@router.post("/modules/import", status_code=201, operation_id="modules_import_package")
+async def import_package(
+    file: UploadFile = File(...),
+    c: Container = Depends(get_container),
+    packages: ModulePackageService = Depends(module_package_service),
+    modules: ModuleService = Depends(module_service),
+) -> ModuleWorkspaceOut:
+    data = await file.read(MAX_PACKAGE_BYTES + 1)
+    if len(data) > MAX_PACKAGE_BYTES:
+        raise ValidationError("Module archive exceeds the size limit")
+    parsed = await packages.prepare_import(data)
+    async with write(c):
+        version = await packages.install(parsed)
+    async with read(c):
+        workspace = await modules.get(version.module_id)
+        schema = await c.repos.rule_snapshots.document_schema(workspace.module.rules)
+        return ModuleWorkspaceOut.of(workspace, schema)
+
+
+class ReferenceIn(BaseModel):
+    snapshot_id: str
+    document_id: EntityId
+    name: str = ""
+
+
+@router.get("/modules/{module_id}/resources", operation_id="module_world_resources")
+async def module_resources(
+    module_id: ModuleId, q: str = "", c: Container = Depends(get_container)
+) -> list[LibraryEntry]:
+    async with read(c):
+        module = await c.repos.modules.get(module_id)
+        if module is None:
+            raise NotFound("module", module_id)
+        return await c.repos.worlds.search_sources([s.snapshot_id for s in module.sources], q)
+
+
+@router.get("/modules/{module_id}/resources/{snapshot_id}/{document_id}", operation_id="module_source_document")
+async def source_document(
+    module_id: ModuleId, snapshot_id: str, document_id: EntityId, c: Container = Depends(get_container)
+) -> EntityOut:
+    async with read(c):
+        module = await c.repos.modules.get(module_id)
+        if module and snapshot_id in {s.snapshot_id for s in module.sources}:
+            document = await c.repos.worlds.source_document(snapshot_id, document_id)
+            if document:
+                return EntityOut.of(document)
+        raise NotFound("world document", document_id)
+
+
+@router.post("/modules/{module_id}/references", operation_id="module_reference_document")
+async def reference_document(
+    module_id: ModuleId,
+    body: ReferenceIn,
+    c: Container = Depends(get_container),
+    entities: EntityService = Depends(entity_service),
+) -> EntityOut:
+    async with write(c):
+        module = await c.repos.modules.get(module_id)
+        if module is None:
+            raise NotFound("module", module_id)
+        return EntityOut.of(
+            await entities.references.bind(module.world_id, body.snapshot_id, body.document_id, body.name)
+        )
+
+
+@router.post("/modules/{module_id}/references/{document_id}/restore", operation_id="module_restore_source")
+async def restore_document(
+    module_id: ModuleId,
+    document_id: EntityId,
+    c: Container = Depends(get_container),
+    entities: EntityService = Depends(entity_service),
+) -> EntityOut:
+    async with write(c):
+        module = await c.repos.modules.get(module_id)
+        entity = await entities.get_entity(document_id)
+        if not module or entity.container_id != module.world_id:
+            raise NotFound("module document", document_id)
+        return EntityOut.of(await entities.restore_source(document_id))

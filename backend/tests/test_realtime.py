@@ -5,7 +5,8 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 from fastapi.websockets import WebSocketDisconnect
-from fireside_server import create_app, load_settings
+from fireside.server.app import create_app
+from fireside.server.config import load_settings
 
 from tests.conftest import settle
 

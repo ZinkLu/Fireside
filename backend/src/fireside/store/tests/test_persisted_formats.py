@@ -1,0 +1,174 @@
+"""Persisted identifiers, fingerprints and JSON columns stay byte-stable across refactors."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from fireside_models.agents import ToolCallRecord
+from fireside_kernel.ids import EntityId, RuleSnapshotId, SeatId, WorldId
+from fireside_models.media import MediaProvenance
+from fireside_models.play import EventDetail, EventVisibility, PendingRoll, RollOutcome, Scene, StateChange
+from fireside.world.service.entities import entity_fingerprint
+from fireside_models.rule import DocumentTypeSchema, PropertySchema, resolve_rule_schema
+from fireside_models.world import WorldEdition, WorldSnapshot, WorldSource
+from fireside_models.world import DocumentSource, Entity, TreeNode
+from fireside_models.ids import stable_id
+from fireside_models.module import ModuleCast, ModuleContent
+from fireside.module.content import content_fingerprint
+from fireside_models.world import document_paths
+from fireside_models.rule import RuleDocument, RuleSnapshot, rule_fingerprint
+
+from fireside.store.codec import to_jsonable
+from fireside.store.orm.types import JsonOf
+
+SNAPSHOT = Path(__file__).with_name("persisted_formats.json")
+
+WORLD = WorldId("wld_01J0000000000000000000000A")
+HERO = EntityId("ent_01J0000000000000000000000B")
+INN = EntityId("ent_01J0000000000000000000000C")
+SEAT = SeatId("seat_01J0000000000000000000000F")
+TREE = (
+    TreeNode(id="dir_A", kind="folder", name="Places"),
+    TreeNode(id="dir_B", kind="folder", name="Inns", parent_id="dir_A"),
+    TreeNode(id=INN, kind="file", parent_id="dir_B"),
+    TreeNode(id=HERO, kind="file"),
+)
+HERO_ENTITY = Entity(
+    id=HERO,
+    container_id=WORLD,
+    name="Mara Vey",
+    doc_type="character",
+    aliases=("Mara", "Mára"),
+    summary="Harbor watch officer",
+    avatar_ref="med_01J0000000000000000000000D",
+    attributes={"hp": 10, "speed": 7.5, "brave": True, "tags": ["watch", "harbor"], "stats": {"str": 12, "note": None}},
+    body_markdown="# Mara\n\nKeeps the [[Inn]] key.",
+    source=DocumentSource(snapshot_id="snap", document_id=INN, overridden=True),
+)
+INN_ENTITY = Entity(id=INN, container_id=WORLD, name="Inn", body_markdown="Warm fire.")
+DOC_TYPES = (
+    DocumentTypeSchema(
+        key="spell",
+        label="Spell",
+        icon="wand",
+        description="Arcane effects",
+        default_folder="Spells",
+        aliases=("magic",),
+        properties=(
+            PropertySchema(key="level", hint="Spell level", kind="number", default="1", group="Core"),
+            PropertySchema(key="school", kind="select", options=("evocation", "illusion")),
+        ),
+        body_template="## Effect",
+    ),
+)
+RULE_TREE = (TreeNode(id="dir_S", kind="folder", name="Spells"), TreeNode(id=INN, kind="file", parent_id="dir_S"))
+RULE_DOCS = (
+    RuleDocument(
+        id=INN,
+        container_id=WORLD,
+        name="Fireball",
+        doc_type="spell",
+        aliases=("Fire Ball",),
+        attributes={"level": 3, "school": "evocation", "core": True},
+        body_markdown="Deals fire damage.",
+        path="Spells/Fireball",
+    ),
+)
+EDITION = WorldEdition(
+    world_id=WORLD, name="Harbor", rules="dnd5e", description="A foggy port", license_note="CC BY 4.0", file_tree=TREE
+)
+CONTENT = ModuleContent(
+    title="The Midnight Letter",
+    seed="Fog rolls in.",
+    rules="dnd5e",
+    rule_snapshot_id=RuleSnapshotId("rsn_01J0000000000000000000000E"),
+    source_world_id=WORLD,
+    sources=(WorldSource(world_id=WORLD, name="Harbor", snapshot_id="abc"),),
+    cast=(ModuleCast(entity_id=HERO), ModuleCast(entity_id=INN, role="npc", goal="Guard the key")),
+    world_name="Harbor",
+    world_description="A foggy port",
+    entities=(HERO_ENTITY, INN_ENTITY),
+    file_tree=TREE,
+)
+RULE_SNAPSHOT = RuleSnapshot(
+    id=RuleSnapshotId("rsn_01J0000000000000000000000E"),
+    system="dnd5e",
+    title="D&D 5e",
+    fingerprint="f" * 64,
+    doc_types=DOC_TYPES,
+    file_tree=RULE_TREE,
+    documents=RULE_DOCS,
+)
+DETAIL = EventDetail(
+    roll=RollOutcome(
+        formula="1d20+3", value=17, reason="Spot", target=15, success=True, actor="Mara", dice=(14,), comparator=">="
+    ),
+    state=StateChange(key="hp", value=7, previous=10, seat_id=SEAT, seat_name="Mara"),
+    whisper_seat_id=SEAT,
+    knowledge_title="Key",
+    mechanics={"dc": 15, "adv": False},
+    voice="calm",
+    shared=(SEAT,),
+)
+
+
+def _column(tp: object, value: object) -> str | None:
+    return JsonOf(tp).process_bind_param(value, None)  # pyrefly: ignore[bad-argument-type]
+
+
+def current_formats() -> dict[str, object]:
+    return {
+        "stable_id": [stable_id("dir", "Places/Inns"), stable_id("rsn", "dnd5e:abc")],
+        "document_paths": json.loads(json.dumps(document_paths(TREE))),
+        "folder_paths": json.loads(json.dumps(document_paths(TREE, kind="folder"))),
+        "world_snapshot_binding": to_jsonable(
+            WorldSnapshot(edition=EDITION, documents=(INN_ENTITY, HERO_ENTITY)).binding
+        ),
+        "rule_fingerprint": rule_fingerprint("dnd5e", "D&D 5e", DOC_TYPES, RULE_TREE, RULE_DOCS),
+        "content_fingerprint": content_fingerprint(CONTENT),
+        "entity_fingerprint": [entity_fingerprint(HERO_ENTITY), entity_fingerprint(RULE_DOCS[0])],
+        "resolved_rule_schema": to_jsonable(resolve_rule_schema("dnd5e", title="D&D", extra_doc_types=DOC_TYPES)),
+        "columns": {
+            "event_detail": _column(EventDetail, DETAIL),
+            "event_detail_default": _column(EventDetail, EventDetail()),
+            "event_visibility": _column(EventVisibility, EventVisibility(kind="seats", group="main", seat_ids=(SEAT,))),
+            "scenes": _column(dict[str, Scene], {"main": Scene(title="Docks", time="Night"), "b": Scene()}),
+            "pending_roll": _column(
+                PendingRoll, PendingRoll(seat_id=SEAT, formula="1d20", reason="r", comparator="<=", target=12)
+            ),
+            "media_provenance": _column(MediaProvenance, MediaProvenance(kind="uploaded", license_note="mine")),
+            "tool_calls": _column(
+                tuple[ToolCallRecord, ...],
+                (ToolCallRecord(name="roll", args={"f": "1d20"}, result_preview="17", result_chars=2, ms=5),),
+            ),
+            "module_cast": _column(tuple[ModuleCast, ...], CONTENT.cast),
+            "module_sources": _column(tuple[WorldSource, ...], CONTENT.sources),
+            "module_content": _column(ModuleContent, CONTENT),
+            "file_tree": _column(tuple[TreeNode, ...], TREE),
+            "world_edition": _column(WorldEdition, EDITION),
+            "entity": _column(Entity, HERO_ENTITY),
+            "rule_snapshot": _column(RuleSnapshot, RULE_SNAPSHOT),
+            "doc_types": _column(tuple[DocumentTypeSchema, ...], DOC_TYPES),
+        },
+    }
+
+
+def test_persisted_formats_match_snapshot():
+    assert current_formats() == json.loads(SNAPSHOT.read_text(encoding="utf-8"))
+
+
+def test_json_columns_round_trip():
+    for tp, value in (
+        (ModuleContent, CONTENT),
+        (RuleSnapshot, RULE_SNAPSHOT),
+        (EventDetail, DETAIL),
+        (WorldEdition, EDITION),
+        (Entity, HERO_ENTITY),
+    ):
+        column = JsonOf(tp)
+        assert column.process_result_value(column.process_bind_param(value, None), None) == value  # pyrefly: ignore[bad-argument-type]
+
+
+if __name__ == "__main__":
+    SNAPSHOT.write_text(json.dumps(current_formats(), indent=2) + "\n", encoding="utf-8")

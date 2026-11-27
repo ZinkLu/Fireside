@@ -3,22 +3,16 @@
 from __future__ import annotations
 
 import pytest
-from fireside_docs.domain.collaboration import (
-    apply_update,
-    export_snapshot,
-    open_body,
-    project,
-    write_document,
-)
-from fireside_docs.domain.document import document_from_markdown
-from fireside_docs.domain.fork import (
+from fireside_docs.collaboration import apply_update, export_snapshot, open_body, project, write_document
+from fireside_docs.document import document_from_markdown
+from fireside_docs.fork import (
     DocumentFork,
     analyze_body_merge,
     changed_containers_since,
     import_update_and_project,
     resolve_body_merge_ours,
-    three_way_merge_markdown_ours,
 )
+from fireside_docs.markdown_merge import three_way_merge_markdown_ours
 from fireside_kernel.errors import ValidationError
 
 BASE_DOC = "# Sage\n\nPara A about old maps.\n\nPara B about sealed scrolls.\n\nPara C about quiet towers."

@@ -49,8 +49,32 @@ uv venv --python 3.13 "$work/venv"
 py="$work/venv/bin/python"
 uv pip install --python "$py" --find-links "$wheels" "fireside==$version"
 
-echo "Verify installed imports"
-probe="$("$py" -c 'import fireside_server; print(fireside_server.__file__)')"
+echo "Verify installed imports, packaged resources and the absence of unit tests"
+probe="$("$py" -I - <<'PY'
+from importlib import resources
+from pathlib import Path
+
+import fireside
+import fireside.server
+import fireside_models
+
+leaked = [str(p) for package in (fireside, fireside_models) for p in Path(package.__file__).parent.rglob("tests")]
+if leaked:
+    raise SystemExit(f"Unit tests were packaged: {leaked}")
+for package, *parts in (
+    ("fireside.play.prompts", "gm.md"),
+    ("fireside.llm.models", "catalog.json"),
+    ("fireside.llm.models", "models_dev.json"),
+    ("fireside.llm._providers", "test_scripts.json"),
+    ("fireside.store.schema", "baseline", "schema.sql"),
+    ("fireside.store.schema", "script.py.mako"),
+    ("fireside.samples", "rules", "dnd5e-srd", "Credits.md"),
+):
+    if not resources.files(package).joinpath(*parts).is_file():
+        raise SystemExit(f"Missing packaged resource: {package} {'/'.join(parts)}")
+print(fireside.server.__file__)
+PY
+)"
 if [[ "$probe" != "$work/venv/"* ]]; then
   echo "Unexpected package path: $probe" >&2
   exit 1

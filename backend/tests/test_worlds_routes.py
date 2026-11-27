@@ -1,6 +1,6 @@
 import io
 import zipfile
-from fireside_docs.domain.collaboration import apply_update, export_updates, open_body, project, replace_markdown
+from fireside_docs.collaboration import apply_update, export_updates, open_body, project, replace_markdown
 
 API = "/api/v1"
 
@@ -65,7 +65,7 @@ def test_folder_scoped_names_entity_id_links_rename_isolation_and_fork_remap(cli
     headers = {"host": "localhost", "origin": "http://localhost"}
     with client.websocket_connect(f"{API}/entities/{journal_id}/body", headers=headers) as ws:
         ws.send_json({"type": "auth"})
-        from fireside_docs.domain.collaboration import read_document
+        from fireside_docs.collaboration import read_document
 
         doc = open_body(ws.receive_bytes())
         refs = [n for n in read_document(doc).content[0].content if n.type == "wikiReference"]
@@ -78,7 +78,7 @@ def test_folder_scoped_names_entity_id_links_rename_isolation_and_fork_remap(cli
     fork_map_ids = {e["id"] for e in fork_entities if e["name"] == "Map"}
     with client.websocket_connect(f"{API}/entities/{fork_journal['id']}/body", headers=headers) as ws:
         ws.send_json({"type": "auth"})
-        from fireside_docs.domain.collaboration import read_document
+        from fireside_docs.collaboration import read_document
 
         fork_doc = open_body(ws.receive_bytes())
         fork_refs = [n for n in read_document(fork_doc).content[0].content if n.type == "wikiReference"]

@@ -6,14 +6,14 @@ import base64
 from dataclasses import replace
 
 import pytest
-from fireside_agents.loop import LoopResult
-from fireside_agents.loops.pydantic_ai import PydanticAiLoop
-from fireside_agents.tool_host import ToolHost
-from fireside_authoring.domain.model import AuthoringAnswer
-from fireside_docs.domain.collaboration import apply_update, export_updates, open_body, project, replace_markdown
-from fireside_docs.domain.fork import import_update_and_project
-from fireside_llm.testing import TestProviderControl
-from fireside_world.application.bodies import WorldBodyService
+from fireside.agents.loop import LoopResult
+from fireside.agents.loops.pydantic_ai import PydanticAiLoop
+from fireside.agents.tool_host import ToolHost
+from fireside_models.authoring import AuthoringAnswer
+from fireside_docs.collaboration import apply_update, export_updates, open_body, project, replace_markdown
+from fireside_docs.fork import import_update_and_project
+from fireside.llm.testing import TestProviderControl
+from fireside.world.service.bodies import WorldBodyService
 
 API = "/api/v1"
 WS_HEADERS = {"host": "localhost", "origin": "http://localhost"}
@@ -471,7 +471,7 @@ def test_merge_apply_remaps_new_temp_id_links_in_body_update(client, staged):
     assert "First paragraph revised." in alpha_body and "[[Arcane Order]]" in alpha_body
 
     # Verify the underlying Loro AST wikiReference entityId was remapped from "new:1" to the real order_id!
-    from fireside_docs.domain.collaboration import read_document
+    from fireside_docs.collaboration import read_document
 
     stored = client.portal.call(client.container.repos.document_bodies.load_body, alpha["id"])
     assert stored is not None
@@ -489,7 +489,7 @@ def test_merge_apply_remaps_new_temp_id_links_in_body_update(client, staged):
 
 
 def test_patch_empty_stored_body_initializes_baseline_and_bad_frontiers_returns_conflict(client, staged):
-    from fireside_store.orm.transaction import transaction_scope
+    from fireside.store.orm.transaction import transaction_scope
 
     w = world(client)
     doc = entity(client, w["id"], "Unseeded", body_markdown="# Unseeded\n\nOriginal paragraph.")
@@ -558,7 +558,7 @@ def test_patch_empty_stored_body_initializes_baseline_and_bad_frontiers_returns_
 
 
 def test_progressive_to_proposal_validation_failure_preserves_session_reply_answer(client, staged, monkeypatch):
-    from fireside_authoring.application.staging import StagingArea
+    from fireside.authoring.staging.area import StagingArea
     from fireside_kernel.errors import ValidationError
 
     w = world(client)
@@ -667,10 +667,10 @@ def test_use_proposal_conflict_resolution_preserves_non_conflicting_concurrent_e
     assert "Para D added by author." in final_md
 
     # Static fallback proposal (no body_base/body_update) with use_proposal also preserves non-conflicting paragraphs.
-    from fireside_authoring.application import AuthoringService
-    from fireside_authoring.domain.model import BeforeState, Operation, Proposal
+    from fireside.authoring.service.authoring import AuthoringService
+    from fireside_models.authoring import BeforeState, Operation, Proposal
     from fireside_kernel.ids import new_authoring_proposal_id
-    from fireside_store.orm.transaction import transaction_scope
+    from fireside.store.orm.transaction import transaction_scope
 
     edit_body(client, doc["id"], base_md)
     static_prop_id = new_authoring_proposal_id()
@@ -756,10 +756,10 @@ def test_merge_apply_toctou_frontiers_mismatch_returns_conflict_without_interlea
 
 
 def test_merge_apply_validates_malformed_operations_like_strict_mode(client):
-    from fireside_authoring.application import AuthoringService
-    from fireside_authoring.domain.model import Operation, Proposal
+    from fireside.authoring.service.authoring import AuthoringService
+    from fireside_models.authoring import Operation, Proposal
     from fireside_kernel.ids import new_authoring_proposal_id
-    from fireside_store.orm.transaction import transaction_scope
+    from fireside.store.orm.transaction import transaction_scope
 
     client.container.config.authoring.apply_strategy = "merge"
     w = world(client)
@@ -811,7 +811,7 @@ def test_merge_apply_validates_malformed_operations_like_strict_mode(client):
 
 
 def test_use_proposal_with_single_created_entity_binds_wiki_reference_to_real_id(client, staged):
-    from fireside_docs.domain.collaboration import read_document
+    from fireside_docs.collaboration import read_document
 
     client.container.config.authoring.apply_strategy = "merge"
     w = world(client)
@@ -871,7 +871,7 @@ def test_use_proposal_with_single_created_entity_binds_wiki_reference_to_real_id
 
 
 def test_merge_apply_rename_only_relaxes_toctou_for_rename_affected_documents(client, staged, monkeypatch):
-    from fireside_world.application import EntityService
+    from fireside.world.service.entities import EntityService
 
     client.container.config.authoring.apply_strategy = "merge"
     w = world(client)
@@ -957,7 +957,7 @@ def test_merge_apply_rename_only_relaxes_toctou_for_rename_affected_documents(cl
 def test_merge_apply_rename_keeps_toctou_for_unrelated_unbound_links_and_rename_affected_docs(
     client, staged, monkeypatch
 ):
-    from fireside_docs.domain.collaboration import initial_body_state
+    from fireside_docs.collaboration import initial_body_state
 
     client.container.config.authoring.apply_strategy = "merge"
     w = world(client)

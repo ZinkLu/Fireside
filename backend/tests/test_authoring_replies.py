@@ -6,11 +6,11 @@ import time
 
 import pytest
 
-from fireside_agents.loop import LoopResult
-from fireside_agents.loops.pydantic_ai import PydanticAiLoop
+from fireside.agents.loop import LoopResult
+from fireside.agents.loops.pydantic_ai import PydanticAiLoop
 from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import ValidationError
-from fireside_server.authoring_replies import ReplyStream
+from fireside.server.authoring_replies import ReplyStream
 
 API = "/api/v1"
 
@@ -250,7 +250,7 @@ def test_cancel_stops_reply_and_saves_nothing(client, realtime, monkeypatch):
 
 
 def test_cancel_before_the_background_task_runs_still_ends_the_reply(client):
-    from fireside_server.authoring_replies import AuthoringMessageIn
+    from fireside.server.authoring_replies import AuthoringMessageIn
 
     session = new_session(client)
     c = client.container
@@ -290,7 +290,7 @@ def test_reply_status_frames_carry_codes_and_document_args_with_message_compat(c
 
 
 def test_reconnect_snapshot_and_session_detail_preserve_status_code_and_doc_args(client, realtime, monkeypatch):
-    from fireside_agents.tool_host import ToolHost
+    from fireside.agents.tool_host import ToolHost
 
     client.container.config.authoring.context_strategy = "progressive"
     world = client.post(f"{API}/worlds", json={"name": "Reconnect status world"}).json()

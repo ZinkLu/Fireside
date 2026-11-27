@@ -1,0 +1,452 @@
+"""Provider adapters using mock HTTP transports."""
+
+from __future__ import annotations
+
+import json
+
+import httpx
+import pytest
+from fireside_kernel.errors import DomainError, ErrorCode
+from fireside_models.llm import CallContext, Message, Purpose
+from fireside.llm.secrets import InMemorySecretsStore
+from fireside.llm.config import LlmConfig
+from fireside.llm.config import CompatibleEndpoint, ModelDefaults, ProvidersConfig, RetryConfig
+from pydantic import BaseModel
+
+MSGS = [Message("system", "You are the narrator."), Message("user", "Describe the tavern.")]
+CTX = CallContext(game_id="gam_1", job_id="job_1")
+
+
+def anthropic_message(model: str, content: list, usage: dict, stop: str = "end_turn") -> dict:
+    return {
+        "id": "msg_1",
+        "type": "message",
+        "role": "assistant",
+        "model": model,
+        "content": content,
+        "stop_reason": stop,
+        "stop_sequence": None,
+        "usage": usage,
+    }
+
+
+def openai_completion(model: str, content: str, prompt_tokens: int, completion_tokens: int) -> dict:
+    return {
+        "id": "chatcmpl-1",
+        "object": "chat.completion",
+        "created": 1700000000,
+        "model": model,
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
+        "usage": {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": prompt_tokens + completion_tokens,
+        },
+    }
+
+
+def system_text(body: dict) -> str:
+    sysv = body.get("system")
+    if isinstance(sysv, list):
+        return "".join(b.get("text", "") for b in sysv)
+    return sysv or ""
+
+
+class Out(BaseModel):
+    speech: str
+
+
+def anthropic_server(calls: list):
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls.append(req)
+        authed = (
+            req.headers.get("x-api-key") == "sk-ant-secret-123456"
+            or req.headers.get("authorization") == "Bearer sk-ant-secret-123456"
+        )
+        if not authed:
+            return httpx.Response(401, json={"error": {"message": "invalid x-api-key"}})
+        if req.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": "claude-sonnet-4-5"}]})
+        body = json.loads(req.content)
+        if "tools" in body:
+            return httpx.Response(
+                200,
+                json=anthropic_message(
+                    body["model"],
+                    [
+                        {
+                            "type": "tool_use",
+                            "id": "toolu_1",
+                            "name": body["tools"][0]["name"],
+                            "input": {"speech": "Hello"},
+                        }
+                    ],
+                    {"input_tokens": 100, "output_tokens": 20},
+                    stop="tool_use",
+                ),
+            )
+        return httpx.Response(
+            200,
+            json=anthropic_message(
+                body["model"],
+                [{"type": "text", "text": "The fog is thick."}],
+                {"input_tokens": 50, "output_tokens": 10},
+            ),
+        )
+
+    return httpx.MockTransport(handler)
+
+
+async def test_anthropic_ping_and_call(env, make_gateway, usage_rows):
+    calls: list = []
+    secrets = InMemorySecretsStore({"anthropic": "sk-ant-secret-123456"})
+    gw = make_gateway(LlmConfig(), secrets=secrets, transport=anthropic_server(calls))
+    av = await gw.settings.test("anthropic")
+    assert av.ok
+    text, usage = await gw.call(Purpose.gm_turn, MSGS, ctx=CTX)
+    assert text == "The fog is thick." and usage.model == "anthropic:claude-sonnet-5-5"
+    assert usage.cost_usd_micros == 50 * 2 + 10 * 10  # 2$/10$ per 1M
+    body = json.loads(calls[-1].content)
+    assert system_text(body) == "You are the narrator." and body["model"] == "claude-sonnet-5-5"
+    assert body.get("thinking") in (None, {"type": "disabled"}, {"type": "between_tools"})
+    out, _ = await gw.call(Purpose.seat_turn, MSGS, ctx=CTX, output_schema=Out)
+    assert out == Out(speech="Hello")
+    assert (await usage_rows(env))[0].provider == "anthropic"
+
+
+async def test_missing_key_unavailable(make_gateway):
+    gw = make_gateway(LlmConfig(), secrets=InMemorySecretsStore(), transport=anthropic_server([]))
+    with pytest.raises(DomainError) as ei:
+        await gw.call(Purpose.gm_turn, MSGS, ctx=CTX)
+    assert ei.value.code == ErrorCode.E_PROVIDER_UNAVAILABLE and ei.value.details["reason"] == "no_default_model"
+    gw.router.set_defaults(ModelDefaults(default="anthropic:claude-sonnet-4-5"))
+    with pytest.raises(DomainError) as ei:
+        await gw.call(Purpose.gm_turn, MSGS, ctx=CTX)
+    assert ei.value.code == ErrorCode.E_PROVIDER_UNAVAILABLE and ei.value.details["reason"] == "missing_key"
+    av = await gw.settings.test("anthropic")
+    assert not av.ok and av.detail == "missing_key"
+
+
+async def test_openai_json_schema(make_gateway):
+    seen: list = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content)
+        seen.append(body)
+        return httpx.Response(200, json=openai_completion(body["model"], '{"speech": "OK"}', 10, 3))
+
+    gw = make_gateway(
+        LlmConfig(),
+        secrets=InMemorySecretsStore({"openai": "sk-openai-abcdefgh"}),
+        transport=httpx.MockTransport(handler),
+    )
+    gw.router.set_defaults(ModelDefaults(default="openai:gpt-4.1-mini"))
+    out, usage = await gw.call(Purpose.seat_turn, MSGS, ctx=CTX, output_schema=Out)
+    assert out.speech == "OK" and usage.tokens_in == 10
+    assert seen[0]["response_format"]["type"] == "json_schema"
+
+
+def compat_server(state: dict):
+    def handler(req: httpx.Request) -> httpx.Response:
+        if state.get("down"):
+            raise httpx.ConnectError("connection refused", request=req)
+        if req.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "qwen2.5:7b"}, {"id": "llama3:8b"}]})
+        body = json.loads(req.content)
+        state.setdefault("bodies", []).append(body)
+        return httpx.Response(200, json=openai_completion(body["model"], '{"speech": "Local reply"}', 7, 2))
+
+    return httpx.MockTransport(handler)
+
+
+async def test_openai_compatible_discovery_and_offline(env, make_gateway, usage_rows):
+    state: dict = {}
+    cfg = LlmConfig(
+        providers=ProvidersConfig(compatible=[CompatibleEndpoint(name="ollama", base_url="http://local/v1")]),
+        retry=RetryConfig(jitter=0),
+    )
+    gw = make_gateway(cfg, transport=compat_server(state))
+    await gw.catalog.refresh_availability()
+    gw.router.set_defaults(ModelDefaults(default="ollama:qwen2.5:7b"))
+    local = {s.id: s for s in gw.catalog.local_specs()}
+    assert set(local) == {"ollama:qwen2.5:7b", "ollama:llama3:8b"}
+    assert all(s.tier == "local" and s.price_in == 0 and s.local for s in local.values())
+    out, usage = await gw.call(Purpose.summary_draft, MSGS, ctx=CTX, output_schema=Out)
+    assert out.speech == "Local reply" and usage.cost_usd_micros == 0 and usage.model == "ollama:qwen2.5:7b"
+    sent = json.dumps(state["bodies"][0]["messages"], ensure_ascii=False)
+    assert "speech" in sent and "schema" in sent.lower()
+    assert state["bodies"][0].get("response_format", {}).get("type") != "json_schema"
+    assert "tools" not in state["bodies"][0]
+    state["down"] = True
+    with pytest.raises(DomainError) as ei:
+        await gw.call(Purpose.summary_draft, MSGS, ctx=CTX)
+    assert ei.value.code == ErrorCode.E_PROVIDER_UNAVAILABLE
+    assert ei.value.details["reason"] == "unreachable" and ei.value.details["provider"] == "openai_compatible:ollama"
+    await gw.catalog.refresh_availability()
+    with pytest.raises(DomainError) as ei2:
+        gw.resolve_model(Purpose.summary_draft, CallContext(model_override="ollama:llama3:8b"))
+    assert ei2.value.details["reason"] == "unreachable"
+    assert (await usage_rows(env))[0].outcome == "failed"
+
+
+async def test_429_backoff_then_rejected(env, make_gateway, usage_rows):
+    hits: list = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        hits.append(req)
+        return httpx.Response(429, json={"error": {"message": "rate limited"}})
+
+    sleeps: list[float] = []
+    gw = make_gateway(
+        LlmConfig(retry=RetryConfig(jitter=0)),
+        secrets=InMemorySecretsStore({"anthropic": "sk-ant-x-1234567"}),
+        transport=httpx.MockTransport(handler),
+        sleep=lambda s: (sleeps.append(s), env.clock.tick(s)),
+    )
+    t0 = env.clock.now()
+    with pytest.raises(DomainError) as ei:
+        await gw.call(Purpose.gm_turn, MSGS, ctx=CTX)
+    assert ei.value.code == ErrorCode.E_PROVIDER_REJECTED and ei.value.details["status"] == 429
+    assert len(hits) == 4 and sleeps == [1.0, 2.0, 4.0]
+    assert (env.clock.now() - t0).total_seconds() == 7.0
+    assert (await usage_rows(env))[0].outcome == "failed"
+
+
+async def test_backoff_releases_concurrency_slot(env, make_gateway):
+    n = {"i": 0}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        n["i"] += 1
+        if n["i"] == 1:
+            return httpx.Response(429, json={"error": {"message": "rate limited"}})
+        return httpx.Response(
+            200, json=anthropic_message("m", [{"type": "text", "text": "ok"}], {"input_tokens": 1, "output_tokens": 1})
+        )
+
+    slot_free: list[bool] = []
+    gw = make_gateway(
+        LlmConfig(retry=RetryConfig(jitter=0)),
+        secrets=InMemorySecretsStore({"anthropic": "sk-ant-x-1234567"}),
+        transport=httpx.MockTransport(handler),
+        sleep=lambda s: slot_free.append(not gw.limiter._sem("anthropic").locked()),
+    )
+    gw.limiter.set_limit("anthropic", 1)
+    text, _ = await gw.call(Purpose.gm_turn, MSGS, ctx=CTX)
+    assert text == "ok"
+    assert slot_free == [True]
+
+
+async def test_http_timeout_leaves_room_to_retry(env, make_gateway, usage_rows):
+    hits: list = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        hits.append(req)
+        if len(hits) == 1:
+            raise httpx.ReadTimeout("simulated read timeout")
+        return httpx.Response(
+            200, json=anthropic_message("m", [{"type": "text", "text": "ok"}], {"input_tokens": 1, "output_tokens": 1})
+        )
+
+    sleeps: list[float] = []
+    gw = make_gateway(
+        LlmConfig(retry=RetryConfig(jitter=0)),
+        secrets=InMemorySecretsStore({"anthropic": "sk-ant-x-1234567"}),
+        transport=httpx.MockTransport(handler),
+        sleep=lambda s: (sleeps.append(s), env.clock.tick(s)),
+    )
+    text, _ = await gw.call(Purpose.gm_turn, MSGS, ctx=CTX, timeout_s=0.5)
+    assert text == "ok" and len(hits) == 2 and sleeps == [1.0]
+    assert (await usage_rows(env))[0].outcome == "ok"
+
+
+async def test_compatible_endpoint_does_not_send_env_org_headers(env, make_gateway, monkeypatch):
+    monkeypatch.setenv("OPENAI_ORG_ID", "org-secret-123")
+    monkeypatch.setenv("OPENAI_PROJECT_ID", "proj-secret-456")
+    seen: list = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req.headers)
+        body = json.loads(req.content)
+        return httpx.Response(200, json=openai_completion(body["model"], '{"speech": "Reply"}', 7, 2))
+
+    cfg = LlmConfig(
+        providers=ProvidersConfig(
+            compatible=[
+                CompatibleEndpoint(
+                    name="thirdparty", base_url="https://thirdparty.example/v1", discover=False, models=["m1"]
+                )
+            ]
+        ),
+        retry=RetryConfig(jitter=0),
+    )
+    gw = make_gateway(cfg, transport=httpx.MockTransport(handler))
+    gw.catalog.discover("openai_compatible:thirdparty")
+    ctx = CallContext(game_id="gam_1", job_id="job_1", model_override="thirdparty:m1")
+    await gw.call(Purpose.summary_draft, MSGS, ctx=ctx, output_schema=Out)
+    assert seen
+    for headers in seen:
+        assert "openai-organization" not in headers and "openai-project" not in headers
+
+
+def test_classify_reclassifies_overload_and_html_output_errors():
+    from pydantic_ai.exceptions import UnexpectedModelBehavior
+
+    from fireside.llm._pai import classify
+    from fireside.llm.errors import ProviderTransient
+
+    overload = UnexpectedModelBehavior("Invalid response: insufficient_system_resource, please retry later")
+    assert isinstance(classify(overload, "deepseek"), ProviderTransient)
+    html = UnexpectedModelBehavior("Invalid response from openai chat completions endpoint, expected JSON data")
+    assert isinstance(classify(html, "openai_compatible:x"), ProviderTransient)
+    genuine = UnexpectedModelBehavior("choices.0.finish_reason: Input should be 'stop', 'length', 'content_filter'")
+    assert classify(genuine, "x") is None
+
+
+async def test_retry_after_honored_and_capped(make_gateway):
+    n = {"i": 0}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        n["i"] += 1
+        if n["i"] == 1:
+            return httpx.Response(429, headers={"retry-after": "7"}, json={})
+        if n["i"] == 2:
+            return httpx.Response(503, headers={"retry-after": "999"}, json={})
+        return httpx.Response(
+            200, json=anthropic_message("m", [{"type": "text", "text": "ok"}], {"input_tokens": 1, "output_tokens": 1})
+        )
+
+    sleeps: list[float] = []
+    gw = make_gateway(
+        LlmConfig(retry={"max_retry_after_s": 30.0}),
+        secrets=InMemorySecretsStore({"anthropic": "sk-ant-x-1234567"}),
+        transport=httpx.MockTransport(handler),
+        sleep=sleeps.append,
+    )
+    text, _ = await gw.call(Purpose.gm_turn, MSGS, ctx=CTX)
+    assert text == "ok" and sleeps == [7.0, 30.0]
+
+
+async def test_rejected_no_retry_and_redacted(make_gateway):
+    key = "sk-ant-leaky-key-998877"
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": {"message": f"bad request for key {key}"}})
+
+    sleeps: list[float] = []
+    gw = make_gateway(
+        LlmConfig(),
+        secrets=InMemorySecretsStore({"anthropic": key}),
+        transport=httpx.MockTransport(handler),
+        sleep=sleeps.append,
+    )
+    with pytest.raises(DomainError) as ei:
+        await gw.call(Purpose.gm_turn, MSGS, ctx=CTX)
+    assert ei.value.code == ErrorCode.E_PROVIDER_REJECTED and not sleeps
+    assert key not in json.dumps(ei.value.details, ensure_ascii=False)
+
+
+def test_flatten_and_classify_v2_71_parts_and_timeout():
+    from dataclasses import dataclass
+
+    from pydantic_ai.exceptions import ModelTimeoutError
+    from pydantic_ai.messages import (
+        CompactionPart,
+        InstructionCapabilityPart,
+        ModelRequest,
+        OperatorSource,
+        OperatorText,
+        RetryFeedbackPart,
+        RetryInfo,
+        ToolReturnPart,
+    )
+
+    from fireside.llm._pai import classify, flatten
+    from fireside.llm.errors import ProviderTransient
+
+    @dataclass(repr=False, kw_only=True)
+    class NotePart(InstructionCapabilityPart, namespace="test"):
+        pass
+
+    msg = ModelRequest(
+        parts=[
+            CompactionPart(content="Story so far"),
+            RetryFeedbackPart(content="Supply the missing field.", retry=RetryInfo(cause="model_retry")),
+            ToolReturnPart(tool_name="recall", content="Invalid arguments", outcome="retried"),
+            NotePart(content=OperatorText("One step remains."), source=OperatorSource()),
+        ]
+    )
+    texts = [m.content for m in flatten([msg])]
+    assert any("[summary] Story so far" in t for t in texts)
+    assert any("[retry]" in t and "Supply the missing field." in t for t in texts)
+    assert any("[retry:recall]" in t and "Invalid arguments" in t for t in texts)
+    assert any("One step remains." in t for t in texts)
+
+    timeout = ModelTimeoutError(model_name="m", message="upstream read failed")
+    classified = classify(timeout, "openai")
+    assert isinstance(classified, ProviderTransient) and classified.kind == "timeout"
+
+
+async def test_anthropic_caches_static_instructions_tools_and_table_history(make_gateway):
+    calls = []
+    gateway = make_gateway(
+        LlmConfig(model="anthropic:claude-sonnet-5-5"),
+        secrets=InMemorySecretsStore({"anthropic": "sk-ant-secret-123456"}),
+        transport=anthropic_server(calls),
+    )
+    _, usage = await gateway.call(
+        Purpose.gm_turn,
+        MSGS,
+        ctx=CallContext(game_id="gam_one", seat_id="seat_one", model_override="openai:gpt-4.1-mini"),
+        output_schema=Out,
+    )
+    assert usage.model == "anthropic:claude-sonnet-5-5"
+    body = json.loads(calls[-1].content)
+    assert body["system"][-1]["cache_control"]["type"] == "ephemeral"
+    assert body["tools"][-1]["cache_control"]["type"] == "ephemeral"
+    assert body["messages"][-1]["content"][-1]["cache_control"]["type"] == "ephemeral"
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_openai_transmits_seat_cache_key_in_both_modes(make_gateway, streaming):
+    from pydantic_ai.messages import ModelRequest, UserPromptPart
+    from pydantic_ai.models import ModelRequestParameters
+
+    bodies = []
+
+    def respond(req):
+        body = json.loads(req.content)
+        bodies.append(body)
+        if body.get("stream"):
+            chunk = {
+                "id": "chatcmpl-test",
+                "created": 1700000000,
+                "object": "chat.completion.chunk",
+                "model": body["model"],
+                "choices": [{"index": 0, "delta": {"role": "assistant", "content": "Yes"}}],
+            }
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                text=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n",
+            )
+        return httpx.Response(200, json=openai_completion(body["model"], "Yes", 30, 1))
+
+    gateway = make_gateway(
+        LlmConfig(model="openai:gpt-4.1-mini"),
+        secrets=InMemorySecretsStore({"openai": "test-key"}),
+        transport=httpx.MockTransport(respond),
+    )
+    for seat in ("seat_one", "seat_one", "seat_two"):
+        async with gateway.metered("gm_turn", CallContext(game_id="gam_table", seat_id=seat)) as meter:
+            messages = [ModelRequest(parts=[UserPromptPart(content="Open the door")])]
+            if streaming:
+                async with meter.model.request_stream(messages, meter.settings, ModelRequestParameters()) as response:
+                    async for _ in response:
+                        pass
+            else:
+                await meter.model.request(messages, meter.settings, ModelRequestParameters())
+    assert [body["prompt_cache_key"] for body in bodies] == [
+        "gam_table:seat_one",
+        "gam_table:seat_one",
+        "gam_table:seat_two",
+    ]

@@ -1,0 +1,177 @@
+"""Distribution and discovery of bundled adventures."""
+
+from __future__ import annotations
+
+import logging
+import os
+from importlib import resources
+from importlib.resources.abc import Traversable
+from pathlib import Path
+
+from fireside_kernel.errors import NotFound
+from fireside_kernel.errors import ValidationError as DomainValidationError
+from fireside_kernel.front_matter import normalize_newlines, split_front_matter
+from pydantic import BaseModel, ConfigDict, Field
+
+logger = logging.getLogger(__name__)
+
+#: A sample directory is identified by its Markdown manifest.
+MANIFEST = "module.md"
+#: Maximum number of Markdown files per sample.
+MAX_FILES = 500
+
+
+class PlaySampleSpec(BaseModel):
+    """Adventure catalog metadata."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    description: str = ""
+    license_note: str = ""
+    #: Optional rule system declared by the bundled rule folder.
+    rules: str = ""
+    #: Rule directory under rules/ to install before the adventure.
+    rule_folder: str = ""
+    world_folder: str = ""
+
+
+class PlaySample(BaseModel):
+    spec: PlaySampleSpec
+    #: Markdown paths and text sorted by relative path.
+    files: list[tuple[str, str]]
+
+
+def _root() -> Traversable:
+    return resources.files("fireside.samples") / "play"
+
+
+def _private_root() -> Path | None:
+    raw = os.environ.get("FIRESIDE_PRIVATE_SAMPLES", "")
+    if not raw:
+        return None
+    root = Path(raw).expanduser()
+    return root if root.is_dir() else None
+
+
+def _play_roots() -> list[Traversable]:
+    roots: list[Traversable] = []
+    private = _private_root()
+    if private is not None and (private / "play").is_dir():
+        roots.append(private / "play")
+    roots.append(_root())
+    return roots
+
+
+def _content_roots(directory: str) -> list[Traversable]:
+    roots: list[Traversable] = []
+    private = _private_root()
+    if private is not None and (private / directory).is_dir():
+        roots.append(private / directory)
+    roots.append(resources.files("fireside.samples") / directory)
+    return roots
+
+
+def _sample_folder(name: str) -> Traversable | None:
+    if not name or "/" in name or name.startswith("."):
+        return None
+    for root in _play_roots():
+        folder = root / name
+        if folder.is_dir() and (folder / MANIFEST).is_file():
+            return folder
+    return None
+
+
+def _spec(name: str, manifest: str) -> PlaySampleSpec:
+    front, _seed = split_front_matter(f"{name}/{MANIFEST}", normalize_newlines(manifest))
+
+    def value(key: str) -> str:
+        raw = front.get(key)
+        return "" if raw is None else str(raw).strip()
+
+    # Listing metadata may override the module description and license.
+    return PlaySampleSpec(
+        name=name,
+        title=value("title") or name,
+        description=value("sample_description") or value("description"),
+        license_note=value("sample_license") or value("license"),
+        rules=value("rules"),
+        rule_folder=value("rule_folder"),
+        world_folder=value("world_folder"),
+    )
+
+
+def _markdown_files(folder: Traversable, prefix: str = "") -> list[tuple[str, str]]:
+    files: list[tuple[str, str]] = []
+    for item in sorted(folder.iterdir(), key=lambda entry: entry.name):
+        if item.name.startswith("."):
+            continue
+        path = f"{prefix}{item.name}"
+        if item.is_dir():
+            files.extend(_markdown_files(item, f"{path}/"))
+        elif item.is_file() and item.name.lower().endswith(".md"):
+            files.append((path, item.read_text(encoding="utf-8")))
+    return files
+
+
+def _read(folder: Traversable) -> PlaySample:
+    name = folder.name
+    files = _markdown_files(folder)
+    if len(files) > MAX_FILES:
+        raise DomainValidationError(f"Sample {name} exceeds {MAX_FILES} files", {"sample": name})
+    return PlaySample(spec=_spec(name, dict(files)[MANIFEST]), files=files)
+
+
+def list_play_samples() -> list[PlaySampleSpec]:
+    by_name: dict[str, PlaySampleSpec] = {}
+    for root in _play_roots():
+        if not root.is_dir():
+            continue
+        for folder in sorted(root.iterdir(), key=lambda item: item.name):
+            manifest = folder / MANIFEST
+            if folder.is_dir() and manifest.is_file() and folder.name not in by_name:
+                by_name[folder.name] = _spec(folder.name, manifest.read_text(encoding="utf-8"))
+    return [by_name[name] for name in sorted(by_name)]
+
+
+def load_play_sample(name: str) -> PlaySample:
+    folder = _sample_folder(name)
+    if folder is None:
+        raise NotFound("sample", name, f"Unknown sample {name}")
+    return _read(folder)
+
+
+def has_play_sample(name: str) -> bool:
+    return _sample_folder(name) is not None
+
+
+def load_rule_folder(spec: PlaySampleSpec) -> list[tuple[str, str]] | None:
+    return _load_folder(spec.rule_folder, "rules", "rule.md")
+
+
+def load_world_folder(spec: PlaySampleSpec) -> list[tuple[str, str]] | None:
+    return _load_folder(spec.world_folder, "worlds", "world.md")
+
+
+def _load_folder(name: str, directory: str, manifest: str) -> list[tuple[str, str]] | None:
+    if not name:
+        return None
+    if name.startswith(".") or "/" in name or chr(92) in name:
+        raise DomainValidationError("Invalid content folder", {"folder": name})
+    for root in _content_roots(directory):
+        folder = root / name
+        if folder.is_dir() and (folder / manifest).is_file():
+            return _markdown_files(folder)
+    raise DomainValidationError("Missing content folder", {"folder": name})
+
+
+__all__ = [
+    "MANIFEST",
+    "PlaySample",
+    "PlaySampleSpec",
+    "has_play_sample",
+    "list_play_samples",
+    "load_play_sample",
+    "load_rule_folder",
+    "load_world_folder",
+]

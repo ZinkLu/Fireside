@@ -3,32 +3,43 @@
 import ast
 import json
 import re
+import sys
 from pathlib import Path
 
-LIBS = Path(__file__).resolve().parents[1] / "libs"
+BACKEND = Path(__file__).resolve().parents[1]
+SRC = BACKEND / "src"
+LIBS = BACKEND / "libs"
 
+# Import layers, highest first. A unit imports only units in lower layers; units in one layer do not import each other.
+# Units are the business modules `fireside.<module>`, the shared `fireside_models` and each library under libs/.
 LAYERS = [
-    {"fireside_cli"},
-    {"fireside_server"},
-    {"fireside_store"},
-    {"fireside_access", "fireside_authoring", "fireside_media"},
-    {"fireside_play"},
-    {"fireside_agents"},
-    {"fireside_world", "fireside_llm", "fireside_samples"},
+    {"fireside"},
+    {"fireside.cli"},
+    {"fireside.server"},
+    {"fireside.store"},
+    {"fireside.access"},
+    {"fireside.authoring", "fireside.play"},
+    {"fireside.module", "fireside.media"},
+    {"fireside.rule"},
+    {"fireside.world", "fireside.agents", "fireside.samples"},
+    {"fireside.llm"},
+    {"fireside_models"},
     {"fireside_docs"},
     {"fireside_kernel"},
     {"fireside_ioc"},
 ]
-ALLOWED_EXTRA: set[tuple[str, str]] = set()
-DOMAIN = [
-    "fireside_authoring",
+DOMAIN = {
+    "fireside.world",
+    "fireside.rule",
+    "fireside.module",
+    "fireside.authoring",
+    "fireside.play",
+    "fireside.media",
+    "fireside.access",
+    "fireside.agents",
     "fireside_docs",
-    "fireside_world",
-    "fireside_agents",
-    "fireside_play",
-    "fireside_media",
-    "fireside_access",
-]
+    "fireside_models",
+}
 IO_FORBIDDEN = {
     "sqlite3",
     "sqlalchemy",
@@ -39,136 +50,220 @@ IO_FORBIDDEN = {
     "openai",
     "fastapi",
     "PIL",
-    "fireside_store",
-    "fireside_server",
+    "fireside.store",
+    "fireside.server",
 }
+#: Pure derivations that define persisted identifiers, fingerprints and schemas; they ship with the shared models.
+MODEL_FUNCTIONS = {
+    "base_world_schema",
+    "check_rule_id",
+    "document_paths",
+    "resolve_rule_schema",
+    "rule_fingerprint",
+    "stable_id",
+    "template_key",
+}
+LAYER_NAMED_DIRECTORIES = {"application", "domain", "protocol", "protocols"}
 
 
-def _layer(pkg):
+def _rel(path: Path) -> str:
+    return str(path.relative_to(BACKEND))
+
+
+def _unit(path: Path) -> str | None:
+    parts = path.relative_to(BACKEND).parts
+    if parts[0] == "src" and len(parts) > 2:
+        if parts[1] == "fireside":
+            return "fireside" if len(parts) == 3 else f"fireside.{parts[2]}"
+        return parts[1]
+    if parts[0] == "libs" and len(parts) > 4 and parts[2] == "src":
+        return parts[3]
+    return None
+
+
+def _layer(unit: str | None) -> int | None:
     for i, layer in enumerate(LAYERS):
-        if pkg in layer:
+        if unit in layer:
             return i
     return None
 
 
-def _imports(pkg):
-    root = next(LIBS.glob(f"*/src/{pkg}"))
-    for f in root.rglob("*.py"):
-        tree = ast.parse(f.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
+def _source_files() -> list[Path]:
+    """Production modules under src/ and libs/*/src/; colocated unit tests are not production code."""
+    files = [*SRC.rglob("*.py"), *LIBS.glob("*/src/**/*.py")]
+    return sorted(f for f in files if not {"tests", "__pycache__"} & set(f.relative_to(BACKEND).parts))
+
+
+def _files(*units: str) -> list[Path]:
+    return [f for f in _source_files() if _unit(f) in units]
+
+
+def _imports(files: list[Path]):
+    """Yield (file, absolute module name) for every import, including `from package import submodule`."""
+    for f in files:
+        for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Import):
                 for a in node.names:
-                    yield f, a.name.split(".")[0]
-            elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-                yield f, node.module.split(".")[0]
+                    yield f, a.name
+            elif isinstance(node, ast.ImportFrom):
+                assert node.level == 0, f"{_rel(f)}:{node.lineno}: use absolute imports"
+                if node.module == "fireside":
+                    for a in node.names:
+                        yield f, f"fireside.{a.name}"
+                elif node.module:
+                    yield f, node.module
 
 
-def _all_packages():
-    return [p.name for p in LIBS.glob("*/src/fireside_*") if p.is_dir()]
+def _target(module: str) -> str | None:
+    head, _, rest = module.partition(".")
+    if head == "fireside":
+        return f"fireside.{rest.split('.')[0]}" if rest else "fireside"
+    return head if _layer(head) is not None else None
+
+
+def _matches(module: str, names: set[str]) -> bool:
+    return any(module == name or module.startswith(name + ".") for name in names)
+
+
+def _base_names(node: ast.ClassDef) -> set[str]:
+    out = set()
+    for base in node.bases:
+        if isinstance(base, ast.Subscript):
+            base = base.value
+        if isinstance(base, ast.Name):
+            out.add(base.id)
+        elif isinstance(base, ast.Attribute):
+            out.add(base.attr)
+    return out
+
+
+def test_every_source_file_belongs_to_a_layer():
+    unclassified = sorted({_rel(f) for f in _source_files() if _layer(_unit(f)) is None})
+    assert not unclassified, "Unclassified source files:\n" + "\n".join(unclassified)
 
 
 def test_layers_are_one_way():
     bad = []
-    for pkg in _all_packages():
-        mine = _layer(pkg)
-        assert mine is not None, f"Unclassified package: {pkg}"
-        for f, mod in _imports(pkg):
-            if not mod.startswith("fireside_") or mod == pkg:
-                continue
-            other = _layer(mod)
-            if other is None or mine is None:
-                continue
-            if other < mine or (other == mine and (pkg, mod) not in ALLOWED_EXTRA):
-                if (pkg, mod) not in ALLOWED_EXTRA:
-                    bad.append(f"{f.relative_to(LIBS)}: {pkg} → {mod}")
+    for f, module in _imports(_source_files()):
+        mine, target = _unit(f), _target(module)
+        if target is None or target == mine:
+            continue
+        if _layer(target) <= _layer(mine):
+            bad.append(f"{_rel(f)}: {mine} → {target} ({module})")
     assert not bad, "\n".join(bad)
 
 
 def test_domain_packages_do_no_io():
-    bad = [f"{f.relative_to(LIBS)}: {mod}" for pkg in DOMAIN for f, mod in _imports(pkg) if mod in IO_FORBIDDEN]
+    bad = [f"{_rel(f)}: {module}" for f, module in _imports(_files(*DOMAIN)) if _matches(module, IO_FORBIDDEN)]
     assert not bad, "\n".join(bad)
 
 
 def test_loro_confined_to_docs():
-    bad = [
-        f"{f.relative_to(LIBS)}: {mod}"
-        for pkg in _all_packages()
-        if pkg != "fireside_docs"
-        for f, mod in _imports(pkg)
-        if mod in {"loro", "pycrdt"}
-    ]
+    others = [f for f in _source_files() if _unit(f) != "fireside_docs"]
+    bad = [f"{_rel(f)}: {module}" for f, module in _imports(others) if _matches(module, {"loro", "pycrdt"})]
     assert not bad, "\n".join(bad)
 
 
 def test_only_gateways_talk_to_providers():
     bad = []
-    for pkg in _all_packages():
-        if pkg == "fireside_llm":
-            continue
-        for f, mod in _imports(pkg):
-            if mod in {"anthropic", "openai", "replicate", "elevenlabs", "stability_sdk"}:
-                bad.append(f"{f.relative_to(LIBS)}: {mod}")
-            if mod == "httpx" and pkg not in ("fireside_server", "fireside_cli"):
-                bad.append(f"{f.relative_to(LIBS)}: httpx")
+    for f, module in _imports([f for f in _source_files() if _unit(f) != "fireside.llm"]):
+        if _matches(module, {"anthropic", "openai", "replicate", "elevenlabs", "stability_sdk"}):
+            bad.append(f"{_rel(f)}: {module}")
+        if _matches(module, {"httpx"}) and _unit(f) not in ("fireside.server", "fireside.cli"):
+            bad.append(f"{_rel(f)}: httpx")
     assert not bad, "\n".join(bad)
 
 
 def test_pydantic_ai_provider_modules_only_in_llm():
-    forbidden = ("pydantic_ai.models.anthropic", "pydantic_ai.models.openai", "pydantic_ai.providers")
-    bad = []
-    for pkg in _all_packages():
-        if pkg == "fireside_llm":
-            continue
-        root = next(LIBS.glob(f"*/src/{pkg}"))
-        for f in root.rglob("*.py"):
-            for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
-                names = []
-                if isinstance(node, ast.Import):
-                    names = [a.name for a in node.names]
-                elif isinstance(node, ast.ImportFrom) and node.module:
-                    names = [node.module]
-                bad.extend(f"{f.relative_to(LIBS)}: {n}" for n in names if n.startswith(forbidden))
+    forbidden = {"pydantic_ai.models.anthropic", "pydantic_ai.models.openai", "pydantic_ai.providers"}
+    others = [f for f in _source_files() if _unit(f) != "fireside.llm"]
+    bad = [f"{_rel(f)}: {module}" for f, module in _imports(others) if _matches(module, forbidden)]
     assert not bad, "\n".join(bad)
 
 
 def test_agents_harness_imports_confined_to_default_impl():
-    allowed = {"pydantic_ai.py"}
-    root = next(LIBS.glob("*/src/fireside_agents"))
-    bad = []
-    for f in root.rglob("*.py"):
-        if f.name in allowed and f.parent.name == "loops":
-            continue
-        for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
-            names = []
-            if isinstance(node, ast.Import):
-                names = [a.name for a in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                names = [node.module]
-            bad.extend(
-                f"{f.relative_to(LIBS)}: {n}" for n in names if n.startswith(("pydantic_ai", "pydantic_ai_harness"))
-            )
+    files = [f for f in _files("fireside.agents") if not (f.name == "pydantic_ai.py" and f.parent.name == "loops")]
+    bad = [
+        f"{_rel(f)}: {module}"
+        for f, module in _imports(files)
+        if _matches(module, {"pydantic_ai", "pydantic_ai_harness"})
+    ]
     assert not bad, "\n".join(bad)
 
 
 def test_agents_sdk_imports_confined_to_loop_impls():
-    root = next(LIBS.glob("*/src/fireside_agents"))
-    bad = []
-    for f in root.rglob("*.py"):
-        for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
-            names = []
-            if isinstance(node, ast.Import):
-                names = [a.name for a in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                names = [node.module]
-            bad.extend(f"{f.relative_to(LIBS)}: {n}" for n in names if n in ("claude_agent_sdk", "openai_codex"))
+    bad = [
+        f"{_rel(f)}: {module}"
+        for f, module in _imports(_files("fireside.agents"))
+        if module in ("claude_agent_sdk", "openai_codex")
+    ]
     assert not bad, "\n".join(bad)
+
+
+def test_no_layer_named_directories():
+    roots = [SRC, *LIBS.glob("*/src")]
+    bad = sorted(
+        _rel(d)
+        for root in roots
+        for d in root.rglob("*")
+        if d.is_dir() and d.name in LAYER_NAMED_DIRECTORIES and "__pycache__" not in d.parts
+    )
+    assert not bad, "Organise modules by business area, not by application/domain/protocol layers:\n" + "\n".join(bad)
+
+
+def test_services_live_in_service_packages():
+    bad = []
+    for f in _source_files():
+        parts = f.relative_to(SRC).parts if f.is_relative_to(SRC) else ()
+        in_service = len(parts) > 3 and parts[0] == "fireside" and parts[2] == "service"
+        for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ClassDef) and "BaseService" in _base_names(node) and not in_service:
+                bad.append(f"{_rel(f)}: {node.name}")
+    assert not bad, "BaseService subclasses belong in fireside/<module>/service/:\n" + "\n".join(bad)
+
+
+def test_module_internals_do_not_import_service():
+    bad = []
+    for f, module in _imports([f for f in _source_files() if f.is_relative_to(SRC / "fireside")]):
+        parts = f.relative_to(SRC).parts
+        if len(parts) < 3 or (len(parts) > 3 and parts[2] == "service"):
+            continue
+        if _matches(module, {f"fireside.{parts[1]}.service"}):
+            bad.append(f"{_rel(f)}: {module}")
+    assert not bad, "Code outside service/ must not depend on its module's services:\n" + "\n".join(bad)
+
+
+def test_models_are_pure_data():
+    allowed = {"pydantic", "pydantic_core", "fireside_kernel", "fireside_docs", "fireside_models"}
+    bad = []
+    files = _files("fireside_models")
+    for f, module in _imports(files):
+        head = module.split(".")[0]
+        if head not in allowed and head not in sys.stdlib_module_names:
+            bad.append(f"{_rel(f)}: imports {module}")
+    for f in files:
+        for node in ast.parse(f.read_text(encoding="utf-8")).body:
+            if isinstance(node, ast.ClassDef) and _base_names(node) & {"Protocol", "BaseService"}:
+                bad.append(f"{_rel(f)}: {node.name} is an interface or service")
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name not in MODEL_FUNCTIONS:
+                bad.append(f"{_rel(f)}: function {node.name} is not a whitelisted derivation")
+    assert not bad, "\n".join(bad)
+
+
+def test_libs_are_business_free():
+    bad = [
+        f"{_rel(f)}: {module}"
+        for f, module in _imports(list(LIBS.glob("*/src/**/*.py")))
+        if _matches(module, {"fireside", "fireside_models"})
+    ]
+    assert not bad, "Libraries under libs/ must not depend on Fireside business code:\n" + "\n".join(bad)
 
 
 async def test_tables_are_classified(tmp_path):
     import sqlite3
     from contextlib import closing
 
-    from fireside_store import Database
+    from fireside.store.database import Database
 
     db = Database(tmp_path / "fireside.db")
     await db.migrate()
@@ -228,17 +323,12 @@ def test_openapi_has_no_score_fields(client):
 
 
 def test_server_defines_no_services():
-    root = next(LIBS.glob("*/src/fireside_server"))
     bad = []
-    for f in sorted(root.rglob("*.py")):
+    for f in _files("fireside.server"):
         for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
-            if not isinstance(node, ast.ClassDef):
-                continue
-            for base in node.bases:
-                name = base.id if isinstance(base, ast.Name) else base.attr if isinstance(base, ast.Attribute) else None
-                if name == "BaseService":
-                    bad.append(f"{f.name}: {node.name}")
-    assert not bad, "BaseService belongs in a domain package: \n" + "\n".join(bad)
+            if isinstance(node, ast.ClassDef) and "BaseService" in _base_names(node):
+                bad.append(f"{f.name}: {node.name}")
+    assert not bad, "BaseService belongs in a business module: \n" + "\n".join(bad)
 
 
 def _repos_write_violations(
@@ -292,14 +382,13 @@ def _repos_write_violations(
 
 
 def test_server_does_not_write_repositories():
-    """Domain services own content writes. Sample installation may record its install receipt."""
-    root = next(LIBS.glob("*/src/fireside_server"))
+    """Business services own content writes. Sample installation may record its install receipt."""
     bad = []
-    for f in sorted(root.rglob("*.py")):
+    for f in _files("fireside.server"):
         source = f.read_text(encoding="utf-8")
         allowed = "c.repos.sample_installs.add" if f.name == "samples.py" else None
-        bad.extend(f"{f.relative_to(LIBS)}: {v}" for v in _repos_write_violations(source, allowed_call=allowed))
-    assert not bad, "Server writes must go through a domain service: \n" + "\n".join(bad)
+        bad.extend(f"{_rel(f)}: {v}" for v in _repos_write_violations(source, allowed_call=allowed))
+    assert not bad, "Server writes must go through a business service: \n" + "\n".join(bad)
 
 
 def test_repository_write_guard_catches_real_violations():

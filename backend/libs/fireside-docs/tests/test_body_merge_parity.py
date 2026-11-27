@@ -8,14 +8,10 @@ refactoring preserves 100% identical merge behavior on both paths.
 from __future__ import annotations
 
 import pytest
-from fireside_docs.domain.collaboration import export_snapshot, open_body, write_document
-from fireside_docs.domain.document import document_from_markdown
-from fireside_docs.domain.fork import (
-    DocumentFork,
-    analyze_body_merge,
-    resolve_body_merge_ours,
-    three_way_merge_markdown_ours,
-)
+from fireside_docs.collaboration import export_snapshot, open_body, write_document
+from fireside_docs.document import document_from_markdown
+from fireside_docs.fork import DocumentFork, analyze_body_merge, resolve_body_merge_ours
+from fireside_docs.markdown_merge import three_way_merge_markdown_ours
 
 
 def _seed(markdown: str) -> bytes:
