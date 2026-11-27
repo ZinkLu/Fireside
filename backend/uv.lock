@@ -5,6 +5,8 @@ requires-python = ">=3.12, <3.15"
 [manifest]
 members = [
     "fireside",
+    "fireside-calc",
+    "fireside-dice",
     "fireside-docs",
     "fireside-ioc",
     "fireside-kernel",
@@ -292,6 +294,8 @@ dependencies = [
     { name = "alembic" },
     { name = "anyio" },
     { name = "fastapi" },
+    { name = "fireside-calc" },
+    { name = "fireside-dice" },
     { name = "fireside-docs" },
     { name = "fireside-ioc" },
     { name = "fireside-kernel" },
@@ -303,7 +307,6 @@ dependencies = [
     { name = "pydantic" },
     { name = "pydantic-ai-harness" },
     { name = "pydantic-ai-slim", extra = ["anthropic", "openai"] },
-    { name = "pydantic-monty" },
     { name = "python-multipart" },
     { name = "pyyaml" },
     { name = "sqlalchemy", extra = ["asyncio"] },
@@ -329,6 +332,8 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.16.5" },
     { name = "anyio", specifier = ">=4.0.0" },
     { name = "fastapi", specifier = ">=0.115.0" },
+    { name = "fireside-calc", editable = "libs/fireside-calc" },
+    { name = "fireside-dice", editable = "libs/fireside-dice" },
     { name = "fireside-docs", editable = "libs/fireside-docs" },
     { name = "fireside-ioc", editable = "libs/fireside-ioc" },
     { name = "fireside-kernel", editable = "libs/fireside-kernel" },
@@ -340,7 +345,6 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.9.0" },
     { name = "pydantic-ai-harness", specifier = "==0.71.0" },
     { name = "pydantic-ai-slim", extras = ["anthropic", "openai"], specifier = ">=2.71.0" },
-    { name = "pydantic-monty", specifier = ">=1.6.0" },
     { name = "python-multipart", specifier = ">=0.0.12" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.43" },
@@ -359,6 +363,26 @@ dev = [
     { name = "types-jsonschema", specifier = ">=4.26.0.20260518" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20260906" },
 ]
+
+[[package]]
+name = "fireside-calc"
+version = "0.2.0"
+source = { editable = "libs/fireside-calc" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "pydantic-monty" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.9.0" },
+    { name = "pydantic-monty", specifier = ">=1.6.0" },
+]
+
+[[package]]
+name = "fireside-dice"
+version = "0.2.0"
+source = { editable = "libs/fireside-dice" }
 
 [[package]]
 name = "fireside-docs"

@@ -4,6 +4,8 @@ version = "0.2.0"
 description = "Local tabletop roleplaying workspace"
 requires-python = ">=3.12,<3.15"
 dependencies = [
+    "fireside-calc",
+    "fireside-dice",
     "fireside-docs",
     "fireside-ioc",
     "fireside-kernel",
@@ -19,7 +21,6 @@ dependencies = [
     "pydantic>=2.9.0",
     "pydantic-ai-harness==0.71.0",
     "pydantic-ai-slim[anthropic,openai]>=2.71.0",
-    "pydantic-monty>=1.6.0",
     "python-multipart>=0.0.12",
     "pyyaml>=6.0",
     "sqlalchemy[asyncio]>=2.0.43",
@@ -31,6 +32,8 @@ dependencies = [
 fireside = "fireside.cli.main:app"
 
 [tool.uv.sources]
+fireside-calc = { workspace = true }
+fireside-dice = { workspace = true }
 fireside-docs = { workspace = true }
 fireside-ioc = { workspace = true }
 fireside-kernel = { workspace = true }

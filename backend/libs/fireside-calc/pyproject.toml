@@ -1,0 +1,13 @@
+[project]
+name = "fireside-calc"
+version = "0.2.0"
+description = "Deterministic, resource-bounded Python calculations over read-only JSON inputs"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.9.0",
+    "pydantic-monty>=1.6.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"

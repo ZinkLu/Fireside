@@ -9,6 +9,7 @@ import pkgutil
 from datetime import datetime
 from typing import TYPE_CHECKING, get_type_hints
 
+from fireside_dice import Dice, SystemDice
 from fireside_kernel.blobs import BlobReferenceRepository
 from fireside_kernel.clock import Clock
 from fireside_kernel.events import EventCollector
@@ -16,7 +17,6 @@ from fireside_kernel.repositories import Repositories, TransactionScope
 
 import fireside.store.repos
 from fireside.play.config import PlayConfig
-from fireside.play.dice import Dice, SystemDice
 from fireside.store.orm.transaction import transaction_scope
 from fireside.store.repositories import SqlRepositories
 

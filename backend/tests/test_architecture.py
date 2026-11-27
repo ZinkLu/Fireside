@@ -28,7 +28,8 @@ LAYERS = [
     {"fireside_models"},
     {"fireside_docs", "fireside_websearch"},
     {"fireside_kernel"},
-    {"fireside_ioc"},
+    # Standalone libraries: they import no other unit (see STANDALONE_LIBRARIES).
+    {"fireside_ioc", "fireside_dice", "fireside_calc"},
 ]
 DOMAIN = {
     "fireside.world",
@@ -76,6 +77,13 @@ MODEL_FUNCTIONS = {
     "template_key",
 }
 LAYER_NAMED_DIRECTORIES = {"application", "domain", "protocol", "protocols"}
+#: The lowest layer, with the third-party packages each library there may import besides the standard library.
+#: Each library is its own wheel, so these are also exactly the dependencies its pyproject.toml declares.
+STANDALONE_LIBRARIES = {
+    "fireside_ioc": {"dependency_injector"},
+    "fireside_dice": set(),
+    "fireside_calc": {"pydantic", "pydantic_monty"},
+}
 
 
 def _rel(path: Path) -> str:
@@ -187,6 +195,12 @@ def test_store_imports_no_business_modules():
 def test_loro_confined_to_docs():
     others = [f for f in _source_files() if _unit(f) != "fireside_docs"]
     bad = [f"{_rel(f)}: {module}" for f, module in _imports(others) if _matches(module, {"loro", "pycrdt"})]
+    assert not bad, "\n".join(bad)
+
+
+def test_monty_confined_to_calc():
+    others = [f for f in _source_files() if _unit(f) != "fireside_calc"]
+    bad = [f"{_rel(f)}: {module}" for f, module in _imports(others) if _matches(module, {"pydantic_monty"})]
     assert not bad, "\n".join(bad)
 
 
@@ -313,6 +327,27 @@ def test_libs_are_business_free():
             if isinstance(node, ast.ClassDef) and "DomainEvent" in _base_names(node):
                 bad.append(f"{_rel(f)}: business event {node.name}")
     assert not bad, "Libraries under libs/ must not depend on or define Fireside business code:\n" + "\n".join(bad)
+
+
+def _declared_dependencies(unit: str) -> set[str]:
+    """The distributions a library's pyproject.toml declares, normalized to the import names they provide."""
+    (pyproject,) = [p for p in LIBS.glob("*/pyproject.toml") if (p.parent / "src" / unit).is_dir()]
+    requirements = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["dependencies"]
+    return {re.split(r"[^A-Za-z0-9._-]", r, maxsplit=1)[0].lower().replace("-", "_") for r in requirements}
+
+
+def test_standalone_libraries_import_only_their_declared_dependencies():
+    assert set(STANDALONE_LIBRARIES) == LAYERS[-1]
+    bad = []
+    for unit, allowed in STANDALONE_LIBRARIES.items():
+        if (declared := _declared_dependencies(unit)) != allowed:
+            bad.append(f"{unit}: pyproject.toml declares {sorted(declared)}, expected {sorted(allowed)}")
+        for f, module in _imports(_files(unit)):
+            head = module.split(".")[0]
+            if head != unit and head not in allowed and head not in sys.stdlib_module_names:
+                bad.append(f"{_rel(f)}: {module}")
+    heading = "Standalone libraries import only the standard library and the dependencies they declare:\n"
+    assert not bad, heading + "\n".join(bad)
 
 
 async def test_tables_are_classified(tmp_path):

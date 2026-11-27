@@ -16,6 +16,8 @@ Read the [root AGENTS.md](../AGENTS.md) first. This file describes how `backend/
 | `libs/fireside-kernel/` | Business-free mechanisms: errors, prefixed IDs, domain events, clock, configuration, request context, transaction and blob protocols, paging, and front-matter, money, network, redaction and text helpers |
 | `libs/fireside-docs/` | The document engine: Loro collaboration, the ProseMirror AST and the wiki link grammar |
 | `libs/fireside-websearch/` | Web search API clients for Brave Search and Wikipedia: bounded JSON requests, `SearchError` failures and plain-text results with safe links |
+| `libs/fireside-dice/` | Dice notation: formulas with keep-highest and keep-lowest pools and constants, target checks, and the `Dice` random source with its `SystemDice` default |
+| `libs/fireside-calc/` | The calculation sandbox: deterministic, resource-bounded Python over read-only JSON inputs, run in Monty |
 | `tests/` | Integration tests, the architecture and contract gates, and shared test helpers in `tests/support/` |
 
 The business modules are `access`, `agents`, `authoring`, `llm`, `media`, `module`, `play`, `rule`, `samples` and `world`.
@@ -39,7 +41,7 @@ The import units are the package root `fireside`, each `fireside.<module>`, `fir
 11. `fireside_models`
 12. `fireside_docs`, `fireside_websearch`
 13. `fireside_kernel`
-14. `fireside_ioc`
+14. `fireside_ioc`, `fireside_dice`, `fireside_calc`
 
 Further rules:
 
@@ -89,8 +91,10 @@ Libraries under `libs/` carry no Fireside business:
 
 - They never import `fireside` or `fireside_models`.
 - They define no business ID types and no business events.
-- Loro stays inside `fireside_docs`.
+- Loro stays inside `fireside_docs`, and Monty (`pydantic_monty`) inside `fireside_calc`.
 - `fireside_websearch` imports only the standard library and the third-party packages it declares, and declares no Fireside distribution, so it installs and runs on its own. The authoring search semantics (provider choice, credentials, availability, query rules, citations and error codes) stay in the adapter `fireside.bootstrap.web_search`.
+- The libraries in the lowest layer are standalone: each imports only the standard library and the third-party packages its `pyproject.toml` declares (`STANDALONE_LIBRARIES` in the gate), so its wheel installs and works on its own.
+- A standalone library raises its own exceptions. The business module that uses it turns them into Fireside errors and records, as `fireside.play.dice` turns `DiceError` into `ValidationError` and a `RollOutcome`, and `fireside.play.calculator` turns `CalculationError` into a `CalcResult` with the table's wording.
 
 ## Tests
 
@@ -108,6 +112,13 @@ Adding a business module:
 2. Place `fireside.<module>` in a layer of `LAYERS` in `tests/test_architecture.py`, and add it to `DOMAIN` if it does no IO.
 3. Add its service package to `SERVICE_PACKAGES`.
 4. Add its path to the matching rule in `RULES` in `scripts/test.sh`.
+
+Adding a library:
+
+1. Create `libs/fireside-<name>/` with its `pyproject.toml`, `src/fireside_<name>/` (including `py.typed`) and `tests/`.
+2. Add it to the root `dependencies` and `[tool.uv.sources]` in `pyproject.toml`, then run `uv lock`.
+3. Place `fireside_<name>` in a layer of `LAYERS`; in the lowest layer, also list its third-party imports in `STANDALONE_LIBRARIES`.
+4. Add its path to `RULES` in `scripts/test.sh`, with the integration tests and browser specs of the features that use it.
 
 Adding a repository: implement `Sql<Name>Repository` in `src/fireside/store/repos/`, expose it as a typed `SqlRepositories` member, and add any new table to `test_tables_are_classified`.
 

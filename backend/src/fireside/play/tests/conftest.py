@@ -15,7 +15,7 @@ from fireside.play.service.games import GameService
 from fireside.play.service.turns import TurnService
 from fireside.play.service.table import TableService
 from fireside_models.play import Game, GameEvent, Occupant, Seat, SeatPlan
-from fireside.play.dice import Dice
+from fireside_dice import Dice
 from fireside.store.orm.transaction import transaction_scope
 from tests.support.env import Env, Seeded, make_env, seed
 
