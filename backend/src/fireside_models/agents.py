@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Final, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from fireside_models.base import FrozenModel
 from fireside_models.ids import AgentTraceId, GameId, SeatId
 
 logger = logging.getLogger(__name__)
@@ -64,10 +64,9 @@ class AgentTemplate(BaseModel):
         return f"{base.strip()}\n\n{extra}" if extra else base.strip()
 
 
-@dataclass(frozen=True, kw_only=True)
-class ToolCallRecord:
+class ToolCallRecord(FrozenModel):
     name: str
-    args: dict[str, Any] = field(default_factory=dict)
+    args: dict[str, Any] = Field(default_factory=dict)
     result_preview: str = ""
     result_chars: int = 0
     ms: int = 0
@@ -84,8 +83,7 @@ class ToolCallRecord:
         }
 
 
-@dataclass(frozen=True, kw_only=True)
-class AgentTrace:
+class AgentTrace(FrozenModel):
     "Owner-visible diagnostic record of one completed or failed run."
 
     id: AgentTraceId
@@ -114,8 +112,7 @@ class AgentTrace:
 LoopAuth = Literal["gateway", "api_key", "login"]
 
 
-@dataclass(frozen=True)
-class LoopStatus:
+class LoopStatus(FrozenModel):
     "Availability of an agent engine."
 
     installed: bool
@@ -124,8 +121,7 @@ class LoopStatus:
     detail: str = ""
 
 
-@dataclass(frozen=True)
-class LoopInfo:
+class LoopInfo(FrozenModel):
     "Metadata for a registered engine."
 
     name: str

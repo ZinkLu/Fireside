@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Sequence
-from dataclasses import asdict, is_dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
 
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import NotFound, ValidationError
+from pydantic import BaseModel
 
 from fireside.store.repos.agents import SqlAgentTraceRepository
 from fireside.store.repos.games import (
@@ -42,8 +42,8 @@ _BEARER = re.compile(r"\bBearer\s+[^\s\"',;]+", re.I)
 
 def _clean(value: object) -> object:
     """Redact credentials that may occur in tool arguments or error details."""
-    if is_dataclass(value) and not isinstance(value, type):
-        return _clean(asdict(value))
+    if isinstance(value, BaseModel):
+        return _clean(value.model_dump())
     if isinstance(value, datetime):
         return value.isoformat()
     if isinstance(value, dict):

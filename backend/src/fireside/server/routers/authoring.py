@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends
@@ -56,7 +55,6 @@ class Capabilities(BaseModel):
     web_search: SearchCapabilities
 
 
-@dataclass(frozen=True, kw_only=True)
 class SessionDetailView(SessionDetail):
     """An authoring session with messages and proposed changes."""
 

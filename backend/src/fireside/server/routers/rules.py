@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from dataclasses import asdict
 
 from fastapi import APIRouter, Depends, File, UploadFile
 from fireside_kernel.errors import NotFound
@@ -45,7 +44,7 @@ class RuleCalcOut(BaseModel):
 
     @classmethod
     def of(cls, res: CalcResult) -> RuleCalcOut:
-        return cls(**asdict(res), summary="" if res.error else json.dumps(res.result, ensure_ascii=False))
+        return cls(**res.model_dump(), summary="" if res.error else json.dumps(res.result, ensure_ascii=False))
 
 
 class RuleAiTestIn(BaseModel):
@@ -126,7 +125,7 @@ async def ai_test_rule(system: str, body: RuleAiTestIn, c: Container = Depends(g
         "Verify numerical results with calculate using Python expressions. The tool's docs mapping exposes only "
         "the sample's attributes, keyed by its exact name. Return a JSON-compatible value and report any ambiguity.\n"
         + snapshot.core_markdown,
-        prompt=json.dumps({"question": body.prompt, "document": asdict(entity)}, ensure_ascii=False),
+        prompt=json.dumps({"question": body.prompt, "document": entity.model_dump()}, ensure_ascii=False),
         output_type=str,
         ctx=CallContext(world_id=entity.container_id),
         tools=(define_tool(calculate),),

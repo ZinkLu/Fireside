@@ -60,7 +60,7 @@ class Nested(BaseModel):
     tags: tuple[str, ...] = ()
 
 
-MSGS = [Message("system", "You are Mara."), Message("user", "Quinn asks where the key is.")]
+MSGS = [Message(role="system", content="You are Mara."), Message(role="user", content="Quinn asks where the key is.")]
 
 
 def ctx(**kw):
@@ -74,7 +74,10 @@ async def test_deterministic_and_ledger(env, make_gateway, usage_rows):
     a, ua = await gw.call(Purpose.seat_turn, MSGS, ctx=ctx())
     b, _ = await gw.call("seat_turn", MSGS, ctx=ctx())
     assert a == b and isinstance(a, str) and a
-    outs = {(await gw.call(Purpose.seat_turn, [Message("user", f"Prompt {i}")], ctx=ctx()))[0] for i in range(12)}
+    outs = {
+        (await gw.call(Purpose.seat_turn, [Message(role="user", content=f"Prompt {i}")], ctx=ctx()))[0]
+        for i in range(12)
+    }
     assert len(outs) > 1
     assert ua.cost_usd_micros == 0 and ua.model == "test:default" and ua.tokens_in > 0
     rows = await usage_rows(env)
@@ -174,7 +177,11 @@ async def test_context_overflow(env, make_gateway):
     with pytest.raises(DomainError) as ei:
         await gw.call(
             Purpose.summary_draft,
-            [Message("user", "x" * (4 * gw.resolve_model(Purpose.summary_draft, ctx()).context_window + 4))],
+            [
+                Message(
+                    role="user", content="x" * (4 * gw.resolve_model(Purpose.summary_draft, ctx()).context_window + 4)
+                )
+            ],
             ctx=ctx(),
         )
     assert ei.value.code == ErrorCode.E_VALIDATION and ei.value.details["reason"] == "context_overflow"
@@ -195,7 +202,7 @@ async def test_overflow_estimate_counts_instructions_once(make_gateway):
     gw = make_gateway()
     try:
         async with gw.metered(Purpose.gm_turn, ctx()) as meter:
-            meter.spec = replace(meter.spec, context_window=int(once * 1.5) + meter.max_tokens)
+            meter.spec = meter.spec.model_copy(update={"context_window": int(once * 1.5) + meter.max_tokens})
             meter.before_request(messages, ModelRequestParameters())
             assert [m.role for m in meter.last_messages].count("system") == 1
     finally:

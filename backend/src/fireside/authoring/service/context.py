@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from itertools import islice
 
 from fireside_kernel.errors import ValidationError
@@ -139,7 +139,7 @@ def progressive_context(
             "staging": True,
             "limits": {"tool_calls": 40, "write_calls": 30, "documents": 30, "created": 10},
         }
-    return ModelContext(compact(brief), tuple(Message(m.role, m.content[:4000]) for m in turns))
+    return ModelContext(compact(brief), tuple(Message(role=m.role, content=m.content[:4000]) for m in turns))
 
 
 # ---------------------------------------------------------------------------
@@ -250,7 +250,7 @@ def static_context(
     history_budget = budget // 4
     for item in reversed(history[-max_history_messages:]):
         message = Message(role=item.role, content=item.content[:8000])
-        size = len(json.dumps(asdict(message), ensure_ascii=False))
+        size = len(json.dumps(message.model_dump(), ensure_ascii=False))
         if size > history_budget:
             break
         history_messages.insert(0, message)

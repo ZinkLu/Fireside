@@ -651,7 +651,9 @@ def test_model_without_tools_uses_static_context_and_records_the_effective_strat
 
     router = client.container.gateway.router
     resolve = router.resolve
-    monkeypatch.setattr(router, "resolve", lambda *args: replace(resolve(*args), capabilities=frozenset()))
+    monkeypatch.setattr(
+        router, "resolve", lambda *args: resolve(*args).model_copy(update={"capabilities": frozenset()})
+    )
     traces = []
     record = AgentInstance._record
 

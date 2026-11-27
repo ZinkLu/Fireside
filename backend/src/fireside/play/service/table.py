@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Sequence
-from dataclasses import asdict, replace
 from typing import TYPE_CHECKING, overload
 
 from fireside_ioc import BaseService
@@ -81,7 +80,7 @@ class TableService(BaseService):
         return game
 
     async def _save(self, game: Game) -> Game:
-        game = replace(game, updated_at=self.clock.now())
+        game = game.model_copy(update={"updated_at": self.clock.now()})
         await self.games.save(game)
         self.collector.collect(GameUpdated(game_id=game.id))
         return game
@@ -154,7 +153,9 @@ class TableService(BaseService):
                 )
         if not events:
             raise ValidationError("Supply speech or an action.")
-        await self._save(replace(game, pending_speakers=tuple(i for i in game.pending_speakers if i != seat_id)))
+        await self._save(
+            game.model_copy(update={"pending_speakers": tuple(i for i in game.pending_speakers if i != seat_id)})
+        )
         return tuple(events)
 
     async def table_talk(
@@ -224,7 +225,9 @@ class TableService(BaseService):
                     continue
                 destination = group if s.id in members else None if s.scene_group == group else s.scene_group
                 if destination != s.scene_group:
-                    await self.seats.save(replace(s, scene_group=destination, updated_at=self.clock.now()))
+                    await self.seats.save(
+                        s.model_copy(update={"scene_group": destination, "updated_at": self.clock.now()})
+                    )
         old = game.scenes.get(group, Scene())
         scene = Scene(
             title=title.strip() if title is not None else old.title, time=time.strip() if time is not None else old.time
@@ -232,7 +235,9 @@ class TableService(BaseService):
         active = {s.id for s in await self.seats.for_game(game.id) if s.scene_group is not None}
         queue = tuple(i for i in game.pending_speakers if i in active)
         game = await self._save(
-            replace(game, scene_group=group, scenes={**game.scenes, group: scene}, pending_speakers=queue)
+            game.model_copy(
+                update={"scene_group": group, "scenes": {**game.scenes, group: scene}, "pending_speakers": queue}
+            )
         )
         await self._append(
             game,
@@ -255,10 +260,10 @@ class TableService(BaseService):
     async def call_on(self, game_id: GameId, seat_ids: Sequence[SeatId]) -> Game:
         game = await self._active(game_id)
         queue = await self.validate_speakers(game, seat_ids)
-        return await self._save(replace(game, pending_speakers=queue))
+        return await self._save(game.model_copy(update={"pending_speakers": queue}))
 
     async def set_pace(self, game_id: GameId, pace: GamePace) -> Game:
-        return await self._save(replace(await self._active(game_id), pace=pace))
+        return await self._save((await self._active(game_id)).model_copy(update={"pace": pace}))
 
     async def request_roll(
         self,
@@ -283,7 +288,7 @@ class TableService(BaseService):
         pending = PendingRoll(
             seat_id=seat.id, reason=_text(reason, 500), formula=formula, target=target, comparator=comparator
         )
-        await self._save(replace(game, pending_roll=pending))
+        await self._save(game.model_copy(update={"pending_roll": pending}))
         if seat.is_ai:
             return await self.roll(game.id, seat.id, client_key=client_key)
         return await self._append(
@@ -293,7 +298,9 @@ class TableService(BaseService):
             await self.scene_visibility(game, seat.scene_group),
             author=gm_seat(await self.seats.for_game(game.id)).id,
             key=client_key,
-            detail=EventDetail(mechanics={"requested_roll": TypeAdapter(JsonValue).validate_python(asdict(pending))}),
+            detail=EventDetail(
+                mechanics={"requested_roll": TypeAdapter(JsonValue).validate_python(pending.model_dump())}
+            ),
         )
 
     async def cancel_roll(self, game_id: GameId) -> Game:
@@ -303,7 +310,7 @@ class TableService(BaseService):
             await self._append(
                 game, "system", "The roll request was cancelled.", await self.scene_visibility(game, seat.scene_group)
             )
-        return await self._save(replace(game, pending_roll=None))
+        return await self._save(game.model_copy(update={"pending_roll": None}))
 
     async def roll(self, game_id: GameId, seat_id: SeatId, *, client_key: str | None = None) -> GameEvent:
         game = await self._active(game_id)
@@ -330,7 +337,7 @@ class TableService(BaseService):
             detail=EventDetail(roll=outcome),
             key=client_key,
         )
-        await self._save(replace(game, pending_roll=None))
+        await self._save(game.model_copy(update={"pending_roll": None}))
         return event
 
     async def gm_roll(
@@ -444,7 +451,7 @@ class TableService(BaseService):
         seat = await self.game_service.seat(game.id, seat_id)
         if seat.note == markdown:
             return seat
-        seat = replace(seat, note=markdown, updated_at=self.clock.now())
+        seat = seat.model_copy(update={"note": markdown, "updated_at": self.clock.now()})
         await self.seats.save(seat)
         await self._append(
             game,
@@ -461,7 +468,7 @@ class TableService(BaseService):
         if notes is not None:
             await self.write_note(game_id, gm.id, notes)
         if plan is not None and game.plan != plan:
-            await self._save(replace(game, plan=plan))
+            await self._save(game.model_copy(update={"plan": plan}))
             await self._append(
                 game,
                 "note",
@@ -481,11 +488,11 @@ class TableService(BaseService):
         if occupant.principal_id:
             for other in await self.seats.for_game(game_id):
                 if other.id != seat_id and other.occupant.principal_id == occupant.principal_id:
-                    await self._change_controller(game, replace(other, occupant=Occupant()))
-        return await self._change_controller(game, replace(seat, occupant=occupant))
+                    await self._change_controller(game, other.model_copy(update={"occupant": Occupant()}))
+        return await self._change_controller(game, seat.model_copy(update={"occupant": occupant}))
 
     async def _change_controller(self, game: Game, seat: Seat) -> Seat:
-        updated = replace(seat, updated_at=self.clock.now())
+        updated = seat.model_copy(update={"updated_at": self.clock.now()})
         await self.seats.save(updated)
         await self._append(
             game,
@@ -500,7 +507,7 @@ class TableService(BaseService):
     async def set_model(self, game_id: GameId, seat_id: SeatId, model_id: str | None) -> None:
         seat = await self.game_service.seat(game_id, seat_id)
         if seat.model_id != model_id:
-            await self._change_controller(await self._active(game_id), replace(seat, model_id=model_id))
+            await self._change_controller(await self._active(game_id), seat.model_copy(update={"model_id": model_id}))
 
     async def set_state(self, game_id: GameId, seat_id: SeatId | None, key: str, value: JsonValue) -> GameEvent:
         game = await self._active(game_id)
@@ -608,4 +615,6 @@ class TableService(BaseService):
             await self._append(
                 game, "system", outcome or "The game has ended.", await self.scene_visibility(game, group), author=gm.id
             )
-        return await self._save(replace(game, status="ended", pending_roll=None, pending_speakers=()))
+        return await self._save(
+            game.model_copy(update={"status": "ended", "pending_roll": None, "pending_speakers": ()})
+        )

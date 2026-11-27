@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from fireside_ioc import BaseService
@@ -170,15 +169,16 @@ class ModuleService(BaseService):
             if any(e.source and e.source.snapshot_id not in pins for e in entities):
                 raise ValidationError("Remove this world's document references before removing the world")
             sources = tuple(selected)
-        updated = replace(
-            module,
-            sources=sources,
-            title=clean,
-            seed=module.seed if seed is None else seed,
-            rules=module.rules if rules is None else rules,
-            cast=module.cast if cast is None else cast,
-            revision=module.revision + 1,
-            updated_at=self.clock.now(),
+        updated = module.model_copy(
+            update={
+                "sources": sources,
+                "title": clean,
+                "seed": module.seed if seed is None else seed,
+                "rules": module.rules if rules is None else rules,
+                "cast": module.cast if cast is None else cast,
+                "revision": module.revision + 1,
+                "updated_at": self.clock.now(),
+            }
         )
         await self.modules.save(updated)
         if title is not None or file_tree is not None:
@@ -231,7 +231,7 @@ class ModuleService(BaseService):
             snapshot = await self.rule_snapshots.get(snapshot_id)
             if snapshot is None or snapshot.system != content.rules:
                 raise ValidationError("Install the rule snapshot required by this module version")
-            content = replace(content, rule_snapshot_id=snapshot_id)
+            content = content.model_copy(update={"rule_snapshot_id": snapshot_id})
         fingerprint = content_fingerprint(content)
         latest = workspace.latest_version
         if latest is not None and latest.fingerprint == fingerprint and not label.strip():
@@ -279,7 +279,7 @@ class ModuleService(BaseService):
         installed = await self.version(previous)
         module = await self._module(installed.module_id)
         current = await self.content(module.id)
-        if replace(current, rule_snapshot_id=installed.content.rule_snapshot_id) != installed.content:
+        if current.model_copy(update={"rule_snapshot_id": installed.content.rule_snapshot_id}) != installed.content:
             return await self.install(content, origin=origin, label="Sample")
         existing_dirs = document_paths(current.file_tree)
         incoming_dirs = document_paths(content.file_tree)
@@ -293,7 +293,7 @@ class ModuleService(BaseService):
             old = candidate if candidate is not None and candidate.id not in used_existing else None
             if old is not None:
                 used_existing.add(old.id)
-            local = replace(doc, id=old.id if old else new_entity_id(), container_id=module.world_id)
+            local = doc.model_copy(update={"id": old.id if old else new_entity_id(), "container_id": module.world_id})
             mapping[doc.id] = local.id
             await self._sync_sample_doc(old, local)
         for old in current.entities:
@@ -307,16 +307,17 @@ class ModuleService(BaseService):
             file_tree=remap_file_tree(content.file_tree, mapping),
         )
         await self.modules.save(
-            replace(
-                module,
-                title=content.title,
-                seed=content.seed,
-                rules=content.rules,
-                source_world_id=content.source_world_id,
-                sources=content.sources,
-                cast=remap_cast(content.cast, mapping),
-                revision=module.revision + 1,
-                updated_at=self.clock.now(),
+            module.model_copy(
+                update={
+                    "title": content.title,
+                    "seed": content.seed,
+                    "rules": content.rules,
+                    "source_world_id": content.source_world_id,
+                    "sources": content.sources,
+                    "cast": remap_cast(content.cast, mapping),
+                    "revision": module.revision + 1,
+                    "updated_at": self.clock.now(),
+                }
             )
         )
         return await self.save_version(module.id, label="Sample", snapshot_id=content.rule_snapshot_id)

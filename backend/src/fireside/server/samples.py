@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from fireside_kernel.errors import ValidationError
@@ -62,7 +61,7 @@ async def install_play_sample(c: Container, name: str) -> SampleInstall:
             if active and active.fingerprint in _PREVIOUS_DND_RULES:
                 await service.install(folder)
             await service.install_snapshot(snapshot)
-            content = replace(content, rule_snapshot_id=snapshot.id)
+            content = content.model_copy(update={"rule_snapshot_id": snapshot.id})
         if library:
             await (await c.load(WorldService)).install_edition(
                 library,

@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import zipfile
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
@@ -134,7 +134,7 @@ class RuleService(BaseService):
                     prop.default_value()
         existing = await self.rule_snapshots.rule(system)
         if existing:
-            rule = replace(existing, title=title, doc_types=doc_types)
+            rule = existing.model_copy(update={"title": title, "doc_types": doc_types})
         else:
             world = await self.world_service.create_world(name=title, kind="rule")
             rule = Rule(system=system, title=title, world_id=world.id, doc_types=doc_types)
@@ -178,7 +178,7 @@ class RuleService(BaseService):
                 await self.entities.save(entity)
                 await self.world_service.bodies.replace(entity, entry.body)
             else:
-                await self.world_service.copy_document(replace(entity, body_markdown=entry.body))
+                await self.world_service.copy_document(entity.model_copy(update={"body_markdown": entry.body}))
             parent = add_folder(PurePosixPath(entry.filename).parts[:-1], tree, folders)
             tree.append(TreeNode(id=entity.id, kind="file", parent_id=parent))
         for entity in existing.values():

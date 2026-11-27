@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Literal
 
 from fireside_kernel.errors import ValidationError
@@ -468,7 +468,7 @@ def tree_move(
             state.mark_affected(old_parent)
         existing_node = node_by_id.get(node_id)
         moved_nodes.append(
-            replace(existing_node, parent_id=dest_id or None)
+            existing_node.model_copy(update={"parent_id": dest_id or None})
             if existing_node is not None
             else TreeNode(id=node_id, kind=kind, parent_id=dest_id or None)
         )
@@ -510,7 +510,7 @@ def tree_rename_folder(state: TreeBatchState, item: TreeOperationInput, idx: Tre
             and idx.folders[sibling_id].name.casefold() == new_name.casefold()
         ):
             raise ValidationError(f'{prefix}A folder named "{new_name}" already exists in that parent folder.')
-    state.nodes = [replace(n, name=new_name) if n.id == folder_id else n for n in state.nodes]
+    state.nodes = [n.model_copy(update={"name": new_name}) if n.id == folder_id else n for n in state.nodes]
     state.ops.append({"op": "rename_folder", "folder": state.new_folders.get(folder_id, folder_id), "name": new_name})
     state.mark_affected(parent_id)
 

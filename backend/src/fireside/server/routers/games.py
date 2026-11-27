@@ -63,7 +63,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["games"])
 
 
-@dataclass(frozen=True, kw_only=True)
 class GameDetail(GameView):
     """Game state visible to this viewer and its current worker status."""
 

@@ -82,7 +82,7 @@ def test_module_manifest_preserves_empty_folders_and_document_order():
 
     source = parse_module_files([("module.md", "---\ntitle: Test\n---\n"), ("Cast/Mara.md", "Hello")]).content
     empty = TreeNode(kind="folder", id="empty", name="Empty folder")
-    content = replace(source, file_tree=(source.file_tree[1], empty, source.file_tree[0]))
+    content = source.model_copy(update={"file_tree": (source.file_tree[1], empty, source.file_tree[0])})
     decoded = parse_module_files(module_files(content)).content
     assert [(n.kind, n.name) for n in decoded.file_tree] == [(n.kind, n.name) for n in content.file_tree]
     assert decoded.file_tree[0].parent_id == decoded.file_tree[2].id

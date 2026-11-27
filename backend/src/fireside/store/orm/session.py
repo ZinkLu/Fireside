@@ -6,7 +6,6 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
-from dataclasses import replace
 
 import anyio
 from fireside_kernel.clock import Clock, SystemClock
@@ -148,7 +147,7 @@ def collect_event(event: DomainEvent) -> None:
     if events is None:
         raise RuntimeError(f"domain event {event.name} collected outside of a @transaction")
     if event.occurred_at is None:
-        event = replace(event, occurred_at=_registry.clock.now())
+        event = event.model_copy(update={"occurred_at": _registry.clock.now()})
     events.append(event)
 
 

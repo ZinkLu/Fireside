@@ -135,7 +135,7 @@ async def test_independent_history_and_incremental_round(bench):
         await bench.table.assign(game.id, a.id, bench.me().occupant)
         await bench.table.write_note(game.id, a.id, "Remember the raven.")
         await bench.table.post(game.id, a.id, speech="I will return.")
-        await bench.table.assign(game.id, a.id, replace(a.occupant))
+        await bench.table.assign(game.id, a.id, a.occupant.model_copy(update={}))
         await bench.table.call_on(game.id, [a.id])
     assert await bench.step(game.id) == "seat"
     session = await bench.env.repos.seat_agent_sessions.get(a.id)
@@ -160,7 +160,7 @@ async def test_proactive_compaction_survives_restart_and_roll_interrupts_queue(b
         )
     async with bench.env.write():
         await bench.env.repos.seat_agent_sessions.put(
-            replace(session, messages_json=ModelMessagesTypeAdapter.dump_json(history).decode())
+            session.model_copy(update={"messages_json": ModelMessagesTypeAdapter.dump_json(history).decode()})
         )
         await bench.table.call_on(game.id, [next_seat.id])
         await bench.table.request_roll(game.id, human.id, "Listen", formula="1d6")
@@ -203,7 +203,7 @@ async def test_compaction_restores_private_records_to_their_own_seat(bench):
                     ]
                 )
             await bench.env.repos.seat_agent_sessions.put(
-                replace(session, messages_json=ModelMessagesTypeAdapter.dump_json(history).decode())
+                session.model_copy(update={"messages_json": ModelMessagesTypeAdapter.dump_json(history).decode()})
             )
     summaries = {}
     for seat in (mara, quinn):
@@ -246,8 +246,11 @@ async def test_new_model_resumes_native_seat_history_without_prior_provider_reas
     )
     async with bench.env.write():
         await bench.env.repos.seat_agent_sessions.put(
-            replace(
-                session, model_id="previous:model", messages_json=ModelMessagesTypeAdapter.dump_json(history).decode()
+            session.model_copy(
+                update={
+                    "model_id": "previous:model",
+                    "messages_json": ModelMessagesTypeAdapter.dump_json(history).decode(),
+                }
             )
         )
     await bench.turns.run(game.id, seat.id)

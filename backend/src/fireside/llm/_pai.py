@@ -110,11 +110,11 @@ def flatten(messages: Sequence[ModelMessage], instructions: str | None = None) -
     """Flatten model traffic for accounting and diagnostics."""
     out: list[Message] = []
     if instructions:
-        out.append(Message("system", instructions))
+        out.append(Message(role="system", content=instructions))
     for msg in messages:
         if isinstance(msg, ModelRequest):
             if msg.instructions and not instructions:
-                out.append(Message("system", msg.instructions))
+                out.append(Message(role="system", content=msg.instructions))
             out.extend(m for part in msg.parts if (m := _flatten_request_part(part)) is not None)
         else:
             out.extend(m for part in msg.parts if (m := _flatten_response_part(part)) is not None)
@@ -135,29 +135,29 @@ def _retry_text(part: ToolReturnPart | RetryFeedbackPart) -> str:
 
 def _flatten_request_part(part: object) -> Message | None:
     if isinstance(part, SystemPromptPart):
-        return Message("system", part.content)
+        return Message(role="system", content=part.content)
     if isinstance(part, UserPromptPart):
         content = part.content if isinstance(part.content, str) else str(part.content)
-        return Message("user", content)
+        return Message(role="user", content=content)
     if isinstance(part, ToolReturnPart):
         prefix = f"retry:{part.tool_name}" if part.outcome == "retried" else part.tool_name
-        return Message("user", f"[{prefix}] {part.model_response_str()}")
+        return Message(role="user", content=f"[{prefix}] {part.model_response_str()}")
     if isinstance(part, RetryFeedbackPart):
-        return Message("user", f"[retry] {part.model_response()}")
+        return Message(role="user", content=f"[retry] {part.model_response()}")
     if isinstance(part, CompactionPart):
-        return Message("user", f"[summary] {part.content}") if part.content else None
+        return Message(role="user", content=f"[summary] {part.content}") if part.content else None
     if isinstance(part, CapabilityPart):
         content = part.model_content()
         text = content if isinstance(content, str) else str(content)
-        return Message("user", f"[{part.kind or 'capability'}] {text}") if text else None
+        return Message(role="user", content=f"[{part.kind or 'capability'}] {text}") if text else None
     return None
 
 
 def _flatten_response_part(part: object) -> Message | None:
     if isinstance(part, TextPart):
-        return Message("assistant", part.content)
+        return Message(role="assistant", content=part.content)
     if isinstance(part, ToolCallPart):
-        return Message("assistant", f"[call {part.tool_name}] {part.args_as_json_str()}")
+        return Message(role="assistant", content=f"[call {part.tool_name}] {part.args_as_json_str()}")
     return None
 
 

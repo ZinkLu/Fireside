@@ -7,7 +7,6 @@ import json
 from collections import Counter
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import asdict
 
 from fireside_kernel.errors import DomainError, ErrorCode, NotFound, ValidationError
 from fireside_kernel.repositories import TransactionScope
@@ -173,7 +172,7 @@ class TurnTools:
                 secret=secret,
                 client_key=key,
             )
-        return json.dumps(asdict(e.detail.roll), ensure_ascii=False) if e.detail.roll else e.text
+        return json.dumps(e.detail.roll.model_dump(), ensure_ascii=False) if e.detail.roll else e.text
 
     async def request_player_roll(
         self,
@@ -195,7 +194,9 @@ class TurnTools:
                 self.game.id, s.id, reason, formula=formula, target=target, comparator=comparator, client_key=key
             )
         return (
-            json.dumps(asdict(e.detail.roll), ensure_ascii=False) if e.detail.roll else "Waiting for the human to roll."
+            json.dumps(e.detail.roll.model_dump(), ensure_ascii=False)
+            if e.detail.roll
+            else "Waiting for the human to roll."
         )
 
     async def calculate(self, deps: TurnDeps, code: str, reason: str, secret: bool = True) -> str:

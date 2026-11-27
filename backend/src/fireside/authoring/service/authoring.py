@@ -8,7 +8,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -217,7 +217,7 @@ class AuthoringService(BaseService):
                 raise NotFound("module", module_id)
         entities = tuple(sorted(await self.entities.list(world_id), key=lambda e: e.id))
         payload = json.dumps(
-            (asdict(world), [asdict(e) for e in entities], asdict(module) if module else None),
+            (world.model_dump(), [e.model_dump() for e in entities], module.model_dump() if module else None),
             ensure_ascii=False,
             sort_keys=True,
             default=str,
@@ -342,7 +342,7 @@ class AuthoringService(BaseService):
         ctx = CallContext(world_id=target.world_id)
         if self.config.context_strategy == "progressive":
             model = self.agent_host.context_model(instance.template, purpose, ctx)
-            ctx = replace(ctx, model_override=model.id)
+            ctx = ctx.model_copy(update={"model_override": model.id})
             if not instance.gateway.supports_tools(model):
                 return _ResolvedStrategy(strategy=ContextStrategy.STATIC_FALLBACK, ctx=ctx)
             return _ResolvedStrategy(strategy=ContextStrategy.PROGRESSIVE, ctx=ctx)
@@ -733,10 +733,13 @@ class AuthoringService(BaseService):
             await self.save_proposal(prepared.proposal)
         await self.authoring_messages.add(user)
         await self.authoring_messages.add(message)
-        session = replace(
-            session,
-            updated_at=now,
-            title=prepared.content[:60] if not history and session.title == "Authoring conversation" else session.title,
+        session = session.model_copy(
+            update={
+                "updated_at": now,
+                "title": prepared.content[:60]
+                if not history and session.title == "Authoring conversation"
+                else session.title,
+            }
         )
         await self.authoring_sessions.save(session)
         logger.info(
@@ -793,12 +796,13 @@ class AuthoringService(BaseService):
             raise _conflict("The workspace changed. Generate and review a fresh proposal.")
         _check_dependencies(proposal, indexes)
         validate_operations(snapshot, tuple(proposal.operations[i] for i in indexes))
-        applied = replace(
-            proposal,
-            status="applied",
-            resolved_at=self.clock.now(),
-            applied_operation_indexes=indexes,
-            result_ids=await self._apply_operations(proposal, snapshot, indexes),
+        applied = proposal.model_copy(
+            update={
+                "status": "applied",
+                "resolved_at": self.clock.now(),
+                "applied_operation_indexes": indexes,
+                "result_ids": await self._apply_operations(proposal, snapshot, indexes),
+            }
         )
         if not await self.authoring_proposals.update_pending(applied, expected_revision=proposal.revision):
             raise _conflict("Another editor processed this proposal. Refresh to see the result.")
@@ -831,10 +835,8 @@ class AuthoringService(BaseService):
                     annotated.append(op.model_copy(update={"merge_status": "needs_review", "conflict": plan.conflict}))
                 else:
                     annotated.append(op.model_copy(update={"merge_status": "clean", "conflict": None}))
-            pending_review = replace(
-                proposal,
-                operations=tuple(annotated),
-                revision=proposal.revision + 1,
+            pending_review = proposal.model_copy(
+                update={"operations": tuple(annotated), "revision": proposal.revision + 1}
             )
             if not await self.authoring_proposals.update_pending(pending_review, expected_revision=proposal.revision):
                 raise _conflict("Another editor processed this proposal. Refresh to see the result.")
@@ -857,13 +859,14 @@ class AuthoringService(BaseService):
         cleaned_ops = tuple(
             op.model_copy(update={"merge_status": None, "conflict": None}) for op in proposal.operations
         )
-        applied = replace(
-            proposal,
-            status="applied",
-            operations=cleaned_ops,
-            resolved_at=self.clock.now(),
-            applied_operation_indexes=effective_indexes,
-            result_ids=result_ids,
+        applied = proposal.model_copy(
+            update={
+                "status": "applied",
+                "operations": cleaned_ops,
+                "resolved_at": self.clock.now(),
+                "applied_operation_indexes": effective_indexes,
+                "result_ids": result_ids,
+            }
         )
         if not await self.authoring_proposals.update_pending(applied, expected_revision=proposal.revision):
             raise _conflict("Another editor processed this proposal. Refresh to see the result.")
@@ -1207,7 +1210,7 @@ class AuthoringService(BaseService):
             if node.kind == "file" and node.id.startswith("new:"):
                 mapped = temp_id_map.get(node.id)
                 if mapped is not None:
-                    resolved_nodes.append(replace(node, id=mapped))
+                    resolved_nodes.append(node.model_copy(update={"id": mapped}))
             else:
                 resolved_nodes.append(node)
         await self.world_service.update_world(proposal.world_id, file_tree=tuple(resolved_nodes))
@@ -1365,7 +1368,7 @@ class AuthoringService(BaseService):
                 )
             )
         validate_operations(snapshot, tuple(edited))
-        updated = replace(proposal, operations=tuple(edited), revision=proposal.revision + 1)
+        updated = proposal.model_copy(update={"operations": tuple(edited), "revision": proposal.revision + 1})
         if not await self.authoring_proposals.update_pending(updated, expected_revision=expected_revision):
             raise _conflict("The proposal changed. Refresh before editing.")
         logger.info("authoring proposal edited proposal=%s revision=%d", updated.id, updated.revision)
@@ -1377,7 +1380,7 @@ class AuthoringService(BaseService):
             raise _conflict("This proposal has already been applied")
         if proposal.status == "rejected":
             return proposal
-        rejected = replace(proposal, status="rejected", resolved_at=self.clock.now())
+        rejected = proposal.model_copy(update={"status": "rejected", "resolved_at": self.clock.now()})
         if not await self.authoring_proposals.update_pending(rejected, expected_revision=proposal.revision):
             raise _conflict("Another editor processed this proposal. Refresh to see the result.")
         logger.info("authoring proposal rejected proposal=%s", rejected.id)

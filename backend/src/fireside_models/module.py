@@ -2,25 +2,23 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
+from fireside_models.base import FrozenModel
 from fireside_models.ids import EntityId, ModuleId, ModuleVersionId, RuleSnapshotId, WorldId
 from fireside_models.world import Entity, TreeNode, World, WorldSource
 
 CastRole = Literal["player", "npc"]
 
 
-@dataclass(frozen=True, kw_only=True)
-class ModuleCast:
+class ModuleCast(FrozenModel):
     entity_id: EntityId
     role: CastRole = "player"
     goal: str = ""
 
 
-@dataclass(frozen=True, kw_only=True)
-class Module:
+class Module(FrozenModel):
     id: ModuleId
     world_id: WorldId
     title: str
@@ -34,8 +32,7 @@ class Module:
     updated_at: datetime
 
 
-@dataclass(frozen=True, kw_only=True)
-class ModuleContent:
+class ModuleContent(FrozenModel):
     title: str
     seed: str = ""
     rules: str = ""
@@ -57,8 +54,7 @@ class ModuleContent:
         return tuple(entry for entry in self.entities if entry.doc_type == "character")
 
 
-@dataclass(frozen=True, kw_only=True)
-class ModuleVersion:
+class ModuleVersion(FrozenModel):
     id: ModuleVersionId
     module_id: ModuleId
     number: int
@@ -68,8 +64,7 @@ class ModuleVersion:
     created_at: datetime
 
 
-@dataclass(frozen=True, kw_only=True)
-class ModuleVersionSummary:
+class ModuleVersionSummary(FrozenModel):
     id: ModuleVersionId
     module_id: ModuleId
     number: int
@@ -78,8 +73,7 @@ class ModuleVersionSummary:
     created_at: datetime
 
 
-@dataclass(frozen=True, kw_only=True)
-class ModuleWorkspace:
+class ModuleWorkspace(FrozenModel):
     module: Module
     world: World
     missing: tuple[str, ...]

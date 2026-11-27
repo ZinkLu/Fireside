@@ -4,7 +4,6 @@ import json
 import logging
 import re
 from collections.abc import Sequence
-from dataclasses import replace
 
 from fireside_docs.collaboration import initial_body_state
 from sqlalchemy import Select, and_, delete, func, insert, select, update
@@ -178,7 +177,9 @@ class SqlEntityRepository(BaseEntityRepository[EntityEntity]):
 
     async def add(self, entity: Entity) -> None:
         if entity.source and not entity.source.overridden:
-            entity = replace(entity, summary="", attributes={}, avatar_ref=None, body_markdown="")
+            entity = entity.model_copy(
+                update={"summary": "", "attributes": {}, "avatar_ref": None, "body_markdown": ""}
+            )
         await self._add_entity(EntityEntity.from_domain(entity))
 
     async def add_public_documents(self, documents: Sequence[Entity]) -> None:

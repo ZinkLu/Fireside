@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from fireside_ioc import BaseService
@@ -48,7 +47,7 @@ class ViewResolverService(BaseService):
     async def update_owner_profile(self, display_name: str, avatar_ref: str | None) -> None:
         owner = await self.ensure_owner()
         await self.principals.save(
-            replace(owner, display_name=display_name or owner.display_name, avatar_ref=avatar_ref)
+            owner.model_copy(update={"display_name": display_name or owner.display_name, "avatar_ref": avatar_ref})
         )
 
     async def authenticate(

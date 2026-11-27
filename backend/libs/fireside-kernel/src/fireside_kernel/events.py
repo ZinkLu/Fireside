@@ -5,20 +5,32 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, ClassVar, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol, TypeVar, override
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from fireside_kernel.ids import new_id
 
 logger = logging.getLogger(__name__)
 
 
-@dataclass(frozen=True, kw_only=True)
-class DomainEvent:
+class DomainEvent(BaseModel):
+    """An immutable fact, published to subscribers after the transaction that produced it commits."""
+
+    if TYPE_CHECKING:
+        # Type-check construction against the exact field types; validate in Pydantic's lax mode at runtime.
+        model_config = ConfigDict(frozen=True, strict=True)
+    else:
+        model_config = ConfigDict(frozen=True)
+
     name: ClassVar[str] = "domain.event"
-    event_id: str = field(default_factory=lambda: new_id("dev"))
+    event_id: str = Field(default_factory=lambda: new_id("dev"))
     occurred_at: datetime | None = None
+
+    @override
+    def __str__(self) -> str:
+        return repr(self)
 
 
 E = TypeVar("E", bound=DomainEvent)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, fields
 from typing import Any
 
 from pydantic import BaseModel, JsonValue
@@ -26,9 +25,9 @@ def j(obj: object) -> Any:  # noqa: ANN401 - The projection may be any JSON valu
     return to_jsonable(obj)
 
 
-def extended[T](cls: type[T], base: object, **extra: object) -> T:
-    """Extend a dataclass projection with additional fields."""
-    values = {item.name: getattr(base, item.name) for item in fields(base)}  # type: ignore[arg-type] - The source is a dataclass instance.
+def extended[T](cls: type[T], base: BaseModel, **extra: object) -> T:
+    """Extend a model projection with additional fields."""
+    values = {name: getattr(base, name) for name in type(base).model_fields}
     return cls(**values, **extra)
 
 
@@ -47,4 +46,4 @@ class EntityOut(BaseModel):
 
     @classmethod
     def of(cls, entity: Entity) -> EntityOut:
-        return cls(**asdict(entity), fingerprint=entity_fingerprint(entity))
+        return cls(**entity.model_dump(), fingerprint=entity_fingerprint(entity))

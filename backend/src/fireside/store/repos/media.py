@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable, Sequence
-from dataclasses import replace
 
 from fireside_kernel.errors import DomainError, ErrorCode, NotFound
 from fireside_kernel.paging import Page, decode_cursor, paginate
@@ -87,12 +86,15 @@ class SqlMediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
         for key in clear:
             if key in _CLEARABLE:
                 changes[key] = None
-        out = replace(
-            cur,
-            **changes,  # type: ignore[arg-type] - Keys refer to mutable MediaAsset fields.
-            role=role or cur.role,  # type: ignore[arg-type] - The service validates values against MEDIA_ROLES.
-            status=status or cur.status,  # type: ignore[arg-type] - Only active and archived are accepted.
-            updated_at=get_clock().now(),
+        # Keys refer to mutable MediaAsset fields; the service validates roles against MEDIA_ROLES and accepts only
+        # active and archived statuses.
+        out = cur.model_copy(
+            update={
+                **changes,
+                "role": role or cur.role,
+                "status": status or cur.status,
+                "updated_at": get_clock().now(),
+            }
         )
         new_role: MediaRole = out.role
         new_status: MediaStatus = out.status
@@ -116,7 +118,9 @@ class SqlMediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
         )
         for asset_id in assets.scalars():
             refs = await self.references(asset_id)
-            external = replace(refs, entity_avatar_ids=tuple(key for key in refs.entity_avatar_ids if key not in local))
+            external = refs.model_copy(
+                update={"entity_avatar_ids": tuple(key for key in refs.entity_avatar_ids if key not in local)}
+            )
             if not external.empty:
                 raise DomainError(
                     ErrorCode.E_MEDIA_IN_USE,

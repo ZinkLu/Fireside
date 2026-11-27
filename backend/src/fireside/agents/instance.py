@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Generic, TypeVar
 
@@ -81,7 +81,9 @@ class AgentInstance:
         started = self._now()
         capture = LoopCapture()
         call_ctx = (
-            replace(ctx, model_override=self.template.model) if self.template.model and not ctx.model_override else ctx
+            ctx.model_copy(update={"model_override": self.template.model})
+            if self.template.model and not ctx.model_override
+            else ctx
         )
         deps = TurnDeps(
             role=self.role,
@@ -140,7 +142,7 @@ class AgentInstance:
                 error=error,
             )
             if trace_context is not None:
-                trace = replace(trace, output={**(trace.output or {}), "_context": trace_context})
+                trace = trace.model_copy(update={"output": {**(trace.output or {}), "_context": trace_context}})
             await self._record(trace)
         if output is None:  # pragma: no cover - failure is raised above
             raise RuntimeError(f"agent {self.role} finished without output")

@@ -13,7 +13,7 @@ from fireside.llm.config import LlmConfig
 from fireside.llm.config import CompatibleEndpoint, ModelDefaults, ProvidersConfig, RetryConfig
 from pydantic import BaseModel
 
-MSGS = [Message("system", "You are the narrator."), Message("user", "Describe the tavern.")]
+MSGS = [Message(role="system", content="You are the narrator."), Message(role="user", content="Describe the tavern.")]
 CTX = CallContext(game_id="gam_1", job_id="job_1")
 
 

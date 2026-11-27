@@ -41,7 +41,7 @@ async def test_quote_preserves_unknown_price(price_in, price_out, local, provide
     assert quote.cost_unknown is unknown
     assert quote.calls[0].cost_unknown is unknown
     assert quote.total_usd_micros == subtotal
-    assert asdict(quote)["cost_unknown"] is unknown
+    assert quote.model_dump()["cost_unknown"] is unknown
 
 
 async def test_mixed_quote_keeps_known_subtotal_and_unknown_flag():

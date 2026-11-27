@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Literal, get_args
 
+from pydantic import Field
+
+from fireside_models.base import FrozenModel
 from fireside_models.ids import EntityId, MediaAssetId, ModuleVersionId, PrincipalId, SeatId, WorldId
 
 logger = logging.getLogger(__name__)
@@ -27,16 +29,14 @@ AUDIO_ROLES: frozenset[str] = frozenset({"bgm", "ambience", "sfx", "voice", "oth
 MUTABLE_FIELDS: frozenset[str] = frozenset({"title", "caption", "tags", "role", "license_note"})
 
 
-@dataclass(frozen=True, kw_only=True)
-class MediaProvenance:
+class MediaProvenance(FrozenModel):
     """Immutable information about the origin of a media asset."""
 
     kind: MediaProvenanceKind
     license_note: str | None = None
 
 
-@dataclass(frozen=True, kw_only=True)
-class MediaAsset:
+class MediaAsset(FrozenModel):
     id: MediaAssetId
     world_id: WorldId | None
     kind: MediaKind
@@ -57,8 +57,7 @@ class MediaAsset:
     updated_at: datetime
 
 
-@dataclass(frozen=True, kw_only=True)
-class References:
+class References(FrozenModel):
     """All persistent uses of a media asset."""
 
     entity_avatar_ids: tuple[EntityId, ...] = ()
@@ -92,21 +91,18 @@ class References:
         }
 
 
-@dataclass(frozen=True, kw_only=True)
-class AvatarFile:
+class AvatarFile(FrozenModel):
     data: bytes
     mime: str
     name: str = ""
 
 
-@dataclass(frozen=True, kw_only=True)
-class UploadResult:
+class UploadResult(FrozenModel):
     asset: MediaAsset
     created: bool  # False indicates an existing asset with the same content.
 
 
-@dataclass(frozen=True, kw_only=True)
-class ContentHandle:
+class ContentHandle(FrozenModel):
     """Resolved asset content returned to a reader."""
 
     mime: str
@@ -117,8 +113,7 @@ class ContentHandle:
     variant: str | None = None
 
 
-@dataclass(frozen=True, kw_only=True)
-class GcReport:
+class GcReport(FrozenModel):
     scanned: int
     orphans: int
     freed_bytes: int
@@ -129,13 +124,12 @@ class GcReport:
         return {"scanned": self.scanned, "orphans": self.orphans, "freed_bytes": self.freed_bytes}
 
 
-@dataclass(frozen=True, kw_only=True)
-class IntegrityCheck:
+class IntegrityCheck(FrozenModel):
     name: str  # blobs_missing | blobs_orphans | blobs_integrity
     status: Literal["ok", "warn", "fail"]
     count: int = 0
     detail: str = ""
-    refs: tuple[str, ...] = field(default_factory=tuple)
+    refs: tuple[str, ...] = Field(default_factory=tuple)
 
 
 __all__ = [

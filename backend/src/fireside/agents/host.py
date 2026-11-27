@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import replace
 
 from fireside.agents.config import AgentsConfig
 from fireside.agents.defaults import default_template
@@ -43,7 +42,11 @@ class AgentHost:
 
     def context_model(self, template: AgentTemplate, purpose: str, ctx: CallContext) -> ModelSpec:
         "Resolve the same model used for inference when budgeting context."
-        over = replace(ctx, model_override=template.model) if template.model and not ctx.model_override else ctx
+        over = (
+            ctx.model_copy(update={"model_override": template.model})
+            if template.model and not ctx.model_override
+            else ctx
+        )
         return self.gateway.resolve_model(purpose, over)
 
     async def template(self, role: AgentRole) -> AgentTemplate:

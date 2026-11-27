@@ -21,7 +21,7 @@ from pydantic_ai.messages import ModelResponse, RetryFeedbackPart, is_retry
 SHORT = "Mara pushed the bowl half"
 FULL = "Mara pushed the bowl half an inch across the table."
 CTX = CallContext(job_id="job_truncation")
-MESSAGES = [Message("user", "Summarize the action.")]
+MESSAGES = [Message(role="user", content="Summarize the action.")]
 MISSING = object()
 
 

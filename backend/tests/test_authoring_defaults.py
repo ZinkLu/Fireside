@@ -49,7 +49,9 @@ def test_default_progressive_falls_back_to_static_when_model_does_not_support_to
 
     router = client.container.gateway.router
     resolve = router.resolve
-    monkeypatch.setattr(router, "resolve", lambda *args: replace(resolve(*args), capabilities=frozenset()))
+    monkeypatch.setattr(
+        router, "resolve", lambda *args: resolve(*args).model_copy(update={"capabilities": frozenset()})
+    )
 
     traces = []
     record = AgentInstance._record

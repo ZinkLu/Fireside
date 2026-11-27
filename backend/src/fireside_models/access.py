@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
+from fireside_models.base import FrozenModel
 from fireside_models.ids import GameId, InviteId, PrincipalId, SeatId
 
 PrincipalKind = Literal["owner", "guest"]
 
 
-@dataclass(frozen=True, kw_only=True)
-class Principal:
+class Principal(FrozenModel):
     id: PrincipalId
     kind: PrincipalKind
     display_name: str = ""
@@ -24,8 +23,7 @@ class Principal:
         return self.kind == "owner"
 
 
-@dataclass(frozen=True, kw_only=True)
-class Session:
+class Session(FrozenModel):
     """The raw credential is returned only when the session is created."""
 
     token_hash: str
@@ -35,8 +33,7 @@ class Session:
     created_at: datetime
 
 
-@dataclass(frozen=True, kw_only=True)
-class Invite:
+class Invite(FrozenModel):
     id: InviteId
     game_id: GameId
     seat_id: SeatId
@@ -47,14 +44,12 @@ class Invite:
     created_at: datetime
 
 
-@dataclass(frozen=True, kw_only=True)
-class Authenticated:
+class Authenticated(FrozenModel):
     principal: Principal
     session: Session | None = None
 
 
-@dataclass(frozen=True, kw_only=True)
-class ClaimedSession:
+class ClaimedSession(FrozenModel):
     session: Session
     principal: Principal
     game_id: GameId

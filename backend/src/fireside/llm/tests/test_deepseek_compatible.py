@@ -336,7 +336,10 @@ async def test_deepseek_beta_ref_site_title_annotation_is_not_a_constraint_confl
 
     gateway = compatible_gateway(make_gateway, "https://api.deepseek.com/beta", "deepseek-flash", handler)
     output, _ = await gateway.call(
-        Purpose.seat_turn, [Message("user", "Answer.")], ctx=CallContext(game_id="gam_1"), output_schema=TitledReply
+        Purpose.seat_turn,
+        [Message(role="user", content="Answer.")],
+        ctx=CallContext(game_id="gam_1"),
+        output_schema=TitledReply,
     )
     assert output == TitledReply(child=TitledChild(name="Mara"))
     schema = bodies[0]["tools"][0]["function"]["parameters"]
@@ -396,7 +399,7 @@ async def test_deepseek_beta_recursive_output_root_ref_stops_before_http(make_ga
     with pytest.raises(UserError, match="recursive"):
         await gateway.call(
             Purpose.seat_turn,
-            [Message("user", "Answer.")],
+            [Message(role="user", content="Answer.")],
             ctx=CallContext(game_id="gam_1"),
             output_schema=RecursiveReply,
         )
@@ -459,7 +462,10 @@ async def test_deepseek_beta_unsupported_array_bounds_keep_local_validation(make
 
     gateway = compatible_gateway(make_gateway, "https://api.deepseek.com/beta", "deepseek-flash", handler)
     result, _ = await gateway.call(
-        Purpose.seat_turn, [Message("user", "Answer.")], ctx=CallContext(game_id="gam_1"), output_schema=BoundedReply
+        Purpose.seat_turn,
+        [Message(role="user", content="Answer.")],
+        ctx=CallContext(game_id="gam_1"),
+        output_schema=BoundedReply,
     )
     assert result == BoundedReply(names=["Mara"])
     parameters = bodies[0]["tools"][0]["function"]["parameters"]
@@ -489,7 +495,7 @@ async def test_deepseek_beta_rejects_dynamic_mapping_before_http(make_gateway):
     with pytest.raises(UserError, match="cannot represent this schema"):
         await gateway.call(
             Purpose.seat_turn,
-            [Message("user", "Answer.")],
+            [Message(role="user", content="Answer.")],
             ctx=CallContext(game_id="gam_1"),
             output_schema=DynamicMappingReply,
         )
@@ -511,7 +517,7 @@ async def test_deepseek_beta_still_rejects_multiple_structured_objects_after_one
     with pytest.raises(ProviderError) as caught:
         await gateway.call(
             Purpose.seat_turn,
-            [Message("user", "Answer.")],
+            [Message(role="user", content="Answer.")],
             ctx=CallContext(game_id="gam_1"),
             output_schema=SearchReply,
         )
@@ -534,7 +540,7 @@ async def test_other_compatible_hosts_keep_openai_wire_fields(make_gateway, host
     gateway = compatible_gateway(make_gateway, f"https://{host}{path}", "deepseek-flash", handler)
     result, _ = await gateway.call(
         Purpose.seat_turn,
-        [Message("user", "Answer.")],
+        [Message(role="user", content="Answer.")],
         ctx=CallContext(game_id="gam_1"),
         output_schema=Reply,
         max_tokens=257,

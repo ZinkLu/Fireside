@@ -481,7 +481,7 @@ def media_check() -> None:
         async with _started(read_only=True) as c:
             return await (await c.load(MediaGcService)).integrity_check()
 
-    _out([asdict(x) for x in _run(body())])
+    _out([x.model_dump() for x in _run(body())])
 
 
 @openapi_app.command("export")

@@ -6,7 +6,7 @@ import base64
 import hashlib
 import json
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Literal
 
 from fireside_docs.document import LinkCatalog
@@ -67,7 +67,7 @@ def _hash_payload(payload: object) -> str:
 
 
 def _tree_fingerprint(tree: Sequence[TreeNode]) -> str:
-    return _hash_payload([asdict(n) for n in tree])
+    return _hash_payload([n.model_dump() for n in tree])
 
 
 def _workspace_fingerprint(name: str, description: str) -> str:
@@ -857,7 +857,7 @@ class _TreeReplay:
                     return
 
         moving = set(resolved_ids)
-        moved_nodes = [replace(current_map[mid], parent_id=dest) for mid in resolved_ids]
+        moved_nodes = [current_map[mid].model_copy(update={"parent_id": dest}) for mid in resolved_ids]
         self.nodes = [n for n in self.nodes if n.id not in moving]
         if before_id is not None:
             insert_at = next((i for i, n in enumerate(self.nodes) if n.id == before_id), None)
@@ -891,7 +891,7 @@ class _TreeReplay:
         ):
             self.conflicts.append(f'A folder named "{new_name}" already exists in the same parent folder.')
             return
-        self.nodes = [replace(n, name=new_name) if n.id == folder_id else n for n in self.nodes]
+        self.nodes = [n.model_copy(update={"name": new_name}) if n.id == folder_id else n for n in self.nodes]
 
     def apply_delete_folder(self, raw_op: Mapping[str, JsonValue]) -> None:
         folder_id = str(raw_op.get("folder") or "")
@@ -924,7 +924,7 @@ class _TreeReplay:
             extra = [TreeNode(id=eid, kind="file", parent_id=None) for eid in sorted(expected_files - present_files)]
             real_nodes = tuple(n for n in real_nodes if n.kind == "folder" or n.id in expected_files) + tuple(extra)
         renamed_entities = [
-            replace(e, name=self.renamed_names[str(e.id)]) if str(e.id) in self.renamed_names else e
+            e.model_copy(update={"name": self.renamed_names[str(e.id)]}) if str(e.id) in self.renamed_names else e
             for e in self.live_entities
         ]
         try:
@@ -1008,7 +1008,7 @@ def reconcile_file_tree(
             mapped_id = temp_map.get(node.id) if node.id.startswith("new:") else node.id
             if mapped_id is None or mapped_id not in live_entity_ids or mapped_id in seen_ids:
                 continue
-            resolved.append(replace(node, id=mapped_id))
+            resolved.append(node.model_copy(update={"id": mapped_id}))
             seen_ids.add(mapped_id)
 
     valid_folders = {n.id for n in resolved if n.kind == "folder"}

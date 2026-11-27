@@ -6,7 +6,6 @@ import hashlib
 import json
 import re
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, replace
 from typing import Literal
 
 from fireside_docs.wiki_grammar import link_target
@@ -15,6 +14,7 @@ from fireside_kernel.text import normalize_name
 from pydantic import JsonValue, TypeAdapter
 from pydantic import ValidationError as InputError
 
+from fireside_models.base import FrozenModel
 from fireside_models.ids import RuleSnapshotId, WorldId
 from fireside_models.world import Entity, TreeNode, document_paths
 
@@ -27,8 +27,7 @@ def check_rule_id(system: str) -> str:
     return system
 
 
-@dataclass(frozen=True, kw_only=True)
-class Rule:
+class Rule(FrozenModel):
     system: str
     title: str
     world_id: WorldId
@@ -36,7 +35,6 @@ class Rule:
     active_snapshot_id: RuleSnapshotId | None = None
 
 
-@dataclass(frozen=True, kw_only=True)
 class RuleDocument(Entity):
     path: str
 
@@ -60,8 +58,7 @@ class RuleDocument(Entity):
         return self.attributes.get("core") is True
 
 
-@dataclass(frozen=True, kw_only=True)
-class RuleSnapshot:
+class RuleSnapshot(FrozenModel):
     id: RuleSnapshotId
     system: str
     title: str
@@ -94,12 +91,12 @@ def rule_fingerprint(
     directories = document_paths(tree, kind="folder")
     layout = [(n.kind, "/".join(directories[n.id]) if n.kind == "folder" else by_id[n.id]) for n in tree]
     logical_docs = [
-        {k: v for k, v in asdict(d).items() if k not in {"id", "container_id", "source"}} for d in documents
+        {k: v for k, v in d.model_dump().items() if k not in {"id", "container_id", "source"}} for d in documents
     ]
     payload = {
         "system": system,
         "title": title,
-        "doc_types": [asdict(dt) for dt in doc_types],
+        "doc_types": [dt.model_dump() for dt in doc_types],
         "file_tree": layout,
         "documents": logical_docs,
     }
@@ -109,8 +106,7 @@ def rule_fingerprint(
 PropertyKind = Literal["text", "number", "boolean", "select", "list", "object"]
 
 
-@dataclass(frozen=True, kw_only=True)
-class PropertySchema:
+class PropertySchema(FrozenModel):
     key: str
     hint: str = ""
     kind: PropertyKind = "text"
@@ -144,8 +140,7 @@ class PropertySchema:
 _JSON_VALUE = TypeAdapter(JsonValue)
 
 
-@dataclass(frozen=True, kw_only=True)
-class DocumentTypeSchema:
+class DocumentTypeSchema(FrozenModel):
     key: str
     label: str
     icon: str = "file"
@@ -157,8 +152,7 @@ class DocumentTypeSchema:
     body_template: str = ""
 
 
-@dataclass(frozen=True, kw_only=True)
-class RuleDocumentSchema:
+class RuleDocumentSchema(FrozenModel):
     system: str
     title: str
     doc_types: tuple[DocumentTypeSchema, ...]
@@ -197,7 +191,7 @@ def resolve_rule_schema(
         types[item.key] = item
     for definition in extra_doc_types:
         if definition.key != "text":
-            types[definition.key] = replace(definition, from_rule=True)
+            types[definition.key] = definition.model_copy(update={"from_rule": True})
     return RuleDocumentSchema(system=system, title=title or system or "World", doc_types=(text, *types.values()))
 
 

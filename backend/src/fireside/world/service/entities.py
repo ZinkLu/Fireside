@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Sequence
-from dataclasses import asdict, replace
 from typing import TYPE_CHECKING
 
 from fireside_docs.document import DocumentNode, bind_document_links, rename_document_links
@@ -28,7 +27,7 @@ if TYPE_CHECKING:
 
 
 def entity_fingerprint(entity: Entity) -> str:
-    return hashlib.sha256(json.dumps(asdict(entity), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(entity.model_dump(), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
 class EntityService(BaseService):
@@ -110,18 +109,18 @@ class EntityService(BaseService):
         )
         definition = await self._validate(entity, tree=world.file_tree, parent_id=parent_id)
         defaults = {prop.key: prop.default_value() for prop in definition.properties if prop.default.strip()}
-        entity = replace(entity, attributes=defaults | entity.attributes)
+        entity = entity.model_copy(update={"attributes": defaults | entity.attributes})
         if body_markdown is None:
             body_markdown = definition.body_template
 
         await self.entities.add(entity)
         updated_tree = (*world.file_tree, TreeNode(id=entity.id, kind="file", parent_id=parent_id))
-        await self.worlds.save(replace(world, file_tree=updated_tree))
+        await self.worlds.save(world.model_copy(update={"file_tree": updated_tree}))
         edit = await self.bodies.replace(entity, body_markdown, resolve_links=resolve_links, bind_links=True)
         if resolve_links:
             await self.references.resolve(world_id, attribute_targets(entity.attributes))
         await self.rule_snapshots.refresh(world_id)
-        return replace(entity, body_markdown=edit.markdown)
+        return entity.model_copy(update={"body_markdown": edit.markdown})
 
     async def restore_source(self, entity_id: EntityId) -> Entity:
         entity = await self.get_entity(entity_id)
@@ -132,13 +131,14 @@ class EntityService(BaseService):
         if original is None:
             raise NotFound("world document", source.document_id)
         world = await self.worlds.get(entity.container_id)
-        restored = replace(
-            original,
-            id=entity.id,
-            container_id=entity.container_id,
-            name=entity.name,
-            aliases=entity.aliases,
-            source=replace(source, overridden=False),
+        restored = original.model_copy(
+            update={
+                "id": entity.id,
+                "container_id": entity.container_id,
+                "name": entity.name,
+                "aliases": entity.aliases,
+                "source": source.model_copy(update={"overridden": False}),
+            }
         )
         await self._validate(restored, tree=world.file_tree if world else ())
         await self.bodies.replace(entity, original.body_markdown, resolve_links=False)
@@ -169,17 +169,18 @@ class EntityService(BaseService):
         world = await self.worlds.get(entity.container_id)
         tree = world.file_tree if world else ()
         before_entities = await self.entities.list(entity.container_id)
-        updated = replace(
-            entity,
-            name=name.strip() if name is not None else entity.name,
-            doc_type=doc_type or entity.doc_type,
-            aliases=tuple(aliases) if aliases is not None else entity.aliases,
-            summary=summary if summary is not None else entity.summary,
-            attributes=attributes if attributes is not None else entity.attributes,
-            avatar_ref=None if clear_avatar else avatar_ref if avatar_ref is not None else entity.avatar_ref,
+        updated = entity.model_copy(
+            update={
+                "name": name.strip() if name is not None else entity.name,
+                "doc_type": doc_type or entity.doc_type,
+                "aliases": tuple(aliases) if aliases is not None else entity.aliases,
+                "summary": summary if summary is not None else entity.summary,
+                "attributes": attributes if attributes is not None else entity.attributes,
+                "avatar_ref": None if clear_avatar else avatar_ref if avatar_ref is not None else entity.avatar_ref,
+            }
         )
         if entity.source and updated != entity:
-            updated = replace(updated, source=replace(entity.source, overridden=True))
+            updated = updated.model_copy(update={"source": entity.source.model_copy(update={"overridden": True})})
         await self._validate(updated, tree=tree)
         await self.entities.save(updated)
         if body_markdown is not None:
@@ -223,8 +224,8 @@ class EntityService(BaseService):
                     k: rename_attribute_links(v, previous.name, new_target) for k, v in other.attributes.items()
                 }
                 if renamed_attrs != other.attributes:
-                    source = replace(other.source, overridden=True) if other.source else None
-                    await self.entities.save(replace(other, attributes=renamed_attrs, source=source))
+                    source = other.source.model_copy(update={"overridden": True}) if other.source else None
+                    await self.entities.save(other.model_copy(update={"attributes": renamed_attrs, "source": source}))
                     affected.add(other.id)
             if other.source and not other.source.overridden:
                 continue
@@ -260,8 +261,11 @@ class EntityService(BaseService):
         module = await self.modules.by_world(entity.container_id)
         if module and any(seat.entity_id == entity.id for seat in module.cast):
             await self.modules.save(
-                replace(
-                    module, cast=tuple(s for s in module.cast if s.entity_id != entity.id), revision=module.revision + 1
+                module.model_copy(
+                    update={
+                        "cast": tuple(s for s in module.cast if s.entity_id != entity.id),
+                        "revision": module.revision + 1,
+                    }
                 )
             )
 
@@ -271,6 +275,8 @@ class EntityService(BaseService):
         world = await self.worlds.get(entity.container_id)
         if world is None:
             raise NotFound("world", entity.container_id)
-        await self.worlds.save(replace(world, file_tree=tuple(n for n in world.file_tree if n.id != entity_id)))
+        await self.worlds.save(
+            world.model_copy(update={"file_tree": tuple(n for n in world.file_tree if n.id != entity_id)})
+        )
         await self.entities.delete(entity_id)
         await self.rule_snapshots.refresh(entity.container_id)

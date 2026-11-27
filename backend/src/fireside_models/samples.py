@@ -1,13 +1,12 @@
 """Bundled sample installation records."""
 
-from dataclasses import dataclass
 from datetime import datetime
 
+from fireside_models.base import FrozenModel
 from fireside_models.ids import ModuleId, ModuleVersionId
 
 
-@dataclass(frozen=True, kw_only=True)
-class SampleInstall:
+class SampleInstall(FrozenModel):
     """Persistent identifiers for a bundled sample installation."""
 
     name: str

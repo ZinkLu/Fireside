@@ -9,7 +9,6 @@ import re
 import zipfile
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
@@ -108,7 +107,7 @@ class MarkdownImportService(BaseService):
                 add_folder(parts, tree, folders)
                 changed = True
         if changed:
-            await self.worlds.save(replace(world, file_tree=tuple(tree)))
+            await self.worlds.save(world.model_copy(update={"file_tree": tuple(tree)}))
         return folders
 
     async def commit(
@@ -170,7 +169,7 @@ class MarkdownImportService(BaseService):
             tree = list(world.file_tree)
             folders = {parts: node_id for node_id, parts in document_paths(tree, kind="folder").items()}
             parents = {eid: add_folder(parts, tree, folders) for eid, parts in destinations.items()}
-            updated = tuple(replace(n, parent_id=parents[n.id]) if n.id in parents else n for n in tree)
+            updated = tuple(n.model_copy(update={"parent_id": parents[n.id]}) if n.id in parents else n for n in tree)
             await self.world_service.update_world(world_id, file_tree=updated)
 
         if created or replaced:

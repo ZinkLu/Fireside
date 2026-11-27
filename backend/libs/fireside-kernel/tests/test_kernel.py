@@ -1,7 +1,6 @@
 import logging
 import os
 import re
-from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
 
@@ -18,7 +17,6 @@ from pydantic import BaseModel
 FRONTEND_ERRORS = Path(__file__).resolve().parents[4] / "frontend/packages/web/src/shared/i18n/errors.ts"
 
 
-@dataclass(frozen=True, kw_only=True)
 class _Changed(DomainEvent):
     name: ClassVar[str] = "test.changed"
     key: str

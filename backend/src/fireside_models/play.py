@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
-from pydantic import JsonValue
+from pydantic import Field, JsonValue
 
+from fireside_models.base import FrozenModel
 from fireside_models.ids import (
     EntityId,
     GameEventId,
@@ -42,15 +42,13 @@ KnowledgeSource = Literal["self", "revealed"]
 RollComparator = Literal[">=", "<=", ">", "<"]
 
 
-@dataclass(frozen=True, kw_only=True)
-class Occupant:
+class Occupant(FrozenModel):
     kind: OccupantKind = "ai"
     principal_id: PrincipalId | None = None
     display_name: str = ""
 
 
-@dataclass(frozen=True, kw_only=True)
-class Seat:
+class Seat(FrozenModel):
     id: SeatId
     game_id: GameId
     role: SeatRole
@@ -74,8 +72,7 @@ class Seat:
         return self.occupant.kind == "ai"
 
 
-@dataclass(frozen=True, kw_only=True)
-class PendingRoll:
+class PendingRoll(FrozenModel):
     seat_id: SeatId
     formula: str
     reason: str = ""
@@ -83,14 +80,12 @@ class PendingRoll:
     target: int | None = None
 
 
-@dataclass(frozen=True, kw_only=True)
-class Scene:
+class Scene(FrozenModel):
     title: str = ""
     time: str = ""
 
 
-@dataclass(frozen=True, kw_only=True)
-class Game:
+class Game(FrozenModel):
     id: GameId
     module_id: ModuleId
     module_version_id: ModuleVersionId
@@ -100,7 +95,7 @@ class Game:
     status: GameStatus = "active"
     pace: GamePace = "free"
     scene_group: str = "main"
-    scenes: dict[str, Scene] = field(default_factory=lambda: {"main": Scene()})
+    scenes: dict[str, Scene] = Field(default_factory=lambda: {"main": Scene()})
     pending_roll: PendingRoll | None = None
     pending_speakers: tuple[SeatId, ...] = ()
     plan: str = ""
@@ -109,8 +104,7 @@ class Game:
     updated_at: datetime
 
 
-@dataclass(frozen=True, kw_only=True)
-class RollOutcome:
+class RollOutcome(FrozenModel):
     formula: str
     value: int
     reason: str = ""
@@ -122,8 +116,7 @@ class RollOutcome:
     comparator: RollComparator = ">="
 
 
-@dataclass(frozen=True, kw_only=True)
-class StateChange:
+class StateChange(FrozenModel):
     key: str
     value: JsonValue
     previous: JsonValue = None
@@ -131,19 +124,17 @@ class StateChange:
     seat_name: str = ""
 
 
-@dataclass(frozen=True, kw_only=True)
-class EventDetail:
+class EventDetail(FrozenModel):
     roll: RollOutcome | None = None
     state: StateChange | None = None
     whisper_seat_id: SeatId | None = None
     knowledge_title: str | None = None
-    mechanics: dict[str, JsonValue] = field(default_factory=dict)
+    mechanics: dict[str, JsonValue] = Field(default_factory=dict)
     voice: str = ""
     shared: tuple[SeatId, ...] = ()
 
 
-@dataclass(frozen=True, kw_only=True)
-class EventVisibility:
+class EventVisibility(FrozenModel):
     kind: Literal["scene", "seats", "gm_only", "ooc"]
     group: str | None = None
     seat_ids: tuple[SeatId, ...] = ()
@@ -153,8 +144,7 @@ class EventVisibility:
         return viewer is None or self.kind == "ooc" or viewer in self.seat_ids
 
 
-@dataclass(frozen=True, kw_only=True)
-class GameEvent:
+class GameEvent(FrozenModel):
     id: GameEventId
     game_id: GameId
     seq: int
@@ -167,8 +157,7 @@ class GameEvent:
     created_at: datetime
 
 
-@dataclass(frozen=True, kw_only=True)
-class KnowledgeEntry:
+class KnowledgeEntry(FrozenModel):
     id: KnowledgeId
     game_id: GameId
     seat_id: SeatId
@@ -181,8 +170,7 @@ class KnowledgeEntry:
     updated_at: datetime
 
 
-@dataclass(frozen=True, kw_only=True)
-class StateItem:
+class StateItem(FrozenModel):
     game_id: GameId
     seat_id: SeatId | None
     key: str
@@ -190,33 +178,29 @@ class StateItem:
     updated_at: datetime
 
 
-@dataclass(frozen=True, kw_only=True)
-class SeatAgentSession:
+class SeatAgentSession(FrozenModel):
     seat_id: SeatId
     model_id: str
     last_synced_seq: int
     messages_json: str
 
 
-@dataclass(frozen=True, kw_only=True)
-class SeatPlan:
+class SeatPlan(FrozenModel):
     entity_id: EntityId | None = None
     role: SeatRole | None = None
-    occupant: Occupant = field(default_factory=Occupant)
+    occupant: Occupant = Field(default_factory=Occupant)
     model_id: str | None = None
 
 
 StepKind = Literal["none", "roll", "gm", "seat"]
 
 
-@dataclass(frozen=True, kw_only=True)
-class Step:
+class Step(FrozenModel):
     kind: StepKind = "none"
     seat_id: SeatId | None = None
 
 
-@dataclass(frozen=True, kw_only=True)
-class GameSummary:
+class GameSummary(FrozenModel):
     id: GameId
     module_id: ModuleId
     title: str
@@ -228,14 +212,12 @@ class GameSummary:
     updated_at: datetime
 
 
-@dataclass(frozen=True, kw_only=True)
-class GamePage:
+class GamePage(FrozenModel):
     items: tuple[GameSummary, ...]
     next_cursor: str | None
 
 
-@dataclass(frozen=True, kw_only=True)
-class SeatPublic:
+class SeatPublic(FrozenModel):
     """Identity and controller of a visible seat."""
 
     id: SeatId
@@ -249,8 +231,7 @@ class SeatPublic:
     model_id: str | None
 
 
-@dataclass(frozen=True, kw_only=True)
-class SeatDetail:
+class SeatDetail(FrozenModel):
     """Character details available to the controller and GM."""
 
     seat_id: SeatId
@@ -264,15 +245,13 @@ class SeatDetail:
     state: tuple[StateItem, ...]
 
 
-@dataclass(frozen=True, kw_only=True)
-class WhisperThread:
+class WhisperThread(FrozenModel):
     seat_id: SeatId
     messages: tuple[GameEvent, ...]
     awaiting_gm: bool
 
 
-@dataclass(frozen=True, kw_only=True)
-class GmDesk:
+class GmDesk(FrozenModel):
     """The GM desk shared by human and AI controllers."""
 
     seats: tuple[SeatDetail, ...]
@@ -282,8 +261,7 @@ class GmDesk:
     plan: str = ""
 
 
-@dataclass(frozen=True, kw_only=True)
-class GameView:
+class GameView(FrozenModel):
     id: GameId
     module_id: ModuleId
     module_version_id: ModuleVersionId
@@ -306,20 +284,17 @@ class GameView:
     updated_at: datetime
 
 
-@dataclass(frozen=True, kw_only=True)
-class EventPage:
+class EventPage(FrozenModel):
     events: tuple[GameEvent, ...]
     has_more: bool
 
 
-@dataclass(frozen=True, kw_only=True)
-class KnowledgeBook:
+class KnowledgeBook(FrozenModel):
     seat_id: SeatId
     entries: tuple[KnowledgeEntry, ...]
 
 
-@dataclass(frozen=True, kw_only=True)
-class CalcResult:
+class CalcResult(FrozenModel):
     code: str
     reason: str = ""
     result: JsonValue = None

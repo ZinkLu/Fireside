@@ -62,7 +62,7 @@ def build_harness(
     async def load_body(entity_id):
         return stored.get(entity_id)
 
-    snapshot = Snapshot(world=replace(WORLD, file_tree=tree), entities=tuple(docs), revision="rev_base")
+    snapshot = Snapshot(world=WORLD.model_copy(update={"file_tree": tree}), entities=tuple(docs), revision="rev_base")
     view = WorkspaceView(snapshot)
     ledger = ReadLedger()
     staging = StagingArea(view=view, schema=SCHEMA, load_body=load_body, limits=limits)

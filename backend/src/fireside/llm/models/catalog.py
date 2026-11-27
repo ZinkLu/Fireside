@@ -7,7 +7,7 @@ import json
 import logging
 import threading
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
 from importlib import resources
@@ -87,18 +87,19 @@ def apply_override(base: ModelSpec | None, model_id: str, ov: ModelOverride) -> 
     if base is None:
         provider = ov.provider or model_id.partition(":")[0]
         base = ModelSpec(id=model_id, provider=provider, tier=Tier(ov.tier or "standard"))
-    return replace(
-        base,
-        provider=ov.provider or base.provider,
-        tier=Tier(ov.tier) if ov.tier else base.tier,
-        context_window=ov.context_window or base.context_window,
-        price_in=ov.price_in if ov.price_in is not None else base.price_in,
-        price_out=ov.price_out if ov.price_out is not None else base.price_out,
-        capabilities=frozenset(ov.capabilities) if ov.capabilities is not None else base.capabilities,
-        max_output_tokens=ov.max_output_tokens or base.max_output_tokens,
-        model_name=ov.model_name or base.model_name,
-        local=ov.local if ov.local is not None else base.local,
-        auto=base.auto or ov.tier is not None,  # Explicitly configured tiers opt into automatic selection.
+    return base.model_copy(
+        update={
+            "provider": ov.provider or base.provider,
+            "tier": Tier(ov.tier) if ov.tier else base.tier,
+            "context_window": ov.context_window or base.context_window,
+            "price_in": ov.price_in if ov.price_in is not None else base.price_in,
+            "price_out": ov.price_out if ov.price_out is not None else base.price_out,
+            "capabilities": frozenset(ov.capabilities) if ov.capabilities is not None else base.capabilities,
+            "max_output_tokens": ov.max_output_tokens or base.max_output_tokens,
+            "model_name": ov.model_name or base.model_name,
+            "local": ov.local if ov.local is not None else base.local,
+            "auto": base.auto or ov.tier is not None,  # Explicitly configured tiers opt into automatic selection.
+        }
     )
 
 
@@ -152,7 +153,7 @@ class ModelCatalog:
         specs: dict[str, ModelSpec] = {}
         for entry in self._curated:
             base = dev.pop(entry.id, None)
-            specs[entry.id] = replace(base, tier=entry.tier, auto=True) if base else entry
+            specs[entry.id] = base.model_copy(update={"tier": entry.tier, "auto": True}) if base else entry
         specs.update(dev)
         for mid, ov in self._overrides.items():
             specs[mid] = apply_override(specs.get(mid), mid, ov)
@@ -219,16 +220,19 @@ class ModelCatalog:
                 continue
             dev = to_spec(m, model_id=spec.id, provider=provider, source=source.id)
             explicit = endpoint.model_fields_set
-            return replace(
-                spec,
-                tier=Tier.standard if spec.tier == Tier.local else spec.tier,
-                local=False,
-                price_in=dev.price_in,
-                price_out=dev.price_out,
-                context_window=spec.context_window if "context_window" in explicit else dev.context_window,
-                max_output_tokens=spec.max_output_tokens if "max_output_tokens" in explicit else dev.max_output_tokens,
-                capabilities=spec.capabilities - {"local"},
-                info=dev.info,
+            return spec.model_copy(
+                update={
+                    "tier": Tier.standard if spec.tier == Tier.local else spec.tier,
+                    "local": False,
+                    "price_in": dev.price_in,
+                    "price_out": dev.price_out,
+                    "context_window": spec.context_window if "context_window" in explicit else dev.context_window,
+                    "max_output_tokens": spec.max_output_tokens
+                    if "max_output_tokens" in explicit
+                    else dev.max_output_tokens,
+                    "capabilities": spec.capabilities - {"local"},
+                    "info": dev.info,
+                }
             )
         return spec
 
@@ -259,7 +263,9 @@ class ModelCatalog:
         if external is not None:
             m = dev.models.get(name) if dev else None
             if m is not None and dev is not None and text_model(m):
-                spec = replace(to_spec(m, model_id=model_id, provider=provider, source=dev.id), auto=False)
+                spec = to_spec(m, model_id=model_id, provider=provider, source=dev.id).model_copy(
+                    update={"auto": False}
+                )
             else:
                 spec = ModelSpec(
                     id=model_id,

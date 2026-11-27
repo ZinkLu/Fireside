@@ -257,6 +257,8 @@ def test_models_are_pure_data():
         head = module.split(".")[0]
         if head not in allowed and head not in sys.stdlib_module_names:
             bad.append(f"{_rel(f)}: imports {module}")
+        if _matches(module, {"dataclasses", "pydantic.dataclasses"}):
+            bad.append(f"{_rel(f)}: imports {module}; shared models are Pydantic models")
     for f in files:
         for node in ast.parse(f.read_text(encoding="utf-8")).body:
             if isinstance(node, ast.ClassDef) and _base_names(node) & {"Protocol", "BaseService"}:

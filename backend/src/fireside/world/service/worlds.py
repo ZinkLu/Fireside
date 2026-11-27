@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from fireside_ioc import BaseService
@@ -93,14 +92,15 @@ class WorldService(BaseService):
         if file_tree is not None:
             docs = await self.entities.list(world_id)
             validate_tree(file_tree, {e.id for e in docs}, entities=docs)
-        updated = replace(
-            world,
-            rules=world.rules if rules is None else rules,
-            name=name.strip() if name is not None else world.name,
-            description=description if description is not None else world.description,
-            license_note=license_note if license_note is not None else world.license_note,
-            file_tree=tuple(file_tree) if file_tree is not None else world.file_tree,
-            updated_at=self.clock.now(),
+        updated = world.model_copy(
+            update={
+                "rules": world.rules if rules is None else rules,
+                "name": name.strip() if name is not None else world.name,
+                "description": description if description is not None else world.description,
+                "license_note": license_note if license_note is not None else world.license_note,
+                "file_tree": tuple(file_tree) if file_tree is not None else world.file_tree,
+                "updated_at": self.clock.now(),
+            }
         )
         await self.worlds.save(updated)
         if file_tree is not None and tuple(file_tree) != world.file_tree:
@@ -174,7 +174,7 @@ class WorldService(BaseService):
                     await self.bodies.replace(doc, doc.body_markdown)
         if world.license_note == previous.edition.license_note and world.license_note != updated.edition.license_note:
             await self.worlds.save(
-                replace(world, license_note=updated.edition.license_note, updated_at=self.clock.now())
+                world.model_copy(update={"license_note": updated.edition.license_note, "updated_at": self.clock.now()})
             )
 
     async def copy_document(self, entity: Entity) -> None:
@@ -186,14 +186,14 @@ class WorldService(BaseService):
         source = await self.get_world(source_id)
         source_entities = tuple(await self.entities.list(source_id))
         copied = copy_world_content(
-            tuple(replace(e, source=None) for e in source_entities),
+            tuple(e.model_copy(update={"source": None}) for e in source_entities),
             target.id,
         )
         for entity in copied.entities:
             await self.entities.add(entity)
         remapped = remap_file_tree(source.file_tree, copied.mapping) if source.file_tree else ()
         if remapped:
-            await self.worlds.save(replace(target, file_tree=remapped, updated_at=self.clock.now()))
+            await self.worlds.save(target.model_copy(update={"file_tree": remapped, "updated_at": self.clock.now()}))
         catalog = build_link_catalog(copied.entities, remapped)
         id_map = {str(old): str(new) for old, new in copied.mapping.items()}
         for original in source_entities:

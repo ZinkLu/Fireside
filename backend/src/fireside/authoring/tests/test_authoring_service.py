@@ -151,7 +151,9 @@ async def test_status_filter_runs_in_the_query_so_old_pending_proposals_stay_lis
     async with transaction_scope():
         await svc.save_proposal(pending)
         for _ in range(101):
-            await env.repos.authoring_proposals.add(replace(pending, id=new_authoring_proposal_id(), status="rejected"))
+            await env.repos.authoring_proposals.add(
+                pending.model_copy(update={"id": new_authoring_proposal_id(), "status": "rejected"})
+            )
     listed = await svc.list_proposals(s.world_id, status="pending")
     assert [p.id for p in listed] == [pending.id]
     assert len(await svc.list_proposals(s.world_id)) == 100
@@ -164,11 +166,11 @@ async def test_proposal_writes_are_conditional_on_pending_status_and_revision(ct
         await svc.save_proposal(proposal)
         edited = await svc.update_proposal(proposal.id, operations=proposal.operations, expected_revision=0)
         assert edited.revision == 1
-        stale = replace(edited, revision=2)
+        stale = edited.model_copy(update={"revision": 2})
         assert not await env.repos.authoring_proposals.update_pending(stale, expected_revision=0)
         rejected = await svc.reject(proposal.id)
         assert not await env.repos.authoring_proposals.update_pending(
-            replace(rejected, status="applied"), expected_revision=1
+            rejected.model_copy(update={"status": "applied"}), expected_revision=1
         )
     assert (await svc.get_proposal(proposal.id)).status == "rejected"
 
@@ -322,7 +324,7 @@ async def test_author_can_review_and_apply_a_folder_move(ctx):
     original = (await service.snapshot(seeded.world_id)).world.file_tree
     tree = (
         TreeNode(id="places", kind="folder", name="Places"),
-        *(replace(node, parent_id="places") if node.id == doc_id else node for node in original),
+        *(node.model_copy(update={"parent_id": "places"}) if node.id == doc_id else node for node in original),
     )
     loop.output = AuthoringOutput(
         answer="Move the tavern", operations=(Operation(action="replace_tree", file_tree=tree),)

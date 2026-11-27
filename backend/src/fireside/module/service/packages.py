@@ -75,11 +75,13 @@ def _pack(
     rule: RuleSnapshot | None = None,
 ) -> bytes:
     refs = {ref: "assets/" + ref for ref in files}
-    export = replace(
-        content,
-        entities=tuple(
-            replace(doc, avatar_ref=refs.get(doc.avatar_ref)) if doc.avatar_ref else doc for doc in content.entities
-        ),
+    export = content.model_copy(
+        update={
+            "entities": tuple(
+                doc.model_copy(update={"avatar_ref": refs.get(doc.avatar_ref)}) if doc.avatar_ref else doc
+                for doc in content.entities
+            )
+        }
     )
     entries = module_files(export)
     manifest = dict(entries)[MODULE_FILE]
@@ -264,32 +266,43 @@ class ModulePackageService(BaseService):
         rule_id = package.content.rule_snapshot_id
         if rule := package.rule:
             docs = tuple(
-                replace(d, avatar_ref=refs["assets/" + d.avatar_ref]) if d.avatar_ref else d for d in rule.documents
+                d.model_copy(update={"avatar_ref": refs["assets/" + d.avatar_ref]}) if d.avatar_ref else d
+                for d in rule.documents
             )
             fingerprint = rule_fingerprint(rule.system, rule.title, rule.doc_types, rule.file_tree, docs)
             rule_id = RuleSnapshotId(stable_id("rsn", fingerprint))
-            await self.rule_service.install_snapshot(replace(rule, documents=docs, fingerprint=fingerprint, id=rule_id))
+            await self.rule_service.install_snapshot(
+                rule.model_copy(update={"documents": docs, "fingerprint": fingerprint, "id": rule_id})
+            )
         pins = {}
         bindings = []
         for world, previous in zip(package.worlds, package.content.sources, strict=True):
             documents = tuple(
-                replace(e, avatar_ref=refs["assets/" + e.avatar_ref]) if e.avatar_ref else e for e in world.documents
+                e.model_copy(update={"avatar_ref": refs["assets/" + e.avatar_ref]}) if e.avatar_ref else e
+                for e in world.documents
             )
-            imported = replace(world, documents=documents)
+            imported = world.model_copy(update={"documents": documents})
             await self.worlds.save_snapshot(imported)
             binding = imported.binding
             bindings.append(binding)
             pins[previous.snapshot_id] = binding.snapshot_id
 
         def local(entity: Entity) -> Entity:
-            source = replace(entity.source, snapshot_id=pins[entity.source.snapshot_id]) if entity.source else None
-            return replace(entity, avatar_ref=refs[entity.avatar_ref] if entity.avatar_ref else None, source=source)
+            source = (
+                entity.source.model_copy(update={"snapshot_id": pins[entity.source.snapshot_id]})
+                if entity.source
+                else None
+            )
+            return entity.model_copy(
+                update={"avatar_ref": refs[entity.avatar_ref] if entity.avatar_ref else None, "source": source}
+            )
 
-        content = replace(
-            package.content,
-            rule_snapshot_id=rule_id,
-            sources=tuple(bindings),
-            entities=tuple(local(e) for e in package.content.entities),
+        content = package.content.model_copy(
+            update={
+                "rule_snapshot_id": rule_id,
+                "sources": tuple(bindings),
+                "entities": tuple(local(e) for e in package.content.entities),
+            }
         )
         return await self.module_service.install(content, origin=Origin(kind="imported"))
 

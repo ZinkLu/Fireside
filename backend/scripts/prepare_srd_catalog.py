@@ -2,7 +2,6 @@
 
 import argparse
 import re
-from dataclasses import asdict
 from pathlib import Path
 
 from fireside_kernel.front_matter import split_front_matter
@@ -296,7 +295,7 @@ def prepared_files():
             if key not in properties or not properties[key].accepts(value):
                 raise ValueError(f"{doc.name}: {key}={value!r} does not match the {doc.doc_type} schema")
     catalog_ids = {d.id for d in edition.documents}
-    binding = asdict(edition.binding)
+    binding = edition.binding.model_dump()
     for manifest in sorted((SAMPLES / "play").glob("*/module.md")):
         front, body = split_front_matter(str(manifest), manifest.read_text())
         sources = front.get("world_sources", [])

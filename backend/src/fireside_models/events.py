@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import ClassVar
 
 from fireside_kernel.events import DomainEvent
@@ -10,7 +9,6 @@ from fireside_kernel.events import DomainEvent
 from fireside_models.ids import EntityId, GameEventId, GameId, MediaAssetId, SeatId, WorldId
 
 
-@dataclass(frozen=True, kw_only=True)
 class GameEventAppended(DomainEvent):
     """A durable game event was appended."""
 
@@ -20,7 +18,6 @@ class GameEventAppended(DomainEvent):
     seq: int
 
 
-@dataclass(frozen=True, kw_only=True)
 class GameUpdated(DomainEvent):
     """Game metadata changed."""
 
@@ -28,14 +25,12 @@ class GameUpdated(DomainEvent):
     game_id: GameId
 
 
-@dataclass(frozen=True, kw_only=True)
 class SeatChanged(DomainEvent):
     name: ClassVar[str] = "seat.changed"
     game_id: GameId
     seat_id: SeatId
 
 
-@dataclass(frozen=True, kw_only=True)
 class KnowledgeChanged(DomainEvent):
     """The knowledge visible to a seat changed."""
 
@@ -44,7 +39,6 @@ class KnowledgeChanged(DomainEvent):
     seat_id: SeatId
 
 
-@dataclass(frozen=True, kw_only=True)
 class UsageRecorded(DomainEvent):
     name: ClassVar[str] = "usage.updated"
     cost_usd_micros: int
@@ -53,28 +47,24 @@ class UsageRecorded(DomainEvent):
     job_id: str | None = None
 
 
-@dataclass(frozen=True, kw_only=True)
 class MediaAssetCreated(DomainEvent):
     name: ClassVar[str] = "media.created"
     world_id: WorldId | None
     asset_id: MediaAssetId
 
 
-@dataclass(frozen=True, kw_only=True)
 class MediaAssetUpdated(DomainEvent):
     name: ClassVar[str] = "media.updated"
     world_id: WorldId | None
     asset_id: MediaAssetId
 
 
-@dataclass(frozen=True, kw_only=True)
 class MediaAssetArchived(DomainEvent):
     name: ClassVar[str] = "media.archived"
     world_id: WorldId | None
     asset_id: MediaAssetId
 
 
-@dataclass(frozen=True, kw_only=True)
 class BodyChanged(DomainEvent):
     """A document body received a Loro update."""
 

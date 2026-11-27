@@ -37,7 +37,7 @@ def entity(id, name, body="", **kw):
 
 def view(docs, tree=(), proposals=()):
     return WorkspaceView(
-        Snapshot(world=replace(WORLD, file_tree=tree), entities=tuple(docs), revision="base"), proposals
+        Snapshot(world=WORLD.model_copy(update={"file_tree": tree}), entities=tuple(docs), revision="base"), proposals
     )
 
 

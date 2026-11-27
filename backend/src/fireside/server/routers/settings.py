@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import asdict
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
@@ -175,4 +174,4 @@ async def usage(
     async with read(c) as u:
         aggregate = await u.usage.aggregate(query)
         records: list[UsageRecord] = await u.usage.list(query, limit=limit)
-    return {**asdict(aggregate), "records": j(records)}
+    return {**aggregate.model_dump(), "records": j(records)}

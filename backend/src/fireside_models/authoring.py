@@ -1,6 +1,5 @@
 """Reviewable changes, sessions and citations."""
 
-from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, override
 
@@ -8,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, GetJsonSchemaHandler, JsonVal
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import core_schema
 
+from fireside_models.base import FrozenModel
 from fireside_models.ids import AuthoringMessageId, AuthoringProposalId, AuthoringSessionId, EntityId, ModuleId, WorldId
 from fireside_models.llm import Message
 from fireside_models.module import Module
@@ -180,8 +180,7 @@ class AuthoringOutput(BaseModel):
     citation_ids: tuple[str, ...] = ()
 
 
-@dataclass(frozen=True, kw_only=True)
-class AuthoringSession:
+class AuthoringSession(FrozenModel):
     id: AuthoringSessionId
     world_id: WorldId
     title: str
@@ -190,8 +189,7 @@ class AuthoringSession:
     module_id: ModuleId | None = None
 
 
-@dataclass(frozen=True, kw_only=True)
-class AuthoringMessage:
+class AuthoringMessage(FrozenModel):
     id: AuthoringMessageId
     session_id: AuthoringSessionId
     role: MessageRole
@@ -202,8 +200,7 @@ class AuthoringMessage:
     target: AuthoringTarget | None = None
 
 
-@dataclass(frozen=True, kw_only=True)
-class Proposal:
+class Proposal(FrozenModel):
     id: AuthoringProposalId
     world_id: WorldId
     session_id: AuthoringSessionId | None
@@ -221,22 +218,19 @@ class Proposal:
     target: AuthoringTarget | None = None
 
 
-@dataclass(frozen=True, kw_only=True)
-class SessionDetail:
+class SessionDetail(FrozenModel):
     session: AuthoringSession
     messages: tuple[AuthoringMessage, ...]
     proposals: tuple[Proposal, ...]
 
 
-@dataclass(frozen=True, kw_only=True)
-class MessageResult:
+class MessageResult(FrozenModel):
     session: AuthoringSession
     message: AuthoringMessage
     proposal: Proposal | None
 
 
-@dataclass(frozen=True, kw_only=True)
-class PreparedReply:
+class PreparedReply(FrozenModel):
     session: AuthoringSession
     content: str
     output: AuthoringOutput
@@ -246,8 +240,7 @@ class PreparedReply:
     target: AuthoringTarget | None = None
 
 
-@dataclass(frozen=True, kw_only=True)
-class Snapshot:
+class Snapshot(FrozenModel):
     """Current world or module workspace and its revision."""
 
     world: World

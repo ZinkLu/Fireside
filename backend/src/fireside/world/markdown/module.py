@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -179,10 +179,10 @@ def parse_module_files(
 
 def _export_entry(entity: Entity) -> tuple[Entity, dict[str, Any]]:
     if entity.source and not entity.source.overridden:
-        entity = replace(entity, attributes={}, summary="", body_markdown="", avatar_ref=None)
+        entity = entity.model_copy(update={"attributes": {}, "summary": "", "body_markdown": "", "avatar_ref": None})
     meta = entry_front_matter(entity)
     if entity.source:
-        meta["source"] = asdict(entity.source)
+        meta["source"] = entity.source.model_dump()
     return entity, meta
 
 
@@ -195,7 +195,7 @@ def module_files(content: ModuleContent, *, rule_folder: str = "") -> list[tuple
         "license": content.license_note,
     }
     if content.sources:
-        front["world_sources"] = [asdict(s) for s in content.sources]
+        front["world_sources"] = [s.model_dump() for s in content.sources]
     if content.source_world_id:
         front["source_world_id"] = content.source_world_id
     if content.rule_snapshot_id:

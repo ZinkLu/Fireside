@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
-from dataclasses import replace
 
 from fireside_docs.document import DocumentLinkTarget, LinkCatalog
 from fireside_ioc import BaseService
@@ -101,17 +100,20 @@ class WorldReferenceService(BaseService):
             if norm and norm not in seen_aliases:
                 seen_aliases.add(norm)
                 aliases.append(candidate)
-        ref = replace(
-            original,
-            id=new_entity_id(),
-            container_id=world_id,
-            name=label,
-            aliases=tuple(aliases),
-            source=DocumentSource(snapshot_id=snapshot_id, document_id=document_id),
+        ref = original.model_copy(
+            update={
+                "id": new_entity_id(),
+                "container_id": world_id,
+                "name": label,
+                "aliases": tuple(aliases),
+                "source": DocumentSource(snapshot_id=snapshot_id, document_id=document_id),
+            }
         )
         validate_names(ref, documents, tree=world.file_tree, parent_id=None)
         await self.entities.add(ref)
-        await self.worlds.save(replace(world, file_tree=(*world.file_tree, TreeNode(id=ref.id, kind="file"))))
+        await self.worlds.save(
+            world.model_copy(update={"file_tree": (*world.file_tree, TreeNode(id=ref.id, kind="file"))})
+        )
         return ref
 
     async def resolve(self, world_id: WorldId, names: Iterable[str]) -> None:

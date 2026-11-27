@@ -5,13 +5,13 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from functools import cached_property
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+from fireside_models.base import FrozenModel
 from fireside_models.ids import EntityId, WorldId
 
 OriginKind = Literal["blank", "sample", "imported", "forked"]
@@ -19,49 +19,43 @@ WorldKind = Literal["world", "module", "rule"]
 TreeNodeKind = Literal["folder", "file"]
 
 
-@dataclass(frozen=True, kw_only=True)
-class TreeNode:
+class TreeNode(FrozenModel):
     id: str
     kind: TreeNodeKind
     name: str = ""
     parent_id: str | None = None
 
 
-@dataclass(frozen=True, kw_only=True)
-class Origin:
+class Origin(FrozenModel):
     kind: OriginKind = "blank"
     source_ref: str | None = None
 
 
-@dataclass(frozen=True, kw_only=True)
-class World:
+class World(FrozenModel):
     id: WorldId
     name: str
     rules: str = ""
     description: str = ""
     kind: WorldKind = "world"
-    origin: Origin = field(default_factory=Origin)
+    origin: Origin = Field(default_factory=Origin)
     license_note: str | None = None
     file_tree: tuple[TreeNode, ...] = ()
     created_at: datetime
     updated_at: datetime
 
 
-@dataclass(frozen=True, kw_only=True)
-class WorldStats:
+class WorldStats(FrozenModel):
     characters: int = 0
     entities: int = 0
 
 
-@dataclass(frozen=True, kw_only=True)
-class DocumentSource:
+class DocumentSource(FrozenModel):
     snapshot_id: str
     document_id: EntityId
     overridden: bool = False
 
 
-@dataclass(frozen=True, kw_only=True)
-class DocumentDirectoryEntry:
+class DocumentDirectoryEntry(FrozenModel):
     id: EntityId
     name: str
     doc_type: str
@@ -69,14 +63,12 @@ class DocumentDirectoryEntry:
     source: DocumentSource | None
 
 
-@dataclass(frozen=True, kw_only=True)
-class DocumentSearchHit:
+class DocumentSearchHit(FrozenModel):
     id: EntityId
     excerpt: str
 
 
-@dataclass(frozen=True, kw_only=True)
-class Entity:
+class Entity(FrozenModel):
     """A Markdown projection of a document in a rule, world or module container."""
 
     id: EntityId
@@ -86,20 +78,18 @@ class Entity:
     aliases: tuple[str, ...] = ()
     summary: str = ""
     avatar_ref: str | None = None
-    attributes: dict[str, JsonValue] = field(default_factory=dict)
+    attributes: dict[str, JsonValue] = Field(default_factory=dict)
     body_markdown: str = ""
     source: DocumentSource | None = None
 
 
-@dataclass(frozen=True, kw_only=True)
-class WorldSource:
+class WorldSource(FrozenModel):
     world_id: WorldId
     name: str
     snapshot_id: str
 
 
-@dataclass(frozen=True, kw_only=True)
-class WorldEdition:
+class WorldEdition(FrozenModel):
     world_id: WorldId
     name: str
     rules: str = ""
@@ -108,22 +98,20 @@ class WorldEdition:
     file_tree: tuple[TreeNode, ...] = ()
 
 
-@dataclass(frozen=True, kw_only=True)
-class WorldSnapshot:
+class WorldSnapshot(FrozenModel):
     edition: WorldEdition
     documents: tuple[Entity, ...]
 
     @cached_property
     def binding(self) -> WorldSource:
-        content = asdict(self)
+        content = self.model_dump()
         content["documents"] = sorted(content["documents"], key=lambda doc: doc["id"])
         payload = json.dumps(content, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         key = hashlib.sha256(payload.encode()).hexdigest()
         return WorldSource(world_id=self.edition.world_id, name=self.edition.name, snapshot_id=key)
 
 
-@dataclass(frozen=True, kw_only=True)
-class LibraryEntry:
+class LibraryEntry(FrozenModel):
     snapshot_id: str
     document_id: EntityId
     name: str
@@ -162,8 +150,7 @@ def document_paths(tree: Sequence[TreeNode], *, kind: TreeNodeKind = "file") -> 
     return paths
 
 
-@dataclass(frozen=True, kw_only=True)
-class StoredBody:
+class StoredBody(FrozenModel):
     """Persisted Loro snapshot plus any uncompacted incremental updates in arrival order."""
 
     snapshot: bytes
@@ -173,27 +160,23 @@ class StoredBody:
 EntryAction = Literal["create", "replace", "skip"]
 
 
-@dataclass(frozen=True, kw_only=True)
-class MarkdownFile:
+class MarkdownFile(FrozenModel):
     filename: str
     text: str
 
 
-@dataclass(frozen=True, kw_only=True)
-class EntryPlan:
+class EntryPlan(FrozenModel):
     filename: str
     name: str
     #: Matching document ID when the imported path (or unique root name) already exists.
     existing_id: EntityId | None
 
 
-@dataclass(frozen=True, kw_only=True)
-class ImportPreview:
+class ImportPreview(FrozenModel):
     entries: tuple[EntryPlan, ...]
 
 
-@dataclass(frozen=True, kw_only=True)
-class ImportResult:
+class ImportResult(FrozenModel):
     created: tuple[EntityId, ...] = ()
     replaced: tuple[EntityId, ...] = ()
     skipped: tuple[str, ...] = ()

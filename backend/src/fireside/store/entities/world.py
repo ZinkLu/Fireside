@@ -1,4 +1,3 @@
-from dataclasses import replace
 from datetime import datetime
 from typing import Self
 
@@ -99,13 +98,14 @@ class EntityEntity(Base):
                 snapshot_id=self.source_snapshot_id, document_id=self.source_document_id, overridden=self.overridden
             )
             if original is not None and not self.overridden:
-                return replace(
-                    original,
-                    id=self.id,
-                    container_id=self.container_id,
-                    name=self.name,
-                    aliases=self.aliases,
-                    source=source,
+                return original.model_copy(
+                    update={
+                        "id": self.id,
+                        "container_id": self.container_id,
+                        "name": self.name,
+                        "aliases": self.aliases,
+                        "source": source,
+                    }
                 )
         return Entity(
             id=self.id,

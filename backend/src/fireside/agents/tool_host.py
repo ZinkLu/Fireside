@@ -7,7 +7,7 @@ import inspect
 import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any
 
 from fireside_kernel.errors import DomainError, ErrorCode
@@ -97,10 +97,11 @@ class ToolHost:
                     raise RuntimeError(f"Tool {record.name} exceeded its page budget")
                 budget.remaining -= len(text)
         self.deps.tool_calls.append(
-            replace(
-                record,
-                result_chars=len(text),
-                result_preview="" if is_error else _preview(text, self.deps.config.tool_result_preview_chars),
+            record.model_copy(
+                update={
+                    "result_chars": len(text),
+                    "result_preview": "" if is_error else _preview(text, self.deps.config.tool_result_preview_chars),
+                }
             )
         )
         return ToolReply(text, is_error=is_error)

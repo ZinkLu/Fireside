@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-
 from fireside_docs.collaboration import initial_body_state
 from fireside_kernel.errors import ValidationError
 from sqlalchemy import delete, func, insert, select, update
@@ -48,7 +46,9 @@ class SqlDocumentBodyRepository(BaseRepository):
             raise ValidationError("Unknown document")
         if doc.source and not doc.source.overridden:
             if doc.body_markdown != markdown:
-                await self._entities.save(replace(doc, source=replace(doc.source, overridden=True)))
+                await self._entities.save(
+                    doc.model_copy(update={"source": doc.source.model_copy(update={"overridden": True})})
+                )
             else:
                 return 0
         await self._execute(insert(DocumentBodyUpdateEntity).values(entity_id=entity_id, update_blob=update_blob))
@@ -68,7 +68,9 @@ class SqlDocumentBodyRepository(BaseRepository):
             raise ValidationError("Unknown document")
         if doc.source and not doc.source.overridden:
             if doc.body_markdown != markdown:
-                await self._entities.save(replace(doc, source=replace(doc.source, overridden=True)))
+                await self._entities.save(
+                    doc.model_copy(update={"source": doc.source.model_copy(update={"overridden": True})})
+                )
             else:
                 markdown = ""
         await self._execute(

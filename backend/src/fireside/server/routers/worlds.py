@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from fastapi import APIRouter, Depends, Response, WebSocket, WebSocketDisconnect
@@ -67,12 +66,10 @@ class KnowledgePageOut(BaseModel):
     text: str
 
 
-@dataclass(frozen=True, kw_only=True)
 class WorldDetail(World):
     stats: WorldStats
 
 
-@dataclass(frozen=True, kw_only=True)
 class WorldWorkspaceOut(WorldDetail):
     rule_schema: RuleDocumentSchema
 

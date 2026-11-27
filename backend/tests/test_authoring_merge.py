@@ -543,7 +543,7 @@ def test_patch_empty_stored_body_initializes_baseline_and_bad_frontiers_returns_
             assert cur is not None
             broken_ops = (cur.operations[0].model_copy(update={"body_base": bad_base}),)
             await client.container.repos.authoring_proposals.update_pending(
-                replace(cur, operations=broken_ops), expected_revision=cur.revision
+                cur.model_copy(update={"operations": broken_ops}), expected_revision=cur.revision
             )
 
     client.portal.call(corrupt_base)
@@ -944,7 +944,7 @@ def test_merge_apply_rename_only_relaxes_toctou_for_rename_affected_documents(cl
             raced_fp = True
             current = await self.entities.get(entity_id)
             assert current is not None
-            await self.entities.save(replace(current, summary="Concurrent live summary"))
+            await self.entities.save(current.model_copy(update={"summary": "Concurrent live summary"}))
         return await orig_update_entity(self, entity_id, **kwargs)
 
     monkeypatch.setattr(EntityService, "update_entity", race_unrelated_fingerprint)

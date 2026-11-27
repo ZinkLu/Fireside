@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from dataclasses import replace
 from typing import Final
 
 from fireside_kernel.money import cost_from_tokens
@@ -55,7 +54,7 @@ class QuoteEstimator:
         lines: list[QuoteLine] = []
         for item in plan.items:
             purpose = as_purpose(item.purpose)
-            item_ctx = replace(ctx, model_override=item.model or ctx.model_override)
+            item_ctx = ctx.model_copy(update={"model_override": item.model or ctx.model_override})
             spec = self.router.resolve(purpose, item_ctx)
             hist = await self._history(purpose, ctx.game_id)
             if len(hist) >= HISTORY_MIN:

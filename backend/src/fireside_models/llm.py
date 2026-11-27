@@ -3,19 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, override
 
 from fireside_kernel.money import cost_from_tokens
 from pydantic import BaseModel, Field
 
+from fireside_models.base import FrozenModel
 from fireside_models.ids import AgentTraceId, GameId, SeatId, UsageId, WorldId
 
 
-@dataclass(frozen=True, kw_only=True)
-class ModelAttribution:
+class ModelAttribution(FrozenModel):
     """Attribute model usage to the originating game, seat or workspace."""
 
     world_id: WorldId | None = None
@@ -29,23 +28,33 @@ Role = Literal["system", "user", "assistant"]
 Outcome = Literal["ok", "repaired", "failed", "cancelled"]
 
 
-@dataclass(frozen=True)
-class Message:
+class Message(FrozenModel):
     role: Role
     content: str
 
 
-@dataclass(frozen=True, kw_only=True)
 class CallContext(ModelAttribution):
     """Attribution and cancellation state passed to a model call."""
 
     model_override: str | None = None  # A missing template model delegates selection to the purpose's default slot.
     # Raise before a model request or tool call to cancel. Excluded from equality and hashing.
-    cancel_check: Callable[[], None] | None = field(default=None, compare=False, repr=False)
+    cancel_check: Callable[[], None] | None = Field(default=None, repr=False)
+
+    def _compared(self) -> tuple[object, ...]:
+        return tuple(getattr(self, name) for name in type(self).model_fields if name != "cancel_check")
+
+    @override
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, CallContext) or type(other) is not type(self):
+            return NotImplemented
+        return self._compared() == other._compared()
+
+    @override
+    def __hash__(self) -> int:
+        return hash(self._compared())
 
 
-@dataclass(frozen=True)
-class Usage:
+class Usage(FrozenModel):
     tokens_in: int = 0
     tokens_out: int = 0
     tokens_cache_read: int = 0  # Cached input tokens are charged at the cache-read rate.
@@ -68,7 +77,6 @@ class Usage:
         )
 
 
-@dataclass(frozen=True, kw_only=True)
 class UsageRecord(Usage):
     """Persisted outcome and token counts."""
 
@@ -84,8 +92,7 @@ class UsageRecord(Usage):
     trace_id: str | None = None  # Agent trace or request correlation ID.
 
 
-@dataclass(frozen=True, kw_only=True)
-class UsageQuery:
+class UsageQuery(FrozenModel):
     """Filters for usage and cost reporting."""
 
     world_id: WorldId | None = None
@@ -98,8 +105,7 @@ class UsageQuery:
     until: datetime | None = None
 
 
-@dataclass(frozen=True, kw_only=True)
-class PurposeAggregate:
+class PurposeAggregate(FrozenModel):
     purpose: str
     calls: int = 0
     tokens_in: int = 0
@@ -107,8 +113,7 @@ class PurposeAggregate:
     cost_usd_micros: int = 0
 
 
-@dataclass(frozen=True, kw_only=True)
-class UsageAggregate:
+class UsageAggregate(FrozenModel):
     calls: int = 0
     tokens_in: int = 0
     tokens_out: int = 0
@@ -117,22 +122,19 @@ class UsageAggregate:
     by_purpose: tuple[PurposeAggregate, ...] = ()
 
 
-@dataclass(frozen=True, kw_only=True)
-class QuoteItem:
+class QuoteItem(FrozenModel):
     purpose: Purpose | str
     count: int = 1
     est_tokens_in: int | None = None
     model: str | None = None  # A missing agent model uses the purpose's default slot.
 
 
-@dataclass(frozen=True, kw_only=True)
-class QuotePlan:
+class QuotePlan(FrozenModel):
     items: tuple[QuoteItem, ...] = ()
     parallel_factor: int = 1
 
 
-@dataclass(frozen=True, kw_only=True)
-class QuoteLine:
+class QuoteLine(FrozenModel):
     purpose: Purpose
     model: str
     count: int
@@ -142,8 +144,7 @@ class QuoteLine:
     cost_unknown: bool = False
 
 
-@dataclass(frozen=True, kw_only=True)
-class Quote:
+class Quote(FrozenModel):
     calls: tuple[QuoteLine, ...] = ()
     total_usd_micros: int = 0
     basis: Literal["history", "default"] = "default"
@@ -151,8 +152,7 @@ class Quote:
     cost_unknown: bool = False
 
 
-@dataclass(frozen=True, kw_only=True)
-class ModelInfo:
+class ModelInfo(FrozenModel):
     """Public model catalog entry."""
 
     name: str = ""
@@ -189,8 +189,7 @@ class ModelInfo:
         }
 
 
-@dataclass(frozen=True, kw_only=True)
-class ModelSpec:
+class ModelSpec(FrozenModel):
     id: str  # Unique catalog identifier in provider:model format.
     provider: str  # anthropic | openai | openai_compatible:<name> | test
     tier: Tier
@@ -250,13 +249,12 @@ class ModelSpec:
         }
 
 
-@dataclass(frozen=True, kw_only=True)
-class Availability:
+class Availability(FrozenModel):
     ok: bool
     latency_ms: int | None = None
     detail: str = ""  # ok | unverified | missing_key | unreachable | timeout | rejected | unknown_provider
     checked_at: datetime | None = None
-    extra: dict[str, Any] = field(default_factory=dict)
+    extra: dict[str, Any] = Field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         from fireside_kernel.clock import iso
@@ -295,8 +293,7 @@ class ModelSlot(StrEnum):
 CHEAP_PURPOSES: Final[frozenset[Purpose]] = frozenset({Purpose.summary_draft})
 
 
-@dataclass(frozen=True, kw_only=True)
-class ProviderView:
+class ProviderView(FrozenModel):
     name: str
     kind: str  # anthropic | openai | openai_compatible | test
     base_url: str | None
@@ -319,8 +316,7 @@ class ProviderView:
         }
 
 
-@dataclass(frozen=True, kw_only=True)
-class ProvidersView:
+class ProvidersView(FrozenModel):
     providers: tuple[ProviderView, ...]
 
     def to_dict(self) -> dict[str, Any]:

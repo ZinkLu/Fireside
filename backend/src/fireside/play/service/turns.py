@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Sequence
-from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 from fireside_ioc import BaseService
@@ -40,8 +39,8 @@ def event_message(event: GameEvent, names: dict[SeatId, str]) -> dict[str, objec
         if event.visibility.kind == "seats"
         else [],
         "text": event.text,
-        **({"roll": asdict(event.detail.roll)} if event.detail.roll else {}),
-        **({"state": asdict(event.detail.state)} if event.detail.state else {}),
+        **({"roll": event.detail.roll.model_dump()} if event.detail.roll else {}),
+        **({"state": event.detail.state.model_dump()} if event.detail.state else {}),
         **({"clue": event.detail.knowledge_title} if event.detail.knowledge_title else {}),
         **({"mechanics": event.detail.mechanics} if event.detail.mechanics else {}),
         "voice": event.detail.voice,
