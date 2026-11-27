@@ -31,10 +31,7 @@ async def load_service[S: BaseService](container: ApplicationContainer, cls: typ
     """Initialize a service and its required dependencies."""
     attr_name = provider_key(cls, prefix="svc__")
     if not hasattr(container, attr_name):
-        # The provider stubs do not model a singleton wrapping a resource.
-        provider = providers.Singleton(
-            providers.Resource(cls.construct, container=container)  # pyrefly: ignore[bad-argument-type]
-        )
+        provider = providers.Singleton(providers.Resource(cls.construct, container=container))
         provider.enable_async_mode()
         container.set_provider(attr_name, provider)
         logger.debug("ioc: registered service %s", cls.__qualname__)

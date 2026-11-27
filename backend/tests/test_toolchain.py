@@ -17,8 +17,19 @@ ROOT = BACKEND.parent
 PYPROJECT = tomllib.loads((BACKEND / "pyproject.toml").read_text())
 TOOLS = ("pyrefly", "ruff")
 HOOK_RUNNER = ["uv", "run", "--project", "backend", "--locked"]
-# Pyrefly settings that tie the check to one particular Python environment.
-ENVIRONMENT_KEYS = {"python-interpreter-path", "site-package-path", "conda-environment"}
+# Pyrefly settings that tie the check to one particular Python environment or bypass it: the interpreter selection
+# options, which take precedence over the active VIRTUAL_ENV, and the site packages path under its current and legacy
+# spellings.
+ENVIRONMENT_KEYS = {
+    "conda-environment",
+    "fallback-python-interpreter-name",
+    "python-interpreter-find-command",
+    "python-interpreter-path",
+    "site-package-path",
+    "site-packages-path",
+    "site_package_path",
+    "skip-interpreter-query",
+}
 
 
 def locked_versions() -> dict[str, str]:

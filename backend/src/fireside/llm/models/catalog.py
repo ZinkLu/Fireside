@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import builtins
 import json
 import logging
 import threading
@@ -281,7 +282,7 @@ class ModelCatalog:
         self.register(spec)
         return spec
 
-    def specs(self) -> list[ModelSpec]:
+    def specs(self) -> builtins.list[ModelSpec]:
         with self._lock:
             return [*self._specs.values(), *(s for k, s in self._discovered.items() if k not in self._specs)]
 
@@ -289,7 +290,7 @@ class ModelCatalog:
         with self._lock:
             self._discovered[spec.id] = spec
 
-    def local_specs(self) -> list[ModelSpec]:
+    def local_specs(self) -> builtins.list[ModelSpec]:
         return [s for s in self.specs() if s.tier == Tier.local or s.local]
 
     def _fresh(self, av: Availability | None) -> bool:
@@ -345,7 +346,7 @@ class ModelCatalog:
     def availability(self, spec: ModelSpec) -> Availability:
         return self.provider_availability(spec.provider)
 
-    async def refresh_availability(self, providers: list[str] | None = None) -> None:
+    async def refresh_availability(self, providers: builtins.list[str] | None = None) -> None:
         """Refresh provider availability without blocking the event loop."""
         await self.load_models_dev_cache()
         self.invalidate()
@@ -363,12 +364,12 @@ class ModelCatalog:
                     continue
             self.provider_availability(p)
 
-    def _known_compatible(self) -> list[str]:
+    def _known_compatible(self) -> builtins.list[str]:
         if not isinstance(self._adapter_for, ProviderLister):
             return []
         return [p for p in self._adapter_for.providers() if p.startswith("openai_compatible:")]
 
-    def discover(self, provider: str) -> list[ModelSpec]:
+    def discover(self, provider: str) -> builtins.list[ModelSpec]:
         adapter = self._adapter_for(provider)
         if adapter is None:
             return []
@@ -387,6 +388,7 @@ class ModelCatalog:
         logger.info("discovered %d model(s) on %s", len(specs), provider)
         return enriched
 
-    # Keep this method last so its name does not shadow list in type annotations.
-    def list(self) -> list[tuple[ModelSpec, Availability]]:
+    # This method shadows the builtin in every annotation of the class body, wherever it is defined, so the
+    # annotations of this class spell builtins.list.
+    def list(self) -> builtins.list[tuple[ModelSpec, Availability]]:
         return [(s, self.availability(s)) for s in self.specs()]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import logging
 
 from sqlalchemy import ColumnElement, and_, func, select, true
@@ -71,7 +72,7 @@ class SqlUsageRepository(BaseEntityRepository[LlmUsageEntity]):
             ),
         )
 
-    async def recent_by_purpose(self, purpose: str, game_id: GameId | None, limit: int) -> list[UsageRecord]:
+    async def recent_by_purpose(self, purpose: str, game_id: GameId | None, limit: int) -> builtins.list[UsageRecord]:
         u = LlmUsageEntity
         stmt = select(u).where(u.purpose == purpose)
         if game_id is not None:
@@ -79,7 +80,7 @@ class SqlUsageRepository(BaseEntityRepository[LlmUsageEntity]):
         rows = await self._execute(stmt.order_by(u.ts.desc(), u.id.desc()).limit(limit))
         return [r.to_domain() for r in rows.scalars()]
 
-    async def list(self, query: UsageQuery, *, limit: int = 100) -> list[UsageRecord]:
+    async def list(self, query: UsageQuery, *, limit: int = 100) -> builtins.list[UsageRecord]:
         u = LlmUsageEntity
         rows = await self._execute(select(u).where(_where(query)).order_by(u.ts.desc(), u.id.desc()).limit(limit))
         return [r.to_domain() for r in rows.scalars()]

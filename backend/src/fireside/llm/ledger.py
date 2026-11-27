@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import logging
 
 from fireside_kernel.repositories import TransactionScope
@@ -57,10 +58,12 @@ class UsageLedger:
     async def aggregate(self, query: UsageQuery | None = None) -> UsageAggregate:
         return await self.repos.usage.aggregate(query or UsageQuery())
 
-    async def recent_by_purpose(self, purpose: str, game_id: GameId | None, limit: int = 20) -> list[UsageRecord]:
+    async def recent_by_purpose(
+        self, purpose: str, game_id: GameId | None, limit: int = 20
+    ) -> builtins.list[UsageRecord]:
         return await self.repos.usage.recent_by_purpose(purpose, game_id, limit)
 
-    async def list(self, query: UsageQuery | None = None, *, limit: int = 100) -> list[UsageRecord]:
+    async def list(self, query: UsageQuery | None = None, *, limit: int = 100) -> builtins.list[UsageRecord]:
         return await self.repos.usage.list(query or UsageQuery(), limit=limit)
 
 

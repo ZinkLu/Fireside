@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import builtins
 import json
 import logging
 import re
@@ -103,7 +104,9 @@ class SqlWorldRepository(BaseEntityRepository[WorldEntity]):
         row = await self._session.get(SourceDocumentEntity, (snapshot_id, document_id))
         return row.document if row else None
 
-    async def search_sources(self, ids: Sequence[str], query: str, limit: int | None = None) -> list[LibraryEntry]:
+    async def search_sources(
+        self, ids: Sequence[str], query: str, limit: int | None = None
+    ) -> builtins.list[LibraryEntry]:
         if not ids:
             return []
         doc = SourceDocumentEntity.document
