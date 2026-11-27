@@ -29,7 +29,8 @@ if TYPE_CHECKING:
     from fireside.play.service.games import GameService
     from fireside.play.service.rule_tools import RuleToolService
     from fireside.play.service.table import TableService
-    from fireside.server.container import Container
+    from fireside.samples.service.installs import SampleService
+    from fireside.server.container import ServerContainer
     from fireside.world.service.entities import EntityService
     from fireside.world.service.markdown_import import MarkdownImportService
     from fireside.world.service.worlds import WorldService
@@ -39,7 +40,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def get_container(request: Request) -> Container:
+def get_container(request: Request) -> ServerContainer:
     return request.app.state.container
 
 
@@ -68,7 +69,7 @@ def _limit_key(host: str, forwarded_for: str | None) -> str:
 
 
 async def authenticate(
-    c: Container,
+    c: ServerContainer,
     *,
     authorization: str | None,
     host: str,
@@ -109,110 +110,116 @@ def owner_only(principal: Principal = Depends(current_principal)) -> Principal:
     return principal
 
 
-async def seat_of(c: Container, principal: Principal, game_id: GameId) -> Seat | None:
+async def seat_of(c: ServerContainer, principal: Principal, game_id: GameId) -> Seat | None:
     from fireside.access.service.resolve_view import ViewResolverService
 
     return await (await c.load(ViewResolverService)).seat_for(principal, game_id)
 
 
 @asynccontextmanager
-async def write(c: Container) -> AsyncGenerator[SqlRepositories, None]:
+async def write(c: ServerContainer) -> AsyncGenerator[SqlRepositories, None]:
     """Open a short write transaction."""
     async with transaction_scope():
         yield c.repos
 
 
 @asynccontextmanager
-async def read(c: Container) -> AsyncGenerator[SqlRepositories, None]:
+async def read(c: ServerContainer) -> AsyncGenerator[SqlRepositories, None]:
     """Scope database reads to the request."""
     yield c.repos
 
 
-async def world_service(c: Container = Depends(get_container)) -> WorldService:
+async def world_service(c: ServerContainer = Depends(get_container)) -> WorldService:
     from fireside.world.service.worlds import WorldService
 
     return await c.load(WorldService)
 
 
-async def module_service(c: Container = Depends(get_container)) -> ModuleService:
+async def module_service(c: ServerContainer = Depends(get_container)) -> ModuleService:
     from fireside.module.service.modules import ModuleService
 
     return await c.load(ModuleService)
 
 
-async def module_package_service(c: Container = Depends(get_container)) -> ModulePackageService:
+async def module_package_service(c: ServerContainer = Depends(get_container)) -> ModulePackageService:
     from fireside.module.service.packages import ModulePackageService
 
     return await c.load(ModulePackageService)
 
 
-async def entity_service(c: Container = Depends(get_container)) -> EntityService:
+async def entity_service(c: ServerContainer = Depends(get_container)) -> EntityService:
     from fireside.world.service.entities import EntityService
 
     return await c.load(EntityService)
 
 
-async def markdown_import_service(c: Container = Depends(get_container)) -> MarkdownImportService:
+async def markdown_import_service(c: ServerContainer = Depends(get_container)) -> MarkdownImportService:
     from fireside.world.service.markdown_import import MarkdownImportService
 
     return await c.load(MarkdownImportService)
 
 
-async def invite_service(c: Container = Depends(get_container)) -> InviteService:
+async def invite_service(c: ServerContainer = Depends(get_container)) -> InviteService:
     from fireside.access.service.invites import InviteService
 
     return await c.load(InviteService)
 
 
-async def view_resolver_service(c: Container = Depends(get_container)) -> ViewResolverService:
+async def view_resolver_service(c: ServerContainer = Depends(get_container)) -> ViewResolverService:
     from fireside.access.service.resolve_view import ViewResolverService
 
     return await c.load(ViewResolverService)
 
 
-async def agent_template_service(c: Container = Depends(get_container)) -> AgentTemplateService:
+async def agent_template_service(c: ServerContainer = Depends(get_container)) -> AgentTemplateService:
     from fireside.agents.service.templates import AgentTemplateService
 
     return await c.load(AgentTemplateService)
 
 
-async def agent_trace_service(c: Container = Depends(get_container)) -> AgentTraceService:
+async def agent_trace_service(c: ServerContainer = Depends(get_container)) -> AgentTraceService:
     from fireside.agents.service.traces import AgentTraceService
 
     return await c.load(AgentTraceService)
 
 
-async def authoring_service(c: Container = Depends(get_container)) -> AuthoringService:
+async def authoring_service(c: ServerContainer = Depends(get_container)) -> AuthoringService:
     from fireside.authoring.service.authoring import AuthoringService
 
     return await c.load(AuthoringService)
 
 
-async def media_asset_service(c: Container = Depends(get_container)) -> MediaAssetService:
+async def media_asset_service(c: ServerContainer = Depends(get_container)) -> MediaAssetService:
     from fireside.media.service.assets import MediaAssetService
 
     return await c.load(MediaAssetService)
 
 
-async def media_gc_service(c: Container = Depends(get_container)) -> MediaGcService:
+async def media_gc_service(c: ServerContainer = Depends(get_container)) -> MediaGcService:
     from fireside.media.service.gc import MediaGcService
 
     return await c.load(MediaGcService)
 
 
-async def game_service(c: Container = Depends(get_container)) -> GameService:
+async def game_service(c: ServerContainer = Depends(get_container)) -> GameService:
     from fireside.play.service.games import GameService
 
     return await c.load(GameService)
 
 
-async def table_service(c: Container = Depends(get_container)) -> TableService:
+async def table_service(c: ServerContainer = Depends(get_container)) -> TableService:
     from fireside.play.service.table import TableService
 
     return await c.load(TableService)
 
 
-async def rule_tool_service(c: Container = Depends(get_container)) -> RuleToolService:
+async def rule_tool_service(c: ServerContainer = Depends(get_container)) -> RuleToolService:
     from fireside.play.service.rule_tools import RuleToolService
 
     return await c.load(RuleToolService)
+
+
+async def sample_service(c: ServerContainer = Depends(get_container)) -> SampleService:
+    from fireside.samples.service.installs import SampleService
+
+    return await c.load(SampleService)

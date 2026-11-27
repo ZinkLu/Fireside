@@ -8,7 +8,8 @@ Read the [root AGENTS.md](../AGENTS.md) first. This file describes how `backend/
 |---|---|
 | `src/fireside/<module>/` | A business module: rules, codecs, configuration, errors, seam protocols, offline responders, prompt resources, and its services in `service/` |
 | `src/fireside/store/` | Persistence: ORM entities, `Sql*Repository` classes, Alembic migrations (`schema/versions/`), blob files, backups and the process lock |
-| `src/fireside/server/` | FastAPI and WebSocket hosting: routers, HTTP DTOs, the realtime protocol, guards, background workers and the composition root (`container.py`, `bindings.py`) |
+| `src/fireside/bootstrap/` | The composition root: configuration (`config.py`), repository and service bindings (`bindings.py`), the application container (`container.py`), infrastructure adapters such as the web search client (`web_search.py`) and the workspace health checks (`doctor.py`) |
+| `src/fireside/server/` | FastAPI and WebSocket hosting: routers, HTTP DTOs, the realtime protocol, guards and the server runtime (`container.py`) |
 | `src/fireside/cli/` | The `fireside` command line |
 | `src/fireside_models/` | Shared models: Pydantic data types, typed IDs, business events and whitelisted derivations |
 | `libs/fireside-ioc/` | Dependency injection (`BaseService`, the application container) |
@@ -25,13 +26,13 @@ The root `fireside` distribution ships both the `fireside` and the `fireside_mod
 The import units are the package root `fireside`, each `fireside.<module>`, `fireside_models` and each library. A unit imports only units in lower layers, and units in the same layer do not import each other. Layers, highest first:
 
 1. `fireside`
-2. `fireside.cli`
-3. `fireside.server`
+2. `fireside.cli`, `fireside.server`
+3. `fireside.bootstrap`
 4. `fireside.access`
-5. `fireside.authoring`, `fireside.play`
+5. `fireside.authoring`, `fireside.play`, `fireside.samples`
 6. `fireside.module`, `fireside.media`
 7. `fireside.rule`
-8. `fireside.world`, `fireside.agents`, `fireside.samples`
+8. `fireside.world`, `fireside.agents`
 9. `fireside.llm`
 10. `fireside.store`
 11. `fireside_models`
@@ -41,6 +42,7 @@ The import units are the package root `fireside`, each `fireside.<module>`, `fir
 
 Further rules:
 
+- `fireside.cli` and `fireside.server` are peer hosts. Both obtain configuration, repositories and services from `fireside.bootstrap`; the only import between them is the CLI launching the HTTP server through `fireside.server.app` (`serve`, `demo` and `openapi export`).
 - Business code reaches storage only through the concrete repositories. Services depend on `Sql*Repository` classes from `fireside.store.repos.<area>` and on `fireside.store.repositories.SqlRepositories`; nothing else in `store` is public to business modules.
 - Only `store` imports SQLAlchemy, Alembic and aiosqlite, and `store` imports no business module: it depends only on `fireside_models` and the libraries.
 - The domain modules `world`, `rule`, `module`, `authoring`, `play`, `media`, `access` and `agents` (together with `fireside_models` and `fireside_docs`) import no IO library and not `fireside.server`. Model provider SDKs stay inside `llm`; agent loop SDKs stay inside `agents/loops/`.
@@ -50,11 +52,13 @@ Further rules:
 
 ## Modules and services
 
-- `BaseService` subclasses live only in `fireside/<module>/service/`. `SERVICE_PACKAGES` in `fireside.server.bindings` imports these packages so that the container registers the services.
+- `BaseService` subclasses live only in `fireside/<module>/service/`. `SERVICE_PACKAGES` in `fireside.bootstrap.bindings` lists every one of these packages and imports them so that the container registers the services.
 - Code in a module outside `service/` does not import that module's `service/` package.
 - A seam protocol (a `Protocol` that another part implements, such as `TemplateSource`, `Dice` or `WebSearch`) lives in the module that consumes it, not in `fireside_models`.
-- `fireside.server.bindings` binds every repository that `SqlRepositories` exposes, plus the clock, transaction scope, event collector, dice and play defaults. A new repository only needs a typed `SqlRepositories` member.
-- The server defines no services and does not write to repositories itself.
+- `fireside.bootstrap.bindings` binds every repository that `SqlRepositories` exposes, plus the clock, transaction scope, event collector, dice and play defaults. A new repository only needs a typed `SqlRepositories` member.
+- `fireside.bootstrap.container.Container` is the application every host builds on: the database and its writer lock, the repositories, the model gateway, blob storage, media probes and the infrastructure adapters that services need, such as the `WebSearch` client.
+- Components that exist only while the HTTP server runs belong to `fireside.server.container.ServerContainer`: the task runner, the broadcaster and its frame mapper, the game worker, the authoring reply registry and the request limiters. They depend on the application container, never the reverse.
+- The hosts and `fireside.bootstrap` define no services and do not write to repositories. Business orchestration that writes, such as installing and upgrading bundled samples (`SampleService`), is a service of its module.
 
 ## Shared models: `fireside_models`
 
@@ -62,7 +66,7 @@ A type belongs in `fireside_models` when at least one of these holds:
 
 - `store` reads or writes it.
 - It is the input, output or view of a public service method.
-- Another module, `store`, `server` or `cli` refers to it by name.
+- Another module, `store`, `bootstrap`, `server` or `cli` refers to it by name.
 - It is the payload of a business event.
 
 It stays in its module when it is a `*Config` class, a working type used only inside the module, or a type that holds callables or runtime resources.

@@ -37,7 +37,7 @@ from fireside.store.orm.session import close_current_session
 from fireside_models.ids import AuthoringSessionId, GameId, WorldId
 
 if TYPE_CHECKING:
-    from fireside.server.container import Container
+    from fireside.server.container import ServerContainer
     from fireside_models.access import Principal
 
 logger = logging.getLogger(__name__)
@@ -52,7 +52,7 @@ class _Closed(Exception):
 class Connection:
     """Own the subscriptions, outgoing queue and writer for a connection."""
 
-    def __init__(self, ws: WebSocket, c: Container) -> None:
+    def __init__(self, ws: WebSocket, c: ServerContainer) -> None:
         self.ws, self.c = ws, c
         self.cfg = c.config.server.realtime
         self.loop = asyncio.get_running_loop()
@@ -318,7 +318,7 @@ class Connection:
         self.send(RealtimeAccepted(type="accepted", reply_id=msg.reply_id, reply=state))
 
 
-async def serve(ws: WebSocket, c: Container) -> None:
+async def serve(ws: WebSocket, c: ServerContainer) -> None:
     await Connection(ws, c).run()
 
 

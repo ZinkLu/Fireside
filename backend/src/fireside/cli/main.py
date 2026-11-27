@@ -1,4 +1,4 @@
-"""Local command-line application. Commands share the server's use cases."""
+"""Local command-line host. Commands use the application services composed by fireside.bootstrap."""
 
 from __future__ import annotations
 
@@ -18,9 +18,9 @@ import typer
 from fireside_models.ids import ModuleVersionId
 
 if TYPE_CHECKING:
-    from fireside.server.config import FiresideConfig
-    from fireside.server.container import Container
-    from fireside.server.doctor import DoctorCheck
+    from fireside.bootstrap.config import FiresideConfig
+    from fireside.bootstrap.container import Container
+    from fireside.bootstrap.doctor import DoctorCheck
     from fireside.store.database import Database, MigrationReport
     from fireside.store.workspace_backup import WorkspaceBackup
     from fireside_models.media import GcReport, IntegrityCheck
@@ -81,13 +81,13 @@ T = TypeVar("T")
 
 
 def _settings(**overrides: object) -> FiresideConfig:
-    from fireside.server.config import load_settings
+    from fireside.bootstrap.config import load_settings
 
     return load_settings(state.config_paths, home=state.home, overrides=overrides or None)
 
 
 def _container(**overrides: object) -> Container:
-    from fireside.server.container import Container
+    from fireside.bootstrap.container import Container
 
     return Container(_settings(**overrides))
 
@@ -95,7 +95,7 @@ def _container(**overrides: object) -> Container:
 @asynccontextmanager
 async def _started(*, read_only: bool = False, **overrides: object) -> AsyncGenerator[Container, None]:
     """Bind an existing read-only database or start the writer and guarantee resource cleanup."""
-    from fireside.server.container import Container
+    from fireside.bootstrap.container import Container
 
     c = Container(_settings(**overrides), read_only=read_only)
     await c.start()
@@ -147,8 +147,8 @@ def serve(
     """Start a single-process Fireside server."""
     import uvicorn
 
+    from fireside.bootstrap.config import write_template
     from fireside.server.app import create_app
-    from fireside.server.config import write_template
 
     overrides: dict[str, Any] = {"server": {}}
     if host:
@@ -192,7 +192,7 @@ def demo(
     no_open: bool = typer.Option(False, "--no-open"),
 ) -> None:
     """Install a bundled adventure and open its lobby."""
-    from fireside.server.samples import install_play_sample
+    from fireside.samples.service.installs import SampleService
     from fireside_models.llm import CallContext, Purpose
 
     use_test = False
@@ -204,7 +204,7 @@ def demo(
 
     async def body() -> SampleInstall:
         async with _started(model="test") if use_test else _started() as c:
-            return await install_play_sample(c, name)
+            return await (await c.load(SampleService)).install(name)
 
     installed = _run(body())
     typer.echo(f"Sample installed: {installed.module_id}")
@@ -218,17 +218,11 @@ def demo(
 @app.command()
 def doctor() -> None:
     """Inspect database integrity, providers, disk space and media."""
-    import fireside.server
-    from fireside.server.doctor import run_checks
+    from fireside.bootstrap.doctor import run_checks
 
     async def body() -> list[DoctorCheck]:
         async with _started(read_only=True) as c:
-            c.static_dir = (
-                Path(c.config.server.static_dir)
-                if c.config.server.static_dir
-                else Path(fireside.server.__file__).parent / "static"
-            )
-            return await run_checks(c)
+            return await run_checks(c, static_dir=c.config.server.static_path)
 
     checks = _run(body())
     if state.json_output:
@@ -266,7 +260,7 @@ def _mask_secrets(value: object) -> object:
 @config_app.command("init")
 def config_init() -> None:
     """Create the configuration template if absent."""
-    from fireside.server.config import write_template
+    from fireside.bootstrap.config import write_template
 
     cfg = _settings()
     path = write_template(cfg.home_path)

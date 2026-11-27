@@ -44,7 +44,7 @@ browser() {
 # Path rules for conditional integration runs. Each line: <path regex>;<backend tests or all>;<browser specs or all>
 RULES='
 ^backend/(pyproject\.toml|uv\.lock)$;all;all
-^backend/(src/fireside/(server|cli)|libs/fireside-(kernel|ioc))/;all;
+^backend/(src/fireside/(server|cli|bootstrap|samples/service)|libs/fireside-(kernel|ioc))/;all;
 ^backend/src/fireside/[^/]+$;all;
 ^backend/src/fireside_models/;all;
 ^backend/tests/(conftest\.py|support/);all;

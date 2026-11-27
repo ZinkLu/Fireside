@@ -130,12 +130,25 @@ class LoopInfo(FrozenModel):
     module: str
 
 
+#: Workspace setting that selects the global agent loop.
+AGENT_LOOP_KEY: Final = "agent_loop"
+
+
+class AgentLoopSetting(BaseModel):
+    """Global agent loop setting."""
+
+    model_config = ConfigDict(extra="forbid")
+    loop: LoopName
+
+
 def template_key(role: str) -> str:
     return f"agent_template:{role}"
 
 
 __all__ = [
+    "AGENT_LOOP_KEY",
     "ROLES",
+    "AgentLoopSetting",
     "AgentRole",
     "AgentTemplate",
     "AgentTrace",

@@ -8,7 +8,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends
 
-from fireside.server.container import Container
+from fireside.server.container import ServerContainer
 from fireside.server.deps import get_container, owner_only
 
 logger = logging.getLogger(__name__)
@@ -22,7 +22,7 @@ async def health() -> dict[str, Any]:
 
 
 @router.get("/doctor", operation_id="health_doctor", dependencies=[Depends(owner_only)])
-async def doctor(c: Container = Depends(get_container)) -> dict[str, Any]:
-    from fireside.server.doctor import run_checks
+async def doctor(c: ServerContainer = Depends(get_container)) -> dict[str, Any]:
+    from fireside.bootstrap.doctor import run_checks
 
-    return {"checks": [asdict(x) for x in await run_checks(c)]}
+    return {"checks": [asdict(x) for x in await run_checks(c, static_dir=c.static_dir)]}

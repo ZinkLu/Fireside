@@ -1,4 +1,4 @@
-"""Workspace and provider health checks."""
+"""Workspace and provider health checks shared by the HTTP server and the command line."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from fireside.server.container import Container
+    from fireside.bootstrap.container import Container
 
 logger = logging.getLogger(__name__)
 
@@ -33,8 +33,7 @@ _LOOP_FIX = {
 async def _agent_loop_checks(c: Container) -> list[DoctorCheck]:
     """Probe the engines configured globally or on active role templates."""
     from fireside.agents.loops import missing_requirement, probe_loop
-    from fireside.server.routers.agents import AGENT_LOOP_KEY, AgentLoopSetting
-    from fireside_models.agents import ROLES, AgentTemplate, template_key
+    from fireside_models.agents import AGENT_LOOP_KEY, ROLES, AgentLoopSetting, AgentTemplate, template_key
 
     try:
         stored = await c.repos.settings.get_model(AGENT_LOOP_KEY, AgentLoopSetting)
@@ -61,7 +60,8 @@ async def _agent_loop_checks(c: Container) -> list[DoctorCheck]:
     return out
 
 
-async def run_checks(c: Container) -> list[DoctorCheck]:
+async def run_checks(c: Container, *, static_dir: Path | None) -> list[DoctorCheck]:
+    """Run every check. The host reports the frontend build directory it serves, if any."""
     out: list[DoctorCheck] = []
     out.append(DoctorCheck("db_writable", c.db.path.exists() and os.access(c.db.path, os.W_OK), str(c.db.path)))
     pending = c.db.pending()
@@ -109,12 +109,11 @@ async def run_checks(c: Container) -> list[DoctorCheck]:
             out.append(DoctorCheck(ic.name, ic.status != "fail", ic.detail or f"{ic.count}"))
     except Exception as exc:  # noqa: BLE001
         out.append(DoctorCheck("blobs", False, str(exc)))
-    static = c.static_dir
     out.append(
         DoctorCheck(
             "static_assets",
-            bool(static and (Path(static) / "index.html").exists()),
-            str(static),
+            bool(static_dir and (static_dir / "index.html").exists()),
+            str(static_dir),
             "Start the frontend with pnpm dev",
         )
     )

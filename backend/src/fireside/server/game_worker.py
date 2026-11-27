@@ -20,7 +20,8 @@ from fireside_models.ids import GameId, SeatId
 from fireside_models.play import EventVisibility
 
 if TYPE_CHECKING:
-    from fireside.server.container import Container
+    from fireside.bootstrap.container import Container
+    from fireside.server.tasks import TaskRunner
 
 logger = logging.getLogger(__name__)
 
@@ -50,8 +51,10 @@ class GameDrafts:
 
 
 class GameWorker:
-    def __init__(self, container: Container, drafts: GameDrafts) -> None:
-        self._c, self._drafts = container, drafts
+    def __init__(
+        self, container: Container, *, runner: TaskRunner, broadcaster: Broadcaster, drafts: GameDrafts
+    ) -> None:
+        self._c, self._runner, self._broadcaster, self._drafts = container, runner, broadcaster, drafts
         self._active: set[GameId] = set()
         self._requested: set[GameId] = set()
         self._auto: set[GameId] = set()
@@ -83,12 +86,12 @@ class GameWorker:
             self._requested.add(game_id)
             return
         self._active.add(game_id)
-        self._c.runner.submit("game", partial(self._run, game_id, force), ref_type="game", ref_id=game_id)
+        self._runner.submit("game", partial(self._run, game_id, force), ref_type="game", ref_id=game_id)
 
     def _announce(self, game_id: GameId, gm_id: SeatId, worker: SeatId | None) -> None:
         topic = game_topic(game_id)
         vis = Visibility("seats", frozenset(i for i in (gm_id, worker) if i))
-        self._c.broadcaster.emit(
+        self._broadcaster.emit(
             topic,
             "game.working",
             envelope(topic, {"busy": self.busy(game_id), "seat_id": worker, "error": self.error(game_id)}),

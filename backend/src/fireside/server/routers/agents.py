@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from fireside.access.service.workspace import WorkspaceSettingsService
 from fireside.agents.loops import KNOWN_LOOPS, missing_requirement, probe_loop
-from fireside.server.container import Container
+from fireside.server.container import ServerContainer
 from fireside.server.deps import (
     agent_template_service,
     agent_trace_service,
@@ -25,7 +25,16 @@ from fireside.server.deps import (
     seat_of,
     write,
 )
-from fireside_models.agents import AgentRole, AgentTemplate, AgentTrace, HarnessSettings, LoopAuth, LoopName
+from fireside_models.agents import (
+    AGENT_LOOP_KEY,
+    AgentLoopSetting,
+    AgentRole,
+    AgentTemplate,
+    AgentTrace,
+    HarnessSettings,
+    LoopAuth,
+    LoopName,
+)
 from fireside_models.ids import AgentTraceId, GameId, SeatId
 
 if TYPE_CHECKING:
@@ -35,9 +44,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["agents"], dependencies=[Depends(owner_only)])
-
-
-AGENT_LOOP_KEY = "agent_loop"
 
 
 # ---------------------------------------------------------------- DTO
@@ -75,13 +81,6 @@ class AgentLoopDto(BaseModel):
     auth: LoopAuth | None = Field(None, description="Credential source")
     detail: str = Field("", description="Provider status")
     active: bool = Field(False, description="Whether this is the global tool loop")
-
-
-class AgentLoopSetting(BaseModel):
-    """Global agent loop setting."""
-
-    model_config = ConfigDict(extra="forbid")
-    loop: LoopName
 
 
 class AgentTemplateDto(BaseModel):
@@ -166,7 +165,7 @@ class AgentTraceDto(AgentTraceSummaryDto):
     )
 
 
-async def apply_agent_loop(c: Container) -> None:
+async def apply_agent_loop(c: ServerContainer) -> None:
     """Apply the saved runtime selection."""
     raw = await c.repos.settings.get(AGENT_LOOP_KEY)
     if raw is None:
@@ -178,7 +177,7 @@ async def apply_agent_loop(c: Container) -> None:
     c.config.agents.loop = loop  # type: ignore[assignment] - Import-time validation keeps the registry and LoopName in sync.
 
 
-async def _agent_loops(c: Container) -> list[AgentLoopDto]:
+async def _agent_loops(c: ServerContainer) -> list[AgentLoopDto]:
     statuses = await asyncio.gather(*(probe_loop(name, c.gateway) for name in KNOWN_LOOPS))
     return [
         AgentLoopDto(
@@ -197,7 +196,7 @@ async def _agent_loops(c: Container) -> list[AgentLoopDto]:
 
 @router.get("/agent-loops", operation_id="agent_loops_list", response_model=list[AgentLoopDto])
 async def list_agent_loops(
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
 ) -> list[AgentLoopDto]:
     """List available loops and their readiness."""
     return await _agent_loops(c)
@@ -206,7 +205,7 @@ async def list_agent_loops(
 @router.put("/settings/agent-loop", operation_id="settings_agent_loop_update", response_model=list[AgentLoopDto])
 async def put_agent_loop(
     body: AgentLoopSetting,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
 ) -> list[AgentLoopDto]:
     """Save the global tool loop."""
     if (missing := missing_requirement(body.loop)) is not None:
@@ -220,7 +219,7 @@ async def put_agent_loop(
 
 @router.get("/agent-templates", operation_id="agent_templates_list", response_model=list[AgentTemplateDto])
 async def list_templates(
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     templates_svc: AgentTemplateService = Depends(agent_template_service),
 ) -> list[AgentTemplateDto]:
     """List effective role templates."""
@@ -233,7 +232,7 @@ async def list_templates(
 async def update_template(
     role: AgentRole,
     body: AgentTemplateIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     templates_svc: AgentTemplateService = Depends(agent_template_service),
 ) -> AgentTemplateDto:
     fields: dict[str, Any] = body.model_dump(exclude_unset=True, exclude={"harness"})
@@ -258,7 +257,7 @@ async def update_template(
 @router.delete("/agent-templates/{role}", operation_id="agent_templates_reset", response_model=AgentTemplateDto)
 async def reset_template(
     role: AgentRole,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     templates_svc: AgentTemplateService = Depends(agent_template_service),
 ) -> AgentTemplateDto:
     async with write(c):
@@ -266,7 +265,7 @@ async def reset_template(
     return AgentTemplateDto.of(t)
 
 
-async def _not_playing(c: Container, principal: Principal, game_id: GameId) -> None:
+async def _not_playing(c: ServerContainer, principal: Principal, game_id: GameId) -> None:
     """Restrict diagnostics to the GM or observing owner."""
     seat = await seat_of(c, principal, game_id)
     if seat is not None and seat.role != "gm":
@@ -278,7 +277,7 @@ async def list_traces(
     game_id: GameId,
     seat_id: SeatId | None = None,
     limit: int = Query(50, ge=1, le=500),
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     traces: AgentTraceService = Depends(agent_trace_service),
     principal: Principal = Depends(current_principal),
 ) -> list[AgentTraceSummaryDto]:
@@ -291,7 +290,7 @@ async def list_traces(
 @router.get("/agent-traces/{trace_id}", operation_id="agents_trace", response_model=AgentTraceDto)
 async def get_trace(
     trace_id: AgentTraceId,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     traces: AgentTraceService = Depends(agent_trace_service),
     principal: Principal = Depends(current_principal),
 ) -> AgentTraceDto:

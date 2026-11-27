@@ -577,7 +577,7 @@ def test_module_assistant_applies_opening_as_a_text_document(client):
 
 @pytest.mark.parametrize("authoring_strategy", ["static"], indirect=True)
 def test_written_config_template_can_be_loaded_on_next_start(tmp_path, monkeypatch):
-    from fireside.server.config import load_settings, write_template
+    from fireside.bootstrap.config import load_settings, write_template
 
     monkeypatch.delenv("FIRESIDE_CONFIG", raising=False)
     target = write_template(tmp_path)

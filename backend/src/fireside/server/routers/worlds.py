@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Response, WebSocket, WebSocketDisconnect
 from fireside_kernel.errors import DomainError, NotFound, ValidationError
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from fireside.server.container import Container
+from fireside.server.container import ServerContainer
 from fireside.server.deps import authenticate, entity_service, get_container, owner_only, read, world_service, write
 from fireside.server.dto import EntityOut, extended
 from fireside.server.guards import host_allowed, origin_allowed
@@ -74,19 +74,19 @@ class WorldWorkspaceOut(WorldDetail):
     rule_schema: RuleDocumentSchema
 
 
-async def _detail(c: Container, world: World) -> WorldDetail:
+async def _detail(c: ServerContainer, world: World) -> WorldDetail:
     return extended(WorldDetail, world, stats=await c.repos.worlds.stats(world.id))
 
 
 @router.get("/worlds", operation_id="worlds_list")
-async def list_worlds(c: Container = Depends(get_container)) -> list[WorldDetail]:
+async def list_worlds(c: ServerContainer = Depends(get_container)) -> list[WorldDetail]:
     async with read(c) as u:
         return [await _detail(c, world) for world in await u.worlds.list()]
 
 
 @router.post("/worlds", status_code=201, operation_id="worlds_create")
 async def create_world(
-    body: WorldIn, c: Container = Depends(get_container), worlds: WorldService = Depends(world_service)
+    body: WorldIn, c: ServerContainer = Depends(get_container), worlds: WorldService = Depends(world_service)
 ) -> World:
     async with write(c):
         return await worlds.create_world(name=body.name, description=body.description, rules=body.rules)
@@ -95,7 +95,7 @@ async def create_world(
 @router.get("/worlds/{world_id}", operation_id="worlds_get")
 async def get_world(
     world_id: WorldId,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     worlds: WorldService = Depends(world_service),
     entities: EntityService = Depends(entity_service),
 ) -> WorldWorkspaceOut:
@@ -108,7 +108,7 @@ async def get_world(
 async def update_world(
     world_id: WorldId,
     body: WorldPatch,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     worlds: WorldService = Depends(world_service),
 ) -> World:
     async with write(c):
@@ -124,7 +124,7 @@ async def update_world(
 
 @router.delete("/worlds/{world_id}", status_code=204, operation_id="worlds_delete")
 async def delete_world(
-    world_id: WorldId, c: Container = Depends(get_container), worlds: WorldService = Depends(world_service)
+    world_id: WorldId, c: ServerContainer = Depends(get_container), worlds: WorldService = Depends(world_service)
 ) -> Response:
     async with write(c):
         await worlds.delete_world(world_id)
@@ -135,7 +135,7 @@ async def delete_world(
 async def fork_world(
     world_id: WorldId,
     body: ForkIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     worlds: WorldService = Depends(world_service),
 ) -> World:
     async with write(c):
@@ -144,14 +144,16 @@ async def fork_world(
 
 @router.get("/worlds/{world_id}/document-directory", operation_id="worlds_document_directory")
 async def document_directory(
-    world_id: WorldId, attributes_first: bool = False, c: Container = Depends(get_container)
+    world_id: WorldId, attributes_first: bool = False, c: ServerContainer = Depends(get_container)
 ) -> list[DocumentDirectoryEntry]:
     async with read(c) as u:
         return list(await u.entities.directory(world_id, attributes_first=attributes_first))
 
 
 @router.get("/worlds/{world_id}/document-search", operation_id="worlds_document_search")
-async def document_search(world_id: WorldId, q: str, c: Container = Depends(get_container)) -> list[DocumentSearchHit]:
+async def document_search(
+    world_id: WorldId, q: str, c: ServerContainer = Depends(get_container)
+) -> list[DocumentSearchHit]:
     async with read(c) as u:
         return list(await u.entities.search_text(world_id, q))
 
@@ -161,7 +163,7 @@ async def list_entities(
     world_id: WorldId,
     doc_type: str | None = None,
     q: str | None = None,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     entities: EntityService = Depends(entity_service),
 ) -> list[EntityOut]:
     async with read(c):
@@ -173,7 +175,7 @@ async def list_entities(
 async def create_entity(
     world_id: WorldId,
     body: EntityIn,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     entities: EntityService = Depends(entity_service),
 ) -> EntityOut:
     async with write(c):
@@ -194,7 +196,7 @@ async def create_entity(
 async def knowledge_preview(
     world_id: WorldId,
     entity_id: EntityId | None = None,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     entities: EntityService = Depends(entity_service),
 ) -> list[KnowledgePageOut]:
     async with read(c):
@@ -209,7 +211,7 @@ async def knowledge_preview(
 
 @router.get("/entities/{entity_id}", operation_id="entities_get")
 async def get_entity(
-    entity_id: EntityId, c: Container = Depends(get_container), entities: EntityService = Depends(entity_service)
+    entity_id: EntityId, c: ServerContainer = Depends(get_container), entities: EntityService = Depends(entity_service)
 ) -> EntityOut:
     async with read(c):
         return EntityOut.of(await entities.get_entity(entity_id))
@@ -219,7 +221,7 @@ async def get_entity(
 async def update_entity(
     entity_id: EntityId,
     body: EntityPatch,
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
     entities: EntityService = Depends(entity_service),
 ) -> EntityOut:
     async with write(c):
@@ -239,7 +241,7 @@ async def update_entity(
 
 @router.delete("/entities/{entity_id}", status_code=204, operation_id="entities_delete")
 async def delete_entity(
-    entity_id: EntityId, c: Container = Depends(get_container), entities: EntityService = Depends(entity_service)
+    entity_id: EntityId, c: ServerContainer = Depends(get_container), entities: EntityService = Depends(entity_service)
 ) -> Response:
     async with write(c):
         await entities.delete_entity(entity_id)
@@ -249,7 +251,7 @@ async def delete_entity(
 body_router = APIRouter(tags=["worlds"])
 
 
-async def _authenticate_document_socket(ws: WebSocket, c: Container) -> bool:
+async def _authenticate_document_socket(ws: WebSocket, c: ServerContainer) -> bool:
     host = ws.headers.get("host")
     if not host_allowed(host, c.config) or not origin_allowed(ws.headers.get("origin"), host, c.config):
         await ws.close(code=4403)
@@ -282,7 +284,7 @@ async def document_socket(ws: WebSocket, entity_id: EntityId) -> None:
     from fireside.world.service.bodies import WorldBodyService
     from fireside_models.events import BodyChanged
 
-    c: Container = ws.app.state.container
+    c: ServerContainer = ws.app.state.container
     if not await _authenticate_document_socket(ws, c):
         return
     bodies = await c.load(WorldBodyService)

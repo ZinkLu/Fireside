@@ -18,7 +18,8 @@ This is the main technical document for Fireside; [backend/AGENTS.md](backend/AG
   - `libs/` holds the business-free libraries `fireside-ioc`, `fireside-kernel` and `fireside-docs`.
 - Business services reach storage only through the concrete `Sql*` repositories of `store`.
 - `store` owns the repositories and the SQLite schema migrations (`backend/src/fireside/store/schema/versions/`).
-- `server` composes the dependencies and serves FastAPI and WebSocket.
+- `bootstrap` is the composition root: it loads the configuration and assembles the repositories, services and infrastructure adapters.
+- `server` (FastAPI and WebSocket) and `cli` are peer hosts on top of `bootstrap`; the CLI imports the server only to launch it.
 - Model calls happen outside write transactions.
 - Unit tests sit next to the code in each package's `tests/`; integration tests live in `backend/tests/`.
 - The architecture gate is `backend/tests/test_architecture.py`. [backend/AGENTS.md](backend/AGENTS.md) describes the layers, the shared-model rules and the test layout.

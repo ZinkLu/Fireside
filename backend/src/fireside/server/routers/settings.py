@@ -13,9 +13,9 @@ from pydantic import BaseModel, Field
 
 from fireside.access.config import PreferencesConfig
 from fireside.access.service.workspace import WorkspaceSettingsService
+from fireside.bootstrap.config import save_provider_settings
 from fireside.llm.config import ModelDefaults
-from fireside.server.config import save_provider_settings
-from fireside.server.container import Container
+from fireside.server.container import ServerContainer
 from fireside.server.deps import get_container, owner_only, read, write
 from fireside.server.dto import j
 from fireside_models.ids import GameId, SeatId, WorldId
@@ -55,19 +55,19 @@ class PolicyOut(BaseModel):
     max_upload_mb: float
 
 
-def _model_catalog(c: Container) -> ModelCatalogOut:
+def _model_catalog(c: ServerContainer) -> ModelCatalogOut:
     s = c.gateway.catalog.models_dev_status()
     return ModelCatalogOut(
         origin="cache" if s.origin == "cache" else "snapshot", fetched_at=s.fetched_at, url=s.url, models=s.models
     )
 
 
-def _model_defaults(c: Container) -> ModelDefaultsOut:
+def _model_defaults(c: ServerContainer) -> ModelDefaultsOut:
     r = c.gateway.router
     return ModelDefaultsOut(configured=r.policy.defaults, effective=r.effective_defaults(), forced=r.policy.force_model)
 
 
-async def apply_model_defaults(c: Container) -> None:
+async def apply_model_defaults(c: ServerContainer) -> None:
     """Apply persisted defaults to the gateway."""
     stored = await c.repos.settings.get_model(MODEL_DEFAULTS_KEY, ModelDefaults)
     if stored is not None:
@@ -75,30 +75,30 @@ async def apply_model_defaults(c: Container) -> None:
 
 
 @router.get("/models", operation_id="settings_models")
-async def models(c: Container = Depends(get_container)) -> list[dict[str, Any]]:
+async def models(c: ServerContainer = Depends(get_container)) -> list[dict[str, Any]]:
     return [{**j(spec), "availability": j(av)} for spec, av in c.gateway.catalog.list()]
 
 
 @router.get("/settings/model-catalog", operation_id="settings_model_catalog")
-async def get_model_catalog(c: Container = Depends(get_container)) -> ModelCatalogOut:
+async def get_model_catalog(c: ServerContainer = Depends(get_container)) -> ModelCatalogOut:
     """Return cached catalog metadata."""
     return _model_catalog(c)
 
 
 @router.post("/settings/model-catalog/refresh", operation_id="settings_model_catalog_refresh")
-async def refresh_model_catalog(c: Container = Depends(get_container)) -> ModelCatalogOut:
+async def refresh_model_catalog(c: ServerContainer = Depends(get_container)) -> ModelCatalogOut:
     """Refresh the catalog from its configured source."""
     await c.gateway.catalog.refresh_models_dev()
     return _model_catalog(c)
 
 
 @router.get("/settings/providers", operation_id="settings_providers")
-async def get_providers(c: Container = Depends(get_container)) -> dict[str, Any]:
+async def get_providers(c: ServerContainer = Depends(get_container)) -> dict[str, Any]:
     return c.gateway.settings.get_masked().to_dict()
 
 
 @router.put("/settings/providers", operation_id="settings_providers_update")
-async def put_providers(body: ProvidersIn, c: Container = Depends(get_container)) -> dict[str, Any]:
+async def put_providers(body: ProvidersIn, c: ServerContainer = Depends(get_container)) -> dict[str, Any]:
     """Persist updated provider settings."""
     update = {"providers": {p.name.strip(): p.model_dump(exclude={"name"}, exclude_unset=True) for p in body.providers}}
     async with c.provider_settings_lock:
@@ -109,7 +109,7 @@ async def put_providers(body: ProvidersIn, c: Container = Depends(get_container)
 
 
 @router.post("/settings/providers/{name}/test", operation_id="settings_providers_test")
-async def test_provider(name: str, c: Container = Depends(get_container)) -> dict[str, Any]:
+async def test_provider(name: str, c: ServerContainer = Depends(get_container)) -> dict[str, Any]:
     availability = await c.gateway.settings.test(name)
     if not availability.ok:
         raise ProviderError(
@@ -119,13 +119,13 @@ async def test_provider(name: str, c: Container = Depends(get_container)) -> dic
 
 
 @router.get("/settings/model-defaults", operation_id="settings_model_defaults")
-async def get_model_defaults(c: Container = Depends(get_container)) -> ModelDefaultsOut:
+async def get_model_defaults(c: ServerContainer = Depends(get_container)) -> ModelDefaultsOut:
     """Read the effective and configured model defaults."""
     return _model_defaults(c)
 
 
 @router.put("/settings/model-defaults", operation_id="settings_model_defaults_update")
-async def put_model_defaults(body: ModelDefaults, c: Container = Depends(get_container)) -> ModelDefaultsOut:
+async def put_model_defaults(body: ModelDefaults, c: ServerContainer = Depends(get_container)) -> ModelDefaultsOut:
     for model_id in (body.default, body.cheap):
         if model_id:
             c.gateway.catalog.require(model_id)  # Unrecognized model identifiers produce E_VALIDATION.
@@ -136,7 +136,7 @@ async def put_model_defaults(body: ModelDefaults, c: Container = Depends(get_con
 
 
 @router.get("/settings/preferences", operation_id="settings_preferences")
-async def get_preferences(c: Container = Depends(get_container)) -> PreferencesConfig:
+async def get_preferences(c: ServerContainer = Depends(get_container)) -> PreferencesConfig:
     async with read(c):
         return await (await c.load(WorkspaceSettingsService)).preferences(c.config.preferences)
 
@@ -144,14 +144,14 @@ async def get_preferences(c: Container = Depends(get_container)) -> PreferencesC
 @router.put("/settings/preferences", operation_id="settings_preferences_update")
 async def put_preferences(
     body: dict[str, Any],  # Validate the merged preferences after applying the partial update.
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
 ) -> PreferencesConfig:
     async with write(c):
         return await (await c.load(WorkspaceSettingsService)).update_preferences(c.config.preferences, body)
 
 
 @router.get("/settings/policy", operation_id="settings_policy")
-async def policy(c: Container = Depends(get_container)) -> PolicyOut:
+async def policy(c: ServerContainer = Depends(get_container)) -> PolicyOut:
     return PolicyOut(test_model=c.config.llm.model == "test", max_upload_mb=c.config.media.max_upload_mb)
 
 
@@ -163,7 +163,7 @@ async def usage(
     job: str | None = None,
     period: Literal["week", "month"] | None = None,
     limit: int = Query(default=50, ge=1, le=500),
-    c: Container = Depends(get_container),
+    c: ServerContainer = Depends(get_container),
 ) -> dict[str, Any]:
     since = None
     if period == "month":

@@ -13,7 +13,7 @@ from fireside_kernel.events import DomainEvent, InProcessEventBus
 from fireside_models.ids import EntityId, ModuleId, ModuleVersionId, WorldId
 from sqlalchemy.exc import SQLAlchemyError
 
-from fireside.server import bindings
+from fireside.bootstrap import bindings
 from fireside.store.database import Database
 from fireside.store.orm.errors import translate_db_error
 from fireside.store.orm.session import close_current_session, get_current_session

@@ -21,8 +21,8 @@ from fireside_models.authoring import AuthoringMode, MessageResult
 from fireside_models.ids import AuthoringSessionId, EntityId
 
 if TYPE_CHECKING:
-    from fireside.server.container import Container
-    from fireside.server.tasks import TaskHandle
+    from fireside.bootstrap.container import Container
+    from fireside.server.tasks import TaskHandle, TaskRunner
 
 logger = logging.getLogger(__name__)
 
@@ -141,8 +141,8 @@ def _ts() -> str:
 class ReplyRegistry:
     """Track replies by client key until the reconnect window expires."""
 
-    def __init__(self, broadcaster: Broadcaster, *, keep_s: float) -> None:
-        self.broadcaster, self.keep_s = broadcaster, keep_s
+    def __init__(self, broadcaster: Broadcaster, runner: TaskRunner, *, keep_s: float) -> None:
+        self.broadcaster, self.runner, self.keep_s = broadcaster, runner, keep_s
         self._replies: dict[str, _Reply] = {}
 
     def _prune(self) -> None:
@@ -175,7 +175,7 @@ class ReplyRegistry:
         reply = _Reply(reply_id=reply_id, session_id=session_id, content=body.content, started_at=datetime.now(UTC))
         self._replies[reply_id] = reply
         try:
-            reply.handle = c.runner.submit(
+            reply.handle = self.runner.submit(
                 "authoring-reply",
                 lambda: self._run(c, reply, body),
                 ref_type="authoring_session",
