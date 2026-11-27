@@ -8,27 +8,20 @@ import logging
 import time
 from collections.abc import AsyncGenerator, Callable, Coroutine, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, TypeVar, cast, overload, override
-from urllib.parse import urlparse
 
-import httpx
-import httpx2
 import pydantic_ai
 from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import DomainError, ErrorCode, ProviderError, ValidationError
+from fireside_llmkit.deepseek import DeepSeekBetaChatModel
+from fireside_llmkit.errors import ProviderFailure, ProviderTransient, ProviderUnavailable
+from fireside_llmkit.retry import delay_for, pause, retry_schedule
+from fireside_llmkit.sdk import anthropic_model, async_http_client, classify, openai_chat_model, output_failure
 from pydantic import BaseModel
 from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.exceptions import (
-    ContentFilterError,
-    ModelAPIError,
-    ModelHTTPError,
-    ModelTimeoutError,
-    UnexpectedModelBehavior,
-    UsageLimitExceeded,
-    UserError,
-)
+from pydantic_ai.exceptions import UnexpectedModelBehavior, UsageLimitExceeded
 from pydantic_ai.messages import (
     CapabilityPart,
     CompactionPart,
@@ -46,25 +39,16 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models import Model, ModelRequestContext, ModelRequestParameters, StreamedResponse
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
-from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.output import NativeOutput, OutputSpec, PromptedOutput, ToolOutput
-from pydantic_ai.profiles.openai import OpenAIJsonSchemaTransformer
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RequestUsage
 
 from fireside.llm import counters
 from fireside.llm._providers.base import CompletionRequest
 from fireside.llm._providers.test import TestAdapter
-from fireside.llm.errors import (
-    ProviderFailure,
-    ProviderRejected,
-    ProviderTransient,
-    ProviderUnavailable,
-    to_domain_error,
-)
+from fireside.llm.errors import to_domain_error
 from fireside.llm.models.tokens import estimate_messages_tokens, estimate_tokens
-from fireside.llm.retry import delay_for, pause, retry_schedule
 from fireside.llm.testing import TestProviderControl
 from fireside_models.ids import new_usage_id
 from fireside_models.llm import CallContext, Message, ModelSpec, Outcome, Purpose, Usage, UsageRecord
@@ -78,32 +62,6 @@ logger = logging.getLogger(__name__)
 pydantic_ai.BANNER_ENABLED = False  # pyrefly: ignore[bad-assignment]  # Upstream infers Literal[True].
 
 T = TypeVar("T")
-
-_TRANSIENT_STATUS = frozenset({408, 409, 425, 429})
-# Classify rate limits, overloaded services and HTML error pages wrapped as model output errors.
-_TRANSIENT_OUTPUT_MARKERS = (
-    "insufficient_system_resource",
-    "system is busy",
-    "server is busy",
-    "overloaded",
-    "rate limit",
-    "too many requests",
-    "service unavailable",
-    "internal server error",
-    "bad gateway",
-    "gateway timeout",
-    "expected json data",
-    "<html",
-    "<!doctype",
-)
-
-
-def _output_failure(text: str, provider: str) -> ProviderFailure | None:
-    """Classify a malformed response that actually contains a provider failure."""
-    lowered = text.lower()
-    if any(marker in lowered for marker in _TRANSIENT_OUTPUT_MARKERS):
-        return ProviderTransient(provider, text[:300], kind="overload")
-    return None
 
 
 def flatten(messages: Sequence[ModelMessage], instructions: str | None = None) -> list[Message]:
@@ -212,41 +170,6 @@ def output_spec[T: BaseModel](schema: type[T] | None, spec: ModelSpec) -> Output
     if "tools" in caps:
         return ToolOutput(schema)
     return PromptedOutput(schema)
-
-
-def classify(exc: BaseException, provider: str) -> ProviderFailure | None:
-    """Classify a provider exception for retry and reporting."""
-    if isinstance(exc, ProviderFailure):
-        return exc
-    if isinstance(exc, ContentFilterError):
-        return ProviderRejected(provider, str(exc), reason="content_policy")
-    if isinstance(exc, UnexpectedModelBehavior):
-        return _output_failure(str(exc), provider)  # Retry transient provider errors that surfaced as schema errors.
-    if isinstance(exc, ModelHTTPError):
-        status = exc.status_code
-        body = exc.body
-        message = json.dumps(body, ensure_ascii=False, default=str) if body is not None else str(exc)
-        if status in _TRANSIENT_STATUS or status >= 500:
-            return ProviderTransient(provider, message, status=status, retry_after_s=_retry_after(exc))
-        reason = "content_policy" if "content_policy" in message or "safety" in message else "request"
-        return ProviderRejected(provider, message, status=status, reason=reason)
-    if isinstance(exc, ModelAPIError):
-        text = str(exc)
-        kind = (
-            "timeout"
-            if isinstance(exc, ModelTimeoutError) or "timeout" in text.lower() or "timed out" in text.lower()
-            else "unreachable"
-        )
-        return ProviderTransient(provider, text, kind=kind)
-    if isinstance(exc, httpx2.TimeoutException | httpx.TimeoutException):
-        return ProviderTransient(provider, str(exc), kind="timeout")
-    if isinstance(exc, httpx2.TransportError | httpx.TransportError):
-        return ProviderTransient(provider, str(exc), kind="unreachable")
-    return None
-
-
-def _retry_after(exc: ModelHTTPError) -> float | None:
-    return exc.retry_after
 
 
 @dataclass
@@ -515,7 +438,7 @@ class MeteredModel(WrapperModel):
         model_request_parameters: ModelRequestParameters,
     ) -> ModelResponse:
         m = self.metering
-        if isinstance(self.wrapped, _DeepSeekBetaChatModel):
+        if isinstance(self.wrapped, DeepSeekBetaChatModel):
             # Inlining repeats referenced definitions; account for the exact outgoing tool schemas.
             model_request_parameters = self.wrapped.customize_request_parameters(model_request_parameters)
         m.before_request(messages, model_request_parameters)
@@ -534,7 +457,7 @@ class MeteredModel(WrapperModel):
         run_context: RunContext[Any] | None = None,
     ) -> AsyncGenerator[StreamedResponse]:
         m = self.metering
-        if isinstance(self.wrapped, _DeepSeekBetaChatModel):
+        if isinstance(self.wrapped, DeepSeekBetaChatModel):
             model_request_parameters = self.wrapped.customize_request_parameters(model_request_parameters)
         m.before_request(messages, model_request_parameters)
         settings = self._request_settings(model_settings)
@@ -617,109 +540,8 @@ class _TestModelFunction:
                     yield {index: DeltaToolCall(json_args=args[offset : offset + 12])}
 
 
-class _DeepSeekBetaJsonSchemaTransformer(OpenAIJsonSchemaTransformer):
-    """Adapt tool schemas to the constraints of the DeepSeek beta endpoint."""
-
-    def __init__(self, schema: dict[str, Any], *, strict: bool | None = None) -> None:
-        super().__init__(schema, strict=strict)
-        self.prefer_inlined_defs = True
-        # The OpenAI root-ref rewrite would reinsert the untransformed definition after inlining.
-        self.root_ref = None
-
-    @override
-    def _walk_def(self, key: str, siblings: dict[str, Any]) -> dict[str, Any]:
-        definition = self.defs.get(key)
-        if not isinstance(definition, dict):
-            raise UserError("DeepSeek beta strict cannot resolve this local schema reference")
-        conflicts = {name for name in siblings if name in definition and siblings[name] != definition[name]}
-        # Titles are annotations discarded by the SDK; a field title cannot conflict with a constraint.
-        if conflicts - {"description", "title"}:
-            raise UserError("DeepSeek beta strict cannot inline conflicting reference constraints")
-        if "description" in conflicts:
-            siblings = {**siblings, "description": f"{definition['description']}\n{siblings['description']}"}
-        return super()._walk_def(key, siblings)
-
-    @override
-    def transform(self, schema: dict[str, Any]) -> dict[str, Any]:
-        # Recursive references remain after the SDK's inlining attempt; do not invent an empty object.
-        if "$ref" in schema:
-            raise UserError("DeepSeek beta strict cannot inline a recursive schema reference")
-        if any(not isinstance(case, dict) or not isinstance(case.get("type"), str) for case in schema.get("anyOf", [])):
-            raise UserError("DeepSeek beta strict requires a type on every union branch after reference inlining")
-        # A closed object cannot faithfully represent dynamic map keys or tuple positions.
-        unsupported = {
-            "allOf",
-            "oneOf",
-            "prefixItems",
-            "patternProperties",
-            "unevaluatedProperties",
-            "propertyNames",
-            "minProperties",
-            "maxProperties",
-            "unevaluatedItems",
-            "contains",
-            "minContains",
-            "maxContains",
-            "uniqueItems",
-        }.intersection(schema)
-        if unsupported or schema.get("additionalProperties") not in (None, False):
-            raise UserError("DeepSeek beta strict cannot represent this schema without changing its structure")
-        # These documented unsupported constraints stay enforced by local output/tool validators.
-        bounds = [
-            f"{key}={schema.pop(key)}" for key in ("minLength", "maxLength", "minItems", "maxItems") if key in schema
-        ]
-        if bounds:
-            description = schema.get("description", "")
-            schema["description"] = f"{description} ({', '.join(bounds)})" if description else ", ".join(bounds)
-        if "const" in schema:
-            schema["enum"] = [schema.pop("const")]
-        return super().transform(schema)
-
-
-class _DeepSeekBetaChatModel(OpenAIChatModel):
-    """Send the exact normalized schemas used for request budgeting."""
-
-    @override
-    def customize_request_parameters(self, model_request_parameters: ModelRequestParameters) -> ModelRequestParameters:
-        model_request_parameters = replace(
-            model_request_parameters,
-            function_tools=[replace(tool, strict=True) for tool in model_request_parameters.function_tools],
-            output_tools=[replace(tool, strict=True) for tool in model_request_parameters.output_tools],
-        )
-        return super().customize_request_parameters(model_request_parameters)
-
-
-class SyncTransportBridge(httpx2.AsyncBaseTransport):
-    """Bridge synchronous mock transports into the asynchronous SDK."""
-
-    def __init__(self, transport: httpx.BaseTransport) -> None:
-        self.transport = transport
-
-    @override
-    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
-        body = await request.aread()
-        req = httpx.Request(request.method, str(request.url), headers=list(request.headers.raw), content=body)
-        try:
-            resp = self.transport.handle_request(req)
-        except httpx.TimeoutException as exc:
-            raise httpx2.ReadTimeout(str(exc), request=request) from exc
-        except httpx.TransportError as exc:
-            raise httpx2.ConnectError(str(exc), request=request) from exc
-        content = resp.read()
-        return httpx2.Response(resp.status_code, headers=list(resp.headers.raw), content=content, request=request)
-
-
-def _client(timeout_s: float, transport: httpx.BaseTransport | None) -> httpx2.AsyncClient:
-    if transport is not None:
-        return httpx2.AsyncClient(timeout=timeout_s, transport=SyncTransportBridge(transport))
-    return httpx2.AsyncClient(timeout=timeout_s)
-
-
 def _build_openai_model(gateway: Gateway, m: Metering, provider: str) -> Model:
     """Build the provider's chat model and bind its HTTP client lifetime to the call."""
-    from openai import AsyncOpenAI
-    from pydantic_ai.providers.openai import OpenAIProvider
-
     spec = m.spec
     cfg = gateway.config.providers
     transport = gateway.adapters.transport
@@ -736,30 +558,10 @@ def _build_openai_model(gateway: Gateway, m: Metering, provider: str) -> Model:
             raise ProviderUnavailable(provider, "unknown endpoint", reason="unknown_provider")
         key = gateway.secrets.get(name) or "local"
         base_url, timeout_s = ep.base_url, ep.timeout_s
-    http = _client(timeout_s, transport)
+    http = async_http_client(timeout_s, transport)
     m._closers.append(http.aclose)
-    oa = AsyncOpenAI(api_key=key, base_url=base_url, http_client=http, max_retries=0)
-    if provider.startswith("openai_compatible:"):
-        # Keep OpenAI organization and project headers off third-party compatible hosts.
-        oa.organization = None
-        oa.project = None
-    if provider.startswith("openai_compatible:") and urlparse(base_url or "").hostname == "api.deepseek.com":
-        from pydantic_ai.profiles.openai import OpenAIModelProfile
-        from pydantic_ai.providers.deepseek import DeepSeekProvider
-
-        endpoint = urlparse(base_url or "")
-        beta = endpoint.scheme == "https" and endpoint.path.rstrip("/") == "/beta"
-        model_class = _DeepSeekBetaChatModel if beta else OpenAIChatModel
-        profile = OpenAIModelProfile(
-            json_schema_transformer=_DeepSeekBetaJsonSchemaTransformer if beta else OpenAIJsonSchemaTransformer,
-            openai_chat_supports_max_completion_tokens=False,
-            openai_supports_strict_tool_definition=beta,
-            # MeteredModel supplies DeepSeek's explicit thinking switch on every request.
-            supports_thinking=False,
-            thinking_enabled_by_default=False,
-        )
-        return model_class(spec.api_model, provider=DeepSeekProvider(openai_client=oa), profile=profile)
-    return OpenAIChatModel(spec.api_model, provider=OpenAIProvider(openai_client=oa))
+    compatible = provider.startswith("openai_compatible:")
+    return openai_chat_model(spec.api_model, api_key=key, base_url=base_url, http_client=http, compatible=compatible)
 
 
 def build_raw_model(gateway: Gateway, m: Metering) -> Model:
@@ -772,17 +574,12 @@ def build_raw_model(gateway: Gateway, m: Metering) -> Model:
         test_model = _TestModelFunction(m)
         return FunctionModel(test_model, stream_function=test_model.stream, model_name=spec.id)
     if provider == "anthropic":
-        from anthropic import AsyncAnthropic
-        from pydantic_ai.models.anthropic import AnthropicModel
-        from pydantic_ai.providers.anthropic import AnthropicProvider
-
         key = gateway.secrets.get("anthropic")
         if not key:
             raise ProviderUnavailable("anthropic", "missing api key", reason="missing_key")
-        http = _client(cfg.anthropic.timeout_s, transport)
+        http = async_http_client(cfg.anthropic.timeout_s, transport)
         m._closers.append(http.aclose)
-        client = AsyncAnthropic(api_key=key, base_url=cfg.anthropic.base_url or None, http_client=http, max_retries=0)
-        return AnthropicModel(spec.api_model, provider=AnthropicProvider(anthropic_client=client))
+        return anthropic_model(spec.api_model, api_key=key, base_url=cfg.anthropic.base_url or None, http_client=http)
     if provider == "openai" or provider.startswith("openai_compatible:"):
         return _build_openai_model(gateway, m, provider)
     plugin = gateway.adapters.plugins.get(provider)
@@ -800,7 +597,7 @@ def _invalid_output_error(
     exc: UnexpectedModelBehavior, m: Metering, spec: ModelSpec, purpose: Purpose
 ) -> ProviderError:
     """Report transport failures separately from schema validation failures."""
-    failure = _output_failure(" ".join([*m.retry_notes, str(exc)]), spec.provider)
+    failure = output_failure(" ".join([*m.retry_notes, str(exc)]), spec.provider)
     if failure is not None:
         logger.warning("provider %s output failure reclassified: %s", spec.provider, str(exc)[:200])
         return to_domain_error(failure, model=spec.id, purpose=purpose.value)

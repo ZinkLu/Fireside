@@ -8,11 +8,11 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx
+from fireside_llmkit.errors import ProviderFailure, ProviderRejected, ProviderUnavailable
+from fireside_llmkit.http import guarded, make_client, raise_for_status
 
 from fireside.llm._providers.base import KeyFn
 from fireside.llm.config import ProviderEndpoint
-from fireside.llm.errors import ProviderFailure, ProviderRejected, ProviderUnavailable
-from fireside.llm.http import guarded, make_client, raise_for_status
 from fireside_models.llm import Availability, ModelSpec
 
 logger = logging.getLogger(__name__)

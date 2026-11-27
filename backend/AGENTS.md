@@ -16,6 +16,7 @@ Read the [root AGENTS.md](../AGENTS.md) first. This file describes how `backend/
 | `libs/fireside-kernel/` | Business-free mechanisms: errors, prefixed IDs, domain events, clock, configuration, request context, transaction and blob protocols, paging, and front-matter, money, network, redaction and text helpers |
 | `libs/fireside-docs/` | The document engine: Loro collaboration, the ProseMirror AST and the wiki link grammar |
 | `libs/fireside-files/` | Local files: the content-addressed blob store (`LocalFsBlobStore`), the Pillow image probe (`PillowImageProbe`) and the audio probe (`SimpleAudioProbe`) |
+| `libs/fireside-llmkit/` | Model provider plumbing: provider failures and the classification of HTTP and SDK errors, retry backoff, per-provider concurrency limits, pydantic-ai models over the Anthropic and OpenAI SDKs (including DeepSeek's OpenAI-compatible API), and the models.dev catalog with its snapshot document |
 | `libs/fireside-websearch/` | Web search API clients for Brave Search and Wikipedia: bounded JSON requests, `SearchError` failures and plain-text results with safe links |
 | `libs/fireside-dice/` | Dice notation: formulas with keep-highest and keep-lowest pools and constants, target checks, and the `Dice` random source with its `SystemDice` default |
 | `libs/fireside-calc/` | The calculation sandbox: deterministic, resource-bounded Python over read-only JSON inputs, run in Monty |
@@ -40,7 +41,7 @@ The import units are the package root `fireside`, each `fireside.<module>`, `fir
 9. `fireside.llm`
 10. `fireside.store`
 11. `fireside_models`
-12. `fireside_docs`, `fireside_files`, `fireside_websearch`
+12. `fireside_docs`, `fireside_files`, `fireside_llmkit`, `fireside_websearch`
 13. `fireside_kernel`
 14. `fireside_ioc`, `fireside_dice`, `fireside_calc`
 
@@ -49,7 +50,7 @@ Further rules:
 - `fireside.cli` and `fireside.server` are peer hosts. Both obtain configuration, repositories and services from `fireside.bootstrap`; the only import between them is the CLI launching the HTTP server through `fireside.server.app` (`serve`, `demo` and `openapi export`).
 - Business code reaches storage only through the concrete repositories. Services depend on `Sql*Repository` classes from `fireside.store.repos.<area>` and on `fireside.store.repositories.SqlRepositories`; nothing else in `store` is public to business modules.
 - Only `store` imports SQLAlchemy, Alembic and aiosqlite, and `store` imports no business module: it depends only on `fireside_models` and the libraries.
-- The domain modules `world`, `rule`, `module`, `authoring`, `play`, `media`, `access` and `agents` (together with `fireside_models` and `fireside_docs`) import no IO library and not `fireside.server`. Model provider SDKs stay inside `llm`; agent loop SDKs stay inside `agents/loops/`. Only `llm` (model providers) and `fireside_websearch` (search providers) import `httpx`.
+- The domain modules `world`, `rule`, `module`, `authoring`, `play`, `media`, `access` and `agents` (together with `fireside_models` and `fireside_docs`) import no IO library and not `fireside.server`. Only `llm` and `fireside_llmkit` reach model providers: no other unit imports a model provider SDK or `fireside_llmkit`, and only `fireside_llmkit` imports the Anthropic and OpenAI SDKs and their `httpx2` client. Agent loop SDKs stay inside `agents/loops/`. Only `llm`, `fireside_llmkit` (model providers) and `fireside_websearch` (search providers) import `httpx`.
 - Model calls happen outside write transactions.
 - To break an import cycle, extract the shared part into a module of the business that owns it, or into `libs/` when it carries no Fireside business. Never import upwards, and never add a catch-all `common` or `utils` layer.
 - There are no layer-named directories: no `application/`, `domain/` or `protocol(s)/`.
@@ -94,11 +95,16 @@ Libraries under `libs/` carry no Fireside business:
 - They define no business ID types and no business events.
 - Loro stays inside `fireside_docs`, Monty (`pydantic_monty`) inside `fireside_calc`, and Pillow inside `fireside_files`.
 - `fireside_files` imports only the standard library and the two dependencies its `pyproject.toml` declares, `fireside_kernel` and Pillow.
+- `fireside_llmkit` imports only the standard library and the dependencies its `pyproject.toml` declares (`LLMKIT_DEPENDENCIES` in the gate): `fireside_kernel`, httpx, httpx2, Pydantic, and pydantic-ai with its Anthropic and OpenAI extras.
 - `fireside_websearch` imports only the standard library and the third-party packages it declares, and declares no Fireside distribution, so it installs and runs on its own. The authoring search semantics (provider choice, credentials, availability, query rules, citations and error codes) stay in the adapter `fireside.bootstrap.web_search`.
 - The libraries in the lowest layer are standalone: each imports only the standard library and the third-party packages its `pyproject.toml` declares (`STANDALONE_LIBRARIES` in the gate), so its wheel installs and works on its own.
 - A standalone library raises its own exceptions. The business module that uses it turns them into Fireside errors and records, as `fireside.play.dice` turns `DiceError` into `ValidationError` and a `RollOutcome`, and `fireside.play.calculator` turns `CalculationError` into a `CalcResult` with the table's wording.
 
 `fireside_files` holds the file mechanisms behind media: the blob directory layout (`sha256/<aa>/<bb>/<digest>`, `derived/<digest>/<variant>` and `tmp/`), content addressing, and image and audio probing. The layout is persisted workspace data: never change it. The library is not standalone: like `fireside_docs`, it builds on `fireside_kernel`. It implements `BlobStore` from `fireside_kernel.blobs` and raises the kernel errors that the API reports unchanged, such as `E_MEDIA_CONTENT_MISSING` and `E_MEDIA_UNSUPPORTED`. It also implements the `ImageProbe` and `AudioProbe` seams in `fireside.media.probes`; business modules use those protocols, and the composition root binds the implementations. Media asset records, the upload policy, references, garbage collection and integrity checks stay in `fireside.media`, and the workspace backup in `store` keeps its own archive checks.
+
+`fireside_llmkit` holds the provider mechanisms under the model gateway. Its failures (`ProviderFailure` and the subclasses `ProviderTransient`, `ProviderRejected` and `ProviderUnavailable`) are redacted with the kernel's `Redactor`; `http` and `sdk.classify` turn error responses and SDK exceptions into them, and the SDK clients it builds never retry on their own. Everything that carries Fireside's model semantics stays in `fireside.llm`: the gateway, metering, the retry loop and the usage ledger, the translation into Fireside errors (`fireside.llm.errors`), request settings such as cache keys and DeepSeek's thinking switch, routing, model purposes, settings and secrets, the catalog with its tiers and model specifications, endpoint matching, the bundled models.dev snapshot, the provider adapters and the provider plugin contract.
+
+Provider plugins are distributions that register in the `fireside.providers` entry point group. They build on `fireside.llm.providers` (`ProviderPlugin`, `ProviderContext`) and `fireside.llm._providers.base.ProviderAdapter`, and raise the failures from `fireside_llmkit.errors`, which the gateway retries and reports. `src/fireside/llm/tests/test_provider_plugins.py` installs such a plugin and routes a metered, retried call through it.
 
 ## Tests
 

@@ -1,12 +1,10 @@
-"""Parse and store the models.dev catalog."""
+"""Fireside's models.dev data: the bundled snapshot, model specifications and endpoint matching."""
 
 from __future__ import annotations
 
 import json
 import logging
-import os
 from collections.abc import Mapping
-from dataclasses import dataclass, field
 from datetime import datetime
 from functools import lru_cache
 from importlib import resources
@@ -14,18 +12,29 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx
-from fireside_kernel.clock import iso, parse_iso
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from fireside_kernel.clock import iso
+from fireside_llmkit.models_dev import (
+    MODELS_DEV_URL,
+    DevCost,
+    DevLimit,
+    DevModalities,
+    DevModel,
+    DevProvider,
+    ModelsDevData,
+    embedding_model,
+    fetch_catalog,
+    parse_document,
+    read_document,
+    text_model,
+    write_document,
+)
 
 from fireside.llm.config import is_local_url
-from fireside.llm.http import guarded, raise_for_status
 from fireside_models.llm import ModelInfo, ModelSpec, Tier
 
 logger = logging.getLogger(__name__)
 
-MODELS_DEV_URL = "https://models.dev/api.json"
 SNAPSHOT_FILE = "models_dev.json"
-SOURCE_NAME = "models.dev"
 
 #: Map built-in providers to their models.dev identifiers.
 BUILTIN_SOURCES: Mapping[str, str] = {"anthropic": "anthropic", "openai": "openai"}
@@ -49,144 +58,12 @@ SNAPSHOT_PROVIDERS: tuple[str, ...] = (
 )
 
 
-class _Wire(BaseModel):
-    model_config = ConfigDict(extra="ignore", frozen=True)
-
-
-class DevCost(_Wire):
-    input: float | None = None
-    output: float | None = None
-    cache_read: float | None = None
-    cache_write: float | None = None
-
-
-class DevLimit(_Wire):
-    context: int | None = None
-    input: int | None = None
-    output: int | None = None
-
-
-class DevModalities(_Wire):
-    input: tuple[str, ...] = ()
-    output: tuple[str, ...] = ()
-
-
-class DevModel(_Wire):
-    id: str
-    name: str | None = None
-    family: str | None = None
-    type: str | None = None  # Empty denotes chat. Other categories include embedding and reranking.
-    attachment: bool | None = None
-    reasoning: bool | None = None
-    tool_call: bool | None = None
-    structured_output: bool | None = None
-    open_weights: bool | None = None
-    knowledge: str | None = None
-    release_date: str | None = None
-    last_updated: str | None = None
-    status: str | None = None  # alpha | beta | deprecated
-    modalities: DevModalities | None = None
-    limit: DevLimit | None = None
-    cost: DevCost | None = None
-
-
-class DevProvider(_Wire):
-    id: str
-    name: str | None = None
-    api: str | None = None  # Compatible endpoint URL, absent for built-in providers.
-    doc: str | None = None
-    models: dict[str, DevModel] = Field(default_factory=dict)
-
-
-@dataclass(frozen=True, kw_only=True)
-class ModelsDevData:
-    providers: Mapping[str, DevProvider] = field(default_factory=dict)
-    fetched_at: datetime | None = None
-    origin: str = "snapshot"  # snapshot | cache
-
-    @property
-    def model_count(self) -> int:
-        return sum(len(p.models) for p in self.providers.values())
-
-
-def parse_providers(raw: object) -> dict[str, DevProvider]:
-    """Extract provider records from the catalog."""
-    if not isinstance(raw, Mapping):
-        raise ValueError("Expected a models.dev data object")
-    out: dict[str, DevProvider] = {}
-    skipped = 0
-    for pid, praw in raw.items():
-        if not isinstance(praw, Mapping):
-            skipped += 1
-            continue
-        models: dict[str, DevModel] = {}
-        mraw = praw.get("models")
-        for mid, m in mraw.items() if isinstance(mraw, Mapping) else ():
-            try:
-                models[str(mid)] = DevModel.model_validate(m)
-            except ValidationError:
-                skipped += 1
-        try:
-            out[str(pid)] = DevProvider(
-                id=str(pid), name=praw.get("name"), api=praw.get("api"), doc=praw.get("doc"), models=models
-            )
-        except ValidationError:
-            skipped += 1
-    if skipped:
-        logger.info("models.dev data: skipped %d malformed provider/model entr(ies)", skipped)
-    return out
-
-
-def parse_document(raw: object, *, origin: str) -> ModelsDevData:
-    """Validate the external document."""
-    if not isinstance(raw, Mapping):
-        raise ValueError("Expected a models.dev snapshot object")
-    fetched = raw.get("fetched_at")
-    return ModelsDevData(
-        providers=parse_providers(raw.get("providers", {})),
-        fetched_at=parse_iso(fetched) if isinstance(fetched, str) else None,
-        origin=origin,
-    )
-
-
-def dump_document(data: ModelsDevData, *, url: str = MODELS_DEV_URL) -> str:
-    """Serialize a validated catalog snapshot."""
-
-    def compact(value: object) -> str:
-        return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
-
-    lines = [f'{{"source":{compact(url)},"fetched_at":{compact(iso(data.fetched_at))},"providers":{{']
-    providers = sorted(data.providers.values(), key=lambda p: p.id)
-    for i, p in enumerate(providers):
-        head = compact(p.model_dump(mode="json", exclude_none=True, exclude={"models"}))[:-1]
-        lines.append(f'{compact(p.id)}:{head},"models":{{')
-        models = sorted(p.models.values(), key=lambda m: m.id)
-        for j, m in enumerate(models):
-            body = compact(m.model_dump(mode="json", exclude_none=True, exclude_defaults=True))
-            lines.append(f"{compact(m.id)}:{body}{',' if j < len(models) - 1 else ''}")
-        lines.append("}}" + ("," if i < len(providers) - 1 else ""))
-    lines.append("}}")
-    return "\n".join(lines) + "\n"
-
-
 @lru_cache(maxsize=1)
 def bundled_snapshot() -> ModelsDevData:
     text = (resources.files("fireside.llm.models") / SNAPSHOT_FILE).read_text(encoding="utf-8")
     data = parse_document(json.loads(text), origin="snapshot")
     logger.info("models.dev snapshot %s: %d model(s)", iso(data.fetched_at), data.model_count)
     return data
-
-
-def text_model(m: DevModel) -> bool:
-    """Recognize a text-capable model."""
-    if m.type == "reranking":
-        return False
-    output = set(m.modalities.output) if m.modalities else set()
-    return output <= {"text"}
-
-
-def embedding_model(m: DevModel) -> bool:
-    return m.type == "embedding" or "embedding" in (m.family or "") or "embedding" in m.id
 
 
 def _micros(usd_per_million: float | None) -> int | None:
@@ -313,7 +190,7 @@ class ModelsDevStore:
         if self.cache_path is None or not self.cache_path.is_file():
             return None
         try:
-            data = parse_document(json.loads(self.cache_path.read_text(encoding="utf-8")), origin="cache")
+            data = read_document(self.cache_path, origin="cache")
         except (OSError, ValueError):
             logger.warning("models.dev cache %s is unreadable; using the bundled snapshot", self.cache_path)
             return None
@@ -321,12 +198,8 @@ class ModelsDevStore:
         return data
 
     def fetch(self, now: datetime) -> ModelsDevData:
-        """Fetch the external catalog with a bounded response size."""
-        with httpx.Client(timeout=self.timeout_s, transport=self.transport, follow_redirects=True) as client:
-            resp = guarded(SOURCE_NAME, lambda: client.get(self.url, headers={"accept": "application/json"}))
-            raise_for_status(resp, SOURCE_NAME)
-            raw = resp.json()
-        providers = parse_providers(raw)
+        """Fetch the external catalog and cache it; a catalog without built-in provider models is invalid data."""
+        providers = fetch_catalog(self.url, timeout_s=self.timeout_s, transport=self.transport)
         if not any(providers.get(s) and providers[s].models for s in BUILTIN_SOURCES.values()):
             raise ValueError("The catalog contains no Anthropic or OpenAI models")
         data = ModelsDevData(providers=providers, fetched_at=now, origin="cache")
@@ -338,16 +211,13 @@ class ModelsDevStore:
         if self.cache_path is None:
             return
         try:
-            self.cache_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.cache_path.with_suffix(".tmp")
-            tmp.write_text(dump_document(data, url=self.url), encoding="utf-8")
-            os.replace(tmp, self.cache_path)
+            write_document(self.cache_path, data, url=self.url)
         except OSError:
             logger.exception("could not write models.dev cache %s", self.cache_path)
 
 
 def write_snapshot(path: Path | None = None, *, now: datetime, url: str = MODELS_DEV_URL) -> ModelsDevData:
-    """Atomically replace the cached catalog."""
+    """Fetch the catalog and replace the bundled snapshot with the text models of ``SNAPSHOT_PROVIDERS``."""
     full = ModelsDevStore(cache_path=None, url=url).fetch(now)
     kept = {
         pid: p.model_copy(update={"models": {k: m for k, m in p.models.items() if text_model(m)}})
@@ -356,6 +226,6 @@ def write_snapshot(path: Path | None = None, *, now: datetime, url: str = MODELS
     }
     data = ModelsDevData(providers=kept, fetched_at=now, origin="snapshot")
     target = path or Path(str(resources.files("fireside.llm.models") / SNAPSHOT_FILE))
-    target.write_text(dump_document(data, url=url), encoding="utf-8")
+    write_document(target, data, url=url)
     logger.info("models.dev snapshot written to %s: %d model(s)", target, data.model_count)
     return data

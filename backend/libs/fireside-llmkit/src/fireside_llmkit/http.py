@@ -1,4 +1,4 @@
-"""HTTP transport and provider error classification."""
+"""HTTP clients for provider endpoints: error responses and transport failures classified as provider failures."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import Any, TypeVar
 
 import httpx
 
-from fireside.llm.errors import ProviderRejected, ProviderTransient, ProviderUnavailable
+from fireside_llmkit.errors import ProviderRejected, ProviderTransient, ProviderUnavailable
 
 logger = logging.getLogger(__name__)
 

@@ -22,7 +22,7 @@ from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.usage import RequestUsage
 
-from fireside.llm.errors import ProviderTransient
+from fireside_llmkit.errors import ProviderTransient
 from fireside.llm.providers import ProviderPlugin
 from fireside_models.llm import Availability, ModelSpec, Tier
 

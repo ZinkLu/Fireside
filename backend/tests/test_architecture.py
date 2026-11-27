@@ -26,7 +26,7 @@ LAYERS = [
     {"fireside.llm"},
     {"fireside.store"},
     {"fireside_models"},
-    {"fireside_docs", "fireside_files", "fireside_websearch"},
+    {"fireside_docs", "fireside_files", "fireside_llmkit", "fireside_websearch"},
     {"fireside_kernel"},
     # Standalone libraries: they import no other unit (see STANDALONE_LIBRARIES).
     {"fireside_ioc", "fireside_dice", "fireside_calc"},
@@ -62,8 +62,10 @@ STORE_PUBLIC = {"fireside.store.repos", "fireside.store.repositories"}
 HOST_LAUNCH = {"fireside.cli": {"fireside.server.app"}}
 #: The composition root and the hosts: they define no services and never write to repositories.
 HOSTS = ("fireside.bootstrap", "fireside.cli", "fireside.server")
-#: The only units that import httpx: the model provider clients in fireside.llm and the search provider clients.
-HTTP_CLIENTS = {"fireside.llm", "fireside_websearch"}
+#: The model gateway and the provider plumbing it builds on: the only units that reach model providers.
+MODEL_PROVIDER_UNITS = {"fireside.llm", "fireside_llmkit"}
+#: The only units that import httpx: the model provider clients and the search provider clients.
+HTTP_CLIENTS = {*MODEL_PROVIDER_UNITS, "fireside_websearch"}
 #: The standalone web search client library, reusable outside Fireside.
 WEB_SEARCH_LIB = LIBS / "fireside-websearch"
 #: Pure derivations that define persisted identifiers, fingerprints and schemas; they ship with the shared models,
@@ -89,6 +91,18 @@ STANDALONE_LIBRARIES = {
 #: errors and blob contract, and Pillow. No ORM, shared models, services or business modules, so files stay apart from
 #: the media asset workflow.
 FILES_DEPENDENCIES = {"fireside_kernel": "fireside_kernel", "pillow": "PIL"}
+#: The provider plumbing's dependencies, as _declared_dependencies names them, and the import names each provides: the
+#: kernel's redaction, httpx for plain endpoint calls, httpx2 under the SDK clients, Pydantic for the catalog records,
+#: and pydantic-ai with the Anthropic and OpenAI SDKs of its extras.
+LLMKIT_DEPENDENCIES = {
+    "fireside_kernel": {"fireside_kernel"},
+    "httpx": {"httpx"},
+    "httpx2": {"httpx2"},
+    "pydantic": {"pydantic"},
+    "pydantic_ai_slim": {"pydantic_ai", "anthropic", "openai"},
+}
+#: The provider SDKs and the HTTP client under them; their clients are built only in fireside_llmkit.
+PROVIDER_SDKS = {"anthropic", "openai", "httpx2"}
 
 
 def _rel(path: Path) -> str:
@@ -217,8 +231,8 @@ def test_pillow_confined_to_files():
 
 def test_only_gateways_talk_to_providers():
     bad = []
-    for f, module in _imports([f for f in _source_files() if _unit(f) != "fireside.llm"]):
-        if _matches(module, {"anthropic", "openai", "replicate", "elevenlabs", "stability_sdk"}):
+    for f, module in _imports([f for f in _source_files() if _unit(f) not in MODEL_PROVIDER_UNITS]):
+        if _matches(module, {"anthropic", "openai", "replicate", "elevenlabs", "stability_sdk", "fireside_llmkit"}):
             bad.append(f"{_rel(f)}: {module}")
         if _matches(module, {"httpx"}) and _unit(f) not in HTTP_CLIENTS:
             bad.append(f"{_rel(f)}: httpx")
@@ -244,11 +258,17 @@ def test_web_search_client_is_standalone():
     assert not bad, "The web search client must stay standalone:\n" + "\n".join(bad)
 
 
-def test_pydantic_ai_provider_modules_only_in_llm():
+def test_pydantic_ai_provider_modules_only_in_model_provider_units():
     forbidden = {"pydantic_ai.models.anthropic", "pydantic_ai.models.openai", "pydantic_ai.providers"}
-    others = [f for f in _source_files() if _unit(f) != "fireside.llm"]
+    others = [f for f in _source_files() if _unit(f) not in MODEL_PROVIDER_UNITS]
     bad = [f"{_rel(f)}: {module}" for f, module in _imports(others) if _matches(module, forbidden)]
     assert not bad, "\n".join(bad)
+
+
+def test_provider_sdk_clients_confined_to_llmkit():
+    others = [f for f in _source_files() if _unit(f) != "fireside_llmkit"]
+    bad = [f"{_rel(f)}: {module}" for f, module in _imports(others) if _matches(module, PROVIDER_SDKS)]
+    assert not bad, "Provider SDK clients are built only in fireside_llmkit:\n" + "\n".join(bad)
 
 
 def test_agents_harness_imports_confined_to_default_impl():
@@ -372,6 +392,22 @@ def test_files_library_depends_only_on_kernel_and_pillow():
         if head not in allowed and head not in sys.stdlib_module_names:
             bad.append(f"{_rel(f)}: {module}")
     heading = "fireside_files builds only on the standard library, fireside_kernel and Pillow:\n"
+    assert not bad, heading + "\n".join(bad)
+
+
+def test_llmkit_imports_only_its_declared_dependencies():
+    assert _files("fireside_llmkit"), "No fireside_llmkit sources found"
+    bad = []
+    if (declared := _declared_dependencies("fireside_llmkit")) != set(LLMKIT_DEPENDENCIES):
+        bad.append(
+            f"fireside_llmkit: pyproject.toml declares {sorted(declared)}, expected {sorted(LLMKIT_DEPENDENCIES)}"
+        )
+    allowed = {"fireside_llmkit"}.union(*LLMKIT_DEPENDENCIES.values())
+    for f, module in _imports(_files("fireside_llmkit")):
+        head = module.split(".")[0]
+        if head not in allowed and head not in sys.stdlib_module_names:
+            bad.append(f"{_rel(f)}: {module}")
+    heading = "fireside_llmkit builds only on the standard library and the dependencies it declares:\n"
     assert not bad, heading + "\n".join(bad)
 
 
