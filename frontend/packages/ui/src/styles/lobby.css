@@ -761,6 +761,7 @@
 .fs-panel-section--scroll {
   height: 100%;
   min-height: 0;
+  gap: var(--space-1);
   grid-template-rows: auto minmax(0, 1fr);
 }
 .fs-panel-section--scroll > .fs-panel-section__body {
