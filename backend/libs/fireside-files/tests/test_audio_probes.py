@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from fireside.store.files.probes import SimpleAudioProbe
+from fireside_files.probes import SimpleAudioProbe
 
 
 def frame(header: str = "fff384c4", size: int = 192) -> bytes:

@@ -8,6 +8,7 @@ members = [
     "fireside-calc",
     "fireside-dice",
     "fireside-docs",
+    "fireside-files",
     "fireside-ioc",
     "fireside-kernel",
     "fireside-websearch",
@@ -297,13 +298,13 @@ dependencies = [
     { name = "fireside-calc" },
     { name = "fireside-dice" },
     { name = "fireside-docs" },
+    { name = "fireside-files" },
     { name = "fireside-ioc" },
     { name = "fireside-kernel" },
     { name = "fireside-websearch" },
     { name = "greenlet" },
     { name = "httpx" },
     { name = "markdown-it-py" },
-    { name = "pillow" },
     { name = "pydantic" },
     { name = "pydantic-ai-harness" },
     { name = "pydantic-ai-slim", extra = ["anthropic", "openai"] },
@@ -335,13 +336,13 @@ requires-dist = [
     { name = "fireside-calc", editable = "libs/fireside-calc" },
     { name = "fireside-dice", editable = "libs/fireside-dice" },
     { name = "fireside-docs", editable = "libs/fireside-docs" },
+    { name = "fireside-files", editable = "libs/fireside-files" },
     { name = "fireside-ioc", editable = "libs/fireside-ioc" },
     { name = "fireside-kernel", editable = "libs/fireside-kernel" },
     { name = "fireside-websearch", editable = "libs/fireside-websearch" },
     { name = "greenlet", specifier = ">=3.2.4" },
     { name = "httpx", specifier = ">=0.27.0" },
     { name = "markdown-it-py", specifier = ">=3.0.0" },
-    { name = "pillow", specifier = ">=11.0.0" },
     { name = "pydantic", specifier = ">=2.9.0" },
     { name = "pydantic-ai-harness", specifier = "==0.71.0" },
     { name = "pydantic-ai-slim", extras = ["anthropic", "openai"], specifier = ">=2.71.0" },
@@ -401,6 +402,21 @@ requires-dist = [
     { name = "loro", specifier = ">=1.18.0,<2" },
     { name = "markdown-it-py", specifier = ">=3.0.0" },
     { name = "pydantic", specifier = ">=2.9.0" },
+]
+
+[[package]]
+name = "fireside-files"
+version = "0.2.0"
+source = { editable = "libs/fireside-files" }
+dependencies = [
+    { name = "fireside-kernel" },
+    { name = "pillow" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fireside-kernel", editable = "libs/fireside-kernel" },
+    { name = "pillow", specifier = ">=11.0.0" },
 ]
 
 [[package]]

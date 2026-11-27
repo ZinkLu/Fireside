@@ -7,6 +7,7 @@ dependencies = [
     "fireside-calc",
     "fireside-dice",
     "fireside-docs",
+    "fireside-files",
     "fireside-ioc",
     "fireside-kernel",
     "fireside-websearch",
@@ -17,7 +18,6 @@ dependencies = [
     "greenlet>=3.2.4",
     "httpx>=0.27.0",
     "markdown-it-py>=3.0.0",
-    "pillow>=11.0.0",
     "pydantic>=2.9.0",
     "pydantic-ai-harness==0.71.0",
     "pydantic-ai-slim[anthropic,openai]>=2.71.0",
@@ -35,6 +35,7 @@ fireside = "fireside.cli.main:app"
 fireside-calc = { workspace = true }
 fireside-dice = { workspace = true }
 fireside-docs = { workspace = true }
+fireside-files = { workspace = true }
 fireside-ioc = { workspace = true }
 fireside-kernel = { workspace = true }
 fireside-websearch = { workspace = true }

@@ -8,6 +8,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+from fireside_files.blobs import LocalFsBlobStore
+from fireside_files.probes import PillowImageProbe, SimpleAudioProbe
 from fireside_ioc import ApplicationContainer
 from fireside_kernel.clock import Clock, SystemClock
 from fireside_kernel.errors import ValidationError
@@ -18,8 +20,6 @@ from fireside.bootstrap.config import FiresideConfig
 from fireside.llm.gateway import Gateway, build_gateway
 from fireside.llm.secrets import SecretsStore
 from fireside.store.database import Database
-from fireside.store.files.blobs import LocalFsBlobStore
-from fireside.store.files.probes import PillowImageProbe, SimpleAudioProbe
 from fireside.store.orm.session import close_current_session
 from fireside.store.orm.transaction import transaction_scope
 from fireside.store.process_lock import DatabaseProcessLock
