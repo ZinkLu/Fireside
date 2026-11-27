@@ -11,14 +11,14 @@ from typing import Any
 
 from PIL import Image
 
+from fireside_files.blobs import LocalFsBlobStore
+from fireside_files.probes import PillowImageProbe, SimpleAudioProbe
 from fireside_ioc import BaseService
 from fireside_kernel.blobs import BlobStore
 from fireside.media.service.assets import MediaAssetService
 from fireside.media.config import MediaConfig
 from fireside.media.service.gc import MediaGcService
 from fireside.media.probes import AudioProbe, ImageProbe
-from fireside.store.files.blobs import LocalFsBlobStore
-from fireside.store.files.probes import PillowImageProbe, SimpleAudioProbe
 from fireside.store.orm.transaction import transaction_scope
 from tests.support.env import make_env, seed
 from fireside.world.service.entities import EntityService

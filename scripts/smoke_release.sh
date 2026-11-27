@@ -153,4 +153,28 @@ for route in "/play" "/play/$game_id" "/modules" "/settings"; do
   fi
 done
 
+echo "Upload an image, read its preview and check media integrity"
+"$py" -I -c 'import sys; from PIL import Image; Image.new("RGB", (600, 300), (180, 60, 40)).save(sys.argv[1], "PNG")' \
+  "$work/upload.png"
+status="$(curl -sS -o "$work/media.json" -w '%{http_code}' -F "file=@$work/upload.png;type=image/png" "$base/api/v1/media")"
+if [[ "$status" != "201" ]]; then
+  echo "Media upload failed (HTTP $status)" >&2
+  cat "$work/media.json" >&2 || true
+  exit 1
+fi
+media_id="$("$py" -c '
+import json, sys
+media = json.load(open(sys.argv[1]))
+assert (media["mime"], media["width"], media["height"]) == ("image/png", 600, 300), media
+print(media["id"])
+' "$work/media.json")"
+curl -fsS -o "$work/thumb" "$base/api/v1/media/$media_id/content?variant=thumb"
+"$py" -I -c 'import sys; from PIL import Image; im = Image.open(sys.argv[1]); assert (im.format, im.size) == ("WEBP", (256, 128))' \
+  "$work/thumb"
+(cd "$work" && "$work/venv/bin/fireside" --home "$work/home" --json media check) | "$py" -c '
+import json, sys
+checks = {check["name"]: check["status"] for check in json.load(sys.stdin)}
+assert checks == {"blobs_missing": "ok", "blobs_orphans": "ok", "blobs_integrity": "ok"}, checks
+'
+
 echo "Installed release passed all smoke checks"

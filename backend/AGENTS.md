@@ -7,7 +7,7 @@ Read the [root AGENTS.md](../AGENTS.md) first. This file describes how `backend/
 | Path | Contents |
 |---|---|
 | `src/fireside/<module>/` | A business module: rules, codecs, configuration, errors, seam protocols, offline responders, prompt resources, and its services in `service/` |
-| `src/fireside/store/` | Persistence: ORM entities, `Sql*Repository` classes, Alembic migrations (`schema/versions/`), blob files, backups and the process lock |
+| `src/fireside/store/` | Persistence: ORM entities, `Sql*Repository` classes, Alembic migrations (`schema/versions/`), workspace backups and the process lock |
 | `src/fireside/bootstrap/` | The composition root: configuration (`config.py`), repository and service bindings (`bindings.py`), the application container (`container.py`), infrastructure adapters such as the authoring web search adapter (`web_search.py`) and the workspace health checks (`doctor.py`) |
 | `src/fireside/server/` | FastAPI and WebSocket hosting: routers, HTTP DTOs, the realtime protocol, guards and the server runtime (`container.py`) |
 | `src/fireside/cli/` | The `fireside` command line |
@@ -15,6 +15,7 @@ Read the [root AGENTS.md](../AGENTS.md) first. This file describes how `backend/
 | `libs/fireside-ioc/` | Dependency injection (`BaseService`, the application container) |
 | `libs/fireside-kernel/` | Business-free mechanisms: errors, prefixed IDs, domain events, clock, configuration, request context, transaction and blob protocols, paging, and front-matter, money, network, redaction and text helpers |
 | `libs/fireside-docs/` | The document engine: Loro collaboration, the ProseMirror AST and the wiki link grammar |
+| `libs/fireside-files/` | Local files: the content-addressed blob store (`LocalFsBlobStore`), the Pillow image probe (`PillowImageProbe`) and the audio probe (`SimpleAudioProbe`) |
 | `libs/fireside-websearch/` | Web search API clients for Brave Search and Wikipedia: bounded JSON requests, `SearchError` failures and plain-text results with safe links |
 | `libs/fireside-dice/` | Dice notation: formulas with keep-highest and keep-lowest pools and constants, target checks, and the `Dice` random source with its `SystemDice` default |
 | `libs/fireside-calc/` | The calculation sandbox: deterministic, resource-bounded Python over read-only JSON inputs, run in Monty |
@@ -39,7 +40,7 @@ The import units are the package root `fireside`, each `fireside.<module>`, `fir
 9. `fireside.llm`
 10. `fireside.store`
 11. `fireside_models`
-12. `fireside_docs`, `fireside_websearch`
+12. `fireside_docs`, `fireside_files`, `fireside_websearch`
 13. `fireside_kernel`
 14. `fireside_ioc`, `fireside_dice`, `fireside_calc`
 
@@ -91,10 +92,13 @@ Libraries under `libs/` carry no Fireside business:
 
 - They never import `fireside` or `fireside_models`.
 - They define no business ID types and no business events.
-- Loro stays inside `fireside_docs`, and Monty (`pydantic_monty`) inside `fireside_calc`.
+- Loro stays inside `fireside_docs`, Monty (`pydantic_monty`) inside `fireside_calc`, and Pillow inside `fireside_files`.
+- `fireside_files` imports only the standard library and the two dependencies its `pyproject.toml` declares, `fireside_kernel` and Pillow.
 - `fireside_websearch` imports only the standard library and the third-party packages it declares, and declares no Fireside distribution, so it installs and runs on its own. The authoring search semantics (provider choice, credentials, availability, query rules, citations and error codes) stay in the adapter `fireside.bootstrap.web_search`.
 - The libraries in the lowest layer are standalone: each imports only the standard library and the third-party packages its `pyproject.toml` declares (`STANDALONE_LIBRARIES` in the gate), so its wheel installs and works on its own.
 - A standalone library raises its own exceptions. The business module that uses it turns them into Fireside errors and records, as `fireside.play.dice` turns `DiceError` into `ValidationError` and a `RollOutcome`, and `fireside.play.calculator` turns `CalculationError` into a `CalcResult` with the table's wording.
+
+`fireside_files` holds the file mechanisms behind media: the blob directory layout (`sha256/<aa>/<bb>/<digest>`, `derived/<digest>/<variant>` and `tmp/`), content addressing, and image and audio probing. The layout is persisted workspace data: never change it. The library is not standalone: like `fireside_docs`, it builds on `fireside_kernel`. It implements `BlobStore` from `fireside_kernel.blobs` and raises the kernel errors that the API reports unchanged, such as `E_MEDIA_CONTENT_MISSING` and `E_MEDIA_UNSUPPORTED`. It also implements the `ImageProbe` and `AudioProbe` seams in `fireside.media.probes`; business modules use those protocols, and the composition root binds the implementations. Media asset records, the upload policy, references, garbage collection and integrity checks stay in `fireside.media`, and the workspace backup in `store` keeps its own archive checks.
 
 ## Tests
 

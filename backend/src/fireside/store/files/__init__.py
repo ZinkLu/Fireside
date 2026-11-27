@@ -1,1 +1,0 @@
-"""Local media storage adapters."""

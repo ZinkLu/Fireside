@@ -1,0 +1,16 @@
+[project]
+name = "fireside-files"
+version = "0.2.0"
+description = "Content-addressed local file storage and image and audio inspection"
+requires-python = ">=3.12"
+dependencies = [
+    "fireside-kernel",
+    "pillow>=11.0.0",
+]
+
+[tool.uv.sources]
+fireside-kernel = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.8.17,<0.13.0"]
+build-backend = "uv_build"

@@ -26,7 +26,7 @@ LAYERS = [
     {"fireside.llm"},
     {"fireside.store"},
     {"fireside_models"},
-    {"fireside_docs", "fireside_websearch"},
+    {"fireside_docs", "fireside_files", "fireside_websearch"},
     {"fireside_kernel"},
     # Standalone libraries: they import no other unit (see STANDALONE_LIBRARIES).
     {"fireside_ioc", "fireside_dice", "fireside_calc"},
@@ -53,9 +53,10 @@ IO_FORBIDDEN = {
     "openai",
     "fastapi",
     "PIL",
+    "fireside_files",
     "fireside.server",
 }
-#: Business modules use the store only through its repositories; sessions, engines and files stay behind them.
+#: Business modules use the store only through its repositories; sessions and engines stay behind them.
 STORE_PUBLIC = {"fireside.store.repos", "fireside.store.repositories"}
 #: The only import between the peer hosts: `serve`, `demo` and `openapi export` launch the HTTP server.
 HOST_LAUNCH = {"fireside.cli": {"fireside.server.app"}}
@@ -84,6 +85,10 @@ STANDALONE_LIBRARIES = {
     "fireside_dice": set(),
     "fireside_calc": {"pydantic", "pydantic_monty"},
 }
+#: The file library's dependencies, as _declared_dependencies names them, and the import name of each: the kernel's
+#: errors and blob contract, and Pillow. No ORM, shared models, services or business modules, so files stay apart from
+#: the media asset workflow.
+FILES_DEPENDENCIES = {"fireside_kernel": "fireside_kernel", "pillow": "PIL"}
 
 
 def _rel(path: Path) -> str:
@@ -202,6 +207,12 @@ def test_monty_confined_to_calc():
     others = [f for f in _source_files() if _unit(f) != "fireside_calc"]
     bad = [f"{_rel(f)}: {module}" for f, module in _imports(others) if _matches(module, {"pydantic_monty"})]
     assert not bad, "\n".join(bad)
+
+
+def test_pillow_confined_to_files():
+    others = [f for f in _source_files() if _unit(f) != "fireside_files"]
+    bad = [f"{_rel(f)}: {module}" for f, module in _imports(others) if _matches(module, {"PIL"})]
+    assert not bad, "Image decoding stays inside fireside_files:\n" + "\n".join(bad)
 
 
 def test_only_gateways_talk_to_providers():
@@ -347,6 +358,20 @@ def test_standalone_libraries_import_only_their_declared_dependencies():
             if head != unit and head not in allowed and head not in sys.stdlib_module_names:
                 bad.append(f"{_rel(f)}: {module}")
     heading = "Standalone libraries import only the standard library and the dependencies they declare:\n"
+    assert not bad, heading + "\n".join(bad)
+
+
+def test_files_library_depends_only_on_kernel_and_pillow():
+    assert _files("fireside_files"), "No fireside_files sources found"
+    bad = []
+    if (declared := _declared_dependencies("fireside_files")) != set(FILES_DEPENDENCIES):
+        bad.append(f"fireside_files: pyproject.toml declares {sorted(declared)}, expected {sorted(FILES_DEPENDENCIES)}")
+    allowed = {"fireside_files", *FILES_DEPENDENCIES.values()}
+    for f, module in _imports(_files("fireside_files")):
+        head = module.split(".")[0]
+        if head not in allowed and head not in sys.stdlib_module_names:
+            bad.append(f"{_rel(f)}: {module}")
+    heading = "fireside_files builds only on the standard library, fireside_kernel and Pillow:\n"
     assert not bad, heading + "\n".join(bad)
 
 
