@@ -69,7 +69,7 @@ class TurnTools:
                 interrupted
                 or not fresh.is_ai
                 or fresh.model_id != self.seat.model_id
-                or fresh.scene_group != self.seat.scene_group
+                or fresh.on_scene != self.seat.on_scene
                 or game.pace == "paused"
             ):
                 raise DomainError(ErrorCode.E_INTERRUPTED, "The controller, model or pace changed during this turn.")
@@ -134,13 +134,13 @@ class TurnTools:
         )
 
     async def inspect_seat(self, deps: TurnDeps, seat: str) -> str:
-        """Inspect a seat's current group, notebook, character document and live attributes."""
+        """Inspect whether a seat is on scene, and its notebook, character document and live attributes."""
         s = await self.resolve_seat(seat)
         state = await self.tables.game_state.for_game(self.game.id)
         return json.dumps(
             {
                 "name": s.name,
-                "group": s.scene_group,
+                "on_scene": s.on_scene,
                 "controller": s.occupant.kind,
                 "document": s.body_markdown,
                 "note": s.note,
@@ -224,7 +224,6 @@ class TurnTools:
                 "recipients": [s.name for s in seats if s.id in recipients],
                 "next_narration": {
                     "channel": "scene",
-                    "group": self.visibility.group,
                     "audience": [s.name for s in seats if self.visibility.visible_to(s.id)],
                 },
                 "reminder": (
@@ -272,28 +271,22 @@ class TurnTools:
         return "Published."
 
     async def update_scene(
-        self,
-        deps: TurnDeps,
-        group: str,
-        title: str | None = None,
-        time: str | None = None,
-        members: list[str] | None = None,
+        self, deps: TurnDeps, title: str | None = None, time: str | None = None, members: list[str] | None = None
     ) -> str:
-        """Select the narration group. Its public title must describe only what members can perceive.
-        Optional members replace its membership. Supply an established time.
+        """Update the shared scene. Its public title must describe only what the characters on scene can perceive.
+        Optional members replace the seated characters on scene. Supply an established time.
         """
         async with self.write():
             ids = [(await self.resolve_seat(s)).id for s in members] if members is not None else None
             game = await self.tables.set_scene(
                 self.game.id,
-                group=group,
                 title=title,
                 time=time,
                 members=ids,
-                client_key=self.key("update_scene", [group, title, time, ids]),
+                client_key=self.key("update_scene", [title, time, ids]),
             )
             self.visibility = await self.tables.scene_visibility(game)
-        return "Scene selected."
+        return "Scene updated."
 
     async def call_on(self, deps: TurnDeps, seats: list[str]) -> str:
         """Invite the named seats to respond in order before the next GM ruling."""
@@ -309,7 +302,7 @@ class TurnTools:
         if self.responders or game.status != "active" or game.pending_roll or game.pending_speakers:
             return None
         seats = await self.tables.seats.for_game(self.game.id)
-        if any(s.role != "gm" and s.scene_group == game.scene_group for s in seats):
+        if any(s.role != "gm" and s.on_scene for s in seats):
             return (
                 "Call call_on with exactly the seats whose decisions are due, in the established order. "
                 "For an individual turn, select only that seat. Then deliver your narration. "

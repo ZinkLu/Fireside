@@ -124,7 +124,7 @@ function SceneInfo({ ctx }: { ctx: TableCtx }) {
         <h2 className="fs-scene__title">{preventOrphanMiddleDot(game.scene_title)}</h2>
         {game.scene_time ? <p className="fs-scene__meta">{game.scene_time}</p> : null}
       </div>
-      <PanelSection title="在场" meta={presentSeatCount(game.seats, game.scene_group)}>
+      <PanelSection title="在场" meta={presentSeatCount(game.seats)}>
         <CastList game={game} thinking={ctx.thinking} />
       </PanelSection>
     </div>

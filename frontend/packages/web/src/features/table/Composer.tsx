@@ -64,9 +64,8 @@ export function PlayerComposer({ game }: { game: GameDetail }) {
 export function GmComposer({ game }: { game: GameDetail }) {
   const [text, setText] = useState("");
   const clientKey = useClientKey();
-  const [group, setGroup] = useState(game.scene_group ?? "main");
 
-  const narrate = useGameAction<undefined>(game.id, "narration", () => ({ group, text: text.trim(), client_key: clientKey.current() }), {
+  const narrate = useGameAction<undefined>(game.id, "narration", () => ({ text: text.trim(), client_key: clientKey.current() }), {
     onDone: () => { setText(""); clientKey.next(); },
   });
 
@@ -75,7 +74,6 @@ export function GmComposer({ game }: { game: GameDetail }) {
   return <form className="fs-composer fs-composer--gm" aria-label="GM 发言" onSubmit={(event) => { event.preventDefault(); send(); }}>
     {narrate.error ? <Banner tone="danger">{errorText(narrate.error)}</Banner> : null}
     <div className="fs-composer__box">
-      <TextInput aria-label="目标分队" value={group} onChange={setGroup} />
       <TextArea className="fs-composer__speech" aria-label="GM 说" rows={2} value={text} onChange={setText} onKeyDown={sendOnEnter(send)} maxLength={2000} placeholder="描述发生了什么，或回应玩家的行动…" />
       <div className="fs-composer__row fs-composer__row--end">
         <Button className="fs-composer__send" variant={!game.busy && !game.pending_roll ? "primary" : undefined} icon type="submit" aria-label="发送" title="发送（Enter）" disabled={!text.trim()} loading={narrate.isPending}><Icon name="send" size={16} /></Button>

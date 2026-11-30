@@ -16,7 +16,7 @@ for (const viewport of viewports) {
 
     const roll = async (index: number) => {
       const response = await request.post(`${API}/games/${gameId}/gm-rolls`, { data: {
-        group: "main", actor: "守灯人", formula: "1d20", reason: `三宽度检定 ${String(index)}`, target: 13, secret: false, client_key: `layout-${String(viewport.width)}-${String(index)}`,
+        actor: "守灯人", formula: "1d20", reason: `三宽度检定 ${String(index)}`, target: 13, secret: false, client_key: `layout-${String(viewport.width)}-${String(index)}`,
       } });
 
       expect(response.ok()).toBe(true);

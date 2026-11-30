@@ -16,7 +16,7 @@ Fireside is a tabletop role-playing game (TRPG) table that runs on your own mach
 
 You open the lobby, pick a sample module or one of your own, and choose AI GM or human GM. You invite friends to their seats and let AI fill the rest. The GM sets the scene, calls on players, asks for rolls and reveals clues; each seat sees only what its character knows, keeps a free notebook, and can send private messages to the GM. Out-of-character chat lives in its own panel, so the table can talk even while the game is paused.
 
-Hand your seat to an AI mid-game, or take one back from it — the new controller inherits the seat's full context. Split the party into teams, pause and resume, and when the story ends, export the replay from the public view, a single seat's view, or the host's view.
+Hand your seat to an AI mid-game, or take one back from it — the new controller inherits the seat's full context. Pause and resume, and when the story ends, export the replay from the public view, a single seat's view, or the host's view.
 
 ## Run it locally
 

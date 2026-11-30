@@ -11,8 +11,7 @@ interface GameEvents {
 }
 
 interface GameSeats {
-  scene_group: string | null;
-  seats: { id: string; name: string; role: "gm" | "player" | "npc"; scene_group: string | null }[];
+  seats: { id: string; name: string; role: "gm" | "player" | "npc"; on_scene: boolean }[];
 }
 
 const story = (page: Page) => page.getByRole("region", { name: "这一局的记录" });
@@ -217,7 +216,7 @@ test("Page back from the latest story records to older events", async ({ page, r
   await expect(page.getByRole("button", { name: "查看更早的记录" })).toHaveCount(0);
 });
 
-test("Split parties see their own scene, secret rolls and out-of-character discussion @consumer", async ({ page: friend, browser, request }) => {
+test("Scene presence, secret rolls and out-of-character discussion keep their audiences @consumer", async ({ page: friend, browser, request }) => {
   const version = await sampleVersion(request);
   const host = await browser.newPage(DESKTOP);
 
@@ -237,13 +236,16 @@ test("Split parties see their own scene, secret rolls and out-of-character discu
     await friend.getByRole("button", { name: "加入对局" }).click();
     await friend.waitForURL(/\/play\/gam_/);
     const game: GameSeats = await (await request.get(`${API}/games/${id}`)).json();
-    const group = "lighthouse";
-    await action("scene", {group, title:"灯塔", members:[game.seats.find(s => s.name === "白小楼")!.id]});
-    await action("narration", {group:"main", text:"庭院的雪封住了窗台。"});
-    await action("narration", {group, text:"塔顶出现一盏红灯。"});
+    const friendSeat = game.seats.find(s => s.name === "白小楼")!.id;
+    const others = game.seats.filter(s => s.role === "player" && s.id !== friendSeat).map(s => s.id);
+    await action("scene", {title:"庭院", members:others});
+    await action("narration", {text:"庭院的雪封住了窗台。"});
+    await action("scene", {title:"灯塔", members:[...others, friendSeat]});
+    await action("narration", {text:"塔顶出现一盏红灯。"});
     await expect(story(friend).getByText("塔顶出现一盏红灯。")).toBeVisible();
+    await expect(story(host).getByText("庭院的雪封住了窗台。")).toBeVisible();
     await expect(story(friend).getByText("庭院的雪封住了窗台。")).toHaveCount(0);
-    await action("gm-rolls", {group, actor:"守灯人", formula:"1d6", target:4, reason:"暗中察看门闩", secret:true});
+    await action("gm-rolls", {actor:"守灯人", formula:"1d6", target:4, reason:"暗中察看门闩", secret:true});
     await expect(story(host).getByText("暗中察看门闩")).toBeVisible();
     await expect(story(friend).getByText("GM 在帷幕后掷了骰。")).toBeVisible();
     await expect(story(friend).getByText("暗中察看门闩")).toHaveCount(0);
@@ -277,10 +279,10 @@ test("Players and an observing owner count only present scene members @consumer"
     await expect(player.getByRole("textbox", { name: "白小楼说" })).toBeVisible();
 
     const game: GameSeats = await (await request.get(`${API}/games/${gameId}`)).json();
-    const present = game.seats.filter(seat => seat.role === "gm" || seat.scene_group === game.scene_group).length;
+    const present = game.seats.filter(seat => seat.role === "gm" || seat.on_scene).length;
     expect(game.seats).toHaveLength(8);
     expect(present).toBe(4);
-    expect(game.seats.filter(seat => seat.role === "npc" && seat.scene_group === null)).toHaveLength(4);
+    expect(game.seats.filter(seat => seat.role === "npc" && !seat.on_scene)).toHaveLength(4);
 
     const hostCast = presentSection(host);
     await expect(hostCast.locator(".fs-panel-section__meta")).toHaveText("4");

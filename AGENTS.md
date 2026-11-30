@@ -90,7 +90,7 @@ Event permissions, in-game state, version immutability, gateway accounting, idem
 - Documents are unique by name within a container. Body text is exchanged as Loro updates over WebSocket; assistant applies, Markdown import and rename-relinking go through the same body service. Links are `[[Name]]` or `[[Name|display text]]`.
 - Module references record the source version and document ID; rewrites live inside the module and can be compared with and restored to the original.
 - An exported module ZIP carries the module Markdown, references, rewrites, avatars and the pinned rule and world material, and can be imported into an empty workspace.
-- Every event carries a sequence number and an audience. Scene events are scoped to the team members present when they happened; private messages are visible only to the recipient seat and the GM.
+- Every event carries a sequence number and an audience. A game has one shared scene: scene events reach the GM and the seats on scene when they happened, and a seat brought on scene later does not see earlier ones. Private messages are visible only to the recipient seat and the GM.
 - A seat has exactly one controller at a time.
 - The model gateway records requests, input, output, cache-read tokens and estimated cost; cache accounting treats cache-read input over total input.
 

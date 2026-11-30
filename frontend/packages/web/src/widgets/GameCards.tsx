@@ -66,7 +66,7 @@ export function GameDeleteDialog({ game, onClose }: { game: GameSummary; onClose
 function GamePreview({ summary }: { summary: GameSummary }) {
   const detail = useGame(summary.id);
   const game = detail.data;
-  const cast = game?.seats.filter(seat => seat.scene_group && seat.role !== "gm") ?? [];
+  const cast = game?.seats.filter(seat => seat.on_scene && seat.role !== "gm") ?? [];
   const { theme } = useModuleTheme([summary.id, summary.module_id]);
 
   return (

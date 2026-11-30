@@ -7608,17 +7608,6 @@
             ],
             "title": "Kind"
           },
-          "group": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Group"
-          },
           "seat_ids": {
             "items": {
               "type": "string"
@@ -7683,17 +7672,6 @@
               "paused"
             ],
             "title": "Pace"
-          },
-          "scene_group": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Scene Group"
           },
           "scene_title": {
             "type": "string",
@@ -7816,7 +7794,6 @@
           "rules_name",
           "status",
           "pace",
-          "scene_group",
           "scene_title",
           "scene_time",
           "pending_roll",
@@ -8242,17 +8219,6 @@
             "type": "string",
             "title": "Reason",
             "default": ""
-          },
-          "group": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Group"
           },
           "client_key": {
             "anyOf": [
@@ -9614,17 +9580,6 @@
             "maxLength": 2000,
             "minLength": 1,
             "title": "Text"
-          },
-          "group": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Group"
           },
           "client_key": {
             "anyOf": [
@@ -11258,13 +11213,6 @@
       },
       "SceneIn": {
         "properties": {
-          "group": {
-            "type": "string",
-            "maxLength": 80,
-            "minLength": 1,
-            "title": "Group",
-            "default": "main"
-          },
           "title": {
             "anyOf": [
               {
@@ -11299,7 +11247,8 @@
                 "type": "null"
               }
             ],
-            "title": "Members"
+            "title": "Members",
+            "description": "Every character seat on scene after the change."
           },
           "client_key": {
             "anyOf": [
@@ -11522,16 +11471,9 @@
             "type": "boolean",
             "title": "Waiting For Player"
           },
-          "scene_group": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Scene Group"
+          "on_scene": {
+            "type": "boolean",
+            "title": "On Scene"
           },
           "model_id": {
             "anyOf": [
@@ -11554,7 +11496,7 @@
           "occupant_kind",
           "occupant_name",
           "waiting_for_player",
-          "scene_group",
+          "on_scene",
           "model_id"
         ],
         "title": "SeatPublic",

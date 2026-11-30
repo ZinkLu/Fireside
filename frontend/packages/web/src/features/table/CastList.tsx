@@ -47,14 +47,14 @@ function OccupantTag({ seat, mine }: { seat: SeatPublic; mine: boolean }) {
 
 /** Show the visible cast and whose turn it is directly on the sidebar surface. */
 export function CastList({ game, thinking }: { game: GameDetail; thinking: string | null }) {
-  const seats = game.seats.filter((seat) => seat.scene_group !== null || seat.role === "gm" || game.gm);
+  const seats = game.seats.filter((seat) => seat.on_scene || seat.role === "gm" || game.gm);
 
   return (
     <ul className="fs-cast" aria-label="在场人物">
       {seats.map((seat) => {
         const mine = seat.id === game.my_seat_id;
         const turn = game.status === "active" && game.pending_speakers.includes(seat.id);
-        const away = !seat.scene_group && seat.role !== "gm";
+        const away = !seat.on_scene && seat.role !== "gm";
         const state = turn ? (mine ? "轮到你" : "轮到发言") : seat.id === thinking ? null : away ? "不在场" : "";
 
         return (

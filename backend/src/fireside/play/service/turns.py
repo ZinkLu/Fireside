@@ -33,7 +33,6 @@ def event_message(event: GameEvent, names: dict[SeatId, str]) -> dict[str, objec
         "seq": event.seq,
         "kind": event.kind,
         "visibility": event.visibility.kind,
-        "group": event.visibility.group,
         "author": names.get(event.author_seat_id, "Table") if event.author_seat_id else "Table",
         "recipients": [names[i] for i in event.visibility.seat_ids if i in names]
         if event.visibility.kind == "seats"
@@ -121,7 +120,7 @@ class TurnService(BaseService):
         cursor = session.last_synced_seq if session else 0
         content = (await self.game_service.version(game)).content
         index = document_index(content) if gm else {}
-        visibility = await self.table_service.scene_visibility(game, game.scene_group if gm else seat.scene_group)
+        visibility = await self.table_service.scene_visibility(game)
         tools = TurnTools(
             game,
             seat,
@@ -138,18 +137,16 @@ class TurnService(BaseService):
         game = await self.game_service.game(game_id)
         fresh = await self.table_service.game_events.visible(game_id, seat.id, after_seq=cursor)
         horizon = fresh[-1].seq if fresh else cursor
-        group = game.scene_group if gm else seat.scene_group
         current = [
-            {"name": s.name, "role": s.role, "controller": s.occupant.kind, "group": s.scene_group}
+            {"name": s.name, "role": s.role, "controller": s.occupant.kind, "on_scene": s.on_scene}
             for s in seats
-            if gm or s.role == "gm" or s.scene_group == group
+            if gm or s.role == "gm" or s.id == seat.id or (seat.on_scene and s.on_scene)
         ]
         prompt = json.dumps(
             {
                 "beat": "Open the adventure."
                 if gm and not session and not any(e.kind == "narration" for e in fresh)
                 else "Continue play.",
-                "group": group,
                 "seats": current,
                 **({"pending_speakers": [names[i] for i in game.pending_speakers]} if gm else {}),
                 "events": [event_message(e, names) for e in fresh if e.kind != "ooc"],
@@ -219,9 +216,7 @@ class TurnService(BaseService):
         game = await self.game_service.game(game_id)
         if game.status == "active":
             if tools.seat.role == "gm":
-                await self.table_service.narrate(
-                    game_id, output, group=tools.visibility.group, client_key=tools.key("narration", None)
-                )
+                await self.table_service.narrate(game_id, output, client_key=tools.key("narration", None))
                 if tools.responders:
                     await self.table_service.call_on(game_id, tools.responders)
             elif not tools.contributed:

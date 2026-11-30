@@ -12,7 +12,6 @@ function ToolDialog({ game, tool, close }: { game: GameDetail; tool: Tool; close
   const [key] = useState(() => crypto.randomUUID());
   const [actor, setActor] = useState("");
   const [text, setText] = useState("");
-  const [group, setGroup] = useState(game.scene_group ?? "main");
   const [reason, setReason] = useState("");
   const [action, setAction] = useState("");
   const [target, setTarget] = useState("");
@@ -24,7 +23,7 @@ function ToolDialog({ game, tool, close }: { game: GameDetail; tool: Tool; close
 
     if (tool === "calculate") return { code: text, reason, client_key: key };
 
-    return { actor, formula: text, reason, group, secret, target: target.trim() ? Number(target) : null, comparator, client_key: key };
+    return { actor, formula: text, reason, secret, target: target.trim() ? Number(target) : null, comparator, client_key: key };
   }, { onDone: close });
 
   return (
@@ -39,7 +38,6 @@ function ToolDialog({ game, tool, close }: { game: GameDetail; tool: Tool; close
       }
     >
       {tool !== "calculate" && <Field label="署名"><TextInput value={actor} onChange={setActor} /></Field>}
-      {tool === "gm-rolls" && <Field label="目标分队"><TextInput value={group} onChange={setGroup} /></Field>}
       <Field label={tool === "calculate" ? "算式" : tool === "gm-rolls" ? "骰式" : "台词"}><TextArea rows={3} value={text} onChange={setText} /></Field>
       {tool === "npc-lines" ? (
         <Field label="动作"><TextInput value={action} onChange={setAction} /></Field>

@@ -119,7 +119,7 @@ function GmSeatRow({ game, seat, onOpen }: { game: GameDetail; seat: SeatDetail;
   const live = game.status === "active" && game.me?.role === "gm";
   const pub = game.seats.find((item) => item.id === seat.seat_id);
   const call = useGameAction<undefined>(game.id, "call", () => ({ seat_ids: [seat.seat_id] }));
-  const away = !pub?.scene_group;
+  const away = !pub?.on_scene;
   const color = seatColorOf(game.seats, seat.seat_id);
 
   return (
@@ -152,16 +152,14 @@ function GmSeatRow({ game, seat, onOpen }: { game: GameDetail; seat: SeatDetail;
 }
 
 function SceneForm({ game }: { game: GameDetail }) {
-  const [group, setGroup] = useState(game.scene_group ?? "main");
   const [members, setMembers] = useState<string[] | null>(null);
   const [title, setTitle] = useState("");
   const [time, setTime] = useState("");
-  const save = useGameAction<undefined>(game.id, "scene", () => ({ group: group.trim(), title: title.trim() || undefined, time: time.trim() || undefined, members: members ?? undefined }));
-  const selected = members ?? game.seats.filter((seat) => seat.role !== "gm" && seat.scene_group === group).map((seat) => seat.id);
+  const save = useGameAction<undefined>(game.id, "scene", () => ({ title: title.trim() || undefined, time: time.trim() || undefined, members: members ?? undefined }));
+  const selected = members ?? game.seats.filter((seat) => seat.role !== "gm" && seat.on_scene).map((seat) => seat.id);
 
   return (
     <div className="gm-scene-form">
-      <Field label="分队"><TextInput value={group} onChange={(value) => { setGroup(value); setMembers(null); }} /></Field>
       <div className="gm-scene-members">
         {game.seats.filter((seat) => seat.role !== "gm").map((seat) => (
           <Checkbox
@@ -175,7 +173,7 @@ function SceneForm({ game }: { game: GameDetail }) {
       <Field label="场景名"><TextInput value={title} onChange={setTitle} maxLength={120} placeholder={game.scene_title} /></Field>
       <Field label="时间"><TextInput value={time} onChange={setTime} maxLength={120} placeholder={game.scene_time || undefined} /></Field>
       <ActionRow align="end">
-        <Button size="sm" variant="primary" disabled={!group.trim()} loading={save.isPending} onClick={() => { save.mutate(undefined); }}>更新场景</Button>
+        <Button size="sm" variant="primary" loading={save.isPending} onClick={() => { save.mutate(undefined); }}>更新场景</Button>
       </ActionRow>
       {save.error ? <Banner tone="danger">{errorText(save.error)}</Banner> : null}
     </div>
@@ -229,7 +227,7 @@ export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly Sea
       {live ? <GmTools game={game} /> : null}
 
       {live ? (
-        <PanelSection title="场景与分队">
+        <PanelSection title="场景与在场人物">
           <Collapsible summary={`切换场景 · ${game.scene_title}`}>
             <SceneForm key={`${game.scene_title}:${game.scene_time}`} game={game} />
           </Collapsible>

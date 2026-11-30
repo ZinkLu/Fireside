@@ -37,7 +37,7 @@ export function CurrentGame({ summary, module, menu }: { summary: GameSummary; m
   const latest = events.data?.filter((e) => ["speech", "action", "narration"].includes(e.kind)).at(-1);
   const who = latest ? (latest.kind === "narration" ? "GM" : speakerOf(game?.seats ?? [], latest)) : undefined;
   const href = `/play/${encodeURIComponent(summary.id)}`;
-  const cast = game?.seats.filter((s) => s.scene_group && s.role !== "gm") ?? [];
+  const cast = game?.seats.filter((s) => s.on_scene && s.role !== "gm") ?? [];
   const goal = nonEmpty(game?.me?.goal);
   const tasks = goal ? [] : noteTasks(game?.gm?.notes ?? "");
   const roll = game?.pending_roll;
