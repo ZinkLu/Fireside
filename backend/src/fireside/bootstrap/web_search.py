@@ -13,7 +13,7 @@ from fireside_websearch import BraveSearch, SearchError, SearchHit, Transport, W
 
 from fireside.authoring.config import WebSearchConfig
 from fireside.llm.secrets import SecretsStore
-from fireside_models.authoring import Citation, SearchCapabilities
+from fireside.models.authoring import Citation, SearchCapabilities
 
 logger = logging.getLogger(__name__)
 USER_AGENT = "Fireside/0.2 (world-authoring; user-requested-search)"

@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING
 
 from fireside_kernel.errors import DomainError
 
+from fireside.models.ids import GameId, SeatId
+from fireside.models.play import EventVisibility
 from fireside.play.service.games import GameService
 from fireside.play.service.table import TableService
 from fireside.play.service.turns import TurnService
@@ -16,8 +18,6 @@ from fireside.server.broadcaster import Broadcaster, Visibility
 from fireside.server.frame_mapping import envelope, game_topic
 from fireside.store.orm.session import close_current_session
 from fireside.store.orm.transaction import transaction_scope
-from fireside_models.ids import GameId, SeatId
-from fireside_models.play import EventVisibility
 
 if TYPE_CHECKING:
     from fireside.bootstrap.container import Container

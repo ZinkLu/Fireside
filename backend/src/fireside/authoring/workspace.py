@@ -13,9 +13,9 @@ from typing import Literal
 from fireside_kernel.errors import ValidationError
 from fireside_kernel.text import normalize_name
 
-from fireside_models.authoring import Citation, Proposal, Snapshot
-from fireside_models.ids import AuthoringProposalId
-from fireside_models.world import Entity, TreeNode, document_paths
+from fireside.models.authoring import Citation, Proposal, Snapshot
+from fireside.models.ids import AuthoringProposalId
+from fireside.models.world import Entity, TreeNode, document_paths
 
 UNFILED = "__unfiled__"
 EXCERPT_CHARS = 200

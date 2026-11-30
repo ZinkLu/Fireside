@@ -27,9 +27,9 @@ from fireside_ioc import BaseService
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed
 from fireside_kernel.events import EventCollector
 
+from fireside.models.events import BodyChanged
+from fireside.models.ids import EntityId
 from fireside.store.repos.docs import DocumentBodyRepository
-from fireside_models.events import BodyChanged
-from fireside_models.ids import EntityId
 
 COMPACT_THRESHOLD = 64
 

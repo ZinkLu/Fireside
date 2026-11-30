@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fireside_kernel.front_matter import split_front_matter
 from fireside.rule.service.rules import parse_rule_folder
-from fireside_models.rule import resolve_rule_schema
+from fireside.models.rule import resolve_rule_schema
 from fireside.world.markdown.entry import file_text
 from fireside.world.markdown.world import parse_world_folder
 

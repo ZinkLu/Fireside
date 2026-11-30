@@ -10,11 +10,11 @@ import pytest
 from agent_fixtures import InstructionOut
 from fireside.agents.config import AgentsConfig
 from fireside.agents.loop import LoopRequest, LoopTool
-from fireside_models.agents import HarnessSettings
+from fireside.models.agents import HarnessSettings
 from fireside.agents.tool_host import ToolHost
 from fireside.agents.tools import ENOUGH, TOOL_NAME_RULE, TurnDeps, define_tool
 from fireside_kernel.errors import DomainError, ErrorCode, ProviderError, ValidationError
-from fireside_models.llm import CallContext
+from fireside.models.llm import CallContext
 
 
 def _deps(*, max_tool_calls: int = 4, tool_timeout_s: float = 5.0, cancel_check=None) -> TurnDeps:

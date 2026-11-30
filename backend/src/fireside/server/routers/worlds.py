@@ -10,6 +10,9 @@ from fastapi import APIRouter, Depends, Response, WebSocket, WebSocketDisconnect
 from fireside_kernel.errors import DomainError, NotFound, ValidationError
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+from fireside.models.ids import EntityId, WorldId
+from fireside.models.rule import RuleDocumentSchema
+from fireside.models.world import DocumentDirectoryEntry, DocumentSearchHit, EntityIn, TreeNode, World, WorldStats
 from fireside.server.container import ServerContainer
 from fireside.server.deps import authenticate, entity_service, get_container, owner_only, read, world_service, write
 from fireside.server.dto import EntityOut, extended
@@ -17,9 +20,6 @@ from fireside.server.guards import host_allowed, origin_allowed
 from fireside.server.realtime_protocol import RealtimeAuth
 from fireside.store.orm.session import close_current_session
 from fireside.world.prose import own_knowledge
-from fireside_models.ids import EntityId, WorldId
-from fireside_models.rule import RuleDocumentSchema
-from fireside_models.world import DocumentDirectoryEntry, DocumentSearchHit, EntityIn, TreeNode, World, WorldStats
 
 if TYPE_CHECKING:
     from fireside.world.service.entities import EntityService
@@ -281,8 +281,8 @@ async def _authenticate_document_socket(ws: WebSocket, c: ServerContainer) -> bo
 
 @body_router.websocket("/entities/{entity_id}/body")
 async def document_socket(ws: WebSocket, entity_id: EntityId) -> None:
+    from fireside.models.events import BodyChanged
     from fireside.world.service.bodies import WorldBodyService
-    from fireside_models.events import BodyChanged
 
     c: ServerContainer = ws.app.state.container
     if not await _authenticate_document_socket(ws, c):

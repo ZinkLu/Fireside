@@ -16,16 +16,16 @@ from fireside_kernel.front_matter import split_front_matter
 from pydantic import TypeAdapter
 from pydantic import ValidationError as InputError
 
+from fireside.models.ids import RuleSnapshotId, WorldId, new_entity_id, stable_id
+from fireside.models.limits import RULE_PACKAGE_BYTES
+from fireside.models.rule import DocumentTypeSchema, Rule, RuleDocument, RuleSnapshot, check_rule_id, rule_fingerprint
+from fireside.models.world import Entity, TreeNode, document_paths
 from fireside.store.repos.rules import RuleRepository
 from fireside.store.repos.world import EntityRepository
 from fireside.world.copy import copy_world_content, remap_file_tree
 from fireside.world.markdown.entry import EntryFile, parse_entry_file
 from fireside.world.markdown.module import add_folder
 from fireside.world.markdown.world import folder_documents
-from fireside_models.ids import RuleSnapshotId, WorldId, new_entity_id, stable_id
-from fireside_models.limits import RULE_PACKAGE_BYTES
-from fireside_models.rule import DocumentTypeSchema, Rule, RuleDocument, RuleSnapshot, check_rule_id, rule_fingerprint
-from fireside_models.world import Entity, TreeNode, document_paths
 
 if TYPE_CHECKING:
     from fireside.world.service.worlds import WorldService

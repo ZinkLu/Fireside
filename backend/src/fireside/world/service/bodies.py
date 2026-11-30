@@ -8,12 +8,12 @@ from fireside_docs.document import DocumentNode, LinkCatalog, bind_document_link
 from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound
 
+from fireside.models.ids import EntityId, WorldId
+from fireside.models.world import Entity, document_paths
 from fireside.store.repos.rules import RuleRepository
 from fireside.store.repos.world import EntityRepository, WorldRepository
 from fireside.world.service.document_bodies import BodyEdit, DocumentBodyService
 from fireside.world.service.references import WorldReferenceService, build_link_catalog
-from fireside_models.ids import EntityId, WorldId
-from fireside_models.world import Entity, document_paths
 
 
 class WorldBodyService(BaseService):

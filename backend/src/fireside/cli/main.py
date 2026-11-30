@@ -15,17 +15,17 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 import typer
 
-from fireside_models.ids import ModuleVersionId
+from fireside.models.ids import ModuleVersionId
 
 if TYPE_CHECKING:
     from fireside.bootstrap.config import FiresideConfig
     from fireside.bootstrap.container import Container
     from fireside.bootstrap.doctor import DoctorCheck
+    from fireside.models.media import GcReport, IntegrityCheck
+    from fireside.models.module import ModuleVersion
+    from fireside.models.samples import SampleInstall
     from fireside.store.database import Database, MigrationReport
     from fireside.store.workspace_backup import WorkspaceBackup
-    from fireside_models.media import GcReport, IntegrityCheck
-    from fireside_models.module import ModuleVersion
-    from fireside_models.samples import SampleInstall
 
 logger = logging.getLogger(__name__)
 
@@ -192,8 +192,8 @@ def demo(
     no_open: bool = typer.Option(False, "--no-open"),
 ) -> None:
     """Install a bundled adventure and open its lobby."""
+    from fireside.models.llm import CallContext, Purpose
     from fireside.samples.service.installs import SampleService
-    from fireside_models.llm import CallContext, Purpose
 
     use_test = False
     try:
@@ -421,9 +421,9 @@ def game_export(
 
     from fireside_kernel.errors import ValidationError
 
+    from fireside.models.ids import GameId, SeatId
+    from fireside.models.play import ReplayView
     from fireside.play.service.replays import ReplayService
-    from fireside_models.ids import GameId, SeatId
-    from fireside_models.play import ReplayView
 
     async def body() -> dict[str, Any]:
         if view not in ("owner", "public", "seat"):

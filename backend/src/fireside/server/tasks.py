@@ -11,7 +11,7 @@ from typing import Literal
 
 from fireside_kernel.errors import DomainError, ErrorCode
 
-from fireside_models.ids import TaskId, new_task_id
+from fireside.models.ids import TaskId, new_task_id
 
 logger = logging.getLogger(__name__)
 

@@ -7,7 +7,7 @@ import json
 import httpx
 import pytest
 from fireside_kernel.errors import DomainError, ErrorCode
-from fireside_models.llm import CallContext, Message, Purpose
+from fireside.models.llm import CallContext, Message, Purpose
 from fireside.llm.secrets import InMemorySecretsStore
 from fireside.llm.config import LlmConfig
 from fireside.llm.config import CompatibleEndpoint, ModelDefaults, ProvidersConfig, RetryConfig

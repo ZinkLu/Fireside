@@ -2,7 +2,7 @@
 
 from typing import Protocol
 
-from fireside_models.authoring import (
+from fireside.models.authoring import (
     Citation,
     SearchCapabilities,
 )

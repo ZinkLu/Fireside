@@ -10,16 +10,16 @@ from fireside_kernel.errors import NotFound
 from pydantic import BaseModel, Field, JsonValue
 
 from fireside.agents.tools import TurnDeps, define_tool
+from fireside.models.ids import EntityId
+from fireside.models.limits import RULE_PACKAGE_BYTES
+from fireside.models.llm import CallContext, Purpose
+from fireside.models.play import CalcResult
+from fireside.models.rule import DocumentTypeSchema, Rule
+from fireside.models.world import Entity
 from fireside.play.calculator import run_calculation
 from fireside.rule.service.rules import RuleService, parse_rule_zip
 from fireside.server.container import ServerContainer
 from fireside.server.deps import get_container, owner_only, write
-from fireside_models.ids import EntityId
-from fireside_models.limits import RULE_PACKAGE_BYTES
-from fireside_models.llm import CallContext, Purpose
-from fireside_models.play import CalcResult
-from fireside_models.rule import DocumentTypeSchema, Rule
-from fireside_models.world import Entity
 
 router = APIRouter(tags=["rules"], dependencies=[Depends(owner_only)])
 

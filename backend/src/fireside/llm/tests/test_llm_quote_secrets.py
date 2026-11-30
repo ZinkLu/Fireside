@@ -6,9 +6,9 @@ import logging
 import stat
 from datetime import timedelta
 
-from fireside_models.ids import new_usage_id
+from fireside.models.ids import new_usage_id
 from fireside_kernel.redaction import Redactor
-from fireside_models.llm import CallContext, Purpose, QuoteItem, QuotePlan, UsageRecord
+from fireside.models.llm import CallContext, Purpose, QuoteItem, QuotePlan, UsageRecord
 from fireside.llm.config import LlmConfig
 from fireside.llm.secrets import SecretsStore, mask
 from fireside.llm.config import CompatibleEndpoint, ModelDefaults, ModelOverride, ProvidersConfig

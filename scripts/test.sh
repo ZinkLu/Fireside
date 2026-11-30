@@ -48,7 +48,7 @@ RULES='
 ^backend/(pyproject\.toml|uv\.lock)$;all;all
 ^backend/(src/fireside/(server|cli|bootstrap|samples/service)|libs/fireside-(kernel|ioc))/;all;
 ^backend/src/fireside/[^/]+$;all;
-^backend/src/fireside_models/;all;
+^backend/src/fireside/models/;all;
 ^backend/tests/(conftest\.py|support/);all;
 ^backend/src/fireside/(play|access)/;tests/test_game_routes.py tests/test_realtime.py tests/test_access_routes.py tests/test_server_guards.py;e2e/play.spec.ts e2e/experience.spec.ts e2e/ui-batch2.spec.ts
 ^backend/(src/fireside/(authoring|agents|llm)|libs/fireside-llmkit)/;tests/test_authoring.py tests/test_authoring_defaults.py tests/test_authoring_merge.py tests/test_authoring_replies.py tests/test_authoring_search.py tests/test_model_catalog_api.py tests/test_settings.py;e2e/assistant.spec.ts

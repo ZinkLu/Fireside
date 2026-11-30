@@ -11,8 +11,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from fireside_models.base import FrozenModel
-from fireside_models.ids import EntityId, WorldId
+from fireside.models.base import FrozenModel
+from fireside.models.ids import EntityId, WorldId
 
 OriginKind = Literal["blank", "sample", "imported", "forked"]
 WorldKind = Literal["world", "module", "rule"]

@@ -8,10 +8,10 @@ from datetime import datetime
 
 from sqlalchemy import ColumnElement, and_, delete, select, true
 
+from fireside.models.agents import AgentTrace
+from fireside.models.ids import AgentTraceId, GameId, SeatId
 from fireside.store.entities.agents import AgentTraceEntity
 from fireside.store.orm.repository import BaseEntityRepository
-from fireside_models.agents import AgentTrace
-from fireside_models.ids import AgentTraceId, GameId, SeatId
 
 logger = logging.getLogger(__name__)
 

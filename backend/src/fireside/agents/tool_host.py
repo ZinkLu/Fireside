@@ -16,7 +16,7 @@ from pydantic import ValidationError as PydanticValidationError
 
 from fireside.agents.loop import LoopRequest, LoopTool
 from fireside.agents.tools import ENOUGH, TurnDeps
-from fireside_models.agents import ToolCallRecord
+from fireside.models.agents import ToolCallRecord
 
 logger = logging.getLogger(__name__)
 

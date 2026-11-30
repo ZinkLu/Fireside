@@ -3,10 +3,10 @@ from datetime import datetime
 from sqlalchemy import ForeignKey, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from fireside.models.ids import RuleSnapshotId, WorldId
+from fireside.models.rule import DocumentTypeSchema, Rule, RuleSnapshot
 from fireside.store.orm.base import Base
 from fireside.store.orm.types import JsonOf
-from fireside_models.ids import RuleSnapshotId, WorldId
-from fireside_models.rule import DocumentTypeSchema, Rule, RuleSnapshot
 
 
 class RuleSnapshotEntity(Base):

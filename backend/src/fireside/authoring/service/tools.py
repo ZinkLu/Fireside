@@ -28,8 +28,8 @@ from fireside.authoring.workspace import (
     limited_items,
     outline,
 )
-from fireside_models.authoring import Citation, Operation
-from fireside_models.world import Entity
+from fireside.models.authoring import Citation, Operation
+from fireside.models.world import Entity
 
 Row = dict[str, Any]
 CONTINUED = " ↩ continues"

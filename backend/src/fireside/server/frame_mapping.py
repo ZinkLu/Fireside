@@ -9,11 +9,11 @@ from typing import Any
 
 from fireside_kernel.events import DomainEvent
 
+from fireside.models import events as ev
+from fireside.models.ids import GameId, WorldId
 from fireside.server.broadcaster import EVERYONE, OWNER_ONLY, SIGNAL, Broadcaster, FrameSpec, Topic, Visibility
 from fireside.server.dto import j
 from fireside.store.repositories import Repositories
-from fireside_models import events as ev
-from fireside_models.ids import GameId, WorldId
 
 logger = logging.getLogger(__name__)
 

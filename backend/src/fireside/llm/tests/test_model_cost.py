@@ -1,7 +1,7 @@
 """Cached input is billed at the cache-read rate."""
 
-from fireside_models.llm import ModelInfo, ModelSpec
-from fireside_models.llm import Tier
+from fireside.models.llm import ModelInfo, ModelSpec
+from fireside.models.llm import Tier
 
 
 def _spec(*, cache_read: int | None = None, with_info: bool = True) -> ModelSpec:

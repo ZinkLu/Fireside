@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from fireside_models.agents import AgentTemplate, AgentTrace
+from fireside.models.agents import AgentTemplate, AgentTrace
 
 
 class TemplateSource(Protocol):

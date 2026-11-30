@@ -5,9 +5,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from fireside_models.base import FrozenModel
-from fireside_models.ids import EntityId, ModuleId, ModuleVersionId, RuleSnapshotId, WorldId
-from fireside_models.world import Entity, TreeNode, World, WorldSource
+from fireside.models.base import FrozenModel
+from fireside.models.ids import EntityId, ModuleId, ModuleVersionId, RuleSnapshotId, WorldId
+from fireside.models.world import Entity, TreeNode, World, WorldSource
 
 CastRole = Literal["player", "npc"]
 

@@ -9,7 +9,7 @@ from fireside_kernel.front_matter import normalize_newlines, split_front_matter
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from pydantic import ValidationError as InputError
 
-from fireside_models.world import DocumentSource, Entity
+from fireside.models.world import DocumentSource, Entity
 
 MAX_FILES = 500
 MAX_FILE_CHARS = 500_000

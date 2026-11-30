@@ -8,12 +8,8 @@ from collections.abc import Sequence
 from sqlalchemy import insert, select, text, update
 from sqlalchemy.dialects.sqlite import insert as upsert
 
-from fireside.store.entities.rules import RuleEntity, RuleSnapshotEntity
-from fireside.store.entities.world import EntityEntity, WorldEntity
-from fireside.store.orm.repository import BaseRepository
-from fireside.store.orm.session import get_clock
-from fireside_models.ids import RuleSnapshotId, WorldId, stable_id
-from fireside_models.rule import (
+from fireside.models.ids import RuleSnapshotId, WorldId, stable_id
+from fireside.models.rule import (
     Rule,
     RuleDocument,
     RuleDocumentSchema,
@@ -22,7 +18,11 @@ from fireside_models.rule import (
     resolve_rule_schema,
     rule_fingerprint,
 )
-from fireside_models.world import document_paths
+from fireside.models.world import document_paths
+from fireside.store.entities.rules import RuleEntity, RuleSnapshotEntity
+from fireside.store.entities.world import EntityEntity, WorldEntity
+from fireside.store.orm.repository import BaseRepository
+from fireside.store.orm.session import get_clock
 
 
 class RuleRepository(BaseRepository):

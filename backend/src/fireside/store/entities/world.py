@@ -5,10 +5,10 @@ from pydantic import JsonValue
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from fireside.models.ids import EntityId, WorldId
+from fireside.models.world import DocumentSource, Entity, Origin, OriginKind, TreeNode, World, WorldEdition, WorldKind
 from fireside.store.orm.base import Base
 from fireside.store.orm.types import JsonOf
-from fireside_models.ids import EntityId, WorldId
-from fireside_models.world import DocumentSource, Entity, Origin, OriginKind, TreeNode, World, WorldEdition, WorldKind
 
 
 class WorldEntity(Base):

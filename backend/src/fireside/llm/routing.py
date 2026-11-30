@@ -10,7 +10,7 @@ from fireside_kernel.errors import ErrorCode, ProviderError
 from fireside.llm.config import TEST_MODEL_ID, LlmConfig, ModelDefaults
 from fireside.llm.models.catalog import ModelCatalog
 from fireside.llm.purposes import as_purpose, slot_for
-from fireside_models.llm import CallContext, ModelSlot, ModelSpec, Purpose, Tier
+from fireside.models.llm import CallContext, ModelSlot, ModelSpec, Purpose, Tier
 
 logger = logging.getLogger(__name__)
 

@@ -1,7 +1,7 @@
 """Source-grounded instructions for the workspace authoring assistant."""
 
 from fireside.agents.loop import ToolNames
-from fireside_models.authoring import AuthoringMode
+from fireside.models.authoring import AuthoringMode
 
 FRAMEWORK_PROMPT = "Preserve the existing setting and propose an overview and one to three supporting documents."
 ENTRY_PROMPT = "Develop a complete document consistent with the existing setting."

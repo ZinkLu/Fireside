@@ -13,8 +13,8 @@ from fireside_kernel.text import normalize_name
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from fireside.authoring.workspace import ReadLedger, clip, compact
-from fireside_models.rule import DocumentTypeSchema
-from fireside_models.world import Entity
+from fireside.models.rule import DocumentTypeSchema
+from fireside.models.world import Entity
 
 _LINE_PREFIX_RE = re.compile(r"(?m)^\s*\d+\t")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")

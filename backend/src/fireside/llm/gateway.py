@@ -42,8 +42,8 @@ from fireside.llm.secrets import SecretsStore
 from fireside.llm.settings import ProviderSettingsService
 from fireside.llm.streaming import forward_output
 from fireside.llm.testing import TestProviderControl
+from fireside.models.llm import CallContext, Message, ModelSpec, Purpose, Quote, QuotePlan, Usage, UsageRecord
 from fireside.store.repositories import Repositories
-from fireside_models.llm import CallContext, Message, ModelSpec, Purpose, Quote, QuotePlan, Usage, UsageRecord
 
 logger = logging.getLogger(__name__)
 

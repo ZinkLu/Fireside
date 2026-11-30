@@ -5,7 +5,7 @@ from typing import Any
 
 from fireside_calc import CalculationError, ReadOnlyInputError, evaluate
 
-from fireside_models.play import CalcResult
+from fireside.models.play import CalcResult
 
 #: Game state changes are returned as edits, which the table applies after the calculation.
 _READ_ONLY = (

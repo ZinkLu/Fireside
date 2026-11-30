@@ -11,7 +11,7 @@ from fireside_dice import SystemDice
 from fireside_kernel.errors import ValidationError
 
 from fireside.play.dice import parse_formula, roll_check
-from fireside_models.play import RollOutcome
+from fireside.models.play import RollOutcome
 
 FORMULA = "Supply a dice formula such as 2d6+3 or 2d20kh1."
 JOIN = "Join dice terms with + or -."

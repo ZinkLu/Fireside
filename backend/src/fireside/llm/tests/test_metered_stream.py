@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 from fireside_kernel.errors import ErrorCode, ProviderError
-from fireside_models.llm import CallContext
+from fireside.models.llm import CallContext
 from fireside.llm.config import LlmConfig
 from pydantic_ai.messages import UserPromptPart, ModelRequest
 from pydantic_ai.models import ModelRequestParameters

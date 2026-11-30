@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from fireside_kernel.errors import DomainError, ErrorCode
 
-from fireside_models.media import AUDIO_ROLES, IMAGE_ROLES, MEDIA_ROLES, MediaKind, MediaRole
+from fireside.models.media import AUDIO_ROLES, IMAGE_ROLES, MEDIA_ROLES, MediaKind, MediaRole
 
 logger = logging.getLogger(__name__)
 

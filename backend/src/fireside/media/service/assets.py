@@ -18,11 +18,9 @@ from fireside_kernel.paging import Page
 from fireside.media.config import MediaConfig
 from fireside.media.policy import IMAGE_MIMES, MediaPolicy, check_role_for_kind, default_role, kind_of_mime
 from fireside.media.probes import AudioProbe, ImageProbe
-from fireside.store.repos.media import MediaAssetRepository
-from fireside.store.repos.world import WorldRepository
-from fireside_models.events import MediaAssetArchived, MediaAssetCreated, MediaAssetUpdated
-from fireside_models.ids import MediaAssetId, WorldId, new_media_asset_id
-from fireside_models.media import (
+from fireside.models.events import MediaAssetArchived, MediaAssetCreated, MediaAssetUpdated
+from fireside.models.ids import MediaAssetId, WorldId, new_media_asset_id
+from fireside.models.media import (
     MUTABLE_FIELDS,
     ContentHandle,
     MediaAsset,
@@ -31,6 +29,8 @@ from fireside_models.media import (
     References,
     UploadResult,
 )
+from fireside.store.repos.media import MediaAssetRepository
+from fireside.store.repos.world import WorldRepository
 
 logger = logging.getLogger(__name__)
 

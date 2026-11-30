@@ -14,11 +14,11 @@ from fireside_kernel.text import normalize_name
 from pydantic import TypeAdapter
 from pydantic import ValidationError as InputError
 
+from fireside.models.ids import EntityId, RuleSnapshotId, WorldId, stable_id
+from fireside.models.module import ModuleCast, ModuleContent
+from fireside.models.rule import RuleDocumentSchema, check_rule_id
+from fireside.models.world import Entity, TreeNode, WorldSource, document_paths
 from fireside.world.markdown.entry import entry_front_matter, file_text, parse_entry_file
-from fireside_models.ids import EntityId, RuleSnapshotId, WorldId, stable_id
-from fireside_models.module import ModuleCast, ModuleContent
-from fireside_models.rule import RuleDocumentSchema, check_rule_id
-from fireside_models.world import Entity, TreeNode, WorldSource, document_paths
 
 MAX_MODULE_FILES = 500
 MODULE_FILE = "module.md"

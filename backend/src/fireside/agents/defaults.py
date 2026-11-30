@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fireside_models.agents import AgentRole, AgentTemplate
+from fireside.models.agents import AgentRole, AgentTemplate
 
 
 def default_template(role: AgentRole) -> AgentTemplate:

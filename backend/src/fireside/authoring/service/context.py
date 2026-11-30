@@ -22,7 +22,7 @@ from fireside.authoring.workspace import (
     outline,
     selection,
 )
-from fireside_models.authoring import (
+from fireside.models.authoring import (
     EXCERPT_TRUNCATED,
     AuthoringMessage,
     AuthoringMode,
@@ -32,8 +32,8 @@ from fireside_models.authoring import (
     Proposal,
     Snapshot,
 )
-from fireside_models.llm import Message
-from fireside_models.rule import RuleDocumentSchema
+from fireside.models.llm import Message
+from fireside.models.rule import RuleDocumentSchema
 
 
 @dataclass(frozen=True)

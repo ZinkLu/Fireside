@@ -12,7 +12,7 @@ from fireside.agents.tools import ENOUGH, ToolOutputBudget, TurnDeps
 from fireside.authoring.service.context import progressive_context
 from fireside.authoring.service.tools import CONTINUED, AuthoringTools
 from fireside.authoring.workspace import ReadLedger, ReadRange, WorkspaceView
-from fireside_models.authoring import (
+from fireside.models.authoring import (
     AuthoringMessage,
     AuthoringTarget,
     BeforeState,
@@ -21,9 +21,9 @@ from fireside_models.authoring import (
     Proposal,
     Snapshot,
 )
-from fireside_models.llm import CallContext
-from fireside_models.rule import RuleDocumentSchema
-from fireside_models.world import Entity, TreeNode, World
+from fireside.models.llm import CallContext
+from fireside.models.rule import RuleDocumentSchema
+from fireside.models.world import Entity, TreeNode, World
 
 NOW = datetime.now(UTC)
 WORLD = World(id="wld_port", name="Harbor", description="Ships in the fog.", updated_at=NOW, created_at=NOW)

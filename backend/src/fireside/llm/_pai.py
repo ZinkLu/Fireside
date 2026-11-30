@@ -50,8 +50,8 @@ from fireside.llm._providers.test import TestAdapter
 from fireside.llm.errors import to_domain_error
 from fireside.llm.models.tokens import estimate_messages_tokens, estimate_tokens
 from fireside.llm.testing import TestProviderControl
-from fireside_models.ids import new_usage_id
-from fireside_models.llm import CallContext, Message, ModelSpec, Outcome, Purpose, Usage, UsageRecord
+from fireside.models.ids import new_usage_id
+from fireside.models.llm import CallContext, Message, ModelSpec, Outcome, Purpose, Usage, UsageRecord
 
 if TYPE_CHECKING:
     from fireside.llm.gateway import Gateway

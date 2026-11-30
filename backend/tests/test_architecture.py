@@ -13,7 +13,8 @@ LIBS = BACKEND / "libs"
 ROOT = BACKEND.parent
 
 # Import layers, highest first. A unit imports only units in lower layers; units in one layer do not import each other.
-# Units are the business modules `fireside.<module>`, the shared `fireside_models` and each library under libs/.
+# Units are the packages `fireside.<module>` (the business modules and the shared models `fireside.models`) and each
+# library under libs/.
 LAYERS = [
     {"fireside"},
     # Peer hosts: both reach the application only through the composition root below.
@@ -26,7 +27,7 @@ LAYERS = [
     {"fireside.world", "fireside.agents"},
     {"fireside.llm"},
     {"fireside.store"},
-    {"fireside_models"},
+    {"fireside.models"},
     {"fireside_docs", "fireside_files", "fireside_llmkit", "fireside_websearch"},
     {"fireside_kernel"},
     # Standalone libraries: they import no other unit (see STANDALONE_LIBRARIES).
@@ -41,8 +42,8 @@ DOMAIN = {
     "fireside.media",
     "fireside.access",
     "fireside.agents",
+    "fireside.models",
     "fireside_docs",
-    "fireside_models",
 }
 IO_FORBIDDEN = {
     "sqlite3",
@@ -70,7 +71,7 @@ HTTP_CLIENTS = {*MODEL_PROVIDER_UNITS, "fireside_websearch"}
 #: The standalone web search client library, reusable outside Fireside.
 WEB_SEARCH_LIB = LIBS / "fireside-websearch"
 #: Pure derivations that define persisted identifiers, fingerprints and schemas; they ship with the shared models,
-#: as do the typed identifier constructors new_<kind>_id in fireside_models/ids.py.
+#: as do the typed identifier constructors new_<kind>_id in fireside/models/ids.py.
 MODEL_FUNCTIONS = {
     "base_world_schema",
     "check_rule_id",
@@ -107,6 +108,8 @@ PROVIDER_SDKS = {"anthropic", "openai", "httpx2"}
 #: Repository classes are named after what they store. The retired names carried the storage technology as a
 #: prefix, Sql<Name>Repository for each repository and Sql before Repositories for the set that holds them.
 RETIRED_REPOSITORY_NAME = re.compile(r"\bSql\w*Repositor(?:y|ies)\b")
+#: The shared models were once a top-level package beside fireside; they are the subpackage fireside.models now.
+RETIRED_MODELS_PACKAGE = re.compile(r"\bfireside_models\b")
 
 
 def _rel(path: Path) -> str:
@@ -210,7 +213,7 @@ def test_store_imports_no_business_modules():
     bad = [
         f"{_rel(f)}: {module}"
         for f, module in _imports(_files("fireside.store"))
-        if _matches(module, {"fireside"}) and not _matches(module, {"fireside.store"})
+        if _matches(module, {"fireside"}) and not _matches(module, {"fireside.store", "fireside.models"})
     ]
     assert not bad, "The store persists shared models only:\n" + "\n".join(bad)
 
@@ -350,12 +353,11 @@ def test_module_internals_do_not_import_service():
 
 
 def test_models_are_pure_data():
-    allowed = {"pydantic", "pydantic_core", "fireside_kernel", "fireside_docs", "fireside_models"}
+    allowed = {"pydantic", "pydantic_core", "fireside_kernel", "fireside_docs", "fireside.models"}
     bad = []
-    files = _files("fireside_models")
+    files = _files("fireside.models")
     for f, module in _imports(files):
-        head = module.split(".")[0]
-        if head not in allowed and head not in sys.stdlib_module_names:
+        if not _matches(module, allowed) and module.split(".")[0] not in sys.stdlib_module_names:
             bad.append(f"{_rel(f)}: imports {module}")
         if _matches(module, {"dataclasses", "pydantic.dataclasses"}):
             bad.append(f"{_rel(f)}: imports {module}; shared models are Pydantic models")
@@ -370,12 +372,41 @@ def test_models_are_pure_data():
     assert not bad, "\n".join(bad)
 
 
+def test_shared_models_are_nested_in_fireside():
+    """The shared models are the subpackage fireside.models in src/fireside/models/, and the root distribution ships
+    them inside its one package, fireside. No sibling package, alias or shim brings back the retired top-level package,
+    and no code, test, script, configuration or guide still names it."""
+    assert (SRC / "fireside" / "models" / "__init__.py").is_file(), "The shared models live in src/fireside/models/"
+    packages = sorted(p.name for p in SRC.iterdir() if p.is_dir() and any(p.rglob("*.py")))
+    assert packages == ["fireside"], f"src/ holds only the fireside package, found {packages}"
+    build = tomllib.loads((BACKEND / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["uv"]["build-backend"]
+    assert build["module-name"] == "fireside", "The root distribution ships one package, fireside"
+    files = [
+        *SRC.rglob("*.py"),
+        *LIBS.rglob("*.py"),
+        *(BACKEND / "tests").rglob("*.py"),
+        *(BACKEND / "scripts").glob("*"),
+        *(ROOT / "scripts").glob("*"),
+        *BACKEND.glob("*.md"),
+        *ROOT.glob("*.md"),
+        BACKEND / "pyproject.toml",
+        ROOT / ".pre-commit-config.yaml",
+    ]
+    bad = [
+        f"{f.relative_to(ROOT)}:{lineno}"
+        for f in sorted(f for f in files if f.is_file() and "__pycache__" not in f.parts)
+        for lineno, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1)
+        if RETIRED_MODELS_PACKAGE.search(line)
+    ]
+    assert not bad, "The shared models are fireside.models; the retired package name remains in:\n" + "\n".join(bad)
+
+
 def test_libs_are_business_free():
     files = sorted(LIBS.glob("*/src/**/*.py"))
-    bad = [f"{_rel(f)}: {module}" for f, module in _imports(files) if _matches(module, {"fireside", "fireside_models"})]
+    bad = [f"{_rel(f)}: {module}" for f, module in _imports(files) if _matches(module, {"fireside"})]
     for f in files:
         for node in ast.parse(f.read_text(encoding="utf-8")).body:
-            # Business vocabulary lives in fireside_models: resource identifier types and business events.
+            # Business vocabulary lives in fireside.models: resource identifier types and business events.
             if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
                 callee = ast.unparse(node.value.func)
                 names = [t.id for t in node.targets if isinstance(t, ast.Name)]

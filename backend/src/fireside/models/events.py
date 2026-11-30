@@ -6,7 +6,7 @@ from typing import ClassVar
 
 from fireside_kernel.events import DomainEvent
 
-from fireside_models.ids import EntityId, GameEventId, GameId, MediaAssetId, SeatId, WorldId
+from fireside.models.ids import EntityId, GameEventId, GameId, MediaAssetId, SeatId, WorldId
 
 
 class GameEventAppended(DomainEvent):

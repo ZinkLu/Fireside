@@ -15,11 +15,11 @@ from fireside.access.config import PreferencesConfig
 from fireside.access.service.workspace import WorkspaceSettingsService
 from fireside.bootstrap.config import save_provider_settings
 from fireside.llm.config import ModelDefaults
+from fireside.models.ids import GameId, SeatId, WorldId
+from fireside.models.llm import ProviderUpdate, UsageQuery, UsageRecord
 from fireside.server.container import ServerContainer
 from fireside.server.deps import get_container, owner_only, read, write
 from fireside.server.dto import j
-from fireside_models.ids import GameId, SeatId, WorldId
-from fireside_models.llm import ProviderUpdate, UsageQuery, UsageRecord
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["settings"], dependencies=[Depends(owner_only)])

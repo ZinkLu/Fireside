@@ -33,7 +33,7 @@ _LOOP_FIX = {
 async def _agent_loop_checks(c: Container) -> list[DoctorCheck]:
     """Probe the engines configured globally or on active role templates."""
     from fireside.agents.loops import missing_requirement, probe_loop
-    from fireside_models.agents import AGENT_LOOP_KEY, ROLES, AgentLoopSetting, AgentTemplate, template_key
+    from fireside.models.agents import AGENT_LOOP_KEY, ROLES, AgentLoopSetting, AgentTemplate, template_key
 
     try:
         stored = await c.repos.settings.get_model(AGENT_LOOP_KEY, AgentLoopSetting)

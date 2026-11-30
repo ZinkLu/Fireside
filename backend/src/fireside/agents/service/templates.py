@@ -11,8 +11,8 @@ from fireside_kernel.errors import ValidationError
 from pydantic import ValidationError as PydanticValidationError
 
 from fireside.agents.defaults import default_template
+from fireside.models.agents import ROLES, AgentRole, AgentTemplate, HarnessSettings, template_key
 from fireside.store.repos.settings import SettingsRepository
-from fireside_models.agents import ROLES, AgentRole, AgentTemplate, HarnessSettings, template_key
 
 logger = logging.getLogger(__name__)
 

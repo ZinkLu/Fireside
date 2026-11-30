@@ -6,7 +6,7 @@ import pydantic_ai.models.anthropic  # noqa: F401
 import pytest
 from fireside.llm.secrets import InMemorySecretsStore
 from fireside.llm.config import LlmConfig
-from fireside_models.llm import UsageQuery
+from fireside.models.llm import UsageQuery
 from fireside.llm.gateway import build_gateway
 from fireside.llm.counters import llm_call_count
 from fireside.llm.testing import TestProviderControl

@@ -6,8 +6,8 @@ from collections.abc import Sequence
 
 from fireside_kernel.errors import ValidationError
 
-from fireside_models.authoring import MAX_PROPOSAL_OPERATIONS, Operation, Snapshot
-from fireside_models.ids import EntityId
+from fireside.models.authoring import MAX_PROPOSAL_OPERATIONS, Operation, Snapshot
+from fireside.models.ids import EntityId
 
 _FIELDS_BY_ACTION: dict[str, frozenset[str]] = {
     "create_entity": frozenset({"name", "body_markdown", "doc_type", "summary", "attributes", "aliases"}),

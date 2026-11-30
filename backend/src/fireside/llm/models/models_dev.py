@@ -30,7 +30,7 @@ from fireside_llmkit.models_dev import (
 )
 
 from fireside.llm.config import is_local_url
-from fireside_models.llm import ModelInfo, ModelSpec, Tier
+from fireside.models.llm import ModelInfo, ModelSpec, Tier
 
 logger = logging.getLogger(__name__)
 

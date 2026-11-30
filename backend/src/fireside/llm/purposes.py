@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fireside_models.llm import CHEAP_PURPOSES, ModelSlot, Purpose
+from fireside.models.llm import CHEAP_PURPOSES, ModelSlot, Purpose
 
 
 def slot_for(purpose: Purpose) -> ModelSlot:

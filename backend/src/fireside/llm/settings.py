@@ -11,7 +11,7 @@ from fireside_kernel.errors import ValidationError
 
 from fireside.llm.config import CompatibleEndpoint, LlmConfig, ProviderEndpoint
 from fireside.llm.secrets import SecretsStore, mask
-from fireside_models.llm import Availability, ProviderSettingsUpdate, ProvidersView, ProviderUpdate, ProviderView
+from fireside.models.llm import Availability, ProviderSettingsUpdate, ProvidersView, ProviderUpdate, ProviderView
 
 if TYPE_CHECKING:
     from fireside.llm.gateway import AdapterRegistry

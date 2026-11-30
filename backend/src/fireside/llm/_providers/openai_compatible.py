@@ -11,7 +11,7 @@ from fireside_llmkit.errors import ProviderFailure
 from fireside.llm._providers.base import KeyFn
 from fireside.llm._providers.openai import OpenAIAdapter
 from fireside.llm.config import CompatibleEndpoint, ProviderEndpoint
-from fireside_models.llm import ModelSpec, Tier
+from fireside.models.llm import ModelSpec, Tier
 
 logger = logging.getLogger(__name__)
 

@@ -7,13 +7,7 @@ from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
 
-from fireside.module.content import content_fingerprint, module_missing
-from fireside.store.repos.media import MediaAssetRepository
-from fireside.store.repos.modules import ModuleRepository, ModuleVersionRepository
-from fireside.store.repos.rules import RuleRepository
-from fireside.store.repos.world import EntityRepository, WorldRepository
-from fireside.world.copy import copy_world_content, remap_cast, remap_file_tree
-from fireside_models.ids import (
+from fireside.models.ids import (
     EntityId,
     ModuleId,
     ModuleVersionId,
@@ -23,7 +17,7 @@ from fireside_models.ids import (
     new_module_id,
     new_module_version_id,
 )
-from fireside_models.module import (
+from fireside.models.module import (
     Module,
     ModuleCast,
     ModuleContent,
@@ -31,8 +25,14 @@ from fireside_models.module import (
     ModuleVersionSummary,
     ModuleWorkspace,
 )
-from fireside_models.rule import check_rule_id
-from fireside_models.world import Entity, Origin, TreeNode, WorldSource, document_paths
+from fireside.models.rule import check_rule_id
+from fireside.models.world import Entity, Origin, TreeNode, WorldSource, document_paths
+from fireside.module.content import content_fingerprint, module_missing
+from fireside.store.repos.media import MediaAssetRepository
+from fireside.store.repos.modules import ModuleRepository, ModuleVersionRepository
+from fireside.store.repos.rules import RuleRepository
+from fireside.store.repos.world import EntityRepository, WorldRepository
+from fireside.world.copy import copy_world_content, remap_cast, remap_file_tree
 
 if TYPE_CHECKING:
     from fireside.world.service.worlds import WorldService

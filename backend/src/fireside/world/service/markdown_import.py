@@ -17,11 +17,8 @@ from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound, ValidationError
 from fireside_kernel.text import normalize_name
 
-from fireside.store.repos.world import EntityRepository, WorldRepository
-from fireside.world.markdown.entry import MAX_FILES, EntryFile, entry_file_text, parse_entry_file
-from fireside.world.markdown.module import add_folder
-from fireside_models.ids import EntityId, WorldId
-from fireside_models.world import (
+from fireside.models.ids import EntityId, WorldId
+from fireside.models.world import (
     Entity,
     EntryAction,
     EntryPlan,
@@ -31,6 +28,9 @@ from fireside_models.world import (
     TreeNode,
     document_paths,
 )
+from fireside.store.repos.world import EntityRepository, WorldRepository
+from fireside.world.markdown.entry import MAX_FILES, EntryFile, entry_file_text, parse_entry_file
+from fireside.world.markdown.module import add_folder
 
 if TYPE_CHECKING:
     from fireside.world.service.entities import EntityService

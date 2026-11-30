@@ -14,6 +14,24 @@ from fireside_calc import MAX_CODE_CHARS
 from fireside_kernel.errors import ValidationError, VisibilityDenied
 from pydantic import BaseModel, Field, JsonValue
 
+from fireside.models.access import Principal
+from fireside.models.ids import EntityId, GameId, ModuleId, ModuleVersionId, SeatId
+from fireside.models.play import (
+    EventPage,
+    GameEvent,
+    GamePace,
+    GamePage,
+    GameSummary,
+    GameView,
+    KnowledgeBook,
+    KnowledgeEntry,
+    Occupant,
+    RollComparator,
+    Seat,
+    SeatPlan,
+    SeatRole,
+)
+from fireside.models.world import Entity, LibraryEntry, TreeNode, WorldSource
 from fireside.play.service.games import gm_seat
 from fireside.play.service.table import user_key
 from fireside.samples.play import list_play_samples
@@ -34,24 +52,6 @@ from fireside.server.deps import (
 from fireside.server.dto import extended
 from fireside.server.routers.modules import ModuleVersionOut
 from fireside.store.orm.session import close_current_session
-from fireside_models.access import Principal
-from fireside_models.ids import EntityId, GameId, ModuleId, ModuleVersionId, SeatId
-from fireside_models.play import (
-    EventPage,
-    GameEvent,
-    GamePace,
-    GamePage,
-    GameSummary,
-    GameView,
-    KnowledgeBook,
-    KnowledgeEntry,
-    Occupant,
-    RollComparator,
-    Seat,
-    SeatPlan,
-    SeatRole,
-)
-from fireside_models.world import Entity, LibraryEntry, TreeNode, WorldSource
 
 if TYPE_CHECKING:
     from fireside.module.service.modules import ModuleService

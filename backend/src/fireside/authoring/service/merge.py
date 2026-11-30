@@ -16,12 +16,12 @@ from fireside_kernel.errors import ValidationError
 from fireside_kernel.text import normalize_name
 from pydantic import JsonValue
 
+from fireside.models.authoring import BeforeState, Operation, OperationConflict, OperationResolution, Proposal, Snapshot
+from fireside.models.ids import EntityId
+from fireside.models.world import Entity, StoredBody, TreeNode
 from fireside.world.service.entities import entity_fingerprint
 from fireside.world.service.references import build_link_catalog
 from fireside.world.service.worlds import validate_tree
-from fireside_models.authoring import BeforeState, Operation, OperationConflict, OperationResolution, Proposal, Snapshot
-from fireside_models.ids import EntityId
-from fireside_models.world import Entity, StoredBody, TreeNode
 
 BodyLoader = Callable[[EntityId], Awaitable[StoredBody | None]]
 

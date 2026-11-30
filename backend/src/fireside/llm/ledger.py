@@ -7,10 +7,10 @@ import logging
 
 from fireside_kernel.repositories import TransactionScope
 
+from fireside.models.events import UsageRecorded
+from fireside.models.ids import GameId
+from fireside.models.llm import UsageAggregate, UsageQuery, UsageRecord
 from fireside.store.repositories import Repositories
-from fireside_models.events import UsageRecorded
-from fireside_models.ids import GameId
-from fireside_models.llm import UsageAggregate, UsageQuery, UsageRecord
 
 logger = logging.getLogger(__name__)
 

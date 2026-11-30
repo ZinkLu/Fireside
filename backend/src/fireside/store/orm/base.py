@@ -8,8 +8,8 @@ from typing import Any, ClassVar
 from sqlalchemy import MetaData, Text
 from sqlalchemy.orm import DeclarativeBase, MappedAsDataclass
 
+from fireside.models import ids
 from fireside.store.orm.types import UtcDateTime
-from fireside_models import ids
 
 NAMING_CONVENTION = {
     "ix": "ix_%(table_name)s_%(column_0_N_name)s",

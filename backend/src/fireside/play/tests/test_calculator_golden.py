@@ -10,7 +10,7 @@ import ast
 import re
 
 from fireside.play.calculator import run_calculation
-from fireside_models.play import CalcResult
+from fireside.models.play import CalcResult
 
 LENGTH = "Supply a calculation of at most 16384 characters."
 REJECTED = "The calculator accepts deterministic expressions and local variables."

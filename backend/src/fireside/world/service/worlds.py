@@ -11,14 +11,14 @@ from fireside_kernel.clock import Clock
 from fireside_kernel.errors import NotFound, ValidationError
 from fireside_kernel.text import normalize_name
 
+from fireside.models.ids import WorldId, new_world_id
+from fireside.models.rule import check_rule_id
+from fireside.models.world import Entity, Origin, TreeNode, World, WorldEdition, WorldKind, WorldSnapshot, WorldSource
 from fireside.store.repos.media import MediaAssetRepository
 from fireside.store.repos.rules import RuleRepository
 from fireside.store.repos.world import EntityRepository, WorldRepository
 from fireside.world.copy import WorldCopy, copy_world_content, remap_file_tree
 from fireside.world.service.references import build_link_catalog
-from fireside_models.ids import WorldId, new_world_id
-from fireside_models.rule import check_rule_id
-from fireside_models.world import Entity, Origin, TreeNode, World, WorldEdition, WorldKind, WorldSnapshot, WorldSource
 
 if TYPE_CHECKING:
     from fireside.world.service.bodies import WorldBodyService

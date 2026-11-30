@@ -10,6 +10,10 @@ from fastapi import APIRouter, Depends, File, Response, UploadFile
 from fireside_kernel.errors import NotFound, ValidationError
 from pydantic import AwareDatetime, BaseModel, Field
 
+from fireside.models.ids import EntityId, ModuleId, ModuleVersionId, WorldId
+from fireside.models.module import Module, ModuleCast, ModuleVersion, ModuleVersionSummary, ModuleWorkspace
+from fireside.models.rule import RuleDocumentSchema
+from fireside.models.world import LibraryEntry, TreeNode, World
 from fireside.module.service.packages import MAX_PACKAGE_BYTES
 from fireside.server.container import ServerContainer
 from fireside.server.deps import (
@@ -23,10 +27,6 @@ from fireside.server.deps import (
     write,
 )
 from fireside.server.dto import EntityOut
-from fireside_models.ids import EntityId, ModuleId, ModuleVersionId, WorldId
-from fireside_models.module import Module, ModuleCast, ModuleVersion, ModuleVersionSummary, ModuleWorkspace
-from fireside_models.rule import RuleDocumentSchema
-from fireside_models.world import LibraryEntry, TreeNode, World
 
 if TYPE_CHECKING:
     from fireside.module.service.modules import ModuleService

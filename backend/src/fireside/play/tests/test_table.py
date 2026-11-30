@@ -263,7 +263,7 @@ async def test_new_model_resumes_native_seat_history_without_prior_provider_reas
 
 
 async def test_gm_retries_missing_handoff_and_only_selected_initiative_seat_acts(bench):
-    from fireside_models.llm import Purpose
+    from fireside.models.llm import Purpose
     from fireside.llm.testing import TestProviderControl
 
     game = await bench.open()
@@ -336,7 +336,7 @@ edits.append({'key':'sentinel_hp','value':hp})
 
 
 async def test_private_delivery_receipts_identify_both_audiences_without_echoing_content(bench):
-    from fireside_models.llm import Purpose
+    from fireside.models.llm import Purpose
     from fireside.llm.testing import TestProviderControl
     from pydantic_ai.messages import ToolReturnPart
 

@@ -19,7 +19,7 @@ from fireside.agents.tool_host import ToolHost
 from fireside.agents.tools import TurnDeps
 from fireside_kernel.clock import FrozenClock
 from fireside_kernel.errors import DomainError, ErrorCode
-from fireside_models.llm import CallContext, Usage
+from fireside.models.llm import CallContext, Usage
 from pydantic import ValidationError as PydanticValidationError
 
 
@@ -149,7 +149,7 @@ async def test_exhausted_tool_budget_keeps_tool_definitions_stable(limit):
 
 
 async def test_template_model_overrides_only_the_effective_context():
-    from fireside_models.agents import AgentTemplate
+    from fireside.models.agents import AgentTemplate
 
     class _Templates:
         async def get(self, role):
@@ -236,7 +236,7 @@ def test_build_loop_registry():
 
 
 def test_template_loop_selects_harness_and_override_wins():
-    from fireside_models.agents import AgentTemplate
+    from fireside.models.agents import AgentTemplate
 
     host = AgentHost(_Gw())
     assert host.loop_for(AgentTemplate(role="gm", loop="pydantic_ai")).name == "pydantic_ai"
@@ -247,9 +247,9 @@ def test_template_loop_selects_harness_and_override_wins():
 def test_context_model_resolves_through_gateway():
     from types import SimpleNamespace
 
-    from fireside_models.agents import AgentTemplate
+    from fireside.models.agents import AgentTemplate
     from fireside_kernel.errors import ProviderError
-    from fireside_models.llm import ModelSpec, Tier
+    from fireside.models.llm import ModelSpec, Tier
 
     known_spec = ModelSpec(id="openai:gpt-4.1", provider="openai", tier=Tier.strong, context_window=1_000_000)
 

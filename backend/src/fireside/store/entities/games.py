@@ -7,9 +7,7 @@ from pydantic import JsonValue
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from fireside.store.orm.base import Base
-from fireside.store.orm.types import JsonOf
-from fireside_models.ids import (
+from fireside.models.ids import (
     EntityId,
     GameEventId,
     GameId,
@@ -20,7 +18,7 @@ from fireside_models.ids import (
     RuleSnapshotId,
     SeatId,
 )
-from fireside_models.play import (
+from fireside.models.play import (
     EventDetail,
     EventKind,
     EventVisibility,
@@ -39,6 +37,8 @@ from fireside_models.play import (
     SeatRole,
     StateItem,
 )
+from fireside.store.orm.base import Base
+from fireside.store.orm.types import JsonOf
 
 
 class GameEntity(Base):

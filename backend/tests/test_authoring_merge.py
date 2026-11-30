@@ -9,7 +9,7 @@ import pytest
 from fireside.agents.loop import LoopResult
 from fireside.agents.loops.pydantic_ai import PydanticAiLoop
 from fireside.agents.tool_host import ToolHost
-from fireside_models.authoring import AuthoringAnswer
+from fireside.models.authoring import AuthoringAnswer
 from fireside_docs.collaboration import apply_update, export_updates, open_body, project, replace_markdown
 from fireside_docs.fork import import_update_and_project
 from fireside.llm.testing import TestProviderControl
@@ -668,8 +668,8 @@ def test_use_proposal_conflict_resolution_preserves_non_conflicting_concurrent_e
 
     # Static fallback proposal (no body_base/body_update) with use_proposal also preserves non-conflicting paragraphs.
     from fireside.authoring.service.authoring import AuthoringService
-    from fireside_models.authoring import BeforeState, Operation, Proposal
-    from fireside_models.ids import new_authoring_proposal_id
+    from fireside.models.authoring import BeforeState, Operation, Proposal
+    from fireside.models.ids import new_authoring_proposal_id
     from fireside.store.orm.transaction import transaction_scope
 
     edit_body(client, doc["id"], base_md)
@@ -757,8 +757,8 @@ def test_merge_apply_toctou_frontiers_mismatch_returns_conflict_without_interlea
 
 def test_merge_apply_validates_malformed_operations_like_strict_mode(client):
     from fireside.authoring.service.authoring import AuthoringService
-    from fireside_models.authoring import Operation, Proposal
-    from fireside_models.ids import new_authoring_proposal_id
+    from fireside.models.authoring import Operation, Proposal
+    from fireside.models.ids import new_authoring_proposal_id
     from fireside.store.orm.transaction import transaction_scope
 
     client.container.config.authoring.apply_strategy = "merge"
