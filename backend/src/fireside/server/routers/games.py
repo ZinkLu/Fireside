@@ -519,7 +519,6 @@ async def resume(
 # ------------------------------------------------------------------ GM
 class NarrationIn(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
-    group: str | None = None
     client_key: str | None = Field(default=None, max_length=64)
 
 
@@ -533,10 +532,9 @@ class NpcLineIn(BaseModel):
 
 
 class SceneIn(BaseModel):
-    group: str = Field(default="main", min_length=1, max_length=80)
     title: str | None = None
     time: str | None = None
-    members: list[SeatId] | None = None
+    members: list[SeatId] | None = Field(default=None, description="Every character seat on scene after the change.")
     client_key: str | None = Field(default=None, max_length=64)
 
 
@@ -618,9 +616,7 @@ async def narrate(
     table.require_gm()
     gm_id = gm_seat(await c.repos.seats.for_game(game_id)).id
     async with table.write(c, game_id, advance=True):
-        await tables.narrate(
-            game_id, body.text, group=body.group, client_key=user_key(gm_id, body.client_key, "narrate")
-        )
+        await tables.narrate(game_id, body.text, client_key=user_key(gm_id, body.client_key, "narrate"))
     return await _detail(c, games, game_id, table.principal)
 
 
@@ -660,7 +656,6 @@ async def set_scene(
     async with table.write(c, game_id):
         await tables.set_scene(
             game_id,
-            group=body.group,
             title=body.title,
             time=body.time,
             members=body.members,
@@ -1015,7 +1010,6 @@ class GmRollIn(BaseModel):
     target: int | None = None
     secret: bool = False
     reason: str = ""
-    group: str | None = None
     client_key: str | None = None
 
 
@@ -1037,6 +1031,5 @@ async def gm_roll(
             comparator=body.comparator,
             target=body.target,
             secret=body.secret,
-            group=body.group,
             client_key=user_key(table.principal.id, body.client_key, "gm-roll"),
         )

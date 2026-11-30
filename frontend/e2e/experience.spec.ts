@@ -147,9 +147,9 @@ test("Typography assets, two-line scene cues and the single primary action are l
   const versionId = await sampleVersion(request);
   const url = await openGame(page, versionId, { GM: "me" });
   const gameId = url.split("/").at(-1)!;
-  const narrationResponse = await request.post(`${API}/games/${gameId}/narration`, { data: { group: "main", text: "雪落在灯塔外的石阶上。", client_key: "narration-typography" } });
+  const narrationResponse = await request.post(`${API}/games/${gameId}/narration`, { data: { text: "雪落在灯塔外的石阶上。", client_key: "narration-typography" } });
   expect(narrationResponse.ok()).toBe(true);
-  const response = await request.post(`${API}/games/${gameId}/scene`, { data: { group: "main", title: "Act II · 灯塔", time: "子时", client_key: "scene-typography" } });
+  const response = await request.post(`${API}/games/${gameId}/scene`, { data: { title: "Act II · 灯塔", time: "子时", client_key: "scene-typography" } });
   expect(response.ok()).toBe(true);
   const scene = story(page).locator(".fs-scene-cue").filter({ hasText: "Act II" });
   await expect(scene.locator(".fs-scene-cue__meta")).toHaveText("子时");

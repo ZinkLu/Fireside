@@ -187,7 +187,7 @@ test("The lobby features the latest active game and puts all other games in its 
   const ended = await createHumanGmGame(request, versionId, "渡口往事");
 
   // The latest update overall is an ended game. The featured active game was created first.
-  expect((await request.post(`${API}/games/${current}/scene`, { data: { group: "main", title: "灯下" } })).ok()).toBe(true);
+  expect((await request.post(`${API}/games/${current}/scene`, { data: { title: "灯下" } })).ok()).toBe(true);
   expect((await request.post(`${API}/games/${ended}/end`)).ok()).toBe(true);
 
   const hero = page.locator(".lobby-current .fs-lobby-hero");
@@ -293,7 +293,7 @@ test("Recent games stay within the featured card and preview a game on demand", 
   }
 
   const previewId = older[4];
-  expect((await request.post(`${API}/games/${previewId}/scene`, { data: { group: "main", title: "客栈门前" } })).ok()).toBe(true);
+  expect((await request.post(`${API}/games/${previewId}/scene`, { data: { title: "客栈门前" } })).ok()).toBe(true);
   expect((await request.post(`${API}/games/${previewId}/end`)).ok()).toBe(true);
   const current = await createHumanGmGame(request, versionId, "当前对局", player.entity_id);
   const requested: string[] = [];

@@ -2473,8 +2473,6 @@ export interface components {
         };
         /** EventVisibility */
         EventVisibility: {
-            /** Group */
-            group?: string | null;
             /**
              * Kind
              * @enum {string}
@@ -2534,8 +2532,6 @@ export interface components {
             pending_speakers: string[];
             /** Rules Name */
             rules_name: string;
-            /** Scene Group */
-            scene_group: string | null;
             /** Scene Time */
             scene_time: string;
             /** Scene Title */
@@ -2736,8 +2732,6 @@ export interface components {
             comparator: ">=" | "<=" | ">" | "<";
             /** Formula */
             formula: string;
-            /** Group */
-            group?: string | null;
             /**
              * Reason
              * @default
@@ -3280,8 +3274,6 @@ export interface components {
         NarrationIn: {
             /** Client Key */
             client_key?: string | null;
-            /** Group */
-            group?: string | null;
             /** Text */
             text: string;
         };
@@ -4107,11 +4099,9 @@ export interface components {
             /** Client Key */
             client_key?: string | null;
             /**
-             * Group
-             * @default main
+             * Members
+             * @description Every character seat on scene after the change.
              */
-            group: string;
-            /** Members */
             members?: string[] | null;
             /** Time */
             time?: string | null;
@@ -4197,13 +4187,13 @@ export interface components {
             occupant_kind: "ai" | "human";
             /** Occupant Name */
             occupant_name: string;
+            /** On Scene */
+            on_scene: boolean;
             /**
              * Role
              * @enum {string}
              */
             role: "gm" | "player" | "npc";
-            /** Scene Group */
-            scene_group: string | null;
             /** Waiting For Player */
             waiting_for_player: boolean;
         };

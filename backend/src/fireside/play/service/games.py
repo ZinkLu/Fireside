@@ -132,7 +132,7 @@ class GameService(BaseService):
                 summary=entity.summary,
                 body_markdown=entity.body_markdown,
                 goal=member.goal,
-                scene_group="main" if role == "player" else None,
+                on_scene=role == "player",
                 sort_order=order,
                 occupant=plan.occupant,
                 model_id=plan.model_id,
@@ -229,14 +229,13 @@ class GameService(BaseService):
         seats = tuple(await self.seats.for_game(game_id))
         gm = gm_seat(seats)
         privileged = seat is None or seat.role == "gm"
-        group = game.scene_group if privileged else seat.scene_group if seat else None
-        scene = game.scenes.get(group, Scene()) if group else Scene()
+        # An away character knows neither the scene nor who is in it.
+        present = seat is None or seat.role == "gm" or seat.on_scene
+        scene = game.scene if present else Scene()
         viewer = seat.id if seat else None
         visible = await self.game_events.visible(game.id, viewer)
         state = await self.game_state.for_game(game.id)
-        known = [
-            s for s in seats if privileged or s.role == "gm" or s.id == viewer or (group and s.scene_group == group)
-        ]
+        known = [s for s in seats if privileged or s.role == "gm" or s.id == viewer or (present and s.on_scene)]
         known_ids = {s.id for s in known}
         desk = None
         if privileged:
@@ -266,7 +265,6 @@ class GameService(BaseService):
             rules_name=rule.title if rule else "",
             status=game.status,
             pace=game.pace,
-            scene_group=group,
             scene_title=scene.title,
             scene_time=scene.time,
             pending_roll=waiting if waiting and waiting.seat_id in known_ids else None,
@@ -348,7 +346,7 @@ def _public(s: Seat) -> SeatPublic:
         occupant_kind=s.occupant.kind,
         occupant_name=s.occupant.display_name,
         waiting_for_player=not s.is_ai and s.occupant.principal_id is None,
-        scene_group=s.scene_group,
+        on_scene=s.on_scene,
         model_id=s.model_id,
     )
 

@@ -81,7 +81,7 @@ def test_human_gm_dice_retries_and_notebook_handoff(client):
     one = client.post(base + "/gm-rolls", json=roll)
     two = client.post(base + "/gm-rolls", json=roll)
     assert one.is_success and one.json()["id"] == two.json()["id"]
-    assert first["scene_group"] == "main"
+    assert first["on_scene"] is True
     assert client.post(
         base + "/roll-requests", json={"seat_id": first["id"], "formula": "1d6", "reason": "Search"}
     ).is_success
@@ -96,6 +96,25 @@ def test_human_gm_dice_retries_and_notebook_handoff(client):
     assert sum(e["detail"]["mechanics"].get("screen_roll", False) for e in events) == 1
     assert all(e["detail"]["roll"] is None or not e["detail"]["roll"]["secret"] for e in events)
     assert client.get(base + "/book").status_code == 403
+
+
+def test_gm_scene_controls_address_one_shared_scene(client):
+    detail = open_game(client, install(client), human_gm=True)
+    base = f"{API}/games/{detail['id']}"
+    gm = detail["my_seat_id"]
+    players = [s["id"] for s in detail["seats"] if s["role"] == "player"]
+    assert "scene_group" not in detail
+    assert {s["id"]: s["on_scene"] for s in detail["seats"]} == dict.fromkeys([gm, *players], True)
+    scene = client.post(base + "/scene", json={"title": "Belfry", "time": "Dusk", "members": players[:2]})
+    assert scene.is_success
+    assert (scene.json()["scene_title"], scene.json()["scene_time"]) == ("Belfry", "Dusk")
+    assert [s["on_scene"] for s in scene.json()["seats"] if s["role"] == "player"] == [True, True, False]
+    # A client written for party groups may still send one; the field is ignored and the shared scene is addressed.
+    assert client.post(base + "/narration", json={"text": "Bells.", "group": "tower"}).is_success
+    roll = client.post(base + "/gm-rolls", json={"actor": "Gull", "formula": "1d4", "group": "tower"}).json()
+    narration = next(e for e in client.get(base + "/events").json()["events"] if e["text"] == "Bells.")
+    audience = {"kind": "scene", "seat_ids": [gm, *players[:2]]}
+    assert narration["visibility"] == roll["visibility"] == audience
 
 
 def test_auto_is_live_only_and_restart_reuses_persisted_sessions(tmp_path, monkeypatch):

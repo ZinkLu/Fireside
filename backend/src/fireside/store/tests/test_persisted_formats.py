@@ -132,8 +132,8 @@ def current_formats() -> dict[str, object]:
         "columns": {
             "event_detail": _column(EventDetail, DETAIL),
             "event_detail_default": _column(EventDetail, EventDetail()),
-            "event_visibility": _column(EventVisibility, EventVisibility(kind="seats", group="main", seat_ids=(SEAT,))),
-            "scenes": _column(dict[str, Scene], {"main": Scene(title="Docks", time="Night"), "b": Scene()}),
+            "event_visibility": _column(EventVisibility, EventVisibility(kind="seats", seat_ids=(SEAT,))),
+            "scene": _column(Scene, Scene(title="Docks", time="Night")),
             "pending_roll": _column(
                 PendingRoll, PendingRoll(seat_id=SEAT, formula="1d20", reason="r", comparator="<=", target=12)
             ),
@@ -168,6 +168,11 @@ def test_json_columns_round_trip():
     ):
         column = JsonOf(tp)
         assert column.process_result_value(column.process_bind_param(value, None), None) == value  # pyrefly: ignore[bad-argument-type]
+
+
+def test_events_stored_with_a_party_group_keep_their_recorded_audience():
+    stored = '{"kind":"scene","group":"tower","seat_ids":["seat_01J0000000000000000000000F"]}'
+    assert JsonOf(EventVisibility).process_result_value(stored, None) == EventVisibility(kind="scene", seat_ids=(SEAT,))
 
 
 if __name__ == "__main__":

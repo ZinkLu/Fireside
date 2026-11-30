@@ -13,7 +13,7 @@ def _gm(messages: Sequence[Message], seed: int) -> str:
     except ValueError:
         beat = None
     if isinstance(beat, dict) and "beat" in beat and not beat.get("pending_speakers"):
-        seats = [s["name"] for s in beat["seats"] if s["role"] != "gm" and s["group"] == beat["group"]]
+        seats = [s["name"] for s in beat["seats"] if s["role"] != "gm" and s["on_scene"]]
         if seats:
             return json.dumps({"tool_name": "call_on", "arguments": {"seats": seats}})
     return "The passage opens ahead. What do you examine first?"

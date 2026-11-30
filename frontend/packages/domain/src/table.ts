@@ -21,8 +21,8 @@ export function mergeEvents(current: readonly GameEvent[], incoming: readonly Ga
 }
 
 /** Count members in the current scene, independently of which seats the viewer may inspect. */
-export function presentSeatCount(seats: readonly Pick<SeatPublic, "role" | "scene_group">[], sceneGroup: string | null): number {
-  return seats.filter(seat => seat.role === "gm" || seat.scene_group === sceneGroup).length;
+export function presentSeatCount(seats: readonly Pick<SeatPublic, "role" | "on_scene">[]): number {
+  return seats.filter(seat => seat.role === "gm" || seat.on_scene).length;
 }
 
 /** Use a generic speaker label for NPCs who have not been introduced. */

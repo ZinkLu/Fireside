@@ -5,17 +5,17 @@ import { chooseOccupant, continuesAuthor, defaultSeatChoices, isPrivateEvent, me
 const event = (seq, extra = {}) => ({ id: `evt_${String(seq)}`, seq, kind: "speech", text: String(seq), detail: { voice: "" }, ...extra });
 
 test("players and an observing owner count only members present in their shared scene", () => {
-  const gm = { id: "sea_gm", role: "gm", scene_group: "main" };
-  const players = ["白小楼", "柳残阳", "苏晚晴"].map((name, index) => ({ id: `sea_player_${index}`, name, role: "player", scene_group: "main" }));
-  const awayNpcs = ["燕十三", "金不换", "哑仆", "霜夫人"].map((name, index) => ({ id: `sea_npc_${index}`, name, role: "npc", scene_group: null }));
+  const gm = { id: "sea_gm", role: "gm", on_scene: true };
+  const players = ["白小楼", "柳残阳", "苏晚晴"].map((name, index) => ({ id: `sea_player_${index}`, name, role: "player", on_scene: true }));
+  const awayNpcs = ["燕十三", "金不换", "哑仆", "霜夫人"].map((name, index) => ({ id: `sea_npc_${index}`, name, role: "npc", on_scene: false }));
   const ownerSeats = [gm, ...players, ...awayNpcs];
   const playerSeats = [gm, ...players];
 
   assert.equal(ownerSeats.length, 8);
   assert.equal(awayNpcs.length, 4);
-  assert.equal(presentSeatCount(ownerSeats, "main"), 4);
-  assert.equal(presentSeatCount(playerSeats, "main"), 4);
-  assert.equal(presentSeatCount([...ownerSeats, { id: "sea_other", role: "player", scene_group: "tower" }], "main"), 4);
+  assert.equal(presentSeatCount(ownerSeats), 4);
+  assert.equal(presentSeatCount(playerSeats), 4);
+  assert.equal(presentSeatCount([...ownerSeats, { id: "sea_other", role: "player", on_scene: false }]), 4);
 });
 
 test("merging keeps one event per sequence number, in order, whatever order frames arrive in", () => {

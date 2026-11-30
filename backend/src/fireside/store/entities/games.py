@@ -61,8 +61,7 @@ class GameEntity(Base):
     rules: Mapped[str]
     status: Mapped[GameStatus] = mapped_column(Text)
     pace: Mapped[GamePace] = mapped_column(Text)
-    scene_group: Mapped[str]
-    scenes: Mapped[dict[str, Scene]] = mapped_column(JsonOf(dict[str, Scene]))
+    scene: Mapped[Scene] = mapped_column("scene_json", JsonOf(Scene), server_default=text("'{}'"))
     plan: Mapped[str]
     pending_speakers: Mapped[tuple[SeatId, ...]] = mapped_column("pending_speakers_json", JsonOf(tuple[str, ...]))
     created_at: Mapped[datetime]
@@ -81,8 +80,7 @@ class GameEntity(Base):
             rule_snapshot_id=self.rule_snapshot_id,
             status=self.status,
             pace=self.pace,
-            scene_group=self.scene_group,
-            scenes=self.scenes,
+            scene=self.scene,
             plan=self.plan,
             pending_roll=self.pending_roll,
             pending_speakers=tuple(self.pending_speakers),
@@ -101,8 +99,7 @@ class GameEntity(Base):
             rules=value.rules,
             status=value.status,
             pace=value.pace,
-            scene_group=value.scene_group,
-            scenes=value.scenes,
+            scene=value.scene,
             plan=value.plan,
             pending_speakers=value.pending_speakers,
             created_at=value.created_at,
@@ -137,7 +134,7 @@ class SeatEntity(Base):
     goal: Mapped[str]
     occupant_kind: Mapped[OccupantKind] = mapped_column(Text)
     occupant_name: Mapped[str]
-    scene_group: Mapped[str | None]
+    on_scene: Mapped[bool] = mapped_column(server_default=text("1"))
     sort_order: Mapped[int]
     created_at: Mapped[datetime]
     updated_at: Mapped[datetime]
@@ -162,7 +159,7 @@ class SeatEntity(Base):
             occupant=Occupant(
                 kind=self.occupant_kind, principal_id=self.occupant_principal_id, display_name=self.occupant_name
             ),
-            scene_group=self.scene_group,
+            on_scene=self.on_scene,
             sort_order=self.sort_order,
             created_at=self.created_at,
             updated_at=self.updated_at,
@@ -183,7 +180,7 @@ class SeatEntity(Base):
             goal=value.goal,
             occupant_kind=value.occupant.kind,
             occupant_name=value.occupant.display_name,
-            scene_group=value.scene_group,
+            on_scene=value.on_scene,
             sort_order=value.sort_order,
             created_at=value.created_at,
             updated_at=value.updated_at,

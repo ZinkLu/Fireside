@@ -62,7 +62,8 @@ class Seat(FrozenModel):
     model_id: str | None = None
     goal: str = ""
     occupant: Occupant = Occupant()
-    scene_group: str | None = "main"
+    #: Whether the character is present in the shared scene; the GM always is.
+    on_scene: bool = True
     sort_order: int = 0
     created_at: datetime
     updated_at: datetime
@@ -94,8 +95,7 @@ class Game(FrozenModel):
     rule_snapshot_id: RuleSnapshotId | None = None
     status: GameStatus = "active"
     pace: GamePace = "free"
-    scene_group: str = "main"
-    scenes: dict[str, Scene] = Field(default_factory=lambda: {"main": Scene()})
+    scene: Scene = Scene()
     pending_roll: PendingRoll | None = None
     pending_speakers: tuple[SeatId, ...] = ()
     plan: str = ""
@@ -135,8 +135,9 @@ class EventDetail(FrozenModel):
 
 
 class EventVisibility(FrozenModel):
+    # Events stored while parties could split may still carry a "group" key. Validation ignores it, and the
+    # recorded seat_ids keep the audience those events had.
     kind: Literal["scene", "seats", "gm_only", "ooc"]
-    group: str | None = None
     seat_ids: tuple[SeatId, ...] = ()
 
     def visible_to(self, viewer: SeatId | None) -> bool:
@@ -227,7 +228,7 @@ class SeatPublic(FrozenModel):
     occupant_kind: OccupantKind
     occupant_name: str
     waiting_for_player: bool
-    scene_group: str | None
+    on_scene: bool
     model_id: str | None
 
 
@@ -269,7 +270,6 @@ class GameView(FrozenModel):
     rules_name: str
     status: GameStatus
     pace: GamePace
-    scene_group: str | None
     scene_title: str
     scene_time: str
     pending_roll: PendingRoll | None

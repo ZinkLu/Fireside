@@ -96,8 +96,8 @@
   "columns": {
     "event_detail": "{\"roll\":{\"formula\":\"1d20+3\",\"value\":17,\"reason\":\"Spot\",\"target\":15,\"success\":true,\"secret\":false,\"actor\":\"Mara\",\"dice\":[14],\"comparator\":\">=\"},\"state\":{\"key\":\"hp\",\"value\":7,\"previous\":10,\"seat_id\":\"seat_01J0000000000000000000000F\",\"seat_name\":\"Mara\"},\"whisper_seat_id\":\"seat_01J0000000000000000000000F\",\"knowledge_title\":\"Key\",\"mechanics\":{\"dc\":15,\"adv\":false},\"voice\":\"calm\",\"shared\":[\"seat_01J0000000000000000000000F\"]}",
     "event_detail_default": "{\"roll\":null,\"state\":null,\"whisper_seat_id\":null,\"knowledge_title\":null,\"mechanics\":{},\"voice\":\"\",\"shared\":[]}",
-    "event_visibility": "{\"kind\":\"seats\",\"group\":\"main\",\"seat_ids\":[\"seat_01J0000000000000000000000F\"]}",
-    "scenes": "{\"main\":{\"title\":\"Docks\",\"time\":\"Night\"},\"b\":{\"title\":\"\",\"time\":\"\"}}",
+    "event_visibility": "{\"kind\":\"seats\",\"seat_ids\":[\"seat_01J0000000000000000000000F\"]}",
+    "scene": "{\"title\":\"Docks\",\"time\":\"Night\"}",
     "pending_roll": "{\"seat_id\":\"seat_01J0000000000000000000000F\",\"formula\":\"1d20\",\"reason\":\"r\",\"comparator\":\"<=\",\"target\":12}",
     "media_provenance": "{\"kind\":\"uploaded\",\"license_note\":\"mine\"}",
     "tool_calls": "[{\"name\":\"roll\",\"args\":{\"f\":\"1d20\"},\"result_preview\":\"17\",\"result_chars\":2,\"ms\":5,\"error\":null}]",
