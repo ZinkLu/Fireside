@@ -14,11 +14,11 @@ from pydantic import BaseModel, Field, TypeAdapter
 
 from fireside.agents.drafts import parse_partial
 from fireside.authoring.status import status_message
+from fireside.models.authoring import AuthoringMode, MessageResult
+from fireside.models.ids import AuthoringSessionId, EntityId
 from fireside.server.broadcaster import OWNER_ONLY, Broadcaster, Topic
 from fireside.store.orm.session import close_current_session
 from fireside.store.orm.transaction import transaction_scope
-from fireside_models.authoring import AuthoringMode, MessageResult
-from fireside_models.ids import AuthoringSessionId, EntityId
 
 if TYPE_CHECKING:
     from fireside.bootstrap.container import Container

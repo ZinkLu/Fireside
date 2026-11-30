@@ -14,7 +14,7 @@ from pydantic_ai.models import Model
 from fireside.llm._providers.base import ProviderAdapter
 from fireside.llm.config import LlmConfig
 from fireside.llm.secrets import SecretsStore
-from fireside_models.llm import ModelSpec
+from fireside.models.llm import ModelSpec
 
 if TYPE_CHECKING:
     from fireside.llm._pai import Metering

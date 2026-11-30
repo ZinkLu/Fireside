@@ -7,12 +7,12 @@ from fireside.agents.host import AgentHost
 from fireside.agents.config import AgentsConfig
 from fireside.agents.service.templates import AgentTemplateService, RepoTemplateSource
 from fireside.agents.loops.pydantic_ai import TurnSpillStore, bind_tools, build_capabilities
-from fireside_models.agents import AgentTemplate, HarnessSettings
+from fireside.models.agents import AgentTemplate, HarnessSettings
 from fireside.agents.defaults import default_template
 from fireside.agents.tool_host import ToolHost
 from fireside.agents.tools import TurnDeps, define_tool
 from fireside_kernel.errors import DomainError
-from fireside_models.llm import CallContext
+from fireside.models.llm import CallContext
 from tests.support.env import make_env
 from pydantic_ai import Agent
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart

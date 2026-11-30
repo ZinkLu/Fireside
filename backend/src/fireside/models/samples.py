@@ -2,8 +2,8 @@
 
 from datetime import datetime
 
-from fireside_models.base import FrozenModel
-from fireside_models.ids import ModuleId, ModuleVersionId
+from fireside.models.base import FrozenModel
+from fireside.models.ids import ModuleId, ModuleVersionId
 
 
 class SampleInstall(FrozenModel):

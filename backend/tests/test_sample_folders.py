@@ -2,7 +2,7 @@ import pytest
 from fireside_docs.wiki_grammar import targets
 from fireside.samples.play import load_play_sample, load_rule_folder, load_world_folder
 from fireside.rule.service.rules import bundled_rule_snapshot, parse_rule_folder
-from fireside_models.rule import resolve_rule_schema
+from fireside.models.rule import resolve_rule_schema
 from fireside.world.markdown.module import module_files, parse_module_files
 from fireside.world.markdown.world import parse_world_folder
 
@@ -78,7 +78,7 @@ def test_srd_catalog_regenerates_from_its_markdown():
 def test_module_manifest_preserves_empty_folders_and_document_order():
     from dataclasses import replace
 
-    from fireside_models.world import TreeNode
+    from fireside.models.world import TreeNode
 
     source = parse_module_files([("module.md", "---\ntitle: Test\n---\n"), ("Cast/Mara.md", "Hello")]).content
     empty = TreeNode(kind="folder", id="empty", name="Empty folder")

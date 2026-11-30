@@ -10,16 +10,7 @@ from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
 
-from fireside.store.repos.games import (
-    GameEventRepository,
-    GameRepository,
-    GameStateRepository,
-    KnowledgeRepository,
-    SeatAgentSessionRepository,
-    SeatRepository,
-)
-from fireside.store.repos.rules import RuleRepository
-from fireside_models.ids import (
+from fireside.models.ids import (
     GameId,
     ModuleId,
     ModuleVersionId,
@@ -29,8 +20,8 @@ from fireside_models.ids import (
     new_knowledge_id,
     new_seat_id,
 )
-from fireside_models.module import ModuleVersion
-from fireside_models.play import (
+from fireside.models.module import ModuleVersion
+from fireside.models.play import (
     EventKind,
     EventPage,
     Game,
@@ -49,6 +40,15 @@ from fireside_models.play import (
     Step,
     WhisperThread,
 )
+from fireside.store.repos.games import (
+    GameEventRepository,
+    GameRepository,
+    GameStateRepository,
+    KnowledgeRepository,
+    SeatAgentSessionRepository,
+    SeatRepository,
+)
+from fireside.store.repos.rules import RuleRepository
 
 if TYPE_CHECKING:
     from fireside.module.service.modules import ModuleService

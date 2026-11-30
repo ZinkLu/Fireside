@@ -6,10 +6,10 @@ from typing import Any
 
 from pydantic import BaseModel, JsonValue
 
+from fireside.models.ids import EntityId, WorldId
+from fireside.models.world import DocumentSource, Entity
 from fireside.store.codec import to_jsonable
 from fireside.world.service.entities import entity_fingerprint
-from fireside_models.ids import EntityId, WorldId
-from fireside_models.world import DocumentSource, Entity
 
 
 def j(obj: object) -> Any:  # noqa: ANN401 - The projection may be any JSON value.

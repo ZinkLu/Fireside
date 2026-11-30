@@ -14,13 +14,13 @@ from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, Vali
 from fireside_kernel.text import normalize_name
 from pydantic import JsonValue
 
+from fireside.models.ids import EntityId, WorldId, new_entity_id
+from fireside.models.rule import DocumentTypeSchema, RuleDocumentSchema, base_world_schema
+from fireside.models.world import Entity, TreeNode, document_paths
 from fireside.store.repos.modules import ModuleRepository
 from fireside.store.repos.rules import RuleRepository
 from fireside.store.repos.world import EntityRepository, WorldRepository
 from fireside.world.service.references import WorldReferenceService, build_link_catalog, validate_names
-from fireside_models.ids import EntityId, WorldId, new_entity_id
-from fireside_models.rule import DocumentTypeSchema, RuleDocumentSchema, base_world_schema
-from fireside_models.world import Entity, TreeNode, document_paths
 
 if TYPE_CHECKING:
     from fireside.world.service.bodies import WorldBodyService

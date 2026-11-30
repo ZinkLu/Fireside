@@ -7,10 +7,10 @@ import logging
 
 from sqlalchemy import ColumnElement, and_, func, select, true
 
+from fireside.models.ids import GameId, UsageId
+from fireside.models.llm import PurposeAggregate, UsageAggregate, UsageQuery, UsageRecord
 from fireside.store.entities.llm import LlmUsageEntity
 from fireside.store.orm.repository import BaseEntityRepository
-from fireside_models.ids import GameId, UsageId
-from fireside_models.llm import PurposeAggregate, UsageAggregate, UsageQuery, UsageRecord
 
 logger = logging.getLogger(__name__)
 

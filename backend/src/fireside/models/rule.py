@@ -14,9 +14,9 @@ from fireside_kernel.text import normalize_name
 from pydantic import JsonValue, TypeAdapter
 from pydantic import ValidationError as InputError
 
-from fireside_models.base import FrozenModel
-from fireside_models.ids import RuleSnapshotId, WorldId
-from fireside_models.world import Entity, TreeNode, document_paths
+from fireside.models.base import FrozenModel
+from fireside.models.ids import RuleSnapshotId, WorldId
+from fireside.models.world import Entity, TreeNode, document_paths
 
 RULE_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{1,63}$")
 

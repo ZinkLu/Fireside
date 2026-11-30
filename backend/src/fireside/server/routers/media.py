@@ -10,6 +10,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from fireside_kernel.errors import ErrorCode, PreconditionFailed, VisibilityDenied
 from pydantic import BaseModel, Field
 
+from fireside.models.access import Principal
+from fireside.models.ids import GameId, MediaAssetId, WorldId
+from fireside.models.media import GcReport, MediaAsset, References
 from fireside.server.container import ServerContainer
 from fireside.server.deps import (
     current_principal,
@@ -21,9 +24,6 @@ from fireside.server.deps import (
     write,
 )
 from fireside.server.dto import j
-from fireside_models.access import Principal
-from fireside_models.ids import GameId, MediaAssetId, WorldId
-from fireside_models.media import GcReport, MediaAsset, References
 
 if TYPE_CHECKING:
     from fireside.media.service.assets import MediaAssetService

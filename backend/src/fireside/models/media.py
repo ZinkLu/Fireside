@@ -9,8 +9,8 @@ from typing import Literal, get_args
 
 from pydantic import Field
 
-from fireside_models.base import FrozenModel
-from fireside_models.ids import EntityId, MediaAssetId, ModuleVersionId, PrincipalId, SeatId, WorldId
+from fireside.models.base import FrozenModel
+from fireside.models.ids import EntityId, MediaAssetId, ModuleVersionId, PrincipalId, SeatId, WorldId
 
 logger = logging.getLogger(__name__)
 

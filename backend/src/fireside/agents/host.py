@@ -11,8 +11,8 @@ from fireside.agents.loop import AgentLoop
 from fireside.agents.loops import build_loop
 from fireside.agents.sources import TemplateSource, TraceSink
 from fireside.llm.gateway import Gateway
-from fireside_models.agents import AgentRole, AgentTemplate
-from fireside_models.llm import CallContext, ModelSpec
+from fireside.models.agents import AgentRole, AgentTemplate
+from fireside.models.llm import CallContext, ModelSpec
 
 logger = logging.getLogger(__name__)
 

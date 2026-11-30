@@ -21,7 +21,7 @@ from fireside_llmkit.models_dev import MODELS_DEV_URL, SOURCE_NAME, ModelsDevDat
 
 from fireside.llm.config import CompatibleEndpoint, ModelOverride
 from fireside.llm.models.models_dev import ModelsDevStore, builtin_specs, bundled_snapshot, match_sources, to_spec
-from fireside_models.llm import Availability, ModelSpec, Tier
+from fireside.models.llm import Availability, ModelSpec, Tier
 
 logger = logging.getLogger(__name__)
 

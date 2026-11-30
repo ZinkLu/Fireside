@@ -4,12 +4,12 @@ from dataclasses import asdict
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from fireside_models.ids import new_usage_id
-from fireside_models.llm import ModelSpec
-from fireside_models.llm import Tier
+from fireside.models.ids import new_usage_id
+from fireside.models.llm import ModelSpec
+from fireside.models.llm import Tier
 from fireside.llm.quote import QuoteEstimator
 from fireside.llm.testing import TestProviderControl
-from fireside_models.llm import CallContext, QuoteItem, QuotePlan, UsageQuery, UsageRecord
+from fireside.models.llm import CallContext, QuoteItem, QuotePlan, UsageQuery, UsageRecord
 
 
 @pytest.mark.parametrize(

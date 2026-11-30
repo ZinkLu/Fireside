@@ -13,7 +13,7 @@ from fireside_kernel.text import normalize_name
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from fireside.authoring.workspace import UNFILED, ReadLedger, clip, compact, fit_metadata, limited_items
-from fireside_models.world import TreeNode, document_paths
+from fireside.models.world import TreeNode, document_paths
 
 
 class TreeOperationInput(BaseModel):

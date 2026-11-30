@@ -14,13 +14,13 @@ from fireside.agents.tools import ToolOutputBudget, TurnDeps
 from fireside.authoring.staging.area import StagingArea, StagingLimits
 from fireside.authoring.service.tools import AuthoringTools
 from fireside.authoring.workspace import ReadLedger, WorkspaceView
-from fireside_models.authoring import AuthoringTarget, Snapshot
+from fireside.models.authoring import AuthoringTarget, Snapshot
 from fireside_docs.collaboration import initial_body_state
 from fireside_docs.fork import import_update_and_project
-from fireside_models.world import StoredBody
-from fireside_models.llm import CallContext
-from fireside_models.rule import DocumentTypeSchema, PropertySchema, RuleDocumentSchema
-from fireside_models.world import Entity, TreeNode, World
+from fireside.models.world import StoredBody
+from fireside.models.llm import CallContext
+from fireside.models.rule import DocumentTypeSchema, PropertySchema, RuleDocumentSchema
+from fireside.models.world import Entity, TreeNode, World
 
 NOW = datetime.now(UTC)
 WORLD = World(id="wld_stage", name="Harbor", description="Foggy port city.", updated_at=NOW, created_at=NOW)

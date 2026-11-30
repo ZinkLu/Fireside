@@ -1,4 +1,4 @@
-from fireside_models.world import Entity
+from fireside.models.world import Entity
 
 
 def own_knowledge(entity: Entity) -> str:

@@ -7,8 +7,8 @@ from typing import Literal
 
 from pydantic import Field, JsonValue
 
-from fireside_models.base import FrozenModel
-from fireside_models.ids import (
+from fireside.models.base import FrozenModel
+from fireside.models.ids import (
     EntityId,
     GameEventId,
     GameId,

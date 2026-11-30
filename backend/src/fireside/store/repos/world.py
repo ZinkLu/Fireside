@@ -9,16 +9,8 @@ from collections.abc import Sequence
 from fireside_docs.collaboration import initial_body_state
 from sqlalchemy import Select, and_, delete, func, insert, select, update
 
-from fireside.store.entities.world import (
-    DocumentBodyUpdateEntity,
-    EntityEntity,
-    SourceDocumentEntity,
-    WorldEntity,
-    WorldSnapshotEntity,
-)
-from fireside.store.orm.repository import BaseEntityRepository
-from fireside_models.ids import EntityId, WorldId
-from fireside_models.world import (
+from fireside.models.ids import EntityId, WorldId
+from fireside.models.world import (
     DocumentDirectoryEntry,
     DocumentSearchHit,
     DocumentSource,
@@ -29,6 +21,14 @@ from fireside_models.world import (
     WorldSnapshot,
     WorldStats,
 )
+from fireside.store.entities.world import (
+    DocumentBodyUpdateEntity,
+    EntityEntity,
+    SourceDocumentEntity,
+    WorldEntity,
+    WorldSnapshotEntity,
+)
+from fireside.store.orm.repository import BaseEntityRepository
 
 logger = logging.getLogger(__name__)
 

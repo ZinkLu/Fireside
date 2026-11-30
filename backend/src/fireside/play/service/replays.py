@@ -13,6 +13,9 @@ from fireside_kernel.clock import Clock
 from fireside_kernel.errors import NotFound, ValidationError
 from pydantic import BaseModel
 
+from fireside.models.agents import AgentTrace
+from fireside.models.ids import GameId, SeatId
+from fireside.models.play import GameEvent, ReplayView, Seat
 from fireside.store.repos.agents import AgentTraceRepository
 from fireside.store.repos.games import (
     GameEventRepository,
@@ -22,9 +25,6 @@ from fireside.store.repos.games import (
     SeatRepository,
 )
 from fireside.store.repos.rules import RuleRepository
-from fireside_models.agents import AgentTrace
-from fireside_models.ids import GameId, SeatId
-from fireside_models.play import GameEvent, ReplayView, Seat
 
 if TYPE_CHECKING:
     from fireside.module.service.modules import ModuleService

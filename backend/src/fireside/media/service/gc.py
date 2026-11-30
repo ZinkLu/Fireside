@@ -10,7 +10,7 @@ import random
 from fireside_ioc import BaseService
 from fireside_kernel.blobs import BlobRef, BlobReferenceRepository, BlobStore
 
-from fireside_models.media import GcReport, IntegrityCheck
+from fireside.models.media import GcReport, IntegrityCheck
 
 logger = logging.getLogger(__name__)
 

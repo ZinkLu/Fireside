@@ -10,10 +10,10 @@ from fastapi import APIRouter, Depends, Request, Response
 from fireside_kernel.net import hostname_of, is_loopback_name
 from pydantic import AwareDatetime, BaseModel, Field
 
+from fireside.models.access import Principal
+from fireside.models.ids import GameId, InviteId, SeatId
 from fireside.server.container import ServerContainer
 from fireside.server.deps import current_principal, get_container, invite_service, owner_only, write
-from fireside_models.access import Principal
-from fireside_models.ids import GameId, InviteId, SeatId
 
 if TYPE_CHECKING:
     from fireside.access.service.invites import InviteService

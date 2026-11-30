@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 import pytest
 from fireside.agents.host import AgentHost
-from fireside_models.ids import EntityId, GameId, SeatId
+from fireside.models.ids import EntityId, GameId, SeatId
 from fireside.llm.secrets import InMemorySecretsStore
 from fireside.llm.config import LlmConfig
 from fireside.llm.gateway import build_gateway
@@ -14,7 +14,7 @@ from fireside.play import offline
 from fireside.play.service.games import GameService
 from fireside.play.service.turns import TurnService
 from fireside.play.service.table import TableService
-from fireside_models.play import Game, GameEvent, Occupant, Seat, SeatPlan
+from fireside.models.play import Game, GameEvent, Occupant, Seat, SeatPlan
 from fireside_dice import Dice
 from fireside.store.orm.transaction import transaction_scope
 from tests.support.env import Env, Seeded, make_env, seed

@@ -8,8 +8,8 @@ from fireside_kernel.errors import ErrorCode
 from pydantic import BaseModel, Field, RootModel
 from pydantic.json_schema import models_json_schema
 
+from fireside.models.ids import AuthoringSessionId
 from fireside.server.authoring_replies import REPLY_ID_PATTERN, AuthoringMessageIn, ReplyState
-from fireside_models.ids import AuthoringSessionId
 
 #: Clients choose subscription identifiers per connection.
 SUB_PATTERN = r"^[A-Za-z0-9_.:-]{1,64}$"

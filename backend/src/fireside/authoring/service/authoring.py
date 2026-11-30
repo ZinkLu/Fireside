@@ -32,17 +32,7 @@ from fireside.authoring.status import StatusCallback, emit_status, tool_status_a
 from fireside.authoring.validation import validate_operations
 from fireside.authoring.web_search import WebSearch
 from fireside.authoring.workspace import ReadLedger, WorkspaceView
-from fireside.store.repos.authoring import (
-    AuthoringMessageRepository,
-    AuthoringProposalRepository,
-    AuthoringSessionRepository,
-)
-from fireside.store.repos.docs import DocumentBodyRepository
-from fireside.store.repos.modules import ModuleRepository
-from fireside.store.repos.world import EntityRepository
-from fireside.world.service.entities import entity_fingerprint
-from fireside.world.service.references import build_link_catalog
-from fireside_models.authoring import (
+from fireside.models.authoring import (
     AuthoringAnswer,
     AuthoringMessage,
     AuthoringMode,
@@ -62,7 +52,7 @@ from fireside_models.authoring import (
     SessionDetail,
     Snapshot,
 )
-from fireside_models.ids import (
+from fireside.models.ids import (
     AuthoringProposalId,
     AuthoringSessionId,
     EntityId,
@@ -72,10 +62,20 @@ from fireside_models.ids import (
     new_authoring_proposal_id,
     new_authoring_session_id,
 )
-from fireside_models.llm import CallContext
-from fireside_models.module import Module
-from fireside_models.rule import RuleDocumentSchema
-from fireside_models.world import TreeNode, document_paths
+from fireside.models.llm import CallContext
+from fireside.models.module import Module
+from fireside.models.rule import RuleDocumentSchema
+from fireside.models.world import TreeNode, document_paths
+from fireside.store.repos.authoring import (
+    AuthoringMessageRepository,
+    AuthoringProposalRepository,
+    AuthoringSessionRepository,
+)
+from fireside.store.repos.docs import DocumentBodyRepository
+from fireside.store.repos.modules import ModuleRepository
+from fireside.store.repos.world import EntityRepository
+from fireside.world.service.entities import entity_fingerprint
+from fireside.world.service.references import build_link_catalog
 
 if TYPE_CHECKING:
     from fireside.module.service.modules import ModuleService

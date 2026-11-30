@@ -11,17 +11,8 @@ from fireside_kernel.paging import Page, decode_cursor, paginate
 from sqlalchemy import ColumnElement, delete, func, select, tuple_, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from fireside.store.entities.games import (
-    GameEntity,
-    GameEventEntity,
-    GameKnowledgeEntity,
-    GameStateEntity,
-    SeatAgentSessionEntity,
-    SeatEntity,
-)
-from fireside.store.orm.repository import BaseEntityRepository
-from fireside_models.ids import GameEventId, GameId, KnowledgeId, ModuleId, PrincipalId, SeatId
-from fireside_models.play import (
+from fireside.models.ids import GameEventId, GameId, KnowledgeId, ModuleId, PrincipalId, SeatId
+from fireside.models.play import (
     EventKind,
     Game,
     GameEvent,
@@ -31,6 +22,15 @@ from fireside_models.play import (
     SeatAgentSession,
     StateItem,
 )
+from fireside.store.entities.games import (
+    GameEntity,
+    GameEventEntity,
+    GameKnowledgeEntity,
+    GameStateEntity,
+    SeatAgentSessionEntity,
+    SeatEntity,
+)
+from fireside.store.orm.repository import BaseEntityRepository
 
 logger = logging.getLogger(__name__)
 

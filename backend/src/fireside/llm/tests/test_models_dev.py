@@ -19,7 +19,7 @@ from fireside.llm.models import models_dev
 from fireside.llm.models.catalog import ModelCatalog, builtin_catalog
 from fireside.llm.models.models_dev import SNAPSHOT_FILE, ModelsDevStore, bundled_snapshot, local_url
 from fireside.llm.routing import Router, RoutingPolicy
-from fireside_models.llm import CallContext
+from fireside.models.llm import CallContext
 
 LATER = datetime(2027, 1, 1, tzinfo=UTC)
 
@@ -328,7 +328,7 @@ def test_local_url(url: str, local: bool) -> None:
 def test_stale_compatible_probe_failure_recovers_to_unverified() -> None:
     from datetime import timedelta
 
-    from fireside_models.llm import Availability
+    from fireside.models.llm import Availability
 
     cat = catalog(adapter_for=lambda p: object(), has_key=keys(), clock=FrozenClock(LATER), ttl_s=60)
     provider = "openai_compatible:ds"

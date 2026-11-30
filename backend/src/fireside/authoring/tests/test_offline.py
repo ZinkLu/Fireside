@@ -1,10 +1,10 @@
 """Deterministic drafts and citations from the offline authoring model."""
 
-from fireside_models.authoring import AuthoringOutput, Citation, GenerationRequest
+from fireside.models.authoring import AuthoringOutput, Citation, GenerationRequest
 from fireside.authoring.service.prompts import ENTRY_PROMPT
-from fireside_models.authoring import AuthoringTarget
+from fireside.models.authoring import AuthoringTarget
 from fireside.authoring.offline import install, respond
-from fireside_models.llm import Message, Purpose
+from fireside.models.llm import Message, Purpose
 from fireside.llm.testing import TestProviderControl
 
 
@@ -65,7 +65,7 @@ def test_install_registers_both_authoring_purposes():
 
 def test_progressive_offline_responder_drives_write_tools_and_returns_answer_only():
     import json
-    from fireside_models.authoring import AuthoringAnswer
+    from fireside.models.authoring import AuthoringAnswer
 
     brief = json.dumps(
         {
@@ -94,7 +94,7 @@ def test_progressive_offline_responder_drives_write_tools_and_returns_answer_onl
 
 def test_progressive_offline_responder_creates_document_via_tool_call():
     import json
-    from fireside_models.authoring import AuthoringAnswer
+    from fireside.models.authoring import AuthoringAnswer
 
     brief = json.dumps(
         {

@@ -47,8 +47,8 @@ requires = ["uv_build>=0.8.17,<0.13.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-# Business code (fireside) and the shared data models (fireside_models) ship in this one distribution.
-module-name = ["fireside", "fireside_models"]
+# One package: the business modules and the shared data models (fireside.models, in src/fireside/models/).
+module-name = "fireside"
 # Unit tests live next to the code they cover; keep them out of the wheel.
 wheel-exclude = ["tests"]
 

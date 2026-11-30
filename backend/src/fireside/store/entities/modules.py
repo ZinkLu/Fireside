@@ -6,11 +6,11 @@ from typing import Self
 from sqlalchemy import CheckConstraint, ForeignKey, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from fireside.models.ids import ModuleId, ModuleVersionId, WorldId
+from fireside.models.module import Module, ModuleCast, ModuleContent, ModuleVersion, ModuleVersionSummary
+from fireside.models.world import WorldSource
 from fireside.store.orm.base import Base
 from fireside.store.orm.types import JsonOf
-from fireside_models.ids import ModuleId, ModuleVersionId, WorldId
-from fireside_models.module import Module, ModuleCast, ModuleContent, ModuleVersion, ModuleVersionSummary
-from fireside_models.world import WorldSource
 
 
 class ModuleEntity(Base):

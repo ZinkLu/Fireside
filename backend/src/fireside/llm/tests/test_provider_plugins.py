@@ -11,7 +11,7 @@ import pytest
 from fireside.llm.config import LlmConfig, RetryConfig
 from fireside.llm.providers import ProviderPlugin, discover_provider_plugins
 from fireside.llm.secrets import InMemorySecretsStore
-from fireside_models.llm import CallContext, Message, Purpose
+from fireside.models.llm import CallContext, Message, Purpose
 
 MODULE = "acme_fireside_plugin"
 
@@ -24,7 +24,7 @@ from pydantic_ai.usage import RequestUsage
 
 from fireside_llmkit.errors import ProviderTransient
 from fireside.llm.providers import ProviderPlugin
-from fireside_models.llm import Availability, ModelSpec, Tier
+from fireside.models.llm import Availability, ModelSpec, Tier
 
 seen = []
 

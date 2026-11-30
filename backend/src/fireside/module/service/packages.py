@@ -15,6 +15,12 @@ from fireside_kernel.errors import ValidationError
 from fireside_kernel.front_matter import split_front_matter
 from pydantic import TypeAdapter
 
+from fireside.models.ids import EntityId, ModuleVersionId, RuleSnapshotId, stable_id
+from fireside.models.limits import MODULE_PACKAGE_BYTES
+from fireside.models.media import AvatarFile
+from fireside.models.module import ModuleContent, ModuleVersion
+from fireside.models.rule import RuleDocumentSchema, RuleSnapshot, resolve_rule_schema, rule_fingerprint
+from fireside.models.world import Entity, Origin, WorldSnapshot, document_paths
 from fireside.module.avatars import AvatarFiles
 from fireside.store.repos.rules import RuleRepository
 from fireside.store.repos.world import WorldRepository
@@ -27,12 +33,6 @@ from fireside.world.markdown.module import (
     parse_module_sources,
 )
 from fireside.world.service.worlds import validate_tree
-from fireside_models.ids import EntityId, ModuleVersionId, RuleSnapshotId, stable_id
-from fireside_models.limits import MODULE_PACKAGE_BYTES
-from fireside_models.media import AvatarFile
-from fireside_models.module import ModuleContent, ModuleVersion
-from fireside_models.rule import RuleDocumentSchema, RuleSnapshot, resolve_rule_schema, rule_fingerprint
-from fireside_models.world import Entity, Origin, WorldSnapshot, document_paths
 
 if TYPE_CHECKING:
     from fireside.module.service.modules import ModuleService

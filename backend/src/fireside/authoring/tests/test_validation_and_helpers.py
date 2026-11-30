@@ -23,16 +23,16 @@ from fireside.authoring.staging.edit import (
 )
 from fireside.authoring.workspace import ReadLedger, WorkspaceView
 from fireside.authoring.config import AuthoringConfig
-from fireside_models.authoring import MAX_PROPOSAL_OPERATIONS, AuthoringOutput, AuthoringTarget, Operation, Snapshot
+from fireside.models.authoring import MAX_PROPOSAL_OPERATIONS, AuthoringOutput, AuthoringTarget, Operation, Snapshot
 from fireside.authoring.validation import validate_operations
 from fireside_docs.collaboration import export_snapshot, open_body, write_document
 from fireside_docs.document import document_from_markdown
 from fireside_docs.fork import DocumentFork
-from fireside_models.world import StoredBody
+from fireside.models.world import StoredBody
 from fireside_kernel.errors import ValidationError
-from fireside_models.rule import DocumentTypeSchema, RuleDocumentSchema
-from fireside_models.world import Entity, TreeNode, World
-from fireside_models.module import Module
+from fireside.models.rule import DocumentTypeSchema, RuleDocumentSchema
+from fireside.models.world import Entity, TreeNode, World
+from fireside.models.module import Module
 
 NOW = datetime.now(UTC)
 WORLD = World(id="wld_val", name="Harbor", description="Foggy port.", updated_at=NOW, created_at=NOW)

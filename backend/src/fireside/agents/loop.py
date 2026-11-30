@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeAlias, TypeVar
 
 from pydantic import BaseModel
 
-from fireside_models.agents import HarnessSettings, LoopName
-from fireside_models.llm import CallContext, Message, Usage
+from fireside.models.agents import HarnessSettings, LoopName
+from fireside.models.llm import CallContext, Message, Usage
 
 if TYPE_CHECKING:
     from fireside.agents.tools import TurnDeps

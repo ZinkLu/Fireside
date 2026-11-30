@@ -10,12 +10,12 @@ from datetime import timedelta
 
 import fireside.access
 import pytest
-from fireside_models import events as ke
+from fireside.models import events as ke
 from fireside_kernel.errors import DomainError, ErrorCode
-from fireside_models.ids import GameId, SeatId
+from fireside.models.ids import GameId, SeatId
 from fireside.play.service.games import GameService
 from fireside.play.service.table import TableService
-from fireside_models.play import Occupant
+from fireside.models.play import Occupant
 from tests.support.env import Env, Seeded, make_env, seed
 from fireside.access.config import AccessConfig
 from fireside.access.service.invites import InviteService

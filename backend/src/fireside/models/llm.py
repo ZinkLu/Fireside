@@ -10,8 +10,8 @@ from typing import Any, Final, Literal, override
 from fireside_kernel.money import cost_from_tokens
 from pydantic import BaseModel, Field
 
-from fireside_models.base import FrozenModel
-from fireside_models.ids import AgentTraceId, GameId, SeatId, UsageId, WorldId
+from fireside.models.base import FrozenModel
+from fireside.models.ids import AgentTraceId, GameId, SeatId, UsageId, WorldId
 
 
 class ModelAttribution(FrozenModel):

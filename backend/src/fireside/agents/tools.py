@@ -13,8 +13,8 @@ from pydantic import TypeAdapter
 
 from fireside.agents.config import AgentsConfig
 from fireside.agents.loop import LoopTool
-from fireside_models.agents import ToolCallRecord
-from fireside_models.llm import CallContext
+from fireside.models.agents import ToolCallRecord
+from fireside.models.llm import CallContext
 
 logger = logging.getLogger(__name__)
 

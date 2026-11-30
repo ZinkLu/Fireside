@@ -6,10 +6,10 @@ from typing import Any
 from sqlalchemy import CheckConstraint, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column
 
+from fireside.models.ids import ModuleId, ModuleVersionId
+from fireside.models.samples import SampleInstall
 from fireside.store.orm.base import Base
 from fireside.store.orm.types import JsonOf
-from fireside_models.ids import ModuleId, ModuleVersionId
-from fireside_models.samples import SampleInstall
 
 
 class SettingEntity(Base):

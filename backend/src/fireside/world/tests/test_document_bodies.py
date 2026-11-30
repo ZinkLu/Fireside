@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from fireside_models.events import BodyChanged
+from fireside.models.events import BodyChanged
 from fireside_docs.collaboration import (
     export_snapshot,
     export_updates,
@@ -15,11 +15,11 @@ from fireside_docs.collaboration import (
 from fireside_ioc import ApplicationContainer
 from fireside_kernel.errors import NotFound
 from fireside_kernel.events import DomainEvent, EventCollector
-from fireside_models.ids import EntityId
+from fireside.models.ids import EntityId
 
 from fireside.store.repos.docs import DocumentBodyRepository
 from fireside.world.service.document_bodies import COMPACT_THRESHOLD, DocumentBodyService
-from fireside_models.world import StoredBody
+from fireside.models.world import StoredBody
 
 
 class _MemoryBodies:

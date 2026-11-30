@@ -5,19 +5,19 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from fireside_models.agents import ToolCallRecord
-from fireside_models.ids import EntityId, RuleSnapshotId, SeatId, WorldId
-from fireside_models.media import MediaProvenance
-from fireside_models.play import EventDetail, EventVisibility, PendingRoll, RollOutcome, Scene, StateChange
+from fireside.models.agents import ToolCallRecord
+from fireside.models.ids import EntityId, RuleSnapshotId, SeatId, WorldId
+from fireside.models.media import MediaProvenance
+from fireside.models.play import EventDetail, EventVisibility, PendingRoll, RollOutcome, Scene, StateChange
 from fireside.world.service.entities import entity_fingerprint
-from fireside_models.rule import DocumentTypeSchema, PropertySchema, resolve_rule_schema
-from fireside_models.world import WorldEdition, WorldSnapshot, WorldSource
-from fireside_models.world import DocumentSource, Entity, TreeNode
-from fireside_models.ids import stable_id
-from fireside_models.module import ModuleCast, ModuleContent
+from fireside.models.rule import DocumentTypeSchema, PropertySchema, resolve_rule_schema
+from fireside.models.world import WorldEdition, WorldSnapshot, WorldSource
+from fireside.models.world import DocumentSource, Entity, TreeNode
+from fireside.models.ids import stable_id
+from fireside.models.module import ModuleCast, ModuleContent
 from fireside.module.content import content_fingerprint
-from fireside_models.world import document_paths
-from fireside_models.rule import RuleDocument, RuleSnapshot, rule_fingerprint
+from fireside.models.world import document_paths
+from fireside.models.rule import RuleDocument, RuleSnapshot, rule_fingerprint
 
 from fireside.store.codec import to_jsonable
 from fireside.store.orm.types import JsonOf

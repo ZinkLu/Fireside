@@ -10,9 +10,7 @@ from sqlalchemy import CheckConstraint, Dialect, ForeignKey, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
-from fireside.store.orm.base import Base
-from fireside.store.orm.types import JsonOf
-from fireside_models.authoring import (
+from fireside.models.authoring import (
     AuthoringMessage,
     AuthoringSession,
     AuthoringTarget,
@@ -22,7 +20,9 @@ from fireside_models.authoring import (
     Proposal,
     ProposalStatus,
 )
-from fireside_models.ids import AuthoringMessageId, AuthoringProposalId, AuthoringSessionId, ModuleId, WorldId
+from fireside.models.ids import AuthoringMessageId, AuthoringProposalId, AuthoringSessionId, ModuleId, WorldId
+from fireside.store.orm.base import Base
+from fireside.store.orm.types import JsonOf
 
 logger = logging.getLogger(__name__)
 

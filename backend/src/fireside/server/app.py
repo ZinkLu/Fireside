@@ -217,7 +217,7 @@ class _RequestPipeline:
         return int(length) > self._body_limit(path) + 64 * 1024
 
     def _body_limit(self, path: str) -> int:
-        from fireside_models.limits import MODULE_PACKAGE_BYTES, RULE_PACKAGE_BYTES
+        from fireside.models.limits import MODULE_PACKAGE_BYTES, RULE_PACKAGE_BYTES
 
         if path == f"{API}/modules/import":
             return MODULE_PACKAGE_BYTES

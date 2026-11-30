@@ -5,14 +5,14 @@ from __future__ import annotations
 from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound, ValidationError
 
+from fireside.models.ids import EntityId, GameId
+from fireside.models.module import ModuleContent
+from fireside.models.rule import RuleSnapshot
+from fireside.models.world import Entity, LibraryEntry
 from fireside.store.repos.games import GameRepository
 from fireside.store.repos.modules import ModuleVersionRepository
 from fireside.store.repos.rules import RuleRepository
 from fireside.store.repos.world import WorldRepository
-from fireside_models.ids import EntityId, GameId
-from fireside_models.module import ModuleContent
-from fireside_models.rule import RuleSnapshot
-from fireside_models.world import Entity, LibraryEntry
 
 
 class RuleToolService(BaseService):

@@ -1,7 +1,7 @@
 import pytest
 from fireside_kernel.errors import ValidationError
 from fireside.world.markdown.module import module_files, parse_module_files
-from fireside_models.world import document_paths
+from fireside.models.world import document_paths
 
 MANIFEST = ("module.md", "---\ntitle: Belfry\n---\n\nA buried bell.")
 FILES = [

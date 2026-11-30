@@ -6,11 +6,11 @@ from fireside_docs.collaboration import initial_body_state
 from fireside_kernel.errors import ValidationError
 from sqlalchemy import delete, func, insert, select, update
 
+from fireside.models.ids import EntityId
+from fireside.models.world import StoredBody
 from fireside.store.entities.world import DocumentBodyUpdateEntity, EntityEntity
 from fireside.store.orm.repository import BaseRepository
 from fireside.store.repos.world import EntityRepository
-from fireside_models.ids import EntityId
-from fireside_models.world import StoredBody
 
 
 class DocumentBodyRepository(BaseRepository):

@@ -11,7 +11,7 @@ import pytest
 from fireside_kernel.errors import ErrorCode, ProviderError
 from fireside_kernel.errors import ValidationError as DomainValidationError
 from fireside_llmkit.deepseek import DeepSeekBetaJsonSchemaTransformer
-from fireside_models.llm import CallContext, Message, Purpose
+from fireside.models.llm import CallContext, Message, Purpose
 from fireside.llm.secrets import InMemorySecretsStore
 from fireside.llm.config import LlmConfig
 from fireside.llm import _pai

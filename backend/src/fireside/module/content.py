@@ -8,8 +8,8 @@ from collections.abc import Sequence
 
 from pydantic import TypeAdapter
 
-from fireside_models.module import Module, ModuleContent
-from fireside_models.world import DocumentDirectoryEntry
+from fireside.models.module import Module, ModuleContent
+from fireside.models.world import DocumentDirectoryEntry
 
 _CONTENT = TypeAdapter(ModuleContent)
 

@@ -13,6 +13,7 @@ from fireside_kernel.errors import DomainError, ErrorCode, NotFound, ValidationE
 from pydantic import BaseModel
 from pydantic import ValidationError as PydanticValidationError
 
+from fireside.models.ids import AuthoringSessionId, GameId, WorldId
 from fireside.server.broadcaster import Frame, Subscription, Topic, Viewer
 from fireside.server.deps import authenticate, seat_of
 from fireside.server.guards import host_allowed, origin_allowed
@@ -34,11 +35,10 @@ from fireside.server.realtime_protocol import (
     RealtimeUnsubscribe,
 )
 from fireside.store.orm.session import close_current_session
-from fireside_models.ids import AuthoringSessionId, GameId, WorldId
 
 if TYPE_CHECKING:
+    from fireside.models.access import Principal
     from fireside.server.container import ServerContainer
-    from fireside_models.access import Principal
 
 logger = logging.getLogger(__name__)
 

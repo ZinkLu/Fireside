@@ -4,9 +4,9 @@ from unittest.mock import AsyncMock
 
 import fireside.server.routers.agents as agents_router
 import pytest
-from fireside_models.agents import LoopStatus
+from fireside.models.agents import LoopStatus
 from fireside_kernel.errors import ValidationError
-from fireside_models.llm import Availability
+from fireside.models.llm import Availability
 from fireside.bootstrap.config import load_settings
 
 API = "/api/v1"

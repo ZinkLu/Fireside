@@ -7,11 +7,11 @@ from pydantic import BaseModel, ConfigDict, Field, GetJsonSchemaHandler, JsonVal
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import core_schema
 
-from fireside_models.base import FrozenModel
-from fireside_models.ids import AuthoringMessageId, AuthoringProposalId, AuthoringSessionId, EntityId, ModuleId, WorldId
-from fireside_models.llm import Message
-from fireside_models.module import Module
-from fireside_models.world import Entity, TreeNode, World
+from fireside.models.base import FrozenModel
+from fireside.models.ids import AuthoringMessageId, AuthoringProposalId, AuthoringSessionId, EntityId, ModuleId, WorldId
+from fireside.models.llm import Message
+from fireside.models.module import Module
+from fireside.models.world import Entity, TreeNode, World
 
 AuthoringMode = Literal["ask", "edit"]
 MessageRole = Literal["user", "assistant"]

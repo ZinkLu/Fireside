@@ -4,7 +4,7 @@ import json
 from collections.abc import Sequence
 
 from fireside.llm.testing import TestProviderControl
-from fireside_models.llm import Message, Purpose
+from fireside.models.llm import Message, Purpose
 
 
 def _gm(messages: Sequence[Message], seed: int) -> str:

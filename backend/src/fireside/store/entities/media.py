@@ -7,10 +7,10 @@ from typing import Self
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from fireside.models.ids import MediaAssetId, WorldId
+from fireside.models.media import MediaAsset, MediaKind, MediaProvenance, MediaProvenanceKind, MediaRole, MediaStatus
 from fireside.store.orm.base import Base
 from fireside.store.orm.types import JsonOf
-from fireside_models.ids import MediaAssetId, WorldId
-from fireside_models.media import MediaAsset, MediaKind, MediaProvenance, MediaProvenanceKind, MediaRole, MediaStatus
 
 
 @dataclass(frozen=True, kw_only=True)

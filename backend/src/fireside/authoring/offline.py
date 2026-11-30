@@ -10,7 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from fireside.llm.testing import TestProviderControl
-from fireside_models.authoring import (
+from fireside.models.authoring import (
     AuthoringAnswer,
     AuthoringMode,
     AuthoringOutput,
@@ -18,8 +18,8 @@ from fireside_models.authoring import (
     DraftOperation,
     GenerationRequest,
 )
-from fireside_models.ids import EntityId
-from fireside_models.llm import Message, Purpose
+from fireside.models.ids import EntityId
+from fireside.models.llm import Message, Purpose
 
 logger = logging.getLogger(__name__)
 

@@ -8,10 +8,7 @@ from typing import TYPE_CHECKING
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from fireside.server.authoring_replies import AuthoringMessageIn, ReplyState, SearchIn
-from fireside.server.container import ServerContainer
-from fireside.server.deps import authoring_service, get_container, owner_only, write
-from fireside_models.authoring import (
+from fireside.models.authoring import (
     AuthoringSession,
     MessageResult,
     Operation,
@@ -21,7 +18,10 @@ from fireside_models.authoring import (
     SearchCapabilities,
     SessionDetail,
 )
-from fireside_models.ids import AuthoringProposalId, AuthoringSessionId, EntityId, ModuleId, WorldId
+from fireside.models.ids import AuthoringProposalId, AuthoringSessionId, EntityId, ModuleId, WorldId
+from fireside.server.authoring_replies import AuthoringMessageIn, ReplyState, SearchIn
+from fireside.server.container import ServerContainer
+from fireside.server.deps import authoring_service, get_container, owner_only, write
 
 if TYPE_CHECKING:
     from fireside.authoring.service.authoring import AuthoringService

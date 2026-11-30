@@ -12,10 +12,10 @@ from fireside_kernel.repositories import TransactionScope
 
 from fireside.access.errors import AuthRequired
 from fireside.access.tokens import constant_time_eq, hash_token, parse_bearer
+from fireside.models.access import Authenticated, Principal
+from fireside.models.ids import GameId, new_principal_id
+from fireside.models.play import Seat
 from fireside.store.repos.access import PrincipalRepository, SessionRepository
-from fireside_models.access import Authenticated, Principal
-from fireside_models.ids import GameId, new_principal_id
-from fireside_models.play import Seat
 
 if TYPE_CHECKING:
     from fireside.play.service.games import GameService

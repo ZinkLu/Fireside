@@ -3,9 +3,9 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from fireside_models.ids import EntityId, WorldId, new_entity_id
-from fireside_models.module import ModuleCast
-from fireside_models.world import Entity, TreeNode
+from fireside.models.ids import EntityId, WorldId, new_entity_id
+from fireside.models.module import ModuleCast
+from fireside.models.world import Entity, TreeNode
 
 
 @dataclass(frozen=True, kw_only=True)

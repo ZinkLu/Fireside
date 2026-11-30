@@ -5,8 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from fireside_models.base import FrozenModel
-from fireside_models.ids import GameId, InviteId, PrincipalId, SeatId
+from fireside.models.base import FrozenModel
+from fireside.models.ids import GameId, InviteId, PrincipalId, SeatId
 
 PrincipalKind = Literal["owner", "guest"]
 

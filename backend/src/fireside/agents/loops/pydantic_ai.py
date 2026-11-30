@@ -41,7 +41,7 @@ from fireside.llm._pai import Metering, ensure_outside_write_transaction, native
 from fireside.llm.gateway import Gateway
 from fireside.llm.models.tokens import estimate_tokens
 from fireside.llm.streaming import forward_output
-from fireside_models.agents import HarnessSettings
+from fireside.models.agents import HarnessSettings
 
 logger = logging.getLogger(__name__)
 

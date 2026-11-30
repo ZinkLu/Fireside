@@ -1,5 +1,5 @@
-from fireside_models.rule import DocumentTypeSchema, base_world_schema, resolve_rule_schema
-from fireside_models.rule import check_rule_id
+from fireside.models.rule import DocumentTypeSchema, base_world_schema, resolve_rule_schema
+from fireside.models.rule import check_rule_id
 from fireside_kernel.errors import ValidationError
 import pytest
 

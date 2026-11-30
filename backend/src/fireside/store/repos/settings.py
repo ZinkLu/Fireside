@@ -9,11 +9,11 @@ from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
+from fireside.models.ids import ModuleId, ModuleVersionId
+from fireside.models.samples import SampleInstall
 from fireside.store.entities.settings import SampleInstallEntity, SettingEntity
 from fireside.store.orm.repository import BaseEntityRepository
 from fireside.store.orm.session import get_clock
-from fireside_models.ids import ModuleId, ModuleVersionId
-from fireside_models.samples import SampleInstall
 
 logger = logging.getLogger(__name__)
 

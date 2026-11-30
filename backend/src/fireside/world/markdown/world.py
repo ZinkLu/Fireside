@@ -7,10 +7,10 @@ from fireside_kernel.errors import ValidationError
 from fireside_kernel.front_matter import split_front_matter
 from fireside_kernel.text import normalize_name
 
+from fireside.models.ids import EntityId, WorldId, stable_id
+from fireside.models.world import Entity, TreeNode, WorldEdition, WorldSnapshot
 from fireside.world.markdown.entry import EntryFile, parse_entry_file
 from fireside.world.markdown.module import add_folder
-from fireside_models.ids import EntityId, WorldId, stable_id
-from fireside_models.world import Entity, TreeNode, WorldEdition, WorldSnapshot
 
 
 def folder_documents(

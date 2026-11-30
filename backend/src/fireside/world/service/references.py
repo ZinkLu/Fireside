@@ -10,10 +10,10 @@ from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound, ValidationError
 from fireside_kernel.text import normalize_name
 
+from fireside.models.ids import EntityId, WorldId, new_entity_id
+from fireside.models.world import DocumentDirectoryEntry, DocumentSource, Entity, LibraryEntry, TreeNode, document_paths
 from fireside.store.repos.modules import ModuleRepository
 from fireside.store.repos.world import EntityRepository, WorldRepository
-from fireside_models.ids import EntityId, WorldId, new_entity_id
-from fireside_models.world import DocumentDirectoryEntry, DocumentSource, Entity, LibraryEntry, TreeNode, document_paths
 
 
 def build_link_catalog(entities: Sequence[Entity | DocumentDirectoryEntry], tree: Sequence[TreeNode]) -> LinkCatalog:

@@ -6,7 +6,7 @@ from typing import Annotated, get_args
 
 from pydantic import BaseModel, Field, field_validator
 
-from fireside_models.agents import LoopName
+from fireside.models.agents import LoopName
 
 
 class AgentsConfig(BaseModel):

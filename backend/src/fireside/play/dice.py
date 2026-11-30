@@ -4,7 +4,7 @@ import fireside_dice
 from fireside_dice import Dice, DiceError, Term
 from fireside_kernel.errors import ValidationError
 
-from fireside_models.play import RollComparator, RollOutcome
+from fireside.models.play import RollComparator, RollOutcome
 
 
 def parse_formula(formula: str) -> list[Term]:

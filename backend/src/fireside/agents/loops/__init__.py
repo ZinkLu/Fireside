@@ -11,7 +11,7 @@ from fireside_kernel.errors import ValidationError
 from fireside.agents.config import AgentsConfig
 from fireside.agents.loop import AgentLoop
 from fireside.llm.gateway import Gateway
-from fireside_models.agents import LoopInfo, LoopName, LoopStatus
+from fireside.models.agents import LoopInfo, LoopName, LoopStatus
 
 logger = logging.getLogger(__name__)
 

@@ -12,9 +12,9 @@ from fireside_kernel.errors import VisibilityDenied
 from fireside_kernel.net import is_loopback_name
 
 from fireside.access.errors import AuthRequired
+from fireside.models.ids import GameId
 from fireside.store.orm.transaction import transaction_scope
 from fireside.store.repositories import Repositories
-from fireside_models.ids import GameId
 
 if TYPE_CHECKING:
     from fireside.access.service.invites import InviteService
@@ -24,6 +24,8 @@ if TYPE_CHECKING:
     from fireside.authoring.service.authoring import AuthoringService
     from fireside.media.service.assets import MediaAssetService
     from fireside.media.service.gc import MediaGcService
+    from fireside.models.access import Authenticated, Principal
+    from fireside.models.play import Seat
     from fireside.module.service.modules import ModuleService
     from fireside.module.service.packages import ModulePackageService
     from fireside.play.service.games import GameService
@@ -34,8 +36,6 @@ if TYPE_CHECKING:
     from fireside.world.service.entities import EntityService
     from fireside.world.service.markdown_import import MarkdownImportService
     from fireside.world.service.worlds import WorldService
-    from fireside_models.access import Authenticated, Principal
-    from fireside_models.play import Seat
 
 logger = logging.getLogger(__name__)
 

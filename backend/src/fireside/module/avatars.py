@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from fireside_models.media import AvatarFile
+from fireside.models.media import AvatarFile
 
 
 class AvatarFiles(Protocol):

@@ -13,12 +13,12 @@ from fireside_kernel.repositories import TransactionScope
 
 from fireside.agents.loop import LoopTool
 from fireside.agents.tools import TurnDeps, define_tool
+from fireside.models.ids import EntityId, SeatId
+from fireside.models.module import ModuleContent
+from fireside.models.play import EventVisibility, Game, RollComparator, Seat
+from fireside.models.world import Entity, document_paths
 from fireside.play.service.rule_tools import RuleToolService
 from fireside.play.service.table import TableService
-from fireside_models.ids import EntityId, SeatId
-from fireside_models.module import ModuleContent
-from fireside_models.play import EventVisibility, Game, RollComparator, Seat
-from fireside_models.world import Entity, document_paths
 
 
 def document_index(content: ModuleContent) -> dict[str, Entity]:

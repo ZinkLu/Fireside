@@ -12,10 +12,10 @@ from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, Vali
 
 from fireside.access.config import AccessConfig
 from fireside.access.tokens import constant_time_eq, hash_token, new_token
+from fireside.models.access import ClaimedSession, Invite, Principal, Session
+from fireside.models.ids import GameId, InviteId, PrincipalId, SeatId, new_invite_id, new_principal_id
+from fireside.models.play import Occupant
 from fireside.store.repos.access import InviteRepository, PrincipalRepository, SessionRepository
-from fireside_models.access import ClaimedSession, Invite, Principal, Session
-from fireside_models.ids import GameId, InviteId, PrincipalId, SeatId, new_invite_id, new_principal_id
-from fireside_models.play import Occupant
 
 if TYPE_CHECKING:
     from fireside.play.service.games import GameService

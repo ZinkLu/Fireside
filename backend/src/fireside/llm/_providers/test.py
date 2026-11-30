@@ -19,7 +19,7 @@ from fireside.llm._providers.base import CompletionRequest, CompletionResult
 from fireside.llm.models.tokens import estimate_messages_tokens, estimate_tokens
 from fireside.llm.schema_gen import generate_instance
 from fireside.llm.testing import TestProviderControl
-from fireside_models.llm import Availability, ModelSpec
+from fireside.models.llm import Availability, ModelSpec
 
 logger = logging.getLogger(__name__)
 

@@ -10,7 +10,7 @@ from fireside.agents.service.traces import RepoTraceSink
 from fireside.agents.host import AgentHost
 from fireside.agents.loop import LoopResult, PrefixedToolNames
 from fireside.agents.tool_host import ToolHost
-from fireside_models.authoring import (
+from fireside.models.authoring import (
     AuthoringAnswer,
     AuthoringOutput,
     Citation,
@@ -22,8 +22,8 @@ from fireside.authoring.web_search import WebSearch
 from fireside.authoring.service.authoring import AuthoringService
 from fireside.authoring.config import AuthoringConfig
 from fireside_kernel.errors import DomainError
-from fireside_models.ids import new_authoring_proposal_id
-from fireside_models.llm import Message
+from fireside.models.ids import new_authoring_proposal_id
+from fireside.models.llm import Message
 from fireside.store.orm.transaction import transaction_scope
 from fireside.store.orm.session import close_current_session
 from tests.support.env import make_env, seed
@@ -316,7 +316,7 @@ async def test_max_context_chars_bounds_static_only_and_not_progressive(ctx):
 
 
 async def test_author_can_review_and_apply_a_folder_move(ctx):
-    from fireside_models.world import TreeNode
+    from fireside.models.world import TreeNode
 
     env, seeded, loop, _, service = ctx
     service.config.context_strategy = "static"
@@ -341,7 +341,7 @@ async def test_author_can_review_and_apply_a_folder_move(ctx):
 async def test_static_fallback_retains_directory_and_excerpt_fitting_when_tools_unsupported(ctx):
     from fireside.world.service.entities import EntityService
     from fireside.world.service.worlds import WorldService
-    from fireside_models.world import TreeNode
+    from fireside.models.world import TreeNode
 
     env, seeded, loop, _, service = ctx
     # Keep default progressive strategy; disable tool support on the gateway to trigger static(fallback).

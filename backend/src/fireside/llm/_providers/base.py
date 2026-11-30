@@ -8,7 +8,7 @@ from typing import Any, Protocol
 
 from pydantic import BaseModel
 
-from fireside_models.llm import Availability, CallContext, Message, ModelSpec, Purpose
+from fireside.models.llm import Availability, CallContext, Message, ModelSpec, Purpose
 
 KeyFn = Callable[[], str | None]
 

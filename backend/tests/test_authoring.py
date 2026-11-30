@@ -7,11 +7,11 @@ from fireside.agents.loop import LoopResult
 from fireside.agents.loops.pydantic_ai import PydanticAiLoop
 from fireside.agents.tool_host import ToolHost
 from fireside.authoring.config import AuthoringConfig
-from fireside_models.authoring import AuthoringAnswer
+from fireside.models.authoring import AuthoringAnswer
 from fireside_docs import document_from_markdown, document_markdown
 from fireside_kernel.context import write_transaction
 from fireside_kernel.errors import ErrorCode, ProviderError, ValidationError
-from fireside_models.llm import Message
+from fireside.models.llm import Message
 from fireside.llm.testing import TestProviderControl
 
 API = "/api/v1"
@@ -689,9 +689,9 @@ def test_small_harness_spill_threshold_preserves_visible_read_evidence(client, a
     doc = entity(client, w["id"], "Chronicle", body_markdown=original)
     # Drive the real harness with a deliberately curious test responder. Its second request inspects what
     # actually survived the spill capability instead of trusting the application's tool return value.
-    from fireside_models.authoring import AuthoringAnswer, AuthoringOutput
+    from fireside.models.authoring import AuthoringAnswer, AuthoringOutput
     from fireside.authoring.offline import respond
-    from fireside_models.llm import Purpose
+    from fireside.models.llm import Purpose
 
     page = []
 

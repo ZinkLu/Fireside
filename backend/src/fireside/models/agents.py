@@ -8,8 +8,8 @@ from typing import Any, Final, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from fireside_models.base import FrozenModel
-from fireside_models.ids import AgentTraceId, GameId, SeatId
+from fireside.models.base import FrozenModel
+from fireside.models.ids import AgentTraceId, GameId, SeatId
 
 logger = logging.getLogger(__name__)
 

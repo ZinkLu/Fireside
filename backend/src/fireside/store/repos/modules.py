@@ -5,10 +5,10 @@ from collections.abc import Sequence
 from sqlalchemy import select, update
 from sqlalchemy.orm import load_only
 
+from fireside.models.ids import ModuleId, ModuleVersionId, WorldId
+from fireside.models.module import Module, ModuleVersion, ModuleVersionSummary
 from fireside.store.entities.modules import ModuleEntity, ModuleVersionEntity
 from fireside.store.orm.repository import BaseEntityRepository
-from fireside_models.ids import ModuleId, ModuleVersionId, WorldId
-from fireside_models.module import Module, ModuleVersion, ModuleVersionSummary
 
 
 class ModuleRepository(BaseEntityRepository[ModuleEntity]):

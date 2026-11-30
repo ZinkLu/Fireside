@@ -14,6 +14,17 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from fireside.access.service.workspace import WorkspaceSettingsService
 from fireside.agents.loops import KNOWN_LOOPS, missing_requirement, probe_loop
+from fireside.models.agents import (
+    AGENT_LOOP_KEY,
+    AgentLoopSetting,
+    AgentRole,
+    AgentTemplate,
+    AgentTrace,
+    HarnessSettings,
+    LoopAuth,
+    LoopName,
+)
+from fireside.models.ids import AgentTraceId, GameId, SeatId
 from fireside.server.container import ServerContainer
 from fireside.server.deps import (
     agent_template_service,
@@ -25,22 +36,11 @@ from fireside.server.deps import (
     seat_of,
     write,
 )
-from fireside_models.agents import (
-    AGENT_LOOP_KEY,
-    AgentLoopSetting,
-    AgentRole,
-    AgentTemplate,
-    AgentTrace,
-    HarnessSettings,
-    LoopAuth,
-    LoopName,
-)
-from fireside_models.ids import AgentTraceId, GameId, SeatId
 
 if TYPE_CHECKING:
     from fireside.agents.service.templates import AgentTemplateService
     from fireside.agents.service.traces import AgentTraceService
-    from fireside_models.access import Principal
+    from fireside.models.access import Principal
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["agents"], dependencies=[Depends(owner_only)])

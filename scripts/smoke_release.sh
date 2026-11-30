@@ -49,16 +49,41 @@ uv venv --python 3.13 "$work/venv"
 py="$work/venv/bin/python"
 uv pip install --python "$py" --find-links "$wheels" "fireside==$version"
 
+echo "Verify the wheel ships one package, fireside, with the shared models in fireside/models and no unit tests"
+"$py" -I - "$wheels" "$version" <<'PY'
+import sys
+import zipfile
+from pathlib import Path
+
+wheels, version = Path(sys.argv[1]), sys.argv[2]
+(wheel,) = wheels.glob(f"fireside-{version}-*.whl")
+names = zipfile.ZipFile(wheel).namelist()
+top = sorted({name.split("/")[0] for name in names})
+if top != ["fireside", f"fireside-{version}.dist-info"]:
+    raise SystemExit(f"{wheel.name} ships unexpected top-level entries: {top}")
+if "fireside/models/__init__.py" not in names:
+    raise SystemExit(f"{wheel.name} lacks the shared models in fireside/models")
+tests = [name for name in names if "tests" in name.split("/")[:-1]]
+if tests:
+    raise SystemExit(f"{wheel.name} ships unit tests: {tests}")
+PY
+
 echo "Verify installed imports, packaged resources and the absence of unit tests"
 probe="$("$py" -I - <<'PY'
-from importlib import resources
+import pkgutil
+from importlib import import_module, resources
 from pathlib import Path
 
 import fireside
+import fireside.models
 import fireside.server
-import fireside_models
 
-leaked = [str(p) for package in (fireside, fireside_models) for p in Path(package.__file__).parent.rglob("tests")]
+root = Path(fireside.__file__).parent
+if Path(fireside.models.__file__).parent != root / "models":
+    raise SystemExit(f"The shared models are not the subpackage fireside.models: {fireside.models.__file__}")
+for module in pkgutil.iter_modules(fireside.models.__path__, "fireside.models."):
+    import_module(module.name)
+leaked = [str(p) for p in root.rglob("tests")]
 if leaked:
     raise SystemExit(f"Unit tests were packaged: {leaked}")
 for package, *parts in (

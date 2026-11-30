@@ -6,10 +6,10 @@ from typing import Any, Self
 from sqlalchemy import CheckConstraint, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from fireside.models.agents import AgentRole, AgentTrace, ToolCallRecord, TraceOutcome
+from fireside.models.ids import AgentTraceId, GameId, SeatId
 from fireside.store.orm.base import Base
 from fireside.store.orm.types import IntBool, JsonOf
-from fireside_models.agents import AgentRole, AgentTrace, ToolCallRecord, TraceOutcome
-from fireside_models.ids import AgentTraceId, GameId, SeatId
 
 
 class AgentTraceEntity(Base):

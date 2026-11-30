@@ -4,7 +4,7 @@ import pytest
 from fireside.module.service.modules import ModuleService
 from fireside.samples.service import installs
 from fireside.samples.service.installs import SampleService
-from fireside_models.ids import new_module_version_id
+from fireside.models.ids import new_module_version_id
 from tests.support.env import make_env
 
 
