@@ -11,6 +11,8 @@ Poisons come in the following four types:
 
 ## Purchasing Poison
 
+Each poison entry in the world catalog gives the suggested price for a single dose, its type (contact, ingested, inhaled, or injury) and its effects.
+
 In some settings, laws prohibit the possession and use of poison, but an illicit dealer or unscrupulous apothecary might keep a hidden stash. Characters with criminal contacts might be able to acquire poison easily. Other characters might have to make extensive inquiries and pay bribes before they acquire the poison they seek.
 
 ## Harvesting Poison

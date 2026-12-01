@@ -23,16 +23,21 @@ from fireside.world.service.worlds import WorldService
 
 logger = logging.getLogger(__name__)
 
-SAMPLE_VERSION = "4"
+SAMPLE_VERSION = "5"
 # Only replace an editable rule that still matches a distributed edition.
 _PREVIOUS_DND_RULES = {
     "9f991b82dc00bad596d2f9e8674f2ac42a9e70803a8295fc7098bc9f633a402d",  # v2
     "fbde53febb6124f45abd1d5696c5f89f418b5b1b70409fb62c89129390ff5ec1",  # v3
+    "3969dfc92bb1d0a2349f51c66dfd10fd06d6599bf9c43fbc5c25124927da5675",  # v4
 }
-_V3_DND_WORLD = "b447e924b3581450cc683ee04bc46c89e7cdda2fc6f6257c9fd0e45a1a1b17f1"
+#: Public-world editions distributed with earlier sample versions; unedited entries follow the new edition.
+_PREVIOUS_DND_WORLDS = {
+    "3": "b447e924b3581450cc683ee04bc46c89e7cdda2fc6f6257c9fd0e45a1a1b17f1",
+    "4": "a823e1a07f0feceea8e54cbfcbda02f80a12a0c88969c2fa484bfad90fb379ac",
+}
 #: Bundled adventures whose installations from these earlier sample versions upgrade on service start.
 _UPGRADABLE = ("sunken-belfry", "spring-pavilion")
-_UPGRADE_FROM = frozenset({"2", "3"})
+_UPGRADE_FROM = frozenset({"2", "3", "4"})
 
 
 class SampleService(BaseService):
@@ -88,7 +93,7 @@ class SampleService(BaseService):
                 await self.world_service.install_edition(
                     library,
                     Origin(kind="sample", source_ref=sample.spec.world_folder),
-                    previous_snapshot_id=_V3_DND_WORLD if existing and existing.version == "3" else None,
+                    previous_snapshot_id=_PREVIOUS_DND_WORLDS.get(existing.version) if existing else None,
                 )
             for source in content.sources:
                 if not library or source != library.binding:

@@ -241,14 +241,14 @@ def entry(path, body, gear_weights):
             "skill_proficiencies": fields["Skill Proficiencies"].split(" and "),
             "tool_proficiencies": [fields["Tool Proficiency"].partition(" (see ")[0].strip("_")],
         }
-    if section == "Gameplay" and not path.stem.startswith(("Example ", "Sample ")):
+    if section == "Gameplay":
         if path.parent.name == "Poison":
             return "item", {"poison_type": subtitle(body).removesuffix(" Poison"), "cost": fields["Cost"]}
         attrs = {"hazard_type": subtitle(body)}
         if path.parent.name == "Traps":
             attrs.update(trigger=fields["Trigger"], duration=fields["Duration"])
         return "hazard", attrs
-    # Spell lists, service tables, trinkets and the example indexes are reference documents.
+    # Class spell lists, catalog tables (gear, mounts and vehicles, food and lodging) and trinkets stay text.
     return "text", {}
 
 

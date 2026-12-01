@@ -44,4 +44,4 @@ If the characters are flying or their special movement allows them to ignore Dif
 
 ## Vehicles
 
-Characters traveling in a vehicle use the vehicle's speed in miles per hour (as shown in "Equipment") to determine their rate of travel, and they don't choose a travel pace.
+Characters traveling in a vehicle use the vehicle's speed in miles per hour (as shown in the world's Mounts and Vehicles catalog; see also [[Mount and Vehicle Procedures]]) to determine their rate of travel, and they don't choose a travel pace.

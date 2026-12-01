@@ -585,11 +585,11 @@ def test_progressive_to_proposal_validation_failure_preserves_session_reply_answ
     assert payload["message"]["content"] == "Here is my full explanation even if proposal compilation fails."
 
 
-def test_srd_1169_progressive_edit_concurrent_human_edit_and_merge_apply_e2e(client):
+def test_srd_1163_progressive_edit_concurrent_human_edit_and_merge_apply_e2e(client):
     assert client.post(f"{API}/play/samples/sunken-belfry").status_code == 201
     wid = next(w["id"] for w in client.get(f"{API}/worlds").json() if w["rules"] == "dnd5e_srd")
     directory = client.get(f"{API}/worlds/{wid}/document-directory").json()
-    assert len(directory) == 1169
+    assert len(directory) == 1163
     sage_id = next(doc["id"] for doc in directory if doc["name"] == "Sage")
     acolyte_id = next(doc["id"] for doc in directory if doc["name"] == "Acolyte")
 

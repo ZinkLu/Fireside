@@ -64,3 +64,7 @@ Each spell belongs to a school of magic, as listed in the table. These categorie
 
 If a spell is on a class's spell list, the class's name appears in parentheses after the spell's school of magic. Some features add a spell to a character's spell list even if the character isn't a member of a class in the parentheses.
 
+To check whether a caster can prepare or learn a spell, read the spell entry's class tag (the `classes` attribute) and the character's features, such as subclass or feat spells. The world catalog also has one spell list per class (for example, Wizard Spell List) that groups the same spells by level for browsing; do not keep a separate copy here. In SRD 5.2.1 the list tables omit two spells whose entries name the class: Phantasmal Force (Bard, Sorcerer, Wizard) and Mind Spike (Sorcerer). Follow the spell entry.
+
+To pay an NPC to cast a spell, use [[Spellcasting Services]].
+

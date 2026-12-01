@@ -25,7 +25,7 @@ _**Point Cost.**_ You have 27 points to spend on your ability scores. The cost o
 
 ## Assign Ability Scores
 
-Once you've generated six scores, assign them to Strength, Dexterity, Constitution, Intelligence, Wisdom, and Charisma, keeping in mind your class's primary ability. Fill in the ability modifiers as well.
+Once you've generated six scores, assign them to Strength, Dexterity, Constitution, Intelligence, Wisdom, and Charisma, keeping in mind your class's primary ability. Determine the ability modifiers as well.
 
 If you're using the Standard Array option, consult the table for suggestions on where to assign scores for your character's class. The table puts the highest scores in a class's main abilities. If you used a different method to generate the scores, you may still use this table to guide where you place your highest and lowest scores.
 
@@ -52,7 +52,7 @@ Some players like to increase their class's primary ability, while others prefer
 
 ## Determine Ability Modifiers
 
-Finally, determine your ability modifiers using this table. Write the modifier next to each of your scores.
+Finally, determine your ability modifiers using this table. Record the modifier with each score.
 
 | Score   |   Modifier |
 |---------|------------|

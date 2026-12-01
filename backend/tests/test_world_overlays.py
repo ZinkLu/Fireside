@@ -164,7 +164,7 @@ def test_v3_upgrade_refreshes_factory_entries_and_keeps_edited_entries_and_pinne
             assert host.get(f"{API}/entities/{ids['Aboleth']}").json()["attributes"] == {}
             edit_body(host, ids["Owl"], "My owl")
 
-    monkeypatch.setattr(samples, "_V3_DND_WORLD", pin)
+    monkeypatch.setattr(samples, "_PREVIOUS_DND_WORLDS", {"3": pin})
     monkeypatch.setattr(
         samples, "_PREVIOUS_DND_RULES", {bundled_rule_snapshot(parse_rule_folder(old_rules)).fingerprint}
     )

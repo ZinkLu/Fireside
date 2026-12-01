@@ -185,7 +185,7 @@ test("Workspace cover renders accurate stats without bulk reads, rule selection 
   const stamp = Date.now().toString(36);
   const versionId = await sampleVersion(request);
 
-  // 1. 1,169-entry SRD world cover: exact stats, search/create/start/continue actions, zero bulk or entity detail fetches.
+  // 1. 1,163-entry SRD world cover: exact stats, search/create/start/continue actions, zero bulk or entity detail fetches.
   const worlds: WorldSummary[] = await (await request.get(`${API}/worlds`)).json();
   const srd = worlds.find((w) => w.rules === "dnd5e_srd")!;
   const bulkReads: string[] = [];
@@ -204,7 +204,7 @@ test("Workspace cover renders accurate stats without bulk reads, rule selection 
   const cover = page.getByRole("region", { name: "工作区扉页" });
   await expect(cover).toBeVisible();
   await expect(cover.getByRole("heading", { name: srd.name })).toBeVisible();
-  await expect(cover.getByLabel("工作区统计")).toContainText("1,169");
+  await expect(cover.getByLabel("工作区统计")).toContainText("1,163");
   await expect(cover.getByRole("button", { name: "从这里开始" })).toBeVisible();
   await expect(cover.getByRole("button", { name: "搜索文档" })).toBeVisible();
   await expect(cover.getByRole("button", { name: "新建文档" })).toBeVisible();

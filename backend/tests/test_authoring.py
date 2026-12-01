@@ -181,7 +181,7 @@ def test_srd_world_generates_workspace_and_document_proposals_within_default_bud
         if authoring_strategy == "progressive":
             assert len(request.prompt) < 8000
             brief = json.loads(request.prompt)
-            assert brief["workspace"]["stats"]["documents"] == 1169
+            assert brief["workspace"]["stats"]["documents"] == 1163
             assert not {"file_tree", "sources", "history", "proposal_history"}.intersection(brief)
             assert request.output_type is AuthoringAnswer
             assert {t.name for t in request.tools} == {
@@ -210,7 +210,7 @@ def test_srd_world_generates_workspace_and_document_proposals_within_default_bud
     wid = next(w["id"] for w in client.get(f"{API}/worlds").json() if w["rules"] == "dnd5e_srd")
     path = f"{API}/worlds/{wid}"
     directory = client.get(f"{path}/document-directory").json()
-    assert len(directory) == 1169
+    assert len(directory) == 1163
     sage = next(doc["id"] for doc in directory if doc["name"] == "Sage")
     original = client.get(f"{API}/entities/{sage}").json()["body_markdown"]
 

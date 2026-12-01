@@ -83,7 +83,7 @@ def test_default_progressive_falls_back_to_static_when_model_does_not_support_to
     assert detail["output"]["_context"]["brief_chars"] > 0
 
 
-def test_default_progressive_srd_1169_e2e_unbounded_by_max_context_chars_and_strict_apply(client, monkeypatch):
+def test_default_progressive_srd_1163_e2e_unbounded_by_max_context_chars_and_strict_apply(client, monkeypatch):
     assert client.container.config.authoring.context_strategy == "progressive"
     assert client.container.config.authoring.apply_strategy == "strict"
 
@@ -113,7 +113,7 @@ def test_default_progressive_srd_1169_e2e_unbounded_by_max_context_chars_and_str
     assert client.post(f"{API}/play/samples/sunken-belfry").status_code == 201
     wid = next(w["id"] for w in client.get(f"{API}/worlds").json() if w["rules"] == "dnd5e_srd")
     directory = client.get(f"{API}/worlds/{wid}/document-directory").json()
-    assert len(directory) == 1169
+    assert len(directory) == 1163
     warlock = next(doc["id"] for doc in directory if doc["name"] == "Warlock")
     sage = next(doc["id"] for doc in directory if doc["name"] == "Sage")
     warlock_before = client.get(f"{API}/entities/{warlock}").json()["body_markdown"]
@@ -136,7 +136,7 @@ def test_default_progressive_srd_1169_e2e_unbounded_by_max_context_chars_and_str
     assert document_from_markdown(warlock_after) == document_from_markdown(op["body_markdown"])
 
     # 2. Verify trace recorded progressive and brief stayed fixed-size.
-    assert observed_briefs[-1]["workspace"]["stats"]["documents"] == 1169  # type: ignore[index]
+    assert observed_briefs[-1]["workspace"]["stats"]["documents"] == 1163  # type: ignore[index]
     detail = client.get(f"{API}/agent-traces/{traces[-1].id}").json()
     assert detail["output"]["_context"]["context_strategy"] == "progressive"
     assert detail["output"]["_context"]["brief_chars"] < 8000

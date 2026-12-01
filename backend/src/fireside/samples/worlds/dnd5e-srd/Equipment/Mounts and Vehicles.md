@@ -1,6 +1,6 @@
 # Mounts and Vehicles
 
-A mount can help you move more quickly through the wilderness, but its primary purpose is to carry gear that would otherwise slow you down. The table shows each animal's carrying capacity. See "Monsters" for the animals' stat blocks.
+A mount can help you move more quickly through the wilderness, but its primary purpose is to carry gear that would otherwise slow you down. The table shows each animal's carrying capacity. See "Monsters" for the animals' stat blocks. Pulling capacity, barding, vehicle speed conditions, crew, private cabins and ship repair are rule procedures in the rulebook's Mount and Vehicle Procedures.
 
 | Item          | Carrying Capacity   | Cost   |
 |---------------|---------------------|--------|
@@ -12,14 +12,6 @@ A mount can help you move more quickly through the wilderness, but its primary p
 | Mule          | 420 lb.             | 8 GP   |
 | Pony          | 225 lb.             | 30 GP  |
 | Warhorse      | 540 lb.             | 400 GP |
-
-## Mounts and Cargo
-
-An animal pulling a carriage, cart, chariot, sled, or wagon can move weight up to five times its base carrying capacity, including the weight of the vehicle. If multiple animals pull the same vehicle, add their carrying capacities together.
-
-## Barding
-
-Barding is armor designed for a mount. Any type of armor in the Armor tables in "Equipment" can be purchased as barding. The cost is four times the normal cost, and it weighs twice as much.
 
 ## Tack, Harness, and Drawn Vehicles
 
@@ -40,11 +32,9 @@ A saddle comes with a bit, a bridle, reins, and any other equipment needed to us
 
 ## Large Vehicles
 
-The Airborne and Waterborne Vehicles table provides statistics for various types of large vehicles. The following notes apply.
+The Airborne and Waterborne Vehicles table provides statistics for various types of large vehicles. The Crew column is the minimum number of skilled hirelings; Passengers counts hammock berths.
 
-### Speed
-
-A ship sailing against a strong wind moves at half speed. In a dead calm (no wind), waterborne ships can't move under sail and must be rowed. Keelboats and Rowboats are used on lakes and rivers. If going downstream, add the speed of the current (typically 3 miles per hour) to the speed of the vehicle. These vehicles can't be rowed against any significant current, but they can be pulled upstream by draft animals on the shores. A Rowboat can be carried and weighs 100 pounds.
+Keelboats and Rowboats are used on lakes and rivers. A Rowboat can be carried and weighs 100 pounds.
 
 | Ship         | Speed     |   Crew | Passengers   | Cargo (Tons)   |   AC |   HP | Damage Threshold   | Cost      |
 |--------------|-----------|--------|--------------|----------------|------|------|--------------------|-----------|
@@ -56,18 +46,6 @@ A ship sailing against a strong wind moves at half speed. In a dead calm (no win
 | Sailing Ship | 2 mph     |     20 | 20           | 100            |   15 |  300 | 15                 | 10,000 GP |
 | Warship      | 2 1/2 mph |     60 | 60           | 200            |   15 |  500 | 20                 | 25,000 GP |
 
-### Crew
+### Fares
 
-A ship larger than a Keelboat or Rowboat needs a crew of skilled hirelings (see "Hirelings" later in "Equipment") to function. The minimum number of skilled hirelings needed to crew a ship depends on the type of ship, as shown in the table.
-
-### Passengers
-
-The table lists the number of Small and Medium passengers the ship can accommodate using hammocks. A ship outfitted with private accommodations can carry one-fifth as many passengers. A passenger usually pays 5 SP per day for a hammock, but prices can vary from ship to ship. A small private cabin usually costs 2 GP per day.
-
-### Damage Threshold
-
-If a vehicle has a damage threshold (see "Rules Glossary"), it's noted in the table.
-
-### Ship Repair
-
-Repairs to a damaged ship can be made while the vessel is berthed. Repairing 1 Hit Point of damage requires 1 day and costs 20 GP for materials and labor. If the repairs are made in a location where supplies and skilled labor are abundant, such as a city shipyard, the repair time and cost are halved.
+A passenger usually pays 5 SP per day for a hammock, but prices can vary from ship to ship. A small private cabin usually costs 2 GP per day.
