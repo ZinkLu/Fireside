@@ -75,8 +75,8 @@ test("Public, threshold and secret GM rolls render in two live windows without r
 test("The theme palette receives pointer events above the story mask @smoke", async ({ page, request }) => {
   const versionId = await sampleVersion(request);
   await openGame(page, versionId, { GM: "me" });
-  await page.getByTitle("切换牌桌主题色").click();
-  const palette = page.getByRole("region", { name: "切换牌桌主题色" });
+  await page.getByTitle("切换全局主题色").click();
+  const palette = page.getByRole("region", { name: "切换全局主题色" });
   await expect(palette).toBeVisible();
   const swatch = palette.locator(".fs-swatch-dot").nth(1);
   expect(await swatch.evaluate(element => {

@@ -6,7 +6,7 @@ import { Link } from "react-router";
 import { useWorlds } from "../entities/world";
 import { NewWorldDialog } from "../features/authoring/NewWorldDialog";
 import { APP_MODULES } from "../shared/modules";
-import { useModuleTheme } from "../shared/moduleTheme";
+import { useAppTheme } from "../shared/appTheme";
 import { EmptyState } from "../shared/ui/EmptyState";
 import { Icon } from "../shared/ui/Icon";
 import { QueryState } from "../shared/ui/QueryState";
@@ -16,7 +16,7 @@ import "../shared/studio-desk.css";
 
 function WorldStudioCard({ world, index }: { world: WorldDetail; index: number }) {
   const description = markdownPreview(world.description);
-  const { theme } = useModuleTheme([world.id]);
+  const { theme } = useAppTheme();
 
   return (
     <MotionReveal variant="rise" delayIndex={index}>

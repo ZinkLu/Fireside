@@ -11,7 +11,7 @@ import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
 import { APP_MODULES } from "../shared/modules";
-import { useModuleTheme } from "../shared/moduleTheme";
+import { useAppTheme } from "../shared/appTheme";
 import { EmptyState } from "../shared/ui/EmptyState";
 import { Icon } from "../shared/ui/Icon";
 import { QueryState } from "../shared/ui/QueryState";
@@ -31,7 +31,7 @@ interface ModuleCreateBody {
 function ModuleStudioCard({ module, worldName, index }: { module: Module; worldName?: string; index: number }) {
   const rulesQuery = useRules();
   const ruleName = ruleLabel(rulesQuery.data, module.rules);
-  const { theme } = useModuleTheme([module.id, module.world_id]);
+  const { theme } = useAppTheme();
 
   return (
     <MotionReveal variant="rise" delayIndex={index}>

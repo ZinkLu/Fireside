@@ -175,12 +175,12 @@ function TopBar({ ctx, children }: { ctx: TableCtx; children?: ReactNode }) {
       <ConnectionBadge ctx={ctx} />
       {!ctx.isGuest && ctx.game.gm ? <Button variant="ghost" icon aria-label="调用记录" title="调用记录" onClick={ctx.onTraces}><Icon name="archive" size={18} /></Button> : null}
       <span className="fs-topbar__theme-wrap">
-        <Button size="sm" variant="ghost" className="fs-topbar__theme-btn" aria-expanded={themeOpen} title="切换牌桌主题色" onClick={() => { setThemeOpen((open) => !open); }}>
+        <Button size="sm" variant="ghost" className="fs-topbar__theme-btn" aria-expanded={themeOpen} title="切换全局主题色" onClick={() => { setThemeOpen((open) => !open); }}>
           <Icon name="palette" size={15} />
           <span>{ctx.theme.name}</span>
         </Button>
         {themeOpen ? (
-          <div className="fs-theme-popover" role="region" aria-label="切换牌桌主题色">
+          <div className="fs-theme-popover" role="region" aria-label="切换全局主题色">
             {ctx.themePresets.map((preset) => (
               <Button
                 key={preset.id}
@@ -197,8 +197,8 @@ function TopBar({ ctx, children }: { ctx: TableCtx; children?: ReactNode }) {
               type="color"
               className="fs-popover-color"
               value={ctx.theme.colors.accent}
-              title="自定义模组主题色"
-              aria-label="自定义模组主题色"
+              title="自定义主题色"
+              aria-label="自定义主题色"
               onChange={ctx.onSelectCustomColor}
             />
           </div>
