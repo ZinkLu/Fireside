@@ -2,6 +2,8 @@
 
 This section presents the Bard spell list. The spells are organized by spell level and then alphabetized, and each spell's school of magic is listed. In the Special column, _C_ means the spell requires Concentration, _R_ means it's a Ritual, and _M_ means it requires a specific Material component.
 
+Fireside editorial note: SRD 5.2.1 names Bard in the class tag of _Phantasmal Force_ but omits it from this table; the level 2 table includes it so the list matches the spell entries. This reconciles the source; it is not an official erratum.
+
 ## Cantrips (Level 0 Bard Spells)
 
 | Spell              | School        | Special   |
@@ -66,6 +68,7 @@ This section presents the Bard spell list. The spells are organized by spell lev
 | _Locate Object_            | Divination    | C         |
 | _Magic Mouth_              | Illusion      | R, M      |
 | _Mirror Image_             | Illusion      | —         |
+| _Phantasmal Force_         | Illusion      | C         |
 | _See Invisibility_         | Divination    | —         |
 | _Shatter_                  | Evocation     | —         |
 | _Silence_                  | Illusion      | C, R      |
