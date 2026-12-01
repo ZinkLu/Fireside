@@ -1,6 +1,6 @@
 # Lifestyle Expenses
 
-Lifestyle expenses summarize the cost of living in a fantasy world. They cover lodging, food, equipment maintenance, and other necessities.
+Use this for recurring upkeep between adventures or during long stays. Lifestyle expenses summarize the cost of living in a fantasy world. They cover lodging, food, equipment maintenance, and other necessities. Ordinary meals and lodging are already included; the world's Food, Drink, and Lodging catalog prices individual purchases such as a single meal or one night at an inn. The costs below are SRD baselines that a setting's own prices can replace.
 
 At the start of each week or month (GM's choice), choose a lifestyle below — Wretched, Squalid, Poor, Modest, Comfortable, Wealthy, or Aristocratic — and pay the price to sustain that lifestyle.
 

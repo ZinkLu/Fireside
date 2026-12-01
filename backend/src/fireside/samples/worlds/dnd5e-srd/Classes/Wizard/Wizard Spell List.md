@@ -2,6 +2,8 @@
 
 This section presents the Wizard spell list. The spells are organized by spell level and then alphabetized, and each spell's school of magic is listed. In the Special column, _C_ means the spell requires Concentration, _R_ means it's a Ritual, and _M_ means it requires a specific Material component.
 
+Fireside editorial note: SRD 5.2.1 names Wizard in the class tag of _Phantasmal Force_ but omits it from this table; the level 2 table includes it so the list matches the spell entries. This reconciles the source; it is not an official erratum.
+
 ## Cantrips (Level 0 Wizard Spells)
 
 | Spell              | School        | Special   |
@@ -88,6 +90,7 @@ This section presents the Wizard spell list. The spells are organized by spell l
 | _Mind Spike_            | Divination    | C         |
 | _Mirror Image_          | Illusion      | —         |
 | _Misty Step_            | Conjuration   | —         |
+| _Phantasmal Force_      | Illusion      | C         |
 | _Ray of Enfeeblement_   | Necromancy    | C         |
 | _Rope Trick_            | Transmutation | —         |
 | _Scorching Ray_         | Evocation     | —         |

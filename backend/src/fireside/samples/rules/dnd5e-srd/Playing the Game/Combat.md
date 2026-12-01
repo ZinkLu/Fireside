@@ -157,7 +157,7 @@ _**Making an Opportunity Attack.**_ You can make an Opportunity Attack when a cr
 
 ## Mounted Combat
 
-A willing creature that is at least one size larger than a rider and that has an appropriate anatomy can serve as a mount, using the following rules.
+A willing creature that is at least one size larger than a rider and that has an appropriate anatomy can serve as a mount, using the following rules. Saddle effects (such as a Military Saddle's Advantage to remain mounted) are in the world's Mounts and Vehicles catalog; mount armor is in [[Mount and Vehicle Procedures]].
 
 ### Mounting and Dismounting
 

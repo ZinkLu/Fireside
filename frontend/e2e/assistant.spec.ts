@@ -397,7 +397,7 @@ test("Static strategy override generates and applies proposals without regressio
   }
 });
 
-test("Default progressive strategy shows localized Chinese status frames and applies a targeted proposal on SRD 1,169-doc world", async ({ page, request }) => {
+test("Default progressive strategy shows localized Chinese status frames and applies a targeted proposal on SRD 1,163-doc world", async ({ page, request }) => {
   const errors = watchErrors(page);
 
   try {
@@ -405,7 +405,7 @@ test("Default progressive strategy shows localized Chinese status frames and app
     const worlds: WorldSummary[] = await (await request.get("/api/v1/worlds")).json();
     const srd = worlds.find((w) => w.rules === "dnd5e_srd")!;
     const directory: DirectoryEntry[] = await (await request.get(`/api/v1/worlds/${srd.id}/document-directory`)).json();
-    expect(directory.length).toBe(1169);
+    expect(directory.length).toBe(1163);
     const sage = directory.find((d) => d.name === "Sage")!;
 
     // Keep default progressive + strict strategy; add mild latency so streaming status frames stay observable.

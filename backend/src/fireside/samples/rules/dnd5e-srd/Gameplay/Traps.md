@@ -1,6 +1,6 @@
 # Traps
 
-Read the named trap. Compare the party's positions and actions with its trigger. Use the entry's detection and disarm procedures, then resolve its effect, duration and reset if triggered.
+Read the named trap; concrete traps are hazard entries in the world catalog. Compare the party's positions and actions with its trigger. Use the entry's detection and disarm procedures, then resolve its effect, duration and reset if triggered.
 
 ## Parts of a Trap
 

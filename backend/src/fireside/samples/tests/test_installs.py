@@ -15,10 +15,10 @@ async def env(tmp_path):
     await e.db.dispose()
 
 
-async def test_only_factory_installations_of_versions_2_and_3_upgrade(env, monkeypatch):
+async def test_only_factory_installations_of_earlier_versions_upgrade(env, monkeypatch):
     samples = await env.load(SampleService)
     records = {
-        "sunken-belfry": "2",
+        "sunken-belfry": "4",
         "spring-pavilion": "1",
         "private-adventure": "3",
         "current-adventure": installs.SAMPLE_VERSION,

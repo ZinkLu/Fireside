@@ -4,9 +4,9 @@ Read the chosen background and species entries. Use [[Character Origins]] for th
 
 ## Choose a Background
 
-Choose your character's background, and write it on your character sheet. You can choose any of the backgrounds detailed in "Character Origins," and your GM might offer additional backgrounds as options.
+Choose your character's background and record it. You can choose any of the backgrounds detailed in "Character Origins," and your GM might offer additional backgrounds as options.
 
-The background you choose influences step 3, when you determine your character's ability scores. If you're having trouble choosing, the table shows which backgrounds benefit which ability scores. Look for your class's primary ability there.
+The background you choose influences step 3, when you determine your character's ability scores. If you're having trouble choosing, the table shows example backgrounds that benefit each ability score; each background entry lists the three abilities it can increase. Look for your class's primary ability.
 
 | Ability      | Background   |
 |--------------|--------------|
@@ -17,25 +17,25 @@ The background you choose influences step 3, when you determine your character's
 | Wisdom       | Acolyte      |
 | Charisma     | Acolyte      |
 
-_**Record Your Feat.**_ A background gives you a feat, which grants your character particular capabilities. Feats are detailed in "Feats." Write the feat on your character sheet.
+_**Record Your Feat.**_ A background gives you a feat, which grants your character particular capabilities. Read the feat's entry (see [[Feats]]) and record it.
 
-_**Note Proficiencies.**_ Your background gives proficiency in two skills and with one tool. Record this information on your character sheet.
+_**Note Proficiencies.**_ Your background gives proficiency in two skills and with one tool. Record them.
 
-Your class also gives proficiencies. Check your class description in "Classes" and note the proficiencies on your character sheet.
+Your class also gives proficiencies. Read the class entry and record those proficiencies.
 
-The features table in your class description shows your Proficiency Bonus (described in "Playing the Game"), which is +2 for a level 1 character. Note this number on your character sheet. You'll fill in other numbers connected to these proficiencies in step 5.
+The features table in your class description shows your Proficiency Bonus (described in "Playing the Game"), which is +2 for a level 1 character. Record it. You'll derive other numbers connected to these proficiencies in step 5.
 
 ## Choose Starting Equipment
 
 Your background and class both provide starting equipment. Any coins that you gain at this step can be immediately spent on equipment from "Equipment."
 
-Record your chosen equipment on your character sheet. Equipment is described in "Equipment," but for now you can just write it all down and look up the specifics in "Equipment" later. Note any coins you have left after purchasing your equipment.
+Record your chosen equipment and any coins left after purchasing it. Read each item's entry for its specifics (see [[Equipment]]). Optionally, roll once on the world's Trinkets table for a Tiny trinket.
 
 ## Choose a Species
 
-Choose a species for your character. The following species options are detailed in "Character Origins": Dragonborn, Dwarf, Elf, Gnome, Goliath, Halfling, Human, Orc, and Tiefling. Once you've chosen a species, write it on your character sheet. Then record your species' traits.
+Choose a species for your character. The following species options are detailed in "Character Origins": Dragonborn, Dwarf, Elf, Gnome, Goliath, Halfling, Human, Orc, and Tiefling. Record the species and its traits.
 
-Your character's size and Speed are determined by the character's species; record these in the appropriate places on your character sheet as well (you may write just the first letter of your size).
+Your character's size and Speed are determined by the character's species; record these as well.
 
 ## Choose Languages
 

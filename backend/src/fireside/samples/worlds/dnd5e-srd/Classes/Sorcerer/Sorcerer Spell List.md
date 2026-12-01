@@ -2,6 +2,8 @@
 
 This section presents the Sorcerer spell list. The spells are organized by spell level and then alphabetized, and each spell's school of magic is listed. In the Special column, _C_ means the spell requires Concentration, _R_ means it's a Ritual, and _M_ means it requires a specific Material component.
 
+Fireside editorial note: SRD 5.2.1 names Sorcerer in the class tag of _Mind Spike_ and _Phantasmal Force_ but omits them from this table; the level 2 table includes them so the list matches the spell entries. This reconciles the source; it is not an official erratum.
+
 ## Cantrips (Level 0 Sorcerer Spells)
 
 | Spell              | School        | Special   |
@@ -70,8 +72,10 @@ This section presents the Sorcerer spell list. The spells are organized by spell
 | _Knock_              | Transmutation | —         |
 | _Levitate_           | Transmutation | C         |
 | _Magic Weapon_       | Transmutation | —         |
+| _Mind Spike_         | Divination    | C         |
 | _Mirror Image_       | Illusion      | —         |
 | _Misty Step_         | Conjuration   | —         |
+| _Phantasmal Force_   | Illusion      | C         |
 | _Scorching Ray_      | Evocation     | —         |
 | _See Invisibility_   | Divination    | —         |
 | _Shatter_            | Evocation     | —         |

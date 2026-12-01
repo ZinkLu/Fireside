@@ -10,7 +10,7 @@ world_folder: dnd5e-srd
 world_sources:
 - world_id: wld_18WRY85SF34KD04XS88TDMCPVS
   name: D&D SRD 5.2.1 公共资料
-  snapshot_id: a823e1a07f0feceea8e54cbfcbda02f80a12a0c88969c2fa484bfad90fb379ac
+  snapshot_id: ea320b077361d4ef94897128bc3227d20508c379a436ab23829a05d80d5b635a
 ---
 
 暴雨冲开了旧礼拜堂的地下墓室。青铜丧钟响起时，铁匠老巴伦闯进酒馆，悬赏寻找失踪的学徒。
