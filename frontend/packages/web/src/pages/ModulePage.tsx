@@ -12,7 +12,7 @@ import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
 import { useWikiDraftIds } from "../shared/drafts";
 import { APP_MODULES } from "../shared/modules";
-import { useModuleTheme } from "../shared/moduleTheme";
+import { useAppTheme } from "../shared/appTheme";
 import { QueryState } from "../shared/ui/QueryState";
 import { WorldBindings } from "../features/modules/WorldBindings";
 import { useWorlds } from "../entities/world";
@@ -160,7 +160,7 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
 
   const worlds = useWorlds();
   const [libraries, setLibraries] = useState<string[]>([]);
-  const moduleTheme = useModuleTheme([module.id, module.world_id]);
+  const moduleTheme = useAppTheme();
 
   // Serialize module edits and conversions to use the latest revision.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -312,7 +312,7 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
           <Field label="简介">
             <TextArea rows={3} value={infoSeed} onChange={setInfoSeed} />
           </Field>
-          <Field label="牌桌主题色">
+          <Field label="全局主题色">
             <div className="ed-swatches">
               {moduleTheme.presets.map((preset) => (
                 <ThemeScope key={preset.id} theme={preset}>

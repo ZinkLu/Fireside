@@ -27,7 +27,7 @@ import { useAction } from "../shared/api/useAction";
 import { useMediaUrl } from "../shared/api/useMediaUrl";
 import { errorText } from "../shared/i18n/errors";
 import { APP_MODULES } from "../shared/modules";
-import { useModuleTheme } from "../shared/moduleTheme";
+import { useAppTheme } from "../shared/appTheme";
 import { useLaunchTransition } from "../shared/ui/launchTransition";
 import { QueryState } from "../shared/ui/QueryState";
 import "../shared/play.css";
@@ -109,7 +109,7 @@ function isInteractiveShortcutBlocked(target: EventTarget | null): boolean {
 }
 
 function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
-  const { title: moduleTitle, seats, seed, version } = lobby;
+  const { title: moduleTitle, seats, seed } = lobby;
   const client = useClient();
   const nav = useNavigate();
   const launchTransition = useLaunchTransition();
@@ -240,7 +240,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
   const openPlayerCount = playerEntries.filter((entry) => occupantOf(entry.entityId) === "open").length;
 
   const intro = seed.trim();
-  const { theme } = useModuleTheme([version.module_id, versionId]);
+  const { theme } = useAppTheme();
 
   const mineHeadline = mineEntry
     ? (mineEntry.role === "gm" ? "你担任 GM" : `你扮演 ${mineEntry.name}`)

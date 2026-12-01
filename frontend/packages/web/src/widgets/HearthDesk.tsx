@@ -7,7 +7,7 @@ import { useGame, useGameEvents } from "../entities/play";
 import { SeatAvatar } from "../features/table/CastList";
 import { seatColorOf } from "../features/table/seatColor";
 import { gameViewKey } from "../shared/api/qk";
-import { useModuleTheme } from "../shared/moduleTheme";
+import { useAppTheme } from "../shared/appTheme";
 import { readingSpans } from "../shared/ui/readingMarkdown";
 
 function titleParts(title: string) {
@@ -33,7 +33,7 @@ export function CurrentGame({ summary, module, menu }: { summary: GameSummary; m
   const events = useGameEvents(summary.id, gameViewKey(detail.data));
   const game = detail.data;
   const parts = titleParts(module?.title ?? summary.title);
-  const { theme } = useModuleTheme([summary.id, summary.module_id]);
+  const { theme } = useAppTheme();
   const latest = events.data?.filter((e) => ["speech", "action", "narration"].includes(e.kind)).at(-1);
   const who = latest ? (latest.kind === "narration" ? "GM" : speakerOf(game?.seats ?? [], latest)) : undefined;
   const href = `/play/${encodeURIComponent(summary.id)}`;

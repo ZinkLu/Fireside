@@ -13,7 +13,7 @@ import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
 import { errorText } from "../shared/i18n/errors";
 import { modulePath } from "../shared/modules";
-import { useModuleTheme } from "../shared/moduleTheme";
+import { useAppTheme } from "../shared/appTheme";
 
 /** Overflow action menu for a game card or row. */
 export function GameActionMenu({ game, onDelete }: { game: GameSummary; onDelete: (game: GameSummary) => void }) {
@@ -67,7 +67,7 @@ function GamePreview({ summary }: { summary: GameSummary }) {
   const detail = useGame(summary.id);
   const game = detail.data;
   const cast = game?.seats.filter(seat => seat.on_scene && seat.role !== "gm") ?? [];
-  const { theme } = useModuleTheme([summary.id, summary.module_id]);
+  const { theme } = useAppTheme();
 
   return (
     <ThemeScope theme={theme}>
@@ -162,7 +162,7 @@ export function RecentGamesMenu({ firstPage, updatedAt, currentId, onDelete }: {
 export function AdventureCard({ module, index = 0 }: { module: ApiModuleCard; index?: number }) {
   const version = module.latest_version;
   const startTo = version ? `/play/new/${version.id}` : undefined;
-  const { theme } = useModuleTheme([module.id]);
+  const { theme } = useAppTheme();
 
   return (
     <MotionReveal variant="rise" delayIndex={index}>
@@ -192,7 +192,7 @@ export function AdventureCard({ module, index = 0 }: { module: ApiModuleCard; in
 
 /** Sample module card using the unified ModuleCard component. */
 export function SampleCard({ sample, primary = false, index = 0 }: { sample: Sample; primary?: boolean; index?: number }) {
-  const { theme } = useModuleTheme([sample.name]);
+  const { theme } = useAppTheme();
 
   return (
     <MotionReveal variant="rise" delayIndex={index}>

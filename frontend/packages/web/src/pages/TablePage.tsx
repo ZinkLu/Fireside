@@ -17,7 +17,7 @@ import { useClient, useGuestSession } from "../shared/api/client";
 import { gameViewKey, qk } from "../shared/api/qk";
 import { useGameStream } from "../shared/api/realtime";
 import { errorText } from "../shared/i18n/errors";
-import { useModuleTheme } from "../shared/moduleTheme";
+import { useAppTheme } from "../shared/appTheme";
 import { Icon } from "../shared/ui/Icon";
 import { QueryState } from "../shared/ui/QueryState";
 import { useMediaQuery } from "../shared/ui/useMediaQuery";
@@ -68,7 +68,7 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
   const compact = useMediaQuery("(max-width: 1100px)");
   const narrow = useMediaQuery("(max-width: 900px)");
   const panels = panelsFor(game, isGuest);
-  const tableTheme = useModuleTheme([game.id, game.module_id]);
+  const tableTheme = useAppTheme();
   const [chosen, setChosen] = useState<PanelKey | null>(null);
   const panel = chosen && panels.includes(chosen) ? chosen : panels[0];
   const [sheet, setSheet] = useState<AsideKey | null>(null);

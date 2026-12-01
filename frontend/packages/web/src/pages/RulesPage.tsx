@@ -9,7 +9,7 @@ import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
 import { errorText } from "../shared/i18n/errors";
 import { APP_MODULES, rulePath } from "../shared/modules";
-import { useModuleTheme } from "../shared/moduleTheme";
+import { useAppTheme } from "../shared/appTheme";
 import { EmptyState } from "../shared/ui/EmptyState";
 import { Icon } from "../shared/ui/Icon";
 import { SearchField } from "../shared/ui/SearchField";
@@ -26,7 +26,7 @@ function RuleStudioCard({
   moduleCount: number;
   index: number;
 }) {
-  const { theme } = useModuleTheme([item.system]);
+  const { theme } = useAppTheme();
   const ruleTypes = item.doc_types.filter((docType) => docType.key !== "text");
 
   const typePreview = ruleTypes
