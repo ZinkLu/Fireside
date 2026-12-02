@@ -26,8 +26,8 @@ test("Install a sample to play with AI, write a note and whisper to the GM", asy
   const card = page.getByRole("article").filter({ hasText: "春风亭·雪夜刀" }).filter({ has: cardAction }).first();
   await card.getByRole("button", { name: "安装并开一局" }).or(card.getByRole("link", { name: "开一局" })).click();
   await page.waitForURL(/\/play\/new\//);
-  await page.getByRole("button", { name: "查看 白小楼", exact: true }).click();
-  await page.getByRole("radiogroup", { name: "白小楼由谁来" }).getByRole("radio", { name: "由我扮演", exact: true }).click();
+  await page.getByRole("button", { name: "查看 方小满", exact: true }).click();
+  await page.getByRole("radiogroup", { name: "方小满由谁来" }).getByRole("radio", { name: "由我扮演", exact: true }).click();
   await page.getByRole("button", { name: "开始这一局" }).click();
   await page.waitForURL(/\/play\/gam_/);
 
@@ -36,11 +36,11 @@ test("Install a sample to play with AI, write a note and whisper to the GM", asy
   await expect(page.getByRole("tab", { name: "GM", exact: true })).toHaveCount(0);
 
   await openPanel(page, "人物文档");
-  await expect(page.getByRole("region", { name: "白小楼的人物文档" }).getByRole("heading", { name: "正文", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "方小满的人物文档" }).getByRole("heading", { name: "正文", exact: true })).toBeVisible();
   const before = await story(page).locator(".table-feed > *").count();
-  await page.getByRole("textbox", { name: "白小楼说" }).fill("燕十三，你为何坐在亭里？");
+  await page.getByRole("textbox", { name: "方小满说" }).fill("贺七，你为何坐在楼上？");
   await page.getByRole("button", { name: "发送" }).click();
-  await expect(story(page).getByText("燕十三，你为何坐在亭里？")).toBeVisible();
+  await expect(story(page).getByText("贺七，你为何坐在楼上？")).toBeVisible();
   await expect.poll(() => story(page).locator(".table-feed > *").count(), { timeout: 20_000 }).toBeGreaterThan(before + 1);
 
   await openPanel(page, "我所知");
@@ -59,7 +59,7 @@ test("Install a sample to play with AI, write a note and whisper to the GM", asy
   await expect(story(page).getByText("我能看一眼桌上的刀鞘吗？")).toHaveCount(0);
 
   await page.reload();
-  await expect(story(page).getByText("燕十三，你为何坐在亭里？")).toBeVisible();
+  await expect(story(page).getByText("贺七，你为何坐在楼上？")).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -68,11 +68,11 @@ test("Seat changes clear previous private messages and limit trace access @consu
   const hostContext = await browser.newContext(DESKTOP);
   const host = await hostContext.newPage();
   const errors = watchErrors(host);
-  await openGame(host, versionId, { "柳残阳": "me", "白小楼": "open" });
+  await openGame(host, versionId, { "马长顺": "me", "方小满": "open" });
   await expect(host.getByRole("button", { name: "调用记录" })).toHaveCount(0);
 
   await openPanel(host, "座位");
-  await seatRow(host, "白小楼").getByRole("button", { name: "邀请朋友" }).click();
+  await seatRow(host, "方小满").getByRole("button", { name: "邀请朋友" }).click();
   await friend.goto(await host.getByLabel("邀请链接").inputValue());
   await friend.getByLabel("你的名字").fill("小林");
   await friend.getByRole("button", { name: "加入对局" }).click();
@@ -82,16 +82,16 @@ test("Seat changes clear previous private messages and limit trace access @consu
   await friend.locator(".fs-whisper__input").getByRole("button", { name: "发送" }).click();
   await expect(friend.getByText("这句只给 GM。")).toBeVisible();
 
-  await host.getByRole("button", { name: "柳残阳由谁来" }).click();
+  await host.getByRole("button", { name: "马长顺由谁来" }).click();
   await host.getByRole("menuitem", { name: "交给 AI" }).click();
   await expect(host.getByRole("button", { name: "调用记录" })).toBeVisible();
   await openPanel(host, "私信");
   await expect(host.getByText("这句只给 GM。").first()).toBeVisible();
 
   await openPanel(host, "座位");
-  await host.getByRole("button", { name: "苏晚晴由谁来" }).click();
+  await host.getByRole("button", { name: "冯二娘由谁来" }).click();
   await host.getByRole("menuitem", { name: "由我扮演" }).click();
-  await expect(host.getByRole("textbox", { name: "苏晚晴说" })).toBeVisible();
+  await expect(host.getByRole("textbox", { name: "冯二娘说" })).toBeVisible();
   await openPanel(host, "私信");
   await expect(host.getByLabel("私信内容")).toBeVisible();
   await expect(host.getByText("这句只给 GM。")).toHaveCount(0);
@@ -106,18 +106,18 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
   const host = await hostContext.newPage();
   const hostErrors = watchErrors(host);
   const friendErrors = watchErrors(friend, [/403 GET .*\/api\/v1\/worlds$/]);
-  await openGame(host, versionId, { GM: "me", "白小楼": "open" });
+  await openGame(host, versionId, { GM: "me", "方小满": "open" });
 
   await openPanel(host, "座位");
-  await seatRow(host, "白小楼").getByRole("button", { name: "邀请朋友" }).click();
+  await seatRow(host, "方小满").getByRole("button", { name: "邀请朋友" }).click();
   const link = await host.getByLabel("邀请链接").inputValue();
 
   await friend.goto(link);
   await friend.getByLabel("你的名字").fill("小林");
   await friend.getByRole("button", { name: "加入对局" }).click();
   await friend.waitForURL(/\/play\/gam_/);
-  await expect(friend.getByRole("textbox", { name: "白小楼说" })).toBeVisible();
-  await expect(seatRow(host, "白小楼")).toContainText("小林");
+  await expect(friend.getByRole("textbox", { name: "方小满说" })).toBeVisible();
+  await expect(seatRow(host, "方小满")).toContainText("小林");
 
   await friend.goto("/worlds");
   await friend.waitForURL(/\/play\/gam_/);
@@ -132,7 +132,7 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
 
   expect(denied).toBe(403);
 
-  await friend.getByRole("textbox", { name: "白小楼说" }).fill("我去看看后院的门闩。");
+  await friend.getByRole("textbox", { name: "方小满说" }).fill("我去看看后院的门闩。");
   await friend.getByRole("button", { name: "发送" }).click();
   await expect(host.getByRole("region", { name: "这一局的记录" }).getByText("我去看看后院的门闩。")).toBeVisible();
 
@@ -149,11 +149,11 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
   await host.getByRole("button", { name: "提交" }).click();
   await expect(host.getByRole("dialog", { name: "本局计算器" })).toHaveCount(0);
   await host.getByRole("button", { name: "编辑笔记" }).first().click();
-  await host.getByLabel("笔记正文").fill("## 进度\n- 雪停之前 [1/4]：天亮燕十三离开");
+  await host.getByLabel("笔记正文").fill("## 进度\n- 雪停之前 [1/4]：天亮贺七离开");
   await host.getByRole("button", { name: "保存笔记" }).click();
-  await expect(host.getByText("雪停之前 [1/4]：天亮燕十三离开")).toBeVisible();
+  await expect(host.getByText("雪停之前 [1/4]：天亮贺七离开")).toBeVisible();
 
-  await host.getByRole("button", { name: "白小楼的操作" }).click();
+  await host.getByRole("button", { name: "方小满的操作" }).click();
   await host.getByRole("menuitem", { name: "请掷骰" }).click();
   await host.getByLabel("为了什么").fill("察看门闩");
   await host.getByLabel("骰式", { exact: true }).fill("1d8");
@@ -169,7 +169,7 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
   expect(roll?.dice).toHaveLength(1);
   await expect(story(friend).getByRole("img", { name: `D8，${String(roll?.dice[0])} 点` })).toBeVisible();
 
-  await host.getByRole("button", { name: "白小楼的操作" }).click();
+  await host.getByRole("button", { name: "方小满的操作" }).click();
   await host.getByRole("menuitem", { name: "透露信息" }).click();
   await host.getByLabel("标题").fill("窗台无雪");
   await host.getByLabel("内容").fill("窗台上的积雪像是被袖风扫净的。");
@@ -182,7 +182,7 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
   await closePanel(friend);
 
   await openPanel(host, "座位");
-  await host.getByRole("button", { name: "白小楼由谁来" }).click();
+  await host.getByRole("button", { name: "方小满由谁来" }).click();
   await host.getByRole("menuitem", { name: "交给 AI" }).click();
   await expect(friend.getByRole("heading", { name: "这个座位换人了" })).toBeVisible({ timeout: 20_000 });
 
@@ -221,7 +221,7 @@ test("Scene presence, secret rolls and out-of-character discussion keep their au
   const host = await browser.newPage(DESKTOP);
 
   try {
-    const url = await openGame(host, version, {GM: "me", "白小楼": "open"});
+    const url = await openGame(host, version, {GM: "me", "方小满": "open"});
     const id = new URL(url).pathname.split("/").at(-1)!;
 
     const action = async (route: string, body: JsonObject) => {
@@ -230,13 +230,13 @@ test("Scene presence, secret rolls and out-of-character discussion keep their au
     };
 
     await openPanel(host, "座位");
-    await seatRow(host, "白小楼").getByRole("button", {name:"邀请朋友"}).click();
+    await seatRow(host, "方小满").getByRole("button", {name:"邀请朋友"}).click();
     await friend.goto(await host.getByLabel("邀请链接").inputValue());
     await friend.getByLabel("你的名字").fill("阿晴");
     await friend.getByRole("button", { name: "加入对局" }).click();
     await friend.waitForURL(/\/play\/gam_/);
     const game: GameSeats = await (await request.get(`${API}/games/${id}`)).json();
-    const friendSeat = game.seats.find(s => s.name === "白小楼")!.id;
+    const friendSeat = game.seats.find(s => s.name === "方小满")!.id;
     const others = game.seats.filter(s => s.role === "player" && s.id !== friendSeat).map(s => s.id);
     await action("scene", {title:"庭院", members:others});
     await action("narration", {text:"庭院的雪封住了窗台。"});
@@ -268,34 +268,34 @@ test("Players and an observing owner count only present scene members @consumer"
   const host = await hostContext.newPage();
 
   try {
-    const url = await openGame(host, versionId, { GM: "ai", "柳残阳": "ai", "苏晚晴": "ai", "白小楼": "open" });
+    const url = await openGame(host, versionId, { GM: "ai", "马长顺": "ai", "方小满": "open" });
     const gameId = new URL(url).pathname.split("/").at(-1)!;
     await openPanel(host, "座位");
-    await seatRow(host, "白小楼").getByRole("button", { name: "邀请朋友" }).click();
+    await seatRow(host, "方小满").getByRole("button", { name: "邀请朋友" }).click();
     await player.goto(await host.getByLabel("邀请链接").inputValue());
     await player.getByLabel("你的名字").fill("同局玩家");
     await player.getByRole("button", { name: "加入对局" }).click();
     await player.waitForURL(new RegExp(`/play/${gameId}$`));
-    await expect(player.getByRole("textbox", { name: "白小楼说" })).toBeVisible();
+    await expect(player.getByRole("textbox", { name: "方小满说" })).toBeVisible();
 
     const game: GameSeats = await (await request.get(`${API}/games/${gameId}`)).json();
     const present = game.seats.filter(seat => seat.role === "gm" || seat.on_scene).length;
     expect(game.seats).toHaveLength(8);
-    expect(present).toBe(4);
-    expect(game.seats.filter(seat => seat.role === "npc" && !seat.on_scene)).toHaveLength(4);
+    expect(present).toBe(3);
+    expect(game.seats.filter(seat => seat.role === "npc" && !seat.on_scene)).toHaveLength(5);
 
     const hostCast = presentSection(host);
-    await expect(hostCast.locator(".fs-panel-section__meta")).toHaveText("4");
+    await expect(hostCast.locator(".fs-panel-section__meta")).toHaveText("3");
     await expect(hostCast.locator(".fs-cast__row")).toHaveCount(8);
-    await expect(hostCast.locator(".fs-cast__row.is-away")).toHaveCount(4);
+    await expect(hostCast.locator(".fs-cast__row.is-away")).toHaveCount(5);
 
     const sceneButton = player.getByRole("button", { name: "场景与在场人物", exact: true });
 
     if (await sceneButton.isVisible()) await sceneButton.click();
 
     const playerCast = presentSection(player);
-    await expect(playerCast.locator(".fs-panel-section__meta")).toHaveText("4");
-    await expect(playerCast.locator(".fs-cast__row")).toHaveCount(4);
+    await expect(playerCast.locator(".fs-panel-section__meta")).toHaveText("3");
+    await expect(playerCast.locator(".fs-cast__row")).toHaveCount(3);
     await expect(playerCast.locator(".fs-cast__row.is-away")).toHaveCount(0);
   } finally {
     await hostContext.close();

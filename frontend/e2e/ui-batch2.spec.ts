@@ -153,7 +153,7 @@ test("Table narrative empty states and end-of-game recap summarize events and ex
 
   // Seed a roll and NPC line via existing APIs, wait for delivery, then end the game to verify recap.
   const rollRes = await request.post(`${API}/games/${gameId}/gm-rolls`, {
-    data: { actor: "白小楼", formula: "1d20+3", comparator: ">=", target: 12, reason: "察看雪痕", secret: false, client_key: "e2e-roll-1" },
+    data: { actor: "方小满", formula: "1d20+3", comparator: ">=", target: 12, reason: "察看雪痕", secret: false, client_key: "e2e-roll-1" },
   });
 
   expect(rollRes.ok()).toBe(true);

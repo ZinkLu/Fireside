@@ -18,7 +18,7 @@ async def env(tmp_path):
 async def test_only_factory_installations_of_earlier_versions_upgrade(env, monkeypatch):
     samples = await env.load(SampleService)
     records = {
-        "sunken-belfry": "4",
+        "sunken-belfry": "5",
         "spring-pavilion": "1",
         "private-adventure": "3",
         "current-adventure": installs.SAMPLE_VERSION,
