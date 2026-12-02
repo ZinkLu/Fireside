@@ -190,3 +190,30 @@ def test_v3_upgrade_refreshes_factory_entries_and_keeps_edited_entries_and_pinne
         rule = host.get(f"{API}/rules/dnd5e_srd").json()
         active = host.get(f"{API}/worlds/{rule['world_id']}/entities", params={"q": "Core Rules"}).json()[0]
         assert "[[D20 Tests]]" in active["body_markdown"]
+
+
+def test_rewritten_sample_upgrade_replaces_the_cast_and_keeps_opened_games(tmp_path, monkeypatch):
+    from fireside_kernel.front_matter import split_front_matter
+    from fireside.samples.play import load_play_sample
+    from fireside.samples.service import installs as samples
+
+    sample = load_play_sample("spring-pavilion")
+    first = next(p for p, s in sample.files if split_front_matter(p, s)[0].get("seat_order") == 1)
+    hero = split_front_matter(first, dict(sample.files)[first])[0]["name"]
+    retired = "---\ntype: character\nname: Retired Hero\nseat: player\nseat_order: 1\nsummary: Gone.\n---\n\nOld.\n"
+    old_files = [(p, s) for p, s in sample.files if p != first] + [("Retired Hero.md", retired)]
+    with monkeypatch.context() as old:
+        old.setattr(samples, "SAMPLE_VERSION", "5")
+        old.setattr(samples, "load_play_sample", lambda name: sample.model_copy(update={"files": old_files}))
+        with client_for(tmp_path) as host:
+            installed = host.post(f"{API}/play/samples/spring-pavilion").json()
+            game = open_game(host, installed["module_version_id"], human_gm=True)
+    with client_for(tmp_path) as host:
+        current = {s["name"]: s for s in host.get(f"{API}/play/library").json()["samples"]}["spring-pavilion"]
+        assert current["module_id"] == installed["module_id"]
+        lobby = host.get(f"{API}/module-versions/{current['module_version_id']}/lobby").json()
+        assert hero in {s["name"] for s in lobby["seats"]} and "Retired Hero" not in str(lobby)
+        module = host.get(f"{API}/modules/{installed['module_id']}").json()
+        names = {d["name"] for d in host.get(f"{API}/worlds/{module['world']['id']}/entities").json()}
+        assert hero in names and "Retired Hero" not in names
+        assert "Retired Hero" in {s["name"] for s in host.get(f"{API}/games/{game['id']}").json()["seats"]}

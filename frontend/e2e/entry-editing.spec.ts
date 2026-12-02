@@ -356,8 +356,8 @@ test("The GM reads frozen module and rule documents without editing controls", a
   const versionId = await sampleVersion(request);
   await openGame(page, versionId, { GM: "me" });
   await openPanel(page, "模组");
-  await page.getByRole("searchbox", { name: "搜索模组文档" }).fill("人物 / 白小楼");
-  const entry = page.locator("details.book-entry").filter({ has: page.locator("summary", { hasText: "人物 / 白小楼" }) });
+  await page.getByRole("searchbox", { name: "搜索模组文档" }).fill("人物 / 方小满");
+  const entry = page.locator("details.book-entry").filter({ has: page.locator("summary", { hasText: "人物 / 方小满" }) });
   await entry.locator("summary").click();
   await expect(entry.getByRole("textbox")).toHaveAttribute("aria-readonly", "true");
   await expect(page.getByRole("toolbar", { name: "正文格式" })).toHaveCount(0);
@@ -603,7 +603,7 @@ test("Document properties open inline below a single tag trigger without an edit
 
   const characterRes = await request.post(`${API}/worlds/${created.module.world_id}/entities`, {
     data: {
-      name: "白小楼", doc_type: "character", attributes: { health: "40/40" },
+      name: "方小满", doc_type: "character", attributes: { health: "40/40" },
       aliases: Array.from({ length: 15 }, (_, i) => `Another name ${String(i + 1)}`),
     },
   });

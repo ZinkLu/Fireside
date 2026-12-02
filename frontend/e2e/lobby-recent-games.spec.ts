@@ -181,7 +181,7 @@ test("The lobby features the latest active game and puts all other games in its 
   const errors = watchErrors(page);
   const versionId = await sampleVersion(request);
   const lobby: { seats: { name: string; entity_id: string }[] } = await (await request.get(`${API}/module-versions/${versionId}/lobby`)).json();
-  const player = lobby.seats.find(seat => seat.name === "柳残阳")!;
+  const player = lobby.seats.find(seat => seat.name === "马长顺")!;
   const current = await createHumanGmGame(request, versionId, "雪夜后院", player.entity_id);
   const older = await createHumanGmGame(request, versionId, "山中客栈");
   const ended = await createHumanGmGame(request, versionId, "渡口往事");
@@ -202,7 +202,7 @@ test("The lobby features the latest active game and puts all other games in its 
     await expect(page.locator(".fs-page-head__meta")).toHaveText("2 局进行中");
     await expect(hero).toHaveCount(1);
     await expect(hero.getByRole("link", { name: "继续这一局" })).toHaveAttribute("href", `/play/${current}`);
-    await expectCenteredInitial(hero.getByRole("img", { name: player.name }), "柳");
+    await expectCenteredInitial(hero.getByRole("img", { name: player.name }), "马");
     await expect(adventures.getByRole("article").first()).toBeVisible();
     await expect(page.locator("main .fs-procedural-seal, main .fs-procedural-cover__spine")).toHaveCount(0);
     await assertLobbyNavigation(page);
@@ -285,7 +285,7 @@ test("Recent games stay within the featured card and preview a game on demand", 
   const errors = watchErrors(page);
   const versionId = await sampleVersion(request);
   const lobby: { seats: { name: string; entity_id: string }[] } = await (await request.get(`${API}/module-versions/${versionId}/lobby`)).json();
-  const player = lobby.seats.find(seat => seat.name === "柳残阳")!;
+  const player = lobby.seats.find(seat => seat.name === "马长顺")!;
   const older: string[] = [];
 
   for (let i = 1; i <= 5; i++) {
@@ -331,7 +331,7 @@ test("Recent games stay within the featured card and preview a game on demand", 
   await expect(preview).toContainText("客栈门前");
   await expect(preview).toContainText("已结束");
   await expect(preview).toContainText(/\d+ 条记录/);
-  await expect(preview.getByRole("img", { name: "柳残阳" })).toBeVisible();
+  await expect(preview.getByRole("img", { name: "马长顺" })).toBeVisible();
   expect(requested.length).toBeGreaterThan(0);
   expect(requested.every(url => url.endsWith(`/games/${previewId}`))).toBe(true);
   await preview.hover();
@@ -362,7 +362,7 @@ test("Recent games stay within the featured card and preview a game on demand", 
   await page.goto("/");
   await menu.locator("summary").click();
   await target.hover();
-  await expect(preview.getByRole("img", { name: "柳残阳" })).toBeVisible();
+  await expect(preview.getByRole("img", { name: "马长顺" })).toBeVisible();
   expect((await preview.boundingBox())!.width).toBeLessThanOrEqual(360);
   await page.keyboard.press("Escape");
   await entries.last().focus();

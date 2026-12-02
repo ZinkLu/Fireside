@@ -207,7 +207,7 @@ test("Existing games keep their frozen documents", async ({ page, request }) => 
   const lobby: LobbyRef = await (await request.get(`/api/v1/module-versions/${versionId}/lobby`)).json();
   const book = async (): Promise<GameBook> => await (await request.get(`/api/v1/games/${gameId}/book`)).json();
 
-  const frozen = (await book()).entries.find(entry => entry.name === "白小楼")!;
+  const frozen = (await book()).entries.find(entry => entry.name === "方小满")!;
   await page.goto(`/modules/${lobby.version.module_id}?doc=${frozen.id}`);
   await expect(page.getByRole("textbox", { name: "标题" })).toHaveValue(frozen.name);
   const body = page.getByRole("textbox", { name: "正文", exact: true });

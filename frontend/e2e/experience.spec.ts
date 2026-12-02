@@ -5,13 +5,13 @@ const story = (page: Page) => page.getByRole("region", { name: "这一局的记�
 
 async function joinFriend(host: Page, friend: Page) {
   await openPanel(host, "座位");
-  const row = host.locator(".table-seat").filter({ hasText: "白小楼" });
+  const row = host.locator(".table-seat").filter({ hasText: "方小满" });
   await row.getByRole("button", { name: "邀请朋友" }).click();
   await friend.goto(await host.getByLabel("邀请链接").inputValue());
   await friend.getByLabel("你的名字").fill("小林");
   await friend.getByRole("button", { name: "加入对局" }).click();
   await friend.waitForURL(/\/play\/gam_/);
-  await expect(friend.getByRole("textbox", { name: "白小楼说" })).toBeVisible();
+  await expect(friend.getByRole("textbox", { name: "方小满说" })).toBeVisible();
 }
 
 test("Public, threshold and secret GM rolls render in two live windows without reload @smoke", async ({ page: friend, browser, request }) => {
@@ -20,7 +20,7 @@ test("Public, threshold and secret GM rolls render in two live windows without r
   const host = await hostContext.newPage();
 
   try {
-    await openGame(host, versionId, { GM: "me", "白小楼": "open" });
+    await openGame(host, versionId, { GM: "me", "方小满": "open" });
     await joinFriend(host, friend);
     const hostErrors = watchErrors(host);
     const friendErrors = watchErrors(friend);
@@ -122,9 +122,9 @@ test("The latest cue counts discrete records, returns to the bottom and resets @
 
 test("Speech and action with paired punctuation do not get a second wrapper @smoke", async ({ page, request }) => {
   const versionId = await sampleVersion(request);
-  await openGame(page, versionId, { "白小楼": "me" });
-  await page.getByRole("textbox", { name: "白小楼说" }).fill("「不要回头。」");
-  await page.getByRole("textbox", { name: "白小楼做" }).fill("（握紧刀柄）");
+  await openGame(page, versionId, { "方小满": "me" });
+  await page.getByRole("textbox", { name: "方小满说" }).fill("「不要回头。」");
+  await page.getByRole("textbox", { name: "方小满做" }).fill("（握紧刀柄）");
   await page.getByRole("button", { name: "发送" }).click();
   const speech = story(page).locator(".fs-line--speech").filter({ hasText: "「不要回头。」" });
   const action = story(page).locator(".fs-line--action").filter({ hasText: "（握紧刀柄）" });

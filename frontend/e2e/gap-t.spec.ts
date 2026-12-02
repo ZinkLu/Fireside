@@ -50,7 +50,7 @@ test("Reduced motion keeps hearth and GM waiting static and skips the launch cur
   await page.emulateMedia(REDUCED);
   const versionId = await sampleVersion(request);
 
-  const url = await openGame(page, versionId, { "白小楼": "me" });
+  const url = await openGame(page, versionId, { "方小满": "me" });
   await expect(page.locator(".fs-launch-curtain")).toHaveCount(0);
   const gameId = url.split("/").at(-1) ?? "";
 

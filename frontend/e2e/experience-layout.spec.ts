@@ -30,7 +30,7 @@ for (const viewport of viewports) {
 
     if (await sheetButton.isVisible()) await sheetButton.click();
     else await openPanel(page, "座位");
-    const name = page.locator(".table-seat").filter({ hasText: "柳残阳" }).locator(".fs-seat-card__name strong");
+    const name = page.locator(".table-seat").filter({ hasText: "马长顺" }).locator(".fs-seat-card__name strong");
     await expect(name).toBeVisible();
     await expect(name).toHaveCSS("white-space", "nowrap");
     expect((await name.boundingBox())?.height).toBeLessThanOrEqual(24);
@@ -92,9 +92,8 @@ test("Character select aligns avatars and frames across crest variants, portrait
 
   const crestCases = [
     { name: "GM", variant: "compass" },
-    { name: "柳残阳", variant: "ring" },
-    { name: "苏晚晴", variant: "diamond" },
-    { name: "白小楼", variant: "hex" },
+    { name: "马长顺", variant: "ring" },
+    { name: "方小满", variant: "diamond" },
   ] as const;
 
   for (const viewport of [
@@ -188,6 +187,9 @@ test("Character select aligns avatars and frames across crest variants, portrait
   }
 
   // Verify landscape and portrait images plus broken-portrait fallback on desktop and narrow screens.
+  // The sample has two player seats; the second one serves the portrait first and a missing image afterwards.
+  const avatarRefs = ["med_test_landscape", "med_test_portrait"];
+
   await page.route(`**/api/v1/module-versions/${versionId}/lobby`, async (route) => {
     const response = await route.fetch();
     const payload: LobbyPayload = await response.json();
@@ -196,8 +198,6 @@ test("Character select aligns avatars and frames across crest variants, portrait
     for (const seat of payload.seats) {
       if (seat.role === "player") players.push(seat);
     }
-
-    const avatarRefs = ["med_test_landscape", "med_test_portrait", "med_test_missing"];
 
     for (const [index, ref] of avatarRefs.entries()) {
       if (players[index]) players[index].avatar_ref = ref;
@@ -226,10 +226,13 @@ test("Character select aligns avatars and frames across crest variants, portrait
     { width: 390, height: 844 },
   ]) {
     await page.setViewportSize(viewport);
+    avatarRefs[1] = "med_test_portrait";
+    await page.reload();
+    await expect(page.getByRole("button", { name: "开始这一局" })).toBeVisible();
 
     for (const sample of [
-      { name: "柳残阳", ratio: 800 / 450 },
-      { name: "苏晚晴", ratio: 450 / 800 },
+      { name: "马长顺", ratio: 800 / 450 },
+      { name: "方小满", ratio: 450 / 800 },
     ]) {
       await page.getByRole("button", { name: `查看 ${sample.name}`, exact: true }).click();
       const portrait = page.locator(".fs-spotlight__portrait");
@@ -290,9 +293,11 @@ test("Character select aligns avatars and frames across crest variants, portrait
       }
     }
 
-    // Broken portrait falls back to centered hex crest.
-    await page.getByRole("button", { name: "查看 白小楼", exact: true }).click();
-    await expect(page.locator(".fs-spotlight__orbit--hex")).toBeVisible();
+    // Broken portrait falls back to the centered crest.
+    avatarRefs[1] = "med_test_missing";
+    await page.reload();
+    await page.getByRole("button", { name: "查看 方小满", exact: true }).click();
+    await expect(page.locator(".fs-spotlight__orbit--diamond")).toBeVisible();
 
     const fallback = await page.evaluate(() => {
       const box = (element: Element | null): BoxMetrics | null => {
@@ -304,27 +309,27 @@ test("Character select aligns avatars and frames across crest variants, portrait
 
       return {
         medallion: box(document.querySelector(".fs-spotlight__medallion")),
-        orbitSvg: box(document.querySelector(".fs-spotlight__orbit-svg")),
+        orbitFrame: box(document.querySelector(".fs-spotlight__orbit-frame")),
       };
     });
 
     expect(fallback.medallion).not.toBeNull();
-    expect(fallback.orbitSvg).not.toBeNull();
+    expect(fallback.orbitFrame).not.toBeNull();
 
-    if (fallback.medallion && fallback.orbitSvg) {
-      expectCentered(fallback.medallion, fallback.orbitSvg, `${String(viewport.width)}px fallback hex`);
+    if (fallback.medallion && fallback.orbitFrame) {
+      expectCentered(fallback.medallion, fallback.orbitFrame, `${String(viewport.width)}px fallback crest`);
     }
   }
 
   // Confirm role selection and start-game flow.
   await page.unrouteAll();
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.getByRole("button", { name: "查看 白小楼", exact: true }).click();
-  await page.getByRole("radiogroup", { name: "白小楼由谁来" }).getByRole("radio", { name: "由我扮演", exact: true }).click();
-  await expect(page.locator(".fs-launch-bar__headline")).toHaveText("你扮演 白小楼");
+  await page.getByRole("button", { name: "查看 方小满", exact: true }).click();
+  await page.getByRole("radiogroup", { name: "方小满由谁来" }).getByRole("radio", { name: "由我扮演", exact: true }).click();
+  await expect(page.locator(".fs-launch-bar__headline")).toHaveText("你扮演 方小满");
   await page.getByRole("button", { name: "开始这一局" }).click();
   await page.waitForURL(/\/play\/gam_/);
-  await expect(page.getByRole("textbox", { name: "白小楼说" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "方小满说" })).toBeVisible();
   const gameId = /\/play\/(gam_[^/]+)$/u.exec(page.url())?.[1];
 
   if (gameId) await request.delete(`${API}/games/${gameId}`);
