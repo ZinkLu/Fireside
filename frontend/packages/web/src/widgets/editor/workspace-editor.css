@@ -414,6 +414,14 @@
   object-fit: cover;
   display: block;
 }
+.ed-picker-avatar {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  object-fit: cover;
+  flex: none;
+}
 .ed-avatar-caption {
   overflow: hidden;
   text-overflow: ellipsis;

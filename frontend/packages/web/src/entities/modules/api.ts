@@ -1,4 +1,4 @@
-import { isApiError, type Module, type ModuleWorkspace } from "@fireside/api-client";
+import { isApiError, type ModuleListItem, type ModuleWorkspace } from "@fireside/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { useClient } from "../../shared/api/client";
 import { qk } from "../../shared/api/qk";
@@ -17,7 +17,7 @@ export function moduleError(cause: unknown): string {
 export function useModules() {
   const client = useClient();
 
-  return useQuery({ queryKey: qk.modules(), queryFn: ({ signal }) => client.GET<Module[]>("/modules", { signal }) });
+  return useQuery({ queryKey: qk.modules(), queryFn: ({ signal }) => client.GET<ModuleListItem[]>("/modules", { signal }) });
 }
 
 export function useModule(moduleId: string, enabled = true) {

@@ -8,7 +8,7 @@ from collections.abc import Sequence
 
 from pydantic import TypeAdapter
 
-from fireside.models.module import Module, ModuleContent
+from fireside.models.module import ModuleContent
 from fireside.models.world import DocumentDirectoryEntry
 
 _CONTENT = TypeAdapter(ModuleContent)
@@ -20,11 +20,16 @@ def content_fingerprint(content: ModuleContent) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
-def module_missing(module: Module, entities: Sequence[DocumentDirectoryEntry]) -> tuple[str, ...]:
+def seated_count(entities: Sequence[DocumentDirectoryEntry]) -> int:
+    """Characters of a container that hold a seat."""
+    return sum(1 for entity in entities if entity.seat is not None)
+
+
+def module_missing(entities: Sequence[DocumentDirectoryEntry]) -> tuple[str, ...]:
     missing: list[str] = []
-    active = {entity.id for entity in entities if entity.doc_type == "character"}
-    if not active:
+    characters = [entity for entity in entities if entity.doc_type == "character"]
+    if not characters:
         missing.append("Create a character")
-    elif not any(member.entity_id in active for member in module.cast):
-        missing.append("Choose a character for the cast")
+    elif not any(entity.seat is not None for entity in characters):
+        missing.append("Seat a character")
     return tuple(missing)

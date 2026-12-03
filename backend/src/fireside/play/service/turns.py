@@ -96,7 +96,6 @@ class TurnService(BaseService):
                 {
                     "character": seat.name,
                     "role": seat.role,
-                    "goal": seat.goal,
                     "summary": seat.summary,
                     "document": seat.body_markdown,
                     "attributes": character.attributes if character else {},

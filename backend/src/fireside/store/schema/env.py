@@ -31,7 +31,7 @@ def run_migrations_online() -> None:
     db = context.get_x_argument(as_dictionary=True).get("db")
     url = sqlite_url(db, driver="pysqlite") if db else (config.get_main_option("sqlalchemy.url") or "")
     engine = create_engine(url)
-    install_sqlite_events(engine)
+    install_sqlite_events(engine, enforce_foreign_keys=False)
     token = write_transaction.set(True)
     try:
         with engine.begin() as conn:

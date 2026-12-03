@@ -38,8 +38,7 @@ export function CurrentGame({ summary, module, menu }: { summary: GameSummary; m
   const who = latest ? (latest.kind === "narration" ? "GM" : speakerOf(game?.seats ?? [], latest)) : undefined;
   const href = `/play/${encodeURIComponent(summary.id)}`;
   const cast = game?.seats.filter((s) => s.on_scene && s.role !== "gm") ?? [];
-  const goal = nonEmpty(game?.me?.goal);
-  const tasks = goal ? [] : noteTasks(game?.gm?.notes ?? "");
+  const tasks = noteTasks(game?.gm?.notes ?? "");
   const roll = game?.pending_roll;
   const timeLabel = nonEmpty(game?.scene_time) ?? formatWhen(summary.updated_at);
   const speechLine = nonEmpty(latest?.text) ?? nonEmpty(module?.seed) ?? summary.title;
@@ -67,11 +66,7 @@ export function CurrentGame({ summary, module, menu }: { summary: GameSummary; m
         </HeroCastList>
       </HeroBlock>
 
-      {goal ? (
-        <HeroBlock title="我的目标">
-          <HeroChecklist items={[{ text: goal }]} />
-        </HeroBlock>
-      ) : tasks.length ? (
+      {tasks.length ? (
         <HeroBlock title="主持清单" meta={`${String(tasks.filter((task) => task.done).length)}/${String(tasks.length)}`}>
           <HeroChecklist items={tasks.slice(0, 4)} />
         </HeroBlock>

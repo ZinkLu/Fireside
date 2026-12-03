@@ -15,7 +15,7 @@ from pydantic import TypeAdapter
 from pydantic import ValidationError as InputError
 
 from fireside.models.ids import EntityId, RuleSnapshotId, WorldId, stable_id
-from fireside.models.module import ModuleCast, ModuleContent
+from fireside.models.module import ModuleContent
 from fireside.models.rule import RuleDocumentSchema, check_rule_id
 from fireside.models.world import Entity, TreeNode, WorldSource, document_paths
 from fireside.world.markdown.entry import entry_front_matter, file_text, parse_entry_file
@@ -111,7 +111,6 @@ def parse_module_sources(sources: ModuleSources, schema: RuleDocumentSchema | No
     folders: dict[tuple[str, ...], str] = {}
     tree: list[TreeNode] = []
     entities: list[Entity] = []
-    seats: list[tuple[int, ModuleCast]] = []
     seen_paths: set[tuple[tuple[str, ...], str]] = set()
     paths: dict[str, str] = {}
     parsed_entries = [(path, parse_entry_file(path, source)) for path, source in sources.files]
@@ -140,16 +139,16 @@ def parse_module_sources(sources: ModuleSources, schema: RuleDocumentSchema | No
             avatar_ref=entry.avatar_ref,
             body_markdown=entry.body,
             source=entry.source,
+            meta=entry.meta,
         )
         entities.append(entity)
         paths[entity.id] = path
         parent = add_folder(folder_parts, tree, folders)
         tree.append(TreeNode(id=entity.id, kind="file", parent_id=parent))
-        if entry.seat:
-            if entry.doc_type != "character":
-                raise ValidationError("Only characters can be seated", {"path": path})
-            seats.append((entry.seat_order, ModuleCast(entity_id=entity.id, role=entry.seat, goal=entry.goal)))
     _apply_tree_order(sources, tree, folders, paths)
+    # Documents follow the tree order, so a folder exported from a module reads back exactly as it was written.
+    rank = {node.id: index for index, node in enumerate(tree)}
+    entities.sort(key=lambda entity: rank.get(entity.id, len(tree)))
     f = sources.front
 
     return ModuleFolder(
@@ -160,7 +159,6 @@ def parse_module_sources(sources: ModuleSources, schema: RuleDocumentSchema | No
             seed=sources.seed,
             rules=sources.rules,
             rule_snapshot_id=RuleSnapshotId(f["rule_snapshot_id"]) if f.get("rule_snapshot_id") else None,
-            cast=tuple(s for _, s in sorted(seats, key=lambda pair: pair[0])),
             world_name=str(f.get("world_name") or f["title"]),
             world_description=str(f.get("description", "")),
             license_note=f.get("license"),
@@ -208,15 +206,10 @@ def module_files(content: ModuleContent, *, rule_folder: str = "") -> list[tuple
     }
     paths = document_paths(content.file_tree)
     by_id = {e.id: e for e in content.entities}
-    seats = {s.entity_id: (i, s) for i, s in enumerate(content.cast)}
     ids = [n.id for n in content.file_tree if n.kind == "file"]
     used = {MODULE_FILE}
     for entity_id in dict.fromkeys((*ids, *by_id)):
-        entity = by_id[EntityId(entity_id)]
-        entity, meta = _export_entry(entity)
-        if entity.id in seats:
-            i, seat = seats[entity.id]
-            meta.update(seat=seat.role, seat_order=i, goal=seat.goal)
+        entity, meta = _export_entry(by_id[EntityId(entity_id)])
         stem = re.sub(r'[\\/:*?"<>|]', "_", entity.name)
         path = "/".join((*paths.get(entity.id, ()), stem + ".md"))
         if path in used:

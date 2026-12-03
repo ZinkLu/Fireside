@@ -12,7 +12,15 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from fireside.models.ids import EntityId, WorldId
 from fireside.models.rule import RuleDocumentSchema
-from fireside.models.world import DocumentDirectoryEntry, DocumentSearchHit, EntityIn, TreeNode, World, WorldStats
+from fireside.models.world import (
+    DocumentDirectoryEntry,
+    DocumentMeta,
+    DocumentSearchHit,
+    EntityIn,
+    TreeNode,
+    World,
+    WorldStats,
+)
 from fireside.server.container import ServerContainer
 from fireside.server.deps import authenticate, entity_service, get_container, owner_only, read, world_service, write
 from fireside.server.dto import EntityOut, extended
@@ -58,6 +66,8 @@ class EntityPatch(BaseModel):
     attributes: dict[str, JsonValue] | None = None
     avatar_ref: str | None = None
     clear_avatar: bool = False
+    meta: DocumentMeta | None = None
+    clear_meta: bool = False
 
 
 class KnowledgePageOut(BaseModel):
@@ -187,6 +197,7 @@ async def create_entity(
             aliases=body.aliases,
             summary=body.summary,
             attributes=body.attributes,
+            meta=body.meta,
             parent_id=body.parent_id,
         )
     return EntityOut.of(entity)
@@ -234,6 +245,8 @@ async def update_entity(
             attributes=body.attributes,
             avatar_ref=body.avatar_ref,
             clear_avatar=body.clear_avatar,
+            meta=body.meta,
+            clear_meta=body.clear_meta,
             expected_fingerprint=body.expected_fingerprint,
         )
     return EntityOut.of(entity)

@@ -4,7 +4,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from fireside.models.ids import EntityId, WorldId, new_entity_id
-from fireside.models.module import ModuleCast
 from fireside.models.world import Entity, TreeNode
 
 
@@ -22,10 +21,6 @@ def copy_world_content(entities: Sequence[Entity], world_id: WorldId) -> WorldCo
         ),
         mapping=mapping,
     )
-
-
-def remap_cast(cast: Sequence[ModuleCast], mapping: Mapping[EntityId, EntityId]) -> tuple[ModuleCast, ...]:
-    return tuple(m.model_copy(update={"entity_id": mapping[m.entity_id]}) for m in cast if m.entity_id in mapping)
 
 
 def remap_file_tree(tree: Sequence[TreeNode], mapping: Mapping[EntityId, EntityId]) -> tuple[TreeNode, ...]:

@@ -12,6 +12,7 @@ const sampleDocs = [
   { id: "doc_overview", name: "Core Rules", doc_type: "text", aliases: [], source: null },
   { id: "doc_combat", name: "Combat", doc_type: "text", aliases: [], source: null },
   { id: "doc_spell", name: "Fireball", doc_type: "spell", aliases: [], source: { snapshot_id: "s1", document_id: "d1", overridden: false } },
+  { id: "doc_hero", name: "Mara", doc_type: "character", aliases: [], source: null, meta: { seat: "player" } },
 ];
 
 const sampleTree = [
@@ -114,19 +115,21 @@ test("computeWorkspaceCoverStats derives exact counts from directory, tree, and 
     title: "D&D SRD",
     doc_types: [
       { key: "text", label: "正文", icon: "file", default_folder: "", properties: [] },
+      { key: "character", label: "人物", icon: "user", default_folder: "", properties: [] },
       { key: "spell", label: "法术", icon: "spark", default_folder: "Spells", properties: [] },
       { key: "monster", label: "怪物", icon: "flag", default_folder: "Monsters", properties: [] },
     ],
   };
 
-  const stats = computeWorkspaceCoverStats(sampleDocs, sampleTree, schema, 2);
-  assert.equal(stats.documentCount, 3);
+  const stats = computeWorkspaceCoverStats(sampleDocs, sampleTree, schema);
+  assert.equal(stats.documentCount, 4);
   assert.equal(stats.folderCount, 1);
   assert.equal(stats.referenceCount, 1);
-  assert.equal(stats.schemaTypeCount, 3);
-  assert.equal(stats.castCount, 2);
-  assert.deepEqual(stats.typeBreakdown, [
-    { key: "text", label: "正文", count: 2 },
+  assert.equal(stats.schemaTypeCount, 4);
+  assert.equal(stats.castCount, 1);
+  assert.deepEqual([...stats.typeBreakdown].sort((a, b) => a.key.localeCompare(b.key)), [
+    { key: "character", label: "人物", count: 1 },
     { key: "spell", label: "法术", count: 1 },
+    { key: "text", label: "正文", count: 2 },
   ]);
 });

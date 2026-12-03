@@ -11,10 +11,10 @@ from fireside.models.media import MediaProvenance
 from fireside.models.play import EventDetail, EventVisibility, PendingRoll, RollOutcome, Scene, StateChange
 from fireside.world.service.entities import entity_fingerprint
 from fireside.models.rule import DocumentTypeSchema, PropertySchema, resolve_rule_schema
-from fireside.models.world import WorldEdition, WorldSnapshot, WorldSource
+from fireside.models.world import CharacterMeta, WorldEdition, WorldSnapshot, WorldSource
 from fireside.models.world import DocumentSource, Entity, TreeNode
 from fireside.models.ids import stable_id
-from fireside.models.module import ModuleCast, ModuleContent
+from fireside.models.module import ModuleContent
 from fireside.module.content import content_fingerprint
 from fireside.models.world import document_paths
 from fireside.models.rule import RuleDocument, RuleSnapshot, rule_fingerprint
@@ -47,6 +47,7 @@ HERO_ENTITY = Entity(
     source=DocumentSource(snapshot_id="snap", document_id=INN, overridden=True),
 )
 INN_ENTITY = Entity(id=INN, container_id=WORLD, name="Inn", body_markdown="Warm fire.")
+SEATED_HERO = HERO_ENTITY.model_copy(update={"meta": CharacterMeta(seat="npc")})
 DOC_TYPES = (
     DocumentTypeSchema(
         key="spell",
@@ -85,7 +86,6 @@ CONTENT = ModuleContent(
     rule_snapshot_id=RuleSnapshotId("rsn_01J0000000000000000000000E"),
     source_world_id=WORLD,
     sources=(WorldSource(world_id=WORLD, name="Harbor", snapshot_id="abc"),),
-    cast=(ModuleCast(entity_id=HERO), ModuleCast(entity_id=INN, role="npc", goal="Guard the key")),
     world_name="Harbor",
     world_description="A foggy port",
     entities=(HERO_ENTITY, INN_ENTITY),
@@ -142,7 +142,7 @@ def current_formats() -> dict[str, object]:
                 tuple[ToolCallRecord, ...],
                 (ToolCallRecord(name="roll", args={"f": "1d20"}, result_preview="17", result_chars=2, ms=5),),
             ),
-            "module_cast": _column(tuple[ModuleCast, ...], CONTENT.cast),
+            "entity_seated": _column(Entity, SEATED_HERO),
             "module_sources": _column(tuple[WorldSource, ...], CONTENT.sources),
             "module_content": _column(ModuleContent, CONTENT),
             "file_tree": _column(tuple[TreeNode, ...], TREE),
@@ -156,6 +156,13 @@ def current_formats() -> dict[str, object]:
 
 def test_persisted_formats_match_snapshot():
     assert current_formats() == json.loads(SNAPSHOT.read_text(encoding="utf-8"))
+
+
+def test_empty_metadata_leaves_persisted_documents_unchanged():
+    empty = HERO_ENTITY.model_copy(update={"meta": CharacterMeta()})
+    assert "meta" not in empty.model_dump()
+    assert _column(Entity, empty) == _column(Entity, HERO_ENTITY)
+    assert entity_fingerprint(empty) == entity_fingerprint(HERO_ENTITY)
 
 
 def test_json_columns_round_trip():

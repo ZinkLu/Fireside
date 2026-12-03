@@ -16,7 +16,7 @@ from pydantic import JsonValue
 
 from fireside.models.ids import EntityId, WorldId, new_entity_id
 from fireside.models.rule import DocumentTypeSchema, RuleDocumentSchema, base_world_schema
-from fireside.models.world import Entity, TreeNode, document_paths
+from fireside.models.world import SPECIAL_DOC_TYPES, DocumentMeta, Entity, TreeNode, document_paths
 from fireside.store.repos.modules import ModuleRepository
 from fireside.store.repos.rules import RuleRepository
 from fireside.store.repos.world import EntityRepository, WorldRepository
@@ -28,6 +28,23 @@ if TYPE_CHECKING:
 
 def entity_fingerprint(entity: Entity) -> str:
     return hashlib.sha256(json.dumps(entity.model_dump(), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def _meta_for(doc_type: str, meta: DocumentMeta | None, *, requested: bool) -> DocumentMeta | None:
+    """Typed metadata belongs to the system-special document types only.
+
+    A document that stops being a special type loses its metadata; metadata asked for on a plain type is rejected.
+    """
+    model = SPECIAL_DOC_TYPES.get(doc_type)
+    if model is None:
+        if requested and meta is not None:
+            raise ValidationError("This document type has no metadata", {"doc_type": doc_type})
+        return None
+    if meta is None:
+        return None
+    if type(meta) is not model:
+        raise ValidationError("Metadata does not belong to this document type", {"doc_type": doc_type})
+    return meta
 
 
 class EntityService(BaseService):
@@ -87,6 +104,7 @@ class EntityService(BaseService):
         summary: str = "",
         attributes: dict[str, JsonValue] | None = None,
         avatar_ref: str | None = None,
+        meta: DocumentMeta | None = None,
         body_markdown: str | None = None,
         parent_id: str | None = None,
         resolve_links: bool = True,
@@ -106,6 +124,7 @@ class EntityService(BaseService):
             summary=summary,
             attributes=dict(attributes or {}),
             avatar_ref=avatar_ref,
+            meta=_meta_for(doc_type, meta, requested=meta is not None),
         )
         definition = await self._validate(entity, tree=world.file_tree, parent_id=parent_id)
         defaults = {prop.key: prop.default_value() for prop in definition.properties if prop.default.strip()}
@@ -138,13 +157,13 @@ class EntityService(BaseService):
                 "name": entity.name,
                 "aliases": entity.aliases,
                 "source": source.model_copy(update={"overridden": False}),
+                # The reference keeps the typed metadata of its own container, such as its seat in this module.
+                "meta": _meta_for(original.doc_type, entity.meta, requested=False),
             }
         )
         await self._validate(restored, tree=world.file_tree if world else ())
         await self.bodies.replace(entity, original.body_markdown, resolve_links=False)
         await self.entities.save(restored)
-        if restored.doc_type != "character" and entity.doc_type == "character":
-            await self._remove_cast(entity)
         return restored
 
     async def update_entity(
@@ -158,6 +177,8 @@ class EntityService(BaseService):
         attributes: dict[str, JsonValue] | None = None,
         avatar_ref: str | None = None,
         clear_avatar: bool = False,
+        meta: DocumentMeta | None = None,
+        clear_meta: bool = False,
         expected_fingerprint: str | None = None,
         body_markdown: str | None = None,
         resolve_links: bool = True,
@@ -177,9 +198,15 @@ class EntityService(BaseService):
                 "summary": summary if summary is not None else entity.summary,
                 "attributes": attributes if attributes is not None else entity.attributes,
                 "avatar_ref": None if clear_avatar else avatar_ref if avatar_ref is not None else entity.avatar_ref,
+                "meta": _meta_for(
+                    doc_type or entity.doc_type,
+                    None if clear_meta else meta if meta is not None else entity.meta,
+                    requested=clear_meta or meta is not None,
+                ),
             }
         )
-        if entity.source and updated != entity:
+        if entity.source and updated != entity and updated.model_copy(update={"meta": entity.meta}) != entity:
+            # Typed metadata is container-local: seating a reference must not turn it into a module override.
             updated = updated.model_copy(update={"source": entity.source.model_copy(update={"overridden": True})})
         await self._validate(updated, tree=tree)
         await self.entities.save(updated)
@@ -193,8 +220,6 @@ class EntityService(BaseService):
             propagated = await self._propagate_rename(entity, updated, before_entities, tree)
             if rename_affected is not None:
                 rename_affected.update(propagated)
-        if updated.doc_type != "character" and entity.doc_type == "character":
-            await self._remove_cast(entity)
         await self.rule_snapshots.refresh(entity.container_id)
         return await self.get_entity(entity.id)
 
@@ -257,21 +282,8 @@ class EntityService(BaseService):
                 affected.add(other.id)
         return affected
 
-    async def _remove_cast(self, entity: Entity) -> None:
-        module = await self.modules.by_world(entity.container_id)
-        if module and any(seat.entity_id == entity.id for seat in module.cast):
-            await self.modules.save(
-                module.model_copy(
-                    update={
-                        "cast": tuple(s for s in module.cast if s.entity_id != entity.id),
-                        "revision": module.revision + 1,
-                    }
-                )
-            )
-
     async def delete_entity(self, entity_id: EntityId) -> None:
         entity = await self.get_entity(entity_id)
-        await self._remove_cast(entity)
         world = await self.worlds.get(entity.container_id)
         if world is None:
             raise NotFound("world", entity.container_id)

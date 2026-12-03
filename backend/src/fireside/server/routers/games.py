@@ -197,7 +197,6 @@ class LobbySeatOut(BaseModel):
     aliases: tuple[str, ...] = ()
     summary: str
     role: SeatRole
-    goal: str
     avatar_ref: str | None
 
 
@@ -294,22 +293,17 @@ async def lobby(
     async with read(c):
         version = await modules.version(version_id)
     content = version.content
-    seats: list[LobbySeatOut] = []
-    for member in content.cast:
-        entity = content.entity(member.entity_id)
-        if entity is None or entity.doc_type != "character":
-            continue
-        seats.append(
-            LobbySeatOut(
-                entity_id=entity.id,
-                name=entity.name,
-                aliases=entity.aliases,
-                summary=entity.summary,
-                role=member.role,
-                goal="",
-                avatar_ref=entity.avatar_ref,
-            )
+    seats = [
+        LobbySeatOut(
+            entity_id=entity.id,
+            name=entity.name,
+            aliases=entity.aliases,
+            summary=entity.summary,
+            role=role,
+            avatar_ref=entity.avatar_ref,
         )
+        for entity, role in content.seated
+    ]
     return LobbyOut(
         version=ModuleVersionOut.of(version),
         title=content.title,

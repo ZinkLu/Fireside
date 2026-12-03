@@ -1,9 +1,9 @@
 import type {
+  CharacterMeta,
   DocumentDirectoryEntry,
   DocumentTypeSchema,
   EditorDocType,
   Entity,
-  ModuleCast,
   PropertySchema,
   RuleDocumentSchema,
   TreeNode,
@@ -38,10 +38,9 @@ export function toIconName(raw: string | undefined, fallback: IconName = "file")
   return fallback;
 }
 
-export function seatOptionOf(cast: readonly ModuleCast[], entityId: string): SeatOption {
-  const found = cast.find((member) => member.entity_id === entityId);
-
-  return found ? found.role : "none";
+/** The seat a document's typed metadata gives it; documents without metadata do not sit. */
+export function seatOptionOf(meta: CharacterMeta | null | undefined): SeatOption {
+  return meta?.seat ?? "none";
 }
 
 export function findDocTypeSchema(type: EditorDocType, schema: RuleDocumentSchema): DocumentTypeSchema {

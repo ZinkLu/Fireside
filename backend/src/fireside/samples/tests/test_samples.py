@@ -27,7 +27,7 @@ def test_bundled_adventures_publish_complete_documents_and_rule_sources(name):
     seats = []
     for path, source in sample.files:
         front, body = split_front_matter(path, source)
-        if front.get("seat"):
+        if (front.get("meta") or {}).get("seat"):
             seats.append(path)
             assert front["type"] == "character" and front["attributes"] and front["summary"] and body.strip()
     assert len(seats) >= 3

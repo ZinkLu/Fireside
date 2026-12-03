@@ -5,10 +5,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { useDocumentDirectory, useEntity } from "../../entities/world";
-import { applyTreeMove, folderPathOf, inferNewDocType, normKey, reconcileTree, seatOptionOf, uniqueEntityName, type SeatOption } from "../../entities/wiki/editorTypes";
+import { applyTreeMove, folderPathOf, inferNewDocType, normKey, reconcileTree, uniqueEntityName } from "../../entities/wiki/editorTypes";
 import { useClient } from "../../shared/api/client";
 import { qk } from "../../shared/api/qk";
 import { useAction } from "../../shared/api/useAction";
+import { useMediaUrls } from "../../shared/api/useMediaUrls";
 import { useWorldStream } from "../../shared/api/realtime";
 import { useWikiDraftIds, wikiDraftKey, wikiUpdates, writeWikiDraft } from "../../shared/drafts";
 import { readLastDocument, rememberDocument } from "./workspacePosition";
@@ -36,9 +37,9 @@ type Props = {
   notice?: ReactNode;
   defaultReadOnly?: boolean;
 } & (
-  | { scope: "world"; rule?: never; module?: never; onSeat?: never }
-  | { scope: "rule"; rule?: Pick<RuleSystem, "system" | "world_id" | "active_snapshot_id">; module?: never; onSeat?: never }
-  | { scope: "module"; rule?: never; module: Pick<Module, "id" | "sources" | "cast">; onSeat: (id: string, seat: SeatOption) => void }
+  | { scope: "world"; rule?: never; module?: never }
+  | { scope: "rule"; rule?: Pick<RuleSystem, "system" | "world_id" | "active_snapshot_id">; module?: never }
+  | { scope: "module"; rule?: never; module: Pick<Module, "id" | "sources"> }
 );
 
 const catalogs = { world: APP_MODULES.worlds, module: APP_MODULES.modules, rule: APP_MODULES.rules };
@@ -52,9 +53,10 @@ interface EntityCreateBody {
 
 const emptyDirectory: DocumentDirectoryEntry[] = [];
 const resourceKey = (entry: {snapshot_id: string; document_id: string}) => entry.snapshot_id + "/" + entry.document_id;
+const avatarPath = (ref: string) => `/media/${ref}/content`;
 
 export function DocumentWorkspace({
-  containerId, title, description, scope, schema, storedTree, menu, primaryAction, footer, notice, defaultReadOnly = false, rule, module, onSeat,
+  containerId, title, description, scope, schema, storedTree, menu, primaryAction, footer, notice, defaultReadOnly = false, rule, module,
 }: Props) {
   const { label, to: backTo } = catalogs[scope];
   const moduleId = module?.id;
@@ -74,6 +76,9 @@ export function DocumentWorkspace({
   const docs = directory.data ?? emptyDirectory;
   const byId = useMemo(() => new Map(docs.map(doc => [doc.id, doc])), [docs]);
   const dirtyIds = useWikiDraftIds(containerId);
+  // Document pickers show each entry's portrait, so every avatar in this container is resolved once.
+  const avatarPaths = useMemo(() => docs.flatMap(doc => doc.avatar_ref ? [avatarPath(doc.avatar_ref)] : []), [docs]);
+  const avatarUrls = useMediaUrls(avatarPaths, { variant: "thumb" });
   const tree = useMemo(() => reconcileTree(storedTree, docs, schema), [storedTree, docs, schema]);
   const nodesById = useMemo(() => new Map(tree.map(node => [node.id, node])), [tree]);
   const positionKey = scope === "rule" ? ruleVersionPositionKey(containerId, rule?.active_snapshot_id) : containerId;
@@ -186,6 +191,8 @@ export function DocumentWorkspace({
 
       if (folder) mention.detail = folder;
 
+      if (doc.avatar_ref) mention.avatarUrl = avatarUrls.get(avatarPath(doc.avatar_ref)) ?? null;
+
       return mention;
     });
 
@@ -195,7 +202,7 @@ export function DocumentWorkspace({
     }
 
     return { mentions, targets };
-  }, [docs, nodesById, external, sources]);
+  }, [docs, nodesById, external, sources, avatarUrls]);
 
   const bind = useAction((row: LibraryEntry) => client.POST<Entity>(`/modules/${String(moduleId)}/references`, {
     body: {snapshot_id: row.snapshot_id, document_id: row.document_id},
@@ -278,8 +285,8 @@ export function DocumentWorkspace({
 
             return doc ? { id: doc.id, label: doc.name, target: targets.get(doc.id) ?? doc.name } : null;
           } : undefined}
-          scope={scope} moduleId={moduleId} onOpenDoc={id => { if (external.has(id)) void resolve(id).then(doc => { if (doc) open(doc.id); }); else open(id); }} seat={module && seatOptionOf(module.cast, current.id)}
-          onSeatChange={onSeat ? choice => { onSeat(current.id, choice); } : undefined} onDelete={() => { remove(current.id, []); }} />
+          scope={scope} moduleId={moduleId} onOpenDoc={id => { if (external.has(id)) void resolve(id).then(doc => { if (doc) open(doc.id); }); else open(id); }}
+          onDelete={() => { remove(current.id, []); }} />
         : !directory.data ? <QueryState q={directory} loading="正在加载文件树…">{() => null}</QueryState>
         : activeId ? <QueryState q={entity} loading="正在打开文档…">{() => null}</QueryState>
         : <WorkspaceCover
@@ -289,7 +296,6 @@ export function DocumentWorkspace({
             docs={docs}
             tree={tree}
             schema={schema}
-            castCount={module?.cast.length ?? 0}
             startDoc={coverStartDoc}
             lastDoc={lastValidDoc}
             onOpenDoc={open}

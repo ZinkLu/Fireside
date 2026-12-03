@@ -47,7 +47,6 @@ class ModuleRepository(BaseEntityRepository[ModuleEntity]):
                 title=module.title,
                 seed=module.seed,
                 rules=module.rules,
-                cast=module.cast,
                 sources=module.sources,
                 source_world_id=module.source_world_id,
                 revision=module.revision,

@@ -11,7 +11,6 @@ export interface WorkspaceCoverProps {
   docs: readonly DocumentDirectoryEntry[];
   tree: readonly TreeNode[];
   schema: RuleDocumentSchema;
-  castCount?: number;
   startDoc: DocumentDirectoryEntry | null;
   lastDoc: DocumentDirectoryEntry | null;
   onOpenDoc: (id: string) => void;
@@ -35,7 +34,6 @@ export function WorkspaceCover({
   docs,
   tree,
   schema,
-  castCount = 0,
   startDoc,
   lastDoc,
   onOpenDoc,
@@ -43,8 +41,8 @@ export function WorkspaceCover({
   onCreateFile,
 }: WorkspaceCoverProps) {
   const stats = useMemo(
-    () => computeWorkspaceCoverStats(docs, tree, schema, castCount),
-    [docs, tree, schema, castCount],
+    () => computeWorkspaceCoverStats(docs, tree, schema),
+    [docs, tree, schema],
   );
 
   const meta = SCOPE_META[scope];

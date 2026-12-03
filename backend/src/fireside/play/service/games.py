@@ -113,14 +113,12 @@ class GameService(BaseService):
                 updated_at=now,
             )
         )
-        if not content.cast:
+        seated = content.seated
+        if not seated:
             raise ValidationError("Assign a character before opening the game.")
-        for order, member in enumerate(content.cast, start=1):
-            entity = content.entity(member.entity_id)
-            if entity is None or entity.doc_type != "character":
-                raise ValidationError("A cast member must reference a character document.")
+        for order, (entity, seated_role) in enumerate(seated, start=1):
             plan = by_entity.get(entity.id, SeatPlan())
-            role = plan.role if plan.role in ("player", "npc") else member.role
+            role = plan.role if plan.role in ("player", "npc") else seated_role
             seat = Seat(
                 id=new_seat_id(),
                 game_id=game.id,
@@ -131,7 +129,6 @@ class GameService(BaseService):
                 avatar_ref=entity.avatar_ref,
                 summary=entity.summary,
                 body_markdown=entity.body_markdown,
-                goal=member.goal,
                 on_scene=role == "player",
                 sort_order=order,
                 occupant=plan.occupant,
@@ -360,6 +357,5 @@ def _detail(s: Seat, state: Sequence[StateItem]) -> SeatDetail:
         summary=s.summary,
         body_markdown=s.body_markdown,
         note=s.note,
-        goal=s.goal,
         state=tuple(i for i in state if i.seat_id == s.id),
     )

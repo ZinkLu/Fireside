@@ -18,13 +18,14 @@ function attributeRecord(value: Entity["attributes"]): JsonObject {
 }
 
 function content(entry: EntryFields) {
-  return JSON.stringify([entry.name, entry.doc_type, entry.aliases, entry.summary, entry.avatar_ref, entry.attributes]);
+  return JSON.stringify([entry.name, entry.doc_type, entry.aliases, entry.summary, entry.avatar_ref, entry.attributes, entry.meta ?? null]);
 }
 
 function fields(entity: Entity): WikiDraft {
   const entry: EntryFields = {
     name: entity.name, doc_type: entity.doc_type, aliases: entity.aliases.join(", "),
     summary: entity.summary, avatar_ref: entity.avatar_ref, attributes: attributeRecord(entity.attributes),
+    meta: entity.meta ?? null,
   };
 
   return {...entry, baseline: content(entry), fingerprint: entity.fingerprint};
@@ -33,6 +34,7 @@ function fields(entity: Entity): WikiDraft {
 function changes(current: WikiDraft, saved: WikiDraft): EntityPatch {
   const patch: EntityPatch = {
     clear_avatar: current.avatar_ref !== saved.avatar_ref && current.avatar_ref === null,
+    clear_meta: false,
     expected_fingerprint: saved.fingerprint,
   };
 
@@ -47,6 +49,17 @@ function changes(current: WikiDraft, saved: WikiDraft): EntityPatch {
   if (current.aliases !== saved.aliases) patch.aliases = current.aliases.split(/[,，、]/).map(s => s.trim()).filter(Boolean);
 
   if (JSON.stringify(current.attributes) !== JSON.stringify(saved.attributes)) patch.attributes = current.attributes;
+
+  // Typed metadata belongs to the system-special document types; a draft written before seats moved here has none.
+  if (current.meta !== undefined) {
+    const meta = current.doc_type === "character" ? current.meta : null;
+    const savedMeta = saved.doc_type === "character" ? saved.meta ?? null : null;
+
+    if ((meta?.seat ?? null) !== (savedMeta?.seat ?? null)) {
+      if (meta?.seat) patch.meta = { seat: meta.seat };
+      else patch.clear_meta = true;
+    }
+  }
 
   return patch;
 }
@@ -67,7 +80,8 @@ export function useWikiEditor(entity: Entity) {
   const readLatest = () => client.GET<Entity>(`/entities/${entity.id}`);
   const queryKey = qk.entity(entity.id);
   const initial = useMemo(() => fields(entity), [entity]);
-  const draft = stored ?? initial;
+  // A draft stored before typed metadata existed keeps the document's current metadata.
+  const draft = stored ? { ...initial, ...stored } : initial;
   const changedExternally = Boolean(stored && stored.fingerprint !== entity.fingerprint && draft.baseline !== initial.baseline);
   const invalidate = [["entities", entity.container_id], qk.worlds(), qk.world(entity.container_id), ["module"]];
   const mutationKey = ["wiki-entity-write", key];

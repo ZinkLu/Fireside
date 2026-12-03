@@ -140,6 +140,8 @@ class MarkdownImportService(BaseService):
                     attributes=entry.attributes,
                     avatar_ref=entry.avatar_ref,
                     clear_avatar=entry.avatar_ref is None,
+                    meta=entry.meta,
+                    clear_meta=entry.meta is None,
                     body_markdown=entry.body,
                     resolve_links=False,
                 )
@@ -158,6 +160,7 @@ class MarkdownImportService(BaseService):
                     aliases=entry.aliases,
                     attributes=entry.attributes,
                     avatar_ref=entry.avatar_ref,
+                    meta=entry.meta,
                     body_markdown=entry.body,
                     parent_id=parent_id,
                     resolve_links=False,

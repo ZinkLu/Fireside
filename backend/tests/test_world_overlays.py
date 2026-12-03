@@ -198,7 +198,7 @@ def test_rewritten_sample_upgrade_replaces_the_cast_and_keeps_opened_games(tmp_p
     from fireside.samples.service import installs as samples
 
     sample = load_play_sample("spring-pavilion")
-    first = next(p for p, s in sample.files if split_front_matter(p, s)[0].get("seat_order") == 1)
+    first = next(p for p, s in sample.files if (split_front_matter(p, s)[0].get("meta") or {}).get("seat"))
     hero = split_front_matter(first, dict(sample.files)[first])[0]["name"]
     retired = "---\ntype: character\nname: Retired Hero\nseat: player\nseat_order: 1\nsummary: Gone.\n---\n\nOld.\n"
     old_files = [(p, s) for p, s in sample.files if p != first] + [("Retired Hero.md", retired)]

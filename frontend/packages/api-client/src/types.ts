@@ -48,6 +48,8 @@ export type EntityInput = Schemas["EntityIn"];
 
 export type EntityPatch = Schemas["EntityPatch"];
 
+export type CharacterMeta = Schemas["CharacterMeta"];
+
 export type KnowledgePage = Schemas["KnowledgePageOut"];
 
 export type MarkdownImportPreview = Schemas["MarkdownImportPreviewOut"];
@@ -63,7 +65,7 @@ export type ModuleWorkspace = Schemas["ModuleWorkspaceOut"];
 
 export type ModulePatch = Schemas["ModulePatch"];
 
-export type ModuleCast = Schemas["ModuleCast"];
+export type ModuleListItem = Schemas["ModuleListItem"];
 
 export interface DocProperty { key: string; value: string }
 

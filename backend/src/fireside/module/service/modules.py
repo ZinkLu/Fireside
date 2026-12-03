@@ -19,7 +19,6 @@ from fireside.models.ids import (
 )
 from fireside.models.module import (
     Module,
-    ModuleCast,
     ModuleContent,
     ModuleVersion,
     ModuleVersionSummary,
@@ -27,12 +26,12 @@ from fireside.models.module import (
 )
 from fireside.models.rule import check_rule_id
 from fireside.models.world import Entity, Origin, TreeNode, WorldSource, document_paths
-from fireside.module.content import content_fingerprint, module_missing
+from fireside.module.content import content_fingerprint, module_missing, seated_count
 from fireside.store.repos.media import MediaAssetRepository
 from fireside.store.repos.modules import ModuleRepository, ModuleVersionRepository
 from fireside.store.repos.rules import RuleRepository
 from fireside.store.repos.world import EntityRepository, WorldRepository
-from fireside.world.copy import copy_world_content, remap_cast, remap_file_tree
+from fireside.world.copy import copy_world_content, remap_file_tree
 
 if TYPE_CHECKING:
     from fireside.world.service.worlds import WorldService
@@ -42,15 +41,6 @@ _BASE_ENTITY_KEYS: frozenset[str] = frozenset({"text", "character", "item"})
 logger = logging.getLogger(__name__)
 
 _TITLE_LIMIT = 200
-
-
-def _validate_seats(cast: tuple[ModuleCast, ...] | None, entities: tuple[Entity, ...]) -> None:
-    if cast is None:
-        return
-    active_characters = {entity.id for entity in entities if entity.doc_type == "character"}
-    ids = [member.entity_id for member in cast]
-    if not set(ids) <= active_characters or len(set(ids)) != len(ids):
-        raise ValidationError("Only distinct characters in this module may be seated")
 
 
 class ModuleService(BaseService):
@@ -83,9 +73,13 @@ class ModuleService(BaseService):
     async def list(self) -> tuple[Module, ...]:
         return tuple(await self.modules.list())
 
+    async def seated(self, module: Module) -> int:
+        """How many characters of the module's own world hold a seat."""
+        return seated_count(await self.entities.directory(module.world_id))
+
     async def card(self, module: Module) -> tuple[tuple[str, ...], ModuleVersionSummary | None]:
         entities = await self.entities.directory(module.world_id)
-        return module_missing(module, entities), await self.module_versions.latest_summary(module.id)
+        return module_missing(entities), await self.module_versions.latest_summary(module.id)
 
     async def _require_rule(self, rules: str) -> None:
         if rules and not await self.rule_snapshots.rule(check_rule_id(rules)):
@@ -139,7 +133,6 @@ class ModuleService(BaseService):
         seed: str | None = None,
         rules: str | None = None,
         library_world_ids: tuple[WorldId, ...] | None = None,
-        cast: tuple[ModuleCast, ...] | None = None,
         file_tree: tuple[TreeNode, ...] | None = None,
     ) -> ModuleWorkspace:
         module = await self._module(module_id)
@@ -155,8 +148,6 @@ class ModuleService(BaseService):
         world = await self.world_service.get_world(module.world_id)
         active_tree = tuple(file_tree) if file_tree is not None else world.file_tree
         entities = tuple(await self.entities.list(module.world_id))
-
-        _validate_seats(cast, entities)
 
         sources = module.sources
         if library_world_ids is not None:
@@ -175,7 +166,6 @@ class ModuleService(BaseService):
                 "title": clean,
                 "seed": module.seed if seed is None else seed,
                 "rules": module.rules if rules is None else rules,
-                "cast": module.cast if cast is None else cast,
                 "revision": module.revision + 1,
                 "updated_at": self.clock.now(),
             }
@@ -210,7 +200,6 @@ class ModuleService(BaseService):
             title=module.title,
             seed=module.seed,
             rules=module.rules,
-            cast=module.cast,
             world_name=world.name,
             world_description=world.description,
             license_note=world.license_note,
@@ -314,7 +303,6 @@ class ModuleService(BaseService):
                     "rules": content.rules,
                     "source_world_id": content.source_world_id,
                     "sources": content.sources,
-                    "cast": remap_cast(content.cast, mapping),
                     "revision": module.revision + 1,
                     "updated_at": self.clock.now(),
                 }
@@ -349,7 +337,6 @@ class ModuleService(BaseService):
             rules=content.rules,
             source_world_id=content.source_world_id,
             sources=content.sources,
-            cast=remap_cast(content.cast, copied.mapping),
             created_at=now,
             updated_at=now,
         )

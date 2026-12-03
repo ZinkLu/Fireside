@@ -22,9 +22,10 @@ def sample_seat_aliases(slug):
         text = path.read_text()
         if not text.startswith("---"):
             continue
-        meta = yaml.safe_load(text.split("---")[1])
-        if isinstance(meta, dict) and meta.get("seat"):
-            seats[meta["name"]] = meta.get("aliases") or []
+        front = yaml.safe_load(text.split("---")[1])
+        seat = (front.get("meta") or {}).get("seat") if isinstance(front, dict) else None
+        if seat:
+            seats[front["name"]] = front.get("aliases") or []
     return seats
 
 

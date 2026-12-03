@@ -611,8 +611,8 @@ test("Document properties open inline below a single tag trigger without an edit
   expect(characterRes.ok()).toBe(true);
   const character: Entity = await characterRes.json();
 
-  const seated = await request.patch(`${API}/modules/${created.module.id}`, {
-    data: { expected_revision: created.module.revision, cast: [{ entity_id: character.id, role: "player", goal: "" }] },
+  const seated = await request.patch(`${API}/entities/${character.id}`, {
+    data: { meta: { seat: "player" } },
   });
 
   expect(seated.ok()).toBe(true);
@@ -698,5 +698,44 @@ test("Document properties open inline below a single tag trigger without an edit
   await expect(ruleTrigger).toHaveCount(1);
   await ruleTrigger.click();
   await expect(page.getByRole("region", { name: "文档属性" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("Every non-rule document carries a portrait header and link pickers show it", async ({ page, request }) => {
+  const errors = watchErrors(page);
+  const world: WorldRef = await (await request.post(`${API}/worlds`, { data: { name: `Portraits ${stamp()}` } })).json();
+
+  const keeper: Entity = await (await request.post(`${API}/worlds/${world.id}/entities`, {
+    data: { name: "Keeper", doc_type: "character", avatar_ref: "med_test_portrait" },
+  })).json();
+
+  const logbook: Entity = await (await request.post(`${API}/worlds/${world.id}/entities`, {
+    data: { name: "Logbook", doc_type: "text" },
+  })).json();
+
+  await page.route("**/api/v1/media/med_test_portrait/content*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "image/svg+xml",
+      body: `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#2b4560"/></svg>`,
+    });
+  });
+
+  // A character renders its portrait in the document header.
+  await page.goto(`/worlds/${world.id}?doc=${keeper.id}`);
+  await expect(page.locator(".ed-avatar-btn img")).toBeVisible();
+
+  // A plain document outside a rule container offers the same portrait header.
+  await page.goto(`/worlds/${world.id}?doc=${logbook.id}`);
+  await expect(page.locator(".ed-head").getByRole("button", { name: "设置头像" })).toBeVisible();
+
+  // The link picker shows the portrait of the document it links to.
+  const body = page.getByRole("textbox", { name: "正文", exact: true });
+  await body.click();
+  await page.keyboard.type("[[Keeper");
+  const menu = page.getByRole("listbox", { name: "链接词条" });
+  const option = menu.getByRole("option").filter({ has: page.getByText("Keeper", { exact: true }) });
+  await expect(option.locator("img.fs-document-menu-avatar")).toBeVisible();
+  await page.keyboard.press("Escape");
   expect(errors).toEqual([]);
 });

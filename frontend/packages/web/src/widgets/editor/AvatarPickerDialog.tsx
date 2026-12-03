@@ -9,7 +9,7 @@ import { errorText } from "../../shared/i18n/errors";
 interface AvatarPickerDialogProps {
   worldId: string;
   current: string | null;
-  characterName: string;
+  documentName: string;
   onSelect: (avatarId: string | null) => void;
   onClose: () => void;
 }
@@ -39,7 +39,7 @@ function AvatarOption({ asset, selected, disabled, onPick }: {
 }
 
 /** Visual portrait picker with direct upload and media library selection. */
-export function AvatarPickerDialog({ worldId, current, characterName, onSelect, onClose }: AvatarPickerDialogProps) {
+export function AvatarPickerDialog({ worldId, current, documentName, onSelect, onClose }: AvatarPickerDialogProps) {
   const client = useClient();
 
   const media = useQuery({
@@ -49,7 +49,7 @@ export function AvatarPickerDialog({ worldId, current, characterName, onSelect, 
 
   const upload = useAction(
     (file: File) => client.upload<MediaAsset>(`/worlds/${worldId}/media`, file, {
-      title: characterName.trim() || file.name.replace(/\.[^.]+$/, ""),
+      title: documentName.trim() || file.name.replace(/\.[^.]+$/, ""),
       role: "portrait",
     }),
     {

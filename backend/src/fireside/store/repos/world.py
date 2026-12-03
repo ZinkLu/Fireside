@@ -198,6 +198,7 @@ class EntityRepository(BaseEntityRepository[EntityEntity]):
                         "aliases": doc.aliases,
                         "summary": doc.summary,
                         "attributes": doc.attributes,
+                        "meta": doc.meta or None,
                         "avatar_ref": doc.avatar_ref,
                         "body_markdown": doc.body_markdown,
                         "body_loro": initial_body_state(doc.body_markdown),
@@ -215,6 +216,8 @@ class EntityRepository(BaseEntityRepository[EntityEntity]):
             "summary": entity.summary,
             "avatar_ref": entity.avatar_ref,
             "attributes": entity.attributes,
+            # Metadata without a single set field carries nothing to store.
+            "meta": entity.meta or None,
         }
         if source:
             previous = await self.get(entity.id)
@@ -245,15 +248,26 @@ class EntityRepository(BaseEntityRepository[EntityEntity]):
 
     async def directory(self, world_id: WorldId, *, attributes_first: bool = False) -> Sequence[DocumentDirectoryEntry]:
         e = EntityEntity
-        columns = (e.id, e.name, e.doc_type, e.aliases, e.source_snapshot_id, e.source_document_id, e.overridden)
-        statement = select(*columns)
+        original = SourceDocumentEntity.document
+        columns = (
+            e.id,
+            e.name,
+            e.doc_type,
+            e.aliases,
+            e.source_snapshot_id,
+            e.source_document_id,
+            e.overridden,
+            e.meta,
+            # A pinned reference shows the avatar of its source until the author overrides the document.
+            func.coalesce(func.json_extract(original, "$.avatar_ref"), e.avatar_ref, type_=e.avatar_ref.type),
+        )
+        statement = self._documents().with_only_columns(*columns)
         if attributes_first:
-            # The rule sandbox starts with an example that has attributes. Resolve pinned
-            # metadata only for that picker; ordinary file trees read just the local columns.
+            # The rule sandbox starts with an example that has attributes, so that picker sorts them first.
             attributes = func.coalesce(
-                func.json_extract(SourceDocumentEntity.document, "$.attributes"), e.attributes, type_=e.attributes.type
+                func.json_extract(original, "$.attributes"), e.attributes, type_=e.attributes.type
             )
-            statement = self._documents().with_only_columns(*columns).order_by((attributes != {}).desc())
+            statement = statement.order_by((attributes != {}).desc())
         rows = await self._execute(statement.where(e.container_id == world_id).order_by(e.name, e.id))
         return [
             DocumentDirectoryEntry(
@@ -262,8 +276,10 @@ class EntityRepository(BaseEntityRepository[EntityEntity]):
                 doc_type=kind,
                 aliases=aliases,
                 source=DocumentSource(snapshot_id=sid, document_id=did, overridden=overridden) if sid and did else None,
+                avatar_ref=avatar,
+                meta=meta,
             )
-            for eid, name, kind, aliases, sid, did, overridden in rows
+            for eid, name, kind, aliases, sid, did, overridden, meta, avatar in rows
         ]
 
     async def search_text(self, world_id: WorldId, query: str) -> Sequence[DocumentSearchHit]:

@@ -11,6 +11,7 @@ from fireside_ioc import ApplicationContainer, BaseService
 from fireside_kernel.clock import FrozenClock
 from fireside_kernel.events import DomainEvent, InProcessEventBus
 from fireside.models.ids import EntityId, ModuleId, ModuleVersionId, WorldId
+from fireside.models.world import CharacterMeta
 from sqlalchemy.exc import SQLAlchemyError
 
 from fireside.bootstrap import bindings
@@ -19,7 +20,6 @@ from fireside.store.orm.errors import translate_db_error
 from fireside.store.orm.session import close_current_session, get_current_session
 from fireside.store.orm.transaction import transaction_scope
 from fireside.store.repositories import Repositories
-from fireside.models.module import ModuleCast
 
 
 @dataclass
@@ -96,10 +96,10 @@ async def seed(env: Env) -> Seeded:
         workspace = await modules.create(title="The Midnight Letter")
         world_id = workspace.world.id
         ids: dict[str, EntityId] = {}
-        for name, description, body, hp in (
-            ("Mara", "A harbor watch officer", SELF_NOTE, 10),
-            ("Quinn", "A merchant", "You grew up at the harbor.", 8),
-            ("Oren", "A scribe", SECRET, 6),
+        for name, description, body, hp, seat in (
+            ("Mara", "A harbor watch officer", SELF_NOTE, 10, "player"),
+            ("Quinn", "A merchant", "You grew up at the harbor.", 8, "player"),
+            ("Oren", "A scribe", SECRET, 6, "npc"),
         ):
             entity = await entities.create_entity(
                 world_id,
@@ -108,21 +108,13 @@ async def seed(env: Env) -> Seeded:
                 summary=description,
                 body_markdown=body,
                 attributes={"hp": hp},
+                meta=CharacterMeta(seat=seat),
             )
             ids[name] = entity.id
         tavern = await entities.create_entity(
             world_id, name="Tavern", doc_type="text", body_markdown=f"{WORLD_FACT} The cellar holds an old ledger."
         )
         ids[tavern.name] = tavern.id
-        await modules.update(
-            workspace.module.id,
-            expected_revision=workspace.module.revision,
-            cast=(
-                ModuleCast(entity_id=ids["Mara"]),
-                ModuleCast(entity_id=ids["Quinn"]),
-                ModuleCast(entity_id=ids["Oren"], role="npc"),
-            ),
-        )
         version = await modules.save_version(workspace.module.id)
     return Seeded(module_id=workspace.module.id, world_id=world_id, version_id=version.id, entity_ids=ids)
 
