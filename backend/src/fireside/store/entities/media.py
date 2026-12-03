@@ -8,7 +8,15 @@ from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fireside.models.ids import MediaAssetId, WorldId
-from fireside.models.media import MediaAsset, MediaKind, MediaProvenance, MediaProvenanceKind, MediaRole, MediaStatus
+from fireside.models.media import (
+    FaceFocus,
+    MediaAsset,
+    MediaKind,
+    MediaProvenance,
+    MediaProvenanceKind,
+    MediaRole,
+    MediaStatus,
+)
 from fireside.store.orm.base import Base
 from fireside.store.orm.types import JsonOf
 
@@ -24,6 +32,7 @@ class MediaAssetData:
     caption: str | None = None
     tags: tuple[str, ...] = ()
     license_note: str | None = None
+    focus: FaceFocus | None = None
 
     @classmethod
     def of(cls, a: MediaAsset) -> Self:
@@ -35,6 +44,7 @@ class MediaAssetData:
             caption=a.caption,
             tags=tuple(a.tags),
             license_note=a.license_note,
+            focus=a.focus,
         )
 
 
@@ -84,6 +94,7 @@ class MediaAssetEntity(Base):
             caption=d.caption,
             tags=d.tags,
             license_note=d.license_note,
+            focus=d.focus,
             provenance=self.prov,
             status=self.status,
             created_at=self.created_at,

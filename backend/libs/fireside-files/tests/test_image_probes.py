@@ -62,6 +62,26 @@ def test_thumbnail_never_enlarges_and_follows_exif_orientation():
     assert opened(rotated).size == (60, 80)
 
 
+def test_thumbnail_crops_the_box_before_scaling():
+    im = Image.new("RGB", (900, 600), (0, 0, 255))
+    im.paste((255, 0, 0), (300, 100, 700, 500))
+    probe = PillowImageProbe()
+    face, mime = probe.thumbnail(encode(im, "PNG"), 256, box=(300, 100, 700, 500))
+    out = opened(face)
+    assert (mime, out.size) == ("image/webp", (256, 256))
+    assert all(abs(a - b) <= 8 for a, b in zip(out.convert("RGB").getpixel((5, 5)), (255, 0, 0)))
+    small, _ = probe.thumbnail(encode(im, "PNG"), 256, box=(0, 0, 100, 100))
+    assert opened(small).size == (100, 100)
+
+
+def test_thumbnail_uses_the_requested_encoder_settings():
+    data = encode(Image.frombytes("RGB", (300, 300), bytes(range(256)) * 1054 + bytes(276)), "PNG")
+    probe = PillowImageProbe()
+    low, _ = probe.thumbnail(data, 256, quality=10, method=0)
+    high, _ = probe.thumbnail(data, 256, quality=95, method=6)
+    assert len(low) < len(high)
+
+
 def test_strip_metadata_removes_exif_and_applies_orientation():
     data = jpeg_with_exif(size=(80, 60), orientation=6)
     assert opened(data).getexif()

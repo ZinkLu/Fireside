@@ -192,23 +192,15 @@ async def test_list_paging_and_filters(tmp_path):
         assert [a.title for a in (await w.assets.list_assets(w.s.world_id, q="Sou")).items] == ["Sound"]
 
 
-async def test_thumbnail_variants(tmp_path):
+async def test_content_is_the_stored_original(tmp_path):
     w = await make_world(tmp_path)
-    a = (await _upload(w, png_bytes(size=(600, 300)))).asset
-    async with w.env.read() as u:
+    data = png_bytes(size=(600, 300))
+    a = (await _upload(w, data)).asset
+    async with w.env.read():
         orig = await w.assets.open_content(a.id)
-        assert orig.path is not None and orig.etag == a.blob_ref and orig.mime == "image/png"
-        t1 = await w.assets.open_content(a.id, variant="thumb")
-        assert t1.mime == "image/webp" and Image.open(io.BytesIO(t1.data)).size == (256, 128)
-        t2 = await w.assets.open_content(a.id, variant="thumb")
-        assert t2.data == t1.data
-        w.blobs.clear_derived()
-        assert w.blobs.open_derived(a.blob_ref, "thumb") is None
-        t3 = await w.assets.open_content(a.id, variant="thumb")
-        assert t3.data == t1.data
-        with pytest.raises(DomainError) as e:
-            await w.assets.open_content(a.id, variant="huge")
-        assert e.value.code == ErrorCode.E_VALIDATION
+    assert orig.path is not None and orig.etag == a.blob_ref and orig.mime == "image/png"
+    assert orig.path.read_bytes() == data == w.blobs.read(a.blob_ref)
+    assert list((w.blobs.root / "derived").iterdir()) == []
 
 
 class LegacyStripProbe(PillowImageProbe):

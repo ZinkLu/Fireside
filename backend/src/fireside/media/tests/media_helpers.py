@@ -19,6 +19,7 @@ from fireside_kernel.blobs import BlobStore
 from fireside.media.service.assets import MediaAssetService
 from fireside.media.config import MediaConfig
 from fireside.media.service.gc import MediaGcService
+from fireside.media.service.images import MediaImageService
 from fireside.media.probes import AudioProbe, ImageProbe
 from fireside.store.orm.transaction import transaction_scope
 from tests.support.env import make_env, seed
@@ -77,6 +78,7 @@ class World:
     assets: MediaAssetService
     gc: MediaGcService
     entities: EntityService
+    images: MediaImageService
     transaction: Any = transaction_scope
 
     async def build[S: BaseService](self, cls: type[S], **deps: object) -> S:
@@ -105,4 +107,5 @@ async def make_world(tmp_path, *, config: MediaConfig | None = None) -> World:
         assets=await env.load(MediaAssetService),
         gc=await env.load(MediaGcService),
         entities=await env.load(EntityService),
+        images=await env.load(MediaImageService),
     )

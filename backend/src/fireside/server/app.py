@@ -9,7 +9,7 @@ import re
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, PlainTextResponse, Response
@@ -18,7 +18,7 @@ from fireside_kernel.context import request_id, trace_id
 from fireside_kernel.errors import DomainError, ErrorCode
 from fireside_kernel.ids import new_id
 from starlette.exceptions import HTTPException
-from starlette.types import Message
+from starlette.types import Message, Scope
 
 from fireside.access.startup_guard import startup_guard
 from fireside.bootstrap.config import FiresideConfig, load_settings
@@ -48,7 +48,11 @@ from fireside.server.routers import (
 logger = logging.getLogger(__name__)
 
 API = "/api/v1"
-_UNAUTH_PATHS = ("/api/v1/health",)
+#: Image renditions are addressed by content digest, which is their capability, so they need no credentials.
+_IMAGE_PATHS = API + media.IMAGE_PATH
+_UNAUTH_PATHS = ("/api/v1/health", _IMAGE_PATHS)
+#: Vite names every built asset after its content hash.
+_HASHED_ASSET_CACHE_CONTROL = "public, max-age=31536000, immutable"
 #: Guests may claim invitations. Listing and revocation require the owner.
 _CLAIM_PATH = re.compile(r"^/api/v1/invites/[^/]+/claim$")
 
@@ -155,6 +159,7 @@ class _RequestPipeline:
             path = request.url.path
             blocked = await self._gate(request, path)
             if blocked is not None:
+                _never_cache_image_errors(path, blocked)
                 return blocked
             response = await call_next(request)
             self._decorate(request, response, path, tid)
@@ -249,6 +254,7 @@ class _RequestPipeline:
 
     def _decorate(self, request: Request, response: Response, path: str, tid: str) -> None:
         response.headers["X-Trace-Id"] = tid
+        _never_cache_image_errors(path, response)
         is_api = path.startswith(API)
         if self.config.server.expose_llm_calls_header and is_api:
             response.headers["X-LLM-Calls"] = str(llm_call_count.get())
@@ -279,10 +285,27 @@ def _install_routers(app: FastAPI) -> None:
         return problem(ErrorCode.E_NOT_FOUND, f"Unknown endpoint: /{rest}")
 
 
+def _never_cache_image_errors(path: str, response: Response) -> None:
+    """Keep caches from remembering that an image address failed, since the image may exist later."""
+    if path.startswith(_IMAGE_PATHS) and response.status_code >= 400:
+        response.headers["Cache-Control"] = "no-store"
+
+
+class _HashedAssets(StaticFiles):
+    """Serve the built frontend assets, whose hashed names let browsers and proxies cache them forever."""
+
+    @override
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        if response.status_code in (200, 304):
+            response.headers["Cache-Control"] = _HASHED_ASSET_CACHE_CONTROL
+        return response
+
+
 def _install_spa(app: FastAPI, static_dir: Path | None) -> None:
     """Serve the bundled frontend and its client-side routes."""
     if static_dir is not None and (static_dir / "assets").exists():
-        app.mount("/assets", StaticFiles(directory=static_dir / "assets"), name="assets")
+        app.mount("/assets", _HashedAssets(directory=static_dir / "assets"), name="assets")
 
     @app.get("/{path:path}", include_in_schema=False)
     async def spa(path: str) -> Response:
