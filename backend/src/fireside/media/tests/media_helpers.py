@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import math
+import random
 import struct
 import wave
 from dataclasses import dataclass
@@ -27,6 +28,17 @@ from fireside.world.service.entities import EntityService
 def png_bytes(color=(200, 40, 40), size=(64, 48)) -> bytes:
     buf = io.BytesIO()
     Image.new("RGB", size, color).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def noise_image(size=(768, 1024), seed=7) -> Image.Image:
+    """An image that compresses poorly, like a painted master."""
+    return Image.frombytes("RGB", size, random.Random(seed).randbytes(size[0] * size[1] * 3))
+
+
+def encoded(im: Image.Image, fmt: str, **options) -> bytes:
+    buf = io.BytesIO()
+    im.save(buf, format=fmt, **options)
     return buf.getvalue()
 
 

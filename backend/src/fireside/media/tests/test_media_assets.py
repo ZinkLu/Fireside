@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import io
 import json
+import time
 
 import pytest
-from PIL import Image
+from PIL import Image, PngImagePlugin
 from sqlalchemy import text
+
+from fireside_files.probes import PillowImageProbe
 
 from fireside_kernel.errors import DomainError, ErrorCode
 from fireside.media.service.assets import MediaAssetService
 from fireside.media.config import MediaConfig
 from fireside.store.orm.session import get_current_session
 
-from media_helpers import jpeg_with_exif, make_world, png_bytes, wav_bytes
+from media_helpers import encoded, jpeg_with_exif, make_world, noise_image, png_bytes, wav_bytes
 
 
 async def _upload(w, data, *, assets=None, **kw):
@@ -206,6 +209,50 @@ async def test_thumbnail_variants(tmp_path):
         with pytest.raises(DomainError) as e:
             await w.assets.open_content(a.id, variant="huge")
         assert e.value.code == ErrorCode.E_VALIDATION
+
+
+class LegacyStripProbe(PillowImageProbe):
+    """strip_metadata before lossless stripping: PNG and WebP were decoded and re-encoded."""
+
+    def strip_metadata(self, data: bytes) -> bytes:
+        with Image.open(io.BytesIO(data)) as im:
+            im.load()
+            fmt = im.format
+            clean = Image.new(im.mode, im.size)
+            clean.paste(im)
+        return encoded(clean, fmt, **({"lossless": True} if fmt == "WEBP" else {"optimize": False}))
+
+
+def _pixels(data: bytes) -> bytes:
+    with Image.open(io.BytesIO(data)) as im:
+        return im.convert("RGBA").tobytes()
+
+
+@pytest.mark.parametrize("fmt", ["PNG", "WEBP"])
+async def test_upload_stores_the_master_as_sent_and_releases_the_write_lock_sooner(tmp_path, fmt):
+    w = await make_world(tmp_path)
+    info = PngImagePlugin.PngInfo()
+    info.add_text("parameters", "secret prompt")
+    options = {"pnginfo": info} if fmt == "PNG" else {"quality": 82, "xmp": b"<x:secret/>"}
+    data = encoded(noise_image(), fmt, **options)
+    legacy = await w.build(MediaAssetService, image_probe=LegacyStripProbe())
+    await _upload(w, png_bytes(), title="Warm-up")
+
+    async def timed(assets, payload):
+        started = time.perf_counter()
+        async with w.env.write():
+            result = await assets.upload_asset(world_id=w.s.world_id, data=payload)
+        return result.asset, time.perf_counter() - started
+
+    before, before_s = await timed(legacy, data)
+    after, after_s = await timed(w.assets, data)
+    stored = w.blobs.read(after.blob_ref)
+    assert after.size_bytes == len(stored) <= len(data)
+    assert b"secret" not in stored
+    assert _pixels(stored) == _pixels(data)
+    assert after_s * 2 < before_s, (after_s, before_s)
+    if fmt == "WEBP":
+        assert before.size_bytes > 2 * len(data), "The lossless re-encode inflated lossy masters"
 
 
 async def test_missing_content_and_integrity(tmp_path):
