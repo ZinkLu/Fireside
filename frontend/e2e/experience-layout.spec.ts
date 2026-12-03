@@ -54,9 +54,16 @@ for (const viewport of viewports) {
   });
 }
 
+interface ImagePayload {
+  key: string;
+  width: number;
+  height: number;
+  face: string;
+}
+
 interface LobbySeatPayload {
   role: string;
-  avatar_ref: string | null;
+  avatar: ImagePayload | null;
 }
 
 interface LobbyPayload {
@@ -188,7 +195,13 @@ test("Character select aligns avatars and frames across crest variants, portrait
 
   // Verify landscape and portrait images plus broken-portrait fallback on desktop and narrow screens.
   // The sample has two player seats; the second one serves the portrait first and a missing image afterwards.
-  const avatarRefs = ["med_test_landscape", "med_test_portrait"];
+  const portraits = {
+    landscape: { key: "a".repeat(64), width: 800, height: 450, face: "face-200-27-400" },
+    portrait: { key: "b".repeat(64), width: 450, height: 800, face: "face-112-48-225" },
+    missing: { key: "c".repeat(64), width: 450, height: 800, face: "face-112-48-225" },
+  };
+
+  const avatars = [portraits.landscape, portraits.portrait];
 
   await page.route(`**/api/v1/module-versions/${versionId}/lobby`, async (route) => {
     const response = await route.fetch();
@@ -199,22 +212,22 @@ test("Character select aligns avatars and frames across crest variants, portrait
       if (seat.role === "player") players.push(seat);
     }
 
-    for (const [index, ref] of avatarRefs.entries()) {
-      if (players[index]) players[index].avatar_ref = ref;
+    for (const [index, avatar] of avatars.entries()) {
+      if (players[index]) players[index].avatar = avatar;
     }
 
     await route.fulfill({ response, json: payload });
   });
 
-  await page.route("**/api/v1/media/med_test_landscape/content*", async (route) => {
+  await page.route(`**/api/v1/media/img/${portraits.landscape.key}/*`, async (route) => {
     await route.fulfill({ status: 200, contentType: "image/svg+xml", body: makePortraitSvg(800, 450, "#2b4560") });
   });
 
-  await page.route("**/api/v1/media/med_test_portrait/content*", async (route) => {
+  await page.route(`**/api/v1/media/img/${portraits.portrait.key}/*`, async (route) => {
     await route.fulfill({ status: 200, contentType: "image/svg+xml", body: makePortraitSvg(450, 800, "#5a2d43") });
   });
 
-  await page.route("**/api/v1/media/med_test_missing/content*", async (route) => {
+  await page.route(`**/api/v1/media/img/${portraits.missing.key}/*`, async (route) => {
     await route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: { code: "E_NOT_FOUND", message: "missing" } }) });
   });
 
@@ -226,7 +239,7 @@ test("Character select aligns avatars and frames across crest variants, portrait
     { width: 390, height: 844 },
   ]) {
     await page.setViewportSize(viewport);
-    avatarRefs[1] = "med_test_portrait";
+    avatars[1] = portraits.portrait;
     await page.reload();
     await expect(page.getByRole("button", { name: "开始这一局" })).toBeVisible();
 
@@ -294,7 +307,7 @@ test("Character select aligns avatars and frames across crest variants, portrait
     }
 
     // Broken portrait falls back to the centered crest.
-    avatarRefs[1] = "med_test_missing";
+    avatars[1] = portraits.missing;
     await page.reload();
     await page.getByRole("button", { name: "查看 方小满", exact: true }).click();
     await expect(page.locator(".fs-spotlight__orbit--diamond")).toBeVisible();

@@ -5456,6 +5456,7 @@
           "media"
         ],
         "summary": "Media Content",
+        "description": "Download the stored original; previews use the image renditions instead.",
         "operationId": "media_content",
         "parameters": [
           {
@@ -5465,26 +5466,6 @@
             "schema": {
               "type": "string",
               "title": "Asset Id"
-            }
-          },
-          {
-            "name": "variant",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "thumb",
-                    "medium"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Variant"
             }
           }
         ],
@@ -5538,6 +5519,57 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/media/img/{key}/{variant}.webp": {
+      "get": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Media Image",
+        "description": "Serve a fixed WebP rendition of an image by content digest, without credentials.\n\nThe digest acts as the capability: it leaves the server only in owner media payloads and in payloads filtered\nfor their audience. Variants are thumb, medium, wide and face-{x}-{y}-{s}, where the face box must be the\nimage's current or default box. Originals are never served here.",
+        "operationId": "media_image",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          },
+          {
+            "name": "variant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Variant"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The WebP rendition",
+            "content": {
+              "image/webp": {}
+            }
+          },
+          "304": {
+            "description": "The client already holds this rendition"
           },
           "422": {
             "description": "Validation Error",
@@ -7711,6 +7743,36 @@
         ],
         "title": "EventVisibility"
       },
+      "FaceFocus": {
+        "properties": {
+          "x": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "X",
+            "description": "Left edge"
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Y",
+            "description": "Top edge"
+          },
+          "s": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "S",
+            "description": "Side length"
+          }
+        },
+        "type": "object",
+        "required": [
+          "x",
+          "y",
+          "s"
+        ],
+        "title": "FaceFocus",
+        "description": "The square that small avatars show, in the pixel coordinates of the stored original."
+      },
       "ForkIn": {
         "properties": {
           "name": {
@@ -8495,6 +8557,37 @@
         "title": "HarnessSettingsIn",
         "description": "Partial update to harness options."
       },
+      "ImageView": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key",
+            "description": "SHA-256 digest of the stored original"
+          },
+          "width": {
+            "type": "integer",
+            "title": "Width"
+          },
+          "height": {
+            "type": "integer",
+            "title": "Height"
+          },
+          "face": {
+            "type": "string",
+            "title": "Face",
+            "description": "Variant name of the face crop, such as face-384-122-768"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "width",
+          "height",
+          "face"
+        ],
+        "title": "ImageView",
+        "description": "An image as payloads carry it: the content digest, the original size and the face variant name.\n\nClients build every image address from these values, so payloads never contain a URL or a storage location."
+      },
       "InviteIn": {
         "properties": {
           "expires_in_days": {
@@ -8855,16 +8948,16 @@
             ],
             "title": "Role"
           },
-          "avatar_ref": {
+          "avatar": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/ImageView"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Avatar Ref"
+            "description": "The character portrait, if it has one"
           }
         },
         "type": "object",
@@ -8873,7 +8966,7 @@
           "name",
           "summary",
           "role",
-          "avatar_ref"
+          "avatar"
         ],
         "title": "LobbySeatOut"
       },
@@ -9090,6 +9183,17 @@
               }
             ],
             "title": "License Note"
+          },
+          "focus": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FaceFocus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Face box in the pixels of the original; null restores the default box"
           }
         },
         "type": "object",

@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import type { JsonObject } from "@fireside/domain";
+import { crc32, deflateSync } from "node:zlib";
 import { API, openGame, openPanel, sampleVersion, watchErrors } from "./helpers";
 
 const stamp = () => Date.now().toString(36);
@@ -38,6 +39,13 @@ interface EntityAliases {
 
 interface RuleRef {
   world_id: string;
+}
+
+interface MediaPayload {
+  id: string;
+  key: string;
+  focus: { x: number; y: number; s: number } | null;
+  image: { key: string; width: number; height: number; face: string } | null;
 }
 
 const readEntity = async (request: APIRequestContext, id: string): Promise<Entity> => await (await request.get(`${API}/entities/${id}`)).json();
@@ -701,29 +709,64 @@ test("Document properties open inline below a single tag trigger without an edit
   expect(errors).toEqual([]);
 });
 
+/** An RGB PNG whose top half is red and bottom half blue. */
+function portraitPng(width: number, height: number): Buffer {
+  const chunk = (kind: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(kind, "latin1"), data]);
+    const out = Buffer.alloc(data.length + 12);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), data.length + 8);
+
+    return out;
+  };
+
+  const rows = Array.from({ length: height }, (_, y) => {
+    const row = Buffer.alloc(width * 3 + 1);
+
+    for (let x = 0; x < width; x++) row.set(y < height / 2 ? [200, 40, 40] : [40, 40, 200], x * 3 + 1);
+
+    return row;
+  });
+
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(Buffer.concat(rows))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+const readMedia = async (request: APIRequestContext, id: string): Promise<MediaPayload> => await (await request.get(`${API}/media/${id}`)).json();
+
 test("Every non-rule document carries a portrait header and link pickers show it", async ({ page, request }) => {
   const errors = watchErrors(page);
   const world: WorldRef = await (await request.post(`${API}/worlds`, { data: { name: `Portraits ${stamp()}` } })).json();
 
+  const uploaded = await request.post(`${API}/worlds/${world.id}/media`, {
+    multipart: { file: { name: "keeper.png", mimeType: "image/png", buffer: portraitPng(120, 120) }, role: "portrait", title: "Keeper" },
+  });
+
+  expect(uploaded.ok()).toBe(true);
+  const portrait: MediaPayload = await uploaded.json();
+  const face = `${API}/media/img/${portrait.key}/${String(portrait.image?.face)}.webp`;
+
   const keeper: Entity = await (await request.post(`${API}/worlds/${world.id}/entities`, {
-    data: { name: "Keeper", doc_type: "character", avatar_ref: "med_test_portrait" },
+    data: { name: "Keeper", doc_type: "character", avatar_ref: portrait.id },
   })).json();
 
   const logbook: Entity = await (await request.post(`${API}/worlds/${world.id}/entities`, {
     data: { name: "Logbook", doc_type: "text" },
   })).json();
 
-  await page.route("**/api/v1/media/med_test_portrait/content*", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "image/svg+xml",
-      body: `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#2b4560"/></svg>`,
-    });
-  });
-
-  // A character renders its portrait in the document header.
+  // A character renders the face rendition of its portrait in the document header.
   await page.goto(`/worlds/${world.id}?doc=${keeper.id}`);
-  await expect(page.locator(".ed-avatar-btn img")).toBeVisible();
+  await expect(page.locator(".ed-avatar-btn img")).toHaveAttribute("src", face);
 
   // A plain document outside a rule container offers the same portrait header.
   await page.goto(`/worlds/${world.id}?doc=${logbook.id}`);
@@ -737,5 +780,63 @@ test("Every non-rule document carries a portrait header and link pickers show it
   const option = menu.getByRole("option").filter({ has: page.getByText("Keeper", { exact: true }) });
   await expect(option.locator("img.fs-document-menu-avatar")).toBeVisible();
   await page.keyboard.press("Escape");
+  expect(errors).toEqual([]);
+});
+
+test("Authors frame the face that small portraits show", async ({ page, request }) => {
+  const errors = watchErrors(page);
+  // Every document outside a rule container carries a portrait, so a plain entry frames one too.
+  const { world, entity } = await proseEntry(request, "阿澈在码头长大。");
+
+  const uploaded = await request.post(`${API}/worlds/${world.id}/media`, {
+    multipart: { file: { name: "portrait.png", mimeType: "image/png", buffer: portraitPng(600, 800) }, role: "portrait", title: "阿澈" },
+  });
+
+  expect(uploaded.ok()).toBe(true);
+  const asset: MediaPayload = await uploaded.json();
+  const defaultFace = `${API}/media/img/${asset.key}/face-150-48-300.webp`;
+  expect(asset.image).toEqual({ key: asset.key, width: 600, height: 800, face: "face-150-48-300" });
+  expect((await request.patch(`${API}/entities/${entity.id}`, { data: { avatar_ref: asset.id } })).ok()).toBe(true);
+
+  await page.goto(`/worlds/${world.id}?doc=${entity.id}`);
+  const portrait = page.locator(".ed-avatar-btn img");
+  await expect(portrait).toHaveAttribute("src", defaultFace);
+  await expect.poll(() => portrait.evaluate((img) => img instanceof HTMLImageElement ? img.naturalWidth : 0)).toBe(256);
+
+  await page.getByRole("button", { name: "更换头像" }).click();
+  const dialog = page.getByRole("dialog", { name: "选择头像" });
+  const frame = dialog.getByRole("button", { name: "头像取景框" });
+  const save = dialog.getByRole("button", { name: "保存取景" });
+  await expect(save).toBeDisabled();
+
+  // Drag the frame down with the pointer, then grow it from the keyboard.
+  const bounds = await frame.boundingBox();
+  expect(bounds).not.toBeNull();
+  const start = { x: (bounds?.x ?? 0) + (bounds?.width ?? 0) / 2, y: (bounds?.y ?? 0) + (bounds?.height ?? 0) / 2 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x, start.y + 40, { steps: 5 });
+  await page.mouse.up();
+  await expect(save).toBeEnabled();
+  await frame.focus();
+  await frame.press("Shift+ArrowRight");
+  await save.click();
+
+  await expect.poll(async () => (await readMedia(request, asset.id)).focus).not.toBeNull();
+  const framed = await readMedia(request, asset.id);
+  expect(framed.focus?.x).toBe(150);
+  expect(framed.focus?.y).toBeGreaterThan(48);
+  expect(framed.focus?.s).toBe(312);
+  const framedFace = `${API}/media/img/${asset.key}/face-150-${String(framed.focus?.y)}-312.webp`;
+  expect(framed.image?.face).toBe(`face-150-${String(framed.focus?.y)}-312`);
+  await expect(portrait).toHaveAttribute("src", framedFace);
+  const served = await request.get(framedFace);
+  expect(served.status()).toBe(200);
+  expect(served.headers()["content-type"]).toBe("image/webp");
+  await expect(save).toBeDisabled();
+
+  await dialog.getByRole("button", { name: "恢复默认" }).click();
+  await expect.poll(async () => (await readMedia(request, asset.id)).focus).toBeNull();
+  await expect(portrait).toHaveAttribute("src", defaultFace);
   expect(errors).toEqual([]);
 });

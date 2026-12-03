@@ -5,10 +5,11 @@ import { DocumentEditor, loroToMarkdown, type DocumentMention, type ResolvedDocu
 import { Banner, Button, Dialog, Icon, Menu, TextInput } from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useMemo, useRef, useState } from "react";
+import { useMediaAsset } from "../../entities/media";
 import { findDocTypeSchema, formatAttrValue, seatOptionOf, toIconName, type SeatOption } from "../../entities/wiki/editorTypes";
 import { useAuthoring } from "../../features/authoring/context";
 import { useClient } from "../../shared/api/client";
-import { useMediaUrl } from "../../shared/api/useMediaUrl";
+import { faceImageUrl } from "../../shared/api/mediaImage";
 import { errorText } from "../../shared/i18n/errors";
 import { useEntryCollaboration } from "./useEntryCollaboration";
 import { qk } from "../../shared/api/qk";
@@ -88,7 +89,8 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
   const changeSeat = (next: SeatOption) => { editor.change({ meta: next === "none" ? null : { seat: next } }); };
   const showSummary = (!isRule && isCharacter) || Boolean(fields.summary) || addingSummary;
   const source = entity.source;
-  const avatar = useMediaUrl(showAvatar && fields.avatar_ref ? `/media/${fields.avatar_ref}/content` : null, true, { variant: "thumb" });
+  const avatarImage = useMediaAsset(showAvatar ? fields.avatar_ref : null).data?.image;
+  const avatarUrl = fields.avatar_ref && avatarImage ? faceImageUrl(avatarImage) : null;
 
   const restore = useAction(() => client.POST<Entity>(`/modules/${String(moduleId)}/references/${entity.id}/restore`), {
     invalidate: [["entities", entity.container_id], ["module"]],
@@ -169,7 +171,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
             onClick={() => { setAvatarOpen(true); }}
           >
             <span className={`fs-avatar fs-avatar--lg${fields.avatar_ref ? "" : " fs-avatar--empty"}`}>
-              {avatar.url ? <img src={avatar.url} alt="" /> : <span className="fs-avatar__char" aria-hidden="true">{seatInitial(fields.name)}</span>}
+              {avatarUrl ? <img src={avatarUrl} alt="" /> : <span className="fs-avatar__char" aria-hidden="true">{seatInitial(fields.name)}</span>}
             </span>
           </Button>
         ) : null}

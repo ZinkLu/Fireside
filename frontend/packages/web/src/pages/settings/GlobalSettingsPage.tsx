@@ -1,11 +1,13 @@
 // glossary-exception: Global settings use model terminology.
-import type { Preferences } from "@fireside/api-client";
+import type { MediaAsset, Preferences } from "@fireside/api-client";
 import { Avatar, Button, Field, FilePicker, List, MotionReveal, Segmented, Select, Table, TextInput } from "@fireside/ui";
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
+import { useMediaAsset } from "../../entities/media";
 import { useMoney } from "../../entities/settings/money";
 import { useDoctor, useGlobalUsage, usePreferences } from "../../entities/settings/settings";
 import { useClient } from "../../shared/api/client";
+import { mediaImageUrl } from "../../shared/api/mediaImage";
 import { qk } from "../../shared/api/qk";
 import { useAction } from "../../shared/api/useAction";
 import { APP_MODULES, GLOBAL_SETTINGS_SECTIONS, sectionItems, type GlobalSettingsKey } from "../../shared/modules";
@@ -56,8 +58,9 @@ function PreferencesForm({ prefs }: { prefs: Preferences }) {
   });
 
   const p = auto.value;
-  const upload = useAction((file: File) => c.upload<{ id: string }>("/media", file, { title: "个人头像" }), { onSuccess: (asset) => { auto.commit({ ...p, avatar_ref: asset.id }); } });
-  const avatarSrc = p.avatar_ref ? c.url(`/media/${p.avatar_ref}/content`, { variant: "thumb" }) : null;
+  const upload = useAction((file: File) => c.upload<MediaAsset>("/media", file, { title: "个人头像" }), { onSuccess: (asset) => { auto.commit({ ...p, avatar_ref: asset.id }); } });
+  const avatarImage = useMediaAsset(p.avatar_ref).data?.image;
+  const avatarSrc = p.avatar_ref && avatarImage ? mediaImageUrl(avatarImage.key, "thumb") : null;
   const shownName = p.display_name.trim() || "我";
 
   return (

@@ -1,10 +1,12 @@
 import type { MediaAsset, Page } from "@fireside/api-client";
 import { Banner, Button, Dialog, FilePicker } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";
+import { useMediaAsset } from "../../entities/media";
 import { useClient } from "../../shared/api/client";
+import { mediaImageUrl } from "../../shared/api/mediaImage";
 import { useAction } from "../../shared/api/useAction";
-import { useMediaUrl } from "../../shared/api/useMediaUrl";
 import { errorText } from "../../shared/i18n/errors";
+import { FaceFrameEditor } from "./FaceFrameEditor";
 
 interface AvatarPickerDialogProps {
   worldId: string;
@@ -20,8 +22,6 @@ function AvatarOption({ asset, selected, disabled, onPick }: {
   disabled: boolean;
   onPick: () => void;
 }) {
-  const { url } = useMediaUrl(`/media/${asset.id}/content`, true, { variant: "thumb" });
-
   return (
     <Button
       variant="ghost"
@@ -31,7 +31,7 @@ function AvatarOption({ asset, selected, disabled, onPick }: {
       onClick={onPick}
     >
       <span className="ed-avatar-thumb">
-        {url ? <img src={url} alt="" loading="lazy" /> : null}
+        <img src={mediaImageUrl(asset.key, "thumb")} alt="" loading="lazy" />
       </span>
       <span className="ed-avatar-caption" title={asset.title}>{asset.title || "未命名图片"}</span>
     </Button>
@@ -41,6 +41,8 @@ function AvatarOption({ asset, selected, disabled, onPick }: {
 /** Visual portrait picker with direct upload and media library selection. */
 export function AvatarPickerDialog({ worldId, current, documentName, onSelect, onClose }: AvatarPickerDialogProps) {
   const client = useClient();
+  const portrait = useMediaAsset(current);
+  const currentImage = portrait.data?.image;
 
   const media = useQuery({
     queryKey: ["media", worldId, "document-avatars"],
@@ -79,6 +81,12 @@ export function AvatarPickerDialog({ worldId, current, documentName, onSelect, o
       ) : undefined}
     >
       <div className="ed-dialog-grid">
+        {portrait.data && currentImage ? (
+          <div className="ed-avatar-section">
+            <span className="ed-avatar-section-label">头像取景</span>
+            <FaceFrameEditor key={currentImage.face} asset={portrait.data} image={currentImage} worldId={worldId} />
+          </div>
+        ) : null}
         <FilePicker
           label="上传新头像"
           accept="image/png,image/jpeg,image/webp"

@@ -16,6 +16,7 @@ export const qk = {
   entities: (worldId: string, behavior?: string) => ["entities", worldId, behavior ?? "all"] as const,
   entity: (id: string) => ["entity", id] as const,
   media: (worldId: string) => ["media", worldId] as const,
+  mediaAsset: (id: string) => ["mediaAsset", id] as const,
   modules: () => ["modules"] as const,
   module: (id: string) => ["module", id] as const,
   moduleVersions: (id: string) => ["moduleVersions", id] as const,
