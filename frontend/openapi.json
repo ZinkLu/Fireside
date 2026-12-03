@@ -5456,7 +5456,7 @@
           "media"
         ],
         "summary": "Media Content",
-        "description": "Download the stored original; previews use the image renditions instead.",
+        "description": "Download the stored original with credentials, or a fixed rendition of a Story Table portrait.",
         "operationId": "media_content",
         "parameters": [
           {
@@ -5467,6 +5467,28 @@
               "type": "string",
               "title": "Asset Id"
             }
+          },
+          {
+            "name": "variant",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "thumb",
+                    "medium"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A fixed WebP rendition for Story Table portraits; omit it for the original",
+              "title": "Variant"
+            },
+            "description": "A fixed WebP rendition for Story Table portraits; omit it for the original"
           }
         ],
         "responses": {

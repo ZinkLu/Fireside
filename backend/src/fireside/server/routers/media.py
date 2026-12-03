@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
@@ -39,8 +39,12 @@ router = APIRouter(tags=["media"])
 
 #: Path prefix of the image renditions, which are served without credentials.
 IMAGE_PATH = "/media/img/"
-#: Renditions are addressed by content digest and variant name, so a response never changes.
+#: Renditions are addressed by content digest and variant name, so a response never changes. They need no
+#: credentials, so shared caches such as proxies and CDNs may keep them too.
 IMAGE_CACHE_CONTROL = "public, max-age=31536000, immutable"
+#: The content route needs credentials. Its responses never change either, but only the requesting browser may keep
+#: them: a shared cache would hand an owner's original or a guest's portrait to anyone behind the same proxy.
+CONTENT_CACHE_CONTROL = "private, max-age=31536000, immutable"
 
 
 class MediaPatch(BaseModel):
@@ -193,23 +197,36 @@ async def _may_read(c: ServerContainer, request: Request, principal: Principal, 
         raise VisibilityDenied("You cannot view this asset")
 
 
+def _content_headers(etag: str) -> dict[str, str]:
+    return {"ETag": f'"{etag}"', "Cache-Control": CONTENT_CACHE_CONTROL, "Content-Disposition": "inline"}
+
+
 @router.get("/media/{asset_id}/content", operation_id="media_content")
 async def media_content(
     asset_id: MediaAssetId,
     request: Request,
+    variant: Literal["thumb", "medium"] | None = Query(
+        default=None, description="A fixed WebP rendition for Story Table portraits; omit it for the original"
+    ),
     c: ServerContainer = Depends(get_container),
     assets: MediaAssetService = Depends(media_asset_service),
+    images: MediaImageService = Depends(media_image_service),
     principal: Principal = Depends(current_principal),
 ) -> Response:
-    """Download the stored original; previews use the image renditions instead."""
+    """Download the stored original with credentials, or a fixed rendition of a Story Table portrait."""
+    if variant is not None:
+        # Interim path until the Story Table reads ImageView renditions by digest: seat portraits are still named by
+        # asset id, so they load the fixed renditions here, from the same derived store and single-flight encoder
+        # as the digest addresses. #91 removes this branch together with _may_read.
+        async with read(c):
+            await _may_read(c, request, principal, asset_id)
+            key, spec = await images.resolve_asset(asset_id, variant)
+        data = await images.render(key, spec)
+        return Response(content=data, media_type="image/webp", headers=_content_headers(f"{key}:{spec.name}"))
     async with read(c):
         await _may_read(c, request, principal, asset_id)
         handle = await assets.open_content(asset_id)
-    headers = {
-        "ETag": f'"{handle.etag}"',
-        "Cache-Control": "private, max-age=31536000, immutable",
-        "Content-Disposition": "inline",
-    }
+    headers = _content_headers(handle.etag)
     if handle.path is not None:
         return FileResponse(handle.path, media_type=handle.mime, headers=headers)
     return Response(content=handle.data or b"", media_type=handle.mime, headers=headers)

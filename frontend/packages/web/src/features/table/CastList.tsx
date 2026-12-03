@@ -10,8 +10,8 @@ interface AvatarSeat { name: string; avatar_ref?: string | null; role: SeatPubli
 /**
  * Render the shared @fireside/ui Avatar with the character portrait.
  *
- * Payloads that carry an ImageView show its face rendition. Story Table seats still name the portrait asset and
- * download it through the authenticated content route until the table payloads carry images (#91).
+ * Payloads that carry an ImageView show its face rendition. Story Table seats still name the portrait asset, so they
+ * load its thumb rendition through the authenticated content route until the table payloads carry images (#91).
  */
 export function SeatAvatar({ seat, image, color, size = "md", circle, turn, up, away }: {
   seat: AvatarSeat;
@@ -23,7 +23,7 @@ export function SeatAvatar({ seat, image, color, size = "md", circle, turn, up, 
   up?: boolean;
   away?: boolean;
 }) {
-  const { url } = useMediaUrl(!image && seat.avatar_ref ? `/media/${seat.avatar_ref}/content` : null);
+  const { url } = useMediaUrl(!image && seat.avatar_ref ? `/media/${seat.avatar_ref}/content` : null, true, { variant: "thumb" });
 
   return (
     <Avatar

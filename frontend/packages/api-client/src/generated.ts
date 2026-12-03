@@ -896,7 +896,7 @@ export interface paths {
         };
         /**
          * Media Content
-         * @description Download the stored original; previews use the image renditions instead.
+         * @description Download the stored original with credentials, or a fixed rendition of a Story Table portrait.
          */
         get: operations["media_content"];
         put?: never;
@@ -6501,7 +6501,10 @@ export interface operations {
     };
     media_content: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description A fixed WebP rendition for Story Table portraits; omit it for the original */
+                variant?: ("thumb" | "medium") | null;
+            };
             header?: never;
             path: {
                 asset_id: string;
