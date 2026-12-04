@@ -2,18 +2,14 @@
 
 import hashlib
 import io
-import random
-import sqlite3
 import wave
 from dataclasses import dataclass
 
 import pytest
 from fastapi.testclient import TestClient
-from fireside_files.probes import PillowImageProbe
 from PIL import Image
 
 from fireside.bootstrap.config import load_settings
-from fireside.media.probes import ImageProbe
 from fireside.server.app import create_app
 
 API = "/api/v1"
@@ -25,13 +21,6 @@ _TEST_SETTINGS = {"model": "test", "server": {"realtime": {"heartbeat_s": 0.2}}}
 def png(size=(640, 480), color=(200, 40, 40)) -> bytes:
     buf = io.BytesIO()
     Image.new("RGB", size, color).save(buf, format="PNG")
-    return buf.getvalue()
-
-
-def painted_png(size=(900, 1200)) -> bytes:
-    """A master that compresses poorly, like a painted portrait."""
-    buf = io.BytesIO()
-    Image.frombytes("RGB", size, random.Random(7).randbytes(size[0] * size[1] * 3)).save(buf, format="PNG")
     return buf.getvalue()
 
 
@@ -140,19 +129,16 @@ def test_patching_the_focus_moves_the_face_address(client):
     assert outside.status_code == 400 and outside.json()["code"] == "E_VALIDATION"
 
 
-def test_content_without_a_variant_serves_the_original_privately(client):
+def test_content_serves_the_original_privately_to_the_owner(client):
     data = png((600, 300))
     asset = upload(client, data)
     response = client.get(f"{API}/media/{asset['id']}/content")
     assert response.status_code == 200
     assert response.headers["content-type"] == "image/png" and response.content == data
     assert response.headers["etag"] == f'"{asset["key"]}"'
-    # The content route needs credentials, so only the browser may keep it; renditions by digest are public.
+    # The content route needs owner credentials, so only the browser may keep it; renditions by digest are public.
     assert response.headers["cache-control"] == PRIVATE
     assert client.get(image_url(asset["key"], "thumb")).headers["cache-control"] == IMMUTABLE
-    for variant in ("wide", asset["image"]["face"]):
-        refused = client.get(f"{API}/media/{asset['id']}/content", params={"variant": variant})
-        assert refused.status_code == 400 and refused.json()["code"] == "E_VALIDATION", variant
 
 
 def test_lobby_seats_carry_the_portrait_as_an_image_view(client):
@@ -178,11 +164,6 @@ def test_lobby_seats_carry_the_portrait_as_an_image_view(client):
     )
 
 
-def _set_seat_avatars(home, avatars: dict[str, str]) -> None:
-    with sqlite3.connect(home / "fireside.db") as db:
-        db.executemany("UPDATE seats SET avatar_ref = ? WHERE id = ?", [(ref, seat) for seat, ref in avatars.items()])
-
-
 @dataclass(frozen=True)
 class GuestTable:
     """A game with the owner as GM, a claimed guest seat and AI players."""
@@ -192,10 +173,19 @@ class GuestTable:
     guest_seat: str
     gm: str
     others: list[str]
+    portrait_asset_id: str
 
 
 def _guest_table(client) -> GuestTable:
-    version = client.post(f"{API}/play/samples/sunken-belfry").json()["module_version_id"]
+    module = client.post(f"{API}/modules", json={"title": "Harbor", "seed": "Fog rolls in."}).json()
+    world_id = module["world"]["id"]
+    portrait = upload(client, png(color=(40, 90, 160)))
+    for name, avatar in (("Mara", portrait["id"]), ("Quinn", None), ("Oren", None)):
+        client.post(
+            f"{API}/worlds/{world_id}/entities",
+            json={"name": name, "doc_type": "character", "avatar_ref": avatar, "meta": {"seat": "player"}},
+        ).raise_for_status()
+    version = client.post(f"{API}/modules/{module['module']['id']}/versions", json={}).json()["id"]
     lobby = client.get(f"{API}/module-versions/{version}/lobby").json()
     players = [s for s in lobby["seats"] if s["role"] == "player"]
     plans = [{"occupant": "me", "role": "gm"}] + [
@@ -212,82 +202,22 @@ def _guest_table(client) -> GuestTable:
         guest_seat=guest_seat,
         gm=next(s["id"] for s in detail["seats"] if s["role"] == "gm"),
         others=[s["id"] for s in detail["seats"] if s["role"] == "player" and s["id"] != guest_seat],
+        portrait_asset_id=portrait["id"],
     )
 
 
-def test_guests_read_only_the_portraits_their_table_lists(client, tmp_path):
+def test_content_route_is_owner_only_and_guests_use_digest_renditions(client):
     table = _guest_table(client)
-    gid, guest, guest_seat, gm, others = table.game_id, table.guest, table.guest_seat, table.gm, table.others
-    seats = [guest_seat, gm, *others[:2]]
-    assets = [upload(client, png(color=(i * 40, 90, 160)))["id"] for i in range(len(seats) + 1)]
-    _set_seat_avatars(tmp_path, dict(zip(seats, assets)))
-    portrait = dict(zip(seats, assets))
-    unused = assets[-1]
-
-    def reads(asset_id):
-        return client.get(f"{API}/media/{asset_id}/content", headers=guest).status_code
-
-    client.post(
-        f"{API}/games/{gid}/scene", json={"title": "Belfry", "members": [guest_seat, others[0]]}
-    ).raise_for_status()
-    assert [reads(portrait[s]) for s in (guest_seat, gm, others[0], others[1])] == [200, 200, 200, 403]
-    assert reads(unused) == 403
-    client.post(f"{API}/games/{gid}/scene", json={"title": "Belfry", "members": [others[0]]}).raise_for_status()
-    assert [reads(portrait[s]) for s in (guest_seat, gm, others[0], others[1])] == [200, 200, 403, 403]
-    assert client.get(f"{API}/media/{unused}/content").status_code == 200, "The owner reads every original"
-
-
-def test_guests_load_seat_portraits_as_small_renditions(client, tmp_path):
-    table = _guest_table(client)
-    data = painted_png()
-    portrait = upload(client, data)
-    hidden = upload(client, png(color=(20, 160, 90)))
-    _set_seat_avatars(tmp_path, {table.guest_seat: portrait["id"], table.others[1]: hidden["id"]})
-    client.post(
-        f"{API}/games/{table.game_id}/scene", json={"title": "Belfry", "members": [table.guest_seat, table.others[0]]}
-    ).raise_for_status()
-
-    def content(asset_id, **params):
-        return client.get(f"{API}/media/{asset_id}/content", params=params, headers=table.guest)
-
-    thumb = content(portrait["id"], variant="thumb")
-    assert thumb.status_code == 200, thumb.text
-    assert thumb.headers["content-type"] == "image/webp"
-    assert (thumb.headers["etag"], thumb.headers["cache-control"]) == (f'"{portrait["key"]}:thumb"', PRIVATE)
-    with Image.open(io.BytesIO(thumb.content)) as im:
-        assert (im.format, im.size) == ("WEBP", (192, 256))
-    original = content(portrait["id"])
-    assert original.content == data
-    assert len(thumb.content) * 20 < len(original.content), (len(thumb.content), len(original.content))
-    assert content(hidden["id"], variant="thumb").status_code == 403
-
-
-class CountingProbe(PillowImageProbe):
-    """Counts the renditions it encodes."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.encoded: list[int] = []
-
-    def thumbnail(self, data, max_px, **options):
-        self.encoded.append(max_px)
-        return super().thumbnail(data, max_px, **options)
-
-
-def test_content_renditions_are_encoded_once_and_shared_with_digest_addresses(tmp_path, monkeypatch):
-    monkeypatch.delenv("FIRESIDE_TOKEN", raising=False)
-    probe = CountingProbe()
-    cfg = load_settings([], home=tmp_path, overrides=_TEST_SETTINGS)
-    with TestClient(create_app(cfg, overrides={ImageProbe: probe}), base_url="http://localhost") as c:
-        asset = upload(c, png((1200, 900)))
-        url = f"{API}/media/{asset['id']}/content"
-        first = c.get(url, params={"variant": "thumb"})
-        assert first.status_code == 200 and probe.encoded == [256]
-        again = c.get(url, params={"variant": "thumb"})
-        assert again.content == first.content and probe.encoded == [256], "The second request reads the stored file"
-        by_digest = c.get(image_url(asset["key"], "thumb"))
-        assert by_digest.content == first.content and probe.encoded == [256]
-        assert c.get(url, params={"variant": "medium"}).status_code == 200 and probe.encoded == [256, 1024]
+    # Raw /content is strictly owner-only now, even for the guest's own seat portrait.
+    assert client.get(f"{API}/media/{table.portrait_asset_id}/content", headers=table.guest).status_code == 403
+    assert client.get(f"{API}/media/{table.portrait_asset_id}/content").status_code == 200
+    # The guest receives their own character's ImageView in GameView.images and loads its rendition by digest.
+    view = client.get(f"{API}/games/{table.game_id}", headers=table.guest).json()
+    my_seat = next(s for s in view["seats"] if s["id"] == table.guest_seat)
+    assert "avatar_ref" not in my_seat and my_seat["entity_id"] is not None
+    image = view["images"][my_seat["entity_id"]]
+    rendition = client.get(image_url(image["key"], image["face"]))
+    assert rendition.status_code == 200 and rendition.headers["content-type"] == "image/webp"
 
 
 def test_built_assets_are_cached_forever_and_the_page_is_revalidated(tmp_path, monkeypatch):

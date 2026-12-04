@@ -1,0 +1,263 @@
+/* Story Table visual assets: scene backdrop, mobile banner, standing portrait, speaker faces, roll avatars, character sheet portrait, and clue attachments.
+ * Kept standalone from table.css and layout.css to avoid merge conflicts with #67 / PR #68. */
+
+/* Raise reading and dock layers above backdrop (z-index: 0) and standing portrait (z-index: 1). */
+.fs-col--main > .fs-read,
+.fs-col--main > .fs-dock {
+  position: relative;
+  z-index: 2;
+}
+
+/* Desktop scene backdrop: fade-to-paper atmospheric plate with >= 4.5:1 text contrast scrim. */
+.fs-table-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.fs-table-backdrop__img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 76%;
+  object-fit: cover;
+  object-position: center 24%;
+  opacity: 0.42;
+}
+
+.fs-table-backdrop__img.is-entering {
+  animation: fs-table-art-in 500ms var(--ease-standard) both;
+}
+
+.fs-table-backdrop__img.is-leaving {
+  animation: fs-table-art-out 500ms var(--ease-standard) both;
+}
+
+/* Multi-stop scrim guarantees >= 4.5:1 contrast even over bright illustrations and dissolves smoothly into --bg-base paper. */
+.fs-table-backdrop__scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(62% 72% at 50% 42%, color-mix(in srgb, var(--bg-base) 88%, transparent) 0%, color-mix(in srgb, var(--bg-base) 74%, transparent) 100%),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--bg-base) 58%, transparent) 0%,
+      color-mix(in srgb, var(--bg-base) 82%, transparent) 38%,
+      color-mix(in srgb, var(--bg-base) 96%, transparent) 64%,
+      var(--bg-base) 76%
+    );
+}
+
+/* Mobile top scene banner (medium variant). */
+.fs-phone-banner {
+  position: relative;
+  flex: none;
+  height: 112px;
+  overflow: hidden;
+  pointer-events: none;
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--bg-base);
+}
+
+.fs-phone-banner > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 28%;
+  opacity: 0.72;
+  animation: fs-table-art-in 500ms var(--ease-standard) both;
+}
+
+.fs-phone-banner::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--bg-base) 18%, transparent) 0%,
+    color-mix(in srgb, var(--bg-base) 54%, transparent) 62%,
+    var(--bg-base) 100%
+  );
+}
+
+/* Standing portrait: desktop >1360px right-margin full portrait for the active speaker. */
+.fs-table-portrait {
+  display: none;
+}
+
+@media (min-width: 1361px) {
+  .fs-table-portrait {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: 1;
+    display: block;
+    width: clamp(160px, 16vw, 272px);
+    height: min(62vh, 520px);
+    overflow: hidden;
+    pointer-events: none;
+    user-select: none;
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 28%, #000 100%), linear-gradient(to top, transparent 0%, #000 26%, #000 84%, transparent 100%);
+    -webkit-mask-composite: source-in;
+    mask-image: linear-gradient(to right, transparent 0%, #000 28%, #000 100%), linear-gradient(to top, transparent 0%, #000 26%, #000 84%, transparent 100%);
+    mask-composite: intersect;
+  }
+
+  .fs-table-portrait__img {
+    --portrait-opacity: 0.34;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 14%;
+    opacity: var(--portrait-opacity);
+    transition: opacity 360ms var(--ease-standard);
+  }
+
+  .fs-table-portrait__img.is-entering {
+    animation: fs-table-portrait-in 360ms var(--ease-standard) both;
+  }
+
+  .fs-table-portrait__img.is-leaving {
+    animation: fs-table-portrait-out 300ms var(--ease-standard) both;
+  }
+}
+
+@media (min-width: 1640px) {
+  .fs-table-portrait__img {
+    --portrait-opacity: 0.68;
+  }
+}
+
+/* Speaker face (28px) next to speaker name in story feed (first line of consecutive runs only). */
+.fs-read__col,
+.fs-dock__col {
+  --cue-w: 7.5rem;
+}
+
+@media (max-width: 1360px) {
+  .fs-read__col,
+  .fs-dock__col {
+    --cue-w: 6.25rem;
+  }
+}
+
+.fs-speaker-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.fs-speaker-cue__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fs-speaker-cue__face {
+  flex: none;
+}
+
+.fs-read__col .fs-line__who:has(.fs-speaker-cue) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  overflow: visible;
+}
+
+.fs-read__col .fs-speaker-cue {
+  flex-direction: row-reverse;
+}
+
+.fs-phone__col .fs-speaker-cue {
+  margin-right: 4px;
+}
+
+/* RollCard face avatar (48px). */
+.fs-roll--card:has(.fs-roll__avatar) {
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+}
+
+.fs-roll__avatar {
+  flex: none;
+}
+
+@media (max-width: 480px) {
+  .fs-roll--card:has(.fs-roll__avatar) {
+    gap: var(--space-2);
+    padding: var(--space-2);
+  }
+}
+
+/* Character card & GM seat modal lazy full portrait (medium). */
+.fs-sheet__portrait {
+  margin: 0 0 var(--space-4);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
+}
+
+.fs-sheet__portrait > img {
+  display: block;
+  width: 100%;
+  max-height: 300px;
+  object-fit: cover;
+  object-position: 50% 18%;
+}
+
+/* Private clue image attachment (medium, lazy). */
+.fs-clue-attachment {
+  margin: var(--space-2) 0 0;
+  overflow: hidden;
+  border: 1px solid var(--paper-line);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--paper-2) 60%, transparent);
+}
+
+.fs-clue-attachment > img {
+  display: block;
+  width: 100%;
+  max-height: 260px;
+  object-fit: cover;
+}
+
+@keyframes fs-table-art-in {
+  from { opacity: 0; }
+  to { opacity: 0.42; }
+}
+
+@keyframes fs-table-portrait-in {
+  from { opacity: 0; }
+  to { opacity: var(--portrait-opacity, 0.34); }
+}
+
+@keyframes fs-table-portrait-out {
+  from { opacity: var(--portrait-opacity, 0.34); }
+  to { opacity: 0; }
+}
+
+@keyframes fs-table-art-out {
+  from { opacity: 0.42; }
+  to { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-table-backdrop__img.is-entering,
+  .fs-table-backdrop__img.is-leaving,
+  .fs-phone-banner > img,
+  .fs-table-portrait__img,
+  .fs-table-portrait__img.is-entering,
+  .fs-table-portrait__img.is-leaving {
+    animation: none;
+    transition: none;
+  }
+}

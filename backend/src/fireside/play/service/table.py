@@ -15,7 +15,7 @@ from fireside_kernel.events import EventCollector
 from pydantic import JsonValue, TypeAdapter
 
 from fireside.models.events import GameEventAppended, GameUpdated, KnowledgeChanged, SeatChanged
-from fireside.models.ids import GameId, SeatId, new_game_event_id, new_knowledge_id
+from fireside.models.ids import EntityId, GameId, SeatId, new_game_event_id, new_knowledge_id
 from fireside.models.play import (
     CalcResult,
     EventDetail,
@@ -63,6 +63,13 @@ def _text(value: str, limit: int = 32000) -> str:
     return value
 
 
+class _Unset:
+    pass
+
+
+_UNSET = _Unset()
+
+
 class TableService(BaseService):
     clock: Clock
     collector: EventCollector
@@ -73,6 +80,21 @@ class TableService(BaseService):
     game_state: GameStateRepository
     dice: Dice
     game_service: GameService
+
+    async def _character_doc(self, game: Game, name: str) -> EntityId | None:
+        """Resolve a speaker or roll actor name case-insensitively against frozen character names and aliases."""
+        query = name.strip().casefold()
+        if not query:
+            return None
+        content = (await self.game_service.version(game)).content
+        characters = [entity for entity in content.entities if entity.doc_type == "character"]
+        exact = [entity.id for entity in characters if entity.name.casefold() == query]
+        if len(exact) == 1:
+            return exact[0]
+        if len(exact) > 1:
+            return None
+        aliased = [entity.id for entity in characters if any(alias.casefold() == query for alias in entity.aliases)]
+        return aliased[0] if len(aliased) == 1 else None
 
     async def _active(self, game_id: GameId) -> Game:
         game = await self.game_service.game(game_id)
@@ -145,7 +167,13 @@ class TableService(BaseService):
             if text.strip():
                 events.append(
                     await self._append(
-                        game, kind, _text(text), vis, author=seat_id, key=client_key if not events else None
+                        game,
+                        kind,
+                        _text(text),
+                        vis,
+                        author=seat_id,
+                        detail=EventDetail(doc=seat.entity_id),
+                        key=client_key if not events else None,
                     )
                 )
         if not events:
@@ -179,6 +207,7 @@ class TableService(BaseService):
         if not speech.strip() and not action.strip():
             raise ValidationError("Supply speech or action.")
         vis = await self.scene_visibility(game)
+        doc = await self._character_doc(game, name)
         out = []
         pairs: list[tuple[EventKind, str]] = [("speech", speech), ("action", action)]
         for kind, body in pairs:
@@ -190,7 +219,7 @@ class TableService(BaseService):
                         _text(body),
                         vis,
                         author=gm_seat(seats).id,
-                        detail=EventDetail(voice=name),
+                        detail=EventDetail(voice=name, doc=doc),
                         key=f"{client_key}:{kind}" if client_key else None,
                     )
                 )
@@ -202,6 +231,7 @@ class TableService(BaseService):
         *,
         title: str | None = None,
         time: str | None = None,
+        place: EntityId | None | _Unset = _UNSET,
         members: Sequence[SeatId] | None = None,
         client_key: str | None = None,
     ) -> Game:
@@ -209,6 +239,9 @@ class TableService(BaseService):
         game = await self._active(game_id)
         if client_key and await self.game_events.by_client_key(game.id, client_key):
             return game
+        next_place = game.scene.place if isinstance(place, _Unset) else place
+        if next_place is not None and (await self.game_service.version(game)).content.entity(next_place) is None:
+            raise ValidationError("Unknown scene document.")
         seats = await self.seats.for_game(game.id)
         gm = gm_seat(seats)
         if members is not None:
@@ -222,12 +255,23 @@ class TableService(BaseService):
         scene = Scene(
             title=title.strip() if title is not None else game.scene.title,
             time=time.strip() if time is not None else game.scene.time,
+            place=next_place,
         )
+        place_changed = scene.place != game.scene.place
         present = {s.id for s in await self.seats.for_game(game.id) if s.on_scene}
         queue = tuple(i for i in game.pending_speakers if i in present)
         game = await self._save(game.model_copy(update={"scene": scene, "pending_speakers": queue}))
-        if heading := ", ".join(x for x in (scene.title, scene.time) if x):
-            await self._append(game, "scene", heading, await self.scene_visibility(game), author=gm.id, key=client_key)
+        heading = ", ".join(x for x in (scene.title, scene.time) if x)
+        if heading or place_changed:
+            await self._append(
+                game,
+                "scene",
+                heading,
+                await self.scene_visibility(game),
+                author=gm.id,
+                detail=EventDetail(doc=scene.place),
+                key=client_key,
+            )
         return game
 
     async def validate_speakers(self, game: Game, seat_ids: Sequence[SeatId]) -> tuple[SeatId, ...]:
@@ -310,7 +354,7 @@ class TableService(BaseService):
             f"{seat.name}: {outcome.formula} = {outcome.value}",
             await self.scene_visibility(game),
             author=seat.id,
-            detail=EventDetail(roll=outcome),
+            detail=EventDetail(roll=outcome, doc=seat.entity_id),
             key=client_key,
         )
         await self._save(game.model_copy(update={"pending_roll": None}))
@@ -332,8 +376,10 @@ class TableService(BaseService):
         if client_key and (hit := await self.game_events.by_client_key(game_id, client_key)):
             return hit
         gm = gm_seat(await self.seats.for_game(game.id))
+        actor_name = _text(actor, 100)
+        doc = await self._character_doc(game, actor_name)
         outcome = roll_check(
-            self.dice, reason, target, formula=formula, comparator=comparator, actor=_text(actor, 100), secret=secret
+            self.dice, reason, target, formula=formula, comparator=comparator, actor=actor_name, secret=secret
         )
         vis = await self.scene_visibility(game)
         if secret:
@@ -352,7 +398,7 @@ class TableService(BaseService):
             f"{actor}: {formula} = {outcome.value}",
             vis,
             author=gm.id,
-            detail=EventDetail(roll=outcome),
+            detail=EventDetail(roll=outcome, doc=doc),
             key=client_key,
         )
 
@@ -382,11 +428,14 @@ class TableService(BaseService):
         text: str,
         *,
         also: Sequence[SeatId] = (),
+        doc: EntityId | None = None,
         client_key: str | None = None,
     ) -> KnowledgeEntry:
         game = await self._active(game_id)
         if client_key and (hit := await self.game_knowledge.by_client_key(game_id, client_key)):
             return hit
+        if doc is not None and (await self.game_service.version(game)).content.entity(doc) is None:
+            raise ValidationError("Unknown clue document.")
         gm = gm_seat(await self.seats.for_game(game_id))
         readers = tuple(dict.fromkeys((seat_id, *also)))
         members = [await self.game_service.seat(game.id, i) for i in readers]
@@ -416,7 +465,7 @@ class TableService(BaseService):
             text,
             await self._private(game, *readers),
             author=gm.id,
-            detail=EventDetail(knowledge_title=title, shared=readers),
+            detail=EventDetail(knowledge_title=title, shared=readers, doc=doc),
             key=client_key,
         )
         return pages[0]

@@ -89,7 +89,7 @@ function GamePreview({ summary }: { summary: GameSummary }) {
                   <HeroCastItem
                     key={seat.id}
                     name={seat.name}
-                    avatar={<SeatAvatar seat={seat} color={seatColorOf(game?.seats ?? [], seat.id)} circle />}
+                    avatar={<SeatAvatar seat={seat} images={game?.images} color={seatColorOf(game?.seats ?? [], seat.id)} circle />}
                   />
                 ))}
               </HeroCastList>

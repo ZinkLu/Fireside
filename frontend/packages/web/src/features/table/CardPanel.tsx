@@ -1,5 +1,7 @@
-import type { SeatDetail, StateItem } from "@fireside/api-client";
+import type { ImageView, SeatDetail, StateItem } from "@fireside/api-client";
 import { isNumber, isString, seatRoleLabels } from "@fireside/domain";
+import { useState } from "react";
+import { mediaImageUrl } from "../../shared/api/mediaImage";
 import { MarkdownText } from "./KnowledgePanel";
 import { SeatAvatar } from "./CastList";
 
@@ -15,11 +17,26 @@ function Part({ label, text }: { label: string; text?: string | null }) {
   return text ? <div className="fs-sheet__section"><h4>{label}</h4><p>{text}</p></div> : null;
 }
 
-export function SeatCardView({ seat, seatColor, avatarRef = null }: { gameId: string; seat: SeatDetail; seatColor?: string; avatarRef?: string | null }) {
+export function SeatCardView({ seat, seatColor, image = null }: { gameId: string; seat: SeatDetail; seatColor?: string; image?: ImageView | null }) {
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const showPortrait = Boolean(image && failedKey !== image.key);
 
   return <section className="fs-sheet" aria-label={`${seat.name}的人物文档`}>
+    {showPortrait && image ? (
+      <figure className="fs-sheet__portrait">
+        <img
+          src={mediaImageUrl(image.key, "medium")}
+          alt={seat.name}
+          width={image.width}
+          height={image.height}
+          loading="lazy"
+          decoding="async"
+          onError={() => { setFailedKey(image.key); }}
+        />
+      </figure>
+    ) : null}
     <header className="fs-sheet__head">
-      <SeatAvatar seat={{ name: seat.name, role: seat.role, avatar_ref: avatarRef }} color={seatColor} size="lg" />
+      <SeatAvatar seat={{ name: seat.name, entity_id: seat.entity_id, role: seat.role }} image={image} color={seatColor} size="lg" />
       <div><h3>{seat.name}</h3><p>{seatRoleLabels[seat.role]}</p></div>
     </header>
     <Part label="简介" text={seat.summary} />

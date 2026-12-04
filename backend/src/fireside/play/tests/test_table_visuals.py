@@ -1,0 +1,246 @@
+"""Story Table document-backed visual pointers, spoiler-free projection, and caching."""
+
+from __future__ import annotations
+
+import hashlib
+
+import pytest
+from fireside_kernel.errors import ValidationError
+
+from fireside.agents.config import AgentsConfig
+from fireside.agents.tools import TurnDeps
+from fireside.models.ids import EntityId, new_media_asset_id
+from fireside.models.llm import CallContext
+from fireside.models.media import FaceFocus, MediaAsset, MediaProvenance
+from fireside.models.play import EventVisibility, Scene
+from fireside.models.world import CharacterMeta, TreeNode
+from fireside.module.service.modules import ModuleService
+from fireside.play.service.agent_tools import TurnTools, document_index
+from fireside.play.service.games import GameService
+from fireside.play.service.rule_tools import RuleToolService
+from fireside.play.service.table import TableService
+from fireside.world.service.entities import EntityService
+from fireside.world.service.worlds import WorldService
+
+from tests.support.env import make_env
+
+
+def _asset(world_id, clock, name: str, *, width: int = 800, height: int = 1000) -> MediaAsset:
+    now = clock.now()
+    return MediaAsset(
+        id=new_media_asset_id(),
+        world_id=world_id,
+        kind="image",
+        role="portrait",
+        blob_ref=hashlib.sha256(name.encode()).hexdigest(),
+        mime="image/png",
+        size_bytes=512,
+        width=width,
+        height=height,
+        title=name,
+        provenance=MediaProvenance(kind="uploaded"),
+        created_at=now,
+        updated_at=now,
+    )
+
+
+async def _fixture(tmp_path):
+    """Build a module with illustrated players, hidden NPC, unseated NPC, two places, and a secret clue."""
+    env = await make_env(tmp_path)
+    modules = await env.load(ModuleService)
+    entities = await env.load(EntityService)
+    worlds = await env.load(WorldService)
+    games = await env.load(GameService)
+    tables = await env.load(TableService)
+    rules = await env.load(RuleToolService)
+
+    async with env.write() as repos:
+        ws = await modules.create(title="Harbor Visuals")
+        wid = ws.world.id
+        assets: dict[str, MediaAsset] = {}
+        for label in ("mara", "quinn", "oren", "keeper", "tavern", "vault", "letter"):
+            asset = _asset(wid, env.clock, label)
+            await repos.media_assets.add(asset)
+            assets[label] = asset
+
+        docs: dict[str, EntityId] = {}
+        for key, name, aliases, seat_role in (
+            ("mara", "Mara", ("Watch",), "player"),
+            ("quinn", "Quinn", (), "player"),
+            ("oren", "Oren", ("Scribe",), "npc"),
+            ("keeper", "Bell Keeper", ("Old Lantern",), None),
+        ):
+            ent = await entities.create_entity(
+                wid,
+                name=name,
+                doc_type="character",
+                aliases=aliases,
+                avatar_ref=assets[key].id,
+                meta=CharacterMeta(seat=seat_role) if seat_role else None,
+            )
+            docs[key] = ent.id
+
+        for key, name in (("tavern", "Harbor Tavern"), ("vault", "Sunken Vault"), ("letter", "Wax Letter")):
+            ent = await entities.create_entity(wid, name=name, doc_type="text", avatar_ref=assets[key].id)
+            docs[key] = ent.id
+
+        # Put Harbor Tavern in a folder so AI GM path resolution is exercised too.
+        world = await worlds.get_world(wid)
+        folder_id = "dir_places"
+        tree = (
+            TreeNode(id=folder_id, kind="folder", name="Places"),
+            *(
+                node.model_copy(update={"parent_id": folder_id}) if node.id == docs["tavern"] else node
+                for node in world.file_tree
+            ),
+        )
+        await worlds.update_world(wid, file_tree=tree)
+
+        version = await modules.save_version(ws.module.id)
+        game = await games.open(version.id)
+        seat_rows = await repos.seats.for_game(game.id)
+        seats = {s.name: s for s in seat_rows}
+
+    return env, games, tables, rules, game, version, seats, docs, assets
+
+
+async def test_projection_enforces_spoiler_boundary_for_seats_places_reveals_and_npcs(tmp_path):
+    env, games, tables, _rules, game, _version, seats, docs, assets = await _fixture(tmp_path)
+    try:
+        mara, quinn, oren = seats["Mara"], seats["Quinn"], seats["Oren"]
+
+        # Initially: Mara & Quinn are on scene, Oren (NPC) is off scene, no place set, no events.
+        async with env.read():
+            mara_v = await games.view(game.id, mara)
+            gm_v = await games.view(game.id, seats["GM"])
+        assert mara_v.scene_place is None
+        assert set(mara_v.images) == {docs["mara"], docs["quinn"]}
+        assert docs["oren"] not in mara_v.images, "Hidden off-scene NPC must never leak"
+        assert docs["tavern"] not in mara_v.images and docs["vault"] not in mara_v.images
+        assert docs["letter"] not in mara_v.images
+        # Even the GM only gets the three viewer-scoped sources (all known seats, no unvisited places/docs).
+        assert set(gm_v.images) == {docs["mara"], docs["quinn"], docs["oren"]}
+
+        # Move to Harbor Tavern with ONLY Quinn on scene (Mara is away).
+        async with env.write():
+            await tables.set_scene(game.id, place=docs["tavern"], members=[quinn.id])
+            await tables.speak_as(game.id, "old lantern", speech="Keep your lamp low.")
+            await tables.gm_roll(game.id, "Scribe", formula="1d20", secret=True)
+            await tables.reveal(game.id, mara.id, "Sealed Note", "Broken wax seal.", doc=docs["letter"])
+
+        async with env.read():
+            seats = {s.name: s for s in await env.repos.seats.for_game(game.id)}
+            mara_v = await games.view(game.id, seats["Mara"])
+            quinn_v = await games.view(game.id, seats["Quinn"])
+            gm_v = await games.view(game.id, seats["GM"])
+            mara_book = await games.book(game.id, seats["Mara"].id)
+
+        # Mara is away: scene_place is None, tavern/keeper/quinn/oren must NOT leak,
+        # but her own portrait and her private reveal doc ARE included.
+        assert mara_v.scene_place is None
+        assert set(mara_v.images) == {docs["mara"], docs["letter"]}
+        assert mara_v.images[docs["letter"]].key == assets["letter"].blob_ref
+        # Clue attachment is on the reveal event only, never written to notebooks / KnowledgeEntry.
+        assert all(entry.entity_id is None for entry in mara_book.entries if entry.source == "revealed")
+
+        # Quinn is on scene: sees Quinn, Tavern (current place), and Bell Keeper (spoke on scene via alias).
+        # Must NOT see Mara (away), Oren (hidden secret roll), Vault (unvisited), or Letter (Mara's private clue).
+        assert quinn_v.scene_place == docs["tavern"]
+        assert set(quinn_v.images) == {docs["quinn"], docs["tavern"], docs["keeper"]}
+
+        # GM sees all seats, Tavern, Bell Keeper, and Letter — still NOT unvisited Sunken Vault.
+        assert gm_v.scene_place == docs["tavern"]
+        assert set(gm_v.images) == {
+            docs["mara"],
+            docs["quinn"],
+            docs["oren"],
+            docs["tavern"],
+            docs["keeper"],
+            docs["letter"],
+        }
+        assert docs["vault"] not in gm_v.images
+    finally:
+        await env.db.dispose()
+
+
+async def test_runtime_doc_pointers_on_posts_rolls_scene_changes_and_agent_tools(tmp_path):
+    env, games, tables, rules, game, version, seats, docs, _assets = await _fixture(tmp_path)
+    try:
+        mara, gm = seats["Mara"], seats["GM"]
+
+        async with env.write():
+            # Place-only scene change (empty title/time) still emits a scene event with detail.doc.
+            await tables.set_scene(game.id, place=docs["tavern"])
+            post_events = await tables.post(game.id, mara.id, speech="Anyone home?", action="Knocks twice.")
+            await tables.request_roll(game.id, mara.id, "Listen", formula="1d20")
+            # Improvised non-character NPC still works with detail.doc=None.
+            (stranger,) = await tables.speak_as(game.id, "Passing Sailor", speech="Storm's coming.")
+            # Case-insensitive alias match on npc_speak and gm_roll.
+            (keeper_line,) = await tables.speak_as(game.id, "OLD LANTERN", speech="Step inside.")
+            keeper_roll = await tables.gm_roll(game.id, "bell keeper", formula="1d6")
+            # Clearing place emits a scene event with detail.doc=None.
+            await tables.set_scene(game.id, place=None)
+
+        assert all(event.detail.doc == docs["mara"] for event in post_events)
+        assert stranger.detail.doc is None
+        assert keeper_line.detail.doc == docs["keeper"]
+        assert keeper_roll.detail.doc == docs["keeper"]
+
+        async with env.read():
+            all_events = await env.repos.game_events.visible(game.id, None)
+        scene_events = [e for e in all_events if e.kind == "scene"]
+        assert [(e.text, e.detail.doc) for e in scene_events] == [("", docs["tavern"]), ("", None)]
+        mara_roll = next(e for e in all_events if e.kind == "roll" and e.author_seat_id == mara.id)
+        assert mara_roll.detail.doc == docs["mara"]
+
+        # Exercise AI GM tools: update_scene(place=...) by path, name, clear; give_clue(doc=...).
+        index = document_index(version.content)
+        assert "Places/Harbor Tavern" in index
+        tools = TurnTools(
+            await games.game(game.id),
+            gm,
+            index,
+            tables,
+            rules,
+            env.write,
+            0,
+            EventVisibility(kind="scene"),
+            all_events[-1].seq,
+        )
+        deps = TurnDeps(role="gm", ctx=CallContext(game_id=game.id, seat_id=gm.id), config=AgentsConfig())
+        await tools.update_scene(deps, title="The Hearth", place="Places/Harbor Tavern")
+        assert (await games.game(game.id)).scene == Scene(title="The Hearth", place=docs["tavern"])
+        # Omitting place preserves the current place.
+        await tools.update_scene(deps, time="Midnight")
+        assert (await games.game(game.id)).scene == Scene(title="The Hearth", time="Midnight", place=docs["tavern"])
+        # Empty string clears place.
+        await tools.update_scene(deps, place="")
+        assert (await games.game(game.id)).scene == Scene(title="The Hearth", time="Midnight", place=None)
+        # Unknown doc raises ValidationError so the model can correct itself.
+        with pytest.raises(ValidationError):
+            await tools.update_scene(deps, place="No Such Room")
+        # give_clue resolves doc by name and attaches to the reveal event only.
+        await tools.give_clue(deps, ["Mara"], "Letter", "The wax is unbroken.", doc="Wax Letter")
+        async with env.read():
+            reveals = [e for e in await env.repos.game_events.visible(game.id, mara.id) if e.kind == "reveal"]
+        assert reveals[-1].detail.doc == docs["letter"]
+    finally:
+        await env.db.dispose()
+
+
+async def test_version_avatar_cache_reuses_frozen_map_while_focus_updates_stay_fresh(tmp_path):
+    env, games, _tables, _rules, game, version, seats, docs, assets = await _fixture(tmp_path)
+    try:
+        async with env.read():
+            first = await games.view(game.id, seats["Mara"])
+        assert version.id in games._version_avatars
+        assert first.images[docs["mara"]].face == "face-200-60-400"
+
+        # Update the asset's face box: cached version map stays, new focus is reflected on next view().
+        async with env.write() as repos:
+            await repos.media_assets.update_meta(assets["mara"].id, focus=FaceFocus(x=120, y=80, s=300))
+        async with env.read():
+            second = await games.view(game.id, seats["Mara"])
+        assert second.images[docs["mara"]].face == "face-120-80-300"
+    finally:
+        await env.db.dispose()

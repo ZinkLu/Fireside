@@ -16,3 +16,18 @@ export function mediaImageUrl(key: string, variant: string): string {
 export function faceImageUrl(image: ImageView): string {
   return mediaImageUrl(image.key, image.face);
 }
+
+/** Responsive srcset for full-column scene backdrops (medium 1024px / wide 1600px). */
+export function backdropSrcSet(image: ImageView): string {
+  return `${mediaImageUrl(image.key, "medium")} 1024w, ${mediaImageUrl(image.key, "wide")} 1600w`;
+}
+
+/** Look up a viewer-projected table image by document ID. */
+export function tableImageOf(
+  images: Readonly<Record<string, ImageView>> | undefined,
+  docId: string | null | undefined,
+): ImageView | null {
+  if (!images || !docId) return null;
+
+  return images[docId] ?? null;
+}

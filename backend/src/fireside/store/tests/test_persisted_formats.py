@@ -111,6 +111,7 @@ DETAIL = EventDetail(
     mechanics={"dc": 15, "adv": False},
     voice="calm",
     shared=(SEAT,),
+    doc=HERO,
 )
 
 
@@ -135,6 +136,7 @@ def current_formats() -> dict[str, object]:
             "event_detail_default": _column(EventDetail, EventDetail()),
             "event_visibility": _column(EventVisibility, EventVisibility(kind="seats", seat_ids=(SEAT,))),
             "scene": _column(Scene, Scene(title="Docks", time="Night")),
+            "scene_with_place": _column(Scene, Scene(title="Docks", time="Night", place=INN)),
             "pending_roll": _column(
                 PendingRoll, PendingRoll(seat_id=SEAT, formula="1d20", reason="r", comparator="<=", target=12)
             ),
@@ -194,6 +196,15 @@ def test_media_rows_stored_before_face_boxes_load_with_the_default_box():
 def test_events_stored_with_a_party_group_keep_their_recorded_audience():
     stored = '{"kind":"scene","group":"tower","seat_ids":["seat_01J0000000000000000000000F"]}'
     assert JsonOf(EventVisibility).process_result_value(stored, None) == EventVisibility(kind="scene", seat_ids=(SEAT,))
+
+
+def test_legacy_scene_and_event_detail_load_without_doc_pointers():
+    stored_scene = '{"title":"Docks","time":"Night"}'
+    assert JsonOf(Scene).process_result_value(stored_scene, None) == Scene(title="Docks", time="Night", place=None)
+    stored_detail = (
+        '{"roll":null,"state":null,"whisper_seat_id":null,"knowledge_title":null,"mechanics":{},"voice":"","shared":[]}'
+    )
+    assert JsonOf(EventDetail).process_result_value(stored_detail, None) == EventDetail(doc=None)
 
 
 if __name__ == "__main__":

@@ -5456,7 +5456,7 @@
           "media"
         ],
         "summary": "Media Content",
-        "description": "Download the stored original with credentials, or a fixed rendition of a Story Table portrait.",
+        "description": "Download the stored original with owner credentials.",
         "operationId": "media_content",
         "parameters": [
           {
@@ -5467,28 +5467,6 @@
               "type": "string",
               "title": "Asset Id"
             }
-          },
-          {
-            "name": "variant",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "thumb",
-                    "medium"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "A fixed WebP rendition for Story Table portraits; omit it for the original",
-              "title": "Variant"
-            },
-            "description": "A fixed WebP rendition for Story Table portraits; omit it for the original"
           }
         ],
         "responses": {
@@ -6879,6 +6857,11 @@
           "body_markdown": {
             "type": "string",
             "title": "Body Markdown"
+          },
+          "has_image": {
+            "type": "boolean",
+            "title": "Has Image",
+            "default": false
           }
         },
         "type": "object",
@@ -7712,6 +7695,17 @@
             "type": "array",
             "title": "Shared",
             "default": []
+          },
+          "doc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc"
           }
         },
         "type": "object",
@@ -7853,6 +7847,24 @@
             "type": "string",
             "title": "Scene Time"
           },
+          "scene_place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Place"
+          },
+          "images": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ImageView"
+            },
+            "type": "object",
+            "title": "Images"
+          },
           "pending_roll": {
             "anyOf": [
               {
@@ -7968,6 +7980,8 @@
           "pace",
           "scene_title",
           "scene_time",
+          "scene_place",
+          "images",
           "pending_roll",
           "pending_speakers",
           "seats",
@@ -10828,14 +10842,6 @@
             "title": "Principal Ids",
             "default": []
           },
-          "seat_ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Seat Ids",
-            "default": []
-          },
           "module_version_ids": {
             "items": {
               "type": "string"
@@ -11014,6 +11020,17 @@
             "maxLength": 2000,
             "minLength": 1,
             "title": "Text"
+          },
+          "doc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc"
           },
           "client_key": {
             "anyOf": [
@@ -11478,6 +11495,17 @@
             ],
             "title": "Time"
           },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place"
+          },
           "members": {
             "anyOf": [
               {
@@ -11682,7 +11710,7 @@
             "type": "string",
             "title": "Name"
           },
-          "avatar_ref": {
+          "entity_id": {
             "anyOf": [
               {
                 "type": "string"
@@ -11691,7 +11719,7 @@
                 "type": "null"
               }
             ],
-            "title": "Avatar Ref"
+            "title": "Entity Id"
           },
           "occupant_kind": {
             "type": "string",
@@ -11730,7 +11758,7 @@
           "id",
           "role",
           "name",
-          "avatar_ref",
+          "entity_id",
           "occupant_kind",
           "occupant_name",
           "waiting_for_player",

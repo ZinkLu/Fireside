@@ -18,8 +18,10 @@ import {
   TextArea,
   TextInput,
 } from "@fireside/ui";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useGameBook } from "../../entities/play";
 import { useClient } from "../../shared/api/client";
+import { tableImageOf } from "../../shared/api/mediaImage";
 import { qk } from "../../shared/api/qk";
 import { useAction } from "../../shared/api/useAction";
 import { errorText } from "../../shared/i18n/errors";
@@ -31,15 +33,25 @@ import { GmTools } from "./GmTools";
 import { KnowledgePanel, MarkdownText } from "./KnowledgePanel";
 import { seatColorOf } from "./seatColor";
 import { NotePanel } from "./SeatPanels";
+import { bookDocumentOptions } from "./tableVisuals";
 
 interface SeatDialog { kind: "reveal" | "roll" | "state" | "view"; seat: SeatDetail }
 
 function RevealDialog({ game, seat, onClose }: { game: GameDetail; seat: SeatDetail; onClose: () => void }) {
   const client = useClient();
+  const book = useGameBook(game, true);
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
+  const [doc, setDoc] = useState("");
 
-  const reveal = useAction(() => client.POST(`/games/${game.id}/reveals`, { body: { seat_id: seat.seat_id, title: title.trim(), text: text.trim() } }), {
+  const docOptions = useMemo(
+    () => [{ value: "", label: "不附图" }, ...bookDocumentOptions(book.data)],
+    [book.data],
+  );
+
+  const reveal = useAction(() => client.POST(`/games/${game.id}/reveals`, {
+    body: { seat_id: seat.seat_id, title: title.trim(), text: text.trim(), doc: doc || null },
+  }), {
     invalidate: [qk.gameKnowledge(game.id, seat.seat_id), qk.gamePrivate(game.id), qk.game(game.id)],
     successText: "已透露",
     onSuccess: onClose,
@@ -50,6 +62,11 @@ function RevealDialog({ game, seat, onClose }: { game: GameDetail; seat: SeatDet
     <Dialog open onClose={onClose} title={`透露给${seat.name}`} footer={<Button variant="primary" disabled={!title.trim() || !text.trim()} loading={reveal.isPending} onClick={() => { reveal.mutate(); }}>透露</Button>}>
       <Field label="标题"><TextInput autoFocus value={title} onChange={setTitle} maxLength={80} /></Field>
       <Field label="内容"><TextArea value={text} onChange={setText} rows={5} maxLength={2000} /></Field>
+      {docOptions.length > 1 ? (
+        <Field label="附带资料图（可选）">
+          <Select aria-label="附带资料图（可选）" value={doc} onChange={setDoc} options={docOptions} />
+        </Field>
+      ) : null}
       {reveal.error ? <Banner tone="danger">{errorText(reveal.error)}</Banner> : null}
     </Dialog>
   );
@@ -127,7 +144,7 @@ function GmSeatRow({ game, seat, onOpen }: { game: GameDetail; seat: SeatDetail;
       compact
       seatColor={color}
       dimmed={away}
-      avatar={<SeatAvatar seat={{ name: seat.name, avatar_ref: pub?.avatar_ref ?? null, role: seat.role }} color={color} away={away} />}
+      avatar={<SeatAvatar seat={{ name: seat.name, entity_id: seat.entity_id, role: seat.role }} images={game.images} color={color} away={away} />}
       name={seat.name}
       subtitle={`${seatRoleLabels[seat.role]} · ${away ? "不在场" : "在场"}`}
       control={
@@ -152,10 +169,29 @@ function GmSeatRow({ game, seat, onOpen }: { game: GameDetail; seat: SeatDetail;
 }
 
 function SceneForm({ game }: { game: GameDetail }) {
+  const book = useGameBook(game, true);
   const [members, setMembers] = useState<string[] | null>(null);
   const [title, setTitle] = useState("");
   const [time, setTime] = useState("");
-  const save = useGameAction<undefined>(game.id, "scene", () => ({ title: title.trim() || undefined, time: time.trim() || undefined, members: members ?? undefined }));
+  const [place, setPlace] = useState<string>(game.scene_place ?? "");
+
+  const placeOptions = useMemo(
+    () => [{ value: "", label: "不指定地点" }, ...bookDocumentOptions(book.data)],
+    [book.data],
+  );
+
+  const nextPlace = place || null;
+
+  const save = useGameAction<undefined>(game.id, "scene", () => {
+    const base = {
+      title: title.trim() || undefined,
+      time: time.trim() || undefined,
+      members: members ?? undefined,
+    };
+
+    return nextPlace !== game.scene_place ? { ...base, place: nextPlace } : base;
+  });
+
   const selected = members ?? game.seats.filter((seat) => seat.role !== "gm" && seat.on_scene).map((seat) => seat.id);
 
   return (
@@ -172,6 +208,11 @@ function SceneForm({ game }: { game: GameDetail }) {
       </div>
       <Field label="场景名"><TextInput value={title} onChange={setTitle} maxLength={120} placeholder={game.scene_title} /></Field>
       <Field label="时间"><TextInput value={time} onChange={setTime} maxLength={120} placeholder={game.scene_time || undefined} /></Field>
+      {placeOptions.length > 1 ? (
+        <Field label="场景地点">
+          <Select aria-label="场景地点" value={place} onChange={setPlace} options={placeOptions} />
+        </Field>
+      ) : null}
       <ActionRow align="end">
         <Button size="sm" variant="primary" loading={save.isPending} onClick={() => { save.mutate(undefined); }}>更新场景</Button>
       </ActionRow>
@@ -229,7 +270,7 @@ export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly Sea
       {live ? (
         <PanelSection title="场景与在场人物">
           <Collapsible summary={`切换场景 · ${game.scene_title}`}>
-            <SceneForm key={`${game.scene_title}:${game.scene_time}`} game={game} />
+            <SceneForm key={`${game.scene_title}:${game.scene_time}:${game.scene_place ?? ""}`} game={game} />
           </Collapsible>
         </PanelSection>
       ) : null}
@@ -293,7 +334,7 @@ export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly Sea
       {dialog?.kind === "view" ? (
         <Dialog open onClose={close} title={dialog.seat.name}>
           <div className="table-panel-stack">
-            <SeatCardView gameId={game.id} seat={dialog.seat} seatColor={seatColorOf(game.seats, dialog.seat.seat_id)} avatarRef={game.seats.find((seat) => seat.id === dialog.seat.seat_id)?.avatar_ref ?? null} />
+            <SeatCardView gameId={game.id} seat={dialog.seat} seatColor={seatColorOf(game.seats, dialog.seat.seat_id)} image={tableImageOf(game.images, dialog.seat.entity_id)} />
             <PanelSection title="我所知">
               <KnowledgePanel game={game} seatId={dialog.seat.seat_id} />
             </PanelSection>

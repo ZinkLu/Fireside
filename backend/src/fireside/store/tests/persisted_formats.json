@@ -94,10 +94,11 @@
     ]
   },
   "columns": {
-    "event_detail": "{\"roll\":{\"formula\":\"1d20+3\",\"value\":17,\"reason\":\"Spot\",\"target\":15,\"success\":true,\"secret\":false,\"actor\":\"Mara\",\"dice\":[14],\"comparator\":\">=\"},\"state\":{\"key\":\"hp\",\"value\":7,\"previous\":10,\"seat_id\":\"seat_01J0000000000000000000000F\",\"seat_name\":\"Mara\"},\"whisper_seat_id\":\"seat_01J0000000000000000000000F\",\"knowledge_title\":\"Key\",\"mechanics\":{\"dc\":15,\"adv\":false},\"voice\":\"calm\",\"shared\":[\"seat_01J0000000000000000000000F\"]}",
-    "event_detail_default": "{\"roll\":null,\"state\":null,\"whisper_seat_id\":null,\"knowledge_title\":null,\"mechanics\":{},\"voice\":\"\",\"shared\":[]}",
+    "event_detail": "{\"roll\":{\"formula\":\"1d20+3\",\"value\":17,\"reason\":\"Spot\",\"target\":15,\"success\":true,\"secret\":false,\"actor\":\"Mara\",\"dice\":[14],\"comparator\":\">=\"},\"state\":{\"key\":\"hp\",\"value\":7,\"previous\":10,\"seat_id\":\"seat_01J0000000000000000000000F\",\"seat_name\":\"Mara\"},\"whisper_seat_id\":\"seat_01J0000000000000000000000F\",\"knowledge_title\":\"Key\",\"mechanics\":{\"dc\":15,\"adv\":false},\"voice\":\"calm\",\"shared\":[\"seat_01J0000000000000000000000F\"],\"doc\":\"ent_01J0000000000000000000000B\"}",
+    "event_detail_default": "{\"roll\":null,\"state\":null,\"whisper_seat_id\":null,\"knowledge_title\":null,\"mechanics\":{},\"voice\":\"\",\"shared\":[],\"doc\":null}",
     "event_visibility": "{\"kind\":\"seats\",\"seat_ids\":[\"seat_01J0000000000000000000000F\"]}",
     "scene": "{\"title\":\"Docks\",\"time\":\"Night\"}",
+    "scene_with_place": "{\"title\":\"Docks\",\"time\":\"Night\",\"place\":\"ent_01J0000000000000000000000C\"}",
     "pending_roll": "{\"seat_id\":\"seat_01J0000000000000000000000F\",\"formula\":\"1d20\",\"reason\":\"r\",\"comparator\":\"<=\",\"target\":12}",
     "media_provenance": "{\"kind\":\"uploaded\",\"license_note\":\"mine\"}",
     "media_asset_data": "{\"width\":1536,\"height\":2048,\"duration_ms\":null,\"title\":\"Mara\",\"caption\":null,\"tags\":[\"hero\"],\"license_note\":null,\"focus\":{\"x\":384,\"y\":122,\"s\":768}}",

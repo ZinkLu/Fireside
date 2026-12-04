@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from dataclasses import field
 from typing import TYPE_CHECKING, Literal
 
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
 
+from fireside.media.variants import image_view
 from fireside.models.ids import (
+    EntityId,
     GameId,
+    MediaAssetId,
     ModuleId,
     ModuleVersionId,
     PrincipalId,
@@ -20,6 +24,7 @@ from fireside.models.ids import (
     new_knowledge_id,
     new_seat_id,
 )
+from fireside.models.media import ImageView
 from fireside.models.module import ModuleVersion
 from fireside.models.play import (
     EventKind,
@@ -48,6 +53,7 @@ from fireside.store.repos.games import (
     SeatAgentSessionRepository,
     SeatRepository,
 )
+from fireside.store.repos.media import MediaAssetRepository
 from fireside.store.repos.rules import RuleRepository
 
 if TYPE_CHECKING:
@@ -68,8 +74,11 @@ class GameService(BaseService):
     game_knowledge: KnowledgeRepository
     game_state: GameStateRepository
     module_service: ModuleService
+    media_assets: MediaAssetRepository
     rule_snapshots: RuleRepository
     seat_agent_sessions: SeatAgentSessionRepository
+    #: Immutable per frozen module version: document ID -> avatar asset ID.
+    _version_avatars: dict[ModuleVersionId, dict[EntityId, str]] = field(default_factory=dict, init=False, repr=False)
 
     async def open(
         self,
@@ -126,7 +135,6 @@ class GameService(BaseService):
                 name=entity.name,
                 aliases=entity.aliases,
                 role=role,
-                avatar_ref=entity.avatar_ref,
                 summary=entity.summary,
                 body_markdown=entity.body_markdown,
                 on_scene=role == "player",
@@ -221,6 +229,28 @@ class GameService(BaseService):
                 ErrorCode.E_MODULE_IN_USE, f"The module is used by {len(games)} games.", {"games": len(games)}
             )
 
+    async def _version_avatar_map(self, version_id: ModuleVersionId) -> dict[EntityId, str]:
+        cached = self._version_avatars.get(version_id)
+        if cached is not None:
+            return cached
+        version = await self.module_service.version(version_id)
+        mapping = {entity.id: entity.avatar_ref for entity in version.content.entities if entity.avatar_ref}
+        if len(self._version_avatars) >= 256:
+            self._version_avatars.pop(next(iter(self._version_avatars)))
+        self._version_avatars[version_id] = mapping
+        return mapping
+
+    async def _project_images(self, version_id: ModuleVersionId, doc_ids: set[EntityId]) -> dict[EntityId, ImageView]:
+        if not doc_ids:
+            return {}
+        avatars = await self._version_avatar_map(version_id)
+        doc_assets = {doc_id: asset_id for doc_id in doc_ids if (asset_id := avatars.get(doc_id))}
+        if not doc_assets:
+            return {}
+        assets = await self.media_assets.get_many([MediaAssetId(i) for i in set(doc_assets.values())])
+        views = {asset.id: view for asset in assets if (view := image_view(asset)) is not None}
+        return {doc_id: view for doc_id, asset_id in doc_assets.items() if (view := views.get(MediaAssetId(asset_id)))}
+
     async def view(self, game_id: GameId, seat: Seat | None) -> GameView:
         game = await self.game(game_id)
         seats = tuple(await self.seats.for_game(game_id))
@@ -254,6 +284,11 @@ class GameService(BaseService):
             )
         waiting = game.pending_roll
         rule = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
+        wanted_docs: set[EntityId] = {s.entity_id for s in known if s.entity_id is not None}
+        if scene.place is not None:
+            wanted_docs.add(scene.place)
+        wanted_docs.update(e.detail.doc for e in visible if e.detail.doc is not None)
+        images = await self._project_images(game.module_version_id, wanted_docs)
         return GameView(
             id=game.id,
             module_id=game.module_id,
@@ -264,6 +299,8 @@ class GameService(BaseService):
             pace=game.pace,
             scene_title=scene.title,
             scene_time=scene.time,
+            scene_place=scene.place,
+            images=images,
             pending_roll=waiting if waiting and waiting.seat_id in known_ids else None,
             pending_speakers=tuple(i for i in game.pending_speakers if i in known_ids),
             seats=tuple(_public(s) for s in known),
@@ -339,7 +376,7 @@ def _public(s: Seat) -> SeatPublic:
         id=s.id,
         role=s.role,
         name=s.name,
-        avatar_ref=s.avatar_ref,
+        entity_id=s.entity_id,
         occupant_kind=s.occupant.kind,
         occupant_name=s.occupant.display_name,
         waiting_for_player=not s.is_ai and s.occupant.principal_id is None,

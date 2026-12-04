@@ -13,7 +13,6 @@ from sqlalchemy import ColumnElement, Select, func, literal_column, or_, select,
 from fireside.models.ids import MediaAssetId, WorldId
 from fireside.models.media import FaceFocus, MediaAsset, MediaRole, MediaStatus, References
 from fireside.store.entities.access import PrincipalEntity
-from fireside.store.entities.games import SeatEntity
 from fireside.store.entities.media import MediaAssetData, MediaAssetEntity
 from fireside.store.entities.world import EntityEntity
 from fireside.store.orm.repository import BaseEntityRepository
@@ -162,9 +161,6 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
         prns = await self._execute(
             select(PrincipalEntity.id).where(PrincipalEntity.avatar_ref == asset_id).order_by(PrincipalEntity.id)
         )
-        seats = await self._execute(
-            select(SeatEntity.id).where(SeatEntity.avatar_ref == asset_id).order_by(SeatEntity.id)
-        )
         # Frozen versions retain avatar references in content_json.entities[].avatar_ref, and any asset named
         # by a document's typed metadata.
         versions = await self._execute(
@@ -204,7 +200,6 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
             entity_avatar_ids=tuple(ents.scalars()),
             entity_meta_ids=tuple(meta_ents.scalars()),
             principal_ids=tuple(prns.scalars()),
-            seat_ids=tuple(seats.scalars()),
             module_version_ids=tuple(versions.scalars()),
             rule_snapshot_ids=tuple(snapshots.scalars()),
         )

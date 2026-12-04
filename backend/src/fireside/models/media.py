@@ -10,7 +10,7 @@ from typing import Literal, get_args
 from pydantic import Field
 
 from fireside.models.base import FrozenModel
-from fireside.models.ids import EntityId, MediaAssetId, ModuleVersionId, PrincipalId, SeatId, WorldId
+from fireside.models.ids import EntityId, MediaAssetId, ModuleVersionId, PrincipalId, WorldId
 
 logger = logging.getLogger(__name__)
 
@@ -86,8 +86,7 @@ class References(FrozenModel):
     #: Documents whose typed metadata names the asset, such as a future character expression or map pin.
     entity_meta_ids: tuple[EntityId, ...] = ()
     principal_ids: tuple[PrincipalId, ...] = ()
-    #: Frozen modules and game seats retain their avatar references until they are removed.
-    seat_ids: tuple[SeatId, ...] = ()
+    #: Frozen modules retain their avatar references until they are removed.
     module_version_ids: tuple[ModuleVersionId, ...] = ()
 
     world_snapshot_ids: tuple[str, ...] = ()
@@ -99,7 +98,6 @@ class References(FrozenModel):
             self.entity_avatar_ids
             or self.entity_meta_ids
             or self.principal_ids
-            or self.seat_ids
             or self.module_version_ids
             or self.world_snapshot_ids
             or self.rule_snapshot_ids
@@ -110,7 +108,6 @@ class References(FrozenModel):
             "entity_avatar_ids": list(self.entity_avatar_ids),
             "entity_meta_ids": list(self.entity_meta_ids),
             "principal_ids": list(self.principal_ids),
-            "seat_ids": list(self.seat_ids),
             "module_version_ids": list(self.module_version_ids),
             "world_snapshot_ids": list(self.world_snapshot_ids),
             "rule_snapshot_ids": list(self.rule_snapshot_ids),
