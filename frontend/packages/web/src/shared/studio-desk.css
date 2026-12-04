@@ -1,42 +1,4 @@
 /* Shared document workspace cards for worlds, modules and rules. */
-
-.craft-destinations {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-1);
-  margin: 0 0 var(--space-6);
-  background: var(--bg-panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-}
-.craft-destinations a {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  color: var(--text-2);
-  font-size: 13.5px;
-  font-weight: 500;
-  text-decoration: none;
-  transition: background var(--duration-fast), color var(--duration-fast);
-}
-.craft-destinations a:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-.craft-destinations a[aria-current="page"] {
-  background: var(--bg-raised);
-  border-color: var(--line-strong);
-  color: var(--text);
-  font-weight: 600;
-}
-.craft-destinations-wrap {
-  max-width: var(--page-max);
-  margin: 0 auto;
-}
 .studio-desk-header {
   display: flex;
   align-items: flex-end;
@@ -92,15 +54,17 @@
 .studio-module-cover {
   position: relative;
   height: 122px;
-  background:
-    radial-gradient(ellipse 80% 70% at 85% 0%, color-mix(in srgb, var(--fire) 22%, transparent), transparent 65%),
-    linear-gradient(135deg, color-mix(in srgb, var(--accent) 18%, var(--bg-panel)) 0%, var(--bg-sunken) 100%);
   border-bottom: 1px solid var(--line);
   overflow: hidden;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   padding: 10px var(--space-3);
+}
+.studio-module-cover:not(.fs-procedural-cover) {
+  background:
+    radial-gradient(ellipse 80% 70% at 85% 0%, color-mix(in srgb, var(--fire) 22%, transparent), transparent 65%),
+    linear-gradient(135deg, color-mix(in srgb, var(--accent) 18%, var(--bg-panel)) 0%, var(--bg-sunken) 100%);
 }
 .studio-theme-dot {
   width: 7px;
@@ -112,7 +76,12 @@
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, #0b0e0da6 0%, transparent 45%, #0c0e0dde 100%);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--bg-sunken) 65%, transparent) 0%,
+    transparent 45%,
+    color-mix(in srgb, var(--bg-sunken) 88%, transparent) 100%
+  );
   pointer-events: none;
 }
 .studio-cover-chips {
@@ -128,8 +97,8 @@
   gap: var(--space-1);
   padding: 3px var(--space-2);
   border-radius: var(--radius-sm);
-  background: #141917de;
-  border: 1px solid #f0ede12e;
+  background: color-mix(in srgb, var(--bg-panel) 87%, transparent);
+  border: 1px solid var(--line-strong);
   color: var(--accent-ink);
   font-size: 11.5px;
   backdrop-filter: blur(6px);

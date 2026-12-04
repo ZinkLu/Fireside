@@ -6,6 +6,7 @@ import {
   Avatar,
   Banner,
   Button,
+  CalcCue,
   CharacterSelectHeader,
   CharacterSelectStage,
   CharacterSpotlight,
@@ -17,12 +18,15 @@ import {
   DieCanvas,
   DieIcon,
   Disclosure,
+  DraftLine,
   Drawer,
   EmptyState,
+  EndedDockStrip,
   ExternalLink,
   Field,
   FilePicker,
   FloatingPanel,
+  FollowLatestCue,
   GameList,
   GameRow,
   HeroBlock,
@@ -47,7 +51,12 @@ import {
   Narration,
   PageHeader,
   PanelSection,
+  PlayerComposerBox,
   RadioGroup,
+  RollCard,
+  RollPromptCard,
+  RollStageOverlay,
+  SceneCue,
   SearchField,
   SeatCard,
   SeatList,
@@ -57,31 +66,54 @@ import {
   Select,
   Speech,
   StageCue,
-  StreamingText,
+  StateChangeChip,
+  StateChangeCluster,
   SurfaceTray,
   Table,
+  TableDockCard,
+  TableDockStatus,
+  TablePlaybackCard,
+  TablePlaybackNotice,
   Tabs,
   Tag,
   TextArea,
   TextInput,
   ThemeScope,
+  ThinkingCue,
   Toggle,
+  useRollStage,
   type IconName,
   type IconWeight,
   type LaunchOrigin,
   type LaunchTransitionPhase,
+  type RollData,
+  type RollStageEntry,
 } from "@fireside/ui";
 import { glyphNames } from "@fireside/ui/glyphs";
 import { useEffect, useState } from "react";
 import { EditorKitSection } from "./EditorKitSection";
+import { PREVIEW_ROLL_PRESETS, type PreviewRollFormula } from "./tablePreviewData";
+
+type DockPreviewMode = "free" | "myTurn" | "reading" | "typing" | "roll" | "waiting" | "error" | "ended";
+
+const DOCK_PREVIEW_OPTIONS: readonly { readonly value: DockPreviewMode; readonly label: string }[] = [
+  { value: "free", label: "自由发言" },
+  { value: "myTurn", label: "轮到你" },
+  { value: "reading", label: "未读推进" },
+  { value: "typing", label: "打字保护" },
+  { value: "roll", label: "待掷骰" },
+  { value: "waiting", label: "安静等待" },
+  { value: "error", label: "报错重试" },
+  { value: "ended", label: "已结束" },
+];
 
 const STREAM_CHUNKS = [
   "炭盆里的余烬",
   "轻轻爆出",
-  "一星火花。",
-  "门外的风雪",
+  "一星**火花**。",
+  "门外的*风雪*",
   "还没停，",
-  "桌上的十面骰",
+  "桌上的`1d20`",
   "已经稳稳停在",
   "最亮的那一面",
   "——",
@@ -167,8 +199,48 @@ export function ComponentsView() {
   const [streamHoldLive, setStreamHoldLive] = useState(false);
   const [streamText, setStreamText] = useState("");
   const [streamFeeding, setStreamFeeding] = useState(true);
+  const [dockSpeech, setDockSpeech] = useState("");
+  const [dockAction, setDockAction] = useState("");
+  const [dockMode, setDockMode] = useState<DockPreviewMode>("myTurn");
+  const [dockAway, setDockAway] = useState(false);
+  const [dockPlaybackStep, setDockPlaybackStep] = useState(2);
   const [dieReplay, setDieReplay] = useState(1);
+  const [rollPreset, setRollPreset] = useState<PreviewRollFormula>("1d20+4");
+  const [playgroundEntries, setPlaygroundEntries] = useState<readonly RollStageEntry[]>([]);
   const [launchPreview, setLaunchPreview] = useState<{ phase: LaunchTransitionPhase; origin: LaunchOrigin } | null>(null);
+
+  const demoRollStage = useRollStage({
+    viewKey: "components-gallery",
+    liveRolls: playgroundEntries,
+  });
+
+  const activeRollPreset = PREVIEW_ROLL_PRESETS.find((item) => item.value === rollPreset) ?? PREVIEW_ROLL_PRESETS[0];
+
+  const latestPlaygroundRoll = playgroundEntries.at(-1)?.roll ?? {
+    actor: "白小楼",
+    reason: "察看后院门闩",
+    formula: "1d20+4",
+    dice: [14],
+    value: 18,
+    target: 13,
+    comparator: ">=" as const,
+    success: true,
+  };
+
+  const latestPlaygroundId = playgroundEntries.at(-1)?.id ?? "wb-roll-playground-initial";
+
+  const latestEntryIdFor = (targetElementId: string): string | undefined => {
+    for (let i = playgroundEntries.length - 1; i >= 0; i -= 1) {
+      if (playgroundEntries[i].targetElementId === targetElementId) return playgroundEntries[i].id;
+    }
+
+    return undefined;
+  };
+
+  const enqueueGalleryRoll = (roll: RollData, targetElementId = "wb-roll-playground-card") => {
+    const id = `gallery-roll-${String(Date.now())}-${String(Math.floor(Math.random() * 999))}`;
+    setPlaygroundEntries((prev) => [...prev.slice(-12), { id, actor: roll.actor, roll, targetElementId }]);
+  };
 
   useEffect(() => {
     if (!launchPreview) return;
@@ -242,7 +314,7 @@ export function ComponentsView() {
         </div>
       </div>
 
-      {/* 01 · 按钮、链接与菜单 */}
+      {/* 01 · Buttons, links, and menus */}
       <section className="wb-spec-section">
         <header className="wb-spec-head">
           <h2>按钮、链接与操作菜单</h2>
@@ -296,7 +368,7 @@ export function ComponentsView() {
         </div>
       </section>
 
-      {/* 02 · 标签、横幅与空状态 */}
+      {/* 02 · Tags, banners, and empty states */}
       <section className="wb-spec-section">
         <header className="wb-spec-head">
           <h2>标签徽章、横幅反馈与空状态</h2>
@@ -335,14 +407,14 @@ export function ComponentsView() {
             <EmptyState
               tone="quiet"
               icon="mail"
-              title="还没有悄悄话。"
+              title="静悄悄的。"
               hint="只有你与 GM 能看到这里的消息。"
             />
           </MotionCard>
         </div>
       </section>
 
-      {/* 03 · 导航、分段、标签页与折叠 */}
+      {/* 03 · Navigation, segmented controls, tabs, and disclosures */}
       <section className="wb-spec-section">
         <header className="wb-spec-head">
           <h2>导航、分段与折叠结构</h2>
@@ -414,7 +486,7 @@ export function ComponentsView() {
         </div>
       </section>
 
-      {/* 04 · 完整表单控件集 */}
+      {/* 04 · Form and selection controls */}
       <section className="wb-spec-section">
         <header className="wb-spec-head">
           <h2>完整表单与选择控件</h2>
@@ -474,7 +546,7 @@ export function ComponentsView() {
               />
             </Field>
             <div className="wb-row" style={{ justifyContent: "space-between", padding: "var(--space-1) 0" }}>
-              <Toggle checked={enabled} onChange={setEnabled} label="允许模组主题色接管牌桌" />
+              <Toggle checked={enabled} onChange={setEnabled} label="启用柔和炉火氛围光" />
               <Toggle checked={secondToggle} onChange={setSecondToggle} label="关闭态对比" />
             </div>
             <RadioGroup
@@ -486,8 +558,8 @@ export function ComponentsView() {
                   value: "ai",
                   label: (
                     <>
-                      <strong>AI 担任 GM</strong>
-                      <small style={{ display: "block" }}>随时开局，自动推进叙述与规则裁定</small>
+                      <strong>AI 主持</strong>
+                      <small style={{ display: "block" }}>随时开局，实时推演叙述与规则裁定</small>
                     </>
                   ),
                 },
@@ -512,7 +584,7 @@ export function ComponentsView() {
         </div>
       </section>
 
-      {/* 05 · 表格与列表 */}
+      {/* 05 · Tables and lists */}
       <section className="wb-spec-section">
         <header className="wb-spec-head">
           <h2>表格与结构化列表</h2>
@@ -553,7 +625,7 @@ export function ComponentsView() {
         </div>
       </section>
 
-      {/* 06 · 卡片层级、黑曜石托盘与实体纸面 */}
+      {/* 06 · Card elevation, obsidian trays, and paper props */}
       <section className="wb-spec-section">
         <header className="wb-spec-head">
           <h2>卡片层级、嵌套托盘与实体纸面</h2>
@@ -621,7 +693,7 @@ export function ComponentsView() {
         </div>
       </section>
 
-      {/* 07 · 浮层与抽屉标本 */}
+      {/* 07 · Dialogs, drawers, and floating panels */}
       <section className="wb-spec-section">
         <header className="wb-spec-head">
           <h2>对话框、抽屉与浮动面板</h2>
@@ -637,7 +709,7 @@ export function ComponentsView() {
                 </Button>
               </div>
               <div className="fs-dialog__body">
-                <p>保存固定版本后，新开的一局将使用这套内容与主题色配置，正在进行中的旧局不会受到影响。</p>
+                <p>保存固定版本后，新开的一局将使用这套内容，正在进行中的旧局不会受到影响。</p>
               </div>
               <div className="fs-dialog__foot">
                 <Button size="sm">取消</Button>
@@ -698,7 +770,7 @@ export function ComponentsView() {
         </div>
       </section>
 
-      {/* 08 · 大厅与跑团界面组件 */}
+      {/* 08 · Lobby and tabletop roster components */}
       <section className="wb-spec-section">
         <header className="wb-spec-head">
           <h2>大厅与跑团座位组件</h2>
@@ -711,8 +783,6 @@ export function ComponentsView() {
             meta="2 局进行中"
           />
           <LobbyHero
-            live
-            status="进行中"
             meta={<><Icon name="clock" size={13} />雪夜三更</>}
             eyebrow="春风亭"
             title="雪夜大堂"
@@ -730,7 +800,7 @@ export function ComponentsView() {
                     <HeroCastItem name="苏晚晴" avatar={<Avatar name="苏晚晴" circle seatColor="var(--seat-3)" />} />
                   </HeroCastList>
                 </HeroBlock>
-                <HeroCallout icon="d10" label="待检定 · D&D 5e" title="察看后院门闩" urgent />
+                <HeroCallout icon="d10" label="D&D 5e" title="察看后院门闩" urgent />
               </>
             }
           />
@@ -777,7 +847,7 @@ export function ComponentsView() {
                       key={title}
                       title={title}
                       status="ended"
-                      meta="回看 · 昨天"
+                      meta="昨天"
                       renderMenuLink={body => (
                         <HoverCard content={() => (
                           <LobbyHero
@@ -786,7 +856,6 @@ export function ComponentsView() {
                             title={title}
                             coverTitle={title}
                             subtitle="灯下"
-                            excerptSpeaker="本局进度"
                             excerpt="38 条记录 · AI 主持"
                             aside={<HeroBlock title="在场人物" meta={1}><HeroCastList><HeroCastItem name="柳残阳" avatar={<Avatar name="柳残阳" circle />} /></HeroCastList></HeroBlock>}
                           />
@@ -803,7 +872,6 @@ export function ComponentsView() {
             <ModuleGrid>
               <ThemeScope theme={MODULE_THEME_PRESETS[0]}>
                 <ModuleCard
-                  kicker="第 2 版 · 今天"
                   title="春风亭·雪夜刀"
                   coverTitle="春风亭·雪夜刀"
                   description="暴雪封亭之夜，哑仆撞开大门，带进半张炭画与一桩旧案。"
@@ -840,7 +908,6 @@ export function ComponentsView() {
               emblemIcon={pickFocus === "gm" ? "quill" : undefined}
               crestVariant={pickFocus === "gm" ? "compass" : pickFocus === "c1" ? "ring" : "diamond"}
               seatColor={pickFocus === "gm" ? "var(--brass)" : pickFocus === "c1" ? "var(--seat-1)" : "var(--seat-2)"}
-              roleLabel={pickFocus === "gm" ? "讲述与裁定" : "可选角色"}
               counter={pickFocus === "gm" ? "GM" : pickFocus === "c1" ? "1 / 2" : "2 / 2"}
               onPrev={() => { setPickFocus(pickFocus === "gm" ? "c2" : pickFocus === "c1" ? "gm" : "c1"); }}
               onNext={() => { setPickFocus(pickFocus === "gm" ? "c1" : pickFocus === "c1" ? "c2" : "gm"); }}
@@ -853,18 +920,6 @@ export function ComponentsView() {
                   : pickFocus === "c1"
                     ? "落魄刀客，刀柄上刻着一个「活」字。雪夜停在春风亭，本只想避过风雪，却撞见了旧案。"
                     : "提着半盏油灯的年轻账房，袖中藏着一页被雨渍晕开的账单。"
-              }
-              noteIcon={pickFocus === "gm" ? (pickMine === "gm" ? "book" : "spark") : pickOpen === pickFocus ? "link" : "spark"}
-              note={
-                pickFocus === "gm"
-                  ? pickMine === "gm"
-                    ? "开局后可查看完整模组资料并推进剧情"
-                    : "由 AI 主持推进剧情与裁定检定，局中随时可接管"
-                  : pickOpen === pickFocus
-                    ? "开局后在「座位」创建邀请链接"
-                    : pickMine === pickFocus
-                      ? "开局后即可查看该角色的完整人物文档"
-                      : "由 AI 按人物设定自动扮演，局中随时可接管"
               }
               control={
                 <Segmented
@@ -931,7 +986,7 @@ export function ComponentsView() {
                     seatColor="var(--brass)"
                     active={pickFocus === "gm"}
                     ringTone={pickMine === "gm" ? "accent" : "default"}
-                    badge={pickMine === "gm" ? "你" : undefined}
+                    badge={pickMine === "gm" ? <Icon name="check" size={10} weight="bold" /> : undefined}
                     onClick={() => { setPickFocus("gm"); }}
                   >
                     <Avatar name="GM" tone="gm" size="md" circle />
@@ -943,7 +998,7 @@ export function ComponentsView() {
                     seatColor="var(--seat-1)"
                     active={pickFocus === "c1"}
                     ringTone={pickMine === "c1" ? "accent" : pickOpen === "c1" ? "dashed" : "default"}
-                    badge={pickMine === "c1" ? "你" : pickOpen === "c1" ? "空" : undefined}
+                    badge={pickMine === "c1" ? <Icon name="check" size={10} weight="bold" /> : pickOpen === "c1" ? <Icon name="link" size={10} /> : undefined}
                     badgeTone={pickOpen === "c1" ? "muted" : "accent"}
                     onClick={() => { setPickFocus("c1"); }}
                   >
@@ -955,7 +1010,7 @@ export function ComponentsView() {
                     seatColor="var(--seat-2)"
                     active={pickFocus === "c2"}
                     ringTone={pickMine === "c2" ? "accent" : pickOpen === "c2" ? "dashed" : "default"}
-                    badge={pickMine === "c2" ? "你" : pickOpen === "c2" ? "空" : undefined}
+                    badge={pickMine === "c2" ? <Icon name="check" size={10} weight="bold" /> : pickOpen === "c2" ? <Icon name="link" size={10} /> : undefined}
                     badgeTone={pickOpen === "c2" ? "muted" : "accent"}
                     onClick={() => { setPickFocus("c2"); }}
                   >
@@ -975,11 +1030,11 @@ export function ComponentsView() {
         </MotionCard>
       </section>
 
-      {/* 09 · Fireside 跑团专属组件 */}
+      {/* 09 · Fireside tabletop-specific components */}
       <section className="wb-spec-section">
         <header className="wb-spec-head">
           <h2>Fireside 跑团专属组件</h2>
-          <small>Script · StreamingText · DieCanvas / DieIcon · DocumentEditor</small>
+          <small>Script · DraftLine · ThinkingCue · TableDockCard · SceneCue · StateChangeChip · RollCard · DieCanvas · DocumentEditor</small>
         </header>
         <div className="wb-comp-grid">
           <MotionCard interactive={false} className="wb-comp-card" id="table-transcript">
@@ -1003,10 +1058,10 @@ export function ComponentsView() {
               </div>
             </div>
             <StageCue>场景转入 · 春风亭后院</StageCue>
-            <Narration who="GM">雨点打在生锈的雨棚上，远处的灯箱发出断续的电流声。</Narration>
-            <Action actor="柳残阳" seat="var(--seat-1)">把半张木板摊在灯下</Action>
+            <Narration who="GM">{"雨点打在生锈的雨棚上，远处的**灯箱**发出*断续的电流声*。\n\n> 石阶尽头有人收起了伞。"}</Narration>
+            <Action actor="柳残阳" seat="var(--seat-1)">把半张*炭画木板*摊在灯下</Action>
             <Speech speaker="柳残阳" seat="var(--seat-1)">
-              先把门关上，让他把这幅画画完。
+              先把门关上，让他把这幅**炭画**画完。
             </Speech>
             <div
               style={{
@@ -1015,13 +1070,18 @@ export function ComponentsView() {
                 borderRadius: "var(--radius-sm)",
                 border: "1px solid var(--line)",
                 background: "var(--bg-panel)",
-                fontFamily: "var(--font-story)",
-                fontSize: 16,
-                lineHeight: "28px",
               }}
             >
-              <StreamingText key={streamKey} text={streamText} from={0} live={streamFeeding || streamHoldLive} />
+              <DraftLine
+                key={streamKey}
+                field="narration"
+                speaker="GM"
+                text={streamText}
+                live={streamFeeding || streamHoldLive}
+              />
             </div>
+            <ThinkingCue gm />
+            <ThinkingCue name="柳残阳" />
           </MotionCard>
 
           <MotionCard interactive={false} className="wb-comp-card">
@@ -1038,28 +1098,16 @@ export function ComponentsView() {
                 同时重掷
               </Button>
             </div>
-            <div className="wb-dice-trio">
-              <div className="wb-dice-cell">
-                <DieCanvas sides={6} value={6} rolling replayKey={dieReplay} size={112} inspectable />
-                <div className="wb-row" style={{ justifyContent: "center", gap: "var(--space-2)" }}>
-                  <DieIcon sides={6} size={16} />
-                  <code>D6</code>
+            <div className="wb-dice-grid">
+              {([4, 6, 8, 10, 12, 20] as const).map((sides) => (
+                <div key={sides} className="wb-dice-cell">
+                  <DieCanvas sides={sides} value={sides} rolling replayKey={dieReplay} size={96} inspectable />
+                  <div className="wb-row" style={{ justifyContent: "center", gap: "var(--space-2)" }}>
+                    <DieIcon sides={sides} size={16} />
+                    <code>D{sides}</code>
+                  </div>
                 </div>
-              </div>
-              <div className="wb-dice-cell">
-                <DieCanvas sides={10} value={10} rolling replayKey={dieReplay} size={112} inspectable />
-                <div className="wb-row" style={{ justifyContent: "center", gap: "var(--space-2)" }}>
-                  <DieIcon sides={10} size={16} />
-                  <code>D10</code>
-                </div>
-              </div>
-              <div className="wb-dice-cell">
-                <DieCanvas sides={20} value={20} rolling replayKey={dieReplay} size={112} inspectable />
-                <div className="wb-row" style={{ justifyContent: "center", gap: "var(--space-2)" }}>
-                  <DieIcon sides={20} size={16} />
-                  <code>D20</code>
-                </div>
-              </div>
+              ))}
             </div>
             <div
               className="wb-row"
@@ -1093,6 +1141,259 @@ export function ComponentsView() {
           </MotionCard>
         </div>
 
+        <div className="wb-comp-grid" style={{ marginTop: "var(--space-4)" }}>
+          <MotionCard interactive={false} className="wb-comp-card">
+            <h3>故事流结构项（SceneCue · StateChangeChip · CalcCue）</h3>
+            <SceneCue title="第二幕 · 亭中对坐" meta="子时三刻" />
+            <StateChangeCluster>
+              <StateChangeChip owner="白小楼" label="体力" previous={28} value={24} privateHint="仅 白小楼 与 GM 可见" />
+              <StateChangeChip label="亭内炭火" previous={1} value={2} />
+              <StateChangeChip owner="白小楼" label="状态" value="警觉" />
+              <StateChangeChip owner="白小楼" label="寒意" previous="刺骨" value={null} />
+            </StateChangeCluster>
+            <CalcCue
+              reason="风雪夜潜行接近修正"
+              code={"base = 15\nsnow_cover = 5\n{'result': base + snow_cover}"}
+              result={{ result: 20 }}
+              gmOnly
+            />
+          </MotionCard>
+
+          <MotionCard interactive={false} className="wb-comp-card">
+            <h3>检定卡与待掷骰提示（短按代掷 · 长按抓起手甩）</h3>
+            <small style={{ color: "var(--text-3)" }}>
+              切换下方骰式，<strong>短按</strong>按钮直接代掷，或<strong>长按拖出</strong>抓起 3D 骰子加速甩出（<code>1d7+1</code> 展示非标面数 3D 黑曜石棱面筹码，<code>1d100</code> 展示双 D10 百分骰，<code>1d20+1d4</code> 展示混合多面体）。
+            </small>
+            <div className="wb-row" style={{ flexWrap: "wrap", gap: "var(--space-2)" }}>
+              {PREVIEW_ROLL_PRESETS.map((preset) => (
+                <Button
+                  key={preset.value}
+                  size="sm"
+                  variant={rollPreset === preset.value ? "primary" : undefined}
+                  onClick={() => { setRollPreset(preset.value); }}
+                >
+                  {preset.label}
+                </Button>
+              ))}
+            </div>
+            <RollPromptCard
+              who="你"
+              formula={activeRollPreset.value}
+              reason={activeRollPreset.reason}
+              target={activeRollPreset.target}
+              comparator={activeRollPreset.comparator}
+              mode="mine"
+              onRoll={() => { enqueueGalleryRoll(activeRollPreset.sample()); }}
+              onGrabRoll={({ startX, startY }) => {
+                demoRollStage.beginGrab({
+                  id: `gallery-grab-${String(Date.now())}`,
+                  formula: activeRollPreset.value,
+                  actor: activeRollPreset.actor,
+                  reason: activeRollPreset.reason,
+                  target: activeRollPreset.target,
+                  comparator: activeRollPreset.comparator,
+                  startX,
+                  startY,
+                  onCommit: () => { enqueueGalleryRoll(activeRollPreset.sample()); },
+                });
+              }}
+            />
+            <div id="wb-roll-playground-card">
+              <RollCard
+                roll={latestPlaygroundRoll}
+                staging={demoRollStage.isStaging(latestPlaygroundId)}
+                landed={demoRollStage.landedId === latestPlaygroundId}
+              />
+            </div>
+            <div className="wb-row" style={{ flexWrap: "wrap", gap: "var(--space-2)" }}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  enqueueGalleryRoll(
+                    { actor: "苏晚晴", reason: "闻茶辨毒", formula: "1d20+3", dice: [20], value: 23, target: 15, comparator: ">=", success: true },
+                    "wb-roll-demo-crit",
+                  );
+                }}
+              >
+                演大成功
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  enqueueGalleryRoll(
+                    { actor: "柳残阳", reason: "强行压制剑伤", formula: "1d20+1", dice: [1], value: 2, target: 12, comparator: ">=", success: false },
+                    "wb-roll-demo-fumble",
+                  );
+                }}
+              >
+                演大失败
+              </Button>
+            </div>
+            <div id="wb-roll-demo-crit">
+              <RollCard
+                roll={{ actor: "苏晚晴", reason: "闻茶辨毒", formula: "1d20+3", dice: [20], value: 23, target: 15, comparator: ">=", success: true }}
+                staging={demoRollStage.active?.targetElementId === "wb-roll-demo-crit"}
+                landed={demoRollStage.landedId !== null && demoRollStage.landedId === latestEntryIdFor("wb-roll-demo-crit")}
+              />
+            </div>
+            <div id="wb-roll-demo-fumble">
+              <RollCard
+                roll={{ actor: "柳残阳", reason: "强行压制剑伤", formula: "1d20+1", dice: [1], value: 2, target: 12, comparator: ">=", success: false }}
+                staging={demoRollStage.active?.targetElementId === "wb-roll-demo-fumble"}
+                landed={demoRollStage.landedId !== null && demoRollStage.landedId === latestEntryIdFor("wb-roll-demo-fumble")}
+              />
+            </div>
+            <RollCard
+              roll={{ actor: "苏晚晴", reason: "暗中察觉异响（D100 双 D10）", formula: "1d100", dice: [47], value: 47, target: 65, comparator: "<=", success: true }}
+            />
+            <RollCard
+              roll={{ actor: "白小楼", reason: "七星签卜吉凶（非标面数兜底）", formula: "1d7+1", dice: [5], value: 6, target: 5, comparator: ">=", success: true }}
+            />
+            <RollCard
+              roll={{ actor: "霜夫人", reason: "松林潜行逼近后院", formula: "1d20+5", dice: [15], value: 20, target: 16, comparator: ">=", success: true, secret: true }}
+            />
+            <RollPromptCard who="白小楼" formula="1d20+4" reason="察看后院门闩" target={13} comparator=">=" mode="waiting" />
+          </MotionCard>
+        </div>
+
+        <MotionCard interactive={false} className="wb-comp-card" style={{ marginTop: "var(--space-4)" }}>
+          <h3>牌桌底部输入台与单焦点全态切换</h3>
+          <div style={{ display: "grid", gap: "var(--space-3)" }}>
+            <div className="wb-row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: "var(--space-3)" }}>
+              <Segmented<DockPreviewMode>
+                aria-label="切换底部 Dock 状态"
+                value={dockMode}
+                options={DOCK_PREVIEW_OPTIONS}
+                onChange={(next) => {
+                  setDockMode(next);
+                  setDockAway(false);
+
+                  if (next === "typing" && !dockSpeech.trim()) {
+                    setDockSpeech("先别急着动手，先听听院外动静");
+                  }
+                }}
+              />
+              <Toggle checked={dockAway} onChange={setDockAway} label="模拟上滑收起输入台" />
+            </div>
+            <div className="wb-dock-stage fs-col--main">
+              <div className="wb-dock-stage__feed fs-read__col">
+                <Speech speaker="苏晚晴" seat="var(--seat-3)">别动那壶凉茶。苦杏气藏在松烟底下，是三日断魂散的引子。</Speech>
+                <Action actor="燕十三" seat="var(--seat-4)">指节抵住剑柄，抬眼扫过西窗外未曾被踩乱的半尺积雪。</Action>
+              </div>
+              <div
+                className={`fs-dock${dockAway ? " is-away" : ""}`}
+                aria-hidden={dockAway || undefined}
+                inert={dockAway || undefined}
+              >
+                <div className="fs-dock__col">
+                  <TableDockCard
+                    ended={dockMode === "ended"}
+                    myTurn={dockMode === "myTurn" || dockMode === "typing"}
+                    rollMine={dockMode === "roll"}
+                    playbackMode={dockMode === "reading"}
+                    errorStrip={dockMode === "error" ? (
+                      <TableDockStatus
+                        tone="danger"
+                        compact
+                        message="没能接着往下写：AI 响应超时，请稍后重试"
+                        action={<Button size="sm" onClick={() => { setDockMode("reading"); }}>继续重试</Button>}
+                      />
+                    ) : undefined}
+                    playbackCard={dockMode === "reading" ? (
+                      <TablePlaybackCard
+                        title={dockPlaybackStep % 2 === 0 ? "苏晚晴" : "旁白"}
+                        stepText={`${String(dockPlaybackStep)}/5`}
+                        progress={dockPlaybackStep / 5}
+                        ready
+                        onAdvance={() => { setDockPlaybackStep((step) => (step >= 4 ? 1 : step + 1)); }}
+                      />
+                    ) : undefined}
+                    notice={dockMode === "typing" ? (
+                      <TablePlaybackNotice
+                        title="燕十三"
+                        stepText="2/4"
+                        progress={0.5}
+                        onAdvance={() => { setDockPlaybackStep((step) => (step >= 4 ? 1 : step + 1)); }}
+                      />
+                    ) : dockMode === "waiting" ? (
+                      <TableDockStatus compact message="等柳残阳开口" />
+                    ) : undefined}
+                    rollPrompt={dockMode === "roll" ? (
+                      <RollPromptCard
+                        who="你"
+                        formula="1d20+4"
+                        reason="察看后院门闩"
+                        target={13}
+                        comparator=">="
+                        mode="mine"
+                        primary
+                        onRoll={() => {
+                          setDockMode("free");
+                          enqueueGalleryRoll(PREVIEW_ROLL_PRESETS[0].sample());
+                        }}
+                        onGrabRoll={({ startX, startY }) => {
+                          demoRollStage.beginGrab({
+                            id: `gallery-dock-grab-${String(Date.now())}`,
+                            formula: PREVIEW_ROLL_PRESETS[0].value,
+                            actor: PREVIEW_ROLL_PRESETS[0].actor,
+                            reason: PREVIEW_ROLL_PRESETS[0].reason,
+                            target: PREVIEW_ROLL_PRESETS[0].target,
+                            comparator: PREVIEW_ROLL_PRESETS[0].comparator,
+                            startX,
+                            startY,
+                            onCommit: () => {
+                              setDockMode("free");
+                              enqueueGalleryRoll(PREVIEW_ROLL_PRESETS[0].sample());
+                            },
+                          });
+                        }}
+                      />
+                    ) : undefined}
+                    composer={dockMode === "free" || dockMode === "myTurn" || dockMode === "typing" || dockMode === "waiting" || dockMode === "error" ? (
+                      <PlayerComposerBox
+                        speakerName="白小楼"
+                        seatColor="var(--seat-1)"
+                        myTurn={dockMode === "myTurn" || dockMode === "typing"}
+                        primary={dockMode === "myTurn"}
+                        speech={dockSpeech}
+                        action={dockAction}
+                        onSpeechChange={setDockSpeech}
+                        onActionChange={setDockAction}
+                        onSkip={dockMode === "free" || dockMode === "error" ? () => { setDockMode("reading"); } : undefined}
+                        onSubmit={() => {
+                          setDockSpeech("");
+                          setDockAction("");
+                        }}
+                      />
+                    ) : undefined}
+                    endedStrip={(
+                      <EndedDockStrip
+                        sceneCount={2}
+                        rollCount={5}
+                        onJumpToSummary={() => undefined}
+                        actions={(
+                          <Button size="sm" onClick={() => undefined}>
+                            <Icon name="download" size={14} />
+                            <span>导出记录</span>
+                          </Button>
+                        )}
+                      />
+                    )}
+                  />
+                </div>
+              </div>
+              <FollowLatestCue
+                away={dockAway}
+                attention={dockMode === "myTurn" || dockMode === "typing" || dockMode === "roll"}
+                className="fs-latest-cue--dock"
+                onJump={() => { setDockAway(false); }}
+              />
+            </div>
+          </div>
+        </MotionCard>
+
         <MotionCard interactive={false} className="wb-comp-card" style={{ marginTop: "var(--space-4)" }}>
           <h3>富文本 / Markdown 文档编辑器（DocumentEditor）</h3>
           <DocumentEditor
@@ -1108,10 +1409,10 @@ export function ComponentsView() {
         </MotionCard>
       </section>
 
-      {/* 08b · 编辑器组件 */}
+      {/* 08b · Document editor kit */}
       <EditorKitSection />
 
-      {/* 09 · 全套图标集 */}
+      {/* 09 · Full icon catalog */}
       <section id="icons" className="wb-spec-section">
         <header className="wb-spec-head">
           <h2>全套图标集（{ALL_ICONS.length} 枚）</h2>
@@ -1168,10 +1469,10 @@ export function ComponentsView() {
         </div>
       </section>
 
-      {/* 10 · 5 套创作者模组主题色并排对比 */}
+      {/* 10 · Five global theme presets side by side */}
       <section className="wb-spec-section">
         <header className="wb-spec-head">
-          <h2>双层主题体系 · 5 套模组色板并排对比</h2>
+          <h2>双层主题体系 · 5 套全局色板并排对比</h2>
           <small>微染黑曜石表面 + 主操作色 + 氛围光与细节辅色（ThemeScope 局部生效）</small>
         </header>
         <div className="wb-preset-compare-grid">
@@ -1237,7 +1538,7 @@ export function ComponentsView() {
           </>
         }
       >
-        <p>保存固定版本后，新开的一局将使用这套内容与主题色配置，已经在进行中的旧局不会受到影响。</p>
+        <p>保存固定版本后，新开的一局将使用这套内容，已经在进行中的旧局不会受到影响。</p>
       </Dialog>
 
       <Drawer
@@ -1261,6 +1562,15 @@ export function ComponentsView() {
       </div>
       {launchPreview?.phase === "expanding" ? (
         <LaunchTransitionOverlay phase="expanding" origin={launchPreview.origin} />
+      ) : null}
+      {demoRollStage.open ? (
+        <RollStageOverlay
+          entry={demoRollStage.active}
+          grab={demoRollStage.manual?.preview}
+          onCommitGrab={demoRollStage.commitGrab}
+          onCancelGrab={demoRollStage.cancelGrab}
+          onComplete={demoRollStage.completeActive}
+        />
       ) : null}
     </>
   );

@@ -3,7 +3,7 @@ import { useFieldAria } from "./fieldContext";
 
 export interface SegmentedProps<V extends string = string> {
   value: V | "";
-  options: { value: V; label: ReactNode; disabled?: boolean; you?: boolean }[];
+  options: readonly { readonly value: V; readonly label: ReactNode; readonly disabled?: boolean; readonly you?: boolean }[];
   onChange: (value: V) => void;
   "aria-label": string;
   className?: string;

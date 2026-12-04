@@ -1,6 +1,5 @@
 import type { GameDetail, ImageView } from "@fireside/api-client";
-import { knowledgeSourceLabels } from "@fireside/domain";
-import { EmptyState, Icon, PanelSection, Tag } from "@fireside/ui";
+import { EmptyState, Icon, Tag } from "@fireside/ui";
 import { createElement, useState, type ReactNode } from "react";
 import { useGameKnowledge } from "../../entities/play";
 import { bodyImageSrcSet, mediaImageUrl } from "../../shared/api/mediaImage";
@@ -78,54 +77,45 @@ export function MarkdownText({ text, images }: { text: string; images?: Readonly
   );
 }
 
-export function KnowledgePanel({ game, seatId, seen }: { game: GameDetail; seatId?: string; seen?: ReadonlySet<string> }) {
+/** Render GM-revealed clues for a seat (excluding duplicate static self-sheet entries). */
+export function KnowledgePanel({
+  game,
+  seatId,
+  seen,
+}: {
+  game: GameDetail;
+  seatId?: string;
+  seen?: ReadonlySet<string>;
+}) {
   const book = useGameKnowledge(game, seatId);
 
   return (
     <QueryState q={book}>
       {({ entries, images }) => {
-        if (!entries.length) {
+        const revealed = entries.filter((entry) => entry.source === "revealed");
+
+        if (!revealed.length) {
           return (
             <EmptyState
               tone="quiet"
               icon="book"
-              title="还没有人递给你线索。"
-              hint="GM 透露、搜查所得、他人告知都会出现在这里。"
+              title="雾色未散，线索尚在暗处。"
             />
           );
         }
 
         return (
-          <div className="table-panel-stack">
-            {(["revealed", "self"] as const).map((source) => {
-              const group = entries.filter((entry) => entry.source === source);
-
-              if (!group.length) return null;
-              const revealed = source === "revealed";
-
-              return (
-                <PanelSection
-                  key={source}
-                  title={knowledgeSourceLabels[source]}
-                  meta={group.length}
-                  tone={revealed ? "private" : "default"}
-                  aria-label={knowledgeSourceLabels[source]}
-                >
-                  <ul className="fs-know">
-                    {group.map((entry) => (
-                      <li key={entry.id} className={revealed ? "fs-know__item is-revealed" : "fs-know__item"}>
-                        <div className="fs-know__head">
-                          <h4>{entry.title}</h4>
-                          {seen && !seen.has(entry.id) ? <Tag tone="new">新</Tag> : null}
-                        </div>
-                        <MarkdownText text={entry.text} images={images} />
-                      </li>
-                    ))}
-                  </ul>
-                </PanelSection>
-              );
-            })}
-          </div>
+          <ul className="fs-know" aria-label="GM 透露">
+            {revealed.map((entry) => (
+              <li key={entry.id} className="fs-know__item is-revealed">
+                <div className="fs-know__head">
+                  <h4>{entry.title}</h4>
+                  {seen && !seen.has(entry.id) ? <Tag tone="new">新</Tag> : null}
+                </div>
+                <MarkdownText text={entry.text} images={images} />
+              </li>
+            ))}
+          </ul>
         );
       }}
     </QueryState>

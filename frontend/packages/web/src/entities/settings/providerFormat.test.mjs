@@ -72,8 +72,9 @@ test("buildDailyUsage groups records by local date and scales bar percentages", 
   assert.equal(doctorCheckLabel("database"), "数据库");
 });
 
-test("parseReadingPrefs validates persisted reading font and size safely", () => {
+test("parseReadingPrefs validates persisted reading size safely", () => {
   assert.deepEqual(parseReadingPrefs(null), DEFAULT_READING_PREFS);
-  assert.deepEqual(parseReadingPrefs('{"storyFont":"sans","readSize":"lg"}'), { storyFont: "sans", readSize: "lg" });
-  assert.deepEqual(parseReadingPrefs('{"storyFont":"bad","readSize":"huge"}'), DEFAULT_READING_PREFS);
+  assert.deepEqual(parseReadingPrefs('{"readSize":"lg"}'), { readSize: "lg" });
+  assert.deepEqual(parseReadingPrefs('{"storyFont":"sans","readSize":"lg"}'), { readSize: "lg" });
+  assert.deepEqual(parseReadingPrefs('{"readSize":"huge"}'), DEFAULT_READING_PREFS);
 });

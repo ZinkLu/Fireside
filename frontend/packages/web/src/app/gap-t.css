@@ -1,26 +1,6 @@
-/* Keep the theme picker above the masked story scroller. */
-.fs-col--main > .fs-topbar {
-  position: relative;
-  z-index: var(--z-sticky);
-}
-
-/* 过渡期方案，美术资源到位后替换：B 静态平铺颗粒与程序化纸纹。 */
-.hearth-shell {
-  background:
-    var(--fs-grain),
-    radial-gradient(ellipse 68% 34% at 50% 0%, color-mix(in srgb, var(--fire) 9%, transparent), transparent 64%),
-    var(--bg-base);
-}
-
-/* 过渡期方案，美术资源到位后替换：工坊目录卡与首页共用主题派生封面。 */
-.studio-module-card .fs-procedural-cover.studio-module-cover {
-  background:
-    radial-gradient(ellipse 72% 120% at var(--gap-t-cover-fire-x) 0%, color-mix(in srgb, var(--gap-t-cover-fire) 24%, transparent), transparent 68%),
-    linear-gradient(var(--gap-t-cover-angle), color-mix(in srgb, var(--gap-t-cover-accent) var(--gap-t-cover-weight), var(--gap-t-cover-panel)), var(--gap-t-cover-ground) 82%);
-}
-
+/* Studio card cover scrim and frosted chips layered above @fireside/ui ProceduralCover. */
 .studio-module-card .studio-module-cover::after {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--gap-t-cover-ground) 58%, transparent), transparent 48%, color-mix(in srgb, var(--gap-t-cover-ground) 82%, transparent));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg-sunken) 58%, transparent), transparent 48%, color-mix(in srgb, var(--bg-sunken) 82%, transparent));
 }
 
 .studio-module-card .studio-cover-chips {
@@ -30,78 +10,4 @@
 .studio-module-card .studio-chip-glass {
   border-color: var(--line-strong);
   background: color-mix(in srgb, var(--bg-panel) 86%, transparent);
-}
-
-/* 过渡期方案，美术资源到位后替换：现有 GM 便签使用纸色与静态纤维纹。 */
-.table-panel-stack .gm-note-card {
-  border-color: var(--paper-line);
-  background-color: var(--paper);
-  background-image: var(--fs-paper-fibers);
-  box-shadow: var(--shadow-paper);
-  color: var(--paper-ink);
-}
-
-.table-panel-stack .gm-note-card p,
-.table-panel-stack .gm-note-card strong,
-.table-panel-stack .gm-note-card h1,
-.table-panel-stack .gm-note-card h2,
-.table-panel-stack .gm-note-card h3 {
-  color: var(--paper-ink);
-}
-
-/* 过渡期方案，美术资源到位后替换：D 笔尖书写等待态。 */
-@keyframes gap-t-quill-write {
-  0%, 100% { transform: translate(0, 0) rotate(-8deg); }
-  45% { transform: translate(3px, 1px) rotate(2deg); }
-  70% { transform: translate(6px, 0) rotate(-4deg); }
-}
-
-@keyframes gap-t-writing-line {
-  0% { transform: scaleX(0); opacity: 0.2; }
-  70%, 100% { transform: scaleX(1); opacity: 0.72; }
-}
-
-.gap-t-thinking {
-  color: var(--text-3);
-}
-
-.gap-t-thinking__pen {
-  position: relative;
-  display: inline-grid;
-  width: 28px;
-  height: 24px;
-  flex: none;
-  align-content: center;
-  color: var(--accent-ink);
-}
-
-.gap-t-thinking__quill {
-  position: relative;
-  z-index: 1;
-  transform-origin: 80% 80%;
-  animation: gap-t-quill-write 1.8s var(--ease-standard) infinite;
-}
-
-.gap-t-thinking__line {
-  position: absolute;
-  right: 0;
-  bottom: 1px;
-  left: 0;
-  height: 1px;
-  background: var(--fire);
-  transform-origin: left;
-  animation: gap-t-writing-line 1.8s var(--ease-standard) infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .gap-t-thinking__quill,
-  .gap-t-thinking__line,
-  .gap-t-thinking .fs-thinking__dots i {
-    animation: none !important;
-  }
-
-  .gap-t-thinking__line {
-    transform: scaleX(1);
-    opacity: 0.48;
-  }
 }

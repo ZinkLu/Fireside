@@ -1,6 +1,6 @@
 .fs-floating-panel {
   position: fixed;
-  z-index: 35;
+  z-index: var(--z-floating);
   display: flex;
   flex-direction: column;
   width: min(560px, calc(100vw - 24px));

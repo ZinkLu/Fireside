@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { API, openGame, openPanel, sampleVersion, watchErrors } from "./helpers";
+import { API, collectRollStage, openGame, openPanel, sampleVersion, watchErrors } from "./helpers";
 
 interface WorldSummary {
   id: string;
@@ -62,21 +62,18 @@ test("Settings onboarding, provider cards, usage KPIs, switch contrast, and live
   await expect(page.getByText("本地模型 · 无费用")).toBeVisible();
   await expect(page.getByRole("img", { name: "按天调用次数趋势" })).toBeVisible();
 
-  // Personal preferences: live preview card + horizontal profile card + reading font & size root overrides.
+  // Personal preferences: live preview card + horizontal profile card + reading size root override.
   await nav.getByRole("button", { name: /^个人偏好/ }).click();
   const preview = page.getByRole("article", { name: "实时排版预览" });
   await expect(preview).toBeVisible();
   await expect(preview.getByRole("button", { name: "继续这一局" })).toBeVisible();
 
-  await page.getByRole("radiogroup", { name: "叙事字体风格" }).getByRole("radio", { name: "现代无衬线" }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-story-font", "sans");
   await page.getByRole("radiogroup", { name: "阅读字号" }).getByRole("radio", { name: "宽松" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-read-size", "lg");
   const largeSize = await preview.locator(".pref-preview-card__story").evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   expect(largeSize).toBeGreaterThanOrEqual(18);
 
   // Restore defaults.
-  await page.getByRole("radiogroup", { name: "叙事字体风格" }).getByRole("radio", { name: "文学衬线" }).click();
   await page.getByRole("radiogroup", { name: "阅读字号" }).getByRole("radio", { name: "标准" }).click();
 
   expect(errors).toEqual([]);
@@ -142,14 +139,14 @@ test("Table narrative empty states and end-of-game recap summarize events and ex
   const url = await openGame(page, versionId, { GM: "me" });
   const gameId = new URL(url).pathname.split("/").at(-1)!;
 
-  // Empty states in notebook, OOC discussion, and GM plan.
+  // Empty states in OOC discussion and dark direct-write notebook.
   await openPanel(page, "场外讨论");
-  await expect(page.getByRole("heading", { name: "剧情外的话在这里聊，暂停时也能发送。" })).toBeVisible();
-  await expect(page.getByPlaceholder("桌边闲聊，角色听不见")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "桌边安静着。" })).toBeVisible();
+  await expect(page.getByPlaceholder("说点场外话…")).toBeVisible();
 
+  await openPanel(page, "主持记录");
+  await expect(page.getByRole("textbox", { name: "笔记正文" })).toBeVisible();
   await openPanel(page, "GM");
-  await expect(page.getByText("桌上的记事还空着。")).toBeVisible();
-  await expect(page.getByRole("button", { name: "提笔" })).toBeVisible();
 
   // Seed a roll and NPC line via existing APIs, wait for delivery, then end the game to verify recap.
   const rollRes = await request.post(`${API}/games/${gameId}/gm-rolls`, {
@@ -157,6 +154,7 @@ test("Table narrative empty states and end-of-game recap summarize events and ex
   });
 
   expect(rollRes.ok()).toBe(true);
+  await collectRollStage(page);
 
   const npcRes = await request.post(`${API}/games/${gameId}/npc-lines`, {
     data: { name: "店小二", speech: "这一刀，留给明夜的雪。", action: "", client_key: "e2e-npc-1" },

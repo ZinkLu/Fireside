@@ -9,6 +9,7 @@ import {
   Banner,
   Button,
   DieCanvas,
+  Disclosure,
   Icon,
   MotionCard,
   MotionReveal,
@@ -94,11 +95,11 @@ const COLOR_SECTIONS: readonly { readonly title: string; readonly match: (name: 
   },
   {
     title: "状态与私密层（Semantic & Private）",
-    match: (n) => n.startsWith("success") || n.startsWith("danger") || n.startsWith("warning") || n.startsWith("private"),
+    match: (n) => n.startsWith("success") || n.startsWith("danger") || n.startsWith("warning") || n.startsWith("crit-") || n.startsWith("private"),
   },
   {
-    title: "座位色、牌桌幕布与实体纸面（Seats, Stage & Paper）",
-    match: (n) => n.startsWith("seat-") || n === "on-seat" || n.startsWith("stage-") || n.startsWith("paper"),
+    title: "座位色、牌桌幕布与纸面审阅（Seats, Stage & Paper Review）",
+    match: (n) => n.startsWith("seat-") || n === "on-seat" || n.startsWith("stage-") || n.startsWith("paper") || n.startsWith("review-"),
   },
 ];
 
@@ -116,8 +117,10 @@ const PRESET_BAR_TOKENS = ["bg-base", "bg-panel", "bg-raised", "bg-overlay", "ac
 const CONTRAST_BACKGROUNDS = new Map(Object.entries({
   text: "bg-raised", "text-2": "bg-raised", "text-3": "bg-raised", "accent-ink": "bg-raised", brass: "bg-raised",
   "on-accent": "accent", "on-inverse": "bg-inverse", "line-control": "bg-raised",
-  success: "success-soft", warning: "warning-soft", danger: "danger-soft", private: "private-soft",
-  "paper-ink": "paper", "paper-dim": "paper",
+  success: "success-soft", warning: "warning-soft", danger: "danger-soft",
+  "crit-success": "crit-success-soft", "crit-fail": "crit-fail-soft", private: "private-soft",
+  "paper-ink": "paper", "paper-dim": "paper", "paper-muted": "paper",
+  "review-vermilion": "paper", "review-conflict-green": "paper", "review-edit": "paper",
 } satisfies Record<string, string>));
 
 // Role labels for the spacing and corner tokens shown in the scales below.
@@ -246,8 +249,8 @@ export function TokensView({
 
             return (
               <ThemeScope key={preset.id} theme={preset}>
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
                   className="wb-preset-card"
                   aria-pressed={active}
                   onClick={() => {
@@ -268,7 +271,7 @@ export function TokensView({
                       <i key={tok} style={{ background: `var(--${tok})` }} />
                     ))}
                   </span>
-                </button>
+                </Button>
               </ThemeScope>
             );
           })}
@@ -300,8 +303,7 @@ export function TokensView({
           <p className="wb-scale-note">嵌套托盘的外圆角等于内卡圆角加内边距。</p>
         </section>
       </div>
-      <details className="wb-palette-details">
-        <summary>完整色表（{COLOR_TOKENS.length}）</summary>
+      <Disclosure className="wb-palette-details" label={`完整色表（${String(COLOR_TOKENS.length)}）`}>
         {COLOR_SECTIONS.map((section) => (
           <section key={section.title} className="wb-token-group">
             <h2>{section.title}</h2>
@@ -327,7 +329,7 @@ export function TokensView({
             </div>
           </section>
         ))}
-      </details>
+      </Disclosure>
 
       {/* Typography */}
       <section className="wb-token-group">
@@ -462,8 +464,8 @@ export function TokensView({
                     </div>
                     <small>{curve.usage}</small>
                   </div>
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost"
                     className="wb-motion-track"
                     onClick={replayMotion}
                     aria-label={`重播 --${curve.name} 缓动曲线对比`}
@@ -487,7 +489,7 @@ export function TokensView({
                         <span className="wb-motion-puck" />
                       </span>
                     </span>
-                  </button>
+                  </Button>
                 </div>
               ))}
             </div>
@@ -515,7 +517,7 @@ export function TokensView({
               <DieCanvas sides={dieSides} value={dieValue} rolling replayKey={dieRun} size={164} inspectable />
             </div>
             <div className="wb-row" style={{ justifyContent: "center" }}>
-              {([6, 10, 20] as const).map((sides) => (
+              {([4, 6, 8, 10, 12, 20] as const).map((sides) => (
                 <Button
                   key={sides}
                   size="sm"

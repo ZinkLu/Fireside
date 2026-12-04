@@ -22,7 +22,7 @@ test("every text level stays readable on every dark surface", () => {
   const color = Object.fromEntries(tokens.color.tokens.map((token) => [token.name, token.value]));
 
   for (const { id } of tokens.color.themes) {
-    for (const text of ["text", "text-2", "text-3", "accent-ink", "brass", "success", "danger", "warning", "private"]) {
+    for (const text of ["text", "text-2", "text-3", "accent-ink", "brass", "success", "danger", "warning", "crit-success", "crit-fail", "private"]) {
       for (const surface of ["bg-base", "bg-panel", "bg-raised", "bg-overlay", "bg-field"]) {
         const ratio = contrastRatio(color[text][id], color[surface][id]);
         assert.ok(ratio >= 4.5, `${id}: ${text} on ${surface} is ${ratio.toFixed(2)}`);
@@ -32,7 +32,10 @@ test("every text level stays readable on every dark surface", () => {
     assert.ok(contrastRatio(color["on-accent"][id], color.accent[id]) >= 4.5, `${id}: on-accent`);
     assert.ok(contrastRatio(color["on-inverse"][id], color["bg-inverse"][id]) >= 4.5, `${id}: on-inverse`);
     assert.ok(contrastRatio(color["paper-ink"][id], color.paper[id]) >= 7, `${id}: paper-ink on paper`);
+    assert.ok(contrastRatio(color["paper-muted"][id], color.paper[id]) >= 4.5, `${id}: paper-muted on paper`);
     assert.ok(contrastRatio(color["paper-dim"][id], color.paper[id]) >= 4.5, `${id}: paper-dim on paper`);
+    assert.ok(contrastRatio(color["review-vermilion"][id], color.paper[id]) >= 4.5, `${id}: review-vermilion on paper`);
+    assert.ok(contrastRatio(color["review-conflict-green"][id], color.paper[id]) >= 4.5, `${id}: review-conflict-green on paper`);
   }
 });
 
@@ -59,6 +62,8 @@ test("every module theme preset meets WCAG AA contrast across its tinted surface
       success: color.success,
       danger: color.danger,
       warning: color.warning,
+      "crit-success": color["crit-success"],
+      "crit-fail": color["crit-fail"],
       private: color.private,
     };
 

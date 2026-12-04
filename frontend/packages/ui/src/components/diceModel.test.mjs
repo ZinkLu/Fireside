@@ -24,12 +24,24 @@ function floats(accessor) {
 
 const dot = (a, b) => a.reduce((sum, x, i) => sum + x * b[i], 0);
 
+const MESHES = [
+  { name: "D4", sides: 4, symmetric: false },
+  { name: "D6", sides: 6, symmetric: true },
+  { name: "D8", sides: 8, symmetric: true },
+  { name: "D10", sides: 10, symmetric: true },
+  { name: "D10T", sides: 10, symmetric: true },
+  { name: "D10U", sides: 10, symmetric: true },
+  { name: "D12", sides: 12, symmetric: true },
+  { name: "D20", sides: 20, symmetric: true },
+];
+
 test("every settled result faces the camera with its numeral upright", () => {
   const towardCamera = new Vector3(0, 0, 1);
   const screenUp = new Vector3(0, 1, 0);
 
-  for (const sides of [6, 10, 20]) {
-    const die = asset.nodes.find(node => node.name === "D" + sides);
+  for (const { name } of MESHES) {
+    const die = asset.nodes.find(node => node.name === name);
+    assert.ok(die, `Missing ${name} node`);
 
     for (const [index, frame] of die.extras.faces.entries()) {
       const rotation = restingRotation(frame);
@@ -58,8 +70,8 @@ test("the portable dice model embeds all three editable texture maps", () => {
 test("each recorded face points at its upright numbered UV island", () => {
   let firstCell = 0;
 
-  for (const sides of [6, 10, 20]) {
-    const node = asset.nodes.find(node => node.name === "D" + sides);
+  for (const { name, sides, symmetric } of MESHES) {
+    const node = asset.nodes.find(entry => entry.name === name);
     const poses = node.extras.faces;
     assert.equal(poses.length, sides);
     const { attributes } = asset.meshes[node.mesh].primitives[0];
@@ -69,9 +81,9 @@ test("each recorded face points at its upright numbered UV island", () => {
     const faces = new Set();
 
     for (let i = 0; i < uv.length / 2; i++) {
-      const column = Math.floor(uv[i * 2] * 1024 / 168);
-      const row = Math.floor(uv[i * 2 + 1] * 1024 / 168);
-      const face = row * 6 + column - firstCell;
+      const column = Math.floor(uv[i * 2] * 1024 / 112);
+      const row = Math.floor(uv[i * 2 + 1] * 1024 / 112);
+      const face = row * 9 + column - firstCell;
       faces.add(face);
       const { normal, up } = poses[face];
       assert.ok(dot(normal, normals.subarray(i * 3, i * 3 + 3)) > 0.99999);
@@ -82,8 +94,10 @@ test("each recorded face points at its upright numbered UV island", () => {
 
     assert.equal(faces.size, sides);
 
-    for (let i = 0; i < sides; i++) {
-      assert.ok(dot(poses[i].normal, poses[sides-1-i].normal) < -0.99999);
+    if (symmetric) {
+      for (let i = 0; i < sides; i++) {
+        assert.ok(dot(poses[i].normal, poses[sides - 1 - i].normal) < -0.99999);
+      }
     }
 
     firstCell += sides;

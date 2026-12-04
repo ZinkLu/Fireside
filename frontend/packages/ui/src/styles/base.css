@@ -1,7 +1,20 @@
 /* Base resets, fonts, focus indicators, paper texture, and shared elements. */
 :root {
-  /* 过渡期方案，美术资源到位后替换：静态 SVG 平铺颗粒，最终不透明度不超过 2.5%。 */
+  /* Transitional procedural grain texture (<= 2.5% opacity) until bespoke surface textures land. */
   --fs-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='.025'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+/* Reading size preferences shared by document root and scoped preview frames. */
+[data-read-size="sm"] {
+  --type-read: 400 15px/28px var(--font-story);
+  --type-read-sm: 400 14px/24px var(--font-story);
+  --type-direction: 400 14.5px/28px var(--font-kai);
+  --read-line-height: 28px;
+}
+[data-read-size="lg"] {
+  --type-read: 400 18.5px/34px var(--font-story);
+  --type-read-sm: 400 17px/30px var(--font-story);
+  --type-direction: 400 17.5px/34px var(--font-kai);
+  --read-line-height: 34px;
 }
 *, *::before, *::after { box-sizing: border-box; }
 html { background: var(--bg-base); }
@@ -65,7 +78,7 @@ tbody tr { transition: background-color var(--duration-fast) var(--ease-standard
 tbody tr:hover { background: color-mix(in srgb, var(--text) 3.5%, transparent); }
 
 .sr-only, .fs-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
-.fs-icon { width: var(--size-icon-md); height: var(--size-icon-md); flex: none; display: inline-block; vertical-align: middle; }
+.fs-icon { width: var(--size-icon-md); height: var(--size-icon-md); flex: none; display: inline-block; vertical-align: middle; pointer-events: none; }
 .fs-icon:not(.fs-icon--glyph):not(.fs-icon--custom) { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .fs-icon--glyph { fill: currentColor; stroke: none; }
 .fs-icon--sm { width: var(--size-icon-sm); height: var(--size-icon-sm); }
@@ -82,9 +95,63 @@ tbody tr:hover { background: color-mix(in srgb, var(--text) 3.5%, transparent); 
 @keyframes fs-enter { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes fs-drawer-right { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes fs-drawer-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@property --fs-hearth-x {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 50%;
+}
+@property --fs-hearth-y {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 108%;
+}
+@property --fs-dock-x {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 50%;
+}
+@property --fs-dock-y {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 118%;
+}
+
 @keyframes fs-breathe { 50% { opacity: .5; } }
-/* A slow glow indicates the current user's turn. */
-@keyframes fs-flicker { 0%, 100% { opacity: 1; } 30% { opacity: .82; } 55% { opacity: .95; } 78% { opacity: .86; } }
+/* Gentle breathing and smooth elliptical hearth flow anchored beneath the bottom edge. */
+@keyframes fs-hearth-breathe {
+  0%, 100% { opacity: 0.52; }
+  50% { opacity: 1; }
+}
+@keyframes fs-hearth-orbit-main {
+  0% { --fs-hearth-x: 36%; --fs-hearth-y: 108%; }
+  8.33% { --fs-hearth-x: 37.9%; --fs-hearth-y: 103.5%; }
+  16.67% { --fs-hearth-x: 43%; --fs-hearth-y: 100.2%; }
+  25% { --fs-hearth-x: 50%; --fs-hearth-y: 99%; }
+  33.33% { --fs-hearth-x: 57%; --fs-hearth-y: 100.2%; }
+  41.67% { --fs-hearth-x: 62.1%; --fs-hearth-y: 103.5%; }
+  50% { --fs-hearth-x: 64%; --fs-hearth-y: 108%; }
+  58.33% { --fs-hearth-x: 62.1%; --fs-hearth-y: 112.5%; }
+  66.67% { --fs-hearth-x: 57%; --fs-hearth-y: 115.8%; }
+  75% { --fs-hearth-x: 50%; --fs-hearth-y: 117%; }
+  83.33% { --fs-hearth-x: 43%; --fs-hearth-y: 115.8%; }
+  91.67% { --fs-hearth-x: 37.9%; --fs-hearth-y: 112.5%; }
+  100% { --fs-hearth-x: 36%; --fs-hearth-y: 108%; }
+}
+@keyframes fs-hearth-orbit-dock {
+  0% { --fs-dock-x: 34%; --fs-dock-y: 118%; }
+  8.33% { --fs-dock-x: 36.1%; --fs-dock-y: 111%; }
+  16.67% { --fs-dock-x: 42%; --fs-dock-y: 105.9%; }
+  25% { --fs-dock-x: 50%; --fs-dock-y: 104%; }
+  33.33% { --fs-dock-x: 58%; --fs-dock-y: 105.9%; }
+  41.67% { --fs-dock-x: 63.9%; --fs-dock-y: 111%; }
+  50% { --fs-dock-x: 66%; --fs-dock-y: 118%; }
+  58.33% { --fs-dock-x: 63.9%; --fs-dock-y: 125%; }
+  66.67% { --fs-dock-x: 58%; --fs-dock-y: 130.1%; }
+  75% { --fs-dock-x: 50%; --fs-dock-y: 132%; }
+  83.33% { --fs-dock-x: 42%; --fs-dock-y: 130.1%; }
+  91.67% { --fs-dock-x: 36.1%; --fs-dock-y: 125%; }
+  100% { --fs-dock-x: 34%; --fs-dock-y: 118%; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; scroll-behavior: auto !important; }
 }

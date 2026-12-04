@@ -1,16 +1,136 @@
-.fs-latest-cue {
-  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
-  min-height: 36px; padding: 0 var(--space-4); border: 1px solid color-mix(in srgb, var(--brass) 55%, var(--line));
-  border-radius: var(--radius-full); background: color-mix(in srgb, var(--bg-overlay) 94%, transparent);
-  color: var(--brass); box-shadow: var(--shadow-pop); backdrop-filter: blur(12px);
-  font: 600 13px/20px var(--font-sans); white-space: nowrap; cursor: pointer;
+@keyframes fs-latest-cue-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--cue-tx, 0px)) translateY(14px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(var(--cue-tx, 0px)) translateY(0) scale(1);
+  }
 }
-.fs-latest-cue:hover { border-color: var(--brass); background: var(--bg-overlay); color: var(--text); }
-.fs-latest-cue .fs-icon { width: 14px; height: 14px; transform: rotate(90deg); }
-.fs-latest-cue--dock { position: absolute; left: 50%; bottom: calc(100% - 4px); z-index: 5; transform: translateX(-50%); }
-.fs-latest-cue--dock:active { transform: translateX(-50%); }
-.authoring-latest-row > .fs-latest-cue { position: absolute; right: 24px; bottom: 12px; z-index: 1; }
+
+@keyframes fs-latest-cue-out {
+  from {
+    opacity: 1;
+    transform: translateX(var(--cue-tx, 0px)) translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(var(--cue-tx, 0px)) translateY(10px) scale(0.92);
+  }
+}
+
+.fs-latest-cue {
+  --cue-tx: 0px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--brass) 45%, var(--line-strong));
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--bg-overlay) 92%, transparent);
+  color: var(--brass);
+  box-shadow: var(--shadow-pop);
+  backdrop-filter: blur(14px);
+  font: 600 12.5px/18px var(--font-sans);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  cursor: pointer;
+  transform: translateX(var(--cue-tx));
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.fs-latest-cue.is-entering {
+  animation: fs-latest-cue-in var(--motion-settle) var(--ease-spring) 50ms both;
+}
+
+.fs-latest-cue.is-leaving {
+  pointer-events: none;
+  animation: fs-latest-cue-out 180ms var(--ease-exit) both;
+}
+
+.fs-latest-cue:hover {
+  border-color: var(--brass);
+  background: var(--bg-overlay);
+  color: var(--text);
+}
+
+.fs-latest-cue .fs-icon {
+  width: 13px;
+  height: 13px;
+  transform: rotate(90deg);
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.fs-latest-cue:hover .fs-icon {
+  transform: rotate(90deg) translateX(2px);
+}
+
+.fs-latest-cue--attention {
+  border-color: var(--accent-line);
+  background: color-mix(in srgb, var(--accent-soft) 68%, var(--bg-overlay));
+  color: var(--accent-ink);
+  box-shadow:
+    var(--shadow-pop),
+    0 0 24px -6px color-mix(in srgb, var(--fire) 56%, transparent);
+}
+
+.fs-latest-cue--attention:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 84%, var(--bg-overlay));
+  color: var(--text);
+}
+
+.fs-latest-cue__dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent-ink);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--fire) 80%, transparent);
+}
+
+.fs-latest-cue--dock {
+  --cue-tx: -50%;
+  position: absolute;
+  left: calc(50% + (var(--script-cue-w, 0px) + var(--script-cue-gap, 0px)) / 2 - var(--script-scrollbar-w, 0px) / 2);
+  bottom: var(--space-5);
+  z-index: 6;
+}
+
+.fs-latest-cue--dock:active {
+  transform: translateX(var(--cue-tx)) scale(0.97);
+}
+
+.authoring-latest-row > .fs-latest-cue {
+  position: absolute;
+  right: 24px;
+  bottom: 12px;
+  z-index: 1;
+}
+
 @media (max-width: 760px) {
-  .fs-latest-cue { min-height: 40px; }
-  .authoring-latest-row > .fs-latest-cue { right: 16px; }
+  .fs-latest-cue {
+    min-height: 38px;
+    padding: 0 var(--space-4);
+  }
+  .fs-latest-cue--dock {
+    bottom: var(--space-3);
+  }
+  .authoring-latest-row > .fs-latest-cue {
+    right: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-latest-cue.is-entering,
+  .fs-latest-cue.is-leaving {
+    animation: none;
+  }
 }

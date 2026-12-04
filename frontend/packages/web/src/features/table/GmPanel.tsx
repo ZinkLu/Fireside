@@ -1,5 +1,5 @@
 import type { GameDetail, GamePace, SeatDetail } from "@fireside/api-client";
-import { paceLabels, seatRoleLabels, type JsonValue } from "@fireside/domain";
+import { paceLabels, type JsonValue } from "@fireside/domain";
 import {
   ActionRow,
   Banner,
@@ -174,14 +174,14 @@ function GmSeatRow({ game, seat, onOpen }: { game: GameDetail; seat: SeatDetail;
       dimmed={away}
       avatar={<SeatAvatar seat={{ name: seat.name, entity_id: seat.entity_id, role: seat.role }} images={game.images} color={color} away={away} />}
       name={seat.name}
-      subtitle={`${seatRoleLabels[seat.role]} · ${away ? "不在场" : "在场"}`}
+      subtitle={away ? "不在场" : undefined}
       control={
         <>
           {live ? <Button size="sm" loading={call.isPending} onClick={() => { call.mutate(undefined); }}>点名</Button> : null}
           <Menu
             label={`${seat.name}的操作`}
             items={[
-              { key: "view", label: "查看人物文档和我所知", onSelect: () => { onOpen({ kind: "view", seat }); } },
+              { key: "view", label: "查看人物文档和线索", onSelect: () => { onOpen({ kind: "view", seat }); } },
               ...(live ? [
                 { key: "roll", label: "请掷骰", onSelect: () => { onOpen({ kind: "roll", seat }); } },
                 { key: "reveal", label: "透露信息", onSelect: () => { onOpen({ kind: "reveal", seat }); } },
@@ -288,7 +288,7 @@ function SceneForm({ game }: { game: GameDetail }) {
         </Field>
       ) : null}
       <ActionRow align="end">
-        <Button size="sm" variant="primary" loading={save.isPending} onClick={() => { save.mutate(undefined); }}>更新场景</Button>
+        <Button size="sm" loading={save.isPending} onClick={() => { save.mutate(undefined); }}>更新场景</Button>
       </ActionRow>
       {save.error ? <Banner tone="danger">{errorText(save.error)}</Banner> : null}
     </div>
@@ -321,7 +321,7 @@ export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly Sea
 
   // SAFETY: Object.keys enumerates exactly the keys of the exhaustive `paceLabels: Readonly<Record<GamePace, string>>` contract from @fireside/domain.
   return (
-    <div className="table-panel-stack">
+    <div className="fs-panel-stack">
       {game.status === "active" && game.my_seat_id === null && gm ? (
         <Button variant="primary" loading={takeover.isPending} onClick={() => { takeover.mutate(); }}>接管 GM 座位</Button>
       ) : null}
@@ -343,7 +343,7 @@ export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly Sea
 
       {live ? (
         <PanelSection title="场景与在场人物">
-          <Collapsible summary={`切换场景 · ${game.scene_title}`}>
+          <Collapsible summary={game.scene_title ? `切换场景 · ${game.scene_title}` : "切换场景"}>
             <SceneForm key={`${game.scene_title}:${game.scene_time}:${game.scene_place ?? ""}:${game.scene_image ?? ""}`} game={game} />
           </Collapsible>
         </PanelSection>
@@ -361,13 +361,12 @@ export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly Sea
       >
         {plan === null ? (
           game.gm?.plan.trim() ? (
-            <div className="gm-note-card"><MarkdownText text={game.gm.plan} /></div>
+            <div className="fs-note-card"><MarkdownText text={game.gm.plan} /></div>
           ) : (
             <EmptyState
               tone="quiet"
               icon="quill"
               title="本局脉络尚未落笔。"
-              hint="记下暗线、节拍与伏笔，只有 GM 看得见。"
               action={live ? <Button size="sm" onClick={() => { setPlan(game.gm?.plan ?? ""); }}>写下计划</Button> : undefined}
             />
           )
@@ -381,8 +380,6 @@ export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly Sea
           </>
         )}
       </PanelSection>
-
-      <NotePanel game={game} seat={seats.find((seat) => seat.role === "gm")} />
 
       <PanelSection
         title="本局状态"
@@ -407,9 +404,9 @@ export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly Sea
       {dialog?.kind === "state" ? <StateDialog game={game} seat={dialog.seat} onClose={close} /> : null}
       {dialog?.kind === "view" ? (
         <Dialog open onClose={close} title={dialog.seat.name}>
-          <div className="table-panel-stack">
-            <SeatCardView gameId={game.id} seat={dialog.seat} seatColor={seatColorOf(game.seats, dialog.seat.seat_id)} image={tableImageOf(game.images, dialog.seat.entity_id)} />
-            <PanelSection title="我所知">
+          <div className="fs-panel-stack">
+            <SeatCardView seat={dialog.seat} seatColor={seatColorOf(game.seats, dialog.seat.seat_id)} image={tableImageOf(game.images, dialog.seat.entity_id)} />
+            <PanelSection title="GM 透露">
               <KnowledgePanel game={game} seatId={dialog.seat.seat_id} />
             </PanelSection>
             <NotePanel game={game} seat={dialog.seat} />

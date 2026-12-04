@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { API, closePanel, openGame, openPanel, sampleVersion } from "./helpers";
+import { API, closePanel, collectRollStage, openGame, openPanel, sampleVersion } from "./helpers";
 
 const viewports = [
   { width: 1440, height: 900 },
@@ -11,8 +11,11 @@ for (const viewport of viewports) {
   test(`Table materials and compact rolls fit ${viewport.width}px with reduced motion`, async ({ page, request }, testInfo) => {
     await page.setViewportSize(viewport);
     const versionId = await sampleVersion(request);
+    const eventsLoaded = page.waitForResponse((res) => res.url().includes("/events") && res.status() === 200);
     const url = await openGame(page, versionId, { GM: "me" });
     const gameId = url.split("/").at(-1)!;
+    await eventsLoaded;
+    await expect(page.getByRole("textbox", { name: "GM 说" })).toBeVisible();
 
     const roll = async (index: number) => {
       const response = await request.post(`${API}/games/${gameId}/gm-rolls`, { data: {
@@ -23,6 +26,7 @@ for (const viewport of viewports) {
     };
 
     await roll(1);
+    await collectRollStage(page);
     const cards = page.locator(".fs-roll--card");
     await expect(cards.filter({ hasText: "三宽度检定 1" })).toBeVisible();
 

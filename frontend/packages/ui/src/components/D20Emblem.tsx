@@ -1,4 +1,5 @@
-import type { CSSProperties, Ref } from "react";
+import type { CSSProperties, PointerEvent, ReactNode, Ref } from "react";
+import { Icon } from "./Icon";
 
 interface D20SizeStyle extends CSSProperties {
   "--d20-size": string;
@@ -90,5 +91,78 @@ export function D20Emblem({
         </svg>
       </span>
     </span>
+  );
+}
+
+export interface D20ActionButtonProps {
+  /** Primary accent fill (ceremonial CTA) vs secondary obsidian surface. */
+  variant?: "primary" | "secondary";
+  /** Compact height for inline cards (md) vs full ceremonial launch bar (lg). */
+  size?: "md" | "lg";
+  /** Continuously breathe the framed D20 emblem without requiring hover. */
+  breathing?: boolean;
+  /** Play the 3D busy spin and disable pointer activation while in flight. */
+  loading?: boolean;
+  disabled?: boolean;
+  /** Render the trailing directional arrow (used on ceremonial launch actions). */
+  showArrow?: boolean;
+  /** Optional ref to measure the framed D20 emblem geometry. */
+  crestRef?: Ref<HTMLSpanElement>;
+  title?: string;
+  className?: string;
+  onPointerDown?: (event: PointerEvent<HTMLButtonElement>) => void;
+  onClick?: () => void;
+  children: ReactNode;
+}
+
+/** Ceremonial action button pairing a recessed framed D20 emblem with a primary/secondary label. */
+export function D20ActionButton({
+  variant = "primary",
+  size = "lg",
+  breathing = false,
+  loading = false,
+  disabled = false,
+  showArrow = false,
+  crestRef,
+  title,
+  className,
+  onPointerDown,
+  onClick,
+  children,
+}: D20ActionButtonProps) {
+  const classes = [
+    "fs-d20-btn",
+    `fs-d20-btn--${variant}`,
+    `fs-d20-btn--${size}`,
+    "fs-d20-trigger",
+    className,
+  ].filter(Boolean).join(" ");
+
+  return (
+    <button
+      type="button"
+      className={classes}
+      title={title}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      onPointerDown={onPointerDown}
+      onClick={onClick}
+    >
+      <span className="fs-d20-btn__content">
+        <D20Emblem
+          ref={crestRef}
+          framed
+          breathing={breathing && !loading && !disabled}
+          busy={loading}
+          disabled={disabled && !loading}
+        />
+        <span className="fs-d20-btn__text">{children}</span>
+        {showArrow ? (
+          <span className="fs-d20-btn__arrow" aria-hidden="true">
+            <Icon name="arrow" size={15} />
+          </span>
+        ) : null}
+      </span>
+    </button>
   );
 }

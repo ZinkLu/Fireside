@@ -1,21 +1,101 @@
 import type { GameDetail } from "@fireside/api-client";
 import type { IconName } from "../../shared/ui/Icon";
 
-export type PanelKey = "gm" | "card" | "knowledge" | "whispers" | "book" | "seats" | "note" | "ooc";
+/** Left wing hosts read-only reference panels; right wing hosts interactive / writable tools. */
+export type LeftPanelKey = "scene" | "card" | "book" | "archive" | "recap";
 
-/** Reference, transcript and scene pages available in a sidebar or drawer. */
-export type AsideKey = PanelKey | "scene";
+export type RightPanelKey = "gm" | "messages" | "note" | "ooc";
 
-export const PANEL_LABELS: Readonly<Record<PanelKey, string>> = { note: "自由笔记本", ooc: "场外讨论", gm: "GM", card: "人物文档", knowledge: "我所知", whispers: "私信", book: "模组", seats: "座位" };
-export const PANEL_ICONS: Readonly<Record<PanelKey, IconName>> = { note: "quill", ooc: "users", gm: "flame", card: "user", knowledge: "book", whispers: "mail", book: "module", seats: "users" };
+export type PanelKey = LeftPanelKey | RightPanelKey;
 
-export function panelsFor(game: GameDetail, isGuest: boolean): PanelKey[] {
-  if (game.gm) return isGuest ? ["gm", "whispers", "book", "note", "ooc"] : ["gm", "whispers", "book", "note", "ooc", "seats"];
+export type TableRoleMode = "player" | "gm" | "spectator";
 
-  return isGuest ? ["card", "knowledge", "note", "whispers", "ooc"] : ["card", "knowledge", "note", "whispers", "ooc", "seats"];
+export function roleModeOf(game: GameDetail): TableRoleMode {
+  if (game.me?.role === "gm") return "gm";
+
+  if (game.my_seat_id !== null) return "player";
+
+  return "spectator";
 }
 
-const ASIDE_EXTRA: Readonly<Record<"scene", { label: string; icon: IconName }>> = { scene: { label: "场景", icon: "bookmark" } };
-export const isPanelKey = (key: AsideKey | null): key is PanelKey => key !== null && key !== "scene";
-export const asideLabel = (key: AsideKey) => isPanelKey(key) ? PANEL_LABELS[key] : ASIDE_EXTRA[key].label;
-export const asideIcon = (key: AsideKey): IconName => isPanelKey(key) ? PANEL_ICONS[key] : ASIDE_EXTRA[key].icon;
+export const PANEL_ICONS: Readonly<Record<PanelKey, IconName>> = {
+  scene: "bookmark",
+  recap: "bookmark",
+  card: "user",
+  book: "module",
+  archive: "archive",
+  gm: "flame",
+  messages: "mail",
+  note: "quill",
+  ooc: "users",
+};
+
+export function panelLabel(key: PanelKey, mode: TableRoleMode): string {
+  switch (key) {
+    case "scene":
+      return "场记";
+    case "recap":
+      return "本局索引";
+    case "card":
+      return "人物";
+    case "book":
+      return "模组";
+    case "archive":
+      return "本局档案";
+    case "gm":
+      return "GM";
+    case "messages":
+      return "消息";
+    case "note":
+      return mode === "gm" ? "主持记录" : "自由笔记本";
+    case "ooc":
+      return "场外讨论";
+  }
+}
+
+/** Read-only reference panels anchored in the left wing. */
+export function leftPanelsFor(game: GameDetail): LeftPanelKey[] {
+  const mode = roleModeOf(game);
+
+  if (game.status === "ended") {
+    if (mode === "player") return ["recap", "card"];
+
+    return ["recap", "book", "archive"];
+  }
+
+  if (mode === "player") return ["scene", "card"];
+
+  if (mode === "gm") return ["scene", "book"];
+
+  return ["scene", "book", "archive"];
+}
+
+/** Interactive / writable panels anchored in the right wing. */
+export function rightPanelsFor(game: GameDetail): RightPanelKey[] {
+  const mode = roleModeOf(game);
+
+  if (game.status === "ended") {
+    if (mode === "spectator") return ["ooc"];
+
+    return ["messages", "note"];
+  }
+
+  if (mode === "player") return ["messages", "note"];
+
+  if (mode === "gm") return ["gm", "messages", "note"];
+
+  return ["ooc"];
+}
+
+/** Spectators and ended games have little or no write surface, so the right wing opens collapsed. */
+export function shouldDefaultCollapseRight(game: GameDetail): boolean {
+  return game.status === "ended" || roleModeOf(game) === "spectator";
+}
+
+export function isLeftPanelKey(key: PanelKey | null): key is LeftPanelKey {
+  return key === "scene" || key === "card" || key === "book" || key === "archive" || key === "recap";
+}
+
+export function isRightPanelKey(key: PanelKey | null): key is RightPanelKey {
+  return key === "gm" || key === "messages" || key === "note" || key === "ooc";
+}

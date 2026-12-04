@@ -1,16 +1,36 @@
 import {
-  Color, DirectionalLight, Euler, HemisphereLight, Matrix4,
+  Box3, Color, DirectionalLight, Euler, HemisphereLight, Matrix4,
   Mesh, MeshStandardMaterial, PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderer,
+  type Object3D,
 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import type { DieSides } from "./DieCanvas";
+import type { DieModelKey, DieSides } from "./DieCanvas";
 
-const modelUrl = new URL("../assets/dice/fireside-dice.glb", import.meta.url).href;
+export const DICE_MODEL_URL = new URL("../assets/dice/fireside-dice.glb", import.meta.url).href;
 
-interface FaceFrame {
+export const ALL_DIE_MODEL_KEYS: readonly DieModelKey[] = ["D4", "D6", "D8", "D10", "D10T", "D10U", "D12", "D20"];
+
+const MODEL_KEY_BY_SIDES: Record<DieSides, DieModelKey> = {
+  4: "D4",
+  6: "D6",
+  8: "D8",
+  10: "D10",
+  12: "D12",
+  20: "D20",
+};
+
+export interface FaceFrame {
   normal: [number, number, number];
   up: [number, number, number];
 }
+
+export interface DiceAssetTemplate {
+  readonly mesh: Object3D;
+  readonly poses: readonly Quaternion[];
+  readonly diameter: number;
+}
+
+export type DiceAssetMap = ReadonlyMap<DieModelKey, DiceAssetTemplate>;
 
 export function restingRotation(frame: FaceFrame) {
   const normal = new Vector3(...frame.normal);
@@ -21,8 +41,44 @@ export function restingRotation(frame: FaceFrame) {
   return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(right, up, normal)).normalize().invert();
 }
 
+let cachedAssets: Promise<DiceAssetMap> | undefined;
+
+/** Load and parse fireside-dice.glb once per tab, shared by both inline DieCanvas and the full-screen tray. */
+export function loadDiceAssets(): Promise<DiceAssetMap> {
+  cachedAssets ??= new GLTFLoader().loadAsync(DICE_MODEL_URL).then(({ scene: asset }) => {
+    const entries = ALL_DIE_MODEL_KEYS.map((key) => {
+      const mesh = asset.getObjectByName(key);
+
+      if (!mesh) throw new Error(`Missing ${key} in dice model`);
+      mesh.position.set(0, 0, 0);
+      mesh.rotation.set(0, 0, 0);
+      mesh.scale.set(1, 1, 1);
+      mesh.updateMatrixWorld(true);
+
+      const box = new Box3().setFromObject(mesh);
+      const size = new Vector3();
+      box.getSize(size);
+      const diameter = Math.max(size.x, size.y, size.z, 1);
+
+      // SAFETY: The bundled fireside-dice.glb stores each die's face bases in glTF node extras, which three.js surfaces as userData.faces; diceModel.test.mjs asserts one { normal, up } frame per face for all D4/D6/D8/D10/D10T/D10U/D12/D20 meshes.
+      const faces = mesh.userData.faces as FaceFrame[];
+
+      return [key, { mesh, poses: faces.map(restingRotation), diameter }] as const;
+    });
+
+    return new Map<DieModelKey, DiceAssetTemplate>(entries);
+  }).catch((cause: unknown) => {
+    cachedAssets = undefined;
+    throw cause;
+  });
+
+  return cachedAssets;
+}
+
 export interface DieView {
   sides: DieSides;
+  modelKey?: DieModelKey;
+  /** 1-based face value for standard dice, or 0..9 digit for D10T / D10U. */
   value: number;
   pitch: number;
   yaw: number;
@@ -31,6 +87,8 @@ export interface DieView {
   accent: string;
 }
 
+let studio: ReturnType<typeof createStudio> | undefined;
+
 async function createStudio() {
   const surface = document.createElement("canvas");
   const context = surface.getContext("webgl2", { alpha: true, antialias: true, powerPreference: "low-power" });
@@ -38,12 +96,16 @@ async function createStudio() {
   if (!context) return undefined;
   const renderer = new WebGLRenderer({ canvas: surface, context });
 
+  surface.addEventListener("webglcontextlost", () => {
+    studio = undefined;
+  }, { once: true });
+
   try {
-    const { scene: asset } = await new GLTFLoader().loadAsync(modelUrl);
+    const assets = await loadDiceAssets();
     const scene = new Scene();
     const camera = new PerspectiveCamera(36, 1, 0.1, 10);
     camera.position.z = 3.4;
-    scene.add(asset, new HemisphereLight(0xfff3e5, 0x595765, 1.55));
+    scene.add(new HemisphereLight(0xfff3e5, 0x595765, 1.55));
     const key = new DirectionalLight(0xfff4e5, 2.65);
     key.position.set(-3, 4, 5);
     const rim = new DirectionalLight(0xffe2bf, 2.35);
@@ -52,24 +114,34 @@ async function createStudio() {
     fill.position.set(2, -2, 3);
     scene.add(key, rim, fill);
 
-    const models = new Map(([6, 10, 20] as const).map(sides => {
-      const mesh = asset.getObjectByName(`D${String(sides)}`);
+    let enamel: MeshStandardMaterial | undefined;
+    let brass: MeshStandardMaterial | undefined;
 
-      if (!mesh) throw new Error(`Missing D${String(sides)} in dice model`);
-      mesh.position.set(0, 0, 0);
-      mesh.visible = false;
-      // SAFETY: The bundled fireside-dice.glb stores each die's face bases in glTF node extras, which three.js surfaces as userData.faces; diceModel.test.mjs asserts one { normal, up } frame per face for D6/D10/D20.
-      const faces = mesh.userData.faces as FaceFrame[];
+    const models = new Map(ALL_DIE_MODEL_KEYS.map((modelKey) => {
+      const template = assets.get(modelKey);
 
-      return [sides, { mesh, poses: faces.map(restingRotation) }] as const;
+      if (!template) throw new Error(`Missing ${modelKey} in dice model`);
+      const clone = template.mesh.clone(true);
+      clone.position.set(0, 0, 0);
+      clone.visible = false;
+
+      clone.traverse((child) => {
+        if (child instanceof Mesh && child.material instanceof MeshStandardMaterial) {
+          if (child.material.map) {
+            enamel ??= child.material.clone();
+            child.material = enamel;
+          } else {
+            brass ??= child.material.clone();
+            child.material = brass;
+          }
+        }
+      });
+
+      scene.add(clone);
+
+      return [modelKey, { mesh: clone, poses: template.poses }] as const;
     }));
 
-    let enamel: MeshStandardMaterial | undefined;
-    asset.traverse(child => {
-      if (child instanceof Mesh && child.material instanceof MeshStandardMaterial && child.material.map) {
-        enamel = child.material;
-      }
-    });
     const white = new Color(0xffffff);
     const spin = new Euler();
     renderer.setScissorTest(true);
@@ -77,10 +149,18 @@ async function createStudio() {
     // All mounted dice share the same GPU context and textures. Each destination
     // keeps its last frame, so long transcripts require no idle redraw loop.
     return (ctx: CanvasRenderingContext2D, view: DieView) => {
-      const model = models.get(view.sides);
-      const pose = model?.poses[view.value - 1];
+      if (renderer.getContext().isContextLost()) {
+        studio = undefined;
 
-      if (!model || !pose || renderer.getContext().isContextLost()) return false;
+        return false;
+      }
+
+      const modelKey: DieModelKey = view.modelKey ?? MODEL_KEY_BY_SIDES[view.sides];
+      const model = models.get(modelKey);
+      const poseIndex = modelKey === "D10T" || modelKey === "D10U" ? view.value : view.value - 1;
+      const pose = model?.poses[poseIndex];
+
+      if (!model || !pose) return false;
       const size = ctx.canvas.width;
 
       if (surface.width < size || surface.height < size) renderer.setSize(size, size, false);
@@ -103,8 +183,6 @@ async function createStudio() {
     throw error;
   }
 }
-
-let studio: ReturnType<typeof createStudio> | undefined;
 
 export function getDiceStudio() {
   studio ??= createStudio().catch((cause: unknown) => {

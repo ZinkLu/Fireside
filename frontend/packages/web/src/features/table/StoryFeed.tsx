@@ -1,52 +1,65 @@
 import type { GameDraft, GameEvent, ImageView, SeatPublic } from "@fireside/api-client";
-import { continuesAuthor, isNumber, isString, seatNameOf, speakerOf } from "@fireside/domain";
-import { Action, Collapsible, hasScriptWrapper, Narration, preventOrphanMiddleDot, Seal, Speech, StageCue, StreamingText, useReducedMotion } from "@fireside/ui";
-import { memo, useState, type CSSProperties } from "react";
+import { continuesAuthor, isJsonValue, isString, seatNameOf, speakerOf } from "@fireside/domain";
+import {
+  CalcCue,
+  DraftLine,
+  RollCard,
+  SceneCue,
+  StageCue,
+  StateChangeChip,
+  StateChangeCluster,
+  StoryFeedItem,
+  StoryProseLine,
+  type DraftField,
+} from "@fireside/ui";
+import { memo, useState, type ReactNode } from "react";
 import { bodyImageSrcSet, mediaImageUrl, tableImageOf } from "../../shared/api/mediaImage";
-import { Icon } from "../../shared/ui/Icon";
 import { SeatAvatar } from "./CastList";
-import { DiceCheck } from "./DiceCheck";
 import { seatColorOf } from "./seatColor";
+import { splitSceneText, storyEventAnchorId } from "./tableIndex";
 import { eventDocId } from "./tableVisuals";
-
-type RollOutcome = NonNullable<GameEvent["detail"]["roll"]>;
 
 interface LineProps {
   event: GameEvent;
   previous?: GameEvent;
   seats: readonly SeatPublic[];
-  images: Readonly<Record<string, ImageView>>;
-  mine: string | null;
+  /** Whether this beat is the last paragraph of its event (story attachments render after it). */
+  lastPart?: boolean;
+  /** Projected table images keyed by document ID (speaker faces, roll avatars, story attachments). */
+  images?: Readonly<Record<string, ImageView>>;
+  /** Override rendered text for a single paragraph beat of a multi-paragraph event. */
+  textOverride?: string;
+  /** Explicit DOM anchor id; pass null on continuation beats to avoid duplicate IDs. */
+  anchorId?: string | null;
+  /** Continuation beat within the same event (suppresses repeated speaker margin label). */
+  continuation?: boolean;
+  /** Stream this line progressively using STORY_PACE. */
+  reveal?: boolean;
+  /** Initial visible character count when resuming from a streamed DraftLine. */
   from?: number;
-  liveCheck?: boolean;
+  onRevealComplete?: () => void;
+  stagingRoll?: boolean;
+  landedRoll?: boolean;
+  canInspectPrivate?: boolean;
+  highlighted?: boolean;
 }
 
-interface SeatStyle extends CSSProperties {
-  "--seat": string;
+function privateStateHint(event: GameEvent, seats: readonly SeatPublic[], canInspectPrivate: boolean): string | undefined {
+  if (!canInspectPrivate || event.visibility.kind !== "seats") return undefined;
+
+  const ownerName = event.detail.state?.seat_name;
+
+  if (ownerName) return `仅 ${ownerName} 与 GM 可见`;
+
+  const names = event.visibility.seat_ids
+    .map((id) => seats.find((seat) => seat.id === id))
+    .filter((seat): seat is SeatPublic => Boolean(seat && seat.role !== "gm"))
+    .map((seat) => seat.name);
+
+  return names.length > 0 ? `仅 ${names.join("、")} 与 GM 可见` : "仅 GM 可见";
 }
 
-const seatStyle = (seat?: string): SeatStyle | undefined => seat ? { "--seat": seat } : undefined;
-
-/** Animate new content after the streamed draft and render existing history immediately. */
-function Reveal({ text, from }: { text: string; from?: number }) {
-  return from === undefined ? text : <StreamingText text={text} from={from} />;
-}
-
-function Verdict({ roll }: { roll: RollOutcome }) {
-  if (roll.success === undefined || roll.success === null) return null;
-  const critical = /d20/i.test(roll.formula) && (roll.success && roll.dice.includes(20) || !roll.success && roll.dice.includes(1));
-  const label = critical ? roll.success ? "大成功" : "大失败" : roll.success ? "成功" : "失败";
-  const char = critical ? roll.success ? "大吉" : "大凶" : roll.success ? "成" : "败";
-
-  return <Seal char={char} tone={critical ? roll.success ? "success" : "danger" : "seat"} label={label} />;
-}
-
-function Need({ roll }: { roll: RollOutcome }) {
-  if (!isNumber(roll.target)) return null;
-  const condition = roll.comparator === ">=" ? `${String(roll.target)} 或以上` : roll.comparator === "<=" ? `${String(roll.target)} 或以下` : roll.comparator === ">" ? `大于 ${String(roll.target)}` : `小于 ${String(roll.target)}`;
-
-  return <span className="fs-roll__need">掷出 {condition}即成功</span>;
-}
+const NO_IMAGES: Readonly<Record<string, ImageView>> = {};
 
 function SpeakerCue({ name, image, role, seat }: { name: string; image: ImageView | null; role: SeatPublic["role"]; seat?: string }) {
   return (
@@ -63,69 +76,6 @@ function SpeakerCue({ name, image, role, seat }: { name: string; image: ImageVie
       <span className="fs-speaker-cue__name">{name}</span>
     </span>
   );
-}
-
-function RollCard({ roll, name, seat, image, liveCheck }: { roll: RollOutcome; name: string; seat?: string; image: ImageView | null; liveCheck?: boolean }) {
-  const reduced = useReducedMotion();
-  const compact = !liveCheck || reduced;
-  const dieSize = roll.dice.length > 1 ? compact ? 24 : 42 : compact ? 50 : 84;
-  const outcome = roll.success === true ? " is-success" : roll.success === false ? " is-fail" : "";
-
-  return <article className={`fs-roll fs-roll--card ${compact ? "is-settled" : "is-live"}${outcome}${roll.secret ? " is-hidden" : ""}`} style={seatStyle(seat)}>
-    <SeatAvatar seat={{ name, role: "player" }} image={image} color={seat} size="lg" circle loading="lazy" className="fs-roll__avatar" />
-    <div className="fs-roll__dice"><DiceCheck roll={roll} moving={!!liveCheck && !reduced} size={dieSize} /></div>
-    <div className="fs-roll__main">
-      <div className="fs-roll__head"><span className="fs-roll__who">{name}</span>{roll.reason ? <span className="fs-roll__reason">{roll.reason}</span> : null}{roll.secret ? <span className="fs-verdict is-hidden">暗骰</span> : null}</div>
-      <div className="fs-roll__result"><strong className="fs-roll__value">{roll.value}</strong><span className="fs-roll__math">{roll.formula}{roll.dice.length ? ` · ${roll.dice.join(" + ")}` : ""}</span></div>
-      <Need roll={roll} />
-    </div>
-    <Verdict roll={roll} />
-  </article>;
-}
-
-function SceneCue({ event }: { event: GameEvent }) {
-  if (!event.text.trim()) return null;
-  const separator = event.text.lastIndexOf(", ");
-  const title = separator > 0 ? event.text.slice(0, separator) : event.text;
-  const meta = separator > 0 ? event.text.slice(separator + 2) : "";
-
-  return <h2 className="fs-scene-cue">{meta ? <span className="fs-scene-cue__meta">{meta}</span> : null}<span className="fs-scene-cue__title">{preventOrphanMiddleDot(title)}</span></h2>;
-}
-
-function CalcCue({ event }: { event: GameEvent }) {
-  const mechanics = event.detail.mechanics;
-
-  if (isString(mechanics?.controller_changed) || mechanics?.requested_roll) return null;
-
-  if (mechanics?.screen_roll) return <StageCue>GM 在帷幕后掷了骰。</StageCue>;
-
-  if (event.kind === "system") return null;
-
-  if (!isString(mechanics?.code)) return <StageCue>{event.text}</StageCue>;
-
-  return <Collapsible className="fs-calc-cue" summary={isString(mechanics.reason) && mechanics.reason ? mechanics.reason : "计算记录"}>
-    <pre>{mechanics.code}</pre>
-    <pre>{JSON.stringify(mechanics.result, null, 2)}</pre>
-  </Collapsible>;
-}
-
-/** Compare numeric values to determine the direction of a change. */
-function StateLine({ event }: { event: GameEvent }) {
-  const change = event.detail.state;
-
-  if (!change) return <StageCue>{event.text}</StageCue>;
-  const owner = change.seat_name ? `${change.seat_name}的` : "";
-  const prev = Number(change.previous);
-  const next = Number(change.value);
-  const numeric = isNumber(change.previous) && isNumber(change.value);
-  const direction = numeric ? next > prev ? " fs-state--up" : next < prev ? " fs-state--down" : "" : "";
-
-  return <p className={`fs-state${direction}`}>
-    <span>{owner}{change.key}</span>
-    {change.previous !== null ? <span className="fs-state__from">{isString(change.previous) ? change.previous : JSON.stringify(change.previous)}</span> : null}
-    {change.previous !== null ? <Icon name="arrow" size={14} /> : null}
-    <span className="fs-state__to">{change.value === null ? "已清除" : isString(change.value) ? change.value : JSON.stringify(change.value)}</span>
-  </p>;
 }
 
 function StoryAttachment({ image, alt }: { image: ImageView; alt: string }) {
@@ -150,46 +100,234 @@ function StoryAttachment({ image, alt }: { image: ImageView; alt: string }) {
   );
 }
 
-export const EventLine = memo(function EventLine({ event, previous, seats, images, from, liveCheck }: LineProps) {
+function renderCalcOrSystem(event: GameEvent): ReactNode {
+  const mechanics = event.detail.mechanics;
+
+  if (isString(mechanics?.controller_changed) || mechanics?.requested_roll) return null;
+
+  if (mechanics?.screen_roll) return <StageCue>GM 在帷幕后掷了骰。</StageCue>;
+
+  if (event.kind === "system") return null;
+
+  if (!isString(mechanics?.code)) return <StageCue>{event.text}</StageCue>;
+
+  return (
+    <CalcCue
+      reason={isString(mechanics.reason) ? mechanics.reason : undefined}
+      code={mechanics.code}
+      result={isJsonValue(mechanics.result) ? mechanics.result : undefined}
+      gmOnly={event.visibility.kind === "gm_only"}
+    />
+  );
+}
+
+function renderEventBody(
+  event: GameEvent,
+  previous: GameEvent | undefined,
+  seats: readonly SeatPublic[],
+  text: string,
+  continuation: boolean,
+  reveal: boolean,
+  from: number | undefined,
+  onRevealComplete: (() => void) | undefined,
+  stagingRoll: boolean | undefined,
+  landedRoll: boolean | undefined,
+  canInspectPrivate: boolean,
+  images: Readonly<Record<string, ImageView>>,
+  lastPart: boolean,
+): ReactNode {
   const seat = seatColorOf(seats, event.author_seat_id);
   const authorSeat = seats.find((item) => item.id === event.author_seat_id);
-  const docId = eventDocId(event, seats);
-  const image = tableImageOf(images, docId);
-  const storyImage = event.kind === "narration" ? tableImageOf(images, event.detail.image) : null;
+  const image = tableImageOf(images, eventDocId(event, seats));
   const role: SeatPublic["role"] = event.detail.voice ? "npc" : (authorSeat?.role ?? "player");
-  const speakerName = continuesAuthor(previous, event) ? undefined : speakerOf(seats, event);
+  const speakerName = continuation || continuesAuthor(previous, event) ? undefined : speakerOf(seats, event);
   const speaker = speakerName ? <SpeakerCue name={speakerName} image={image} role={role} seat={seat} /> : undefined;
+  const storyImage = event.kind === "narration" && lastPart ? tableImageOf(images, event.detail.image) : null;
 
   switch (event.kind) {
     case "narration":
       return storyImage ? (
         <div className="fs-narration-illustrated">
-          <Narration><Reveal text={event.text} from={from} /></Narration>
+          <StoryProseLine kind="narration" text={text} seat={seat} reveal={reveal} from={from} onComplete={onRevealComplete} />
           <StoryAttachment image={storyImage} alt={event.text} />
         </div>
       ) : (
-        <Narration><Reveal text={event.text} from={from} /></Narration>
+        <StoryProseLine kind="narration" text={text} seat={seat} reveal={reveal} from={from} onComplete={onRevealComplete} />
       );
-    case "speech": return <Speech speaker={speaker} seat={seat} quoted={hasScriptWrapper(event.text, "speech")}><Reveal text={event.text} from={from} /></Speech>;
-    case "action": return <Action actor={speaker} seat={seat} quoted={hasScriptWrapper(event.text, "action")}><Reveal text={event.text} from={from} /></Action>;
-    case "roll": return event.detail.roll ? <RollCard liveCheck={liveCheck} roll={event.detail.roll} name={event.detail.roll.actor || seatNameOf(seats, event.author_seat_id)} seat={seat} image={image} /> : <StageCue>{event.text}</StageCue>;
-    case "scene": return <SceneCue event={event} />;
-    case "state": return <StateLine event={event} />;
-    default: return <CalcCue event={event} />;
+    case "speech":
+    case "action":
+      return (
+        <StoryProseLine
+          kind={event.kind}
+          text={text}
+          speaker={speaker}
+          seat={seat}
+          reveal={reveal}
+          from={from}
+          onComplete={onRevealComplete}
+        />
+      );
+    case "roll":
+      return event.detail.roll
+        ? (
+          <RollCard
+            roll={event.detail.roll}
+            actor={event.detail.roll.actor || seatNameOf(seats, event.author_seat_id)}
+            avatar={(
+              <SeatAvatar
+                seat={{ name: event.detail.roll.actor || seatNameOf(seats, event.author_seat_id), role: "player" }}
+                image={image}
+                color={seat}
+                size="lg"
+                circle
+                loading="lazy"
+                className="fs-roll__avatar"
+              />
+            )}
+            staging={stagingRoll}
+            landed={landedRoll}
+          />
+        )
+        : <StageCue>{event.text}</StageCue>;
+    case "scene": {
+      const { title, meta } = splitSceneText(event.text);
+
+      return <SceneCue title={title} meta={meta || undefined} />;
+    }
+
+    case "state": {
+      const change = event.detail.state;
+
+      if (!change) return <StageCue>{event.text}</StageCue>;
+
+      return (
+        <StateChangeChip
+          owner={change.seat_name || undefined}
+          label={change.key}
+          previous={isJsonValue(change.previous) ? change.previous : null}
+          value={isJsonValue(change.value) ? change.value : null}
+          privateHint={privateStateHint(event, seats, canInspectPrivate)}
+        />
+      );
+    }
+
+    default:
+      return renderCalcOrSystem(event);
   }
+}
+
+export const EventLine = memo(function EventLine({
+  event,
+  previous,
+  seats,
+  textOverride,
+  anchorId,
+  continuation = false,
+  reveal = false,
+  from,
+  onRevealComplete,
+  stagingRoll,
+  landedRoll,
+  canInspectPrivate = false,
+  highlighted,
+  images = NO_IMAGES,
+  lastPart = true,
+}: LineProps) {
+  const text = textOverride ?? event.text;
+
+  const body = renderEventBody(
+    event,
+    previous,
+    seats,
+    text,
+    continuation,
+    reveal,
+    from,
+    onRevealComplete,
+    stagingRoll,
+    landedRoll,
+    canInspectPrivate,
+    images,
+    lastPart,
+  );
+
+  if (body === null || body === undefined) return null;
+
+  const resolvedAnchor = anchorId === undefined ? storyEventAnchorId(event.id) : (anchorId ?? undefined);
+
+  return (
+    <StoryFeedItem id={resolvedAnchor} continuation={continuation} highlighted={highlighted}>
+      {body}
+    </StoryFeedItem>
+  );
 });
 
-export function DraftLine({ draft, seats, images, onProgress }: { draft: GameDraft; seats: readonly SeatPublic[]; images: Readonly<Record<string, ImageView>>; onProgress?: (shown: number) => void }) {
+export const StateRunLine = memo(function StateRunLine({
+  events,
+  seats,
+  canInspectPrivate,
+  highlightedEventId,
+}: {
+  events: readonly GameEvent[];
+  seats: readonly SeatPublic[];
+  canInspectPrivate: boolean;
+  highlightedEventId: string | null;
+}) {
+  return (
+    <StateChangeCluster>
+      {events.map((event) => {
+        const change = event.detail.state;
+
+        if (!change) return null;
+
+        return (
+          <StateChangeChip
+            key={event.id}
+            id={storyEventAnchorId(event.id)}
+            owner={change.seat_name || undefined}
+            label={change.key}
+            previous={isJsonValue(change.previous) ? change.previous : null}
+            value={isJsonValue(change.value) ? change.value : null}
+            privateHint={privateStateHint(event, seats, canInspectPrivate)}
+            highlighted={highlightedEventId === event.id}
+          />
+        );
+      })}
+    </StateChangeCluster>
+  );
+});
+
+function draftFieldOf(raw: string): DraftField {
+  if (raw === "narration" || raw === "action") return raw;
+
+  return "speech";
+}
+
+export function GameDraftLine({
+  draft,
+  seats,
+  images = NO_IMAGES,
+  onProgress,
+}: {
+  draft: GameDraft;
+  seats: readonly SeatPublic[];
+  images?: Readonly<Record<string, ImageView>>;
+  onProgress?: (shown: number) => void;
+}) {
   const seatEntry = seats.find((item) => item.id === draft.seat_id);
   const name = seatNameOf(seats, draft.seat_id);
-  const seat = seatColorOf(seats, draft.seat_id);
+  const seatColor = seatColorOf(seats, draft.seat_id);
   const image = tableImageOf(images, seatEntry?.entity_id);
-  const speaker = <SpeakerCue name={name} image={image} role={seatEntry?.role ?? "player"} seat={seat} />;
-  const text = <StreamingText text={draft.text} live onProgress={onProgress} />;
+  const speaker = <SpeakerCue name={name} image={image} role={seatEntry?.role ?? "player"} seat={seatColor} />;
 
-  if (draft.field === "narration") return <Narration>{text}</Narration>;
-
-  if (draft.field === "action") return <Action actor={speaker} seat={seat} quoted={hasScriptWrapper(draft.text, "action")}>{text}</Action>;
-
-  return <Speech speaker={speaker} seat={seat} quoted={hasScriptWrapper(draft.text, "speech")}>{text}</Speech>;
+  return (
+    <DraftLine
+      field={draftFieldOf(draft.field)}
+      text={draft.text}
+      speaker={speaker}
+      seatColor={seatColor}
+      live
+      onProgress={onProgress}
+    />
+  );
 }

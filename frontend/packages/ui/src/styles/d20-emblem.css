@@ -282,6 +282,130 @@
   fill: var(--text-3);
 }
 
+/* Ceremonial D20 Action Button shared by Game Launch and Roll Prompts */
+.fs-d20-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-md);
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-spring),
+    box-shadow var(--duration-base) var(--ease-enter);
+}
+
+.fs-d20-btn--lg {
+  --d20-size: 20px;
+  --d20-socket-size: 30px;
+  min-width: 204px;
+  height: 46px;
+  padding: 0 18px 0 9px;
+  font-size: 15px;
+  line-height: 20px;
+  letter-spacing: 0.05em;
+}
+
+.fs-d20-btn--md {
+  --d20-size: 18px;
+  --d20-socket-size: 28px;
+  height: 40px;
+  padding: 0 14px 0 6px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.fs-d20-btn--primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  box-shadow: var(--shadow-ember);
+}
+
+.fs-d20-btn--primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 24px -8px color-mix(in srgb, var(--accent) 56%, transparent);
+}
+
+.fs-d20-btn--secondary {
+  background: var(--bg-raised);
+  border-color: var(--accent-line);
+  color: var(--text);
+  box-shadow: var(--shadow-card);
+}
+
+.fs-d20-btn--secondary:hover:not(:disabled) {
+  background: var(--bg-raised-hover);
+  border-color: var(--accent);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-card), 0 6px 18px -10px color-mix(in srgb, var(--accent) 44%, transparent);
+}
+
+.fs-d20-btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+  transition-duration: var(--duration-instant);
+}
+
+.fs-d20-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.fs-d20-btn:disabled:not([aria-busy="true"]) {
+  background: var(--bg-chip);
+  border-color: var(--line);
+  color: var(--text-3);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.fs-d20-btn[aria-busy="true"] {
+  cursor: progress;
+}
+
+.fs-d20-btn__content {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.fs-d20-btn--lg .fs-d20-btn__content {
+  gap: 10px;
+}
+
+.fs-d20-btn__text {
+  font-variant-numeric: tabular-nums;
+}
+
+.fs-d20-btn__arrow {
+  display: inline-flex;
+  align-items: center;
+  margin-left: -2px;
+  opacity: 0.78;
+  transition:
+    transform var(--duration-base) var(--ease-spring),
+    opacity var(--duration-fast) var(--ease-standard);
+}
+
+.fs-d20-btn:hover:not(:disabled) .fs-d20-btn__arrow {
+  opacity: 1;
+  transform: translateX(3px);
+}
+
+.fs-d20-btn[aria-busy="true"] .fs-d20-btn__arrow {
+  opacity: 0.4;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fs-d20-emblem__cube,
   .fs-d20-emblem__core,
@@ -289,7 +413,9 @@
     animation: none !important;
   }
   .fs-d20-trigger:hover:not(:disabled) .fs-d20-emblem.is-framed,
-  .fs-d20-emblem.is-hoverable.is-framed:hover {
+  .fs-d20-emblem.is-hoverable.is-framed:hover,
+  .fs-d20-btn:hover,
+  .fs-d20-btn:hover .fs-d20-btn__arrow {
     transform: none !important;
   }
 }

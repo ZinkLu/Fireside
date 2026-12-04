@@ -10,7 +10,6 @@ import {
   type CrestVariant,
   Dialog,
   Icon,
-  type IconName,
   LaunchBar,
   LineupDivider,
   LineupPip,
@@ -71,32 +70,6 @@ function seatAliases(seat: LobbySeat): string[] {
     .filter((item): item is string => typeof item === "string")
     .map((item) => item.trim())
     .filter((item) => item && item !== seat.name);
-}
-
-function roleBadgeText(entry: SeatEntry): string {
-  return entry.role === "gm" ? "讲述与裁定" : "可选角色";
-}
-
-/** Icon and one-line note explaining what a seat choice unlocks. */
-interface SeatContextNote {
-  icon: IconName;
-  text: string;
-}
-
-function seatContextNote(entry: SeatEntry, occupant: SeatOccupant): SeatContextNote {
-  if (occupant === "open") {
-    return { icon: "link", text: "开局后在「座位」创建邀请链接" };
-  }
-
-  if (entry.role === "gm") {
-    return occupant === "me"
-      ? { icon: "book", text: "开局后可查看完整模组资料并推进剧情" }
-      : { icon: "spark", text: "由 AI 主持推进剧情与裁定检定，局中随时可接管" };
-  }
-
-  return occupant === "me"
-    ? { icon: "spark", text: "开局后即可查看该角色的完整人物文档" }
-    : { icon: "spark", text: "由 AI 按人物设定自动扮演，局中随时可接管" };
 }
 
 function isInteractiveShortcutBlocked(target: EventTarget | null): boolean {
@@ -226,8 +199,6 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
       ? `${String(focusedPlayerIndex + 1)} / ${String(playerEntries.length)}`
       : undefined;
 
-  const note = seatContextNote(focused, focusedOccupant);
-
   const focusedPortrait = focused.avatar && focused.role !== "gm" ? mediaImageUrl(focused.avatar.key, "medium") : null;
 
   const mine = choices.find((choice) => choice.occupant === "me");
@@ -256,6 +227,12 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
     const occ = occupantOf(entry.entityId);
     const active = focused.key === entry.key;
 
+    const badge = occ === "me"
+      ? <Icon name="check" size={10} weight="bold" />
+      : occ === "open"
+        ? <Icon name="link" size={10} />
+        : undefined;
+
     return (
       <LineupPip
         key={entry.key}
@@ -264,7 +241,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
         seatColor={entry.seatColor}
         active={active}
         ringTone={occ === "me" ? "accent" : occ === "open" ? "dashed" : "default"}
-        badge={occ === "me" ? "你" : occ === "open" ? "空" : undefined}
+        badge={badge}
         badgeTone={occ === "open" ? "muted" : "accent"}
         onClick={() => { setFocusedKey(entry.key); }}
       >
@@ -314,7 +291,6 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
             emblemIcon={focused.role === "gm" ? "quill" : undefined}
             crestVariant={focused.crestVariant}
             seatColor={focused.seatColor}
-            roleLabel={roleBadgeText(focused)}
             counter={spotlightCounter}
             onPrev={pickEntries.length > 1 ? () => { stepFocus(-1); } : undefined}
             onNext={pickEntries.length > 1 ? () => { stepFocus(1); } : undefined}
@@ -324,8 +300,6 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
             name={focused.name}
             subtitle={focused.aliases.length > 0 ? focused.aliases.join(" · ") : undefined}
             description={focused.summary || undefined}
-            noteIcon={note.icon}
-            note={note.text}
             control={
               <Segmented
                 key={focused.key}

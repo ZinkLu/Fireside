@@ -412,6 +412,7 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  margin-left: auto;
   padding: 2px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--line-subtle);
@@ -777,83 +778,7 @@
   white-space: nowrap;
 }
 
-/* Ceremonial Game Start Button: flat solid accent matching primary controls + recessed obsidian D20 crest */
-.fs-launch-btn {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 204px;
-  height: 46px;
-  padding: 0 18px 0 9px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-md);
-  background: var(--accent);
-  color: var(--on-accent);
-  font: 700 15px/20px var(--font-display);
-  letter-spacing: 0.05em;
-  cursor: pointer;
-  box-shadow: var(--shadow-ember);
-  transition:
-    background-color var(--duration-fast) var(--ease-standard),
-    border-color var(--duration-fast) var(--ease-standard),
-    transform var(--duration-fast) var(--ease-spring),
-    box-shadow var(--duration-base) var(--ease-enter);
-}
-
-.fs-launch-btn__content {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.fs-launch-btn__arrow {
-  display: inline-flex;
-  align-items: center;
-  margin-left: -2px;
-  opacity: 0.78;
-  transition:
-    transform var(--duration-base) var(--ease-spring),
-    opacity var(--duration-fast) var(--ease-standard);
-}
-
-.fs-launch-btn:hover:not(:disabled) {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
-  transform: translateY(-1px);
-  box-shadow: 0 8px 24px -8px color-mix(in srgb, var(--accent) 56%, transparent);
-}
-
-.fs-launch-btn:hover:not(:disabled) .fs-launch-btn__arrow {
-  opacity: 1;
-  transform: translateX(3px);
-}
-
-.fs-launch-btn:active:not(:disabled) {
-  transform: translateY(0) scale(0.98);
-  transition-duration: var(--duration-instant);
-}
-
-.fs-launch-btn:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 3px;
-}
-
-.fs-launch-btn:disabled:not([aria-busy="true"]) {
-  background: var(--bg-chip);
-  border-color: var(--line);
-  color: var(--text-3);
-  box-shadow: none;
-  cursor: not-allowed;
-}
-
-.fs-launch-btn[aria-busy="true"] {
-  cursor: progress;
-}
-
-.fs-launch-btn[aria-busy="true"] .fs-launch-btn__arrow {
-  opacity: 0.4;
-}
+/* Ceremonial Game Start Button inherits `.fs-d20-btn` from d20-emblem.css; responsive sizing below. */
 
 /* Tablet / medium desktop: keep horizontal 2-column stage while tightening proportions */
 @media (max-width: 960px) {
@@ -1108,7 +1033,7 @@
     font-size: 14px;
     flex: none;
   }
-  .fs-pick-stage .fs-launch-btn__content {
+  .fs-pick-stage .fs-launch-btn .fs-d20-btn__content {
     gap: 8px;
   }
 }
@@ -1140,7 +1065,7 @@
     min-width: 142px;
     padding: 0 14px 0 7px;
   }
-  .fs-pick-stage .fs-launch-btn__arrow {
+  .fs-pick-stage .fs-launch-btn .fs-d20-btn__arrow {
     display: none;
   }
 }
@@ -1157,8 +1082,6 @@
   .fs-spotlight__visual {
     filter: none !important;
   }
-  .fs-launch-btn:hover,
-  .fs-launch-btn:hover .fs-launch-btn__arrow,
   .fs-launch-bar__pip:hover,
   .fs-launch-bar__pip.is-active {
     transform: none !important;

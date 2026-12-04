@@ -1,108 +1,16 @@
-/* Table setup and in-game panel styles. Core layout and components live in @fireside/ui. */
+/* Route-specific play page styles. Shared Story Table chrome and components live in @fireside/ui. */
 
 .table-page { height: 100dvh; }
 .table-layout { height: 100%; }
 
-/* Table accent picker */
-.fs-topbar__theme-wrap { position: relative; display: inline-flex; align-items: center; }
-.fs-topbar__theme-btn.fs-btn { gap: 6px; padding: 0 10px; font-size: 12.5px; color: var(--text-2); }
-.fs-topbar__theme-btn.fs-btn:hover, .fs-topbar__theme-btn.fs-btn[aria-expanded="true"] { color: var(--accent-ink); background: var(--bg-hover); }
-.fs-theme-popover {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  z-index: 40;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--bg-overlay) 95%, transparent);
-  backdrop-filter: blur(14px);
-  box-shadow: var(--shadow-pop);
-  animation: fs-popover-below 160ms var(--ease-enter);
-}
-.fs-swatch-dot.fs-btn {
-  width: 22px;
-  height: 22px;
-  min-width: 22px;
-  min-height: 22px;
-  padding: 0;
-  border-radius: 50%;
-  border: 2px solid transparent;
-  box-shadow: none;
-  cursor: pointer;
-  transition: transform var(--duration-fast) var(--ease-spring), border-color var(--duration-fast) var(--ease-standard);
-}
-.fs-swatch-dot.fs-btn:hover { transform: scale(1.14); border-color: color-mix(in srgb, var(--text) 60%, transparent); }
-.fs-swatch-dot.fs-btn[aria-pressed="true"] { border-color: var(--text); transform: scale(1.1); }
-.fs-popover-color {
-  width: 28px;
-  height: 24px;
-  padding: 1px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-xs);
-  background: var(--bg-field);
-  cursor: pointer;
-}
-
 /* Pre-game lobby premise modal copy */
-.lobby-premise-copy { margin: 0; color: var(--text); font: 400 15.5px/28px var(--font-story); white-space: pre-wrap; }
-@media (max-width: 719px) { .fs-topbar__theme-btn span { display: none; } }
+.lobby-premise-copy { margin: 0; color: var(--text); font: var(--type-read-sm); white-space: pre-wrap; }
 
-/* Current turn and continue action */
-.fs-turn { display: grid; gap: var(--space-2); }
-.fs-turn:empty { display: none; }
-.fs-turn__row { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); min-height: 32px; }
-.fs-turn__hint { flex: 1; min-width: 0; margin: 0; color: var(--text-3); font: 400 13.5px/20px var(--font-sans); }
-.fs-turn__hint::before { content: "〔"; }
-.fs-turn__hint::after { content: "〕"; }
-.fs-turn__actions { display: flex; flex: none; align-items: center; gap: var(--space-2); }
-.fs-turn__actions .fs-btn--ghost { color: var(--text-3); }
-.fs-turn__actions .fs-btn--ghost:hover { color: var(--text); }
-.fs-auto-toggle { gap: var(--space-2); }
-.fs-auto-toggle__track { position: relative; width: 28px; height: 16px; border: 1px solid var(--line-strong); border-radius: var(--radius-full); background: var(--bg-sunken); transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard); }
-.fs-auto-toggle__track > span { position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--text-3); transition: transform var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard); }
-.fs-auto-toggle[aria-pressed="true"] .fs-auto-toggle__track { border-color: var(--accent-line); background: var(--accent-soft); }
-.fs-auto-toggle[aria-pressed="true"] .fs-auto-toggle__track > span { background: var(--accent-ink); transform: translateX(12px); }
-
-/* Game completion */
-.fs-ended { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-5) 0 var(--space-6); color: var(--text-2); text-align: center; }
-.fs-ended__mark { margin-bottom: 6px; }
-.fs-ended strong { color: var(--text); font: 700 18px/26px var(--font-display); letter-spacing: .04em; }
-.fs-ended p { margin: 0; color: var(--text-3); font: var(--type-body); }
-.fs-feed__earlier { display: flex; justify-content: center; margin-bottom: var(--space-4); }
-
-/* Table right sidebar panels */
-.table-panel-stack { display: grid; gap: var(--space-5); min-width: 0; }
+/* GM scene transition form & book panel */
 .gm-scene-members { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
 .gm-scene-form { display: grid; gap: var(--space-3); padding-top: var(--space-2); }
 .gm-scene-form .fs-field { margin-bottom: 0; }
-.gm-note-card {
-  padding: var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--bg-raised);
-}
-.gm-note-card p { margin: 0; color: var(--text-2); font: 400 13.5px/22px var(--font-sans); }
-.fs-note-paper { display: grid; gap: var(--space-2); margin-top: var(--space-2); padding: var(--space-5); border: 1px solid var(--paper-line); border-radius: 2px; background: linear-gradient(135deg, var(--paper), var(--paper-2)); color: var(--paper-ink); box-shadow: var(--shadow-paper); }
-.fs-note-paper :is(h3, p, h5, li, blockquote) { color: var(--paper-ink); }
-.fs-note-paper :is(small, .fs-panel-section__meta) { color: var(--paper-dim); }
-.fs-note-paper .gm-note-card { border-color: var(--paper-line); background: transparent; }
-.fs-note-paper .fs-btn:not(.fs-btn--primary) { border-color: var(--paper-line); background: color-mix(in srgb, var(--paper) 72%, var(--paper-2)); color: var(--paper-ink); }
-.fs-note-paper textarea { border-color: var(--paper-line); background: #fff9; color: var(--paper-ink); }
-.table-empty-hint {
-  margin: 0;
-  padding: var(--space-4);
-  border: 1px dashed var(--line);
-  border-radius: var(--radius-md);
-  color: var(--text-3);
-  font: var(--type-body);
-  text-align: center;
-}
 
-/* GM module reference */
 .book-panel { display: grid; gap: var(--space-4); color: var(--text); font: var(--type-body); }
 .book-panel section > p { margin: 0; color: var(--text-2); overflow-wrap: anywhere; white-space: pre-wrap; }
 .book-entry { padding-block: var(--space-2); border-bottom: 1px solid var(--line); }
@@ -117,34 +25,3 @@
 .join-card h1 { margin: 0; font: 700 24px/32px var(--font-display); letter-spacing: .01em; text-align: center; }
 .join-card p { margin: 0; color: var(--text-2); font: var(--type-body); text-align: center; }
 .brand-mark { display: grid; place-items: center; }
-
-/* Style Markdown task lists consistently with the objective checklist. */
-.fs-know__text li.fs-task { display: flex; align-items: flex-start; gap: var(--space-2); margin-left: -1.3em; list-style: none; }
-.fs-know__text li.fs-task.is-done { color: var(--text-3); text-decoration: line-through; }
-.fs-task__box { display: grid; place-items: center; flex: none; width: 14px; height: 14px; margin-top: 5px; border: 1px solid var(--line-strong); border-radius: var(--radius-xs); }
-.fs-task.is-done .fs-task__box { border-color: var(--success-line); background: var(--success-soft); color: var(--success); }
-
-/* Paper sticky-note empty state for the player notebook (additive to minimize overlap with #18). */
-.fs-note-paper-empty {
-  display: grid;
-  justify-items: center;
-  gap: var(--space-3);
-  padding: var(--space-6) var(--space-4);
-  border: 1px solid var(--paper-line);
-  border-radius: var(--radius-sm);
-  background: linear-gradient(180deg, var(--paper) 0%, var(--paper-2) 100%);
-  color: var(--paper-ink);
-  box-shadow: var(--shadow-paper);
-  text-align: center;
-  transform: rotate(-0.4deg);
-}
-.fs-note-paper-empty__prompt {
-  margin: 0;
-  color: var(--paper-ink);
-  font: 600 16px/26px var(--font-story);
-}
-@media (prefers-reduced-motion: reduce) {
-  .fs-note-paper-empty {
-    transform: none;
-  }
-}
