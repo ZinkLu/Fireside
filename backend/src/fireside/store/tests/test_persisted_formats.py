@@ -199,12 +199,23 @@ def test_events_stored_with_a_party_group_keep_their_recorded_audience():
 
 
 def test_legacy_scene_and_event_detail_load_without_doc_pointers():
+    from fireside.models.ids import MediaAssetId
+
     stored_scene = '{"title":"Docks","time":"Night"}'
     assert JsonOf(Scene).process_result_value(stored_scene, None) == Scene(title="Docks", time="Night", place=None)
     stored_detail = (
         '{"roll":null,"state":null,"whisper_seat_id":null,"knowledge_title":null,"mechanics":{},"voice":"","shared":[]}'
     )
     assert JsonOf(EventDetail).process_result_value(stored_detail, None) == EventDetail(doc=None)
+
+    # New optional image pointers round-trip when set and stay omitted when unset.
+    img_id = MediaAssetId("med_01J0000000000000000000000G")
+    scene_with_img = Scene(title="Docks", time="Night", place=INN, image=img_id)
+    assert JsonOf(Scene).process_result_value(_column(Scene, scene_with_img), None) == scene_with_img
+    assert "image" not in (_column(Scene, Scene(title="Docks", time="Night")) or "")
+    detail_with_img = EventDetail(doc=INN, image=img_id)
+    assert JsonOf(EventDetail).process_result_value(_column(EventDetail, detail_with_img), None) == detail_with_img
+    assert "image" not in (_column(EventDetail, EventDetail()) or "")
 
 
 if __name__ == "__main__":

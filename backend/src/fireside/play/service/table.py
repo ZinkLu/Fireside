@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, overload
 
 from fireside_dice import Dice
+from fireside_docs.body_images import ASSET_PREFIX, extract_body_images
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, PreconditionFailed, ValidationError
@@ -15,7 +17,8 @@ from fireside_kernel.events import EventCollector
 from pydantic import JsonValue, TypeAdapter
 
 from fireside.models.events import GameEventAppended, GameUpdated, KnowledgeChanged, SeatChanged
-from fireside.models.ids import EntityId, GameId, SeatId, new_game_event_id, new_knowledge_id
+from fireside.models.ids import EntityId, GameId, MediaAssetId, SeatId, new_game_event_id, new_knowledge_id
+from fireside.models.module import ModuleContent
 from fireside.models.play import (
     CalcResult,
     EventDetail,
@@ -33,6 +36,8 @@ from fireside.models.play import (
     StateChange,
     StateItem,
 )
+from fireside.models.rule import RuleSnapshot
+from fireside.models.world import Entity, document_paths
 from fireside.play.calculator import run_calculation
 from fireside.play.dice import parse_formula, roll_check
 from fireside.play.service.games import gm_seat
@@ -43,6 +48,8 @@ from fireside.store.repos.games import (
     KnowledgeRepository,
     SeatRepository,
 )
+from fireside.store.repos.rules import RuleRepository
+from fireside.store.repos.world import WorldRepository
 
 if TYPE_CHECKING:
     from fireside.play.service.games import GameService
@@ -68,6 +75,132 @@ class _Unset:
 
 
 _UNSET = _Unset()
+_ASSET_ID_PREFIX = "med_"
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedDocumentImage:
+    doc_id: EntityId | None
+    image_id: MediaAssetId | None
+    label: str
+
+
+def _reject_asset_ref(value: str | None, field_name: str) -> None:
+    if not value:
+        return
+    cleaned = value.strip()
+    if cleaned.startswith(_ASSET_ID_PREFIX) or cleaned.startswith(ASSET_PREFIX):
+        raise ValidationError(
+            f"Reference {field_name} by document path/name and image label or 1-based index, not by asset ID."
+        )
+
+
+def _match_unique[T](items: Sequence[T], label: str, ref: str) -> T | None:
+    if len(items) == 1:
+        return items[0]
+    if len(items) > 1:
+        raise ValidationError(f"Ambiguous {label} {ref!r}; use its full path.")
+    return None
+
+
+def _match_named_entries(
+    entries: Sequence[tuple[str, Entity, EntityId | None]],
+    query: str,
+    doc_ref: str,
+    label: str,
+) -> tuple[Entity, EntityId | None] | None:
+    lower = query.casefold()
+    buckets = (
+        [(e, mid) for path, e, mid in entries if path == query],
+        [(e, mid) for path, e, mid in entries if path.casefold() == lower],
+        [(e, mid) for _, e, mid in entries if e.id == query],
+        [(e, mid) for _, e, mid in entries if e.name.casefold() == lower],
+        [(e, mid) for _, e, mid in entries if any(a.casefold() == lower for a in e.aliases)],
+    )
+    for found in buckets:
+        if hit := _match_unique(found, label, doc_ref):
+            return hit
+    return None
+
+
+def _parse_doc_scope(doc_ref: str) -> tuple[str, str]:
+    raw = doc_ref.strip().strip("/")
+    for prefix in ("rule", "world"):
+        if raw.startswith(f"{prefix}:"):
+            query = raw.removeprefix(f"{prefix}:").strip().strip("/")
+            if not query:
+                raise ValidationError("Supply a frozen document path or name.")
+            return prefix, query
+    if not raw:
+        raise ValidationError("Supply a frozen document path or name.")
+    return "", raw
+
+
+def _match_module_doc(content: ModuleContent, query: str, doc_ref: str) -> tuple[Entity, EntityId | None] | None:
+    dirs = document_paths(content.file_tree)
+    entries = [("/".join((*dirs.get(e.id, ()), e.name)), e, e.id) for e in content.entities]
+    return _match_named_entries(entries, query, doc_ref, "document")
+
+
+def _match_rule_doc(snapshot: RuleSnapshot, query: str, doc_ref: str) -> tuple[Entity, EntityId | None] | None:
+    if (direct := snapshot.document(query)) is not None:
+        return direct, None
+    entries = [(doc.path, doc, None) for doc in snapshot.documents]
+    return _match_named_entries(entries, query, doc_ref, "rule document")
+
+
+def _select_by_label(doc: Entity, module_doc_id: EntityId | None, selector: str) -> ResolvedDocumentImage:
+    body_imgs = extract_body_images(doc.body_markdown)
+    lower = selector.casefold()
+    if lower in ("avatar", "portrait", "cover"):
+        if not doc.avatar_ref:
+            raise ValidationError(f"Document {doc.name!r} has no avatar image.")
+        return ResolvedDocumentImage(doc_id=module_doc_id, image_id=MediaAssetId(doc.avatar_ref), label=doc.name)
+    if selector.isdigit():
+        idx = int(selector)
+        if 1 <= idx <= len(body_imgs):
+            chosen = body_imgs[idx - 1]
+            return ResolvedDocumentImage(
+                doc_id=module_doc_id, image_id=MediaAssetId(chosen.asset_id), label=chosen.alt.strip() or doc.name
+            )
+        msg = (
+            f"Image index {idx} is out of range for {doc.name!r} (1..{len(body_imgs)})."
+            if body_imgs
+            else f"Document {doc.name!r} has no body images."
+        )
+        raise ValidationError(msg)
+    for matches in (
+        [img for img in body_imgs if img.alt.strip().casefold() == lower],
+        [img for img in body_imgs if lower in img.alt.strip().casefold()],
+    ):
+        if len(matches) == 1:
+            chosen = matches[0]
+            return ResolvedDocumentImage(
+                doc_id=module_doc_id, image_id=MediaAssetId(chosen.asset_id), label=chosen.alt.strip() or doc.name
+            )
+        if len(matches) > 1:
+            raise ValidationError(f"Ambiguous image label {selector!r} in {doc.name!r}; use a 1-based index.")
+    raise ValidationError(f"No image matching {selector!r} in {doc.name!r}.")
+
+
+def _select_default_image(doc: Entity, module_doc_id: EntityId | None, *, require_image: bool) -> ResolvedDocumentImage:
+    if not require_image and module_doc_id is not None:
+        return ResolvedDocumentImage(doc_id=module_doc_id, image_id=None, label=doc.name)
+    if doc.avatar_ref:
+        return ResolvedDocumentImage(doc_id=module_doc_id, image_id=MediaAssetId(doc.avatar_ref), label=doc.name)
+    body_imgs = extract_body_images(doc.body_markdown)
+    if len(body_imgs) == 1:
+        chosen = body_imgs[0]
+        return ResolvedDocumentImage(
+            doc_id=module_doc_id, image_id=MediaAssetId(chosen.asset_id), label=chosen.alt.strip() or doc.name
+        )
+    if len(body_imgs) > 1:
+        raise ValidationError(
+            f"Document {doc.name!r} has multiple body images; specify an image label or 1-based index."
+        )
+    if require_image:
+        raise ValidationError(f"Document {doc.name!r} has no images.")
+    return ResolvedDocumentImage(doc_id=module_doc_id, image_id=None, label=doc.name)
 
 
 class TableService(BaseService):
@@ -78,8 +211,103 @@ class TableService(BaseService):
     game_events: GameEventRepository
     game_knowledge: KnowledgeRepository
     game_state: GameStateRepository
+    worlds: WorldRepository
+    rule_snapshots: RuleRepository
     dice: Dice
     game_service: GameService
+
+    async def _resolve_source_doc(
+        self, content: ModuleContent, source_snapshot_id: str, doc_ref: str | None
+    ) -> tuple[Entity, EntityId | None]:
+        if source_snapshot_id not in {source.snapshot_id for source in content.sources}:
+            raise ValidationError("Unknown world source snapshot.")
+        target_id = EntityId((doc_ref or "").strip())
+        if not target_id:
+            raise ValidationError("Supply a document ID for this world source.")
+        for entity in content.entities:
+            if entity.source and (entity.source.snapshot_id, entity.source.document_id) == (
+                source_snapshot_id,
+                target_id,
+            ):
+                return entity, entity.id
+        world_doc = await self.worlds.source_document(source_snapshot_id, target_id)
+        if world_doc is None:
+            raise ValidationError("Unknown world document.")
+        return world_doc, None
+
+    async def _match_world_doc(
+        self, content: ModuleContent, query: str, doc_ref: str
+    ) -> tuple[Entity, EntityId | None] | None:
+        overrides = {(e.source.snapshot_id, e.source.document_id): e for e in content.entities if e.source}
+        candidates: list[tuple[str, Entity, EntityId | None]] = []
+        for source in content.sources:
+            if "/" in query and query.partition("/")[0] == source.snapshot_id:
+                _, _, wanted_id = query.partition("/")
+                override = overrides.get((source.snapshot_id, EntityId(wanted_id)))
+                if override is not None:
+                    return override, override.id
+                direct = await self.worlds.source_document(source.snapshot_id, EntityId(wanted_id))
+                if direct is not None:
+                    return direct, None
+            wsnap = await self.worlds.snapshot(source.snapshot_id)
+            if wsnap is None:
+                continue
+            for doc in wsnap.documents:
+                override = overrides.get((source.snapshot_id, doc.id))
+                eff = override if override is not None else doc
+                candidates.append((f"{source.name}/{eff.name}", eff, override.id if override else None))
+        return _match_named_entries(candidates, query, doc_ref, "world document")
+
+    async def _resolve_frozen_doc(
+        self,
+        game: Game,
+        doc_ref: str | None,
+        *,
+        default_doc_id: EntityId | None = None,
+        source_snapshot_id: str | None = None,
+    ) -> tuple[Entity, EntityId | None]:
+        content = (await self.game_service.version(game)).content
+        if source_snapshot_id:
+            return await self._resolve_source_doc(content, source_snapshot_id, doc_ref)
+        if doc_ref is None or not doc_ref.strip():
+            if default_doc_id is None:
+                raise ValidationError("Specify a frozen document when selecting an image.")
+            current = content.entity(default_doc_id)
+            if current is None:
+                raise ValidationError("Unknown scene document.")
+            return current, current.id
+        scope, query = _parse_doc_scope(doc_ref)
+        if scope == "" and (hit := _match_module_doc(content, query, doc_ref)) is not None:
+            return hit
+        if scope in ("", "rule") and game.rule_snapshot_id:
+            snapshot = await self.rule_snapshots.get(game.rule_snapshot_id)
+            if snapshot is not None and (hit := _match_rule_doc(snapshot, query, doc_ref)) is not None:
+                return hit
+        if scope in ("", "world") and content.sources:
+            if (hit := await self._match_world_doc(content, query, doc_ref)) is not None:
+                return hit
+        raise ValidationError(f"Unknown frozen document {doc_ref!r}.")
+
+    async def resolve_document_image(
+        self,
+        game: Game,
+        *,
+        doc_ref: str | None = None,
+        image_ref: str | None = None,
+        default_doc_id: EntityId | None = None,
+        source_snapshot_id: str | None = None,
+        require_image: bool = False,
+    ) -> ResolvedDocumentImage:
+        """Resolve a GM-readable frozen document and optional body/avatar image selector to a server asset."""
+        _reject_asset_ref(doc_ref, "doc")
+        _reject_asset_ref(image_ref, "image")
+        doc, module_doc_id = await self._resolve_frozen_doc(
+            game, doc_ref, default_doc_id=default_doc_id, source_snapshot_id=source_snapshot_id
+        )
+        selector = image_ref.strip() if image_ref is not None else ""
+        if selector:
+            return _select_by_label(doc, module_doc_id, selector)
+        return _select_default_image(doc, module_doc_id, require_image=require_image)
 
     async def _character_doc(self, game: Game, name: str) -> EntityId | None:
         """Resolve a speaker or roll actor name case-insensitively against frozen character names and aliases."""
@@ -189,11 +417,34 @@ class TableService(BaseService):
         game = await self.game_service.game(game_id)
         return await self._append(game, "ooc", _text(text), EventVisibility(kind="ooc"), author=sender, key=client_key)
 
-    async def narrate(self, game_id: GameId, text: str, *, client_key: str | None = None) -> GameEvent:
+    async def narrate(
+        self,
+        game_id: GameId,
+        text: str = "",
+        *,
+        doc: str | None = None,
+        image: str | None = None,
+        source_snapshot_id: str | None = None,
+        client_key: str | None = None,
+    ) -> GameEvent:
         game = await self._active(game_id)
         gm = gm_seat(await self.seats.for_game(game.id))
+        detail = EventDetail()
+        has_media_ref = bool((doc and doc.strip()) or (image and image.strip()))
+        if has_media_ref:
+            resolved = await self.resolve_document_image(
+                game,
+                doc_ref=doc,
+                image_ref=image,
+                source_snapshot_id=source_snapshot_id,
+                require_image=True,
+            )
+            body = _text(text.strip() or resolved.label)
+            detail = EventDetail(doc=resolved.doc_id, image=resolved.image_id)
+        else:
+            body = _text(text)
         return await self._append(
-            game, "narration", _text(text), await self.scene_visibility(game), author=gm.id, key=client_key
+            game, "narration", body, await self.scene_visibility(game), author=gm.id, detail=detail, key=client_key
         )
 
     async def speak_as(
@@ -225,13 +476,52 @@ class TableService(BaseService):
                 )
         return tuple(out)
 
+    async def _next_scene_visuals(
+        self,
+        game: Game,
+        place: str | None | _Unset,
+        image: str | None | _Unset,
+        source_snapshot_id: str | None,
+    ) -> tuple[EntityId | None, MediaAssetId | None]:
+        place_unset = isinstance(place, _Unset)
+        image_unset = isinstance(image, _Unset)
+        place_str = None if place_unset or place is None else place.strip()
+        image_str = None if image_unset or image is None else image.strip()
+        if place_unset and image_unset:
+            return game.scene.place, game.scene.image
+        if not place_unset and not place_str:
+            if image_str:
+                raise ValidationError("Specify a frozen document when selecting a scene image.")
+            return None, None
+        if not place_unset and place_str:
+            resolved = await self.resolve_document_image(
+                game,
+                doc_ref=place_str,
+                image_ref=image_str or None,
+                source_snapshot_id=source_snapshot_id,
+                require_image=bool(image_str),
+            )
+            return resolved.doc_id, resolved.image_id
+        if not image_str:
+            return game.scene.place, None
+        resolved = await self.resolve_document_image(
+            game,
+            image_ref=image_str,
+            default_doc_id=game.scene.place,
+            source_snapshot_id=source_snapshot_id,
+            require_image=True,
+        )
+        return resolved.doc_id, resolved.image_id
+
     async def set_scene(
         self,
         game_id: GameId,
         *,
         title: str | None = None,
         time: str | None = None,
-        place: EntityId | None | _Unset = _UNSET,
+        place: str | None | _Unset = _UNSET,
+        image: str | None | _Unset = _UNSET,
+        source_snapshot_id: str | None = None,
         members: Sequence[SeatId] | None = None,
         client_key: str | None = None,
     ) -> Game:
@@ -239,9 +529,7 @@ class TableService(BaseService):
         game = await self._active(game_id)
         if client_key and await self.game_events.by_client_key(game.id, client_key):
             return game
-        next_place = game.scene.place if isinstance(place, _Unset) else place
-        if next_place is not None and (await self.game_service.version(game)).content.entity(next_place) is None:
-            raise ValidationError("Unknown scene document.")
+        next_place, next_image = await self._next_scene_visuals(game, place, image, source_snapshot_id)
         seats = await self.seats.for_game(game.id)
         gm = gm_seat(seats)
         if members is not None:
@@ -256,20 +544,21 @@ class TableService(BaseService):
             title=title.strip() if title is not None else game.scene.title,
             time=time.strip() if time is not None else game.scene.time,
             place=next_place,
+            image=next_image,
         )
-        place_changed = scene.place != game.scene.place
+        visual_changed = scene.place != game.scene.place or scene.image != game.scene.image
         present = {s.id for s in await self.seats.for_game(game.id) if s.on_scene}
         queue = tuple(i for i in game.pending_speakers if i in present)
         game = await self._save(game.model_copy(update={"scene": scene, "pending_speakers": queue}))
         heading = ", ".join(x for x in (scene.title, scene.time) if x)
-        if heading or place_changed:
+        if heading or visual_changed:
             await self._append(
                 game,
                 "scene",
                 heading,
                 await self.scene_visibility(game),
                 author=gm.id,
-                detail=EventDetail(doc=scene.place),
+                detail=EventDetail(doc=scene.place, image=scene.image),
                 key=client_key,
             )
         return game
@@ -428,14 +717,25 @@ class TableService(BaseService):
         text: str,
         *,
         also: Sequence[SeatId] = (),
-        doc: EntityId | None = None,
+        doc: str | None = None,
+        image: str | None = None,
+        source_snapshot_id: str | None = None,
         client_key: str | None = None,
     ) -> KnowledgeEntry:
         game = await self._active(game_id)
         if client_key and (hit := await self.game_knowledge.by_client_key(game_id, client_key)):
             return hit
-        if doc is not None and (await self.game_service.version(game)).content.entity(doc) is None:
-            raise ValidationError("Unknown clue document.")
+        doc_id: EntityId | None = None
+        image_id: MediaAssetId | None = None
+        if (doc and doc.strip()) or (image and image.strip()):
+            resolved = await self.resolve_document_image(
+                game,
+                doc_ref=doc,
+                image_ref=image,
+                source_snapshot_id=source_snapshot_id,
+                require_image=bool(image and image.strip()),
+            )
+            doc_id, image_id = resolved.doc_id, resolved.image_id
         gm = gm_seat(await self.seats.for_game(game_id))
         readers = tuple(dict.fromkeys((seat_id, *also)))
         members = [await self.game_service.seat(game.id, i) for i in readers]
@@ -465,7 +765,7 @@ class TableService(BaseService):
             text,
             await self._private(game, *readers),
             author=gm.id,
-            detail=EventDetail(knowledge_title=title, shared=readers, doc=doc),
+            detail=EventDetail(knowledge_title=title, shared=readers, doc=doc_id, image=image_id),
             key=client_key,
         )
         return pages[0]

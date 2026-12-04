@@ -55,7 +55,7 @@ function Thread({
     <ul className="fs-whisper__list">
       {messages.map((event) => {
         if (event.kind === "reveal") {
-          const attachment = tableImageOf(images, event.detail.doc);
+          const attachment = tableImageOf(images, event.detail.image) ?? tableImageOf(images, event.detail.doc);
           const clueTitle = event.detail.knowledge_title?.trim() ?? "";
 
           return (

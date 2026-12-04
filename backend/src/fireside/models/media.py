@@ -85,8 +85,10 @@ class References(FrozenModel):
     entity_avatar_ids: tuple[EntityId, ...] = ()
     #: Documents whose typed metadata names the asset, such as a future character expression or map pin.
     entity_meta_ids: tuple[EntityId, ...] = ()
+    #: Documents whose Markdown body embeds the asset as a standalone image block.
+    entity_body_ids: tuple[EntityId, ...] = ()
     principal_ids: tuple[PrincipalId, ...] = ()
-    #: Frozen modules retain their avatar references until they are removed.
+    #: Frozen modules retain their avatar and body image references until they are removed.
     module_version_ids: tuple[ModuleVersionId, ...] = ()
 
     world_snapshot_ids: tuple[str, ...] = ()
@@ -97,6 +99,7 @@ class References(FrozenModel):
         return not (
             self.entity_avatar_ids
             or self.entity_meta_ids
+            or self.entity_body_ids
             or self.principal_ids
             or self.module_version_ids
             or self.world_snapshot_ids
@@ -107,6 +110,7 @@ class References(FrozenModel):
         return {
             "entity_avatar_ids": list(self.entity_avatar_ids),
             "entity_meta_ids": list(self.entity_meta_ids),
+            "entity_body_ids": list(self.entity_body_ids),
             "principal_ids": list(self.principal_ids),
             "module_version_ids": list(self.module_version_ids),
             "world_snapshot_ids": list(self.world_snapshot_ids),

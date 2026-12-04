@@ -4,7 +4,7 @@ import { getSchema } from "@tiptap/core";
 import { AllSelection, EditorState, NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { documentNode } from "@fireside/domain/document";
 import { blockInsertion, emptyTable } from "./documentFormat.ts";
-import { createDocumentMarkdown, documentExtensions } from "./documentMarkdown.ts";
+import { createDocumentMarkdown, documentExtensions, documentFromMarkdown, shouldParsePastedMarkdown } from "./documentMarkdown.ts";
 
 const schema = getSchema(documentExtensions());
 const paragraph = (text) => text ? { type: "paragraph", content: [{ type: "text", text }] } : { type: "paragraph" };
@@ -50,4 +50,20 @@ test("the new table fits the schema, has a header row, and survives the Markdown
   assert.match(markdown, /\| 0-0 +\| 0-1 +\| 0-2 +\|/);
   // The editor holds parsed content with the schema's default cell attributes.
   assert.deepEqual(documentNode(schema.nodeFromJSON(manager.parse(markdown)).toJSON()), documentNode(filled.toJSON()));
+});
+
+test("standalone body asset images isolate into sourceBlock, preserve wikilinks, and trigger paste parsing", () => {
+  const markdown = "Meet [[Mara]] at the inn.\n\n![Snow night](asset:med_snow_01)\n\nLeave via [[Harbor]].";
+  const parsed = documentFromMarkdown(markdown);
+  assert.deepEqual(parsed.content?.map((node) => node.type), ["paragraph", "sourceBlock", "paragraph"]);
+  assert.equal(parsed.content?.[1]?.attrs?.markdown, "![Snow night](asset:med_snow_01)");
+
+  const manager = createDocumentMarkdown();
+  const roundTrip = manager.serialize(schema.nodeFromJSON(parsed).toJSON());
+  assert.match(roundTrip, /\[\[Mara\]\]/);
+  assert.match(roundTrip, /!\[Snow night\]\(asset:med_snow_01\)/);
+  assert.match(roundTrip, /\[\[Harbor\]\]/);
+
+  assert.equal(shouldParsePastedMarkdown("![Snow night](asset:med_snow_01)"), true);
+  assert.equal(shouldParsePastedMarkdown("Inline ![Snow](asset:med_snow_01)"), false);
 });

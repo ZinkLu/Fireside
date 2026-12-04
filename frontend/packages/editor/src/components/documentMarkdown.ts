@@ -1,7 +1,8 @@
-import { Node, type JSONContent } from "@tiptap/core";
+import { Node, type AnyExtension, type JSONContent } from "@tiptap/core";
 import { Markdown, MarkdownManager } from "@tiptap/markdown";
 import { TableKit } from "@tiptap/extension-table";
 import StarterKit, { type StarterKitOptions } from "@tiptap/starter-kit";
+import { hasStandaloneBodyImage } from "@fireside/domain/bodyImages";
 import { documentNode, type DocumentNode } from "@fireside/domain/document";
 import type { JsonObject, JsonValue } from "@fireside/domain";
 
@@ -108,7 +109,7 @@ const WikiReference = Node.create({
 });
 
 /** Unsupported imported blocks remain intact as inert text, never parsed as HTML. */
-const SourceBlock = Node.create({
+export const SourceBlock = Node.create({
   name: "sourceBlock",
   group: "block",
   atom: true,
@@ -126,7 +127,7 @@ const SourceBlock = Node.create({
   },
 });
 
-export function documentExtensions(options: { history?: boolean } = {}) {
+export function documentExtensions(options: { history?: boolean; sourceBlock?: AnyExtension } = {}) {
   const starter: Partial<StarterKitOptions> = {
     // Underlining has no portable Markdown representation.
     underline: false,
@@ -147,7 +148,7 @@ export function documentExtensions(options: { history?: boolean } = {}) {
     StarterKit.configure(starter),
     TableKit.configure({ table: { resizable: false } }),
     WikiReference,
-    SourceBlock,
+    options.sourceBlock ?? SourceBlock,
   ];
 }
 
@@ -327,6 +328,8 @@ export function shouldParsePastedMarkdown(raw: string): boolean {
   if (/^\|.+\|\n\|[\s:|-]+\|/m.test(text)) return true;
 
   if (/^(?:---+|\*\*\*+|___+)$/m.test(text)) return true;
+
+  if (hasStandaloneBodyImage(text)) return true;
 
   if (/\[\[[^\]\n]+\]\]/.test(text)) return true;
 

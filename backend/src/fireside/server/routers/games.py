@@ -11,11 +11,12 @@ from typing import TYPE_CHECKING, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
 from fireside_calc import MAX_CODE_CHARS
+from fireside_docs.body_images import extract_body_asset_ids
 from fireside_kernel.errors import ValidationError, VisibilityDenied
 from pydantic import BaseModel, Field, JsonValue
 
 from fireside.models.access import Principal
-from fireside.models.ids import EntityId, GameId, ModuleId, ModuleVersionId, SeatId
+from fireside.models.ids import EntityId, GameId, MediaAssetId, ModuleId, ModuleVersionId, SeatId
 from fireside.models.media import ImageView
 from fireside.models.play import (
     EventPage,
@@ -51,7 +52,7 @@ from fireside.server.deps import (
     table_service,
     write,
 )
-from fireside.server.dto import extended
+from fireside.server.dto import body_images, extended
 from fireside.server.routers.modules import ModuleVersionOut
 from fireside.store.orm.session import close_current_session
 
@@ -518,7 +519,10 @@ async def resume(
 
 # ------------------------------------------------------------------ GM
 class NarrationIn(BaseModel):
-    text: str = Field(min_length=1, max_length=2000)
+    text: str = Field(default="", max_length=2000)
+    doc: str | None = Field(default=None, max_length=240)
+    image: str | None = Field(default=None, max_length=240)
+    source_snapshot_id: str | None = Field(default=None, max_length=120)
     client_key: str | None = Field(default=None, max_length=64)
 
 
@@ -534,7 +538,9 @@ class NpcLineIn(BaseModel):
 class SceneIn(BaseModel):
     title: str | None = None
     time: str | None = None
-    place: EntityId | None = None
+    place: str | None = Field(default=None, max_length=240)
+    image: str | None = Field(default=None, max_length=240)
+    source_snapshot_id: str | None = Field(default=None, max_length=120)
     members: list[SeatId] | None = Field(default=None, description="Every character seat on scene after the change.")
     client_key: str | None = Field(default=None, max_length=64)
 
@@ -561,7 +567,9 @@ class RevealIn(BaseModel):
     also: list[SeatId] = Field(default_factory=list, max_length=8, description="Other seats receiving the same clue.")
     title: str = Field(min_length=1, max_length=80)
     text: str = Field(min_length=1, max_length=2000)
-    doc: EntityId | None = None
+    doc: str | None = Field(default=None, max_length=240)
+    image: str | None = Field(default=None, max_length=240)
+    source_snapshot_id: str | None = Field(default=None, max_length=120)
     client_key: str | None = Field(default=None, max_length=64)
 
 
@@ -593,6 +601,7 @@ class BookEntryOut(BaseModel):
     summary: str
     body_markdown: str
     has_image: bool = False
+    has_avatar: bool = False
 
 
 class ModuleBookOut(BaseModel):
@@ -605,6 +614,13 @@ class ModuleBookOut(BaseModel):
     core_markdown: str
     world_sources: tuple[WorldSource, ...]
     has_rule_snapshot: bool
+    images: dict[MediaAssetId, ImageView] = Field(default_factory=dict)
+
+
+class SourceDocumentOut(Entity):
+    """A pinned world document returned to an authorized reader with its scoped body images."""
+
+    images: dict[MediaAssetId, ImageView] = Field(default_factory=dict)
 
 
 @router.post("/games/{game_id}/narration", operation_id="games_narrate")
@@ -619,7 +635,14 @@ async def narrate(
     table.require_gm()
     gm_id = gm_seat(await c.repos.seats.for_game(game_id)).id
     async with table.write(c, game_id, advance=True):
-        await tables.narrate(game_id, body.text, client_key=user_key(gm_id, body.client_key, "narrate"))
+        await tables.narrate(
+            game_id,
+            body.text,
+            doc=body.doc,
+            image=body.image,
+            source_snapshot_id=body.source_snapshot_id,
+            client_key=user_key(gm_id, body.client_key, "narrate"),
+        )
     return await _detail(c, games, game_id, table.principal)
 
 
@@ -657,23 +680,21 @@ async def set_scene(
     table.require_gm()
     gm_id = gm_seat(await c.repos.seats.for_game(game_id)).id
     async with table.write(c, game_id):
+        kwargs: dict[str, object] = {
+            "title": body.title,
+            "time": body.time,
+            "source_snapshot_id": body.source_snapshot_id,
+            "members": body.members,
+            "client_key": user_key(gm_id, body.client_key, "scene"),
+        }
         if "place" in body.model_fields_set:
-            await tables.set_scene(
-                game_id,
-                title=body.title,
-                time=body.time,
-                place=body.place,
-                members=body.members,
-                client_key=user_key(gm_id, body.client_key, "scene"),
-            )
-        else:
-            await tables.set_scene(
-                game_id,
-                title=body.title,
-                time=body.time,
-                members=body.members,
-                client_key=user_key(gm_id, body.client_key, "scene"),
-            )
+            kwargs["place"] = body.place
+        if "image" in body.model_fields_set:
+            kwargs["image"] = body.image
+        await tables.set_scene(
+            game_id,
+            **kwargs,  # pyrefly: ignore[bad-argument-type]
+        )
     return await _detail(c, games, game_id, table.principal)
 
 
@@ -764,6 +785,8 @@ async def reveal(
             body.text,
             also=body.also,
             doc=body.doc,
+            image=body.image,
+            source_snapshot_id=body.source_snapshot_id,
             client_key=user_key(gm_id, body.client_key, "reveal"),
         )
     return entry
@@ -827,13 +850,16 @@ async def module_book(
         game = await games.game(game_id)
         content = (await games.version(game)).content
         snapshot = await rules.snapshot(game_id) if game.rule_snapshot_id else None
+        core = snapshot.core_markdown if snapshot else ""
+        imgs = await body_images(c.repos.media_assets, *(e.body_markdown for e in content.entities), core)
     return ModuleBookOut(
         file_tree=content.file_tree,
-        core_markdown=snapshot.core_markdown if snapshot else "",
+        core_markdown=core,
         world_sources=content.sources,
         has_rule_snapshot=snapshot is not None,
         title=content.title,
         seed=content.seed,
+        images=imgs,
         entries=[
             BookEntryOut(
                 doc_type=e.doc_type,
@@ -843,7 +869,8 @@ async def module_book(
                 aliases=e.aliases,
                 summary=e.summary,
                 body_markdown=e.body_markdown,
-                has_image=bool(e.avatar_ref),
+                has_image=bool(e.avatar_ref or extract_body_asset_ids(e.body_markdown)),
+                has_avatar=bool(e.avatar_ref),
             )
             for e in content.entities
         ],
@@ -871,14 +898,17 @@ async def read_world_document(
     c: ServerContainer = Depends(get_container),
     table: TableView = Depends(table_view),
     rules: RuleToolService = Depends(rule_tool_service),
-) -> Entity:
+) -> SourceDocumentOut:
     table.require_inspection()
     async with read(c):
-        return await rules.read_world(game_id, snapshot_id, document_id)
+        doc = await rules.read_world(game_id, snapshot_id, document_id)
+        imgs = await body_images(c.repos.media_assets, doc.body_markdown)
+        return extended(SourceDocumentOut, doc, images=imgs)
 
 
 class RuleTextOut(BaseModel):
     text: str
+    images: dict[MediaAssetId, ImageView] = Field(default_factory=dict)
 
 
 class CalculateIn(BaseModel):
@@ -934,7 +964,9 @@ async def rules_read(
     """Read a document in the bound rules."""
     table.require_inspection()
     async with read(c):
-        return RuleTextOut(text=await rules.read(game_id, path))
+        body = await rules.read(game_id, path)
+        imgs = await body_images(c.repos.media_assets, body)
+        return RuleTextOut(text=body, images=imgs)
 
 
 @router.put("/games/{game_id}/seats/{seat_id}/occupant", operation_id="games_assign")

@@ -1,14 +1,111 @@
 import type { GameDetail } from "@fireside/api-client";
 import { ActionRow, Banner, Button, Checkbox, Dialog, Field, PanelSection, Select, TextArea, TextInput } from "@fireside/ui";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useGameBook } from "../../entities/play";
+import { mediaImageUrl } from "../../shared/api/mediaImage";
 import { errorText } from "../../shared/i18n/errors";
 import { useGameAction } from "./api";
+import { bookDocumentOptions, documentImageChoices } from "./tableVisuals";
 
-const titles = { "npc-lines": "扮演路人", calculate: "本局计算器", "gm-rolls": "主持掷骰" };
+const titles = {
+  "npc-lines": "扮演路人",
+  calculate: "本局计算器",
+  "gm-rolls": "主持掷骰",
+  narration: "展示资料图",
+};
 
 type Tool = keyof typeof titles;
 
-function ToolDialog({ game, tool, close }: { game: GameDetail; tool: Tool; close: () => void }) {
+function ShowImageDialog({ game, close }: { game: GameDetail; close: () => void }) {
+  const [key] = useState(() => crypto.randomUUID());
+  const book = useGameBook(game, true);
+  const [doc, setDoc] = useState("");
+  const [imageSelector, setImageSelector] = useState("");
+  const [caption, setCaption] = useState("");
+
+  const docOptions = useMemo(
+    () => bookDocumentOptions(book.data).filter((item) => item.hasImage),
+    [book.data],
+  );
+
+  const selectedDoc = doc || (docOptions.at(0)?.value ?? "");
+
+  const selectedEntry = useMemo(
+    () => book.data?.entries.find((entry) => entry.id === selectedDoc),
+    [book.data, selectedDoc],
+  );
+
+  const imageChoices = useMemo(() => documentImageChoices(selectedEntry), [selectedEntry]);
+
+  const effectiveImage = imageChoices.some((choice) => choice.value === imageSelector)
+    ? imageSelector
+    : (imageChoices.at(0)?.value ?? "");
+
+  const chosenChoice = imageChoices.find((choice) => choice.value === effectiveImage);
+  const preview = chosenChoice?.assetId ? book.data?.images?.[chosenChoice.assetId] : undefined;
+
+  const submit = useGameAction(game.id, "narration", () => ({
+    text: caption.trim(),
+    doc: selectedDoc,
+    image: effectiveImage || null,
+    client_key: key,
+  }), { onDone: close });
+
+  return (
+    <Dialog
+      open
+      title={titles.narration}
+      onClose={close}
+      footer={
+        <Button variant="primary" disabled={!selectedDoc} loading={submit.isPending} onClick={() => { submit.mutate(); }}>
+          展示给当前场景
+        </Button>
+      }
+    >
+      {docOptions.length > 0 ? (
+        <>
+          <Field label="来源文档">
+            <Select
+              aria-label="来源文档"
+              value={selectedDoc}
+              onChange={(next) => { setDoc(next); setImageSelector(""); }}
+              options={docOptions.map(({ value, label }) => ({ value, label }))}
+            />
+          </Field>
+          {imageChoices.length > 1 ? (
+            <Field label="选择图片">
+              <Select
+                aria-label="选择图片"
+                value={effectiveImage}
+                onChange={setImageSelector}
+                options={imageChoices.map(({ value, label }) => ({ value, label }))}
+              />
+            </Field>
+          ) : null}
+          {preview ? (
+            <figure className="fs-gm-image-preview">
+              <img
+                src={mediaImageUrl(preview.key, "thumb")}
+                alt={chosenChoice?.label ?? ""}
+                width={preview.width}
+                height={preview.height}
+                loading="lazy"
+              />
+            </figure>
+          ) : null}
+          <Field label="配文（可选）">
+            <TextArea rows={2} value={caption} onChange={setCaption} placeholder="留空时使用图片说明" />
+          </Field>
+        </>
+      ) : (
+        <p className="fs-field__hint">这份模组里的文档还没有配图，可以先在工坊为文档添加图片。</p>
+      )}
+      {Boolean(submit.error) && <Banner tone="danger">{errorText(submit.error)}</Banner>}
+    </Dialog>
+  );
+}
+
+function ToolDialog({ game, tool, close }: { game: GameDetail; tool: Exclude<Tool, "narration">; close: () => void }) {
   const [key] = useState(() => crypto.randomUUID());
   const [actor, setActor] = useState("");
   const [text, setText] = useState("");
@@ -67,7 +164,11 @@ export function GmTools({ game }: { game: GameDetail }) {
           <Button key={key} size="sm" onClick={() => { setTool(key); }}>{titles[key]}</Button>
         ))}
       </ActionRow>
-      {tool && <ToolDialog key={tool} game={game} tool={tool} close={() => { setTool(undefined); }} />}
+      {tool === "narration" ? (
+        <ShowImageDialog game={game} close={() => { setTool(undefined); }} />
+      ) : tool ? (
+        <ToolDialog key={tool} game={game} tool={tool} close={() => { setTool(undefined); }} />
+      ) : null}
     </PanelSection>
   );
 }

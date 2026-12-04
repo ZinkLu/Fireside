@@ -11,6 +11,13 @@ from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
+from fireside_docs.body_images import (
+    ARCHIVE_PREFIX,
+    ASSET_PREFIX,
+    extract_body_archive_paths,
+    extract_body_asset_ids,
+    rewrite_body_asset_refs,
+)
 from fireside_ioc import BaseService
 from fireside_kernel.errors import ValidationError
 from fireside_kernel.front_matter import split_front_matter
@@ -99,30 +106,46 @@ def _meta_assets(meta: DocumentMeta | None, mapping: Mapping[str, str]) -> Docum
 
 
 def _entity_assets(entity: Entity) -> set[str]:
-    """Media asset IDs a document names in its avatar and in its typed metadata."""
+    """Media asset IDs a document names in its avatar, typed metadata, and standalone body images."""
     found = _asset_ids(entity.meta.model_dump()) if entity.meta else set()
     if entity.avatar_ref:
         found.add(entity.avatar_ref)
+    found |= extract_body_asset_ids(entity.body_markdown)
     return found
 
 
 def _packed(entity: Entity, refs: Mapping[str, str]) -> Entity:
-    """Point a module document's avatar and typed metadata at the archive's asset paths."""
+    """Point a module document's avatar, typed metadata, and standalone body images at archive asset paths."""
     update: dict[str, object] = {}
     if entity.avatar_ref:
         update["avatar_ref"] = refs.get(entity.avatar_ref)
     if entity.meta:
         update["meta"] = _meta_assets(entity.meta, refs)
+    if entity.body_markdown:
+        rewritten = rewrite_body_asset_refs(entity.body_markdown, refs, from_prefix=ASSET_PREFIX, to_prefix="")
+        if rewritten != entity.body_markdown:
+            update["body_markdown"] = rewritten
     return entity.model_copy(update=update) if update else entity
 
 
 def _with_assets[E: Entity](entity: E, mapping: Mapping[str, str]) -> E:
-    """Point a document's avatar and typed metadata at the installed assets."""
+    """Point a document's avatar, typed metadata, and standalone body images at the installed assets."""
     update: dict[str, object] = {}
     if entity.avatar_ref:
         update["avatar_ref"] = mapping[entity.avatar_ref]
     if entity.meta:
         update["meta"] = _meta_assets(entity.meta, mapping)
+    if entity.body_markdown:
+        rewritten = rewrite_body_asset_refs(
+            entity.body_markdown,
+            mapping,
+            from_prefix=ARCHIVE_PREFIX,
+            to_prefix=ASSET_PREFIX,
+            match_with_prefix=True,
+        )
+        rewritten = rewrite_body_asset_refs(rewritten, mapping, from_prefix=ASSET_PREFIX, to_prefix=ASSET_PREFIX)
+        if rewritten != entity.body_markdown:
+            update["body_markdown"] = rewritten
     return entity.model_copy(update=update) if update else entity
 
 
@@ -258,6 +281,7 @@ def _world_dependencies(
         originals.update({(key, d.id): d for d in world.documents})
         avatars.update(_ASSET_DIR + d.avatar_ref for d in world.documents if d.avatar_ref)
         avatars.update(_ASSET_DIR + ref for d in world.documents if d.meta for ref in _asset_ids(d.meta.model_dump()))
+        avatars.update(_ASSET_DIR + ref for d in world.documents for ref in extract_body_asset_ids(d.body_markdown))
     for doc in content.entities:
         if doc.source:
             original = originals.get((doc.source.snapshot_id, doc.source.document_id))
@@ -321,10 +345,12 @@ class ModulePackageService(BaseService):
         for doc in folder.content.entities:
             if doc.meta:
                 refs |= _archive_paths(doc.meta.model_dump())
+            refs |= extract_body_archive_paths(doc.body_markdown)
         refs.update(_world_dependencies(folder.content, worlds, schema))
         if rule:
             refs.update(_ASSET_DIR + d.avatar_ref for d in rule.documents if d.avatar_ref)
             refs.update(_ASSET_DIR + ref for d in rule.documents if d.meta for ref in _asset_ids(d.meta.model_dump()))
+            refs.update(_ASSET_DIR + ref for d in rule.documents for ref in extract_body_asset_ids(d.body_markdown))
         if refs != set(files):
             raise ValidationError("Media files must match the references in the module")
         return ParsedPackage(

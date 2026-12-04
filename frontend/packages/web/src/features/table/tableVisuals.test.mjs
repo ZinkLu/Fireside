@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activeSpeakerAt, eventDocId, sceneImageAt } from "./tableVisuals.ts";
+import { activeBodyImageSelector, activeSpeakerAt, documentImageChoices, eventDocId, sceneImageAt } from "./tableVisuals.ts";
 
 const img = (ch) => ({ key: ch.repeat(64), width: 1024, height: 1024, face: "face-256-64-512" });
 
@@ -25,20 +25,39 @@ const ev = (seq, kind, overrides = {}) => ({
 });
 
 test("sceneImageAt follows live scene_place and cursor-scoped scene events without leaking away scenes", () => {
-  const images = { ent_hall: img("a"), ent_dock: img("b") };
+  const images = { ent_hall: img("a"), ent_dock: img("b"), med_snow: img("s"), med_brawl: img("r") };
 
   const events = [
     ev(1, "scene", { text: "Hall", detail: { doc: "ent_hall" } }),
     ev(2, "narration", { text: "Snow falls." }),
-    ev(3, "scene", { text: "Dock", detail: { doc: "ent_dock" } }),
-    ev(4, "scene", { text: "", detail: { doc: null } }),
+    ev(3, "scene", { text: "Hall", detail: { doc: "ent_hall", image: "med_snow" } }),
+    ev(4, "scene", { text: "Dock", detail: { doc: "ent_dock" } }),
+    ev(5, "scene", { text: "", detail: { doc: null } }),
   ];
 
-  assert.deepEqual(sceneImageAt({ scene_place: "ent_hall", images }, events), images.ent_hall);
-  assert.equal(sceneImageAt({ scene_place: null, images }, events), null, "Away viewer sees paper backdrop");
-  assert.deepEqual(sceneImageAt({ scene_place: null, images }, events, 2), images.ent_hall);
-  assert.deepEqual(sceneImageAt({ scene_place: null, images }, events, 3), images.ent_dock);
-  assert.equal(sceneImageAt({ scene_place: null, images }, events, 4), null, "Cleared place falls back to paper");
+  assert.deepEqual(sceneImageAt({ scene_place: "ent_hall", scene_image: null, images }, events), images.ent_hall);
+  assert.deepEqual(sceneImageAt({ scene_place: "ent_hall", scene_image: "med_brawl", images }, events), images.med_brawl);
+  assert.equal(sceneImageAt({ scene_place: null, scene_image: null, images }, events), null, "Away viewer sees paper backdrop");
+  assert.deepEqual(sceneImageAt({ scene_place: null, scene_image: null, images }, events, 2), images.ent_hall);
+  assert.deepEqual(sceneImageAt({ scene_place: null, scene_image: null, images }, events, 3), images.med_snow);
+  assert.deepEqual(sceneImageAt({ scene_place: null, scene_image: null, images }, events, 4), images.ent_dock);
+  assert.equal(sceneImageAt({ scene_place: null, scene_image: null, images }, events, 5), null, "Cleared place falls back to paper");
+});
+
+test("documentImageChoices and activeBodyImageSelector expose 1-based selectors instead of raw asset IDs", () => {
+  const entry = {
+    has_avatar: true,
+    body_markdown: "Hall.\n\n![雪夜酒馆](asset:med_snow)\n\n![](asset:med_plain)\n",
+  };
+
+  assert.deepEqual(documentImageChoices(entry), [
+    { value: "", label: "文档主图（默认）", assetId: null },
+    { value: "1", label: "#1 雪夜酒馆", assetId: "med_snow" },
+    { value: "2", label: "#2 正文附图", assetId: "med_plain" },
+  ]);
+  assert.equal(activeBodyImageSelector(entry, "med_snow"), "1");
+  assert.equal(activeBodyImageSelector(entry, "med_plain"), "2");
+  assert.equal(activeBodyImageSelector(entry, "med_other"), "");
 });
 
 test("activeSpeakerAt tracks speaker, clears on scene change or unillustrated speaker, and supports cursor", () => {

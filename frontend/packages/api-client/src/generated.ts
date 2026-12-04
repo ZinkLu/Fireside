@@ -2201,6 +2201,11 @@ export interface components {
             /** Doc Type */
             doc_type: string;
             /**
+             * Has Avatar
+             * @default false
+             */
+            has_avatar: boolean;
+            /**
              * Has Image
              * @default false
              */
@@ -2353,46 +2358,6 @@ export interface components {
              */
             properties: components["schemas"]["PropertySchema"][];
         };
-        /**
-         * Entity
-         * @description A Markdown projection of a document in a rule, world or module container.
-         */
-        Entity: {
-            /**
-             * Aliases
-             * @default []
-             */
-            aliases: string[];
-            /** Attributes */
-            attributes?: {
-                [key: string]: components["schemas"]["JsonValue"];
-            };
-            /** Avatar Ref */
-            avatar_ref?: string | null;
-            /**
-             * Body Markdown
-             * @default
-             */
-            body_markdown: string;
-            /** Container Id */
-            container_id: string;
-            /**
-             * Doc Type
-             * @default text
-             */
-            doc_type: string;
-            /** Id */
-            id: string;
-            meta?: components["schemas"]["CharacterMeta"] | null;
-            /** Name */
-            name: string;
-            source?: components["schemas"]["DocumentSource"] | null;
-            /**
-             * Summary
-             * @default
-             */
-            summary: string;
-        };
         /** EntityIn */
         EntityIn: {
             /**
@@ -2442,6 +2407,10 @@ export interface components {
             fingerprint: string;
             /** Id */
             id: string;
+            /** Images */
+            images?: {
+                [key: string]: components["schemas"]["ImageView"];
+            };
             meta?: components["schemas"]["CharacterMeta"] | null;
             /** Name */
             name: string;
@@ -2497,6 +2466,8 @@ export interface components {
         EventDetail: {
             /** Doc */
             doc?: string | null;
+            /** Image */
+            image?: string | null;
             /** Knowledge Title */
             knowledge_title?: string | null;
             /** Mechanics */
@@ -2611,6 +2582,8 @@ export interface components {
             pending_speakers: string[];
             /** Rules Name */
             rules_name: string;
+            /** Scene Image */
+            scene_image?: string | null;
             /** Scene Place */
             scene_place: string | null;
             /** Scene Time */
@@ -2972,6 +2945,10 @@ export interface components {
         KnowledgeBook: {
             /** Entries */
             entries: components["schemas"]["KnowledgeEntry"][];
+            /** Images */
+            images?: {
+                [key: string]: components["schemas"]["ImageView"];
+            };
             /** Seat Id */
             seat_id: string;
         };
@@ -3261,6 +3238,10 @@ export interface components {
             file_tree: components["schemas"]["TreeNode"][];
             /** Has Rule Snapshot */
             has_rule_snapshot: boolean;
+            /** Images */
+            images?: {
+                [key: string]: components["schemas"]["ImageView"];
+            };
             /** Seed */
             seed: string;
             /** Title */
@@ -3400,7 +3381,16 @@ export interface components {
         NarrationIn: {
             /** Client Key */
             client_key?: string | null;
-            /** Text */
+            /** Doc */
+            doc?: string | null;
+            /** Image */
+            image?: string | null;
+            /** Source Snapshot Id */
+            source_snapshot_id?: string | null;
+            /**
+             * Text
+             * @default
+             */
             text: string;
         };
         /** NotebookIn */
@@ -3975,6 +3965,11 @@ export interface components {
              */
             entity_avatar_ids: string[];
             /**
+             * Entity Body Ids
+             * @default []
+             */
+            entity_body_ids: string[];
+            /**
              * Entity Meta Ids
              * @default []
              */
@@ -4062,8 +4057,12 @@ export interface components {
             client_key?: string | null;
             /** Doc */
             doc?: string | null;
+            /** Image */
+            image?: string | null;
             /** Seat Id */
             seat_id: string;
+            /** Source Snapshot Id */
+            source_snapshot_id?: string | null;
             /** Text */
             text: string;
             /** Title */
@@ -4204,6 +4203,10 @@ export interface components {
         };
         /** RuleTextOut */
         RuleTextOut: {
+            /** Images */
+            images?: {
+                [key: string]: components["schemas"]["ImageView"];
+            };
             /** Text */
             text: string;
         };
@@ -4226,6 +4229,8 @@ export interface components {
         SceneIn: {
             /** Client Key */
             client_key?: string | null;
+            /** Image */
+            image?: string | null;
             /**
              * Members
              * @description Every character seat on scene after the change.
@@ -4233,6 +4238,8 @@ export interface components {
             members?: string[] | null;
             /** Place */
             place?: string | null;
+            /** Source Snapshot Id */
+            source_snapshot_id?: string | null;
             /** Time */
             time?: string | null;
             /** Title */
@@ -4261,6 +4268,10 @@ export interface components {
             body_markdown: string;
             /** Entity Id */
             entity_id: string | null;
+            /** Images */
+            images?: {
+                [key: string]: components["schemas"]["ImageView"];
+            };
             /** Name */
             name: string;
             /** Note */
@@ -4344,6 +4355,50 @@ export interface components {
              * @default
              */
             title: string;
+        };
+        /**
+         * SourceDocumentOut
+         * @description A pinned world document returned to an authorized reader with its scoped body images.
+         */
+        SourceDocumentOut: {
+            /**
+             * Aliases
+             * @default []
+             */
+            aliases: string[];
+            /** Attributes */
+            attributes?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Avatar Ref */
+            avatar_ref?: string | null;
+            /**
+             * Body Markdown
+             * @default
+             */
+            body_markdown: string;
+            /** Container Id */
+            container_id: string;
+            /**
+             * Doc Type
+             * @default text
+             */
+            doc_type: string;
+            /** Id */
+            id: string;
+            /** Images */
+            images?: {
+                [key: string]: components["schemas"]["ImageView"];
+            };
+            meta?: components["schemas"]["CharacterMeta"] | null;
+            /** Name */
+            name: string;
+            source?: components["schemas"]["DocumentSource"] | null;
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
         };
         /** StateChange */
         StateChange: {
@@ -6257,7 +6312,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Entity"];
+                    "application/json": components["schemas"]["SourceDocumentOut"];
                 };
             };
             /** @description Validation Error */

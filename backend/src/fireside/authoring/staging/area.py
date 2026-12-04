@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 
+from fireside_docs.body_images import extract_body_asset_ids
 from fireside_docs.document import (
     DocumentLinkTarget,
     DocumentNode,
@@ -267,6 +268,10 @@ class StagingArea:
             "summary": clip(doc.summary, 80),
             "body_lines": doc.body_lines,
             "body_chars": len(doc.body_markdown),
+            "has_image": bool(
+                (doc.base_entity.avatar_ref if doc.base_entity is not None else None)
+                or extract_body_asset_ids(doc.body_markdown)
+            ),
             **({"staged": True} if doc.staged else {}),
         }
 

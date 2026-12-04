@@ -4123,7 +4123,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Entity"
+                  "$ref": "#/components/schemas/SourceDocumentOut"
                 }
               }
             }
@@ -6862,6 +6862,11 @@
             "type": "boolean",
             "title": "Has Image",
             "default": false
+          },
+          "has_avatar": {
+            "type": "boolean",
+            "title": "Has Avatar",
+            "default": false
           }
         },
         "type": "object",
@@ -7212,91 +7217,6 @@
         ],
         "title": "DocumentTypeSchema"
       },
-      "Entity": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "container_id": {
-            "type": "string",
-            "title": "Container Id"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "doc_type": {
-            "type": "string",
-            "title": "Doc Type",
-            "default": "text"
-          },
-          "aliases": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Aliases",
-            "default": []
-          },
-          "summary": {
-            "type": "string",
-            "title": "Summary",
-            "default": ""
-          },
-          "avatar_ref": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Avatar Ref"
-          },
-          "attributes": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JsonValue"
-            },
-            "type": "object",
-            "title": "Attributes"
-          },
-          "body_markdown": {
-            "type": "string",
-            "title": "Body Markdown",
-            "default": ""
-          },
-          "source": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DocumentSource"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "meta": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CharacterMeta"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "container_id",
-          "name"
-        ],
-        "title": "Entity",
-        "description": "A Markdown projection of a document in a rule, world or module container."
-      },
       "EntityIn": {
         "properties": {
           "name": {
@@ -7444,6 +7364,13 @@
           "fingerprint": {
             "type": "string",
             "title": "Fingerprint"
+          },
+          "images": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ImageView"
+            },
+            "type": "object",
+            "title": "Images"
           }
         },
         "type": "object",
@@ -7706,6 +7633,17 @@
               }
             ],
             "title": "Doc"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
           }
         },
         "type": "object",
@@ -7857,6 +7795,17 @@
               }
             ],
             "title": "Scene Place"
+          },
+          "scene_image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Image"
           },
           "images": {
             "additionalProperties": {
@@ -8726,6 +8675,13 @@
             },
             "type": "array",
             "title": "Entries"
+          },
+          "images": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ImageView"
+            },
+            "type": "object",
+            "title": "Images"
           }
         },
         "type": "object",
@@ -9482,6 +9438,13 @@
           "has_rule_snapshot": {
             "type": "boolean",
             "title": "Has Rule Snapshot"
+          },
+          "images": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ImageView"
+            },
+            "type": "object",
+            "title": "Images"
           }
         },
         "type": "object",
@@ -9827,8 +9790,44 @@
           "text": {
             "type": "string",
             "maxLength": 2000,
-            "minLength": 1,
-            "title": "Text"
+            "title": "Text",
+            "default": ""
+          },
+          "doc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 240
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 240
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "source_snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Snapshot Id"
           },
           "client_key": {
             "anyOf": [
@@ -9844,9 +9843,6 @@
           }
         },
         "type": "object",
-        "required": [
-          "text"
-        ],
         "title": "NarrationIn"
       },
       "NotebookIn": {
@@ -10834,6 +10830,14 @@
             "title": "Entity Meta Ids",
             "default": []
           },
+          "entity_body_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Entity Body Ids",
+            "default": []
+          },
           "principal_ids": {
             "items": {
               "type": "string"
@@ -11024,13 +11028,38 @@
           "doc": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 240
               },
               {
                 "type": "null"
               }
             ],
             "title": "Doc"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 240
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "source_snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Snapshot Id"
           },
           "client_key": {
             "anyOf": [
@@ -11411,6 +11440,13 @@
           "text": {
             "type": "string",
             "title": "Text"
+          },
+          "images": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ImageView"
+            },
+            "type": "object",
+            "title": "Images"
           }
         },
         "type": "object",
@@ -11498,13 +11534,38 @@
           "place": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 240
               },
               {
                 "type": "null"
               }
             ],
             "title": "Place"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 240
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "source_snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Snapshot Id"
           },
           "members": {
             "anyOf": [
@@ -11620,6 +11681,13 @@
             },
             "type": "array",
             "title": "State"
+          },
+          "images": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ImageView"
+            },
+            "type": "object",
+            "title": "Images"
           }
         },
         "type": "object",
@@ -11818,6 +11886,98 @@
         },
         "type": "object",
         "title": "SessionIn"
+      },
+      "SourceDocumentOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "container_id": {
+            "type": "string",
+            "title": "Container Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "doc_type": {
+            "type": "string",
+            "title": "Doc Type",
+            "default": "text"
+          },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Aliases",
+            "default": []
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary",
+            "default": ""
+          },
+          "avatar_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Ref"
+          },
+          "attributes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Attributes"
+          },
+          "body_markdown": {
+            "type": "string",
+            "title": "Body Markdown",
+            "default": ""
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocumentSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CharacterMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "images": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ImageView"
+            },
+            "type": "object",
+            "title": "Images"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "container_id",
+          "name"
+        ],
+        "title": "SourceDocumentOut",
+        "description": "A pinned world document returned to an authorized reader with its scoped body images."
       },
       "StateChange": {
         "properties": {

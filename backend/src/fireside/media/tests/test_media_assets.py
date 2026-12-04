@@ -116,6 +116,7 @@ async def test_purge_in_use_then_gc(tmp_path):
     assert e.value.details == {
         "entity_avatar_ids": [w.s.entity_ids["Mara"]],
         "entity_meta_ids": [],
+        "entity_body_ids": [],
         "principal_ids": ["prn_01J00000000000000000000000"],
         "module_version_ids": [],
         "world_snapshot_ids": [],
@@ -295,3 +296,127 @@ async def test_references_follow_asset_ids_inside_document_metadata(tmp_path):
             await w.assets.purge_asset(a.id)
     assert e.value.code == ErrorCode.E_MEDIA_IN_USE
     assert e.value.details["entity_meta_ids"] == [w.s.entity_ids["Mara"]]
+
+
+async def test_references_follow_standalone_body_images_across_live_frozen_and_container_delete(tmp_path):
+    """Standalone body asset refs block purge across live docs, frozen module/world/rule snapshots, and allow container delete for internal refs."""
+    from fireside.models.ids import EntityId, RuleSnapshotId, stable_id
+    from fireside.models.rule import RuleDocument, RuleSnapshot, rule_fingerprint
+    from fireside.models.world import Entity, TreeNode, WorldEdition, WorldSnapshot
+    from fireside.module.service.modules import ModuleService
+    from fireside.world.service.worlds import WorldService
+
+    w = await make_world(tmp_path)
+    worlds = await w.env.load(WorldService)
+    modules = await w.env.load(ModuleService)
+
+    live_img = (await _upload(w, png_bytes((11, 22, 33)), role="reference")).asset
+    ignored_img = (await _upload(w, png_bytes((44, 55, 66)), role="reference")).asset
+    world_img = (await _upload(w, png_bytes((77, 88, 99)), role="reference")).asset
+    rule_img = (await _upload(w, png_bytes((101, 102, 103)), role="reference")).asset
+
+    body = (
+        f"Intro paragraph with inline ![ignored](asset:{ignored_img.id}).\n\n"
+        f"```markdown\n![fenced](asset:{ignored_img.id})\n```\n\n"
+        f"![Snow night](asset:{live_img.id})\n"
+    )
+    async with w.env.write():
+        await w.entities.update_entity(w.s.entity_ids["Tavern"], body_markdown=body)
+
+    # Inline and fenced references do not count; standalone body reference blocks purge.
+    async with w.env.read():
+        ignored_refs = await w.assets.references(ignored_img.id)
+        live_refs = await w.assets.references(live_img.id)
+    assert ignored_refs.empty
+    assert live_refs.entity_body_ids == (w.s.entity_ids["Tavern"],)
+    assert live_refs.module_version_ids == ()
+
+    with pytest.raises(DomainError) as exc:
+        async with w.env.write():
+            await w.assets.purge_asset(live_img.id)
+    assert exc.value.code == ErrorCode.E_MEDIA_IN_USE
+    assert exc.value.details["entity_body_ids"] == [w.s.entity_ids["Tavern"]]
+
+    # Freezing a module version records module_version_ids ref even after the live body drops it.
+    async with w.env.write():
+        frozen = await modules.save_version(w.s.module_id, label="With body art")
+        await w.entities.update_entity(w.s.entity_ids["Tavern"], body_markdown="Cleared.")
+    async with w.env.read():
+        frozen_refs = await w.assets.references(live_img.id)
+    assert frozen_refs.entity_body_ids == ()
+    assert frozen_refs.module_version_ids == (frozen.id,)
+
+    # Frozen rule snapshot body ref blocks purge via rule_snapshot_ids.
+    rule_doc_id = EntityId("ent_rule_body_art")
+    rule_doc = RuleDocument(
+        id=rule_doc_id,
+        container_id=w.s.world_id,
+        name="Combat Diagram",
+        doc_type="text",
+        body_markdown=f"Rules overview.\n\n![Flanking](asset:{rule_img.id})\n",
+        path="Combat Diagram",
+    )
+    rule_tree = (TreeNode(id=rule_doc_id, kind="file"),)
+    fp = rule_fingerprint("bodytest", "Body Test Rules", (), rule_tree, (rule_doc,))
+    rsn = RuleSnapshot(
+        id=RuleSnapshotId(stable_id("rsn", fp)),
+        system="bodytest",
+        title="Body Test Rules",
+        fingerprint=fp,
+        doc_types=(),
+        file_tree=rule_tree,
+        documents=(rule_doc,),
+    )
+    async with w.env.write():
+        await w.env.repos.rule_snapshots.archive(rsn)
+    async with w.env.read():
+        rule_refs = await w.assets.references(rule_img.id)
+    assert rule_refs.rule_snapshot_ids == (rsn.id,)
+
+    # Pinned world snapshot body ref blocks purge via world_snapshot_ids.
+    async with w.env.write():
+        src_world = await worlds.create_world(name="Source Atlas")
+        src_doc = await w.entities.create_entity(
+            src_world.id,
+            name="Harbor Map",
+            body_markdown=f"Atlas entry.\n\n![Harbor](asset:{world_img.id})\n",
+        )
+        wsnap = WorldSnapshot(
+            edition=WorldEdition(
+                world_id=src_world.id,
+                name=src_world.name,
+                file_tree=(TreeNode(id=src_doc.id, kind="file"),),
+            ),
+            documents=(
+                Entity(
+                    id=src_doc.id,
+                    container_id=src_world.id,
+                    name=src_doc.name,
+                    body_markdown=src_doc.body_markdown,
+                ),
+            ),
+        )
+        await w.env.repos.worlds.save_snapshot(wsnap)
+        pin_mod = await modules.create(title="Pinned Module")
+        mod_row = await w.env.repos.modules.get(pin_mod.module.id)
+        assert mod_row is not None
+        await w.env.repos.modules.save(mod_row.model_copy(update={"sources": (wsnap.binding,)}))
+    async with w.env.read():
+        world_refs = await w.assets.references(world_img.id)
+    assert wsnap.binding.snapshot_id in world_refs.world_snapshot_ids
+
+    # Container deletion treats container-local body refs as internal and succeeds.
+    async with w.env.write():
+        temp_world = await worlds.create_world(name="Disposable World")
+        local_asset = (
+            await w.assets.upload_asset(world_id=temp_world.id, data=png_bytes((200, 150, 50)), role="reference")
+        ).asset
+        await w.entities.create_entity(
+            temp_world.id,
+            name="Sketch",
+            body_markdown=f"Notes.\n\n![Local sketch](asset:{local_asset.id})\n",
+        )
+    async with w.env.write():
+        await worlds.delete_world(temp_world.id)
+    async with w.env.read():
+        assert await w.env.repos.worlds.get(temp_world.id) is None

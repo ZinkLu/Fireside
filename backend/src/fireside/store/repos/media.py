@@ -6,11 +6,12 @@ import builtins
 import logging
 from collections.abc import Iterable, Sequence
 
+from fireside_docs.body_images import ASSET_PREFIX, extract_body_asset_ids
 from fireside_kernel.errors import DomainError, ErrorCode, NotFound
 from fireside_kernel.paging import Page, decode_cursor, paginate
 from sqlalchemy import ColumnElement, Select, func, literal_column, or_, select, text, update
 
-from fireside.models.ids import MediaAssetId, WorldId
+from fireside.models.ids import EntityId, MediaAssetId, ModuleVersionId, WorldId
 from fireside.models.media import FaceFocus, MediaAsset, MediaRole, MediaStatus, References
 from fireside.store.entities.access import PrincipalEntity
 from fireside.store.entities.media import MediaAssetData, MediaAssetEntity
@@ -140,6 +141,7 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
                 update={
                     "entity_avatar_ids": tuple(key for key in refs.entity_avatar_ids if key not in local),
                     "entity_meta_ids": tuple(key for key in refs.entity_meta_ids if key not in local),
+                    "entity_body_ids": tuple(key for key in refs.entity_body_ids if key not in local),
                 }
             )
             if not external.empty:
@@ -150,6 +152,7 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
                 )
 
     async def references(self, asset_id: MediaAssetId) -> References:
+        needle = ASSET_PREFIX + asset_id
         ents = await self._execute(
             select(EntityEntity.id).where(EntityEntity.avatar_ref == asset_id).order_by(EntityEntity.id)
         )
@@ -158,11 +161,20 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
                     WHERE t.type = 'text' AND t.value = :asset_id ORDER BY d.id"""),
             {"asset_id": asset_id},
         )
+        body_candidates = await self._execute(
+            select(EntityEntity.id, EntityEntity.body_markdown)
+            .where(func.instr(EntityEntity.body_markdown, needle) > 0)
+            .order_by(EntityEntity.id)
+        )
+        body_ents = tuple(
+            EntityId(doc_id)
+            for doc_id, body in body_candidates.all()
+            if isinstance(body, str) and asset_id in extract_body_asset_ids(body)
+        )
         prns = await self._execute(
             select(PrincipalEntity.id).where(PrincipalEntity.avatar_ref == asset_id).order_by(PrincipalEntity.id)
         )
-        # Frozen versions retain avatar references in content_json.entities[].avatar_ref, and any asset named
-        # by a document's typed metadata.
+        # Frozen versions retain avatar, metadata, and standalone body image references until they are removed.
         versions = await self._execute(
             select(literal_column("mv.id"))
             .select_from(text("module_versions AS mv, json_each(mv.content_json, '$.entities') AS ent"))
@@ -176,6 +188,17 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
             .order_by(text("mv.id")),
             {"asset_id": asset_id},
         )
+        version_body_rows = await self._execute(
+            text("""SELECT mv.id, json_extract(ent.value, '$.body_markdown')
+                    FROM module_versions AS mv, json_each(mv.content_json, '$.entities') AS ent
+                    WHERE instr(coalesce(json_extract(ent.value, '$.body_markdown'), ''), :needle) > 0"""),
+            {"needle": needle},
+        )
+        version_ids = set(versions.scalars())
+        for version_id, body in version_body_rows.all():
+            if isinstance(body, str) and asset_id in extract_body_asset_ids(body):
+                version_ids.add(ModuleVersionId(version_id))
+
         snapshots = await self._execute(
             text("""SELECT DISTINCT r.id FROM rule_snapshots r, json_each(r.content_json, '$.documents') doc
                  WHERE json_extract(doc.value, '$.avatar_ref') = :asset_id OR EXISTS (
@@ -183,6 +206,17 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
                  ORDER BY r.id"""),
             {"asset_id": asset_id},
         )
+        rule_body_rows = await self._execute(
+            text("""SELECT r.id, json_extract(doc.value, '$.body_markdown')
+                    FROM rule_snapshots r, json_each(r.content_json, '$.documents') doc
+                    WHERE instr(coalesce(json_extract(doc.value, '$.body_markdown'), ''), :needle) > 0"""),
+            {"needle": needle},
+        )
+        rule_snapshot_ids = set(snapshots.scalars())
+        for snapshot_id, body in rule_body_rows.all():
+            if isinstance(body, str) and asset_id in extract_body_asset_ids(body):
+                rule_snapshot_ids.add(snapshot_id)
+
         world_snapshots = await self._execute(
             text("""SELECT DISTINCT snapshot_id FROM world_snapshot_documents
                     WHERE (json_extract(document_json, '$.avatar_ref') = :asset_id OR EXISTS (
@@ -195,13 +229,31 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
                     ) ORDER BY snapshot_id"""),
             {"asset_id": asset_id},
         )
+        world_body_rows = await self._execute(
+            text("""SELECT snapshot_id, json_extract(document_json, '$.body_markdown')
+                    FROM world_snapshot_documents
+                    WHERE instr(coalesce(json_extract(document_json, '$.body_markdown'), ''), :needle) > 0
+                      AND snapshot_id IN (
+                        SELECT json_extract(s.value, '$.snapshot_id') FROM modules m, json_each(m.sources_json) s
+                        UNION
+                        SELECT json_extract(s.value, '$.snapshot_id') FROM module_versions v,
+                            json_each(v.content_json, '$.sources') s
+                    )"""),
+            {"needle": needle},
+        )
+        world_snapshot_ids = set(world_snapshots.scalars())
+        for snapshot_id, body in world_body_rows.all():
+            if isinstance(body, str) and asset_id in extract_body_asset_ids(body):
+                world_snapshot_ids.add(snapshot_id)
+
         return References(
-            world_snapshot_ids=tuple(world_snapshots.scalars()),
+            world_snapshot_ids=tuple(sorted(world_snapshot_ids)),
             entity_avatar_ids=tuple(ents.scalars()),
             entity_meta_ids=tuple(meta_ents.scalars()),
+            entity_body_ids=body_ents,
             principal_ids=tuple(prns.scalars()),
-            module_version_ids=tuple(versions.scalars()),
-            rule_snapshot_ids=tuple(snapshots.scalars()),
+            module_version_ids=tuple(sorted(version_ids)),
+            rule_snapshot_ids=tuple(sorted(rule_snapshot_ids)),
         )
 
     # Keep this method last so its name does not shadow list in type annotations.

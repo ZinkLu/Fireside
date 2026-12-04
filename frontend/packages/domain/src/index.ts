@@ -2,6 +2,8 @@ export type * from "@fireside/api-client";
 
 export { formatWhen } from "./dates";
 
+export { extractBodyImages, formatBodyImageBlock, hasStandaloneBodyImage, parseBodyImageBlock, type BodyImage } from "./bodyImages";
+
 export { documentNode, type DocumentNode } from "./document";
 
 export { isBoolean, isJsonObject, isJsonValue, isNumber, isString } from "./json";

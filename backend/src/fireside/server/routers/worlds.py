@@ -23,7 +23,7 @@ from fireside.models.world import (
 )
 from fireside.server.container import ServerContainer
 from fireside.server.deps import authenticate, entity_service, get_container, owner_only, read, world_service, write
-from fireside.server.dto import EntityOut, extended
+from fireside.server.dto import EntityOut, body_images, entity_out_list, extended
 from fireside.server.guards import host_allowed, origin_allowed
 from fireside.server.realtime_protocol import RealtimeAuth
 from fireside.store.orm.session import close_current_session
@@ -178,7 +178,7 @@ async def list_entities(
 ) -> list[EntityOut]:
     async with read(c):
         found = await entities.list_entities(world_id, doc_type=doc_type, q=q)
-    return [EntityOut.of(entity) for entity in found]
+        return await entity_out_list(c.repos.media_assets, found)
 
 
 @router.post("/worlds/{world_id}/entities", status_code=201, operation_id="worlds_entities_create")
@@ -200,7 +200,8 @@ async def create_entity(
             meta=body.meta,
             parent_id=body.parent_id,
         )
-    return EntityOut.of(entity)
+        imgs = await body_images(c.repos.media_assets, entity.body_markdown)
+    return EntityOut.of(entity, images=imgs)
 
 
 @router.get("/worlds/{world_id}/knowledge-preview", operation_id="worlds_knowledge_preview")
@@ -225,7 +226,9 @@ async def get_entity(
     entity_id: EntityId, c: ServerContainer = Depends(get_container), entities: EntityService = Depends(entity_service)
 ) -> EntityOut:
     async with read(c):
-        return EntityOut.of(await entities.get_entity(entity_id))
+        entity = await entities.get_entity(entity_id)
+        imgs = await body_images(c.repos.media_assets, entity.body_markdown)
+        return EntityOut.of(entity, images=imgs)
 
 
 @router.patch("/entities/{entity_id}", operation_id="entities_update")
@@ -249,7 +252,8 @@ async def update_entity(
             clear_meta=body.clear_meta,
             expected_fingerprint=body.expected_fingerprint,
         )
-    return EntityOut.of(entity)
+        imgs = await body_images(c.repos.media_assets, entity.body_markdown)
+    return EntityOut.of(entity, images=imgs)
 
 
 @router.delete("/entities/{entity_id}", status_code=204, operation_id="entities_delete")

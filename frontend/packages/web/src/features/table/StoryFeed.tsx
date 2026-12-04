@@ -1,8 +1,8 @@
 import type { GameDraft, GameEvent, ImageView, SeatPublic } from "@fireside/api-client";
 import { continuesAuthor, isNumber, isString, seatNameOf, speakerOf } from "@fireside/domain";
 import { Action, Collapsible, hasScriptWrapper, Narration, preventOrphanMiddleDot, Seal, Speech, StageCue, StreamingText, useReducedMotion } from "@fireside/ui";
-import { memo, type CSSProperties } from "react";
-import { tableImageOf } from "../../shared/api/mediaImage";
+import { memo, useState, type CSSProperties } from "react";
+import { bodyImageSrcSet, mediaImageUrl, tableImageOf } from "../../shared/api/mediaImage";
 import { Icon } from "../../shared/ui/Icon";
 import { SeatAvatar } from "./CastList";
 import { DiceCheck } from "./DiceCheck";
@@ -128,17 +128,48 @@ function StateLine({ event }: { event: GameEvent }) {
   </p>;
 }
 
+function StoryAttachment({ image, alt }: { image: ImageView; alt: string }) {
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+
+  if (failedKey === image.key) return null;
+
+  return (
+    <figure className="fs-story-attachment">
+      <img
+        src={mediaImageUrl(image.key, "medium")}
+        srcSet={bodyImageSrcSet(image)}
+        sizes="(max-width: 760px) 100vw, 680px"
+        alt={alt}
+        width={image.width}
+        height={image.height}
+        loading="lazy"
+        decoding="async"
+        onError={() => { setFailedKey(image.key); }}
+      />
+    </figure>
+  );
+}
+
 export const EventLine = memo(function EventLine({ event, previous, seats, images, from, liveCheck }: LineProps) {
   const seat = seatColorOf(seats, event.author_seat_id);
   const authorSeat = seats.find((item) => item.id === event.author_seat_id);
   const docId = eventDocId(event, seats);
   const image = tableImageOf(images, docId);
+  const storyImage = event.kind === "narration" ? tableImageOf(images, event.detail.image) : null;
   const role: SeatPublic["role"] = event.detail.voice ? "npc" : (authorSeat?.role ?? "player");
   const speakerName = continuesAuthor(previous, event) ? undefined : speakerOf(seats, event);
   const speaker = speakerName ? <SpeakerCue name={speakerName} image={image} role={role} seat={seat} /> : undefined;
 
   switch (event.kind) {
-    case "narration": return <Narration><Reveal text={event.text} from={from} /></Narration>;
+    case "narration":
+      return storyImage ? (
+        <div className="fs-narration-illustrated">
+          <Narration><Reveal text={event.text} from={from} /></Narration>
+          <StoryAttachment image={storyImage} alt={event.text} />
+        </div>
+      ) : (
+        <Narration><Reveal text={event.text} from={from} /></Narration>
+      );
     case "speech": return <Speech speaker={speaker} seat={seat} quoted={hasScriptWrapper(event.text, "speech")}><Reveal text={event.text} from={from} /></Speech>;
     case "action": return <Action actor={speaker} seat={seat} quoted={hasScriptWrapper(event.text, "action")}><Reveal text={event.text} from={from} /></Action>;
     case "roll": return event.detail.roll ? <RollCard liveCheck={liveCheck} roll={event.detail.roll} name={event.detail.roll.actor || seatNameOf(seats, event.author_seat_id)} seat={seat} image={image} /> : <StageCue>{event.text}</StageCue>;

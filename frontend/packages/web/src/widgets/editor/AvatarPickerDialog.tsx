@@ -12,7 +12,9 @@ interface AvatarPickerDialogProps {
   worldId: string;
   current: string | null;
   documentName: string;
-  onSelect: (avatarId: string | null) => void;
+  mode?: "avatar" | "body";
+  onSelect?: (avatarId: string | null) => void;
+  onPickAsset?: (asset: MediaAsset) => void;
   onClose: () => void;
 }
 
@@ -38,10 +40,19 @@ function AvatarOption({ asset, selected, disabled, onPick }: {
   );
 }
 
-/** Visual portrait picker with direct upload and media library selection. */
-export function AvatarPickerDialog({ worldId, current, documentName, onSelect, onClose }: AvatarPickerDialogProps) {
+/** Visual image picker with direct upload and media library selection, shared by avatars and body images. */
+export function AvatarPickerDialog({
+  worldId,
+  current,
+  documentName,
+  mode = "avatar",
+  onSelect,
+  onPickAsset,
+  onClose,
+}: AvatarPickerDialogProps) {
   const client = useClient();
-  const portrait = useMediaAsset(current);
+  const isBody = mode === "body";
+  const portrait = useMediaAsset(isBody ? null : current);
   const currentImage = portrait.data?.image;
 
   const media = useQuery({
@@ -49,17 +60,24 @@ export function AvatarPickerDialog({ worldId, current, documentName, onSelect, o
     queryFn: () => client.GET<Page<MediaAsset>>(`/worlds/${worldId}/media`, { query: { kind: "image", limit: 100 } }),
   });
 
+  const chooseAsset = (asset: MediaAsset) => {
+    onPickAsset?.(asset);
+    onSelect?.(asset.id);
+    onClose();
+  };
+
   const upload = useAction(
-    (file: File) => client.upload<MediaAsset>(`/worlds/${worldId}/media`, file, {
-      title: documentName.trim() || file.name.replace(/\.[^.]+$/, ""),
-      role: "portrait",
-    }),
+    (file: File) => {
+      const stem = file.name.replace(/\.[^.]+$/, "");
+
+      return client.upload<MediaAsset>(`/worlds/${worldId}/media`, file, {
+        title: isBody ? stem : (documentName.trim() || stem),
+        role: isBody ? "reference" : "portrait",
+      });
+    },
     {
       invalidate: [["media", worldId]],
-      onSuccess: (asset) => {
-        onSelect(asset.id);
-        onClose();
-      },
+      onSuccess: (asset) => { chooseAsset(asset); },
       onError: () => true,
     },
   );
@@ -69,26 +87,26 @@ export function AvatarPickerDialog({ worldId, current, documentName, onSelect, o
   return (
     <Dialog
       open
-      title="选择头像"
+      title={isBody ? "插入图片" : "选择头像"}
       onClose={() => { if (!upload.isPending) onClose(); }}
-      footer={current ? (
+      footer={!isBody && current ? (
         <Button
           disabled={upload.isPending}
-          onClick={() => { onSelect(null); onClose(); }}
+          onClick={() => { onSelect?.(null); onClose(); }}
         >
           移除头像
         </Button>
       ) : undefined}
     >
       <div className="ed-dialog-grid">
-        {portrait.data && currentImage ? (
+        {!isBody && portrait.data && currentImage ? (
           <div className="ed-avatar-section">
             <span className="ed-avatar-section-label">头像取景</span>
             <FaceFrameEditor key={currentImage.face} asset={portrait.data} image={currentImage} worldId={worldId} />
           </div>
         ) : null}
         <FilePicker
-          label="上传新头像"
+          label={isBody ? "上传新图片" : "上传新头像"}
           accept="image/png,image/jpeg,image/webp"
           disabled={upload.isPending}
           hint="PNG / JPG / WebP"
@@ -103,15 +121,15 @@ export function AvatarPickerDialog({ worldId, current, documentName, onSelect, o
                 <AvatarOption
                   key={asset.id}
                   asset={asset}
-                  selected={asset.id === current}
+                  selected={!isBody && asset.id === current}
                   disabled={upload.isPending}
-                  onPick={() => { onSelect(asset.id); onClose(); }}
+                  onPick={() => { chooseAsset(asset); }}
                 />
               ))}
             </div>
           </div>
         ) : media.isSuccess ? (
-          <p className="muted" style={{ margin: 0 }}>画册里还没有肖像，可以直接上传一张。</p>
+          <p className="muted" style={{ margin: 0 }}>{isBody ? "上传第一张图片，就能直接插入正文。" : "画册里还没有肖像，可以直接上传一张。"}</p>
         ) : null}
       </div>
     </Dialog>

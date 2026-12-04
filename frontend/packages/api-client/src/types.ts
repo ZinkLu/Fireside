@@ -26,7 +26,7 @@ export type WorldSource = Schemas["WorldSource"];
 
 export type LibraryEntry = Schemas["LibraryEntry"];
 
-export type SourceDocument = Schemas["Entity"];
+export type SourceDocument = Schemas["SourceDocumentOut"];
 
 export type World = Schemas["World"];
 
@@ -88,6 +88,8 @@ export type RuleCalcOut = Schemas["RuleCalcOut"];
 export type RuleAiTestIn = Schemas["RuleAiTestIn"];
 
 export type RuleAiTestOut = Schemas["RuleAiTestOut"];
+
+export type RuleText = Schemas["RuleTextOut"];
 
 export type ModuleVersion = Schemas["ModuleVersionOut"];
 

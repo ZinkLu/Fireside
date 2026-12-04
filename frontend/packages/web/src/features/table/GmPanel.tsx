@@ -33,7 +33,7 @@ import { GmTools } from "./GmTools";
 import { KnowledgePanel, MarkdownText } from "./KnowledgePanel";
 import { seatColorOf } from "./seatColor";
 import { NotePanel } from "./SeatPanels";
-import { bookDocumentOptions } from "./tableVisuals";
+import { activeBodyImageSelector, bookDocumentOptions, documentImageChoices } from "./tableVisuals";
 
 interface SeatDialog { kind: "reveal" | "roll" | "state" | "view"; seat: SeatDetail }
 
@@ -43,14 +43,32 @@ function RevealDialog({ game, seat, onClose }: { game: GameDetail; seat: SeatDet
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const [doc, setDoc] = useState("");
+  const [imageSelector, setImageSelector] = useState("");
 
   const docOptions = useMemo(
     () => [{ value: "", label: "不附图" }, ...bookDocumentOptions(book.data)],
     [book.data],
   );
 
+  const selectedEntry = useMemo(
+    () => book.data?.entries.find((entry) => entry.id === doc),
+    [book.data, doc],
+  );
+
+  const imageChoices = useMemo(() => documentImageChoices(selectedEntry), [selectedEntry]);
+
+  const effectiveImage = imageChoices.some((choice) => choice.value === imageSelector)
+    ? imageSelector
+    : (imageChoices.at(0)?.value ?? "");
+
   const reveal = useAction(() => client.POST(`/games/${game.id}/reveals`, {
-    body: { seat_id: seat.seat_id, title: title.trim(), text: text.trim(), doc: doc || null },
+    body: {
+      seat_id: seat.seat_id,
+      title: title.trim(),
+      text: text.trim(),
+      doc: doc || null,
+      image: doc && effectiveImage ? effectiveImage : null,
+    },
   }), {
     invalidate: [qk.gameKnowledge(game.id, seat.seat_id), qk.gamePrivate(game.id), qk.game(game.id)],
     successText: "已透露",
@@ -64,7 +82,17 @@ function RevealDialog({ game, seat, onClose }: { game: GameDetail; seat: SeatDet
       <Field label="内容"><TextArea value={text} onChange={setText} rows={5} maxLength={2000} /></Field>
       {docOptions.length > 1 ? (
         <Field label="附带资料图（可选）">
-          <Select aria-label="附带资料图（可选）" value={doc} onChange={setDoc} options={docOptions} />
+          <Select aria-label="附带资料图（可选）" value={doc} onChange={(next) => { setDoc(next); setImageSelector(""); }} options={docOptions} />
+        </Field>
+      ) : null}
+      {doc && imageChoices.length > 0 ? (
+        <Field label="文档内图片">
+          <Select
+            aria-label="文档内图片"
+            value={effectiveImage}
+            onChange={setImageSelector}
+            options={imageChoices.map(({ value, label }) => ({ value, label }))}
+          />
         </Field>
       ) : null}
       {reveal.error ? <Banner tone="danger">{errorText(reveal.error)}</Banner> : null}
@@ -168,28 +196,64 @@ function GmSeatRow({ game, seat, onOpen }: { game: GameDetail; seat: SeatDetail;
   );
 }
 
+interface SceneUpdateBody {
+  title?: string;
+  time?: string;
+  members?: string[];
+  place?: string | null;
+  image?: string | null;
+}
+
 function SceneForm({ game }: { game: GameDetail }) {
   const book = useGameBook(game, true);
   const [members, setMembers] = useState<string[] | null>(null);
   const [title, setTitle] = useState("");
   const [time, setTime] = useState("");
   const [place, setPlace] = useState<string>(game.scene_place ?? "");
+  const [imageOverride, setImageOverride] = useState<string | null>(null);
 
   const placeOptions = useMemo(
     () => [{ value: "", label: "不指定地点" }, ...bookDocumentOptions(book.data)],
     [book.data],
   );
 
+  const selectedEntry = useMemo(
+    () => book.data?.entries.find((entry) => entry.id === place),
+    [book.data, place],
+  );
+
+  const imageChoices = useMemo(() => {
+    const choices = documentImageChoices(selectedEntry);
+
+    if (!choices.length) return [];
+
+    if (choices[0]?.value === "") return choices;
+
+    return [{ value: "", label: "不指定配图", assetId: null }, ...choices];
+  }, [selectedEntry]);
+
+  const initialImageSelector = useMemo(
+    () => (place === (game.scene_place ?? "") ? activeBodyImageSelector(selectedEntry, game.scene_image) : ""),
+    [place, game.scene_place, game.scene_image, selectedEntry],
+  );
+
+  const imageSelector = imageOverride ?? initialImageSelector;
   const nextPlace = place || null;
+  const placeChanged = nextPlace !== game.scene_place;
+  const imageChanged = imageSelector !== initialImageSelector;
 
   const save = useGameAction<undefined>(game.id, "scene", () => {
-    const base = {
+    const body: SceneUpdateBody = {
       title: title.trim() || undefined,
       time: time.trim() || undefined,
       members: members ?? undefined,
     };
 
-    return nextPlace !== game.scene_place ? { ...base, place: nextPlace } : base;
+    if (placeChanged) body.place = nextPlace;
+
+    if (imageChanged || (placeChanged && imageSelector)) body.image = imageSelector || null;
+
+    return body;
   });
 
   const selected = members ?? game.seats.filter((seat) => seat.role !== "gm" && seat.on_scene).map((seat) => seat.id);
@@ -210,7 +274,17 @@ function SceneForm({ game }: { game: GameDetail }) {
       <Field label="时间"><TextInput value={time} onChange={setTime} maxLength={120} placeholder={game.scene_time || undefined} /></Field>
       {placeOptions.length > 1 ? (
         <Field label="场景地点">
-          <Select aria-label="场景地点" value={place} onChange={setPlace} options={placeOptions} />
+          <Select aria-label="场景地点" value={place} onChange={(next) => { setPlace(next); setImageOverride(""); }} options={placeOptions} />
+        </Field>
+      ) : null}
+      {place && imageChoices.length > 1 ? (
+        <Field label="场景配图（可选）">
+          <Select
+            aria-label="场景配图（可选）"
+            value={imageSelector}
+            onChange={setImageOverride}
+            options={imageChoices.map(({ value, label }) => ({ value, label }))}
+          />
         </Field>
       ) : null}
       <ActionRow align="end">
@@ -270,7 +344,7 @@ export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly Sea
       {live ? (
         <PanelSection title="场景与在场人物">
           <Collapsible summary={`切换场景 · ${game.scene_title}`}>
-            <SceneForm key={`${game.scene_title}:${game.scene_time}:${game.scene_place ?? ""}`} game={game} />
+            <SceneForm key={`${game.scene_title}:${game.scene_time}:${game.scene_place ?? ""}:${game.scene_image ?? ""}`} game={game} />
           </Collapsible>
         </PanelSection>
       ) : null}
