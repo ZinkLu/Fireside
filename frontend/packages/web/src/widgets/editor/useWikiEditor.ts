@@ -83,7 +83,8 @@ export function useWikiEditor(entity: Entity) {
   // A draft stored before typed metadata existed keeps the document's current metadata.
   const draft = stored ? { ...initial, ...stored } : initial;
   const changedExternally = Boolean(stored && stored.fingerprint !== entity.fingerprint && draft.baseline !== initial.baseline);
-  const invalidate = [["entities", entity.container_id], qk.worlds(), qk.world(entity.container_id), ["module"]];
+  // Seats live on documents, so a save can change the seat count the module list shows.
+  const invalidate = [["entities", entity.container_id], qk.worlds(), qk.world(entity.container_id), ["module"], qk.modules()];
   const mutationKey = ["wiki-entity-write", key];
 
   const save = useAction(async () => {
