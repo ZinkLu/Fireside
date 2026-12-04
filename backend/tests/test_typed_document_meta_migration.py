@@ -5,6 +5,7 @@ import sqlite3
 
 from alembic import command
 from fireside.models.ids import EntityId, GameId, ModuleId, ModuleVersionId, SeatId, WorldId
+from fireside.play.service.games import GameService
 from fireside.store.database import alembic_config
 
 from tests.support.env import make_env
@@ -148,4 +149,43 @@ async def test_seats_move_from_the_module_cast_into_typed_document_metadata(tmp_
         ("Odd", "player"),
     ]
     assert [seat.name for seat in seats] == ["Mara"]
+    await env.db.dispose()
+
+
+async def test_frozen_versions_keep_their_cast_order_and_untreed_seats(tmp_path):
+    """A frozen cast keeps its order and every seat, even where the file tree disagrees or is empty."""
+    path = tmp_path / "fireside.db"
+    command.upgrade(alembic_config(path), "0006_shared_scene")
+    reordered = {
+        **FROZEN_CONTENT,
+        "cast": [{"entity_id": ODD, "role": "player"}, {"entity_id": OREN, "role": "npc"}, {"entity_id": MARA}],
+        # Mara is missing from the tree; the tree orders Oren before Odd.
+        "file_tree": [{"id": doc, "kind": "file", "name": "", "parent_id": None} for doc in (QUINN, OREN, ODD)],
+    }
+    untreed = {**FROZEN_CONTENT, "file_tree": []}
+    versions = {ModuleVersionId("mver_reordered"): reordered, ModuleVersionId("mver_untreed"): untreed}
+    with sqlite3.connect(path) as conn:
+        conn.executescript(LEGACY_ROWS)
+        conn.executemany(
+            "INSERT INTO module_versions (id, module_id, number, label, fingerprint, content_json, created_at)"
+            " VALUES (?, ?, ?, 'Later', 'f', ?, ?)",
+            [(vid, MODULE, n, json.dumps(content), NOW) for n, (vid, content) in enumerate(versions.items(), 2)],
+        )
+    env = await make_env(tmp_path)
+    games = await env.load(GameService)
+
+    async with env.read() as repos:
+        frozen = {vid: await repos.module_versions.get(vid) for vid in versions}
+    assert [(e.name, role) for e, role in frozen[ModuleVersionId("mver_reordered")].content.seated] == [
+        ("Odd", "player"),
+        ("Oren", "npc"),
+        ("Mara", "player"),
+    ]
+    for version_id in versions:
+        async with env.write():
+            game = await games.open(version_id)
+        async with env.read() as repos:
+            seats = [seat for seat in await repos.seats.for_game(game.id) if seat.role != "gm"]
+        expected = ["Odd", "Oren", "Mara"] if version_id == "mver_reordered" else ["Mara", "Oren", "Odd"]
+        assert [seat.name for seat in sorted(seats, key=lambda seat: seat.sort_order)] == expected
     await env.db.dispose()
