@@ -894,7 +894,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Media Content */
+        /**
+         * Media Content
+         * @description Download the stored original with credentials, or a fixed rendition of a Story Table portrait.
+         */
         get: operations["media_content"];
         put?: never;
         post?: never;
@@ -932,6 +935,30 @@ export interface paths {
         put?: never;
         /** Media Gc */
         post: operations["media_gc"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/media/img/{key}/{variant}.webp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Media Image
+         * @description Serve a fixed WebP rendition of an image by content digest, without credentials.
+         *
+         *     The digest acts as the capability: it leaves the server only in owner media payloads and in payloads filtered
+         *     for their audience. Variants are thumb, medium, wide and face-{x}-{y}-{s}, where the face box must be the
+         *     image's current or default box. Originals are never served here.
+         */
+        get: operations["media_image"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2504,6 +2531,27 @@ export interface components {
              */
             seat_ids: string[];
         };
+        /**
+         * FaceFocus
+         * @description The square that small avatars show, in the pixel coordinates of the stored original.
+         */
+        FaceFocus: {
+            /**
+             * S
+             * @description Side length
+             */
+            s: number;
+            /**
+             * X
+             * @description Left edge
+             */
+            x: number;
+            /**
+             * Y
+             * @description Top edge
+             */
+            y: number;
+        };
         /** ForkIn */
         ForkIn: {
             /**
@@ -2838,6 +2886,28 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * ImageView
+         * @description An image as payloads carry it: the content digest, the original size and the face variant name.
+         *
+         *     Clients build every image address from these values, so payloads never contain a URL or a storage location.
+         */
+        ImageView: {
+            /**
+             * Face
+             * @description Variant name of the face crop, such as face-384-122-768
+             */
+            face: string;
+            /** Height */
+            height: number;
+            /**
+             * Key
+             * @description SHA-256 digest of the stored original
+             */
+            key: string;
+            /** Width */
+            width: number;
+        };
         /** InviteIn */
         InviteIn: {
             /** Expires In Days */
@@ -2985,8 +3055,8 @@ export interface components {
              * @default []
              */
             aliases: string[];
-            /** Avatar Ref */
-            avatar_ref: string | null;
+            /** @description The character portrait, if it has one */
+            avatar: components["schemas"]["ImageView"] | null;
             /** Entity Id */
             entity_id: string;
             /** Name */
@@ -3038,6 +3108,8 @@ export interface components {
         MediaPatch: {
             /** Caption */
             caption?: string | null;
+            /** @description Face box in the pixels of the original; null restores the default box */
+            focus?: components["schemas"]["FaceFocus"] | null;
             /** License Note */
             license_note?: string | null;
             /** Role */
@@ -6430,6 +6502,7 @@ export interface operations {
     media_content: {
         parameters: {
             query?: {
+                /** @description A fixed WebP rendition for Story Table portraits; omit it for the original */
                 variant?: ("thumb" | "medium") | null;
             };
             header?: never;
@@ -6510,6 +6583,45 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["GcReport"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    media_image: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                variant: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The WebP rendition */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": unknown;
+                };
+            };
+            /** @description The client already holds this rendition */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

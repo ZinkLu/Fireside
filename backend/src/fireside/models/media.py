@@ -26,7 +26,7 @@ IMAGE_ROLES: frozenset[str] = frozenset({"portrait", "scene", "cover", "referenc
 AUDIO_ROLES: frozenset[str] = frozenset({"bgm", "ambience", "sfx", "voice", "other"})
 
 # Fields editable through PATCH.
-MUTABLE_FIELDS: frozenset[str] = frozenset({"title", "caption", "tags", "role", "license_note"})
+MUTABLE_FIELDS: frozenset[str] = frozenset({"title", "caption", "tags", "role", "license_note", "focus"})
 
 
 class MediaProvenance(FrozenModel):
@@ -34,6 +34,26 @@ class MediaProvenance(FrozenModel):
 
     kind: MediaProvenanceKind
     license_note: str | None = None
+
+
+class FaceFocus(FrozenModel):
+    """The square that small avatars show, in the pixel coordinates of the stored original."""
+
+    x: int = Field(ge=0, description="Left edge")
+    y: int = Field(ge=0, description="Top edge")
+    s: int = Field(ge=1, description="Side length")
+
+
+class ImageView(FrozenModel):
+    """An image as payloads carry it: the content digest, the original size and the face variant name.
+
+    Clients build every image address from these values, so payloads never contain a URL or a storage location.
+    """
+
+    key: str = Field(description="SHA-256 digest of the stored original")
+    width: int
+    height: int
+    face: str = Field(description="Variant name of the face crop, such as face-384-122-768")
 
 
 class MediaAsset(FrozenModel):
@@ -51,6 +71,8 @@ class MediaAsset(FrozenModel):
     caption: str | None = None
     tags: tuple[str, ...] = ()
     license_note: str | None = None  # Editable license statement, initially copied from provenance.
+    #: The face box chosen by the author; images without one use the default box.
+    focus: FaceFocus | None = None
     provenance: MediaProvenance
     status: MediaStatus = "active"
     created_at: datetime
@@ -111,10 +133,9 @@ class ContentHandle(FrozenModel):
 
     mime: str
     size_bytes: int
-    etag: str  # Original SHA-256 digest, optionally followed by a variant suffix.
+    etag: str  # SHA-256 digest of the original.
     path: Path | None = None
     data: bytes | None = None
-    variant: str | None = None
 
 
 class GcReport(FrozenModel):
@@ -142,6 +163,8 @@ __all__ = [
     "MEDIA_KINDS",
     "MEDIA_ROLES",
     "MUTABLE_FIELDS",
+    "FaceFocus",
+    "ImageView",
     "MediaAsset",
     "MediaKind",
     "MediaProvenance",

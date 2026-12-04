@@ -1,4 +1,4 @@
-import type { GameDetail, Lobby as LobbyData, LobbySeat, SeatOccupant } from "@fireside/api-client";
+import type { GameDetail, ImageView, Lobby as LobbyData, LobbySeat, SeatOccupant } from "@fireside/api-client";
 import { chooseOccupant, defaultSeatChoices, seatInitial, seatPlans, type SeatChoice } from "@fireside/domain";
 import {
   Banner,
@@ -24,7 +24,7 @@ import { SeatAvatar } from "../features/table/CastList";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
-import { useMediaUrl } from "../shared/api/useMediaUrl";
+import { mediaImageUrl } from "../shared/api/mediaImage";
 import { errorText } from "../shared/i18n/errors";
 import { APP_MODULES } from "../shared/modules";
 import { useAppTheme } from "../shared/appTheme";
@@ -40,7 +40,7 @@ interface SeatEntry {
   aliases: readonly string[];
   role: LobbySeat["role"];
   summary: string;
-  avatarRef: string | null;
+  avatar: ImageView | null;
   seatColor?: string;
   crestVariant: CrestVariant;
 }
@@ -128,7 +128,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
       aliases: [],
       role: "gm",
       summary: "讲述故事流转，演绎各方人物并裁定检定。",
-      avatarRef: null,
+      avatar: null,
       seatColor: "var(--brass)",
       crestVariant: "compass",
     };
@@ -141,7 +141,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
       aliases: seatAliases(seat),
       role: seat.role,
       summary: seat.summary,
-      avatarRef: seat.avatar_ref,
+      avatar: seat.avatar,
       seatColor: seatToken(index + 1),
       crestVariant: PLAYER_CRESTS[index % PLAYER_CRESTS.length],
     }));
@@ -228,10 +228,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
 
   const note = seatContextNote(focused, focusedOccupant);
 
-  const { url: focusedPortrait } = useMediaUrl(
-    focused.avatarRef ? `/media/${focused.avatarRef}/content` : null,
-    focused.role !== "gm",
-  );
+  const focusedPortrait = focused.avatar && focused.role !== "gm" ? mediaImageUrl(focused.avatar.key, "medium") : null;
 
   const mine = choices.find((choice) => choice.occupant === "me");
   const mineEntry = mine ? pickEntries.find((entry) => entry.entityId === mine.entity_id) : undefined;
@@ -272,7 +269,8 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
         onClick={() => { setFocusedKey(entry.key); }}
       >
         <SeatAvatar
-          seat={{ name: entry.name, avatar_ref: entry.avatarRef, role: entry.role }}
+          seat={{ name: entry.name, role: entry.role }}
+          image={entry.avatar}
           color={entry.role === "gm" ? undefined : entry.seatColor}
           size="md"
           circle

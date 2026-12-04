@@ -187,13 +187,18 @@ if [[ "$status" != "201" ]]; then
   cat "$work/media.json" >&2 || true
   exit 1
 fi
-media_id="$("$py" -c '
+read -r media_id media_key < <("$py" -c '
 import json, sys
 media = json.load(open(sys.argv[1]))
 assert (media["mime"], media["width"], media["height"]) == ("image/png", 600, 300), media
-print(media["id"])
-' "$work/media.json")"
-curl -fsS -o "$work/thumb" "$base/api/v1/media/$media_id/content?variant=thumb"
+assert media["image"] == {"key": media["key"], "width": 600, "height": 300, "face": "face-150-0-300"}, media
+print(media["id"], media["key"])
+' "$work/media.json")
+curl -fsS -o "$work/original" "$base/api/v1/media/$media_id/content"
+cmp -s "$work/original" "$work/upload.png" || { echo "The stored original differs from the upload" >&2; exit 1; }
+curl -fsS -D "$work/thumb.headers" -o "$work/thumb" "$base/api/v1/media/img/$media_key/thumb.webp"
+grep -qi '^cache-control: public, max-age=31536000, immutable' "$work/thumb.headers" \
+  || { echo "The image rendition is not cached as immutable" >&2; cat "$work/thumb.headers" >&2; exit 1; }
 "$py" -I -c 'import sys; from PIL import Image; im = Image.open(sys.argv[1]); assert (im.format, im.size) == ("WEBP", (256, 128))' \
   "$work/thumb"
 (cd "$work" && "$work/venv/bin/fireside" --home "$work/home" --json media check) | "$py" -c '

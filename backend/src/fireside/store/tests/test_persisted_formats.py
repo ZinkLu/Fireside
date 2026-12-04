@@ -7,7 +7,7 @@ from pathlib import Path
 
 from fireside.models.agents import ToolCallRecord
 from fireside.models.ids import EntityId, RuleSnapshotId, SeatId, WorldId
-from fireside.models.media import MediaProvenance
+from fireside.models.media import FaceFocus, MediaProvenance
 from fireside.models.play import EventDetail, EventVisibility, PendingRoll, RollOutcome, Scene, StateChange
 from fireside.world.service.entities import entity_fingerprint
 from fireside.models.rule import DocumentTypeSchema, PropertySchema, resolve_rule_schema
@@ -20,6 +20,7 @@ from fireside.models.world import document_paths
 from fireside.models.rule import RuleDocument, RuleSnapshot, rule_fingerprint
 
 from fireside.store.codec import to_jsonable
+from fireside.store.entities.media import MediaAssetData
 from fireside.store.orm.types import JsonOf
 
 SNAPSHOT = Path(__file__).with_name("persisted_formats.json")
@@ -138,6 +139,12 @@ def current_formats() -> dict[str, object]:
                 PendingRoll, PendingRoll(seat_id=SEAT, formula="1d20", reason="r", comparator="<=", target=12)
             ),
             "media_provenance": _column(MediaProvenance, MediaProvenance(kind="uploaded", license_note="mine")),
+            "media_asset_data": _column(
+                MediaAssetData,
+                MediaAssetData(
+                    width=1536, height=2048, title="Mara", tags=("hero",), focus=FaceFocus(x=384, y=122, s=768)
+                ),
+            ),
             "tool_calls": _column(
                 tuple[ToolCallRecord, ...],
                 (ToolCallRecord(name="roll", args={"f": "1d20"}, result_preview="17", result_chars=2, ms=5),),
@@ -175,6 +182,13 @@ def test_json_columns_round_trip():
     ):
         column = JsonOf(tp)
         assert column.process_result_value(column.process_bind_param(value, None), None) == value  # pyrefly: ignore[bad-argument-type]
+
+
+def test_media_rows_stored_before_face_boxes_load_with_the_default_box():
+    stored = '{"width":640,"height":480,"duration_ms":null,"title":"Inn","caption":null,"tags":[],"license_note":null}'
+    data = JsonOf(MediaAssetData).process_result_value(stored, None)
+    assert data == MediaAssetData(width=640, height=480, title="Inn")
+    assert data is not None and data.focus is None
 
 
 def test_events_stored_with_a_party_group_keep_their_recorded_audience():

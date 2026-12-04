@@ -1,4 +1,4 @@
-"""Validate and store assets and their derived variants."""
+"""Validate and store media assets and their metadata."""
 
 from __future__ import annotations
 
@@ -14,15 +14,18 @@ from fireside_kernel.clock import Clock
 from fireside_kernel.errors import DomainError, ErrorCode, Immutable, NotFound, PreconditionFailed, ValidationError
 from fireside_kernel.events import EventCollector
 from fireside_kernel.paging import Page
+from pydantic import ValidationError as PydanticValidationError
 
 from fireside.media.config import MediaConfig
 from fireside.media.policy import IMAGE_MIMES, MediaPolicy, check_role_for_kind, default_role, kind_of_mime
 from fireside.media.probes import AudioProbe, ImageProbe
+from fireside.media.variants import check_focus
 from fireside.models.events import MediaAssetArchived, MediaAssetCreated, MediaAssetUpdated
 from fireside.models.ids import MediaAssetId, WorldId, new_media_asset_id
 from fireside.models.media import (
     MUTABLE_FIELDS,
     ContentHandle,
+    FaceFocus,
     MediaAsset,
     MediaKind,
     MediaProvenance,
@@ -50,13 +53,6 @@ def _prepare_image(image_probe: ImageProbe, data: bytes) -> tuple[bytes, str, in
     return clean, mime, w, h
 
 
-def _build_variant(blobs: BlobStore, image_probe: ImageProbe, ref: BlobRef, variant: str, px: int) -> tuple[bytes, str]:
-    """Generate a requested image variant."""
-    out, mime = image_probe.thumbnail(blobs.read(ref), px)
-    blobs.put_derived(ref, variant, out, mime)
-    return out, mime
-
-
 @dataclass(frozen=True, kw_only=True)
 class _MetaChanges:
     """Allowed metadata changes to an asset."""
@@ -67,6 +63,20 @@ class _MetaChanges:
     tags: list[str] | None = None
     role: str | None = None
     clear: list[str] = field(default_factory=list)
+
+
+def _focus_change(value: object, asset: MediaAsset) -> FaceFocus | None:
+    """Validate a face box against the image; None restores the default box."""
+    if asset.kind != "image":
+        raise ValidationError("Only images have a face box", {"kind": asset.kind})
+    if value is None:
+        return None
+    try:
+        box = FaceFocus.model_validate(value)
+    except PydanticValidationError as exc:
+        raise ValidationError("Invalid face box", {"focus": value if isinstance(value, dict) else None}) from exc
+    check_focus(box, asset.width, asset.height)
+    return box
 
 
 def _meta_changes(patch: Mapping[str, object], kind: MediaKind) -> _MetaChanges:
@@ -107,7 +117,7 @@ def _meta_changes(patch: Mapping[str, object], kind: MediaKind) -> _MetaChanges:
 
 
 class MediaAssetService(BaseService):
-    """Validate and store assets and their derived variants."""
+    """Validate and store media assets and their metadata."""
 
     clock: Clock
     collector: EventCollector
@@ -228,34 +238,19 @@ class MediaAssetService(BaseService):
             world_id, kind=kind, role=role, status=status, q=q, cursor=cursor, limit=limit
         )
 
-    async def open_content(self, asset_id: MediaAssetId, *, variant: str | None = None) -> ContentHandle:
-        """Resolve original or derived content for reading."""
+    async def open_content(self, asset_id: MediaAssetId) -> ContentHandle:
+        """Resolve the stored original for reading; renditions are served by digest instead."""
         a = await self._asset(asset_id)
         ref = BlobRef(a.blob_ref)
         blobs = self.blobs
         if not await asyncio.to_thread(blobs.exists, ref):
             logger.warning("media content missing asset=%s ref=%s", a.id, a.blob_ref)
             raise DomainError(ErrorCode.E_MEDIA_CONTENT_MISSING, "Media file missing", {"asset_id": a.id})
-        if variant is None or variant == "original":
-            path = await asyncio.to_thread(blobs.local_path, ref)
-            if path is not None:
-                return ContentHandle(mime=a.mime, size_bytes=a.size_bytes, etag=a.blob_ref, path=path)
-            data = await asyncio.to_thread(blobs.read, ref)
-            return ContentHandle(mime=a.mime, size_bytes=a.size_bytes, etag=a.blob_ref, data=data)
-        sizes = self.config.variant_px()
-        if variant not in sizes:
-            raise ValidationError("Unsupported variant", {"variant": variant, "allowed": sorted(sizes)})
-        if a.kind != "image":
-            raise ValidationError("Audio assets have no variants", {"variant": variant, "kind": a.kind})
-        cached = await asyncio.to_thread(blobs.open_derived, ref, variant)
-        if cached is not None:
-            logger.debug("derived cache hit asset=%s variant=%s", a.id, variant)
-            return ContentHandle(
-                mime="image/webp", size_bytes=len(cached), etag=f"{a.blob_ref}:{variant}", data=cached, variant=variant
-            )
-        out, mime = await asyncio.to_thread(_build_variant, blobs, self.image_probe, ref, variant, sizes[variant])
-        logger.info("derived variant built asset=%s variant=%s bytes=%d", a.id, variant, len(out))
-        return ContentHandle(mime=mime, size_bytes=len(out), etag=f"{a.blob_ref}:{variant}", data=out, variant=variant)
+        path = await asyncio.to_thread(blobs.local_path, ref)
+        if path is not None:
+            return ContentHandle(mime=a.mime, size_bytes=a.size_bytes, etag=a.blob_ref, path=path)
+        data = await asyncio.to_thread(blobs.read, ref)
+        return ContentHandle(mime=a.mime, size_bytes=a.size_bytes, etag=a.blob_ref, data=data)
 
     async def update_asset_meta(self, asset_id: MediaAssetId, patch: Mapping[str, object]) -> MediaAsset:
         """Update the editable asset metadata."""
@@ -265,6 +260,7 @@ class MediaAssetService(BaseService):
             logger.warning("update_asset_meta rejected immutable fields asset=%s fields=%s", asset_id, bad)
             raise Immutable("Media content and provenance are immutable", {"fields": bad, "asset_id": asset_id})
         c = _meta_changes(patch, a.kind)
+        focus = _focus_change(patch["focus"], a) if "focus" in patch else None
         out = await self.media_assets.update_meta(
             asset_id,
             title=c.title,
@@ -272,7 +268,8 @@ class MediaAssetService(BaseService):
             tags=c.tags,
             role=c.role,
             license_note=c.license_note,
-            clear=c.clear,
+            focus=focus,
+            clear=[*c.clear, "focus"] if "focus" in patch and focus is None else c.clear,
         )
         self.collector.collect(MediaAssetUpdated(world_id=a.world_id, asset_id=asset_id))
         logger.info("media meta updated id=%s fields=%s", asset_id, sorted(patch))

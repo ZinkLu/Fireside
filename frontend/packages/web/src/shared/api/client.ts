@@ -4,7 +4,7 @@ import { createContext, useContext, useSyncExternalStore } from "react";
 import { mediaCache } from "./mediaCache";
 
 // SAFETY: Vite inlines every VITE_-prefixed env value as a string at build time; undefined covers the unset variable.
-const base = (import.meta.env.VITE_API_BASE as string | undefined) ?? "/api/v1";
+export const apiBase = (import.meta.env.VITE_API_BASE as string | undefined) ?? "/api/v1";
 const GUEST_KEY = "fireside.guest-session.v2";
 const OWNER_KEY = "fireside.owner-passphrase.v1";
 
@@ -96,7 +96,7 @@ export function useOwnerPassphrase() {
 }
 
 export function clientForView(guest = readGuestSession()): FiresideClient {
-  return createClient({ baseUrl: base, token: guest?.token ?? ownerPassphrase ?? undefined });
+  return createClient({ baseUrl: apiBase, token: guest?.token ?? ownerPassphrase ?? undefined });
 }
 
 /** Every request resolves the current tab's identity. */

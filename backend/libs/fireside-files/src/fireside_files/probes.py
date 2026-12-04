@@ -10,15 +10,16 @@ from fractions import Fraction
 
 from fireside_kernel.errors import DomainError, ErrorCode
 
+from fireside_files.metadata import is_png, is_webp, strip_png_metadata, strip_webp_metadata
+
 logger = logging.getLogger(__name__)
 
 _FORMAT_MIME = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}
 
 
 class PillowImageProbe:
-    def __init__(self, *, jpeg_quality: int = 95, thumb_quality: int = 82) -> None:
+    def __init__(self, *, jpeg_quality: int = 95) -> None:
         self.jpeg_quality = jpeg_quality
-        self.thumb_quality = thumb_quality
 
     @staticmethod
     def _open(data: bytes):  # type: ignore[no-untyped-def]
@@ -41,63 +42,60 @@ class PillowImageProbe:
         logger.debug("image probe %s %dx%d", mime, w, h)
         return mime, w, h
 
-    def thumbnail(self, data: bytes, max_px: int) -> tuple[bytes, str]:
+    def thumbnail(
+        self,
+        data: bytes,
+        max_px: int,
+        *,
+        box: tuple[int, int, int, int] | None = None,
+        quality: int = 82,
+        method: int = 4,
+    ) -> tuple[bytes, str]:
+        """Encode a WebP preview no larger than max_px, optionally cropped to box (left, top, right, bottom)."""
         from PIL import ImageOps  # noqa: PLC0415
 
         im = self._open(data)
         im = ImageOps.exif_transpose(im) or im
+        if box is not None:
+            im = im.crop(box)
         if im.mode not in ("RGB", "RGBA"):
             im = im.convert("RGBA" if "A" in im.getbands() or im.mode == "P" else "RGB")
         im = im.copy()
         im.thumbnail((max_px, max_px))
         buf = io.BytesIO()
-        im.save(buf, format="WEBP", quality=self.thumb_quality, method=4)
+        im.save(buf, format="WEBP", quality=quality, method=method)
         out = buf.getvalue()
-        logger.debug("thumbnail %dpx → %d bytes", max_px, len(out))
+        logger.debug("thumbnail %dpx box=%s → %d bytes", max_px, box, len(out))
         return out, "image/webp"
 
-    def _save_options(self, fmt: str) -> dict[str, object]:
-        """Select output options for the requested image format."""
-        if fmt == "JPEG":
-            return {"quality": self.jpeg_quality, "optimize": True}
-        if fmt == "WEBP":
-            return {"lossless": True}
-        if fmt == "PNG":
-            return {"optimize": False}
-        return {}
-
     def strip_metadata(self, data: bytes) -> bytes:
-        """Remove embedded metadata before storing the image."""
+        """Remove embedded metadata before storing the image.
+
+        PNG and WebP keep their image data byte for byte: only metadata chunks are dropped, so the stored master is
+        never larger than the upload and is not re-encoded. JPEG is re-encoded once to apply its EXIF orientation.
+        """
+        if is_png(data):
+            out = strip_png_metadata(data)
+        elif is_webp(data):
+            out = strip_webp_metadata(data)
+        else:
+            out = self._reencode_jpeg(data)
+        logger.debug("strip_metadata %d → %d bytes", len(data), len(out))
+        return out
+
+    def _reencode_jpeg(self, data: bytes) -> bytes:
+        """Re-encode a JPEG upright and without EXIF; any other format is refused."""
         from PIL import Image, ImageOps  # noqa: PLC0415
 
         im = self._open(data)
-        fmt = im.format
-        if fmt not in _FORMAT_MIME:
-            raise DomainError(ErrorCode.E_MEDIA_UNSUPPORTED, "Unsupported image format", {"format": fmt})
+        if im.format != "JPEG":
+            raise DomainError(ErrorCode.E_MEDIA_UNSUPPORTED, "Unsupported image format", {"format": im.format})
+        im = ImageOps.exif_transpose(im) or im
+        clean = Image.new(im.mode, im.size)
+        clean.paste(im)
         buf = io.BytesIO()
-        if getattr(im, "is_animated", False):
-            frames: list[Image.Image] = []
-            for i in range(getattr(im, "n_frames", 1)):
-                im.seek(i)
-                frames.append(im.copy())
-            for f in frames:
-                f.info = {}
-            first = frames[0]
-            first.save(buf, format=fmt, save_all=True, append_images=frames[1:], lossless=True)
-        else:
-            if fmt == "JPEG":
-                im = ImageOps.exif_transpose(im) or im
-            clean = Image.new(im.mode, im.size)
-            clean.paste(im)
-            palette = im.getpalette() if im.mode == "P" else None
-            if palette:
-                clean.putpalette(palette)
-                if "transparency" in im.info:
-                    clean.info["transparency"] = im.info["transparency"]
-            clean.save(buf, format=fmt, **self._save_options(fmt))
-        out = buf.getvalue()
-        logger.debug("strip_metadata %s %d → %d bytes", fmt, len(data), len(out))
-        return out
+        clean.save(buf, format="JPEG", quality=self.jpeg_quality, optimize=True)
+        return buf.getvalue()
 
 
 # ---------------------------------------------------------------------- audio

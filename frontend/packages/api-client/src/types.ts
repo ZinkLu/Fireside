@@ -317,6 +317,10 @@ export interface UsageAggregate {
 }
 
 // Media
+export type ImageView = Schemas["ImageView"];
+
+export type FaceFocus = Schemas["FaceFocus"];
+
 export type MediaRole = "portrait" | "scene" | "cover" | "bgm" | "ambience" | "sfx" | "voice" | "reference" | "other";
 
 export interface MediaAsset {
@@ -336,8 +340,12 @@ export interface MediaAsset {
   status: "active" | "archived";
   created_at: string;
   updated_at: string;
-  content_url: string;
-  thumb_url?: string;
+  /** SHA-256 digest of the stored original; image addresses are built from it. */
+  key: string;
+  /** The face box the author set; null means the server's default box. */
+  focus: FaceFocus | null;
+  /** How payloads describe the image; null for audio. */
+  image: ImageView | null;
   created?: boolean;
 }
 

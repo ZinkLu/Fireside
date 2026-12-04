@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from fireside.authoring.service.authoring import AuthoringService
     from fireside.media.service.assets import MediaAssetService
     from fireside.media.service.gc import MediaGcService
+    from fireside.media.service.images import MediaImageService
     from fireside.models.access import Authenticated, Principal
     from fireside.models.play import Seat
     from fireside.module.service.modules import ModuleService
@@ -199,6 +200,12 @@ async def media_gc_service(c: ServerContainer = Depends(get_container)) -> Media
     from fireside.media.service.gc import MediaGcService
 
     return await c.load(MediaGcService)
+
+
+async def media_image_service(c: ServerContainer = Depends(get_container)) -> MediaImageService:
+    from fireside.media.service.images import MediaImageService
+
+    return await c.load(MediaImageService)
 
 
 async def game_service(c: ServerContainer = Depends(get_container)) -> GameService:

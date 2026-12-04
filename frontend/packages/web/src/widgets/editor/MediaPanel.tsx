@@ -5,6 +5,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { uploadWithProgress, UploadFailure } from "../../shared/api/upload";
 import { useClient } from "../../shared/api/client";
+import { mediaImageUrl } from "../../shared/api/mediaImage";
 import { qk } from "../../shared/api/qk";
 import { useAction } from "../../shared/api/useAction";
 import { QueryState } from "../../shared/ui/QueryState";
@@ -23,12 +24,11 @@ const ROLES = [
 const sizeText = (bytes: number) => bytes > 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${String(Math.ceil(bytes / 1024))} KB`;
 
 function MediaPreview({ asset, full = false }: { asset: MediaAsset; full?: boolean }) {
-  const c = useClient();
   const [missing, setMissing] = useState(false);
 
   if (missing) return <div className="world-media-missing"><span>文件暂时无法读取</span><span>可在素材详情中打开原文件</span></div>;
 
-  return asset.kind === "image" ? <img src={c.url(`/media/${asset.id}/content${full ? "?variant=medium" : "?variant=thumb"}`)} alt={asset.title || "世界素材"} loading="lazy" onError={() => { setMissing(true); }} /> : <div className="world-audio-preview"><span>音频</span><small>{asset.duration_ms ? `${String(Math.round(asset.duration_ms / 1000))} 秒` : "声音素材"}</small></div>;
+  return asset.kind === "image" ? <img src={mediaImageUrl(asset.key, full ? "medium" : "thumb")} alt={asset.title || "世界素材"} loading="lazy" onError={() => { setMissing(true); }} /> : <div className="world-audio-preview"><span>音频</span><small>{asset.duration_ms ? `${String(Math.round(asset.duration_ms / 1000))} 秒` : "声音素材"}</small></div>;
 }
 
 function UploadDialog({ worldId, onClose }: { worldId: string; onClose: () => void }) {

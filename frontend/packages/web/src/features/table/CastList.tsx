@@ -1,14 +1,21 @@
-import type { GameDetail, SeatPublic } from "@fireside/api-client";
+import type { GameDetail, ImageView, SeatPublic } from "@fireside/api-client";
 import { seatInitial, seatRoleLabels } from "@fireside/domain";
 import { Avatar, Tag } from "@fireside/ui";
+import { faceImageUrl } from "../../shared/api/mediaImage";
 import { useMediaUrl } from "../../shared/api/useMediaUrl";
 import { seatColorOf } from "./seatColor";
 
-interface AvatarSeat { name: string; avatar_ref: string | null; role: SeatPublic["role"] }
+interface AvatarSeat { name: string; avatar_ref?: string | null; role: SeatPublic["role"] }
 
-/** Resolve the character portrait media URL and render the shared @fireside/ui Avatar. */
-export function SeatAvatar({ seat, color, size = "md", circle, turn, up, away }: {
+/**
+ * Render the shared @fireside/ui Avatar with the character portrait.
+ *
+ * Payloads that carry an ImageView show its face rendition. Story Table seats still name the portrait asset, so they
+ * load its thumb rendition through the authenticated content route until the table payloads carry images (#91).
+ */
+export function SeatAvatar({ seat, image, color, size = "md", circle, turn, up, away }: {
   seat: AvatarSeat;
+  image?: ImageView | null;
   color?: string;
   size?: "xs" | "sm" | "md" | "lg" | "xl";
   circle?: boolean;
@@ -16,12 +23,12 @@ export function SeatAvatar({ seat, color, size = "md", circle, turn, up, away }:
   up?: boolean;
   away?: boolean;
 }) {
-  const { url } = useMediaUrl(seat.avatar_ref ? `/media/${seat.avatar_ref}/content` : null, true, { variant: "thumb" });
+  const { url } = useMediaUrl(!image && seat.avatar_ref ? `/media/${seat.avatar_ref}/content` : null, true, { variant: "thumb" });
 
   return (
     <Avatar
       name={seat.name}
-      src={url}
+      src={image ? faceImageUrl(image) : url}
       initial={seatInitial(seat.name)}
       size={size}
       circle={circle}

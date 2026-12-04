@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import math
+import random
 import struct
 import wave
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from fireside_kernel.blobs import BlobStore
 from fireside.media.service.assets import MediaAssetService
 from fireside.media.config import MediaConfig
 from fireside.media.service.gc import MediaGcService
+from fireside.media.service.images import MediaImageService
 from fireside.media.probes import AudioProbe, ImageProbe
 from fireside.store.orm.transaction import transaction_scope
 from tests.support.env import make_env, seed
@@ -27,6 +29,17 @@ from fireside.world.service.entities import EntityService
 def png_bytes(color=(200, 40, 40), size=(64, 48)) -> bytes:
     buf = io.BytesIO()
     Image.new("RGB", size, color).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def noise_image(size=(768, 1024), seed=7) -> Image.Image:
+    """An image that compresses poorly, like a painted master."""
+    return Image.frombytes("RGB", size, random.Random(seed).randbytes(size[0] * size[1] * 3))
+
+
+def encoded(im: Image.Image, fmt: str, **options) -> bytes:
+    buf = io.BytesIO()
+    im.save(buf, format=fmt, **options)
     return buf.getvalue()
 
 
@@ -65,6 +78,7 @@ class World:
     assets: MediaAssetService
     gc: MediaGcService
     entities: EntityService
+    images: MediaImageService
     transaction: Any = transaction_scope
 
     async def build[S: BaseService](self, cls: type[S], **deps: object) -> S:
@@ -93,4 +107,5 @@ async def make_world(tmp_path, *, config: MediaConfig | None = None) -> World:
         assets=await env.load(MediaAssetService),
         gc=await env.load(MediaGcService),
         entities=await env.load(EntityService),
+        images=await env.load(MediaImageService),
     )

@@ -11,7 +11,7 @@ from fireside_kernel.paging import Page, decode_cursor, paginate
 from sqlalchemy import ColumnElement, Select, func, literal_column, or_, select, text, update
 
 from fireside.models.ids import MediaAssetId, WorldId
-from fireside.models.media import MediaAsset, MediaRole, MediaStatus, References
+from fireside.models.media import FaceFocus, MediaAsset, MediaRole, MediaStatus, References
 from fireside.store.entities.access import PrincipalEntity
 from fireside.store.entities.games import SeatEntity
 from fireside.store.entities.media import MediaAssetData, MediaAssetEntity
@@ -27,7 +27,7 @@ def _asset_id(a: MediaAsset) -> str:
 
 
 _E = MediaAssetEntity
-_CLEARABLE = frozenset({"caption", "license_note"})
+_CLEARABLE = frozenset({"caption", "license_note", "focus"})
 
 
 def _contains_ci(expr: ColumnElement[str], q: str) -> ColumnElement[bool]:
@@ -60,6 +60,21 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
         )
         return found[0] if found else None
 
+    async def get_many(self, asset_ids: Iterable[MediaAssetId]) -> builtins.list[MediaAsset]:
+        """Return the assets with these ids, in any world and with any status."""
+        wanted = sorted(set(asset_ids))
+        if not wanted:
+            return []
+        return await self._assets(select(MediaAssetEntity).where(MediaAssetEntity.id.in_(wanted)))
+
+    async def images_by_blob(self, ref: str) -> builtins.list[MediaAsset]:
+        """Return every image asset stored under this digest, in any world and with any status."""
+        return await self._assets(
+            select(MediaAssetEntity)
+            .where(MediaAssetEntity.blob_ref == ref, MediaAssetEntity.kind == "image")
+            .order_by(MediaAssetEntity.id)
+        )
+
     async def update_meta(
         self,
         asset_id: MediaAssetId,
@@ -70,6 +85,7 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
         role: str | None = None,
         status: str | None = None,
         license_note: str | None = None,
+        focus: FaceFocus | None = None,
         clear: Sequence[str] = (),
     ) -> MediaAsset:
         cur = await self.get(asset_id)
@@ -84,6 +100,8 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
             changes["tags"] = tuple(tags)
         if license_note is not None:
             changes["license_note"] = license_note
+        if focus is not None:
+            changes["focus"] = focus
         for key in clear:
             if key in _CLEARABLE:
                 changes[key] = None

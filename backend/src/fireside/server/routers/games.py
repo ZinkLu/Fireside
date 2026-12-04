@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, JsonValue
 
 from fireside.models.access import Principal
 from fireside.models.ids import EntityId, GameId, ModuleId, ModuleVersionId, SeatId
+from fireside.models.media import ImageView
 from fireside.models.play import (
     EventPage,
     GameEvent,
@@ -40,6 +41,7 @@ from fireside.server.deps import (
     current_principal,
     game_service,
     get_container,
+    media_image_service,
     module_service,
     owner_only,
     read,
@@ -54,6 +56,7 @@ from fireside.server.routers.modules import ModuleVersionOut
 from fireside.store.orm.session import close_current_session
 
 if TYPE_CHECKING:
+    from fireside.media.service.images import MediaImageService
     from fireside.module.service.modules import ModuleService
     from fireside.play.service.games import GameService
     from fireside.play.service.rule_tools import RuleToolService
@@ -197,7 +200,7 @@ class LobbySeatOut(BaseModel):
     aliases: tuple[str, ...] = ()
     summary: str
     role: SeatRole
-    avatar_ref: str | None
+    avatar: ImageView | None = Field(description="The character portrait, if it has one")
 
 
 class LobbyOut(BaseModel):
@@ -288,11 +291,14 @@ async def lobby(
     version_id: ModuleVersionId,
     c: ServerContainer = Depends(get_container),
     modules: ModuleService = Depends(module_service),
+    images: MediaImageService = Depends(media_image_service),
 ) -> LobbyOut:
     """Present public character summaries before a game starts."""
     async with read(c):
         version = await modules.version(version_id)
-    content = version.content
+        content = version.content
+        seated = content.seated
+        avatars = await images.views(entity.avatar_ref for entity, _ in seated if entity.avatar_ref)
     seats = [
         LobbySeatOut(
             entity_id=entity.id,
@@ -300,9 +306,9 @@ async def lobby(
             aliases=entity.aliases,
             summary=entity.summary,
             role=role,
-            avatar_ref=entity.avatar_ref,
+            avatar=avatars.get(entity.avatar_ref) if entity.avatar_ref else None,
         )
-        for entity, role in content.seated
+        for entity, role in seated
     ]
     return LobbyOut(
         version=ModuleVersionOut.of(version),
