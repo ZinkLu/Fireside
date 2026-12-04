@@ -6,6 +6,7 @@ import json
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
+from fireside_docs.body_images import project_images_for_play
 from fireside_ioc import BaseService
 from fireside_kernel.errors import ValidationError
 from fireside_kernel.repositories import TransactionScope
@@ -70,10 +71,10 @@ class TurnService(BaseService):
             static = json.dumps(
                 {
                     "adventure": content.title,
-                    "premise": content.seed,
+                    "premise": project_images_for_play(content.seed),
                     "directory": list(index),
                     "cast": [{"name": s.name, "role": s.role} for s in seats],
-                    "core_rules": snapshot.core_markdown if snapshot else "",
+                    "core_rules": project_images_for_play(snapshot.core_markdown) if snapshot else "",
                 },
                 ensure_ascii=False,
             )
@@ -96,8 +97,8 @@ class TurnService(BaseService):
                 {
                     "character": seat.name,
                     "role": seat.role,
-                    "summary": seat.summary,
-                    "document": seat.body_markdown,
+                    "summary": project_images_for_play(seat.summary),
+                    "document": project_images_for_play(seat.body_markdown),
                     "attributes": character.attributes if character else {},
                 },
                 ensure_ascii=False,
@@ -198,14 +199,16 @@ class TurnService(BaseService):
         readers = await self.table_service.seats.for_game(game.id) if seat.role == "gm" else [holder]
         records: dict[str, object] = {}
         if holder.note:
-            records["notebook"] = holder.note
+            records["notebook"] = project_images_for_play(holder.note)
         if seat.role == "gm" and game.plan:
-            records["plan"] = game.plan
+            records["plan"] = project_images_for_play(game.plan)
         clues = []
         for reader in readers:
             for entry in await self.table_service.game_knowledge.for_seat(reader.id):
                 if entry.source == "revealed":
-                    clues.append({"holder": reader.name, "title": entry.title, "text": entry.text})
+                    clues.append(
+                        {"holder": reader.name, "title": entry.title, "text": project_images_for_play(entry.text)}
+                    )
         if clues:
             records["clues"] = clues
         return json.dumps(records, ensure_ascii=False) if records else ""

@@ -230,6 +230,81 @@
   object-fit: cover;
 }
 
+/* Illustrated story narration event (dispatched document image, lazy medium/thumb srcset). */
+.fs-narration-illustrated {
+  max-width: var(--layout-measure);
+}
+
+.fs-story-attachment {
+  margin: var(--space-3) 0 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+}
+
+.fs-story-attachment > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 360px;
+  object-fit: contain;
+  margin-inline: auto;
+}
+
+/* Body images rendered inside character sheets and knowledge Markdown blocks. */
+.fs-reading-image {
+  margin: var(--space-3) 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+}
+
+.fs-reading-image > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 320px;
+  object-fit: contain;
+  margin-inline: auto;
+}
+
+.fs-reading-image > figcaption {
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--line-subtle, var(--line));
+  color: var(--text-2);
+  font: 400 12px/1.4 var(--font-sans);
+  text-align: center;
+}
+
+.fs-reading-image__missing {
+  display: grid;
+  place-items: center;
+  min-height: 88px;
+  padding: var(--space-3);
+  color: var(--text-3);
+  font: 500 12px/1.4 var(--font-sans);
+}
+
+/* Small preview thumbnail inside human GM dispatch dialogs. */
+.fs-gm-image-preview {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken, var(--bg-base));
+}
+
+.fs-gm-image-preview > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 160px;
+  object-fit: contain;
+  margin-inline: auto;
+}
+
 @keyframes fs-table-art-in {
   from { opacity: 0; }
   to { opacity: 0.42; }

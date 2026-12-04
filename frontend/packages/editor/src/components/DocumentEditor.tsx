@@ -1,11 +1,12 @@
 import type { AnyExtension, Editor } from "@tiptap/core";
 import { Slice } from "@tiptap/pm/model";
+import { TextSelection } from "@tiptap/pm/state";
 import type { EditorProps } from "@tiptap/pm/view";
 import Placeholder from "@tiptap/extension-placeholder";
-import { EditorContent, useEditor } from "@tiptap/react";
+import { EditorContent, ReactNodeViewRenderer, useEditor } from "@tiptap/react";
 import { documentNode, type DocumentNode } from "@fireside/domain";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { DocumentMarkdown, documentExtensions, documentFromMarkdown, shouldParsePastedMarkdown } from "./documentMarkdown";
+import { DocumentMarkdown, SourceBlock, documentExtensions, documentFromMarkdown, shouldParsePastedMarkdown } from "./documentMarkdown";
 import { applySuggestion, suggestionAt, suggestionChoices, type DocumentMention, type SuggestionChoice, type Suggestion } from "./documentSuggestions";
 import { DocumentFormatBar, type DocumentFormatBarHandle } from "./DocumentFormatBar";
 import { DocumentSuggestionMenu } from "./DocumentSuggestionMenu";
@@ -13,6 +14,12 @@ import { duplicateDocumentTitle, refreshDocumentTitle } from "./duplicateDocumen
 import { LoroCollaboration, loroToDocumentNode, type DocumentCollaboration } from "./loroExtension";
 import { detectProseMeasure, isDuplicateLeadingH1, type ProseMeasure } from "./readingMode";
 import { SelectionBubble, type SelectionTools } from "./SelectionBubble";
+import {
+  DocumentImageContext,
+  insertBodyImageBlock,
+  type DocumentImageTools,
+} from "./documentImages";
+import { SourceBlockView } from "./SourceBlockView";
 import { useFieldAria } from "@fireside/ui/primitives";
 import "../styles/document-editor.css";
 
@@ -21,6 +28,18 @@ export type { DocumentMention } from "./documentSuggestions";
 export type { DocumentCollaboration } from "./loroExtension";
 
 export type { EntryKindOption, SelectionTools } from "./SelectionBubble";
+
+export type { DocumentImageAsset, DocumentImageTools } from "./documentImages";
+
+const RenderedSourceBlock = SourceBlock.extend({
+  addNodeView() {
+    return ReactNodeViewRenderer(SourceBlockView, {
+      stopEvent: ({ event }) => event.target instanceof HTMLElement && Boolean(event.target.closest("input, button")),
+    });
+  },
+});
+
+const SUPPORTED_DROP_IMAGE = /^image\/(png|jpeg|webp)$/i;
 
 export type ResolvedDocumentMention = string | { id: string; label: string; target?: string };
 
@@ -78,6 +97,7 @@ export interface DocumentEditorProps {
   /** Open a wiki link by title when the document directory is loaded on demand. */
   onWikiLinkClick?: (title: string) => void;
   selectionTools?: SelectionTools;
+  imageTools?: DocumentImageTools;
   className?: string;
   "data-authoring-field"?: string;
 }
@@ -85,7 +105,7 @@ export interface DocumentEditorProps {
 /** One document surface for writing and reading, preserving the native document tree. */
 export function DocumentEditor({
   value = "", onChange, collaboration, onMount, label, documentTitle, placeholder = "开始书写…", readOnly = false, disabled = false,
-  mentions = [], onMentionClick, onWikiLinkClick, resolveMention, selectionTools, className = "", "data-authoring-field": authoringField,
+  mentions = [], onMentionClick, onWikiLinkClick, resolveMention, selectionTools, imageTools, className = "", "data-authoring-field": authoringField,
 }: DocumentEditorProps) {
   const id = useId();
   const aria = useFieldAria();
@@ -98,14 +118,14 @@ export function DocumentEditor({
   const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
   const [active, setActive] = useState(0);
   const formatBar = useRef<DocumentFormatBarHandle>(null);
-  const latest = useRef({ value, onChange, collaboration, documentTitle, mentions, onMentionClick, onWikiLinkClick, resolveMention });
+  const latest = useRef({ value, onChange, collaboration, documentTitle, mentions, onMentionClick, onWikiLinkClick, resolveMention, imageTools });
   const latestValue = useRef(value);
   const latestDocument = useRef(JSON.stringify(initialDocument));
   const dismissed = useRef("");
   const activeRef = useRef(0);
   useEffect(() => {
-    latest.current = { value, onChange, collaboration, documentTitle, mentions, onMentionClick, onWikiLinkClick, resolveMention };
-  }, [value, onChange, collaboration, documentTitle, mentions, onMentionClick, onWikiLinkClick, resolveMention]);
+    latest.current = { value, onChange, collaboration, documentTitle, mentions, onMentionClick, onWikiLinkClick, resolveMention, imageTools };
+  }, [value, onChange, collaboration, documentTitle, mentions, onMentionClick, onWikiLinkClick, resolveMention, imageTools]);
 
   const editorInstance = useRef<Editor | null>(null);
 
@@ -152,7 +172,7 @@ export function DocumentEditor({
 
   const extensions = useMemo<AnyExtension[]>(() => {
     const base: AnyExtension[] = [
-      ...documentExtensions({ history: !collaboration }),
+      ...documentExtensions({ history: !collaboration, sourceBlock: RenderedSourceBlock }),
       DocumentMarkdown,
       Placeholder.configure({ placeholder }),
       duplicateDocumentTitle(),
@@ -234,6 +254,34 @@ export function DocumentEditor({
       } catch {
         return false;
       }
+    },
+    handleDrop(view, event, _slice, moved) {
+      if (moved || !view.editable || !event.dataTransfer?.files.length) return false;
+      const upload = latest.current.imageTools?.onUploadFile;
+
+      if (!upload) return false;
+      const files = [...event.dataTransfer.files].filter((file) => SUPPORTED_DROP_IMAGE.test(file.type));
+
+      if (!files.length) return false;
+      event.preventDefault();
+      const coords = view.posAtCoords({ left: event.clientX, top: event.clientY });
+
+      if (coords) {
+        const clamped = Math.min(Math.max(0, coords.pos), view.state.doc.content.size);
+        view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(clamped))));
+      }
+
+      void (async () => {
+        for (const file of files) {
+          const uploaded = await upload(file);
+          const current = editorInstance.current;
+
+          if (!uploaded || !current || current.isDestroyed || !current.isEditable) continue;
+          insertBodyImageBlock(current, uploaded.assetId, uploaded.alt);
+        }
+      })();
+
+      return true;
     },
     handleDOMEvents: {
       click(view, event) {
@@ -463,8 +511,10 @@ export function DocumentEditor({
     className={`fs-document-editor${readOnly ? " is-readonly" : ""}${disabled ? " is-disabled" : ""}${foldLeadingH1 ? " has-folded-h1" : ""}${className ? ` ${className}` : ""}`}
   >
     {/* Reading has no tools; a disabled editor keeps the bar in place with every tool off. */}
-    {editor && !readOnly ? <DocumentFormatBar ref={formatBar} editor={editor} disabled={disabled} /> : null}
-    <EditorContent editor={editor} className="fs-document-surface" />
+    {editor && !readOnly ? <DocumentFormatBar ref={formatBar} editor={editor} disabled={disabled} onInsertImage={imageTools?.onPickImage} /> : null}
+    <DocumentImageContext.Provider value={imageTools?.resolve ?? null}>
+      <EditorContent editor={editor} className="fs-document-surface" />
+    </DocumentImageContext.Provider>
     {/* Mounted for the editor's lifetime: registering the bubble's plugin later would reset a caret the author just moved. */}
     {editor && selectionTools ? <SelectionBubble editor={editor} {...selectionTools}
       keepBelow={() => formatBar.current?.bottom() ?? 0} /> : null}

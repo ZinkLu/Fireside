@@ -1,4 +1,5 @@
-import type { GameDetail, GameDraft, GameEvent, ImageView, ModuleBook, SeatPublic, TreeNode } from "@fireside/api-client";
+import type { GameDetail, GameDraft, GameEvent, ImageView, ModuleBook, ModuleBookEntry, SeatPublic, TreeNode } from "@fireside/api-client";
+import { extractBodyImages } from "@fireside/domain/bodyImages";
 
 export interface ActiveSpeaker {
   docId: string;
@@ -11,6 +12,14 @@ export interface BookDocOption {
   value: string;
   label: string;
   hasImage: boolean;
+}
+
+export interface DocImageChoice {
+  /** Selector sent to the server: "" (doc avatar), "1", "2", etc. Never an asset ID. */
+  value: string;
+  label: string;
+  /** Asset ID used locally by the GM UI to look up the preview thumbnail in `book.images`. */
+  assetId: string | null;
 }
 
 function lookupImage(
@@ -67,17 +76,19 @@ export function eventDocId(
  * When cursorSeq is supplied (playback cursor, #68), follows the latest visible scene event at or before cursorSeq.
  */
 export function sceneImageAt(
-  game: Pick<GameDetail, "scene_place" | "images">,
+  game: Pick<GameDetail, "scene_place" | "scene_image" | "images">,
   events: readonly GameEvent[],
   cursorSeq?: number,
 ): ImageView | null {
-  if (cursorSeq === undefined) return lookupImage(game.images, game.scene_place);
+  if (cursorSeq === undefined) {
+    return lookupImage(game.images, game.scene_image) ?? lookupImage(game.images, game.scene_place);
+  }
 
   for (let i = events.length - 1; i >= 0; i -= 1) {
     const event = events[i];
 
     if (event.seq <= cursorSeq && event.kind === "scene") {
-      return lookupImage(game.images, event.detail.doc);
+      return lookupImage(game.images, event.detail.image) ?? lookupImage(game.images, event.detail.doc);
     }
   }
 
@@ -163,4 +174,40 @@ export function bookDocumentOptions(book: ModuleBook | undefined): BookDocOption
 
     return [{ value: entry.id, label: hasImage ? `${path} · 附图` : path, hasImage }];
   });
+}
+
+/** Build ordered GM image selector choices for one frozen document (avatar + numbered body images). */
+export function documentImageChoices(
+  entry: Pick<ModuleBookEntry, "body_markdown" | "has_avatar"> | undefined,
+): DocImageChoice[] {
+  if (!entry) return [];
+  const choices: DocImageChoice[] = [];
+
+  if (entry.has_avatar) {
+    choices.push({ value: "", label: "文档主图（默认）", assetId: null });
+  }
+
+  for (const [index, img] of extractBodyImages(entry.body_markdown).entries()) {
+    const num = String(index + 1);
+    const caption = img.alt.trim();
+
+    choices.push({
+      value: num,
+      label: caption ? `#${num} ${caption}` : `#${num} 正文附图`,
+      assetId: img.assetId,
+    });
+  }
+
+  return choices;
+}
+
+/** Map a currently active `scene_image` asset ID back to its 1-based selector inside `entry`. */
+export function activeBodyImageSelector(
+  entry: Pick<ModuleBookEntry, "body_markdown"> | undefined,
+  assetId: string | null | undefined,
+): string {
+  if (!entry || !assetId) return "";
+  const idx = extractBodyImages(entry.body_markdown).findIndex((img) => img.assetId === assetId);
+
+  return idx >= 0 ? String(idx + 1) : "";
 }

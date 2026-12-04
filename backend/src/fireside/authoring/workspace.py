@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
+from fireside_docs.body_images import extract_body_asset_ids
 from fireside_kernel.errors import ValidationError
 from fireside_kernel.text import normalize_name
 
@@ -208,6 +209,7 @@ class WorkspaceView:
             "summary": clip(entity.summary, 80),
             "body_lines": body_lines(entity),
             "body_chars": len(entity.body_markdown),
+            "has_image": bool(entity.avatar_ref or extract_body_asset_ids(entity.body_markdown)),
         }
 
 

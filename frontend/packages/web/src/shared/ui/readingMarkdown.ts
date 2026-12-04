@@ -1,6 +1,9 @@
+import { parseBodyImageBlock } from "@fireside/domain/bodyImages";
+
 export type ReadingBlock =
   | { kind: "heading"; level: number; text: string }
   | { kind: "paragraph" | "quote" | "code"; text: string }
+  | { kind: "image"; alt: string; assetId: string }
   | { kind: "list"; ordered: boolean; items: string[] }
   | { kind: "table"; headers: string[]; rows: string[][] };
 
@@ -77,7 +80,13 @@ export function readingBlocks(content: string, streaming = false): ReadingBlock[
     const paragraph = [line]; index++;
 
     while (index < lines.length && lines[index].trim() && !startsBlock(lines[index]) && !tableStart(index)) paragraph.push(lines[index++]);
-    blocks.push({ kind: "paragraph", text: paragraph.join("\n") });
+    const standalone = paragraph.length === 1 ? parseBodyImageBlock(paragraph[0]) : null;
+
+    if (standalone) {
+      blocks.push({ kind: "image", alt: standalone.alt, assetId: standalone.assetId });
+    } else {
+      blocks.push({ kind: "paragraph", text: paragraph.join("\n") });
+    }
   }
 
   return blocks;

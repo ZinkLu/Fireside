@@ -5,6 +5,7 @@ import { Button, Field, TextInput } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useClient } from "../api/client";
+import { scopedImageResolver } from "../api/mediaImage";
 import { documentLabel } from "../i18n/documentLabels";
 import { QueryState } from "../ui/QueryState";
 
@@ -18,7 +19,14 @@ export function ResourceDocument({base, entry}: {base: string; entry: {snapshot_
     {doc.aliases.length > 0 && <small>{doc.aliases.join(" · ")}</small>}
     {doc.summary && <p>{doc.summary}</p>}
     {Object.entries(doc.attributes ?? {}).map(([key, value]) => <div key={key}>{documentLabel(key)} {isString(value) ? value : JSON.stringify(value)}</div>)}
-    <DocumentEditor readOnly documentTitle={doc.name} label="资料正文" value={doc.body_markdown} onChange={() => undefined} />
+    <DocumentEditor
+      readOnly
+      documentTitle={doc.name}
+      label="资料正文"
+      value={doc.body_markdown}
+      imageTools={{ resolve: scopedImageResolver(doc.images) }}
+      onChange={() => undefined}
+    />
   </>}</QueryState>;
 }
 

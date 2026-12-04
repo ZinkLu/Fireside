@@ -31,6 +31,8 @@ export function AuthoringContent({ content, streaming = false }: { content: stri
 
     if (block.kind === "quote") return <blockquote key={index}>{inline(block.text)}</blockquote>;
 
+    if (block.kind === "image") return <p key={index}>{block.alt.trim() ? `[图片：${block.alt.trim()}]` : "[图片]"}</p>;
+
     return <p key={index}>{inline(block.text)}</p>;
   })}</div>;
 }

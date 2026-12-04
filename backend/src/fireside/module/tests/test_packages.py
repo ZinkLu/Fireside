@@ -57,3 +57,203 @@ def test_import_maps_archive_paths_back_to_the_installed_assets():
         "portrait": "med_new_portrait",
         "pins": {"map": ["med_new_pin", "med_new_deep"]},
     }
+
+
+def test_export_and_import_collect_and_rewrite_standalone_body_images():
+    doc = Entity.model_construct(
+        id=EntityId("ent_tavern"),
+        container_id=WorldId("wld_tavern"),
+        name="Tavern",
+        doc_type="text",
+        avatar_ref="med_cover",
+        body_markdown=(
+            "Warm hearth and inline ![ignored](asset:med_inline).\n\n"
+            "![Snow night](asset:med_snow)\n\n"
+            "![After brawl](asset:med_brawl)\n"
+        ),
+    )
+    refs = packages._entity_assets(doc)
+    assert refs == {"med_cover", "med_snow", "med_brawl"}
+
+    packed = packages._packed(doc, {ref: f"assets/{ref}" for ref in refs})
+    assert packed.avatar_ref == "assets/med_cover"
+    assert "![Snow night](assets/med_snow)" in packed.body_markdown
+    assert "![After brawl](assets/med_brawl)" in packed.body_markdown
+    assert "![ignored](asset:med_inline)" in packed.body_markdown
+
+    installed = packages._with_assets(
+        packed,
+        {
+            "assets/med_cover": "med_new_cover",
+            "assets/med_snow": "med_new_snow",
+            "assets/med_brawl": "med_new_brawl",
+        },
+    )
+    assert installed.avatar_ref == "med_new_cover"
+    assert "![Snow night](asset:med_new_snow)" in installed.body_markdown
+    assert "![After brawl](asset:med_new_brawl)" in installed.body_markdown
+    assert "![ignored](asset:med_inline)" in installed.body_markdown
+
+    # Raw JSON world/rule documents use asset:<old_id> -> asset:<new_id> mapping.
+    world_installed = packages._with_assets(
+        doc,
+        {"med_cover": "med_w_cover", "med_snow": "med_w_snow", "med_brawl": "med_w_brawl"},
+    )
+    assert "![Snow night](asset:med_w_snow)" in world_installed.body_markdown
+    assert "![After brawl](asset:med_w_brawl)" in world_installed.body_markdown
+
+
+async def test_zip_round_trip_with_body_images_manifest_validation_and_single_doc_markdown(tmp_path):
+    """Module ZIP export/import carries and remaps module, world, and rule body images with strict manifest validation."""
+    import io
+    import zipfile
+
+    import pytest
+    from fireside_kernel.errors import ValidationError
+
+    from fireside.media.service.avatars import MediaAvatarFiles
+    from fireside.media.tests.media_helpers import make_world, png_bytes
+    from fireside.models.ids import RuleSnapshotId, stable_id
+    from fireside.models.rule import RuleDocument, RuleSnapshot, rule_fingerprint
+    from fireside.models.world import MarkdownFile, TreeNode, WorldEdition, WorldSnapshot
+    from fireside.module.avatars import AvatarFiles
+    from fireside.module.service.modules import ModuleService
+    from fireside.module.service.packages import ModulePackageService
+    from fireside.world.markdown.entry import entry_file_text
+    from fireside.world.service.markdown_import import MarkdownImportService
+    from fireside.world.service.worlds import WorldService
+
+    w = await make_world(tmp_path / "src")
+    w.env.container.bind_async(AvatarFiles, lambda: w.env.container.load(MediaAvatarFiles))
+    modules = await w.env.load(ModuleService)
+    worlds = await w.env.load(WorldService)
+    pkg_svc = await w.env.load(ModulePackageService)
+    md_importer = await w.env.load(MarkdownImportService)
+
+    async with w.env.write():
+        snow = (await w.assets.upload_asset(world_id=w.s.world_id, data=png_bytes((20, 40, 80)), role="scene")).asset
+        brawl = (await w.assets.upload_asset(world_id=w.s.world_id, data=png_bytes((90, 30, 30)), role="scene")).asset
+        world_art = (
+            await w.assets.upload_asset(world_id=w.s.world_id, data=png_bytes((30, 90, 30)), role="reference")
+        ).asset
+        rule_art = (
+            await w.assets.upload_asset(world_id=w.s.world_id, data=png_bytes((80, 80, 20)), role="reference")
+        ).asset
+
+        await w.entities.update_entity(
+            w.s.entity_ids["Tavern"],
+            body_markdown=f"Quiet inn.\n\n![Snow night](asset:{snow.id})\n\n![After brawl](asset:{brawl.id})\n",
+        )
+
+        # Single-doc Markdown export & workspace import preserve asset:<id> untouched.
+        tavern_entity = await w.entities.get_entity(w.s.entity_ids["Tavern"])
+        single_md = entry_file_text(tavern_entity)
+        assert f"![Snow night](asset:{snow.id})" in single_md
+        copy_world = await worlds.create_world(name="Markdown Copy")
+        imported_md = await md_importer.commit(
+            copy_world.id, [MarkdownFile(filename="Tavern.md", text=single_md)], {"Tavern.md": "create"}
+        )
+        imported_entity = await w.entities.get_entity(imported_md.created[0])
+        assert f"![Snow night](asset:{snow.id})" in imported_entity.body_markdown
+        assert f"![After brawl](asset:{brawl.id})" in imported_entity.body_markdown
+
+        # Attach pinned world snapshot + rule snapshot with body images to the module before freezing.
+        atlas = await worlds.create_world(name="Harbor Atlas")
+        atlas_doc = await w.entities.create_entity(
+            atlas.id, name="Lighthouse", body_markdown=f"Beacon.\n\n![Fog beam](asset:{world_art.id})\n"
+        )
+        wsnap = WorldSnapshot(
+            edition=WorldEdition(
+                world_id=atlas.id, name=atlas.name, file_tree=(TreeNode(id=atlas_doc.id, kind="file"),)
+            ),
+            documents=(
+                Entity(
+                    id=atlas_doc.id,
+                    container_id=atlas.id,
+                    name=atlas_doc.name,
+                    body_markdown=atlas_doc.body_markdown,
+                ),
+            ),
+        )
+        await w.env.repos.worlds.save_snapshot(wsnap)
+
+        rule_doc_id = EntityId("ent_rule_diag")
+        rule_doc = RuleDocument(
+            id=rule_doc_id,
+            container_id=w.s.world_id,
+            name="Cover",
+            doc_type="text",
+            body_markdown=f"Half cover.\n\n![Cover diagram](asset:{rule_art.id})\n",
+            path="Cover",
+        )
+        rule_tree = (TreeNode(id=rule_doc_id, kind="file"),)
+        fp = rule_fingerprint("pkgtest", "Package Rules", (), rule_tree, (rule_doc,))
+        rsn = RuleSnapshot(
+            id=RuleSnapshotId(stable_id("rsn", fp)),
+            system="pkgtest",
+            title="Package Rules",
+            fingerprint=fp,
+            doc_types=(),
+            file_tree=rule_tree,
+            documents=(rule_doc,),
+        )
+        await w.env.repos.rule_snapshots.archive(rsn)
+        await w.env.sql(
+            "INSERT INTO rules (system, world_id, title, doc_types_json, active_snapshot_id) VALUES (?, ?, ?, ?, ?)",
+            ("pkgtest", w.s.world_id, "Package Rules", "[]", rsn.id),
+        )
+
+        mod_row = await w.env.repos.modules.get(w.s.module_id)
+        assert mod_row is not None
+        await w.env.repos.modules.save(mod_row.model_copy(update={"sources": (wsnap.binding,), "rules": "pkgtest"}))
+        version = await modules.save_version(w.s.module_id, label="With all body art")
+
+    async with w.env.read():
+        _, archive_bytes = await pkg_svc.export(version.id)
+
+    # Archive uses assets/<id> in module Markdown and bundles all 4 assets.
+    with zipfile.ZipFile(io.BytesIO(archive_bytes)) as zf:
+        names = set(zf.namelist())
+        for aid in (snow.id, brawl.id, world_art.id, rule_art.id):
+            assert f"assets/{aid}" in names
+        tavern_md = zf.read("Tavern.md").decode("utf-8")
+        assert f"![Snow night](assets/{snow.id})" in tavern_md
+        assert f"![After brawl](assets/{brawl.id})" in tavern_md
+
+    # Import into a fresh empty workspace and verify remapped asset IDs.
+    dst = await make_world(tmp_path / "dst")
+    dst.env.container.bind_async(AvatarFiles, lambda: dst.env.container.load(MediaAvatarFiles))
+    dst_pkg = await dst.env.load(ModulePackageService)
+    parsed = await dst_pkg.prepare_import(archive_bytes)
+    async with dst.env.write():
+        installed_version = await dst_pkg.install(parsed)
+
+    installed_tavern = next(e for e in installed_version.content.entities if e.name == "Tavern")
+    assert "assets/" not in installed_tavern.body_markdown
+    assert snow.id not in installed_tavern.body_markdown
+    assert brawl.id not in installed_tavern.body_markdown
+    remapped_ids = packages._entity_assets(installed_tavern)
+    assert len(remapped_ids) == 2
+    async with dst.env.read():
+        for new_id in remapped_ids:
+            assert await dst.env.repos.media_assets.get(new_id) is not None
+        dst_world_snap = await dst.env.repos.worlds.snapshot(installed_version.content.sources[0].snapshot_id)
+        assert dst_world_snap is not None
+        w_ids = packages._entity_assets(dst_world_snap.documents[0])
+        assert len(w_ids) == 1 and world_art.id not in w_ids
+        assert installed_version.content.rule_snapshot_id is not None
+        dst_rule_snap = await dst.env.repos.rule_snapshots.get(installed_version.content.rule_snapshot_id)
+        assert dst_rule_snap is not None
+        r_ids = packages._entity_assets(dst_rule_snap.documents[0])
+        assert len(r_ids) == 1 and rule_art.id not in r_ids
+
+    # Strict manifest-vs-reference validation rejects tampering with an archive body reference.
+    tampered_buf = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(archive_bytes)) as src_zf, zipfile.ZipFile(tampered_buf, "w") as out_zf:
+        for info in src_zf.infolist():
+            raw = src_zf.read(info)
+            if info.filename == "Tavern.md":
+                raw = (raw.decode("utf-8") + "\n\n![Phantom](assets/med_missing_999)\n").encode("utf-8")
+            out_zf.writestr(info, raw)
+    with pytest.raises(ValidationError, match="Media files must match"):
+        await dst_pkg.prepare_import(tampered_buf.getvalue())

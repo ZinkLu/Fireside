@@ -36,3 +36,32 @@ test("a streaming table commits its layout once, when the delimiter line closes"
   assert.deepEqual(readingBlocks("| Plain text"), [{ kind: "paragraph", text: "| Plain text" }]);
   assert.equal(readingBlocks("Read A | B", true)[0].text, "Read A | B");
 });
+
+test("readingBlocks parses standalone asset images while leaving inline, external, and fenced syntax untouched", () => {
+  const md = [
+    "# 人物志",
+    "",
+    "![银徽章](asset:med_01ABC)",
+    "",
+    "行内 ![忽略](asset:med_inline) 保持正文。",
+    "",
+    "![外链](https://example.com/a.png)",
+    "",
+    "```",
+    "![代码内](asset:med_code)",
+    "```",
+    "",
+    "![紧邻下一行](asset:med_adj)",
+    "补充文字",
+  ].join("\n");
+
+  const blocks = readingBlocks(md);
+  assert.deepEqual(blocks, [
+    { kind: "heading", level: 1, text: "人物志" },
+    { kind: "image", alt: "银徽章", assetId: "med_01ABC" },
+    { kind: "paragraph", text: "行内 ![忽略](asset:med_inline) 保持正文。" },
+    { kind: "paragraph", text: "![外链](https://example.com/a.png)" },
+    { kind: "code", text: "![代码内](asset:med_code)" },
+    { kind: "paragraph", text: "![紧邻下一行](asset:med_adj)\n补充文字" },
+  ]);
+});

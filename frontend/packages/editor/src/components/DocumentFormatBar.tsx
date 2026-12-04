@@ -48,10 +48,12 @@ function formatState(editor: Editor) {
  * The common formats of the text in one compact row: block style, bold and italic, lists, quotation,
  * divider and simple tables. Every action applies to the editor's current selection as one undoable step.
  */
-export function DocumentFormatBar({ editor, disabled, ref }: {
+export function DocumentFormatBar({ editor, disabled, onInsertImage, ref }: {
   editor: Editor;
   /** Every tool off; a read-only document has no bar at all. */
   disabled: boolean;
+  /** Open the media picker to insert a standalone image block. */
+  onInsertImage?: () => void;
   ref?: Ref<DocumentFormatBarHandle>;
 }) {
   const state = useEditorState({ editor, selector: ({ editor: current }) => formatState(current) });
@@ -146,6 +148,7 @@ export function DocumentFormatBar({ editor, disabled, ref }: {
     {tool("quote", "引用", "引用", state.quote, state.canQuote, run("quote"), "❝")}
     <span className="fs-format-divider" aria-hidden="true" />
     {tool("divider", "插入分隔线", "在所在段落下方插入分隔线", undefined, true, run("divider"), "—")}
+    {onInsertImage ? tool("image", "插入图片", "在所在段落下方插入图片", undefined, true, onInsertImage, "图片") : null}
     <Menu className="fs-format-menu" label="表格" items={tableItems} disabled={off}>表格<span className="fs-format-chevron" aria-hidden="true" /></Menu>
   </div>;
 }

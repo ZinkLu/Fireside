@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
-from pydantic import BaseModel, JsonValue
+from fireside_docs.body_images import extract_body_asset_ids
+from pydantic import BaseModel, Field, JsonValue
 
-from fireside.models.ids import EntityId, WorldId
+from fireside.media.variants import image_view
+from fireside.models.ids import EntityId, MediaAssetId, WorldId
+from fireside.models.media import ImageView
 from fireside.models.world import DocumentMeta, DocumentSource, Entity
 from fireside.store.codec import to_jsonable
+from fireside.store.repos.media import MediaAssetRepository
 from fireside.world.service.entities import entity_fingerprint
 
 
@@ -44,7 +49,31 @@ class EntityOut(BaseModel):
     source: DocumentSource | None = None
     meta: DocumentMeta | None = None
     fingerprint: str
+    images: dict[MediaAssetId, ImageView] = Field(default_factory=dict)
 
     @classmethod
-    def of(cls, entity: Entity) -> EntityOut:
-        return cls(**entity.model_dump(), fingerprint=entity_fingerprint(entity))
+    def of(cls, entity: Entity, *, images: dict[MediaAssetId, ImageView] | None = None) -> EntityOut:
+        return cls(**entity.model_dump(), fingerprint=entity_fingerprint(entity), images=images or {})
+
+
+async def body_images(media_assets: MediaAssetRepository, *markdowns: str) -> dict[MediaAssetId, ImageView]:
+    """Batch-resolve ImageViews for standalone body image asset IDs across one or more Markdown bodies."""
+    ids: set[MediaAssetId] = set()
+    for markdown in markdowns:
+        if markdown:
+            ids.update(MediaAssetId(aid) for aid in extract_body_asset_ids(markdown))
+    if not ids:
+        return {}
+    assets = await media_assets.get_many(ids)
+    return {asset.id: view for asset in assets if (view := image_view(asset)) is not None}
+
+
+async def entity_out_list(media_assets: MediaAssetRepository, entities: Sequence[Entity]) -> list[EntityOut]:
+    """Project a list of entities with viewer-scoped body image maps in one batch query."""
+    views = await body_images(media_assets, *(entity.body_markdown for entity in entities))
+    out: list[EntityOut] = []
+    for entity in entities:
+        refs = extract_body_asset_ids(entity.body_markdown)
+        scoped = {MediaAssetId(aid): views[MediaAssetId(aid)] for aid in refs if MediaAssetId(aid) in views}
+        out.append(EntityOut.of(entity, images=scoped))
+    return out

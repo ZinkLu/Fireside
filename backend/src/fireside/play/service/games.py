@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import field
 from typing import TYPE_CHECKING, Literal
 
+from fireside_docs.body_images import extract_body_asset_ids
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
@@ -30,6 +31,7 @@ from fireside.models.play import (
     EventKind,
     EventPage,
     Game,
+    GameEvent,
     GamePage,
     GameSummary,
     GameView,
@@ -240,16 +242,46 @@ class GameService(BaseService):
         self._version_avatars[version_id] = mapping
         return mapping
 
-    async def _project_images(self, version_id: ModuleVersionId, doc_ids: set[EntityId]) -> dict[EntityId, ImageView]:
-        if not doc_ids:
+    async def _asset_views(self, asset_ids: set[MediaAssetId]) -> dict[MediaAssetId, ImageView]:
+        if not asset_ids:
             return {}
-        avatars = await self._version_avatar_map(version_id)
-        doc_assets = {doc_id: asset_id for doc_id in doc_ids if (asset_id := avatars.get(doc_id))}
-        if not doc_assets:
-            return {}
-        assets = await self.media_assets.get_many([MediaAssetId(i) for i in set(doc_assets.values())])
-        views = {asset.id: view for asset in assets if (view := image_view(asset)) is not None}
-        return {doc_id: view for doc_id, asset_id in doc_assets.items() if (view := views.get(MediaAssetId(asset_id)))}
+        assets = await self.media_assets.get_many(asset_ids)
+        return {asset.id: view for asset in assets if (view := image_view(asset)) is not None}
+
+    async def _project_view_images(
+        self,
+        version_id: ModuleVersionId,
+        *,
+        known: Sequence[Seat],
+        scene: Scene,
+        visible: Sequence[GameEvent],
+        detail_seats: Sequence[Seat],
+    ) -> tuple[dict[EntityId | MediaAssetId, ImageView], dict[SeatId, dict[MediaAssetId, ImageView]]]:
+        wanted_docs: set[EntityId] = {s.entity_id for s in known if s.entity_id is not None}
+        if scene.place is not None:
+            wanted_docs.add(scene.place)
+        wanted_docs.update(e.detail.doc for e in visible if e.detail.doc is not None)
+        avatars = await self._version_avatar_map(version_id) if wanted_docs else {}
+        doc_assets = {doc_id: MediaAssetId(aid) for doc_id in wanted_docs if (aid := avatars.get(doc_id))}
+        dispatched: set[MediaAssetId] = {e.detail.image for e in visible if e.detail.image is not None}
+        if scene.image is not None:
+            dispatched.add(scene.image)
+        seat_refs: dict[SeatId, set[MediaAssetId]] = {}
+        for s in detail_seats:
+            refs = {MediaAssetId(aid) for aid in extract_body_asset_ids(s.body_markdown)}
+            if refs:
+                seat_refs[s.id] = refs
+        views = await self._asset_views(
+            set(doc_assets.values()) | dispatched | {aid for refs in seat_refs.values() for aid in refs}
+        )
+        images: dict[EntityId | MediaAssetId, ImageView] = {
+            doc_id: view for doc_id, asset_id in doc_assets.items() if (view := views.get(asset_id))
+        }
+        for asset_id in dispatched:
+            if (view := views.get(asset_id)) is not None:
+                images[asset_id] = view
+        by_seat = {sid: {aid: views[aid] for aid in refs if aid in views} for sid, refs in seat_refs.items()}
+        return images, by_seat
 
     async def view(self, game_id: GameId, seat: Seat | None) -> GameView:
         game = await self.game(game_id)
@@ -264,6 +296,12 @@ class GameService(BaseService):
         state = await self.game_state.for_game(game.id)
         known = [s for s in seats if privileged or s.role == "gm" or s.id == viewer or (present and s.on_scene)]
         known_ids = {s.id for s in known}
+        detail_seats = [s for s in seats if s.role != "gm"] if privileged else ([seat] if seat is not None else [])
+        if privileged and seat is not None and seat.role == "gm":
+            detail_seats.append(seat)
+        images, seat_images = await self._project_view_images(
+            game.module_version_id, known=known, scene=scene, visible=visible, detail_seats=detail_seats
+        )
         desk = None
         if privileged:
             threads = []
@@ -276,7 +314,7 @@ class GameService(BaseService):
                         )
                     )
             desk = GmDesk(
-                seats=tuple(_detail(s, state) for s in seats if s.role != "gm"),
+                seats=tuple(_detail(s, state, seat_images.get(s.id)) for s in seats if s.role != "gm"),
                 game_state=tuple(i for i in state if i.seat_id is None),
                 threads=tuple(threads),
                 notes=gm.note,
@@ -284,11 +322,6 @@ class GameService(BaseService):
             )
         waiting = game.pending_roll
         rule = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
-        wanted_docs: set[EntityId] = {s.entity_id for s in known if s.entity_id is not None}
-        if scene.place is not None:
-            wanted_docs.add(scene.place)
-        wanted_docs.update(e.detail.doc for e in visible if e.detail.doc is not None)
-        images = await self._project_images(game.module_version_id, wanted_docs)
         return GameView(
             id=game.id,
             module_id=game.module_id,
@@ -300,12 +333,13 @@ class GameService(BaseService):
             scene_title=scene.title,
             scene_time=scene.time,
             scene_place=scene.place,
+            scene_image=scene.image,
             images=images,
             pending_roll=waiting if waiting and waiting.seat_id in known_ids else None,
             pending_speakers=tuple(i for i in game.pending_speakers if i in known_ids),
             seats=tuple(_public(s) for s in known),
             my_seat_id=viewer,
-            me=_detail(seat, state) if seat else None,
+            me=_detail(seat, state, seat_images.get(seat.id)) if seat else None,
             gm=desk,
             last_seq=visible[-1].seq if visible else 0,
             has_pending_work=privileged and (await self.next_step(game_id)).kind != "none",
@@ -337,7 +371,9 @@ class GameService(BaseService):
 
     async def book(self, game_id: GameId, seat_id: SeatId) -> KnowledgeBook:
         await self.seat(game_id, seat_id)
-        return KnowledgeBook(seat_id=seat_id, entries=tuple(await self.game_knowledge.for_seat(seat_id)))
+        entries = tuple(await self.game_knowledge.for_seat(seat_id))
+        refs = {MediaAssetId(aid) for entry in entries for aid in extract_body_asset_ids(entry.text)}
+        return KnowledgeBook(seat_id=seat_id, entries=entries, images=await self._asset_views(refs))
 
     async def next_step(self, game_id: GameId, *, force: bool = False) -> Step:
         game = await self.game(game_id)
@@ -385,7 +421,7 @@ def _public(s: Seat) -> SeatPublic:
     )
 
 
-def _detail(s: Seat, state: Sequence[StateItem]) -> SeatDetail:
+def _detail(s: Seat, state: Sequence[StateItem], images: dict[MediaAssetId, ImageView] | None = None) -> SeatDetail:
     return SeatDetail(
         seat_id=s.id,
         name=s.name,
@@ -395,4 +431,5 @@ def _detail(s: Seat, state: Sequence[StateItem]) -> SeatDetail:
         body_markdown=s.body_markdown,
         note=s.note,
         state=tuple(i for i in state if i.seat_id == s.id),
+        images=images or {},
     )

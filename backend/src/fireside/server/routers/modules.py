@@ -26,7 +26,7 @@ from fireside.server.deps import (
     read,
     write,
 )
-from fireside.server.dto import EntityOut, extended
+from fireside.server.dto import EntityOut, body_images, extended
 
 if TYPE_CHECKING:
     from fireside.module.service.modules import ModuleService
@@ -258,7 +258,8 @@ async def source_document(
         if module and snapshot_id in {s.snapshot_id for s in module.sources}:
             document = await c.repos.worlds.source_document(snapshot_id, document_id)
             if document:
-                return EntityOut.of(document)
+                imgs = await body_images(c.repos.media_assets, document.body_markdown)
+                return EntityOut.of(document, images=imgs)
         raise NotFound("world document", document_id)
 
 
@@ -273,9 +274,9 @@ async def reference_document(
         module = await c.repos.modules.get(module_id)
         if module is None:
             raise NotFound("module", module_id)
-        return EntityOut.of(
-            await entities.references.bind(module.world_id, body.snapshot_id, body.document_id, body.name)
-        )
+        bound = await entities.references.bind(module.world_id, body.snapshot_id, body.document_id, body.name)
+        imgs = await body_images(c.repos.media_assets, bound.body_markdown)
+        return EntityOut.of(bound, images=imgs)
 
 
 @router.post("/modules/{module_id}/references/{document_id}/restore", operation_id="module_restore_source")
@@ -290,4 +291,6 @@ async def restore_document(
         entity = await entities.get_entity(document_id)
         if not module or entity.container_id != module.world_id:
             raise NotFound("module document", document_id)
-        return EntityOut.of(await entities.restore_source(document_id))
+        restored = await entities.restore_source(document_id)
+        imgs = await body_images(c.repos.media_assets, restored.body_markdown)
+        return EntityOut.of(restored, images=imgs)

@@ -1,4 +1,5 @@
 import type { ImageView } from "@fireside/api-client";
+import type { DocumentImageAsset } from "@fireside/editor";
 import { apiBase } from "./client";
 
 /**
@@ -22,12 +23,36 @@ export function backdropSrcSet(image: ImageView): string {
   return `${mediaImageUrl(image.key, "medium")} 1024w, ${mediaImageUrl(image.key, "wide")} 1600w`;
 }
 
-/** Look up a viewer-projected table image by document ID. */
+/** Responsive srcset for document body illustrations (thumb 256px / medium 1024px). */
+export function bodyImageSrcSet(image: ImageView): string {
+  return `${mediaImageUrl(image.key, "thumb")} 256w, ${mediaImageUrl(image.key, "medium")} 1024w`;
+}
+
+/** Convert a viewer-scoped ImageView to the editor's image asset descriptor. */
+export function toDocumentImageAsset(image: ImageView | null | undefined): DocumentImageAsset | null {
+  if (!image) return null;
+
+  return {
+    src: mediaImageUrl(image.key, "medium"),
+    srcSet: bodyImageSrcSet(image),
+    width: image.width,
+    height: image.height,
+  };
+}
+
+/** Build a scoped body-image resolver backed by an API response's `images` dictionary. */
+export function scopedImageResolver(
+  images: Readonly<Record<string, ImageView>> | undefined,
+): (assetId: string) => DocumentImageAsset | null {
+  return (assetId: string) => toDocumentImageAsset(images?.[assetId]);
+}
+
+/** Look up a viewer-projected table image by document ID or dispatched media asset ID. */
 export function tableImageOf(
   images: Readonly<Record<string, ImageView>> | undefined,
-  docId: string | null | undefined,
+  key: string | null | undefined,
 ): ImageView | null {
-  if (!images || !docId) return null;
+  if (!images || !key) return null;
 
-  return images[docId] ?? null;
+  return images[key] ?? null;
 }

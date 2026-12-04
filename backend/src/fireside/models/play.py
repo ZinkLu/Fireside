@@ -13,6 +13,7 @@ from fireside.models.ids import (
     GameEventId,
     GameId,
     KnowledgeId,
+    MediaAssetId,
     ModuleId,
     ModuleVersionId,
     PrincipalId,
@@ -83,8 +84,9 @@ class PendingRoll(FrozenModel):
 class Scene(FrozenModel):
     title: str = ""
     time: str = ""
-    #: Empty place is omitted from `model_dump()` so existing rows stay byte-identical.
+    #: Empty place and image are omitted from `model_dump()` so existing rows stay byte-identical.
     place: EntityId | None = Field(default=None, exclude_if=lambda v: v is None)
+    image: MediaAssetId | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class Game(FrozenModel):
@@ -134,6 +136,8 @@ class EventDetail(FrozenModel):
     voice: str = ""
     shared: tuple[SeatId, ...] = ()
     doc: EntityId | None = None
+    #: Empty image is omitted from `model_dump()` so existing rows stay byte-identical.
+    image: MediaAssetId | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class EventVisibility(FrozenModel):
@@ -245,6 +249,7 @@ class SeatDetail(FrozenModel):
     body_markdown: str
     note: str
     state: tuple[StateItem, ...]
+    images: dict[MediaAssetId, ImageView] = Field(default_factory=dict)
 
 
 class WhisperThread(FrozenModel):
@@ -274,7 +279,8 @@ class GameView(FrozenModel):
     scene_title: str
     scene_time: str
     scene_place: EntityId | None
-    images: dict[EntityId, ImageView]
+    scene_image: MediaAssetId | None = None
+    images: dict[EntityId | MediaAssetId, ImageView]
     pending_roll: PendingRoll | None
     pending_speakers: tuple[SeatId, ...]
     seats: tuple[SeatPublic, ...]
@@ -295,6 +301,7 @@ class EventPage(FrozenModel):
 class KnowledgeBook(FrozenModel):
     seat_id: SeatId
     entries: tuple[KnowledgeEntry, ...]
+    images: dict[MediaAssetId, ImageView] = Field(default_factory=dict)
 
 
 class CalcResult(FrozenModel):

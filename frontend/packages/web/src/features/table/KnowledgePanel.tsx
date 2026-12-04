@@ -1,8 +1,9 @@
-import type { GameDetail } from "@fireside/api-client";
+import type { GameDetail, ImageView } from "@fireside/api-client";
 import { knowledgeSourceLabels } from "@fireside/domain";
 import { EmptyState, Icon, PanelSection, Tag } from "@fireside/ui";
-import { createElement, type ReactNode } from "react";
+import { createElement, useState, type ReactNode } from "react";
 import { useGameKnowledge } from "../../entities/play";
+import { bodyImageSrcSet, mediaImageUrl } from "../../shared/api/mediaImage";
 import { QueryState } from "../../shared/ui/QueryState";
 import { readingBlocks, readingSpans } from "../../shared/ui/readingMarkdown";
 
@@ -10,8 +11,36 @@ function inline(text: string): ReactNode[] {
   return readingSpans(text).map((span, index) => span.kind === "text" ? span.text : createElement(span.kind === "strong" ? "strong" : span.kind === "em" ? "em" : "code", { key: index }, span.text));
 }
 
+function ReadingImage({ image, alt }: { image: ImageView | null; alt: string }) {
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const broken = !image || failedKey === image.key;
+
+  return (
+    <figure className="fs-reading-image">
+      {!broken ? (
+        <img
+          src={mediaImageUrl(image.key, "medium")}
+          srcSet={bodyImageSrcSet(image)}
+          sizes="(max-width: 760px) 100vw, 480px"
+          alt={alt}
+          width={image.width}
+          height={image.height}
+          loading="lazy"
+          decoding="async"
+          onError={() => { setFailedKey(image.key); }}
+        />
+      ) : (
+        <div className="fs-reading-image__missing" role="img" aria-label={alt || "图片暂时无法显示"}>
+          <span>图片暂时无法显示</span>
+        </div>
+      )}
+      {alt.trim() ? <figcaption>{alt}</figcaption> : null}
+    </figure>
+  );
+}
+
 /** Render the supported Markdown subset. Display embedded HTML as text. */
-export function MarkdownText({ text }: { text: string }) {
+export function MarkdownText({ text, images }: { text: string; images?: Readonly<Record<string, ImageView>> }) {
   const blocks = readingBlocks(text);
 
   if (blocks.length <= 1 && (blocks.at(0)?.kind ?? "paragraph") === "paragraph") return <p>{text}</p>;
@@ -19,6 +48,8 @@ export function MarkdownText({ text }: { text: string }) {
   return (
     <div className="fs-know__text">
       {blocks.map((block, index) => {
+        if (block.kind === "image") return <ReadingImage key={index} image={images?.[block.assetId] ?? null} alt={block.alt} />;
+
         if (block.kind === "heading") return <h5 key={index}>{inline(block.text)}</h5>;
 
         if (block.kind === "list") return createElement(block.ordered ? "ol" : "ul", { key: index }, block.items.map((item, i) => {
@@ -52,7 +83,7 @@ export function KnowledgePanel({ game, seatId, seen }: { game: GameDetail; seatI
 
   return (
     <QueryState q={book}>
-      {({ entries }) => {
+      {({ entries, images }) => {
         if (!entries.length) {
           return (
             <EmptyState
@@ -87,7 +118,7 @@ export function KnowledgePanel({ game, seatId, seen }: { game: GameDetail; seatI
                           <h4>{entry.title}</h4>
                           {seen && !seen.has(entry.id) ? <Tag tone="new">新</Tag> : null}
                         </div>
-                        <MarkdownText text={entry.text} />
+                        <MarkdownText text={entry.text} images={images} />
                       </li>
                     ))}
                   </ul>

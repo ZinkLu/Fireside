@@ -1,15 +1,15 @@
 import { documentLabel } from "../../shared/i18n/documentLabels";
-import type { Entity, RuleDocumentSchema, DocProperty } from "@fireside/api-client";
-import { exportEntryMarkdown, seatInitial, type JsonValue } from "@fireside/domain";
-import { DocumentEditor, loroToMarkdown, type DocumentMention, type ResolvedDocumentMention } from "@fireside/editor";
+import type { Entity, ImageView, MediaAsset, RuleDocumentSchema, DocProperty } from "@fireside/api-client";
+import { exportEntryMarkdown, isString, parseBodyImageBlock, seatInitial, type JsonValue } from "@fireside/domain";
+import { DocumentEditor, insertBodyImageBlock, loroToMarkdown, type DocumentEditorInstance, type DocumentImageTools, type DocumentMention, type ResolvedDocumentMention } from "@fireside/editor";
 import { Banner, Button, Dialog, Icon, Menu, TextInput } from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useMemo, useRef, useState } from "react";
-import { useMediaAsset } from "../../entities/media";
+import { useCallback, useId, useMemo, useRef, useState } from "react";
+import { useMediaAsset, useMediaImages } from "../../entities/media";
 import { findDocTypeSchema, formatAttrValue, seatOptionOf, toIconName, type SeatOption } from "../../entities/wiki/editorTypes";
 import { useAuthoring } from "../../features/authoring/context";
 import { useClient } from "../../shared/api/client";
-import { faceImageUrl } from "../../shared/api/mediaImage";
+import { faceImageUrl, toDocumentImageAsset } from "../../shared/api/mediaImage";
 import { errorText } from "../../shared/i18n/errors";
 import { useEntryCollaboration } from "./useEntryCollaboration";
 import { qk } from "../../shared/api/qk";
@@ -66,7 +66,40 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
   const editor = useWikiEditor(entity);
   const fields = editor.draft;
   const sync = useEntryCollaboration(entity.container_id, entity.id);
-  const onEditorMount = useMemo(() => trackEditorPosition(entity.container_id, entity.id), [entity.container_id, entity.id]);
+  const bodyEditorRef = useRef<DocumentEditorInstance | null>(null);
+  const [liveAssetIds, setLiveAssetIds] = useState<string[]>([]);
+  const [localImages, setLocalImages] = useState<ReadonlyMap<string, ImageView>>(() => new Map());
+  const [insertImageOpen, setInsertImageOpen] = useState(false);
+
+  const trackPosition = useMemo(() => trackEditorPosition(entity.container_id, entity.id), [entity.container_id, entity.id]);
+
+  const onEditorMount = useCallback((instance: DocumentEditorInstance) => {
+    bodyEditorRef.current = instance;
+    const stopTracking = trackPosition(instance);
+
+    const syncAssets = () => {
+      const ids = new Set<string>();
+      instance.state.doc.descendants((node) => {
+        if (node.type.name !== "sourceBlock") return;
+        const raw: unknown = node.attrs.markdown;
+        const parsed = isString(raw) ? parseBodyImageBlock(raw) : null;
+
+        if (parsed) ids.add(parsed.assetId);
+      });
+      const nextIds = [...ids];
+      setLiveAssetIds((prev) => (prev.length === nextIds.length && prev.every((v, idx) => v === nextIds[idx]) ? prev : nextIds));
+    };
+
+    syncAssets();
+    instance.on("update", syncAssets);
+
+    return () => {
+      instance.off("update", syncAssets);
+      bodyEditorRef.current = null;
+      stopTracking?.();
+    };
+  }, [trackPosition]);
+
   const client = useClient();
   const ask = useAuthoring();
   const qc = useQueryClient();
@@ -80,6 +113,45 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
   const [addingAlias, setAddingAlias] = useState(false);
   const [aliasDraft, setAliasDraft] = useState("");
   const [addingSummary, setAddingSummary] = useState(false);
+
+  const missingBodyAssetIds = useMemo(
+    () => liveAssetIds.filter((id) => !Object.hasOwn(entity.images ?? {}, id) && !localImages.has(id)),
+    [liveAssetIds, entity.images, localImages],
+  );
+
+  const resolvedMissingImages = useMediaImages(missingBodyAssetIds);
+
+  const uploadBodyImage = useCallback(async (file: File) => {
+    const stem = file.name.replace(/\.[^.]+$/, "");
+
+    try {
+      const asset = await client.upload<MediaAsset>(`/worlds/${entity.container_id}/media`, file, {
+        title: stem,
+        role: "reference",
+      });
+
+      await qc.invalidateQueries({ queryKey: ["media", entity.container_id] });
+
+      if (asset.image) {
+        const view = asset.image;
+        setLocalImages((prev) => new Map(prev).set(asset.id, view));
+      }
+
+      return { assetId: asset.id, alt: asset.title || stem };
+    } catch {
+      return null;
+    }
+  }, [client, entity.container_id, qc]);
+
+  const imageTools = useMemo<DocumentImageTools>(() => ({
+    resolve: (assetId: string) => {
+      const fromEntity = entity.images && Object.hasOwn(entity.images, assetId) ? entity.images[assetId] : undefined;
+
+      return toDocumentImageAsset(localImages.get(assetId) ?? fromEntity ?? resolvedMissingImages.get(assetId));
+    },
+    onPickImage: () => { setInsertImageOpen(true); },
+    onUploadFile: uploadBodyImage,
+  }), [entity.images, localImages, resolvedMissingImages, uploadBodyImage]);
 
   const isRule = scope === "rule";
   const isCharacter = fields.doc_type === "character";
@@ -360,6 +432,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
       {sync.ready && <DocumentEditor key={entity.id} className="ed-body" label="正文" documentTitle={fields.name} readOnly={readingMode} onMount={onEditorMount}
         collaboration={{ doc: sync.doc, undoManager: sync.undoManager }} disabled={deleting}
         mentions={mentions.filter(m => m.id !== entity.id)} onMentionClick={onOpenDoc} resolveMention={resolveMention}
+        imageTools={imageTools}
         selectionTools={{
           entryKinds: schema.doc_types.map(t => ({value: t.key, label: documentLabel(t.label)})),
           onCreateEntry: async (name, doc_type) => {
@@ -380,6 +453,26 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
         documentName={fields.name}
         onSelect={avatar_ref => { editor.change({avatar_ref}); }}
         onClose={() => { setAvatarOpen(false); }}
+      />
+    ) : null}
+
+    {insertImageOpen ? (
+      <AvatarPickerDialog
+        worldId={entity.container_id}
+        current={null}
+        documentName={fields.name}
+        mode="body"
+        onPickAsset={(asset) => {
+          if (asset.image) {
+            const view = asset.image;
+            setLocalImages((prev) => new Map(prev).set(asset.id, view));
+          }
+
+          if (bodyEditorRef.current && !bodyEditorRef.current.isDestroyed) {
+            insertBodyImageBlock(bodyEditorRef.current, asset.id, asset.title);
+          }
+        }}
+        onClose={() => { setInsertImageOpen(false); }}
       />
     ) : null}
 

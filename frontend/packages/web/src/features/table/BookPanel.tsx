@@ -1,5 +1,5 @@
 import { documentLabel } from "../../shared/i18n/documentLabels";
-import type { GameDetail, ModuleBook, ModuleBookEntry } from "@fireside/api-client";
+import type { GameDetail, ImageView, ModuleBook, ModuleBookEntry, RuleText } from "@fireside/api-client";
 import type { JsonObject } from "@fireside/domain";
 import { DocumentEditor } from "@fireside/editor";
 import { Button, Disclosure, Field, SearchField, Segmented, TextInput } from "@fireside/ui";
@@ -8,6 +8,7 @@ import { useMemo, useState } from "react";
 import { useGameBook } from "../../entities/play";
 import { folderPathOf, formatAttrValue } from "../../entities/wiki/editorTypes";
 import { useClient } from "../../shared/api/client";
+import { scopedImageResolver } from "../../shared/api/mediaImage";
 import { QueryState } from "../../shared/ui/QueryState";
 import { WorldResources } from "../../shared/world/WorldResources";
 import { MarkdownText } from "./KnowledgePanel";
@@ -19,15 +20,16 @@ function attributeRecord(value: ModuleBookEntry["attributes"]): JsonObject {
   return value as JsonObject;
 }
 
-function Entry({ entry, path }: { entry: ModuleBookEntry; path: string }) {
+function Entry({ entry, path, images }: { entry: ModuleBookEntry; path: string; images: Readonly<Record<string, ImageView>> | undefined }) {
   const attributes = Object.entries(attributeRecord(entry.attributes));
+  const imageTools = useMemo(() => ({ resolve: scopedImageResolver(images) }), [images]);
 
   return <Disclosure lazy className="book-entry" label={path}>
     <small>{entry.doc_type}</small>
     {entry.summary ? <p>{entry.summary}</p> : null}
     {attributes.length ? <dl className="fs-facts">{attributes.map(([key, value]) =>
       <div key={key}><dt>{documentLabel(key)}</dt><dd>{formatAttrValue(value)}</dd></div>)}</dl> : null}
-    <DocumentEditor label={`${entry.name}的正文`} documentTitle={entry.name} value={entry.body_markdown} onChange={() => undefined} readOnly />
+    <DocumentEditor label={`${entry.name}的正文`} documentTitle={entry.name} value={entry.body_markdown} onChange={() => undefined} imageTools={imageTools} readOnly />
   </Disclosure>;
 }
 
@@ -54,14 +56,14 @@ function BookDocuments({ content }: { content: ModuleBook }) {
 
   return <section><h3 className="fs-col__title">模组文档</h3>
     <SearchField label="搜索模组文档" placeholder="搜索路径、正文或属性" value={query} onChange={setQuery} />
-    {matches.map(({ entry, path }) => <Entry key={entry.id} entry={entry} path={path} />)}
+    {matches.map(({ entry, path }) => <Entry key={entry.id} entry={entry} path={path} images={content.images} />)}
     {!matches.length ? <p className="fs-field__hint">{query ? "没有匹配的文档。" : "这份模组里还没有可翻阅的文档。"}</p> : null}
   </section>;
 }
 
 type Lookup = "search" | "path";
 
-function RuleLookup({ gameId, core }: { gameId: string; core: string }) {
+function RuleLookup({ gameId, core, coreImages }: { gameId: string; core: string; coreImages: Readonly<Record<string, ImageView>> | undefined }) {
   const client = useClient();
   const [mode, setMode] = useState<Lookup>("search");
   const [text, setText] = useState("");
@@ -74,14 +76,24 @@ function RuleLookup({ gameId, core }: { gameId: string; core: string }) {
       if (!request) throw new Error("No query supplied");
       const search = request.mode === "search";
 
-      return client.GET<{ text: string }>(`/games/${gameId}/rules/${search ? "search" : "read"}`, {
+      return client.GET<RuleText>(`/games/${gameId}/rules/${search ? "search" : "read"}`, {
         signal, query: search ? { q: request.text } : { path: request.text },
       });
     },
   });
 
   const readRule = (title: string) => { setRequest({ mode: "path", text: title }); };
-  const ruleDocument = (markdown: string) => <DocumentEditor label="规则正文" value={markdown} onChange={() => undefined} readOnly onWikiLinkClick={readRule} />;
+
+  const ruleDocument = (markdown: string, images: Readonly<Record<string, ImageView>> | undefined) => (
+    <DocumentEditor
+      label="规则正文"
+      value={markdown}
+      onChange={() => undefined}
+      imageTools={{ resolve: scopedImageResolver(images) }}
+      readOnly
+      onWikiLinkClick={readRule}
+    />
+  );
 
   return <Disclosure lazy label="查阅规则文档">
     <form onSubmit={event => { event.preventDefault(); setRequest({ mode, text: text.trim() }); }}>
@@ -93,8 +105,8 @@ function RuleLookup({ gameId, core }: { gameId: string; core: string }) {
     </form>
     {request && core && <Button size="sm" onClick={() => { setRequest(undefined); }}>返回规则首页</Button>}
     {request
-      ? <QueryState q={result}>{data => request.mode === "path" ? ruleDocument(data.text) : <MarkdownText text={data.text} />}</QueryState>
-      : core && ruleDocument(core)}
+      ? <QueryState q={result}>{data => request.mode === "path" ? ruleDocument(data.text, data.images) : <MarkdownText text={data.text} images={data.images} />}</QueryState>
+      : core && ruleDocument(core, coreImages)}
   </Disclosure>;
 }
 
@@ -104,6 +116,6 @@ export function BookPanel({ game }: { game: GameDetail }) {
   return <div className="book-panel"><QueryState q={book}>{content => <>
     <BookDocuments content={content} />
     {content.world_sources.length > 0 && <Disclosure lazy label="查阅世界资料"><WorldResources base={`/games/${game.id}/world-documents`} sources={content.world_sources} /></Disclosure>}
-    {content.has_rule_snapshot ? <RuleLookup gameId={game.id} core={content.core_markdown} /> : null}
+    {content.has_rule_snapshot ? <RuleLookup gameId={game.id} core={content.core_markdown} coreImages={content.images} /> : null}
   </>}</QueryState></div>;
 }

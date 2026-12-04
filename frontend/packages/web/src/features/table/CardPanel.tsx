@@ -40,7 +40,7 @@ export function SeatCardView({ seat, seatColor, image = null }: { gameId: string
       <div><h3>{seat.name}</h3><p>{seatRoleLabels[seat.role]}</p></div>
     </header>
     <Part label="简介" text={seat.summary} />
-    <div className="fs-sheet__section"><h4>正文</h4><MarkdownText text={seat.body_markdown} /></div>
+    <div className="fs-sheet__section"><h4>正文</h4><MarkdownText text={seat.body_markdown} images={seat.images} /></div>
     {seat.state.length ? <div className="fs-sheet__section"><h4>状态</h4><StateList items={seat.state} /></div> : null}
   </section>;
 }

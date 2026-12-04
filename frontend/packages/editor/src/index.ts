@@ -1,13 +1,19 @@
 // Collaborative Markdown document editor and workspace editing kit.
+export type { Editor as DocumentEditorInstance } from "@tiptap/core";
+
 export {
   DocumentEditor,
   type DocumentCollaboration,
   type DocumentEditorProps,
+  type DocumentImageAsset,
+  type DocumentImageTools,
   type DocumentMention,
   type ResolvedDocumentMention,
   type SelectionTools,
   type EntryKindOption,
 } from "./components/DocumentEditor";
+
+export { insertBodyImageBlock } from "./components/documentImages";
 
 export { configureLoroDoc, loroToDocumentNode } from "./components/loroExtension";
 

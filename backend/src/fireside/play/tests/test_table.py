@@ -445,7 +445,7 @@ async def test_gm_tools_use_the_shared_scene_and_reject_a_party_group(bench):
         game, gm, {}, bench.table, turn.rule_tool_service, turn.transaction, 0, EventVisibility(kind="scene"), 0
     )
     catalogue = {tool.name: tool.parameters["properties"] for tool in tools.catalogue()}
-    assert set(catalogue["update_scene"]) == {"title", "time", "place", "members"}
+    assert set(catalogue["update_scene"]) == {"title", "time", "place", "image", "members"}
     assert [name for name, properties in catalogue.items() if "group" in properties] == []
     prompts = []
     steps = iter(

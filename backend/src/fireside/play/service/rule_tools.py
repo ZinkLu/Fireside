@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+
+from fireside_docs.body_images import project_images_for_play
 from fireside_ioc import BaseService
 from fireside_kernel.errors import NotFound, ValidationError
 
@@ -13,6 +16,12 @@ from fireside.store.repos.games import GameRepository
 from fireside.store.repos.modules import ModuleVersionRepository
 from fireside.store.repos.rules import RuleRepository
 from fireside.store.repos.world import WorldRepository
+
+
+def _searchable_entity(entity: Entity, *, for_play: bool) -> str:
+    summary = project_images_for_play(entity.summary) if for_play else entity.summary
+    body = project_images_for_play(entity.body_markdown) if for_play else entity.body_markdown
+    return f"{entity.name} {entity.doc_type} {entity.aliases} {summary} {body} {entity.attributes}".casefold()
 
 
 class RuleToolService(BaseService):
@@ -30,9 +39,21 @@ class RuleToolService(BaseService):
             raise ValidationError("No rule snapshot is bound to this game.")
         return snapshot
 
-    async def search(self, game_id: GameId, query: str) -> str:
+    async def search(self, game_id: GameId, query: str, *, for_play: bool = False) -> str:
         snapshot = await self.snapshot(game_id)
-        return "\n".join(await self.rule_snapshots.search(snapshot.id, query)) or "No matching rule documents."
+        paths = await self.rule_snapshots.search(snapshot.id, query)
+        if for_play and paths:
+            words = [w.casefold() for w in re.findall(r"\w+", query)[:12]]
+            filtered: list[str] = []
+            for path in paths:
+                doc = snapshot.document(path)
+                if doc is None:
+                    continue
+                haystack = f"{doc.path} {doc.name} {project_images_for_play(doc.body_markdown)}".casefold()
+                if all(word in haystack for word in words):
+                    filtered.append(path)
+            paths = filtered
+        return "\n".join(paths) or "No matching rule documents."
 
     async def read(self, game_id: GameId, path: str) -> str:
         snapshot = await self.snapshot(game_id)
@@ -50,7 +71,7 @@ class RuleToolService(BaseService):
             raise NotFound("module version", game.module_version_id)
         return version.content
 
-    async def search_world(self, game_id: GameId, query: str) -> list[LibraryEntry]:
+    async def search_world(self, game_id: GameId, query: str, *, for_play: bool = False) -> list[LibraryEntry]:
         content = await self._content(game_id)
         labels = {source.snapshot_id: source.name for source in content.sources}
         refs = {(e.source.snapshot_id, e.source.document_id): e for e in content.entities if e.source}
@@ -65,13 +86,17 @@ class RuleToolService(BaseService):
                 world_name=labels[sid],
             )
             for (sid, eid), e in refs.items()
-            if all(
-                t in f"{e.name} {e.doc_type} {e.aliases} {e.summary} {e.body_markdown} {e.attributes}".casefold()
-                for t in terms
-            )
+            if all(t in _searchable_entity(e, for_play=for_play) for t in terms)
         ]
         matches = await self.worlds.search_sources(tuple(labels), query, 40 + len(refs))
-        results.extend(r for r in matches if (r.snapshot_id, r.document_id) not in refs)
+        for r in matches:
+            if (r.snapshot_id, r.document_id) in refs:
+                continue
+            if for_play and terms:
+                doc = await self.worlds.source_document(r.snapshot_id, r.document_id)
+                if doc is None or not all(t in _searchable_entity(doc, for_play=True) for t in terms):
+                    continue
+            results.append(r)
         results.sort(
             key=lambda r: (
                 r.name.casefold() != query.casefold() and query.casefold() not in {a.casefold() for a in r.aliases}
