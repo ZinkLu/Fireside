@@ -156,7 +156,7 @@ test("Body images render in editor, GM book, and character cards and dispatch cl
     // Character card modal in GM desk renders Mara's embedded body image via MarkdownText.
     await openPanel(page, "GM");
     await page.getByRole("button", { name: "林青的操作" }).click();
-    await page.getByRole("menuitem", { name: "查看人物文档和我所知" }).click();
+    await page.getByRole("menuitem", { name: "查看人物文档和线索" }).click();
     const seatDialog = page.getByRole("dialog", { name: "林青" });
     const cardBodyImg = seatDialog.locator("figure.fs-reading-image img").first();
     await expect(cardBodyImg).toBeVisible();

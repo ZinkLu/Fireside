@@ -15,8 +15,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 OUT = Path(__file__).resolve().parents[1] / "src/assets/dice"
-TILE, ATLAS = 168, 1024
-FONT = sys.argv[1] if len(sys.argv) > 1 else "LiberationSerif-Bold.ttf"
+GRID, TILE, ATLAS = 9, 112, 1024
+FONT = sys.argv[1] if len(sys.argv) > 1 else "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf"
 NOISE = np.random.default_rng(71).random((32, 32, 32))
 
 
@@ -37,7 +37,45 @@ def noise(p):
     return result
 
 
+def opposite_numbering(vertices, faces):
+    """Assign 1..N across centrally symmetric faces so opposite faces sum to N+1."""
+    sides = len(faces)
+    verts = np.array(vertices, dtype=float)
+    centers = np.array([verts[f].mean(axis=0) for f in faces])
+    numbers = [0] * sides
+    half = sides // 2
+    evens = iter([sides - 2 * k for k in range(half)] if sides >= 12 else list(range(1, half + 1)))
+    if sides == 20:
+        evens = iter([20, 2, 14, 8, 16, 6, 18, 4, 12, 10])
+    elif sides == 12:
+        evens = iter([12, 2, 10, 4, 8, 6])
+    elif sides == 8:
+        evens = iter([8, 2, 6, 4])
+    for i, center in enumerate(centers):
+        if not numbers[i]:
+            val = next(evens)
+            numbers[i] = val
+            numbers[int(np.argmin(centers @ center))] = (sides + 1) - val
+    return numbers
+
+
 def solids():
+    # D4 — Regular tetrahedron
+    tetra = [
+        (1, 1, 1),
+        (1, -1, -1),
+        (-1, 1, -1),
+        (-1, -1, 1),
+    ]
+    tetra_faces = [
+        [0, 1, 2],
+        [0, 3, 1],
+        [0, 2, 3],
+        [1, 3, 2],
+    ]
+    yield "D4", tetra, tetra_faces, [1, 2, 3, 4], [str(n) for n in range(1, 5)]
+
+    # D6 — Cube
     cube = [
         (-1, -1, -1),
         (1, -1, -1),
@@ -48,19 +86,38 @@ def solids():
         (1, 1, 1),
         (-1, 1, 1),
     ]
-    yield (
-        cube,
-        [
-            [4, 5, 6, 7],
-            [1, 2, 6, 5],
-            [3, 7, 6, 2],
-            [0, 1, 5, 4],
-            [0, 4, 7, 3],
-            [0, 3, 2, 1],
-        ],
-        [1, 3, 2, 5, 4, 6],
-    )
+    cube_faces = [
+        [4, 5, 6, 7],
+        [1, 2, 6, 5],
+        [3, 7, 6, 2],
+        [0, 1, 5, 4],
+        [0, 4, 7, 3],
+        [0, 3, 2, 1],
+    ]
+    yield "D6", cube, cube_faces, [1, 3, 2, 5, 4, 6], [str(n) for n in range(1, 7)]
 
+    # D8 — Regular octahedron
+    octa = [
+        (1, 0, 0),
+        (-1, 0, 0),
+        (0, 1, 0),
+        (0, -1, 0),
+        (0, 0, 1),
+        (0, 0, -1),
+    ]
+    octa_faces = [
+        [2, 4, 0],
+        [2, 0, 5],
+        [2, 5, 1],
+        [2, 1, 4],
+        [3, 0, 4],
+        [3, 5, 0],
+        [3, 1, 5],
+        [3, 4, 1],
+    ]
+    yield "D8", octa, octa_faces, opposite_numbering(octa, octa_faces), [str(n) for n in range(1, 9)]
+
+    # D10 / D10T (00..90) / D10U (0..9) — Pentagonal trapezohedron
     h = 1.28
     rise = h * math.tan(math.pi / 10) ** 2
     ring = [
@@ -68,8 +125,13 @@ def solids():
         for i in range(10)
     ]
     kites = [[10 + i % 2, i, (i + 1) % 10, (i + 2) % 10] for i in range(10)]
-    yield [*ring, (0, h, 0), (0, -h, 0)], kites, [10, 7, 2, 5, 8, 1, 4, 9, 6, 3]
+    d10_verts = [*ring, (0, h, 0), (0, -h, 0)]
+    d10_order = [10, 7, 2, 5, 8, 1, 4, 9, 6, 3]
+    yield "D10", d10_verts, kites, d10_order, [str(n) for n in range(1, 11)]
+    yield "D10T", d10_verts, kites, d10_order, [f"{n * 10:02d}" for n in range(10)]
+    yield "D10U", d10_verts, kites, d10_order, [str(n) for n in range(10)]
 
+    # D20 — Regular icosahedron (constructed before D12 so D12 is its exact geometric dual)
     g = (1 + math.sqrt(5)) / 2
     ico = [
         (-1, g, 0),
@@ -107,57 +169,73 @@ def solids():
         [8, 6, 7],
         [9, 8, 1],
     ]
-    # Assign opposite faces complementary values, interleaving high and low neighbors.
-    centers = np.array(ico)[triangles].mean(axis=1)
-    numbers = [0] * 20
-    evens = iter([20, 2, 14, 8, 16, 6, 18, 4, 12, 10])
-    for i, center in enumerate(centers):
-        if not numbers[i]:
-            numbers[i] = next(evens)
-            numbers[np.argmin(centers @ center)] = 21 - numbers[i]
-    yield ico, triangles, numbers
+
+    # D12 — Regular dodecahedron (exact dual of the icosahedron)
+    ico_arr = np.array(ico, dtype=float)
+    d12_verts = [tuple(ico_arr[tri].mean(axis=0).tolist()) for tri in triangles]
+    d12_arr = np.array(d12_verts, dtype=float)
+    d12_faces = []
+    for v_idx, v_pos in enumerate(ico_arr):
+        axis = unit(v_pos)
+        adj = [f_idx for f_idx, tri in enumerate(triangles) if v_idx in tri]
+        center = d12_arr[adj].mean(axis=0)
+        u = unit(d12_arr[adj[0]] - center)
+        w = np.cross(axis, u)
+        ring_ids = sorted(adj, key=lambda idx: math.atan2((d12_arr[idx] - center) @ w, (d12_arr[idx] - center) @ u))
+        d12_faces.append(ring_ids)
+    yield "D12", d12_verts, d12_faces, opposite_numbering(d12_verts, d12_faces), [str(n) for n in range(1, 13)]
+
+    yield "D20", ico, triangles, opposite_numbering(ico, triangles), [str(n) for n in range(1, 21)]
 
 
-def relief_masks(points, origin, sides, value):
+def relief_masks(points, origin, name, sides, label):
     # Supersample the foil, alignment marks and recessed numerals.
     scale = 3
+    ratio = TILE / 168.0
     masks = [Image.new("L", (TILE * scale, TILE * scale)) for _ in range(2)]
     gold, ivory = map(ImageDraw.Draw, masks)
     points, origin = points * scale, origin * scale
     border = origin + (points - origin) * 0.89
-    gold.line([*map(tuple, border), tuple(border[0])], fill=220, width=3, joint="curve")
+    gold.line([*map(tuple, border), tuple(border[0])], fill=220, width=max(2, round(3 * ratio)), joint="curve")
     for corner in border:
         axis = unit(origin - corner)
         across = np.array([-axis[1], axis[0]])
-        tip = corner + axis * 6
+        tip = corner + axis * (6 * ratio)
         diamond = [
             tip,
-            tip + axis * 7 + across * 3,
-            tip + axis * 16,
-            tip + axis * 7 - across * 3,
+            tip + axis * (7 * ratio) + across * (3 * ratio),
+            tip + axis * (16 * ratio),
+            tip + axis * (7 * ratio) - across * (3 * ratio),
         ]
         gold.polygon(list(map(tuple, diamond)), fill=235)
 
-    label = str(value)
     font = ImageFont.truetype(FONT, size=250)
     l, t, r, b = font.getbbox(label)
-    max_width = np.ptp(points[:, 0]) * (0.59 if sides == 10 else 0.55)
-    max_height = np.ptp(points[:, 1]) * {6: 0.49, 10: 0.28, 20: 0.37}[sides]
+    max_width = np.ptp(points[:, 0]) * (0.59 if sides == 10 else 0.54)
+    max_height = np.ptp(points[:, 1]) * {
+        4: 0.35,
+        6: 0.49,
+        8: 0.36,
+        10: 0.28,
+        12: 0.43,
+        20: 0.37,
+    }[sides]
     font = font.font_variant(
-        size=round(250 * min(max_width / (r - l), max_height / (b - t)))
+        size=max(12, round(250 * min(max_width / max(1, r - l), max_height / max(1, b - t))))
     )
     l, t, r, b = font.getbbox(label)
     x, y = origin
     ivory.text((x - (l + r) / 2, y - (t + b) / 2), label, fill=255, font=font)
-    if value in (6, 9) and sides != 6:
-        y += (b - t) / 2 + 7
-        ivory.line([(x - 8, y), (x + 8, y)], fill=245, width=4)
+    if label in ("6", "9") and name not in ("D4", "D6", "D8"):
+        y += (b - t) / 2 + round(7 * ratio)
+        bar = max(4, round(8 * ratio))
+        ivory.line([(x - bar, y), (x + bar, y)], fill=245, width=max(2, round(4 * ratio)))
     return [mask.resize((TILE, TILE), Image.Resampling.LANCZOS) for mask in masks]
 
 
-def paint_tile(points, center, right, up, sides, value):
+def paint_tile(points, center, right, up, name, sides, slot_idx, label):
     xy = np.column_stack(((points - center) @ right, (points - center) @ -up))
-    zoom = (TILE - 12) / np.ptp(xy, axis=0).max()
+    zoom = (TILE - 10) / np.ptp(xy, axis=0).max()
     origin = (TILE - 1) / 2 - (xy.max(axis=0) + xy.min(axis=0)) / 2 * zoom
     uv = xy * zoom + origin
     iy, ix = np.mgrid[:TILE, :TILE]
@@ -169,10 +247,10 @@ def paint_tile(points, center, right, up, sides, value):
     cloud = noise(p * 3.5) + 0.28 * noise(p * 14)
     strata = p @ [2.1, 3.8, -1.5] + 6 * cloud + 0.28 * noise(p * 24)
     veins = np.exp(-8 * np.abs(np.sin(strata * 2.2)))
-    grain = np.random.default_rng(sides * 101 + value).normal(0, 1.4, ix.shape)
+    grain = np.random.default_rng(sides * 101 + slot_idx + len(name) * 17).normal(0, 1.4, ix.shape)
     stone = 27 + 54 * cloud + 15 * veins + grain
     base = stone[..., None] * [0.84, 0.95, 1.12] + veins[..., None] * [49, 28, 8]
-    gold, ivory = relief_masks(uv, origin, sides, value)
+    gold, ivory = relief_masks(uv, origin, name, sides, label)
     g, n = np.asarray(gold) / 255, np.asarray(ivory) / 255
     mask = Image.fromarray(np.maximum(np.asarray(gold), np.asarray(ivory)))
     lip = (
@@ -202,7 +280,7 @@ def paint_tile(points, center, right, up, sides, value):
     # Keep a gutter of matching material around each UV island for mipmapping.
     island = Image.new("L", (TILE, TILE))
     ImageDraw.Draw(island).polygon(list(map(tuple, uv)), fill=255)
-    island = island.filter(ImageFilter.MaxFilter(13))
+    island = island.filter(ImageFilter.MaxFilter(9))
     return (
         uv,
         island,
@@ -225,14 +303,18 @@ def polygon(attributes, points, uv=None, tangent=None):
                 attributes["TANGENT"].append([*tangent, -1])
 
 
-def model(vertices, faces, numbers, atlases, offset):
+def model(name, vertices, faces, numbers, labels, atlases, offset):
     sides = len(faces)
     vertices = np.array(vertices, dtype=float)
     vertices /= np.linalg.norm(vertices, axis=1).max()
     shell, rim = defaultdict(list), defaultdict(list)
     corners, edges = defaultdict(list), defaultdict(list)
     frames = [None] * sides
-    for ids, value in zip(faces, numbers, strict=True):
+    inset_factor = {4: 0.94, 6: 0.944, 8: 0.948, 10: 0.953, 12: 0.946, 20: 0.95}[sides]
+
+    for ids, slot_one_based in zip(faces, numbers, strict=True):
+        slot_idx = slot_one_based - 1
+        label = labels[slot_idx]
         face = vertices[ids]
         center = face.mean(axis=0)
         normal = unit(np.cross(face[1] - face[0], face[2] - face[0]))
@@ -241,14 +323,14 @@ def model(vertices, faces, numbers, atlases, offset):
         up = unit(face[0] - center) if sides != 6 else unit(face[2] - face[1])
         right = unit(np.cross(up, normal))
         up = np.cross(normal, right)
-        frames[value - 1] = {
+        frames[slot_idx] = {
             "normal": normal.round(7).tolist(),
             "up": up.round(7).tolist(),
         }
-        inset = center + (face - center) * {6: 0.944, 10: 0.953, 20: 0.95}[sides]
-        uv, island, layers = paint_tile(inset, center, right, up, sides, value)
-        cell = offset + value - 1
-        tile = (cell % 6 * TILE, cell // 6 * TILE)
+        inset = center + (face - center) * inset_factor
+        uv, island, layers = paint_tile(inset, center, right, up, name, sides, slot_idx, label)
+        cell = offset + slot_idx
+        tile = (cell % GRID * TILE, cell // GRID * TILE)
         for atlas, layer in zip(atlases, layers, strict=True):
             atlas.paste(layer, tile, island)
         polygon(shell, inset, (uv + 0.5 + tile) / ATLAS, right)
@@ -278,8 +360,9 @@ def build():
     blob = bytearray()
     views, accessors, meshes, nodes = [], [], [], []
     offset = 0
-    for idx, (vertices, faces, values) in enumerate(solids()):
-        parts, frames = model(vertices, faces, values, atlases, offset)
+    all_solids = list(solids())
+    for idx, (name, vertices, faces, values, labels) in enumerate(all_solids):
+        parts, frames = model(name, vertices, faces, values, labels, atlases, offset)
         offset += len(faces)
         primitives = []
         for material, part in enumerate(parts):
@@ -307,13 +390,12 @@ def build():
                 accessors.append(descriptor)
                 blob.extend(array.tobytes())
             primitives.append({"attributes": attributes, "material": material})
-        name = f"D{len(faces)}"
         meshes.append({"name": name, "primitives": primitives})
         nodes.append(
             {
                 "name": name,
                 "mesh": idx,
-                "translation": [(idx - 1) * 2.2, 0, 0],
+                "translation": [(idx - (len(all_solids) - 1) / 2) * 2.2, 0, 0],
                 "extras": {"faces": frames},
             }
         )
@@ -336,7 +418,7 @@ def build():
     gltf = {
         "asset": {"version": "2.0", "generator": "Fireside · build_dice.py"},
         "scene": 0,
-        "scenes": [{"name": "Fireside Dice", "nodes": [0, 1, 2]}],
+        "scenes": [{"name": "Fireside Dice", "nodes": list(range(len(nodes)))}],
         "nodes": nodes,
         "meshes": meshes,
         "materials": [

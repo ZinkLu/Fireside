@@ -1,12 +1,12 @@
 /* Application navigation, world sidebar and workspace. */
 .app-shell { height: 100dvh; }
-.app-shell > .fs-nav { z-index: 30; }
+.app-shell > .fs-nav { z-index: var(--z-drawer); }
 /* Style the assistant button like a navigation item above Settings. */
 .fs-nav > .fs-nav__assistant.fs-btn { flex-direction: column; gap: var(--space-1); width: 56px; height: 52px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); font: 500 11px/14px var(--font-sans); }
 .fs-nav > .fs-nav__assistant.fs-btn:hover { background: var(--bg-hover); color: var(--text); }
 .fs-nav > .fs-nav__assistant.fs-btn .fs-icon { width: var(--size-icon-md); height: var(--size-icon-md); }
 
-.skip-link { position: fixed; top: -100px; left: 20px; z-index: 1000; background: var(--bg-overlay); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 10px 18px; }
+.skip-link { position: fixed; top: -100px; left: 20px; z-index: var(--z-skip); background: var(--bg-overlay); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 10px 18px; }
 .skip-link:focus { top: 10px; }
 
 /* World navigation */
@@ -44,25 +44,6 @@
 .editor-window-notice { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: var(--space-3); padding: var(--space-8); background: var(--bg-raised); color: var(--text); text-align: center; }
 .editor-window-notice h1 { margin: 0; font-size: 22px; }
 .editor-window-notice p { margin: 0 0 var(--space-2); color: var(--text-2); font-size: 14px; }
-
-/* Root-level reading typography preferences compatible with both current tokens and #18 webfont tokens. */
-:root {
-  --fs-story-serif-stack: "Source Serif 4", "Noto Serif SC", "Songti SC", "STSong", "Noto Serif CJK SC", Georgia, serif;
-}
-:root[data-story-font="serif"] {
-  --font-story: var(--font-story-serif, var(--fs-story-serif-stack));
-}
-:root[data-story-font="sans"] {
-  --font-story: var(--font-sans);
-}
-:root[data-read-size="sm"] {
-  --type-read: 400 15px/28px var(--font-story);
-  --type-read-sm: 400 14px/24px var(--font-story);
-}
-:root[data-read-size="lg"] {
-  --type-read: 400 18.5px/34px var(--font-story);
-  --type-read-sm: 400 17px/30px var(--font-story);
-}
 
 /* First-run hearth setup hint beneath the home hero card. */
 .hearth-setup-hint {

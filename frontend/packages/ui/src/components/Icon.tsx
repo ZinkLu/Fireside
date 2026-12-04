@@ -1,4 +1,4 @@
-import { useId, type CSSProperties } from "react";
+import { useId, useMemo, type CSSProperties } from "react";
 import { DieIcon } from "./DieCanvas";
 import { renderGlyphBody, type GlyphName } from "./iconGlyphs";
 
@@ -42,7 +42,7 @@ function FiresideFlame({
         aria-hidden="true"
       >
         <path d={outer} fill="currentColor" />
-        <path d={inner} fill="var(--bg-base, #0b0c0d)" opacity="0.34" />
+        <path d={inner} fill="var(--bg-base)" opacity="0.34" />
       </svg>
     );
   }
@@ -86,6 +86,15 @@ function FiresideFlame({
 export function Icon({ name, size, weight = "regular", className = "fs-icon", style }: IconProps) {
   const id = useId();
 
+  // Emphasized weights from older callers use MingCute's filled artwork.
+  const solid = weight === "fill" || weight === "bold" || weight === "duotone";
+  const isGlyph = name !== "dice" && name !== "d10" && name !== "flame";
+
+  const glyphMarkup = useMemo(
+    () => (isGlyph ? { __html: renderGlyphBody(name, solid, id) } : undefined),
+    [id, isGlyph, name, solid],
+  );
+
   if (name === "dice" || name === "d10") {
     return <DieIcon sides={name === "d10" ? 10 : 20} size={size} className={className} style={style} />;
   }
@@ -93,9 +102,6 @@ export function Icon({ name, size, weight = "regular", className = "fs-icon", st
   if (name === "flame") {
     return <FiresideFlame size={size ?? 20} weight={weight} className={className} style={style} />;
   }
-
-  // Emphasized weights from older callers use MingCute's filled artwork.
-  const solid = weight === "fill" || weight === "bold" || weight === "duotone";
 
   return (
     <svg
@@ -106,7 +112,7 @@ export function Icon({ name, size, weight = "regular", className = "fs-icon", st
       style={size === undefined ? style : { width: size, height: size, ...style }}
       aria-hidden="true"
       focusable="false"
-      dangerouslySetInnerHTML={{ __html: renderGlyphBody(name, solid, id) }}
+      dangerouslySetInnerHTML={glyphMarkup}
     />
   );
 }

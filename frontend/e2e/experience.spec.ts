@@ -1,12 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
-import { API, DESKTOP, openGame, openPanel, sampleVersion, watchErrors } from "./helpers";
+import { API, collectRollStage, DESKTOP, openGame, openPanel, sampleVersion, watchErrors } from "./helpers";
 
 const story = (page: Page) => page.getByRole("region", { name: "这一局的记录" });
 
 async function joinFriend(host: Page, friend: Page) {
   await openPanel(host, "座位");
   const row = host.locator(".table-seat").filter({ hasText: "方小满" });
-  await row.getByRole("button", { name: "邀请朋友" }).click();
+  await row.getByRole("radio", { name: "留给朋友", exact: true }).click();
   await friend.goto(await host.getByLabel("邀请链接").inputValue());
   await friend.getByLabel("你的名字").fill("小林");
   await friend.getByRole("button", { name: "加入对局" }).click();
@@ -46,16 +46,22 @@ test("Public, threshold and secret GM rolls render in two live windows without r
     };
 
     await gmRoll("听见风声");
+    await Promise.all([collectRollStage(host), collectRollStage(friend)]);
     await expect(story(host).locator(".fs-roll").filter({ hasText: "听见风声" })).toBeVisible();
     await expect(story(friend).locator(".fs-roll").filter({ hasText: "听见风声" })).toBeVisible();
 
     await gmRoll("破开门闩", 13);
+    await Promise.all([collectRollStage(host), collectRollStage(friend)]);
     await expect(story(host).locator(".fs-roll").filter({ hasText: "破开门闩" })).toBeVisible();
     await expect(story(friend).locator(".fs-roll").filter({ hasText: "破开门闩" })).toBeVisible();
     await expect(story(friend).getByText(/掷出 13 或以上即成功/)).toBeVisible();
-    await expect(story(friend).locator(".fs-roll--card").filter({ hasText: "破开门闩" }).getByRole("img", { name: /成功|失败/ })).toBeVisible();
+    const thresholdCard = story(friend).locator(".fs-roll--card").filter({ hasText: "破开门闩" });
+    await expect(thresholdCard).toHaveAttribute("aria-label", /成功|失败/);
+    await expect(thresholdCard).toHaveClass(/is-success|is-fail/);
+    await expect(thresholdCard.locator(".fs-seal")).toHaveCount(0);
 
     await gmRoll("袖中暗器", undefined, true);
+    await collectRollStage(host);
     await expect(story(host).locator(".fs-roll").filter({ hasText: "袖中暗器" })).toBeVisible();
     await expect(story(friend).getByText("GM 在帷幕后掷了骰。")).toBeVisible();
     await expect(story(friend).getByText("袖中暗器")).toHaveCount(0);
@@ -75,7 +81,7 @@ test("Public, threshold and secret GM rolls render in two live windows without r
 test("The theme palette receives pointer events above the story mask @smoke", async ({ page, request }) => {
   const versionId = await sampleVersion(request);
   await openGame(page, versionId, { GM: "me" });
-  await page.getByTitle("切换全局主题色").click();
+  await page.getByRole("button", { name: "牌桌选项" }).click();
   const palette = page.getByRole("region", { name: "切换全局主题色" });
   await expect(palette).toBeVisible();
   const swatch = palette.locator(".fs-swatch-dot").nth(1);
@@ -111,9 +117,11 @@ test("The latest cue counts discrete records, returns to the bottom and resets @
   await narrate("新内容三");
   const cue = page.getByRole("button", { name: "3 条新内容，回到最新", exact: true });
   await expect(cue).toBeVisible();
+  await expect(page.locator(".fs-dock")).toHaveClass(/is-away/);
   await cue.click();
   await expect(page.locator(".fs-latest-cue")).toHaveCount(0);
-  expect(await scroller.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThanOrEqual(2);
+  await expect(page.locator(".fs-dock")).not.toHaveClass(/is-away/);
+  await expect.poll(async () => scroller.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThanOrEqual(2);
 
   await scroller.evaluate(element => { element.scrollTop = 0; element.dispatchEvent(new Event("scroll")); });
   await narrate("新内容四");
@@ -125,11 +133,56 @@ test("Speech and action with paired punctuation do not get a second wrapper @smo
   await openGame(page, versionId, { "方小满": "me" });
   await page.getByRole("textbox", { name: "方小满说" }).fill("「不要回头。」");
   await page.getByRole("textbox", { name: "方小满做" }).fill("（握紧刀柄）");
-  await page.getByRole("button", { name: "发送" }).click();
+  await page.getByRole("form", { name: "发言" }).getByRole("button", { name: "发送" }).click();
   const speech = story(page).locator(".fs-line--speech").filter({ hasText: "「不要回头。」" });
   const action = story(page).locator(".fs-line--action").filter({ hasText: "（握紧刀柄）" });
   await expect(speech).toBeVisible();
   await expect(action).toBeVisible();
+
+  // Drain any fast AI replies so the seamless player composer is active when measuring alignment.
+  let geometry: {
+    whoRightDelta: number;
+    bodyLeftDelta: number;
+    cardBorder: string;
+    speechBorder: string;
+    speechFontSize: number;
+    actionFontSize: number;
+  } | null = null;
+
+  await expect(async () => {
+    const advanceCard = page.locator(".fs-dock-advance");
+
+    if (await advanceCard.isVisible()) await advanceCard.click();
+
+    geometry = await page.evaluate(() => {
+      const feedWho = document.querySelector(".fs-read__col .fs-line__who");
+      const feedLine = document.querySelector(".fs-read__col .fs-line");
+      const dockCard = document.querySelector(".fs-dock .fs-dock-card");
+      const composerName = document.querySelector(".fs-dock .fs-composer__name");
+      const composerSpeech = document.querySelector(".fs-dock .fs-composer__speech");
+      const composerAction = document.querySelector(".fs-dock .fs-composer__action");
+
+      if (!feedWho || !feedLine || !dockCard || !composerName || !composerSpeech || !composerAction) return null;
+
+      return {
+        whoRightDelta: Math.abs(composerName.getBoundingClientRect().right - feedWho.getBoundingClientRect().right),
+        bodyLeftDelta: Math.abs(composerSpeech.getBoundingClientRect().left - feedLine.getBoundingClientRect().left),
+        cardBorder: getComputedStyle(dockCard).borderTopWidth,
+        speechBorder: getComputedStyle(composerSpeech).borderBottomWidth,
+        speechFontSize: Number.parseFloat(getComputedStyle(composerSpeech).fontSize),
+        actionFontSize: Number.parseFloat(getComputedStyle(composerAction).fontSize),
+      };
+    });
+
+    expect(geometry).not.toBeNull();
+  }).toPass({ timeout: 10000 });
+
+  expect(geometry).not.toBeNull();
+  expect(geometry?.whoRightDelta).toBeLessThanOrEqual(1);
+  expect(geometry?.bodyLeftDelta).toBeLessThanOrEqual(1);
+  expect(geometry?.cardBorder).toBe("0px");
+  expect(geometry?.speechBorder).toBe("0px");
+  expect(geometry?.actionFontSize).toBeLessThan(geometry?.speechFontSize ?? 0);
 
   for (const line of [speech, action]) {
     await expect(line).toHaveClass(/is-quoted/);
@@ -164,22 +217,236 @@ test("Typography assets, two-line scene cues and the single primary action are l
     return { family: style.fontFamily, size: style.fontSize, line: style.lineHeight };
   });
 
-  expect(typography.family.startsWith('"Source Serif 4", "Noto Serif SC"')).toBe(true);
+  const unifiedStack = /^"?Rubik Variable"?,\s*"?Glow Sans SC"?/;
+  expect(unifiedStack.test(typography.family), typography.family).toBe(true);
   expect(typography.size).toBe("17px");
   expect(typography.line).toBe("32px");
-  expect(await scene.locator(".fs-scene-cue__title").evaluate(element => getComputedStyle(element).fontFamily.startsWith('"Source Serif 4", "Noto Serif SC"'))).toBe(true);
-  expect(await scene.locator(".fs-scene-cue__meta").evaluate(element => getComputedStyle(element).fontFamily.startsWith('"LXGW WenKai Screen"'))).toBe(true);
+  expect(await scene.locator(".fs-scene-cue__title").evaluate(element => getComputedStyle(element).fontFamily)).toMatch(unifiedStack);
+  expect(await scene.locator(".fs-scene-cue__meta").evaluate(element => getComputedStyle(element).fontFamily)).toMatch(unifiedStack);
   const resources = await page.evaluate(() => performance.getEntriesByType("resource").map(entry => entry.name));
 
-  for (const asset of ["source-serif-4-latin", "noto-serif-sc-common-400", "noto-serif-sc-common-900", "lxgw-wenkai-screen-common"]) {
+  for (const asset of ["rubik-latin-wght-normal", "glow-sans-sc-common-regular", "glow-sans-sc-common-bold"]) {
     expect(resources.some(name => name.includes(asset)), asset).toBe(true);
+  }
+
+  for (const retired of ["source-serif-4", "noto-serif-sc", "lxgw-wenkai"]) {
+    expect(resources.some(name => name.includes(retired)), retired).toBe(false);
   }
 
   await expect(page.locator(".fs-dock .fs-btn--primary")).toHaveCount(1);
   await expect(page.getByRole("button", { name: "发送", exact: true })).toHaveClass(/fs-btn--primary/);
-  await expect(page.getByRole("button", { name: "继续", exact: true })).not.toHaveClass(/fs-btn--primary/);
-  const auto = page.getByRole("button", { name: "自动推进", exact: true });
-  await expect(auto).toHaveAttribute("aria-pressed", "false");
-  await auto.click();
-  await expect(auto).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "自动推进", exact: true })).toHaveCount(0);
+  await expect(page.locator(".fs-beat-cue")).toHaveCount(0);
+  await expect(page.locator(".fs-dock-advance")).toHaveCount(0);
+});
+
+test("Collapsible wings, chapter jump, and ended chronicle index work smoothly @smoke", async ({ page, request }) => {
+  const versionId = await sampleVersion(request);
+  const url = await openGame(page, versionId, { GM: "me" });
+  const gameId = url.split("/").at(-1)!;
+  const errors = watchErrors(page);
+
+  await expect(page.getByRole("complementary", { name: "只读资料与场记" }).getByRole("tab")).toHaveCount(2);
+  await expect(page.getByRole("complementary", { name: "互动与记录" }).getByRole("tab")).toHaveCount(3);
+
+  // Create a scene transition, narration, and a threshold check.
+  expect((await request.post(`${API}/games/${gameId}/narration`, {
+    data: { text: "亭中炉火微暗。", client_key: "new-ui-1" },
+  })).ok()).toBe(true);
+  expect((await request.post(`${API}/games/${gameId}/scene`, {
+    data: { title: "断崖灯塔", time: "丑时三刻", client_key: "new-ui-2" },
+  })).ok()).toBe(true);
+  expect((await request.post(`${API}/games/${gameId}/narration`, {
+    data: { text: "雾海里闪过一道白光。", client_key: "new-ui-3" },
+  })).ok()).toBe(true);
+  expect((await request.post(`${API}/games/${gameId}/gm-rolls`, {
+    data: { actor: "守灯人", formula: "1d20+2", target: 12, reason: "稳住缆绳", secret: false, client_key: "new-ui-4" },
+  })).ok()).toBe(true);
+  await collectRollStage(page);
+
+  // Chapter navigation in the left wing lists and jumps to the scene.
+  const chapterBtn = page.getByRole("list", { name: "本局幕次" }).getByRole("button", { name: /断崖灯塔.*丑时三刻/ });
+  await expect(chapterBtn).toBeVisible();
+  await chapterBtn.click();
+  await expect(story(page).locator(".fs-feed-item.is-jump-target")).toHaveCount(1);
+
+  // Collapse and reopen both wings for focused reading; topbar surfaces current scene when left wing collapses.
+  await page.getByRole("button", { name: "收起左栏" }).click();
+  await expect(page.locator(".fs-table--columns")).toHaveClass(/is-left-collapsed/);
+  await expect(page.locator(".fs-topbar__scene")).toHaveText("断崖灯塔");
+  await page.getByRole("button", { name: "收起右栏" }).click();
+  await expect(page.locator(".fs-table--columns")).toHaveClass(/is-right-collapsed/);
+  await page.getByRole("button", { name: "展开左栏" }).click();
+  await page.getByRole("button", { name: "展开右栏" }).click();
+  await expect(page.locator(".fs-table--columns")).not.toHaveClass(/is-left-collapsed|is-right-collapsed/);
+
+  // Story stream stays free of split-group audience tags.
+  const sceneEntry = story(page).locator(".fs-feed-item").filter({ hasText: "雾海里闪过一道白光。" });
+  await expect(sceneEntry.locator(".fs-audience-tag")).toHaveCount(0);
+
+  // Ending the session switches the left wing to the navigable chronicle index and collapses the write wing.
+  expect((await request.post(`${API}/games/${gameId}/end`, { data: {} })).ok()).toBe(true);
+  await expect(page.getByRole("tab", { name: "本局索引" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".fs-table--columns")).toHaveClass(/is-right-collapsed/);
+  await expect(page.getByRole("list", { name: "本局检定索引" }).getByRole("button", { name: /稳住缆绳/ })).toBeVisible();
+  await expect(page.locator(".fs-dock-ended")).toBeVisible();
+  await expect(page.getByRole("region", { name: "本局小结" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("Single-focus playback dock advances multi-beat narration and preserves drafts while typing", async ({ page: friend, browser, request }) => {
+  const versionId = await sampleVersion(request);
+  const hostContext = await browser.newContext(DESKTOP);
+  const host = await hostContext.newPage();
+
+  try {
+    const url = await openGame(host, versionId, { GM: "me", "方小满": "open" });
+    const gameId = url.split("/").at(-1)!;
+    await joinFriend(host, friend);
+    const friendErrors = watchErrors(friend);
+
+    // Push a two-paragraph GM narration while the player is idle -> dock switches to single-focus playback card.
+    const firstBatch = await request.post(`${API}/games/${gameId}/narration`, {
+      data: { text: "第一段雪落无声。\n\n第二段檐铃轻晃。", client_key: "dock-batch-1" },
+    });
+
+    expect(firstBatch.ok()).toBe(true);
+
+    const advanceCard = friend.locator(".fs-dock-advance");
+    await expect(advanceCard).toBeVisible();
+    await expect(friend.locator(".fs-beat-cue")).toHaveCount(0);
+    await expect(friend.getByRole("textbox", { name: "方小满说" })).toHaveCount(0);
+    await expect(story(friend)).toContainText("第一段雪落无声。");
+    await expect(story(friend)).not.toContainText("第二段檐铃轻晃。");
+
+    // Advance until both beats settle and the composer returns cleanly.
+    for (let step = 0; step < 5; step += 1) {
+      if ((await advanceCard.count()) === 0) break;
+      await advanceCard.click();
+    }
+
+    await expect(story(friend)).toContainText("第二段檐铃轻晃。");
+    await expect(advanceCard).toHaveCount(0);
+    const speechBox = friend.getByRole("textbox", { name: "方小满说" });
+    await expect(speechBox).toBeVisible();
+
+    // Typing protection: new narration arriving while drafting keeps the composer and draft intact under a compact notice.
+    await speechBox.fill("先别推门");
+
+    const secondBatch = await request.post(`${API}/games/${gameId}/narration`, {
+      data: { text: "第三段寒风入户。\n\n第四段火光微摇。", client_key: "dock-batch-2" },
+    });
+
+    expect(secondBatch.ok()).toBe(true);
+
+    const notice = friend.locator(".fs-dock-notice");
+    await expect(notice).toBeVisible();
+    await expect(advanceCard).toHaveCount(0);
+    await expect(speechBox).toBeVisible();
+    await expect(speechBox).toHaveValue("先别推门");
+
+    for (let step = 0; step < 5; step += 1) {
+      if ((await notice.count()) === 0) break;
+      await notice.click();
+    }
+
+    await expect(story(friend)).toContainText("第四段火光微摇。");
+    await expect(notice).toHaveCount(0);
+    await expect(speechBox).toHaveValue("先别推门");
+    expect(friendErrors).toEqual([]);
+  } finally {
+    await hostContext.close();
+  }
+});
+
+test("Pending roll prompt reuses the centered breathing D20 button and launches the full-screen roll tray stage", async ({ page: friend, browser, request }) => {
+  const versionId = await sampleVersion(request);
+  const hostContext = await browser.newContext(DESKTOP);
+  const host = await hostContext.newPage();
+
+  try {
+    await openGame(host, versionId, { GM: "me", "方小满": "open" });
+    await joinFriend(host, friend);
+    const friendErrors = watchErrors(friend);
+
+    await openPanel(host, "GM");
+    await host.getByRole("button", { name: "方小满的操作" }).click();
+    await host.getByRole("menuitem", { name: "请掷骰" }).click();
+    const dialog = host.getByRole("dialog", { name: "请方小满掷骰" });
+    await dialog.getByLabel("为了什么").fill("察看后院门闩");
+    await dialog.getByLabel("骰式", { exact: true }).fill("1d20+4");
+    await dialog.getByLabel("门槛（可选）").fill("13");
+    await dialog.getByRole("button", { name: "发出请求" }).click();
+    await expect(dialog).toHaveCount(0);
+
+    const prompt = friend.locator(".fs-roll-prompt.is-mine");
+    await expect(prompt).toBeVisible();
+    await expect(prompt.locator(".fs-roll-prompt__die")).toHaveCount(0);
+
+    const rollBtn = prompt.getByRole("button", { name: /^掷 1d20\+4/ });
+    await expect(rollBtn).toBeVisible();
+    const emblem = rollBtn.locator(".fs-d20-emblem.is-framed.is-breathing");
+    await expect(emblem).toBeVisible();
+
+    const btnBox = await rollBtn.boundingBox();
+    const emblemBox = await emblem.boundingBox();
+    expect(btnBox).not.toBeNull();
+    expect(emblemBox).not.toBeNull();
+
+    if (btnBox && emblemBox) {
+      const btnCenterY = btnBox.y + btnBox.height / 2;
+      const emblemCenterY = emblemBox.y + emblemBox.height / 2;
+      expect(Math.abs(emblemCenterY - btnCenterY)).toBeLessThanOrEqual(1.5);
+      expect(emblemBox.x).toBeGreaterThanOrEqual(btnBox.x);
+      expect(emblemBox.x + emblemBox.width).toBeLessThanOrEqual(btnBox.x + btnBox.width);
+
+      // Press-and-drag grabs the dice into hand; pressing Escape cancels without submitting a roll.
+      const cx = btnBox.x + btnBox.width / 2;
+      const cy = btnBox.y + btnBox.height / 2;
+      await friend.mouse.move(cx, cy);
+      await friend.mouse.down();
+      await friend.mouse.move(cx - 80, cy - 90, { steps: 5 });
+
+      const grabStage = friend.locator(".fs-roll-stage");
+      await expect(grabStage).toHaveAttribute("data-phase", "grabbed");
+      await friend.keyboard.press("Escape");
+      await friend.mouse.up();
+      await expect(grabStage).toHaveCount(0);
+      await expect(prompt).toBeVisible();
+
+      // Press-and-fling releases the dice across the tray, submits the authoritative roll, and waits for click to collapse.
+      await friend.mouse.move(cx, cy);
+      await friend.mouse.down();
+      await friend.mouse.move(cx - 120, cy - 160, { steps: 6 });
+      await expect(grabStage).toHaveAttribute("data-phase", "grabbed");
+      await friend.mouse.move(cx - 320, cy - 360, { steps: 4 });
+      await friend.mouse.up();
+    } else {
+      await rollBtn.click();
+    }
+
+    const stage = friend.locator(".fs-roll-stage");
+    await expect(stage).toBeVisible();
+    await expect(stage).toHaveAttribute("data-phase", "rolling");
+    await expect(stage).toHaveClass(/is-neutral/);
+    const stageBox = await stage.boundingBox();
+    expect(stageBox?.width ?? 0).toBeGreaterThanOrEqual(1200);
+    expect(stageBox?.height ?? 0).toBeGreaterThanOrEqual(700);
+
+    // Stage reveals the settled die & verdict and waits for the player to click before collapsing into a card.
+    await expect(stage).toHaveAttribute("data-phase", "revealed");
+    await expect(stage).not.toHaveClass(/is-neutral/);
+    const card = story(friend).locator(".fs-roll--card").filter({ hasText: "察看后院门闩" });
+    await friend.waitForTimeout(350);
+    await expect(stage).toHaveAttribute("data-phase", "revealed");
+    await expect(card).toBeHidden();
+
+    await stage.click();
+    await expect(card).toBeVisible();
+    await expect(stage).toHaveCount(0);
+    await expect(card).toHaveClass(/is-settled/);
+    expect(friendErrors).toEqual([]);
+  } finally {
+    await hostContext.close();
+  }
 });

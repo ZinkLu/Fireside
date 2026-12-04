@@ -59,15 +59,215 @@ export { Table, List } from "./components/Table";
 
 export type { Column, TableProps } from "./components/Table";
 
-export { Narration, Speech, Action, StageCue } from "./components/Script";
+export {
+  Action,
+  Narration,
+  Speech,
+  StageCue,
+  StoryProseLine,
+  type StoryProseKind,
+  type StoryProseLineProps,
+} from "./components/Script";
 
-export { hasScriptWrapper, preventOrphanMiddleDot } from "./components/scriptText";
+export {
+  CalcCue,
+  EndedDockStrip,
+  EndedRecapCard,
+  SceneCue,
+  StateChangeChip,
+  StateChangeCluster,
+  StoryFeedItem,
+  type CalcCueProps,
+  type EndedDockStripProps,
+  type EndedRecapCardProps,
+  type EndedRecapClue,
+  type EndedRecapLine,
+  type EndedRecapStats,
+  type SceneCueProps,
+  type StateChangeChipProps,
+  type StoryFeedItemProps,
+} from "./components/StoryItems";
+
+export {
+  formatCalcPayload,
+  formatStateValue,
+  groupStateRuns,
+  stateDirectionOf,
+  type FeedRun,
+  type FormattedStateValue,
+  type StateDirection,
+  type StateValue,
+} from "./components/storyItemsModel";
+
+export {
+  DiceTray,
+  RollCard,
+  RollPromptCard,
+  type DiceTrayProps,
+  type RollCardProps,
+  type RollPromptCardProps,
+} from "./components/RollCheck";
+
+export {
+  RollStageOverlay,
+  type RollGrabPreview,
+  type RollStageEntry,
+  type RollStageOverlayProps,
+  type RollStagePhase,
+} from "./components/RollStageOverlay";
+
+export {
+  expandTrayDice,
+  parseDiceFaces,
+  rollConditionText,
+  rollVerdictOf,
+  type RollComparator,
+  type RollData,
+  type RollVerdict,
+  type RollVerdictOutcome,
+  type TrayDieKind,
+  type TrayDieSpec,
+} from "./components/rollCheckModel";
+
+export {
+  hasScriptWrapper,
+  preventOrphanMiddleDot,
+  stripOuterScriptWrapper,
+  type ScriptLineKind,
+} from "./components/scriptText";
+
+export {
+  DraftLine,
+  ThinkingCue,
+  type DraftField,
+  type DraftLineProps,
+  type ThinkingCueProps,
+} from "./components/StoryStreamLive";
+
+export { StoryMarkdown, type StoryMarkdownProps } from "./components/StoryMarkdown";
+
+export {
+  countBlockChars,
+  countInlineChars,
+  parseStoryBlocks,
+  parseStoryInline,
+  sliceInlineNodes,
+  sliceStoryBlocks,
+  type StoryBlockNode,
+  type StoryInlineNode,
+} from "./components/storyMarkdown";
+
+export {
+  advancePlayback,
+  buildPlaybackBeats,
+  countPendingSteps,
+  describePlaybackProgress,
+  flushPlaybackThrough,
+  INITIAL_PLAYBACK_STATE,
+  isCleanFeedAdvanceClick,
+  nextBeatSpeakerLabel,
+  nextCursorAfterRelease,
+  reconcilePlayback,
+  splitProseParagraphs,
+  type FeedClickGuardInput,
+  type OuterWrapperStripper,
+  type PlaybackProgressInput,
+  type PlaybackProgressSummary,
+  type PlaybackSourceEvent,
+  type PlaybackState,
+  type StoryBeat,
+  type VisibleLengthMeasure,
+} from "./components/storyPlayback";
+
+export {
+  GmComposerBox,
+  PlayerComposerBox,
+  TableDockCard,
+  TableDockStatus,
+  TablePlaybackCard,
+  TablePlaybackNotice,
+  type GmComposerBoxProps,
+  type PlayerComposerBoxProps,
+  type TableDockCardProps,
+  type TableDockStatusProps,
+  type TablePlaybackCardProps,
+  type TablePlaybackNoticeProps,
+} from "./components/TableDock";
+
+export {
+  TABLE_READ_SIZE_OPTIONS,
+  type TableReadSize,
+} from "./components/readingSize";
+
+export {
+  TableOptionsMenu,
+  TableTopBar,
+  UnreadDot,
+  WingGlyph,
+  type TableOptionsMenuProps,
+  type TableThemePresetOption,
+  type TableTopBarProps,
+  type TableTopBarWings,
+  type UnreadDotProps,
+  type WingGlyphProps,
+} from "./components/TableTopBar";
+
+export {
+  CastMemberList,
+  ChapterList,
+  RollIndexList,
+  SceneHeading,
+  ScenePaceBadge,
+  type CastMemberItem,
+  type CastMemberListProps,
+  type ChapterListItem,
+  type ChapterListProps,
+  type RollIndexItem,
+  type RollIndexListProps,
+  type SceneHeadingProps,
+  type ScenePaceBadgeProps,
+  type ScenePaceKind,
+} from "./components/TableIndex";
+
+export {
+  TableNotebookShell,
+  type NotebookRevealItem,
+  type TableNotebookShellProps,
+} from "./components/TableNotebook";
+
+export {
+  ChatComposerBar,
+  ChatMessagesShell,
+  ChatPeerSelector,
+  ChatThreadView,
+  type ChatComposerBarProps,
+  type ChatMessageItem,
+  type ChatMessagesShellProps,
+  type ChatPeerOption,
+  type ChatPeerSelectorProps,
+  type ChatSubTab,
+  type ChatThreadViewProps,
+} from "./components/TableChat";
+
+export {
+  InviteLinkDialog,
+  SeatsRosterLayout,
+  type InviteLinkDialogProps,
+  type SeatsRosterLayoutProps,
+} from "./components/TableSeats";
+
+export {
+  GM_OCCUPANT_OPTIONS,
+  SEAT_OCCUPANT_OPTIONS,
+  type TableSeatOccupant,
+  type TableSeatOccupantOption,
+} from "./components/tableSeatsModel";
 
 export { StreamingText, type StreamingTextProps } from "./components/StreamingText";
 
 export { useStreamingReveal } from "./components/useStreamingReveal";
 
-export { advanceReveal, revealCut, DEFAULT_PACE, type RevealPace } from "./components/reveal";
+export { advanceReveal, revealCut, DEFAULT_PACE, STORY_PACE, type RevealPace } from "./components/reveal";
 
 export { Checkbox } from "./components/Checkbox";
 
@@ -146,7 +346,12 @@ export {
   type LineupPipProps,
 } from "./components/CharacterSelect";
 
-export { D20Emblem, type D20EmblemProps } from "./components/D20Emblem";
+export {
+  D20ActionButton,
+  D20Emblem,
+  type D20ActionButtonProps,
+  type D20EmblemProps,
+} from "./components/D20Emblem";
 
 export {
   LaunchTransitionOverlay,
@@ -162,6 +367,17 @@ export {
 
 export { PanelSection, ActionRow, type PanelSectionProps, type ActionRowProps } from "./components/PanelSection";
 
+export { WingResizeHandle, type WingResizeHandleProps } from "./components/WingResizeHandle";
+
+export {
+  clampWingWidth,
+  resolveTableWidths,
+  TABLE_BREAKPOINTS,
+  TABLE_WING_LIMITS,
+  type TableWingWidths,
+  type WingSide,
+} from "./components/tableWings";
+
 export { Icon, type IconName, type IconProps, type IconWeight } from "./components/Icon";
 
 export { EmptyState, type EmptyStateProps, type EmptyStateTone } from "./components/EmptyState";
@@ -172,7 +388,7 @@ export { ExternalLink, type ExternalLinkProps } from "./components/ExternalLink"
 
 export { SectionNav, type SectionNavItem, type SectionNavProps } from "./components/SectionNav";
 
-export { DieCanvas, DieIcon, type DieCanvasProps, type DieSides } from "./components/DieCanvas";
+export { DieCanvas, DieIcon, type DieCanvasProps, type DieModelKey, type DieSides } from "./components/DieCanvas";
 
 export { drawDie, isDieSides, ROLL_DURATION_MS, type DiePalette } from "./components/diceMesh";
 
@@ -180,7 +396,22 @@ export { useMediaQuery } from "./hooks/useMediaQuery";
 
 export { useFollowLatest } from "./hooks/useFollowLatest";
 
+export { useTableDockMetrics } from "./hooks/useTableDockMetrics";
+
 export { useReducedMotion } from "./hooks/useReducedMotion";
+
+export {
+  useRollStage,
+  type ManualRollSession,
+  type RollStageController,
+  type UseRollStageOptions,
+} from "./hooks/useRollStage";
+
+export {
+  useStoryPlayback,
+  type StoryPlaybackController,
+  type UseStoryPlaybackOptions,
+} from "./hooks/useStoryPlayback";
 
 // Motion primitives, nested trays, and scoped module themes.
 export {

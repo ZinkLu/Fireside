@@ -58,7 +58,7 @@ export function HeroChecklist({ items }: { items: readonly HeroChecklistItem[] }
 
 export interface HeroCalloutProps {
   icon: IconName;
-  label: ReactNode;
+  label?: ReactNode;
   title: ReactNode;
   urgent?: boolean;
   trailing?: ReactNode;
@@ -75,7 +75,7 @@ export function HeroCallout({ icon, label, title, urgent = false, trailing, clas
         <Icon name={icon} size={18} />
       </span>
       <span className="fs-hero-callout__copy">
-        <small>{label}</small>
+        {label ? <small>{label}</small> : null}
         <strong>{title}</strong>
       </span>
       {trailing ?? <Icon name="chevron" size={15} />}
@@ -161,13 +161,15 @@ export function LobbyHero({
               <span className={live ? "fs-lobby-hero__status is-live" : "fs-lobby-hero__status"}>
                 {status}
               </span>
+            ) : eyebrow ? (
+              <span className="fs-lobby-hero__eyebrow">{eyebrow}</span>
             ) : <span />}
             {meta ? <span className="fs-lobby-hero__meta">{meta}</span> : null}
           </header>
         ) : null}
 
         <div className="fs-lobby-hero__body">
-          {eyebrow ? <span className="fs-lobby-hero__eyebrow">{eyebrow}</span> : null}
+          {status && eyebrow ? <span className="fs-lobby-hero__eyebrow">{eyebrow}</span> : null}
           <h2 className="fs-lobby-hero__title">{title}</h2>
           {subtitle ? <div className="fs-lobby-hero__sub">{subtitle}</div> : null}
         </div>

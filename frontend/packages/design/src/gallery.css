@@ -24,7 +24,7 @@
 .wb-gallery-bar {
   position: sticky;
   top: 0;
-  z-index: 30;
+  z-index: var(--z-drawer);
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -64,7 +64,7 @@
   background: var(--accent);
 }
 
-.fs2-system-fab {
+.fs-btn.fs2-system-fab {
   position: fixed;
   right: 18px;
   bottom: 18px;
@@ -72,6 +72,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  min-height: 34px;
   height: 34px;
   padding: 0 var(--space-3);
   border-radius: var(--radius-full);
@@ -88,7 +89,8 @@
     transform var(--duration-base) var(--ease-spring);
 }
 
-.fs2-system-fab:hover {
+.fs-btn.fs2-system-fab:hover {
+  background: color-mix(in srgb, var(--bg-raised) 94%, transparent);
   color: var(--text);
   border-color: var(--line-strong);
   transform: translateY(-1px);
@@ -324,7 +326,7 @@
 .wb-paper-card h4 {
   margin: 0 0 6px;
   color: var(--paper-ink);
-  font: 800 16px/22px var(--font-display);
+  font: 700 16px/22px var(--font-display);
 }
 
 .wb-paper-card p {
@@ -339,7 +341,7 @@
 }
 
 /* Dice & editor kit specimens */
-.wb-dice-trio {
+.wb-dice-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-3);
@@ -451,7 +453,7 @@
 
 .wb-token-group h2 {
   margin: 0 0 6px;
-  font: 800 22px/30px var(--font-display);
+  font: 700 22px/30px var(--font-display);
 }
 
 .wb-everyday-head {
@@ -553,11 +555,14 @@
   margin-top: var(--space-5);
 }
 
-.wb-preset-card {
+.fs-btn.wb-preset-card {
   width: 100%;
   height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
   gap: var(--space-2);
   padding: var(--space-3);
   border-radius: var(--radius-md);
@@ -567,6 +572,7 @@
     var(--bg-raised);
   color: var(--text);
   text-align: left;
+  white-space: normal;
   cursor: pointer;
   transition:
     transform var(--duration-base) var(--ease-spring),
@@ -574,12 +580,15 @@
     box-shadow var(--duration-base) var(--ease-enter);
 }
 
-.wb-preset-card:hover {
+.fs-btn.wb-preset-card:hover {
+  background:
+    radial-gradient(ellipse 90% 55% at 88% 0%, color-mix(in srgb, var(--fire) 20%, transparent), transparent 70%),
+    var(--bg-raised);
   transform: translateY(-1px);
   border-color: var(--line-strong);
 }
 
-.wb-preset-card[aria-pressed="true"] {
+.fs-btn.wb-preset-card[aria-pressed="true"] {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent-line), var(--shadow-ember);
 }
@@ -613,7 +622,7 @@
   width: 9px;
   height: 9px;
   border-radius: var(--radius-full);
-  border: 1px solid #ffffff24;
+  border: 1px solid var(--line-strong);
 }
 
 .wb-preset-mini-bar {
@@ -895,11 +904,13 @@
   fill: var(--text-2);
 }
 
-.wb-motion-track {
+.fs-btn.wb-motion-track {
   position: relative;
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   width: 100%;
+  min-height: 36px;
   height: 36px;
   padding: var(--space-1) var(--space-7) var(--space-1) var(--space-1);
   border-radius: var(--radius-full);
@@ -910,7 +921,8 @@
   transition: border-color var(--duration-fast) var(--ease-standard);
 }
 
-.wb-motion-track:hover {
+.fs-btn.wb-motion-track:hover {
+  background: var(--bg-field);
   border-color: var(--line-strong);
 }
 
@@ -992,7 +1004,7 @@
   border-radius: var(--radius-full);
   background: linear-gradient(135deg, var(--accent-hover), var(--accent));
   box-shadow:
-    inset 0 1px 0 #ffffff40,
+    inset 0 1px 0 color-mix(in srgb, var(--text) 25%, transparent),
     var(--shadow-ember);
 }
 
@@ -1013,6 +1025,15 @@
   .wb-motion-lab.is-force-motion .fs-motion-card.is-bloom {
     animation: fs-motion-bloom var(--motion-bloom) var(--ease-enter) both !important;
   }
+}
+
+.wb-dock-stage {
+  position: relative;
+  min-height: 290px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: var(--space-6) var(--script-pad-x) 144px;
 }
 
 @media (max-width: 960px) {

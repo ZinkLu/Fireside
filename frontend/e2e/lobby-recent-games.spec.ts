@@ -218,9 +218,9 @@ test("The lobby features the latest active game and puts all other games in its 
     }
 
     await expect(entries).toHaveCount(2);
-    await expect(entries.nth(0)).toHaveAccessibleName(/渡口往事.*回看/);
+    await expect(entries.nth(0)).toHaveAccessibleName(/渡口往事.*已结束/);
     await expect(entries.nth(0)).toHaveAttribute("href", `/play/${ended}`);
-    await expect(entries.nth(1)).toHaveAccessibleName(/山中客栈.*继续/);
+    await expect(entries.nth(1)).toHaveAccessibleName(/山中客栈.*进行中/);
     await expect(entries.nth(1)).toHaveAttribute("href", `/play/${older}`);
     await entries.nth(1).focus();
     await expect(entries.nth(1)).toBeFocused();
@@ -230,7 +230,7 @@ test("The lobby features the latest active game and puts all other games in its 
   await expect(page).toHaveURL(new RegExp(`/play/${older}$`));
   await page.getByRole("link", { name: "返回大厅" }).click();
   await page.setViewportSize(viewports[0]);
-  await menu.getByRole("link", { name: /渡口往事/ }).getByText(/回看/).click();
+  await menu.getByRole("link", { name: /渡口往事.*已结束/ }).click();
   await expect(page).toHaveURL(new RegExp(`/play/${ended}$`));
   await expect(page.getByText("这一局结束了").first()).toBeVisible();
   await page.getByRole("link", { name: "返回大厅" }).click();
@@ -272,7 +272,7 @@ test("The recent menu appears only when the lobby has another game to open", asy
     await expect(menu).toBeVisible();
 
     if (viewport.width === 390) await menu.locator("summary").click();
-    await expect(menu.getByRole("link", { name: /雪夜残卷.*回看/ })).toHaveAttribute("href", `/play/${id}`);
+    await expect(menu.getByRole("link", { name: /雪夜残卷.*已结束/ })).toHaveAttribute("href", `/play/${id}`);
   }
 
   await page.goto(`/play/new/${versionId}`);

@@ -53,6 +53,18 @@ export interface ModuleThemeSpec {
 
 const night = Object.fromEntries(tokens.color.tokens.map(({ name, value }) => [name, value.night]));
 
+/** Canonical fallback semantic colors derived directly from tokens.json for JS/Canvas/WebGL consumers. */
+export const SEMANTIC_COLORS = {
+  accent: night.accent,
+  success: night.success,
+  danger: night.danger,
+  warning: night.warning,
+  critSuccess: night["crit-success"],
+  critFail: night["crit-fail"],
+  private: night.private,
+  bgBase: night["bg-base"],
+} as const;
+
 const HEX6 = /^#[\da-f]{6}$/i;
 const HEX8 = /^#[\da-f]{8}$/i;
 

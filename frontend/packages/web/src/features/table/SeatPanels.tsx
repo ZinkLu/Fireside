@@ -1,14 +1,26 @@
-import type { GameDetail, SeatDetail } from "@fireside/api-client";
+import type { GameDetail, KnowledgeEntry, SeatDetail } from "@fireside/api-client";
 import { seatNameOf } from "@fireside/domain";
-import { ActionRow, Banner, Button, EmptyState, PanelSection, TextArea } from "@fireside/ui";
-import { useRef, useState } from "react";
-import { useGameOoc } from "../../entities/play";
+import { DocumentEditor } from "@fireside/editor";
+import {
+  Banner,
+  Button,
+  ChatComposerBar,
+  ChatThreadView,
+  EmptyState,
+  TableNotebookShell,
+  type ChatMessageItem,
+  type NotebookRevealItem,
+} from "@fireside/ui";
+import { useMemo, useRef, useState } from "react";
+import { useGameKnowledge, useGameOoc } from "../../entities/play";
 import { useClient } from "../../shared/api/client";
 import { gameViewKey, qk } from "../../shared/api/qk";
 import { useAction } from "../../shared/api/useAction";
 import { errorText } from "../../shared/i18n/errors";
 import { QueryState } from "../../shared/ui/QueryState";
+import { useAutosave } from "../../shared/useAutosave";
 import { MarkdownText } from "./KnowledgePanel";
+import { seatColorOf } from "./seatColor";
 
 export function DiscussionPanel({ game }: { game: GameDetail }) {
   const messages = useGameOoc(game.id, gameViewKey(game));
@@ -23,84 +35,222 @@ export function DiscussionPanel({ game }: { game: GameDetail }) {
     onSuccess: () => { setMessage(""); key.current = crypto.randomUUID(); },
   });
 
-  return (
-    <section className="fs-whisper" aria-label="场外讨论">
-      <QueryState q={messages}>
-        {(items) => (
-          items.length ? (
-            <ul className="fs-whisper__list">
-              {items.map((event) => (
-                <li className="fs-whisper__msg" key={event.id}>
-                  <small>{event.author_seat_id ? seatNameOf(game.seats, event.author_seat_id) : "房主"}</small>
-                  <p>{event.text}</p>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <EmptyState
-              tone="quiet"
-              icon="users"
-              title="剧情外的话在这里聊，暂停时也能发送。"
-            />
-          )
-        )}
-      </QueryState>
-      {game.status === "active" && (
-        <form className="fs-whisper__input" onSubmit={(event) => {
-          event.preventDefault();
+  const isMine = (authorSeatId: string | null | undefined) =>
+    game.my_seat_id ? authorSeatId === game.my_seat_id : !authorSeatId;
 
-          if (message.trim()) send.mutate();
-        }}>
-          <TextArea rows={2} aria-label="场外消息" placeholder="桌边闲聊，角色听不见" value={message} onChange={setMessage} />
-          <Button variant="primary" size="sm" type="submit" loading={send.isPending} disabled={!message.trim()}>发送</Button>
-        </form>
-      )}
+  return (
+    <section className="fs-chat fs-chat--ooc" aria-label="场外讨论">
+      <QueryState q={messages}>
+        {(items) => {
+          const chatItems: ChatMessageItem[] = items.map((event, index) => {
+            const mine = isMine(event.author_seat_id);
+            const prev = index > 0 ? items[index - 1] : undefined;
+
+            return {
+              kind: "message",
+              id: event.id,
+              sender: event.author_seat_id ? seatNameOf(game.seats, event.author_seat_id) : "房主",
+              text: event.text,
+              mine,
+              grouped: prev !== undefined && prev.author_seat_id === event.author_seat_id,
+              seatColor: event.author_seat_id ? seatColorOf(game.seats, event.author_seat_id) : undefined,
+            };
+          });
+
+          return (
+            <ChatThreadView
+              variant="ooc"
+              messages={chatItems}
+              threadKey={`ooc:${game.id}`}
+              emptyState={(
+                <EmptyState
+                  tone="quiet"
+                  icon="users"
+                  title="桌边安静着。"
+                />
+              )}
+            />
+          );
+        }}
+      </QueryState>
+      {game.status === "active" ? (
+        <ChatComposerBar
+          value={message}
+          onChange={setMessage}
+          onSubmit={() => { send.mutate(); }}
+          inputLabel="场外消息"
+          placeholder="说点场外话…"
+          sendLabel="发送讨论"
+          loading={send.isPending}
+        />
+      ) : null}
     </section>
   );
 }
 
-export function NotePanel({ game, seat }: { game: GameDetail; seat?: SeatDetail }) {
+function NotebookSurface({
+  gameId,
+  seatId,
+  serverNote,
+  title,
+  placeholder,
+  canEdit,
+  reveals,
+  seen,
+}: {
+  gameId: string;
+  seatId: string;
+  serverNote: string;
+  title: string;
+  placeholder: string;
+  canEdit: boolean;
+  reveals: readonly KnowledgeEntry[];
+  seen?: ReadonlySet<string>;
+}) {
   const client = useClient();
-  const [draft, setDraft] = useState<string | null>(null);
+  const [prevServer, setPrevServer] = useState(serverNote);
+  const [savedText, setSavedText] = useState(serverNote);
+  const [draft, setDraft] = useState(serverNote);
+  const [failed, setFailed] = useState(false);
+
+  if (serverNote !== prevServer) {
+    setPrevServer(serverNote);
+
+    if (draft === savedText) {
+      setDraft(serverNote);
+      setSavedText(serverNote);
+    } else if (serverNote === draft) {
+      setSavedText(serverNote);
+    }
+  }
+
+  const save = useAction(
+    (markdown: string) => client.PUT(`/games/${gameId}/seats/${seatId}/note`, { body: { markdown } }),
+    {
+      invalidate: [qk.game(gameId)],
+      onSuccess: (_res, savedMarkdown) => {
+        setSavedText(savedMarkdown);
+        setFailed(false);
+      },
+      onError: () => {
+        setFailed(true);
+
+        return true;
+      },
+    },
+  );
+
+  const dirty = draft !== savedText;
+
+  const commit = () => {
+    if (canEdit && draft !== savedText && !save.isPending) save.mutate(draft);
+  };
+
+  useAutosave({
+    dirty: canEdit && dirty,
+    pending: save.isPending,
+    failed,
+    version: draft,
+    save: commit,
+  });
+
+  const statusLabel = !canEdit
+    ? ""
+    : save.isPending
+      ? "正在保存…"
+      : failed
+        ? "未保存"
+        : dirty
+          ? "待保存…"
+          : savedText.trim()
+            ? "已自动保存"
+            : "";
+
+  const statusTone = failed ? "error" : dirty || save.isPending ? "busy" : "idle";
+
+  const revealItems = useMemo<NotebookRevealItem[]>(
+    () => reveals.map((entry) => ({
+      id: entry.id,
+      title: entry.title,
+      isNew: Boolean(seen && !seen.has(entry.id)),
+      content: <MarkdownText text={entry.text} />,
+    })),
+    [reveals, seen],
+  );
+
+  return (
+    <TableNotebookShell
+      title={title}
+      statusLabel={statusLabel || undefined}
+      statusTone={statusTone}
+      error={save.error ? (
+        <Banner tone="danger">
+          <span>{errorText(save.error)}</span>
+          <Button size="sm" variant="ghost" onClick={() => { setFailed(false); commit(); }}>重试</Button>
+        </Banner>
+      ) : undefined}
+      reveals={revealItems}
+    >
+      {!canEdit && !draft.trim() ? (
+        <div className="fs-notebook__empty">
+          <EmptyState tone="quiet" icon="quill" title="这一局没有留下笔记。" />
+        </div>
+      ) : (
+        <DocumentEditor
+          compact
+          label="笔记正文"
+          value={draft}
+          readOnly={!canEdit}
+          placeholder={placeholder}
+          onChange={(next) => {
+            setDraft(next);
+
+            if (failed) setFailed(false);
+          }}
+          onBlur={commit}
+        />
+      )}
+    </TableNotebookShell>
+  );
+}
+
+export function NotePanel({
+  game,
+  seat,
+  seen,
+  showReveals = false,
+}: {
+  game: GameDetail;
+  seat?: SeatDetail;
+  seen?: ReadonlySet<string>;
+  showReveals?: boolean;
+}) {
   const gm = game.seats.find((s) => s.role === "gm");
   const id = seat?.seat_id ?? (game.gm ? gm?.id : undefined);
-  const note = seat?.note ?? game.gm?.notes ?? "";
+  const serverNote = seat?.note ?? game.gm?.notes ?? "";
+  const isGmNote = id === gm?.id;
+  const loadReveals = Boolean(showReveals && id && !isGmNote);
+  const book = useGameKnowledge(game, game.my_seat_id === id ? undefined : id, loadReveals);
 
-  const save = useAction(() => client.PUT(`/games/${game.id}/seats/${id ?? ""}/note`, { body: { markdown: draft } }), {
-    invalidate: [qk.game(game.id)],
-    onSuccess: () => { setDraft(null); },
-  });
+  const reveals = useMemo(
+    () => (loadReveals ? (book.data?.entries ?? []).filter((entry) => entry.source === "revealed") : []),
+    [book.data?.entries, loadReveals],
+  );
 
   if (!id) return null;
   const canEdit = game.my_seat_id === id && game.status === "active";
 
   return (
-    <PanelSection
-      title={id === gm?.id ? "主持记录" : "自由笔记本"}
-      className={id === gm?.id ? undefined : "fs-note-paper"}
-      actions={canEdit && draft === null ? <Button variant="ghost" size="sm" onClick={() => { setDraft(note); }}>编辑笔记</Button> : undefined}
-    >
-      {draft === null ? (
-        note.trim() ? (
-          <div className="gm-note-card"><MarkdownText text={note} /></div>
-        ) : (
-          <div className="fs-note-paper-empty">
-            <p className="fs-note-paper-empty__prompt">{id === gm?.id ? "桌上的记事还空着。" : "你还记得什么？"}</p>
-            {canEdit ? (
-              <Button size="sm" variant="primary" onClick={() => { setDraft(note); }}>提笔</Button>
-            ) : null}
-          </div>
-        )
-      ) : (
-        <>
-          <TextArea aria-label="笔记正文" rows={10} value={draft} onChange={setDraft} />
-          {Boolean(save.error) && <Banner tone="danger">{errorText(save.error)}</Banner>}
-          <ActionRow align="end">
-            <Button size="sm" onClick={() => { setDraft(null); }}>取消</Button>
-            <Button size="sm" variant="primary" loading={save.isPending} onClick={() => { save.mutate(); }}>保存笔记</Button>
-          </ActionRow>
-        </>
-      )}
-    </PanelSection>
+    <NotebookSurface
+      key={`${game.id}:${id}`}
+      gameId={game.id}
+      seatId={id}
+      serverNote={serverNote}
+      title={isGmNote ? "主持记录" : "自由笔记本"}
+      placeholder={isGmNote ? "记下脉络、伏笔与待办…" : "记下线索、猜想与人物关系…"}
+      canEdit={canEdit}
+      reveals={reveals}
+      seen={seen}
+    />
   );
 }

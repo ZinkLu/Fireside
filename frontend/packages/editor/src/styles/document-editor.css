@@ -1,6 +1,6 @@
 /* The document surface: rich editing and read-only reading share one stylesheet. */
 .fs-document-editor { position: relative; color: var(--text); min-width: 0; }
-/* Document prose uses serif type. Headings are bold and quotations use a calligraphic face. */
+/* Document prose shares the reading type ramp and adapts line measure per script. */
 .fs-document-content { min-height: 1.85em; padding: var(--space-2) 0 var(--space-6); outline: none; caret-color: var(--accent-ink); font: var(--type-read); overflow-wrap: anywhere; white-space: pre-wrap; }
 .fs-document-editor[data-measure="cjk"] .fs-document-content { max-width: var(--layout-measure); margin-inline: auto; }
 .fs-document-editor[data-measure="latin"] .fs-document-content { max-width: 68ch; margin-inline: auto; }
@@ -13,7 +13,7 @@
 .fs-format-bar {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: var(--z-sticky);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -90,7 +90,7 @@
 /* Source: the stored Markdown, edited directly (lossless for anything the rich surface cannot keep). */
 
 /* `/` and `@` menus. */
-.fs-document-menu { position: fixed; z-index: 1100; width: 300px; max-height: 350px; overflow-y: auto; padding: 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: color-mix(in srgb, var(--bg-overlay) 95%, transparent); backdrop-filter: blur(14px); color: var(--text); box-shadow: var(--shadow-pop); animation: fs-popover-below 160ms var(--ease-enter); }
+.fs-document-menu { position: fixed; z-index: var(--z-editor-menu); width: 300px; max-height: 350px; overflow-y: auto; padding: 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: color-mix(in srgb, var(--bg-overlay) 95%, transparent); backdrop-filter: blur(14px); color: var(--text); box-shadow: var(--shadow-pop); animation: fs-popover-below var(--duration-fast) var(--ease-enter); }
 .fs-document-menu-caption { display: flex; align-items: center; justify-content: space-between; padding: 7px var(--space-2) 9px; color: var(--text-3); font-size: 11px; font-weight: 600; letter-spacing: .04em; }
 .fs-document-menu-caption span { font-size: 10px; font-weight: 400; }
 button.fs-document-menu-option { display: flex; gap: var(--space-3); align-items: center; width: 100%; padding: var(--space-2); min-height: 46px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: inherit; text-align: left; box-shadow: none; transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
@@ -105,8 +105,8 @@ button.fs-document-menu-option[aria-selected="true"] small { color: var(--text-2
 .fs-document-menu-option small { font-size: 11px; color: var(--text-3); }
 .fs-document-menu-empty { margin: 12px 8px 16px; font-size: 13px; color: var(--text-2); }
 
-.fs-selection-bubble { z-index: 1050; }
-.fs-selection-bubble-panel { display: grid; gap: var(--space-2); max-width: min(460px, calc(100vw - 24px)); padding: 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: color-mix(in srgb, var(--bg-overlay) 95%, transparent); backdrop-filter: blur(14px); color: var(--text); box-shadow: var(--shadow-pop); font-size: 13px; animation: fs-popover-above 160ms var(--ease-enter); }
+.fs-selection-bubble { z-index: var(--z-popover); }
+.fs-selection-bubble-panel { display: grid; gap: var(--space-2); max-width: min(460px, calc(100vw - 24px)); padding: 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: color-mix(in srgb, var(--bg-overlay) 95%, transparent); backdrop-filter: blur(14px); color: var(--text); box-shadow: var(--shadow-pop); font-size: 13px; animation: fs-popover-above var(--duration-fast) var(--ease-enter); }
 .fs-selection-bubble-row { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
 .fs-selection-bubble-panel button.fs-selection-tool { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 30px; padding: var(--space-1) 9px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); box-shadow: none; font-size: 13px; white-space: nowrap; transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-instant) var(--ease-standard); }
 .fs-selection-bubble-panel button.fs-selection-tool:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
@@ -190,3 +190,33 @@ button.fs-document-menu-option[aria-selected="true"] small { color: var(--text-2
   cursor: pointer;
 }
 .fs-doc-image__remove:hover { color: var(--danger); border-color: var(--line); background: var(--bg-hover); }
+
+/* Compact sidebar notebook mode: full width, tighter prose scale, dark native surface. */
+.fs-document-editor.is-compact { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.fs-document-editor.is-compact .fs-document-surface { flex: 1; display: flex; flex-direction: column; }
+.fs-document-editor.is-compact .fs-document-content {
+  flex: 1;
+  max-width: none;
+  margin-inline: 0;
+  min-height: 160px;
+  padding: var(--space-1) 0 var(--space-5);
+  color: var(--text);
+  font: 400 14.5px/1.72 var(--font-story);
+}
+.fs-document-editor.is-compact .fs-document-content p { margin: 0.45em 0; }
+.fs-document-editor.is-compact .fs-document-content h1,
+.fs-document-editor.is-compact .fs-document-content h2,
+.fs-document-editor.is-compact .fs-document-content h3,
+.fs-document-editor.is-compact .fs-document-content h4 { margin: 1.05em 0 0.35em; line-height: 1.4; }
+.fs-document-editor.is-compact .fs-document-content h1 { font-size: 1.28em; }
+.fs-document-editor.is-compact .fs-document-content h2 { font-size: 1.15em; }
+.fs-document-editor.is-compact .fs-document-content h3 { font-size: 1.05em; }
+.fs-document-editor.is-compact .fs-document-content > :first-child { margin-top: 0; }
+.fs-document-editor.is-compact .fs-document-content ul,
+.fs-document-editor.is-compact .fs-document-content ol { padding-left: 1.35em; margin: 0.5em 0; }
+.fs-document-editor.is-compact .fs-document-content blockquote { margin: 0.65em 0; padding-left: 0.9em; border-left-width: 2px; border-left-color: var(--line-strong); }
+.fs-document-editor.is-compact .fs-document-content pre { padding: var(--space-2) var(--space-3); font-size: 0.84em; }
+.fs-document-editor.is-compact .fs-document-content p.is-editor-empty:first-child::before { color: var(--text-3); font-family: var(--font-sans); font-size: 13.5px; }
+.fs-compact-format-bubble { padding: var(--space-1); }
+.fs-compact-format-bubble button.fs-selection-tool { min-width: 28px; min-height: 28px; padding: 0 7px; justify-content: center; font-size: 12.5px; }
+.fs-compact-format-bubble button.fs-selection-tool[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-ink); }

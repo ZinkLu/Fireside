@@ -12,6 +12,9 @@ export interface RevealPace {
 
 export const DEFAULT_PACE: RevealPace = { minCps: 64, maxCps: 900, catchUpMs: 500 };
 
+/** Calm literary reading pace shared by Story Table live drafts and serial playback beats. */
+export const STORY_PACE: RevealPace = { minCps: 28, maxCps: 48, catchUpMs: 1400 };
+
 /** Advance the fractional position by dtMs. Clamp to the new length if a retry shortens the text. */
 export function advanceReveal(shown: number, target: number, dtMs: number, pace: RevealPace = DEFAULT_PACE): number {
   if (target <= shown) return target;

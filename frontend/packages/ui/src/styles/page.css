@@ -99,7 +99,7 @@
 .model-catalog-id, .model-catalog-sub { display: block; margin-top: var(--space-1); font-size: 12px; color: var(--text-2); }
 
 /* Notifications */
-.notice-stack { position: fixed; top: 12px; left: calc(50% + var(--notice-sidebar-width, 0px) / 2); transform: translateX(-50%); width: min(440px, calc(100vw - var(--notice-sidebar-width, 0px) - 24px)); z-index: 50; display: grid; gap: var(--space-2); pointer-events: none; }
+.notice-stack { position: fixed; top: 12px; left: calc(50% + var(--notice-sidebar-width, 0px) / 2); transform: translateX(-50%); width: min(440px, calc(100vw - var(--notice-sidebar-width, 0px) - 24px)); z-index: var(--z-toast); display: grid; gap: var(--space-2); pointer-events: none; }
 .notice[data-tone] { --notice-tone: var(--text-2); --notice-line: var(--line-strong); display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--notice-line); border-radius: var(--radius-md); background: color-mix(in srgb, var(--bg-overlay) 92%, transparent); backdrop-filter: blur(12px); color: var(--text); box-shadow: var(--shadow-pop); pointer-events: auto; animation: notice-enter 180ms var(--ease-enter); }
 .notice[data-tone="success"] { --notice-tone: var(--success); --notice-line: var(--success-line); }
 .notice[data-tone="warning"] { --notice-tone: var(--warning); --notice-line: var(--warning-line); }

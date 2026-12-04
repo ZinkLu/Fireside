@@ -1,16 +1,11 @@
 /* Application top bar, warm hearth backdrop, and crafting destination switch. */
-:root {
-  --desk-gap: clamp(var(--space-4), 2vw, var(--space-7));
-  --page-max: 1200px;
-  --page-gutter: clamp(16px, 3vw, 40px);
-}
-
 .hearth-shell {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 60px minmax(0, 1fr);
   height: 100dvh;
   background:
+    var(--fs-grain),
     radial-gradient(ellipse 68% 34% at 50% 0%, color-mix(in srgb, var(--fire) 9%, transparent), transparent 64%),
     var(--bg-base);
 }

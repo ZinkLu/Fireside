@@ -1,50 +1,126 @@
-import type { GameDetail, GameDraft, GameEvent, SeatDetail } from "@fireside/api-client";
+import type { GameDetail, GameDraft, GameEvent, KnowledgeEntry, SeatDetail } from "@fireside/api-client";
 import { paceLabels, presentSeatCount, seatNameOf } from "@fireside/domain";
 import type { ModuleThemeSpec } from "@fireside/theme";
-import { Button, Drawer, FollowLatestCue, PanelSection, preventOrphanMiddleDot, Tabs, TextInput, useFollowLatest } from "@fireside/ui";
+import {
+  Button,
+  ChapterList,
+  Drawer,
+  FollowLatestCue,
+  groupStateRuns,
+  PanelSection,
+  preventOrphanMiddleDot,
+  SceneHeading,
+  ScenePaceBadge,
+  TableDockCard,
+  TableOptionsMenu,
+  TableTopBar,
+  Tabs,
+  ThinkingCue,
+  UnreadDot,
+  useFollowLatest,
+  useTableDockMetrics,
+  WingResizeHandle,
+  type PlaybackSourceEvent,
+  type StoryPlaybackController,
+} from "@fireside/ui";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router";
+import { gameViewKey } from "../../shared/api/qk";
 import { APP_MODULES } from "../../shared/modules";
+import { useReadingPrefs } from "../../shared/readingPrefs";
 import { Icon } from "../../shared/ui/Icon";
 import { QueryState } from "../../shared/ui/QueryState";
 import { CastList } from "./CastList";
-import { GmWaiting } from "./GmWaiting";
-import { asideIcon, asideLabel, isPanelKey, PANEL_LABELS, type AsideKey, type PanelKey } from "./panels";
+import { EndedDockBar, EndedSummary } from "./EndedSummary";
+import type { MessageSubTab } from "./MessagesPanel";
+import {
+  PANEL_ICONS,
+  panelLabel,
+  type LeftPanelKey,
+  type PanelKey,
+  type RightPanelKey,
+  type TableRoleMode,
+} from "./panels";
 import { PanelBody } from "./panelBody";
 import { MobileSceneBanner, SceneBackdrop, StandingPortrait } from "./SceneArt";
-import { DraftLine, EventLine } from "./StoryFeed";
+import { EventLine, GameDraftLine, StateRunLine } from "./StoryFeed";
+import { extractSceneChapters } from "./tableIndex";
+import { clampWingWidth, resolveTableWidths, TABLE_WING_LIMITS } from "./tableLayoutPrefs";
 import { activeSpeakerAt, sceneImageAt } from "./tableVisuals";
 
+interface TableGridStyle extends CSSProperties {
+  "--table-left"?: string;
+  "--table-right"?: string;
+}
 
+export interface LivePlaybackEvent extends PlaybackSourceEvent {
+  readonly raw: GameEvent;
+}
 
 export interface TableCtx {
   game: GameDetail;
+  roleMode: TableRoleMode;
   isGuest: boolean;
-  /** Collapse the right sidebar below 1100px. */
+  /** Collapse the right interactive wing below 1100px. */
   compact: boolean;
-  /** Collapse the scene and cast sidebar below 900px. */
+  /** Collapse the left reference wing below 900px. */
   narrow: boolean;
-  panels: PanelKey[];
-  /** Selected reference tab. */
-  panel: PanelKey;
-  open: (key: PanelKey) => void;
-  /** The active drawer page, or null while closed. */
-  sheet: AsideKey | null;
-  openSheet: (key: AsideKey) => void;
+  leftCollapsed: boolean;
+  rightCollapsed: boolean;
+  leftWidth: number;
+  rightWidth: number;
+  onToggleLeft: () => void;
+  onToggleRight: () => void;
+  onChangeLeftWidth: (next: number) => void;
+  onCommitLeftWidth: (next: number) => void;
+  onResetLeftWidth: () => void;
+  onChangeRightWidth: (next: number) => void;
+  onCommitRightWidth: (next: number) => void;
+  onResetRightWidth: () => void;
+  /** Read-only reference panels anchored in the left wing. */
+  leftPanels: LeftPanelKey[];
+  leftPanel: LeftPanelKey;
+  openLeft: (key: LeftPanelKey) => void;
+  /** Interactive / writable panels anchored in the right wing. */
+  rightPanels: RightPanelKey[];
+  rightPanel: RightPanelKey;
+  openRight: (key: RightPanelKey) => void;
+  /** The active drawer page on compact/mobile viewports, or null while closed. */
+  sheet: PanelKey | null;
+  openSheet: (key: PanelKey) => void;
   closeSheet: () => void;
   unread: Partial<Record<PanelKey, boolean>>;
+  tabPulse: Partial<Record<PanelKey, number>>;
+  unreadWhisper: boolean;
+  messageTab: MessageSubTab;
+  onChangeMessageTab: (next: MessageSubTab) => void;
   me: SeatDetail | null;
   seen: ReadonlySet<string>;
+  knowledge?: readonly KnowledgeEntry[];
   connection: string;
   onTraces: () => void;
+  onOpenSeats: () => void;
   events: UseQueryResult<GameEvent[]>;
+  historicalEvents: readonly GameEvent[];
+  playback: StoryPlaybackController<LivePlaybackEvent>;
+  onDraftProgress: (seatId: string, shown: number) => void;
   drafts: GameDraft[];
   thinking: string | null;
   earlier: { available: boolean; load: { isPending: boolean; mutate: () => void } };
+  isRollStaging: (eventId: string) => boolean;
+  landedRollId: string | null;
   rollPrompt: ReactNode;
-  turnStatus: ReactNode;
+  rollMine: boolean;
+  myTurn: boolean;
+  showEnded: boolean;
+  dockErrorStrip?: ReactNode;
+  dockNotice?: ReactNode;
+  dockPlaybackCard?: ReactNode;
+  dockStatusCard?: ReactNode;
   composer: ReactNode;
+  highlightedEventId: string | null;
+  onJumpToEvent: (eventId: string) => void;
   theme: ModuleThemeSpec;
   themePresets: readonly ModuleThemeSpec[];
   onSelectThemePreset: (presetId: string) => void;
@@ -53,41 +129,159 @@ export interface TableCtx {
 
 const statusText = (game: GameDetail) => game.status === "active" ? paceLabels[game.pace] : "已结束";
 
-function UnreadDot({ whisper }: { whisper: boolean }) {
-  return <span className={whisper ? "fs-dot fs-dot--private" : "fs-dot"}><span className="fs-sr">，有新内容</span></span>;
+function tabContent(ctx: TableCtx, key: PanelKey): ReactNode {
+  const unread = Boolean(ctx.unread[key]);
+  const pulse = ctx.tabPulse[key];
+  const privateDot = ((key === "messages" || key === "archive") && ctx.unreadWhisper) || key === "note";
+
+  return (
+    <>
+      {panelLabel(key, ctx.roleMode)}
+      {unread ? <UnreadDot privateTone={privateDot} pulseKey={pulse} /> : null}
+    </>
+  );
 }
 
-function asideTab(ctx: TableCtx, key: AsideKey): ReactNode {
-  return <>{asideLabel(key)}{isPanelKey(key) && ctx.unread[key] ? <UnreadDot whisper={key === "whispers"} /> : null}</>;
+/** Available drawer pages for compact (right wing only) or narrow (both wings) viewports. */
+function sheetKeys(ctx: TableCtx): PanelKey[] {
+  if (ctx.narrow) return [...ctx.leftPanels, ...ctx.rightPanels];
+
+  return [...ctx.rightPanels];
 }
 
-/** Available drawer pages for the current viewport. */
-function sheetKeys(ctx: TableCtx): AsideKey[] {
-  const keys: AsideKey[] = [];
+/** Up to four compact tabs along the phone bottom bar; scene lives in the topbar bookmark button. */
+function phoneTabKeys(ctx: TableCtx): PanelKey[] {
+  const combined: PanelKey[] = [
+    ...ctx.leftPanels.filter((key) => key !== "scene"),
+    ...ctx.rightPanels,
+  ];
 
-  if (ctx.narrow) keys.push("scene");
-
-  return [...keys, ...ctx.panels];
+  return combined.slice(0, 4);
 }
 
 // Transcript
 
-/** Show existing history immediately. Follow new content while the reader is at the end. */
+/** Show existing history immediately and play live arrivals serially beat-by-beat. */
 function FeedLines({ ctx, events }: { ctx: TableCtx; events: GameEvent[] }) {
-  const { game, drafts, thinking } = ctx;
-  const [opened] = useState(() => events.at(-1)?.seq ?? 0);
-  const [shown, setShown] = useState<Record<string, number>>({});
+  const { game, historicalEvents, playback, drafts, thinking, highlightedEventId, onDraftProgress } = ctx;
+  const canInspectPrivate = Boolean(game.gm);
 
-  return <>
-    {ctx.earlier.available ? <div className="fs-feed__earlier"><Button variant="ghost" size="sm" loading={ctx.earlier.load.isPending} onClick={() => { ctx.earlier.load.mutate(); }}>查看更早的记录</Button></div> : null}
-    {events.map((event, index) => {
-      const fresh = event.seq > opened && event.author_seat_id !== game.my_seat_id;
+  const historyRuns = useMemo(
+    () => groupStateRuns(historicalEvents, (event) => event.kind === "state" && Boolean(event.detail.state)),
+    [historicalEvents],
+  );
 
-      return <EventLine key={event.id} event={event} liveCheck={event.kind === "roll" && event.seq > opened && event.seq === events.at(-1)?.seq} previous={events[index - 1]} seats={game.seats} images={game.images} mine={game.my_seat_id} from={fresh ? shown[event.author_seat_id ?? ""] ?? 0 : undefined} />;
-    })}
-    {drafts.map((draft) => <DraftLine key={`${draft.seat_id}:${draft.field}`} draft={draft} seats={game.seats} images={game.images} onProgress={(next) => { setShown((previous) => previous[draft.seat_id] === next ? previous : { ...previous, [draft.seat_id]: next }); }} />)}
-    {thinking && !drafts.some((draft) => draft.seat_id === thinking) ? <GmWaiting name={seatNameOf(game.seats, thinking)} gm={game.seats.find((seat) => seat.id === thinking)?.role === "gm"} /> : null}
-  </>;
+  const liveRuns = useMemo(
+    () => groupStateRuns(
+      playback.visibleBeats,
+      (beat) => beat.event.raw.kind === "state" && Boolean(beat.event.raw.detail.state),
+    ),
+    [playback.visibleBeats],
+  );
+
+  const lastHistoricalEvent = historicalEvents.at(-1);
+  const showFutureLiveIndicators = !playback.hasLocalWork;
+
+  return (
+    <>
+      {ctx.earlier.available ? (
+        <div className="fs-feed__earlier">
+          <Button variant="ghost" size="sm" loading={ctx.earlier.load.isPending} onClick={() => { ctx.earlier.load.mutate(); }}>
+            查看更早的记录
+          </Button>
+        </div>
+      ) : null}
+      {historyRuns.map((run) => {
+        if (run.kind === "states") {
+          return (
+            <StateRunLine
+              key={run.items[0].item.id}
+              events={run.items.map((entry) => entry.item)}
+              seats={game.seats}
+              canInspectPrivate={canInspectPrivate}
+              highlightedEventId={highlightedEventId}
+            />
+          );
+        }
+
+        const { item: event, index } = run;
+
+        return (
+          <EventLine
+            key={event.id}
+            event={event}
+            previous={historicalEvents[index - 1]}
+            seats={game.seats}
+            images={game.images}
+            canInspectPrivate={canInspectPrivate}
+            highlighted={highlightedEventId === event.id}
+          />
+        );
+      })}
+      {liveRuns.map((run) => {
+        if (run.kind === "states") {
+          return (
+            <StateRunLine
+              key={run.items[0].item.beatId}
+              events={run.items.map((entry) => entry.item.event.raw)}
+              seats={game.seats}
+              canInspectPrivate={canInspectPrivate}
+              highlightedEventId={highlightedEventId}
+            />
+          );
+        }
+
+        const { item: beat, index } = run;
+        const event = beat.event.raw;
+        const previousBeat = index > 0 ? playback.visibleBeats[index - 1] : undefined;
+        const previousEvent = previousBeat ? previousBeat.event.raw : lastHistoricalEvent;
+        const isActiveStreaming = index === playback.activeIndex && beat.streamable && !playback.activeSettled;
+
+        return (
+          <EventLine
+            key={beat.beatId}
+            event={event}
+            previous={previousEvent}
+            seats={game.seats}
+            textOverride={beat.partCount > 1 ? beat.text : undefined}
+            anchorId={beat.partIndex === 0 ? undefined : null}
+            continuation={beat.partIndex > 0}
+            lastPart={beat.partIndex === beat.partCount - 1}
+            images={game.images}
+            reveal={isActiveStreaming}
+            from={isActiveStreaming ? playback.activeFrom : undefined}
+            onRevealComplete={isActiveStreaming ? playback.markActiveSettled : undefined}
+            stagingRoll={event.kind === "roll" && ctx.isRollStaging(event.id)}
+            landedRoll={event.kind === "roll" && ctx.landedRollId === event.id}
+            canInspectPrivate={canInspectPrivate}
+            highlighted={beat.partIndex === 0 && highlightedEventId === event.id}
+          />
+        );
+      })}
+      {showFutureLiveIndicators ? (
+        <>
+          {drafts.map((draft) => (
+            <GameDraftLine
+              key={`${draft.seat_id}:${draft.field}`}
+              draft={draft}
+              seats={game.seats}
+              images={game.images}
+              onProgress={(next) => { onDraftProgress(draft.seat_id, next); }}
+            />
+          ))}
+          {thinking && !drafts.some((draft) => draft.seat_id === thinking) ? (
+            <ThinkingCue
+              name={seatNameOf(game.seats, thinking)}
+              gm={game.seats.find((seat) => seat.id === thinking)?.role === "gm"}
+            />
+          ) : null}
+          {game.status === "ended" ? (
+            <EndedSummary game={game} events={events} knowledge={ctx.knowledge} isGuest={ctx.isGuest} />
+          ) : null}
+        </>
+      ) : null}
+    </>
+  );
 }
 
 function Feed({ ctx }: { ctx: TableCtx }) {
@@ -97,21 +291,24 @@ function Feed({ ctx }: { ctx: TableCtx }) {
 type TableFollow = ReturnType<typeof useFollowLatest>;
 
 function useTableFollow(ctx: TableCtx, scroller: RefObject<HTMLElement | null>) {
-  const itemPulse = ctx.events.data?.at(-1)?.seq ?? 0;
-  const draftPulse = ctx.drafts.reduce((sum, draft) => sum + draft.text.length, 0);
+  const releasedLastSeq = ctx.playback.visibleBeats.at(-1)?.event.raw.seq ?? ctx.historicalEvents.at(-1)?.seq ?? 0;
+  const visibleBeatCount = ctx.playback.visibleBeats.length;
+  const draftPulse = !ctx.playback.hasLocalWork ? ctx.drafts.reduce((sum, draft) => sum + draft.text.length, 0) : 0;
+  const endedPulse = !ctx.playback.hasLocalWork && ctx.game.status === "ended" ? 1 : 0;
+  const itemPulse = releasedLastSeq + endedPulse;
 
   return useFollowLatest({
     container: scroller,
-    active: ctx.drafts.length > 0 || Boolean(ctx.thinking),
-    pulse: itemPulse + draftPulse + (ctx.thinking ? 1 : 0) + (ctx.game.pending_roll ? 1 : 0),
+    active: !ctx.playback.activeSettled || (!ctx.playback.hasLocalWork && (ctx.drafts.length > 0 || Boolean(ctx.thinking))),
+    pulse: itemPulse + visibleBeatCount + draftPulse + (!ctx.playback.hasLocalWork && ctx.thinking ? 1 : 0) + (ctx.game.pending_roll ? 1 : 0),
     itemPulse,
-    viewKey: ctx.game.id,
+    viewKey: `${ctx.game.id}:${gameViewKey(ctx.game)}`,
   });
 }
 
 function DockFollow({ ctx, follow }: { ctx: TableCtx; follow: TableFollow }) {
   const mine = ctx.game.my_seat_id;
-  const attention = Boolean(mine && (ctx.game.pending_roll?.seat_id === mine || ctx.game.pending_speakers.includes(mine)));
+  const attention = Boolean(!ctx.showEnded && mine && (ctx.game.pending_roll?.seat_id === mine || ctx.game.pending_speakers.includes(mine)));
 
   return <FollowLatestCue away={follow.away} unread={follow.unread} attention={attention} className="fs-latest-cue--dock" onJump={follow.jumpToLatest} />;
 }
@@ -119,33 +316,88 @@ function DockFollow({ ctx, follow }: { ctx: TableCtx; follow: TableFollow }) {
 function SceneInfo({ ctx }: { ctx: TableCtx }) {
   const { game } = ctx;
 
+  const chapters = useMemo(
+    () => extractSceneChapters(ctx.events.data ?? [], game.scene_title),
+    [ctx.events.data, game.scene_title],
+  );
+
   return (
-    <div className="fs-col__pad table-panel-stack">
-      <div className="fs-scene">
-        <p className="fs-scene__eyebrow">{statusText(game)}</p>
-        <h2 className="fs-scene__title">{preventOrphanMiddleDot(game.scene_title)}</h2>
-        {game.scene_time ? <p className="fs-scene__meta">{game.scene_time}</p> : null}
-      </div>
-      <PanelSection title="在场" meta={presentSeatCount(game.seats)}>
+    <div className="fs-col__pad fs-panel-stack">
+      <SceneHeading title={game.scene_title || undefined} meta={game.scene_time || undefined} />
+
+      <PanelSection
+        title="在场"
+        meta={presentSeatCount(game.seats)}
+        actions={(
+          <ScenePaceBadge
+            pace={game.status === "active" ? game.pace : "ended"}
+            label={statusText(game)}
+            live={game.status === "active" && game.pace !== "paused"}
+          />
+        )}
+      >
         <CastList game={game} thinking={ctx.thinking} />
       </PanelSection>
+
+      {chapters.length > 0 ? (
+        <PanelSection title="本局幕次" meta={chapters.length}>
+          <ChapterList
+            items={chapters}
+            onSelect={(chapter) => {
+              const target = chapters.find((item) => item.id === chapter.id);
+
+              if (target) ctx.onJumpToEvent(target.eventId);
+            }}
+          />
+        </PanelSection>
+      ) : null}
     </div>
   );
 }
 
-/** An individual scene, transcript or reference page. */
-function AsideBody({ ctx, page }: { ctx: TableCtx; page: AsideKey }) {
+/** Render either the scene overview or one of the read-only / interactive panels. */
+function WingPanelBody({ ctx, page }: { ctx: TableCtx; page: PanelKey }) {
   if (page === "scene") return <SceneInfo ctx={ctx} />;
+  const fill = page === "messages" || page === "ooc" || page === "note";
 
-  return <div className="fs-col__pad"><PanelBody panel={page} game={ctx.game} me={ctx.me} seen={ctx.seen} /></div>;
+  return (
+    <div className={fill ? "fs-col__fill" : "fs-col__pad"}>
+      <PanelBody
+        panel={page}
+        game={ctx.game}
+        me={ctx.me}
+        seen={ctx.seen}
+        events={ctx.events.data ?? []}
+        knowledge={ctx.knowledge}
+        messageTab={ctx.messageTab}
+        onChangeMessageTab={ctx.onChangeMessageTab}
+        unreadWhisper={ctx.unreadWhisper}
+        onJumpToEvent={ctx.onJumpToEvent}
+      />
+    </div>
+  );
 }
 
-/** Invited guests stay at their table. Owners may return to the library. */
-function BackLink({ ctx, large = false }: { ctx: TableCtx; large?: boolean }) {
-  if (ctx.isGuest) return <span className="fs-topbar__brand" aria-hidden="true"><Icon name="flame" size={20} /></span>;
+/** Invited guests stay at their table. Owners may return to the lobby. */
+function BackLink({ ctx, compact = false, large = false }: { ctx: TableCtx; compact?: boolean; large?: boolean }) {
+  if (ctx.isGuest) return <span className="fs-topbar__brand" aria-hidden="true"><Icon name="flame" size={18} /></span>;
+
   const label = `返回${APP_MODULES.home.label}`;
 
-  return <Link className={`fs-btn fs-btn--ghost fs-btn--icon${large ? " fs-btn--lg" : ""}`} to={APP_MODULES.home.to} aria-label={label} title={label}><Icon name="back" size={20} /></Link>;
+  if (compact || large) {
+    return (
+      <Link className={`fs-btn fs-btn--ghost fs-btn--icon${large ? " fs-btn--lg" : ""}`} to={APP_MODULES.home.to} aria-label={label} title={label}>
+        <Icon name="back" size={20} />
+      </Link>
+    );
+  }
+
+  return (
+    <Link className="fs-btn fs-btn--ghost fs-btn--sm fs-topbar__back" to={APP_MODULES.home.to} aria-label={label} title={label}>
+      <Icon name="back" size={14} />
+      <span>{APP_MODULES.home.label}</span>
+    </Link>
+  );
 }
 
 function ConnectionBadge({ ctx }: { ctx: TableCtx }) {
@@ -154,142 +406,394 @@ function ConnectionBadge({ ctx }: { ctx: TableCtx }) {
   return <span className="fs-chip fs-chip--warn" role="status">{ctx.connection === "connecting" ? "正在连接…" : "连接中断，正在重连…"}</span>;
 }
 
-/** Open a sidebar page in the drawer on narrower viewports. */
+/** Open collapsed sidebar pages in the drawer on narrower viewports. */
 function SheetButtons({ ctx }: { ctx: TableCtx }) {
-  return <span className="fs-topbar__sheets" role="group" aria-label="这一局的资料">{sheetKeys(ctx).map((key) => {
-    const unread = isPanelKey(key) && Boolean(ctx.unread[key]);
-    const label = asideLabel(key);
+  return (
+    <span className="fs-topbar__sheets" role="group" aria-label="这一局的资料">
+      {sheetKeys(ctx).map((key) => {
+        const unread = Boolean(ctx.unread[key]);
+        const pulse = ctx.tabPulse[key];
+        const label = panelLabel(key, ctx.roleMode);
+        const privateDot = ((key === "messages" || key === "archive") && ctx.unreadWhisper) || key === "note";
 
-    return <Button key={key} variant="ghost" icon aria-label={unread ? `${label}，有新内容` : label} title={label} aria-pressed={ctx.sheet === key} onClick={() => { ctx.openSheet(key); }}>
-      <Icon name={asideIcon(key)} size={20} />{unread ? <UnreadDot whisper={key === "whispers"} /> : null}
-    </Button>;
-  })}</span>;
+        return (
+          <Button
+            key={key}
+            variant="ghost"
+            icon
+            aria-label={unread ? `${label}，有新内容` : label}
+            title={label}
+            aria-pressed={ctx.sheet === key}
+            onClick={() => { ctx.openSheet(key); }}
+          >
+            <Icon name={PANEL_ICONS[key]} size={19} />
+            {unread ? <UnreadDot privateTone={privateDot} pulseKey={pulse} /> : null}
+          </Button>
+        );
+      })}
+    </span>
+  );
 }
 
 function TopBar({ ctx, children }: { ctx: TableCtx; children?: ReactNode }) {
-  const [themeOpen, setThemeOpen] = useState(false);
+  const { prefs, update } = useReadingPrefs();
+  const showScenePill = ctx.leftCollapsed || ctx.narrow || ctx.leftPanel !== "scene";
+  const leftHasUnread = ctx.leftPanels.some((key) => Boolean(ctx.unread[key]));
+  const rightHasUnread = ctx.rightPanels.some((key) => Boolean(ctx.unread[key]));
 
-  return <header className="fs-topbar">
-    <BackLink ctx={ctx} />
-    <h1 className="fs-topbar__title">{ctx.game.title}</h1>
-    {children}
-    <span className="fs-topbar__end">
-      <ConnectionBadge ctx={ctx} />
-      {!ctx.isGuest && ctx.game.gm ? <Button variant="ghost" icon aria-label="调用记录" title="调用记录" onClick={ctx.onTraces}><Icon name="archive" size={18} /></Button> : null}
-      <span className="fs-topbar__theme-wrap">
-        <Button size="sm" variant="ghost" className="fs-topbar__theme-btn" aria-expanded={themeOpen} title="切换全局主题色" onClick={() => { setThemeOpen((open) => !open); }}>
-          <Icon name="palette" size={15} />
-          <span>{ctx.theme.name}</span>
-        </Button>
-        {themeOpen ? (
-          <div className="fs-theme-popover" role="region" aria-label="切换全局主题色">
-            {ctx.themePresets.map((preset) => (
-              <Button
-                key={preset.id}
-                variant="ghost"
-                className="fs-swatch-dot"
-                style={{ backgroundColor: preset.colors.accent }}
-                title={preset.name}
-                aria-label={preset.name}
-                aria-pressed={ctx.theme.id === preset.id}
-                onClick={() => { ctx.onSelectThemePreset(preset.id); }}
-              />
-            ))}
-            <TextInput
-              type="color"
-              className="fs-popover-color"
-              value={ctx.theme.colors.accent}
-              title="自定义主题色"
-              aria-label="自定义主题色"
-              onChange={ctx.onSelectCustomColor}
-            />
-          </div>
-        ) : null}
-      </span>
-      {ctx.compact ? <SheetButtons ctx={ctx} /> : null}
-    </span>
-  </header>;
+  const themePresets = useMemo(
+    () => ctx.themePresets.map((preset) => ({ id: preset.id, name: preset.name, accentColor: preset.colors.accent })),
+    [ctx.themePresets],
+  );
+
+  return (
+    <TableTopBar
+      back={<BackLink ctx={ctx} compact={ctx.narrow} />}
+      title={ctx.game.title}
+      sceneTitle={showScenePill && ctx.game.scene_title ? ctx.game.scene_title : undefined}
+      center={children}
+      status={<ConnectionBadge ctx={ctx} />}
+      onOpenSeats={!ctx.isGuest ? ctx.onOpenSeats : undefined}
+      wings={!ctx.narrow ? {
+        leftOpen: !ctx.leftCollapsed,
+        leftUnread: leftHasUnread,
+        leftUnreadPrivate: Boolean(ctx.unread.archive) && ctx.unreadWhisper,
+        onToggleLeft: ctx.onToggleLeft,
+        showRight: !ctx.compact,
+        rightOpen: !ctx.rightCollapsed,
+        rightUnread: rightHasUnread,
+        rightUnreadPrivate: Boolean(ctx.unread.messages && ctx.unreadWhisper) || Boolean(ctx.unread.note),
+        onToggleRight: ctx.onToggleRight,
+      } : undefined}
+      optionsMenu={(
+        <TableOptionsMenu
+          themeId={ctx.theme.id}
+          themeName={ctx.theme.name}
+          themeAccentColor={ctx.theme.colors.accent}
+          themePresets={themePresets}
+          onSelectThemePreset={ctx.onSelectThemePreset}
+          onSelectCustomColor={ctx.onSelectCustomColor}
+          readSize={prefs.readSize}
+          onChangeReadSize={(readSize) => { update({ readSize }); }}
+          footerAction={!ctx.isGuest && ctx.game.gm ? { label: "调用记录", icon: "archive", onClick: ctx.onTraces } : undefined}
+        />
+      )}
+      trailing={ctx.compact ? <SheetButtons ctx={ctx} /> : undefined}
+    />
+  );
 }
 
-/** Scene and cast sidebar */
-function SceneSide({ ctx }: { ctx: TableCtx }) {
+/** Left read-only reference wing (scene log, character sheet, clues, module book, archive, ended index). */
+function LeftWing({ ctx }: { ctx: TableCtx }) {
   if (ctx.narrow) return null;
 
-  return <aside className="fs-col fs-col--side" aria-label="场景与在场人物"><div className="fs-col__scroll"><SceneInfo ctx={ctx} /></div></aside>;
+  return (
+    <aside
+      className={`fs-col fs-col--side${ctx.leftCollapsed ? " is-collapsed" : ""}`}
+      aria-label="只读资料与场记"
+      aria-hidden={ctx.leftCollapsed || undefined}
+      inert={ctx.leftCollapsed || undefined}
+    >
+      <Tabs
+        panel
+        value={ctx.leftPanel}
+        items={ctx.leftPanels.map((key) => ({ key, label: tabContent(ctx, key) }))}
+        onChange={ctx.openLeft}
+      >
+        <WingPanelBody ctx={ctx} page={ctx.leftPanel} />
+      </Tabs>
+    </aside>
+  );
 }
 
-/** Reference tabs */
-function Aside({ ctx }: { ctx: TableCtx }) {
+/** Right interactive wing (GM desk, messaging, notebooks, table talk). */
+function RightWing({ ctx }: { ctx: TableCtx }) {
   if (ctx.compact) return null;
 
-  return <aside className="fs-col fs-col--aside" aria-label="这一局的资料">
-    <Tabs panel value={ctx.panel} items={ctx.panels.map(key => ({ key, label: asideTab(ctx, key) }))} onChange={ctx.open}>
-      <AsideBody ctx={ctx} page={ctx.panel} />
-    </Tabs>
-  </aside>;
+  return (
+    <aside
+      className={`fs-col fs-col--aside${ctx.rightCollapsed ? " is-collapsed" : ""}`}
+      aria-label="互动与记录"
+      aria-hidden={ctx.rightCollapsed || undefined}
+      inert={ctx.rightCollapsed || undefined}
+    >
+      <Tabs
+        panel
+        value={ctx.rightPanel}
+        items={ctx.rightPanels.map((key) => ({ key, label: tabContent(ctx, key) }))}
+        onChange={ctx.openRight}
+      >
+        <WingPanelBody ctx={ctx} page={ctx.rightPanel} />
+      </Tabs>
+    </aside>
+  );
 }
 
-/** Use the same reference pages in the mobile drawer. */
+/** Use the same reference and interactive panels in the narrow-viewport drawer. */
 function SheetDrawer({ ctx }: { ctx: TableCtx }) {
   const sheet = ctx.sheet;
 
   if (!sheet) return null;
 
-  return <Drawer open side="right" title="这一局的资料" closeLabel="关闭资料" onClose={ctx.closeSheet}>
-    <Tabs panel value={sheet} items={sheetKeys(ctx).map((key) => ({ key, label: asideTab(ctx, key) }))} onChange={ctx.openSheet}>
-      <AsideBody ctx={ctx} page={sheet} />
-    </Tabs>
-  </Drawer>;
+  return (
+    <Drawer open side="right" title="这一局的资料" closeLabel="关闭资料" onClose={ctx.closeSheet}>
+      <Tabs
+        panel
+        value={sheet}
+        items={sheetKeys(ctx).map((key) => ({ key, label: tabContent(ctx, key) }))}
+        onChange={ctx.openSheet}
+      >
+        <WingPanelBody ctx={ctx} page={sheet} />
+      </Tabs>
+    </Drawer>
+  );
+}
+
+/** Unified dock hosting the seamless script-aligned composer or framed playback/status surfaces. */
+function UnifiedDock({
+  ctx,
+  phone = false,
+  onJumpToSummary,
+}: {
+  ctx: TableCtx;
+  phone?: boolean;
+  onJumpToSummary: () => void;
+}) {
+  const live = !ctx.showEnded;
+  const hideComposerForRoll = phone && ctx.rollMine;
+
+  return (
+    <TableDockCard
+      ended={ctx.showEnded}
+      myTurn={live && ctx.myTurn}
+      rollMine={live && ctx.rollMine}
+      playbackMode={live && Boolean(ctx.dockPlaybackCard)}
+      errorStrip={ctx.dockErrorStrip}
+      notice={ctx.dockNotice}
+      playbackCard={ctx.dockPlaybackCard}
+      rollPrompt={ctx.rollPrompt}
+      composer={!hideComposerForRoll ? ctx.composer : undefined}
+      statusCard={ctx.dockStatusCard}
+      endedStrip={(
+        <EndedDockBar
+          game={ctx.game}
+          events={ctx.events.data ?? []}
+          knowledge={ctx.knowledge}
+          onJumpToSummary={onJumpToSummary}
+        />
+      )}
+    />
+  );
 }
 
 // Table layouts
 
-/** Desktop transcript with scene and reference sidebars. */
+/** Desktop transcript framed by resizable left read-only wing and right interactive wing. */
 function ColumnsLayout({ ctx }: { ctx: TableCtx }) {
+  const mainRef = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
+  const tableRef = useRef<HTMLDivElement>(null);
   const follow = useTableFollow(ctx, scroller);
+  useTableDockMetrics({ host: mainRef, scroller, dock: dockRef, dockHidden: follow.away });
+  const [containerWidth, setContainerWidth] = useState(0);
+  const [resizing, setResizing] = useState(false);
+
+  useEffect(() => {
+    const el = tableRef.current;
+
+    if (!el) return;
+    setContainerWidth(el.clientWidth);
+
+    const observer = new ResizeObserver((entries) => {
+      const width = entries.at(0)?.contentRect.width ?? el.clientWidth;
+
+      if (width > 0) setContainerWidth(Math.round(width));
+    });
+
+    observer.observe(el);
+
+    return () => { observer.disconnect(); };
+  }, []);
+
+  const leftVisible = !ctx.narrow && !ctx.leftCollapsed;
+  const rightVisible = !ctx.compact && !ctx.rightCollapsed;
+
+  const rendered = resolveTableWidths(
+    { leftWidth: ctx.leftWidth, rightWidth: ctx.rightWidth },
+    { containerWidth, leftVisible, rightVisible },
+  );
+
+  const leftMax = clampWingWidth(
+    "left",
+    TABLE_WING_LIMITS.left.max,
+    containerWidth > 0 ? containerWidth : undefined,
+    rightVisible ? rendered.rightWidth : 0,
+  );
+
+  const rightMax = clampWingWidth(
+    "right",
+    TABLE_WING_LIMITS.right.max,
+    containerWidth > 0 ? containerWidth : undefined,
+    leftVisible ? rendered.leftWidth : 0,
+  );
+
+  const tableClass = [
+    "fs-table",
+    "fs-table--columns",
+    resizing ? "is-resizing" : undefined,
+    !ctx.narrow && ctx.leftCollapsed ? "is-left-collapsed" : undefined,
+    !ctx.compact && ctx.rightCollapsed ? "is-right-collapsed" : undefined,
+  ].filter(Boolean).join(" ");
+
+  const tableStyle: TableGridStyle = {
+    "--table-left": `${String(rendered.leftWidth)}px`,
+    "--table-right": `${String(rendered.rightWidth)}px`,
+  };
+
   const storyEvents = ctx.events.data ?? [];
   const sceneImage = sceneImageAt(ctx.game, storyEvents);
   const activeSpeaker = activeSpeakerAt(ctx.game, storyEvents, ctx.drafts);
 
-  return <div className="fs-table fs-table--columns">
-    <SceneSide ctx={ctx} />
-    <section className="fs-col fs-col--main" aria-label="故事">
-      <SceneBackdrop image={sceneImage} />
-      <StandingPortrait speaker={activeSpeaker} />
+  return (
+    <div className="fs-table-shell">
       <TopBar ctx={ctx} />
-      <div ref={scroller} className="fs-read" role="region" aria-label="这一局的记录" tabIndex={-1}><div className="fs-read__col table-feed" aria-live="polite"><Feed ctx={ctx} /></div></div>
-      <div className="fs-dock"><DockFollow ctx={ctx} follow={follow} /><div className="fs-dock__col">{ctx.rollPrompt}{ctx.turnStatus}{ctx.composer}</div></div>
-    </section>
-    <Aside ctx={ctx} />
-  </div>;
+      <div ref={tableRef} className={tableClass} style={tableStyle}>
+        <LeftWing ctx={ctx} />
+        <section ref={mainRef} className="fs-col fs-col--main" aria-label="故事">
+          <SceneBackdrop image={sceneImage} />
+          <StandingPortrait speaker={activeSpeaker} />
+          {leftVisible ? (
+            <WingResizeHandle
+              side="left"
+              value={rendered.leftWidth}
+              min={TABLE_WING_LIMITS.left.min}
+              max={leftMax}
+              label="调整左栏宽度"
+              onChange={ctx.onChangeLeftWidth}
+              onCommit={ctx.onCommitLeftWidth}
+              onReset={ctx.onResetLeftWidth}
+              onDraggingChange={setResizing}
+            />
+          ) : null}
+          {rightVisible ? (
+            <WingResizeHandle
+              side="right"
+              value={rendered.rightWidth}
+              min={TABLE_WING_LIMITS.right.min}
+              max={rightMax}
+              label="调整右栏宽度"
+              onChange={ctx.onChangeRightWidth}
+              onCommit={ctx.onCommitRightWidth}
+              onReset={ctx.onResetRightWidth}
+              onDraggingChange={setResizing}
+            />
+          ) : null}
+          <div ref={scroller} className="fs-read" role="region" aria-label="这一局的记录" tabIndex={-1} onClick={ctx.playback.onFeedClick}>
+            <div className="fs-read__col table-feed" aria-live="polite">
+              <Feed ctx={ctx} />
+            </div>
+          </div>
+          <div
+            ref={dockRef}
+            className={`fs-dock${follow.away ? " is-away" : ""}`}
+            aria-hidden={follow.away || undefined}
+            inert={follow.away || undefined}
+          >
+            <div className="fs-dock__col">
+              <UnifiedDock ctx={ctx} onJumpToSummary={follow.jumpToLatest} />
+            </div>
+          </div>
+          <DockFollow ctx={ctx} follow={follow} />
+        </section>
+        <RightWing ctx={ctx} />
+      </div>
+    </div>
+  );
 }
 
 export function TableLayout({ ctx }: { ctx: TableCtx }) {
   return <><ColumnsLayout ctx={ctx} />{ctx.compact && <SheetDrawer ctx={ctx} />}</>;
 }
 
-
-/** Mobile table with transcript, composer and reference drawers. */
+/** Mobile table with transcript, unified dock, and slimmed reference drawers. */
 export function PhoneLayout({ ctx }: { ctx: TableCtx }) {
+  const stageRef = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
   const follow = useTableFollow(ctx, scroller);
+  useTableDockMetrics({ host: stageRef, scroller, dock: dockRef, dockHidden: follow.away });
   const { game, sheet } = ctx;
+  const bottomTabs = phoneTabKeys(ctx);
   const sceneImage = sceneImageAt(game, ctx.events.data ?? []);
 
-  return <div className="fs-phone">
-    <header className="fs-phone__top">
-      <BackLink ctx={ctx} large />
-      <div className="fs-phone__title"><h1>{preventOrphanMiddleDot(game.scene_title)}</h1><small>{preventOrphanMiddleDot(`${game.title} · ${statusText(game)}`)}</small></div>
-      <Button variant="ghost" icon size="lg" aria-label="场景与在场人物" title="场景与在场人物" onClick={() => { ctx.openSheet("scene"); }}><Icon name="users" size={20} /></Button>
-    </header>
-    <MobileSceneBanner image={sceneImage} />
-    <ConnectionBadge ctx={ctx} />
-    <div ref={scroller} className="fs-phone__feed" role="region" aria-label="这一局的记录" tabIndex={-1}><div className="fs-phone__col table-feed" aria-live="polite"><Feed ctx={ctx} /></div></div>
-    <div className="fs-phone__dock"><DockFollow ctx={ctx} follow={follow} />{ctx.rollPrompt}{ctx.turnStatus}{ctx.composer}</div>
-    <nav className="fs-tabbar" aria-label="这一局的资料">{ctx.panels.map((key) => <Button key={key} variant="ghost" className="fs-tabbar__item" aria-pressed={sheet === key} onClick={() => { ctx.openSheet(key); }}>
-      <Icon name={asideIcon(key)} size={20} /><span>{PANEL_LABELS[key]}</span>{ctx.unread[key] ? <UnreadDot whisper={key === "whispers"} /> : null}
-    </Button>)}</nav>
-    {sheet ? <Drawer open title={asideLabel(sheet)} closeLabel="关闭" onClose={ctx.closeSheet}><div className="fs-phone__sheet"><AsideBody ctx={ctx} page={sheet} /></div></Drawer> : null}
-  </div>;
+  return (
+    <div className="fs-phone">
+      <header className="fs-phone__top">
+        <BackLink ctx={ctx} large />
+        <div className="fs-phone__title">
+          <h1>{preventOrphanMiddleDot(game.scene_title)}</h1>
+          <small>{preventOrphanMiddleDot(`${game.title} · ${statusText(game)}`)}</small>
+        </div>
+        <div className="fs-phone__top-actions">
+          {!ctx.isGuest ? (
+            <Button variant="ghost" icon size="lg" aria-label="座位与邀请" title="座位与邀请" onClick={ctx.onOpenSeats}>
+              <Icon name="users" size={19} />
+            </Button>
+          ) : null}
+          <Button variant="ghost" icon size="lg" aria-label="场景与在场人物" title="场景与在场人物" onClick={() => { ctx.openSheet("scene"); }}>
+            <Icon name="bookmark" size={19} />
+          </Button>
+        </div>
+      </header>
+      <MobileSceneBanner image={sceneImage} />
+      <ConnectionBadge ctx={ctx} />
+      <div ref={stageRef} className="fs-phone__stage">
+        <div ref={scroller} className="fs-phone__feed" role="region" aria-label="这一局的记录" tabIndex={-1} onClick={ctx.playback.onFeedClick}>
+          <div className="fs-phone__col table-feed" aria-live="polite">
+            <Feed ctx={ctx} />
+          </div>
+        </div>
+        <div
+          ref={dockRef}
+          className={`fs-phone__dock${follow.away ? " is-away" : ""}`}
+          aria-hidden={follow.away || undefined}
+          inert={follow.away || undefined}
+        >
+          <div className="fs-phone__dock-col">
+            <UnifiedDock ctx={ctx} phone onJumpToSummary={follow.jumpToLatest} />
+          </div>
+        </div>
+        <DockFollow ctx={ctx} follow={follow} />
+      </div>
+      <nav className="fs-tabbar" aria-label="这一局的资料">
+        {bottomTabs.map((key) => {
+          const unread = Boolean(ctx.unread[key]);
+          const pulse = ctx.tabPulse[key];
+          const privateDot = ((key === "messages" || key === "archive") && ctx.unreadWhisper) || key === "note";
+
+          return (
+            <Button
+              key={key}
+              variant="ghost"
+              className="fs-tabbar__item"
+              aria-pressed={sheet === key}
+              onClick={() => { ctx.openSheet(key); }}
+            >
+              <Icon name={PANEL_ICONS[key]} size={19} />
+              <span>{panelLabel(key, ctx.roleMode)}</span>
+              {unread ? <UnreadDot privateTone={privateDot} pulseKey={pulse} /> : null}
+            </Button>
+          );
+        })}
+      </nav>
+      {sheet ? (
+        <Drawer open title={panelLabel(sheet, ctx.roleMode)} closeLabel="关闭" onClose={ctx.closeSheet}>
+          <div className="fs-phone__sheet">
+            <WingPanelBody ctx={ctx} page={sheet} />
+          </div>
+        </Drawer>
+      ) : null}
+    </div>
+  );
 }

@@ -8,6 +8,7 @@ import ArrowRightUpRegular from "@mingcute/icons/core-regular/arrow-right-up";
 import ArrowUpRegular from "@mingcute/icons/core-regular/arrow-up";
 import BookOpenTextRegular from "@mingcute/icons/core-regular/book-open-text";
 import BookmarkRegular from "@mingcute/icons/core-regular/bookmark";
+import Chat3Regular from "@mingcute/icons/core-regular/chat-3";
 import CheckCircleRegular from "@mingcute/icons/core-regular/check-circle";
 import CheckRegular from "@mingcute/icons/core-regular/check";
 import CloseRegular from "@mingcute/icons/core-regular/close";
@@ -16,6 +17,7 @@ import Delete2Regular from "@mingcute/icons/core-regular/delete-2";
 import DicesRegular from "@mingcute/icons/core-regular/dices";
 import DownloadRegular from "@mingcute/icons/core-regular/download";
 import Earth3Regular from "@mingcute/icons/core-regular/earth-3";
+import EyeCloseRegular from "@mingcute/icons/core-regular/eye-close";
 import EyeRegular from "@mingcute/icons/core-regular/eye";
 import GitBranchRegular from "@mingcute/icons/core-regular/git-branch";
 import GridRegular from "@mingcute/icons/core-regular/grid";
@@ -38,6 +40,7 @@ import PencilRegular from "@mingcute/icons/core-regular/pencil";
 import PlayRegular from "@mingcute/icons/core-regular/play";
 import QuillPenRegular from "@mingcute/icons/core-regular/quill-pen";
 import Refresh3Regular from "@mingcute/icons/core-regular/refresh-3";
+import RepeatRegular from "@mingcute/icons/core-regular/repeat";
 import RightRegular from "@mingcute/icons/core-regular/right";
 import SearchRegular from "@mingcute/icons/core-regular/search";
 import SendPlaneRegular from "@mingcute/icons/core-regular/send-plane";
@@ -69,6 +72,7 @@ import ArrowRightUpFilled from "@mingcute/icons/core-filled/arrow-right-up";
 import ArrowUpFilled from "@mingcute/icons/core-filled/arrow-up";
 import BookOpenTextFilled from "@mingcute/icons/core-filled/book-open-text";
 import BookmarkFilled from "@mingcute/icons/core-filled/bookmark";
+import Chat3Filled from "@mingcute/icons/core-filled/chat-3";
 import CheckCircleFilled from "@mingcute/icons/core-filled/check-circle";
 import CheckFilled from "@mingcute/icons/core-filled/check";
 import CloseFilled from "@mingcute/icons/core-filled/close";
@@ -77,6 +81,7 @@ import Delete2Filled from "@mingcute/icons/core-filled/delete-2";
 import DicesFilled from "@mingcute/icons/core-filled/dices";
 import DownloadFilled from "@mingcute/icons/core-filled/download";
 import Earth3Filled from "@mingcute/icons/core-filled/earth-3";
+import EyeCloseFilled from "@mingcute/icons/core-filled/eye-close";
 import EyeFilled from "@mingcute/icons/core-filled/eye";
 import GitBranchFilled from "@mingcute/icons/core-filled/git-branch";
 import GridFilled from "@mingcute/icons/core-filled/grid";
@@ -99,6 +104,7 @@ import PencilFilled from "@mingcute/icons/core-filled/pencil";
 import PlayFilled from "@mingcute/icons/core-filled/play";
 import QuillPenFilled from "@mingcute/icons/core-filled/quill-pen";
 import Refresh3Filled from "@mingcute/icons/core-filled/refresh-3";
+import RepeatFilled from "@mingcute/icons/core-filled/repeat";
 import RightFilled from "@mingcute/icons/core-filled/right";
 import SearchFilled from "@mingcute/icons/core-filled/search";
 import SendPlaneFilled from "@mingcute/icons/core-filled/send-plane";
@@ -186,6 +192,9 @@ const glyphs = {
   pin: [MapPinRegular, MapPinFilled],
   box: [BoxRegular, BoxFilled],
   flag: [Flag1Regular, Flag1Filled],
+  chats: [Chat3Regular, Chat3Filled],
+  turns: [RepeatRegular, RepeatFilled],
+  "eye-off": [EyeCloseRegular, EyeCloseFilled],
 } as const;
 
 export type GlyphName = keyof typeof glyphs;

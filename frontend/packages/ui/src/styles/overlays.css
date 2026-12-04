@@ -94,9 +94,10 @@
 .fs-scrim[data-drawer] { place-items: stretch; justify-items: end; padding: 0; }
 .fs-dialog { box-sizing: border-box; width: min(480px, 100%); max-height: calc(100% - 32px); display: flex; flex-direction: column; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--bg-overlay); box-shadow: var(--shadow-dialog); animation: fs-modal-rise var(--motion-overlay) var(--ease-enter); }
 .fs-dialog--wide { width: min(720px, 100%); }
-.fs-dialog__head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-4) var(--space-3) var(--space-2) var(--space-5); }
+.fs-dialog__head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-4) var(--space-4) var(--space-3) var(--space-5); }
 .fs-dialog__title { flex: 1; margin: 0; font: 700 19px/28px var(--font-story); color: var(--text); text-wrap: balance; }
-.fs-dialog__body { padding: 0 var(--space-5) var(--space-1); overflow: auto; color: var(--text-2); font: var(--type-body); }
+.fs-dialog__body { padding: var(--space-1) var(--space-5) var(--space-5); overflow: auto; color: var(--text-2); font: var(--type-body); }
+.fs-dialog__body:has(+ .fs-dialog__foot) { padding-bottom: var(--space-1); }
 .fs-dialog__body p { margin: 0 0 var(--space-3); }
 .fs-dialog__foot { display: flex; justify-content: flex-end; gap: var(--space-2); padding: var(--space-3) var(--space-5) var(--space-5); }
 
@@ -110,4 +111,5 @@
 .fs-drawer__body { flex: 1; min-height: 0; overflow: auto; padding: var(--space-3) var(--space-4) var(--space-4); }
 /* Pin drawer tabs to the edge and scroll their content independently. */
 .fs-drawer__body:has(> .fs-tabset) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.fs-drawer__body:has(> .fs-phone__sheet > .fs-col__fill) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .fs-drawer__body > .fs-tabset { flex: 1; }

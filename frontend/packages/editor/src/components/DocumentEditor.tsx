@@ -8,6 +8,7 @@ import { documentNode, type DocumentNode } from "@fireside/domain";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DocumentMarkdown, SourceBlock, documentExtensions, documentFromMarkdown, shouldParsePastedMarkdown } from "./documentMarkdown";
 import { applySuggestion, suggestionAt, suggestionChoices, type DocumentMention, type SuggestionChoice, type Suggestion } from "./documentSuggestions";
+import { CompactFormatBubble } from "./CompactFormatBubble";
 import { DocumentFormatBar, type DocumentFormatBarHandle } from "./DocumentFormatBar";
 import { DocumentSuggestionMenu } from "./DocumentSuggestionMenu";
 import { duplicateDocumentTitle, refreshDocumentTitle } from "./duplicateDocumentTitle";
@@ -96,6 +97,9 @@ export interface DocumentEditorProps {
   onMentionClick?: (id: string) => void;
   /** Open a wiki link by title when the document directory is loaded on demand. */
   onWikiLinkClick?: (title: string) => void;
+  /** Compact sidebar surface: hides the sticky format bar and relies on Markdown shortcuts, `/` commands, and a floating selection bar. */
+  compact?: boolean;
+  onBlur?: () => void;
   selectionTools?: SelectionTools;
   imageTools?: DocumentImageTools;
   className?: string;
@@ -105,6 +109,7 @@ export interface DocumentEditorProps {
 /** One document surface for writing and reading, preserving the native document tree. */
 export function DocumentEditor({
   value = "", onChange, collaboration, onMount, label, documentTitle, placeholder = "开始书写…", readOnly = false, disabled = false,
+  compact = false, onBlur,
   mentions = [], onMentionClick, onWikiLinkClick, resolveMention, selectionTools, imageTools, className = "", "data-authoring-field": authoringField,
 }: DocumentEditorProps) {
   const id = useId();
@@ -118,14 +123,14 @@ export function DocumentEditor({
   const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
   const [active, setActive] = useState(0);
   const formatBar = useRef<DocumentFormatBarHandle>(null);
-  const latest = useRef({ value, onChange, collaboration, documentTitle, mentions, onMentionClick, onWikiLinkClick, resolveMention, imageTools });
+  const latest = useRef({ value, onChange, onBlur, collaboration, documentTitle, mentions, onMentionClick, onWikiLinkClick, resolveMention, imageTools });
   const latestValue = useRef(value);
   const latestDocument = useRef(JSON.stringify(initialDocument));
   const dismissed = useRef("");
   const activeRef = useRef(0);
   useEffect(() => {
-    latest.current = { value, onChange, collaboration, documentTitle, mentions, onMentionClick, onWikiLinkClick, resolveMention, imageTools };
-  }, [value, onChange, collaboration, documentTitle, mentions, onMentionClick, onWikiLinkClick, resolveMention, imageTools]);
+    latest.current = { value, onChange, onBlur, collaboration, documentTitle, mentions, onMentionClick, onWikiLinkClick, resolveMention, imageTools };
+  }, [value, onChange, onBlur, collaboration, documentTitle, mentions, onMentionClick, onWikiLinkClick, resolveMention, imageTools]);
 
   const editorInstance = useRef<Editor | null>(null);
 
@@ -379,7 +384,10 @@ export function DocumentEditor({
     },
     onSelectionUpdate({ editor: current }) { updateSuggestion(current); },
     onFocus({ editor: current }) { updateSuggestion(current); },
-    onBlur() { setSuggestion(null); },
+    onBlur() {
+      setSuggestion(null);
+      latest.current.onBlur?.();
+    },
   }, [collaboration?.doc]);
 
   useLayoutEffect(() => {
@@ -508,16 +516,17 @@ export function DocumentEditor({
 
   return <div
     data-measure={measure}
-    className={`fs-document-editor${readOnly ? " is-readonly" : ""}${disabled ? " is-disabled" : ""}${foldLeadingH1 ? " has-folded-h1" : ""}${className ? ` ${className}` : ""}`}
+    className={`fs-document-editor${compact ? " is-compact" : ""}${readOnly ? " is-readonly" : ""}${disabled ? " is-disabled" : ""}${foldLeadingH1 ? " has-folded-h1" : ""}${className ? ` ${className}` : ""}`}
   >
-    {/* Reading has no tools; a disabled editor keeps the bar in place with every tool off. */}
-    {editor && !readOnly ? <DocumentFormatBar ref={formatBar} editor={editor} disabled={disabled} onInsertImage={imageTools?.onPickImage} /> : null}
+    {/* Reading and compact sidebar notes omit the sticky format bar; disabled full editors keep it locked in place. */}
+    {editor && !readOnly && !compact ? <DocumentFormatBar ref={formatBar} editor={editor} disabled={disabled} onInsertImage={imageTools?.onPickImage} /> : null}
     <DocumentImageContext.Provider value={imageTools?.resolve ?? null}>
       <EditorContent editor={editor} className="fs-document-surface" />
     </DocumentImageContext.Provider>
     {/* Mounted for the editor's lifetime: registering the bubble's plugin later would reset a caret the author just moved. */}
     {editor && selectionTools ? <SelectionBubble editor={editor} {...selectionTools}
       keepBelow={() => formatBar.current?.bottom() ?? 0} /> : null}
+    {editor && compact && editable && !selectionTools ? <CompactFormatBubble editor={editor} /> : null}
     {editor && suggestion && editable ? <DocumentSuggestionMenu id={id} suggestion={suggestion} choices={suggestionChoices(suggestion, mentions)} active={active}
       onActive={(index) => { setActive(index); activeRef.current = index; }}
       onChoose={(choice) => { choose(editor, suggestion, choice); }} /> : null}

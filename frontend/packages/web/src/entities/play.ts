@@ -1,4 +1,4 @@
-import type { EventPage, GameDetail, GameEvent, GamePage, KnowledgeBook, Library, Lobby, ModuleBook } from "@fireside/api-client";
+import type { EventPage, GameDetail, GameEvent, GamePage, InviteStatus, KnowledgeBook, Library, Lobby, ModuleBook } from "@fireside/api-client";
 import { mergeEvents } from "@fireside/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useClient } from "../shared/api/client";
@@ -80,4 +80,15 @@ export function useGameBook(game: GameDetail, enabled: boolean) {
   const c = useClient();
 
   return useQuery({ queryKey: qk.gameBook(game.id, gameViewKey(game)), queryFn: ({ signal }) => c.GET<ModuleBook>(`/games/${game.id}/book`, { signal }), enabled, staleTime: Infinity });
+}
+
+/** Active owner-only invitations for a game. */
+export function useGameInvites(gameId: string, enabled = true) {
+  const c = useClient();
+
+  return useQuery({
+    queryKey: qk.gameInvites(gameId),
+    queryFn: ({ signal }) => c.GET<InviteStatus[]>(`/games/${gameId}/invites`, { signal }),
+    enabled,
+  });
 }

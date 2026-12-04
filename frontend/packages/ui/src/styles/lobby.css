@@ -492,7 +492,16 @@
   text-decoration: none;
 }
 .fs-game-row--menu .fs-game-row__title { font: var(--type-label); }
-.fs-game-row--menu .fs-game-row__meta { font: var(--type-caption); }
+.fs-game-row--menu .fs-game-row__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: var(--type-caption);
+}
+.fs-game-row--menu .fs-game-row__dot {
+  width: 6px;
+  height: 6px;
+}
 
 /* Unified game-lobby adventure card */
 .fs-module-grid {
@@ -601,11 +610,11 @@
   margin-left: auto;
 }
 
-/* Unified seat card (lobby + table sidebars) */
+/* Unified seat card (lobby + table dialogs) */
 .fs-seat-list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -631,8 +640,8 @@
 }
 .fs-seat-card.is-highlight {
   border-color: var(--accent-line);
-  background: color-mix(in oklab, var(--accent-soft) 52%, var(--bg-raised));
-  box-shadow: inset 2px 0 0 var(--accent), var(--shadow-card);
+  background: color-mix(in oklab, var(--accent-soft) 40%, var(--bg-raised));
+  box-shadow: var(--shadow-card);
 }
 .fs-seat-card.is-dimmed {
   opacity: 0.62;

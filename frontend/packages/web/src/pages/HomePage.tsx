@@ -88,7 +88,6 @@ export function HomePage() {
                       tone="quiet"
                       icon="search"
                       title="找不到相符的冒险。"
-                      hint="换个关键词试试，或清空搜索查看全部冒险。"
                       action={<Button onClick={() => { setSearch(""); }}>清空搜索</Button>}
                     />
                   ) : (
@@ -96,7 +95,6 @@ export function HomePage() {
                       tone="invite"
                       icon="module"
                       title="书架上还是空的。"
-                      hint="去工坊写一部模组，或导入现成的模组包，就能从这里开局。"
                       action={<Link className="fs-btn fs-btn--primary" to={APP_MODULES.modules.to}>前往工坊</Link>}
                     />
                   )}

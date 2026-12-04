@@ -1,5 +1,5 @@
 import { useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from "react";
-import { D20Emblem } from "./D20Emblem";
+import { D20ActionButton } from "./D20Emblem";
 import { Icon, type IconName } from "./Icon";
 import type { LaunchOrigin } from "./launchTransition";
 
@@ -103,8 +103,8 @@ export interface CharacterSpotlightProps {
   crestVariant?: CrestVariant;
   /** Signature seat color driving the ambient spotlight aura. */
   seatColor?: string;
-  /** Role badge shown in the spotlight eyebrow. */
-  roleLabel: ReactNode;
+  /** Optional role badge shown in the spotlight eyebrow. */
+  roleLabel?: ReactNode;
   /** Optional position indicator (for example "1 / 3") shown in the top stepper. */
   counter?: ReactNode;
   /** Optional previous/next navigation handlers for stepping through seats directly from the spotlight. */
@@ -280,38 +280,42 @@ export function CharacterSpotlight({
       </div>
 
       <div className="fs-spotlight__body">
-        <div className="fs-spotlight__bar-top">
-          <div className="fs-spotlight__eyebrow">
-            <span className="fs-spotlight__eyebrow-role">{roleLabel}</span>
+        {roleLabel || showPager ? (
+          <div className="fs-spotlight__bar-top">
+            {roleLabel ? (
+              <div className="fs-spotlight__eyebrow">
+                <span className="fs-spotlight__eyebrow-role">{roleLabel}</span>
+              </div>
+            ) : null}
+            {showPager ? (
+              <div className="fs-spotlight__pager">
+                {onPrev ? (
+                  <button
+                    type="button"
+                    className="fs-spotlight__nav"
+                    aria-label={prevLabel}
+                    title={prevLabel}
+                    onClick={onPrev}
+                  >
+                    <Icon name="back" size={14} />
+                  </button>
+                ) : null}
+                {counter ? <span className="fs-spotlight__counter">{counter}</span> : null}
+                {onNext ? (
+                  <button
+                    type="button"
+                    className="fs-spotlight__nav"
+                    aria-label={nextLabel}
+                    title={nextLabel}
+                    onClick={onNext}
+                  >
+                    <Icon name="chevron" size={14} />
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
           </div>
-          {showPager ? (
-            <div className="fs-spotlight__pager">
-              {onPrev ? (
-                <button
-                  type="button"
-                  className="fs-spotlight__nav"
-                  aria-label={prevLabel}
-                  title={prevLabel}
-                  onClick={onPrev}
-                >
-                  <Icon name="back" size={14} />
-                </button>
-              ) : null}
-              {counter ? <span className="fs-spotlight__counter">{counter}</span> : null}
-              {onNext ? (
-                <button
-                  type="button"
-                  className="fs-spotlight__nav"
-                  aria-label={nextLabel}
-                  title={nextLabel}
-                  onClick={onNext}
-                >
-                  <Icon name="chevron" size={14} />
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
+        ) : null}
 
         <div className="fs-spotlight__dossier">
           <div className="fs-spotlight__copy" key={`copy-${characterKey}`}>
@@ -330,16 +334,12 @@ export function CharacterSpotlight({
           {control ? (
             <div className="fs-spotlight__foot">
               {control}
-              <div className={note ? "fs-spotlight__note" : "fs-spotlight__note is-empty"}>
-                {note ? (
-                  <>
-                    <Icon name={noteIcon} size={14} />
-                    <span>{note}</span>
-                  </>
-                ) : (
-                  <span aria-hidden="true">&nbsp;</span>
-                )}
-              </div>
+              {note ? (
+                <div className="fs-spotlight__note">
+                  <Icon name={noteIcon} size={14} />
+                  <span>{note}</span>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -476,26 +476,18 @@ export function LaunchBar({
             <strong className="fs-launch-bar__headline">{headline}</strong>
             {meta ? <span className="fs-launch-bar__meta">{meta}</span> : null}
           </div>
-          <button
-            type="button"
-            className="fs-launch-btn fs-d20-trigger"
-            disabled={startDisabled || startLoading}
-            aria-busy={startLoading || undefined}
+          <D20ActionButton
+            variant="primary"
+            size="lg"
+            showArrow
+            crestRef={crestRef}
+            className="fs-launch-btn"
+            disabled={startDisabled}
+            loading={startLoading}
             onClick={handleStart}
           >
-            <span className="fs-launch-btn__content">
-              <D20Emblem
-                ref={crestRef}
-                framed
-                busy={startLoading}
-                disabled={startDisabled && !startLoading}
-              />
-              <span className="fs-launch-btn__text">{startLabel}</span>
-              <span className="fs-launch-btn__arrow" aria-hidden="true">
-                <Icon name="arrow" size={15} />
-              </span>
-            </span>
-          </button>
+            {startLabel}
+          </D20ActionButton>
         </div>
       </div>
     </div>

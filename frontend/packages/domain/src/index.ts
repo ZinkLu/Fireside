@@ -37,3 +37,7 @@ export type { AttributeKind, EditableAttributeKind } from "./keyValues";
 export { chooseOccupant, continuesAuthor, defaultSeatChoices, isPrivateEvent, knowledgeSourceLabels, mergeEvents, occupantLabels, paceLabels, presentSeatCount, seatInitial, seatNameOf, seatPlans, seatRoleLabels, speakerOf } from "./table";
 
 export type { SeatChoice } from "./table";
+
+export { resolveTableDock } from "./tableDock";
+
+export type { DockGameSnapshot, DockResolution, DockResolutionInput, DockSeatInfo } from "./tableDock";

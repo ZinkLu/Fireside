@@ -76,7 +76,7 @@ export function CurrentGame({ summary, module, menu }: { summary: GameSummary; m
       <Link to={href}>
         <HeroCallout
           icon={roll ? "d10" : "book"}
-          label={roll ? `待检定 · ${game.rules_name}` : "本局进度"}
+          label={roll ? game.rules_name : undefined}
           title={roll ? roll.reason : `${String(summary.events)} 条记录`}
           urgent={Boolean(roll)}
         />
@@ -88,8 +88,6 @@ export function CurrentGame({ summary, module, menu }: { summary: GameSummary; m
     <ThemeScope theme={theme}>
       <MotionReveal variant="dramatic" delayIndex={0}>
         <LobbyHero
-          live
-          status="进行中"
           meta={<><Icon name="clock" size={14} /><span>{timeLabel}</span>{menu}</>}
           eyebrow={parts.series || undefined}
           title={game?.scene_title ? titleParts(game.scene_title).name : parts.name}

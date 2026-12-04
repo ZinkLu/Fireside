@@ -144,6 +144,8 @@ export type KnowledgeEntry = Schemas["KnowledgeEntry"];
 
 export type InviteOut = Schemas["InviteOut"];
 
+export type InviteStatus = Schemas["InviteStatusOut"];
+
 export type ClaimOut = Schemas["ClaimOut"];
 
 export type Principal = Schemas["Principal"];

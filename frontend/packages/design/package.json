@@ -10,6 +10,7 @@
     "preview": "vite preview --port 4174"
   },
   "dependencies": {
+    "@fireside/domain": "workspace:*",
     "@fireside/editor": "workspace:*",
     "@fireside/theme": "workspace:*",
     "@fireside/ui": "workspace:*",

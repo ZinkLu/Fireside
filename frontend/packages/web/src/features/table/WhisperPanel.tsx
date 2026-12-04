@@ -1,8 +1,15 @@
 import type { GameDetail, GameEvent, ImageView, SeatDetail } from "@fireside/api-client";
-import { mergeEvents } from "@fireside/domain";
-import { Banner, Button, EmptyState, Icon, Select, TextArea } from "@fireside/ui";
+import { mergeEvents, seatNameOf } from "@fireside/domain";
+import {
+  Banner,
+  ChatComposerBar,
+  ChatPeerSelector,
+  ChatThreadView,
+  EmptyState,
+  type ChatMessageItem,
+} from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useGamePrivate } from "../../entities/play";
 import { useClient } from "../../shared/api/client";
 import { mediaImageUrl, tableImageOf } from "../../shared/api/mediaImage";
@@ -10,6 +17,7 @@ import { gameViewKey, qk } from "../../shared/api/qk";
 import { useAction } from "../../shared/api/useAction";
 import { errorText } from "../../shared/i18n/errors";
 import { QueryState } from "../../shared/ui/QueryState";
+import { seatColorOf } from "./seatColor";
 
 function ClueAttachment({ image, alt }: { image: ImageView; alt: string }) {
   const [failedKey, setFailedKey] = useState<string | null>(null);
@@ -31,49 +39,50 @@ function ClueAttachment({ image, alt }: { image: ImageView; alt: string }) {
   );
 }
 
-function Thread({
-  messages,
-  images,
-  mine,
-}: {
-  messages: readonly GameEvent[];
-  images: Readonly<Record<string, ImageView>>;
-  mine: (event: GameEvent) => boolean;
-}) {
-  if (!messages.length) {
-    return (
-      <EmptyState
-        tone="quiet"
-        icon="mail"
-        title="还没有悄悄话。"
-        hint="私下递给 GM 的消息，或者 GM 悄悄告诉你的事会留在这里。"
-      />
-    );
-  }
+function toChatMessages(
+  events: readonly GameEvent[],
+  images: Readonly<Record<string, ImageView>>,
+  mine: (event: GameEvent) => boolean,
+  speakerOf: (event: GameEvent) => string,
+  colorOf: (event: GameEvent) => string | undefined,
+): ChatMessageItem[] {
+  return events.map((event, index) => {
+    if (event.kind === "reveal") {
+      const attachment = tableImageOf(images, event.detail.image) ?? tableImageOf(images, event.detail.doc);
+      const clueTitle = event.detail.knowledge_title?.trim() ?? "";
 
+      return {
+        kind: "reveal",
+        id: event.id,
+        title: event.detail.knowledge_title ?? undefined,
+        text: event.text,
+        attachment: attachment ? <ClueAttachment image={attachment} alt={clueTitle.length > 0 ? clueTitle : "线索附图"} /> : undefined,
+      };
+    }
+
+    const isMine = mine(event);
+    const prev = index > 0 ? events[index - 1] : undefined;
+    const grouped = prev !== undefined && prev.kind !== "reveal" && prev.author_seat_id === event.author_seat_id && mine(prev) === isMine;
+
+    return {
+      kind: "message",
+      id: event.id,
+      sender: speakerOf(event),
+      text: event.text,
+      mine: isMine,
+      grouped,
+      seatColor: colorOf(event),
+    };
+  });
+}
+
+function WhisperEmptyState() {
   return (
-    <ul className="fs-whisper__list">
-      {messages.map((event) => {
-        if (event.kind === "reveal") {
-          const attachment = tableImageOf(images, event.detail.image) ?? tableImageOf(images, event.detail.doc);
-          const clueTitle = event.detail.knowledge_title?.trim() ?? "";
-
-          return (
-            <li key={event.id} className="fs-whisper__reveal">
-              <small><Icon name="eye" size={14} />GM 透露{event.detail.knowledge_title ? `：${event.detail.knowledge_title}` : ""}</small>
-              <p>{event.text}</p>
-              {attachment ? <ClueAttachment image={attachment} alt={clueTitle.length > 0 ? clueTitle : "线索附图"} /> : null}
-            </li>
-          );
-        }
-
-        return (
-          <li key={event.id} className={`fs-whisper__msg${mine(event) ? " is-mine" : ""}`}>
-            <p>{event.text}</p>
-          </li>
-        );
-      })}
-    </ul>
+    <EmptyState
+      tone="quiet"
+      icon="mail"
+      title="静悄悄的。"
+    />
   );
 }
 
@@ -90,15 +99,17 @@ function WhisperInput({ game, seatId, placeholder }: { game: GameDetail; seatId?
   });
 
   return (
-    <form className="fs-whisper__input" onSubmit={(event) => {
-      event.preventDefault();
-
-      if (text.trim()) send.mutate();
-    }}>
-      {send.error ? <Banner tone="danger">{errorText(send.error)}</Banner> : null}
-      <TextArea aria-label="私信内容" rows={2} value={text} onChange={setText} maxLength={2000} placeholder={placeholder} />
-      <Button variant="primary" size="sm" type="submit" disabled={!text.trim()} loading={send.isPending}>发送</Button>
-    </form>
+    <ChatComposerBar
+      value={text}
+      onChange={setText}
+      onSubmit={() => { send.mutate(); }}
+      inputLabel="私信内容"
+      placeholder={placeholder}
+      sendLabel="发送私信"
+      privateTone
+      loading={send.isPending}
+      error={send.error ? <Banner tone="danger">{errorText(send.error)}</Banner> : undefined}
+    />
   );
 }
 
@@ -107,37 +118,76 @@ export function PlayerWhispers({ game }: { game: GameDetail }) {
   const live = game.status === "active";
 
   return (
-    <div className="fs-whisper">
-      <QueryState q={events}>{(items) => <Thread messages={items} images={game.images} mine={(event) => event.author_seat_id === game.my_seat_id} />}</QueryState>
-      {live ? <WhisperInput game={game} placeholder="私下问 GM，或者告诉 GM 你的打算" /> : null}
+    <div className="fs-chat">
+      <QueryState q={events}>
+        {(items) => (
+          <ChatThreadView
+            messages={toChatMessages(
+              items,
+              game.images,
+              (event) => event.author_seat_id === game.my_seat_id,
+              (event) => event.author_seat_id ? seatNameOf(game.seats, event.author_seat_id) : "GM",
+              (event) => event.author_seat_id ? seatColorOf(game.seats, event.author_seat_id) : undefined,
+            )}
+            threadKey={`player:${game.id}`}
+            emptyState={<WhisperEmptyState />}
+          />
+        )}
+      </QueryState>
+      {live ? <WhisperInput game={game} placeholder="私下告诉 GM…" /> : null}
     </div>
   );
 }
 
 export function GmWhispers({ game, seats }: { game: GameDetail; seats: readonly SeatDetail[] }) {
-  const threads = game.gm?.threads ?? [];
+  const threads = useMemo(() => game.gm?.threads ?? [], [game.gm?.threads]);
   const privateEvents = useGamePrivate(game.id, gameViewKey(game));
-  const others = seats.filter((seat) => seat.role !== "gm");
+  const others = useMemo(() => seats.filter((seat) => seat.role !== "gm"), [seats]);
   const [chosen, setChosen] = useState("");
   const seatId = chosen || (threads.find((thread) => thread.awaiting_gm)?.seat_id ?? threads.at(0)?.seat_id ?? others.at(0)?.seat_id ?? "");
   const thread = threads.find((item) => item.seat_id === seatId);
-  const label = (seat: SeatDetail) => `${seat.name}${threads.find((item) => item.seat_id === seat.seat_id)?.awaiting_gm ? " · 等回复" : ""}`;
+  const activeSeat = others.find((seat) => seat.seat_id === seatId);
 
-  const whispers = thread?.messages ?? [];
-
-  const reveals = (privateEvents.data ?? []).filter(
-    (event) => event.kind === "reveal" && event.detail.shared.includes(seatId),
+  const peers = useMemo(
+    () => others.map((seat) => ({
+      id: seat.seat_id,
+      name: seat.name,
+      seatColor: seatColorOf(game.seats, seat.seat_id),
+      awaiting: Boolean(threads.find((item) => item.seat_id === seat.seat_id)?.awaiting_gm),
+    })),
+    [game.seats, others, threads],
   );
 
-  const messages = reveals.length ? mergeEvents(whispers, reveals) : whispers;
+  const privateData = privateEvents.data;
+
+  const messages = useMemo(() => {
+    const whispers = thread?.messages ?? [];
+    const reveals = (privateData ?? []).filter((event) => event.kind === "reveal" && event.detail.shared.includes(seatId));
+
+    return toChatMessages(
+      reveals.length ? mergeEvents(whispers, reveals) : whispers,
+      game.images,
+      (event) => event.author_seat_id !== seatId,
+      (event) => event.author_seat_id ? seatNameOf(game.seats, event.author_seat_id) : (activeSeat?.name ?? "玩家"),
+      (event) => event.author_seat_id ? seatColorOf(game.seats, event.author_seat_id) : undefined,
+    );
+  }, [activeSeat?.name, game.images, game.seats, privateData, seatId, thread?.messages]);
 
   return (
-    <div className="fs-whisper">
-      <div className="fs-whisper__head"><Icon name="mail" size={16} />私信</div>
-      <Select aria-label="和谁的私信" value={seatId} options={others.map((seat) => ({ value: seat.seat_id, label: label(seat) }))} onChange={setChosen} />
-      <Thread messages={messages} images={game.images} mine={(event) => event.author_seat_id !== seatId} />
+    <div className="fs-chat">
+      <ChatPeerSelector peers={peers} selectedId={seatId} onSelect={setChosen} />
+      <ChatThreadView
+        messages={messages}
+        threadKey={`gm:${seatId}`}
+        emptyState={<WhisperEmptyState />}
+      />
       {game.status === "active" && game.me?.role === "gm" && seatId ? (
-        <WhisperInput key={seatId} game={game} seatId={seatId} placeholder="回复这位玩家，只有对方看得到" />
+        <WhisperInput
+          key={seatId}
+          game={game}
+          seatId={seatId}
+          placeholder={`回复${activeSeat?.name ?? "这位玩家"}…`}
+        />
       ) : null}
     </div>
   );

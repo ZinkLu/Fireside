@@ -1,11 +1,17 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import { drawDie } from "./diceMesh";
 
-export type DieSides = 6 | 10 | 20;
+export type DieSides = 4 | 6 | 8 | 10 | 12 | 20;
+
+export type DieModelKey = "D4" | "D6" | "D8" | "D10" | "D10T" | "D10U" | "D12" | "D20";
 
 export interface DieCanvasProps {
   sides: DieSides;
   value: number;
+  /** Optional explicit mesh key (e.g. "D10T" / "D10U" for D100 percentile pairs, where value is 0..9). */
+  modelKey?: DieModelKey;
+  /** Custom accessible label override (e.g. "D100，47 点"). */
+  ariaLabel?: string;
   rolling?: boolean;
   replayKey?: string | number;
   size?: number;
@@ -15,13 +21,37 @@ export interface DieCanvasProps {
   inspectable?: boolean;
 }
 
-export function DieCanvas({ sides, value, rolling = false, replayKey, size, className, style, decorative, inspectable = false }: DieCanvasProps) {
+export function DieCanvas({
+  sides,
+  value,
+  modelKey,
+  ariaLabel,
+  rolling = false,
+  replayKey,
+  size,
+  className,
+  style,
+  decorative,
+  inspectable = false,
+}: DieCanvasProps) {
   const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    if (ref.current) return drawDie(ref.current, sides, value, rolling, undefined, inspectable);
-  }, [sides, value, rolling, replayKey, inspectable]);
+  const zeroIndexed = modelKey === "D10T" || modelKey === "D10U";
 
-  if (!Number.isInteger(value) || value < 1 || value > sides) return <span className={className}>{value}</span>;
+  const valid = zeroIndexed
+    ? Number.isInteger(value) && value >= 0 && value <= 9
+    : Number.isInteger(value) && value >= 1 && value <= sides;
+
+  useEffect(() => {
+    if (ref.current && valid) {
+      return drawDie(ref.current, sides, value, rolling, undefined, inspectable, modelKey, ariaLabel);
+    }
+  }, [ariaLabel, inspectable, modelKey, replayKey, rolling, sides, valid, value]);
+
+  if (!valid) return <span className={className}>{value}</span>;
+
+  const fallbackLabel = modelKey === "D10T"
+    ? String(value * 10).padStart(2, "0")
+    : String(value);
 
   return (
     <canvas
@@ -32,9 +62,9 @@ export function DieCanvas({ sides, value, rolling = false, replayKey, size, clas
       className={["fs-die-canvas", className].filter(Boolean).join(" ")}
       role={decorative ? undefined : "img"}
       aria-hidden={decorative ? true : undefined}
-      aria-label={decorative ? undefined : `D${String(sides)}，${String(value)} 点`}
+      aria-label={decorative ? undefined : (ariaLabel ?? `D${String(sides)}，${String(value)} 点`)}
     >
-      {value}
+      {fallbackLabel}
     </canvas>
   );
 }

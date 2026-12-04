@@ -63,7 +63,17 @@ export function GameRow({
   const body = (
     <div className="fs-game-row__body">
       <div className="fs-game-row__title">{title}</div>
-      {meta ? <div className="fs-game-row__meta">{meta}</div> : null}
+      {meta ? (
+        <div className="fs-game-row__meta">
+          {renderMenuLink ? (
+            <>
+              <span className={ended ? "fs-game-row__dot is-ended" : "fs-game-row__dot"} aria-hidden="true" />
+              <span className="fs-sr">{ended ? "已结束" : "进行中"}</span>
+            </>
+          ) : null}
+          <span>{meta}</span>
+        </div>
+      ) : null}
     </div>
   );
 

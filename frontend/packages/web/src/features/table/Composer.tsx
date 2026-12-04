@@ -1,17 +1,11 @@
 import type { GameDetail } from "@fireside/api-client";
-import { isNumber } from "@fireside/domain";
-import { Banner, Button, TextArea, TextInput } from "@fireside/ui";
-import { useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { Banner, GmComposerBox, PlayerComposerBox, RollPromptCard, type RollGrabPreview } from "@fireside/ui";
+import { useEffect, useRef, useState } from "react";
 import { errorText } from "../../shared/i18n/errors";
-import { Icon } from "../../shared/ui/Icon";
 import { useGameAction } from "./api";
 import { seatColorOf } from "./seatColor";
 
 const newKey = () => crypto.randomUUID().replaceAll("-", "");
-
-interface SeatStyle extends CSSProperties {
-  "--seat": string;
-}
 
 /** Reuse the request key if the same submission is retried. */
 function useClientKey() {
@@ -20,86 +14,162 @@ function useClientKey() {
   return { current: () => key.current, next: () => { key.current = newKey(); } };
 }
 
-function sendOnEnter(send: () => void) {
-  return (event: KeyboardEvent) => {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-
-    if (window.matchMedia("(pointer: coarse)").matches) return;
-    event.preventDefault();
-    send();
-  };
-}
-
-export function PlayerComposer({ game }: { game: GameDetail }) {
+export function PlayerComposer({
+  game,
+  deferPrimary = false,
+  onSkip,
+  skipLoading = false,
+  onFocusChange,
+  onDraftChange,
+}: {
+  game: GameDetail;
+  deferPrimary?: boolean;
+  onSkip?: () => void;
+  skipLoading?: boolean;
+  onFocusChange?: (focused: boolean) => void;
+  onDraftChange?: (hasDraft: boolean) => void;
+}) {
   const [speech, setSpeech] = useState("");
   const [action, setAction] = useState("");
   const clientKey = useClientKey();
+  const hasDraft = Boolean(speech.trim() || action.trim());
+
+  useEffect(() => {
+    onDraftChange?.(hasDraft);
+  }, [hasDraft, onDraftChange]);
+
+  useEffect(() => () => {
+    onDraftChange?.(false);
+    onFocusChange?.(false);
+  }, [onDraftChange, onFocusChange]);
 
   const post = useGameAction<undefined>(game.id, "posts", () => ({ speech: speech.trim(), action: action.trim(), client_key: clientKey.current() }), {
     onDone: () => { setSpeech(""); setAction(""); clientKey.next(); },
   });
 
-  const empty = !speech.trim() && !action.trim();
-  const send = () => { if (!empty && !post.isPending) post.mutate(undefined); };
   const name = game.me?.name ?? "";
   const mineTurn = game.pending_speakers.includes(game.my_seat_id ?? "");
   const seat = seatColorOf(game.seats, game.my_seat_id);
-  const formStyle: SeatStyle | undefined = seat ? { "--seat": seat } : undefined;
 
-  // Show the actor, dialogue and action together.
-  return <form className={`fs-composer${mineTurn ? " is-turn" : ""}`} aria-label="发言" style={formStyle} onSubmit={(event) => { event.preventDefault(); send(); }}>
-    {post.error ? <Banner tone="danger">{errorText(post.error)}</Banner> : null}
-    <div className="fs-composer__box">
-      <p className="fs-composer__who" aria-hidden="true">{name}{mineTurn ? <span className="fs-composer__turn">轮到你</span> : null}</p>
-      <TextArea className="fs-composer__speech" aria-label={`${name}说`} rows={1} value={speech} onChange={setSpeech} onKeyDown={sendOnEnter(send)} maxLength={2000} placeholder="说点什么…" />
-      <div className="fs-composer__row">
-        <span className="fs-composer__do" aria-hidden="true">动作</span>
-        <TextInput className="fs-composer__action" aria-label={`${name}做`} value={action} onChange={setAction} onKeyDown={sendOnEnter(send)} maxLength={2000} placeholder="（做点什么，可选）" />
-        <Button className="fs-composer__send" variant={mineTurn && game.pending_roll?.seat_id !== game.my_seat_id ? "primary" : undefined} icon type="submit" aria-label="发送" title="发送（Enter）" disabled={empty} loading={post.isPending}><Icon name="send" size={16} /></Button>
-      </div>
-    </div>
-  </form>;
+  return (
+    <PlayerComposerBox
+      speakerName={name}
+      seatColor={seat}
+      myTurn={mineTurn}
+      primary={!deferPrimary && mineTurn && game.pending_roll?.seat_id !== game.my_seat_id}
+      speech={speech}
+      action={action}
+      onSpeechChange={setSpeech}
+      onActionChange={setAction}
+      onSubmit={() => { post.mutate(undefined); }}
+      onSkip={onSkip}
+      skipLoading={skipLoading}
+      onFocusChange={onFocusChange}
+      loading={post.isPending}
+      error={post.error ? <Banner tone="danger">{errorText(post.error)}</Banner> : undefined}
+    />
+  );
 }
 
-export function GmComposer({ game }: { game: GameDetail }) {
+export function GmComposer({
+  game,
+  deferPrimary = false,
+  onFocusChange,
+  onDraftChange,
+}: {
+  game: GameDetail;
+  deferPrimary?: boolean;
+  onFocusChange?: (focused: boolean) => void;
+  onDraftChange?: (hasDraft: boolean) => void;
+}) {
   const [text, setText] = useState("");
   const clientKey = useClientKey();
+  const hasDraft = Boolean(text.trim());
+
+  useEffect(() => {
+    onDraftChange?.(hasDraft);
+  }, [hasDraft, onDraftChange]);
+
+  useEffect(() => () => {
+    onDraftChange?.(false);
+    onFocusChange?.(false);
+  }, [onDraftChange, onFocusChange]);
 
   const narrate = useGameAction<undefined>(game.id, "narration", () => ({ text: text.trim(), client_key: clientKey.current() }), {
     onDone: () => { setText(""); clientKey.next(); },
   });
 
-  const send = () => { if (text.trim() && !narrate.isPending) narrate.mutate(undefined); };
-
-  return <form className="fs-composer fs-composer--gm" aria-label="GM 发言" onSubmit={(event) => { event.preventDefault(); send(); }}>
-    {narrate.error ? <Banner tone="danger">{errorText(narrate.error)}</Banner> : null}
-    <div className="fs-composer__box">
-      <TextArea className="fs-composer__speech" aria-label="GM 说" rows={2} value={text} onChange={setText} onKeyDown={sendOnEnter(send)} maxLength={2000} placeholder="描述发生了什么，或回应玩家的行动…" />
-      <div className="fs-composer__row fs-composer__row--end">
-        <Button className="fs-composer__send" variant={!game.busy && !game.pending_roll ? "primary" : undefined} icon type="submit" aria-label="发送" title="发送（Enter）" disabled={!text.trim()} loading={narrate.isPending}><Icon name="send" size={16} /></Button>
-      </div>
-    </div>
-  </form>;
+  return (
+    <GmComposerBox
+      text={text}
+      onTextChange={setText}
+      onSubmit={() => { narrate.mutate(undefined); }}
+      onFocusChange={onFocusChange}
+      primary={!deferPrimary && !game.busy && !game.pending_roll}
+      loading={narrate.isPending}
+      error={narrate.error ? <Banner tone="danger">{errorText(narrate.error)}</Banner> : undefined}
+    />
+  );
 }
 
 /** The assigned roller can act. Other seats see a pending request. */
-export function RollPrompt({ game, seatId, request, who, waiting }: { game: GameDetail; seatId: string; request: NonNullable<GameDetail["pending_roll"]>; who: string; waiting?: boolean }) {
-  const { reason, target, formula } = request;
+export function RollPrompt({
+  game,
+  seatId,
+  request,
+  who,
+  waiting,
+  deferPrimary = false,
+  onBeginGrab,
+  onAbortGrab,
+}: {
+  game: GameDetail;
+  seatId: string;
+  request: NonNullable<GameDetail["pending_roll"]>;
+  who: string;
+  waiting?: boolean;
+  deferPrimary?: boolean;
+  onBeginGrab?: (preview: RollGrabPreview) => void;
+  onAbortGrab?: () => void;
+}) {
+  const { reason, target, formula, comparator } = request;
   const key = useClientKey();
-  const roll = useGameAction<undefined>(game.id, "rolls", () => ({seat_id: seatId, client_key: key.current()}), {onDone: key.next});
+  const roll = useGameAction<undefined>(game.id, "rolls", () => ({ seat_id: seatId, client_key: key.current() }), { onDone: key.next });
   const mine = seatId === game.my_seat_id;
-  const condition = isNumber(target) ? request.comparator === ">=" ? `${String(target)} 或以上` : request.comparator === "<=" ? `${String(target)} 或以下` : request.comparator === ">" ? `大于 ${String(target)}` : `小于 ${String(target)}` : "";
-  const need = condition ? `掷出 ${condition}即成功` : "";
-  const label = waiting ? `等${who}掷骰` : mine ? "轮到你掷骰" : `${who}的检定`;
 
-  return <section className={`fs-roll-prompt${waiting ? " fs-roll-prompt--waiting" : mine ? " is-mine" : " fs-roll-prompt--gm"}`} aria-label={label}>
-    <div className="fs-roll-prompt__die"><Icon name="d10" size={38} /></div>
-    <div>
-      <p className="fs-roll-prompt__eyebrow">{waiting ? `等${who}` : mine ? "轮到你" : "可以由你代掷"}</p>
-      <h3 className="fs-roll-prompt__title">GM 请{who}掷骰{reason ? `：${reason}` : ""}</h3>
-      <p className="fs-roll-prompt__math">{formula}{need ? ` · ${need}` : ""}</p>
-    </div>
-    {waiting ? <span className="fs-thinking">等{who}掷骰<span className="fs-thinking__dots" aria-hidden="true"><i /><i /><i /></span></span>
-      : <div className="fs-roll-prompt__act"><Button variant={mine || game.me?.role === "gm" ? "primary" : undefined} size="lg" loading={roll.isPending} onClick={() => { roll.mutate(undefined); }}><Icon name="d10" size={16} />掷 {formula}</Button>{roll.error ? <Banner tone="danger">{errorText(roll.error)}</Banner> : null}</div>}
-  </section>;
+  useEffect(() => {
+    if (roll.error) onAbortGrab?.();
+  }, [onAbortGrab, roll.error]);
+
+  const handleGrabRoll = onBeginGrab && !waiting
+    ? ({ startX, startY }: { readonly startX: number; readonly startY: number }) => {
+        onBeginGrab({
+          id: `grab-${key.current()}`,
+          formula,
+          actor: mine ? game.me?.name : who,
+          reason,
+          target,
+          comparator,
+          startX,
+          startY,
+          onCommit: () => { roll.mutate(undefined); },
+        });
+      }
+    : undefined;
+
+  return (
+    <RollPromptCard
+      who={who}
+      formula={formula}
+      reason={reason}
+      target={target}
+      comparator={comparator}
+      mode={waiting ? "waiting" : mine ? "mine" : "gm"}
+      primary={!deferPrimary && (mine || game.me?.role === "gm")}
+      loading={roll.isPending}
+      error={roll.error ? <Banner tone="danger">{errorText(roll.error)}</Banner> : undefined}
+      onRoll={() => { roll.mutate(undefined); }}
+      onGrabRoll={handleGrabRoll}
+    />
+  );
 }

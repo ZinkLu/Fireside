@@ -1,6 +1,6 @@
 // glossary-exception: Global settings use model terminology.
 import type { MediaAsset, Preferences } from "@fireside/api-client";
-import { Avatar, Button, Field, FilePicker, List, MotionReveal, Segmented, Select, Table, TextInput } from "@fireside/ui";
+import { Avatar, Button, Field, FilePicker, List, MotionReveal, Segmented, Select, Table, TABLE_READ_SIZE_OPTIONS, TextInput } from "@fireside/ui";
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { useMediaAsset } from "../../entities/media";
@@ -11,7 +11,7 @@ import { mediaImageUrl } from "../../shared/api/mediaImage";
 import { qk } from "../../shared/api/qk";
 import { useAction } from "../../shared/api/useAction";
 import { APP_MODULES, GLOBAL_SETTINGS_SECTIONS, sectionItems, type GlobalSettingsKey } from "../../shared/modules";
-import { useReadingPrefs, type ReadingFontSize, type StoryFontStyle } from "../../shared/readingPrefs";
+import { useReadingPrefs, type ReadingFontSize } from "../../shared/readingPrefs";
 import { QueryState } from "../../shared/ui/QueryState";
 import { SaveStatus } from "../../shared/ui/SaveStatus";
 import { SectionNav } from "../../shared/ui/SectionNav";
@@ -106,27 +106,12 @@ function PreferencesForm({ prefs }: { prefs: Preferences }) {
 
       <h3>阅读与排版</h3>
       <div className="form-grid pref-reading-grid">
-        <Field group label="叙事字体风格" hint="作用于故事流、文档正文与对局笔记。">
-          <Segmented<StoryFontStyle>
-            aria-label="叙事字体风格"
-            value={reading.storyFont}
-            onChange={(storyFont) => { updateReading({ storyFont }); }}
-            options={[
-              { value: "serif", label: "文学衬线" },
-              { value: "sans", label: "现代无衬线" },
-            ]}
-          />
-        </Field>
         <Field group label="阅读字号" hint="调整长段落叙事与台词的舒适字号。">
           <Segmented<ReadingFontSize>
             aria-label="阅读字号"
             value={reading.readSize}
             onChange={(readSize) => { updateReading({ readSize }); }}
-            options={[
-              { value: "sm", label: "紧凑" },
-              { value: "md", label: "标准" },
-              { value: "lg", label: "宽松" },
-            ]}
+            options={TABLE_READ_SIZE_OPTIONS}
           />
         </Field>
       </div>

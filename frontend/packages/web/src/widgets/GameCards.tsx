@@ -73,13 +73,11 @@ function GamePreview({ summary }: { summary: GameSummary }) {
     <ThemeScope theme={theme}>
       <LobbyHero
         compact
-        live={summary.status === "active"}
-        status={summary.status === "ended" ? "已结束" : "进行中"}
+        status={summary.status === "ended" ? "已结束" : undefined}
         meta={formatWhen(summary.updated_at)}
         title={summary.title}
         coverTitle={summary.title}
         subtitle={game?.scene_title}
-        excerptSpeaker="本局进度"
         excerpt={`${String(summary.events)} 条记录 · ${summary.gm_kind === "ai" ? "AI 主持" : "真人主持"}`}
         aside={
           <HeroBlock title="在场人物" meta={game ? cast.length : undefined}>
@@ -129,7 +127,7 @@ export function RecentGamesMenu({ firstPage, updatedAt, currentId, onDelete }: {
           key={game.id}
           status={game.status}
           title={game.title}
-          meta={`${game.status === "ended" ? "回看" : "继续"} · ${formatWhen(game.updated_at)}`}
+          meta={formatWhen(game.updated_at)}
           renderMenuLink={body => (
             <HoverCard content={() => <GamePreview summary={game} />}>
               {trigger => <Link {...trigger} to={`/play/${encodeURIComponent(game.id)}`}>{body}</Link>}
@@ -168,7 +166,7 @@ export function AdventureCard({ module, index = 0 }: { module: ApiModuleCard; in
     <MotionReveal variant="rise" delayIndex={index}>
       <ThemeScope theme={theme} className="module-card-scope">
         <ModuleCard
-          kicker={version ? `第 ${String(version.number)} 版 · ${formatWhen(version.created_at)}` : "尚未发布版本"}
+          kicker={version ? undefined : "尚未发布"}
           badge={!version && module.missing.length > 0 ? <Tag tone="warning">还缺：{module.missing.join("、")}</Tag> : null}
           title={module.title}
           coverTitle={module.title}

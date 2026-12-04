@@ -75,10 +75,10 @@ test("Reduced motion keeps hearth and GM waiting static and skips the launch cur
   });
   await page.goto(url);
 
-  const waiting = page.getByRole("status").filter({ hasText: "GM 正在铺陈…" });
+  const waiting = page.getByRole("status").filter({ hasText: "GM 正在铺陈" });
   await expect(waiting).toBeVisible();
-  await expect(waiting.locator(".gap-t-thinking__quill")).toHaveCSS("animation-name", "none");
-  await expect(waiting.locator(".gap-t-thinking__line")).toHaveCSS("animation-name", "none");
+  await expect(waiting.locator(".fs-thinking__quill")).toHaveCSS("animation-name", "none");
+  await expect(waiting.locator(".fs-thinking__rule")).toHaveCSS("animation-name", "none");
   await expect(waiting.locator(".fs-thinking__dots i").first()).toHaveCSS("animation-name", "none");
 
   await expect(page.locator(".fs-scene__meta")).toHaveText("雪夜 · 三更");
@@ -95,7 +95,7 @@ test("Normal motion expands one themed fire ring before entering the table", asy
   await page.waitForURL(/\/play\/gam_/);
   await expect(page.locator(".fs-launch-curtain")).toHaveCount(0);
 
-  await page.locator(".fs-topbar__theme-btn").click();
-  await page.locator(".fs-theme-popover").getByRole("button", { name: "赤红夜城", exact: true }).click();
+  await page.getByRole("button", { name: "牌桌选项" }).click();
+  await page.getByRole("region", { name: "切换全局主题色" }).getByRole("button", { name: "赤红夜城", exact: true }).click();
   await expect(page.locator(".table-layout")).toHaveAttribute("data-module-theme", "cyberpunk-red");
 });

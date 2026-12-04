@@ -57,6 +57,9 @@ importers:
 
   packages/design:
     dependencies:
+      '@fireside/domain':
+        specifier: workspace:*
+        version: link:../domain
       '@fireside/editor':
         specifier: workspace:*
         version: link:../editor
@@ -174,24 +177,12 @@ importers:
       '@fontsource-variable/rubik':
         specifier: ^5.3.0
         version: 5.3.0
-      '@fontsource-variable/source-serif-4':
-        specifier: 5.3.1
-        version: 5.3.1
       '@fontsource/maple-mono':
         specifier: ^5.3.0
         version: 5.3.0
-      '@fontsource/noto-sans-sc':
-        specifier: ^5.2.8
-        version: 5.3.1
-      '@fontsource/noto-serif-sc':
-        specifier: ~5.2.9
-        version: 5.2.9
       '@mingcute/icons':
         specifier: ^3.1.0
         version: 3.1.0
-      lxgw-wenkai-screen-webfont:
-        specifier: 1.7.0
-        version: 1.7.0
       three:
         specifier: ^0.187.0
         version: 0.187.0
@@ -571,17 +562,8 @@ packages:
   '@fontsource-variable/rubik@5.3.0':
     resolution: {integrity: sha512-yQUf8qle24MJYA+EuauyF+cqjjN6I715nGjitt3sGmwZA0XfA4fWJcLq1C/diREZl4Qzn1E80nLMc0ipC/a4Lg==}
 
-  '@fontsource-variable/source-serif-4@5.3.1':
-    resolution: {integrity: sha512-4Rtay22SC4lMvw11r/+9kxANB6P3M0X8s1NudBC2v0J1KU2y3DcMoNcT3lBoZ/CqLirzf+StlO6UlJilyrvaUg==}
-
   '@fontsource/maple-mono@5.3.0':
     resolution: {integrity: sha512-8N3FVDWphO/971tZIig9D558j9jf09fWYIXFjgv7DKJEvDjtgfATx1ScWHdTCsf+tufFS5M1bAa4AumVBKPhSQ==}
-
-  '@fontsource/noto-sans-sc@5.3.1':
-    resolution: {integrity: sha512-YxZ/VWAWo9FWzH08Q6fGTzIW6vYNP2TMhUFCnfhlimbhdXnWrxJLrzX3KWt2FKnV0s8XiM5vjpGHQiyFRlTj0w==}
-
-  '@fontsource/noto-serif-sc@5.2.9':
-    resolution: {integrity: sha512-+wosdNmyrtRjnqJ/4A6i99jApm6ye34n8Nh7jUO3P/+6Hd1ZBY1gB9yGaI5jVxb56RS1lM2kTc0DzX1ifRO2MA==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -1598,9 +1580,6 @@ packages:
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
 
-  lxgw-wenkai-screen-webfont@1.7.0:
-    resolution: {integrity: sha512-xvfF4V26Mb335xKg3uxljz+V2nq4F5ek0ku9pmyKgT0Dzo/d2rHi7WpnqgvM9mlXAcAKOrxrcDmUZiIs/ZQ9bQ==}
-
   marked@17.0.6:
     resolution: {integrity: sha512-gB0gkNafnonOw0obSTEGZTT86IuhILt2Wfx0mWH/1Au83kybTayroZ/V6nS25mN7u8ASy+5fMhgB3XPNrOZdmA==}
     engines: {node: '>= 20'}
@@ -2282,13 +2261,7 @@ snapshots:
 
   '@fontsource-variable/rubik@5.3.0': {}
 
-  '@fontsource-variable/source-serif-4@5.3.1': {}
-
   '@fontsource/maple-mono@5.3.0': {}
-
-  '@fontsource/noto-sans-sc@5.3.1': {}
-
-  '@fontsource/noto-serif-sc@5.2.9': {}
 
   '@humanfs/core@0.19.2':
     dependencies:
@@ -3242,8 +3215,6 @@ snapshots:
   lru-cache@5.1.1:
     dependencies:
       yallist: 3.1.1
-
-  lxgw-wenkai-screen-webfont@1.7.0: {}
 
   marked@17.0.6: {}
 
