@@ -1,34 +1,34 @@
 import type { GameDetail, ImageView, SeatPublic } from "@fireside/api-client";
 import { seatInitial, seatRoleLabels } from "@fireside/domain";
 import { Avatar, Tag } from "@fireside/ui";
-import { faceImageUrl } from "../../shared/api/mediaImage";
-import { useMediaUrl } from "../../shared/api/useMediaUrl";
+import { faceImageUrl, tableImageOf } from "../../shared/api/mediaImage";
 import { seatColorOf } from "./seatColor";
 
-interface AvatarSeat { name: string; avatar_ref?: string | null; role: SeatPublic["role"] }
+interface AvatarSeat { name: string; entity_id?: string | null; role: SeatPublic["role"] }
 
 /**
- * Render the shared @fireside/ui Avatar with the character portrait.
- *
- * Payloads that carry an ImageView show its face rendition. Story Table seats still name the portrait asset, so they
- * load its thumb rendition through the authenticated content route until the table payloads carry images (#91).
+ * Render the shared @fireside/ui Avatar with the character portrait's face rendition via native <img>.
+ * Falls back cleanly to an initial-letter avatar when the document has no projected image.
  */
-export function SeatAvatar({ seat, image, color, size = "md", circle, turn, up, away }: {
+export function SeatAvatar({ seat, image, images, color, size = "md", circle, turn, up, away, loading, className }: {
   seat: AvatarSeat;
   image?: ImageView | null;
+  images?: Readonly<Record<string, ImageView>>;
   color?: string;
   size?: "xs" | "sm" | "md" | "lg" | "xl";
   circle?: boolean;
   turn?: boolean;
   up?: boolean;
   away?: boolean;
+  loading?: "eager" | "lazy";
+  className?: string;
 }) {
-  const { url } = useMediaUrl(!image && seat.avatar_ref ? `/media/${seat.avatar_ref}/content` : null, true, { variant: "thumb" });
+  const resolved = image ?? tableImageOf(images, seat.entity_id);
 
   return (
     <Avatar
       name={seat.name}
-      src={image ? faceImageUrl(image) : url}
+      src={resolved ? faceImageUrl(resolved) : null}
       initial={seatInitial(seat.name)}
       size={size}
       circle={circle}
@@ -37,6 +37,8 @@ export function SeatAvatar({ seat, image, color, size = "md", circle, turn, up, 
       turn={turn}
       up={up}
       away={away}
+      loading={loading}
+      className={className}
     />
   );
 }
@@ -66,7 +68,7 @@ export function CastList({ game, thinking }: { game: GameDetail; thinking: strin
 
         return (
           <li key={seat.id} className={`fs-cast__row${turn && mine ? " is-turn" : ""}${away ? " is-away" : ""}`}>
-            <SeatAvatar seat={seat} color={seatColorOf(game.seats, seat.id)} turn={turn && mine} up={turn && !mine} away={away} />
+            <SeatAvatar seat={seat} images={game.images} color={seatColorOf(game.seats, seat.id)} turn={turn && mine} up={turn && !mine} away={away} />
             <div style={{ minWidth: 0 }}>
               <div className="fs-cast__name">
                 <span>{seat.name}</span>

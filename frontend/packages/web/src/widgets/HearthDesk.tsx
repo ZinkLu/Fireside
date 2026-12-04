@@ -54,6 +54,7 @@ export function CurrentGame({ summary, module, menu }: { summary: GameSummary; m
               avatar={
                 <SeatAvatar
                   seat={seat}
+                  images={game?.images}
                   color={seatColorOf(game?.seats ?? [], seat.id)}
                   size="md"
                   circle

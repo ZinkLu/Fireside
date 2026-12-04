@@ -109,7 +109,7 @@ function SeatRow({ game, seat }: { game: GameDetail; seat: SeatPublic }) {
       className="table-seat"
       seatColor={color}
       highlight={mine}
-      avatar={<SeatAvatar seat={seat} color={color} />}
+      avatar={<SeatAvatar seat={seat} images={game.images} color={color} />}
       name={seat.name}
       badge={mine ? <Tag tone="you">你</Tag> : null}
       subtitle={`${seatRoleLabels[seat.role]} · ${occupantText(seat)}`}

@@ -12,7 +12,9 @@ import { CastList } from "./CastList";
 import { GmWaiting } from "./GmWaiting";
 import { asideIcon, asideLabel, isPanelKey, PANEL_LABELS, type AsideKey, type PanelKey } from "./panels";
 import { PanelBody } from "./panelBody";
-import { DraftLine, EventLine,  } from "./StoryFeed";
+import { MobileSceneBanner, SceneBackdrop, StandingPortrait } from "./SceneArt";
+import { DraftLine, EventLine } from "./StoryFeed";
+import { activeSpeakerAt, sceneImageAt } from "./tableVisuals";
 
 
 
@@ -81,9 +83,9 @@ function FeedLines({ ctx, events }: { ctx: TableCtx; events: GameEvent[] }) {
     {events.map((event, index) => {
       const fresh = event.seq > opened && event.author_seat_id !== game.my_seat_id;
 
-      return <EventLine key={event.id} event={event} liveCheck={event.kind === "roll" && event.seq > opened && event.seq === events.at(-1)?.seq} previous={events[index - 1]} seats={game.seats} mine={game.my_seat_id} from={fresh ? shown[event.author_seat_id ?? ""] ?? 0 : undefined} />;
+      return <EventLine key={event.id} event={event} liveCheck={event.kind === "roll" && event.seq > opened && event.seq === events.at(-1)?.seq} previous={events[index - 1]} seats={game.seats} images={game.images} mine={game.my_seat_id} from={fresh ? shown[event.author_seat_id ?? ""] ?? 0 : undefined} />;
     })}
-    {drafts.map((draft) => <DraftLine key={`${draft.seat_id}:${draft.field}`} draft={draft} seats={game.seats} onProgress={(next) => { setShown((previous) => previous[draft.seat_id] === next ? previous : { ...previous, [draft.seat_id]: next }); }} />)}
+    {drafts.map((draft) => <DraftLine key={`${draft.seat_id}:${draft.field}`} draft={draft} seats={game.seats} images={game.images} onProgress={(next) => { setShown((previous) => previous[draft.seat_id] === next ? previous : { ...previous, [draft.seat_id]: next }); }} />)}
     {thinking && !drafts.some((draft) => draft.seat_id === thinking) ? <GmWaiting name={seatNameOf(game.seats, thinking)} gm={game.seats.find((seat) => seat.id === thinking)?.role === "gm"} /> : null}
   </>;
 }
@@ -246,10 +248,15 @@ function SheetDrawer({ ctx }: { ctx: TableCtx }) {
 function ColumnsLayout({ ctx }: { ctx: TableCtx }) {
   const scroller = useRef<HTMLDivElement>(null);
   const follow = useTableFollow(ctx, scroller);
+  const storyEvents = ctx.events.data ?? [];
+  const sceneImage = sceneImageAt(ctx.game, storyEvents);
+  const activeSpeaker = activeSpeakerAt(ctx.game, storyEvents, ctx.drafts);
 
   return <div className="fs-table fs-table--columns">
     <SceneSide ctx={ctx} />
     <section className="fs-col fs-col--main" aria-label="故事">
+      <SceneBackdrop image={sceneImage} />
+      <StandingPortrait speaker={activeSpeaker} />
       <TopBar ctx={ctx} />
       <div ref={scroller} className="fs-read" role="region" aria-label="这一局的记录" tabIndex={-1}><div className="fs-read__col table-feed" aria-live="polite"><Feed ctx={ctx} /></div></div>
       <div className="fs-dock"><DockFollow ctx={ctx} follow={follow} /><div className="fs-dock__col">{ctx.rollPrompt}{ctx.turnStatus}{ctx.composer}</div></div>
@@ -268,6 +275,7 @@ export function PhoneLayout({ ctx }: { ctx: TableCtx }) {
   const scroller = useRef<HTMLDivElement>(null);
   const follow = useTableFollow(ctx, scroller);
   const { game, sheet } = ctx;
+  const sceneImage = sceneImageAt(game, ctx.events.data ?? []);
 
   return <div className="fs-phone">
     <header className="fs-phone__top">
@@ -275,6 +283,7 @@ export function PhoneLayout({ ctx }: { ctx: TableCtx }) {
       <div className="fs-phone__title"><h1>{preventOrphanMiddleDot(game.scene_title)}</h1><small>{preventOrphanMiddleDot(`${game.title} · ${statusText(game)}`)}</small></div>
       <Button variant="ghost" icon size="lg" aria-label="场景与在场人物" title="场景与在场人物" onClick={() => { ctx.openSheet("scene"); }}><Icon name="users" size={20} /></Button>
     </header>
+    <MobileSceneBanner image={sceneImage} />
     <ConnectionBadge ctx={ctx} />
     <div ref={scroller} className="fs-phone__feed" role="region" aria-label="这一局的记录" tabIndex={-1}><div className="fs-phone__col table-feed" aria-live="polite"><Feed ctx={ctx} /></div></div>
     <div className="fs-phone__dock"><DockFollow ctx={ctx} follow={follow} />{ctx.rollPrompt}{ctx.turnStatus}{ctx.composer}</div>

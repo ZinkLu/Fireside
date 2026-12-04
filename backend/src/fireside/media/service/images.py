@@ -59,21 +59,6 @@ class MediaImageService(BaseService):
                 raise NotFound("media", None, "Image variant not found")
         return spec
 
-    async def resolve_asset(self, asset_id: MediaAssetId, variant: str) -> tuple[str, VariantSpec]:
-        """Resolve a whole-image rendition of one asset, named by id, to its digest and specification.
-
-        Only the authenticated content route uses this, for Story Table seat portraits, until #91.
-        """
-        asset = await self.media_assets.get(asset_id)
-        if asset is None:
-            raise NotFound("media", asset_id, "Media asset not found")
-        spec = parse_variant(variant)
-        if spec.box is not None:
-            raise ValidationError("Face renditions are addressed by digest", {"variant": variant[:40]})
-        if asset.kind != "image":
-            raise ValidationError("Audio assets have no variants", {"variant": variant, "kind": asset.kind})
-        return asset.blob_ref, spec
-
     async def render(self, key: str, spec: VariantSpec) -> bytes:
         """Return the rendition bytes, encoding them at most once per process."""
         ref = BlobRef(key)

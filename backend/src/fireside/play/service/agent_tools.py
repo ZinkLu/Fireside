@@ -82,6 +82,31 @@ class TurnTools:
             raise ValidationError(f"Choose an unambiguous seat name or ID: {name!r}.")
         return matches[0]
 
+    def resolve_doc(self, ref: str) -> Entity:
+        query = ref.strip().strip("/")
+        if not query:
+            raise ValidationError("Supply a document path or name.")
+        if query in self.docs:
+            return self.docs[query]
+        lower = query.casefold()
+        by_path = [doc for path, doc in self.docs.items() if path.casefold() == lower]
+        if len(by_path) == 1:
+            return by_path[0]
+        by_id = [doc for doc in self.docs.values() if doc.id == query]
+        if len(by_id) == 1:
+            return by_id[0]
+        by_name = [doc for doc in self.docs.values() if doc.name.casefold() == lower]
+        if len(by_name) == 1:
+            return by_name[0]
+        if len(by_name) > 1:
+            raise ValidationError(f"Ambiguous document name {ref!r}; use its full directory path.")
+        by_alias = [doc for doc in self.docs.values() if any(alias.casefold() == lower for alias in doc.aliases)]
+        if len(by_alias) == 1:
+            return by_alias[0]
+        if len(by_alias) > 1:
+            raise ValidationError(f"Ambiguous document alias {ref!r}; use its full directory path.")
+        raise ValidationError(f"Unknown document {ref!r}. Use a path from the module directory.")
+
     async def read_doc(self, deps: TurnDeps, path: str) -> str:
         """Read a frozen module document by its directory path."""
         doc = self.docs.get(path)
@@ -234,14 +259,23 @@ class TurnTools:
             ensure_ascii=False,
         )
 
-    async def give_clue(self, deps: TurnDeps, seats: list[str], title: str, text: str) -> str:
-        """Deliver private knowledge to exact seat names. Each recipient controls its disclosure to others."""
+    async def give_clue(self, deps: TurnDeps, seats: list[str], title: str, text: str, doc: str | None = None) -> str:
+        """Deliver private knowledge to exact seat names. Each recipient controls its disclosure to others.
+        Optional doc attaches a module document path or name to the reveal event.
+        """
         if not seats:
             raise ValidationError("Supply at least one seat.")
         async with self.write():
             ids = [(await self.resolve_seat(s)).id for s in seats]
+            doc_id = self.resolve_doc(doc).id if doc and doc.strip() else None
             await self.tables.reveal(
-                self.game.id, ids[0], title, text, also=ids[1:], client_key=self.key("give_clue", [ids, title, text])
+                self.game.id,
+                ids[0],
+                title,
+                text,
+                also=ids[1:],
+                doc=doc_id,
+                client_key=self.key("give_clue", [ids, title, text, doc_id]),
             )
         return await self._delivery_receipt("private clue", ids)
 
@@ -271,20 +305,37 @@ class TurnTools:
         return "Published."
 
     async def update_scene(
-        self, deps: TurnDeps, title: str | None = None, time: str | None = None, members: list[str] | None = None
+        self,
+        deps: TurnDeps,
+        title: str | None = None,
+        time: str | None = None,
+        place: str | None = None,
+        members: list[str] | None = None,
     ) -> str:
         """Update the shared scene. Its public title must describe only what the characters on scene can perceive.
+        Optional place names a module document path or name for the current location; pass an empty string to clear it.
         Optional members replace the seated characters on scene. Supply an established time.
         """
         async with self.write():
             ids = [(await self.resolve_seat(s)).id for s in members] if members is not None else None
-            game = await self.tables.set_scene(
-                self.game.id,
-                title=title,
-                time=time,
-                members=ids,
-                client_key=self.key("update_scene", [title, time, ids]),
-            )
+            if place is None:
+                game = await self.tables.set_scene(
+                    self.game.id,
+                    title=title,
+                    time=time,
+                    members=ids,
+                    client_key=self.key("update_scene", [title, time, None, ids]),
+                )
+            else:
+                place_id = self.resolve_doc(place).id if place.strip() else None
+                game = await self.tables.set_scene(
+                    self.game.id,
+                    title=title,
+                    time=time,
+                    place=place_id,
+                    members=ids,
+                    client_key=self.key("update_scene", [title, time, place_id, ids]),
+                )
             self.visibility = await self.tables.scene_visibility(game)
         return "Scene updated."
 

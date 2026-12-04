@@ -19,6 +19,7 @@ from fireside.models.ids import (
     RuleSnapshotId,
     SeatId,
 )
+from fireside.models.media import ImageView
 
 SeatRole = Literal["gm", "player", "npc"]
 OccupantKind = Literal["ai", "human"]
@@ -55,7 +56,6 @@ class Seat(FrozenModel):
     name: str
     aliases: tuple[str, ...] = ()
     entity_id: EntityId | None = None
-    avatar_ref: str | None = None
     summary: str = ""
     body_markdown: str = ""
     note: str = ""
@@ -83,6 +83,8 @@ class PendingRoll(FrozenModel):
 class Scene(FrozenModel):
     title: str = ""
     time: str = ""
+    #: Empty place is omitted from `model_dump()` so existing rows stay byte-identical.
+    place: EntityId | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class Game(FrozenModel):
@@ -131,6 +133,7 @@ class EventDetail(FrozenModel):
     mechanics: dict[str, JsonValue] = Field(default_factory=dict)
     voice: str = ""
     shared: tuple[SeatId, ...] = ()
+    doc: EntityId | None = None
 
 
 class EventVisibility(FrozenModel):
@@ -223,7 +226,7 @@ class SeatPublic(FrozenModel):
     id: SeatId
     role: SeatRole
     name: str
-    avatar_ref: str | None
+    entity_id: EntityId | None
     occupant_kind: OccupantKind
     occupant_name: str
     waiting_for_player: bool
@@ -270,6 +273,8 @@ class GameView(FrozenModel):
     pace: GamePace
     scene_title: str
     scene_time: str
+    scene_place: EntityId | None
+    images: dict[EntityId, ImageView]
     pending_roll: PendingRoll | None
     pending_speakers: tuple[SeatId, ...]
     seats: tuple[SeatPublic, ...]

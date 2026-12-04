@@ -896,7 +896,7 @@ export interface paths {
         };
         /**
          * Media Content
-         * @description Download the stored original with credentials, or a fixed rendition of a Story Table portrait.
+         * @description Download the stored original with owner credentials.
          */
         get: operations["media_content"];
         put?: never;
@@ -2200,6 +2200,11 @@ export interface components {
             body_markdown: string;
             /** Doc Type */
             doc_type: string;
+            /**
+             * Has Image
+             * @default false
+             */
+            has_image: boolean;
             /** Id */
             id: string;
             /** Name */
@@ -2490,6 +2495,8 @@ export interface components {
         ErrorCode: "E_VALIDATION" | "E_NOT_FOUND" | "E_VISIBILITY_DENIED" | "E_AUTH_REQUIRED" | "E_IMMUTABLE" | "E_AUTHORING_CONFLICT" | "E_GAME_NOT_ACTIVE" | "E_NOT_YOUR_TURN" | "E_SEAT_IN_USE" | "E_MODULE_IN_USE" | "E_PROVIDER_UNAVAILABLE" | "E_PROVIDER_REJECTED" | "E_MODEL_OUTPUT_INVALID" | "E_BUDGET_EXCEEDED" | "E_INTERRUPTED" | "E_CANCELLED" | "E_STORAGE_LOCKED" | "E_PAYLOAD_TOO_LARGE" | "E_MEDIA_UNSUPPORTED" | "E_MEDIA_IN_USE" | "E_MEDIA_POLICY" | "E_MEDIA_CONTENT_MISSING" | "E_INTERNAL";
         /** EventDetail */
         EventDetail: {
+            /** Doc */
+            doc?: string | null;
             /** Knowledge Title */
             knowledge_title?: string | null;
             /** Mechanics */
@@ -2581,6 +2588,10 @@ export interface components {
             has_pending_work: boolean;
             /** Id */
             id: string;
+            /** Images */
+            images: {
+                [key: string]: components["schemas"]["ImageView"];
+            };
             /** Last Seq */
             last_seq: number;
             me: components["schemas"]["SeatDetail"] | null;
@@ -2600,6 +2611,8 @@ export interface components {
             pending_speakers: string[];
             /** Rules Name */
             rules_name: string;
+            /** Scene Place */
+            scene_place: string | null;
             /** Scene Time */
             scene_time: string;
             /** Scene Title */
@@ -3982,11 +3995,6 @@ export interface components {
              */
             rule_snapshot_ids: string[];
             /**
-             * Seat Ids
-             * @default []
-             */
-            seat_ids: string[];
-            /**
              * World Snapshot Ids
              * @default []
              */
@@ -4052,6 +4060,8 @@ export interface components {
             also?: string[];
             /** Client Key */
             client_key?: string | null;
+            /** Doc */
+            doc?: string | null;
             /** Seat Id */
             seat_id: string;
             /** Text */
@@ -4221,6 +4231,8 @@ export interface components {
              * @description Every character seat on scene after the change.
              */
             members?: string[] | null;
+            /** Place */
+            place?: string | null;
             /** Time */
             time?: string | null;
             /** Title */
@@ -4288,8 +4300,8 @@ export interface components {
          * @description Identity and controller of a visible seat.
          */
         SeatPublic: {
-            /** Avatar Ref */
-            avatar_ref: string | null;
+            /** Entity Id */
+            entity_id: string | null;
             /** Id */
             id: string;
             /** Model Id */
@@ -6501,10 +6513,7 @@ export interface operations {
     };
     media_content: {
         parameters: {
-            query?: {
-                /** @description A fixed WebP rendition for Story Table portraits; omit it for the original */
-                variant?: ("thumb" | "medium") | null;
-            };
+            query?: never;
             header?: never;
             path: {
                 asset_id: string;

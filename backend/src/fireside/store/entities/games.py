@@ -138,7 +138,6 @@ class SeatEntity(Base):
     created_at: Mapped[datetime]
     updated_at: Mapped[datetime]
     entity_id: Mapped[EntityId | None] = mapped_column(Text, default=None)
-    avatar_ref: Mapped[str | None] = mapped_column(default=None)
     occupant_principal_id: Mapped[PrincipalId | None] = mapped_column(Text, default=None)
 
     def to_domain(self) -> Seat:
@@ -149,7 +148,6 @@ class SeatEntity(Base):
             name=self.name,
             aliases=tuple(self.aliases),
             entity_id=self.entity_id,
-            avatar_ref=self.avatar_ref,
             summary=self.summary,
             body_markdown=self.body_markdown,
             note=self.note,
@@ -182,7 +180,6 @@ class SeatEntity(Base):
             created_at=value.created_at,
             updated_at=value.updated_at,
             entity_id=value.entity_id,
-            avatar_ref=value.avatar_ref,
             occupant_principal_id=value.occupant.principal_id,
         )
 

@@ -22,6 +22,8 @@ export interface AvatarProps {
   away?: boolean;
   /** Show a subtle online presence dot. */
   online?: boolean;
+  /** Native image loading hint. */
+  loading?: "eager" | "lazy";
   className?: string;
 }
 
@@ -38,6 +40,7 @@ export function Avatar({
   up = false,
   away = false,
   online = false,
+  loading,
   className,
 }: AvatarProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
@@ -67,6 +70,8 @@ export function Avatar({
         <img
           src={src}
           alt=""
+          loading={loading}
+          decoding="async"
           onError={() => { setFailedSrc(src); }}
         />
       ) : (

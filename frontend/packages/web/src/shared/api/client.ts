@@ -1,7 +1,6 @@
 import { createClient, type FiresideClient } from "@fireside/api-client";
 import { isJsonObject, type JsonValue } from "@fireside/domain";
 import { createContext, useContext, useSyncExternalStore } from "react";
-import { mediaCache } from "./mediaCache";
 
 // SAFETY: Vite inlines every VITE_-prefixed env value as a string at build time; undefined covers the unset variable.
 export const apiBase = (import.meta.env.VITE_API_BASE as string | undefined) ?? "/api/v1";
@@ -52,7 +51,6 @@ export function useGuestSession() {
 }
 
 export function saveGuestSession(next: GuestSession) {
-  mediaCache.clear();
   sessionStorage.setItem(GUEST_KEY, JSON.stringify(next));
   guestSession = next;
   guestListeners.forEach((listener) => { listener(); });

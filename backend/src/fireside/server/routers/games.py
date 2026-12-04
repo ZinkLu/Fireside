@@ -534,6 +534,7 @@ class NpcLineIn(BaseModel):
 class SceneIn(BaseModel):
     title: str | None = None
     time: str | None = None
+    place: EntityId | None = None
     members: list[SeatId] | None = Field(default=None, description="Every character seat on scene after the change.")
     client_key: str | None = Field(default=None, max_length=64)
 
@@ -560,6 +561,7 @@ class RevealIn(BaseModel):
     also: list[SeatId] = Field(default_factory=list, max_length=8, description="Other seats receiving the same clue.")
     title: str = Field(min_length=1, max_length=80)
     text: str = Field(min_length=1, max_length=2000)
+    doc: EntityId | None = None
     client_key: str | None = Field(default=None, max_length=64)
 
 
@@ -590,6 +592,7 @@ class BookEntryOut(BaseModel):
     aliases: tuple[str, ...]
     summary: str
     body_markdown: str
+    has_image: bool = False
 
 
 class ModuleBookOut(BaseModel):
@@ -654,13 +657,23 @@ async def set_scene(
     table.require_gm()
     gm_id = gm_seat(await c.repos.seats.for_game(game_id)).id
     async with table.write(c, game_id):
-        await tables.set_scene(
-            game_id,
-            title=body.title,
-            time=body.time,
-            members=body.members,
-            client_key=user_key(gm_id, body.client_key, "scene"),
-        )
+        if "place" in body.model_fields_set:
+            await tables.set_scene(
+                game_id,
+                title=body.title,
+                time=body.time,
+                place=body.place,
+                members=body.members,
+                client_key=user_key(gm_id, body.client_key, "scene"),
+            )
+        else:
+            await tables.set_scene(
+                game_id,
+                title=body.title,
+                time=body.time,
+                members=body.members,
+                client_key=user_key(gm_id, body.client_key, "scene"),
+            )
     return await _detail(c, games, game_id, table.principal)
 
 
@@ -750,6 +763,7 @@ async def reveal(
             body.title,
             body.text,
             also=body.also,
+            doc=body.doc,
             client_key=user_key(gm_id, body.client_key, "reveal"),
         )
     return entry
@@ -829,6 +843,7 @@ async def module_book(
                 aliases=e.aliases,
                 summary=e.summary,
                 body_markdown=e.body_markdown,
+                has_image=bool(e.avatar_ref),
             )
             for e in content.entities
         ],

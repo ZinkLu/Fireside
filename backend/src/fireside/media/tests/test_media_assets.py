@@ -117,7 +117,6 @@ async def test_purge_in_use_then_gc(tmp_path):
         "entity_avatar_ids": [w.s.entity_ids["Mara"]],
         "entity_meta_ids": [],
         "principal_ids": ["prn_01J00000000000000000000000"],
-        "seat_ids": [],
         "module_version_ids": [],
         "world_snapshot_ids": [],
         "rule_snapshot_ids": [],
@@ -135,7 +134,7 @@ async def test_purge_in_use_then_gc(tmp_path):
     assert rep.orphans == 1 and not w.blobs.exists(a.blob_ref)
 
 
-async def test_purge_blocked_by_seat_and_frozen_version(tmp_path):
+async def test_purge_blocked_by_frozen_version(tmp_path):
     from fireside.play.service.games import GameService
     from fireside.module.service.modules import ModuleService
 
@@ -146,14 +145,12 @@ async def test_purge_blocked_by_seat_and_frozen_version(tmp_path):
     async with w.env.write():
         await w.entities.update_entity(w.s.entity_ids["Mara"], avatar_ref=a.id)
         frozen = await modules.save_version(w.s.module_id)
-        game = await games.open(frozen.id)
-        seats = await w.env.repos.seats.for_game(game.id)
-        sid = next(s.id for s in seats if s.name == "Mara")
+        await games.open(frozen.id)
         await w.entities.update_entity(w.s.entity_ids["Mara"], clear_avatar=True)
     async with w.env.read():
         refs = await w.assets.references(a.id)
-    assert refs.seat_ids == (sid,)
     assert refs.module_version_ids == (frozen.id,)
+    assert "seat_ids" not in refs.to_dict()
     with pytest.raises(DomainError) as blocked:
         async with w.env.write():
             await modules.delete(w.s.module_id)
