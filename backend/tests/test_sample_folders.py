@@ -14,7 +14,7 @@ def test_sample_reads_into_a_playable_module(name):
     schema = resolve_rule_schema(rules.system, extra_doc_types=rules.doc_types)
     folder = parse_module_files(sample.files, schema=schema)
     assert folder.content.title == sample.spec.title
-    assert {m.entity_id for m in folder.content.cast} <= {e.id for e in folder.content.characters}
+    assert {e.id for e, _ in folder.content.seated} <= {e.id for e in folder.content.characters}
     files = module_files(folder.content, rule_folder=folder.rule_folder)
     assert parse_module_files(files, schema=schema) == folder
     for doc in folder.content.entities:
@@ -90,7 +90,7 @@ def test_module_manifest_preserves_empty_folders_and_document_order():
 
 def test_belfry_skill_modifiers_include_only_the_characters_own_training():
     sample = parse_module_files(load_play_sample("sunken-belfry").files).content
-    cast = [sample.entity(member.entity_id).attributes for member in sample.cast]
+    cast = [entity.attributes for entity, _ in sample.seated]
     fighter, rogue, wizard = cast
     assert all(len(doc["skill_modifiers"]) == 18 for doc in cast)
     assert set(fighter["skill_modifiers"]) == set(rogue["skill_modifiers"]) == set(wizard["skill_modifiers"])
@@ -99,3 +99,29 @@ def test_belfry_skill_modifiers_include_only_the_characters_own_training():
     assert rogue["skill_modifiers"]["perception"] == 4 and rogue["skill_modifiers"]["investigation"] == 3
     assert fighter["skill_modifiers"]["stealth"] == 1
     assert wizard["expertise"] == ["arcana"] and wizard["skill_modifiers"]["arcana"] == 7
+
+
+def test_empty_metadata_leaves_sample_hashes_unchanged():
+    """Documents and editions written before typed metadata keep their fingerprints and snapshot bindings."""
+    from fireside.models.world import CharacterMeta, WorldSnapshot
+    from fireside.module.content import content_fingerprint
+    from fireside.world.service.entities import entity_fingerprint
+
+    sample = load_play_sample("sunken-belfry")
+    content = parse_module_files(sample.files).content
+    padded = content.model_copy(
+        update={
+            "entities": tuple(
+                doc.model_copy(update={"meta": CharacterMeta()}) if doc.meta is None else doc
+                for doc in content.entities
+            )
+        }
+    )
+    assert content_fingerprint(padded) == content_fingerprint(content)
+    assert [entity_fingerprint(doc) for doc in padded.entities] == [entity_fingerprint(doc) for doc in content.entities]
+    world = parse_world_folder(sample.spec.world_folder, load_world_folder(sample.spec))
+    documents = tuple(
+        doc.model_copy(update={"meta": CharacterMeta()}) if doc.doc_type == "character" else doc
+        for doc in world.documents
+    )
+    assert WorldSnapshot(edition=world.edition, documents=documents).binding == world.binding

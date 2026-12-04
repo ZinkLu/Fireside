@@ -1,21 +1,15 @@
-"""Modules, their cast, content and versions."""
+"""Modules, their content and versions."""
 
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Self
+
+from pydantic import ModelWrapValidatorHandler, PrivateAttr, model_validator
 
 from fireside.models.base import FrozenModel
 from fireside.models.ids import EntityId, ModuleId, ModuleVersionId, RuleSnapshotId, WorldId
-from fireside.models.world import Entity, TreeNode, World, WorldSource
-
-CastRole = Literal["player", "npc"]
-
-
-class ModuleCast(FrozenModel):
-    entity_id: EntityId
-    role: CastRole = "player"
-    goal: str = ""
+from fireside.models.world import CharacterSeat, Entity, TreeNode, World, WorldSource
 
 
 class Module(FrozenModel):
@@ -24,7 +18,6 @@ class Module(FrozenModel):
     title: str
     seed: str = ""
     rules: str = ""
-    cast: tuple[ModuleCast, ...] = ()
     source_world_id: WorldId | None = None
     sources: tuple[WorldSource, ...] = ()
     revision: int = 1
@@ -39,12 +32,35 @@ class ModuleContent(FrozenModel):
     rule_snapshot_id: RuleSnapshotId | None = None
     source_world_id: WorldId | None = None
     sources: tuple[WorldSource, ...] = ()
-    cast: tuple[ModuleCast, ...] = ()
     world_name: str = ""
     world_description: str = ""
     license_note: str | None = None
     entities: tuple[Entity, ...] = ()
     file_tree: tuple[TreeNode, ...] = ()
+    #: Seat order of a frozen version that stored a cast; it is not serialized, so content hashes stay unchanged.
+    _cast_order: tuple[EntityId, ...] = PrivateAttr(default=())
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _lift_retired_cast(cls, data: Any, handler: ModelWrapValidatorHandler[Self]) -> Self:  # noqa: ANN401
+        """Read frozen versions that stored the cast beside their documents, keeping the cast's seat order."""
+        if not isinstance(data, dict) or "cast" not in data:
+            return handler(data)
+        values = {key: value for key, value in data.items() if key != "cast"}
+        roles = {
+            member["entity_id"]: member.get("role") if member.get("role") in ("player", "npc") else "player"
+            for member in data["cast"] or ()
+            if isinstance(member, dict) and "entity_id" in member
+        }
+        values["entities"] = tuple(
+            {**entity, "meta": {"seat": roles[entity["id"]]}}
+            if isinstance(entity, dict) and entity.get("doc_type") == "character" and entity.get("id") in roles
+            else entity
+            for entity in values.get("entities", ())
+        )
+        content = handler(values)
+        content._cast_order = tuple(EntityId(entity_id) for entity_id in roles)
+        return content
 
     def entity(self, entity_id: EntityId) -> Entity | None:
         return next((entry for entry in self.entities if entry.id == entity_id), None)
@@ -52,6 +68,24 @@ class ModuleContent(FrozenModel):
     @property
     def characters(self) -> tuple[Entity, ...]:
         return tuple(entry for entry in self.entities if entry.doc_type == "character")
+
+    @property
+    def seated(self) -> tuple[tuple[Entity, CharacterSeat], ...]:
+        """Seated characters with their roles.
+
+        A frozen version that stored a cast keeps the cast's order; other content follows the file tree. A character
+        missing from the tree still keeps its seat after the ordered ones, as Markdown export keeps such documents.
+        """
+        by_id = {entry.id: entry for entry in self.entities}
+        tree = [EntityId(node.id) for node in self.file_tree if node.kind == "file"]
+        order = dict.fromkeys((*self._cast_order, *tree, *by_id))
+        seated: list[tuple[Entity, CharacterSeat]] = []
+        for entity_id in order:
+            entry = by_id.get(entity_id)
+            seat = entry.seat if entry is not None and entry.doc_type == "character" else None
+            if entry is not None and seat is not None:
+                seated.append((entry, seat))
+        return tuple(seated)
 
 
 class ModuleVersion(FrozenModel):

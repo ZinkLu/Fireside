@@ -50,6 +50,7 @@ class RuleDocument(Entity):
             attributes=entity.attributes,
             aliases=entity.aliases,
             body_markdown=entity.body_markdown,
+            meta=entity.meta,
             path=path,
         )
 

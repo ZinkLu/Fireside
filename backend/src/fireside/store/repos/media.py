@@ -120,7 +120,10 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
         for asset_id in assets.scalars():
             refs = await self.references(asset_id)
             external = refs.model_copy(
-                update={"entity_avatar_ids": tuple(key for key in refs.entity_avatar_ids if key not in local)}
+                update={
+                    "entity_avatar_ids": tuple(key for key in refs.entity_avatar_ids if key not in local),
+                    "entity_meta_ids": tuple(key for key in refs.entity_meta_ids if key not in local),
+                }
             )
             if not external.empty:
                 raise DomainError(
@@ -133,29 +136,44 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
         ents = await self._execute(
             select(EntityEntity.id).where(EntityEntity.avatar_ref == asset_id).order_by(EntityEntity.id)
         )
+        meta_ents = await self._execute(
+            text("""SELECT DISTINCT d.id FROM documents d, json_tree(d.meta_json) t
+                    WHERE t.type = 'text' AND t.value = :asset_id ORDER BY d.id"""),
+            {"asset_id": asset_id},
+        )
         prns = await self._execute(
             select(PrincipalEntity.id).where(PrincipalEntity.avatar_ref == asset_id).order_by(PrincipalEntity.id)
         )
         seats = await self._execute(
             select(SeatEntity.id).where(SeatEntity.avatar_ref == asset_id).order_by(SeatEntity.id)
         )
-        # Frozen versions retain avatar references in content_json.entities[].avatar_ref.
+        # Frozen versions retain avatar references in content_json.entities[].avatar_ref, and any asset named
+        # by a document's typed metadata.
         versions = await self._execute(
             select(literal_column("mv.id"))
             .select_from(text("module_versions AS mv, json_each(mv.content_json, '$.entities') AS ent"))
-            .where(text("json_extract(ent.value, '$.avatar_ref') = :asset_id"))
+            .where(
+                text(
+                    "json_extract(ent.value, '$.avatar_ref') = :asset_id OR EXISTS ("
+                    "SELECT 1 FROM json_tree(ent.value, '$.meta') t WHERE t.type = 'text' AND t.value = :asset_id)"
+                )
+            )
             .distinct()
             .order_by(text("mv.id")),
             {"asset_id": asset_id},
         )
         snapshots = await self._execute(
             text("""SELECT DISTINCT r.id FROM rule_snapshots r, json_each(r.content_json, '$.documents') doc
-                 WHERE json_extract(doc.value, '$.avatar_ref') = :asset_id ORDER BY r.id"""),
+                 WHERE json_extract(doc.value, '$.avatar_ref') = :asset_id OR EXISTS (
+                     SELECT 1 FROM json_tree(doc.value, '$.meta') t WHERE t.type = 'text' AND t.value = :asset_id)
+                 ORDER BY r.id"""),
             {"asset_id": asset_id},
         )
         world_snapshots = await self._execute(
             text("""SELECT DISTINCT snapshot_id FROM world_snapshot_documents
-                    WHERE json_extract(document_json, '$.avatar_ref') = :asset_id AND snapshot_id IN (
+                    WHERE (json_extract(document_json, '$.avatar_ref') = :asset_id OR EXISTS (
+                        SELECT 1 FROM json_tree(document_json, '$.meta') t
+                        WHERE t.type = 'text' AND t.value = :asset_id)) AND snapshot_id IN (
                         SELECT json_extract(s.value, '$.snapshot_id') FROM modules m, json_each(m.sources_json) s
                         UNION
                         SELECT json_extract(s.value, '$.snapshot_id') FROM module_versions v,
@@ -166,6 +184,7 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
         return References(
             world_snapshot_ids=tuple(world_snapshots.scalars()),
             entity_avatar_ids=tuple(ents.scalars()),
+            entity_meta_ids=tuple(meta_ents.scalars()),
             principal_ids=tuple(prns.scalars()),
             seat_ids=tuple(seats.scalars()),
             module_version_ids=tuple(versions.scalars()),

@@ -123,6 +123,7 @@ def compile_update_ops(
                 attributes=fld.attributes if fld else None,
                 body_markdown=body_markdown,
                 before=before,
+                before_seat=entity.seat,
                 body_base=body_base,
                 body_update=body_update,
                 depends_on=tuple(sorted(deps)) or None,

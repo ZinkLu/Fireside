@@ -1,11 +1,10 @@
-import type { ModuleCast, ModulePatch, ModuleVersion, ModuleWorkspace } from "@fireside/api-client";
+import type { ModulePatch, ModuleVersion, ModuleWorkspace } from "@fireside/api-client";
 import { formatWhen } from "@fireside/domain";
 import { Banner, Button, Dialog, Field, Icon, Select, TextArea, TextInput, ThemeScope, type MenuItem } from "@fireside/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ruleOptions, useRules } from "../entities/rules/api";
-import type { SeatOption } from "../entities/wiki/editorTypes";
 import { moduleError, useModule } from "../entities/modules/api";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
@@ -207,18 +206,6 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
     onError: () => true,
   });
 
-  const handleSeatChange = (entityId: string, nextSeat: SeatOption) => {
-    void patchModule((latest) => {
-      const rest = latest.module.cast.filter((member) => member.entity_id !== entityId);
-
-      const nextCast: ModuleCast[] = nextSeat === "none"
-        ? rest
-        : [...rest, { entity_id: entityId, role: nextSeat, goal: "" }];
-
-      return { cast: nextCast };
-    });
-  };
-
   const menuItems: MenuItem[] = [
     {
       key: "info",
@@ -237,7 +224,7 @@ function ModuleEditorContent({ workspace }: { workspace: ModuleWorkspace }) {
 
   return (
     <>
-      <DocumentWorkspace scope="module" containerId={module.world_id} module={module} onSeat={handleSeatChange}
+      <DocumentWorkspace scope="module" containerId={module.world_id} module={module}
         title={module.title}
         description={module.seed}
         menu={menuItems}

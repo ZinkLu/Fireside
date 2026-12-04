@@ -7,7 +7,7 @@ from sqlalchemy import CheckConstraint, ForeignKey, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fireside.models.ids import ModuleId, ModuleVersionId, WorldId
-from fireside.models.module import Module, ModuleCast, ModuleContent, ModuleVersion, ModuleVersionSummary
+from fireside.models.module import Module, ModuleContent, ModuleVersion, ModuleVersionSummary
 from fireside.models.world import WorldSource
 from fireside.store.orm.base import Base
 from fireside.store.orm.types import JsonOf
@@ -18,14 +18,12 @@ class ModuleEntity(Base):
     __table_args__ = (
         CheckConstraint("revision >= 1", name="revision"),
         CheckConstraint("length(trim(title)) > 0", name="title"),
-        CheckConstraint("json_valid(cast_json)", name="cast_json"),
     )
 
     id: Mapped[ModuleId] = mapped_column(Text, primary_key=True)
     world_id: Mapped[WorldId] = mapped_column(Text, ForeignKey("worlds.id"), unique=True)
     title: Mapped[str]
     seed: Mapped[str]
-    cast: Mapped[tuple[ModuleCast, ...]] = mapped_column("cast_json", JsonOf(tuple[ModuleCast, ...]))
     revision: Mapped[int]
     created_at: Mapped[datetime]
     updated_at: Mapped[datetime]
@@ -42,7 +40,6 @@ class ModuleEntity(Base):
             title=self.title,
             seed=self.seed,
             rules=self.rules,
-            cast=self.cast,
             source_world_id=self.source_world_id,
             sources=self.sources,
             revision=self.revision,
@@ -58,7 +55,6 @@ class ModuleEntity(Base):
             title=value.title,
             seed=value.seed,
             rules=value.rules,
-            cast=value.cast,
             revision=value.revision,
             created_at=value.created_at,
             updated_at=value.updated_at,

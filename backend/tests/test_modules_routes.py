@@ -1,5 +1,6 @@
 import io
 import json
+import re
 import zipfile
 
 from sqlalchemy import event
@@ -13,22 +14,18 @@ def create(client, title="Towers"):
     return response.json()
 
 
-def character(client, world_id, name="Keeper"):
-    response = client.post(f"{API}/worlds/{world_id}/entities", json={"name": name, "doc_type": "character"})
+def character(client, world_id, name="Keeper", meta=None):
+    response = client.post(
+        f"{API}/worlds/{world_id}/entities", json={"name": name, "doc_type": "character", "meta": meta}
+    )
     assert response.status_code == 201, response.text
     return response.json()
 
 
 def ready(client, workspace):
-    """Add a playable character."""
-    keeper = character(client, workspace["world"]["id"])
-    response = client.patch(
-        f"{API}/modules/{workspace['module']['id']}",
-        json={
-            "expected_revision": workspace["module"]["revision"],
-            "cast": [{"entity_id": keeper["id"], "role": "player", "goal": "Light the beacon"}],
-        },
-    )
+    """Seat a playable character."""
+    character(client, workspace["world"]["id"], meta={"seat": "player"})
+    response = client.get(f"{API}/modules/{workspace['module']['id']}")
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -40,6 +37,13 @@ def test_module_owns_a_world_and_lists_what_is_missing(client):
     refused = client.post(f"{API}/modules/{workspace['module']['id']}/versions", json={"label": "v1"})
     assert refused.status_code == 400
     assert client.get(f"{API}/worlds").json() == [], "Module containers are separate from worlds"
+
+
+def test_module_list_counts_the_seated_characters(client):
+    workspace = create(client)
+    assert client.get(f"{API}/modules").json() == [{**workspace["module"], "seated": 0}]
+    ready(client, workspace)
+    assert client.get(f"{API}/modules").json() == [{**workspace["module"], "seated": 1}]
 
 
 def test_workspace_and_directory_do_not_select_body_columns(client):
@@ -56,15 +60,17 @@ def test_workspace_and_directory_do_not_select_body_columns(client):
     engine = client.container.db.engine.sync_engine
     event.listen(engine, "before_cursor_execute", capture)
     try:
-        assert client.get(f"{API}/modules/{workspace['module']['id']}").json()["missing"] == [
-            "Choose a character for the cast"
-        ]
+        assert client.get(f"{API}/modules/{workspace['module']['id']}").json()["missing"] == ["Seat a character"]
         assert [doc["id"] for doc in client.get(directory).json()] == [first["id"], sample["id"]]
     finally:
         event.remove(engine, "before_cursor_execute", capture)
     sql = " ".join(statements)
     assert "documents.name" in sql
-    assert all(column not in sql for column in ("body_markdown", "body_loro", "document_json", "attributes_json"))
+    # Pinned documents are read through json_extract only; no body column is materialized.
+    without_extracts = re.sub(r"json_extract\([^)]*\)", "", sql)
+    assert all(
+        column not in without_extracts for column in ("body_markdown", "body_loro", "document_json", "attributes_json")
+    )
     assert client.get(directory, params={"attributes_first": True}).json()[0]["id"] == sample["id"]
 
 
@@ -121,7 +127,11 @@ def test_package_round_trip_carries_content_and_remaps_local_ids(client):
     assert uploaded.status_code == 201, uploaded.text
     new = uploaded.json()
     assert new["module"]["id"] != mid and not new["missing"]
-    assert new["module"]["cast"][0]["entity_id"] != ws["module"]["cast"][0]["entity_id"]
+    old_docs = client.get(f"{API}/worlds/{ws['world']['id']}/entities").json()
+    new_docs = client.get(f"{API}/worlds/{new['world']['id']}/entities").json()
+    assert [d["name"] for d in new_docs] == [d["name"] for d in old_docs]
+    assert {d["id"] for d in new_docs}.isdisjoint({d["id"] for d in old_docs})
+    assert [d["meta"] for d in new_docs] == [{"seat": "player"}]
 
 
 def test_markdown_zip_accepts_tree_and_rejects_invalid_source(client):
@@ -160,7 +170,7 @@ def test_rules_schema_applies_to_bound_worlds_and_modules(client):
     assert not copied["source"]["overridden"]
     container = f"{API}/worlds/{module['world']['id']}"
     assert client.get(container + "/document-directory").json() == [
-        {key: copied[key] for key in ("id", "name", "doc_type", "aliases", "source")}
+        {key: copied[key] for key in ("id", "name", "doc_type", "aliases", "source", "meta", "avatar_ref")}
     ]
     search = container + "/document-search"
     assert client.get(search, params={"q": "crew 30"}).json() == [{"id": copied["id"], "excerpt": "crew 30"}]
@@ -173,6 +183,51 @@ def test_rules_schema_applies_to_bound_worlds_and_modules(client):
     restored = client.post(path + f"/references/{copied['id']}/restore").json()
     assert not restored["source"]["overridden"] and restored["attributes"] == {"crew": 30}
     assert client.get(f"{API}/entities/{doc.json()['id']}").json()["attributes"] == {"crew": 90}
+
+
+def test_seating_a_bound_character_keeps_the_reference_pinned(client):
+    world = client.post(f"{API}/worlds", json={"name": "Harbor"}).json()
+    source = client.post(
+        f"{API}/worlds/{world['id']}/entities",
+        json={"name": "Mara", "doc_type": "character", "summary": "Keeps the light."},
+    ).json()
+    original = client.get(f"{API}/entities/{source['id']}").json()
+    module = client.post(f"{API}/modules", json={"title": "Tide", "source_world_id": world["id"]}).json()
+    path = f"{API}/modules/{module['module']['id']}"
+    (resource,) = client.get(path + "/resources").json()
+    pin = {"snapshot_id": resource["snapshot_id"], "document_id": resource["document_id"]}
+    copied = client.post(path + "/references", json=pin).json()
+    assert copied["meta"] is None and not copied["source"]["overridden"]
+
+    seated = client.patch(f"{API}/entities/{copied['id']}", json={"meta": {"seat": "npc"}}).json()
+    assert seated["meta"] == {"seat": "npc"}
+    assert not seated["source"]["overridden"], "Seating a reference keeps it pinned to its world source"
+    assert seated["summary"] == original["summary"] and seated["body_markdown"] == original["body_markdown"]
+    assert client.get(path).json()["missing"] == []
+
+    edited = client.patch(f"{API}/entities/{copied['id']}", json={"summary": "Rewritten."}).json()
+    assert edited["source"]["overridden"], "Editing content still overrides the reference"
+    assert edited["meta"] == {"seat": "npc"}
+    restored = client.post(path + f"/references/{copied['id']}/restore").json()
+    assert not restored["source"]["overridden"] and restored["meta"] == {"seat": "npc"}
+
+
+def test_directory_shows_the_pinned_avatar_of_a_reference(client):
+    world = client.post(f"{API}/worlds", json={"name": "Harbor"}).json()
+    client.post(
+        f"{API}/worlds/{world['id']}/entities",
+        json={"name": "Mara", "doc_type": "character", "avatar_ref": "med_source"},
+    )
+    module = client.post(f"{API}/modules", json={"title": "Tide", "source_world_id": world["id"]}).json()
+    path = f"{API}/modules/{module['module']['id']}"
+    (resource,) = client.get(path + "/resources").json()
+    client.post(
+        path + "/references", json={"snapshot_id": resource["snapshot_id"], "document_id": resource["document_id"]}
+    )
+    client.post(f"{API}/worlds/{module['world']['id']}/entities", json={"name": "Dock", "avatar_ref": "med_local"})
+    directory = client.get(f"{API}/worlds/{module['world']['id']}/document-directory").json()
+
+    assert {doc["name"]: doc["avatar_ref"] for doc in directory} == {"Mara": "med_source", "Dock": "med_local"}
 
 
 def test_document_creation_applies_typed_defaults_and_seeds_collaborative_body(client):

@@ -61,6 +61,8 @@ class References(FrozenModel):
     """All persistent uses of a media asset."""
 
     entity_avatar_ids: tuple[EntityId, ...] = ()
+    #: Documents whose typed metadata names the asset, such as a future character expression or map pin.
+    entity_meta_ids: tuple[EntityId, ...] = ()
     principal_ids: tuple[PrincipalId, ...] = ()
     #: Frozen modules and game seats retain their avatar references until they are removed.
     seat_ids: tuple[SeatId, ...] = ()
@@ -73,6 +75,7 @@ class References(FrozenModel):
     def empty(self) -> bool:
         return not (
             self.entity_avatar_ids
+            or self.entity_meta_ids
             or self.principal_ids
             or self.seat_ids
             or self.module_version_ids
@@ -83,6 +86,7 @@ class References(FrozenModel):
     def to_dict(self) -> dict[str, list[str]]:
         return {
             "entity_avatar_ids": list(self.entity_avatar_ids),
+            "entity_meta_ids": list(self.entity_meta_ids),
             "principal_ids": list(self.principal_ids),
             "seat_ids": list(self.seat_ids),
             "module_version_ids": list(self.module_version_ids),

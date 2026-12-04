@@ -1,1 +1,1 @@
-"""Modules: playable adventures with their cast, versions and packages."""
+"""Modules: playable adventures with their seated characters, versions and packages."""

@@ -27,6 +27,7 @@ def folder_documents(
         if len(set(surfaces)) != len(surfaces) or folder_key in seen_paths:
             raise ValidationError("Duplicate document name in the same folder", {"file": entry.filename})
         seen_paths.add(folder_key)
+        # A public world carries no typed metadata: a module reference owns its own seat in its own container.
         doc = Entity(
             id=EntityId(stable_id("ent", f"{world_id}/{entry.filename}")),
             container_id=world_id,

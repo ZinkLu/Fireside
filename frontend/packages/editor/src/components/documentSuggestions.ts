@@ -12,6 +12,8 @@ export interface DocumentMention {
   /** True when `id` is already a local EntityId inside this container. */
   local?: boolean;
   docType?: string;
+  /** Resolved portrait URL of the document, when it carries one. */
+  avatarUrl?: string | null;
 }
 
 export type DocumentCommandId = "paragraph" | "heading1" | "heading2" | "heading3" | "bullet" | "number" | "quote" | "divider" | "table";
@@ -41,7 +43,7 @@ export function documentCommand(id: DocumentCommandId): Command {
 
 export interface Suggestion { kind: "command" | "mention"; from: number; to: number; query: string; left: number; top: number }
 
-export interface SuggestionChoice { id: string; label: string; detail: string; icon: string; target?: string; local?: boolean }
+export interface SuggestionChoice { id: string; label: string; detail: string; icon: string; target?: string; local?: boolean; avatarUrl?: string | null }
 
 /** Node attrs of an inserted wiki reference; `entityId` is omitted for external targets. */
 interface WikiReferenceAttrs {

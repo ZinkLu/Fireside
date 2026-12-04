@@ -6,7 +6,17 @@ from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fireside.models.ids import EntityId, WorldId
-from fireside.models.world import DocumentSource, Entity, Origin, OriginKind, TreeNode, World, WorldEdition, WorldKind
+from fireside.models.world import (
+    DocumentMeta,
+    DocumentSource,
+    Entity,
+    Origin,
+    OriginKind,
+    TreeNode,
+    World,
+    WorldEdition,
+    WorldKind,
+)
 from fireside.store.orm.base import Base
 from fireside.store.orm.types import JsonOf
 
@@ -84,6 +94,7 @@ class EntityEntity(Base):
     summary: Mapped[str]
     avatar_ref: Mapped[str | None]
     attributes: Mapped[dict[str, JsonValue]] = mapped_column("attributes_json", JsonOf(dict[str, JsonValue]))
+    meta: Mapped[DocumentMeta | None] = mapped_column("meta_json", JsonOf(DocumentMeta), default=None)
     body_markdown: Mapped[str] = mapped_column(default="")
     body_loro: Mapped[bytes] = mapped_column(default=b"", server_default=text("X''"), deferred=True)
 
@@ -98,6 +109,7 @@ class EntityEntity(Base):
                 snapshot_id=self.source_snapshot_id, document_id=self.source_document_id, overridden=self.overridden
             )
             if original is not None and not self.overridden:
+                # A reference keeps the container's own typed metadata, such as a module's seat.
                 return original.model_copy(
                     update={
                         "id": self.id,
@@ -105,6 +117,7 @@ class EntityEntity(Base):
                         "name": self.name,
                         "aliases": self.aliases,
                         "source": source,
+                        "meta": self.meta,
                     }
                 )
         return Entity(
@@ -118,6 +131,7 @@ class EntityEntity(Base):
             attributes=self.attributes,
             body_markdown=self.body_markdown,
             source=source,
+            meta=self.meta,
         )
 
     @classmethod
@@ -131,6 +145,7 @@ class EntityEntity(Base):
             summary=entity.summary,
             avatar_ref=entity.avatar_ref,
             attributes=entity.attributes,
+            meta=entity.meta or None,
             source_snapshot_id=entity.source.snapshot_id if entity.source else None,
             source_document_id=entity.source.document_id if entity.source else None,
             overridden=bool(entity.source and entity.source.overridden),

@@ -40,23 +40,29 @@ class _SqliteDbapiConnection(Protocol):
     def cursor(self) -> _DbapiCursor: ...
 
 
-def _on_connect(dbapi_connection: _SqliteDbapiConnection, _record: object) -> None:
-    dbapi_connection.isolation_level = None  # _on_begin explicitly starts the transaction.
-    cursor = dbapi_connection.cursor()
-    try:
-        for pragma in PRAGMAS:
-            cursor.execute(pragma)
-    finally:
-        cursor.close()
-
-
 def _on_begin(conn: Connection) -> None:
     if write_transaction.get():
         conn.exec_driver_sql("BEGIN IMMEDIATE")
 
 
-def install_sqlite_events(sync_engine: Engine) -> None:
-    """Configure foreign keys, transaction boundaries and busy handling."""
+def install_sqlite_events(sync_engine: Engine, *, enforce_foreign_keys: bool = True) -> None:
+    """Configure foreign keys, transaction boundaries and busy handling.
+
+    Migrations pass `enforce_foreign_keys=False`: SQLite only leaves the child references of a dropped or renamed
+    table alone while foreign keys are unenforced, so a table rebuild would otherwise cascade into its children.
+    The caller validates the migrated database with `PRAGMA foreign_key_check` before it commits.
+    """
+    pragmas = tuple(p for p in PRAGMAS if enforce_foreign_keys or not p.startswith("PRAGMA foreign_keys"))
+
+    def _on_connect(dbapi_connection: _SqliteDbapiConnection, _record: object) -> None:
+        dbapi_connection.isolation_level = None  # _on_begin explicitly starts the transaction.
+        cursor = dbapi_connection.cursor()
+        try:
+            for pragma in pragmas:
+                cursor.execute(pragma)
+        finally:
+            cursor.close()
+
     event.listen(sync_engine, "connect", _on_connect)
     event.listen(sync_engine, "begin", _on_begin)
 

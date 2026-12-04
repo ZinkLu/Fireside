@@ -1,5 +1,5 @@
 import { Banner, Button, Dialog, Field, MotionReveal, ProceduralCover, Select, TextArea, TextInput, ThemeScope } from "@fireside/ui";
-import type { Module, ModuleWorkspace } from "@fireside/api-client";
+import type { ModuleListItem, ModuleWorkspace } from "@fireside/api-client";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { ruleLabel, ruleOptions, useRules } from "../entities/rules/api";
@@ -28,7 +28,7 @@ interface ModuleCreateBody {
   rules?: string | null;
 }
 
-function ModuleStudioCard({ module, worldName, index }: { module: Module; worldName?: string; index: number }) {
+function ModuleStudioCard({ module, worldName, index }: { module: ModuleListItem; worldName?: string; index: number }) {
   const rulesQuery = useRules();
   const ruleName = ruleLabel(rulesQuery.data, module.rules);
   const { theme } = useAppTheme();
@@ -61,7 +61,7 @@ function ModuleStudioCard({ module, worldName, index }: { module: Module; worldN
           </div>
           <div className="studio-module-foot">
             <span>
-              {module.cast.length ? `${String(module.cast.length)} 个人物入座` : "还没选入座的人物"}
+              {module.seated ? `${String(module.seated)} 个人物入座` : "还没选入座的人物"}
             </span>
             <span className="studio-module-foot-action">进入编辑 →</span>
           </div>

@@ -7,7 +7,7 @@ from typing import Any
 from pydantic import BaseModel, JsonValue
 
 from fireside.models.ids import EntityId, WorldId
-from fireside.models.world import DocumentSource, Entity
+from fireside.models.world import DocumentMeta, DocumentSource, Entity
 from fireside.store.codec import to_jsonable
 from fireside.world.service.entities import entity_fingerprint
 
@@ -42,6 +42,7 @@ class EntityOut(BaseModel):
     attributes: dict[str, JsonValue]
     body_markdown: str
     source: DocumentSource | None = None
+    meta: DocumentMeta | None = None
     fingerprint: str
 
     @classmethod

@@ -2206,6 +2206,14 @@ export interface components {
         Capabilities: {
             web_search: components["schemas"]["SearchCapabilities"];
         };
+        /**
+         * CharacterMeta
+         * @description Structured fields of the system-special `character` document type.
+         */
+        CharacterMeta: {
+            /** Seat */
+            seat?: ("player" | "npc") | null;
+        };
         /** Citation */
         Citation: {
             /** Excerpt */
@@ -2241,10 +2249,13 @@ export interface components {
         DocumentDirectoryEntry: {
             /** Aliases */
             aliases: string[];
+            /** Avatar Ref */
+            avatar_ref?: string | null;
             /** Doc Type */
             doc_type: string;
             /** Id */
             id: string;
+            meta?: components["schemas"]["CharacterMeta"] | null;
             /** Name */
             name: string;
             source: components["schemas"]["DocumentSource"] | null;
@@ -2340,6 +2351,7 @@ export interface components {
             doc_type: string;
             /** Id */
             id: string;
+            meta?: components["schemas"]["CharacterMeta"] | null;
             /** Name */
             name: string;
             source?: components["schemas"]["DocumentSource"] | null;
@@ -2367,6 +2379,7 @@ export interface components {
              * @default text
              */
             doc_type: string;
+            meta?: components["schemas"]["CharacterMeta"] | null;
             /** Name */
             name: string;
             /** Parent Id */
@@ -2397,6 +2410,7 @@ export interface components {
             fingerprint: string;
             /** Id */
             id: string;
+            meta?: components["schemas"]["CharacterMeta"] | null;
             /** Name */
             name: string;
             source?: components["schemas"]["DocumentSource"] | null;
@@ -2418,10 +2432,16 @@ export interface components {
              * @default false
              */
             clear_avatar: boolean;
+            /**
+             * Clear Meta
+             * @default false
+             */
+            clear_meta: boolean;
             /** Doc Type */
             doc_type?: string | null;
             /** Expected Fingerprint */
             expected_fingerprint?: string | null;
+            meta?: components["schemas"]["CharacterMeta"] | null;
             /** Name */
             name?: string | null;
             /** Summary */
@@ -2969,8 +2989,6 @@ export interface components {
             avatar_ref: string | null;
             /** Entity Id */
             entity_id: string;
-            /** Goal */
-            goal: string;
             /** Name */
             name: string;
             /**
@@ -3107,11 +3125,6 @@ export interface components {
         /** Module */
         Module: {
             /**
-             * Cast
-             * @default []
-             */
-            cast: components["schemas"]["ModuleCast"][];
-            /**
              * Created At
              * Format: date-time
              */
@@ -3182,22 +3195,6 @@ export interface components {
             /** Title */
             title: string;
         };
-        /** ModuleCast */
-        ModuleCast: {
-            /** Entity Id */
-            entity_id: string;
-            /**
-             * Goal
-             * @default
-             */
-            goal: string;
-            /**
-             * Role
-             * @default player
-             * @enum {string}
-             */
-            role: "player" | "npc";
-        };
         /** ModuleIn */
         ModuleIn: {
             /**
@@ -3220,10 +3217,54 @@ export interface components {
             /** Title */
             title: string;
         };
+        /**
+         * ModuleListItem
+         * @description A module with the count of seated characters its list card shows.
+         */
+        ModuleListItem: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /**
+             * Revision
+             * @default 1
+             */
+            revision: number;
+            /**
+             * Rules
+             * @default
+             */
+            rules: string;
+            /** Seated */
+            seated: number;
+            /**
+             * Seed
+             * @default
+             */
+            seed: string;
+            /** Source World Id */
+            source_world_id?: string | null;
+            /**
+             * Sources
+             * @default []
+             */
+            sources: components["schemas"]["WorldSource"][];
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** World Id */
+            world_id: string;
+        };
         /** ModulePatch */
         ModulePatch: {
-            /** Cast */
-            cast?: components["schemas"]["ModuleCast"][] | null;
             /** Expected Revision */
             expected_revision: number;
             /** File Tree */
@@ -3849,6 +3890,11 @@ export interface components {
              */
             entity_avatar_ids: string[];
             /**
+             * Entity Meta Ids
+             * @default []
+             */
+            entity_meta_ids: string[];
+            /**
              * Module Version Ids
              * @default []
              */
@@ -4131,8 +4177,6 @@ export interface components {
             body_markdown: string;
             /** Entity Id */
             entity_id: string | null;
-            /** Goal */
-            goal: string;
             /** Name */
             name: string;
             /** Note */
@@ -6612,7 +6656,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Module"][];
+                    "application/json": components["schemas"]["ModuleListItem"][];
                 };
             };
         };

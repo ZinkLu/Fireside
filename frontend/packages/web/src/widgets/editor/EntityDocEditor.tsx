@@ -5,7 +5,7 @@ import { DocumentEditor, loroToMarkdown, type DocumentMention, type ResolvedDocu
 import { Banner, Button, Dialog, Icon, Menu, TextInput } from "@fireside/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useMemo, useRef, useState } from "react";
-import { findDocTypeSchema, formatAttrValue, toIconName, type SeatOption } from "../../entities/wiki/editorTypes";
+import { findDocTypeSchema, formatAttrValue, seatOptionOf, toIconName, type SeatOption } from "../../entities/wiki/editorTypes";
 import { useAuthoring } from "../../features/authoring/context";
 import { useClient } from "../../shared/api/client";
 import { useMediaUrl } from "../../shared/api/useMediaUrl";
@@ -29,8 +29,6 @@ interface Props {
   scope: "module" | "world" | "rule";
   /** Open reference/SRD documents in reading mode by default (format toolbar hidden, selection tools kept). */
   defaultReadOnly?: boolean;
-  seat?: SeatOption;
-  onSeatChange?: (seat: SeatOption) => void;
   onOpenDoc: (id: string) => void;
   deleting: boolean;
   onDelete: () => void;
@@ -63,7 +61,7 @@ const SEAT_LABELS: Readonly<Record<SeatOption, string>> = {
   npc: "NPC",
 };
 
-export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMention, scope, defaultReadOnly = false, seat, onSeatChange, onOpenDoc, deleting, onDelete}: Props) {
+export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMention, scope, defaultReadOnly = false, onOpenDoc, deleting, onDelete}: Props) {
   const editor = useWikiEditor(entity);
   const fields = editor.draft;
   const sync = useEntryCollaboration(entity.container_id, entity.id);
@@ -84,7 +82,10 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
 
   const isRule = scope === "rule";
   const isCharacter = fields.doc_type === "character";
-  const showAvatar = !isRule && isCharacter;
+  // Every document outside a rule container can carry a portrait as its visual identity.
+  const showAvatar = !isRule;
+  const seat = seatOptionOf(fields.meta);
+  const changeSeat = (next: SeatOption) => { editor.change({ meta: next === "none" ? null : { seat: next } }); };
   const showSummary = (!isRule && isCharacter) || Boolean(fields.summary) || addingSummary;
   const source = entity.source;
   const avatar = useMediaUrl(showAvatar && fields.avatar_ref ? `/media/${fields.avatar_ref}/content` : null, true, { variant: "thumb" });
@@ -142,7 +143,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
   };
 
   const exportMarkdown = () => {
-    const text = exportEntryMarkdown({...fields, body_markdown: loroToMarkdown(sync.doc)});
+    const text = exportEntryMarkdown({...fields, body_markdown: loroToMarkdown(sync.doc), meta: isCharacter ? fields.meta ?? null : null});
     const url = URL.createObjectURL(new Blob([text], {type: "text/markdown;charset=utf-8"}));
     const a = document.createElement("a");
     a.href = url; a.download = `${fields.name.replace(/[/\\]/g, "-")}.md`; a.click();
@@ -237,7 +238,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
             <>
               <Icon name={toIconName(typeSchema.icon)} size={13} />
               <span>{typeLabel}</span>
-              {scope === "module" && isCharacter && seat ? (
+              {scope === "module" && isCharacter ? (
                 <span className={`ed-meta-pill-sub${seat !== "none" ? " is-seat-active" : ""}`}>
                   {SEAT_LABELS[seat]}
                 </span>
@@ -339,10 +340,10 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
             propsTrigger.current?.focus();
           }}>收起</Button>
         </div>
-        <SchemaProperties docType={fields.doc_type} schema={schema} disabled={disabled} scope={isRule ? "world" : scope} seat={seat} onSeatChange={onSeatChange}
+        <SchemaProperties docType={fields.doc_type} schema={schema} disabled={disabled} scope={isRule ? "world" : scope} seat={seat} onSeatChange={changeSeat}
           onPickDocument={moduleId && resolveMention ? setPickProperty : undefined}
           properties={props} onPropertiesChange={saveProperties} seatPending={entity.doc_type !== "character"}
-          onTypeChange={doc_type => { if (seat && seat !== "none" && doc_type !== "character") onSeatChange?.("none"); editor.change({doc_type}); }} />
+          onTypeChange={doc_type => { editor.change({doc_type}); }} />
       </section>
     ) : null}
 
@@ -374,7 +375,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
       <AvatarPickerDialog
         worldId={entity.container_id}
         current={fields.avatar_ref}
-        characterName={fields.name}
+        documentName={fields.name}
         onSelect={avatar_ref => { editor.change({avatar_ref}); }}
         onClose={() => { setAvatarOpen(false); }}
       />

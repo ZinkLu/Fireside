@@ -91,6 +91,11 @@ def _diff(op: Operation) -> str:
             if getattr(op, key) is not None:
                 value = state.model_dump(include={key}, mode="json")[key]
                 result.append(f"{key}: {compact(value)}")
+        if op.before_seat is not None:
+            # Only a character holds a seat; changing the document type away drops it.
+            before_type = op.before.doc_type if op.before else None
+            doc_type = before_type if before else op.doc_type or before_type
+            result.append(f"seat: {op.before_seat}" if doc_type == "character" else "seat: none")
         if op.body_markdown is not None:
             result.extend((state.body_markdown or "").splitlines())
         return result

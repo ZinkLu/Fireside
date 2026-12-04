@@ -11,7 +11,7 @@ from fireside_kernel.errors import NotFound, ValidationError
 from pydantic import AwareDatetime, BaseModel, Field
 
 from fireside.models.ids import EntityId, ModuleId, ModuleVersionId, WorldId
-from fireside.models.module import Module, ModuleCast, ModuleVersion, ModuleVersionSummary, ModuleWorkspace
+from fireside.models.module import Module, ModuleVersion, ModuleVersionSummary, ModuleWorkspace
 from fireside.models.rule import RuleDocumentSchema
 from fireside.models.world import LibraryEntry, TreeNode, World
 from fireside.module.service.packages import MAX_PACKAGE_BYTES
@@ -26,7 +26,7 @@ from fireside.server.deps import (
     read,
     write,
 )
-from fireside.server.dto import EntityOut
+from fireside.server.dto import EntityOut, extended
 
 if TYPE_CHECKING:
     from fireside.module.service.modules import ModuleService
@@ -52,12 +52,17 @@ class ModulePatch(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     seed: str | None = None
     rules: str | None = Field(default=None, description="Rule system identifier; an empty value removes the binding")
-    cast: list[ModuleCast] | None = None
     file_tree: list[TreeNode] | None = None
 
 
 class VersionIn(BaseModel):
     label: str = Field(default="", max_length=200)
+
+
+class ModuleListItem(Module):
+    """A module with the count of seated characters its list card shows."""
+
+    seated: int
 
 
 class ModuleVersionOut(BaseModel):
@@ -106,9 +111,11 @@ class ModuleWorkspaceOut(BaseModel):
 @router.get("/modules", operation_id="modules_list")
 async def list_modules(
     c: ServerContainer = Depends(get_container), modules: ModuleService = Depends(module_service)
-) -> list[Module]:
+) -> list[ModuleListItem]:
     async with read(c):
-        return list(await modules.list())
+        return [
+            extended(ModuleListItem, module, seated=await modules.seated(module)) for module in await modules.list()
+        ]
 
 
 @router.post("/modules", status_code=201, operation_id="modules_create")
@@ -152,7 +159,6 @@ async def update_module(
             seed=body.seed,
             rules=body.rules,
             library_world_ids=body.library_world_ids,
-            cast=tuple(body.cast) if body.cast is not None else None,
             file_tree=tuple(body.file_tree) if body.file_tree is not None else None,
         )
         schema = await c.repos.rule_snapshots.document_schema(workspace.module.rules)

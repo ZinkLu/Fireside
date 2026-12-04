@@ -119,7 +119,7 @@ class Database:
         if existed:
             report.backup = str(self._pre_migration_backup_sync())
         engine = create_engine(sqlite_url(self.path, driver="pysqlite"))
-        install_sqlite_events(engine)
+        install_sqlite_events(engine, enforce_foreign_keys=False)
         # Apply all migrations in one write transaction so SQLite can roll back the schema and version together.
         token = write_transaction.set(True)
         try:

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from functools import cached_property
-from typing import Literal
+from types import MappingProxyType
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from fireside.models.base import FrozenModel
 from fireside.models.ids import EntityId, WorldId
@@ -17,6 +18,24 @@ from fireside.models.ids import EntityId, WorldId
 OriginKind = Literal["blank", "sample", "imported", "forked"]
 WorldKind = Literal["world", "module", "rule"]
 TreeNodeKind = Literal["folder", "file"]
+CharacterSeat = Literal["player", "npc"]
+
+
+class CharacterMeta(FrozenModel):
+    """Structured fields of the system-special `character` document type."""
+
+    seat: CharacterSeat | None = None
+
+    def __bool__(self) -> bool:
+        """Metadata without a single set field is empty and stays out of serialized documents."""
+        return self.seat is not None
+
+
+#: System-special document types and the typed metadata each one carries. Plain text and rule-defined types
+#: have no metadata; a new special type joins this allowlist with its own model and no schema migration.
+SPECIAL_DOC_TYPES: Mapping[str, type[FrozenModel]] = MappingProxyType({"character": CharacterMeta})
+#: The typed union of the allowlist's metadata models, keyed by `doc_type` when a document is built.
+DocumentMeta = CharacterMeta
 
 
 class TreeNode(FrozenModel):
@@ -61,6 +80,12 @@ class DocumentDirectoryEntry(FrozenModel):
     doc_type: str
     aliases: tuple[str, ...]
     source: DocumentSource | None
+    avatar_ref: str | None = None
+    meta: DocumentMeta | None = None
+
+    @property
+    def seat(self) -> CharacterSeat | None:
+        return self.meta.seat if isinstance(self.meta, CharacterMeta) else None
 
 
 class DocumentSearchHit(FrozenModel):
@@ -81,6 +106,19 @@ class Entity(FrozenModel):
     attributes: dict[str, JsonValue] = Field(default_factory=dict)
     body_markdown: str = ""
     source: DocumentSource | None = None
+    #: Typed metadata of system-special document types; empty metadata is omitted from `model_dump()`.
+    meta: DocumentMeta | None = Field(default=None, exclude_if=lambda v: not v)
+
+    @model_validator(mode="after")
+    def _meta_belongs_to_doc_type(self) -> Self:
+        expected = SPECIAL_DOC_TYPES.get(self.doc_type)
+        if self.meta is not None and type(self.meta) is not expected:
+            raise ValueError(f"{type(self.meta).__name__} is not metadata of document type {self.doc_type!r}")
+        return self
+
+    @property
+    def seat(self) -> CharacterSeat | None:
+        return self.meta.seat if isinstance(self.meta, CharacterMeta) else None
 
 
 class WorldSource(FrozenModel):
@@ -128,6 +166,7 @@ class EntityIn(BaseModel):
     summary: str = ""
     attributes: dict[str, JsonValue] = Field(default_factory=dict)
     avatar_ref: str | None = None
+    meta: DocumentMeta | None = None
     parent_id: str | None = None
 
 

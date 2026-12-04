@@ -60,7 +60,6 @@ class Seat(FrozenModel):
     body_markdown: str = ""
     note: str = ""
     model_id: str | None = None
-    goal: str = ""
     occupant: Occupant = Occupant()
     #: Whether the character is present in the shared scene; the GM always is.
     on_scene: bool = True
@@ -242,7 +241,6 @@ class SeatDetail(FrozenModel):
     summary: str
     body_markdown: str
     note: str
-    goal: str
     state: tuple[StateItem, ...]
 
 

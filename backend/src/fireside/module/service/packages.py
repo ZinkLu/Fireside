@@ -6,6 +6,7 @@ import asyncio
 import io
 import logging
 import zipfile
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
@@ -13,14 +14,14 @@ from typing import TYPE_CHECKING
 from fireside_ioc import BaseService
 from fireside_kernel.errors import ValidationError
 from fireside_kernel.front_matter import split_front_matter
-from pydantic import TypeAdapter
+from pydantic import JsonValue, TypeAdapter
 
 from fireside.models.ids import EntityId, ModuleVersionId, RuleSnapshotId, stable_id
 from fireside.models.limits import MODULE_PACKAGE_BYTES
 from fireside.models.media import AvatarFile
 from fireside.models.module import ModuleContent, ModuleVersion
 from fireside.models.rule import RuleDocumentSchema, RuleSnapshot, resolve_rule_schema, rule_fingerprint
-from fireside.models.world import Entity, Origin, WorldSnapshot, document_paths
+from fireside.models.world import DocumentMeta, Entity, Origin, WorldSnapshot, document_paths
 from fireside.module.avatars import AvatarFiles
 from fireside.store.repos.rules import RuleRepository
 from fireside.store.repos.world import WorldRepository
@@ -49,6 +50,80 @@ _RULE = TypeAdapter(RuleSnapshot)
 _WORLD_FILE = ".fireside/worlds.json"
 _RULE_FILE = ".fireside/rule.json"
 _NOT_A_PACKAGE = "Expected a Fireside module archive or a Markdown folder containing module.md"
+_ASSET_DIR = "assets/"
+#: Media asset IDs carry the `med` prefix registered in `fireside.models.ids`.
+_ASSET_PREFIX = "med_"
+
+
+def _collect(value: JsonValue, keep: Callable[[str], bool]) -> set[str]:
+    """Every string a JSON value holds anywhere in its nesting."""
+    found: set[str] = set()
+    if isinstance(value, str):
+        if keep(value):
+            found.add(value)
+    elif isinstance(value, list):
+        for item in value:
+            found |= _collect(item, keep)
+    elif isinstance(value, dict):
+        for item in value.values():
+            found |= _collect(item, keep)
+    return found
+
+
+def _asset_ids(value: JsonValue) -> set[str]:
+    """Media asset IDs a JSON value names."""
+    return _collect(value, lambda text: text.startswith(_ASSET_PREFIX))
+
+
+def _archive_paths(value: JsonValue) -> set[str]:
+    """Archive paths of the assets a JSON value names."""
+    return _collect(value, lambda text: text.startswith(_ASSET_DIR))
+
+
+def _map_assets(value: JsonValue, mapping: Mapping[str, str]) -> JsonValue:
+    """Replace every asset reference a JSON value holds."""
+    if isinstance(value, str):
+        return mapping.get(value, value)
+    if isinstance(value, list):
+        return [_map_assets(item, mapping) for item in value]
+    if isinstance(value, dict):
+        return {key: _map_assets(item, mapping) for key, item in value.items()}
+    return value
+
+
+def _meta_assets(meta: DocumentMeta | None, mapping: Mapping[str, str]) -> DocumentMeta | None:
+    """Rewrite the assets a document's typed metadata names."""
+    if meta is None:
+        return None
+    return type(meta).model_validate(_map_assets(meta.model_dump(), mapping))
+
+
+def _entity_assets(entity: Entity) -> set[str]:
+    """Media asset IDs a document names in its avatar and in its typed metadata."""
+    found = _asset_ids(entity.meta.model_dump()) if entity.meta else set()
+    if entity.avatar_ref:
+        found.add(entity.avatar_ref)
+    return found
+
+
+def _packed(entity: Entity, refs: Mapping[str, str]) -> Entity:
+    """Point a module document's avatar and typed metadata at the archive's asset paths."""
+    update: dict[str, object] = {}
+    if entity.avatar_ref:
+        update["avatar_ref"] = refs.get(entity.avatar_ref)
+    if entity.meta:
+        update["meta"] = _meta_assets(entity.meta, refs)
+    return entity.model_copy(update=update) if update else entity
+
+
+def _with_assets[E: Entity](entity: E, mapping: Mapping[str, str]) -> E:
+    """Point a document's avatar and typed metadata at the installed assets."""
+    update: dict[str, object] = {}
+    if entity.avatar_ref:
+        update["avatar_ref"] = mapping[entity.avatar_ref]
+    if entity.meta:
+        update["meta"] = _meta_assets(entity.meta, mapping)
+    return entity.model_copy(update=update) if update else entity
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -74,15 +149,8 @@ def _pack(
     worlds: tuple[WorldSnapshot, ...] = (),
     rule: RuleSnapshot | None = None,
 ) -> bytes:
-    refs = {ref: "assets/" + ref for ref in files}
-    export = content.model_copy(
-        update={
-            "entities": tuple(
-                doc.model_copy(update={"avatar_ref": refs.get(doc.avatar_ref)}) if doc.avatar_ref else doc
-                for doc in content.entities
-            )
-        }
-    )
+    refs = {ref: _ASSET_DIR + ref for ref in files}
+    export = content.model_copy(update={"entities": tuple(_packed(doc, refs) for doc in content.entities)})
     entries = module_files(export)
     manifest = dict(entries)[MODULE_FILE]
     meta, body = split_front_matter(MODULE_FILE, manifest)
@@ -188,7 +256,8 @@ def _world_dependencies(
         ):
             raise ValidationError("Invalid world edition documents")
         originals.update({(key, d.id): d for d in world.documents})
-        avatars.update("assets/" + d.avatar_ref for d in world.documents if d.avatar_ref)
+        avatars.update(_ASSET_DIR + d.avatar_ref for d in world.documents if d.avatar_ref)
+        avatars.update(_ASSET_DIR + ref for d in world.documents if d.meta for ref in _asset_ids(d.meta.model_dump()))
     for doc in content.entities:
         if doc.source:
             original = originals.get((doc.source.snapshot_id, doc.source.document_id))
@@ -225,11 +294,12 @@ class ModulePackageService(BaseService):
             *(e for w in worlds for e in w.documents),
             *(rule.documents if rule else ()),
         ):
-            ref = entity.avatar_ref
-            if ref and ref not in files:
+            for ref in _entity_assets(entity):
+                if ref in files:
+                    continue
                 file = await self.avatars.read(ref)
                 if file is None:
-                    raise ValidationError("A referenced avatar is unavailable", {"avatar_ref": ref})
+                    raise ValidationError("A referenced media asset is unavailable", {"asset_id": ref})
                 files[ref] = file
         data = await asyncio.to_thread(_pack, version.content, files, tuple(worlds), rule)
         logger.info("module package exported version=%s bytes=%d", version_id, len(data))
@@ -248,11 +318,15 @@ class ModulePackageService(BaseService):
             schema = await self.rule_snapshots.document_schema(source.rules)
         folder = await asyncio.to_thread(parse_module_sources, source, schema)
         refs = {doc.avatar_ref for doc in folder.content.entities if doc.avatar_ref is not None}
+        for doc in folder.content.entities:
+            if doc.meta:
+                refs |= _archive_paths(doc.meta.model_dump())
         refs.update(_world_dependencies(folder.content, worlds, schema))
         if rule:
-            refs.update("assets/" + d.avatar_ref for d in rule.documents if d.avatar_ref)
+            refs.update(_ASSET_DIR + d.avatar_ref for d in rule.documents if d.avatar_ref)
+            refs.update(_ASSET_DIR + ref for d in rule.documents if d.meta for ref in _asset_ids(d.meta.model_dump()))
         if refs != set(files):
-            raise ValidationError("Avatar files must match the references in the module")
+            raise ValidationError("Media files must match the references in the module")
         return ParsedPackage(
             content=folder.content, files=files, schema=schema if not pin else None, worlds=worlds, rule=rule
         )
@@ -263,12 +337,12 @@ class ModulePackageService(BaseService):
         ):
             raise ValidationError("The rule schema changed during import")
         refs = {ref: await self.avatars.save(file) for ref, file in package.files.items()}
+        #: Asset IDs behind the archive paths, for the worlds and rules that keep raw IDs in their JSON.
+        raw = {path.removeprefix(_ASSET_DIR): asset_id for path, asset_id in refs.items()}
+
         rule_id = package.content.rule_snapshot_id
         if rule := package.rule:
-            docs = tuple(
-                d.model_copy(update={"avatar_ref": refs["assets/" + d.avatar_ref]}) if d.avatar_ref else d
-                for d in rule.documents
-            )
+            docs = tuple(_with_assets(d, raw) for d in rule.documents)
             fingerprint = rule_fingerprint(rule.system, rule.title, rule.doc_types, rule.file_tree, docs)
             rule_id = RuleSnapshotId(stable_id("rsn", fingerprint))
             await self.rule_service.install_snapshot(
@@ -277,10 +351,7 @@ class ModulePackageService(BaseService):
         pins = {}
         bindings = []
         for world, previous in zip(package.worlds, package.content.sources, strict=True):
-            documents = tuple(
-                e.model_copy(update={"avatar_ref": refs["assets/" + e.avatar_ref]}) if e.avatar_ref else e
-                for e in world.documents
-            )
+            documents = tuple(_with_assets(e, raw) for e in world.documents)
             imported = world.model_copy(update={"documents": documents})
             await self.worlds.save_snapshot(imported)
             binding = imported.binding
@@ -293,9 +364,7 @@ class ModulePackageService(BaseService):
                 if entity.source
                 else None
             )
-            return entity.model_copy(
-                update={"avatar_ref": refs[entity.avatar_ref] if entity.avatar_ref else None, "source": source}
-            )
+            return _with_assets(entity, refs).model_copy(update={"source": source})
 
         content = package.content.model_copy(
             update={

@@ -1,5 +1,6 @@
 // Index sessionStorage drafts by tab identity and editing scope.
 // Retain drafts on refresh and navigation. Confirm before closing a tab with unsaved changes.
+import type { CharacterMeta } from "@fireside/api-client";
 import { isJsonObject, isString, type JsonObject, type JsonValue } from "@fireside/domain";
 import { useSyncExternalStore } from "react";
 
@@ -15,6 +16,8 @@ export interface WikiDraft {
   summary: string;
   avatar_ref: string | null;
   attributes: JsonObject;
+  /** Typed metadata of system-special document types; absent in drafts written before seats moved here. */
+  meta?: CharacterMeta | null;
 }
 
 // Session storage for drafts
@@ -115,13 +118,23 @@ const subscribe = (listener: () => void) => {
 // Entity field drafts
 const wikiIdentity = () => readGuestSession()?.principalId ?? "author";
 
+function isCharacterMeta(value: unknown): value is CharacterMeta | null | undefined {
+  if (value === undefined || value === null) return true;
+
+  if (!isJsonObject(value)) return false;
+  const { seat } = value;
+
+  return seat === undefined || seat === null || seat === "player" || seat === "npc";
+}
+
 function isWikiDraft(value: unknown): value is WikiDraft {
   if (!isJsonObject(value)) return false;
-  const { baseline, fingerprint, name, doc_type, aliases, summary, attributes, avatar_ref } = value;
+  const { baseline, fingerprint, name, doc_type, aliases, summary, attributes, avatar_ref, meta } = value;
 
   return [baseline, fingerprint, name, doc_type, aliases, summary].every(isString)
     && (avatar_ref === null || isString(avatar_ref))
-    && isJsonObject(attributes);
+    && isJsonObject(attributes)
+    && isCharacterMeta(meta);
 }
 
 const wikiStore = storageOf("fireside.document-metadata", isWikiDraft);

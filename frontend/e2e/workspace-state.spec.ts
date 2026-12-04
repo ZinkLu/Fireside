@@ -70,7 +70,7 @@ test("Large workspaces load only opened files and restore their selection, scrol
   await page.goto(path);
   const rows: JsonObject[] = await (await directory).json();
   expect(rows).toHaveLength(created.length);
-  expect(rows.every(row => Object.keys(row).sort().join() === "aliases,doc_type,id,name,source")).toBe(true);
+  expect(rows.every(row => Object.keys(row).sort().join() === "aliases,avatar_ref,doc_type,id,meta,name,source")).toBe(true);
   await expect(page.getByRole("region", { name: "工作区扉页" })).toBeVisible();
   await expect(page.getByRole("heading", { name })).toBeVisible();
   expect(await page.getByRole("treeitem").count()).toBeLessThan(70);

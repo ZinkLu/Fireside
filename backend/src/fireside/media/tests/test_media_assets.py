@@ -112,6 +112,7 @@ async def test_purge_in_use_then_gc(tmp_path):
     assert e.value.code == ErrorCode.E_MEDIA_IN_USE
     assert e.value.details == {
         "entity_avatar_ids": [w.s.entity_ids["Mara"]],
+        "entity_meta_ids": [],
         "principal_ids": ["prn_01J00000000000000000000000"],
         "seat_ids": [],
         "module_version_ids": [],
@@ -224,3 +225,37 @@ async def test_missing_content_and_integrity(tmp_path):
     assert checks["blobs_missing"].count == 1 and checks["blobs_missing"].status == "fail"
     assert checks["blobs_orphans"].count == 1
     assert checks["blobs_integrity"].count == 1
+
+
+async def test_references_follow_asset_ids_inside_document_metadata(tmp_path):
+    """Typed metadata may name assets anywhere in its JSON; live documents and frozen versions both count."""
+    from fireside.models.ids import new_module_version_id
+
+    w = await make_world(tmp_path)
+    a = (await _upload(w, png_bytes(), role="portrait")).asset
+    meta = json.dumps({"seat": "player", "expression": {"calm": a.id}})
+    async with w.env.read():
+        seeded = await w.env.repos.module_versions.get(w.s.version_id)
+    assert seeded is not None
+    content = seeded.content.model_dump(mode="json")
+    for entity in content["entities"]:
+        if entity["id"] == w.s.entity_ids["Mara"]:
+            entity["meta"] = json.loads(meta)
+    frozen_id = new_module_version_id()
+    async with w.env.write():
+        await w.env.sql("UPDATE documents SET meta_json = ? WHERE id = ?", (meta, w.s.entity_ids["Mara"]))
+        # A frozen version is immutable, so the one that names the asset in its metadata is written directly.
+        await w.env.sql(
+            "INSERT INTO module_versions (id, module_id, number, label, fingerprint, content_json, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (frozen_id, w.s.module_id, 2, "Frozen", "f", json.dumps(content), "2026-01-01T00:00:00Z"),
+        )
+    async with w.env.read():
+        refs = await w.assets.references(a.id)
+    assert refs.entity_meta_ids == (w.s.entity_ids["Mara"],)
+    assert refs.module_version_ids == (frozen_id,)
+    with pytest.raises(DomainError) as e:
+        async with w.env.write():
+            await w.assets.purge_asset(a.id)
+    assert e.value.code == ErrorCode.E_MEDIA_IN_USE
+    assert e.value.details["entity_meta_ids"] == [w.s.entity_ids["Mara"]]

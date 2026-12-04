@@ -145,7 +145,6 @@ export function computeWorkspaceCoverStats(
   docs: readonly DocumentDirectoryEntry[],
   tree: readonly TreeNode[],
   schema: RuleDocumentSchema,
-  castCount = 0,
 ): WorkspaceCoverStats {
   const folderCount = tree.reduce((sum, node) => sum + (node.kind === "folder" ? 1 : 0), 0);
   const referenceCount = docs.reduce((sum, doc) => sum + (doc.source ? 1 : 0), 0);
@@ -170,7 +169,7 @@ export function computeWorkspaceCoverStats(
     folderCount,
     referenceCount,
     schemaTypeCount: schema.doc_types.length,
-    castCount,
+    castCount: docs.reduce((sum, doc) => sum + (doc.meta?.seat ? 1 : 0), 0),
     typeBreakdown,
   };
 }

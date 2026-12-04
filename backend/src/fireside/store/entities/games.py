@@ -131,7 +131,6 @@ class SeatEntity(Base):
     body_markdown: Mapped[str]
     note: Mapped[str]
     model_id: Mapped[str | None]
-    goal: Mapped[str]
     occupant_kind: Mapped[OccupantKind] = mapped_column(Text)
     occupant_name: Mapped[str]
     on_scene: Mapped[bool] = mapped_column(server_default=text("1"))
@@ -155,7 +154,6 @@ class SeatEntity(Base):
             body_markdown=self.body_markdown,
             note=self.note,
             model_id=self.model_id,
-            goal=self.goal,
             occupant=Occupant(
                 kind=self.occupant_kind, principal_id=self.occupant_principal_id, display_name=self.occupant_name
             ),
@@ -177,7 +175,6 @@ class SeatEntity(Base):
             body_markdown=value.body_markdown,
             note=value.note,
             model_id=value.model_id,
-            goal=value.goal,
             occupant_kind=value.occupant.kind,
             occupant_name=value.occupant.display_name,
             on_scene=value.on_scene,
