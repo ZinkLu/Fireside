@@ -73,6 +73,103 @@ tree_order:
 - 物件/铁片护心镜.md
 - 物件/马掌钉.md
 - 规则约定.md
+assets:
+  assets/C01-ma-changshun.png:
+    name: C01-ma-changshun.png
+    mime: image/png
+    role: portrait
+    focus:
+      x: 380
+      y: 0
+      s: 280
+  assets/C02-fang-xiaoman.png:
+    name: C02-fang-xiaoman.png
+    mime: image/png
+    role: portrait
+    focus:
+      x: 345
+      y: 0
+      s: 280
+  assets/C03-feng-erniang.png:
+    name: C03-feng-erniang.png
+    mime: image/png
+    role: portrait
+    focus:
+      x: 365
+      y: 0
+      s: 280
+  assets/C04-he-qi.png:
+    name: C04-he-qi.png
+    mime: image/png
+    role: portrait
+    focus:
+      x: 375
+      y: 0
+      s: 280
+  assets/C05-jin-degui.png:
+    name: C05-jin-degui.png
+    mime: image/png
+    role: portrait
+    focus:
+      x: 435
+      y: 15
+      s: 340
+  assets/C06-jiang-wenxiu.png:
+    name: C06-jiang-wenxiu.png
+    mime: image/png
+    role: portrait
+    focus:
+      x: 355
+      y: 0
+      s: 280
+  assets/C07-shen-ping.png:
+    name: C07-shen-ping.png
+    mime: image/png
+    role: portrait
+    focus:
+      x: 335
+      y: 175
+      s: 360
+  assets/C08-ya-huoji.png:
+    name: C08-ya-huoji.png
+    mime: image/png
+    role: portrait
+    focus:
+      x: 345
+      y: 0
+      s: 300
+  assets/C09-du-zhili.png:
+    name: C09-du-zhili.png
+    mime: image/png
+    role: portrait
+    focus:
+      x: 450
+      y: 0
+      s: 280
+  assets/L01-spring-pavilion-default.png:
+    name: L01-spring-pavilion-default.png
+    mime: image/png
+    role: scene
+  assets/L02-spring-pavilion-after-fight.png:
+    name: L02-spring-pavilion-after-fight.png
+    mime: image/png
+    role: scene
+  assets/L03-shen-residence-default.png:
+    name: L03-shen-residence-default.png
+    mime: image/png
+    role: scene
+  assets/L04-shen-residence-empty-sickroom.png:
+    name: L04-shen-residence-empty-sickroom.png
+    mime: image/png
+    role: scene
+  assets/L05-old-wooden-pavilion-default.png:
+    name: L05-old-wooden-pavilion-default.png
+    mime: image/png
+    role: scene
+  assets/L06-old-wooden-pavilion-negotiation.png:
+    name: L06-old-wooden-pavilion-negotiation.png
+    mime: image/png
+    role: scene
 ---
 
 腊月二十，大雪封镇。金家护院闯进春风亭，要借哑伙计去北边小丘给卧病的沈先生「送东西」。

@@ -1,6 +1,13 @@
 """Which installations the samples service reports as current and which it upgrades on service start."""
 
 import pytest
+from fireside_files.blobs import LocalFsBlobStore
+from fireside_files.probes import PillowImageProbe, SimpleAudioProbe
+from fireside_kernel.blobs import BlobStore
+from fireside.media.config import MediaConfig
+from fireside.media.probes import AudioProbe, ImageProbe
+from fireside.media.service.avatars import MediaAvatarFiles
+from fireside.module.avatars import AvatarFiles
 from fireside.module.service.modules import ModuleService
 from fireside.samples.service import installs
 from fireside.samples.service.installs import SampleService
@@ -11,6 +18,11 @@ from tests.support.env import make_env
 @pytest.fixture
 async def env(tmp_path):
     e = await make_env(tmp_path)
+    e.container.bind_instance(BlobStore, LocalFsBlobStore(tmp_path / "blobs"))
+    e.container.bind_instance(ImageProbe, PillowImageProbe())
+    e.container.bind_instance(AudioProbe, SimpleAudioProbe())
+    e.container.bind_instance(MediaConfig, MediaConfig())
+    e.container.bind_async(AvatarFiles, lambda: e.container.load(MediaAvatarFiles))
     yield e
     await e.db.dispose()
 

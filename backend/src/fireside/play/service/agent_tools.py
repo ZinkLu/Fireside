@@ -7,10 +7,12 @@ import json
 from collections import Counter
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
+from typing import Annotated
 
-from fireside_docs.body_images import project_images_for_play
+from fireside_docs.body_images import extract_body_images, project_images_for_play
 from fireside_kernel.errors import DomainError, ErrorCode, NotFound, ValidationError
 from fireside_kernel.repositories import TransactionScope
+from pydantic import Field
 
 from fireside.agents.loop import LoopTool
 from fireside.agents.tools import TurnDeps, define_tool
@@ -113,15 +115,16 @@ class TurnTools:
         doc = self.docs.get(path)
         if doc is None:
             raise NotFound("document", path)
-        return json.dumps(
-            {
-                "name": doc.name,
-                "summary": project_images_for_play(doc.summary),
-                "attributes": doc.attributes,
-                "body": project_images_for_play(doc.body_markdown),
-            },
-            ensure_ascii=False,
-        )
+        body_imgs = extract_body_images(doc.body_markdown)
+        payload: dict[str, object] = {
+            "name": doc.name,
+            "summary": project_images_for_play(doc.summary),
+            "attributes": doc.attributes,
+            "body": project_images_for_play(doc.body_markdown),
+        }
+        if body_imgs:
+            payload["images"] = [img.alt.strip() or str(i) for i, img in enumerate(body_imgs, 1)]
+        return json.dumps(payload, ensure_ascii=False)
 
     async def search_module(self, deps: TurnDeps, query: str) -> list[str]:
         """Find module paths containing the given words."""
@@ -346,19 +349,58 @@ class TurnTools:
             )
         return "Published."
 
+    def _scene_feedback(self, game: Game) -> str:
+        if game.scene.place is None:
+            return "Scene updated."
+        doc = next((d for d in self.docs.values() if d.id == game.scene.place), None)
+        if doc is None:
+            return "Scene updated."
+        body_imgs = extract_body_images(doc.body_markdown)
+        labels = [img.alt.strip() or str(i) for i, img in enumerate(body_imgs, 1)]
+        if game.scene.image is not None:
+            matched = next(
+                (img.alt.strip() or str(i) for i, img in enumerate(body_imgs, 1) if img.asset_id == game.scene.image),
+                "avatar" if doc.avatar_ref == game.scene.image else "selected",
+            )
+            return f"Scene updated (place: {doc.name}, image: {matched})."
+        if labels:
+            avail = ", ".join(labels)
+            return f"Scene updated (place: {doc.name}, image: default; alternate images via image=...: {avail})."
+        return "Scene updated."
+
     async def update_scene(
         self,
         deps: TurnDeps,
-        title: str | None = None,
-        time: str | None = None,
-        place: str | None = None,
-        image: str | None = None,
-        members: list[str] | None = None,
+        title: Annotated[
+            str | None,
+            Field(description="Public scene heading text only; does not change the visual background."),
+        ] = None,
+        time: Annotated[
+            str | None,
+            Field(description="Established in-world time for the scene."),
+        ] = None,
+        place: Annotated[
+            str | None,
+            Field(description="Frozen location document path or name (sets default location image); pass '' to clear."),
+        ] = None,
+        image: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Visual backdrop override: pass an exact [image: label], 1-based index, or 'avatar' "
+                    "from the place document to switch scene art; pass '' to revert to the default location image."
+                )
+            ),
+        ] = None,
+        members: Annotated[
+            list[str] | None,
+            Field(description="Replace the seated characters currently on scene."),
+        ] = None,
     ) -> str:
-        """Update the shared scene. Its public title must describe only what the characters on scene can perceive.
-        Optional place names a frozen document path or name for the current location; pass an empty string to clear it.
-        Optional image selects a body image alt label, 1-based index, or 'avatar' from that place (or current place)
-        as the scene background; pass an empty string to clear the image override.
+        """Update the shared scene. Its public title describes only what on-scene characters perceive (text only).
+        Pass place (a frozen document path or name) to set the current location and its default image, or '' to clear.
+        Pass image (a body image label from that place document, 1-based index, or 'avatar') to switch the scene
+        background to an alternate visual state, or '' to clear the override.
         Optional members replace the seated characters on scene. Supply an established time.
         """
         async with self.write():
@@ -378,7 +420,7 @@ class TurnTools:
                 **kwargs,  # pyrefly: ignore[bad-argument-type]
             )
             self.visibility = await self.tables.scene_visibility(game)
-        return "Scene updated."
+        return self._scene_feedback(game)
 
     async def call_on(self, deps: TurnDeps, seats: list[str]) -> str:
         """Invite the named seats to respond in order before the next GM ruling."""

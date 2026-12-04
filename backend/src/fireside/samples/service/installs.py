@@ -9,21 +9,25 @@ from fireside_ioc import BaseService
 from fireside_kernel.errors import ValidationError
 from fireside_kernel.repositories import TransactionScope
 
+from fireside.models.media import AvatarFile
+from fireside.models.module import ModuleContent
 from fireside.models.rule import resolve_rule_schema
 from fireside.models.samples import SampleInstall
 from fireside.models.world import Origin
+from fireside.module.avatars import AvatarFiles
 from fireside.module.service.modules import ModuleService
+from fireside.module.service.packages import bind_module_assets, parse_asset_manifest, validate_module_assets
 from fireside.rule.service.rules import RuleService, bundled_rule_snapshot, parse_rule_folder
 from fireside.samples.play import load_play_sample, load_rule_folder, load_world_folder
 from fireside.store.repos.rules import RuleRepository
 from fireside.store.repos.settings import SampleInstallRepository
-from fireside.world.markdown.module import parse_module_files
+from fireside.world.markdown.module import module_sources, parse_module_sources
 from fireside.world.markdown.world import parse_world_folder
 from fireside.world.service.worlds import WorldService
 
 logger = logging.getLogger(__name__)
 
-SAMPLE_VERSION = "7"
+SAMPLE_VERSION = "8"
 # Only replace an editable rule that still matches a distributed edition.
 _PREVIOUS_DND_RULES = {
     "9f991b82dc00bad596d2f9e8674f2ac42a9e70803a8295fc7098bc9f633a402d",  # v2
@@ -37,7 +41,7 @@ _PREVIOUS_DND_WORLDS = {
 }
 #: Bundled adventures whose installations from these earlier sample versions upgrade on service start.
 _UPGRADABLE = ("sunken-belfry", "spring-pavilion")
-_UPGRADE_FROM = frozenset({"2", "3", "4", "5", "6"})
+_UPGRADE_FROM = frozenset({"2", "3", "4", "5", "6", "7"})
 
 
 class SampleService(BaseService):
@@ -48,12 +52,27 @@ class SampleService(BaseService):
     rule_service: RuleService
     world_service: WorldService
     module_service: ModuleService
+    avatars: AvatarFiles
     transaction: TransactionScope
 
     async def current(self, name: str) -> SampleInstall | None:
         """Return the installation of the current sample version, or None when absent or outdated."""
         installed = await self.sample_installs.find(name)
         return installed if installed and installed.version == SAMPLE_VERSION else None
+
+    async def _install_assets(
+        self, content: ModuleContent, asset_files: dict[str, AvatarFile], default_license: str
+    ) -> ModuleContent:
+        if not asset_files:
+            return content
+        refs = {
+            path: await self.avatars.save(
+                file.model_copy(update={"license_note": file.license_note or default_license or None}),
+                provenance="sample",
+            )
+            for path, file in asset_files.items()
+        }
+        return bind_module_assets(content, refs)
 
     async def install(self, name: str) -> SampleInstall:
         """Install or upgrade a bundled adventure with its rules and public library in one transaction."""
@@ -70,9 +89,10 @@ class SampleService(BaseService):
             if folder
             else await self.rule_snapshots.document_schema(sample.spec.rules)
         )
-        module = await asyncio.to_thread(
-            parse_module_files, sample.files, default_title=sample.spec.title, schema=schema
-        )
+        sources = await asyncio.to_thread(module_sources, sample.files, default_title=sample.spec.title)
+        module = await asyncio.to_thread(parse_module_sources, sources, schema)
+        asset_files = await asyncio.to_thread(parse_asset_manifest, sources.front, sample.asset_files)
+        validate_module_assets(module.content, asset_files)
         world_files = await asyncio.to_thread(load_world_folder, sample.spec)
         library = (
             await asyncio.to_thread(parse_world_folder, sample.spec.world_folder, world_files) if world_files else None
@@ -82,6 +102,7 @@ class SampleService(BaseService):
             existing = await self.sample_installs.find(name)
             if existing and existing.version == SAMPLE_VERSION:
                 return existing
+            content = await self._install_assets(content, asset_files, sample.spec.license_note)
             if folder:
                 snapshot = bundled_rule_snapshot(folder)
                 active = await self.rule_snapshots.active(folder.system)

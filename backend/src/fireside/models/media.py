@@ -122,6 +122,9 @@ class AvatarFile(FrozenModel):
     data: bytes
     mime: str
     name: str = ""
+    role: MediaRole | None = None
+    focus: FaceFocus | None = None
+    license_note: str | None = None
 
 
 class UploadResult(FrozenModel):

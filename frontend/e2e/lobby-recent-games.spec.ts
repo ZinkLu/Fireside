@@ -202,7 +202,7 @@ test("The lobby features the latest active game and puts all other games in its 
     await expect(page.locator(".fs-page-head__meta")).toHaveText("2 局进行中");
     await expect(hero).toHaveCount(1);
     await expect(hero.getByRole("link", { name: "继续这一局" })).toHaveAttribute("href", `/play/${current}`);
-    await expectCenteredInitial(hero.getByRole("img", { name: player.name }), "马");
+    await expect(hero.getByRole("img", { name: player.name }).locator("img")).toBeVisible();
     await expect(adventures.getByRole("article").first()).toBeVisible();
     await expect(page.locator("main .fs-procedural-seal, main .fs-procedural-cover__spine")).toHaveCount(0);
     await assertLobbyNavigation(page);
@@ -257,9 +257,11 @@ test("The recent menu appears only when the lobby has another game to open", asy
     await expect(menu).toHaveCount(0);
   }
 
-  const id = await createHumanGmGame(request, versionId, "雪夜残卷");
+  const belfry: { module_version_id: string } = await (await request.post(`${API}/play/samples/sunken-belfry`)).json();
+  const id = await createHumanGmGame(request, belfry.module_version_id, "雪夜残卷");
   await page.reload();
   await expect(hero).toContainText("雪夜残卷");
+  await expectCenteredInitial(hero.getByRole("img", { name: "托林" }), "托");
   await expect(menu).toHaveCount(0);
 
   expect((await request.post(`${API}/games/${id}/end`)).ok()).toBe(true);

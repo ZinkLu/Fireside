@@ -17,6 +17,8 @@ logger = logging.getLogger(__name__)
 
 #: A sample directory is identified by its Markdown manifest.
 MANIFEST = "module.md"
+#: Bundled sample media files live under this directory, matching the portable module archive layout.
+ASSETS_DIR = "assets"
 #: Maximum number of Markdown files per sample.
 MAX_FILES = 500
 
@@ -40,6 +42,8 @@ class PlaySample(BaseModel):
     spec: PlaySampleSpec
     #: Markdown paths and text sorted by relative path.
     files: list[tuple[str, str]]
+    #: Bundled media files under assets/, keyed by relative POSIX path.
+    asset_files: dict[str, bytes] = Field(default_factory=dict)
 
 
 def _root() -> Traversable:
@@ -106,6 +110,8 @@ def _markdown_files(folder: Traversable, prefix: str = "") -> list[tuple[str, st
     for item in sorted(folder.iterdir(), key=lambda entry: entry.name):
         if item.name.startswith("."):
             continue
+        if not prefix and item.is_dir() and item.name == ASSETS_DIR:
+            continue
         path = f"{prefix}{item.name}"
         if item.is_dir():
             files.extend(_markdown_files(item, f"{path}/"))
@@ -114,12 +120,30 @@ def _markdown_files(folder: Traversable, prefix: str = "") -> list[tuple[str, st
     return files
 
 
+def _asset_files(folder: Traversable, prefix: str = "") -> dict[str, bytes]:
+    if not prefix:
+        assets_dir = folder / ASSETS_DIR
+        if not assets_dir.is_dir():
+            return {}
+        return _asset_files(assets_dir, f"{ASSETS_DIR}/")
+    assets: dict[str, bytes] = {}
+    for item in sorted(folder.iterdir(), key=lambda entry: entry.name):
+        if item.name.startswith("."):
+            continue
+        path = f"{prefix}{item.name}"
+        if item.is_dir():
+            assets.update(_asset_files(item, f"{path}/"))
+        elif item.is_file():
+            assets[path] = item.read_bytes()
+    return assets
+
+
 def _read(folder: Traversable) -> PlaySample:
     name = folder.name
     files = _markdown_files(folder)
     if len(files) > MAX_FILES:
         raise DomainValidationError(f"Sample {name} exceeds {MAX_FILES} files", {"sample": name})
-    return PlaySample(spec=_spec(name, dict(files)[MANIFEST]), files=files)
+    return PlaySample(spec=_spec(name, dict(files)[MANIFEST]), files=files, asset_files=_asset_files(folder))
 
 
 def list_play_samples() -> list[PlaySampleSpec]:
@@ -166,6 +190,7 @@ def _load_folder(name: str, directory: str, manifest: str) -> list[tuple[str, st
 
 
 __all__ = [
+    "ASSETS_DIR",
     "MANIFEST",
     "PlaySample",
     "PlaySampleSpec",
