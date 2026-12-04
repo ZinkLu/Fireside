@@ -11,7 +11,7 @@ from fireside.models.base import FrozenModel
 from fireside.models.ids import AuthoringMessageId, AuthoringProposalId, AuthoringSessionId, EntityId, ModuleId, WorldId
 from fireside.models.llm import Message
 from fireside.models.module import Module
-from fireside.models.world import Entity, TreeNode, World
+from fireside.models.world import CharacterSeat, Entity, TreeNode, World
 
 AuthoringMode = Literal["ask", "edit"]
 MessageRole = Literal["user", "assistant"]
@@ -64,7 +64,7 @@ class DraftOperation(BeforeState):
 
 
 _SERVER_ONLY_OPERATION_FIELDS = frozenset(
-    {"body_base", "body_update", "tree_ops", "temp_id", "parent_id", "depends_on", "provides"}
+    {"body_base", "body_update", "tree_ops", "temp_id", "parent_id", "depends_on", "provides", "before_seat"}
 )
 
 
@@ -110,6 +110,8 @@ class Operation(DraftOperation):
     parent_id: str | None = Field(default=None, exclude=True)
     depends_on: tuple[str, ...] | None = Field(default=None, exclude=True)
     provides: tuple[str, ...] | None = Field(default=None, exclude=True)
+    #: Seat the updated document held, so a proposal that changes its type shows the seat it drops.
+    before_seat: CharacterSeat | None = Field(default=None, exclude=True)
 
     @classmethod
     @override

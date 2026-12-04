@@ -65,7 +65,7 @@ from fireside.models.ids import (
 from fireside.models.llm import CallContext
 from fireside.models.module import Module
 from fireside.models.rule import RuleDocumentSchema
-from fireside.models.world import TreeNode, document_paths
+from fireside.models.world import CharacterSeat, TreeNode, document_paths
 from fireside.store.repos.authoring import (
     AuthoringMessageRepository,
     AuthoringProposalRepository,
@@ -163,6 +163,13 @@ def _check_dependencies(proposal: Proposal, indexes: tuple[int, ...]) -> None:
             "Selected operations depend on unselected items. Also select: " + ", ".join(descriptions),
             {"missing_indexes": sorted(missing_indexes), "missing_dependencies": missing_deps},
         )
+
+
+def _before_seat(snapshot: Snapshot, op: DraftOperation) -> CharacterSeat | None:
+    if op.action != "update_entity":
+        return None
+    entity = next((e for e in snapshot.entities if e.id == op.entity_id), None)
+    return entity.seat if entity is not None else None
 
 
 def _before(snapshot: Snapshot, op: DraftOperation) -> BeforeState | None:
@@ -603,7 +610,11 @@ class AuthoringService(BaseService):
         session_id: AuthoringSessionId | None,
     ) -> Proposal:
         operations = tuple(
-            Operation(**op.model_dump(include=set(DraftOperation.model_fields)), before=_before(snapshot, op))
+            Operation(
+                **op.model_dump(include=set(DraftOperation.model_fields)),
+                before=_before(snapshot, op),
+                before_seat=_before_seat(snapshot, op),
+            )
             for op in output.operations
         )
         validate_operations(snapshot, operations)

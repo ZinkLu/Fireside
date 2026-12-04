@@ -329,3 +329,39 @@ async def test_all_read_tools_never_exceed_page_budget_with_cjk_and_escapes(page
     await call(tools, "read_document", doc=docs[0].id)
     await call(tools, "read_document", doc=docs[0].id, start_line=3, start_column=10)
     await call(tools, "get_proposal", id=prop.id)
+
+
+async def test_proposal_diffs_show_the_seat_a_type_change_drops():
+    hero = entity("ent_h", "Hero", "base", doc_type="character")
+    retyped = Operation(
+        action="update_entity",
+        entity_id=hero.id,
+        doc_type="text",
+        before=BeforeState(name=hero.name, doc_type="character"),
+        before_seat="player",
+    )
+    renamed = Operation(
+        action="update_entity",
+        entity_id=hero.id,
+        name="Heroine",
+        before=BeforeState(name=hero.name, doc_type="character"),
+        before_seat="npc",
+    )
+    # The seat survives storage, which the read tool pages proposals from.
+    stored = tuple(Operation.model_validate(op.to_storage_dict()) for op in (retyped, renamed))
+    proposal = Proposal(
+        id="prop_seat",
+        world_id=WORLD.id,
+        session_id=None,
+        status="pending",
+        summary="Retype the hero",
+        operations=stored,
+        citations=(),
+        base_revision="base",
+        created_at=NOW,
+    )
+    tools, _ = host(view([hero], proposals=(proposal,)))
+    items = json.loads(await call(tools, "get_proposal", id=proposal.id))["items"]
+    assert "-seat: player" in items[0]["diff"] and "+seat: none" in items[0]["diff"]
+    # A seat the change keeps is context, not a change.
+    assert " seat: npc" in items[1]["diff"] and "-seat" not in items[1]["diff"] and "+seat" not in items[1]["diff"]
