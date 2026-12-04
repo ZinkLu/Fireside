@@ -9,7 +9,7 @@ import zipfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from fireside_docs.body_images import (
     ARCHIVE_PREFIX,
@@ -22,10 +22,11 @@ from fireside_ioc import BaseService
 from fireside_kernel.errors import ValidationError
 from fireside_kernel.front_matter import split_front_matter
 from pydantic import JsonValue, TypeAdapter
+from pydantic import ValidationError as PydanticValidationError
 
 from fireside.models.ids import EntityId, ModuleVersionId, RuleSnapshotId, stable_id
 from fireside.models.limits import MODULE_PACKAGE_BYTES
-from fireside.models.media import AvatarFile
+from fireside.models.media import MEDIA_ROLES, AvatarFile, FaceFocus, MediaRole
 from fireside.models.module import ModuleContent, ModuleVersion
 from fireside.models.rule import RuleDocumentSchema, RuleSnapshot, resolve_rule_schema, rule_fingerprint
 from fireside.models.world import DocumentMeta, Entity, Origin, WorldSnapshot, document_paths
@@ -166,6 +167,110 @@ def package_filename(content: ModuleContent) -> str:
     return f"{_safe_name(content.title)}.fireside.zip"
 
 
+def _asset_manifest_entry(file: AvatarFile) -> dict[str, object]:
+    entry: dict[str, object] = {"name": PurePosixPath(file.name).name, "mime": file.mime}
+    if file.role is not None:
+        entry["role"] = file.role
+    if file.focus is not None:
+        entry["focus"] = file.focus.model_dump()
+    if file.license_note is not None:
+        entry["license_note"] = file.license_note
+    return entry
+
+
+def _parse_asset_path(raw_path: object) -> str:
+    if not isinstance(raw_path, str):
+        raise ValidationError("Invalid asset manifest entry")
+    path = PurePosixPath(raw_path)
+    if (
+        path.is_absolute()
+        or ".." in path.parts
+        or len(path.parts) < 2
+        or path.parts[0] != "assets"
+        or path.as_posix() != raw_path
+    ):
+        raise ValidationError("Invalid avatar file path")
+    return raw_path
+
+
+def _parse_asset_entry(raw_path: str, metadata: object, raw_files: Mapping[str, bytes]) -> AvatarFile:
+    if not isinstance(metadata, Mapping):
+        raise ValidationError("Invalid asset manifest entry")
+    if raw_path not in raw_files:
+        raise ValidationError("Missing media asset file", {"path": raw_path})
+    if "name" not in metadata or "mime" not in metadata:
+        raise ValidationError("Invalid asset metadata", {"path": raw_path})
+    role: MediaRole | None = None
+    if (role_raw := metadata.get("role")) is not None:
+        role_str = str(role_raw)
+        if role_str not in MEDIA_ROLES:
+            raise ValidationError("Invalid asset role", {"path": raw_path, "role": role_str})
+        role = cast("MediaRole", role_str)
+    focus: FaceFocus | None = None
+    if (focus_raw := metadata.get("focus")) is not None:
+        try:
+            focus = FaceFocus.model_validate(focus_raw)
+        except PydanticValidationError as exc:
+            raise ValidationError("Invalid asset face focus", {"path": raw_path}) from exc
+    license_raw = metadata.get("license_note")
+    return AvatarFile(
+        data=raw_files[raw_path],
+        name=str(metadata["name"]),
+        mime=str(metadata["mime"]),
+        role=role,
+        focus=focus,
+        license_note=str(license_raw) if license_raw is not None else None,
+    )
+
+
+def parse_asset_manifest(front: Mapping[str, object], raw_files: Mapping[str, bytes]) -> dict[str, AvatarFile]:
+    """Validate and decode the `assets` front-matter manifest against the bundled asset bytes."""
+    declared = front.get("assets")
+    if declared is None:
+        if raw_files:
+            raise ValidationError("Media files must match the references in the module")
+        return {}
+    if not isinstance(declared, Mapping):
+        raise ValidationError("Invalid asset manifest")
+    assets = {
+        (path := _parse_asset_path(raw_path)): _parse_asset_entry(path, metadata, raw_files)
+        for raw_path, metadata in declared.items()
+    }
+    if set(raw_files) != set(assets):
+        raise ValidationError("Media files must match the references in the module")
+    return assets
+
+
+def module_archive_refs(content: ModuleContent) -> set[str]:
+    """Archive asset paths referenced by a module's avatars, typed metadata, and standalone body images."""
+    refs = {doc.avatar_ref for doc in content.entities if doc.avatar_ref is not None}
+    for doc in content.entities:
+        if doc.meta:
+            refs |= _archive_paths(doc.meta.model_dump())
+        if extract_body_asset_ids(doc.body_markdown):
+            raise ValidationError("Module body images must reference archive asset paths", {"document": doc.name})
+        refs |= extract_body_archive_paths(doc.body_markdown)
+    return refs
+
+
+def validate_module_assets(
+    content: ModuleContent, files: Mapping[str, AvatarFile], *, extra_refs: set[str] | None = None
+) -> None:
+    """Enforce exact equality between declared media files and every asset reference in the module."""
+    refs = module_archive_refs(content)
+    if extra_refs:
+        refs |= extra_refs
+    if refs != set(files):
+        raise ValidationError("Media files must match the references in the module")
+
+
+def bind_module_assets(content: ModuleContent, mapping: Mapping[str, str]) -> ModuleContent:
+    """Point every document's avatar, typed metadata, and standalone body images at the installed asset IDs."""
+    if not mapping:
+        return content
+    return content.model_copy(update={"entities": tuple(_with_assets(doc, mapping) for doc in content.entities)})
+
+
 def _pack(
     content: ModuleContent,
     files: dict[str, AvatarFile],
@@ -178,9 +283,7 @@ def _pack(
     manifest = dict(entries)[MODULE_FILE]
     meta, body = split_front_matter(MODULE_FILE, manifest)
     if files:
-        meta["assets"] = {
-            refs[ref]: {"name": PurePosixPath(file.name).name, "mime": file.mime} for ref, file in files.items()
-        }
+        meta["assets"] = {refs[ref]: _asset_manifest_entry(file) for ref, file in files.items()}
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         if worlds:
@@ -220,6 +323,7 @@ def _unpack(data: bytes) -> tuple[ModuleSources, dict[str, AvatarFile], tuple[Wo
             root, names, entries = _archive_entries(archive)
             files = []
             directories = []
+            raw_assets: dict[str, bytes] = {}
             for path, info in zip(names, entries, strict=True):
                 if not path.is_relative_to(root):
                     continue
@@ -228,20 +332,17 @@ def _unpack(data: bytes) -> tuple[ModuleSources, dict[str, AvatarFile], tuple[Wo
                     continue
                 if info.is_dir():
                     directories.append(relative.as_posix())
+                elif relative.parts[0] == "assets":
+                    raw_assets[relative.as_posix()] = archive.read(info)
                 elif relative.suffix.lower() == ".md":
                     files.append((relative.as_posix(), archive.read(info).decode("utf-8-sig")))
             sources = module_sources(files, default_title=root.name)
-            assets = {}
-            for name, metadata in sources.front.get("assets", {}).items():
-                path = PurePosixPath(name)
-                if path.is_absolute() or ".." in path.parts:
-                    raise ValidationError("Invalid avatar file path")
-                assets[name] = AvatarFile(
-                    data=archive.read(str(root / path)), name=str(metadata["name"]), mime=str(metadata["mime"])
-                )
+            assets = parse_asset_manifest(sources.front, raw_assets)
             worlds = _WORLDS.validate_json(archive.read(str(root / _WORLD_FILE))) if root / _WORLD_FILE in names else ()
             rule = _RULE.validate_json(archive.read(str(root / _RULE_FILE))) if root / _RULE_FILE in names else None
             return replace(sources, directories=tuple(d for d in directories if d != "assets")), assets, worlds, rule
+    except ValidationError:
+        raise
     except (zipfile.BadZipFile, KeyError, ValueError, TypeError, AttributeError) as exc:
         raise ValidationError("Invalid module archive") from exc
 
@@ -341,18 +442,16 @@ class ModulePackageService(BaseService):
         else:
             schema = await self.rule_snapshots.document_schema(source.rules)
         folder = await asyncio.to_thread(parse_module_sources, source, schema)
-        refs = {doc.avatar_ref for doc in folder.content.entities if doc.avatar_ref is not None}
-        for doc in folder.content.entities:
-            if doc.meta:
-                refs |= _archive_paths(doc.meta.model_dump())
-            refs |= extract_body_archive_paths(doc.body_markdown)
-        refs.update(_world_dependencies(folder.content, worlds, schema))
+        extra_refs = _world_dependencies(folder.content, worlds, schema)
         if rule:
-            refs.update(_ASSET_DIR + d.avatar_ref for d in rule.documents if d.avatar_ref)
-            refs.update(_ASSET_DIR + ref for d in rule.documents if d.meta for ref in _asset_ids(d.meta.model_dump()))
-            refs.update(_ASSET_DIR + ref for d in rule.documents for ref in extract_body_asset_ids(d.body_markdown))
-        if refs != set(files):
-            raise ValidationError("Media files must match the references in the module")
+            extra_refs.update(_ASSET_DIR + d.avatar_ref for d in rule.documents if d.avatar_ref)
+            extra_refs.update(
+                _ASSET_DIR + ref for d in rule.documents if d.meta for ref in _asset_ids(d.meta.model_dump())
+            )
+            extra_refs.update(
+                _ASSET_DIR + ref for d in rule.documents for ref in extract_body_asset_ids(d.body_markdown)
+            )
+        validate_module_assets(folder.content, files, extra_refs=extra_refs)
         return ParsedPackage(
             content=folder.content, files=files, schema=schema if not pin else None, worlds=worlds, rule=rule
         )
@@ -362,7 +461,7 @@ class ModulePackageService(BaseService):
             package.content.rules
         ):
             raise ValidationError("The rule schema changed during import")
-        refs = {ref: await self.avatars.save(file) for ref, file in package.files.items()}
+        refs = {ref: await self.avatars.save(file, provenance="imported") for ref, file in package.files.items()}
         #: Asset IDs behind the archive paths, for the worlds and rules that keep raw IDs in their JSON.
         raw = {path.removeprefix(_ASSET_DIR): asset_id for path, asset_id in refs.items()}
 
@@ -402,4 +501,13 @@ class ModulePackageService(BaseService):
         return await self.module_service.install(content, origin=Origin(kind="imported"))
 
 
-__all__ = ["MAX_PACKAGE_BYTES", "ModulePackageService", "ParsedPackage", "package_filename"]
+__all__ = [
+    "MAX_PACKAGE_BYTES",
+    "ModulePackageService",
+    "ParsedPackage",
+    "bind_module_assets",
+    "module_archive_refs",
+    "package_filename",
+    "parse_asset_manifest",
+    "validate_module_assets",
+]

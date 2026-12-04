@@ -212,7 +212,10 @@ async def test_play_model_projection_strips_images_across_all_nine_entry_points(
     assert "[image: After brawl]" in read_doc["body"]
     assert "[image: Inline Sigil]" in read_doc["body"]
     assert "[image]" in read_doc["body"]
-    assert "med_" not in read_doc["body"] and "https://" not in read_doc["body"]
+    assert read_doc["images"] == ["Snow night", "After brawl"]
+    assert "med_" not in json.dumps(read_doc) and "https://" not in json.dumps(read_doc)
+    read_plain = json.loads(await gm_tools.read_doc(deps, "Quinn"))
+    assert "images" not in read_plain
 
     # 2. read_world
     read_world = json.loads(
@@ -308,7 +311,10 @@ async def test_viewer_scoped_body_images_and_gm_dispatch_with_audience_isolation
         await gm_tools.show_image(deps, doc=assets["tavern_snow"])
 
     # Put only Mara on scene (Quinn is away) and dispatch Tavern body image "Snow night" as scene background.
-    await gm_tools.update_scene(deps, title="Winter Tavern", place="Tavern", image="Snow night", members=["Mara"])
+    picked = await gm_tools.update_scene(
+        deps, title="Winter Tavern", place="Tavern", image="Snow night", members=["Mara"]
+    )
+    assert "Snow night" in picked and "med_" not in picked
     async with env.read():
         seats = {s.name: s for s in await env.repos.seats.for_game(game.id)}
         mara_view = await games.view(game.id, seats["Mara"])
@@ -323,14 +329,16 @@ async def test_viewer_scoped_body_images_and_gm_dispatch_with_audience_isolation
     assert assets["tavern_snow"] not in quinn_view.images
 
     # Switch scene visual state by label without repeating place -> resolves against current scene.place!
-    await gm_tools.update_scene(deps, image="After brawl")
+    switched = await gm_tools.update_scene(deps, image="After brawl")
+    assert "After brawl" in switched and "med_" not in switched
     async with env.read():
         mara_after_brawl = await games.view(game.id, seats["Mara"])
     assert mara_after_brawl.scene_image == assets["tavern_brawl"]
     assert assets["tavern_brawl"] in mara_after_brawl.images
 
-    # Clear scene image override -> reverts to place avatar (scene_image is None).
-    await gm_tools.update_scene(deps, image="")
+    # Clear scene image override -> reverts to place avatar (scene_image is None) and reminds available labels.
+    reverted = await gm_tools.update_scene(deps, image="")
+    assert "default" in reverted and "Snow night" in reverted and "After brawl" in reverted and "med_" not in reverted
     async with env.read():
         mara_reverted = await games.view(game.id, seats["Mara"])
     assert mara_reverted.scene_place == fx["docs"]["tavern"].id

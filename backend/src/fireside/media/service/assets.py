@@ -29,6 +29,7 @@ from fireside.models.media import (
     MediaAsset,
     MediaKind,
     MediaProvenance,
+    MediaProvenanceKind,
     References,
     UploadResult,
 )
@@ -116,6 +117,14 @@ def _meta_changes(patch: Mapping[str, object], kind: MediaKind) -> _MetaChanges:
     )
 
 
+def _check_upload_focus(focus: FaceFocus | None, kind: MediaKind, width: int | None, height: int | None) -> None:
+    if focus is None:
+        return
+    if kind != "image":
+        raise ValidationError("Only images have a face box", {"kind": kind})
+    check_focus(focus, width, height)
+
+
 class MediaAssetService(BaseService):
     """Validate and store media assets and their metadata."""
 
@@ -138,6 +147,23 @@ class MediaAssetService(BaseService):
         if world_id is not None and await self.worlds.get(world_id) is None:
             raise NotFound("world", world_id, "World not found")
 
+    async def _reuse_existing(
+        self, existing: MediaAsset, *, world_id: WorldId | None, focus: FaceFocus | None
+    ) -> UploadResult:
+        reactivate = existing.status == "archived"
+        apply_focus = focus if focus is not None and existing.focus is None else None
+        if reactivate or apply_focus is not None:
+            existing = await self.media_assets.update_meta(
+                existing.id,
+                status="active" if reactivate else None,
+                focus=apply_focus,
+            )
+            self.collector.collect(MediaAssetUpdated(world_id=world_id, asset_id=existing.id))
+            logger.info("upload dedupe hit updated asset=%s reactivated=%s", existing.id, reactivate)
+        else:
+            logger.info("upload dedupe hit asset=%s ref=%s", existing.id, existing.blob_ref)
+        return UploadResult(asset=existing, created=False)
+
     async def upload_asset(
         self,
         *,
@@ -150,6 +176,8 @@ class MediaAssetService(BaseService):
         caption: str | None = None,
         tags: Sequence[str] = (),
         license_note: str | None = None,
+        focus: FaceFocus | None = None,
+        provenance_kind: MediaProvenanceKind = "uploaded",
     ) -> UploadResult:
         """Validate and store an upload, reusing identical content."""
         logger.info(
@@ -177,16 +205,11 @@ class MediaAssetService(BaseService):
                 _, duration_ms = await asyncio.to_thread(self.audio_probe.probe, data)
             except Exception as exc:  # noqa: BLE001 - Duration metadata is optional.
                 logger.warning("audio probe failed (%s): %s", mime, exc)
+        _check_upload_focus(focus, kind, width, height)
         info = await asyncio.to_thread(self.blobs.put, data, mime=mime)
         existing = await self.media_assets.find_by_blob(world_id, info.ref)
         if existing is not None:
-            if existing.status == "archived":
-                existing = await self.media_assets.update_meta(existing.id, status="active")
-                self.collector.collect(MediaAssetUpdated(world_id=world_id, asset_id=existing.id))
-                logger.info("upload dedupe hit archived asset=%s → reactivated", existing.id)
-            else:
-                logger.info("upload dedupe hit asset=%s ref=%s", existing.id, info.ref)
-            return UploadResult(asset=existing, created=False)
+            return await self._reuse_existing(existing, world_id=world_id, focus=focus)
         now = self.clock.now()
         asset = MediaAsset(
             id=new_media_asset_id(),
@@ -203,7 +226,8 @@ class MediaAssetService(BaseService):
             caption=caption,
             tags=tuple(t.strip() for t in tags if t and t.strip()),
             license_note=license_note,
-            provenance=MediaProvenance(kind="uploaded", license_note=license_note),
+            focus=focus,
+            provenance=MediaProvenance(kind=provenance_kind, license_note=license_note),
             status="active",
             created_at=now,
             updated_at=now,

@@ -10,7 +10,7 @@ from fireside_ioc import BaseService
 from fireside_kernel.blobs import BlobRef, BlobStore
 
 from fireside.models.ids import MediaAssetId
-from fireside.models.media import AvatarFile
+from fireside.models.media import AvatarFile, MediaProvenanceKind
 from fireside.store.repos.media import MediaAssetRepository
 
 if TYPE_CHECKING:
@@ -34,11 +34,25 @@ class MediaAvatarFiles(BaseService):
             logger.warning("avatar content missing ref=%s", ref)
             return None
         data = await asyncio.to_thread(self.blobs.read, blob)
-        return AvatarFile(data=data, mime=asset.mime, name=asset.title)
+        return AvatarFile(
+            data=data,
+            mime=asset.mime,
+            name=asset.title,
+            role=asset.role,
+            focus=asset.focus,
+            license_note=asset.license_note,
+        )
 
-    async def save(self, file: AvatarFile) -> str:
+    async def save(self, file: AvatarFile, *, provenance: MediaProvenanceKind = "imported") -> str:
         result = await self.media_asset_service.upload_asset(
-            world_id=None, data=file.data, filename=file.name, declared_mime=file.mime, role="portrait"
+            world_id=None,
+            data=file.data,
+            filename=file.name,
+            declared_mime=file.mime,
+            role=file.role or "portrait",
+            license_note=file.license_note,
+            focus=file.focus,
+            provenance_kind=provenance,
         )
         return result.asset.id
 

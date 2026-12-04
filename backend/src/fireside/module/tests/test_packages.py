@@ -257,3 +257,84 @@ async def test_zip_round_trip_with_body_images_manifest_validation_and_single_do
             out_zf.writestr(info, raw)
     with pytest.raises(ValidationError, match="Media files must match"):
         await dst_pkg.prepare_import(tampered_buf.getvalue())
+
+    # Unlisted extra file under assets/ is rejected by strict manifest parity.
+    extra_buf = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(archive_bytes)) as src_zf, zipfile.ZipFile(extra_buf, "w") as out_zf:
+        for info in src_zf.infolist():
+            out_zf.writestr(info, src_zf.read(info))
+        out_zf.writestr("assets/dangling.png", png_bytes((1, 2, 3)))
+    with pytest.raises(ValidationError, match="Media files must match"):
+        await dst_pkg.prepare_import(extra_buf.getvalue())
+
+    # Raw asset:<id> left inside a module archive's Markdown body is rejected.
+    raw_asset_buf = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(archive_bytes)) as src_zf, zipfile.ZipFile(raw_asset_buf, "w") as out_zf:
+        for info in src_zf.infolist():
+            raw = src_zf.read(info)
+            if info.filename == "Tavern.md":
+                raw = (raw.decode("utf-8") + "\n\n![Dangling](asset:med_raw_123)\n").encode("utf-8")
+            out_zf.writestr(info, raw)
+    with pytest.raises(ValidationError, match="archive asset paths"):
+        await dst_pkg.prepare_import(raw_asset_buf.getvalue())
+
+
+async def test_zip_round_trip_preserves_asset_role_and_face_focus(tmp_path):
+    """Exported module packages carry each image's role and custom face focus into a fresh workspace."""
+    from fireside.media.service.avatars import MediaAvatarFiles
+    from fireside.media.tests.media_helpers import make_world, png_bytes
+    from fireside.models.media import FaceFocus
+    from fireside.module.avatars import AvatarFiles
+    from fireside.module.service.modules import ModuleService
+    from fireside.module.service.packages import ModulePackageService
+
+    src = await make_world(tmp_path / "src")
+    src.env.container.bind_async(AvatarFiles, lambda: src.env.container.load(MediaAvatarFiles))
+    modules = await src.env.load(ModuleService)
+    src_pkg = await src.env.load(ModulePackageService)
+
+    async with src.env.write():
+        portrait = (
+            await src.assets.upload_asset(
+                world_id=src.s.world_id,
+                data=png_bytes((120, 60, 40), size=(600, 800)),
+                filename="mara.png",
+                role="portrait",
+                focus=FaceFocus(x=150, y=20, s=260),
+            )
+        ).asset
+        scene = (
+            await src.assets.upload_asset(
+                world_id=src.s.world_id,
+                data=png_bytes((40, 80, 120), size=(800, 450)),
+                filename="tavern.png",
+                role="scene",
+            )
+        ).asset
+        await src.entities.update_entity(src.s.entity_ids["Mara"], avatar_ref=portrait.id)
+        await src.entities.update_entity(src.s.entity_ids["Tavern"], avatar_ref=scene.id)
+        version = await modules.save_version(src.s.module_id, label="With focus")
+
+    async with src.env.read():
+        _, archive_bytes = await src_pkg.export(version.id)
+
+    dst = await make_world(tmp_path / "dst")
+    dst.env.container.bind_async(AvatarFiles, lambda: dst.env.container.load(MediaAvatarFiles))
+    dst_pkg = await dst.env.load(ModulePackageService)
+    parsed = await dst_pkg.prepare_import(archive_bytes)
+    async with dst.env.write():
+        imported = await dst_pkg.install(parsed)
+
+    by_name = {entity.name: entity for entity in imported.content.entities}
+    assert by_name["Mara"].avatar_ref and by_name["Tavern"].avatar_ref
+    async with dst.env.read():
+        dst_portrait = await dst.env.repos.media_assets.get(by_name["Mara"].avatar_ref)
+        dst_scene = await dst.env.repos.media_assets.get(by_name["Tavern"].avatar_ref)
+    assert dst_portrait is not None
+    assert dst_portrait.role == "portrait"
+    assert dst_portrait.focus == FaceFocus(x=150, y=20, s=260)
+    assert dst_portrait.provenance.kind == "imported"
+    assert dst_scene is not None
+    assert dst_scene.role == "scene"
+    assert dst_scene.focus is None
+    assert dst_scene.provenance.kind == "imported"

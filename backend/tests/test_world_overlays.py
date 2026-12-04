@@ -196,15 +196,34 @@ def test_rewritten_sample_upgrade_replaces_the_cast_and_keeps_opened_games(tmp_p
     from fireside_kernel.front_matter import split_front_matter
     from fireside.samples.play import load_play_sample
     from fireside.samples.service import installs as samples
+    from fireside.world.markdown.entry import file_text
 
     sample = load_play_sample("spring-pavilion")
     first = next(p for p, s in sample.files if (split_front_matter(p, s)[0].get("meta") or {}).get("seat"))
-    hero = split_front_matter(first, dict(sample.files)[first])[0]["name"]
+    first_front, _ = split_front_matter(first, dict(sample.files)[first])
+    hero = first_front["name"]
+    removed_avatar = first_front.get("avatar_ref")
     retired = "---\ntype: character\nname: Retired Hero\nseat: player\nseat_order: 1\nsummary: Gone.\n---\n\nOld.\n"
-    old_files = [(p, s) for p, s in sample.files if p != first] + [("Retired Hero.md", retired)]
+    old_files = []
+    for path, source in sample.files:
+        if path == first:
+            continue
+        if path == "module.md" and removed_avatar:
+            front, body = split_front_matter(path, source)
+            assets = dict(front.get("assets") or {})
+            assets.pop(removed_avatar, None)
+            front["assets"] = assets
+            source = file_text(front, body)
+        old_files.append((path, source))
+    old_files.append(("Retired Hero.md", retired))
+    old_assets = {k: v for k, v in sample.asset_files.items() if k != removed_avatar}
     with monkeypatch.context() as old:
         old.setattr(samples, "SAMPLE_VERSION", "5")
-        old.setattr(samples, "load_play_sample", lambda name: sample.model_copy(update={"files": old_files}))
+        old.setattr(
+            samples,
+            "load_play_sample",
+            lambda name: sample.model_copy(update={"files": old_files, "asset_files": old_assets}),
+        )
         with client_for(tmp_path) as host:
             installed = host.post(f"{API}/play/samples/spring-pavilion").json()
             game = open_game(host, installed["module_version_id"], human_gm=True)

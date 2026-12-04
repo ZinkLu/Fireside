@@ -31,6 +31,16 @@ def test_parse_standalone_asset_image_block():
     assert parse_body_image_block("![Archive](assets/med_01ABC)", prefix="assets/") == BodyImage(
         alt="Archive", asset_id="med_01ABC"
     )
+    assert parse_body_image_block(
+        "![Scene](assets/L02-spring-pavilion-after-fight.png)", prefix="assets/"
+    ) == BodyImage(alt="Scene", asset_id="L02-spring-pavilion-after-fight.png")
+    for bad_archive in (
+        "![Traversal](assets/../secret.png)",
+        "![Hidden](assets/.hidden.png)",
+        "![Subdir](assets/sub/img.png)",
+        "![DoubleDot](assets/a..b.png)",
+    ):
+        assert parse_body_image_block(bad_archive, prefix="assets/") is None, bad_archive
 
     # Reject non-matching forms: inline text, external URLs, relative paths, indented code, multiline, bad prefix
     for non_match in (

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 ASSET_PREFIX = "asset:"
 ARCHIVE_PREFIX = "assets/"
 _ASSET_ID_PATTERN = r"med_[A-Za-z0-9_-]+"
+_ARCHIVE_NAME_PATTERN = r"(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]*"
 
 _FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _ATX_HEADING_RE = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
@@ -17,15 +18,15 @@ _BLOCKQUOTE_RE = re.compile(r"^ {0,3}>")
 _LIST_INTERRUPT_RE = re.compile(r"^ {0,3}(?:[-*+][ \t]+\S|1[.)][ \t]+\S)")
 
 
-def _block_pattern(prefix: str) -> re.Pattern[str]:
+def _block_pattern(prefix: str, target_pattern: str = _ASSET_ID_PATTERN) -> re.Pattern[str]:
     return re.compile(
         rf"^(?P<lead> {{0,3}})!\[(?P<alt>[^\]\r\n]*)\]"
-        rf"\({re.escape(prefix)}(?P<id>{_ASSET_ID_PATTERN})\)(?P<trail>[ \t]*)$"
+        rf"\({re.escape(prefix)}(?P<id>{target_pattern})\)(?P<trail>[ \t]*)$"
     )
 
 
-_ASSET_BLOCK_RE = _block_pattern(ASSET_PREFIX)
-_ARCHIVE_BLOCK_RE = _block_pattern(ARCHIVE_PREFIX)
+_ASSET_BLOCK_RE = _block_pattern(ASSET_PREFIX, _ASSET_ID_PATTERN)
+_ARCHIVE_BLOCK_RE = _block_pattern(ARCHIVE_PREFIX, _ARCHIVE_NAME_PATTERN)
 
 
 def _pattern_for(prefix: str) -> re.Pattern[str]:

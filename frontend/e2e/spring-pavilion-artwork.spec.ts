@@ -1,0 +1,250 @@
+import { expect, test, type Locator } from "@playwright/test";
+import { API, openPanel, sampleVersion, watchErrors } from "./helpers";
+
+interface GameDetailOut {
+  id: string;
+  seats: { id: string; role: string; name: string; entity_id: string | null }[];
+}
+
+interface LobbyOut {
+  seats: { entity_id: string; name: string; role: string; avatar: { key: string; face: string } | null }[];
+}
+
+interface ModuleBookOut {
+  entries: { id: string; name: string; body_markdown: string; has_avatar: boolean; has_image: boolean }[];
+  images: Record<string, { key: string; width: number; height: number; face: string }>;
+}
+
+interface InviteOut {
+  url: string;
+}
+
+async function expectImageLoaded(locator: Locator) {
+  await expect(locator).toBeVisible();
+  await expect
+    .poll(async () => locator.evaluate((el) => el instanceof HTMLImageElement && el.complete && el.naturalWidth > 0))
+    .toBe(true);
+}
+
+test("Spring Pavilion renders bundled portraits, location scenes, GM book art, fallbacks, and viewer-scoped visibility", async ({
+  baseURL,
+  browser,
+  page,
+  request,
+}) => {
+  const errors = watchErrors(page);
+  const versionId = await sampleVersion(request);
+  const lobby: LobbyOut = await (await request.get(`${API}/module-versions/${versionId}/lobby`)).json();
+  const lobbyByName = new Map(lobby.seats.map((seat) => [seat.name, seat]));
+  const maLobby = lobbyByName.get("马长顺");
+  const fangLobby = lobbyByName.get("方小满");
+
+  if (!maLobby?.avatar || !fangLobby?.avatar) {
+    throw new Error("Expected bundled Spring Pavilion portraits in lobby");
+  }
+
+  // 1. Lobby spotlight and lineup pips render tuned character portraits.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/play/new/${versionId}`);
+  await expect(page.getByRole("button", { name: "开始这一局" })).toBeVisible();
+
+  await page.getByRole("button", { name: "查看 马长顺", exact: true }).click();
+  const spotlightImg = page.locator(`img[src*="/api/v1/media/img/${maLobby.avatar.key}/medium.webp"]`);
+  await expectImageLoaded(spotlightImg);
+  const maPipImg = page.locator(`img[src*="/api/v1/media/img/${maLobby.avatar.key}/${maLobby.avatar.face}.webp"]`);
+  await expectImageLoaded(maPipImg);
+
+  await page.getByRole("button", { name: "查看 方小满", exact: true }).click();
+  const fangSpotlightImg = page.locator(`img[src*="/api/v1/media/img/${fangLobby.avatar.key}/medium.webp"]`);
+  await expectImageLoaded(fangSpotlightImg);
+  const fangPipImg = page.locator(`img[src*="/api/v1/media/img/${fangLobby.avatar.key}/${fangLobby.avatar.face}.webp"]`);
+  await expectImageLoaded(fangPipImg);
+
+  // 2. Open a human-GM game with 马长顺 (AI, on scene) and 方小满 (open -> claimed by guest, kept away).
+  const detail: GameDetailOut = await (
+    await request.post(`${API}/module-versions/${versionId}/games`, {
+      data: {
+        seats: [
+          { occupant: "me", role: "gm" },
+          { entity_id: maLobby.entity_id, occupant: "ai" },
+          { entity_id: fangLobby.entity_id, occupant: "open" },
+        ],
+      },
+    })
+  ).json();
+
+  const gameId = detail.id;
+  const maSeat = detail.seats.find((seat) => seat.name === "马长顺");
+  const fangSeat = detail.seats.find((seat) => seat.name === "方小满");
+
+  if (!maSeat || !fangSeat) throw new Error("Expected 马长顺 and 方小满 seats");
+
+  const guestContext = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 } });
+
+  try {
+    const book: ModuleBookOut = await (await request.get(`${API}/games/${gameId}/book`)).json();
+    const bookByName = new Map(book.entries.map((entry) => [entry.name, entry]));
+    const springDoc = bookByName.get("春风亭");
+    const shenDoc = bookByName.get("沈宅");
+    const pavilionDoc = bookByName.get("镇街与旧木长亭");
+
+    if (!springDoc || !shenDoc || !pavilionDoc) throw new Error("Expected bundled location docs in GM book");
+
+    const altKeyOf = (markdown: string): string => {
+      const match = /!\[[^\]]*\]\(asset:(med_[A-Za-z0-9_-]+)\)/.exec(markdown);
+
+      if (!match) throw new Error("Expected standalone body image in location doc");
+      const view = book.images[match[1]];
+
+      if (!view) throw new Error(`Missing ImageView for ${match[1]}`);
+
+      return view.key;
+    };
+
+    const springAltKey = altKeyOf(springDoc.body_markdown);
+    const shenAltKey = altKeyOf(shenDoc.body_markdown);
+    const pavilionAltKey = altKeyOf(pavilionDoc.body_markdown);
+
+    // Put only 马长顺 on scene (方小满 is away) and open on Spring Pavilion's default image.
+    expect(
+      (
+        await request.post(`${API}/games/${gameId}/scene`, {
+          data: { title: "春风亭大堂", time: "一更", place: springDoc.id, members: [maSeat.id] },
+        })
+      ).ok(),
+    ).toBe(true);
+
+    // Unseated illustrated NPC (杜知礼), unseated un-illustrated NPC (赵四), and roll for 马长顺.
+    expect(
+      (await request.post(`${API}/games/${gameId}/npc-lines`, { data: { name: "杜知礼", speech: "借过，外头雪大。" } })).ok(),
+    ).toBe(true);
+    expect(
+      (await request.post(`${API}/games/${gameId}/npc-lines`, { data: { name: "赵四", speech: "今晚这店我们包了。" } })).ok(),
+    ).toBe(true);
+    expect(
+      (await request.post(`${API}/games/${gameId}/gm-rolls`, { data: { actor: "马长顺", formula: "1d20", reason: "察觉", target: 12 } })).ok(),
+    ).toBe(true);
+
+    // 3. Desktop Story Table checks as GM.
+    await page.goto(`/play/${gameId}`);
+
+    const backdrop = page.locator(".fs-table-backdrop__img:not(.is-leaving)");
+    await expectImageLoaded(backdrop);
+
+    // Cast list shows 马长顺's tuned face crop.
+    const maCastImg = page.locator(".fs-cast__row").filter({ hasText: "马长顺" }).locator(".fs-avatar > img");
+    await expectImageLoaded(maCastImg);
+    await expect(maCastImg).toHaveAttribute(
+      "src",
+      new RegExp(`/api/v1/media/img/${maLobby.avatar.key}/${maLobby.avatar.face}\\.webp$`),
+    );
+
+    // Unseated illustrated NPC (杜知礼) gets speaker face crop; un-illustrated NPC (赵四) falls back cleanly.
+    const duLine = page.locator(".fs-line--speech").filter({ hasText: "借过，外头雪大。" });
+    await expectImageLoaded(duLine.locator(".fs-speaker-cue__face > img"));
+
+    const zhaoLine = page.locator(".fs-line--speech").filter({ hasText: "今晚这店我们包了。" });
+    await expect(zhaoLine.locator(".fs-speaker-cue__face .fs-avatar__char")).toHaveText("赵");
+    await expect(zhaoLine.locator(".fs-speaker-cue__face > img")).toHaveCount(0);
+
+    // RollCard shows 马长顺's face avatar and standing portrait shows 马长顺.
+    const rollAvatar = page.locator(".fs-roll--card").filter({ hasText: "察觉" }).locator(".fs-roll__avatar > img");
+    await expectImageLoaded(rollAvatar);
+    await expect(rollAvatar).toHaveAttribute(
+      "src",
+      new RegExp(`/api/v1/media/img/${maLobby.avatar.key}/${maLobby.avatar.face}\\.webp$`),
+    );
+
+    const standing = page.locator(".fs-table-portrait__img");
+    await expectImageLoaded(standing);
+    await expect(standing).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${maLobby.avatar.key}/medium\\.webp$`));
+
+    // Character card modal in GM desk renders full portrait and face avatar.
+    await openPanel(page, "GM");
+    await page.getByRole("button", { name: "马长顺的操作" }).click();
+    await page.getByRole("menuitem", { name: "查看人物文档和线索" }).click();
+    const sheetDialog = page.getByRole("dialog", { name: "马长顺" });
+    await expectImageLoaded(sheetDialog.locator(".fs-sheet__portrait > img"));
+    await expectImageLoaded(sheetDialog.locator(".fs-sheet__head .fs-avatar > img"));
+    await sheetDialog.getByRole("button", { name: "关闭" }).click();
+
+    // GM Book renders the standalone alternate body images inside all 3 location documents.
+    await openPanel(page, "模组");
+
+    for (const [docLabel, key] of [
+      ["地点 / 春风亭", springAltKey],
+      ["地点 / 沈宅", shenAltKey],
+      ["地点 / 镇街与旧木长亭", pavilionAltKey],
+    ] as const) {
+      const entry = page.locator(".book-entry").filter({ hasText: docLabel }).first();
+      await entry.locator("summary").click();
+      const bodyImg = entry.locator("figure.fs-doc-image img");
+      await expectImageLoaded(bodyImg);
+      await expect(bodyImg).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${key}/medium\\.webp$`));
+    }
+
+    // 4. Switch scenes through all 3 alternate body images using the GM scene controls.
+    await openPanel(page, "GM");
+    await page.getByRole("button", { name: /^切换场景/ }).click();
+
+    await page.getByRole("combobox", { name: "场景配图（可选）" }).click();
+    await page.getByRole("option", { name: /春风亭·打斗后的大堂/ }).click();
+    await page.getByRole("button", { name: "更新场景" }).click();
+    await expect(backdrop).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${springAltKey}/medium\\.webp$`));
+    await expectImageLoaded(backdrop);
+
+    await page.getByRole("combobox", { name: "场景地点" }).click();
+    await page.getByRole("option", { name: /沈宅/ }).click();
+    await page.getByRole("combobox", { name: "场景配图（可选）" }).click();
+    await page.getByRole("option", { name: /沈宅·正堂暖炕病室/ }).click();
+    await page.getByRole("button", { name: "更新场景" }).click();
+    await expect(backdrop).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${shenAltKey}/medium\\.webp$`));
+    await expectImageLoaded(backdrop);
+
+    await page.getByRole("combobox", { name: "场景地点" }).click();
+    await page.getByRole("option", { name: /镇街与旧木长亭/ }).click();
+    await page.getByRole("combobox", { name: "场景配图（可选）" }).click();
+    await page.getByRole("option", { name: /旧木长亭·悬灯谈判/ }).click();
+    await page.getByRole("button", { name: "更新场景" }).click();
+    await expect(backdrop).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${pavilionAltKey}/medium\\.webp$`));
+    await expectImageLoaded(backdrop);
+
+    // 5. Mobile banner renders the active scene/body image and omits standing portrait.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mobileBanner = page.locator(".fs-phone-banner > img");
+    await expectImageLoaded(mobileBanner);
+    await expect(mobileBanner).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${pavilionAltKey}/medium\\.webp$`));
+    await expect(page.locator(".fs-table-portrait")).toHaveCount(0);
+
+    // 6. Away guest viewer (方小满) never receives scene backdrop, alternate images, or on-scene cast images.
+    const invite: InviteOut = await (await request.post(`${API}/games/${gameId}/seats/${fangSeat.id}/invites`, { data: {} })).json();
+    const guestPage = await guestContext.newPage();
+    const guestErrors = watchErrors(guestPage);
+    await guestPage.goto(new URL(invite.url).pathname);
+    await guestPage.getByLabel("你的名字").fill("小满访客");
+    await guestPage.getByRole("button", { name: "加入对局" }).click();
+    await guestPage.waitForURL(new RegExp(`/play/${gameId}$`));
+
+    await expect(guestPage.locator(".fs-table-backdrop__img")).toHaveCount(0);
+    await expect(guestPage.locator(".fs-phone-banner")).toHaveCount(0);
+    await expect(guestPage.locator(`img[src*="${pavilionAltKey}"]`)).toHaveCount(0);
+    await expect(guestPage.locator(`img[src*="${shenAltKey}"]`)).toHaveCount(0);
+    await expect(guestPage.locator(`img[src*="${springAltKey}"]`)).toHaveCount(0);
+    await expect(guestPage.locator(`img[src*="${maLobby.avatar.key}"]`)).toHaveCount(0);
+
+    // Away player still sees their own portrait in their 人物 tab.
+    await openPanel(guestPage, "人物");
+    const fangSheetPortrait = guestPage.locator(".fs-sheet__portrait > img");
+    await expectImageLoaded(fangSheetPortrait);
+    await expect(fangSheetPortrait).toHaveAttribute(
+      "src",
+      new RegExp(`/api/v1/media/img/${fangLobby.avatar.key}/medium\\.webp$`),
+    );
+    expect(guestErrors).toEqual([]);
+
+    expect(errors).toEqual([]);
+  } finally {
+    await guestContext.close();
+    await request.delete(`${API}/games/${gameId}`);
+  }
+});
