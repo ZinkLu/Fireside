@@ -772,13 +772,14 @@ test("Every non-rule document carries a portrait header and link pickers show it
   await page.goto(`/worlds/${world.id}?doc=${logbook.id}`);
   await expect(page.locator(".ed-head").getByRole("button", { name: "设置头像" })).toBeVisible();
 
-  // The link picker shows the portrait of the document it links to.
+  // The link picker shows the face rendition of the document it links to.
   const body = page.getByRole("textbox", { name: "正文", exact: true });
   await body.click();
   await page.keyboard.type("[[Keeper");
   const menu = page.getByRole("listbox", { name: "链接词条" });
   const option = menu.getByRole("option").filter({ has: page.getByText("Keeper", { exact: true }) });
   await expect(option.locator("img.fs-document-menu-avatar")).toBeVisible();
+  await expect(option.locator("img.fs-document-menu-avatar")).toHaveAttribute("src", face);
   await page.keyboard.press("Escape");
   expect(errors).toEqual([]);
 });
