@@ -317,7 +317,7 @@ export {
   type LobbyHeroProps,
 } from "./components/LobbyHero";
 
-export { GameList, GameRow, ModuleCard, ModuleGrid, type GameRowProps, type ModuleCardProps } from "./components/LobbyCards";
+export { GameList, GameRow, ModuleCard, ModuleGrid, type GameRowProps, type ModuleCardCoverImage, type ModuleCardProps } from "./components/LobbyCards";
 
 export { ProceduralCover, type ProceduralCoverProps, type ProceduralCoverVariant } from "./components/ProceduralCover";
 

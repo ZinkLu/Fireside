@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MODULE_THEME_PRESETS, moduleThemeVariables } from "../../../theme/src/index.ts";
-import { proceduralCoverVariables, sealInitial } from "./proceduralCover.ts";
+import { proceduralCoverVariables, sealInitial, shouldShowCoverImage } from "./proceduralCover.ts";
 
 test("procedural seal falls back to the first Unicode letter or number", () => {
   assert.equal(sealInitial("春风亭·雪夜刀"), "春");
@@ -96,4 +96,13 @@ test("five-theme procedural cover color snapshots follow ThemeScope", () => {
       sealTurn: "-1deg",
     },
   ]);
+});
+
+test("shouldShowCoverImage falls back to procedural cover when absent or failed, and recovers on a new src", () => {
+  assert.equal(shouldShowCoverImage(null, null), false);
+  assert.equal(shouldShowCoverImage(undefined, null), false);
+  assert.equal(shouldShowCoverImage({ src: "" }, null), false);
+  assert.equal(shouldShowCoverImage({ src: "/api/v1/media/img/a/medium.webp" }, null), true);
+  assert.equal(shouldShowCoverImage({ src: "/api/v1/media/img/a/medium.webp" }, "/api/v1/media/img/a/medium.webp"), false);
+  assert.equal(shouldShowCoverImage({ src: "/api/v1/media/img/b/medium.webp" }, "/api/v1/media/img/a/medium.webp"), true);
 });

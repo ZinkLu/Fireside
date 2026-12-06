@@ -338,3 +338,123 @@ async def test_zip_round_trip_preserves_asset_role_and_face_focus(tmp_path):
     assert dst_scene.role == "scene"
     assert dst_scene.focus is None
     assert dst_scene.provenance.kind == "imported"
+
+
+async def test_zip_round_trip_with_module_cover_strict_manifest_and_legacy_archive(tmp_path):
+    """Module cover_ref exports/imports strictly with metadata preserved, rejects tampering, and keeps legacy ZIPs working."""
+    import io
+    import zipfile
+
+    import pytest
+    from fireside_kernel.errors import ValidationError
+    from fireside_kernel.front_matter import split_front_matter
+
+    from fireside.media.service.avatars import MediaAvatarFiles
+    from fireside.media.tests.media_helpers import make_world, png_bytes
+    from fireside.module.avatars import AvatarFiles
+    from fireside.module.service.modules import ModuleService
+    from fireside.module.service.packages import ModulePackageService
+    from fireside.world.markdown.entry import file_text
+
+    src = await make_world(tmp_path / "src")
+    src.env.container.bind_async(AvatarFiles, lambda: src.env.container.load(MediaAvatarFiles))
+    modules = await src.env.load(ModuleService)
+    src_pkg = await src.env.load(ModulePackageService)
+
+    async with src.env.write():
+        cover = (
+            await src.assets.upload_asset(
+                world_id=src.s.world_id,
+                data=png_bytes((15, 75, 110), size=(960, 540)),
+                filename="harbor-cover.png",
+                role="cover",
+                license_note="CC BY 4.0",
+            )
+        ).asset
+        ws = await modules.get(src.s.module_id)
+        await modules.update(src.s.module_id, expected_revision=ws.module.revision, cover_ref=cover.id)
+        version = await modules.save_version(src.s.module_id, label="With cover")
+
+    async with src.env.read():
+        _, archive_bytes = await src_pkg.export(version.id)
+
+    with zipfile.ZipFile(io.BytesIO(archive_bytes)) as zf:
+        names = set(zf.namelist())
+        assert f"assets/{cover.id}" in names
+        front, _ = split_front_matter("module.md", zf.read("module.md").decode("utf-8"))
+        assert front["cover_ref"] == f"assets/{cover.id}"
+        assert front["assets"][f"assets/{cover.id}"]["role"] == "cover"
+        assert front["assets"][f"assets/{cover.id}"]["license_note"] == "CC BY 4.0"
+
+    dst = await make_world(tmp_path / "dst")
+    dst.env.container.bind_async(AvatarFiles, lambda: dst.env.container.load(MediaAvatarFiles))
+    dst_pkg = await dst.env.load(ModulePackageService)
+    dst_modules = await dst.env.load(ModuleService)
+    parsed = await dst_pkg.prepare_import(archive_bytes)
+    async with dst.env.write():
+        imported = await dst_pkg.install(parsed)
+
+    assert imported.content.cover_ref is not None and imported.content.cover_ref != cover.id
+    async with dst.env.read():
+        imported_ws = await dst_modules.get(imported.module_id)
+        imported_asset = await dst.env.repos.media_assets.get(imported.content.cover_ref)
+        refs = await dst.assets.references(imported.content.cover_ref)
+    assert imported_ws.module.cover_ref == imported.content.cover_ref
+    assert imported_asset is not None
+    assert imported_asset.blob_ref == cover.blob_ref
+    assert imported_asset.role == "cover"
+    assert imported_asset.license_note == "CC BY 4.0"
+    assert imported_asset.provenance.kind == "imported"
+    assert refs.module_cover_ids == (imported.module_id,)
+    assert refs.module_version_ids == (imported.id,)
+
+    # 1. Dangling cover_ref pointing to a missing archive asset fails strict validation.
+    dangling_buf = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(archive_bytes)) as z_in, zipfile.ZipFile(dangling_buf, "w") as z_out:
+        for info in z_in.infolist():
+            raw = z_in.read(info)
+            if info.filename == "module.md":
+                mf, body = split_front_matter("module.md", raw.decode("utf-8"))
+                mf["cover_ref"] = "assets/missing-cover.png"
+                raw = file_text(mf, body).encode("utf-8")
+            z_out.writestr(info, raw)
+    with pytest.raises(ValidationError, match="Media files must match"):
+        await dst_pkg.prepare_import(dangling_buf.getvalue())
+
+    # 2. Raw non-archive cover_ref (med_...) fails strict validation.
+    raw_id_buf = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(archive_bytes)) as z_in, zipfile.ZipFile(raw_id_buf, "w") as z_out:
+        for info in z_in.infolist():
+            raw = z_in.read(info)
+            if info.filename == "module.md":
+                mf, body = split_front_matter("module.md", raw.decode("utf-8"))
+                mf["cover_ref"] = "med_raw_cover"
+                raw = file_text(mf, body).encode("utf-8")
+            z_out.writestr(info, raw)
+    with pytest.raises(ValidationError, match="Media files must match"):
+        await dst_pkg.prepare_import(raw_id_buf.getvalue())
+
+    # 3. Unreferenced cover asset remaining in assets/ + manifest after dropping cover_ref fails strict validation.
+    unreferenced_buf = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(archive_bytes)) as z_in, zipfile.ZipFile(unreferenced_buf, "w") as z_out:
+        for info in z_in.infolist():
+            raw = z_in.read(info)
+            if info.filename == "module.md":
+                mf, body = split_front_matter("module.md", raw.decode("utf-8"))
+                mf.pop("cover_ref", None)
+                raw = file_text(mf, body).encode("utf-8")
+            z_out.writestr(info, raw)
+    with pytest.raises(ValidationError, match="Media files must match"):
+        await dst_pkg.prepare_import(unreferenced_buf.getvalue())
+
+    # 4. Legacy archive without cover_ref or assets imports cleanly with cover_ref=None.
+    legacy_buf = io.BytesIO()
+    with zipfile.ZipFile(legacy_buf, "w") as z_out:
+        z_out.writestr("Legacy/module.md", "---\ntitle: Legacy Harbor\n---\nOld bell.")
+        z_out.writestr("Legacy/Mara.md", "---\ntype: character\nseat: player\n---\nWatch officer.")
+    legacy_parsed = await dst_pkg.prepare_import(legacy_buf.getvalue())
+    async with dst.env.write():
+        legacy_version = await dst_pkg.install(legacy_parsed)
+    assert legacy_version.content.cover_ref is None
+    async with dst.env.read():
+        assert (await dst_modules.get(legacy_version.module_id)).module.cover_ref is None

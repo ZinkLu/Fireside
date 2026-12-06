@@ -6,7 +6,7 @@ from typing import Self
 from sqlalchemy import CheckConstraint, ForeignKey, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from fireside.models.ids import ModuleId, ModuleVersionId, WorldId
+from fireside.models.ids import MediaAssetId, ModuleId, ModuleVersionId, WorldId
 from fireside.models.module import Module, ModuleContent, ModuleVersion, ModuleVersionSummary
 from fireside.models.world import WorldSource
 from fireside.store.orm.base import Base
@@ -32,6 +32,7 @@ class ModuleEntity(Base):
         "sources_json", JsonOf(tuple[WorldSource, ...]), default=(), server_default=text("'[]'")
     )
     rules: Mapped[str] = mapped_column(default="", server_default=text("''"))
+    cover_ref: Mapped[MediaAssetId | None] = mapped_column(Text, default=None)
 
     def to_domain(self) -> Module:
         return Module(
@@ -42,6 +43,7 @@ class ModuleEntity(Base):
             rules=self.rules,
             source_world_id=self.source_world_id,
             sources=self.sources,
+            cover_ref=self.cover_ref,
             revision=self.revision,
             created_at=self.created_at,
             updated_at=self.updated_at,
@@ -60,6 +62,7 @@ class ModuleEntity(Base):
             updated_at=value.updated_at,
             source_world_id=value.source_world_id,
             sources=value.sources,
+            cover_ref=value.cover_ref,
         )
 
 

@@ -118,6 +118,7 @@ async def test_purge_in_use_then_gc(tmp_path):
         "entity_meta_ids": [],
         "entity_body_ids": [],
         "principal_ids": ["prn_01J00000000000000000000000"],
+        "module_cover_ids": [],
         "module_version_ids": [],
         "world_snapshot_ids": [],
         "rule_snapshot_ids": [],
@@ -420,3 +421,77 @@ async def test_references_follow_standalone_body_images_across_live_frozen_and_c
         await worlds.delete_world(temp_world.id)
     async with w.env.read():
         assert await w.env.repos.worlds.get(temp_world.id) is None
+
+
+async def test_references_and_gc_track_module_cover_across_live_frozen_and_delete(tmp_path):
+    """Module cover_ref blocks purge across live modules and frozen versions and clears cleanly on delete + GC."""
+    from fireside.module.service.modules import ModuleService
+
+    w = await make_world(tmp_path)
+    modules = await w.env.load(ModuleService)
+    cover = (await _upload(w, png_bytes((35, 90, 140), size=(640, 360)), role="cover", world_id=None)).asset
+    audio = (await _upload(w, wav_bytes(0.25), role="bgm")).asset
+
+    # Non-image or nonexistent asset cannot be assigned as a module cover.
+    async with w.env.read():
+        ws = await modules.get(w.s.module_id)
+    with pytest.raises(DomainError) as bad_kind:
+        async with w.env.write():
+            await modules.update(w.s.module_id, expected_revision=ws.module.revision, cover_ref=audio.id)
+    assert bad_kind.value.code == ErrorCode.E_VALIDATION
+
+    # Setting live cover_ref records module_cover_ids and blocks purge.
+    async with w.env.write():
+        ws = await modules.update(w.s.module_id, expected_revision=ws.module.revision, cover_ref=cover.id)
+    async with w.env.read():
+        live_refs = await w.assets.references(cover.id)
+    assert live_refs.module_cover_ids == (w.s.module_id,)
+    assert live_refs.module_version_ids == ()
+
+    with pytest.raises(DomainError) as in_use:
+        async with w.env.write():
+            await w.assets.purge_asset(cover.id)
+    assert in_use.value.code == ErrorCode.E_MEDIA_IN_USE
+    assert in_use.value.details["module_cover_ids"] == [w.s.module_id]
+
+    # Freezing a version retains the cover ref in module_version_ids even after clearing the live cover.
+    async with w.env.write():
+        frozen = await modules.save_version(w.s.module_id, label="With cover")
+        await modules.update(w.s.module_id, expected_revision=ws.module.revision, clear_cover=True)
+    async with w.env.read():
+        frozen_refs = await w.assets.references(cover.id)
+        checks = {c.name: c for c in await w.gc.integrity_check()}
+    assert frozen_refs.module_cover_ids == ()
+    assert frozen_refs.module_version_ids == (frozen.id,)
+    assert checks["blobs_missing"].status == "ok" and checks["blobs_orphans"].count == 0
+    with pytest.raises(DomainError) as still_used:
+        async with w.env.write():
+            await w.assets.purge_asset(cover.id)
+    assert still_used.value.code == ErrorCode.E_MEDIA_IN_USE
+    assert still_used.value.details["module_version_ids"] == [frozen.id]
+
+    # Deleting the module drops its frozen versions so the cover can be purged and GC'd.
+    async with w.env.write():
+        await modules.delete(w.s.module_id)
+        await w.assets.purge_asset(cover.id)
+        dry = await w.gc.gc_blobs(dry_run=True)
+        assert dry.orphans == 1 and w.blobs.exists(cover.blob_ref)
+        gc_rep = await w.gc.gc_blobs(dry_run=False)
+    assert gc_rep.orphans == 1 and not w.blobs.exists(cover.blob_ref)
+    async with w.env.read():
+        after_checks = {c.name: c for c in await w.gc.integrity_check()}
+    assert after_checks["blobs_orphans"].count == 0 and after_checks["blobs_missing"].count == 0
+
+    # A draft module's own container-local cover does not block deleting that draft module.
+    async with w.env.write():
+        draft = await modules.create(title="Draft Cover Module")
+        local_cover = (
+            await w.assets.upload_asset(
+                world_id=draft.world.id, data=png_bytes((200, 110, 40), size=(640, 360)), role="cover"
+            )
+        ).asset
+        await modules.update(draft.module.id, expected_revision=draft.module.revision, cover_ref=local_cover.id)
+        await modules.delete(draft.module.id)
+        await w.assets.purge_asset(local_cover.id)
+        gc_draft = await w.gc.gc_blobs(dry_run=False)
+    assert gc_draft.orphans == 1 and not w.blobs.exists(local_cover.blob_ref)

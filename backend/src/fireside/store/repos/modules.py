@@ -49,6 +49,7 @@ class ModuleRepository(BaseEntityRepository[ModuleEntity]):
                 rules=module.rules,
                 sources=module.sources,
                 source_world_id=module.source_world_id,
+                cover_ref=module.cover_ref,
                 revision=module.revision,
                 updated_at=module.updated_at,
             )

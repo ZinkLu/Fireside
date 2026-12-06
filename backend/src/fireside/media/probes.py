@@ -2,9 +2,29 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Protocol
 
 from fireside_kernel.blobs import BlobStore
+
+from fireside.models.media import FaceFocus
+
+
+@dataclass(frozen=True, kw_only=True)
+class BundledImage:
+    """Read-only image shipped with bundled content, served before installation."""
+
+    key: str
+    data: bytes
+    width: int
+    height: int
+    focus: FaceFocus | None = None
+
+
+class BundledImages(Protocol):
+    """Read-only lookup of bundled images by their stripped-original SHA-256 digest."""
+
+    def by_key(self, key: str) -> BundledImage | None: ...
 
 
 class ImageProbe(Protocol):
@@ -28,5 +48,7 @@ class AudioProbe(Protocol):
 __all__ = [
     "AudioProbe",
     "BlobStore",
+    "BundledImage",
+    "BundledImages",
     "ImageProbe",
 ]

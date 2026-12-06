@@ -9692,6 +9692,17 @@
             "title": "Sources",
             "default": []
           },
+          "cover_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Ref"
+          },
           "revision": {
             "type": "integer",
             "title": "Revision",
@@ -9792,6 +9803,17 @@
             "type": "string",
             "title": "Seed"
           },
+          "cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The module cover image, if configured"
+          },
           "missing": {
             "items": {
               "type": "string"
@@ -9815,6 +9837,7 @@
           "id",
           "title",
           "seed",
+          "cover",
           "missing",
           "latest_version"
         ],
@@ -9863,6 +9886,18 @@
             ],
             "title": "Rules",
             "description": "Optional rule system identifier"
+          },
+          "cover_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Ref",
+            "description": "Optional cover image media asset ID"
           }
         },
         "type": "object",
@@ -9913,6 +9948,17 @@
             "type": "array",
             "title": "Sources",
             "default": []
+          },
+          "cover_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Ref"
           },
           "revision": {
             "type": "integer",
@@ -10003,6 +10049,23 @@
             "title": "Rules",
             "description": "Rule system identifier; an empty value removes the binding"
           },
+          "cover_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Ref",
+            "description": "Cover image media asset ID; null clears the cover when provided"
+          },
+          "clear_cover": {
+            "type": "boolean",
+            "title": "Clear Cover",
+            "default": false
+          },
           "file_tree": {
             "anyOf": [
               {
@@ -10075,6 +10138,17 @@
           "rule_schema": {
             "$ref": "#/components/schemas/RuleDocumentSchema"
           },
+          "cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The module cover image, if configured"
+          },
           "missing": {
             "items": {
               "type": "string"
@@ -10098,6 +10172,7 @@
           "module",
           "world",
           "rule_schema",
+          "cover",
           "missing",
           "latest_version"
         ],
@@ -11223,6 +11298,14 @@
             "title": "Principal Ids",
             "default": []
           },
+          "module_cover_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Module Cover Ids",
+            "default": []
+          },
           "module_version_ids": {
             "items": {
               "type": "string"
@@ -11850,6 +11933,17 @@
             "type": "string",
             "title": "License Note"
           },
+          "cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The bundled sample cover image, if configured"
+          },
           "module_id": {
             "anyOf": [
               {
@@ -11879,6 +11973,7 @@
           "title",
           "description",
           "license_note",
+          "cover",
           "module_id",
           "module_version_id"
         ],

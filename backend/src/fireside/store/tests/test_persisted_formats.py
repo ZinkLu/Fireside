@@ -226,5 +226,23 @@ def test_legacy_scene_and_event_detail_load_without_doc_pointers():
     assert legacy_detail is not None and legacy_detail.scene_title is None and legacy_detail.scene_time is None
 
 
+def test_module_content_cover_ref_omitted_when_unset_and_round_trips_when_set():
+    from fireside.models.ids import MediaAssetId
+
+    assert "cover_ref" not in CONTENT.model_dump()
+    assert "cover_ref" not in (_column(ModuleContent, CONTENT) or "")
+    legacy_json = json.loads(SNAPSHOT.read_text(encoding="utf-8"))["columns"]["module_content"]
+    loaded_legacy = JsonOf(ModuleContent).process_result_value(legacy_json, None)
+    assert loaded_legacy == CONTENT
+    assert loaded_legacy is not None and loaded_legacy.cover_ref is None
+
+    cover_id = MediaAssetId("med_01J0000000000000000000000H")
+    with_cover = CONTENT.model_copy(update={"cover_ref": cover_id})
+    encoded = _column(ModuleContent, with_cover)
+    assert encoded is not None and f'"cover_ref":"{cover_id}"' in encoded
+    assert JsonOf(ModuleContent).process_result_value(encoded, None) == with_cover
+    assert content_fingerprint(with_cover) != content_fingerprint(CONTENT)
+
+
 if __name__ == "__main__":
     SNAPSHOT.write_text(json.dumps(current_formats(), indent=2) + "\n", encoding="utf-8")

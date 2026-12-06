@@ -39,6 +39,7 @@ from fireside.models.world import Entity, LibraryEntry, TreeNode, WorldSource
 from fireside.play.recap import transcript_filenames
 from fireside.play.service.games import gm_seat
 from fireside.play.service.table import user_key
+from fireside.samples.covers import SampleCoverCatalog
 from fireside.samples.play import list_play_samples
 from fireside.server.container import ServerContainer
 from fireside.server.deps import (
@@ -176,6 +177,7 @@ class ModuleCardOut(BaseModel):
     id: ModuleId
     title: str
     seed: str
+    cover: ImageView | None = Field(description="The module cover image, if configured")
     #: Requirements remaining before a playable version can be saved.
     missing: tuple[str, ...]
     latest_version: ModuleVersionOut | None
@@ -186,6 +188,7 @@ class SampleOut(BaseModel):
     title: str
     description: str
     license_note: str
+    cover: ImageView | None = Field(description="The bundled sample cover image, if configured")
     module_id: ModuleId | None
     module_version_id: ModuleVersionId | None
 
@@ -235,11 +238,16 @@ async def library(
     modules: ModuleService = Depends(module_service),
     games: GameService = Depends(game_service),
     sample_svc: SampleService = Depends(sample_service),
+    images: MediaImageService = Depends(media_image_service),
 ) -> LibraryOut:
     specs = await asyncio.to_thread(list_play_samples)
+    sample_covers = await c.resolve(SampleCoverCatalog)
     async with read(c):
+        module_list = await modules.list()
+        covers = await images.views(module.cover_ref for module in module_list if module.cover_ref)
+        modules_by_id = {module.id: module for module in module_list}
         cards: list[ModuleCardOut] = []
-        for module in await modules.list():
+        for module in module_list:
             # Cards load summary fields without reading every frozen version.
             missing, latest = await modules.card(module)
             cards.append(
@@ -247,6 +255,7 @@ async def library(
                     id=module.id,
                     title=module.title,
                     seed=module.seed,
+                    cover=covers.get(module.cover_ref) if module.cover_ref else None,
                     missing=missing,
                     latest_version=ModuleVersionOut.of(latest) if latest else None,
                 )
@@ -254,12 +263,20 @@ async def library(
         samples: list[SampleOut] = []
         for spec in specs:
             installed = await sample_svc.current(spec.name)
+            installed_module = modules_by_id.get(installed.module_id) if installed else None
+            if installed_module and installed_module.cover_ref:
+                sample_cover = covers.get(installed_module.cover_ref)
+            elif spec.cover_ref:
+                sample_cover = await asyncio.to_thread(sample_covers.view_for_sample, spec.name)
+            else:
+                sample_cover = None
             samples.append(
                 SampleOut(
                     name=spec.name,
                     title=spec.title,
                     description=spec.description,
                     license_note=spec.license_note,
+                    cover=sample_cover,
                     module_id=installed.module_id if installed else None,
                     module_version_id=installed.module_version_id if installed else None,
                 )
@@ -276,15 +293,25 @@ async def library(
 
 @router.post("/play/samples/{name}", status_code=201, operation_id="play_install_sample")
 async def install_sample(
-    name: str, sample_svc: SampleService = Depends(sample_service), _: Principal = Depends(owner_only)
+    name: str,
+    c: ServerContainer = Depends(get_container),
+    modules: ModuleService = Depends(module_service),
+    sample_svc: SampleService = Depends(sample_service),
+    images: MediaImageService = Depends(media_image_service),
+    _: Principal = Depends(owner_only),
 ) -> SampleOut:
     installed = await sample_svc.install(name)
     spec = next(spec for spec in await asyncio.to_thread(list_play_samples) if spec.name == name)
+    async with read(c):
+        version = await modules.version(installed.module_version_id)
+        cover_ref = version.content.cover_ref
+        cover = (await images.views((cover_ref,))).get(cover_ref) if cover_ref else None
     return SampleOut(
         name=spec.name,
         title=spec.title,
         description=spec.description,
         license_note=spec.license_note,
+        cover=cover,
         module_id=installed.module_id,
         module_version_id=installed.module_version_id,
     )

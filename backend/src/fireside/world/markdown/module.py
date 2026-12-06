@@ -14,7 +14,7 @@ from fireside_kernel.text import normalize_name
 from pydantic import TypeAdapter
 from pydantic import ValidationError as InputError
 
-from fireside.models.ids import EntityId, RuleSnapshotId, WorldId, stable_id
+from fireside.models.ids import EntityId, MediaAssetId, RuleSnapshotId, WorldId, stable_id
 from fireside.models.module import ModuleContent
 from fireside.models.rule import RuleDocumentSchema, check_rule_id
 from fireside.models.world import Entity, TreeNode, WorldSource, document_paths
@@ -150,6 +150,10 @@ def parse_module_sources(sources: ModuleSources, schema: RuleDocumentSchema | No
     rank = {node.id: index for index, node in enumerate(tree)}
     entities.sort(key=lambda entity: rank.get(entity.id, len(tree)))
     f = sources.front
+    raw_cover = f.get("cover_ref")
+    if raw_cover is not None and not isinstance(raw_cover, str):
+        raise ValidationError("Invalid module cover reference")
+    cover_ref = MediaAssetId(raw_cover.strip()) if isinstance(raw_cover, str) and raw_cover.strip() else None
 
     return ModuleFolder(
         ModuleContent(
@@ -162,6 +166,7 @@ def parse_module_sources(sources: ModuleSources, schema: RuleDocumentSchema | No
             world_name=str(f.get("world_name") or f["title"]),
             world_description=str(f.get("description", "")),
             license_note=f.get("license"),
+            cover_ref=cover_ref,
             entities=tuple(entities),
             file_tree=tuple(tree),
         ),
@@ -198,6 +203,8 @@ def module_files(content: ModuleContent, *, rule_folder: str = "") -> list[tuple
         front["source_world_id"] = content.source_world_id
     if content.rule_snapshot_id:
         front["rule_snapshot_id"] = content.rule_snapshot_id
+    if content.cover_ref:
+        front["cover_ref"] = content.cover_ref
     if rule_folder:
         front["rule_folder"] = rule_folder
     files = []

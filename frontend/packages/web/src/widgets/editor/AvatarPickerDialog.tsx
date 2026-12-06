@@ -1,9 +1,10 @@
 import type { MediaAsset, Page } from "@fireside/api-client";
 import { Banner, Button, Dialog, FilePicker } from "@fireside/ui";
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { useMediaAsset } from "../../entities/media";
 import { useClient } from "../../shared/api/client";
-import { mediaImageUrl } from "../../shared/api/mediaImage";
+import { coverImageSrcSet, mediaImageUrl } from "../../shared/api/mediaImage";
 import { useAction } from "../../shared/api/useAction";
 import { errorText } from "../../shared/i18n/errors";
 import { FaceFrameEditor } from "./FaceFrameEditor";
@@ -12,7 +13,7 @@ interface AvatarPickerDialogProps {
   worldId: string;
   current: string | null;
   documentName: string;
-  mode?: "avatar" | "body";
+  mode?: "avatar" | "body" | "cover";
   onSelect?: (avatarId: string | null) => void;
   onPickAsset?: (asset: MediaAsset) => void;
   onClose: () => void;
@@ -40,7 +41,7 @@ function AvatarOption({ asset, selected, disabled, onPick }: {
   );
 }
 
-/** Visual image picker with direct upload and media library selection, shared by avatars and body images. */
+/** Visual image picker with direct upload and media library selection, shared by avatars, body images, and module covers. */
 export function AvatarPickerDialog({
   worldId,
   current,
@@ -52,8 +53,11 @@ export function AvatarPickerDialog({
 }: AvatarPickerDialogProps) {
   const client = useClient();
   const isBody = mode === "body";
-  const portrait = useMediaAsset(isBody ? null : current);
-  const currentImage = portrait.data?.image;
+  const isCover = mode === "cover";
+  const isAvatar = mode === "avatar";
+  const currentAsset = useMediaAsset(isBody ? null : current);
+  const currentImage = currentAsset.data?.image;
+  const [failedPreviewKey, setFailedPreviewKey] = useState<string | null>(null);
 
   const media = useQuery({
     queryKey: ["media", worldId, "document-avatars"],
@@ -70,10 +74,15 @@ export function AvatarPickerDialog({
     (file: File) => {
       const stem = file.name.replace(/\.[^.]+$/, "");
 
-      return client.upload<MediaAsset>(`/worlds/${worldId}/media`, file, {
-        title: isBody ? stem : (documentName.trim() || stem),
-        role: isBody ? "reference" : "portrait",
-      });
+      const title = isBody
+        ? stem
+        : isCover
+          ? (stem || (documentName.trim() ? `${documentName.trim()} 封面` : "模组封面"))
+          : (documentName.trim() || stem);
+
+      const role = isBody ? "reference" : isCover ? "cover" : "portrait";
+
+      return client.upload<MediaAsset>(`/worlds/${worldId}/media`, file, { title, role });
     },
     {
       invalidate: [["media", worldId]],
@@ -83,30 +92,52 @@ export function AvatarPickerDialog({
   );
 
   const items = media.data?.items ?? [];
+  const dialogTitle = isBody ? "插入图片" : isCover ? "选择封面" : "选择头像";
+  const uploadLabel = isBody ? "上传新图片" : isCover ? "上传新封面" : "上传新头像";
+
+  const emptyText = isBody
+    ? "上传第一张图片，就能直接插入正文。"
+    : isCover
+      ? "画册里空着，可以直接上传一张封面图。"
+      : "画册里还没有肖像，可以直接上传一张。";
 
   return (
     <Dialog
       open
-      title={isBody ? "插入图片" : "选择头像"}
+      title={dialogTitle}
       onClose={() => { if (!upload.isPending) onClose(); }}
       footer={!isBody && current ? (
         <Button
           disabled={upload.isPending}
           onClick={() => { onSelect?.(null); onClose(); }}
         >
-          移除头像
+          {isCover ? "移除封面" : "移除头像"}
         </Button>
       ) : undefined}
     >
       <div className="ed-dialog-grid">
-        {!isBody && portrait.data && currentImage ? (
+        {isAvatar && currentAsset.data && currentImage ? (
           <div className="ed-avatar-section">
             <span className="ed-avatar-section-label">头像取景</span>
-            <FaceFrameEditor key={currentImage.face} asset={portrait.data} image={currentImage} worldId={worldId} />
+            <FaceFrameEditor key={currentImage.face} asset={currentAsset.data} image={currentImage} worldId={worldId} />
+          </div>
+        ) : null}
+        {isCover && currentImage && failedPreviewKey !== currentImage.key ? (
+          <div className="ed-avatar-section">
+            <span className="ed-avatar-section-label">当前封面</span>
+            <div className="ed-cover-picker-preview">
+              <img
+                src={mediaImageUrl(currentImage.key, "medium")}
+                srcSet={coverImageSrcSet(currentImage)}
+                sizes="(max-width: 640px) 100vw, 480px"
+                alt={`${documentName || "模组"} 封面`}
+                onError={() => { setFailedPreviewKey(currentImage.key); }}
+              />
+            </div>
           </div>
         ) : null}
         <FilePicker
-          label={isBody ? "上传新图片" : "上传新头像"}
+          label={uploadLabel}
           accept="image/png,image/jpeg,image/webp"
           disabled={upload.isPending}
           hint="PNG / JPG / WebP"
@@ -129,7 +160,7 @@ export function AvatarPickerDialog({
             </div>
           </div>
         ) : media.isSuccess ? (
-          <p className="muted" style={{ margin: 0 }}>{isBody ? "上传第一张图片，就能直接插入正文。" : "画册里还没有肖像，可以直接上传一张。"}</p>
+          <p className="muted" style={{ margin: 0 }}>{emptyText}</p>
         ) : null}
       </div>
     </Dialog>

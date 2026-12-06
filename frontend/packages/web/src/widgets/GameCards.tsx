@@ -9,6 +9,7 @@ import { SeatAvatar } from "../features/table/CastList";
 import { seatColorOf } from "../features/table/seatColor";
 import { SampleAction } from "../features/installSample";
 import { useClient } from "../shared/api/client";
+import { toModuleCardCoverImage } from "../shared/api/mediaImage";
 import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
 import { errorText } from "../shared/i18n/errors";
@@ -171,6 +172,7 @@ export function AdventureCard({ module, index = 0 }: { module: ApiModuleCard; in
           title={module.title}
           coverTitle={module.title}
           coverSeed={module.id}
+          coverImage={toModuleCardCoverImage(module.cover, module.title)}
           description={module.seed || undefined}
           actions={
             startTo ? (
@@ -200,6 +202,7 @@ export function SampleCard({ sample, primary = false, index = 0 }: { sample: Sam
           title={sample.title}
           coverTitle={sample.title}
           coverSeed={sample.name}
+          coverImage={toModuleCardCoverImage(sample.cover, sample.title)}
           description={sample.description}
           note={sample.license_note || undefined}
           actions={<SampleAction sample={sample} primary={primary} />}
