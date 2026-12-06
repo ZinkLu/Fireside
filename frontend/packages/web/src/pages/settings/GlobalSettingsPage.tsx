@@ -1,5 +1,6 @@
 // glossary-exception: Global settings use model terminology.
 import type { MediaAsset, Preferences } from "@fireside/api-client";
+import { ownerDisplayNameOf } from "@fireside/domain";
 import { Avatar, Button, Field, FilePicker, List, MotionReveal, Segmented, Select, Table, TABLE_READ_SIZE_OPTIONS, TextInput } from "@fireside/ui";
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
@@ -61,7 +62,7 @@ function PreferencesForm({ prefs }: { prefs: Preferences }) {
   const upload = useAction((file: File) => c.upload<MediaAsset>("/media", file, { title: "个人头像" }), { onSuccess: (asset) => { auto.commit({ ...p, avatar_ref: asset.id }); } });
   const avatarImage = useMediaAsset(p.avatar_ref).data?.image;
   const avatarSrc = p.avatar_ref && avatarImage ? mediaImageUrl(avatarImage.key, "thumb") : null;
-  const shownName = p.display_name.trim() || "我";
+  const shownName = ownerDisplayNameOf(p.display_name);
 
   return (
     <section className="panel" onBlur={auto.flush}>
@@ -99,7 +100,7 @@ function PreferencesForm({ prefs }: { prefs: Preferences }) {
         </div>
         <div className="profile-card-row__identity">
           <Field label="显示名称">
-            <TextInput value={p.display_name} onChange={(display_name) => { auto.edit({ ...p, display_name }); }} placeholder="显示名称" />
+            <TextInput value={p.display_name} onChange={(display_name) => { auto.edit({ ...p, display_name }); }} placeholder="我" />
           </Field>
         </div>
       </div>

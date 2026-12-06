@@ -1,5 +1,5 @@
 import type { GameDetail, InviteOut, InviteStatus, SeatOccupant, SeatPublic } from "@fireside/api-client";
-import { isString, type JsonObject, type JsonValue } from "@fireside/domain";
+import { humanOccupantLabel, isString, type JsonObject, type JsonValue } from "@fireside/domain";
 import {
   Banner,
   GM_OCCUPANT_OPTIONS,
@@ -273,7 +273,7 @@ function SeatRow({
   const badge = mine ? (
     <Tag tone="you">你</Tag>
   ) : friendSeated ? (
-    <Tag tone="outline">{seat.occupant_name || "朋友"}</Tag>
+    <Tag tone="outline">{humanOccupantLabel(seat.occupant_name, false)}</Tag>
   ) : pendingInvite ? (
     <span className="fs-seat-invite-badge" role="img" title="已发邀请" aria-label="已发邀请">
       <Icon name="link" size={12} />

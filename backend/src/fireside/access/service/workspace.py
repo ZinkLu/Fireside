@@ -34,6 +34,9 @@ class WorkspaceSettingsService(BaseService):
         except ModelValidationError as exc:
             raise ValidationError("Invalid preferences", {"reason": str(exc)}) from exc
         await self.save("preferences", preferences)
-        if changes.get("display_name") or "avatar_ref" in changes:
-            await self.views.update_owner_profile(preferences.display_name, preferences.avatar_ref)
+        if "display_name" in changes or "avatar_ref" in changes:
+            await self.views.update_owner_profile(
+                preferences.display_name if "display_name" in changes else None,
+                preferences.avatar_ref,
+            )
         return preferences

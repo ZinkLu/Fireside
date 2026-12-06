@@ -335,7 +335,7 @@ function SceneInfo({ ctx }: { ctx: TableCtx }) {
           />
         )}
       >
-        <CastList game={game} thinking={ctx.thinking} />
+        <CastList game={game} thinking={ctx.thinking} isGuest={ctx.isGuest} />
       </PanelSection>
 
       {chapters.length > 0 ? (

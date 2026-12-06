@@ -136,8 +136,10 @@ class EventDetail(FrozenModel):
     voice: str = ""
     shared: tuple[SeatId, ...] = ()
     doc: EntityId | None = None
-    #: Empty image is omitted from `model_dump()` so existing rows stay byte-identical.
+    #: Empty image and scene heading fields are omitted from `model_dump()` so existing rows stay byte-identical.
     image: MediaAssetId | None = Field(default=None, exclude_if=lambda v: v is None)
+    scene_title: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    scene_time: str | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class EventVisibility(FrozenModel):

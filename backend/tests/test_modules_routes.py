@@ -102,6 +102,20 @@ def test_saved_version_is_frozen_while_the_module_keeps_changing(client):
     assert [v["id"] for v in client.get(f"{API}/modules/{module_id}/versions").json()] == [version_id]
 
 
+def test_unlabeled_and_custom_module_version_labels(client):
+    workspace = ready(client, create(client))
+    module_id = workspace["module"]["id"]
+    unlabeled = client.post(f"{API}/modules/{module_id}/versions", json={})
+    assert unlabeled.status_code == 201 and unlabeled.json()["label"] == ""
+    whitespace = client.post(f"{API}/modules/{module_id}/versions", json={"label": "   "})
+    assert whitespace.status_code == 201 and whitespace.json()["id"] == unlabeled.json()["id"]
+    for explicit in ("First pass", "Sample", "Version 1"):
+        custom = client.post(f"{API}/modules/{module_id}/versions", json={"label": explicit})
+        assert custom.status_code == 201 and custom.json()["label"] == explicit
+    labels = [(v["number"], v["label"]) for v in client.get(f"{API}/modules/{module_id}/versions").json()]
+    assert labels == [(4, "Version 1"), (3, "Sample"), (2, "First pass"), (1, "")]
+
+
 def test_module_with_games_cannot_be_deleted(client):
     workspace = ready(client, create(client))
     module_id = workspace["module"]["id"]

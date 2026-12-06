@@ -25,9 +25,58 @@ export function presentSeatCount(seats: readonly Pick<SeatPublic, "role" | "on_s
   return seats.filter(seat => seat.role === "gm" || seat.on_scene).length;
 }
 
+export interface SceneHeadingParts {
+  title: string;
+  meta: string;
+}
+
+/** Split a legacy scene transition line into its title and optional trailing time/meta segment. */
+export function splitSceneText(text: string): SceneHeadingParts {
+  const separator = text.lastIndexOf(", ");
+
+  if (separator > 0) {
+    return {
+      title: text.slice(0, separator).trim(),
+      meta: text.slice(separator + 2).trim(),
+    };
+  }
+
+  return { title: text.trim(), meta: "" };
+}
+
+/** Resolve structured scene heading fields from a scene event, falling back to legacy text splitting. */
+export function sceneHeadingOf(event: Pick<GameEvent, "text" | "detail">): SceneHeadingParts {
+  const title = event.detail.scene_title?.trim() ?? "";
+  const meta = event.detail.scene_time?.trim() ?? "";
+
+  if (title || meta) {
+    return { title, meta };
+  }
+
+  return splitSceneText(event.text);
+}
+
 /** Use a generic speaker label for NPCs who have not been introduced. */
 export function seatNameOf(seats: readonly Pick<SeatPublic, "id" | "name">[], seatId: string | null | undefined): string {
   return seats.find((seat) => seat.id === seatId)?.name ?? "有人";
+}
+
+/** Resolve the owner's self-facing display name, falling back to a localized default when unset. */
+export function ownerDisplayNameOf(displayName: string | null | undefined): string {
+  const trimmed = displayName?.trim();
+
+  if (trimmed) return trimmed;
+
+  return "我";
+}
+
+/** Resolve the badge text for a human-occupied seat held by someone other than the viewer. */
+export function humanOccupantLabel(occupantName: string | null | undefined, viewerIsGuest = false): string {
+  const trimmed = occupantName?.trim();
+
+  if (trimmed) return trimmed;
+
+  return viewerIsGuest ? "房主" : "朋友";
 }
 
 /** Use the first character of the name when no portrait is available. */

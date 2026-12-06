@@ -208,7 +208,12 @@ class ModuleService(BaseService):
         )
 
     async def save_version(
-        self, module_id: ModuleId, *, label: str = "", snapshot_id: RuleSnapshotId | None = None
+        self,
+        module_id: ModuleId,
+        *,
+        label: str = "",
+        snapshot_id: RuleSnapshotId | None = None,
+        force: bool = False,
     ) -> ModuleVersion:
         workspace = await self.get(module_id)
         if workspace.missing:
@@ -223,7 +228,8 @@ class ModuleService(BaseService):
             content = content.model_copy(update={"rule_snapshot_id": snapshot_id})
         fingerprint = content_fingerprint(content)
         latest = workspace.latest_version
-        if latest is not None and latest.fingerprint == fingerprint and not label.strip():
+        clean_label = label.strip()
+        if not force and latest is not None and latest.fingerprint == fingerprint and not clean_label:
             # Load the full version only when returning an existing revision.
             return await self.version(latest.id)
         number = (latest.number if latest else 0) + 1
@@ -231,7 +237,7 @@ class ModuleService(BaseService):
             id=new_module_version_id(),
             module_id=module_id,
             number=number,
-            label=label.strip() or f"Version {number}",
+            label=clean_label,
             fingerprint=fingerprint,
             content=content,
             created_at=self.clock.now(),
@@ -269,7 +275,7 @@ class ModuleService(BaseService):
         module = await self._module(installed.module_id)
         current = await self.content(module.id)
         if current.model_copy(update={"rule_snapshot_id": installed.content.rule_snapshot_id}) != installed.content:
-            return await self.install(content, origin=origin, label="Sample")
+            return await self.install(content, origin=origin)
         existing_dirs = document_paths(current.file_tree)
         incoming_dirs = document_paths(content.file_tree)
         existing_by_path = {(*existing_dirs.get(doc.id, ()), doc.name): doc for doc in current.entities}
@@ -308,7 +314,7 @@ class ModuleService(BaseService):
                 }
             )
         )
-        return await self.save_version(module.id, label="Sample", snapshot_id=content.rule_snapshot_id)
+        return await self.save_version(module.id, snapshot_id=content.rule_snapshot_id, force=True)
 
     async def install(self, content: ModuleContent, *, origin: Origin, label: str = "") -> ModuleVersion:
         if content.rules:

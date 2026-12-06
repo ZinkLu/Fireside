@@ -2515,6 +2515,10 @@ export interface components {
                 [key: string]: components["schemas"]["JsonValue"];
             };
             roll?: components["schemas"]["RollOutcome"] | null;
+            /** Scene Time */
+            scene_time?: string | null;
+            /** Scene Title */
+            scene_title?: string | null;
             /**
              * Shared
              * @default []
@@ -3672,7 +3676,7 @@ export interface components {
             currency: "CNY" | "USD";
             /**
              * Display Name
-             * @default Me
+             * @default
              */
             display_name: string;
             /**

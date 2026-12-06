@@ -558,7 +558,12 @@ class TableService(BaseService):
                 heading,
                 await self.scene_visibility(game),
                 author=gm.id,
-                detail=EventDetail(doc=scene.place, image=scene.image),
+                detail=EventDetail(
+                    doc=scene.place,
+                    image=scene.image,
+                    scene_title=scene.title or None,
+                    scene_time=scene.time or None,
+                ),
                 key=client_key,
             )
         return game

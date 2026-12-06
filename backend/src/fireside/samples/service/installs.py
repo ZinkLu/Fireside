@@ -123,7 +123,7 @@ class SampleService(BaseService):
             version = (
                 await self.module_service.upgrade_sample(existing.module_version_id, content, origin)
                 if existing
-                else await self.module_service.install(content, origin=origin, label="Sample")
+                else await self.module_service.install(content, origin=origin)
             )
             await self.sample_installs.add(
                 name=name, version=SAMPLE_VERSION, module_id=version.module_id, module_version_id=version.id

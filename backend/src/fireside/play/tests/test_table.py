@@ -140,6 +140,22 @@ async def test_present_seats_share_one_scene_and_presence_follows_scene_members(
     ]
 
 
+async def test_scene_events_persist_structured_heading_and_legacy_text(bench):
+    game = await bench.open(bench.human_gm())
+    async with bench.env.write():
+        await bench.table.set_scene(game.id, time="Midnight, Heavy Snow")
+        await bench.table.set_scene(game.id, title="Spring Pavilion, Second Floor", time="")
+        await bench.table.set_scene(game.id, title="Belfry, North Wing", time="Dusk, Day 2")
+        await bench.table.set_scene(game.id, time="Dawn")
+    scene_events = [e for e in await bench.visible(game.id, None) if e.kind == "scene"]
+    assert [(e.text, e.detail.scene_title, e.detail.scene_time) for e in scene_events] == [
+        ("Midnight, Heavy Snow", None, "Midnight, Heavy Snow"),
+        ("Spring Pavilion, Second Floor", "Spring Pavilion, Second Floor", None),
+        ("Belfry, North Wing, Dusk, Day 2", "Belfry, North Wing", "Dusk, Day 2"),
+        ("Belfry, North Wing, Dawn", "Belfry, North Wing", "Dawn"),
+    ]
+
+
 async def test_frozen_state_calculation_and_synchronous_roll(bench):
     game = await bench.open(bench.me())
     seats = await bench.seats(game.id)

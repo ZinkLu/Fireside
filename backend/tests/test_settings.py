@@ -116,8 +116,18 @@ def test_config_rejects_removed_agent_loop(tmp_path):
 def test_preferences_and_policy(client):
     policy = client.get(f"{API}/settings/policy").json()
     assert policy["test_model"] is True and policy["max_upload_mb"] > 0
-    saved = client.put(f"{API}/settings/preferences", json=client.get(f"{API}/settings/preferences").json())
+    prefs = client.get(f"{API}/settings/preferences").json()
+    assert prefs["display_name"] == ""
+    assert client.get(f"{API}/me").json()["principal"]["display_name"] == ""
+    saved = client.put(f"{API}/settings/preferences", json=prefs)
     assert saved.status_code == 200
+    for explicit in ("Owner", "Me", "Captain Lin"):
+        updated = client.put(f"{API}/settings/preferences", json={"display_name": explicit})
+        assert updated.status_code == 200 and updated.json()["display_name"] == explicit
+        assert client.get(f"{API}/me").json()["principal"]["display_name"] == explicit
+    cleared = client.put(f"{API}/settings/preferences", json={"display_name": ""})
+    assert cleared.status_code == 200 and cleared.json()["display_name"] == ""
+    assert client.get(f"{API}/me").json()["principal"]["display_name"] == ""
 
 
 def test_usage_starts_empty(client):

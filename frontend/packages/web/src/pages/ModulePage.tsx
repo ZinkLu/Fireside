@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ruleOptions, useRules } from "../entities/rules/api";
 import { moduleError, useModule } from "../entities/modules/api";
+import { formatModuleVersionTitle } from "../entities/modules/versionLabel";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
@@ -115,7 +116,7 @@ function ModuleVersionsDialog({
                 {versions.map((version) => (
                   <li key={version.id} className="ed-version-row">
                     <div className="ed-version-meta">
-                      <strong>第 {version.number} 版{version.label && version.label !== `第 ${String(version.number)} 版` ? ` · ${version.label}` : ""}</strong>
+                      <strong>{formatModuleVersionTitle(version)}</strong>
                       <span>{formatWhen(version.created_at)}</span>
                     </div>
                     <div className="ed-version-actions">

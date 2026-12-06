@@ -4,6 +4,7 @@ import {
   extractKeyRolls,
   extractSceneChapters,
   rollVerdictOf,
+  sceneHeadingOf,
   splitSceneText,
 } from "./tableIndex.ts";
 
@@ -23,6 +24,73 @@ const makeEvent = (overrides) => ({
 test("splitSceneText separates title and trailing time metadata", () => {
   assert.deepEqual(splitSceneText("Act II · 灯塔, 子时"), { title: "Act II · 灯塔", meta: "子时" });
   assert.deepEqual(splitSceneText("雪夜春风亭"), { title: "雪夜春风亭", meta: "" });
+});
+
+test("sceneHeadingOf prefers structured scene fields and retains legacy text fallback", () => {
+  // Structured title + time, both containing ", ".
+  assert.deepEqual(
+    sceneHeadingOf(makeEvent({
+      kind: "scene",
+      text: "春风亭, 二楼雅间, 子时, 大雪",
+      detail: { mechanics: {}, voice: "", shared: [], scene_title: "春风亭, 二楼雅间", scene_time: "子时, 大雪" },
+    })),
+    { title: "春风亭, 二楼雅间", meta: "子时, 大雪" },
+  );
+
+  // Structured title-only with ", " does not mis-split into meta.
+  assert.deepEqual(
+    sceneHeadingOf(makeEvent({
+      kind: "scene",
+      text: "春风亭, 二楼雅间",
+      detail: { mechanics: {}, voice: "", shared: [], scene_title: "春风亭, 二楼雅间", scene_time: null },
+    })),
+    { title: "春风亭, 二楼雅间", meta: "" },
+  );
+
+  // Structured time-only keeps title empty and puts the full time in meta.
+  assert.deepEqual(
+    sceneHeadingOf(makeEvent({
+      kind: "scene",
+      text: "初雪, 子时",
+      detail: { mechanics: {}, voice: "", shared: [], scene_title: null, scene_time: "初雪, 子时" },
+    })),
+    { title: "", meta: "初雪, 子时" },
+  );
+
+  // Legacy text-only scene events fall back to splitSceneText.
+  assert.deepEqual(
+    sceneHeadingOf(makeEvent({ kind: "scene", text: "后院石井, 丑时" })),
+    { title: "后院石井", meta: "丑时" },
+  );
+  assert.deepEqual(
+    sceneHeadingOf(makeEvent({ kind: "scene", text: "雪夜春风亭", detail: { mechanics: {}, voice: "", shared: [], scene_title: null, scene_time: null } })),
+    { title: "雪夜春风亭", meta: "" },
+  );
+
+  // Place-only scene change without title/time yields empty parts.
+  assert.deepEqual(
+    sceneHeadingOf(makeEvent({ kind: "scene", text: "", detail: { mechanics: {}, voice: "", shared: [], doc: "ent_hall" } })),
+    { title: "", meta: "" },
+  );
+});
+
+test("extractSceneChapters handles comma titles, title-only, time-only, legacy, and place-only events", () => {
+  const events = [
+    makeEvent({ id: "e1", seq: 1, kind: "scene", text: "初雪, 子时", detail: { mechanics: {}, voice: "", shared: [], scene_time: "初雪, 子时" } }),
+    makeEvent({ id: "e2", seq: 2, kind: "scene", text: "", detail: { mechanics: {}, voice: "", shared: [], doc: "ent_hall" } }),
+    makeEvent({ id: "e3", seq: 3, kind: "scene", text: "春风亭, 二楼雅间", detail: { mechanics: {}, voice: "", shared: [], scene_title: "春风亭, 二楼雅间" } }),
+    makeEvent({ id: "e4", seq: 4, kind: "scene", text: "钟楼, 顶层, 丑时, 风停", detail: { mechanics: {}, voice: "", shared: [], scene_title: "钟楼, 顶层", scene_time: "丑时, 风停" } }),
+    makeEvent({ id: "e5", seq: 5, kind: "scene", text: "旧码头, 黎明" }),
+  ];
+
+  // fallbackTitle is the latest scene title and must not leak backwards onto an earlier time-only scene.
+  const chapters = extractSceneChapters(events, "旧码头");
+  assert.deepEqual(chapters.map((c) => [c.index, c.title, c.meta, c.eventId, c.current]), [
+    [1, "第 1 幕", "初雪, 子时", "e1", false],
+    [2, "春风亭, 二楼雅间", "", "e3", false],
+    [3, "钟楼, 顶层", "丑时, 风停", "e4", false],
+    [4, "旧码头", "黎明", "e5", true],
+  ]);
 });
 
 test("extractSceneChapters builds ordered chapter list including implicit opening", () => {
