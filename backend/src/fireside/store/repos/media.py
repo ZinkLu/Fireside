@@ -15,6 +15,7 @@ from fireside.models.ids import EntityId, MediaAssetId, ModuleVersionId, WorldId
 from fireside.models.media import FaceFocus, MediaAsset, MediaRole, MediaStatus, References
 from fireside.store.entities.access import PrincipalEntity
 from fireside.store.entities.media import MediaAssetData, MediaAssetEntity
+from fireside.store.entities.modules import ModuleEntity
 from fireside.store.entities.world import EntityEntity
 from fireside.store.orm.repository import BaseEntityRepository
 from fireside.store.orm.session import get_clock
@@ -135,6 +136,9 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
         local = set(
             (await self._execute(select(EntityEntity.id).where(EntityEntity.container_id == world_id))).scalars()
         )
+        local_modules = set(
+            (await self._execute(select(ModuleEntity.id).where(ModuleEntity.world_id == world_id))).scalars()
+        )
         for asset_id in assets.scalars():
             refs = await self.references(asset_id)
             external = refs.model_copy(
@@ -142,6 +146,7 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
                     "entity_avatar_ids": tuple(key for key in refs.entity_avatar_ids if key not in local),
                     "entity_meta_ids": tuple(key for key in refs.entity_meta_ids if key not in local),
                     "entity_body_ids": tuple(key for key in refs.entity_body_ids if key not in local),
+                    "module_cover_ids": tuple(key for key in refs.module_cover_ids if key not in local_modules),
                 }
             )
             if not external.empty:
@@ -174,7 +179,10 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
         prns = await self._execute(
             select(PrincipalEntity.id).where(PrincipalEntity.avatar_ref == asset_id).order_by(PrincipalEntity.id)
         )
-        # Frozen versions retain avatar, metadata, and standalone body image references until they are removed.
+        mods = await self._execute(
+            select(ModuleEntity.id).where(ModuleEntity.cover_ref == asset_id).order_by(ModuleEntity.id)
+        )
+        # Frozen versions retain cover, avatar, metadata, and standalone body image references until they are removed.
         versions = await self._execute(
             select(literal_column("mv.id"))
             .select_from(text("module_versions AS mv, json_each(mv.content_json, '$.entities') AS ent"))
@@ -188,13 +196,17 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
             .order_by(text("mv.id")),
             {"asset_id": asset_id},
         )
+        version_covers = await self._execute(
+            text("SELECT id FROM module_versions WHERE json_extract(content_json, '$.cover_ref') = :asset_id"),
+            {"asset_id": asset_id},
+        )
         version_body_rows = await self._execute(
             text("""SELECT mv.id, json_extract(ent.value, '$.body_markdown')
                     FROM module_versions AS mv, json_each(mv.content_json, '$.entities') AS ent
                     WHERE instr(coalesce(json_extract(ent.value, '$.body_markdown'), ''), :needle) > 0"""),
             {"needle": needle},
         )
-        version_ids = set(versions.scalars())
+        version_ids = set(versions.scalars()) | {ModuleVersionId(vid) for vid in version_covers.scalars()}
         for version_id, body in version_body_rows.all():
             if isinstance(body, str) and asset_id in extract_body_asset_ids(body):
                 version_ids.add(ModuleVersionId(version_id))
@@ -252,6 +264,7 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
             entity_meta_ids=tuple(meta_ents.scalars()),
             entity_body_ids=body_ents,
             principal_ids=tuple(prns.scalars()),
+            module_cover_ids=tuple(mods.scalars()),
             module_version_ids=tuple(sorted(version_ids)),
             rule_snapshot_ids=tuple(sorted(rule_snapshot_ids)),
         )

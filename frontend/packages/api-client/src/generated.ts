@@ -3312,6 +3312,8 @@ export interface components {
         };
         /** Module */
         Module: {
+            /** Cover Ref */
+            cover_ref?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -3377,6 +3379,8 @@ export interface components {
         };
         /** ModuleCardOut */
         ModuleCardOut: {
+            /** @description The module cover image, if configured */
+            cover: components["schemas"]["ImageView"] | null;
             /** Id */
             id: string;
             latest_version: components["schemas"]["ModuleVersionOut"] | null;
@@ -3389,6 +3393,11 @@ export interface components {
         };
         /** ModuleIn */
         ModuleIn: {
+            /**
+             * Cover Ref
+             * @description Optional cover image media asset ID
+             */
+            cover_ref?: string | null;
             /**
              * Library World Ids
              * @default []
@@ -3414,6 +3423,8 @@ export interface components {
          * @description A module with the count of seated characters its list card shows.
          */
         ModuleListItem: {
+            /** Cover Ref */
+            cover_ref?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -3457,6 +3468,16 @@ export interface components {
         };
         /** ModulePatch */
         ModulePatch: {
+            /**
+             * Clear Cover
+             * @default false
+             */
+            clear_cover: boolean;
+            /**
+             * Cover Ref
+             * @description Cover image media asset ID; null clears the cover when provided
+             */
+            cover_ref?: string | null;
             /** Expected Revision */
             expected_revision: number;
             /** File Tree */
@@ -3496,6 +3517,8 @@ export interface components {
         };
         /** ModuleWorkspaceOut */
         ModuleWorkspaceOut: {
+            /** @description The module cover image, if configured */
+            cover: components["schemas"]["ImageView"] | null;
             latest_version: components["schemas"]["ModuleVersionOut"] | null;
             /** Missing */
             missing: string[];
@@ -4127,6 +4150,11 @@ export interface components {
              */
             entity_meta_ids: string[];
             /**
+             * Module Cover Ids
+             * @default []
+             */
+            module_cover_ids: string[];
+            /**
              * Module Version Ids
              * @default []
              */
@@ -4364,6 +4392,8 @@ export interface components {
         };
         /** SampleOut */
         SampleOut: {
+            /** @description The bundled sample cover image, if configured */
+            cover: components["schemas"]["ImageView"] | null;
             /** Description */
             description: string;
             /** License Note */

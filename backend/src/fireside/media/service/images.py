@@ -12,8 +12,16 @@ from fireside_ioc import BaseService
 from fireside_kernel.blobs import BlobRef, BlobStore
 from fireside_kernel.errors import NotFound, ValidationError
 
-from fireside.media.probes import ImageProbe
-from fireside.media.variants import WEBP_METHOD, WEBP_QUALITY, VariantSpec, face_boxes, image_view, parse_variant
+from fireside.media.probes import BundledImage, BundledImages, ImageProbe
+from fireside.media.variants import (
+    WEBP_METHOD,
+    WEBP_QUALITY,
+    VariantSpec,
+    face_boxes,
+    face_boxes_of,
+    image_view,
+    parse_variant,
+)
 from fireside.models.ids import MediaAssetId
 from fireside.models.media import ImageView
 from fireside.store.repos.media import MediaAssetRepository
@@ -23,13 +31,25 @@ logger = logging.getLogger(__name__)
 _DIGEST = re.compile(r"^[0-9a-f]{64}$")
 
 
+def _crop_box(spec: VariantSpec) -> tuple[int, int, int, int] | None:
+    if spec.box is None:
+        return None
+    return (spec.box.x, spec.box.y, spec.box.x + spec.box.s, spec.box.y + spec.box.s)
+
+
+def _render_bytes(image_probe: ImageProbe, data: bytes, spec: VariantSpec) -> bytes:
+    out, _mime = image_probe.thumbnail(data, spec.max_px, box=_crop_box(spec), quality=WEBP_QUALITY, method=WEBP_METHOD)
+    return out
+
+
 def _render(blobs: BlobStore, image_probe: ImageProbe, ref: BlobRef, spec: VariantSpec) -> bytes:
     """Encode a rendition and store it next to the original; reuse the stored file when it exists."""
     stored = blobs.open_derived(ref, spec.name)
     if stored is not None:
         return stored
-    box = None if spec.box is None else (spec.box.x, spec.box.y, spec.box.x + spec.box.s, spec.box.y + spec.box.s)
-    out, mime = image_probe.thumbnail(blobs.read(ref), spec.max_px, box=box, quality=WEBP_QUALITY, method=WEBP_METHOD)
+    out, mime = image_probe.thumbnail(
+        blobs.read(ref), spec.max_px, box=_crop_box(spec), quality=WEBP_QUALITY, method=WEBP_METHOD
+    )
     blobs.put_derived(ref, spec.name, out, mime)
     logger.info("rendition built ref=%s variant=%s bytes=%d", ref, spec.name, len(out))
     return out
@@ -43,6 +63,14 @@ class MediaImageService(BaseService):
     image_probe: ImageProbe
     #: Renditions being encoded, keyed by (digest, variant); later requests wait for the first encode.
     _rendering: dict[tuple[str, str], asyncio.Task[bytes]] = field(default_factory=dict, init=False, repr=False)
+    #: In-memory WebP renditions for bundled images served before installation without mutating workspace blobs.
+    _bundled_rendered: dict[tuple[str, str], bytes] = field(default_factory=dict, init=False, repr=False)
+
+    async def _bundled(self, key: str) -> BundledImage | None:
+        if not self.container.is_bound(BundledImages):
+            return None
+        source = await self.container.resolve(BundledImages)
+        return await asyncio.to_thread(source.by_key, key)
 
     async def resolve(self, key: str, variant: str) -> VariantSpec:
         """Check that the digest belongs to an image asset and that a face box is its current or default box."""
@@ -50,13 +78,19 @@ class MediaImageService(BaseService):
             raise ValidationError("Invalid image key", {"key": key[:80]})
         spec = parse_variant(variant)
         assets = await self.media_assets.images_by_blob(key)
-        if not assets:
+        if assets:
+            if spec.box is not None:
+                allowed = {box for asset in assets for box in face_boxes(asset)}
+                if spec.box not in allowed:
+                    logger.info("face variant refused ref=%s variant=%s", key, variant)
+                    raise NotFound("media", None, "Image variant not found")
+            return spec
+        bundled = await self._bundled(key)
+        if bundled is None:
             raise NotFound("media", None, "Image not found")
-        if spec.box is not None:
-            allowed = {box for asset in assets for box in face_boxes(asset)}
-            if spec.box not in allowed:
-                logger.info("face variant refused ref=%s variant=%s", key, variant)
-                raise NotFound("media", None, "Image variant not found")
+        if spec.box is not None and spec.box not in face_boxes_of(bundled.width, bundled.height, bundled.focus):
+            logger.info("face variant refused ref=%s variant=%s", key, variant)
+            raise NotFound("media", None, "Image variant not found")
         return spec
 
     async def render(self, key: str, spec: VariantSpec) -> bytes:
@@ -66,9 +100,23 @@ class MediaImageService(BaseService):
         if stored is not None:
             return stored
         slot = (key, spec.name)
+        cached = self._bundled_rendered.get(slot)
+        if cached is not None:
+            return cached
         task = self._rendering.get(slot)
         if task is None:
-            task = asyncio.create_task(asyncio.to_thread(_render, self.blobs, self.image_probe, ref, spec))
+
+            async def _produce() -> bytes:
+                if await asyncio.to_thread(self.blobs.exists, ref):
+                    return await asyncio.to_thread(_render, self.blobs, self.image_probe, ref, spec)
+                bundled = await self._bundled(key)
+                if bundled is not None:
+                    out = await asyncio.to_thread(_render_bytes, self.image_probe, bundled.data, spec)
+                    self._bundled_rendered[slot] = out
+                    return out
+                return await asyncio.to_thread(_render, self.blobs, self.image_probe, ref, spec)
+
+            task = asyncio.create_task(_produce())
             self._rendering[slot] = task
 
             def _forget(done: asyncio.Task[bytes]) -> None:

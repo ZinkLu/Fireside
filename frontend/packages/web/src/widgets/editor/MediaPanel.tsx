@@ -80,12 +80,34 @@ function MediaDetail({ worldId, asset, onClose }: { worldId: string; asset: Medi
   }, { invalidate: [qk.media(worldId)], successText: (purged) => purged ? "素材已彻底删除" : "素材已归档，已有的使用记录会保留", onSuccess: onClose });
 
   const references = refs.data;
-  const inUse = references ? [references.entity_avatar_ids, references.principal_ids].some((ids) => ids.length > 0) : true;
+
+  const inUse = references
+    ? [
+        references.entity_avatar_ids,
+        references.entity_meta_ids,
+        references.entity_body_ids,
+        references.principal_ids,
+        references.module_cover_ids,
+        references.module_version_ids,
+        references.world_snapshot_ids,
+        references.rule_snapshot_ids,
+      ].some((ids) => ids.length > 0)
+    : true;
+
+  const usageSummary = references
+    ? [
+        references.entity_avatar_ids.length ? `${String(references.entity_avatar_ids.length)} 篇文档的头像` : "",
+        references.entity_body_ids.length ? `${String(references.entity_body_ids.length)} 篇正文附图` : "",
+        references.module_cover_ids.length ? `${String(references.module_cover_ids.length)} 个模组的封面` : "",
+        references.principal_ids.length ? `${String(references.principal_ids.length)} 个个人头像` : "",
+        references.module_version_ids.length ? `${String(references.module_version_ids.length)} 个已保存模组版本` : "",
+      ].filter(Boolean)
+    : [];
 
   return <Dialog open onClose={onClose} title={asset.title || "素材详情"} footer={<div className="toolbar"><Button loading={remove.isPending} onClick={() => { remove.mutate(false); }}>归档素材</Button><Button variant="primary" loading={save.isPending} disabled={!title.trim()} onClick={() => { save.mutate(); }}>保存修改</Button></div>}>
     <div className="world-form"><div className="world-media-detail-preview"><MediaPreview asset={asset} full /></div><div className="world-meta"><span>{PROV[asset.provenance.kind]}</span><span>{sizeText(asset.size_bytes)}</span>{asset.width && asset.height ? <span>{asset.width} × {asset.height}</span> : null}<ExternalLink href={c.url(`/media/${asset.id}/content`)}>{asset.kind === "image" ? "打开原文件" : "打开音频"}</ExternalLink></div>
       <div className="form-grid"><Field label="标题"><TextInput value={title} onChange={setTitle} /></Field><Field label="用途"><Select value={role} options={ROLES} onChange={setRole} /></Field></div><Field label="说明"><TextArea value={caption} onChange={setCaption} /></Field><Field label="标签"><TextInput value={tags} onChange={setTags} placeholder="雨夜、旧城、黄铜" /></Field><Field label="来源与授权说明"><TextInput value={license} onChange={setLicense} /></Field>
-      {references ? <p className="world-muted">正在用作 {references.entity_avatar_ids.length} 个人物的头像{references.principal_ids.length ? `，以及 ${String(references.principal_ids.length)} 个个人头像` : ""}。</p> : refs.isError ? <p className="world-muted" role="alert">使用情况加载失败。<Button onClick={() => { void refs.refetch(); }}>重试</Button></p> : <p className="world-muted" role="status">正在加载素材使用情况…</p>}
+      {references ? <p className="world-muted">{usageSummary.length ? `正在用于 ${usageSummary.join("、")}。` : "当前未被任何文档、模组封面或已保存版本使用。"}</p> : refs.isError ? <p className="world-muted" role="alert">使用情况加载失败。<Button onClick={() => { void refs.refetch(); }}>重试</Button></p> : <p className="world-muted" role="status">正在加载素材使用情况…</p>}
       <Collapsible className="world-danger-zone" summary="彻底删除素材"><p>删除后无法恢复；仍在被使用的素材需要先从相应位置取下。</p>{purging ? <div className="toolbar"><Button onClick={() => { setPurging(false); }}>保留素材</Button><Button variant="danger" disabled={inUse} loading={remove.isPending} onClick={() => { remove.mutate(true); }}>确认永久删除</Button></div> : <Button variant="danger" disabled={inUse} disabledReason={refs.isError ? "请先重试加载素材使用情况" : !references ? "正在加载素材使用情况" : inUse ? "请先从使用位置取下素材" : undefined} onClick={() => { setPurging(true); }}>永久删除</Button>}</Collapsible>
     </div>
   </Dialog>;

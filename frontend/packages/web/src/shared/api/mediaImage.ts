@@ -1,6 +1,9 @@
 import type { ImageView } from "@fireside/api-client";
 import type { DocumentImageAsset } from "@fireside/editor";
 import { apiBase } from "./client";
+import { buildCoverImageSrcSet, buildMediaImageUrl, buildModuleCardCoverImage, COVER_CARD_SIZES } from "./mediaImageFormat";
+
+export { COVER_CARD_SIZES };
 
 /**
  * Build the address of an image rendition from the image key and a variant name.
@@ -10,7 +13,7 @@ import { apiBase } from "./client";
  * them. This is the only place that knows where they are served, so moving images to a CDN changes only this.
  */
 export function mediaImageUrl(key: string, variant: string): string {
-  return `${apiBase}/media/img/${encodeURIComponent(key)}/${encodeURIComponent(variant)}.webp`;
+  return buildMediaImageUrl(apiBase, key, variant);
 }
 
 /** The square face crop that small avatars show. */
@@ -26,6 +29,19 @@ export function backdropSrcSet(image: ImageView): string {
 /** Responsive srcset for document body illustrations (thumb 256px / medium 1024px). */
 export function bodyImageSrcSet(image: ImageView): string {
   return `${mediaImageUrl(image.key, "thumb")} 256w, ${mediaImageUrl(image.key, "medium")} 1024w`;
+}
+
+/** Responsive srcset for adventure cover cards (thumb 256px / medium 1024px / wide 1600px). */
+export function coverImageSrcSet(image: ImageView): string {
+  return buildCoverImageSrcSet(apiBase, image);
+}
+
+/** Build responsive ModuleCard cover image props from a projected ImageView. */
+export function toModuleCardCoverImage(
+  image: ImageView | null | undefined,
+  title: string,
+): { src: string; srcSet: string; sizes: string; alt: string } | null {
+  return buildModuleCardCoverImage(apiBase, image, title);
 }
 
 /** Convert a viewer-scoped ImageView to the editor's image asset descriptor. */

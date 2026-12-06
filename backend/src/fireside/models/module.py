@@ -5,10 +5,10 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Self
 
-from pydantic import ModelWrapValidatorHandler, PrivateAttr, model_validator
+from pydantic import Field, ModelWrapValidatorHandler, PrivateAttr, model_validator
 
 from fireside.models.base import FrozenModel
-from fireside.models.ids import EntityId, ModuleId, ModuleVersionId, RuleSnapshotId, WorldId
+from fireside.models.ids import EntityId, MediaAssetId, ModuleId, ModuleVersionId, RuleSnapshotId, WorldId
 from fireside.models.world import CharacterSeat, Entity, TreeNode, World, WorldSource
 
 
@@ -20,6 +20,7 @@ class Module(FrozenModel):
     rules: str = ""
     source_world_id: WorldId | None = None
     sources: tuple[WorldSource, ...] = ()
+    cover_ref: MediaAssetId | None = None
     revision: int = 1
     created_at: datetime
     updated_at: datetime
@@ -35,6 +36,8 @@ class ModuleContent(FrozenModel):
     world_name: str = ""
     world_description: str = ""
     license_note: str | None = None
+    #: Unset cover_ref is omitted from `model_dump()` so existing content hashes and frozen rows stay byte-identical.
+    cover_ref: MediaAssetId | None = Field(default=None, exclude_if=lambda v: v is None)
     entities: tuple[Entity, ...] = ()
     file_tree: tuple[TreeNode, ...] = ()
     #: Seat order of a frozen version that stored a cast; it is not serialized, so content hashes stay unchanged.

@@ -24,7 +24,7 @@ from fireside_kernel.front_matter import split_front_matter
 from pydantic import JsonValue, TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
 
-from fireside.models.ids import EntityId, ModuleVersionId, RuleSnapshotId, stable_id
+from fireside.models.ids import EntityId, MediaAssetId, ModuleVersionId, RuleSnapshotId, stable_id
 from fireside.models.limits import MODULE_PACKAGE_BYTES
 from fireside.models.media import MEDIA_ROLES, AvatarFile, FaceFocus, MediaRole
 from fireside.models.module import ModuleContent, ModuleVersion
@@ -242,8 +242,10 @@ def parse_asset_manifest(front: Mapping[str, object], raw_files: Mapping[str, by
 
 
 def module_archive_refs(content: ModuleContent) -> set[str]:
-    """Archive asset paths referenced by a module's avatars, typed metadata, and standalone body images."""
+    """Archive asset paths referenced by a module's cover, avatars, typed metadata, and standalone body images."""
     refs = {doc.avatar_ref for doc in content.entities if doc.avatar_ref is not None}
+    if content.cover_ref is not None:
+        refs.add(content.cover_ref)
     for doc in content.entities:
         if doc.meta:
             refs |= _archive_paths(doc.meta.model_dump())
@@ -265,10 +267,13 @@ def validate_module_assets(
 
 
 def bind_module_assets(content: ModuleContent, mapping: Mapping[str, str]) -> ModuleContent:
-    """Point every document's avatar, typed metadata, and standalone body images at the installed asset IDs."""
+    """Point a module's cover and every document's avatar, metadata, and body images at installed asset IDs."""
     if not mapping:
         return content
-    return content.model_copy(update={"entities": tuple(_with_assets(doc, mapping) for doc in content.entities)})
+    update: dict[str, object] = {"entities": tuple(_with_assets(doc, mapping) for doc in content.entities)}
+    if content.cover_ref is not None:
+        update["cover_ref"] = MediaAssetId(mapping[content.cover_ref])
+    return content.model_copy(update=update)
 
 
 def _pack(
@@ -278,7 +283,12 @@ def _pack(
     rule: RuleSnapshot | None = None,
 ) -> bytes:
     refs = {ref: _ASSET_DIR + ref for ref in files}
-    export = content.model_copy(update={"entities": tuple(_packed(doc, refs) for doc in content.entities)})
+    export = content.model_copy(
+        update={
+            "cover_ref": MediaAssetId(refs[content.cover_ref]) if content.cover_ref else None,
+            "entities": tuple(_packed(doc, refs) for doc in content.entities),
+        }
+    )
     entries = module_files(export)
     manifest = dict(entries)[MODULE_FILE]
     meta, body = split_front_matter(MODULE_FILE, manifest)
@@ -414,18 +424,22 @@ class ModulePackageService(BaseService):
             if version.content.rule_snapshot_id
             else None
         )
+        asset_refs: list[str] = []
+        if version.content.cover_ref:
+            asset_refs.append(version.content.cover_ref)
         for entity in (
             *version.content.entities,
             *(e for w in worlds for e in w.documents),
             *(rule.documents if rule else ()),
         ):
-            for ref in _entity_assets(entity):
-                if ref in files:
-                    continue
-                file = await self.avatars.read(ref)
-                if file is None:
-                    raise ValidationError("A referenced media asset is unavailable", {"asset_id": ref})
-                files[ref] = file
+            asset_refs.extend(_entity_assets(entity))
+        for ref in asset_refs:
+            if ref in files:
+                continue
+            file = await self.avatars.read(ref)
+            if file is None:
+                raise ValidationError("A referenced media asset is unavailable", {"asset_id": ref})
+            files[ref] = file
         data = await asyncio.to_thread(_pack, version.content, files, tuple(worlds), rule)
         logger.info("module package exported version=%s bytes=%d", version_id, len(data))
         return package_filename(version.content), data
@@ -495,6 +509,7 @@ class ModulePackageService(BaseService):
             update={
                 "rule_snapshot_id": rule_id,
                 "sources": tuple(bindings),
+                "cover_ref": MediaAssetId(refs[package.content.cover_ref]) if package.content.cover_ref else None,
                 "entities": tuple(local(e) for e in package.content.entities),
             }
         )

@@ -118,13 +118,18 @@ class Container(ApplicationContainer):
         offline.install()  # Register the authoring responder only for the offline provider.
 
     def _bind_play(self) -> None:
+        from fireside.media.probes import BundledImages
         from fireside.media.service.avatars import MediaAvatarFiles
         from fireside.module.avatars import AvatarFiles
         from fireside.play import offline
         from fireside.play.config import PlayConfig
+        from fireside.samples.covers import SampleCoverCatalog
 
         self.bind_instance(PlayConfig, self.config.play)
         self.bind_async(AvatarFiles, lambda: self.load(MediaAvatarFiles))
+        sample_covers = SampleCoverCatalog(self.image_probe)
+        self.bind_instance(SampleCoverCatalog, sample_covers)
+        self.bind_instance(BundledImages, sample_covers)
         offline.install()  # Register GM and seat responders for the offline provider.
 
     async def agent_host(self) -> AgentHost:

@@ -9,6 +9,7 @@ from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, Vali
 
 from fireside.models.ids import (
     EntityId,
+    MediaAssetId,
     ModuleId,
     ModuleVersionId,
     RuleSnapshotId,
@@ -85,6 +86,15 @@ class ModuleService(BaseService):
         if rules and not await self.rule_snapshots.rule(check_rule_id(rules)):
             raise NotFound("rule", rules)
 
+    async def _require_cover(self, cover_ref: MediaAssetId | None) -> None:
+        if cover_ref is None:
+            return
+        asset = await self.media_references.get(cover_ref)
+        if asset is None:
+            raise ValidationError("Cover media asset does not exist", {"field": "cover_ref", "asset_id": cover_ref})
+        if asset.kind != "image":
+            raise ValidationError("Module cover must be an image asset", {"field": "cover_ref", "asset_id": cover_ref})
+
     async def create(
         self,
         *,
@@ -92,12 +102,14 @@ class ModuleService(BaseService):
         source_world_id: WorldId | None = None,
         seed: str = "",
         rules: str | None = None,
+        cover_ref: MediaAssetId | None = None,
         library_world_ids: tuple[WorldId, ...] = (),
     ) -> ModuleWorkspace:
         clean = title.strip()
         if not clean or len(clean) > _TITLE_LIMIT:
             raise ValidationError("Module titles must have 1 to 200 characters", {"field": "title"})
         await self._require_rule(rules or "")
+        await self._require_cover(cover_ref)
         source = await self.world_service.get_world(source_world_id) if source_world_id else None
         world = await self.world_service.create_world(
             name=clean,
@@ -117,6 +129,7 @@ class ModuleService(BaseService):
             rules=rules if rules is not None else source.rules if source else "",
             source_world_id=source_world_id,
             sources=sources,
+            cover_ref=cover_ref,
             created_at=now,
             updated_at=now,
         )
@@ -132,6 +145,8 @@ class ModuleService(BaseService):
         title: str | None = None,
         seed: str | None = None,
         rules: str | None = None,
+        cover_ref: MediaAssetId | None = None,
+        clear_cover: bool = False,
         library_world_ids: tuple[WorldId, ...] | None = None,
         file_tree: tuple[TreeNode, ...] | None = None,
     ) -> ModuleWorkspace:
@@ -144,6 +159,13 @@ class ModuleService(BaseService):
         if not clean or len(clean) > _TITLE_LIMIT:
             raise ValidationError("Module titles must have 1 to 200 characters", {"field": "title"})
         await self._require_rule(rules or "")
+        if clear_cover:
+            next_cover = None
+        elif cover_ref is not None:
+            await self._require_cover(cover_ref)
+            next_cover = cover_ref
+        else:
+            next_cover = module.cover_ref
 
         world = await self.world_service.get_world(module.world_id)
         active_tree = tuple(file_tree) if file_tree is not None else world.file_tree
@@ -166,6 +188,7 @@ class ModuleService(BaseService):
                 "title": clean,
                 "seed": module.seed if seed is None else seed,
                 "rules": module.rules if rules is None else rules,
+                "cover_ref": next_cover,
                 "revision": module.revision + 1,
                 "updated_at": self.clock.now(),
             }
@@ -203,6 +226,7 @@ class ModuleService(BaseService):
             world_name=world.name,
             world_description=world.description,
             license_note=world.license_note,
+            cover_ref=module.cover_ref,
             entities=tuple(await self.entities.list(module.world_id)),
             file_tree=world.file_tree,
         )
@@ -301,6 +325,7 @@ class ModuleService(BaseService):
             license_note=content.license_note,
             file_tree=remap_file_tree(content.file_tree, mapping),
         )
+        await self._require_cover(content.cover_ref)
         await self.modules.save(
             module.model_copy(
                 update={
@@ -309,6 +334,7 @@ class ModuleService(BaseService):
                     "rules": content.rules,
                     "source_world_id": content.source_world_id,
                     "sources": content.sources,
+                    "cover_ref": content.cover_ref,
                     "revision": module.revision + 1,
                     "updated_at": self.clock.now(),
                 }
@@ -319,6 +345,7 @@ class ModuleService(BaseService):
     async def install(self, content: ModuleContent, *, origin: Origin, label: str = "") -> ModuleVersion:
         if content.rules:
             check_rule_id(content.rules)
+        await self._require_cover(content.cover_ref)
         world = await self.world_service.create_world(
             name=content.world_name or content.title,
             description=content.world_description,
@@ -343,6 +370,7 @@ class ModuleService(BaseService):
             rules=content.rules,
             source_world_id=content.source_world_id,
             sources=content.sources,
+            cover_ref=content.cover_ref,
             created_at=now,
             updated_at=now,
         )

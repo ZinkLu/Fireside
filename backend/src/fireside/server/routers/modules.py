@@ -10,7 +10,8 @@ from fastapi import APIRouter, Depends, File, Response, UploadFile
 from fireside_kernel.errors import NotFound, ValidationError
 from pydantic import AwareDatetime, BaseModel, Field
 
-from fireside.models.ids import EntityId, ModuleId, ModuleVersionId, WorldId
+from fireside.models.ids import EntityId, MediaAssetId, ModuleId, ModuleVersionId, WorldId
+from fireside.models.media import ImageView
 from fireside.models.module import Module, ModuleVersion, ModuleVersionSummary, ModuleWorkspace
 from fireside.models.rule import RuleDocumentSchema
 from fireside.models.world import LibraryEntry, TreeNode, World
@@ -20,6 +21,7 @@ from fireside.server.deps import (
     entity_service,
     game_service,
     get_container,
+    media_image_service,
     module_package_service,
     module_service,
     owner_only,
@@ -29,6 +31,7 @@ from fireside.server.deps import (
 from fireside.server.dto import EntityOut, body_images, extended
 
 if TYPE_CHECKING:
+    from fireside.media.service.images import MediaImageService
     from fireside.module.service.modules import ModuleService
     from fireside.module.service.packages import ModulePackageService
     from fireside.play.service.games import GameService
@@ -44,6 +47,7 @@ class ModuleIn(BaseModel):
     source_world_id: WorldId | None = None
     library_world_ids: tuple[WorldId, ...] = ()
     rules: str | None = Field(default=None, description="Optional rule system identifier")
+    cover_ref: MediaAssetId | None = Field(default=None, description="Optional cover image media asset ID")
 
 
 class ModulePatch(BaseModel):
@@ -52,6 +56,10 @@ class ModulePatch(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     seed: str | None = None
     rules: str | None = Field(default=None, description="Rule system identifier; an empty value removes the binding")
+    cover_ref: MediaAssetId | None = Field(
+        default=None, description="Cover image media asset ID; null clears the cover when provided"
+    )
+    clear_cover: bool = False
     file_tree: list[TreeNode] | None = None
 
 
@@ -92,20 +100,30 @@ class ModuleWorkspaceOut(BaseModel):
     world: World
     #: Document types and attributes provided by the module's rule system.
     rule_schema: RuleDocumentSchema
+    cover: ImageView | None = Field(description="The module cover image, if configured")
     #: Unmet requirements for opening a game.
     missing: tuple[str, ...]
     latest_version: ModuleVersionOut | None
 
     @classmethod
-    def of(cls, workspace: ModuleWorkspace, rule_schema: RuleDocumentSchema) -> ModuleWorkspaceOut:
+    def of(
+        cls, workspace: ModuleWorkspace, rule_schema: RuleDocumentSchema, *, cover: ImageView | None = None
+    ) -> ModuleWorkspaceOut:
         latest = workspace.latest_version
         return cls(
             module=workspace.module,
             world=workspace.world,
             rule_schema=rule_schema,
+            cover=cover,
             missing=workspace.missing,
             latest_version=ModuleVersionOut.of(latest) if latest else None,
         )
+
+
+async def _cover_view(images: MediaImageService, cover_ref: MediaAssetId | None) -> ImageView | None:
+    if not cover_ref:
+        return None
+    return (await images.views((cover_ref,))).get(cover_ref)
 
 
 @router.get("/modules", operation_id="modules_list")
@@ -120,7 +138,10 @@ async def list_modules(
 
 @router.post("/modules", status_code=201, operation_id="modules_create")
 async def create_module(
-    body: ModuleIn, c: ServerContainer = Depends(get_container), modules: ModuleService = Depends(module_service)
+    body: ModuleIn,
+    c: ServerContainer = Depends(get_container),
+    modules: ModuleService = Depends(module_service),
+    images: MediaImageService = Depends(media_image_service),
 ) -> ModuleWorkspaceOut:
     async with write(c):
         workspace = await modules.create(
@@ -128,20 +149,26 @@ async def create_module(
             source_world_id=body.source_world_id,
             seed=body.seed,
             rules=body.rules,
+            cover_ref=body.cover_ref,
             library_world_ids=body.library_world_ids,
         )
         schema = await c.repos.rule_snapshots.document_schema(workspace.module.rules)
-    return ModuleWorkspaceOut.of(workspace, schema)
+        cover = await _cover_view(images, workspace.module.cover_ref)
+    return ModuleWorkspaceOut.of(workspace, schema, cover=cover)
 
 
 @router.get("/modules/{module_id}", operation_id="modules_get")
 async def get_module(
-    module_id: ModuleId, c: ServerContainer = Depends(get_container), modules: ModuleService = Depends(module_service)
+    module_id: ModuleId,
+    c: ServerContainer = Depends(get_container),
+    modules: ModuleService = Depends(module_service),
+    images: MediaImageService = Depends(media_image_service),
 ) -> ModuleWorkspaceOut:
     async with read(c):
         workspace = await modules.get(module_id)
         schema = await c.repos.rule_snapshots.document_schema(workspace.module.rules)
-        return ModuleWorkspaceOut.of(workspace, schema)
+        cover = await _cover_view(images, workspace.module.cover_ref)
+        return ModuleWorkspaceOut.of(workspace, schema, cover=cover)
 
 
 @router.patch("/modules/{module_id}", operation_id="modules_update")
@@ -150,7 +177,9 @@ async def update_module(
     body: ModulePatch,
     c: ServerContainer = Depends(get_container),
     modules: ModuleService = Depends(module_service),
+    images: MediaImageService = Depends(media_image_service),
 ) -> ModuleWorkspaceOut:
+    clear_cover = body.clear_cover or ("cover_ref" in body.model_fields_set and body.cover_ref is None)
     async with write(c):
         workspace = await modules.update(
             module_id,
@@ -158,11 +187,14 @@ async def update_module(
             title=body.title,
             seed=body.seed,
             rules=body.rules,
+            cover_ref=body.cover_ref,
+            clear_cover=clear_cover,
             library_world_ids=body.library_world_ids,
             file_tree=tuple(body.file_tree) if body.file_tree is not None else None,
         )
         schema = await c.repos.rule_snapshots.document_schema(workspace.module.rules)
-    return ModuleWorkspaceOut.of(workspace, schema)
+        cover = await _cover_view(images, workspace.module.cover_ref)
+    return ModuleWorkspaceOut.of(workspace, schema, cover=cover)
 
 
 @router.delete("/modules/{module_id}", status_code=204, operation_id="modules_delete")
@@ -219,6 +251,7 @@ async def import_package(
     c: ServerContainer = Depends(get_container),
     packages: ModulePackageService = Depends(module_package_service),
     modules: ModuleService = Depends(module_service),
+    images: MediaImageService = Depends(media_image_service),
 ) -> ModuleWorkspaceOut:
     data = await file.read(MAX_PACKAGE_BYTES + 1)
     if len(data) > MAX_PACKAGE_BYTES:
@@ -229,7 +262,8 @@ async def import_package(
     async with read(c):
         workspace = await modules.get(version.module_id)
         schema = await c.repos.rule_snapshots.document_schema(workspace.module.rules)
-        return ModuleWorkspaceOut.of(workspace, schema)
+        cover = await _cover_view(images, workspace.module.cover_ref)
+        return ModuleWorkspaceOut.of(workspace, schema, cover=cover)
 
 
 class ReferenceIn(BaseModel):

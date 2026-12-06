@@ -15,7 +15,7 @@ import { useWorldStream } from "../../shared/api/realtime";
 import { useWikiDraftIds, wikiDraftKey, wikiUpdates, writeWikiDraft } from "../../shared/drafts";
 import { readLastDocument, rememberDocument } from "./workspacePosition";
 import { firstReadableDocument, resolveRuleDefaultDocumentId, resolveRuleInitialDocument, ruleVersionPositionKey } from "./workspaceCover";
-import { WorkspaceCover } from "./WorkspaceCover";
+import { WorkspaceCover, type WorkspaceCoverMedia } from "./WorkspaceCover";
 import { QueryState } from "../../shared/ui/QueryState";
 import { errorText } from "../../shared/i18n/errors";
 import { APP_MODULES } from "../../shared/modules";
@@ -30,6 +30,7 @@ type Props = {
   containerId: string;
   title: string;
   description?: string;
+  cover?: WorkspaceCoverMedia;
   schema: RuleDocumentSchema;
   storedTree: TreeNode[];
   menu: MenuItem[];
@@ -56,7 +57,7 @@ const emptyDirectory: DocumentDirectoryEntry[] = [];
 const resourceKey = (entry: {snapshot_id: string; document_id: string}) => entry.snapshot_id + "/" + entry.document_id;
 
 export function DocumentWorkspace({
-  containerId, title, description, scope, schema, storedTree, menu, primaryAction, footer, notice, defaultReadOnly = false, rule, module,
+  containerId, title, description, cover, scope, schema, storedTree, menu, primaryAction, footer, notice, defaultReadOnly = false, rule, module,
 }: Props) {
   const { label, to: backTo } = catalogs[scope];
   const moduleId = module?.id;
@@ -295,6 +296,7 @@ export function DocumentWorkspace({
             scope={scope}
             title={title}
             description={description}
+            cover={cover}
             docs={docs}
             tree={tree}
             schema={schema}

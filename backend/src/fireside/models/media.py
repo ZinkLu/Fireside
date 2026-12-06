@@ -10,7 +10,7 @@ from typing import Literal, get_args
 from pydantic import Field
 
 from fireside.models.base import FrozenModel
-from fireside.models.ids import EntityId, MediaAssetId, ModuleVersionId, PrincipalId, WorldId
+from fireside.models.ids import EntityId, MediaAssetId, ModuleId, ModuleVersionId, PrincipalId, WorldId
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +88,9 @@ class References(FrozenModel):
     #: Documents whose Markdown body embeds the asset as a standalone image block.
     entity_body_ids: tuple[EntityId, ...] = ()
     principal_ids: tuple[PrincipalId, ...] = ()
-    #: Frozen modules retain their avatar and body image references until they are removed.
+    #: Modules whose live cover references this asset.
+    module_cover_ids: tuple[ModuleId, ...] = ()
+    #: Frozen modules retain their cover, avatar and body image references until they are removed.
     module_version_ids: tuple[ModuleVersionId, ...] = ()
 
     world_snapshot_ids: tuple[str, ...] = ()
@@ -101,6 +103,7 @@ class References(FrozenModel):
             or self.entity_meta_ids
             or self.entity_body_ids
             or self.principal_ids
+            or self.module_cover_ids
             or self.module_version_ids
             or self.world_snapshot_ids
             or self.rule_snapshot_ids
@@ -112,6 +115,7 @@ class References(FrozenModel):
             "entity_meta_ids": list(self.entity_meta_ids),
             "entity_body_ids": list(self.entity_body_ids),
             "principal_ids": list(self.principal_ids),
+            "module_cover_ids": list(self.module_cover_ids),
             "module_version_ids": list(self.module_version_ids),
             "world_snapshot_ids": list(self.world_snapshot_ids),
             "rule_snapshot_ids": list(self.rule_snapshot_ids),

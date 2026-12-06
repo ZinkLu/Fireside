@@ -70,12 +70,17 @@ def current_focus(asset: MediaAsset) -> FaceFocus | None:
     return asset.focus or default_focus(asset.width, asset.height)
 
 
+def face_boxes_of(width: int, height: int, focus: FaceFocus | None = None) -> tuple[FaceFocus, ...]:
+    """The face boxes an address may request for dimensions and an optional author focus."""
+    default = default_focus(width, height)
+    return (default,) if focus is None or focus == default else (focus, default)
+
+
 def face_boxes(asset: MediaAsset) -> tuple[FaceFocus, ...]:
     """The face boxes an address may request for this image: the author's box and the default box."""
     if asset.kind != "image" or not asset.width or not asset.height:
         return ()
-    default = default_focus(asset.width, asset.height)
-    return (default,) if asset.focus is None or asset.focus == default else (asset.focus, default)
+    return face_boxes_of(asset.width, asset.height, asset.focus)
 
 
 def check_focus(box: FaceFocus, width: int | None, height: int | None) -> None:
@@ -88,12 +93,18 @@ def check_focus(box: FaceFocus, width: int | None, height: int | None) -> None:
         )
 
 
+def image_view_of(key: str, width: int, height: int, focus: FaceFocus | None = None) -> ImageView:
+    """Build an ImageView from a content digest, dimensions, and optional author focus."""
+    box = focus or default_focus(width, height)
+    return ImageView(key=key, width=width, height=height, face=face_variant(box))
+
+
 def image_view(asset: MediaAsset) -> ImageView | None:
     """Describe an image asset for payloads; audio and images without dimensions have no view."""
     focus = current_focus(asset)
     if focus is None or asset.width is None or asset.height is None:
         return None
-    return ImageView(key=asset.blob_ref, width=asset.width, height=asset.height, face=face_variant(focus))
+    return image_view_of(asset.blob_ref, asset.width, asset.height, focus)
 
 
 __all__ = [
@@ -106,7 +117,9 @@ __all__ = [
     "current_focus",
     "default_focus",
     "face_boxes",
+    "face_boxes_of",
     "face_variant",
     "image_view",
+    "image_view_of",
     "parse_variant",
 ]

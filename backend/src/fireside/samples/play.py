@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Mapping
 from importlib import resources
 from importlib.resources.abc import Traversable
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from fireside_kernel.errors import NotFound
 from fireside_kernel.errors import ValidationError as DomainValidationError
 from fireside_kernel.front_matter import normalize_newlines, split_front_matter
 from pydantic import BaseModel, ConfigDict, Field
+
+from fireside.models.media import AvatarFile
+from fireside.module.service.packages import parse_asset_manifest
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +40,8 @@ class PlaySampleSpec(BaseModel):
     #: Rule directory under rules/ to install before the adventure.
     rule_folder: str = ""
     world_folder: str = ""
+    #: Optional cover archive path declared in module.md front matter (for example assets/cover.png).
+    cover_ref: str | None = None
 
 
 class PlaySample(BaseModel):
@@ -93,6 +99,11 @@ def _spec(name: str, manifest: str) -> PlaySampleSpec:
         raw = front.get(key)
         return "" if raw is None else str(raw).strip()
 
+    raw_cover = front.get("cover_ref")
+    if raw_cover is not None and not isinstance(raw_cover, str):
+        raise DomainValidationError("Invalid sample cover reference", {"sample": name})
+    cover_ref = raw_cover.strip() or None if isinstance(raw_cover, str) else None
+
     # Listing metadata may override the module description and license.
     return PlaySampleSpec(
         name=name,
@@ -102,6 +113,7 @@ def _spec(name: str, manifest: str) -> PlaySampleSpec:
         rules=value("rules"),
         rule_folder=value("rule_folder"),
         world_folder=value("world_folder"),
+        cover_ref=cover_ref,
     )
 
 
@@ -169,6 +181,44 @@ def has_play_sample(name: str) -> bool:
     return _sample_folder(name) is not None
 
 
+def load_sample_cover(name: str) -> AvatarFile | None:
+    """Read and validate the declared cover asset of a bundled sample without loading all sample files."""
+    folder = _sample_folder(name)
+    if folder is None:
+        return None
+    manifest = (folder / MANIFEST).read_text(encoding="utf-8")
+    front, _ = split_front_matter(f"{name}/{MANIFEST}", normalize_newlines(manifest))
+    raw_cover = front.get("cover_ref")
+    if raw_cover is None:
+        return None
+    if not isinstance(raw_cover, str):
+        raise DomainValidationError("Invalid sample cover reference", {"sample": name})
+    cover_path = raw_cover.strip()
+    if not cover_path:
+        return None
+    path = PurePosixPath(cover_path)
+    if (
+        path.is_absolute()
+        or ".." in path.parts
+        or len(path.parts) < 2
+        or path.parts[0] != ASSETS_DIR
+        or path.as_posix() != cover_path
+    ):
+        raise DomainValidationError("Invalid sample cover path", {"sample": name, "path": cover_path})
+    declared = front.get("assets")
+    if not isinstance(declared, Mapping) or cover_path not in declared:
+        raise DomainValidationError(
+            "Sample cover is missing from assets manifest", {"sample": name, "path": cover_path}
+        )
+    target: Traversable = folder
+    for part in path.parts:
+        target = target / part
+    if not target.is_file():
+        raise DomainValidationError("Missing sample cover file", {"sample": name, "path": cover_path})
+    assets = parse_asset_manifest({"assets": {cover_path: declared[cover_path]}}, {cover_path: target.read_bytes()})
+    return assets[cover_path]
+
+
 def load_rule_folder(spec: PlaySampleSpec) -> list[tuple[str, str]] | None:
     return _load_folder(spec.rule_folder, "rules", "rule.md")
 
@@ -198,5 +248,6 @@ __all__ = [
     "list_play_samples",
     "load_play_sample",
     "load_rule_folder",
+    "load_sample_cover",
     "load_world_folder",
 ]

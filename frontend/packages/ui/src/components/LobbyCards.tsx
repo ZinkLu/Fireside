@@ -1,5 +1,6 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { ProceduralCover } from "./ProceduralCover";
+import { shouldShowCoverImage } from "./proceduralCover";
 
 interface StaggerStyle extends CSSProperties {
   "--fs-stagger-i": number;
@@ -95,6 +96,13 @@ export function GameRow({
   );
 }
 
+export interface ModuleCardCoverImage {
+  src: string;
+  srcSet?: string;
+  sizes?: string;
+  alt?: string;
+}
+
 export interface ModuleCardProps {
   /** Subtle top eyebrow text (for example version or "示例模组"). */
   kicker?: ReactNode;
@@ -105,6 +113,8 @@ export interface ModuleCardProps {
   coverTitle: string;
   /** Stable module or sample identifier for deterministic cover variation. */
   coverSeed?: string;
+  /** Optional formal cover artwork; falls back to ProceduralCover when absent or on load failure. */
+  coverImage?: ModuleCardCoverImage | null;
   description?: ReactNode;
   /** Muted secondary note (for example license notice or requirements). */
   note?: ReactNode;
@@ -115,28 +125,48 @@ export interface ModuleCardProps {
   className?: string;
 }
 
-/** Unified adventure card with a theme-derived procedural cover. */
+/** Unified adventure card with formal artwork and a theme-derived procedural cover fallback. */
 export function ModuleCard({
   kicker,
   badge,
   title,
   coverTitle,
   coverSeed,
+  coverImage,
   description,
   note,
   footerMeta,
   actions,
   className,
 }: ModuleCardProps) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const showCoverImage = shouldShowCoverImage(coverImage, failedSrc);
+
   return (
     <article className={className ? `fs-module-card ${className}` : "fs-module-card"}>
-      <ProceduralCover
-        className="fs-module-card__cover"
-        title={coverTitle}
-        seed={coverSeed}
-        showSeal={false}
-        showSpine={false}
-      />
+      {showCoverImage && coverImage ? (
+        <div className="fs-module-card__cover fs-module-card__cover--image" data-cover-kind="image">
+          <img
+            className="fs-module-card__cover-img"
+            src={coverImage.src}
+            srcSet={coverImage.srcSet}
+            sizes={coverImage.sizes}
+            alt={coverImage.alt ?? `${coverTitle} 封面`}
+            loading="lazy"
+            decoding="async"
+            onError={() => { setFailedSrc(coverImage.src); }}
+          />
+          <span className="fs-module-card__cover-scrim" aria-hidden="true" />
+        </div>
+      ) : (
+        <ProceduralCover
+          className="fs-module-card__cover"
+          title={coverTitle}
+          seed={coverSeed}
+          showSeal={false}
+          showSpine={false}
+        />
+      )}
       <div className="fs-module-card__body">
         {kicker || badge ? (
           <div className="fs-module-card__kicker">

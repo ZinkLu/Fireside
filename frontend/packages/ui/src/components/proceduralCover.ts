@@ -32,6 +32,13 @@ export function sealInitial(title: string): string {
   return "·";
 }
 
+export function shouldShowCoverImage(
+  coverImage: { src: string } | null | undefined,
+  failedSrc: string | null,
+): boolean {
+  return Boolean(coverImage?.src) && failedSrc !== coverImage?.src;
+}
+
 export function proceduralCoverVariables(seed: string, variables: ThemeVariables = {}): ProceduralCoverStyle {
   const hash = seedHash(seed);
 
