@@ -7730,6 +7730,28 @@
               }
             ],
             "title": "Image"
+          },
+          "scene_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Title"
+          },
+          "scene_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Time"
           }
         },
         "type": "object",
@@ -10609,7 +10631,7 @@
           "display_name": {
             "type": "string",
             "title": "Display Name",
-            "default": "Me"
+            "default": ""
           },
           "avatar_ref": {
             "anyOf": [

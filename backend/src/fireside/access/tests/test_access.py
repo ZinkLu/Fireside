@@ -17,9 +17,10 @@ from fireside.play.service.games import GameService
 from fireside.play.service.table import TableService
 from fireside.models.play import Occupant
 from tests.support.env import Env, Seeded, make_env, seed
-from fireside.access.config import AccessConfig
+from fireside.access.config import AccessConfig, PreferencesConfig
 from fireside.access.service.invites import InviteService
 from fireside.access.service.resolve_view import ViewResolverService
+from fireside.access.service.workspace import WorkspaceSettingsService
 from fireside.access.startup_guard import startup_guard
 from fireside.access.tokens import hash_token
 
@@ -153,6 +154,28 @@ async def test_expired_session_requires_auth(env):
             await resolver.authenticate(authorization=f"Bearer {claimed.token}", remote_is_loopback=True, token=None)
         assert caught.value.code == ErrorCode.E_AUTH_REQUIRED
         assert await svc.purge_expired_sessions() == 1
+
+
+async def test_owner_default_display_name_is_empty_and_preserves_explicit_names(env):
+    e, _, _, _ = env
+    resolver = await e.load(ViewResolverService)
+    workspace = await e.load(WorkspaceSettingsService)
+    defaults = PreferencesConfig()
+    assert defaults.display_name == ""
+    async with e.write():
+        owner = await resolver.ensure_owner()
+        assert owner.display_name == ""
+        for explicit in ("Owner", "Me", "Captain Lin"):
+            saved = await workspace.update_preferences(defaults, {"display_name": explicit})
+            assert saved.display_name == explicit
+            assert (await resolver.ensure_owner()).display_name == explicit
+        # Avatar-only updates keep the existing owner display name.
+        await workspace.update_preferences(defaults, {"avatar_ref": "med_01J0000000000000000000000A"})
+        assert (await resolver.ensure_owner()).display_name == "Captain Lin"
+        # Clearing the name resets both preferences and the owner principal.
+        cleared = await workspace.update_preferences(defaults, {"display_name": ""})
+        assert cleared.display_name == ""
+        assert (await resolver.ensure_owner()).display_name == ""
 
 
 async def test_no_plain_equality_on_secrets():

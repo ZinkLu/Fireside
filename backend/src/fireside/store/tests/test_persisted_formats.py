@@ -217,6 +217,14 @@ def test_legacy_scene_and_event_detail_load_without_doc_pointers():
     assert JsonOf(EventDetail).process_result_value(_column(EventDetail, detail_with_img), None) == detail_with_img
     assert "image" not in (_column(EventDetail, EventDetail()) or "")
 
+    # Optional structured scene heading fields round-trip when set and stay omitted when unset.
+    detail_with_scene = EventDetail(doc=INN, scene_title="Docks, Pier 2", scene_time="Dusk, Fog")
+    assert JsonOf(EventDetail).process_result_value(_column(EventDetail, detail_with_scene), None) == detail_with_scene
+    default_json = _column(EventDetail, EventDetail()) or ""
+    assert "scene_title" not in default_json and "scene_time" not in default_json
+    legacy_detail = JsonOf(EventDetail).process_result_value(stored_detail, None)
+    assert legacy_detail is not None and legacy_detail.scene_title is None and legacy_detail.scene_time is None
+
 
 if __name__ == "__main__":
     SNAPSHOT.write_text(json.dumps(current_formats(), indent=2) + "\n", encoding="utf-8")

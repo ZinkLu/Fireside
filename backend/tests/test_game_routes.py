@@ -110,6 +110,14 @@ def test_gm_scene_controls_address_one_shared_scene(client):
     assert scene.is_success
     assert (scene.json()["scene_title"], scene.json()["scene_time"]) == ("Belfry", "Dusk")
     assert [s["on_scene"] for s in scene.json()["seats"] if s["role"] == "player"] == [True, True, False]
+    comma_scene = client.post(
+        base + "/scene", json={"title": "Belfry, North Wing", "time": "Midnight, Snow", "client_key": "comma-scene"}
+    )
+    assert comma_scene.is_success
+    scene_events = [e for e in client.get(base + "/events").json()["events"] if e["kind"] == "scene"]
+    assert scene_events[-1]["text"] == "Belfry, North Wing, Midnight, Snow"
+    assert scene_events[-1]["detail"]["scene_title"] == "Belfry, North Wing"
+    assert scene_events[-1]["detail"]["scene_time"] == "Midnight, Snow"
     # A client written for party groups may still send one; the field is ignored and the shared scene is addressed.
     assert client.post(base + "/narration", json={"text": "Bells.", "group": "tower"}).is_success
     roll = client.post(base + "/gm-rolls", json={"actor": "Gull", "formula": "1d4", "group": "tower"}).json()

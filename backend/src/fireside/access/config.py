@@ -31,5 +31,5 @@ class PreferencesConfig(BaseModel):
     currency: Literal["CNY", "USD"] = "CNY"
     fx_rate: float = 7.2
     language: str = "zh-CN"
-    display_name: str = "Me"
+    display_name: str = ""
     avatar_ref: str | None = None

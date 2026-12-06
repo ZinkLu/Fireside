@@ -16,7 +16,7 @@ import { memo, useState, type ReactNode } from "react";
 import { bodyImageSrcSet, mediaImageUrl, tableImageOf } from "../../shared/api/mediaImage";
 import { SeatAvatar } from "./CastList";
 import { seatColorOf } from "./seatColor";
-import { splitSceneText, storyEventAnchorId } from "./tableIndex";
+import { sceneHeadingOf, storyEventAnchorId } from "./tableIndex";
 import { eventDocId } from "./tableVisuals";
 
 interface LineProps {
@@ -190,9 +190,11 @@ function renderEventBody(
         )
         : <StageCue>{event.text}</StageCue>;
     case "scene": {
-      const { title, meta } = splitSceneText(event.text);
+      const { title, meta } = sceneHeadingOf(event);
 
-      return <SceneCue title={title} meta={meta || undefined} />;
+      if (!title && !meta) return null;
+
+      return <SceneCue title={title || undefined} meta={meta || undefined} />;
     }
 
     case "state": {

@@ -42,16 +42,21 @@ export function StoryFeedItem({
 }
 
 export interface SceneCueProps {
-  title: string;
+  title?: string;
   meta?: string;
 }
 
 /** Centered brass-ruled chapter heading marking a scene transition in the story stream. */
 export function SceneCue({ title, meta }: SceneCueProps) {
+  const cleanTitle = title?.trim() ?? "";
+  const cleanMeta = meta?.trim() ?? "";
+
+  if (!cleanTitle && !cleanMeta) return null;
+
   return (
     <h2 className="fs-scene-cue">
-      {meta ? <span className="fs-scene-cue__meta">{meta}</span> : null}
-      <span className="fs-scene-cue__title">{preventOrphanMiddleDot(title)}</span>
+      {cleanMeta ? <span className="fs-scene-cue__meta">{cleanMeta}</span> : null}
+      {cleanTitle ? <span className="fs-scene-cue__title">{preventOrphanMiddleDot(cleanTitle)}</span> : null}
     </h2>
   );
 }

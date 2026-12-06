@@ -106,6 +106,8 @@ def test_sample_upgrade_preserves_published_games_and_custom_drafts(tmp_path):
     with client_for(tmp_path) as host:
         belfry = host.post(f"{API}/play/samples/sunken-belfry").json()
         spring = host.post(f"{API}/play/samples/spring-pavilion").json()
+        assert host.get(f"{API}/modules/{belfry['module_id']}/versions").json()[0]["label"] == ""
+        assert host.get(f"{API}/modules/{spring['module_id']}/versions").json()[0]["label"] == ""
         response = host.patch(
             f"{API}/modules/{spring['module_id']}", json={"expected_revision": 1, "title": "Custom pavilion"}
         )
@@ -117,6 +119,8 @@ def test_sample_upgrade_preserves_published_games_and_custom_drafts(tmp_path):
         assert new["sunken-belfry"]["module_id"] == belfry["module_id"]
         assert new["sunken-belfry"]["module_version_id"] != belfry["module_version_id"]
         assert new["spring-pavilion"]["module_id"] != spring["module_id"]
+        assert all(v["label"] == "" for v in host.get(f"{API}/modules/{belfry['module_id']}/versions").json())
+        assert host.get(f"{API}/modules/{new['spring-pavilion']['module_id']}/versions").json()[0]["label"] == ""
         assert host.get(f"{API}/modules/{spring['module_id']}").json()["module"]["title"] == "Custom pavilion"
         assert host.get(f"{API}/module-versions/{belfry['module_version_id']}/lobby").status_code == 200
 

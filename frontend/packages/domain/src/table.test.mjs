@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chooseOccupant, continuesAuthor, defaultSeatChoices, isPrivateEvent, mergeEvents, presentSeatCount, seatInitial, seatNameOf, seatPlans, speakerOf } from "./table.ts";
+import { chooseOccupant, continuesAuthor, defaultSeatChoices, humanOccupantLabel, isPrivateEvent, mergeEvents, ownerDisplayNameOf, presentSeatCount, seatInitial, seatNameOf, seatPlans, speakerOf } from "./table.ts";
 
 const event = (seq, extra = {}) => ({ id: `evt_${String(seq)}`, seq, kind: "speech", text: String(seq), detail: { voice: "" }, ...extra });
 
@@ -35,6 +35,23 @@ test("an NPC who has not appeared reads as someone rather than an internal ident
   assert.equal(seatNameOf([], "sea_2"), "有人");
   assert.equal(seatNameOf([], null), "有人");
   assert.equal(seatInitial(" 🛶Quinn"), "🛶");
+});
+
+test("ownerDisplayNameOf and humanOccupantLabel provide localized fallbacks while preserving explicit names", () => {
+  assert.equal(ownerDisplayNameOf(""), "我");
+  assert.equal(ownerDisplayNameOf("   "), "我");
+  assert.equal(ownerDisplayNameOf(null), "我");
+  assert.equal(ownerDisplayNameOf("老周"), "老周");
+  assert.equal(ownerDisplayNameOf("Owner"), "Owner");
+  assert.equal(ownerDisplayNameOf("Me"), "Me");
+
+  assert.equal(humanOccupantLabel("", true), "房主");
+  assert.equal(humanOccupantLabel("   ", true), "房主");
+  assert.equal(humanOccupantLabel("", false), "朋友");
+  assert.equal(humanOccupantLabel("老周", true), "老周");
+  assert.equal(humanOccupantLabel("小明", false), "小明");
+  assert.equal(humanOccupantLabel("Owner", true), "Owner");
+  assert.equal(humanOccupantLabel("Me", true), "Me");
 });
 
 test("consecutive lines from one author read as one block, narration always stands alone", () => {

@@ -1,5 +1,5 @@
 import type { GameDetail, ImageView, SeatPublic } from "@fireside/api-client";
-import { seatInitial } from "@fireside/domain";
+import { humanOccupantLabel, seatInitial } from "@fireside/domain";
 import { Avatar, CastMemberList, Icon, Tag, type CastMemberItem } from "@fireside/ui";
 import { faceImageUrl, tableImageOf } from "../../shared/api/mediaImage";
 import { seatColorOf } from "./seatColor";
@@ -44,7 +44,7 @@ export function SeatAvatar({ seat, image, images, color, size = "md", circle, tu
 }
 
 /** Show the viewer, human controller or vacancy icon next to the seat name. */
-function OccupantTag({ seat, mine }: { seat: SeatPublic; mine: boolean }) {
+function OccupantTag({ seat, mine, isGuest }: { seat: SeatPublic; mine: boolean; isGuest: boolean }) {
   if (mine) return <Tag tone="you">你</Tag>;
 
   if (seat.waiting_for_player) {
@@ -57,11 +57,11 @@ function OccupantTag({ seat, mine }: { seat: SeatPublic; mine: boolean }) {
 
   if (seat.occupant_kind === "ai") return null;
 
-  return <Tag tone="outline">{seat.occupant_name || "朋友"}</Tag>;
+  return <Tag tone="outline">{humanOccupantLabel(seat.occupant_name, isGuest)}</Tag>;
 }
 
 /** Show the visible cast as a compact icon-driven status roster. */
-export function CastList({ game, thinking }: { game: GameDetail; thinking: string | null }) {
+export function CastList({ game, thinking, isGuest = false }: { game: GameDetail; thinking: string | null; isGuest?: boolean }) {
   const seats = game.seats.filter((seat) => seat.on_scene || seat.role === "gm" || game.gm);
 
   const items: CastMemberItem[] = seats.map((seat) => {
@@ -80,7 +80,7 @@ export function CastList({ game, thinking }: { game: GameDetail; thinking: strin
           away={away}
         />
       ),
-      badge: <OccupantTag seat={seat} mine={mine} />,
+      badge: <OccupantTag seat={seat} mine={mine} isGuest={isGuest} />,
       turn,
       mine,
       away,

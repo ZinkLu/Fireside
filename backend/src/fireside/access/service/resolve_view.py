@@ -39,16 +39,15 @@ class ViewResolverService(BaseService):
             p = await self.principals.get_owner()
             if p is not None:
                 return p
-            p = Principal(id=new_principal_id(), kind="owner", display_name="Owner", created_at=self.clock.now())
+            p = Principal(id=new_principal_id(), kind="owner", display_name="", created_at=self.clock.now())
             await self.principals.add(p)
             logger.info("owner principal created id=%s", p.id)
             return p
 
-    async def update_owner_profile(self, display_name: str, avatar_ref: str | None) -> None:
+    async def update_owner_profile(self, display_name: str | None, avatar_ref: str | None) -> None:
         owner = await self.ensure_owner()
-        await self.principals.save(
-            owner.model_copy(update={"display_name": display_name or owner.display_name, "avatar_ref": avatar_ref})
-        )
+        next_name = owner.display_name if display_name is None else display_name.strip()
+        await self.principals.save(owner.model_copy(update={"display_name": next_name, "avatar_ref": avatar_ref}))
 
     async def authenticate(
         self, *, authorization: str | None, remote_is_loopback: bool, token: str | None
