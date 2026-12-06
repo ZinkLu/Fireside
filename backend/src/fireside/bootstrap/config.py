@@ -59,7 +59,12 @@ class ServerConfig(BaseModel):
     max_upload_mb: int = 20
     debug: bool = False
     expose_llm_calls_header: bool = True
-    claim_rate_per_minute: int = 10
+    claim_rate_per_minute: int = Field(default=10, ge=1)
+    preview_rate_per_minute: int = Field(
+        default=30,
+        ge=1,
+        description="Maximum invite preview requests per source address per minute",
+    )
     auth_rate_per_minute: int = Field(
         default=30,
         ge=1,

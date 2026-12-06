@@ -1,4 +1,4 @@
-import type { EventPage, GameDetail, GameEvent, GamePage, GameRecap, InviteStatus, KnowledgeBook, Library, Lobby, ModuleBook } from "@fireside/api-client";
+import type { EventPage, GameDetail, GameEvent, GamePage, GameRecap, InvitePreview, InviteStatus, KnowledgeBook, Library, Lobby, ModuleBook } from "@fireside/api-client";
 import { mergeEvents } from "@fireside/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useClient } from "../shared/api/client";
@@ -101,5 +101,18 @@ export function useGameInvites(gameId: string, enabled = true) {
     queryKey: qk.gameInvites(gameId),
     queryFn: ({ signal }) => c.GET<InviteStatus[]>(`/games/${gameId}/invites`, { signal }),
     enabled,
+  });
+}
+
+/** Public, read-only preview of an invitation before claiming. */
+export function useInvitePreview(token: string) {
+  const c = useClient();
+
+  return useQuery({
+    queryKey: qk.invitePreview(token),
+    queryFn: ({ signal }) => c.GET<InvitePreview>(`/invites/${encodeURIComponent(token)}`, { signal }),
+    enabled: token.trim().length > 0,
+    staleTime: 0,
+    gcTime: 0,
   });
 }

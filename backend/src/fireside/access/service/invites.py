@@ -12,16 +12,21 @@ from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, Vali
 
 from fireside.access.config import AccessConfig
 from fireside.access.tokens import constant_time_eq, hash_token, new_token
-from fireside.models.access import ClaimedSession, Invite, Principal, Session
-from fireside.models.ids import GameId, InviteId, PrincipalId, SeatId, new_invite_id, new_principal_id
-from fireside.models.play import Occupant
+from fireside.media.variants import image_view
+from fireside.models.access import ClaimedSession, Invite, InvitePreview, Principal, Session
+from fireside.models.ids import GameId, InviteId, MediaAssetId, PrincipalId, SeatId, new_invite_id, new_principal_id
+from fireside.models.media import ImageView
+from fireside.models.play import Occupant, OccupantKind
 from fireside.store.repos.access import InviteRepository, PrincipalRepository, SessionRepository
+from fireside.store.repos.games import GameRepository, SeatRepository
+from fireside.store.repos.media import MediaAssetRepository
 
 if TYPE_CHECKING:
     from fireside.play.service.games import GameService
     from fireside.play.service.table import TableService
 
 logger = logging.getLogger(__name__)
+_ZERO_DIGEST = "0" * 64
 
 
 class InviteService(BaseService):
@@ -32,8 +37,58 @@ class InviteService(BaseService):
     invites: InviteRepository
     principals: PrincipalRepository
     sessions: SessionRepository
+    games: GameRepository
+    seats: SeatRepository
+    media_assets: MediaAssetRepository
     game_service: GameService
     table_service: TableService
+
+    async def _lookup(self, token: str) -> Invite | None:
+        h = hash_token(token or "")
+        inv = await self.invites.get_by_token_hash(h)
+        # Always perform constant-time comparison over equal-length 64-char hex digests.
+        matched = constant_time_eq(inv.token_hash if inv is not None else _ZERO_DIGEST, h)
+        return inv if inv is not None and matched else None
+
+    async def preview(self, token: str) -> InvitePreview:
+        """Return a read-only, spoiler-free preview of an invitation without consuming it."""
+        inv = await self._lookup(token)
+        if inv is None:
+            raise NotFound("invite", None, "This invitation is unavailable")
+        now = self.clock.now()
+        if inv.claimed_by is not None:
+            return InvitePreview(status="claimed", expires_at=inv.expires_at)
+        if inv.expires_at <= now:
+            return InvitePreview(status="expired", expires_at=inv.expires_at)
+        game = await self.games.get(inv.game_id)
+        if game is None:
+            raise NotFound("invite", None, "This invitation is unavailable")
+        seats = await self.seats.for_game(inv.game_id)
+        seat = next((s for s in seats if s.id == inv.seat_id), None)
+        if seat is None:
+            raise NotFound("invite", None, "This invitation is unavailable")
+        if seat.occupant.kind == "human" and seat.occupant.principal_id is not None:
+            return InvitePreview(status="seat_occupied", expires_at=inv.expires_at)
+        version = await self.game_service.version(game)
+        entity = version.content.entity(seat.entity_id) if seat.entity_id is not None else None
+        portrait: ImageView | None = None
+        if entity is not None and entity.avatar_ref:
+            asset = await self.media_assets.get(MediaAssetId(entity.avatar_ref))
+            portrait = image_view(asset) if asset is not None else None
+        gm = next((s for s in seats if s.role == "gm"), None)
+        hosting_mode: OccupantKind = gm.occupant.kind if gm is not None else "ai"
+        seated_count = sum(1 for s in seats if s.occupant.kind == "human" and s.occupant.principal_id is not None)
+        return InvitePreview(
+            status="valid",
+            expires_at=inv.expires_at,
+            game_title=game.title,
+            module_title=version.content.title,
+            seat_name=seat.name,
+            seat_summary=seat.summary.strip(),
+            seat_portrait=portrait,
+            hosting_mode=hosting_mode,
+            seated_count=seated_count,
+        )
 
     async def create(
         self, game_id: GameId, seat_id: SeatId, expires_in: timedelta | None = None, *, base_url: str | None = None
@@ -65,10 +120,9 @@ class InviteService(BaseService):
 
     async def claim(self, token: str, display_name: str) -> ClaimedSession:
         """Claim an invitation once. Invalid, expired and consumed invitations share the same response."""
-        h = hash_token(token or "")
-        inv = await self.invites.get_by_token_hash(h)
+        inv = await self._lookup(token)
         now = self.clock.now()
-        if inv is None or not constant_time_eq(inv.token_hash, h) or inv.claimed_by or inv.expires_at <= now:
+        if inv is None or inv.claimed_by or inv.expires_at <= now:
             logger.info("invite claim rejected (missing/expired/claimed)")
             raise NotFound("invite", None, "This invitation is unavailable")
         seat = await self.game_service.seat(inv.game_id, inv.seat_id)

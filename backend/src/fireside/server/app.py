@@ -53,8 +53,15 @@ _IMAGE_PATHS = API + media.IMAGE_PATH
 _UNAUTH_PATHS = ("/api/v1/health", _IMAGE_PATHS)
 #: Vite names every built asset after its content hash.
 _HASHED_ASSET_CACHE_CONTROL = "public, max-age=31536000, immutable"
-#: Guests may claim invitations. Listing and revocation require the owner.
+#: Guests may preview or claim invitations without signing in. Listing and revocation require the owner.
+_PREVIEW_PATH = re.compile(r"^/api/v1/invites/[^/]+$")
 _CLAIM_PATH = re.compile(r"^/api/v1/invites/[^/]+/claim$")
+
+
+def _is_public_invite_request(method: str, path: str) -> bool:
+    return (method == "GET" and _PREVIEW_PATH.match(path) is not None) or (
+        method == "POST" and _CLAIM_PATH.match(path) is not None
+    )
 
 
 async def _apply_persisted_settings(c: ServerContainer) -> None:
@@ -182,7 +189,7 @@ class _RequestPipeline:
         if (
             path.startswith(API)
             and not any(path.startswith(p) for p in _UNAUTH_PATHS)
-            and _CLAIM_PATH.match(path) is None
+            and not _is_public_invite_request(request.method, path)
         ):
             denied = await self._authenticate(request)
             if denied is not None:
@@ -255,6 +262,8 @@ class _RequestPipeline:
     def _decorate(self, request: Request, response: Response, path: str, tid: str) -> None:
         response.headers["X-Trace-Id"] = tid
         _never_cache_image_errors(path, response)
+        if request.method == "GET" and _PREVIEW_PATH.match(path) is not None:
+            response.headers["Cache-Control"] = "no-store"
         is_api = path.startswith(API)
         if self.config.server.expose_llm_calls_header and is_api:
             response.headers["X-LLM-Calls"] = str(llm_call_count.get())

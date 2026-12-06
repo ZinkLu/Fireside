@@ -12,7 +12,6 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import override
 
-from fireside_kernel.errors import DomainError, ErrorCode
 from fireside_kernel.events import DomainEvent
 
 from fireside.bootstrap.config import FiresideConfig
@@ -21,6 +20,7 @@ from fireside.server.authoring_replies import ReplyRegistry
 from fireside.server.broadcaster import Broadcaster
 from fireside.server.frame_mapping import FrameMapper
 from fireside.server.game_worker import GameDrafts, GameWorker
+from fireside.server.problems import RateLimited
 from fireside.server.tasks import TaskRunner
 
 logger = logging.getLogger(__name__)
@@ -44,13 +44,21 @@ class RateLimiter:
         """Check the current attempt count."""
         return len(self._recent(key)) >= self.per_minute
 
+    def retry_after(self, key: str) -> int | None:
+        """Return the number of seconds until the next allowed attempt."""
+        q = self._recent(key)
+        if len(q) < self.per_minute:
+            return None
+        return max(1, math.ceil(q[0] + 60 - time.time()))
+
     def record(self, key: str) -> None:
-        """Record a failed attempt."""
+        """Record an attempt."""
         self._recent(key).append(time.time())
 
     def check(self, key: str) -> None:
-        if self.limited(key):
-            raise DomainError(ErrorCode.E_VALIDATION, "Too many attempts. Retry later.", {"reason": "rate_limited"})
+        wait = self.retry_after(key)
+        if wait is not None:
+            raise RateLimited(wait)
         self.record(key)
 
 
@@ -121,6 +129,7 @@ class ServerContainer(Container):
         )
         self.bus.subscribe(DomainEvent, self.broadcaster.on_domain_event)
         self.claim_limiter = RateLimiter(config.server.claim_rate_per_minute)
+        self.preview_limiter = RateLimiter(config.server.preview_rate_per_minute)
         self.auth_limiter = AuthFailureLimiter(config.server.auth_rate_per_minute)
 
     @override

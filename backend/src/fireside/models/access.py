@@ -7,8 +7,11 @@ from typing import Literal
 
 from fireside.models.base import FrozenModel
 from fireside.models.ids import GameId, InviteId, PrincipalId, SeatId
+from fireside.models.media import ImageView
+from fireside.models.play import OccupantKind
 
 PrincipalKind = Literal["owner", "guest"]
+InvitePreviewStatus = Literal["valid", "expired", "claimed", "seat_occupied"]
 
 
 class Principal(FrozenModel):
@@ -55,3 +58,17 @@ class ClaimedSession(FrozenModel):
     game_id: GameId
     seat_id: SeatId
     token: str  # Return the plaintext credential only once.
+
+
+class InvitePreview(FrozenModel):
+    """Public, spoiler-free preview of an invitation before claiming."""
+
+    status: InvitePreviewStatus
+    expires_at: datetime
+    game_title: str | None = None
+    module_title: str | None = None
+    seat_name: str | None = None
+    seat_summary: str | None = None
+    seat_portrait: ImageView | None = None
+    hosting_mode: OccupantKind | None = None
+    seated_count: int | None = None

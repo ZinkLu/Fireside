@@ -69,6 +69,12 @@ def _limit_key(host: str, forwarded_for: str | None) -> str:
     return host or "unknown"
 
 
+def request_limit_key(request: Request) -> str:
+    """Determine the source address used for per-client rate limiting."""
+    host = request.client.host if request.client else ""
+    return _limit_key(host, request.headers.get("x-forwarded-for"))
+
+
 async def authenticate(
     c: ServerContainer,
     *,
