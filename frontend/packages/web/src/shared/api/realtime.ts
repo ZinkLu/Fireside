@@ -49,6 +49,7 @@ export function useGameStream(gameId: string, view: string, handlers: GameStream
       } else if (frame.type === "game.updated" || frame.type === "seat.changed") refreshGame();
       else if (frame.type === "knowledge.changed") {
         void qc.invalidateQueries({ queryKey: ["gameKnowledge", gameId] });
+        void qc.invalidateQueries({ queryKey: ["gameRecap", gameId] });
         // SAFETY: the backend realtime schema sends a { seat_id } record as the payload of "knowledge.changed" frames.
         latest.current.onKnowledgeChanged?.((frame.data.payload as KnowledgeChangedPayload).seat_id);
       } else if (frame.type === "game.draft") {
@@ -62,6 +63,7 @@ export function useGameStream(gameId: string, view: string, handlers: GameStream
         void qc.invalidateQueries({ queryKey: qk.gameEvents(gameId, view) });
         void qc.invalidateQueries({ queryKey: qk.gamePrivate(gameId, view) });
         void qc.invalidateQueries({ queryKey: qk.gameOoc(gameId, view) });
+        void qc.invalidateQueries({ queryKey: qk.gameRecap(gameId, view) });
         void qc.invalidateQueries({ queryKey: ["gameKnowledge", gameId] });
       }
     });

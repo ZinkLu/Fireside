@@ -1,24 +1,24 @@
-import type { GameDetail, GameEvent, KnowledgeEntry } from "@fireside/api-client";
+import type { GameDetail, GameEvent } from "@fireside/api-client";
 import { Button, ChapterList, EmptyState, PanelSection, RollIndexList } from "@fireside/ui";
 import { useMemo } from "react";
-import { computeEndedSummary } from "./endedSummary";
+import { useGameRecap } from "../../entities/play";
+import { mapRecapToEndedSummary } from "./endedSummary";
 import { extractKeyRolls, extractSceneChapters } from "./tableIndex";
 
 /** Navigable chronicle index shown in the left wing once a game has ended. */
 export function EndedIndexPanel({
   game,
   events,
-  knowledge,
   onJumpToEvent,
 }: {
   game: GameDetail;
   events: readonly GameEvent[];
-  knowledge?: readonly KnowledgeEntry[];
   onJumpToEvent: (eventId: string) => void;
 }) {
+  const recap = useGameRecap(game);
   const chapters = useMemo(() => extractSceneChapters(events, game.scene_title), [events, game.scene_title]);
   const rolls = useMemo(() => extractKeyRolls(events, game.seats), [events, game.seats]);
-  const clues = useMemo(() => computeEndedSummary(game, events, knowledge).clues, [game, events, knowledge]);
+  const clues = useMemo(() => (recap.data ? mapRecapToEndedSummary(recap.data).clues : []), [recap.data]);
 
   const revealIds = useMemo(() => {
     const ids = new Set<string>();

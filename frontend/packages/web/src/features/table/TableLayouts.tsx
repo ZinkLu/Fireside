@@ -1,4 +1,4 @@
-import type { GameDetail, GameDraft, GameEvent, KnowledgeEntry, SeatDetail } from "@fireside/api-client";
+import type { GameDetail, GameDraft, GameEvent, SeatDetail } from "@fireside/api-client";
 import { paceLabels, presentSeatCount, seatNameOf } from "@fireside/domain";
 import type { ModuleThemeSpec } from "@fireside/theme";
 import {
@@ -97,7 +97,6 @@ export interface TableCtx {
   onChangeMessageTab: (next: MessageSubTab) => void;
   me: SeatDetail | null;
   seen: ReadonlySet<string>;
-  knowledge?: readonly KnowledgeEntry[];
   connection: string;
   onTraces: () => void;
   onOpenSeats: () => void;
@@ -162,7 +161,7 @@ function phoneTabKeys(ctx: TableCtx): PanelKey[] {
 // Transcript
 
 /** Show existing history immediately and play live arrivals serially beat-by-beat. */
-function FeedLines({ ctx, events }: { ctx: TableCtx; events: GameEvent[] }) {
+function FeedLines({ ctx }: { ctx: TableCtx }) {
   const { game, historicalEvents, playback, drafts, thinking, highlightedEventId, onDraftProgress } = ctx;
   const canInspectPrivate = Boolean(game.gm);
 
@@ -276,7 +275,7 @@ function FeedLines({ ctx, events }: { ctx: TableCtx; events: GameEvent[] }) {
             />
           ) : null}
           {game.status === "ended" ? (
-            <EndedSummary game={game} events={events} knowledge={ctx.knowledge} isGuest={ctx.isGuest} />
+            <EndedSummary game={game} isGuest={ctx.isGuest} />
           ) : null}
         </>
       ) : null}
@@ -285,7 +284,7 @@ function FeedLines({ ctx, events }: { ctx: TableCtx; events: GameEvent[] }) {
 }
 
 function Feed({ ctx }: { ctx: TableCtx }) {
-  return <QueryState q={ctx.events}>{(events) => <FeedLines ctx={ctx} events={events} />}</QueryState>;
+  return <QueryState q={ctx.events}>{() => <FeedLines ctx={ctx} />}</QueryState>;
 }
 
 type TableFollow = ReturnType<typeof useFollowLatest>;
@@ -368,7 +367,6 @@ function WingPanelBody({ ctx, page }: { ctx: TableCtx; page: PanelKey }) {
         me={ctx.me}
         seen={ctx.seen}
         events={ctx.events.data ?? []}
-        knowledge={ctx.knowledge}
         messageTab={ctx.messageTab}
         onChangeMessageTab={ctx.onChangeMessageTab}
         unreadWhisper={ctx.unreadWhisper}
@@ -574,14 +572,12 @@ function UnifiedDock({
       rollPrompt={ctx.rollPrompt}
       composer={!hideComposerForRoll ? ctx.composer : undefined}
       statusCard={ctx.dockStatusCard}
-      endedStrip={(
+      endedStrip={ctx.showEnded ? (
         <EndedDockBar
           game={ctx.game}
-          events={ctx.events.data ?? []}
-          knowledge={ctx.knowledge}
           onJumpToSummary={onJumpToSummary}
         />
-      )}
+      ) : undefined}
     />
   );
 }

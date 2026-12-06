@@ -8,6 +8,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Query, Response
 from fireside_calc import MAX_CODE_CHARS
@@ -23,6 +24,7 @@ from fireside.models.play import (
     GameEvent,
     GamePace,
     GamePage,
+    GameRecap,
     GameSummary,
     GameView,
     KnowledgeBook,
@@ -34,6 +36,7 @@ from fireside.models.play import (
     SeatRole,
 )
 from fireside.models.world import Entity, LibraryEntry, TreeNode, WorldSource
+from fireside.play.recap import transcript_filenames
 from fireside.play.service.games import gm_seat
 from fireside.play.service.table import user_key
 from fireside.samples.play import list_play_samples
@@ -407,6 +410,46 @@ async def list_events(
         return await games.events(
             game_id, table.seat, after_seq=after_seq, before_seq=before_seq, limit=limit, channel=channel
         )
+
+
+@router.get("/games/{game_id}/recap", operation_id="games_recap")
+async def recap(
+    game_id: GameId,
+    c: ServerContainer = Depends(get_container),
+    games: GameService = Depends(game_service),
+    table: TableView = Depends(table_view),
+) -> GameRecap:
+    """Return viewer-scoped full-history recap statistics for a game."""
+    async with read(c):
+        return await games.recap(game_id, table.seat)
+
+
+@router.get(
+    "/games/{game_id}/transcript",
+    operation_id="games_transcript",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "Viewer-scoped complete Markdown transcript.",
+            "content": {"text/markdown": {"schema": {"type": "string"}}},
+        }
+    },
+)
+async def transcript(
+    game_id: GameId,
+    c: ServerContainer = Depends(get_container),
+    games: GameService = Depends(game_service),
+    table: TableView = Depends(table_view),
+) -> Response:
+    """Export the complete viewer-scoped Markdown transcript as a downloadable attachment."""
+    async with read(c):
+        title, markdown = await games.transcript(game_id, table.seat)
+    ascii_name, utf8_name = transcript_filenames(title)
+    return Response(
+        content=markdown.encode("utf-8"),
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(utf8_name)}"},
+    )
 
 
 @router.get("/games/{game_id}/knowledge", operation_id="games_knowledge")

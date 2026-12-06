@@ -33,6 +33,7 @@ from fireside.models.play import (
     Game,
     GameEvent,
     GamePage,
+    GameRecap,
     GameSummary,
     GameView,
     GmDesk,
@@ -47,6 +48,7 @@ from fireside.models.play import (
     Step,
     WhisperThread,
 )
+from fireside.play.recap import build_game_recap, render_transcript_markdown
 from fireside.store.repos.games import (
     GameEventRepository,
     GameRepository,
@@ -368,6 +370,34 @@ class GameService(BaseService):
             game_id, seat.id if seat else None, after_seq=after_seq, before_seq=before_seq, limit=limit + 1, kinds=kinds
         )
         return EventPage(events=tuple(rows[-limit:]), has_more=len(rows) > limit)
+
+    async def _recap_inputs(
+        self, game_id: GameId, seat: Seat | None
+    ) -> tuple[Game, tuple[Seat, ...], Sequence[GameEvent], tuple[KnowledgeEntry, ...], bool]:
+        game = await self.game(game_id)
+        seats = tuple(await self.seats.for_game(game_id))
+        privileged = seat is None or seat.role == "gm"
+        viewer = seat.id if seat else None
+        visible = await self.game_events.visible(game.id, viewer)
+        knowledge_rows: list[KnowledgeEntry] = []
+        if privileged:
+            for member in seats:
+                knowledge_rows.extend(await self.game_knowledge.for_seat(member.id))
+        elif seat is not None:
+            knowledge_rows.extend(await self.game_knowledge.for_seat(seat.id))
+        revealed = tuple(entry for entry in knowledge_rows if entry.source == "revealed")
+        return game, seats, visible, revealed, privileged
+
+    async def recap(self, game_id: GameId, seat: Seat | None) -> GameRecap:
+        """Aggregate complete viewer-scoped game stats across all visible events."""
+        game, seats, visible, revealed, privileged = await self._recap_inputs(game_id, seat)
+        return build_game_recap(game, seats, visible, revealed, privileged=privileged)
+
+    async def transcript(self, game_id: GameId, seat: Seat | None) -> tuple[str, str]:
+        """Generate the complete viewer-scoped Markdown transcript and return (title, markdown)."""
+        game, seats, visible, revealed, privileged = await self._recap_inputs(game_id, seat)
+        recap = build_game_recap(game, seats, visible, revealed, privileged=privileged)
+        return game.title, render_transcript_markdown(game, seats, visible, recap)
 
     async def book(self, game_id: GameId, seat_id: SeatId) -> KnowledgeBook:
         await self.seat(game_id, seat_id)

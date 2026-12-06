@@ -529,6 +529,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/games/{game_id}/recap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recap
+         * @description Return viewer-scoped full-history recap statistics for a game.
+         */
+        get: operations["games_recap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/games/{game_id}/reveals": {
         parameters: {
             query?: never;
@@ -723,6 +743,26 @@ export interface paths {
         put?: never;
         /** Set State */
         post: operations["games_state"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/games/{game_id}/transcript": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Transcript
+         * @description Export the complete viewer-scoped Markdown transcript as a downloadable attachment.
+         */
+        get: operations["games_transcript"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2666,6 +2706,42 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /**
+         * GameRecap
+         * @description Viewer-scoped full-history recap for a game.
+         */
+        GameRecap: {
+            /**
+             * Clues
+             * @default []
+             */
+            clues: components["schemas"]["RecapClue"][];
+            /** Crit Fail Count */
+            crit_fail_count: number;
+            /** Crit Success Count */
+            crit_success_count: number;
+            /** Duration Seconds */
+            duration_seconds: number;
+            /**
+             * Ended At
+             * Format: date-time
+             */
+            ended_at: string;
+            /**
+             * Last Lines
+             * @default []
+             */
+            last_lines: components["schemas"]["RecapLine"][];
+            /** Roll Count */
+            roll_count: number;
+            /** Scene Count */
+            scene_count: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+        };
         /** GameSummary */
         GameSummary: {
             /**
@@ -3941,6 +4017,32 @@ export interface components {
              * @enum {string}
              */
             type: "unsubscribe";
+        };
+        /**
+         * RecapClue
+         * @description A revealed clue deduplicated across visible reveal events and knowledge entries.
+         */
+        RecapClue: {
+            /** Key */
+            key: string;
+            /** Text */
+            text: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * RecapLine
+         * @description A character's final visible spoken or action line.
+         */
+        RecapLine: {
+            /** Key */
+            key: string;
+            /** Seat Id */
+            seat_id?: string | null;
+            /** Speaker */
+            speaker: string;
+            /** Text */
+            text: string;
         };
         /** ReferenceIn */
         ReferenceIn: {
@@ -5809,6 +5911,37 @@ export interface operations {
             };
         };
     };
+    games_recap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameRecap"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     games_reveal: {
         parameters: {
             query?: never;
@@ -6212,6 +6345,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GameDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    games_transcript: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Viewer-scoped complete Markdown transcript. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/markdown": string;
                 };
             };
             /** @description Validation Error */

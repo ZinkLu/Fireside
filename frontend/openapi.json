@@ -3174,6 +3174,92 @@
         }
       }
     },
+    "/api/v1/games/{game_id}/recap": {
+      "get": {
+        "tags": [
+          "games"
+        ],
+        "summary": "Recap",
+        "description": "Return viewer-scoped full-history recap statistics for a game.",
+        "operationId": "games_recap",
+        "parameters": [
+          {
+            "name": "game_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Game Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameRecap"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{game_id}/transcript": {
+      "get": {
+        "tags": [
+          "games"
+        ],
+        "summary": "Transcript",
+        "description": "Export the complete viewer-scoped Markdown transcript as a downloadable attachment.",
+        "operationId": "games_transcript",
+        "parameters": [
+          {
+            "name": "game_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Game Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Viewer-scoped complete Markdown transcript.",
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/games/{game_id}/knowledge": {
       "get": {
         "tags": [
@@ -8096,6 +8182,68 @@
         ],
         "title": "GamePage"
       },
+      "GameRecap": {
+        "properties": {
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "ended_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ended At"
+          },
+          "duration_seconds": {
+            "type": "integer",
+            "title": "Duration Seconds"
+          },
+          "scene_count": {
+            "type": "integer",
+            "title": "Scene Count"
+          },
+          "roll_count": {
+            "type": "integer",
+            "title": "Roll Count"
+          },
+          "crit_success_count": {
+            "type": "integer",
+            "title": "Crit Success Count"
+          },
+          "crit_fail_count": {
+            "type": "integer",
+            "title": "Crit Fail Count"
+          },
+          "clues": {
+            "items": {
+              "$ref": "#/components/schemas/RecapClue"
+            },
+            "type": "array",
+            "title": "Clues",
+            "default": []
+          },
+          "last_lines": {
+            "items": {
+              "$ref": "#/components/schemas/RecapLine"
+            },
+            "type": "array",
+            "title": "Last Lines",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "started_at",
+          "ended_at",
+          "duration_seconds",
+          "scene_count",
+          "roll_count",
+          "crit_success_count",
+          "crit_fail_count"
+        ],
+        "title": "GameRecap",
+        "description": "Viewer-scoped full-history recap for a game."
+      },
       "GameSummary": {
         "properties": {
           "id": {
@@ -10788,6 +10936,65 @@
           "providers"
         ],
         "title": "ProvidersIn"
+      },
+      "RecapClue": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "title",
+          "text"
+        ],
+        "title": "RecapClue",
+        "description": "A revealed clue deduplicated across visible reveal events and knowledge entries."
+      },
+      "RecapLine": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "speaker": {
+            "type": "string",
+            "title": "Speaker"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "seat_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seat Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "speaker",
+          "text"
+        ],
+        "title": "RecapLine",
+        "description": "A character's final visible spoken or action line."
       },
       "ReferenceIn": {
         "properties": {

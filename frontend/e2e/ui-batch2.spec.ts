@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { API, collectRollStage, openGame, openPanel, sampleVersion, watchErrors } from "./helpers";
 
@@ -163,6 +164,22 @@ test("Table narrative empty states and end-of-game recap summarize events and ex
   expect(npcRes.ok()).toBe(true);
   await expect(page.getByText("这一刀，留给明夜的雪。")).toBeVisible();
 
+  const paginatedEventRequests: string[] = [];
+  const recapRequests: string[] = [];
+  const transcriptRequests: string[] = [];
+
+  page.on("request", (req) => {
+    const reqUrl = req.url();
+
+    if (reqUrl.includes(`/games/${gameId}/events`) && reqUrl.includes("before_seq=")) {
+      paginatedEventRequests.push(reqUrl);
+    } else if (reqUrl.endsWith(`/games/${gameId}/recap`)) {
+      recapRequests.push(reqUrl);
+    } else if (reqUrl.endsWith(`/games/${gameId}/transcript`)) {
+      transcriptRequests.push(reqUrl);
+    }
+  });
+
   await page.getByRole("button", { name: "结束这一局" }).click();
   await page.getByRole("button", { name: "结束这一局" }).last().click();
 
@@ -172,6 +189,9 @@ test("Table narrative empty states and end-of-game recap summarize events and ex
   await expect(recap.getByText("店小二")).toBeVisible();
   await expect(recap.getByText("这一刀，留给明夜的雪。")).toBeVisible();
   await expect(recap.getByRole("link", { name: "再开一局" })).toBeVisible();
+  await expect(page.locator(".fs-dock-ended")).toContainText("1 次检定");
+  expect(recapRequests.length).toBeGreaterThanOrEqual(1);
+  expect(paginatedEventRequests).toEqual([]);
 
   const [download] = await Promise.all([
     page.waitForEvent("download"),
@@ -179,6 +199,20 @@ test("Table narrative empty states and end-of-game recap summarize events and ex
   ]);
 
   expect(download.suggestedFilename()).toMatch(/\.md$/);
+  const downloadedPath = await download.path();
+  expect(downloadedPath).toBeTruthy();
+  const downloadedText = await readFile(downloadedPath!, "utf8");
+  expect(downloadedText).toContain("这一刀，留给明夜的雪。");
+  expect(downloadedText).toContain("察看雪痕");
+
+  const [dockDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.locator(".fs-dock-ended").getByRole("button", { name: "导出记录" }).click(),
+  ]);
+
+  expect(dockDownload.suggestedFilename()).toMatch(/\.md$/);
+  expect(transcriptRequests.length).toBeGreaterThanOrEqual(2);
+  expect(paginatedEventRequests).toEqual([]);
   expect(errors).toEqual([]);
 });
 
