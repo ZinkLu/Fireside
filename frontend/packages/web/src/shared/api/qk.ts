@@ -41,4 +41,5 @@ export const qk = {
   gameKnowledge: (id: string, seatId?: string, view?: string) => view ? ["gameKnowledge", id, seatId ?? "mine", view] as const : ["gameKnowledge", id, seatId ?? "mine"] as const,
   gameBook: (id: string, view?: string) => view ? ["gameBook", id, view] as const : ["gameBook", id] as const,
   gameInvites: (id: string) => ["gameInvites", id] as const,
+  invitePreview: (token: string) => ["invitePreview", token] as const,
 };

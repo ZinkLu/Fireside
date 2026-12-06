@@ -26,6 +26,18 @@ _HTTP_CODES = {
 }
 
 
+class RateLimited(DomainError):
+    """Request throttling with a retry interval."""
+
+    def __init__(self, retry_after_s: int) -> None:
+        super().__init__(
+            ErrorCode.E_VALIDATION,
+            f"Too many attempts. Retry in {retry_after_s} seconds",
+            {"reason": "rate_limited", "retry_after_s": retry_after_s},
+        )
+        self.retry_after_s = retry_after_s
+
+
 def _unwrap(exc: BaseException | None) -> BaseException | None:
     """Extract a domain exception from its wrapper."""
     while isinstance(exc, BaseExceptionGroup) and len(exc.exceptions) == 1:
@@ -57,13 +69,22 @@ def problem(
     return JSONResponse(body, status_code=status, media_type=MEDIA_TYPE)
 
 
+def _domain_response(exc: DomainError) -> JSONResponse:
+    if isinstance(exc, RateLimited):
+        logger.info("rate limited %s: %s %s", exc.code.value, exc.message, exc.details)
+        response = problem(exc.code, exc.message, status=429, extra=exc.details)
+        response.headers["Retry-After"] = str(exc.retry_after_s)
+        return response
+    level = logging.WARNING if exc.http_status >= 500 else logging.INFO
+    logger.log(level, "domain error %s: %s %s", exc.code.value, exc.message, exc.details)
+    errors = exc.details.get("errors") if isinstance(exc.details.get("errors"), list) else None
+    return problem(exc.code, exc.message, errors=errors, extra=exc.details)
+
+
 def install(app: FastAPI) -> None:
     @app.exception_handler(DomainError)
     async def _domain(_: Request, exc: DomainError) -> JSONResponse:
-        level = logging.WARNING if exc.http_status >= 500 else logging.INFO
-        logger.log(level, "domain error %s: %s %s", exc.code.value, exc.message, exc.details)
-        errors = exc.details.get("errors") if isinstance(exc.details.get("errors"), list) else None
-        return problem(exc.code, exc.message, errors=errors, extra=exc.details)
+        return _domain_response(exc)
 
     @app.exception_handler(RequestValidationError)
     async def _validation(_: Request, exc: RequestValidationError) -> JSONResponse:

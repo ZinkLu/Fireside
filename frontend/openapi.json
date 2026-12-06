@@ -5798,6 +5798,48 @@
         }
       }
     },
+    "/api/v1/invites/{token}": {
+      "get": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Preview Invite",
+        "operationId": "access_invite_preview",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitePreviewOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/invites/{token}/claim": {
       "post": {
         "tags": [
@@ -8795,6 +8837,112 @@
         ],
         "title": "InviteOut",
         "description": "New invitation and its one-time claim URL."
+      },
+      "InvitePreviewOut": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "expired",
+              "claimed",
+              "seat_occupied"
+            ],
+            "title": "Status"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "game_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Game Title"
+          },
+          "module_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Module Title"
+          },
+          "seat_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seat Name"
+          },
+          "seat_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seat Summary"
+          },
+          "seat_portrait": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hosting_mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ai",
+                  "human"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hosting Mode"
+          },
+          "seated_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seated Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "expires_at"
+        ],
+        "title": "InvitePreviewOut",
+        "description": "Public, spoiler-free preview of an invitation."
       },
       "InviteStatusOut": {
         "properties": {

@@ -152,6 +152,10 @@ export type InviteOut = Schemas["InviteOut"];
 
 export type InviteStatus = Schemas["InviteStatusOut"];
 
+export type InvitePreview = Schemas["InvitePreviewOut"];
+
+export type InvitePreviewStatus = InvitePreview["status"];
+
 export type ClaimOut = Schemas["ClaimOut"];
 
 export type Principal = Schemas["Principal"];

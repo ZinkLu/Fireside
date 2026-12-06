@@ -857,6 +857,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/invites/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview Invite */
+        get: operations["access_invite_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/invites/{token}/claim": {
         parameters: {
             query?: never;
@@ -2997,6 +3014,35 @@ export interface components {
             seat_id: string;
             /** Url */
             url: string;
+        };
+        /**
+         * InvitePreviewOut
+         * @description Public, spoiler-free preview of an invitation.
+         */
+        InvitePreviewOut: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Game Title */
+            game_title?: string | null;
+            /** Hosting Mode */
+            hosting_mode?: ("ai" | "human") | null;
+            /** Module Title */
+            module_title?: string | null;
+            /** Seat Name */
+            seat_name?: string | null;
+            seat_portrait?: components["schemas"]["ImageView"] | null;
+            /** Seat Summary */
+            seat_summary?: string | null;
+            /** Seated Count */
+            seated_count?: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "valid" | "expired" | "claimed" | "seat_occupied";
         };
         /**
          * InviteStatusOut
@@ -6533,6 +6579,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    access_invite_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitePreviewOut"];
+                };
             };
             /** @description Validation Error */
             422: {

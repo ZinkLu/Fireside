@@ -10,10 +10,20 @@ from fastapi import APIRouter, Depends, Request, Response
 from fireside_kernel.net import hostname_of, is_loopback_name
 from pydantic import AwareDatetime, BaseModel, Field
 
-from fireside.models.access import Principal
+from fireside.models.access import InvitePreviewStatus, Principal
 from fireside.models.ids import GameId, InviteId, SeatId
+from fireside.models.media import ImageView
+from fireside.models.play import OccupantKind
 from fireside.server.container import ServerContainer
-from fireside.server.deps import current_principal, get_container, invite_service, owner_only, write
+from fireside.server.deps import (
+    current_principal,
+    get_container,
+    invite_service,
+    owner_only,
+    read,
+    request_limit_key,
+    write,
+)
 
 if TYPE_CHECKING:
     from fireside.access.service.invites import InviteService
@@ -52,6 +62,20 @@ class InviteStatusOut(BaseModel):
     expires_at: AwareDatetime
     created_at: AwareDatetime
     claimed: bool
+
+
+class InvitePreviewOut(BaseModel):
+    """Public, spoiler-free preview of an invitation."""
+
+    status: InvitePreviewStatus
+    expires_at: AwareDatetime
+    game_title: str | None = None
+    module_title: str | None = None
+    seat_name: str | None = None
+    seat_summary: str | None = None
+    seat_portrait: ImageView | None = None
+    hosting_mode: OccupantKind | None = None
+    seated_count: int | None = None
 
 
 def _invite_base_url(request: Request, c: ServerContainer) -> str | None:
@@ -131,6 +155,31 @@ async def list_invites(
     ]
 
 
+@router.get("/invites/{token}", operation_id="access_invite_preview")
+async def preview_invite(
+    token: str,
+    request: Request,
+    response: Response,
+    c: ServerContainer = Depends(get_container),
+    invites: InviteService = Depends(invite_service),
+) -> InvitePreviewOut:
+    c.preview_limiter.check(request_limit_key(request))
+    response.headers["Cache-Control"] = "no-store"
+    async with read(c):
+        preview = await invites.preview(token)
+    return InvitePreviewOut(
+        status=preview.status,
+        expires_at=preview.expires_at,
+        game_title=preview.game_title,
+        module_title=preview.module_title,
+        seat_name=preview.seat_name,
+        seat_summary=preview.seat_summary,
+        seat_portrait=preview.seat_portrait,
+        hosting_mode=preview.hosting_mode,
+        seated_count=preview.seated_count,
+    )
+
+
 @router.post("/invites/{token}/claim", operation_id="access_claim")
 async def claim(
     token: str,
@@ -139,7 +188,7 @@ async def claim(
     c: ServerContainer = Depends(get_container),
     invites: InviteService = Depends(invite_service),
 ) -> ClaimOut:
-    c.claim_limiter.check(request.client.host if request.client else "unknown")
+    c.claim_limiter.check(request_limit_key(request))
     async with write(c):
         result = await invites.claim(token, body.display_name)
     return ClaimOut(token=result.token, principal=result.principal, game_id=result.game_id, seat_id=result.seat_id)
