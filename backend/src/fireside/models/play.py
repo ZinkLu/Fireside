@@ -298,6 +298,37 @@ class EventPage(FrozenModel):
     has_more: bool
 
 
+class RecapClue(FrozenModel):
+    """A revealed clue deduplicated across visible reveal events and knowledge entries."""
+
+    key: str
+    title: str
+    text: str
+
+
+class RecapLine(FrozenModel):
+    """A character's final visible spoken or action line."""
+
+    key: str
+    speaker: str
+    text: str
+    seat_id: SeatId | None = None
+
+
+class GameRecap(FrozenModel):
+    """Viewer-scoped full-history recap for a game."""
+
+    started_at: datetime
+    ended_at: datetime
+    duration_seconds: int
+    scene_count: int
+    roll_count: int
+    crit_success_count: int
+    crit_fail_count: int
+    clues: tuple[RecapClue, ...] = ()
+    last_lines: tuple[RecapLine, ...] = ()
+
+
 class KnowledgeBook(FrozenModel):
     seat_id: SeatId
     entries: tuple[KnowledgeEntry, ...]

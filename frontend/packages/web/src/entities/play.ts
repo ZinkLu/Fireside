@@ -1,4 +1,4 @@
-import type { EventPage, GameDetail, GameEvent, GamePage, InviteStatus, KnowledgeBook, Library, Lobby, ModuleBook } from "@fireside/api-client";
+import type { EventPage, GameDetail, GameEvent, GamePage, GameRecap, InviteStatus, KnowledgeBook, Library, Lobby, ModuleBook } from "@fireside/api-client";
 import { mergeEvents } from "@fireside/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useClient } from "../shared/api/client";
@@ -67,6 +67,17 @@ function useEvents(gameId: string, channel: "private" | "story" | "ooc", view: s
 export const useGameEvents = (gameId: string, view: string) => useEvents(gameId, "story", view);
 export const useGamePrivate = (gameId: string, view: string) => useEvents(gameId, "private", view);
 export const useGameOoc = (gameId: string, view: string) => useEvents(gameId, "ooc", view);
+
+/** Full-history viewer-scoped recap for an ended game. */
+export function useGameRecap(game: GameDetail, enabled = game.status === "ended") {
+  const c = useClient();
+
+  return useQuery({
+    queryKey: qk.gameRecap(game.id, gameViewKey(game)),
+    queryFn: ({ signal }) => c.GET<GameRecap>(`/games/${game.id}/recap`, { signal }),
+    enabled,
+  });
+}
 
 /** Omit seatId for the current seat. The GM can inspect other seats. */
 export function useGameKnowledge(game: GameDetail, seatId?: string, enabled = true) {

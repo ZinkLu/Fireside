@@ -550,7 +550,6 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
     onChangeMessageTab: handleChangeMessageTab,
     me: game.me ?? null,
     seen: seen ?? current,
-    knowledge: myKnowledge.data?.entries,
     connection,
     onTraces: () => { setTraces(true); },
     onOpenSeats: () => { setSeatsOpen(true); },

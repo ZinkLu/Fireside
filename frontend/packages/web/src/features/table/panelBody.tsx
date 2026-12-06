@@ -1,4 +1,4 @@
-import type { GameDetail, GameEvent, KnowledgeEntry, SeatDetail } from "@fireside/api-client";
+import type { GameDetail, GameEvent, SeatDetail } from "@fireside/api-client";
 import { tableImageOf } from "../../shared/api/mediaImage";
 import { ArchivePanel } from "./ArchivePanel";
 import { BookPanel } from "./BookPanel";
@@ -16,7 +16,6 @@ export function PanelBody({
   me,
   seen,
   events,
-  knowledge,
   messageTab,
   onChangeMessageTab,
   unreadWhisper,
@@ -27,7 +26,6 @@ export function PanelBody({
   me: SeatDetail | null;
   seen: ReadonlySet<string>;
   events: readonly GameEvent[];
-  knowledge?: readonly KnowledgeEntry[];
   messageTab: MessageSubTab;
   onChangeMessageTab: (next: MessageSubTab) => void;
   unreadWhisper?: boolean;
@@ -37,7 +35,7 @@ export function PanelBody({
 
   switch (panel) {
     case "recap":
-      return <EndedIndexPanel game={game} events={events} knowledge={knowledge} onJumpToEvent={onJumpToEvent} />;
+      return <EndedIndexPanel game={game} events={events} onJumpToEvent={onJumpToEvent} />;
     case "archive":
       return <ArchivePanel game={game} seats={seats} />;
     case "messages":
