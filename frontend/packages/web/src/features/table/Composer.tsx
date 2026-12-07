@@ -16,6 +16,7 @@ function useClientKey() {
 
 export function PlayerComposer({
   game,
+  canSpeak,
   deferPrimary = false,
   onSkip,
   skipLoading = false,
@@ -23,6 +24,8 @@ export function PlayerComposer({
   onDraftChange,
 }: {
   game: GameDetail;
+  /** The seat holds the floor; drafting stays open while it waits for the GM to call on it. */
+  canSpeak: boolean;
   deferPrimary?: boolean;
   onSkip?: () => void;
   skipLoading?: boolean;
@@ -48,7 +51,7 @@ export function PlayerComposer({
   });
 
   const name = game.me?.name ?? "";
-  const mineTurn = game.pending_speakers.includes(game.my_seat_id ?? "");
+  const mineTurn = game.my_seat_id !== null && game.pending_speakers[0] === game.my_seat_id;
   const seat = seatColorOf(game.seats, game.my_seat_id);
 
   return (
@@ -56,7 +59,9 @@ export function PlayerComposer({
       speakerName={name}
       seatColor={seat}
       myTurn={mineTurn}
-      primary={!deferPrimary && mineTurn && game.pending_roll?.seat_id !== game.my_seat_id}
+      primary={!deferPrimary && canSpeak}
+      sendDisabled={!canSpeak}
+      sendTitle={canSpeak ? undefined : "等 GM 点到你再发言"}
       speech={speech}
       action={action}
       onSpeechChange={setSpeech}

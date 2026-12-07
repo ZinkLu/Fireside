@@ -3,7 +3,7 @@ import { rollVerdictOf, type RollComparator, type StateValue } from "@fireside/u
 export type PreviewRole = "player" | "gm" | "spectator";
 
 export type PreviewScenario =
-  | "free"
+  | "idle"
   | "myTurn"
   | "reading"
   | "typing"
@@ -533,7 +533,8 @@ export const MOCK_DEMO_ROUNDS: readonly (readonly Omit<MockStoryItem, "id">[])[]
   ],
 ];
 
-export const MOCK_GM_PLAN = "1. 先借残茶下毒引出亭中互相猜疑。\n2. 若玩家分头去后院，霜夫人趁乱潜向石井。\n3. 雪停前让燕十三吐露三年前火场的真实纵火者。";
+/** The backstage Director's brief: four fixed sections, written only by the Director. */
+export const MOCK_DIRECTOR_BRIEF = "## Now\n残茶下毒，亭中互相猜疑。\n\n## Cast and knowledge\n霜夫人知道石井的暗道；燕十三见过三年前的火场。\n\n## Threads\n若玩家分头去后院，霜夫人趁乱潜向石井。\n\n## Cues\n雪停前让燕十三吐露真实的纵火者。";
 
 export type PreviewRollFormula = "1d20+4" | "1d4+2" | "1d8+2" | "1d12+3" | "2d6+2" | "1d100" | "1d7+1" | "1d20+1d4";
 

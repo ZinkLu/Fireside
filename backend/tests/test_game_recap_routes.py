@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta
 
-from fireside.models.ids import GameId, SeatId, new_game_event_id, new_knowledge_id
-from fireside.models.play import EventDetail, EventVisibility, GameEvent, KnowledgeEntry, RollOutcome, StateChange
+from fireside.models.ids import GameId, SeatId, new_game_event_id
+from fireside.models.play import EventDetail, EventVisibility, GameEvent, RollOutcome, StateChange
 from fireside.store.orm.transaction import transaction_scope
 
 from tests.test_access_routes import claim, invite
@@ -40,12 +40,10 @@ def _open_multi_viewer_game(client, version: str):
     return game, seat_a, seat_b, headers_a, headers_b
 
 
-async def _seed_bulk_events(container, game_id: GameId, events: list[GameEvent], extra_knowledge: list[KnowledgeEntry]):
+async def _seed_bulk_events(container, game_id: GameId, events: list[GameEvent]):
     async with transaction_scope():
         for event in events:
             await container.repos.game_events.add(event)
-        for entry in extra_knowledge:
-            await container.repos.game_knowledge.add(entry)
 
 
 def test_recap_and_transcript_span_over_500_events_with_strict_viewer_isolation(client):
@@ -60,35 +58,29 @@ def test_recap_and_transcript_span_over_500_events_with_strict_viewer_isolation(
     # --- Page 1 (early history, well before the latest 500-event window) ---
     assert client.post(base + "/scene", json={"title": "Harbor Gate", "members": [a_id, b_id]}).is_success
     assert client.post(base + "/narration", json={"text": "Early page harbor fog rolls in."}).is_success
+    assert client.post(base + "/call", json={"seat_ids": [a_id]}).is_success
     assert client.post(base + "/posts", json={"speech": "We hold the harbor lantern."}, headers=headers_a).is_success
     assert client.post(
         base + "/npc-lines", json={"name": "Watchman", "speech": "The tide turns at midnight."}
     ).is_success
     assert client.post(
         base + "/reveals",
-        json={"seat_id": a_id, "title": "Harbor Cipher", "text": "Carved into the third piling."},
+        json={"seats": [a_id], "title": "Harbor Cipher", "text": "Carved into the third piling."},
     ).is_success
     assert client.post(
         base + "/reveals",
-        json={
-            "seat_id": a_id,
-            "also": [b_id],
-            "title": "Shared Bell Map",
-            "text": "Marked in salt ink.",
-        },
+        json={"seats": [a_id, b_id], "title": "Shared Bell Map", "text": "Marked in salt ink."},
     ).is_success
     assert client.post(base + "/whispers", json={"seat_id": a_id, "text": "GM-to-A early whisper secret."}).is_success
     assert client.post(base + "/whispers", json={"text": "B-to-GM early whisper secret."}, headers=headers_b).is_success
     assert client.post(base + "/state", json={"seat_id": a_id, "key": "hidden_debt", "value": 42}).is_success
-    assert client.put(
-        base + "/gm-notes",
-        json={"notes": "GM secret endgame blueprint.", "plan": "GM private ambush plan."},
-    ).is_success
+    assert client.put(base + "/gm-notes", json={"notes": "GM secret endgame blueprint."}).is_success
     assert client.post(base + "/posts", json={"kind": "ooc", "speech": "Early OOC snack break."}).is_success
 
     # Scene 2: Player B is OFF-SCENE; only GM and Player A witness these events.
     assert client.post(base + "/scene", json={"title": "Belfry Vault", "members": [a_id]}).is_success
     assert client.post(base + "/narration", json={"text": "Vault secret unseen by Player B."}).is_success
+    assert client.post(base + "/call", json={"seat_ids": [a_id]}).is_success
     assert client.post(
         base + "/posts", json={"speech": "Vault oath behind closed doors."}, headers=headers_a
     ).is_success
@@ -248,31 +240,27 @@ def test_recap_and_transcript_span_over_500_events_with_strict_viewer_isolation(
             offset_s=602,
         )
 
-        extra_knowledge = [
-            # Standalone revealed knowledge entry for Player A (no matching reveal event) to test merge + scoping.
-            KnowledgeEntry(
-                id=new_knowledge_id(),
-                game_id=gid,
-                seat_id=a_id,
-                title="Ledger Note",
-                source="revealed",
-                text="Only in A revealed knowledge.",
-                created_at=start + timedelta(seconds=605),
-                updated_at=start + timedelta(seconds=605),
-            )
-        ]
-        await _seed_bulk_events(client.container, gid, batch, extra_knowledge)
+        # A private reveal to Player A, as the 0011 migration backfills for a legacy knowledge entry.
+        push(
+            "reveal",
+            "Only in A revealed knowledge.",
+            EventVisibility(kind="seats", seat_ids=(gm_id, a_id)),
+            detail=EventDetail(knowledge_title="Ledger Note", shared=(a_id,)),
+            offset_s=605,
+        )
+        await _seed_bulk_events(client.container, gid, batch)
 
     asyncio.run(_populate_pages())
 
     # --- Page 2 (late history) ---
     assert client.post(base + "/scene", json={"title": "Dawn Bridge", "members": [a_id, b_id]}).is_success
+    assert client.post(base + "/call", json={"seat_ids": [a_id, b_id]}).is_success
     # Player A performs only an action on page 2, so page 1 speech must remain Player A's final spoken line.
     assert client.post(base + "/posts", json={"action": "Sheathes the dagger."}, headers=headers_a).is_success
     assert client.post(base + "/posts", json={"speech": "Sunrise reaches the bridge."}, headers=headers_b).is_success
     assert client.post(
         base + "/reveals",
-        json={"seat_id": b_id, "title": "Bridge Seal", "text": "Wax pressed with a crane."},
+        json={"seats": [b_id], "title": "Bridge Seal", "text": "Wax pressed with a crane."},
     ).is_success
     assert client.post(base + "/end").is_success
 
@@ -293,8 +281,8 @@ def test_recap_and_transcript_span_over_500_events_with_strict_viewer_isolation(
     assert [(c["title"], c["text"]) for c in gm_data["clues"]] == [
         ("Harbor Cipher", "Carved into the third piling."),
         ("Shared Bell Map", "Marked in salt ink."),
-        ("Bridge Seal", "Wax pressed with a crane."),
         ("Ledger Note", "Only in A revealed knowledge."),
+        ("Bridge Seal", "Wax pressed with a crane."),
     ]
     assert [(line["speaker"], line["text"]) for line in gm_data["last_lines"]] == [
         (seat_a["name"], "Vault oath behind closed doors."),

@@ -1,6 +1,6 @@
 import type { GameDetail, GameDraft, GameEvent, GameWorking } from "@fireside/api-client";
 import { isApiError } from "@fireside/api-client";
-import { isPrivateEvent, resolveTableDock, seatNameOf, speakerOf } from "@fireside/domain";
+import { isPrivateEvent, resolveTableDock, revealsFor, seatNameOf, speakerOf } from "@fireside/domain";
 import {
   Button,
   Dialog,
@@ -19,7 +19,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Navigate, useParams } from "react-router";
-import { useGame, useGameEvents, useGameKnowledge } from "../entities/play";
+import { useGame, useGameEvents, useSeatReveals } from "../entities/play";
 import { useEarlierEvents, useGameAction, useReadingCursorCommit } from "../features/table/api";
 import { GmComposer, PlayerComposer, RollPrompt } from "../features/table/Composer";
 import type { MessageSubTab } from "../features/table/MessagesPanel";
@@ -63,6 +63,7 @@ function toPlaybackEvent(
     id: event.id,
     kind: event.kind,
     text: event.text,
+    beats: event.detail.beats,
     authorSeatId: event.author_seat_id,
     speaker: speakerOf(seats, event),
     isOwn: event.author_seat_id !== null && event.author_seat_id === mySeatId,
@@ -219,15 +220,12 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
   useEffect(() => () => { clearTimeout(highlightTimer.current); }, []);
 
   const [unread, setUnread] = useState<Partial<Record<PanelKey, boolean>>>({});
-  const myKnowledge = useGameKnowledge(game, undefined, !game.gm);
+  const myClues = useSeatReveals(game, game.my_seat_id, !game.gm);
   const [seen, setSeen] = useState<ReadonlySet<string> | null>(null);
 
-  const current = useMemo(
-    () => new Set((myKnowledge.data?.entries ?? []).filter((entry) => entry.source === "revealed").map((entry) => entry.id)),
-    [myKnowledge.data],
-  );
+  const current = useMemo<ReadonlySet<string>>(() => new Set(myClues.reveals.map((event) => event.id)), [myClues.reveals]);
 
-  if (seen === null && myKnowledge.isSuccess) setSeen(current);
+  if (seen === null && myClues.ready) setSeen(current);
 
   const visibleLeft: LeftPanelKey | null = isPhone || narrow
     ? (isLeftPanelKey(sheet) ? sheet : null)
@@ -295,6 +293,9 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
     onEvent: (event) => {
       setDrafts((previous) => previous.filter((item) => item.seat_id !== event.author_seat_id));
 
+      // A clue for this seat lands in the notebook as well as the story or the private thread.
+      if (game.my_seat_id && revealsFor([event], game.my_seat_id).length > 0) markRight("note");
+
       if (isPrivateEvent(event) && event.author_seat_id !== game.my_seat_id) {
         if (rightPanels.includes("messages")) {
           if (!(visibleRight === "messages" && messageTab === "whispers")) setUnreadWhisper(true);
@@ -310,13 +311,11 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
         ...previous,
         busy: working.busy,
         working_seat_id: working.seat_id ?? null,
+        working_phase: working.phase ?? null,
         error: working.error ?? null,
       });
 
       if (!working.busy) setDrafts([]);
-    },
-    onKnowledgeChanged: (seatId) => {
-      if (seatId === game.my_seat_id) markRight("note");
     },
   });
 
@@ -352,6 +351,7 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
       pace: game.pace,
       busy: game.busy,
       working_seat_id: game.working_seat_id,
+      working_phase: game.working_phase,
       error: game.error,
       my_seat_id: game.my_seat_id,
       me_role: game.me?.role ?? null,
@@ -426,6 +426,16 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
       progress={playback.progress.progress}
       onAdvance={playback.advance}
     />
+  ) : dock.playerCanAdvance ? (
+    <TableDockStatus
+      compact
+      message={dock.statusMessage ?? "故事在等下一步"}
+      action={(
+        <Button size="sm" loading={resume.isPending} onClick={handleServerContinue}>
+          继续
+        </Button>
+      )}
+    />
   ) : dock.statusMessage && (canPost || (live && game.me?.role === "gm")) ? (
     <TableDockStatus compact message={dock.statusMessage} />
   ) : undefined;
@@ -438,6 +448,7 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
     ? (
       <PlayerComposer
         game={game}
+        canSpeak={dock.canPlayerSpeak}
         deferPrimary={playback.hasLocalWork}
         onSkip={dock.canPlayerSkip ? handlePlayerPass : undefined}
         skipLoading={pass.isPending}
@@ -458,7 +469,7 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
 
   const roll = live ? game.pending_roll : null;
   const rollMine = roll?.seat_id === game.my_seat_id;
-  const myTurn = Boolean(live && game.my_seat_id && game.pending_speakers.includes(game.my_seat_id));
+  const myTurn = Boolean(live && game.my_seat_id && game.pending_speakers[0] === game.my_seat_id);
 
   const rollPrompt = roll ? (
     <RollPrompt

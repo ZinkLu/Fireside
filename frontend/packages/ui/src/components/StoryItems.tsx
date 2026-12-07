@@ -1,4 +1,4 @@
-/** Shared Story Table stream items: scene cues, state chips, calculation logs, and ended recaps. */
+/** Shared Story Table stream items: scene cues, public clues, state chips, calculation logs, and ended recaps. */
 import type { JsonValue } from "@fireside/domain";
 import type { CSSProperties, ReactNode } from "react";
 import { Button } from "./Button";
@@ -60,6 +60,35 @@ export function SceneCue({ title, meta }: SceneCueProps) {
       {cleanMeta ? <span className="fs-scene-cue__meta">{cleanMeta}</span> : null}
       {cleanTitle ? <span className="fs-scene-cue__title">{preventOrphanMiddleDot(cleanTitle)}</span> : null}
     </h2>
+  );
+}
+
+export interface ClueCueProps {
+  /** Clue heading chosen by the GM. */
+  title?: string;
+  /** Clue text in Markdown. */
+  text?: string;
+  /** Optional illustration rendered beneath the clue. */
+  media?: ReactNode;
+}
+
+/** A clue the GM laid on the table for everyone in the scene. */
+export function ClueCue({ title, text, media }: ClueCueProps) {
+  const cleanTitle = title?.trim() ?? "";
+  const cleanText = text?.trim() ?? "";
+
+  return (
+    <aside className="fs-clue-cue" aria-label={cleanTitle ? `线索：${cleanTitle}` : "线索"}>
+      <p className="fs-clue-cue__head">
+        <Icon name="bookmark" size={13} />
+        <span className="fs-clue-cue__label">线索</span>
+        {cleanTitle ? <span className="fs-clue-cue__title">{cleanTitle}</span> : null}
+      </p>
+      {cleanText && cleanText !== cleanTitle ? (
+        <div className="fs-clue-cue__body"><StoryMarkdown text={cleanText} mode="block" /></div>
+      ) : null}
+      {media}
+    </aside>
   );
 }
 

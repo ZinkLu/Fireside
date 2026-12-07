@@ -16,7 +16,6 @@ from fireside.models.play import (
     Game,
     GameEvent,
     GameRecap,
-    KnowledgeEntry,
     RecapClue,
     RecapLine,
     RollOutcome,
@@ -119,7 +118,8 @@ def _count_rolls(events: Sequence[GameEvent]) -> tuple[int, int, int]:
     return roll_count, crit_success_count, crit_fail_count
 
 
-def _collect_clues(events: Sequence[GameEvent], revealed_knowledge: Sequence[KnowledgeEntry]) -> tuple[RecapClue, ...]:
+def _collect_clues(events: Sequence[GameEvent]) -> tuple[RecapClue, ...]:
+    """Clues the viewer received, from the reveal events themselves."""
     clues: list[RecapClue] = []
     seen: set[tuple[str, str]] = set()
     for event in events:
@@ -131,15 +131,6 @@ def _collect_clues(events: Sequence[GameEvent], revealed_knowledge: Sequence[Kno
         if key not in seen:
             seen.add(key)
             clues.append(RecapClue(key=str(event.id), title=title, text=text))
-    for entry in revealed_knowledge:
-        if entry.source != "revealed":
-            continue
-        title = entry.title.strip()
-        text = entry.text.strip()
-        key = (title, text)
-        if key not in seen:
-            seen.add(key)
-            clues.append(RecapClue(key=str(entry.id), title=title, text=text))
     return tuple(clues)
 
 
@@ -226,11 +217,10 @@ def build_game_recap(
     game: Game,
     seats: Sequence[Seat],
     events: Sequence[GameEvent],
-    revealed_knowledge: Sequence[KnowledgeEntry] = (),
     *,
     privileged: bool = False,
 ) -> GameRecap:
-    """Aggregate complete game statistics strictly from the viewer's visible events and revealed clues."""
+    """Aggregate complete game statistics strictly from the viewer's visible events, including reveals."""
     recap_events = [event for event in events if event.kind in RECAP_EVENT_KINDS]
     story_events = [event for event in recap_events if event.kind in STORY_EVENT_KINDS]
     started_at, ended_at, duration_seconds = _time_bounds(game, recap_events, privileged=privileged)
@@ -243,7 +233,7 @@ def build_game_recap(
         roll_count=roll_count,
         crit_success_count=crit_success_count,
         crit_fail_count=crit_fail_count,
-        clues=_collect_clues(recap_events, revealed_knowledge),
+        clues=_collect_clues(recap_events),
         last_lines=_collect_last_lines(seats, story_events),
     )
 
@@ -289,7 +279,8 @@ def _render_event_line(seat_names: dict[SeatId, str], gm_name: str, event: GameE
         return _render_whisper_line(seat_names, gm_name, event)
     if event.kind == "state" and event.detail.state is not None:
         state = event.detail.state
-        owner = f"{state.seat_name}'s " if state.seat_name else ""
+        holder = state.doc_name or state.seat_name
+        owner = f"{holder}'s " if holder else ""
         return f"> State · {owner}{state.key} -> {_format_state_value(state.value)}"
     return None
 

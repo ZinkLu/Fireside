@@ -106,15 +106,13 @@ def test_http_scoped_body_images_and_gm_dispatch_endpoints(client, realtime):
     assert entries_by_id[tavern_doc]["has_avatar"] is False
     assert entries_by_id[quinn_doc]["has_image"] is False
 
-    # Player SeatDetail.images and KnowledgeBook.images carry own body images only; never leaked into GameView.images.
+    # Player SeatDetail.images carry own body images only; never leaked into GameView.images.
     mara_game = client.get(f"{API}/games/{gid}", headers=mara_hdrs).json()
     quinn_game = client.get(f"{API}/games/{gid}", headers=quinn_hdrs).json()
     assert set(mara_game["me"]["images"]) == {mara_img["id"]}
     assert mara_game["images"] == {}
     assert quinn_game["me"]["images"] == {}
     assert quinn_game["images"] == {}
-    mara_know = client.get(f"{API}/games/{gid}/knowledge", headers=mara_hdrs).json()
-    assert set(mara_know["images"]) == {mara_img["id"]}
 
     # Human GM sets scene background to Tavern's 1st body image with only Mara on scene.
     scene_res = client.post(
@@ -148,7 +146,7 @@ def test_http_scoped_body_images_and_gm_dispatch_endpoints(client, realtime):
     rev_res = client.post(
         f"{API}/games/{gid}/reveals",
         json={
-            "seat_id": quinn_seat,
+            "seats": [quinn_seat],
             "title": "Brass Key",
             "text": "Tucked inside your sleeve.",
             "doc": key_doc,

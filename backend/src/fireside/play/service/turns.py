@@ -1,4 +1,8 @@
-"""Prepare, play and persist a seat's incremental agent conversation."""
+"""Prepare, play and persist a seat's incremental agent conversation.
+
+Instructions are a frozen prefix that stays byte-identical for the whole game so providers can cache it; everything
+that changes during play travels in the per-turn prompt.
+"""
 
 from __future__ import annotations
 
@@ -11,14 +15,16 @@ from fireside_ioc import BaseService
 from fireside_kernel.errors import ValidationError
 from fireside_kernel.repositories import TransactionScope
 
+from fireside.agents.compaction import CompactedSession, splice_session
 from fireside.agents.host import AgentHost
 from fireside.models.ids import GameId, SeatId
 from fireside.models.llm import CallContext, Purpose
 from fireside.models.module import ModuleContent
-from fireside.models.play import EventVisibility, GameEvent, Seat, SeatAgentSession
+from fireside.models.play import EventVisibility, Game, GameEvent, Seat, SeatAgentSession
 from fireside.play.config import PlayConfig
-from fireside.play.prompts import GM_BASE, GM_PREP_BASE, SEAT_BASE
-from fireside.play.service.agent_tools import TurnTools, document_index
+from fireside.play.live import live_attributes, state_overlay
+from fireside.play.prompts import DIRECTOR_BASE, GM_BASE, SEAT_BASE
+from fireside.play.service.agent_tools import TurnTools, available_sources, document_index
 from fireside.store.repos.games import SeatAgentSessionRepository
 
 if TYPE_CHECKING:
@@ -27,6 +33,12 @@ if TYPE_CHECKING:
     from fireside.play.service.table import TableService
 
 DraftSink = Callable[[SeatId, str, EventVisibility], None]
+
+#: The voice used when a game sets no GM persona.
+DEFAULT_GM_PERSONA = (
+    "A warm, attentive Game Master who keeps the story moving, plays the rules fairly, and gives every character "
+    "a moment in the spotlight."
+)
 
 
 def event_message(event: GameEvent, names: dict[SeatId, str]) -> dict[str, object]:
@@ -47,6 +59,33 @@ def event_message(event: GameEvent, names: dict[SeatId, str]) -> dict[str, objec
     }
 
 
+def is_director_note(event: GameEvent) -> bool:
+    """Director briefs and requests to the Director travel outside the front-stage event stream."""
+    mechanics = event.detail.mechanics
+    return event.kind == "note" and (mechanics.get("document") == "director_brief" or "director_request" in mechanics)
+
+
+def stage_events(events: Sequence[GameEvent]) -> list[GameEvent]:
+    """Main-stage events for agents: side-channel whispers and table talk are not part of the stage."""
+    return [e for e in events if e.kind not in ("ooc", "whisper") and not is_director_note(e)]
+
+
+def scene_view(game: Game, seats: Sequence[Seat], content: ModuleContent) -> dict[str, object]:
+    """The shared scene with the seated characters on and off it, as the GM sees it."""
+    place = content.entity(game.scene.place) if game.scene.place is not None else None
+
+    def entry(s: Seat) -> dict[str, str]:
+        return {"name": s.name, "role": s.role, "controller": s.occupant.kind}
+
+    return {
+        "title": game.scene.title,
+        "time": game.scene.time,
+        "place": place.name if place else None,
+        "on_scene": [entry(s) for s in seats if s.role != "gm" and s.on_scene],
+        "off_scene": [entry(s) for s in seats if s.role != "gm" and not s.on_scene],
+    }
+
+
 class TurnService(BaseService):
     agent_host: AgentHost
     transaction: TransactionScope
@@ -56,75 +95,115 @@ class TurnService(BaseService):
     rule_tool_service: RuleToolService
     config: PlayConfig
 
-    async def _instructions(
+    async def reference(self, game: Game, content: ModuleContent, seats: Sequence[Seat]) -> str:
+        """The frozen adventure reference shared by the front-stage GM and the backstage Director."""
+        snapshot = await self.rule_tool_service.snapshot(game.id) if game.rule_snapshot_id else None
+        roles = {s.entity_id: s.role for s in seats if s.entity_id and s.role != "gm"}
+        directory = [
+            {"path": path, "type": doc.doc_type, **({"seat": roles[doc.id]} if doc.id in roles else {})}
+            for path, doc in document_index(content).items()
+        ]
+        return json.dumps(
+            {
+                "adventure": content.title,
+                "premise": project_images_for_play(content.seed),
+                "directory": directory,
+                "available_sources": available_sources(content, snapshot.title if snapshot else ""),
+                "core_rules": project_images_for_play(snapshot.core_markdown) if snapshot else "",
+            },
+            ensure_ascii=False,
+        )
+
+    async def gm_instructions(self, game: Game, content: ModuleContent, seats: Sequence[Seat], base: str) -> str:
+        persona = game.gm_persona or DEFAULT_GM_PERSONA
+        reference = await self.reference(game, content, seats)
+        return f"{base}\n\nGM persona\n{persona}\n\nFrozen adventure reference\n{reference}"
+
+    async def director_instructions(self, game: Game, content: ModuleContent, seats: Sequence[Seat]) -> str:
+        return await self.gm_instructions(game, content, seats, DIRECTOR_BASE)
+
+    def _seat_instructions(self, seat: Seat) -> str:
+        reference = json.dumps(
+            {
+                "name": seat.name,
+                "role": seat.role,
+                "summary": project_images_for_play(seat.summary),
+                "body_markdown": project_images_for_play(seat.body_markdown),
+            },
+            ensure_ascii=False,
+        )
+        return f"{SEAT_BASE}\n\nCharacter reference\n{reference}"
+
+    async def _gm_prompt(
         self,
-        tools: TurnTools,
+        game: Game,
         seats: Sequence[Seat],
         content: ModuleContent,
+        fresh: Sequence[GameEvent],
         session: SeatAgentSession | None,
-        ctx: CallContext,
     ) -> str:
-        game, seat, index = tools.game, tools.seat, tools.docs
-        game_id = game.id
-        if seat.role == "gm":
-            snapshot = await self.rule_tool_service.snapshot(game_id) if game.rule_snapshot_id else None
-            static = json.dumps(
-                {
-                    "adventure": content.title,
-                    "premise": project_images_for_play(content.seed),
-                    "directory": list(index),
-                    "cast": [{"name": s.name, "role": s.role} for s in seats],
-                    "core_rules": project_images_for_play(snapshot.core_markdown) if snapshot else "",
-                },
-                ensure_ascii=False,
-            )
-            if session is None and not game.plan:
-                prep = await self.agent_host.instance("gm", Purpose.gm_prep.value)
-                prepared = await prep.run(
-                    instructions=GM_PREP_BASE,
-                    prompt=static,
-                    ctx=ctx,
-                    tools=tools.catalogue(prepare=True),
-                    output_type=str,
-                    max_tool_calls=self.config.max_tool_calls,
-                )
-                async with tools.write():
-                    await self.table_service.write_gm_notes(game_id, plan=prepared.output)
-            instructions = GM_BASE + "\n\nFrozen adventure reference\n" + static
-        else:
-            character = content.entity(seat.entity_id) if seat.entity_id else None
-            static = json.dumps(
-                {
-                    "character": seat.name,
-                    "role": seat.role,
-                    "summary": project_images_for_play(seat.summary),
-                    "document": project_images_for_play(seat.body_markdown),
-                    "attributes": character.attributes if character else {},
-                },
-                ensure_ascii=False,
-            )
-            instructions = SEAT_BASE + "\n\nCharacter reference\n" + static
-        return instructions
+        names = {s.id: s.name for s in seats}
+        opening = session is None and not any(e.kind == "narration" for e in fresh)
+        briefs = [e for e in fresh if is_director_note(e) and e.detail.mechanics.get("document") == "director_brief"]
+        delta: dict[str, object] = {
+            "beat": "Open the adventure." if opening else "Continue play.",
+            "scene": scene_view(game, seats, content),
+        }
+        if game.pending_speakers:
+            delta["pending_speakers"] = [names[i] for i in game.pending_speakers if i in names]
+        if game.channel.paused_queue:
+            delta["paused_queue"] = [names[i] for i in game.channel.paused_queue if i in names]
+            delta["judge_reason"] = game.channel.judge_reason
+        if briefs and game.director_brief:
+            delta["director_brief_update"] = project_images_for_play(game.director_brief)
+        delta["events"] = [event_message(e, names) for e in stage_events(fresh)]
+        return json.dumps(delta, ensure_ascii=False)
 
-    async def run(
-        self, game_id: GameId, seat_id: SeatId, *, on_draft: DraftSink | None = None, compact: bool = False
-    ) -> None:
+    async def _seat_prompt(
+        self, game: Game, seat: Seat, seats: Sequence[Seat], content: ModuleContent, fresh: Sequence[GameEvent]
+    ) -> str:
+        names = {s.id: s.name for s in seats}
+        place = content.entity(game.scene.place) if game.scene.place is not None else None
+        scene: dict[str, object] = (
+            {
+                "title": game.scene.title,
+                "time": game.scene.time,
+                "place": place.name if place else None,
+                "on_scene": [
+                    {"name": s.name, "role": s.role}
+                    for s in seats
+                    if s.role == "gm" or (s.on_scene and s.id != seat.id)
+                ],
+            }
+            if seat.on_scene
+            else {"you_are_away": True}
+        )
+        character = content.entity(seat.entity_id) if seat.entity_id else None
+        overlay = state_overlay(await self.table_service.game_state.for_game(game.id))
+        return json.dumps(
+            {
+                "scene": scene,
+                "my_live_attributes": live_attributes(character, overlay) if character else overlay.get(seat.id, {}),
+                "events": [event_message(e, names) for e in stage_events(fresh)],
+            },
+            ensure_ascii=False,
+        )
+
+    async def run(self, game_id: GameId, seat_id: SeatId, *, on_draft: DraftSink | None = None) -> None:
         game = await self.game_service.game(game_id)
         seat = await self.game_service.seat(game_id, seat_id)
         if not seat.is_ai:
             raise ValidationError("The seat has a human controller.")
         gm = seat.role == "gm"
         seats = await self.table_service.seats.for_game(game_id)
-        names = {s.id: s.name for s in seats}
         session = await self.seat_agent_sessions.get(seat_id)
         cursor = session.last_synced_seq if session else 0
         content = (await self.game_service.version(game)).content
-        index = document_index(content) if gm else {}
         visibility = await self.table_service.scene_visibility(game)
         tools = TurnTools(
             game,
             seat,
-            index,
+            content,
             self.table_service,
             self.rule_tool_service,
             self.transaction,
@@ -133,26 +212,15 @@ class TurnService(BaseService):
             await self.table_service.game_events.last_seq(game_id),
         )
         ctx = CallContext(game_id=game_id, seat_id=seat_id, model_override=seat.model_id)
-        instructions = await self._instructions(tools, seats, content, session, ctx)
-        game = await self.game_service.game(game_id)
+        instructions = (
+            await self.gm_instructions(game, content, seats, GM_BASE) if gm else self._seat_instructions(seat)
+        )
         fresh = await self.table_service.game_events.visible(game_id, seat.id, after_seq=cursor)
         horizon = fresh[-1].seq if fresh else cursor
-        current = [
-            {"name": s.name, "role": s.role, "controller": s.occupant.kind, "on_scene": s.on_scene}
-            for s in seats
-            if gm or s.role == "gm" or s.id == seat.id or (seat.on_scene and s.on_scene)
-        ]
-        prompt = json.dumps(
-            {
-                "beat": "Open the adventure."
-                if gm and not session and not any(e.kind == "narration" for e in fresh)
-                else "Continue play.",
-                "seats": current,
-                **({"pending_speakers": [names[i] for i in game.pending_speakers]} if gm else {}),
-                "events": [event_message(e, names) for e in fresh if e.kind != "ooc"],
-                "out_of_character": [event_message(e, names) for e in fresh if e.kind == "ooc"],
-            },
-            ensure_ascii=False,
+        prompt = (
+            await self._gm_prompt(game, seats, content, fresh, session)
+            if gm
+            else await self._seat_prompt(game, seat, seats, content, fresh)
         )
         instance = await self.agent_host.instance(seat.role, (Purpose.gm_turn if gm else Purpose.seat_turn).value)
         model = self.agent_host.context_model(instance.template, instance.purpose, ctx)
@@ -170,8 +238,7 @@ class TurnService(BaseService):
             max_tool_calls=self.config.max_tool_calls,
             history_json=session.messages_json if session else None,
             previous_model=session.model_id if session else None,
-            compact=compact,
-            private_records=lambda: self._private_records(seat),
+            private_records=lambda: self.private_records(seat),
             completion_check=tools.check_handoff if gm else None,
             on_output=stream if gm and on_draft else None,
         )
@@ -180,7 +247,7 @@ class TurnService(BaseService):
         async with tools.write():
             await self._publish(tools, result.output)
             # Advance only past input actually seen or this turn's own committed tool effects.
-            # Concurrent player submissions must be delivered on the next beat.
+            # Concurrent submissions and a Director brief written meanwhile arrive on the next beat.
             for event in await self.table_service.game_events.visible(game_id, seat.id, after_seq=horizon):
                 if event.author_seat_id != seat.id and not (event.client_key or "").startswith(
                     f"turn:{seat.id}:{cursor}:"
@@ -193,22 +260,27 @@ class TurnService(BaseService):
                 )
             )
 
-    async def _private_records(self, seat: Seat) -> str:
+    async def private_records(self, seat: Seat) -> str:
+        """The seat's exact durable records, merged into a compaction summary."""
         game = await self.game_service.game(seat.game_id)
         holder = await self.game_service.seat(game.id, seat.id)
-        readers = await self.table_service.seats.for_game(game.id) if seat.role == "gm" else [holder]
+        seats = await self.table_service.seats.for_game(game.id)
+        names = {s.id: s.name for s in seats}
         records: dict[str, object] = {}
         if holder.note:
             records["notebook"] = project_images_for_play(holder.note)
-        if seat.role == "gm" and game.plan:
-            records["plan"] = project_images_for_play(game.plan)
-        clues = []
-        for reader in readers:
-            for entry in await self.table_service.game_knowledge.for_seat(reader.id):
-                if entry.source == "revealed":
-                    clues.append(
-                        {"holder": reader.name, "title": entry.title, "text": project_images_for_play(entry.text)}
-                    )
+        if seat.role == "gm" and game.director_brief:
+            records["director_brief"] = project_images_for_play(game.director_brief)
+        clues = [
+            {
+                "to": "scene"
+                if event.visibility.kind == "scene"
+                else [names[i] for i in event.detail.shared if i in names],
+                "title": event.detail.knowledge_title or "",
+                "text": project_images_for_play(event.text),
+            }
+            for event in await self.table_service.game_events.visible(game.id, holder.id, kinds=("reveal",))
+        ]
         if clues:
             records["clues"] = clues
         return json.dumps(records, ensure_ascii=False) if records else ""
@@ -216,10 +288,57 @@ class TurnService(BaseService):
     async def _publish(self, tools: TurnTools, output: str) -> None:
         game_id, seat_id = tools.game.id, tools.seat.id
         game = await self.game_service.game(game_id)
-        if game.status == "active":
-            if tools.seat.role == "gm":
-                await self.table_service.narrate(game_id, output, client_key=tools.key("narration", None))
-                if tools.responders:
-                    await self.table_service.call_on(game_id, tools.responders)
-            elif not tools.contributed:
-                await self.table_service.post(game_id, seat_id, speech=output, client_key=tools.key("text", None))
+        if game.status != "active":
+            return
+        if tools.seat.role == "gm":
+            await self.table_service.narrate(game_id, output, client_key=tools.key("narration", None))
+            if tools.responders:
+                await self.table_service.call_on(game_id, tools.responders)
+            else:
+                await self.table_service.close_paused_queue(game_id)
+        elif not tools.contributed and not tools.passed:
+            await self.table_service.post(game_id, seat_id, speech=output, client_key=tools.key("text", None))
+
+    # ---------------------------------------------------------------- background compaction
+
+    async def _purpose(self, seat: Seat) -> str:
+        return (Purpose.gm_turn if seat.role == "gm" else Purpose.seat_turn).value
+
+    async def compaction_due(self, game_id: GameId, seat_id: SeatId) -> bool:
+        seat = await self.game_service.seat(game_id, seat_id)
+        session = await self.seat_agent_sessions.get(seat_id)
+        if session is None or not seat.is_ai:
+            return False
+        instance = await self.agent_host.instance(seat.role, await self._purpose(seat))
+        ctx = CallContext(game_id=game_id, seat_id=seat_id, model_override=seat.model_id)
+        model = self.agent_host.context_model(instance.template, instance.purpose, ctx)
+        if model.id != session.model_id:
+            return False
+        return instance.compaction_due(session.messages_json, context_window=model.context_window)
+
+    async def compact(self, game_id: GameId, seat_id: SeatId) -> bool:
+        """Summarize a snapshot of the seat's session and splice it in, keeping turns committed meanwhile."""
+        seat = await self.game_service.seat(game_id, seat_id)
+        snapshot = await self.seat_agent_sessions.get(seat_id)
+        if snapshot is None:
+            return False
+        instance = await self.agent_host.instance(seat.role, await self._purpose(seat))
+        ctx = CallContext(game_id=game_id, seat_id=seat_id, model_override=seat.model_id)
+        compacted = await instance.compact(
+            session_json=snapshot.messages_json, ctx=ctx, private_records=lambda: self.private_records(seat)
+        )
+        summary = CompactedSession(snapshot_json=snapshot.messages_json, messages_json=compacted)
+        if not summary.shrinks:
+            return False
+        async with self.transaction():
+            current = await self.seat_agent_sessions.get(seat_id)
+            if current is None or current.model_id != snapshot.model_id:
+                return False
+            spliced = splice_session(summary, current.messages_json)
+            if spliced is None:
+                return False
+            await self.seat_agent_sessions.put(current.model_copy(update={"messages_json": spliced}))
+        return True
+
+
+__all__ = ["DEFAULT_GM_PERSONA", "TurnService", "event_message", "scene_view", "stage_events"]

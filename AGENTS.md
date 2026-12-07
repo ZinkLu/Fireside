@@ -80,6 +80,16 @@ Event permissions, in-game state, version immutability, gateway accounting, idem
 - `authoring.max_context_chars` applies only to the static and fallback paths; it does not limit `progressive`.
 - `authoring.apply_strategy` defaults to `strict` (strict check against the whole workspace revision). `merge` is opt-in (`authoring.apply_strategy: merge` or `FIRESIDE_AUTHORING__APPLY_STRATEGY=merge`): applying merges Loro deltas and directory intent operations per document and container; when both sides changed the same container, field or directory node, the item is marked `needs_review` and shown as a three-way comparison for item-by-item resolution.
 
+## Play harness
+
+- An AI table has a front-stage GM (`gm_turn`, with a frozen system prefix for prompt caching) and a backstage Director (`gm_prep`) that share the game's `gm_persona`. Only the Director writes `director_brief`. It runs at the opening, after scene changes, every `play.director_period_events` main-stage events and on `notify_director` or a human GM's request. With a human GM the brief is advice only and the Director never changes table state.
+- Pace is `active` or `paused`. Pausing cancels the turn in flight, the Director and compaction, and nothing resumes until play does.
+- A seat speaks or passes only at the head of the GM's queue. With an AI GM, after a seat speaks while others still wait, `channel_judge` (cheap slot) decides whether the GM steps in; an intervention suspends the queue until the GM answers.
+- One kick runs at most `play.max_ai_steps` AI steps and at most one GM beat; `/continue` grants a new budget.
+- AI prose separates beats with standalone `///` lines. Events store clean Markdown plus `detail.beats`; events stored before beats fall back to paragraphs.
+- Runtime state is keyed by document: `game_state` rows are `(game_id, doc_key, key)` with `doc_key=""` for shared state, and writes are checked against the rule's `PropertySchema.accepts`. Frozen module bodies never change during play.
+- Agent sessions compact in the background once the history reaches `harness.compact_target_fraction` of the context window or `harness.compact_trigger_tokens`, whichever is lower. The summary is spliced in atomically and discarded if the history was rewritten meanwhile.
+
 ## Content and packaging invariants
 
 - Installing any bundled adventure also installs the D&D SRD 5.2.1 resolution rules and an independently editable public-reference world. Bundled content lives in `backend/src/fireside/samples/`; its CC BY 4.0 attribution is `rules/dnd5e-srd/Credits.md` and must stay visible from the README.

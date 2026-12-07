@@ -339,6 +339,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/games/{game_id}/director-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Director
+         * @description Ask the backstage Director to refresh the brief; with a human GM its brief is advice only.
+         */
+        post: operations["games_request_director"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/games/{game_id}/end": {
         parameters: {
             query?: never;
@@ -383,9 +403,29 @@ export interface paths {
         get?: never;
         /**
          * Save Gm Notes
-         * @description Save the GM's private notes.
+         * @description Save the GM's scratchpad. The director brief belongs to the backstage Director and is read-only here.
          */
         put: operations["games_gm_notes"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/games/{game_id}/gm-persona": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Gm Persona
+         * @description Set the persona shared by the front-stage GM and the backstage Director.
+         */
+        put: operations["games_gm_persona"];
         post?: never;
         delete?: never;
         options?: never;
@@ -419,23 +459,6 @@ export interface paths {
         };
         /** List Invites */
         get: operations["access_invites"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/games/{game_id}/knowledge": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Knowledge */
-        get: operations["games_knowledge"];
         put?: never;
         post?: never;
         delete?: never;
@@ -803,7 +826,7 @@ export interface paths {
         put?: never;
         /**
          * Whisper
-         * @description Send a private message to the target seat.
+         * @description Send a private message to the target seat. Private messages never advance the main stage.
          */
         post: operations["games_whisper"];
         delete?: never;
@@ -2357,6 +2380,13 @@ export interface components {
             /** Token */
             token: string;
         };
+        /** DirectorRequestIn */
+        DirectorRequestIn: {
+            /** Client Key */
+            client_key?: string | null;
+            /** Instruction */
+            instruction: string;
+        };
         /** DocumentDirectoryEntry */
         DocumentDirectoryEntry: {
             /** Aliases */
@@ -2390,6 +2420,18 @@ export interface components {
             overridden: boolean;
             /** Snapshot Id */
             snapshot_id: string;
+        };
+        /**
+         * DocumentState
+         * @description Live attributes of an unseated document that has runtime state at this table.
+         */
+        DocumentState: {
+            /** Doc Key */
+            doc_key: string;
+            /** Name */
+            name: string;
+            /** State */
+            state: components["schemas"]["StateItem"][];
         };
         /** DocumentTypeSchema */
         DocumentTypeSchema: {
@@ -2539,6 +2581,11 @@ export interface components {
         ErrorCode: "E_VALIDATION" | "E_NOT_FOUND" | "E_VISIBILITY_DENIED" | "E_AUTH_REQUIRED" | "E_IMMUTABLE" | "E_AUTHORING_CONFLICT" | "E_GAME_NOT_ACTIVE" | "E_NOT_YOUR_TURN" | "E_SEAT_IN_USE" | "E_MODULE_IN_USE" | "E_PROVIDER_UNAVAILABLE" | "E_PROVIDER_REJECTED" | "E_MODEL_OUTPUT_INVALID" | "E_BUDGET_EXCEEDED" | "E_INTERRUPTED" | "E_CANCELLED" | "E_STORAGE_LOCKED" | "E_PAYLOAD_TOO_LARGE" | "E_MEDIA_UNSUPPORTED" | "E_MEDIA_IN_USE" | "E_MEDIA_POLICY" | "E_MEDIA_CONTENT_MISSING" | "E_INTERNAL";
         /** EventDetail */
         EventDetail: {
+            /**
+             * Beats
+             * @default []
+             */
+            beats: string[];
             /** Doc */
             doc?: string | null;
             /** Image */
@@ -2659,7 +2706,7 @@ export interface components {
              * Pace
              * @enum {string}
              */
-            pace: "free" | "turns" | "paused";
+            pace: "active" | "paused";
             pending_roll: components["schemas"]["PendingRoll"] | null;
             /** Pending Speakers */
             pending_speakers: string[];
@@ -2689,6 +2736,8 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Working Phase */
+            working_phase: ("preparing" | "thinking" | "narrating") | null;
             /** Working Seat Id */
             working_seat_id: string | null;
         };
@@ -2736,6 +2785,12 @@ export interface components {
              * @description Idempotency key for game creation.
              */
             client_key?: string | null;
+            /**
+             * Gm Persona
+             * @description How the GM speaks and runs the table; empty uses the default.
+             * @default
+             */
+            gm_persona: string;
             /** Seats */
             seats?: components["schemas"]["SeatPlanIn"][];
             /**
@@ -2866,18 +2921,28 @@ export interface components {
          * @description The GM desk shared by human and AI controllers.
          */
         GmDesk: {
+            /**
+             * Director Brief
+             * @default
+             */
+            director_brief: string;
+            /**
+             * Documents
+             * @default []
+             */
+            documents: components["schemas"]["DocumentState"][];
             /** Game State */
             game_state: components["schemas"]["StateItem"][];
+            /**
+             * Gm Persona
+             * @default
+             */
+            gm_persona: string;
             /**
              * Notes
              * @default
              */
             notes: string;
-            /**
-             * Plan
-             * @default
-             */
-            plan: string;
             /** Seats */
             seats: components["schemas"]["SeatDetail"][];
             /** Threads */
@@ -2885,18 +2950,30 @@ export interface components {
         };
         /**
          * GmNotesIn
-         * @description Updated GM notes.
+         * @description The GM's scratchpad.
          */
         GmNotesIn: {
             /** Notes */
             notes?: string | null;
-            /** Plan */
-            plan?: string | null;
+        };
+        /** GmPersonaIn */
+        GmPersonaIn: {
+            /**
+             * Persona
+             * @description How the GM speaks and runs the table; empty uses the default.
+             */
+            persona: string;
         };
         /** GmRollIn */
         GmRollIn: {
             /** Actor */
             actor: string;
+            /**
+             * Basis
+             * @description How the formula and target were derived.
+             * @default
+             */
+            basis: string;
             /** Client Key */
             client_key?: string | null;
             /**
@@ -2927,7 +3004,7 @@ export interface components {
         HarnessSettings: {
             /**
              * Compact
-             * @description Compact the history as it approaches the context window
+             * @description Compact the history in the background as it approaches the context window
              * @default true
              */
             compact: boolean;
@@ -2945,10 +3022,15 @@ export interface components {
             compact_keep_tool_pairs: number;
             /**
              * Compact Target Fraction
-             * @description Target fraction of the model context window
-             * @default 0.75
+             * @description Fraction of the model context window that triggers compaction
+             * @default 0.7
              */
             compact_target_fraction: number;
+            /**
+             * Compact Trigger Tokens
+             * @description Absolute history size in tokens that also triggers compaction; the lower threshold wins
+             */
+            compact_trigger_tokens?: number | null;
             /**
              * Spill
              * @description Store long tool results and retain a preview for retrieval
@@ -2981,6 +3063,11 @@ export interface components {
             compact_keep_tool_pairs?: number | null;
             /** Compact Target Fraction */
             compact_target_fraction?: number | null;
+            /**
+             * Compact Trigger Tokens
+             * @description Absolute trigger in tokens; send null to clear it
+             */
+            compact_trigger_tokens?: number | null;
             /** Spill */
             spill?: boolean | null;
             /** Spill Over Chars */
@@ -3091,49 +3178,6 @@ export interface components {
             seat_id: string;
         };
         JsonValue: unknown;
-        /** KnowledgeBook */
-        KnowledgeBook: {
-            /** Entries */
-            entries: components["schemas"]["KnowledgeEntry"][];
-            /** Images */
-            images?: {
-                [key: string]: components["schemas"]["ImageView"];
-            };
-            /** Seat Id */
-            seat_id: string;
-        };
-        /** KnowledgeEntry */
-        KnowledgeEntry: {
-            /** Client Key */
-            client_key?: string | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Entity Id */
-            entity_id?: string | null;
-            /** Game Id */
-            game_id: string;
-            /** Id */
-            id: string;
-            /** Seat Id */
-            seat_id: string;
-            /**
-             * Source
-             * @enum {string}
-             */
-            source: "self" | "revealed";
-            /** Text */
-            text: string;
-            /** Title */
-            title: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-        };
         /** KnowledgePageOut */
         KnowledgePageOut: {
             /**
@@ -3704,10 +3748,15 @@ export interface components {
              * Pace
              * @enum {string}
              */
-            pace: "free" | "turns" | "paused";
+            pace: "active" | "paused";
         };
         /** PendingRoll */
         PendingRoll: {
+            /**
+             * Basis
+             * @default
+             */
+            basis: string;
             /**
              * Comparator
              * @default >=
@@ -4129,7 +4178,7 @@ export interface components {
         };
         /**
          * RecapClue
-         * @description A revealed clue deduplicated across visible reveal events and knowledge entries.
+         * @description A revealed clue deduplicated across visible reveal events.
          */
         RecapClue: {
             /** Key */
@@ -4262,26 +4311,33 @@ export interface components {
              */
             status_message: string;
         };
-        /** RevealIn */
+        /**
+         * RevealIn
+         * @description A clue: public to the scene without seats, otherwise private to exactly those seats.
+         */
         RevealIn: {
-            /**
-             * Also
-             * @description Other seats receiving the same clue.
-             */
-            also?: string[];
             /** Client Key */
             client_key?: string | null;
             /** Doc */
             doc?: string | null;
             /** Image */
             image?: string | null;
-            /** Seat Id */
-            seat_id: string;
+            /**
+             * Seats
+             * @description Recipients; empty shows the scene.
+             */
+            seats?: string[];
             /** Source Snapshot Id */
             source_snapshot_id?: string | null;
-            /** Text */
+            /**
+             * Text
+             * @default
+             */
             text: string;
-            /** Title */
+            /**
+             * Title
+             * @default
+             */
             title: string;
         };
         /** RollIn */
@@ -4298,6 +4354,11 @@ export interface components {
              * @default
              */
             actor: string;
+            /**
+             * Basis
+             * @default
+             */
+            basis: string;
             /**
              * Comparator
              * @default >=
@@ -4330,6 +4391,12 @@ export interface components {
         };
         /** RollRequestIn */
         RollRequestIn: {
+            /**
+             * Basis
+             * @description How the formula and target were derived.
+             * @default
+             */
+            basis: string;
             /** Client Key */
             client_key?: string | null;
             /**
@@ -4445,6 +4512,11 @@ export interface components {
         };
         /** SceneIn */
         SceneIn: {
+            /**
+             * Add Members
+             * @description Seats entering the scene.
+             */
+            add_members?: string[];
             /** Client Key */
             client_key?: string | null;
             /** Image */
@@ -4456,6 +4528,11 @@ export interface components {
             members?: string[] | null;
             /** Place */
             place?: string | null;
+            /**
+             * Remove Members
+             * @description Seats leaving the scene.
+             */
+            remove_members?: string[];
             /** Source Snapshot Id */
             source_snapshot_id?: string | null;
             /** Time */
@@ -4620,6 +4697,16 @@ export interface components {
         };
         /** StateChange */
         StateChange: {
+            /**
+             * Doc Key
+             * @default
+             */
+            doc_key: string;
+            /**
+             * Doc Name
+             * @default
+             */
+            doc_name: string;
             /** Key */
             key: string;
             previous?: components["schemas"]["JsonValue"];
@@ -4634,23 +4721,39 @@ export interface components {
         };
         /**
          * StateIn
-         * @description A requested change to game-local state.
+         * @description A runtime value: a document attribute when `doc` or `seat_id` names one, otherwise shared state.
+         *
+         *     A null value clears the runtime override and restores the frozen attribute.
          */
         StateIn: {
+            /**
+             * Doc
+             * @description Document path, name or ID.
+             */
+            doc?: string | null;
             /** Key */
             key: string;
-            /** Seat Id */
+            /**
+             * Seat Id
+             * @description Shorthand for the seat's character document.
+             */
             seat_id?: string | null;
             value: components["schemas"]["JsonValue"];
         };
-        /** StateItem */
+        /**
+         * StateItem
+         * @description A runtime attribute value: shared game state when `doc_key` is empty, otherwise a document attribute.
+         */
         StateItem: {
+            /**
+             * Doc Key
+             * @default
+             */
+            doc_key: string;
             /** Game Id */
             game_id: string;
             /** Key */
             key: string;
-            /** Seat Id */
-            seat_id: string | null;
             /**
              * Updated At
              * Format: date-time
@@ -5651,6 +5754,41 @@ export interface operations {
             };
         };
     };
+    games_request_director: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DirectorRequestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     games_end: {
         parameters: {
             query?: never;
@@ -5753,6 +5891,41 @@ export interface operations {
             };
         };
     };
+    games_gm_persona: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GmPersonaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     games_gm_roll: {
         parameters: {
             query?: never;
@@ -5806,39 +5979,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InviteStatusOut"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    games_knowledge: {
-        parameters: {
-            query?: {
-                seat_id?: string | null;
-            };
-            header?: never;
-            path: {
-                game_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["KnowledgeBook"];
                 };
             };
             /** @description Validation Error */
@@ -6110,7 +6250,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["KnowledgeEntry"];
+                    "application/json": components["schemas"]["GameEvent"];
                 };
             };
             /** @description Validation Error */

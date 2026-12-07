@@ -6,7 +6,6 @@ from fireside.store.entities.authoring import AuthoringMessageEntity, AuthoringP
 from fireside.store.entities.games import (
     GameEntity,
     GameEventEntity,
-    GameKnowledgeEntity,
     GameReadingCursorEntity,
     GameStateEntity,
     SeatAgentSessionEntity,
@@ -30,7 +29,6 @@ __all__ = [
     "EntityEntity",
     "GameEntity",
     "GameEventEntity",
-    "GameKnowledgeEntity",
     "GameReadingCursorEntity",
     "GameStateEntity",
     "InviteEntity",

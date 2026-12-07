@@ -73,5 +73,21 @@ class AgentHost:
             config=self.config,
         )
 
+    def utility(self, role: AgentRole, purpose: str) -> AgentInstance:
+        """An instance on the role's default template, so the purpose's model slot applies.
+
+        Small structured decisions use this to run on the cheap slot regardless of the role's configured model.
+        """
+        template = default_template(role)
+        return AgentInstance(
+            role,
+            purpose=purpose,
+            template=template,
+            gateway=self.gateway,
+            loop=self.loop_for(template),
+            traces=self.traces,
+            config=self.config,
+        )
+
 
 __all__ = ["AgentHost"]

@@ -236,6 +236,8 @@ async def test_routing_rules(make_gateway):
     gw.router.set_defaults(ModelDefaults(default="test:default", cheap="test:cheap"))
     assert gw.resolve_model(Purpose.seat_turn, ctx()).id == "test:default"
     assert gw.resolve_model(Purpose.summary_draft, ctx()).id == "test:cheap"
+    # The channel judge is a small structured decision and rides the cheap slot.
+    assert gw.resolve_model(Purpose.channel_judge, ctx()).id == "test:cheap"
     assert gw.resolve_model(Purpose.summary_draft, ctx(model_override="test:seat")).id == "test:seat"
     gw.router.set_defaults(ModelDefaults(default="test:default"))
     assert gw.resolve_model(Purpose.authoring_chat, ctx()).id == "test:default"

@@ -12,6 +12,8 @@ export interface DockGameSnapshot {
   readonly pace: string;
   readonly busy: boolean;
   readonly working_seat_id?: string | null;
+  /** What the AI is doing: preparing the opening, thinking, or narrating. */
+  readonly working_phase?: string | null;
   readonly error?: string | null;
   readonly my_seat_id: string | null;
   readonly me_role?: string | null;
@@ -36,8 +38,12 @@ export interface DockResolution {
   readonly compactPlaybackNotice: boolean;
   /** True when POST /games/{id}/continue can advance an AI turn on the current backend. */
   readonly canServerContinue: boolean;
+  /** True when the seated player holds the floor: the GM called on them and nothing else blocks speaking. */
+  readonly canPlayerSpeak: boolean;
   /** True when a seated player can invoke the explicit POST /games/{id}/pass action beside Send. */
   readonly canPlayerSkip: boolean;
+  /** True when a seated player without the floor can ask the AI to take the next step. */
+  readonly playerCanAdvance: boolean;
   /** True when an idle spectator can click the full dock card to trigger the next AI round. */
   readonly spectatorCanAdvance: boolean;
   /** Quiet single-line status copy shown above the composer or as the standalone dock card. */
@@ -50,6 +56,17 @@ function seatById(seats: readonly DockSeatInfo[], id: string | null | undefined)
   if (!id) return undefined;
 
   return seats.find((seat) => seat.id === id);
+}
+
+/** Quiet copy for the AI step in flight. */
+function workingCopy(worker: DockSeatInfo | undefined, phase: string | null | undefined): string {
+  if (phase === "preparing") return "GM 正在准备开场…";
+
+  if (!worker) return "正在推进这一局…";
+
+  if (worker.role === "gm") return phase === "thinking" ? "GM 正在构思…" : "GM 正在铺陈…";
+
+  return phase === "thinking" ? `${worker.name}正在斟酌…` : `${worker.name}正在落笔…`;
 }
 
 function pendingSpeakerNames(
@@ -105,13 +122,11 @@ export function resolveTableDock({
     && !blockedByHumanSpeaker
     && hasAiStep;
 
-  const canPlayerSkip = canPost
-    && !hasLocalWork
-    && !game.busy
-    && game.pace !== "paused"
-    && !game.pending_roll_seat_id
-    && (game.pace === "free" || game.pending_speakers[0] === game.my_seat_id);
-
+  // One floor: a seated player speaks or passes only at the head of the GM's queue.
+  const myTurn = canPost && game.pending_speakers[0] === game.my_seat_id;
+  const canPlayerSpeak = myTurn && game.pace !== "paused" && !game.pending_roll_seat_id;
+  const canPlayerSkip = canPlayerSpeak && !hasLocalWork && !game.busy;
+  const playerCanAdvance = canPost && !myTurn && canServerContinue && !game.pending_roll_seat_id;
   const spectatorCanAdvance = live && !canCompose && !hasLocalWork && canServerContinue && !game.pending_roll_seat_id;
   const canRetryError = live && !game.busy && game.pace !== "paused" && Boolean(game.error);
 
@@ -120,26 +135,26 @@ export function resolveTableDock({
   if (!showEnded && !hasLocalWork) {
     if (game.pace === "paused") {
       statusMessage = "GM 暂停了这一局";
-    } else if (game.pace === "turns") {
-      const waitingNames = pendingSpeakerNames(
-        game.seats,
-        game.pending_speakers,
-        canCompose ? game.my_seat_id : null,
-      );
+    } else {
+      // Name only the speakers ahead of a queued viewer; the floor reaches them in order.
+      const myIndex = canCompose && game.my_seat_id ? game.pending_speakers.indexOf(game.my_seat_id) : -1;
+      const ahead = myIndex >= 0 ? game.pending_speakers.slice(0, myIndex) : game.pending_speakers;
+      const waitingNames = pendingSpeakerNames(game.seats, ahead, canCompose ? game.my_seat_id : null);
 
-      const myTurnPending = game.my_seat_id !== null && game.pending_speakers.includes(game.my_seat_id);
-
-      if (waitingNames.length > 0 && (!canPost || !myTurnPending)) {
+      if (waitingNames.length > 0) {
         statusMessage = `等${waitingNames.join("、")}开口`;
       }
     }
 
+    if (!statusMessage && playerCanAdvance) {
+      statusMessage = "故事在等下一步";
+    } else if (!statusMessage && canPost && !myTurn && !gmIsAi && !game.busy && !game.pending_roll_seat_id) {
+      statusMessage = "等 GM 叙述";
+    }
+
     if (!statusMessage && !canCompose && !spectatorCanAdvance && !game.pending_roll_seat_id) {
       if (game.busy) {
-        const worker = seatById(game.seats, game.working_seat_id);
-        statusMessage = worker
-          ? (worker.role === "gm" ? "GM 正在铺陈…" : `${worker.name}正在落笔…`)
-          : "正在推进这一局…";
+        statusMessage = workingCopy(seatById(game.seats, game.working_seat_id), game.working_phase);
       } else if (blockedByHumanSpeaker && headSpeaker) {
         statusMessage = `等${headSpeaker.name}开口`;
       } else if (!gmIsAi) {
@@ -155,7 +170,9 @@ export function resolveTableDock({
     fullPlaybackCard,
     compactPlaybackNotice,
     canServerContinue,
+    canPlayerSpeak,
     canPlayerSkip,
+    playerCanAdvance,
     spectatorCanAdvance,
     statusMessage,
     canRetryError,

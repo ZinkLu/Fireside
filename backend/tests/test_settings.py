@@ -90,6 +90,21 @@ def test_agent_templates_cover_every_table_role(client):
     assert client.delete(f"{API}/agent-templates/gm").json()["system_prompt"] == ""
 
 
+def test_agent_template_compaction_trigger_can_be_set_kept_and_cleared(client):
+    base = f"{API}/agent-templates/player"
+    configured = client.put(base, json={"harness": {"compact_trigger_tokens": 60_000, "compact_target_fraction": 0.6}})
+    assert configured.status_code == 200, configured.text
+    harness = configured.json()["harness"]
+    assert (harness["compact_trigger_tokens"], harness["compact_target_fraction"]) == (60_000, 0.6)
+    # Omitted fields keep their values; null clears only the absolute trigger.
+    kept = client.put(base, json={"harness": {"compact_keep_messages": 8}}).json()["harness"]
+    assert (kept["compact_trigger_tokens"], kept["compact_keep_messages"]) == (60_000, 8)
+    cleared = client.put(base, json={"harness": {"compact_trigger_tokens": None, "compact_target_fraction": None}})
+    harness = cleared.json()["harness"]
+    assert (harness["compact_trigger_tokens"], harness["compact_target_fraction"]) == (None, 0.6)
+    assert client.put(base, json={"harness": {"compact_trigger_tokens": 10}}).status_code == 400
+
+
 def test_global_loop_switch_rejects_unknown_engines(client, monkeypatch):
     loops = {item["name"]: item for item in client.get(f"{API}/agent-loops").json()}
     assert list(loops) == ["pydantic_ai"] and loops["pydantic_ai"]["active"] is True

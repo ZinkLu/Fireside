@@ -94,10 +94,10 @@ import { useEffect, useState } from "react";
 import { EditorKitSection } from "./EditorKitSection";
 import { PREVIEW_ROLL_PRESETS, type PreviewRollFormula } from "./tablePreviewData";
 
-type DockPreviewMode = "free" | "myTurn" | "reading" | "typing" | "roll" | "waiting" | "error" | "ended";
+type DockPreviewMode = "idle" | "myTurn" | "reading" | "typing" | "roll" | "waiting" | "error" | "ended";
 
 const DOCK_PREVIEW_OPTIONS: readonly { readonly value: DockPreviewMode; readonly label: string }[] = [
-  { value: "free", label: "自由发言" },
+  { value: "idle", label: "等下一步" },
   { value: "myTurn", label: "轮到你" },
   { value: "reading", label: "未读推进" },
   { value: "typing", label: "打字保护" },
@@ -1319,6 +1319,12 @@ export function ComponentsView() {
                       />
                     ) : dockMode === "waiting" ? (
                       <TableDockStatus compact message="等柳残阳开口" />
+                    ) : dockMode === "idle" ? (
+                      <TableDockStatus
+                        compact
+                        message="故事在等下一步"
+                        action={<Button size="sm" onClick={() => { setDockMode("reading"); }}>继续</Button>}
+                      />
                     ) : undefined}
                     rollPrompt={dockMode === "roll" ? (
                       <RollPromptCard
@@ -1330,7 +1336,7 @@ export function ComponentsView() {
                         mode="mine"
                         primary
                         onRoll={() => {
-                          setDockMode("free");
+                          setDockMode("idle");
                           enqueueGalleryRoll(PREVIEW_ROLL_PRESETS[0].sample());
                         }}
                         onGrabRoll={({ startX, startY }) => {
@@ -1344,14 +1350,14 @@ export function ComponentsView() {
                             startX,
                             startY,
                             onCommit: () => {
-                              setDockMode("free");
+                              setDockMode("idle");
                               enqueueGalleryRoll(PREVIEW_ROLL_PRESETS[0].sample());
                             },
                           });
                         }}
                       />
                     ) : undefined}
-                    composer={dockMode === "free" || dockMode === "myTurn" || dockMode === "typing" || dockMode === "waiting" || dockMode === "error" ? (
+                    composer={dockMode === "idle" || dockMode === "myTurn" || dockMode === "typing" || dockMode === "waiting" || dockMode === "error" ? (
                       <PlayerComposerBox
                         speakerName="白小楼"
                         seatColor="var(--seat-1)"
@@ -1361,7 +1367,9 @@ export function ComponentsView() {
                         action={dockAction}
                         onSpeechChange={setDockSpeech}
                         onActionChange={setDockAction}
-                        onSkip={dockMode === "free" || dockMode === "error" ? () => { setDockMode("reading"); } : undefined}
+                        onSkip={dockMode === "myTurn" ? () => { setDockMode("reading"); } : undefined}
+                        sendDisabled={dockMode !== "myTurn" && dockMode !== "typing"}
+                        sendTitle={dockMode !== "myTurn" && dockMode !== "typing" ? "等 GM 点到你再发言" : undefined}
                         onSubmit={() => {
                           setDockSpeech("");
                           setDockAction("");

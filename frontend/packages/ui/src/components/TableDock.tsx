@@ -281,6 +281,10 @@ export interface PlayerComposerBoxProps {
   onSpeechChange: (value: string) => void;
   onActionChange: (value: string) => void;
   onSubmit: () => void;
+  /** Keep drafting available but hold Send until the seat has the floor. */
+  sendDisabled?: boolean;
+  /** Explains why Send is held. */
+  sendTitle?: string;
   /** Optional explicit turn-skip action placed beside Send as a restrained ghost button. */
   onSkip?: () => void;
   skipLabel?: string;
@@ -305,6 +309,8 @@ export function PlayerComposerBox({
   onSpeechChange,
   onActionChange,
   onSubmit,
+  sendDisabled = false,
+  sendTitle = "发送（Enter）",
   onSkip,
   skipLabel = "跳过",
   skipDisabled = false,
@@ -316,7 +322,7 @@ export function PlayerComposerBox({
   error,
 }: PlayerComposerBoxProps) {
   const empty = !speech.trim() && !action.trim();
-  const triggerSubmit = () => { if (!empty && !loading) onSubmit(); };
+  const triggerSubmit = () => { if (!empty && !loading && !sendDisabled) onSubmit(); };
   const onKeyDown = submitOnEnter(triggerSubmit);
 
   const handleSkipClick = () => {
@@ -386,8 +392,8 @@ export function PlayerComposerBox({
               size="sm"
               type="submit"
               aria-label="发送"
-              title="发送（Enter）"
-              disabled={empty}
+              title={sendTitle}
+              disabled={empty || sendDisabled}
               loading={loading}
             >
               <Icon name="send" size={15} />

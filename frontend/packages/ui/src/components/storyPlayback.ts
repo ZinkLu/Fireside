@@ -7,6 +7,8 @@ export interface PlaybackSourceEvent {
   readonly authorSeatId?: string | null;
   readonly speaker?: string;
   readonly isOwn?: boolean;
+  /** Playback beats the server parsed from standalone delimiter lines; older events have none. */
+  readonly beats?: readonly string[];
 }
 
 export interface StoryBeat<E extends PlaybackSourceEvent = PlaybackSourceEvent> {
@@ -67,7 +69,51 @@ export type OuterWrapperStripper = (text: string, kind: "speech" | "action") => 
 const defaultMeasure: VisibleLengthMeasure = (_kind, text) => text.length;
 const identityStripWrapper: OuterWrapperStripper = (text) => text;
 
-/** Expand live events into ordered playback beats (multi-paragraph prose becomes per-paragraph beats). */
+/** Remove one outer quote pair spanning several beats so the first and last beats keep no half-quotes. */
+function stripWrapperAcrossBeats(
+  parts: readonly string[],
+  kind: "speech" | "action",
+  stripWrapper: OuterWrapperStripper,
+): string[] {
+  const joint = "\u0000";
+  const outer = `${parts[0] ?? ""}${joint}${parts.at(-1) ?? ""}`;
+  const stripped = stripWrapper(outer, kind);
+
+  if (stripped === outer.trim()) return [...parts];
+
+  const [head = "", tail = ""] = stripped.split(joint);
+
+  return trimmedNonEmpty([head, ...parts.slice(1, -1), tail]);
+}
+
+function trimmedNonEmpty(parts: readonly string[]): string[] {
+  return parts.flatMap((part) => {
+    const trimmed = part.trim();
+
+    return trimmed ? [trimmed] : [];
+  });
+}
+
+/** The prose segments of one event: server beats when present, otherwise blank-line paragraphs. */
+function proseSegments(event: PlaybackSourceEvent, stripWrapper: OuterWrapperStripper): string[] {
+  const explicit = trimmedNonEmpty(event.beats ?? []);
+
+  if (explicit.length > 0) {
+    // Blank lines inside a server beat stay inside it; only delimiter lines separate beats.
+    return explicit.length > 1 && (event.kind === "speech" || event.kind === "action")
+      ? stripWrapperAcrossBeats(explicit, event.kind, stripWrapper)
+      : explicit;
+  }
+
+  const rawParts = splitProseParagraphs(event.text);
+
+  // Avoid split half-quotes turning into doubled 「「...」 / 「...」」 wrappers across paragraph beats.
+  return rawParts.length > 1 && (event.kind === "speech" || event.kind === "action")
+    ? splitProseParagraphs(stripWrapper(event.text, event.kind))
+    : rawParts;
+}
+
+/** Expand live events into ordered playback beats: server beats, or paragraphs for events stored before beats. */
 export function buildPlaybackBeats<E extends PlaybackSourceEvent>(
   events: readonly E[],
   measureVisible: VisibleLengthMeasure = defaultMeasure,
@@ -80,13 +126,7 @@ export function buildPlaybackBeats<E extends PlaybackSourceEvent>(
     const isOwn = Boolean(event.isOwn);
 
     if (isProse) {
-      const rawParts = splitProseParagraphs(event.text);
-
-      // Avoid split half-quotes turning into doubled 「「...」 / 「...」」 wrappers across paragraph beats.
-      const parts = rawParts.length > 1 && (event.kind === "speech" || event.kind === "action")
-        ? splitProseParagraphs(stripWrapper(event.text, event.kind))
-        : rawParts;
-
+      const parts = proseSegments(event, stripWrapper);
       const segments = parts.length > 0 ? parts : [event.text];
 
       for (const [index, segment] of segments.entries()) {
@@ -358,6 +398,8 @@ export function nextBeatSpeakerLabel<E extends PlaybackSourceEvent>(
   if (head.event.kind === "roll") return "检定";
 
   if (head.event.kind === "state") return "状态变化";
+
+  if (head.event.kind === "reveal") return "线索";
 
   return undefined;
 }

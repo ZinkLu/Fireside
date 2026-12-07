@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { API, collectRollStage, DESKTOP, openGame, openPanel, sampleVersion, watchErrors } from "./helpers";
+import { API, awaitFloor, collectRollStage, DESKTOP, openGame, openPanel, readToLatest, sampleVersion, watchErrors } from "./helpers";
 
 interface SessionPayload {
   token: string;
@@ -134,7 +134,11 @@ test("The latest cue counts discrete records, returns to the bottom and resets @
 
 test("Speech and action with paired punctuation do not get a second wrapper @smoke", async ({ page, request }) => {
   const versionId = await sampleVersion(request);
-  await openGame(page, versionId, { "方小满": "me" });
+  const url = await openGame(page, versionId, { "方小满": "me" });
+  // The AI GM opens and calls on the cast; read the opening beats once this seat holds the floor.
+  const gameId = url.split("/").at(-1)!;
+  await awaitFloor(request, gameId, "方小满");
+  await readToLatest(page, gameId);
   await page.getByRole("textbox", { name: "方小满说" }).fill("「不要回头。」");
   await page.getByRole("textbox", { name: "方小满做" }).fill("（握紧刀柄）");
   await page.getByRole("form", { name: "发言" }).getByRole("button", { name: "发送" }).click();
@@ -309,9 +313,9 @@ test("Single-focus playback dock advances multi-beat narration and preserves dra
     await joinFriend(host, friend);
     const friendErrors = watchErrors(friend);
 
-    // Push a two-paragraph GM narration while the player is idle -> dock switches to single-focus playback card.
+    // Push a two-beat GM narration (beats split at a standalone `///` line) while the player is idle -> dock switches to single-focus playback card.
     const firstBatch = await request.post(`${API}/games/${gameId}/narration`, {
-      data: { text: "第一段雪落无声。\n\n第二段檐铃轻晃。", client_key: "dock-batch-1" },
+      data: { text: "第一段雪落无声。\n///\n第二段檐铃轻晃。", client_key: "dock-batch-1" },
     });
 
     expect(firstBatch.ok()).toBe(true);
@@ -338,7 +342,7 @@ test("Single-focus playback dock advances multi-beat narration and preserves dra
     await speechBox.fill("先别推门");
 
     const secondBatch = await request.post(`${API}/games/${gameId}/narration`, {
-      data: { text: "第三段寒风入户。\n\n第四段火光微摇。", client_key: "dock-batch-2" },
+      data: { text: "第三段寒风入户。\n///\n第四段火光微摇。", client_key: "dock-batch-2" },
     });
 
     expect(secondBatch.ok()).toBe(true);
@@ -388,7 +392,19 @@ test("Durable reading progress resumes on refresh and catches up on posts and ju
       return detail;
     }, gameId);
 
+    // The human GM gives the friend the floor before each contribution.
+    const giveFloor = async () => {
+      const detail: { seats: { id: string; name: string }[] } = await (await request.get(`${API}/games/${gameId}`)).json();
+      const seat = detail.seats.find(item => item.name === "方小满");
+
+      if (!seat) throw new Error("Missing seat: 方小满");
+      const response = await request.post(`${API}/games/${gameId}/call`, { data: { seat_ids: [seat.id] } });
+      expect(response.ok()).toBe(true);
+    };
+
     const guestPost = async (text: string) => {
+      await giveFloor();
+
       const status = await friend.evaluate(async ({ id, speech }) => {
         const stored = Object.values({ ...sessionStorage }).find(value => value.includes("token"));
         const session: SessionPayload | null = stored ? JSON.parse(stored) : null;
@@ -439,6 +455,7 @@ test("Durable reading progress resumes on refresh and catches up on posts and ju
     await expect.poll(async () => (await progress()).last_read_seq).toBe(firstSeq);
 
     // Posting flushes earlier unread beats, submits the intact draft, and durably catches this viewer up.
+    await giveFloor();
     await friend.getByRole("form", { name: "发言" }).getByRole("button", { name: "发送" }).click();
     await expect(story(friend).getByText("旧第三段", { exact: true })).toBeVisible();
     await expect(story(friend).getByText("草稿不会在操作时丢失", { exact: true })).toBeVisible();

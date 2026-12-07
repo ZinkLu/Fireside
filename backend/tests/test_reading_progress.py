@@ -92,12 +92,13 @@ def test_reading_cursor_is_durable_monotonic_and_visibility_scoped(client):
 
 
 def test_story_posts_catch_up_only_the_author(client):
-    game, _, guest = _open_with_guest(client)
+    game, guest_seat, guest = _open_with_guest(client)
     gid = game["id"]
     base = f"{API}/games/{gid}"
     first = _narrate(client, gid, "One")["last_read_seq"]
     second = _narrate(client, gid, "Two")["last_read_seq"]
     assert client.put(f"{base}/reading-cursor", headers=guest, json={"last_read_seq": first}).is_success
+    assert client.post(f"{base}/call", json={"seat_ids": [guest_seat["id"]]}).is_success
 
     posted = client.post(f"{base}/posts", headers=guest, json={"speech": "I respond."})
     assert posted.is_success, posted.text
@@ -110,13 +111,14 @@ def test_story_posts_catch_up_only_the_author(client):
     assert client.get(base, headers=guest).json()["unread_count"] == 1
 
 
-def test_pass_removes_only_the_callers_opportunity_in_turns(client):
+def test_pass_removes_only_the_callers_opportunity(client):
     game, guest_seat, guest = _open_with_guest(client)
     gid = game["id"]
     base = f"{API}/games/{gid}"
     other = next(seat for seat in game["seats"] if seat["role"] == "player" and seat["id"] != guest_seat["id"])
     assert client.put(f"{base}/seats/{other['id']}/occupant", json={"occupant": "open"}).is_success
-    assert client.post(f"{base}/pace", json={"pace": "turns"}).is_success
+    # The retired free and turns paces converged into one turn-based floor.
+    assert client.post(f"{base}/pace", json={"pace": "turns"}).status_code == 400
     called = client.post(f"{base}/call", json={"seat_ids": [other["id"], guest_seat["id"]]})
     assert called.is_success
 

@@ -94,7 +94,7 @@ def test_http_scene_place_reveal_doc_book_has_image_and_ws_frame_boundary(client
     assert (
         client.post(
             f"{API}/games/{gid}/reveals",
-            json={"seat_id": quinn_seat, "title": "Ledger", "text": "Forged numbers.", "doc": secret_doc},
+            json={"seats": [quinn_seat], "title": "Ledger", "text": "Forged numbers.", "doc": secret_doc},
         ).status_code
         == 201
     )

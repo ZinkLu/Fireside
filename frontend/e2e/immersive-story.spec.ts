@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { GameDetail, GameEvent } from "@fireside/api-client";
-import { API, sampleVersion, watchErrors } from "./helpers";
+import { API, readToLatest, sampleVersion, watchErrors } from "./helpers";
 
 async function loaded(image: Locator) {
   await expect(image).toBeVisible();
@@ -119,6 +119,8 @@ test("Guest playback and player speech/action drafts survive switching without d
     await page.getByLabel("你的名字").fill("小满访客");
     await page.getByRole("button", { name: "加入对局" }).click();
     await page.waitForURL(new RegExp(`/play/${game.id}$`));
+    // Read what happened before joining; the composer returns once no beats are queued.
+    await readToLatest(page, game.id);
     const input = page.getByRole("textbox", { name: "方小满说" });
     await input.fill("我去门口看看。");
     const action = page.getByRole("textbox", { name: "方小满做" });
@@ -145,6 +147,8 @@ test("Guest playback and player speech/action drafts survive switching without d
     await expect(input).toHaveValue("我去门口看看。");
     await expect(action).toHaveValue("握紧刀鞘。");
     await page.screenshot({ path: testInfo.outputPath("immersive-player.png"), fullPage: true });
+    // The GM gives the guest the floor; the drafts survived until now.
+    expect((await request.post(`${endpoint}/call`, { data: { seat_ids: [seat.id] } })).ok()).toBe(true);
     await page.getByRole("form", { name: "发言", exact: true }).getByRole("button", { name: "发送", exact: true }).click();
     await expect(input).toHaveValue("");
     await switchView(page, false);

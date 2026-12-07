@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chooseOccupant, continuesAuthor, defaultSeatChoices, humanOccupantLabel, isPrivateEvent, mergeEvents, ownerDisplayNameOf, presentSeatCount, seatInitial, seatNameOf, seatPlans, speakerOf } from "./table.ts";
+import { chooseOccupant, continuesAuthor, defaultSeatChoices, humanOccupantLabel, isPrivateEvent, mergeEvents, ownerDisplayNameOf, presentSeatCount, revealsFor, seatInitial, seatNameOf, seatPlans, speakerOf } from "./table.ts";
 
 const event = (seq, extra = {}) => ({ id: `evt_${String(seq)}`, seq, kind: "speech", text: String(seq), detail: { voice: "" }, ...extra });
 
@@ -24,10 +24,31 @@ test("merging keeps one event per sequence number, in order, whatever order fram
   assert.equal(merged[2].text, "latest");
 });
 
-test("whispers and reveals stay out of the public narrative", () => {
-  for (const kind of ["whisper", "reveal"]) assert.equal(isPrivateEvent({ kind }), true);
+test("whispers and private clues stay out of the public narrative while public clues join it", () => {
+  const seats = { kind: "seats", seat_ids: ["gm", "p1"] };
+  const scene = { kind: "scene", seat_ids: ["gm", "p1", "p2"] };
 
-  for (const kind of ["narration", "speech", "action", "roll", "state", "scene", "system"]) assert.equal(isPrivateEvent({ kind }), false);
+  for (const kind of ["whisper", "reveal"]) assert.equal(isPrivateEvent({ kind, visibility: seats }), true);
+  assert.equal(isPrivateEvent({ kind: "reveal", visibility: scene }), false);
+
+  for (const kind of ["narration", "speech", "action", "roll", "state", "scene", "system"]) {
+    assert.equal(isPrivateEvent({ kind, visibility: scene }), false);
+  }
+});
+
+test("a seat holds the clues addressed to it and the public clues given while it was present", () => {
+  const clue = (seq, visibility, shared = []) => event(seq, { kind: "reveal", visibility, detail: { shared } });
+
+  const events = [
+    clue(4, { kind: "scene", seat_ids: ["gm", "p1"] }),
+    clue(2, { kind: "seats", seat_ids: ["gm", "p1"] }, ["p1"]),
+    clue(3, { kind: "seats", seat_ids: ["gm", "p2"] }, ["p2"]),
+    clue(5, { kind: "scene", seat_ids: ["gm", "p2"] }),
+    event(6, { kind: "narration", visibility: { kind: "scene", seat_ids: ["gm", "p1"] } }),
+  ];
+
+  assert.deepEqual(revealsFor(events, "p1").map(({ seq }) => seq), [2, 4]);
+  assert.deepEqual(revealsFor(events, "p2").map(({ seq }) => seq), [3, 5]);
 });
 
 test("an NPC who has not appeared reads as someone rather than an internal identity", () => {

@@ -146,9 +146,9 @@ export type GmDesk = Schemas["GmDesk"];
 
 export type WhisperThread = Schemas["WhisperThread"];
 
-export type KnowledgeBook = Schemas["KnowledgeBook"];
+export type DocumentState = Schemas["DocumentState"];
 
-export type KnowledgeEntry = Schemas["KnowledgeEntry"];
+export type WorkingPhase = NonNullable<GameDetail["working_phase"]>;
 
 export type InviteOut = Schemas["InviteOut"];
 
@@ -374,13 +374,18 @@ export interface Page<T> {
 export interface GameDraft {
   seat_id: string;
   field: string;
+  /** Clean Markdown of the arriving text; beat delimiters never appear here. */
   text: string;
+  /** Playback beats parsed from the arriving text; older servers omit them. */
+  beats?: string[];
 }
 
 export interface GameWorking {
   busy: boolean;
   seat_id: string | null;
   error: string | null;
+  /** What the AI is doing; older servers omit it. */
+  phase?: WorkingPhase | null;
 }
 
 /** Frame payloads depend on the topic. Frames without IDs are transient. */
@@ -392,7 +397,7 @@ export interface FrameData {
   reason?: string;
 }
 
-export type GameFrameType = "game.event" | "game.updated" | "seat.changed" | "knowledge.changed" | "usage.updated" | "game.draft" | "game.working" | "stream.resync";
+export type GameFrameType = "game.event" | "game.updated" | "seat.changed" | "usage.updated" | "game.draft" | "game.working" | "stream.resync";
 
 export interface GameFrame {
   type: GameFrameType;

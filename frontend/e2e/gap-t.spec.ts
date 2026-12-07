@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { API, openGame, sampleVersion } from "./helpers";
+import { API, awaitFloor, openGame, readToLatest, sampleVersion } from "./helpers";
 
 const REDUCED = { reducedMotion: "reduce" } as const;
 
@@ -53,6 +53,9 @@ test("Reduced motion keeps hearth and GM waiting static and skips the launch cur
   const url = await openGame(page, versionId, { "方小满": "me" });
   await expect(page.locator(".fs-launch-curtain")).toHaveCount(0);
   const gameId = url.split("/").at(-1) ?? "";
+  // Read the AI opening first so only the mocked GM work below is live on return.
+  await awaitFloor(request, gameId, "方小满");
+  await readToLatest(page, gameId);
 
   await page.goto("/");
   await expect(page.locator(".fs-procedural-cover__hearth").first()).toHaveCSS("animation-name", "none");
@@ -68,6 +71,7 @@ test("Reduced motion keeps hearth and GM waiting static and skips the launch cur
         ...game,
         busy: true,
         working_seat_id: gm?.id ?? null,
+        working_phase: "narrating",
         scene_title: "雪夜大堂",
         scene_time: "雪夜 · 三更",
       },
@@ -75,7 +79,8 @@ test("Reduced motion keeps hearth and GM waiting static and skips the launch cur
   });
   await page.goto(url);
 
-  const waiting = page.getByRole("status").filter({ hasText: "GM 正在铺陈" });
+  // Live working frames may still name the opening phase; every GM waiting cue stays static.
+  const waiting = page.getByRole("status").filter({ hasText: /GM 正在(铺陈|构思|准备开场)/ });
   await expect(waiting).toBeVisible();
   await expect(waiting.locator(".fs-thinking__quill")).toHaveCSS("animation-name", "none");
   await expect(waiting.locator(".fs-thinking__rule")).toHaveCSS("animation-name", "none");

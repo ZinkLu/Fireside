@@ -16,8 +16,8 @@ from fireside_kernel.errors import ErrorCode, PreconditionFailed, ValidationErro
 from fireside_kernel.events import EventCollector
 from pydantic import JsonValue, TypeAdapter
 
-from fireside.models.events import GameEventAppended, GameUpdated, KnowledgeChanged, SeatChanged
-from fireside.models.ids import EntityId, GameId, MediaAssetId, SeatId, new_game_event_id, new_knowledge_id
+from fireside.models.events import GameEventAppended, GameUpdated, SeatChanged
+from fireside.models.ids import EntityId, GameId, MediaAssetId, SeatId, new_game_event_id
 from fireside.models.module import ModuleContent
 from fireside.models.play import (
     CalcResult,
@@ -27,7 +27,6 @@ from fireside.models.play import (
     Game,
     GameEvent,
     GamePace,
-    KnowledgeEntry,
     Occupant,
     PendingRoll,
     RollComparator,
@@ -38,14 +37,15 @@ from fireside.models.play import (
 )
 from fireside.models.rule import RuleSnapshot
 from fireside.models.world import Entity, document_paths
+from fireside.play.beats import split_beats
 from fireside.play.calculator import run_calculation
 from fireside.play.dice import parse_formula, roll_check
+from fireside.play.live import calculation_docs, checked_attribute, shared_state, state_overlay
 from fireside.play.service.games import gm_seat
 from fireside.store.repos.games import (
     GameEventRepository,
     GameRepository,
     GameStateRepository,
-    KnowledgeRepository,
     SeatRepository,
 )
 from fireside.store.repos.rules import RuleRepository
@@ -70,6 +70,14 @@ def _text(value: str, limit: int = 32000) -> str:
     return value
 
 
+def _prose(value: str, limit: int = 32000) -> tuple[str, tuple[str, ...]]:
+    """Validate prose and split it at `///` beat boundaries into clean Markdown and its beats."""
+    clean, beats = split_beats(_text(value, limit))
+    if not clean:
+        raise ValidationError(f"Supply text between 1 and {limit} characters.")
+    return clean, beats
+
+
 class _Unset:
     pass
 
@@ -83,6 +91,40 @@ class ResolvedDocumentImage:
     doc_id: EntityId | None
     image_id: MediaAssetId | None
     label: str
+
+
+def _state_edits(result: JsonValue) -> list[tuple[str | None, str, JsonValue]]:
+    """Parse a calculation's `apply` list into (doc reference, key, value) edits."""
+    edits: JsonValue = result.get("apply", []) if isinstance(result, dict) else []
+    if not isinstance(edits, list):
+        raise ValidationError("apply must be a list of state edits.")
+    changes: list[tuple[str | None, str, JsonValue]] = []
+    for edit in edits:
+        if (
+            not isinstance(edit, dict)
+            or not isinstance(edit.get("key"), str)
+            or "value" not in edit
+            or set(edit) - {"doc", "key", "value"}
+        ):
+            raise ValidationError("Each edit requires key and value, with an optional doc reference.")
+        ref = edit.get("doc")
+        if ref is not None and not isinstance(ref, str):
+            raise ValidationError("An edit's doc must be a document path or name.")
+        key = edit["key"]
+        changes.append((ref, _text(key if isinstance(key, str) else "", 120), edit["value"]))
+    return changes
+
+
+def seated_speaker_hint(seat: Seat) -> str:
+    """Explain how to give a seated character the floor instead of voicing them."""
+    controller = "a human player" if not seat.is_ai else "its AI controller"
+    lead = f"{seat.name} is a seated character played by {controller}; seated characters speak for themselves."
+    if seat.on_scene:
+        return f"{lead} {seat.name} is on scene: call call_on with [{seat.name!r}] to give them the floor."
+    return (
+        f"{lead} {seat.name} is off scene: call update_scene with add_members=[{seat.name!r}] when the fiction "
+        f"brings them in, then call_on with [{seat.name!r}]."
+    )
 
 
 def _reject_asset_ref(value: str | None, field_name: str) -> None:
@@ -209,7 +251,6 @@ class TableService(BaseService):
     games: GameRepository
     seats: SeatRepository
     game_events: GameEventRepository
-    game_knowledge: KnowledgeRepository
     game_state: GameStateRepository
     worlds: WorldRepository
     rule_snapshots: RuleRepository
@@ -258,7 +299,7 @@ class TableService(BaseService):
                 candidates.append((f"{source.name}/{eff.name}", eff, override.id if override else None))
         return _match_named_entries(candidates, query, doc_ref, "world document")
 
-    async def _resolve_frozen_doc(
+    async def resolve_frozen_doc(
         self,
         game: Game,
         doc_ref: str | None,
@@ -301,7 +342,7 @@ class TableService(BaseService):
         """Resolve a GM-readable frozen document and optional body/avatar image selector to a server asset."""
         _reject_asset_ref(doc_ref, "doc")
         _reject_asset_ref(image_ref, "image")
-        doc, module_doc_id = await self._resolve_frozen_doc(
+        doc, module_doc_id = await self.resolve_frozen_doc(
             game, doc_ref, default_doc_id=default_doc_id, source_snapshot_id=source_snapshot_id
         )
         selector = image_ref.strip() if image_ref is not None else ""
@@ -381,34 +422,32 @@ class TableService(BaseService):
         seat = await self.game_service.seat(game_id, seat_id)
         if client_key and (done := await self.game_events.by_client_key(game_id, client_key)):
             return (done,)
-        if (
-            not seat.on_scene
-            or game.pace == "paused"
-            or game.pace == "turns"
-            and game.pending_speakers[:1] != (seat_id,)
-        ):
-            raise ValidationError("This seat cannot act in the current scene or pace.")
+        if seat.role == "gm" or not seat.on_scene:
+            raise ValidationError("Only an on-scene character can speak on the main stage.")
+        if game.pace == "paused":
+            raise ValidationError("The GM paused the table.")
+        if game.pending_roll or game.pending_speakers[:1] != (seat_id,):
+            raise ValidationError("Wait until the GM gives this seat the floor.")
         pairs: list[tuple[EventKind, str]] = [("speech", speech), ("action", action)]
         vis = await self.scene_visibility(game)
         events = []
         for kind, text in pairs:
             if text.strip():
+                body, beats = _prose(text)
                 events.append(
                     await self._append(
                         game,
                         kind,
-                        _text(text),
+                        body,
                         vis,
                         author=seat_id,
-                        detail=EventDetail(doc=seat.entity_id),
+                        detail=EventDetail(doc=seat.entity_id, beats=beats),
                         key=client_key if not events else None,
                     )
                 )
         if not events:
             raise ValidationError("Supply speech or an action.")
-        await self._save(
-            game.model_copy(update={"pending_speakers": tuple(i for i in game.pending_speakers if i != seat_id)})
-        )
+        await self._save(game.model_copy(update={"pending_speakers": game.pending_speakers[1:]}))
         return tuple(events)
 
     async def pass_turn(self, game_id: GameId, seat_id: SeatId) -> Game:
@@ -419,11 +458,9 @@ class TableService(BaseService):
             raise ValidationError("Only an on-scene character can pass a speaking opportunity.")
         if game.pace == "paused" or game.pending_roll:
             raise ValidationError("The table cannot pass while paused or waiting for a roll.")
-        if game.pace == "turns" and game.pending_speakers[:1] != (seat_id,):
+        if game.pending_speakers[:1] != (seat_id,):
             raise ValidationError("It is not this seat's turn to speak.")
-        return await self._save(
-            game.model_copy(update={"pending_speakers": tuple(i for i in game.pending_speakers if i != seat_id)})
-        )
+        return await self._save(game.model_copy(update={"pending_speakers": game.pending_speakers[1:]}))
 
     async def table_talk(
         self, game_id: GameId, text: str, *, sender: SeatId | None = None, client_key: str | None = None
@@ -443,7 +480,6 @@ class TableService(BaseService):
     ) -> GameEvent:
         game = await self._active(game_id)
         gm = gm_seat(await self.seats.for_game(game.id))
-        detail = EventDetail()
         has_media_ref = bool((doc and doc.strip()) or (image and image.strip()))
         if has_media_ref:
             resolved = await self.resolve_document_image(
@@ -453,10 +489,11 @@ class TableService(BaseService):
                 source_snapshot_id=source_snapshot_id,
                 require_image=True,
             )
-            body = _text(text.strip() or resolved.label)
-            detail = EventDetail(doc=resolved.doc_id, image=resolved.image_id)
+            body, beats = _prose(text.strip() or resolved.label)
+            detail = EventDetail(doc=resolved.doc_id, image=resolved.image_id, beats=beats)
         else:
-            body = _text(text)
+            body, beats = _prose(text)
+            detail = EventDetail(beats=beats)
         return await self._append(
             game, "narration", body, await self.scene_visibility(game), author=gm.id, detail=detail, key=client_key
         )
@@ -467,24 +504,29 @@ class TableService(BaseService):
         game = await self._active(game_id)
         seats = await self.seats.for_game(game_id)
         name = _text(name, 100)
-        if any(name.casefold() in {n.casefold() for n in (s.name, *s.aliases)} for s in seats):
-            raise ValidationError("A seated character controls their own speech and actions.")
+        seated = next(
+            (s for s in seats if s.role != "gm" and name.casefold() in {n.casefold() for n in (s.name, *s.aliases)}),
+            None,
+        )
+        if seated is not None:
+            raise ValidationError(seated_speaker_hint(seated))
         if not speech.strip() and not action.strip():
             raise ValidationError("Supply speech or action.")
         vis = await self.scene_visibility(game)
         doc = await self._character_doc(game, name)
         out = []
         pairs: list[tuple[EventKind, str]] = [("speech", speech), ("action", action)]
-        for kind, body in pairs:
-            if body.strip():
+        for kind, text in pairs:
+            if text.strip():
+                body, beats = _prose(text)
                 out.append(
                     await self._append(
                         game,
                         kind,
-                        _text(body),
+                        body,
                         vis,
                         author=gm_seat(seats).id,
-                        detail=EventDetail(voice=name, doc=doc),
+                        detail=EventDetail(voice=name, doc=doc, beats=beats),
                         key=f"{client_key}:{kind}" if client_key else None,
                     )
                 )
@@ -537,35 +579,45 @@ class TableService(BaseService):
         image: str | None | _Unset = _UNSET,
         source_snapshot_id: str | None = None,
         members: Sequence[SeatId] | None = None,
+        add_members: Sequence[SeatId] = (),
+        remove_members: Sequence[SeatId] = (),
         client_key: str | None = None,
     ) -> Game:
-        """Update the shared scene. Members, when given, are exactly the character seats present in it."""
+        """Update the shared scene and who is present in it.
+
+        `members`, when given, is exactly the set of character seats present; `add_members` and `remove_members`
+        then change presence incrementally. A scene heading event is appended only when the title, time, place or
+        image actually changed, never for a pure entrance or exit.
+        """
         game = await self._active(game_id)
         if client_key and await self.game_events.by_client_key(game.id, client_key):
             return game
         next_place, next_image = await self._next_scene_visuals(game, place, image, source_snapshot_id)
         seats = await self.seats.for_game(game.id)
         gm = gm_seat(seats)
-        if members is not None:
-            if set(members) - {s.id for s in seats if s.role != "gm"}:
-                raise ValidationError("Unknown scene member.")
-            for s in seats:
-                if s.role != "gm" and (s.id in members) != s.on_scene:
-                    await self.seats.save(
-                        s.model_copy(update={"on_scene": s.id in members, "updated_at": self.clock.now()})
-                    )
+        characters = {s.id for s in seats if s.role != "gm"}
+        if (set(members or ()) | set(add_members) | set(remove_members)) - characters:
+            raise ValidationError("Unknown scene member.")
+        if set(add_members) & set(remove_members):
+            raise ValidationError("A seat cannot both enter and leave the scene.")
+        present = set(members) if members is not None else {s.id for s in seats if s.role != "gm" and s.on_scene}
+        present = (present | set(add_members)) - set(remove_members)
+        for s in seats:
+            if s.role != "gm" and (s.id in present) != s.on_scene:
+                await self.seats.save(
+                    s.model_copy(update={"on_scene": s.id in present, "updated_at": self.clock.now()})
+                )
         scene = Scene(
             title=title.strip() if title is not None else game.scene.title,
             time=time.strip() if time is not None else game.scene.time,
             place=next_place,
             image=next_image,
         )
-        visual_changed = scene.place != game.scene.place or scene.image != game.scene.image
-        present = {s.id for s in await self.seats.for_game(game.id) if s.on_scene}
         queue = tuple(i for i in game.pending_speakers if i in present)
+        changed = scene != game.scene
         game = await self._save(game.model_copy(update={"scene": scene, "pending_speakers": queue}))
         heading = ", ".join(x for x in (scene.title, scene.time) if x)
-        if heading or visual_changed:
+        if changed:
             await self._append(
                 game,
                 "scene",
@@ -589,9 +641,35 @@ class TableService(BaseService):
         return tuple(dict.fromkeys(seat_ids))
 
     async def call_on(self, game_id: GameId, seat_ids: Sequence[SeatId]) -> Game:
+        """Give the floor to these seats in order; a queue suspended by the channel judge is closed."""
         game = await self._active(game_id)
         queue = await self.validate_speakers(game, seat_ids)
-        return await self._save(game.model_copy(update={"pending_speakers": queue}))
+        channel = game.channel.model_copy(update={"paused_queue": (), "judge_reason": ""})
+        return await self._save(game.model_copy(update={"pending_speakers": queue, "channel": channel}))
+
+    async def close_paused_queue(self, game_id: GameId) -> Game:
+        """The GM answered the judge's intervention without resuming the suspended queue."""
+        game = await self.game_service.game(game_id)
+        if not game.channel.paused_queue and not game.channel.judge_reason:
+            return game
+        return await self._save(
+            game.model_copy(
+                update={"channel": game.channel.model_copy(update={"paused_queue": (), "judge_reason": ""})}
+            )
+        )
+
+    async def apply_judgment(
+        self, game_id: GameId, *, through_seq: int, queue: Sequence[SeatId], intervene: bool, reason: str
+    ) -> Game:
+        """Record a channel judgment; an intervention suspends the queue it judged and gives the GM the floor."""
+        game = await self._active(game_id)
+        channel = game.channel.model_copy(update={"judged_seq": max(game.channel.judged_seq, through_seq)})
+        if intervene and queue and game.pace == "active" and game.pending_speakers == tuple(queue):
+            channel = channel.model_copy(
+                update={"paused_queue": game.pending_speakers, "judge_reason": reason.strip()[:500]}
+            )
+            return await self._save(game.model_copy(update={"channel": channel, "pending_speakers": ()}))
+        return await self._save(game.model_copy(update={"channel": channel}))
 
     async def set_pace(self, game_id: GameId, pace: GamePace) -> Game:
         return await self._save((await self._active(game_id)).model_copy(update={"pace": pace}))
@@ -605,6 +683,7 @@ class TableService(BaseService):
         formula: str,
         comparator: RollComparator = ">=",
         target: int | None = None,
+        basis: str = "",
         client_key: str | None = None,
     ) -> GameEvent:
         game = await self._active(game_id)
@@ -617,7 +696,12 @@ class TableService(BaseService):
         if seat.role == "gm" or not seat.on_scene:
             raise ValidationError("Choose an on-scene player or NPC.")
         pending = PendingRoll(
-            seat_id=seat.id, reason=_text(reason, 500), formula=formula, target=target, comparator=comparator
+            seat_id=seat.id,
+            reason=_text(reason, 500),
+            formula=formula,
+            target=target,
+            comparator=comparator,
+            basis=basis.strip()[:500],
         )
         await self._save(game.model_copy(update={"pending_roll": pending}))
         if seat.is_ai:
@@ -655,7 +739,7 @@ class TableService(BaseService):
             formula=pending.formula,
             comparator=pending.comparator,
             actor=seat.name,
-        )
+        ).model_copy(update={"basis": pending.basis})
         event = await self._append(
             game,
             "roll",
@@ -678,6 +762,7 @@ class TableService(BaseService):
         comparator: RollComparator = ">=",
         target: int | None = None,
         secret: bool = False,
+        basis: str = "",
         client_key: str | None = None,
     ) -> GameEvent:
         game = await self._active(game_id)
@@ -688,7 +773,7 @@ class TableService(BaseService):
         doc = await self._character_doc(game, actor_name)
         outcome = roll_check(
             self.dice, reason, target, formula=formula, comparator=comparator, actor=actor_name, secret=secret
-        )
+        ).model_copy(update={"basis": basis.strip()[:500]})
         vis = await self.scene_visibility(game)
         if secret:
             await self._append(
@@ -731,21 +816,25 @@ class TableService(BaseService):
     async def reveal(
         self,
         game_id: GameId,
-        seat_id: SeatId,
-        title: str,
-        text: str,
         *,
-        also: Sequence[SeatId] = (),
+        seats: Sequence[SeatId] = (),
+        title: str = "",
+        text: str = "",
         doc: str | None = None,
         image: str | None = None,
         source_snapshot_id: str | None = None,
         client_key: str | None = None,
-    ) -> KnowledgeEntry:
+    ) -> GameEvent:
+        """Give a clue: publicly to the scene without recipients, otherwise privately to exactly those seats.
+
+        The reveal event is the only record; recipients decide whether to share a private clue.
+        """
         game = await self._active(game_id)
-        if client_key and (hit := await self.game_knowledge.by_client_key(game_id, client_key)):
+        if client_key and (hit := await self.game_events.by_client_key(game_id, client_key)):
             return hit
         doc_id: EntityId | None = None
         image_id: MediaAssetId | None = None
+        label = ""
         if (doc and doc.strip()) or (image and image.strip()):
             resolved = await self.resolve_document_image(
                 game,
@@ -754,40 +843,27 @@ class TableService(BaseService):
                 source_snapshot_id=source_snapshot_id,
                 require_image=bool(image and image.strip()),
             )
-            doc_id, image_id = resolved.doc_id, resolved.image_id
-        gm = gm_seat(await self.seats.for_game(game_id))
-        readers = tuple(dict.fromkeys((seat_id, *also)))
-        members = [await self.game_service.seat(game.id, i) for i in readers]
-        if any(s.role == "gm" for s in members):
+            doc_id, image_id, label = resolved.doc_id, resolved.image_id, resolved.label
+        if not text.strip() and doc_id is None and image_id is None:
+            raise ValidationError("Supply clue text, a document or an image.")
+        all_seats = await self.seats.for_game(game_id)
+        gm = gm_seat(all_seats)
+        readers = tuple(dict.fromkeys(seats))
+        by_id = {s.id: s for s in all_seats}
+        if any(i not in by_id or by_id[i].role == "gm" for i in readers):
             raise ValidationError("Give a clue to character seats.")
-        title, text = _text(title, 160), _text(text)
-        now = self.clock.now()
-        pages = []
-        for reader in readers:
-            page = KnowledgeEntry(
-                id=new_knowledge_id(),
-                game_id=game_id,
-                seat_id=reader,
-                title=title,
-                text=text,
-                source="revealed",
-                client_key=client_key if not pages else None,
-                created_at=now,
-                updated_at=now,
-            )
-            await self.game_knowledge.add(page)
-            self.collector.collect(KnowledgeChanged(game_id=game_id, seat_id=reader))
-            pages.append(page)
-        await self._append(
+        heading = title.strip()[:160]
+        body = _text(text) if text.strip() else (heading or label)
+        vis = await self._private(game, *readers) if readers else await self.scene_visibility(game)
+        return await self._append(
             game,
             "reveal",
-            text,
-            await self._private(game, *readers),
+            body,
+            vis,
             author=gm.id,
-            detail=EventDetail(knowledge_title=title, shared=readers, doc=doc_id, image=image_id),
+            detail=EventDetail(knowledge_title=heading or None, shared=readers, doc=doc_id, image=image_id),
             key=client_key,
         )
-        return pages[0]
 
     async def write_note(self, game_id: GameId, seat_id: SeatId, markdown: str) -> Seat:
         game = await self.game_service.game(game_id)
@@ -805,21 +881,50 @@ class TableService(BaseService):
         )
         return seat
 
-    async def write_gm_notes(self, game_id: GameId, *, notes: str | None = None, plan: str | None = None) -> None:
+    async def write_director_brief(self, game_id: GameId, brief: str, *, through_seq: int) -> GameEvent | None:
+        """Store the backstage Director's brief and notify the GM desk with a GM-only delta.
+
+        Only the Director writes the brief. Its notification has no author so the front-stage GM receives it as
+        new input on its next turn.
+        """
         game = await self.game_service.game(game_id)
+        channel = game.channel.model_copy(update={"director_seq": max(game.channel.director_seq, through_seq)})
+        brief = brief.strip()
+        if not brief or brief == game.director_brief:
+            await self._save(game.model_copy(update={"channel": channel}))
+            return None
+        game = await self._save(game.model_copy(update={"director_brief": brief, "channel": channel}))
+        return await self._append(
+            game,
+            "note",
+            brief,
+            await self._private(game),
+            detail=EventDetail(mechanics={"document": "director_brief"}),
+        )
+
+    async def request_director(self, game_id: GameId, instruction: str, *, client_key: str | None = None) -> GameEvent:
+        """Queue guidance for the backstage Director without blocking the table."""
+        game = await self._active(game_id)
         gm = gm_seat(await self.seats.for_game(game.id))
-        if notes is not None:
-            await self.write_note(game_id, gm.id, notes)
-        if plan is not None and game.plan != plan:
-            await self._save(game.model_copy(update={"plan": plan}))
-            await self._append(
-                game,
-                "note",
-                plan,
-                await self._private(game),
-                author=gm.id,
-                detail=EventDetail(mechanics={"document": "plan"}),
-            )
+        body = _text(instruction, 2000)
+        return await self._append(
+            game,
+            "note",
+            body,
+            await self._private(game),
+            author=gm.id,
+            detail=EventDetail(mechanics={"director_request": body}),
+            key=client_key,
+        )
+
+    async def set_gm_persona(self, game_id: GameId, persona: str) -> Game:
+        game = await self.game_service.game(game_id)
+        persona = persona.strip()
+        if len(persona) > 4000:
+            raise ValidationError("Keep the GM persona within 4000 characters.")
+        if persona == game.gm_persona:
+            return game
+        return await self._save(game.model_copy(update={"gm_persona": persona}))
 
     async def assign(self, game_id: GameId, seat_id: SeatId, occupant: Occupant) -> Seat:
         game = await self._active(game_id)
@@ -852,44 +957,74 @@ class TableService(BaseService):
         if seat.model_id != model_id:
             await self._change_controller(await self._active(game_id), seat.model_copy(update={"model_id": model_id}))
 
-    async def set_state(self, game_id: GameId, seat_id: SeatId | None, key: str, value: JsonValue) -> GameEvent:
+    async def set_state(self, game_id: GameId, doc: str | None, key: str, value: JsonValue) -> GameEvent:
+        """Write one runtime value: a document attribute when `doc` names a document, otherwise shared state.
+
+        The value is validated against the rule's property schema; null clears the runtime override. A seat's
+        document stays private to that seat and the GM, other documents to the GM, and shared state is public.
+        """
         game = await self._active(game_id)
         key = _text(key, 120)
-        seat = await self.game_service.seat(game_id, seat_id) if seat_id else None
-        previous = await self.game_state.get(game_id, seat_id, key)
-        await self.game_state.put(
-            StateItem(game_id=game.id, seat_id=seat_id, key=key, value=value, updated_at=self.clock.now())
-        )
-        vis = await self._private(game, seat_id) if seat_id else await self.scene_visibility(game)
+        entity = await self._state_doc(game, doc)
+        seats = await self.seats.for_game(game.id)
+        holder = next((s for s in seats if entity is not None and s.entity_id == entity.id), None)
+        doc_key = entity.id if entity is not None else ""
+        if entity is not None:
+            snapshot = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
+            key = checked_attribute(snapshot, entity, key, value)
+        frozen = entity.attributes.get(key) if entity is not None else None
+        row = await self.game_state.get(game_id, doc_key, key)
+        previous = row.value if row is not None else frozen
+        if value is None:
+            await self.game_state.delete(game_id, doc_key, key)
+            value = frozen
+        else:
+            await self.game_state.put(
+                StateItem(game_id=game.id, doc_key=doc_key, key=key, value=value, updated_at=self.clock.now())
+            )
+        if holder is not None:
+            vis = await self._private(game, holder.id)
+        elif entity is not None:
+            vis = await self._private(game)
+        else:
+            vis = await self.scene_visibility(game)
+        rendered = f"{key} = {json.dumps(value, ensure_ascii=False)}"
         return await self._append(
             game,
             "state",
-            f"{key} = {json.dumps(value, ensure_ascii=False)}",
+            f"{entity.name}: {rendered}" if entity is not None else rendered,
             vis,
             detail=EventDetail(
                 state=StateChange(
                     key=key,
                     value=value,
-                    previous=previous.value if previous else None,
-                    seat_id=seat_id,
-                    seat_name=seat.name if seat else "",
-                )
+                    previous=previous,
+                    seat_id=holder.id if holder else None,
+                    seat_name=holder.name if holder else "",
+                    doc_key=doc_key,
+                    doc_name=entity.name if entity is not None else "",
+                ),
+                doc=entity.id if entity is not None else None,
             ),
         )
+
+    async def _state_doc(self, game: Game, doc: str | None) -> Entity | None:
+        if doc is None or not doc.strip():
+            return None
+        _reject_asset_ref(doc, "doc")
+        entity, _ = await self.resolve_frozen_doc(game, doc)
+        return entity
 
     async def prepare_calculation(self, game_id: GameId, code: str, reason: str) -> tuple[CalcResult, int]:
         game = await self._active(game_id)
         events = await self.game_events.visible(game_id, None)
-        states = await self.game_state.for_game(game_id)
-        seats = await self.seats.for_game(game_id)
-        personal = {s.name: {i.key: i.value for i in states if i.seat_id == s.id} for s in seats if s.role != "gm"}
-        state = {"seats": personal, "game": {i.key: i.value for i in states if i.seat_id is None}}
-        docs = {e.name: e.attributes for e in (await self.game_service.version(game)).content.entities}
+        rows = await self.game_state.for_game(game_id)
+        content = (await self.game_service.version(game)).content
         calc = await asyncio.to_thread(
             run_calculation,
             code,
-            docs=docs,
-            state=state,
+            docs=calculation_docs(content, rows),
+            state=shared_state(state_overlay(rows)),
             rolls=[e.detail.roll.value for e in events if e.detail.roll],
             reason=reason,
         )
@@ -911,23 +1046,16 @@ class TableService(BaseService):
             return hit
         if await self.game_events.last_seq(game.id) != expected_seq:
             raise ValidationError("State changed during calculation. Read the latest values and calculate again.")
-        seats = await self.seats.for_game(game_id)
-        by_name = {s.name: s.id for s in seats if s.role != "gm"}
         result = calc.result
-        edits: JsonValue = result.get("apply", []) if isinstance(result, dict) else []
-        if not isinstance(edits, list):
-            raise ValidationError("apply must be a list of state edits.")
-        changes: list[tuple[SeatId | None, str, JsonValue]] = []
-        for edit in edits:
-            if not isinstance(edit, dict) or not isinstance(edit.get("key"), str) or "value" not in edit:
-                raise ValidationError("Each edit requires key and value, with optional seat.")
-            name = edit.get("seat")
-            if name is not None and (not isinstance(name, str) or name not in by_name):
-                raise ValidationError(f"Unknown seat {name!r}.")
-            changes.append((by_name[name] if isinstance(name, str) else None, _text(edit["key"], 120), edit["value"]))
-        for sid, key, value in changes:
-            await self.set_state(game_id, sid, key, value)
-        gm = gm_seat(seats)
+        changes = _state_edits(result)
+        # Validate every edit before writing any of them.
+        snapshot = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
+        for ref, key, value in changes:
+            if (entity := await self._state_doc(game, ref)) is not None:
+                checked_attribute(snapshot, entity, key, value)
+        for ref, key, value in changes:
+            await self.set_state(game_id, ref, key, value)
+        gm = gm_seat(await self.seats.for_game(game_id))
         event = await self._append(
             game,
             "calculation",
@@ -940,7 +1068,7 @@ class TableService(BaseService):
             key=client_key,
         )
         public = result.get("result") if isinstance(result, dict) else result
-        if not secret and not any(i[0] for i in changes) and isinstance(public, (int, float, bool)):
+        if not secret and not any(ref for ref, _, _ in changes) and isinstance(public, (int, float, bool)):
             await self._append(
                 game,
                 "calculation",

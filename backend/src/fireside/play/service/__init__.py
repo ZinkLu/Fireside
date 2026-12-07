@@ -1,9 +1,19 @@
-"""Game, table, turn, replay and rule tool services. Importing this package registers them with the container."""
+"""Game, table, turn, Director, channel, replay and rule tool services. Importing this package registers them."""
 
+from fireside.play.service.channel import ChannelService
+from fireside.play.service.director import DirectorService
 from fireside.play.service.games import GameService
 from fireside.play.service.replays import ReplayService
 from fireside.play.service.rule_tools import RuleToolService
 from fireside.play.service.table import TableService
 from fireside.play.service.turns import TurnService
 
-__all__ = ["GameService", "ReplayService", "RuleToolService", "TableService", "TurnService"]
+__all__ = [
+    "ChannelService",
+    "DirectorService",
+    "GameService",
+    "ReplayService",
+    "RuleToolService",
+    "TableService",
+    "TurnService",
+]

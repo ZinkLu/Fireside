@@ -26,7 +26,6 @@ if TYPE_CHECKING:
         GameReadingCursorRepository,
         GameRepository,
         GameStateRepository,
-        KnowledgeRepository,
         SeatAgentSessionRepository,
         SeatRepository,
     )
@@ -109,12 +108,6 @@ class Repositories:
         from fireside.store.repos.games import GameReadingCursorRepository
 
         return GameReadingCursorRepository()
-
-    @cached_property
-    def game_knowledge(self) -> KnowledgeRepository:
-        from fireside.store.repos.games import KnowledgeRepository
-
-        return KnowledgeRepository()
 
     @cached_property
     def game_state(self) -> GameStateRepository:

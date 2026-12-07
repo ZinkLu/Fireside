@@ -42,7 +42,6 @@ class FrameMapper:
             ev.GameEventAppended: self._game_event,
             ev.GameUpdated: self._game_updated,
             ev.SeatChanged: self._seat_changed,
-            ev.KnowledgeChanged: self._knowledge_changed,
             ev.UsageRecorded: self._usage_recorded,
             ev.MediaAssetCreated: self._media_asset_changed,
             ev.MediaAssetUpdated: self._media_asset_changed,
@@ -69,12 +68,6 @@ class FrameMapper:
         seats = await self.repos.seats.for_game(e.game_id)
         self.broadcaster.reseat(t, {s.occupant.principal_id: s.id for s in seats if s.occupant.principal_id})
         return [FrameSpec(t, e.name, envelope(t, {}), SIGNAL)]
-
-    async def _knowledge_changed(self, e: ev.KnowledgeChanged) -> list[FrameSpec]:
-        t = game_topic(e.game_id)
-        gm = next((seat.id for seat in await self.repos.seats.for_game(e.game_id) if seat.role == "gm"), None)
-        seats = frozenset(seat for seat in (e.seat_id, gm) if seat is not None)
-        return [FrameSpec(t, e.name, envelope(t, {"seat_id": e.seat_id}), Visibility("seats", seats=seats))]
 
     async def _usage_recorded(self, e: ev.UsageRecorded) -> list[FrameSpec]:
         if e.game_id is None:

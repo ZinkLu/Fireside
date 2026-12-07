@@ -24,6 +24,7 @@ DEFAULTS: Final[Mapping[Purpose, tuple[int, int]]] = {
     Purpose.gm_turn: (8000, 500),
     Purpose.seat_turn: (4000, 300),
     Purpose.summary_draft: (2000, 150),
+    Purpose.channel_judge: (800, 60),
 }
 FALLBACK_DEFAULT = (3000, 300)
 

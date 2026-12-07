@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { API, openPanel, sampleVersion, watchErrors } from "./helpers";
+import { API, collectRollStage, openPanel, sampleVersion, watchErrors } from "./helpers";
 
 interface GameDetailOut {
   id: string;
@@ -146,6 +146,9 @@ test("Spring Pavilion renders bundled portraits, location scenes, GM book art, f
     const zhaoLine = page.locator(".fs-line--speech").filter({ hasText: "今晚这店我们包了。" });
     await expect(zhaoLine.locator(".fs-speaker-cue__face .fs-avatar__char")).toHaveText("赵");
     await expect(zhaoLine.locator(".fs-speaker-cue__face > img")).toHaveCount(0);
+
+    // The GM opens with an unread roll: collapse its dice stage into the feed card first.
+    await collectRollStage(page);
 
     // RollCard shows 马长顺's face avatar and standing portrait shows 马长顺.
     const rollAvatar = page.locator(".fs-roll--card").filter({ hasText: "察觉" }).locator(".fs-roll__avatar > img");

@@ -6,11 +6,11 @@ import type { RollVerdictOutcome } from "./rollCheckModel";
 import { preventOrphanMiddleDot } from "./scriptText";
 import { ThinkingCue } from "./StoryStreamLive";
 
-export type ScenePaceKind = "free" | "turns" | "paused" | "ended";
+/** One turn-based floor: the table is active, paused by the GM, or ended. */
+export type ScenePaceKind = "active" | "paused" | "ended";
 
 const PACE_ICONS: Readonly<Record<ScenePaceKind, IconName>> = {
-  free: "chats",
-  turns: "turns",
+  active: "turns",
   paused: "pause",
   ended: "flag",
 };
@@ -40,7 +40,7 @@ export interface ScenePaceBadgeProps {
 
 /** Quiet icon-only pace indicator shown beside the present-cast heading (highlighted when paused). */
 export function ScenePaceBadge({ label, pace, live = false }: ScenePaceBadgeProps) {
-  const resolved: ScenePaceKind = pace ?? (live ? "free" : "paused");
+  const resolved: ScenePaceKind = pace ?? (live ? "active" : "paused");
 
   const classes = [
     "fs-scene__pace",

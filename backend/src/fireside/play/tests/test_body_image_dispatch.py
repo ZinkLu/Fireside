@@ -17,7 +17,8 @@ from fireside.models.play import EventVisibility
 from fireside.models.rule import RuleDocument, RuleSnapshot, rule_fingerprint
 from fireside.models.world import CharacterMeta, Entity, TreeNode, WorldEdition, WorldSnapshot
 from fireside.module.service.modules import ModuleService
-from fireside.play.service.agent_tools import TurnTools, document_index
+from fireside.play.prompts import GM_BASE
+from fireside.play.service.agent_tools import TurnTools
 from fireside.world.service.entities import EntityService
 from fireside.world.service.worlds import WorldService
 
@@ -201,12 +202,13 @@ async def test_play_model_projection_strips_images_across_all_nine_entry_points(
     seats = fx["seats"]
     async with env.read():
         content = (await games.version(game)).content
-    idx = document_index(content)
 
-    gm_tools = TurnTools(game, seats["GM"], idx, table, rules, turns.transaction, 0, EventVisibility(kind="scene"), 0)
+    gm_tools = TurnTools(
+        game, seats["GM"], content, table, rules, turns.transaction, 0, EventVisibility(kind="scene"), 0
+    )
     deps = _deps()
 
-    # 1. read_doc
+    # 1. read_doc on a module document
     read_doc = json.loads(await gm_tools.read_doc(deps, "Tavern"))
     assert "[image: Snow night]" in read_doc["body"]
     assert "[image: After brawl]" in read_doc["body"]
@@ -217,61 +219,50 @@ async def test_play_model_projection_strips_images_across_all_nine_entry_points(
     read_plain = json.loads(await gm_tools.read_doc(deps, "Quinn"))
     assert "images" not in read_plain
 
-    # 2. read_world
-    read_world = json.loads(
-        await gm_tools.read_world(deps, fx["wsnap"].binding.snapshot_id, fx["docs"]["atlas_doc"].id)
-    )
+    # 2. read_doc on a bound world document
+    world_name = fx["wsnap"].binding.name
+    read_world = json.loads(await gm_tools.read_doc(deps, f"world:{world_name}/Lighthouse"))
     assert "[image: Fog Lantern]" in read_world["body"]
     assert "med_" not in read_world["body"]
 
-    # 3. inspect_seat
-    inspected = json.loads(await gm_tools.inspect_seat(deps, "Mara"))
-    assert "[image: Silver Badge]" in inspected["document"]
-    assert "[image: Sketch]" in inspected["note"]
-    assert "med_" not in inspected["document"] and "med_" not in inspected["note"]
+    # 3. read_doc on a seated character replaces the retired seat inspection
+    inspected = json.loads(await gm_tools.read_doc(deps, "Mara"))
+    assert "[image: Silver Badge]" in inspected["body"] and "med_" not in inspected["body"]
+    assert inspected["seat"] == {"on_scene": True, "controller": "ai"}
 
-    # 4. read_rule
-    rule_text = await gm_tools.read_rule(deps, "Combat/Flanking")
-    assert "[image: Flanking Diagram]" in rule_text
-    assert "med_" not in rule_text
+    # 4. read_doc on a bound rule document
+    rule_doc = json.loads(await gm_tools.read_doc(deps, "rule:Combat/Flanking"))
+    assert "[image: Flanking Diagram]" in rule_doc["body"]
+    assert "med_" not in rule_doc["body"]
 
-    # 5 & 6. premise + core_rules in GM static instructions
-    gm_instructions = await turns._instructions(
-        gm_tools,
-        list(seats.values()),
-        content,
-        session=object(),
-        ctx=CallContext(),  # type: ignore[arg-type]
-    )
+    # 5 & 6. premise + core_rules in the frozen GM instructions
+    gm_instructions = await turns.gm_instructions(game, content, list(seats.values()), GM_BASE)
     assert "[image: Premise Storm]" in gm_instructions
     assert "[image: Dice Chart]" in gm_instructions
     assert "med_premise01" not in gm_instructions
     assert "med_rule01" not in gm_instructions
     assert "secret.example" not in gm_instructions
 
-    # 7. AI seat document in player static instructions
-    mara_tools = TurnTools(
-        game, seats["Mara"], {}, table, rules, turns.transaction, 0, EventVisibility(kind="scene"), 0
-    )
-    mara_instructions = await turns._instructions(
-        mara_tools, list(seats.values()), content, session=None, ctx=CallContext()
-    )
+    # 7. AI seat document in the frozen seat instructions
+    mara_instructions = turns._seat_instructions(seats["Mara"])
     assert "[image: Silver Badge]" in mara_instructions
     assert "med_marabody01" not in mara_instructions
 
-    # 8. search_module matches alt text, never raw asset_id or URL
-    assert await gm_tools.search_module(deps, "Snow night") == ["Tavern"]
-    assert await gm_tools.search_module(deps, "med_snow01") == []
-    assert await gm_tools.search_module(deps, "cdn.example") == []
+    # 8. search_docs over the module matches alt text, never raw asset_id or URL
+    async def refs(query: str, scope: str) -> list[str]:
+        return [row["ref"] for row in json.loads(await gm_tools.search_docs(deps, query, scope))["results"]]
 
-    # 9. search_world matches alt text, never raw asset_id
-    world_hit = json.loads(await gm_tools.search_world(deps, "Fog Lantern"))
-    assert [row["name"] for row in world_hit] == ["Lighthouse"]
-    assert json.loads(await gm_tools.search_world(deps, "med_world01")) == []
+    assert await refs("Snow night", "module") == ["Tavern"]
+    assert await refs("med_snow01", "module") == []
+    assert await refs("cdn.example", "module") == []
 
-    # Bonus: search_rules also never leaks/matches raw asset_id
-    assert "Combat/Flanking" in await gm_tools.search_rules(deps, "Flanking Diagram")
-    assert await gm_tools.search_rules(deps, "med_rule01") == "No matching rule documents."
+    # 9. search_docs over bound worlds matches alt text, never raw asset_id
+    assert await refs("Fog Lantern", "world") == [f"world:{world_name}/Lighthouse"]
+    assert await refs("med_world01", "world") == []
+
+    # Bonus: the bound rules never leak or match a raw asset_id either
+    assert "rule:Combat/Flanking" in await refs("Flanking Diagram", "rule")
+    assert await refs("med_rule01", "rule") == []
 
 
 async def test_viewer_scoped_body_images_and_gm_dispatch_with_audience_isolation(bench):
@@ -300,7 +291,7 @@ async def test_viewer_scoped_body_images_and_gm_dispatch_with_audience_isolation
     assert gm_seat_imgs["Quinn"] == set()
 
     gm_tools = TurnTools(
-        game, seats["GM"], document_index(content), table, rules, turns.transaction, 0, EventVisibility(kind="scene"), 0
+        game, seats["GM"], content, table, rules, turns.transaction, 0, EventVisibility(kind="scene"), 0
     )
     deps = _deps()
 
@@ -308,11 +299,11 @@ async def test_viewer_scoped_body_images_and_gm_dispatch_with_audience_isolation
     with pytest.raises(ValidationError, match="not by asset ID"):
         await gm_tools.update_scene(deps, place="Tavern", image=assets["tavern_snow"])
     with pytest.raises(ValidationError, match="not by asset ID"):
-        await gm_tools.show_image(deps, doc=assets["tavern_snow"])
+        await gm_tools.give_clue(deps, doc=assets["tavern_snow"])
 
     # Put only Mara on scene (Quinn is away) and dispatch Tavern body image "Snow night" as scene background.
     picked = await gm_tools.update_scene(
-        deps, title="Winter Tavern", place="Tavern", image="Snow night", members=["Mara"]
+        deps, title="Winter Tavern", place="Tavern", image="Snow night", remove_members=["Quinn"]
     )
     assert "Snow night" in picked and "med_" not in picked
     async with env.read():
@@ -344,10 +335,10 @@ async def test_viewer_scoped_body_images_and_gm_dispatch_with_audience_isolation
     assert mara_reverted.scene_place == fx["docs"]["tavern"].id
     assert mara_reverted.scene_image is None
 
-    # Show an image from a pinned world snapshot document in the shared story feed (only Mara is on scene).
-    await gm_tools.show_image(deps, doc="Lighthouse", image="Fog Lantern", caption="A pale beam pierces the mist.")
-    # Show an image from a bound rule document by 1-based index.
-    await gm_tools.show_image(deps, doc="Combat/Flanking", image="1", caption="Positions around the stairwell.")
+    # A public clue shows an image from a pinned world snapshot document in the story (only Mara is on scene).
+    await gm_tools.give_clue(deps, doc="Lighthouse", image="Fog Lantern", text="A pale beam pierces the mist.")
+    # A public clue shows an image from a bound rule document by 1-based index.
+    await gm_tools.give_clue(deps, doc="Combat/Flanking", image="1", text="Positions around the stairwell.")
     async with env.read():
         mara_story = await games.view(game.id, seats["Mara"])
         quinn_story = await games.view(game.id, seats["Quinn"])

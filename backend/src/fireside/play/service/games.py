@@ -22,12 +22,12 @@ from fireside.models.ids import (
     PrincipalId,
     SeatId,
     new_game_id,
-    new_knowledge_id,
     new_seat_id,
 )
 from fireside.models.media import ImageView
-from fireside.models.module import ModuleVersion
+from fireside.models.module import ModuleContent, ModuleVersion
 from fireside.models.play import (
+    DocumentState,
     EventKind,
     EventPage,
     Game,
@@ -37,8 +37,6 @@ from fireside.models.play import (
     GameSummary,
     GameView,
     GmDesk,
-    KnowledgeBook,
-    KnowledgeEntry,
     ReadingProgress,
     Scene,
     Seat,
@@ -49,13 +47,13 @@ from fireside.models.play import (
     Step,
     WhisperThread,
 )
+from fireside.models.world import Entity
 from fireside.play.recap import build_game_recap, render_transcript_markdown
 from fireside.store.repos.games import (
     GameEventRepository,
     GameReadingCursorRepository,
     GameRepository,
     GameStateRepository,
-    KnowledgeRepository,
     SeatAgentSessionRepository,
     SeatRepository,
 )
@@ -76,13 +74,21 @@ STORY_EVENT_KINDS: tuple[EventKind, ...] = (
     "scene",
     "system",
     "calculation",
+    "reveal",
 )
+#: Seat contributions that hand the floor back to the GM.
+CONTRIBUTION_KINDS: tuple[EventKind, ...] = ("speech", "action")
+
+
+def is_story_event(event: GameEvent) -> bool:
+    """Story feed events: the main stage, including clues revealed publicly to the scene."""
+    return event.kind in STORY_EVENT_KINDS and (event.kind != "reveal" or event.visibility.kind == "scene")
 
 
 def _progress(last_read_seq: int, visible: Sequence[GameEvent]) -> ReadingProgress:
     return ReadingProgress(
         last_read_seq=last_read_seq,
-        unread_count=sum(event.kind in STORY_EVENT_KINDS and event.seq > last_read_seq for event in visible),
+        unread_count=sum(is_story_event(event) and event.seq > last_read_seq for event in visible),
     )
 
 
@@ -96,7 +102,6 @@ class GameService(BaseService):
     seats: SeatRepository
     game_events: GameEventRepository
     game_reading_cursors: GameReadingCursorRepository
-    game_knowledge: KnowledgeRepository
     game_state: GameStateRepository
     module_service: ModuleService
     media_assets: MediaAssetRepository
@@ -111,6 +116,7 @@ class GameService(BaseService):
         *,
         title: str = "",
         plans: Sequence[SeatPlan] = (),
+        gm_persona: str = "",
         client_key: str | None = None,
     ) -> Game:
         if client_key and (existing := await self.games.by_client_key(client_key)):
@@ -128,6 +134,7 @@ class GameService(BaseService):
             title=title.strip() or content.title,
             rules=content.rules,
             rule_snapshot_id=rule.id if rule else None,
+            gm_persona=gm_persona.strip()[:4000],
             client_key=client_key,
             created_at=now,
             updated_at=now,
@@ -170,24 +177,6 @@ class GameService(BaseService):
                 updated_at=now,
             )
             await self.seats.add(seat)
-            if entity.body_markdown:
-                await self.game_knowledge.add(
-                    KnowledgeEntry(
-                        id=new_knowledge_id(),
-                        game_id=game.id,
-                        seat_id=seat.id,
-                        title=entity.name,
-                        source="self",
-                        text=entity.body_markdown,
-                        entity_id=entity.id,
-                        created_at=now,
-                        updated_at=now,
-                    )
-                )
-            for key, value in entity.attributes.items():
-                await self.game_state.put(
-                    StateItem(game_id=game.id, seat_id=seat.id, key=key, value=value, updated_at=now)
-                )
         return game
 
     async def game(self, game_id: GameId) -> Game:
@@ -316,7 +305,8 @@ class GameService(BaseService):
         scene = game.scene if present else Scene()
         viewer = seat.id if seat else None
         visible = await self.game_events.visible(game.id, viewer)
-        state = await self.game_state.for_game(game.id)
+        rows = await self.game_state.for_game(game.id)
+        content = (await self.version(game)).content
         known = [s for s in seats if privileged or s.role == "gm" or s.id == viewer or (present and s.on_scene)]
         known_ids = {s.id for s in known}
         detail_seats = [s for s in seats if s.role != "gm"] if privileged else ([seat] if seat is not None else [])
@@ -337,11 +327,13 @@ class GameService(BaseService):
                         )
                     )
             desk = GmDesk(
-                seats=tuple(_detail(s, state, seat_images.get(s.id)) for s in seats if s.role != "gm"),
-                game_state=tuple(i for i in state if i.seat_id is None),
+                seats=tuple(_detail(game, s, content, rows, seat_images.get(s.id)) for s in seats if s.role != "gm"),
+                game_state=tuple(i for i in rows if not i.doc_key),
+                documents=_document_states(game, content, seats, rows),
                 threads=tuple(threads),
                 notes=gm.note,
-                plan=game.plan,
+                director_brief=game.director_brief,
+                gm_persona=game.gm_persona,
             )
         waiting = game.pending_roll
         rule = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
@@ -364,7 +356,7 @@ class GameService(BaseService):
             pending_speakers=tuple(i for i in game.pending_speakers if i in known_ids),
             seats=tuple(_public(s) for s in known),
             my_seat_id=viewer,
-            me=_detail(seat, state, seat_images.get(seat.id)) if seat else None,
+            me=_detail(game, seat, content, rows, seat_images.get(seat.id)) if seat else None,
             gm=desk,
             last_seq=visible[-1].seq if visible else 0,
             last_read_seq=progress.last_read_seq,
@@ -386,14 +378,17 @@ class GameService(BaseService):
         principal_id: PrincipalId | None = None,
     ) -> EventPage:
         kinds: tuple[EventKind, ...] = (
-            ("ooc",)
-            if channel == "ooc"
-            else ("whisper", "reveal")
-            if channel == "private"
-            else ("narration", "speech", "action", "roll", "state", "scene", "system", "calculation")
+            ("ooc",) if channel == "ooc" else ("whisper", "reveal") if channel == "private" else STORY_EVENT_KINDS
         )
         rows = await self.game_events.visible(
-            game_id, seat.id if seat else None, after_seq=after_seq, before_seq=before_seq, limit=limit + 1, kinds=kinds
+            game_id,
+            seat.id if seat else None,
+            after_seq=after_seq,
+            before_seq=before_seq,
+            kinds=kinds,
+            # Public reveals belong to the story; private ones to the recipients' private channel.
+            where=is_story_event if channel == "story" else _private_channel if channel == "private" else None,
+            limit=limit + 1,
         )
         progress = (
             await self.reading_progress(game_id, principal_id, seat)
@@ -411,8 +406,13 @@ class GameService(BaseService):
         """Return durable progress and only the unread story events visible to this viewer."""
         await self.game(game_id)
         cursor = await self.game_reading_cursors.get(game_id, principal_id)
-        visible = await self.game_events.visible(game_id, seat.id if seat else None, kinds=STORY_EVENT_KINDS)
+        visible = await self._story(game_id, seat)
         return _progress(cursor.last_read_seq if cursor else 0, visible)
+
+    async def _story(self, game_id: GameId, seat: Seat | None) -> Sequence[GameEvent]:
+        return await self.game_events.visible(
+            game_id, seat.id if seat else None, kinds=STORY_EVENT_KINDS, where=is_story_event
+        )
 
     async def commit_reading(
         self, game_id: GameId, principal_id: PrincipalId, seat: Seat | None, last_read_seq: int
@@ -421,7 +421,7 @@ class GameService(BaseService):
         await self.game(game_id)
         current = await self.game_reading_cursors.get(game_id, principal_id)
         current_seq = current.last_read_seq if current else 0
-        visible = await self.game_events.visible(game_id, seat.id if seat else None, kinds=STORY_EVENT_KINDS)
+        visible = await self._story(game_id, seat)
         if last_read_seq > current_seq:
             if last_read_seq not in {event.seq for event in visible}:
                 raise ValidationError("Reading progress must name a story event visible to this viewer.")
@@ -434,7 +434,7 @@ class GameService(BaseService):
         """Catch the author up through the latest visible story event after they post."""
         current = await self.game_reading_cursors.get(game_id, principal_id)
         current_seq = current.last_read_seq if current else 0
-        visible = await self.game_events.visible(game_id, seat.id if seat else None, kinds=STORY_EVENT_KINDS)
+        visible = await self._story(game_id, seat)
         latest = visible[-1].seq if visible else 0
         if latest > current_seq:
             current_seq = (
@@ -444,39 +444,31 @@ class GameService(BaseService):
 
     async def _recap_inputs(
         self, game_id: GameId, seat: Seat | None
-    ) -> tuple[Game, tuple[Seat, ...], Sequence[GameEvent], tuple[KnowledgeEntry, ...], bool]:
+    ) -> tuple[Game, tuple[Seat, ...], Sequence[GameEvent], bool]:
         game = await self.game(game_id)
         seats = tuple(await self.seats.for_game(game_id))
         privileged = seat is None or seat.role == "gm"
-        viewer = seat.id if seat else None
-        visible = await self.game_events.visible(game.id, viewer)
-        knowledge_rows: list[KnowledgeEntry] = []
-        if privileged:
-            for member in seats:
-                knowledge_rows.extend(await self.game_knowledge.for_seat(member.id))
-        elif seat is not None:
-            knowledge_rows.extend(await self.game_knowledge.for_seat(seat.id))
-        revealed = tuple(entry for entry in knowledge_rows if entry.source == "revealed")
-        return game, seats, visible, revealed, privileged
+        visible = await self.game_events.visible(game.id, seat.id if seat else None)
+        return game, seats, visible, privileged
 
     async def recap(self, game_id: GameId, seat: Seat | None) -> GameRecap:
         """Aggregate complete viewer-scoped game stats across all visible events."""
-        game, seats, visible, revealed, privileged = await self._recap_inputs(game_id, seat)
-        return build_game_recap(game, seats, visible, revealed, privileged=privileged)
+        game, seats, visible, privileged = await self._recap_inputs(game_id, seat)
+        return build_game_recap(game, seats, visible, privileged=privileged)
 
     async def transcript(self, game_id: GameId, seat: Seat | None) -> tuple[str, str]:
         """Generate the complete viewer-scoped Markdown transcript and return (title, markdown)."""
-        game, seats, visible, revealed, privileged = await self._recap_inputs(game_id, seat)
-        recap = build_game_recap(game, seats, visible, revealed, privileged=privileged)
+        game, seats, visible, privileged = await self._recap_inputs(game_id, seat)
+        recap = build_game_recap(game, seats, visible, privileged=privileged)
         return game.title, render_transcript_markdown(game, seats, visible, recap)
 
-    async def book(self, game_id: GameId, seat_id: SeatId) -> KnowledgeBook:
-        await self.seat(game_id, seat_id)
-        entries = tuple(await self.game_knowledge.for_seat(seat_id))
-        refs = {MediaAssetId(aid) for entry in entries for aid in extract_body_asset_ids(entry.text)}
-        return KnowledgeBook(seat_id=seat_id, entries=entries, images=await self._asset_views(refs))
-
     async def next_step(self, game_id: GameId, *, force: bool = False) -> Step:
+        """The next deterministic main-stage step.
+
+        Nothing is due while the game is over or paused, or while a human holds the roll or the floor. An AI roll
+        resolves first and returns the floor to the GM. When a seat has just spoken and others still wait, the
+        channel judge decides whether the GM must intervene before the queue continues.
+        """
         game = await self.game(game_id)
         if game.status != "active" or game.pace == "paused":
             return Step()
@@ -486,26 +478,77 @@ class GameService(BaseService):
         if game.pending_roll:
             roller = by_id[game.pending_roll.seat_id]
             return Step(kind="roll", seat_id=roller.id) if roller.is_ai else Step()
+        head = by_id.get(game.pending_speakers[0]) if game.pending_speakers else None
+        if head is not None and not head.is_ai:
+            return Step()
         session = await self.seat_agent_sessions.get(gm.id) if gm.is_ai else None
         fresh = (
             await self.game_events.visible(game_id, gm.id, after_seq=session.last_synced_seq if session else 0)
             if gm.is_ai
             else ()
         )
+        if head is not None and gm.is_ai and unjudged_turn(game, gm, fresh):
+            return Step(kind="judge", seat_id=gm.id)
         if any(e.kind == "roll" and e.author_seat_id != gm.id for e in fresh):
             return Step(kind="gm", seat_id=gm.id)
-        if game.pending_speakers:
-            speaker = by_id[game.pending_speakers[0]]
-            return Step(kind="seat", seat_id=speaker.id) if speaker.is_ai else Step()
+        if head is not None:
+            return Step(kind="seat", seat_id=head.id)
         if not gm.is_ai:
             return Step()
         if (
             force
             or session is None
-            or any(e.author_seat_id != gm.id and e.kind in ("speech", "action", "roll", "whisper") for e in fresh)
+            or any(e.author_seat_id != gm.id and e.kind in (*CONTRIBUTION_KINDS, "roll") for e in fresh)
         ):
             return Step(kind="gm", seat_id=gm.id)
         return Step()
+
+
+def unjudged_turn(game: Game, gm: Seat, fresh: Sequence[GameEvent]) -> tuple[GameEvent, ...]:
+    """The latest seat turn the GM has not seen and the channel judge has not evaluated, if any."""
+    turn: list[GameEvent] = []
+    for event in reversed(fresh):
+        if event.seq <= game.channel.judged_seq:
+            break
+        contribution = (
+            event.kind in CONTRIBUTION_KINDS
+            and event.author_seat_id not in (None, gm.id)
+            and event.visibility.kind == "scene"
+        )
+        if contribution and (not turn or event.author_seat_id == turn[0].author_seat_id):
+            turn.insert(0, event)
+        elif turn or contribution:
+            break
+    return tuple(turn)
+
+
+def _private_channel(event: GameEvent) -> bool:
+    return event.kind == "whisper" or (event.kind == "reveal" and event.visibility.kind != "scene")
+
+
+def _live_rows(game: Game, doc: Entity, rows: Sequence[StateItem]) -> tuple[StateItem, ...]:
+    """A document's live attributes as state items: frozen values overlaid by runtime values."""
+    runtime = {i.key: i for i in rows if i.doc_key == doc.id}
+    frozen = [
+        runtime.pop(key, None)
+        or StateItem(game_id=game.id, doc_key=doc.id, key=key, value=value, updated_at=game.created_at)
+        for key, value in doc.attributes.items()
+    ]
+    return (*frozen, *runtime.values())
+
+
+def _document_states(
+    game: Game, content: ModuleContent, seats: Sequence[Seat], rows: Sequence[StateItem]
+) -> tuple[DocumentState, ...]:
+    """Unseated documents that changed at this table, with their live attributes."""
+    seated = {s.entity_id or s.id for s in seats}
+    keys = dict.fromkeys(i.doc_key for i in rows if i.doc_key and i.doc_key not in seated)
+    states = []
+    for key in keys:
+        doc = content.entity(EntityId(key))
+        live = _live_rows(game, doc, rows) if doc else tuple(i for i in rows if i.doc_key == key)
+        states.append(DocumentState(doc_key=EntityId(key), name=doc.name if doc else key, state=live))
+    return tuple(states)
 
 
 def _public(s: Seat) -> SeatPublic:
@@ -522,7 +565,19 @@ def _public(s: Seat) -> SeatPublic:
     )
 
 
-def _detail(s: Seat, state: Sequence[StateItem], images: dict[MediaAssetId, ImageView] | None = None) -> SeatDetail:
+def _detail(
+    game: Game,
+    s: Seat,
+    content: ModuleContent,
+    rows: Sequence[StateItem],
+    images: dict[MediaAssetId, ImageView] | None = None,
+) -> SeatDetail:
+    doc = content.entity(s.entity_id) if s.entity_id else None
+    if doc is not None:
+        state = _live_rows(game, doc, rows)
+    else:
+        # A seat without a character document keeps the runtime values migrated under its seat ID.
+        state = tuple(i for i in rows if i.doc_key == (s.entity_id or s.id))
     return SeatDetail(
         seat_id=s.id,
         name=s.name,
@@ -531,6 +586,6 @@ def _detail(s: Seat, state: Sequence[StateItem], images: dict[MediaAssetId, Imag
         summary=s.summary,
         body_markdown=s.body_markdown,
         note=s.note,
-        state=tuple(i for i in state if i.seat_id == s.id),
+        state=state,
         images=images or {},
     )

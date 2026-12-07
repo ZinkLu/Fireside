@@ -31,14 +31,6 @@ class SeatChanged(DomainEvent):
     seat_id: SeatId
 
 
-class KnowledgeChanged(DomainEvent):
-    """The knowledge visible to a seat changed."""
-
-    name: ClassVar[str] = "knowledge.changed"
-    game_id: GameId
-    seat_id: SeatId
-
-
 class UsageRecorded(DomainEvent):
     name: ClassVar[str] = "usage.updated"
     cost_usd_micros: int

@@ -1,4 +1,4 @@
-import { resolveTableDock, type DockGameSnapshot, type DockSeatInfo } from "@fireside/domain";
+import { paceLabels, resolveTableDock, type DockGameSnapshot, type DockSeatInfo } from "@fireside/domain";
 import { DocumentEditor } from "@fireside/editor";
 import { MODULE_THEME_PRESETS, type ModuleThemeSpec } from "@fireside/theme";
 import {
@@ -46,6 +46,7 @@ import {
   StateChangeChip,
   StateChangeCluster,
   StoryFeedItem,
+  StoryMarkdown,
   StoryProseLine,
   TABLE_WING_LIMITS,
   TableDockCard,
@@ -57,7 +58,6 @@ import {
   TableTopBar,
   Tabs,
   Tag,
-  TextArea,
   ThinkingCue,
   UnreadDot,
   useFollowLatest,
@@ -78,7 +78,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import {
   MOCK_BOOK_ENTRIES,
   MOCK_DEMO_ROUNDS,
-  MOCK_GM_PLAN,
+  MOCK_DIRECTOR_BRIEF,
   MOCK_OOC,
   MOCK_SEATS,
   MOCK_STORY_ITEMS,
@@ -110,7 +110,7 @@ const ROLE_OPTIONS: { value: PreviewRole; label: string }[] = [
 ];
 
 const SCENARIO_OPTIONS: { value: PreviewScenario; label: string }[] = [
-  { value: "free", label: "自由发言" },
+  { value: "idle", label: "等下一步" },
   { value: "myTurn", label: "轮到你" },
   { value: "reading", label: "未读推进" },
   { value: "typing", label: "打字保护" },
@@ -136,10 +136,11 @@ function buildDemoRoundItems(roundIndex: number, stamp: string): MockStoryItem[]
   }));
 }
 
-const PACE_OPTIONS: { value: "free" | "turns" | "paused"; label: string }[] = [
-  { value: "free", label: "自由发言" },
-  { value: "turns", label: "轮流发言" },
-  { value: "paused", label: "已暂停" },
+type PreviewPace = "active" | "paused";
+
+const PACE_OPTIONS: { value: PreviewPace; label: string }[] = [
+  { value: "active", label: paceLabels.active },
+  { value: "paused", label: paceLabels.paused },
 ];
 
 const THEME_PRESET_OPTIONS = MODULE_THEME_PRESETS.map((preset) => ({
@@ -203,7 +204,7 @@ export function TablePreviewView({
   onSelectTheme: (themeId: string) => void;
 }) {
   const [role, setRole] = useState<PreviewRole>("player");
-  const [scenario, setScenario] = useState<PreviewScenario>("free");
+  const [scenario, setScenario] = useState<PreviewScenario>("idle");
   const [scenarioNonce, setScenarioNonce] = useState(0);
   const [leftTab, setLeftTab] = useState<LeftKey>("scene");
   const [rightTab, setRightTab] = useState<RightKey>("messages");
@@ -218,7 +219,7 @@ export function TablePreviewView({
   const feedRef = useRef<HTMLDivElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
 
-  const [pace, setPace] = useState<"free" | "turns" | "paused">("free");
+  const [pace, setPace] = useState<PreviewPace>("active");
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [composerFocused, setComposerFocused] = useState(false);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
@@ -265,9 +266,6 @@ export function TablePreviewView({
   const [gmNote, setGmNote] = useState("## 进度追踪\n\n- 雪停之前 **[2/4]**：玩家已察觉下毒与后院脚步\n- 若白小楼推开后窗，触发**枯井暗影**线");
   const [noteSaving, setNoteSaving] = useState(false);
 
-  const [gmPlan, setGmPlan] = useState(MOCK_GM_PLAN);
-  const [editingPlan, setEditingPlan] = useState(false);
-  const [planDraft, setPlanDraft] = useState("");
   const [bookQuery, setBookQuery] = useState("");
 
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -316,7 +314,7 @@ export function TablePreviewView({
     setRollResolved(false);
     setComposerFocused(false);
     setPreviewError(nextScenario === "error" ? "AI 响应超时，请稍后重试" : null);
-    setPace(nextScenario === "paused" ? "paused" : nextScenario === "waiting" ? "turns" : "free");
+    setPace(nextScenario === "paused" ? "paused" : "active");
 
     setSeatModes((prev) => ({
       ...prev,
@@ -421,10 +419,10 @@ export function TablePreviewView({
 
     if (scenario === "myTurn") return ["bai"];
 
-    if (scenario === "waiting" || pace === "turns") return ["liu"];
+    if (scenario === "waiting") return ["liu"];
 
     return [];
-  }, [pace, scenario]);
+  }, [scenario]);
 
   const castMembers = useMemo<CastMemberItem[]>(() => visibleSeats.map((seat) => {
     const mine = (role === "player" && seat.id === "bai") || (role === "gm" && seat.id === "gm");
@@ -689,7 +687,7 @@ export function TablePreviewView({
             actions={(
               <ScenePaceBadge
                 pace={scenario === "ended" ? "ended" : pace}
-                label={scenario === "ended" ? "已结束" : pace === "free" ? "自由发言" : pace === "turns" ? "轮流发言" : "已暂停"}
+                label={scenario === "ended" ? "已结束" : paceLabels[pace]}
                 live={scenario !== "ended" && pace !== "paused"}
               />
             )}
@@ -780,8 +778,8 @@ export function TablePreviewView({
 
       return (
         <div className="fs-col__pad fs-panel-stack">
-          <PanelSection title="本局计划">
-            <div className="fs-note-card"><p>{gmPlan}</p></div>
+          <PanelSection title="幕后简报">
+            <div className="fs-note-card"><StoryMarkdown text={MOCK_DIRECTOR_BRIEF} mode="block" /></div>
           </PanelSection>
 
           <PanelSection title="主持记录">
@@ -903,22 +901,10 @@ export function TablePreviewView({
           </PanelSection>
 
           <PanelSection
-            title="本局计划"
-            actions={!editingPlan ? (
-              <Button size="sm" variant="ghost" onClick={() => { setPlanDraft(gmPlan); setEditingPlan(true); }}>编辑计划</Button>
-            ) : undefined}
+            title="幕后简报"
+            actions={<Button size="sm" variant="ghost" onClick={() => { flashToast("预览：幕后开始准备了"); }}>请幕后准备</Button>}
           >
-            {editingPlan ? (
-              <>
-                <TextArea aria-label="计划正文" rows={5} value={planDraft} onChange={setPlanDraft} />
-                <ActionRow align="end">
-                  <Button size="sm" onClick={() => { setEditingPlan(false); }}>取消</Button>
-                  <Button size="sm" onClick={() => { setGmPlan(planDraft); setEditingPlan(false); flashToast("已保存本局计划"); }}>保存</Button>
-                </ActionRow>
-              </>
-            ) : (
-              <div className="fs-note-card"><p>{gmPlan}</p></div>
-            )}
+            <div className="fs-note-card"><StoryMarkdown text={MOCK_DIRECTOR_BRIEF} mode="block" /></div>
           </PanelSection>
         </div>
       );
@@ -1110,9 +1096,7 @@ export function TablePreviewView({
                 ? `底栏：安静状态提示（${dock.statusMessage}）`
                 : myTurn
                   ? "底栏：被点名发言（炉火底光 · 轮到你）"
-                  : dock.canPlayerSkip
-                    ? "底栏：自由发言（含独立「跳过」）"
-                    : role === "gm"
+                  : role === "gm"
                       ? "底栏：真人 GM 叙述框"
                       : layoutSummary;
 
@@ -1585,7 +1569,7 @@ export function TablePreviewView({
                       ]}
                       actions={(
                         <>
-                          <Button size="sm" variant="primary" onClick={() => { handleScenarioChange("free"); }}>再开一局</Button>
+                          <Button size="sm" variant="primary" onClick={() => { handleScenarioChange("idle"); }}>再开一局</Button>
                           <Button size="sm" onClick={() => { flashToast("预览：已导出回放记录"); }}>
                             <Icon name="download" size={14} />
                             <span>导出记录</span>

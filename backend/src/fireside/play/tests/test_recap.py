@@ -7,7 +7,6 @@ from datetime import UTC, datetime, timedelta
 from fireside.models.ids import (
     new_game_event_id,
     new_game_id,
-    new_knowledge_id,
     new_module_id,
     new_module_version_id,
     new_seat_id,
@@ -18,7 +17,6 @@ from fireside.models.play import (
     EventVisibility,
     Game,
     GameEvent,
-    KnowledgeEntry,
     RollOutcome,
     Seat,
     StateChange,
@@ -172,6 +170,16 @@ def test_build_game_recap_deduplicates_clues_prefers_speech_and_scopes_duration(
         _event(
             game,
             11,
+            "reveal",
+            "Bears an old family crest.",
+            pub,
+            base + timedelta(minutes=32),
+            author=gm.id,
+            detail=EventDetail(knowledge_title="Broken Blade"),
+        ),
+        _event(
+            game,
+            12,
             "whisper",
             "Watch the side gate.",
             priv_mara,
@@ -181,51 +189,18 @@ def test_build_game_recap_deduplicates_clues_prefers_speech_and_scopes_duration(
         ),
         _event(
             game,
-            12,
+            13,
             "state",
             "hp = 8",
             priv_mara,
             base + timedelta(minutes=40),
             detail=EventDetail(state=StateChange(key="hp", value=8, seat_id=mara.id, seat_name="Mara")),
         ),
-        _event(game, 13, "ooc", "Break for tea?", EventVisibility(kind="ooc"), base + timedelta(hours=2)),
-        _event(game, 14, "note", "Personal scratchpad.", priv_mara, base + timedelta(hours=3), author=mara.id),
+        _event(game, 14, "ooc", "Break for tea?", EventVisibility(kind="ooc"), base + timedelta(hours=2)),
+        _event(game, 15, "note", "Personal scratchpad.", priv_mara, base + timedelta(hours=3), author=mara.id),
     ]
 
-    knowledge = [
-        KnowledgeEntry(
-            id=new_knowledge_id(),
-            game_id=game.id,
-            seat_id=mara.id,
-            title="Mara",
-            source="self",
-            text="Character background must not appear in clues.",
-            created_at=base,
-            updated_at=base,
-        ),
-        KnowledgeEntry(
-            id=new_knowledge_id(),
-            game_id=game.id,
-            seat_id=mara.id,
-            title="Sill Snow",
-            source="revealed",
-            text="Swept clean by a sleeve.",
-            created_at=base + timedelta(minutes=30),
-            updated_at=base + timedelta(minutes=30),
-        ),
-        KnowledgeEntry(
-            id=new_knowledge_id(),
-            game_id=game.id,
-            seat_id=mara.id,
-            title="Broken Blade",
-            source="revealed",
-            text="Bears an old family crest.",
-            created_at=base + timedelta(minutes=32),
-            updated_at=base + timedelta(minutes=32),
-        ),
-    ]
-
-    player_recap = build_game_recap(game, seats, events, knowledge, privileged=False)
+    player_recap = build_game_recap(game, seats, events, privileged=False)
     # Non-privileged viewer stops at the last visible story/private event (10:40), not game.updated_at (11:25) or OOC/note.
     assert player_recap.duration_seconds == 40 * 60
     assert player_recap.scene_count == 2  # Narration before Courtyard + Courtyard transition
@@ -242,7 +217,7 @@ def test_build_game_recap_deduplicates_clues_prefers_speech_and_scopes_duration(
         ("Innkeeper", "Keep your blades sheathed.", None),
     ]
 
-    gm_recap = build_game_recap(game, seats, events, knowledge, privileged=True)
+    gm_recap = build_game_recap(game, seats, events, privileged=True)
     assert gm_recap.duration_seconds == 85 * 60
 
     markdown = render_transcript_markdown(game, seats, events, player_recap)
@@ -257,4 +232,3 @@ def test_build_game_recap_deduplicates_clues_prefers_speech_and_scopes_duration(
     assert "> State · Mara's hp -> 8" in markdown
     assert "Break for tea?" not in markdown
     assert "Personal scratchpad." not in markdown
-    assert "Character background must not appear in clues." not in markdown

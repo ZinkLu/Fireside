@@ -11,6 +11,8 @@ from fireside.llm.config import LlmConfig
 from fireside.llm.gateway import build_gateway
 from fireside.llm.testing import TestProviderControl
 from fireside.play import offline
+from fireside.play.service.channel import ChannelService
+from fireside.play.service.director import DirectorService
 from fireside.play.service.games import GameService
 from fireside.play.service.turns import TurnService
 from fireside.play.service.table import TableService
@@ -61,24 +63,31 @@ class Bench:
         async with self.env.read() as repos:
             return {seat.name: seat for seat in await repos.seats.for_game(game_id)}
 
-    async def book(self, game_id: GameId, seat_id: SeatId) -> dict[str, str]:
-        async with self.env.read():
-            found = await self.games.book(game_id, seat_id)
-        return {entry.title: entry.text for entry in found.entries}
+    async def clues(self, game_id: GameId, seat_id: SeatId) -> dict[str, str]:
+        """The reveals this seat can see, by title."""
+        async with self.env.read() as repos:
+            found = await repos.game_events.visible(game_id, seat_id, kinds=("reveal",))
+        return {(e.detail.knowledge_title or e.text): e.text for e in found}
 
     async def visible(self, game_id: GameId, seat_id: SeatId | None) -> list[GameEvent]:
         async with self.env.read() as repos:
             return list(await repos.game_events.visible(game_id, seat_id))
 
     async def step(self, game_id: GameId, *, force: bool = False) -> str:
-        """Run one worker step and return its outcome."""
+        """Run one worker step the way the game worker does and return its kind."""
         async with self.env.read():
             step = await self.games.next_step(game_id, force=force)
-        if step.kind in ("gm", "seat") and step.seat_id:
-            await self.turns.run(game_id, step.seat_id)
-        elif step.kind == "roll" and step.seat_id is not None:
-            async with self.env.write():
-                await self.table.roll(game_id, step.seat_id)
+            if step.kind == "gm" and step.seat_id:
+                director = await self.env.load(DirectorService)
+                if (trigger := await director.due(game_id)) is not None and trigger.reason == "open":
+                    await director.run(game_id, trigger)
+            if step.kind in ("gm", "seat") and step.seat_id:
+                await self.turns.run(game_id, step.seat_id)
+            elif step.kind == "judge":
+                await (await self.env.load(ChannelService)).judge(game_id)
+            elif step.kind == "roll" and step.seat_id is not None:
+                async with self.env.write():
+                    await self.table.roll(game_id, step.seat_id)
         return step.kind
 
 
