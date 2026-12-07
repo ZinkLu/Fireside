@@ -14,7 +14,7 @@ from fireside.samples.play import (
 @pytest.mark.parametrize("name", ["spring-pavilion", "sunken-belfry"])
 def test_bundled_adventures_publish_complete_documents_and_rule_sources(name):
     spec = next(spec for spec in list_play_samples() if spec.name == name)
-    assert spec.description and "CC-BY-4.0" in spec.license_note
+    assert spec.description and "CC-BY-NC-SA-4.0" in spec.license_note and "CC-BY-4.0" in spec.license_note
     sample = load_play_sample(name)
     files = dict(sample.files)
     assert MANIFEST in files

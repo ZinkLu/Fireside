@@ -2,6 +2,7 @@
 name = "fireside-kernel"
 version = "0.2.0"
 description = "Identifiers, errors, events, clocks and configuration"
+license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = [
     "dynaconf>=3.2.6",

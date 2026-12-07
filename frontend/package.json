@@ -2,6 +2,7 @@
   "name": "frontend",
   "private": true,
   "version": "0.0.0",
+  "license": "Apache-2.0",
   "scripts": {
     "dev": "pnpm --filter web dev",
     "dev:design": "pnpm --filter @fireside/design dev",

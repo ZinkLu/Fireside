@@ -2,6 +2,7 @@
 name = "fireside"
 version = "0.2.0"
 description = "Local tabletop roleplaying workspace"
+license = "Apache-2.0"
 requires-python = ">=3.12,<3.15"
 dependencies = [
     "fireside-calc",

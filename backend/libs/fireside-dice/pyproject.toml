@@ -2,6 +2,7 @@
 name = "fireside-dice"
 version = "0.2.0"
 description = "Dice notation: dice pools with keep-highest and keep-lowest selectors, constants and target checks"
+license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = []
 

@@ -1,0 +1,32 @@
+Fireside
+Copyright 2026 Fireside Contributors
+
+This software is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Content and third-party licensing exceptions:
+
+1. Original bundled sample adventures and project artwork
+   - backend/src/fireside/samples/play/ (including bundled adventure text and artwork)
+   - assets/
+   Copyright 2026 Fireside Contributors.
+   Licensed under the Creative Commons Attribution-NonCommercial-ShareAlike 4.0
+   International License (CC BY-NC-SA 4.0):
+   https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode
+
+2. Bundled D&D SRD 5.2.1 rules and public-reference world
+   - backend/src/fireside/samples/rules/dnd5e-srd/
+   - backend/src/fireside/samples/worlds/dnd5e-srd/
+   Includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by
+   Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd,
+   licensed under the Creative Commons Attribution 4.0 International License
+   (CC BY 4.0):
+   https://creativecommons.org/licenses/by/4.0/legalcode
+   Markdown transcription by your5e (https://github.com/your5e/5e-srd-markdown).
+   See backend/src/fireside/samples/rules/dnd5e-srd/Credits.md for full source
+   and adaptation details.
+
+3. Vendored linting rules
+   - frontend/scripts/oxlint/anti-slop/
+   Derived from dmmulroy/anti-slop (MIT License), including vendored
+   eslint-stylistic material (see frontend/scripts/oxlint/anti-slop/UPSTREAM.md
+   and nested LICENSE files).

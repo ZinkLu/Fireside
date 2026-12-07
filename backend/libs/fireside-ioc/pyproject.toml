@@ -2,6 +2,7 @@
 name = "fireside-ioc"
 version = "0.2.0"
 description = "Dependency injection and service lifecycle"
+license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = [
     "dependency-injector>=4.49.0",

@@ -32,6 +32,12 @@ Open the frontend address printed in the terminal, install a sample module from 
 
 The bundled D&D SRD 5.2.1 content is by Wizards of the Coast LLC and licensed under CC BY 4.0; see [Credits.md](backend/src/fireside/samples/rules/dnd5e-srd/Credits.md) for sources and adaptations.
 
+## License
+
+- **Code:** Licensed under the [Apache License 2.0](LICENSE) (`Copyright 2026 Fireside Contributors`). See [NOTICE](NOTICE) for attributions and third-party notices.
+- **Original bundled adventures and artwork:** The original sample modules in [backend/src/fireside/samples/play/](backend/src/fireside/samples/play/LICENSE) and artwork in [assets/](assets/LICENSE) are licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+- **D&D SRD 5.2.1 rules and public world:** The bundled D&D SRD 5.2.1 material remains licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) by Wizards of the Coast LLC; see [Credits.md](backend/src/fireside/samples/rules/dnd5e-srd/Credits.md).
+
 ## For contributors
 
 Technical constraints, architecture and conventions live in [AGENTS.md](AGENTS.md); the backend's structure and dependency rules are in [backend/AGENTS.md](backend/AGENTS.md).

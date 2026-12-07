@@ -3,7 +3,7 @@ title: 春风亭·雪夜刀
 rules: dnd5e_srd
 description: 腊月二十，大雪封镇。卧病的沈先生——北地旧称「寒江剑」的沈平——今夜三更会被四个扮作皮货客的杀手摸上门。金家护院闯进春风亭包场清客，要带走哑伙计去北边小丘「送东西」；两名来看望恩人的过路刀客恰好推门撞见。缴弩、逼反东家、说动二楼独饮的贺七、转移病人，还是在旧木长亭和杀手谈一笔交差的买卖？写实古龙风单幕新手模组，2 名
   3 级角色，一个雪夜收束。使用 D&D 5E SRD 5.2.1 规则。
-license: 原创写实武侠单幕示例模组（CC-BY-4.0），人物、地名与情节均为虚构原创；规则资料随包附带 D&D 5E SRD 5.2.1（© Wizards of the Coast LLC，CC-BY-4.0；署名与
+license: 原创写实武侠单幕示例模组（CC-BY-NC-SA-4.0），人物、地名与情节均为虚构原创；规则资料随包附带 D&D 5E SRD 5.2.1（© Wizards of the Coast LLC，CC-BY-4.0；署名与
   Markdown 来源见规则内 SRD sources and license）。
 rule_folder: dnd5e-srd
 world_folder: dnd5e-srd

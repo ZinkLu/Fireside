@@ -2,6 +2,7 @@
 name = "fireside-llmkit"
 version = "0.2.0"
 description = "Model provider plumbing: failure classification, retries, concurrency limits, SDK clients and the models.dev catalog"
+license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = [
     "fireside-kernel",

@@ -32,6 +32,12 @@ FIRESIDE_MODEL=test scripts/dev.sh
 
 随包的 D&D SRD 5.2.1 内容由 Wizards of the Coast LLC 以 CC BY 4.0 授权；来源与改编说明见 [Credits.md](backend/src/fireside/samples/rules/dnd5e-srd/Credits.md)。
 
+## 许可协议
+
+- **代码**：采用 [Apache License 2.0](LICENSE) 许可（`Copyright 2026 Fireside Contributors`）；署名与第三方声明见 [NOTICE](NOTICE)。
+- **原创示例模组与美术素材**：[backend/src/fireside/samples/play/](backend/src/fireside/samples/play/LICENSE) 下的原创示例模组与 [assets/](assets/LICENSE) 下的美术素材采用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans) 许可。
+- **D&D SRD 5.2.1 规则与公开世界资料**：仍遵循 Wizards of the Coast LLC 的 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可；来源与改编说明见 [Credits.md](backend/src/fireside/samples/rules/dnd5e-srd/Credits.md)。
+
 ## 参与开发
 
 技术约束、架构与开发约定见 [AGENTS.md](AGENTS.md)；后端的结构与依赖规则见 [backend/AGENTS.md](backend/AGENTS.md)。
