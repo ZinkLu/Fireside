@@ -152,7 +152,12 @@ def test_view_stays_busy_for_visible_work_finishing_during_the_read(client, monk
     gid = open_game(client, install(client))["id"]
     detail = settle(client, gid)
     base = f"{API}/games/{gid}"
-    first, other = [s["id"] for s in detail["seats"] if s["role"] == "player"][:2]
+    first, other, hidden = [s["id"] for s in detail["seats"] if s["role"] == "player"][:3]
+    gm = next(s["id"] for s in detail["seats"] if s["role"] == "gm")
+    # While still the observing owner, move one character off scene so it becomes a hidden actor.
+    assert client.put(f"{base}/seats/{gm}/occupant", json={"occupant": "me"}).is_success
+    assert client.post(base + "/scene", json={"title": "Belfry", "members": [first, other]}).is_success
+    assert client.put(f"{base}/seats/{gm}/occupant", json={"occupant": "ai"}).is_success
     assert client.put(f"{base}/seats/{first}/occupant", json={"occupant": "me"}).status_code == 200
     worker = client.container.games
     running = {"actor": first}
@@ -166,9 +171,52 @@ def test_view_stays_busy_for_visible_work_finishing_during_the_read(client, monk
     monkeypatch.setattr(GameService, "view", finish_during_view)
     monkeypatch.setattr(worker, "busy", lambda game: running["actor"] is not None)
     monkeypatch.setattr(worker, "working_seat", lambda game: running["actor"])
+    # Work that finishes during the read is still reported from the before-snapshot.
     response = client.get(base).json()
     assert response["busy"] is True and response["working_seat_id"] == first
     assert client.get(base).json()["busy"] is False
-    running["actor"] = other
+    # A seated player sees the GM, themselves and any on-scene character working.
+    for actor in (gm, first, other):
+        running["actor"] = actor
+        response = client.get(base).json()
+        assert response["busy"] is True and response["working_seat_id"] == actor
+    # An off-scene character stays hidden from the seated player.
+    running["actor"] = hidden
     response = client.get(base).json()
     assert response["busy"] is False and response["working_seat_id"] is None
+    # The privileged owner still sees the hidden actor.
+    assert client.put(f"{base}/seats/{first}/occupant", json={"occupant": "ai"}).is_success
+    running["actor"] = hidden
+    response = client.get(base).json()
+    assert response["busy"] is True and response["working_seat_id"] == hidden
+
+
+def test_player_error_is_sanitized_and_hidden_failures_stay_silent(client, monkeypatch):
+    from fireside.server.game_worker import PUBLIC_TURN_ERROR
+
+    gid = open_game(client, install(client))["id"]
+    detail = settle(client, gid)
+    base = f"{API}/games/{gid}"
+    first, other, hidden = [s["id"] for s in detail["seats"] if s["role"] == "player"][:3]
+    gm = next(s["id"] for s in detail["seats"] if s["role"] == "gm")
+    assert client.put(f"{base}/seats/{gm}/occupant", json={"occupant": "me"}).is_success
+    assert client.post(base + "/scene", json={"title": "Belfry", "members": [first, other]}).is_success
+    assert client.put(f"{base}/seats/{gm}/occupant", json={"occupant": "ai"}).is_success
+    assert client.put(f"{base}/seats/{first}/occupant", json={"occupant": "me"}).is_success
+    worker = client.container.games
+    detailed = "provider traceback: secret prompt and tool arguments"
+    state = {"failed": other}
+    monkeypatch.setattr(worker, "error", lambda game: detailed)
+    monkeypatch.setattr(worker, "failed_seat", lambda game: state["failed"])
+    # A failure of a turn the player could see reaches them only as sanitized copy.
+    for actor in (gm, first, other):
+        state["failed"] = actor
+        assert client.get(base).json()["error"] == PUBLIC_TURN_ERROR
+    # A hidden actor's failure tells the player nothing.
+    state["failed"] = hidden
+    assert client.get(base).json()["error"] is None
+    # The privileged owner keeps the detailed diagnostics in every case.
+    assert client.put(f"{base}/seats/{first}/occupant", json={"occupant": "ai"}).is_success
+    for actor in (gm, other, hidden):
+        state["failed"] = actor
+        assert client.get(base).json()["error"] == detailed

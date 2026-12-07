@@ -179,9 +179,12 @@ def test_seat_change_moves_the_live_view(client, realtime):
     assert "RT-After sitting" not in json.dumps(rt.seen, ensure_ascii=False)
 
 
-def test_visible_drafts_arrive_without_other_seats_working_signals(client, realtime):
+def test_seated_player_receives_public_working_signals(client, realtime):
     game = _open(client)
     gid = game["id"]
+    settle(client, gid)
+    gm = next(s["id"] for s in game["seats"] if s["role"] == "gm")
+    known = {s["id"] for s in client.get(f"{API}/games/{gid}").json()["seats"]}
     with realtime() as rt:
         rt.subscribe("game", gid)
         posted = client.post(f"{API}/games/{gid}/posts", json={"action": "Open the door.", "client_key": "go"})
@@ -192,5 +195,102 @@ def test_visible_drafts_arrive_without_other_seats_working_signals(client, realt
                 m["type"] == "event" and m["event"] == "game.event" and m["data"]["payload"]["kind"] == "narration"
             )
         )
-        assert not rt.events("game.working")
+        # The seated player now sees the public table actors working, including the GM.
+        rt.until(lambda m: m["type"] == "event" and m["event"] == "game.working" and not m["data"]["payload"]["busy"])
+        working = rt.events("game.working")
+        busy_actors = {m["data"]["payload"]["seat_id"] for m in working if m["data"]["payload"]["busy"]}
+        assert gm in busy_actors
+        assert busy_actors and busy_actors <= known
         assert all("id" not in m for m in rt.events("game.draft"))
+        assert all("id" not in m for m in working)
+
+
+def test_seated_player_never_sees_hidden_seat_working(client, realtime, monkeypatch):
+    from fireside.models.play import Step
+    from fireside.play.service.games import GameService
+
+    game = _open(client, gm=True, friend=0)
+    gid = game["id"]
+    base = f"{API}/games/{gid}"
+    settle(client, gid)
+    seat, token = _guest(client, game)
+    present = next(
+        s["id"] for s in client.get(base).json()["seats"] if s["role"] == "player" and s["occupant_kind"] == "ai"
+    )
+    assert client.post(base + "/scene", json={"title": "Hall", "members": [seat["id"], present]}).is_success
+    hidden = next(s["id"] for s in client.get(base).json()["seats"] if s["occupant_kind"] == "ai" and not s["on_scene"])
+    step = {"seat": None}
+
+    async def fake_next_step(self, game_id, *, force=False):
+        if not force:
+            return Step()  # the view's pending-work probe must not consume the scripted turn
+        actor, step["seat"] = step["seat"], None
+        return Step(kind="seat", seat_id=actor) if actor else Step()
+
+    monkeypatch.setattr(GameService, "next_step", fake_next_step)
+    with realtime(token=token) as rt:
+        rt.subscribe("game", gid)
+        # An off-scene character's turn stays invisible to the seated guest.
+        step["seat"] = hidden
+        assert client.post(base + "/continue").is_success
+        rt.until(lambda m: m["type"] == "event" and m["event"] == "game.working" and not m["data"]["payload"]["busy"])
+        assert all(m["data"]["payload"]["seat_id"] != hidden for m in rt.events("game.working"))
+        assert not any(m["data"]["payload"]["busy"] for m in rt.events("game.working"))
+        # A present character's turn is visible to the same guest.
+        step["seat"] = present
+        assert client.post(base + "/continue").is_success
+        rt.until(
+            lambda m: (
+                m["type"] == "event"
+                and m["event"] == "game.working"
+                and m["data"]["payload"]["busy"]
+                and m["data"]["payload"]["seat_id"] == present
+            )
+        )
+
+
+def test_public_turn_failure_broadcasts_sanitized_error_to_players(client, realtime, monkeypatch):
+    from fireside_kernel.errors import ValidationError
+
+    from fireside.models.play import Step
+    from fireside.play.service.games import GameService
+    from fireside.play.service.turns import TurnService
+    from fireside.server.game_worker import PUBLIC_TURN_ERROR
+
+    game = _open(client, gm=True, friend=0)
+    gid = game["id"]
+    base = f"{API}/games/{gid}"
+    settle(client, gid)
+    seat, token = _guest(client, game)
+    present = next(
+        s["id"] for s in client.get(base).json()["seats"] if s["role"] == "player" and s["occupant_kind"] == "ai"
+    )
+    assert client.post(base + "/scene", json={"title": "Hall", "members": [seat["id"], present]}).is_success
+    step = {"seat": None}
+    secret = "secret provider trace with prompt and tool arguments"
+
+    async def fake_next_step(self, game_id, *, force=False):
+        if not force:
+            return Step()
+        actor, step["seat"] = step["seat"], None
+        return Step(kind="seat", seat_id=actor) if actor else Step()
+
+    async def failing_run(self, game_id, seat_id, *, on_draft=None, compact=False):
+        raise ValidationError(secret)
+
+    monkeypatch.setattr(GameService, "next_step", fake_next_step)
+    monkeypatch.setattr(TurnService, "run", failing_run)
+    with realtime(token=token) as guest, realtime() as owner:
+        guest.subscribe("game", gid)
+        owner.subscribe("game", gid)
+        step["seat"] = present
+        assert client.post(base + "/continue").is_success
+        guest.until(lambda m: m["type"] == "event" and m["event"] == "game.working" and m["data"]["payload"]["error"])
+        owner.until(
+            lambda m: m["type"] == "event" and m["event"] == "game.working" and m["data"]["payload"]["error"] == secret
+        )
+        guest_errors = [
+            m["data"]["payload"]["error"] for m in guest.events("game.working") if m["data"]["payload"]["error"]
+        ]
+        assert guest_errors and all(e == PUBLIC_TURN_ERROR for e in guest_errors)
+        assert secret not in json.dumps(guest.seen, ensure_ascii=False)
