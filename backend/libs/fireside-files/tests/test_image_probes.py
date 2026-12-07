@@ -117,3 +117,17 @@ def test_strip_metadata_refuses_other_formats():
         PillowImageProbe().strip_metadata(encode(Image.new("RGB", (4, 4)), "GIF"))
     assert exc.value.code == ErrorCode.E_MEDIA_UNSUPPORTED
     assert (exc.value.message, exc.value.details) == ("Unsupported image format", {"format": "GIF"})
+
+
+def test_transparent_renditions_keep_edge_colour_without_a_matte():
+    image = Image.new("RGBA", (1800, 1800), (240, 40, 20, 0))
+    image.paste((240, 40, 20, 128), (360, 360, 1440, 1440))
+    probe = PillowImageProbe()
+    for size in (256, 1024, 1600):
+        data, _ = probe.thumbnail(encode(image, "PNG"), size)
+        result = opened(data).convert("RGBA")
+        assert result.size == (size, size)
+        red, green, blue, alpha = result.getpixel((size // 2, size // 2))
+        assert alpha == 128
+        assert abs(red - 240) < 8 and abs(green - 40) < 8 and abs(blue - 20) < 8
+        assert result.getpixel((0, 0))[3] == 0

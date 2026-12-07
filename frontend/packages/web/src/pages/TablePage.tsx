@@ -95,6 +95,7 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
   const [statusView, setStatusView] = useState(game.status);
   const [composerFocused, setComposerFocused] = useState(false);
   const [hasComposerDraft, setHasComposerDraft] = useState(false);
+  const [storyView, setStoryView] = useState<"stream" | "immersive">("stream");
 
   // Switch the left wing to the chronicle index and collapse the write wing when the game ends.
   if (statusView !== game.status) {
@@ -298,6 +299,7 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
   });
 
   const jumpToEvent = useCallback((eventId: string) => {
+    setStoryView("stream");
     playback.flushThrough(eventId);
 
     const scrollTarget = () => {
@@ -311,11 +313,11 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
       }
     };
 
-    if (document.getElementById(storyEventAnchorId(eventId))) scrollTarget();
-    else requestAnimationFrame(scrollTarget);
+    // A history jump can switch presentation; wait until its hidden items are visible.
+    requestAnimationFrame(scrollTarget);
 
     if (isPhone || compact) setSheet(null);
-  }, [compact, isPhone, playback, reducedMotion]);
+  }, [compact, isPhone, playback, reducedMotion, setStoryView]);
 
   const thinking = game.busy ? game.working_seat_id : null;
   const live = game.status === "active";
@@ -445,6 +447,8 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
 
   const ctx: TableCtx = {
     game,
+    storyView,
+    onChangeStoryView: setStoryView,
     roleMode,
     isGuest,
     compact,

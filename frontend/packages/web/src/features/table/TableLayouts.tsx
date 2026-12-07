@@ -33,6 +33,8 @@ import { Icon } from "../../shared/ui/Icon";
 import { QueryState } from "../../shared/ui/QueryState";
 import { CastList } from "./CastList";
 import { EndedDockBar, EndedSummary } from "./EndedSummary";
+import { ImmersiveStage } from "./ImmersiveStage";
+import { immersiveFocus } from "./immersiveStory";
 import type { MessageSubTab } from "./MessagesPanel";
 import {
   PANEL_ICONS,
@@ -45,9 +47,10 @@ import {
 import { PanelBody } from "./panelBody";
 import { MobileSceneBanner, SceneBackdrop, StandingPortrait } from "./SceneArt";
 import { EventLine, GameDraftLine, StateRunLine } from "./StoryFeed";
-import { extractSceneChapters } from "./tableIndex";
+import { extractSceneChapters, sceneHeadingOf } from "./tableIndex";
 import { clampWingWidth, resolveTableWidths, TABLE_WING_LIMITS } from "./tableLayoutPrefs";
 import { activeSpeakerAt, sceneImageAt } from "./tableVisuals";
+import "./immersive-story.css";
 
 interface TableGridStyle extends CSSProperties {
   "--table-left"?: string;
@@ -60,6 +63,8 @@ export interface LivePlaybackEvent extends PlaybackSourceEvent {
 
 export interface TableCtx {
   game: GameDetail;
+  storyView: "stream" | "immersive";
+  onChangeStoryView: (view: "stream" | "immersive") => void;
   roleMode: TableRoleMode;
   isGuest: boolean;
   /** Collapse the right interactive wing below 1100px. */
@@ -164,6 +169,8 @@ function phoneTabKeys(ctx: TableCtx): PanelKey[] {
 function FeedLines({ ctx }: { ctx: TableCtx }) {
   const { game, historicalEvents, playback, drafts, thinking, highlightedEventId, onDraftProgress } = ctx;
   const canInspectPrivate = Boolean(game.gm);
+  const immersive = ctx.storyView === "immersive";
+  const focus = immersiveFocus(historicalEvents, playback.visibleBeats);
 
   const historyRuns = useMemo(
     () => groupStateRuns(historicalEvents, (event) => event.kind === "state" && Boolean(event.detail.state)),
@@ -199,6 +206,7 @@ function FeedLines({ ctx }: { ctx: TableCtx }) {
               seats={game.seats}
               canInspectPrivate={canInspectPrivate}
               highlightedEventId={highlightedEventId}
+              hidden={immersive && (run.items.at(-1)?.item.seq ?? 0) < (focus.event?.seq ?? 0)}
             />
           );
         }
@@ -214,6 +222,7 @@ function FeedLines({ ctx }: { ctx: TableCtx }) {
             images={game.images}
             canInspectPrivate={canInspectPrivate}
             highlighted={highlightedEventId === event.id}
+            hidden={immersive && event.id !== focus.event?.id && event.seq < (focus.event?.seq ?? 0)}
           />
         );
       })}
@@ -226,6 +235,7 @@ function FeedLines({ ctx }: { ctx: TableCtx }) {
               seats={game.seats}
               canInspectPrivate={canInspectPrivate}
               highlightedEventId={highlightedEventId}
+              hidden={immersive && (run.items.at(-1)?.item.event.raw.seq ?? 0) < (focus.event?.seq ?? 0)}
             />
           );
         }
@@ -254,6 +264,7 @@ function FeedLines({ ctx }: { ctx: TableCtx }) {
             landedRoll={event.kind === "roll" && ctx.landedRollId === event.id}
             canInspectPrivate={canInspectPrivate}
             highlighted={beat.partIndex === 0 && highlightedEventId === event.id}
+            hidden={immersive && beat.beatId !== focus.beatId && event.seq <= (focus.event?.seq ?? 0)}
           />
         );
       })}
@@ -285,6 +296,30 @@ function FeedLines({ ctx }: { ctx: TableCtx }) {
 
 function Feed({ ctx }: { ctx: TableCtx }) {
   return <QueryState q={ctx.events}>{() => <FeedLines ctx={ctx} />}</QueryState>;
+}
+
+function StoryViewSwitch({ ctx }: { ctx: TableCtx }) {
+  return (
+    <div className="fs-story-view-switch" role="group" aria-label="故事视图">
+      <Button size="sm" variant="ghost" aria-pressed={ctx.storyView === "stream"} onClick={() => { ctx.onChangeStoryView("stream"); }}>事件流</Button>
+      <Button size="sm" variant="ghost" aria-pressed={ctx.storyView === "immersive"} onClick={() => { ctx.onChangeStoryView("immersive"); }}>沉浸视图</Button>
+    </div>
+  );
+}
+
+function tableVisualFrame(ctx: TableCtx) {
+  const events = ctx.events.data ?? [];
+  const focus = immersiveFocus(ctx.historicalEvents, ctx.playback.visibleBeats);
+  const cursor = ctx.playback.hasLocalWork ? focus.cursorSeq : undefined;
+  const sceneEvent = cursor === undefined ? undefined : [...events].reverse().find((event) => event.kind === "scene" && event.seq <= cursor);
+  const heading = sceneEvent ? sceneHeadingOf(sceneEvent) : undefined;
+
+  return {
+    scene: sceneImageAt(ctx.game, events, cursor),
+    speaker: activeSpeakerAt(ctx.game, events, ctx.drafts, cursor),
+    title: cursor === undefined ? ctx.game.scene_title : (heading?.title ?? ""),
+    time: cursor === undefined ? ctx.game.scene_time : (heading?.meta ?? ""),
+  };
 }
 
 type TableFollow = ReturnType<typeof useFollowLatest>;
@@ -449,7 +484,7 @@ function TopBar({ ctx, children }: { ctx: TableCtx; children?: ReactNode }) {
       back={<BackLink ctx={ctx} compact={ctx.narrow} />}
       title={ctx.game.title}
       sceneTitle={showScenePill && ctx.game.scene_title ? ctx.game.scene_title : undefined}
-      center={children}
+      center={children ?? <StoryViewSwitch ctx={ctx} />}
       status={<ConnectionBadge ctx={ctx} />}
       onOpenSeats={!ctx.isGuest ? ctx.onOpenSeats : undefined}
       wings={!ctx.narrow ? {
@@ -586,6 +621,7 @@ function UnifiedDock({
 
 /** Desktop transcript framed by resizable left read-only wing and right interactive wing. */
 function ColumnsLayout({ ctx }: { ctx: TableCtx }) {
+  const immersive = ctx.storyView === "immersive";
   const mainRef = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
@@ -647,18 +683,16 @@ function ColumnsLayout({ ctx }: { ctx: TableCtx }) {
     "--table-right": `${String(rendered.rightWidth)}px`,
   };
 
-  const storyEvents = ctx.events.data ?? [];
-  const sceneImage = sceneImageAt(ctx.game, storyEvents);
-  const activeSpeaker = activeSpeakerAt(ctx.game, storyEvents, ctx.drafts);
+  const frame = tableVisualFrame(ctx);
 
   return (
     <div className="fs-table-shell">
       <TopBar ctx={ctx} />
       <div ref={tableRef} className={tableClass} style={tableStyle}>
         <LeftWing ctx={ctx} />
-        <section ref={mainRef} className="fs-col fs-col--main" aria-label="故事">
-          <SceneBackdrop image={sceneImage} />
-          <StandingPortrait speaker={activeSpeaker} />
+        <section ref={mainRef} className={`fs-col fs-col--main${immersive ? " fs-story--immersive" : ""}`} aria-label="故事">
+          {immersive ? <ImmersiveStage {...frame} /> : <SceneBackdrop image={frame.scene} />}
+          {!immersive ? <StandingPortrait speaker={frame.speaker} /> : null}
           {leftVisible ? (
             <WingResizeHandle
               side="left"
@@ -685,22 +719,22 @@ function ColumnsLayout({ ctx }: { ctx: TableCtx }) {
               onDraggingChange={setResizing}
             />
           ) : null}
-          <div ref={scroller} className="fs-read" role="region" aria-label="这一局的记录" tabIndex={-1} onClick={ctx.playback.onFeedClick}>
+          <div ref={scroller} className="fs-read" role="region" aria-label={immersive ? "此刻的故事" : "这一局的记录"} tabIndex={0} onClick={ctx.playback.onFeedClick}>
             <div className="fs-read__col table-feed" aria-live="polite">
               <Feed ctx={ctx} />
             </div>
           </div>
           <div
             ref={dockRef}
-            className={`fs-dock${follow.away ? " is-away" : ""}`}
-            aria-hidden={follow.away || undefined}
-            inert={follow.away || undefined}
+            className={`fs-dock${follow.away && !immersive ? " is-away" : ""}`}
+            aria-hidden={(!immersive && follow.away) || undefined}
+            inert={(!immersive && follow.away) || undefined}
           >
             <div className="fs-dock__col">
               <UnifiedDock ctx={ctx} onJumpToSummary={follow.jumpToLatest} />
             </div>
           </div>
-          <DockFollow ctx={ctx} follow={follow} />
+          {!immersive ? <DockFollow ctx={ctx} follow={follow} /> : null}
         </section>
         <RightWing ctx={ctx} />
       </div>
@@ -714,6 +748,7 @@ export function TableLayout({ ctx }: { ctx: TableCtx }) {
 
 /** Mobile table with transcript, unified dock, and slimmed reference drawers. */
 export function PhoneLayout({ ctx }: { ctx: TableCtx }) {
+  const immersive = ctx.storyView === "immersive";
   const stageRef = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
@@ -721,7 +756,7 @@ export function PhoneLayout({ ctx }: { ctx: TableCtx }) {
   useTableDockMetrics({ host: stageRef, scroller, dock: dockRef, dockHidden: follow.away });
   const { game, sheet } = ctx;
   const bottomTabs = phoneTabKeys(ctx);
-  const sceneImage = sceneImageAt(game, ctx.events.data ?? []);
+  const frame = tableVisualFrame(ctx);
 
   return (
     <div className="fs-phone">
@@ -742,25 +777,27 @@ export function PhoneLayout({ ctx }: { ctx: TableCtx }) {
           </Button>
         </div>
       </header>
-      <MobileSceneBanner image={sceneImage} />
+      <StoryViewSwitch ctx={ctx} />
+      {!immersive ? <MobileSceneBanner image={frame.scene} /> : null}
       <ConnectionBadge ctx={ctx} />
-      <div ref={stageRef} className="fs-phone__stage">
-        <div ref={scroller} className="fs-phone__feed" role="region" aria-label="这一局的记录" tabIndex={-1} onClick={ctx.playback.onFeedClick}>
+      <div ref={stageRef} className={`fs-phone__stage${immersive ? " fs-story--immersive" : ""}`}>
+        {immersive ? <ImmersiveStage {...frame} /> : null}
+        <div ref={scroller} className="fs-phone__feed" role="region" aria-label={immersive ? "此刻的故事" : "这一局的记录"} tabIndex={0} onClick={ctx.playback.onFeedClick}>
           <div className="fs-phone__col table-feed" aria-live="polite">
             <Feed ctx={ctx} />
           </div>
         </div>
         <div
           ref={dockRef}
-          className={`fs-phone__dock${follow.away ? " is-away" : ""}`}
-          aria-hidden={follow.away || undefined}
-          inert={follow.away || undefined}
+          className={`fs-phone__dock${follow.away && !immersive ? " is-away" : ""}`}
+          aria-hidden={(!immersive && follow.away) || undefined}
+          inert={(!immersive && follow.away) || undefined}
         >
           <div className="fs-phone__dock-col">
             <UnifiedDock ctx={ctx} phone onJumpToSummary={follow.jumpToLatest} />
           </div>
         </div>
-        <DockFollow ctx={ctx} follow={follow} />
+        {!immersive ? <DockFollow ctx={ctx} follow={follow} /> : null}
       </div>
       <nav className="fs-tabbar" aria-label="这一局的资料">
         {bottomTabs.map((key) => {

@@ -9,6 +9,8 @@ from PIL import Image
 
 from fireside_docs.body_images import ARCHIVE_PREFIX, extract_body_images
 from fireside.samples.play import load_play_sample
+from fireside.media.variants import face_boxes_of
+from fireside.models.media import FaceFocus
 from fireside.world.markdown.module import parse_module_files
 from tests.test_rules_restart import client_for
 
@@ -95,6 +97,25 @@ def test_spring_pavilion_install_renditions_zip_round_trip_and_strict_validation
             assert res.status_code == 200 and res.headers["content-type"] == "image/webp"
             with Image.open(io.BytesIO(res.content)) as out:
                 assert (out.format, out.size) == ("WEBP", (256, 256))
+            original = src.get(f"{API}/media/{avatar_id}/content")
+            with Image.open(io.BytesIO(original.content)) as master:
+                assert master.mode == "RGBA"
+                assert master.getchannel("A").getextrema() == (0, 255)
+                # Every fixed and allowed face variant uses the same alpha-preserving pipeline.
+                variants = [
+                    "thumb",
+                    "medium",
+                    "wide",
+                    *(f"face-{f.x}-{f.y}-{f.s}" for f in face_boxes_of(1086, 1448, FaceFocus(**box))),
+                ]
+                for variant in variants:
+                    rendition = src.get(f"{API}/media/img/{media['key']}/{variant}.webp")
+                    assert rendition.status_code == 200
+                    with Image.open(io.BytesIO(rendition.content)) as derived:
+                        assert derived.mode == "RGBA", (name, variant)
+                        alpha = derived.getchannel("A")
+                        assert alpha.getextrema() == (0, 255), (name, variant)
+                        assert sum(alpha.histogram()[1:255]) > 0, (name, variant)
             portrait_ids[name] = avatar_id
             portrait_faces[name] = face_variant
             portrait_keys[name] = media["key"]
@@ -437,3 +458,41 @@ def test_spring_pavilion_upgrades_from_unillustrated_v7_in_place_preserving_exis
         old_view = host.get(f"{API}/games/{v7_game['id']}").json()
         assert old_view["module_version_id"] == v7["module_version_id"]
         assert old_view["images"] == {}
+
+
+def test_transparent_portrait_upgrade_keeps_existing_games_frozen(tmp_path, monkeypatch):
+    """A v8 factory install gains alpha on restart while an open table keeps its opaque media."""
+    from fireside.samples.service import installs as samples
+    from tests.test_game_routes import open_game
+
+    sample = load_play_sample("spring-pavilion")
+    opaque_assets = dict(sample.asset_files)
+    for path in PORTRAIT_PATHS:
+        with Image.open(io.BytesIO(opaque_assets[path])) as source:
+            opaque = Image.new("RGB", source.size, (250, 245, 235))
+            opaque.paste(source, mask=source.getchannel("A"))
+            data = io.BytesIO()
+            opaque.save(data, format="PNG")
+            opaque_assets[path] = data.getvalue()
+
+    with monkeypatch.context() as old:
+        old.setattr(samples, "SAMPLE_VERSION", "8")
+        old.setattr(samples, "load_play_sample", lambda name: sample.model_copy(update={"asset_files": opaque_assets}))
+        with client_for(tmp_path) as host:
+            installed = host.post(f"{API}/play/samples/spring-pavilion").json()
+            lobby = host.get(f"{API}/module-versions/{installed['module_version_id']}/lobby").json()
+            opaque_keys = {seat["avatar"]["key"] for seat in lobby["seats"]}
+            game = open_game(host, installed["module_version_id"], human_gm=True)
+            old_images = host.get(f"{API}/games/{game['id']}").json()["images"]
+
+    with client_for(tmp_path) as host:
+        current = next(
+            item for item in host.get(f"{API}/play/library").json()["samples"] if item["name"] == "spring-pavilion"
+        )
+        assert current["module_id"] == installed["module_id"]
+        assert current["module_version_id"] != installed["module_version_id"]
+        lobby = host.get(f"{API}/module-versions/{current['module_version_id']}/lobby").json()
+        assert not opaque_keys.intersection(seat["avatar"]["key"] for seat in lobby["seats"])
+        frozen = host.get(f"{API}/games/{game['id']}").json()
+        assert frozen["module_version_id"] == installed["module_version_id"]
+        assert frozen["images"] == old_images

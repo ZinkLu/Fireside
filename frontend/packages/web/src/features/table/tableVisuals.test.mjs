@@ -84,6 +84,11 @@ test("activeSpeakerAt tracks speaker, clears on scene change or unillustrated sp
     activeSpeakerAt({ seats, images }, events, [{ seat_id: "seat_mara", field: "speech", text: "Wait..." }])?.name,
     "Mara",
   );
+  assert.equal(
+    activeSpeakerAt({ seats, images }, events.slice(0, 3), [{ seat_id: "seat_quinn", field: "speech", text: "Wait..." }]),
+    null,
+    "An unillustrated live speaker clears the previous speaker's portrait",
+  );
 });
 
 test("eventDocId prefers detail.doc and falls back to seat entity_id", () => {

@@ -1,0 +1,47 @@
+{
+  "C01-ma-changshun.png": {
+    "source_sha256": "c411acb3660368df0ee097bbbab9249332a00d42ca2be705e06c6f829fd65b53",
+    "mask_sha256": "e061295fdfbf4acdf0383d03d6944e80bc3a997237a4af2319fa1cfa28e41de1",
+    "output_sha256": "bf393d516effda93d441ebd1ef0e1e06e1675ebf04a3ec45f620de5b7107e0c8"
+  },
+  "C02-fang-xiaoman.png": {
+    "source_sha256": "7949a1265f7c7bda53702011b6db4e61be337603c6da504d3c428021df5c37d6",
+    "mask_sha256": "ae2bfa564765e52dec6574ebfb9e68c87d482330f03cb3288553e1c861c20a7e",
+    "output_sha256": "d8e33ec68291039f3f69319f218dccfb0b20f8ba3004dceaeefa0e03047ce9d7"
+  },
+  "C03-feng-erniang.png": {
+    "source_sha256": "6c5978dc0c498b1902d0969f371734ba1716f735ee4ec859b884713a635f0d03",
+    "mask_sha256": "8421373279198a4bd1d5ee3340db3e9d0f9389217fc527d70b89ba15e6bb2ce1",
+    "output_sha256": "19b7baa32efa25da5e29f21549f15e4c4c2fb604a3e52f1056574c2821b8815a"
+  },
+  "C04-he-qi.png": {
+    "source_sha256": "ec2c0174a3f23ebb2a0fc559ba9b0762014d0c68fb498d7bb8ced17fc7b2d522",
+    "mask_sha256": "351c992e8c695c79d5afa74dcec8bc52c7005760c4257106d5e9507139242c92",
+    "output_sha256": "9689ddc0e3dc16ca6867de7845588be43c75c531422b883811a77a043af0e687"
+  },
+  "C05-jin-degui.png": {
+    "source_sha256": "8be149c97036e5c98061e2b3748c5628a61c72dd6c4e8bdf6d065a7f8deb7caf",
+    "mask_sha256": "934b9e8b06d7399691e10f4e00e32cc298fdba0af79884c320c38f384b83f0ee",
+    "output_sha256": "223ca0a28a73f3d6c7a0b342bb66a0ce2ea3c0f6d8d745ebea3650ac5ba4ec84"
+  },
+  "C06-jiang-wenxiu.png": {
+    "source_sha256": "c1dc56af71a3ffda3ad36a91ffe239b67856a187a32caeedf0515ba13ee38c98",
+    "mask_sha256": "ee90fae29a298acf9e7f747561fe084a17aa575f89197e862f2e804fd77808aa",
+    "output_sha256": "e59889f7030391a60e872fc0cb1a48a15c843dc5248e0da39443162efbac20bc"
+  },
+  "C07-shen-ping.png": {
+    "source_sha256": "a44a26340862559c0ddd7c3e1f7aba83cdb2e644b0c29e3cbc621e4865c72ff8",
+    "mask_sha256": "cd8ca8d143db7ae7e95f679e3098f217dfb8924319800cdf58cdcbabe72f555f",
+    "output_sha256": "4ab62a162df9fd6e4f94dccabfcc6eea0d1cd82c9b64ce799e1e3c407879e1b5"
+  },
+  "C08-ya-huoji.png": {
+    "source_sha256": "8ed150232ddc9556ce631453050fab860ba2ccad873f87b6129856093bb15d16",
+    "mask_sha256": "d38279442d7e97b22746008b3062f96d8e4b9cb357b9cc6be44def8007edfddd",
+    "output_sha256": "3ddd81b7c276cbd5ea5e8a82d3030b787ed479f348162a538a9a7f5954edfbe0"
+  },
+  "C09-du-zhili.png": {
+    "source_sha256": "429af550f9d18e4e7251e4a7abc4d47e357c2402e43b1c0b8b72797bf45f2eb3",
+    "mask_sha256": "1acf90e22bd7b27f8d740659db17f5a0a488249567921376df1f41fdaa1fe3ee",
+    "output_sha256": "58f22d7c58aeb9d764eb272f3dc10ae78b85389f8e69a8034072e83536b6f592"
+  }
+}
