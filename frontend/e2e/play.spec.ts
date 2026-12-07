@@ -19,6 +19,80 @@ const story = (page: Page) => page.getByRole("region", { name: "这一局的记�
 const seatRow = (page: Page, name: string) => page.locator(".table-seat").filter({ hasText: name });
 const presentSection = (page: Page) => page.locator(".fs-panel-section").filter({ has: page.getByRole("heading", { name: "在场", exact: true }) });
 
+test("The lobby Start Game hearth icon pulses softly, stays bounded and respects reduced motion @consumer", async ({ page, request }, testInfo) => {
+  const versionId = await sampleVersion(request);
+  await page.goto(`/play/new/${versionId}`);
+
+  const button = page.getByRole("button", { name: "开始这一局", exact: true });
+  const icon = button.locator(".fs-start-game-icon");
+  const artwork = icon.locator(".fs-start-game-icon__artwork");
+  const ring = icon.locator(".fs-start-game-icon__ring");
+  await expect(button).toBeVisible();
+  await expect(icon).toBeVisible();
+  await expect(button.locator(".fs-d20-emblem")).toHaveCount(0);
+  await expect(artwork).toHaveCSS("animation-name", "fs-start-game-heartbeat");
+  await expect(artwork).toHaveCSS("animation-duration", "1.08s");
+  await expect(ring).toHaveCSS("animation-name", "fs-start-game-halo");
+
+  // Sample the rendered animation directly: the pulse peaks at 173ms and returns by 410ms.
+  const frames = await artwork.evaluate((element) => {
+    const animation = element.getAnimations()[0];
+    const buttonElement = element.closest("button");
+    const socket = element.parentElement;
+
+    if (!animation || !buttonElement || !socket) throw new Error("The start icon animation or geometry is missing.");
+
+    animation.pause();
+
+    const box = (target: Element) => {
+      const rect = target.getBoundingClientRect();
+
+      return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+    };
+
+    return [0, 172.8, 410.4, 734.4, 1080].map((time) => {
+      animation.currentTime = time;
+
+      return {
+        time,
+        button: box(buttonElement),
+        socket: box(socket),
+        artwork: box(element),
+        transform: getComputedStyle(element).transform,
+      };
+    });
+  });
+
+  expect(frames[1]?.transform).not.toBe(frames[0]?.transform);
+  expect(frames[2]?.transform).not.toBe(frames[1]?.transform);
+  expect(frames[3]?.transform).not.toBe(frames[2]?.transform);
+
+  for (const frame of frames) {
+    expect(frame.button).toEqual(frames[0]?.button);
+    expect(frame.artwork.x).toBeGreaterThanOrEqual(frame.socket.x);
+    expect(frame.artwork.y).toBeGreaterThanOrEqual(frame.socket.y);
+    expect(frame.artwork.x + frame.artwork.width).toBeLessThanOrEqual(frame.socket.x + frame.socket.width);
+    expect(frame.artwork.y + frame.artwork.height).toBeLessThanOrEqual(frame.socket.y + frame.socket.height);
+  }
+
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await expect(page.locator(".fs-spotlight__visual")).toHaveCSS("opacity", "1");
+  await expect(page.locator(".fs-spotlight__visual")).toHaveCSS("filter", "blur(0px)");
+  await page.screenshot({ path: testInfo.outputPath(`${testInfo.project.name}-normal-motion.png`), fullPage: true });
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(artwork).toHaveCSS("animation-name", "none");
+  await expect(ring).toHaveCSS("animation-name", "none");
+  await expect(artwork).toHaveCSS("transform", "none");
+  await page.screenshot({ path: testInfo.outputPath(`${testInfo.project.name}-reduced-motion.png`), fullPage: true });
+
+  await button.focus();
+  await expect(button).toBeFocused();
+  await expect(button).toHaveCSS("outline-style", "solid");
+  await button.press("Enter");
+  await page.waitForURL(/\/play\/gam_/);
+});
+
 test("Install a sample to play with AI, write a note and whisper to the GM", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/");
