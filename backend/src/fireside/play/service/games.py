@@ -39,6 +39,7 @@ from fireside.models.play import (
     GmDesk,
     KnowledgeBook,
     KnowledgeEntry,
+    ReadingProgress,
     Scene,
     Seat,
     SeatDetail,
@@ -51,6 +52,7 @@ from fireside.models.play import (
 from fireside.play.recap import build_game_recap, render_transcript_markdown
 from fireside.store.repos.games import (
     GameEventRepository,
+    GameReadingCursorRepository,
     GameRepository,
     GameStateRepository,
     KnowledgeRepository,
@@ -65,6 +67,24 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+STORY_EVENT_KINDS: tuple[EventKind, ...] = (
+    "narration",
+    "speech",
+    "action",
+    "roll",
+    "state",
+    "scene",
+    "system",
+    "calculation",
+)
+
+
+def _progress(last_read_seq: int, visible: Sequence[GameEvent]) -> ReadingProgress:
+    return ReadingProgress(
+        last_read_seq=last_read_seq,
+        unread_count=sum(event.kind in STORY_EVENT_KINDS and event.seq > last_read_seq for event in visible),
+    )
+
 
 def gm_seat(seats: Sequence[Seat]) -> Seat:
     return next(seat for seat in seats if seat.role == "gm")
@@ -75,6 +95,7 @@ class GameService(BaseService):
     games: GameRepository
     seats: SeatRepository
     game_events: GameEventRepository
+    game_reading_cursors: GameReadingCursorRepository
     game_knowledge: KnowledgeRepository
     game_state: GameStateRepository
     module_service: ModuleService
@@ -285,7 +306,7 @@ class GameService(BaseService):
         by_seat = {sid: {aid: views[aid] for aid in refs if aid in views} for sid, refs in seat_refs.items()}
         return images, by_seat
 
-    async def view(self, game_id: GameId, seat: Seat | None) -> GameView:
+    async def view(self, game_id: GameId, seat: Seat | None, principal_id: PrincipalId | None = None) -> GameView:
         game = await self.game(game_id)
         seats = tuple(await self.seats.for_game(game_id))
         gm = gm_seat(seats)
@@ -324,6 +345,8 @@ class GameService(BaseService):
             )
         waiting = game.pending_roll
         rule = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
+        cursor = await self.game_reading_cursors.get(game_id, principal_id) if principal_id else None
+        progress = _progress(cursor.last_read_seq if cursor else 0, visible)
         return GameView(
             id=game.id,
             module_id=game.module_id,
@@ -344,6 +367,8 @@ class GameService(BaseService):
             me=_detail(seat, state, seat_images.get(seat.id)) if seat else None,
             gm=desk,
             last_seq=visible[-1].seq if visible else 0,
+            last_read_seq=progress.last_read_seq,
+            unread_count=progress.unread_count,
             has_pending_work=privileged and (await self.next_step(game_id)).kind != "none",
             created_at=game.created_at,
             updated_at=game.updated_at if privileged else visible[-1].created_at if visible else game.created_at,
@@ -358,6 +383,7 @@ class GameService(BaseService):
         before_seq: int | None = None,
         limit: int = 200,
         channel: Literal["story", "private", "ooc"] = "story",
+        principal_id: PrincipalId | None = None,
     ) -> EventPage:
         kinds: tuple[EventKind, ...] = (
             ("ooc",)
@@ -369,7 +395,52 @@ class GameService(BaseService):
         rows = await self.game_events.visible(
             game_id, seat.id if seat else None, after_seq=after_seq, before_seq=before_seq, limit=limit + 1, kinds=kinds
         )
-        return EventPage(events=tuple(rows[-limit:]), has_more=len(rows) > limit)
+        progress = (
+            await self.reading_progress(game_id, principal_id, seat)
+            if principal_id
+            else _progress(0, await self.game_events.visible(game_id, seat.id if seat else None))
+        )
+        return EventPage(
+            events=tuple(rows[-limit:]),
+            has_more=len(rows) > limit,
+            last_read_seq=progress.last_read_seq,
+            unread_count=progress.unread_count,
+        )
+
+    async def reading_progress(self, game_id: GameId, principal_id: PrincipalId, seat: Seat | None) -> ReadingProgress:
+        """Return durable progress and only the unread story events visible to this viewer."""
+        await self.game(game_id)
+        cursor = await self.game_reading_cursors.get(game_id, principal_id)
+        visible = await self.game_events.visible(game_id, seat.id if seat else None, kinds=STORY_EVENT_KINDS)
+        return _progress(cursor.last_read_seq if cursor else 0, visible)
+
+    async def commit_reading(
+        self, game_id: GameId, principal_id: PrincipalId, seat: Seat | None, last_read_seq: int
+    ) -> ReadingProgress:
+        """Advance through a visible story event; hidden sequence numbers are not an oracle."""
+        await self.game(game_id)
+        current = await self.game_reading_cursors.get(game_id, principal_id)
+        current_seq = current.last_read_seq if current else 0
+        visible = await self.game_events.visible(game_id, seat.id if seat else None, kinds=STORY_EVENT_KINDS)
+        if last_read_seq > current_seq:
+            if last_read_seq not in {event.seq for event in visible}:
+                raise ValidationError("Reading progress must name a story event visible to this viewer.")
+            current_seq = (
+                await self.game_reading_cursors.advance(game_id, principal_id, last_read_seq, self.clock.now())
+            ).last_read_seq
+        return _progress(current_seq, visible)
+
+    async def catch_up_reading(self, game_id: GameId, principal_id: PrincipalId, seat: Seat | None) -> ReadingProgress:
+        """Catch the author up through the latest visible story event after they post."""
+        current = await self.game_reading_cursors.get(game_id, principal_id)
+        current_seq = current.last_read_seq if current else 0
+        visible = await self.game_events.visible(game_id, seat.id if seat else None, kinds=STORY_EVENT_KINDS)
+        latest = visible[-1].seq if visible else 0
+        if latest > current_seq:
+            current_seq = (
+                await self.game_reading_cursors.advance(game_id, principal_id, latest, self.clock.now())
+            ).last_read_seq
+        return _progress(current_seq, visible)
 
     async def _recap_inputs(
         self, game_id: GameId, seat: Seat | None

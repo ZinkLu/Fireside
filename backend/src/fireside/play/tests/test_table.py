@@ -215,6 +215,31 @@ async def test_independent_history_and_incremental_round(bench):
     assert "Remember the raven." in session.messages_json and "I will return." in session.messages_json
 
 
+async def test_pass_turn_removes_only_the_current_human_speaker(bench):
+    turns_game = await bench.open(bench.me("Mara"))
+    seats = await bench.seats(turns_game.id)
+    mara, quinn = seats["Mara"], seats["Quinn"]
+    async with bench.env.write():
+        await bench.table.set_pace(turns_game.id, "turns")
+        await bench.table.call_on(turns_game.id, [mara.id, quinn.id])
+        with pytest.raises(ValidationError, match="not this seat's turn"):
+            await bench.table.pass_turn(turns_game.id, quinn.id)
+        passed = await bench.table.pass_turn(turns_game.id, mara.id)
+    assert passed.pending_speakers == (quinn.id,)
+    assert (await bench.games.next_step(turns_game.id)).seat_id == quinn.id
+    assert await bench.step(turns_game.id) == "seat"
+    assert (await bench.games.next_step(turns_game.id)).kind == "gm"
+
+    free_game = await bench.open(bench.me("Mara"))
+    free_seats = await bench.seats(free_game.id)
+    before = await bench.visible(free_game.id, None)
+    async with bench.env.write():
+        passed_free = await bench.table.pass_turn(free_game.id, free_seats["Mara"].id)
+    assert passed_free.pending_speakers == ()
+    assert await bench.visible(free_game.id, None) == before
+    assert (await bench.games.next_step(free_game.id, force=True)).kind == "gm"
+
+
 async def test_proactive_compaction_survives_restart_and_roll_interrupts_queue(bench):
     from pydantic_ai.messages import CompactionPart, ModelRequest, ModelResponse, TextPart, UserPromptPart
 

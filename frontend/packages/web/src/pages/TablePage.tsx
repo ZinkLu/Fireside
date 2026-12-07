@@ -20,7 +20,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Navigate, useParams } from "react-router";
 import { useGame, useGameEvents, useGameKnowledge } from "../entities/play";
-import { useEarlierEvents, useGameAction } from "../features/table/api";
+import { useEarlierEvents, useGameAction, useReadingCursorCommit } from "../features/table/api";
 import { GmComposer, PlayerComposer, RollPrompt } from "../features/table/Composer";
 import type { MessageSubTab } from "../features/table/MessagesPanel";
 import {
@@ -82,6 +82,8 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
   const rightPanels = rightPanelsFor(game);
   const tableTheme = useAppTheme();
   const resume = useGameAction<undefined>(game.id, "continue", () => ({}));
+  const pass = useGameAction<undefined>(game.id, "pass", () => ({}));
+  const readingCursor = useReadingCursorCommit(game.id);
 
   const [savedLayout] = useState(() => readTableLayoutPrefs(game.id));
   const [chosenLeft, setChosenLeft] = useState<LeftPanelKey | null>(null);
@@ -115,12 +117,13 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
   const [traces, setTraces] = useState(false);
   const [drafts, setDrafts] = useState<GameDraft[]>([]);
   const [draftShown, setDraftShown] = useState<Record<string, number>>({});
-  const [openedSeq, setOpenedSeq] = useState<number | null>(null);
+  const [openedSeq, setOpenedSeq] = useState(() => game.last_read_seq);
   const [messageTab, setMessageTab] = useState<MessageSubTab>("whispers");
   const [unreadWhisper, setUnreadWhisper] = useState(false);
   const [tabPulse, setTabPulse] = useState<Partial<Record<PanelKey, number>>>({});
   const [highlightedEventId, setHighlightedEventId] = useState<string | null>(null);
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const readRequest = useRef({ view: "", seq: 0 });
 
   const view = gameViewKey(game);
   const [draftView, setDraftView] = useState(view);
@@ -129,15 +132,11 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
     setDraftView(view);
     setDrafts([]);
     setDraftShown({});
-    setOpenedSeq(null);
+    setOpenedSeq(game.last_read_seq);
   }
 
-  // Record the latest historical sequence number on first load so existing transcript renders immediately.
-  if (openedSeq === null && events.isSuccess) {
-    setOpenedSeq(events.data.at(-1)?.seq ?? 0);
-  }
-
-  const baselineSeq = openedSeq ?? (events.data?.at(-1)?.seq ?? 0);
+  // Keep the entry cursor fixed while local commits advance the durable cursor.
+  const baselineSeq = openedSeq;
 
   const historicalEvents = useMemo(
     () => (events.data ?? []).filter((event) => event.seq <= baselineSeq),
@@ -169,6 +168,29 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
     draftShownBySeat: draftShown,
     onConsumeDraftProgress: handleConsumeDraftProgress,
   });
+
+  const readThroughSeq = useMemo(() => {
+    let latest = 0;
+    const lastIndex = playback.visibleBeats.length - 1;
+
+    for (const [index, beat] of playback.visibleBeats.entries()) {
+      const eventComplete = beat.partIndex === beat.partCount - 1;
+      const settled = index < lastIndex || playback.activeSettled;
+
+      if (eventComplete && settled) latest = beat.event.raw.seq;
+    }
+
+    return latest;
+  }, [playback.activeSettled, playback.visibleBeats]);
+
+  useEffect(() => {
+    if (readRequest.current.view !== view) readRequest.current = { view, seq: 0 };
+
+    if (readThroughSeq <= game.last_read_seq || readingCursor.isPending || readRequest.current.seq === readThroughSeq) return;
+
+    readRequest.current.seq = readThroughSeq;
+    readingCursor.mutate(readThroughSeq);
+  }, [game.last_read_seq, readThroughSeq, readingCursor, view]);
 
   const liveStageRolls = useMemo<readonly RollStageEntry[]>(() => {
     const entries: RollStageEntry[] = [];
@@ -346,9 +368,15 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
     if (!game.busy && game.pace !== "paused") resume.mutate(undefined);
   }, [game.busy, game.pace, resume]);
 
+  const handlePlayerPass = useCallback(() => {
+    if (!game.busy && game.pace !== "paused") pass.mutate(undefined);
+  }, [game.busy, game.pace, pass]);
+
   const errorMessage = game.error
     ? `没能接着往下写：${game.error}`
-    : resume.error
+    : pass.error
+      ? errorText(pass.error)
+      : resume.error
       ? errorText(resume.error)
       : undefined;
 
@@ -411,8 +439,8 @@ function Table({ game, isGuest }: { game: GameDetail; isGuest: boolean }) {
       <PlayerComposer
         game={game}
         deferPrimary={playback.hasLocalWork}
-        onSkip={dock.canPlayerSkip ? handleServerContinue : undefined}
-        skipLoading={resume.isPending}
+        onSkip={dock.canPlayerSkip ? handlePlayerPass : undefined}
+        skipLoading={pass.isPending}
         onFocusChange={setComposerFocused}
         onDraftChange={setHasComposerDraft}
       />

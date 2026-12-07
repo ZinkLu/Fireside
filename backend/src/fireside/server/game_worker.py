@@ -1,4 +1,4 @@
-"""Advance one response round per trigger. Auto-advance lasts only for this process."""
+"""Advance one response round per explicit trigger."""
 
 from __future__ import annotations
 
@@ -61,7 +61,6 @@ class GameWorker:
         self._c, self._runner, self._broadcaster, self._drafts = container, runner, broadcaster, drafts
         self._active: set[GameId] = set()
         self._requested: set[GameId] = set()
-        self._auto: set[GameId] = set()
         self._current: dict[GameId, SeatId] = {}
         self._errors: dict[GameId, str] = {}
         self._failed: dict[GameId, SeatId] = {}
@@ -78,16 +77,6 @@ class GameWorker:
     def failed_seat(self, game_id: GameId) -> SeatId | None:
         """The actor whose turn failed, used to decide whether players may see a sanitized error."""
         return self._failed.get(game_id)
-
-    def auto(self, game_id: GameId) -> bool:
-        return game_id in self._auto
-
-    def set_auto(self, game_id: GameId, enabled: bool) -> None:
-        if enabled:
-            self._auto.add(game_id)
-            self.kick(game_id, force=True)
-        else:
-            self._auto.discard(game_id)
 
     def kick(self, game_id: GameId, *, force: bool = False) -> None:
         self._errors.pop(game_id, None)
@@ -174,7 +163,7 @@ class GameWorker:
             while True:
                 await close_current_session()
                 self._requested.discard(game_id)
-                step = await games.next_step(game_id, force=force or self.auto(game_id))
+                step = await games.next_step(game_id, force=force)
                 if not step.seat_id:
                     break
                 worker = self._current[game_id] = step.seat_id
@@ -186,21 +175,19 @@ class GameWorker:
                     await turns.run(game_id, worker, on_draft=partial(self._drafts.update, game_id))
                 steps += 1
                 force = True
-                if step.kind == "gm" and not self.auto(game_id) and game_id not in self._requested:
+                if step.kind == "gm" and game_id not in self._requested:
                     break
             return steps
         except DomainError as exc:
             self._errors[game_id] = exc.message
             if worker:
                 self._failed[game_id] = worker
-            self._auto.discard(game_id)
             logger.warning("Table beat failed for %s: %s", game_id, exc)
             return steps
         except Exception:
             self._errors[game_id] = PUBLIC_TURN_ERROR
             if worker:
                 self._failed[game_id] = worker
-            self._auto.discard(game_id)
             logger.exception("Table beat crashed for %s", game_id)
             return steps
         finally:

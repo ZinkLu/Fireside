@@ -81,6 +81,8 @@ export interface StoryPlaybackController<E extends PlaybackSourceEvent> {
   readonly markActiveSettled: () => void;
   /** Reveal queued beats up through a specific event id (e.g. chapter or roll jump). */
   readonly flushThrough: (eventId: string) => void;
+  /** Reveal every queued beat when the reader explicitly jumps to latest. */
+  readonly flushLatest: () => void;
 }
 
 /** Drive manual serial beat-by-beat streaming playback with Spacebar and click-to-advance support. */
@@ -187,6 +189,12 @@ export function useStoryPlayback<E extends PlaybackSourceEvent>({
     setState((previous) => flushPlaybackThrough(previous, beats, eventId));
   }, [beats]);
 
+  const flushLatest = useCallback(() => {
+    const latest = beats.at(-1)?.eventId;
+
+    if (latest) setState((previous) => flushPlaybackThrough(previous, beats, latest));
+  }, [beats]);
+
   // Space advances active/queued beats when the reader is not focused inside an editable control or button.
   useEffect(() => {
     if (!keyboardShortcut || !hasLocalWork) return;
@@ -220,5 +228,6 @@ export function useStoryPlayback<E extends PlaybackSourceEvent>({
     onFeedClick,
     markActiveSettled,
     flushThrough,
+    flushLatest,
   };
 }

@@ -128,6 +128,8 @@ export type GameEventKind = GameEvent["kind"];
 
 export type EventPage = Schemas["EventPage"];
 
+export type ReadingProgress = Schemas["ReadingProgress"];
+
 export type GameRecap = Schemas["GameRecap"];
 
 export type RecapClue = Schemas["RecapClue"];

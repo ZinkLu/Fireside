@@ -60,8 +60,8 @@ test("unread local beats switch dock to full playback card unless typing protect
   assert.equal(drafted.compactPlaybackNotice, true);
 });
 
-test("player skip is enabled only when backend /continue can actually advance an AI step", () => {
-  // Idle AI GM with no human blocker -> player can skip.
+test("player skip uses explicit pass semantics instead of AI continue availability", () => {
+  // Free mode permits an explicit pass even when no AI step is currently available.
   const idle = resolveTableDock({
     game: baseGame,
     hasLocalWork: false,
@@ -72,17 +72,25 @@ test("player skip is enabled only when backend /continue can actually advance an
   assert.equal(idle.canPlayerSkip, true);
   assert.equal(idle.statusMessage, undefined);
 
-  // Human seat at pending_speakers[0] -> /continue is a backend no-op until #72 /pass.
+  // Turns mode permits pass at the head of the queue, independently of /continue.
   const calledOnHuman = resolveTableDock({
-    game: { ...baseGame, pending_speakers: ["p1"] },
+    game: { ...baseGame, pace: "turns", pending_speakers: ["p1"] },
     hasLocalWork: false,
     composerFocused: false,
     hasComposerDraft: false,
   });
 
-  assert.equal(calledOnHuman.canPlayerSkip, false);
+  assert.equal(calledOnHuman.canPlayerSkip, true);
 
-  // Human GM with no AI speaker queued -> /continue has no AI step.
+  const waitingForOther = resolveTableDock({
+    game: { ...baseGame, pace: "turns", pending_speakers: ["p2", "p1"] },
+    hasLocalWork: false,
+    composerFocused: false,
+    hasComposerDraft: false,
+  });
+
+  assert.equal(waitingForOther.canPlayerSkip, false);
+
   const humanGm = resolveTableDock({
     game: { ...baseGame, seats: HUMAN_GM_SEATS },
     hasLocalWork: false,
@@ -90,9 +98,9 @@ test("player skip is enabled only when backend /continue can actually advance an
     hasComposerDraft: false,
   });
 
-  assert.equal(humanGm.canPlayerSkip, false);
+  assert.equal(humanGm.canPlayerSkip, true);
 
-  // Pending roll blocks turn skip.
+  // Playback and pending rolls keep their own separate primary actions.
   const withRoll = resolveTableDock({
     game: { ...baseGame, pending_roll_seat_id: "p1" },
     hasLocalWork: false,
@@ -101,6 +109,15 @@ test("player skip is enabled only when backend /continue can actually advance an
   });
 
   assert.equal(withRoll.canPlayerSkip, false);
+
+  const reading = resolveTableDock({
+    game: baseGame,
+    hasLocalWork: true,
+    composerFocused: false,
+    hasComposerDraft: false,
+  });
+
+  assert.equal(reading.canPlayerSkip, false);
 });
 
 test("spectator receives clickable advance when AI is idle and quiet status while busy or waiting on humans", () => {

@@ -194,6 +194,20 @@ class SeatAgentSession(FrozenModel):
     messages_json: str
 
 
+class GameReadingCursor(FrozenModel):
+    """Durable story progress for one authenticated viewer."""
+
+    game_id: GameId
+    principal_id: PrincipalId
+    last_read_seq: int = Field(default=0, ge=0)
+    updated_at: datetime
+
+
+class ReadingProgress(FrozenModel):
+    last_read_seq: int = Field(ge=0)
+    unread_count: int = Field(ge=0)
+
+
 class SeatPlan(FrozenModel):
     entity_id: EntityId | None = None
     role: SeatRole | None = None
@@ -290,6 +304,8 @@ class GameView(FrozenModel):
     me: SeatDetail | None
     gm: GmDesk | None
     last_seq: int
+    last_read_seq: int
+    unread_count: int
     has_pending_work: bool
     created_at: datetime
     updated_at: datetime
@@ -298,6 +314,8 @@ class GameView(FrozenModel):
 class EventPage(FrozenModel):
     events: tuple[GameEvent, ...]
     has_more: bool
+    last_read_seq: int
+    unread_count: int
 
 
 class RecapClue(FrozenModel):

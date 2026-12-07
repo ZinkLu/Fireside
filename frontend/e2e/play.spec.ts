@@ -12,6 +12,7 @@ interface GameEvents {
 
 interface GameSeats {
   seats: { id: string; name: string; role: "gm" | "player" | "npc"; on_scene: boolean }[];
+  pending_speakers?: string[];
 }
 
 const story = (page: Page) => page.getByRole("region", { name: "这一局的记录" });
@@ -229,6 +230,46 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
   expect(hostErrors).toEqual([]);
   expect(friendErrors.filter((line) => !/40[13] GET .*\/games\//.test(line))).toEqual([]);
   await hostContext.close();
+});
+
+test("Explicit pass works on mobile and preserves the player draft @consumer", async ({ page: friend, browser, request }) => {
+  const versionId = await sampleVersion(request);
+  const hostContext = await browser.newContext(DESKTOP);
+  const host = await hostContext.newPage();
+
+  try {
+    await friend.setViewportSize({ width: 390, height: 844 });
+    const url = await openGame(host, versionId, { GM: "me", "方小满": "open", "马长顺": "open" });
+    const gameId = url.split("/").at(-1)!;
+    await openPanel(host, "座位");
+    await seatRow(host, "方小满").getByRole("radio", { name: "留给朋友", exact: true }).click();
+    await friend.goto(await host.getByLabel("邀请链接").inputValue());
+    await friend.getByLabel("你的名字").fill("手机玩家");
+    await friend.getByRole("button", { name: "加入对局" }).click();
+    await friend.waitForURL(/\/play\/gam_/);
+
+    const game: GameSeats = await (await request.get(`${API}/games/${gameId}`)).json();
+    const mine = game.seats.find(seat => seat.name === "方小满")!.id;
+    const other = game.seats.find(seat => seat.name === "马长顺")!.id;
+    expect((await request.post(`${API}/games/${gameId}/pace`, { data: { pace: "turns" } })).ok()).toBe(true);
+    expect((await request.post(`${API}/games/${gameId}/call`, { data: { seat_ids: [mine, other] } })).ok()).toBe(true);
+
+    const speech = friend.getByRole("textbox", { name: "方小满说" });
+    await speech.fill("这段草稿在跳过后继续写");
+    const skip = friend.getByRole("button", { name: "跳过", exact: true });
+    await expect(skip).toBeVisible();
+    const passed = friend.waitForResponse(response => response.url().endsWith(`/games/${gameId}/pass`) && response.request().method() === "POST");
+    await skip.click();
+    expect((await passed).status()).toBe(200);
+    await expect(speech).toHaveValue("这段草稿在跳过后继续写");
+    await expect.poll(async () => {
+      const current: GameSeats = await (await request.get(`${API}/games/${gameId}`)).json();
+
+      return current.pending_speakers;
+    }).toEqual([other]);
+  } finally {
+    await hostContext.close();
+  }
 });
 
 test("Page back from the latest story records to older events", async ({ page, request }) => {

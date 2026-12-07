@@ -17,10 +17,10 @@ from tests.support.env import Env, make_env
 @pytest.fixture(autouse=True)
 def _reset_control(monkeypatch):
     monkeypatch.delenv("FIRESIDE_MODEL", raising=False)
-    TestProviderControl.reset()
+    TestProviderControl.reset(clear_responders=True)
     token = llm_call_count.set(0)
     yield
-    TestProviderControl.reset()
+    TestProviderControl.reset(clear_responders=True)
     llm_call_count.reset(token)
 
 

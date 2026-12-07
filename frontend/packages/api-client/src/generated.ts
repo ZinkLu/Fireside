@@ -265,23 +265,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/games/{game_id}/auto-advance": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Auto Advance */
-        put: operations["games_auto_advance"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/games/{game_id}/book": {
         parameters: {
             query?: never;
@@ -347,7 +330,7 @@ export interface paths {
         put?: never;
         /**
          * Resume
-         * @description Resume a paused game.
+         * @description Resume or retry eligible AI work without passing a human speaker or reading queued beats.
          */
         post: operations["games_continue"];
         delete?: never;
@@ -512,6 +495,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/games/{game_id}/pass": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pass Turn
+         * @description Pass only the caller's speaking opportunity, then resume eligible AI work.
+         */
+        post: operations["games_pass"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/games/{game_id}/posts": {
         parameters: {
             query?: never;
@@ -523,6 +526,26 @@ export interface paths {
         put?: never;
         /** Post */
         post: operations["games_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/games/{game_id}/reading-cursor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Commit Reading Cursor
+         * @description Commit this authenticated viewer's progress through a visible story event.
+         */
+        put: operations["games_reading_cursor_commit"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2187,11 +2210,6 @@ export interface components {
             /** World Id */
             world_id: string;
         };
-        /** AutoIn */
-        AutoIn: {
-            /** Enabled */
-            enabled: boolean;
-        };
         /** BeforeState */
         BeforeState: {
             /** Aliases */
@@ -2556,6 +2574,10 @@ export interface components {
             events: components["schemas"]["GameEvent"][];
             /** Has More */
             has_more: boolean;
+            /** Last Read Seq */
+            last_read_seq: number;
+            /** Unread Count */
+            unread_count: number;
         };
         /** EventVisibility */
         EventVisibility: {
@@ -2604,8 +2626,6 @@ export interface components {
          * @description Game state visible to this viewer and its current worker status.
          */
         GameDetail: {
-            /** Auto Advance */
-            auto_advance: boolean;
             /** Busy */
             busy: boolean;
             /**
@@ -2624,6 +2644,8 @@ export interface components {
             images: {
                 [key: string]: components["schemas"]["ImageView"];
             };
+            /** Last Read Seq */
+            last_read_seq: number;
             /** Last Seq */
             last_seq: number;
             me: components["schemas"]["SeatDetail"] | null;
@@ -2660,6 +2682,8 @@ export interface components {
             status: "active" | "ended";
             /** Title */
             title: string;
+            /** Unread Count */
+            unread_count: number;
             /**
              * Updated At
              * Format: date-time
@@ -3894,6 +3918,18 @@ export interface components {
         ProvidersIn: {
             /** Providers */
             providers: components["schemas"]["ProviderIn"][];
+        };
+        /** ReadingCursorIn */
+        ReadingCursorIn: {
+            /** Last Read Seq */
+            last_read_seq: number;
+        };
+        /** ReadingProgress */
+        ReadingProgress: {
+            /** Last Read Seq */
+            last_read_seq: number;
+            /** Unread Count */
+            unread_count: number;
         };
         /**
          * RealtimeAccepted
@@ -5483,41 +5519,6 @@ export interface operations {
             };
         };
     };
-    games_auto_advance: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                game_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AutoIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GameDetail"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     games_book: {
         parameters: {
             query?: never;
@@ -5956,6 +5957,37 @@ export interface operations {
             };
         };
     };
+    games_pass: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     games_post: {
         parameters: {
             query?: never;
@@ -5978,6 +6010,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GameDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    games_reading_cursor_commit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                game_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadingCursorIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadingProgress"];
                 };
             };
             /** @description Validation Error */
