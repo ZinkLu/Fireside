@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, Query, Response
 from fireside_calc import MAX_CODE_CHARS
 from fireside_docs.body_images import extract_body_asset_ids
 from fireside_kernel.errors import ValidationError, VisibilityDenied
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from fireside.models.access import Principal
 from fireside.models.ids import EntityId, GameId, MediaAssetId, ModuleId, ModuleVersionId, SeatId
@@ -27,8 +27,6 @@ from fireside.models.play import (
     GameRecap,
     GameSummary,
     GameView,
-    KnowledgeBook,
-    KnowledgeEntry,
     Occupant,
     ReadingProgress,
     RollComparator,
@@ -58,7 +56,7 @@ from fireside.server.deps import (
     write,
 )
 from fireside.server.dto import body_images, extended
-from fireside.server.game_worker import PUBLIC_TURN_ERROR
+from fireside.server.game_worker import PUBLIC_TURN_ERROR, WorkingPhase
 from fireside.server.routers.modules import ModuleVersionOut
 from fireside.store.orm.session import close_current_session
 
@@ -80,6 +78,8 @@ class GameDetail(GameView):
     busy: bool
     #: AI seat currently running.
     working_seat_id: SeatId | None
+    #: What the AI is doing: preparing (the Director reads ahead), thinking, or narrating (text is arriving).
+    working_phase: WorkingPhase | None
     #: Previous AI turn error. Continuing retries that turn.
     error: str | None
 
@@ -140,10 +140,11 @@ async def table_view(
 class _WorkerActivity:
     busy: bool
     actor: SeatId | None
+    phase: WorkingPhase | None
 
     @classmethod
     def sample(cls, c: ServerContainer, game_id: GameId) -> _WorkerActivity:
-        return cls(c.games.busy(game_id), c.games.working_seat(game_id))
+        return cls(c.games.busy(game_id), c.games.working_seat(game_id), c.games.working_phase(game_id))
 
     def visible_to(self, seat: Seat | None, known: frozenset[SeatId]) -> bool:
         # A seated player sees the worker only when the actor is a seat they already know (the GM,
@@ -168,11 +169,14 @@ async def _detail(c: ServerContainer, games: GameService, game_id: GameId, princ
         # Players only learn that a turn they could see failed, and only through sanitized copy.
         failed = c.games.failed_seat(game_id)
         error = PUBLIC_TURN_ERROR if (c.games.error(game_id) and failed is not None and failed in known) else None
+    # Backstage preparation while the main stage is idle is shown to the GM side only.
+    phase = active.phase if active else (after.phase if privileged else None)
     return extended(
         GameDetail,
         view,
         busy=active is not None,
         working_seat_id=active.actor if active else None,
+        working_phase=phase,
         error=error,
     )
 
@@ -239,6 +243,9 @@ class SeatPlanIn(BaseModel):
 class GameIn(BaseModel):
     title: str = Field(default="", max_length=200)
     seats: list[SeatPlanIn] = Field(default_factory=list)
+    gm_persona: str = Field(
+        default="", max_length=4000, description="How the GM speaks and runs the table; empty uses the default."
+    )
     client_key: str | None = Field(default=None, max_length=64, description="Idempotency key for game creation.")
 
 
@@ -394,6 +401,7 @@ async def open_game(
             version_id,
             title=body.title,
             plans=_plans(body, principal),
+            gm_persona=body.gm_persona,
             client_key=key,
         )
     if existing is None:
@@ -512,18 +520,6 @@ async def transcript(
     )
 
 
-@router.get("/games/{game_id}/knowledge", operation_id="games_knowledge")
-async def knowledge(
-    game_id: GameId,
-    seat_id: SeatId | None = None,
-    c: ServerContainer = Depends(get_container),
-    games: GameService = Depends(game_service),
-    table: TableView = Depends(table_view),
-) -> KnowledgeBook:
-    async with read(c):
-        return await games.book(game_id, table.target(seat_id))
-
-
 class PostIn(BaseModel):
     speech: str = Field(default="", max_length=2000)
     action: str = Field(default="", max_length=2000)
@@ -581,11 +577,11 @@ async def whisper(
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
 ) -> GameEvent:
-    """Send a private message to the target seat."""
+    """Send a private message to the target seat. Private messages never advance the main stage."""
     seat_id = table.target(body.seat_id)
     table.own_seat()
     sender = gm_seat(await c.repos.seats.for_game(game_id)).id if table.is_gm else seat_id
-    async with table.write(c, game_id, advance=True):
+    async with table.write(c, game_id):
         event = await tables.whisper(
             game_id, seat_id, body.text, sender=sender, client_key=user_key(sender, body.client_key, "whisper")
         )
@@ -662,6 +658,8 @@ class SceneIn(BaseModel):
     image: str | None = Field(default=None, max_length=240)
     source_snapshot_id: str | None = Field(default=None, max_length=120)
     members: list[SeatId] | None = Field(default=None, description="Every character seat on scene after the change.")
+    add_members: list[SeatId] = Field(default_factory=list, max_length=20, description="Seats entering the scene.")
+    remove_members: list[SeatId] = Field(default_factory=list, max_length=20, description="Seats leaving the scene.")
     client_key: str | None = Field(default=None, max_length=64)
 
 
@@ -679,14 +677,19 @@ class RollRequestIn(BaseModel):
     formula: str = Field(min_length=1, max_length=80)
     comparator: RollComparator = ">="
     target: int | None = None
+    basis: str = Field(default="", max_length=500, description="How the formula and target were derived.")
     client_key: str | None = Field(default=None, max_length=64)
 
 
 class RevealIn(BaseModel):
-    seat_id: SeatId
-    also: list[SeatId] = Field(default_factory=list, max_length=8, description="Other seats receiving the same clue.")
-    title: str = Field(min_length=1, max_length=80)
-    text: str = Field(min_length=1, max_length=2000)
+    """A clue: public to the scene without seats, otherwise private to exactly those seats."""
+
+    # An unknown recipient field must fail rather than silently turn a private clue public.
+    model_config = ConfigDict(extra="forbid")
+
+    seats: list[SeatId] = Field(default_factory=list, max_length=8, description="Recipients; empty shows the scene.")
+    title: str = Field(default="", max_length=80)
+    text: str = Field(default="", max_length=2000)
     doc: str | None = Field(default=None, max_length=240)
     image: str | None = Field(default=None, max_length=240)
     source_snapshot_id: str | None = Field(default=None, max_length=120)
@@ -694,18 +697,30 @@ class RevealIn(BaseModel):
 
 
 class StateIn(BaseModel):
-    """A requested change to game-local state."""
+    """A runtime value: a document attribute when `doc` or `seat_id` names one, otherwise shared state.
 
-    seat_id: SeatId | None = None
+    A null value clears the runtime override and restores the frozen attribute.
+    """
+
+    doc: str | None = Field(default=None, max_length=240, description="Document path, name or ID.")
+    seat_id: SeatId | None = Field(default=None, description="Shorthand for the seat's character document.")
     key: str = Field(min_length=1, max_length=80)
     value: JsonValue
 
 
 class GmNotesIn(BaseModel):
-    """Updated GM notes."""
+    """The GM's scratchpad."""
 
     notes: str | None = Field(default=None, max_length=8000)
-    plan: str | None = Field(default=None, max_length=8000)
+
+
+class GmPersonaIn(BaseModel):
+    persona: str = Field(max_length=4000, description="How the GM speaks and runs the table; empty uses the default.")
+
+
+class DirectorRequestIn(BaseModel):
+    instruction: str = Field(min_length=1, max_length=2000)
+    client_key: str | None = Field(default=None, max_length=64)
 
 
 class OccupantIn(BaseModel):
@@ -806,6 +821,8 @@ async def set_scene(
             "time": body.time,
             "source_snapshot_id": body.source_snapshot_id,
             "members": body.members,
+            "add_members": body.add_members,
+            "remove_members": body.remove_members,
             "client_key": user_key(gm_id, body.client_key, "scene"),
         }
         if "place" in body.model_fields_set:
@@ -831,6 +848,10 @@ async def set_pace(
     table.require_gm()
     async with table.write(c, game_id):
         await tables.set_pace(game_id, body.pace)
+    if body.pace == "paused":
+        # Pausing is the brake on AI chains: in-flight turns, the Director and compaction stop now.
+        c.games.cancel(game_id)
+        return await _detail(c, games, game_id, table.principal)
     return await _kicked(c, games, game_id, table)
 
 
@@ -868,6 +889,7 @@ async def request_roll(
             target=body.target,
             formula=body.formula,
             comparator=body.comparator,
+            basis=body.basis,
             client_key=user_key(gm_id, body.client_key, "roll-request"),
         )
     return await _detail(c, games, game_id, table.principal)
@@ -895,22 +917,20 @@ async def reveal(
     c: ServerContainer = Depends(get_container),
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
-) -> KnowledgeEntry:
+) -> GameEvent:
     table.require_gm()
     gm_id = gm_seat(await c.repos.seats.for_game(game_id)).id
-    async with table.write(c, game_id, advance=True):
-        entry = await tables.reveal(
+    async with table.write(c, game_id):
+        return await tables.reveal(
             game_id,
-            body.seat_id,
-            body.title,
-            body.text,
-            also=body.also,
+            seats=body.seats,
+            title=body.title,
+            text=body.text,
             doc=body.doc,
             image=body.image,
             source_snapshot_id=body.source_snapshot_id,
             client_key=user_key(gm_id, body.client_key, "reveal"),
         )
-    return entry
 
 
 @router.post("/games/{game_id}/state", operation_id="games_state")
@@ -924,7 +944,13 @@ async def set_state(
 ) -> GameDetail:
     table.require_gm()
     async with table.write(c, game_id):
-        await tables.set_state(game_id, body.seat_id, body.key, body.value)
+        doc = body.doc
+        if body.seat_id is not None:
+            seat = await games.seat(game_id, body.seat_id)
+            if seat.entity_id is None:
+                raise ValidationError("This seat has no character document.")
+            doc = seat.entity_id
+        await tables.set_state(game_id, doc, body.key, body.value)
     return await _detail(c, games, game_id, table.principal)
 
 
@@ -937,10 +963,48 @@ async def save_gm_notes(
     tables: TableService = Depends(table_service),
     table: TableView = Depends(table_view),
 ) -> GameDetail:
-    """Save the GM's private notes."""
+    """Save the GM's scratchpad. The director brief belongs to the backstage Director and is read-only here."""
     table.require_gm()
     async with table.write(c, game_id):
-        await tables.write_gm_notes(game_id, notes=body.notes, plan=body.plan)
+        if body.notes is not None:
+            await tables.write_note(game_id, table.own_seat().id, body.notes)
+    return await _detail(c, games, game_id, table.principal)
+
+
+@router.put("/games/{game_id}/gm-persona", operation_id="games_gm_persona")
+async def save_gm_persona(
+    game_id: GameId,
+    body: GmPersonaIn,
+    c: ServerContainer = Depends(get_container),
+    games: GameService = Depends(game_service),
+    tables: TableService = Depends(table_service),
+    table: TableView = Depends(table_view),
+) -> GameDetail:
+    """Set the persona shared by the front-stage GM and the backstage Director."""
+    if not table.principal.is_owner:
+        table.require_gm()
+    async with table.write(c, game_id):
+        await tables.set_gm_persona(game_id, body.persona)
+    return await _detail(c, games, game_id, table.principal)
+
+
+@router.post("/games/{game_id}/director-requests", operation_id="games_request_director")
+async def request_director(
+    game_id: GameId,
+    body: DirectorRequestIn,
+    c: ServerContainer = Depends(get_container),
+    games: GameService = Depends(game_service),
+    tables: TableService = Depends(table_service),
+    table: TableView = Depends(table_view),
+) -> GameDetail:
+    """Ask the backstage Director to refresh the brief; with a human GM its brief is advice only."""
+    table.require_gm()
+    gm_id = table.own_seat().id
+    async with table.write(c, game_id):
+        await tables.request_director(
+            game_id, body.instruction, client_key=user_key(gm_id, body.client_key, "director")
+        )
+    c.games.prepare(game_id)
     return await _detail(c, games, game_id, table.principal)
 
 
@@ -1162,6 +1226,7 @@ class GmRollIn(BaseModel):
     target: int | None = None
     secret: bool = False
     reason: str = ""
+    basis: str = Field(default="", max_length=500, description="How the formula and target were derived.")
     client_key: str | None = None
 
 
@@ -1183,5 +1248,6 @@ async def gm_roll(
             comparator=body.comparator,
             target=body.target,
             secret=body.secret,
+            basis=body.basis,
             client_key=user_key(table.principal.id, body.client_key, "gm-roll"),
         )

@@ -40,6 +40,10 @@ class RuleToolService(BaseService):
         return snapshot
 
     async def search(self, game_id: GameId, query: str, *, for_play: bool = False) -> str:
+        paths = await self.search_paths(game_id, query, for_play=for_play)
+        return "\n".join(paths) or "No matching rule documents."
+
+    async def search_paths(self, game_id: GameId, query: str, *, for_play: bool = False) -> list[str]:
         snapshot = await self.snapshot(game_id)
         paths = await self.rule_snapshots.search(snapshot.id, query)
         if for_play and paths:
@@ -53,7 +57,7 @@ class RuleToolService(BaseService):
                 if all(word in haystack for word in words):
                     filtered.append(path)
             paths = filtered
-        return "\n".join(paths) or "No matching rule documents."
+        return list(paths)
 
     async def read(self, game_id: GameId, path: str) -> str:
         snapshot = await self.snapshot(game_id)

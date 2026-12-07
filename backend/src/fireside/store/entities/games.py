@@ -11,7 +11,6 @@ from fireside.models.ids import (
     EntityId,
     GameEventId,
     GameId,
-    KnowledgeId,
     ModuleId,
     ModuleVersionId,
     PrincipalId,
@@ -19,6 +18,7 @@ from fireside.models.ids import (
     SeatId,
 )
 from fireside.models.play import (
+    ChannelState,
     EventDetail,
     EventKind,
     EventVisibility,
@@ -27,8 +27,6 @@ from fireside.models.play import (
     GamePace,
     GameReadingCursor,
     GameStatus,
-    KnowledgeEntry,
-    KnowledgeSource,
     Occupant,
     OccupantKind,
     PendingRoll,
@@ -46,8 +44,9 @@ class GameEntity(Base):
     __tablename__ = "games"
     __table_args__ = (
         CheckConstraint("status IN ('active','ended')", name="status"),
-        CheckConstraint("pace IN ('free','turns','paused')", name="pace"),
+        CheckConstraint("pace IN ('active','paused')", name="pace"),
         CheckConstraint("json_valid(pending_speakers_json)", name="pending_speakers_json"),
+        CheckConstraint("json_valid(channel_json)", name="channel_json"),
         CheckConstraint("pending_roll_json IS NULL OR json_valid(pending_roll_json)", name="pending_roll_json"),
         Index("idx_games_module", "module_id"),
         Index("idx_games_recent", "updated_at", "id"),
@@ -63,7 +62,9 @@ class GameEntity(Base):
     status: Mapped[GameStatus] = mapped_column(Text)
     pace: Mapped[GamePace] = mapped_column(Text)
     scene: Mapped[Scene] = mapped_column("scene_json", JsonOf(Scene), server_default=text("'{}'"))
-    plan: Mapped[str]
+    director_brief: Mapped[str] = mapped_column(server_default=text("''"))
+    gm_persona: Mapped[str] = mapped_column(server_default=text("''"))
+    channel: Mapped[ChannelState] = mapped_column("channel_json", JsonOf(ChannelState), server_default=text("'{}'"))
     pending_speakers: Mapped[tuple[SeatId, ...]] = mapped_column("pending_speakers_json", JsonOf(tuple[str, ...]))
     created_at: Mapped[datetime]
     updated_at: Mapped[datetime]
@@ -82,7 +83,9 @@ class GameEntity(Base):
             status=self.status,
             pace=self.pace,
             scene=self.scene,
-            plan=self.plan,
+            director_brief=self.director_brief,
+            gm_persona=self.gm_persona,
+            channel=self.channel,
             pending_roll=self.pending_roll,
             pending_speakers=tuple(self.pending_speakers),
             client_key=self.client_key,
@@ -101,7 +104,9 @@ class GameEntity(Base):
             status=value.status,
             pace=value.pace,
             scene=value.scene,
-            plan=value.plan,
+            director_brief=value.director_brief,
+            gm_persona=value.gm_persona,
+            channel=value.channel,
             pending_speakers=value.pending_speakers,
             created_at=value.created_at,
             updated_at=value.updated_at,
@@ -265,62 +270,13 @@ class GameReadingCursorEntity(Base):
         )
 
 
-class GameKnowledgeEntity(Base):
-    __tablename__ = "game_knowledge"
-    __table_args__ = (
-        CheckConstraint("source IN ('self','revealed')", name="source"),
-        Index("idx_game_knowledge_seat", "seat_id"),
-        Index("uq_game_knowledge_client_key", "game_id", "client_key", unique=True),
-    )
-
-    id: Mapped[KnowledgeId] = mapped_column(Text, primary_key=True)
-    game_id: Mapped[GameId] = mapped_column(Text, ForeignKey("games.id", ondelete="CASCADE"))
-    seat_id: Mapped[SeatId] = mapped_column(Text, ForeignKey("seats.id", ondelete="CASCADE"))
-    title: Mapped[str]
-    source: Mapped[KnowledgeSource] = mapped_column(Text)
-    text: Mapped[str]
-    created_at: Mapped[datetime]
-    updated_at: Mapped[datetime]
-    entity_id: Mapped[EntityId | None] = mapped_column(Text, default=None)
-    client_key: Mapped[str | None] = mapped_column(default=None)
-
-    def to_domain(self) -> KnowledgeEntry:
-        return KnowledgeEntry(
-            id=self.id,
-            game_id=self.game_id,
-            seat_id=self.seat_id,
-            title=self.title,
-            source=self.source,
-            text=self.text,
-            entity_id=self.entity_id,
-            client_key=self.client_key,
-            created_at=self.created_at,
-            updated_at=self.updated_at,
-        )
-
-    @classmethod
-    def from_domain(cls, value: KnowledgeEntry) -> Self:
-        return cls(
-            id=value.id,
-            game_id=value.game_id,
-            seat_id=value.seat_id,
-            title=value.title,
-            source=value.source,
-            text=value.text,
-            created_at=value.created_at,
-            updated_at=value.updated_at,
-            entity_id=value.entity_id,
-            client_key=value.client_key,
-        )
-
-
 class GameStateEntity(Base):
-    """Game-local structured state."""
+    """Game runtime overlay: shared state under an empty doc_key, document attributes under their entity ID."""
 
     __tablename__ = "game_state"
 
     game_id: Mapped[GameId] = mapped_column(Text, ForeignKey("games.id", ondelete="CASCADE"), primary_key=True)
-    seat_key: Mapped[str] = mapped_column(primary_key=True)
+    doc_key: Mapped[str] = mapped_column(primary_key=True)
     key: Mapped[str] = mapped_column(primary_key=True)
     value: Mapped[JsonValue] = mapped_column(JsonOf(JsonValue), nullable=True)
     updated_at: Mapped[datetime]
@@ -328,7 +284,7 @@ class GameStateEntity(Base):
     def to_domain(self) -> StateItem:
         return StateItem(
             game_id=self.game_id,
-            seat_id=SeatId(self.seat_key) if self.seat_key else None,
+            doc_key=self.doc_key,
             key=self.key,
             value=self.value,
             updated_at=self.updated_at,
@@ -338,7 +294,7 @@ class GameStateEntity(Base):
     def from_domain(cls, value: StateItem) -> Self:
         return cls(
             game_id=value.game_id,
-            seat_key=value.seat_id or "",
+            doc_key=value.doc_key,
             key=value.key,
             value=value.value,
             updated_at=value.updated_at,

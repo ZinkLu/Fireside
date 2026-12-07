@@ -56,6 +56,9 @@ class HarnessSettingsIn(BaseModel):
     spill_preview_chars: int | None = Field(None, ge=100, le=20_000)
     compact: bool | None = None
     compact_target_fraction: float | None = Field(None, gt=0.1, lt=1.0)
+    compact_trigger_tokens: int | None = Field(
+        None, ge=1_000, le=10_000_000, description="Absolute trigger in tokens; send null to clear it"
+    )
     compact_keep_tool_pairs: int | None = Field(None, ge=0, le=50)
     compact_keep_messages: int | None = Field(None, ge=2, le=100)
 
@@ -238,7 +241,8 @@ async def update_template(
     fields: dict[str, Any] = body.model_dump(exclude_unset=True, exclude={"harness"})
     if body.harness is not None:
         sent = body.harness.model_dump(exclude_unset=True)
-        fields["harness"] = {k: v for k, v in sent.items() if v is not None}
+        # Only the absolute compaction trigger is nullable; null clears it.
+        fields["harness"] = {k: v for k, v in sent.items() if v is not None or k == "compact_trigger_tokens"}
     model_id = fields.get("model")
     if model_id:
         c.gateway.catalog.require(model_id)  # Unrecognized model identifiers produce E_VALIDATION.

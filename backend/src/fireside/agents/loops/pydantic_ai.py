@@ -23,7 +23,13 @@ from pydantic_ai.messages import (
     ToolCallPart,
 )
 from pydantic_ai.usage import UsageLimits
-from pydantic_ai_harness.compaction import ClearToolResults, SummarizingCompaction, TieredCompaction, compact_now
+from pydantic_ai_harness.compaction import (
+    ClearToolResults,
+    SummarizingCompaction,
+    TieredCompaction,
+    compact_now,
+    estimate_context_tokens,
+)
 from pydantic_ai_harness.tool_output_limits import (
     GREP_TOOL_NAME,
     READ_TOOL_NAME,
@@ -34,7 +40,7 @@ from pydantic_ai_harness.tool_output_limits import (
 )
 
 from fireside.agents.config import AgentsConfig
-from fireside.agents.loop import LoopCapture, LoopRequest, LoopResult, LoopTool, PrefixedToolNames
+from fireside.agents.loop import CompactionRequest, LoopCapture, LoopRequest, LoopResult, LoopTool, PrefixedToolNames
 from fireside.agents.tool_host import ToolHost
 from fireside.agents.tools import TurnDeps
 from fireside.llm._pai import Metering, ensure_outside_write_transaction, native_history
@@ -46,6 +52,9 @@ from fireside.models.agents import HarnessSettings
 logger = logging.getLogger(__name__)
 
 _SPILL_TOOLS: frozenset[str] = frozenset({READ_TOOL_NAME, GREP_TOOL_NAME})
+
+#: Background compaction keeps sessions below the configured threshold; in-run compaction only prevents an overflow.
+OVERFLOW_FRACTION = 0.95
 
 SUMMARY_PROMPT = """Summarize the ongoing session for its controller. Retain concrete decisions, unresolved actions,
 rules and names in the language of the table. {focus}
@@ -124,7 +133,11 @@ def build_capabilities(
     tokenizer: Callable[[str], int] | None = estimate_tokens,
     role: str = "gm",
 ) -> list[AbstractCapability[TurnDeps]]:
-    "Configure spill and compaction for the selected model's real context window."
+    """Configure spill and an overflow guard for the selected model's real context window.
+
+    Regular compaction runs in the background between turns; the in-run tiers only fire when a single turn would
+    otherwise overflow the context window.
+    """
     caps: list[AbstractCapability[TurnDeps]] = []
     if supports_tools and has_tools and config.spill:
         spill = Spill(preview_chars=config.spill_preview_chars, then=Truncate(max_chars=config.spill_over_chars))
@@ -137,7 +150,7 @@ def build_capabilities(
                     ClearToolResults(keep_pairs=config.compact_keep_tool_pairs, tokenizer=tokenizer),
                     _summarizer(config, tokenizer, role),
                 ],
-                target_fraction=config.compact_target_fraction,
+                target_fraction=max(config.compact_target_fraction, OVERFLOW_FRACTION),
                 context_window=context_window,
                 tokenizer=tokenizer,
             )
@@ -282,15 +295,6 @@ class PydanticAiLoop:
                     history.extend(native_history(request.history))
                     if request.previous_model and request.previous_model != m.spec.id:
                         history = _portable(history)
-                    if history and request.compact:
-                        history = await compact_now(
-                            _summarizer(request.harness, estimate_tokens, deps.role),
-                            history,
-                            model=m.model,
-                            deps=deps,
-                            conversation_id=request.name,
-                            tokenizer=estimate_tokens,
-                        )
                     result = await agent.run(
                         request.prompt,
                         deps=deps,
@@ -317,6 +321,33 @@ class PydanticAiLoop:
             messages_json=capture.messages_json,
             session_json=ModelMessagesTypeAdapter.dump_json(messages).decode() if request.ctx.seat_id else None,
         )
+
+    def session_tokens(self, session_json: str) -> int:
+        "Estimate the next request a stored session produces, anchored on provider-reported usage."
+        history = ModelMessagesTypeAdapter.validate_json(session_json) if session_json else []
+        return estimate_context_tokens(history, estimate_tokens)
+
+    async def compact(self, request: CompactionRequest, capture: LoopCapture) -> str:
+        "Summarize a stored session with the role's summarizer, outside any write transaction."
+        ensure_outside_write_transaction(request.purpose)
+        meter: Metering | None = None
+        try:
+            async with self.gateway.metered(request.purpose, request.ctx) as m:
+                meter = m
+                history = ModelMessagesTypeAdapter.validate_json(request.session_json)
+                compacted = await compact_now(
+                    _summarizer(request.harness, estimate_tokens, request.deps.role),
+                    history,
+                    model=m.model,
+                    deps=request.deps,
+                    conversation_id=request.name,
+                    tokenizer=estimate_tokens,
+                )
+        finally:
+            if meter is not None:
+                capture.usage = meter.usage
+                capture.requests = meter.requests
+        return ModelMessagesTypeAdapter.dump_json(compacted).decode()
 
     def _serialize(self, messages: list[ModelMessage]) -> str | None:
         if not self.config.keep_messages or not messages:

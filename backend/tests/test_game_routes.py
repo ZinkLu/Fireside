@@ -52,16 +52,20 @@ def test_spectator_and_controller_have_separate_permissions(client):
     base = f"{API}/games/{gid}"
     assert open_game(client, version)["id"] == gid
     detail = settle(client, gid)
-    assert detail["error"] is None and detail["gm"]["plan"]
+    assert detail["error"] is None and detail["gm"]["director_brief"]
     assert client.get(base + "/book").status_code == 200
     assert client.post(base + "/narration", json={"text": "Forbidden."}).status_code == 403
     events = client.get(base + "/events").json()["events"]
+    # One kick runs one GM beat, then the seats it called on, and stops before a second GM beat.
+    called = [s["id"] for s in detail["seats"] if s["role"] != "gm" and s["on_scene"]]
     assert len([e for e in events if e["kind"] == "narration"]) == 1
+    assert [e["author_seat_id"] for e in events if e["kind"] == "speech"] == called
+    assert detail["pending_speakers"] == []
     client.post(base + "/continue")
     assert settle(client, gid)["error"] is None
     story = client.get(base + "/events").json()["events"]
     assert sum(e["kind"] == "narration" for e in story) == 2
-    assert len([e for e in story if e["kind"] == "speech"]) == len(detail["pending_speakers"])
+    assert len([e for e in story if e["kind"] == "speech"]) == 2 * len(called)
     gm = next(s["id"] for s in detail["seats"] if s["role"] == "gm")
     assert client.put(base + f"/seats/{gm}/occupant", json={"occupant": "me"}).json()["my_seat_id"] == gm
     assert client.post(base + "/narration", json={"text": "Thunder."}).status_code == 200

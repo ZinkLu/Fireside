@@ -482,7 +482,8 @@ def _offline_tool_call(text: str, info: AgentInfo) -> ToolCallPart | None:
     if not isinstance(parsed, dict):
         return None
     tool, arguments = parsed.get("tool_name"), parsed.get("arguments")
-    if isinstance(tool, str) and isinstance(arguments, dict) and any(t.name == tool for t in info.function_tools):
+    named = (*info.function_tools, *info.output_tools)
+    if isinstance(tool, str) and isinstance(arguments, dict) and any(t.name == tool for t in named):
         return ToolCallPart(tool_name=tool, args=arguments)
     if info.output_tools:
         return ToolCallPart(tool_name=info.output_tools[0].name, args=text)
@@ -521,6 +522,13 @@ class _TestModelFunction:
         if part is not None:
             return ModelResponse(parts=[part], usage=usage, model_name=m.spec.id)
         return ModelResponse(parts=[TextPart(content=res.text)], usage=usage, model_name=m.spec.id)
+
+    async def respond(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        """Answer one request; the simulated latency is awaited, so cancelling the turn stops the call at once."""
+        delay_ms = TestProviderControl.current_latency_ms()
+        if delay_ms > 0:
+            await asyncio.sleep(delay_ms / 1000)
+        return self(messages, info, apply_latency=False)
 
     async def stream(
         self, messages: list[ModelMessage], info: AgentInfo
@@ -572,7 +580,7 @@ def build_raw_model(gateway: Gateway, m: Metering) -> Model:
     transport = gateway.adapters.transport
     if provider == "test":
         test_model = _TestModelFunction(m)
-        return FunctionModel(test_model, stream_function=test_model.stream, model_name=spec.id)
+        return FunctionModel(test_model.respond, stream_function=test_model.stream, model_name=spec.id)
     if provider == "anthropic":
         key = gateway.secrets.get("anthropic")
         if not key:

@@ -1,6 +1,7 @@
-import type { EventPage, GameDetail, GameEvent, GamePage, GameRecap, InvitePreview, InviteStatus, KnowledgeBook, Library, Lobby, ModuleBook } from "@fireside/api-client";
-import { mergeEvents } from "@fireside/domain";
+import type { EventPage, GameDetail, GameEvent, GamePage, GameRecap, InvitePreview, InviteStatus, Library, Lobby, ModuleBook } from "@fireside/api-client";
+import { mergeEvents, revealsFor } from "@fireside/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { useClient } from "../shared/api/client";
 import { gameViewKey, qk } from "../shared/api/qk";
 
@@ -47,13 +48,13 @@ export function useGame(gameId: string) {
 }
 
 /** Merge fetched events with events already delivered in realtime. */
-function useEvents(gameId: string, channel: "private" | "story" | "ooc", view: string) {
+function useEvents(gameId: string, channel: "private" | "story" | "ooc", view: string, enabled = true) {
   const c = useClient();
   const qc = useQueryClient();
   const key = channel === "private" ? qk.gamePrivate(gameId, view) : channel === "ooc" ? qk.gameOoc(gameId, view) : qk.gameEvents(gameId, view);
 
   return useQuery({
-    queryKey: key, enabled: view !== "loading",
+    queryKey: key, enabled: enabled && view !== "loading",
     queryFn: async ({ signal }) => {
       const page = await c.GET<EventPage>(`/games/${gameId}/events`, { signal, query: { limit: 500, channel } });
 
@@ -79,11 +80,20 @@ export function useGameRecap(game: GameDetail, enabled = game.status === "ended"
   });
 }
 
-/** Omit seatId for the current seat. The GM can inspect other seats. */
-export function useGameKnowledge(game: GameDetail, seatId?: string, enabled = true) {
-  const c = useClient();
+/** Clues a seat holds, read from reveal events; the GM can inspect any seat's clues. */
+export function useSeatReveals(game: GameDetail, seatId: string | null | undefined, enabled = true) {
+  const view = gameViewKey(game);
+  const active = enabled && Boolean(seatId);
+  const story = useEvents(game.id, "story", view, active);
+  const whispers = useEvents(game.id, "private", view, active);
+  const ready = story.isSuccess && whispers.isSuccess;
 
-  return useQuery({ queryKey: qk.gameKnowledge(game.id, seatId, gameViewKey(game)), queryFn: ({ signal }) => c.GET<KnowledgeBook>(`/games/${game.id}/knowledge`, { signal, query: { seat_id: seatId } }), enabled });
+  const reveals = useMemo(
+    () => (seatId && story.data && whispers.data ? revealsFor([...story.data, ...whispers.data], seatId) : []),
+    [seatId, story.data, whispers.data],
+  );
+
+  return { reveals, ready };
 }
 
 /** Only the GM may read the frozen module. */

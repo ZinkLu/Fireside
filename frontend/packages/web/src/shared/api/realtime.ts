@@ -10,11 +10,7 @@ export interface GameStreamHandlers {
   onEvent?: (event: GameEvent) => void;
   onDraft?: (draft: GameDraft) => void;
   onWorking?: (working: GameWorking) => void;
-  onKnowledgeChanged?: (seatId: string) => void;
 }
-
-/** The "knowledge.changed" frame payload defined by the backend realtime schema. */
-interface KnowledgeChangedPayload { seat_id: string }
 
 /** Debounce state refreshes when a GM turn delivers several frames together. */
 export function useGameStream(gameId: string, view: string, handlers: GameStreamHandlers = {}): SubscriptionState {
@@ -44,15 +40,13 @@ export function useGameStream(gameId: string, view: string, handlers: GameStream
 
         const key = event.kind === "ooc" ? qk.gameOoc(gameId, view) : isPrivateEvent(event) ? qk.gamePrivate(gameId, view) : qk.gameEvents(gameId, view);
         qc.setQueryData<GameEvent[]>(key, (previous) => mergeEvents(previous ?? [], [event]));
+
+        // Clues come only from reveal events; the recap lists them.
+        if (event.kind === "reveal") void qc.invalidateQueries({ queryKey: ["gameRecap", gameId] });
         latest.current.onEvent?.(event);
         refreshGame();
       } else if (frame.type === "game.updated" || frame.type === "seat.changed") refreshGame();
-      else if (frame.type === "knowledge.changed") {
-        void qc.invalidateQueries({ queryKey: ["gameKnowledge", gameId] });
-        void qc.invalidateQueries({ queryKey: ["gameRecap", gameId] });
-        // SAFETY: the backend realtime schema sends a { seat_id } record as the payload of "knowledge.changed" frames.
-        latest.current.onKnowledgeChanged?.((frame.data.payload as KnowledgeChangedPayload).seat_id);
-      } else if (frame.type === "game.draft") {
+      else if (frame.type === "game.draft") {
         // SAFETY: the backend realtime schema sends the full GameDraft as the payload of "game.draft" frames.
         latest.current.onDraft?.(frame.data.payload as GameDraft);
       } else if (frame.type === "game.working") {
@@ -64,21 +58,21 @@ export function useGameStream(gameId: string, view: string, handlers: GameStream
         void qc.invalidateQueries({ queryKey: qk.gamePrivate(gameId, view) });
         void qc.invalidateQueries({ queryKey: qk.gameOoc(gameId, view) });
         void qc.invalidateQueries({ queryKey: qk.gameRecap(gameId, view) });
-        void qc.invalidateQueries({ queryKey: ["gameKnowledge", gameId] });
       }
     });
 
-    const off = sub.onState((next, info) => {
+    const off = sub.onState((next) => {
       setState(next);
 
       if (next === "open") {
-        // Events occurring between the first GET and subscription acknowledgement
-        // must be recovered even on the first connection or a short reconnect.
+        // Events and table state changed between the first GET and subscription acknowledgement
+        // must be recovered even on the first connection or a short reconnect: a missed floor
+        // would leave a called player unable to speak until the next poll.
         for (const key of [qk.gameEvents(gameId, view), qk.gamePrivate(gameId, view), qk.gameOoc(gameId, view)]) {
           void qc.invalidateQueries({queryKey:key, exact:true});
         }
 
-        if (info?.gapMs) refreshGame();
+        refreshGame();
       }
     });
 

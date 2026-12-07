@@ -269,8 +269,9 @@ class Purpose(StrEnum):
     wiki_rewrite = "wiki_rewrite"
     summary_draft = "summary_draft"  # Draft a document summary from the body.
     gm_turn = "gm_turn"  # One AI GM turn.
-    gm_prep = "gm_prep"  # Pregame preparation may fail independently of game creation.
+    gm_prep = "gm_prep"  # One backstage Director run: opening preparation and later brief refreshes.
     seat_turn = "seat_turn"  # One AI player or NPC turn.
+    channel_judge = "channel_judge"  # Decide whether the GM must intervene in a speaking queue.
 
 
 class Tier(StrEnum):
@@ -290,7 +291,7 @@ class ModelSlot(StrEnum):
 
 
 #: Lightweight tasks use the cheap model unless the agent specifies a model.
-CHEAP_PURPOSES: Final[frozenset[Purpose]] = frozenset({Purpose.summary_draft})
+CHEAP_PURPOSES: Final[frozenset[Purpose]] = frozenset({Purpose.summary_draft, Purpose.channel_judge})
 
 
 class ProviderView(FrozenModel):

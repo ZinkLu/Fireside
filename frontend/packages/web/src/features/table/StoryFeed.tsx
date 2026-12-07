@@ -2,6 +2,7 @@ import type { GameDraft, GameEvent, ImageView, SeatPublic } from "@fireside/api-
 import { continuesAuthor, isJsonValue, isString, seatNameOf, speakerOf } from "@fireside/domain";
 import {
   CalcCue,
+  ClueCue,
   DraftLine,
   RollCard,
   SceneCue,
@@ -196,6 +197,19 @@ function renderEventBody(
       if (!title && !meta) return null;
 
       return <SceneCue title={title || undefined} meta={meta || undefined} />;
+    }
+
+    case "reveal": {
+      // Only clues laid on the table reach the story channel; private ones stay in the recipients' notebooks.
+      const clueImage = tableImageOf(images, event.detail.image) ?? tableImageOf(images, event.detail.doc);
+
+      return (
+        <ClueCue
+          title={event.detail.knowledge_title ?? undefined}
+          text={text}
+          media={clueImage ? <StoryAttachment image={clueImage} alt={event.detail.knowledge_title ?? event.text} /> : undefined}
+        />
+      );
     }
 
     case "state": {

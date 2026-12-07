@@ -3,7 +3,7 @@ from dataclasses import replace
 
 import pytest
 from fireside_kernel.errors import ValidationError
-from fireside.models.play import EventVisibility, Scene
+from fireside.models.play import EventVisibility, Scene, Step
 from fireside.play.service.agent_tools import TurnTools
 from fireside.play.service.replays import ReplayService
 from fireside.play.calculator import run_calculation
@@ -56,7 +56,7 @@ async def test_scene_visibility_preserves_seen_history_and_hides_private_dice(be
         )
         assert secret.id == replayed.id
         await bench.table.whisper(game.id, a.id, "Cipher.", sender=seats["GM"].id)
-        await bench.table.reveal(game.id, a.id, "Key", "Found a key.", client_key="key")
+        await bench.table.reveal(game.id, seats=[a.id], title="Key", text="Found a key.", client_key="key")
         await bench.table.set_scene(game.id, members=[a.id, b.id])
         await bench.table.set_pace(game.id, "paused")
         await bench.table.table_talk(game.id, "Break?", sender=a.id)
@@ -78,7 +78,8 @@ async def test_scene_visibility_preserves_seen_history_and_hides_private_dice(be
     public = await replay_service.export(game.id, view="public")
     assert {e["seq"] for e in gm_view["events"]} == {e.seq for e in await bench.visible(game.id, seats["GM"].id)}
     assert {"Tower secret.", "Cipher.", "Found a key."} <= {e["text"] for e in gm_view["events"]}
-    assert {e["text"] for e in public["events"]} == {"Common opening.", "Tower", "Break?"}
+    # Bringing Mara on scene changes presence only, so no second "Tower" heading reaches the public log.
+    assert {e["text"] for e in public["events"]} == {"Common opening.", "Break?"}
     encoded = json.dumps(replay)
     assert "Tower secret." not in encoded and "Hidden test" not in encoded and SECRET not in encoded
     assert len((await bench.games.events(game.id, a, channel="ooc")).events) == 1
@@ -92,6 +93,7 @@ async def test_present_seats_share_one_scene_and_presence_follows_scene_members(
     assert [s.on_scene for s in (gm, mara, quinn, oren)] == [True, True, True, False]
     async with bench.env.write():
         opening = await bench.table.narrate(game.id, "The harbor bell rings.")
+        await bench.table.call_on(game.id, [mara.id])
         (line,) = await bench.table.post(game.id, mara.id, speech="Quinn, with me.")
         gull = await bench.table.gm_roll(game.id, "Gull", formula="1d4")
     shared = EventVisibility(kind="scene", seat_ids=(gm.id, mara.id, quinn.id))
@@ -169,13 +171,13 @@ async def test_frozen_state_calculation_and_synchronous_roll(bench):
     async with bench.env.write():
         await bench.table.roll(game.id, a.id)
     calc, seq = await bench.table.prepare_calculation(
-        game.id, "{'apply':[{'seat':'Mara','key':'hp','value':state['seats']['Mara']['hp']-3}]}", "Wound"
+        game.id, "{'apply':[{'doc':'Mara','key':'hp','value':docs['Mara']['hp']-3}]}", "Wound"
     )
     async with bench.env.write():
         event = await bench.table.record_calculation(game.id, calc, expected_seq=seq, client_key="hit")
         again = await bench.table.record_calculation(game.id, calc, expected_seq=seq, client_key="hit")
     assert event == again
-    assert (await bench.env.repos.game_state.get(game.id, a.id, "hp")).value == 7
+    assert (await bench.env.repos.game_state.get(game.id, a.entity_id, "hp")).value == 7
     assert (await bench.games.version(game)).content == before.content
     assert not [e for e in await bench.visible(game.id, b.id) if e.detail.state and e.detail.state.seat_id == a.id]
     calc, seq = await bench.table.prepare_calculation(game.id, "1+1", "Test")
@@ -194,8 +196,10 @@ async def test_independent_history_and_incremental_round(bench):
     first = await bench.env.repos.seat_agent_sessions.get(gm.id)
     assert first and ModelMessagesTypeAdapter.validate_json(first.messages_json)
     async with bench.env.write():
-        await bench.table.whisper(game.id, a.id, "Private clue: raven", sender=gm.id)
+        await bench.table.reveal(game.id, seats=[a.id], text="Private clue: raven")
+    # Each seat that speaks while others still wait is judged before the queue continues.
     assert await bench.step(game.id) == "seat"
+    assert await bench.step(game.id) == "judge"
     assert await bench.step(game.id) == "seat"
     assert await bench.step(game.id) == "gm"
     latest = await bench.env.repos.seat_agent_sessions.get(gm.id)
@@ -207,74 +211,60 @@ async def test_independent_history_and_incremental_round(bench):
     async with bench.env.write():
         await bench.table.assign(game.id, a.id, bench.me().occupant)
         await bench.table.write_note(game.id, a.id, "Remember the raven.")
+        await bench.table.call_on(game.id, [a.id, b.id])
         await bench.table.post(game.id, a.id, speech="I will return.")
         await bench.table.assign(game.id, a.id, a.occupant.model_copy(update={}))
         await bench.table.call_on(game.id, [a.id])
+    assert await bench.step(game.id) == "judge"
     assert await bench.step(game.id) == "seat"
     session = await bench.env.repos.seat_agent_sessions.get(a.id)
     assert "Remember the raven." in session.messages_json and "I will return." in session.messages_json
 
 
-async def test_pass_turn_removes_only_the_current_human_speaker(bench):
-    turns_game = await bench.open(bench.me("Mara"))
-    seats = await bench.seats(turns_game.id)
+async def test_pass_turn_removes_only_the_current_speaker_without_an_event(bench):
+    game = await bench.open(bench.me("Mara"))
+    seats = await bench.seats(game.id)
     mara, quinn = seats["Mara"], seats["Quinn"]
     async with bench.env.write():
-        await bench.table.set_pace(turns_game.id, "turns")
-        await bench.table.call_on(turns_game.id, [mara.id, quinn.id])
-        with pytest.raises(ValidationError, match="not this seat's turn"):
-            await bench.table.pass_turn(turns_game.id, quinn.id)
-        passed = await bench.table.pass_turn(turns_game.id, mara.id)
-    assert passed.pending_speakers == (quinn.id,)
-    assert (await bench.games.next_step(turns_game.id)).seat_id == quinn.id
-    assert await bench.step(turns_game.id) == "seat"
-    assert (await bench.games.next_step(turns_game.id)).kind == "gm"
-
-    free_game = await bench.open(bench.me("Mara"))
-    free_seats = await bench.seats(free_game.id)
-    before = await bench.visible(free_game.id, None)
+        await bench.table.call_on(game.id, [mara.id, quinn.id])
+    before = await bench.visible(game.id, None)
     async with bench.env.write():
-        passed_free = await bench.table.pass_turn(free_game.id, free_seats["Mara"].id)
-    assert passed_free.pending_speakers == ()
-    assert await bench.visible(free_game.id, None) == before
-    assert (await bench.games.next_step(free_game.id, force=True)).kind == "gm"
+        with pytest.raises(ValidationError, match="not this seat's turn"):
+            await bench.table.pass_turn(game.id, quinn.id)
+        passed = await bench.table.pass_turn(game.id, mara.id)
+    assert passed.pending_speakers == (quinn.id,)
+    assert await bench.visible(game.id, None) == before
+    # A pass publishes nothing, so the next AI seat speaks without a channel judgment.
+    assert await bench.games.next_step(game.id) == Step(kind="seat", seat_id=quinn.id)
+    assert await bench.step(game.id) == "seat"
+    assert (await bench.games.next_step(game.id)).kind == "gm"
+    with pytest.raises(ValidationError, match="not this seat's turn"):
+        async with bench.env.write():
+            await bench.table.pass_turn(game.id, mara.id)
 
 
-async def test_proactive_compaction_survives_restart_and_roll_interrupts_queue(bench):
-    from pydantic_ai.messages import CompactionPart, ModelRequest, ModelResponse, TextPart, UserPromptPart
+async def test_human_roll_interrupts_the_queue_and_side_channels_stay_off_stage(bench):
+    from pydantic_ai.messages import UserPromptPart
 
     game = await bench.open(bench.me())
     seats = await bench.seats(game.id)
     gm, human, next_seat = seats["GM"], seats["Mara"], seats["Quinn"]
     await bench.turns.run(game.id, gm.id)
-    session = await bench.env.repos.seat_agent_sessions.get(gm.id)
-    history = ModelMessagesTypeAdapter.validate_json(session.messages_json)
-    for beat in range(12):
-        history.extend(
-            [
-                ModelRequest(parts=[UserPromptPart(f"Beat {beat}: " + "The tower has a bell. " * 50)]),
-                ModelResponse(parts=[TextPart(f"Decision {beat}.")]),
-            ]
-        )
     async with bench.env.write():
-        await bench.env.repos.seat_agent_sessions.put(
-            session.model_copy(update={"messages_json": ModelMessagesTypeAdapter.dump_json(history).decode()})
-        )
         await bench.table.call_on(game.id, [next_seat.id])
         await bench.table.request_roll(game.id, human.id, "Listen", formula="1d6")
     assert (await bench.games.next_step(game.id, force=True)).kind == "none"
     async with bench.env.write():
         await bench.table.roll(game.id, human.id)
         await bench.table.table_talk(game.id, "Take a short break.", sender=human.id)
+        await bench.table.whisper(game.id, human.id, "Psst, the bell.", sender=human.id)
     assert (await bench.games.next_step(game.id)).kind == "gm"
-    await bench.turns.run(game.id, gm.id, compact=True)
-    restored = await bench.env.repos.seat_agent_sessions.get(gm.id)
-    messages = ModelMessagesTypeAdapter.validate_json(restored.messages_json)
-    assert any(isinstance(part, CompactionPart) for message in messages for part in message.parts)
-    assert len(messages) < len(history)
+    await bench.turns.run(game.id, gm.id)
+    session = await bench.env.repos.seat_agent_sessions.get(gm.id)
+    messages = ModelMessagesTypeAdapter.validate_json(session.messages_json)
     payload = json.loads([p.content for m in messages for p in m.parts if isinstance(p, UserPromptPart)][-1])
-    assert [e["text"] for e in payload["out_of_character"]] == ["Take a short break."]
-    assert all(e["kind"] != "ooc" for e in payload["events"])
+    assert [e["kind"] for e in payload["events"]] == ["system", "roll"]
+    assert "Take a short break." not in session.messages_json and "Psst, the bell." not in session.messages_json
     assert (await bench.games.next_step(game.id)).seat_id == next_seat.id
 
 
@@ -284,12 +274,14 @@ async def test_compaction_restores_private_records_to_their_own_seat(bench):
     game = await bench.open()
     seats = await bench.seats(game.id)
     mara, quinn = seats["Mara"], seats["Quinn"]
+    async with bench.env.write():
+        await bench.table.call_on(game.id, [mara.id, quinn.id])
     await bench.turns.run(game.id, mara.id)
     await bench.turns.run(game.id, quinn.id)
     async with bench.env.write():
-        await bench.table.reveal(game.id, mara.id, "Cipher", "The private bell number is 712.")
+        await bench.table.reveal(game.id, seats=[mara.id], title="Cipher", text="The private bell number is 712.")
         await bench.table.write_note(game.id, mara.id, "Privately promised the ferryman a silver piece.")
-        await bench.table.reveal(game.id, quinn.id, "Compass", "The compass points to the mill.")
+        await bench.table.reveal(game.id, seats=[quinn.id], title="Compass", text="The compass points to the mill.")
         for seat in (mara, quinn):
             session = await bench.env.repos.seat_agent_sessions.get(seat.id)
             history = ModelMessagesTypeAdapter.validate_json(session.messages_json)
@@ -305,7 +297,7 @@ async def test_compaction_restores_private_records_to_their_own_seat(bench):
             )
     summaries = {}
     for seat in (mara, quinn):
-        await bench.turns.run(game.id, seat.id, compact=True)
+        assert await bench.turns.compact(game.id, seat.id)
         session = await bench.env.repos.seat_agent_sessions.get(seat.id)
         restored = ModelMessagesTypeAdapter.validate_json(session.messages_json)
         summaries[seat.name] = next(p.content for m in restored for p in m.parts if isinstance(p, CompactionPart))
@@ -320,6 +312,8 @@ async def test_new_model_resumes_native_seat_history_without_prior_provider_reas
 
     game = await bench.open()
     seat = (await bench.seats(game.id))["Mara"]
+    async with bench.env.write():
+        await bench.table.call_on(game.id, [seat.id])
     await bench.turns.run(game.id, seat.id)
     session = await bench.env.repos.seat_agent_sessions.get(seat.id)
     history = ModelMessagesTypeAdapter.validate_json(session.messages_json)
@@ -351,6 +345,7 @@ async def test_new_model_resumes_native_seat_history_without_prior_provider_reas
                 }
             )
         )
+        await bench.table.call_on(game.id, [seat.id])
     await bench.turns.run(game.id, seat.id)
     resumed = await bench.env.repos.seat_agent_sessions.get(seat.id)
     assert resumed.model_id == session.model_id
@@ -413,13 +408,13 @@ async def test_calculator_accepts_local_mutations_and_reports_committed_edits(be
     mara = seats["Mara"]
     seq = await bench.env.repos.game_events.last_seq(game.id)
     with pytest.raises(ValidationError, match="read-only inputs"):
-        await bench.table.prepare_calculation(game.id, "state['game']['sentinel_hp'] = -2; -2", "Apply damage")
+        await bench.table.prepare_calculation(game.id, "state['sentinel_hp'] = -2; -2", "Apply damage")
     assert await bench.env.repos.game_events.last_seq(game.id) == seq
     for code, expected in (
         ("temp = docs['Mara'].copy(); temp['hp'] = 8; temp['hp']", 0),
         (
             """hp = 7 - 9
-edits = [{'seat':'Mara','key':'spell_slots','value':'2/4'}]
+edits = [{'doc':'Mara','key':'spell_slots','value':'2/4'}]
 edits.append({'key':'sentinel_hp','value':hp})
 {'result':hp, 'apply':edits}""",
             2,
@@ -429,8 +424,8 @@ edits.append({'key':'sentinel_hp','value':hp})
         async with bench.env.write():
             event = await bench.table.record_calculation(game.id, calc, expected_seq=seq)
         assert event.detail.mechanics["committed_edits"] == expected
-    assert (await bench.env.repos.game_state.get(game.id, mara.id, "spell_slots")).value == "2/4"
-    assert (await bench.env.repos.game_state.get(game.id, None, "sentinel_hp")).value == -2
+    assert (await bench.env.repos.game_state.get(game.id, mara.entity_id, "spell_slots")).value == "2/4"
+    assert (await bench.env.repos.game_state.get(game.id, "", "sentinel_hp")).value == -2
 
 
 async def test_private_delivery_receipts_identify_both_audiences_without_echoing_content(bench):
@@ -445,7 +440,7 @@ async def test_private_delivery_receipts_identify_both_audiences_without_echoing
     steps = iter(
         [
             {"tool_name": "give_clue", "arguments": {"seats": ["Mara"], "title": "Code word", "text": "A red key."}},
-            {"tool_name": "whisper", "arguments": {"seat": "Mara", "text": "The key is engraved."}},
+            {"tool_name": "give_clue", "arguments": {"title": "Gate sign", "text": "Closed at dusk."}},
             {"tool_name": "call_on", "arguments": {"seats": ["Quinn"]}},
             "The gate is quiet.",
         ]
@@ -460,17 +455,20 @@ async def test_private_delivery_receipts_identify_both_audiences_without_echoing
     session = await bench.env.repos.seat_agent_sessions.get(seats["GM"].id)
     history = ModelMessagesTypeAdapter.validate_json(session.messages_json)
     receipts = [
-        p.content
+        json.loads(p.content)
         for m in history
         for p in m.parts
-        if isinstance(p, ToolReturnPart) and p.tool_name in ("give_clue", "whisper")
+        if isinstance(p, ToolReturnPart) and p.tool_name == "give_clue"
     ]
-    assert len(receipts) == 2
-    for raw, channel in zip(receipts, ("private clue", "private whisper"), strict=True):
-        receipt = json.loads(raw)
-        assert receipt["delivered_via"] == channel and receipt["recipients"] == ["Mara"]
-        assert receipt["next_narration"] == {"channel": "scene", "audience": ["GM", "Quinn"]}
-        assert all(private not in raw for private in ("Code word", "A red key", "engraved"))
+    private, public = receipts
+    assert private["delivered_via"] == "private clue" and private["recipients"] == ["Mara"]
+    assert private["next_narration"] == {"channel": "scene", "audience": ["GM", "Quinn"]}
+    assert public == {"delivered_via": "public clue", "audience": ["GM", "Quinn"]}
+    assert all(secret not in json.dumps(receipts) for secret in ("Code word", "A red key", "Closed at dusk"))
+    reveals = [e for e in await bench.visible(game.id, None) if e.kind == "reveal"]
+    assert [(e.text, e.visibility.kind) for e in reveals] == [("A red key.", "seats"), ("Closed at dusk.", "scene")]
+    assert reveals[1].visibility.seat_ids == (seats["GM"].id, seats["Quinn"].id)
+    assert "A red key." not in {e.text for e in await bench.visible(game.id, seats["Quinn"].id)}
 
 
 async def test_gm_tools_use_the_shared_scene_and_reject_a_party_group(bench):
@@ -486,14 +484,17 @@ async def test_gm_tools_use_the_shared_scene_and_reject_a_party_group(bench):
         game, gm, {}, bench.table, turn.rule_tool_service, turn.transaction, 0, EventVisibility(kind="scene"), 0
     )
     catalogue = {tool.name: tool.parameters["properties"] for tool in tools.catalogue()}
-    assert set(catalogue["update_scene"]) == {"title", "time", "place", "image", "members"}
+    assert set(catalogue["update_scene"]) == {"title", "time", "place", "image", "add_members", "remove_members"}
     assert [name for name, properties in catalogue.items() if "group" in properties] == []
     prompts = []
     steps = iter(
         [
             {"tool_name": "update_scene", "arguments": {"group": "tower", "title": "Tower"}},
-            {"tool_name": "update_scene", "arguments": {"title": "Belfry", "members": ["Quinn", "Oren"]}},
-            {"tool_name": "inspect_seat", "arguments": {"seat": "Mara"}},
+            {
+                "tool_name": "update_scene",
+                "arguments": {"title": "Belfry", "add_members": ["Oren"], "remove_members": ["Mara"]},
+            },
+            {"tool_name": "read_doc", "arguments": {"ref": "Mara"}},
             {"tool_name": "call_on", "arguments": {"seats": ["Oren"]}},
             "Oren waits by the bell.",
         ]
@@ -508,13 +509,10 @@ async def test_gm_tools_use_the_shared_scene_and_reject_a_party_group(bench):
     await bench.turns.run(game.id, gm.id)
     beat = json.loads(prompts[0])
     assert "group" not in beat
-    assert [(s["name"], s["on_scene"]) for s in beat["seats"]] == [
-        ("GM", True),
-        ("Mara", True),
-        ("Quinn", True),
-        ("Oren", False),
-    ]
+    assert [s["name"] for s in beat["scene"]["on_scene"]] == ["Mara", "Quinn"]
+    assert [s["name"] for s in beat["scene"]["off_scene"]] == ["Oren"]
     assert "Unknown argument group" in prompts[1]
+    assert "entered: Oren" in prompts[2] and "left: Mara" in prompts[2]
     game = await bench.games.game(game.id)
     assert game.scene == Scene(title="Belfry") and game.pending_speakers == (oren.id,)
     assert [s.on_scene for s in (await bench.seats(game.id)).values()] == [True, False, True, True]
@@ -525,7 +523,7 @@ async def test_gm_tools_use_the_shared_scene_and_reject_a_party_group(bench):
         for p in m.parts
         if isinstance(p, ToolReturnPart)
     }
-    assert json.loads(returns["inspect_seat"])["on_scene"] is False and "group" not in returns["inspect_seat"]
+    assert json.loads(returns["read_doc"])["seat"] == {"on_scene": False, "controller": "ai"}
     narration = [e for e in await bench.visible(game.id, None) if e.kind == "narration"][-1]
     assert narration.text == "Oren waits by the bell."
     assert narration.visibility == EventVisibility(kind="scene", seat_ids=(gm.id, seats["Quinn"].id, oren.id))

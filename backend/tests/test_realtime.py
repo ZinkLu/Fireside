@@ -89,9 +89,9 @@ def test_cursor_replays_missed_frames_and_unknown_cursor_resyncs(client, realtim
     gid = game["id"]
     with realtime() as rt:
         rt.subscribe("game", gid)
-        client.post(f"{API}/games/{gid}/posts", json={"speech": "RT-First", "client_key": "a"})
+        client.post(f"{API}/games/{gid}/posts", json={"kind": "ooc", "speech": "RT-First", "client_key": "a"})
         cursor = rt.until(_has_text("RT-First"))["id"]
-    client.post(f"{API}/games/{gid}/posts", json={"speech": "RT-While offline", "client_key": "b"})
+    client.post(f"{API}/games/{gid}/posts", json={"kind": "ooc", "speech": "RT-While offline", "client_key": "b"})
     with realtime() as rt:
         assert rt.subscribe("game", gid, cursor=cursor)["type"] == "subscribed"
         assert rt.until(_has_text("RT-While offline"))["id"] > cursor
@@ -109,14 +109,14 @@ def test_oversized_backlog_resyncs_instead_of_looping(tmp_path, monkeypatch, con
         gid = _open(c)["id"]
         with connect_realtime(c) as rt:
             rt.subscribe("game", gid)
-            c.post(f"{API}/games/{gid}/posts", json={"speech": "First", "client_key": "k0"})
+            c.post(f"{API}/games/{gid}/posts", json={"kind": "ooc", "speech": "First", "client_key": "k0"})
             cursor = rt.until(_has_text("First"))["id"]
         for i in range(1, 12):
-            c.post(f"{API}/games/{gid}/posts", json={"speech": "Backlog", "client_key": f"k{i}"})
+            c.post(f"{API}/games/{gid}/posts", json={"kind": "ooc", "speech": "Backlog", "client_key": f"k{i}"})
         with connect_realtime(c) as rt:
             assert rt.subscribe("game", gid, cursor=cursor)["type"] == "subscribed"
             assert rt.until(lambda m: m["type"] == "resync")["reason"] == "evicted"
-            c.post(f"{API}/games/{gid}/posts", json={"speech": "After resync", "client_key": "kafter"})
+            c.post(f"{API}/games/{gid}/posts", json={"kind": "ooc", "speech": "After resync", "client_key": "kafter"})
             assert rt.until(_has_text("After resync"))["type"] == "event"
 
 
@@ -140,7 +140,9 @@ def test_guest_is_bound_to_their_game_and_sees_only_their_seat(client, realtime)
         refused = rt.until(lambda m: m["type"] == "error" and m.get("reply_id") == "guest-reply")
         assert refused["code"] == "E_VISIBILITY_DENIED"
         client.post(f"{API}/games/{game['id']}/whispers", json={"text": "RT-Private to other seat", "client_key": "w"})
-        client.post(f"{API}/games/{game['id']}/posts", json={"speech": "RT-All heard", "client_key": "p"})
+        client.post(
+            f"{API}/games/{game['id']}/posts", json={"kind": "ooc", "speech": "RT-All heard", "client_key": "p"}
+        )
         rt.until(_has_text("RT-All heard"))
     assert "RT-Private to other seat" not in json.dumps(rt.seen, ensure_ascii=False)
 
@@ -153,7 +155,9 @@ def test_kicked_guest_stops_receiving_the_game(client, realtime):
         rt.subscribe("game", gid)
         client.put(f"{API}/games/{gid}/seats/{seat['id']}/occupant", json={"occupant": "ai"})
         rt.until(lambda m: m["type"] == "event" and m["event"] == "seat.changed")
-        client.post(f"{API}/games/{gid}/posts", json={"speech": "RT-After handoff", "client_key": "after"})
+        client.post(
+            f"{API}/games/{gid}/posts", json={"kind": "ooc", "speech": "RT-After handoff", "client_key": "after"}
+        )
         with pytest.raises(AssertionError):
             rt.until(_has_text("RT-After handoff"), timeout=1.5)
 
@@ -174,7 +178,9 @@ def test_seat_change_moves_the_live_view(client, realtime):
         client.put(f"{API}/games/{gid}/seats/{mine['id']}/occupant", json={"occupant": "me"})
         rt.until(lambda m: m["type"] == "event" and m["event"] == "seat.changed")
         client.post(f"{API}/games/{gid}/whispers", json={"text": "RT-After sitting"}, headers=guest)
-        client.post(f"{API}/games/{gid}/posts", json={"speech": "RT-All heard", "client_key": "p"}, headers=guest)
+        client.post(
+            f"{API}/games/{gid}/posts", json={"kind": "ooc", "speech": "RT-All heard", "client_key": "p"}, headers=guest
+        )
         rt.until(_has_text("RT-All heard"))
     assert "RT-After sitting" not in json.dumps(rt.seen, ensure_ascii=False)
 
@@ -275,7 +281,7 @@ def test_public_turn_failure_broadcasts_sanitized_error_to_players(client, realt
         actor, step["seat"] = step["seat"], None
         return Step(kind="seat", seat_id=actor) if actor else Step()
 
-    async def failing_run(self, game_id, seat_id, *, on_draft=None, compact=False):
+    async def failing_run(self, game_id, seat_id, *, on_draft=None):
         raise ValidationError(secret)
 
     monkeypatch.setattr(GameService, "next_step", fake_next_step)

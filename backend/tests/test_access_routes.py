@@ -404,7 +404,7 @@ def test_invite_preview_never_leaks_private_content(tmp_path):
         assert (
             c.post(
                 f"{API}/games/{gid}/reveals",
-                json={"seat_id": other_seat["id"], "title": "CLUE_TITLE_MARKER", "text": "CLUE_BODY_MARKER"},
+                json={"seats": [other_seat["id"]], "title": "CLUE_TITLE_MARKER", "text": "CLUE_BODY_MARKER"},
                 headers=owner_headers,
             ).status_code
             == 201

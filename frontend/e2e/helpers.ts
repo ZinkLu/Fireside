@@ -42,6 +42,43 @@ export async function openGame(page: Page, versionId: string, seating: Seating =
   return page.url();
 }
 
+interface FloorState { busy: boolean; pending_speakers: string[]; seats: { id: string; name: string }[] }
+
+/** Wait until the GM has given this seat the floor and no AI step is still in flight. */
+export async function awaitFloor(request: APIRequestContext, gameId: string, seatName: string) {
+  await expect.poll(async () => {
+    const game: FloorState = await (await request.get(`${API}/games/${gameId}`)).json();
+    const seat = game.seats.find(item => item.name === seatName);
+
+    return Boolean(seat) && !game.busy && game.pending_speakers[0] === seat?.id;
+  }, { timeout: 20_000 }).toBe(true);
+}
+
+/** Unread story events for the principal signed in on this page (an invited guest or the local owner). */
+async function unreadOf(page: Page, gameId: string): Promise<number> {
+  return page.evaluate(async (id) => {
+    const stored = Object.values({ ...sessionStorage }).find(value => value.includes("token"));
+    const session: { token?: string } | null = stored ? JSON.parse(stored) : null;
+    const headers: Record<string, string> = session?.token ? { Authorization: `Bearer ${session.token}` } : {};
+    const detail: { unread_count: number } = await (await fetch(`/api/v1/games/${id}`, { headers })).json();
+
+    return detail.unread_count;
+  }, gameId);
+}
+
+/** Read every story beat this page has not read yet, so the composer returns to the dock. */
+export async function readToLatest(page: Page, gameId: string) {
+  const advance = page.locator(".fs-dock-notice, .fs-dock-advance");
+
+  // Beats can still be arriving when this starts; the durable reading cursor says when the page caught up.
+  await expect(async () => {
+    for (let step = 0; step < 20 && (await advance.count()) > 0; step += 1) await advance.first().click();
+
+    expect(await unreadOf(page, gameId)).toBe(0);
+    await expect(advance).toHaveCount(0, { timeout: 500 });
+  }).toPass({ timeout: 20_000 });
+}
+
 export async function openPanel(page: Page, name: string) {
   if (name === "座位") {
     const dialog = page.getByRole("dialog", { name: "座位与邀请" });

@@ -133,6 +133,17 @@ export interface TableCtx {
 
 const statusText = (game: GameDetail) => game.status === "active" ? paceLabels[game.pace] : "已结束";
 
+/** The feed cue for the AI step in flight; arriving text replaces it with the draft itself. */
+function thinkingLabel(game: GameDetail, seatId: string): string | undefined {
+  const gm = game.seats.find((seat) => seat.id === seatId)?.role === "gm";
+
+  if (game.working_phase === "preparing") return "GM 正在准备开场";
+
+  if (game.working_phase === "thinking") return gm ? "GM 正在构思" : `${seatNameOf(game.seats, seatId)}正在斟酌`;
+
+  return undefined;
+}
+
 function tabContent(ctx: TableCtx, key: PanelKey): ReactNode {
   const unread = Boolean(ctx.unread[key]);
   const pulse = ctx.tabPulse[key];
@@ -283,6 +294,7 @@ function FeedLines({ ctx }: { ctx: TableCtx }) {
             <ThinkingCue
               name={seatNameOf(game.seats, thinking)}
               gm={game.seats.find((seat) => seat.id === thinking)?.role === "gm"}
+              label={thinkingLabel(game, thinking)}
             />
           ) : null}
           {game.status === "ended" ? (

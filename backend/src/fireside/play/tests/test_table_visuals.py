@@ -126,22 +126,25 @@ async def test_projection_enforces_spoiler_boundary_for_seats_places_reveals_and
             await tables.set_scene(game.id, place=docs["tavern"], members=[quinn.id])
             await tables.speak_as(game.id, "old lantern", speech="Keep your lamp low.")
             await tables.gm_roll(game.id, "Scribe", formula="1d20", secret=True)
-            await tables.reveal(game.id, mara.id, "Sealed Note", "Broken wax seal.", doc=docs["letter"])
+            await tables.reveal(
+                game.id, seats=[mara.id], title="Sealed Note", text="Broken wax seal.", doc=docs["letter"]
+            )
 
         async with env.read():
             seats = {s.name: s for s in await env.repos.seats.for_game(game.id)}
             mara_v = await games.view(game.id, seats["Mara"])
             quinn_v = await games.view(game.id, seats["Quinn"])
             gm_v = await games.view(game.id, seats["GM"])
-            mara_book = await games.book(game.id, seats["Mara"].id)
+            mara_reveals = await env.repos.game_events.visible(game.id, seats["Mara"].id, kinds=("reveal",))
 
         # Mara is away: scene_place is None, tavern/keeper/quinn/oren must NOT leak,
         # but her own portrait and her private reveal doc ARE included.
         assert mara_v.scene_place is None
         assert set(mara_v.images) == {docs["mara"], docs["letter"]}
         assert mara_v.images[docs["letter"]].key == assets["letter"].blob_ref
-        # Clue attachment is on the reveal event only, never written to notebooks / KnowledgeEntry.
-        assert all(entry.entity_id is None for entry in mara_book.entries if entry.source == "revealed")
+        # The clue attachment lives on the reveal event only and never overwrites the notebook.
+        assert [(e.detail.knowledge_title, e.detail.doc) for e in mara_reveals] == [("Sealed Note", docs["letter"])]
+        assert seats["Mara"].note == ""
 
         # Quinn is on scene: sees Quinn, Tavern (current place), and Bell Keeper (spoke on scene via alias).
         # Must NOT see Mara (away), Oren (hidden secret roll), Vault (unvisited), or Letter (Mara's private clue).
@@ -171,6 +174,7 @@ async def test_runtime_doc_pointers_on_posts_rolls_scene_changes_and_agent_tools
         async with env.write():
             # Place-only scene change (empty title/time) still emits a scene event with detail.doc.
             await tables.set_scene(game.id, place=docs["tavern"])
+            await tables.call_on(game.id, [mara.id])
             post_events = await tables.post(game.id, mara.id, speech="Anyone home?", action="Knocks twice.")
             await tables.request_roll(game.id, mara.id, "Listen", formula="1d20")
             # Improvised non-character NPC still works with detail.doc=None.
@@ -199,7 +203,7 @@ async def test_runtime_doc_pointers_on_posts_rolls_scene_changes_and_agent_tools
         tools = TurnTools(
             await games.game(game.id),
             gm,
-            index,
+            version.content,
             tables,
             rules,
             env.write,
@@ -220,7 +224,7 @@ async def test_runtime_doc_pointers_on_posts_rolls_scene_changes_and_agent_tools
         with pytest.raises(ValidationError):
             await tools.update_scene(deps, place="No Such Room")
         # give_clue resolves doc by name and attaches to the reveal event only.
-        await tools.give_clue(deps, ["Mara"], "Letter", "The wax is unbroken.", doc="Wax Letter")
+        await tools.give_clue(deps, title="Letter", text="The wax is unbroken.", doc="Wax Letter", seats=["Mara"])
         async with env.read():
             reveals = [e for e in await env.repos.game_events.visible(game.id, mara.id) if e.kind == "reveal"]
         assert reveals[-1].detail.doc == docs["letter"]

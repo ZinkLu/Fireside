@@ -31,14 +31,27 @@ class HarnessSettings(BaseModel):
         8_000, ge=500, le=200_000, description="Maximum tool result length before storing it separately"
     )
     spill_preview_chars: int = Field(1_000, ge=100, le=20_000, description="Length of a stored tool result preview")
-    compact: bool = Field(True, description="Compact the history as it approaches the context window")
+    compact: bool = Field(True, description="Compact the history in the background as it approaches the context window")
     compact_target_fraction: float = Field(
-        0.75, gt=0.1, lt=1.0, description="Target fraction of the model context window"
+        0.70, gt=0.1, lt=1.0, description="Fraction of the model context window that triggers compaction"
+    )
+    compact_trigger_tokens: int | None = Field(
+        None,
+        ge=1_000,
+        le=10_000_000,
+        description="Absolute history size in tokens that also triggers compaction; the lower threshold wins",
     )
     compact_keep_tool_pairs: int = Field(3, ge=0, le=50, description="Recent tool calls to keep during compaction")
     compact_keep_messages: int = Field(
         8, ge=2, le=100, description="Recent messages to preserve verbatim during summarization"
     )
+
+    def compact_threshold(self, context_window: int) -> int:
+        """History size that starts background compaction: whichever of the two gates fires first."""
+        by_fraction = int(context_window * self.compact_target_fraction)
+        if self.compact_trigger_tokens is None:
+            return by_fraction
+        return min(by_fraction, self.compact_trigger_tokens)
 
 
 class AgentTemplate(BaseModel):

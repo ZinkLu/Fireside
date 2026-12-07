@@ -33,7 +33,6 @@ class Base(MappedAsDataclass, DeclarativeBase):
                 ids.ModuleVersionId,
                 ids.GameId,
                 ids.GameEventId,
-                ids.KnowledgeId,
                 ids.EntityId,
                 ids.SeatId,
                 ids.UsageId,

@@ -16,7 +16,7 @@ const HUMAN_GM_SEATS = [
 
 const baseGame = {
   status: "active",
-  pace: "free",
+  pace: "active",
   busy: false,
   working_seat_id: null,
   error: null,
@@ -60,8 +60,8 @@ test("unread local beats switch dock to full playback card unless typing protect
   assert.equal(drafted.compactPlaybackNotice, true);
 });
 
-test("player skip uses explicit pass semantics instead of AI continue availability", () => {
-  // Free mode permits an explicit pass even when no AI step is currently available.
+test("a seated player speaks and passes only at the head of the GM's queue", () => {
+  // Without the floor the player cannot cut in; an idle AI table offers to take the next step instead.
   const idle = resolveTableDock({
     game: baseGame,
     hasLocalWork: false,
@@ -69,27 +69,33 @@ test("player skip uses explicit pass semantics instead of AI continue availabili
     hasComposerDraft: false,
   });
 
-  assert.equal(idle.canPlayerSkip, true);
-  assert.equal(idle.statusMessage, undefined);
+  assert.equal(idle.canPlayerSpeak, false);
+  assert.equal(idle.canPlayerSkip, false);
+  assert.equal(idle.playerCanAdvance, true);
+  assert.equal(idle.statusMessage, "故事在等下一步");
 
-  // Turns mode permits pass at the head of the queue, independently of /continue.
   const calledOnHuman = resolveTableDock({
-    game: { ...baseGame, pace: "turns", pending_speakers: ["p1"] },
+    game: { ...baseGame, pending_speakers: ["p1"] },
     hasLocalWork: false,
     composerFocused: false,
     hasComposerDraft: false,
   });
 
+  assert.equal(calledOnHuman.canPlayerSpeak, true);
   assert.equal(calledOnHuman.canPlayerSkip, true);
+  assert.equal(calledOnHuman.playerCanAdvance, false);
+  assert.equal(calledOnHuman.statusMessage, undefined);
 
   const waitingForOther = resolveTableDock({
-    game: { ...baseGame, pace: "turns", pending_speakers: ["p2", "p1"] },
+    game: { ...baseGame, pending_speakers: ["p2", "p1"] },
     hasLocalWork: false,
     composerFocused: false,
     hasComposerDraft: false,
   });
 
+  assert.equal(waitingForOther.canPlayerSpeak, false);
   assert.equal(waitingForOther.canPlayerSkip, false);
+  assert.equal(waitingForOther.statusMessage, "等冯二娘开口");
 
   const humanGm = resolveTableDock({
     game: { ...baseGame, seats: HUMAN_GM_SEATS },
@@ -98,7 +104,19 @@ test("player skip uses explicit pass semantics instead of AI continue availabili
     hasComposerDraft: false,
   });
 
-  assert.equal(humanGm.canPlayerSkip, true);
+  assert.equal(humanGm.canPlayerSkip, false);
+  assert.equal(humanGm.playerCanAdvance, false);
+  assert.equal(humanGm.statusMessage, "等 GM 叙述");
+
+  const paused = resolveTableDock({
+    game: { ...baseGame, pace: "paused", pending_speakers: ["p1"] },
+    hasLocalWork: false,
+    composerFocused: false,
+    hasComposerDraft: false,
+  });
+
+  assert.equal(paused.canPlayerSpeak, false);
+  assert.equal(paused.canPlayerSkip, false);
 
   // Playback and pending rolls keep their own separate primary actions.
   const withRoll = resolveTableDock({
@@ -109,6 +127,7 @@ test("player skip uses explicit pass semantics instead of AI continue availabili
   });
 
   assert.equal(withRoll.canPlayerSkip, false);
+  assert.equal(withRoll.playerCanAdvance, false);
 
   const reading = resolveTableDock({
     game: baseGame,
@@ -140,6 +159,20 @@ test("spectator receives clickable advance when AI is idle and quiet status whil
 
   assert.equal(spectatorBusy.spectatorCanAdvance, false);
   assert.equal(spectatorBusy.statusMessage, "GM 正在铺陈…");
+
+  // The working phase tells the opening preparation and thinking apart from arriving text.
+  const phaseCopy = (working_seat_id, working_phase) => resolveTableDock({
+    game: { ...baseGame, my_seat_id: null, me_role: null, busy: true, working_seat_id, working_phase },
+    hasLocalWork: false,
+    composerFocused: false,
+    hasComposerDraft: false,
+  }).statusMessage;
+
+  assert.equal(phaseCopy("gm", "preparing"), "GM 正在准备开场…");
+  assert.equal(phaseCopy("gm", "thinking"), "GM 正在构思…");
+  assert.equal(phaseCopy("gm", "narrating"), "GM 正在铺陈…");
+  assert.equal(phaseCopy("p2", "thinking"), "冯二娘正在斟酌…");
+  assert.equal(phaseCopy("p2", "narrating"), "冯二娘正在落笔…");
 
   const spectatorWaitingHuman = resolveTableDock({
     game: { ...baseGame, my_seat_id: null, me_role: null, pending_speakers: ["p1"] },
@@ -174,7 +207,7 @@ test("ended games finish draining local unread beats before switching to the end
   assert.equal(finished.fullPlaybackCard, false);
 });
 
-test("paused and turns-mode waiting states surface quiet status copy and error retry gating", () => {
+test("paused and queued waiting states surface quiet status copy and error retry gating", () => {
   const paused = resolveTableDock({
     game: { ...baseGame, pace: "paused", error: "timeout" },
     hasLocalWork: false,
@@ -195,7 +228,7 @@ test("paused and turns-mode waiting states surface quiet status copy and error r
   assert.equal(errorActive.canRetryError, true);
 
   const turnsOther = resolveTableDock({
-    game: { ...baseGame, pace: "turns", pending_speakers: ["p2"] },
+    game: { ...baseGame, pending_speakers: ["p2"] },
     hasLocalWork: false,
     composerFocused: false,
     hasComposerDraft: false,

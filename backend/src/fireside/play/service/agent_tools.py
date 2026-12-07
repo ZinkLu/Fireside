@@ -1,4 +1,4 @@
-"""Stable tool catalogues scoped to a single seat and controller."""
+"""Converged tool catalogues for the front-stage GM, the backstage Director and AI seats."""
 
 from __future__ import annotations
 
@@ -7,26 +7,49 @@ import json
 from collections import Counter
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fireside_docs.body_images import extract_body_images, project_images_for_play
-from fireside_kernel.errors import DomainError, ErrorCode, NotFound, ValidationError
+from fireside_kernel.errors import DomainError, ErrorCode, ValidationError
 from fireside_kernel.repositories import TransactionScope
 from pydantic import Field
 
 from fireside.agents.loop import LoopTool
 from fireside.agents.tools import TurnDeps, define_tool
-from fireside.models.ids import EntityId, SeatId
+from fireside.models.ids import SeatId
 from fireside.models.module import ModuleContent
 from fireside.models.play import EventVisibility, Game, RollComparator, Seat
 from fireside.models.world import Entity, document_paths
+from fireside.play.live import live_attributes, state_overlay
 from fireside.play.service.rule_tools import RuleToolService
 from fireside.play.service.table import TableService
 
+ToolRole = Literal["gm", "director", "seat"]
+SearchScope = Literal["all", "module", "rule", "world"]
+
+_SEARCH_LIMIT = 30
+
 
 def document_index(content: ModuleContent) -> dict[str, Entity]:
+    """Module documents by directory path."""
     dirs = document_paths(content.file_tree)
     return {"/".join((*dirs.get(e.id, ()), e.name)): e for e in content.entities}
+
+
+def _searchable(ref: str, doc: Entity) -> str:
+    summary = project_images_for_play(doc.summary)
+    body = project_images_for_play(doc.body_markdown)
+    return f"{ref} {doc.doc_type} {' '.join(doc.aliases)} {summary} {body}".casefold()
+
+
+def available_sources(content: ModuleContent, rules_title: str) -> dict[str, object]:
+    """The reference sources bound to this game; an unbound kind is absent rather than empty."""
+    sources: dict[str, object] = {"module": content.title}
+    if rules_title:
+        sources["rule"] = rules_title
+    if content.sources:
+        sources["world"] = [source.name for source in content.sources]
+    return sources
 
 
 class TurnTools:
@@ -34,20 +57,24 @@ class TurnTools:
         self,
         game: Game,
         seat: Seat,
-        docs: dict[str, Entity],
+        content: ModuleContent,
         tables: TableService,
         rules: RuleToolService,
         transaction: TransactionScope,
         cursor: int,
         visibility: EventVisibility,
         start_seq: int,
+        *,
+        role: ToolRole | None = None,
     ) -> None:
-        self.game, self.seat, self.docs = game, seat, docs
+        self.game, self.seat, self.content = game, seat, content
         self.tables, self.rules, self.transaction = tables, rules, transaction
+        self.role: ToolRole = role or ("gm" if seat.role == "gm" else "seat")
         self.start_seq = start_seq
         self.cursor = cursor
         self.occurrences: Counter[str] = Counter()
         self.contributed = False
+        self.passed = False
         self.responders: tuple[SeatId, ...] = ()
         self.visibility = visibility
 
@@ -80,137 +107,101 @@ class TurnTools:
 
     async def resolve_seat(self, name: str) -> Seat:
         seats = await self.tables.seats.for_game(self.game.id)
-        matches = [s for s in seats if name.casefold() in {n.casefold() for n in (s.id, s.name, *s.aliases)}]
+        matches = [
+            s
+            for s in seats
+            if s.role != "gm" and name.strip().casefold() in {n.casefold() for n in (s.id, s.name, *s.aliases)}
+        ]
         if len(matches) != 1:
-            raise ValidationError(f"Choose an unambiguous seat name or ID: {name!r}.")
+            raise ValidationError(f"Choose an unambiguous seated character name: {name!r}.")
         return matches[0]
 
-    def resolve_doc(self, ref: str) -> Entity:
-        query = ref.strip().strip("/")
-        if not query:
-            raise ValidationError("Supply a document path or name.")
-        if query in self.docs:
-            return self.docs[query]
-        lower = query.casefold()
-        by_path = [doc for path, doc in self.docs.items() if path.casefold() == lower]
-        if len(by_path) == 1:
-            return by_path[0]
-        by_id = [doc for doc in self.docs.values() if doc.id == query]
-        if len(by_id) == 1:
-            return by_id[0]
-        by_name = [doc for doc in self.docs.values() if doc.name.casefold() == lower]
-        if len(by_name) == 1:
-            return by_name[0]
-        if len(by_name) > 1:
-            raise ValidationError(f"Ambiguous document name {ref!r}; use its full directory path.")
-        by_alias = [doc for doc in self.docs.values() if any(alias.casefold() == lower for alias in doc.aliases)]
-        if len(by_alias) == 1:
-            return by_alias[0]
-        if len(by_alias) > 1:
-            raise ValidationError(f"Ambiguous document alias {ref!r}; use its full directory path.")
-        raise ValidationError(f"Unknown document {ref!r}. Use a path from the module directory.")
+    # ---------------------------------------------------------------- reading
 
-    async def read_doc(self, deps: TurnDeps, path: str) -> str:
-        """Read a frozen module document by its directory path."""
-        doc = self.docs.get(path)
-        if doc is None:
-            raise NotFound("document", path)
-        body_imgs = extract_body_images(doc.body_markdown)
+    async def search_docs(self, deps: TurnDeps, query: str, scope: SearchScope = "all") -> str:
+        """Search this game's frozen reference material and return refs for read_doc.
+        Scope narrows the search to the module, the bound rules or the bound worlds; unbound sources are skipped.
+        """
+        terms = query.casefold().split()
+        if not terms:
+            raise ValidationError("Supply search words.")
+        game = await self.tables.game_service.game(self.game.id)
+        searched: list[str] = []
+        results: list[dict[str, str]] = []
+        if scope in ("all", "module"):
+            searched.append("module")
+            results.extend(
+                {"ref": ref, "type": doc.doc_type, "source": "module"}
+                for ref, doc in document_index(self.content).items()
+                if all(t in _searchable(ref, doc) for t in terms)
+            )
+        if scope in ("all", "rule") and game.rule_snapshot_id:
+            searched.append("rule")
+            paths = await self.rules.search_paths(self.game.id, query, for_play=True)
+            results.extend({"ref": f"rule:{path}", "type": "rule", "source": "rule"} for path in paths)
+        if scope in ("all", "world") and self.content.sources:
+            searched.append("world")
+            entries = await self.rules.search_world(self.game.id, query, for_play=True)
+            results.extend(
+                {"ref": f"world:{entry.world_name}/{entry.name}", "type": entry.doc_type, "source": "world"}
+                for entry in entries
+            )
+        if not searched:
+            raise ValidationError(f"No {scope} source is bound to this game. Search the module instead.")
+        return json.dumps({"searched": searched, "results": results[:_SEARCH_LIMIT]}, ensure_ascii=False)
+
+    async def read_doc(self, deps: TurnDeps, ref: str) -> str:
+        """Read a frozen document by path, unique name or alias; prefix rule: or world: for bound references.
+        Returns its body, live attributes, image labels and, for a seated character, presence and controller.
+        """
+        game = await self.tables.game_service.game(self.game.id)
+        doc, _ = await self.tables.resolve_frozen_doc(game, ref)
+        overlay = state_overlay(await self.tables.game_state.for_game(game.id))
         payload: dict[str, object] = {
             "name": doc.name,
+            "type": doc.doc_type,
             "summary": project_images_for_play(doc.summary),
-            "attributes": doc.attributes,
+            "attributes": live_attributes(doc, overlay),
             "body": project_images_for_play(doc.body_markdown),
         }
-        if body_imgs:
-            payload["images"] = [img.alt.strip() or str(i) for i, img in enumerate(body_imgs, 1)]
+        images = extract_body_images(doc.body_markdown)
+        if images:
+            payload["images"] = [img.alt.strip() or str(i) for i, img in enumerate(images, 1)]
+        seat = next(
+            (s for s in await self.tables.seats.for_game(game.id) if s.role != "gm" and s.entity_id == doc.id), None
+        )
+        if seat is not None:
+            payload["seat"] = {"on_scene": seat.on_scene, "controller": seat.occupant.kind}
         return json.dumps(payload, ensure_ascii=False)
 
-    async def search_module(self, deps: TurnDeps, query: str) -> list[str]:
-        """Find module paths containing the given words."""
-        terms = query.casefold().split()
-        return [
-            p
-            for p, d in self.docs.items()
-            if all(
-                t
-                in (
-                    p + " " + project_images_for_play(d.summary) + " " + project_images_for_play(d.body_markdown)
-                ).casefold()
-                for t in terms
-            )
-        ][:40]
-
-    async def search_rules(self, deps: TurnDeps, query: str) -> str:
-        """Search the bound rule snapshot and return matching document paths."""
-        return await self.rules.search(self.game.id, query, for_play=True)
-
-    async def read_rule(self, deps: TurnDeps, path: str) -> str:
-        """Read a linked rule title or a path returned by search_rules in this game's rule snapshot."""
-        return project_images_for_play(await self.rules.read(self.game.id, path))
-
-    async def search_world(self, deps: TurnDeps, query: str) -> str:
-        """Find matching entries in this adventure's pinned public worlds, including local overrides."""
-        results = await self.rules.search_world(self.game.id, query, for_play=True)
-        return json.dumps(
-            [
-                {
-                    "name": r.name,
-                    "world": r.world_name,
-                    "type": r.doc_type,
-                    "snapshot_id": r.snapshot_id,
-                    "document_id": r.document_id,
-                }
-                for r in results
-            ],
-            ensure_ascii=False,
-        )
-
-    async def read_world(self, deps: TurnDeps, snapshot_id: str, document_id: str) -> str:
-        """Read one effective world entry returned by search_world."""
-        doc = await self.rules.read_world(self.game.id, snapshot_id, EntityId(document_id))
-        return json.dumps(
-            {"name": doc.name, "attributes": doc.attributes, "body": project_images_for_play(doc.body_markdown)},
-            ensure_ascii=False,
-        )
-
-    async def inspect_seat(self, deps: TurnDeps, seat: str) -> str:
-        """Inspect whether a seat is on scene, and its notebook, character document and live attributes."""
-        s = await self.resolve_seat(seat)
-        state = await self.tables.game_state.for_game(self.game.id)
-        return json.dumps(
-            {
-                "name": s.name,
-                "on_scene": s.on_scene,
-                "controller": s.occupant.kind,
-                "document": project_images_for_play(s.body_markdown),
-                "note": project_images_for_play(s.note),
-                "state": {i.key: i.value for i in state if i.seat_id == s.id},
-            },
-            ensure_ascii=False,
-        )
+    # ---------------------------------------------------------------- mechanics
 
     async def roll_dice(
         self,
         deps: TurnDeps,
         formula: str,
         actor: str,
+        reason: str,
+        basis: str = "",
         target: int | None = None,
         comparator: RollComparator = ">=",
         secret: bool = False,
     ) -> str:
-        """Roll real dice for the actor making the roll, including an unseated defender making a save.
-        Use kh/kl for keep-high/low pools. Hidden details are GM-only.
+        """Roll for an unseated actor, damage or a hidden check. Use kh/kl for keep-high/low pools.
+        Basis records how the modifier was derived from live attributes and rules, for example
+        "WIS 13 (+1) + proficiency 2, Perception trained". Secret rolls stay behind the screen.
         """
-        key = self.key("roll_dice", [formula, actor, target, comparator, secret])
+        key = self.key("roll_dice", [formula, actor, reason, basis, target, comparator, secret])
         async with self.write():
             e = await self.tables.gm_roll(
                 self.game.id,
                 actor,
+                reason,
                 formula=formula,
                 target=target,
                 comparator=comparator,
                 secret=secret,
+                basis=basis,
                 client_key=key,
             )
         return json.dumps(e.detail.roll.model_dump(), ensure_ascii=False) if e.detail.roll else e.text
@@ -221,18 +212,26 @@ class TurnTools:
         seat: str,
         formula: str,
         reason: str,
+        basis: str = "",
         target: int | None = None,
         comparator: RollComparator = ">=",
     ) -> str:
-        """Request a check from its actual roller. For a saving throw, select the defending seat.
-        Use roll_dice for an unseated defender. Inspect the roller's attributes to verify every bonus.
-        AI rolls immediately. Wait for a human's click.
+        """Ask an on-scene seated character for a check; for a saving throw, select the defending seat.
+        Read the roller's live attributes first and state the derivation in basis. A recorded skill total
+        already includes proficiency. AI controllers roll at once; a human rolls on their own click.
         """
-        key = self.key("request_player_roll", [seat, formula, reason, target, comparator])
+        key = self.key("request_player_roll", [seat, formula, reason, basis, target, comparator])
         async with self.write():
             s = await self.resolve_seat(seat)
             e = await self.tables.request_roll(
-                self.game.id, s.id, reason, formula=formula, target=target, comparator=comparator, client_key=key
+                self.game.id,
+                s.id,
+                reason,
+                formula=formula,
+                target=target,
+                comparator=comparator,
+                basis=basis,
+                client_key=key,
             )
         return (
             json.dumps(e.detail.roll.model_dump(), ensure_ascii=False)
@@ -241,10 +240,11 @@ class TurnTools:
         )
 
     async def calculate(self, deps: TurnDeps, code: str, reason: str, secret: bool = True) -> str:
-        """Evaluate deterministic Python with docs[name], state['seats'][name], state['game'] and rolls (past totals).
-        Inputs are read-only. For a durable change, return {'result': value, 'apply': [{'seat': name,
-        'key': key, 'value': value}]}. Omit seat for shared state. A pure expression commits zero edits.
-        The response reports the number of committed edits. Keep secret true for private inputs.
+        """Evaluate deterministic Python with read-only docs[ref] (live attributes by path or unique name),
+        state (shared game state) and rolls (past totals). To persist changes, return {'result': value,
+        'apply': [{'doc': ref, 'key': key, 'value': value}]}; omit doc for shared state. Values are checked
+        against the rule's attribute types, and the response reports the committed edits. Keep secret true
+        for private inputs.
         """
         key = self.key("calculate", [code, reason, secret])
         calc, seq = await self.tables.prepare_calculation(self.game.id, code, reason)
@@ -257,104 +257,18 @@ class TurnTools:
             ensure_ascii=False,
         )
 
-    async def _delivery_receipt(self, channel: str, recipients: Sequence[SeatId]) -> str:
-        seats = await self.tables.seats.for_game(self.game.id)
-        return json.dumps(
-            {
-                "delivered_via": channel,
-                "recipients": [s.name for s in seats if s.id in recipients],
-                "next_narration": {
-                    "channel": "scene",
-                    "audience": [s.name for s in seats if self.visibility.visible_to(s.id)],
-                },
-                "reminder": (
-                    "Describe what the scene can witness. "
-                    "Leave the private finding and whether to share it to its recipients."
-                ),
-            },
-            ensure_ascii=False,
-        )
+    # ---------------------------------------------------------------- the stage
 
-    async def give_clue(
-        self,
-        deps: TurnDeps,
-        seats: list[str],
-        title: str,
-        text: str,
-        doc: str | None = None,
-        image: str | None = None,
-    ) -> str:
-        """Deliver private knowledge to exact seat names. Each recipient controls its disclosure to others.
-        Optional doc names a frozen document path or name, and optional image selects a body image label, 1-based index,
-        or 'avatar' within that document to attach to the reveal event.
-        """
-        if not seats:
-            raise ValidationError("Supply at least one seat.")
-        async with self.write():
-            ids = [(await self.resolve_seat(s)).id for s in seats]
-            await self.tables.reveal(
-                self.game.id,
-                ids[0],
-                title,
-                text,
-                also=ids[1:],
-                doc=doc,
-                image=image,
-                client_key=self.key("give_clue", [ids, title, text, doc, image]),
-            )
-        return await self._delivery_receipt("private clue", ids)
-
-    async def show_image(
-        self,
-        deps: TurnDeps,
-        doc: str,
-        image: str | None = None,
-        caption: str = "",
-    ) -> str:
-        """Show an illustration from any GM-readable frozen document in the shared story stream.
-        Reference the document by path or name and optional image by its alt label, 1-based index, or 'avatar'.
-        """
-        async with self.write():
-            await self.tables.narrate(
-                self.game.id,
-                caption,
-                doc=doc,
-                image=image,
-                client_key=self.key("show_image", [doc, image, caption]),
-            )
-        return "Image displayed to the current scene."
-
-    async def whisper(self, deps: TurnDeps, seat: str, text: str) -> str:
-        """Send a private message to the named seat."""
-        async with self.write():
-            recipient = await self.resolve_seat(seat)
-            await self.tables.whisper(
-                self.game.id,
-                recipient.id,
-                text,
-                sender=self.seat.id,
-                client_key=self.key("whisper", [recipient.id, text]),
-            )
-        return await self._delivery_receipt("private whisper", [recipient.id])
-
-    async def npc_speak(self, deps: TurnDeps, name: str, speech: str = "", action: str = "") -> str:
-        """Publish an actual unseated character's speech or action. Use narration for scenery and objects."""
-        async with self.write():
-            await self.tables.speak_as(
-                self.game.id,
-                name,
-                speech=speech,
-                action=action,
-                client_key=self.key("npc_speak", [name, speech, action]),
-            )
-        return "Published."
-
-    def _scene_feedback(self, game: Game) -> str:
-        if game.scene.place is None:
-            return "Scene updated."
-        doc = next((d for d in self.docs.values() if d.id == game.scene.place), None)
+    def _scene_feedback(self, game: Game, entered: Sequence[str], left: Sequence[str]) -> str:
+        parts = []
+        if entered:
+            parts.append(f"entered: {', '.join(entered)}")
+        if left:
+            parts.append(f"left: {', '.join(left)}")
+        presence = f" ({'; '.join(parts)})" if parts else ""
+        doc = self.content.entity(game.scene.place) if game.scene.place is not None else None
         if doc is None:
-            return "Scene updated."
+            return f"Scene updated{presence}."
         body_imgs = extract_body_images(doc.body_markdown)
         labels = [img.alt.strip() or str(i) for i, img in enumerate(body_imgs, 1)]
         if game.scene.image is not None:
@@ -362,11 +276,11 @@ class TurnTools:
                 (img.alt.strip() or str(i) for i, img in enumerate(body_imgs, 1) if img.asset_id == game.scene.image),
                 "avatar" if doc.avatar_ref == game.scene.image else "selected",
             )
-            return f"Scene updated (place: {doc.name}, image: {matched})."
+            return f"Scene updated{presence} (place: {doc.name}, image: {matched})."
         if labels:
             avail = ", ".join(labels)
-            return f"Scene updated (place: {doc.name}, image: default; alternate images via image=...: {avail})."
-        return "Scene updated."
+            return f"Scene updated{presence} (place: {doc.name}, image: default; alternates via image=...: {avail})."
+        return f"Scene updated{presence}."
 
     async def update_scene(
         self,
@@ -375,10 +289,7 @@ class TurnTools:
             str | None,
             Field(description="Public scene heading text only; does not change the visual background."),
         ] = None,
-        time: Annotated[
-            str | None,
-            Field(description="Established in-world time for the scene."),
-        ] = None,
+        time: Annotated[str | None, Field(description="Established in-world time for the scene.")] = None,
         place: Annotated[
             str | None,
             Field(description="Frozen location document path or name (sets default location image); pass '' to clear."),
@@ -387,29 +298,33 @@ class TurnTools:
             str | None,
             Field(
                 description=(
-                    "Visual backdrop override: pass an exact [image: label], 1-based index, or 'avatar' "
-                    "from the place document to switch scene art; pass '' to revert to the default location image."
+                    "Visual backdrop override: an exact [image: label], 1-based index, or 'avatar' from the place "
+                    "document; pass '' to revert to the default location image."
                 )
             ),
         ] = None,
-        members: Annotated[
-            list[str] | None,
-            Field(description="Replace the seated characters currently on scene."),
+        add_members: Annotated[
+            list[str] | None, Field(description="Seated characters who enter the scene; everyone else stays.")
+        ] = None,
+        remove_members: Annotated[
+            list[str] | None, Field(description="Seated characters who leave the scene; everyone else stays.")
         ] = None,
     ) -> str:
-        """Update the shared scene. Its public title describes only what on-scene characters perceive (text only).
-        Pass place (a frozen document path or name) to set the current location and its default image, or '' to clear.
-        Pass image (a body image label from that place document, 1-based index, or 'avatar') to switch the scene
-        background to an alternate visual state, or '' to clear the override.
-        Optional members replace the seated characters on scene. Supply an established time.
+        """Update the shared scene. The public title describes only what on-scene characters perceive.
+        Use add_members and remove_members for entrances and exits; presence changes alone add no heading.
+        Pass place and image to change the location art, or '' to clear them.
         """
         async with self.write():
-            ids = [(await self.resolve_seat(s)).id for s in members] if members is not None else None
+            added = [await self.resolve_seat(s) for s in add_members or ()]
+            removed = [await self.resolve_seat(s) for s in remove_members or ()]
             kwargs: dict[str, object] = {
                 "title": title,
                 "time": time,
-                "members": ids,
-                "client_key": self.key("update_scene", [title, time, place, image, ids]),
+                "add_members": [s.id for s in added],
+                "remove_members": [s.id for s in removed],
+                "client_key": self.key(
+                    "update_scene", [title, time, place, image, [s.id for s in added], [s.id for s in removed]]
+                ),
             }
             if place is not None:
                 kwargs["place"] = place
@@ -420,10 +335,72 @@ class TurnTools:
                 **kwargs,  # pyrefly: ignore[bad-argument-type]
             )
             self.visibility = await self.tables.scene_visibility(game)
-        return self._scene_feedback(game)
+        return self._scene_feedback(game, [s.name for s in added], [s.name for s in removed])
+
+    async def npc_speak(self, deps: TurnDeps, name: str, speech: str = "", action: str = "") -> str:
+        """Voice an unseated extra's speech or action. Seated characters speak for themselves through call_on.
+        Use narration for scenery and objects.
+        """
+        async with self.write():
+            await self.tables.speak_as(
+                self.game.id,
+                name,
+                speech=speech,
+                action=action,
+                client_key=self.key("npc_speak", [name, speech, action]),
+            )
+        return "Published."
+
+    async def give_clue(
+        self,
+        deps: TurnDeps,
+        title: str = "",
+        text: str = "",
+        doc: str | None = None,
+        image: str | None = None,
+        seats: list[str] | None = None,
+    ) -> str:
+        """Reveal a clue, handout or illustration. Without seats it is shown to the whole scene in the story.
+        With seats, only those characters receive it and each decides whether to share it.
+        Doc names a frozen document by path or name; image picks a body image label, 1-based index or 'avatar'.
+        """
+        async with self.write():
+            ids = [(await self.resolve_seat(s)).id for s in seats or ()]
+            await self.tables.reveal(
+                self.game.id,
+                seats=ids,
+                title=title,
+                text=text,
+                doc=doc,
+                image=image,
+                client_key=self.key("give_clue", [ids, title, text, doc, image]),
+            )
+        return await self._delivery_receipt(ids)
+
+    async def _delivery_receipt(self, recipients: Sequence[SeatId]) -> str:
+        """Who received the clue and who will hear the next narration, without echoing the clue itself."""
+        seats = await self.tables.seats.for_game(self.game.id)
+        audience = [s.name for s in seats if self.visibility.visible_to(s.id)]
+        if not recipients:
+            return json.dumps({"delivered_via": "public clue", "audience": audience}, ensure_ascii=False)
+        return json.dumps(
+            {
+                "delivered_via": "private clue",
+                "recipients": [s.name for s in seats if s.id in recipients],
+                "next_narration": {"channel": "scene", "audience": audience},
+                "reminder": (
+                    "Describe what the scene can witness. "
+                    "Leave the private finding and whether to share it to its recipients."
+                ),
+            },
+            ensure_ascii=False,
+        )
 
     async def call_on(self, deps: TurnDeps, seats: list[str]) -> str:
-        """Invite the named seats to respond in order before the next GM ruling."""
+        """Give the floor to on-scene seated characters in order once your narration is published.
+        One seat means an immediate decision you adjudicate next; two or three seats hold a short discussion
+        in turn before your next ruling.
+        """
         async with self.write():
             ids = [(await self.resolve_seat(s)).id for s in seats]
             self.responders = await self.tables.validate_speakers(
@@ -445,10 +422,20 @@ class TurnTools:
         return None
 
     async def write_note(self, deps: TurnDeps, markdown: str) -> str:
-        """Replace your own private Markdown notebook."""
+        """Replace your own private Markdown scratchpad."""
         async with self.write():
             await self.tables.write_note(self.game.id, self.seat.id, markdown)
         return "Notebook saved."
+
+    async def notify_director(self, deps: TurnDeps, instruction: str) -> str:
+        """Ask your backstage self to refresh the Director brief, for example after the party leaves the plan.
+        It runs in the background; keep playing this beat.
+        """
+        async with self.write():
+            await self.tables.request_director(
+                self.game.id, instruction, client_key=self.key("notify_director", instruction)
+            )
+        return "The Director will refresh the brief in the background. Continue the scene."
 
     async def end_game(self, deps: TurnDeps, outcome: str) -> str:
         """End play with the agreed outcome."""
@@ -456,10 +443,12 @@ class TurnTools:
             await self.tables.end(self.game.id, outcome=outcome)
         return "Game ended."
 
+    # ---------------------------------------------------------------- seats
+
     async def act(self, deps: TurnDeps, speech: str = "", action: str = "") -> str:
-        """Publish your character's speech, action or both."""
-        if self.contributed:
-            raise ValidationError("Your contribution has already been published.")
+        """Speak, act or both as your character, then yield the floor."""
+        if self.contributed or self.passed:
+            raise ValidationError("Your turn is already over.")
         async with self.write():
             await self.tables.post(
                 self.game.id, self.seat.id, speech=speech, action=action, client_key=self.key("act", [speech, action])
@@ -467,41 +456,37 @@ class TurnTools:
             self.contributed = True
         return "Contribution published."
 
-    async def whisper_gm(self, deps: TurnDeps, text: str) -> str:
-        """Send a private message to the GM."""
+    async def pass_turn(self, deps: TurnDeps, reason: str = "") -> str:
+        """Yield the floor without speaking when you have nothing meaningful to add. The reason stays private."""
+        if self.contributed or self.passed:
+            raise ValidationError("Your turn is already over.")
         async with self.write():
-            await self.tables.whisper(
-                self.game.id, self.seat.id, text, sender=self.seat.id, client_key=self.key("whisper_gm", text)
-            )
-        return "Whisper delivered."
+            await self.tables.pass_turn(self.game.id, self.seat.id)
+            self.passed = True
+        return "Turn passed."
 
-    def catalogue(self, *, prepare: bool = False) -> tuple[LoopTool, ...]:
-        queries = (
-            self.read_doc,
-            self.search_module,
-            self.search_rules,
-            self.read_rule,
-            self.search_world,
-            self.read_world,
-            self.inspect_seat,
-        )
-        if prepare:
-            functions = queries
-        elif self.seat.role == "gm":
+    def catalogue(self) -> tuple[LoopTool, ...]:
+        if self.role == "director":
+            functions = (self.search_docs, self.read_doc)
+        elif self.role == "gm":
             functions = (
-                *queries,
+                self.search_docs,
+                self.read_doc,
                 self.roll_dice,
                 self.request_player_roll,
                 self.calculate,
-                self.give_clue,
-                self.show_image,
-                self.whisper,
-                self.npc_speak,
                 self.update_scene,
+                self.npc_speak,
+                self.give_clue,
                 self.call_on,
                 self.write_note,
+                self.notify_director,
                 self.end_game,
             )
         else:
-            functions = (self.act, self.whisper_gm, self.write_note)
-        return tuple(define_tool(f, terminal=f in (self.act, self.end_game)) for f in functions)
+            functions = (self.act, self.pass_turn, self.write_note)
+        terminal = (self.act, self.pass_turn, self.end_game)
+        return tuple(define_tool(f, terminal=f in terminal) for f in functions)
+
+
+__all__ = ["SearchScope", "ToolRole", "TurnTools", "available_sources", "document_index"]

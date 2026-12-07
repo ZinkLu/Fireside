@@ -49,12 +49,23 @@ class LoopRequest(Generic[OutT]):
     history_json: str | None = None
     history: tuple[Message, ...] = ()
     previous_model: str | None = None
-    compact: bool = False
     max_tokens: int | None = None
     # Cumulative output for display. This callback never writes table state.
     on_output: Callable[[str], None] | None = None
     # A tool can report progress before its work completes.
     on_tool_status: Callable[[str], None] | None = None
+
+
+@dataclass(frozen=True)
+class CompactionRequest:
+    "Summarize a stored session outside any turn."
+
+    purpose: str  # Ledger purpose
+    name: str
+    harness: HarnessSettings
+    ctx: CallContext
+    deps: TurnDeps
+    session_json: str
 
 
 @dataclass(frozen=True)
@@ -119,9 +130,18 @@ class AgentLoop(Protocol):
         self, request: LoopRequest[OutT], capture: LoopCapture
     ) -> LoopResult[OutT]: ...
 
+    def session_tokens(self, session_json: str) -> int:
+        "Estimate the size of the next request a stored session produces."
+        ...
+
+    async def compact(self, request: CompactionRequest, capture: LoopCapture) -> str:
+        "Return the compacted session: a summary with the private records, then the kept tail."
+        ...
+
 
 __all__ = [
     "AgentLoop",
+    "CompactionRequest",
     "LoopCapture",
     "LoopName",
     "LoopRequest",

@@ -18,6 +18,7 @@ import {
   TextArea,
   TextInput,
 } from "@fireside/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useGameBook } from "../../entities/play";
 import { useClient } from "../../shared/api/client";
@@ -37,8 +38,10 @@ import { activeBodyImageSelector, bookDocumentOptions, documentImageChoices } fr
 
 interface SeatDialog { kind: "reveal" | "roll" | "state" | "view"; seat: SeatDetail }
 
-function RevealDialog({ game, seat, onClose }: { game: GameDetail; seat: SeatDetail; onClose: () => void }) {
+/** Give a clue to one seat, or with no seat lay it on the table for everyone in the scene. */
+function RevealDialog({ game, seat, onClose }: { game: GameDetail; seat: SeatDetail | null; onClose: () => void }) {
   const client = useClient();
+  const [key] = useState(() => crypto.randomUUID());
   const book = useGameBook(game, true);
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
@@ -63,21 +66,22 @@ function RevealDialog({ game, seat, onClose }: { game: GameDetail; seat: SeatDet
 
   const reveal = useAction(() => client.POST(`/games/${game.id}/reveals`, {
     body: {
-      seat_id: seat.seat_id,
+      seats: seat ? [seat.seat_id] : [],
       title: title.trim(),
       text: text.trim(),
       doc: doc || null,
       image: doc && effectiveImage ? effectiveImage : null,
+      client_key: key,
     },
   }), {
-    invalidate: [qk.gameKnowledge(game.id, seat.seat_id), qk.gamePrivate(game.id), qk.game(game.id)],
-    successText: "已透露",
+    invalidate: [qk.gamePrivate(game.id), qk.gameEvents(game.id), qk.game(game.id)],
+    successText: seat ? "已透露" : "线索已公开",
     onSuccess: onClose,
     onError: () => true,
   });
 
   return (
-    <Dialog open onClose={onClose} title={`透露给${seat.name}`} footer={<Button variant="primary" disabled={!title.trim() || !text.trim()} loading={reveal.isPending} onClick={() => { reveal.mutate(); }}>透露</Button>}>
+    <Dialog open onClose={onClose} title={seat ? `透露给${seat.name}` : "公开一条线索"} footer={<Button variant="primary" disabled={!title.trim() || (!text.trim() && !doc)} loading={reveal.isPending} onClick={() => { reveal.mutate(); }}>{seat ? "透露" : "公开给在场的人"}</Button>}>
       <Field label="标题"><TextInput autoFocus value={title} onChange={setTitle} maxLength={80} /></Field>
       <Field label="内容"><TextArea value={text} onChange={setText} rows={5} maxLength={2000} /></Field>
       {docOptions.length > 1 ? (
@@ -295,18 +299,107 @@ function SceneForm({ game }: { game: GameDetail }) {
   );
 }
 
-/** GM controls for pacing, scenes, notes, plans, seats and state. */
+function DirectorRequestDialog({ game, onClose }: { game: GameDetail; onClose: () => void }) {
+  const [key] = useState(() => crypto.randomUUID());
+  const [instruction, setInstruction] = useState("");
+
+  const ask = useGameAction<undefined>(game.id, "director-requests", () => ({ instruction: instruction.trim(), client_key: key }), {
+    onDone: onClose,
+    successText: "幕后开始准备了",
+  });
+
+  return (
+    <Dialog open onClose={onClose} title="请幕后准备" footer={<Button variant="primary" disabled={!instruction.trim()} loading={ask.isPending} onClick={() => { ask.mutate(undefined); }}>交给幕后</Button>}>
+      <Field label="要准备什么" hint="幕后读完资料后更新简报，只给你参考，不会改动牌桌。">
+        <TextArea autoFocus value={instruction} onChange={setInstruction} rows={4} maxLength={2000} placeholder="例如：玩家绕开了码头，替我铺好去磨坊的路" />
+      </Field>
+      {ask.error ? <Banner tone="danger">{errorText(ask.error)}</Banner> : null}
+    </Dialog>
+  );
+}
+
+/** The one GM voice the table and its backstage share; the owner or the GM may tune it. */
+export function GmPersonaSection({ game, editable }: { game: GameDetail; editable: boolean }) {
+  const client = useClient();
+  const qc = useQueryClient();
+  const [draft, setDraft] = useState<string | null>(null);
+  const persona = game.gm?.gm_persona.trim() ?? "";
+
+  const save = useAction(() => client.PUT<GameDetail>(`/games/${game.id}/gm-persona`, { body: { persona: (draft ?? "").trim() } }), {
+    onSuccess: (detail) => { qc.setQueryData(qk.game(game.id), detail); setDraft(null); },
+    onError: () => true,
+  });
+
+  return (
+    <PanelSection
+      title="GM 风格"
+      actions={editable && draft === null ? <Button variant="ghost" size="sm" onClick={() => { setDraft(persona); }}>调整风格</Button> : undefined}
+    >
+      {draft === null ? (
+        persona ? (
+          <div className="fs-note-card"><MarkdownText text={persona} /></div>
+        ) : (
+          <p className="fs-field__hint">沿用默认的主持风格。</p>
+        )
+      ) : (
+        <>
+          <TextArea aria-label="GM 风格" value={draft} onChange={setDraft} rows={5} maxLength={4000} placeholder="例如：冷静克制，多用环境细节，少替玩家下结论" />
+          <ActionRow align="end">
+            <Button size="sm" onClick={() => { setDraft(null); }}>取消</Button>
+            <Button size="sm" variant="primary" loading={save.isPending} onClick={() => { save.mutate(); }}>保存风格</Button>
+          </ActionRow>
+          {save.error ? <Banner tone="danger">{errorText(save.error)}</Banner> : null}
+        </>
+      )}
+    </PanelSection>
+  );
+}
+
+/** The backstage brief: written only by the Director, read here; a human GM may ask it to prepare. */
+export function DirectorBriefSection({ game, onAsk }: { game: GameDetail; onAsk?: () => void }) {
+  const brief = game.gm?.director_brief.trim() ?? "";
+
+  return (
+    <PanelSection
+      title="幕后简报"
+      meta={game.working_phase === "preparing" ? "正在更新…" : undefined}
+      actions={onAsk ? <Button variant="ghost" size="sm" onClick={onAsk}>请幕后准备</Button> : undefined}
+    >
+      {brief ? (
+        <div className="fs-note-card"><MarkdownText text={brief} /></div>
+      ) : (
+        <EmptyState tone="quiet" icon="quill" title="幕后还在读模组，简报稍后送到。" />
+      )}
+    </PanelSection>
+  );
+}
+
+/** Live attributes of unseated documents that changed at this table. */
+function DocumentStates({ game }: { game: GameDetail }) {
+  const documents = game.gm?.documents ?? [];
+
+  if (!documents.length) return null;
+
+  return (
+    <div className="fs-panel-stack">
+      {documents.map((doc) => (
+        <div key={doc.doc_key} className="fs-sheet__section">
+          <h4>{doc.name}</h4>
+          <StateList items={doc.state} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** GM controls for pacing, scenes, notes, the backstage brief, seats and state. */
 export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly SeatDetail[] }) {
   const [dialog, setDialog] = useState<SeatDialog | null>(null);
   const [gameState, setGameState] = useState(false);
+  const [publicClue, setPublicClue] = useState(false);
+  const [asking, setAsking] = useState(false);
   const live = game.status === "active" && game.me?.role === "gm";
   const client = useClient();
-  const [plan, setPlan] = useState<string | null>(null);
-
-  const savePlan = useAction(() => client.PUT(`/games/${game.id}/gm-notes`, { body: { plan } }), {
-    invalidate: [qk.game(game.id)],
-    onSuccess: () => { setPlan(null); },
-  });
 
   const gm = game.seats.find((seat) => seat.role === "gm");
 
@@ -349,43 +442,26 @@ export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly Sea
         </PanelSection>
       ) : null}
 
-      <PanelSection title="座位" meta={others.length}>
+      <PanelSection
+        title="座位"
+        meta={others.length}
+        actions={live ? <Button variant="ghost" size="sm" onClick={() => { setPublicClue(true); }}>公开线索</Button> : undefined}
+      >
         <SeatList>
           {others.map((seat) => <GmSeatRow key={seat.seat_id} game={game} seat={seat} onOpen={setDialog} />)}
         </SeatList>
       </PanelSection>
 
-      <PanelSection
-        title="本局计划"
-        actions={live && plan === null ? <Button variant="ghost" size="sm" onClick={() => { setPlan(game.gm?.plan ?? ""); }}>编辑计划</Button> : undefined}
-      >
-        {plan === null ? (
-          game.gm?.plan.trim() ? (
-            <div className="fs-note-card"><MarkdownText text={game.gm.plan} /></div>
-          ) : (
-            <EmptyState
-              tone="quiet"
-              icon="quill"
-              title="本局脉络尚未落笔。"
-              action={live ? <Button size="sm" onClick={() => { setPlan(game.gm?.plan ?? ""); }}>写下计划</Button> : undefined}
-            />
-          )
-        ) : (
-          <>
-            <TextArea aria-label="计划正文" value={plan} onChange={setPlan} rows={7} />
-            <ActionRow align="end">
-              <Button size="sm" onClick={() => { setPlan(null); }}>取消</Button>
-              <Button size="sm" variant="primary" loading={savePlan.isPending} onClick={() => { savePlan.mutate(); }}>保存计划</Button>
-            </ActionRow>
-          </>
-        )}
-      </PanelSection>
+      <DirectorBriefSection game={game} onAsk={live ? () => { setAsking(true); } : undefined} />
+
+      <GmPersonaSection game={game} editable={live} />
 
       <PanelSection
         title="本局状态"
         actions={live ? <Button variant="ghost" size="sm" onClick={() => { setGameState(true); }}>添加状态</Button> : undefined}
       >
         <StateList items={game.gm?.game_state ?? []} />
+        <DocumentStates game={game} />
       </PanelSection>
 
       {live ? (
@@ -414,6 +490,8 @@ export function GmPanel({ game, seats }: { game: GameDetail; seats: readonly Sea
         </Dialog>
       ) : null}
       {gameState ? <StateDialog game={game} seat={null} onClose={() => { setGameState(false); }} /> : null}
+      {publicClue ? <RevealDialog game={game} seat={null} onClose={() => { setPublicClue(false); }} /> : null}
+      {asking ? <DirectorRequestDialog game={game} onClose={() => { setAsking(false); }} /> : null}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-"""The table's calculator: frozen documents, game state and past rolls as read-only inputs to fireside_calc."""
+"""The table's calculator: live document attributes, shared state and past rolls as read-only inputs."""
 
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -10,8 +10,8 @@ from fireside.models.play import CalcResult
 #: Game state changes are returned as edits, which the table applies after the calculation.
 _READ_ONLY = (
     "docs, state and rolls are read-only inputs. To persist a change, return "
-    "{'result': value, 'apply': [{'seat': name, 'key': key, 'value': value}]}. "
-    "Omit 'seat' for shared game state."
+    "{'result': value, 'apply': [{'doc': ref, 'key': key, 'value': value}]}. "
+    "Omit 'doc' for shared game state."
 )
 
 

@@ -1,6 +1,6 @@
 import { crc32, deflateSync } from "node:zlib";
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import { API, openPanel, watchErrors } from "./helpers";
+import { API, collectRollStage, openPanel, watchErrors } from "./helpers";
 
 function makePng(width: number, height: number, rgb: readonly [number, number, number]): Buffer {
   const chunk = (kind: string, data: Buffer) => {
@@ -126,7 +126,12 @@ test("Story Table renders scene backdrop, speaker faces, standing portrait, roll
     })).ok()).toBe(true);
 
     expect((await request.post(`${API}/games/${gameId}/reveals`, {
-      data: { seat_id: maraSeat.id, title: "密信", text: "蜡印已被动过。", doc: letter.id },
+      data: { seats: [maraSeat.id], title: "密信", text: "蜡印已被动过。", doc: letter.id },
+    })).ok()).toBe(true);
+
+    // A clue with no recipients is laid on the table for everyone in the scene.
+    expect((await request.post(`${API}/games/${gameId}/reveals`, {
+      data: { seats: [], title: "告示", text: "城门今夜不闭。" },
     })).ok()).toBe(true);
 
     // Desktop (>1360px): backdrop, CastList face crops, speaker face run, RollCard avatar, standing portrait, clue attachment.
@@ -152,10 +157,16 @@ test("Story Table renders scene backdrop, speaker faces, standing portrait, roll
     await expect(npcSpeech.locator(".fs-speaker-cue__face > img")).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${npcPortrait.key}/${npcPortrait.image.face}\\.webp$`));
     await expect(npcAction.locator(".fs-speaker-cue")).toHaveCount(0);
 
+    // The GM opens with an unread roll: collapse its dice stage into the feed card first.
+    await collectRollStage(page);
+
     // RollCard renders 48px face avatar.
     const rollImg = page.locator(".fs-roll--card").filter({ hasText: "听声辨位" }).locator(".fs-roll__avatar > img");
     await expect(rollImg).toBeVisible();
     await expect(rollImg).toHaveAttribute("src", new RegExp(`/api/v1/media/img/${portrait.key}/${portrait.image.face}\\.webp$`));
+
+    // The public clue joins the story as a clue cue.
+    await expect(page.locator(".fs-clue-cue").filter({ hasText: "告示" })).toContainText("城门今夜不闭。");
 
     // Standing portrait appears on >1360px for active illustrated speaker.
     const standing = page.locator(".fs-table-portrait__img");

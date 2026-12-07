@@ -207,6 +207,28 @@
 .fs-state--cleared .fs-state__to { color: var(--text-3); font-family: var(--font-sans); font-weight: 500; }
 .fs-state__priv { display: inline-flex; align-items: center; color: var(--text-3); opacity: 0.72; }
 
+/* Public clue laid on the table for the whole scene. */
+.fs-clue-cue {
+  margin: var(--space-3) 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--accent-soft) 35%, transparent);
+}
+.fs-clue-cue__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--text-2);
+  font: 500 12px/18px var(--font-sans);
+  letter-spacing: .04em;
+}
+.fs-clue-cue__head .fs-icon { flex: none; color: var(--accent); }
+.fs-clue-cue__title { min-width: 0; color: var(--text); font-weight: 600; letter-spacing: 0; overflow-wrap: anywhere; }
+.fs-clue-cue__body { margin-top: var(--space-2); color: var(--text); }
+.fs-clue-cue .fs-story-attachment { margin: var(--space-3) 0 0; }
+
 /* Collapsible GM calculation record with inline visibility cue. */
 .fs-calc-cue__head { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .fs-calc-cue__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

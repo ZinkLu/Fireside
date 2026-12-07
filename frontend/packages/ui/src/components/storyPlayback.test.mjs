@@ -283,3 +283,30 @@ test("multi-paragraph quoted speech and action strip outer wrappers to avoid dou
     "「单段保留原样。」",
   ]);
 });
+
+test("server beats drive playback while events stored before beats fall back to paragraphs", () => {
+  const beats = buildPlaybackBeats([
+    {
+      id: "n1",
+      kind: "narration",
+      text: "钟声响起。\n\n信上写着：\n\n独自前来。",
+      beats: ["钟声响起。", "信上写着：\n\n独自前来。"],
+      authorSeatId: "gm",
+    },
+    { id: "n2", kind: "narration", text: "旧事一。\n\n旧事二。", authorSeatId: "gm" },
+    { id: "s1", kind: "speech", text: "「等等。\n\n听。」", beats: ["「等等。", "听。」"], authorSeatId: "ai1", speaker: "苏晚晴" },
+    { id: "s2", kind: "speech", text: "「单拍。」", beats: ["「单拍。」"], authorSeatId: "ai2", speaker: "燕十三" },
+  ], measureMarkdown, stripOuterScriptWrapper);
+
+  assert.deepEqual(beats.map((beat) => [beat.beatId, beat.text]), [
+    ["n1#0", "钟声响起。"],
+    // A blank line inside a server beat keeps the letter in one beat.
+    ["n1#1", "信上写着：\n\n独自前来。"],
+    ["n2#0", "旧事一。"],
+    ["n2#1", "旧事二。"],
+    ["s1#0", "等等。"],
+    ["s1#1", "听。"],
+    ["s2", "「单拍。」"],
+  ]);
+  assert.deepEqual(beats.map((beat) => beat.partCount), [2, 2, 2, 2, 2, 2, 1]);
+});

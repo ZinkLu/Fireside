@@ -496,7 +496,6 @@ async def test_tables_are_classified(tmp_path):
         "games",
         "seats",
         "game_events",
-        "game_knowledge",
         "game_reading_cursors",
         "game_state",
         "seat_agent_sessions",

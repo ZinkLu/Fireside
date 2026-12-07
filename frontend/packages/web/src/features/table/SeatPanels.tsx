@@ -1,4 +1,4 @@
-import type { GameDetail, KnowledgeEntry, SeatDetail } from "@fireside/api-client";
+import type { GameDetail, GameEvent, ImageView, SeatDetail } from "@fireside/api-client";
 import { seatNameOf } from "@fireside/domain";
 import { DocumentEditor } from "@fireside/editor";
 import {
@@ -12,7 +12,7 @@ import {
   type NotebookRevealItem,
 } from "@fireside/ui";
 import { useMemo, useRef, useState } from "react";
-import { useGameKnowledge, useGameOoc } from "../../entities/play";
+import { useGameOoc, useSeatReveals } from "../../entities/play";
 import { useClient } from "../../shared/api/client";
 import { gameViewKey, qk } from "../../shared/api/qk";
 import { useAction } from "../../shared/api/useAction";
@@ -96,6 +96,7 @@ function NotebookSurface({
   placeholder,
   canEdit,
   reveals,
+  images,
   seen,
 }: {
   gameId: string;
@@ -104,7 +105,8 @@ function NotebookSurface({
   title: string;
   placeholder: string;
   canEdit: boolean;
-  reveals: readonly KnowledgeEntry[];
+  reveals: readonly GameEvent[];
+  images?: Readonly<Record<string, ImageView>>;
   seen?: ReadonlySet<string>;
 }) {
   const client = useClient();
@@ -169,13 +171,13 @@ function NotebookSurface({
   const statusTone = failed ? "error" : dirty || save.isPending ? "busy" : "idle";
 
   const revealItems = useMemo<NotebookRevealItem[]>(
-    () => reveals.map((entry) => ({
-      id: entry.id,
-      title: entry.title,
-      isNew: Boolean(seen && !seen.has(entry.id)),
-      content: <MarkdownText text={entry.text} />,
+    () => reveals.map((event) => ({
+      id: event.id,
+      title: event.detail.knowledge_title ?? "线索",
+      isNew: Boolean(seen && !seen.has(event.id)),
+      content: <MarkdownText text={event.text} images={images} />,
     })),
-    [reveals, seen],
+    [images, reveals, seen],
   );
 
   return (
@@ -230,12 +232,7 @@ export function NotePanel({
   const serverNote = seat?.note ?? game.gm?.notes ?? "";
   const isGmNote = id === gm?.id;
   const loadReveals = Boolean(showReveals && id && !isGmNote);
-  const book = useGameKnowledge(game, game.my_seat_id === id ? undefined : id, loadReveals);
-
-  const reveals = useMemo(
-    () => (loadReveals ? (book.data?.entries ?? []).filter((entry) => entry.source === "revealed") : []),
-    [book.data?.entries, loadReveals],
-  );
+  const { reveals } = useSeatReveals(game, id, loadReveals);
 
   if (!id) return null;
   const canEdit = game.my_seat_id === id && game.status === "active";
@@ -249,7 +246,8 @@ export function NotePanel({
       title={isGmNote ? "主持记录" : "自由笔记本"}
       placeholder={isGmNote ? "记下脉络、伏笔与待办…" : "记下线索、猜想与人物关系…"}
       canEdit={canEdit}
-      reveals={reveals}
+      reveals={loadReveals ? reveals : []}
+      images={game.images}
       seen={seen}
     />
   );

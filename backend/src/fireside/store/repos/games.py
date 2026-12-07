@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 
 from fireside_kernel.errors import ValidationError
@@ -11,14 +11,13 @@ from fireside_kernel.paging import Page, decode_cursor, paginate
 from sqlalchemy import ColumnElement, delete, func, select, tuple_, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from fireside.models.ids import GameEventId, GameId, KnowledgeId, ModuleId, PrincipalId, SeatId
+from fireside.models.ids import GameEventId, GameId, ModuleId, PrincipalId, SeatId
 from fireside.models.play import (
     EventKind,
     Game,
     GameEvent,
     GameReadingCursor,
     GameStatus,
-    KnowledgeEntry,
     Seat,
     SeatAgentSession,
     StateItem,
@@ -26,7 +25,6 @@ from fireside.models.play import (
 from fireside.store.entities.games import (
     GameEntity,
     GameEventEntity,
-    GameKnowledgeEntity,
     GameReadingCursorEntity,
     GameStateEntity,
     SeatAgentSessionEntity,
@@ -63,7 +61,9 @@ class GameRepository(BaseEntityRepository[GameEntity]):
                 status=game.status,
                 pace=game.pace,
                 scene=game.scene,
-                plan=game.plan,
+                director_brief=game.director_brief,
+                gm_persona=game.gm_persona,
+                channel=game.channel,
                 pending_roll=game.pending_roll,
                 pending_speakers=game.pending_speakers,
                 updated_at=game.updated_at,
@@ -201,7 +201,9 @@ class GameEventRepository(BaseEntityRepository[GameEventEntity]):
         before_seq: int | None = None,
         limit: int | None = None,
         kinds: Sequence[EventKind] | None = None,
+        where: Callable[[GameEvent], bool] | None = None,
     ) -> Sequence[GameEvent]:
+        """Events the viewer may see, oldest first; `limit` keeps the latest matches."""
         e = GameEventEntity
         conds: list[ColumnElement[bool]] = [e.game_id == game_id, e.seq > after_seq]
         if before_seq is not None:
@@ -209,7 +211,11 @@ class GameEventRepository(BaseEntityRepository[GameEventEntity]):
         if kinds is not None:
             conds.append(e.kind.in_(list(kinds)))
         rows = await self._execute(select(e).where(*conds).order_by(e.seq))
-        visible = [event for row in rows.scalars() if (event := row.to_domain()).visibility.visible_to(seat_id)]
+        visible = [
+            event
+            for row in rows.scalars()
+            if (event := row.to_domain()).visibility.visible_to(seat_id) and (where is None or where(event))
+        ]
         return visible if limit is None else visible[-limit:]
 
 
@@ -252,56 +258,24 @@ class GameReadingCursorRepository(BaseEntityRepository[GameReadingCursorEntity])
         return cursor
 
 
-class KnowledgeRepository(BaseEntityRepository[GameKnowledgeEntity]):
-    async def get(self, entry_id: KnowledgeId) -> KnowledgeEntry | None:
-        row = (
-            await self._execute(
-                select(GameKnowledgeEntity)
-                .where(GameKnowledgeEntity.id == entry_id)
-                .execution_options(populate_existing=True)
-            )
-        ).scalar_one_or_none()
-        return row.to_domain() if row else None
-
-    async def add(self, entry: KnowledgeEntry) -> None:
-        await self._add_entity(GameKnowledgeEntity.from_domain(entry))
-
-    async def for_seat(self, seat_id: SeatId) -> Sequence[KnowledgeEntry]:
-        rows = await self._execute(
-            select(GameKnowledgeEntity)
-            .where(GameKnowledgeEntity.seat_id == seat_id)
-            .order_by(GameKnowledgeEntity.created_at, GameKnowledgeEntity.id)
-            .execution_options(populate_existing=True)
-        )
-        return tuple(row.to_domain() for row in rows.scalars())
-
-    async def by_client_key(self, game_id: GameId, client_key: str) -> KnowledgeEntry | None:
-        row = (
-            await self._execute(
-                select(GameKnowledgeEntity)
-                .where(GameKnowledgeEntity.game_id == game_id, GameKnowledgeEntity.client_key == client_key)
-                .execution_options(populate_existing=True)
-            )
-        ).scalar_one_or_none()
-        return row.to_domain() if row else None
-
-
 class GameStateRepository(BaseEntityRepository[GameStateEntity]):
+    """The game runtime overlay keyed by (game, document, attribute); an empty doc_key holds shared state."""
+
     async def for_game(self, game_id: GameId) -> Sequence[StateItem]:
         rows = await self._execute(
             select(GameStateEntity)
             .where(GameStateEntity.game_id == game_id)
-            .order_by(GameStateEntity.seat_key, GameStateEntity.key)
+            .order_by(GameStateEntity.doc_key, GameStateEntity.key)
             .execution_options(populate_existing=True)
         )
         return tuple(row.to_domain() for row in rows.scalars())
 
-    async def get(self, game_id: GameId, seat_id: SeatId | None, key: str) -> StateItem | None:
+    async def get(self, game_id: GameId, doc_key: str, key: str) -> StateItem | None:
         s = GameStateEntity
         row = (
             await self._execute(
                 select(s)
-                .where(s.game_id == game_id, s.seat_key == (seat_id or ""), s.key == key)
+                .where(s.game_id == game_id, s.doc_key == doc_key, s.key == key)
                 .execution_options(populate_existing=True)
             )
         ).scalar_one_or_none()
@@ -311,7 +285,7 @@ class GameStateRepository(BaseEntityRepository[GameStateEntity]):
         values = self._columns(
             GameStateEntity,
             game_id=item.game_id,
-            seat_key=item.seat_id or "",
+            doc_key=item.doc_key,
             key=item.key,
             value=item.value,
             updated_at=item.updated_at,
@@ -319,14 +293,14 @@ class GameStateRepository(BaseEntityRepository[GameStateEntity]):
         stmt = sqlite_insert(GameStateEntity).values(values)
         await self._execute(
             stmt.on_conflict_do_update(
-                index_elements=["game_id", "seat_key", "key"],
+                index_elements=["game_id", "doc_key", "key"],
                 set_={"value": stmt.excluded.value, "updated_at": stmt.excluded.updated_at},
             )
         )
 
-    async def delete(self, game_id: GameId, seat_id: SeatId | None, key: str) -> None:
+    async def delete(self, game_id: GameId, doc_key: str, key: str) -> None:
         s = GameStateEntity
-        await self._execute(delete(s).where(s.game_id == game_id, s.seat_key == (seat_id or ""), s.key == key))
+        await self._execute(delete(s).where(s.game_id == game_id, s.doc_key == doc_key, s.key == key))
 
 
 class SeatAgentSessionRepository(BaseEntityRepository[SeatAgentSessionEntity]):

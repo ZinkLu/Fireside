@@ -4,29 +4,29 @@ import { Disclosure, EmptyState, PanelSection, Select } from "@fireside/ui";
 import { useState } from "react";
 import { tableImageOf } from "../../shared/api/mediaImage";
 import { SeatCardView, StateList } from "./CardPanel";
+import { DirectorBriefSection, GmPersonaSection } from "./GmPanel";
 import { KnowledgePanel, MarkdownText } from "./KnowledgePanel";
 import { seatColorOf } from "./seatColor";
 
-/** Read-only dossier for observing owners and ended-game review: characters, GM plan, notes, state, and whisper archive. */
+/** Dossier for observing owners and ended-game review: backstage brief, GM persona, notes, state, characters and whisper archive. */
 export function ArchivePanel({ game, seats }: { game: GameDetail; seats: readonly SeatDetail[] }) {
   const others = seats.filter((seat) => seat.role !== "gm");
   const threads = game.gm?.threads ?? [];
   const [chosenThread, setChosenThread] = useState("");
   const threadSeatId = chosenThread || (threads.at(0)?.seat_id ?? others.at(0)?.seat_id ?? "");
   const activeThread = threads.find((item) => item.seat_id === threadSeatId);
-  const gmPlan = game.gm?.plan.trim() ?? "";
   const gmNotes = game.gm?.notes.trim() ?? "";
   const gameState = game.gm?.game_state ?? [];
 
   return (
     <div className="fs-panel-stack fs-archive-panel">
-      <PanelSection title="本局计划">
-        {gmPlan ? (
-          <div className="fs-note-card"><MarkdownText text={gmPlan} /></div>
-        ) : (
-          <EmptyState tone="quiet" icon="quill" title="本局脉络尚未落笔。" />
-        )}
-      </PanelSection>
+      {game.gm ? (
+        <>
+          <DirectorBriefSection game={game} />
+          {/* The owner may tune the shared GM voice while the game runs. */}
+          <GmPersonaSection game={game} editable={game.status === "active"} />
+        </>
+      ) : null}
 
       {gmNotes ? (
         <PanelSection title="主持记录">

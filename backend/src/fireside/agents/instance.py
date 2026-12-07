@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from fireside.agents.config import AgentsConfig
 from fireside.agents.defaults import default_template
-from fireside.agents.loop import AgentLoop, LoopCapture, LoopRequest, LoopResult, LoopTool
+from fireside.agents.loop import AgentLoop, CompactionRequest, LoopCapture, LoopRequest, LoopResult, LoopTool
 from fireside.agents.sources import TraceSink
 from fireside.agents.tools import ToolOutputBudget, TurnDeps
 from fireside.llm.gateway import Gateway
@@ -73,7 +73,6 @@ class AgentInstance:
         output_budget: ToolOutputBudget | None = None,
         trace_context: dict[str, str | int] | None = None,
         previous_model: str | None = None,
-        compact: bool = False,
         private_records: Callable[[], Awaitable[str]] | None = None,
         completion_check: Callable[[], Awaitable[str | None]] | None = None,
     ) -> InstanceResult[OutT]:
@@ -109,7 +108,6 @@ class AgentInstance:
             history_json=history_json,
             history=history,
             previous_model=previous_model,
-            compact=compact,
             on_output=on_output,
             on_tool_status=on_tool_status,
         )
@@ -147,6 +145,65 @@ class AgentInstance:
         if output is None:  # pragma: no cover - failure is raised above
             raise RuntimeError(f"agent {self.role} finished without output")
         return InstanceResult(output=output, trace=trace, session_json=result.session_json if result else None)
+
+    def compaction_due(self, session_json: str | None, *, context_window: int) -> bool:
+        """Whether a stored session crossed the fraction or the absolute trigger, whichever comes first."""
+        harness = self.template.harness
+        if not harness.compact or not session_json:
+            return False
+        return self.loop.session_tokens(session_json) >= harness.compact_threshold(context_window)
+
+    async def compact(
+        self,
+        *,
+        session_json: str,
+        ctx: CallContext,
+        private_records: Callable[[], Awaitable[str]] | None = None,
+    ) -> str:
+        """Summarize a stored session in the background and record the trace; return the compacted session."""
+        started = self._now()
+        capture = LoopCapture()
+        call_ctx = (
+            ctx.model_copy(update={"model_override": self.template.model})
+            if self.template.model and not ctx.model_override
+            else ctx
+        )
+        deps = TurnDeps(role=self.role, ctx=ctx, config=self.config, max_tool_calls=0, private_records=private_records)
+        request = CompactionRequest(
+            purpose=self.purpose,
+            name=f"{self.role}.{ctx.seat_id or ctx.game_id or ''}.compaction",
+            harness=self.template.harness,
+            ctx=call_ctx,
+            deps=deps,
+            session_json=session_json,
+        )
+        outcome: TraceOutcome = "failed"
+        error: str | None = None
+        compacted = ""
+        try:
+            compacted = await self.loop.compact(request, capture)
+            outcome = "ok"
+        except DomainError as exc:
+            outcome = "cancelled" if exc.code in (ErrorCode.E_CANCELLED, ErrorCode.E_INTERRUPTED) else "failed"
+            error = f"{exc.code.value}: {exc.message}"
+            raise
+        except BaseException as exc:
+            outcome = "cancelled" if not isinstance(exc, Exception) else "failed"
+            error = f"{type(exc).__name__}: {exc}"
+            raise
+        finally:
+            trace = self._trace(
+                deps,
+                started=started,
+                outcome=outcome,
+                output=None,
+                requests=capture.requests,
+                usage=capture.usage,
+                messages_json=None,
+                error=error,
+            )
+            await self._record(trace.model_copy(update={"output": {"compaction": bool(compacted)}}))
+        return compacted
 
     def _trace(
         self,

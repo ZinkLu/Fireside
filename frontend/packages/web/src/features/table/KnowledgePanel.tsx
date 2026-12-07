@@ -1,9 +1,8 @@
 import type { GameDetail, ImageView } from "@fireside/api-client";
 import { EmptyState, Icon, Tag } from "@fireside/ui";
 import { createElement, useState, type ReactNode } from "react";
-import { useGameKnowledge } from "../../entities/play";
+import { useSeatReveals } from "../../entities/play";
 import { bodyImageSrcSet, mediaImageUrl } from "../../shared/api/mediaImage";
-import { QueryState } from "../../shared/ui/QueryState";
 import { readingBlocks, readingSpans } from "../../shared/ui/readingMarkdown";
 
 function inline(text: string): ReactNode[] {
@@ -77,47 +76,42 @@ export function MarkdownText({ text, images }: { text: string; images?: Readonly
   );
 }
 
-/** Render GM-revealed clues for a seat (excluding duplicate static self-sheet entries). */
+/** Clues a seat holds: private reveals addressed to it and public reveals made while it was present. */
 export function KnowledgePanel({
   game,
   seatId,
   seen,
 }: {
   game: GameDetail;
-  seatId?: string;
+  seatId: string;
   seen?: ReadonlySet<string>;
 }) {
-  const book = useGameKnowledge(game, seatId);
+  const { reveals, ready } = useSeatReveals(game, seatId);
+
+  if (!ready) return null;
+
+  if (!reveals.length) {
+    return (
+      <EmptyState
+        tone="quiet"
+        icon="book"
+        title="雾色未散，线索尚在暗处。"
+      />
+    );
+  }
 
   return (
-    <QueryState q={book}>
-      {({ entries, images }) => {
-        const revealed = entries.filter((entry) => entry.source === "revealed");
-
-        if (!revealed.length) {
-          return (
-            <EmptyState
-              tone="quiet"
-              icon="book"
-              title="雾色未散，线索尚在暗处。"
-            />
-          );
-        }
-
-        return (
-          <ul className="fs-know" aria-label="GM 透露">
-            {revealed.map((entry) => (
-              <li key={entry.id} className="fs-know__item is-revealed">
-                <div className="fs-know__head">
-                  <h4>{entry.title}</h4>
-                  {seen && !seen.has(entry.id) ? <Tag tone="new">新</Tag> : null}
-                </div>
-                <MarkdownText text={entry.text} images={images} />
-              </li>
-            ))}
-          </ul>
-        );
-      }}
-    </QueryState>
+    <ul className="fs-know" aria-label="线索">
+      {reveals.map((event) => (
+        <li key={event.id} className="fs-know__item is-revealed">
+          <div className="fs-know__head">
+            <h4>{event.detail.knowledge_title ?? "线索"}</h4>
+            {event.visibility.kind === "scene" ? <Tag>公开</Tag> : null}
+            {seen && !seen.has(event.id) ? <Tag tone="new">新</Tag> : null}
+          </div>
+          <MarkdownText text={event.text} images={game.images} />
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -21,7 +21,6 @@ from fireside.store.repos.games import (
     GameEventRepository,
     GameRepository,
     GameStateRepository,
-    KnowledgeRepository,
     SeatRepository,
 )
 from fireside.store.repos.rules import RuleRepository
@@ -94,7 +93,6 @@ class ReplayService(BaseService):
     seats: SeatRepository
     game_events: GameEventRepository
     game_state: GameStateRepository
-    game_knowledge: KnowledgeRepository
     rule_snapshots: RuleRepository
     agent_traces: AgentTraceRepository
     module_service: ModuleService
@@ -131,25 +129,23 @@ class ReplayService(BaseService):
         shared_state: dict[str, object] = {}
         for event in events:
             change = event.detail.state
-            if change is not None and change.seat_id is None:
+            if change is not None and change.seat_id is None and not change.doc_key:
                 shared_state[change.key] = _record(change)
+        own_doc = viewer.entity_id if viewer is not None and view == "seat" else None
         state_rows = (
             [_record(item) for item in state]
             if view == "owner"
             else [
-                *[_record(item) for item in state if view == "seat" and item.seat_id == seat_id],
+                *[_record(item) for item in state if own_doc and item.doc_key == own_doc],
                 *shared_state.values(),
             ]
         )
-        knowledge: list[dict[str, Any]] = []
-        for seat in seats if view == "owner" else (() if viewer is None else (viewer,)):
-            knowledge.extend(_record(entry) for entry in await self.game_knowledge.for_seat(seat.id))
         version = await self.module_service.version(game.module_version_id)
         snapshot = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
         trace_rows = [_trace_record(trace) for trace in visible_traces]
         data: dict[str, Any] = {
             "format": "fireside.replay",
-            "version": "2.0",
+            "version": "3.0",
             "exported_at": self.clock.now().isoformat(),
             "view": {"kind": view, "seat_id": seat_id},
             "game": {
@@ -181,7 +177,6 @@ class ReplayService(BaseService):
             ],
             "events": [_record(event) for event in events],
             "state": state_rows,
-            "knowledge": knowledge,
             "traces": trace_rows,
             "usage": {
                 "scope": "all_game_calls" if view == "owner" else "visible_calls",

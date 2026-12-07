@@ -3313,64 +3313,6 @@
         }
       }
     },
-    "/api/v1/games/{game_id}/knowledge": {
-      "get": {
-        "tags": [
-          "games"
-        ],
-        "summary": "Knowledge",
-        "operationId": "games_knowledge",
-        "parameters": [
-          {
-            "name": "game_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Game Id"
-            }
-          },
-          {
-            "name": "seat_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Seat Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/KnowledgeBook"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/games/{game_id}/posts": {
       "post": {
         "tags": [
@@ -3429,7 +3371,7 @@
           "games"
         ],
         "summary": "Whisper",
-        "description": "Send a private message to the target seat.",
+        "description": "Send a private message to the target seat. Private messages never advance the main stage.",
         "operationId": "games_whisper",
         "parameters": [
           {
@@ -4001,7 +3943,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/KnowledgeEntry"
+                  "$ref": "#/components/schemas/GameEvent"
                 }
               }
             }
@@ -4077,7 +4019,7 @@
           "games"
         ],
         "summary": "Save Gm Notes",
-        "description": "Save the GM's private notes.",
+        "description": "Save the GM's scratchpad. The director brief belongs to the backstage Director and is read-only here.",
         "operationId": "games_gm_notes",
         "parameters": [
           {
@@ -4096,6 +4038,112 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/GmNotesIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{game_id}/gm-persona": {
+      "put": {
+        "tags": [
+          "games"
+        ],
+        "summary": "Save Gm Persona",
+        "description": "Set the persona shared by the front-stage GM and the backstage Director.",
+        "operationId": "games_gm_persona",
+        "parameters": [
+          {
+            "name": "game_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Game Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GmPersonaIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{game_id}/director-requests": {
+      "post": {
+        "tags": [
+          "games"
+        ],
+        "summary": "Request Director",
+        "description": "Ask the backstage Director to refresh the brief; with a human GM its brief is advice only.",
+        "operationId": "games_request_director",
+        "parameters": [
+          {
+            "name": "game_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Game Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DirectorRequestIn"
               }
             }
           }
@@ -7213,6 +7261,33 @@
         ],
         "title": "ClaimOut"
       },
+      "DirectorRequestIn": {
+        "properties": {
+          "instruction": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Instruction"
+          },
+          "client_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "instruction"
+        ],
+        "title": "DirectorRequestIn"
+      },
       "DocumentDirectoryEntry": {
         "properties": {
           "id": {
@@ -7316,6 +7391,33 @@
           "document_id"
         ],
         "title": "DocumentSource"
+      },
+      "DocumentState": {
+        "properties": {
+          "doc_key": {
+            "type": "string",
+            "title": "Doc Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "state": {
+            "items": {
+              "$ref": "#/components/schemas/StateItem"
+            },
+            "type": "array",
+            "title": "State"
+          }
+        },
+        "type": "object",
+        "required": [
+          "doc_key",
+          "name",
+          "state"
+        ],
+        "title": "DocumentState",
+        "description": "Live attributes of an unseated document that has runtime state at this table."
       },
       "DocumentTypeSchema": {
         "properties": {
@@ -7825,6 +7927,14 @@
               }
             ],
             "title": "Scene Time"
+          },
+          "beats": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Beats",
+            "default": []
           }
         },
         "type": "object",
@@ -7962,8 +8072,7 @@
           "pace": {
             "type": "string",
             "enum": [
-              "free",
-              "turns",
+              "active",
               "paused"
             ],
             "title": "Pace"
@@ -8101,6 +8210,22 @@
             ],
             "title": "Working Seat Id"
           },
+          "working_phase": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "preparing",
+                  "thinking",
+                  "narrating"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Working Phase"
+          },
           "error": {
             "anyOf": [
               {
@@ -8140,6 +8265,7 @@
           "updated_at",
           "busy",
           "working_seat_id",
+          "working_phase",
           "error"
         ],
         "title": "GameDetail",
@@ -8246,6 +8372,13 @@
             },
             "type": "array",
             "title": "Seats"
+          },
+          "gm_persona": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Gm Persona",
+            "description": "How the GM speaks and runs the table; empty uses the default.",
+            "default": ""
           },
           "client_key": {
             "anyOf": [
@@ -8509,6 +8642,14 @@
             "type": "array",
             "title": "Game State"
           },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentState"
+            },
+            "type": "array",
+            "title": "Documents",
+            "default": []
+          },
           "threads": {
             "items": {
               "$ref": "#/components/schemas/WhisperThread"
@@ -8521,9 +8662,14 @@
             "title": "Notes",
             "default": ""
           },
-          "plan": {
+          "director_brief": {
             "type": "string",
-            "title": "Plan",
+            "title": "Director Brief",
+            "default": ""
+          },
+          "gm_persona": {
+            "type": "string",
+            "title": "Gm Persona",
             "default": ""
           }
         },
@@ -8549,23 +8695,26 @@
               }
             ],
             "title": "Notes"
-          },
-          "plan": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 8000
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Plan"
           }
         },
         "type": "object",
         "title": "GmNotesIn",
-        "description": "Updated GM notes."
+        "description": "The GM's scratchpad."
+      },
+      "GmPersonaIn": {
+        "properties": {
+          "persona": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Persona",
+            "description": "How the GM speaks and runs the table; empty uses the default."
+          }
+        },
+        "type": "object",
+        "required": [
+          "persona"
+        ],
+        "title": "GmPersonaIn"
       },
       "GmRollIn": {
         "properties": {
@@ -8611,6 +8760,13 @@
           "reason": {
             "type": "string",
             "title": "Reason",
+            "default": ""
+          },
+          "basis": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Basis",
+            "description": "How the formula and target were derived.",
             "default": ""
           },
           "client_key": {
@@ -8672,7 +8828,7 @@
           "compact": {
             "type": "boolean",
             "title": "Compact",
-            "description": "Compact the history as it approaches the context window",
+            "description": "Compact the history in the background as it approaches the context window",
             "default": true
           },
           "compact_target_fraction": {
@@ -8680,8 +8836,22 @@
             "exclusiveMaximum": 1.0,
             "exclusiveMinimum": 0.1,
             "title": "Compact Target Fraction",
-            "description": "Target fraction of the model context window",
-            "default": 0.75
+            "description": "Fraction of the model context window that triggers compaction",
+            "default": 0.7
+          },
+          "compact_trigger_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000000.0,
+                "minimum": 1000.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compact Trigger Tokens",
+            "description": "Absolute history size in tokens that also triggers compaction; the lower threshold wins"
           },
           "compact_keep_tool_pairs": {
             "type": "integer",
@@ -8767,6 +8937,20 @@
               }
             ],
             "title": "Compact Target Fraction"
+          },
+          "compact_trigger_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000000.0,
+                "minimum": 1000.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compact Trigger Tokens",
+            "description": "Absolute trigger in tokens; send null to clear it"
           },
           "compact_keep_tool_pairs": {
             "anyOf": [
@@ -9027,110 +9211,6 @@
         "description": "Invitation status without the claim credential."
       },
       "JsonValue": {},
-      "KnowledgeBook": {
-        "properties": {
-          "seat_id": {
-            "type": "string",
-            "title": "Seat Id"
-          },
-          "entries": {
-            "items": {
-              "$ref": "#/components/schemas/KnowledgeEntry"
-            },
-            "type": "array",
-            "title": "Entries"
-          },
-          "images": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/ImageView"
-            },
-            "type": "object",
-            "title": "Images"
-          }
-        },
-        "type": "object",
-        "required": [
-          "seat_id",
-          "entries"
-        ],
-        "title": "KnowledgeBook"
-      },
-      "KnowledgeEntry": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "game_id": {
-            "type": "string",
-            "title": "Game Id"
-          },
-          "seat_id": {
-            "type": "string",
-            "title": "Seat Id"
-          },
-          "title": {
-            "type": "string",
-            "title": "Title"
-          },
-          "source": {
-            "type": "string",
-            "enum": [
-              "self",
-              "revealed"
-            ],
-            "title": "Source"
-          },
-          "text": {
-            "type": "string",
-            "title": "Text"
-          },
-          "entity_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Entity Id"
-          },
-          "client_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Client Key"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Updated At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "game_id",
-          "seat_id",
-          "title",
-          "source",
-          "text",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "KnowledgeEntry"
-      },
       "KnowledgePageOut": {
         "properties": {
           "title": {
@@ -10756,8 +10836,7 @@
           "pace": {
             "type": "string",
             "enum": [
-              "free",
-              "turns",
+              "active",
               "paused"
             ],
             "title": "Pace"
@@ -10805,6 +10884,11 @@
               }
             ],
             "title": "Target"
+          },
+          "basis": {
+            "type": "string",
+            "title": "Basis",
+            "default": ""
           }
         },
         "type": "object",
@@ -11284,7 +11368,7 @@
           "text"
         ],
         "title": "RecapClue",
-        "description": "A revealed clue deduplicated across visible reveal events and knowledge entries."
+        "description": "A revealed clue deduplicated across visible reveal events."
       },
       "RecapLine": {
         "properties": {
@@ -11540,30 +11624,26 @@
       },
       "RevealIn": {
         "properties": {
-          "seat_id": {
-            "type": "string",
-            "title": "Seat Id"
-          },
-          "also": {
+          "seats": {
             "items": {
               "type": "string"
             },
             "type": "array",
             "maxItems": 8,
-            "title": "Also",
-            "description": "Other seats receiving the same clue."
+            "title": "Seats",
+            "description": "Recipients; empty shows the scene."
           },
           "title": {
             "type": "string",
             "maxLength": 80,
-            "minLength": 1,
-            "title": "Title"
+            "title": "Title",
+            "default": ""
           },
           "text": {
             "type": "string",
             "maxLength": 2000,
-            "minLength": 1,
-            "title": "Text"
+            "title": "Text",
+            "default": ""
           },
           "doc": {
             "anyOf": [
@@ -11614,13 +11694,10 @@
             "title": "Client Key"
           }
         },
+        "additionalProperties": false,
         "type": "object",
-        "required": [
-          "seat_id",
-          "title",
-          "text"
-        ],
-        "title": "RevealIn"
+        "title": "RevealIn",
+        "description": "A clue: public to the scene without seats, otherwise private to exactly those seats."
       },
       "RollIn": {
         "properties": {
@@ -11716,6 +11793,11 @@
             ],
             "title": "Comparator",
             "default": ">="
+          },
+          "basis": {
+            "type": "string",
+            "title": "Basis",
+            "default": ""
           }
         },
         "type": "object",
@@ -11764,6 +11846,13 @@
               }
             ],
             "title": "Target"
+          },
+          "basis": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Basis",
+            "description": "How the formula and target were derived.",
+            "default": ""
           },
           "client_key": {
             "anyOf": [
@@ -12133,6 +12222,24 @@
             ],
             "title": "Members",
             "description": "Every character seat on scene after the change."
+          },
+          "add_members": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Add Members",
+            "description": "Seats entering the scene."
+          },
+          "remove_members": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Remove Members",
+            "description": "Seats leaving the scene."
           },
           "client_key": {
             "anyOf": [
@@ -12558,6 +12665,16 @@
             "type": "string",
             "title": "Seat Name",
             "default": ""
+          },
+          "doc_key": {
+            "type": "string",
+            "title": "Doc Key",
+            "default": ""
+          },
+          "doc_name": {
+            "type": "string",
+            "title": "Doc Name",
+            "default": ""
           }
         },
         "type": "object",
@@ -12569,6 +12686,19 @@
       },
       "StateIn": {
         "properties": {
+          "doc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 240
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc",
+            "description": "Document path, name or ID."
+          },
           "seat_id": {
             "anyOf": [
               {
@@ -12578,7 +12708,8 @@
                 "type": "null"
               }
             ],
-            "title": "Seat Id"
+            "title": "Seat Id",
+            "description": "Shorthand for the seat's character document."
           },
           "key": {
             "type": "string",
@@ -12596,7 +12727,7 @@
           "value"
         ],
         "title": "StateIn",
-        "description": "A requested change to game-local state."
+        "description": "A runtime value: a document attribute when `doc` or `seat_id` names one, otherwise shared state.\n\nA null value clears the runtime override and restores the frozen attribute."
       },
       "StateItem": {
         "properties": {
@@ -12604,16 +12735,10 @@
             "type": "string",
             "title": "Game Id"
           },
-          "seat_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Seat Id"
+          "doc_key": {
+            "type": "string",
+            "title": "Doc Key",
+            "default": ""
           },
           "key": {
             "type": "string",
@@ -12631,12 +12756,12 @@
         "type": "object",
         "required": [
           "game_id",
-          "seat_id",
           "key",
           "value",
           "updated_at"
         ],
-        "title": "StateItem"
+        "title": "StateItem",
+        "description": "A runtime attribute value: shared game state when `doc_key` is empty, otherwise a document attribute."
       },
       "ToolCallDto": {
         "properties": {

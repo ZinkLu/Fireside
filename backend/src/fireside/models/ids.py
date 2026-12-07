@@ -12,7 +12,6 @@ ModuleId = NewType("ModuleId", str)
 ModuleVersionId = NewType("ModuleVersionId", str)
 GameId = NewType("GameId", str)
 GameEventId = NewType("GameEventId", str)
-KnowledgeId = NewType("KnowledgeId", str)
 EntityId = NewType("EntityId", str)
 SeatId = NewType("SeatId", str)
 UsageId = NewType("UsageId", str)
@@ -33,7 +32,7 @@ PREFIXES: Final[dict[str, str]] = {
     "mvr": "ModuleVersion",
     "gam": "Game",
     "gev": "GameEvent",
-    "gkn": "KnowledgeEntry",
+    "gkn": "KnowledgeEntry",  # Retired with the game_knowledge table; reserved so it is never reused.
     "ent": "Entity",
     "seat": "Seat",
     "use": "UsageRecord",
@@ -69,10 +68,6 @@ def new_game_id() -> GameId:
 
 def new_game_event_id() -> GameEventId:
     return GameEventId(new_id("gev"))
-
-
-def new_knowledge_id() -> KnowledgeId:
-    return KnowledgeId(new_id("gkn"))
 
 
 def new_entity_id() -> EntityId:

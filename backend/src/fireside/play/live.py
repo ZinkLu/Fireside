@@ -1,0 +1,91 @@
+"""Live document attributes: frozen document values overlaid by the game's runtime state."""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
+
+from fireside_kernel.errors import ValidationError
+from fireside_kernel.text import normalize_name
+from pydantic import JsonValue
+
+from fireside.models.module import ModuleContent
+from fireside.models.play import StateItem
+from fireside.models.rule import PropertySchema, RuleSnapshot
+from fireside.models.world import Entity, document_paths
+
+
+def state_overlay(rows: Iterable[StateItem]) -> dict[str, dict[str, JsonValue]]:
+    """Group runtime values by document key; the empty key holds shared game state."""
+    overlay: dict[str, dict[str, JsonValue]] = {}
+    for row in rows:
+        overlay.setdefault(row.doc_key, {})[row.key] = row.value
+    return overlay
+
+
+def live_attributes(entity: Entity, overlay: Mapping[str, Mapping[str, JsonValue]]) -> dict[str, JsonValue]:
+    return {**entity.attributes, **overlay.get(entity.id, {})}
+
+
+def shared_state(overlay: Mapping[str, Mapping[str, JsonValue]]) -> dict[str, JsonValue]:
+    return dict(overlay.get("", {}))
+
+
+def _property(snapshot: RuleSnapshot | None, doc: Entity, key: str) -> PropertySchema | None:
+    if snapshot is None:
+        return None
+    wanted_type = normalize_name(doc.doc_type)
+    definition = next((d for d in snapshot.doc_types if normalize_name(d.key) == wanted_type), None)
+    if definition is None:
+        return None
+    wanted = normalize_name(key)
+    return next((p for p in definition.properties if normalize_name(p.key) == wanted), None) or next(
+        (p for p in definition.properties if any(normalize_name(a) == wanted for a in p.aliases)), None
+    )
+
+
+def checked_attribute(snapshot: RuleSnapshot | None, doc: Entity, key: str, value: JsonValue) -> str:
+    """Validate a runtime value against the rule's property schema and return the attribute key to store.
+
+    The key the frozen document already uses wins, so the overlay replaces that value instead of shadowing it.
+    Keys without a declared property are free-form runtime attributes. A null value clears the runtime override.
+    """
+    prop = _property(snapshot, doc, key)
+    names = {normalize_name(key)} | ({normalize_name(n) for n in (prop.key, *prop.aliases)} if prop else set())
+    stored = next((k for k in doc.attributes if k == key), None) or next(
+        (k for k in doc.attributes if normalize_name(k) in names), None
+    )
+    if prop is not None and value is not None:
+        if not prop.accepts(value):
+            raise ValidationError(f'Attribute "{prop.key}" of {doc.name} expects a {prop.kind} value.')
+        if prop.kind == "select" and prop.options and value not in prop.options:
+            raise ValidationError(f'Attribute "{prop.key}" of {doc.name} must be one of {list(prop.options)}.')
+    return stored or (prop.key if prop else key)
+
+
+def module_doc_refs(content: ModuleContent) -> dict[str, Entity]:
+    """Every unambiguous reference to a module document: its path, then unique names and aliases."""
+    dirs = document_paths(content.file_tree)
+    refs = {"/".join((*dirs.get(e.id, ()), e.name)): e for e in content.entities}
+    counts = Counter(normalize_name(n) for e in content.entities for n in {e.name, *e.aliases})
+    for entity in content.entities:
+        for ref in (entity.name, *entity.aliases):
+            if counts[normalize_name(ref)] == 1:
+                refs.setdefault(ref, entity)
+    return refs
+
+
+def calculation_docs(content: ModuleContent, rows: Sequence[StateItem]) -> dict[str, dict[str, JsonValue]]:
+    """Live attributes of module documents keyed by every unambiguous reference."""
+    overlay = state_overlay(rows)
+    return {ref: live_attributes(entity, overlay) for ref, entity in module_doc_refs(content).items()}
+
+
+__all__ = [
+    "calculation_docs",
+    "checked_attribute",
+    "live_attributes",
+    "module_doc_refs",
+    "shared_state",
+    "state_overlay",
+]

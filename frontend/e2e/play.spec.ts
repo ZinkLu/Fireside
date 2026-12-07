@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { JsonObject } from "@fireside/domain";
-import { API, closePanel, collectRollStage, DESKTOP, openGame, openPanel, sampleVersion, watchErrors } from "./helpers";
+import { API, awaitFloor, closePanel, collectRollStage, DESKTOP, openGame, openPanel, readToLatest, sampleVersion, watchErrors } from "./helpers";
 
 interface SessionPayload {
   token: string;
@@ -93,7 +93,7 @@ test("The lobby Start Game hearth icon pulses softly, stays bounded and respects
   await page.waitForURL(/\/play\/gam_/);
 });
 
-test("Install a sample to play with AI, write a note and whisper to the GM", async ({ page }) => {
+test("Install a sample to play with AI, write a note and whisper to the GM", async ({ page, request }) => {
   const errors = watchErrors(page);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "全部冒险", exact: true })).toBeVisible();
@@ -112,6 +112,10 @@ test("Install a sample to play with AI, write a note and whisper to the GM", asy
 
   await openPanel(page, "人物");
   await expect(page.getByRole("region", { name: "方小满的人物文档" }).getByRole("heading", { name: "正文", exact: true })).toBeVisible();
+  // The AI GM calls on the cast; read the opening beats once this seat holds the floor.
+  const gameId = page.url().split("/").at(-1)!;
+  await awaitFloor(request, gameId, "方小满");
+  await readToLatest(page, gameId);
   const before = await story(page).locator(".table-feed > *").count();
   await page.getByRole("textbox", { name: "方小满说" }).fill("贺七，你为何坐在楼上？");
   await page.getByRole("form", { name: "发言" }).getByRole("button", { name: "发送" }).click();
@@ -128,6 +132,8 @@ test("Install a sample to play with AI, write a note and whisper to the GM", asy
   await openPanel(page, "私信");
   await page.getByLabel("私信内容").fill("我能看一眼桌上的刀鞘吗？");
   await page.locator(".fs-whisper__input").getByRole("button", { name: "发送私信" }).click();
+  // The realtime echo may land before the response clears the input; wait for the clear first.
+  await expect(page.getByLabel("私信内容")).toHaveValue("");
   await expect(page.getByText("我能看一眼桌上的刀鞘吗？")).toBeVisible();
   await expect(story(page).getByText("我能看一眼桌上的刀鞘吗？")).toHaveCount(0);
 
@@ -180,6 +186,7 @@ test("Seat changes clear previous private messages and limit trace access @consu
   await openPanel(friend, "私信");
   await friend.getByLabel("私信内容").fill("这句只给 GM。");
   await friend.locator(".fs-whisper__input").getByRole("button", { name: "发送私信" }).click();
+  await expect(friend.getByLabel("私信内容")).toHaveValue("");
   await expect(friend.getByText("这句只给 GM。")).toBeVisible();
 
   await host.getByRole("radiogroup", { name: "马长顺由谁来" }).getByRole("radio", { name: "AI", exact: true }).click();
@@ -237,8 +244,14 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
 
   expect(denied).toBe(403);
 
+  // A seated player may draft at any time but speaks only once the GM gives them the floor.
+  const send = friend.getByRole("form", { name: "发言" }).getByRole("button", { name: "发送" });
   await friend.getByRole("textbox", { name: "方小满说" }).fill("我去看看后院的门闩。");
-  await friend.getByRole("form", { name: "发言" }).getByRole("button", { name: "发送" }).click();
+  await expect(send).toBeDisabled();
+  await openPanel(host, "GM");
+  await host.locator(".fs-seat-card").filter({ hasText: "方小满" }).getByRole("button", { name: "点名", exact: true }).click();
+  await expect(send).toBeEnabled();
+  await send.click();
   await expect(host.getByRole("region", { name: "这一局的记录" }).getByText("我去看看后院的门闩。")).toBeVisible();
 
   await openPanel(host, "GM");
@@ -302,7 +315,8 @@ test("An invited player joins, rolls and receives clues from the human GM @consu
   await expect(host.locator(".fs-ended--recap .fs-ended__mark")).toBeVisible();
 
   expect(hostErrors).toEqual([]);
-  expect(friendErrors.filter((line) => !/40[13] GET .*\/games\//.test(line))).toEqual([]);
+  // Requests in flight when the seat changes hands are refused once the guest's credentials are revoked.
+  expect(friendErrors.filter((line) => !/40[13] (GET|PUT) .*\/games\//.test(line))).toEqual([]);
   await hostContext.close();
 });
 
@@ -325,7 +339,6 @@ test("Explicit pass works on mobile and preserves the player draft @consumer", a
     const game: GameSeats = await (await request.get(`${API}/games/${gameId}`)).json();
     const mine = game.seats.find(seat => seat.name === "方小满")!.id;
     const other = game.seats.find(seat => seat.name === "马长顺")!.id;
-    expect((await request.post(`${API}/games/${gameId}/pace`, { data: { pace: "turns" } })).ok()).toBe(true);
     expect((await request.post(`${API}/games/${gameId}/call`, { data: { seat_ids: [mine, other] } })).ok()).toBe(true);
 
     const speech = friend.getByRole("textbox", { name: "方小满说" });
@@ -425,6 +438,9 @@ test("Players and an observing owner count only present scene members @consumer"
     await player.getByLabel("你的名字").fill("同局玩家");
     await player.getByRole("button", { name: "加入对局" }).click();
     await player.waitForURL(new RegExp(`/play/${gameId}$`));
+    // The AI GM's opening reaches this seat's floor; read its beats so the composer returns.
+    await awaitFloor(request, gameId, "方小满");
+    await readToLatest(player, gameId);
     await expect(player.getByRole("textbox", { name: "方小满说" })).toBeVisible();
 
     const game: GameSeats = await (await request.get(`${API}/games/${gameId}`)).json();

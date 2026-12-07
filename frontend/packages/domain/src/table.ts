@@ -1,14 +1,25 @@
 /** Table event merging, seat labels, and session setup. */
-import type { GameEvent, GamePace, KnowledgeEntry, LobbySeat, SeatOccupant, SeatPlan, SeatPublic, SeatRole } from "@fireside/api-client";
+import type { GameEvent, GamePace, LobbySeat, SeatOccupant, SeatPlan, SeatPublic, SeatRole } from "@fireside/api-client";
 
 export const seatRoleLabels: Readonly<Record<SeatRole, string>> = { gm: "GM", player: "玩家", npc: "NPC" };
-export const paceLabels: Readonly<Record<GamePace, string>> = { free: "自由发言", turns: "轮流发言", paused: "已暂停" };
-export const knowledgeSourceLabels: Readonly<Record<KnowledgeEntry["source"], string>> = { self: "本人所知", revealed: "GM 透露" };
+export const paceLabels: Readonly<Record<GamePace, string>> = { active: "进行中", paused: "已暂停" };
 export const occupantLabels: Readonly<Record<SeatOccupant, string>> = { ai: "AI", me: "我", open: "留给朋友" };
 
-/** Events displayed in private threads. */
-export function isPrivateEvent(event: Pick<GameEvent, "kind">): boolean {
-  return event.kind === "whisper" || event.kind === "reveal";
+/** Events displayed in private threads: whispers and clues given to particular seats. Public clues join the story. */
+export function isPrivateEvent(event: Pick<GameEvent, "kind" | "visibility">): boolean {
+  return event.kind === "whisper" || (event.kind === "reveal" && event.visibility.kind !== "scene");
+}
+
+type RevealSource = Pick<GameEvent, "kind" | "seq" | "visibility" | "detail">;
+
+/** Clues a seat holds: private reveals addressed to it and public reveals made while it was in the scene. */
+export function revealsFor<E extends RevealSource>(events: readonly E[], seatId: string): E[] {
+  return events
+    .filter((event) => event.kind === "reveal" && (
+      event.detail.shared.includes(seatId)
+      || (event.visibility.kind === "scene" && event.visibility.seat_ids.includes(seatId))
+    ))
+    .sort((a, b) => a.seq - b.seq);
 }
 
 /** Merge by sequence number. Live frames and refetches can overlap or arrive out of order. */

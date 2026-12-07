@@ -12,7 +12,6 @@ from fireside.models.ids import (
     EntityId,
     GameEventId,
     GameId,
-    KnowledgeId,
     MediaAssetId,
     ModuleId,
     ModuleVersionId,
@@ -25,7 +24,8 @@ from fireside.models.media import ImageView
 SeatRole = Literal["gm", "player", "npc"]
 OccupantKind = Literal["ai", "human"]
 GameStatus = Literal["active", "ended"]
-GamePace = Literal["free", "turns", "paused"]
+#: A single turn-based floor: `active` lets the queue advance, `paused` is the only brake on AI chains.
+GamePace = Literal["active", "paused"]
 EventKind = Literal[
     "narration",
     "speech",
@@ -40,7 +40,6 @@ EventKind = Literal[
     "note",
     "calculation",
 ]
-KnowledgeSource = Literal["self", "revealed"]
 RollComparator = Literal[">=", "<=", ">", "<"]
 
 
@@ -79,6 +78,8 @@ class PendingRoll(FrozenModel):
     reason: str = ""
     comparator: RollComparator = ">="
     target: int | None = None
+    #: How the modifier was derived; empty values are omitted so stored rows stay byte-identical.
+    basis: str = Field(default="", exclude_if=lambda v: not v)
 
 
 class Scene(FrozenModel):
@@ -89,6 +90,18 @@ class Scene(FrozenModel):
     image: MediaAssetId | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
+class ChannelState(FrozenModel):
+    """Deterministic orchestration bookkeeping for the main stage."""
+
+    #: Sequence of the last seat contribution the channel judge evaluated.
+    judged_seq: int = 0
+    #: Speakers suspended when the judge handed the floor back to the GM.
+    paused_queue: tuple[SeatId, ...] = ()
+    judge_reason: str = ""
+    #: Last event sequence the backstage Director has accounted for.
+    director_seq: int = 0
+
+
 class Game(FrozenModel):
     id: GameId
     module_id: ModuleId
@@ -97,11 +110,15 @@ class Game(FrozenModel):
     rules: str = ""
     rule_snapshot_id: RuleSnapshotId | None = None
     status: GameStatus = "active"
-    pace: GamePace = "free"
+    pace: GamePace = "active"
     scene: Scene = Scene()
     pending_roll: PendingRoll | None = None
     pending_speakers: tuple[SeatId, ...] = ()
-    plan: str = ""
+    #: Written only by the backstage Director; the front-stage GM reads it.
+    director_brief: str = ""
+    #: The one GM voice shared by the front-stage GM and the backstage Director.
+    gm_persona: str = ""
+    channel: ChannelState = ChannelState()
     client_key: str | None = None
     created_at: datetime
     updated_at: datetime
@@ -117,14 +134,20 @@ class RollOutcome(FrozenModel):
     actor: str = ""
     dice: tuple[int, ...] = ()
     comparator: RollComparator = ">="
+    #: Explicit modifier derivation for audit; empty values are omitted so stored rows stay byte-identical.
+    basis: str = Field(default="", exclude_if=lambda v: not v)
 
 
 class StateChange(FrozenModel):
     key: str
     value: JsonValue
     previous: JsonValue = None
+    #: The seat holding the changed document, kept for audience hints.
     seat_id: SeatId | None = None
     seat_name: str = ""
+    #: The changed document; empty for shared game state. Omitted when empty so older rows stay byte-identical.
+    doc_key: str = Field(default="", exclude_if=lambda v: not v)
+    doc_name: str = Field(default="", exclude_if=lambda v: not v)
 
 
 class EventDetail(FrozenModel):
@@ -140,6 +163,8 @@ class EventDetail(FrozenModel):
     image: MediaAssetId | None = Field(default=None, exclude_if=lambda v: v is None)
     scene_title: str | None = Field(default=None, exclude_if=lambda v: v is None)
     scene_time: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    #: Playback beats of prose events; `text` keeps the same prose as clean Markdown.
+    beats: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
 
 
 class EventVisibility(FrozenModel):
@@ -166,22 +191,11 @@ class GameEvent(FrozenModel):
     created_at: datetime
 
 
-class KnowledgeEntry(FrozenModel):
-    id: KnowledgeId
-    game_id: GameId
-    seat_id: SeatId
-    title: str
-    source: KnowledgeSource
-    text: str
-    entity_id: EntityId | None = None
-    client_key: str | None = None
-    created_at: datetime
-    updated_at: datetime
-
-
 class StateItem(FrozenModel):
+    """A runtime attribute value: shared game state when `doc_key` is empty, otherwise a document attribute."""
+
     game_id: GameId
-    seat_id: SeatId | None
+    doc_key: str = ""
     key: str
     value: JsonValue
     updated_at: datetime
@@ -215,7 +229,7 @@ class SeatPlan(FrozenModel):
     model_id: str | None = None
 
 
-StepKind = Literal["none", "roll", "gm", "seat"]
+StepKind = Literal["none", "roll", "judge", "gm", "seat"]
 
 
 class Step(FrozenModel):
@@ -264,8 +278,17 @@ class SeatDetail(FrozenModel):
     summary: str
     body_markdown: str
     note: str
+    #: Live attributes of the character document: frozen values overlaid by runtime state.
     state: tuple[StateItem, ...]
     images: dict[MediaAssetId, ImageView] = Field(default_factory=dict)
+
+
+class DocumentState(FrozenModel):
+    """Live attributes of an unseated document that has runtime state at this table."""
+
+    doc_key: EntityId
+    name: str
+    state: tuple[StateItem, ...]
 
 
 class WhisperThread(FrozenModel):
@@ -279,9 +302,13 @@ class GmDesk(FrozenModel):
 
     seats: tuple[SeatDetail, ...]
     game_state: tuple[StateItem, ...]
+    documents: tuple[DocumentState, ...] = ()
     threads: tuple[WhisperThread, ...]
+    #: The front-stage GM scratchpad.
     notes: str = ""
-    plan: str = ""
+    #: The backstage Director's brief, read-only at the table.
+    director_brief: str = ""
+    gm_persona: str = ""
 
 
 class GameView(FrozenModel):
@@ -319,7 +346,7 @@ class EventPage(FrozenModel):
 
 
 class RecapClue(FrozenModel):
-    """A revealed clue deduplicated across visible reveal events and knowledge entries."""
+    """A revealed clue deduplicated across visible reveal events."""
 
     key: str
     title: str
@@ -347,12 +374,6 @@ class GameRecap(FrozenModel):
     crit_fail_count: int
     clues: tuple[RecapClue, ...] = ()
     last_lines: tuple[RecapLine, ...] = ()
-
-
-class KnowledgeBook(FrozenModel):
-    seat_id: SeatId
-    entries: tuple[KnowledgeEntry, ...]
-    images: dict[MediaAssetId, ImageView] = Field(default_factory=dict)
 
 
 class CalcResult(FrozenModel):
