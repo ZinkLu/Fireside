@@ -156,9 +156,11 @@ class TestProviderControl:
             return cls._responders.get(purpose)
 
     @classmethod
-    def reset(cls) -> None:
+    def reset(cls, *, clear_responders: bool = False) -> None:
         with cls._lock:
             cls._state = _State()
+            if clear_responders:
+                cls._responders.clear()
         logger.debug("test provider control reset")
 
     @classmethod

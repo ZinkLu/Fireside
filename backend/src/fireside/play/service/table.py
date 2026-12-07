@@ -411,6 +411,20 @@ class TableService(BaseService):
         )
         return tuple(events)
 
+    async def pass_turn(self, game_id: GameId, seat_id: SeatId) -> Game:
+        """Remove only this controller's speaking opportunity without fabricating a story event."""
+        game = await self._active(game_id)
+        seat = await self.game_service.seat(game_id, seat_id)
+        if seat.role == "gm" or not seat.on_scene:
+            raise ValidationError("Only an on-scene character can pass a speaking opportunity.")
+        if game.pace == "paused" or game.pending_roll:
+            raise ValidationError("The table cannot pass while paused or waiting for a roll.")
+        if game.pace == "turns" and game.pending_speakers[:1] != (seat_id,):
+            raise ValidationError("It is not this seat's turn to speak.")
+        return await self._save(
+            game.model_copy(update={"pending_speakers": tuple(i for i in game.pending_speakers if i != seat_id)})
+        )
+
     async def table_talk(
         self, game_id: GameId, text: str, *, sender: SeatId | None = None, client_key: str | None = None
     ) -> GameEvent:

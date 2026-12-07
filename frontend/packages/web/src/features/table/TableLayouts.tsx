@@ -344,7 +344,18 @@ function DockFollow({ ctx, follow }: { ctx: TableCtx; follow: TableFollow }) {
   const mine = ctx.game.my_seat_id;
   const attention = Boolean(!ctx.showEnded && mine && (ctx.game.pending_roll?.seat_id === mine || ctx.game.pending_speakers.includes(mine)));
 
-  return <FollowLatestCue away={follow.away} unread={follow.unread} attention={attention} className="fs-latest-cue--dock" onJump={follow.jumpToLatest} />;
+  return (
+    <FollowLatestCue
+      away={follow.away}
+      unread={follow.unread}
+      attention={attention}
+      className="fs-latest-cue--dock"
+      onJump={() => {
+        ctx.playback.flushLatest();
+        follow.jumpToLatest();
+      }}
+    />
+  );
 }
 
 function SceneInfo({ ctx }: { ctx: TableCtx }) {

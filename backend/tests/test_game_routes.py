@@ -1,6 +1,5 @@
 """Exercise normal table HTTP entry points using a bundled adventure."""
 
-import time
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -126,22 +125,19 @@ def test_gm_scene_controls_address_one_shared_scene(client):
     assert narration["visibility"] == roll["visibility"] == audience
 
 
-def test_auto_is_live_only_and_restart_reuses_persisted_sessions(tmp_path, monkeypatch):
+def test_auto_advance_is_retired_and_restart_reuses_persisted_sessions(tmp_path, monkeypatch):
     monkeypatch.delenv("FIRESIDE_CONFIG", raising=False)
     settings = load_settings([], home=tmp_path, overrides={"model": "test"})
     with TestClient(create_app(settings), base_url="http://localhost") as client:
         detail = open_game(client, install(client))
         gid = detail["id"]
         base = f"{API}/games/{gid}"
-        assert not settle(client, gid)["auto_advance"]
-        assert client.put(base + "/auto-advance", json={"enabled": True}).json()["auto_advance"]
-        deadline = time.monotonic() + 10
-        while sum(e["kind"] == "narration" for e in client.get(base + "/events").json()["events"]) < 2:
-            assert time.monotonic() < deadline
-            time.sleep(0.02)
+        detail = settle(client, gid)
+        assert "auto_advance" not in detail
+        assert client.put(base + "/auto-advance", json={"enabled": True}).status_code == 404
     with TestClient(create_app(settings), base_url="http://localhost") as client:
         detail = client.get(base).json()
-        assert not detail["busy"] and not detail["auto_advance"]
+        assert not detail["busy"] and "auto_advance" not in detail
         assert client.post(base + "/continue").is_success
         assert settle(client, gid)["error"] is None
 

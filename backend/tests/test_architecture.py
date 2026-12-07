@@ -492,7 +492,15 @@ async def test_tables_are_classified(tmp_path):
         "rules",
         "rule_snapshots",
     }
-    play = {"games", "seats", "game_events", "game_knowledge", "game_state", "seat_agent_sessions"}
+    play = {
+        "games",
+        "seats",
+        "game_events",
+        "game_knowledge",
+        "game_reading_cursors",
+        "game_state",
+        "seat_agent_sessions",
+    }
     ledger = {"llm_usage", "agent_traces"}
     jobs_access = {
         "authoring_sessions",

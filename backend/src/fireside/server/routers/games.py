@@ -30,6 +30,7 @@ from fireside.models.play import (
     KnowledgeBook,
     KnowledgeEntry,
     Occupant,
+    ReadingProgress,
     RollComparator,
     Seat,
     SeatPlan,
@@ -76,7 +77,6 @@ router = APIRouter(tags=["games"])
 class GameDetail(GameView):
     """Game state visible to this viewer and its current worker status."""
 
-    auto_advance: bool
     busy: bool
     #: AI seat currently running.
     working_seat_id: SeatId | None
@@ -157,7 +157,7 @@ async def _detail(c: ServerContainer, games: GameService, game_id: GameId, princ
     await close_current_session()
     before = _WorkerActivity.sample(c, game_id)
     seat = await seat_of(c, principal, game_id)
-    view = await games.view(game_id, seat)
+    view = await games.view(game_id, seat, principal.id)
     after = _WorkerActivity.sample(c, game_id)
     known = frozenset(s.id for s in view.seats)
     active = next((activity for activity in (after, before) if activity.visible_to(seat, known)), None)
@@ -171,7 +171,6 @@ async def _detail(c: ServerContainer, games: GameService, game_id: GameId, princ
     return extended(
         GameDetail,
         view,
-        auto_advance=c.games.auto(game_id),
         busy=active is not None,
         working_seat_id=active.actor if active else None,
         error=error,
@@ -446,8 +445,31 @@ async def list_events(
 ) -> EventPage:
     async with read(c):
         return await games.events(
-            game_id, table.seat, after_seq=after_seq, before_seq=before_seq, limit=limit, channel=channel
+            game_id,
+            table.seat,
+            after_seq=after_seq,
+            before_seq=before_seq,
+            limit=limit,
+            channel=channel,
+            principal_id=table.principal.id,
         )
+
+
+class ReadingCursorIn(BaseModel):
+    last_read_seq: int = Field(ge=0)
+
+
+@router.put("/games/{game_id}/reading-cursor", operation_id="games_reading_cursor_commit")
+async def commit_reading_cursor(
+    game_id: GameId,
+    body: ReadingCursorIn,
+    c: ServerContainer = Depends(get_container),
+    games: GameService = Depends(game_service),
+    table: TableView = Depends(table_view),
+) -> ReadingProgress:
+    """Commit this authenticated viewer's progress through a visible story event."""
+    async with table.write(c, game_id):
+        return await games.commit_reading(game_id, table.principal.id, table.seat, body.last_read_seq)
 
 
 @router.get("/games/{game_id}/recap", operation_id="games_recap")
@@ -546,6 +568,7 @@ async def post(
                 action=body.action,
                 client_key=user_key(seat.id, body.client_key, "post"),
             )
+            await games.catch_up_reading(game_id, table.principal.id, seat)
     return await _detail(c, games, game_id, table.principal)
 
 
@@ -586,6 +609,22 @@ async def roll(
     return await _detail(c, games, game_id, table.principal)
 
 
+@router.post("/games/{game_id}/pass", operation_id="games_pass")
+async def pass_turn(
+    game_id: GameId,
+    c: ServerContainer = Depends(get_container),
+    games: GameService = Depends(game_service),
+    tables: TableService = Depends(table_service),
+    table: TableView = Depends(table_view),
+) -> GameDetail:
+    """Pass only the caller's speaking opportunity, then resume eligible AI work."""
+    seat = table.own_seat()
+    async with table.write(c, game_id):
+        await tables.pass_turn(game_id, seat.id)
+    c.games.kick(game_id, force=True)
+    return await _detail(c, games, game_id, table.principal)
+
+
 @router.post("/games/{game_id}/continue", operation_id="games_continue")
 async def resume(
     game_id: GameId,
@@ -593,7 +632,7 @@ async def resume(
     games: GameService = Depends(game_service),
     table: TableView = Depends(table_view),
 ) -> GameDetail:
-    """Resume a paused game."""
+    """Resume or retry eligible AI work without passing a human speaker or reading queued beats."""
     c.games.kick(game_id, force=True)
     return await _detail(c, games, game_id, table.principal)
 
@@ -724,6 +763,7 @@ async def narrate(
             source_snapshot_id=body.source_snapshot_id,
             client_key=user_key(gm_id, body.client_key, "narrate"),
         )
+        await games.catch_up_reading(game_id, table.principal.id, table.seat)
     return await _detail(c, games, game_id, table.principal)
 
 
@@ -1071,22 +1111,6 @@ async def assign_seat(
 
             await (await c.load(InviteService)).revoke_sessions(before)
     return await _detail(c, games, game_id, principal)
-
-
-class AutoIn(BaseModel):
-    enabled: bool
-
-
-@router.put("/games/{game_id}/auto-advance", operation_id="games_auto_advance")
-async def auto_advance(
-    game_id: GameId,
-    body: AutoIn,
-    table: TableView = Depends(table_view),
-    c: ServerContainer = Depends(get_container),
-    games: GameService = Depends(game_service),
-) -> GameDetail:
-    c.games.set_auto(game_id, body.enabled)
-    return await _detail(c, games, game_id, table.principal)
 
 
 class ModelIn(BaseModel):

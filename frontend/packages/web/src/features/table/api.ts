@@ -1,4 +1,4 @@
-import type { EventPage, GameDetail, GameEvent } from "@fireside/api-client";
+import type { EventPage, GameDetail, GameEvent, ReadingProgress } from "@fireside/api-client";
 import { mergeEvents } from "@fireside/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -22,6 +22,34 @@ export function useGameAction<V = void>(gameId: string, path: string, body: (var
     },
     onError: () => true,
   });
+}
+
+/** Commit one viewer's durable reading position without sharing it with other seats or principals. */
+export function useReadingCursorCommit(gameId: string) {
+  const client = useClient();
+  const qc = useQueryClient();
+
+  return useAction(
+    (lastReadSeq: number) => client.PUT<ReadingProgress>(`/games/${gameId}/reading-cursor`, {
+      body: { last_read_seq: lastReadSeq },
+    }),
+    {
+      scope: { id: `reading-cursor:${gameId}` },
+      onSuccess: (progress) => {
+        qc.setQueryData<GameDetail>(qk.game(gameId), (current) => {
+          if (!current) return current;
+          const isNewest = progress.last_read_seq >= current.last_read_seq;
+
+          return {
+            ...current,
+            last_read_seq: Math.max(current.last_read_seq, progress.last_read_seq),
+            unread_count: isNewest ? progress.unread_count : current.unread_count,
+          };
+        });
+      },
+      onError: () => true,
+    },
+  );
 }
 
 /** Load the latest event page first and fetch older events on demand. */

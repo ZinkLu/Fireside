@@ -25,6 +25,7 @@ from fireside.models.play import (
     Game,
     GameEvent,
     GamePace,
+    GameReadingCursor,
     GameStatus,
     KnowledgeEntry,
     KnowledgeSource,
@@ -239,6 +240,28 @@ class GameEventEntity(Base):
             created_at=value.created_at,
             author_seat_id=value.author_seat_id,
             client_key=value.client_key,
+        )
+
+
+class GameReadingCursorEntity(Base):
+    """Last completely read story event for an authenticated principal."""
+
+    __tablename__ = "game_reading_cursors"
+    __table_args__ = (CheckConstraint("last_read_seq >= 0", name="last_read_seq"),)
+
+    game_id: Mapped[GameId] = mapped_column(Text, ForeignKey("games.id", ondelete="CASCADE"), primary_key=True)
+    principal_id: Mapped[PrincipalId] = mapped_column(
+        Text, ForeignKey("principals.id", ondelete="CASCADE"), primary_key=True
+    )
+    last_read_seq: Mapped[int]
+    updated_at: Mapped[datetime]
+
+    def to_domain(self) -> GameReadingCursor:
+        return GameReadingCursor(
+            game_id=self.game_id,
+            principal_id=self.principal_id,
+            last_read_seq=self.last_read_seq,
+            updated_at=self.updated_at,
         )
 
 

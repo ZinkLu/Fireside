@@ -3174,6 +3174,59 @@
         }
       }
     },
+    "/api/v1/games/{game_id}/reading-cursor": {
+      "put": {
+        "tags": [
+          "games"
+        ],
+        "summary": "Commit Reading Cursor",
+        "description": "Commit this authenticated viewer's progress through a visible story event.",
+        "operationId": "games_reading_cursor_commit",
+        "parameters": [
+          {
+            "name": "game_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Game Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadingCursorIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadingProgress"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/games/{game_id}/recap": {
       "get": {
         "tags": [
@@ -3475,13 +3528,56 @@
         }
       }
     },
+    "/api/v1/games/{game_id}/pass": {
+      "post": {
+        "tags": [
+          "games"
+        ],
+        "summary": "Pass Turn",
+        "description": "Pass only the caller's speaking opportunity, then resume eligible AI work.",
+        "operationId": "games_pass",
+        "parameters": [
+          {
+            "name": "game_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Game Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/games/{game_id}/continue": {
       "post": {
         "tags": [
           "games"
         ],
         "summary": "Resume",
-        "description": "Resume a paused game.",
+        "description": "Resume or retry eligible AI work without passing a human speaker or reading queued beats.",
         "operationId": "games_continue",
         "parameters": [
           {
@@ -4422,58 +4518,6 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/OccupantIn"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GameDetail"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/games/{game_id}/auto-advance": {
-      "put": {
-        "tags": [
-          "games"
-        ],
-        "summary": "Auto Advance",
-        "operationId": "games_auto_advance",
-        "parameters": [
-          {
-            "name": "game_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Game Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AutoIn"
               }
             }
           }
@@ -6738,19 +6782,6 @@
         "title": "AuthoringTarget",
         "description": "Capture the target at submission so navigation cannot retarget a reply."
       },
-      "AutoIn": {
-        "properties": {
-          "enabled": {
-            "type": "boolean",
-            "title": "Enabled"
-          }
-        },
-        "type": "object",
-        "required": [
-          "enabled"
-        ],
-        "title": "AutoIn"
-      },
       "BeforeState": {
         "properties": {
           "name": {
@@ -7811,12 +7842,22 @@
           "has_more": {
             "type": "boolean",
             "title": "Has More"
+          },
+          "last_read_seq": {
+            "type": "integer",
+            "title": "Last Read Seq"
+          },
+          "unread_count": {
+            "type": "integer",
+            "title": "Unread Count"
           }
         },
         "type": "object",
         "required": [
           "events",
-          "has_more"
+          "has_more",
+          "last_read_seq",
+          "unread_count"
         ],
         "title": "EventPage"
       },
@@ -8023,6 +8064,14 @@
             "type": "integer",
             "title": "Last Seq"
           },
+          "last_read_seq": {
+            "type": "integer",
+            "title": "Last Read Seq"
+          },
+          "unread_count": {
+            "type": "integer",
+            "title": "Unread Count"
+          },
           "has_pending_work": {
             "type": "boolean",
             "title": "Has Pending Work"
@@ -8036,10 +8085,6 @@
             "type": "string",
             "format": "date-time",
             "title": "Updated At"
-          },
-          "auto_advance": {
-            "type": "boolean",
-            "title": "Auto Advance"
           },
           "busy": {
             "type": "boolean",
@@ -8088,10 +8133,11 @@
           "me",
           "gm",
           "last_seq",
+          "last_read_seq",
+          "unread_count",
           "has_pending_work",
           "created_at",
           "updated_at",
-          "auto_advance",
           "busy",
           "working_seat_id",
           "error"
@@ -11181,6 +11227,40 @@
           "providers"
         ],
         "title": "ProvidersIn"
+      },
+      "ReadingCursorIn": {
+        "properties": {
+          "last_read_seq": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Last Read Seq"
+          }
+        },
+        "type": "object",
+        "required": [
+          "last_read_seq"
+        ],
+        "title": "ReadingCursorIn"
+      },
+      "ReadingProgress": {
+        "properties": {
+          "last_read_seq": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Last Read Seq"
+          },
+          "unread_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Unread Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "last_read_seq",
+          "unread_count"
+        ],
+        "title": "ReadingProgress"
       },
       "RecapClue": {
         "properties": {

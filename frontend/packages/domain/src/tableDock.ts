@@ -36,7 +36,7 @@ export interface DockResolution {
   readonly compactPlaybackNotice: boolean;
   /** True when POST /games/{id}/continue can advance an AI turn on the current backend. */
   readonly canServerContinue: boolean;
-  /** True when a seated player can invoke the explicit Skip action beside Send. */
+  /** True when a seated player can invoke the explicit POST /games/{id}/pass action beside Send. */
   readonly canPlayerSkip: boolean;
   /** True when an idle spectator can click the full dock card to trigger the next AI round. */
   readonly spectatorCanAdvance: boolean;
@@ -105,7 +105,13 @@ export function resolveTableDock({
     && !blockedByHumanSpeaker
     && hasAiStep;
 
-  const canPlayerSkip = canPost && canServerContinue && !game.pending_roll_seat_id;
+  const canPlayerSkip = canPost
+    && !hasLocalWork
+    && !game.busy
+    && game.pace !== "paused"
+    && !game.pending_roll_seat_id
+    && (game.pace === "free" || game.pending_speakers[0] === game.my_seat_id);
+
   const spectatorCanAdvance = live && !canCompose && !hasLocalWork && canServerContinue && !game.pending_roll_seat_id;
   const canRetryError = live && !game.busy && game.pace !== "paused" && Boolean(game.error);
 

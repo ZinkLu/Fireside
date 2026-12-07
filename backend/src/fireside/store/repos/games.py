@@ -16,6 +16,7 @@ from fireside.models.play import (
     EventKind,
     Game,
     GameEvent,
+    GameReadingCursor,
     GameStatus,
     KnowledgeEntry,
     Seat,
@@ -26,6 +27,7 @@ from fireside.store.entities.games import (
     GameEntity,
     GameEventEntity,
     GameKnowledgeEntity,
+    GameReadingCursorEntity,
     GameStateEntity,
     SeatAgentSessionEntity,
     SeatEntity,
@@ -209,6 +211,45 @@ class GameEventRepository(BaseEntityRepository[GameEventEntity]):
         rows = await self._execute(select(e).where(*conds).order_by(e.seq))
         visible = [event for row in rows.scalars() if (event := row.to_domain()).visibility.visible_to(seat_id)]
         return visible if limit is None else visible[-limit:]
+
+
+class GameReadingCursorRepository(BaseEntityRepository[GameReadingCursorEntity]):
+    async def get(self, game_id: GameId, principal_id: PrincipalId) -> GameReadingCursor | None:
+        row = (
+            await self._execute(
+                select(GameReadingCursorEntity)
+                .where(
+                    GameReadingCursorEntity.game_id == game_id,
+                    GameReadingCursorEntity.principal_id == principal_id,
+                )
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+        return row.to_domain() if row else None
+
+    async def advance(
+        self, game_id: GameId, principal_id: PrincipalId, last_read_seq: int, updated_at: datetime
+    ) -> GameReadingCursor:
+        """Move one principal's cursor forward without allowing a stale writer to move it back."""
+        stmt = sqlite_insert(GameReadingCursorEntity).values(
+            game_id=game_id,
+            principal_id=principal_id,
+            last_read_seq=last_read_seq,
+            updated_at=updated_at,
+        )
+        await self._execute(
+            stmt.on_conflict_do_update(
+                index_elements=["game_id", "principal_id"],
+                set_={
+                    "last_read_seq": func.max(GameReadingCursorEntity.last_read_seq, stmt.excluded.last_read_seq),
+                    "updated_at": stmt.excluded.updated_at,
+                },
+            )
+        )
+        cursor = await self.get(game_id, principal_id)
+        if cursor is None:  # pragma: no cover - the upsert above created the row.
+            raise RuntimeError("Reading cursor upsert did not persist")
+        return cursor
 
 
 class KnowledgeRepository(BaseEntityRepository[GameKnowledgeEntity]):

@@ -1,6 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { API, collectRollStage, DESKTOP, openGame, openPanel, sampleVersion, watchErrors } from "./helpers";
 
+interface SessionPayload {
+  token: string;
+}
+
 const story = (page: Page) => page.getByRole("region", { name: "这一局的记录" });
 
 async function joinFriend(host: Page, friend: Page) {
@@ -354,6 +358,137 @@ test("Single-focus playback dock advances multi-beat narration and preserves dra
     await expect(notice).toHaveCount(0);
     await expect(speechBox).toHaveValue("先别推门");
     expect(friendErrors).toEqual([]);
+  } finally {
+    await hostContext.close();
+  }
+});
+
+test("Durable reading progress resumes on refresh and catches up on posts and jump-to-latest", async ({ page: friend, browser, request }) => {
+  test.setTimeout(90_000);
+  const versionId = await sampleVersion(request);
+  const hostContext = await browser.newContext(DESKTOP);
+  const host = await hostContext.newPage();
+
+  try {
+    const url = await openGame(host, versionId, { GM: "me", "方小满": "open" });
+    const gameId = url.split("/").at(-1)!;
+    await joinFriend(host, friend);
+
+    interface Progress {
+      last_read_seq: number;
+      unread_count: number;
+    }
+
+    const progress = async (): Promise<Progress> => friend.evaluate(async (id) => {
+      const stored = Object.values({ ...sessionStorage }).find(value => value.includes("token"));
+      const session: SessionPayload | null = stored ? JSON.parse(stored) : null;
+      const response = await fetch(`/api/v1/games/${id}`, { headers: { Authorization: `Bearer ${session?.token ?? ""}` } });
+      const detail: Progress = await response.json();
+
+      return detail;
+    }, gameId);
+
+    const guestPost = async (text: string) => {
+      const status = await friend.evaluate(async ({ id, speech }) => {
+        const stored = Object.values({ ...sessionStorage }).find(value => value.includes("token"));
+        const session: SessionPayload | null = stored ? JSON.parse(stored) : null;
+
+        const response = await fetch(`/api/v1/games/${id}/posts`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${session?.token ?? ""}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ speech, client_key: `catch-up-${speech}` }),
+        });
+
+        return response.status;
+      }, { id: gameId, speech: text });
+
+      expect(status).toBe(200);
+    };
+
+    const narrate = async (text: string) => {
+      const response = await request.post(`${API}/games/${gameId}/narration`, {
+        data: { text, client_key: `durable-${text.slice(0, 24)}` },
+      });
+
+      expect(response.ok()).toBe(true);
+    };
+
+    const eventSeq = async (text: string): Promise<number> => {
+      const payload: { events: { seq: number; text: string }[] } = await (await request.get(`${API}/games/${gameId}/events`)).json();
+      const event = payload.events.find(item => item.text === text);
+
+      if (!event) throw new Error(`Missing event: ${text}`);
+
+      return event.seq;
+    };
+
+    // Typing protection keeps the composer mounted while three unread events arrive.
+    const speech = friend.getByRole("textbox", { name: "方小满说" });
+    await speech.fill("草稿不会在操作时丢失");
+
+    const oldFirst = `旧第一段${"雪落无声。".repeat(24)}`;
+
+    for (const text of [oldFirst, "旧第二段", "旧第三段"]) await narrate(text);
+    await expect(story(friend).getByText(oldFirst, { exact: true })).toBeVisible();
+    await expect(story(friend).getByText("旧第二段", { exact: true })).toHaveCount(0);
+    await expect(speech).toHaveValue("草稿不会在操作时丢失");
+    const firstSeq = await eventSeq(oldFirst);
+
+    // Finish only the active streaming beat; the next two stay queued until the reader continues.
+    await friend.locator(".fs-dock-notice").click();
+    await expect.poll(async () => (await progress()).last_read_seq).toBe(firstSeq);
+
+    // Posting flushes earlier unread beats, submits the intact draft, and durably catches this viewer up.
+    await friend.getByRole("form", { name: "发言" }).getByRole("button", { name: "发送" }).click();
+    await expect(story(friend).getByText("旧第三段", { exact: true })).toBeVisible();
+    await expect(story(friend).getByText("草稿不会在操作时丢失", { exact: true })).toBeVisible();
+    await expect(speech).toHaveValue("");
+    const ownSeq = await eventSeq("草稿不会在操作时丢失");
+    await expect.poll(async () => (await progress()).last_read_seq).toBe(ownSeq);
+    expect((await progress()).unread_count).toBe(0);
+
+    // Let three events accumulate while this viewer is away, then re-enter at the saved cursor.
+    await friend.goto("about:blank");
+
+    for (const text of ["refresh 第一段", "refresh 第二段", "refresh 第三段"]) await narrate(text);
+    const refreshFirstSeq = await eventSeq("refresh 第一段");
+    const refreshSecondSeq = await eventSeq("refresh 第二段");
+    await friend.goto(url);
+    await expect(story(friend).getByText("refresh 第一段", { exact: true })).toBeVisible();
+    await expect(story(friend).getByText("refresh 第二段", { exact: true })).toHaveCount(0);
+    await friend.locator(".fs-dock-advance").click();
+    await expect.poll(async () => (await progress()).last_read_seq).toBe(refreshFirstSeq);
+
+    // A second refresh resumes at the next unread event rather than dumping the remaining queue.
+    await friend.reload();
+    await expect(story(friend).getByText("refresh 第二段", { exact: true })).toBeVisible();
+    await expect(story(friend).getByText("refresh 第三段", { exact: true })).toHaveCount(0);
+    await expect(friend.locator(".fs-dock-advance")).toBeVisible();
+    await friend.locator(".fs-dock-advance").click();
+    await expect.poll(async () => (await progress()).last_read_seq).toBe(refreshSecondSeq);
+
+    // Build a long, fully caught-up transcript, then leave the bottom before three new arrivals.
+    await guestPost("先跟上这一段");
+
+    for (let index = 0; index < 8; index += 1) await narrate(`铺底 ${String(index)} ${"雪落无声。".repeat(12)}`);
+    await guestPost("已读到铺底");
+    await expect(story(friend).getByText("已读到铺底", { exact: true })).toBeVisible();
+    await expect.poll(async () => story(friend).evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+
+    // Let follow-scroll settle, then use a real upward wheel gesture to register reading-away intent.
+    await friend.waitForTimeout(1000);
+    await story(friend).hover();
+    await friend.mouse.wheel(0, -1600);
+    await expect(friend.getByRole("button", { name: /回到最新/ })).toBeVisible();
+
+    for (const text of ["最新一段", "最新二段", "最新三段"]) await narrate(text);
+    const latestSeq = await eventSeq("最新三段");
+
+    await friend.getByRole("button", { name: /回到最新/ }).click();
+    await expect(story(friend).getByText("最新三段", { exact: true })).toBeVisible();
+    await expect(friend.locator(".fs-dock-advance")).toHaveCount(0);
+    await expect.poll(async () => (await progress()).last_read_seq).toBe(latestSeq);
+    expect((await progress()).unread_count).toBe(0);
   } finally {
     await hostContext.close();
   }

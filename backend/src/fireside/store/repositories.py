@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from fireside.store.repos.docs import DocumentBodyRepository
     from fireside.store.repos.games import (
         GameEventRepository,
+        GameReadingCursorRepository,
         GameRepository,
         GameStateRepository,
         KnowledgeRepository,
@@ -102,6 +103,12 @@ class Repositories:
         from fireside.store.repos.games import GameEventRepository
 
         return GameEventRepository()
+
+    @cached_property
+    def game_reading_cursors(self) -> GameReadingCursorRepository:
+        from fireside.store.repos.games import GameReadingCursorRepository
+
+        return GameReadingCursorRepository()
 
     @cached_property
     def game_knowledge(self) -> KnowledgeRepository:
