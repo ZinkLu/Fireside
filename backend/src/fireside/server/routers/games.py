@@ -57,6 +57,7 @@ from fireside.server.deps import (
     write,
 )
 from fireside.server.dto import body_images, extended
+from fireside.server.game_worker import PUBLIC_TURN_ERROR
 from fireside.server.routers.modules import ModuleVersionOut
 from fireside.store.orm.session import close_current_session
 
@@ -144,8 +145,10 @@ class _WorkerActivity:
     def sample(cls, c: ServerContainer, game_id: GameId) -> _WorkerActivity:
         return cls(c.games.busy(game_id), c.games.working_seat(game_id))
 
-    def visible_to(self, seat: Seat | None) -> bool:
-        return self.busy and (seat is None or seat.role == "gm" or self.actor == seat.id)
+    def visible_to(self, seat: Seat | None, known: frozenset[SeatId]) -> bool:
+        # A seated player sees the worker only when the actor is a seat they already know (the GM,
+        # themselves, or a character present in their scene); away/off-scene actors stay hidden.
+        return self.busy and (seat is None or seat.role == "gm" or self.actor in known)
 
 
 async def _detail(c: ServerContainer, games: GameService, game_id: GameId, principal: Principal) -> GameDetail:
@@ -156,14 +159,22 @@ async def _detail(c: ServerContainer, games: GameService, game_id: GameId, princ
     seat = await seat_of(c, principal, game_id)
     view = await games.view(game_id, seat)
     after = _WorkerActivity.sample(c, game_id)
-    active = next((activity for activity in (after, before) if activity.visible_to(seat)), None)
+    known = frozenset(s.id for s in view.seats)
+    active = next((activity for activity in (after, before) if activity.visible_to(seat, known)), None)
+    privileged = seat is None or seat.role == "gm"
+    if privileged:
+        error = c.games.error(game_id)
+    else:
+        # Players only learn that a turn they could see failed, and only through sanitized copy.
+        failed = c.games.failed_seat(game_id)
+        error = PUBLIC_TURN_ERROR if (c.games.error(game_id) and failed is not None and failed in known) else None
     return extended(
         GameDetail,
         view,
         auto_advance=c.games.auto(game_id),
         busy=active is not None,
         working_seat_id=active.actor if active else None,
-        error=c.games.error(game_id) if seat is None or seat.role == "gm" else None,
+        error=error,
     )
 
 
