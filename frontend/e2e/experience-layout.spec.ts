@@ -98,6 +98,17 @@ function expectCentered(a: BoxMetrics, b: BoxMetrics, label: string) {
 test("Character select aligns avatars and frames across crest variants, portrait ratios and viewports", async ({ page, request }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const versionId = await sampleVersion(request);
+  const lobbyUrl = `**/api/v1/module-versions/${versionId}/lobby`;
+
+  // Exercise the no-art crests explicitly; the bundled cast has portrait artwork.
+  await page.route(lobbyUrl, async (route) => {
+    const response = await route.fetch();
+    const payload: LobbyPayload = await response.json();
+
+    for (const seat of payload.seats) seat.avatar = null;
+
+    await route.fulfill({ response, json: payload });
+  });
   await page.goto(`/play/new/${versionId}`);
   await expect(page.getByRole("button", { name: "开始这一局" })).toBeVisible();
 
@@ -207,7 +218,8 @@ test("Character select aligns avatars and frames across crest variants, portrait
 
   const avatars = [portraits.landscape, portraits.portrait];
 
-  await page.route(`**/api/v1/module-versions/${versionId}/lobby`, async (route) => {
+  await page.unroute(lobbyUrl);
+  await page.route(lobbyUrl, async (route) => {
     const response = await route.fetch();
     const payload: LobbyPayload = await response.json();
     const players: LobbySeatPayload[] = [];

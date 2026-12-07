@@ -21,6 +21,7 @@ import { eventDocId } from "./tableVisuals";
 
 interface LineProps {
   event: GameEvent;
+  hidden?: boolean;
   previous?: GameEvent;
   seats: readonly SeatPublic[];
   /** Whether this beat is the last paragraph of its event (story attachments render after it). */
@@ -220,6 +221,7 @@ function renderEventBody(
 
 export const EventLine = memo(function EventLine({
   event,
+  hidden,
   previous,
   seats,
   textOverride,
@@ -258,7 +260,7 @@ export const EventLine = memo(function EventLine({
   const resolvedAnchor = anchorId === undefined ? storyEventAnchorId(event.id) : (anchorId ?? undefined);
 
   return (
-    <StoryFeedItem id={resolvedAnchor} continuation={continuation} highlighted={highlighted}>
+    <StoryFeedItem id={resolvedAnchor} hidden={hidden} continuation={continuation} highlighted={highlighted}>
       {body}
     </StoryFeedItem>
   );
@@ -269,33 +271,37 @@ export const StateRunLine = memo(function StateRunLine({
   seats,
   canInspectPrivate,
   highlightedEventId,
+  hidden,
 }: {
   events: readonly GameEvent[];
   seats: readonly SeatPublic[];
   canInspectPrivate: boolean;
   highlightedEventId: string | null;
+  hidden?: boolean;
 }) {
   return (
-    <StateChangeCluster>
-      {events.map((event) => {
-        const change = event.detail.state;
+    <div hidden={hidden}>
+      <StateChangeCluster>
+        {events.map((event) => {
+          const change = event.detail.state;
 
-        if (!change) return null;
+          if (!change) return null;
 
-        return (
-          <StateChangeChip
-            key={event.id}
-            id={storyEventAnchorId(event.id)}
-            owner={change.seat_name || undefined}
-            label={change.key}
-            previous={isJsonValue(change.previous) ? change.previous : null}
-            value={isJsonValue(change.value) ? change.value : null}
-            privateHint={privateStateHint(event, seats, canInspectPrivate)}
-            highlighted={highlightedEventId === event.id}
-          />
-        );
-      })}
-    </StateChangeCluster>
+          return (
+            <StateChangeChip
+              key={event.id}
+              id={storyEventAnchorId(event.id)}
+              owner={change.seat_name || undefined}
+              label={change.key}
+              previous={isJsonValue(change.previous) ? change.previous : null}
+              value={isJsonValue(change.value) ? change.value : null}
+              privateHint={privateStateHint(event, seats, canInspectPrivate)}
+              highlighted={highlightedEventId === event.id}
+            />
+          );
+        })}
+      </StateChangeCluster>
+    </div>
   );
 });
 

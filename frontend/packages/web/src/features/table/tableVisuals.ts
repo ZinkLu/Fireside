@@ -121,6 +121,8 @@ export function activeSpeakerAt(
           color: seatColor(game.seats, seat.id),
         };
       }
+
+      return null;
     }
   }
 
