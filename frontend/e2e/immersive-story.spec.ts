@@ -104,7 +104,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await page.unroute("**/stage-*.webp");
 
       expect((await request.post(`${endpoint}/scene`, { data: { title: "没有配图的街巷", place: "铁匠铺" } })).ok()).toBe(true);
-      expect((await request.post(`${endpoint}/npc-lines`, { data: { name: "赵四", speech: "向前走。" } })).ok()).toBe(true);
+      expect((await request.post(`${endpoint}/npc-lines`, { data: { name: "过路脚夫", speech: "向前走。" } })).ok()).toBe(true);
       await drainPlayback(page);
       await expect(stage.locator("img")).toHaveCount(0);
       await expect(story).toContainText("向前走。");
