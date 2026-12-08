@@ -155,8 +155,9 @@ class TurnTools:
         Returns its body, live attributes, image labels and, for a seated character, presence and controller.
         """
         game = await self.tables.game_service.game(self.game.id)
-        doc, _ = await self.tables.resolve_frozen_doc(game, ref)
-        overlay = state_overlay(await self.tables.game_state.for_game(game.id))
+        doc, module_doc_id = await self.tables.resolve_frozen_doc(game, ref)
+        # Runtime values overlay module documents only; bound rule and world material reads as frozen.
+        overlay = state_overlay(await self.tables.game_state.for_game(game.id)) if module_doc_id else {}
         payload: dict[str, object] = {
             "name": doc.name,
             "type": doc.doc_type,
@@ -240,11 +241,13 @@ class TurnTools:
         )
 
     async def calculate(self, deps: TurnDeps, code: str, reason: str, secret: bool = True) -> str:
-        """Evaluate deterministic Python with read-only docs[ref] (live attributes by path or unique name),
-        state (shared game state) and rolls (past totals). To persist changes, return {'result': value,
-        'apply': [{'doc': ref, 'key': key, 'value': value}]}; omit doc for shared state. Values are checked
-        against the rule's attribute types, and the response reports the committed edits. Keep secret true
-        for private inputs.
+        """Run deterministic top-level Python without imports over read-only inputs: docs[ref] (live attributes of
+        module documents by path or unique name), state (shared game state) and rolls (totals of past rolls,
+        oldest first). The value is the final expression, or the variable result if you assign one.
+        To persist changes, end the code with {'result': value, 'apply': [{'doc': ref, 'key': key, 'value': value}]}
+        as its final expression; omit doc for shared state, and a value of None clears the runtime value back to
+        the frozen attribute. Values are checked against the rule's attribute types. committed_edits lists each
+        committed edit with its doc, key, previous and value. Keep secret true for private inputs.
         """
         key = self.key("calculate", [code, reason, secret])
         calc, seq = await self.tables.prepare_calculation(self.game.id, code, reason)
@@ -417,6 +420,7 @@ class TurnTools:
             return (
                 "Call call_on with exactly the seats whose decisions are due, in the established order. "
                 "For an individual turn, select only that seat. Then deliver your narration. "
+                "If play has reached its agreed conclusion, call end_game with your closing narration instead. "
                 "Your earlier tool actions have already taken effect."
             )
         return None
@@ -437,11 +441,23 @@ class TurnTools:
             )
         return "The Director will refresh the brief in the background. Continue the scene."
 
-    async def end_game(self, deps: TurnDeps, outcome: str) -> str:
-        """End play with the agreed outcome."""
+    async def end_game(
+        self,
+        deps: TurnDeps,
+        outcome: Annotated[
+            str,
+            Field(description="Your closing narration, the epilogue everyone on scene reads; split beats with ///."),
+        ],
+    ) -> str:
+        """End play once it reaches its agreed conclusion. The outcome is published as your closing narration in the
+        story and the transcript, so write the epilogue there: text outside this call is not shown, and nobody is
+        called on afterwards.
+        """
+        if not outcome.strip():
+            raise ValidationError("Write the closing narration as the outcome.")
         async with self.write():
             await self.tables.end(self.game.id, outcome=outcome)
-        return "Game ended."
+        return "Game ended with your closing narration."
 
     # ---------------------------------------------------------------- seats
 

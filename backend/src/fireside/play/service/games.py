@@ -540,15 +540,15 @@ def _live_rows(game: Game, doc: Entity, rows: Sequence[StateItem]) -> tuple[Stat
 def _document_states(
     game: Game, content: ModuleContent, seats: Sequence[Seat], rows: Sequence[StateItem]
 ) -> tuple[DocumentState, ...]:
-    """Unseated documents that changed at this table, with their live attributes."""
+    """Unseated module documents that changed at this table, with their live attributes.
+
+    Only module documents hold runtime attributes, as in calculate's docs and read_doc; rows an earlier build stored
+    under a bound rule or world document are not listed.
+    """
     seated = {s.entity_id or s.id for s in seats}
-    keys = dict.fromkeys(i.doc_key for i in rows if i.doc_key and i.doc_key not in seated)
-    states = []
-    for key in keys:
-        doc = content.entity(EntityId(key))
-        live = _live_rows(game, doc, rows) if doc else tuple(i for i in rows if i.doc_key == key)
-        states.append(DocumentState(doc_key=EntityId(key), name=doc.name if doc else key, state=live))
-    return tuple(states)
+    keys = dict.fromkeys(EntityId(i.doc_key) for i in rows if i.doc_key and i.doc_key not in seated)
+    docs = [doc for key in keys if (doc := content.entity(key)) is not None]
+    return tuple(DocumentState(doc_key=doc.id, name=doc.name, state=_live_rows(game, doc, rows)) for doc in docs)
 
 
 def _public(s: Seat) -> SeatPublic:

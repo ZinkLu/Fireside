@@ -115,6 +115,16 @@ def _state_edits(result: JsonValue) -> list[tuple[str | None, str, JsonValue]]:
     return changes
 
 
+def _committed_edit(change: StateChange, *, cleared: bool) -> dict[str, JsonValue]:
+    """One committed edit as the GM verifies it: the document (absent for shared state), the stored key and the live
+    value before and after. Clearing a runtime value restores the frozen attribute, which becomes the value."""
+    edit: dict[str, JsonValue] = {"doc": change.doc_name} if change.doc_name else {}
+    edit.update(key=change.key, previous=change.previous, value=change.value)
+    if cleared:
+        edit["cleared"] = True
+    return edit
+
+
 def seated_speaker_hint(seat: Seat) -> str:
     """Explain how to give a seated character the floor instead of voicing them."""
     controller = "a human player" if not seat.is_ai else "its AI controller"
@@ -958,12 +968,17 @@ class TableService(BaseService):
             await self._change_controller(await self._active(game_id), seat.model_copy(update={"model_id": model_id}))
 
     async def set_state(self, game_id: GameId, doc: str | None, key: str, value: JsonValue) -> GameEvent:
-        """Write one runtime value: a document attribute when `doc` names a document, otherwise shared state.
+        """Write one runtime value: an attribute of the module document `doc` names, otherwise shared state.
 
         The value is validated against the rule's property schema; null clears the runtime override. A seat's
         document stays private to that seat and the GM, other documents to the GM, and shared state is public.
         """
-        game = await self._active(game_id)
+        event, _ = await self._set_state(await self._active(game_id), doc, key, value)
+        return event
+
+    async def _set_state(
+        self, game: Game, doc: str | None, key: str, value: JsonValue
+    ) -> tuple[GameEvent, StateChange]:
         key = _text(key, 120)
         entity = await self._state_doc(game, doc)
         seats = await self.seats.for_game(game.id)
@@ -973,10 +988,10 @@ class TableService(BaseService):
             snapshot = await self.rule_snapshots.get(game.rule_snapshot_id) if game.rule_snapshot_id else None
             key = checked_attribute(snapshot, entity, key, value)
         frozen = entity.attributes.get(key) if entity is not None else None
-        row = await self.game_state.get(game_id, doc_key, key)
+        row = await self.game_state.get(game.id, doc_key, key)
         previous = row.value if row is not None else frozen
         if value is None:
-            await self.game_state.delete(game_id, doc_key, key)
+            await self.game_state.delete(game.id, doc_key, key)
             value = frozen
         else:
             await self.game_state.put(
@@ -989,30 +1004,41 @@ class TableService(BaseService):
         else:
             vis = await self.scene_visibility(game)
         rendered = f"{key} = {json.dumps(value, ensure_ascii=False)}"
-        return await self._append(
+        change = StateChange(
+            key=key,
+            value=value,
+            previous=previous,
+            seat_id=holder.id if holder else None,
+            seat_name=holder.name if holder else "",
+            doc_key=doc_key,
+            doc_name=entity.name if entity is not None else "",
+        )
+        event = await self._append(
             game,
             "state",
             f"{entity.name}: {rendered}" if entity is not None else rendered,
             vis,
-            detail=EventDetail(
-                state=StateChange(
-                    key=key,
-                    value=value,
-                    previous=previous,
-                    seat_id=holder.id if holder else None,
-                    seat_name=holder.name if holder else "",
-                    doc_key=doc_key,
-                    doc_name=entity.name if entity is not None else "",
-                ),
-                doc=entity.id if entity is not None else None,
-            ),
+            detail=EventDetail(state=change, doc=entity.id if entity is not None else None),
         )
+        return event, change
 
     async def _state_doc(self, game: Game, doc: str | None) -> Entity | None:
+        """The module document that holds a runtime value; None means shared game state.
+
+        Runtime attributes overlay module documents only (rewrites of world documents included), so every stored
+        value is one that calculate's docs, read_doc and the GM desk show. Bound rule and world documents stay
+        read-only reference material.
+        """
         if doc is None or not doc.strip():
             return None
         _reject_asset_ref(doc, "doc")
-        entity, _ = await self.resolve_frozen_doc(game, doc)
+        entity, module_doc_id = await self.resolve_frozen_doc(game, doc)
+        if module_doc_id is None:
+            raise ValidationError(
+                f"{entity.name} is bound rule or world material and stays read-only during play. Record runtime "
+                "values on a module document, or omit doc to keep the value in shared game state, which the whole "
+                "table sees."
+            )
         return entity
 
     async def prepare_calculation(self, game_id: GameId, code: str, reason: str) -> tuple[CalcResult, int]:
@@ -1053,8 +1079,10 @@ class TableService(BaseService):
         for ref, key, value in changes:
             if (entity := await self._state_doc(game, ref)) is not None:
                 checked_attribute(snapshot, entity, key, value)
+        committed: list[JsonValue] = []
         for ref, key, value in changes:
-            await self.set_state(game_id, ref, key, value)
+            _, change = await self._set_state(game, ref, key, value)
+            committed.append(_committed_edit(change, cleared=value is None))
         gm = gm_seat(await self.seats.for_game(game_id))
         event = await self._append(
             game,
@@ -1063,7 +1091,7 @@ class TableService(BaseService):
             await self._private(game),
             author=gm.id,
             detail=EventDetail(
-                mechanics={"code": calc.code, "reason": calc.reason, "result": result, "committed_edits": len(changes)}
+                mechanics={"code": calc.code, "reason": calc.reason, "result": result, "committed_edits": committed}
             ),
             key=client_key,
         )
@@ -1080,11 +1108,16 @@ class TableService(BaseService):
         return event
 
     async def end(self, game_id: GameId, *, outcome: str = "") -> Game:
+        """End play. An outcome is published to the scene as the GM's closing narration, so the story feed and the
+        transcript show it; without one a system notice records the end."""
         game = await self._active(game_id)
         gm = gm_seat(await self.seats.for_game(game_id))
-        await self._append(
-            game, "system", outcome or "The game has ended.", await self.scene_visibility(game), author=gm.id
-        )
+        vis = await self.scene_visibility(game)
+        if outcome.strip():
+            body, beats = _prose(outcome)
+            await self._append(game, "narration", body, vis, author=gm.id, detail=EventDetail(beats=beats))
+        else:
+            await self._append(game, "system", "The game has ended.", vis, author=gm.id)
         return await self._save(
             game.model_copy(update={"status": "ended", "pending_roll": None, "pending_speakers": ()})
         )
