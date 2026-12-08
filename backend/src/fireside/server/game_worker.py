@@ -1,8 +1,8 @@
 """Advance the main stage deterministically, one bounded round per explicit trigger.
 
-A kick follows the head of the floor queue. It runs a hard number of AI turns and one GM beat, plus the GM beat
-that adjudicates rolls the worker resolved for AI seats. The backstage Director and session compaction run in
-their own background lanes, and pausing the table cancels all of them at once.
+A kick follows the head of the floor queue until a human holds it or a step guard stops the round. Every table has
+the hard cap on AI turns; a table where nobody human plays a character also stops after one GM beat. The backstage
+Director and session compaction run in their own background lanes, and pausing the table cancels all of them at once.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import logging
 import time
 from collections.abc import Sequence
 from functools import partial
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, Protocol
 
 from fireside_kernel.errors import DomainError
 
@@ -69,32 +69,91 @@ def _running(handle: TaskHandle | None) -> bool:
     return handle is not None and handle.task is not None and not handle.task.done()
 
 
-class _Budget:
-    """The per-kick guardrail: a hard number of consecutive AI turns and one GM beat.
+class StepGuard(Protocol):
+    """One limit on the AI steps of a kick. A step runs only while every attached guard allows it."""
 
-    Rolls the worker resolves for AI seats and channel judgments are not turns: they only move the floor queue
-    forward and cannot repeat without one. A resolved roll also earns the GM beat that adjudicates it, so an AI
-    seat's check does not stall until someone asks the table to continue; the turn cap still bounds the chain.
-    """
+    def allows(self, kind: StepKind) -> bool: ...
 
-    def __init__(self, cap: int) -> None:
-        self.cap = cap
-        self.turns = self.gm_beats = 0
+    def record(self, kind: StepKind) -> None: ...
 
-    def reset(self) -> None:
-        self.turns = self.gm_beats = 0
+    def reset(self) -> None: ...
+
+
+#: The steps in which a model authors the story. Rolls the worker resolves for AI seats and channel judgments only
+#: move the floor queue forward and cannot repeat without such a turn, so no guard holds them back.
+_TURNS: frozenset[StepKind] = frozenset({"gm", "seat"})
+
+
+class MaxAiSteps:
+    """The hard runaway cap: at most `limit` AI turns in one kick, GM beats and seat turns alike."""
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        self.steps = 0
 
     def allows(self, kind: StepKind) -> bool:
-        if kind in ("roll", "judge"):
-            return True
-        return self.turns < self.cap and not (kind == "gm" and self.gm_beats >= 1)
+        return kind not in _TURNS or self.steps < self.limit
 
-    def spend(self, kind: StepKind) -> None:
+    def record(self, kind: StepKind) -> None:
+        self.steps += kind in _TURNS
+
+    def reset(self) -> None:
+        self.steps = 0
+
+
+class MaxGmBeats:
+    """At most `limit` GM beats in one kick, so a table nobody plays at advances one beat per trigger.
+
+    A roll the worker resolves for an AI seat earns the beat that adjudicates it: an AI seat's check never stalls
+    until someone asks the table to continue.
+    """
+
+    def __init__(self, limit: int = 1) -> None:
+        self.limit = limit
+        self.beats = 0
+
+    def allows(self, kind: StepKind) -> bool:
+        return kind != "gm" or self.beats < self.limit
+
+    def record(self, kind: StepKind) -> None:
         if kind == "roll":
-            self.gm_beats = 0
-        if kind in ("gm", "seat"):
-            self.turns += 1
-            self.gm_beats += kind == "gm"
+            self.beats = 0
+        elif kind == "gm":
+            self.beats += 1
+
+    def reset(self) -> None:
+        self.beats = 0
+
+
+class StepGuards:
+    """The guards attached to one kick, evaluated together."""
+
+    def __init__(self, guards: Sequence[StepGuard]) -> None:
+        self.guards = tuple(guards)
+
+    def allows(self, kind: StepKind) -> bool:
+        return all(guard.allows(kind) for guard in self.guards)
+
+    def record(self, kind: StepKind) -> None:
+        for guard in self.guards:
+            guard.record(kind)
+
+    def reset(self) -> None:
+        for guard in self.guards:
+            guard.reset()
+
+
+def step_guards(max_ai_steps: int, seats: Sequence[Seat]) -> StepGuards:
+    """The guards of one kick, chosen from who sits at the table when it starts.
+
+    The AI step cap is always on. A table with a human-controlled character needs nothing more: the round runs
+    on through GM beats and AI seats until a human holds the floor. An all-AI table has nobody to stop for, so
+    it also gets one GM beat per kick and waits to be asked to continue.
+    """
+    guards: list[StepGuard] = [MaxAiSteps(max_ai_steps)]
+    if all(seat.is_ai for seat in seats if seat.role != "gm"):
+        guards.append(MaxGmBeats(1))
+    return StepGuards(guards)
 
 
 class GameWorker:
@@ -221,22 +280,23 @@ class GameWorker:
         steps = 0
         gm_id: SeatId | None = None
         worker = None
-        budget = _Budget(self._c.config.play.max_ai_steps)
         try:
             games = await self._c.load(GameService)
-            gm_id = gm_seat(await self._c.repos.seats.for_game(game_id)).id
+            seats = await self._c.repos.seats.for_game(game_id)
+            gm_id = gm_seat(seats).id
+            guards = step_guards(self._c.config.play.max_ai_steps, seats)
             while True:
                 await close_current_session()
                 if game_id in self._requested:
                     # A new trigger arrived during the last step; it starts a fresh round.
                     self._requested.discard(game_id)
-                    budget.reset()
+                    guards.reset()
                 step = await games.next_step(game_id)
-                if not step.seat_id or not budget.allows(step.kind):
+                if not step.seat_id or not guards.allows(step.kind):
                     break
                 worker = self._current[game_id] = step.seat_id
                 await self._step(game_id, gm_id, step.kind, worker)
-                budget.spend(step.kind)
+                guards.record(step.kind)
                 steps += 1
             return steps
         except DomainError as exc:

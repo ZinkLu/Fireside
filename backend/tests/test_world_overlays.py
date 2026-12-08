@@ -240,3 +240,52 @@ def test_rewritten_sample_upgrade_replaces_the_cast_and_keeps_opened_games(tmp_p
         names = {d["name"] for d in host.get(f"{API}/worlds/{module['world']['id']}/entities").json()}
         assert hero in names and "Retired Hero" not in names
         assert "Retired Hero" in {s["name"] for s in host.get(f"{API}/games/{game['id']}").json()["seats"]}
+
+
+def test_v10_upgrade_turns_a_seat_into_an_extra_and_keeps_opened_tables_on_their_cast(tmp_path, monkeypatch):
+    """Sample version 11 unseated one bundled NPC: new tables voice it as an extra, a v10 table keeps its seat."""
+    from fireside_kernel.front_matter import split_front_matter
+    from fireside.samples.play import load_play_sample
+    from fireside.samples.service import installs as samples
+    from fireside.world.markdown.entry import file_text
+
+    sample = load_play_sample("spring-pavilion")
+    extra = None
+    v10_files = []
+    for path, source in sample.files:
+        front, body = split_front_matter(path, source)
+        if front.get("avatar_ref") == "assets/C08-ya-huoji.png":
+            assert "meta" not in front
+            extra = front["name"]
+            source = file_text({**front, "meta": {"seat": "npc"}}, body)
+        v10_files.append((path, source))
+    assert extra is not None
+    line = {"name": extra, "action": "Shakes his head."}
+    with monkeypatch.context() as old:
+        old.setattr(samples, "SAMPLE_VERSION", "10")
+        old.setattr(samples, "load_play_sample", lambda name: sample.model_copy(update={"files": v10_files}))
+        with client_for(tmp_path) as host:
+            installed = host.post(f"{API}/play/samples/spring-pavilion").json()
+            v10_lobby = host.get(f"{API}/module-versions/{installed['module_version_id']}/lobby").json()
+            assert extra in {s["name"] for s in v10_lobby["seats"] if s["role"] == "npc"}
+            game = open_game(host, installed["module_version_id"], human_gm=True)
+    with client_for(tmp_path) as host:
+        current = {s["name"]: s for s in host.get(f"{API}/play/library").json()["samples"]}["spring-pavilion"]
+        assert current["module_id"] == installed["module_id"]
+        assert current["module_version_id"] != installed["module_version_id"]
+        lobby = host.get(f"{API}/module-versions/{current['module_version_id']}/lobby").json()
+        assert {s["name"] for s in v10_lobby["seats"]} - {s["name"] for s in lobby["seats"]} == {extra}
+        # The table opened on v10 keeps its frozen cast: the character still holds a seat, so nobody else voices it.
+        frozen = host.get(f"{API}/games/{game['id']}").json()
+        assert frozen["module_version_id"] == installed["module_version_id"]
+        assert extra in {s["name"] for s in frozen["seats"] if s["role"] == "npc"}
+        refused = host.post(f"{API}/games/{game['id']}/npc-lines", json=line)
+        assert refused.status_code == 400 and "seated cast member with their own controller" in refused.text
+        # A table opened on the current version has no such seat: the GM voices the extra, portrait included.
+        fresh = open_game(host, current["module_version_id"], human_gm=True, key="fresh")
+        assert extra not in {s["name"] for s in fresh["seats"]}
+        voiced = host.post(f"{API}/games/{fresh['id']}/npc-lines", json=line)
+        assert voiced.status_code == 200, voiced.text
+        events = host.get(f"{API}/games/{fresh['id']}/events").json()["events"]
+        (shown,) = [e for e in events if e["kind"] == "action"]
+        assert shown["detail"]["voice"] == extra and shown["detail"]["doc"] in voiced.json()["images"]

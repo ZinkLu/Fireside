@@ -215,7 +215,7 @@ def test_spring_pavilion_install_renditions_zip_round_trip_and_strict_validation
         for path in ("assets/C09-du-zhili.png", "assets/C11-fur-carter.png"):
             assert char_names[path] not in lobby["seed"]
         assert workspace["module"]["seed"] != page["body_markdown"]
-        assert len(lobby["seats"]) == 7
+        assert len(lobby["seats"]) == 6
         for seat in lobby["seats"]:
             assert seat["avatar"] is not None
             assert seat["avatar"]["face"] == portrait_faces[seat["name"]]

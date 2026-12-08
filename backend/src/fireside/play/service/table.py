@@ -130,15 +130,18 @@ def _committed_edit(change: StateChange, *, cleared: bool) -> dict[str, JsonValu
 
 
 def seated_speaker_hint(seat: Seat) -> str:
-    """Explain how to give a seated character the floor instead of voicing them."""
-    controller = "a human player" if not seat.is_ai else "its AI controller"
-    lead = f"{seat.name} is a seated character played by {controller}; seated characters speak for themselves."
-    floor = f"handoff with kind 'speak' and seats=[{seat.name!r}]"
+    """Explain why a seated character cannot be voiced, where they are and how to give them the floor instead."""
+    controller = "an AI controller" if seat.is_ai else "a human player"
+    lead = (
+        f"{seat.name} is a seated cast member with their own controller ({controller}), not an unseated extra: "
+        "only that controller writes their words, decisions and actions."
+    )
+    floor = f"handoff(kind='speak', seats=[{seat.name!r}])"
     if seat.on_scene:
-        return f"{lead} {seat.name} is on scene: call {floor} to give them the floor."
+        return f"{lead} {seat.name} is on scene: give them the floor with {floor}."
     return (
-        f"{lead} {seat.name} is off scene: call update_scene with add_members=[{seat.name!r}] when the fiction "
-        f"brings them in, then {floor}."
+        f"{lead} {seat.name} is off scene: if the fiction has them physically present, call "
+        f"update_scene(add_members=[{seat.name!r}]) first and then {floor}; otherwise leave them out of this beat."
     )
 
 

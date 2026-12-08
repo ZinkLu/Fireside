@@ -28,8 +28,27 @@ from fireside.play.service.table import TableService, prose
 ToolRole = Literal["gm", "director", "seat"]
 SearchScope = Literal["all", "module", "rule", "world"]
 HandoffKind = Literal["speak", "roll", "end"]
+#: What a tool wants a seated character for: scene membership, the floor, a check or a private clue.
+SeatUse = Literal["scene", "floor", "roll", "clue"]
 
 _SEARCH_LIMIT = 30
+
+#: What the GM does instead when the name it passed belongs to an extra, which has no seat.
+_EXTRA_RECOVERY: dict[SeatUse, str] = {
+    "scene": (
+        "Leave it out of add_members and remove_members: narrate its entrance or exit and voice its speech and "
+        "actions with act_as."
+    ),
+    "floor": "Voice its speech and actions yourself with act_as, and hand the floor to seated characters only.",
+    "roll": (
+        "Roll for it yourself with roll_dice and voice the result with act_as; a roll handoff takes seated "
+        "characters only."
+    ),
+    "clue": (
+        "It cannot hold a private clue: name seated characters in seats, or omit seats to show the clue to the "
+        "whole scene."
+    ),
+}
 
 
 class RollSpec(BaseModel):
@@ -158,16 +177,56 @@ class TurnTools:
                 raise DomainError(ErrorCode.E_INTERRUPTED, "The controller, model or pace changed during this turn.")
             yield
 
-    async def resolve_seat(self, name: str) -> Seat:
-        seats = await self.tables.seats.for_game(self.game.id)
-        matches = [
-            s
-            for s in seats
-            if s.role != "gm" and name.strip().casefold() in {n.casefold() for n in (s.id, s.name, *s.aliases)}
+    async def resolve_seat(self, name: str, use: SeatUse) -> Seat:
+        """The one seated character a name refers to: a seat's ID, name or alias, or the path of its document.
+
+        Any other name is rejected by what it actually is, with the way forward for this use: an unseated extra,
+        a name several seats share, or nobody the table knows.
+        """
+        cast = [s for s in await self.tables.seats.for_game(self.game.id) if s.role != "gm"]
+        given = name.strip()
+        query = given.casefold()
+        documents = [
+            doc
+            for path, doc in document_index(self.content).items()
+            if doc.doc_type == "character" and query in {n.casefold() for n in (path, doc.name, *doc.aliases)}
         ]
-        if len(matches) != 1:
-            raise ValidationError(f"Choose an unambiguous seated character name: {name!r}.")
-        return matches[0]
+        seated = {s.entity_id: s for s in cast if s.entity_id}
+        matches = {s.id: s for s in cast if query in {n.casefold() for n in (s.id, s.name, *s.aliases)}}
+        matches |= {seated[doc.id].id: seated[doc.id] for doc in documents if doc.id in seated}
+        if len(matches) == 1:
+            return next(iter(matches.values()))
+        on_scene = ", ".join(s.name for s in cast if s.on_scene) or "nobody"
+        off_scene = ", ".join(s.name for s in cast if not s.on_scene) or "nobody"
+        roster = f"Seated characters on scene: {on_scene}; off scene: {off_scene}."
+        if matches:
+            shared = ", ".join(s.name for s in matches.values())
+            raise ValidationError(
+                f"{given!r} matches more than one seated character ({shared}). Use one exact character name. {roster}"
+            )
+        if documents:
+            extra = documents[0].name if len(documents) == 1 else given
+            raise ValidationError(
+                f"{extra} is an unseated extra, not a seated character: it has no seat, so it takes no part in "
+                f"scene membership or the floor queue. {_EXTRA_RECOVERY[use]}"
+            )
+        raise ValidationError(
+            f"No seated character is named {given!r}. {roster} Any other figure is an unseated extra. "
+            f"{_EXTRA_RECOVERY[use]}"
+        )
+
+    @staticmethod
+    def _require_on_scene(seats: Sequence[Seat]) -> None:
+        """Refuse the floor to seated characters who are off scene, with the way to bring them in first."""
+        away = list(dict.fromkeys(s.name for s in seats if not s.on_scene))
+        if not away:
+            return
+        who = f"{away[0]} is a seated character" if len(away) == 1 else f"{', '.join(away)} are seated characters"
+        raise ValidationError(
+            f"{who} currently off scene, so the floor cannot go to them yet. If the fiction has them physically "
+            f"present, call update_scene(add_members={away!r}) first and then call handoff again; otherwise hand "
+            "the floor only to seats already on scene."
+        )
 
     # ---------------------------------------------------------------- reading
 
@@ -327,19 +386,22 @@ class TurnTools:
             ),
         ] = None,
         add_members: Annotated[
-            list[str] | None, Field(description="Seated characters who enter the scene; everyone else stays.")
+            list[str] | None,
+            Field(description="Seated characters who enter the scene; everyone else stays. Extras are never members."),
         ] = None,
         remove_members: Annotated[
-            list[str] | None, Field(description="Seated characters who leave the scene; everyone else stays.")
+            list[str] | None,
+            Field(description="Seated characters who leave the scene; everyone else stays. Extras are never members."),
         ] = None,
     ) -> str:
         """Update the shared scene. The public title describes only what on-scene characters perceive.
-        Use add_members and remove_members for entrances and exits; presence changes alone add no heading.
+        Use add_members and remove_members for the entrances and exits of seated characters, players and seated
+        NPCs alike; presence changes alone add no heading. Unseated extras have no membership: narrate them.
         Pass place and image to change the location art, or '' to clear them.
         """
         async with self.write():
-            added = [await self.resolve_seat(s) for s in add_members or ()]
-            removed = [await self.resolve_seat(s) for s in remove_members or ()]
+            added = [await self.resolve_seat(s, "scene") for s in add_members or ()]
+            removed = [await self.resolve_seat(s, "scene") for s in remove_members or ()]
             kwargs: dict[str, object] = {
                 "title": title,
                 "time": time,
@@ -366,9 +428,12 @@ class TurnTools:
                 return f"{feedback} Everyone your handoff named has left the scene; call handoff again."
         return feedback
 
-    async def npc_speak(self, deps: TurnDeps, name: str, speech: str = "", action: str = "") -> str:
-        """Voice an unseated extra's speech or action. Seated characters speak for themselves when a handoff
-        gives them the floor. Use narration for scenery and objects.
+    async def act_as(self, deps: TurnDeps, name: str, speech: str = "", action: str = "") -> str:
+        """Voice an unseated extra's speech or action: a minor character, monster or bystander with no seat.
+        Name is the public speaker label everyone on scene reads, so use what the cast already calls them, such as
+        "the stranger" until the story reveals who they are; an exact character name or alias also shows that
+        character's portrait. Seated characters, players and seated NPCs alike, speak for themselves when a
+        handoff gives them the floor. Use narration for scenery and objects.
         """
         async with self.write():
             await self.tables.speak_as(
@@ -376,7 +441,7 @@ class TurnTools:
                 name,
                 speech=speech,
                 action=action,
-                client_key=self.key("npc_speak", [name, speech, action]),
+                client_key=self.key("act_as", [name, speech, action]),
             )
         return "Published."
 
@@ -394,7 +459,7 @@ class TurnTools:
         Doc names a frozen document by path or name; image picks a body image label, 1-based index or 'avatar'.
         """
         async with self.write():
-            ids = [(await self.resolve_seat(s)).id for s in seats or ()]
+            ids = [(await self.resolve_seat(s, "clue")).id for s in seats or ()]
             await self.tables.reveal(
                 self.game.id,
                 seats=ids,
@@ -431,7 +496,11 @@ class TurnTools:
         kind: Annotated[HandoffKind, Field(description="Who acts after this beat: speak, roll or end.")],
         seats: Annotated[
             list[str] | None,
-            Field(description="For speak: the on-scene seated characters who speak next, in order."),
+            Field(
+                description=(
+                    "For speak: the on-scene seated characters, players or seated NPCs, who speak next, in order."
+                )
+            ),
         ] = None,
         rolls: Annotated[list[RollSpec] | None, WithJsonSchema(_ROLLS_SCHEMA)] = None,
         outcome: Annotated[
@@ -465,13 +534,15 @@ class TurnTools:
         async with self.write():
             game = await self.tables.game_service.game(self.game.id)
             if kind == "speak":
-                called = [await self.resolve_seat(s) for s in seats or ()]
+                called = [await self.resolve_seat(s, "floor") for s in seats or ()]
+                self._require_on_scene(called)
                 plan = Handoff(kind="speak", seats=await self.tables.validate_speakers(game, [s.id for s in called]))
                 names = list(dict.fromkeys(s.name for s in called))
             elif kind == "roll":
                 # Tool arguments arrive as plain data, so each check is read back into its specification.
                 specs = [RollSpec.model_validate(r) for r in rolls or ()]
-                rollers = [await self.resolve_seat(spec.seat) for spec in specs]
+                rollers = [await self.resolve_seat(spec.seat, "roll") for spec in specs]
+                self._require_on_scene(rollers)
                 checks = [
                     await self.tables.roll_action(
                         game,
@@ -565,7 +636,7 @@ class TurnTools:
                 self.roll_dice,
                 self.calculate,
                 self.update_scene,
-                self.npc_speak,
+                self.act_as,
                 self.give_clue,
                 self.handoff,
                 self.write_note,
@@ -582,6 +653,7 @@ __all__ = [
     "HandoffKind",
     "RollSpec",
     "SearchScope",
+    "SeatUse",
     "ToolRole",
     "TurnTools",
     "available_sources",
