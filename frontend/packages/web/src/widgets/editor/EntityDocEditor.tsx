@@ -9,13 +9,14 @@ import { useMediaAsset, useMediaImages } from "../../entities/media";
 import { findDocTypeSchema, formatAttrValue, seatOptionOf, toIconName, type SeatOption } from "../../entities/wiki/editorTypes";
 import { useAuthoring } from "../../features/authoring/context";
 import { useClient } from "../../shared/api/client";
-import { faceImageUrl, toDocumentImageAsset } from "../../shared/api/mediaImage";
+import { faceImageUrl, stageImageUrl, toDocumentImageAsset } from "../../shared/api/mediaImage";
 import { errorText } from "../../shared/i18n/errors";
 import { useEntryCollaboration } from "./useEntryCollaboration";
 import { qk } from "../../shared/api/qk";
 import { useAction } from "../../shared/api/useAction";
 import { ResourceDocument } from "../../shared/world/WorldResources";
 import { AvatarPickerDialog } from "./AvatarPickerDialog";
+import { ModuleFrontPagePreview } from "../../features/modules/ModuleFrontPagePreview";
 import { DocumentPropertyPicker } from "./DocumentPropertyPicker";
 import { useWikiEditor } from "./useWikiEditor";
 import { trackEditorPosition } from "./workspacePosition";
@@ -26,6 +27,7 @@ interface Props {
   schema: RuleDocumentSchema;
   mentions: readonly DocumentMention[];
   moduleId?: string;
+  frontPageTitle?: string;
   resolveMention?: (id: string) => Promise<ResolvedDocumentMention | null>;
   scope: "module" | "world" | "rule";
   /** Open reference/SRD documents in reading mode by default (format toolbar hidden, selection tools kept). */
@@ -62,7 +64,7 @@ const SEAT_LABELS: Readonly<Record<SeatOption, string>> = {
   npc: "NPC",
 };
 
-export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMention, scope, defaultReadOnly = false, onOpenDoc, deleting, onDelete}: Props) {
+export function EntityDocEditor({entity, schema, mentions, moduleId, frontPageTitle, resolveMention, scope, defaultReadOnly = false, onOpenDoc, deleting, onDelete}: Props) {
   const editor = useWikiEditor(entity);
   const fields = editor.draft;
   const sync = useEntryCollaboration(entity.container_id, entity.id);
@@ -107,6 +109,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
   const [propsOpen, setPropsOpen] = useState(false);
   const propsPanelId = useId();
   const propsTrigger = useRef<HTMLButtonElement>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [sourceOpen, setSourceOpen] = useState(false);
   const [pickProperty, setPickProperty] = useState<string | null>(null);
@@ -160,6 +163,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
   const showSummary = (!isRule && isCharacter) || Boolean(fields.summary) || addingSummary;
   const source = entity.source;
   const avatarImage = useMediaAsset(fields.avatar_ref).data?.image;
+  const imageLabel = frontPageTitle ? (fields.avatar_ref ? "更换封面" : "设置封面") : (fields.avatar_ref ? "更换头像" : "设置头像");
   const avatarUrl = fields.avatar_ref && avatarImage ? faceImageUrl(avatarImage) : null;
 
   const restore = useAction(() => client.POST<Entity>(`/modules/${String(moduleId)}/references/${entity.id}/restore`), {
@@ -233,19 +237,22 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
       <div className="ed-title-row">
         <Button
           variant="ghost"
-          className="ed-avatar-btn"
-          aria-label={fields.avatar_ref ? "更换头像" : "设置头像"}
-          title={fields.avatar_ref ? "更换头像" : "设置头像"}
+          className={frontPageTitle ? "ed-front-cover" : "ed-avatar-btn"}
+          aria-label={imageLabel}
+          title={imageLabel}
           disabled={disabled}
           onClick={() => { setAvatarOpen(true); }}
         >
-          <span className={`fs-avatar fs-avatar--lg${fields.avatar_ref ? "" : " fs-avatar--empty"}`}>
+          {frontPageTitle ? <>
+            {avatarImage && <img src={stageImageUrl(avatarImage, false)} alt="" />}
+            <span>{imageLabel}</span>
+          </> : <span className={`fs-avatar fs-avatar--lg${fields.avatar_ref ? "" : " fs-avatar--empty"}`}>
             {avatarUrl ? <img src={avatarUrl} alt="" /> : <span className="fs-avatar__char" aria-hidden="true">{seatInitial(fields.name)}</span>}
-          </span>
+          </span>}
         </Button>
         <div className="ed-title-main">
           <div className="ed-title-line">
-            <TextInput className="ed-title" aria-label="标题" placeholder="未命名" value={fields.name} readOnly={readingMode} disabled={disabled} onChange={name => { if (!readingMode) editor.change({name}); }} />
+            {frontPageTitle ? <h1 className="ed-title">{frontPageTitle}</h1> : <TextInput className="ed-title" aria-label="标题" placeholder="未命名" value={fields.name} readOnly={readingMode} disabled={disabled} onChange={name => { if (!readingMode) editor.change({name}); }} />}
             <div className="ed-title-actions">
               <span className="ed-saved" role="status">{sync.disconnected ? "正在重新连接" : !sync.ready ? "正在同步正文…" : sync.dirty || editor.dirty ? "保存中…" : "已保存"}</span>
               <Button
@@ -274,11 +281,11 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
               ) : null}
               <Menu label="文档操作" items={[
                 {key: "export", label: "导出 Markdown", disabled: !sync.ready, onSelect: exportMarkdown},
-                {key: "delete", label: "删除文档", danger: true, disabled: deleting, onSelect: onDelete},
+                {key: "delete", label: "删除文档", danger: true, disabled: deleting || Boolean(frontPageTitle), onSelect: onDelete},
               ]} />
             </div>
           </div>
-          {showSummary ? (
+          {!frontPageTitle && showSummary ? (
             <TextInput
               className="ed-summary"
               aria-label="公开简介"
@@ -293,7 +300,12 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
         </div>
       </div>
 
-      <div className="ed-meta-bar">
+      {frontPageTitle ? <div className="ed-meta-bar">
+        <span className="ed-meta-pill is-static"><Icon name="book" size={14} />玩家扉页</span>
+        <span className="muted">大厅卡片摘录正文首段</span>
+        <Button size="sm" disabledReason={!sync.ready || sync.dirty || editor.dirty || editor.busy ? "正在保存扉页" : undefined}
+          onClick={() => { setPreviewOpen(true); }}>预览发布效果</Button>
+      </div> : <div className="ed-meta-bar">
         <Button
           variant="ghost"
           size="sm"
@@ -398,7 +410,7 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
             </Button>
           ) : null}
         </div>
-      </div>
+      </div>}
     </header>
 
     {propsOpen ? (
@@ -442,9 +454,11 @@ export function EntityDocEditor({entity, schema, mentions, moduleId, resolveMent
         }} />}
     </div>
 
+    {previewOpen && moduleId && <ModuleFrontPagePreview moduleId={moduleId} onClose={() => { setPreviewOpen(false); }} />}
     {avatarOpen ? (
       <AvatarPickerDialog
         worldId={entity.container_id}
+        mode={frontPageTitle ? "cover" : "avatar"}
         character={isCharacter}
         current={fields.avatar_ref}
         documentName={fields.name}

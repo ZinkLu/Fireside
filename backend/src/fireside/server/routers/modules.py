@@ -12,7 +12,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 
 from fireside.models.ids import EntityId, MediaAssetId, ModuleId, ModuleVersionId, WorldId
 from fireside.models.media import ImageView
-from fireside.models.module import Module, ModuleVersion, ModuleVersionSummary, ModuleWorkspace
+from fireside.models.module import FrontPageCard, Module, ModuleVersion, ModuleVersionSummary, ModuleWorkspace
 from fireside.models.rule import RuleDocumentSchema
 from fireside.models.world import LibraryEntry, TreeNode, World
 from fireside.module.service.packages import MAX_PACKAGE_BYTES
@@ -124,6 +124,46 @@ async def _cover_view(images: MediaImageService, cover_ref: MediaAssetId | None)
     if not cover_ref:
         return None
     return (await images.views((cover_ref,))).get(cover_ref)
+
+
+class ModuleFrontPageOut(BaseModel):
+    title: str
+    #: The player-facing Markdown body, historically named seed in the lobby response.
+    seed: str
+    description: str
+    cover: ImageView | None
+    images: dict[MediaAssetId, ImageView]
+
+
+def card_cover(card: FrontPageCard, views: dict[str, ImageView]) -> ImageView | None:
+    view = views.get(card.cover_ref) if card.cover_ref else None
+    return view.model_copy(update={"stage_frame": card.stage_frame}) if view else None
+
+
+async def module_front_page(
+    c: ServerContainer, images: MediaImageService, title: str, body: str, card: FrontPageCard
+) -> ModuleFrontPageOut:
+    views = await images.views((card.cover_ref,)) if card.cover_ref else {}
+    return ModuleFrontPageOut(
+        title=title,
+        seed=body,
+        description=card.description,
+        cover=card_cover(card, views),
+        images=await body_images(c.repos.media_assets, body),
+    )
+
+
+@router.get("/modules/{module_id}/front-page", operation_id="module_preview_front_page")
+async def preview_front_page(
+    module_id: ModuleId,
+    c: ServerContainer = Depends(get_container),
+    modules: ModuleService = Depends(module_service),
+    images: MediaImageService = Depends(media_image_service),
+) -> ModuleFrontPageOut:
+    async with read(c):
+        workspace = await modules.get(module_id)
+        page, card = await modules.draft_front_page(workspace.module)
+        return await module_front_page(c, images, workspace.module.title, page.body_markdown, card)
 
 
 @router.get("/modules", operation_id="modules_list")

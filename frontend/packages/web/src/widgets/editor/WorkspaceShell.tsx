@@ -37,6 +37,7 @@ export interface WorkspaceShellProps {
   onCreateFolder: (parentId: string | null) => string;
   onRenameNode: (id: string, name: string) => void;
   deleting: boolean;
+  protectedDocId?: string;
   onDeleteNode: (id: string, descendantIds: readonly string[]) => void;
   assistantContext?: AuthoringEditorContext;
   /** Optional controlled quick-open search state (allows cover page actions to trigger search). */
@@ -69,6 +70,7 @@ export function WorkspaceShell({
   onRenameNode,
   deleting,
   onDeleteNode,
+  protectedDocId,
   assistantContext,
   searchOpen,
   onSearchOpenChange,
@@ -155,6 +157,7 @@ export function WorkspaceShell({
   const nodesById = useMemo(() => new Map(tree.map((node) => [node.id, node])), [tree]);
   const fileTreeNodes = useMemo(() => toFileTreeNodes(tree, docsById, schema, dirtyIds), [tree, docsById, schema, dirtyIds]);
 
+  const protectedNodes = protectedDocId ? [protectedDocId, ...ancestorsOf(nodesById, protectedDocId)] : [];
   const effectiveSelectedId = selectedId && nodesById.has(selectedId) ? selectedId : openDocId;
 
   const expand = (...ids: (string | null | undefined)[]) => {
@@ -217,7 +220,7 @@ export function WorkspaceShell({
       { key: "folder", label: "新建文件夹", onSelect: () => { handleCreateFolder(node.id); } },
     ] : []),
     { key: "rename", label: "重命名", onSelect: () => { setRenamingId(node.id); } },
-    { key: "delete", label: "删除", danger: true, onSelect: () => { askDelete(node.id); } },
+    { key: "delete", label: "删除", danger: true, disabled: protectedNodes.includes(node.id), onSelect: () => { askDelete(node.id); } },
   ];
 
   const term = paletteOpen ? query.trim().toLowerCase() : "";

@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from fireside_docs.document import markdown_excerpt
 from fireside_ioc import BaseService
 from fireside_kernel.clock import Clock
 from fireside_kernel.errors import ErrorCode, NotFound, PreconditionFailed, ValidationError
@@ -19,6 +20,7 @@ from fireside.models.ids import (
     new_module_version_id,
 )
 from fireside.models.module import (
+    FrontPageCard,
     Module,
     ModuleContent,
     ModuleVersion,
@@ -27,7 +29,7 @@ from fireside.models.module import (
 )
 from fireside.models.rule import check_rule_id
 from fireside.models.world import Entity, Origin, TreeNode, WorldSource, document_paths
-from fireside.module.content import content_fingerprint, module_missing, seated_count
+from fireside.module.content import content_fingerprint, legacy_front_page, module_missing, seated_count
 from fireside.store.repos.media import MediaAssetRepository
 from fireside.store.repos.modules import ModuleRepository, ModuleVersionRepository
 from fireside.store.repos.rules import RuleRepository
@@ -35,6 +37,7 @@ from fireside.store.repos.world import EntityRepository, WorldRepository
 from fireside.world.copy import copy_world_content, remap_file_tree
 
 if TYPE_CHECKING:
+    from fireside.world.service.entities import EntityService
     from fireside.world.service.worlds import WorldService
 
 _BASE_ENTITY_KEYS: frozenset[str] = frozenset({"text", "character", "item"})
@@ -51,6 +54,7 @@ class ModuleService(BaseService):
     modules: ModuleRepository
     module_versions: ModuleVersionRepository
     world_service: WorldService
+    entity_service: EntityService
     rule_snapshots: RuleRepository
     media_references: MediaAssetRepository
 
@@ -86,14 +90,23 @@ class ModuleService(BaseService):
         if rules and not await self.rule_snapshots.rule(check_rule_id(rules)):
             raise NotFound("rule", rules)
 
-    async def _require_cover(self, cover_ref: MediaAssetId | None) -> None:
-        if cover_ref is None:
-            return
-        asset = await self.media_references.get(cover_ref)
-        if asset is None:
-            raise ValidationError("Cover media asset does not exist", {"field": "cover_ref", "asset_id": cover_ref})
-        if asset.kind != "image":
-            raise ValidationError("Module cover must be an image asset", {"field": "cover_ref", "asset_id": cover_ref})
+    async def draft_front_page(self, module: Module) -> tuple[Entity, FrontPageCard]:
+        page = await self.entity_service.get_entity(module.front_page_id)
+        return page, await self._front_page_card(page)
+
+    async def published_card(
+        self, version_id: ModuleVersionId, *, legacy_catalog: str = ""
+    ) -> tuple[str, FrontPageCard]:
+        return await self.module_versions.card(version_id, legacy_catalog=legacy_catalog)
+
+    async def _front_page_card(self, page: Entity) -> FrontPageCard:
+        cover_ref = MediaAssetId(page.avatar_ref) if page.avatar_ref else None
+        asset = await self.media_references.get(cover_ref) if cover_ref else None
+        return FrontPageCard(
+            description=markdown_excerpt(page.body_markdown),
+            cover_ref=cover_ref,
+            stage_frame=asset.stage_frame if asset else None,
+        )
 
     async def create(
         self,
@@ -109,7 +122,7 @@ class ModuleService(BaseService):
         if not clean or len(clean) > _TITLE_LIMIT:
             raise ValidationError("Module titles must have 1 to 200 characters", {"field": "title"})
         await self._require_rule(rules or "")
-        await self._require_cover(cover_ref)
+        await self.media_references.require_image(cover_ref, field="cover_ref")
         source = await self.world_service.get_world(source_world_id) if source_world_id else None
         world = await self.world_service.create_world(
             name=clean,
@@ -121,6 +134,9 @@ class ModuleService(BaseService):
         source_ids = (source_world_id, *library_world_ids) if source_world_id else library_world_ids
         sources = tuple([await self.world_service.pin(wid) for wid in dict.fromkeys(source_ids)])
         now = self.clock.now()
+        page = await self.entity_service.create_entity(
+            world.id, name="Title Page", avatar_ref=cover_ref, body_markdown=""
+        )
         module = Module(
             id=new_module_id(),
             world_id=world.id,
@@ -129,7 +145,7 @@ class ModuleService(BaseService):
             rules=rules if rules is not None else source.rules if source else "",
             source_world_id=source_world_id,
             sources=sources,
-            cover_ref=cover_ref,
+            front_page_id=page.id,
             created_at=now,
             updated_at=now,
         )
@@ -159,13 +175,10 @@ class ModuleService(BaseService):
         if not clean or len(clean) > _TITLE_LIMIT:
             raise ValidationError("Module titles must have 1 to 200 characters", {"field": "title"})
         await self._require_rule(rules or "")
-        if clear_cover:
-            next_cover = None
-        elif cover_ref is not None:
-            await self._require_cover(cover_ref)
-            next_cover = cover_ref
-        else:
-            next_cover = module.cover_ref
+        if clear_cover or cover_ref is not None:
+            await self.entity_service.update_entity(
+                module.front_page_id, avatar_ref=cover_ref, clear_avatar=clear_cover
+            )
 
         world = await self.world_service.get_world(module.world_id)
         active_tree = tuple(file_tree) if file_tree is not None else world.file_tree
@@ -188,7 +201,6 @@ class ModuleService(BaseService):
                 "title": clean,
                 "seed": module.seed if seed is None else seed,
                 "rules": module.rules if rules is None else rules,
-                "cover_ref": next_cover,
                 "revision": module.revision + 1,
                 "updated_at": self.clock.now(),
             }
@@ -216,6 +228,8 @@ class ModuleService(BaseService):
         snapshot = await self.rule_snapshots.active(module.rules) if module.rules else None
         if module.rules and snapshot is None:
             raise NotFound("rule", module.rules)
+        entities = tuple(await self.entities.list(module.world_id))
+        page = next(doc for doc in entities if doc.id == module.front_page_id)
         return ModuleContent(
             rule_snapshot_id=snapshot.id if snapshot else None,
             source_world_id=module.source_world_id,
@@ -227,7 +241,9 @@ class ModuleService(BaseService):
             world_description=world.description,
             license_note=world.license_note,
             cover_ref=module.cover_ref,
-            entities=tuple(await self.entities.list(module.world_id)),
+            front_page_id=page.id,
+            front_page_card=await self._front_page_card(page),
+            entities=entities,
             file_tree=world.file_tree,
         )
 
@@ -298,17 +314,32 @@ class ModuleService(BaseService):
         installed = await self.version(previous)
         module = await self._module(installed.module_id)
         current = await self.content(module.id)
-        if current.model_copy(update={"rule_snapshot_id": installed.content.rule_snapshot_id}) != installed.content:
+        baseline = installed.content
+        if baseline.front_page_id is None:
+            # The migration added a document to the draft without changing the frozen factory version.
+            baseline = legacy_front_page(baseline, module.world_id, module.front_page_id)
+            if current.front_page_card and current.front_page_card.stage_frame:
+                # Old releases did not record the cover framing to compare against a manual draft crop.
+                return await self.install(content, origin=origin)
+            current = current.model_copy(update={"front_page_card": None})
+        if current.model_copy(update={"rule_snapshot_id": installed.content.rule_snapshot_id}) != baseline:
             return await self.install(content, origin=origin)
+        if content.front_page_id is None:
+            content = legacy_front_page(content, module.world_id, new_entity_id())
         existing_dirs = document_paths(current.file_tree)
         incoming_dirs = document_paths(content.file_tree)
-        existing_by_path = {(*existing_dirs.get(doc.id, ()), doc.name): doc for doc in current.entities}
-        existing_by_name = {doc.name: doc for doc in current.entities}
+        other_docs = [doc for doc in current.entities if doc.id != module.front_page_id]
+        existing_by_path = {(*existing_dirs.get(doc.id, ()), doc.name): doc for doc in other_docs}
+        existing_by_name = {doc.name: doc for doc in other_docs}
         used_existing: set[EntityId] = set()
         mapping: dict[EntityId, EntityId] = {}
         for doc in content.entities:
             path_key = (*incoming_dirs.get(doc.id, ()), doc.name)
-            candidate = existing_by_path.get(path_key) or existing_by_name.get(doc.name)
+            candidate = (
+                current.entity(module.front_page_id)
+                if doc.id == content.front_page_id
+                else existing_by_path.get(path_key) or existing_by_name.get(doc.name)
+            )
             old = candidate if candidate is not None and candidate.id not in used_existing else None
             if old is not None:
                 used_existing.add(old.id)
@@ -325,7 +356,7 @@ class ModuleService(BaseService):
             license_note=content.license_note,
             file_tree=remap_file_tree(content.file_tree, mapping),
         )
-        await self._require_cover(content.cover_ref)
+        await self.media_references.require_image(content.cover_ref, field="cover_ref")
         await self.modules.save(
             module.model_copy(
                 update={
@@ -334,7 +365,6 @@ class ModuleService(BaseService):
                     "rules": content.rules,
                     "source_world_id": content.source_world_id,
                     "sources": content.sources,
-                    "cover_ref": content.cover_ref,
                     "revision": module.revision + 1,
                     "updated_at": self.clock.now(),
                 }
@@ -345,7 +375,7 @@ class ModuleService(BaseService):
     async def install(self, content: ModuleContent, *, origin: Origin, label: str = "") -> ModuleVersion:
         if content.rules:
             check_rule_id(content.rules)
-        await self._require_cover(content.cover_ref)
+        await self.media_references.require_image(content.cover_ref, field="cover_ref")
         world = await self.world_service.create_world(
             name=content.world_name or content.title,
             description=content.world_description,
@@ -354,6 +384,10 @@ class ModuleService(BaseService):
             license_note=content.license_note,
         )
         now = self.clock.now()
+        page_id = content.front_page_id
+        if page_id is None:
+            page_id = new_entity_id()
+            content = legacy_front_page(content, world.id, page_id)
         copied = copy_world_content(content.entities, world.id)
         for entity in copied.entities:
             await self.world_service.copy_document(entity)
@@ -370,7 +404,7 @@ class ModuleService(BaseService):
             rules=content.rules,
             source_world_id=content.source_world_id,
             sources=content.sources,
-            cover_ref=content.cover_ref,
+            front_page_id=copied.mapping[page_id],
             created_at=now,
             updated_at=now,
         )

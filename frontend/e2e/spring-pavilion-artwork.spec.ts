@@ -45,7 +45,7 @@ test("Spring Pavilion renders bundled portraits, location scenes, GM book art, f
 
   // 1. Lobby spotlight and lineup pips render tuned character portraits.
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`/play/new/${versionId}`);
+  await page.goto(`/play/new/${versionId}#seats`);
   await expect(page.getByRole("button", { name: "开始这一局" })).toBeVisible();
 
   await page.getByRole("button", { name: "查看 马长顺", exact: true }).click();

@@ -57,7 +57,7 @@ from fireside.server.deps import (
 )
 from fireside.server.dto import body_images, extended
 from fireside.server.game_worker import PUBLIC_TURN_ERROR, WorkingPhase
-from fireside.server.routers.modules import ModuleVersionOut
+from fireside.server.routers.modules import ModuleFrontPageOut, ModuleVersionOut, card_cover, module_front_page
 from fireside.store.orm.session import close_current_session
 
 if TYPE_CHECKING:
@@ -224,10 +224,8 @@ class LobbySeatOut(BaseModel):
     avatar: ImageView | None = Field(description="The character portrait, if it has one")
 
 
-class LobbyOut(BaseModel):
+class LobbyOut(ModuleFrontPageOut):
     version: ModuleVersionOut
-    title: str
-    seed: str
     seats: list[LobbySeatOut]
 
 
@@ -261,18 +259,21 @@ async def library(
     sample_covers = await c.resolve(SampleCoverCatalog)
     async with read(c):
         module_list = await modules.list()
-        covers = await images.views(module.cover_ref for module in module_list if module.cover_ref)
-        modules_by_id = {module.id: module for module in module_list}
         cards: list[ModuleCardOut] = []
         for module in module_list:
-            # Cards load summary fields without reading every frozen version.
             missing, latest = await modules.card(module)
+            if latest:
+                title, card = await modules.published_card(latest.id)
+            else:
+                title = module.title
+                _, card = await modules.draft_front_page(module)
+            views = await images.views((card.cover_ref,)) if card.cover_ref else {}
             cards.append(
                 ModuleCardOut(
                     id=module.id,
-                    title=module.title,
-                    seed=module.seed,
-                    cover=covers.get(module.cover_ref) if module.cover_ref else None,
+                    title=title,
+                    seed=card.description,
+                    cover=card_cover(card, views),
                     missing=missing,
                     latest_version=ModuleVersionOut.of(latest) if latest else None,
                 )
@@ -280,18 +281,21 @@ async def library(
         samples: list[SampleOut] = []
         for spec in specs:
             installed = await sample_svc.current(spec.name)
-            installed_module = modules_by_id.get(installed.module_id) if installed else None
-            if installed_module and installed_module.cover_ref:
-                sample_cover = covers.get(installed_module.cover_ref)
-            elif spec.cover_ref:
-                sample_cover = await asyncio.to_thread(sample_covers.view_for_sample, spec.name)
+            if installed:
+                title, card = await modules.published_card(installed.module_version_id, legacy_catalog=spec.description)
+                views = await images.views((card.cover_ref,)) if card.cover_ref else {}
+                sample_cover = card_cover(card, views)
+                description = card.description
             else:
-                sample_cover = None
+                title, description = spec.title, spec.description
+                sample_cover = (
+                    await asyncio.to_thread(sample_covers.view_for_sample, spec.name) if spec.cover_ref else None
+                )
             samples.append(
                 SampleOut(
                     name=spec.name,
-                    title=spec.title,
-                    description=spec.description,
+                    title=title,
+                    description=description,
                     license_note=spec.license_note,
                     cover=sample_cover,
                     module_id=installed.module_id if installed else None,
@@ -320,15 +324,14 @@ async def install_sample(
     installed = await sample_svc.install(name)
     spec = next(spec for spec in await asyncio.to_thread(list_play_samples) if spec.name == name)
     async with read(c):
-        version = await modules.version(installed.module_version_id)
-        cover_ref = version.content.cover_ref
-        cover = (await images.views((cover_ref,))).get(cover_ref) if cover_ref else None
+        title, card = await modules.published_card(installed.module_version_id, legacy_catalog=spec.description)
+        views = await images.views((card.cover_ref,)) if card.cover_ref else {}
     return SampleOut(
         name=spec.name,
-        title=spec.title,
-        description=spec.description,
+        title=title,
+        description=card.description,
         license_note=spec.license_note,
-        cover=cover,
+        cover=card_cover(card, views),
         module_id=installed.module_id,
         module_version_id=installed.module_version_id,
     )
@@ -346,6 +349,10 @@ async def lobby(
         version = await modules.version(version_id)
         content = version.content
         seated = content.seated
+        card = content.front_page_card
+        if card is None:
+            _, card = await modules.published_card(version.id)
+        opening = await module_front_page(c, images, content.title, content.introduction, card)
         avatars = await images.views(entity.avatar_ref for entity, _ in seated if entity.avatar_ref)
     seats = [
         LobbySeatOut(
@@ -358,10 +365,10 @@ async def lobby(
         )
         for entity, role in seated
     ]
-    return LobbyOut(
+    return extended(
+        LobbyOut,
+        opening,
         version=ModuleVersionOut.of(version),
-        title=content.title,
-        seed=content.seed,
         seats=seats,
     )
 

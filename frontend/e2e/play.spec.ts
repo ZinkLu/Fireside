@@ -213,7 +213,7 @@ test("Lobby route states and baseline tremor geometry survive the shared die ret
     expect(await lobbyDieState(homeDie)).toEqual(inactiveDie);
     await host.screenshot({ path: testInfo.outputPath(`${testInfo.project.name}-lobby-inactive-route.png`), fullPage: true });
 
-    await host.goto(`/play/new/${versionId}`);
+    await host.goto(`/play/new/${versionId}#seats`);
     await host.getByRole("button", { name: "查看 GM", exact: true }).click();
     await host.getByRole("radiogroup", { name: "GM由谁来" }).getByRole("radio", { name: "由我担任", exact: true }).click();
     await host.getByRole("button", { name: "查看 方小满", exact: true }).click();
@@ -349,6 +349,7 @@ test("Install a sample to play with AI, write a note and whisper to the GM", asy
   const card = page.getByRole("article").filter({ hasText: "春风亭·雪夜刀" }).filter({ has: cardAction }).first();
   await card.getByRole("button", { name: "安装并开一局" }).or(card.getByRole("link", { name: "开一局" })).click();
   await page.waitForURL(/\/play\/new\//);
+  await page.getByRole("link", { name: "选择角色", exact: true }).click();
   await page.getByRole("button", { name: "查看 方小满", exact: true }).click();
   await page.getByRole("radiogroup", { name: "方小满由谁来" }).getByRole("radio", { name: "由我扮演", exact: true }).click();
   await page.getByRole("button", { name: "开始这一局" }).click();

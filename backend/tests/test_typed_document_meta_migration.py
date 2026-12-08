@@ -112,6 +112,7 @@ async def test_seats_move_from_the_module_cast_into_typed_document_metadata(tmp_
             table: {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
             for table in ("documents", "modules", "seats")
         }
+        front_page = conn.execute("SELECT front_page_id FROM modules WHERE id=?", (MODULE,)).fetchone()[0]
         metas = dict(conn.execute("SELECT id, meta_json FROM documents"))
         rows = {table: conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in CHILD_TABLES}
         ddl = dict(conn.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table'"))
@@ -128,8 +129,9 @@ async def test_seats_move_from_the_module_cast_into_typed_document_metadata(tmp_
         QUINN: None,
         TOWER: None,
         STRANGER: None,
+        front_page: None,
     }
-    assert rows == dict.fromkeys(CHILD_TABLES, 1) | {"documents": 6}
+    assert rows == dict.fromkeys(CHILD_TABLES, 1) | {"documents": 7}
     for table in ("module_versions", "sample_installs", "authoring_sessions", "authoring_proposals"):
         assert "REFERENCES modules (id)" in ddl[table], table
     assert violations == [] and integrity == "ok"
@@ -140,7 +142,14 @@ async def test_seats_move_from_the_module_cast_into_typed_document_metadata(tmp_
         directory = {entry.name: entry.seat for entry in await repos.entities.directory(MODULE_WORLD)}
         seats = await repos.seats.for_game(GAME)
     assert module is not None and (module.title, module.revision) == ("Belfry", 3)
-    assert directory == {"Mara": "player", "Oren": "npc", "Odd": "player", "Quinn": None, "Tower": None}
+    assert directory == {
+        "Mara": "player",
+        "Oren": "npc",
+        "Odd": "player",
+        "Quinn": None,
+        "Tower": None,
+        "Title Page": None,
+    }
     # A version frozen before the change keeps its stored content and reads its cast as seats.
     assert version is not None
     assert [(entity.name, role) for entity, role in version.content.seated] == [

@@ -1,9 +1,7 @@
 import type { ImageView } from "@fireside/api-client";
 import type { DocumentImageAsset } from "@fireside/editor";
 import { apiBase } from "./client";
-import { buildCoverImageSrcSet, buildMediaImageUrl, buildModuleCardCoverImage, COVER_CARD_SIZES } from "./mediaImageFormat";
-
-export { COVER_CARD_SIZES };
+import { buildMediaImageUrl, buildModuleCardCoverImage, stageVariant } from "./mediaImageFormat";
 
 /**
  * Build the address of an image rendition from the image key and a variant name.
@@ -29,7 +27,7 @@ export function stageFrameOf(image: ImageView, character: boolean) {
 export function stageImageUrl(image: ImageView, character: boolean) {
   const box = stageFrameOf(image, character);
 
-  return mediaImageUrl(image.key, box ? `stage-${String(box.x)}-${String(box.y)}-${String(box.width)}-${String(box.height)}` : "medium");
+  return mediaImageUrl(image.key, stageVariant(box));
 }
 
 /** Responsive srcset for full-column scene backdrops (medium 1024px / wide 1600px). */
@@ -44,16 +42,11 @@ export function bodyImageSrcSet(image: ImageView): string {
   return `${mediaImageUrl(image.key, "thumb")} 256w, ${mediaImageUrl(image.key, "medium")} 1024w`;
 }
 
-/** Responsive srcset for adventure cover cards (thumb 256px / medium 1024px / wide 1600px). */
-export function coverImageSrcSet(image: ImageView): string {
-  return buildCoverImageSrcSet(apiBase, image);
-}
-
 /** Build responsive ModuleCard cover image props from a projected ImageView. */
 export function toModuleCardCoverImage(
   image: ImageView | null | undefined,
   title: string,
-): { src: string; srcSet: string; sizes: string; alt: string } | null {
+) {
   return buildModuleCardCoverImage(apiBase, image, title);
 }
 

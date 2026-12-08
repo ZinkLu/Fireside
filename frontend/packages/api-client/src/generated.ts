@@ -1228,6 +1228,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/modules/{module_id}/front-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview Front Page */
+        get: operations["module_preview_front_page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/modules/{module_id}/references": {
         parameters: {
             query?: never;
@@ -3228,6 +3245,13 @@ export interface components {
         };
         /** LobbyOut */
         LobbyOut: {
+            cover: components["schemas"]["ImageView"] | null;
+            /** Description */
+            description: string;
+            /** Images */
+            images: {
+                [key: string]: components["schemas"]["ImageView"];
+            };
             /** Seats */
             seats: components["schemas"]["LobbySeatOut"][];
             /** Seed */
@@ -3393,6 +3417,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Front Page Id */
+            front_page_id: string;
             /** Id */
             id: string;
             /**
@@ -3465,6 +3491,20 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** ModuleFrontPageOut */
+        ModuleFrontPageOut: {
+            cover: components["schemas"]["ImageView"] | null;
+            /** Description */
+            description: string;
+            /** Images */
+            images: {
+                [key: string]: components["schemas"]["ImageView"];
+            };
+            /** Seed */
+            seed: string;
+            /** Title */
+            title: string;
+        };
         /** ModuleIn */
         ModuleIn: {
             /**
@@ -3504,6 +3544,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Front Page Id */
+            front_page_id: string;
             /** Id */
             id: string;
             /**
@@ -7588,6 +7630,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthoringSession"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    module_preview_front_page: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                module_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModuleFrontPageOut"];
                 };
             };
             /** @description Validation Error */

@@ -154,6 +154,15 @@ def parse_module_sources(sources: ModuleSources, schema: RuleDocumentSchema | No
     if raw_cover is not None and not isinstance(raw_cover, str):
         raise ValidationError("Invalid module cover reference")
     cover_ref = MediaAssetId(raw_cover.strip()) if isinstance(raw_cover, str) and raw_cover.strip() else None
+    front_page_id = None
+    if "front_page" in f:
+        page = next((doc for doc in entities if paths[doc.id] == f["front_page"]), None)
+        if page is None or page.doc_type != "text" or page.source:
+            raise ValidationError("front_page must name a local text document", {"path": f["front_page"]})
+        front_page_id = page.id
+        if cover_ref and cover_ref != page.avatar_ref:
+            raise ValidationError("The legacy cover_ref must match the title page image")
+        cover_ref = MediaAssetId(page.avatar_ref) if page.avatar_ref else None
 
     return ModuleFolder(
         ModuleContent(
@@ -167,6 +176,7 @@ def parse_module_sources(sources: ModuleSources, schema: RuleDocumentSchema | No
             world_description=str(f.get("description", "")),
             license_note=f.get("license"),
             cover_ref=cover_ref,
+            front_page_id=front_page_id,
             entities=tuple(entities),
             file_tree=tuple(tree),
         ),
@@ -223,6 +233,8 @@ def module_files(content: ModuleContent, *, rule_folder: str = "") -> list[tuple
             path = path[:-3] + "-" + entity.id[-6:] + ".md"
         used.add(path)
         layout[entity_id] = path
+        if entity.id == content.front_page_id:
+            front["front_page"] = path
         files.append((path, file_text(meta, entity.body_markdown)))
     if content.file_tree:
         front["tree_order"] = [layout[n.id] for n in content.file_tree]

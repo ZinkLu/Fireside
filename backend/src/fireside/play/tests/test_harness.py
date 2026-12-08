@@ -434,7 +434,7 @@ async def test_search_docs_gates_unbound_sources_and_the_reference_lists_only_bo
     reference = json.loads(instructions.split("Frozen adventure reference\n", 1)[1])
     assert reference["available_sources"] == {"module": "The Midnight Letter"}
     tags = {index[row["path"]].name: row.get("seat") for row in reference["directory"]}
-    assert tags == {"Mara": "player", "Quinn": "player", "Oren": "npc", "Tavern": None}
+    assert tags == {"Mara": "player", "Quinn": "player", "Oren": "npc", "Tavern": None, "Title Page": None}
 
 
 async def test_read_doc_returns_live_attributes_and_seat_presence(bench):

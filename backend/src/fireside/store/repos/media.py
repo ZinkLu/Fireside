@@ -7,7 +7,7 @@ import logging
 from collections.abc import Iterable, Sequence
 
 from fireside_docs.body_images import ASSET_PREFIX, extract_body_asset_ids
-from fireside_kernel.errors import DomainError, ErrorCode, NotFound
+from fireside_kernel.errors import DomainError, ErrorCode, NotFound, ValidationError
 from fireside_kernel.paging import Page, decode_cursor, paginate
 from sqlalchemy import ColumnElement, Select, func, literal_column, or_, select, text, update
 
@@ -15,7 +15,7 @@ from fireside.models.ids import EntityId, MediaAssetId, ModuleVersionId, WorldId
 from fireside.models.media import FaceFocus, MediaAsset, MediaRole, MediaStatus, References, StageFrame
 from fireside.store.entities.access import PrincipalEntity
 from fireside.store.entities.media import MediaAssetData, MediaAssetEntity
-from fireside.store.entities.modules import ModuleEntity
+from fireside.store.entities.modules import ModuleEntity, ModuleVersionEntity
 from fireside.store.entities.world import EntityEntity
 from fireside.store.orm.repository import BaseEntityRepository
 from fireside.store.orm.session import get_clock
@@ -60,6 +60,13 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
             .limit(1)
         )
         return found[0] if found else None
+
+    async def require_image(self, asset_id: MediaAssetId | None, *, field: str) -> None:
+        if asset_id is None:
+            return
+        asset = await self.get(asset_id)
+        if asset is None or asset.kind != "image":
+            raise ValidationError("Expected an existing image asset", {"field": field, "asset_id": asset_id})
 
     async def get_many(self, asset_ids: Iterable[MediaAssetId]) -> builtins.list[MediaAsset]:
         """Return the assets with these ids, in any world and with any status."""
@@ -134,6 +141,22 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
         await self._delete_by_id(asset_id)
         logger.debug("media asset row deleted id=%s", asset_id)
 
+    async def published_cover_frame(self, asset_ids: Sequence[MediaAssetId], frame: StageFrame) -> bool:
+        """A published crop remains a permitted rendition even after the editable image is reframed."""
+        content = ModuleVersionEntity.content
+        query = (
+            select(ModuleVersionEntity.id)
+            .where(
+                ModuleVersionEntity.cover_ref.in_(asset_ids),
+                *(
+                    func.json_extract(content, f"$.front_page_card.stage_frame.{key}") == value
+                    for key, value in frame.model_dump().items()
+                ),
+            )
+            .limit(1)
+        )
+        return (await self._execute(query)).first() is not None
+
     async def check_container_deletion(self, world_id: WorldId) -> None:
         assets = await self._execute(select(MediaAssetEntity.id).where(MediaAssetEntity.world_id == world_id))
         local = set(
@@ -183,7 +206,10 @@ class MediaAssetRepository(BaseEntityRepository[MediaAssetEntity]):
             select(PrincipalEntity.id).where(PrincipalEntity.avatar_ref == asset_id).order_by(PrincipalEntity.id)
         )
         mods = await self._execute(
-            select(ModuleEntity.id).where(ModuleEntity.cover_ref == asset_id).order_by(ModuleEntity.id)
+            select(ModuleEntity.id)
+            .join(EntityEntity, EntityEntity.id == ModuleEntity.front_page_id)
+            .where(EntityEntity.avatar_ref == asset_id)
+            .order_by(ModuleEntity.id)
         )
         # Frozen versions retain cover, avatar, metadata, and standalone body image references until they are removed.
         versions = await self._execute(

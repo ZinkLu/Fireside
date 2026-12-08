@@ -9,6 +9,7 @@ from pydantic import Field, ModelWrapValidatorHandler, PrivateAttr, model_valida
 
 from fireside.models.base import FrozenModel
 from fireside.models.ids import EntityId, MediaAssetId, ModuleId, ModuleVersionId, RuleSnapshotId, WorldId
+from fireside.models.media import StageFrame
 from fireside.models.world import CharacterSeat, Entity, TreeNode, World, WorldSource
 
 
@@ -20,10 +21,19 @@ class Module(FrozenModel):
     rules: str = ""
     source_world_id: WorldId | None = None
     sources: tuple[WorldSource, ...] = ()
+    front_page_id: EntityId
     cover_ref: MediaAssetId | None = None
     revision: int = 1
     created_at: datetime
     updated_at: datetime
+
+
+class FrontPageCard(FrozenModel):
+    """The small public projection saved alongside a version's documents."""
+
+    description: str
+    cover_ref: MediaAssetId | None
+    stage_frame: StageFrame | None
 
 
 class ModuleContent(FrozenModel):
@@ -38,6 +48,8 @@ class ModuleContent(FrozenModel):
     license_note: str | None = None
     #: Unset cover_ref is omitted from `model_dump()` so existing content hashes and frozen rows stay byte-identical.
     cover_ref: MediaAssetId | None = Field(default=None, exclude_if=lambda v: v is None)
+    front_page_id: EntityId | None = Field(default=None, exclude_if=lambda v: v is None)
+    front_page_card: FrontPageCard | None = Field(default=None, exclude_if=lambda v: v is None)
     entities: tuple[Entity, ...] = ()
     file_tree: tuple[TreeNode, ...] = ()
     #: Seat order of a frozen version that stored a cast; it is not serialized, so content hashes stay unchanged.
@@ -67,6 +79,13 @@ class ModuleContent(FrozenModel):
 
     def entity(self, entity_id: EntityId) -> Entity | None:
         return next((entry for entry in self.entities if entry.id == entity_id), None)
+
+    @property
+    def introduction(self) -> str:
+        if self.front_page_id is None:
+            return self.seed  # Versions predating title pages displayed this field in the lobby.
+        page = self.entity(self.front_page_id)
+        return page.body_markdown if page else ""
 
     @property
     def characters(self) -> tuple[Entity, ...]:

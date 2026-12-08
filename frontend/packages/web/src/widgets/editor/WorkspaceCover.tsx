@@ -1,23 +1,13 @@
-import type { DocumentDirectoryEntry, ImageView, RuleDocumentSchema, TreeNode } from "@fireside/api-client";
+import type { DocumentDirectoryEntry, RuleDocumentSchema, TreeNode } from "@fireside/api-client";
 import { Button, EmptyState, Icon, type IconName } from "@fireside/ui";
-import { useMemo, useState } from "react";
-import { coverImageSrcSet, mediaImageUrl } from "../../shared/api/mediaImage";
+import { useMemo } from "react";
 import { documentLabel } from "../../shared/i18n/documentLabels";
 import { computeWorkspaceCoverStats } from "./workspaceCover";
-
-export interface WorkspaceCoverMedia {
-  image: ImageView | null;
-  hasCover: boolean;
-  busy?: boolean;
-  onPick: () => void;
-  onClear: () => void;
-}
 
 export interface WorkspaceCoverProps {
   scope: "world" | "module" | "rule";
   title: string;
   description?: string;
-  cover?: WorkspaceCoverMedia;
   docs: readonly DocumentDirectoryEntry[];
   tree: readonly TreeNode[];
   schema: RuleDocumentSchema;
@@ -41,7 +31,6 @@ export function WorkspaceCover({
   scope,
   title,
   description,
-  cover,
   docs,
   tree,
   schema,
@@ -51,8 +40,6 @@ export function WorkspaceCover({
   onOpenSearch,
   onCreateFile,
 }: WorkspaceCoverProps) {
-  const [failedCoverKey, setFailedCoverKey] = useState<string | null>(null);
-
   const stats = useMemo(
     () => computeWorkspaceCoverStats(docs, tree, schema),
     [docs, tree, schema],
@@ -62,8 +49,6 @@ export function WorkspaceCover({
   const visibleTypes = stats.typeBreakdown.slice(0, MAX_VISIBLE_TYPES);
   const hiddenTypeCount = stats.typeBreakdown.length - visibleTypes.length;
   const trimmedDesc = description?.trim() ?? "";
-  const coverImage = cover?.image ?? null;
-  const showCoverImage = Boolean(coverImage) && failedCoverKey !== coverImage?.key;
 
   // On rule cover, "从这里开始" is always the primary action targeting the selection chain result.
   // On world/module cover, if a readable last-visited document exists, "继续上次" takes primary spot.
@@ -74,40 +59,12 @@ export function WorkspaceCover({
   return (
     <section className="ed-cover" aria-label="工作区扉页">
       <div className="ed-cover-card">
-        {cover && showCoverImage && coverImage ? (
-          <div className="ed-cover-art">
-            <div className="ed-cover-art-frame">
-              <img
-                src={mediaImageUrl(coverImage.key, "medium")}
-                srcSet={coverImageSrcSet(coverImage)}
-                sizes="(max-width: 720px) 100vw, 600px"
-                alt={`${title} 封面`}
-                decoding="async"
-                onError={() => { setFailedCoverKey(coverImage.key); }}
-              />
-            </div>
-            <div className="ed-cover-art-actions">
-              <Button size="sm" variant="ghost" disabled={cover.busy} onClick={cover.onPick}>更换封面</Button>
-              <Button size="sm" variant="ghost" disabled={cover.busy} onClick={cover.onClear}>移除封面</Button>
-            </div>
-          </div>
-        ) : null}
         <header className="ed-cover-head">
           <div className="ed-cover-eyebrow-row">
             <span className="ed-cover-eyebrow">
               <Icon name={meta.icon} size={14} />
               <span>{meta.label}</span>
             </span>
-            {cover && !showCoverImage ? (
-              <div className="ed-cover-eyebrow-actions">
-                <Button size="sm" variant="ghost" disabled={cover.busy} onClick={cover.onPick}>
-                  {cover.hasCover ? "更换封面" : "设置封面"}
-                </Button>
-                {cover.hasCover ? (
-                  <Button size="sm" variant="ghost" disabled={cover.busy} onClick={cover.onClear}>移除封面</Button>
-                ) : null}
-              </div>
-            ) : null}
           </div>
           <h1 className="ed-cover-title">{title}</h1>
           {trimmedDesc ? <p className="ed-cover-desc">{trimmedDesc}</p> : null}

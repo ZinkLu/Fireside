@@ -2,13 +2,11 @@ import type { GameDetail, ImageView, Lobby as LobbyData, LobbySeat, SeatOccupant
 import { chooseOccupant, defaultSeatChoices, seatInitial, seatPlans, type SeatChoice } from "@fireside/domain";
 import {
   Banner,
-  Button,
   CharacterSelect,
   CharacterSelectHeader,
   CharacterSelectStage,
   CharacterSpotlight,
   type CrestVariant,
-  Dialog,
   Icon,
   LaunchBar,
   LineupDivider,
@@ -17,8 +15,9 @@ import {
   ThemeScope,
 } from "@fireside/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { useLobby } from "../entities/play";
+import { ModuleTitlePage } from "../features/modules/ModuleTitlePage";
 import { SeatAvatar } from "../features/table/CastList";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
@@ -82,12 +81,12 @@ function isInteractiveShortcutBlocked(target: EventTarget | null): boolean {
 }
 
 function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
-  const { title: moduleTitle, seats, seed } = lobby;
+  const { title: moduleTitle, seats } = lobby;
   const client = useClient();
   const nav = useNavigate();
   const launchTransition = useLaunchTransition();
   const [choices, setChoices] = useState<SeatChoice[]>(() => defaultSeatChoices(seats));
-  const [premiseOpen, setPremiseOpen] = useState(false);
+  const picking = useLocation().hash === "#seats";
   const [clientKey] = useState(() => crypto.randomUUID());
 
   const { gmEntry, playerEntries, pickEntries } = useMemo(() => {
@@ -143,7 +142,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
   }, [pickEntries]);
 
   useEffect(() => {
-    if (premiseOpen || pickEntries.length <= 1) return;
+    if (!picking || pickEntries.length <= 1) return;
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (isInteractiveShortcutBlocked(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -156,7 +155,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
     window.addEventListener("keydown", onKeyDown);
 
     return () => { window.removeEventListener("keydown", onKeyDown); };
-  }, [pickEntries.length, premiseOpen, stepFocus]);
+  }, [pickEntries.length, picking, stepFocus]);
 
   const start = useAction(() => client.POST<GameDetail>(`/module-versions/${versionId}/games`, {
     body: {
@@ -207,7 +206,6 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
   const aiPlayerCount = playerEntries.filter((entry) => occupantOf(entry.entityId) === "ai").length;
   const openPlayerCount = playerEntries.filter((entry) => occupantOf(entry.entityId) === "open").length;
 
-  const intro = seed.trim();
   const { theme } = useAppTheme();
 
   const mineHeadline = mineEntry
@@ -257,26 +255,33 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
     );
   };
 
+  const back = <Link className="fs-btn fs-btn--ghost fs-btn--sm" to={APP_MODULES.home.to}>
+    <Icon name="back" size={14} />返回大厅
+  </Link>;
+
+  if (!picking) return (
+    <ThemeScope theme={theme} fill>
+      <main className="module-opening">
+        <nav className="module-opening-nav" aria-label="开局导航">
+          {back}
+          <Link className="fs-btn fs-btn--sm" to="#seats">直接选角</Link>
+        </nav>
+        <ModuleTitlePage page={lobby} moduleId={lobby.version.module_id}
+          action={<Link className="fs-btn fs-btn--primary" to="#seats">选择角色 <Icon name="arrow" size={16} /></Link>} />
+      </main>
+    </ThemeScope>
+  );
+
   return (
     <ThemeScope theme={theme} fill>
       <CharacterSelect
         header={
           <CharacterSelectHeader
-            back={
-              <Link className="fs-btn fs-btn--ghost fs-btn--sm" to={APP_MODULES.home.to}>
-                <Icon name="back" size={14} />
-                <span>{`返回${APP_MODULES.home.label}`}</span>
-              </Link>
-            }
+            back={back}
             title={moduleTitle}
-            actions={
-              intro ? (
-                <Button size="sm" variant="ghost" title="故事背景" onClick={() => { setPremiseOpen(true); }}>
-                  <Icon name="book" size={14} />
-                  <span>故事背景</span>
-                </Button>
-              ) : undefined
-            }
+            actions={<Link className="fs-btn fs-btn--ghost fs-btn--sm" to={`/play/new/${versionId}`}>
+              <Icon name="book" size={14} />模组扉页
+            </Link>}
           />
         }
       >
@@ -336,16 +341,6 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
           />
         </CharacterSelectStage>
 
-        {intro ? (
-          <Dialog
-            open={premiseOpen}
-            title={`关于「${moduleTitle}」`}
-            onClose={() => { setPremiseOpen(false); }}
-            footer={<Button variant="primary" onClick={() => { setPremiseOpen(false); }}>知道了</Button>}
-          >
-            <p className="lobby-premise-copy">{intro}</p>
-          </Dialog>
-        ) : null}
       </CharacterSelect>
     </ThemeScope>
   );
@@ -355,5 +350,5 @@ export function LobbyPage() {
   const { versionId = "" } = useParams();
   const lobby = useLobby(versionId);
 
-  return <QueryState q={lobby}>{(value) => <Lobby versionId={versionId} lobby={value} />}</QueryState>;
+  return <QueryState q={lobby}>{(value) => <Lobby key={versionId} versionId={versionId} lobby={value} />}</QueryState>;
 }

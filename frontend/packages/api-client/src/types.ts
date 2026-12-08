@@ -93,6 +93,8 @@ export type RuleText = Schemas["RuleTextOut"];
 
 export type ModuleVersion = Schemas["ModuleVersionOut"];
 
+export type ModuleFrontPage = Schemas["ModuleFrontPageOut"];
+
 export type ModuleBook = Schemas["ModuleBookOut"];
 
 export type ModuleBookEntry = Schemas["BookEntryOut"];

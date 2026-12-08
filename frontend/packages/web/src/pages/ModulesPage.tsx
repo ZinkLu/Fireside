@@ -159,7 +159,7 @@ export function ModulesPage() {
           onChange={value => { setRules(value === "__world__" ? null : value); }}
           options={[...(base ? [{value: "__world__", label: `继承世界规则（${ruleLabel(rulesQuery.data, worlds.data?.find(w => w.id === base)?.rules ?? "")}）`}] : []), ...ruleOptions(rulesQuery.data, rules)]}
           disabled={create.isPending} /></Field>
-        <Field label="简介（选填）"><TextArea value={seed} onChange={setSeed} rows={3} disabled={create.isPending} /></Field>
+        <Field label="GM 开场构思（选填）"><TextArea value={seed} onChange={setSeed} rows={3} disabled={create.isPending} /></Field>
         <WorldBindings base={base} selected={libraries} onChange={setLibraries} />
         {worlds.isError ? <Banner tone="danger">世界列表未能读取，可以先从空白开始。</Banner> : null}
         {create.error ? <Banner tone="danger">{moduleError(create.error)}</Banner> : null}

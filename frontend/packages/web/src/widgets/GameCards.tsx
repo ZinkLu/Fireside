@@ -1,6 +1,6 @@
 import type { GamePage, GameSummary, ModuleCard as ApiModuleCard, Sample } from "@fireside/api-client";
 import { formatWhen } from "@fireside/domain";
-import { Banner, Button, Dialog, Disclosure, GameList, GameRow, HeroBlock, HeroCastItem, HeroCastList, HoverCard, LobbyHero, Menu, ModuleCard, MotionReveal, PanelSection, Tag, ThemeScope, useMediaQuery } from "@fireside/ui";
+import { Banner, Button, Dialog, Disclosure, GameList, GameRow, HeroBlock, HeroCastItem, HeroCastList, HoverCard, LobbyHero, Menu, MotionReveal, PanelSection, Tag, ThemeScope, useMediaQuery } from "@fireside/ui";
 import { useEffect, useRef } from "react";
 import { Link } from "react-router";
 import { useGame, useRecentGames } from "../entities/play";
@@ -9,7 +9,7 @@ import { SeatAvatar } from "../features/table/CastList";
 import { seatColorOf } from "../features/table/seatColor";
 import { SampleAction } from "../features/installSample";
 import { useClient } from "../shared/api/client";
-import { toModuleCardCoverImage } from "../shared/api/mediaImage";
+import { AdventureListing } from "../features/modules/AdventureListing";
 import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
 import { errorText } from "../shared/i18n/errors";
@@ -166,18 +166,17 @@ export function AdventureCard({ module, index = 0 }: { module: ApiModuleCard; in
   return (
     <MotionReveal variant="rise" delayIndex={index}>
       <ThemeScope theme={theme} className="module-card-scope">
-        <ModuleCard
+        <AdventureListing
           kicker={version ? undefined : "尚未发布"}
           badge={!version && module.missing.length > 0 ? <Tag tone="warning">还缺：{module.missing.join("、")}</Tag> : null}
           title={module.title}
-          coverTitle={module.title}
-          coverSeed={module.id}
-          coverImage={toModuleCardCoverImage(module.cover, module.title)}
-          description={module.seed || undefined}
+          id={module.id}
+          cover={module.cover}
+          description={module.seed}
           actions={
             startTo ? (
               <>
-                <Link className="fs-btn fs-btn--ghost fs-btn--sm" to={modulePath(module.id)}>查看</Link>
+                <Link className="fs-btn fs-btn--ghost fs-btn--sm" to={`${startTo}#seats`}>直接选角</Link>
                 <Link className="fs-btn fs-btn--sm" to={startTo}>开一局</Link>
               </>
             ) : (
@@ -197,12 +196,11 @@ export function SampleCard({ sample, primary = false, index = 0 }: { sample: Sam
   return (
     <MotionReveal variant="rise" delayIndex={index}>
       <ThemeScope theme={theme} className="module-card-scope">
-        <ModuleCard
+        <AdventureListing
           kicker="示例模组"
           title={sample.title}
-          coverTitle={sample.title}
-          coverSeed={sample.name}
-          coverImage={toModuleCardCoverImage(sample.cover, sample.title)}
+          id={sample.name}
+          cover={sample.cover}
           description={sample.description}
           note={sample.license_note || undefined}
           actions={<SampleAction sample={sample} primary={primary} />}

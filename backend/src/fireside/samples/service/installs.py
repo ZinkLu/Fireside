@@ -9,16 +9,18 @@ from fireside_ioc import BaseService
 from fireside_kernel.errors import ValidationError
 from fireside_kernel.repositories import TransactionScope
 
+from fireside.models.ids import new_entity_id
 from fireside.models.media import AvatarFile
 from fireside.models.module import ModuleContent
 from fireside.models.rule import resolve_rule_schema
 from fireside.models.samples import SampleInstall
 from fireside.models.world import Origin
 from fireside.module.avatars import AvatarFiles
+from fireside.module.content import legacy_front_page
 from fireside.module.service.modules import ModuleService
 from fireside.module.service.packages import bind_module_assets, parse_asset_manifest, validate_module_assets
 from fireside.rule.service.rules import RuleService, bundled_rule_snapshot, parse_rule_folder
-from fireside.samples.play import load_play_sample, load_rule_folder, load_world_folder
+from fireside.samples.play import PlaySampleSpec, load_play_sample, load_rule_folder, load_world_folder
 from fireside.store.repos.rules import RuleRepository
 from fireside.store.repos.settings import SampleInstallRepository
 from fireside.world.markdown.module import module_sources, parse_module_sources
@@ -60,14 +62,19 @@ class SampleService(BaseService):
         installed = await self.sample_installs.find(name)
         return installed if installed and installed.version == SAMPLE_VERSION else None
 
-    async def _install_assets(
-        self, content: ModuleContent, asset_files: dict[str, AvatarFile], default_license: str
+    async def _prepare_content(
+        self, content: ModuleContent, asset_files: dict[str, AvatarFile], spec: PlaySampleSpec
     ) -> ModuleContent:
+        if content.front_page_id is None and content.entities and spec.description:
+            # This catalog blurb was public before installation, separately from the old lobby introduction.
+            content = legacy_front_page(
+                content, content.entities[0].container_id, new_entity_id(), catalog_description=spec.description
+            )
         if not asset_files:
             return content
         refs = {
             path: await self.avatars.save(
-                file.model_copy(update={"license_note": file.license_note or default_license or None}),
+                file.model_copy(update={"license_note": file.license_note or spec.license_note or None}),
                 provenance="sample",
             )
             for path, file in asset_files.items()
@@ -102,7 +109,7 @@ class SampleService(BaseService):
             existing = await self.sample_installs.find(name)
             if existing and existing.version == SAMPLE_VERSION:
                 return existing
-            content = await self._install_assets(content, asset_files, sample.spec.license_note)
+            content = await self._prepare_content(content, asset_files, sample.spec)
             if folder:
                 snapshot = bundled_rule_snapshot(folder)
                 active = await self.rule_snapshots.active(folder.system)
