@@ -1,0 +1,344 @@
+{
+  "proposalCommit": "7f24163f300745448e25f78b1b679810cbde9924",
+  "room": "沈宅·正堂暖炕病室",
+  "speaker": "沈先生",
+  "dialogue": "坐，别站在门口挡风。",
+  "playback": {
+    "v10": {
+      "sceneKey": "bf9704286f10cc19973fa502c98099735eac93d6c44824bfd9a060bada1abd27",
+      "speakerKey": "f74f919cd3c613d0ec9411593518536f963aa5cbe1a2e3072b76188e4123edb0",
+      "focus": "face-392-112-302",
+      "stage": {
+        "x": 0,
+        "y": 74,
+        "width": 1086,
+        "height": 1342
+      },
+      "frames": {
+        "desktop": {
+          "viewport": {
+            "width": 1440,
+            "height": 900
+          },
+          "region": {
+            "x": 320,
+            "y": 48,
+            "width": 788,
+            "height": 562.203125
+          },
+          "portraitContainer": {
+            "x": 509.125,
+            "y": 81.734375,
+            "width": 567.359375,
+            "height": 528.46875
+          },
+          "backdrop": {
+            "x": 320,
+            "y": 48,
+            "width": 788,
+            "height": 852
+          },
+          "hasTouch": false
+        },
+        "phone": {
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "region": {
+            "x": 0,
+            "y": 54,
+            "width": 390,
+            "height": 471.0625
+          },
+          "portraitContainer": {
+            "x": 58.5,
+            "y": 82.265625,
+            "width": 331.5,
+            "height": 442.796875
+          },
+          "backdrop": {
+            "x": 0,
+            "y": 54,
+            "width": 390,
+            "height": 733
+          },
+          "hasTouch": true
+        }
+      },
+      "frozenViewMatchesV10Application": {
+        "desktop": true,
+        "phone": true
+      },
+      "sameGameStageMatchesBeforeUpgrade": {
+        "desktop": true,
+        "phone": true
+      }
+    },
+    "a-seated": {
+      "sceneKey": "bf9704286f10cc19973fa502c98099735eac93d6c44824bfd9a060bada1abd27",
+      "speakerKey": "a055b0a7aacddf94454911f477004816a9c6ae9dad4d403b621657316db77697",
+      "focus": "face-1010-0-318",
+      "stage": {
+        "x": 0,
+        "y": 0,
+        "width": 1774,
+        "height": 887
+      },
+      "frames": {
+        "desktop": {
+          "viewport": {
+            "width": 1440,
+            "height": 900
+          },
+          "region": {
+            "x": 320,
+            "y": 48,
+            "width": 788,
+            "height": 562.203125
+          },
+          "portraitContainer": {
+            "x": 509.125,
+            "y": 81.734375,
+            "width": 567.359375,
+            "height": 528.46875
+          },
+          "backdrop": {
+            "x": 320,
+            "y": 48,
+            "width": 788,
+            "height": 852
+          },
+          "hasTouch": false
+        },
+        "phone": {
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "region": {
+            "x": 0,
+            "y": 54,
+            "width": 390,
+            "height": 471.0625
+          },
+          "portraitContainer": {
+            "x": 58.5,
+            "y": 82.265625,
+            "width": 331.5,
+            "height": 442.796875
+          },
+          "backdrop": {
+            "x": 0,
+            "y": 54,
+            "width": 390,
+            "height": 733
+          },
+          "hasTouch": true
+        }
+      },
+      "fileSHA256": "760000f0e88f6a284e12181f08f78fbf7a37910a72052764eb3d2818ff9b442c",
+      "alpha": {
+        "master.png": {
+          "size": [
+            1774,
+            887
+          ],
+          "alphaRange": [
+            0,
+            255
+          ],
+          "fullyClearPercent": 55.95,
+          "nearOpaquePercent": 39.54,
+          "inkBBoxAtHalfAlpha": [
+            11,
+            20,
+            1761,
+            885
+          ]
+        },
+        "face.webp": {
+          "size": [
+            256,
+            256
+          ],
+          "alphaRange": [
+            0,
+            255
+          ],
+          "fullyClearPercent": 25.75,
+          "nearOpaquePercent": 60.84,
+          "inkBBoxAtHalfAlpha": [
+            0,
+            16,
+            256,
+            256
+          ]
+        },
+        "stage.webp": {
+          "size": [
+            1600,
+            800
+          ],
+          "alphaRange": [
+            0,
+            255
+          ],
+          "fullyClearPercent": 55.94,
+          "nearOpaquePercent": 39.52,
+          "inkBBoxAtHalfAlpha": [
+            10,
+            18,
+            1588,
+            798
+          ]
+        }
+      }
+    },
+    "b-reclining": {
+      "sceneKey": "bf9704286f10cc19973fa502c98099735eac93d6c44824bfd9a060bada1abd27",
+      "speakerKey": "799693196d1dd91427d0c9cbdc939cc6d3de8af3fdc8541b2f470a5cdefa286b",
+      "focus": "face-212-18-306",
+      "stage": {
+        "x": 0,
+        "y": 0,
+        "width": 1774,
+        "height": 887
+      },
+      "frames": {
+        "desktop": {
+          "viewport": {
+            "width": 1440,
+            "height": 900
+          },
+          "region": {
+            "x": 320,
+            "y": 48,
+            "width": 788,
+            "height": 562.203125
+          },
+          "portraitContainer": {
+            "x": 509.125,
+            "y": 81.734375,
+            "width": 567.359375,
+            "height": 528.46875
+          },
+          "backdrop": {
+            "x": 320,
+            "y": 48,
+            "width": 788,
+            "height": 852
+          },
+          "hasTouch": false
+        },
+        "phone": {
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "region": {
+            "x": 0,
+            "y": 54,
+            "width": 390,
+            "height": 471.0625
+          },
+          "portraitContainer": {
+            "x": 58.5,
+            "y": 82.265625,
+            "width": 331.5,
+            "height": 442.796875
+          },
+          "backdrop": {
+            "x": 0,
+            "y": 54,
+            "width": 390,
+            "height": 733
+          },
+          "hasTouch": true
+        }
+      },
+      "fileSHA256": "7c9a0a51c3a11e90fea677de262e8df61f565cf8eb40a4069da72fdea851fa84",
+      "alpha": {
+        "master.png": {
+          "size": [
+            1774,
+            887
+          ],
+          "alphaRange": [
+            0,
+            255
+          ],
+          "fullyClearPercent": 47.05,
+          "nearOpaquePercent": 48.22,
+          "inkBBoxAtHalfAlpha": [
+            10,
+            30,
+            1765,
+            856
+          ]
+        },
+        "face.webp": {
+          "size": [
+            256,
+            256
+          ],
+          "alphaRange": [
+            0,
+            255
+          ],
+          "fullyClearPercent": 17.49,
+          "nearOpaquePercent": 60.14,
+          "inkBBoxAtHalfAlpha": [
+            16,
+            10,
+            256,
+            256
+          ]
+        },
+        "stage.webp": {
+          "size": [
+            1600,
+            800
+          ],
+          "alphaRange": [
+            0,
+            255
+          ],
+          "fullyClearPercent": 47.01,
+          "nearOpaquePercent": 48.2,
+          "inkBBoxAtHalfAlpha": [
+            9,
+            27,
+            1592,
+            772
+          ]
+        }
+      }
+    }
+  },
+  "packaging": {
+    "baseline": "f14686976fac8f00fd37add761169ab04c40521d",
+    "wheelSampleFiles": 79,
+    "changedFiles": [
+      "assets/C07-shen-ping.png",
+      "module.md"
+    ],
+    "upgrades": {
+      "factory": {
+        "moduleInPlace": true,
+        "pinnedGameKeptV10ImageAndFrame": true,
+        "pinnedLobbyUnchanged": true,
+        "v10Key": "f74f919cd3c613d0ec9411593518536f963aa5cbe1a2e3072b76188e4123edb0",
+        "v11Key": "a055b0a7aacddf94454911f477004816a9c6ae9dad4d403b621657316db77697"
+      },
+      "adapted": {
+        "moduleInPlace": false,
+        "pinnedGameKeptV10ImageAndFrame": true,
+        "pinnedLobbyUnchanged": true,
+        "v10Key": "f74f919cd3c613d0ec9411593518536f963aa5cbe1a2e3072b76188e4123edb0",
+        "v11Key": "a055b0a7aacddf94454911f477004816a9c6ae9dad4d403b621657316db77697"
+      }
+    },
+    "otherBundledAdventure": "Same version, module ID and frozen edition after restart and install"
+  }
+}
