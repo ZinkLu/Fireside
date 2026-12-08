@@ -139,7 +139,7 @@ for (const touch of [false, true]) {
         // An arrival changes location while the same mounted input still holds the draft.
         expect((await request.post(`${endpoint}/scene`, { data: { title: "春风亭·夜归", place: "春风亭" } })).ok()).toBe(true);
         const longText = "伙计看了一眼窗外的雪地，一字一句道出那晚的经过。".repeat(38);
-        expect((await request.post(`${endpoint}/npc-lines`, { data: { name: "赵四", speech: longText } })).ok()).toBe(true);
+        expect((await request.post(`${endpoint}/npc-lines`, { data: { name: "过路脚夫", speech: longText } })).ok()).toBe(true);
         await readToLatest(page, game.id);
         await expect(art).not.toHaveAttribute("src", endArt!);
         await expect(dialogue).toContainText(longText);

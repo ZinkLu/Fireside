@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import io
 import zipfile
+from hashlib import sha256
 
+import pytest
 from PIL import Image
 
 from fireside_docs.body_images import ARCHIVE_PREFIX, extract_body_images
+from fireside_kernel.front_matter import split_front_matter
 from fireside.samples.play import load_play_sample
 from fireside.media.variants import face_boxes_of
 from fireside.models.media import FaceFocus
+from fireside.world.markdown.entry import file_text
 from fireside.world.markdown.module import parse_module_files
 from tests.test_rules_restart import client_for
 
@@ -26,6 +30,8 @@ PORTRAIT_PATHS = (
     "assets/C07-shen-ping.png",
     "assets/C08-ya-huoji.png",
     "assets/C09-du-zhili.png",
+    "assets/C10-zhao-si.png",
+    "assets/C11-fur-carter.png",
 )
 LOCATION_PAIRS = (
     ("assets/L01-spring-pavilion-default.png", "assets/L02-spring-pavilion-after-fight.png"),
@@ -34,22 +40,25 @@ LOCATION_PAIRS = (
 )
 
 
+def _pixel_digest(data: bytes) -> bytes:
+    """Installation strips image metadata. Compare decoded colors and alpha across the archive boundary."""
+    with Image.open(io.BytesIO(data)) as source:
+        return sha256(source.convert("RGBA").tobytes()).digest()
+
+
 def _sample_catalog():
     """Derive Spring Pavilion document names and body-image labels from the bundled sample Markdown."""
     sample = load_play_sample("spring-pavilion")
     content = parse_module_files(sample.files).content
     by_avatar = {doc.avatar_ref: doc for doc in content.entities if doc.avatar_ref}
     characters = {path: by_avatar[path].name for path in PORTRAIT_PATHS}
-    unillustrated = tuple(
-        doc.name for doc in content.entities if doc.doc_type == "character" and doc.avatar_ref is None
-    )
     locations: dict[str, tuple[str, str]] = {}
     for default_path, alt_path in LOCATION_PAIRS:
         doc = by_avatar[default_path]
         (body_img,) = extract_body_images(doc.body_markdown, prefix=ARCHIVE_PREFIX)
         assert f"{ARCHIVE_PREFIX}{body_img.asset_id}" == alt_path
         locations[default_path] = (doc.name, body_img.alt)
-    return sample, characters, unillustrated, locations
+    return sample, characters, locations
 
 
 def _claim_seat(client, game_id: str, seat_id: str, display_name: str) -> dict[str, str]:
@@ -60,11 +69,41 @@ def _claim_seat(client, game_id: str, seat_id: str, display_name: str) -> dict[s
     return {"Authorization": f"Bearer {token}"}
 
 
+def _legacy_sample(sample):
+    """Use the original catalog description, coverless opening and nine portrait slots for older edition fixtures."""
+    sources = dict(sample.files)
+    manifest, premise = split_front_matter("module.md", sources["module.md"])
+    title_path = manifest.pop("front_page")
+    sources.pop(title_path)
+    manifest["tree_order"].remove(title_path)
+    added = {sample.spec.cover_ref, *PORTRAIT_PATHS[-2:]}
+    for path in added:
+        del manifest["assets"][path]
+    patient = manifest["assets"]["assets/C07-shen-ping.png"]
+    patient.pop("stage_frame")
+    patient["focus"] = {"x": 335, "y": 175, "s": 360}
+    sources["module.md"] = file_text(manifest, premise)
+    for path, source in sample.files:
+        front, body = split_front_matter(path, source)
+        if front.get("avatar_ref") in PORTRAIT_PATHS[-2:]:
+            if front.pop("avatar_ref") == PORTRAIT_PATHS[-1]:
+                front["aliases"] = front["aliases"][:3]
+            sources[path] = file_text(front, body)
+    return sample.model_copy(
+        update={
+            "spec": sample.spec.model_copy(update={"description": manifest["description"], "cover_ref": None}),
+            "files": list(sources.items()),
+            "asset_files": {path: data for path, data in sample.asset_files.items() if path not in added},
+        }
+    )
+
+
 def test_spring_pavilion_install_renditions_zip_round_trip_and_strict_validation(tmp_path):
-    """Installing Spring Pavilion binds all 15 assets with valid face crops, renders WebP variants, and round-trips via ZIP."""
-    raw_sample, char_names, unillustrated, locations = _sample_catalog()
+    """The bundled title page, illustrations and cast keep their pixels and framing through a portable release."""
+    raw_sample, char_names, locations = _sample_catalog()
     illustrated_chars = tuple(char_names.values())
     location_labels = dict(locations.values())
+    opening_places = [locations[path][0] for path, _ in LOCATION_PAIRS[:2]]
 
     with client_for(tmp_path / "src") as src:
         installed = src.post(f"{API}/play/samples/spring-pavilion")
@@ -77,11 +116,12 @@ def test_spring_pavilion_install_renditions_zip_round_trip_and_strict_validation
         entities = src.get(f"{API}/worlds/{workspace['world']['id']}/entities").json()
         by_name = {doc["name"]: doc for doc in entities}
 
-        # Verify all 9 portraits and 2 fallback characters.
+        # Every character, including the shared carters, has a distinct portrait.
         portrait_ids: dict[str, str] = {}
         portrait_faces: dict[str, str] = {}
         portrait_keys: dict[str, str] = {}
-        for name in illustrated_chars:
+        portrait_frames = {}
+        for path, name in char_names.items():
             avatar_id = by_name[name]["avatar_ref"]
             assert avatar_id and avatar_id.startswith("med_"), (name, avatar_id)
             media = src.get(f"{API}/media/{avatar_id}").json()
@@ -98,6 +138,8 @@ def test_spring_pavilion_install_renditions_zip_round_trip_and_strict_validation
             with Image.open(io.BytesIO(res.content)) as out:
                 assert (out.format, out.size) == ("WEBP", (256, 256))
             original = src.get(f"{API}/media/{avatar_id}/content")
+            assert _pixel_digest(original.content) == _pixel_digest(raw_sample.asset_files[path])
+            portrait_frames[name] = media["stage_frame"]
             with Image.open(io.BytesIO(original.content)) as master:
                 assert master.mode == "RGBA"
                 assert master.getchannel("A").getextrema() == (0, 255)
@@ -108,6 +150,17 @@ def test_spring_pavilion_install_renditions_zip_round_trip_and_strict_validation
                     "wide",
                     *(f"face-{f.x}-{f.y}-{f.s}" for f in face_boxes_of(1086, 1448, FaceFocus(**box))),
                 ]
+                if path.startswith(("assets/C07", "assets/C10", "assets/C11")):
+                    frame = media["stage_frame"]
+                    assert frame is not None
+                    variants.append("stage-{x}-{y}-{width}-{height}".format(**frame))
+                    if path.startswith("assets/C07"):
+                        # The full ink silhouette, from hair to quilt hem and bed feet, fits inside the stage frame.
+                        left, top, right, bottom = (
+                            master.getchannel("A").point(lambda a: 255 if a > 127 else 0).getbbox()
+                        )
+                        assert frame["x"] < left < right < frame["x"] + frame["width"]
+                        assert frame["y"] < top < bottom < frame["y"] + frame["height"]
                 for variant in variants:
                     rendition = src.get(f"{API}/media/img/{media['key']}/{variant}.webp")
                     assert rendition.status_code == 200
@@ -120,9 +173,7 @@ def test_spring_pavilion_install_renditions_zip_round_trip_and_strict_validation
             portrait_faces[name] = face_variant
             portrait_keys[name] = media["key"]
 
-        assert len(unillustrated) == 2
-        for name in unillustrated:
-            assert by_name[name]["avatar_ref"] is None
+        assert len(set(portrait_keys.values())) == 11
 
         # Verify all 3 default location avatars and 3 standalone alternate body images.
         location_avatar_ids: dict[str, str] = {}
@@ -152,11 +203,18 @@ def test_spring_pavilion_install_renditions_zip_round_trip_and_strict_validation
                 src.get(f"{API}/media/{alt_id}").json()["key"],
             )
 
-        all_asset_ids = set(portrait_ids.values()) | set(location_avatar_ids.values()) | set(location_body_ids.values())
-        assert len(all_asset_ids) == 15
-
-        # Lobby exposes tuned face crops for every seated character.
+        page = next(doc for doc in entities if doc["id"] == workspace["module"]["front_page_id"])
+        cover_id = page["avatar_ref"]
+        all_asset_ids = {cover_id, *portrait_ids.values(), *location_avatar_ids.values(), *location_body_ids.values()}
+        assert len(all_asset_ids) == len(raw_sample.asset_files) == 18
         lobby = src.get(f"{API}/module-versions/{version_id}/lobby").json()
+        assert lobby["description"] == raw_sample.spec.description
+        assert lobby["cover"]["stage_frame"] and lobby["cover"] == workspace["cover"]
+        assert lobby["seed"] == page["body_markdown"]
+        assert set(lobby["images"]) == {location_avatar_ids[name] for name in opening_places}
+        for path in ("assets/C09-du-zhili.png", "assets/C11-fur-carter.png"):
+            assert char_names[path] not in lobby["seed"]
+        assert workspace["module"]["seed"] != page["body_markdown"]
         assert len(lobby["seats"]) == 7
         for seat in lobby["seats"]:
             assert seat["avatar"] is not None
@@ -170,6 +228,9 @@ def test_spring_pavilion_install_renditions_zip_round_trip_and_strict_validation
             names = set(zf.namelist())
             bundled_assets = {name for name in names if name.startswith("assets/") and not name.endswith("/")}
             assert bundled_assets == {f"assets/{aid}" for aid in all_asset_ids}
+            assert {_pixel_digest(zf.read(member)) for member in bundled_assets} == {
+                _pixel_digest(data) for data in raw_sample.asset_files.values()
+            }
             for loc_name, alt_label in location_labels.items():
                 md_path = next(p for p in names if p.endswith(f"/{loc_name}.md"))
                 md = zf.read(md_path).decode("utf-8")
@@ -194,6 +255,7 @@ def test_spring_pavilion_install_renditions_zip_round_trip_and_strict_validation
             assert media["key"] == portrait_keys[name]
             assert media["role"] == "portrait"
             assert media["image"]["face"] == portrait_faces[name]
+            assert media["stage_frame"] == portrait_frames[name]
             assert media["provenance"]["kind"] == "imported"
             dst_asset_ids.add(aid)
 
@@ -210,7 +272,18 @@ def test_spring_pavilion_install_renditions_zip_round_trip_and_strict_validation
             assert default_media["role"] == "scene" and alt_media["role"] == "scene"
             dst_asset_ids.update((default_id, alt_id))
 
-        assert len(dst_asset_ids) == 15
+        restored_page = next(doc for doc in dst_entities if doc["id"] == imported["module"]["front_page_id"])
+        dst_asset_ids.add(restored_page["avatar_ref"])
+        assert dst_asset_ids.isdisjoint(all_asset_ids) and len(dst_asset_ids) == len(all_asset_ids)
+        restored = dst.get(f"{API}/module-versions/{imported['latest_version']['id']}/lobby").json()
+        assert restored["cover"] == lobby["cover"] and restored["description"] == lobby["description"]
+        mapped = lobby["seed"]
+        for name in opening_places:
+            mapped = mapped.replace(location_avatar_ids[name], dst_by_name[name]["avatar_ref"])
+        assert restored["seed"] == mapped
+        assert {view["key"] for view in restored["images"].values()} == {
+            view["key"] for view in lobby["images"].values()
+        }
 
         # Tampered ZIP with an extra dangling file in assets/ is rejected.
         tampered = io.BytesIO()
@@ -241,8 +314,8 @@ def test_spring_pavilion_install_renditions_zip_round_trip_and_strict_validation
 
 
 def test_spring_pavilion_media_refcount_purge_and_gc(tmp_path):
-    """All 15 sample assets report live + frozen references, resist purge while in use, and purge/GC cleanly once unused."""
-    _, char_names, _, locations = _sample_catalog()
+    """Title page, cast and location assets resist purge while live or frozen, then purge and GC once unused."""
+    sample, char_names, locations = _sample_catalog()
     illustrated_chars = tuple(char_names.values())
     location_names = tuple(name for name, _ in locations.values())
 
@@ -254,10 +327,11 @@ def test_spring_pavilion_media_refcount_purge_and_gc(tmp_path):
         entities = host.get(f"{API}/worlds/{workspace['world']['id']}/entities").json()
         by_name = {doc["name"]: doc for doc in entities}
 
-        avatar_assets = {by_name[name]["avatar_ref"] for name in (*illustrated_chars, *location_names)}
-        body_assets = {extract_body_images(by_name[name]["body_markdown"])[0].asset_id for name in location_names}
+        page = next(doc for doc in entities if doc["id"] == workspace["module"]["front_page_id"])
+        avatar_assets = {by_name[name]["avatar_ref"] for name in (*illustrated_chars, *location_names, page["name"])}
+        body_assets = {image.asset_id for doc in entities for image in extract_body_images(doc["body_markdown"])}
         all_assets = avatar_assets | body_assets
-        assert len(avatar_assets) == 12 and len(body_assets) == 3 and len(all_assets) == 15
+        assert len(avatar_assets) == 15 and len(body_assets) == 5 and len(all_assets) == len(sample.asset_files)
 
         # Live + frozen references block purge for every avatar and body asset.
         for aid in avatar_assets:
@@ -290,20 +364,18 @@ def test_spring_pavilion_media_refcount_purge_and_gc(tmp_path):
             assert host.delete(f"{API}/media/{aid}", params={"purge": "true"}).status_code == 204
 
         dry = host.post(f"{API}/media/gc", params={"dry_run": "true"}).json()
-        assert dry["orphans"] == 15 and dry["freed_bytes"] > 0
+        assert dry["orphans"] == len(all_assets) and dry["freed_bytes"] > 0
         gc = host.post(f"{API}/media/gc", params={"dry_run": "false"}).json()
-        assert gc["orphans"] == 15 and gc["freed_bytes"] > 0
+        assert gc["orphans"] == len(all_assets) and gc["freed_bytes"] > 0
         after = host.post(f"{API}/media/gc", params={"dry_run": "true"}).json()
         assert after["orphans"] == 0
 
 
 def test_spring_pavilion_story_table_visuals_and_viewer_isolation(tmp_path):
     """Story Table projects Spring Pavilion portraits, locations, body images, fallbacks, and viewer-scoped visibility."""
-    _, char_names, unillustrated, locations = _sample_catalog()
+    _, char_names, locations = _sample_catalog()
     pc1_name = char_names["assets/C01-ma-changshun.png"]
     pc2_name = char_names["assets/C02-fang-xiaoman.png"]
-    unseated_illustrated = char_names["assets/C09-du-zhili.png"]
-    unseated_fallback = unillustrated[0]
     spring_name, spring_alt_label = locations["assets/L01-spring-pavilion-default.png"]
     shen_name, shen_alt_label = locations["assets/L03-shen-residence-default.png"]
     pavilion_name, pavilion_alt_label = locations["assets/L05-old-wooden-pavilion-default.png"]
@@ -333,7 +405,7 @@ def test_spring_pavilion_story_table_visuals_and_viewer_isolation(tmp_path):
         assert host.get(f"{API}/games/{gid}/book", headers=pc1_hdrs).status_code == 403
         book = host.get(f"{API}/games/{gid}/book").json()
         book_by_name = {entry["name"]: entry for entry in book["entries"]}
-        assert len(book["images"]) == 3
+        assert len(book["images"]) == 5
         for loc_name, alt_label in locations.values():
             entry = book_by_name[loc_name]
             assert entry["has_avatar"] is True and entry["has_image"] is True
@@ -370,24 +442,32 @@ def test_spring_pavilion_story_table_visuals_and_viewer_isolation(tmp_path):
         assert seats[pc1_name]["entity_id"] not in pc2_view["images"]
         assert seats[pc2_name]["entity_id"] in pc2_view["images"]
 
-        # Unseated illustrated NPC gets speaker portrait; un-illustrated NPC falls back cleanly.
-        assert (
-            host.post(
-                f"{API}/games/{gid}/npc-lines", json={"name": unseated_illustrated, "speech": "Excuse me."}
-            ).status_code
-            == 200
+        # The GM can use a public alias for an unseated NPC without leaking the shared document's name.
+        merchant = char_names["assets/C09-du-zhili.png"]
+        patient = char_names["assets/C07-shen-ping.png"]
+        guard = char_names["assets/C10-zhao-si.png"]
+        carter = char_names["assets/C11-fur-carter.png"]
+        occupation = book_by_name[carter]["aliases"][-1]
+        speakers = (
+            (book_by_name[merchant]["aliases"][0], merchant),
+            (book_by_name[patient]["aliases"][0], patient),
+            (guard, guard),
+            (occupation, carter),
         )
-        assert (
-            host.post(
-                f"{API}/games/{gid}/npc-lines", json={"name": unseated_fallback, "speech": "Clear out."}
-            ).status_code
-            == 200
-        )
+        for public, _ in speakers:
+            host.post(f"{API}/games/{gid}/npc-lines", json={"name": public, "speech": "Excuse me."}).raise_for_status()
+        host.post(
+            f"{API}/games/{gid}/npc-lines", json={"name": "Traveler", "speech": "Good evening."}
+        ).raise_for_status()
         pc1_after_npc = host.get(f"{API}/games/{gid}", headers=pc1_hdrs).json()
         pc2_after_npc = host.get(f"{API}/games/{gid}", headers=pc2_hdrs).json()
-        assert book_by_name[unseated_illustrated]["id"] in pc1_after_npc["images"]
-        assert book_by_name[unseated_fallback]["id"] not in pc1_after_npc["images"]
-        assert book_by_name[unseated_illustrated]["id"] not in pc2_after_npc["images"]
+        for _, private in speakers:
+            assert book_by_name[private]["id"] in pc1_after_npc["images"]
+            assert book_by_name[private]["id"] not in pc2_after_npc["images"]
+        events = host.get(f"{API}/games/{gid}/events", headers=pc1_hdrs).json()["events"]
+        voices = {e["detail"]["voice"]: e["detail"].get("doc") for e in events if e["kind"] == "speech"}
+        assert voices[occupation] == book_by_name[carter]["id"] and not voices["Traveler"]
+        assert carter not in str(events)
 
         # Switch through all 3 alternate body images by descriptive label.
         for place, label, expected_doc, expected_img in (
@@ -414,13 +494,12 @@ def test_spring_pavilion_story_table_visuals_and_viewer_isolation(tmp_path):
 
 
 def test_spring_pavilion_upgrades_from_unillustrated_v7_in_place_preserving_existing_game(tmp_path, monkeypatch):
-    """A factory v7 Spring Pavilion install upgrades in place to v8 with all 15 assets while keeping v7 games frozen."""
-    from fireside_kernel.front_matter import split_front_matter
+    """A factory v7 install gains the current artwork in place while its open game stays frozen."""
     from fireside.samples.service import installs as samples
-    from fireside.world.markdown.entry import file_text
     from tests.test_game_routes import open_game
 
-    sample, char_names, _, locations = _sample_catalog()
+    sample, char_names, locations = _sample_catalog()
+    sample = _legacy_sample(sample)
     illustrated_chars = tuple(char_names.values())
     location_names = tuple(name for name, _ in locations.values())
     plain_files = []
@@ -448,8 +527,8 @@ def test_spring_pavilion_upgrades_from_unillustrated_v7_in_place_preserving_exis
         current = {s["name"]: s for s in host.get(f"{API}/play/library").json()["samples"]}["spring-pavilion"]
         assert current["module_id"] == v7["module_id"]
         assert current["module_version_id"] != v7["module_version_id"]
-        v8_lobby = host.get(f"{API}/module-versions/{current['module_version_id']}/lobby").json()
-        assert all(seat["avatar"] is not None for seat in v8_lobby["seats"])
+        lobby = host.get(f"{API}/module-versions/{current['module_version_id']}/lobby").json()
+        assert all(seat["avatar"] is not None for seat in lobby["seats"])
         ws = host.get(f"{API}/modules/{current['module_id']}").json()
         docs = {doc["name"]: doc for doc in host.get(f"{API}/worlds/{ws['world']['id']}/entities").json()}
         assert all(docs[name]["avatar_ref"] for name in illustrated_chars)
@@ -465,9 +544,9 @@ def test_transparent_portrait_upgrade_keeps_existing_games_frozen(tmp_path, monk
     from fireside.samples.service import installs as samples
     from tests.test_game_routes import open_game
 
-    sample = load_play_sample("spring-pavilion")
+    sample = _legacy_sample(load_play_sample("spring-pavilion"))
     opaque_assets = dict(sample.asset_files)
-    for path in PORTRAIT_PATHS:
+    for path in PORTRAIT_PATHS[:-2]:
         with Image.open(io.BytesIO(opaque_assets[path])) as source:
             opaque = Image.new("RGB", source.size, (250, 245, 235))
             opaque.paste(source, mask=source.getchannel("A"))
@@ -496,3 +575,40 @@ def test_transparent_portrait_upgrade_keeps_existing_games_frozen(tmp_path, monk
         frozen = host.get(f"{API}/games/{game['id']}").json()
         assert frozen["module_version_id"] == installed["module_version_id"]
         assert frozen["images"] == old_images
+
+
+@pytest.mark.parametrize("edit_opening", [False, True], ids=["factory", "adapted"])
+def test_v9_title_page_upgrade_preserves_drafts_and_played_editions(tmp_path, monkeypatch, edit_opening):
+    from fireside.samples.service import installs as samples
+    from tests.test_authoring import edit_body
+    from tests.test_game_routes import open_game
+
+    old_sample = _legacy_sample(load_play_sample("spring-pavilion"))
+    with monkeypatch.context() as old:
+        old.setattr(samples, "SAMPLE_VERSION", "9")
+        old.setattr(samples, "load_play_sample", lambda name: old_sample)
+        with client_for(tmp_path) as host:
+            installed = host.post(f"{API}/play/samples/spring-pavilion").json()
+            old_version, old_module = installed["module_version_id"], installed["module_id"]
+            opening = host.get(f"{API}/module-versions/{old_version}/lobby").json()
+            assert opening["cover"] is None and not opening["images"]
+            game = open_game(host, old_version, human_gm=True)
+            page_id = host.get(f"{API}/modules/{old_module}").json()["module"]["front_page_id"]
+            if edit_opening:
+                edit_body(host, page_id, "The innkeeper saved us a place.")
+
+    with client_for(tmp_path) as host:
+        current = next(s for s in host.get(f"{API}/play/library").json()["samples"] if s["name"] == "spring-pavilion")
+        assert (current["module_id"] != old_module) == edit_opening
+        assert current["module_version_id"] != old_version
+        new_lobby = host.get(f"{API}/module-versions/{current['module_version_id']}/lobby").json()
+        assert new_lobby["cover"] and len(new_lobby["images"]) == 2
+        assert host.get(f"{API}/module-versions/{old_version}/lobby").json() == opening
+        assert host.get(f"{API}/games/{game['id']}").json()["module_version_id"] == old_version
+        if edit_opening:
+            assert (
+                host.get(f"{API}/entities/{page_id}").json()["body_markdown"].strip()
+                == "The innkeeper saved us a place."
+            )
+        else:
+            assert host.get(f"{API}/entities/{page_id}").json()["body_markdown"] == new_lobby["seed"]

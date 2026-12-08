@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { API, collectRollStage, openPanel, sampleVersion, watchErrors } from "./helpers";
+import type { GameDetail } from "@fireside/api-client";
+import { API, collectRollStage, openPanel, readToLatest, sampleVersion, watchErrors } from "./helpers";
 
 interface GameDetailOut {
   id: string;
@@ -24,6 +25,110 @@ async function expectImageLoaded(locator: Locator) {
   await expect
     .poll(async () => locator.evaluate((el) => el instanceof HTMLImageElement && el.complete && el.naturalWidth > 0))
     .toBe(true);
+}
+
+for (const [device, viewport, touch] of [
+  ["desktop", { width: 1440, height: 900 }, false],
+  ["phone", { width: 390, height: 844 }, true],
+] as const) {
+  test.describe(`Spring Pavilion on ${device}`, () => {
+    test.use({ viewport, isMobile: touch, hasTouch: touch, reducedMotion: "reduce" });
+
+    test("The illustrated opening leads to seats and the three NPCs speak under their public names", async ({
+      baseURL, browser, page, request,
+    }, info) => {
+      const errors = watchErrors(page);
+      await page.goto("/");
+      const card = page.locator(".fs-module-card").filter({ hasText: "春风亭·雪夜刀" }).first();
+      await expect(card).toContainText("腊月二十，大雪封了白杨镇。");
+      const art = card.getByRole("img", { name: "春风亭·雪夜刀 封面" });
+      await expectImageLoaded(art);
+      const cover = await art.getAttribute("src");
+      expect(cover).toMatch(/\/stage-/);
+      await card.screenshot({ path: info.outputPath("card.png") });
+      await card.getByRole("button", { name: "安装并开一局" }).or(card.getByRole("link", { name: "开一局", exact: true })).click();
+      await page.waitForURL(/\/play\/new\//);
+      const article = page.getByRole("article", { name: "玩家扉页" });
+      const hero = article.getByRole("img", { name: "春风亭·雪夜刀 封面" });
+      await expectImageLoaded(hero);
+      await expect(hero).toHaveAttribute("src", cover!);
+      await expect(article.getByRole("heading", { name: "今晚谁来访" })).toBeVisible();
+      await expect(article).not.toContainText(/杀手|杜知礼|老鹞|寒江剑|生死帖/);
+      await page.screenshot({ path: info.outputPath("opening.png") });
+
+      const figures = article.locator("figure.fs-doc-image img");
+      await expect(figures).toHaveCount(2);
+
+      for (const figure of await figures.all()) {
+        await figure.scrollIntoViewIfNeeded();
+        await expectImageLoaded(figure);
+      }
+
+      await article.getByRole("link", { name: "选择角色" }).click();
+      await page.getByRole("button", { name: "查看 方小满" }).click();
+      await expectImageLoaded(page.locator(".fs-spotlight__portrait"));
+      await page.screenshot({ path: info.outputPath("seats.png") });
+      await page.getByRole("button", { name: "查看 马长顺" }).click();
+      await page.getByRole("radio", { name: "留给朋友" }).click();
+      await page.getByRole("button", { name: "查看 GM" }).click();
+      await page.getByRole("radio", { name: "由我担任" }).click();
+      await page.getByRole("button", { name: "开始这一局" }).click();
+      await page.waitForURL(/\/play\/gam_/);
+      const id = new URL(page.url()).pathname.split("/").at(-1)!;
+      const endpoint = `${API}/games/${id}`;
+      const guest = await browser.newContext({ baseURL, viewport, isMobile: touch, hasTouch: touch, reducedMotion: "reduce" });
+
+      try {
+        const game: GameDetail = await (await request.get(endpoint)).json();
+        const seat = game.seats.find((s) => s.name === "马长顺")!;
+        const invite: InviteOut = await (await request.post(`${endpoint}/seats/${seat.id}/invites`, { data: {} })).json();
+        const table = await guest.newPage();
+        const guestErrors = watchErrors(table);
+        await table.goto(new URL(invite.url).pathname);
+        await table.getByLabel("你的名字").fill("老马");
+        await table.getByRole("button", { name: "加入对局" }).click();
+        await table.waitForURL(`**/play/${id}`);
+        const book: ModuleBookOut = await (await request.get(`${endpoint}/book`)).json();
+        await readToLatest(table, id);
+        await table.getByRole("button", { name: "进入沉浸视图" }).click();
+        const stage = table.getByRole("region", { name: "此刻的场景" });
+        const story = table.getByRole("region", { name: "此刻的故事" });
+
+        for (const [label, speaker, doc, speech] of [
+          ["guard", "赵四", "赵四", "冯掌柜，今晚这店我们包了。"],
+          ["carter", "皮货伙计", "杀手手下", "掌柜的吩咐，叫我来一趟。"],
+          ["shen", "沈先生", "沈平", "你还活着。好。坐，别站在门口挡风。"],
+        ]) {
+          if (label !== "carter") {
+            const place = label === "shen" ? "沈宅" : "春风亭";
+            const image = label === "shen" ? "沈宅·正堂暖炕病室" : undefined;
+            expect((await request.post(`${endpoint}/scene`, { data: { title: place, place, image, members: [seat.id] } })).ok()).toBe(true);
+          }
+
+          const voiced = await request.post(`${endpoint}/npc-lines`, { data: { name: speaker, speech } });
+          expect(voiced.ok()).toBe(true);
+          const view: GameDetail = await voiced.json();
+          const entry = book.entries.find((e) => e.name === doc)!;
+          const portrait = view.images[entry.id];
+          const frame = portrait.stage_frame!;
+          const actor = stage.getByRole("img", { name: speaker, exact: true });
+          await expect(actor).toHaveAttribute("src", `${API}/media/img/${portrait.key}/stage-${frame.x}-${frame.y}-${frame.width}-${frame.height}.webp`);
+          await expectImageLoaded(actor);
+          await expect(story).toContainText(speech);
+          await expect(table.locator("body")).not.toContainText(/杀手手下|老鹞|寒江剑/);
+          await readToLatest(table, id);
+          expect(await table.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+          await table.screenshot({ path: info.outputPath(`${label}.png`) });
+        }
+
+        expect(guestErrors).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await guest.close();
+        await request.delete(endpoint);
+      }
+    });
+  });
 }
 
 test("Spring Pavilion renders bundled portraits, location scenes, GM book art, fallbacks, and viewer-scoped visibility", async ({
@@ -114,12 +219,15 @@ test("Spring Pavilion renders bundled portraits, location scenes, GM book art, f
       ).ok(),
     ).toBe(true);
 
-    // Unseated illustrated NPC (杜知礼), unseated un-illustrated NPC (赵四), and roll for 马长顺.
+    // Two illustrated NPCs and an unnamed passerby speak before 马长顺 rolls.
     expect(
       (await request.post(`${API}/games/${gameId}/npc-lines`, { data: { name: "杜知礼", speech: "借过，外头雪大。" } })).ok(),
     ).toBe(true);
     expect(
       (await request.post(`${API}/games/${gameId}/npc-lines`, { data: { name: "赵四", speech: "今晚这店我们包了。" } })).ok(),
+    ).toBe(true);
+    expect(
+      (await request.post(`${API}/games/${gameId}/npc-lines`, { data: { name: "过路人", speech: "店里还有座吗？" } })).ok(),
     ).toBe(true);
     expect(
       (await request.post(`${API}/games/${gameId}/gm-rolls`, { data: { actor: "马长顺", formula: "1d20", reason: "察觉", target: 12 } })).ok(),
@@ -139,13 +247,15 @@ test("Spring Pavilion renders bundled portraits, location scenes, GM book art, f
       new RegExp(`/api/v1/media/img/${maLobby.avatar.key}/${maLobby.avatar.face}\\.webp$`),
     );
 
-    // Unseated illustrated NPC (杜知礼) gets speaker face crop; un-illustrated NPC (赵四) falls back cleanly.
+    // Named characters use their portraits. An improvised speaker gets the initial fallback.
     const duLine = page.locator(".fs-line--speech").filter({ hasText: "借过，外头雪大。" });
     await expectImageLoaded(duLine.locator(".fs-speaker-cue__face > img"));
 
     const zhaoLine = page.locator(".fs-line--speech").filter({ hasText: "今晚这店我们包了。" });
-    await expect(zhaoLine.locator(".fs-speaker-cue__face .fs-avatar__char")).toHaveText("赵");
-    await expect(zhaoLine.locator(".fs-speaker-cue__face > img")).toHaveCount(0);
+    await expectImageLoaded(zhaoLine.locator(".fs-speaker-cue__face > img"));
+    const passerby = page.locator(".fs-line--speech").filter({ hasText: "店里还有座吗？" });
+    await expect(passerby.locator(".fs-speaker-cue__face .fs-avatar__char")).toHaveText("过");
+    await expect(passerby.locator(".fs-speaker-cue__face > img")).toHaveCount(0);
 
     // The GM opens with an unread roll: collapse its dice stage into the feed card first.
     await collectRollStage(page);

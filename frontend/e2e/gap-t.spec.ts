@@ -12,10 +12,10 @@ test.afterEach(async ({ page, request }) => {
 });
 
 test("Lobby adventure covers keep their themed gradient and bounded grain @smoke", async ({ page, request }) => {
-  await sampleVersion(request);
+  expect((await request.post(`${API}/play/samples/sunken-belfry`)).ok()).toBe(true);
   await page.goto("/");
 
-  const card = page.locator(".fs-module-card").filter({ hasText: "春风亭·雪夜刀" }).first();
+  const card = page.locator(".fs-module-card").filter({ hasText: "沉钟礼拜堂" }).first();
   const cover = card.locator(".fs-procedural-cover");
   await expect(cover).toBeVisible();
   await expect(page.locator(".fs-module-card .fs-procedural-seal, .fs-module-card .fs-procedural-cover__spine")).toHaveCount(0);

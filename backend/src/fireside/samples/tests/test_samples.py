@@ -39,7 +39,7 @@ def test_unknown_sample_is_refused():
     assert not has_play_sample("../play")
 
 
-def test_spring_pavilion_bundles_all_fifteen_artwork_assets_with_strict_manifest_parity():
+def test_spring_pavilion_binds_every_character_scene_and_title_page_image():
     from fireside_docs.body_images import ARCHIVE_PREFIX, extract_body_images
     from fireside.module.service.packages import parse_asset_manifest, validate_module_assets
     from fireside.world.markdown.module import module_sources, parse_module_sources
@@ -60,6 +60,8 @@ def test_spring_pavilion_bundles_all_fifteen_artwork_assets_with_strict_manifest
         "assets/C07-shen-ping.png",
         "assets/C08-ya-huoji.png",
         "assets/C09-du-zhili.png",
+        "assets/C10-zhao-si.png",
+        "assets/C11-fur-carter.png",
     }
     expected_default_locations = {
         "assets/L01-spring-pavilion-default.png",
@@ -72,7 +74,8 @@ def test_spring_pavilion_bundles_all_fifteen_artwork_assets_with_strict_manifest
         "assets/L06-old-wooden-pavilion-negotiation.png",
     }
 
-    assert set(manifest) == expected_portraits | expected_default_locations | expected_alt_locations
+    cover = "assets/P01-snowbound-baiyang.webp"
+    assert set(manifest) == expected_portraits | expected_default_locations | expected_alt_locations | {cover}
     assert set(sample.asset_files) == set(manifest)
     portraits = {path: item for path, item in manifest.items() if item.role == "portrait"}
     scenes = {path: item for path, item in manifest.items() if item.role == "scene"}
@@ -81,8 +84,25 @@ def test_spring_pavilion_bundles_all_fifteen_artwork_assets_with_strict_manifest
     assert all(item.focus is not None for item in portraits.values())
 
     characters = [entity for entity in folder.content.entities if entity.doc_type == "character"]
-    assert {entity.avatar_ref for entity in characters if entity.avatar_ref} == expected_portraits
-    assert sum(1 for entity in characters if entity.avatar_ref is None) == 2
+    assert len(characters) == len(expected_portraits)
+    assert {entity.avatar_ref for entity in characters} == expected_portraits
+    carter = next(doc for doc in characters if doc.avatar_ref == "assets/C11-fur-carter.png")
+    assert len(set(carter.aliases)) == 4  # Three individual names and one public occupation.
+
+    page = folder.content.entity(folder.content.front_page_id)
+    assert page.avatar_ref == sample.spec.cover_ref == cover
+    assert manifest[cover].role == "cover" and manifest[cover].stage_frame
+    illustrations = extract_body_images(page.body_markdown, prefix=ARCHIVE_PREFIX)
+    assert [f"{ARCHIVE_PREFIX}{img.asset_id}" for img in illustrations] == [
+        "assets/L03-shen-residence-default.png",
+        "assets/L01-spring-pavilion-default.png",
+    ]
+    assert page.body_markdown.startswith(sample.spec.description)
+    for character, role in folder.content.seated:
+        if role == "player":
+            assert character.name in page.body_markdown
+    leader = next(doc for doc in characters if doc.avatar_ref == "assets/C09-du-zhili.png")
+    assert all(private not in page.body_markdown for private in (leader.name, carter.name, *carter.aliases[:3]))
 
     location_docs = [entity for entity in folder.content.entities if entity.avatar_ref in expected_default_locations]
     assert len(location_docs) == 3
