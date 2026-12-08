@@ -289,8 +289,12 @@ class StateItem(FrozenModel):
 class SeatAgentSession(FrozenModel):
     seat_id: SeatId
     model_id: str
+    #: The event horizon the conversation has accounted for: the input it was shown and its own committed effects.
     last_synced_seq: int
     messages_json: str
+    #: Director briefs up to this sequence number have reached the conversation. Briefs travel outside the stage
+    #: events, so one written during a GM beat still reaches the next beat after the horizon has moved past it.
+    brief_seq: int = 0
 
 
 class GameReadingCursor(FrozenModel):

@@ -65,9 +65,19 @@ def is_director_note(event: GameEvent) -> bool:
     return event.kind == "note" and (mechanics.get("document") == "director_brief" or "director_request" in mechanics)
 
 
+def is_director_brief(event: GameEvent) -> bool:
+    """The GM-only note that carries a brief the Director has just written."""
+    return event.kind == "note" and event.detail.mechanics.get("document") == "director_brief"
+
+
+def on_stage(event: GameEvent) -> bool:
+    """Whether agents receive the event as main-stage input: whispers, table talk and Director notes are not."""
+    return event.kind not in ("ooc", "whisper") and not is_director_note(event)
+
+
 def stage_events(events: Sequence[GameEvent]) -> list[GameEvent]:
     """Main-stage events for agents: side-channel whispers and table talk are not part of the stage."""
-    return [e for e in events if e.kind not in ("ooc", "whisper") and not is_director_note(e)]
+    return [e for e in events if on_stage(e)]
 
 
 def scene_view(game: Game, seats: Sequence[Seat], content: ModuleContent) -> dict[str, object]:
@@ -141,10 +151,10 @@ class TurnService(BaseService):
         content: ModuleContent,
         fresh: Sequence[GameEvent],
         session: SeatAgentSession | None,
+        brief: GameEvent | None,
     ) -> str:
         names = {s.id: s.name for s in seats}
         opening = session is None and not any(e.kind == "narration" for e in fresh)
-        briefs = [e for e in fresh if is_director_note(e) and e.detail.mechanics.get("document") == "director_brief"]
         delta: dict[str, object] = {
             "beat": "Open the adventure." if opening else "Continue play.",
             "scene": scene_view(game, seats, content),
@@ -152,10 +162,17 @@ class TurnService(BaseService):
         if game.channel.paused_queue:
             delta["paused_queue"] = [names[a.seat_id] for a in game.channel.paused_queue if a.seat_id in names]
             delta["judge_reason"] = game.channel.judge_reason
-        if briefs and game.director_brief:
-            delta["director_brief_update"] = project_images_for_play(game.director_brief)
+        if brief is not None:
+            delta["director_brief_update"] = project_images_for_play(brief.text)
         delta["events"] = [event_message(e, names) for e in stage_events(fresh)]
         return json.dumps(delta, ensure_ascii=False)
+
+    async def _pending_brief(self, game_id: GameId, gm_id: SeatId, after_seq: int) -> GameEvent | None:
+        """The latest Director brief the GM's conversation has not received; it supersedes any earlier one."""
+        briefs = await self.table_service.game_events.visible(
+            game_id, gm_id, after_seq=after_seq, kinds=("note",), where=is_director_brief, limit=1
+        )
+        return briefs[-1] if briefs else None
 
     async def _seat_prompt(
         self, game: Game, seat: Seat, seats: Sequence[Seat], content: ModuleContent, fresh: Sequence[GameEvent]
@@ -196,6 +213,7 @@ class TurnService(BaseService):
         seats = await self.table_service.seats.for_game(game_id)
         session = await self.seat_agent_sessions.get(seat_id)
         cursor = session.last_synced_seq if session else 0
+        briefed = session.brief_seq if session else 0
         content = (await self.game_service.version(game)).content
         visibility = await self.table_service.scene_visibility(game)
         tools = TurnTools(
@@ -215,8 +233,9 @@ class TurnService(BaseService):
         )
         fresh = await self.table_service.game_events.visible(game_id, seat.id, after_seq=cursor)
         horizon = fresh[-1].seq if fresh else cursor
+        brief = await self._pending_brief(game_id, seat.id, briefed) if gm else None
         prompt = (
-            await self._gm_prompt(game, seats, content, fresh, session)
+            await self._gm_prompt(game, seats, content, fresh, session, brief)
             if gm
             else await self._seat_prompt(game, seat, seats, content, fresh)
         )
@@ -244,17 +263,21 @@ class TurnService(BaseService):
             raise RuntimeError("The agent harness did not return a durable message history.")
         async with tools.write():
             await self._publish(tools, result.output)
-            # Advance only past input actually seen or this turn's own committed tool effects.
-            # Concurrent submissions and a Director brief written meanwhile arrive on the next beat.
+            # Advance past the input this turn was shown, its own committed tool effects and whatever never reaches
+            # an agent as stage input. Stage input another writer committed meanwhile arrives on the next beat; so
+            # does a Director brief written meanwhile, through the brief watermark rather than this horizon.
+            own = f"turn:{seat.id}:{cursor}:"
             for event in await self.table_service.game_events.visible(game_id, seat.id, after_seq=horizon):
-                if event.author_seat_id != seat.id and not (event.client_key or "").startswith(
-                    f"turn:{seat.id}:{cursor}:"
-                ):
+                if on_stage(event) and event.author_seat_id != seat.id and not (event.client_key or "").startswith(own):
                     break
                 horizon = event.seq
             await self.seat_agent_sessions.put(
                 SeatAgentSession(
-                    seat_id=seat.id, model_id=model.id, last_synced_seq=horizon, messages_json=result.session_json
+                    seat_id=seat.id,
+                    model_id=model.id,
+                    last_synced_seq=horizon,
+                    messages_json=result.session_json,
+                    brief_seq=brief.seq if brief else briefed,
                 )
             )
 

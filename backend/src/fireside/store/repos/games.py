@@ -319,6 +319,7 @@ class SeatAgentSessionRepository(BaseEntityRepository[SeatAgentSessionEntity]):
             model_id=session.model_id,
             last_synced_seq=session.last_synced_seq,
             messages_json=session.messages_json,
+            brief_seq=session.brief_seq,
         )
         await self._execute(
             stmt.on_conflict_do_update(
@@ -327,6 +328,7 @@ class SeatAgentSessionRepository(BaseEntityRepository[SeatAgentSessionEntity]):
                     "model_id": stmt.excluded.model_id,
                     "last_synced_seq": stmt.excluded.last_synced_seq,
                     "messages_json": stmt.excluded.messages_json,
+                    "brief_seq": stmt.excluded.brief_seq,
                 },
             )
         )
