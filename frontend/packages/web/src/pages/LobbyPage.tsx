@@ -2,6 +2,7 @@ import type { GameDetail, ImageView, Lobby as LobbyData, LobbySeat, SeatOccupant
 import { chooseOccupant, defaultSeatChoices, seatInitial, seatPlans, type SeatChoice } from "@fireside/domain";
 import {
   Banner,
+  Button,
   CharacterSelect,
   CharacterSelectHeader,
   CharacterSelectStage,
@@ -19,6 +20,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { useLobby } from "../entities/play";
 import { ModuleTitlePage } from "../features/modules/ModuleTitlePage";
 import { SeatAvatar } from "../features/table/CastList";
+import { GmPersonaDialog } from "../features/table/GmPersonaDialog";
 import { useClient } from "../shared/api/client";
 import { qk } from "../shared/api/qk";
 import { useAction } from "../shared/api/useAction";
@@ -88,6 +90,8 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
   const [choices, setChoices] = useState<SeatChoice[]>(() => defaultSeatChoices(seats));
   const picking = useLocation().hash === "#seats";
   const [clientKey] = useState(() => crypto.randomUUID());
+  const [gmPersona, setGmPersona] = useState("");
+  const [editingPersona, setEditingPersona] = useState(false);
 
   const { gmEntry, playerEntries, pickEntries } = useMemo(() => {
     const players = seats.filter((seat) => seat.role === "player");
@@ -161,6 +165,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
     body: {
       title: moduleTitle.trim(),
       client_key: clientKey,
+      gm_persona: gmPersona,
       seats: seatPlans(choices).map((s) => ({
         ...s,
         model_id: null,
@@ -217,6 +222,7 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
 
   const launchMeta = [
     gmOccupant === "ai" ? "AI 主持" : "",
+    gmPersona ? "自定 GM 风格" : "",
     aiPlayerCount > 0 ? `${String(aiPlayerCount)} ${companionUnit}` : "",
     openPlayerCount > 0 ? `${String(openPlayerCount)} 位留给朋友` : "",
   ].filter(Boolean).join(" · ");
@@ -305,6 +311,13 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
             name={focused.name}
             subtitle={focused.aliases.length > 0 ? focused.aliases.join(" · ") : undefined}
             description={focused.summary || undefined}
+            noteIcon="quill"
+            note={focused.role === "gm" ? (
+              <>
+                {gmPersona ? "这一局用你写的 GM 风格" : "沿用默认的 GM 风格"}{" "}
+                <Button variant="ghost" size="sm" onClick={() => { setEditingPersona(true); }}>调整风格</Button>
+              </>
+            ) : undefined}
             control={
               <Segmented
                 key={focused.key}
@@ -342,6 +355,13 @@ function Lobby({ versionId, lobby }: { versionId: string; lobby: LobbyData }) {
         </CharacterSelectStage>
 
       </CharacterSelect>
+      {editingPersona ? (
+        <GmPersonaDialog
+          persona={gmPersona}
+          onSave={(next) => { setGmPersona(next); setEditingPersona(false); }}
+          onClose={() => { setEditingPersona(false); }}
+        />
+      ) : null}
     </ThemeScope>
   );
 }

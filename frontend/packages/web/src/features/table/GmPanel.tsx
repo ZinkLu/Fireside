@@ -31,6 +31,7 @@ import { useGameAction } from "./api";
 import { SeatCardView, StateList } from "./CardPanel";
 import { SeatAvatar } from "./CastList";
 import { GmTools } from "./GmTools";
+import { GM_PERSONA_MAX_LENGTH, GM_PERSONA_PLACEHOLDER } from "./GmPersonaDialog";
 import { KnowledgePanel, MarkdownText } from "./KnowledgePanel";
 import { seatColorOf } from "./seatColor";
 import { NotePanel } from "./SeatPanels";
@@ -335,12 +336,12 @@ function DirectorRequestDialog({ game, onClose }: { game: GameDetail; onClose: (
   );
 }
 
-/** The one GM voice the table and its backstage share; the owner or the GM may tune it. */
+/** The one GM voice the table and its backstage share; the owner, from any seat, or the GM may tune it. */
 export function GmPersonaSection({ game, editable }: { game: GameDetail; editable: boolean }) {
   const client = useClient();
   const qc = useQueryClient();
   const [draft, setDraft] = useState<string | null>(null);
-  const persona = game.gm?.gm_persona.trim() ?? "";
+  const persona = game.gm_persona?.trim() ?? "";
 
   const save = useAction(() => client.PUT<GameDetail>(`/games/${game.id}/gm-persona`, { body: { persona: (draft ?? "").trim() } }), {
     onSuccess: (detail) => { qc.setQueryData(qk.game(game.id), detail); setDraft(null); },
@@ -360,7 +361,7 @@ export function GmPersonaSection({ game, editable }: { game: GameDetail; editabl
         )
       ) : (
         <>
-          <TextArea aria-label="GM 风格" value={draft} onChange={setDraft} rows={5} maxLength={4000} placeholder="例如：冷静克制，多用环境细节，少替玩家下结论" />
+          <TextArea aria-label="GM 风格" value={draft} onChange={setDraft} rows={5} maxLength={GM_PERSONA_MAX_LENGTH} placeholder={GM_PERSONA_PLACEHOLDER} />
           <ActionRow align="end">
             <Button size="sm" onClick={() => { setDraft(null); }}>取消</Button>
             <Button size="sm" variant="primary" loading={save.isPending} onClick={() => { save.mutate(); }}>保存风格</Button>

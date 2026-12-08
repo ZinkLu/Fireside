@@ -308,7 +308,6 @@ class GmDesk(FrozenModel):
     notes: str = ""
     #: The backstage Director's brief, read-only at the table.
     director_brief: str = ""
-    gm_persona: str = ""
 
 
 class GameView(FrozenModel):
@@ -330,6 +329,9 @@ class GameView(FrozenModel):
     my_seat_id: SeatId | None
     me: SeatDetail | None
     gm: GmDesk | None
+    #: The persona shared by the front-stage GM and the backstage Director. Only the GM and the workspace owner,
+    #: who may tune it from any seat, see it; it is null for everyone else.
+    gm_persona: str | None
     last_seq: int
     last_read_seq: int
     unread_count: int

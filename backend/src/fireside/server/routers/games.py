@@ -158,7 +158,7 @@ async def _detail(c: ServerContainer, games: GameService, game_id: GameId, princ
     await close_current_session()
     before = _WorkerActivity.sample(c, game_id)
     seat = await seat_of(c, principal, game_id)
-    view = await games.view(game_id, seat, principal.id)
+    view = await games.view(game_id, seat, principal.id, owner=principal.is_owner)
     after = _WorkerActivity.sample(c, game_id)
     known = frozenset(s.id for s in view.seats)
     active = next((activity for activity in (after, before) if activity.visible_to(seat, known)), None)

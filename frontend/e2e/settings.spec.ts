@@ -21,3 +21,50 @@ test("Settings sections open and persist changes automatically", async ({ page }
   await expect(page.getByText("已保存").first()).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("Agent templates show, validate, save and clear the absolute compaction trigger per role", async ({ page, request }) => {
+  const errors = watchErrors(page);
+
+  const saved = async (role: string) => {
+    const templates: { role: string; harness: { compact_trigger_tokens?: number | null } }[] = await (await request.get("/api/v1/agent-templates")).json();
+
+    return templates.find((template) => template.role === role)?.harness.compact_trigger_tokens ?? null;
+  };
+
+  const openContext = async (role: string) => {
+    await page.getByRole("radiogroup", { name: "选择 Agent" }).getByRole("radio", { name: role, exact: true }).click();
+    await page.getByRole("button", { name: "上下文处理（内置引擎）" }).click();
+
+    return page.getByLabel("触发压缩的词元数");
+  };
+
+  await page.goto("/settings");
+  await page.getByRole("navigation", { name: "设置分区" }).getByRole("button", { name: /^Agent/ }).or(page.getByRole("navigation", { name: "设置分区" }).getByRole("link", { name: /^Agent/ })).click();
+  let trigger = await openContext("GM");
+  await expect(trigger).toHaveValue("");
+
+  await trigger.fill("999");
+  await expect(page.getByText("请填写 1000–10000000 词元，或留空。")).toBeVisible();
+  await trigger.fill("10000001");
+  await expect(page.getByText("请填写 1000–10000000 词元，或留空。")).toBeVisible();
+  await trigger.fill("64000");
+  await expect(page.getByText("请填写 1000–10000000 词元，或留空。")).toHaveCount(0);
+  await trigger.blur();
+  await expect.poll(() => saved("gm")).toBe(64000);
+
+  // Each role keeps its own trigger.
+  trigger = await openContext("玩家");
+  await expect(trigger).toHaveValue("");
+  expect(await saved("player")).toBeNull();
+
+  await page.reload();
+  trigger = await openContext("GM");
+  await expect(trigger).toHaveValue("64000");
+  await trigger.fill("");
+  await trigger.blur();
+  await expect.poll(() => saved("gm")).toBeNull();
+  await page.reload();
+  trigger = await openContext("GM");
+  await expect(trigger).toHaveValue("");
+  expect(errors).toEqual([]);
+});

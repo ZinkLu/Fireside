@@ -192,7 +192,7 @@ def test_the_gm_desk_steers_the_director_and_persona_but_never_writes_the_brief(
 
     assert _wait(brief, "the advisory opening brief") == "## Now\nOpening."
     persona = client.put(base + "/gm-persona", json={"persona": "Dry, brisk and fair."})
-    assert persona.is_success and persona.json()["gm"]["gm_persona"] == "Dry, brisk and fair."
+    assert persona.is_success and persona.json()["gm_persona"] == "Dry, brisk and fair."
     notes = client.put(base + "/gm-notes", json={"notes": "Mine.", "director_brief": "Hijacked."})
     assert notes.is_success
     assert (notes.json()["gm"]["notes"], notes.json()["gm"]["director_brief"]) == ("Mine.", "## Now\nOpening.")
@@ -201,10 +201,70 @@ def test_the_gm_desk_steers_the_director_and_persona_but_never_writes_the_brief(
     _wait(lambda: brief() == "## Now\nPlan the chase.", "the requested refresh")
     # The seated player neither sees the backstage material nor drives it.
     seen = client.get(base, headers=guest).json()
-    assert seen["gm"] is None and seen["working_phase"] is None
+    assert seen["gm"] is None and seen["gm_persona"] is None and seen["working_phase"] is None
     assert "Plan the chase." not in json.dumps(client.get(base + "/events?channel=private", headers=guest).json())
     assert client.post(base + "/director-requests", json={"instruction": "Spoil it."}, headers=guest).status_code == 403
     assert client.put(base + "/gm-persona", json={"persona": "Mine now."}, headers=guest).status_code == 403
+
+
+def _open_as_player(client: TestClient, *, guest: bool = False, **body: Any) -> dict[str, Any]:
+    """Open a game with the owner in the first player seat, an AI GM and optionally a seat left for a friend."""
+    version = client.post(f"{API}/play/samples/{SAMPLE}").json()["module_version_id"]
+    lobby = client.get(f"{API}/module-versions/{version}/lobby").json()["seats"]
+    players = [s["entity_id"] for s in lobby if s["role"] == "player"]
+    seats = [{"entity_id": players[0], "occupant": "me"}]
+    if guest:
+        seats.append({"entity_id": players[1], "occupant": "open"})
+    opened = client.post(f"{API}/module-versions/{version}/games", json={"seats": seats, **body})
+    assert opened.status_code == 201, opened.text
+    return opened.json()
+
+
+def _record_system_prompts(*purposes: Purpose) -> dict[str, list[str]]:
+    """Keep the offline replies for these purposes, recording the system prompt of every call."""
+    prompts: dict[str, list[str]] = {purpose: [] for purpose in purposes}
+    for purpose in purposes:
+        reply = TestProviderControl.responder(purpose)
+        assert reply is not None
+
+        def record(messages, seed, purpose=purpose, reply=reply) -> str:
+            prompts[purpose].append("\n".join(m.content for m in messages if m.role == "system"))
+            return reply(messages, seed)
+
+        TestProviderControl.register_responder(purpose, record)
+    return prompts
+
+
+def test_a_lobby_persona_is_stored_before_the_opening_director_and_gm_beat(client):
+    prompts = _record_system_prompts(Purpose.gm_prep, Purpose.gm_turn)
+    game = _open_as_player(client, gm_persona="  Dry, brisk and fair.  ")
+    # The owner plays a character, so the view carries the persona but no GM desk.
+    assert (game["gm_persona"], game["gm"]) == ("Dry, brisk and fair.", None)
+    _wait(lambda: prompts[Purpose.gm_prep] and prompts[Purpose.gm_turn], "the opening Director run and GM beat")
+    # The very first backstage and front-stage calls already speak with the chosen persona.
+    for purpose in (Purpose.gm_prep, Purpose.gm_turn):
+        assert "GM persona\nDry, brisk and fair.\n" in prompts[purpose][0]
+    assert settle(client, game["id"])["gm_persona"] == "Dry, brisk and fair."
+
+
+def test_a_seated_owner_tunes_the_gm_persona_without_seeing_the_gm_desk(client):
+    game = _open_as_player(client, guest=True)
+    gid = game["id"]
+    base = f"{API}/games/{gid}"
+    _, guest = _guest(client, game)
+    mine = settle(client, gid)
+    # The default voice reads as an empty persona.
+    assert (mine["gm"], mine["gm_persona"]) == (None, "")
+    saved = client.put(base + "/gm-persona", json={"persona": "Warm, wry and patient."})
+    assert saved.is_success, saved.text
+    assert (saved.json()["gm"], saved.json()["gm_persona"]) == (None, "Warm, wry and patient.")
+    # The invited player sees neither the persona nor the desk and cannot change the persona.
+    theirs = client.get(base, headers=guest).json()
+    assert (theirs["gm"], theirs["gm_persona"]) == (None, None)
+    assert client.put(base + "/gm-persona", json={"persona": "Mine now."}, headers=guest).status_code == 403
+    assert client.get(base).json()["gm_persona"] == "Warm, wry and patient."
+    cleared = client.put(base + "/gm-persona", json={"persona": "   "})
+    assert cleared.is_success and cleared.json()["gm_persona"] == ""
 
 
 def test_an_ai_gm_ending_reaches_the_players_story_feed_and_transcript(client):

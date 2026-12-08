@@ -2700,6 +2700,8 @@ export interface components {
             /** Error */
             error: string | null;
             gm: components["schemas"]["GmDesk"] | null;
+            /** Gm Persona */
+            gm_persona: string | null;
             /** Has Pending Work */
             has_pending_work: boolean;
             /** Id */
@@ -2950,11 +2952,6 @@ export interface components {
             documents: components["schemas"]["DocumentState"][];
             /** Game State */
             game_state: components["schemas"]["StateItem"][];
-            /**
-             * Gm Persona
-             * @default
-             */
-            gm_persona: string;
             /**
              * Notes
              * @default

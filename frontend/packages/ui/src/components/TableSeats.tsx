@@ -10,6 +10,8 @@ import { TextInput } from "./TextInput";
 
 export interface SeatsRosterLayoutProps {
   gmRow?: ReactNode;
+  /** Optional section right below the host seat, such as how the GM speaks. */
+  gmDetail?: ReactNode;
   playerCount: number;
   playerRows?: ReactNode;
   npcCount: number;
@@ -21,6 +23,7 @@ export interface SeatsRosterLayoutProps {
 /** Grouped seating dialog layout separating the host seat, player seats, and collapsible NPC seats. */
 export function SeatsRosterLayout({
   gmRow,
+  gmDetail,
   playerCount,
   playerRows,
   npcCount,
@@ -37,6 +40,8 @@ export function SeatsRosterLayout({
           </SeatList>
         </PanelSection>
       ) : null}
+
+      {gmDetail}
 
       {playerCount > 0 ? (
         <PanelSection title="玩家" meta={playerCount}>
