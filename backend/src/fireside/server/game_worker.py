@@ -3,10 +3,13 @@
 A kick follows the head of the floor queue until a human holds it or a step guard stops the round. Every table has
 the hard cap on AI turns; a table where nobody human plays a character also stops after one GM beat. The backstage
 Director and session compaction run in their own background lanes, and pausing the table cancels all of them at once.
+A lane holds a task only until it ends, and a Director run looks again for guidance that arrived while it worked.
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import time
 from collections.abc import Sequence
@@ -172,6 +175,8 @@ class GameWorker:
         self._handles: dict[GameId, TaskHandle] = {}
         self._directors: dict[GameId, TaskHandle] = {}
         self._compactions: dict[tuple[GameId, SeatId], TaskHandle] = {}
+        #: Tables whose running Director a maintenance check found busy: it looks for due guidance again before it ends.
+        self._recheck: set[GameId] = set()
 
     def busy(self, game_id: GameId) -> bool:
         return game_id in self._active
@@ -202,17 +207,53 @@ class GameWorker:
             self._requested.add(game_id)
             return
         self._active.add(game_id)
-        self._handles[game_id] = self._runner.submit(
-            "game", partial(self._run, game_id), ref_type="game", ref_id=game_id
+        handle = self._track(
+            self._handles,
+            game_id,
+            self._runner.submit("game", partial(self._run, game_id), ref_type="game", ref_id=game_id),
         )
+        if handle.task is not None:
+            handle.task.add_done_callback(partial(self._unstarted, game_id, handle))
+
+    @staticmethod
+    def _track[K](lane: dict[K, TaskHandle], key: K, handle: TaskHandle) -> TaskHandle:
+        """Hold a background task in its lane until it ends, however it ends; a newer task in the lane stays."""
+        lane[key] = handle
+
+        def release(_: asyncio.Task[None]) -> None:
+            if lane.get(key) is handle:
+                del lane[key]
+
+        if handle.task is not None:
+            handle.task.add_done_callback(release)
+        return handle
+
+    def _unstarted(self, game_id: GameId, handle: TaskHandle, _: asyncio.Task[None]) -> None:
+        """A kick cancelled while it waited for a runner slot never ran its own cleanup: the table is idle again."""
+        if handle.started_at is not None:
+            return
+        rerun = game_id in self._requested
+        self._active.discard(game_id)
+        self._requested.discard(game_id)
+        if rerun:
+            # A trigger that arrived after the cancellation still starts its round, unless the server is closing.
+            with contextlib.suppress(DomainError):
+                self.kick(game_id)
 
     def prepare(self, game_id: GameId) -> None:
-        """Let the backstage Director pick up new guidance without advancing the main stage."""
+        """Let the backstage Director pick up new guidance without advancing the main stage.
+
+        A Director that is already running looks for it before it ends.
+        """
+        if self.preparing(game_id):
+            self._recheck.add(game_id)
+            return
         self._runner.submit("director", partial(self._maintain, game_id), ref_type="game", ref_id=game_id)
 
     def cancel(self, game_id: GameId) -> None:
         """Pausing stops in-flight AI work immediately: the main stage, the Director and compaction."""
         self._requested.discard(game_id)
+        self._recheck.discard(game_id)
         compactions = [handle for (game, _), handle in self._compactions.items() if game == game_id]
         for handle in (self._handles.get(game_id), self._directors.get(game_id), *compactions):
             if handle is not None and handle.task is not None and not handle.task.done():
@@ -360,20 +401,38 @@ class GameWorker:
             director = await self._c.load(DirectorService)
             if seat_id is not None and not _running(self._compactions.get((game_id, seat_id))):
                 if await turns.compaction_due(game_id, seat_id):
-                    self._compactions[(game_id, seat_id)] = self._runner.submit(
-                        "compaction", partial(self._compact, game_id, seat_id), ref_type="game", ref_id=game_id
+                    self._track(
+                        self._compactions,
+                        (game_id, seat_id),
+                        self._runner.submit(
+                            "compaction", partial(self._compact, game_id, seat_id), ref_type="game", ref_id=game_id
+                        ),
                     )
-            if not self.preparing(game_id) and (trigger := await director.due(game_id)) is not None:
+            if self.preparing(game_id):
+                # The running Director looks again before it ends, so guidance that arrived meanwhile is not stranded.
+                self._recheck.add(game_id)
+            elif (trigger := await director.due(game_id)) is not None:
                 gm = gm_seat(await self._c.repos.seats.for_game(game_id))
                 # The opening of an AI GM is prepared on the main stage before its first beat.
                 if trigger.reason != "open" or not gm.is_ai:
-                    self._directors[game_id] = self._runner.submit(
-                        "director", partial(self._direct, game_id, gm.id, trigger), ref_type="game", ref_id=game_id
-                    )
+                    self._start_director(game_id, gm.id, trigger)
         except Exception:
             logger.warning("Could not schedule background play work for %s", game_id, exc_info=True)
         finally:
             await close_current_session()
+
+    def _start_director(self, game_id: GameId, gm_id: SeatId, trigger: DirectorTrigger) -> None:
+        if self.preparing(game_id):
+            # Another check started the Director while this one read; that run looks again before it ends.
+            self._recheck.add(game_id)
+            return
+        self._track(
+            self._directors,
+            game_id,
+            self._runner.submit(
+                "director", partial(self._direct, game_id, gm_id, trigger), ref_type="game", ref_id=game_id
+            ),
+        )
 
     async def _compact(self, game_id: GameId, seat_id: SeatId) -> None:
         try:
@@ -386,15 +445,43 @@ class GameWorker:
             await close_current_session()
 
     async def _direct(self, game_id: GameId, gm_id: SeatId, trigger: DirectorTrigger) -> None:
+        """Refresh the brief, then again while guidance that arrived during a run is due.
+
+        Follow-up runs stay in this task, so the table keeps showing its preparation and pausing still cancels them.
+        A failed run ends the chain; the next maintenance check retries it.
+        """
         try:
             if not self.busy(game_id):
                 await self._announce(game_id, gm_id, None)
             director = await self._c.load(DirectorService)
-            await director.run(game_id, trigger)
+            due: DirectorTrigger | None = trigger
+            while due is not None:
+                await director.run(game_id, due)
+                due = await self._follow_up(game_id, director)
         except Exception:
             logger.warning("The Director could not refresh the brief for %s", game_id, exc_info=True)
         finally:
             self._directors.pop(game_id, None)
+            self._recheck.discard(game_id)
             if not self.busy(game_id):
                 await self._announce(game_id, gm_id, None)
             await close_current_session()
+
+    async def _follow_up(self, game_id: GameId, director: DirectorService) -> DirectorTrigger | None:
+        """What became due while the Director ran, such as a request from the GM desk, unless the table stopped.
+
+        A maintenance check that finds the Director busy marks the table, so guidance that lands while this reads is
+        looked for once more instead of waiting for the next main-stage turn.
+        """
+        while True:
+            self._recheck.discard(game_id)
+            await close_current_session()
+            game = await self._c.repos.games.get(game_id)
+            if game is None or game.status != "active" or game.pace == "paused":
+                return None
+            trigger = await director.due(game_id)
+            # The opening is prepared once.
+            if trigger is not None and trigger.reason != "open":
+                return trigger
+            if game_id not in self._recheck:
+                return None

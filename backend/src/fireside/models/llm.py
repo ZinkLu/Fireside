@@ -272,6 +272,7 @@ class Purpose(StrEnum):
     gm_prep = "gm_prep"  # One backstage Director run: opening preparation and later brief refreshes.
     seat_turn = "seat_turn"  # One AI player or NPC turn.
     channel_judge = "channel_judge"  # Decide whether the GM must intervene in a speaking queue.
+    compact = "compact"  # Summarize a seat's agent session in the background; it uses the seat's turn model.
 
 
 class Tier(StrEnum):

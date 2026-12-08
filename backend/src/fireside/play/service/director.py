@@ -7,19 +7,23 @@ With a human GM the brief is advice and the table state stays untouched.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
 from fireside_docs.body_images import project_images_for_play
 from fireside_ioc import BaseService
 from fireside_kernel.repositories import TransactionScope
+from pydantic import JsonValue
 
 from fireside.agents.host import AgentHost
-from fireside.models.ids import GameId
+from fireside.models.ids import GameId, SeatId
 from fireside.models.llm import CallContext, Purpose
-from fireside.models.play import GameEvent
+from fireside.models.module import ModuleContent
+from fireside.models.play import GameEvent, Seat, StateItem
 from fireside.play.config import PlayConfig
-from fireside.play.service.agent_tools import TurnTools
+from fireside.play.live import state_overlay
+from fireside.play.service.agent_tools import TurnTools, document_index
 from fireside.play.service.games import gm_seat, is_story_event
 from fireside.play.service.turns import event_message, scene_view, stage_events
 
@@ -49,6 +53,38 @@ def _request(event: GameEvent) -> str | None:
     return value if isinstance(value, str) else None
 
 
+def _backstage(event: GameEvent) -> bool:
+    """What the Director reads of the GM's events: the story and every clue, including those given privately."""
+    return is_story_event(event) or event.kind == "reveal"
+
+
+def _event(event: GameEvent, names: dict[SeatId, str], gm: Seat) -> dict[str, object]:
+    message = event_message(event, names)
+    if event.kind == "reveal" and event.visibility.kind == "seats":
+        # A private clue names the characters who received it; the GM sees every clue.
+        readers = event.detail.shared or event.visibility.seat_ids
+        message["recipients"] = [names[i] for i in readers if i in names and i != gm.id]
+    return message
+
+
+def _live_state(content: ModuleContent, seats: Sequence[Seat], rows: Sequence[StateItem]) -> dict[str, object]:
+    """The runtime values play has set: shared game state, and the changed attributes of each document by path.
+
+    Frozen values are left out; the Director reads documents for those. A table opened before state was kept by
+    document may still hold the values of a seat without a character document under that seat, named after it.
+    """
+    overlay = state_overlay(rows)
+    shared = overlay.pop("", {})
+    names: dict[str, str] = {s.id: s.name for s in seats}
+    for path, doc in document_index(content).items():
+        names[doc.id] = path
+    documents: dict[str, dict[str, JsonValue]] = {}
+    for key, values in overlay.items():
+        if (name := names.get(key)) is not None:
+            documents[name] = values
+    return {"shared": shared, "documents": documents}
+
+
 class DirectorService(BaseService):
     agent_host: AgentHost
     transaction: TransactionScope
@@ -66,9 +102,10 @@ class DirectorService(BaseService):
         events = self.table_service.game_events
         since = await events.visible(game_id, None, after_seq=game.channel.director_seq)
         through = since[-1].seq if since else game.channel.director_seq
-        if not game.director_brief and game.channel.director_seq == 0:
-            return DirectorTrigger("open", through)
         requests = tuple(text for e in since if (text := _request(e)))
+        if not game.director_brief and game.channel.director_seq == 0:
+            # Guidance that arrived before the opening run is part of it rather than lost behind it.
+            return DirectorTrigger("open", through, requests)
         if requests:
             return DirectorTrigger("request", through, requests)
         narrations = await events.visible(game_id, None, kinds=("narration",), limit=None)
@@ -87,9 +124,11 @@ class DirectorService(BaseService):
         gm = gm_seat(seats)
         names = {s.id: s.name for s in seats}
         content = (await self.game_service.version(game)).content
+        # Whispers, table talk and Director notes stay out; private clues come in with their recipients.
         recent = [
-            e for e in stage_events(await self.table_service.game_events.visible(game_id, gm.id)) if is_story_event(e)
+            e for e in stage_events(await self.table_service.game_events.visible(game_id, gm.id)) if _backstage(e)
         ][-_RECENT_EVENTS:]
+        rows = await self.table_service.game_state.for_game(game_id)
         prompt = json.dumps(
             {
                 "trigger": trigger.reason,
@@ -97,7 +136,8 @@ class DirectorService(BaseService):
                 "gm_notes": project_images_for_play(gm.note),
                 "previous_brief": project_images_for_play(game.director_brief),
                 "scene": scene_view(game, seats, content),
-                "recent_events": [event_message(e, names) for e in recent],
+                "live_state": _live_state(content, seats, rows),
+                "recent_events": [_event(e, names, gm) for e in recent],
             },
             ensure_ascii=False,
         )
@@ -120,7 +160,7 @@ class DirectorService(BaseService):
             output_type=str,
             ctx=CallContext(game_id=game_id, seat_id=gm.id, model_override=gm.model_id),
             tools=tools.catalogue(),
-            max_tool_calls=self.config.max_tool_calls,
+            max_tool_calls=self.config.director_max_tool_calls,
         )
         async with self.transaction():
             await self.table_service.write_director_brief(game_id, result.output, through_seq=trigger.through_seq)

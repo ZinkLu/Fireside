@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,9 +18,12 @@ from fireside.models.ids import GameId, SeatId
 from fireside.models.llm import Purpose
 from fireside.models.play import Occupant, OccupantKind, Seat, SeatRole, StepKind
 from fireside.play import offline
+from fireside.play.service.director import DirectorService, DirectorTrigger
 from fireside.samples.play import load_play_sample
 from fireside.server.app import create_app
 from fireside.server.game_worker import GameWorker, MaxAiSteps, MaxGmBeats, StepGuards, step_guards
+from fireside.server.tasks import TaskRunner
+from fireside.store.orm.transaction import transaction_scope
 from fireside.world.markdown.module import parse_module_files
 
 from tests.conftest import open_realtime, settle
@@ -459,6 +463,80 @@ def test_pausing_cancels_the_background_director(client):
     TestProviderControl.latency(0)
     assert client.post(base + "/pace", json={"pace": "active"}).is_success
     assert _wait(lambda: client.get(base).json()["gm"]["director_brief"], "the brief") == "## Now\nOpening."
+
+
+def test_a_director_request_made_during_a_director_run_is_served_right_after_it(client, monkeypatch):
+    TestProviderControl.register_responder(Purpose.gm_prep, _echo_instruction)
+    worker = client.container.games
+    asked: list[str] = []
+    run = DirectorService.run
+
+    async def ask_meanwhile(self: DirectorService, game_id: GameId, trigger: DirectorTrigger) -> None:
+        if not asked:
+            # The GM desk asks for guidance while the opening run is in flight, the way its route does.
+            asked.append(trigger.reason)
+            async with transaction_scope():
+                await self.table_service.request_director(game_id, "Plan the chase.")
+            worker.prepare(game_id)
+            assert worker.working_phase(game_id) == "preparing"
+        await run(self, game_id, trigger)
+
+    monkeypatch.setattr(DirectorService, "run", ask_meanwhile)
+    gid = _open(client, gm=True)["id"]
+    base = f"{API}/games/{gid}"
+
+    def prepared() -> bool:
+        view = client.get(base).json()
+        return bool(view["gm"]["director_brief"]) and view["working_phase"] is None
+
+    _wait(prepared, "the Director to finish")
+    # A view reads the brief before it samples the worker, so the brief is read again once the table is idle.
+    # The request is served as soon as the opening run ends, with nothing happening on the main stage.
+    assert client.get(base).json()["gm"]["director_brief"] == "## Now\nPlan the chase."
+    assert asked == ["open"]
+    assert _purposes(gid) == [Purpose.gm_prep, Purpose.gm_prep]
+    assert not _events(client, gid, "narration") and not _events(client, gid, "speech")
+
+
+def test_finished_background_work_leaves_its_lane_and_compaction_is_billed_as_compact(client):
+    worker = client.container.games
+    # One long GM beat crosses a low compaction trigger, and a short verbatim tail leaves something to summarize.
+    harness = {"compact_trigger_tokens": 1000, "compact_keep_messages": 2}
+    assert client.put(f"{API}/agent-templates/gm", json={"harness": harness}).is_success
+    long_beat = "The bell tolls over the drowned nave. " * 150
+    TestProviderControl.register_responder(Purpose.gm_turn, _acting_gm(_one_seat_per_beat, [], narration=long_beat))
+    gid = _open(client)["id"]
+    settle(client, gid)
+    _wait(lambda: Purpose.compact in _purposes(gid), "the GM session to compact")
+    _wait(
+        lambda: not (worker._handles or worker._directors or worker._compactions),
+        "every finished task to leave its lane",
+    )
+    traces = client.get(f"{API}/games/{gid}/agent-traces").json()
+    compactions = [t for t in traces if t["purpose"] == "compact"]
+    assert [(t["role"], t["outcome"]) for t in compactions] == [("gm", "ok")]
+    usage = client.get(f"{API}/usage", params={"game": gid}).json()
+    calls = {p["purpose"]: p["calls"] for p in usage["by_purpose"]}
+    # The compaction has its own line; the GM's line counts its beats alone.
+    assert calls["compact"] == 1 and calls["gm_turn"] == len(_events(client, gid, "narration")) == 1
+
+
+async def test_a_kick_cancelled_while_it_waits_for_a_runner_slot_leaves_the_table_idle():
+    runner = TaskRunner(max_concurrency=1)
+    slot = asyncio.Event()
+    runner.submit("other", slot.wait)
+    # Queuing, pausing and releasing a kick touch neither the application nor the broadcaster.
+    worker = GameWorker(cast(Any, None), runner=runner, broadcaster=cast(Any, None), drafts=cast(Any, None))
+    game = GameId("gam_queued")
+    worker.kick(game)
+    await asyncio.sleep(0)
+    assert worker.busy(game) and worker.working_phase(game) == "thinking"
+    worker.cancel(game)
+    await runner.wait_idle(timeout=0.1)
+    assert not worker.busy(game) and worker.working_phase(game) is None
+    assert not (worker._handles or worker._requested)
+    slot.set()
+    await runner.wait_idle()
 
 
 def test_drafts_and_working_frames_stream_clean_beats_and_phases(tmp_path, monkeypatch):

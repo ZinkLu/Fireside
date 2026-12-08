@@ -14,13 +14,17 @@ from pydantic_ai.messages import UserPromptPart
 
 from fireside.agents.config import AgentsConfig
 from fireside.agents.defaults import default_template
+from fireside.agents.host import AgentHost
 from fireside.agents.instance import AgentInstance
-from fireside.agents.tools import TurnDeps
+from fireside.agents.tools import ENOUGH, TurnDeps
+from fireside.llm.config import LlmConfig, ModelDefaults, ModelOverride
+from fireside.llm.gateway import build_gateway
 from fireside.llm.purposes import slot_for
+from fireside.llm.secrets import InMemorySecretsStore
 from fireside.llm.testing import TestProviderControl
-from fireside.models.agents import HarnessSettings
+from fireside.models.agents import AgentTrace, HarnessSettings
 from fireside.models.ids import EntityId, RuleSnapshotId
-from fireside.models.llm import CHEAP_PURPOSES, CallContext, ModelSlot, Purpose
+from fireside.models.llm import CHEAP_PURPOSES, CallContext, ModelSlot, Purpose, UsageQuery
 from fireside.models.play import EventVisibility, GmAction, RollAction, SpeakAction, StateItem, Step
 from fireside.models.rule import DocumentTypeSchema, PropertySchema, RuleSnapshot
 from fireside.models.world import CharacterMeta, TreeNode
@@ -31,6 +35,7 @@ from fireside.play.prompts import DIRECTOR_BASE, GM_BASE
 from fireside.play.service.agent_tools import TurnTools, document_index
 from fireside.play.service.director import DirectorService, DirectorTrigger
 from fireside.store.orm.session import close_current_session, get_current_session
+from fireside.store.orm.transaction import transaction_scope
 from fireside.world.service.entities import EntityService
 from fireside.world.service.worlds import WorldService
 from sqlalchemy import text
@@ -653,6 +658,96 @@ async def test_a_beat_stopped_midway_leaves_the_brief_to_its_retry(bench):
     assert beats[1]["events"] == [] and [(e["seq"], e["kind"]) for e in beats[2]["events"]] == [(events[0].seq, "roll")]
     session = await bench.env.repos.seat_agent_sessions.get(gm.id)
     assert (session.last_synced_seq, session.brief_seq) == (events[-1].seq, brief.seq)
+
+
+def _prepared(prompts: list[dict], brief: str = "## Now\nThe chase."):
+    """A Director that records each prompt it reads and returns the brief."""
+
+    def prepare(messages, seed) -> str:
+        prompts.append(json.loads(messages[-1].content))
+        return brief
+
+    return prepare
+
+
+async def test_the_director_reads_private_clues_with_their_recipients_and_the_live_state(bench):
+    game = await bench.open(bench.me())
+    seats = await bench.seats(game.id)
+    mara = seats["Mara"]
+    director = await bench.env.load(DirectorService)
+    await director.run(game.id, await director.due(game.id))
+    async with bench.env.write():
+        await bench.table.narrate(game.id, "The fog lifts over the wharf.")
+        await bench.table.reveal(game.id, seats=[mara.id], title="The ledger", text="The harbor master lied.")
+        await bench.table.reveal(game.id, title="The bell", text="The bell is cracked.")
+        await bench.table.whisper(game.id, mara.id, "Can I slip away unseen?", sender=mara.id)
+        await bench.table.table_talk(game.id, "Back in five minutes.", sender=mara.id)
+        await bench.table.set_state(game.id, None, "alarm", 3)
+        await bench.table.set_state(game.id, "Mara", "hp", 7)
+        await bench.table.set_state(game.id, "Tavern", "open", True)
+        await bench.table.request_director(game.id, "Plan the chase.")
+    prompts: list[dict] = []
+    TestProviderControl.register_responder(Purpose.gm_prep, _prepared(prompts))
+    await director.run(game.id, await director.due(game.id))
+    (prompt,) = prompts
+    events = prompt["recent_events"]
+    clue = next(e for e in events if e["kind"] == "reveal" and e["visibility"] == "seats")
+    # A clue given privately reaches the Director with the characters who received it.
+    assert (clue["clue"], clue["text"], clue["recipients"]) == ("The ledger", "The harbor master lied.", ["Mara"])
+    assert [e["clue"] for e in events if e["kind"] == "reveal" and e["visibility"] == "scene"] == ["The bell"]
+    # Whispers, table talk and the notes to and from the Director stay out.
+    assert not {e["kind"] for e in events} & {"whisper", "ooc", "note"}
+    assert "slip away" not in json.dumps(prompt) and "five minutes" not in json.dumps(prompt)
+    assert prompt["instruction"] == "Plan the chase."
+    live = {"shared": {"alarm": 3}, "documents": {"Mara": {"hp": 7}, "Tavern": {"open": True}}}
+    assert prompt["live_state"] == live
+    # The live state stays current after its changes have scrolled out of the recent events.
+    async with bench.env.write():
+        for beat in range(45):
+            await bench.table.narrate(game.id, f"Beat {beat}.")
+    trigger = await director.due(game.id)
+    assert trigger is not None and trigger.reason == "periodic"
+    await director.run(game.id, trigger)
+    late = prompts[-1]
+    assert {e["kind"] for e in late["recent_events"]} == {"narration"}
+    assert late["live_state"] == live
+
+
+async def test_guidance_given_before_the_opening_run_is_part_of_it(bench):
+    game = await bench.open(bench.human_gm())
+    async with bench.env.write():
+        await bench.table.request_director(game.id, "Open at the mill.")
+    director = await bench.env.load(DirectorService)
+    trigger = await director.due(game.id)
+    assert trigger is not None and (trigger.reason, trigger.instructions) == ("open", ("Open at the mill.",))
+    prompts: list[dict] = []
+    TestProviderControl.register_responder(Purpose.gm_prep, _prepared(prompts))
+    await director.run(game.id, trigger)
+    assert (prompts[0]["trigger"], prompts[0]["instruction"]) == ("open", "Open at the mill.")
+    async with bench.env.read():
+        assert await director.due(game.id) is None
+
+
+async def test_the_director_runs_on_its_own_tool_budget(bench, monkeypatch):
+    assert PlayConfig().director_max_tool_calls == 12 < PlayConfig().max_tool_calls
+    game = await bench.open()
+    director = await bench.env.load(DirectorService)
+    monkeypatch.setattr(director, "config", PlayConfig(director_max_tool_calls=2))
+    replies: list[str] = []
+
+    def read_until_refused(messages, seed) -> str:
+        replies.append(messages[-1].content)
+        if ENOUGH in messages[-1].content:
+            return "## Now\nRead enough."
+        return json.dumps({"tool_name": "read_doc", "arguments": {"ref": "Mara"}})
+
+    TestProviderControl.register_responder(Purpose.gm_prep, read_until_refused)
+    await director.run(game.id, await director.due(game.id))
+    # Two reads run; the third call is refused and the Director writes the brief from what it read.
+    assert sum("Mara" in reply and ENOUGH not in reply for reply in replies[1:]) == 2
+    assert ENOUGH in replies[-1]
+    async with bench.env.read():
+        assert (await bench.games.game(game.id)).director_brief == "## Now\nRead enough."
 
 
 # ---------------------------------------------------------------- the converged tools
@@ -1770,3 +1865,53 @@ async def test_a_summary_of_a_rewritten_history_is_discarded(bench, monkeypatch)
     async with bench.env.read() as repos:
         current = await repos.seat_agent_sessions.get(gm.id)
     assert (current.model_id, current.messages_json) == ("other:model", "[]")
+
+
+class _Traces:
+    def __init__(self) -> None:
+        self.recorded: list[AgentTrace] = []
+
+    async def record(self, trace: AgentTrace) -> None:
+        self.recorded.append(trace)
+
+
+async def test_background_compaction_is_metered_and_traced_as_compact_on_the_seats_turn_model(bench, monkeypatch):
+    # Compaction shares the default slot of the turns whose history it summarizes, never the cheap one.
+    assert slot_for(Purpose.compact) == slot_for(Purpose.gm_turn) == slot_for(Purpose.seat_turn) == ModelSlot.default
+    game = await bench.open(bench.me())
+    gm = (await bench.seats(game.id))["GM"]
+    await bench.turns.run(game.id, gm.id)
+    models = {"test:cheap": ModelOverride(provider="test", tier="cheap"), "test:seat": ModelOverride(provider="test")}
+    gateway = build_gateway(
+        LlmConfig(models=models),
+        repos=bench.env.repos,
+        transaction=transaction_scope,
+        clock=bench.env.clock,
+        secrets=InMemorySecretsStore(),
+    )
+    gateway.router.set_defaults(ModelDefaults(default="test:default", cheap="test:cheap"))
+    traces = _Traces()
+    monkeypatch.setattr(bench.turns, "agent_host", AgentHost(gateway, traces=traces))
+
+    async def ledger() -> dict:
+        async with bench.env.read() as repos:
+            return {u.id: u for u in await repos.usage.list(UsageQuery(game_id=game.id, seat_id=gm.id), limit=100)}
+
+    async def compact(override: str | None) -> tuple[list, AgentTrace]:
+        async with bench.env.write():
+            await bench.table.set_model(game.id, gm.id, override)
+        await _inflate(bench, gm.id)
+        calls, before = len(TestProviderControl.history()), await ledger()
+        assert await bench.turns.compact(game.id, gm.id)
+        assert [c["purpose"] for c in TestProviderControl.history()[calls:]] == [Purpose.compact]
+        recorded = [(u.purpose, u.model) for i, u in (await ledger()).items() if i not in before]
+        return recorded, traces.recorded[-1]
+
+    billed, trace = await compact(None)
+    assert billed == [(Purpose.compact, "test:default")]
+    assert (trace.purpose, trace.role, trace.requested_model, trace.model) == ("compact", "gm", None, "test:default")
+    assert trace.output == {"compaction": True} and trace.tokens_in > 0
+    # A seat's own model is kept for its compaction.
+    billed, trace = await compact("test:seat")
+    assert billed == [(Purpose.compact, "test:seat")]
+    assert (trace.purpose, trace.requested_model, trace.model) == ("compact", "test:seat", "test:seat")
