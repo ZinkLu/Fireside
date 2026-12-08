@@ -39,6 +39,7 @@ import PaletteRegular from "@mingcute/icons/core-regular/palette";
 import PaperRegular from "@mingcute/icons/core-regular/paper";
 import PauseRegular from "@mingcute/icons/core-regular/pause";
 import PencilRegular from "@mingcute/icons/core-regular/pencil";
+import PencilRulerRegular from "@mingcute/icons/core-regular/pencil-ruler";
 import PlayRegular from "@mingcute/icons/core-regular/play";
 import QuillPenRegular from "@mingcute/icons/core-regular/quill-pen";
 import Refresh3Regular from "@mingcute/icons/core-regular/refresh-3";
@@ -105,6 +106,7 @@ import PaletteFilled from "@mingcute/icons/core-filled/palette";
 import PaperFilled from "@mingcute/icons/core-filled/paper";
 import PauseFilled from "@mingcute/icons/core-filled/pause";
 import PencilFilled from "@mingcute/icons/core-filled/pencil";
+import PencilRulerFilled from "@mingcute/icons/core-filled/pencil-ruler";
 import PlayFilled from "@mingcute/icons/core-filled/play";
 import QuillPenFilled from "@mingcute/icons/core-filled/quill-pen";
 import Refresh3Filled from "@mingcute/icons/core-filled/refresh-3";
@@ -139,6 +141,7 @@ const glyphs = {
   dices: [DicesRegular, DicesFilled],
   world: [Earth3Regular, Earth3Filled],
   book: [BookOpenTextRegular, BookOpenTextFilled],
+  workshop: [PencilRulerRegular, PencilRulerFilled],
   scroll: [PaperRegular, PaperFilled],
   rulebook: [BookMarkedRegular, BookMarkedFilled],
   module: [GridRegular, GridFilled],
