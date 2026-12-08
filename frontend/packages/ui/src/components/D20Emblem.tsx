@@ -11,7 +11,7 @@ export interface D20EmblemProps {
   ref?: Ref<HTMLSpanElement>;
   /** Render inside a recessed obsidian circular socket with a subtle resonance halo. */
   framed?: boolean;
-  /** Play the continuous 3D breathing micro-tremor without requiring hover. */
+  /** Play the continuous shared 3D heartbeat without requiring hover. */
   breathing?: boolean;
   /** Enable direct hover triggering when rendered standalone (outside a `.fs-d20-trigger` parent). */
   hoverable?: boolean;
@@ -25,7 +25,7 @@ export interface D20EmblemProps {
   style?: CSSProperties;
 }
 
-/** Three-layer pure-CSS preserve-3d D20 icosahedron with depth parallax and breathing micro-tremor. */
+/** Three-layer pure-CSS preserve-3d D20 icosahedron with depth parallax and a shared heartbeat. */
 export function D20Emblem({
   ref,
   framed = false,
@@ -99,7 +99,7 @@ export interface D20ActionButtonProps {
   variant?: "primary" | "secondary";
   /** Compact height for inline cards (md) vs full ceremonial launch bar (lg). */
   size?: "md" | "lg";
-  /** Continuously breathe the framed D20 emblem without requiring hover. */
+  /** Continuously pulse the framed D20 emblem without requiring hover. */
   breathing?: boolean;
   /** Play the 3D busy spin and disable pointer activation while in flight. */
   loading?: boolean;

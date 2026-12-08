@@ -4,6 +4,8 @@
 // Registry tests verify both route ownership and heading sources.
 import type { IconName } from "./ui/Icon";
 
+export type AppModuleIconName = IconName | "d20";
+
 export interface ModuleSpec {
   label: string;
   /** A short description for the settings navigation or tooltip. */
@@ -15,14 +17,14 @@ export interface ModuleSpec {
 // Main navigation
 export interface AppModule extends ModuleSpec {
   to: string;
-  icon: IconName;
+  icon: AppModuleIconName;
   navigation?: boolean;
   /** Routes owned by this module, used for breadcrumbs and navigation highlighting. */
   routes: readonly string[];
 }
 
 export const APP_MODULES = {
-  home: { label: "大厅", description: "继续进行中的对局，挑选冒险开新局", to: "/", icon: "dices", routes: ["/", "/play/new/:versionId"], page: "pages/HomePage.tsx" },
+  home: { label: "大厅", description: "继续进行中的对局，挑选冒险开新局", to: "/", icon: "d20", routes: ["/", "/play/new/:versionId"], page: "pages/HomePage.tsx" },
   worlds: { label: "世界", description: "人物、地点、物件与事件，写成一份可翻阅的资料", to: "/worlds", icon: "world", routes: ["/worlds", "/worlds/:worldId"], page: "pages/WorldsPage.tsx" },
   modules: { label: "模组", description: "整理文档、安排入座人物，保存版本后开局", to: "/modules", icon: "module", routes: ["/modules", "/modules/:moduleId"], page: "pages/ModulesPage.tsx" },
   rules: { label: "规则", description: "新建或导入规则资料：规则正文、文档类型与检定沙盒", to: "/rules", icon: "dice", routes: ["/rules", "/rules/:system"], page: "pages/RulesPage.tsx" },

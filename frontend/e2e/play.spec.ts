@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { JsonObject } from "@fireside/domain";
 import { API, awaitFloor, closePanel, collectRollStage, DESKTOP, openGame, openPanel, readToLatest, sampleVersion, watchErrors } from "./helpers";
 
@@ -19,28 +19,17 @@ const story = (page: Page) => page.getByRole("region", { name: "这一局的记�
 const seatRow = (page: Page, name: string) => page.locator(".table-seat").filter({ hasText: name });
 const presentSection = (page: Page) => page.locator(".fs-panel-section").filter({ has: page.getByRole("heading", { name: "在场", exact: true }) });
 
-test("The lobby Start Game hearth icon pulses softly, stays bounded and respects reduced motion @consumer", async ({ page, request }, testInfo) => {
-  const versionId = await sampleVersion(request);
-  await page.goto(`/play/new/${versionId}`);
+async function sampleDieMotion(button: Locator) {
+  const cube = button.locator(".fs-d20-emblem__cube");
+  await expect(cube).toHaveCSS("animation-name", "fs-d20-heartbeat-3d");
+  await expect(cube).toHaveCSS("animation-duration", "1.08s");
 
-  const button = page.getByRole("button", { name: "开始这一局", exact: true });
-  const icon = button.locator(".fs-start-game-icon");
-  const artwork = icon.locator(".fs-start-game-icon__artwork");
-  const ring = icon.locator(".fs-start-game-icon__ring");
-  await expect(button).toBeVisible();
-  await expect(icon).toBeVisible();
-  await expect(button.locator(".fs-d20-emblem")).toHaveCount(0);
-  await expect(artwork).toHaveCSS("animation-name", "fs-start-game-heartbeat");
-  await expect(artwork).toHaveCSS("animation-duration", "1.08s");
-  await expect(ring).toHaveCSS("animation-name", "fs-start-game-halo");
-
-  // Sample the rendered animation directly: the pulse peaks at 173ms and returns by 410ms.
-  const frames = await artwork.evaluate((element) => {
+  return cube.evaluate((element) => {
     const animation = element.getAnimations()[0];
     const buttonElement = element.closest("button");
     const socket = element.parentElement;
 
-    if (!animation || !buttonElement || !socket) throw new Error("The start icon animation or geometry is missing.");
+    if (!animation || !buttonElement || !socket) throw new Error("The die heartbeat or button geometry is missing.");
 
     animation.pause();
 
@@ -50,47 +39,186 @@ test("The lobby Start Game hearth icon pulses softly, stays bounded and respects
       return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
     };
 
-    return [0, 172.8, 410.4, 734.4, 1080].map((time) => {
-      animation.currentTime = time;
+    const keyframes = animation.effect instanceof KeyframeEffect
+      ? animation.effect.getKeyframes().map(frame => ({ offset: frame.offset, easing: frame.easing, transform: frame.transform }))
+      : [];
 
-      return {
-        time,
-        button: box(buttonElement),
-        socket: box(socket),
-        artwork: box(element),
-        transform: getComputedStyle(element).transform,
-      };
-    });
+    return {
+      artwork: element.innerHTML,
+      duration: animation.effect?.getComputedTiming().duration,
+      keyframes,
+      frames: [0, 86.4, 172.8, 410.4, 561.6, 928.8, 1080].map((time) => {
+        animation.currentTime = time;
+
+        return {
+          time,
+          button: box(buttonElement),
+          socket: box(socket),
+          artwork: box(element),
+          transform: getComputedStyle(element).transform,
+          matrix: Array.from(
+            new DOMMatrixReadOnly(getComputedStyle(element).transform).toFloat64Array(),
+            value => Math.abs(value) < 0.000001 ? 0 : Number(value.toFixed(6)),
+          ),
+        };
+      }),
+    };
+  });
+}
+
+test("Lobby, launch and GM-requested roll dice keep their static and heartbeat roles @consumer", async ({ page: host, browser, request }, testInfo) => {
+  const versionId = await sampleVersion(request);
+
+  const friendContext = await browser.newContext({
+    viewport: host.viewportSize() ?? DESKTOP.viewport,
+    isMobile: testInfo.project.name === "mobile",
+    hasTouch: testInfo.project.name === "mobile",
   });
 
-  expect(frames[1]?.transform).not.toBe(frames[0]?.transform);
-  expect(frames[2]?.transform).not.toBe(frames[1]?.transform);
-  expect(frames[3]?.transform).not.toBe(frames[2]?.transform);
+  const friend = await friendContext.newPage();
 
-  for (const frame of frames) {
-    expect(frame.button).toEqual(frames[0]?.button);
-    expect(frame.artwork.x).toBeGreaterThanOrEqual(frame.socket.x);
-    expect(frame.artwork.y).toBeGreaterThanOrEqual(frame.socket.y);
-    expect(frame.artwork.x + frame.artwork.width).toBeLessThanOrEqual(frame.socket.x + frame.socket.width);
-    expect(frame.artwork.y + frame.artwork.height).toBeLessThanOrEqual(frame.socket.y + frame.socket.height);
+  try {
+    await host.goto("/");
+    const homeLink = host.getByRole("link", { name: "大厅", exact: true });
+    const homeDie = homeLink.locator(".fs-d20-emblem");
+    const homeCube = homeDie.locator(".fs-d20-emblem__cube");
+    await expect(homeLink).toHaveAttribute("aria-current", "page");
+    await expect(homeDie).toBeVisible();
+    await expect(homeLink.locator(".fs-icon--glyph, canvas")).toHaveCount(0);
+    await expect(homeCube).toHaveCSS("animation-name", "none");
+    await expect(homeCube).toHaveCSS("transform", "none");
+    expect(await homeDie.evaluate(element => element.getAnimations({ subtree: true }).length)).toBe(0);
+    const homeArtwork = await homeCube.evaluate(element => element.innerHTML);
+
+    await homeLink.hover();
+    await host.waitForTimeout(200);
+    await expect(homeCube).toHaveCSS("animation-name", "none");
+    await expect(homeCube).toHaveCSS("transform", "none");
+    await host.screenshot({ path: testInfo.outputPath(`${testInfo.project.name}-lobby-selected-hover.png`), fullPage: true });
+
+    await host.goto("/settings");
+    await expect(homeLink).not.toHaveAttribute("aria-current", "page");
+    await homeLink.hover();
+    await expect(homeCube).toHaveCSS("animation-name", "none");
+    await expect(homeCube).toHaveCSS("transform", "none");
+
+    await host.goto(`/play/new/${versionId}`);
+    await host.getByRole("button", { name: "查看 GM", exact: true }).click();
+    await host.getByRole("radiogroup", { name: "GM由谁来" }).getByRole("radio", { name: "由我担任", exact: true }).click();
+    await host.getByRole("button", { name: "查看 方小满", exact: true }).click();
+    await host.getByRole("radiogroup", { name: "方小满由谁来" }).getByRole("radio", { name: "留给朋友", exact: true }).click();
+
+    const launchButton = host.getByRole("button", { name: "开始这一局", exact: true });
+    const launchEmblem = launchButton.locator(".fs-d20-emblem.is-framed");
+    const launchCube = launchEmblem.locator(".fs-d20-emblem__cube");
+    const launchRing = launchEmblem.locator(".fs-d20-emblem__ring");
+    await expect(launchButton).toBeVisible();
+    await expect(launchEmblem).toHaveClass(/is-breathing/);
+    await expect(launchButton.locator(".fs-start-game-icon")).toHaveCount(0);
+    await expect(launchRing).toHaveCSS("animation-name", "fs-d20-resonate");
+    await expect(launchRing).toHaveCSS("animation-duration", "1.08s");
+    const launchMotion = await sampleDieMotion(launchButton);
+    expect(launchMotion.artwork).toBe(homeArtwork);
+    expect(launchMotion.duration).toBe(1080);
+    expect(launchMotion.frames[2]?.transform).not.toBe(launchMotion.frames[0]?.transform);
+    expect(launchMotion.frames[3]?.matrix).toEqual(launchMotion.frames[0]?.matrix);
+    expect(launchMotion.frames[4]?.transform).not.toBe(launchMotion.frames[3]?.transform);
+    expect(launchMotion.frames[5]?.matrix).toEqual(launchMotion.frames[0]?.matrix);
+
+    for (const frame of launchMotion.frames) {
+      expect(frame.button).toEqual(launchMotion.frames[0]?.button);
+      expect(frame.artwork.x).toBeGreaterThanOrEqual(frame.socket.x);
+      expect(frame.artwork.y).toBeGreaterThanOrEqual(frame.socket.y);
+      expect(frame.artwork.x + frame.artwork.width).toBeLessThanOrEqual(frame.socket.x + frame.socket.width);
+      expect(frame.artwork.y + frame.artwork.height).toBeLessThanOrEqual(frame.socket.y + frame.socket.height);
+    }
+
+    expect(await host.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expect(host.locator(".fs-spotlight__visual")).toHaveCSS("opacity", "1");
+    await expect(host.locator(".fs-spotlight__visual")).toHaveCSS("filter", "blur(0px)");
+    await host.screenshot({ path: testInfo.outputPath(`${testInfo.project.name}-launch-heartbeat.png`), fullPage: true });
+
+    await host.emulateMedia({ reducedMotion: "reduce" });
+    await expect(launchCube).toHaveCSS("animation-name", "none");
+    await expect(launchRing).toHaveCSS("animation-name", "none");
+    await expect(launchCube).toHaveCSS("transform", "none");
+    await host.screenshot({ path: testInfo.outputPath(`${testInfo.project.name}-launch-reduced-motion.png`), fullPage: true });
+    await host.emulateMedia({ reducedMotion: "no-preference" });
+
+    let allowLaunch = () => {};
+    const launchGate = new Promise<void>((resolve) => { allowLaunch = resolve; });
+    await host.route("**/api/v1/module-versions/*/games", async (route) => {
+      await launchGate;
+      await route.continue();
+    });
+    await host.keyboard.press("Tab");
+    await launchButton.focus();
+    await expect(launchButton).toBeFocused();
+    await expect(launchButton).toHaveCSS("outline-style", "solid");
+    await launchButton.press("Enter");
+    await expect(launchButton).toBeDisabled();
+    await expect(launchButton).toHaveAttribute("aria-busy", "true");
+    await expect(launchEmblem).toHaveClass(/is-busy/);
+    await expect(launchCube).toHaveCSS("animation-name", "fs-d20-busy-3d");
+    allowLaunch();
+    await host.waitForURL(/\/play\/gam_/);
+
+    await openPanel(host, "座位");
+    await seatRow(host, "方小满").getByRole("radio", { name: "留给朋友", exact: true }).click();
+    const link = await host.getByLabel("邀请链接").inputValue();
+    await friend.goto(link);
+    await friend.getByLabel("你的名字").fill("小林");
+    await friend.getByRole("button", { name: "加入对局" }).click();
+    await friend.waitForURL(/\/play\/gam_/);
+
+    await openPanel(host, "GM");
+    await host.getByRole("button", { name: "方小满的操作" }).click();
+    await host.getByRole("menuitem", { name: "请掷骰" }).click();
+    await host.getByLabel("为了什么").fill("察看门闩");
+    await host.getByLabel("骰式", { exact: true }).fill("1d20+4");
+    await host.getByRole("button", { name: "发出请求" }).click();
+
+    const prompt = friend.getByRole("region", { name: "轮到你掷骰" });
+    const rollButton = prompt.getByRole("button", { name: "掷 1d20+4", exact: true });
+    const rollEmblem = rollButton.locator(".fs-d20-emblem.is-framed");
+    const rollCube = rollEmblem.locator(".fs-d20-emblem__cube");
+    const rollRing = rollEmblem.locator(".fs-d20-emblem__ring");
+    await expect(rollButton).toBeVisible();
+    await expect(rollEmblem).toHaveClass(/is-breathing/);
+    const rollMotion = await sampleDieMotion(rollButton);
+    expect(rollMotion.artwork).toBe(homeArtwork);
+    expect(rollMotion.duration).toBe(launchMotion.duration);
+    expect(rollMotion.keyframes).toEqual(launchMotion.keyframes);
+    expect(rollMotion.frames.map(frame => ({ time: frame.time, matrix: frame.matrix })))
+      .toEqual(launchMotion.frames.map(frame => ({ time: frame.time, matrix: frame.matrix })));
+    await friend.screenshot({ path: testInfo.outputPath(`${testInfo.project.name}-gm-requested-roll-heartbeat.png`), fullPage: true });
+
+    await friend.emulateMedia({ reducedMotion: "reduce" });
+    await expect(rollCube).toHaveCSS("animation-name", "none");
+    await expect(rollRing).toHaveCSS("animation-name", "none");
+    await expect(rollCube).toHaveCSS("transform", "none");
+    await friend.emulateMedia({ reducedMotion: "no-preference" });
+
+    let allowRoll = () => {};
+    const rollGate = new Promise<void>((resolve) => { allowRoll = resolve; });
+    await friend.route("**/api/v1/games/*/rolls", async (route) => {
+      await rollGate;
+      await route.continue();
+    });
+    await rollButton.click();
+    await expect(rollButton).toBeDisabled();
+    await expect(rollButton).toHaveAttribute("aria-busy", "true");
+    await expect(rollEmblem).toHaveClass(/is-busy/);
+    await expect(rollCube).toHaveCSS("animation-name", "fs-d20-busy-3d");
+    allowRoll();
+    await Promise.all([collectRollStage(friend), collectRollStage(host)]);
+
+    const gameId = new URL(friend.url()).pathname.split("/").at(-1);
+    const record: GameEvents = await (await request.get(`${API}/games/${gameId}/events`)).json();
+    expect(record.events.find(event => event.detail.roll?.reason === "察看门闩")?.detail.roll?.dice).toHaveLength(1);
+  } finally {
+    await friendContext.close();
   }
-
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await expect(page.locator(".fs-spotlight__visual")).toHaveCSS("opacity", "1");
-  await expect(page.locator(".fs-spotlight__visual")).toHaveCSS("filter", "blur(0px)");
-  await page.screenshot({ path: testInfo.outputPath(`${testInfo.project.name}-normal-motion.png`), fullPage: true });
-
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await expect(artwork).toHaveCSS("animation-name", "none");
-  await expect(ring).toHaveCSS("animation-name", "none");
-  await expect(artwork).toHaveCSS("transform", "none");
-  await page.screenshot({ path: testInfo.outputPath(`${testInfo.project.name}-reduced-motion.png`), fullPage: true });
-
-  await button.focus();
-  await expect(button).toBeFocused();
-  await expect(button).toHaveCSS("outline-style", "solid");
-  await button.press("Enter");
-  await page.waitForURL(/\/play\/gam_/);
 });
 
 test("Install a sample to play with AI, write a note and whisper to the GM", async ({ page, request }) => {

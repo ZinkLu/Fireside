@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from "react";
+import { D20ActionButton } from "./D20Emblem";
 import { Icon, type IconName } from "./Icon";
-import { StartGameButton } from "./StartGameButton";
 import type { LaunchOrigin } from "./launchTransition";
 
 interface SpotlightStyle extends CSSProperties {
@@ -476,7 +476,11 @@ export function LaunchBar({
             <strong className="fs-launch-bar__headline">{headline}</strong>
             {meta ? <span className="fs-launch-bar__meta">{meta}</span> : null}
           </div>
-          <StartGameButton
+          <D20ActionButton
+            variant="primary"
+            size="lg"
+            breathing
+            showArrow
             crestRef={crestRef}
             className="fs-launch-btn"
             disabled={startDisabled}
@@ -484,7 +488,7 @@ export function LaunchBar({
             onClick={handleStart}
           >
             {startLabel}
-          </StartGameButton>
+          </D20ActionButton>
         </div>
       </div>
     </div>

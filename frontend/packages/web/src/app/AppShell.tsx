@@ -1,11 +1,17 @@
 import { Suspense, useEffect, useState } from "react";
 import { Link, Navigate, Outlet, useLocation, useMatches } from "react-router";
-import { InteractionBoundary, MotionReveal } from "@fireside/ui";
+import { D20Emblem, InteractionBoundary, MotionReveal } from "@fireside/ui";
 import { Icon } from "../shared/ui/Icon";
 import { useGuestSession } from "../shared/api/client";
 import { AuthoringProvider } from "../features/authoring/AuthoringProvider";
 import { AgentOrb } from "../widgets/AgentOrb";
-import { APP_MODULES, appModuleOf, DOCUMENT_WORKSPACE_ROUTE_ID, VIEWPORT_FIT_HANDLE, WIDE_WINDOW_HANDLE } from "../shared/modules";
+import { APP_MODULES, appModuleOf, DOCUMENT_WORKSPACE_ROUTE_ID, VIEWPORT_FIT_HANDLE, WIDE_WINDOW_HANDLE, type AppModuleIconName } from "../shared/modules";
+
+function NavigationIcon({ name, size, weight }: { name: AppModuleIconName; size: number; weight?: "regular" | "fill" }) {
+  if (name === "d20") return <D20Emblem size={size} className="fs-nav__die" />;
+
+  return <Icon name={name} size={size} weight={weight} />;
+}
 
 function HearthNavigation({ showAssistant }: { showAssistant: boolean }) {
   const { pathname } = useLocation();
@@ -14,10 +20,10 @@ function HearthNavigation({ showAssistant }: { showAssistant: boolean }) {
 
   return <nav className="fs-nav" aria-label="主导航">
     <Link to={APP_MODULES.home.to} className="fs-nav__brand" aria-label={`Fireside ${APP_MODULES.home.label}`}><Icon name="flame" size={27} /><b>Fireside</b></Link>
-    <Link className="fs-nav__item" to={APP_MODULES.home.to} aria-current={module === "home" ? "page" : undefined}><Icon name={APP_MODULES.home.icon} size={17} weight={module === "home" ? "fill" : "regular"} /><span>{APP_MODULES.home.label}</span></Link>
+    <Link className="fs-nav__item" to={APP_MODULES.home.to} aria-current={module === "home" ? "page" : undefined}><NavigationIcon name={APP_MODULES.home.icon} size={17} weight={module === "home" ? "fill" : "regular"} /><span>{APP_MODULES.home.label}</span></Link>
     <Link className="fs-nav__item" to={APP_MODULES.modules.to} aria-current={craft ? "page" : undefined}><Icon name="module" size={17} weight={craft ? "fill" : "regular"} /><span>工坊</span></Link>
     <span className="fs-nav__spacer" />{showAssistant ? <AgentOrb /> : null}
-    <Link className="fs-nav__item" aria-current={module === "settings" ? "page" : undefined} to={APP_MODULES.settings.to}><Icon name={APP_MODULES.settings.icon} size={17} weight={module === "settings" ? "fill" : "regular"} /><span>{APP_MODULES.settings.label}</span></Link>
+    <Link className="fs-nav__item" aria-current={module === "settings" ? "page" : undefined} to={APP_MODULES.settings.to}><NavigationIcon name={APP_MODULES.settings.icon} size={17} weight={module === "settings" ? "fill" : "regular"} /><span>{APP_MODULES.settings.label}</span></Link>
   </nav>;
 }
 
@@ -56,7 +62,7 @@ export function AppShell() {
     <div className="app-body">
       <div id="workspace" className={workspaceClass} tabIndex={-1}>
         {catalog ? <div className="craft-destinations-wrap"><nav className="craft-destinations" aria-label="工坊资料库">{[APP_MODULES.modules, APP_MODULES.worlds, APP_MODULES.rules].map((item) =>
-          <Link key={item.to} aria-current={pathname === item.to ? "page" : undefined} to={item.to}><Icon name={item.icon} size={16} weight={pathname === item.to ? "fill" : "regular"} />{item.label}</Link>
+          <Link key={item.to} aria-current={pathname === item.to ? "page" : undefined} to={item.to}><NavigationIcon name={item.icon} size={16} weight={pathname === item.to ? "fill" : "regular"} />{item.label}</Link>
         )}</nav></div> : null}
         <Suspense fallback={<div className="query-loading" role="status"><div className="loading-line" /><div className="loading-line" /><small>正在加载…</small></div>}>
           <MotionReveal key={pathname} variant="fade" className={editor ? "studio-route-host" : viewportFit ? "route-motion-host is-viewport-fit" : "route-motion-host"}>
