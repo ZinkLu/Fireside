@@ -60,6 +60,24 @@ def test_spring_pavilion_seats_the_characters_with_their_own_agency_and_leaves_t
     }
 
 
+def test_spring_pavilion_ties_its_heavy_snow_perception_penalty_to_being_out_in_the_snow():
+    from fireside.world.markdown.module import parse_module_files
+    from tests.support.cjk import DISADVANTAGE, HEAVY_SNOW, INDOORS, OUTDOORS, PERCEPTION
+
+    content = parse_module_files(load_play_sample("spring-pavilion").files).content
+    stated = [
+        (doc.name, line)
+        for doc in content.entities
+        for line in doc.body_markdown.splitlines()
+        if HEAVY_SNOW in line and PERCEPTION in line and DISADVANTAGE in line
+    ]
+    # The house rules, the GM manual and the quick reference each state the penalty; every statement keeps the
+    # qualifier the rule depends on, so no summary of it can reach a character sitting indoors.
+    assert len(stated) == 3
+    for name, line in stated:
+        assert OUTDOORS in line and INDOORS in line, name
+
+
 def test_unknown_sample_is_refused():
     with pytest.raises(DomainError):
         load_play_sample("missing")
