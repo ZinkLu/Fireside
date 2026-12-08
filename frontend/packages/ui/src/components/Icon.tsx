@@ -2,7 +2,7 @@ import { useId, useMemo, type CSSProperties } from "react";
 import { DieIcon } from "./DieCanvas";
 import { renderGlyphBody, type GlyphName } from "./iconGlyphs";
 
-export type IconName = GlyphName | "flame" | "dice" | "d10";
+export type IconName = GlyphName | "workshop" | "flame" | "dice" | "d10";
 
 export type IconWeight = "regular" | "fill" | "light" | "bold" | "duotone";
 
@@ -83,17 +83,73 @@ function FiresideFlame({
   );
 }
 
+/** FireBuddy's original Workshop quill, with an open vane in regular and a filled selected state. */
+function WorkshopQuill({
+  size,
+  selected,
+  className,
+  style,
+  id,
+}: {
+  size: number;
+  selected: boolean;
+  className: string;
+  style?: CSSProperties;
+  id: string;
+}) {
+  const maskId = `${id}-vanebase`;
+
+  const sharedProps = {
+    className: `${className} fs-icon--custom`,
+    style: { width: size, height: size, ...style },
+    viewBox: "0 0 24 24",
+    fill: "none",
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    "aria-hidden": true,
+    focusable: "false",
+  } as const;
+
+  if (selected) {
+    return (
+      <svg {...sharedProps}>
+        <defs>
+          <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+            <rect width="24" height="24" fill="white" />
+            <path d="M7.45 15.4Q10.7 11.55 14.1 8.55" stroke="black" strokeWidth="1.4" />
+          </mask>
+        </defs>
+        <path d="M7.15 15.65C6.05 12.35 7.15 8.9 10.35 6.15C12.8 4.05 16.1 2.9 20.6 2.55C20.55 5 19.9 7.1 18.6 9.05L15.45 10.35L17.5 10.5C15.4 14.2 11.8 16.5 7.15 15.65Z" fill="currentColor" stroke="currentColor" strokeWidth="1.25" mask={`url(#${maskId})`} />
+        <path d="M3.6 20.2Q5.25 17.8 7.45 15.4" stroke="currentColor" strokeWidth="1.8" />
+        <path d="M3.6 20.2Q6.1 19.45 8 20Q9.8 20.5 12 19.95" stroke="currentColor" strokeWidth="1.65" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg {...sharedProps}>
+      <path d="M7.15 15.65C6.05 12.35 7.15 8.9 10.35 6.15C12.8 4.05 16.1 2.9 20.6 2.55C20.55 5 19.9 7.1 18.6 9.05L15.45 10.35L17.5 10.5C15.4 14.2 11.8 16.5 7.15 15.65Z" stroke="currentColor" strokeWidth="1.55" />
+      <path d="M3.6 20.2Q7.75 14.5 14.1 8.55" stroke="currentColor" strokeWidth="1.65" />
+      <path d="M3.6 20.2Q6.1 19.45 8 20Q9.8 20.5 12 19.95" stroke="currentColor" strokeWidth="1.45" />
+    </svg>
+  );
+}
+
 export function Icon({ name, size, weight = "regular", className = "fs-icon", style }: IconProps) {
   const id = useId();
 
   // Emphasized weights from older callers use MingCute's filled artwork.
   const solid = weight === "fill" || weight === "bold" || weight === "duotone";
-  const isGlyph = name !== "dice" && name !== "d10" && name !== "flame";
+  const isGlyph = name !== "dice" && name !== "d10" && name !== "flame" && name !== "workshop";
 
   const glyphMarkup = useMemo(
     () => (isGlyph ? { __html: renderGlyphBody(name, solid, id) } : undefined),
     [id, isGlyph, name, solid],
   );
+
+  if (name === "workshop") {
+    return <WorkshopQuill size={size ?? 20} selected={solid} className={className} style={style} id={id} />;
+  }
 
   if (name === "dice" || name === "d10") {
     return <DieIcon sides={name === "d10" ? 10 : 20} size={size} className={className} style={style} />;

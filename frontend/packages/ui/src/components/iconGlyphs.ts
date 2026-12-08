@@ -1,7 +1,6 @@
 import { renderIconBody } from "@mingcute/icons";
 import AddRegular from "@mingcute/icons/core-regular/add";
 import AlertRegular from "@mingcute/icons/core-regular/alert";
-import AnvilRegular from "@mingcute/icons/core-regular/anvil";
 import ArchiveRegular from "@mingcute/icons/core-regular/archive";
 import ArrowDownRegular from "@mingcute/icons/core-regular/arrow-down";
 import ArrowRightRegular from "@mingcute/icons/core-regular/arrow-right";
@@ -68,7 +67,6 @@ import BoxRegular from "@mingcute/icons/core-regular/box";
 import Flag1Regular from "@mingcute/icons/core-regular/flag-1";
 import AddFilled from "@mingcute/icons/core-filled/add";
 import AlertFilled from "@mingcute/icons/core-filled/alert";
-import AnvilFilled from "@mingcute/icons/core-filled/anvil";
 import ArchiveFilled from "@mingcute/icons/core-filled/archive";
 import ArrowDownFilled from "@mingcute/icons/core-filled/arrow-down";
 import ArrowRightFilled from "@mingcute/icons/core-filled/arrow-right";
@@ -141,7 +139,6 @@ const glyphs = {
   dices: [DicesRegular, DicesFilled],
   world: [Earth3Regular, Earth3Filled],
   book: [BookOpenTextRegular, BookOpenTextFilled],
-  workshop: [AnvilRegular, AnvilFilled],
   scroll: [PaperRegular, PaperFilled],
   rulebook: [BookMarkedRegular, BookMarkedFilled],
   module: [GridRegular, GridFilled],
